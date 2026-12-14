@@ -5795,7 +5795,7 @@
       "scenario": "M4b",
       "row": "league",
       "sport": "football",
-      "preset": "mini-soccer",
+      "preset": "5-a-side",
       "bound": "football#002",
       "width": 320,
       "covers": [
@@ -5851,7 +5851,7 @@
       "scenario": "M4b",
       "row": "group_stepladder",
       "sport": "football",
-      "preset": "mini-soccer",
+      "preset": "5-a-side",
       "bound": "football#002",
       "width": 430,
       "covers": [
@@ -5864,7 +5864,7 @@
       "scenario": "M4b",
       "row": "group_playoffs",
       "sport": "football",
-      "preset": "mini-soccer",
+      "preset": "5-a-side",
       "bound": "football#002",
       "width": 768,
       "covers": [
@@ -5877,7 +5877,7 @@
       "scenario": "M4b",
       "row": "swiss",
       "sport": "football",
-      "preset": "mini-soccer",
+      "preset": "5-a-side",
       "bound": "football#002",
       "width": 834,
       "covers": [
@@ -5890,7 +5890,7 @@
       "scenario": "M4b",
       "row": "swiss_playoff",
       "sport": "football",
-      "preset": "mini-soccer",
+      "preset": "5-a-side",
       "bound": "football#002",
       "width": 320,
       "covers": [
@@ -5903,7 +5903,7 @@
       "scenario": "M4b",
       "row": "swiss_knockout",
       "sport": "football",
-      "preset": "mini-soccer",
+      "preset": "5-a-side",
       "bound": "football#002",
       "width": 360,
       "covers": [
@@ -5916,7 +5916,7 @@
       "scenario": "M4b",
       "row": "knockout",
       "sport": "football",
-      "preset": "mini-soccer",
+      "preset": "5-a-side",
       "bound": "football#002",
       "width": 375,
       "covers": [
@@ -5929,7 +5929,7 @@
       "scenario": "M4b",
       "row": "ko_plate",
       "sport": "football",
-      "preset": "mini-soccer",
+      "preset": "5-a-side",
       "bound": "football#002",
       "width": 390,
       "covers": [
@@ -5942,7 +5942,7 @@
       "scenario": "M4b",
       "row": "qualifying_main",
       "sport": "football",
-      "preset": "mini-soccer",
+      "preset": "5-a-side",
       "bound": "football#002",
       "width": 430,
       "covers": [
@@ -5955,7 +5955,7 @@
       "scenario": "M4b",
       "row": "double_elim",
       "sport": "football",
-      "preset": "mini-soccer",
+      "preset": "5-a-side",
       "bound": "football#002",
       "width": 768,
       "covers": [
@@ -5968,7 +5968,7 @@
       "scenario": "M4b",
       "row": "ladder",
       "sport": "football",
-      "preset": "mini-soccer",
+      "preset": "5-a-side",
       "bound": "football#002",
       "width": 834,
       "covers": [
@@ -5981,7 +5981,7 @@
       "scenario": "M4b",
       "row": "group_group_ko",
       "sport": "football",
-      "preset": "mini-soccer",
+      "preset": "5-a-side",
       "bound": "football#002",
       "width": 320,
       "covers": [
@@ -5994,7 +5994,7 @@
       "scenario": "M4b",
       "row": "knockout_third_place",
       "sport": "football",
-      "preset": "mini-soccer",
+      "preset": "5-a-side",
       "bound": "football#002",
       "width": 360,
       "covers": [

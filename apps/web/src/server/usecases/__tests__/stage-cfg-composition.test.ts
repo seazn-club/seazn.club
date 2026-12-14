@@ -65,9 +65,9 @@ describe("M-3 the matrix harness's stageCfg (postedStageCfg) composes the stage 
     expect(compared, "anti-vacuity").toBeGreaterThan(0);
     expect(compared).toBe(StageKind.options.length * variants);
     expect(heldCompared).toBe(StageKind.options.filter((k) => forbidsLevelResult(k)).length * variants);
-    // The ruling's four sports and their 12 variants (R-T12-3's positive pairs).
+    // The ruling’s four sports and their 14 variants (R-T12-3’s positive pairs; 12 before football’s 6-a-side and 5-a-side).
     expect([...presetSports].sort()).toEqual(["cricket", "football", "hockey", "icehockey"]);
-    expect(presetPairs.size).toBe(12);
+    expect(presetPairs.size).toBe(14);
   });
 
   it("the differential sees a difference: a posted null removes a preset key on both sides, and the result differs from the preset's", () => {

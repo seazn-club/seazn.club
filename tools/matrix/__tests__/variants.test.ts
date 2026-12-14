@@ -529,7 +529,9 @@ describe("the pair-wise cover", () => {
       heldCases += held;
     }
     expect(chessCells).toBe(CHESS_REFUSED_CELLS.length + PAIR_REFUSED_CELLS.length);
-    expect(heldCases).toBe(98);
+    // 98 before engine 12.1.0; its football 6-a-side and 5-a-side are two preset levels, and the pair-wise cover owes
+    // each one a case on each of football's two standalone rows: 98 + 2 × 2.
+    expect(heldCases).toBe(102);
   });
   it("case ids are unique per sport and ordered", () => {
     let n = 0;

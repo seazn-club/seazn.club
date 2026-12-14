@@ -27,11 +27,11 @@
     "lifecycle": 186,
     "atomicApplicable": 12562,
     "bound": 139,
-    "variantCasesScorable": 902,
+    "variantCasesScorable": 929,
     "variantCasesUnscorable": 0,
     "denied": 7,
     "regressions": 11,
-    "value": 13668
+    "value": 13695
   },
   "drops": {
     "total": 6612,
@@ -130,7 +130,7 @@
   },
   "variants": {
     "perSport": {
-      "football": 81,
+      "football": 112,
       "cricket": 99,
       "boardgame": 78,
       "carrom": 95,
@@ -142,8 +142,8 @@
       "icehockey": 78,
       "hockey": 74
     },
-    "cases": 1000,
-    "scorable": 1000,
+    "cases": 1031,
+    "scorable": 1031,
     "unscorable": 0,
     "engineUnscorable": {
       "count": 0,
@@ -178,6 +178,6 @@
       ]
     },
     "uncoverablePairs": 48,
-    "heldOnRefusedCells": 98
+    "heldOnRefusedCells": 102
   }
 }

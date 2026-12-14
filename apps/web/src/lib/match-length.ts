@@ -42,6 +42,8 @@ const VARIANT_OVERRIDE: Record<string, number> = {
   // Football by side size.
   "football:11-a-side": 90,
   "football:small-sided": 40,
+  "football:6-a-side": 40,
+  "football:5-a-side": 40,
   "football:youth": 50,
   // Badminton / table tennis by rally length.
   "badminton:bwf": 40,

@@ -188,7 +188,8 @@ describe.skipIf(!HAS_DB)("X-SR-6 P7 a new stage stores its sport's preset", () =
     expect(seen.creates, "the refused (sport, variant, kind) creates, per code").toEqual(expected.creates);
     // Literal tripwire (fix wave): the counts as the registry stands today, typed here so the registry-derived pair above cannot move with
     // a rule that silently stops (or starts) refusing. A new sport or variant moves a number here on purpose, in the same commit.
-    expect(seen.creates, "per-code refused creates, literal").toEqual({ [CHESS_INDIVIDUAL_ONLY]: 3, [PAIR_FORMAT_NEEDS_INDIVIDUALS]: 15, [PAIR_FORMAT_NEEDS_SCORE]: 1 });
+    // 15 before engine 12.1.0: football is team-only, so its 6-a-side and 5-a-side each add one refused americano create.
+    expect(seen.creates, "per-code refused creates, literal").toEqual({ [CHESS_INDIVIDUAL_ONLY]: 3, [PAIR_FORMAT_NEEDS_INDIVIDUALS]: 17, [PAIR_FORMAT_NEEDS_SCORE]: 1 });
     const refused = refusedCreates(observed);
     expect(refused, `${refused} (sport, variant, kind) creates refused`).toBe(Object.values(expected.creates).reduce((a, b) => a + b, 0));
     // The offered cells: every other (sport, variant, kind) was created and read back (the assertions above, unchanged).

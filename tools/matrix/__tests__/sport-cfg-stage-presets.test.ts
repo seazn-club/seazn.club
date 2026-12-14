@@ -59,10 +59,10 @@ describe("R-T12-3 stageCfg layers the stage's rules the product stores: its pres
    *  named skip must be met. None today: every one of the 12 preset variants reaches a level regulation when held. */
   const NOT_LEVEL_WHEN_HELD: Readonly<Record<string, string>> = {};
   /** Review M-2: the engine-derived pairs, pinned per variant so a preset gained or lost moves this list on purpose.
-   *  The positive pairs below must be exactly these (12): football x4, cricket x3, ice hockey x2, hockey x3. */
+   *  The positive pairs below must be exactly these (14): football x6, cricket x3, ice hockey x2, hockey x3. */
   const PAIRED_VARIANTS = [
     "cricket/hundred", "cricket/odi", "cricket/t20",
-    "football/11-a-side", "football/mini-soccer", "football/small-sided", "football/youth",
+    "football/11-a-side", "football/5-a-side", "football/6-a-side", "football/mini-soccer", "football/small-sided", "football/youth",
     "hockey/fih-outdoor", "hockey/fih-shootout", "hockey/youth",
     "icehockey/iihf", "icehockey/recreational",
   ];
@@ -105,7 +105,7 @@ describe("R-T12-3 stageCfg layers the stage's rules the product stores: its pres
     expect([...pairs.keys()].sort(), "the sports a preset decider plays on are exactly the ruling's").toEqual([...RULING_SPORTS].sort());
     for (const sport of RULING_SPORTS) expect(pairs.get(sport) ?? 0, `${sport}: no pair`).toBeGreaterThan(0);
     expect(paired.sort(), "the pairs, per variant").toEqual(PAIRED_VARIANTS);
-    expect(paired.length, "the pinned total").toBe(12);
+    expect(paired.length, "the pinned total").toBe(14);
     expect(skipped.sort(), "every named skip was met, and no other").toEqual(Object.keys(NOT_LEVEL_WHEN_HELD).sort());
     expect(noPreset, "anti-vacuity: the sweep also met variants with no knockout preset").toBeGreaterThan(0);
   });
