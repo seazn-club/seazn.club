@@ -20,6 +20,8 @@ import {
   usePassRung,
   useLimitStep,
   useProSalePercent,
+  usePassDiscountPercent,
+  CompetitionPassRowScope,
 } from "@/components/competition-pass-provider";
 import { onSale } from "@/lib/on-sale";
 import { PASS_KEYS } from "@/lib/currency";
@@ -547,5 +549,45 @@ describe("useProSalePercent", () => {
     }
     expect(renderToStaticMarkup(<CompetitionPassProvider passKey={null} proSalePercent={null}><SaleProbe /></CompetitionPassProvider>)).toContain("sale:null");
     expect(checked).toBe(3);
+  });
+});
+
+// The Event Pass sale's percent (discount switch, Task 3c): carried from the layout to every gate beneath it beside the Pro sale's, absent by
+// default so an org-level page (no provider) and a layout that leaves it out read the list price, exactly as before the switch existed.
+describe("usePassDiscountPercent", () => {
+  function PassSaleProbe() {
+    return <span>{`pass-sale:${usePassDiscountPercent()}`}</span>;
+  }
+  it("is null with no provider, and null where the provider is mounted without it", () => {
+    expect(renderToStaticMarkup(<PassSaleProbe />)).toContain("pass-sale:null");
+    expect(renderToStaticMarkup(<CompetitionPassProvider passKey={null}><PassSaleProbe /></CompetitionPassProvider>)).toContain("pass-sale:null");
+  });
+  it("carries the percent the layout read, for any stored percent (5, 50, 90), and an explicit null stays null", () => {
+    let checked = 0;
+    for (const percent of [5, 50, 90]) {
+      expect(renderToStaticMarkup(<CompetitionPassProvider passKey={null} discountPercent={percent}><PassSaleProbe /></CompetitionPassProvider>)).toContain(`pass-sale:${percent}`);
+      checked++;
+    }
+    expect(renderToStaticMarkup(<CompetitionPassProvider passKey={null} discountPercent={null}><PassSaleProbe /></CompetitionPassProvider>)).toContain("pass-sale:null");
+    expect(checked).toBe(3);
+  });
+  it("is its own fact: the Pro sale's percent never reads as the pass's, nor the reverse", () => {
+    function Both() {
+      return <span>{`pass:${usePassDiscountPercent()} pro:${useProSalePercent()}`}</span>;
+    }
+    expect(renderToStaticMarkup(<CompetitionPassProvider passKey={null} discountPercent={20} proSalePercent={30}><Both /></CompetitionPassProvider>)).toContain("pass:20 pro:30");
+    expect(renderToStaticMarkup(<CompetitionPassProvider passKey={null} proSalePercent={30}><Both /></CompetitionPassProvider>)).toContain("pass:null pro:30");
+    expect(renderToStaticMarkup(<CompetitionPassProvider passKey={null} discountPercent={20}><Both /></CompetitionPassProvider>)).toContain("pass:20 pro:null");
+  });
+  it("survives a page's row scope: restating the pass's row for a subtree does not drop the layout's sale", () => {
+    expect(
+      renderToStaticMarkup(
+        <CompetitionPassProvider passKey={null} discountPercent={50}>
+          <CompetitionPassRowScope passKey={null} lockReason={null} passLine={null}>
+            <PassSaleProbe />
+          </CompetitionPassRowScope>
+        </CompetitionPassProvider>,
+      ),
+    ).toContain("pass-sale:50");
   });
 });

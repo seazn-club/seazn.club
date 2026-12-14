@@ -9,6 +9,8 @@ const read = vi.hoisted(() => ({ active: vi.fn() }));
 vi.mock("@/lib/discount-read", () => ({ activeDiscounts: read.active }));
 const logged = vi.hoisted(() => ({ error: vi.fn() }));
 vi.mock("@/server/logger", () => ({ log: { error: logged.error, warn: vi.fn(), info: vi.fn(), debug: vi.fn() } }));
+const sentry = vi.hoisted(() => ({ captureError: vi.fn() }));
+vi.mock("@/lib/sentry", () => ({ captureError: sentry.captureError }));
 
 import { streamPackSalePercent } from "@/lib/stream-pack-sale";
 
@@ -53,16 +55,21 @@ describe("streamPackSalePercent", () => {
     expect(await streamPackSalePercent()).toBe(25);
   });
 
-  it("a failed read is 'no sale', not a throw, and the fault is logged with its cause", async () => {
+  it("a failed read is 'no sale', not a throw: the fault is logged with its cause AND reported (as the checkout's own read reports it)", async () => {
     const cause = new Error("redis and postgres are both down");
     read.active.mockRejectedValue(cause);
     await expect(streamPackSalePercent()).resolves.toBeNull();
     expect(logged.error).toHaveBeenCalledTimes(1);
     expect(logged.error.mock.calls[0]![0]).toMatchObject({ err: cause });
-    // The pair: a read that works logs nothing.
+    expect(sentry.captureError).toHaveBeenCalledTimes(1);
+    expect(sentry.captureError.mock.calls[0]![0]).toBe(cause);
+    expect(sentry.captureError.mock.calls[0]![1]).toMatchObject({ route: "discount/stream-pack-sale.read" });
+    // The pair: a read that works logs and reports nothing.
     logged.error.mockClear();
+    sentry.captureError.mockClear();
     read.active.mockResolvedValue({ ...NONE, stream_credit_packs: on(50) });
     expect(await streamPackSalePercent()).toBe(50);
     expect(logged.error).not.toHaveBeenCalled();
+    expect(sentry.captureError).not.toHaveBeenCalled();
   });
 });
