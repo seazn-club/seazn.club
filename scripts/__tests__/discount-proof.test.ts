@@ -5,6 +5,8 @@
 //   assertSandboxKey   — the one thing standing between this script and a live account.
 //   classifyInvoices   — turns a clock's invoice list into the three counts the verdict reads.
 //   judgeCase          — the verdict. "exactly ONE discounted paid invoice" is the whole claim.
+//   judgeInvoices      — the same verdict read off the ordered invoices, which also pins WHICH invoice is the
+//                        discounted one (the first paid) and that the renewal is a full-price payment.
 //   halfUpDiscount     — the rulebook side of the rounding table (the plan's Global Constraints:
 //                        round-half-up(price × percent / 100) in the minor unit).
 //
@@ -18,6 +20,7 @@ import {
   formatRoundingTable,
   halfUpDiscount,
   judgeCase,
+  judgeInvoices,
   keyTail,
   PROOF_CASES,
   PROOF_CURRENCIES,
@@ -135,6 +138,51 @@ describe("judgeCase", () => {
 
   it("fails the empty classification", () => {
     expect(judgeCase({ discountedPaid: 0, zeroDiscountPaid: 0, zeroValue: 0 }).ok).toBe(false);
+  });
+});
+
+describe("judgeInvoices", () => {
+  // Oldest first, the order the script sorts them into. The shapes are Stripe's own, hand-worked: a Pro monthly
+  // list price is 1499, so a 50% first invoice shows 750 off and 749 paid.
+  const trial = { amount_paid: 0, discountMinor: 0, subtotal: 0 };
+  const first = { amount_paid: 749, discountMinor: 750, subtotal: 1499 };
+  const renewal = { amount_paid: 1499, discountMinor: 0, subtotal: 1499 };
+
+  it("passes: first paid invoice discounted, a later paid invoice at full price (with and without a trial invoice)", () => {
+    expect(judgeInvoices([first, renewal])).toEqual({ ok: true, reason: "" });
+    expect(judgeInvoices([trial, first, renewal])).toEqual({ ok: true, reason: "" });
+  });
+
+  it("fails when the discount sits on a LATER paid invoice (reversed order): the counts alone cannot see this", () => {
+    // One discounted, one undiscounted: judgeCase(classifyInvoices(...)) passes this. The order is the defect.
+    const verdict = judgeInvoices([renewal, first]);
+    expect(verdict.ok).toBe(false);
+    expect(verdict.reason).toMatch(/first paid invoice/);
+  });
+
+  it("fails when the later paid invoice is only partly discounted off the list price", () => {
+    // Paid 1000 of a 1499 subtotal with NO discount line (a credit balance, say): not the full-price renewal.
+    const partial = { amount_paid: 1000, discountMinor: 0, subtotal: 1499 };
+    const verdict = judgeInvoices([first, partial]);
+    expect(verdict.ok).toBe(false);
+    expect(verdict.reason).toMatch(/full-price renewal/);
+  });
+
+  it("fails when the renewal itself carries a discount line (two discounted paid invoices)", () => {
+    const discountedRenewal = { amount_paid: 1000, discountMinor: 499, subtotal: 1499 };
+    const verdict = judgeInvoices([first, discountedRenewal]);
+    expect(verdict.ok).toBe(false);
+    expect(verdict.reason).toMatch(/2 paid invoices/);
+  });
+
+  it("fails with no discounted invoice, with no renewal, and with no invoices at all", () => {
+    expect(judgeInvoices([renewal, renewal]).ok).toBe(false);
+    expect(judgeInvoices([trial, first]).ok).toBe(false);
+    expect(judgeInvoices([]).ok).toBe(false);
+  });
+
+  it("passes with a second full-price renewal after the first", () => {
+    expect(judgeInvoices([first, renewal, renewal]).ok).toBe(true);
   });
 });
 

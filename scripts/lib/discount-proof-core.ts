@@ -88,6 +88,27 @@ export function judgeCase(c: InvoiceClassification): { ok: boolean; reason: stri
   return { ok: true, reason: "" };
 }
 
+export type SequencedInvoice = InvoiceFacts & { subtotal: number };
+
+/** The verdict read off the invoices themselves, OLDEST FIRST (the caller sorts). It is `judgeCase` plus the two
+ *  facts counts cannot see: the one discounted invoice must be the FIRST paid invoice (a discount that landed on a
+ *  later payment instead is not "the first month is half price"), and some LATER paid invoice must be the full-price
+ *  renewal, `amount_paid === subtotal` with no discount line (a renewal that is merely less than list, whatever the
+ *  reason, is not proof the coupon ended). */
+export function judgeInvoices(invoices: readonly SequencedInvoice[]): { ok: boolean; reason: string } {
+  const counted = judgeCase(classifyInvoices(invoices));
+  if (!counted.ok) return counted;
+  const paid = invoices.filter((i) => i.amount_paid > 0);
+  const [firstPaid, ...laterPaid] = paid;
+  if (firstPaid === undefined || firstPaid.discountMinor === 0) {
+    return { ok: false, reason: "the discounted invoice is not the first paid invoice" };
+  }
+  if (!laterPaid.some((i) => i.discountMinor === 0 && i.amount_paid === i.subtotal)) {
+    return { ok: false, reason: "no later paid invoice was a full-price renewal (amount_paid equal to its subtotal, no discount)" };
+  }
+  return { ok: true, reason: "" };
+}
+
 /** The plan's rounding rule, in the minor unit: round-half-up(list x percent / 100). Integer arithmetic
  *  only, so a .5 is exact and goes UP (no floating point at the boundary). */
 export function halfUpDiscount(listMinor: number, percent: number): number {

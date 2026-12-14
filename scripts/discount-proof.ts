@@ -4,12 +4,20 @@
 //   A. A 50% coupon with `duration: "repeating", duration_in_months: 1` discounts EXACTLY ONE paid Pro
 //      invoice, in all four cases: monthly and annual, with and without the 14-day trial. Each case runs on
 //      its own Stripe test clock (customer, card, subscription) that is advanced across the first paid
-//      invoice and one renewal, then the customer's invoices are classified (scripts/lib/discount-proof-core.ts).
+//      invoice and one renewal, then the customer's invoices are judged (scripts/lib/discount-proof-core.ts):
+//      the discounted invoice must be the FIRST paid one and a later paid invoice must be the full-price
+//      renewal. The trial cells use the shipped trial: no card at creation, trial_settings missing_payment_method
+//      "cancel", the card added mid-trial (see runCase). Subscriptions are created directly with `discounts`;
+//      production puts the coupon on the Checkout Session, which Checkout hands to the subscription the same way,
+//      but no hosted checkout is driven here.
 //   B. How Stripe rounds `percent_off` in each currency. For every price the sale can touch (Pro monthly and
 //      annual, the Event Pass, the three Seazn credit packs) in every currency the platform quotes, a
 //      Checkout Session is created with a 33% and a 50% coupon and Stripe's own `amount_discount` is read
 //      back and set beside round-half-up(list x percent / 100). The plan's Global Constraints say the shown
-//      discount follows Stripe if this table shows a difference.
+//      discount follows Stripe if this table shows a difference. What this measures is the DISCOUNT ROUNDING of
+//      a plain session (mode, price, currency, discounts, quantity 1, hosted UI). Production's session also
+//      uses ui_mode embedded_page, adaptive_pricing off, automatic_tax on and quantity from billedQuantity; none
+//      of those is set here, so tax-driven rounding and quantity > 1 on the graduated Pro tiers are NOT covered.
 //
 // Usage:
 //   npm run stripe:discount-proof                      (both halves)
@@ -36,7 +44,7 @@ import {
   classifyInvoices,
   formatRoundingTable,
   halfUpDiscount,
-  judgeCase,
+  judgeInvoices,
   keyTail,
   PROOF_CASES,
   PROOF_CURRENCIES,
@@ -47,6 +55,9 @@ import {
 const PROOF_TAG = "discount-switch";
 const TRIAL_DAYS = 14;
 const HOUR = 3600;
+const DAY = 24 * HOUR;
+/** How far into the trial the card is added (the trial cells, see runCase). */
+const MID_TRIAL_DAYS = 7;
 /** How long to wait for a test clock to finish advancing, and for invoices to settle after it. */
 const CLOCK_TIMEOUT_MS = 240_000;
 const SETTLE_TIMEOUT_MS = 120_000;
@@ -166,23 +177,50 @@ async function runCase(stripe: Stripe, c: ProofCase, price: Stripe.Price, coupon
     test_clock: clock.id,
     metadata: { seazn_proof: PROOF_TAG },
   });
-  const pm = await stripe.paymentMethods.attach("pm_card_visa", { customer: customer.id });
-  await stripe.customers.update(customer.id, { invoice_settings: { default_payment_method: pm.id } });
-  const sub = await stripe.subscriptions.create({
-    customer: customer.id,
-    items: [{ price: price.id, quantity: 1 }],
-    discounts: [{ coupon: coupon.id }],
-    ...(c.trial ? { trial_period_days: TRIAL_DAYS } : {}),
-    metadata: { seazn_proof: PROOF_TAG, proof_case: c.name },
-  });
-  log(tag, `subscription ${sub.id} created on clock ${clock.id} (status ${sub.status}${c.trial ? `, trial ${TRIAL_DAYS} d` : ""})`);
+
+  let sub: Stripe.Subscription;
+  if (c.trial) {
+    // The SHIPPED trial (apps/web/src/lib/billing.ts buildEmbeddedCheckoutParams, trialDays > 0): Checkout runs with
+    // payment_method_collection "if_required" and the subscription is created with NO card, trial_period_days 14 and
+    // trial_settings.end_behavior.missing_payment_method "cancel". So create it that way, with the coupon, and only
+    // then add the card MID-TRIAL (a week in, as a customer adding a card from the billing page would): attach it
+    // and make it the subscription's default payment method. The trial invoice is then paid by that card.
+    sub = await stripe.subscriptions.create({
+      customer: customer.id,
+      items: [{ price: price.id, quantity: 1 }],
+      discounts: [{ coupon: coupon.id }],
+      trial_period_days: TRIAL_DAYS,
+      trial_settings: { end_behavior: { missing_payment_method: "cancel" } },
+      metadata: { seazn_proof: PROOF_TAG, proof_case: c.name },
+    });
+    log(tag, `subscription ${sub.id} created with NO card on clock ${clock.id} (status ${sub.status}, trial ${TRIAL_DAYS} d, missing_payment_method=cancel)`);
+    await advanceClock(stripe, clock.id, now + MID_TRIAL_DAYS * DAY);
+    const pm = await stripe.paymentMethods.attach("pm_card_visa", { customer: customer.id });
+    sub = await stripe.subscriptions.update(sub.id, { default_payment_method: pm.id });
+    log(tag, `card added ${MID_TRIAL_DAYS} d into the trial; subscription default payment method set (status ${sub.status})`);
+  } else {
+    // No trial: Checkout collects the card up front and charges at once, so the card exists before the subscription.
+    const pm = await stripe.paymentMethods.attach("pm_card_visa", { customer: customer.id });
+    await stripe.customers.update(customer.id, { invoice_settings: { default_payment_method: pm.id } });
+    sub = await stripe.subscriptions.create({
+      customer: customer.id,
+      items: [{ price: price.id, quantity: 1 }],
+      discounts: [{ coupon: coupon.id }],
+      metadata: { seazn_proof: PROOF_TAG, proof_case: c.name },
+    });
+    log(tag, `subscription ${sub.id} created on clock ${clock.id} (status ${sub.status})`);
+  }
 
   // Step 1: across the first PAID invoice. Without a trial it was charged at creation; with one it is charged when
   // the trial ends, so move past trial_end (and the hour an invoice takes to finalise).
   if (c.trial) {
     if (sub.trial_end === null) throw new Error(`${c.name}: the subscription has no trial_end`);
     await advanceClock(stripe, clock.id, sub.trial_end + 2 * HOUR);
-    log(tag, "advanced past the end of the trial");
+    const afterTrial = await stripe.subscriptions.retrieve(sub.id);
+    log(tag, `advanced past the end of the trial: subscription is ${afterTrial.status}`);
+    if (afterTrial.status !== "active") {
+      throw new Error(`${c.name}: the subscription is "${afterTrial.status}" after the trial, not "active" (it did not convert)`);
+    }
   }
 
   // Step 2: across ONE renewal: to the subscription's own current period end plus an hour (the boundary the plan
@@ -201,11 +239,11 @@ async function runCase(stripe: Stripe, c: ProofCase, price: Stripe.Price, coupon
     target += HOUR;
   }
 
-  const classified = classifyInvoices(invoices.map((i) => ({ amount_paid: i.amount_paid, discountMinor: i.discountMinor })));
+  const classified = classifyInvoices(invoices);
   if (!settled) {
     return { name: c.name, ok: false, reason: "invoices did not settle (inconclusive: not a coupon failure)", invoices, classified };
   }
-  const verdict = judgeCase(classified);
+  const verdict = judgeInvoices(invoices);
   return { name: c.name, ok: verdict.ok, reason: verdict.reason, invoices, classified };
 }
 
