@@ -197,7 +197,7 @@ export default async function PricingPage({
   };
   const communityCredits = streamCredits("community");
   const proCredits = streamCredits("pro");
-  // Owner-approved 2026-12-14: each included credit line says what those credits are worth ("20 Seazn credits / month, worth $29.99"):
+  // Owner-approved 2026-12-14: each included credit line says what those credits are worth (e.g. "N Seazn credits / month, worth <price>"):
   // the count at the cheapest per-credit price of a pack on sale, at LIST price (`lib/stream-credit-worth.ts`, the same function the
   // comparison table's rows read). A currency the packs carry no price for, or no pack on sale, has no worth, and the line is then the
   // plain count, never "worth $0".
