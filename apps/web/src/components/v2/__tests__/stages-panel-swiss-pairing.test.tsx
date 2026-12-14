@@ -244,7 +244,7 @@ describe("StagesPanel — rounds >= 2 explain how to change a pairing (X-SW-30)"
     return renderToStaticMarkup(dict ? <DictProvider {...dict}>{panel}</DictProvider> : panel);
   };
   const HINT = 'data-testid="stage-pairing-change-hint"';
-  const COPY = "Round pairings follow the Swiss rules. After correcting a result or the entrants, Unpair, then Pair next.";
+  const COPY = "Round pairings follow the Swiss rules. After correcting a result or the entrants, use Unpair last round, then pair that round again.";
   /** Round 1 seated and PLAYED: a decided row, which `swissRoundHasPlayedResult` reads as a result. */
   const playedRound1 = () => fixtures([1]).map((f) => (f.round_no === 1 ? { ...f, status: "decided" } : f));
 
@@ -374,6 +374,45 @@ describe("StagesPanel — rounds >= 2 explain how to change a pairing (X-SW-30)"
     const html = panelHtml(menuFor(swissStage(), fixtures([1])), { dict: es, locale: "es" });
     expect(html).toContain(`${HINT}>${es["schedule.pairing.changeHint"]}</p>`);
     expect(es["schedule.pairing.changeHint"]).not.toBe(COPY);
+  });
+});
+
+// The drift card's Swiss note ("Waiting for the next round") names the button the rail shows for seating the waiting entrant.
+describe("StagesPanel — the Swiss waiting note names the rail's own button", () => {
+  const drift = { s1: { ghosts: [], unplaced: [{ id: "e9", display_name: "New Nadia" }] } };
+  const NOTE = /data-testid="roster-drift-swiss-note"[^>]*>([^<]*)<\/p>/;
+  const render = (rows: ReturnType<typeof fixtures>, over: Record<string, unknown> = {}, dict?: typeof es) => {
+    const panel = <StagesPanel {...props} stages={[swissStage()]} fixtures={rows} rosterDrift={drift} {...over} />;
+    return renderToStaticMarkup(dict ? <DictProvider dict={dict} locale="es">{panel}</DictProvider> : panel);
+  };
+  const played = () => fixtures([1]).map((f) => (f.round_no === 1 ? { ...f, status: "decided" } : f));
+  const lateStamp = { entrantSwissFirstRounds: { e9: { swiss_first_round: 2, swiss_first_round_stage_id: "s1" } } };
+  const DRAW = "Swiss pairs one round at a time. Use Draw round 1 to seat them.";
+  const REDO = "Swiss pairs one round at a time. To put them in round 1, use Unpair last round, then Draw round 1.";
+  const NEXT = "Swiss pairs one round at a time. Use Pair next round to seat them.";
+
+  it("round 1 unpaired, paired and unplayed, played, and a late entrant stamped for round 2", () => {
+    const ROWS = [
+      { name: "round 1 waiting", html: render(fixtures()), note: DRAW, button: ">Draw round 1</button>" },
+      { name: "round 1 paired, unplayed", html: render(fixtures([1])), note: REDO, button: ">Unpair last round</button>" },
+      { name: "round 1 played", html: render(played()), note: NEXT, button: ">Pair next round</button>" },
+      { name: "first round 2", html: render(fixtures([1]), lateStamp), note: NEXT, button: ">Pair next round</button>" },
+    ];
+    let checked = 0;
+    for (const r of ROWS) {
+      expect(NOTE.exec(r.html)?.[1], r.name).toBe(r.note);
+      expect(r.html, `${r.name}: the button the note names is on the card`).toContain(r.button);
+      checked++;
+    }
+    expect(checked, "anti-vacuity: rows").toBe(4);
+  });
+
+  it("in Spanish it names the Spanish buttons", () => {
+    const redo = NOTE.exec(render(fixtures([1]), {}, es))?.[1] ?? "";
+    expect(redo).toContain(es["schedule.unpair"]);
+    expect(redo).toContain(es["schedule.drawRound1"]);
+    expect(redo).not.toContain("{");
+    expect(NOTE.exec(render(played(), {}, es))?.[1]).toContain(es["schedule.pairNext"]);
   });
 });
 

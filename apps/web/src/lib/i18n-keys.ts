@@ -8002,6 +8002,7 @@ export type DictionaryKey =
   | "progression.rosterDrift.swissHeading"
   | "progression.rosterDrift.swissLabel"
   | "progression.rosterDrift.swissNote"
+  | "progression.rosterDrift.swissNoteRoundOne"
   | "progression.rosterDrift.unplacedLabel"
   | "progression.rosterDrift.vacantLabel"
   | "progression.sourceGroupRank"

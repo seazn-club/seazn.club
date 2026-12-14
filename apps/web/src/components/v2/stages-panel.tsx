@@ -156,7 +156,7 @@ import { tableCutDriftOf, tableCutDriftText, type TableCutDrift } from "@/lib/ta
 // split button's menu. Client-safe leaves only: never the
 // `@seazn/engine/scheduling` barrel (the whole solver; `@seazn/scheduler` is the grpc side).
 import type { SwissPairingMode } from "@/lib/swiss-pairing";
-import { swissPairingMenuFor, swissUnpairChangeHint, type EntrantSwissFirstRounds } from "@/lib/swiss-pairing-menu";
+import { swissPairingMenuFor, swissSeatRoute, swissUnpairChangeHint, type EntrantSwissFirstRounds } from "@/lib/swiss-pairing-menu";
 import { swissDoorRefusalText } from "@/lib/swiss-door-refusal";
 import { ROOT_KNOCKOUT_KINDS, isRunningRootSwiss } from "@/lib/open-entry-stages";
 // Competition Desk W2 (Task 4) — the run sheet's grouping builder + the
@@ -2100,6 +2100,20 @@ export function StagesPanel({ divisionId, competitionId, orgSlug, compSlug, divS
         // W4 B2 fix round 2 (item 1): an empty first-round place (a deleted entrant) is drift too — `rosterDriftShown` is the
         // one test, read by the banner below and by Update draw's offer.
         const hasDrift = rosterDriftShown(drift);
+        // The waiting note names the button the rail shows for seating them (read only when the card draws it).
+        const seatRoute = swissSeatRoute({
+          fixtures: swissShellFixtures,
+          canUnpair: canUnpairSwiss,
+          waitingIds: drift?.unplaced.map((e) => e.id) ?? [],
+          stageId: stage.id,
+          entrantFirstRounds: entrantSwissFirstRounds,
+        });
+        const swissSeatNote =
+          seatRoute === "redo_round_one"
+            ? msg("progression.rosterDrift.swissNoteRoundOne", { unpair: msg("schedule.unpair"), draw: msg("schedule.drawRound1") })
+            : msg("progression.rosterDrift.swissNote", {
+                button: msg(seatRoute === "draw" ? "schedule.drawRound1" : "schedule.pairNext"),
+              });
         // W4 B2 fix round 1 (item 6): a root knockout drawn before its roster moved is `active` before Start, so Generate comes
         // back as "Update draw" (place a newcomer / vacate a withdrawal in place) until the division starts.
         const updateDraw = knockoutUpdateDrawOffered({
@@ -2566,7 +2580,9 @@ export function StagesPanel({ divisionId, competitionId, orgSlug, compSlug, divS
                       </p>
                     )}
                     {swissAwaitingPairing(stage.kind, drift) && (
-                      <p className="mt-1 text-xs text-slate-600">{msg("progression.rosterDrift.swissNote")}</p>
+                      <p className="mt-1 text-xs text-slate-600" data-testid="roster-drift-swiss-note">
+                        {swissSeatNote}
+                      </p>
                     )}
                     {/* No destructive remedy for a swiss stage that is merely
                         between rounds. "Rebuild fixtures" deletes the round

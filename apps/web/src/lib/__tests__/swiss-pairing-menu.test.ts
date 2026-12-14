@@ -46,6 +46,7 @@ import {
   swissPairingMenuFor,
   swissPairingOptionLabel,
   swissPairingOverride,
+  swissSeatRoute,
   type SwissPairingMenu,
 } from "@/lib/swiss-pairing-menu";
 
@@ -454,7 +455,7 @@ describe("swissPairingChangeNote — the read-only line's guidance in round 2+ (
   it("a read-only round with the hint ⇒ the catalog's own line, as the coordinator's ruling wrote it", () => {
     expect(swissPairingChangeNote(readOnly, t)).toBe(en["schedule.pairing.changeHint"]);
     expect(en["schedule.pairing.changeHint"]).toBe(
-      "Round pairings follow the Swiss rules. After correcting a result or the entrants, Unpair, then Pair next.",
+      "Round pairings follow the Swiss rules. After correcting a result or the entrants, use Unpair last round, then pair that round again.",
     );
   });
 
@@ -468,6 +469,44 @@ describe("swissPairingChangeNote — the read-only line's guidance in round 2+ (
       checked++;
     }
     expect(checked).toBe(3);
+  });
+});
+
+// The drift card's note names the button the rail shows for seating a waiting entrant: Draw round 1 while round 1 is the one
+// waiting, Unpair then Draw round 1 when round 1 is paired and unplayed, Pair next round otherwise.
+describe("swissSeatRoute — which button seats a waiting Swiss entrant", () => {
+  const stageId = "stage-1";
+  const base = { fixtures: shells(3, 10), canUnpair: true, waitingIds: ["late"], stageId };
+  const r1 = seatRound(shells(3, 10), 1);
+
+  it("nobody waiting is never a way back into round 1", () => {
+    expect(swissSeatRoute({ ...base, fixtures: r1, waitingIds: [] })).toBe("pair_next");
+  });
+
+  it("round 1 still waiting (unpaired, or only partly seated) => draw", () => {
+    expect(swissSeatRoute({ ...base, canUnpair: false })).toBe("draw");
+    const partly = r1.map((r, i) => (i === 0 ? { ...r, away_entrant_id: null } : r));
+    expect(swissSeatRoute({ ...base, fixtures: partly })).toBe("draw");
+  });
+
+  it("round 1 paired, Unpair on offer => redo round 1; without Unpair (a result in it) => pair next", () => {
+    expect(swissSeatRoute({ ...base, fixtures: r1 })).toBe("redo_round_one");
+    expect(swissSeatRoute({ ...base, fixtures: r1, canUnpair: false })).toBe("pair_next");
+  });
+
+  it("round 2 paired => pair next, Unpair on offer or not", () => {
+    expect(swissSeatRoute({ ...base, fixtures: seatRound(r1, 2) })).toBe("pair_next");
+  });
+
+  it("a waiting entrant whose first round is later cannot be drawn into round 1; another stage's stamp is ignored", () => {
+    const late = { late: { swiss_first_round: 2, swiss_first_round_stage_id: stageId } };
+    expect(swissSeatRoute({ ...base, fixtures: r1, entrantFirstRounds: late })).toBe("pair_next");
+    // One of two is eligible: "put them in round 1" would be false for the other.
+    expect(swissSeatRoute({ ...base, fixtures: r1, waitingIds: ["new", "late"], entrantFirstRounds: late })).toBe("pair_next");
+    // Unpair keeps the stamp: with round 1 waiting again, Draw round 1 still leaves them out.
+    expect(swissSeatRoute({ ...base, canUnpair: false, entrantFirstRounds: late })).toBe("pair_next");
+    const elsewhere = { late: { swiss_first_round: 2, swiss_first_round_stage_id: "other" } };
+    expect(swissSeatRoute({ ...base, fixtures: r1, entrantFirstRounds: elsewhere })).toBe("redo_round_one");
   });
 });
 
