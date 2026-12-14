@@ -12,13 +12,15 @@ import { API_ONLY_ROWS, isKnobRow, type ApiOnlyRowKey } from "./catalogue.ts";
 import { routeTo, type Route } from "./routing.ts";
 import { templateFor } from "./templates.ts";
 
-/** The route to the wave that owns the organiser control each API-only row lacks. `knockout_third_place` has none since W4 T15: the
+/** The route to the wave that owns the organiser control each API-only row lacks. `group_group_ko`'s control exists since P1 G3 (the
+ *  builder's Groups -> Super groups -> Knockout card, catalogue.ts CARD_ROWS): what its wave still owes is the browser driver driving
+ *  it. `knockout_third_place` has none since W4 T15: the
  *  builder's Third place control builds it (catalogue.ts KNOB_ROWS), so it is no API-only row to judge - `isKnobRow` answers before
  *  this table is asked. A row the PRODUCT refuses on every
  *  sport has none: `page_playoff_only` and `stepladder_only` are refused standalone (W4 T16; RB4-S6, ruling 269 —
  *  catalogue.ts refusedCell, STANDALONE_REFUSED_REASON), so no wave owes them a control and no layer plans them. */
 export const API_ONLY_UI_WAVE: Readonly<Partial<Record<ApiOnlyRowKey, Route>>> = Object.freeze({
-  group_group_ko: routeTo("W5", "no builder control for two group stages (design §8)"),
+  group_group_ko: routeTo("W5", "the builder's Groups -> Super groups -> Knockout card builds it; the browser driver does not drive that card yet"),
 });
 /** No organiser control builds the cell: `wave` owes one. */
 export interface NoUiPath { readonly reachable: false; readonly wave: string; readonly template: null; readonly reason: string }

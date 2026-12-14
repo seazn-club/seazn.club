@@ -24,7 +24,8 @@ import { maxRoundPoints } from "@/server/engine-db/swiss-max-round-points";
 // arithmetic — see parseExtKey's own comment).
 import { rankedStageStandings, stageTablePoints, stageTablePointsBefore } from "@/server/engine-db/competition";
 import { forfeitPlayedFacts, playedFor } from "@/server/engine-db/forfeit-played";
-import { isSwissBoardSeated, isSwissByeShellExtKey, latestSeatedSwissRound, nextUnseatedSwissRound, planSwissShells, swissUndecidedBoards } from "@/lib/swiss-shell";
+import { isSwissBoardSeated, isSwissByeShellExtKey, latestSeatedSwissRound, nextUnseatedSwissRound, planSwissShells } from "@/lib/swiss-shell";
+import { swissUndecidedBoards } from "@/lib/swiss-waiting-boards";
 import { inSwissRoundField } from "@/lib/swiss-late-entry";
 import { type SwissPairingMode, storedSwissPairing, effectiveSwissPairing, SWISS_PAIRING_ROUND_ONE_ONLY_CODE, SWISS_PAIRING_ROUND_ONE_ONLY_MESSAGE } from "@/lib/swiss-pairing";
 import { byeAward, isOneSidedAwardBye } from "@/lib/fixture-bye";

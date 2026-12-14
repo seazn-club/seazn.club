@@ -5,8 +5,6 @@
 // server-only modules.
 
 import { isOneSidedAwardBye } from "./fixture-bye.ts";
-// The server's settled set, from its import-free leaf file: one authority, and safe for a client bundle.
-import { DECIDED } from "../server/usecases/stages/decided-statuses.ts";
 
 /** `HttpError.code` when a swiss stage is created (or a stage graph replaced)
  *  without a usable `config.rounds`. Lives HERE rather than in
@@ -151,7 +149,7 @@ export function isSwissBoardSeated(f: {
   return f.home_entrant_id !== null && f.away_entrant_id !== null;
 }
 
-type SwissFixtureRow = {
+export type SwissFixtureRow = {
   round_no: number;
   home_entrant_id: string | null;
   away_entrant_id: string | null;
@@ -190,27 +188,6 @@ export function nextUnseatedSwissRound(fixtures: readonly SwissFixtureRow[]): nu
     if (hasUnseated) return roundNo;
   }
   return null;
-}
-
-/** The boards that hold the next round (#208, #275): the seated, undecided boards of the round before the lowest unseated
- *  one, in board order. Empty before round 1 is paired and once every round is seated. A board with a result is out, and so
- *  is a bye (it is settled when it is seated). The server's refusal and the rail's count both read this. */
-export function swissUndecidedBoards(
-  fixtures: readonly (SwissFixtureRow & { id: string; seq_in_round: number; status: string })[],
-): { id: string; round: number; board: number }[] {
-  const next = nextUnseatedSwissRound(fixtures);
-  if (next === null || next <= 1) return [];
-  return fixtures
-    .filter((f) => f.round_no === next - 1 && isSwissBoardSeated(f) && !DECIDED.has(f.status))
-    .sort((a, b) => a.seq_in_round - b.seq_in_round)
-    .map((f) => ({ id: f.id, round: f.round_no, board: f.seq_in_round }));
-}
-
-/** #208: how many games "Pair next round" waits for. An abandoned board holds the round too, but it is not a game still to
- *  finish: the press stays live, and the server's refusal names the board and says to settle it. */
-export function swissGamesToFinish(fixtures: Parameters<typeof swissUndecidedBoards>[0]): number {
-  const abandoned = new Set(fixtures.filter((f) => f.status === "abandoned").map((f) => f.id));
-  return swissUndecidedBoards(fixtures).filter((b) => !abandoned.has(b.id)).length;
 }
 
 /** Highest fully seated round; null if none seated. */

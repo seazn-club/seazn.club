@@ -140,8 +140,8 @@ import {
   latestSwissRoundWithAnySeat,
   nextUnseatedSwissRound,
   swissRoundHasPlayedResult,
-  swissGamesToFinish,
 } from "@/lib/swiss-shell";
+import { swissGamesToFinish } from "@/lib/swiss-waiting-boards";
 import { SWISS_UNFINISHED_BOARDS_REASON, unfinishedBoardsOf, type UnfinishedBoard } from "@/lib/swiss-unfinished-refusal";
 // The Swiss shape legend (owner-approved 2026-09-22, option B) — the one line
 // under a swiss stage's title. Pure derivation + copy assembly live there; see

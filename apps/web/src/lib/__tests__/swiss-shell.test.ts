@@ -4,8 +4,6 @@ import {
   planSwissShells,
   isSwissBoardSeated,
   nextUnseatedSwissRound,
-  swissUndecidedBoards,
-  swissGamesToFinish,
   latestSeatedSwissRound,
   latestSwissRoundWithAnySeat,
   swissRoundHasPlayedResult,
@@ -13,6 +11,7 @@ import {
   isSwissByeShellExtKey,
   mintSwissBoardExtKeys,
 } from "@/lib/swiss-shell";
+import { swissGamesToFinish, swissUndecidedBoards } from "@/lib/swiss-waiting-boards";
 import { isOneSidedAwardBye } from "@/lib/fixture-bye";
 
 describe("swissBoardsForField", () => {
