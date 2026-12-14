@@ -100,6 +100,9 @@ export function LaunchActions({
     [ordered, activeEntrants],
   );
   const msgPlural = useMsgPlural();
+  // P1 G3 (#169): before the first match the stage's own Generate is the one primary button, so Start waits for a match. A ladder
+  // writes none (challenges add them), so Start stays its way in.
+  const startOffered = fixturesExist || ordered[0]?.kind === "ladder";
   const router = useRouter();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -200,7 +203,7 @@ export function LaunchActions({
 
   return (
     <div className="flex flex-wrap items-center gap-2">
-      {canEdit && divisionScoringClosed(status) && (
+      {canEdit && divisionScoringClosed(status) && startOffered && (
         <button
           type="button"
           data-testid="launch-start-division"

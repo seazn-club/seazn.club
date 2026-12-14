@@ -537,7 +537,8 @@ test.describe("W6 a waiting arrival is placed by one tap", () => {
   });
 });
 
-// T11 (RB6-E1, E2): 0 and 1 entrants are refused by name, through every door: Generate, Start (the console's and the board's), Rebuild.
+// T11 (RB6-E1, E2): 0 and 1 entrants are refused by name, through every door: Generate, the board's Start (the console offers none
+// before a match, #169), Rebuild.
 test.describe("W6 an empty double elimination says why", () => {
   const refusal = () => say("doubleElim.refusal.DE_TOO_FEW_ENTRANTS");
   const refusalEs = () => ES["doubleElim.refusal.DE_TOO_FEW_ENTRANTS"]!;
@@ -582,15 +583,15 @@ test.describe("W6 an empty double elimination says why", () => {
     await expect(page.getByTestId("schedule-warning")).toHaveText(refusalEs(), { timeout: STEP_MS });
   });
 
-  test("Start with one entrant, through the console's door and the board's: both say it by name and the division stays in setup", async ({ page, request }) => {
+  test("Start with one entrant: the console offers none before a match (#169), the board's Start says it by name and the division stays in setup", async ({ page, request }) => {
     test.setTimeout(budget(3, 8));
     const comp = await newCompetition(request, "W6 start one");
     const de = await deDivision(request, comp.id, "Single", 1, { generate: false });
     await page.goto(await divisionPath(request, de.divisionId, "?tab=fixtures"));
     await dismissCookieBanner(page);
-    await pressStart(page);
-    await expect(page.getByText(refusal(), { exact: true }), "the console's Start line").toBeVisible({ timeout: STEP_MS });
-    expect(await divisionStatus(request, de.divisionId), "the division stays in setup").toBe("setup");
+    // P1 G3 (#169): with no match the console offers the stage's Generate alone (its refusal is the test above).
+    await expect(page.getByTestId("stage-generate"), "the stage card is up").toBeVisible({ timeout: STEP_MS });
+    await expect(page.getByTestId("launch-start-division"), "no match yet: no Start").toHaveCount(0);
 
     await page.goto(await divisionPath(request, de.divisionId, "/schedule?tab=board"));
     // The board's Start has no confirm dialog (`start-confirm*` belongs to the console's launch actions): one tap, and the red line is the refusal.

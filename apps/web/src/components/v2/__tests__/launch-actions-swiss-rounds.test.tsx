@@ -70,7 +70,8 @@ const props: LaunchProps = {
   status: "setup",
   canEdit: true,
   fixtures: [],
-  fixturesExist: false,
+  // P1 G3 (#169): Start is offered once a match exists, so the refusal is met on a drawn division.
+  fixturesExist: true,
   entrantNames: {},
   stages: [{ kind: "swiss", progression: null, config: { rounds: 5 } }],
   competitionStatus: "published",

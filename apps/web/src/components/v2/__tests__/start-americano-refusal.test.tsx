@@ -83,6 +83,8 @@ async function launchStart(): Promise<string> {
     status: "scheduled",
     canEdit: true,
     fixtures: [],
+    // P1 G3 (#169): Start is offered once a match exists, so the refusal is met on a drawn division.
+    fixturesExist: true,
     entrantNames: {},
     stages: [{ kind: "americano", progression: null, config: { mode: "americano", courtCount: 1, rounds: 3 } }],
     competitionStatus: "published",

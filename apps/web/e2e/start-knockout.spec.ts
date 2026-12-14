@@ -2,7 +2,7 @@
 // "Compute proposal" step, and no Generate on the next stage first - its waiting matches are written by the press.
 import { expect, test, type Locator } from "@playwright/test";
 import { waitForHydration } from "./directory-kit";
-import { TAG, apiJson, divisionPath, expectNoHorizontalScroll, scoreFixture, stageCardOf } from "./helpers";
+import { TAG, addEntrantsViaApi, apiJson, divisionPath, expectNoHorizontalScroll, scoreFixture, stageCardOf } from "./helpers";
 import { seedGroupsToKnockout } from "./helpers/start-knockout";
 import { dismissCookieBanner } from "./scorepad-a11y-kit";
 import { say } from "./support/w6-double-elim-kit";
@@ -59,6 +59,38 @@ test("groups to knockout: greyed while a game is open, then one press draws the 
     await expect(rows.getByText(name, { exact: false }).locator("visible=true").first()).toBeVisible();
   }
   await expect(page.getByTestId("stage-advance"), "nothing left to start").toHaveCount(0);
+  await expectNoHorizontalScroll(page);
+});
+
+// P1 G3 (#169): before the first match the stage's own Generate is the one primary button; Start appears once it has written one.
+test("a new division shows only Generate; after it, Start appears", async ({ page }) => {
+  test.setTimeout(120_000);
+  const comp = await apiJson<{ id: string }>(page.request, "/api/v1/competitions", "POST", {
+    name: `One button ${TAG}`,
+    ends_on: "2030-12-31",
+    visibility: "private",
+  });
+  expect(comp.status, JSON.stringify(comp.error)).toBe(201);
+  const div = await apiJson<{ id: string }>(page.request, `/api/v1/competitions/${comp.data!.id}/divisions`, "POST", {
+    name: "Open",
+    sport_key: "generic",
+    variant_key: "score",
+    config: { points: { w: 3, d: 1, l: 0 }, progressScore: false },
+  });
+  expect(div.status, JSON.stringify(div.error)).toBe(201);
+  const divisionId = div.data!.id;
+  expect((await addEntrantsViaApi(page.request, divisionId, [`One A ${TAG}`, `One B ${TAG}`])).status).toBeLessThan(300);
+  const stage = await apiJson<{ id: string }>(page.request, `/api/v1/divisions/${divisionId}/stages`, "POST", { seq: 1, kind: "league", name: "League" });
+  expect(stage.status, JSON.stringify(stage.error)).toBe(201);
+
+  await page.goto(await divisionPath(page.request, divisionId, "?tab=fixtures"));
+  await dismissCookieBanner(page);
+  const generate = stageCardOf(page, stage.data!.id).getByTestId("stage-generate");
+  await expect(generate).toBeVisible({ timeout: STEP_MS });
+  await expect(page.getByTestId("launch-start-division"), "no match yet: Generate is the one primary button").toHaveCount(0);
+  await waitForHydration(generate);
+  await generate.click();
+  await expect(page.getByTestId("launch-start-division"), "a match exists: Start appears").toBeVisible({ timeout: STEP_MS });
   await expectNoHorizontalScroll(page);
 });
 

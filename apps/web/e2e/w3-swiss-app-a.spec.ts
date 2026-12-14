@@ -10,8 +10,10 @@ import {
   fixturePath,
   scoreFixture,
   seedVenueWithCourts,
+  stageCardOf,
   withDb,
 } from "./helpers";
+import { dismissCookieBanner } from "./scorepad-a11y-kit";
 import { closeOpenContexts } from "./spectator-public-helpers";
 import { openFormatDialog } from "./helpers/rules-strip";
 import { spectator } from "./spectator-w2-kit";
@@ -338,7 +340,7 @@ test.describe("X-SW-21 no Add match on a Swiss stage", () => {
 // The Settings tab's Rounds box names the same guidance before the organiser presses anything. Generic sport: the bounds
 // are arithmetic on the field, which no sport field reaches (swiss-rounds-cap.test.ts sweeps every sport on the server).
 test.describe("X-SW-16 rounds above the hard max are refused at Start", () => {
-  test("4 entrants × 5 rounds: Start is refused with the field's guidance, the division stays in setup, and the Format dialog names the guidance", async ({
+  test("4 entrants × 5 rounds: Draw round 1 and Start are refused with the field's guidance, the division stays in setup, and the Format dialog names the guidance", async ({
     page,
     request,
   }) => {
@@ -378,10 +380,12 @@ test.describe("X-SW-16 rounds above the hard max are refused at Start", () => {
       "For 4 entrants: 2 rounds recommended, at most 3.",
     );
 
-    // The console's Start, then its confirmation: refused, said in English copy from the dictionary, not the wire's.
-    await page.goto(await divisionPath(request, divisionId));
-    await page.getByRole("button", { name: "Start tournament" }).click();
-    await page.getByTestId("start-confirm-confirm").click();
+    // P1 G3 (#169): with no match the console offers no Start, so the stage's own "Draw round 1" is the press: refused, said in
+    // English copy from the dictionary, not the wire's.
+    await page.goto(await divisionPath(request, divisionId, "?tab=fixtures"));
+    await dismissCookieBanner(page);
+    await expect(page.getByTestId("launch-start-division"), "no match yet: no Start").toHaveCount(0);
+    await stageCardOf(page, stageId).getByTestId("stage-generate").click();
     await expect(page.getByText(`${uiEn["swiss.refusal.SWISS_ROUNDS_ABOVE_MAX"]} ${guidance}`)).toBeVisible({ timeout: 20_000 });
 
     // Nothing was written: the division is still in setup and the stage holds no fixture.

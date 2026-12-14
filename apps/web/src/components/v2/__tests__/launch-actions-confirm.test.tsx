@@ -405,7 +405,8 @@ describe("Start tournament confirms first", () => {
     //
     // Unlike the entrants and competition lines, this one is REPLACED rather
     // than omitted: the organiser is owed the format's state in both.
-    const empty = renderIsland(LaunchActions, baseProps({ fixtures: [] }));
+    // P1 G3 (#169): with no match only a ladder still offers Start, so the empty case is a ladder.
+    const empty = renderIsland(LaunchActions, baseProps({ fixtures: [], stages: stagesOf("ladder") }));
     await pressStart(empty);
     const emptyProps = confirmProps(empty.tree());
     expect(emptyProps.fixturesExist).toBe(false);
@@ -464,7 +465,8 @@ describe("Start tournament confirms first", () => {
       ["launch.confirm.formatGenerates", []],
       ["launch.confirm.formatOpen", FIXTURES],
     ] as const) {
-      const island = renderIsland(LaunchActions, baseProps({ fixtures: [...fixtures] }));
+      // P1 G3 (#169): only a ladder offers Start with no match.
+      const island = renderIsland(LaunchActions, baseProps({ fixtures: [...fixtures], ...(fixtures.length === 0 ? { stages: stagesOf("ladder") } : {}) }));
       await pressStart(island);
       const props = confirmProps(island.tree());
       const english = enDict[key] as string;

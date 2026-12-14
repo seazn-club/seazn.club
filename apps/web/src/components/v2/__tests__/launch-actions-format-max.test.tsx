@@ -29,7 +29,7 @@ const props = (over: Partial<LaunchProps>): LaunchProps =>
     status: "scheduled",
     canEdit: true,
     fixtures: [],
-    fixturesExist: false,
+    fixturesExist: true,
     entrantNames: {},
     stages: [LEAGUE],
     competitionStatus: "published",
@@ -71,6 +71,10 @@ describe("Start is disabled, with the server's reason, when the field is past it
     expect(over.reason, "the reason renders").toBeDefined();
     expect(textOf(over.reason!)).toBe(copy(max, max + 1));
     expect(propsOf(over.start!)["aria-describedby"]).toBe(propsOf(over.reason!).id);
+    // P1 G3 (#169): before the first match there is no Start, and the reason is still said.
+    const before = render({ activeEntrants: max + 1, fixturesExist: false });
+    expect(before.start).toBeUndefined();
+    expect(textOf(before.reason!)).toBe(copy(max, max + 1));
   });
 
   it("the ENTRY stage is judged, by seq, whatever order the list arrives in", () => {

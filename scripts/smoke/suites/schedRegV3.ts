@@ -534,11 +534,22 @@ export async function schedRegV3Suite(
   const fStage = v1data<{ id: string }>(
     await v1(free, `/api/v1/divisions/${fDiv.id}/stages`, "POST", { seq: 1, kind: "league", name: "League" }),
   );
+  const fixturesTab = `/o/${freeOrg.slug}/c/${fComp.slug}/d/${fDiv.slug}?tab=fixtures`;
+  // P1 G3 (#169): with no match the stage's own Generate is the one primary button; Start appears with the first match.
+  // Anchored on `data-testid="`: the flight payload spells the same name as `"data-testid":"…"`, which this cannot match.
+  const noMatchSheet = await html(free, fixturesTab);
+  check(
+    "p1 #169: a division with no match offers no Start tournament",
+    noMatchSheet.status === 200 && !noMatchSheet.body.includes('data-testid="launch-start-division"'),
+  );
   const fGen = v1data<{ fixtures: { id: string }[] }>(
     await v1(free, `/api/v1/stages/${fStage.id}/generate`, "POST", {}),
   );
-  const fixturesTab = `/o/${freeOrg.slug}/c/${fComp.slug}/d/${fDiv.slug}?tab=fixtures`;
   const untimedSheet = await html(free, fixturesTab);
+  check(
+    "p1 #169: once matches exist the Start tournament button is there",
+    untimedSheet.status === 200 && untimedSheet.body.includes('data-testid="launch-start-division"'),
+  );
   // Anchor on `="` — React serialises an omitted prop as `"$undefined"`, so a
   // bare `data-run-sheet-round-dates` probe would pass in both states.
   check(

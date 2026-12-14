@@ -54,6 +54,8 @@ const props = (): Parameters<typeof LaunchActions>[0] => ({
   status: "scheduled",
   canEdit: true,
   fixtures: [],
+  // P1 G3 (#169): Start is offered once a match exists, so the refusal is met on a drawn division.
+  fixturesExist: true,
   entrantNames: {},
   stages: [{ kind: "double_elim", progression: null, config: {} }],
   competitionStatus: "published",
