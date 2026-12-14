@@ -107,7 +107,7 @@ import { FinalPlacesCard } from "@/components/final-places-card";
 import type { FinalPlacesView } from "@/lib/final-places-view";
 import { WithReasonTip } from "@/components/v2/desk/reason-tip";
 import { bracketAccess, bracketPlacement } from "@/lib/bracket-view";
-import { BYE_REASON_KEYS, byeReason, roundOneByeHolders } from "@/lib/bye-reason";
+import { BYE_REASON_KEYS, byeReason, placedByQualifying, roundOneByes } from "@/lib/bye-reason";
 import { isReconcilingBracketKind } from "@/lib/reconciling-bracket-kinds";
 import { inheritedOrder as inheritedOrderOf, stagePooled, takesBestNthFrom, tiebreaksDiffer } from "@/components/v2/stage-rules/stage-tiebreaks-model";
 import type { StageTableRules } from "@/server/api-v1/schemas";
@@ -1729,11 +1729,13 @@ export function StagesPanel({ divisionId, competitionId, orgSlug, compSlug, divS
         // a double-elimination layout or a stepladder is not a card's to draw and keeps its place on the page.
         const bracketInCard = bracketPlacement(stage.kind, stageFixtures) === "card";
         // P1 G3 #81: who sat out the first round, and why - for the kinds whose draw gives byes (a knockout, a double elimination).
-        // An API stage that names its own bye recipients (`config.byes`) is left unsaid: no line here words that choice.
-        const byeHolders =
-          isReconcilingBracketKind(stage.kind) && !Array.isArray(stage.config.byes) ? roundOneByeHolders(stageFixtures, entrantSeeds ?? {}) : [];
-        const fedField = (stage.progression !== null && stage.progression !== undefined) || Array.isArray(stage.config.qualified);
-        const byesWhy = entrantSeeds === undefined ? null : byeReason({ holders: byeHolders, seeds: entrantSeeds, fed: fedField });
+        // An API stage that overrides its own draw (`config.byes`, `config.slotOrder`) is left unsaid: no line here words that choice.
+        const byes =
+          isReconcilingBracketKind(stage.kind) && !Array.isArray(stage.config.byes) && !Array.isArray(stage.config.slotOrder)
+            ? roundOneByes(stageFixtures, entrantSeeds ?? {})
+            : { holders: [], others: [] };
+        const byesWhy =
+          entrantSeeds === undefined ? null : byeReason({ ...byes, seeds: entrantSeeds, fed: placedByQualifying(stage.progression, stage.config) });
         // SCF fix round 1 (owner 2026-11-03: "every knockout stage card gets a Bracket button"): EVERY bracket-kind card carries the button,
         // and `bracketAccess` says what it does - open the tree in the card (`toggle`), jump to the page's tree (`link`, the double
         // elimination layout and the stepladder, whose trees stay on the page), or sit greyed with its reason until there is something to
@@ -2609,7 +2611,7 @@ export function StagesPanel({ divisionId, competitionId, orgSlug, compSlug, divS
                 {byesWhy === null ? null : (
                   <p data-testid="stage-byes-line" className="min-w-0 border-b border-slate-100 px-4 py-2 text-xs wrap-break-word text-slate-600">
                     {msg(BYE_REASON_KEYS[byesWhy], {
-                      names: new Intl.ListFormat(locale, { style: "long", type: "conjunction" }).format(byeHolders.map((id) => entrantNames[id] ?? "")),
+                      names: new Intl.ListFormat(locale, { style: "long", type: "conjunction" }).format(byes.holders.map((id) => entrantNames[id] ?? "")),
                     })}
                   </p>
                 )}

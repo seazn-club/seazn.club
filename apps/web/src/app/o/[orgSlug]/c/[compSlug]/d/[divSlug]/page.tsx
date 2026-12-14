@@ -1141,7 +1141,8 @@ export default async function DivisionPage({
                 {drawsToConfirm.map((st) => (
                   <p key={st.id} className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
                     <span>
-                      {KNOCKOUT_TARGET_KINDS.has(st.kind)
+                      {/* Two waiting draws are each named: "the knockout draw" twice would not say which is which. */}
+                      {drawsToConfirm.length === 1 && KNOCKOUT_TARGET_KINDS.has(st.kind)
                         ? t(dict, "progression.confirmNeeded.knockout")
                         : t(dict, "progression.confirmNeeded.stage", { stage: st.name })}
                     </span>

@@ -285,6 +285,12 @@ describe("#4 the Entrants tab says a draw is waiting to be confirmed", () => {
     expect(checked).toBe(2);
   });
 
+  it("two draws waiting: each is named, so the two lines differ", async () => {
+    state.stages = [LEAGUE, next("knockout", "Finals"), { ...next("knockout", "Plate"), id: "st-3", seq: 3 }];
+    proposed("draft");
+    expect((await banner())!.words).toEqual(["The Finals draw needs confirming.", "Open the draw", "The Plate draw needs confirming.", "Open the draw"]);
+  });
+
   it("a group stage waiting for its draw is named", async () => {
     state.stages = [{ ...LEAGUE, kind: "group" }, next("group", "Super groups")];
     proposed("draft");

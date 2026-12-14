@@ -3,7 +3,7 @@
 // draw rule itself, never against a table typed here.
 // single-sport: the draw reads seeds only, never a sport rule.
 import { describe, expect, it } from "vitest";
-import { byeReason, roundOneByeHolders } from "@/lib/bye-reason";
+import { byeReason, placedByQualifying, roundOneByes } from "@/lib/bye-reason";
 import { generate, generatedAward, knockoutDraws, knockoutDrawOrder } from "@/server/usecases/stages/generators";
 
 const STAGE = "99999999-9999-4999-8999-999999999999";
@@ -22,7 +22,7 @@ function drawn(seeds: (number | null)[], cfg: Record<string, unknown> = {}, kind
     away_slot_label: null,
   }));
   const seedOf = Object.fromEntries(active.map((e) => [e.id, e.seed]));
-  return { active, seeds: seedOf, rows, holders: roundOneByeHolders(rows, seedOf) };
+  return { active, seeds: seedOf, rows, ...roundOneByes(rows, seedOf) };
 }
 const UNSEEDED = [null, null, null, null, null];
 
@@ -31,8 +31,8 @@ describe("byeReason", () => {
     const full = drawn([1, 2, 3, 4]);
     expect(full.rows.length, "premise: a bracket was drawn").toBeGreaterThan(0);
     expect(full.holders, "four entrants fill four places").toEqual([]);
-    expect(byeReason({ holders: full.holders, seeds: full.seeds, fed: false })).toBeNull();
-    expect(byeReason({ holders: roundOneByeHolders([], {}), seeds: {}, fed: true })).toBeNull();
+    expect(byeReason({ ...full, fed: false })).toBeNull();
+    expect(byeReason({ ...roundOneByes([], {}), seeds: {}, fed: true })).toBeNull();
   });
 
   it("the holders are read off the stored bye lines, best seed first", () => {
@@ -54,9 +54,30 @@ describe("byeReason", () => {
       const d = drawn([...c.seeds], c.cfg);
       expect(d.holders, c.reason).toHaveLength(3);
       expect(knockoutDraws(d.active, c.cfg), `${c.reason}: the draw rule`).toBe(c.draws);
-      expect(byeReason({ holders: d.holders, seeds: d.seeds, fed: c.fed })).toBe(c.reason);
+      expect(byeReason({ holders: d.holders, others: d.others, seeds: d.seeds, fed: c.fed })).toBe(c.reason);
       checked++;
     }
     expect(checked, "all four reasons").toBe(4);
+  });
+
+  it("no reason once a seed edited after the draw puts someone without a bye above a holder", () => {
+    const d = drawn([1, 2, 3, 4, 5]);
+    expect([...d.others].sort(), "premise: the one first-round match is between seeds 4 and 5").toEqual(["e4", "e5"]);
+    expect(byeReason({ ...d, fed: false })).toBe("seeds");
+    expect(byeReason({ ...d, seeds: { ...d.seeds, e4: 1, e1: 4 }, fed: false })).toBeNull();
+  });
+
+  it("a fed field is placed by qualifying, except a Plate's, which is re-seeded like a root bracket", () => {
+    const from = (kind: string) => ({ sources: [{ stage: "previous", take: [{ kind }] }] });
+    const qualified = ["e1", "e2"];
+    expect(placedByQualifying(null, {}), "a root bracket").toBe(false);
+    expect(placedByQualifying(from("rankRange"), {})).toBe(true);
+    expect(placedByQualifying(null, { qualified })).toBe(true);
+    let plates = 0;
+    for (const kind of ["firstLosses", "roundLosers"]) {
+      expect(placedByQualifying(from(kind), { qualified }), kind).toBe(false);
+      plates++;
+    }
+    expect(plates).toBe(2);
   });
 });

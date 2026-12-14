@@ -142,6 +142,32 @@ describe("#3 a played-out table whose stage is still open speaks in the present"
     // case-sensitive: the stored verdict kind "qualified" is in the document, the shown words are what is checked
     expect(open).not.toMatch(/Qualified|[Ww]ent through|[Dd]id not go through/);
   });
+
+  // es and fr had one word for both cases ("Clasificado", "Qualifié"), so an open stage still said Qualified.
+  it("every locale words an open stage differently from a completed one, and never with the completed chip's word", () => {
+    let checked = 0;
+    for (const locale of ["en", "es", "fr", "nl"] as const) {
+      const dict = DICTS[locale];
+      const base = input({ ids: FOUR, fixtures: finished(), order: FOUR });
+      const view = (isFinished: boolean) =>
+        buildQualificationView({
+          ...base,
+          stage: { ...base.stage, finished: isFinished },
+          msg: (k: TKey, v?: Record<string, string | number>) => t(dict, k, v),
+          plural: (k: string, c: number, v?: Record<string, string | number>) => plural(dict, k, c, locale, v),
+        })!;
+      const words = (v: ReturnType<typeof view>) => [v.rows.A!.label, v.rows.A!.headline, v.rows.A!.ariaLabel, v.table.legend.through];
+      const open = words(view(false));
+      const done = words(view(true));
+      const qualified = t(dict, "table.qual.status.qualified").toLocaleLowerCase(locale);
+      open.forEach((said, i) => {
+        expect(said, `${locale} #${i}`).not.toBe(done[i]);
+        expect(said.toLocaleLowerCase(locale), `${locale} #${i}: an open stage says "${qualified}"`).not.toContain(qualified);
+        checked++;
+      });
+    }
+    expect(checked, "four places x four locales").toBe(16);
+  });
 });
 
 describe("X-QS-1 / X-QS-2 a finished table keeps its cut, frozen (W5 app PR B Task 6)", () => {

@@ -1274,6 +1274,23 @@ describe("P1 G3 #81: a bracket card names its first-round byes", () => {
     expect(line(html)).toBe(UI["knockout.byes.qualifiers"]!.replace("{names}", "Team T1, Team T2, and Team T3"));
   });
 
+  it("a Plate (fed by first losses) is re-seeded, so it names the seeds, not qualifiers", () => {
+    const plate = { ...stageRow({ id: BR, kind: "knockout", name: "Plate", config: { qualified: T5 } }), progression: { timing: "setup", sources: [{ stage: "previous", take: [{ kind: "firstLosses" }] }] } };
+    const html = card("knockout", stored("knockout", 5), { stages: [plate] });
+    expect(line(html)).toBe(UI["knockout.byes.seeds"]!.replace("{names}", "Team T1, Team T2, and Team T3"));
+  });
+
+  it("no line: a draw the API overrode (its own bye list or slot map)", () => {
+    let checked = 0;
+    for (const config of [{ byes: ["T1", "T2", "T3"] }, { slotOrder: [1, null, 2, null, 3, null, 4, 5] }]) {
+      const html = card("knockout", stored("knockout", 5), { stages: [stageRow({ id: BR, kind: "knockout", name: "Knockout", config })] });
+      expect(count(html, "stage-bracket"), "premise: the bracket card rendered").toBe(1);
+      expect(line(html), Object.keys(config)[0]).toBeNull();
+      checked++;
+    }
+    expect(checked).toBe(2);
+  });
+
   it("no line: a full bracket has no byes", () => {
     const html = card("knockout", stored("knockout", 4));
     expect(count(html, "stage-bracket"), "premise: the bracket card rendered").toBe(1);
