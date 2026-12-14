@@ -524,7 +524,8 @@ export function TemplateDetailSheet({
       } else if (err instanceof ApiV1Error && err.code === DATE_TOO_FAR) {
         setError(dateTooFarText(String(err.extra.max)));
       } else {
-        setError(err instanceof Error ? err.message : msg("comp.wizard.failed"));
+        // Never the server's own words, which are English. A version retired by a deploy is mended by a reload.
+        setError(msg(err instanceof ApiV1Error && err.code === "TEMPLATE_VERSION_RETIRED" ? "templates.detail.retired" : "templates.detail.failed"));
       }
     } finally {
       setBusy(false);

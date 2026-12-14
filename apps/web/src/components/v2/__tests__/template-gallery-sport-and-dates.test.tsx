@@ -8,6 +8,7 @@ import { propsOf, renderIsland, textOf, walk } from "@/components/__tests__/_hoo
 import { Modal } from "@/components/modal";
 import { DateTimeField } from "../shared/datetime-field";
 import { TemplateCard, TemplateDetailSheet } from "../template-gallery";
+import { ApiV1Error } from "@/lib/client-v1";
 import { getTemplate } from "@/server/templates/catalog";
 import type { CompetitionTemplate } from "@/server/templates/schema";
 import enUi from "@/dictionaries/en/ui.json";
@@ -17,11 +18,16 @@ import nlUi from "@/dictionaries/nl/ui.json";
 import { t as tRuntime } from "@/lib/i18n-runtime";
 import type { Dict, Locale } from "@/lib/i18n-constants";
 
-const h = vi.hoisted(() => ({ locale: "en" }));
+const h = vi.hoisted(() => ({ locale: "en", refusal: null as unknown }));
 const DICTS: Record<string, Dict> = { en: enUi as Dict, es: esUi as Dict, fr: frUi as Dict, nl: nlUi as Dict };
 const msgOf = (locale: string) => (key: string, vars?: Record<string, string | number>) => tRuntime(DICTS[locale]!, key, vars);
 
 vi.mock("next/navigation", () => ({ useRouter: () => ({ push: vi.fn(), refresh: vi.fn() }) }));
+// Only the create is refused here; no other case sends a request.
+vi.mock("@/lib/client-v1", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/client-v1")>()),
+  apiV1: () => Promise.reject(h.refusal),
+}));
 vi.mock("@/components/i18n/dict-provider", async () => {
   const actual = await vi.importActual<typeof import("@/components/i18n/dict-provider")>("@/components/i18n/dict-provider");
   return { ...actual, useT: () => msgOf(h.locale) };
@@ -112,5 +118,32 @@ describe("the template sheet's dates", () => {
     vi.useRealTimers();
     expect(propsOf(submitButton(island)).disabled).toBe(true);
     expect(textOf(island.tree())).toContain("Pick a date no later than 14 Dec 2031.");
+  });
+});
+
+describe("a refused create is said in the organiser's language", () => {
+  it("a retired template version, and any other refusal, ask for a reload in four locales; the server's English never shows", async () => {
+    const REFUSALS = [
+      [new ApiV1Error("template 'wc32' version 1 is retired — current is 2", 409, "TEMPLATE_VERSION_RETIRED", { live_version: 2 }), "templates.detail.retired"],
+      [new ApiV1Error("unexpected server words", 500, "INTERNAL", {}), "templates.detail.failed"],
+    ] as const;
+    let checked = 0;
+    for (const locale of ["en", "es", "fr", "nl"] as Locale[]) {
+      h.locale = locale;
+      for (const [refusal, key] of REFUSALS) {
+        const want = (DICTS[locale] as unknown as Record<string, string>)[key];
+        expect(want, `${locale} has ${key}`).toBeTruthy();
+        h.refusal = refusal;
+        const island = mountSheet();
+        dates(island)[0]!.onChange("2027-03-01");
+        const form = island.tree().find((el) => el.type === "form")!;
+        await (propsOf(form) as { onSubmit: (e: { preventDefault: () => void }) => Promise<void> }).onSubmit({ preventDefault: () => {} });
+        expect(textOf(island.tree()), `${locale} ${refusal.code}`).toContain(want);
+        expect(textOf(island.tree()), `${locale} ${refusal.code}`).not.toContain(refusal.message);
+        checked++;
+      }
+    }
+    h.locale = "en";
+    expect(checked).toBe(8);
   });
 });

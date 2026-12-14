@@ -6965,6 +6965,8 @@
   "templates.detail.count.label": "Aantal deelnemers",
   "templates.detail.count.hint": "Aantallen die precies in poules van 4 passen.",
   "templates.detail.noSports": "Er is op dit moment geen sport beschikbaar om dit sjabloon op te bouwen, dus het kan niet worden ingesteld. Laad de pagina opnieuw of start een lege competitie.",
+  "templates.detail.retired": "Dit sjabloon is bijgewerkt. Laad de pagina opnieuw en probeer het nog eens.",
+  "templates.detail.failed": "De competitie kon niet worden aangemaakt. Laad de pagina opnieuw en probeer het nog eens.",
   "templates.detail.shape.pools": "{count} poules van {size}",
   "templates.detail.take.topNPerGroup": "De beste {n} per groep",
   "templates.detail.take.bestNth": "{count} van de beste {nth} plaatsen",
