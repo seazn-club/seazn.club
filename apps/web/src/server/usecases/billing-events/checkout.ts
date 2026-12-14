@@ -24,6 +24,7 @@ import { getSizePack } from "@/lib/size-packs";
 import { handleRegistrationCheckoutCompleted } from "@/server/usecases/registrations";
 import { alertCreditPackGrantFailed, alertSizePackGrantFailed } from "./staff-alerts";
 import { checkoutGroupId } from "./group-resolution";
+import { reportOneOffSale } from "./one-off-sales";
 
 // ---------------------------------------------------------------------------
 // Event handlers
@@ -41,6 +42,11 @@ export async function handleCheckoutCompleted(session: Stripe.Checkout.Session) 
     await handleRegistrationCheckoutCompleted(session);
     return;
   }
+
+  // Affiliate reporting for the one-off products (Event Pass, Seazn packs, AI packs). FIRST, before any limb, because the limbs below
+  // return from many places and a report placed in one would be skipped by the others. reportOneOffSale swallows and logs its own
+  // failure, so nothing it does (a lookup error, a Revshare outage) can reach a grant. Pro is NOT reported here: it is invoice-reported.
+  await reportOneOffSale(session);
 
   // Size-pack one-time purchase (v17 SPEC-2 §3, Phase 3 Task 3b) — lifts ONE
   // competition's entrant cap by writing an org_addons row. This is the SINGLE
