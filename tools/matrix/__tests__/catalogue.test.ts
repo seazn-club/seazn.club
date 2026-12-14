@@ -18,7 +18,7 @@ import { COUNTRY_SEPARATION_NOT_OFFERED_MESSAGE } from "../../../apps/web/src/li
 import { schemasText } from "./product-text.ts";
 import { SWISS_REQUESTED_BYES_DEFERRED_MESSAGE } from "../../../apps/web/src/lib/swiss-refusals.ts";
 import {
-  API_ONLY_ROWS, BUILDER_DEFAULT_KNOBS, BUILDER_KNOB_BOUNDS, BUILDER_PREFERRED_VARIANT, ROW_KEYS,
+  API_ONLY_ROWS, BUILDER_DEFAULT_KNOBS, BUILDER_KNOB_BOUNDS, BUILDER_PREFERRED_VARIANT, CARD_ROWS, ROW_KEYS,
   SPORT_KEYS, TEMPLATE_ROW_KEYS, UnknownRow, builderDefaultVariant, builderStages, cellId, stagesForRow,
 } from "../lib/catalogue.ts";
 
@@ -74,7 +74,19 @@ describe("catalogue — empty case first", () => {
 describe("catalogue — rows", () => {
   it("every template row exists in the product's STAGE_TEMPLATES, and nothing there is missing from the catalogue", () => {
     const product = STAGE_TEMPLATES.map((t) => t.key).sort();
-    expect([...TEMPLATE_ROW_KEYS].sort()).toEqual(product);
+    expect([...TEMPLATE_ROW_KEYS, ...Object.keys(CARD_ROWS)].sort()).toEqual(product);
+  });
+
+  it("a card another row plays builds that row's graph: the same kinds, pools and feeds", () => {
+    const shape = (stages: { kind: string; config: Record<string, unknown>; progression: unknown }[]) =>
+      stages.map((s) => ({ kind: s.kind, pools: (s.config as { pools?: unknown }).pools, progression: s.progression }));
+    let checked = 0;
+    for (const [card, row] of Object.entries(CARD_ROWS)) {
+      const own = STAGE_TEMPLATES.find((t) => t.key === card)!.build(BUILDER_DEFAULT_KNOBS);
+      expect(shape(own), card).toEqual(shape(stagesForRow(row)));
+      checked++;
+    }
+    expect(checked).toBeGreaterThan(0);
   });
 
   it("a misspelled key throws UnknownRow instead of building a league (Review Focus 2)", () => {

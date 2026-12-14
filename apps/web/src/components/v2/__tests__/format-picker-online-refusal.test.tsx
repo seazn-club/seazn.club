@@ -113,7 +113,8 @@ describe("an online division's Format dialog greys the formats Online Chess does
 
   it("the positive pair: the same dialog on a division that does NOT play online greys nothing for the format", () => {
     for (const onlinePlay of [false, undefined]) {
-      const h = dialog({ onlinePlay });
+      // Twelve entrants: Groups → Super groups → Knockout needs them, so no card is greyed for its own field minimum.
+      const h = dialog({ onlinePlay, entrants: 12 });
       let checked = 0;
       for (const key of OFFER) {
         expect(inCard(cardOf(h, key), `division-builder-online-reason-${key}`), `${key} online=${String(onlinePlay)}`).toBeUndefined();

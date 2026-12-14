@@ -11,6 +11,8 @@ Most cups send the top of each group into a knockout. In the app this is one cho
 
 On the **Fixtures** tab, **+ Add stage** has a **Qualify from table** choice, and it offers **Top N**. The **Format** button on **Division rules** also lists suggested formats, such as **Groups + knockout**.
 
+With 12 or more entrants, the Format list also offers **Groups → Super groups → Knockout**. Groups of about four play first. The top two of each go into two super groups, and the top two of each super group play semi-finals and a final.
+
 When the groups finish, the knockout stage shows a **Seed proposal** card with **Proposed qualifiers**. Choose **Confirm proposal** to fill the bracket. The card warns that once confirmed, Undo cannot take the draw back. Unless you set your own order, the bracket seeds in the standard way, so the top two seeds meet only in the final.
 
 ## Through the API

@@ -41,7 +41,7 @@ import { setOrgPlan } from "@/lib/__tests__/_billing-group";
 import type { AuthCtx } from "@/server/api-v1/auth";
 import { bracketPlacement, type BracketPlacement } from "@/lib/bracket-view";
 import { BRACKET_STAGE_KINDS } from "@/lib/run-sheet-groups";
-import { STAGE_TEMPLATES, buildTemplateStages, type StageDraft, type TemplateKnobs } from "@/lib/format-templates";
+import { GROUPS_SUPER_KO_MIN_ENTRANTS, STAGE_TEMPLATES, buildTemplateStages, type StageDraft, type TemplateKnobs } from "@/lib/format-templates";
 import { PLATE_MIN, QUALIFYING_MAIN_MIN } from "@/lib/format-size-gates";
 import { foldFirstLosses } from "@/lib/division-builder/__tests__/first-loss-fold";
 import { EngineError } from "@seazn/engine/core";
@@ -146,6 +146,9 @@ const wideFields = (from: number): number[] => [...Array.from({ length: 19 - fro
 const NAMED_FIELDS = [5, 6, 7, 9, 17];
 /** The cut sizes the seeded pass asks (a Plate's round-1 loser count; a Qualifying + Main draw's cut). */
 const SEEDED_QS = [3, 4];
+/** P1 G3: a template offered from a floor is asked from that floor up (Groups -> Super groups -> Knockout needs three groups of
+ *  about four). Its draft also reads the field (`entrants`), which every other template ignores. */
+const FIELD_FLOOR: Readonly<Record<string, number>> = { groups_super_ko: GROUPS_SUPER_KO_MIN_ENTRANTS };
 /** A refusal is the usecase saying no to an impossible request, not a stage that lost its bracket. Each known one is tied to the cases it
  *  covers - a label pattern AND an exact count - so a new refusing size or template fails instead of matching a loose regex. */
 /** Marks the one rule whose count is measured per run (`auditRefusals`' `d10`), not declared. */
@@ -357,10 +360,10 @@ describe.skipIf(!HAS_DB)("every bracket-type stage the engine builds has a brack
     const FIELDS = [2, 4, 9, 17, 33];
     const QS = [2, 3, 4, 5, 6, 8, 16];
     for (const t of BRACKET_TEMPLATES) {
-      for (const n of FIELDS) {
+      for (const n of FIELDS.filter((x) => x >= (FIELD_FLOOR[t.key] ?? 0))) {
         for (const q of usesQualified(t) ? QS.filter((x) => x <= n) : [4]) {
           for (const pools of usesPools(t) ? [2, 3, 4].filter((p) => p <= Math.floor(n / 2)) : [2]) {
-            const base = buildTemplateStages(t.key, KNOBS(q, { poolCount: pools }));
+            const base = buildTemplateStages(t.key, KNOBS(q, { poolCount: pools, entrants: n }));
             // The third-place knob exists on the knockout kind only: a template with none has one variant, not two.
             for (const third of base.some((d) => d.kind === "knockout") ? [false, true] : [false]) {
               await dayOne(`${t.key} n=${n} q=${q} pools=${pools} third=${third}`, n, third ? withThirdPlace(base) : base);
@@ -378,10 +381,11 @@ describe.skipIf(!HAS_DB)("every bracket-type stage the engine builds has a brack
     for (const t of BRACKET_TEMPLATES) {
       if (!t.build(KNOBS(4)).some((s) => s.progression !== null)) continue;
       const from = WIDE_FROM[t.key];
-      for (const n of from === undefined ? [5, 8] : wideFields(from)) {
+      const floor = FIELD_FLOOR[t.key];
+      for (const n of from !== undefined ? wideFields(from) : floor !== undefined ? [floor] : [5, 8]) {
         for (const q of usesQualified(t) ? SEEDED_QS : [4]) {
           for (const third of n === 8 ? [false, true] : [false]) {
-            const base = buildTemplateStages(t.key, KNOBS(q));
+            const base = buildTemplateStages(t.key, KNOBS(q, { entrants: n }));
             if (from !== undefined) wideAsked.push({ key: t.key, n, q, third });
             await seeded(`${t.key} n=${n} q=${q} third=${third}`, n, third ? withThirdPlace(base) : base);
           }

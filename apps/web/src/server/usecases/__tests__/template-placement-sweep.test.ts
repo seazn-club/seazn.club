@@ -131,7 +131,8 @@ function topNFor(template: string, n: number): number {
 /** The stage drafts the builder posts for `template` at a field of `n`, optionally with a third-place match on every
  *  knockout stage (the knob exists on the knockout kind only). */
 function draftsFor(template: string, n: number, third: boolean): StageDraft[] {
-  const drafts = formatStagesFor(template, { ...openingKnobs(n), qualified: topNFor(template, n), standingsCarry: "none", thirdPlace: "shared", bracketReset: true });
+  // The field goes with the knobs, as the builder sends it: Groups -> Super groups -> Knockout sizes its groups from it.
+  const drafts = formatStagesFor(template, { ...openingKnobs(n), qualified: topNFor(template, n), standingsCarry: "none", thirdPlace: "shared", bracketReset: true }, n);
   return third ? drafts.map((d) => (d.kind === "knockout" ? { ...d, config: { ...d.config, thirdPlace: true } } : d)) : drafts;
 }
 
@@ -515,6 +516,21 @@ describe.skipIf(!HAS_DB)("every in-scope format template is generated as the eng
       }
     }, 600_000);
   }
+
+  // P1 G3: the builder's own drafts at its floor, through the real create door and Generate.
+  it("Groups -> Super groups -> Knockout at twelve is stored as three stages, both fed ones timed for setup, and drawn day one", async () => {
+    const { auth, divisionId } = await rig(SPORTS[0]!, 12);
+    const drafts = draftsFor("groups_super_ko", 12, false);
+    const stages = await createStages(auth, divisionId, drafts.map((d, i) => ({ ...d, seq: i + 1 })) as CreateStages);
+    expect(
+      stages.map((s) => [s.kind, (s.config as { pools?: { count?: number } }).pools?.count ?? null, (s.progression as { timing?: string } | null)?.timing ?? null]),
+    ).toEqual([["group", 3, null], ["group", 2, "setup"], ["knockout", null, "setup"]]);
+    for (const s of stages) {
+      await generateStageFixtures(auth, s.id);
+      const [{ n }] = await sql<{ n: number }[]>`select count(*)::int as n from fixtures where stage_id = ${s.id}`;
+      expect(n, `${s.kind} is drawn`).toBeGreaterThan(0);
+    }
+  }, 120_000);
 
   it("the verdicts: every match placed with a time AND a court, every bye off the timetable, gates refused by name, owed lines exactly the named ones", () => {
     const by = (key: (c: Checked) => string) =>
@@ -1009,11 +1025,12 @@ describe("the sweep's line-fate oracle (no database)", () => {
     expect(Object.keys(EXCLUDED), "the excluded keys").toHaveLength(EXCLUDED_COUNT);
     expect(Object.keys(EXCLUDED), "only the ladder (W7b) is left out").toEqual(["ladder"]);
     for (const key of PAIR_FORMATS) expect(STAGE_TEMPLATES.some((t) => t.key === key), `${key} is a live template, swept by the pair describes`).toBe(true);
-    // The catalogue's size, as a literal (16): a template added or removed is a scope decision this
+    // The catalogue's size, as a literal (17; P1 G3 added groups_super_ko, swept): a template added or removed is a scope decision this
     // sweep must take, not one it absorbs into IN_SCOPE unseen. W5 T14 added group_only (a group stage drawn and placed like
     // groups_ko's first stage): IN SCOPE, so the sweep generates and places it at every field, sport and kind.
-    expect(STAGE_TEMPLATES.map((t) => t.key), "the STAGE_TEMPLATES catalogue").toHaveLength(16);
+    expect(STAGE_TEMPLATES.map((t) => t.key), "the STAGE_TEMPLATES catalogue").toHaveLength(17);
     expect(IN_SCOPE, "group_only is swept").toContain("group_only");
+    expect(IN_SCOPE, "groups_super_ko is swept").toContain("groups_super_ko");
     expect(IN_SCOPE.length, "anti-vacuity: templates in scope").toBeGreaterThan(0);
     expect(SPORTS.length, "two or more sports (one per declared default entrant kind)").toBeGreaterThanOrEqual(2);
     expect(new Set(SPORTS.map((s) => s.kind)).size, "the sports differ in entrant model").toBe(SPORTS.length);

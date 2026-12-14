@@ -13,6 +13,7 @@ import type { ViewerPlan } from "@/lib/viewer-plan";
 import { cutIssue, type CutReason } from "@/lib/field-cut-gate";
 import { MIN_POOL_SIZE, poolSizeIssue } from "@/lib/pool-size-gate";
 import {
+  GROUPS_SUPER_KO_MIN_ENTRANTS,
   applyStandingsCarry,
   buildTemplateStages,
   clampKnob,
@@ -46,6 +47,9 @@ export interface FormatKnobValues {
   /** P1 G3 (#76): the Swiss rounds still follow the field - the stored stage is automatic and no number has been typed.
    *  Sent as `roundsAuto`; absent, `swissRounds` is the organiser's fixed count. */
   swissRoundsAuto?: boolean;
+  /** P1 G3: the group count the division's Groups → Super groups → Knockout already has (the Format dialog), so a re-Apply keeps it
+   *  whoever has signed up since. Absent, the field sizes the groups. */
+  storedGroups?: number | null;
 }
 export interface StoredAmericano {
   mode: "americano" | "mexicano";
@@ -76,7 +80,7 @@ export function formatKnobsShown(template: string): FormatKnobsShown {
     secondStage: template === "league_ko" || template === "groups_ko" || template === "group_stepladder" || template === "swiss_knockout",
     pools: template === "groups_ko" || template === "group_only",
     rounds: template === "swiss" || template === "swiss_playoff" || template === "swiss_knockout",
-    legs: template === "league" || template === "league_ko" || template === "groups_ko" || template === "group_only" || template === "group_stepladder",
+    legs: template === "league" || template === "league_ko" || template === "groups_ko" || template === "group_only" || template === "groups_super_ko" || template === "group_stepladder",
     carry: templateHasProgression(template),
     thirdPlace: hasStageOfKind(template, "knockout"),
     grandFinal: hasStageOfKind(template, "double_elim"),
@@ -185,6 +189,12 @@ export function formatBoundText(issue: FormatBoundIssue, msg: (key: MessageKey, 
     : msg("wizard.err.poolSizeNone", vars);
 }
 
+/** P1 G3: Groups → Super groups → Knockout needs three groups of about four, so below that its card cannot be picked. A floor of
+ *  the builder's own, not a draw-size refusal: the server would accept the stages. */
+export function belowFormatMinimum(template: string, entrants: number): boolean {
+  return template === "groups_super_ko" && entrants < GROUPS_SUPER_KO_MIN_ENTRANTS;
+}
+
 /** The stage drafts a format sends. A cleared knob reads as Number("") === 0, so every number knob goes through the one
  *  clampKnob over FORMAT_BOUNDS; the Top N is read only where it is on screen, and a template that does not show it gets
  *  the templates' default 4.
@@ -198,6 +208,8 @@ export function formatStagesFor(template: string, knobs: FormatKnobValues, entra
       swissRounds: knobs.swissRounds,
       poolCount: clampKnob(knobs.poolCount, FORMAT_BOUNDS.pools.min, FORMAT_BOUNDS.pools.max),
       legs: knobs.legs,
+      entrants,
+      storedGroups: knobs.storedGroups,
     }),
     knobs.standingsCarry,
   );
@@ -352,6 +364,8 @@ export interface FormatPickerView {
    *  max is past it - division-builder-format-max.test.tsx). The card is shown disabled saying so (`formatMaxGateText`), and Next and
    *  Create refuse on it, as the server's create and Start doors refuse the same field (FORMAT_TOO_MANY_ENTRANTS). */
   maxGate: (key: string) => FormatMaxGate | null;
+  /** P1 G3: the least entrants a card needs when the plan's field is under it (`belowFormatMinimum`), else null. */
+  belowMinimum: (key: string) => number | null;
 }
 
 type Msg = (key: MessageKey, vars?: Record<string, string | number>) => string;
@@ -421,6 +435,7 @@ export function formatPickerView(input: {
     // The picked card at its knobs as they stand, every other at its opening knobs (as `sizeGate` reads them).
     maxGate: (key) =>
       formatMaxGate(key === input.template ? input.stages : buildTemplateStages(key, openingKnobs(input.plan.entrants)), input.plan.entrants),
+    belowMinimum: (key) => (belowFormatMinimum(key, input.plan.entrants) ? GROUPS_SUPER_KO_MIN_ENTRANTS : null),
   };
 }
 

@@ -226,7 +226,7 @@ describe("POST /api/v1/format-preview — a request cannot make the server do un
     expect(JSON.stringify(await refused.res.json())).toContain("count");
     expect(refused.ms, "a backstop: the draw it refuses took seconds").toBeLessThan(5000);
     expect(previewMock).not.toHaveBeenCalled();
-    // The ceiling is what the largest template that opens with a table draws (a league starts 100, pools 142): a quadratic draw is held to it.
+    // The ceiling is what the largest template that opens with a table draws (a league starts 100, two pools 142, four 202): a quadratic draw is held to it.
     const opens = STAGE_TEMPLATES.flatMap((t) => {
       const first = formatStagesFor(t.key, formatKnobs(openingKnobs(16)), 16)[0];
       return first !== undefined && (first.kind === "league" || first.kind === "group") ? [formatMaxEntrants(first)!] : [];
@@ -234,8 +234,9 @@ describe("POST /api/v1/format-preview — a request cannot make the server do un
     expect(opens.length, "anti-vacuity: templates that open with a table").toBeGreaterThan(2);
     const ceiling = Math.max(...opens);
     // Pinned beside the derivation, which re-reads the code's own formula: this literal moves when a template that opens with a table, or a
-    // table's maximum, changes (a pool stage opens with 142 today), and is then changed on purpose, not by the derivation following along.
-    expect(ceiling, "the table ceiling a stepladder is held to").toBe(142);
+    // table's maximum, changes (the four pools Groups -> Super groups -> Knockout opens a field of 16 with draw 202), and is then changed on
+    // purpose, not by the derivation following along.
+    expect(ceiling, "the table ceiling a stepladder is held to").toBe(202);
     expect((await POST(req(stepladder(ceiling)))).status, `a stepladder of ${ceiling}`).toBe(200);
     expect((await POST(req(stepladder(ceiling + 1)))).status, `a stepladder of ${ceiling + 1}`).toBe(400);
   });

@@ -43,6 +43,7 @@ import type { TakeRule } from "@seazn/engine/competition";
 // A relative `.ts` import, never `@/`: tools/matrix loads this file under plain node (catalogue.ts), and the rule file
 // imports nothing, so node can follow it (tools/matrix/__tests__/boundary.test.ts pins both).
 import { entrantKindsRefuseStageKind, sportRefusesStageKind } from "./chess-individual-only-rule.ts";
+import { POOL_COUNT_MAX } from "./format-bounds.ts";
 
 export type StandingsCarry = "none" | "points" | "full";
 
@@ -65,6 +66,20 @@ export interface TemplateKnobs {
   swissRounds: number;
   poolCount: number;
   legs: number;
+  /** groups_super_ko only: the field its groups are sized from (`superGroupsPools`). Absent, the catalog template's own four. */
+  entrants?: number;
+  /** groups_super_ko only: the group count a division already has (the Format dialog), which stands over the field's. */
+  storedGroups?: number | null;
+}
+
+/** Groups → Super groups → Knockout needs three groups of about four: the fewest entrants it is offered for. */
+export const GROUPS_SUPER_KO_MIN_ENTRANTS = 12;
+
+/** The groups of about four a field of `entrants` takes: never fewer than three, never past the pool ceiling. Unknown (no plan,
+ *  or nobody signed up yet) is the catalog template's own four (16 entrants). */
+export function superGroupsPools(entrants: number | undefined): number {
+  if (entrants === undefined || entrants < 2) return 4;
+  return Math.min(POOL_COUNT_MAX, Math.max(3, Math.round(entrants / 4)));
 }
 
 /** The builder's split of a qualifier count over pools: `q = pools * n + r` - the top `n` of EVERY pool, then `r` more from the next
@@ -181,6 +196,25 @@ export const STAGE_TEMPLATES: {
     key: "group_only",
     build: ({ poolCount }) => [
       { kind: "group", name: "Group stage", config: { legs: 1, pools: { count: poolCount } }, progression: null },
+    ],
+  },
+  {
+    // P1 G3: groups of about four, the top 2 of each into two super groups, the top 2 of each super group into semi-finals and a
+    // final - server/templates/catalog/super-groups.json's shape, for any sport (t20-super8 is the same shape with four groups). The
+    // group count follows the field, so the Pools knob is not read.
+    key: "groups_super_ko",
+    build: ({ entrants, storedGroups }) => [
+      { kind: "group", name: "Group stage", config: { legs: 1, pools: { count: storedGroups ?? superGroupsPools(entrants) } }, progression: null },
+      { kind: "group", name: "Super groups", config: { legs: 1, pools: { count: 2 } }, progression: {
+        sources: [{ stage: "previous", take: [{ kind: "topNPerGroup", n: 2 }] }],
+        placement: "snake",
+        timing: "setup",
+      } },
+      { kind: "knockout", name: "Knockout", config: {}, progression: {
+        sources: [{ stage: "previous", take: [{ kind: "topNPerGroup", n: 2 }] }],
+        placement: "rank_order",
+        timing: "setup",
+      } },
     ],
   },
   {
@@ -390,9 +424,21 @@ export function buildTemplateStages(templateKey: string, knobs: TemplateKnobs): 
     // chosen round budget. startDivision refuses a swiss stage without one.
     if (d.kind === "swiss") config.rounds = knobs.swissRounds;
     if (d.kind === "league" || d.kind === "group") config.legs = knobs.legs;
-    if (d.kind === "group") config.pools = { count: knobs.poolCount };
     return { ...d, config };
   });
+}
+
+/** Groups → Super groups → Knockout, as the builder and the catalog's super-groups and t20-super8 build it: three or more groups
+ *  feed two super groups, the top 2 of each group; the top 2 of each super group feed the knockout. Any other cut is custom. */
+function isSuperGroupsShape(stages: { config?: Record<string, unknown> | null; progression?: StageDraft["progression"] }[]): boolean {
+  const poolsOf = (at: number) => (stages[at]?.config as { pools?: { count?: unknown } } | null | undefined)?.pools?.count;
+  const takesTopTwo = (at: number) => {
+    const sources = stages[at]?.progression?.sources;
+    const take = sources?.[0]?.take;
+    return sources?.length === 1 && take?.length === 1 && take[0]!.kind === "topNPerGroup" && take[0]!.n === 2;
+  };
+  const groups = poolsOf(0);
+  return stages[0]?.progression == null && typeof groups === "number" && groups >= 3 && poolsOf(1) === 2 && takesTopTwo(1) && takesTopTwo(2);
 }
 
 /** Best-effort reverse map: existing stages → template key (null = custom). */
@@ -417,6 +463,7 @@ export function detectTemplate(
   // A lone group stage is group_only - unless it carries a progression: it has nothing to progress from, so that is a custom graph
   // (re-applying group_only would drop it). Pools and legs are the stage's own knobs, whatever their value.
   if (kinds === "group") return stages[0]?.progression == null ? "group_only" : null;
+  if (kinds === "group+group+knockout") return isSuperGroupsShape(stages) ? "groups_super_ko" : null;
   if (kinds === "league+stepladder") return "group_stepladder";
   if (kinds === "league+page_playoff") return "group_playoffs";
   if (kinds === "swiss") return "swiss";

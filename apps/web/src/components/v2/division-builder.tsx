@@ -24,7 +24,7 @@ import { DivisionRulesStrip } from "./rules/division-rules-strip";
 import { CAMERA_INHERIT, cameraSelectOptions, cameraSummary, type CameraChoice } from "./division-settings";
 import type { CameraPolicy } from "@/lib/camera-policy";
 import { pairFormatNeedsScore, pairFormatRefusalKey } from "@/lib/pair-format-rule";
-import { stageTakesPoints } from "./stage-rules/stage-points-model";
+import { stagePaysResultPoints } from "./stage-rules/stage-points-model";
 import { divisionSummaryClauses } from "./stage-rules/stage-row-model";
 import { moduleFor } from "@/lib/rule-scope";
 import type { EntrantKind, TableStageKind, TiebreakerKey } from "@seazn/engine/sport";
@@ -173,6 +173,7 @@ const TEMPLATE_FAMILY: Record<string, string> = {
   league: "league",
   league_ko: "league",
   groups_ko: "groups-knockout",
+  groups_super_ko: "groups-knockout",
   group_stepladder: "stepladder",
   group_playoffs: "page_playoff",
   swiss: "swiss",
@@ -578,7 +579,10 @@ export function DivisionBuilder({
     if (gate !== null) return knockoutRefusalText(gate.code, { min: gate.min }, msg);
     // App PR B Task 7 (RB7-A11, E14): a plan past the picked format's max (Americano and Mexicano: 32 players), in the card's own words.
     const over = formatView.maxGate(template);
-    return over === null ? null : formatMaxGateText(buildStages()[0]?.kind, over, msg, locale);
+    if (over !== null) return formatMaxGateText(buildStages()[0]?.kind, over, msg, locale);
+    // P1 G3: Groups → Super groups → Knockout needs three groups of about four, in the card's own words.
+    const least = formatView.belowMinimum(template);
+    return least === null ? null : msg("divBuilder.format.groupsSuperKo.minimum", { min: least });
   }
 
   /** The picked format's drafts (format-choice.ts `formatStagesFor`: B, round-4 review — one clampKnob over one set of
@@ -600,7 +604,8 @@ export function DivisionBuilder({
   };
   const builderPoints = sportModule === null ? undefined : divisionPointsOf(sportModule, builderCfg);
   const stagesNow = buildStages();
-  const draftTableKinds = [...new Set(stagesNow.map((s) => s.kind).filter(stageTakesPoints))] as TableStageKind[];
+  // #341: only the stages that pay win/loss points. An Americano ranks by personal points, so it offers no Points or Tie-breaks.
+  const draftTableKinds = [...new Set(stagesNow.map((s) => s.kind).filter(stagePaysResultPoints))] as TableStageKind[];
   // W2e Task 29: the write doors' refusals beside their fields, laid over the variant's own preset as the server will.
   const ruleState = ruleFormState({ sportKey, variantKey, values: ruleValues, base: variantPreset ?? {} });
   const ruleProblemText = (): string | null => {
@@ -994,6 +999,10 @@ export function DivisionBuilder({
             later: msg("divBuilder.review.later.rules"),
           },
         ]
+      : []),
+    // #341: the Americano's one line about its ranking, in place of the two rows above.
+    ...(stagesNow.some((s) => s.kind === "americano")
+      ? [{ id: "ranking", step: "format" as const, label: msg("divBuilder.review.ranking"), value: msg("stageCard.summary.personalPoints"), later: msg("divBuilder.review.later.format") }]
       : []),
     {
       id: "schedule",

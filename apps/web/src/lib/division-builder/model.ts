@@ -97,7 +97,7 @@ export const OPENING_PLAN = { entrants: 16, venues: 2, hours: 4 } as const;
 
 /** The knobs every card is ranked at: the builder's opening knobs for a field of `entrants`. */
 export function openingKnobs(entrants: number): TemplateKnobs {
-  return { qualified: 4, swissRounds: swissRoundsDefault(entrants), poolCount: 2, legs: 1 };
+  return { qualified: 4, swissRounds: swissRoundsDefault(entrants), poolCount: 2, legs: 1, entrants };
 }
 
 /**

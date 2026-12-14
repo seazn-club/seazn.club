@@ -1134,7 +1134,10 @@ test.describe("the seven round-robin rows are all driven", () => {
     expect(tableFirst.length, "anti-vacuity: the registry names round-robin templates").toBeGreaterThan(0);
     const gallery = SUPER_GROUPS.divisions[0]!.stages.map((st) => st.kind);
     expect(gallery, "the super-groups template is table, table, bracket").toEqual(["group", "group", "knockout"]);
-    expect([...tableFirst, "group_group_ko"].sort(), "every round-robin row of the registry plus the gallery's has a describe here").toEqual(ROWS.map((r) => r.key).sort());
+    // P1 G3: the builder's `groups_super_ko` card builds the gallery's table -> table -> bracket, so the `group_group_ko` row stands for both.
+    const card = STAGE_TEMPLATES.find((t) => t.key === "groups_super_ko")!.build(knobs).map((st) => st.kind);
+    expect(card, "the builder's super groups card is the gallery's shape").toEqual(gallery);
+    expect([...tableFirst.filter((k) => k !== "groups_super_ko"), "group_group_ko"].sort(), "every round-robin row of the registry plus the gallery's has a describe here").toEqual(ROWS.map((r) => r.key).sort());
     expect(ROWS).toHaveLength(7);
     expect(registeredRows, "one describe registered per row").toBe(7);
     expect(new Set(ROWS.map((r) => r.key)).size, "no row twice").toBe(7);

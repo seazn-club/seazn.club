@@ -6,7 +6,7 @@ import { describe, expect, it, vi } from "vitest";
 vi.mock("server-only", () => ({}));
 import { generateAmericano, generateDoubleElim } from "@seazn/engine/scheduling";
 import { previewDivisionFixtures, type PreviewStageInput } from "@/server/usecases/stages";
-import { STAGE_TEMPLATES, buildTemplateStages, type TemplateKnobs } from "@/lib/format-templates";
+import { GROUPS_SUPER_KO_MIN_ENTRANTS, STAGE_TEMPLATES, buildTemplateStages, type TemplateKnobs } from "@/lib/format-templates";
 import { estimateMinutes, estimatePlateField, estimateStages, estimateTemplate } from "../format-estimate";
 import { foldFirstLosses } from "./first-loss-fold";
 import { formatBoundIssue, formatBoundText, formatChoiceFromStages, formatKnobsShown, formatStagesFor } from "../format-choice";
@@ -202,7 +202,11 @@ describe("estimateTemplate against the real draw (previewDivisionFixtures, engin
     const templates = new Set<string>();
     for (const t of STAGE_TEMPLATES) {
       for (let n = 4; n <= 16; n++) {
-        for (const knobs of knobGrid(n)) {
+        // P1 G3: the builder never draws Groups -> Super groups -> Knockout under its floor (and four groups cannot send two each from fewer
+        // than eight), so it is compared from the floor up. Its groups follow the field, so the field is passed as the builder passes it.
+        if (t.key === "groups_super_ko" && n < GROUPS_SUPER_KO_MIN_ENTRANTS) continue;
+        for (const grid of knobGrid(n)) {
+          const knobs = { ...grid, entrants: n };
           const drafts = buildTemplateStages(t.key, knobs);
           const preview = previewDivisionFixtures(drafts as unknown as PreviewStageInput[], n);
           const est = estimateTemplate(t.key, n, knobs);

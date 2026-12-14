@@ -410,6 +410,27 @@ describe("T15 fix round 2: an americano picked in the Format dialog stores the d
   });
 });
 
+// P1 G3: the dialog keeps the group count a Groups -> Super groups -> Knockout already has, so a Save does not reshape it to
+// whoever has signed up since.
+describe("P1 G3: a stored super groups division keeps its group count on Save", () => {
+  it("six groups stay six with 14 signed up, and Save sends the three stages", async () => {
+    const stages: DivisionFormatStage[] = buildTemplateStages("groups_super_ko", { qualified: 4, swissRounds: 5, poolCount: 2, legs: 1, storedGroups: 6 }).map((d) => ({
+      name: d.name,
+      kind: d.kind,
+      config: d.config,
+      progression: d.progression,
+    }));
+    apiV1Mock.mockResolvedValueOnce(NOTHING).mockResolvedValueOnce([]);
+    const { h } = mountDialog({ stages, entrants: 14 });
+    expect(pickedTemplate(h as never), "it opens on its own format").toBe("groups_super_ko");
+    click(h, "division-format-save");
+    await flush();
+    const sent = calls()[1]!.json as { kind: string; config: { pools?: { count: number } } }[];
+    expect(sent.map((x) => x.kind)).toEqual(["group", "group", "knockout"]);
+    expect(sent[0]!.config.pools).toEqual({ count: 6 });
+  });
+});
+
 describe("Save: the dry run, then the write (FMT5)", () => {
   it("no fixtures: the dry run answers no token, so ONE plain PUT of the same body follows - no confirm - and the page refreshes", async () => {
     apiV1Mock.mockResolvedValueOnce(NOTHING).mockResolvedValueOnce([]);

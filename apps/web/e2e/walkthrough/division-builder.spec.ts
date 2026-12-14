@@ -5,8 +5,21 @@ import { builtinModules } from "@seazn/engine/sports";
 import { effectiveEntrantModel, type AnySportModule, type TiebreakerKey } from "@seazn/engine/sport";
 import { STAGE_TEMPLATES, buildTemplateStages } from "../../src/lib/format-templates";
 import { PAIR_MINTING_STAGE_KINDS } from "../../src/lib/chess-individual-only-rule";
-import { TAG, apiJson, communityLimit, competitionPath, expectNoHorizontalScroll, pickBuilderSport, showAllFormats, withDb } from "../helpers";
-import { dismissConsent, freshOrg } from "../directory-kit";
+import {
+  TAG,
+  addEntrantsViaApi,
+  apiJson,
+  communityLimit,
+  competitionPath,
+  divisionPath,
+  expectNoHorizontalScroll,
+  pickBuilderSport,
+  scoreFixture,
+  showAllFormats,
+  stageCardOf,
+  withDb,
+} from "../helpers";
+import { dismissConsent, freshOrg, waitForHydration } from "../directory-kit";
 import { activeOrgSlug } from "../spectator-w2-kit";
 import { fill, uiEn as L } from "../match-room-kit";
 import { dismissCookieBanner } from "../scorepad-a11y-kit";
@@ -1277,4 +1290,71 @@ test.describe("the builder states the plan's entrant limit on the picked card (B
     }
     expect(measured, "anti-vacuity: three widths measured").toBe(3);
   });
+});
+
+// P1 G3: the builder's "Groups → Super groups → Knockout" card. Below twelve entrants the card cannot be picked and says why; at
+// twelve the division is three stages, and once the groups are played the groups card offers the one press that draws the Super groups.
+test("Groups → Super groups → Knockout: twelve entrants build three stages and reach Start the Super groups", async ({ page, request }) => {
+  test.setTimeout(240_000);
+  const compId = await openBuilderFromCompetition(page, request, "Builder super groups");
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await page.getByTestId("division-builder-name").fill(`Super groups ${TAG}`);
+  await pickBuilderSport(page, "generic");
+  await next(page);
+  await onStep(page, "format");
+  await page.getByTestId("division-builder-plan-entrants").fill("11");
+  await showAllFormats(page);
+  const format = await card(page, "groups_super_ko");
+  await expect(format.locator("input"), "11 entrants: not offered").toBeDisabled();
+  await expect(page.getByTestId("division-builder-minimum-reason-groups_super_ko")).toHaveText(fill("divBuilder.format.groupsSuperKo.minimum", { min: 12 }));
+  await page.getByTestId("division-builder-plan-entrants").fill("12");
+  await format.click();
+  await expect(format.locator("input")).toBeChecked();
+  await next(page);
+  await onStep(page, "rules");
+  await page.getByTestId("division-builder-rules").getByTestId("division-settings-variant").selectOption("score");
+  await next(page);
+  await onStep(page, "review");
+  await expect(reviewRow(page, "format")).toContainText(L["format.template.groups_super_ko.label"]!);
+  await page.getByTestId("division-builder-create").click();
+  const slug = await landed(page);
+
+  const { division, stages } = await readBack(slug, compId);
+  expect(stages.map((st) => [st.kind, st.name]), "three stages").toEqual([
+    ["group", "Group stage"],
+    ["group", "Super groups"],
+    ["knockout", "Knockout"],
+  ]);
+  expect((stages[0]!.config as { pools?: { count?: number } }).pools?.count, "twelve entrants: three groups of four").toBe(3);
+
+  const names = Array.from({ length: 12 }, (_, i) => `Super ${i + 1} ${TAG}`);
+  const added = await addEntrantsViaApi(request, division.id, names);
+  expect(added.status).toBeLessThan(300);
+  const seedOf = new Map(added.ids.map((id, i) => [id, i + 1]));
+  const rows = (await apiJson<{ id: string; seq: number }[]>(request, `/api/v1/divisions/${division.id}/stages`)).data!.slice().sort((a, b) => a.seq - b.seq);
+  const [groups, superGroups] = rows;
+  expect((await apiJson(request, `/api/v1/stages/${groups!.id}/generate`, "POST")).status).toBe(200);
+  expect((await apiJson(request, `/api/v1/divisions/${division.id}/start`, "POST")).status).toBe(200);
+  const lines = (
+    await apiJson<{ id: string; stage_id: string; home_entrant_id: string | null; away_entrant_id: string | null }[]>(
+      request,
+      `/api/v1/divisions/${division.id}/fixtures`,
+    )
+  ).data!.filter((f) => f.stage_id === groups!.id);
+  expect(lines, "three groups of four: six matches each").toHaveLength(18);
+  for (const f of lines) {
+    const home = seedOf.get(f.home_entrant_id!)!;
+    const away = seedOf.get(f.away_entrant_id!)!;
+    // The better seed wins, by a margin that depends on who lost.
+    await scoreFixture(request, f.id, home < away ? 40 - away : 0, home < away ? 0 : 40 - home);
+  }
+
+  await page.goto(await divisionPath(request, division.id, "?tab=fixtures"));
+  const start = stageCardOf(page, groups!.id).getByTestId("stage-advance");
+  await expect(start).toHaveText(fill("schedule.startNextGroups", { stage: "Super groups" }), { timeout: NAV_MS });
+  await expect(start).not.toHaveAttribute("aria-disabled", "true");
+  await waitForHydration(start); // a click before hydration is a no-op
+  await start.click();
+  await expect(page.locator(`#progression-${superGroups!.id}`)).toHaveAttribute("data-progression-state", "draft", { timeout: NAV_MS });
+  await expectNoHorizontalScroll(page);
 });

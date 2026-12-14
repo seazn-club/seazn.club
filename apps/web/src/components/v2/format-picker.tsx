@@ -201,7 +201,9 @@ export function formatPickerFields({
             const pairRefused = sizeGate === null && !onlineRefused ? (pairGate?.(t.key) ?? null) : null;
             // App PR B Task 7 (RB7-A11, E14): a field past the format's max (Americano and Mexicano: 32 players) - greyed, saying so.
             const maxGate = sizeGate === null && !onlineRefused && pairRefused === null ? view.maxGate(t.key) : null;
-            const gated = sizeGate !== null || onlineRefused || pairRefused !== null || maxGate !== null;
+            // P1 G3: Groups → Super groups → Knockout below its floor of 12 entrants - greyed, saying so.
+            const minimum = sizeGate === null && !onlineRefused && pairRefused === null && maxGate === null ? view.belowMinimum(t.key) : null;
+            const gated = sizeGate !== null || onlineRefused || pairRefused !== null || maxGate !== null || minimum !== null;
             const surface = picked
               ? "border-purple-500 bg-purple-50 text-purple-900"
               : gated
@@ -216,6 +218,7 @@ export function formatPickerFields({
                 data-online-refused={onlineRefused ? "" : undefined}
                 data-pair-refused={pairRefused?.code}
                 data-max-gated={maxGate !== null ? "" : undefined}
+                data-below-minimum={minimum ?? undefined}
                 aria-disabled={gated ? "true" : undefined}
                 className={`${folded(t.key) ? "hidden" : "flex"} group min-h-11 min-w-0 ${gated ? "cursor-not-allowed" : "cursor-pointer"} gap-3 rounded-lg border p-3 text-sm transition has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-purple-600 ${surface}`}
               >
@@ -246,6 +249,10 @@ export function formatPickerFields({
                   ) : maxGate !== null ? (
                     <span className="mt-1 block text-xs font-semibold text-amber-800" data-testid={`division-builder-max-reason-${t.key}`}>
                       {formatMaxGateText(t.build({ qualified: 4, swissRounds: 3, poolCount: 2, legs: 1 })[0]?.kind, maxGate, msg, locale)}
+                    </span>
+                  ) : minimum !== null ? (
+                    <span className="mt-1 block text-xs font-semibold text-amber-800" data-testid={`division-builder-minimum-reason-${t.key}`}>
+                      {msg("divBuilder.format.groupsSuperKo.minimum", { min: minimum })}
                     </span>
                   ) : onlineRefused ? (
                     <span className="mt-1 block text-xs font-semibold text-amber-800" data-testid={`division-builder-online-reason-${t.key}`}>

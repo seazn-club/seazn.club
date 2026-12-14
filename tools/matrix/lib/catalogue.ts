@@ -56,6 +56,11 @@ export type RowKey = TemplateRowKey | ApiOnlyRowKey;
 
 export const ROW_KEYS: readonly RowKey[] = [...TEMPLATE_ROW_KEYS, ...API_ONLY_ROWS];
 
+/** P1 G3: a builder card whose stage graph an API-only row already plays, so it adds no row of its own. The builder's Groups ->
+ *  Super groups -> Knockout builds group_group_ko's shape (t20-super8's at its default four groups); the browser layer does not drive
+ *  the card yet. catalogue.test.ts holds the card's own graph to the row's. */
+export const CARD_ROWS = Object.freeze({ groups_super_ko: "group_group_ko" } as const satisfies Readonly<Record<string, ApiOnlyRowKey>>);
+
 export const SPORT_KEYS: readonly string[] = builtinModules.map((m) => m.key);
 
 export function cellId(row: RowKey, sport: string): string {
