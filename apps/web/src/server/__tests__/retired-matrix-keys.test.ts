@@ -132,10 +132,10 @@ describe.skipIf(!HAS_DB)("retired entitlement keys and plans stay retired", () =
         keysWritten.push({ file: f.slice(src.length + 1), key: key! });
       }
     }
-    // Anti-vacuity: the five billing tests that still insert a temporary plan are found, one insert each at least (two more went with
+    // Anti-vacuity: the four billing tests that still insert a temporary plan are found, one insert each at least (three more went with
     // the retirement of the plan above Pro: a key that is neither Community nor Pro resolves as Community, so a temporary plan no longer grants
-    // zero credits or covers a pass).
-    expect(inserts, "no insert into plans was found").toBeGreaterThanOrEqual(5);
+    // zero credits, covers a pass, or witnesses a reconcile's cache change — billing-reconcile-invalidate now switches between real plans).
+    expect(inserts, "no insert into plans was found").toBeGreaterThanOrEqual(4);
     expect(keysWritten.length).toBe(inserts);
     expect(keysWritten.filter((k) => !k.key.startsWith(TEMP_PLAN_KEY_PREFIX)), "inserted plan keys without the prefix").toEqual([]);
   });
