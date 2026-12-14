@@ -29,6 +29,7 @@ import {
 } from "@/server/usecases/entitlement-freeze";
 import { type Subscription } from "@/lib/types";
 import { getLimit, isPaidPlan, isPlanLapsed, orgPlanKey } from "@/lib/entitlements";
+import { knownPlanKey } from "@/lib/plan-keys";
 import { TrackOnMount } from "@/components/analytics-track-mount";
 import { EVENTS } from "@/lib/analytics-events";
 import { asCurrency, formatMinor, proPrice, onSaleCreditPackOptions } from "@/lib/currency";
@@ -150,7 +151,9 @@ export default async function BillingPage({
     join organizations o on o.subscription_id = s.id
     where o.id = ${orgId}`;
 
-  const planKey = sub?.plan_key ?? "community";
+  // The plan the row names as the PRODUCT knows it: a key it does not know (a pass rung, a retired plan) is Community here as it is in every
+  // resolver, so the "Current plan" card and the buttons below read Community, never the raw key.
+  const planKey = knownPlanKey(sub?.plan_key);
   const status = sub?.status ?? "active";
   // "Paid" is the one definition (`isPaidPlan`: a plan the product knows, and not Community). A row naming a key the product does not
   // know (a pass rung, a retired plan) resolves Community everywhere else, so it must not read as paid here and hide the upgrade section.

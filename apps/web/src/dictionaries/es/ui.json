@@ -1840,6 +1840,7 @@
   "upgrade.owned.nextBody": "El pase se queda con esta competición hasta que termine, hagas lo que hagas después. Pro lleva las mismas funciones a todas las demás competiciones de {org}, sin límite de competiciones simultáneas.",
   "upgrade.owned.nextBodyCapped": "El pase se queda con esta competición hasta que termine, hagas lo que hagas después. Pro lleva las mismas funciones a todas las demás competiciones de {org}.",
   "upgrade.contactUs": "Contáctanos",
+  "upgrade.badge.onRequest": "Bajo petición",
   "limitStep.pass": "Un pase de evento lo amplía para esta competición.",
   "limitStep.contact": "Contáctanos si necesitas un límite mayor.",
   "upgrade.beyondPlan.body": "Tu plan ya incluye todo lo que vendemos en autoservicio. Ir más allá lo gestionamos de forma manual: cuéntanos qué necesitas.",

@@ -39,7 +39,11 @@ import {
  * advertise an uncapped plan. Both cases suppress the figure downstream.
  */
 async function publicDashboardUpgrade(): Promise<PublicDashboardUpgrade> {
-  const planKey = featurePlan(PUBLIC_DASHBOARD_FEATURE);
+  const tier = featurePlan(PUBLIC_DASHBOARD_FEATURE);
+  // The tier is a PLAN KEY below (a `plan_entitlements` row and a plan's display name). A staff-granted key is sold by no plan, so it has
+  // neither: refuse rather than ask the table about "staff". The caller degrades to the card without a plan or a figure.
+  if (tier !== "pro") throw new Error(`${PUBLIC_DASHBOARD_FEATURE} is staff-granted: no plan to quote`);
+  const planKey = tier;
   const rows = await sql<{ int_value: number | null }[]>`
     select int_value from plan_entitlements
      where plan_key = ${planKey} and feature_key = ${PUBLIC_DASHBOARD_FEATURE}`;

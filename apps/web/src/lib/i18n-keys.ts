@@ -13119,6 +13119,7 @@ export type DictionaryKey =
   | "upgrade.active.body"
   | "upgrade.active.title"
   | "upgrade.backToCompetition"
+  | "upgrade.badge.onRequest"
   | "upgrade.beyondPlan"
   | "upgrade.beyondPlan.body"
   | "upgrade.beyondPlanTable"

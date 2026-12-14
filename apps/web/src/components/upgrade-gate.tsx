@@ -320,6 +320,8 @@ export function UpgradeGate({
   // A staff-granted key (api.write, badge removal) is sold by no plan, so every arm below that would send the reader to a plan picker
   // ("Upgrade →", "See plans & upgrade →") sends them to the conversation instead.
   const staffGranted = featurePlan(feature) === "staff";
+  // The badge's "On request" is a phrase, so it comes from the reader's dictionary ("Pro" is the plan's own name).
+  const badgeLabel = staffGranted ? t(dict, "upgrade.badge.onRequest") : undefined;
   if (compact) {
     const compactCta = (noPlanStep || staffGranted) && !passBeyondPlan ? paidPlan(feature, currency, href, true) : null;
     return (
@@ -343,7 +345,7 @@ export function UpgradeGate({
         {/* The badge names the tier the FEATURE belongs to. Above a reader who
             already holds that tier it reads as the thing being sold, which is
             the misdirection this branch exists to stop. */}
-        {!noPlanStep && <PlanBadge feature={feature} />}
+        {!noPlanStep && <PlanBadge feature={feature} label={badgeLabel} />}
         {reason}{" "}
         <span className="font-semibold underline">
           {passBeyondPlan ? msg("pass.entry.buy", { price: passFrom() }) : noPlanStep || staffGranted ? msg("upgrade.contactUs") : "Upgrade →"}
@@ -376,7 +378,7 @@ export function UpgradeGate({
         <p className="mt-2 flex items-center gap-2 font-medium">
           <LockIcon />
           {/* Not on a pass bigger than Pro: the badge names the plan the key belongs to, and no plan is the way on from here. */}
-          {!heldPassAboveProHere && <PlanBadge feature={feature} />}
+          {!heldPassAboveProHere && <PlanBadge feature={feature} label={badgeLabel} />}
           {reason}
         </p>
         {/* The eyebrow above already says the pass is on, so this line does
@@ -432,7 +434,7 @@ export function UpgradeGate({
         </p>
         <p className="mt-2 flex items-center gap-2 font-medium">
           <LockIcon />
-          <PlanBadge feature={feature} />
+          <PlanBadge feature={feature} label={badgeLabel} />
           {reason}
         </p>
         {/* The pass's own ended line (plan C2b): nothing is deleted, the day it ended, and that the plan's limits apply again. The same
@@ -477,7 +479,7 @@ export function UpgradeGate({
         </p>
         <p className="mt-2 flex items-center gap-2 font-medium">
           <LockIcon />
-          <PlanBadge feature={feature} />
+          <PlanBadge feature={feature} label={badgeLabel} />
           {reason}
         </p>
         {/* One sentence: a competition with no pass is closed to one for exactly one reason. A pass that has run out is the other card,
@@ -503,7 +505,7 @@ export function UpgradeGate({
           <LockIcon />
           {/* Not for a Pro viewer: the badge names the tier the FEATURE belongs to, and this reader already holds it. The offer here is the
               pass alone, so a "PRO" chip beside it reads as the thing being sold (the sibling cards above say the same). */}
-          {!passBeyondPlan && <PlanBadge feature={feature} />}
+          {!passBeyondPlan && <PlanBadge feature={feature} label={badgeLabel} />}
           {reason}
         </p>
         <div className="mt-3 flex flex-wrap gap-2">
@@ -583,7 +585,7 @@ export function UpgradeGate({
     >
       <p className="flex items-center gap-2 font-medium">
         <LockIcon />
-        <PlanBadge feature={feature} />
+        <PlanBadge feature={feature} label={badgeLabel} />
         {reason}
       </p>
       {staffGranted ? (

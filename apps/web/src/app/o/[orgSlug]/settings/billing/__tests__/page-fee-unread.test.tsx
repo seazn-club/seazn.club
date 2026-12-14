@@ -194,15 +194,21 @@ describe("the billing page's quoted card rates (A2b fix round 1, M1)", () => {
   // rung that landed on a subscription, a retired plan) read as PAID: the upgrade section vanished and a Downgrade offer stood in for it.
   // That key resolves Community everywhere else, so the page offers the upgrade, as it does for Community itself.
   it("a subscription row naming a plan the product does not know reads as Community: the upgrade section is there, and a Pro row has none", async () => {
+    // The name the "Current plan" card prints: the first big label inside it.
+    const planName = (html: string) => /data-tour="billing-plan"[\s\S]*?<span class="text-xl font-bold text-slate-800">([^<]*)</.exec(html)?.[1];
     h.planKey = "community";
     h.rowPlanKey = "event_pass";
     const stray = await render();
     expect(stray, "the upgrade section renders for a stray key").toContain('id="upgrade"');
+    // E1b review m5: and the card names the plan the product resolves it to, not the row's raw key in any casing.
+    expect(planName(stray), "the card reads Community for a stray key").toBe("Community");
+    expect(stray, "the raw key is printed nowhere on the page").not.toMatch(/event[ _]pass/i);
     // The positive pair: a real Pro org's page has no upgrade section (so the assertion above is not a page that always renders it).
     h.planKey = "pro";
     h.rowPlanKey = undefined;
     const pro = await render();
     expect(pro, "a Pro row: no upgrade section").not.toContain('id="upgrade"');
+    expect(planName(pro), "and its card names Pro (the pair: the name is not always Community)").toBe("Pro");
     // And Community itself, the control the stray key must read as.
     h.planKey = "community";
     expect(await render()).toContain('id="upgrade"');

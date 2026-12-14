@@ -1840,6 +1840,7 @@
   "upgrade.owned.nextBody": "De pass blijft bij deze competitie tot hij afloopt, wat je hierna ook doet. Pro brengt dezelfde functies naar elke andere competitie in {org}, zonder limiet op het aantal competities tegelijk.",
   "upgrade.owned.nextBodyCapped": "De pass blijft bij deze competitie tot hij afloopt, wat je hierna ook doet. Pro brengt dezelfde functies naar elke andere competitie in {org}.",
   "upgrade.contactUs": "Neem contact op",
+  "upgrade.badge.onRequest": "Op aanvraag",
   "limitStep.pass": "Een Event Pass verhoogt dit voor deze competitie.",
   "limitStep.contact": "Neem contact op als je een hogere limiet nodig hebt.",
   "upgrade.beyondPlan.body": "Je abonnement bevat al alles wat we selfservice verkopen. Verder gaan regelen we handmatig — laat ons weten wat je nodig hebt.",

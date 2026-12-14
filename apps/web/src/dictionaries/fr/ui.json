@@ -1840,6 +1840,7 @@
   "upgrade.owned.nextBody": "Le pass reste attaché à cette compétition jusqu’à sa fin, quoi que vous fassiez ensuite. Pro apporte les mêmes fonctionnalités à toutes les autres compétitions de {org}, sans limite de compétitions simultanées.",
   "upgrade.owned.nextBodyCapped": "Le pass reste attaché à cette compétition jusqu’à sa fin, quoi que vous fassiez ensuite. Pro apporte les mêmes fonctionnalités à toutes les autres compétitions de {org}.",
   "upgrade.contactUs": "Contactez-nous",
+  "upgrade.badge.onRequest": "Sur demande",
   "limitStep.pass": "Un Event Pass le relève pour cette compétition.",
   "limitStep.contact": "Contactez-nous si vous avez besoin d'une limite plus élevée.",
   "upgrade.beyondPlan.body": "Votre formule inclut déjà tout ce que nous vendons en libre-service. Aller au-delà se fait au cas par cas — dites-nous ce qu’il vous faut.",

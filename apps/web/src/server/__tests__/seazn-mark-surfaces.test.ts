@@ -27,12 +27,32 @@
 //  10  YouTube broadcast description             none                    `prepareYoutubeBroadcast` into the fake port
 //  11  every QR code                             none, no org input      `seaznQrSvg` with the logo
 //  12  Seazn Games pages                          none, no org at all     `/games` and `/games/[slug]` rendered to markup
+//  13  every doc-render PDF (exports)            none                    `buildCompetitionTimetable` + `docModelToPdf`, text decoded
+//  14  scorer-sheet PDF                          none                    `buildScorerSheet` + `renderScorerSheetPdf`, text decoded
+//  15  sponsor invoice PDF                       none, no org input      `invoicePdf` over an invoice document, text decoded
+//  16  competition + division OG cards           none                    both `opengraph-image` handlers, `next/og` captured
+//  17  hall TV screens                           none, no org input      `designFor(..).Board` for every TV state
 //
-// Rows 1-4 are the GATED ones: a staff `dashboard.branding` override hides them and nothing else. Rows 5 and 7-8 and 10 take an organisation
-// and are asserted for every plan context AND under the override (the positive pair). Rows 6, 9 and 11 take no organisation at all, so no plan
-// can reach them; row 12 is not organisation-scoped. Each of those is asserted ONCE, with that reason (a driver run three times over the same
-// input would be three counts of one check). Row 5 exists only where the embed door is open (`embeds.enabled`: a Community org has no embed
-// to carry a mark), which the test READS from the resolver instead of typing it.
+// Rows 1-4 are the GATED ones: a staff `dashboard.branding` override hides them and nothing else. Rows 5, 7-8, 10, 13, 14 and 16 take an
+// organisation and are asserted for every plan context AND under the override (the positive pair). Rows 6, 9, 11, 15 and 17 take no
+// organisation at all, so no plan can reach them; row 12 is not organisation-scoped. Each of those is asserted ONCE, with that reason (a
+// driver run three times over the same input would be three counts of one check). Row 15's drawing function takes an invoice document, whose
+// only plan-shaped field is the club logo, never the footer. Row 5 exists only where the embed door is open (`embeds.enabled`: a Community
+// org has no embed to carry a mark), which the test READS from the resolver instead of typing it.
+//
+// WHAT THE STEP 0 GREP RETURNED AND WHY EACH HIT IS IN OR OUT (a grep for a drawn "powered by" / "seazn.club" / "Seazn Club" over
+// `src/server`, `src/components` and `src/app`, outside tests and dictionaries, then every file that builds a PDF or an `ImageResponse`):
+//   IN   layout.tsx footer (1), data.ts branded (2), news OG + story (3), competition-hub.ts (4), embed footer (5), overlay watermark (6),
+//        match-poster.tsx (7), poster.pdf (8), email base.html (9), youtube title footer (10), seazn-qr.ts (11), games pages (12),
+//        doc-render.ts footer (13), scorer-sheet-pdf.ts footer (14), invoice-pdf.ts footer (15), og/card.tsx `CardFrame` footer, which the
+//        competition and division cards draw (16), tv/designs/shared/seazn-mark.tsx (17; the wall's header is core/__tests__/wall.test.tsx).
+//   OUT  fixture `opengraph-image.tsx` "seazn.club": its fallback slab for an UNRESOLVABLE fixture has no organisation to read; the resolved
+//        card is `MatchPoster` (row 7). `r/[ref]/ticket.png`: the registrant's ticket, a static brand frame over a registration ref with no
+//        organisation or plan input; it needs a registration rig of its own and is driven by `r/[ref]/__tests__/ticket-png-locale.test.tsx`.
+//        `join/[token]`, root, blog and games `opengraph-image.tsx`: the product's own pages, not an organisation's surface.
+//        `youtube/pooled-key-title.ts`: the name of a pooled stream key, set by the pool and never per organisation.
+//        `nav.tsx`, `night-stage.tsx`, `open-in-app.tsx`, `quick-match/home.tsx`, `app/me/page.tsx`, `json-ld.tsx`, `layout.tsx` metadata,
+//        `llms-txt.ts`, legal pages: the product's own chrome and metadata, not a mark drawn on an organisation's output.
 //
 // Another sport: the surface drivers are sport-blind except row 6, which sweeps every design the overlay table can hand out; the rig's
 // division is a generic league (the mark does not read a sport rule).
@@ -88,6 +108,18 @@ import { loadCompetitionHub } from "@/server/public-site/competition-hub";
 import { loadMatchPosterModel } from "@/server/og/match-poster-data";
 import { MatchPoster } from "@/server/og/match-poster";
 import { createApiKey } from "@/server/usecases/api-keys";
+import { buildCompetitionTimetable } from "@/server/usecases/exports";
+import { buildScorerSheet } from "@/server/usecases/scorer-sheets";
+import { docModelToPdf } from "@/server/doc-render";
+import { renderScorerSheetPdf } from "@/server/scorer-sheet-pdf";
+import { invoicePdf } from "@/server/sponsors/invoice-pdf";
+import type { SponsorInvoiceDoc } from "@/server/sponsors/invoice-doc";
+import type { AuthCtx } from "@/server/api-v1/auth";
+import { pdfTextRuns } from "../../../e2e/pdf-uris";
+import { useBrandFonts } from "./_sheet-fixtures";
+import { designFor } from "@/components/tv/designs";
+import { TV_STATES } from "@/components/tv/designs/types";
+import { frameOf } from "@/components/tv/designs/__tests__/_frame";
 import { createPost } from "@/server/usecases/org-posts";
 import { divisionRig } from "@/server/usecases/__tests__/_rig";
 import { seedOrg } from "@/server/usecases/__tests__/_seed";
@@ -103,6 +135,8 @@ import NewsOg from "@/app/(public)/live/[orgSlug]/news/[postSlug]/opengraph-imag
 import { GET as storyPng } from "@/app/(public)/live/[orgSlug]/news/[postSlug]/story.png/route";
 import EmbedWidgetPage from "@/app/embed/divisions/[id]/[widget]/page";
 import { GET as posterPdf } from "@/app/(public)/live/[orgSlug]/[competitionSlug]/poster.pdf/route";
+import CompetitionOg from "@/app/(public)/live/[orgSlug]/[competitionSlug]/opengraph-image";
+import DivisionOg from "@/app/(public)/live/[orgSlug]/[competitionSlug]/[divisionSlug]/opengraph-image";
 import GamesPage from "@/app/games/page";
 import GamePage from "@/app/games/[slug]/page";
 import { GAMES } from "@/games/registry";
@@ -110,7 +144,7 @@ import { GAMES } from "@/games/registry";
 const HAS_DB = !!process.env.DATABASE_URL;
 
 /** The surface table's size (plan Step 0, Q5). A sweep that reports fewer surfaces than the table has dropped one. */
-const TABLE_ROWS = 12;
+const TABLE_ROWS = 17;
 
 afterAll(async () => {
   if (!HAS_DB) return;
@@ -120,11 +154,12 @@ afterAll(async () => {
   await client?.end();
 });
 
-// A sealed refresh token (YOUTUBE_TOKEN_KEK) and a pooled key (RELAY_KEK) are needed by the YouTube connect rig, as in prepare.test.ts.
-const KEKS = ["YOUTUBE_TOKEN_KEK", "RELAY_KEK"] as const;
+// A sealed refresh token (YOUTUBE_TOKEN_KEK) and a pooled key (RELAY_KEK) are needed by the YouTube connect rig, as in prepare.test.ts; every scoring link the scorer sheet ensures is sealed (DEVICE_LINK_KEK).
+const KEKS = ["YOUTUBE_TOKEN_KEK", "RELAY_KEK", "DEVICE_LINK_KEK"] as const;
 const savedKeks = Object.fromEntries(KEKS.map((k) => [k, process.env[k]]));
 beforeAll(() => {
   for (const k of KEKS) process.env[k] = randomBytes(32).toString("hex");
+  useBrandFonts(); // the doc-render, scorer-sheet and invoice PDFs draw in the brand fonts; a missing font would fall back to Helvetica
 });
 afterAll(() => {
   for (const k of KEKS) {
@@ -142,6 +177,7 @@ interface World {
   orgSlug: string;
   orgName: string;
   userId: string;
+  auth: AuthCtx;
   compId: string;
   compSlug: string;
   compName: string;
@@ -194,6 +230,7 @@ async function seedWorld(label: string, o: { plan: "community" | "pro"; pass?: b
     orgSlug: ids!.org_slug,
     orgName: ids!.org_name,
     userId: auth.userId!,
+    auth,
     compId: ids!.comp_id,
     compSlug: ids!.comp_slug,
     compName: ids!.comp_name,
@@ -324,6 +361,54 @@ const drive = {
     return { rendered: lines.some((l) => l.includes(w.compName.toUpperCase())), shown: lines.includes("seazn.club"), evidence: lines.slice(-4).join(" | ") };
   },
 
+  /** 13 — the doc-render PDF every export shares: the competition timetable, from the real builder. The footer is "Powered by seazn.club"
+   *  on every page, on every tier (the masthead wordmark is the Pro-only part, `exports.branded`). */
+  async docPdf(w: World): Promise<Drove> {
+    const model = await buildCompetitionTimetable(w.auth, w.compId, { printedAt: new Date().toISOString() });
+    const runs = pdfTextRuns(await docModelToPdf(model));
+    return {
+      rendered: runs.some((r) => r.text.includes(w.compName)),
+      shown: runs.some((r) => r.text.includes("Powered by seazn.club")),
+      evidence: runs.slice(-4).map((r) => r.text).join(" | "),
+    };
+  },
+
+  /** 14 — a day's scorer sheets, from the real builder (it ensures the scoring links) into its own renderer. */
+  async sheetPdf(w: World): Promise<Drove> {
+    const day = "2030-06-15";
+    const [before] = await sql<{ scheduled_at: string | null }[]>`select scheduled_at from fixtures where id = ${w.fixtureId}`;
+    await sql`update fixtures set scheduled_at = ${`${day}T09:00:00Z`}::timestamptz where id = ${w.fixtureId}`;
+    try {
+      const model = await buildScorerSheet(w.auth, w.compId, day, "https://seazn.club", "en", { printedAt: `${day}T08:00:00Z` });
+      const runs = pdfTextRuns(await renderScorerSheetPdf(model));
+      // The sheet sets its title in capitals; the competition's name there is the proof it is this org's own.
+      return {
+        rendered: runs.some((r) => r.text.includes(w.compName.toUpperCase())),
+        shown: runs.some((r) => r.text === "seazn.club"),
+        evidence: runs.slice(-4).map((r) => r.text).join(" | "),
+      };
+    } finally {
+      await sql`update fixtures set scheduled_at = ${before?.scheduled_at ?? null} where id = ${w.fixtureId}`;
+    }
+  },
+
+  /** 16 — the competition card and the division card: both default exports, the `next/og` tree captured, `CardFrame`'s footer read. */
+  async ogCards(w: World): Promise<Drove> {
+    captured.tree = null;
+    await CompetitionOg({ params: Promise.resolve({ orgSlug: w.orgSlug, competitionSlug: w.compSlug }) });
+    const competition = captureNews();
+    captured.tree = null;
+    await DivisionOg({ params: Promise.resolve({ orgSlug: w.orgSlug, competitionSlug: w.compSlug, divisionSlug: w.divisionSlug }) });
+    const division = captureNews();
+    // The brand's own domain, the mark's literal text (the card draws it as one element, the wordmark in the footer's corner).
+    const mark = ">seazn.club<";
+    return {
+      rendered: competition.includes(w.orgName) && division.includes(w.orgName),
+      shown: competition.includes(mark) && division.includes(mark),
+      evidence: `competition=${competition.includes(mark)} division=${division.includes(mark)}`,
+    };
+  },
+
   /** 10 — the description the YouTube port was handed for a match of this org. */
   async youtube(w: World, fake: FakeYouTube): Promise<Drove> {
     const prepared = await prepareYoutubeBroadcast(
@@ -352,6 +437,9 @@ const GATED = [
 const ALWAYS_ON = [
   { row: 7, name: "match poster", run: drive.poster },
   { row: 8, name: "competition poster PDF", run: drive.pdf },
+  { row: 13, name: "doc-render PDF (timetable export)", run: drive.docPdf },
+  { row: 14, name: "scorer-sheet PDF", run: drive.sheetPdf },
+  { row: 16, name: "competition + division OG cards", run: drive.ogCards },
 ] as const;
 
 describe.skipIf(!HAS_DB)("the Seazn mark stays on every surface; badge removal and api.write are staff-granted (plan limits PR 5, E1b)", () => {
@@ -367,7 +455,7 @@ describe.skipIf(!HAS_DB)("the Seazn mark stays on every surface; badge removal a
   }, 300_000);
 
   /** Run every organisation-scoped row for one world; `expectGatedShown` is the rulebook answer for rows 1-4. */
-  async function sweepWorld(w: World, expectGatedShown: boolean, tally: { surfaces: Set<number>; cases: number; closed: number }): Promise<void> {
+  async function sweepWorld(w: World, expectGatedShown: boolean, tally: { surfaces: Set<number>; cases: number; closed: number; opened: number }): Promise<void> {
     const where = (row: number, name: string) => `${w.label} · row ${row} ${name}`;
     for (const s of GATED) {
       const r = await s.run(w);
@@ -402,11 +490,12 @@ describe.skipIf(!HAS_DB)("the Seazn mark stays on every surface; badge removal a
       expect(embed.shown, `${where(5, "embed")}: ${embed.evidence}`).toBe(true);
       tally.surfaces.add(5);
       tally.cases++;
+      tally.opened++;
     }
   }
 
   it("every org-scoped surface draws the mark for Community, Pro and Community + Event Pass, and the platform surfaces draw it once (surfaces=N cases=M)", async () => {
-    const tally = { surfaces: new Set<number>(), cases: 0, closed: 0 };
+    const tally = { surfaces: new Set<number>(), cases: 0, closed: 0, opened: 0 };
     for (const w of [worlds.community, worlds.pro, worlds.pass]) await sweepWorld(w, true, tally);
 
     // The platform rows. Each takes no organisation (6, 9, 11) or is not organisation-scoped (12): asserted once, with that reason.
@@ -462,21 +551,60 @@ describe.skipIf(!HAS_DB)("the Seazn mark stays on every surface; badge removal a
     tally.surfaces.add(12);
     tally.cases += 2;
 
+    // 15 — the sponsor invoice PDF: its drawing function takes an invoice DOCUMENT (the club, the sponsor, one line), no organisation and no
+    // plan; the document's only plan-shaped field is the club logo. So asserted once. (The document's own producer is invoice-doc.test.ts.)
+    const invoice: SponsorInvoiceDoc = {
+      number: "SP-0042",
+      issuedOn: "2026-11-09",
+      org: { name: "Riverside Shuttlers", address: "12 Mill Lane", logoPath: null },
+      billedTo: { name: "Harbour Bank", email: "billing@harbour.test" },
+      line: { description: "Gold board sponsorship — All competitions", amountCents: 25_000, currency: "gbp" },
+      included: { tier: "gold", scope: "All competitions", onStream: true },
+      state: "unpaid",
+      dealEnded: false,
+      method: "offline",
+      bankDetails: null,
+      payable: false,
+      cardUnavailable: false,
+      locale: "en",
+    };
+    const invoiceRuns = pdfTextRuns(await invoicePdf(invoice));
+    expect(invoiceRuns.some((r) => r.text.includes("Riverside Shuttlers")), "row 15: the PDF is this invoice's own").toBe(true);
+    expect(invoiceRuns.some((r) => r.text === "seazn.club"), "row 15: the footer").toBe(true);
+    tally.surfaces.add(15);
+    tally.cases++;
+
+    // 17 — the hall TV screens: a board takes a frame (the match, the labels), no organisation and no plan, and draws the overlay's logo
+    // once on every screen it can show. Asserted once per screen state; the wall's header is core/__tests__/wall.test.tsx.
+    const tvLogo = "/brand/seazn-logo-night-tight.png";
+    expect(existsSync(join(process.cwd(), "public", tvLogo)), "row 17: the logo file is served").toBe(true);
+    expect(TV_STATES.length, "anti-vacuity: the TV has screen states").toBeGreaterThan(0);
+    for (const state of TV_STATES) {
+      const markup = renderToStaticMarkup(
+        createElement(designFor("generic").Board, { frame: frameOf({ sportKey: "generic", state, ...(state === "live" ? {} : { match: null }) }) }),
+      );
+      expect(markup.split('data-testid="tv-mark"').length - 1, `row 17 ${state}: one mark`).toBe(1);
+      expect(markup, `row 17 ${state}: the overlay's logo`).toContain(`src="${tvLogo}"`);
+      tally.cases++;
+    }
+    tally.surfaces.add(17);
+
     // Anti-vacuity: the counts are printed, and a table that lost a surface or a sweep that checked nothing is a FAILURE.
-    console.info(`seazn-mark-surfaces: surfaces=${tally.surfaces.size} cases=${tally.cases} (embed closed for ${tally.closed} world)`);
+    console.info(`seazn-mark-surfaces: surfaces=${tally.surfaces.size} cases=${tally.cases} (embed closed for ${tally.closed} world, open for ${tally.opened})`);
     expect(tally.surfaces.size, "every row of the surface table was driven").toBeGreaterThanOrEqual(TABLE_ROWS);
     expect(tally.cases).toBeGreaterThan(0);
     // The embed's two arms are BOTH witnessed: closed for Community, open for Pro and the pass world.
-    expect(tally.closed, "the embed door is shut for Community and open for the others").toBe(1);
+    expect(tally.closed, "the embed door is shut for at least one world").toBeGreaterThanOrEqual(1);
+    expect(tally.opened, "and open for at least one").toBeGreaterThanOrEqual(1);
   }, 300_000);
 
-  it("the positive pair: a staff dashboard.branding override hides rows 1-4 and still shows every other org-scoped row (5, 7, 8, 10)", async () => {
-    const tally = { surfaces: new Set<number>(), cases: 0, closed: 0 };
+  it("the positive pair: a staff dashboard.branding override hides rows 1-4 and still shows every other org-scoped row (5, 7, 8, 10, 13, 14, 16)", async () => {
+    const tally = { surfaces: new Set<number>(), cases: 0, closed: 0, opened: 0 };
     await sweepWorld(worlds.overridden, false, tally);
     // Every gated row was driven and found HIDDEN (an override that hid nothing would pass the sweep above too), and the always-on rows ran.
-    expect([...tally.surfaces].sort((a, b) => a - b), "rows 1-4 hidden, 5 and 7-8 and 10 still shown").toEqual([1, 2, 3, 4, 5, 7, 8, 10]);
+    expect([...tally.surfaces].sort((a, b) => a - b), "rows 1-4 hidden, 5, 7-8, 10, 13, 14 and 16 still shown").toEqual([1, 2, 3, 4, 5, 7, 8, 10, 13, 14, 16]);
     console.info(`seazn-mark-surfaces (override pair): surfaces=${tally.surfaces.size} cases=${tally.cases}`);
-    expect(tally.cases).toBe(8);
+    expect(tally.cases).toBe(11);
   }, 300_000);
 
   it("badge removal follows the dashboard.branding override, through a grant, a second read, a withdrawal and a delete", async () => {

@@ -54,8 +54,8 @@ import type { Dict } from "@/lib/i18n-constants";
 let pathname: string | null = "/o/riverside/c/summer-league/d/new";
 vi.mock("next/navigation", () => ({ usePathname: () => pathname }));
 
-/** The pill a staff-granted key wears (plan limits PR 5). The wording is the product's, typed once here. */
-const STAFF_BADGE_LABEL = "On request";
+/** The pill a staff-granted key wears (plan limits PR 5): the dictionary's own word, never typed here. */
+const STAFF_BADGE_LABEL = (uiEn as Record<string, string>)["upgrade.badge.onRequest"]!;
 
 const PASS_PRICE = formatMinor(passPrice("usd", "event_pass"), "usd"); // "$29"
 // What a two-rung product may be quoted at on a surface offering no choice.
@@ -907,9 +907,50 @@ describe("UpgradeGate — the streaming gates never name Enterprise (V426)", () 
     const staffPill = render(<Gate feature="dashboard.branding" compact />);
     expect(staffPill).toContain(contactUs);
     expect(staffPill).not.toContain("Upgrade →");
+    // The pill has no room to explain, so its href is the message: the conversation for a staff key, never the plan picker.
+    expect(staffPill).toContain('href="/contact?topic=other"');
+    expect(staffPill).not.toContain('href="/settings/billing"');
+    expect(staffPill).not.toContain(UPGRADE_HREF);
     const proPill = render(<Gate feature={NOT_LIFTABLE} compact />);
     expect(proPill).toContain("Upgrade →");
     expect(proPill).not.toContain(contactUs);
+    // The pair: a Pro key's pill goes to the plan picker and not to the conversation, so neither href passes on the other's.
+    expect(proPill).toContain('href="/settings/billing"');
+    expect(proPill).not.toContain('href="/contact?topic=');
+  });
+});
+
+// E1b review m3: the badge's "On request" is a phrase, so it is the reader's language, never a hardcoded English word.
+describe("the staff badge speaks the reader's language (E1b review m3)", () => {
+  it("renders each locale's own word on a staff key, pill and card, and the English word on none of the other three", () => {
+    pathname = "/o/riverside/settings";
+    const dicts = { en: uiEn, es: uiEs, fr: uiFr, nl: uiNl } as unknown as Record<"en" | "es" | "fr" | "nl", Dict>;
+    const words = Object.fromEntries(Object.entries(dicts).map(([loc, d]) => [loc, t(d, "upgrade.badge.onRequest")])) as Record<string, string>;
+    // The differential: four words that are not all one, or the loop below could pass on a badge that ignored the locale.
+    expect(new Set(Object.values(words)).size, "the four locales name it four ways").toBe(4);
+    let checked = 0;
+    for (const [loc, dict] of Object.entries(dicts) as ["en" | "es" | "fr" | "nl", Dict][]) {
+      for (const compact of [true, false]) {
+        const html = renderToStaticMarkup(
+          <DictProvider dict={dict} locale={loc}>
+            <Gate feature="api.write" compact={compact} />
+          </DictProvider>,
+        );
+        const where = `${loc} · ${compact ? "pill" : "card"}`;
+        expect(html, where).toContain(`${words[loc]} ◆`);
+        if (loc !== "en") expect(html, `${where}: no English word`).not.toContain(words.en!);
+        checked++;
+      }
+    }
+    expect(checked).toBe(4 * 2);
+    // A Pro key's badge is the plan's own name in every locale: unchanged.
+    expect(
+      renderToStaticMarkup(
+        <DictProvider dict={dicts.fr} locale="fr">
+          <Gate feature={NOT_LIFTABLE} />
+        </DictProvider>,
+      ),
+    ).toContain("Pro ✦");
   });
 });
 
