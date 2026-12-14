@@ -17,6 +17,12 @@ export function shareStyle(percent: number): CSSProperties {
   return { "--ak-share": `${percent}%`, "--ak-share-n": percent } as CSSProperties;
 }
 
+/** A phone screen's declared shape, as the custom properties the stylesheet draws its box from (`.is-phone img`): the same width and height
+ *  the markup carries as attributes. A box that waited for the file to say how big it is would be empty until a lazy image arrives. */
+export function shotStyle(width: number, height: number): CSSProperties {
+  return { "--ak-w": width, "--ak-h": height } as CSSProperties;
+}
+
 /** How many characters wide an amount is for the ticket's sizing: its longest word, since "from <amount>" may break after "from" but a
  *  number may not break at all. The ticket sizes the amount so that many characters fit the box (affiliate-kit.css, `.ak-tk-v`). */
 export function fitChars(text: string): number {

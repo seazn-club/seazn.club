@@ -27,6 +27,7 @@ vi.mock("@/lib/currency-server", () => ({ preferredCurrency: async () => currenc
 import onSaleJson from "@/config/on-sale.json";
 import stripePlans from "@/config/stripe-plans.json";
 import { AFFILIATE_PORTAL_URL, AFFILIATE_TERMS } from "@/lib/affiliate-terms";
+import { KIT_SCREENS, screenImage } from "@/lib/affiliate-kit";
 import { CALC_DEFAULT_CLUBS } from "@/lib/affiliate-kit-math";
 import { formatMinor, type Currency } from "@/lib/currency";
 import { PASS_WINDOW_DAYS } from "@/lib/event-pass-window";
@@ -484,5 +485,35 @@ describe("the Event Pass is described with how long it runs, in the pricing page
       checked++;
     }
     expect(checked).toBe(LOCALES.length);
+  });
+});
+
+describe("phone screens declare their shape (a lazy image that has not loaded must still have its box)", () => {
+  it("every phone card and the default pitch picture carry --ak-w and --ak-h equal to their own width and height; no landscape one does", async () => {
+    const attrOf = (tag: string, name: string) => tag.match(new RegExp(`\\s${name}="([^"]*)"`))?.[1];
+    let phone = 0;
+    let landscape = 0;
+    for (const lang of LOCALES) {
+      const page = await html(lang);
+      for (const m of page.matchAll(/<figure class="(ak-card|ak-pitch-shot)( is-phone)?">\s*<img\b[^>]*>/g)) {
+        const tag = m[0].slice(m[0].indexOf("<img"));
+        const w = attrOf(tag, "width");
+        const h = attrOf(tag, "height");
+        expect(w && h, `${lang}: ${tag}`).toBeTruthy();
+        if (m[2]) {
+          expect(attrOf(tag, "style"), `${lang}: ${tag}`).toBe(`--ak-w:${w};--ak-h:${h}`);
+          phone++;
+        } else {
+          expect(attrOf(tag, "style"), `${lang}: ${tag}`).toBeUndefined();
+          landscape++;
+        }
+      }
+    }
+    // the engine's own declaration of how many screens are phone screens, not a typed number: the media section shows each once, plus the
+    // default audience's pitch picture (the club's, a phone screen)
+    const declaredPhone = KIT_SCREENS.filter((s) => screenImage(s.id).phone).length;
+    expect(declaredPhone, "premise: the kit has phone screens").toBeGreaterThan(0);
+    expect(phone).toBe(LOCALES.length * (declaredPhone + 1));
+    expect(landscape).toBe(LOCALES.length * (KIT_SCREENS.length - declaredPhone));
   });
 });

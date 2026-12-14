@@ -1,8 +1,10 @@
 // The ticket's drawing rule: the stub is exactly the share. Pure markup, so it is driven with shares the programme does not use today
 // (25 and 60): a ticket that ignored its input and drew the current 40% would still pass the page test, whose share is that 40%.
+import { readFileSync } from "node:fs";
+import path from "node:path";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
-import { Bold, PlanTicket, fitChars, fitStyle, shareStyle } from "../kit-static";
+import { Bold, PlanTicket, fitChars, fitStyle, shareStyle, shotStyle } from "../kit-static";
 
 const ticket = (percent: number, nil = false) =>
   renderToStaticMarkup(
@@ -66,5 +68,32 @@ describe("Bold", () => {
   it("marks the phrase between asterisks, in any language, and leaves the rest alone", () => {
     expect(renderToStaticMarkup(<Bold text="a *b* c *d*" />)).toBe("a <b>b</b> c <b>d</b>");
     expect(renderToStaticMarkup(<Bold text="no markup" />)).toBe("no markup");
+  });
+});
+
+// A phone screen's box is drawn from the shape the markup declares, not from the file: a lazy image that has not loaded has no size of its
+// own, so with `width: auto` it was drawn as an empty 2px box (CI, tablet-768: drawn 1 against native 0.5628) and the page jumped when it
+// arrived. The helper carries the shape; the stylesheet must read it and must not fall back to `width: auto`.
+describe("shotStyle and the phone-screen rules", () => {
+  it("carries the width and height it is given, for any shape", () => {
+    expect(shotStyle(300, 500)).toEqual({ "--ak-w": 300, "--ak-h": 500 });
+    expect(shotStyle(1004, 778)).toEqual({ "--ak-w": 1004, "--ak-h": 778 });
+  });
+  const css = readFileSync(path.join(__dirname, "..", "affiliate-kit.css"), "utf8");
+  const ruleOf = (selector: string): string => {
+    const m = css.match(new RegExp(`^${selector.replace(/[.]/g, "\\.")} \\{([^}]*)\\}`, "m"));
+    expect(m, `a rule for ${selector}`).not.toBeNull();
+    return m![1]!;
+  };
+  it("both phone-screen rules draw the box from the declared shape: a definite width and the ratio, never `width: auto`", () => {
+    let checked = 0;
+    for (const selector of [".ak-card.is-phone img", ".ak-pitch-shot.is-phone img"]) {
+      const body = ruleOf(selector);
+      expect(body, selector).toMatch(/\bwidth: min\(100%, calc\(\d+px \* var\(--ak-w\) \/ var\(--ak-h\)\)\)/);
+      expect(body, selector).toMatch(/aspect-ratio: var\(--ak-w\) \/ var\(--ak-h\)/);
+      expect(body, selector).not.toMatch(/\bwidth: auto/);
+      checked++;
+    }
+    expect(checked).toBe(2);
   });
 });

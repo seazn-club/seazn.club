@@ -7,7 +7,7 @@ import { ClipPlayer, type ClipCopy } from "@/components/marketing/affiliate-kit/
 import { EarningsCalculator } from "@/components/marketing/affiliate-kit/earnings-calculator";
 import { CrossIcon, DownloadIcon } from "@/components/marketing/affiliate-kit/kit-icons";
 import { KitProvider } from "@/components/marketing/affiliate-kit/kit-context";
-import { Bold, PlanTicket, fitStyle, shareStyle } from "@/components/marketing/affiliate-kit/kit-static";
+import { Bold, PlanTicket, fitStyle, shareStyle, shotStyle } from "@/components/marketing/affiliate-kit/kit-static";
 import { LinkBox } from "@/components/marketing/affiliate-kit/link-box";
 import { PostsSection, type PostsCopy } from "@/components/marketing/affiliate-kit/posts-section";
 import { ShareCards, type ShareCopy } from "@/components/marketing/affiliate-kit/share-cards";
@@ -364,7 +364,7 @@ export default async function AffiliateKitPage({ params }: { params: Promise<{ l
                     return (
                       <figure className={img.phone ? "ak-card is-phone" : "ak-card"} key={s.id}>
                         {/* eslint-disable-next-line @next/next/no-img-element -- fixed, pre-sized product captures, downloaded as they are */}
-                        <img src={img.src} width={img.width} height={img.height} loading="lazy" decoding="async" alt={t(d, `affiliateKit.media.${s.id}.alt`)} />
+                        <img src={img.src} width={img.width} height={img.height} style={img.phone ? shotStyle(img.width, img.height) : undefined} loading="lazy" decoding="async" alt={t(d, `affiliateKit.media.${s.id}.alt`)} />
                         <figcaption>{t(d, `affiliateKit.media.${s.id}.cap`)}</figcaption>
                         <a className="ak-dl" href={img.src} download>
                           <DownloadIcon />

@@ -19,6 +19,7 @@ const kit = vi.hoisted(() => ({
 }));
 vi.mock("../kit-context", () => ({ useKit: () => kit.value }));
 
+import { AudiencePitch, type PitchCopy } from "../audience-picker";
 import { LinkBox, type LinkBoxLabels } from "../link-box";
 import { PostsSection, type PostsCopy, type PostsLabels } from "../posts-section";
 
@@ -204,5 +205,38 @@ describe("the link box", () => {
     expect(textOf(html, "kit-link-status")).toBe(`none yet ${TOKEN}`);
     expect(attr(openTag(html, "kit-link-get"), "href")).toBe("https://portal.example/join");
     for (const id of ["kit-link-test", "kit-link-self", "kit-link-clear"]) expect(html, id).not.toMatch(new RegExp(`data-testid="${id}"`));
+  });
+});
+
+// The pitch's picture: a phone screen declares its shape for the stylesheet (`--ak-w`, `--ak-h`: see kit-static.test.tsx), a landscape one
+// does not. The sizes are ones no real asset has, so a helper that typed the real phone screen's 780 x 1386 would not pass.
+describe("AudiencePitch's picture", () => {
+  const pitchFor = (phone: boolean, width: number, height: number): PitchCopy => ({
+    title: "T",
+    who: "W",
+    points: ["p1", "p2", "p3"],
+    shot: { src: "/s.webp", width, height, phone, alt: "ALT", caption: "CAP" },
+  });
+  const imgTag = (html: string): string => {
+    const m = html.match(/<img\b[^>]*>/);
+    expect(m, "the pitch has a picture").not.toBeNull();
+    return m![0]!;
+  };
+  const render = (phone: boolean, width: number, height: number) => {
+    kit.value = { ...kit.value, audience: "club" };
+    const pitches = Object.fromEntries(AUDIENCES.map((a) => [a, pitchFor(phone, width, height)])) as Record<Audience, PitchCopy>;
+    return renderToStaticMarkup(<AudiencePitch pitches={pitches} />);
+  };
+  it("a phone screen carries the shape it declares, its own and no other", () => {
+    const html = render(true, 300, 500);
+    expect(imgTag(html)).toContain('style="--ak-w:300;--ak-h:500"');
+    expect(imgTag(html)).toContain('width="300" height="500"');
+    expect(html).toContain('class="ak-pitch-shot is-phone"');
+    expect(imgTag(render(true, 640, 480))).toContain('style="--ak-w:640;--ak-h:480"');
+  });
+  it("a landscape screen carries none (negative pair)", () => {
+    const html = render(false, 1400, 811);
+    expect(imgTag(html)).not.toContain("style=");
+    expect(html).not.toContain("is-phone");
   });
 });

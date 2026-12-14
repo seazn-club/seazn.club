@@ -6,6 +6,7 @@ import { useState } from "react";
 import { AUDIENCES, type Audience } from "@/lib/affiliate-kit-audience";
 import { interpolate } from "@/lib/i18n-runtime";
 import { CheckIcon } from "./kit-icons";
+import { shotStyle } from "./kit-static";
 import { useKit } from "./kit-context";
 
 export interface PitchCopy {
@@ -81,7 +82,7 @@ export function AudiencePitch({ pitches }: { pitches: Record<Audience, PitchCopy
       </div>
       <figure className={pitch.shot.phone ? "ak-pitch-shot is-phone" : "ak-pitch-shot"}>
         {/* eslint-disable-next-line @next/next/no-img-element -- fixed, pre-sized product captures */}
-        <img src={pitch.shot.src} width={pitch.shot.width} height={pitch.shot.height} alt={pitch.shot.alt} decoding="async" />
+        <img src={pitch.shot.src} width={pitch.shot.width} height={pitch.shot.height} style={pitch.shot.phone ? shotStyle(pitch.shot.width, pitch.shot.height) : undefined} alt={pitch.shot.alt} decoding="async" />
         <figcaption>{pitch.shot.caption}</figcaption>
       </figure>
     </div>
