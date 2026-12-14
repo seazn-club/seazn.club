@@ -272,7 +272,7 @@ describe("what an affiliate earns on (owner's wording, 2026-12-14)", () => {
     nl: { pro: "Pro", credits: "creditpakketten", ai: "AI-pakketten", addOn: "add-ons" },
   };
 
-  it("the sentence names exactly Pro payments (first charge and renewals) and the three one-off purchases, at the amount paid, before tax; never 'Pro only'", async () => {
+  it("the sentence names exactly Pro payments (first charge and renewals) and the three one-off purchases, never 'Pro only'", async () => {
     let checked = 0;
     for (const lang of LOCALES) {
       const d = await getDictionary(lang, "marketing");
@@ -372,7 +372,7 @@ describe("the link field and the interactive parts: accessible, and nothing leav
     }
   });
 
-  it("the ticket has a text equivalent that states the share, the amount and the 'before tax'", async () => {
+  it("the ticket has a text equivalent that states the share, the amount and the 'before tax' clause", async () => {
     const d = await getDictionary("en", "marketing");
     const page = await html("en");
     const monthly = seedAmount(proSeed().monthly, "usd");
@@ -441,6 +441,28 @@ describe("guidelines, tax line, share thumbnails and the self-referral note", ()
       const page = await html(lang);
       const fine = byTestId(page, "kit-calc-fine");
       expect(fine, lang).toBe(norm(t(d, "affiliateKit.calc.fine", { years: AFFILIATE_TERMS.years, currency: "USD" })));
+      checked++;
+    }
+    expect(checked).toBe(LOCALES.length);
+  });
+
+  it("the ticket caption and the earning sentence carry the same soft 'before tax' clause as the example's fine print (the owner's ruling, 12-14), in every locale", async () => {
+    // The approved clause is the fine print's own words: cut out of it by one pattern per locale, then the other two strings must carry exactly
+    // that text. So neither can drift back to a firmer "on the amount paid", and a reworded fine print moves all three with it.
+    const CLAUSE: Record<string, RegExp> = {
+      en: /the amount Seazn reports, before tax/,
+      es: /el importe que informa Seazn, antes de impuestos/,
+      fr: /le montant déclaré par Seazn, avant taxes/,
+      nl: /het bedrag dat Seazn doorgeeft, vóór btw/,
+    };
+    let checked = 0;
+    for (const lang of LOCALES) {
+      const d = await getDictionary(lang, "marketing");
+      const fine = t(d, "affiliateKit.calc.fine", { years: AFFILIATE_TERMS.years, currency: "USD" });
+      const clause = CLAUSE[lang]!.exec(fine)?.[0];
+      expect(clause, `${lang}: PREMISE: the fine print carries the approved clause`).toBeTruthy();
+      expect(t(d, "affiliates.earn", AFFILIATE_TERMS), `${lang}: the earning sentence`).toContain(clause);
+      expect(t(d, "affiliateKit.ticket.cap", { percent: AFFILIATE_TERMS.percent, share: "$1", price: "$2" }), `${lang}: the ticket caption`).toContain(clause);
       checked++;
     }
     expect(checked).toBe(LOCALES.length);
