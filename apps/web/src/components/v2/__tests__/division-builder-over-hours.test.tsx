@@ -50,6 +50,7 @@ const overText = (hours: number) => UI[`divBuilder.card.overHours.${hours === 1 
 const change = (h: BuilderIsland, id: string, value: string) =>
   (propsOf(byTestId(h, id)!).onChange as (e: { target: { value: string } }) => void)({ target: { value } });
 const blur = (h: BuilderIsland, id: string) => (propsOf(byTestId(h, id)!).onBlur as () => void)();
+const focus = (h: BuilderIsland, id: string) => (propsOf(byTestId(h, id)!).onFocus as () => void)();
 const value = (h: BuilderIsland, id: string) => String(propsOf(byTestId(h, id)!).value);
 /** A card's warning line, or null when it has none. */
 const cardWarning = (h: BuilderIsland, key: string) => {
@@ -91,6 +92,17 @@ describe("the planner's Match length box (#46)", () => {
     blur(h, "division-builder-plan-minutes");
     expect(value(h, "division-builder-plan-minutes")).toBe("90");
   });
+
+  it("90 deleted digit by digit and left empty: the length held at focus comes back, not the 9 passed on the way", () => {
+    const h = onFormat();
+    focus(h, "division-builder-plan-minutes");
+    change(h, "division-builder-plan-minutes", "9");
+    expect(value(h, "division-builder-match-minutes"), "premise: the 9 was committed on the way").toBe("9");
+    change(h, "division-builder-plan-minutes", "");
+    blur(h, "division-builder-plan-minutes");
+    expect(value(h, "division-builder-plan-minutes")).toBe("90");
+    expect(value(h, "division-builder-match-minutes")).toBe("90");
+  });
 });
 
 describe("over your N hours (#48)", () => {
@@ -120,6 +132,29 @@ describe("over your N hours (#48)", () => {
     change(h, "division-builder-plan-hours", "1");
     expect(cardWarning(h, "knockout")).toBe(overText(1));
     expect(overText(1)).toBe("over your 1 hour");
+  });
+
+  // Badminton takes individual players, so the Americano card is pickable. On one court and one hour the card is over either way; the line
+  // and the warning must be the same before and after the tap, both worked on the planner's court.
+  it("badminton, one court: an unpicked Americano is estimated on the planner's court, so picking it changes neither line nor warning", () => {
+    const badminton = builtinModules.find((m) => m.key === "badminton")!;
+    const sports = sportOptionsFrom(
+      [{ key: "badminton", name: "Badminton" }],
+      Object.entries(badminton.variants as Record<string, Record<string, unknown>>).map(([key, config]) => ({ sport_key: "badminton", key, name: key, is_system: true, config })),
+      () => {
+        const model = effectiveEntrantModel(badminton.entrantModel ?? null, null);
+        return { kinds: model.kinds, defaultKind: model.defaultKind };
+      },
+    );
+    const h = renderIsland(DivisionBuilder, { competitionId: "c1", orgSlug: "org", compSlug: "comp", sports, constraintsAllowed: true, archivedSlotsExplainRefusal: false, viewerPlan: "pro" });
+    setName(h, "Open");
+    next(h);
+    change(h, "division-builder-plan-venues", "1");
+    change(h, "division-builder-plan-hours", "1");
+    const before = { line: estimate(h, "americano"), warning: cardWarning(h, "americano") };
+    expect(before.warning, "premise: the card is over the hour").toBe(overText(1));
+    pickTemplate(h, "americano");
+    expect({ line: estimate(h, "americano"), warning: cardWarning(h, "americano") }).toEqual(before);
   });
 
   it("the Format dialog, on the same numbers, shows no warning", () => {

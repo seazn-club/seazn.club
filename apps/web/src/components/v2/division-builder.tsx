@@ -432,6 +432,9 @@ export function DivisionBuilder({
   // #46: the Format step's Match length box edits the Division rules box's own value (`matchMinutes`). It keeps what is typed until
   // blur, so emptying it to retype never jumps to the rules box's fallback under the cursor. Null: it shows the value.
   const [planMinutesText, setPlanMinutesText] = useState<string | null>(null);
+  // The length (and whether it was the organiser's) as the box was focused: a box left empty or 0 gives it back, so "90"
+  // deleted digit by digit does not stay at the 9 passed on the way.
+  const [planMinutesAtFocus, setPlanMinutesAtFocus] = useState<{ minutes: number; touched: boolean } | null>(null);
   // D8b (#290): the number the organiser typed when the planner cut it to its bound, so the line that says why outlives the blur that
   // rewrites the box. Cleared by the next keystroke. The count itself is read below, once the picked format is known.
   const [planCutFrom, setPlanCutFrom] = useState<number | null>(null);
@@ -1328,6 +1331,7 @@ export function DivisionBuilder({
                   min={PLAN_BOUNDS.matchMinutes.min}
                   max={PLAN_BOUNDS.matchMinutes.max}
                   value={planMinutesText ?? String(matchMinutes)}
+                  onFocus={() => setPlanMinutesAtFocus({ minutes: sportMatchMinutes, touched: matchMinutesTouched })}
                   onChange={(e) => {
                     const raw = e.target.value;
                     setPlanMinutesText(raw);
@@ -1336,7 +1340,13 @@ export function DivisionBuilder({
                     setMatchMinutesTouched(true);
                     setMatchMinutes(planNumber(raw, PLAN_BOUNDS.matchMinutes));
                   }}
-                  onBlur={() => setPlanMinutesText(null)}
+                  onBlur={() => {
+                    if (planMinutesText !== null && !(Number(planMinutesText) >= PLAN_BOUNDS.matchMinutes.min) && planMinutesAtFocus) {
+                      setMatchMinutes(planMinutesAtFocus.minutes);
+                      setMatchMinutesTouched(planMinutesAtFocus.touched);
+                    }
+                    setPlanMinutesText(null);
+                  }}
                   data-testid="division-builder-plan-minutes"
                   className="input min-h-11 w-full"
                 />

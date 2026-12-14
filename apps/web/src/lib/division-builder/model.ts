@@ -3,11 +3,12 @@
 // a refusal lands are decided here, so they can be tested without a DOM.
 import type { EntrantKind } from "@seazn/engine/sport";
 import { builtinModules } from "@seazn/engine/sports";
-import { STAGE_TEMPLATES, type TemplateKnobs } from "@/lib/format-templates";
+import { americanoCourtsFor } from "@/lib/americano-setup-refusals";
+import { STAGE_TEMPLATES, buildTemplateStages, type StageDraft, type TemplateKnobs } from "@/lib/format-templates";
 import { PAIR_MINTING_STAGE_KINDS, entrantKindsPlayPairMinting } from "@/lib/chess-individual-only-rule";
 import { PAIR_FORMAT_NEEDS_INDIVIDUALS, PAIR_FORMAT_NEEDS_SCORE, pairFormatTakes, type PairFormatTakes } from "@/lib/pair-format-rule";
 import { swissRoundsDefault } from "@/lib/swiss-rounds";
-import { estimateMinutes, estimateTemplate, type FormatEstimate } from "./format-estimate";
+import { estimateMinutes, estimateStages, type FormatEstimate } from "./format-estimate";
 
 export const BUILDER_STEPS = ["who", "format", "rules", "review"] as const;
 export type BuilderStep = (typeof BUILDER_STEPS)[number];
@@ -69,12 +70,18 @@ export function overPlanHours(minutes: number | null, hours: number): boolean {
   return minutes !== null && minutes > hours * 60;
 }
 
+/** A card's drafts on the plan's courts, as the picked card's are (`formatStagesFor`): an americano or mexicano is drawn on them (as many as
+ *  its players fill), never the template's own two, so tapping a card does not change its time or its over-hours line. */
+function onPlanCourts(drafts: StageDraft[], plan: PlanInput): StageDraft[] {
+  return drafts.map((d) => (d.kind === "americano" ? { ...d, config: { ...d.config, courtCount: americanoCourtsFor(plan.entrants, plan.venues) } } : d));
+}
+
 /** Every offered template, best first for the plan: formats with a fixed draw before those without (a ladder has no
  *  clock to budget); among them those that fit the time first; of those, the one that guarantees everyone the most
  *  matches, then the fewest matches; of those that do not fit, the least overrun. Ties keep the offer's order. */
 export function rankTemplates(offered: readonly string[], plan: PlanInput, knobs: TemplateKnobs): RankedTemplate[] {
   const rows = offered.map((key, i) => {
-    const estimate = estimateTemplate(key, plan.entrants, knobs);
+    const estimate = estimateStages(onPlanCourts(buildTemplateStages(key, knobs), plan), plan.entrants);
     const minutes = estimateMinutes(estimate, plan.venues, plan.matchMinutes);
     return { key, estimate, minutes, fits: minutes !== null && !overPlanHours(minutes, plan.hours), i };
   });

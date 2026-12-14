@@ -9281,7 +9281,7 @@
   "divBuilder.eligibility.open": "Open to all ages",
   "divBuilder.eligibility.add": "Add",
   "divBuilder.plan.title": "Plan for",
-  "divBuilder.plan.note": "Used for the estimates below, at {minutes}-minute matches, and to suggest the Swiss rounds. The plan itself is not saved.",
+  "divBuilder.plan.note": "Used for the estimates below and to suggest the Swiss rounds. The match length ({minutes} minutes) is saved with the schedule; entrants and hours are not saved.",
   "divBuilder.plan.venues.court": "Courts",
   "divBuilder.plan.venues.pitch": "Pitches",
   "divBuilder.plan.venues.table": "Tables",

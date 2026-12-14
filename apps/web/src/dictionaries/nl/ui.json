@@ -9281,7 +9281,7 @@
   "divBuilder.eligibility.open": "Open voor alle leeftijden",
   "divBuilder.eligibility.add": "Toevoegen",
   "divBuilder.plan.title": "Plannen voor",
-  "divBuilder.plan.note": "Gebruikt voor de schattingen hieronder, bij wedstrijden van {minutes} minuten, en om het aantal Zwitserse rondes voor te stellen. Het plan zelf wordt niet opgeslagen.",
+  "divBuilder.plan.note": "Gebruikt voor de schattingen hieronder en om het aantal Zwitserse rondes voor te stellen. De wedstrijdduur ({minutes} minuten) wordt met het schema opgeslagen; deelnemers en uren niet.",
   "divBuilder.plan.venues.court": "Banen",
   "divBuilder.plan.venues.pitch": "Velden",
   "divBuilder.plan.venues.table": "Tafels",

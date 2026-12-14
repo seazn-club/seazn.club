@@ -9281,7 +9281,7 @@
   "divBuilder.eligibility.open": "Ouverte à tous les âges",
   "divBuilder.eligibility.add": "Ajouter",
   "divBuilder.plan.title": "Prévoir pour",
-  "divBuilder.plan.note": "Sert aux estimations ci-dessous, avec des matchs de {minutes} minutes, et à suggérer le nombre de tours du système suisse. Le plan lui-même n'est pas enregistré.",
+  "divBuilder.plan.note": "Sert aux estimations ci-dessous et à suggérer le nombre de tours du système suisse. La durée du match ({minutes} minutes) est enregistrée avec le calendrier ; les participants et les heures ne le sont pas.",
   "divBuilder.plan.venues.court": "Terrains",
   "divBuilder.plan.venues.pitch": "Terrains",
   "divBuilder.plan.venues.table": "Tables",

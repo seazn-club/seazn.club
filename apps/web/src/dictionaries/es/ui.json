@@ -9281,7 +9281,7 @@
   "divBuilder.eligibility.open": "Abierta a todas las edades",
   "divBuilder.eligibility.add": "Añadir",
   "divBuilder.plan.title": "Planificar para",
-  "divBuilder.plan.note": "Se usa para las estimaciones de abajo, con partidos de {minutes} minutos, y para sugerir las rondas del suizo. El plan en sí no se guarda.",
+  "divBuilder.plan.note": "Se usa para las estimaciones de abajo y para sugerir las rondas del suizo. La duración del partido ({minutes} minutos) se guarda con el calendario; los participantes y las horas no se guardan.",
   "divBuilder.plan.venues.court": "Pistas",
   "divBuilder.plan.venues.pitch": "Campos",
   "divBuilder.plan.venues.table": "Mesas",
