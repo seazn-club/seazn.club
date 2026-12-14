@@ -28,7 +28,7 @@ import type { MessageKey } from "@/lib/messages";
 import { bracketResetOf } from "@/lib/grand-final";
 import { thirdPlaceFlagOf, thirdPlaceModeOf, thirdPlaceOffered, type ThirdPlaceMode } from "@/lib/third-place";
 import { estimateMinutes, estimateStages, type FormatEstimate } from "./format-estimate";
-import { collapsedPicks, formatPickerOrder, keepSizeGatedInView, openingKnobs, rankTemplates, SUGGESTED_COUNT, type PlanInput, type RankedTemplate } from "./model";
+import { collapsedPicks, pinInView, formatPickerOrder, keepSizeGatedInView, openingKnobs, rankTemplates, SUGGESTED_COUNT, type PlanInput, type RankedTemplate } from "./model";
 
 /** The format knobs as the picker holds them: what the organiser typed, unclamped (a cleared box reads 0). */
 export interface FormatKnobValues {
@@ -411,12 +411,16 @@ export function formatPickerView(input: {
   entrantCap?: EntrantCap;
   /** B3 fix round: the division plays online chess, so the card's maximum is held to the online maximum. Absent: it does not. */
   onlineChess?: boolean;
+  /** P1 g2 #172: the sport opens on teams, or the division takes teams - League is then always among the first five. */
+  teamSport?: boolean;
 }): FormatPickerView {
   const ranked = rankTemplates(input.offer, input.plan, openingKnobs(input.plan.entrants));
   const sizeGates = new Map(input.offer.map((key) => [key, stageGraphSizeGate(buildTemplateStages(key, openingKnobs(input.plan.entrants)), input.plan.entrants)]));
   const gated = new Set(input.offer.filter((key) => sizeGates.get(key) !== null));
-  const pickerOrder = keepSizeGatedInView(formatPickerOrder(ranked.map((r) => r.key)), gated);
-  const shownKeys = collapsedPicks(pickerOrder, input.template, gated);
+  const sized = keepSizeGatedInView(formatPickerOrder(ranked.map((r) => r.key)), gated);
+  const pickerOrder = input.teamSport === true ? pinInView(sized, "league", gated) : sized;
+  // A team sport's League is kept too: a pick from Show more takes another card's slot.
+  const shownKeys = collapsedPicks(pickerOrder, input.template, input.teamSport === true ? new Set([...gated, "league"]) : gated);
   // Owner pick 5 "A": a card the division cannot play (`pairGated`) is never folded away - it stays on show, last (C9 R2: Americano and Mexicano
   // after every other card), so the organiser reads why it is disabled without opening Show more.
   const folded = (key: string) => !input.showAll && !shownKeys.includes(key) && input.pairGated?.has(key) !== true;

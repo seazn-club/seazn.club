@@ -655,6 +655,7 @@ export function DivisionBuilder({
     // The page says whether the limit is Community's own (`entrantCapFor`); any other finite limit is shown as the lower figure, no plan named.
     ...(entrantCap !== undefined ? { entrantCap } : {}),
     onlineChess: lichess,
+    teamSport: sport?.entrants?.defaultKind === "team" || entrantKind === "team",
   });
   const { estimate, estimateMins, templateLock, carryLocked } = formatView;
 

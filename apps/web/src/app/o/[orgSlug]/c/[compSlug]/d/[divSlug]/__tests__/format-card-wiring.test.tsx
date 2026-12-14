@@ -363,6 +363,12 @@ describe("the Format button's offer is the builder's, over THIS division's entra
     expect(format!.offer, "the positive pair: the rest of the offer stands").toContain("league");
   });
 
+  it("P1 g2 #172: the dialog is told a team sport is one (football), and an individual sport is not (badminton)", async () => {
+    expect((await withEngineModel("badminton", () => formatProp()))!.teamSport).toBe(false);
+    division.sport_key = "football";
+    expect((await withEngineModel("football", () => formatProp()))!.teamSport).toBe(true);
+  });
+
   it("chess: individual-only whatever the stored override says, and no pair-rotation format", async () => {
     division.sport_key = "boardgame";
     division.config = { variant: "classical", onlinePlay: "off", entrants: { kinds: ["individual", "team"], defaultKind: "team" } };

@@ -896,7 +896,8 @@ async function DivisionBody({
       progression: (st.progression ?? null) as unknown as StageDraft["progression"],
     }));
     const current = savedStages.length === 0 ? null : detectTemplate(savedStages);
-    const sportKinds = effectiveEntrantModel(sportModule.entrantModel ?? null, null).kinds;
+    const sportModel = effectiveEntrantModel(sportModule.entrantModel ?? null, null);
+    const sportKinds = sportModel.kinds;
     const [locked, templateLocks, carryAllowed, mintedPairs] = await Promise.all([
       divisionFormatLocked(auth, id),
       templateLocksForOrg(auth.orgId, competition.id),
@@ -916,6 +917,8 @@ async function DivisionBody({
       }),
       pairNeedsScore: pairFormatNeedsScore(division.sport_key, division.config as Record<string, unknown> | null),
       entrantKinds: entrantModel.kinds,
+      // P1 g2 #172: a team sport keeps League among the first five, as the new-division builder does.
+      teamSport: sportModel.defaultKind === "team" || entrantModel.defaultKind === "team",
       templateLocks,
       carryAllowed,
       viewerPlan,

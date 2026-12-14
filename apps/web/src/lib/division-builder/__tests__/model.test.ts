@@ -25,6 +25,7 @@ import {
   overPlanHours,
   pairRotationGate,
   pickAfterChange,
+  pinInView,
   rankTemplates,
   sportPickerOrder,
   stepForCreateError,
@@ -576,5 +577,23 @@ describe("over your N hours (P1 g2 #48)", () => {
     expect(overPlanHours(240, 4)).toBe(false);
     expect(overPlanHours(241, 4)).toBe(true);
     expect(overPlanHours(null, 4)).toBe(false);
+  });
+});
+
+describe("League pinned into view (P1 g2 #172)", () => {
+  const ORDER = ["a", "b", "c", "d", "e", "f", "league", "g"];
+
+  it("empty order, absent League, League already in view: unchanged", () => {
+    expect(pinInView([], "league", new Set())).toEqual([]);
+    expect(pinInView(["a", "b", "c", "d", "e", "f"], "league", new Set())).toEqual(["a", "b", "c", "d", "e", "f"]);
+    expect(pinInView(["a", "league", "b", "c", "d", "e"], "league", new Set())).toEqual(["a", "league", "b", "c", "d", "e"]);
+  });
+
+  it("League past the five takes the last slot; the card it displaces goes just after", () => {
+    expect(pinInView(ORDER, "league", new Set())).toEqual(["a", "b", "c", "d", "league", "e", "f", "g"]);
+  });
+
+  it("a size-gated slot is not taken", () => {
+    expect(pinInView(ORDER, "league", new Set(["d", "e"]))).toEqual(["a", "b", "league", "d", "e", "c", "f", "g"]);
   });
 });

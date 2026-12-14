@@ -730,6 +730,10 @@ test("football: a knockout over the plan's four hours says so on its card and on
   const length = page.getByTestId("division-builder-plan-minutes");
   await expect(length).toHaveValue(await page.getByTestId("division-builder-match-minutes").inputValue());
 
+  // #172: League is on show for a team sport, before Show more is tapped.
+  await expect(page.getByTestId("division-builder-show-all")).toHaveAttribute("aria-expanded", "false");
+  await expect(await card(page, "league")).toBeVisible();
+
   // #48: 16 entrants on 2 pitches is more than 4 hours of knockout. Advice only: the card is picked all the same.
   await showAllFormats(page);
   const knockout = await card(page, "knockout");

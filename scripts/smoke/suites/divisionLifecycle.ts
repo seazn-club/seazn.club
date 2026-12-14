@@ -208,9 +208,9 @@ export async function divisionLifecycleSuite(admin: Session, proOrgId: string): 
   const back = await v1(admin, `/api/v1/divisions/${wholeId}/archive`, "DELETE");
   check("names: restore adds (2) to a taken name", v1data<{ name: string }>(back).name === "With format (2)");
 
-  // --- The new-division builder's Format step is server-rendered (#46, #48). A fresh owner has run no division, so the
-  // builder opens on football: its planner carries the Match length box, and a knockout at football's own length is over
-  // the planner's four hours.
+  // --- The new-division builder's Format step is server-rendered (#46, #48, #172). A fresh owner has run no division, so the
+  // builder opens on football: its planner carries the Match length box, a knockout at football's own length is over the
+  // planner's four hours, and League, a team sport's, is among the cards shown.
   const planner = newSession();
   await signIn(planner, `delivered+smoke-planner-${tag}@resend.dev`);
   const plannerComp = v1data<{ id: string; slug: string }>(
@@ -221,4 +221,7 @@ export async function divisionLifecycleSuite(admin: Session, proOrgId: string): 
   check("planner: the new-division page renders", builder.status === 200);
   check("planner: the Format step has the Match length box", builder.body.includes('data-testid="division-builder-plan-minutes"'));
   check("planner: football's knockout says it is over the planner's hours", builder.body.includes('data-testid="division-builder-over-hours-knockout"'));
+  const leagueCard = /<label[^>]*data-template="league"[^>]*>/.exec(builder.body)?.[0] ?? "";
+  check("planner: the League card carries its estimate", builder.body.includes('data-testid="division-builder-estimate-league"'));
+  check("planner: League is shown, not folded behind Show more, for a team sport", /class="flex /.test(leagueCard));
 }

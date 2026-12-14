@@ -837,3 +837,17 @@ describe("M-5: the Format dialog offers the Play-off on the division's REAL fiel
     expect(OPENING_PLAN.entrants, "premise: the stand-in field would have offered it").toBeGreaterThanOrEqual(THIRD_PLACE_MIN);
   });
 });
+
+describe("P1 g2 #172: a team sport's dialog keeps League in view", () => {
+  const football = { sportKey: "football", entrantKinds: ["team"], offer: templatesForSport("football", ["team"]).map((t) => t.key), entrants: 16, matchMinutes: 90 };
+  const shownCard = (h: Island, key: string) => {
+    const card = h.tree().find((e) => e.type === "label" && propsOf(e)["data-template"] === key)!;
+    return !/(^|\s)hidden(\s|$)/.test(String(propsOf(card).className));
+  };
+
+  it("League is shown without Show more", () => {
+    expect(shownCard(mountDialog({ ...football, teamSport: true }).h, "league")).toBe(true);
+    // Premise: without it, football's ranking folds League away.
+    expect(shownCard(mountDialog(football).h, "league")).toBe(false);
+  });
+});

@@ -142,6 +142,20 @@ export function collapsedPicks(order: readonly string[], picked: string | null, 
   return give < 0 ? [...head, picked] : [...head.slice(0, give), ...head.slice(give + 1), picked];
 }
 
+/** `key` brought into the first SUGGESTED_COUNT of the picker's order (P1 g2 #172): past them, it takes the last of those
+ *  slots no `keep` card holds, and that card goes just after them. Absent, already in view, or every slot kept: unchanged. */
+export function pinInView(order: readonly string[], key: string, keep: ReadonlySet<string>): string[] {
+  const at = order.indexOf(key);
+  let give = SUGGESTED_COUNT - 1;
+  while (give >= 0 && keep.has(order[give]!)) give--;
+  if (at < SUGGESTED_COUNT || give < 0) return [...order];
+  const out = [...order];
+  out.splice(at, 1);
+  const [displaced] = out.splice(give, 1, key);
+  out.splice(SUGGESTED_COUNT, 0, displaced!);
+  return out;
+}
+
 /** A partner-rotation format (Americano, Mexicano): one whose stages mint pair entrants (PAIR_MINTING_STAGE_KINDS). */
 export function isPairRotationTemplate(key: string): boolean {
   const t = STAGE_TEMPLATES.find((x) => x.key === key);
