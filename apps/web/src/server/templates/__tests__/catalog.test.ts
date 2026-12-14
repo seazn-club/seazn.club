@@ -8,8 +8,10 @@ import { describe, expect, it } from "vitest";
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
+import { expandSources, placeDescriptors } from "@seazn/engine/competition";
 import { builtinModules } from "@seazn/engine/sports";
 import { StageKind } from "@/server/api-v1/schemas";
+import { generate } from "@/server/usecases/stages/generators";
 import { TEMPLATE_CATALOG, getTemplate } from "../catalog";
 import { resolveTemplate } from "../resolve";
 import { sportRefusesStageKind } from "@/lib/chess-individual-only";
@@ -92,23 +94,82 @@ describe("template catalog", () => {
   });
 
   // P1 group 3 (owner answer 2, 13 Dec 2026): version 2 gave wc32's knockout its seeding rules, so the organiser can start it
-  // from the group stage. The expected figures are the format's own: eight groups, the top two of each, a round of 16.
-  it("wc32 knockout takes the top 2 of each of 8 groups", () => {
-    const wc32 = getTemplate("wc32")!;
-    expect(wc32.version).toBe(2);
-    const stages = wc32.divisions[0]!.stages;
-    expect(stages.map((s) => s.kind)).toEqual(["group", "knockout"]);
-    const [groups, knockout] = stages as [(typeof stages)[number], (typeof stages)[number]];
-    expect(groups.groups).toBe(8);
-    expect(groups.progression).toBeUndefined(); // nothing precedes the group stage
-    expect(knockout.size).toBe(16);
-    expect(knockout.progression?.sources).toHaveLength(1);
-    expect(knockout.progression?.sources[0]?.stage).toBe("previous");
-    expect(knockout.progression?.sources[0]?.take).toEqual([{ kind: "topNPerGroup", n: 2 }]);
-    expect(knockout.progression?.placement).toBe("rank_order");
-    expect(knockout.progression?.timing).toBe("setup");
-    const take = knockout.progression!.sources[0]!.take[0] as { n: number };
-    expect(take.n * groups.groups!, "the take fills the bracket exactly").toBe(knockout.size);
+  // from the group stage. Every expectation here is the FIFA World Cup's own bracket, never read off the catalog or the code.
+  // A qualifier is written "A1" (winner of group A) or "A2" (its runner-up).
+  describe("wc32 — the knockout as drawn is the World Cup's", () => {
+    const GROUPS = ["A", "B", "C", "D", "E", "F", "G", "H"];
+    /** The round of 16, the two halves of the draw, each listed quarter-final by quarter-final. */
+    const HALVES: string[][][] = [
+      [["A1 v B2", "C1 v D2"], ["E1 v F2", "G1 v H2"]],
+      [["B1 v A2", "D1 v C2"], ["F1 v E2", "H1 v G2"]],
+    ];
+    const tie = (pair: string) => pair.split(" v ").sort().join(" v ");
+
+    /** The bracket a setup Generate draws before a match is played: the catalog's own take and placement, expanded and placed
+     *  by the engine, paired and fed by the server's `generate`. Each line is named by the round-of-16 ties under it. */
+    function drawnKnockout() {
+      const wc32 = getTemplate("wc32")!;
+      const [groups, knockout] = wc32.divisions[0]!.stages;
+      const progression = knockout!.progression!;
+      const poolKeys = GROUPS.slice(0, groups!.groups!);
+      const pots = expandSources(progression.sources, () => ({ poolKeys }));
+      const placed = placeDescriptors(pots, progression.placement, progression.map, knockout!.kind);
+      const qualifierOf = new Map<string, string>(
+        placed.map((p, i) => {
+          if (p.descriptor.kind !== "group_rank") throw new Error(`not a group finisher: ${p.descriptor.kind}`);
+          return [`slot:${i + 1}`, `${p.descriptor.pool}${p.descriptor.rank}`] as const;
+        }),
+      );
+      const gen = generate(knockout!.kind, {}, placed.map((_, i) => ({ id: `slot:${i + 1}`, seed: i + 1, swiss_first_round: null })), new Map());
+      const under = new Map<string, string[]>(); // extKey -> the round-of-16 ties that feed it
+      for (const g of [...gen].sort((a, b) => a.roundNo - b.roundNo)) {
+        if (g.roundNo === 1) under.set(g.extKey, [tie(`${qualifierOf.get(g.home!)} v ${qualifierOf.get(g.away!)}`)]);
+        else under.set(g.extKey, [...under.get(g.homeFrom!.extKey)!, ...under.get(g.awayFrom!.extKey)!].sort());
+      }
+      const round = (n: number) => gen.filter((g) => g.roundNo === n).map((g) => under.get(g.extKey)!);
+      return { gen, qualifiers: [...qualifierOf.values()].sort(), round };
+    }
+    const sorted = (lists: string[][]) => lists.map((l) => l.join(" | ")).sort();
+
+    it("is version 2, takes the top 2 of each of 8 groups into 16 places, and waits for Confirm", () => {
+      const wc32 = getTemplate("wc32")!;
+      expect(wc32.version).toBe(2);
+      const [groups, knockout] = wc32.divisions[0]!.stages;
+      expect(wc32.divisions[0]!.stages.map((s) => s.kind)).toEqual(["group", "knockout"]);
+      expect(groups!.groups).toBe(GROUPS.length);
+      expect(groups!.progression).toBeUndefined(); // nothing precedes the group stage
+      expect(knockout!.size).toBe(16);
+      expect(knockout!.progression?.sources.map((s) => s.stage)).toEqual(["previous"]);
+      expect(knockout!.progression?.sources[0]?.take).toEqual([{ kind: "topNPerGroup", n: 2 }]);
+      expect(knockout!.progression?.timing).toBe("setup");
+      expect(drawnKnockout().qualifiers).toEqual(GROUPS.flatMap((g) => [`${g}1`, `${g}2`]));
+    });
+
+    it("draws the eight round-of-16 ties: each group winner against the runner-up of its paired group", () => {
+      const expected = HALVES.flat(2).map(tie).sort();
+      expect(expected, "premise: eight ties").toHaveLength(8);
+      expect(drawnKnockout().round(1).flat().sort()).toEqual(expected);
+    });
+
+    it("feeds the four quarter-finals and keeps the two halves of the draw apart until the final", () => {
+      const drawn = drawnKnockout();
+      expect(sorted(drawn.round(2))).toEqual(sorted(HALVES.flat().map((qf) => qf.map(tie).sort())));
+      expect(sorted(drawn.round(3)), "the semi-finals are the two halves").toEqual(sorted(HALVES.map((half) => half.flat().map(tie).sort())));
+      expect(drawn.gen.filter((g) => g.roundNo === 4), "one final").toHaveLength(1);
+      expect(drawn.gen).toHaveLength(15);
+    });
+
+    it("two qualifiers from one group can only meet in the final", () => {
+      const semis = drawnKnockout().round(3);
+      expect(semis, "premise: two semi-finals").toHaveLength(2);
+      let checked = 0;
+      for (const g of GROUPS) {
+        const halfOf = (q: string) => semis.findIndex((ties) => ties.some((t) => t.split(" v ").includes(q)));
+        expect([halfOf(`${g}1`), halfOf(`${g}2`)].sort(), `group ${g}`).toEqual([0, 1]);
+        checked++;
+      }
+      expect(checked).toBe(GROUPS.length);
+    });
   });
 
   // P7/D1b — the 3 entries StageSeeding unlocked. Each pins `take`,

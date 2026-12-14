@@ -42,7 +42,25 @@
                 ]
               }
             ],
-            "placement": "rank_order",
+            "placement": "seeded_map",
+            "map": [
+              { "slot": "1", "source": "A1" },
+              { "slot": "2", "source": "G2" },
+              { "slot": "3", "source": "B1" },
+              { "slot": "4", "source": "H2" },
+              { "slot": "5", "source": "E1" },
+              { "slot": "6", "source": "C2" },
+              { "slot": "7", "source": "F1" },
+              { "slot": "8", "source": "D2" },
+              { "slot": "9", "source": "C1" },
+              { "slot": "10", "source": "E2" },
+              { "slot": "11", "source": "D1" },
+              { "slot": "12", "source": "F2" },
+              { "slot": "13", "source": "G1" },
+              { "slot": "14", "source": "A2" },
+              { "slot": "15", "source": "H1" },
+              { "slot": "16", "source": "B2" }
+            ],
             "timing": "setup"
           }
         }

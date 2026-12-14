@@ -12,6 +12,7 @@ import { captureServer } from "@/lib/posthog-server";
 import { EVENTS } from "@/lib/analytics-events";
 import type { AuthCtx } from "@/server/api-v1/auth";
 import { TEMPLATE_CATALOG, getTemplate } from "@/server/templates/catalog";
+import { generateStageFixtures } from "../stages";
 import type { CompetitionTemplate } from "@/server/templates/schema";
 import { isAnyDivision } from "@/server/templates/resolve";
 import {
@@ -765,9 +766,19 @@ describe.skipIf(!HAS_DB)("createFromTemplate — seeding persistence (P7/D1b T3)
     expect(rows.find((r) => r.id === groups!.id)!.progression).toBeNull();
     expect(rows.find((r) => r.id === knockout!.id)!.progression).toMatchObject({
       sources: [{ stage: "previous", take: [{ kind: "topNPerGroup", n: 2 }] }],
-      placement: "rank_order",
+      placement: "seeded_map",
       timing: "setup",
     });
+    // The product's own door draws it, before a match is played. The World Cup's first tie of each half (the whole bracket is
+    // pinned in catalog.test.ts): winner of group A against runner-up of B, winner of B against runner-up of A.
+    await generateStageFixtures(auth, knockout!.id);
+    const firstRound = await sql<{ h: { key: string; params: { g: string } }; a: { key: string; params: { g: string } } }[]>`
+      select home_slot_label as h, away_slot_label as a from fixtures where stage_id = ${knockout!.id} and round_no = 1`;
+    expect(firstRound).toHaveLength(8);
+    const seat = (label: { key: string; params: { g: string } }) =>
+      `${label.params.g}${label.key === "slot.winner_group" ? 1 : label.key === "slot.runner_up_group" ? 2 : "?"}`;
+    const ties = firstRound.map((f) => [seat(f.h), seat(f.a)].sort().join(" v ")).sort();
+    expect(ties).toEqual(["A1 v B2", "A2 v B1", "C1 v D2", "C2 v D1", "E1 v F2", "E2 v F1", "G1 v H2", "G2 v H1"]);
   });
 
   it("t20-super8's TWO `timing:\"setup\"` stages (super8 + knockout) both persist, snake and rank_order placements alike", async () => {
