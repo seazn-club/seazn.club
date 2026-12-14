@@ -44,7 +44,7 @@ const ev = (id: string, seq: number, type: string, payload: unknown, voids: stri
 const ABANDON = [ev("ev-1", 1, "core.start", {}), ev("ev-2", 2, "core.abandon", { reason: "rain" })];
 
 /** The decided line's markup — or null when the console prints none. */
-function decidedLineHtml(status: string, outcome: unknown, events: EventIn[] = []): string | null {
+function decidedLineHtml(status: string, outcome: unknown, events: EventIn[] = [], stageKind = "league"): string | null {
   const live: LiveState = { status, last_seq: events.length, summary: null, state: null, outcome };
   const html = renderToStaticMarkup(
     <FixtureConsole
@@ -56,7 +56,7 @@ function decidedLineHtml(status: string, outcome: unknown, events: EventIn[] = [
       initialEvents={events}
       canEdit
       canOrganise
-      stageKind="league"
+      stageKind={stageKind}
       recorderNames={{}}
       audit={null}
       viewerPlan="community"
@@ -67,8 +67,8 @@ function decidedLineHtml(status: string, outcome: unknown, events: EventIn[] = [
 }
 
 /** The decided line's text, tags stripped — or null when the console prints none. */
-function decidedLine(status: string, outcome: unknown, events: EventIn[] = []): string | null {
-  const line = decidedLineHtml(status, outcome, events);
+function decidedLine(status: string, outcome: unknown, events: EventIn[] = [], stageKind = "league"): string | null {
+  const line = decidedLineHtml(status, outcome, events, stageKind);
   return line === null ? null : line.replace(/<[^>]+>/g, "").replace(/&#x27;/g, "'").replace(/\s+/g, " ").trim();
 }
 
@@ -271,5 +271,20 @@ describe("a disqualified entrant's cascade walkover: the console says disqualifi
       checked++;
     }
     expect(checked).toBe(2);
+  });
+});
+
+// P1 G3 #78 (owner 14 Dec): a bye is an award nobody won - the console says why the entrant sat out, by the stage kind.
+describe("#78: the console's decided line for a bye", () => {
+  it("never says won; each stage kind reads its own sentence", () => {
+    const outcome = { kind: "award", winner: HOME.id, reason: "bye" };
+    let checked = 0;
+    for (const [kind, key] of [["knockout", "schedule.outcome.byeAdvance"], ["league", "schedule.outcome.byeRound"], ["group", "schedule.outcome.byeRound"]] as const) {
+      expect(decidedLine("forfeited", outcome, [], kind), kind).toBe(word(key));
+      checked++;
+    }
+    expect(checked, "kinds checked").toBe(3);
+    // The pair: a walkover still says who won.
+    expect(decidedLine("forfeited", { kind: "award", winner: AWAY.id, loser: HOME.id, reason: "walkover" }, [], "knockout")).toContain(AWAY.name);
   });
 });

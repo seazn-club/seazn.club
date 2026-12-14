@@ -343,3 +343,39 @@ describe("match centre — a disqualified entrant's cascade walkover is a plain 
     expect(checked).toBe(4);
   });
 });
+
+// P1 G3 #78 (owner 14 Dec): a bye line has no match to report - the header says why, by the stage kind, never "Forfeited" or a winner.
+describe("match centre - a bye says why, by the stage kind (#78)", () => {
+  const byeFixture = (home: string): PublicFixture =>
+    ({
+      id: "bye", division_id: "d1", stage_id: "s1", pool_id: null, round_no: 1, seq_in_round: 1,
+      home_entrant_id: home, away_entrant_id: null, home_slot_label: null, away_slot_label: { key: "bracket.slot.bye", params: {} },
+      scheduled_at: null, venue: null, court_label: null, venue_name: null, court_name: null,
+      status: "forfeited", outcome: { kind: "award", winner: home, reason: "bye" }, summary: null, last_seq: 0,
+    }) as PublicFixture;
+  const bye = (stageKind: string | null | undefined) => {
+    const l = defaultLineupPair(GENERIC.positions);
+    return centre(
+      { m: GENERIC, cfg: GENERIC_CFG, status: "forfeited", ledger: () => [] },
+      { fixture: byeFixture(l.home.entrantId), ...(stageKind === undefined ? {} : { stageKind }) },
+    ).doc.header.statusLine;
+  };
+
+  it("a knockout's bye goes straight through; a league's has no match this round; in all four languages", () => {
+    let checked = 0;
+    for (const [kind, key] of [["knockout", "schedule.outcome.byeAdvance"], ["league", "schedule.outcome.byeRound"], ["swiss", "schedule.outcome.byeRound"]] as const) {
+      const line = bye(kind);
+      expect(line, kind).toEqual({ key });
+      for (const [locale, dict] of Object.entries(DICTS)) {
+        expect(words(line, dict), `${locale} ${kind}`).toBe((dict as unknown as Record<string, string>)[key]);
+        checked++;
+      }
+    }
+    expect(checked, "(kind, locale) pairs").toBe(12);
+  });
+
+  it("the pair: with no stage kind the header keeps its own line", () => {
+    expect(bye(undefined)?.key ?? "(no line)").not.toMatch(/^schedule\.outcome\.bye/);
+    expect(bye(null)?.key ?? "(no line)").not.toMatch(/^schedule\.outcome\.bye/);
+  });
+});

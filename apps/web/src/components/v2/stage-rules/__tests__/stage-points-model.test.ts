@@ -27,6 +27,7 @@ import {
   pointsRows,
   previewClauses,
   ruleFromDraft,
+  stagePaysResultPoints,
   stageTakesPoints,
   stagePointsContext,
   storedPointsRule,
@@ -501,5 +502,25 @@ describe("W2d final review I1: a pinned stage with no rule of its own plays its 
     }
     expect(checked, "anti-vacuity: divisions checked").toBeGreaterThan(0);
     expect(checked, "every division swept").toBe(DIVISIONS.length);
+  });
+});
+
+// P1 G3 #341 (owner 14 Dec): an Americano is a table stage that ranks by each player's own points, so it takes points but pays no result
+// points. Every other kind pays what it takes. Kinds are the engine's own declarations.
+describe("#341: stagePaysResultPoints", () => {
+  it("every stage kind: pays result points matches takes points except americano", () => {
+    let checked = 0;
+    let differ = 0;
+    for (const kind of StageKind.options) {
+      expect(stagePaysResultPoints(kind), kind).toBe(kind === "americano" ? false : stageTakesPoints(kind));
+      if (stagePaysResultPoints(kind) !== stageTakesPoints(kind)) differ++;
+      checked++;
+    }
+    console.log(`[#341] stagePaysResultPoints: ${checked} stage kinds checked`);
+    expect(checked).toBe(StageKind.options.length);
+    expect(checked).toBeGreaterThan(0);
+    // The one that differs really is a table kind, or the rule would be untestable.
+    expect(differ).toBe(1);
+    expect(stageTakesPoints("americano")).toBe(true);
   });
 });

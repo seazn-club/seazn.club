@@ -43,6 +43,8 @@
   "matchCentre.status.abandoned": "Abandoned",
   "matchCentre.status.cancelled": "Cancelled",
   "matchCentre.status.forfeited": "Forfeited",
+  "schedule.outcome.byeAdvance": "Bye — goes straight to the next round",
+  "schedule.outcome.byeRound": "Bye — no match this round",
   "matchCentre.status.postponed": "Postponed",
   "matchCentre.status.walkover": "Walkover",
   "matchCentre.status.needs_decision": "Level — winner to be decided",

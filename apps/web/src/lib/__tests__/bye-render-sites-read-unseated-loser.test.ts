@@ -8,8 +8,8 @@
 //  - label:   a `resolveSlotLabel(label, …)` call whose label is not the literal `null` (a null label can only print
 //             the fallback — TBD — never a stored bye; those are counted, not checked);
 //  - namer:   a `namer.seat(fixtureId, seat, label)` call (`publicRoundNamer`, the public pages' seat namer);
-//  - key:     the bye copy's keys as literals — `bracket.slot.bye` (the stored label, "Bye"), `schedule.bye` ("{name}
-//             has a bye"), `eventCopy.forfeit.bye`, `pad.ribbon.core.forfeit.bye` — and, where one is a module-level
+//  - key:     the bye copy's keys as literals — `bracket.slot.bye` (the stored label, "Bye"), `schedule.outcome.byeAdvance` /
+//             `byeRound` (the bye's sentence by stage kind, P1 G3 #78), `eventCopy.forfeit.bye`, `pad.ribbon.core.forfeit.bye` — and, where one is a module-level
 //             constant, every reference to that constant instead (in its own file and any file importing it);
 //  - literal: a string literal "Bye" in code.
 // Each site must be ROUTED — an enclosing function names the reader (imported from lib/forfeit-tag) or a registered
@@ -32,7 +32,7 @@ const ts: typeof TS = createRequire(import.meta.url)("typescript");
 const WEB = new URL("../../../", import.meta.url).pathname; // apps/web/ from apps/web/src/lib/__tests__
 const READER_FILE = "src/lib/forfeit-tag.ts";
 const READERS = ["unseatedForfeitLoser", "unseatedForfeitLoserName"] as const;
-const BYE_KEYS = new Set(["bracket.slot.bye", "schedule.bye", "eventCopy.forfeit.bye", "pad.ribbon.core.forfeit.bye"]);
+const BYE_KEYS = new Set(["bracket.slot.bye", "schedule.outcome.byeAdvance", "schedule.outcome.byeRound", "eventCopy.forfeit.bye", "pad.ribbon.core.forfeit.bye"]);
 const BYE_WORD = "Bye";
 
 /** A name a site may call instead of the reader: `decl`, declared in `file`, must itself call the reader. A site may use

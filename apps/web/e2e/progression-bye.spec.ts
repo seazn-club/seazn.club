@@ -194,8 +194,8 @@ test("a progression-seeded bye reads as a bye on the run sheet and in the bracke
   // ── The run sheet ────────────────────────────────────────────────────────
   const sheet = page.getByTestId("run-sheet");
   await expect(sheet).toBeVisible();
-  // Copy from the dictionary, not typed here — `{name} has a bye`.
-  const byeSentence = UI_EN["schedule.bye"]!.replace("{name}", byeName);
+  // Copy from the dictionary, not typed here — `{name} · Bye — goes straight to the next round` (P1 G3 #78, a knockout).
+  const byeSentence = `${byeName} · ${UI_EN["schedule.outcome.byeAdvance"]!}`;
   // PRINT WHAT WAS SEEN beside the gate (_RULES.md): a green gate on the
   // wrong state is worse than a red one, and "no open match" below is a
   // negative assertion that an empty page would satisfy vacuously.

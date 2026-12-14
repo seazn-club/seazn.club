@@ -516,14 +516,14 @@ describe("the header: Match format / Points / Tie-breaks buttons (item 9)", () =
     for (const kind of StageKind.options) {
       const html = panel({ stages: [stageRow({ kind })], stageTableRules: { [A]: tableRulesOf(sport("badminton"), "league") } });
       expect(tag(html, "stage-tool-format"), `${kind}: Match format is on every stage`).not.toBeNull();
-      const table = (DRAW_KINDS as ReadonlySet<string>).has(kind);
+      const table = (DRAW_KINDS as ReadonlySet<string>).has(kind) && kind !== "americano"; // #341
       expect(tag(html, "stage-tool-points") !== null, `${kind}: Points`).toBe(table);
       expect(tag(html, "stage-tool-tiebreaks") !== null, `${kind}: Tie-breaks`).toBe(table);
       if (table) tables++;
       else brackets++;
     }
-    expect(tables, "table kinds").toBe(DRAW_KINDS.size);
-    expect(brackets, "bracket kinds").toBe(BRACKET_KINDS.size);
+    expect(tables, "table kinds paying result points").toBe(DRAW_KINDS.size - 1);
+    expect(brackets, "bracket kinds and the americano").toBe(BRACKET_KINDS.size + 1);
     expect(tables + brackets).toBe(StageKind.options.length);
   });
 
@@ -1175,7 +1175,7 @@ describe("the phone: the three buttons are the TOP rows of the one 'Stage tools'
         expect(count(html, `stage-sheet-tool-${id}`), `${kind}/${id}: the sheet's row mirrors the header's button`).toBe(count(html, `stage-tool-${id}`));
         checked++;
       }
-      const table = (DRAW_KINDS as ReadonlySet<string>).has(kind);
+      const table = (DRAW_KINDS as ReadonlySet<string>).has(kind) && kind !== "americano"; // #341
       expect(count(html, "stage-sheet-tool-format"), `${kind}: Match format is a row on every stage`).toBe(1);
       expect(count(html, "stage-sheet-tool-points"), `${kind}: Points`).toBe(table ? 1 : 0);
     }

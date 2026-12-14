@@ -41,7 +41,7 @@ const awardedBye = (no: number) =>
 function row(f: RunSheetFixture, locale: Locale = "en", canEdit = true): string {
   return renderToStaticMarkup(
     <DictProvider dict={DICTS[locale]} locale={locale}>
-      <RunSheetRow fixture={f} awaitsSettle={false} href="/f/1" tz={TZ} orgTz={TZ} nowMs={NOW_MS} canEdit={canEdit} entrantNames={{ e1: "Alpha", e2: "Bravo" }} />
+      <RunSheetRow stageKind="league" fixture={f} awaitsSettle={false} href="/f/1" tz={TZ} orgTz={TZ} nowMs={NOW_MS} canEdit={canEdit} entrantNames={{ e1: "Alpha", e2: "Bravo" }} />
     </DictProvider>,
   );
 }
@@ -61,7 +61,7 @@ describe("W6 a void line's run sheet row", () => {
       expect(html, `${locale}: no strike-through`).not.toContain("line-through");
       expect(html, `${locale}: not the bye row (byeRowsOf counts those)`).not.toContain("run-sheet-bye");
       expect(text(html), `${locale}: no status word`).not.toContain(dict["fixture.status.abandoned"] ?? "\u0000abandoned");
-      expect(text(html), `${locale}: no "Bye vs Bye"`).not.toContain(dict["schedule.bye"]?.replace("{name}", "") ?? "\u0000");
+      for (const key of ["schedule.outcome.byeRound", "schedule.outcome.byeAdvance"]) expect(text(html), `${locale}: no bye sentence`).not.toContain(dict[key] ?? "\u0000");
       checked++;
     }
     expect(checked, "anti-vacuity: every locale").toBe(LOCALES.length);

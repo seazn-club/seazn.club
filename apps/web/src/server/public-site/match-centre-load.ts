@@ -629,6 +629,7 @@ export async function loadMatchCentre(
     now: new Date(),
     hrefs: ctx.hrefs,
     stage: ctx.stage,
+    stageKind: configRows.stage?.kind ?? null,
     moduleVersion: ctx.division.moduleVersion,
     formatLabel,
     resolveMsg: publicDict === null ? undefined : (msg) => t(publicDict, msg.key, msg.params),

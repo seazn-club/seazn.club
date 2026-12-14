@@ -89,14 +89,15 @@ const feedOf = (rows: readonly FixtureRow[]): Record<string, FeedLabelPair> =>
 /** The English catalogue, as the row reads it outside a DictProvider. */
 const en = (key: string, vars?: Record<string, string | number>): string =>
   ((messages as Record<string, string>)[key] ?? key).replace(/\{(\w+)\}/g, (_m, k: string) => String(vars?.[k] ?? `{${k}}`));
-/** "{name} has a bye", the sitter named by a slot label (the shared label renderer, never the row's own side choice). */
-const byeSentenceFor = (label: SlotLabel) => en("schedule.bye", { name: resolveSlotLabel(label, en as never, "schedule.tbd") });
+/** "{name} · Bye — goes straight to the next round", the sitter named by a slot label (the shared label renderer, never the row's own side choice). */
+const byeLineOf = (name: string) => `${name} · ${en("schedule.outcome.byeAdvance")}`;
+const byeSentenceFor = (label: SlotLabel) => byeLineOf(resolveSlotLabel(label, en as never, "schedule.tbd"));
 /** The two answers a wrong side choice or a missing feed would print — the expected sentence must differ from both. */
-const WRONG_BYE_SENTENCES = [en("schedule.bye", { name: en("bracket.slot.bye") }), en("schedule.bye", { name: en("schedule.tbd") })];
+const WRONG_BYE_SENTENCES = [byeLineOf(en("bracket.slot.bye")), byeLineOf(en("schedule.tbd"))];
 /** The run sheet's row, as the Fixtures tab renders it: the one action it offers, and whether it is the bye row. */
 function sheetRow(f: RunSheetFixture, names: Record<string, string>, nowMs: number, feed?: Record<string, FeedLabelPair>) {
   const html = renderToStaticMarkup(
-    createElement(RunSheetRow, { fixture: f, href: "/f/1", tz: "UTC", orgTz: "UTC", nowMs, canEdit: true, entrantNames: names, feedLabels: feed }),
+    createElement(RunSheetRow, { fixture: f, stageKind: "knockout", href: "/f/1", tz: "UTC", orgTz: "UTC", nowMs, canEdit: true, entrantNames: names, feedLabels: feed }),
   );
   return { html, bye: html.includes('data-testid="run-sheet-bye"'), action: /data-row-action="([a-z_]+)"/.exec(html)?.[1] ?? null };
 }

@@ -492,3 +492,37 @@ describe("public Schedule - an expunged leaver's line reads as removed, not to b
     expect(checked, "anti-vacuity: four locales").toBe(4);
   });
 });
+
+// P1 G3 #78 (owner 14 Dec): the public list keeps the bye card, as one line reading its stage kind's sentence - no result, no status,
+// no time. The words are the caller's (`copy`), the kind the caller's (`stageKinds`); with neither the row draws as it always did.
+describe("public Schedule - a bye row is one line (#78)", () => {
+  const bye = F({ id: "bye", home_entrant_id: "e1", away_entrant_id: null, away_slot_label: { key: "bracket.slot.bye", params: {} }, status: "forfeited", outcome: { kind: "award", winner: "e1", reason: "bye" } as never });
+  const WORDS: ScheduleCopy = { ...COPY, byeAdvance: "(goes through)", byeRound: "(no match)" };
+  const render = (stageKinds: Record<string, string> | undefined, copy: ScheduleCopy) =>
+    renderToStaticMarkup(
+      createElement(Schedule, {
+        fixtures: [bye], entrantNames, divisionPath: "/live/o/c/d", tz: "UTC", slotLabels: { "bye:away": "(bye)" },
+        roundLabels: ROUND_LABELS, stageOrder: STAGE_ORDER, stageNames: STAGE_NAMES, copy, locale: LOCALE,
+        ...(stageKinds === undefined ? {} : { stageKinds }),
+      }),
+    );
+
+  it("a knockout's bye goes straight through; every table kind's has no match this round; nothing else is drawn", () => {
+    let checked = 0;
+    for (const [kind, sentence] of [["knockout", "(goes through)"], ["league", "(no match)"], ["swiss", "(no match)"]] as const) {
+      const html = render({ s1: kind }, WORDS);
+      expect(html, kind).toContain('data-testid="schedule-bye"');
+      expect(html, kind).toContain(`>Real Team · ${sentence}<`);
+      for (const gone of ["(ended)", "(bye)", "(time tbd)"]) expect(html, `${kind}: ${gone}`).not.toContain(gone);
+      checked++;
+    }
+    expect(checked, "kinds checked").toBe(3);
+  });
+
+  it("the pair: with no stage kinds, or no words, the row draws as it did", () => {
+    for (const html of [render(undefined, WORDS), render({ s1: "league" }, COPY)]) {
+      expect(html).not.toContain('data-testid="schedule-bye"');
+      expect(html).toContain("(ended)");
+    }
+  });
+});

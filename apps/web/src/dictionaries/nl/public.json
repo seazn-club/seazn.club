@@ -43,6 +43,8 @@
   "matchCentre.status.abandoned": "Gestaakt",
   "matchCentre.status.cancelled": "Geannuleerd",
   "matchCentre.status.forfeited": "Forfait",
+  "schedule.outcome.byeAdvance": "Bye — gaat direct door naar de volgende ronde",
+  "schedule.outcome.byeRound": "Bye — geen wedstrijd in deze ronde",
   "matchCentre.status.postponed": "Uitgesteld",
   "matchCentre.status.walkover": "Walkover",
   "matchCentre.status.needs_decision": "Gelijkspel — winnaar nog te bepalen",

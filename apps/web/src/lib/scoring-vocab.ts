@@ -41,6 +41,7 @@ import { SETTLE_REFUSAL_REASON } from "@/lib/settle-refusal-reason";
 import { NEXT_MATCH_STARTED_CODE, ROUND_CODE_KEYS, nextMatchLabel, nextMatchRefOf } from "@/lib/next-match-started";
 import { DOUBLE_ELIM_REFUSALS, doubleElimRefusalText } from "@/lib/double-elim-refusals";
 import { americanoErrorText } from "@/lib/americano-error";
+import { isByeAward } from "@/lib/fixture-bye";
 
 export type WicketKind =
   | "bowled" | "caught" | "lbw" | "runout" | "stumped"
@@ -1599,7 +1600,8 @@ export function renderDecidedOutcome(
    *  Printed only on a tie-break win whose rung has a scored sentence; never invented when absent. */
   tiebreakScore?: string | null,
 ): string | null {
-  if (!outcome) return null;
+  // P1 G3 #78: a bye is an award nobody won - it has no result sentence (its own words are `byeWordKey`'s).
+  if (!outcome || isByeAward(outcome)) return null;
   if (outcome.kind === "tie") return interpolate(templates.tie);
   if (outcome.kind !== "win" && outcome.kind !== "award") return null;
   if (!outcome.winner) return null;

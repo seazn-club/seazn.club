@@ -24,7 +24,7 @@ import {
   getStageRosterDrift,
 } from "@/server/usecases/stages";
 import { listPinnedStagePoints, listStageQualificationMeta, type StageQualMetaRow } from "@/server/usecases/stage-qualification";
-import { stageTakesPoints } from "@/components/v2/stage-rules/stage-points-model";
+import { stagePaysResultPoints, stageTakesPoints } from "@/components/v2/stage-rules/stage-points-model";
 import { divisionQualification, qualificationFixtures } from "@/server/public-site/division-qualification";
 import { formatLockedStageIds } from "@/server/usecases/stage-rules";
 import { listSwissRoundControls } from "@/server/usecases/swiss-rounds-admin";
@@ -1362,7 +1362,8 @@ export default async function DivisionPage({
                 divisionConfig: (division.config ?? {}) as Record<string, unknown>,
                 // The stored division order as is (`DivisionRow.tiebreakers` is already `string[] | null`): null is "the sport's".
                 divisionTiebreakers: division.tiebreakers as TiebreakerKey[] | null,
-                tableKinds: [...new Set(stages.map((s) => s.kind).filter(stageTakesPoints))] as TableStageKind[],
+                // #341: an americano pays no result points, so it is no table kind the rules strip can edit.
+                tableKinds: [...new Set(stages.map((s) => s.kind).filter(stagePaysResultPoints))] as TableStageKind[],
                 canEdit: editable,
                 ruleDict,
                 pointsDict,

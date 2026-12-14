@@ -273,3 +273,20 @@ describe("C: the public Schedule of a big division pages by round", () => {
     expect(visited, "anti-vacuity: the registry is not empty").toBeGreaterThan(1);
   });
 });
+
+// P1 G3 #78: a bye row reads its stage kind's sentence, so the page hands BOTH schedule shapes (small and paged) every stage's kind.
+describe("#78: the page hands the Schedule each stage's kind", () => {
+  it("a big division's paged schedule and a small division's whole list", async () => {
+    const data = scene();
+    const small = scene({ fixtures: data.fixtures.slice(0, ROUND_PAGING_MIN_FIXTURES) });
+    let checked = 0;
+    for (const [d, type] of [[data, PagedSchedule], [small, PackedSchedule]] as const) {
+      getPublicDivision.mockResolvedValue(d);
+      const found = find(await DivisionHomePage({ params: Promise.resolve(params) }), type);
+      expect(found.length).toBe(1);
+      expect((found[0]!.props as { stageKinds?: Record<string, string> }).stageKinds).toEqual({ lg: "league" });
+      checked++;
+    }
+    expect(checked, "both shapes").toBe(2);
+  });
+});

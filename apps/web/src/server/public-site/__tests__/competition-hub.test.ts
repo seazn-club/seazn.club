@@ -1217,7 +1217,7 @@ describe("loadCompetitionHub — the document", () => {
     expect(side.name).not.toContain("undefined");
   });
 
-  it("Round 2b: a BYE side is flagged from the STORED slot label (never the name), and the builder's own output draws it as the empty box on the real card while a pending side keeps '?'", async () => {
+  it("Round 2b: a BYE side is flagged from the STORED slot label (never the name), and the builder's own output draws one bye row on the real card while a pending side keeps '?'", async () => {
     const ko: PublicStage = { ...STAGE, id: "ko", kind: "knockout", name: "Knockout" };
     // How the tree writes a bye (`usecases/stages/generate-tx.ts`, `byeSlotLabel`): the
     // fixture carries the award, the phantom side has no entrant and the slot
@@ -1262,6 +1262,10 @@ describe("loadCompetitionHub — the document", () => {
     expect(byId("ko-bye").byeSides).toEqual([false, true]);
     expect(byId("ko-pending").byeSides).toEqual([false, false]);
     expect(byId("ko-filled").byeSides).toEqual([false, false]);
+    // P1 G3 #78: only the bye line carries the bye row's words - who sits out, and the knockout's sentence (owner 14 Dec).
+    expect(byId("ko-bye").bye).toEqual({ side: 0, line: "Bye — goes straight to the next round" });
+    expect(byId("ko-pending").bye).toBeUndefined();
+    expect(byId("ko-filled").bye).toBeUndefined();
     const parsed = CompetitionHubDoc.safeParse(doc);
     expect(parsed.error?.issues ?? []).toEqual([]);
 
@@ -1279,7 +1283,10 @@ describe("loadCompetitionHub — the document", () => {
           now: 0,
         }),
       );
-    expect(card("ko-bye")).toMatch(/<span aria-hidden="true" data-crest="empty" class="[^"]*"><\/span>/);
+    // P1 G3 #78: the builder's bye line draws as ONE row (no second side at all, so no box to fill and no "?").
+    expect(card("ko-bye")).toContain('data-testid="mh-match-bye"');
+    expect(card("ko-bye")).toContain("· Bye — goes straight to the next round</");
+    expect(card("ko-bye")).not.toContain('data-testid="mh-match-side-');
     expect(card("ko-bye")).not.toContain('data-crest="pending"');
     expect(card("ko-pending")).toMatch(/<span aria-hidden="true" data-crest="pending" class="[^"]*">\?<\/span>/);
     expect(card("ko-pending")).not.toContain('data-crest="empty"');

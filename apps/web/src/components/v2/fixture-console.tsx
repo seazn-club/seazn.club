@@ -50,6 +50,7 @@ import { useLocaleOrDefault, useMsg, useMsgPlural } from "@/components/i18n/dict
 import { scoringErrorText, decidedOutcomeText, shootoutScoreFromDetail, tiebreakScoreFromDetail } from "@/lib/scoring-vocab";
 import { forfeitLedgerOf, forfeitTag, unseatedWithdrew } from "@/lib/forfeit-tag";
 import { ORGANISER_TAG_FULL_KEY, outcomeTagWords, outcomeText } from "@/lib/outcome-text";
+import { isByeAward } from "@/lib/fixture-bye";
 import { OutcomeTagText } from "@/components/v2/outcome-tag-text";
 import { scoreStatusLabel } from "@/lib/score-status-label";
 import { resolveSlotLabel } from "@/lib/slot-label";
@@ -1459,8 +1460,8 @@ export function FixtureConsole({
   // Design audit 4.3: the tag in that line, with its expansion (accessible name and tooltip).
   const decidedTag = outcomeTagWords(msg, outcome, forfeitLedger, seatsOf, sideStatuses, ORGANISER_TAG_FULL_KEY);
   const decidedLine =
-    forfeitTag(outcome, forfeitLedger, seatsOf) !== null
-      ? outcomeText(msg, outcome, entrantNames, forfeitLedger, seatsOf)
+    forfeitTag(outcome, forfeitLedger, seatsOf) !== null || isByeAward(outcome)
+      ? outcomeText(msg, outcome, entrantNames, stageKind, forfeitLedger, seatsOf)
       : decidedOutcomeText(
           outcome,
           entrantNames,

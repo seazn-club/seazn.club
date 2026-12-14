@@ -37,7 +37,7 @@ If giving the bye to the bottom player would trap the remaining field into remat
 Where match score changes point payouts, a bye awards the **highest possible win value** — for example, indoor volleyball awards a clean 3–0 win (**{{fact:swiss-bye.volleyballIndoorBye}}** points) so a forced bye never penalises a player.
 
 - **Standings:** Shows +1 played, +1 win, and a round-tagged **"Bye"** badge.
-- **Fixtures:** Reads *"{{fact:swiss-bye-rounds.r1Bye}} has a bye"*.
+- **Fixtures:** Reads *"{{fact:swiss-bye-rounds.r1Bye}} · Bye — no match this round"*.
 - **Chess colours:** Assigns neither White nor Black.
 
 ## How a bye affects Buchholz tie-breaks

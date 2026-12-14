@@ -452,6 +452,7 @@ export function RunSheet({
               <RowWithNow
                 key={f.id}
                 fixture={f}
+                stageKind={stageById.get(f.stage_id)?.kind}
                 showNow={nowIndex === i}
                 msg={msg}
                 hrefFor={hrefFor}
@@ -535,6 +536,7 @@ export function RunSheet({
                   <RunSheetRow
                     key={f.id}
                     fixture={f}
+                    stageKind={stageById.get(f.stage_id)?.kind}
                     href={hrefFor(f)}
                     tz={tz}
                     orgTz={orgTz}
@@ -580,6 +582,7 @@ export function RunSheet({
               <RunSheetRow
                 key={f.id}
                 fixture={f}
+                stageKind={stageById.get(f.stage_id)?.kind}
                 href={hrefFor(f)}
                 tz={tz}
                 orgTz={orgTz}
@@ -626,6 +629,7 @@ export function RunSheet({
               <RunSheetRow
                 key={f.id}
                 fixture={f}
+                stageKind={stageById.get(f.stage_id)?.kind}
                 href={hrefFor(f)}
                 tz={tz}
                 orgTz={orgTz}
@@ -808,6 +812,7 @@ export function RunSheet({
                   <RowWithNow
                     key={f.id}
                     fixture={f}
+                    stageKind={stageById.get(f.stage_id)?.kind}
                     showNow={open && holdsNow && nowPlace.index === i}
                     msg={msg}
                     hrefFor={hrefFor}
@@ -1113,9 +1118,12 @@ function RowWithNow({
   showNow,
   msg,
   hrefFor,
+  stageKind,
   ...rest
 }: {
   fixture: RunSheetFixture;
+  /** The row's stage kind, handed on to `RunSheetRow` (a bye reads by it). */
+  stageKind: string | undefined;
   showNow: boolean;
   msg: Msg;
   hrefFor: (fixture: RunSheetFixture) => string;
@@ -1152,7 +1160,7 @@ function RowWithNow({
   return (
     <>
       {showNow && <NowRule msg={msg} />}
-      <RunSheetRow fixture={fixture} href={hrefFor(fixture)} {...rest} />
+      <RunSheetRow fixture={fixture} href={hrefFor(fixture)} stageKind={stageKind} {...rest} />
     </>
   );
 }

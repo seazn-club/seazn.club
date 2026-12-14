@@ -43,6 +43,8 @@
   "matchCentre.status.abandoned": "Abandonné",
   "matchCentre.status.cancelled": "Annulé",
   "matchCentre.status.forfeited": "Forfait",
+  "schedule.outcome.byeAdvance": "Exemption — passe directement au tour suivant",
+  "schedule.outcome.byeRound": "Exemption — pas de match à ce tour",
   "matchCentre.status.postponed": "Reporté",
   "matchCentre.status.walkover": "Walk-over",
   "matchCentre.status.needs_decision": "Égalité — vainqueur à désigner",

@@ -50,7 +50,7 @@ const voidShape = { status: "abandoned", outcome: null, home_entrant_id: null, a
 function row(f: RunSheetFixture, locale: Locale = "en", canEdit = true): string {
   return renderToStaticMarkup(
     <DictProvider dict={DICTS[locale]} locale={locale}>
-      <RunSheetRow fixture={f} awaitsSettle={false} href="/f/1" tz={TZ} orgTz={TZ} nowMs={NOW_MS} canEdit={canEdit} entrantNames={{ e1: "Alpha", e2: "Bravo" }} />
+      <RunSheetRow stageKind="league" fixture={f} awaitsSettle={false} href="/f/1" tz={TZ} orgTz={TZ} nowMs={NOW_MS} canEdit={canEdit} entrantNames={{ e1: "Alpha", e2: "Bravo" }} />
     </DictProvider>,
   );
 }

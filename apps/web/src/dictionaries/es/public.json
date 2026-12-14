@@ -43,6 +43,8 @@
   "matchCentre.status.abandoned": "Abandonado",
   "matchCentre.status.cancelled": "Cancelado",
   "matchCentre.status.forfeited": "Forfait",
+  "schedule.outcome.byeAdvance": "Descanso — pasa directamente a la siguiente ronda",
+  "schedule.outcome.byeRound": "Descanso — sin partido en esta ronda",
   "matchCentre.status.postponed": "Aplazado",
   "matchCentre.status.walkover": "Walkover",
   "matchCentre.status.needs_decision": "Empate — ganador por decidir",

@@ -42,8 +42,8 @@ import { PAIR_FORMAT_NEEDS_INDIVIDUALS, PAIR_FORMAT_NEEDS_SCORE } from "../../..
  * SMOKE_ONLY=w7AmericanoA runs it alone (SELECTABLE_SUITES).
  */
 export async function w7AmericanoASuite(): Promise<void> {
-  // T3: 2. T5: 1. T6: 1. T7: 1. T9: 1. T10: 2. T11: 1. T14: 1.
-  const EXPECTED_CHECKS = 10;
+  // T3: 2. T5: 1. T6: 1. T7: 1. T9: 1. T10: 2. T11: 1. T14: 1. P1 G3 #341: 1.
+  const EXPECTED_CHECKS = 11;
   let checked = 0;
   const w7Check = (label: string, cond: boolean) => {
     checked++;
@@ -257,6 +257,14 @@ export async function w7AmericanoASuite(): Promise<void> {
       `w7 RB7-M5/M6 the mexicano division page's HTML holds data-testid="stage-draw-next" (the rail's door, round 2 open)` +
         (page.status === 200 && page.body.includes('data-testid="stage-draw-next"') ? "" : ` — ${page.status}, ${orgSlug}/${compSlug}/${divSlug}`),
       page.status === 200 && page.body.includes('data-testid="stage-draw-next"'),
+    );
+    // P1 G3 #341: the same card says how it ranks and offers no points rule. Anchored on the rendered markup (the sentence is also in the
+    // dictionary the page hands the client).
+    const personal = /data-testid="stage-format-summary">[^<]*Ranked by personal points/.test(page.body);
+    w7Check(
+      `p1g3 #341 the mexicano card's summary says "Ranked by personal points" and there is no Points button` +
+        (personal && !page.body.includes('data-testid="stage-tool-points"') ? "" : ` — sentence ${personal}`),
+      page.status === 200 && personal && !page.body.includes('data-testid="stage-tool-points"'),
     );
   }
 

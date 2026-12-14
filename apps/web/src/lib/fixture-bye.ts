@@ -45,6 +45,14 @@ export function isOneSidedAwardBye(f: {
   return seated === o.winner;
 }
 
+/** An `award` with reason `bye` (`byeAward`, below): nobody won it, so no result sentence is ever worded from it
+ *  (P1 G3 #78 - `byeWordKey`, lib/bye-words.ts, says what a bye reads instead). */
+export function isByeAward(outcome: unknown): boolean {
+  if (outcome === null || typeof outcome !== "object") return false;
+  const o = outcome as { kind?: unknown; reason?: unknown };
+  return o.kind === "award" && o.reason === "bye";
+}
+
 /** W2b C-5 (spec §5.1): a bye is an `award` nobody forfeited — `reason: "bye"`, no loser — which the engine credits
  *  exactly today's bye delta (sport/forfeit-credit.ts; `bye-deltas.json` pins it per sport). ONE shape for the three
  *  server bye writers (usecases/stages/bracket-seats.ts: the Swiss bye, the generator's bye, `awardSeededByes`' SQL twin) and

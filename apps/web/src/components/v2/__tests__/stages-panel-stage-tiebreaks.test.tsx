@@ -61,14 +61,14 @@ const stateOf = (html: string, id = A): string | null =>
   new RegExp(`data-testid="stage-tiebreaks-${id}" data-state="([a-z]+)"`).exec(html)?.[1] ?? null;
 
 describe("the Tie-breaks section is on a TABLE stage's card, after Points, and on no other", () => {
-  it("sweep: every table kind and every bracket kind, rules handed for each — present iff the engine says the kind has a table", () => {
+  it("sweep: every table kind and every bracket kind, rules handed for each — present iff the kind has a table paying result points (#341: not an americano)", () => {
     let present = 0;
     let absent = 0;
     for (const kind of [...DRAW_KINDS, ...BRACKET_KINDS] as string[]) {
       // A bracket stage has no table rules to serve; handing one anyway proves the card, not the loader, keeps it off.
       const rules = { [A]: tableRulesOf(football, "league") };
       const html = panel({ stages: stageOf(kind), stageTableRules: rules });
-      const table = (DRAW_KINDS as ReadonlySet<string>).has(kind);
+      const table = (DRAW_KINDS as ReadonlySet<string>).has(kind) && kind !== "americano"; // owner 14 Dec
       expect(sectionAt(html) > -1, kind).toBe(table);
       if (table) {
         const points = html.indexOf(`data-testid="stage-points-${A}"`);
@@ -77,8 +77,8 @@ describe("the Tie-breaks section is on a TABLE stage's card, after Points, and o
         present++;
       } else absent++;
     }
-    expect(present, "table kinds").toBe(DRAW_KINDS.size);
-    expect(absent, "bracket kinds").toBe(BRACKET_KINDS.size);
+    expect(present, "table kinds paying result points").toBe(DRAW_KINDS.size - 1);
+    expect(absent, "bracket kinds and the americano").toBe(BRACKET_KINDS.size + 1);
   });
 
   it("no table rules handed for the stage (its rules do not read): no section, never a guessed order (R3)", () => {

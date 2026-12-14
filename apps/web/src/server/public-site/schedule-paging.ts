@@ -35,6 +35,8 @@ export interface PublicScheduleContext {
   copy: ScheduleCopy;
   stageOrder: Record<string, number>;
   stageNames: Record<string, string>;
+  /** P1 G3 #78: each stage's kind, for a bye row's sentence. */
+  stageKinds: Record<string, string>;
   sitsOut: Record<string, string>;
   watch?: { links: Record<string, PublicWatchLink>; roundOpenedAt: Record<string, string>; copy: ScheduleWatchCopy };
 }
@@ -85,6 +87,7 @@ export async function publicScheduleContext(
     stageOrder: Object.fromEntries(stages.map((s) => [s.id, s.seq])),
     // N1f f2: two stages can name a round the same ("Final" in a knockout and in its plate).
     stageNames: Object.fromEntries(stages.map((s) => [s.id, s.name])),
+    stageKinds: Object.fromEntries(stages.map((s) => [s.id, s.kind])),
     sitsOut: publicSitsOutLines(o.dict, stages, entrantNames, entrantStatuses),
     ...(watch ? { watch } : {}),
   };

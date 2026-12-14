@@ -47,7 +47,7 @@ function fx(o: Partial<RunSheetFixture> = {}): RunSheetFixture {
 
 function row(f: RunSheetFixture, o: { canEdit?: boolean; matchDayHref?: string; venueNoun?: VenueNoun } = {}): string {
   return renderToStaticMarkup(
-    <RunSheetRow
+    <RunSheetRow stageKind="league"
       fixture={f} href="/f/1" tz={TZ} orgTz={TZ} nowMs={NOW_MS}
       canEdit={o.canEdit ?? true} entrantNames={ENTRANTS} matchDayHref={o.matchDayHref} venueNoun={o.venueNoun}
     />,

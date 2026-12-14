@@ -605,6 +605,8 @@ test.describe("X-SW-28 Undo clears a paired round", () => {
       await expect(row).toContainText(nameOf.get(b.away_entrant_id!)!);
     }
     await expect(page.getByTestId("run-sheet-bye")).toHaveCount(1);
+    // P1 G3 #78: a Swiss bye says there is no match this round, never that anyone won.
+    await expect(page.getByTestId("run-sheet-bye")).toContainText(uiEn["schedule.outcome.byeRound"]!);
 
     // Undo, on the History panel.
     await page.goto(await divisionPath(request, divisionId, "/schedule?tab=history"));

@@ -99,7 +99,7 @@ import { rulesLineText } from "@/lib/rules-line";
 import { showKindPill, tiesSummary } from "@/lib/stage-card/layout";
 import { stageKindLabel, stageLabelKind } from "@/lib/stage-kind-label";
 import { stageCardCollapse, stageCounts, unitLabelKey } from "@/lib/stage-card/summaries";
-import { pointsDiffer, stageTakesPoints } from "@/components/v2/stage-rules/stage-points-model";
+import { pointsDiffer, stagePaysResultPoints, stageTakesPoints } from "@/components/v2/stage-rules/stage-points-model";
 import { TiebreaksEditor, stageLikeOf } from "@/components/v2/rules/tiebreaks-editor";
 import { DivisionRulesStrip, TOGGLE_OFF, TOGGLE_ON, type DivisionRulesStripProps, type RulesPanel } from "@/components/v2/rules/division-rules-strip";
 import { BracketPanel } from "@/components/v2/bracket-panel";
@@ -1659,7 +1659,7 @@ export function StagesPanel({ divisionId, competitionId, orgSlug, compSlug, divS
         const stageMatchCount = shownRounds.total + foldedShare.rounds.reduce((n, r) => n + r.total, 0);
         // The stage's three settings buttons, built ONCE: the header row (from `md`) and the "Stage tools" sheet's top rows (below `md`,
         // an editor only) are the same list. Points and Tie-breaks only on a table stage whose rules read.
-        const takesPoints = stageTakesPoints(stage.kind);
+        const takesPoints = stagePaysResultPoints(stage.kind);
         // Match Day E1 item 3: a single-elimination knockout's tree opens from here too - LAST in the group, for everyone who can read the
         // card (the page used to draw it above the cards for every viewer). `bracketPlacement` is the one predicate for who draws what:
         // a double-elimination layout or a stepladder is not a card's to draw and keeps its place on the page.
@@ -3531,7 +3531,9 @@ function StageRulesArea({
   const mode = readOnly ? "locked" : "edit";
   const state = locked ? "locked" : overridden ? "overridden" : "inherited";
   const preset = overridden && isStagePreset(sportModule, kind, variantKey, rules);
-  const takesPoints = stageTakesPoints(kind);
+  const takesPoints = stagePaysResultPoints(kind);
+  // #341: a table that takes points but pays no result points (an americano) says how it ranks instead of a points and a ties clause.
+  const personalPoints = stageTakesPoints(kind) && !takesPoints ? msg("stageCard.summary.personalPoints") : null;
 
   // THE ONE-LINE SUMMARY (spec §12 items 5, 6, 12): format · points · ties, each said once, in the words of the public line and
   // the sport's own unit ("game", not "set", for badminton). The panels below say the rest.
@@ -3552,7 +3554,7 @@ function StageRulesArea({
     takesPoints && tiebreaks !== null
       ? tiesSummary(tiebreaks.tableRules.tiebreakers.keys, (k) => msg(unitLabelKey(k, sportKey)), msg("stageCard.summary.then"))
       : null;
-  const parts = [formatText, pointsText, tiesSteps === null ? null : msg("stageCard.summary.ties", { steps: tiesSteps })].filter(
+  const parts = [formatText, personalPoints, pointsText, tiesSteps === null ? null : msg("stageCard.summary.ties", { steps: tiesSteps })].filter(
     (x): x is string => x !== null && x !== "",
   );
   // "A stage that differs says so" (item 12): which of the three sections no longer follow the division.

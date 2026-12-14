@@ -85,7 +85,7 @@ test.describe("W6 dead lines never take a court", () => {
     await expect(sheet.getByTestId("run-sheet-bye"), "the byes the reference lists").toHaveCount(byeRowsOf(5), { timeout: STEP_MS });
     // The draw's own bye rows name the entrant who sits out, in the dictionary's sentence (seeds 1..frame-n hold them, RB4-D2).
     for (let seed = 1; seed <= frameOf(5) - 5; seed++) {
-      await expect(sheet.getByTestId("run-sheet-bye").filter({ hasText: say("schedule.bye", { name: de.names[seed - 1]! }) }), `seed ${seed} sits out in round 1`).toHaveCount(1);
+      await expect(sheet.getByTestId("run-sheet-bye").filter({ hasText: `${de.names[seed - 1]!} · ${say("schedule.outcome.byeAdvance")}` }), `seed ${seed} sits out in round 1`).toHaveCount(1);
     }
     // The void line, option C: a muted "No match" row for the organiser, one per reference void line (`dead === 2`), in the dictionary's words.
     const voidKeys = [...ref].filter(([, v]) => v === 2).map(([k]) => k);
