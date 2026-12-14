@@ -15,6 +15,11 @@ const DICT_DIR = join(WEB, "src", "dictionaries");
 const LOCALES = ["en", "es", "fr", "nl"] as const;
 const dict = (l: string): Record<string, string> => JSON.parse(readFileSync(join(DICT_DIR, l, "ui.json"), "utf8"));
 const KEY = "stream.error.youtube_channel_busy";
+// `createErrorText`'s third argument is the plural lookup, read by the courts-at-once refusal alone (D2). None of the YouTube refusals here
+// is counted, so a lookup that throws is the honest stand-in: a refusal that began to ask for a plural form would fail these tests.
+const noPlural = (key: string): string => {
+  throw new Error(`no plural form is read by a YouTube refusal: ${key}`);
+};
 
 describe("the ten-streams cap: one number, three places that must agree", () => {
   it("equals the database's own floor — V479's slot range is 1..N and N is the constant", () => {
@@ -47,7 +52,7 @@ describe("the ten-streams cap: one number, three places that must agree", () => 
       const rendered = createErrorText({ code: "youtube_channel_busy", holder: null }, (k, vars) => {
         const raw = dict(l)[k]!;
         return Object.entries(vars ?? {}).reduce((s, [n, v]) => s.replaceAll(`{${n}}`, String(v)), raw);
-      });
+      }, noPlural);
       expect(rendered, `${l}: the cap is in the sentence a customer reads`).toContain(String(YOUTUBE_MAX_LIVE_KEYS_PER_CHANNEL));
       expect(rendered, `${l}: no placeholder left on screen`).not.toMatch(/[{}]/);
       checked++;
@@ -59,14 +64,14 @@ describe("the ten-streams cap: one number, three places that must agree", () => 
     // `createErrorText` passes `{max}` to every refusal's message; a key without the placeholder ignores it (so the other sentences
     // are unchanged), and the busy one fills it. Prove both halves with a recording `msg`.
     const seen: Array<{ key: string; vars: Record<string, string | number> | undefined }> = [];
-    createErrorText({ code: "youtube_channel_busy", holder: null }, (key, vars) => (seen.push({ key, vars }), key));
+    createErrorText({ code: "youtube_channel_busy", holder: null }, (key, vars) => (seen.push({ key, vars }), key), noPlural);
     expect(seen).toHaveLength(1);
     expect(seen[0]!.key).toBe(KEY);
     expect(seen[0]!.vars).toEqual({ max: YOUTUBE_MAX_LIVE_KEYS_PER_CHANNEL });
     // A refusal whose sentence has no placeholder stays word-for-word its dictionary entry.
     for (const l of LOCALES) {
       const unavailable = createErrorText({ code: "youtube_unavailable", holder: null }, (k, vars) =>
-        Object.entries(vars ?? {}).reduce((s, [n, v]) => s.replaceAll(`{${n}}`, String(v)), dict(l)[k]!));
+        Object.entries(vars ?? {}).reduce((s, [n, v]) => s.replaceAll(`{${n}}`, String(v)), dict(l)[k]!), noPlural);
       expect(unavailable, l).toBe(dict(l)["stream.error.youtube_unavailable"]);
     }
   });
@@ -83,7 +88,7 @@ describe("the copy follows the constant, not a typed number", () => {
       let checked = 0;
       for (const l of LOCALES) {
         const text = moved.createErrorText({ code: "youtube_channel_busy", holder: null }, (k, vars) =>
-          Object.entries(vars ?? {}).reduce((s, [n, v]) => s.replaceAll(`{${n}}`, String(v)), dict(l)[k]!));
+          Object.entries(vars ?? {}).reduce((s, [n, v]) => s.replaceAll(`{${n}}`, String(v)), dict(l)[k]!), noPlural);
         expect(text, `${l}: says the moved cap`).toContain(String(MOVED));
         expect(text, `${l}: and not the real one`).not.toContain(String(YOUTUBE_MAX_LIVE_KEYS_PER_CHANNEL));
         checked++;

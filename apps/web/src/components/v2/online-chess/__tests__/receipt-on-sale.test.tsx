@@ -22,7 +22,7 @@ import frUi from "@/dictionaries/fr/ui.json";
 import nlUi from "@/dictionaries/nl/ui.json";
 import type { Dict } from "@/lib/i18n-constants";
 import type { PayBody, ReceiptQuote } from "@/lib/online-receipt";
-import { quoteOf } from "@/lib/__tests__/_receipt-quote";
+import { quoteOf, OLD_RATE } from "@/lib/__tests__/_receipt-quote";
 import { OnlinePriceLine } from "../price-line";
 import { OnlineReceipt, type OnlineReceiptProps, type ReceiptFacts } from "../receipt";
 import { expandAll, textOfAll } from "./_receipt-tree";
@@ -34,7 +34,7 @@ const setPacks = (on: Partial<Record<(typeof SIZES)[number], boolean>>) => {
 };
 beforeEach(() => setPacks({}));
 
-const FACTS: ReceiptFacts = { planCap: null, held: 0, rounds: 0, cameras: true, paid: null, storedSize: 64, viewerPlan: "pro" };
+const FACTS: ReceiptFacts = { planCap: null, held: 0, rounds: 0, cameras: true, creditsPer16: OLD_RATE, paid: null, storedSize: 64, viewerPlan: "pro" };
 const flush = async () => {
   for (let i = 0; i < 6; i++) await new Promise((r) => setTimeout(r, 0));
 };

@@ -26,7 +26,7 @@ import { streamRig } from "@/server/relay/__tests__/_session-rig";
 import { consumeForSession, recordPurchase, refundConsumeForSession } from "@/server/usecases/stream-credits";
 import { deleteDivision } from "@/server/usecases/divisions";
 import { forgetOnlineChessFlagCache } from "@/server/usecases/external-play/online-chess-flag";
-import { ocCompetition, ocDivision, ocOrg, pay } from "@/server/usecases/online-package/__tests__/_oc-rig";
+import { ocCompetition, ocDivision, ocOrgAtOldRate as ocOrg, pay } from "@/server/usecases/online-package/__tests__/_oc-rig";
 
 const { relayOfferMock } = vi.hoisted(() => ({
   relayOfferMock: vi.fn<(orgId: string) => Promise<{ entitled: boolean; relayEntitled: boolean; relayDisabled: boolean; composedAvailable: boolean }>>(),

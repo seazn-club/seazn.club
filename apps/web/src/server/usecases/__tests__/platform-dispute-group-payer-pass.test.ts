@@ -48,7 +48,8 @@ vi.mock("@/lib/stripe", () => ({ getStripe: () => stripeMock.stripe }));
 import { sql } from "@/lib/db";
 import { seedPassBuyer } from "@/lib/__tests__/_pass-buyer";
 import { processStripeEvent } from "@/server/usecases/billing-events";
-import { recordPackPurchase } from "@/lib/credits";
+import { packBalance, recordPackPurchase } from "@/lib/credits";
+import stripePlans from "@/config/stripe-plans.json";
 import { recordPurchase } from "@/server/usecases/stream-credits";
 import { aiRows, closeDb, seaznRows, uniq } from "./_event-pass-credits-rig";
 
@@ -287,10 +288,12 @@ describe.skipIf(!HAS_DB)("a dispute on a charge of the group's own subscription"
 /** The group's customer pays for a credit pack too (api/billing/credit-pack-checkout, relay-checkout): a one-off Checkout payment with its own
  *  invoice, which is not the subscription's. Its dispute must never reach the subscription, however the pack's own row stands. */
 describe.skipIf(!HAS_DB)("a dispute on a credit pack that the group's payer bought", () => {
-  type Kind = { name: string; metadata: Record<string, string>; record: (p: Payer, intent: string) => Promise<void> | void; matchedByIntent: boolean };
+  // What a pack of the catalogue grants: read from the catalogue file, never from a number the code under test produced.
+  const AI_PACK_CREDITS = (stripePlans.packs ?? []).find((pk) => pk.key === "credits_10")?.credits ?? 0;
+  type Kind = { name: string; metadata: Record<string, string>; record: (p: Payer, intent: string) => Promise<void> | void; matchedByIntent: boolean; groupWalletLoses?: number };
   const KINDS: Kind[] = [
-    { name: "an AI credit pack, recorded", metadata: { kind: "credit_pack", pack_key: "small" }, matchedByIntent: false,
-      record: async (p, intent) => { await recordPackPurchase(p.groupId, 100, intent); } },
+    { name: "an AI credit pack, recorded", metadata: { kind: "credit_pack", pack_key: "credits_10" }, matchedByIntent: true, groupWalletLoses: AI_PACK_CREDITS,
+      record: async (p, intent) => { await recordPackPurchase(p.groupId, AI_PACK_CREDITS, intent); } },
     { name: "an AI credit pack, not recorded yet", metadata: { kind: "credit_pack", pack_key: "small" }, matchedByIntent: false, record: () => undefined },
     { name: "a relay (Seazn) credit pack, not recorded yet", metadata: { kind: "stream_credits", pack: "5" }, matchedByIntent: false, record: () => undefined },
     { name: "a relay (Seazn) credit pack, recorded", metadata: { kind: "stream_credits", pack: "5" }, matchedByIntent: true,
@@ -313,7 +316,10 @@ describe.skipIf(!HAS_DB)("a dispute on a credit pack that the group's payer boug
     else await expect(created, "an unmatched created is kept for the sweeper, never turned into the subscription's").rejects.toThrow(/matched no registration\/sponsor\/platform charge/);
     expect(await subscriptionOf(p.groupId)).toMatchObject({ plan_key: "pro", status: "active", dispute_id: null, disputed_at: null });
 
+    const walletBefore = await packBalance(p.groupId);
     await processStripeEvent(dispute("closed", intent, did, p.customer, "lost"));
+    // What the group's wallet loses is the pack's own credits and nothing else: the recorded AI pack's, none for any other product.
+    expect(walletBefore - (await packBalance(p.groupId)), "what the group's AI wallet loses").toBe(kind.groupWalletLoses ?? 0);
     expect(await subscriptionOf(p.groupId), "a lost dispute on a pack never cancels the plan").toMatchObject({ plan_key: "pro", status: "active", dispute_id: null });
     expect(await addonStatus(p.groupId), "nor the add-ons the group pays for monthly").toEqual(["active"]);
     expect(await breadcrumbKinds(did), "nothing says the subscription was disputed").not.toContain("subscription");

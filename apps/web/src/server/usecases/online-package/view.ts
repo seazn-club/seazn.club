@@ -10,6 +10,7 @@ import { sql } from "@/lib/db";
 import { getLimit } from "@/lib/entitlements";
 import { ONLINE_SIZES, type OnlineSize } from "@/lib/online-chess-package";
 import { streamMonthlyRate } from "@/server/usecases/stream-credits";
+import { OnlinePriceUnreadError, readOnlineRate } from "./rate";
 import { quoteLocked, readPackageFacts } from "./quote";
 import { livePackage } from "./read";
 
@@ -24,9 +25,11 @@ export interface OnlinePackageView {
   cameras: boolean;
   /** What the org holds once the month's rollover has run: the quote's `balance`. */
   balance: number;
-  /** The live package row, or null when the division has none (online play off). `paid` is the paid state at the row's own size;
-   *  `frozen` a round has opened. */
-  stored: { size: OnlineSize; paid: { size: OnlineSize; camerasPaid: boolean } | null; frozen: boolean } | null;
+  /** The catalogue's credits per 16 players: what a package bought or changed today is priced at. */
+  creditsPer16: number;
+  /** The live package row, or null when the division has none (online play off). `paid` is the paid state at the row's own size, and
+   *  the rate it was priced at (a package keeps it until it is changed); `frozen` a round has opened. */
+  stored: { size: OnlineSize; paid: { size: OnlineSize; camerasPaid: boolean; creditsPer16: number } | null; frozen: boolean } | null;
   /** The division's stage kinds in stage order: the format refusal's input (Online Chess runs Swiss and knockout only). */
   stageKinds: string[];
 }
@@ -34,11 +37,14 @@ export interface OnlinePackageView {
 export async function onlinePackageView(a: { orgId: string; competitionId: string; divisionId: string }): Promise<OnlinePackageView> {
   const planCap = await getLimit(a.orgId, "entrants.per_division.max", a.competitionId);
   const rate = await streamMonthlyRate(a.orgId, { quiet: true });
+  // The strip draws prices from it, so an unreadable rate is the strip's refusal (the page renders without the select, logged).
+  const creditsPer16 = await readOnlineRate(a.orgId, a.competitionId);
+  if (creditsPer16 === null) throw new OnlinePriceUnreadError();
   return sql.begin("read only", async (tx) => {
     const facts = await readPackageFacts(tx, a.divisionId, planCap);
     const row = await livePackage(tx, a.divisionId);
     // The quote is asked at the row's own size (any ladder size answers the balance and facts; the stored one is the honest one).
-    const quote = await quoteLocked(tx, { orgId: a.orgId, divisionId: a.divisionId, size: row?.size ?? ONLINE_SIZES[0], rate }, facts);
+    const quote = await quoteLocked(tx, { orgId: a.orgId, divisionId: a.divisionId, size: row?.size ?? ONLINE_SIZES[0], rate, creditsPer16 }, facts);
     const stages = await tx<{ kind: string }[]>`select kind from stages where division_id = ${a.divisionId} order by seq`;
     return {
       planCap,
@@ -46,12 +52,13 @@ export async function onlinePackageView(a: { orgId: string; competitionId: strin
       rounds: facts.rounds,
       cameras: facts.cameras,
       balance: quote.balance,
+      creditsPer16,
       stored:
         row === null
           ? null
           : {
               size: row.size,
-              paid: row.paidAt === null ? null : { size: row.size, camerasPaid: row.camerasPaid === true },
+              paid: row.paidAt === null ? null : { size: row.size, camerasPaid: row.camerasPaid === true, creditsPer16: row.creditsPer16 },
               frozen: row.frozenAt !== null,
             },
       stageKinds: stages.map((s) => s.kind),

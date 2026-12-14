@@ -2,17 +2,27 @@
 // name Community for. Pure, no database: every input is a plain number, labelled as a stand-in where it is not a plan's figure.
 //
 // Expected values are written from the rule, never read back from `capLine`:
-//   * an ONLINE chess division is held to the online maximum on every plan (`ONLINE_CHESS_MAX_ENTRANTS_PER_DIVISION`, read from its
-//     leaf), so no line may state more than that for it - whatever the format could start;
+//   * an ONLINE chess division is held to the largest package size on sale on every plan (the last of `ONLINE_SIZES`, read off the ladder:
+//     256 came off sale, so it is 128 and no longer the platform's 256), so no line may state more than that for it - whatever the format
+//     could start;
 //   * "Community" names Community's OWN figure and the viewer on Community: a staff limit, a size pack or a retired pass is a different
 //     figure, and the line then says the smaller of that figure and the format's maximum without a plan's name.
 import { describe, expect, it } from "vitest";
-import { ONLINE_CHESS_MAX_ENTRANTS_PER_DIVISION as ONLINE_MAX } from "@/lib/online-chess-cap";
+import { ONLINE_CHESS_MAX_ENTRANTS_PER_DIVISION as PLATFORM_LINE } from "@/lib/online-chess-cap";
+import { ONLINE_SIZES } from "@/lib/online-chess-package";
 import { capLine, entrantCapFor, formatPickerView, type CapLine } from "@/lib/division-builder/format-choice";
 import { OPENING_PLAN, openingKnobs } from "@/lib/division-builder/model";
 import { buildTemplateStages, templatesForSport } from "@/lib/format-templates";
 import { formatMaxEntrants } from "@/lib/format-max-entrants";
 import type { ViewerPlan } from "@/lib/viewer-plan";
+
+/** The online maximum a card may state: the largest size on sale. The right answer differs from the platform line the doors judge at (256),
+ *  or a card that still stated 256 would pass. */
+const ONLINE_MAX = ONLINE_SIZES[ONLINE_SIZES.length - 1]!;
+it("premise: the online maximum a card states is the largest size on sale, under the platform line", () => {
+  expect(ONLINE_MAX, "the largest size on sale").toBeLessThan(PLATFORM_LINE);
+  expect(ONLINE_MAX, "above Community-sized stand-ins").toBeGreaterThan(40);
+});
 
 // Stand-ins for a limit that applies, below and above the online maximum. Not a plan's figure: nothing here asks any plan.
 const BELOW = 40;
@@ -81,8 +91,8 @@ describe("the line for an online chess division is held to the online maximum", 
       const own = formatMaxEntrants(stages[0]!);
       expect(own, `premise: ${template} can start more than the online maximum`).toBeGreaterThan(ONLINE_MAX);
       const input = { offer, plan: { ...OPENING_PLAN, matchMinutes: 20 }, template, stages, showAll: false, templateLocks: {}, carryAllowed: true, standingsCarry: "none" as const };
-      expect(formatPickerView({ ...input, entrantCap: { cap: null, community: false }, onlineChess: true }).capLine, `${template}, online`).toEqual({ kind: "format", max: ONLINE_MAX });
-      expect(formatPickerView({ ...input, entrantCap: { cap: null, community: false } }).capLine, `${template}, not online: its own maximum`).toEqual({ kind: "format", max: own });
+      expect(formatPickerView({ ...input, entrantCap: { cap: null, community: false, proFigure: null }, onlineChess: true }).capLine, `${template}, online`).toEqual({ kind: "format", max: ONLINE_MAX });
+      expect(formatPickerView({ ...input, entrantCap: { cap: null, community: false, proFigure: null } }).capLine, `${template}, not online: its own maximum`).toEqual({ kind: "format", max: own });
       checked++;
     }
     expect(checked).toBe(2);
@@ -95,35 +105,66 @@ describe("Community is named only for Community's own figure, on a Community vie
   const viewers: ViewerPlan[] = ["community", "pro", "enterprise", "unknown"];
 
   it("a Community viewer whose limit IS Community's figure: named", () => {
-    expect(entrantCapFor(FIGURE, "community", FIGURE)).toEqual({ cap: FIGURE, community: true });
+    expect(entrantCapFor(FIGURE, "community", FIGURE)).toEqual({ cap: FIGURE, community: true, proFigure: null });
   });
 
   it("a Community viewer with any other finite limit (a staff limit, a size pack, a retired pass): not named, and the limit is kept as it is", () => {
     for (const other of [FIGURE - 1, FIGURE + 1, FIGURE * 16]) {
-      expect(entrantCapFor(other, "community", FIGURE), `limit ${other}`).toEqual({ cap: other, community: false });
+      expect(entrantCapFor(other, "community", FIGURE), `limit ${other}`).toEqual({ cap: other, community: false, proFigure: null });
     }
   });
 
   it("no plan limit (Pro, or an Event Pass on this competition): never named", () => {
-    for (const viewer of viewers) expect(entrantCapFor(null, viewer, FIGURE), viewer).toEqual({ cap: null, community: false });
+    for (const viewer of viewers) expect(entrantCapFor(null, viewer, FIGURE), viewer).toEqual({ cap: null, community: false, proFigure: null });
   });
 
   it("a viewer who is not on Community is never named, even when the limit equals Community's figure", () => {
     let checked = 0;
     for (const viewer of viewers.filter((v) => v !== "community")) {
-      expect(entrantCapFor(FIGURE, viewer, FIGURE), viewer).toEqual({ cap: FIGURE, community: false });
+      expect(entrantCapFor(FIGURE, viewer, FIGURE), viewer).toEqual({ cap: FIGURE, community: false, proFigure: null });
       checked++;
     }
     expect(checked).toBe(3);
   });
 
   it("a Community viewer whose limit is a staff limit that EQUALS Community's figure: not named (the number alone cannot tell the owners apart)", () => {
-    expect(entrantCapFor(FIGURE, "community", FIGURE, true)).toEqual({ cap: FIGURE, community: false });
+    expect(entrantCapFor(FIGURE, "community", FIGURE, true)).toEqual({ cap: FIGURE, community: false, proFigure: null });
     // The pair: the same figures with no staff limit name Community.
-    expect(entrantCapFor(FIGURE, "community", FIGURE, false)).toEqual({ cap: FIGURE, community: true });
+    expect(entrantCapFor(FIGURE, "community", FIGURE, false)).toEqual({ cap: FIGURE, community: true, proFigure: null });
   });
 
   it("Community's figure unread (the catalogue read failed): the limit is stated without a plan's name, never with a guessed one", () => {
-    expect(entrantCapFor(FIGURE, "community", null)).toEqual({ cap: FIGURE, community: false });
+    expect(entrantCapFor(FIGURE, "community", null)).toEqual({ cap: FIGURE, community: false, proFigure: null });
+  });
+});
+
+describe("what Pro reaches is Pro's own figure, held to the format's maximum (owner decision 2026-12-13: Pro holds 64)", () => {
+  // Stand-ins for the three figures: Community's limit, Pro's and a format that starts more than either. The rule is the lower of Pro's figure
+  // and the format's maximum, as at every door; none of these is a plan's figure, and nothing asks a plan.
+  const COMMUNITY = 16;
+  const PRO = 64;
+  const cases: [string, Parameters<typeof capLine>, CapLine][] = [
+    ["a format that starts more than Pro holds: Pro's figure, not the format's", [COMMUNITY, PRO * 2, true, false, false, PRO], { kind: "plan", cap: COMMUNITY, max: PRO }],
+    ["a format that starts fewer than Pro holds: the format's (the right answer differs from Pro's figure)", [COMMUNITY, 32, true, false, false, PRO], { kind: "plan", cap: COMMUNITY, max: 32 }],
+    ["a format with no maximum: Pro's figure, not 'no limit'", [COMMUNITY, null, true, false, false, PRO], { kind: "plan", cap: COMMUNITY, max: PRO }],
+    ["Pro states none and the format none: the old 'no limit' answer still stands for a catalogue that says so", [COMMUNITY, null, true, false, false, null], { kind: "plan", cap: COMMUNITY, max: null }],
+    ["a format that starts no more than Community's limit: Pro adds nothing, so the format's maximum alone", [COMMUNITY, 12, true, false, false, PRO], { kind: "format", max: 12 }],
+    ["online chess: held to the online maximum and Pro's figure, the lower", [COMMUNITY, null, true, true, false, PRO], { kind: "plan", cap: COMMUNITY, max: PRO }],
+    ["a Pro viewer (not Community): the lower of its own limit and the format's, no plan named", [PRO, PRO * 2, false, false, false, PRO], { kind: "format", max: PRO }],
+    ["a card the plan does not include: the format's maximum alone, Pro's figure unread", [COMMUNITY, 40, true, false, true, PRO], { kind: "format", max: 40 }],
+  ];
+  it.each(cases)("%s", (_name, args, want) => {
+    expect(capLine(...args)).toEqual(want);
+  });
+
+  it("the page's `entrantCapFor` carries Pro's figure to the line, and the picker's view states it", () => {
+    expect(entrantCapFor(COMMUNITY, "community", COMMUNITY, false, PRO)).toEqual({ cap: COMMUNITY, community: true, proFigure: PRO });
+    const offer = templatesForSport("badminton", ["individual"]).map((t) => t.key);
+    const template = "knockout";
+    expect(offer, "premise: the format is offered").toContain(template);
+    const stages = buildTemplateStages(template, openingKnobs(OPENING_PLAN.entrants));
+    expect(formatMaxEntrants(stages[0]!), "premise: a knockout starts more than Pro's figure").toBeGreaterThan(PRO);
+    const input = { offer, plan: { ...OPENING_PLAN, matchMinutes: 20 }, template, stages, showAll: false, templateLocks: {}, carryAllowed: true, standingsCarry: "none" as const };
+    expect(formatPickerView({ ...input, entrantCap: entrantCapFor(COMMUNITY, "community", COMMUNITY, false, PRO) }).capLine).toEqual({ kind: "plan", cap: COMMUNITY, max: PRO });
   });
 });

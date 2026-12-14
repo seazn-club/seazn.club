@@ -12,7 +12,7 @@ import {
   smallestCoveringPack, unpaidOf, type ReceiptQuote,
 } from "@/lib/online-receipt";
 import type { OpenRoundResult } from "@/lib/open-round";
-import { quoteOf } from "./_receipt-quote";
+import { quoteOf, CATALOGUE_RATE, OLD_RATE } from "./_receipt-quote";
 
 const REFUSALS = ["below_held", "plan", "rounds", "rounds_above_max", "frozen"] as const;
 
@@ -27,7 +27,7 @@ describe("quoteFromWire: the server's own schema decides what a quote is", () =>
         checked += 1;
       }
     }
-    expect(checked).toBe(10);
+    expect(checked, "the four sizes on sale x two camera answers").toBe(8);
   });
 
   it("refuses what is not a quote: a missing field, a size off the ladder, an unknown refusal, text, null", () => {
@@ -45,12 +45,12 @@ describe("confirmOf: the button the quote on screen arms", () => {
     let checked = 0;
     for (const size of ONLINE_SIZES) {
       for (const cameras of [false, true]) {
-        const price = packagePrice(size, cameras);
+        const price = packagePrice(size, cameras, OLD_RATE);
         expect(confirmOf(quoteOf({ size, cameras, monthly: 100 })), `${size}/${cameras}`).toEqual({ kind: "pay", credits: price });
         checked += 1;
       }
     }
-    expect(checked).toBe(10);
+    expect(checked, "the four sizes on sale x two camera answers").toBe(8);
   });
 
   it("a loading read arms nothing", () => {
@@ -85,7 +85,7 @@ describe("confirmOf: the button the quote on screen arms", () => {
 
   it("a move down arms Move down with what comes back and what is forfeited (every bucket's, never what has expired)", () => {
     // 64 with cameras (8 paid) moved to 32 with cameras (4): 4 come back; 1 of them has expired since.
-    const q = quoteOf({ size: 32, cameras: true, paid: { size: 64, camerasPaid: true }, forfeited: 1, backMonthly: 1, backPass: 1 });
+    const q = quoteOf({ size: 32, cameras: true, paid: { size: 64, camerasPaid: true, creditsPer16: OLD_RATE }, forfeited: 1, backMonthly: 1, backPass: 1 });
     expect(q.owed).toBe(-4);
     expect(q.back).toEqual({ pack: 1, pass: 1, monthly: 1, forfeited: 1, passEnded: 0 });
     expect(confirmOf(q)).toEqual({ kind: "moveDown", back: 3, forfeited: 1 });
@@ -93,7 +93,7 @@ describe("confirmOf: the button the quote on screen arms", () => {
 
   it("a plain change (owed 0) arms Change size; an unpaid quote can never be owed 0", () => {
     // 16 with cameras (2) bought for what 32 without (2) cost: the row moves, no credit does.
-    const q = quoteOf({ size: 16, cameras: true, paid: { size: 32, camerasPaid: false } });
+    const q = quoteOf({ size: 16, cameras: true, paid: { size: 32, camerasPaid: false, creditsPer16: OLD_RATE } });
     expect(q.owed).toBe(0);
     expect(confirmOf(q)).toEqual({ kind: "change" });
   });
@@ -111,7 +111,7 @@ describe("confirmOf: the button the quote on screen arms", () => {
       ["shortBy that is not owed less balance", { ...quoteOf({ size: 32, monthly: 1 }), shortBy: 2 }],
       ["a zero shortBy", { ...quoteOf({ size: 32, monthly: 1 }), shortBy: 0 }],
     ];
-    const down = quoteOf({ size: 32, cameras: true, paid: { size: 64, camerasPaid: true }, forfeited: 1, backMonthly: 1 });
+    const down = quoteOf({ size: 32, cameras: true, paid: { size: 64, camerasPaid: true, creditsPer16: OLD_RATE }, forfeited: 1, backMonthly: 1 });
     cases.push(
       ["back under the return", { ...down, back: { pack: 2, pass: 0, monthly: 0, forfeited: 1, passEnded: 0 } }],
       ["back over the return", { ...down, back: { pack: 3, pass: 0, monthly: 1, forfeited: 1, passEnded: 0 } }],
@@ -119,7 +119,7 @@ describe("confirmOf: the button the quote on screen arms", () => {
       ["a negative pass part on a return", { ...down, back: { pack: 3, pass: -1, monthly: 1, forfeited: 1, passEnded: 0 } }],
       ["a move down with no split", { ...down, back: null }],
       ["a move down that also takes", { ...down, take: { monthly: 1, pass: 0, pack: 0 } }],
-      ["owed 0 with a split", { ...quoteOf({ size: 16, cameras: true, paid: { size: 32, camerasPaid: false } }), back: { pack: 0, pass: 0, monthly: 0, forfeited: 0, passEnded: 0 } }],
+      ["owed 0 with a split", { ...quoteOf({ size: 16, cameras: true, paid: { size: 32, camerasPaid: false, creditsPer16: OLD_RATE } }), back: { pack: 0, pass: 0, monthly: 0, forfeited: 0, passEnded: 0 } }],
     );
     for (const [name, q] of cases) expect(confirmOf(q), name).toEqual({ kind: "none", why: "inconsistent" });
     expect(cases.length).toBe(16);
@@ -132,14 +132,14 @@ describe("payBodyOf: what the confirm sends is what the receipt showed", () => {
   });
 
   it("the camera answer is the quote's own, both ways (Task 15: every receipt answers it, and paying writes it)", () => {
-    expect(payBodyOf(quoteOf({ size: 32, cameras: true, monthly: 20 }))).toEqual({ size: 32, expectedOwed: packagePrice(32, true), cameras: true });
-    expect(payBodyOf(quoteOf({ size: 32, cameras: false, monthly: 20 }))).toEqual({ size: 32, expectedOwed: packagePrice(32, false), cameras: false });
+    expect(payBodyOf(quoteOf({ size: 32, cameras: true, monthly: 20 }))).toEqual({ size: 32, expectedOwed: packagePrice(32, true, OLD_RATE), cameras: true });
+    expect(payBodyOf(quoteOf({ size: 32, cameras: false, monthly: 20 }))).toEqual({ size: 32, expectedOwed: packagePrice(32, false, OLD_RATE), cameras: false });
   });
 
   it("a move down carries the negative total and the forfeit the receipt printed - including 0", () => {
-    const withForfeit = quoteOf({ size: 32, cameras: true, paid: { size: 64, camerasPaid: true }, forfeited: 1, backMonthly: 1 });
+    const withForfeit = quoteOf({ size: 32, cameras: true, paid: { size: 64, camerasPaid: true, creditsPer16: OLD_RATE }, forfeited: 1, backMonthly: 1 });
     expect(payBodyOf(withForfeit)).toEqual({ size: 32, expectedOwed: -4, cameras: true, expectedForfeited: 1 });
-    const none = quoteOf({ size: 32, paid: { size: 64, camerasPaid: false }, backMonthly: 1 });
+    const none = quoteOf({ size: 32, paid: { size: 64, camerasPaid: false, creditsPer16: OLD_RATE }, backMonthly: 1 });
     expect(payBodyOf(none)).toEqual({ size: 32, expectedOwed: -2, cameras: false, expectedForfeited: 0 });
   });
 
@@ -163,7 +163,8 @@ describe("payBodyOf: what the confirm sends is what the receipt showed", () => {
           payBodyOf(quoteOf({ size, cameras, monthly: 100 })),
           // the camera answer alone at a paid size, either way
           payBodyOf(quoteOf({ size, cameras, paid: { size, camerasPaid: !cameras }, monthly: 100 })),
-          size === 256 ? null : payBodyOf(quoteOf({ size, cameras, paid: { size: 256, camerasPaid: cameras }, forfeited: 1, backMonthly: 1 })),
+          // a move down from a package bought while 256 was on sale (kept, never offered): the strict schema takes its return too
+          payBodyOf(quoteOf({ size, cameras, paid: { size: 256, camerasPaid: cameras, creditsPer16: OLD_RATE }, forfeited: 1, backMonthly: 1 })),
         ];
         for (const body of bodies) {
           if (body === null) continue;
@@ -172,7 +173,7 @@ describe("payBodyOf: what the confirm sends is what the receipt showed", () => {
         }
       }
     }
-    expect(checked).toBeGreaterThanOrEqual(25);
+    expect(checked, "four sizes on sale x two camera answers x three kinds of body").toBe(24);
   });
 });
 
@@ -245,13 +246,13 @@ describe("payFailureOf / unpaidOf: the server's refusals, read", () => {
 });
 
 describe("receiptSizeRows: the sizes the receipt lists", () => {
-  const FACTS = { reference: 64 as OnlineSize, planCap: null, held: 0, rounds: 0, cameras: false, paid: null };
+  const FACTS = { reference: 64 as OnlineSize, planCap: null, held: 0, rounds: 0, cameras: false, creditsPer16: OLD_RATE, paid: null };
 
   it("lists the whole ladder on an unpaid row, each at the leaf's price and rounds, and marks the stored size", () => {
     const rows = receiptSizeRows({ mode: "payAndOpen", ...FACTS });
     expect(rows.map((r) => r.size)).toEqual([...ONLINE_SIZES]);
     for (const r of rows) {
-      expect(r.price, String(r.size)).toBe(packagePrice(r.size, false));
+      expect(r.price, String(r.size)).toBe(packagePrice(r.size, false, OLD_RATE));
       expect(r.rounds, String(r.size)).toBe(includedRounds(r.size));
       expect(r.diff).toBeNull();
     }
@@ -259,7 +260,7 @@ describe("receiptSizeRows: the sizes the receipt lists", () => {
   });
 
   it("prices at the camera rate when the division needs cameras", () => {
-    for (const r of receiptSizeRows({ mode: "pay", ...FACTS, cameras: true })) expect(r.price, String(r.size)).toBe(packagePrice(r.size, true));
+    for (const r of receiptSizeRows({ mode: "pay", ...FACTS, cameras: true })) expect(r.price, String(r.size)).toBe(packagePrice(r.size, true, OLD_RATE));
   });
 
   it("a smaller size that still fits names its consequence: the places held and where late entry stops (spec 8.5)", () => {
@@ -276,35 +277,35 @@ describe("receiptSizeRows: the sizes the receipt lists", () => {
   it("greys a size by the server's own refusal order: places held, then the plan, then the rounds", () => {
     const rows = receiptSizeRows({ mode: "payAndOpen", ...FACTS, held: 20, rounds: 8, planCap: 64 });
     const reasons = Object.fromEntries(rows.map((r) => [r.size, r.disabled]));
-    expect(reasons).toEqual({ 16: "held", 32: "rounds", 64: null, 128: "plan", 256: "plan" });
+    expect(reasons).toEqual({ 16: "held", 32: "rounds", 64: null, 128: "plan" });
   });
 
   it("change mode never lists the paid size, and lists the others as a difference to pay or to get back", () => {
-    const paid = { size: 64 as OnlineSize, camerasPaid: false };
+    const paid = { size: 64 as OnlineSize, camerasPaid: false, creditsPer16: OLD_RATE };
     const rows = receiptSizeRows({ mode: "change", ...FACTS, paid });
-    expect(rows.map((r) => r.size)).toEqual([16, 32, 128, 256]);
-    expect(rows.map((r) => r.diff)).toEqual([16, 32, 128, 256].map((s) => packagePrice(s as OnlineSize, false) - packagePrice(64, false)));
-    expect(rows.map((r) => r.diff)).toEqual([-3, -2, 4, 12]);
+    expect(rows.map((r) => r.size)).toEqual([16, 32, 128]);
+    expect(rows.map((r) => r.diff)).toEqual([16, 32, 128].map((s) => packagePrice(s as OnlineSize, false, OLD_RATE) - packagePrice(64, false, OLD_RATE)));
+    expect(rows.map((r) => r.diff)).toEqual([-3, -2, 4]);
   });
 
   it("every size is priced at EXACTLY the receipt's camera answer, against what the package holds (P19 as amended by Task 15)", () => {
     let checked = 0;
     for (const camerasPaid of [false, true]) {
       for (const cameras of [false, true]) {
-        const rows = receiptSizeRows({ mode: "change", ...FACTS, cameras, paid: { size: 32, camerasPaid } });
+        const rows = receiptSizeRows({ mode: "change", ...FACTS, cameras, paid: { size: 32, camerasPaid, creditsPer16: OLD_RATE } });
         for (const r of rows) {
-          expect(r.price, `${r.size} ${camerasPaid}/${cameras}`).toBe(packagePrice(r.size, cameras));
-          expect(r.diff, `${r.size} ${camerasPaid}/${cameras}`).toBe(packagePrice(r.size, cameras) - packagePrice(32, camerasPaid));
+          expect(r.price, `${r.size} ${camerasPaid}/${cameras}`).toBe(packagePrice(r.size, cameras, OLD_RATE));
+          expect(r.diff, `${r.size} ${camerasPaid}/${cameras}`).toBe(packagePrice(r.size, cameras, OLD_RATE) - packagePrice(32, camerasPaid, OLD_RATE));
           checked += 1;
         }
       }
     }
     expect(checked).toBe(4 * (ONLINE_SIZES.length - 1));
     // a paid camera with the answer No: a size up costs less than with Yes - the camera price comes back with the move (it was never kept)
-    const no = receiptSizeRows({ mode: "change", ...FACTS, reference: 32, cameras: false, paid: { size: 32, camerasPaid: true } });
-    expect(no.map((r) => r.size), "the paid size is not listed").toEqual([16, 64, 128, 256]);
-    expect(no.find((r) => r.size === 64)!.diff).toBe(packagePrice(64, false) - packagePrice(32, true));
-    expect(no.find((r) => r.size === 64)!.diff).toBeLessThan(packagePrice(64, true) - packagePrice(32, true));
+    const no = receiptSizeRows({ mode: "change", ...FACTS, reference: 32, cameras: false, paid: { size: 32, camerasPaid: true, creditsPer16: OLD_RATE } });
+    expect(no.map((r) => r.size), "the paid size is not listed").toEqual([16, 64, 128]);
+    expect(no.find((r) => r.size === 64)!.diff).toBe(packagePrice(64, false, OLD_RATE) - packagePrice(32, true, OLD_RATE));
+    expect(no.find((r) => r.size === 64)!.diff).toBeLessThan(packagePrice(64, true, OLD_RATE) - packagePrice(32, true, OLD_RATE));
   });
 });
 
@@ -388,5 +389,53 @@ describe("paymentNoticeOf: never a word of money unless the payment was applied"
     expect(moved).toEqual({ kind: "moved", size: 32, capacityLoweredTo: 32 });
     expect("credits" in moved!).toBe(false);
     expect(paymentNoticeOf(opened({ applied: true, credits: 0, size: 16, capacityLoweredTo: null }))).toEqual({ kind: "moved", size: 16, capacityLoweredTo: null });
+  });
+});
+
+// The rate (owner ruling 2026-12-13): a package keeps the credits per 16 players it was bought at. A size it does not already hold is priced at the
+// catalogue's rate, so beside a package bought at 1 the list shows its own value at 1 and every other size at 2. Typed from the ruling's table
+// (16 -> 1, 32 -> 2, 64 -> 4, 128 -> 8 credits per unit of rate; cameras double), never from `packagePrice`.
+describe("the rate on the receipt: a package bought at the old rate beside the catalogue's", () => {
+  const FACTS = { reference: 32 as OnlineSize, planCap: null, held: 0, rounds: 0, cameras: false, creditsPer16: CATALOGUE_RATE };
+
+  it("a quote is priced at the catalogue's rate, owed in full on an unpaid row, and the schema reads it", () => {
+    const q = quoteOf({ size: 64, cameras: true, monthly: 100, rate: CATALOGUE_RATE });
+    expect([q.price, q.owed, q.creditsPer16]).toEqual([16, 16, 2]);
+    expect(quoteFromWire(JSON.parse(JSON.stringify(q)))).toEqual(q);
+  });
+
+  it("the paid package's own size and camera answer is valued at its own rate; every other size is a change priced at the catalogue's", () => {
+    // 32 without cameras bought at 1 = 2 credits. The camera answer Yes at 32: 4 + 4 = 8 at rate 2, less the 2 held = 6 owed.
+    const paid = { size: 32 as OnlineSize, camerasPaid: false, creditsPer16: OLD_RATE };
+    const keep = quoteOf({ size: 32, rate: CATALOGUE_RATE, paid });
+    expect([keep.price, keep.owed, keep.creditsPer16], "the same size and answer: its own value, nothing owed").toEqual([2, 0, 1]);
+    const camera = quoteOf({ size: 32, cameras: true, rate: CATALOGUE_RATE, paid, monthly: 100 });
+    expect([camera.price, camera.owed, camera.creditsPer16], "the camera: re-priced at the catalogue rate").toEqual([8, 6, 2]);
+    const up = quoteOf({ size: 64, rate: CATALOGUE_RATE, paid, monthly: 100 });
+    expect([up.price, up.owed]).toEqual([8, 6]);
+    const down = quoteOf({ size: 16, rate: CATALOGUE_RATE, paid, backMonthly: 0 });
+    expect([down.price, down.owed], "down to 16 at the catalogue rate (2) from 32 held at 1 (2): nothing is refunded that was not paid").toEqual([2, 0]);
+    expect(confirmOf(down)).toEqual({ kind: "change" });
+  });
+
+  it("the list: the sizes at the catalogue's rate, differences against the package's own value", () => {
+    const paid = { size: 32 as OnlineSize, camerasPaid: false, creditsPer16: OLD_RATE };
+    const rows = receiptSizeRows({ mode: "change", ...FACTS, paid });
+    expect(rows.map((r) => r.size), "the paid size is not listed").toEqual([16, 64, 128]);
+    expect(rows.map((r) => r.price)).toEqual([2, 8, 16]);
+    expect(rows.map((r) => r.diff), "against the 2 the package holds").toEqual([0, 6, 14]);
+  });
+
+  it("a package bought while 256 was on sale (at the old rate): never listed, kept; the sizes on sale are all changes down", () => {
+    const paid = { size: 256 as OnlineSize, camerasPaid: false, creditsPer16: OLD_RATE };
+    const rows = receiptSizeRows({ mode: "change", ...FACTS, reference: 256, paid });
+    expect(rows.map((r) => r.size)).toEqual([16, 32, 64, 128]);
+    expect(rows.map((r) => r.price)).toEqual([2, 4, 8, 16]);
+    expect(rows.map((r) => r.diff), "against the 16 the 256 package holds").toEqual([-14, -12, -8, 0]);
+    expect(quoteFromWire(JSON.parse(JSON.stringify(quoteOf({ size: 256, rate: CATALOGUE_RATE, paid }))))?.size, "a 256 quote is read, not dropped").toBe(256);
+  });
+
+  it("an empty list is a failure: the sizes on sale are all there (anti-vacuity)", () => {
+    expect(receiptSizeRows({ mode: "pay", ...FACTS, paid: null }).map((r) => r.price)).toEqual([2, 4, 8, 16]);
   });
 });

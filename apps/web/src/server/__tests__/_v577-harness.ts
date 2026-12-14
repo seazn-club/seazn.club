@@ -86,14 +86,54 @@ export interface V577Scratch extends MigrationScratch {
   applyV577(): Promise<string[]>;
 }
 
+/** The failure a migration meets when a catalogue lookup over EVERY schema (`pg_get_constraintdef(oid)` across `pg_constraint`, as V209
+ *  and others do) reaches a relation another session has just dropped: Postgres says XX000 "could not open relation with OID <n>". The
+ *  scratch schemas of the suites that use this harness are such relations, and so are the schemas other suites create and drop in the
+ *  same database, so two suites running side by side can collide. It is nothing about the migration. */
+export const DROPPED_UNDER_US = /could not open relation with OID \d+/;
+
+/** How many runs one migrate gets when it keeps meeting a concurrent drop. The collision is a window of milliseconds in one lookup, so a
+ *  run that meets it twice running is already rare; six is a bound, not an expectation. */
+const MIGRATE_ATTEMPTS = 6;
+
+/** A pause that grows with the attempt it follows and is spread by chance, so two suites that collided do not collide again in step. */
+const migrateDelayMs = (after: number): number => 500 * after + Math.floor(Math.random() * 1000);
+
+/**
+ * Run `attempt` again when, and only when, it failed on `DROPPED_UNDER_US` - at most `attempts` runs in all - and say so each time. Every
+ * other failure is thrown at once, and a collision that never clears is thrown (its last failure) after the bound. Safe for Flyway: the
+ * script that met the collision is rolled back as a whole, and the next `migrate` continues from the last version that applied.
+ */
+export async function retryOnConcurrentDrop<T>(
+  attempt: () => Promise<T>,
+  opts: { attempts?: number; delayMs?: (after: number) => number; log?: (line: string) => void } = {},
+): Promise<T> {
+  const attempts = opts.attempts ?? MIGRATE_ATTEMPTS;
+  const delayMs = opts.delayMs ?? migrateDelayMs;
+  const log = opts.log ?? ((line: string) => console.warn(line));
+  for (let n = 1; ; n++) {
+    try {
+      return await attempt();
+    } catch (err) {
+      const e = err as { message?: string; stdout?: string; stderr?: string };
+      const text = `${e.message ?? ""}\n${e.stdout ?? ""}\n${e.stderr ?? ""}`;
+      if (n >= attempts || !DROPPED_UNDER_US.test(text)) throw err;
+      log(`[migration harness] a migration met a relation dropped by a concurrent suite (XX000); running it again, ${n}/${attempts} done`);
+      await new Promise<void>((resolve) => setTimeout(resolve, delayMs(n)));
+    }
+  }
+}
+
 async function flyway(schema: string, target: number): Promise<string> {
   const url = process.env.DATABASE_URL;
   if (!url) throw new Error("the V577 harness needs DATABASE_URL");
-  const { stdout, stderr } = await run("bash", [join(REPO, "scripts/flyway.sh"), "migrate", `-target=${target}`], {
-    cwd: REPO,
-    env: { ...process.env, DATABASE_URL: url, DB_SCHEMA: schema },
-    maxBuffer: 64 * 1024 * 1024,
-  });
+  const { stdout, stderr } = await retryOnConcurrentDrop(() =>
+    run("bash", [join(REPO, "scripts/flyway.sh"), "migrate", `-target=${target}`], {
+      cwd: REPO,
+      env: { ...process.env, DATABASE_URL: url, DB_SCHEMA: schema },
+      maxBuffer: 64 * 1024 * 1024,
+    }),
+  );
   return `${stdout}\n${stderr}`;
 }
 

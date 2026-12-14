@@ -21,8 +21,12 @@ const section = (): string => {
 };
 
 const CAP = 50; // any figure whose 80% is a whole number, so both sides of the boundary are plain counts
+// Pro's own figure (`proFigure`, D8b): a stand-in above the limit, as the model's own suite does - the near line is what Pro raises the
+// limit TO, so a figure at or below the limit would be no line at all. Worked from the rule "the lower of Pro's figure and the format's
+// maximum" (the format here has none), not read back from the code under test.
+const PRO = CAP * 2;
 const base = (held: number): PlanCapNoticeInput => ({
-  planCap: CAP, capOwner: "plan", formatMax: null, doorCap: CAP, onlineBinder: null, size: null, promotionOk: true, startField: held, started: false,
+  planCap: CAP, capOwner: "plan", formatMax: null, proFigure: PRO, doorCap: CAP, onlineBinder: null, size: null, promotionOk: true, startField: held, started: false,
   held, waiting: 0, paid: 0, feeMinor: null, takesCard: false, feeLocked: false, fromBps: null, toBps: null, currency: "usd",
 });
 
@@ -30,7 +34,7 @@ describe("registration/waitlist.md: where your plan's limit shows", () => {
   it("'four fifths' is where the near line begins: 40 of 50 is near, 39 is not", () => {
     expect(section()).toContain("From four fifths of the limit");
     expect(CAP % 5, "premise: four fifths of the limit is a whole number of places (40 of 50)").toBe(0);
-    expect(planCapNotice(base(40)).limit.kind).toBe("near");
+    expect(planCapNotice(base(40)).limit, "the near line says what Pro raises the limit to").toMatchObject({ kind: "near", held: 40, cap: CAP, max: PRO });
     expect(planCapNotice(base(39)).limit.kind).toBe("none");
   });
 

@@ -167,7 +167,7 @@ async function shot(target: Page | Locator, name: string): Promise<void> {
 interface Fx { id: string; no: number; home: string; away: string }
 interface Rig {
   orgId: string; divPath: string; competitionId: string; fixtures: Fx[]; origin: string;
-  court2Id: string; court2Name: string;
+  court1Id: string; court1Name: string; court2Id: string; court2Name: string;
 }
 
 /** A fresh Pro org signed in as its owner, one generic league of six STARTED (a device link scores a started division), two courts. */
@@ -224,14 +224,15 @@ async function seedRig(page: Page): Promise<Rig> {
     if (picked.length === 3) break;
   }
   expect(picked.length, "premise: a six-side league has three matches no two of which share a side").toBe(3);
-  const court2 = courts[1]!;
+  const [court1, court2] = [courts[0]!, courts[1]!];
   await withDb(async (sql) => {
     for (const [i, f] of picked.entries()) {
       await sql`update fixtures set court_id = ${court2.id}, scheduled_at = ${within(5 + i * 5)} where id = ${f.id}`;
     }
   });
   return {
-    orgId, competitionId: comp.data.id, fixtures: [...picked], origin: new URL(page.url()).origin, court2Id: court2.id, court2Name: court2.name,
+    orgId, competitionId: comp.data.id, fixtures: [...picked], origin: new URL(page.url()).origin,
+    court1Id: court1.id, court1Name: court1.name, court2Id: court2.id, court2Name: court2.name,
     divPath: `/o/${orgSlug}/c/${comp.data.slug}/d/${div.data.slug}`,
   };
 }
@@ -283,13 +284,15 @@ async function connectChannel(page: Page, title: string): Promise<string> {
 
 // --- the desk's calls --------------------------------------------------------------------------------------------------------------
 
-async function linkCourt(page: Page, rig: Rig, targetId: string): Promise<{ id: string; qr: CaptureQrV2 }> {
+async function linkCourt(
+  page: Page, rig: Rig, targetId: string, court: { id: string; name: string } = { id: rig.court2Id, name: rig.court2Name },
+): Promise<{ id: string; qr: CaptureQrV2 }> {
   const res = await apiJson<{ id: string; qr: CaptureQrV2 | null; court_name: string }>(page.request, `/api/v1/competitions/${rig.competitionId}/court-streams`, "POST", {
-    court_id: rig.court2Id, target_id: targetId,
+    court_id: court.id, target_id: targetId,
   });
   expect(res.status, `the desk links the court: ${JSON.stringify(res.error)}`).toBe(201);
   expect(res.data!.qr, "the court's QR comes with the link").not.toBeNull();
-  expect(res.data!.court_name, "the link names the court").toBe(rig.court2Name);
+  expect(res.data!.court_name, "the link names the court").toBe(court.name);
   return { id: res.data!.id, qr: res.data!.qr! };
 }
 async function putCourtSwitch(page: Page, f: Fx, on: boolean): Promise<void> {
@@ -459,7 +462,7 @@ test("court stream: link Court 2, claim it, A then B then C — A starts, B star
   await putCourtSwitch(page, A, true);
   await putCourtSwitch(page, B, true);
   const readA = await readPhone(page, A);
-  expect(readA.court, "A's read names the court whose phone streams it and the channel it streams to (final review I-1)").toEqual({ name: rig.court2Name, targetLabel: channelTitle });
+  expect(readA.court, "A's read names the court whose phone streams it and the channel it streams to (final review I-1)").toEqual({ name: rig.court2Name, targetLabel: channelTitle, targetKind: "youtube" });
   expect(readA.phone, "…and the court's phone is A's phone").toMatchObject({ present: true, mode: "automatic" });
   expect(readA.code, "…and A has no code of its own").toBeNull();
   expect((await readPhone(page, C)).court, "C's switch was never touched: its read is today's").toBeNull();
@@ -565,4 +568,90 @@ test("court stream: link Court 2, claim it, A then B then C — A starts, B star
 
   // 8 — the money: exactly two credits, one per streamed match's video, none for C.
   expect((await consumeRows(rig.orgId)).map((r) => r.session_id), "org_stream_credits: exactly two consume rows, A's session and B's").toEqual([sessionA.id, sessionB.id]);
+});
+
+// ===========================================================================
+// Courts streaming at once (plan limits PR 4, D2): a Community organisation streams one court at a time
+// ===========================================================================
+// Two courts, each linked to its own channel and claimed by its own phone. Court 2's phone (Automatic) starts A when A kicks off; while A
+// holds the court, the desk's Go live for D on Court 1 (its phone in Operator, present) is refused with the plan's sentence — the limit
+// named, in its plural — and starts nothing. The figure is READ from `plan_entitlements` (the design's 1), never typed into the copy.
+// The plan moves to Community before any start, so the server's first read of the limit is Community's (entitlements cache per key).
+const COURT_HOLDING = ["requested", "provisioning", "warming", "live"];
+
+async function planLimit(planKey: string, featureKey: string): Promise<number> {
+  const [row] = await withDb((sql) => sql<{ n: number | null }[]>`
+    select int_value as n from plan_entitlements where plan_key = ${planKey} and feature_key = ${featureKey}`);
+  expect(row?.n, `premise: plan_entitlements declares ${planKey} ${featureKey}`).toEqual(expect.any(Number));
+  return row!.n!;
+}
+
+test("courts at once: on Community, with Court 2 streaming A, the desk's Go live for D on Court 1 is refused with the plan's sentence and starts nothing", async ({
+  page,
+}) => {
+  test.setTimeout(Math.max(
+    300_000,
+    POOL_SLOT_WAIT_MS + SEED_MS + 6 * NAV_MS + INGEST_SEEN_MS + 6 * POLL_WAIT_MS + 60_000,
+  ));
+  await page.setViewportSize({ width: 1280, height: 900 });
+  const rig = await seedRig(page);
+  const limit = await planLimit("community", "streaming.courts_at_once.max");
+  expect(limit, "premise: the design's Community figure — one court at a time").toBe(1);
+  await setRigPlan(rig.orgId, "community");
+  const [A, , D] = rig.fixtures as [Fx, Fx, Fx];
+  // D plays on Court 1; A stays on Court 2.
+  await withDb((sql) => sql`update fixtures set court_id = ${rig.court1Id} where id = ${D.id}`);
+  const court2Channel = await connectChannel(page, `Court 2 channel ${TAG}`);
+  const court1Channel = await connectChannel(page, `Court 1 channel ${TAG}`);
+  await storeCameraOnly(page.request, [A.id, D.id]);
+
+  // Both courts linked, each claimed by its own phone: Court 2's in Automatic, Court 1's in Operator (it starts only on the desk's Go live).
+  const link2 = await linkCourt(page, rig, court2Channel);
+  const link1 = await linkCourt(page, rig, court1Channel, { id: rig.court1Id, name: rig.court1Name });
+  const phone2 = await fakeCapturePhone(page, await newPhoneRequest(rig.origin), {
+    qrText: captureQrV2Text(link2.qr), captureMode: "automatic", appVersion: COURT_PHONE_BUILD,
+  });
+  expect((await phone2.claim("new")).status, "Court 2's phone claims it").toBe(200);
+  phone2.silence();
+  const phone1 = await fakeCapturePhone(page, await newPhoneRequest(rig.origin), {
+    qrText: captureQrV2Text(link1.qr), captureMode: "operator", appVersion: COURT_PHONE_BUILD,
+  });
+  expect((await phone1.claim("new")).status, "Court 1's phone claims it").toBe(200);
+  phone1.keepAlive("idle");
+  await putCourtSwitch(page, A, true);
+  await putCourtSwitch(page, D, true);
+
+  // A kicks off on Court 2: the phone's next beat starts it, and it holds the court.
+  const linkA = await mintDeviceLink(page, rig, A);
+  await takeStreamSlot(POOL_HOLD);
+  await deviceLinkEvent(linkA, A, "core.start", {});
+  await phone2.beat();
+  const sessionA = await newestSession(rig.orgId, A.id, BEAT_MS + POLL_WAIT_MS);
+  expect(sessionA, "A streams on Court 2's link").toMatchObject({ fixture_id: A.id, start_cause: "automatic", court_link_id: link2.id });
+  phone2.keepAlive("publishing");
+  await untilDbState(sessionA.id, COURT_HOLDING, POLL_WAIT_MS, "A holds Court 2");
+
+  // The desk opens D (Court 1) and presses Go live: refused, the plan's sentence naming the limit, nothing started.
+  const body = await openPhoneTab(page, rig, D);
+  await expect(body.getByTestId("stream-court-line"), "D's panel names Court 1's phone").toHaveText(
+    en("stream.courtStreamed", { court: rig.court1Name }), { timeout: NAV_MS },
+  );
+  const goLive = body.getByTestId("stream-go-live");
+  await expect(goLive, "Go live starts on Court 1's phone").toBeEnabled({ timeout: NAV_MS });
+  const answered = page.waitForResponse((r) => r.request().method() === "POST" && new RegExp(`/api/v1/fixtures/${D.id}/stream-sessions$`).test(r.url()));
+  await goLive.click();
+  const refusal = await answered;
+  expect(refusal.status(), "the start is refused as a plan limit").toBe(402);
+  expect(await refusal.json(), "…courts_at_once, carrying the limit").toMatchObject({ error: { code: "courts_at_once", limit } });
+  const sentence = body.getByTestId("stream-create-error");
+  await expect(sentence).toHaveText(en(limit === 1 ? "stream.error.courts_at_once.one" : "stream.error.courts_at_once.other", { count: String(limit) }));
+  await expectNoHorizontalScroll(page);
+  await shot(page.getByTestId("stream-panel"), "d2-panel-courts-at-once-1280");
+  await page.setViewportSize({ width: 320, height: 640 });
+  await expect(sentence).toBeVisible();
+  await expectNoHorizontalScroll(page);
+  await shot(page.getByTestId("stream-panel"), "d2-panel-courts-at-once-320");
+  await page.setViewportSize({ width: 1280, height: 900 });
+  expect((await sessionsOf(rig.orgId)).map((s) => s.fixture_id), "D has no session: only A's").toEqual([A.id]);
+  expect((await sessionRow(sessionA.id)).state, "…and A still streams").not.toMatch(/^(ending|completed|failed)$/);
 });

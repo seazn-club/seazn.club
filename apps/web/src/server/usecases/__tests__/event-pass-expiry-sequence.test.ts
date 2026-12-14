@@ -22,7 +22,8 @@
 // One sport (generic) and ladders on purpose: every gate here reads the plan, the division's status and the stage kind, never the sport (the same
 // reason all-stages-free.test.ts gives), and a ladder is the format whose Start, late add and completion need no fixtures to be played first.
 //
-// Not here: the own-channel go-live that costs one credit is PR 4 (D1), and has no placeholder in this file.
+// Not here: what a go-live costs on a passed competition (the organiser's own channel free, Seazn-hosted and composed one credit) is
+// stream-credit-charge.test.ts's, with its sequences.
 // Real Postgres required; skipped without DATABASE_URL. Seeds are run-unique.
 import { afterAll, describe, expect, it, vi } from "vitest";
 import { sql } from "@/lib/db";

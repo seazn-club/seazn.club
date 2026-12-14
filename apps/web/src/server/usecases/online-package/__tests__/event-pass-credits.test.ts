@@ -14,7 +14,7 @@ import { forgetOnlineChessFlagCache } from "@/server/usecases/external-play/onli
 import { onlinePackageQuote, packageRefundPreview, payOnlinePackage } from "@/server/usecases/online-package";
 import { refundForPackage } from "@/server/usecases/online-package/ledger";
 import { revokePassForReversedPayment } from "@/lib/billing";
-import { buy, expectBooks, gcPrice, liveOf, ocCompetition, ocDivision, ocOrg, packageById, packageLedger, pay, refusal, spendTheMonth } from "./_oc-rig";
+import { buy, expectBooks, gcPriceOld as gcPrice, liveOf, ocCompetition, ocDivision, liftEntrantLimit, ocOrgAtOldRate as ocOrg, packageById, packageLedger, pay, refusal, spendTheMonth } from "./_oc-rig";
 
 const HAS_DB = !!process.env.DATABASE_URL;
 const ALWAYS = process.env.ONLINE_CHESS_ALWAYS;
@@ -34,6 +34,7 @@ afterAll(() => {
 /** An organisation with `monthly` of this month's credits left, a live pass that ends `passEnds`, and `pack` bought credits. */
 async function rig(a: { monthly: number; pack: number; passEnds: Date | Promise<Date> }) {
   const o = await ocOrg("pro");
+  await liftEntrantLimit(o.orgId); // Pro's own 64 and the pass's 128 are below the 128 these cases buy: the plan's limit is not what they are about
   const compId = await ocCompetition(o);
   await spendTheMonth(o.orgId, a.monthly);
   if (a.pack > 0) await buy(o.orgId, a.pack);
@@ -48,9 +49,9 @@ async function rig(a: { monthly: number; pack: number; passEnds: Date | Promise<
 describe.skipIf(!HAS_DB)("paying for a package", () => {
   it("takes the month's credits, then the pass's, then the bought ones, when the pass ends after the month", async () => {
     const r = await rig({ monthly: 1, pack: 6, passEnds: afterMonthEnd() });
-    const quote = await onlinePackageQuote(r.o.auth, r.divisionId, 256);
-    expect(quote).toMatchObject({ owed: gcPrice(256), balance: 1 + 10 + 6, take: { monthly: 1, pass: 10, pack: 5 }, shortBy: null });
-    await pay(r.o, r.divisionId, 256);
+    const quote = await onlinePackageQuote(r.o.auth, r.divisionId, 128, true);
+    expect(quote).toMatchObject({ owed: gcPrice(128, true), balance: 1 + 10 + 6, take: { monthly: 1, pass: 10, pack: 5 }, shortBy: null });
+    await pay(r.o, r.divisionId, 128, true);
     const p = await liveOf(r.divisionId);
     expect(await packageLedger(p.id)).toEqual([
       { reason: "consume", bucket: "monthly", delta: -1 }, { reason: "consume", bucket: "pack", delta: -5 }, { reason: "consume", bucket: "pass", delta: -10 },
@@ -62,7 +63,7 @@ describe.skipIf(!HAS_DB)("paying for a package", () => {
   it("takes the pass's credits first when the pass ends before the month", async () => {
     const r = await rig({ monthly: 3, pack: 6, passEnds: beforeMonthEnd() });
     expect((await onlinePackageQuote(r.o.auth, r.divisionId, 64)).take).toEqual({ monthly: 0, pass: 4, pack: 0 });
-    await pay(r.o, r.divisionId, 64);
+    await pay(r.o, r.divisionId, 64, false);
     expect(await held("seazn", r.orgId)).toEqual({ monthly: 3, [key(r.compId)]: 6, pack: 6 });
   });
 
@@ -77,7 +78,7 @@ describe.skipIf(!HAS_DB)("paying for a package", () => {
 describe.skipIf(!HAS_DB)("a smaller size returns the credits that keep longest", () => {
   it("never more than came from a pass, and never as another kind of pass credit", async () => {
     const r = await rig({ monthly: 0, pack: 0, passEnds: afterMonthEnd() });
-    await pay(r.o, r.divisionId, 64); // 4, all from the live pass
+    await pay(r.o, r.divisionId, 64, false); // 4, all from the live pass
     const p = await liveOf(r.divisionId);
     const before = await seaznRows(r.orgId);
     const giveBack = (pass: number, passEnded: number) =>
@@ -91,20 +92,20 @@ describe.skipIf(!HAS_DB)("a smaller size returns the credits that keep longest",
 
   it("the bought ones, then the pass's while it ends after the month, then the month's", async () => {
     const r = await rig({ monthly: 1, pack: 6, passEnds: afterMonthEnd() });
-    await pay(r.o, r.divisionId, 256);
-    const shown = await onlinePackageQuote(r.o.auth, r.divisionId, 64);
+    await pay(r.o, r.divisionId, 128, true);
+    const shown = await onlinePackageQuote(r.o.auth, r.divisionId, 64, false);
     expect(shown.back).toEqual({ pack: 5, pass: 7, monthly: 0, passEnded: 0, forfeited: 0 });
-    await pay(r.o, r.divisionId, 64);
+    await pay(r.o, r.divisionId, 64, false);
     expect(await held("seazn", r.orgId)).toEqual({ [key(r.compId)]: 7, pack: 6 });
-    expect((await onlinePackageQuote(r.o.auth, r.divisionId, 16)).back).toEqual({ pack: 0, pass: 3, monthly: 0, passEnded: 0, forfeited: 0 });
+    expect((await onlinePackageQuote(r.o.auth, r.divisionId, 16, false)).back).toEqual({ pack: 0, pass: 3, monthly: 0, passEnded: 0, forfeited: 0 });
     await expectBooks((await liveOf(r.divisionId)).id, "moved down");
   });
 
   it("the bought ones, then the month's while the pass ends before it, then the pass's", async () => {
     const r = await rig({ monthly: 5, pack: 6, passEnds: beforeMonthEnd() });
-    await pay(r.o, r.divisionId, 256); // 10 pass, 5 monthly, 1 pack
-    expect((await onlinePackageQuote(r.o.auth, r.divisionId, 128)).back).toEqual({ pack: 1, monthly: 5, pass: 2, passEnded: 0, forfeited: 0 });
-    await pay(r.o, r.divisionId, 128);
+    await pay(r.o, r.divisionId, 128, true); // 10 pass, 5 monthly, 1 pack
+    expect((await onlinePackageQuote(r.o.auth, r.divisionId, 128, false)).back).toEqual({ pack: 1, monthly: 5, pass: 2, passEnded: 0, forfeited: 0 });
+    await pay(r.o, r.divisionId, 128, false);
     expect(await held("seazn", r.orgId)).toEqual({ monthly: 5, [key(r.compId)]: 2, pack: 6 });
   });
 
@@ -113,9 +114,9 @@ describe.skipIf(!HAS_DB)("a smaller size returns the credits that keep longest",
     const later = await ocCompetition(r.o);
     await buyPass(r.orgId, later);
     await passStopsAt(later, await afterMonthEnd());
-    await pay(r.o, r.divisionId, 256); // 10 of the first pass, 6 of the later
+    await pay(r.o, r.divisionId, 128, true); // 10 of the first pass, 6 of the later
     expect(await held("seazn", r.orgId)).toEqual({ [key(later)]: 4 });
-    await pay(r.o, r.divisionId, 128); // 8 back: 6 to the later pass, 2 to the first
+    await pay(r.o, r.divisionId, 128, false); // 8 back: 6 to the later pass, 2 to the first
     expect(await held("seazn", r.orgId)).toEqual({ [key(later)]: 10, [key(r.compId)]: 2 });
   });
 });
@@ -123,14 +124,14 @@ describe.skipIf(!HAS_DB)("a smaller size returns the credits that keep longest",
 describe.skipIf(!HAS_DB)("a package whose pass has ended since", () => {
   it("a smaller size: the receipt says what does not come back, and the ledger shows those credits returned and expired", async () => {
     const r = await rig({ monthly: 0, pack: 0, passEnds: afterMonthEnd() });
-    await pay(r.o, r.divisionId, 128);
+    await pay(r.o, r.divisionId, 128, false);
     const p = await liveOf(r.divisionId);
     await passStopsAt(r.compId, hoursAgo(1));
-    const shown = await onlinePackageQuote(r.o.auth, r.divisionId, 64);
+    const shown = await onlinePackageQuote(r.o.auth, r.divisionId, 64, false);
     expect(shown).toMatchObject({ owed: -4, back: { pack: 0, pass: 0, monthly: 0, passEnded: 4, forfeited: 4 } });
     expect(await refusal(payOnlinePackage(r.o.auth, r.divisionId, { size: 64, expectedOwed: -4, expectedForfeited: 0 })), "a receipt that promised them back is stale")
       .toMatchObject({ status: 409 });
-    await pay(r.o, r.divisionId, 64);
+    await pay(r.o, r.divisionId, 64, false);
     const rows = await sql<{ reason: string; delta: number; named: boolean; pass_competition_id: string }[]>`
       select reason, delta, online_package_id is not null as named, pass_competition_id from org_stream_credits
        where org_id = ${r.orgId} and reason in ('refund', 'expire') order by created_at, delta desc`;
@@ -145,7 +146,7 @@ describe.skipIf(!HAS_DB)("a package whose pass has ended since", () => {
 
   it("deleting the division: the danger zone and the delete agree that only the bought credits come back", async () => {
     const r = await rig({ monthly: 0, pack: 6, passEnds: afterMonthEnd() });
-    await pay(r.o, r.divisionId, 256);
+    await pay(r.o, r.divisionId, 128, true);
     const p = await liveOf(r.divisionId);
     await passStopsAt(r.compId, hoursAgo(1));
     expect(await packageRefundPreview(r.orgId, r.divisionId)).toEqual({ back: 6, forfeited: 10 });
@@ -159,7 +160,7 @@ describe.skipIf(!HAS_DB)("a package whose pass has ended since", () => {
 
   it("deleting the division while the pass is live gives everything back to where it came from", async () => {
     const r = await rig({ monthly: 1, pack: 6, passEnds: afterMonthEnd() });
-    await pay(r.o, r.divisionId, 256);
+    await pay(r.o, r.divisionId, 128, true);
     expect(await packageRefundPreview(r.orgId, r.divisionId)).toEqual({ back: 16, forfeited: 0 });
     await deleteDivision(r.o.auth, r.divisionId);
     expect(await held("seazn", r.orgId)).toEqual({ monthly: 1, [key(r.compId)]: 10, pack: 6 });
@@ -167,21 +168,21 @@ describe.skipIf(!HAS_DB)("a package whose pass has ended since", () => {
 
   it("a credit of a refunded pass does not go into the pass that was bought after it", async () => {
     const r = await rig({ monthly: 0, pack: 0, passEnds: afterMonthEnd() });
-    await pay(r.o, r.divisionId, 64);
+    await pay(r.o, r.divisionId, 64, false);
     await revokePassForReversedPayment(r.intent);
     await buyPass(r.orgId, r.compId);
-    expect((await onlinePackageQuote(r.o.auth, r.divisionId, 16)).back).toMatchObject({ pass: 0, passEnded: 3, forfeited: 3 });
-    await pay(r.o, r.divisionId, 16);
+    expect((await onlinePackageQuote(r.o.auth, r.divisionId, 16, false)).back).toMatchObject({ pass: 0, passEnded: 3, forfeited: 3 });
+    await pay(r.o, r.divisionId, 16, false);
     expect(await held("seazn", r.orgId), "the new pass keeps exactly its own").toEqual({ [key(r.compId)]: 10 });
   });
 
   it("credits a move down gave up once are not given up again", async () => {
     const r = await rig({ monthly: 0, pack: 6, passEnds: afterMonthEnd() });
-    await pay(r.o, r.divisionId, 256); // 10 pass, 6 pack
+    await pay(r.o, r.divisionId, 128, true); // 10 pass, 6 pack
     await passStopsAt(r.compId, hoursAgo(1));
-    await pay(r.o, r.divisionId, 64); // 12 back: 6 pack, 6 of the pass that do not come back
+    await pay(r.o, r.divisionId, 64, false); // 12 back: 6 pack, 6 of the pass that do not come back
     expect(await packageRefundPreview(r.orgId, r.divisionId)).toEqual({ back: 0, forfeited: 4 });
-    await pay(r.o, r.divisionId, 16);
+    await pay(r.o, r.divisionId, 16, false);
     expect((await seaznRows(r.orgId)).filter((x) => x.reason === "expire").reduce((n, x) => n + x.delta, 0), "6, then 3").toBe(-9);
     expect(await held("seazn", r.orgId)).toEqual({ pack: 6 });
     await expectBooks((await liveOf(r.divisionId)).id, "twice");

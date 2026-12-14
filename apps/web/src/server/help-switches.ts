@@ -2,7 +2,7 @@
 // plan cell is on, and how long one Seazn credit's match may run. A figure or a switch is never typed into a help page; the page
 // names it and this module prints it, so a price change, a sale switch or a plan flag moves the page with it.
 //
-//   {{price:<SellableId>}}               every currency of that sellable, "$11.99 / €9.99 / £8.99 / ₹499", from its own catalogue:
+//   {{price:<SellableId>}}               every currency of that sellable, one formatted amount per currency (dollars, euros, pounds, rupees), from its own catalogue:
 //                                          event_pass        stripePlans.passes (the rung the one switch sells)
 //                                          stream_pack_<n>   STREAM_CREDIT_PACKS
 //                                          credits_<n>       stripePlans.packs (AI credit packs)

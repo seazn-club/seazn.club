@@ -7,9 +7,9 @@
 import { randomBytes, randomUUID } from "node:crypto";
 import { boardgame } from "@seazn/engine/sports/boardgame";
 import { sql } from "@/lib/db";
-import { sizeFor, type OnlineSize } from "@/lib/online-chess-package";
+import { sizeFor, type OnlineSaleSize } from "@/lib/online-chess-package";
 import { setOrgPlan } from "@/lib/__tests__/_billing-group";
-import { invalidateOrgEntitlements } from "@/lib/entitlements";
+import { getLimit, invalidateOrgEntitlements } from "@/lib/entitlements";
 import type { AuthCtx } from "@/server/api-v1/auth";
 import type { CameraPolicy } from "@/lib/camera-policy";
 import { createCompetition } from "../competitions";
@@ -20,8 +20,9 @@ import { startDivision } from "../schedule";
 import { createStagesOnLegacyOnline } from "./_legacy-online-stage";
 import { PLAY_SCOPES, upsertLichessLink } from "../external-accounts";
 import { lockDivisionForCap } from "@/server/external-play/online-entrant-cap";
-import { livePackage, payOnlinePackageInTx, quoteLocked, readPackageFacts, writeOnlineSize } from "../online-package";
+import { livePackage, payOnlinePackageInTx, quoteLocked, readOnlineRate, readPackageFacts, writeOnlineSize } from "../online-package";
 import { creditBreakdown, lockOrg, streamMonthlyRate } from "../stream-credits";
+import { pinCatalogueRate } from "./_catalogue-rate";
 
 // A linked seed now seals a REAL token (T2), so `upsertLichessLink` needs
 // LICHESS_TOKEN_KEK in the process. Set here, once, rather than in each of the
@@ -59,6 +60,20 @@ export async function seedOwner(): Promise<AuthCtx> {
   return { orgId, via: "session", userId, role: "owner", keyId: null } as AuthCtx;
 }
 
+/** The organisation has no divisions-per-competition limit (a staff override with no figure). A registry sweep makes one division of
+ *  every sport beside the chess division in ONE competition, and a Pro organisation's figure (owner decision 2026-12-13) is below the
+ *  number of sports the registry holds, so the sweep would be refused by the plan, not by the rule it exists to prove. The limit is
+ *  not what those sweeps are about (the plan suites own its refusal). Answers once the limit reads as none for this competition,
+ *  so a rig that stopped lifting is a failure here, not a refusal ten divisions in. */
+export async function liftDivisionLimit(orgId: string, competitionId: string): Promise<void> {
+  await sql`
+    insert into org_entitlement_overrides (org_id, feature_key, int_value, reason)
+    values (${orgId}, 'divisions.per_competition.max', null, 'test - no divisions-per-competition limit')`;
+  await invalidateOrgEntitlements(orgId);
+  const limit = await getLimit(orgId, "divisions.per_competition.max", competitionId);
+  if (limit !== null) throw new Error(`liftDivisionLimit: the organisation still has a divisions-per-competition limit (${limit})`);
+}
+
 export type SeedPlayer = { personId: string; userId: string; lichessId: string };
 
 /** Online Chess credits Task 9 (spec 2026-11-23-online-chess-credits-design.md §7.6): the first round of an online division opens only
@@ -80,6 +95,9 @@ export async function paySeededPackage(owner: AuthCtx, divisionId: string): Prom
   if (!owner.userId) throw new Error("paySeededPackage: the owner has no user to name as the payer");
   const userId = owner.userId;
   const rate = await streamMonthlyRate(owner.orgId);
+  // The catalogue's credits per 16 players, read before the transaction as the pay door does (a pooled read cannot run inside one).
+  const [{ competition_id: competitionId }] = await sql<{ competition_id: string }[]>`select competition_id from divisions where id = ${divisionId}`;
+  const creditsPer16 = await readOnlineRate(owner.orgId, competitionId);
   await sql.begin(async (tx) => {
     await lockDivisionForCap(tx, divisionId);
     // Priced as if the division's policy said "camera on" (`cameras: true`): the camera price without the answer's write (see above).
@@ -90,7 +108,7 @@ export async function paySeededPackage(owner: AuthCtx, divisionId: string): Prom
       await writeOnlineSize(tx, { orgId: owner.orgId, divisionId, divisionName: d!.name, size: sizeFor(facts.held)! });
       row = (await livePackage(tx, divisionId))!;
     }
-    const quote = await quoteLocked(tx, { orgId: owner.orgId, divisionId, size: row.size, rate }, facts);
+    const quote = await quoteLocked(tx, { orgId: owner.orgId, divisionId, size: row.size, rate, creditsPer16 }, facts);
     if (quote.shortBy !== null) {
       await lockOrg(tx, owner.orgId);
       const { total } = await creditBreakdown(tx, owner.orgId);
@@ -99,7 +117,7 @@ export async function paySeededPackage(owner: AuthCtx, divisionId: string): Prom
         values (${owner.orgId}, ${quote.shortBy}, 'grant', 'pack', ${total + quote.shortBy}, 'test seed: an online division paid for')`;
     }
     await payOnlinePackageInTx(
-      tx, { orgId: owner.orgId, divisionId, userId, size: row.size, expectedOwed: quote.owed }, facts, { rate },
+      tx, { orgId: owner.orgId, divisionId, userId, size: row.size, expectedOwed: quote.owed }, facts, { rate, creditsPer16 },
     );
   });
 }
@@ -550,13 +568,17 @@ export async function seedOnlineSwiss(opts: {
    *  generator leaves before Start (check-in capacity R3: the pre-mint job serves that paired board). */
   divisionStarted?: boolean;
   /** Online Chess credits: the package size chosen at creation (the create door's default, P14, when omitted). */
-  onlineSize?: OnlineSize;
+  onlineSize?: OnlineSaleSize;
   /** Online Chess credits: the division's package, PAID by default (`paySeededPackage`). */
   onlinePackage?: SeedPackage;
+  /** Online Chess credits: pin the org's catalogue rate (`pinCatalogueRate`) before anything is paid, for a suite that types its figures at
+   *  the table of a package bought before the rate was stored. Absent: the plan's own rate. */
+  catalogueRate?: number;
 }): Promise<SeedOnlineSwissResult> {
   const owner = await seedOwner();
   const ownerUserId = owner.userId;
   if (!ownerUserId) throw new Error("seedOwner returned a session with no userId");
+  if (opts.catalogueRate !== undefined) await pinCatalogueRate(owner.orgId, opts.catalogueRate);
   const competition = await createCompetition(owner, {
     name: "T19 Swiss",
     visibility: "public",

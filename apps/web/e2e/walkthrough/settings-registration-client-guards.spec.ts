@@ -110,7 +110,7 @@ const SAVE_HOLD_MS = 1_500;
 
 let org: SeededOrg;
 let comp: SeededCompetition;
-/** The finite `entrants.per_division.max` this file's org is held to (an override at the community plan's live figure; Pro itself is unlimited). */
+/** The finite `entrants.per_division.max` this file's org is held to (a staff override at the community plan's live figure, which is lower than Pro's own). */
 let entrantLimit: number;
 
 test.beforeAll(async ({ browser }) => {
@@ -133,9 +133,9 @@ test.beforeAll(async ({ browser }) => {
     // the fabricated account id it writes is never dialled.
     await setOrgConnectSql(org.orgId, true);
 
-    // Case #23 needs a FINITE `entrants.per_division.max` to exceed. Pro's is NULL (unlimited) since the plan-limits re-cut, so the plan
-    // itself no longer gives it one: cap THIS org through the override door at the figure the matrix gives the community plan, read
-    // live so a repricing moves the test with it instead of leaving it asserting yesterday's number (AGENTS.md failure class 19).
+    // Case #23 needs a limit LOW enough for the capacity it sends to exceed it. Pro's own figure (64, owner decision 2026-12-13) sits above that
+    // capacity, so cap THIS org through the override door at the figure the matrix gives the community plan (a staff override wins over the plan),
+    // read live so a repricing moves the test with it instead of leaving it asserting yesterday's number (AGENTS.md failure class 19).
     // The PUT's own limit check resolves the same row an override feeds, so the refusal still comes from the server's real guard.
     const cap = await planCapSql("entrants.per_division.max", "community");
     expect(

@@ -5,6 +5,8 @@
 //   read.ts    + derivedCameras (P9) and countedRounds (P15): what a division's stages say about its price
 //   ledger.ts  planDebit / debitForPackage, returnableFor / planReturn / refundForPackage, OnlineChessNoCreditsError —
 //              the package's consume and refund rows on org_stream_credits, monthly first and P21's return order
+//   rate.ts    readOnlineRate / OnlinePriceUnreadError — the catalogue's credits per 16 players (read before a transaction; null when unreadable),
+//              and the typed 500 a quote that must price at an unreadable one raises
 //   format.ts  assertOnlineFormat / assertRoundsFit / assertDivisionRoundsFit / divisionsNeedingCameraUpgrade / assertCamerasPaidFor —
 //              the format, rounds and camera gates, asked before round 1 (the refusals' builders live here too)
 //   quote.ts   quoteLocked / onlinePackageQuote / readPackageFacts — what a size costs, what is owed or returned, and whether it
@@ -28,6 +30,7 @@
 export * from "./types";
 export * from "./ledger";
 export * from "./read";
+export * from "./rate";
 export * from "./quote";
 export * from "./format";
 export * from "./pay";

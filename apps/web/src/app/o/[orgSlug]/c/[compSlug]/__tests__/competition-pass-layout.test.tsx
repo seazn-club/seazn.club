@@ -38,6 +38,18 @@ vi.mock("@/lib/auth", async (importOriginal) => ({
   getOrgRole: async () => (viewer.member ? "owner" : null),
 }));
 
+// The plan table the layout reads for a held pass (`loadPricingMatrix`, to judge whether the pass is bigger than Pro): a switch to make that
+// read fail, and nothing else in the module replaced. Off by default, so every other case reads the real table.
+const matrixFault = vi.hoisted(() => ({ fail: false as boolean }));
+vi.mock("@/lib/pricing-matrix-server", async (importOriginal) => {
+  const real = await importOriginal<typeof import("@/lib/pricing-matrix-server")>();
+  return {
+    ...real,
+    loadPricingMatrix: (...args: Parameters<typeof real.loadPricingMatrix>) =>
+      matrixFault.fail ? Promise.reject(new Error("the plan table could not be read")) : real.loadPricingMatrix(...args),
+  };
+});
+
 import { sql } from "@/lib/db";
 import { PASS_ENDING_SOON_DAYS, PASS_SAFETY_STOP_DAYS, PASS_WINDOW_DAYS } from "@/lib/event-pass-window";
 import { passLineText } from "@/lib/event-pass-dates";
@@ -61,6 +73,7 @@ import {
   usePassLockReason,
   usePassRung,
   usePassSellableRungs,
+  useLimitStep,
 } from "@/components/competition-pass-provider";
 import CompetitionLayout from "../layout";
 
@@ -70,7 +83,7 @@ const uniq = () => randomUUID().slice(0, 8);
 function Probe() {
   return (
     <span id="p">
-      {`pass:${usePassActive()} state:${usePassGateState()} rung:${usePassRung()} currency:${usePassCurrency()} reason:${usePassLockReason()} sellable:${usePassSellableRungs().join("+") || "none"}`}
+      {`pass:${usePassActive()} state:${usePassGateState()} rung:${usePassRung()} currency:${usePassCurrency()} reason:${usePassLockReason()} sellable:${usePassSellableRungs().join("+") || "none"} step:${useLimitStep()}`}
     </span>
   );
 }
@@ -282,6 +295,99 @@ describe.skipIf(!HAS_DB)("competition layout provides Event Pass state", () => {
     // nothing — the same "no subscription" state, now that org points at sub.
     await sql`update organizations set subscription_id = null where id = ${rig.orgId}`;
     expect(await renderLayout(rig.orgSlug, rig.compSlug)).toContain("state:none");
+  });
+
+  // Plan limits PR 4, D8 fix 1 (review I1): the step a plain-text refusal at a limit the pass lifts points at, through the REAL layout.
+  // Pro holds 64 and the pass 128, so Pro's next step is the pass, never "raise your plan"; a pass held, or a plan nothing beats, is a
+  // conversation. The expected steps are the owner's rule, written here, not read back from the hook.
+  it("tells Community to raise the plan, Pro to buy the pass, and a held pass or Enterprise to talk to us", async () => {
+    const setPlan = (rig: Rig, plan: string) =>
+      sql`update subscriptions set plan_key = ${plan}, status = 'active' where id = (select subscription_id from organizations where id = ${rig.orgId})`;
+    const cases: [string, string, boolean, string][] = [
+      ["community", "community", false, "upgrade"],
+      ["pro", "pro", false, "pass"],
+      ["enterprise", "enterprise", false, "contact"],
+      ["community holding the pass", "community", true, "contact"],
+      ["pro holding the pass", "pro", true, "contact"],
+    ];
+    expect((await rungsBeating("pro")).length, "premise: a rung beats Pro, so Pro is sellable a pass").toBeGreaterThan(0);
+    // Premise, from the plan table itself: the pass holds more than Pro on both limits, which is what makes a held pass the end of the road.
+    const cells = await sql<{ plan_key: string; feature_key: string; int_value: number | null }[]>`
+      select plan_key, feature_key, int_value from plan_entitlements
+      where plan_key in ('pro', 'event_pass') and feature_key in ('divisions.per_competition.max', 'entrants.per_division.max')`;
+    expect(cells.length, "premise: both plans state both limits").toBe(4);
+    for (const feature of ["divisions.per_competition.max", "entrants.per_division.max"]) {
+      const at = (plan: string) => cells.find((c) => c.plan_key === plan && c.feature_key === feature)!.int_value!;
+      expect(at("event_pass"), `premise: the pass holds more than Pro on ${feature}`).toBeGreaterThan(at("pro"));
+    }
+    const seen: string[] = [];
+    for (const [name, plan, holdsPass, want] of cases) {
+      const rig = await seed();
+      await setPlan(rig, plan);
+      if (holdsPass) await sql`insert into competition_passes (competition_id, org_id) values (${rig.compId}, ${rig.orgId})`;
+      const html = await renderLayout(rig.orgSlug, rig.compSlug);
+      expect(html, name).toContain(`step:${want}`);
+      seen.push(want);
+    }
+    expect(new Set(seen), "anti-vacuity: all three steps were reached").toEqual(new Set(["upgrade", "pass", "contact"]));
+  });
+
+  // Plan limits PR 4, D8b (the D8 re-review's M-c). Whether a held pass is bigger than Pro is read from the plan table, only for a competition
+  // that holds one. A table that cannot be read must fail CLOSED: the reader is sent to us, never to "Go Pro" - a held pass may well hold
+  // more than Pro, and saying Pro is the step up from it is the one thing the answer may not do on a guess.
+  it("fails CLOSED to 'contact' when the plan table cannot be read for a held pass, and only then", async () => {
+    const stepOf = async (plan: string, holdsPass: boolean, fault: boolean): Promise<string> => {
+      const rig = await seed();
+      await sql`update subscriptions set plan_key = ${plan}, status = 'active' where id = (select subscription_id from organizations where id = ${rig.orgId})`;
+      if (holdsPass) await sql`insert into competition_passes (competition_id, org_id) values (${rig.compId}, ${rig.orgId})`;
+      matrixFault.fail = fault;
+      try {
+        const html = await renderLayout(rig.orgSlug, rig.compSlug);
+        return /step:([a-z]+)/.exec(html)![1]!;
+      } finally {
+        matrixFault.fail = false;
+      }
+    };
+    // The decision: a Community organisation holding a pass whose size cannot be read is told to talk to us, not to raise its plan.
+    expect(await stepOf("community", true, true), "community, pass held, table unreadable").toBe("contact");
+    // The controls, in both directions, so the answer is the fault's and not a layout that now says contact to everyone: the same org with a
+    // readable table (the pass IS bigger than Pro, so contact as well - the real read), and the organisations that never read the table.
+    expect(await stepOf("community", true, false), "community, pass held, table readable").toBe("contact");
+    expect(await stepOf("community", false, true), "community, no pass: the table is not read, so the plan stays the step").toBe("upgrade");
+    expect(await stepOf("pro", false, true), "pro, no pass: the table is not read, so the pass stays the step").toBe("pass");
+    expect(await stepOf("pro", true, true), "pro, pass held, table unreadable").toBe("contact");
+  });
+
+  // The Pro organisation with NO pass to sell, through the real layout: a finished competition never sells one, so Pro's own step (the pass)
+  // is gone with nothing beating it, and the answer is a conversation. The layout reads such an organisation as `paid_plan`; the gate and the
+  // plain-text refusal agree on it only because it does (see upgrade-gate-limit-step-agreement.test.tsx).
+  it("tells a Pro organisation with no pass to sell to talk to us, and never leaves a paid plan reading 'none' with an empty ladder", async () => {
+    const premise = await rungsBeating("pro");
+    expect(premise.length, "premise: a pass IS on sale to Pro on a live competition, so the closed row below differs from it").toBeGreaterThan(0);
+    const grid: { plan: string; status: string; holdsPass: boolean }[] = [];
+    for (const plan of ["community", "pro", "enterprise"]) for (const status of ["live", "completed"]) for (const holdsPass of [false, true]) grid.push({ plan, status, holdsPass });
+    let paidChecked = 0;
+    for (const { plan, status, holdsPass } of grid) {
+      const rig = await seed();
+      await sql`update subscriptions set plan_key = ${plan}, status = 'active' where id = (select subscription_id from organizations where id = ${rig.orgId})`;
+      await sql`update competitions set status = ${status} where id = ${rig.compId}`;
+      if (holdsPass) await sql`insert into competition_passes (competition_id, org_id) values (${rig.compId}, ${rig.orgId})`;
+      const html = await renderLayout(rig.orgSlug, rig.compSlug);
+      const label = `${plan}, ${status}${holdsPass ? ", pass held" : ""}`;
+      if (plan === "pro" && !holdsPass && status === "completed") {
+        expect(html, label).toContain("state:paid_plan");
+        expect(html, label).toContain("sellable:none");
+        expect(html, label).toContain("step:contact");
+      }
+      if (plan === "pro" && !holdsPass && status === "live") expect(html, label).toContain("step:pass");
+      if (plan !== "community") {
+        // A paid organisation never reads `none` beside an empty ladder: either something is on offer to it, or the plan covers it.
+        const none = html.includes("state:none");
+        expect(!none || sellableOf(html).length > 0, `${label}: state:none needs a rung on offer`).toBe(true);
+        paidChecked++;
+      }
+    }
+    expect(paidChecked, "anti-vacuity: the paid half of the grid").toBe(grid.filter((g) => g.plan !== "community").length);
   });
 
   it("prefers the plan over a pass the org bought before upgrading", async () => {

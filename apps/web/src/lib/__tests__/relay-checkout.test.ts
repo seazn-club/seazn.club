@@ -11,6 +11,7 @@ import {
 } from "../stream-credit-packs";
 import { messages, type MessageKey } from "@/lib/messages";
 import { SUPPORTED_CURRENCIES, formatMinor } from "@/lib/currency";
+import { OWNER_PACK_PRICES, type OwnerPackSize } from "./_owner-prices";
 
 const stripeMock = vi.hoisted(() => ({
   pricesList: vi.fn(),
@@ -55,10 +56,11 @@ import {
 
 describe("STREAM_CREDIT_PACKS", () => {
   it("is the three packs the design names, one popular, lookup keys unique", () => {
-    expect(STREAM_CREDIT_PACKS.map((p) => [p.size, p.credits, p.gbpPence])).toEqual([
-      [1, 1, 300],
-      [5, 5, 1200],
-      [20, 20, 4000],
+    // The sizes and credits only: what a pack costs is pinned once, by the rulebook (stream-pack-prices-final.test.ts).
+    expect(STREAM_CREDIT_PACKS.map((p) => [p.size, p.credits])).toEqual([
+      [1, 1],
+      [5, 5],
+      [20, 20],
     ]);
     expect(STREAM_CREDIT_PACKS.filter((p) => p.popular).map((p) => p.size)).toEqual([5]);
     expect(new Set(STREAM_CREDIT_PACKS.map((p) => p.lookupKey)).size).toBe(3);
@@ -87,17 +89,22 @@ describe("STREAM_CREDIT_PACKS", () => {
     expect(labelKeys).toHaveLength(3);
     for (const k of labelKeys) expect(messages[k]?.length).toBeGreaterThan(0);
   });
-  it("formats the pack prices and their per-match line (owner 2026-11-16)", () => {
+  it("formats the pack prices and their per-match line, from the owner's amounts (the per-match line is the nearest minor unit)", () => {
+    // Expected strings are built from the owner's literals (_owner-prices.ts) and the nearest-minor-unit rule, never from
+    // streamPackAmountMinor / streamPackPerMatchMinor, which are what this checks.
+    const want = (["gbp"] as const).flatMap((c) =>
+      STREAM_CREDIT_PACKS.map((p) => {
+        const total = OWNER_PACK_PRICES[p.size as OwnerPackSize][c];
+        return [formatMinor(total, c, "en"), formatMinor(Math.round(total / p.credits), c, "en")];
+      }),
+    );
+    expect(want.length, "one line per pack").toBe(STREAM_CREDIT_PACKS.length);
     expect(
       STREAM_CREDIT_PACKS.map((p) => [
         formatMinor(streamPackAmountMinor(p, "gbp")!, "gbp", "en"),
         formatMinor(streamPackPerMatchMinor(p, "gbp")!, "gbp", "en"),
       ]),
-    ).toEqual([
-      ["£3", "£3"],
-      ["£12", "£2.40"],
-      ["£40", "£2"],
-    ]);
+    ).toEqual(want);
   });
 
   // P1 (Task 14 fix round 2): the tiles quoted GBP while the checkout charged the buyer's preferredCurrency — capture
@@ -107,8 +114,8 @@ describe("STREAM_CREDIT_PACKS", () => {
   // prices as literals (§8b sandbox £6 / £25 / £80), and every other currency derived from THOSE literals and the
   // declared FX table — never from either function.
   it("P1 (m10): the tile and the Stripe price both charge the owner's literals, in every currency the platform sells in", () => {
-    // The owner's prices, typed from the ruling of 2026-11-16 (each currency set by hand, none converted).
-    const OWNER_MINOR: Readonly<Record<number, Readonly<Record<string, number>>>> = { 1: { gbp: 300, eur: 350, usd: 399, inr: 19900 }, 5: { gbp: 1200, eur: 1400, usd: 1500, inr: 79900 }, 20: { gbp: 4000, eur: 4500, usd: 4900, inr: 249900 } };
+    // The owner's prices (2026-12-06, each currency set by hand, none converted): the one typed table, _owner-prices.ts.
+    const OWNER_MINOR: Readonly<Record<number, Readonly<Record<string, number>>>> = OWNER_PACK_PRICES;
     expect(STREAM_CREDIT_PACKS.map((p) => p.size).sort((x, y) => x - y), "one owner price per pack").toEqual(Object.keys(OWNER_MINOR).map(Number).sort((x, y) => x - y));
     const others = SUPPORTED_CURRENCIES.filter((c) => c !== "gbp");
     expect([...STREAM_PACK_OPTION_CURRENCIES].sort(), "an amount for every other platform currency, and no stray one").toEqual([...others].sort());
@@ -144,8 +151,8 @@ describe("STREAM_CREDIT_PACKS", () => {
   });
 
   it("P1: one amount a REAL checkout charged, and no amount at all for a currency the price has no option for", () => {
-    // The owner's 5-pack price in dollars (2026-11-16): $15.00. Typed here, not derived from the code.
-    expect(streamPackAmountMinor(streamPack(5)!, "usd")).toBe(1500);
+    // The owner's 5-pack price in dollars, from the owner's literals, not derived from the code.
+    expect(streamPackAmountMinor(streamPack(5)!, "usd")).toBe(OWNER_PACK_PRICES[5].usd);
     // Per match is the NEAREST minor unit. Every sandbox price divides exactly, so a synthetic price is the only way to
     // witness it: £25.03 over 5 is 500.6p → 501p (a floor would say 500p).
     expect(streamPackPerMatchMinor({ ...streamPack(5)!, gbpPence: 2503 }, "gbp")).toBe(501);

@@ -8,7 +8,7 @@ import { resolveHelpTokens, resolveOnlineTokens } from "@/server/help-tokens";
 
 /** Synchronous: plan tokens resolve only when the loaded matrix is passed, otherwise they stay as written. */
 export function helpPlainText(markdown: string, matrix?: MatrixData): string {
-  return resolveOnlineTokens(matrix ? resolveHelpTokens(markdown, matrix) : resolveHelpSwitches(markdown, undefined))
+  return resolveOnlineTokens(matrix ? resolveHelpTokens(markdown, matrix) : resolveHelpSwitches(markdown, undefined), matrix)
     .replace(/```[\s\S]*?```/g, " ")
     .replace(/!\[[^\]]*\]\([^)]*\)/g, " ")
     .replace(/\[([^\]]*)\]\([^)]*\)/g, "$1")

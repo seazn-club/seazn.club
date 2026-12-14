@@ -126,6 +126,7 @@ export async function planCapNoticesFor(args: {
         planCap,
         capOwner,
         formatMax,
+        proFigure: limit.proFigure,
         doorCap: effectiveEntrantCap(d.online, planCap, size),
         onlineBinder: capBinder(d.online, planCap, size),
         size,

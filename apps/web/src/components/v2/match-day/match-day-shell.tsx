@@ -35,6 +35,7 @@ import { useSearchParams } from "next/navigation";
 import Link from "@/components/ui/console-link";
 import { fmtPublicDate } from "@/lib/format";
 import type { Currency } from "@/lib/currency";
+import type { StreamCostTable } from "@/server/relay/domain/stream-cost";
 import type { Dict, Locale } from "@/lib/i18n-constants";
 import { t } from "@/lib/i18n-runtime";
 import { routes } from "@/lib/routes";
@@ -98,6 +99,8 @@ export interface MatchDayShellProps {
   orgId?: string;
   /** The currency the organisation is charged in, for the credits chooser inside Online Chess's pay-and-open receipt; absent, it links to the credits page. */
   currency?: Currency;
+  /** PR 4 D3 (m9): what a stream to each kind of destination costs here - the court sheet's cost lines. Absent: none are drawn. */
+  streamCosts?: StreamCostTable;
   locale: Locale;
   /** The competition's live divisions, for the filter chips. */
   divisions: { id: string; name: string }[];
@@ -136,6 +139,7 @@ export function MatchDayShell({
   compSlug,
   orgId,
   currency,
+  streamCosts,
   locale,
   divisions,
   initial,
@@ -283,7 +287,7 @@ export function MatchDayShell({
   /** A phone shows one court (a match, a round, a board) full-screen only while what it opened is still there. */
   const phoneCourt = phoneOpen && (focused !== null || focusedMatch !== null || focusedRound !== null || focusedBoard !== null);
   const noun = sharedNoun(courts.length > 0 ? courts : allCourts);
-  const ctx: MatchDayCtx = { competitionId, orgSlug, compSlug, locale, tz: view.tz, dict, scoreDict, viewerPlan, readOnly, frozen: frozenNow, orgId, currency, viewNow: view.now, onTailEnd: refreshOnTailEnd };
+  const ctx: MatchDayCtx = { competitionId, orgSlug, compSlug, locale, tz: view.tz, dict, scoreDict, viewerPlan, readOnly, frozen: frozenNow, orgId, currency, streamCosts, viewNow: view.now, onTailEnd: refreshOnTailEnd };
   const words = levelWords(scoreDict);
   /** The round or board in focus, for the list's highlight (`aria-current`). */
   const selectedOnline: OnlineOpened | null =

@@ -14,7 +14,7 @@ import {
   type ExtraOrgRepriceFailedAlertEmail,
   connectBankAlertEmail,
 } from "@/lib/email";
-import type { PlatformDisputeKind } from "@/lib/email-templates";
+import type { AiCreditsTaken, PlatformDisputeKind } from "@/lib/email-templates";
 import { queueStaffAlert } from "@/server/usecases/staff-alert";
 
 /**
@@ -155,12 +155,18 @@ export async function alertStreamClawback(a: StreamClawbackAlert): Promise<strin
  *  actorless limitation sponsors.ts documents. Never throws: the flag /
  *  downgrade / revoke is the source of truth and must not be undone by an
  *  alerting hiccup (the queue logs and reports its own failure). */
+export async function notifyStaffDispute(kind: Exclude<PlatformDisputeKind, "ai_credits">, orgId: string, dispute: Stripe.Dispute, phase: "created" | "closed"): Promise<void>;
+/** An AI credit pack's alert says what was taken from the wallet, so it cannot be asked for without it. */
+export async function notifyStaffDispute(kind: "ai_credits", orgId: string, dispute: Stripe.Dispute, phase: "created" | "closed", credits: AiCreditsTaken): Promise<void>;
 export async function notifyStaffDispute(
   kind: PlatformDisputeKind,
   orgId: string,
   dispute: Stripe.Dispute,
   phase: "created" | "closed",
+  credits?: AiCreditsTaken,
 ): Promise<void> {
+  // The overloads refuse this at compile time; an alert built without its figures would say "{taken}" to a human.
+  if (kind === "ai_credits" && !credits) throw new Error("notifyStaffDispute: an AI credit pack's alert needs the credits taken");
   const [org] = await sql<{ name: string }[]>`
     select name from organizations where id = ${orgId}`;
   const orgName = org?.name ?? "the organisation";
@@ -193,13 +199,13 @@ export async function notifyStaffDispute(
     render: () =>
       staffDisputeAlertEmail(
         {
-          kind,
           orgName,
           phase,
           status: dispute.status,
           amountCents: dispute.amount,
           currency: dispute.currency,
           disputeId: dispute.id,
+          ...(kind === "ai_credits" && credits ? { kind, credits } : { kind: kind as Exclude<PlatformDisputeKind, "ai_credits"> }),
         },
         "en",
       ),

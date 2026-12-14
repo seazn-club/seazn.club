@@ -399,6 +399,10 @@ export const StreamPhone = z
          *  result in every mode, so its replay is moved. The live line names the Seazn one in its own words, because the phone may
          *  not be automatic. Null when neither applies, or with no open session; a reader that finds it absent reads `result`. */
         stopRule: z.enum(["result", "seazn"]).nullable().optional(),
+        /** Plan limits PR 4, D2 fix 1 (I1): the organisation's courts-at-once limit for this match, read now (a downgrade since the
+         *  refusal reads the new figure), so the panel can say it. Present exactly when `refusal` is `courts_at_once`; absent
+         *  otherwise, never null. */
+        courtsLimit: z.number().int().min(0).optional(),
       })
       .strict()
       .nullable(),
@@ -414,8 +418,9 @@ export const StreamPhone = z
     /** Court stream (spec 2026-11-14 §5.2): the court whose phone streams this match — set exactly when the match's Stream switch
      *  is on, its court has a live link now and the match has no code of its own; null otherwise. The panel names the court
      *  instead of showing a code. The court's name and the label of the link's YouTube channel (the one Go live will stream to, whatever
-     *  the panel picked: final review I-1) — a label, never a link id, a target id, a code or a tok. */
-    court: z.object({ name: z.string(), targetLabel: z.string() }).strict().nullable(),
+     *  the panel picked: final review I-1) — a label, never a link id, a target id, a code or a tok. `targetKind` is that channel's platform
+     *  (PR 4 D3): what Go live there costs is read from the cost table by it, so a court's free own channel is not priced as a credit. */
+    court: z.object({ name: z.string(), targetLabel: z.string(), targetKind: StreamTargetKind }).strict().nullable(),
   })
   .strict();
 export type StreamPhone = z.infer<typeof StreamPhone>;

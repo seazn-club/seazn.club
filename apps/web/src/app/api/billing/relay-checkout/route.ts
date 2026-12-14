@@ -10,7 +10,7 @@ import { preferredCurrency } from "@/lib/currency-server";
 import { requireBillingOwner } from "@/server/usecases/billing-manage";
 import { routes } from "@/lib/routes";
 import { isEditorRole } from "@/lib/types";
-import { OnlineSizeS } from "@/server/api-v1/schemas/online-package";
+import { OnlineStoredSizeS } from "@/server/api-v1/schemas/online-package";
 import { onlineChessDisabled, onlineChessOffered } from "@/server/usecases/external-play/online-chess-flag";
 import { NextResponse } from "next/server";
 import { captureError } from "@/lib/sentry";
@@ -46,7 +46,7 @@ const pack = z.union([z.literal(1), z.literal(5), z.literal(20)]);
 const schema = z.union([
   z.object({ orgId: z.string().uuid(), fixtureId: z.string().uuid(), pack }).strict(),
   z.object({ orgId: z.string().uuid(), pack, returnTo: z.literal("settings") }).strict(),
-  z.object({ orgId: z.string().uuid(), pack, returnTo: z.literal("division"), divisionId: z.string().uuid(), size: OnlineSizeS.optional(), cameras: z.boolean().optional() }).strict(),
+  z.object({ orgId: z.string().uuid(), pack, returnTo: z.literal("division"), divisionId: z.string().uuid(), size: OnlineStoredSizeS.optional(), cameras: z.boolean().optional() }).strict(),
 ]);
 
 /** Why this org cannot buy a pack for PHONE STREAMING, or null when it can: the refusal the route answers with unless Online

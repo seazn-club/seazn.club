@@ -23,7 +23,7 @@ import { test, expect, type APIRequestContext, type Locator, type Page } from "@
 import AxeBuilder from "@axe-core/playwright";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
-import { TAG, activeOrg, apiJson, expectNoHorizontalScroll, withDb } from "./helpers";
+import { TAG, activeOrg, apiJson, expectNoHorizontalScroll, grantCompetitionPassSql, planCapSql, withDb } from "./helpers";
 import { waitForHydration } from "./directory-kit";
 
 const UI_EN = JSON.parse(
@@ -53,6 +53,18 @@ async function seed(
     visibility: "private",
   });
   if (comp.status >= 300) throw new Error(`seed: competition create ${comp.status}`);
+  // The shared org is Pro, whose divisions per competition (read live, never typed) a long list can pass. An Event Pass lifts THIS
+  // competition only, so nothing leaks to the org's other specs; the pass's own figure must cover the list, or the seed says so here
+  // rather than as a refusal ten divisions in.
+  const proDivisions = await planCapSql("divisions.per_competition.max", "pro");
+  if (proDivisions === undefined) throw new Error("seed: Pro has no row for divisions per competition");
+  if (proDivisions !== null && names.length > proDivisions) {
+    const passDivisions = await planCapSql("divisions.per_competition.max", "event_pass");
+    if (passDivisions !== null && !(typeof passDivisions === "number" && passDivisions >= names.length)) {
+      throw new Error(`seed: an Event Pass holds ${String(passDivisions)} divisions, not the ${names.length} this list needs`);
+    }
+    await grantCompetitionPassSql(org.id, comp.data!.id, "event_pass", request);
+  }
   const ids: string[] = [];
   for (const name of names) {
     const div = await apiJson<{ id: string }>(request, `/api/v1/competitions/${comp.data!.id}/divisions`, "POST", {

@@ -27,6 +27,7 @@ import { fixtureStreamTarget, ownCodeCompetes, requireSessionEditor } from "./st
 import { frozenCompetitionIds } from "./entitlement-freeze";
 import { autoStopOf } from "./stream-sessions";
 import { liveCourtLinkFor } from "./court-streams";
+import { courtsAtOnceHeld } from "./stream-sessions/courts";
 
 /** PR-1 carries one camera: the panel reads slot 0. */
 const SLOT = 0;
@@ -127,6 +128,8 @@ function autoOf(
   c: {
     phoneMode: PhoneMode | null; openSession: boolean; stopApplies: boolean | null; stopAfterSeconds: number | null;
     stopRule: AutoStopRule | null; competitionFrozen: boolean;
+    /** D2 fix 1 (I1): `courtsAtOnceHeld` for a stored `unavailable` — the limit while the organisation's courts are all streaming. */
+    courtsHeld: number | null;
   },
   now: Date,
 ): StreamPhone["auto"] {
@@ -143,15 +146,22 @@ function autoOf(
     anySessionHadIngest: st.any_ingest,
     autoStartAttemptedAt: null,
   }, now, tunable("AUTO_START_RETRY_SECONDS", AUTO_START_RETRY_SECONDS));
+  // PB2 re-review 1, m10: the freeze's 402 is stored as the closed vocabulary's `not_entitled`; while the competition IS
+  // frozen the read serves the freeze's own word (`AUTO_SERVED_REFUSALS`), so the strip does not say phone streaming is off.
+  // D2 fix 1 (I1): the courts limit is stored as `unavailable`; while the organisation's courts are all streaming the read serves
+  // `courts_at_once` with the limit, so the strip does not say the streaming service is down.
+  const served = refusal === null || !verdict.due ? null
+    : refusal === "not_entitled" && c.competitionFrozen ? "competition_frozen"
+    : refusal === "unavailable" && c.courtsHeld !== null ? "courts_at_once"
+    : refusal;
   return {
     enabled: st.auto_stream === true,
-    // PB2 re-review 1, m10: the freeze's 402 is stored as the closed vocabulary's `not_entitled`; while the competition IS
-    // frozen the read serves the freeze's own word (`AUTO_SERVED_REFUSALS`), so the strip does not say phone streaming is off.
-    refusal: refusal !== null && verdict.due ? (refusal === "not_entitled" && c.competitionFrozen ? "competition_frozen" : refusal) : null,
+    refusal: served,
     wontStart: autoWontStart(verdict.failed),
     stopApplies: c.stopApplies,
     stopAfterSeconds: c.stopAfterSeconds,
     stopRule: c.stopRule,
+    ...(served === "courts_at_once" ? { courtsLimit: c.courtsHeld! } : {}),
   };
 }
 
@@ -234,6 +244,9 @@ export async function streamPhone(auth: AuthCtx, fixtureId: string, deps: { now:
     ? (await sql<{ competes: boolean }[]>`select ${ownCodeCompetes(sql, sql`${fixtureId}::uuid`, now)} as competes`)[0]!.competes
     : false;
   const courtLink = fx.court_stream === true && !ownCodeHeld ? await liveCourtLinkFor(sql, { orgId: auth.orgId, courtId: fx.court_id, now }) : null;
+  // D2 fix 1 (I1): asked only when it could change the answer (a stored `unavailable`), outside any transaction, with the court link
+  // the start would move along left out, as the start leaves it out.
+  const courtsHeld = fx.auto_start_refusal === "unavailable" ? await courtsAtOnceHeld(auth.orgId, fx.competition_id, courtLink?.id ?? null) : null;
 
   // --- the phone ---
   const { row: p, held, legacy, openId } = await phoneOf(fixtureId, courtLink?.id ?? null);
@@ -312,8 +325,8 @@ export async function streamPhone(auth: AuthCtx, fixtureId: string, deps: { now:
 
   return {
     code, phone, destination, lastTakeover,
-    auto: autoOf(fx, { phoneMode, openSession: openId !== null, stopApplies, stopAfterSeconds, stopRule, competitionFrozen }, now),
+    auto: autoOf(fx, { phoneMode, openSession: openId !== null, stopApplies, stopAfterSeconds, stopRule, competitionFrozen, courtsHeld }, now),
     legacy, finished: fx.finished_at !== null, session: openId === null ? null : { id: openId },
-    court: courtLink ? { name: courtLink.courtName, targetLabel: courtLink.targetLabel } : null,
+    court: courtLink ? { name: courtLink.courtName, targetLabel: courtLink.targetLabel, targetKind: courtLink.targetKind } : null,
   };
 }

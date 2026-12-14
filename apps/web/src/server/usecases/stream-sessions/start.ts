@@ -24,6 +24,7 @@ import {
 import { isPresent } from "@/server/relay/domain/pairing";
 import { codeStatus } from "@/server/relay/domain/stream-code";
 import { reservationMinutes } from "@/server/relay/domain/credits";
+import { streamCost, streamPathOf } from "@/server/relay/domain/stream-cost";
 import { composedUnavailable } from "@/server/relay/drivers";
 import {
   lockStreamTarget,
@@ -35,7 +36,7 @@ import { abandonPrepared, attachPrepared, clearAutoBackoffAfterStart, prepareYou
 import { recordEvent, recordStorageSnapshot, type EventSource } from "@/server/relay/telemetry";
 import { log } from "@/server/logger";
 import { captureError } from "@/lib/sentry";
-import { creditBalance, ensureMonthlyStreamGrant, restartAllowance } from "../stream-credits";
+import { creditBalance, ensureMonthlyStreamGrant, restartAllowance, takeOrgLock } from "../stream-credits";
 import { DestinationNotAllowedError, seaznClosed } from "../stream-targets";
 import { clearLatchAfterStart, writeStreamSettings } from "../stream-codes";
 import { assertCompetitionNotFrozen } from "../entitlement-freeze";
@@ -47,6 +48,7 @@ import { storageUsageForColumns, storageHeadroomMinutes } from "./storage";
 import { targetHolderFor, tearDownPriorMachines, releasePriorOutputs, targetInUse } from "./holders";
 import { refuse, unreadableRefusal, refuseUnreadableTarget, pooledKeyRefusal, seaznUnavailable, seaznVideoUnconfigured, isSerializationFailure, refuseRaceLoss } from "./refusals";
 import { provisionSession } from "./provision";
+import { countCourtSessions, courtsAtOnceMax } from "./courts";
 import { endOtherCourtSessions } from "../court-stream-sessions";
 
 /** T11 (TEST-STRATEGY rule 4): the destination's source decides whether a broadcast was prepared, so a mismatch at the insert is
@@ -378,7 +380,7 @@ export async function startBroadcast(
     captureError(err, { orgId, route: "relay.session.monthly_grant" });
   }
 
-  const [overlay, relay, balance, restartWithinReuseWindow, relayOverride] = await Promise.all([
+  const [overlay, relay, balance, restartWithinReuseWindow, relayOverride, ownChannelFree, courtsMax, courtsEarly] = await Promise.all([
     hasFeature(orgId, "streaming.overlay", competitionId),
     hasFeature(orgId, "streaming.relay", competitionId),
     creditBalance(sql, orgId),
@@ -391,20 +393,39 @@ export async function startBroadcast(
     // plan grants the relay, so the FALSE branch (plan-granted) is the common one; stream-sessions.test.ts
     // drives it through createSession on an org with no override row.
     overrideRow(orgId, "streaming.relay"),
+    // PR 4 D1 (design 2026-12-06 §6): the organiser's own channel streams free while the competition holds a live Event Pass. Read
+    // with the competition, so the pass answers it (`hasFeature`'s pass arm).
+    hasFeature(orgId, "streaming.own_channel_free", competitionId),
+    // PR 4 D2 (design 2026-12-06 §6): the courts this organisation may stream at once (a live pass on this competition answers it),
+    // and an early count for the probes below. The count admission weighs is re-read under the organisation's lock.
+    courtsAtOnceMax(orgId, competitionId),
+    countCourtSessions(sql, orgId, opts.courtLinkId ?? null),
   ]);
+  // PR 4 D1: what this stream costs, decided ONCE, here, from the one table (domain/stream-cost.ts), and stored on the session
+  // below. The go-live charges what was stored and reads no pass, so a pass that ends in between changes nothing. A target this
+  // org cannot start on (another org's, an archived one) has no kind: it is priced as a paid stream, so `admit` weighs it in the
+  // order it always has and answers it 404 after the balance gate.
+  const creditCost = target.kind === null
+    ? 1
+    : streamCost(streamPathOf({ mode: body.mode, targetKind: target.kind }), { ownChannelFree }).credits;
   // W5 BEFORE the storage read (controller ruling, B4 fix round): a Go live with no phone to stream from asks Cloudflare
   // nothing. The probe is `admit` itself on everything it can weigh without storage, so the plan gates and
   // `active_session` (F-A5) still outrank W5 in admit's own order; only W5's answers are taken here — `phone_not_paired`
-  // and, since the owner's 2026-10-09 split, `phone_not_responding` — and every other refusal is left to the admission
-  // below, measurement included (ruling 13). Nothing was measured, so this refusal records no storage snapshot. The
+  // and, since the owner's 2026-10-09 split, `phone_not_responding` — and the courts limit (D2 fix 1, M1, below); every other
+  // refusal is left to the admission below, measurement included (ruling 13). Nothing was measured, so this refusal records no storage snapshot. The
   // destination doors above still answer first (§17.10).
   const early = admit({
-    overlay, relay, balance, restartWithinReuseWindow, targetBelongsToOrg: true, phone: opts.phone, mode: body.mode, composedUnavailable: composedRunnerDown,
+    overlay, relay, balance, restartWithinReuseWindow, creditCost, targetBelongsToOrg: true, phone: opts.phone, mode: body.mode, composedUnavailable: composedRunnerDown,
+    courts: { streaming: courtsEarly, max: courtsMax },
     // R2004: room for every recording THIS mode makes, so the probe can never refuse on storage (it has not read it).
     headroomMinutes: reservationMinutes(body.mode, MAX_DURATION_MINUTES), maxDurationMinutes: MAX_DURATION_MINUTES,
     activeSessionId: (await activeSessionIdFor(fixtureId)) ?? priorMachineSessionId,
   });
-  if (!early.ok && (early.refusal === "phone_not_paired" || early.refusal === "phone_not_responding")) refuse(early, 0);
+  // D2 fix 1 (M1): the courts limit is taken here too. Left to the admission, a start this count refused had no broadcast prepared
+  // (the probe below fails), and a court freed before the transaction's count (the storage read sits between them) admitted it onto
+  // an API-backed destination with none: a PreparedMismatchError, a 500. It outranks nothing: `admit` answered it in its own order,
+  // with everything above the courts passed, and the transaction's count, under the organisation's lock, stays the authority on a pass.
+  if (!early.ok && (early.refusal === "phone_not_paired" || early.refusal === "phone_not_responding" || early.refusal === "courts_at_once")) refuse(early, 0);
   // M1 (B2 review): a saved key that will not open is refused BEFORE the storage read below — the first provider call a
   // create makes for itself — so an unreadable Go live asks Cloudflare nothing at all. A PROBE only: it answers solely for
   // this org's ACTIVE row (an archived or foreign id falls through to `admit`'s 404, never an oracle), only when `admit`
@@ -413,7 +434,8 @@ export async function startBroadcast(
   // Task 11: the Seazn destination has no saved key to probe and no YouTube connection to prepare a broadcast on (G1), so it
   // skips the probe and with it the prepare below (`probed` false ⇒ `prepared` null). `admit` still weighs it in the admission.
   const probed = !seazn && await refuseUnreadableTarget(orgId, fixtureId, body.targetId, (activeSessionId) => admit({
-    overlay, relay, balance, restartWithinReuseWindow, targetBelongsToOrg: true, phone: opts.phone, mode: body.mode, composedUnavailable: composedRunnerDown,
+    overlay, relay, balance, restartWithinReuseWindow, creditCost, targetBelongsToOrg: true, phone: opts.phone, mode: body.mode, composedUnavailable: composedRunnerDown,
+    courts: { streaming: courtsEarly, max: courtsMax },
     headroomMinutes: reservationMinutes(body.mode, MAX_DURATION_MINUTES), maxDurationMinutes: MAX_DURATION_MINUTES,   // storage not weighed yet: it cannot refuse here (R2004: in either mode)
     activeSessionId: activeSessionId ?? priorMachineSessionId,
   }).ok);
@@ -441,7 +463,17 @@ export async function startBroadcast(
   // session has no compositor to delay, so it keeps the column's 0.
   const sessionDelayMs = body.mode === "composed" ? overlayDelayDefaultMs(opts.courtLinkId !== undefined) : 0;
 
+  // D2 fix 1 (M2): a refused admission's storage measurement, written AFTER the transaction rolls back, on the pool. Written inside
+  // it on the pool, it took a second connection while this one held the organisation's lock (lib/db.ts's starvation pattern: prod
+  // `max: 5`). After the rollback it still outlives the refusal (ruling 13), and nothing else in the transaction uses the pool.
+  let refusedSnapshot: Parameters<typeof recordStorageSnapshot>[1] | null = null;
   const sessionId = await (sql.begin(async (tx) => {
+    // PR 4 D2 — LOCK ORDER (the rule of stream-credits.ts and apply.ts: the organisation's lock FIRST, then any row): every start of
+    // this organisation queues here, so the courts it streams are counted by one start at a time and two starts can never both take
+    // the last free court. Taken before the target row and the court's settings row below, never after one of them. `takeOrgLock`,
+    // not `lockOrg`: admission writes no money, so it needs only its place in the order, not the ledger's pass expiry.
+    await takeOrgLock(tx, orgId);
+    const courtsStreaming = await countCourtSessions(tx, orgId, opts.courtLinkId ?? null);
     // Spec §5.2: the target ROW LOCK, taken inside the admission transaction and BEFORE admit reads it — Replace key and
     // Remove take the same lock, so a Remove cannot interleave with this Go live. An archived target is absent here
     // (`archived_at is null`), so `admit` answers the existing 404 target_not_found shape.
@@ -468,11 +500,12 @@ export async function startBroadcast(
     const snapshot = { source: "admission" as const, usedMinutes: usage.totalStorageMinutes, limitMinutes: usage.totalStorageMinutesLimit,
       reservedMinutes: usage.totalStorageMinutesLimit - usage.totalStorageMinutes - headroom, headroomMinutes: headroom, takenAt: deps.now() };
     const verdict = admit({
-      overlay, relay, balance, restartWithinReuseWindow, targetBelongsToOrg, headroomMinutes: headroom, phone: opts.phone, mode: body.mode, composedUnavailable: composedRunnerDown,
+      overlay, relay, balance, restartWithinReuseWindow, creditCost, targetBelongsToOrg, headroomMinutes: headroom, phone: opts.phone, mode: body.mode, composedUnavailable: composedRunnerDown,
+      courts: { streaming: courtsStreaming, max: courtsMax },   // D2: counted under the organisation's lock, above
       maxDurationMinutes: MAX_DURATION_MINUTES, activeSessionId: (await activeSessionIdFor(fixtureId, tx)) ?? priorMachineSessionId,   // m2: on the tx, never a 2nd pooled connection
     });
     if (!verdict.ok) {
-      await recordStorageSnapshot(sql, { ...snapshot, sessionId: null });   // the ROOT client: this transaction is about to roll back with the refusal, the measurement must not (ruling 13)
+      refusedSnapshot = { ...snapshot, sessionId: null };   // recorded once this transaction has rolled back with the refusal (M2, above)
       refuse(verdict, headroom);
     }
     // A20 (Task 9 re-review): the allowlist can SHRINK after a target was saved (LinkedIn was dropped 2026-09-28), and
@@ -514,7 +547,8 @@ export async function startBroadcast(
                                            storage_minutes_at_admission, reserved_minutes, destination_kind,
                                            sport_key, competition_id, division_id, fixture_scheduled_at,
                                            venue_id, venue_address, org_timezone, entitlement_via_override,
-                                           start_cause, code_id, pairing_id, court_link_id, overlay_delay_ms, api_backed, youtube_broadcast_id)
+                                           start_cause, code_id, pairing_id, court_link_id, overlay_delay_ms, api_backed, youtube_broadcast_id,
+                                           credit_cost)
       select ${fixtureId}, ${orgId}, ${body.mode}, 'requested', ${body.targetId},
              ${MAX_DURATION_MINUTES}, ${actorUserId},
              ${usage.totalStorageMinutes}, ${reservationMinutes(body.mode, MAX_DURATION_MINUTES)}, (select kind from org_stream_targets where id = ${body.targetId}),
@@ -525,7 +559,9 @@ export async function startBroadcast(
              ${sessionDelayMs},
              -- T11 (post-T1 amendment): written ONCE, here, and never updated — V479's broadcast_implies_api_backed holds them
              -- together, and the per-target index exempts an api_backed session from the moment it exists.
-             ${connectionId !== null}, ${prepared?.broadcastId ?? null}
+             ${connectionId !== null}, ${prepared?.broadcastId ?? null},
+             -- PR 4 D1: what the go-live charges, decided above and never updated (the migration's trigger refuses a change).
+             ${creditCost}
         from fixtures f
         join divisions d on d.id = f.division_id
         join organizations o on o.id = ${orgId}
@@ -558,6 +594,8 @@ export async function startBroadcast(
       payload: { mode: body.mode, targetId: body.targetId, headroomMinutes: headroom, credits: balance, startCause: opts.startCause, pairingId: actor.pairingId } });
     return sid;
   }) as Promise<string>).catch(async (err: unknown) => {
+    // M2: the refusal's measurement, on the pool now that the transaction's connection and the organisation's lock are released.
+    if (refusedSnapshot !== null) await recordStorageSnapshot(sql, refusedSnapshot);
     // The race backstops, mapped OUTSIDE `sql.begin` — Task 7's `staffRow` idiom and its measured reason: postgres.js
     // rethrows a query error at the transaction boundary even when the callback caught it. Note 4: the plan mapped the
     // FIXTURE index inside the transaction and left it so; that catch is gone, and both indexes are mapped here, BY NAME

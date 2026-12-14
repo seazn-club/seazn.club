@@ -1,4 +1,4 @@
-// The package doors' four refusals, said in the organiser's own language (spec 2026-11-23-online-chess-credits-design.md §8.1; plan
+// The package doors' five refusals, said in the organiser's own language (spec 2026-11-23-online-chess-credits-design.md §8.1; plan
 // Task 11 carry): ONLINE_FORMAT_NOT_SUPPORTED, ONLINE_ROUNDS_NEED_SIZE, ONLINE_ROUNDS_ABOVE_MAX and ONLINE_CAMERAS_NEED_UPGRADE. The
 // server's words are English by design, so a screen maps the CODE to dictionary copy (`lib/online-package-refusal.ts`, beside
 // `online-entrant-cap-refusal.ts`, the sibling for the entrant cap's three).
@@ -69,13 +69,13 @@ describe("onlinePackageRefusalText: the code, in the organiser's language", () =
     expect(onlinePackageRefusalText({ code: ONLINE_PACKAGE_CODES.roundsNeedSize, extra: { nextSize: null } }, say(DICTS.en))).toBeNull();
   });
 
-  it("ONLINE_ROUNDS_ABOVE_MAX names the most any size includes - the leaf's, not a typed 10", () => {
+  it("ONLINE_ROUNDS_ABOVE_MAX names the most any size on sale includes - the leaf's, not a typed 9", () => {
     for (const locale of LOCALES) {
       const text = onlinePackageRefusalText(asClient(roundsAboveMax(11)), say(DICTS[locale]));
       expect(text, locale).toBe(tRuntime(DICTS[locale], "onlineChess.roundsAboveMax", { max: MAX_ROUNDS }));
       expect(text, locale).toContain(String(MAX_ROUNDS));
     }
-    expect(MAX_ROUNDS).toBe(10); // P10, typed from the spec: the premise the sentence rests on
+    expect(MAX_ROUNDS).toBe(9); // typed from the owner's table: 128 players include 9 rounds and 256 (10) is off sale: the premise the sentence rests on
   });
 
   it("ONLINE_CAMERAS_NEED_UPGRADE names every division it lists", () => {
@@ -100,10 +100,19 @@ describe("onlinePackageRefusalText: the code, in the organiser's language", () =
     }
   });
 
-  it("the four codes are declared by the leaf, and each has its copy key in every dictionary (sweep)", () => {
+  it("an unread price says nothing was charged, in every locale: the sentence of its own, no numbers to fill", () => {
+    for (const locale of LOCALES) {
+      const text = onlinePackageRefusalText({ code: ONLINE_PACKAGE_CODES.priceUnread }, say(DICTS[locale]));
+      expect(text, locale).toBe(tRuntime(DICTS[locale], "onlineChess.priceUnread", {}));
+      expect(text, locale).not.toMatch(/\{\w+\}/);
+    }
+    expect(onlinePackageRefusalText({ code: ONLINE_PACKAGE_CODES.priceUnread }, say(DICTS.en))).toContain("nothing was charged");
+  });
+
+  it("the five codes are declared by the leaf, and each has its copy key in every dictionary (sweep)", () => {
     const codes = Object.keys(ONLINE_PACKAGE_REFUSAL_KEYS);
     expect(codes.sort()).toEqual(
-      [ONLINE_PACKAGE_CODES.formatNotSupported, ONLINE_PACKAGE_CODES.roundsNeedSize, ONLINE_PACKAGE_CODES.roundsAboveMax, ONLINE_PACKAGE_CODES.camerasNeedUpgrade].sort(),
+      [ONLINE_PACKAGE_CODES.formatNotSupported, ONLINE_PACKAGE_CODES.roundsNeedSize, ONLINE_PACKAGE_CODES.roundsAboveMax, ONLINE_PACKAGE_CODES.camerasNeedUpgrade, ONLINE_PACKAGE_CODES.priceUnread].sort(),
     );
     let checked = 0;
     for (const locale of LOCALES) {
@@ -112,7 +121,7 @@ describe("onlinePackageRefusalText: the code, in the organiser's language", () =
         checked += 1;
       }
     }
-    expect(checked).toBe(16);
+    expect(checked).toBe(20);
     for (const code of codes) expect(isOnlinePackageRefusalCode(code)).toBe(true);
     expect(isOnlinePackageRefusalCode("ONLINE_SIZE_FULL")).toBe(false);
     expect(isOnlinePackageRefusalCode(undefined)).toBe(false);

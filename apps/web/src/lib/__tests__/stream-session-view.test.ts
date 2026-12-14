@@ -24,6 +24,7 @@ import { ApiV1Error, apiV1 } from "@/lib/client-v1";
 import { STREAM_PLATFORMS } from "@/lib/stream-destinations";
 import { RELAY_PLAN_GATES } from "@/lib/stream-plan-gates";
 import { messages } from "@/lib/messages";
+import { plural } from "@/lib/i18n-runtime";
 import { v1 } from "@/server/api-v1/http";
 import { CaptureNotReady, CapturePhoneState } from "@/server/api-v1/capture-schemas";
 import {
@@ -35,9 +36,10 @@ import {
   INGEST_STATE_KEYS, READY_STATES, RECONNECT_REASON_KEYS, STATE_PILL_KEYS, STREAM_POLL_MS, type CreateErrorCode, type PhoneTabState,
   type ReadyState, type StreamSessionView,
   TARGET_REMOVED, canGoLive, countdownKey, createErrorCode, createErrorHolder, createErrorIsNotFound, createErrorText, d3Warning,
+  COURTS_AT_ONCE_PLURAL, createErrorLimit,
   destinationWarning, durationLabel, elapsedLabel, healthChips, outputElapsedMs, phoneNoSignal, phoneStrip, phoneTabState,
   readyStateOf, reconnectReasonOf, restartLine, failReasonKey, youtubeLinkOf,
-  AUTO_REFUSAL_KEYS, AUTO_REFUSAL_REMEDY, AUTO_WONT_START_KEY, HEALTH_KEYS, NOT_READY_KEYS, TAKEOVER_NOTICE_MS, autoOperatorHint, autoRefusalStrip, autoStopLine, autoSwitchNote,
+  AUTO_COURTS_AT_ONCE_PLURAL, AUTO_REFUSAL_KEYS, AUTO_REFUSAL_REMEDY, AUTO_WONT_START_KEY, HEALTH_KEYS, NOT_READY_KEYS, TAKEOVER_NOTICE_MS, autoOperatorHint, autoRefusalStrip, autoStopLine, autoSwitchNote,
   healthLine, phoneDetails, takeoverLineKey, takeoverNotice, type PhoneLinePart, type TakeoverAct,
   PRESENCE_WATCH_START, W5_REFUSAL_CODES, isW5Refusal, presenceAfterRefusal, readClearsW5, type CreateFailureCode, type PresenceWatch,
   YOUTUBE_REFUSAL_FIX, youtubeRefusalOf, autoDestinationOf, YOUTUBE_STATUS_LINES, youtubeStatusLineOf,
@@ -59,6 +61,8 @@ const msg = (k: string, vars: Record<string, string | number> = {}) =>
 const ES = JSON.parse(readFileSync(join(DICT_DIR, "es", "ui.json"), "utf8")) as Record<string, string>;
 const msgEs = (k: string, vars: Record<string, string | number> = {}) =>
   Object.entries(vars).reduce((s, [n, v]) => s.replaceAll(`{${n}}`, String(v)), ES[k] ?? `MISSING:${k}`);
+/** The REAL plural runtime over the en dictionary — what the Phone tab's `useMsgPlural` calls. */
+const msgPlural = (k: string, count: number, vars?: Record<string, string | number>) => plural(messages as Record<string, string>, k, count, "en", vars);
 
 /** Every key in all four locales; returns how many lookups it made (anti-vacuity: the caller asserts > 0). */
 function inEveryLocale(keys: readonly string[]): number {
@@ -118,7 +122,10 @@ describe("stream-session-view — the copy maps", () => {
     // T3: `target_in_use` is named by `inUseText` (stream.inUse.*); its map entry is the ONE holder-less "elsewhere"
     // sentence, and the retired `stream.error.target_in_use` (a court, never a match) is named by nothing.
     // Task 33e follow-up: `seat_paused` is the panel's own seat line (`stream.phone.seatPaused`), never a second sentence for the same state.
-    const OWN_KEY: Partial<Record<CreateErrorCode, string>> = { target_in_use: "stream.error.target_in_use.unknown", seat_paused: "stream.phone.seatPaused" };
+    // D2: `courts_at_once` is a plural family counted by its limit (`createErrorText`); the map names its `.other`.
+    const OWN_KEY: Partial<Record<CreateErrorCode, string>> = {
+      target_in_use: "stream.error.target_in_use.unknown", seat_paused: "stream.phone.seatPaused", courts_at_once: `${COURTS_AT_ONCE_PLURAL}.other`,
+    };
     for (const c of CREATE_ERROR_CODES) expect(CREATE_ERROR_KEYS[c], c).toBe(OWN_KEY[c] ?? `stream.error.${c}`);
     expect(inEveryLocale([...Object.values(CREATE_ERROR_KEYS), "stream.error.target_in_use.unknown"])).toBe(
       LOCALES.length * (CREATE_ERROR_CODES.length + 1),
@@ -230,6 +237,11 @@ describe("stream-session-view — create refusals off the real wire (D1)", () =>
     // Task 33e follow-up: an admin whose seat the member limit paused (requireOrgAuth) — a start that raced the pause.
     ["PAYMENT_REQUIRED members.max (a paused seat)", new PaymentRequiredError("members.max"), "seat_paused"],
     ["PAYMENT_REQUIRED, an unrelated feature", new PaymentRequiredError("formats.double_elim"), "unknown"],
+    // Plan limits PR 4 (D2): the organisation's courts at once — 402 with the limit the sentence names. Without a whole-number limit the
+    // sentence would print a hole, so it reads as the generic line.
+    ["courts_at_once 402 with its limit", new HttpError(402, "x", "courts_at_once", { limit: 4 }), "courts_at_once"],
+    ["courts_at_once with no limit", new HttpError(402, "x", "courts_at_once", {}), "unknown"],
+    ["courts_at_once with a limit that is not a whole number", new HttpError(402, "x", "courts_at_once", { limit: 1.5 }), "unknown"],
     // YouTube Connect T12 (spec §6.2): the six refusals the prepare step throws, each with the status the route's own documentation
     // gives it (openapi.ts POST /fixtures/{id}/stream-sessions) and the connection in the extras.
     ["youtube_reconnect_needed 409", new HttpError(409, "YouTube refused Go live: youtube_reconnect_needed", "youtube_reconnect_needed", { connectionId: "c-1" }), "youtube_reconnect_needed"],
@@ -298,21 +310,56 @@ describe("stream-session-view — create refusals off the real wire (D1)", () =>
   });
 
   it("createErrorText: target_in_use names the destination, the match and the court; without a match (or a holder) it says 'another match'; any other code is its map entry", () => {
-    const named = createErrorText({ code: "target_in_use", holder: { courtName: "Court 3", label: "Club channel", matchNo: 4, href: "/x", state: "live" } }, msg);
+    const named = createErrorText({ code: "target_in_use", holder: { courtName: "Court 3", label: "Club channel", matchNo: 4, href: "/x", state: "live" } }, msg, msgPlural);
     expect(named).toBe("Club channel is live on Match 4 · Court 3. Stop it there or pick another destination.");
     expect(named).toContain("Club channel");
     expect(named).toContain("Court 3");
     expect(named).not.toMatch(/[{}]/);
-    expect(createErrorText({ code: "target_in_use", holder: { courtName: "Court 3", label: "Club channel", matchNo: null, href: null, state: "live" } }, msg)).toBe(msg("stream.error.target_in_use.unknown"));
-    expect(createErrorText({ code: "target_in_use", holder: null }, msg)).toBe(msg("stream.error.target_in_use.unknown"));
+    expect(createErrorText({ code: "target_in_use", holder: { courtName: "Court 3", label: "Club channel", matchNo: null, href: null, state: "live" } }, msg, msgPlural)).toBe(msg("stream.error.target_in_use.unknown"));
+    expect(createErrorText({ code: "target_in_use", holder: null }, msg, msgPlural)).toBe(msg("stream.error.target_in_use.unknown"));
     let checked = 0;
     for (const code of CREATE_ERROR_CODES) {
-      if (code === "target_in_use") continue;
+      if (code === "target_in_use" || code === "courts_at_once") continue;
       // The busy sentence's `{max}` is the cap (lib/youtube.ts) — the one variable `createErrorText` fills; every other entry has none.
-      expect(createErrorText({ code, holder: null }, msg), code).toBe(msg(CREATE_ERROR_KEYS[code], { max: YOUTUBE_MAX_LIVE_KEYS_PER_CHANNEL }));
+      expect(createErrorText({ code, holder: null }, msg, msgPlural), code).toBe(msg(CREATE_ERROR_KEYS[code], { max: YOUTUBE_MAX_LIVE_KEYS_PER_CHANNEL }));
       checked++;
     }
-    expect(checked).toBe(CREATE_ERROR_CODES.length - 1);
+    expect(checked).toBe(CREATE_ERROR_CODES.length - 2);
+  });
+
+  it("D2: courts_at_once names the limit off the wire, in the plural its number takes — 1 court, 4 courts — and never a hole; no limit is the generic line", async () => {
+    // The sentence (the design's figures: Community 1, Pro 4, Event Pass 8). D2 fix 1 (M4): it states the plan's LIMIT, never a count of
+    // what is streaming, so it stays true after a downgrade — the owner's wording, typed here.
+    const ROWS: [number, string][] = [
+      [1, "Your plan streams 1 court at a time. End a court's stream to start this match."],
+      [4, "Your plan streams up to 4 courts at a time. End a court's stream to start this match."],
+      [8, "Your plan streams up to 8 courts at a time. End a court's stream to start this match."],
+    ];
+    let checked = 0;
+    for (const [limit, want] of ROWS) {
+      const err = await wire(new HttpError(402, "x", "courts_at_once", { limit }));
+      expect(createErrorCode(err), `limit ${limit}`).toBe("courts_at_once");
+      expect(createErrorLimit(err), `limit ${limit}: read off extra.limit`).toBe(limit);
+      expect(createErrorText({ code: "courts_at_once", holder: null, limit: createErrorLimit(err) }, msg, msgPlural)).toBe(want);
+      checked++;
+    }
+    expect(checked).toBe(ROWS.length);
+    // Every other refusal carries no limit; a malformed one reads none.
+    expect(createErrorLimit(await wire(new HttpError(402, "x", "no_credits", { limit: 3 })))).toBeNull();
+    expect(createErrorLimit(await wire(new HttpError(402, "x", "courts_at_once", { limit: "4" })))).toBeNull();
+    expect(createErrorLimit(await wire(new HttpError(402, "x", "courts_at_once", { limit: -1 })))).toBeNull();
+    // The guard: courts_at_once with no limit (createErrorCode never makes it) is the generic line, never "{count}".
+    expect(createErrorText({ code: "courts_at_once", holder: null }, msg, msgPlural)).toBe(msg(CREATE_ERROR_KEYS.unknown));
+    // Both forms in all four locales, and each carries the number.
+    let forms = 0;
+    for (const l of LOCALES) {
+      const d = dict(l);
+      for (const f of ["one", "other"]) {
+        expect(d[`${COURTS_AT_ONCE_PLURAL}.${f}`], `${l} ${f}`).toContain("{count}");
+        forms++;
+      }
+    }
+    expect(forms).toBe(LOCALES.length * 2);
   });
 
 });
@@ -346,7 +393,7 @@ describe("I1 (B4 review): a Go live whose destination was removed in Directory",
   });
 
   it("the 'removed' refusal reads its own sentence — never the retry copy — in all four locales, with no placeholder left", () => {
-    const text = createErrorText({ code: TARGET_REMOVED, holder: null }, msg);
+    const text = createErrorText({ code: TARGET_REMOVED, holder: null }, msg, msgPlural);
     expect(text).toBe(msg("stream.error.target_removed"));
     expect(text).not.toBe(msg(CREATE_ERROR_KEYS.unknown));
     expect(text).not.toMatch(/MISSING|[{}]/);
@@ -358,7 +405,7 @@ describe("target_in_use names the match (spec §3.3, §5.5)", () => {
   // Every case runs BOTH real functions in production order — createErrorHolder on the raw wire error, then
   // createErrorText on what it returned (fixture-stream-panel/phone-tab.tsx `setCreateError` and the create-error render).
   const holderOf = async (holder: unknown) => createErrorHolder(await wire(new HttpError(409, "in use", "target_in_use", { holder })));
-  const textOf = async (holder: unknown, m = msg) => createErrorText({ code: "target_in_use", holder: await holderOf(holder) }, m);
+  const textOf = async (holder: unknown, m = msg) => createErrorText({ code: "target_in_use", holder: await holderOf(holder) }, m, msgPlural);
 
   it("live + court: '{label} is live on Match {n} · {court}. …' in the page's locale", async () => {
     const h = { label: "Club YouTube", matchNo: 7, courtName: "Court 2", href: "/o/a/c/b/d/c/f/7", state: "live", fixtureId: "f" };
@@ -1139,7 +1186,7 @@ describe("PR-2 §7.4 — the strip under the chain (Option A: one line; an amber
 });
 
 describe("PR-2 §7.4 — the automatic start's refusal (served only while it could still fire — the server's gate)", () => {
-  it("the tables are total over the domain's AUTO_SERVED_REFUSALS (the stored words and the freeze's served one); each reason reads the manual refusal's own sentence; the remedies are Buy credits and Manage destinations", () => {
+  it("the tables are total over the domain's AUTO_SERVED_REFUSALS (the stored words, the freeze's served one and the courts limit's); each reason reads the manual refusal's own sentence; the remedies are Buy credits and Manage destinations", () => {
     expect(Object.keys(AUTO_REFUSAL_KEYS).sort()).toEqual([...AUTO_SERVED_REFUSALS].sort());
     const SPEC: Record<string, [string, "buy" | "manage" | undefined]> = {
       no_credit: ["You need a Seazn credit to go live.", "buy"],
@@ -1149,20 +1196,43 @@ describe("PR-2 §7.4 — the automatic start's refusal (served only while it cou
       unavailable: ["The streaming service is unavailable. Try again in a minute.", undefined],
       // PB2 re-review 1, m10: the freeze's refusal reads the manual Go live's own sentence (m5), not "phone streaming is off".
       competition_frozen: ["This competition is over your plan's limit on active competitions, so it can't start a new stream. A stream already running keeps going. Archive a competition or upgrade your plan.", undefined],
+      // D2 fix 1 (I1): served with the limit the server reads now (4 here), never "the streaming service is unavailable".
+      courts_at_once: ["Your plan streams up to 4 courts at a time. End a court's stream to start this match.", undefined],
     };
     let checked = 0;
     for (const r of AUTO_SERVED_REFUSALS) {
-      const strip = autoRefusalStrip(readModel({ auto: { enabled: true, refusal: r, wontStart: null, stopApplies: null } }))!;
+      const strip = autoRefusalStrip(readModel({ auto: { enabled: true, refusal: r, wontStart: null, stopApplies: null, ...(r === "courts_at_once" ? { courtsLimit: 4 } : {}) } }))!;
       expect([strip.tone, strip.lead, strip.remedy], r).toEqual(["amber", "stream.auto.refused", SPEC[r]![1]]);
-      expect(msg(strip.lead!, { reason: msg((strip.leadVars as { reason: string }).reason) }), r).toBe(`Automatic start couldn't begin: ${SPEC[r]![0]}`);
+      const v = strip.leadVars as { reason: string } | { reasonPlural: string; count: number };
+      const reason = "reasonPlural" in v ? msgPlural(v.reasonPlural, v.count) : msg(v.reason);
+      expect(msg(strip.lead!, { reason }), r).toBe(`Automatic start couldn't begin: ${SPEC[r]![0]}`);
       expect(AUTO_REFUSAL_REMEDY[r], r).toBe(SPEC[r]![1]);
       checked++;
     }
     expect(checked).toBe(AUTO_SERVED_REFUSALS.length);
-    // B7 review M-7: the exact count — the lead, the remedy and one distinct key per refusal, in every locale.
-    const keys = ["stream.auto.refused", "stream.auto.buyCredits", ...new Set(Object.values(AUTO_REFUSAL_KEYS))];
-    expect(keys.length, "one distinct reason key per refusal").toBe(2 + AUTO_SERVED_REFUSALS.length);
-    expect(inEveryLocale(keys)).toBe(8 * LOCALES.length);
+    expect(checked).toBe(7);
+    // B7 review M-7: the exact count — the lead, the remedy and one distinct key per refusal, in every locale; the courts limit's
+    // plural family names its `.other` in the table, and its `.one` is checked beside it.
+    const keys = ["stream.auto.refused", "stream.auto.buyCredits", ...new Set(Object.values(AUTO_REFUSAL_KEYS)), `${AUTO_COURTS_AT_ONCE_PLURAL}.one`];
+    expect(keys.length, "one distinct reason key per refusal").toBe(3 + AUTO_SERVED_REFUSALS.length);
+    expect(inEveryLocale(keys)).toBe(10 * LOCALES.length);
+  });
+
+  // D2 fix 1 (I1): the limit's refusal is stored as `unavailable` and served as `courts_at_once` with the limit read now. The strip says
+  // the number in the plural it takes, as the Go live panel does; without the number (a guard: the server sends it with the word) it is
+  // the line that names no cause, never "the streaming service is unavailable" and never a sentence with a hole.
+  it("courts_at_once is counted by the served limit — 1 court, 4 courts — in the plural each takes; with no limit, the cause-free retry line", () => {
+    const say = (courtsLimit?: number) => {
+      const strip = autoRefusalStrip(readModel({ auto: { enabled: true, refusal: "courts_at_once", wontStart: null, stopApplies: null, ...(courtsLimit === undefined ? {} : { courtsLimit }) } }))!;
+      const v = strip.leadVars as { reason: string } | { reasonPlural: string; count: number };
+      return msg(strip.lead!, { reason: "reasonPlural" in v ? msgPlural(v.reasonPlural, v.count) : msg(v.reason) });
+    };
+    expect(say(1)).toBe("Automatic start couldn't begin: Your plan streams 1 court at a time. End a court's stream to start this match.");
+    expect(say(4)).toBe("Automatic start couldn't begin: Your plan streams up to 4 courts at a time. End a court's stream to start this match.");
+    expect(say(8)).toBe("Automatic start couldn't begin: Your plan streams up to 8 courts at a time. End a court's stream to start this match.");
+    expect(say()).toBe(`Automatic start couldn't begin: ${msg("stream.auto.refusal.retry")}`);
+    expect(say()).not.toContain("unavailable");
+    expect(say()).not.toContain("{count}");
   });
 
   // B7 review M-6: the reason follows "…couldn't begin:" mid-sentence — es/fr/nl open it in lower case; English reads the
@@ -1174,6 +1244,8 @@ describe("PR-2 §7.4 — the automatic start's refusal (served only while it cou
       not_entitled: "stream.error.plan_lacks_relay",
       destination_in_use: "stream.error.target_in_use.unknown",
       unavailable: "stream.error.ingest_unavailable",
+      // D2 fix 1 (I1, M4): the Go live panel's own courts sentence (its `.other`; the `.one` is checked below).
+      courts_at_once: "stream.error.courts_at_once.other",
     };
     const lowerFirst = (x: string) => x.charAt(0).toLocaleLowerCase() + x.slice(1);
     let checked = 0;
@@ -1190,6 +1262,14 @@ describe("PR-2 §7.4 — the automatic start's refusal (served only while it cou
       }
     }
     expect(checked).toBe(LOCALES.length * AUTO_SERVED_REFUSALS.length);
+    // The courts limit's `.one` follows the panel's `.one` the same way.
+    for (const l of LOCALES) {
+      const d = dict(l);
+      const manual = d["stream.error.courts_at_once.one"]!;
+      expect(d[`${AUTO_COURTS_AT_ONCE_PLURAL}.one`], `${l} courts_at_once.one`).toBe(l === "en" ? manual : lowerFirst(manual));
+      checked++;
+    }
+    expect(checked).toBe(LOCALES.length * (AUTO_SERVED_REFUSALS.length + 1));
     const lead = (l: string) => dict(l as (typeof LOCALES)[number])["stream.auto.refused"];
     expect([lead("es"), lead("fr"), lead("nl")]).toEqual([
       "No se pudo iniciar automáticamente: {reason}", "Impossible de démarrer automatiquement : {reason}", "Automatisch starten lukte niet: {reason}",
@@ -1763,7 +1843,7 @@ describe("YouTube Connect T12 — every YouTube Go live refusal reaches the pane
       const status = code === "youtube_limit_reached" ? 429 : code === "youtube_unavailable" ? 503 : 409;
       const got = createErrorCode(await wire(new HttpError(status, `YouTube refused Go live: ${code}`, code, { connectionId: "c-1" })));
       expect(got, code).toBe(code);
-      const text = createErrorText({ code: got, holder: null }, msg);
+      const text = createErrorText({ code: got, holder: null }, msg, msgPlural);
       // `{max}` is the busy sentence's only placeholder (the cap, lib/youtube.ts) — filled at render, so the rule is "no {…} left".
       expect(text, code).toBe((messages as Record<string, string>)[`stream.error.${code}`]!.replaceAll("{max}", String(YOUTUBE_MAX_LIVE_KEYS_PER_CHANNEL)));
       expect(text, `${code}: nothing unfilled`).not.toMatch(/[{}]/);
@@ -1807,7 +1887,7 @@ describe("YouTube Connect T12 — every YouTube Go live refusal reaches the pane
     for (const raw of ["youtube_quota_week", "youtube_unavailable_soon", "YOUTUBE_UNAVAILABLE", "youtube_", "youtube"]) {
       const got = createErrorCode(await wire(new HttpError(409, "x", raw, { connectionId: "c-1" })));
       expect(got, raw).toBe("unknown");
-      const text = createErrorText({ code: got, holder: null }, msg);
+      const text = createErrorText({ code: got, holder: null }, msg, msgPlural);
       expect(text, raw).toBe(msg(CREATE_ERROR_KEYS.unknown));
       expect(text.toLowerCase(), raw).not.toContain(raw.toLowerCase());
       checked++;

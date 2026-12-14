@@ -6,6 +6,8 @@ import { ApiV1Error, apiV1 } from "@/lib/client-v1";
 import { americanoErrorText } from "@/lib/americano-error";
 import { PROMOTE_OVER_CAPACITY_CODE, PROMOTE_PLAN_LIMIT_CODE } from "@/lib/registration-promote";
 import { useMsg, useMsgPlural } from "@/components/i18n/dict-provider";
+import { useLimitStep } from "@/components/competition-pass-provider";
+import { limitStepKey } from "@/lib/viewer-plan";
 import { Modal } from "@/components/modal";
 
 export interface PoolCandidateItem {
@@ -83,6 +85,8 @@ export function RegistrationHubCreateTeamDialog({
 }: RegistrationHubCreateTeamDialogProps) {
   const msg = useMsg();
   const msgPlural = useMsgPlural();
+  // Where a plan-limit refusal points the organiser: the plan (Community), the Event Pass (Pro) or a conversation (the most we sell).
+  const limitNextStep = useLimitStep();
   const router = useRouter();
   const [data, setData] = useState<PoolCandidatesResponse | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
@@ -153,7 +157,7 @@ export function RegistrationHubCreateTeamDialog({
         });
       }
       if (err.code === PROMOTE_PLAN_LIMIT_CODE) {
-        return msgPlural("reg.hub.registrants.createTeam.planLimit", extra.limit, { limit: extra.limit });
+        return `${msgPlural("reg.hub.registrants.createTeam.planLimit", extra.limit, { limit: extra.limit })} ${msg(limitStepKey(limitNextStep, "reg.hub.registrants.createTeam.planLimit.stepUpgrade"))}`;
       }
       if (err.code === "FORMAT_TOO_MANY_ENTRANTS") {
         return msg("reg.hub.registrants.createTeam.formatMax", { max: extra.max, entrants: extra.entrants });

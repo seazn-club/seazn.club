@@ -9,6 +9,7 @@
 // the snapshot columns read from the fixture's own rows, never typed.
 import { randomUUID } from "node:crypto";
 import { sql, type Tx } from "@/lib/db";
+import { invalidateOrgEntitlements } from "@/lib/entitlements";
 import type { AuthCtx } from "@/server/api-v1/auth";
 import { seedOrg, startedDivisionWithFixture } from "@/server/usecases/__tests__/_rig";
 import { seal } from "../crypto";
@@ -22,6 +23,17 @@ import { openStreamCodeTok } from "../secret-columns";
 /** A real users row. staff_audit_log.actor_id is `not null references users(id)` (V103) and
  *  seedOrg's AuthCtx carries userId: null (_rig.ts) — so every staff credit write needs one. The email carries the FULL
  *  uuid: an 8-hex-char slice collided on users_email_key in a long-lived test database (R2003 review). */
+/** Plan limits PR 4 (D2): a staff grant of unlimited courts at once (`streaming.courts_at_once.max` NULL, the catalogue's "no limit").
+ *  For a rig whose tests stream several matches of ONE Community organisation at the same time about something else — the destination
+ *  guards, the Seazn row, the YouTube pool — so the courts limit is not what refuses them. The limit itself is
+ *  stream-courts-at-once.test.ts's. */
+export async function unlimitedCourtsAtOnce(orgId: string): Promise<void> {
+  await sql`insert into org_entitlement_overrides (org_id, feature_key, int_value, reason)
+            values (${orgId}, 'streaming.courts_at_once.max', null, 'session rig: unlimited courts at once')
+            on conflict (org_id, feature_key) do update set int_value = null, bool_value = null`;
+  await invalidateOrgEntitlements(orgId);
+}
+
 export async function rigUser(): Promise<string> {
   const [{ id }] = await sql<{ id: string }[]>`
     insert into users (email, display_name, email_verified)

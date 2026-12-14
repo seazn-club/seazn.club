@@ -10,7 +10,7 @@ import type { CreateStages } from "@/server/api-v1/schemas";
 import { createCompetition } from "@/server/usecases/competitions";
 import { createDivision } from "@/server/usecases/divisions";
 import { createEntrants } from "@/server/usecases/entrants";
-import { GENERIC_CONFIG, seedOrg } from "@/server/usecases/__tests__/_seed";
+import { GENERIC_CONFIG, liftPlanCap, seedOrg } from "@/server/usecases/__tests__/_seed";
 import { post } from "./w2b-rig";
 import { createStagesWithLegacy } from "@/server/usecases/__tests__/_legacy-standalone-stage";
 
@@ -36,6 +36,7 @@ export async function tableScene(opts: {
   const module_ = builtinModules.find((m) => m.key === sport);
   if (module_ === undefined) throw new Error(`rig: no sport ${sport}`);
   const { auth } = await seedOrg("pro");
+  await liftPlanCap(auth.orgId, "entrants.per_division.max", opts.entrants ?? 4);
   const suffix = randomUUID().slice(0, 8);
   const comp = await createCompetition(auth, { ends_on: "2030-12-31", name: "Tables " + suffix, visibility: "private", branding: {} });
   const config = opts.config ?? (sport === "generic" ? GENERIC_CONFIG : (module_.variants[variant] as Record<string, unknown>));

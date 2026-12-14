@@ -211,16 +211,16 @@ describe("the billing page's plan figure rows (F2)", () => {
     const html = await text();
     for (const row of [
       "7 active competitions",
-      "6 divisions, 48 entrants each",
+      "6 divisions, 48 teams or players each",
       "9 public dashboards",
       "Unlimited competitions, 33 divisions each",
-      "777 entrants per division",
+      "777 teams or players per division",
     ]) {
       expect(html, row).toContain(`✓ ${row}`);
     }
     expect(html, "no placeholder leaks").not.toMatch(/\{(?:competitions|divisions|entrants|dashboards)\}/);
     // The typed figures of the old copy are gone: none of today's catalogue (3 / 4 / 64 / 2, 20, 256) is in these rows.
-    expect(html).not.toContain("256 entrants per division");
+    expect(html).not.toContain("256 teams or players per division");
     expect(html).not.toContain("3 active competitions");
   });
 
@@ -229,7 +229,7 @@ describe("the billing page's plan figure rows (F2)", () => {
     const html = await text();
     expect(html).toContain("✓ Entrants per division up to the format&#x27;s maximum");
     expect(html).not.toMatch(/Unlimited entrants/i);
-    expect(html, "the capped Community rows still print").toContain("✓ 6 divisions, 48 entrants each");
+    expect(html, "the capped Community rows still print").toContain("✓ 6 divisions, 48 teams or players each");
   });
 
   // F2-2: one meaning per state. A stored NULL entrants cap is "the format's maximum"; a MISSING row is a data fault and reads as a dash.
@@ -243,26 +243,26 @@ describe("the billing page's plan figure rows (F2)", () => {
     };
     h.matrix = without("pro");
     const proMissing = await text();
-    expect(proMissing, "Pro's missing row: a dash in the entrants figure's place").toContain("✓ — entrants per division");
+    expect(proMissing, "Pro's missing row: a dash in the entrants figure's place").toContain("✓ — teams or players per division");
     expect(proMissing, "…never the NULL sentence").not.toContain("up to the format");
-    expect(proMissing, "Community's own row still prints its figures").toContain("✓ 6 divisions, 48 entrants each");
+    expect(proMissing, "Community's own row still prints its figures").toContain("✓ 6 divisions, 48 teams or players each");
 
     h.matrix = without("community");
     const communityMissing = await text();
-    expect(communityMissing, "Community's missing row: the divisions figure survives, entrants is a dash").toContain("✓ 6 divisions, — entrants each");
+    expect(communityMissing, "Community's missing row: the divisions figure survives, entrants is a dash").toContain("✓ 6 divisions, — teams or players each");
     expect(communityMissing).not.toContain("up to the format");
 
     // The NULL pair, on both plans: the format's maximum, and no dash.
     h.matrix = matrixOf({ entrants: null });
     const proNull = await text();
     expect(proNull).toContain("✓ Entrants per division up to the format&#x27;s maximum");
-    expect(proNull).not.toContain("— entrants per division");
+    expect(proNull).not.toContain("— teams or players per division");
     const nullCommunity = matrixOf({ entrants: 777 });
     (nullCommunity["entrants.per_division.max"] as Record<string, ReturnType<typeof cell>>).community = cell(null);
     h.matrix = nullCommunity;
     const communityNull = await text();
     expect(communityNull).toContain("✓ 6 divisions, entrants up to the format&#x27;s maximum");
-    expect(communityNull).not.toContain("— entrants each");
+    expect(communityNull).not.toContain("— teams or players each");
   });
 
   it("keeps Pro's divisions figure when competitions are capped, dropping only the 'unlimited' claim", async () => {
@@ -280,8 +280,8 @@ describe("the billing page's plan figure rows (F2)", () => {
       expect(html, "no figure row prints").not.toMatch(/✓ (?:\d+ active competitions|\d+ public dashboards|Unlimited competitions)/);
       // An EMPTY matrix has no entrants row: the one figure with a three-way reading says so, with a dash. A FAILED read draws no
       // figure rows at all.
-      if (matrix === null) expect(html, "a failed read draws no figure row").not.toContain("entrants per division");
-      else expect(html, "an empty matrix is a missing row, which is a dash").toContain("✓ — entrants per division");
+      if (matrix === null) expect(html, "a failed read draws no figure row").not.toContain("teams or players per division");
+      else expect(html, "an empty matrix is a missing row, which is a dash").toContain("✓ — teams or players per division");
       expect(html, "and no placeholder leaks").not.toMatch(/\{(?:competitions|divisions|entrants|dashboards)\}/);
       expect(h.panelMounted, "payment recovery's group panel is still mounted").toBeGreaterThan(0);
       h.panelMounted = 0;

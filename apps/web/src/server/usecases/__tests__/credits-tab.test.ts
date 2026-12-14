@@ -12,6 +12,7 @@ import {
   mergeWalletOnAttach,
   recordEarnGrant,
   recordPackPurchase,
+  recordPackRefund,
   release,
   reserve,
   settle,
@@ -316,6 +317,32 @@ describe.skipIf(!HAS_DB)("getCreditsTab", () => {
     expect(history[0]!.delta).toBe(25);
     expect(history[0]!.action).toBe("groupMerge");
     expect(history[0]!.action).not.toBe("adminAdjust");
+  });
+
+  // A pack spent in full, then refunded or lost in a dispute, writes a row of 0 that exists only to hold the payment's key (recordPackRefund):
+  // it is not a movement of credits, so neither the tab nor the CSV export (both read `creditHistory`) lists it. A real take-back still shows.
+  it("a pack spent in full that is taken back leaves no row of 0 in the history; one with credits left shows its take-back", async () => {
+    const { auth } = await seedOrg("community");
+    const walletId = await walletIdFor(auth.orgId);
+    const spentIn = `pi_${randomUUID()}`;
+    await recordPackPurchase(walletId, 7, spentIn);
+    await settle(await reserve(walletId, auth.orgId, 7), randomUUID());
+    const before = await creditHistory(walletId);
+
+    expect(await recordPackRefund(spentIn), "premise: nothing to take, the payment is marked").toEqual({ clawedBack: 0, takenBack: 0, matched: true });
+    const [{ n }] = await sql<{ n: number }[]>`select count(*)::int as n from ai_credit_ledger where wallet_id = ${walletId} and source = 'refund' and delta = 0`;
+    expect(n, "premise: the row of 0 is written").toBe(1);
+    const after = await creditHistory(walletId);
+    expect(after, "no row of 0 in the history").toEqual(before);
+    expect(after.filter((r) => r.action === "refund")).toEqual([]);
+
+    const leftIn = `pi_${randomUUID()}`;
+    const granted = 9;
+    await recordPackPurchase(walletId, granted, leftIn);
+    const used = 4;
+    await settle(await reserve(walletId, auth.orgId, used), randomUUID());
+    expect(await recordPackRefund(leftIn)).toMatchObject({ takenBack: granted - used });
+    expect((await creditHistory(walletId)).filter((r) => r.action === "refund").map((r) => r.delta), "a real take-back is listed").toEqual([-(granted - used)]);
   });
 
   // The referral programme is removed (owner, 2026-11-11), but its ledger rows

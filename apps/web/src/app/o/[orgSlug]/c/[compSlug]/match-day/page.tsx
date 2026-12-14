@@ -27,6 +27,7 @@ import { resolveLocale } from "@/lib/resolve-locale";
 import { getDictionary } from "@/lib/i18n";
 import { pickDictPrefixes } from "@/lib/i18n-subset";
 import { MatchDayShell } from "@/components/v2/match-day/match-day-shell";
+import { streamCostsFor } from "@/server/stream-costs";
 import { matchDayForReader } from "@/lib/match-day/view";
 import { matchDayScoreDict } from "@/lib/match-day/score-dict";
 import { frozenNamesFor, NO_FROZEN_NAMES } from "@/lib/match-day/frozen-names";
@@ -65,6 +66,9 @@ export default async function MatchDayPage({
   // Online Chess credits: the currency the pay-and-open receipt's credits chooser charges in. Only an organiser can open a round, so only an
   // organiser pays the read; a viewer's page carries none (the receipt is never drawn for them).
   const currency = page.canEdit ? await preferredCurrency(page.auth.orgId) : undefined;
+  // PR 4 D3 (m9): what a stream costs here, for the court sheet's radios - read once, for the organiser who can link a court, never for a viewer.
+  // A read that fails leaves the radios without a cost line (never a broken page), as the frozen-names read below does.
+  const streamCosts = page.canEdit ? await streamCostsFor(page.auth.orgId, id).catch(() => undefined) : undefined;
   const frozenNames =
     competition.frozen === true && page.canEdit
       ? frozenNamesFor(await listFrozenCompetitions(page.auth).catch(() => []), id)
@@ -78,6 +82,7 @@ export default async function MatchDayPage({
         compSlug={page.competition.slug}
         orgId={page.auth.orgId}
         currency={currency}
+        streamCosts={streamCosts}
         locale={locale}
         divisions={divisions.map((d) => ({ id: d.id, name: d.name }))}
         initial={initial}

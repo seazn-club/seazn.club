@@ -10,12 +10,13 @@ import type { DictionaryKey } from "@/lib/i18n-keys";
 const KIND_LABEL_KEY: Record<StaffDisputeKind, DictionaryKey> = {
   subscription: "staffDisputeAlert.kind.subscription",
   stream_credits: "staffDisputeAlert.kind.streamCredits",
+  ai_credits: "staffDisputeAlert.kind.aiCredits",
   event_pass: "staffDisputeAlert.kind.pass",
   entry_fee: "staffDisputeAlert.kind.entryFee",
 };
 
-/** A disputed PLATFORM charge: a subscription, a match-credit pack (streaming R1) or the Event Pass rung that was bought (v17 #294). */
-export type PlatformDisputeKind = "subscription" | "stream_credits" | PassKey;
+/** A disputed PLATFORM charge: a subscription, a match-credit pack (streaming R1), an AI credit pack or the Event Pass rung that was bought (v17 #294). */
+export type PlatformDisputeKind = "subscription" | "stream_credits" | "ai_credits" | PassKey;
 /** Every charge a staff dispute alert can be about: the platform's own, plus a registrant's ENTRY FEE (a destination charge, so the
  *  dispute lands on the platform account and the organiser's Express account has no dispute screen). */
 export type StaffDisputeKind = PlatformDisputeKind | "entry_fee";
@@ -44,8 +45,15 @@ interface StaffDisputeAlertBase {
   disputeId: string;
 }
 
+/** What a lost dispute on an AI credit pack did to the wallet: the credits taken, and the credits the pack granted. */
+export interface AiCreditsTaken {
+  taken: number;
+  purchased: number;
+}
+
 export type StaffDisputeAlertArgs =
-  | (StaffDisputeAlertBase & { kind: PlatformDisputeKind })
+  | (StaffDisputeAlertBase & { kind: Exclude<PlatformDisputeKind, "ai_credits"> })
+  | (StaffDisputeAlertBase & { kind: "ai_credits"; credits: AiCreditsTaken })
   | (StaffDisputeAlertBase & { kind: "entry_fee"; entry: EntryFeeDisputeDetail });
 
 /** Internal staff alert (payments-hardening Task 7, decisions §6.2): a PLATFORM
@@ -70,6 +78,8 @@ export function staffDisputeAlertTemplate(
   const outcome = t(dict, outcomeKey, {
     kind: kindLabel,
     recovered: opts.kind === "entry_fee" ? money(opts.entry.recoveredCents ?? 0, opts.currency) : "",
+    taken: opts.kind === "ai_credits" ? String(opts.credits.taken) : "",
+    purchased: opts.kind === "ai_credits" ? String(opts.credits.purchased) : "",
   });
   const subject = t(dict, "staffDisputeAlert.subject", { orgName: opts.orgName, kind: kindLabel });
   const entry = opts.kind === "entry_fee" ? opts.entry : null;
@@ -147,6 +157,9 @@ function outcomeKeyFor(opts: StaffDisputeAlertArgs): DictionaryKey {
     // pass sentence ("the competition returns to the plan allowance")
     // would be false in both halves. The outcome line is the one
     // sentence a staffer acts on, so it gets its own key.
+    // An AI credit pack is the same shape of loss with its own name: the sentence says which credits, because the two currencies are
+    // different balances a staffer looks up in different places.
+    if (opts.kind === "ai_credits") return "staffDisputeAlert.outcome.aiCreditsClawedBack";
     return opts.kind === "stream_credits" ? "staffDisputeAlert.outcome.creditsClawedBack" : "staffDisputeAlert.outcome.revoked";
   }
   return "staffDisputeAlert.outcome.closed";

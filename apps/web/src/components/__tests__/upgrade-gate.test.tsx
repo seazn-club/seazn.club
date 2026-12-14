@@ -32,6 +32,7 @@ import type { ComponentProps, ReactNode } from "react";
 import type { ViewerPlan } from "@/lib/viewer-plan";
 import { CompetitionPassProvider } from "@/components/competition-pass-provider";
 import { PASS_FEATURES, UpgradeGate } from "@/components/upgrade-gate";
+import { PASS_ABOVE_PRO_KEYS } from "@/lib/pass-comparison";
 import { formatMinor, passPrice, proPrice, type Currency, type PassKey } from "@/lib/currency";
 import { lowestPassRung, passActiveLabel } from "@/lib/pass-ladder";
 import { passLine, passLineText, type PassLine } from "@/lib/event-pass-dates";
@@ -117,6 +118,7 @@ function render(
     currency = "usd",
     lockReason = null,
     line = null,
+    passAbovePro = false,
     provider = passKey !== null || paidPlan || lockReason !== null,
   }: {
     passKey?: PassKey | null;
@@ -124,6 +126,7 @@ function render(
     currency?: Currency;
     lockReason?: PassLockReason | null;
     line?: PassLine | null;
+    passAbovePro?: boolean;
     provider?: boolean;
   } = {},
 ) {
@@ -135,6 +138,7 @@ function render(
         currency={currency}
         lockReason={lockReason}
         passLine={line}
+        passAbovePro={passAbovePro}
       >
         {node}
       </CompetitionPassProvider>
@@ -908,5 +912,129 @@ describe("the contact arm's destination (Task 6b)", () => {
     const html = render(<Gate feature="orgs.max_owned" />);
     expect(html).not.toContain('href="/contact?topic=');
     expect(html).not.toContain("data-beyond-plan");
+  });
+});
+
+// Plan limits PR 4, D8 (owner decision 2026-12-13: Pro holds 64 places per division, the Event Pass 128). A Pro organisation at its limit is
+// no longer past everything self-serve: the pass beats its plan there, and the layout leaves the pass on offer (`sellablePassRungs`: the gate
+// state stays "none", not "paid_plan"). The gate used to answer such a viewer "Go Pro", or "Contact us" in the pill. It offers the pass alone.
+describe("UpgradeGate — a Pro organisation the Event Pass beats (D8)", () => {
+  const ENTRANTS = "entrants.per_division.max";
+  const PASS_HREF = `/o/riverside/c/summer-league/upgrade?feature=${ENTRANTS}`;
+  const FROM = t(uiEn as unknown as Dict, "pass.entry.buy", { price: FLOOR_USD });
+
+  it("the card offers the pass and not Pro, and drops the note whose second sentence says Pro covers it", () => {
+    pathname = "/o/riverside/c/summer-league/d/main";
+    const html = render(<Gate feature={ENTRANTS} viewerPlan="pro" />, { provider: true });
+    expect(html).toContain("data-pass-cta");
+    expect(html).toContain(`href="${PASS_HREF}"`);
+    expect(html).not.toMatch(/Go Pro/);
+    expect(html).not.toContain("data-pass-gate-note");
+    expect(html).not.toContain("data-beyond-plan");
+  });
+
+  it("the control: a Community viewer on the same gate is still offered both, Go Pro included, with the note", () => {
+    pathname = "/o/riverside/c/summer-league/d/main";
+    const html = render(<Gate feature={ENTRANTS} viewerPlan="community" />, { provider: true });
+    expect(html).toContain("data-pass-cta");
+    expect(html).toMatch(/Go Pro/);
+    expect(html).toContain("data-pass-gate-note");
+  });
+
+  // Final fix wave: the pass offer drew <PlanBadge> for everyone, so a Pro organisation refused at its limit read "PRO" beside the button that
+  // sells it a PASS. <PlanBadge> names the tier the FEATURE belongs to, and this reader already holds it (the sibling cards say the same).
+  // Swept over every key the pass lifts and for which a Community reader is shown a badge at all (a key Community already grants shows none to
+  // anyone, so it would pass the Pro half for the wrong reason); each key is judged on both sides.
+  it("a Pro viewer's pass offer wears no plan badge, and a Community viewer's on the same key still does (every pass-lifted key)", () => {
+    pathname = "/o/riverside/c/summer-league/d/main";
+    const judged: string[] = [];
+    for (const key of PASS_FEATURES) {
+      const badge = renderToStaticMarkup(<PlanBadge feature={key} />);
+      const community = render(<Gate feature={key} viewerPlan="community" />, { provider: true });
+      if (badge === "" || !community.includes(badge)) continue; // no badge for a Community reader: nothing for the Pro half to prove
+      const pro = render(<Gate feature={key} viewerPlan="pro" />, { provider: true });
+      expect(pro, `${key}: the pass is still offered to a Pro viewer`).toContain("data-pass-cta");
+      expect(pro, `${key}: no plan badge on a pass offer to a Pro viewer`).not.toContain(badge);
+      expect(community, `${key}: the Community card still carries the badge`).toContain(badge);
+      judged.push(key);
+    }
+    // Anti-vacuity: both of the keys a Pro organisation actually meets a limit on are judged, and so is at least one more.
+    expect(judged, `judged ${judged.length} of ${PASS_FEATURES.size} pass-lifted keys`).toEqual(expect.arrayContaining([ENTRANTS, "divisions.per_competition.max"]));
+    expect(judged.length).toBeGreaterThan(2);
+  });
+
+  it("the pill links to the pass and says so, not to the contact page", () => {
+    pathname = "/o/riverside/c/summer-league/d/main";
+    const html = render(<Gate feature={ENTRANTS} viewerPlan="pro" compact />, { provider: true });
+    expect(html).toContain(`href="${PASS_HREF}"`);
+    expect(html).toContain(FROM);
+    expect(html).not.toContain("/contact?topic=");
+    expect(html).not.toContain(t(uiEn as unknown as Dict, "upgrade.contactUs"));
+  });
+
+  it("with no pass on offer (the layout says the plan covers it: paid_plan) a Pro pill still goes to the conversation", () => {
+    pathname = "/o/riverside/c/summer-league/d/main";
+    const html = render(<Gate feature={ENTRANTS} viewerPlan="pro" compact />, { paidPlan: true });
+    expect(html).toContain('href="/contact?topic=other"');
+    expect(html).not.toContain(PASS_HREF);
+  });
+
+  it("outside a competition (no pass href) a Pro pill goes to the conversation too: nothing there can sell a pass", () => {
+    pathname = "/o/riverside/settings/billing";
+    const html = render(<Gate feature={ENTRANTS} viewerPlan="pro" compact />, { provider: true });
+    expect(html).toContain('href="/contact?topic=other"');
+  });
+});
+
+// Plan limits PR 4, D8 fix 1 (review I2): a competition whose HELD pass is bigger than Pro on the divisions and the teams or players per
+// division. At that pass's own ceiling "Go Pro" is no way on (Pro holds less) and "Pro covers every competition" is false; the card says
+// the way on is a conversation. The layout says whether the held pass is bigger (`passAbovePro`); a pass that is not bigger keeps the plan.
+describe("UpgradeGate — a held pass bigger than Pro (D8 fix 1)", () => {
+  const ABOVE_PRO = ["divisions.per_competition.max", "entrants.per_division.max"] as const;
+  const CONTACT = 'href="/contact?topic=other"';
+  const CONTACT_US = t(uiEn as unknown as Dict, "upgrade.contactUs");
+
+  it("premise: the two keys the held pass carries past Pro are lifted by the pass, and some other lifted key exists for the control", () => {
+    expect([...PASS_ABOVE_PRO_KEYS].sort()).toEqual([...ABOVE_PRO].sort());
+    for (const key of ABOVE_PRO) expect(PASS_FEATURES.has(key), key).toBe(true);
+    expect([...PASS_FEATURES].some((k) => !PASS_ABOVE_PRO_KEYS.has(k)), "a pass-lifted key outside the two").toBe(true);
+  });
+
+  it.each(ABOVE_PRO)("%s: the card drops Go Pro, the Pro badge and the 'Pro covers every competition' claim, and sends the reader to us", (key) => {
+    pathname = "/o/riverside/c/summer-league/d/new";
+    const html = render(<Gate feature={key} />, { passKey: "event_pass", passAbovePro: true });
+    expect(html).toContain("data-pass-owned");
+    expect(html, "still says the pass is used up").toMatch(/used everything the Event Pass includes/i);
+    expect(html).not.toMatch(/Go Pro/);
+    expect(html).not.toContain("Pro covers every competition");
+    expect(html).not.toContain("/settings/billing");
+    expect(html).toContain(CONTACT);
+    expect(html).toContain(CONTACT_US);
+    expect(html, "and never the pass again").not.toContain(`/upgrade?feature=${key}`);
+  });
+
+  it.each(ABOVE_PRO)("%s: the pill says Contact us and goes to the conversation, not 'Upgrade' to billing", (key) => {
+    pathname = "/o/riverside/c/summer-league/d/new";
+    const html = render(<Gate feature={key} compact />, { passKey: "event_pass", passAbovePro: true });
+    expect(html).toContain(CONTACT);
+    expect(html).toContain(CONTACT_US);
+    expect(html).not.toContain("Upgrade →");
+    expect(html).not.toContain("/settings/billing");
+  });
+
+  it.each(ABOVE_PRO)("%s, the control: a held pass that is NOT bigger than Pro still sends the reader to Pro, card and pill", (key) => {
+    pathname = "/o/riverside/c/summer-league/d/new";
+    const card = render(<Gate feature={key} />, { passKey: "event_pass", passAbovePro: false });
+    expect(card).toMatch(/Go Pro/);
+    expect(card).toContain("Pro covers every competition in your organization.");
+    const pill = render(<Gate feature={key} compact />, { passKey: "event_pass", passAbovePro: false });
+    expect(pill).toContain("Upgrade →");
+  });
+
+  it("a pass-lifted key outside the two still sends a held pass to Pro, whatever the layout says about the pass", () => {
+    pathname = "/o/riverside/c/summer-league/d/new";
+    const other = [...PASS_FEATURES].find((k) => !PASS_ABOVE_PRO_KEYS.has(k))!;
+    const html = render(<Gate feature={other} />, { passKey: "event_pass", passAbovePro: true });
+    expect(html, other).toMatch(/Go Pro/);
   });
 });

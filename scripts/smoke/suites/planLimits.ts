@@ -1,7 +1,7 @@
 // Shared state and helpers (pass/fail counters, check, sessions, the HTTP/DB helpers, tag): see the header of that file.
 import { readFileSync } from "node:fs";
 import { assertPlayerCopyClean, planCapFragments, scanPlayerCopy, type PlayerPage } from "../../../apps/web/src/lib/player-plan-copy.ts";
-import { newSession, call, check, signIn, tag, v1, v1data, smokeDb, planCap, html, setPlan, insertEntitlementOverride, removeEntitlementOverride } from "../harness.ts";
+import { newSession, call, check, signIn, tag, v1, v1data, smokeDb, planCap, planFigure, html, setPlan, insertEntitlementOverride, removeEntitlementOverride } from "../harness.ts";
 
 /**
  * The plan's entrant cap (`entrants.per_division.max`), over real HTTP against a Community organisation.
@@ -250,7 +250,10 @@ export async function planLimitsSuite(): Promise<void> {
     const gone = await v1(owner, `/api/v1/divisions/${id}`, "DELETE");
     check(`plan limits: ${what} is deleted to free a slot for the desk checks (${gone.status})`, gone.status === 200 || gone.status === 204);
   }
-  // A division with 80% of the cap held: near. No stage yet, so Pro has no limit on this format.
+  // A division with 80% of the cap held: near. No stage yet, so no format maximum holds Pro lower: the line says what Pro itself raises it
+  // to (its own figure, read from the table), or that Pro has no limit on this format when the plan states none.
+  const proPlaces = await planFigure("pro", "entrants.per_division.max");
+  check("plan limits: premise - Pro states a figure above Community's, or none", proPlaces !== undefined && (proPlaces === null || proPlaces > cap));
   const nearCount = Math.ceil((cap * 4) / 5);
   const nearly = await newDivision("Nearly Full");
   await addTeams(nearly, "Near", nearCount);
@@ -258,7 +261,10 @@ export async function planLimitsSuite(): Promise<void> {
   check('plan limits: a division at 80% of the cap carries the near strip (data-limit-kind="near")', nearNotice.kind === "near");
   check(
     "plan limits: the near line is the dictionary's sentence with the figures",
-    nearNotice.limit === fill(uiB4[`planCap.nearNoMax.${form(nearCount)}`], { n: count(nearCount), cap: count(cap) }),
+    nearNotice.limit ===
+      (proPlaces === null || proPlaces === undefined
+        ? fill(uiB4[`planCap.nearNoMax.${form(nearCount)}`], { n: count(nearCount), cap: count(cap) })
+        : fill(uiB4[`planCap.near.${form(nearCount)}`], { n: count(nearCount), cap: count(cap), max: count(proPlaces) })),
   );
   check("plan limits: a near line has no offer pill of its own (the sentence names what Pro does)", nearNotice.offers === 0);
   // One short of the near band: nothing.

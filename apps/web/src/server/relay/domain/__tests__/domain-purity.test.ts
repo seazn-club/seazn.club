@@ -39,10 +39,10 @@ const ENV_READERS: ReadonlySet<string> = (() => {
 const ALLOWED_SOURCE = /^(\.\.\/config|\.\/[\w-]+|@\/server\/api-v1\/capture-schemas)$/;
 
 describe("server/relay/domain is pure", () => {
-  it("has the twenty units (capture QR v2: T4a's stream-code, pairing, slot, poll-seconds; T4b's beat-answer, end-reason, phone-lost; PR-2 T2's auto-stream, phone-health; T6's health-reasons; the record upload's capture-record; the 2026-10-18 sizing alarm's ladder; Owed 108 fix (b)'s phone-live; court stream Task 5's court-stream; Seazn-hosted Task 46's delivery)", () => {
+  it("has the twenty-one units (capture QR v2: T4a's stream-code, pairing, slot, poll-seconds; T4b's beat-answer, end-reason, phone-lost; PR-2 T2's auto-stream, phone-health; T6's health-reasons; the record upload's capture-record; the 2026-10-18 sizing alarm's ladder; Owed 108 fix (b)'s phone-live; court stream Task 5's court-stream; Seazn-hosted Task 46's delivery; plan limits PR 4 D1's stream-cost)", () => {
     expect(files.map((f) => f.name).sort()).toEqual([
       "auto-stream.ts", "beat-answer.ts", "capture-record.ts", "court-stream.ts", "credits.ts", "delivery.ts", "end-reason.ts", "expiry.ts", "health-reasons.ts", "ladder.ts", "pairing.ts",
-      "phone-health.ts", "phone-live.ts", "phone-lost.ts", "poll-seconds.ts", "retention.ts", "runner.ts", "session.ts", "slot.ts", "stream-code.ts",
+      "phone-health.ts", "phone-live.ts", "phone-lost.ts", "poll-seconds.ts", "retention.ts", "runner.ts", "session.ts", "slot.ts", "stream-code.ts", "stream-cost.ts",
     ]);
   });
   it("imports nothing impure and never reads the clock", () => {

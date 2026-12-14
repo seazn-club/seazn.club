@@ -12,7 +12,8 @@ export interface PackageRow {
   divisionId: string | null;
   /** The division's name when the row was written, for the credit history after a delete. */
   divisionName: string;
-  /** On the ladder: asserted when the row is read (`livePackage`), so a price is never quoted for a size off it. */
+  /** On the ladder a row may hold (256 included: it is off sale, not invalid): asserted when the row is read (`livePackage`), so a price is
+   *  never quoted for a size off it. */
   size: OnlineSize;
   /** Null until paid; true = the camera price was paid (P19: never lowered). */
   camerasPaid: boolean | null;
@@ -22,6 +23,9 @@ export interface PackageRow {
   creditsRefunded: number;
   /** Included credits given up on a move down or a refund because their month had ended (P6). */
   creditsForfeited: number;
+  /** The credits per 16 players this package was priced at (V587): every row that existed before the rate was stored reads 1. A package is
+   *  valued at its OWN rate; a paid change re-prices it at the catalogue's and writes that here (pay.ts). */
+  creditsPer16: number;
   paidAt: Date | null;
   paidBy: string | null;
   frozenAt: Date | null;

@@ -8,10 +8,12 @@ import { TrackOnMount } from "@/components/analytics-track-mount";
 import { EVENTS } from "@/lib/analytics-events";
 import {
   buildPricingSections,
+  sectionsForColumns,
   PRICING_PLAN_KEYS,
   PRICING_COLUMN_LABEL_KEY,
   type MatrixData,
   type PricingPlanKey,
+  type PricingRow,
 } from "@/lib/pricing-matrix";
 import { FEE_BPS_KEY, feeNumber, isFeeBps } from "@/lib/fee-rate";
 import { lowestPricedRung } from "@/lib/pass-ladder";
@@ -25,6 +27,7 @@ import {
   MARKETING_SPAN_KEY,
 } from "@/lib/pricing-cards";
 import { PASS_SPAN, passSpanFor } from "@/lib/event-pass-dates";
+import { passOutgrowsProIn } from "@/lib/pass-comparison";
 import { loadPricingMatrix } from "@/lib/pricing-matrix-server";
 import {
   formatMinor,
@@ -41,6 +44,7 @@ import { isPaidPlan, orgPlanKey } from "@/lib/entitlements";
 import { passCtaVariant } from "@/lib/pass-cta";
 import { onSale } from "@/lib/on-sale";
 import { CurrencySwitcher } from "@/components/currency-switcher";
+import { Hint } from "@/components/ui/hint";
 import { ProPriceCard } from "@/components/pro-price-card";
 import { getDictionary, plural, t } from "@/lib/i18n";
 import { streamLength } from "@/lib/stream-figures";
@@ -163,7 +167,6 @@ export default async function PricingPage({
   // enforces (spec 2026-07-18 pro-plus-tier §5; v17 SPEC-6 A1 for credits). DB
   // may be unreachable at build: fail soft to an empty table.
   const matrix: MatrixData = await loadPricingMatrix().catch(() => ({}));
-  const sections = buildPricingSections(matrix, lang);
 
   // The credit chip on each card names STREAMING credits (owner, 2026-11-16: "remove AI credit and say Streaming");
   // AI credits are a row of the comparison table below. The count is the live `streaming.credits.monthly` value —
@@ -197,6 +200,9 @@ export default async function PricingPage({
   // choice that cannot be taken.
   const passOnSale = onSale("event_pass");
   const planColumns = PRICING_PLAN_KEYS.filter((plan) => plan !== "event_pass" || passOnSale);
+  // A row only the pass ticks ("Free on an Event Pass") would print dashes under every column left, which reads as "not free": it leaves with
+  // its column (lib/pricing-matrix `sectionsForColumns`).
+  const sections = sectionsForColumns(buildPricingSections(matrix, lang), planColumns);
   // The add-ons strip's credits line quotes the cheapest AI pack ON SALE, and is dropped when none is.
   const lowestCreditPrice = lowestOnSaleCreditPackAmount(currency);
 
@@ -242,6 +248,7 @@ export default async function PricingPage({
   // page already resolves the viewer this way (MarketingNav → /dashboard).
   // Fail soft to the anonymous column — a marketing page must render even if
   // the session or the plan read is unavailable.
+  const passBiggerThanPro = passOutgrowsProIn(matrix, offeredRung.key);
   const passCta = await passColumnCta().catch(() => "signup" as const);
   const proMonthly = formatMinor(proPrice("monthly", currency), currency);
 
@@ -280,6 +287,11 @@ export default async function PricingPage({
   // The streams row's note ("... up to {length}") reads the relay's own cap, with its unit and plural; every other note has no placeholder, and `t()`
   // leaves it untouched.
   const noteVars = { length: streamLength(d, lang) };
+
+  // A row's label, in the table and in the phone accordion alike (ONE place, so the two cannot drift). A row with a note is a dotted label
+  // that opens its note in a bubble (components/ui/hint.tsx); a row with none is the bare label.
+  const rowLabel = (r: PricingRow) =>
+    r.noteKey ? <Hint note={t(d, r.noteKey, noteVars)}>{t(d, r.labelKey)}</Hint> : t(d, r.labelKey);
 
   // Most matrix cells are locale-free literals (numbers, ∞, ✓, —); only the
   // "passedEvent" prose cell is a real dict key (see lib/pricing-matrix).
@@ -372,6 +384,13 @@ export default async function PricingPage({
                     <p className="max-w-[48ch] text-[0.9375rem] leading-snug text-[#5a4b78]">
                       {t(d, "pricing.pass.note", { window: passSpanFor(d, lang, PASS_SPAN.window, MARKETING_SPAN_KEY) })}
                     </p>
+                    {/* Owner-approved 2026-12-13: what the pass is FOR, said beside the ticket. Shown only while the plan table backs it
+                        (`passOutgrowsPro`), and its "for 30 days" is the same window the note above prints. */}
+                    {passBiggerThanPro && (
+                      <p className="mt-2 max-w-[48ch] text-[0.9375rem] font-medium leading-snug text-night" data-pass-vs-pro>
+                        {t(d, "pricing.pass.vsPro", { window: passSpanFor(d, lang, PASS_SPAN.window, MARKETING_SPAN_KEY) })}
+                      </p>
+                    )}
                   </div>
 
                   {/* the lit tear-off stub: serial, ADMIT ONE, the M rung and
@@ -671,14 +690,7 @@ export default async function PricingPage({
                           </tr>
                           {section.rows.map((r) => (
                             <tr key={r.labelKey}>
-                              <td className="font-medium text-slate-700">
-                                {t(d, r.labelKey)}
-                                {r.noteKey && (
-                                  <span className="mt-0.5 block text-xs font-normal text-slate-500">
-                                    {t(d, r.noteKey, noteVars)}
-                                  </span>
-                                )}
-                              </td>
+                              <td className="font-medium text-slate-700">{rowLabel(r)}</td>
                               {planColumns.map((plan, i) => (
                                 <td
                                   key={plan}
@@ -725,14 +737,7 @@ export default async function PricingPage({
                                   className="flex items-center justify-between gap-3 py-1.5"
                                   data-pricing-accordion-row={r.labelKey}
                                 >
-                                  <dt className="min-w-0 text-slate-600">
-                                    {t(d, r.labelKey)}
-                                    {r.noteKey && (
-                                      <span className="mt-0.5 block text-xs font-normal text-slate-500">
-                                        {t(d, r.noteKey, noteVars)}
-                                      </span>
-                                    )}
-                                  </dt>
+                                  <dt className="min-w-0 text-slate-600">{rowLabel(r)}</dt>
                                   <dd className={`shrink-0 font-medium ${CELL_TONE[plan]}`}>
                                     {cellText(r.cells[plan])}
                                   </dd>

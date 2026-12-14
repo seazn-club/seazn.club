@@ -63,6 +63,17 @@ vi.mock("@/lib/currency-server", () => ({
   },
 }));
 
+// PR 4 D3: what each kind of destination costs on THIS competition (an Event Pass is competition-scoped): the server's one read, doubled here and
+// counted. The real table is `streamCostsFor` (server/__tests__/stream-costs.test.ts).
+const costRead = vi.hoisted(() => ({ calls: [] as [string, string][], fails: false }));
+vi.mock("@/server/stream-costs", () => ({
+  streamCostsFor: async (orgId: string, competitionId: string) => {
+    costRead.calls.push([orgId, competitionId]);
+    if (costRead.fails) throw new Error("the cost read failed");
+    return { marker: "the-table" };
+  },
+}));
+
 import Page from "../page";
 import { t } from "@/lib/i18n-runtime";
 import type { Dict } from "@/lib/i18n-constants";
@@ -151,6 +162,50 @@ describe("Online Chess credits - the page hands the shell the organisation's cur
     const props = await shellProps();
     expect(props.currency).toBeUndefined();
     expect(currencyRead.calls).toEqual([]);
+  });
+});
+
+// PR 4 D3 (m9): the court sheet's radios say what a stream to each costs. The cost is read on the server and crosses to the island as a prop - the
+// seam where a page that never passes it would compile, render and leave every radio silent.
+describe("PR 4 D3 - the page hands the shell the stream cost table, for an organiser only", () => {
+  const shellProps = async () => {
+    const tree = (await Page({ params: Promise.resolve({ orgSlug: "riverside", compSlug: "summer-league" }), searchParams: Promise.resolve({}) })) as {
+      props: { children: { type: unknown; props: { streamCosts?: unknown; orgId?: string } } };
+    };
+    expect(tree.props.children.type).toBe(MatchDayShell);
+    return tree.props.children.props;
+  };
+
+  it("an organiser's page carries the table read for THIS organisation and THIS competition, once", async () => {
+    h.frozen = false;
+    h.canEdit = true;
+    costRead.calls.length = 0;
+    const props = await shellProps();
+    expect(props.streamCosts).toEqual({ marker: "the-table" });
+    expect(costRead.calls).toEqual([["org-1", "comp-1"]]);
+  });
+
+  it("a view-only reader's page carries none and the read is never made (the pair)", async () => {
+    h.frozen = false;
+    h.canEdit = false;
+    costRead.calls.length = 0;
+    const props = await shellProps();
+    expect(props.streamCosts).toBeUndefined();
+    expect(costRead.calls).toEqual([]);
+  });
+
+  it("fails soft: a cost read that throws leaves the sheet without a cost line, and the page still renders", async () => {
+    h.frozen = false;
+    h.canEdit = true;
+    costRead.calls.length = 0;
+    costRead.fails = true;
+    try {
+      expect((await shellProps()).streamCosts).toBeUndefined();
+      expect(costRead.calls, "the read WAS attempted - the missing table is a fallback, not a skipped call").toEqual([["org-1", "comp-1"]]);
+      expect(await render(), "the page renders the competition").toContain("Summer League");
+    } finally {
+      costRead.fails = false;
+    }
   });
 });
 

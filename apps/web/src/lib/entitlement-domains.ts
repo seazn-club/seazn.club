@@ -73,8 +73,14 @@ export const ENTITLEMENT_DOMAINS: { slug: string; features: string[] }[] = [
   // Streaming joined the comparison on 2026-11-16 (owner: "need to update the pricing page"). Until then the three keys
   // were deliberately in NO section (Task 14b left /pricing as an owner question). Both flags are true on every plan —
   // the all-true precedent of `formats.double_elim` — and the credits row is the one that differs.
+  //
+  // Plan limits D7 (owner, 2026-12-13): two more rows read straight from V577's catalogue keys, after the credits row they qualify.
+  // `streaming.own_channel_free` (a stream to the organiser's own channel costs no credit: the Event Pass only) and
+  // `streaming.courts_at_once.max` (how many courts one organisation streams at once). /admin lists them under this section too,
+  // where they were under "other" until now.
   { slug: "streaming", features: [
     "streaming.relay", "streaming.overlay", "streaming.credits.monthly",
+    "streaming.own_channel_free", "streaming.courts_at_once.max",
   ]},
   // The hall TV screens (plan limits C7, owner 2026-12-08): the slideshow and the court screens are on EVERY plan, so /pricing's two
   // rows for them have no entitlement behind them (`EVERY_PLAN_ROWS` in lib/pricing-matrix.ts); what a plan changes is how fast the

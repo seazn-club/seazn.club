@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { test, expect, type Browser, type BrowserContext, type Locator, type Page } from "@playwright/test";
-import { PROD_TARGET, TAG, apiJson, withDb } from "./helpers";
+import { PROD_TARGET, TAG, apiJson, communityLimit, withDb } from "./helpers";
 import { consentedAnonymousState } from "./scorepad-a11y-kit";
 import { waitForHydration } from "./directory-kit";
 
@@ -537,6 +537,13 @@ test("Change email keeps every answer and resends under the same reference; the 
 
 test("nothing fits: no Best fit and nothing picked, League still offered; a refresh keeps the answers; a size that fits badges only the richest", async ({ browser }) => {
   test.setTimeout(2 * NAV_MS + 30 * ACT_MS);
+  // The cards count the field the claim would build: the size asked, held to the free plan's entrants per division. That limit is READ from
+  // the catalogue (never typed), so a re-cut moves the sizes below with it. The size is asked ABOVE it, which also proves the cards count
+  // the held field, and the day is the least one can hold (one court, one hour), so nothing fits at ANY field the limit allows.
+  const cap = await communityLimit("entrants.per_division.max");
+  const FITS_AT = 12; // the mock's A2 below: 12 players, 4 courts, 6 hours
+  expect(cap, "premise: the limit leaves room for the 12-player case below, and a field no day of one court and one hour holds").toBeGreaterThanOrEqual(FITS_AT);
+  const typed = cap + 8;
   const ctx = await visitor(browser);
   const page = await ctx.newPage();
   try {
@@ -545,9 +552,14 @@ test("nothing fits: no Best fit and nothing picked, League still offered; a refr
     await waitForHydration(w.next());
     await advance(w, "size");
 
-    // 40 players on the cards' default 2 courts and 4 hours (Planning closed): nothing fits.
-    await w.field("start.wizard.entrants").fill("40");
-    await expect(w.root.locator('button[aria-controls="start-planning"]')).toHaveAttribute("aria-expanded", "false");
+    // More players than the plan holds, on one court for one hour (Planning opened for it): nothing fits.
+    await w.field("start.wizard.entrants").fill(String(typed));
+    const planning = w.root.locator('button[aria-controls="start-planning"]');
+    await expect(planning, "Planning starts closed").toHaveAttribute("aria-expanded", "false");
+    await planning.click();
+    await expect(planning).toHaveAttribute("aria-expanded", "true");
+    await w.field("start.wizard.courts").fill("1");
+    await w.field("start.wizard.hours").fill("1");
     expect(await cardOrder(w)).toEqual(FIXED_CARDS);
     await expect(w.root.locator("[data-best-fit]"), "nothing fits: no Best fit").toHaveCount(0);
     // What "nothing fits" means on screen: every card that can be built says Runs over, and none says Fits.
@@ -572,15 +584,16 @@ test("nothing fits: no Best fit and nothing picked, League still offered; a refr
     await page.reload();
     await expect(w.root).toHaveAttribute("data-step", "size");
     await waitForHydration(w.next());
-    await expect(w.field("start.wizard.entrants")).toHaveValue("40");
+    await expect(w.field("start.wizard.entrants")).toHaveValue(String(typed));
     await expect(w.format("league"), "the pick survives the refresh").toBeChecked();
     await expect(w.root.locator("[data-best-fit]")).toHaveCount(0);
     await expect(w.next()).toBeEnabled();
 
     // A size that fits (the mock's A2: 12 players, 4 courts, 6 hours — League runs over; groups + knockout, knockout and
     // Swiss fit; Swiss gives each player the most matches): exactly one badge, on Swiss.
-    await w.field("start.wizard.entrants").fill("12");
-    await w.root.locator('button[aria-controls="start-planning"]').click();
+    await w.field("start.wizard.entrants").fill(String(FITS_AT));
+    // Planning came back open with the refresh (its courts and hours ride the address): it is used as it is, never toggled shut.
+    await expect(planning, "Planning is still open after the refresh").toHaveAttribute("aria-expanded", "true");
     await w.field("start.wizard.courts").fill("4");
     await w.field("start.wizard.hours").fill("6");
     await expect(w.root.locator("[data-best-fit]")).toHaveCount(1);

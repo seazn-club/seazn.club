@@ -23,7 +23,7 @@ import { courtCodeView } from "@/server/relay/domain/court-stream";
 import { type CodeCall, codeServes, codeStatus, type CodeView, normaliseCode, type RecordTail, recordTailAnchor } from "@/server/relay/domain/stream-code";
 import type { CourtLinkRef, ResolvedCourtCode } from "./court-stream-codes";
 import { liveCourtLinkFor } from "./court-streams";
-import { seaznClosed, seaznOrder, seaznWhere } from "./stream-targets";
+import { ownChannelFirstFor, seaznClosed, seaznOrder, seaznWhere } from "./stream-targets";
 import { seaznOfferable } from "@/server/relay/seazn-offerable";
 import { insertStreamCode, openStreamCodeTok, wipeStreamCodeTok } from "@/server/relay/secret-columns";
 import { fireNudge, nudgeCodesOver } from "./stream-sessions/nudge";
@@ -539,9 +539,15 @@ export async function fixtureStreamTarget(
   exec: Tx | typeof sql, a: { orgId: string; fixtureId: string },
 ): Promise<{ id: string; label: string; source: StreamTargetSource } | null> {
   const seazn = seaznOfferable();
+  // PR 4 D3 (owner, 2026-12-13): with a live Event Pass the org's own channel is the default, ahead of Seazn. The same order `listStreamTargets`
+  // draws for this competition, decided in `seaznOrder` and read from the one `streaming.own_channel_free` answer; phone, auto and the public
+  // page's video plan all ask THIS function, so they follow. A court link names its own target and does not ask it.
+  const [comp] = await exec<{ competition_id: string }[]>`
+    select d.competition_id from fixtures f join divisions d on d.id = f.division_id where f.id = ${a.fixtureId}`;
+  const ownFirst = seazn && (await ownChannelFirstFor(a.orgId, comp?.competition_id ?? null));
   const [r] = await exec<{ has_row: boolean; saved_id: string | null; live: { id: string; label: string }[] }[]>`
     select coalesce(st.target_chosen, false) as has_row, st.target_id as saved_id,
-           coalesce((select json_agg(json_build_object('id', o.id, 'label', o.label) ${seaznOrder(seazn)})
+           coalesce((select json_agg(json_build_object('id', o.id, 'label', o.label) ${seaznOrder(seazn, ownFirst)})
                        from org_stream_targets o
                       where o.org_id = ${a.orgId} and o.archived_at is null ${seaznWhere(seazn)}), '[]'::json) as live
       from (select 1) as one

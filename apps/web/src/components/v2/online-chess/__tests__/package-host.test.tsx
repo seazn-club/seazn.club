@@ -11,7 +11,7 @@ import { propsOf, renderIsland } from "@/components/__tests__/_hook-harness";
 import { BuyStreamCredits } from "@/components/buy-stream-credits";
 import { ApiV1Error } from "@/lib/client-v1";
 import { ONLINE_PACKAGE_CODES, ONLINE_SIZES, packagePrice, type OnlineSize } from "@/lib/online-chess-package";
-import { quoteOf } from "@/lib/__tests__/_receipt-quote";
+import { quoteOf, OLD_RATE } from "@/lib/__tests__/_receipt-quote";
 import type { PayBody } from "@/lib/online-receipt";
 import enUi from "@/dictionaries/en/ui.json";
 import { OnlinePaidChip } from "../paid-chip";
@@ -27,7 +27,7 @@ vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: refreshMock, pu
 vi.mock("@/lib/online-package-client", () => ({ payPackage: (d: string, b: PayBody) => pay(d, b), readPackageQuote: (d: string, c: unknown) => read(d, c) }));
 
 const UNPAID = { size: 64 as OnlineSize, paid: null, frozen: false };
-const PAID = { size: 32 as OnlineSize, paid: { size: 32 as OnlineSize, camerasPaid: false }, frozen: false };
+const PAID = { size: 32 as OnlineSize, paid: { size: 32 as OnlineSize, camerasPaid: false, creditsPer16: OLD_RATE }, frozen: false };
 const FROZEN_PAID = { ...PAID, frozen: true };
 const GRANDFATHERED = { size: 16 as OnlineSize, paid: null, frozen: true };
 
@@ -38,6 +38,7 @@ const PROPS: OnlinePackageHostProps = {
   held: 41,
   rounds: 5,
   cameras: false,
+  creditsPer16: OLD_RATE,
   viewerPlan: "pro",
   canEdit: true,
   request: null,
@@ -65,8 +66,8 @@ describe("which line is drawn", () => {
   it("an unpaid package draws the amber pay line with the stored size, the held count and the price from the leaf - and no chip, no receipt", () => {
     const h = mount({ cameras: true });
     expect(find(h, OnlinePayLine)).toBeDefined();
-    expect(propsOf(find(h, OnlinePayLine)!)).toMatchObject({ held: 41, size: 64, owed: packagePrice(64, true), readOnly: false });
-    expect(packagePrice(64, true), "premise: the camera is in the owed figure").toBe(8);
+    expect(propsOf(find(h, OnlinePayLine)!)).toMatchObject({ held: 41, size: 64, owed: packagePrice(64, true, OLD_RATE), readOnly: false });
+    expect(packagePrice(64, true, OLD_RATE), "premise: the camera is in the owed figure").toBe(8);
     expect(find(h, OnlinePaidChip)).toBeUndefined();
     expect(receipt(h)).toBeUndefined();
   });
@@ -114,7 +115,7 @@ describe("what a press opens", () => {
   it("Change size on the chip opens a CHANGE receipt with no size chosen (the list)", () => {
     const h = mount({ stored: PAID });
     (propsOf(find(h, OnlinePaidChip)!).onChangeSize as () => void)();
-    expect(receiptProps(h)).toMatchObject({ mode: "change", size: null, facts: { paid: { size: 32, camerasPaid: false }, storedSize: 32 } });
+    expect(receiptProps(h)).toMatchObject({ mode: "change", size: null, facts: { paid: { size: 32, camerasPaid: false, creditsPer16: OLD_RATE }, storedSize: 32 } });
   });
 
   it("Change size on the AMBER line is the strip's, not a receipt: it calls the parent's handler and opens nothing", () => {
@@ -184,7 +185,7 @@ describe("the checkout return (?oc=pay): opens once per arrival, however the pag
     let opened = 0;
     let skipped = 0;
     for (const paid of ONLINE_SIZES) {
-      const stored = { size: paid, paid: { size: paid, camerasPaid: false }, frozen: false };
+      const stored = { size: paid, paid: { size: paid, camerasPaid: false, creditsPer16: OLD_RATE }, frozen: false };
       for (const named of ONLINE_SIZES) {
         const r = receipt(mount({ stored, request: { size: named, key: "cs_a" } }));
         if (named === paid) {
@@ -207,7 +208,7 @@ describe("the checkout return (?oc=pay): opens once per arrival, however the pag
     expect(receiptProps(first)).toMatchObject({ mode: "pay", size: 64 });
     await receiptProps(first).onConfirm({ size: 64, expectedOwed: 8, cameras: false });
     expect(pay).toHaveBeenCalledTimes(1);
-    const paid = { size: 64 as OnlineSize, paid: { size: 64 as OnlineSize, camerasPaid: false }, frozen: false };
+    const paid = { size: 64 as OnlineSize, paid: { size: 64 as OnlineSize, camerasPaid: false, creditsPer16: OLD_RATE }, frozen: false };
     const reload = mount({ stored: paid, request: { size: null, key: "cs_a" } }); // a browser reload: a fresh mount, the same address
     expect(receipt(reload), "the reload after paying").toBeUndefined();
     reload.rerender({ ...PROPS, stored: paid, request: null });
@@ -253,7 +254,7 @@ describe("the checkout return (?oc=pay): opens once per arrival, however the pag
 // were short for, either way. At the paid size the answer alone is a change only when it is not what the package holds; the answer the package holds
 // there is a finished arrival (m4: the reload after paying opens nothing).
 describe("the checkout return carries the camera answer, both directions (Task 15)", () => {
-  const PAID_WITH_CAMERA = { ...PAID, paid: { size: 32 as OnlineSize, camerasPaid: true } };
+  const PAID_WITH_CAMERA = { ...PAID, paid: { size: 32 as OnlineSize, camerasPaid: true, creditsPer16: OLD_RATE } };
 
   it("the answer the package does NOT hold, at the paid size or none named: a change receipt with no size chosen, on that answer - both ways", () => {
     let checked = 0;
@@ -305,7 +306,7 @@ describe("the checkout return carries the camera answer, both directions (Task 1
     let checked = 0;
     for (const size of ONLINE_SIZES) {
       for (const camerasPaid of [false, true]) {
-        const stored = { size, paid: { size, camerasPaid }, frozen: false };
+        const stored = { size, paid: { size, camerasPaid, creditsPer16: OLD_RATE }, frozen: false };
         expect(receiptProps(mount({ stored, request: { size, key: "cs_a", cameras: !camerasPaid } })), `paid ${size}/${camerasPaid}`).toMatchObject({ mode: "change", size: null, cameras: !camerasPaid });
         expect(receipt(mount({ stored, request: { size, key: "cs_a", cameras: camerasPaid } })), `paid ${size}/${camerasPaid}: held`).toBeUndefined();
         checked += 1;
@@ -448,7 +449,7 @@ describe("the credits chooser a short balance opens (owner ruling 8)", () => {
         }
       }
     }
-    expect(checked).toBe(30);
+    expect(checked, "three packs x four sizes on sale x two camera answers").toBe(24);
   });
 
   it("with no org to charge (a reader the page could not resolve one for) it is a link to the credits page, never a dead button", () => {

@@ -23,7 +23,7 @@ const TO = 300;
 /** A Community division with room, a format far above the limit, an offline-free fee, nobody waiting. Each case overrides what it is about. */
 function input(over: Partial<PlanCapNoticeInput> = {}): PlanCapNoticeInput {
   const base: PlanCapNoticeInput = {
-    planCap: CAP, capOwner: "plan", formatMax: BIG_FORMAT, doorCap: CAP, onlineBinder: null, size: null, promotionOk: true, startField: 0, started: false,
+    planCap: CAP, capOwner: "plan", formatMax: BIG_FORMAT, proFigure: null, doorCap: CAP, onlineBinder: null, size: null, promotionOk: true, startField: 0, started: false,
     held: 0, waiting: 0, paid: 0, feeMinor: null, takesCard: false, feeLocked: false, fromBps: null, toBps: null, currency: "usd",
   };
   return { ...base, ...over };
@@ -364,5 +364,40 @@ describe("the waiting list: an upgrade promotes nobody, so the desk says who is 
 
   it("a started division with room and people waiting still gets the room line (it is not about the plan)", () => {
     expect(planCapNotice(input({ planCap: null, doorCap: null, started: true, formatMax: null, held: 10, waiting: 2 })).waiting).toEqual({ kind: "room", waiting: 2 });
+  });
+});
+
+describe("what Pro raises the limit to is Pro's own figure, held to the format's maximum (owner decision 2026-12-13: Pro holds 64)", () => {
+  // Stand-in figures, not plan rows: a limit of 32 (CAP) and a Pro figure of 100 above it; the answers are worked from the rule "the lower
+  // of Pro's figure and the format's maximum".
+  const PRO = 100;
+  const near = (over: Partial<PlanCapNoticeInput>) => planCapNotice(input({ held: 26, ...over })).limit;
+
+  it("a format that starts more than Pro holds: Pro's figure, not the format's", () => {
+    expect(near({ proFigure: PRO })).toEqual({ kind: "near", held: 26, cap: CAP, max: PRO, saving: null });
+  });
+
+  it("a format that starts fewer than Pro holds: the format's maximum (the right answer differs from Pro's figure)", () => {
+    expect(near({ proFigure: PRO, formatMax: 50 })).toEqual({ kind: "near", held: 26, cap: CAP, max: 50, saving: null });
+  });
+
+  it("a format with no maximum: Pro's figure, so the line no longer says Pro has no limit", () => {
+    expect(near({ proFigure: PRO, formatMax: null })).toEqual({ kind: "near", held: 26, cap: CAP, max: PRO, saving: null });
+  });
+
+  it("no Pro figure stated and no format maximum: the 'no limit' answer is still what a catalogue that says so gets", () => {
+    expect(near({ proFigure: null, formatMax: null })).toEqual({ kind: "near", held: 26, cap: CAP, max: null, saving: null });
+  });
+
+  it("a Pro figure no higher than today's limit raises nothing: no line promises it", () => {
+    expect(near({ proFigure: CAP, formatMax: null }).kind).toBe("none");
+    expect(near({ proFigure: CAP - 1, formatMax: null }).kind).toBe("none");
+  });
+
+  it("an online division: the lowest of Pro's figure, the bought size and the online maximum", () => {
+    const online = { onlineBinder: "plan" as const };
+    expect(near({ ...online, proFigure: PRO, size: ONLINE_MAX, formatMax: null })).toMatchObject({ kind: "near", max: PRO });
+    expect(near({ ...online, proFigure: PRO, size: 64, formatMax: null })).toMatchObject({ kind: "near", max: 64 });
+    expect(near({ ...online, proFigure: ONLINE_MAX * 2, size: null, formatMax: null })).toMatchObject({ kind: "near", max: ONLINE_MAX });
   });
 });

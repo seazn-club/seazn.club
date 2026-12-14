@@ -235,7 +235,7 @@ describe.skipIf(!HAS_DB)("GET …/stream-phone — a court-streamed match names 
     await fresh();
     await setCourtStream(day.auth, fx, true);
     const { data, raw } = await readCourt();
-    expect(data.court).toEqual({ name: "Court 2", targetLabel: "Club channel" });
+    expect(data.court).toEqual({ name: "Court 2", targetLabel: "Club channel", targetKind: "youtube" });
     expect(data.code, "the match has no code of its own").toBeNull();
     for (const secret of [linked.tok, linked.code, linked.id]) expect(raw.includes(secret), "a court secret on the wire").toBe(false);
   });
@@ -264,7 +264,7 @@ describe.skipIf(!HAS_DB)("GET …/stream-phone — a court-streamed match names 
     await ensureStreamCode(day.auth, fx);
     await setCourtStream(day.auth, fx, true);
     const { data } = await readCourt();
-    expect(data.court, "the court's phone streams the match").toEqual({ name: "Court 2", targetLabel: "Club channel" });
+    expect(data.court, "the court's phone streams the match").toEqual({ name: "Court 2", targetLabel: "Club channel", targetKind: "youtube" });
     expect(data.code?.state, "the printed code is still active (it pairs again once the switch is off)").toBe("active");
   });
 
@@ -287,7 +287,7 @@ describe.skipIf(!HAS_DB)("GET …/stream-phone — a court-streamed match names 
     expect((await readCourt()).data.phone, "premise: before the ON the panel reads the own phone").toMatchObject({ present: false });
     await setCourtStream(day.auth, fx, true);
     const released = await readCourt();
-    expect(released.data.court).toEqual({ name: "Court 2", targetLabel: "Club channel" });
+    expect(released.data.court).toEqual({ name: "Court 2", targetLabel: "Club channel", targetKind: "youtube" });
     expect(released.data.phone, "the phone that left is not the match's phone").toBeNull();
     await claim(linked, `court-phone-${randomUUID()}`);
     const { data } = await readCourt();
@@ -305,7 +305,7 @@ describe.skipIf(!HAS_DB)("GET …/stream-phone — a court-streamed match names 
     expect((await readCourt()).data.phone, "premise: nobody on the court code yet, so no phone — not the silent own one").toBeNull();
     await claim(linked, `court-phone-${randomUUID()}`);
     const { data, raw } = await readCourt();
-    expect(data.court).toEqual({ name: "Court 2", targetLabel: "Club channel" });
+    expect(data.court).toEqual({ name: "Court 2", targetLabel: "Club channel", targetKind: "youtube" });
     expect(data.phone).toMatchObject({ present: true, model: "Pixel 8", mode: "automatic" });
     expect(raw.includes(gone.phone), "the phone that left").toBe(false);
   });

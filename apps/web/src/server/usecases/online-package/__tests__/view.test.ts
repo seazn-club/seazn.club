@@ -18,9 +18,10 @@ import { sql } from "@/lib/db";
 import { patchDivision } from "@/server/usecases/divisions";
 import { forgetOnlineChessFlagCache } from "@/server/usecases/external-play/online-chess-flag";
 import { onlinePackageView } from "../view";
+import { onlineSizeOptions, switchOffRefundOf } from "@/lib/online-size-options";
 import {
-  balance, buy, catalogue, expectLeafPrices, freeze, gcPrice, liveOf, ocCompetition, ocDivision, ocOrg, pay, seedEntrants, seedStageKind,
-  seedSwiss, spendTheMonth, type Org,
+  CATALOGUE_RATE, OLD_RATE, balance, buy, catalogue, expectCatalogueRate, expectLeafPrices, freeze, gcPriceOld as gcPrice, liveOf, ocCompetition, ocDivision,
+  ocOrg as ocOrgAtCatalogue, ocOrgAtOldRate as ocOrg, oldRatePackage, pay, seedEntrants, seedStageKind, seedSwiss, spendTheMonth, type Org,
 } from "./_oc-rig";
 
 const HAS_DB = !!process.env.DATABASE_URL;
@@ -31,6 +32,7 @@ beforeAll(async () => {
   process.env.ONLINE_CHESS_ALWAYS = "1";
   forgetOnlineChessFlagCache();
   expectLeafPrices();
+  await expectCatalogueRate();
 });
 afterAll(async () => {
   if (ALWAYS === undefined) delete process.env.ONLINE_CHESS_ALWAYS;
@@ -62,7 +64,21 @@ describe.skipIf(!HAS_DB)("onlinePackageView: the strip's facts about a division'
     expect(v.stageKinds).toEqual(["swiss"]);
     expect(v.cameras).toBe(false);
     expect(v.balance).toBe(7);
-    expect(v.planCap).toBe(await catalogue("pro", "entrants.per_division.max"));
+    expect(v.planCap, "the rig org's places limit is lifted by staff: no plan limit").toBeNull();
+  });
+
+  it("the plan's own figure is what the strip reads when nobody lifted it: a Pro organisation reads Pro's, a Community one Community's", async () => {
+    let checked = 0;
+    for (const plan of ["pro", "community"] as const) {
+      const o = await ocOrg(plan);
+      const competitionId = await ocCompetition(o);
+      const d = await ocDivision(o, competitionId);
+      const figure = await catalogue(plan, "entrants.per_division.max");
+      expect(figure, `premise: ${plan} holds a figure`).not.toBeNull();
+      expect((await view({ o, competitionId, divisionId: d.id })).planCap, plan).toBe(figure);
+      checked++;
+    }
+    expect(checked, "anti-vacuity: both plans were read").toBe(2);
   });
 
   it("the empty case: a division with no stage and no entrant reads zero places, zero rounds and no stage kind", async () => {
@@ -91,16 +107,39 @@ describe.skipIf(!HAS_DB)("onlinePackageView: the strip's facts about a division'
     const s = await setup(9);
     await pay(s.o, s.divisionId, 32);
     const v = await view(s);
-    expect(v.stored).toEqual({ size: 32, paid: { size: 32, camerasPaid: false }, frozen: false });
+    // `creditsPer16`: the rate the org is pinned to, which the payment stored on the row (a package keeps the rate it was bought at).
+    expect(v.stored).toEqual({ size: 32, paid: { size: 32, camerasPaid: false, creditsPer16: 1 }, frozen: false });
+    expect(v.creditsPer16, "the catalogue's rate, for what a change is priced at").toBe(1);
     expect(v.balance).toBe(9 - gcPrice(32));
     expect((await balance(s.o.orgId)).total).toBe(9 - gcPrice(32)); // premise: the real ledger agrees
+  });
+
+  // The row-rate seam: `stored.paid.creditsPer16` is the ROW's rate and `creditsPer16` the catalogue's. Every other case here runs on an org
+  // pinned to rate 1, where the two are the same number, so a read that handed the page the catalogue's rate for the row's would pass them all.
+  // This one is an org at the catalogue's 2 holding a package bought at 1 (what V587 left every existing row), and reads what the page draws from it.
+  it("a package bought at the old rate beside the catalogue's: the page reads the ROW's rate for the package and the catalogue's for a change", async () => {
+    const o = await ocOrgAtCatalogue();
+    await spendTheMonth(o.orgId, 0);
+    await buy(o.orgId, 40);
+    const competitionId = await ocCompetition(o);
+    const d = await ocDivision(o, competitionId);
+    await oldRatePackage(o, d.id, 32, false); // 2 credits paid, at rate 1
+    const v = await onlinePackageView({ orgId: o.orgId, competitionId, divisionId: d.id });
+    expect(CATALOGUE_RATE, "premise: the catalogue's rate is not the row's").not.toBe(OLD_RATE);
+    expect(v.creditsPer16, "the catalogue's rate, for what a change is priced at").toBe(CATALOGUE_RATE);
+    expect(v.stored, "the row's own rate, for what the package is valued at").toEqual({ size: 32, paid: { size: 32, camerasPaid: false, creditsPer16: OLD_RATE }, frozen: false });
+    // What the page draws from it. Switching Online play off refunds what was PAID: 2 credits (32 at rate 1), not 4 (32 at the catalogue's 2).
+    expect(switchOffRefundOf({ storedOnline: true, onlinePlay: "off", stored: v.stored })).toEqual({ size: 32, price: 2 });
+    // The select's differences: a move to 64 costs 8 at the catalogue's rate, less the 2 paid; to 128 it is 16 - 2; the rate-1 figures (4 and 8) would say 2 and 6.
+    const options = onlineSizeOptions({ planCap: v.planCap, held: v.held, rounds: v.rounds, cameras: v.cameras, paid: v.stored!.paid, creditsPer16: v.creditsPer16 });
+    expect(options.map((x) => [x.size, x.diff])).toEqual([[16, 0], [32, 0], [64, 6], [128, 14]]);
   });
 
   it("a FROZEN package reads frozen, its paid state kept", async () => {
     const s = await setup(9);
     await pay(s.o, s.divisionId, 16);
     await freeze((await liveOf(s.divisionId)).id);
-    expect((await view(s)).stored).toEqual({ size: 16, paid: { size: 16, camerasPaid: false }, frozen: true });
+    expect((await view(s)).stored).toEqual({ size: 16, paid: { size: 16, camerasPaid: false, creditsPer16: 1 }, frozen: true });
   });
 
   it("cameras follow the division's effective camera policy (P9), never the paid state", async () => {

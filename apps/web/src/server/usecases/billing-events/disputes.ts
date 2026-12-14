@@ -4,6 +4,7 @@ import type Stripe from "stripe";
 import { sql } from "@/lib/db";
 import { log } from "@/server/logger";
 import { revokePassForReversedPayment } from "@/lib/billing";
+import { findPackPurchase, recordPackRefund } from "@/lib/credits";
 // The PURCHASE grant of a Seazn-credit pack lives in stream-credits-checkout.ts,
 // shared with reconcile-on-return (Task 14 G1).
 import { findStreamPurchase, recordStreamPackRefund } from "@/server/usecases/stream-credits";
@@ -41,10 +42,20 @@ async function disputedCharge(dispute: Stripe.Dispute): Promise<{ customer: stri
   return { customer: null, description: null };
 }
 
+/** The organisation a staff alert about a wallet names: a member of the billing group whose wallet it is, or the organisation itself when the
+ *  wallet is its own id (an organisation with no subscription row is a group of one). Null when the wallet is neither. */
+async function orgOfWallet(walletId: string): Promise<string | null> {
+  const inGroup = await primaryOrgForGroup(walletId);
+  if (inGroup) return inGroup;
+  const [own] = await sql<{ id: string }[]>`select id from organizations where id = ${walletId}`;
+  return own?.id ?? null;
+}
+
 /**
  * Disputes on PLATFORM charges (decisions 2026-07-18 §6.2): `created` = flag +
  * staff alert; `closed lost` on a subscription charge = auto-downgrade the org;
- * `closed lost` on a pass charge = revoke the pass; `closed won` clears the
+ * `closed lost` on a pass charge = revoke the pass; `closed lost` on a credit
+ * pack (AI or Seazn) = take the pack's credits back; `closed won` clears the
  * flag. Unlike a destination-charge dispute there is NO transfer to reverse —
  * a platform charge's money left the platform account directly, so recovery is
  * entitlement truth-up, never recoverDisputedTransfer. Registration + sponsor
@@ -125,6 +136,32 @@ export async function handlePlatformDispute(
         }
       }
       await notifyStaffDispute("stream_credits", stream.orgId, dispute, phase);
+      return true;
+    }
+
+    // AI credit pack charge? Matched by payment intent too, from the `pack_purchase` row that granted it, and ahead of the subscription branch for
+    // the same reason as the pack above: that branch matches on the Stripe CUSTOMER and returns false for a pack, so a disputed pack fell out
+    // of the dispatcher — a `created` failed for the sweeper to retry for ever, and a lost `closed` reached only the question of whether the
+    // payment bought a pass, leaving the credits with the organisation that took its money back.
+    //
+    // A lost dispute takes the credits back on the terms of a full refund, by the same writer and the same key (`pack_refund:${intent}`), so a
+    // dispute after a refund, or the other way round, takes nothing twice: at most what this payment granted and has not been spent since (a
+    // pack bought later is never what goes back), only from the `pack` bucket (never the monthly allowance), from the wallet that was
+    // credited, which for a billing group is the group's. A dispute that is won, or still open, takes nothing.
+    const aiPack = await findPackPurchase(sql, intent);
+    if (aiPack) {
+      let taken = 0;
+      if (phase === "closed" && dispute.status === "lost") {
+        const res = await recordPackRefund(intent);
+        // What this payment's take-back holds in total, not this call's: a redelivery after a failed ACK finds the key taken and writes
+        // nothing, and the alert must still say what the first call took.
+        taken = res.takenBack;
+        log.info(
+          { disputeId: dispute.id, intent, walletId: aiPack.walletId, purchased: aiPack.credits, takenBack: res.takenBack },
+          "billing: AI credit pack clawed back on a lost dispute",
+        );
+      }
+      await notifyStaffDispute("ai_credits", (await orgOfWallet(aiPack.walletId)) ?? aiPack.walletId, dispute, phase, { taken, purchased: aiPack.credits });
       return true;
     }
   }

@@ -15,7 +15,7 @@ import { createEntrants } from "../entrants";
 import { scoreEvent } from "../scoring";
 import { startDivision } from "../schedule";
 import { createStages } from "../stages";
-import { seedOrg } from "./_seed";
+import { liftPlanCap, seedOrg } from "./_seed";
 
 const cricketModule = builtinModules.find((m) => m.key === "cricket")!;
 
@@ -81,6 +81,7 @@ export async function plateRig(n: number, opts: { seeded?: number; autoProgress?
   const kind = opts.kind ?? FOOTBALL_KIND;
   const seeded = opts.seeded ?? n;
   const { auth } = await seedOrg("pro");
+  await liftPlanCap(auth.orgId, "entrants.per_division.max", n);
   const comp = await createCompetition(auth, { ends_on: "2030-12-31", name: "Plate " + randomUUID().slice(0, 6), visibility: "private", branding: {} });
   const division = await createDivision(auth, comp.id, {
     name: "Open",

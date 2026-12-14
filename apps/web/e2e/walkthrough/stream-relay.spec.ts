@@ -107,6 +107,10 @@ const CYCLE_MS = cycleMs(FAKE_CONNECT_MS);
 /** One fixture-page load, the budget openFixture waits for (spec 2026-09-30 §2: every open is now a full page load where
  *  a run-sheet row's toggle was not). Each case adds `NAVS * NAV_MS`, NAVS counted by reading the case. */
 const NAV_MS = 30_000;
+/** The destination LIST read, whatever it carries after the path: the panel asks `?fixture=<id>` (own channels first on a competition with a
+ *  live Event Pass, PR 4 D3), and a glob that ends at `stream-targets` does not match a URL that has a query - the route would intercept
+ *  nothing and the "read fails" cases would run against a healthy list. A RegExp reaches both; `page.unroute` takes this same object. */
+const STREAM_TARGETS_READ = /\/api\/v1\/orgs\/[^/]+\/stream-targets(?:\?.*)?$/;
 
 // ---------------------------------------------------------------------------
 // The deployment's stream capacity, handed out as the STREAM-SLOT POOL (e2e/helpers/stream-slot-pool.ts, which states
@@ -1583,7 +1587,7 @@ for (const width of [320, 1280] as const) {
     await page.setViewportSize({ width, height: 900 });
     const rig = await seedRelayRig(page);
     const target = await addTargetApi(page, rig.orgId, { label: `A13 destination ${width}` });
-    const LIST = "**/api/v1/orgs/*/stream-targets";
+    const LIST = STREAM_TARGETS_READ;
     let failed = 0;
     await page.route(LIST, (r) => {
       failed++;
@@ -2166,7 +2170,7 @@ for (const width of WIDTHS) {
     await capture(scope, "no-destinations");
 
     // 2. LOAD ERROR — the list route refused.
-    const LIST = "**/api/v1/orgs/*/stream-targets";
+    const LIST = STREAM_TARGETS_READ;
     await page.route(LIST, (r) => r.fulfill({ status: 500, contentType: "application/json", body: JSON.stringify({ ok: false, error: { code: "INTERNAL", message: "boom" } }) }));
     scope = await openPhoneTab(page, rig, fReady);
     body = scope.locator("[data-phone-body]");

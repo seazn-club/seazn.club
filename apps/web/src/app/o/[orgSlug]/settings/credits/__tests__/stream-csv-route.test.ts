@@ -38,7 +38,7 @@ import { recordPurchase } from "@/server/usecases/stream-credits";
 import { STREAM_HISTORY_MAX_LIMIT } from "@/server/usecases/stream-credit-history";
 import { STREAM_HISTORY_CSV_HEADER } from "@/server/usecases/stream-credit-history-csv";
 import { deleteDivision } from "@/server/usecases/divisions";
-import { ocCompetition, ocDivision, ocOrg, pay } from "@/server/usecases/online-package/__tests__/_oc-rig";
+import { ocCompetition, ocDivision, ocOrgAtOldRate as ocOrg, pay } from "@/server/usecases/online-package/__tests__/_oc-rig";
 import { GET } from "../stream.csv/route";
 
 const HAS_DB = !!process.env.DATABASE_URL;
@@ -79,7 +79,7 @@ describe.skipIf(!HAS_DB)("GET settings/credits/stream.csv", () => {
   // Online Chess (spec 2026-11-23 §8.8): the file an organiser opens in a spreadsheet carries a package's rows — the division and its
   // size — written by the real package writer, read through the real reader, and still there after the division is deleted.
   it("a package's rows are in the file with their division and the size AT THE TIME of each row — and the name outlives the deleted division", async () => {
-    const o = await ocOrg();
+    const o = await ocOrg(); // pinned to the old rate: this test is about the exported rows, and its credits are typed at 16 -> 1, 32 -> 2
     const [{ slug }] = await sql<{ slug: string }[]>`select slug from organizations where id = ${o.orgId}`;
     const div = await ocDivision(o, await ocCompetition(o), { name: "Export Open" });
     await pay(o, div.id, 16);   // 16 players: 1 credit

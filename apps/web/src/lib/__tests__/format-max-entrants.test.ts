@@ -9,6 +9,7 @@ import { generate } from "@/server/usecases/stages/generators";
 import type { ActiveEntrant } from "@/server/usecases/stages/types";
 import { __formatMaxMemoSizeForTests, formatMaxEntrants, formatMaxGate, startLines, START_LINE_BUDGET, type FormatStage } from "@/lib/format-max-entrants";
 import { swissRoundsDefault } from "@/lib/swiss-rounds";
+import { planSwissShells } from "@/lib/swiss-shell";
 import { buildTemplateStages, STAGE_TEMPLATES } from "@/lib/format-templates";
 import { openingKnobs } from "@/lib/division-builder/model";
 
@@ -252,5 +253,54 @@ describe("X-DE-16: the line count of a double elimination below 2 entrants", () 
     // the single-elimination generator is unchanged in 11.x; the pair shows the new guard did not leak onto its sibling
     expect(startLines({ kind: "knockout", config: {} }, 1)).toBe(0);
     expect(startLines({ kind: "knockout", config: {} }, 2)).toBeGreaterThan(0);
+  });
+});
+
+// Plan limits PR 4, D8b fix 1 (I1): the config a caller stores is read through `startShape`, and a Swiss's stored `rounds` is bounded from
+// below only (schemas/stages.ts), so `rounds: 1e6` made `planSwissShells` allocate a million rounds of boards: 5.9 s of one request
+// (1e9: out of memory), and one memo entry per distinct number. Past START_LINE_BUDGET rounds a Swiss over two entrants already draws more
+// than a Start may (one board a round), so every larger number gives the same verdict and the same max: it is read as the budget plus one.
+describe("a Swiss's stored rounds are read no further than the budget (D8b fix 1, I1)", () => {
+  const swiss = (rounds: number): FormatStage => ({ kind: "swiss", config: { rounds } });
+
+  it("answers a million or a billion rounds at once, with the answer the first number past the budget gives", () => {
+    const past = START_LINE_BUDGET + 1;
+    const reference = formatMaxEntrants(swiss(past));
+    let checked = 0;
+    for (const rounds of [1e6, 1e9, Number.MAX_SAFE_INTEGER]) {
+      const t0 = performance.now();
+      const max = formatMaxEntrants(swiss(rounds));
+      const ms = performance.now() - t0;
+      expect(max, `${rounds} rounds: the same max as ${past}`).toBe(reference);
+      // The deterministic guards are the equal max above and the memo test below; the clock is a loose backstop (the unclamped draw took seconds).
+      expect(ms, `${rounds} rounds: answered, not searched`).toBeLessThan(5000);
+      expect(startLines(swiss(rounds), 8)!, `${rounds} rounds: still over the budget at 8 entrants`).toBeGreaterThan(START_LINE_BUDGET);
+      checked++;
+    }
+    expect(checked).toBe(3);
+  });
+
+  it("the clamp changes no verdict: at the first number past the budget the REAL shells are already over it at every field, and a number at the budget reads as it did", () => {
+    // Independent of the clamp: the engine's own shells at budget + 1 rounds, for the smallest fields a Swiss starts. More rounds never draw
+    // fewer lines, so every larger number is over the budget at these fields too, which is why reading it as budget + 1 gives the same max.
+    let checked = 0;
+    for (const field of [1, 2, 3, 8, 16]) {
+      expect(planSwissShells(START_LINE_BUDGET + 1, field).length, `${field} entrants over ${START_LINE_BUDGET + 1} rounds`).toBeGreaterThan(START_LINE_BUDGET);
+      checked++;
+    }
+    expect(checked).toBe(5);
+    expect(formatMaxEntrants(swiss(START_LINE_BUDGET + 1)), "no field starts past the budget in rounds").toBe(0);
+    // A number at the budget is untouched: a single board a round fits it exactly, so two entrants start (and three do not).
+    expect(planSwissShells(START_LINE_BUDGET, 2).length).toBeLessThanOrEqual(START_LINE_BUDGET);
+    expect(formatMaxEntrants(swiss(START_LINE_BUDGET))).toBe(2);
+    // And a figure inside the builder's range reads as it always did.
+    expect(formatMaxEntrants(swiss(15))!, "15 rounds still start a real field").toBeGreaterThan(8);
+  });
+
+  it("adds at most one memo entry for any number of distinct huge rounds", () => {
+    formatMaxEntrants(swiss(START_LINE_BUDGET + 1));
+    const size = __formatMaxMemoSizeForTests();
+    for (const rounds of [2e6, 3e6, 4e6, 5e6, 6e6]) formatMaxEntrants(swiss(rounds));
+    expect(__formatMaxMemoSizeForTests(), "five more distinct numbers, no more entries").toBe(size);
   });
 });

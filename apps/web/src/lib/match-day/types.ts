@@ -164,8 +164,12 @@ export interface MatchDayCourtStream {
    *  replacement phone is a later claim; the same phone going offline and back is not). Null exactly when `phone` is unpaired. */
   paired_at: string | null;
   /** The stored refusal of the court's latest refused automatic start (the focus match's `auto_start_refusal`), else null.
-   *  `competition_frozen` is served while the competition is frozen, never stored. */
-  refusal: "no_destination" | "no_credit" | "not_entitled" | "destination_in_use" | "unavailable" | "competition_frozen" | null;
+   *  `competition_frozen` is served while the competition is frozen, never stored; `courts_at_once` for a stored `unavailable` while
+   *  the organisation's courts are all streaming (plan limits PR 4, D2 fix 1), never stored either. */
+  refusal: "no_destination" | "no_credit" | "not_entitled" | "destination_in_use" | "unavailable" | "competition_frozen" | "courts_at_once" | null;
+  /** D2 fix 1 (I1): the organisation's courts-at-once limit, read now, so the card can say it. Present exactly when `refusal` is
+   *  `courts_at_once`; absent otherwise. */
+  courts_limit?: number;
   /** O16: ISO instant the court's video stops by itself, while it is still to come: the court's last streamed match has a result
    *  and its court session is still live or ending inside the tail (`COURT_AUTO_STOP_AFTER_RESULT_SECONDS` after `finished_at`).
    *  The SERVER decides it (`courtTailEndsAt`); a client only counts down to it. Null outside the tail, with no session, or when the

@@ -15,11 +15,16 @@ import {
   buildPricingSections,
   PRICING_PLAN_KEYS,
   PRICING_COLUMN_LABEL_KEY,
+  sectionsForColumns,
   type MatrixData,
+  type PricingPlanKey,
+  type PricingRow,
+  type PricingSection,
 } from "@/lib/pricing-matrix";
 import { ALL_PLAN_KEYS, PASS_KEYS, RETIRED_PASS_KEYS } from "@/lib/currency";
 import { ENTITLEMENT_DOMAINS } from "@/lib/entitlement-domains";
 import { sql } from "@/lib/db";
+import { v577Matrix, v577Row } from "./_v577-plan-rows";
 
 const HAS_DB = !!process.env.DATABASE_URL;
 
@@ -60,20 +65,20 @@ const DATA: MatrixData = {
   },
   "divisions.per_competition.max": {
     community: cell(4),
-    // V577: the one pass rung is 25 divisions, ABOVE Pro's 15 (the pass beats Pro here).
-    event_pass: cell(25),
-    // V341: L lifts the division headroom to 20 — dormant, left as the seed has it.
+    // Owner decision 2026-12-13 (plan-limits D8): Pro 10 (was 15), the pass 15 (was 25): still ABOVE Pro's (the pass beats Pro here).
+    event_pass: cell(15),
+    // V341: L lifts the division headroom to 20 — dormant, left as the seed has it (and now above the pass's own 15).
     event_pass_l: cell(20),
-    pro: cell(15),
+    pro: cell(10),
   },
   "entrants.per_division.max": {
-    community: cell(32),
-    // V577: NULL on the pass and on Pro. NULL here does NOT mean "no limit": every format has its own maximum
-    // (design 2026-11-21 §3.2), so the table says "Format maximum" and never ∞.
-    event_pass: cell(null),
+    // Owner decision 2026-12-13 (plan-limits D8): Community 16, Pro 64, Event Pass 128 - every sold plan states a figure. A NULL cell would
+    // still print "Format maximum" and never ∞ (design 2026-11-21 §3.2): the cases below drive that branch through a fixture of their own.
+    community: cell(16),
+    event_pass: cell(128),
     // V393: L's ∞ becomes a FINITE 512. Dormant, left as the seed has it.
     event_pass_l: cell(512),
-    pro: cell(null),
+    pro: cell(64),
   },
   "schedule.checkpoints.max": {
     // V393 gave BOTH pass rungs their own row (5), where they used to fall
@@ -197,6 +202,10 @@ const DATA: MatrixData = {
     pro: cell(null, false),
     enterprise: cell(null, true),
   },
+  // Plan limits D7: the two streaming rows /pricing prints beside the free-streams row. Read out of V577's own inserts rather than typed,
+  // so a figure in this fixture is the plan table's and not a second copy of it; the live-matrix mirror at the foot of this file holds
+  // the same cells against `plan_entitlements`.
+  ...v577Matrix(["streaming.own_channel_free", "streaming.courts_at_once.max"], ["community", "event_pass", "pro"]),
 };
 
 // Keys with NO pass row in the fixture above — competitions.max_active,
@@ -302,7 +311,7 @@ describe("buildPricingSections — the /pricing pivot", () => {
     expect(rendered).toContain("∞");
   });
 
-  it("renders the divisions ladder as numbers and the entrants ladder as 'Format maximum' where the cell is NULL", () => {
+  it("renders the divisions ladder and the entrants ladder as numbers (16, 64, 128), and a NULL entrants cell as 'Format maximum'", () => {
     expect(cells("pricing.matrix.divisions.per_competition.max")).toEqual({
       community: fixtureCount("divisions.per_competition.max", "community"),
       event_pass: fixtureCount("divisions.per_competition.max", "event_pass"),
@@ -317,10 +326,21 @@ describe("buildPricingSections — the /pricing pivot", () => {
     const entrants = cells("pricing.matrix.entrants.per_division.max");
     expect(entrants).toEqual({
       community: fixtureCount("entrants.per_division.max", "community"),
-      event_pass: "pricing.matrix.formatMax",
-      pro: "pricing.matrix.formatMax",
+      event_pass: fixtureCount("entrants.per_division.max", "event_pass"),
+      pro: fixtureCount("entrants.per_division.max", "pro"),
     });
-    for (const plan of ["event_pass", "pro"] as const) expect(entrants[plan], plan).not.toBe("∞");
+    // The entrants ladder rises: Pro holds more than Community and the pass more than Pro, so no column reads another's number.
+    expect(Number(entrants.event_pass)).toBeGreaterThan(Number(entrants.pro));
+    expect(Number(entrants.pro)).toBeGreaterThan(Number(entrants.community));
+    // A cell nobody set (NULL) is still the format's own ceiling, never "unlimited": the branch, driven through a fixture.
+    const nulled = buildPricingSections({
+      ...DATA,
+      "entrants.per_division.max": { ...DATA["entrants.per_division.max"], event_pass: cell(null), pro: cell(null) },
+    })
+      .flatMap((s) => s.rows)
+      .find((r) => r.labelKey === "pricing.matrix.entrants.per_division.max")!.cells;
+    expect(nulled).toEqual({ community: entrants.community, event_pass: "pricing.matrix.formatMax", pro: "pricing.matrix.formatMax" });
+    for (const plan of ["event_pass", "pro"] as const) expect(nulled[plan], plan).not.toBe("∞");
   });
 
   it("a MISSING entrants cell is a dash, never 'Format maximum': only a PRESENT NULL cell is the format's maximum", () => {
@@ -333,13 +353,15 @@ describe("buildPricingSections — the /pricing pivot", () => {
         .find((r) => r.labelKey === "pricing.matrix.entrants.per_division.max")!.cells;
     const without = <T extends object>(obj: T, key: string): T =>
       Object.fromEntries(Object.entries(obj).filter(([k]) => k !== key)) as T;
-    const withoutPro = without(DATA["entrants.per_division.max"]!, "pro");
+    // The fixture's entrants cells for Pro and the pass are NULL here: a PRESENT NULL cell is what says the words.
+    const NULL_ENTRANTS = { ...DATA["entrants.per_division.max"]!, event_pass: cell(null), pro: cell(null) };
+    const withoutPro = without(NULL_ENTRANTS, "pro");
     // Pro's row gone: Pro is a dash, the pass (a PRESENT NULL cell) still says the words.
     const noPro = entrantsOf({ "entrants.per_division.max": withoutPro });
     expect(noPro.pro).toBe("—");
     expect(noPro.event_pass).toBe("pricing.matrix.formatMax");
     // A pass column with no row of its own reads community's cell (the resolver's fall-through), a number here, not the words.
-    const withoutPass = without(DATA["entrants.per_division.max"]!, "event_pass");
+    const withoutPass = without(NULL_ENTRANTS, "event_pass");
     const noPass = entrantsOf({ "entrants.per_division.max": withoutPass });
     expect(noPass.event_pass).toBe(fixtureCount("entrants.per_division.max", "community"));
     // The whole feature gone (the table failed to load for this key): a dash in every column, the words in none.
@@ -349,7 +371,7 @@ describe("buildPricingSections — the /pricing pivot", () => {
       .find((r) => r.labelKey === "pricing.matrix.entrants.per_division.max")!.cells;
     expect(none).toEqual({ community: "—", event_pass: "—", pro: "—" });
     // Anti-vacuity: the same fixture, with the cell present, DOES say the words for Pro (so the dash above is the guard's doing).
-    expect(entrantsOf({}).pro).toBe("pricing.matrix.formatMax");
+    expect(entrantsOf({ "entrants.per_division.max": NULL_ENTRANTS }).pro).toBe("pricing.matrix.formatMax");
   });
 
   it("reads 'Format maximum' only for entrants: every other NULL int stays ∞, and a finite entrant cap stays a number", () => {
@@ -368,8 +390,15 @@ describe("buildPricingSections — the /pricing pivot", () => {
       "teams.max": { ...DATA["teams.max"], pro: cell(null) },
     }).flatMap((s) => s.rows);
     expect(nullTeams.find((r) => r.labelKey === "pricing.matrix.teams.max")!.cells.pro).toBe("∞");
-    const formatMaxCells = allRows.flatMap((r) => Object.values(r.cells)).filter((v) => v === "pricing.matrix.formatMax");
-    expect(formatMaxCells.length, "anti-vacuity: the entrants row prints it for the pass and Pro, nowhere else").toBe(2);
+    // The live-shaped fixture (a number on every plan) prints the words nowhere; a fixture with NULL entrants cells for the pass and Pro prints
+    // them for those two cells of the entrants row and nowhere else.
+    const formatMax = (rows: { cells: Record<string, string> }[]) => rows.flatMap((r) => Object.values(r.cells)).filter((v) => v === "pricing.matrix.formatMax");
+    expect(formatMax(allRows).length, "the numbers-everywhere fixture prints the words nowhere").toBe(0);
+    const nulledRows = buildPricingSections({
+      ...DATA,
+      "entrants.per_division.max": { ...DATA["entrants.per_division.max"], event_pass: cell(null), pro: cell(null) },
+    }).flatMap((s) => s.rows);
+    expect(formatMax(nulledRows).length, "anti-vacuity: the entrants row prints it for the pass and Pro, nowhere else").toBe(2);
   });
 
   it("renders the clubs/teams/squad caps as numbers, never a bare tick", () => {
@@ -761,18 +790,20 @@ describe.skipIf(!HAS_DB)("scale caps: the shape of the free, pass and Pro ladder
     return (plan: string) => rows.find((r) => r.plan_key === plan);
   };
 
-  it("ladders entrants.per_division.max: community is finite, the pass and Pro are the format's maximum", async () => {
+  it("ladders entrants.per_division.max: Community 16, Pro 64 and the pass 128 (owner decision 2026-12-13), all finite and rising", async () => {
     const get = await load("entrants.per_division.max");
     // A missing row resolves to 0 (`const base = row ? row.int_value : 0`): Community needs a real, finite, positive one.
     expect(get("community"), "community must keep a row — a missing one denies, it does not free").toBeDefined();
     expect(get("community")?.int_value).toEqual(expect.any(Number));
     expect(get("community")!.int_value!).toBeGreaterThan(0);
-    // The pass MUST rise above community, or it lifts nothing and the key drops out of the pass-lifted set. NULL is the lift
-    // (each format's own maximum), and is what the table prints as "Format maximum".
+    // The pass MUST rise above community, or it lifts nothing and the key drops out of the pass-lifted set.
     expect(get("event_pass"), "the pass keeps a row; a missing one would fall through to community").toBeDefined();
-    expect(get("event_pass")?.int_value, "null int_value is the format's maximum").toBeNull();
     expect(get("pro"), "pro must keep a row").toBeDefined();
-    expect(get("pro")?.int_value, "null int_value is the format's maximum").toBeNull();
+    expect({ community: get("community")?.int_value, pro: get("pro")?.int_value, event_pass: get("event_pass")?.int_value }, "the owner's three figures").toEqual({
+      community: 16,
+      pro: 64,
+      event_pass: 128,
+    });
     // V393: the dormant L rung is a FINITE 512, never the old ∞.
     expect(get("event_pass_l")?.int_value).toEqual(expect.any(Number));
     expect(get("enterprise"), "enterprise must keep a row").toBeDefined();
@@ -869,8 +900,8 @@ describe.skipIf(!HAS_DB)("the hidden L rung: out of the table, intact in the mat
     expect(divisions?.int_value, "the pass has a finite division cap").toEqual(expect.any(Number));
     expect(cells("pricing.matrix.divisions.per_competition.max").event_pass).toBe(String(divisions!.int_value));
     expect(entrants, "the pass has an entrants row").toBeDefined();
-    expect(entrants!.int_value, "premise: the pass's entrants cell is NULL, so the table says 'Format maximum'").toBeNull();
-    expect(cells("pricing.matrix.entrants.per_division.max").event_pass).toBe("pricing.matrix.formatMax");
+    expect(entrants!.int_value, "premise: the pass's entrants cell is the owner's figure (2026-12-13), so the table says that number").toBe(128);
+    expect(cells("pricing.matrix.entrants.per_division.max").event_pass).toBe(String(entrants!.int_value));
   });
 
   // THE DORMANCY GUARD, moved off the rendered table and onto the matrix.
@@ -980,6 +1011,144 @@ describe("buildPricingSections: the Screens section", () => {
     // The key is in this section only: the row is rendered once, by the section that owns `realtime`.
     const every = buildPricingSections(DATA).flatMap((s) => s.rows.map((r) => r.labelKey));
     expect(every.filter((k) => k === "pricing.matrix.realtime.scores")).toHaveLength(1);
+  });
+});
+
+// Plan limits D7 (owner, 2026-12-13): the streaming section gains two rows, "Free on an Event Pass" and "Courts streaming at once", straight
+// after the free-streams row. Both read `plan_entitlements` like every other row; what V577 declared for them is the oracle here.
+describe("buildPricingSections: the streaming section's two plan-limit rows (D7)", () => {
+  const SECTION = "pricing.matrix.section.streaming";
+  const OWN = "streaming.own_channel_free";
+  const COURTS = "streaming.courts_at_once.max";
+  const OWN_LABEL = `pricing.matrix.${OWN}`;
+  const COURTS_LABEL = `pricing.matrix.${COURTS}`;
+  const rowsOf = (data: MatrixData) => buildPricingSections(data).find((s) => s.labelKey === SECTION)!.rows;
+  const rowOf = (data: MatrixData, labelKey: string) => rowsOf(data).find((r) => r.labelKey === labelKey)!;
+
+  it("lists both after the free-streams row, in that order, and in no other section", () => {
+    expect(rowsOf(DATA).map((r) => r.labelKey)).toEqual([
+      "pricing.matrix.streaming.relay",
+      "pricing.matrix.streaming.overlay",
+      "pricing.matrix.streaming.credits.monthly",
+      OWN_LABEL,
+      COURTS_LABEL,
+    ]);
+    for (const key of [OWN, COURTS]) {
+      expect(ENTITLEMENT_DOMAINS.filter((d) => d.features.includes(key)).map((d) => d.slug), key).toEqual(["streaming"]);
+    }
+  });
+
+  it("ticks 'Free on an Event Pass' for the plans V577 grants it to, and dashes the rest: the pass column only", () => {
+    const expected = Object.fromEntries(PRICING_PLAN_KEYS.map((p) => [p, v577Row(p, OWN).bool_value === true ? "✓" : "—"]));
+    expect(rowOf(DATA, OWN_LABEL).cells).toEqual(expected);
+    // The differential: the three columns do not all say the same, so a row that ticked (or dashed) every column cannot pass.
+    expect(Object.values(expected).filter((c) => c === "✓")).toEqual(["✓"]);
+    expect(expected.event_pass, "the pass is the one ticked column").toBe("✓");
+    // The cell is READ: flipping the pass off and Community on flips both columns.
+    const flipped = { ...DATA, [OWN]: { ...DATA[OWN], event_pass: cell(null, false), community: cell(null, true) } };
+    expect(rowOf(flipped, OWN_LABEL).cells).toMatchObject({ community: "✓", event_pass: "—", pro: "—" });
+    // An unloaded table never ticks it.
+    expect(rowOf({} as MatrixData, OWN_LABEL).cells).toEqual({ community: "—", event_pass: "—", pro: "—" });
+  });
+
+  it("prints the courts figure of each plan from V577's rows, never a number of its own", () => {
+    const expected = Object.fromEntries(PRICING_PLAN_KEYS.map((p) => [p, String(v577Row(p, COURTS).int_value)]));
+    expect(rowOf(DATA, COURTS_LABEL).cells).toEqual(expected);
+    // The three columns differ, so a row that printed one plan's figure everywhere cannot pass.
+    expect(new Set(Object.values(expected)).size, "premise: the plans' figures differ").toBe(PRICING_PLAN_KEYS.length);
+    // A staff-set cell moves its column and nothing else; NULL is "no limit" (the catalogue's word), printed as the infinity every int row uses.
+    const moved = { ...DATA, [COURTS]: { ...DATA[COURTS], pro: cell(37) } };
+    expect(rowOf(moved, COURTS_LABEL).cells).toEqual({ ...expected, pro: "37" });
+    const unlimited = { ...DATA, [COURTS]: { ...DATA[COURTS], pro: cell(null) } };
+    expect(rowOf(unlimited, COURTS_LABEL).cells.pro).toBe("∞");
+    // A missing row is a dash for a subscription, and a pass with no row of its own takes the Community figure (the resolver's own fall-through).
+    const bare = { ...DATA, [COURTS]: { pro: DATA[COURTS]!.pro! } };
+    expect(rowOf(bare, COURTS_LABEL).cells).toEqual({ community: "—", event_pass: "—", pro: expected.pro });
+    const passless = { ...DATA, [COURTS]: { community: DATA[COURTS]!.community!, pro: DATA[COURTS]!.pro! } };
+    expect(rowOf(passless, COURTS_LABEL).cells.event_pass).toBe(expected.community);
+  });
+
+  it("gives each its note, under its own key (the bubble's text)", () => {
+    expect(rowOf(DATA, OWN_LABEL).noteKey).toBe(`${OWN_LABEL}.note`);
+    expect(rowOf(DATA, COURTS_LABEL).noteKey).toBe(`${COURTS_LABEL}.note`);
+    // ...and the rows beside them keep theirs: the free-streams row its note, the two with nothing to qualify none.
+    expect(rowOf(DATA, "pricing.matrix.streaming.credits.monthly").noteKey).toBe("pricing.matrix.streaming.credits.monthly.note");
+    expect(rowOf(DATA, "pricing.matrix.streaming.relay").noteKey).toBeUndefined();
+    expect(rowOf(DATA, "pricing.matrix.streaming.overlay").noteKey).toBeUndefined();
+  });
+});
+
+// Plan limits D7 review (owner, 2026-12-13): the Event Pass column leaves the table while the pass is off sale (config/on-sale.json). A
+// row whose ONLY tick is in a column that left would then print dashes everywhere, and "Free on an Event Pass" with two dashes reads as
+// "not free". `sectionsForColumns` is the one rule that hides such a row (and a heading left over nothing).
+describe("sectionsForColumns: a row whose only tick is in a column that is not shown is not shown", () => {
+  const OWN_LABEL = "pricing.matrix.streaming.own_channel_free";
+  const ALL: readonly PricingPlanKey[] = PRICING_PLAN_KEYS;
+  const NO_PASS = ALL.filter((p) => p !== "event_pass");
+  const labels = (sections: PricingSection[]) => sections.flatMap((s) => s.rows.map((r) => r.labelKey));
+  const row = (labelKey: string, cells: Partial<Record<PricingPlanKey, string>>): PricingRow => ({
+    labelKey,
+    cells: { community: "—", event_pass: "—", pro: "—", ...cells },
+  });
+
+  it("keeps every row and every section when every column is shown (and checks there were some to keep)", () => {
+    const sections = buildPricingSections(DATA);
+    const total = labels(sections).length;
+    expect(total, "anti-vacuity: the fixture has rows").toBeGreaterThan(40);
+    expect(sectionsForColumns(sections, ALL)).toEqual(sections);
+    expect(labels(sectionsForColumns(sections, ALL))).toHaveLength(total);
+  });
+
+  it("drops 'Free on an Event Pass' and nothing else when the pass column is not shown", () => {
+    // Premise, from V577's own rows: the pass is the one plan that row ticks, so it is the case this rule exists for.
+    expect(v577Row("event_pass", "streaming.own_channel_free").bool_value).toBe(true);
+    expect(v577Row("community", "streaming.own_channel_free").bool_value).toBe(false);
+    expect(v577Row("pro", "streaming.own_channel_free").bool_value).toBe(false);
+
+    const sections = buildPricingSections(DATA);
+    const before = labels(sections);
+    const after = labels(sectionsForColumns(sections, NO_PASS));
+    expect(before).toContain(OWN_LABEL);
+    expect(after).not.toContain(OWN_LABEL);
+    expect(before.filter((l) => !after.includes(l)), "exactly one row left").toEqual([OWN_LABEL]);
+    expect(after.filter((l) => !before.includes(l)), "and none appeared").toEqual([]);
+    // The sections keep their order, and only the streaming one shrank.
+    expect(sectionsForColumns(sections, NO_PASS).map((s) => s.labelKey)).toEqual(sections.map((s) => s.labelKey));
+  });
+
+  it("keeps a row with a number in it (no tick anywhere): the courts row stays, whatever the columns", () => {
+    const sections = buildPricingSections(DATA);
+    for (const columns of [NO_PASS, ALL.filter((p) => p !== "pro"), ["community"] as PricingPlanKey[]]) {
+      expect(labels(sectionsForColumns(sections, columns)), columns.join("+")).toContain("pricing.matrix.streaming.courts_at_once.max");
+    }
+  });
+
+  it("keeps a row ticked in a shown column as well as a hidden one, and sees a tick that carries text (the fees row's '✓ 5%')", () => {
+    const sections: PricingSection[] = [
+      {
+        labelKey: "s",
+        rows: [
+          row("both", { community: "✓", event_pass: "✓" }),
+          row("passOnly", { event_pass: "✓" }),
+          row("passOnlyWithText", { event_pass: "✓ 3%" }),
+          row("proOnly", { pro: "✓" }),
+          row("nowhere", { community: "5", event_pass: "8", pro: "12" }),
+        ],
+      },
+    ];
+    expect(labels(sectionsForColumns(sections, NO_PASS))).toEqual(["both", "proOnly", "nowhere"]);
+    // The rule is about columns, not about the pass: with Pro hidden instead, it is the Pro-only row that goes.
+    expect(labels(sectionsForColumns(sections, ALL.filter((p) => p !== "pro")))).toEqual(["both", "passOnly", "passOnlyWithText", "nowhere"]);
+  });
+
+  it("drops a section it leaves empty, and returns nothing for nothing", () => {
+    const sections: PricingSection[] = [
+      { labelKey: "gone", rows: [row("passOnly", { event_pass: "✓" })] },
+      { labelKey: "stays", rows: [row("both", { community: "✓" })] },
+    ];
+    expect(sectionsForColumns(sections, NO_PASS).map((s) => s.labelKey)).toEqual(["stays"]);
+    expect(sectionsForColumns([], NO_PASS)).toEqual([]);
+    expect(sectionsForColumns([{ labelKey: "empty", rows: [] }], ALL)).toEqual([]);
   });
 });
 

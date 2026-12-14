@@ -28,7 +28,7 @@ import { createEntrants } from "../entrants";
 import { insertFixtureRows, MAX_BIND_PARAMETERS, rowsPerInsert } from "../fixture-insert";
 import { startDivision } from "../schedule";
 import { createStages } from "../stages";
-import { seedOrg } from "./_seed";
+import { liftPlanCap, seedOrg } from "./_seed";
 
 // No organizer analytics leave a test run (the seed's create path fires them).
 vi.mock("@/lib/posthog-server", () => ({ captureServer: vi.fn().mockResolvedValue(undefined) }));
@@ -56,6 +56,7 @@ function teamSport(): string {
 /** `n` seeded entrants in one root stage of `kind`, created but NOT started. */
 async function division(sport: string, kind: Kind, n: number, stage: { kind: "league" | "group"; config: Record<string, unknown> }) {
   const { auth } = await seedOrg("pro");
+  await liftPlanCap(auth.orgId, "entrants.per_division.max", n);
   const comp = await createCompetition(auth, { ends_on: "2030-12-31", name: "F1 " + randomUUID().slice(0, 6), visibility: "private", branding: {} });
   const d = await createDivision(auth, comp.id, { name: "Open", slug: "f1-" + randomUUID().slice(0, 6), sport_key: sport, variant_key: variantOf(sport), config: {} });
   await createEntrants(

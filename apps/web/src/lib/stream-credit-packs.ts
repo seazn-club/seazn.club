@@ -24,9 +24,10 @@
 //
 // ONE table, for however many readers arrive (P14: the panel's own
 // CREDIT_PACKS display table was a second authority and is gone). Prices as the owner
-// set them on 2026-11-16 (£3 / £12 / £40, each other currency typed); the owner called them final for live Stripe on
-// 2026-11-17 (`STREAM_PACK_PRICES_FINAL` is true, and stream-pack-prices-final.test.ts pins every amount). A lookup key is never an env value, so `_INDEX.md` can record the
-// names.
+// set them on 2026-12-06 (design 2026-12-06 §6; each currency typed, none converted). They replaced the 2026-11-16 table the owner
+// had called final for live Stripe on 2026-11-17, and `STREAM_PACK_PRICES_FINAL` stays true: stream-pack-prices-final.test.ts pins
+// every amount, and a credit bought at a superseded price keeps every credit it granted (a credit carries no price). A lookup
+// key is never an env value, so `_INDEX.md` can record the names.
 //
 // MATCH credits are NOT the AI credit wallet. That currency is
 // `lib/credit-packs.ts` / `lib/credits.ts` and its webhook discriminator is
@@ -83,9 +84,9 @@ export interface StreamCreditPack {
 export const STREAM_PACK_PRICES_FINAL = true;
 
 export const STREAM_CREDIT_PACKS: readonly StreamCreditPack[] = [
-  { size: 1, credits: 1, lookupKey: "seazn_stream_pack_1", gbpPence: 300, options: { eur: 350, usd: 399, inr: 19900 }, labelKey: "stream.credits.pack1", popular: false },
-  { size: 5, credits: 5, lookupKey: "seazn_stream_pack_5", gbpPence: 1200, options: { eur: 1400, usd: 1500, inr: 79900 }, labelKey: "stream.credits.pack5", popular: true },
-  { size: 20, credits: 20, lookupKey: "seazn_stream_pack_20", gbpPence: 4000, options: { eur: 4500, usd: 4900, inr: 249900 }, labelKey: "stream.credits.pack20", popular: false },
+  { size: 1, credits: 1, lookupKey: "seazn_stream_pack_1", gbpPence: 179, options: { eur: 199, usd: 199, inr: 9900 }, labelKey: "stream.credits.pack1", popular: false },
+  { size: 5, credits: 5, lookupKey: "seazn_stream_pack_5", gbpPence: 749, options: { eur: 849, usd: 899, inr: 44900 }, labelKey: "stream.credits.pack5", popular: true },
+  { size: 20, credits: 20, lookupKey: "seazn_stream_pack_20", gbpPence: 2499, options: { eur: 2799, usd: 2999, inr: 149900 }, labelKey: "stream.credits.pack20", popular: false },
 ];
 
 /** The pack a SIZE names, or undefined. Deliberately takes `number`, not

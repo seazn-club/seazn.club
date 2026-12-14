@@ -67,7 +67,7 @@ import { YOUTUBE_CONSENT_VERSION, YOUTUBE_REFUSAL_CODES } from "@/lib/youtube";
 import type { AuthCtx } from "@/server/api-v1/auth";
 import { v1 } from "@/server/api-v1/http";
 import { RelayJobSession } from "@/server/api-v1/schemas";
-import { pairPresentPhone, rigTarget, rigUser, spendMonthlyStreamGrant } from "@/server/relay/__tests__/_session-rig";
+import { pairPresentPhone, rigTarget, rigUser, spendMonthlyStreamGrant, unlimitedCourtsAtOnce } from "@/server/relay/__tests__/_session-rig";
 import { ACTIVE_STATES } from "@/server/relay/domain/session";
 import { FakeIngest, FakeRunner } from "@/server/relay/fakes";
 import { archiveStreamTarget, readFirstInput } from "@/server/relay/secret-columns";
@@ -159,6 +159,7 @@ async function world(o: { fixtures?: number; credits?: number } = {}): Promise<W
   if (d.fixtureIds.length < n) throw new Error(`rig made ${d.fixtureIds.length} fixtures, the test needs ${n}`);
   await override(auth.orgId, "streaming.overlay", true);
   await override(auth.orgId, "streaming.relay", true);
+  await unlimitedCourtsAtOnce(auth.orgId);   // several matches of this org stream at once; the courts limit is not under test here
   const fixtures = d.fixtureIds.slice(0, n);
   for (const f of fixtures) await pairPresentPhone(f);
   if ((o.credits ?? 1) > 0) await grantCredits({ orgId: auth.orgId, delta: o.credits ?? 1, createdBy: await rigUser(), note: "t11", idempotencyKey: randomUUID() });

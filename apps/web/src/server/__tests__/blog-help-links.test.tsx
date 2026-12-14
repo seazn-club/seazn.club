@@ -16,10 +16,28 @@ import { renderToStaticMarkup } from "react-dom/server";
 import type { ReactElement } from "react";
 
 const sw = vi.hoisted(() => ({ posts: null as null | readonly unknown[] }));
-// An empty matrix would make every page that carries a plan token throw; `registration/waitlist` (the page no real post names, used below)
-// carries one - Community's entrant limit - so that cell is the one the matrix has.
+// An empty matrix would make every page that carries a plan token throw. The real pages carry two: the entrant limit of Community, of Pro and
+// of an Event Pass (`registration/waitlist`, the page no real post names, used below) and the courts of one organisation that may stream at
+// once (`scheduling/match-day-stream` and `billing/plans`, D2), and the Online Chess price per sixteen players (`sports/chess`, D4). They are the cells this matrix has, with the figures migrations V587 (places per division,
+// the owner's decision of 2026-12-13) and V577 (courts at once) wrote; the test reads the HTML's wiring, never these figures.
 vi.mock("@/lib/pricing-matrix-server", () => ({
-  loadPricingMatrix: vi.fn(async () => ({ "entrants.per_division.max": { community: { bool_value: null, int_value: 32 } } })),
+  loadPricingMatrix: vi.fn(async () => ({
+    "entrants.per_division.max": {
+      community: { bool_value: null, int_value: 16 },
+      pro: { bool_value: null, int_value: 64 },
+      event_pass: { bool_value: null, int_value: 128 },
+    },
+    "streaming.courts_at_once.max": {
+      community: { bool_value: null, int_value: 1 },
+      pro: { bool_value: null, int_value: 4 },
+      event_pass: { bool_value: null, int_value: 8 },
+    },
+    // The Online Chess price per sixteen players, which `sports/chess` states (D4): the catalogue rate migration V577 wrote for both plans.
+    "online_chess.credits_per_16": {
+      community: { bool_value: null, int_value: 2 },
+      pro: { bool_value: null, int_value: 2 },
+    },
+  })),
 }));
 // The article page's serif (components/reading/reading-serif.ts) is next/font, which only exists inside a Next build.
 vi.mock("next/font/google", () => ({ Source_Serif_4: () => ({ variable: "--reading-serif", className: "" }) }));

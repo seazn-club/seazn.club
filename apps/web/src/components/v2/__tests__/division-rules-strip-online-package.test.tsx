@@ -6,6 +6,7 @@
 // the leaf's and the spec's, never read back from the strip.
 //
 // single-sport: Online Chess is boardgame only (online-play.ts); one case proves another sport never gets the select.
+import { OLD_RATE } from "@/lib/__tests__/_receipt-quote";
 import type { ReactElement, ReactNode } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { builtinModules } from "@seazn/engine/sports";
@@ -48,7 +49,7 @@ const OFF = { variant: "classical", clock: CLOCK };
 
 /** The strip's facts about a division with an unpaid 16 that holds nothing, on a plan with no cap and 11 credits. */
 const unpaid = (over: Partial<OnlinePackageStrip> = {}): OnlinePackageStrip => ({
-  planCap: null, held: 0, rounds: 0, cameras: false, balance: 11, buyMoreHref: "/o/acme/settings/credits?kind=stream", stageKinds: ["swiss"],
+  planCap: null, held: 0, rounds: 0, cameras: false, creditsPer16: OLD_RATE, balance: 11, buyMoreHref: "/o/acme/settings/credits?kind=stream", stageKinds: ["swiss"],
   stored: { size: 16, paid: null, frozen: false }, receipt: null, buy: { orgId: "org-1", currency: "gbp" }, ...over,
 });
 
@@ -98,9 +99,9 @@ describe("the size select appears under a Lichess division, and only there", () 
     const island = mount(ON, unpaid({ held: 3, rounds: 5, planCap: 64 }), { viewerPlan: "community" });
     const select = sizeSelect(island);
     expect(select, "the select").toBeDefined();
-    expect(propsOf(select!)).toMatchObject({ value: 16, held: 3, rounds: 5, planCap: 64, viewerPlan: "community", cameras: false, paid: null });
+    expect(propsOf(select!)).toMatchObject({ value: 16, held: 3, rounds: 5, planCap: 64, viewerPlan: "community", cameras: false, creditsPer16: OLD_RATE, paid: null });
     expect(byTestId(island, "online-size-select"), "its own <select> is in the tree").toBeDefined();
-    expect(optionsOf(island).filter((o) => /up to \d+ rounds/.test(textOf(o))).map((o) => propsOf(o).value)).toEqual([16, 32, 64, 128, 256]);
+    expect(optionsOf(island).filter((o) => /up to \d+ rounds/.test(textOf(o))).map((o) => propsOf(o).value)).toEqual([16, 32, 64, 128]);
   });
 
   it("is absent when online play is off, appears the moment Lichess is chosen, and goes when it is turned off again", () => {
@@ -165,8 +166,8 @@ describe("the size a Save sends", () => {
   });
 
   it("a PAID package never sends a size, and a pick opens the receipt instead of saving", async () => {
-    const island = mount(ON, unpaid({ stored: { size: 32, paid: { size: 32, camerasPaid: false }, frozen: false }, rounds: 7 }));
-    expect(propsOf(sizeSelect(island)!)).toMatchObject({ value: 32, paid: { size: 32, camerasPaid: false } });
+    const island = mount(ON, unpaid({ stored: { size: 32, paid: { size: 32, camerasPaid: false, creditsPer16: OLD_RATE }, frozen: false }, rounds: 7 }));
+    expect(propsOf(sizeSelect(island)!)).toMatchObject({ value: 32, paid: { size: 32, camerasPaid: false, creditsPer16: OLD_RATE } });
     expect(propsOf(hostOf(island)!).pick, "no pick yet").toBeNull();
     (propsOf(sizeSelect(island)!).onPaidPick as (n: number) => void)(128);
     expect(propsOf(hostOf(island)!).pick, "the package host is told the picked size, which it turns into a receipt").toEqual({ size: 128, n: 1 });
@@ -190,7 +191,7 @@ describe("the size a Save sends", () => {
     // 32 paid, 64 frozen: each is over a plan cap of 16 now, so an unlocked pick would be dropped for the default (16) and a save
     // would send it - the server's 409 online_size_paid / online_size_frozen. Locked, the select keeps the package's own size.
     const cases = [
-      { label: "paid", stored: { size: 32, paid: { size: 32, camerasPaid: false }, frozen: false } },
+      { label: "paid", stored: { size: 32, paid: { size: 32, camerasPaid: false, creditsPer16: OLD_RATE }, frozen: false } },
       { label: "frozen", stored: { size: 64, paid: null, frozen: true } },
     ] as const;
     for (const c of cases) {
@@ -208,7 +209,7 @@ describe("the size a Save sends", () => {
     expect(propsOf(sizeSelect(island)!).value).toBeNull();
     (propsOf(saveButton(island)!).onClick as () => void)();
     await vi.waitFor(() => expect(byTestId(island, "division-settings-error")).toBeDefined());
-    expect(textOf(byTestId(island, "division-settings-error")!)).toBe(fill(UI["onlineChess.roundsAboveMax"]!, { max: 10 }));
+    expect(textOf(byTestId(island, "division-settings-error")!)).toBe(fill(UI["onlineChess.roundsAboveMax"]!, { max: 9 }));
     expect(apiV1Mock, "nothing was sent").not.toHaveBeenCalled();
   });
 });
@@ -238,7 +239,7 @@ describe("the package line (amber pay line, paid chip) and the receipt request t
 
   it("is drawn for every stored state (unpaid, paid, frozen) and for none of: no live row, online play off, the builder's draft, another sport", () => {
     let checked = 0;
-    for (const stored of [{ size: 16, paid: null, frozen: false }, { size: 32, paid: { size: 32, camerasPaid: false }, frozen: false }, { size: 64, paid: null, frozen: true }] as const) {
+    for (const stored of [{ size: 16, paid: null, frozen: false }, { size: 32, paid: { size: 32, camerasPaid: false, creditsPer16: OLD_RATE }, frozen: false }, { size: 64, paid: null, frozen: true }] as const) {
       expect(hostOf(mount(ON, unpaid({ stored }))), JSON.stringify(stored)).toBeDefined();
       checked += 1;
     }
@@ -307,7 +308,7 @@ describe("the price line", () => {
   });
 
   it("is not drawn for a paid package (the receipt is its money line) or when no size holds the rounds", () => {
-    expect(line(mount(ON, unpaid({ stored: { size: 32, paid: { size: 32, camerasPaid: false }, frozen: false } })))).toBeUndefined();
+    expect(line(mount(ON, unpaid({ stored: { size: 32, paid: { size: 32, camerasPaid: false, creditsPer16: OLD_RATE }, frozen: false } })))).toBeUndefined();
     expect(line(mount(ON, unpaid({ rounds: 11 })))).toBeUndefined();
   });
 });
@@ -394,7 +395,7 @@ describe("the four package refusals, said in the organiser's words off the code"
   it("ONLINE_FORMAT_NOT_SUPPORTED, ONLINE_ROUNDS_NEED_SIZE (offering nextSize), ONLINE_ROUNDS_ABOVE_MAX and ONLINE_CAMERAS_NEED_UPGRADE", async () => {
     expect(await refused(formatNotSupported("league"))).toBe(UI["onlineChess.format.refused"]);
     expect(await refused(roundsNeedSize(16, 8))).toBe(fill(UI["onlineChess.roundsNeedSize"]!, { nextSize: 64 }));
-    expect(await refused(roundsAboveMax(11))).toBe(fill(UI["onlineChess.roundsAboveMax"]!, { max: 10 }));
+    expect(await refused(roundsAboveMax(11))).toBe(fill(UI["onlineChess.roundsAboveMax"]!, { max: 9 }));
     expect(await refused(camerasNeedUpgrade([{ id: "d9", name: "Under 12", owed: 2 }]))).toBe(fill(UI["onlineChess.camerasNeedUpgrade"]!, { names: "Under 12" }));
     expect(ONLINE_PACKAGE_CODES.roundsNeedSize).toBeDefined();
   });
@@ -409,7 +410,7 @@ describe("the builder's draft: the same select, owned by the builder", () => {
     variantKey: "classical", onVariantChange: vi.fn(), ruleValues: {}, setRuleValues: vi.fn(), onlinePlay: "lichess", setOnlinePlay: vi.fn(),
     pointsValues: null, setPointsValues: vi.fn(), order: null, setOrder: vi.fn(), ...over,
   });
-  const facts = { planCap: null, held: 0, rounds: 0, cameras: false, balance: 11, buyMoreHref: "/o/acme/settings/credits?kind=stream", stageKinds: ["swiss"] };
+  const facts = { planCap: null, held: 0, rounds: 0, cameras: false, creditsPer16: OLD_RATE, balance: 11, buyMoreHref: "/o/acme/settings/credits?kind=stream", stageKinds: ["swiss"] };
   /** `config`: what the builder hands the strip - the variant's preset, plus `onlinePlay` when the draft is on Lichess. */
   const mountDraft = (draft: DivisionRulesDraft, config: Record<string, unknown> = {}) =>
     renderIsland(
@@ -488,7 +489,7 @@ describe("the wire shape of a switch-off (found by driving a real server: an omi
 });
 
 describe("switching Online play off a PAID package: asked first, and the refund said after (T11 fix round 1, the review's gap)", () => {
-  const paid = (size: 16 | 32 | 64 | 128 | 256, camerasPaid = false, frozen = false) => unpaid({ stored: { size, paid: { size, camerasPaid }, frozen } });
+  const paid = (size: 16 | 32 | 64 | 128 | 256, camerasPaid = false, frozen = false) => unpaid({ stored: { size, paid: { size, camerasPaid, creditsPer16: OLD_RATE }, frozen } });
   const save = (island: Strip) => (propsOf(saveButton(island)!).onClick as () => void)();
   const confirmOpts = () => confirmMock.mock.calls[0]![0] as { title: string; body: string; confirmLabel: string; cancelLabel: string; tone: string };
 
@@ -499,7 +500,7 @@ describe("switching Online play off a PAID package: asked first, and the refund 
     await vi.waitFor(() => expect(apiV1Mock).toHaveBeenCalledTimes(1));
     expect(confirmMock).toHaveBeenCalledTimes(1);
     expect(confirmMock.mock.invocationCallOrder[0], "asked BEFORE the request").toBeLessThan(apiV1Mock.mock.invocationCallOrder[0]!);
-    const price = packagePrice(64, false); // 4 credits, from the leaf
+    const price = packagePrice(64, false, OLD_RATE); // 4 credits, from the leaf
     expect(price, "premise: a plural price, so the sentence is the .other one").toBeGreaterThan(1);
     expect(confirmOpts()).toMatchObject({
       title: UI["onlineChess.switchOff.title"],
@@ -518,14 +519,14 @@ describe("switching Online play off a PAID package: asked first, and the refund 
     pickOnlinePlay(island, "off");
     save(island);
     await vi.waitFor(() => expect(confirmMock).toHaveBeenCalledTimes(1));
-    expect(packagePrice(64, true)).not.toBe(packagePrice(64, false));
-    expect(confirmOpts().body).toContain(`${packagePrice(64, true)} credits for up to 64 players`);
+    expect(packagePrice(64, true, OLD_RATE)).not.toBe(packagePrice(64, false, OLD_RATE));
+    expect(confirmOpts().body).toContain(`${packagePrice(64, true, OLD_RATE)} credits for up to 64 players`);
     confirmMock.mockClear();
     const one = mount(ON, paid(16));
     pickOnlinePlay(one, "off");
     save(one);
     await vi.waitFor(() => expect(confirmMock).toHaveBeenCalledTimes(1));
-    expect(packagePrice(16, false), "premise").toBe(1);
+    expect(packagePrice(16, false, OLD_RATE), "premise").toBe(1);
     expect(confirmOpts().body).toContain("1 credit for up to 16 players");
   });
 

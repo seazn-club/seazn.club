@@ -8,7 +8,7 @@ import { payFailureOf } from "@/lib/online-receipt";
 import {
   frozenOf, initialReceipt, pressBody, readOwed, receiptReducer, shownQuote, wantedOf, type ReceiptAction, type ReceiptChoice, type ReceiptState,
 } from "@/lib/online-receipt-state";
-import { quoteOf } from "./_receipt-quote";
+import { quoteOf, OLD_RATE } from "./_receipt-quote";
 
 const run = (s: ReceiptState, ...actions: ReceiptAction[]) => actions.reduce(receiptReducer, s);
 const read = (size: OnlineSize, cameras = false, monthly = 50): ReceiptAction => ({
@@ -24,7 +24,7 @@ describe("R1: a quote is on screen only for the choice it was read for", () => {
     expect(shownQuote(s0)).toBeNull();
     expect(readOwed(s0)).toEqual({ size: 32, cameras: false });
     const s1 = run(s0, read(32));
-    expect(shownQuote(s1)?.owed).toBe(packagePrice(32, false));
+    expect(shownQuote(s1)?.owed).toBe(packagePrice(32, false, OLD_RATE));
     expect(readOwed(s1)).toBeNull();
   });
 
@@ -59,7 +59,7 @@ describe("R1: a quote is on screen only for the choice it was read for", () => {
     expect(readOwed(s)).toEqual({ size: 32, cameras: true });
     const after = run(s, read(32, false), read(32, true));
     expect(shownQuote(after)?.cameras).toBe(true);
-    expect(shownQuote(after)?.owed).toBe(packagePrice(32, true));
+    expect(shownQuote(after)?.owed).toBe(packagePrice(32, true, OLD_RATE));
   });
 
   it("a change-mode receipt opens with no size chosen: nothing to read, nothing to press", () => {
@@ -102,7 +102,7 @@ describe("R1: a quote is on screen only for the choice it was read for", () => {
 describe("R2: one confirm at a time, and only on a payable quote", () => {
   it("a payable quote arms exactly the body the receipt shows", () => {
     const s = run(open(64), read(64));
-    expect(pressBody(s)).toEqual({ size: 64, expectedOwed: packagePrice(64, false), cameras: false });
+    expect(pressBody(s)).toEqual({ size: 64, expectedOwed: packagePrice(64, false, OLD_RATE), cameras: false });
   });
 
   it("a second press while one is in flight does nothing, and the body is withheld", () => {
@@ -140,7 +140,7 @@ describe("R2: one confirm at a time, and only on a payable quote", () => {
 });
 
 describe("R3: a 409 redraws with the fresh quote; nothing is taken until the organiser confirms the figure they now see", () => {
-  const moved = quoteOf({ size: 32, monthly: 50, paid: { size: 16, camerasPaid: false } });
+  const moved = quoteOf({ size: 32, monthly: 50, paid: { size: 16, camerasPaid: false, creditsPer16: OLD_RATE } });
 
   it("redraws on the quote the server holds, says the price changed, and is NOT submitting", () => {
     const s = run(open(32), read(32), { type: "submit" }, { type: "settled", failure: { kind: "changed", quote: moved } });
@@ -153,7 +153,7 @@ describe("R3: a 409 redraws with the fresh quote; nothing is taken until the org
   it("the body to confirm is the NEW total, and onConfirm is not re-fired by the machine", () => {
     const s = run(open(32), read(32), { type: "submit" }, { type: "settled", failure: { kind: "changed", quote: moved } });
     expect(pressBody(s)).toEqual({ size: 32, expectedOwed: moved.owed, cameras: false });
-    expect(pressBody(s)?.expectedOwed).not.toBe(packagePrice(32, false)); // not the figure they confirmed first
+    expect(pressBody(s)?.expectedOwed).not.toBe(packagePrice(32, false, OLD_RATE)); // not the figure they confirmed first
     // exactly one in-flight press across the whole sequence: a second submit is a new, deliberate one
     const again = receiptReducer(s, { type: "submit" });
     expect(again.submitting).toBe(true);
@@ -165,7 +165,7 @@ describe("R3: a 409 redraws with the fresh quote; nothing is taken until the org
     const s = run(open(32), read(32), { type: "submit" }, { type: "settled", failure: { kind: "changed", quote: withCamera } });
     expect(s.cameras).toBe(true);
     expect(shownQuote(s)).toBe(withCamera);
-    expect(pressBody(s)).toEqual({ size: 32, expectedOwed: packagePrice(32, true), cameras: true });
+    expect(pressBody(s)).toEqual({ size: 32, expectedOwed: packagePrice(32, true, OLD_RATE), cameras: true });
   });
 
   it("choosing something else clears the price-changed line", () => {
@@ -188,7 +188,7 @@ describe("R7: a 409 that says a round has opened freezes the receipt: no 'price 
     payAndOpen: () => initialReceipt({ mode: "payAndOpen", size: 32, quote: null, cameras: false, setting: false }),
     change: () => initialReceipt({ mode: "change", size: 32, quote: null, paid: { size: 16, camerasPaid: false }, cameras: false, setting: false }),
   } as const;
-  const paidAt16 = { size: 16 as OnlineSize, camerasPaid: false };
+  const paidAt16 = { size: 16 as OnlineSize, camerasPaid: false, creditsPer16: OLD_RATE };
 
   /** The receipt as the organiser reaches it: a size chosen, its quote read, the press sent, the server's 409 settled through the real reader. */
   function pressedAndFrozen(mode: keyof typeof MODES): ReceiptState {
@@ -307,7 +307,7 @@ describe("sweep: every reachable choice reads, presses and settles", () => {
       for (const cameras of [false, true]) {
         const choice: ReceiptChoice = { size, cameras };
         const s = run(open(size), cameras ? { type: "cameras", on: true } : { type: "pick", size }, { type: "read", choice, quote: quoteOf({ size, cameras, monthly: 100 }) });
-        expect(pressBody(s), `${size}/${cameras}`).toEqual({ size, expectedOwed: packagePrice(size, cameras), cameras });
+        expect(pressBody(s), `${size}/${cameras}`).toEqual({ size, expectedOwed: packagePrice(size, cameras, OLD_RATE), cameras });
         checked += 1;
       }
     }
@@ -321,7 +321,8 @@ describe("sweep: every reachable choice reads, presses and settles", () => {
 // are the price leaf's: on a paid package, what the answer costs at the size less what the package holds.
 describe("R6: the Fair-play camera answer, on every receipt", () => {
   const SIZES = [16, 32, 64, 128, 256] as const;
-  type Paid = { size: OnlineSize; camerasPaid: boolean };
+  /** The state machine reads the paid size and camera answer only; the quote helper takes the rate the package was bought at, when a case names it. */
+  type Paid = { size: OnlineSize; camerasPaid: boolean; creditsPer16?: number };
   const change = (paid: Paid, cameras = paid.camerasPaid, size: OnlineSize | null = null) =>
     initialReceipt({ mode: "change", size, quote: null, paid, cameras, setting: cameras });
   const answer = (size: OnlineSize, cameras: boolean, paid?: Paid): ReceiptAction => ({
@@ -329,7 +330,7 @@ describe("R6: the Fair-play camera answer, on every receipt", () => {
     choice: { size, cameras },
     quote: quoteOf({ size, cameras, ...(paid ? { paid } : {}), monthly: 100 }),
   });
-  const holds = (p: Paid) => packagePrice(p.size, p.camerasPaid);
+  const holds = (p: Paid) => packagePrice(p.size, p.camerasPaid, OLD_RATE);
 
   it("opens at the answer the caller gives, in every mode", () => {
     let checked = 0;
@@ -348,18 +349,18 @@ describe("R6: the Fair-play camera answer, on every receipt", () => {
 
   it("pay: Yes -> No -> Yes hides the figures at every turn, and each answer arms its own body; the same answer twice is no action", () => {
     const no1 = run(open(32), read(32));
-    expect(pressBody(no1)).toEqual({ size: 32, expectedOwed: packagePrice(32, false), cameras: false });
+    expect(pressBody(no1)).toEqual({ size: 32, expectedOwed: packagePrice(32, false, OLD_RATE), cameras: false });
     const yes = run(no1, { type: "cameras", on: true });
     expect(shownQuote(yes)).toBeNull();
     expect(pressBody(yes)).toBeNull();
     expect(readOwed(yes)).toEqual({ size: 32, cameras: true });
     const yesRead = run(yes, read(32, true));
-    expect(pressBody(yesRead)).toEqual({ size: 32, expectedOwed: packagePrice(32, true), cameras: true });
+    expect(pressBody(yesRead)).toEqual({ size: 32, expectedOwed: packagePrice(32, true, OLD_RATE), cameras: true });
     expect(receiptReducer(yesRead, { type: "cameras", on: true }), "Yes again changes nothing").toBe(yesRead);
     const no2 = run(yesRead, { type: "cameras", on: false });
     expect(shownQuote(no2)).toBeNull();
     expect(readOwed(no2)).toEqual({ size: 32, cameras: false });
-    expect(pressBody(run(no2, read(32)))).toEqual({ size: 32, expectedOwed: packagePrice(32, false), cameras: false });
+    expect(pressBody(run(no2, read(32)))).toEqual({ size: 32, expectedOwed: packagePrice(32, false, OLD_RATE), cameras: false });
   });
 
   it("change: no size chosen at the answer the package holds is no change - nothing to read, nothing to press", () => {
@@ -376,29 +377,29 @@ describe("R6: the Fair-play camera answer, on every receipt", () => {
   });
 
   it("change: Yes on a package paid without the camera is quoted AT the paid size, and arms the camera difference", () => {
-    const paid = { size: 64, camerasPaid: false } as const;
+    const paid = { size: 64, camerasPaid: false, creditsPer16: OLD_RATE } as const;
     const s = run(change(paid), { type: "cameras", on: true });
     expect(wantedOf(s)).toEqual({ size: 64, cameras: true });
     expect(readOwed(s)).toEqual({ size: 64, cameras: true });
     const read1 = run(s, answer(64, true, paid));
-    const diff = packagePrice(64, true) - holds(paid);
+    const diff = packagePrice(64, true, OLD_RATE) - holds(paid);
     expect(diff, "premise: the camera costs something at 64").toBeGreaterThan(0);
     expect(pressBody(read1)).toEqual({ size: 64, expectedOwed: diff, cameras: true });
   });
 
   it("change: No on a package paid WITH the camera is a move down at the paid size - the camera price comes back", () => {
-    const paid = { size: 64, camerasPaid: true } as const;
+    const paid = { size: 64, camerasPaid: true, creditsPer16: OLD_RATE } as const;
     const s = run(change(paid), { type: "cameras", on: false });
     expect(wantedOf(s)).toEqual({ size: 64, cameras: false });
     const read1 = run(s, answer(64, false, paid));
-    const back = holds(paid) - packagePrice(64, false);
+    const back = holds(paid) - packagePrice(64, false, OLD_RATE);
     expect(back, "premise: the camera price is something to give back").toBeGreaterThan(0);
     expect(shownQuote(read1)?.owed).toBe(-back);
     expect(pressBody(read1)).toEqual({ size: 64, expectedOwed: -back, cameras: false, expectedForfeited: 0 });
   });
 
   it("change: on -> off -> on walks between a change and no change, and never leaves an old figure armed", () => {
-    const paid = { size: 32, camerasPaid: false } as const;
+    const paid = { size: 32, camerasPaid: false, creditsPer16: OLD_RATE } as const;
     const on1 = run(change(paid), { type: "cameras", on: true }, answer(32, true, paid));
     expect(pressBody(on1)?.cameras).toBe(true);
     const off = run(on1, { type: "cameras", on: false });
@@ -409,7 +410,7 @@ describe("R6: the Fair-play camera answer, on every receipt", () => {
     expect(shownQuote(on2)).toBe(shownQuote(on1));
     expect(pressBody(on2)).toEqual(pressBody(on1));
     // The same walk from a package paid WITH the camera: No (a move down), Yes (no change, nothing armed), No again (its figures).
-    const paidNo = run(change({ size: 32, camerasPaid: true }), { type: "cameras", on: false }, answer(32, false, { size: 32, camerasPaid: true }));
+    const paidNo = run(change({ size: 32, camerasPaid: true, creditsPer16: OLD_RATE }), { type: "cameras", on: false }, answer(32, false, { size: 32, camerasPaid: true, creditsPer16: OLD_RATE }));
     const viaYes = run(paidNo, { type: "cameras", on: true });
     expect(wantedOf(viaYes), "held answer: no change").toBeNull();
     const backNo = run(viaYes, { type: "cameras", on: false });
@@ -434,7 +435,7 @@ describe("R6: the Fair-play camera answer, on every receipt", () => {
           } else {
             expect(wantedOf(s), label).toEqual({ size: 64, cameras: yes });
             const r = run(s, answer(64, yes, paid));
-            expect(pressBody(r)?.expectedOwed, `${label}: the price leaf's difference`).toBe(packagePrice(64, yes) - holds(paid));
+            expect(pressBody(r)?.expectedOwed, `${label}: the price leaf's difference`).toBe(packagePrice(64, yes, OLD_RATE) - holds(paid));
             wanted += 1;
           }
         }
@@ -447,16 +448,16 @@ describe("R6: the Fair-play camera answer, on every receipt", () => {
   it("change: a size AND a camera change are ONE choice - one read, one body, the net of both", () => {
     let checked = 0;
     const cases: { paid: Paid; size: OnlineSize; cameras: boolean }[] = [
-      { paid: { size: 64, camerasPaid: false }, size: 128, cameras: true }, // up, camera on
-      { paid: { size: 64, camerasPaid: true }, size: 32, cameras: false }, // down, camera off
-      { paid: { size: 32, camerasPaid: false }, size: 16, cameras: true }, // down a size, camera on: the net may be nothing
-      { paid: { size: 32, camerasPaid: true }, size: 64, cameras: false }, // up a size, camera off
+      { paid: { size: 64, camerasPaid: false, creditsPer16: OLD_RATE }, size: 128, cameras: true }, // up, camera on
+      { paid: { size: 64, camerasPaid: true, creditsPer16: OLD_RATE }, size: 32, cameras: false }, // down, camera off
+      { paid: { size: 32, camerasPaid: false, creditsPer16: OLD_RATE }, size: 16, cameras: true }, // down a size, camera on: the net may be nothing
+      { paid: { size: 32, camerasPaid: true, creditsPer16: OLD_RATE }, size: 64, cameras: false }, // up a size, camera off
     ];
     for (const c of cases) {
       const s = run(change(c.paid), { type: "pick", size: c.size }, { type: "cameras", on: c.cameras });
       expect(wantedOf(s)).toEqual({ size: c.size, cameras: c.cameras });
       const r = run(s, answer(c.size, c.cameras, c.paid));
-      const net = packagePrice(c.size, c.cameras) - holds(c.paid);
+      const net = packagePrice(c.size, c.cameras, OLD_RATE) - holds(c.paid);
       const body = pressBody(r);
       expect(body?.expectedOwed, JSON.stringify(c)).toBe(net);
       expect(body?.size).toBe(c.size);
@@ -467,7 +468,7 @@ describe("R6: the Fair-play camera answer, on every receipt", () => {
   });
 
   it("change: picking back to the paid size at the answer held is no change again; the answer survives a size pick", () => {
-    const paid = { size: 64, camerasPaid: false } as const;
+    const paid = { size: 64, camerasPaid: false, creditsPer16: OLD_RATE } as const;
     const s = run(change(paid), { type: "cameras", on: true }, { type: "pick", size: 128 });
     expect(wantedOf(s)).toEqual({ size: 128, cameras: true });
     expect(wantedOf(run(s, { type: "cameras", on: false })), "No at another size stays at that size").toEqual({ size: 128, cameras: false });
@@ -476,7 +477,7 @@ describe("R6: the Fair-play camera answer, on every receipt", () => {
   });
 
   it("a confirm in flight keeps the answer: a camera pick while submitting is ignored, in every mode", () => {
-    const paid = { size: 64, camerasPaid: false } as const;
+    const paid = { size: 64, camerasPaid: false, creditsPer16: OLD_RATE } as const;
     const inFlight = [
       run(change(paid), { type: "cameras", on: true }, answer(64, true, paid), { type: "submit" }),
       run(open(32), read(32), { type: "submit" }),
@@ -490,12 +491,12 @@ describe("R6: the Fair-play camera answer, on every receipt", () => {
   });
 
   it("seeded with a checkout return's answer, either way: the receipt reopens on the answer the buyer left with", () => {
-    const yesOverNo = change({ size: 64, camerasPaid: false }, true);
+    const yesOverNo = change({ size: 64, camerasPaid: false, creditsPer16: OLD_RATE }, true);
     expect(wantedOf(yesOverNo)).toEqual({ size: 64, cameras: true });
     expect(readOwed(yesOverNo)).toEqual({ size: 64, cameras: true });
-    const noOverYes = change({ size: 64, camerasPaid: true }, false);
+    const noOverYes = change({ size: 64, camerasPaid: true, creditsPer16: OLD_RATE }, false);
     expect(wantedOf(noOverYes)).toEqual({ size: 64, cameras: false });
-    const withSize = change({ size: 64, camerasPaid: false }, true, 128);
+    const withSize = change({ size: 64, camerasPaid: false, creditsPer16: OLD_RATE }, true, 128);
     expect(wantedOf(withSize)).toEqual({ size: 128, cameras: true });
     expect(wantedOf(initialReceipt({ mode: "pay", size: 32, quote: null, cameras: false, setting: false }))).toEqual({ size: 32, cameras: false });
     expect(wantedOf(initialReceipt({ mode: "pay", size: 32, quote: null, cameras: true, setting: true }))).toEqual({ size: 32, cameras: true });
@@ -515,7 +516,7 @@ describe("R6: the Fair-play camera answer, on every receipt", () => {
         const paid = { size, camerasPaid };
         expect(wantedOf(change(paid)), `${size}/${camerasPaid}: held answer`).toBeNull();
         const s = run(change(paid), { type: "cameras", on: !camerasPaid }, answer(size, !camerasPaid, paid));
-        const owed = packagePrice(size, !camerasPaid) - holds(paid);
+        const owed = packagePrice(size, !camerasPaid, OLD_RATE) - holds(paid);
         expect(owed, "premise: the answer moves the price").not.toBe(0);
         expect(pressBody(s)?.expectedOwed, `${size}/${camerasPaid}`).toBe(owed);
         expect(pressBody(s)?.cameras).toBe(!camerasPaid);

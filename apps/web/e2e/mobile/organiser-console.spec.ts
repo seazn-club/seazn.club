@@ -29,7 +29,8 @@ import { openConsolePanel } from "../helpers/console-panels";
 import { projectViewport, projectTag, auditRoute } from "./_shared";
 import { fundOnlinePayment, seedOnlineRound } from "../match-room-kit";
 import { deDivision, newCompetition, playOut, say } from "../support/w6-double-elim-kit";
-import { ONLINE_SIZES, packagePrice } from "../../src/lib/online-chess-package";
+import { ONLINE_SIZES } from "../../src/lib/online-chess-package";
+import { onlinePrice } from "../online-chess-rate";
 
 // Not serial: no test here reads state another test writes (no module-level `let` is shared), so one red does not skip the rest (AGENTS.md class 21).
 
@@ -1622,7 +1623,7 @@ test("Online Chess credits: the pay line, the receipt and the paid chip hold at 
   const names = [`Riverside Rovers Community Football Club ${TAG}`, "Ana Petrova", "Bo Lindqvist", "Chen Wei"];
   const r = await seedOnlineRound(request, names, { open: false, unpaid: true, stage: "swiss" });
   const size = ONLINE_SIZES[0]!;
-  await fundOnlinePayment(r.divisionId, packagePrice(size, false));
+  await fundOnlinePayment(r.divisionId, onlinePrice(size, false));
 
   await page.goto(r.fixturesTab, { waitUntil: "load" });
   await dismissCookieBanner(page);
@@ -1659,7 +1660,7 @@ test("Online Chess credits: the pay line, the receipt and the paid chip hold at 
   });
   expect(top, `the confirm at ${width} is the top element at its centre`).toBe(true);
   await expectNoHorizontalScroll(page);
-  expect(await confirm.textContent(), "premise: it is the payment's own confirm").toContain(String(packagePrice(size, false)));
+  expect(await confirm.textContent(), "premise: it is the payment's own confirm").toContain(String(onlinePrice(size, false)));
 
   await confirm.click();
   const chip = page.getByTestId("online-paid-chip");

@@ -96,14 +96,17 @@ const matrixOf = (rows: Record<string, Record<string, number | null>>): MatrixDa
  * not declare.
  *
  * `competitions.max_active` is NULL on pro — unlimited, a figure the Pro card
- * states as a word rather than a number. `entrants.per_division.max` is NULL on the
- * pass and on Pro too, and the two cards say "up to the format's maximum".
+ * states as a word rather than a number. `entrants.per_division.max` is a number on
+ * every plan since the owner's decision of 2026-12-13 (16, 64, 128), and the cards say
+ * "teams or players"; the NULL wording ("up to the format's maximum") stays for a cell
+ * nobody set, and the states test below drives it through a fixture cell.
  */
 const FIXTURE_MATRIX: MatrixData = matrixOf({
   "competitions.max_active": { community: 2, pro: null },
-  "divisions.per_competition.max": { community: 4, event_pass: 25, pro: 15 },
-  // NULL on the pass and on Pro (V577): each format's own maximum applies, and the cards say so in words.
-  "entrants.per_division.max": { community: 32, event_pass: null, pro: null },
+  // Owner decision 2026-12-13 (plan-limits D8): Community 4, Pro 10 (was 15), Event Pass 15 (was 25).
+  "divisions.per_competition.max": { community: 4, event_pass: 15, pro: 10 },
+  // Owner decision 2026-12-13 (plan-limits D8): Community 16, Pro 64, Event Pass 128.
+  "entrants.per_division.max": { community: 16, event_pass: 128, pro: 64 },
   // Basis points, the key a charge reads (V577): 5%, 2.5%, 3%.
   "registration.fee_bps": { community: 500, event_pass: 250, pro: 300 },
 });
@@ -299,7 +302,7 @@ const APPROVED_CARD_BULLETS: ApprovedBullets[] = [
     why: "the Community card on /pricing (and, sliced, the home ticket stub). Numbers pinned to the live matrix by CARD_SURFACES below: competitions.max_active, divisions.per_competition.max, entrants.per_division.max and registration.fee_bps, all on plan_key 'community'. The remaining bullets name capabilities community genuinely has (registration.paid, discovery.listed, dashboard.public.max >= 1). W2 (entitlements v18, V393): bullet 1 read '10 active competitions' against a cap V393 re-cut to 3 — the card oversold the free tier threefold. It quotes NO share loop: V396 (owner ruling 2026-09-03) made dashboard.player_profiles, embeds.enabled and news.auto paid on Free, so a bullet naming any of them would sell what the resolver now refuses. W2 ALSO MOVED THIS CARD INTO THE DICTIONARIES: the bullets are `pricing.<card>.f*` keys in all four locales and every figure above is INTERPOLATED from the row named beside it in lib/pricing-cards.ts, so the approved text below is what `cardBullets` renders in English from the live matrix rather than a sentence anybody typed. A number can no longer disagree with its row; the WORDS are what this entry pins.",
     bullets: [
       "2 active competitions, 4 divisions",
-      "32 entrants per division",
+      "16 teams or players per division",
       "League, groups + knockout & swiss formats",
       "Online registration & entry fees (5% fee on card payments)",
       "Live standings & public dashboard",
@@ -313,7 +316,7 @@ const APPROVED_CARD_BULLETS: ApprovedBullets[] = [
     bullets: [
       // The figure is the window's constant, never a number typed here: it moves with lib/event-pass-window.ts.
       `Upgrades ONE competition for ${PASS_WINDOW_DAYS} days from its first match`,
-      "25 divisions, entrants up to the format's maximum",
+      "15 divisions, 128 teams or players each",
       "Advanced formats — americano, ladders",
       "2.5% platform fee on entry fees taken by card, not 5%",
       "Branded exports & public player cards",
@@ -323,10 +326,10 @@ const APPROVED_CARD_BULLETS: ApprovedBullets[] = [
   },
   {
     array: "PRO_FEATURES",
-    why: "the Pro card on /pricing (and, sliced, the home ticket stub). Pinned to the live matrix by CARD_SURFACES below: competitions.max_active is null on pro but divisions.per_competition.max is a number (15 since V577), so the one bullet that covered both rows had to split into 'Unlimited competitions, N divisions each'; entrants.per_division.max is NULL on pro (V577), worded 'up to the format's maximum' because each format has its own ceiling; registration.fee_bps is 300. The capability bullets are boolean pro grants (stats.player.career, api.access, exports, dashboard.theme for the club colours (V396 took badge removal off Pro, so the badge bullet became false, and V397 split the accent colour onto its own Pro key — that is what replaced it), officials.auto (V393 brought it down from the deleted Pro Plus), discipline.enforced, news.auto, officials.marks; scoring.device_links left the card at V488, remote scoring being free on every plan). It must NOT claim a pro_plus-only feature — crossCardExclusivityFaults judges that against the rows. W1 (entitlements v18, owner ruling 2026-08-30): bullet 4 was 'Ball-by-ball & rally scoring, player stats'. V390 deleted scoring.ball_by_ball and scoring.rally_by_rally from plan_entitlements — recording detail is free on every plan — so two thirds of that sentence pointed at no row and sold Community something it already has. Only stats.player survived of the three then. W3-A (2026-09-06, V399) split `stats.player` again: the per-division record it named is now free on every plan too (the SAME falsehood class, one wave later), so bullet 4 was rewritten a second time to name the capability that is genuinely still Pro-only, the cross-division career rollup — its own new key, `stats.player.career`. W2 ALSO MOVED THIS CARD INTO THE DICTIONARIES: the bullets are `pricing.<card>.f*` keys in all four locales and every figure above is INTERPOLATED from the row named beside it in lib/pricing-cards.ts, so the approved text below is what `cardBullets` renders in English from the live matrix rather than a sentence anybody typed. A number can no longer disagree with its row; the WORDS are what this entry pins.",
+    why: "the Pro card on /pricing (and, sliced, the home ticket stub). Pinned to the live matrix by CARD_SURFACES below: competitions.max_active is null on pro but divisions.per_competition.max is a number (10 since the owner's decision of 2026-12-13; 15 from V577), so the one bullet that covered both rows had to split into 'Unlimited competitions, N divisions each'; entrants.per_division.max is NULL on pro (V577), worded 'up to the format's maximum' because each format has its own ceiling; registration.fee_bps is 300. The capability bullets are boolean pro grants (stats.player.career, api.access, exports, dashboard.theme for the club colours (V396 took badge removal off Pro, so the badge bullet became false, and V397 split the accent colour onto its own Pro key — that is what replaced it), officials.auto (V393 brought it down from the deleted Pro Plus), discipline.enforced, news.auto, officials.marks; scoring.device_links left the card at V488, remote scoring being free on every plan). It must NOT claim a pro_plus-only feature — crossCardExclusivityFaults judges that against the rows. W1 (entitlements v18, owner ruling 2026-08-30): bullet 4 was 'Ball-by-ball & rally scoring, player stats'. V390 deleted scoring.ball_by_ball and scoring.rally_by_rally from plan_entitlements — recording detail is free on every plan — so two thirds of that sentence pointed at no row and sold Community something it already has. Only stats.player survived of the three then. W3-A (2026-09-06, V399) split `stats.player` again: the per-division record it named is now free on every plan too (the SAME falsehood class, one wave later), so bullet 4 was rewritten a second time to name the capability that is genuinely still Pro-only, the cross-division career rollup — its own new key, `stats.player.career`. W2 ALSO MOVED THIS CARD INTO THE DICTIONARIES: the bullets are `pricing.<card>.f*` keys in all four locales and every figure above is INTERPOLATED from the row named beside it in lib/pricing-cards.ts, so the approved text below is what `cardBullets` renders in English from the live matrix rather than a sentence anybody typed. A number can no longer disagree with its row; the WORDS are what this entry pins.",
     bullets: [
-      "Unlimited competitions, 15 divisions each",
-      "Entrants per division up to the format's maximum",
+      "Unlimited competitions, 10 divisions each",
+      "64 teams or players per division",
       "3% platform fee on entry fees taken by card",
       "Career stats across competitions",
       "Officials, exports, API keys",
@@ -569,7 +572,7 @@ const CARD_SURFACES: CardSurface[] = [
     claims: [
       { feature: "competitions.max_active", plan: "community", says: (n) => new RegExp(`\\b${n}\\s+active\\s+competitions\\b`, "i") },
       { feature: "divisions.per_competition.max", plan: "community", says: (n) => new RegExp(`\\b${n}\\s+divisions\\b`, "i") },
-      { feature: "entrants.per_division.max", plan: "community", says: (n) => new RegExp(`\\b${n}\\s+entrants\\s+per\\s+division\\b`, "i") },
+      { feature: "entrants.per_division.max", plan: "community", says: (n) => new RegExp(`\\b${n}\\s+teams\\s+or\\s+players\\s+per\\s+division\\b`, "i") },
       { feature: "registration.fee_bps", plan: "community", says: (n) => new RegExp(`\\(${pctText(n)}%\\s+fee\\b`, "i") },
     ],
     booleans: [
@@ -600,7 +603,7 @@ const CARD_SURFACES: CardSurface[] = [
       {
         feature: "entrants.per_division.max",
         plan: "event_pass",
-        says: (n) => new RegExp(`\\b${n}\\s+entrants\\s+each\\b`, "i"),
+        says: (n) => new RegExp(`\\b${n}\\s+teams\\s+or\\s+players\\s+each\\b`, "i"),
         // NULL is the format's own maximum, not "no limit": the card says so in words.
         unlimited: /\bentrants\s+up\s+to\s+the\s+format's\s+maximum\b/i,
       },
@@ -685,7 +688,7 @@ const CARD_SURFACES: CardSurface[] = [
       {
         feature: "entrants.per_division.max",
         plan: "pro",
-        says: (n) => new RegExp(`\\b${n}\\s+entrants\\s+per\\s+division\\b`, "i"),
+        says: (n) => new RegExp(`\\b${n}\\s+teams\\s+or\\s+players\\s+per\\s+division\\b`, "i"),
         unlimited: /\bentrants\s+per\s+division\s+up\s+to\s+the\s+format's\s+maximum\b/i,
       },
       { feature: "registration.fee_bps", plan: "pro", betterWhen: "lower", says: (n) => new RegExp(`\\b${pctText(n)}%\\s+platform\\s+fee\\b`, "i") },
@@ -1517,7 +1520,7 @@ describe.skipIf(!HAS_DB)("plan-card copy quotes the numbers the matrix enforces"
     const comps = await capFor("competitions.max_active", "community");
     const divisions = await capFor("divisions.per_competition.max", "community");
     const bullets = (await liveCards()).FREE_FEATURES!.join(" | ");
-    expect(bullets).toContain(`${entrants} entrants per division`);
+    expect(bullets).toContain(`${entrants} teams or players per division`);
     expect(bullets).toMatch(new RegExp(`\\b${comps} active competitions?\\b`));
     expect(bullets).toMatch(new RegExp(`\\b${divisions} divisions\\b`));
   });
@@ -1566,7 +1569,7 @@ describe.skipIf(!HAS_DB)("plan-card copy quotes the numbers the matrix enforces"
         expect(bullets, "NULL is each format's ceiling, never a number").not.toMatch(/\bentrants each\b/);
         branches.add("null");
       } else {
-        expect(bullets).toContain(`${divisions} divisions, ${value} entrants each`);
+        expect(bullets).toContain(`${divisions} divisions, ${value} teams or players each`);
         expect(bullets, "a number is never reworded as the format's maximum").not.toContain(EN["pricing.pass.f2.formatMax"]!.split("{divisions}")[1]!);
         branches.add("number");
       }
@@ -1584,7 +1587,7 @@ describe.skipIf(!HAS_DB)("plan-card copy quotes the numbers the matrix enforces"
         expect(bullets, "NULL is each format's ceiling, never a number").not.toMatch(/\d+ entrants per division/);
         branches.add("null");
       } else {
-        expect(bullets).toContain(`${value} entrants per division`);
+        expect(bullets).toContain(`${value} teams or players per division`);
         expect(bullets, "a number is never reworded as the format's maximum").not.toContain(EN["pricing.pro.f2.formatMax"]!);
         branches.add("number");
       }
@@ -1712,10 +1715,10 @@ describe.skipIf(!HAS_DB)("plan-card copy quotes the numbers the matrix enforces"
     return phrase!;
   };
   const escapeRe = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-  /** "entrants per division up to <cap>", the form plans.md and event-pass.md print for a rung whose cap may be NULL. */
+  /** "teams or players per division up to <cap>", the form plans.md and event-pass.md print for a rung whose cap may be NULL. */
   const entrantsUpTo = (cap: number | null): RegExp =>
     new RegExp(
-      `entrants per division up to ${cap === null ? escapeRe(cellWords("entrants.per_division.max", null)) : wholeNumber(cap).source}`,
+      `teams or players per division up to ${cap === null ? escapeRe(cellWords("entrants.per_division.max", null)) : wholeNumber(cap).source}`,
     );
 
   // F2 (plan-limits): the billing panel's five figure rows used to TYPE their caps ("3 active competitions", "256 entrants per
@@ -1983,7 +1986,7 @@ describe.skipIf(!HAS_DB)("plan-card copy quotes the numbers the matrix enforces"
     expect(columns[0]).toBe("Community");
     expect(columns[columns.length - 1]).toBe("Pro");
 
-    const entrants = rowCells("Entrants in one division");
+    const entrants = rowCells("Teams or players per division");
     const divisions = rowCells("Divisions in one competition");
     for (const [feature, cells] of [
       ["entrants.per_division.max", entrants],
@@ -2202,7 +2205,7 @@ describe.skipIf(!HAS_DB)("plan-card copy quotes the numbers the matrix enforces"
       // Community's cap is a number and the article says "N entrants per division"; Pro's is NULL (no plan cap) and the article
       // says "entrants per division up to the format's maximum". Each form is a whole-token match, never a bare substring.
       const cases: Array<[string, string, (cap: number | null) => RegExp]> = [
-        ["Community", "community", (cap) => new RegExp(`${wholeNumber(cap!).source} entrants per division`)],
+        ["Community", "community", (cap) => new RegExp(`${wholeNumber(cap!).source} teams or players per division`)],
         ["Pro", "pro", entrantsUpTo],
       ];
       for (const [heading, planKey, form] of cases) {
@@ -2214,7 +2217,7 @@ describe.skipIf(!HAS_DB)("plan-card copy quotes the numbers the matrix enforces"
       // V393 deleted that plan and enterprise took its place at the top of the
       // ladder (design §4 — a Contact-us tier, not a priced one).
       expect(await capFor("entrants.per_division.max", "enterprise")).toBeNull();
-      expect(section("Enterprise").toLowerCase()).toContain("unlimited entrants per division");
+      expect(section("Enterprise").toLowerCase()).toContain("unlimited teams or players per division");
     });
 
     it("quotes the live monthly credit allowances", async () => {
@@ -2335,8 +2338,8 @@ describe.skipIf(!HAS_DB)("plan-card copy quotes the numbers the matrix enforces"
       ["pro fee 3% -> 4% (300 -> 400 bps)", moved("registration.fee_bps", "pro", 400), "does not quote the live pro/registration.fee_bps (400)"],
       ["community divisions 4 -> 2", moved("divisions.per_competition.max", "community", 2), "does not quote the live community/divisions.per_competition.max (2)"],
       ["community comps 3 -> 7", moved("competitions.max_active", "community", 7), "does not quote the live community/competitions.max_active (7)"],
-      ["community entrants 64 -> 16", moved("entrants.per_division.max", "community", 16), "does not quote the live community/entrants.per_division.max (16)"],
-      ["pro entrants 256 -> 64", moved("entrants.per_division.max", "pro", 64), "does not quote the live pro/entrants.per_division.max (64)"],
+      ["community entrants 16 -> 24", moved("entrants.per_division.max", "community", 24), "does not quote the live community/entrants.per_division.max (24)"],
+      ["pro entrants 64 -> 100", moved("entrants.per_division.max", "pro", 100), "does not quote the live pro/entrants.per_division.max (100)"],
       ["pro divisions 20 -> 6", moved("divisions.per_competition.max", "pro", 6), "does not quote the live pro/divisions.per_competition.max (6)"],
       // The two `event_pass_l` probes here died with the rung's sale
       // (2026-09-05): the card no longer claims L's caps, so moving them can

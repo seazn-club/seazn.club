@@ -10,6 +10,7 @@ import { dismissConsent, freshOrg } from "../directory-kit";
 import { activeOrgSlug } from "../spectator-w2-kit";
 import { fill, uiEn as L } from "../match-room-kit";
 import { dismissCookieBanner } from "../scorepad-a11y-kit";
+import { onlinePrice } from "../online-chess-rate";
 import { openFormatDialog } from "../helpers/rules-strip";
 
 /**
@@ -491,8 +492,8 @@ test("an organiser makes a division in four steps, edits it from Review, and the
   await expect(groups.locator("input")).toBeChecked();
   await page.getByLabel(L["wizard.pools"]!, { exact: true }).fill("3");
   await page.getByTestId("legs-choice").getByText(L["wizard.legsHomeAway"]!, { exact: true }).click();
-  // Plan limits PR 2 (B3): this account is on Pro, which sets no entrant limit, so the picked card says the format's maximum alone - on
-  // the picked card only, never naming Community.
+  // Plan limits PR 2 (B3), D8: this account is on Pro, whose own figure (64, owner decision 2026-12-13) is the lower of the two here, so the picked
+  // card states the number it holds - the plan's figure or the format's maximum, whichever is lower - on the picked card only, never naming Community.
   const proLine = page.getByTestId("division-builder-max-entrants");
   await expect(proLine, "one cap line, on the picked card").toHaveCount(1);
   await expect(proLine).toHaveAttribute("data-cap-line", "format");
@@ -746,19 +747,24 @@ test("chess: online play is asked first, Lichess is refused without one of its e
   await expect(camera).toHaveValue("inherit");
   await camera.selectOption("required");
   // Online Chess credits (spec 8.1; T11 fix round 1 I1/I3): Online play, then Camera, then "Players, up to" and the price line - and the
-  // price follows the camera. Five Swiss rounds fit 16 players (1 credit; 2 with the Fair-play camera - the spec's table).
+  // price follows the camera. Five Swiss rounds fit 16 players; what 16 players cost is the leaf's price at the catalogue's rate
+  // (`online-chess-rate.ts`), with the Fair-play camera and without, never typed here.
   const packageBlock = strip.getByTestId("division-online-package");
   const priceLine = strip.getByTestId("online-price-line");
   await expect(packageBlock, "the size block is drawn under Lichess").toBeVisible();
   const cameraBox = await camera.boundingBox();
   const packageBox = await packageBlock.boundingBox();
   expect(cameraBox!.y, "the camera sits above the size and its price").toBeLessThan(packageBox!.y);
+  const credits = (n: number) => `Online Chess: ${n} credit${n === 1 ? "" : "s"}`;
+  const noCamera = onlinePrice(16, false);
+  const withCamera = onlinePrice(16, true);
+  expect(withCamera, "premise: the camera costs more, or the three picks below cannot tell the camera's price from its absence").toBeGreaterThan(noCamera);
   await camera.selectOption("off");
-  await expect(priceLine, "16 players, no camera").toContainText("Online Chess: 1 credit");
+  await expect(priceLine, "16 players, no camera").toContainText(credits(noCamera));
   await camera.selectOption("optional");
-  await expect(priceLine, "an optional camera is priced with the camera").toContainText("Online Chess: 2 credits");
+  await expect(priceLine, "an optional camera is priced with the camera").toContainText(credits(withCamera));
   await camera.selectOption("required");
-  await expect(priceLine, "16 players with the camera").toContainText("Online Chess: 2 credits");
+  await expect(priceLine, "16 players with the camera").toContainText(credits(withCamera));
   const balanceBefore = Number((await priceLine.innerText()).match(/You have (\d+) credits?/)![1]);
   const ledgerClock = await withDb(async (sql) => (await sql<{ t: Date }[]>`select clock_timestamp() as t`)[0]!.t);
   // m8: the control moves the match length - both clocks spent, base + 40 moves of increment, rounded up.

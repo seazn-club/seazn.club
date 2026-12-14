@@ -173,7 +173,7 @@ describe.skipIf(!HAS_DB)("a move up promotes the waitlist into the new room (P18
     await spendTheMonth(r.orgId, 0); // this month's included credits spent, none bought: the payment cannot be covered
     await fillEntrants(r.division.id, 10); // 6 places are free, so a promotion that fired anyway WOULD seat the registrant
     const [w] = await queue(r, 1);
-    const refused = await outcomeOf(() => pay(orgOf(r), r.division.id, 256));
+    const refused = await outcomeOf(() => pay(orgOf(r), r.division.id, 128));
     expect(refused, "the payment is refused for credits").toMatchObject({ kind: "refused", status: 402 });
     expect(await r.statusOf(w!), "nobody was promoted").toBe("waitlisted");
     expect(await r.sizeNow(), "the size did not move").toBe(16);

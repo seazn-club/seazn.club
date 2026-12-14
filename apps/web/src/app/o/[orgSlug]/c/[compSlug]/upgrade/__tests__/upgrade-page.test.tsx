@@ -407,7 +407,7 @@ describe("not owned — the owner", () => {
     // and wrong about the free plan, in four languages. Every figure now comes
     // from plan_entitlements.
     const html = await render();
-    expect(html).toContain("Entrants per division");
+    expect(html).toContain("Teams or players per division");
     expect(html).toContain(">32<");
     expect(html).toContain(">64<");
     expect(html).toContain(">256<");
@@ -544,7 +544,7 @@ describe("not owned — a non-owner", () => {
     h.role = "admin";
     const html = await render();
     expect(html).toContain(M_PRICE);
-    expect(html).toContain("Entrants per division");
+    expect(html).toContain("Teams or players per division");
   });
 });
 

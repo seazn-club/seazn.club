@@ -47,6 +47,10 @@ import { sellablePassRungs } from "@/lib/pass-vs-plan";
 import { preferredCurrency } from "@/lib/currency-server";
 import { orgBySlug, compBySlug } from "@/server/slug-resolve";
 import { CompetitionPassProvider } from "@/components/competition-pass-provider";
+import { viewerPlanFrom, type ViewerPlan } from "@/lib/viewer-plan";
+import { passOutgrowsProIn } from "@/lib/pass-comparison";
+import { loadPricingMatrix } from "@/lib/pricing-matrix-server";
+import { log } from "@/server/logger";
 
 /**
  * `params` is a PROMISE in this version of Next and must be awaited —
@@ -67,7 +71,7 @@ export default async function CompetitionLayout({
   params: Promise<{ orgSlug: string; compSlug: string }>;
 }) {
   const { orgSlug, compSlug } = await params;
-  const { passKey, paidPlan, sellableRungs, currency, lockReason, passLine } = await passState(orgSlug, compSlug);
+  const { passKey, paidPlan, sellableRungs, currency, lockReason, passLine, viewerPlan, passAbovePro } = await passState(orgSlug, compSlug);
   return (
     <CompetitionPassProvider
       passKey={passKey}
@@ -76,6 +80,8 @@ export default async function CompetitionLayout({
       currency={currency}
       lockReason={lockReason}
       passLine={passLine}
+      viewerPlan={viewerPlan}
+      passAbovePro={passAbovePro}
     >
       {children}
     </CompetitionPassProvider>
@@ -144,6 +150,8 @@ async function passState(
     paidPlan: boolean;
     sellableRungs: PassKey[];
     currency: Currency;
+    viewerPlan: ViewerPlan;
+    passAbovePro: boolean;
   }
 > {
   const none = {
@@ -155,6 +163,8 @@ async function passState(
     currency: "usd" as Currency,
     lockReason: null,
     passLine: null,
+    viewerPlan: "unknown" as ViewerPlan,
+    passAbovePro: false,
   };
   const org = await orgBySlug(orgSlug);
   if (!org || "renamedTo" in org) return none;
@@ -194,11 +204,26 @@ async function passState(
       ? []
       : ((await sellablePassRungs(PASS_KEYS, planKey, paid)) as PassKey[]);
   const covered = paid && sellableRungs.length === 0;
+  // Is the pass this competition holds bigger than Pro on the limits it is bought for? Asked only for a competition that holds one, so
+  // every other page under /c pays for no read. A table that cannot be read says YES, which fails CLOSED: the reader of a limit is then sent
+  // to us ("contact"), where a "no" would tell them Pro is the step up from a pass that may well hold more than Pro does (D8b, M-c). The
+  // one thing a guess may not do is send a customer to buy a plan that holds less than they already have.
+  let passAbovePro = false;
+  if (scope.passKey !== null) {
+    try {
+      passAbovePro = passOutgrowsProIn(await loadPricingMatrix(), scope.passKey);
+    } catch (err) {
+      passAbovePro = true;
+      log.warn({ err, orgId: org.id, competitionId: comp.id }, "the plan table for the held pass could not be read; the gate sends the reader to us");
+    }
+  }
   return {
     ...scope,
     paidPlan: covered,
     sellableRungs,
     currency,
+    viewerPlan: viewerPlanFrom(planKey),
+    passAbovePro,
   };
 }
 

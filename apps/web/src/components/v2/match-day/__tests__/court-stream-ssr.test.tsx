@@ -195,6 +195,21 @@ describe("the phone's status chip", () => {
     expect(html).toContain(esc(t(dict, "stream.auto.refused", { reason: t(dict, "stream.auto.refusal.no_credit") })));
   });
 
+  // D2 fix 1 (I1): the courts limit's refusal is served with the limit, and the card says the number in the plural it takes (the
+  // owner's wording, typed here) — never "the streaming service is unavailable". Without the number (a guard: the server sends it
+  // with the word), the line that names no cause, never a sentence with a hole.
+  it("a refusal for the courts limit says the plan's number of courts, in the plural it takes; with no number, the cause-free retry line", () => {
+    const card = (over: Partial<MatchDayCourtStream>) => focus(court({ stream_link: link({ refusal: "courts_at_once", ...over }) }));
+    const one = card({ courts_limit: 1 });
+    expect(one).toContain('data-refusal="courts_at_once"');
+    expect(one).toContain(esc("Automatic start couldn't begin: Your plan streams 1 court at a time. End a court's stream to start this match."));
+    expect(card({ courts_limit: 4 })).toContain(esc("Automatic start couldn't begin: Your plan streams up to 4 courts at a time. End a court's stream to start this match."));
+    const none = card({});
+    expect(none).toContain(esc(t(dict, "stream.auto.refused", { reason: t(dict, "stream.auto.refusal.retry") })));
+    expect(none).not.toContain("{count}");
+    expect(none).not.toContain(esc(t(dict, "stream.auto.refusal.unavailable")));
+  });
+
   it("names the last minute of the day, not the midnight that would read as already over", () => {
     expect(lastWorkingMinute("2026-11-01T00:00:00.000Z")).toBe("2026-10-31T23:59:00.000Z");
   });
@@ -479,27 +494,35 @@ describe("the channel picker", () => {
   const pick = (list: StreamTarget[], d: Dict = dict) =>
     renderToStaticMarkup(<TargetPicker dict={d} state={{ status: "ok", list }} value={null} onChange={() => {}} />);
 
-  it("lists Seazn FIRST, then the connected YouTube channels; a pasted key is no court destination", () => {
-    const html = pick([target("a", yt), target("p", null), seazn("s")]);
+  it("lists the destinations in the SERVER's order - Seazn first by default, the connected channel first on a live Event Pass; a pasted key is no court destination", () => {
+    // The server's two orders (`seaznOrder`): no pass lists Seazn first, a live pass lists the own channel first. The picker keeps either.
+    const html = pick([seazn("s"), target("a", yt), target("p", null)]);
     expect(count(html, "md-cs-target")).toBe(2);
     expect(html).toContain("Dest a");
     expect(html).not.toContain("Dest p");
-    expect(html.indexOf("Dest s"), "Seazn is listed before the channel").toBeGreaterThan(-1);
+    expect(html.indexOf("Dest s"), "no pass: Seazn is listed before the channel").toBeGreaterThan(-1);
     expect(html.indexOf("Dest s")).toBeLessThan(html.indexOf("Dest a"));
     expect(html).toContain("Where to stream");
     expect(html, "the Seazn card says no channel needs connecting").toContain("Hosted by Seazn. No channel to connect, one video per match.");
     expect(count(html, "md-cs-target-seazn"), "one Seazn card").toBe(1);
-    expect(courtTargets([target("a", yt), target("p", null), seazn("s")]).map((t) => t.id)).toEqual(["s", "a"]);
+    const onPass = pick([target("a", yt), target("p", null), seazn("s")]);
+    expect(onPass.indexOf("Dest a"), "a live Event Pass: the own channel is listed before Seazn").toBeGreaterThan(-1);
+    expect(onPass.indexOf("Dest a")).toBeLessThan(onPass.indexOf("Dest s"));
+    expect(courtTargets([target("a", yt), target("p", null), seazn("s")]).map((t) => t.id)).toEqual(["a", "s"]);
+    expect(courtTargets([seazn("s"), target("a", yt), target("p", null)]).map((t) => t.id)).toEqual(["s", "a"]);
   });
 
-  it("swept over every destination kind (the schema's own list): only Seazn and a connected YouTube channel are court destinations; Seazn leads wherever it sits in the list", () => {
+  it("swept over every destination kind (the schema's own list): only Seazn and a connected YouTube channel are court destinations, kept in the order the server listed them", () => {
     const kinds = StreamTargetKind.options;
     expect(kinds, "PREMISE: the schema lists Seazn and YouTube").toEqual(expect.arrayContaining(["seazn", "youtube"]));
     const all = kinds.map((kind) => ({ ...target(kind, kind === "youtube" ? yt : null), kind }) as StreamTarget);
     let checked = 0;
-    for (const order of [all, [...all].reverse()]) {
+    const own = ["youtube", "seazn"];
+    const seaznFirst = ["seazn", "youtube"];
+    for (const [order, expected] of [[all, own], [[...all].reverse(), seaznFirst]] as const) {
+      expect(order.map((t) => t.kind).indexOf("youtube") < order.map((t) => t.kind).indexOf("seazn"), "PREMISE: the two orders differ in which leads").toBe(expected[0] === "youtube");
       const got = courtTargets(order).map((t) => t.kind);
-      expect(got, "Seazn first, then the one connected channel").toEqual(["seazn", "youtube"]);
+      expect(got, "the destinations that qualify, in the server's order").toEqual(expected);
       checked++;
     }
     expect(checked).toBe(2);

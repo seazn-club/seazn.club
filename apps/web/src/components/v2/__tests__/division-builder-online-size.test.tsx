@@ -8,8 +8,8 @@
 //   3. Review says what the choice is and what it costs ("Online Chess · up to 64 players · 8 credits, paid before the first Online Chess round") and spends
 //      nothing: no pay control, no request before Create.
 //
-// Expected values come from the spec's table (Global Constraints: 16/32/64/128/256 players include 6/7/8/9/10 rounds and cost
-// 1/2/4/8/16 credits, doubled with the Fair-play camera), typed here - never read back from the price leaf or the builder.
+// Expected values come from the owner's table (16/32/64/128 players, the sizes on sale, include 6/7/8/9 rounds and cost 2/4/8/16 credits at
+// the catalogue's rate of 2 per 16 players, doubled with the Fair-play camera), typed here - never read back from the price leaf or the builder.
 // single-sport: Online Chess is boardgame only (online-play.ts).
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { builtinModules } from "@seazn/engine/sports";
@@ -42,9 +42,11 @@ vi.mock("@/lib/client-v1", async (importOriginal) => ({
 const UI = uiEn as Record<string, string>;
 const fill = (s: string, v: Record<string, string | number>) => s.replace(/\{(\w+)\}/g, (_m, k: string) => String(v[k]));
 /** Global Constraints: the smallest size whose included rounds cover r, and what each size costs (no camera / camera). */
-const SIZE_FOR_ROUNDS: readonly (readonly [number, number])[] = [[2, 16], [3, 16], [6, 16], [7, 32], [8, 64], [9, 128], [10, 256]];
-const PRICE = new Map([[16, 1], [32, 2], [64, 4], [128, 8], [256, 16]]);
-const FACTS = { planCap: null, balance: 11, buyMoreHref: "/o/org/settings/credits?kind=stream" };
+const SIZE_FOR_ROUNDS: readonly (readonly [number, number])[] = [[2, 16], [3, 16], [6, 16], [7, 32], [8, 64], [9, 128]];
+const PRICE = new Map([[16, 2], [32, 4], [64, 8], [128, 16]]);
+/** The most Swiss rounds any size on sale includes (128 players; 256 came off sale). */
+const MOST_ROUNDS = 9;
+const FACTS = { planCap: null, creditsPer16: 2, balance: 11, buyMoreHref: "/o/org/settings/credits?kind=stream" };
 
 const SPORT_KEYS = ["boardgame", "badminton"] as const;
 const sports: SportOption[] = sportOptionsFrom(
@@ -278,19 +280,19 @@ describe("no stage-less online division: the combination is refused before the d
 
   it("more Swiss rounds than any size includes stops the rules step, with the rounds sentence", async () => {
     const h = mount();
-    swiss(h, 11);
+    swiss(h, MOST_ROUNDS + 1);
     lichessOn(h);
-    expect(rulesDraft(h).onlinePackage!.rounds).toBe(11);
+    expect(rulesDraft(h).onlinePackage!.rounds).toBe(MOST_ROUNDS + 1);
     next(h);
     expect(currentStep(h)).toBe("rules");
-    expect(stepError(h)).toBe(fill(UI["onlineChess.roundsAboveMax"]!, { max: 10 }));
+    expect(stepError(h)).toBe(fill(UI["onlineChess.roundsAboveMax"]!, { max: MOST_ROUNDS }));
     toReview(h);
     expect(currentStep(h), "a jump to Review stops on the rules step").toBe("rules");
     await flush();
     expect(divisionPosts()).toHaveLength(0);
-    // 10 is the most a size includes: that one goes through
+    // 9 is the most a size on sale includes: that one goes through
     const ok = mount();
-    swiss(ok, 10);
+    swiss(ok, MOST_ROUNDS);
     lichessOn(ok);
     next(ok);
     expect(currentStep(ok)).toBe("review");
@@ -316,7 +318,7 @@ describe("no stage-less online division: the combination is refused before the d
 });
 
 describe("Review says what the choice is and what it costs, and spends nothing", () => {
-  it("\"Online Chess · up to 32 players · 2 credits, paid before the first Online Chess round\" for 7 rounds; the plural for 16 players' 1 credit", () => {
+  it("\"Online Chess · up to 32 players · 4 credits, paid before the first Online Chess round\" for 7 rounds; the singular at a rate where 16 players cost 1 credit", () => {
     const h = mount();
     swiss(h, 7);
     lichessOn(h);
@@ -326,11 +328,12 @@ describe("Review says what the choice is and what it costs, and spends nothing",
     expect(textOf(row!)).toContain(UI["onlineChess.review.label"]!);
     expect(textOf(row!)).toContain(fill(UI["onlineChess.review.value.other"]!, { size: 32, count: PRICE.get(32)! }));
 
-    const one = mount();
+    // The singular: at the catalogue's 2, 16 players already cost 2, so it takes a catalogue rate of 1 (a legal one) to price a package at 1 credit.
+    const one = mount({ onlinePackage: { ...FACTS, creditsPer16: 1 } });
     swiss(one, 6);
     lichessOn(one);
     toReview(one);
-    expect(textOf(reviewRow(one, "online")!)).toContain(fill(UI["onlineChess.review.value.one"]!, { size: 16, count: PRICE.get(16)! }));
+    expect(textOf(reviewRow(one, "online")!)).toContain(fill(UI["onlineChess.review.value.one"]!, { size: 16, count: 1 }));
   });
 
   it("the camera doubles the price on Review", () => {
@@ -352,6 +355,27 @@ describe("Review says what the choice is and what it costs, and spends nothing",
     rulesDraft(picked).onlinePackage!.setSize(128);
     toReview(picked);
     expect(textOf(reviewRow(picked, "online")!)).toContain(fill(UI["onlineChess.review.value.other"]!, { size: 128, count: PRICE.get(128)! }));
+  });
+
+  // The page draws NO package facts when the catalogue's rate (or the limit, or the balance) could not be read. The row then names the size and
+  // says no price is shown: never "0 credits", which would read as a free package (the owner's ruling: an unread rate is never a quiet 0).
+  it("when the page drew no package facts, the row names the size and shows NO price: never '0 credits'", () => {
+    const h = mount({ onlinePackage: undefined });
+    swiss(h, 7);
+    lichessOn(h);
+    toReview(h);
+    const row = reviewRow(h, "online");
+    expect(row, "the Online Chess row is still drawn").toBeDefined();
+    const text = textOf(row!);
+    expect(text).toContain(fill(UI["onlineChess.review.valueUnpriced"]!, { size: 32 }));
+    expect(text).toContain("Up to 32 players");
+    expect(text, "no price, and above all no 0").not.toMatch(/\d+ credits?/);
+    // The positive pair: the same draft with the facts shows its price (32 players at the catalogue's 2: 4 credits).
+    const priced = mount();
+    swiss(priced, 7);
+    lichessOn(priced);
+    toReview(priced);
+    expect(textOf(reviewRow(priced, "online")!)).toContain("4 credits");
   });
 
   it("nothing is spent or asked of the server before Create, and the row offers only Edit - no pay control", async () => {
@@ -389,7 +413,7 @@ describe("the server's package refusals at Create, in the organiser's words (the
 
   it("ONLINE_ROUNDS_NEED_SIZE (nextSize), ONLINE_ROUNDS_ABOVE_MAX and ONLINE_FORMAT_NOT_SUPPORTED, never the server's English", async () => {
     expect(await refusedStages(roundsNeedSize(16, 8))).toBe(fill(UI["onlineChess.roundsNeedSize"]!, { nextSize: 64 }));
-    expect(await refusedStages(roundsAboveMax(11))).toBe(fill(UI["onlineChess.roundsAboveMax"]!, { max: 10 }));
+    expect(await refusedStages(roundsAboveMax(11))).toBe(fill(UI["onlineChess.roundsAboveMax"]!, { max: MOST_ROUNDS }));
     expect(await refusedStages(formatNotSupported("league"))).toBe(UI["onlineChess.format.refused"]);
   });
 });

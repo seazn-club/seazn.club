@@ -36,8 +36,8 @@ const GENERIC_CONFIG = {
 };
 
 /** Community's `entrants.per_division.max`, read LIVE from `plan_entitlements` (the row the resolver enforces) and never typed: it was 64
- *  (V319) and the plan-limits re-cut moved it to 32, which left a typed 64 filling a division at TWICE the cap. An Event Pass lifts it
- *  for its own competition, so the entry one past it is the boundary that separates a passed comp (accepted, holds a real spot) from a
+ *  (V319), then 32, then 16 (owner decision 2026-12-13), and a typed figure filled a division at a multiple of the cap each time. An Event Pass
+ *  raises it (to 128) for its own competition, so the entry one past it is the boundary that separates a passed comp (accepted, holds a real spot) from a
  *  community one (waitlisted). This is the grant the pass STILL uniquely provides after V310 made registration.paid true on every plan
  *  — card intake no longer closes on pass/plan loss, so the old "card payments temporarily unavailable" proof is dead.
  *

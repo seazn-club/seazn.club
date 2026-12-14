@@ -98,11 +98,11 @@ describe("directory/clubs-and-teams.md says its limits are the DIRECTORY's, not 
   });
 
   it("names the entrants-per-division limit as a SEPARATE cap, quoted through plan tokens", () => {
-    const hit = sentencesOf(limits!).find((s) => /\bentrants per division\b/i.test(s));
-    expect(hit, "no sentence names the entrants-per-division limit").toBeDefined();
+    const hit = sentencesOf(limits!).find((s) => /\bteams or players per division\b/i.test(s));
+    expect(hit, "no sentence names the teams-or-players-per-division limit").toBeDefined();
     expect(hit!, hit).toMatch(/\bseparate\b/i);
     // Raw page text, tokens unresolved: a typed figure here would be a plan figure typed into a page.
-    for (const plan of ["community", "pro"]) {
+    for (const plan of ["community", "pro", "event_pass"]) {
       expect(limits!, `${plan} entrants cap must be a token`).toContain(`{{plan:entrants.per_division.max:${plan}}}`);
     }
   });
@@ -142,34 +142,33 @@ describe("directory/clubs-and-teams.md says its limits are the DIRECTORY's, not 
     const cell = (int_value: number | null) => ({ int_value, bool_value: null });
     const page_ = helpArticleBySlug(SLUG);
     // Every OTHER token the page carries gets a placeholder integer, so only the entrants cells under test are the fixture's choice.
-    const resolveWith = (community: number | null, pro: number | null) => {
+    const resolveWith = (community: number | null, pro: number | null, pass: number | null = 120) => {
       const matrix: MatrixData = {};
       for (const { feature, plan } of helpTokensIn(page_)) (matrix[feature] ??= {})[plan] = cell(1);
-      matrix["entrants.per_division.max"] = { community: cell(community), pro: cell(pro) };
+      matrix["entrants.per_division.max"] = { community: cell(community), pro: cell(pro), event_pass: cell(pass) };
       return resolveHelpTokens(page_, matrix);
     };
     it("a numeric cap is quoted as the number", () => {
-      expect(resolveWith(40, 90)).toContain("40 on Community and 90 on Pro");
+      expect(resolveWith(40, 90)).toContain("40 on Community, 90 on Pro and 120 with an Event Pass");
     });
     it("a NULL cap is quoted as the format's maximum, never as a number or an empty word", () => {
       const out = resolveWith(40, null);
-      expect(out).toContain("40 on Community and the format's maximum on Pro");
+      expect(out).toContain("40 on Community, the format's maximum on Pro and 120 with an Event Pass");
       expect(out).not.toMatch(/\bnull\b|\bundefined\b/i);
     });
   });
 
   describe.skipIf(!HAS_DB)("against the live matrix", () => {
-    it("the section renders, and quotes the entrants cap the matrix enforces for Community and Pro", async () => {
+    it("the section renders, and quotes the entrants cap the matrix enforces for Community, Pro and the Event Pass", async () => {
       const resolved = resolveHelpTokens(helpArticleBySlug(SLUG), await loadPricingMatrix());
       const rows = await sql<{ plan_key: string; int_value: number | null }[]>`
         select plan_key, int_value from plan_entitlements
-        where feature_key = 'entrants.per_division.max' and plan_key in ('community', 'pro')`;
-      expect(rows.length, "no entrants.per_division.max rows for community/pro: the pin would pass vacuously").toBe(2);
+        where feature_key = 'entrants.per_division.max' and plan_key in ('community', 'pro', 'event_pass')`;
+      expect(rows.length, "no entrants.per_division.max rows for community/pro/event_pass: the pin would pass vacuously").toBe(3);
       for (const r of rows) {
-        // The cell as the table has it: a number, or NULL (the format sets the cap), said as the page says it.
-        expect(resolved, `the page does not quote ${r.plan_key}'s ${r.int_value ?? "NULL"}`).toContain(
-          `${r.int_value ?? "the format's maximum"} on ${planLabel(r.plan_key)}`,
-        );
+        // The cell as the table has it: a number, or NULL (the format sets the cap), said as the page says it. The pass is "with an Event Pass".
+        const said = r.plan_key === "event_pass" ? `with an Event Pass` : `on ${planLabel(r.plan_key)}`;
+        expect(resolved, `the page does not quote ${r.plan_key}'s ${r.int_value ?? "NULL"}`).toContain(`${r.int_value ?? "the format's maximum"} ${said}`);
       }
     });
   });
@@ -458,6 +457,49 @@ describe("the Event Pass pages say a Pro organisation can be offered a pass for 
       const { cell } = await load();
       expect(cell("enterprise", "divisions.per_competition.max")!.int_value, "Enterprise's division cap is no longer unlimited").toBeNull();
       expect(cell("enterprise", "registration.fee_bps")!.int_value!).toBeLessThan(cell("event_pass", "registration.fee_bps")!.int_value!);
+    });
+  });
+});
+
+// =============================================================================
+// billing/match-credits.md, billing/event-pass.md, scheduling/match-day-stream.md  (plan limits PR 4, D3)
+// =============================================================================
+// A stream to the organiser's OWN channel costs no Seazn credit on a competition with a live Event Pass (`streaming.own_channel_free`, V577,
+// true on the pass row only); Seazn Hosted and the composed mode cost one credit on every plan. The pages name the rule once in the owner's
+// words (12-13) - "Free on an Event Pass", then what is free - and the DB half pins the gate they name to the table it lives in.
+describe("the free-streaming-on-an-Event-Pass line is the owner's wording on every page that states it, and the gate it names is the pass's alone", () => {
+  const RULE = "Free on an Event Pass: streaming to your own channel, like YouTube.";
+  const PAGES = ["billing/match-credits", "billing/event-pass", "scheduling/match-day-stream"] as const;
+
+  it("each page carries the rule in the owner's order, once (checked=3)", () => {
+    let checked = 0;
+    for (const slug of PAGES) {
+      const text = plainProse(helpArticleBySlug(slug));
+      expect(text, `${slug} does not state the rule`).toContain(RULE);
+      expect(text.split(RULE).length - 1, `${slug} states it more than once`).toBe(1);
+      checked++;
+    }
+    expect(checked).toBe(PAGES.length);
+  });
+
+  it("the Seazn exception is said beside it: Seazn Hosted still costs one credit, and a restart after the pass ends is a new stream (match-credits)", () => {
+    const text = plainProse(helpArticleBySlug("billing/match-credits"));
+    expect(text).toContain("A match streamed to Seazn Hosted still spends one credit");
+    expect(text).toContain("If you start the match again after the pass has ended, that is a new stream and it spends one credit.");
+    // The words the panel itself shows (the dictionary's, by key): a page quoting a label the screen does not carry is a defect.
+    expect(text).toContain(uiEn["stream.cost.freeEventPass"]);
+    expect(text).toContain(uiEn["stream.credits.uses"]);
+  });
+
+  describe.skipIf(!HAS_DB)("against the live matrix", () => {
+    it("streaming.own_channel_free is on for the Event Pass and for NO subscription plan - 'free on an Event Pass' is the whole of it", async () => {
+      const rows = await boolRows("streaming.own_channel_free");
+      // V577 seeds three rows (community, pro, event_pass); a plan with no row has no grant, so "true on the pass alone" is the whole claim.
+      expect(rows.length, "no rows: the pin would pass vacuously").toBeGreaterThanOrEqual(3);
+      expect(rows.filter((r) => r.bool_value === true).map((r) => r.plan_key), "V577: the pass row alone grants it").toEqual(["event_pass"]);
+      for (const plan of ["community", "pro"]) {
+        expect(rows.find((r) => r.plan_key === plan)?.bool_value, `${plan}: a row that says no, not a missing one`).toBe(false);
+      }
     });
   });
 });

@@ -137,7 +137,10 @@ export function previewDivisionFixtures(
   stages: PreviewStageInput[],
   count: number,
 ): PreviewPhase[] {
-  const n = Math.min(Math.max(2, Math.trunc(count) || 2), 64);
+  // The field is held to the first stage's own maximum at the door (the route: `formatMaxEntrants`), not here: a cut made here would draw
+  // a different field from the one the builder's box reads (D8b). Under two, or not a number, draws the smallest field. (`previewStageDraw`
+  // below keeps its own 64: it draws a quick match's sides, a different programme's field.)
+  const n = Math.max(2, Math.trunc(count) || 2);
   const poolIds = new Map(POOL_KEYS.split("").map((k) => [k, k]));
 
   const counts: number[] = []; // each stage's entrant count, for a later `firstLosses` stage's field

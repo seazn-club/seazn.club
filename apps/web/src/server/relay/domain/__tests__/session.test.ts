@@ -10,7 +10,7 @@ import {
 import { RECORDINGS_PER_SESSION } from "../credits";
 import { evaluate, type Expiry } from "../expiry";
 import {
-  ACTIVE_STATES, InvalidTransition, TERMINAL_STATES, admit, decide, eventRowsOf, isActive, isTerminal,
+  ACTIVE_STATES, COURT_HOLDING_STATES, InvalidTransition, TERMINAL_STATES, admit, decide, eventRowsOf, isActive, isTerminal,
   admitMode, type Command, type Effect, type Mode, type PhoneStanding, type Session, type SessionState, type StopReason,
 } from "../session";
 import { DB_END_REASONS } from "../end-reason";
@@ -27,7 +27,7 @@ const S = (over: Partial<Session> = {}): Session => ({
   heartbeatAt: null, beatWindowAt: null, endingAt: null, maxDurationMinutes: MAX_DURATION_MINUTES, outputUid: null,
   startCause: "organiser", warmingAt: null, destination: "external", ...over,
 });
-const OK = { overlay: true, relay: true, balance: 1, targetBelongsToOrg: true, headroomMinutes: MAX_DURATION_MINUTES, maxDurationMinutes: MAX_DURATION_MINUTES, activeSessionId: null, restartWithinReuseWindow: false, phone: "present" as PhoneStanding, mode: "passthrough" as Mode, composedUnavailable: false };
+const OK = { overlay: true, relay: true, balance: 1, targetBelongsToOrg: true, headroomMinutes: MAX_DURATION_MINUTES, maxDurationMinutes: MAX_DURATION_MINUTES, activeSessionId: null, restartWithinReuseWindow: false, phone: "present" as PhoneStanding, mode: "passthrough" as Mode, composedUnavailable: false, creditCost: 1 as 0 | 1, courts: { streaming: 0, max: null as number | null } };
 
 // The §6.3 gates IN ORDER — one row per gate: the fields that trip it, and the refusal it yields. Shared by the
 // per-gate `it.each` and the whole-ladder ORDER test, so the order is typed once. Order amended by owner ruling
@@ -44,6 +44,9 @@ const REFUSAL_LADDER = [
   // Owner ruling 2026-10-09 (Option 1): a phone that IS paired but has gone silent (§6.9) is told apart from no phone at all.
   // Same rung as W5 — the same field, so the two can never trip together.
   [{ phone: "silent" }, "phone_not_responding"],
+  // PR 4 D2 (design 2026-12-06 §6): the organisation already streams as many courts as its plan allows at once. After the phone
+  // (nothing to stream from comes first), before credits: a credit would not let this start through, and a free stream counts too.
+  [{ courts: { streaming: 1, max: 1 } }, "courts_at_once"],
   [{ balance: 0 }, "no_credits"],
   [{ targetBelongsToOrg: false }, "target_not_found"],
   [{ headroomMinutes: RESERVATION_BUFFER_MINUTES - 1 }, "storage_exhausted"],   // C3: headroom < the start's reservation refuses (passthrough: one buffer)
@@ -105,10 +108,10 @@ describe("admit — the §6.3 gates, in order", () => {
         expect(admit({ ...OK, ...a, ...b }), `${earlier} beside ${later}`).toMatchObject({ ok: false, refusal: earlier });
       }
     }
-    // C(10,2) = 45, minus overlay_required beside plan_lacks_overlay and beside plan_lacks_relay, minus the two phone rungs
+    // C(11,2) = 55, minus overlay_required beside plan_lacks_overlay and beside plan_lacks_relay, minus the two phone rungs
     // beside each other (one field: a phone is unpaired or silent, never both). composed_unavailable shares no field with
-    // any other gate, so all nine of its pairs count.
-    expect(pairs).toBe(42);
+    // any other gate, so all ten of its pairs count; nor does D2's courts_at_once.
+    expect(pairs).toBe(52);
   });
   it("F-A5 (owner 2026-09-29): a second start on a match already streaming is told so even when STORAGE is exhausted — active_session, not storage_exhausted", () => {
     expect(admit({ ...OK, activeSessionId: "s0", headroomMinutes: 0 })).toEqual({ ok: false, refusal: "active_session", activeSessionId: "s0" });
@@ -165,6 +168,98 @@ describe("admit — the §6.3 gates, in order", () => {
       expect(admit({ ...OK, ...over, balance: 0, restartWithinReuseWindow: true }), refusal).toMatchObject({ ok: false, refusal });
     }
     expect(others).toBe(REFUSAL_LADDER.length - 1);
+  });
+});
+
+// PR 4 D1 (design 2026-12-06 §6): the start decides what the stream costs (domain/stream-cost.ts) and hands it to admission. A stream
+// that costs nothing — the organiser's own channel on a competition with a live Event Pass — needs no credit, so the balance gate does
+// not apply to it, and ONLY that gate. The rule, typed here: refused for credits exactly when the stream costs one, the balance is 0
+// and no free restart covers it.
+describe("admit — D1: a stream that costs nothing needs no credit", () => {
+  it("cost × balance × free restart: refused no_credits exactly when it costs 1, the balance is 0 and no restart is free (checked=8)", () => {
+    let checked = 0;
+    for (const creditCost of [0, 1] as const) {
+      for (const balance of [0, 1]) {
+        for (const restartWithinReuseWindow of [false, true]) {
+          const refused = creditCost === 1 && balance === 0 && !restartWithinReuseWindow;
+          const verdict = admit({ ...OK, creditCost, balance, restartWithinReuseWindow });
+          expect(verdict, `cost ${creditCost}, balance ${balance}, free restart ${restartWithinReuseWindow}`)
+            .toEqual(refused ? { ok: false, refusal: "no_credits" } : { ok: true });
+          checked++;
+        }
+      }
+    }
+    console.log(`admit: cost x balance x restart checked=${checked}`);
+    expect(checked).toBe(8);
+  });
+
+  it("cost 0 waives ONLY the balance gate: every other gate on the ladder still refuses a free stream", () => {
+    let others = 0;
+    for (const [over, refusal] of REFUSAL_LADDER) {
+      if (refusal === "no_credits") continue;
+      others++;
+      expect(admit({ ...OK, ...over, balance: 0, creditCost: 0 }), refusal).toMatchObject({ ok: false, refusal });
+    }
+    expect(others).toBe(REFUSAL_LADDER.length - 1);
+  });
+
+  it("a cost that is not 0 or 1 is refused by name, never read as free", () => {
+    for (const bad of [2, -1, 0.5, Number.NaN, undefined, null, "0"]) {
+      expect(() => admit({ ...OK, balance: 0, creditCost: bad as never }), String(bad)).toThrow(/admit: creditCost must be 0 or 1/);
+    }
+  });
+});
+
+// PR 4 D2 (design 2026-12-06 §6, "Courts streaming at once", 1 / 4 / 8): an organisation streams at most its plan's number of courts
+// at once. The usecase counts the sessions that hold a court (COURT_HOLDING_STATES, read under the org lock) and reads the limit
+// (`streaming.courts_at_once.max`); the domain is handed both. The rule, typed here from the design: at the limit the next start is
+// refused; NULL is unlimited; a free stream counts like a paid one; and 0 (a plan with no row: `getLimit` answers 0) refuses every
+// start rather than letting one through.
+describe("admit — D2: courts streaming at once", () => {
+  it("the states that hold a court are the active states but ending (the plan's D2 interface): a stream that is ending has let its court go", () => {
+    expect([...COURT_HOLDING_STATES].sort()).toEqual(["live", "provisioning", "requested", "warming"]);
+    expect(ACTIVE_STATES, "premise: ending is an active state, so the difference is exactly one").toContain("ending");
+    expect(COURT_HOLDING_STATES.every((s) => ACTIVE_STATES.includes(s)), "every holding state is active").toBe(true);
+  });
+
+  it("streaming × limit: refused courts_at_once, carrying the limit, exactly when the courts already streaming reach it; NULL admits any number (checked=13)", () => {
+    const rows: [streaming: number, max: number | null, refused: boolean][] = [
+      [0, null, false], [1, null, false], [8, null, false], [500, null, false],
+      [0, 1, false], [1, 1, true], [2, 1, true],
+      [3, 4, false], [4, 4, true],
+      [7, 8, false], [8, 8, true], [9, 8, true],
+      [0, 0, true],   // no plan row: getLimit's 0 refuses, never an unlimited fallback (controller ruling 2)
+    ];
+    let checked = 0;
+    for (const [streaming, max, refused] of rows) {
+      expect(admit({ ...OK, courts: { streaming, max } }), `${streaming} streaming, limit ${String(max)}`)
+        .toEqual(refused ? { ok: false, refusal: "courts_at_once", limit: max } : { ok: true });
+      checked++;
+    }
+    console.log(`admit: courts streaming x limit checked=${checked}`);
+    expect(checked).toBe(rows.length);
+  });
+
+  it("a free stream counts like a paid one, and a free restart does not waive the limit: cost 0, balance 0, inside the reuse window — still courts_at_once", () => {
+    expect(admit({ ...OK, courts: { streaming: 8, max: 8 }, creditCost: 0, balance: 0 })).toEqual({ ok: false, refusal: "courts_at_once", limit: 8 });
+    expect(admit({ ...OK, courts: { streaming: 1, max: 1 }, balance: 0, restartWithinReuseWindow: true })).toEqual({ ok: false, refusal: "courts_at_once", limit: 1 });
+    expect(admit({ ...OK, courts: { streaming: 7, max: 8 }, creditCost: 0, balance: 0 }), "the positive pair: one court free").toEqual({ ok: true });
+  });
+
+  it("a count or a limit that is not a whole number of courts is refused by name, never read as room", () => {
+    let checked = 0;
+    for (const bad of [-1, 0.5, Number.NaN, Number.POSITIVE_INFINITY, undefined, null, "1"]) {
+      expect(() => admit({ ...OK, courts: { streaming: bad as never, max: 4 } }), `streaming ${String(bad)}`).toThrow(/admit: courts\.streaming must be a whole number/);
+      checked++;
+    }
+    for (const bad of [-1, 0.5, Number.NaN, Number.POSITIVE_INFINITY, undefined, "4"]) {
+      expect(() => admit({ ...OK, courts: { streaming: 0, max: bad as never } }), `max ${String(bad)}`).toThrow(/admit: courts\.max must be null or a whole number/);
+      checked++;
+    }
+    expect(() => admit({ ...OK, courts: undefined as never }), "no courts at all").toThrow(/admit: courts/);
+    checked++;
+    console.log(`admit: malformed courts checked=${checked}`);
+    expect(checked).toBe(14);
   });
 });
 

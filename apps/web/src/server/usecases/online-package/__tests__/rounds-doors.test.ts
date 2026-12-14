@@ -5,8 +5,8 @@
 // added mid-event is free (owner ruling). REAL doors against a REAL database (skipped without DATABASE_URL).
 //
 // Where the expected numbers come from — never from the leaf's helpers or the gate:
-//   * P1 / Global Constraints type the rounds each size includes: 16 → 6, 32 → 7, 64 → 8, 128 → 9, 256 → 10, and the next size
-//     that covers one round more (7 → 32, 8 → 64, 9 → 128, 10 → 256, 11 → none: ONLINE_ROUNDS_ABOVE_MAX);
+//   * P1 / Global Constraints type the rounds each size on sale includes: 16 → 6, 32 → 7, 64 → 8, 128 → 9 (256 → 10 left sale in plan-limits PR 4),
+//     and the next size that covers one round more (7 → 32, 8 → 64, 9 → 128, 10 → none: ONLINE_ROUNDS_ABOVE_MAX);
 //   * P15: the counted rounds are the SUM over the division's Swiss stages (4 + 3 = 7), never the edited stage alone.
 //
 // single-sport: Online Chess is boardgame only; the other-sport case is a division that is not online (no package, no gate).
@@ -30,7 +30,7 @@ vi.mock("@/lib/posthog-server", async (importOriginal) => {
 });
 
 import { sql } from "@/lib/db";
-import { ONLINE_PACKAGE_CODES, ONLINE_SIZES, type OnlineSize } from "@/lib/online-chess-package";
+import { ONLINE_PACKAGE_CODES, ONLINE_SIZES, type OnlineSaleSize } from "@/lib/online-chess-package";
 import { patchDivision } from "@/server/usecases/divisions";
 import { forgetOnlineChessFlagCache } from "@/server/usecases/external-play/online-chess-flag";
 import { createStages, generateStageFixtures, replaceStages } from "@/server/usecases/stages";
@@ -44,10 +44,10 @@ import {
 const HAS_DB = !!process.env.DATABASE_URL;
 const ALWAYS = process.env.ONLINE_CHESS_ALWAYS;
 
-/** P1, typed from the spec: the Swiss rounds each size includes. */
-const INCLUDED: Record<OnlineSize, number> = { 16: 6, 32: 7, 64: 8, 128: 9, 256: 10 };
+/** P1, typed from the spec: the Swiss rounds each size on sale includes. */
+const INCLUDED: Record<OnlineSaleSize, number> = { 16: 6, 32: 7, 64: 8, 128: 9 };
 /** The smallest size that covers one round more than `INCLUDED[size]` — null above the top size (P10). */
-const NEXT_FOR_ONE_MORE: Record<OnlineSize, OnlineSize | null> = { 16: 32, 32: 64, 64: 128, 128: 256, 256: null };
+const NEXT_FOR_ONE_MORE: Record<OnlineSaleSize, OnlineSaleSize | null> = { 16: 32, 32: 64, 64: 128, 128: null };
 
 beforeAll(async () => {
   if (!HAS_DB) return;
@@ -65,17 +65,17 @@ const roundsOf = async (stageId: string) => (await sql<{ r: number }[]>`select (
 const fixtureCount = async (stageId: string) => (await sql<{ n: number }[]>`select count(*)::int as n from fixtures where stage_id = ${stageId}`)[0]!.n;
 const shape = (e: { status: number; code?: string; extra?: Record<string, unknown> }) => ({ status: e.status, code: e.code, extra: e.extra });
 
-const needSize = (nextSize: OnlineSize) => ({ status: 422, code: ONLINE_PACKAGE_CODES.roundsNeedSize, extra: { nextSize } });
+const needSize = (nextSize: OnlineSaleSize) => ({ status: 422, code: ONLINE_PACKAGE_CODES.roundsNeedSize, extra: { nextSize } });
 
 /** An online division at `size` holding one Swiss stage of `rounds`, made through the real doors. */
-async function onlineWithSwiss(o: Org, size: OnlineSize, rounds: number): Promise<{ divisionId: string; stageId: string; packageId: string }> {
+async function onlineWithSwiss(o: Org, size: OnlineSaleSize, rounds: number): Promise<{ divisionId: string; stageId: string; packageId: string }> {
   const d = await ocDivision(o, await ocCompetition(o), { size });
   const [stage] = await createStages(o.auth, d.id, [swissAt(1, rounds)] as never);
   return { divisionId: d.id, stageId: stage!.id, packageId: (await liveOf(d.id)).id };
 }
 
 describe.skipIf(!HAS_DB)("the rounds edit (PATCH /stages/{id}) against every size", () => {
-  it("each size takes the rounds it includes and refuses one more with the next size that covers it; the top size refuses 11 outright", async () => {
+  it("each size takes the rounds it includes and refuses one more with the next size that covers it; the top size refuses 10 outright", async () => {
     const o = await ocOrg();
     expect(Object.keys(INCLUDED).map(Number).sort((a, b) => a - b), "premise: the spec's table covers the ladder").toEqual([...ONLINE_SIZES]);
     let checked = 0;
@@ -86,7 +86,7 @@ describe.skipIf(!HAS_DB)("the rounds edit (PATCH /stages/{id}) against every siz
       const err = await refusal(patchSwissStage(o.auth, stageId, { rounds: INCLUDED[size] + 1 }));
       const next = NEXT_FOR_ONE_MORE[size];
       if (next === null) {
-        expect(shape(err), `${size}: more than any size includes`).toEqual({ status: 422, code: ONLINE_PACKAGE_CODES.roundsAboveMax, extra: { rounds: 11 } });
+        expect(shape(err), `${size}: more than any size includes`).toEqual({ status: 422, code: ONLINE_PACKAGE_CODES.roundsAboveMax, extra: { rounds: INCLUDED[size] + 1 } });
       } else {
         expect(shape(err), `${size}: one more needs ${next}`).toEqual(needSize(next));
       }
@@ -94,7 +94,7 @@ describe.skipIf(!HAS_DB)("the rounds edit (PATCH /stages/{id}) against every siz
       expect((await liveOf(divisionId)).size, `${size}: and the row is as it was`).toBe(size);
       checked += 2;
     }
-    expect(checked, "cells judged: five sizes, two sides each").toBe(10);
+    expect(checked, "cells judged: four sizes on sale, two sides each").toBe(8);
   });
 
   it("the brief's pair: 16 unpaid with 7 rounds answers ONLINE_ROUNDS_NEED_SIZE {32}; 11 rounds answers ONLINE_ROUNDS_ABOVE_MAX", async () => {

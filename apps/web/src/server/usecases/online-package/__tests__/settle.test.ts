@@ -7,7 +7,7 @@
 //     as app_user, the refund in its privileged epilogue), and the move down (`payOnlinePackage` with a smaller size).
 //
 // Where the expected numbers come from — never from settle.ts, reversals.ts or stream-credits.ts:
-//   * a package's price is the Global Constraints' table (`gcPrice`; 256 without cameras = 16, 128 = 8), held against the leaf;
+//   * a package's price is the Global Constraints' table (`gcPrice` at the old rate the org is pinned to; 128 with cameras = 16 - what 256 without them cost before it left sale - and 128 = 8), held against the leaf;
 //   * the claw-back, the settle row and the balance are §7.5's arithmetic over the buckets the case PUT there: the month's included
 //     credits are spent to 0 first, so every payment draws bought credits, and worked examples 1 and 2 are typed from the spec.
 //
@@ -35,13 +35,13 @@ import { forgetOnlineChessFlagCache } from "@/server/usecases/external-play/onli
 import { recordStreamPackRefund } from "@/server/usecases/stream-credits";
 import { settleReversals } from "@/server/usecases/online-package";
 import {
-  balance, buy, cardRefund, expectBooks, expectLeafPrices, freeze, gcPrice, liveOf, ocCompetition, ocDivision, ocOrg, pay,
+  balance, buy, cardRefund, expectBooks, expectLeafPrices, freeze, gcPriceOld as gcPrice, liveOf, ocCompetition, ocDivision, ocOrgAtOldRate as ocOrg, pay,
   reversalsOf, revokes, spendTheMonth, streamSpend, type Org,
 } from "./_oc-rig";
 
 const HAS_DB = !!process.env.DATABASE_URL;
 const ALWAYS = process.env.ONLINE_CHESS_ALWAYS;
-/** §7.5's worked examples: the pack, and the package it pays (256 without cameras, 16 credits — the table's, asserted below). */
+/** §7.5's worked examples: the pack, and the package it pays (128 with cameras, 16 credits — the table's, asserted below). */
 const PACK = 20;
 const PAID = 16;
 
@@ -50,7 +50,7 @@ beforeAll(() => {
   process.env.ONLINE_CHESS_ALWAYS = "1";
   forgetOnlineChessFlagCache();
   expectLeafPrices();
-  expect(gcPrice(256), "premise: a 256 package without cameras is §7.5's 16").toBe(PAID);
+  expect(gcPrice(128, true), "premise: a 128 package with cameras is §7.5's 16").toBe(PAID);
 });
 afterAll(async () => {
   if (ALWAYS === undefined) delete process.env.ONLINE_CHESS_ALWAYS;
@@ -72,7 +72,7 @@ describe.skipIf(!HAS_DB)("a card refund and a package refund settle in both orde
   it("worked example 1: buy 20, pay 16, card refund (claws 4), delete division → settle revokes 16; balance 0", async () => {
     const { o, divisionId } = await rig();
     const a = await buy(o.orgId, PACK);
-    await pay(o, divisionId, 256);
+    await pay(o, divisionId, 128, true);
     const pkg = await liveOf(divisionId);
     expect(await balance(o.orgId), "premise: 16 drawn from the pack").toMatchObject({ monthly: 0, pack: PACK - PAID });
 
@@ -92,7 +92,7 @@ describe.skipIf(!HAS_DB)("a card refund and a package refund settle in both orde
   it("other order: buy 20, pay 16, delete division (16 back), card refund → claws 20; balance 0", async () => {
     const { o, divisionId } = await rig();
     const a = await buy(o.orgId, PACK);
-    await pay(o, divisionId, 256);
+    await pay(o, divisionId, 128, true);
     await deleteDivision(o.auth, divisionId);
     expect(await balance(o.orgId), "premise: the package returned its 16").toMatchObject({ pack: PACK });
     expect(await revokes(o.orgId), "no reversal yet: the settle step had nothing to do").toEqual([]);
@@ -112,7 +112,7 @@ describe.skipIf(!HAS_DB)("a card refund and a package refund settle in both orde
     expect(await reversalsOf(o.orgId), "…and the reversal is recorded all the same").toEqual([{ intent: a, purchased: 5 }]);
 
     await buy(o.orgId, PACK);
-    await pay(o, divisionId, 256);
+    await pay(o, divisionId, 128, true);
     await deleteDivision(o.auth, divisionId);
     expect(await revokes(o.orgId), "A's streams were spent for good; B's credits are B's").toEqual([]);
     expect(await balance(o.orgId)).toEqual({ monthly: 0, pass: 0, pack: PACK, total: PACK });
@@ -121,7 +121,7 @@ describe.skipIf(!HAS_DB)("a card refund and a package refund settle in both orde
   it("a package that froze is never reversed: buy 20, pay 16, open round, card refund → claws 4 only; a delete then leaves it", async () => {
     const { o, divisionId } = await rig();
     const a = await buy(o.orgId, PACK);
-    await pay(o, divisionId, 256);
+    await pay(o, divisionId, 128, true);
     const pkg = await liveOf(divisionId);
     await freeze(pkg.id);
 
@@ -151,13 +151,13 @@ describe.skipIf(!HAS_DB)("a card refund and a package refund settle in both orde
     expect(await revokes(o.orgId)).toEqual([]);
   });
 
-  it("move down runs settle, with NO deps: example 1 with a move down (256 → 128) in place of the delete → settle revokes 8", async () => {
+  it("move down runs settle, with NO deps: example 1 with a move down (128 with cameras → 128 without) in place of the delete → settle revokes 8", async () => {
     const { o, divisionId } = await rig();
     const a = await buy(o.orgId, PACK);
-    await pay(o, divisionId, 256);
+    await pay(o, divisionId, 128, true);
     await cardRefund(a); // claws 4
-    const back = gcPrice(256) - gcPrice(128);
-    const down = await pay(o, divisionId, 128); // the route's call: no deps, so the default settle runs
+    const back = gcPrice(128, true) - gcPrice(128);
+    const down = await pay(o, divisionId, 128, false); // the route's call: no deps, so the default settle runs
     expect(down.quote.owed, "the move down returns the difference").toBe(-back);
     expect(await revokes(o.orgId)).toEqual([
       { delta: -(PACK - PAID), idempotency_key: `stream_pack_refund:${a}`, stripe_payment_intent_id: a },
@@ -170,8 +170,8 @@ describe.skipIf(!HAS_DB)("a card refund and a package refund settle in both orde
   it("card refund AFTER a move down: the credits the move down returned are taken (20 − (16 − 8) = 12)", async () => {
     const { o, divisionId } = await rig();
     const a = await buy(o.orgId, PACK);
-    await pay(o, divisionId, 256);
-    await pay(o, divisionId, 128);
+    await pay(o, divisionId, 128, true);
+    await pay(o, divisionId, 128, false);
     const spent = gcPrice(128);
     expect(await balance(o.orgId), "premise: 8 of the pack still pay for the 128").toMatchObject({ pack: PACK - spent });
     const claw = await cardRefund(a);
@@ -182,7 +182,7 @@ describe.skipIf(!HAS_DB)("a card refund and a package refund settle in both orde
   it("a package paid BEFORE the pack was bought, refunded after it: its returned credits are not the pack's to take", async () => {
     const { o, divisionId } = await rig();
     await buy(o.orgId, PAID); // pack X
-    await pay(o, divisionId, 256); // 16 from X
+    await pay(o, divisionId, 128, true); // 16 from X
     const a = await buy(o.orgId, PACK); // pack A, bought later
     await deleteDivision(o.auth, divisionId); // X's 16 return
     expect(await balance(o.orgId), "premise: A's 20 and X's 16").toMatchObject({ pack: PACK + PAID });
@@ -191,16 +191,16 @@ describe.skipIf(!HAS_DB)("a card refund and a package refund settle in both orde
     expect(await balance(o.orgId)).toEqual({ monthly: 0, pass: 0, pack: PAID, total: PAID });
   });
 
-  // Review I1: a package that STRADDLES the purchase. Pack X (16) pays the 128 (8) before pack A is bought; the upgrade to 256 draws
+  // Review I1: a package that STRADDLES the purchase. Pack X (16) pays the 128 (8) before pack A is bought; the upgrade (adding the camera to the 128) draws
   // 8 more from the pack after A; the move down returns 8. Those 8 were drawn from the pack since A was bought and came back, so
   // they are not spent: A's claw-back takes them, in either order. X's other 8 are the club's, and the frozen 128 keeps its own.
-  const UPGRADE = gcPrice(256) - gcPrice(128);
+  const UPGRADE = gcPrice(128, true) - gcPrice(128);
   async function straddle(): Promise<{ o: Org; divisionId: string; a: string }> {
     const { o, divisionId } = await rig();
     await buy(o.orgId, PAID); // pack X
-    await pay(o, divisionId, 128); // 8 from X, before A
+    await pay(o, divisionId, 128, false); // 8 from X, before A
     const a = await buy(o.orgId, PACK);
-    await pay(o, divisionId, 256); // the upgrade: 8 from the pack, after A
+    await pay(o, divisionId, 128, true); // the upgrade: 8 from the pack, after A
     expect(await balance(o.orgId), "premise: X's 8 left and A's 20, less the upgrade's 8").toMatchObject({
       monthly: 0, pack: PAID - gcPrice(128) + PACK - UPGRADE,
     });
@@ -217,7 +217,7 @@ describe.skipIf(!HAS_DB)("a card refund and a package refund settle in both orde
 
   it("a package straddling the purchase, card refund AFTER the move down: the 8 it returned are A's (claws all 20)", async () => {
     const s = await straddle();
-    const down = await pay(s.o, s.divisionId, 128);
+    const down = await pay(s.o, s.divisionId, 128, false);
     expect(down.quote.owed, "the move down returns the upgrade").toBe(-UPGRADE);
     const claw = await cardRefund(s.a);
     expect(claw, "A spent nothing it kept: the upgrade's 8 came back").toMatchObject({ clawedBack: PACK, applied: true });
@@ -228,7 +228,7 @@ describe.skipIf(!HAS_DB)("a card refund and a package refund settle in both orde
     const s = await straddle();
     const claw = await cardRefund(s.a);
     expect(claw, "the upgrade's 8 are spent while the package holds them").toMatchObject({ clawedBack: PACK - UPGRADE, applied: true });
-    const down = await pay(s.o, s.divisionId, 128);
+    const down = await pay(s.o, s.divisionId, 128, false);
     expect(await revokes(s.o.orgId), "the claw-back's 12, then the settle row's 8").toEqual([
       { delta: -(PACK - UPGRADE), idempotency_key: `stream_pack_refund:${s.a}`, stripe_payment_intent_id: s.a },
       { delta: -UPGRADE, idempotency_key: null, stripe_payment_intent_id: s.a },
@@ -239,7 +239,7 @@ describe.skipIf(!HAS_DB)("a card refund and a package refund settle in both orde
   it("settle is bounded by the attribution: a second run writes nothing; a dispute after a settled reversal claws nothing more", async () => {
     const { o, divisionId } = await rig();
     const a = await buy(o.orgId, PACK);
-    await pay(o, divisionId, 256);
+    await pay(o, divisionId, 128, true);
     await buy(o.orgId, 1); // a later pack: the settle step must never reach it
     expect(await balance(o.orgId), "premise: 4 of A and 1 later").toMatchObject({ pack: PACK - PAID + 1 });
     await streamSpend(o.orgId, PACK - PAID); // A's other 4 go on streams: all of A is spent or held by the package

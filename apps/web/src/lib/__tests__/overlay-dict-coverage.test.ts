@@ -191,6 +191,14 @@ export function pluralBasesIn(source: string, ns: string): Set<string> {
   for (const decl of source.matchAll(/\bLengthKeys\s*=\s*\{([^}]*)\}/g)) {
     for (const m of decl[1]!.matchAll(family)) out.add(m[1]!);
   }
+  // And a third: a base held in a constant named `*_PLURAL` (`COURTS_AT_ONCE_PLURAL`, lib/stream-session-view.ts), for the sentence whose
+  // count arrives off the wire and is handed on as a value (`{ reasonPlural, count }`), so no literal sits beside a `msgPlural(`. The
+  // name must be USED besides its declaration: a constant nothing reads names no plural, and would excuse its `.one` / `.other` forms.
+  const named = new RegExp("\\b([A-Z][A-Z0-9_]*_PLURAL)\\s*=\\s*[\"'`](" + ns + "\\.[A-Za-z0-9_.]+)[\"'`]", "g");
+  for (const m of source.matchAll(named)) {
+    const uses = source.match(new RegExp("\\b" + m[1] + "\\b", "g"))?.length ?? 0;
+    if (uses >= 2) out.add(m[2]!);
+  }
   return out;
 }
 
@@ -401,6 +409,21 @@ describe("overlay + panel copy is complete in every locale", () => {
       [...pluralBasesIn('const k = { hours: "stream.credits.length.hours" };', "stream")],
       "a plain object that is not a LengthKeys family names no base",
     ).toEqual([]);
+    // A base held in a `*_PLURAL` constant that something reads is a base; one nothing reads, one not named `*_PLURAL`, and another
+    // namespace's are not.
+    expect(
+      [...pluralBasesIn('export const COURTS_PLURAL = "stream.error.courts";\nconst t = (n) => msgPlural(COURTS_PLURAL, n);', "stream")],
+      "a named base that is read",
+    ).toEqual(["stream.error.courts"]);
+    expect([...pluralBasesIn('export const COURTS_PLURAL = "stream.error.courts";', "stream")], "a named base nothing reads").toEqual([]);
+    expect(
+      [...pluralBasesIn('const COURTS_KEY = "stream.error.courts"; use(COURTS_KEY);', "stream")],
+      "a constant that is not named *_PLURAL",
+    ).toEqual([]);
+    expect(
+      [...pluralBasesIn('const COURTS_PLURAL = "pricing.x.courts"; use(COURTS_PLURAL);', "stream")],
+      "another namespace's constant",
+    ).toEqual([]);
     expect(readByPluralBase("stream.auto.liveLine.one", new Set(["stream.auto.liveLine"]))).toBe(true);
     expect(
       readByPluralBase("stream.auto.liveLine.label", new Set(["stream.auto.liveLine"])),
@@ -409,8 +432,8 @@ describe("overlay + panel copy is complete in every locale", () => {
     // Anti-vacuity: the panel resolves exactly these plural bases today (Seazn Task 24 added `seaznLine`; the match-length unit words
     // `stream.credits.length.hours` / `.minutes` are named by `UI_LENGTH_KEYS`, the in-product `LengthKeys` family).
     expect([...pluralBases("stream")].sort()).toEqual([
-      "stream.auto.liveLine", "stream.auto.liveLineSeconds", "stream.auto.seaznLine", "stream.auto.switchHint",
-      "stream.credits.length.hours", "stream.credits.length.minutes",
+      "stream.auto.liveLine", "stream.auto.liveLineSeconds", "stream.auto.refusal.courts_at_once", "stream.auto.seaznLine",
+      "stream.auto.switchHint", "stream.credits.length.hours", "stream.credits.length.minutes", "stream.error.courts_at_once",
     ]);
   });
 

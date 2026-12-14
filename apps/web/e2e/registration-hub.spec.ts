@@ -37,6 +37,7 @@ import {
   activeOrg,
   loginUi,
   orgTimezoneSql,
+  planCapSql,
   forceFreeAgentsTeamMismatchSql,
   seedBareRegistrationSql,
   withDb,
@@ -273,12 +274,21 @@ test.describe("RS004 registration hub", () => {
     request,
   }) => {
     const org = await activeOrg(page);
+    // The capacity an organiser may promise is held to the plan's places per division, so both capacities are built from the shared Pro
+    // org's figure (read live; null is no limit): the first is half of it, the second is exactly it, the most that saves.
+    const proPlaces = await planCapSql("entrants.per_division.max", "pro");
+    expect(proPlaces, "premise: Pro has a row for places per division (undefined is no row)").not.toBeUndefined();
+    const ceiling = proPlaces ?? 100;
+    expect(ceiling, "premise: a limit with room for two different capacities").toBeGreaterThanOrEqual(4);
+    const firstCapacity = String(Math.floor(ceiling / 2));
+    const secondCapacity = String(ceiling);
+    expect(secondCapacity, "the two capacities differ, or the edit proves nothing").not.toBe(firstCapacity);
     const { competitionSlug, divisionId } = await seedDivision(request, { divisionName: "Full Replace" });
 
     await page.goto(hubPath(org.slug, competitionSlug), { waitUntil: "load" });
     let panel = await openConfigPanel(page, divisionId);
     await panel.locator('[data-field="category"]').selectOption("mens");
-    await panel.locator('[data-field="capacity"]').fill("40");
+    await panel.locator('[data-field="capacity"]').fill(firstCapacity);
     await panel.locator('[data-field="approval"]').selectOption("manual");
     await openSection(panel, "money");
     await panel.locator('[data-field="fee_cents"]').fill("5");
@@ -293,14 +303,14 @@ test.describe("RS004 registration hub", () => {
     // payload, this is the assertion that would still pass; the reload below
     // proves it stayed a full replace.
     panel = await openConfigPanel(page, divisionId);
-    await expect(panel.locator('[data-field="capacity"]')).toHaveValue("40");
-    await panel.locator('[data-field="capacity"]').fill("75");
+    await expect(panel.locator('[data-field="capacity"]')).toHaveValue(firstCapacity);
+    await panel.locator('[data-field="capacity"]').fill(secondCapacity);
     await save(panel);
     await expectSaved(panel);
     await page.reload({ waitUntil: "load" });
 
     panel = await openConfigPanel(page, divisionId);
-    await expect(panel.locator('[data-field="capacity"]')).toHaveValue("75");
+    await expect(panel.locator('[data-field="capacity"]')).toHaveValue(secondCapacity);
     await expect(panel.locator('[data-field="category"]')).toHaveValue("mens");
     await expect(panel.locator('[data-field="approval"]')).toHaveValue("manual");
     // "5.00", not "5": the fee field is a text input with a decimal draft and

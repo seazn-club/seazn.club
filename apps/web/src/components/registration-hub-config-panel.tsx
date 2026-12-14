@@ -69,10 +69,9 @@ import {
 } from "@/components/registration-hub-config-state";
 import type { ConfigFieldKey } from "@/components/registration-hub-save-error";
 import { CHESS_INDIVIDUAL_ONLY } from "@/lib/chess-individual-only";
-import { ONLINE_CHESS_MAX_ENTRANTS_PER_DIVISION } from "@/lib/online-chess";
 import { isOnlineEntrantCapCode, onlineEntrantCapText } from "@/components/v2/online-entrant-cap-refusal";
 import type { MessageKey } from "@/lib/messages";
-import { ONLINE_PACKAGE_CODES } from "@/lib/online-chess-package";
+import { ONLINE_LARGEST_SIZE, ONLINE_PACKAGE_CODES } from "@/lib/online-chess-package";
 import { CAPACITY_OVER_PLAN_CODE } from "@/lib/registration-capacity";
 import { ENTRANT_KIND_NOT_ALLOWED, divisionTakesKind } from "@/lib/division-entrant-kinds";
 import {
@@ -320,7 +319,7 @@ export function RegistrationHubConfigPanel({
             // null leaves the server's sentence (which also names the size).
             ? onlineEntrantCapText({ code, extra }, (key, vars) => msg(key as MessageKey, vars))
             : isOnlineEntrantCapCode(code)
-              ? msg("onlineChess.entrantCap", { limit: ONLINE_CHESS_MAX_ENTRANTS_PER_DIVISION })
+              ? msg("onlineChess.entrantCap", { limit: ONLINE_LARGEST_SIZE })
               : null,
     );
   // From md up: every section open, with the index beside them (spec §9.3). Null until the browser has been asked; the

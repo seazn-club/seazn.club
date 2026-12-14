@@ -7,9 +7,12 @@
 // the console, where the competition list offers the pass per competition.
 //
 // The third variant is the one that must never regress: a paying customer is
-// not offered the pass at all. Pro's matrix is a strict superset of the pass
-// (10 AI runs per division against 20, 64 entrants per division against 256),
-// so the $29 would buy them strictly less than they hold.
+// not offered the pass at all on this column. Pro's matrix holds everything the
+// pass lifts bar two limits (the owner's decision of 2026-12-13: places per
+// division, the pass 128 against Pro's 64, and divisions per competition, 15
+// against 10), so a general invitation would mostly sell them less than they
+// hold. Where Pro IS at one of those two, the refusal itself offers the pass
+// (`limitStep`); this column does not.
 import { describe, expect, it } from "vitest";
 import { passCtaVariant } from "@/lib/pass-cta";
 

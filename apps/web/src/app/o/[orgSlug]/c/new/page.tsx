@@ -14,6 +14,7 @@ import { planLabel } from "@/lib/plan-label";
 import { orgPlanKey } from "@/lib/entitlements";
 import { templateSportOptions } from "@/server/usecases/template-sports";
 import { publicSlotsLeft } from "@/server/usecases/competitions";
+import { readBuilderEntrantLimit } from "@/server/usecases/builder-entrant-limit";
 import { viewerPlanFrom } from "@/lib/viewer-plan";
 import {
   PUBLIC_DASHBOARD_FEATURE,
@@ -65,6 +66,9 @@ export default async function NewCompetitionPage({
   // X-BD-3: an any-sport template (super-groups) asks for a sport, a variant and an entrant kind in its sheet. Fails soft,
   // like the reads above: an empty list takes only that template's create away (its sheet disables it), never the page.
   const sports = await templateSportOptions(auth.orgId).catch(() => []);
+  // The plan's places per division, for the card and the sheet of a template drawn for more (D8). No competition exists yet, so this is the
+  // organisation's own limit, from the plan table. Fails soft: no figure, no line.
+  const entrantCap = (await readBuilderEntrantLimit(auth.orgId, null).catch(() => null))?.cap ?? null;
 
   return (
     // The template gallery is a centred 4xl column. The blank form, and the two
@@ -90,6 +94,7 @@ export default async function NewCompetitionPage({
         orgId={auth.orgId}
         templates={TEMPLATE_CATALOG}
         sports={sports}
+        entrantCap={entrantCap}
         publicDashboardUpgrade={upgrade}
         publicSlots={publicSlots}
         viewerPlan={viewerPlan}

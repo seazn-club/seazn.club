@@ -102,6 +102,7 @@ export {
   type StaffDisputeAlertArgs,
   type EntryFeeDisputeDetail,
   type PlatformDisputeKind,
+  type AiCreditsTaken,
 } from "./staff-dispute-alert";
 export { officialInviteTemplate, type OfficialInviteArgs } from "./official-invite";
 export { officialAssignedTemplate, type OfficialAssignedArgs } from "./official-assigned";

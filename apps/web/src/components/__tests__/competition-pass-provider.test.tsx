@@ -8,7 +8,7 @@
 // it does today. So "outside a competition" has to read as `false`, not throw
 // and not undefined.
 import { describe, expect, it } from "vitest";
-import type { ReactNode } from "react";
+import type { ComponentProps, ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import {
   CompetitionPassProvider,
@@ -18,7 +18,9 @@ import {
   usePassLine,
   usePassLockReason,
   usePassRung,
+  useLimitStep,
 } from "@/components/competition-pass-provider";
+import { onSale } from "@/lib/on-sale";
 import { PASS_KEYS } from "@/lib/currency";
 import { passLineText, type PassLine } from "@/lib/event-pass-dates";
 
@@ -477,5 +479,51 @@ describe("usePassLine", () => {
     );
     expect(html).toContain("line:running");
     expect(html).toContain("state:paid_plan");
+  });
+});
+
+// The step a plain-text refusal points at (plan limits PR 4, D8 fix 1), through the REAL provider: the layout's answers are the only input.
+describe("useLimitStep", () => {
+  const step = (props: Partial<ComponentProps<typeof CompetitionPassProvider>>, override?: Parameters<typeof useLimitStep>[0]) => {
+    function P() {
+      return <span>{`step:${useLimitStep(override)}`}</span>;
+    }
+    return renderToStaticMarkup(
+      <CompetitionPassProvider passKey={null} {...props}>
+        <P />
+      </CompetitionPassProvider>,
+    );
+  };
+
+  it("premise: the Event Pass is on sale in the shipped config (the Pro offer below depends on it)", () => {
+    expect(onSale("event_pass")).toBe(true);
+  });
+
+  it("Community is sent to the plan, Pro with a pass on sale to the pass, Pro with the pass held to a conversation, a held pass to a conversation", () => {
+    expect(step({ viewerPlan: "community" })).toContain("step:upgrade");
+    expect(step({ viewerPlan: "pro" })).toContain("step:pass");
+    // The layout marks a Pro organisation with nothing left to sell (a pass held, or none that beats Pro) as paid_plan, with no rungs.
+    expect(step({ viewerPlan: "pro", paidPlan: true, sellableRungs: [] })).toContain("step:contact");
+    expect(step({ viewerPlan: "community", passKey: "event_pass", passAbovePro: true })).toContain("step:contact");
+  });
+
+  it("a held pass that is not bigger than Pro leaves the plan as the step (the layout says whether it is: passAbovePro)", () => {
+    expect(step({ viewerPlan: "community", passKey: "event_pass", passAbovePro: false })).toContain("step:upgrade");
+    expect(step({ viewerPlan: "community", passKey: "event_pass" }), "omitted: the safe default, the plan").toContain("step:upgrade");
+  });
+
+  it("outside a competition (no provider value) the plan is the step, and a surface that holds the plan itself may say it", () => {
+    function Bare() {
+      return <span>{`step:${useLimitStep()}`}</span>;
+    }
+    function Told() {
+      return <span>{`step:${useLimitStep("pro")}`}</span>;
+    }
+    expect(renderToStaticMarkup(<Bare />)).toContain("step:upgrade");
+    expect(renderToStaticMarkup(<Told />), "the whole ladder is on sale by default, so a Pro viewer is sent to the pass").toContain("step:pass");
+  });
+
+  it("a Pro organisation with an empty ladder is sent to a conversation even when the layout did not mark it paid", () => {
+    expect(step({ viewerPlan: "pro", sellableRungs: [] })).toContain("step:contact");
   });
 });

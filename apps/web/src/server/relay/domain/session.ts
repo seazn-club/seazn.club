@@ -19,6 +19,10 @@ export type FailReason = "no_inbound_timeout" | "camera_never_live" | "provision
 export type Mode = "passthrough" | "composed";
 
 export const ACTIVE_STATES: readonly SessionState[] = ["requested", "provisioning", "warming", "live", "ending"];
+/** PR 4 D2 (design 2026-12-06 §6, courts streaming at once): the states in which a session holds one of its organisation's courts —
+ *  every active state but `ending`. A stream that is ending has been stopped (its relay drains), so the organiser who ends one court
+ *  can start the next match at once. The plan's limit counts sessions in these states (usecases/stream-sessions/courts.ts). */
+export const COURT_HOLDING_STATES: readonly SessionState[] = ACTIVE_STATES.filter((s) => s !== "ending");
 export const TERMINAL_STATES: readonly SessionState[] = ["completed", "failed"];
 export const isTerminal = (s: SessionState): boolean => TERMINAL_STATES.includes(s);
 export const isActive = (s: SessionState): boolean => ACTIVE_STATES.includes(s);
@@ -88,7 +92,7 @@ export type StopReason = Exclude<DbEndReason, "max_duration" | "relay_ended">;
 
 // ---- admission (§6.3 order, amended by owner ruling 2026-09-29 (F-A5): active_session moves up to directly after the
 // plan gates; E5: storage_exhausted is a refusal, never a state; R2001: composed_unavailable comes first of all)
-export type AdmitRefusal = "composed_unavailable" | "plan_lacks_overlay" | "overlay_required" | "plan_lacks_relay" | "no_credits" | "target_not_found" | "storage_exhausted" | "active_session" | "phone_not_paired" | "phone_not_responding";
+export type AdmitRefusal = "composed_unavailable" | "plan_lacks_overlay" | "overlay_required" | "plan_lacks_relay" | "no_credits" | "target_not_found" | "storage_exhausted" | "active_session" | "phone_not_paired" | "phone_not_responding" | "courts_at_once";
 /** Capture QR v2 W5 (§6.9), split by owner ruling 2026-10-09 (Option 1): the fixture's phone as admission sees it — no
  *  current pairing on slot 0 of the active code (`unpaired`), current and beating (`present`), or current but silent
  *  (`silent`: no beat within max(floor, answered cadence + slack)). Only `present` is admitted. */
@@ -113,6 +117,34 @@ export interface AdmitInput {
    *  (drivers.ts `composedUnavailable()`, the ONE authority, which the organiser UI also reads). An env fact, so the
    *  usecase reads it and the domain stays pure. Read only for a composed start. Required. */
   composedUnavailable: boolean;
+  /** PR 4 D1 (design 2026-12-06 §6): what this stream costs, decided at the start from `stream-cost.ts` and stored on the
+   *  session. A stream that costs nothing (the organiser's own channel on a competition with a live Event Pass) needs no
+   *  credit, so the balance gate does not apply to it — and only that gate. Required; anything but 0 or 1 is refused by name. */
+  creditCost: 0 | 1;
+  /** PR 4 D2 (design 2026-12-06 §6): the organisation's courts streaming at once. `streaming`: its sessions that hold a court now
+   *  (COURT_HOLDING_STATES), not counting the court link this start moves along to its next match. `max`: the plan's
+   *  `streaming.courts_at_once.max` for this competition (a live Event Pass answers it) — null is unlimited, and 0, what `getLimit`
+   *  answers for a plan with no row, refuses every start. Free streams count. Required, so no start path can skip the limit. */
+  courts: { streaming: number; max: number | null };
+}
+
+/** D2: a count or a limit that is not a whole number of courts is a caller bug. Read as anything, it would let a start through, or
+ *  refuse one, on a number nobody counted. */
+function assertCourts(c: AdmitInput["courts"]): void {
+  if (typeof c !== "object" || c === null) throw new RangeError(`admit: courts must be given, got ${String(c)}`);
+  if (typeof c.streaming !== "number" || !Number.isInteger(c.streaming) || c.streaming < 0) {
+    throw new RangeError(`admit: courts.streaming must be a whole number, got ${String(c.streaming)}`);
+  }
+  if (c.max !== null && (typeof c.max !== "number" || !Number.isInteger(c.max) || c.max < 0)) {
+    throw new RangeError(`admit: courts.max must be null or a whole number, got ${String(c.max)}`);
+  }
+}
+
+/** D2: the organisation already streams as many courts as its limit allows (null is unlimited). The ONE comparison: admission asks
+ *  it, and so does the read that names a refused automatic start (D2 fix 1, I1: `courtsAtOnceHeld`), so the two never disagree. */
+export function courtsFull(c: AdmitInput["courts"]): boolean {
+  assertCourts(c);
+  return c.max !== null && c.streaming >= c.max;
 }
 
 /** R2001: the mode gate, FIRST on admit's ladder. Before this, a composed start on a deployment with no compositor image
@@ -126,7 +158,10 @@ export function admitMode(i: Pick<AdmitInput, "mode" | "composedUnavailable">): 
   return { ok: true };
 }
 
-export function admit(i: AdmitInput): { ok: true } | { ok: false; refusal: AdmitRefusal; activeSessionId?: string } {
+export function admit(i: AdmitInput): { ok: true } | { ok: false; refusal: AdmitRefusal; activeSessionId?: string; limit?: number } {
+  // D1: a cost that is not 0 or 1 is a caller bug. Read as anything, it would either give a stream away or charge one.
+  if (i.creditCost !== 0 && i.creditCost !== 1) throw new RangeError(`admit: creditCost must be 0 or 1, got ${String(i.creditCost)}`);
+  assertCourts(i.courts);
   const byMode = admitMode(i);
   if (!byMode.ok) return byMode;
   if (i.relay && !i.overlay) return { ok: false, refusal: "overlay_required" };  // r5: the implication check
@@ -141,7 +176,12 @@ export function admit(i: AdmitInput): { ok: true } | { ok: false; refusal: Admit
   // to scan again — same rung, the other answer.
   if (i.phone === "unpaired") return { ok: false, refusal: "phone_not_paired" };
   if (i.phone === "silent") return { ok: false, refusal: "phone_not_responding" };
-  if (i.balance < 1 && !i.restartWithinReuseWindow) return { ok: false, refusal: "no_credits" };   // I2: ONLY this gate is waived
+  // D2: the organisation already streams as many courts as its plan allows at once. After the phone (nothing to stream from comes
+  // first) and before credits: buying a credit would not let this start through, and a free stream holds a court as a paid one does.
+  // No free restart waives it. The limit rides the refusal, so the organiser is told the number.
+  if (courtsFull(i.courts)) return { ok: false, refusal: "courts_at_once", limit: i.courts.max! };
+  // I2: a free restart waives ONLY this gate; D1: so does a stream that costs nothing.
+  if (i.creditCost === 1 && i.balance < 1 && !i.restartWithinReuseWindow) return { ok: false, refusal: "no_credits" };
   if (!i.targetBelongsToOrg) return { ok: false, refusal: "target_not_found" };
   // R2004: room for every recording the session makes — two for composed (owner ruling 2026-10-18, option (a)). Owner ruling
   // 2026-10-26 (E1): a start holds the buffer alone, so the threshold is the reservation at ELAPSED 0 (`reservationMinutes`'s

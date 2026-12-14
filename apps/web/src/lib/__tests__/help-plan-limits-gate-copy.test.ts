@@ -13,6 +13,7 @@ import { afterAll, describe, expect, it } from "vitest";
 import enUi from "@/dictionaries/en/ui.json";
 import { sql } from "@/lib/db";
 import { ONLINE_CHESS_MAX_ENTRANTS_PER_DIVISION } from "@/lib/online-chess-cap";
+import { ONLINE_SIZES } from "@/lib/online-chess-package";
 import { resolveOnlineTokens } from "@/server/help-tokens";
 import { OPENING_PLAN, openingKnobs } from "@/lib/division-builder/model";
 import { formatMaxEntrants } from "@/lib/format-max-entrants";
@@ -119,7 +120,7 @@ describe("getting-started/add-a-division.md: the Format step's limit line (B3)",
     const community = plain(ui["divBuilder.card.capCommunity"]!);
     const format = plain(ui["divBuilder.card.maxEntrants"]!);
     const [before, afterCap] = community.split("{cap}");
-    // "Community: up to {cap} entrants · Pro: up to {max}": the page quotes everything up to the format's figure.
+    // "Community: up to {cap} teams or players · Pro: up to {max}": the page quotes everything up to the format's figure.
     expect(para, "the Community sentence, up to the format's figure").toContain(`"${before}{{plan:entrants.per_division.max:community}}${afterCap!.replace(" {max}", "")}"`);
     expect(para, "the format-only sentence's lead").toContain(`"${format.replace(" {max} entrants", "")}"`);
     let checked = 0;
@@ -151,15 +152,27 @@ describe("getting-started/add-a-division.md: the Format step's limit line (B3)",
     expect(para).toContain("a Ladder has no maximum, so its card shows no line at all");
   });
 
-  it("says an Online Chess division's line never states more than the online maximum, by the token that prints the declared figure (B3 fix round)", () => {
+  it("says an Online Chess division's line never states more than the largest size on sale, by the token that prints it (B3 fix round; D4: 256 left sale)", () => {
     expect(para, "the clause is on the page").toContain("On an Online Chess division the line never states more than {{online:largest}} entrants");
-    // The token's figure IS the online maximum the doors hold (the price leaf's largest size, the leaf constant): equal, or the clause is false.
-    expect(resolveOnlineTokens("{{online:largest}}"), "the figure the clause prints").toBe(String(ONLINE_CHESS_MAX_ENTRANTS_PER_DIVISION));
+    // The token's figure IS the largest size on sale, the most the card states for an online division (`capLine`): equal, or the clause is
+    // false. It is NOT the platform line the doors still judge at (256), which only a package stored at 256 reaches.
+    expect(resolveOnlineTokens("{{online:largest}}"), "the figure the clause prints").toBe(String(ONLINE_SIZES[ONLINE_SIZES.length - 1]));
+    expect(resolveOnlineTokens("{{online:largest}}"), "the right answer differs from the platform line").not.toBe(String(ONLINE_CHESS_MAX_ENTRANTS_PER_DIVISION));
+    expect(para, "the page no longer prints the platform line as what an online division holds").not.toContain("{{online:cap}}");
   });
 
-  it.skipIf(!HAS_DB)("says no plan limit applies on Pro and with an Event Pass: both plans' entrant cells are NULL, and Community's is a figure", async () => {
-    expect(await planInt(sql, "pro", "entrants.per_division.max"), "Pro sets no entrants figure").toBeNull();
-    expect(await planInt(sql, "event_pass", "entrants.per_division.max"), "an Event Pass sets none").toBeNull();
-    expect(await planInt(sql, "community", "entrants.per_division.max"), "Community states one").not.toBeNull();
+  it("says the line on Pro and with an Event Pass is the lower of that plan's figure and the format's maximum, each figure a plan token (D8)", () => {
+    expect(para, "Pro's figure is the token").toContain("the lower of {{plan:entrants.per_division.max:pro}} and the format's own maximum");
+    expect(para, "the Event Pass's figure is the token").toContain("the lower of {{plan:entrants.per_division.max:event_pass}} and the format's maximum");
+    expect(para, "the page no longer says no plan limit applies").not.toMatch(/no plan limit applies/i);
+  });
+
+  // The owner's decision, 2026-12-13: Community 16, Pro 64, Event Pass 128. Every plan states a figure of its own, so no sentence on the page may
+  // read a NULL cell as "the format's maximum" for Pro or the pass. Typed here ONCE, as the decision; the page itself quotes tokens.
+  it.skipIf(!HAS_DB)("every plan's entrants cell is the owner's figure, so Pro's and the pass's line is a number, never 'no plan limit'", async () => {
+    const decided = { community: 16, pro: 64, event_pass: 128 };
+    const read: Record<string, number | null> = {};
+    for (const plan of Object.keys(decided)) read[plan] = await planInt(sql, plan, "entrants.per_division.max");
+    expect(read, "plan_entitlements, per plan").toEqual(decided);
   });
 });

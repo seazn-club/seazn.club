@@ -8,10 +8,12 @@ import {
   usePassCurrency,
   usePassGateState,
   usePassLine,
+  usePassAbovePro,
   usePassLockReason,
   usePassRung,
   usePassSellableRungs,
 } from "@/components/competition-pass-provider";
+import { PASS_ABOVE_PRO_KEYS } from "@/lib/pass-comparison";
 import { formatMinor, passPrice, proPrice, type Currency } from "@/lib/currency";
 import { lowestPassRung, lowestPricedRung, passActiveLabel } from "@/lib/pass-ladder";
 import { passLineText, passWindowSpan } from "@/lib/event-pass-dates";
@@ -236,6 +238,7 @@ export function UpgradeGate({
   const passLine = usePassLine();
   const locale = useLocaleOrDefault();
   const sellable = usePassSellableRungs();
+  const passAbovePro = usePassAbovePro();
   const passOwned = gate === "held";
   const passEnded = gate === "ended";
   // #376 — the competition is past the pass line and never held one. Distinct
@@ -267,6 +270,24 @@ export function UpgradeGate({
   // …and only while the pass is ON SALE (A3): off sale there is no pass offer, so the gate falls through to the plan card below —
   // which is a sale of a different sellable, not this one.
   const passHref = liftable && gate === "none" && onSale("event_pass") ? passHrefFromPath(pathname, feature) : null;
+  // "from", and the FLOOR of the ladder: the floor of what is ACTUALLY for sale to THIS org, not of the ladder (#327): a rung the checkout
+  // refuses must not set the quoted price. Derived, never typed, so a discount or a second rung moves it (lib/pass-ladder.ts).
+  const passFrom = (): string =>
+    formatMinor(
+      sellable.length > 0
+        ? lowestPricedRung(sellable.map((key) => ({ key, amountMinor: passPrice(currency, key) }))).amountMinor
+        : lowestPassRung(currency).amountMinor,
+      currency,
+    );
+  // A viewer who already holds the plan this key would otherwise sell them (Pro) and still has a pass on offer: the pass beats the plan
+  // on this key (the pass is judged by `sellablePassRungs`, which offers a rung only when it exceeds the plan on some axis, as Pro's 64
+  // entrants against the pass's 128). The offer is the pass alone: "Go Pro" to a Pro organisation is no offer.
+  const passBeyondPlan = planCovers && passHref !== null;
+  // The pass this competition holds is bigger than Pro on this very limit (the divisions a competition can hold, the teams or players a
+  // division can hold): at its ceiling there is no plan to send the reader to, so "Go Pro" and "Pro covers every competition" are both
+  // false. The same reading as a Pro organisation's: nothing self-serve is left, and the way on is a conversation.
+  const heldPassAboveProHere = passOwned && passAbovePro && PASS_ABOVE_PRO_KEYS.has(feature);
+  const noPlanStep = planCovers || heldPassAboveProHere;
 
   // V471 review item 2 — a key Community already grants outright
   // (`stages.per_division.max`, `standings.carry_over`, and every other key in
@@ -305,7 +326,7 @@ export function UpgradeGate({
   }
 
   if (compact) {
-    const compactCta = planCovers ? paidPlan(feature, currency, href, true) : null;
+    const compactCta = noPlanStep && !passBeyondPlan ? paidPlan(feature, currency, href, true) : null;
     return (
       <Link
         // A pill for an org already on a paid plan points at the conversation,
@@ -313,7 +334,7 @@ export function UpgradeGate({
         // plan they hold is the dead end this fixes, and it is worse in the
         // pill than in the card because the pill has no room to explain.
         href={compactCta?.href ?? passHref ?? href}
-        data-beyond-plan={planCovers || undefined}
+        data-beyond-plan={noPlanStep || undefined}
         data-feature={feature}
         data-pass-owned={passOwned || undefined}
         data-pass-ended={passEnded || undefined}
@@ -327,10 +348,10 @@ export function UpgradeGate({
         {/* The badge names the tier the FEATURE belongs to. Above a reader who
             already holds that tier it reads as the thing being sold, which is
             the misdirection this branch exists to stop. */}
-        {!planCovers && <PlanBadge feature={feature} />}
+        {!noPlanStep && <PlanBadge feature={feature} />}
         {reason}{" "}
         <span className="font-semibold underline">
-          {planCovers ? msg("upgrade.contactUs") : "Upgrade →"}
+          {passBeyondPlan ? msg("pass.entry.buy", { price: passFrom() }) : noPlanStep ? msg("upgrade.contactUs") : "Upgrade →"}
         </span>
       </Link>
     );
@@ -339,7 +360,7 @@ export function UpgradeGate({
   // The org already holds this competition's pass. One path out, and an
   // acknowledgement that they have already paid us once for this competition.
   if (passOwned) {
-    const plan = paidPlan(feature, currency, href, planCovers);
+    const plan = paidPlan(feature, currency, href, noPlanStep);
     return (
       <div
         data-feature={feature}
@@ -359,7 +380,8 @@ export function UpgradeGate({
         <p className="app-eyebrow">{passActiveLabel(dict, heldRung ?? "event_pass")}</p>
         <p className="mt-2 flex items-center gap-2 font-medium">
           <LockIcon />
-          <PlanBadge feature={feature} />
+          {/* Not on a pass bigger than Pro: the badge names the plan the key belongs to, and no plan is the way on from here. */}
+          {!heldPassAboveProHere && <PlanBadge feature={feature} />}
           {reason}
         </p>
         {/* The eyebrow above already says the pass is on, so this line does
@@ -474,17 +496,7 @@ export function UpgradeGate({
   }
 
   if (passHref) {
-    // "from", and the FLOOR of the ladder. The rung is derived, never typed, so
-    // a discount or a second rung moves this number with it (lib/pass-ladder.ts).
-    // The floor of what is ACTUALLY for sale to THIS org, not the floor of the
-    // ladder (#327): a rung the checkout refuses must not set the quoted price.
-    const passLabel = formatMinor(
-      sellable.length > 0
-        ? lowestPricedRung(sellable.map((key) => ({ key, amountMinor: passPrice(currency, key) })))
-            .amountMinor
-        : lowestPassRung(currency).amountMinor,
-      currency,
-    );
+    const passLabel = passFrom();
     const proLabel = `${formatMinor(proPrice("monthly", currency), currency)}/mo`;
     return (
       <div
@@ -494,7 +506,9 @@ export function UpgradeGate({
       >
         <p className="flex items-center gap-2 font-medium">
           <LockIcon />
-          <PlanBadge feature={feature} />
+          {/* Not for a Pro viewer: the badge names the tier the FEATURE belongs to, and this reader already holds it. The offer here is the
+              pass alone, so a "PRO" chip beside it reads as the thing being sold (the sibling cards above say the same). */}
+          {!passBeyondPlan && <PlanBadge feature={feature} />}
           {reason}
         </p>
         <div className="mt-3 flex flex-wrap gap-2">
@@ -509,16 +523,21 @@ export function UpgradeGate({
                 rule — pre-existing, and not this task's to rewrite. */}
             {msg("pass.gate.buy", { price: passLabel })}
           </Link>
-          <Link href={href} className="btn btn-ghost px-4 py-2 text-sm">
-            Go Pro — {proLabel}
-          </Link>
+          {!passBeyondPlan && (
+            <Link href={href} className="btn btn-ghost px-4 py-2 text-sm">
+              Go Pro — {proLabel}
+            </Link>
+          )}
         </div>
         {/* How long the pass lasts, from the window constants and in this language (never typed into the sentence). One sentence, true before
             and after play: when the days start is the buy page's to say, one tap further, where it asks the database whether anything has been
             played. Replaces "for its lifetime", false since C2. */}
-        <p className="mt-2 text-xs text-purple-700" data-pass-gate-note>
-          {t(dict, "pass.gate.note", { window: passWindowSpan(dict, locale) })}
-        </p>
+        {/* Not for a Pro viewer: its second sentence, "Pro covers every competition", is the very claim the offer above contradicts. */}
+        {!passBeyondPlan && (
+          <p className="mt-2 text-xs text-purple-700" data-pass-gate-note>
+            {t(dict, "pass.gate.note", { window: passWindowSpan(dict, locale) })}
+          </p>
+        )}
       </div>
     );
   }

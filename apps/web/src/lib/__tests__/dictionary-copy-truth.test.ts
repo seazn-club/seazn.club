@@ -1089,7 +1089,8 @@ describe.skipIf(!HAS_DB)("the four-locale dictionaries say what the resolver enf
     // 420 -> 436: plan-limits gate-fix point 5 (owner, 2026-12-11) pinned the "Live scores update instantly" row and its note on /pricing and
     // in the in-app comparison (`pricing.matrix.realtime.scores(.note)`, `upgrade.limit.realtime.scores(.note)`: 4 keys x 4 locales; the two
     // plan-card lines `billing.community.f7` and `billing.pro.f7` changed their text and kept their pins).
-    expect(APPROVED_DICTIONARY_COPY.length * DICTIONARY_LOCALES.length).toBe(436);
+    // 436 -> 440: plan-limits D8 pinned the owner-approved line beside the pass ticket, `pricing.pass.vsPro` (1 key x 4 locales).
+    expect(APPROVED_DICTIONARY_COPY.length * DICTIONARY_LOCALES.length).toBe(440);
     // Every entry must say what it claims and what decides it — a pin with no
     // `why` is a snapshot, and a snapshot teaches the next editor to re-record
     // rather than to re-check.
@@ -1121,9 +1122,9 @@ describe.skipIf(!HAS_DB)("the four-locale dictionaries say what the resolver enf
       // `plus\.(note|f\d|soonLabel|soon\d)` retired here — R14 (entitlements
       // v18 W3) deleted the whole `pricing.plus.*` family, since nothing had
       // rendered it since W2.
-      match: /^pricing\.pass\.note$/,
+      match: /^pricing\.pass\.(note|vsPro)$/,
       pinned: true,
-      why: "the pass card's duration note — claim-bearing copy, pinned verbatim",
+      why: "the pass card's duration note, and the owner-approved line (12-13) on what the pass is for (bigger than Pro on divisions and places, for the window) — claim-bearing copy, pinned verbatim",
     },
     {
       // `plus\.per` and `pass\.ladder\.caps\w*` retired with `pricing.plus.*`
@@ -2578,25 +2579,30 @@ describe.skipIf(!HAS_DB)("the four-locale dictionaries match plan_entitlements",
   // plain literals reports clean on "sans aucune limite".
   const RUNG_CAP_COPY: Record<
     DictionaryLocale,
-    { entrants: string; divisions: string; uncapped: RegExp }
+    { entrants: string; formerEntrants: string; divisions: string; uncapped: RegExp }
   > = {
     en: {
-      entrants: "entrants",
+      // The limit's visible name since the owner's decision of 2026-12-13 ("teams or players per division"), and the word it replaced.
+      entrants: "teams or players",
+      formerEntrants: "entrants",
       divisions: "divisions",
       uncapped: claim(String.raw`\b(unlimited|no\s+\w*\s*limit)\b`),
     },
     es: {
-      entrants: "participantes",
+      entrants: "equipos o jugadores",
+      formerEntrants: "participantes",
       divisions: "divisiones",
       uncapped: claim(String.raw`\b(ilimitad\w*|sin\s+(ning\w+\s+)?l\w+mite)\b`),
     },
     fr: {
-      entrants: "participants",
+      entrants: "équipes ou joueurs",
+      formerEntrants: "participants",
       divisions: "divisions",
       uncapped: claim(String.raw`\b(illimit\w*|sans\s+(aucune\s+)?limite)\b`),
     },
     nl: {
-      entrants: "deelnemers",
+      entrants: "teams of spelers",
+      formerEntrants: "deelnemers",
       divisions: "divisies",
       uncapped: claim(String.raw`\b(onbeperkt\w*|geen\s+\w*limiet)\b`),
     },
@@ -2623,7 +2629,7 @@ describe.skipIf(!HAS_DB)("the four-locale dictionaries match plan_entitlements",
     const caps = await rungCaps();
     // The premise, read from the seed rather than asserted from memory. DIVISIONS are a number on every rung (a division count
     // has no words). ENTRANTS are either a number or NULL, and NULL is the format's own maximum, never 'unlimited': V577 made
-    // the pass's cell NULL and left the retired rung's at 512. If a division cap ever goes NULL, the sentence has to say so
+    // the pass's cell NULL and left the retired rung's at 512; the owner's 2026-12-13 decision made the pass's a number again. If a division cap ever goes NULL, the sentence has to say so
     // in words and this test must be rewritten rather than relaxed.
     for (const plan of PASS_KEYS) {
       expect(caps[plan], `${plan} has caps rows`).toBeDefined();
@@ -2649,7 +2655,7 @@ describe.skipIf(!HAS_DB)("the four-locale dictionaries match plan_entitlements",
       expect(
         answer!,
         `${locale}: the answer types a cap`,
-      ).not.toMatch(claim(String.raw`\b\d+\s+(` + words.entrants + "|" + words.divisions + String.raw`)\b`));
+      ).not.toMatch(claim(String.raw`\b\d+\s+(` + words.entrants + "|" + words.formerEntrants + "|" + words.divisions + String.raw`)\b`));
 
       // The two fragments `{caps}` can become. Each says what ITS cell says.
       const numeric = dict["pricing.faq.eventPass.caps"];
@@ -2677,6 +2683,7 @@ describe.skipIf(!HAS_DB)("the four-locale dictionaries match plan_entitlements",
       for (const plan of RETIRED_PASS_KEYS) {
         for (const [n, noun] of [
           [caps[plan]!.entrants, words.entrants],
+          [caps[plan]!.entrants, words.formerEntrants],
           [caps[plan]!.divisions, words.divisions],
         ] as const) {
           if (n === null) continue;
@@ -2693,11 +2700,12 @@ describe.skipIf(!HAS_DB)("the four-locale dictionaries match plan_entitlements",
       }
       fragments += 3;
     }
-    // Anti-vacuity: four locales x three strings, something genuinely withdrawn, and the sold rung's entrants cell is the NULL
-    // the format-maximum fragment exists for (so that fragment is the one a visitor reads today).
+    // Anti-vacuity: four locales x three strings, something genuinely withdrawn, and the sold rung's entrants cell is a NUMBER (the
+    // owner's 128, 2026-12-13), so the numeric fragment is the one a visitor reads today. The format-maximum fragment is still held to
+    // its words above: a cell a staff edit sets to NULL falls back to it.
     expect(fragments, "four locales x answer, caps, capsFormatMax").toBe(DICTIONARY_LOCALES.length * 3);
     expect(RETIRED_PASS_KEYS.length).toBeGreaterThan(0);
-    for (const plan of PASS_KEYS) expect(caps[plan]!.entrants, `${plan} entrants (V577)`).toBeNull();
+    for (const plan of PASS_KEYS) expect(typeof caps[plan]!.entrants, `${plan} entrants (owner decision 2026-12-13)`).toBe("number");
   });
 
   // ── #382 review, finding 1: the Pro card on the UPGRADE page ──────────────

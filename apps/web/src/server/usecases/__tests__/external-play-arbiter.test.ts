@@ -51,7 +51,7 @@ import { configureRealtimeKit } from "./_external-play-rtk-fake";
 import { bridgeRow, openFlag } from "./_match-day-online-seed";
 import { clearBucket, putStay, setBucket, stubBucket } from "./_external-play-line";
 import { linePool } from "@/server/external-play/seat-line";
-import { putVideoMeeting, putVideoParticipant, seedOnlineChessRound, seedOwner, seedPlayer, type SeedOnlineChessRoundResult } from "./_external-play-seed";
+import { liftDivisionLimit, putVideoMeeting, putVideoParticipant, seedOnlineChessRound, seedOwner, seedPlayer, type SeedOnlineChessRoundResult } from "./_external-play-seed";
 
 // M4 (reshaped by gaps wave A10): the loader's seat reads, observed at the guard's door - the REAL function, wrapped to count how many reads the
 // composition makes and how many boards each carries. It was one `loadSides` per board, all in flight at once; it is ONE `loadSidesOfBoards` for the
@@ -2765,6 +2765,8 @@ describe.runIf(HAS_DB)("loadMatchDayBoard - online play is chess-only: a fixture
     const { r, b } = await playedBoard(RUY_12);
     const keys = builtinModules.map((m) => m.key);
     expect(keys, "the registry names boardgame (the one online sport) and others").toContain("boardgame");
+    // One division of every sport beside the chess one, in ONE competition: more than a Pro organisation's plan figure allows, which is not what this proves.
+    await liftDivisionLimit(r.orgId, r.competitionId);
     let swept = 0;
     for (const key of keys.filter((k) => k !== "boardgame")) {
       const [variant] = await sql<{ key: string }[]>`select key from sport_variants where sport_key = ${key} order by is_system desc, key limit 1`;

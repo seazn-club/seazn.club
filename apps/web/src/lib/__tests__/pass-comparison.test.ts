@@ -21,6 +21,7 @@ import {
   PASS_COMPARE_FEATURES,
   PASS_COMPARE_ROWS,
   compareCell,
+  passOutgrowsPro,
   rowCovers,
 } from "@/lib/pass-comparison";
 
@@ -310,26 +311,27 @@ describe.skipIf(!HAS_DB)("the table's rows against the live matrix", () => {
     expect(row!.labelKey).toBe("upgrade.limit.profiles");
   });
 
-  it("renders each live entrants cell as its number, or as the format's maximum when the row holds NULL (both branches run)", async () => {
-    // Every cell is read from `plan_entitlements`; none is typed here. V577 left Pro and the pass at NULL and Community at a number, so
-    // both branches have a live witness, and the count says so: a move of the data that left one branch unrun would be a failure.
+  it("renders each live entrants cell as its number (the owner's 16, 64 and 128), and a NULL cell as the format's maximum (both branches run)", async () => {
+    // Every live cell is read from `plan_entitlements`; the figures are the owner's decision of 2026-12-13, typed once in `decided`. Since that
+    // decision no live cell is NULL, so the format-maximum branch has no live witness: a fixture cell drives it, and the count says both ran.
+    const decided: Record<string, number> = { community: 16, event_pass: 128, pro: 64 };
     const seen = await cells();
     let numbers = 0;
     let formatMax = 0;
-    for (const plan of ["community", "event_pass", "pro"]) {
+    for (const plan of Object.keys(decided)) {
       const row = seen.get(`${plan}|entrants.per_division.max`);
       expect(row, `${plan} has an entrants row`).toBeDefined();
+      expect(row!.int_value, `${plan}: the owner's figure`).toBe(decided[plan]);
       const cell = compareCell("entrants", { bool: row!.bool_value, int: row!.int_value });
-      if (row!.int_value === null) {
-        expect(cell, `${plan}: NULL`).toEqual({ type: "formatMax" });
-        formatMax++;
-      } else {
-        expect(cell, `${plan}: ${row!.int_value}`).toEqual({ type: "value", text: String(row!.int_value) });
-        numbers++;
-      }
+      expect(cell, `${plan}: ${row!.int_value}`).toEqual({ type: "value", text: String(decided[plan]) });
+      numbers++;
     }
-    expect(numbers, "a live plan with a finite entrants cap").toBeGreaterThan(0);
-    expect(formatMax, "a live plan with NULL entrants (Pro and the pass since V577)").toBeGreaterThan(0);
+    // The NULL branch: a cell nobody set reads as the format's own maximum, never as "unlimited" or an empty cell.
+    const nullCell = compareCell("entrants", { bool: null, int: null });
+    expect(nullCell, "a NULL cell").toEqual({ type: "formatMax" });
+    formatMax++;
+    expect(numbers, "every live plan has a finite entrants cap").toBe(3);
+    expect(formatMax, "the NULL branch ran").toBe(1);
   });
 
   it("keeps the entrants row honest — the claim this table was built to fix", async () => {
@@ -344,5 +346,51 @@ describe.skipIf(!HAS_DB)("the table's rows against the live matrix", () => {
     expect(free!.int_value, "community's entrants ceiling is finite").toBeTypeOf("number");
     expect(pass!.int_value === null || pass!.int_value > free!.int_value!, "the pass lifts it").toBe(true);
     expect(seen.has("pro|entrants.per_division.max"), "pro has an entrants row").toBe(true);
+  });
+});
+
+// The sentence "An Event Pass is built for one big event: more divisions and bigger draws than Pro" (owner-approved 2026-12-13) is on the
+// pricing page and in the pass help page. It is true only while the pass holds more of both than Pro does; `passOutgrowsPro` is the page's guard.
+describe("passOutgrowsPro", () => {
+  const base = { passDivisions: 15, proDivisions: 10, passEntrants: 128, proEntrants: 64 };
+  it("is yes when the pass holds more divisions and more places than Pro, and no when either is level or lower (each side moved alone)", () => {
+    expect(passOutgrowsPro(base)).toBe(true);
+    const cases: [string, Partial<typeof base>][] = [
+      ["divisions level", { passDivisions: 10 }],
+      ["divisions lower", { passDivisions: 9 }],
+      ["places level", { passEntrants: 64 }],
+      ["places lower", { passEntrants: 63 }],
+    ];
+    for (const [name, change] of cases) expect(passOutgrowsPro({ ...base, ...change }), name).toBe(false);
+    expect(cases.length, "anti-vacuity: every way to lose the claim was driven").toBe(4);
+  });
+  it("is no for a cell that is not a whole number: a missing row, the NULL that means the format's own maximum, a fraction", () => {
+    const cases: [string, Partial<Record<keyof typeof base, number | null | undefined>>][] = [
+      ["pass divisions missing", { passDivisions: undefined }],
+      ["pro divisions NULL", { proDivisions: null }],
+      ["pass places NULL", { passEntrants: null }],
+      ["pro places NULL", { proEntrants: null }],
+      ["pass places a fraction", { passEntrants: 128.5 }],
+    ];
+    for (const [name, change] of cases) expect(passOutgrowsPro({ ...base, ...change } as typeof base), name).toBe(false);
+    expect(cases.length).toBe(5);
+  });
+});
+
+describe.skipIf(!HAS_DB)("the pass is bigger than Pro on the live catalogue, so the sentence that says so is true", () => {
+  it("reads the four cells the pricing page reads: more divisions and more places per division with a pass than on Pro", async () => {
+    const rows = await sql<{ plan_key: string; feature_key: string; int_value: number | null }[]>`
+      select plan_key, feature_key, int_value from plan_entitlements
+      where plan_key in ('event_pass', 'pro') and feature_key in ('divisions.per_competition.max', 'entrants.per_division.max')`;
+    expect(rows.length, "anti-vacuity: both plans state both keys").toBe(4);
+    const at = (plan: string, key: string) => rows.find((r) => r.plan_key === plan && r.feature_key === key)?.int_value;
+    expect(
+      passOutgrowsPro({
+        passDivisions: at("event_pass", "divisions.per_competition.max"),
+        proDivisions: at("pro", "divisions.per_competition.max"),
+        passEntrants: at("event_pass", "entrants.per_division.max"),
+        proEntrants: at("pro", "entrants.per_division.max"),
+      }),
+    ).toBe(true);
   });
 });

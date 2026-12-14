@@ -344,6 +344,7 @@ export function FixtureStreamPanel({
               streamSplit={stream.streamSplit}
               monthlyAllowance={stream.monthlyAllowance}
               currency={stream.currency}
+              streamCosts={stream.streamCosts}
               phoneLostMinutes={stream.phoneLostMinutes}
               autoStopMinutes={stream.autoStopMinutes}
               pasteCodeShown={stream.pasteCodeShown}

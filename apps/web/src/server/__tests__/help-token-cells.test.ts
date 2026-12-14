@@ -114,13 +114,21 @@ describe.skipIf(!HAS_DB)("every plan token in the help content has an integer ce
     }
   });
 
-  it("a NULL cap was among the tokens read (the phrase branch ran against the live table, not only the fixture)", async () => {
+  it("no entrants cap is NULL on the live table (16, 64 and 128 since 2026-12-13), so every page prints a number; the phrase branch is driven through a fixture cell", async () => {
     const matrix = await loadPricingMatrix();
     const tokens = [...allHelpArticles().values()].flatMap((a) => helpTokensIn(a.markdown));
-    const nullCaps = tokens.filter(({ feature, plan }) => NULL_CAP_FEATURES.includes(feature) && matrix[feature]?.[plan]?.int_value === null);
-    // Pro and the Event Pass have no entrant cap of their own (V577); the pages quote both. Zero means the premise moved: re-read it.
-    expect(nullCaps.length, "anti-vacuity: the pages quote a NULL entrants cap").toBeGreaterThan(0);
-    for (const { token } of nullCaps) expect(resolveHelpTokens(token, matrix), token).toBe(NULL_CAP_PHRASE);
+    const entrants = tokens.filter(({ feature }) => NULL_CAP_FEATURES.includes(feature));
+    // Pro and the Event Pass held no entrants figure until D8, and the pages quote both: zero tokens means the sweep lost them.
+    expect(entrants.length, "anti-vacuity: the pages quote the entrants cap").toBeGreaterThan(0);
+    expect(new Set(entrants.map((t) => t.plan)), "the pages quote Community, Pro and the pass").toEqual(new Set(["community", "pro", "event_pass"]));
+    for (const { token, feature, plan } of entrants) {
+      const live = matrix[feature]?.[plan]?.int_value;
+      expect(typeof live, `${token}: a number on the live table, never NULL`).toBe("number");
+      expect(resolveHelpTokens(token, matrix), token).toBe(String(live));
+    }
+    // The NULL branch still exists for a cell nobody set: a fixture cell, not the live table, proves it prints the phrase.
+    const nulled = { ...matrix, "entrants.per_division.max": { ...matrix["entrants.per_division.max"], pro: { int_value: null, bool_value: null } } };
+    expect(resolveHelpTokens("{{plan:entrants.per_division.max:pro}}", nulled)).toBe(NULL_CAP_PHRASE);
   });
 
   it("every article that carries a token renders through resolveHelpTokens without throwing", async () => {

@@ -17,9 +17,14 @@ import { LegsChoice } from "@/components/v2/legs-choice";
 import { DivisionFormatDialog, type DivisionFormatProps, type DivisionFormatStage } from "@/components/v2/rules/division-format";
 import { ApiV1Error } from "@/lib/client-v1";
 import { buildTemplateStages, templatesForSport } from "@/lib/format-templates";
-import { ONLINE_REFUSED_STAGE_KINDS } from "@/lib/online-chess-package";
-import { ONLINE_CHESS_MAX_ENTRANTS_PER_DIVISION as ONLINE_MAX } from "@/lib/online-chess-cap";
+import { ONLINE_REFUSED_STAGE_KINDS, ONLINE_SIZES } from "@/lib/online-chess-package";
+import { ONLINE_CHESS_MAX_ENTRANTS_PER_DIVISION as PLATFORM_LINE } from "@/lib/online-chess-cap";
 import { formatMaxEntrants } from "@/lib/format-max-entrants";
+/** The most an online card states: the largest size on sale, read off the ladder. The right answer differs from the platform line (256). */
+const ONLINE_MAX = ONLINE_SIZES[ONLINE_SIZES.length - 1]!;
+it("premise: the online maximum a card states is the largest size on sale, under the platform line (a card still stating 256 would be wrong)", () => {
+  expect(ONLINE_MAX).toBeLessThan(PLATFORM_LINE);
+});
 import { engineEntrantKinds } from "@/lib/__tests__/_engine-entrant-kinds";
 import { camerasNeedUpgrade, formatNotSupported, roundsAboveMax, roundsNeedSize } from "@/server/usecases/online-package/format";
 import uiEn from "@/dictionaries/en/ui.json";
@@ -155,7 +160,7 @@ describe("the server's Online Chess refusals at a format save, in the organiser'
   it("ONLINE_FORMAT_NOT_SUPPORTED, ONLINE_ROUNDS_NEED_SIZE (with the size to move to), ONLINE_ROUNDS_ABOVE_MAX", async () => {
     expect(await saveRefusedWith(formatNotSupported("league"))).toBe(UI["onlineChess.format.refused"]);
     expect(await saveRefusedWith(roundsNeedSize(16, 8))).toBe(fill(UI["onlineChess.roundsNeedSize"]!, { nextSize: 64 }));
-    expect(await saveRefusedWith(roundsAboveMax(11))).toBe(fill(UI["onlineChess.roundsAboveMax"]!, { max: 10 }));
+    expect(await saveRefusedWith(roundsAboveMax(11))).toBe(fill(UI["onlineChess.roundsAboveMax"]!, { max: 9 }));
   });
 
   it("ONLINE_CAMERAS_NEED_UPGRADE names the divisions", async () => {

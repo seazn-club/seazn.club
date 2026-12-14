@@ -12,7 +12,7 @@ import { sql } from "@/lib/db";
 import { getLimit, invalidateOrgEntitlements } from "@/lib/entitlements";
 import { setOrgPlan } from "@/lib/__tests__/_billing-group";
 import { PaymentRequiredError } from "@/lib/errors";
-import type { OnlineSize } from "@/lib/online-chess-package";
+import type { OnlineSaleSize } from "@/lib/online-chess-package";
 import type { AuthCtx } from "@/server/api-v1/auth";
 import type { CreateEntrant } from "@/server/api-v1/schemas";
 import { createCompetition } from "@/server/usecases/competitions";
@@ -28,13 +28,18 @@ const FEES = { fee_cents: 0, currency: "gbp", payment_method: "offline" as const
 const CLOCK = { base: 600, increment: 5 };
 
 export type Approval = "auto" | "manual";
-/** The org's per-division entrant plan cap: left alone (Pro's 256), or an override row (a number, or null for unlimited). */
+/** The org's per-division entrant plan cap: left to the rig (a Pro organisation whose limit staff lifted, because Pro's own figure of 64 is
+ *  below the two largest sizes and these suites are about the SIZE doors, not the plan's), or an override row (a number, or null for
+ *  unlimited), or Community's own. */
 export type PlanCap = undefined | number | null | "community";
 
 export interface SizeRigOpts {
   /** The package size chosen at creation; `null` = a division that does NOT play online (over the board). */
-  size?: OnlineSize | null;
+  size?: OnlineSaleSize | null;
   approval?: Approval;
+  /** A package bought while 256 was on sale (it came off sale 2026-12-13): the division is made at 128, the largest size on sale, and its
+   *  package row is then rewritten to 256, which the table's CHECK still allows. `size` must be 128 (or left out). */
+  stored256?: boolean;
   plan?: PlanCap;
   /** "badminton": another sport altogether (never online). */
   sport?: "boardgame" | "badminton";
@@ -80,10 +85,10 @@ export async function sizeRig(opts: SizeRigOpts = {}) {
   const sport = opts.sport ?? "boardgame";
   const auth = await seedOwner(); // a Pro organisation (session auth) with the boardgame sport seeded
   if (opts.plan === "community") await setOrgPlan(auth.orgId, "community");
-  if (typeof opts.plan === "number" || opts.plan === null) {
+  if (typeof opts.plan === "number" || opts.plan === null || opts.plan === undefined) {
     await sql`
       insert into org_entitlement_overrides (org_id, feature_key, int_value, reason)
-      values (${auth.orgId}, 'entrants.per_division.max', ${opts.plan}, 'test - online entrant size doors')`;
+      values (${auth.orgId}, 'entrants.per_division.max', ${opts.plan ?? null}, 'test - online entrant size doors')`;
   }
   await invalidateOrgEntitlements(auth.orgId);
   const competition = await createCompetition(auth, {
@@ -121,12 +126,16 @@ export async function sizeRig(opts: SizeRigOpts = {}) {
       ...(size === null ? {} : { online_size: size }),
     });
   }
+  if (opts.stored256 === true) {
+    expect(size, "premise: a stored 256 is made from a 128, the largest size on sale").toBe(128);
+    await sql`update division_online_packages set size = 256 where division_id = ${division.id} and refunded_at is null`;
+  }
   if (size !== null && sport === "boardgame") {
     // Premise: the door made the division's one live package, unpaid, at the size asked.
     const [pkg] = await sql<{ size: number; paid_at: Date | null }[]>`
       select size, paid_at from division_online_packages where division_id = ${division.id} and refunded_at is null`;
     expect(pkg, "premise: createDivision opened the live package").toBeDefined();
-    expect(pkg!.size, "premise: at the size asked").toBe(size);
+    expect(pkg!.size, "premise: at the size asked").toBe(opts.stored256 === true ? 256 : size);
     expect(pkg!.paid_at, "premise: unpaid").toBeNull();
   }
   await putRegistrationSettings(auth, division.id, {

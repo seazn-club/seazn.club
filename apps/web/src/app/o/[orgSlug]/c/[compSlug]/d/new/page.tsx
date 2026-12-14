@@ -16,6 +16,7 @@ import { withTenant } from "@/lib/db";
 import { competitionIsEnded, hasFeature, orgPlanKey } from "@/lib/entitlements";
 import { log } from "@/server/logger";
 import { projectedStreamCreditsTotal } from "@/server/usecases/stream-credits-tab";
+import { readOnlineRate } from "@/server/usecases/online-package/rate";
 import { viewerPlanFrom } from "@/lib/viewer-plan";
 import { archivedSlotsExplainRefusal } from "@/server/usecases/division-slots";
 import { readBuilderEntrantLimit } from "@/server/usecases/builder-entrant-limit";
@@ -72,15 +73,17 @@ export default async function NewDivisionPage({
   // select is offered (online chess), as the division page reads it only for a chess division.
   const inheritedCameraPolicy = onlineChess ? await competitionCameraPolicy(id) : "off";
   // Online Chess credits (spec 2026-11-23 §8.1): what the builder's "Players, up to" select is drawn from - the plan's per-division cap
-  // (which sizes this club may pick) and the credits the club holds, as the Settings rail would show them (the projected total).
+  // (which sizes this club may pick), the catalogue's credits per 16 players and the credits the club holds, as the Settings rail would
+  // show them (the projected total).
   // Nothing is spent in the builder; the line only says what the package will cost. A read that throws is logged and the select is
   // not drawn (Create still sends the size that covers the drafted rounds), never a 500 over a courtesy.
-  let onlinePackage: { planCap: number | null; balance: number; buyMoreHref: string } | undefined;
+  let onlinePackage: { planCap: number | null; creditsPer16: number; balance: number; buyMoreHref: string } | undefined;
   // The plan cap is the limit read above, shared (the card and the size select must agree); a limit that could not be read draws no select.
+  // The same goes for the credits rate: an unreadable one (`readOnlineRate` logs it) draws no select, never a price of 0.
   if (onlineChess && entrantLimit !== null) {
     try {
-      const balance = await projectedStreamCreditsTotal(auth.orgId);
-      onlinePackage = { planCap: entrantLimit.cap, balance, buyMoreHref: routes.creditsStream(orgSlug) };
+      const [balance, creditsPer16] = await Promise.all([projectedStreamCreditsTotal(auth.orgId), readOnlineRate(auth.orgId, id)]);
+      if (creditsPer16 !== null) onlinePackage = { planCap: entrantLimit.cap, creditsPer16, balance, buyMoreHref: routes.creditsStream(orgSlug) };
     } catch (err) {
       log.error({ err, competitionId: id }, "online chess package: reading the plan cap and balance failed; the builder renders without the size select");
     }
@@ -90,7 +93,7 @@ export default async function NewDivisionPage({
   // `templateLocks` above: template → the feature it needs and this organisation lacks (format-gates.ts templateLocksForOrg).
   const viewerPlan = viewerPlanFrom(planKey);
   // Whether the limit is Community's own figure: only then may the card name Community (a staff limit or a size pack is another figure).
-  const entrantCap = entrantLimit === null ? undefined : entrantCapFor(entrantLimit.cap, viewerPlan, entrantLimit.communityFigure, entrantLimit.staffLimit);
+  const entrantCap = entrantLimit === null ? undefined : entrantCapFor(entrantLimit.cap, viewerPlan, entrantLimit.communityFigure, entrantLimit.staffLimit, entrantLimit.proFigure);
 
   // Sport catalog + variant presets (system rows are tenant-readable, org
   // presets scoped by RLS — doc 07).

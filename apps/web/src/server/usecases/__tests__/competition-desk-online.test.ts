@@ -68,7 +68,7 @@ import { readOnlineRounds } from "../match-day-online";
 import { createDivision } from "../divisions";
 import { startDivision } from "../schedule";
 import { createStagesOnLegacyOnline } from "./_legacy-online-stage";
-import { reconnectLichess, seedLinkedPair, seedOnlineChessRound, type SeedOnlineChessRoundResult, type SeedRoundBoard } from "./_external-play-seed";
+import { liftDivisionLimit, reconnectLichess, seedLinkedPair, seedOnlineChessRound, type SeedOnlineChessRoundResult, type SeedRoundBoard } from "./_external-play-seed";
 import { MIN, NOW, addRound, addStage, bridgeRow, openFlag, openStamp, setFixtureStatus } from "./_match-day-online-seed";
 
 const HAS_DB = !!process.env.DATABASE_URL;
@@ -723,6 +723,8 @@ describe.runIf(HAS_DB)("who gets board rows: online divisions only (ruling MD-R1
     await hold(r, r.boards[0]!);
     const keys = builtinModules.map((m) => m.key);
     expect(keys, "the registry names boardgame (the one online sport) and others").toContain("boardgame");
+    // One division of every sport beside the chess one, in ONE competition: more than a Pro organisation's plan figure allows, which is not what this proves.
+    await liftDivisionLimit(r.orgId, r.competitionId);
     const others: string[] = [];
     for (const key of keys.filter((k) => k !== "boardgame")) {
       const [variant] = await sql<{ key: string }[]>`select key from sport_variants where sport_key = ${key} order by is_system desc, key limit 1`;

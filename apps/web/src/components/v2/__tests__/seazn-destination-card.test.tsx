@@ -23,6 +23,7 @@ import { AuthError, HttpError, PaymentRequiredError } from "@/lib/errors";
 import { messages, type MessageKey } from "@/lib/messages";
 import type { Dict, Locale } from "@/lib/i18n-constants";
 import { v1 } from "@/server/api-v1/http";
+import { streamCost, streamPathOf } from "@/server/relay/domain/stream-cost";
 import { SeaznDestinationCard } from "../seazn-destination-card";
 
 // ─── doubles: the transport only ───────────────────────────────────────────────────────────────────────────────────────
@@ -138,7 +139,7 @@ describe("what an editor sees", () => {
     expect(html).toContain('data-state="on"');
     expect(html).toContain(`>${esc(NAME)}<`);
     expect(html).toContain(`>${esc(m("streaming.seazn.recommended"))}<`);
-    expect(html).toContain(esc(m("streaming.seazn.why")));
+    expect(html).toContain(esc(m("streaming.seazn.why.lead")));
     const chips = [...html.matchAll(/data-testid="seazn-card-chip"[^>]*>([\s\S]*?)<\/li>/g)].map((x) => x[1]!.replace(/<[^>]+>/g, ""));
     expect(chips, "the three chips, in the mock's order").toEqual(
       (["streaming.seazn.chip.noAccount", "streaming.seazn.chip.matchPage", "streaming.seazn.chip.replay"] as const).map((k) => esc(m(k))),
@@ -167,7 +168,8 @@ describe("what an editor sees", () => {
     // A match that had SAVED Seazn has no destination while it is off (T33, openapi.ts): the line says so (review m9, owner rec).
     expect(off![1]).toMatch(new RegExp(`Matches that picked ${NAME} will ask for another destination\\.$`));
     // Muted, not hidden: the explanation and the chips stay, so an organiser can see what they turned off.
-    expect(html).toContain(esc(m("streaming.seazn.why")));
+    expect(html).toContain(esc(m("streaming.seazn.why.lead")));
+    expect([...html.matchAll(/data-testid="seazn-card-reason"/g)].length, "the reasons stay too").toBe(3);
     expect([...html.matchAll(/data-testid="seazn-card-chip"/g)].length).toBe(3);
   });
 
@@ -198,10 +200,61 @@ describe("what a member who cannot edit sees: the card, read-only", () => {
   });
 });
 
+// ═══ PR 4 D3: what Seazn costs, and when it is the better choice ═══════════════════════════════════════════════════════════
+describe("the cost line and the reasons", () => {
+  it("the cost line says what the engine's cost table says: Seazn is one credit with AND without an Event Pass - derived, not typed", () => {
+    const seazn = streamPathOf({ mode: "passthrough", targetKind: "seazn" });
+    const withPass = streamCost(seazn, { ownChannelFree: true });
+    const without = streamCost(seazn, { ownChannelFree: false });
+    expect([withPass.credits, without.credits], "PREMISE: the rule the line states").toEqual([1, 1]);
+    // ...and the free path the line names, from the same table: an own channel is free with a pass and costs one without.
+    const own = streamPathOf({ mode: "passthrough", targetKind: "youtube" });
+    expect([streamCost(own, { ownChannelFree: true }).credits, streamCost(own, { ownChannelFree: false }).credits], "PREMISE: own channel").toEqual([0, 1]);
+    const line = m("streaming.seazn.cost");
+    expect(line, "Seazn's one credit holds on a pass").toMatch(/one Seazn credit per match, even with an Event Pass/);
+    // Owner wording (12-13): the rule is named as "Free on an Event Pass", then what is free.
+    expect(line).toContain("Free on an Event Pass: streaming to your own channel, like YouTube.");
+    expect(line.indexOf("Free on an Event Pass")).toBeGreaterThan(line.indexOf("one Seazn credit"));
+    const html = cardHtml({ offered: true });
+    expect(html).toContain(esc(line));
+  });
+
+  it("when Seazn is the better choice: a lead, a lead-in and exactly three reasons, in order - on the card as an editor and a viewer see it (checked=2 viewers)", () => {
+    let checked = 0;
+    for (const canEdit of [true, false]) {
+      const html = cardHtml({ offered: true, canEdit });
+      expect(html, `canEdit ${canEdit}: the lead`).toContain(esc(m("streaming.seazn.why.lead")));
+      expect(html, `canEdit ${canEdit}: the lead-in`).toContain(esc(m("streaming.seazn.why.better")));
+      const reasons = [...html.matchAll(/data-testid="seazn-card-reason"[^>]*>([^<]*)</g)].map((x) => x[1]);
+      expect(reasons, `canEdit ${canEdit}`).toEqual(
+        (["streaming.seazn.why.short", "streaming.seazn.why.newChannel", "streaming.seazn.why.under18"] as const).map((k) => esc(m(k))),
+      );
+      expect(html.indexOf("seazn-card-better"), "the lead-in sits above its reasons").toBeLessThan(html.indexOf("seazn-card-reasons"));
+      checked++;
+    }
+    expect(checked).toBe(2);
+  });
+
+  it("the reasons render in every locale (checked=4), each its own words, never English", () => {
+    let checked = 0;
+    for (const locale of LOCALES) {
+      const dict = dictOf(locale);
+      const html = cardHtml({ offered: true }, dict, locale);
+      for (const k of ["streaming.seazn.why.short", "streaming.seazn.why.newChannel", "streaming.seazn.why.under18"] as const) {
+        expect(html, `${locale}: ${k}`).toContain(esc(dict[k] as string));
+        if (locale !== "en") expect(dict[k], `${locale}: ${k} is translated`).not.toBe(m(k));
+      }
+      checked++;
+    }
+    expect(checked).toBe(4);
+  });
+});
+
 describe("every locale", () => {
   it("renders its own copy for every new key (4 locales), the brand is the same proper noun in all of them, and nothing falls back to a raw key", () => {
     const KEYS = [
-      "streaming.seazn.recommended", "streaming.seazn.why", "streaming.seazn.chip.noAccount", "streaming.seazn.chip.matchPage",
+      "streaming.seazn.recommended", "streaming.seazn.why.lead", "streaming.seazn.why.better", "streaming.seazn.why.short",
+      "streaming.seazn.why.newChannel", "streaming.seazn.why.under18", "streaming.seazn.chip.noAccount", "streaming.seazn.chip.matchPage",
       "streaming.seazn.chip.replay", "streaming.seazn.cost", "streaming.seazn.state.on",
     ] as const;
     let checked = 0;

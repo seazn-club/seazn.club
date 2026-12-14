@@ -28,7 +28,8 @@ vi.mock("@/lib/posthog-server", async (importOriginal) => {
 
 import { sql } from "@/lib/db";
 import { PaymentRequiredError } from "@/lib/errors";
-import { ONLINE_PACKAGE_CODES } from "@/lib/online-chess-package";
+import { ONLINE_PACKAGE_CODES, ONLINE_SIZES, type OnlineSaleSize } from "@/lib/online-chess-package";
+import { assertSizeFits } from "..";
 import { createDivision, patchDivision } from "@/server/usecases/divisions";
 import { forgetOnlineChessFlagCache } from "@/server/usecases/external-play/online-chess-flag";
 import {
@@ -39,7 +40,7 @@ import {
 const HAS_DB = !!process.env.DATABASE_URL;
 const ALWAYS = process.env.ONLINE_CHESS_ALWAYS;
 /** The largest ladder size within community's per-division cap, read from the catalogue in the beforeAll below. */
-let COMMUNITY_WITHIN: 16 | 32 | 64 | 128 | 256;
+let COMMUNITY_WITHIN: OnlineSaleSize;
 
 beforeAll(async () => {
   if (!HAS_DB) return;
@@ -49,11 +50,13 @@ beforeAll(async () => {
   const communityCap = await catalogue("community", "entrants.per_division.max");
   expect(communityCap, "premise: community has a finite cap").not.toBeNull();
   expect(communityCap!, "premise: community's cap is below 128, so 128 is above it").toBeLessThan(128);
-  const within = ([16, 32, 64, 128, 256] as const).filter((s) => s <= communityCap!).at(-1);
+  const within = ONLINE_SIZES.filter((s) => s <= communityCap!).at(-1);
   expect(within, "premise: the ladder has a size within community's cap").toBeDefined();
   COMMUNITY_WITHIN = within!;
+  // The default rig org holds every size through a staff lift (`ocOrg`), because Pro's own figure is below the two largest: say so here, so a
+  // catalogue that raised it to the ladder's top makes the lift redundant on purpose and not by accident.
   const pro = await catalogue("pro", "entrants.per_division.max");
-  expect(pro === null || pro >= 256, "premise: pro allows every size").toBe(true);
+  expect(pro === null || pro < 128, "premise: Pro's own figure is below the largest size on sale, which is why the rig org's limit is lifted").toBe(true);
 });
 afterAll(async () => {
   if (ALWAYS === undefined) delete process.env.ONLINE_CHESS_ALWAYS;
@@ -121,6 +124,34 @@ describe.skipIf(!HAS_DB)("the create door writes the unpaid package (P14)", () =
 });
 
 describe.skipIf(!HAS_DB)("a save that names online play or a size", () => {
+  it("256 is off sale: a request for it is refused by name and writes nothing, and a larger field than 128 has no size to open at", async () => {
+    const o = await ocOrg();
+    const c = await ocCompetition(o);
+    const d = await ocDivision(o, c, { size: 64 });
+    // The API schema answers a 400 first; a call that gets past it (an internal caller) is a bug, refused rather than priced.
+    expect(() => assertSizeFits(256 as never, { held: 0, rounds: 0, planCap: null } as never), "the size door itself").toThrow(RangeError);
+    await expect(patchDivision(o.auth, d.id, { online_size: 256 } as never), "through the save").rejects.toThrow(RangeError);
+    expect((await liveOf(d.id)).size, "the row did not move").toBe(64);
+    // A division switched on holding more places than the largest size on sale: ONLINE_SIZE_FULL naming 128, nothing above it.
+    let checked = 0;
+    for (const held of [129, 200, 256]) {
+      const late = await ocDivision(o, c, { online: false });
+      await seedEntrants(o.orgId, late.id, held);
+      const e = await refusal(switchOn(o, late.id));
+      expect({ status: e.status, code: e.code, extra: e.extra }, `${held} held`).toEqual({
+        status: 422, code: ONLINE_PACKAGE_CODES.sizeFull, extra: { size: 128, nextSize: null },
+      });
+      expect(await packagesOf(late.id), `${held} held: no package was written`).toEqual([]);
+      checked += 1;
+    }
+    expect(checked, "the counts above the largest size on sale").toBe(3);
+    // The positive pair: exactly 128 held opens at 128.
+    const edge = await ocDivision(o, c, { online: false });
+    await seedEntrants(o.orgId, edge.id, 128);
+    await switchOn(o, edge.id);
+    expect((await liveOf(edge.id)).size).toBe(128);
+  }, 120_000);
+
   it("re-sending onlinePlay lichess on a later save leaves the row untouched — unpaid and paid", async () => {
     const o = await ocOrg();
     await spendTheMonth(o.orgId);
@@ -170,8 +201,8 @@ describe.skipIf(!HAS_DB)("a save that names online play or a size", () => {
     expect({ status: need.status, code: need.code, extra: need.extra }).toEqual({
       status: 422, code: ONLINE_PACKAGE_CODES.roundsNeedSize, extra: { nextSize: 64 },
     });
-    await seedSwiss(o.orgId, d.id, 3); // 11 rounds: more than 256's 10
-    const max = await refusal(patchDivision(o.auth, d.id, { online_size: 256 }));
+    await seedSwiss(o.orgId, d.id, 3); // 11 rounds: more than 128's 9, the most any size on sale includes
+    const max = await refusal(patchDivision(o.auth, d.id, { online_size: 128 }));
     expect({ status: max.status, code: max.code }).toEqual({ status: 422, code: ONLINE_PACKAGE_CODES.roundsAboveMax });
     expect((await liveOf(d.id)).size, "no refusal moved the row").toBe(64);
     // A re-send of the stored size is never refused, even with rounds it would not include now.

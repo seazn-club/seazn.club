@@ -4,8 +4,10 @@
 // against a REAL migrated database through the REAL usecase (`payOnlinePackage`), and is skipped without DATABASE_URL.
 //
 // Where the expected numbers come from — never from pay.ts or quote.ts:
-//   * every price is the Global Constraints' table, typed here (`GC_PRICE`: 16→1/2, 32→2/4, 64→4/8, 128→8/16, 256→16/32) and
-//     held against the leaf by a premise, so a drift in either reds;
+//   * every price is the table of a package bought before the ruling (1 credit per 16 players: 16→1/2, 32→2/4, 64→4/8, 128→8/16,
+//     256→16/32), typed in the rig (`gcPrice` at `OLD_RATE`) and held against the leaf by a premise, so a drift in either reds. The org
+//     is pinned to that rate (`pinCatalogueRate`): this suite is about the MONEY mechanics, which do not depend on the rate; the
+//     catalogue's own rate of 2 and the old-rate packages beside it are `rate.test.ts`'s;
 //   * a debit's split is P4 (this month's included credits first, then bought ones) over a bucket the rig PUT there: the month's
 //     included credits are granted by the real rollover at the plan's catalogue rate, then spent down to the case's `monthly` by a
 //     warm-up debit on another package of the org — so each case states its buckets and the arithmetic is the rule's;
@@ -54,10 +56,11 @@ vi.mock("@/lib/posthog-server", async (importOriginal) => {
 });
 
 import { setOrgPlan } from "@/lib/__tests__/_billing-group";
+import { OLD_RATE, gcPrice, liftEntrantLimit, pinCatalogueRate } from "./_oc-rig";
 import { sql, type Tx } from "@/lib/db";
 import { getLimit, invalidateOrgEntitlements } from "@/lib/entitlements";
 import { HttpError, PaymentRequiredError } from "@/lib/errors";
-import { ONLINE_SIZES, packagePrice, type OnlineSize } from "@/lib/online-chess-package";
+import { ONLINE_SIZES, ONLINE_SIZES_STORED, packagePrice, type OnlineSize } from "@/lib/online-chess-package";
 import type { AuthCtx } from "@/server/api-v1/auth";
 import { frozenCompetitionIds } from "@/server/usecases/entitlement-freeze";
 import { forgetOnlineChessFlagCache } from "@/server/usecases/external-play/online-chess-flag";
@@ -75,9 +78,8 @@ import { CAMERA_POLICY_CHANGED } from "@/server/external-play/camera-policy";
 
 const HAS_DB = !!process.env.DATABASE_URL;
 
-/** Global Constraints: "16→1/2, 32→2/4, 64→4/8, 128→8/16, 256→16/32 credits (without / with cameras)". */
-const GC_PRICE: Record<OnlineSize, readonly [number, number]> = { 16: [1, 2], 32: [2, 4], 64: [4, 8], 128: [8, 16], 256: [16, 32] };
-const price = (size: number, cameras: boolean | null): number => GC_PRICE[size as OnlineSize][cameras === true ? 1 : 0];
+/** The old table (rig: `gcPrice` at `OLD_RATE`): "16→1/2, 32→2/4, 64→4/8, 128→8/16, 256→16/32 credits (without / with cameras)". */
+const price = (size: number, cameras: boolean | null): number => gcPrice(size as OnlineSize, cameras === true, OLD_RATE);
 /** The 409's message when the confirmed total (or forfeit) moved and the size is still allowed. */
 const TOTAL_CHANGED = "The Online Chess total changed since it was shown; check the new total and confirm again";
 
@@ -104,13 +106,13 @@ beforeAll(async () => {
   process.env.ONLINE_CHESS_ALWAYS = "1";
   forgetOnlineChessFlagCache();
   let cells = 0;
-  for (const s of ONLINE_SIZES) {
+  for (const s of ONLINE_SIZES_STORED) {
     for (const cams of [false, true]) {
-      expect(packagePrice(s, cams), `premise: the leaf's price for ${s}${cams ? " with cameras" : ""} is the Global Constraints'`).toBe(price(s, cams));
+      expect(packagePrice(s, cams, OLD_RATE), `premise: the leaf's price for ${s}${cams ? " with cameras" : ""} at the pinned rate`).toBe(price(s, cams));
       cells += 1;
     }
   }
-  expect(cells, "premise: every cell of the price table").toBe(10);
+  expect(cells, "premise: every cell of the price table, the five sizes a row can hold").toBe(10);
   DB_NOW = (await sql<{ now: Date }[]>`select now() as now`)[0]!.now;
   THIS_PERIOD = streamMonthlyPeriod(DB_NOW);
   LAST_PERIOD = streamMonthlyPeriod(new Date(Date.UTC(DB_NOW.getUTCFullYear(), DB_NOW.getUTCMonth() - 1, 15, 12)));
@@ -119,9 +121,7 @@ beforeAll(async () => {
     RATE[plan] = (await catalogue(plan, "streaming.credits.monthly")) ?? 0;
     expect(RATE[plan], `premise: ${plan} includes at least one Seazn credit a month`).toBeGreaterThanOrEqual(1);
   }
-  // The rigs need pro to allow every size (the 256 sweep) and to include at least 4 credits a month (the included-credit cases).
-  const proCap = await catalogue("pro", "entrants.per_division.max");
-  expect(proCap === null || proCap >= 256, "premise: pro allows a 256 package").toBe(true);
+  // The rigs need pro to include at least 4 credits a month (the included-credit cases). (Every size is allowed to a rig org by `liftEntrantLimit`.)
   expect(RATE.pro, "premise: pro includes at least 4 credits a month (the included-credit rigs spend down to 4)").toBeGreaterThanOrEqual(4);
 });
 
@@ -189,7 +189,7 @@ async function setIncluded(orgId: string, competitionId: string, plan: Plan, n: 
 /** An org on `plan` with its owner, one competition, one online chess division and its UNPAID package at `size`. Credits: when
  *  `monthly` is given, this month is rolled and `monthly` included credits are left; `pack` bought credits. With neither, the
  *  org has never touched the ledger. */
-async function rig(o: { plan?: Plan; size?: OnlineSize; pack?: number; monthly?: number; camera?: Policy; online?: boolean } = {}): Promise<Rig> {
+async function rig(o: { plan?: Plan; size?: OnlineSize; pack?: number; monthly?: number; camera?: Policy; online?: boolean; catalogueRate?: boolean } = {}): Promise<Rig> {
   const plan = o.plan ?? "pro";
   const s = suffix();
   const [org] = await sql<{ id: string }[]>`insert into organizations (name, slug) values (${"OC Pay " + s}, ${"oc-pay-" + s}) returning id`;
@@ -199,6 +199,9 @@ async function rig(o: { plan?: Plan; size?: OnlineSize; pack?: number; monthly?:
   await sql`insert into org_members (org_id, user_id, role) values (${orgId}, ${user!.id}, 'owner')`;
   await setOrgPlan(orgId, plan);
   await invalidateOrgEntitlements(orgId);
+  if (plan === "pro") await liftEntrantLimit(orgId); // Pro's own 64 refuses the two largest sizes; the size sweep is not about the plan's limit
+  // The catalogue's own rate (`catalogueRate`) only where a case needs a price above a month's included credits, which the old table never reaches.
+  if (o.catalogueRate !== true) await pinCatalogueRate(orgId, OLD_RATE);
   expect(await streamMonthlyRate(orgId), `premise: the org resolves to ${plan}'s catalogue rate`).toBe(RATE[plan]);
   const [c] = await sql<{ id: string }[]>`
     insert into competitions (org_id, name, slug, visibility, camera_policy)
@@ -358,7 +361,7 @@ describe.skipIf(!HAS_DB)("payOnlinePackage: the first payment", () => {
         checked += 1;
       }
     }
-    expect(checked, "cells paid").toBe(10);
+    expect(checked, "cells paid: the four sizes on sale x 2 camera answers (256 is off sale: its refusal is rate.test.ts's)").toBe(8);
   });
 
   it("first-ever ledger write: the month is granted under the lock, then drawn", async () => {
@@ -377,17 +380,17 @@ describe.skipIf(!HAS_DB)("payOnlinePackage: the first payment", () => {
   });
 
   it("402 ONLINE_CHESS_NO_CREDITS carries owed and balance; nothing written — not even the month's grant", async () => {
-    // The smallest cell of the table the plan's month cannot cover on its own.
-    const cell = ONLINE_SIZES.flatMap((s) => [[s, false], [s, true]] as const).find(([s, c]) => price(s, c) > RATE.pro);
+    // The smallest cell of the catalogue's table (the rate of 2: the old table never costs more than a Pro month) the plan's month cannot cover alone.
+    const cell = ONLINE_SIZES.flatMap((s) => [[s, false], [s, true]] as const).find(([s, c]) => gcPrice(s, c) > RATE.pro);
     expect(cell, "premise: some size costs more than a month's included credits").toBeDefined();
     const [size, cams] = cell!;
-    const r = await rig({ size, camera: cams ? "required" : "off" });
+    const r = await rig({ size, camera: cams ? "required" : "off", catalogueRate: true });
     const shown = await quote(r, size);
-    expect(shown.owed).toBe(price(size, cams));
+    expect(shown.owed).toBe(gcPrice(size, cams));
     const err = await refusal(payOnlinePackage(r.auth, r.divisionId, { size, expectedOwed: shown.owed }));
     expect(err.status).toBe(402);
     expect(err.code).toBe("ONLINE_CHESS_NO_CREDITS");
-    expect(err.extra).toEqual({ owed: price(size, cams), balance: RATE.pro });
+    expect(err.extra).toEqual({ owed: gcPrice(size, cams), balance: RATE.pro });
     expect(await orgLedgerCount(r.orgId), "no consume, and the month's grant rolled back with it").toBe(0);
     expect((await packageRow(r.packageId)).paid_at, "the row stays unpaid").toBeNull();
   });
@@ -848,6 +851,8 @@ describe.skipIf(!HAS_DB)("payOnlinePackage: who may pay, where, and when", () =>
 
   it("pay is refused on a billing-frozen competition; move down still works", async () => {
     const r = await rig({ plan: "community", size: 32, pack: 10, monthly: 0 });
+    // Community's own limit (16) refuses the sizes this case buys: the plan's places limit is not what it is about, the active-competition freeze is.
+    await liftEntrantLimit(r.orgId);
     await confirm(r, 32);
     const limit = await getLimit(r.orgId, "competitions.max_active");
     expect(limit, "premise: community has an active-competition limit").not.toBeNull();
@@ -1310,7 +1315,7 @@ describe.skipIf(!HAS_DB)("payOnlinePackage: the books guards", () => {
             return Reflect.apply(target, self, args);
           },
         });
-        return payOnlinePackageInTx(seam, { orgId: r.orgId, divisionId: r.divisionId, userId: r.userId, size: 64, expectedOwed: 2 }, facts, { rate: RATE.pro });
+        return payOnlinePackageInTx(seam, { orgId: r.orgId, divisionId: r.divisionId, userId: r.userId, size: 64, expectedOwed: 2 }, facts, { rate: RATE.pro, creditsPer16: OLD_RATE });
       }));
       expect(injected, `${label}: the writer ran once, before the door's own write`).toBe(1);
       expect(err.status, label).toBe(500);
@@ -1328,7 +1333,7 @@ describe.skipIf(!HAS_DB)("payOnlinePackage: the books guards", () => {
     const err = await refusal(inTx(async (tx) => {
       await tx`select pg_advisory_xact_lock(hashtext(${"division:" + r.divisionId}))`;
       const facts = await readPackageFacts(tx, r.divisionId, null);
-      return payOnlinePackageInTx(tx, { orgId: r.orgId, divisionId: r.divisionId, userId: null, size: 32, expectedOwed: 2 }, facts, { rate: RATE.pro });
+      return payOnlinePackageInTx(tx, { orgId: r.orgId, divisionId: r.divisionId, userId: null, size: 32, expectedOwed: 2 }, facts, { rate: RATE.pro, creditsPer16: OLD_RATE });
     }));
     expect(err.status).toBe(500);
     expect(err.code).toBe("online_package_payer_missing");

@@ -4,23 +4,32 @@
 // `node --experimental-strip-types`): relative imports carry an explicit `.ts`, types come in through `import type`.
 import { z } from "zod";
 // The size ladder. The leaf is import-free, so the standalone generator loads it like the other modules' lib imports.
-import { ONLINE_SIZES, packagePrice } from "../../../lib/online-chess-package.ts";
+import { ONLINE_CREDITS_PER_16_MAX, ONLINE_SIZES, ONLINE_SIZES_STORED, packagePrice } from "../../../lib/online-chess-package.ts";
 import { CAMERA_POLICIES } from "../../../lib/camera-policy.ts";
 import { Uuid } from "./common.ts";
 
-/** A size on the ladder (16, 32, 64, 128, 256): the entrant limit an Online Chess package buys. Anything else is a 400. */
+/** A size on sale (16, 32, 64, 128): the entrant limit a division SAVE chooses for a package. Anything else is a 400, 256 included: it came
+ *  off sale (owner, 2026-12-13). */
 export const OnlineSizeS = z.literal(ONLINE_SIZES);
+/** A size a package ROW may hold: the four on sale and 256, which a package bought while it was on sale keeps. The answers carry it, and the
+ *  quote and pay inputs take it: a package paid at 256 must reach its own size (to add the Fair-play camera, say). BUYING a new 256 is not
+ *  a 400 here but the quote's `not_on_sale` refusal, which writes and debits nothing (owner ruling, 2026-12-13, D4 fix round 1). */
+export const OnlineStoredSizeS = z.literal(ONLINE_SIZES_STORED);
 
-/** The most a payment can charge or return, from the leaf's price table: the dearest package (the largest size, with cameras).
- *  A charge is at most a whole price, and a return at most the value a package holds, which is always a price (§7.1), so
- *  |owed| never exceeds it. */
-export const ONLINE_MAX_OWED = Math.max(...ONLINE_SIZES.flatMap((s) => [packagePrice(s, false), packagePrice(s, true)]));
+/** The most a payment can charge or return, from the leaf's price arithmetic: the dearest package a row can hold (the largest size, with
+ *  cameras) at the highest rate the catalogue is read at. A charge is at most a whole price, and a return at most the value a package holds,
+ *  which is always a price (§7.1), so |owed| never exceeds it. */
+export const ONLINE_MAX_OWED = Math.max(
+  ...ONLINE_SIZES_STORED.flatMap((s) => [packagePrice(s, false, ONLINE_CREDITS_PER_16_MAX), packagePrice(s, true, ONLINE_CREDITS_PER_16_MAX)]),
+);
+/** The catalogue's credits per 16 players the published examples are priced at (the ruling of 2026-12-13); an illustration, never read by the server. */
+const EXAMPLE_RATE = 2;
 
 /** GET /divisions/{id}/online-package: the size asked about, and the organiser's Fair-play camera answer (`cameras`, Task 15): the
  *  receipt's Yes or No, priced as given (paying writes it to the division's camera policy). Absent: the division's camera SETTING as
  *  it stands, never a camera price the package holds (Task 15 fix I2). Query values are strings: `size` is coerced to the ladder, `cameras` is `true` or `false` (absent stays absent). */
 export const OnlinePackageQuoteQuery = z.object({
-  size: z.coerce.number().pipe(OnlineSizeS),
+  size: z.coerce.number().pipe(OnlineStoredSizeS),
   cameras: z.enum(["true", "false"]).optional().transform((v) => (v === undefined ? undefined : v === "true")),
 });
 export type OnlinePackageQuoteQuery = z.infer<typeof OnlinePackageQuoteQuery>;
@@ -33,12 +42,12 @@ export type OnlinePackageQuoteQuery = z.infer<typeof OnlinePackageQuoteQuery>;
  *  beside a positive total, a body no receipt shows): a payment (16 with cameras), and a move down (32 with cameras paid,
  *  moved to 16 with cameras: the difference comes back, nothing forfeited). The first is the one the document shows. */
 export const ONLINE_PAY_EXAMPLES = [
-  { size: 16, expectedOwed: packagePrice(16, true), cameras: true },
-  { size: 16, expectedOwed: packagePrice(16, true) - packagePrice(32, true), cameras: true, expectedForfeited: 0 },
+  { size: 16, expectedOwed: packagePrice(16, true, EXAMPLE_RATE), cameras: true },
+  { size: 16, expectedOwed: packagePrice(16, true, EXAMPLE_RATE) - packagePrice(32, true, EXAMPLE_RATE), cameras: true, expectedForfeited: 0 },
 ] as const;
 export const OnlinePackagePayInput = z
   .object({
-    size: OnlineSizeS,
+    size: OnlineStoredSizeS,
     expectedOwed: z.number().int().min(-ONLINE_MAX_OWED).max(ONLINE_MAX_OWED),
     cameras: z.boolean().optional(),
     /** A forfeit is included credits a package held, so never more than its price: bounded by the dearest one, as `owed` is. Sent
@@ -58,9 +67,11 @@ const ReturnPlanS = z.object({
 /** What a size costs and what is owed or returned, refused or not — one answer for the price line, the pay line and the
  *  receipt (server/usecases/online-package/quote.ts `PackageQuote`). */
 export const OnlinePackageQuote = z.object({
-  size: OnlineSizeS,
+  size: OnlineStoredSizeS,
   cameras: z.boolean(),
   price: z.number().int(),
+  /** The credits per 16 players `price` is at: the package's own when it is the size and camera answer it holds, else the catalogue's. */
+  creditsPer16: z.number().int().min(1).max(ONLINE_CREDITS_PER_16_MAX),
   owed: z.number().int(),
   take: BucketSplitS.nullable(),
   shortBy: z.number().int().nullable(),
@@ -69,7 +80,7 @@ export const OnlinePackageQuote = z.object({
   balance: z.number().int(),
   held: z.number().int(),
   rounds: z.number().int(),
-  refusal: z.enum(["below_held", "plan", "rounds", "rounds_above_max", "frozen"]).nullable(),
+  refusal: z.enum(["below_held", "plan", "rounds", "rounds_above_max", "frozen", "not_on_sale"]).nullable(),
   covers: z.boolean(),
 });
 
@@ -79,11 +90,13 @@ export const OnlinePackageRow = z.object({
   orgId: Uuid,
   divisionId: Uuid.nullable(),
   divisionName: z.string(),
-  size: OnlineSizeS,
+  size: OnlineStoredSizeS,
   camerasPaid: z.boolean().nullable(),
   creditsPaid: z.number().int(),
   creditsRefunded: z.number().int(),
   creditsForfeited: z.number().int(),
+  /** The credits per 16 players the package was priced at; a package keeps it until a paid change re-prices it. */
+  creditsPer16: z.number().int().min(1).max(ONLINE_CREDITS_PER_16_MAX),
   paidAt: z.string().nullable(),
   paidBy: Uuid.nullable(),
   frozenAt: z.string().nullable(),

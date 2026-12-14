@@ -18,6 +18,7 @@ import { assertUuid, type AuthCtx } from "@/server/api-v1/auth";
 import { log } from "@/server/logger";
 import { captureError } from "@/lib/sentry";
 import type { MatchDayCourtStream } from "@/lib/match-day/types";
+import type { StreamTargetKind } from "@/server/api-v1/schemas/streaming";
 import { courtMinAppVersion } from "@/server/relay/config";
 import { AUTO_START_REFUSALS, type AutoServedRefusal } from "@/server/relay/domain/auto-stream";
 import { courtFocus, courtPhoneStatus, courtTailEndsAt } from "@/server/relay/domain/court-stream";
@@ -32,6 +33,7 @@ import { seaznUnavailable } from "./stream-sessions/refusals";
 import { seaznClosed } from "./stream-targets";
 import { courtFactsOf, type CourtLinkRef } from "./court-stream-codes";
 import { frozenCompetitionIds } from "./entitlement-freeze";
+import { courtsAtOnceHeld } from "./stream-sessions/courts";
 import { hasValidKek } from "@/server/relay/crypto";
 import { insertCourtStreamCode, openStreamCodeTok, wipeStreamCodeTok } from "@/server/relay/secret-columns";
 import { resolveCandidateCourts } from "./court-candidates";
@@ -271,15 +273,15 @@ export async function withdrawCourtStream(auth: AuthCtx, linkId: string): Promis
  *  with no court. The one answer to "is this court streaming right now?", for the switch and the mint guards. */
 export async function liveCourtLinkFor(
   exec: Tx | typeof sql, a: { orgId: string; courtId: string | null; now: Date },
-): Promise<{ id: string; courtName: string; targetLabel: string } | null> {
+): Promise<{ id: string; courtName: string; targetLabel: string; targetKind: StreamTargetKind } | null> {
   if (a.courtId === null) return null;
-  const [row] = await exec<{ id: string; court_name: string; target_label: string }[]>`
-    select l.id, c.name as court_name, t.label as target_label
+  const [row] = await exec<{ id: string; court_name: string; target_label: string; target_kind: StreamTargetKind }[]>`
+    select l.id, c.name as court_name, t.label as target_label, t.kind as target_kind
       from court_stream_links l join courts c on c.id = l.court_id join org_stream_targets t on t.id = l.target_id
      where l.org_id = ${a.orgId} and l.court_id = ${a.courtId} and l.withdrawn_at is null
        and l.opens_at <= ${a.now} and ${a.now} < l.expires_at
      limit 1`;
-  return row ? { id: row.id, courtName: row.court_name, targetLabel: row.target_label } : null;
+  return row ? { id: row.id, courtName: row.court_name, targetLabel: row.target_label, targetKind: row.target_kind } : null;
 }
 
 /**
@@ -388,13 +390,20 @@ type RefusalRow = {
   auto_start_attempted_at: Date | null; settled: boolean;
 };
 
+/** A court's served refusal: its word, and with `courts_at_once` the organisation's limit, read now (D2 fix 1, I1). */
+type ServedRefusal = { refusal: AutoServedRefusal; courtsLimit?: number };
+
 /** The ONE rule for a court's refusal word, shared by the desk (`courtStreamsForDay`) and the court phone
  *  (`courtRefusalOf`) so they never disagree: per wanted court, the newest stored refusal among its unsettled matches (a success
- *  or a Go live clears it); `competition_frozen` for a stored `not_entitled` while the competition is frozen. */
+ *  or a Go live clears it); `competition_frozen` for a stored `not_entitled` while the competition is frozen.
+ *  D2 fix 1 (I1): with `linkOf` (the court's live link, which the start moving the court on leaves out of its count), a stored
+ *  `unavailable` is served as `courts_at_once` while the organisation's courts are all streaming (`courtsAtOnceHeld`). The court
+ *  phone passes none: its wire keeps `unavailable` for old builds, so it asks nothing it would not send. */
 async function servedRefusals(
   orgId: string, rows: readonly RefusalRow[], wanted: (courtId: string) => boolean,
   startOf: (courtId: string) => Promise<string | null>,
-): Promise<Map<string, AutoServedRefusal>> {
+  linkOf: ((courtId: string) => string | null) | null,
+): Promise<Map<string, ServedRefusal>> {
   const newest = new Map<string, RefusalRow>();
   for (const r of rows) {
     if (r.court_id === null || r.settled || !isRefusal(r.auto_start_refusal) || !wanted(r.court_id)) continue;
@@ -403,19 +412,24 @@ async function servedRefusals(
   }
   // M1: only the match the court would start now is refused; a word stored against a match the court has moved on from is stale.
   for (const [courtId, r] of [...newest]) if ((await startOf(courtId)) !== r.id) newest.delete(courtId);
-  const out = new Map<string, AutoServedRefusal>();
+  const out = new Map<string, ServedRefusal>();
   if (newest.size === 0) return out;
-  // Asked only when it could change the answer, outside any transaction (`frozenCompetitionIds`).
+  // Asked only when it could change the answer, outside any transaction (`frozenCompetitionIds`, `courtsAtOnceHeld`).
   const frozen = [...newest.values()].some((r) => r.auto_start_refusal === "not_entitled") ? await frozenCompetitionIds(orgId) : new Set<string>();
   for (const [courtId, r] of newest) {
     const refusal = r.auto_start_refusal as StoredRefusal;
-    out.set(courtId, refusal === "not_entitled" && frozen.has(r.competition_id) ? "competition_frozen" : refusal);
+    if (refusal === "not_entitled" && frozen.has(r.competition_id)) { out.set(courtId, { refusal: "competition_frozen" }); continue; }
+    const held = refusal === "unavailable" && linkOf !== null ? await courtsAtOnceHeld(orgId, r.competition_id, linkOf(courtId)) : null;
+    out.set(courtId, held === null ? { refusal } : { refusal: "courts_at_once", courtsLimit: held });
   }
   return out;
 }
 
-/** E2: the refusal word the court phone is told (and the Match Day card shows) for a court, from the court's own matches; null when none. */
-export async function courtRefusalOf(orgId: string, courtId: string, fixtureIds: readonly string[], startFixtureId: string | null): Promise<AutoServedRefusal | null> {
+/** E2: the refusal word the court phone is told for a court, from the court's own matches; null when none. Its wire's closed list
+ *  (CAPTURE_AUTO_REFUSALS) has no `courts_at_once`: the Match Day card reads `courtStreamsForDay`, which says the limit. */
+export async function courtRefusalOf(
+  orgId: string, courtId: string, fixtureIds: readonly string[], startFixtureId: string | null,
+): Promise<Exclude<AutoServedRefusal, "courts_at_once"> | null> {
   if (fixtureIds.length === 0) return null;
   const rows = await sql<RefusalRow[]>`
     select f.id, f.court_id, d.competition_id, st.auto_start_refusal, st.auto_start_attempted_at,
@@ -425,7 +439,10 @@ export async function courtRefusalOf(orgId: string, courtId: string, fixtureIds:
       join divisions d on d.id = f.division_id
       left join fixture_stream_settings st on st.fixture_id = f.id
      where f.id in ${sql([...fixtureIds])} and d.org_id = ${orgId}`;
-  return (await servedRefusals(orgId, rows, (c) => c === courtId, async () => startFixtureId)).get(courtId) ?? null;
+  const served = (await servedRefusals(orgId, rows, (c) => c === courtId, async () => startFixtureId, null)).get(courtId);
+  // The capture wire's list (CAPTURE_AUTO_REFUSALS) has no `courts_at_once`, and old phone builds parse it closed: with no `linkOf`
+  // the rule never serves it, and were it ever asked to, the phone would still be told the stored word.
+  return served === undefined ? null : served.refusal === "courts_at_once" ? "unavailable" : served.refusal;
 }
 
 /**
@@ -513,7 +530,11 @@ export async function courtStreamsForDay(
   const served = await servedRefusals(orgId, rows, (courtId) => links.has(courtId), async (courtId) => {
     const l = linkRefs.get(courtId);
     return l === undefined ? null : courtFocus(await courtFactsOf(sql, l, now)).start;
-  });
-  for (const [courtId, refusal] of served) links.get(courtId)!.refusal = refusal;
+  }, (courtId) => linkRefs.get(courtId)?.id ?? null);
+  for (const [courtId, { refusal, courtsLimit }] of served) {
+    const link = links.get(courtId)!;
+    link.refusal = refusal;
+    if (courtsLimit !== undefined) link.courts_limit = courtsLimit;
+  }
   return { links, switches };
 }

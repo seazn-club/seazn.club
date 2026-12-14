@@ -129,23 +129,28 @@ import { backendPid, pollWaitersBehind } from "./_lock-waiters";
 import {
   paySeededPackage,
   seedOnlineChessRound,
-  seedOnlineSwiss,
+  seedOnlineSwiss as seedOnlineSwissAtCatalogue,
   linkWithoutPlayConsent,
   seedOwner,
   seedPlayer,
 } from "../../__tests__/_external-play-seed";
+import { OLD_RATE, pinCatalogueRate } from "../../__tests__/_catalogue-rate";
 import { addMany, fillEntrants, sizeRig } from "../../__tests__/_online-size-rig";
-import { expectLeafPrices, freezeGrandfathered, gcPrice, liveOf, packageLedger, spendTheMonth } from "../../online-package/__tests__/_oc-rig";
+import { expectLeafPrices, freezeGrandfathered, gcPriceOld as gcPrice, liftEntrantLimit, liveOf, packageLedger, spendTheMonth } from "../../online-package/__tests__/_oc-rig";
 
 const HAS_DB = !!process.env.DATABASE_URL;
+/** This suite types its figures at the table of a package bought before the rate was stored (16 -> 1, 32 -> 2 ...): its orgs are pinned
+ *  to that rate, and the catalogue's own rate of 2 is `online-package/__tests__/rate.test.ts`'s. */
+const seedOnlineSwiss = (opts: Parameters<typeof seedOnlineSwissAtCatalogue>[0]) => seedOnlineSwissAtCatalogue({ ...opts, catalogueRate: OLD_RATE });
 afterAll(async () => {
   if (HAS_DB) await sql.end({ timeout: 2 }).catch(() => undefined);
 });
 
 /** P1: the Swiss rounds each size includes, typed from the spec (log2(size) + 2). */
 const INCLUDED: Record<OnlineSize, number> = { 16: 6, 32: 7, 64: 8, 128: 9, 256: 10 };
-/** The largest size on the ladder, from the spec's decision 5 table (the online cap). */
-const LARGEST = 256;
+/** The largest size ON SALE, from the spec's decision 5 table: 256 came off sale on 2026-12-13, so a package of that size is a row bought before. */
+const LARGEST = 128;
+const STORED_LARGEST = 256;
 
 async function refusal(p: Promise<unknown>): Promise<HttpError> {
   try {
@@ -189,6 +194,7 @@ const staggeredOf = async (stageId: string): Promise<boolean[]> =>
 /** An online division whose first stage is a KNOCKOUT of `players` linked players, Generated and Started, its package UNPAID. */
 async function seedOnlineKnockout(players: number) {
   const owner = await seedOwner();
+  await pinCatalogueRate(owner.orgId, OLD_RATE);
   const competition = await createCompetition(owner, {
     name: "T9 KO", visibility: "public", branding: {}, starts_on: "2030-10-01", ends_on: "2030-10-02",
   });
@@ -899,19 +905,39 @@ describe.skipIf(!HAS_DB)("Open round: the payment door (Online Chess credits §7
     );
   }, 120_000);
 
-  it("held above 256 (a backfilled 256 that is full): the refusal says so plainly, and offers no size", async () => {
+  it("held above the largest size on sale (an unpaid stored 256 that is full): the refusal says so plainly, and offers no size", async () => {
     const s = await seedOnlineChessRound({ fixtures: 1, onlinePackage: "unpaid" });
-    // The backfill's shape (V560): a division already over the online cap was given 256 and reads as full.
-    await sql`update division_online_packages set size = ${LARGEST} where division_id = ${s.divisionId} and refunded_at is null`;
-    expect(Math.max(...ONLINE_SIZES), "premise: 256 is the largest size").toBe(LARGEST);
-    const held = LARGEST + 44;
+    // The backfill's shape (V560): a division already over the online cap was given 256 and reads as full. 256 is off sale now, so what
+    // this unpaid row can be moved to is bounded by 128, the largest size sold.
+    await sql`update division_online_packages set size = ${STORED_LARGEST} where division_id = ${s.divisionId} and refunded_at is null`;
+    expect(Math.max(...ONLINE_SIZES), "premise: 128 is the largest size on sale").toBe(LARGEST);
+    const held = STORED_LARGEST + 44;
     await fillEntrants(s.divisionId, held - 2);
     const e = await refusal(openRound({ stageId: s.stageId, roundNo: 1, actorUserId: s.ownerUserId }));
-    expect([e.status, e.code, quoteIn(e).held, quoteIn(e).refusal]).toEqual([402, "ONLINE_CHESS_UNPAID", held, "below_held"]);
+    expect([e.status, e.code, quoteIn(e).held, quoteIn(e).refusal]).toEqual([402, "ONLINE_CHESS_UNPAID", held, "not_on_sale"]);
     expect(nextIn(e), "no size holds 300").toBeNull();
     expect(e.message, "it names the places, the largest size and how many must go").toBe(
       `${held} places are held, more than Online Chess holds in one division (${LARGEST}): ${held - LARGEST} must leave before the first round can open`,
     );
+  }, 120_000);
+
+  it("a PAID stored 256 holding more than 128 places whose only gap is a camera: the refusal asks for the camera, never says 'more than Online Chess holds'", async () => {
+    const s = await seedOnlineSwiss({ players: 4, onlinePackage: "unpaid" });
+    await liftEntrantLimit(s.orgId); // Pro's own limit (64) is below the 128 bought and the places held: the plan is not what this case is about
+    await payOnlinePackage(s.owner, s.divisionId, await confirmFor(s.owner, s.divisionId, 128));
+    // A package bought while 256 was on sale, at the value 256 cost: the row is rewritten to it (the table's CHECK still allows 256).
+    await sql`
+      update division_online_packages set size = ${STORED_LARGEST}, credits_paid = ${gcPrice(STORED_LARGEST)}
+       where division_id = ${s.divisionId} and refunded_at is null`;
+    const held = LARGEST + 72;
+    await fillEntrants(s.divisionId, held - 4);
+    await sql`update stages set camera_policy = 'required' where id = ${s.stageId}`;
+    const e = await refusal(openRound({ stageId: s.stageId, roundNo: 1, actorUserId: s.ownerUserId }));
+    const q = quoteIn(e);
+    expect([e.status, e.code, q.size, q.held, q.refusal, q.covers], "the 256 it holds does hold 200 places; only the camera is missing").toEqual([402, "ONLINE_CHESS_UNPAID", 256, held, null, false]);
+    expect(q.owed, "the camera difference at 256").toBe(gcPrice(STORED_LARGEST, true) - gcPrice(STORED_LARGEST));
+    expect(e.message).toBe(`The Online Chess package paid for this division (size 256) no longer covers it: ${q.owed} more credits are needed`);
+    expect(await stampsOf(s.stageId)).toBe(0);
   }, 120_000);
 
   it("an online division with no live package (it cannot happen after the migration) is a named 500 and opens nothing", async () => {

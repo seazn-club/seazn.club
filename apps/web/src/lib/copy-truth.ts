@@ -3965,6 +3965,9 @@ export interface PlanCapAxis {
   noun: RegExp;
 }
 
+/** What must follow "teams or players" for it to be the places-per-division name and not a count of teams (see `PLAN_CAP_AXES`). */
+export const PLACES_NAME_SCOPE = String.raw`(?=\s+(?:per\s+division|each|in\s+(?:one|a|each|every)\s+division)\b|\s*·)`;
+
 /**
  * The org-scale axes a help article quotes per plan.
  *
@@ -3974,6 +3977,13 @@ export interface PlanCapAxis {
  * anticipated — it was two of the three faults the first sweep of this tree
  * reported, and both were the rule mis-reading correct prose.
  *
+ * It is also NEGATIVE-LOOKAHEAD'd against "teams or players", the visible name of the places-per-division limit since the owner's decision of
+ * 2026-12-13 ("128 teams or players per division" is an entrants claim, not a claim about the number of teams a plan may keep) - but ONLY
+ * where the phrase is scoped to a division, the three shapes the pages and dictionaries write it in (`PLACES_NAME_SCOPE`): "... per
+ * division", "... each", "... in one division", and the builder card's "... · Pro: up to". The bare phrase stays a teams claim: "Pro
+ * holds 40 teams or players across the organisation" says something about `teams.max`, and the first version of this rule (every "teams or
+ * players" exempt) would have let it through unread (D8 fix 1, review M4).
+ *
  * `entrants.per_division.max` and `divisions.per_competition.max` are NOT here.
  * They are already guarded, by name and by cell, in the Event Pass block of
  * `help-copy-truth.test.ts`; a second rule over the same claim would make each
@@ -3982,7 +3992,7 @@ export interface PlanCapAxis {
  */
 export const PLAN_CAP_AXES: readonly PlanCapAxis[] = [
   { feature: "clubs.max", column: /^clubs$/i, noun: /\bclubs?\b/i },
-  { feature: "teams.max", column: /^teams$/i, noun: /\bteams?(?!\s+members?\b)\b/i },
+  { feature: "teams.max", column: /^teams$/i, noun: new RegExp(`\\bteams?(?!\\s+members?\\b)(?!\\s+or\\s+players?${PLACES_NAME_SCOPE})\\b`, "i") },
   { feature: "teams.squad_max", column: /^squad(\s+size)?$/i, noun: /\bsquads?\b/i },
   { feature: "members.max", column: /^(team\s+)?(members|seats)$/i, noun: /\b(members?|seats?)\b/i },
 ];

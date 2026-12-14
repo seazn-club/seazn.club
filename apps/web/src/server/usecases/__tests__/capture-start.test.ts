@@ -106,6 +106,9 @@ describe("phoneStartRefusal — §6.7.2's table, every internal refusal (pure)",
     ["target_in_use", new HttpError(409, "x", "target_in_use", { holder: null }), { status: 409, code: "no_destination" }],
     ["storage_exhausted", new HttpError(503, "x", "storage_exhausted", { headroomMinutes: 0 }), { status: 503, code: "unavailable" }],
     ["ingest_unavailable / relay disabled", new HttpError(503, "x", "ingest_unavailable"), { status: 503, code: "unavailable" }],
+    // PR 4 D2: the organisation streams as many courts as its plan allows. The phone has no word of its own for it (its copy is the
+    // capture app's); a court ending frees one, so it is the retryable "try again", never a destination to fix.
+    ["courts_at_once", new HttpError(402, "x", "courts_at_once", { limit: 1 }), { status: 503, code: "unavailable" }],
     ["DestinationNotAllowedError", new DestinationNotAllowedError("host"), { status: 409, code: "no_destination" }],
     ["unreadable key (replace)", new TargetUnreadableError("replace_key"), { status: 409, code: "no_destination" }],
     ["unreadable key (remove)", new TargetUnreadableError("remove"), { status: 409, code: "no_destination" }],

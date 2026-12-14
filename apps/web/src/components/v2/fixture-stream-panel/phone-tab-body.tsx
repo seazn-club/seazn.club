@@ -18,6 +18,8 @@ import { OpenInAppHint, OpenInAppRow } from "../open-in-app";
 import type { Currency } from "@/lib/currency";
 import { chainFor, phoneDot } from "@/lib/stream-chain";
 import { effectiveStreamMode, SCORE_CHOICE_OFFERED, STAGE_A_START_MODE } from "@/lib/stream-settings";
+import { COST_LINE_KEY, costOf as costCell, creditsToSpend } from "@/lib/stream-cost-line";
+import type { StreamCostTable } from "@/server/relay/domain/stream-cost";
 import { seaznQrModules } from "@/lib/seazn-qr";
 import { clientOrigin, streamAppLink } from "@/lib/open-in-app";
 import { streamHintKey, streamHintNeeds } from "@/lib/open-in-app-hint";
@@ -157,6 +159,10 @@ export interface PhoneTabBodyProps {
   onTileIntent: () => void;
   /** R2006 (Option C): the score — its availability, the stored mode, Ready's score card. */
   score: PhoneScore;
+  /** PR 4 D3: what a stream to each kind of destination costs, from the server's one table (`streamCostsFor`) — null when none was read
+   *  (the relay is off, or a mount not given one). The body reads a cell and words it; it never decides a cost. Null is "unknown", which
+   *  is a paid stream: the gate below stays as it was. */
+  costs: StreamCostTable | null;
 }
 
 const CHIP = "rounded-md bg-slate-100 px-2 py-1 text-[11px] text-slate-700";
@@ -201,19 +207,31 @@ export function PhoneTabBody(p: PhoneTabBodyProps) {
   // drawing the score into it. The stored choice is read only where `SCORE_CHOICE_OFFERED` brings the choice back.
   const scoreMode = SCORE_CHOICE_OFFERED ? effectiveStreamMode(p.score.stored, p.score.available) : STAGE_A_START_MODE;
   const matchOver = state === "idle" && ready === "code_ended";
-  const forced = state === "idle" && p.balance < 1 && !p.restart?.free && !matchOver;
+  const targetList = p.targets.status === "ok" ? p.targets.list : [];
+  const selected = targetList.find((t) => t.id === p.selectedTargetId);
+  // PR 4 D3: what Go live would spend, read from the server's table for the destination it will stream to. A court-streamed match goes to
+  // its court link's channel, whose platform the read model names (`court.targetKind`), so that cell is read; otherwise it is the
+  // destination CHOSEN here, which until the organiser picks is the server's own default (`selectedTargetId` follows it). Nothing
+  // chosen, a list not yet loaded, or no table: unknown, so a credit.
+  const chosenKind = court ? court.targetKind : selected?.kind;
+  const chosenCost = chosenKind === undefined ? null : costCell(p.costs, scoreMode, chosenKind);
+  // The gate: balance 0 forces the buy card only when the chosen destination would COST a credit. An own channel on an Event Pass
+  // costs none, so Go live stays reachable (a passed competition at balance 0 was walled behind "Buy credits" before).
+  const forced = state === "idle" && p.balance < 1 && !p.restart?.free && !matchOver && creditsToSpend(chosenCost) > 0;
   const buyCard = !p.planGate && (forced || p.showBuy);
   // B3: an idle org with no credits sees the heading and the credits card ONLY — a "Ready" pill and a three-step
   // stepper promise a stream it cannot start.
   const creditsOnly = forced && !p.planGate;
+  // PR 4 D3: forced by a paid destination while another listed destination is free (an own channel on a live pass): the way to it
+  // stays on screen above the credit tiles, or the free own channel would be unreachable from here. Not for a court-streamed match
+  // (no pick is offered there) and not when nothing listed is free (no pass, no table, the list loading or empty).
+  const freeWayOut = creditsOnly && !court && targetList.some((t) => creditsToSpend(costCell(p.costs, scoreMode, t.kind)) === 0);
   // Task 14b (R4): the chip stays the TOTAL; the split is its footnote, and only when there is something to SPLIT — both
   // buckets held (review M2, controller ruling). One bucket alone is the chip's own number said twice.
   const split = shownSplit(p.split, p.balance);
   // m12: §8a's ending row — "every control disabled" while the last seconds flush.
   const frozen = state === "ending";
   const stopFailure = p.stopFailed ? stopError(msg, state) : null;
-  const targetList = p.targets.status === "ok" ? p.targets.list : [];
-  const selected = targetList.find((t) => t.id === p.selectedTargetId);
   // A target_in_use refusal whose holder still has a page to open (T8): the Open Match link.
   const inUseHolder = p.createError?.code === "target_in_use" ? p.createError.holder : null;
   // §3.2: the Signal path is drawn to the session's destination, or — with none — to the picked one. Neither (credits
@@ -272,7 +290,16 @@ export function PhoneTabBody(p: PhoneTabBodyProps) {
   // §6.12 (rev 2): inside the reuse window the restart line above Go live says it — "1 credit" is said once.
   const usesShown = state === "idle" && !buyCard && p.restart === null;
   const creditParts: ReactNode[] = [];
-  if (usesShown) creditParts.push(<span key="uses">{msg("stream.credits.uses")}</span>);
+  // PR 4 D3: the first part is the CHOSEN destination's cost — "Free with your Event Pass" for an own channel on a pass, else the one
+  // credit it always was. Words by the server's reason (`COST_LINE_KEY`); unknown reads as the credit.
+  const costNote = chosenCost ?? ({ credits: 1, reason: "per_match" } as const);
+  if (usesShown) {
+    creditParts.push(
+      <span key="uses" data-testid="stream-cost-line" data-credits={costNote.credits} className={costNote.credits === 0 ? "text-emerald-800" : undefined}>
+        {msg(COST_LINE_KEY[costNote.reason])}
+      </span>,
+    );
+  }
   if (p.balance >= 1) creditParts.push(balancePart(msg, p.balance, split));
   if (p.balance >= 1 && !p.planGate && streamPacksOnSale().length > 0) creditParts.push(buyMorePart(msg, { expanded: p.showBuy, disabled: frozen || p.seatPaused === true, paused: p.seatPaused, onClick: p.onShowBuy }));
   const creditsLine =
@@ -615,7 +642,7 @@ export function PhoneTabBody(p: PhoneTabBodyProps) {
           </p>
         )}
         <p data-testid="stream-create-error" className="mt-1">
-          {createErrorText(p.createError, msg)}
+          {createErrorText(p.createError, msg, msgPlural)}
         </p>
         <p data-testid="stream-youtube-refusal-note" className="mt-1">
           {msg("stream.youtube.refused.nothing")}
@@ -768,6 +795,7 @@ export function PhoneTabBody(p: PhoneTabBodyProps) {
                   invalid={inUseBox || ytRefusalBox}
                   describedBy={inUseBox ? inUseId : ytRefusalBox ? refusalId : undefined}
                   openSignal={p.pickerOpenSignal}
+                  costOf={(t) => costCell(p.costs, scoreMode, t.kind)}
                 />
               </div>
             ) : null}
@@ -781,7 +809,7 @@ export function PhoneTabBody(p: PhoneTabBodyProps) {
               <div id={inUseId} role="alert" className="mt-2 flex gap-2 rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-800">
                 <CircleAlert aria-hidden className="h-5 w-5 shrink-0" strokeWidth={1.8} />
                 <p className="min-w-0">
-                  <span data-testid="stream-create-error">{createErrorText(p.createError, msg)}</span>
+                  <span data-testid="stream-create-error">{createErrorText(p.createError, msg, msgPlural)}</span>
                   {inUseHolder?.href && inUseHolder.matchNo !== null && (
                     <>
                       {" "}
@@ -1106,7 +1134,7 @@ export function PhoneTabBody(p: PhoneTabBodyProps) {
       {/* A refused create — in whatever state the refusal left the tab. An in-use refusal at Ready is under the picker. */}
       {p.createError && !inUseBox && !ytRefusalBox && (
         <p data-testid="stream-create-error" role="alert" className="mt-3 text-xs text-red-700">
-          {createErrorText(p.createError, msg)}
+          {createErrorText(p.createError, msg, msgPlural)}
         </p>
       )}
       {/* T8: the holding match's page, when it still has one — a deleted fixture has neither a number nor a page. */}
@@ -1119,6 +1147,30 @@ export function PhoneTabBody(p: PhoneTabBodyProps) {
       {/* Spec §3.1: the credits are one line. At Ready it sits under Go live (above); in a session it closes the tab, where
           Buy more stays a mid-match top-up. */}
       {!(state === "idle" && !buyCard) && creditsLine}
+      {freeWayOut && (
+        // PR 4 D3: balance 0, a paid destination chosen, a free one listed: the picker above the credit tiles. Picking the free one lifts
+        // the gate (Ready is drawn); each row says what it costs, so the choice is plain.
+        <div data-testid="stream-forced-choice" className="mt-4 min-w-0">
+          <label htmlFor={pickerId} className="text-sm font-medium text-slate-800">
+            {msg("stream.dest.label")}
+          </label>
+          <div className="mt-1 min-w-0">
+            <FixtureDestinationPicker
+              id={pickerId}
+              targets={targetList}
+              selectedId={p.selectedTargetId}
+              onSelect={p.onSelectTarget}
+              openSignal={p.pickerOpenSignal}
+              costOf={(t) => costCell(p.costs, scoreMode, t.kind)}
+            />
+          </div>
+          {p.pickFailed && (
+            <p data-testid="stream-pick-error" role="alert" className="mt-1 text-sm text-red-700">
+              {msg("stream.dest.pickFailed")}
+            </p>
+          )}
+        </div>
+      )}
       {buyCard &&
         creditsCard(msg, locale, {
           currency: p.currency,

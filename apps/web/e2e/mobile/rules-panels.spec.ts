@@ -25,6 +25,8 @@ import { dismissCookieBanner } from "../scorepad-a11y-kit";
 import { openPanels, saveFormat } from "../helpers/rules-strip";
 import { withDb } from "../rs007-money-kit";
 import { payThroughPayDoor } from "../match-room-kit";
+import { onlinePrice } from "../online-chess-rate";
+import { ONLINE_SIZES } from "../../src/lib/online-chess-package";
 import { openConsolePanel } from "../helpers/console-panels";
 import { assertTapFloor } from "./_shared";
 
@@ -438,7 +440,8 @@ test("Division rules strip field layout at every width: labels above their contr
 // rules strip's Match rules panel carries a "Players, up to" select and the price line under it; on a division holding a league the
 // Lichess option is greyed with the reason. Every width owes: the select holds the 44px floor, nothing clips or scrolls, the price line
 // and its Buy more link are on screen, a pick saves and survives a reload, and the refusal reads as a note, not a dead control.
-// Prices and rounds are the spec's table (Global Constraints), typed here: 16/32/64/128/256 players include 6/7/8/9/10 rounds, 1/2/4/8/16 credits.
+// Rounds are the spec's table (Global Constraints), typed here: 16/32/64/128 players include 6/7/8/9 rounds (256 came off sale). Prices are the leaf's at the
+// catalogue's rate (`online-chess-rate.ts`: 2 credits per 16 players, a package bought today), never typed into the assertion.
 test("Online Chess size select and format refusal in the Division rules strip at every width: 44px floor, the price follows the pick and is saved, the league division's Lichess option is greyed with its reason, no scroll", async ({
   page,
   request,
@@ -474,7 +477,8 @@ test("Online Chess size select and format refusal in the Division rules strip at
   await assertTapFloor(select, "the size select");
   await expect(select).toHaveValue("32");
   const options = select.locator("option");
-  expect(await options.count(), "the ladder: five sizes").toBe(5);
+  expect(await options.count(), "the ladder: the four sizes on sale").toBe(ONLINE_SIZES.length);
+  expect(ONLINE_SIZES.length, "premise: 16, 32, 64, 128").toBe(4);
   // 16 includes 6 rounds; the division holds 7: that size is greyed, and says why.
   // `toBeDisabled` does not read an <option> (it reports enabled for `<option disabled>`): assert the DOM property itself.
   await expect(select.locator('option[value="16"]'), "16 players include only 6 rounds").toHaveJSProperty("disabled", true);
@@ -482,7 +486,7 @@ test("Online Chess size select and format refusal in the Division rules strip at
   await expect(select.locator('option[value="16"]')).toContainText("fewer than your 7 rounds");
   const price = strip.getByTestId("online-price-line");
   await expect(price).toBeVisible();
-  await expect(price, "32 players cost 2 credits").toContainText("Online Chess: 2 credits");
+  await expect(price, "32 players cost the leaf's price at the catalogue rate").toContainText(`Online Chess: ${onlinePrice(32)} credits`);
   await expect(price).toContainText(/You have \d+ credits?/);
   const buy = strip.getByTestId("online-buy-more");
   await expect(buy).toBeVisible();
@@ -494,7 +498,7 @@ test("Online Chess size select and format refusal in the Division rules strip at
 
   // A pick follows into the price line at once, saves, and survives a reload.
   await select.selectOption("64");
-  await expect(price, "64 players cost 4 credits").toContainText("Online Chess: 4 credits");
+  await expect(price, "64 players cost the leaf's price at the catalogue rate").toContainText(`Online Chess: ${onlinePrice(64)} credits`);
   await saveFormat(strip).click();
   await expect(strip.getByTestId("division-rules-saved")).toBeVisible({ timeout: 20_000 });
   await page.reload({ waitUntil: "load" });
@@ -502,7 +506,7 @@ test("Online Chess size select and format refusal in the Division rules strip at
   const again = page.getByTestId("division-rules-strip");
   await openPanels(again, "format");
   await expect(again.getByTestId("online-size-select"), "the saved size is read back").toHaveValue("64");
-  await expect(again.getByTestId("online-price-line")).toContainText("Online Chess: 4 credits");
+  await expect(again.getByTestId("online-price-line")).toContainText(`Online Chess: ${onlinePrice(64)} credits`);
 
   // A division holding a league cannot be switched to Lichess: the option is greyed, with the reason beside it.
   const league = await apiJson<{ id: string }>(request, `/api/v1/competitions/${comp.data!.id}/divisions`, "POST", {
@@ -567,7 +571,7 @@ test("Online Chess: choosing Lichess draws the size select; switching a PAID pac
   await expect(chosen, "Lichess chosen: the select is drawn").toBeVisible();
   await assertTapFloor(chosen, "the size select");
   await expect(chosen, "7 rounds: 32 players is the smallest size that includes them").toHaveValue("32");
-  await expect(offStrip.getByTestId("online-price-line")).toContainText("Online Chess: 2 credits");
+  await expect(offStrip.getByTestId("online-price-line")).toContainText(`Online Chess: ${onlinePrice(32)} credits`);
   await expectNoHorizontalScroll(page);
   await offStrip.getByTestId("division-online-play").selectOption("off");
   await expect(offStrip.getByTestId("online-size-select"), "off again: gone").toHaveCount(0);

@@ -74,7 +74,9 @@ import { assertCompetitionNotFrozen } from "../entitlement-freeze";
 import { assertOnlineChessOffered } from "./online-chess-flag";
 import { getLimit } from "@/lib/entitlements";
 import { streamMonthlyRate } from "../stream-credits";
-import { capturePackageEvent, gateFirstOpen, payAtOpen, promoteWaitlistAfterMoveUp, type PackageEvent, type PayInput } from "../online-package";
+import {
+  capturePackageEvent, gateFirstOpen, payAtOpen, promoteWaitlistAfterMoveUp, readOnlineRate, type PackageEvent, type PayInput,
+} from "../online-package";
 import { isPlayableFixtureStatus } from "./preflight";
 import {
   bridgeTakesInvites,
@@ -388,6 +390,7 @@ export async function openRound(
   const money = {
     planCap: await getLimit(st.orgId, "entrants.per_division.max", st.competitionId),
     rate: await streamMonthlyRate(st.orgId, { quiet: a.pay === undefined }),
+    creditsPer16: await readOnlineRate(st.orgId, st.competitionId),
   };
 
   const decision = await sql.begin(async (tx): Promise<Decision> => {

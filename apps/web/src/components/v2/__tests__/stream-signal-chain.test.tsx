@@ -561,6 +561,19 @@ describe("PhoneStripView — PR-2's line, lead values and remedies (Option A)", 
     expect(text(html(noCredit, "nl", () => {}))).toBe("Automatisch starten lukte niet: je hebt een Seazn-credit nodig om live te gaan. Credits kopen");
   });
 
+  // D2 fix 1 (I1): the courts limit's refusal is served with the limit, and the strip counts it through the locale's own plural runtime
+  // (`useMsgPlural`), in the owner's wording typed here. Lower case after the colon in es/fr/nl, as every automatic-start reason.
+  it("the courts limit's refusal says the plan's number of courts, in the plural it takes, in every locale", () => {
+    const strip = (courtsLimit: number) =>
+      phoneStrip(readModel(facts({ state: "paired" }), { auto: { enabled: true, refusal: "courts_at_once", wontStart: null, stopApplies: null, courtsLimit } }), null)!;
+    expect(text(html(strip(1)))).toBe("Automatic start couldn't begin: Your plan streams 1 court at a time. End a court's stream to start this match.");
+    expect(text(html(strip(4)))).toBe("Automatic start couldn't begin: Your plan streams up to 4 courts at a time. End a court's stream to start this match.");
+    expect(text(html(strip(4), "es"))).toBe("No se pudo iniciar automáticamente: tu plan emite hasta 4 pistas a la vez. Termina la emisión de una pista para empezar este partido.");
+    expect(text(html(strip(4), "fr"))).toBe("Impossible de démarrer automatiquement : votre offre diffuse jusqu'à 4 terrains à la fois. Arrêtez la diffusion d'un terrain pour lancer ce match.");
+    expect(text(html(strip(1), "nl"))).toBe("Automatisch starten lukte niet: je abonnement streamt 1 baan tegelijk. Stop de stream van een baan om deze wedstrijd te starten.");
+    expect(html(strip(4)), "no remedy: buying a credit would not let it through").not.toMatch(/stream-auto-remedy/);
+  });
+
   // Task 33e follow-up: a paused seat's Buy credits stays drawn (not hidden) and goes off — disabled and aria-disabled.
   it("buyDisabled: the Buy credits remedy is drawn disabled and aria-disabled; without it, enabled and with neither attribute", () => {
     const noCredit = phoneStrip(readModel(facts({ state: "paired" }), { auto: { enabled: true, refusal: "no_credit", wontStart: null, stopApplies: null } }), null)!;

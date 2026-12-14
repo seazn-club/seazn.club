@@ -140,7 +140,7 @@ describe("Task 37: a court may stream to Seazn", () => {
     await vi.waitFor(() => expect((propsOf(picker(island)!).state as { status: string }).status).toBe("ok"));
     expect(propsOf(picker(island)!).value, "two choices: none preselected").toBeNull();
     expect(propsOf(byTestId(parts(island.tree()).footer, "md-cs-link-confirm")!).disabled).toBe(true);
-    // The picker is the one place that orders and filters (courtTargets): it is handed the list as the server gave it.
+    // The picker is the one place that filters (courtTargets): it keeps the list in the order the server gave it.
     expect(((propsOf(picker(island)!).state as { list: { id: string }[] }).list).map((t) => t.id)).toEqual(["t-1", "t-seazn"]);
 
     apiV1.mockReset().mockImplementation(async (url) => (url.includes("stream-targets") ? [SEAZN] : {}));
@@ -152,5 +152,15 @@ describe("Task 37: a court may stream to Seazn", () => {
     const post = apiV1.mock.calls.find(([, o]) => o?.method === "POST")!;
     expect(post[0]).toBe("/api/v1/competitions/comp-1/court-streams");
     expect(post[1]?.json).toEqual({ court_id: "ct-1", target_id: "t-seazn" });
+  });
+});
+
+describe("PR 4 D3: the sheet asks for the destinations in the competition's own order", () => {
+  it("the list is read with ?competition=<this competition>, so the server answers in that competition's order: an own channel leads Seazn on a live Event Pass (the picker keeps the server's order, court-stream-ssr.test.tsx)", async () => {
+    const ctx = { dict: en as Dict, orgId: "org-1", competitionId: "comp-7", locale: "en", tz: "Europe/London" } as MatchDayCtx;
+    const island = renderIsland(CourtStreamSheet, { ctx, court: { court_id: "ct-1", court_name: "Court 2" }, linkId: null, onClose: () => {}, onChanged: () => {} });
+    await vi.waitFor(() => expect(byTestId(parts(island.tree()).footer, "md-cs-link-confirm")).toBeDefined());
+    const reads = apiV1.mock.calls.map(([url]) => url).filter((u) => u.includes("stream-targets"));
+    expect(reads, "the targets read happened exactly once").toEqual(["/api/v1/orgs/org-1/stream-targets?competition=comp-7"]);
   });
 });

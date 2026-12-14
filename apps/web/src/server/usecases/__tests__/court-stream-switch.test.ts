@@ -172,7 +172,7 @@ describe.skipIf(!HAS_DB)("court stream switch", () => {
     expect((await streamPhone(day.auth, fx, { now: () => new Date() })).court, "switch off").toBeNull();
     await setCourtStream(day.auth, fx, true);
     const read = await streamPhone(day.auth, fx, { now: () => new Date() });
-    expect(read.court).toEqual({ name: "Court 2", targetLabel: "Club channel" });
+    expect(read.court).toEqual({ name: "Court 2", targetLabel: "Club channel", targetKind: "youtube" });
     expect(JSON.stringify(read), "a label only: no link or target id on the panel read").not.toMatch(/court_link|target_id|tok/);
   });
 
@@ -296,7 +296,7 @@ describe.skipIf(!HAS_DB)("court stream switch", () => {
     await setCourtStream(day.auth, fx, true);
     const panel = await streamPhone(day.auth, fx, { now: () => new Date() });
     expect(panel.code).toMatchObject({ state: "active", endCause: null });
-    expect(panel.court, "the court wins: its name, not the code's QR").toEqual({ name: "Court 2", targetLabel: "Club channel" });
+    expect(panel.court, "the court wins: its name, not the code's QR").toEqual({ name: "Court 2", targetLabel: "Club channel", targetKind: "youtube" });
   });
 
   it("a second ON is idempotent and leaves the code active", async () => {
@@ -424,7 +424,7 @@ describe.skipIf(!HAS_DB)("court stream switch", () => {
     expect(await currentPairingsOf(fx), "nobody holds the own code, whatever it sent").toBe(0);
     expect(await deskOwnCode(fx), "the desk's switch stays free").toBe(false);
     const panel = await streamPhone(day.auth, fx, { now: () => new Date() });
-    expect(panel.court, "the court still streams the match").toEqual({ name: "Court 2", targetLabel: "Club channel" });
+    expect(panel.court, "the court still streams the match").toEqual({ name: "Court 2", targetLabel: "Club channel", targetKind: "youtube" });
     expect(panel.phone, "and the released phone is not the match's phone").toBeNull();
     // The positive pair: switched off, the same RESUME pairs the phone again and holds the match.
     await setCourtStream(day.auth, fx, false);

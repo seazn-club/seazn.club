@@ -64,7 +64,12 @@ export function roundsNeedSize(size: OnlineSize, rounds: number): HttpError {
 /** One division a camera save would leave unpaid for: the division, its name, and the credits the camera price still owes. */
 export type CameraUpgrade = { id: string; name: string; owed: number };
 
-/** 422 ONLINE_CAMERAS_NEED_UPGRADE { divisions }: the Fair-play camera is not paid for on these divisions (all of them, whole). */
+/** What each `owed` of the camera refusal is priced at: the package's OWN rate. The refusal is thrown inside the division save's transaction,
+ *  where the catalogue rate cannot be read (a pooled read), so a package bought at an older rate states a figure the payment does not ask:
+ *  the receipt's "Fair-play camera: Yes" re-prices the whole package at today's rate and owes the difference to what was paid. */
+export const CAMERAS_OWED_AT = "package_rate";
+
+/** 422 ONLINE_CAMERAS_NEED_UPGRADE { divisions, owedAt }: the Fair-play camera is not paid for on these divisions (all of them, whole). */
 export function camerasNeedUpgrade(divisions: readonly CameraUpgrade[]): HttpError {
   return new HttpError(
     422,
@@ -72,7 +77,7 @@ export function camerasNeedUpgrade(divisions: readonly CameraUpgrade[]): HttpErr
       ? `The Fair-play camera is not paid for on ${divisions[0]!.name}: add it to the package first`
       : `The Fair-play camera is not paid for on ${divisions.length} divisions: add it to their packages first`,
     ONLINE_PACKAGE_CODES.camerasNeedUpgrade,
-    { divisions },
+    { divisions, owedAt: CAMERAS_OWED_AT },
   );
 }
 
@@ -85,12 +90,13 @@ export function assertOnlineFormat(kinds: readonly string[]): void {
 }
 
 /** ROUNDS: `rounds` Swiss rounds against the live row. No row (not online) and a FROZEN row (a round has opened: a round added
- *  mid-event is free, P11) are never asked. Above 10 is ABOVE_MAX whatever the size (P10); above what the row's size includes is
+ *  mid-event is free, P11) are never asked. Above the most any size on sale includes (9) is ABOVE_MAX whatever the size (P10); above what the row's size includes is
  *  NEED_SIZE with the size that covers them. A paid row is judged exactly like an unpaid one: the size it paid for. */
 export function assertRoundsFit(rounds: number, row: PackageRow | null): void {
   if (row === null || row.frozenAt !== null) return;
-  if (sizeForRounds(rounds) === null) throw roundsAboveMax(rounds);
-  if (rounds > includedRounds(row.size)) throw roundsNeedSize(row.size, rounds);
+  // Past what the row's own size includes: above what any size on sale includes is ABOVE_MAX, else the size that covers them is NEED_SIZE. A stored
+  // 256 (off sale) still holds the 10 it includes.
+  if (rounds > includedRounds(row.size)) throw sizeForRounds(rounds) === null ? roundsAboveMax(rounds) : roundsNeedSize(row.size, rounds);
 }
 
 /** ROUNDS in the caller's transaction (the division lock held): reads the live row, and the Swiss rounds the division's stages
@@ -108,8 +114,8 @@ export async function assertDivisionRoundsFit(
 
 /** CAMERAS: of these divisions, the ones whose PAID, unfrozen package did not pay for the camera while the division's stages and
  *  policies now say it has cameras (P9: `derivedCameras`, read AFTER the write the caller made). Each with its name and the
- *  difference the camera column costs over the plain one at the paid size (the receipt's "Fair-play camera: Yes" at the paid size
- *  owes exactly this). An unpaid row is never listed (its quote follows the policy), nor a frozen one, nor one whose camera price was
+ *  difference the camera column costs over the plain one at the paid size and the package's own rate (the receipt's "Fair-play
+ *  camera: Yes" at the paid size owes exactly this for a package bought at today's rate). An unpaid row is never listed (its quote follows the policy), nor a frozen one, nor one whose camera price was
  *  paid (P19: the policy turned off and back on in Division settings costs nothing more; only the receipt's "No" returns it).
  *
  *  Whole and in ONE order: the ids are deduplicated and taken ascending, each division's lock first (the order every writer of
@@ -125,7 +131,10 @@ export async function divisionsNeedingCameraUpgrade(tx: Tx, divisionIds: readonl
     if (row === null || row.frozenAt !== null || row.paidAt === null || row.camerasPaid === true) continue;
     if (!(await derivedCameras(tx, id))) continue;
     const [d] = await tx<{ name: string }[]>`select name from divisions where id = ${id}`;
-    need.push({ id, name: d?.name ?? row.divisionName, owed: packagePrice(row.size, true) - packagePrice(row.size, false) });
+    // At the package's OWN rate: this is a write inside the division save's transaction, where the catalogue rate cannot be read (a pooled
+    // read). A package bought at an older rate is re-priced at the catalogue's when the camera is added through the receipt, which asks
+    // for the whole difference then.
+    need.push({ id, name: d?.name ?? row.divisionName, owed: packagePrice(row.size, true, row.creditsPer16) - packagePrice(row.size, false, row.creditsPer16) });
   }
   return need;
 }

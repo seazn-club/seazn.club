@@ -12,6 +12,7 @@ import { channelStatus } from "../youtube-connect-panel";
 import { useSharedPhoneSession } from "../stream-session-provider";
 import { useTabReturn } from "../use-tab-return";
 import type { Currency } from "@/lib/currency";
+import type { StreamCostTable } from "@/server/relay/domain/stream-cost";
 import { effectiveStreamMode, SCORE_CHOICE_OFFERED, STAGE_A_START_MODE } from "@/lib/stream-settings";
 import { renderSeaznQr, type SeaznQr } from "@/lib/seazn-qr";
 import {
@@ -28,6 +29,7 @@ import {
   createErrorCode,
   seaznRefinedCode,
   createErrorHolder,
+  createErrorLimit,
   createErrorIsNotFound,
   readyStateOf,
   youtubeRefusalOf,
@@ -80,6 +82,7 @@ export function PhoneTab({
   streamSplit,
   monthlyAllowance,
   currency,
+  streamCosts,
   phoneLostMinutes,
   autoStopMinutes,
   pasteCodeShown,
@@ -92,6 +95,8 @@ export function PhoneTab({
   streamSplit: StreamCreditSplit | null;
   monthlyAllowance: number;
   currency: Currency;
+  /** PR 4 D3: what each kind of destination costs (StreamPanelContext.streamCosts), handed to the body untouched. */
+  streamCosts: StreamCostTable | null;
   /** W19: the server's phone-lost window (StreamPanelContext.phoneLostMinutes), handed to the body untouched. */
   phoneLostMinutes: number;
   /** PR-2 T10: the auto stop's delay (StreamPanelContext.autoStopMinutes), handed to the body untouched. */
@@ -186,12 +191,13 @@ export function PhoneTab({
     const seq = ++listSeq.current;
     listInFlight.current = true;
     try {
-      // created_at order (listStreamTargets), so the first is the org's oldest destination.
-      return { seq, list: await apiV1<StreamTarget[]>(`/api/v1/orgs/${orgId}/stream-targets`) };
+      // created_at order (listStreamTargets), so the first is the org's oldest destination: Seazn first while it is offered, except
+      // that on a competition with a live Event Pass the own channels come before it (PR 4 D3), which `?fixture=` asks for.
+      return { seq, list: await apiV1<StreamTarget[]>(`/api/v1/orgs/${orgId}/stream-targets?fixture=${fixtureId}`) };
     } catch {
       return { seq, list: null };
     }
-  }, [orgId]);
+  }, [orgId, fixtureId]);
   const landTargets = useCallback(
     ({ seq, list }: { seq: number; list: StreamTarget[] | null }, loud: boolean): StreamTarget[] | null => {
       try {
@@ -574,7 +580,9 @@ export function PhoneTab({
       const removed = reread !== null && !reread.some((t) => t.id === chosen);
       // m-2: removed and NOTHING left — the empty state is the whole answer; "pick another" would point at nothing.
       if (!(removed && reread.length === 0)) {
-        setCreateError({ code: removed ? TARGET_REMOVED : code, holder: createErrorHolder(err) });
+        // D2: a courts_at_once refusal keeps its limit, for the sentence that names it; no other refusal carries one.
+        const limit = createErrorLimit(err);
+        setCreateError({ code: removed ? TARGET_REMOVED : code, holder: createErrorHolder(err), ...(limit === null ? {} : { limit }) });
         // "A": a W5 refusal is news that there was no phone — only a read asked from here on may clear it.
         presence.current = presenceAfterRefusal(presence.current, code, phoneSeq.current);
       }
@@ -629,6 +637,7 @@ export function PhoneTab({
         stopFailed={session.stopFailed}
         checkoutOpen={checkoutSecret !== null}
         currency={currency}
+        costs={streamCosts}
         split={streamSplit}
         monthlyAllowance={monthlyAllowance}
         phoneLostMinutes={phoneLostMinutes}

@@ -23,6 +23,7 @@ import type { AuthCtx } from "@/server/api-v1/auth";
 import { forgetOnlineChessFlagCache } from "@/server/usecases/external-play/online-chess-flag";
 import { lockOrg, orgMoneyLockKey, recordPurchase } from "@/server/usecases/stream-credits";
 import { payOnlinePackage, type PayResult } from "@/server/usecases/online-package";
+import { OLD_RATE, pinCatalogueRate } from "./_oc-rig";
 
 const HAS_DB = !!process.env.DATABASE_URL;
 const ALWAYS = process.env.ONLINE_CHESS_ALWAYS;
@@ -59,6 +60,8 @@ async function rig(): Promise<Rig> {
     insert into users (email, display_name, email_verified, locale) values (${`race-${s}@t.local`}, 'Owner', true, 'en') returning id`;
   await sql`insert into org_members (org_id, user_id, role) values (${org!.id}, ${user!.id}, 'owner')`;
   await setOrgPlan(org!.id, "pro");
+  // The locks are about ordering, not the rate: the suite's figures (a 32 costs 2, a 64 costs 4) are the old table's, so the org is pinned there.
+  await pinCatalogueRate(org!.id, OLD_RATE);
   const [c] = await sql<{ id: string }[]>`
     insert into competitions (org_id, name, slug, visibility) values (${org!.id}, ${"OC Race " + s}, ${"oc-race-" + s}, 'private') returning id`;
   const name = `Open ${s}`;

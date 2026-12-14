@@ -20,6 +20,7 @@
  */
 
 import { FEE_BPS_KEY, formatFeePercent, isFeeBps } from "@/lib/fee-rate";
+import type { MatrixData } from "@/lib/pricing-matrix";
 
 /** `entrants` is a `number` row whose NULL is not "unlimited": the plan sets no cap and the format's own maximum applies. `everyPlan` is
  *  a row that holds on every plan with no entitlement behind it (the slideshow and the court screens): a tick whatever the table says. */
@@ -154,4 +155,38 @@ export function compareCell(kind: CompareKind, cell: MatrixCell, locale?: string
 /** Does this row describe the feature key a ceiling arrived with? */
 export function rowCovers(row: CompareRow, feature: string | null): boolean {
   return !!feature && row.features.includes(feature);
+}
+
+/**
+ * Is the Event Pass bigger than Pro on BOTH sizes a pass is bought for: the divisions a competition can hold and the teams or players a
+ * division can hold? The pricing page's line "built for one big event: more divisions and bigger draws than Pro" is true only while this
+ * is, so the page shows it only when this answers yes and a catalogue edit that closes the gap removes the sentence instead of leaving
+ * it false. A cell that is not a whole number (no row, or the NULL that means the format's own maximum) cannot be shown to be bigger, so
+ * it answers no. Pure: the page passes the four cells it read from the plan table.
+ */
+export function passOutgrowsPro(figures: {
+  passDivisions: number | null | undefined;
+  proDivisions: number | null | undefined;
+  passEntrants: number | null | undefined;
+  proEntrants: number | null | undefined;
+}): boolean {
+  const bigger = (pass: number | null | undefined, pro: number | null | undefined): boolean =>
+    Number.isInteger(pass) && Number.isInteger(pro) && (pass as number) > (pro as number);
+  return bigger(figures.passDivisions, figures.proDivisions) && bigger(figures.passEntrants, figures.proEntrants);
+}
+
+/** The two limits `passOutgrowsPro` judges, and so the two a held pass carries past Pro: a refusal at either, for a competition whose
+ *  pass is held, has no plan to send the organiser to. */
+export const PASS_ABOVE_PRO_KEYS: ReadonlySet<string> = new Set(["divisions.per_competition.max", "entrants.per_division.max"]);
+
+/** `passOutgrowsPro` over the plan table as the pages hold it (`loadPricingMatrix`): the four cells it judges, read for one pass rung. The
+ *  one place the cells are picked, so the pricing page and the competition layout cannot read different ones. */
+export function passOutgrowsProIn(matrix: MatrixData, passRung: string): boolean {
+  const cell = (key: string, plan: string) => matrix[key]?.[plan]?.int_value;
+  return passOutgrowsPro({
+    passDivisions: cell("divisions.per_competition.max", passRung),
+    proDivisions: cell("divisions.per_competition.max", "pro"),
+    passEntrants: cell("entrants.per_division.max", passRung),
+    proEntrants: cell("entrants.per_division.max", "pro"),
+  });
 }

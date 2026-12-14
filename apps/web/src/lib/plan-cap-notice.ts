@@ -37,6 +37,9 @@ export interface PlanCapNoticeInput {
   capOwner: CapOwner;
   /** The format's largest field (`divisionFormatMaxes`); null for none (ladder, no stage yet). */
   formatMax: number | null;
+  /** Pro's own entrants figure (`readBuilderEntrantLimit`: the catalogue's); null for none stated or unread. What Pro raises the limit to
+   *  is the lower of this and the format's maximum (D8: Pro holds 64, no longer the format's maximum alone). */
+  proFigure: number | null;
   /** The cap every door judges a join against: `effectiveEntrantCap(online, planCap, size)`. null = none. */
   doorCap: number | null;
   /** For an online chess division, which line is lowest; null for any other division. */
@@ -83,7 +86,8 @@ export interface CardFeeSaving {
 
 export type LimitLine =
   | { kind: "none" }
-  /** Close to the plan's own limit. `max` is what Pro raises it to; null = Pro has no limit on this format. */
+  /** Close to the plan's own limit. `max` is what Pro raises it to (its own figure held to the format's maximum); null = neither states
+   *  one, so Pro has no limit on this format. */
   | { kind: "near"; held: number; cap: number; max: number | null; saving: CardFeeSaving | null }
   /** At the plan's own limit: Pro (or an Event Pass) is offered. */
   | { kind: "at"; cap: number; waiting: number; offer: "upgrade" }
@@ -165,10 +169,11 @@ function limitLine(i: PlanCapNoticeInput): LimitLine {
   }
   if (held >= cap) return { kind: "at", cap, waiting, offer: "upgrade" };
   if (!isNear(held, cap)) return { kind: "none" };
-  // What Pro raises it to: the format's maximum - and for an online division the doors' other two lines still hold: never more than the
-  // bought size or the online maximum. A plan that would reach no higher than today's limit (a size equal to it, a smaller one cannot be
-  // here) is raised by nothing, so no line promises it: the size prompt is what moves that limit.
-  const reach = i.onlineBinder === null ? i.formatMax : Math.min(i.formatMax ?? Infinity, i.size ?? Infinity, ONLINE_CHESS_MAX_ENTRANTS_PER_DIVISION);
+  // What Pro raises it to: its own figure, held to the format's maximum - and for an online division the doors' other two lines still
+  // hold: never more than the bought size or the online maximum. A plan that would reach no higher than today's limit (a size equal to
+  // it, a smaller one cannot be here) is raised by nothing, so no line promises it: the size prompt is what moves that limit.
+  const planned = i.proFigure === null ? i.formatMax : Math.min(i.proFigure, i.formatMax ?? Infinity);
+  const reach = i.onlineBinder === null ? planned : Math.min(planned ?? Infinity, i.size ?? Infinity, ONLINE_CHESS_MAX_ENTRANTS_PER_DIVISION);
   if (reach !== null && reach <= cap) return { kind: "none" };
   return { kind: "near", held, cap, max: reach, saving: cardFeeSaving(i, cap) };
 }

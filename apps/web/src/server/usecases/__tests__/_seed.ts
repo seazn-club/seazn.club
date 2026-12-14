@@ -4,7 +4,7 @@ import { randomUUID } from "node:crypto";
 import { football } from "@seazn/engine/sports/football";
 import { builtinModules } from "@seazn/engine/sports";
 import { sql } from "@/lib/db";
-import { invalidateOrgEntitlements } from "@/lib/entitlements";
+import { getLimit, invalidateOrgEntitlements } from "@/lib/entitlements";
 import type { AuthCtx } from "@/server/api-v1/auth";
 import { createCompetition } from "../competitions";
 import { createDivision } from "../divisions";
@@ -57,6 +57,27 @@ export async function seedOrg(plan: "community" | "pro" = "pro"): Promise<{ auth
       keyId: null,
     },
   };
+}
+
+/** The two plan caps a rig can run into by building a bigger division, or more of them, than a plan allows. */
+type RigCap = "entrants.per_division.max" | "divisions.per_competition.max";
+
+/**
+ * Lift a plan cap for ONE test organisation, and only when the rig needs more than the plan holds: a staff override of "no limit"
+ * (`int_value` null, the way `getting-started.test.ts` writes one). For a rig whose subject is something other than the plan - a lots
+ * draw of 74 entrants, a plate for 129, twelve divisions in a channel - and that therefore builds past the figure the plan holds today.
+ * What the plan holds is READ (`getLimit`, the resolver's own answer), never typed, so a re-cut moves the line with it: a rig that fits
+ * the plan writes nothing, and one that does not is lifted, with a premise that the lift took.
+ */
+export async function liftPlanCap(orgId: string, featureKey: RigCap, needed: number): Promise<void> {
+  const held = await getLimit(orgId, featureKey);
+  if (held === null || needed <= held) return;
+  await sql`
+    insert into org_entitlement_overrides (org_id, feature_key, int_value, reason)
+    values (${orgId}, ${featureKey}, null, 'test rig: this rig builds past the plan figure; its subject is not the plan')
+    on conflict (org_id, feature_key) do update set int_value = null, bool_value = null`;
+  await invalidateOrgEntitlements(orgId);
+  if ((await getLimit(orgId, featureKey)) !== null) throw new Error(`liftPlanCap: ${featureKey} is still capped for ${orgId}`);
 }
 
 /**

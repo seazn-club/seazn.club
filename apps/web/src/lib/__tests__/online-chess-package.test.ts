@@ -9,9 +9,13 @@ import {
   ONLINE_ALLOWED_STAGE_KINDS,
   ONLINE_PACKAGE_CODES,
   ONLINE_REFUSED_STAGE_KINDS,
+  ONLINE_CREDITS_PER_16_MAX,
+  ONLINE_LARGEST_SIZE,
   ONLINE_SIZES,
+  ONLINE_SIZES_STORED,
   ONLINE_SIZE_DOORS,
   includedRounds,
+  isOnSaleSize,
   isOnlineSize,
   nextSize,
   packagePrice,
@@ -24,8 +28,17 @@ import { ONLINE_CHESS_MAX_ENTRANTS_PER_DIVISION } from "../online-chess-cap";
 
 const REPO = join(import.meta.dirname, "..", "..", "..", "..", "..");
 
-/** Decision 5's table: [size, credits without cameras, credits with the Fair-play camera]. */
-const PRICE_TABLE: [OnlineSize, number, number][] = [
+/** The owner's ruling of 2026-12-13: [size, credits without cameras, credits with the Fair-play camera] at the catalogue rate of 2 credits per
+ *  16 players (4 with cameras). The rate is the argument, never a constant of the leaf. */
+const PRICE_TABLE_AT_2: [OnlineSize, number, number][] = [
+  [16, 2, 4],
+  [32, 4, 8],
+  [64, 8, 16],
+  [128, 16, 32],
+  [256, 32, 64],
+];
+/** The rate every package bought before the ruling was priced at (1 credit per 16 players, 2 with cameras): what a stored row of rate 1 is valued at. */
+const PRICE_TABLE_AT_1: [OnlineSize, number, number][] = [
   [16, 1, 2],
   [32, 2, 4],
   [64, 4, 8],
@@ -43,23 +56,48 @@ const ROUNDS_TABLE: [OnlineSize, number][] = [
 ];
 
 describe("the sizes", () => {
-  it("are 16, 32, 64, 128 and 256, in that order (decision 2)", () => {
-    expect([...ONLINE_SIZES]).toEqual([16, 32, 64, 128, 256]);
+  it("on sale are 16, 32, 64 and 128, in that order; 256 came off sale (owner, 2026-12-13)", () => {
+    expect([...ONLINE_SIZES]).toEqual([16, 32, 64, 128]);
   });
 
-  it("the largest size IS the online entrant cap: two leaves, one 256, tied here (the leaf itself stays import-free)", () => {
-    // If the cap is lowered, a size above it must leave the ladder in the same change; otherwise a size nobody can fill stays on sale.
-    expect(ONLINE_SIZES[ONLINE_SIZES.length - 1]).toBe(ONLINE_CHESS_MAX_ENTRANTS_PER_DIVISION);
-    // the ladder is never longer than the cap allows either
-    expect(ONLINE_SIZES.filter((s) => s > ONLINE_CHESS_MAX_ENTRANTS_PER_DIVISION)).toEqual([]);
+  it("the largest size on sale is 128, and it is under the platform's 256 (the figure a screen and the help state as what an online division can hold)", () => {
+    expect(ONLINE_LARGEST_SIZE, "owner's ladder 16/32/64/128, typed").toBe(128);
+    expect(ONLINE_LARGEST_SIZE, "the last size on sale").toBe(ONLINE_SIZES[ONLINE_SIZES.length - 1]);
+    expect(isOnSaleSize(ONLINE_LARGEST_SIZE)).toBe(true);
+    expect(ONLINE_LARGEST_SIZE, "not the platform line").toBeLessThan(ONLINE_CHESS_MAX_ENTRANTS_PER_DIVISION);
   });
 
-  it("nextSize walks the ladder one step and is null at 256 (every step checked, the top included)", () => {
+  it("a stored row may still hold 256: the ladder a row sits on is the sizes on sale and 256, the table's own CHECK (V560)", () => {
+    expect([...ONLINE_SIZES_STORED]).toEqual([16, 32, 64, 128, 256]);
+  });
+
+  it("the largest size a row can hold IS the online entrant cap: two leaves, one 256, tied here (the leaf itself stays import-free)", () => {
+    // If the cap is lowered, a size above it must leave the stored ladder in the same change; otherwise a size nobody can fill stays valid.
+    expect(ONLINE_SIZES_STORED[ONLINE_SIZES_STORED.length - 1]).toBe(ONLINE_CHESS_MAX_ENTRANTS_PER_DIVISION);
+    expect(ONLINE_SIZES_STORED.filter((s) => s > ONLINE_CHESS_MAX_ENTRANTS_PER_DIVISION)).toEqual([]);
+    // and what is on sale is below it: 256 is not offered
+    expect(ONLINE_SIZES.filter((s) => s >= ONLINE_CHESS_MAX_ENTRANTS_PER_DIVISION)).toEqual([]);
+  });
+
+  it("isOnSaleSize: yes for the four sizes on sale, no for 256 (valid on a row, not offered) and for every number off the ladder", () => {
+    let checked = 0;
+    for (const n of [16, 32, 64, 128]) {
+      expect(isOnSaleSize(n), String(n)).toBe(true);
+      checked += 1;
+    }
+    for (const n of [256, 0, 8, 48, 96, 512, -16, Number.NaN]) {
+      expect(isOnSaleSize(n), String(n)).toBe(false);
+      checked += 1;
+    }
+    expect(checked, "sizes judged").toBe(12);
+  });
+
+  it("nextSize walks the sizes ON SALE one step and is null at 128 and at 256 (a stored 256 is not stepped to the smallest size)", () => {
     const steps: [OnlineSize, OnlineSize | null][] = [
       [16, 32],
       [32, 64],
       [64, 128],
-      [128, 256],
+      [128, null],
       [256, null],
     ];
     let checked = 0;
@@ -89,43 +127,79 @@ describe("the sizes", () => {
   });
 });
 
-describe("packagePrice (decision 5)", () => {
-  it("prices all 10 cells, and every size the leaf declares has a typed row here", () => {
+describe("packagePrice (owner ruling 2026-12-13: 2 credits per 16 players, 4 with cameras; a package keeps the rate it was bought at)", () => {
+  it("at the catalogue rate of 2, prices all 10 cells, and every size a row can hold has a typed row here", () => {
     let checked = 0;
-    for (const [size, plain, withCameras] of PRICE_TABLE) {
-      expect(packagePrice(size, false), `${size} without cameras`).toBe(plain);
-      expect(packagePrice(size, true), `${size} with cameras`).toBe(withCameras);
+    for (const [size, plain, withCameras] of PRICE_TABLE_AT_2) {
+      expect(packagePrice(size, false, 2), `${size} without cameras`).toBe(plain);
+      expect(packagePrice(size, true, 2), `${size} with cameras`).toBe(withCameras);
       checked += 2;
     }
     expect(checked, "price cells checked").toBe(10);
-    // The table above covers exactly the sizes the leaf declares: a size added to the leaf without a typed price here is a red.
-    expect(PRICE_TABLE.map(([s]) => s)).toEqual([...ONLINE_SIZES]);
+    // The table covers exactly the sizes a row can hold: a size added to the leaf without a typed price here is a red.
+    expect(PRICE_TABLE_AT_2.map(([s]) => s)).toEqual([...ONLINE_SIZES_STORED]);
   });
 
-  it("a camera package costs exactly double the plain one at every size (decision 5: 1 vs 2 credits per 16 players)", () => {
+  it("at the rate every earlier package was bought at (1), prices the old table: a stored row is valued at what it paid", () => {
     let checked = 0;
-    for (const size of ONLINE_SIZES) {
-      expect(packagePrice(size, true), `${size}`).toBe(packagePrice(size, false) * 2);
+    for (const [size, plain, withCameras] of PRICE_TABLE_AT_1) {
+      expect(packagePrice(size, false, 1), `${size} without cameras`).toBe(plain);
+      expect(packagePrice(size, true, 1), `${size} with cameras`).toBe(withCameras);
+      checked += 2;
+    }
+    expect(checked, "price cells checked").toBe(10);
+    expect(PRICE_TABLE_AT_1.map(([s]) => s)).toEqual([...ONLINE_SIZES_STORED]);
+  });
+
+  it("the rate is the argument: a different rate gives a different price at every size (the rate is not a constant of the leaf)", () => {
+    let checked = 0;
+    for (const size of ONLINE_SIZES_STORED) {
+      expect(packagePrice(size, false, 3), `${size} at 3`).toBe((size / 16) * 3);
+      expect(packagePrice(size, false, 3), `${size}: 3 is not 2`).not.toBe(packagePrice(size, false, 2));
       checked += 1;
     }
     expect(checked, "sizes checked").toBe(5);
   });
+
+  it("a camera package costs exactly double the plain one at every size and every rate (cameras double the rate)", () => {
+    let checked = 0;
+    for (const rate of [1, 2, 3]) {
+      for (const size of ONLINE_SIZES_STORED) {
+        expect(packagePrice(size, true, rate), `${size} at ${rate}`).toBe(packagePrice(size, false, rate) * 2);
+        checked += 1;
+      }
+    }
+    expect(checked, "size x rate cells checked").toBe(15);
+  });
+
+  it("a rate that is not a whole number of at least 1, or is above the ceiling, is never priced: it throws instead of quoting 0 credits", () => {
+    const bad = [0, -1, 0.5, 1.5, Number.NaN, Number.POSITIVE_INFINITY, ONLINE_CREDITS_PER_16_MAX + 1];
+    let checked = 0;
+    for (const rate of bad) {
+      expect(() => packagePrice(16, false, rate), String(rate)).toThrow(RangeError);
+      checked += 1;
+    }
+    expect(checked, "off-range rates driven to their refusal").toBe(bad.length);
+    // the guard does not swallow the edges: 1 and the ceiling price
+    expect(packagePrice(16, false, 1)).toBe(1);
+    expect(packagePrice(16, false, ONLINE_CREDITS_PER_16_MAX)).toBe(ONLINE_CREDITS_PER_16_MAX);
+  });
 });
 
 describe("includedRounds (P1)", () => {
-  it("includes 6, 7, 8, 9 and 10 rounds", () => {
+  it("includes 6, 7, 8, 9 and 10 rounds (256 included, a stored row still holds it)", () => {
     let checked = 0;
     for (const [size, rounds] of ROUNDS_TABLE) {
       expect(includedRounds(size), `${size}`).toBe(rounds);
       checked += 1;
     }
     expect(checked, "sizes checked").toBe(5);
-    expect(ROUNDS_TABLE.map(([s]) => s)).toEqual([...ONLINE_SIZES]);
+    expect(ROUNDS_TABLE.map(([s]) => s)).toEqual([...ONLINE_SIZES_STORED]);
   });
 });
 
-describe("sizeFor (the smallest size that holds the places)", () => {
-  it("at each boundary, and sizeFor(0) is 16", () => {
+describe("sizeFor (the smallest size ON SALE that holds the places)", () => {
+  it("at each boundary, sizeFor(0) is 16, and above 128 there is no size on sale (256 is not offered)", () => {
     const cases: [number, OnlineSize | null][] = [
       [0, 16],
       [1, 16],
@@ -136,8 +210,8 @@ describe("sizeFor (the smallest size that holds the places)", () => {
       [64, 64],
       [65, 128],
       [128, 128],
-      [129, 256],
-      [256, 256],
+      [129, null],
+      [256, null],
       [257, null],
       [1000, null],
     ];
@@ -158,7 +232,7 @@ describe("sizeFor (the smallest size that holds the places)", () => {
 });
 
 describe("sizeForRounds (P1, P10)", () => {
-  it("6 rounds fit 16 ... 10 rounds need 256, and above 10 there is no size", () => {
+  it("6 rounds fit 16 ... 9 rounds need 128, and above 9 there is no size on sale (10 needed 256)", () => {
     const cases: [number, OnlineSize | null][] = [
       [0, 16], // a division with no stages yet counts 0 rounds (plan Review Focus 2)
       [1, 16],
@@ -166,7 +240,7 @@ describe("sizeForRounds (P1, P10)", () => {
       [7, 32],
       [8, 64],
       [9, 128],
-      [10, 256],
+      [10, null],
       [11, null],
       [50, null],
     ];
@@ -185,12 +259,12 @@ describe("sizeForRounds (P1, P10)", () => {
 });
 
 describe("sizeAllowedByPlan (P17)", () => {
-  it("cap 96 allows 128 and refuses 256; cap 32 allows 32 and refuses 64; null allows 256", () => {
+  it("cap 96 allows 128 and refuses 256; cap 32 allows 32 and refuses 64; null allows 128", () => {
     expect(sizeAllowedByPlan(128, 96)).toBe(true);
     expect(sizeAllowedByPlan(256, 96)).toBe(false);
     expect(sizeAllowedByPlan(32, 32)).toBe(true);
     expect(sizeAllowedByPlan(64, 32)).toBe(false);
-    expect(sizeAllowedByPlan(256, null)).toBe(true);
+    expect(sizeAllowedByPlan(128, null)).toBe(true);
   });
 
   it("the whole matrix: every plan cap against every size (typed cap -> allowed sizes)", () => {
@@ -205,10 +279,10 @@ describe("sizeAllowedByPlan (P17)", () => {
       [64, [16, 32, 64]],
       [96, [16, 32, 64, 128]],
       [128, [16, 32, 64, 128]],
-      [129, [16, 32, 64, 128, 256]],
-      [256, [16, 32, 64, 128, 256]],
-      [300, [16, 32, 64, 128, 256]],
-      [null, [16, 32, 64, 128, 256]],
+      [129, [16, 32, 64, 128]],
+      [256, [16, 32, 64, 128]],
+      [300, [16, 32, 64, 128]],
+      [null, [16, 32, 64, 128]],
     ];
     let checked = 0;
     for (const [cap, allowed] of allowedByCap) {
@@ -217,8 +291,8 @@ describe("sizeAllowedByPlan (P17)", () => {
         checked += 1;
       }
     }
-    expect(checked, "cap x size cells checked").toBe(allowedByCap.length * 5);
-    expect(checked).toBe(65);
+    expect(checked, "cap x size cells checked").toBe(allowedByCap.length * 4);
+    expect(checked).toBe(52);
   });
 });
 
@@ -277,7 +351,7 @@ describe("the stage kinds an online division may hold (decision 9, P16)", () => 
 });
 
 describe("the error codes (plan Global Constraints, exactly)", () => {
-  it("each of the 8 keys carries its code string", () => {
+  it("each of the 9 keys carries its code string", () => {
     const want: Record<string, string> = {
       noCredits: "ONLINE_CHESS_NO_CREDITS",
       unpaid: "ONLINE_CHESS_UNPAID",
@@ -287,6 +361,8 @@ describe("the error codes (plan Global Constraints, exactly)", () => {
       roundsNeedSize: "ONLINE_ROUNDS_NEED_SIZE",
       roundsAboveMax: "ONLINE_ROUNDS_ABOVE_MAX",
       camerasNeedUpgrade: "ONLINE_CAMERAS_NEED_UPGRADE",
+      // The catalogue rate could not be read (a missing, null or off-range `online_chess.credits_per_16`): nothing is priced or debited.
+      priceUnread: "online_price_unread",
     };
     expect(Object.keys(ONLINE_PACKAGE_CODES).sort()).toEqual(Object.keys(want).sort());
     let checked = 0;
@@ -294,13 +370,13 @@ describe("the error codes (plan Global Constraints, exactly)", () => {
       expect((ONLINE_PACKAGE_CODES as Record<string, string>)[key], key).toBe(code);
       checked += 1;
     }
-    expect(checked, "codes checked").toBe(8);
+    expect(checked, "codes checked").toBe(9);
   });
 
-  it("no code reuses the stream ledger's no_credits (plan: never reuse it), and all eight are distinct", () => {
+  it("no code reuses the stream ledger's no_credits (plan: never reuse it), and all nine are distinct", () => {
     const values: string[] = Object.values(ONLINE_PACKAGE_CODES);
-    expect(values.length).toBe(8);
-    expect(new Set(values).size).toBe(8);
+    expect(values.length).toBe(9);
+    expect(new Set(values).size).toBe(9);
     expect(values.every((v) => v !== "no_credits")).toBe(true);
   });
 });

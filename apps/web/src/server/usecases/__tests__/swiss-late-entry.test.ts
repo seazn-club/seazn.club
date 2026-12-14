@@ -12,6 +12,7 @@ import { afterAll, describe, expect, it, vi } from "vitest";
 import { randomBytes as kekBytes, randomUUID } from "node:crypto";
 import type postgres from "postgres";
 import { sql, withTenant } from "@/lib/db";
+import { getLimit, invalidateOrgEntitlements } from "@/lib/entitlements";
 import { byeAward } from "@/lib/fixture-bye";
 import { SWISS_REFUSALS, type SwissRefusalCode } from "@/lib/swiss-refusals";
 import { builtinModules } from "@seazn/engine/sports";
@@ -1099,22 +1100,32 @@ describe.runIf(HAS_DB)("W3 T9 the locks a late entry takes (badminton)", () => {
     expect([now.home_entrant_id, now.away_entrant_id], "the scored board keeps its players").toEqual([board.home_entrant_id, board.away_entrant_id]);
   }, 120_000);
 
-  it("an arrival into a division with no running Swiss never queues on its division lock (review m7)", async () => {
+  /** A division of one stage, four entrants, started or still in setup, in the competition `compId`. */
+  const noQueueDivision = async (auth: AuthCtx, compId: string, stageKind: "ladder" | "swiss", started: boolean): Promise<string> => {
+    const division = await createDivision(auth, compId, {
+      name: "Open " + stageKind,
+      slug: "open-" + randomUUID().slice(0, 6),
+      sport_key: "badminton",
+      variant_key: "bwf",
+      config: {},
+    });
+    await createEntrants(auth, division.id, Array.from({ length: 4 }, (_, i) => ({ kind: "individual" as const, display_name: `P${i + 1}`, seed: i + 1, members: [] })));
+    await createStages(auth, division.id, { seq: 1, kind: stageKind, name: stageKind, config: stageKind === "swiss" ? { rounds: 3 } : {}, progression: null });
+    if (started) await sql`update divisions set status = 'active' where id = ${division.id}`;
+    return division.id;
+  };
+
+  it("an arrival into a division with no running Swiss and nothing counted never queues on its division lock (review m7)", async () => {
     const { auth } = await seedOrg("pro");
     const comp = await createCompetition(auth, { ends_on: "2030-12-31", name: "No queue " + randomUUID().slice(0, 6), visibility: "private", branding: {} });
-    const mk = async (stageKind: "ladder" | "swiss", started: boolean) => {
-      const division = await createDivision(auth, comp.id, {
-        name: "Open " + stageKind,
-        slug: "open-" + randomUUID().slice(0, 6),
-        sport_key: "badminton",
-        variant_key: "bwf",
-        config: {},
-      });
-      await createEntrants(auth, division.id, Array.from({ length: 4 }, (_, i) => ({ kind: "individual" as const, display_name: `P${i + 1}`, seed: i + 1, members: [] })));
-      await createStages(auth, division.id, { seq: 1, kind: stageKind, name: stageKind, config: stageKind === "swiss" ? { rounds: 3 } : {}, progression: null });
-      if (started) await sql`update divisions set status = 'active' where id = ${division.id}`;
-      return division.id;
-    };
+    // Nothing is counted: the organisation has no places-per-division limit (a staff override with no figure). A Pro plan states one now, and a
+    // division still in setup counts it, which the next test pins.
+    await sql`
+      insert into org_entitlement_overrides (org_id, feature_key, int_value, reason)
+      values (${auth.orgId}, 'entrants.per_division.max', null, 'test - nothing counted, no lock')`;
+    await invalidateOrgEntitlements(auth.orgId);
+    expect(await getLimit(auth.orgId, "entrants.per_division.max", comp.id), "premise: no places-per-division limit").toBeNull();
+    const mk = (stageKind: "ladder" | "swiss", started: boolean) => noQueueDivision(auth, comp.id, stageKind, started);
     // A started division of another format, and a Swiss still in setup: neither has a running Swiss to join.
     let checked = 0;
     for (const divisionId of [await mk("ladder", true), await mk("swiss", false)]) {
@@ -1127,6 +1138,30 @@ describe.runIf(HAS_DB)("W3 T9 the locks a late entry takes (badminton)", () => {
       checked++;
     }
     expect(checked).toBe(2);
+  }, 120_000);
+
+  it("a plan's places-per-division limit is counted before Start: an arrival into a Swiss still in setup queues on its division lock; one into a started division never does", async () => {
+    const { auth } = await seedOrg("pro");
+    const comp = await createCompetition(auth, { ends_on: "2030-12-31", name: "Counted " + randomUUID().slice(0, 6), visibility: "private", branding: {} });
+    // The plan row, read as the door reads it (no override here): a finite figure, which is what makes the setup division count its places.
+    const limit = await getLimit(auth.orgId, "entrants.per_division.max", comp.id);
+    expect(limit, "premise: the plan states a finite places-per-division limit").not.toBeNull();
+    expect(limit!, "premise: the limit has room for the arrival").toBeGreaterThan(4);
+    const cases: [string, "ladder" | "swiss", boolean, boolean][] = [
+      ["a Swiss still in setup counts the plan's limit", "swiss", false, true],
+      ["a started division is never held to the plan's limit", "ladder", true, false],
+    ];
+    let checked = 0;
+    for (const [label, stageKind, started, queues] of cases) {
+      const divisionId = await noQueueDivision(auth, comp.id, stageKind, started);
+      const out = await againstAHolder(auth.orgId, "division:" + divisionId, () =>
+        createEntrants(auth, divisionId, [{ kind: "individual", display_name: "Walk-in", members: [] }]),
+      );
+      expect(out.blocked, `${label}: waited on the division lock`).toBe(queues);
+      expect(out.wrote.ok, `${label}: the arrival was admitted once the lock was free`).toBe(true);
+      checked++;
+    }
+    expect(checked, "anti-vacuity: both cases ran").toBe(cases.length);
   }, 120_000);
 });
 

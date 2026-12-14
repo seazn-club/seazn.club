@@ -1023,7 +1023,7 @@ describe.skipIf(!HAS_DB)("billing help articles quote the numbers the matrix enf
   const ROW_FEATURES: ReadonlyArray<readonly [RegExp, string]> = [
     [/^active competitions$/i, "competitions.max_active"],
     [/^divisions/i, "divisions.per_competition.max"],
-    [/^entrants per division$/i, "entrants.per_division.max"],
+    [/^(?:entrants|teams or players) per division$/i, "entrants.per_division.max"],
     [/^team members$/i, "members.max"],
     [/^public dashboards$/i, "dashboard.public.max"],
     [/^organisations on one bill$/i, "orgs.max_owned"],
@@ -1102,8 +1102,9 @@ describe.skipIf(!HAS_DB)("billing help articles quote the numbers the matrix enf
     const before = nullCapCells;
     const { faults, compared } = await tokenTableCells("event-pass.md", withSalesOn(eventPass));
     expect(faults).toEqual([]);
-    // Pro's and the pass's entrants cells are NULL: both are read as the format's maximum, not skipped.
-    expect(nullCapCells - before, "the NULL entrants cells of the comparison table were not read").toBe(2);
+    // Pro's and the pass's entrants cells are integers since the owner's decision of 2026-12-13 (64 and 128): neither is read as the
+    // format's maximum, and the comparison's entrants row is among the nine cells compared below.
+    expect(nullCapCells - before, "no entrants cell of the comparison table is NULL on the live catalogue").toBe(0);
     // ANTI-VACUITY: three rows (divisions, entrants, platform fee) by three plans.
     expect(compared.length, "the comparison table was not read").toBe(9);
     expect(compared.filter((c) => c.includes("/ Event Pass")), "no Event Pass column").toHaveLength(3);
@@ -1123,7 +1124,7 @@ describe.skipIf(!HAS_DB)("billing help articles quote the numbers the matrix enf
     const before = nullCapCells;
     const { faults, compared } = await tokenTableCells("plans.md", withSalesOn(plans));
     expect(faults).toEqual([]);
-    expect(nullCapCells - before, "Pro's NULL entrants cell was not read").toBe(1);
+    expect(nullCapCells - before, "Pro's entrants cell is an integer on the live catalogue (64), not a NULL read as the format's maximum").toBe(0);
     // Eight rows by three plans, plus the fee ladder's four plan rows.
     expect(compared.length, "the limits table was not read").toBe(28);
   });
@@ -1161,9 +1162,9 @@ describe.skipIf(!HAS_DB)("billing help articles quote the numbers the matrix enf
     expect(l.entrants).not.toBe(m.entrants);
     expect(l.divisions).not.toBe(m.divisions);
 
-    // How the pages say an entrants cap: "entrants per division up to <N>", where a NULL cell reads as the format's maximum.
-    const entrantsClaim = (cap: number | null) => `entrants per division up to ${cap ?? FORMAT_MAX}`;
-    // Both shapes of the claim are driven, so the live cell (NULL today) cannot leave the numeric branch dead.
+    // How the pages say an entrants cap: "teams or players per division up to <N>", where a NULL cell reads as the format's maximum.
+    const entrantsClaim = (cap: number | null) => `teams or players per division up to ${cap ?? FORMAT_MAX}`;
+    // Both shapes of the claim are driven, so the NULL branch (no live cell is NULL since 2026-12-13) cannot go undriven.
     const withCap = (cap: number | null) => ({
       ...matrix,
       "entrants.per_division.max": { ...matrix["entrants.per_division.max"], event_pass: { int_value: cap, bool_value: null } },
@@ -1184,7 +1185,8 @@ describe.skipIf(!HAS_DB)("billing help articles quote the numbers the matrix enf
       // whatever the checkout does (owner decision 2026-09-05).
       expect(text, `${label}: L's division cap is off sale`).not.toContain(`${l.divisions} divisions`);
       expect(text, `${label}: L's entrant cap is off sale`).not.toContain(`${l.entrants} entrants`);
-      expect(text, `${label}: no rung is described as uncapped`).not.toMatch(/\bunlimited\s+entrants\b/i);
+      expect(text, `${label}: L's entrant claim is off sale`).not.toContain(entrantsClaim(l.entrants));
+      expect(text, `${label}: no rung is described as uncapped`).not.toMatch(/\bunlimited\s+(?:entrants|teams or players)\b/i);
       // ...and the same claim again, for the shape the regex above CANNOT see.
       // A prose sentence puts the two words together; a TABLE puts the noun in
       // the row label and the value in a cell, so "Entrants per division | 128 |
@@ -1197,6 +1199,9 @@ describe.skipIf(!HAS_DB)("billing help articles quote the numbers the matrix enf
         [],
       );
     }
+    // The row scan reads the limit's CURRENT visible name (2026-12-13), not only the old one: a row it cannot see would pass any value.
+    expect(uncappedEntrantCells("| Teams or players per division | 16 | Unlimited |"), "the new row label is seen").toHaveLength(1);
+    expect(uncappedEntrantCells("| Entrants per division | 16 | Unlimited |"), "the old row label is still seen").toHaveLength(1);
   });
 
   // Markdown table rows whose LABEL cell names entrants, but whose value cells
@@ -1207,7 +1212,7 @@ describe.skipIf(!HAS_DB)("billing help articles quote the numbers the matrix enf
     for (const line of text.split("\n")) {
       if (!line.trimStart().startsWith("|")) continue;
       const [, label, ...values] = line.split("|").map((c) => c.trim());
-      if (!label || !/entrant/i.test(label)) continue;
+      if (!label || !/entrant|teams or players/i.test(label)) continue;
       for (const value of values) {
         if (/^(unlimited|unbounded|no limit|∞)$/i.test(value)) faults.push(`${label}: ${value}`);
       }

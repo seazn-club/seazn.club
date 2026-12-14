@@ -29,6 +29,9 @@ import { clientOrigin, streamAppLink } from "@/lib/open-in-app";
 import { renderSeaznQr, type SeaznQr } from "@/lib/seazn-qr";
 import { useStreamingHref } from "@/components/use-org-paths";
 import type { CourtStream, StreamTarget } from "@/server/api-v1/schemas";
+import type { StreamCostTable } from "@/server/relay/domain/stream-cost";
+import { costOf, creditsToSpend } from "@/lib/stream-cost-line";
+import { STAGE_A_START_MODE } from "@/lib/stream-settings";
 import type { MatchDayCtx } from "./court-focus";
 import { CourtPhoneStatus } from "./court-phone-status";
 
@@ -44,11 +47,16 @@ export function TargetPicker({
   state,
   value,
   onChange,
+  costs,
 }: {
   dict: Dict;
   state: TargetsState;
   value: string | null;
   onChange: (id: string) => void;
+  /** PR 4 D3 (m9): what a stream to each kind of destination costs - the server's one table, read by the match-day page. A court start
+   *  streams to the destination the link names with nothing picked on the match page, so a credit can go with no cost shown; each
+   *  radio says so when the court WOULD spend one. Absent: no line (unknown is never drawn as free or as a price). */
+  costs?: StreamCostTable | null;
 }) {
   const streamingHref = useStreamingHref();
   if (state.status === "loading") return <p className="text-sm text-slate-600">{t(dict, "matchDay.code.loading")}</p>;
@@ -85,6 +93,15 @@ export function TargetPicker({
             {target.kind === "seazn" && (
               <span className="block text-xs text-slate-600 [overflow-wrap:anywhere]">{t(dict, "matchDay.courtStream.seaznHint")}</span>
             )}
+            {/* A court starts the camera path (`STAGE_A_START_MODE`); a table cell that is not there, or is free, draws nothing. */}
+            {(() => {
+              const cost = costOf(costs, STAGE_A_START_MODE, target.kind);
+              return cost !== null && creditsToSpend(cost) > 0 ? (
+                <span data-testid="md-cs-target-cost" className="block text-xs text-slate-600 [overflow-wrap:anywhere]">
+                  {t(dict, "matchDay.courtStream.costPerMatch")}
+                </span>
+              ) : null;
+            })()}
             {target.youtube !== null && target.youtube.channelTitle !== target.label && (
               <span className="block text-xs text-slate-600 [overflow-wrap:anywhere]">{target.youtube.channelTitle}</span>
             )}
@@ -144,7 +161,7 @@ export function CourtStreamSheet({
   useEffect(() => {
     if (linkId !== null || ctx.orgId === undefined) return;
     const ctl = new AbortController();
-    apiV1<StreamTarget[] | undefined>(`/api/v1/orgs/${ctx.orgId}/stream-targets`, { signal: ctl.signal })
+    apiV1<StreamTarget[] | undefined>(`/api/v1/orgs/${ctx.orgId}/stream-targets?competition=${ctx.competitionId}`, { signal: ctl.signal })
       .then((list) => {
         if (ctl.signal.aborted) return;
         const all = Array.isArray(list) ? list : [];
@@ -156,7 +173,7 @@ export function CourtStreamSheet({
         if (!ctl.signal.aborted) setTargets({ status: "error" });
       });
     return () => ctl.abort();
-  }, [linkId, ctx.orgId]);
+  }, [linkId, ctx.orgId, ctx.competitionId]);
 
   const link = async () => {
     if (target === null || busy) return;
@@ -198,7 +215,7 @@ export function CourtStreamSheet({
     >
       <div data-testid="md-cs-sheet" className="grid min-w-0 gap-4">
         <p className="text-sm font-semibold text-purple-950 [overflow-wrap:anywhere]">{court.court_name}</p>
-        {!showing && <TargetPicker dict={dict} state={targets} value={target} onChange={setTarget} />}
+        {!showing && <TargetPicker dict={dict} state={targets} value={target} onChange={setTarget} costs={ctx.streamCosts} />}
         {failure !== null && (
           <p role="alert" data-testid="md-cs-failed" className="text-sm text-amber-900">
             {failure}

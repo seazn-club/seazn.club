@@ -30,7 +30,7 @@ Every match on the court has a **Stream** switch: the one playing and each one u
 
 When the scorer starts a match whose switch is on, the phone starts that match's own video on the channel. About 30 seconds after the result, the video ends, and the court shows **Video ends in** a number of seconds. If the next switched-on match starts first, it takes over. The phone does not pick a match whose switch is off.
 
-Each video needs a Seazn credit, the same as going live from the match's own page. Without one the match shows **You need a Seazn credit to go live.**
+Each video uses a Seazn credit, the same as going live from the match's own page, with one exception. Free on an Event Pass: streaming to your own channel, like YouTube. When a video needs a credit and you have none, the match shows **You need a Seazn credit to go live.** A court linked to Seazn Hosted still spends one credit a video, and the court's **Where to stream** list says **Uses 1 Seazn credit per match.** under any destination that uses a credit. See [Seazn credits](/help/billing/match-credits).
 
 Whoever goes first wins. A match can also stream from its own phone, with a stream code of its own. If that phone is already paired to the match, the match shows **This match is paired to its own phone** and its switch stays off until that phone lets go: it is unpaired, or it has been quiet for a minute or two. If you switch the match on first, its own stream code cannot be paired while the switch is on and the court is linked. The code stays valid, and it pairs again once you switch the match off. A match that only has a code nobody has paired does not stop you.
 
@@ -42,6 +42,12 @@ Whoever goes first wins. A match can also stream from its own phone, with a stre
 A match streamed by the court's phone reads **Streamed by Court 1's phone** on its stream panel. It has no code of its own to scan.
 
 Switching a match off while its video is on air ends that video at once, with no 30-second wait, and the court does not start that match again by itself.
+
+## How many courts stream at once
+
+Your plan sets how many courts your organisation can stream at the same time: {{plan:streaming.courts_at_once.max:community}} on Community and {{plan:streaming.courts_at_once.max:pro}} on Pro. A competition with a live [Event Pass](/help/billing/event-pass) streams up to {{plan:streaming.courts_at_once.max:event_pass}} courts at once. The count is the whole organisation's, across all its competitions. Every stream Seazn runs takes a court while it starts or is on air: a court's phone, a match's own phone, or a Go live from the match's page. A free stream takes one as a paid one does, including one that is free because of an Event Pass. A stream you send from OBS with the match's **OBS overlay** does not count, because Seazn does not run it.
+
+When every court your plan allows is streaming, the next match does not start. The court on Match Day says how many courts your plan streams at a time, and Go live on the match's page is refused the same way. When a court's video ends, that court is free again. A match whose automatic start was refused tries again by itself within about a minute.
 
 ## Stop streaming a court
 

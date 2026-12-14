@@ -565,6 +565,10 @@ test("final review I-1: the switch on, Go live → Stop → back in Ready the sw
   await expect.poll(() => autoStreamOf(f.id), { timeout: POLL_WAIT_MS }).toBe(true);
   await expect(body.getByTestId("stream-auto-hint"), "PREMISE: the switch reads on").toBeVisible({ timeout: POLL_WAIT_MS });
   await expect(wont, "a fresh match: nothing is spent, no line").toHaveCount(0);
+  // PR 4 D3: this rig holds no Event Pass, so Go live's cost line names the credit it spends (an own channel on a pass reads free:
+  // walkthrough/stream-credits.spec.ts).
+  await expect(body.getByTestId("stream-cost-line"), "Ready says what Go live costs").toHaveText(en("stream.credits.uses"));
+  await expect(body.getByTestId("stream-cost-line")).toHaveAttribute("data-credits", "1");
 
   await tapGoLive(body, rig, f);
   await untilLive(body);

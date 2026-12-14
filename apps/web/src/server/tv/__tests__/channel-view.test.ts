@@ -108,7 +108,7 @@ import { putScheduleSettings, startDivision } from "@/server/usecases/schedule";
 import { createSponsor } from "@/server/usecases/sponsors";
 import { completeStage, createStages, generateStageFixtures } from "@/server/usecases/stages";
 import { createCourt, createVenue } from "@/server/usecases/venues";
-import { seedOrg } from "@/server/usecases/__tests__/_seed";
+import { liftPlanCap, seedOrg } from "@/server/usecases/__tests__/_seed";
 import { playlistOf } from "@/components/tv/channel/playlist";
 import type { DivisionDeck } from "../channel/deck";
 import { publicChannel, signedInChannel, tvChannel, type ChannelData } from "../channel/view";
@@ -949,12 +949,15 @@ describe.skipIf(!HAS_DB)("the three addresses", () => {
   }, 120_000);
 
   it("a twelve-division channel answer is under 300 KB", async () => {
+    const DIVISIONS = 12;
     const { auth, orgSlug } = await org();
+    // The subject is the size of the answer, not the plan: Pro holds fewer divisions in a competition than twelve.
+    await liftPlanCap(auth.orgId, "divisions.per_competition.max", DIVISIONS);
     const comp = await competition(auth, "public");
     const hall = await createVenue(auth, { name: "Riverside Sports Hall", sort: 0 });
     const court = await createCourt(auth, hall.id, { name: "Show Court", sort: 0, tags: [] });
     const made: Div[] = [];
-    for (let i = 1; i <= 12; i++) {
+    for (let i = 1; i <= DIVISIONS; i++) {
       const name = `Mixed Doubles Group ${String(i).padStart(2, "0")}`;
       const d = await division(auth, comp.id, name, {
         names: Array.from({ length: 12 }, (_, j) => `Alexandria Featherstonehaugh ${i}-${j + 1}`),

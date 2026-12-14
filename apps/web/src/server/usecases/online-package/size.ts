@@ -22,7 +22,7 @@ import "server-only";
 //    Switching it on again writes a fresh unpaid row at the default; the earlier choice is not remembered (§7.1).
 import type { Tx } from "@/lib/db";
 import { HttpError, PaymentRequiredError } from "@/lib/errors";
-import { ONLINE_PACKAGE_CODES, sizeFor, type OnlineSize } from "@/lib/online-chess-package";
+import { ONLINE_PACKAGE_CODES, ONLINE_SIZES, isOnSaleSize, sizeFor, type OnlineSize } from "@/lib/online-chess-package";
 import { countOnlineHeld, lockDivisionForCap } from "@/server/external-play/online-entrant-cap";
 import { divisionPlaysOnline } from "@/server/external-play/online-play";
 import { formatNotSupported, roundsAboveMax, roundsNeedSize } from "./format";
@@ -38,6 +38,9 @@ import type { PackageFacts } from "./types";
  *  - more Swiss rounds than any size includes (P10): 422 ONLINE_ROUNDS_ABOVE_MAX;
  *  - more Swiss rounds than this size includes (P1, P15): 422 ONLINE_ROUNDS_NEED_SIZE { nextSize }, the smallest size that does. */
 export function assertSizeFits(size: OnlineSize, facts: PackageFacts): void {
+  // A size chosen for a package is a size on sale: the API schema answers 400 for 256 (off sale 2026-12-13) before a save gets here, so a
+  // 256 reaching this door is a caller's bug. Refused by name, never written (the row would then quote `not_on_sale` at its first open).
+  if (!isOnSaleSize(size)) throw new RangeError(`Online Chess size ${String(size)} is not on sale`);
   const refusal = refusalFor(size, facts, false);
   if (refusal === null) return;
   if (refusal === "below_held") {
@@ -53,6 +56,17 @@ export function assertSizeFits(size: OnlineSize, facts: PackageFacts): void {
   if (refusal === "rounds") throw roundsNeedSize(size, facts.rounds);
   // `frozen` is judged by the door from the row, never here (`refusalFor` is asked with frozen = false).
   throw new HttpError(500, `Online Chess size ${size}: unexpected refusal ${refusal}`, "online_size_refusal_unknown");
+}
+
+/** 422 ONLINE_SIZE_FULL for a division holding more places than the largest size on sale: `nextSize` null, nothing larger is sold. */
+function sizeFullAtLargest(held: number): HttpError {
+  const largest = ONLINE_SIZES[ONLINE_SIZES.length - 1]!;
+  return new HttpError(
+    422,
+    `This division holds ${held} places, more than the largest Online Chess size of ${largest} holds`,
+    ONLINE_PACKAGE_CODES.sizeFull,
+    { size: largest, nextSize: null },
+  );
 }
 
 /** What the prelude read and decided, handed to the callback and the epilogue. `storedOnline`: the division plays online as
@@ -96,8 +110,9 @@ export async function decideOnlineSize(
     if (a.requested === undefined) {
       const held = await countOnlineHeld(tx, a.divisionId);
       const size = sizeFor(held);
-      // "Cannot happen": the online switch refuses a division holding more than 256 before this runs (assertOnlinePlayFits).
-      if (size === null) throw new HttpError(500, `An online division holding ${held} places has no Online Chess size`, "online_size_none");
+      // Reachable since 256 came off sale: the online switch lets a division holding up to 256 places (the platform cap) through
+      // (assertOnlinePlayFits), and the largest size on sale is 128. Refused by name, like any size below the places held.
+      if (size === null) throw sizeFullAtLargest(held);
       return size;
     }
     assertSizeFits(a.requested, await readPackageFacts(tx, a.divisionId, a.planCap));

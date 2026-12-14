@@ -19,6 +19,7 @@ interface RawPackageRow {
   credits_paid: number;
   credits_refunded: number;
   credits_forfeited: number;
+  credits_per_16: number;
   paid_at: Date | null;
   paid_by: string | null;
   frozen_at: Date | null;
@@ -35,7 +36,7 @@ interface RawPackageRow {
  *  that keeps a corrupt row from being priced at all). */
 export async function livePackage(db: Tx | typeof sql, divisionId: string, opts: { forUpdate?: boolean } = {}): Promise<PackageRow | null> {
   const [r] = await db<RawPackageRow[]>`
-    select id, org_id, division_id, division_name, size, cameras_paid, credits_paid, credits_refunded, credits_forfeited,
+    select id, org_id, division_id, division_name, size, cameras_paid, credits_paid, credits_refunded, credits_forfeited, credits_per_16,
            paid_at, paid_by, frozen_at, refunded_at, created_at
       from division_online_packages
      where division_id = ${divisionId} and refunded_at is null
@@ -50,7 +51,7 @@ export async function livePackageById(
   db: Tx | typeof sql, id: string, opts: { forUpdate?: boolean; includeRefunded?: boolean } = {},
 ): Promise<PackageRow | null> {
   const [r] = await db<RawPackageRow[]>`
-    select id, org_id, division_id, division_name, size, cameras_paid, credits_paid, credits_refunded, credits_forfeited,
+    select id, org_id, division_id, division_name, size, cameras_paid, credits_paid, credits_refunded, credits_forfeited, credits_per_16,
            paid_at, paid_by, frozen_at, refunded_at, created_at
       from division_online_packages
      where id = ${id} ${opts.includeRefunded ? db`` : db`and refunded_at is null`}
@@ -58,7 +59,7 @@ export async function livePackageById(
   return r ? toPackageRow(r) : null;
 }
 
-/** A raw row as the doors read it, its size ASSERTED on the ladder first. */
+/** A raw row as the doors read it, its size ASSERTED on the ladder first (the sizes a row may hold, 256 included). */
 function toPackageRow(r: RawPackageRow): PackageRow {
   if (!isOnlineSize(r.size)) {
     throw new HttpError(500, `Online Chess package ${r.id} holds size ${r.size}, which is not on the ladder; refusing to price it`, "online_package_size_invalid");
@@ -73,6 +74,7 @@ function toPackageRow(r: RawPackageRow): PackageRow {
     creditsPaid: r.credits_paid,
     creditsRefunded: r.credits_refunded,
     creditsForfeited: r.credits_forfeited,
+    creditsPer16: r.credits_per_16,
     paidAt: r.paid_at,
     paidBy: r.paid_by,
     frozenAt: r.frozen_at,

@@ -439,9 +439,13 @@ describe("Task 7: effectiveEntrantCap and capBinder with the size", () => {
 });
 
 describe("Task 7: ONLINE_SIZE_FULL", () => {
-  it("every size on the ladder: 422 with `size` and the next size up (null at 256), and a sentence that sells nothing", () => {
-    // typed from the leaf's ladder 16/32/64/128/256 (decision 5), not read from nextSize()
-    const next: [OnlineSize, OnlineSize | null][] = [[16, 32], [32, 64], [64, 128], [128, 256], [256, null]];
+  it("every size on sale: 422 with `size` and the next size up (null at the largest, 128: 256 came off sale), and a sentence that sells nothing", () => {
+    // The ladder's own declaration (the sizes on sale, ascending), each size's next the one after it in the list - read off the ladder, not
+    // off nextSize(). The premises make the table mean something: more than one size, so some size HAS a next, and exactly one has none.
+    expect([...ONLINE_SIZES], "premise: ascending").toEqual([...ONLINE_SIZES].sort((a, b) => a - b));
+    const next: [OnlineSize, OnlineSize | null][] = ONLINE_SIZES.map((size, i): [OnlineSize, OnlineSize | null] => [size, ONLINE_SIZES[i + 1] ?? null]);
+    expect(next.length, "premise: the ladder has sizes").toBeGreaterThan(1);
+    expect(next.filter(([, n]) => n === null).map(([s]) => s), "premise: only the largest has no next").toEqual([ONLINE_SIZES[ONLINE_SIZES.length - 1]]);
     let checked = 0;
     for (const [size, want] of next) {
       const err = onlineSizeFullError(size);
@@ -456,6 +460,7 @@ describe("Task 7: ONLINE_SIZE_FULL", () => {
       checked += 1;
     }
     expect(checked, "sizes checked").toBe(ONLINE_SIZES.length);
+    expect(checked, "anti-vacuity: the ladder has the four sizes on sale").toBeGreaterThanOrEqual(4);
   });
 
   it("assertSizeRoom: the line falls between size and size + 1, for every size", () => {
@@ -468,7 +473,8 @@ describe("Task 7: ONLINE_SIZE_FULL", () => {
       );
       checked += 1;
     }
-    expect(checked).toBe(5);
+    expect(checked, "sizes checked").toBe(ONLINE_SIZES.length);
+    expect(checked, "anti-vacuity: the ladder has the four sizes on sale").toBeGreaterThanOrEqual(4);
   });
 });
 

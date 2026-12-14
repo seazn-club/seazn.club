@@ -130,15 +130,17 @@ describe("the gate: offered:false reads NOTHING (review #11 — the scorer's and
     expect(checked).toBe(9);
   });
 
-  it("the loader's reads: offered:true calls each dependency AT MOST once per render (hasFeature exactly twice, both competition-scoped) — the count cannot grow unnoticed", async () => {
+  it("the loader's reads: offered:true calls each dependency AT MOST once per render (hasFeature exactly three times, all competition-scoped) — the count cannot grow unnoticed", async () => {
     relay.balance.mockResolvedValue(3);
     const got = await load({ status: "success", sessionId: "cs_reads" });
     expect(got, "the positive pair: offered reads and returns a context").toBeDefined();
-    expect(hasFeature).toHaveBeenCalledTimes(2);
-    // An Event Pass grants for the competition it was bought for, so an org-wide resolve would deny the pass holder.
+    expect(hasFeature).toHaveBeenCalledTimes(3);
+    // An Event Pass grants for the competition it was bought for, so an org-wide resolve would deny the pass holder. The third read
+    // (PR 4 D3) is what the picker's cost lines are built from: `streaming.own_channel_free`, once, never per destination.
     expect(vi.mocked(hasFeature).mock.calls.map((c) => [c[1], c[2]])).toEqual([
       ["streaming.overlay", "comp-1"],
       ["streaming.relay", "comp-1"],
+      ["streaming.own_channel_free", "comp-1"],
     ]);
     // The overlay page's loader runs once per LISTED fixture (one here, the fixture page's).
     const once = [relay.reconcile, relay.balance, money.preferredCurrency, getDictionary, flags.isServerFeatureEnabled, prefs.streamPrefsOf, pageFacts.relayOverlayPageFacts, sponsors.cardsFor] as const;
@@ -239,6 +241,70 @@ describe("Task 14b: the Phone tab is handed the split and the monthly allowance 
     const stream = await load();
     expect(relay.balance).not.toHaveBeenCalled();
     expect(stream).toMatchObject({ streamBalance: 0, streamSplit: null, monthlyAllowance: 0 });
+  });
+});
+
+// PR 4 D3: the Phone tab's picker shows what each destination costs. The loader reads `streaming.own_channel_free` ONCE for the
+// competition and hands the tab the table `streamCostTable` builds from it, so the cost is decided in one place and the panel
+// reads a cell. The expected cells are the design's (§6): the organiser's own channels are free with a live Event Pass, Seazn is
+// one credit on every plan, and without a pass every destination is one credit.
+describe("PR 4 D3: the Phone tab is handed what each destination costs", () => {
+  const OWN = ["youtube", "facebook", "twitch", "kick", "custom_rtmp"] as const;
+  const passHeld = () => vi.mocked(hasFeature).mockImplementation(async () => true);
+  const noPass = () => vi.mocked(hasFeature).mockImplementation(async (_org, key) => key !== "streaming.own_channel_free");
+
+  it("a live pass: the five own channels are free (reason event_pass), Seazn is one credit - in the camera mode every start streams with", async () => {
+    passHeld();
+    const costs = (await load())?.streamCosts;
+    expect(costs, "premise: a table was handed over").not.toBeNull();
+    let free = 0;
+    for (const kind of OWN) {
+      expect(costs!.passthrough[kind], kind).toEqual({ credits: 0, reason: "event_pass" });
+      free++;
+    }
+    expect(free, "anti-vacuity: five own channels checked").toBe(5);
+    expect(costs!.passthrough.seazn).toEqual({ credits: 1, reason: "per_match" });
+  });
+
+  it("no pass: every destination is one credit - the empty case of the free set", async () => {
+    noPass();
+    const costs = (await load())?.streamCosts;
+    let paid = 0;
+    for (const kind of [...OWN, "seazn"] as const) {
+      expect(costs!.passthrough[kind], kind).toEqual({ credits: 1, reason: "per_match" });
+      paid++;
+    }
+    expect(paid).toBe(6);
+  });
+
+  it("read ONCE, for THIS competition, however many destinations the org has; a second render reads it again (no stale answer)", async () => {
+    passHeld();
+    await load();
+    const own = () => vi.mocked(hasFeature).mock.calls.filter((c) => c[1] === "streaming.own_channel_free").map((c) => [c[0], c[2]]);
+    expect(own()).toEqual([["org-1", "comp-1"]]);
+    noPass();
+    const second = await load();
+    expect(own(), "the second render asked again").toEqual([["org-1", "comp-1"], ["org-1", "comp-1"]]);
+    expect(second?.streamCosts?.passthrough.youtube.credits, "and the pass is gone from the second answer").toBe(1);
+  });
+
+  it("without the relay (no Phone tab) nothing is read and no table is handed over", async () => {
+    vi.mocked(hasFeature).mockImplementation(async (_org, key) => key !== "streaming.relay");
+    const got = await load();
+    expect(got?.relayEntitled, "premise: relay off").toBe(false);
+    expect(got?.streamCosts).toBeNull();
+    expect(vi.mocked(hasFeature).mock.calls.map((c) => c[1])).not.toContain("streaming.own_channel_free");
+  });
+
+  it("a deployment with no relay at all hands none either - the tab shows its unavailable state, which prices nothing", async () => {
+    setRelayDriversForTest(disabledRelayDrivers());
+    try {
+      const off = await load();
+      expect(off).toMatchObject({ relayEntitled: true, relayDisabled: true, streamCosts: null });
+    } finally {
+      setRelayDriversForTest(null);
+    }
+    expect((await load())?.streamCosts, "the positive pair: relay back, table back").not.toBeNull();
   });
 });
 
