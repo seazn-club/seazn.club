@@ -1,6 +1,6 @@
 // Shared state and helpers (pass/fail counters, check, sessions, the HTTP/DB helpers, tag): see the header of that file.
 import { BASE, check, newSession, raw, signIn, skip, smokeDb, smokeStripe, tag, setStaff, v1 } from "../harness.ts";
-import { stripeArmTarget } from "../stripe-target.ts";
+import { stripeArmGate } from "../stripe-target.ts";
 // A zero-import app module (the band and the product list), importable under `node --experimental-strip-types`; the band is read from
 // the code that enforces it, so a re-cut moves this suite with it.
 import {
@@ -21,7 +21,7 @@ import {
  * count of `discount.*` rows and of `discount_set` staff-log rows is the same after as before). An OFF with nothing stored is a 409.
  *
  * STRIPE (only with a test-mode STRIPE_SECRET_KEY, the Event Pass price synced in that sandbox, AND a target server started on this machine
- * (`stripeArmTarget`: the accepted write mints the coupon with the SERVER's key, which the runner's key says nothing about); skips cleanly
+ * (`stripeArmGate`: the accepted write mints the coupon with the SERVER's key, which the runner's key says nothing about); skips cleanly
  * otherwise, counted as a SKIP and never as a pass): a community buyer with one competition opens the pass checkout, and the session is read back from STRIPE.
  *   OFF  the promotion-code box is on and no coupon is attached;
  *   ON   the coupon the staff write minted is attached (`discounts`), there is NO promotion-code box, and Stripe's own total is its own
@@ -148,14 +148,9 @@ export async function discountSwitchSuite(): Promise<void> {
     const armed = await (async () => {
       // The target first: the accepted write below is made by the SERVER with its own key, so the runner's test-mode key proves nothing about what
       // it would mint (m6). A server that is not on this machine is not vouched for, and no accepted write is sent to it.
-      const target = stripeArmTarget(BASE);
-      if (!target.ok) {
-        skip(`discount switch: Stripe arm skipped (${target.why})`);
-        return null;
-      }
-      const key = process.env.STRIPE_SECRET_KEY;
-      if (!key || !(key.startsWith("sk_test") || key.startsWith("rk_test"))) {
-        skip("discount switch: Stripe arm skipped (no test-mode STRIPE_SECRET_KEY)");
+      const gate = stripeArmGate(BASE, process.env.STRIPE_SECRET_KEY);
+      if (!gate.ok) {
+        skip(`discount switch: Stripe arm skipped (${gate.why})`);
         return null;
       }
       try {

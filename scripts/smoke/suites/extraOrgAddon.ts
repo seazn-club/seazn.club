@@ -1,8 +1,9 @@
 // Shared state and helpers (pass/fail counters, check, sessions, the HTTP/DB helpers, tag): see the header of that file.
 import {
-  type Session, newSession, raw, call, check, signIn, tag, smokeDb, setPlan, insertEntitlementOverride,
+  type Session, BASE, newSession, raw, call, check, signIn, tag, smokeDb, setPlan, insertEntitlementOverride,
   removeEntitlementOverride, setStaff, smokeStripe,
 } from "../harness.ts";
+import { stripeArmGate } from "../stripe-target.ts";
 
 /**
  * v17 gap #293 — the extra-organisation recurring add-on, end to end at the
@@ -324,7 +325,7 @@ export async function extraOrgAddonSuite(): Promise<void> {
  * KEYLESS (always): only a superadmin may call it (a support member and a customer are refused 401, before the body is read); a
  * reason is required (400); a group with no live paid subscription is refused 409 with nothing written — no audit row, no email.
  *
- * STRIPE (only with a test-mode STRIPE_SECRET_KEY and the Pro catalog synced in that sandbox; skips cleanly otherwise, the
+ * STRIPE (only with a test-mode STRIPE_SECRET_KEY, a target server started on this machine (`stripeArmGate`) and the Pro catalog synced in that sandbox; skips cleanly otherwise, the
  * registration suites' convention): a real sandbox subscription on Pro monthly is linked to a fresh Pro group. Before staff touch it,
  * two customers are refused and the subscription's items are read back unchanged — the bill's own payer on the places route (401,
  * staff-only) and a co-owner who does not pay on the payer-gated seats route (403, `requireBillingOwner`): without either gate the
@@ -371,9 +372,9 @@ export async function extraOrgPlacesStaffSuite(): Promise<void> {
     count("places: nothing refused wrote an audit row", (await auditsOf(auth.org_id)).length === 0);
 
     // --- STRIPE --------------------------------------------------------------------------------------------------------------
-    const key = process.env.STRIPE_SECRET_KEY;
-    if (!key || !(key.startsWith("sk_test") || key.startsWith("rk_test"))) {
-      count("places: Stripe arm skipped (no test-mode STRIPE_SECRET_KEY)", true);
+    const gate = stripeArmGate(BASE, process.env.STRIPE_SECRET_KEY);
+    if (!gate.ok) {
+      count(`places: Stripe arm skipped (${gate.why})`, true);
       return;
     }
     const stripe = await smokeStripe();

@@ -32,3 +32,26 @@ export function stripeArmTarget(base: string): StripeArmTarget {
     why: `the target is ${host}, not a server started on this machine: the coupon is minted by THAT server with its own Stripe key, and nothing it serves reports whether that key is a sandbox`,
   };
 }
+
+/**
+ * Whether `key` is a Stripe TEST-mode key, secret (`sk_test_`) or restricted (`rk_test_`), the two forms `smokeStripe` accepts (this repo's own
+ * is a restricted one). An absent or empty key is not one. Only the prefix is read.
+ */
+export function isTestModeKey(key: string | undefined): boolean {
+  return /^[sr]k_test_/.test(key ?? "");
+}
+
+/**
+ * The one gate every smoke suite's Stripe arm takes before it creates or reads a Stripe object: the target is a server started on this machine
+ * (`stripeArmTarget`) AND the runner holds a test-mode key (`isTestModeKey`). The target is checked first, so a remote base is always refused with
+ * the target's reason, whatever key the runner holds. Three suites spelled this three ways before (`startsWith("sk_test")`, `/^[sr]k_test_/`, and
+ * the discount suite's own target check); they all call this now.
+ */
+export function stripeArmGate(base: string, key: string | undefined): StripeArmTarget {
+  const target = stripeArmTarget(base);
+  if (!target.ok) return target;
+  if (!isTestModeKey(key)) {
+    return { ok: false, why: "no test-mode STRIPE_SECRET_KEY, sk_test_* or rk_test_*" };
+  }
+  return { ok: true };
+}
