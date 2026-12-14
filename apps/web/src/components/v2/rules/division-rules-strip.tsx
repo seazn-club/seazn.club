@@ -95,6 +95,13 @@ export interface DivisionRulesStripProps {
   /** Online Chess credits (spec 2026-11-23 §8.1): what the "Players, up to" select, its price line and the format refusal are drawn
    *  from, read by the page (`onlinePackageView`). Absent where the club is not offered Online Chess: no select, no refusal. */
   onlinePackage?: OnlinePackageStrip;
+  /** #170: the card is folded into the fixtures bar's "Division rules" button. It stays mounted (the form it holds is the visit's),
+   *  and draws only what is owed whether or not it is open: the Online Chess package line. */
+  folded?: boolean;
+  /** Folded, the package line's "Change size" still has to reach the format panel: asks the bar to open the card. */
+  onExpand?: () => void;
+  /** The id the bar's button points at (`aria-controls`). */
+  id?: string;
 }
 
 /** What the strip knows about the division's Online Chess package, shared by the saved strip and the builder's draft. Every number
@@ -189,6 +196,9 @@ export function DivisionRulesStrip({
   format,
   viewerPlan,
   onlinePackage,
+  folded = false,
+  onExpand,
+  id,
 }: DivisionRulesStripProps) {
   const msg = useMsg();
   const plural = useMsgPlural();
@@ -731,54 +741,65 @@ export function DivisionRulesStrip({
     </div>
   );
 
+  const packageLine = onlinePackage !== undefined && draft === undefined && onlinePackage.stored !== null && onlineShown;
+
   return (
-    <section className="card min-w-0 p-0" aria-labelledby={`${panelId}-title`} data-testid="division-rules-strip">
-      <div className="flex min-w-0 flex-col gap-3 px-4 py-3 md:flex-row md:items-start md:justify-between">
-        <div className="min-w-0">
-          <h2 id={`${panelId}-title`} className="text-sm font-semibold text-slate-900">
-            {msg("rulesStrip.title")}
-          </h2>
-          <p className="mt-0.5 text-xs text-slate-600">{msg("rulesStrip.lead")}</p>
-          {format !== undefined && draft === undefined && (
-            <p className="mt-1.5">
-              <span className="inline-block max-w-full rounded-full bg-purple-50 px-2.5 py-0.5 text-xs font-medium text-purple-800 [overflow-wrap:anywhere]" data-testid="division-rules-format-chip">
-                {formatChipText(format.stages, msg)}
-                {/* A fact, not a control (canvas SettingsPhone, moved here from Settings › Format's summary with the format):
-                    a chess division that plays online says so whatever the club's flag, so a flag turned off does not hide it. */}
-                {sportKey === "boardgame" && savedFormOnlinePlay === "lichess" && ` · ${msg("divset.onlinePlay.summaryOn")}`}
-              </span>
-            </p>
-          )}
-          {summary.length > 0 && (
-            <p className="mt-1 min-w-0 break-words text-xs text-slate-800" data-testid="division-rules-summary">
-              {summary.join(" · ")}
-            </p>
-          )}
+    <section
+      id={id}
+      className="card min-w-0 p-0"
+      aria-labelledby={folded ? undefined : `${panelId}-title`}
+      aria-label={folded ? msg("rulesStrip.title") : undefined}
+      data-testid={folded ? undefined : "division-rules-strip"}
+      hidden={folded && !packageLine}
+    >
+      {!folded && (
+        <div className="flex min-w-0 flex-col gap-3 px-4 py-3 md:flex-row md:items-start md:justify-between">
+          <div className="min-w-0">
+            <h2 id={`${panelId}-title`} className="text-sm font-semibold text-slate-900">
+              {msg("rulesStrip.title")}
+            </h2>
+            <p className="mt-0.5 text-xs text-slate-600">{msg("rulesStrip.lead")}</p>
+            {format !== undefined && draft === undefined && (
+              <p className="mt-1.5">
+                <span className="inline-block max-w-full rounded-full bg-purple-50 px-2.5 py-0.5 text-xs font-medium text-purple-800 [overflow-wrap:anywhere]" data-testid="division-rules-format-chip">
+                  {formatChipText(format.stages, msg)}
+                  {/* A fact, not a control (canvas SettingsPhone, moved here from Settings › Format's summary with the format):
+                      a chess division that plays online says so whatever the club's flag, so a flag turned off does not hide it. */}
+                  {sportKey === "boardgame" && savedFormOnlinePlay === "lichess" && ` · ${msg("divset.onlinePlay.summaryOn")}`}
+                </span>
+              </p>
+            )}
+            {summary.length > 0 && (
+              <p className="mt-1 min-w-0 break-words text-xs text-slate-800" data-testid="division-rules-summary">
+                {summary.join(" · ")}
+              </p>
+            )}
+          </div>
+          <div className="flex min-w-0 flex-wrap gap-2" role="group" aria-label={msg("rulesStrip.title")}>
+            {format !== undefined && draft === undefined && <DivisionFormatButton {...format} />}
+            {panels.map((p) => {
+              const on = open.has(p.id);
+              return (
+                <button
+                  key={p.id}
+                  type="button"
+                  aria-expanded={on}
+                  aria-controls={`${panelId}-${p.id}`}
+                  data-testid={`division-rules-toggle-${p.id}`}
+                  onClick={() => toggle(p.id)}
+                  className={`inline-flex min-h-11 items-center rounded-lg border px-3 text-xs font-semibold focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-purple-600 ${on ? TOGGLE_ON : TOGGLE_OFF}`}
+                >
+                  {p.label}
+                </button>
+              );
+            })}
+          </div>
         </div>
-        <div className="flex min-w-0 flex-wrap gap-2" role="group" aria-label={msg("rulesStrip.title")}>
-          {format !== undefined && draft === undefined && <DivisionFormatButton {...format} />}
-          {panels.map((p) => {
-            const on = open.has(p.id);
-            return (
-              <button
-                key={p.id}
-                type="button"
-                aria-expanded={on}
-                aria-controls={`${panelId}-${p.id}`}
-                data-testid={`division-rules-toggle-${p.id}`}
-                onClick={() => toggle(p.id)}
-                className={`inline-flex min-h-11 items-center rounded-lg border px-3 text-xs font-semibold focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-purple-600 ${on ? TOGGLE_ON : TOGGLE_OFF}`}
-              >
-                {p.label}
-              </button>
-            );
-          })}
-        </div>
-      </div>
+      )}
 
       {/* The package's own line: the amber "not paid" line or the paid chip, and the receipt each opens (spec 8.3-8.7). A draft pays nothing. */}
-      {onlinePackage !== undefined && draft === undefined && onlinePackage.stored !== null && onlineShown && (
-        <div className="border-t border-slate-100 px-4 py-3" data-testid="division-online-package-line">
+      {packageLine && onlinePackage !== undefined && onlinePackage.stored !== null && (
+        <div className={folded ? "px-4 py-3" : "border-t border-slate-100 px-4 py-3"} data-testid="division-online-package-line">
           <OnlinePackageHost
             divisionId={divisionId}
             stored={onlinePackage.stored}
@@ -792,6 +813,7 @@ export function DivisionRulesStrip({
             request={onlinePackage.receipt}
             pick={paidPick}
             onChangeSize={() => {
+              onExpand?.();
               setOpen((prev) => new Set(prev).add("format"));
               setFocusSize((n) => n + 1);
             }}
@@ -801,7 +823,7 @@ export function DivisionRulesStrip({
         </div>
       )}
 
-      {open.has("format") && (
+      {!folded && open.has("format") && (
         <div id={`${panelId}-format`} role="region" aria-label={msg("rulesStrip.format")} className="space-y-3 border-t border-slate-100 px-4 py-3" data-testid="division-rules-panel-format">
           <h3 className="text-xs font-semibold text-slate-800">{msg("rulesStrip.format")}</h3>
           {mode === "locked" ? (
@@ -883,7 +905,7 @@ export function DivisionRulesStrip({
         </div>
       )}
 
-      {offersTable && open.has("points") && (
+      {!folded && offersTable && open.has("points") && (
         <div id={`${panelId}-points`} role="region" aria-label={msg("stagePoints.title")} className="space-y-3 border-t border-slate-100 px-4 py-3" data-testid="division-rules-panel-points">
           <h3 className="text-xs font-semibold text-slate-800">{msg("stagePoints.title")}</h3>
           <PointsEditor
@@ -904,7 +926,7 @@ export function DivisionRulesStrip({
         </div>
       )}
 
-      {offersTable && open.has("tiebreaks") && (
+      {!folded && offersTable && open.has("tiebreaks") && (
         <div id={`${panelId}-tiebreaks`} role="region" aria-label={msg("stageTiebreaks.title")} className="space-y-3 border-t border-slate-100 px-4 py-3" data-testid="division-rules-panel-tiebreaks">
           <h3 className="text-xs font-semibold text-slate-800">{msg("stageTiebreaks.title")}</h3>
           <TiebreaksEditor

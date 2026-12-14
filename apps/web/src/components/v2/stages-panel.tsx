@@ -24,7 +24,7 @@ import {
 } from "@/lib/classify-act-error";
 export { classifyActError, generatePreconditionMessage };
 export type { MatchNameLookup, StageNameLookup };
-import { Fragment, useCallback, useEffect, useMemo, useRef, useState, useTransition } from "react";
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState, useTransition, type ReactNode } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { routes } from "@/lib/routes";
@@ -69,7 +69,7 @@ import { UpgradeGate } from "@/components/upgrade-gate";
 import type { ViewerPlan } from "@/lib/viewer-plan";
 import type { HoldState } from "@/server/relay/domain/session";
 import { useConfirm } from "@/components/ui/confirm-provider";
-import { ChevronRight } from "lucide-react";
+import { ChevronRight, SlidersHorizontal } from "lucide-react";
 import { useLocaleOrDefault, useMsg, useMsgPlural } from "@/components/i18n/dict-provider";
 import { useNow } from "@/components/public-site/match-centre/use-now";
 import { seedingErrorMessage } from "@/lib/seeding-error";
@@ -103,6 +103,7 @@ import { stageCardCollapse, stageCounts, unitLabelKey } from "@/lib/stage-card/s
 import { pointsDiffer, stagePaysResultPoints, stageTakesPoints } from "@/components/v2/stage-rules/stage-points-model";
 import { TiebreaksEditor, stageLikeOf } from "@/components/v2/rules/tiebreaks-editor";
 import { DivisionRulesStrip, TOGGLE_OFF, TOGGLE_ON, type DivisionRulesStripProps, type RulesPanel } from "@/components/v2/rules/division-rules-strip";
+import { thirdPlaceModeOf } from "@/lib/third-place";
 import { BracketPanel } from "@/components/v2/bracket-panel";
 import { FinalPlacesCard } from "@/components/final-places-card";
 import type { FinalPlacesView } from "@/lib/final-places-view";
@@ -308,6 +309,8 @@ interface FixtureRow {
  *  either way. A page render WITH folded rounds always sends a new array (the server builds it each time), and the sheet then
  *  re-reads every folded round it has open (review I1) - which is the point, not a waste. */
 const NO_FOLDED_ROUNDS: readonly FoldedRunSheetRound[] = [];
+/** #170: the folded Division rules card's id, for the fixtures bar button's `aria-controls` (one per page). */
+const RULES_CARD_ID = "division-rules-card";
 /** #281: how many searched entrants one `rounds?entrants=` read carries. */
 const SEARCH_IDS_PER_READ = 150;
 // A constant, not a `{}` default in the signature: the scroll after a press re-reads this prop by identity.
@@ -1032,6 +1035,13 @@ export function StagesPanel({ divisionId, competitionId, orgSlug, compSlug, divS
   // person's fold, so it is never hidden behind a choice made before it existed. Both are written during render, never in an effect.
   const [stageLatch, setStageLatch] = useState<ReadonlyMap<string, boolean>>(() => new Map());
   const [attentionWas, setAttentionWas] = useState<ReadonlySet<string>>(() => new Set(attentionStageIds ?? []));
+  // #170: once play has started (a real match past `scheduled`, folded rounds' too) the Division rules card folds into a button in the
+  // fixtures bar. Read once, like the card latches above: a match that starts during the visit must not move the card under the reader.
+  const [rulesFold] = useState(
+    () => matchesBegun(fixtures.map(toRunSheetFixture)) + foldedRounds.reduce((n, r) => n + r.begun, 0) > 0,
+  );
+  // A deep link into the card (`?format=open`, an open panel) opens it.
+  const [rulesOpen, setRulesOpen] = useState(() => rulesStrip?.format?.initialOpen === true || (rulesStrip?.initialOpen?.length ?? 0) > 0);
   const togglePanel = (stageId: string, panel: StagePanelKey) => {
     const flip = (key: string) => (prev: ReadonlySet<string>) => {
       const next = new Set(prev);
@@ -1505,9 +1515,31 @@ export function StagesPanel({ divisionId, competitionId, orgSlug, compSlug, divS
       ? runSheetSearch.ids.size > 0 && foldedRounds.length > 0
       : (filter === "all" && foldedRounds.length > 0) || (filter === "unscheduled" && foldedUnscheduled > 0));
 
+  // #170: the bar's own buttons. Division rules only once the card has folded into it; Documents whenever exports are on.
+  const rulesToggle = rulesStrip !== undefined && rulesFold;
+  const barTools =
+    rulesToggle || canExport ? (
+      <div data-testid="fixtures-bar-tools" className="flex min-w-0 flex-wrap gap-2 max-md:w-full md:ml-auto">
+        {rulesToggle && (
+          <button
+            type="button"
+            data-testid="fixtures-rules-toggle"
+            aria-expanded={rulesOpen}
+            aria-controls={RULES_CARD_ID}
+            onClick={() => setRulesOpen((open) => !open)}
+            className={`inline-flex min-h-11 items-center justify-center gap-1.5 rounded-lg border px-3 text-xs font-semibold focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-purple-600 max-md:flex-auto max-md:gap-1 max-md:px-1.5 ${rulesOpen ? TOGGLE_ON : TOGGLE_OFF}`}
+          >
+            <SlidersHorizontal aria-hidden className="h-4 w-4 shrink-0" />
+            {msg("rulesStrip.title")}
+          </button>
+        )}
+        {canExport && <DocumentsMenu divisionId={divisionId} competitionId={competitionId} />}
+      </div>
+    ) : null;
+
   return (
     <div className="space-y-6">
-      {rulesStrip !== undefined && <DivisionRulesStrip {...rulesStrip} />}
+      {rulesStrip !== undefined && !rulesFold && <DivisionRulesStrip {...rulesStrip} />}
       {notice && (
         <p className="flex items-center gap-2 rounded-md bg-emerald-50 px-3 py-2 text-sm text-emerald-700" role="status" data-outcome-line data-testid="schedule-notice">
           {notice}
@@ -1622,17 +1654,6 @@ export function StagesPanel({ divisionId, competitionId, orgSlug, compSlug, divS
         </button>
       )}
 
-      {/* Print (item 8). The tz caption that used to sit beside this moved
-          into `<RunSheet>`, under its filter segment (Competition Desk W2,
-          Task 4/C2) — same `data-testid="tz-caption"`, so nothing that
-          locates it by testid needs to change. `DocumentsMenu` itself is
-          UNCHANGED here for now: it moves to the stage rail in Task 5, which
-          does not exist yet. */}
-      <div className="flex flex-wrap items-center gap-3">
-        <div className="flex-1" />
-        {canExport && <DocumentsMenu divisionId={divisionId} competitionId={competitionId} />}
-      </div>
-
       {/* Match Day B1 (spec 2026-10-31 §9, "remove the Now playing banner"): the in-play strip that floated above the rounds
           is gone — what is being played is Match Day's to show. The run sheet below still lists every match, in play or not. */}
 
@@ -1643,7 +1664,8 @@ export function StagesPanel({ divisionId, competitionId, orgSlug, compSlug, divS
       {/* Match Day C3: the division's fixtures filter, then the stage cards, each holding its own stage's rows. The wrapper keeps the
           `run-sheet` testid the desk's tests and page-level scans know (one per division, absent when there are no fixtures). */}
       <div data-testid={runSheetBlocks.length > 0 ? "run-sheet" : undefined} className="space-y-6">
-        {runSheetBlocks.length > 0 && (
+        {/* #170: one fixtures bar - the filters, then the buttons. Before there are matches it holds the buttons alone. */}
+        {runSheetBlocks.length > 0 ? (
           <div className="card">
             <RunSheetFilterBar
               blocks={runSheetBlocks}
@@ -1657,8 +1679,20 @@ export function StagesPanel({ divisionId, competitionId, orgSlug, compSlug, divS
               foldedUnscheduled={foldedUnscheduled}
               query={search}
               onQuery={setSearch}
-            />
+            >
+              {barTools}
+            </RunSheetFilterBar>
           </div>
+        ) : (
+          barTools && (
+            <div className="card relative flex flex-wrap items-center gap-3 px-4 py-3" data-testid="fixtures-bar">
+              {barTools}
+            </div>
+          )
+        )}
+        {/* The folded Division rules card, directly under the bar that opens it. */}
+        {rulesStrip !== undefined && rulesFold && (
+          <DivisionRulesStrip {...rulesStrip} id={RULES_CARD_ID} folded={!rulesOpen} onExpand={() => setRulesOpen(true)} />
         )}
         {runSheetBlocks.length > 0 && !anyRowsKept && (
           <div data-testid="run-sheet-empty" className="card px-4 py-10 text-center">
@@ -1683,6 +1717,21 @@ export function StagesPanel({ divisionId, competitionId, orgSlug, compSlug, divS
         .sort((a, b) => a.seq - b.seq)
         .map((stage) => {
         const stageFixtures = fixtures.filter((f) => f.stage_id === stage.id);
+        // #170: a knockout's Third place, mounted twice below - the control inside Match rules, the problems on the card.
+        const thirdPlace =
+          stage.kind === "knockout"
+            ? {
+                stageId: stage.id,
+                config: stage.config,
+                fed: (stage.progression !== null && stage.progression !== undefined) || activeEntrantIds === undefined,
+                started: startedKnockoutStageIds.includes(stage.id) || stageFixtures.some((f) => !isBye(toRunSheetFixture(f)) && f.status !== "scheduled"),
+                field: activeEntrantIds?.length ?? 0,
+                dropped: thirdPlaceDropped.includes(stage.id),
+                canEdit,
+              }
+            : null;
+        // Without a sport module there is no Match rules panel (`StageRulesArea` draws nothing): the card keeps the whole control.
+        const hasRulesPanel = sportKey !== undefined && moduleFor(sportKey) !== null;
         // W5 follow-ups C: the stage's folded rounds' share of every figure below (zero for a stage that ships every row).
         const foldedShare = foldedTally(foldedRounds, stage.id);
         const stageRowCount = stageFixtures.length + foldedShare.rows;
@@ -2606,22 +2655,14 @@ export function StagesPanel({ divisionId, competitionId, orgSlug, compSlug, divS
                     pointsOpen={panelOpen(stage.id, "points")}
                     tiebreaksOpen={panelOpen(stage.id, "tiebreaks")}
                     onClose={(panel) => closePanel(stage.id, panel)}
+                    formatExtra={thirdPlace && <StageThirdPlace {...thirdPlace} part="panel" />}
                   />
                 )}
 
-                {/* B4 T10 (X-TP-2, X-TP-6; picks 1A/7A; C35): a knockout stage's Third place, beside its other settings: editable until a
-                    line has started, then read-only; a plate's dropped third-place match said in one line. */}
-                {stage.kind === "knockout" && (
-                  <StageThirdPlace
-                    stageId={stage.id}
-                    config={stage.config}
-                    fed={(stage.progression !== null && stage.progression !== undefined) || activeEntrantIds === undefined}
-                    started={startedKnockoutStageIds.includes(stage.id) || stageFixtures.some((f) => !isBye(toRunSheetFixture(f)) && f.status !== "scheduled")}
-                    field={activeEntrantIds?.length ?? 0}
-                    dropped={thirdPlaceDropped.includes(stage.id)}
-                    canEdit={canEdit}
-                  />
-                )}
+                {/* B4 T10 (X-TP-2, X-TP-6; picks 1A/7A; C35): a knockout stage's Third place: editable until a line has started, then
+                    read-only. #170: the control is inside Match rules (above); the card keeps what is wrong - a Play-off the field can no
+                    longer play, a plate's dropped match - and is the whole of it where there is no Match rules panel. */}
+                {thirdPlace && <StageThirdPlace {...thirdPlace} part={hasRulesPanel ? "problems" : "all"} />}
 
                 {/* W6 app B T10 (X-DE-9; R24 picks 1 and 2): a double elimination's Grand final - "Reset if needed | Single match" - beside its other
                     settings, in Third place's own place. Editable until the first grand final has a result (the server's read, `resetLockedStageIds`),
@@ -3565,6 +3606,7 @@ function StageRulesArea({
   pointsOpen,
   tiebreaksOpen,
   onClose,
+  formatExtra,
 }: {
   msg: Msg;
   stageId: string;
@@ -3590,6 +3632,8 @@ function StageRulesArea({
   pointsOpen: boolean;
   tiebreaksOpen: boolean;
   onClose: (panel: RulesPanel) => void;
+  /** #170: a setting that lives in the Match rules panel but saves itself (a knockout's Third place). */
+  formatExtra?: ReactNode;
 }) {
   const sportModule = useMemo(() => moduleFor(sportKey), [sportKey]);
   const readOnly = locked || !canEdit;
@@ -3683,7 +3727,9 @@ function StageRulesArea({
     takesPoints && tiebreaks !== null
       ? tiesSummary(tiebreaks.tableRules.tiebreakers.keys, (k) => msg(unitLabelKey(k, sportKey)), msg("stageCard.summary.then"))
       : null;
-  const parts = [formatText, personalPoints, pointsText, tiesSteps === null ? null : msg("stageCard.summary.ties", { steps: tiesSteps })].filter(
+  // #170: the third-place choice is out of sight in the panel, so the line says the one that is not the default.
+  const playoffText = kind === "knockout" && thirdPlaceModeOf(stageConfig) === "playoff" ? msg("thirdPlace.summaryPlayoff") : null;
+  const parts = [formatText, playoffText, personalPoints, pointsText, tiesSteps === null ? null : msg("stageCard.summary.ties", { steps: tiesSteps })].filter(
     (x): x is string => x !== null && x !== "",
   );
   // "A stage that differs says so" (item 12): which of the three sections no longer follow the division.
@@ -3828,6 +3874,7 @@ function StageRulesArea({
           )}
           {!readOnly && <p className="text-xs text-slate-500">{msg("schedule.stageFormat.hint")}</p>}
           {error !== null && <p className="text-xs text-red-600">{error}</p>}
+          {formatExtra}
         </div>
       )}
       {/* W2c Task 18 (S3): the stage's own points, a table stage only (a bracket has no table to rank). Its own PUT arm and

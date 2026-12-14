@@ -15,7 +15,7 @@ import {
   stageCardOf,
   withDb,
 } from "../helpers";
-import { openPanels } from "../helpers/rules-strip";
+import { openPanels, openRulesFold } from "../helpers/rules-strip";
 import { dismissCookieBanner } from "../scorepad-a11y-kit";
 import { uiEn, fill } from "../match-room-kit";
 
@@ -134,6 +134,7 @@ test.describe("The stage card, walked", () => {
     // ── the page, and the Division rules strip ───────────────────────────────────────────────────────────────────────────────
     await page.goto(await divisionPath(request, divisionId, "?tab=fixtures"), { waitUntil: "load" });
     await dismissCookieBanner(page);
+    await openRulesFold(page); // matches are scored: the card is folded into the fixtures bar (#170)
     const strip = page.getByTestId("division-rules-strip");
     await expect(strip).toBeVisible({ timeout: NAV_MS });
     await expect(strip.getByRole("heading", { name: uiEn["rulesStrip.title"]! })).toBeVisible();

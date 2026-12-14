@@ -25,6 +25,7 @@ import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { test, expect, type Locator, type Page } from "@playwright/test";
 import { TAG, apiJson, divisionPath, expandStageCard, expectNoHorizontalScroll, stageCardOf } from "../helpers";
+import { openRulesFold } from "../helpers/rules-strip";
 import { dismissCookieBanner } from "../scorepad-a11y-kit";
 import { addEntrant, deDivision, frameOf, homeWins, newCompetition, playable, say } from "../support/w6-double-elim-kit";
 import { chipWord, completeStage, expectedChips, knockoutDivision, playOut, rulebookDoubleElim, rulebookKnockout, slugsOf } from "../support/final-places-kit";
@@ -341,6 +342,7 @@ test.describe("W6 double elimination, the A2 surfaces at this width", () => {
     await homeWins(request, first!.id); // scoring has started, so the Format control is locked and says why
     await page.goto(`${path}?tab=fixtures`);
     await dismissCookieBanner(page);
+    await openRulesFold(page); // and the card is folded into the fixtures bar (#170)
     const button = page.getByTestId("division-rules-format");
     await button.scrollIntoViewIfNeeded();
     const vw = page.viewportSize()!.width;

@@ -31,7 +31,7 @@ import { builtinModules } from "@seazn/engine/sports";
 import { HOLD_MS } from "../../src/components/v2/scorepad/queue";
 import { TAG, addEntrantsViaApi, apiJson, divisionPath, expectNoHorizontalScroll, fixturePath, openStagePanel, stageCardOf } from "../helpers";
 import { dismissCookieBanner } from "../scorepad-a11y-kit";
-import { openPanels } from "../helpers/rules-strip";
+import { openPanels, openRulesFold } from "../helpers/rules-strip";
 import { closeOpenContexts } from "../spectator-public-helpers";
 import { API_CALL_MS, activeOrgSlug, dictString, division, entrants, eventStream, person, publicCompetition, spectator } from "../spectator-w2-kit";
 import { openMatchActions } from "../helpers/match-actions";
@@ -1330,6 +1330,7 @@ test("pin: a started stage's public table does not move after the division defau
   // Points in its Points panel (a win now pays 4): the save lands and says the started stage keeps what it started with.
   await page.goto(await divisionPath(request, r.divisionId, "?tab=fixtures"), { waitUntil: "load" });
   await dismissCookieBanner(page);
+  await openRulesFold(page); // results are in: the card is folded into the fixtures bar (#170)
   const strip = page.getByTestId("division-rules-strip");
   await expect(strip).toBeVisible({ timeout: STEP_MS });
   await openPanels(strip, "points", "tiebreaks");

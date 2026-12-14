@@ -22,7 +22,7 @@ import { expectStageToolsSheet } from "../helpers/stage-tools-sheet";
 import { moduleOf, summaryFormatText } from "../helpers/stage-summary";
 import { RULEBOOK_SPLITS } from "../../src/components/v2/stage-rules/__tests__/_points-split-rulebook";
 import { dismissCookieBanner } from "../scorepad-a11y-kit";
-import { openPanels, saveFormat } from "../helpers/rules-strip";
+import { openPanels, openRulesFold, saveFormat } from "../helpers/rules-strip";
 import { withDb } from "../rs007-money-kit";
 import { payThroughPayDoor } from "../match-room-kit";
 import { onlinePrice } from "../online-chess-rate";
@@ -226,7 +226,12 @@ test("W2c stage format row at every width: sections, the deciders notice and the
   const interactive = editor.locator("select, input, button");
   const n = await interactive.count();
   expect(n, "the editor has controls to measure").toBeGreaterThan(4);
-  for (let i = 0; i < n; i++) await assertTapFloor(interactive.nth(i), `football editor control ${i}`);
+  for (let i = 0; i < n; i++) {
+    const c = interactive.nth(i);
+    // #170: the Third place radios are in this panel; they are drawn sr-only and tapped through their <label>.
+    const radio = await c.evaluate((el) => el instanceof HTMLInputElement && el.type === "radio");
+    await assertTapFloor(radio ? c.locator("xpath=ancestor::label[1]") : c, `football editor control ${i}`);
+  }
   // Both deciders off: the notice shows, inside the row, at this width.
   await row.getByTestId("stage-rule-field-extraTime").locator("select").selectOption("off");
   await row.getByTestId("stage-rule-field-shootout").locator("select").selectOption("off");
@@ -1159,6 +1164,7 @@ test("W2c division lock lines at every width: each line is on screen and readabl
 
   await page.goto(await divisionPath(request, div.data!.id, "?tab=fixtures"), { waitUntil: "load" });
   await dismissCookieBanner(page);
+  await openRulesFold(page); // a match has started: the card is folded into the fixtures bar (#170)
   const strip = page.getByTestId("division-rules-strip");
   await expect(strip).toBeVisible({ timeout: 20_000 });
   await openPanels(strip, "format");

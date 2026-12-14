@@ -23,7 +23,7 @@ import { legacyPointsRule, pointsRuleAwardReachesTable } from "@seazn/engine/com
 import { builtinModules } from "@seazn/engine/sports";
 import { TAG, apiJson, divisionPath, openStagePanel, stageCardOf } from "./helpers";
 import { dismissCookieBanner } from "./scorepad-a11y-kit";
-import { openPanels } from "./helpers/rules-strip";
+import { openPanels, openRulesFold } from "./helpers/rules-strip";
 import { SPORT_RULES } from "../src/lib/match-rules";
 import { pointsLine } from "../src/lib/points-line";
 import { rulesLineText } from "../src/lib/rules-line";
@@ -105,6 +105,7 @@ async function startMatch(request: APIRequestContext, fixtureId: string): Promis
 async function openFormat(page: Page, request: APIRequestContext, divisionId: string): Promise<void> {
   await page.goto(await divisionPath(request, divisionId, "?tab=fixtures"), { waitUntil: "load" });
   await dismissCookieBanner(page);
+  await openRulesFold(page);
   const strip = page.getByTestId("division-rules-strip");
   await expect(strip).toBeVisible({ timeout: STEP_MS });
   await openPanels(strip, "format", "points");
@@ -119,6 +120,7 @@ async function expectStructure(page: Page, request: APIRequestContext, divisionI
   await expect(page.getByTestId("division-rules-moved"), "Settings points at the strip for the rules").toBeVisible();
   await expect(page.getByTestId("division-settings").getByRole("button", { name: /^Format/ }), "no Format group in Settings").toHaveCount(0);
   await page.goto(await divisionPath(request, divisionId, "?tab=fixtures"), { waitUntil: "load" });
+  await openRulesFold(page);
   const button = page.getByTestId("division-rules-format");
   await expect(button).toBeVisible({ timeout: STEP_MS });
   if (state === "locked") {

@@ -5,7 +5,7 @@
 // Expected values are the rulebook's and the line rows read before the Complete; none comes from the Complete answer. Later
 // batches add their journeys to this file.
 import { expect, request as pwRequest, test, type APIRequestContext } from "@playwright/test";
-import { TAG, activeOrg, addEntrantsViaApi, apiJson, competitionPath, divisionPath, pickBuilderSport, showAllFormats, withDb } from "./helpers";
+import { TAG, activeOrg, addEntrantsViaApi, apiJson, competitionPath, divisionPath, openStagePanel, pickBuilderSport, showAllFormats, stageCardOf, withDb } from "./helpers";
 import { dismissCookieBanner } from "./scorepad-a11y-kit";
 
 interface Fx {
@@ -365,6 +365,8 @@ test.describe("X-TP-2 the organiser picks Play-off match in the builder and the 
 
     await page.goto(`/o/${org.slug}/c/${comp.data!.slug}/d/${divSlug}?tab=fixtures`);
     // The stage has begun: the organiser's page reads the control read-only (X-TP-6), whatever it was set to.
+    // #170: the stage card's Third place is inside its Match rules panel.
+    await openStagePanel(stageCardOf(page, ko.id), "format");
     await expect(page.getByTestId("stage-third-place-choice")).toHaveAttribute("data-read-only", "");
   });
 });

@@ -70,7 +70,8 @@ describe("X-DE-9 the stage card mounts the control on a double elimination, and 
     const de = panel("double_elim", { bracketReset: true });
     expect(de).toContain(GF);
     expect(de).not.toContain(TP);
-    const ko = panel("knockout", { thirdPlace: true });
+    // #170: Third place is inside the knockout's Match rules panel.
+    const ko = panel("knockout", { thirdPlace: true }, { initialOpenPanels: ["format"] });
     expect(ko).toContain(TP);
     expect(ko).not.toContain(GF);
     let others = 0;

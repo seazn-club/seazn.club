@@ -1,4 +1,5 @@
-// W4 app B, Task 10 (X-TP-2, X-TP-6; owner pick 1A; carry C35): the knockout stage card's Third place control. Editable until the
+// W4 app B, Task 10 (X-TP-2, X-TP-6; owner pick 1A; carry C35): the knockout stage card's Third place control, inside its Match rules
+// panel since #170 (the panel is opened here; a stuck Play-off and the dropped note stay on the card). Editable until the
 // stage starts, read-only (with the lock's own sentence) once a line has begun, the Play-off disabled below four entrants, and the
 // plate's dropped third-place match said in one line. Static markup: the PATCH wiring is the route's and the usecase's own tests.
 import { describe, expect, it, vi } from "vitest";
@@ -25,7 +26,9 @@ const PROPS = {
 };
 const CONTROL = 'data-testid="stage-third-place-choice"';
 const render = (over: Record<string, unknown> = {}) =>
-  renderToStaticMarkup(<StagesPanel {...PROPS} stages={[stage("s1", 1, "knockout", { thirdPlace: true })]} fixtures={[fixture("s1", 1)]} activeEntrantIds={ids(8)} {...over} />);
+  renderToStaticMarkup(
+    <StagesPanel {...PROPS} stages={[stage("s1", 1, "knockout", { thirdPlace: true })]} fixtures={[fixture("s1", 1)]} activeEntrantIds={ids(8)} initialOpenPanels={["format"]} {...over} />,
+  );
 /** renderToStaticMarkup escapes the apostrophe in "can't". */
 const html = (t: string) => t.replace(/&/g, "&amp;").replace(/'/g, "&#x27;");
 const count = (h: string, needle: string) => h.split(needle).length - 1;

@@ -12,7 +12,7 @@
 // panel is built from) for the FACT, permission-blind, instead of reading a
 // row's offered action. See the block above `keep` for the two defects that
 // coupling produced.
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { ChevronRight, Search } from "lucide-react";
 import { dayKeyInTz } from "@seazn/engine/scheduling/tz";
 import { useLocaleOrDefault, useMsg, useMsgPlural } from "@/components/i18n/dict-provider";
@@ -1125,6 +1125,7 @@ export function RunSheetFilterBar({
   foldedUnscheduled = 0,
   query = "",
   onQuery,
+  children,
 }: {
   blocks: readonly RunSheetBlock[];
   tz: string;
@@ -1141,6 +1142,8 @@ export function RunSheetFilterBar({
    *  the whole division). */
   query?: string;
   onQuery?: (query: string) => void;
+  /** #170: the bar's own buttons (Division rules, Documents), at its end. */
+  children?: ReactNode;
 }) {
   const searching = query.trim() !== "";
   const msg = useMsg();
@@ -1154,7 +1157,7 @@ export function RunSheetFilterBar({
     { value: "all", label: msg("runsheet.filter.all") },
   ];
   return (
-    <div className={`flex flex-wrap items-center gap-3 px-4 py-3 ${className ?? ""}`}>
+    <div className={`flex flex-wrap items-center gap-3 px-4 py-3 ${children ? "relative " : ""}${className ?? ""}`}>
       <div data-testid="run-sheet-filter" className="flex flex-wrap gap-1.5">
         {filters.map((f) => (
           <button
@@ -1187,9 +1190,11 @@ export function RunSheetFilterBar({
         </div>
       )}
       <div className="flex-1" />
-      <p className="text-xs text-slate-500" data-testid="tz-caption">
+      {/* Between `md` and `lg` the buttons sit beside the chips and the caption takes its own line under them. */}
+      <p className={`text-xs text-slate-500${children ? " md:max-lg:order-3 md:max-lg:basis-full" : ""}`} data-testid="tz-caption">
         {msg("schedule.tz.caption", { tz })}
       </p>
+      {children}
     </div>
   );
 }

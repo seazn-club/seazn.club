@@ -1,9 +1,9 @@
 "use client";
 // W4 app B, Task 10 (X-TP-2 UI half, X-TP-6; owner picks 1A, 7A; carry C35): a knockout stage's Third place, in the stage card's
-// settings. An organiser changes it until the stage starts (PATCH /stages/{id} `{ thirdPlace }`, which draws the lines again for
-// the new setting); once play has started it is READ-ONLY and says so in THIRD_PLACE_LOCKED's own words. A plate that was asked
-// for a third-place match and drew under two semi-finals says it was dropped (C35: `thirdPlaceDropped` is on the wire, nothing
-// showed it).
+// Match rules panel (#170); the card itself keeps only what is wrong. An organiser changes it until the stage starts
+// (PATCH /stages/{id} `{ thirdPlace }`, which draws the lines again for the new setting); once play has started it is READ-ONLY
+// and says so in THIRD_PLACE_LOCKED's own words. A plate that was asked for a third-place match and drew under two semi-finals
+// says it was dropped (C35: `thirdPlaceDropped` is on the wire, nothing showed it).
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { useMsg } from "@/components/i18n/dict-provider";
@@ -20,6 +20,7 @@ export function StageThirdPlace({
   field,
   dropped,
   canEdit,
+  part = "all",
 }: {
   stageId: string;
   config: Record<string, unknown> | null | undefined;
@@ -32,6 +33,9 @@ export function StageThirdPlace({
   /** C35: the plate drew without its third-place match (`thirdPlaceDropped`). */
   dropped: boolean;
   canEdit: boolean;
+  /** #170: "panel" is the control inside Match rules; "problems" is what stays on the card beside it (a Play-off the field can no
+   *  longer play, a dropped plate match). "all" is both, for a card with no Match rules panel. */
+  part?: "all" | "panel" | "problems";
 }) {
   const msg = useMsg();
   const router = useRouter();
@@ -60,10 +64,14 @@ export function StageThirdPlace({
     }
   }
 
-  if (!canEdit && !dropped) return null;
+  // A stored Play-off the field can no longer play, before play: a problem, so it stays on the card (never only inside the panel).
+  const stuck = stored === "playoff" && !offer.offered && !started;
+  const control = canEdit && (part === "all" || (part === "panel" ? !stuck : stuck));
+  const line = dropped && part !== "panel";
+  if (!control && !line) return null;
   return (
-    <div className="min-w-0 space-y-2 border-b border-slate-100 px-4 py-3" data-testid="stage-third-place">
-      {canEdit && (
+    <div className={`min-w-0 space-y-2 ${part === "panel" ? "border-t border-slate-200 pt-3" : "border-b border-slate-100 px-4 py-3"}`} data-testid="stage-third-place">
+      {control && (
         <ThirdPlaceChoice
           value={stored}
           onChange={(m) => void pick(m)}
@@ -72,9 +80,10 @@ export function StageThirdPlace({
           busy={busy}
           testId="stage-third-place-choice"
           storedView
+          savesOnPick={part === "panel"}
         />
       )}
-      {dropped && (
+      {line && (
         <p className="text-xs text-amber-800" data-testid="stage-third-place-dropped">
           {msg("thirdPlace.dropped")}
         </p>
