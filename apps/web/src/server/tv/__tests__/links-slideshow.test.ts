@@ -37,7 +37,7 @@ import { listTvScreens } from "../screens";
 import { tvPage } from "../tv-page";
 import { readTvAnswer, tvViewAnswer } from "../view-endpoint";
 import { HAS_DB, courtLink, makeQuickMatch, registerCourtViewRig, seedCompetition, seedDay, wallLink } from "./_court-view-rig";
-import { raceOnLockedRow } from "./_row-lock-race";
+import { raceAfterRowUpdate, raceOnLockedRow } from "./_row-lock-race";
 
 vi.mock("@/server/logger", () => {
   const quiet: Record<string, unknown> = { info: () => undefined, warn: () => undefined, error: () => undefined, debug: () => undefined, trace: () => undefined, fatal: () => undefined };
@@ -506,18 +506,60 @@ describe.skipIf(!HAS_DB)("a PATCH racing Regenerate on one slideshow row (the ro
     expect((await listTvScreens(day.auth, day.comp.id)).slideshow?.link.id).toBe(fresh.id);
   });
 
-  it("a third writer's change made while both wait is what both see: the PATCH is refused as the row is gone, the Regenerate carries the writer's ticks", async () => {
+  it("a third writer's change made while the Regenerate waits is what it carries, and the PATCH queued behind it is refused as the row is gone", async () => {
     const day = await seedDay();
     const [alpha, football] = await twoSports(day);
     const link = await slideshow(day);
-    // The holder (another PATCH, already past its own lock) stores [football] while a Regenerate and a PATCH of [alpha] wait.
+    // The holder (another PATCH, already past its own lock) stores [football] while the Regenerate waits. Once the holder has written,
+    // the row has a new version and Postgres picks who gets it first (the queue's order is only the run order while the holder merely
+    // locks), so the Regenerate is held at its insert, row in hand, and the PATCH of [alpha] starts behind IT: a fixed order, no sleeps.
+    let atInsert!: () => void;
+    const reached = new Promise<void>((resolve) => {
+      atInsert = resolve;
+    });
+    let letGo!: () => void;
+    const hold = new Promise<void>((resolve) => {
+      letGo = resolve;
+    });
+    __setTvCodeSourceForTests(async () => {
+      atInsert();
+      await hold;
+      return generateTvCode();
+    });
+    const results = await raceAfterRowUpdate(
+      link.id,
+      () => regenerateTvLink(day.auth, link.id),
+      () => setSlideshowDivisions(day.auth, link.id, [alpha]),
+      async (tx) => void (await tx`update tv_links set division_ids = ${[football]}::uuid[] where id = ${link.id}`),
+      { reached, letGo },
+    );
+    expect(results[0]!.status).toBe("fulfilled");
+    expect(results[1]).toMatchObject({ status: "rejected", reason: { status: 404 } });
+    expect(await storedTicks((results[0] as PromiseFulfilledResult<TvLink>).value.id), "the Regenerate read the row AFTER the writer committed").toEqual([football]);
+    expect(await storedTicks(link.id), "the PATCH never wrote to the retired row").toEqual([football]);
+  });
+
+  it("a third writer's change made while BOTH wait: Postgres picks who gets the new version first, and either way no write is lost", async () => {
+    const day = await seedDay();
+    const [alpha, football] = await twoSports(day);
+    const link = await slideshow(day);
+    // Both queue behind the holder, which stores [football]. Either call may then get the new version first (not the queue's order),
+    // so what is pinned is each order's own outcome: Regenerate first, it carries [football] and the PATCH finds the row retired
+    // (404); PATCH first, it stores [alpha] and the Regenerate behind it carries that. A Regenerate that carried the ticks the row
+    // had BEFORE the writer, or a PATCH that wrote to a retired row, is neither.
     const results = await raceOnLockedRow(
       link.id,
       [() => regenerateTvLink(day.auth, link.id), () => setSlideshowDivisions(day.auth, link.id, [alpha])],
       async (tx) => void (await tx`update tv_links set division_ids = ${[football]}::uuid[] where id = ${link.id}`),
     );
-    expect(results[0]!.status).toBe("fulfilled");
-    expect(results[1]).toMatchObject({ status: "rejected", reason: { status: 404 } });
-    expect(await storedTicks((results[0] as PromiseFulfilledResult<TvLink>).value.id), "the Regenerate read the row AFTER the writer committed").toEqual([football]);
+    expect(results[0]!.status, "the Regenerate always succeeds: it runs first or finds the row live behind the PATCH").toBe("fulfilled");
+    const fresh = (results[0] as PromiseFulfilledResult<TvLink>).value;
+    if (results[1]!.status === "rejected") {
+      expect(results[1], "the Regenerate was first: the PATCH finds the row retired").toMatchObject({ reason: { status: 404 } });
+      expect(await storedTicks(fresh.id), "the Regenerate read the row AFTER the writer committed").toEqual([football]);
+      expect(await storedTicks(link.id), "the PATCH never wrote to the retired row").toEqual([football]);
+    } else {
+      expect(await storedTicks(fresh.id), "the PATCH was first: the Regenerate carries what it stored").toEqual([alpha]);
+    }
   });
 });
