@@ -32,6 +32,8 @@ import { formatMaxGate } from "../format-max-entrants";
 import { stageGraphSizeGate } from "../format-size-gates";
 import superGroups from "@/server/templates/catalog/super-groups.json";
 import t20Super8 from "@/server/templates/catalog/t20-super8.json";
+import { getTemplate } from "@/server/templates/catalog";
+import { resolveTemplate } from "@/server/templates/resolve";
 import { builtinModules } from "@seazn/engine/sports";
 import { effectiveEntrantModel } from "@seazn/engine/sport";
 import { FORMAT_FAMILIES } from "@/config/format-gallery";
@@ -334,8 +336,8 @@ describe("format-templates emit progression, not qualification", () => {
 // onward produced zero qualifiers. Replaced with the engine's own
 // topNPerGroup (+ a bestNth remainder) take. Placement is `rank_order`, NOT
 // `snake` (owner ruling 13, found by review before it shipped): `snake` is
-// chosen by the TARGET stage's kind, not the source's — t20-super8's `snake`
-// is legitimate because its target is a GROUP stage, where reversing
+// chosen by the TARGET stage's kind, not the source's — a `snake`
+// is legitimate only for a GROUP target, where reversing
 // alternate wave-major pots distributes strength across pools, but a
 // KNOCKOUT target must not reverse. generateSingleElim's seedPositions fold
 // (scheduling/bracket.ts:52-63, used at :156-163) pairs seed i against seed
@@ -942,7 +944,10 @@ describe("groups_super_ko: Groups → Super groups → Knockout", () => {
       expect(stages[0]!.config.pools, `${n}`).toEqual({ count: n / groups!.poolSize! });
       expect(stages[1]!.config.pools, `${n}`).toEqual({ count: supers!.groups });
       expect(stages[0]!.progression, `${n}`).toBeNull();
-      expect(stages[1]!.progression, `${n}`).toEqual(supers!.progression);
+      // The draw is the field's own, as the catalog's card draws it at that size.
+      const made = resolveTemplate(getTemplate("super-groups")!, { sportKey: "badminton", variantKey: "bwf", entrantKind: "individual", entrantCount: n });
+      expect(made.ok, `${n}`).toBe(true);
+      expect(stages[1]!.progression, `${n}`).toEqual(made.ok ? made.template.divisions[0]!.stages[1]!.progression : null);
       expect(stages[2]!.progression, `${n}`).toEqual(knockout!.progression);
       expect(formatMaxGate(stages, n), `${n}: the first draw fits one Start`).toBeNull();
       expect(stageGraphSizeGate(stages, n), `${n}: size gate`).toBeNull();

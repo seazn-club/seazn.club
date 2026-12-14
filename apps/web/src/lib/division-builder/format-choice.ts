@@ -22,6 +22,7 @@ import {
   templateHasProgression,
   type StageDraft,
   type StandingsCarry,
+  type SuperGroupsDraw,
 } from "@/lib/format-templates";
 import type { MessageKey } from "@/lib/messages";
 import { bracketResetOf } from "@/lib/grand-final";
@@ -51,6 +52,8 @@ export interface FormatKnobValues {
   /** P1 G3: Groups → Super groups → Knockout's group count, as typed in the Pools box or as the division has it (the Format
    *  dialog). Absent, the field sizes the groups (`poolsBox`). */
   superGroups?: number | null;
+  /** P1 G3: the super groups' draw the division already has (the Format dialog), so a Save never moves its qualifiers. */
+  storedDraw?: SuperGroupsDraw | null;
 }
 export interface StoredAmericano {
   mode: "americano" | "mexicano";
@@ -221,6 +224,7 @@ export function formatStagesFor(template: string, knobs: FormatKnobValues, entra
       legs: knobs.legs,
       entrants,
       superGroups: knobs.superGroups == null ? undefined : clampKnob(knobs.superGroups, SUPER_GROUPS_BOUNDS.min, SUPER_GROUPS_BOUNDS.max),
+      storedDraw: knobs.storedDraw,
     }),
     knobs.standingsCarry,
   );
@@ -528,6 +532,7 @@ export function formatChoiceFromStages(stages: SavedStage[]): {
   thirdPlace: ThirdPlaceMode;
   bracketReset: boolean;
   americano: StoredAmericano | null;
+  superGroupsDraw: SuperGroupsDraw | null;
 } {
   const configOf = (kinds: readonly string[]) => stages.find((st) => kinds.includes(st.kind))?.config ?? null;
   const swiss = configOf(["swiss"]) as { rounds?: unknown; roundsAuto?: unknown } | null;
@@ -537,10 +542,15 @@ export function formatChoiceFromStages(stages: SavedStage[]): {
   const pools = (configOf(["group"]) as { pools?: { count?: unknown } } | null)?.pools?.count;
   const doubleElim = stages.find((st) => st.kind === "double_elim");
   const session = configOf(["americano"]) as { mode?: unknown; courtCount?: unknown; rounds?: unknown } | null;
+  const template = stages.length === 0 ? null : detectTemplate(stages.map((st) => ({ ...st, config: st.config ?? null })));
+  const poolCount = typeof pools === "number" ? pools : 2;
+  // The shape check behind `groups_super_ko` has read the second stage's progression.
+  const fed = template === "groups_super_ko" ? stages[1]!.progression! : null;
   return {
-    template: stages.length === 0 ? null : detectTemplate(stages.map((st) => ({ ...st, config: st.config ?? null }))),
+    template,
     qualified: currentQualifiedFromStages(stages),
-    poolCount: typeof pools === "number" ? pools : 2,
+    poolCount,
+    superGroupsDraw: fed === null ? null : { groups: poolCount, placement: fed.placement, map: fed.map },
     swissRounds: typeof rounds === "number" && !swissRoundsAuto ? rounds : null,
     swissRoundsAuto,
     legs: typeof legs === "number" ? legs : 1,

@@ -36,6 +36,7 @@ import {
   applyStandingsCarry,
   buildTemplateStages,
   clampKnob,
+  superGroupsDraw,
   type StageDraft,
   type TemplateKnobs,
 } from "../../../apps/web/src/lib/format-templates.ts";
@@ -160,9 +161,9 @@ export const isKnobRow = (row: string): row is KnobRowKey => Object.hasOwn(KNOB_
  *  group → group → knockout shape. Pinned field by field by catalogue.test.ts. */
 export const SUPER8 = Object.freeze({ firstPools: 4, secondPools: 2, take: 2 } as const);
 
-const feed = (placement: "snake" | "rank_order"): NonNullable<StageDraft["progression"]> => ({
+const feed = (draw: Pick<NonNullable<StageDraft["progression"]>, "placement" | "map">): NonNullable<StageDraft["progression"]> => ({
   sources: [{ stage: "previous", take: [{ kind: "topNPerGroup", n: SUPER8.take }] }],
-  placement,
+  ...draw,
   timing: "setup",
 });
 
@@ -177,8 +178,8 @@ function apiOnlyStages(row: ApiOnlyRowKey, knobs: TemplateKnobs): StageDraft[] {
       const group = builderStages("groups_ko", knobs)[0];
       return [
         { ...group, config: { ...group.config, pools: { count: SUPER8.firstPools } } },
-        { ...group, name: "Second group stage", config: { ...group.config, pools: { count: SUPER8.secondPools } }, progression: feed("snake") },
-        { kind: "knockout", name: "Knockout", config: {}, progression: feed("rank_order") },
+        { ...group, name: "Second group stage", config: { ...group.config, pools: { count: SUPER8.secondPools } }, progression: feed({ placement: "seeded_map", map: superGroupsDraw(SUPER8.firstPools) }) },
+        { kind: "knockout", name: "Knockout", config: {}, progression: feed({ placement: "rank_order" }) },
       ];
     }
     case "knockout_third_place": {

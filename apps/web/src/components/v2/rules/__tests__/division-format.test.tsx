@@ -446,6 +446,22 @@ describe("P1 G3: a stored super groups division keeps its group count on Save", 
     await flush();
     expect((calls()[1]!.json as { config: { pools?: { count: number } } }[])[0]!.config.pools).toEqual({ count: 5 });
   });
+
+  // Owner ruling: only new divisions are drawn group-mates apart. One drawn with a snake keeps it on Save.
+  it("keeps the draw the division has: a stored snake stays a snake", async () => {
+    const stages: DivisionFormatStage[] = buildTemplateStages("groups_super_ko", { qualified: 4, swissRounds: 5, poolCount: 2, legs: 1, superGroups: 4 }).map((d, i) => ({
+      name: d.name,
+      kind: d.kind,
+      config: d.config,
+      progression: i === 1 ? { sources: d.progression!.sources, placement: "snake" as const, timing: "setup" as const } : d.progression,
+    }));
+    apiV1Mock.mockResolvedValueOnce(NOTHING).mockResolvedValueOnce([]);
+    const { h } = mountDialog({ stages, entrants: 16 });
+    click(h, "division-format-save");
+    await flush();
+    const sent = (calls()[1]!.json as unknown as { progression: unknown }[])[1]!.progression;
+    expect(sent).toEqual(stages[1]!.progression);
+  });
 });
 
 describe("Save: the dry run, then the write (FMT5)", () => {

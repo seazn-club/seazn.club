@@ -1,10 +1,13 @@
 // Template resolution (W5 X-BD-3, NEW-W1d-5): a template that names no sport of its own ("any") is resolved against the
 // organiser's choice — sport, variant, entrant kind, field size — into an ordinary template before it is instantiated, and
-// a stage whose pool count follows the field (`poolSize`) gets its `groups` from the chosen size.
+// a stage whose pool count follows the field (`poolSize`) gets its `groups` from the chosen size, and a stage that draws group-mates
+// apart (`splitGroupMates`) is drawn again over that group count.
 //
 // PURE and client-safe: the schema import is type-only (erased), so the detail sheet (a client island) and
 // `createFromTemplate` (server) run this one function and what the sheet describes for a count is what the create builds.
 // A template that needs no resolution comes back as the very same object, so every create that predates W5 is unchanged.
+// A relative `.ts` import, never `@/`: tools/matrix loads this file under plain node, as it does format-templates.
+import { superGroupsDraw } from "../../lib/format-templates.ts";
 import type { CompetitionTemplate, TemplateDivision, TemplateStage } from "./schema";
 
 /** The choice the organiser makes for an any-sport template. Every field is optional on the wire; which are required is
@@ -30,7 +33,7 @@ export function isAnyDivision(d: Pick<TemplateDivision, "sportKey">): boolean {
   return d.sportKey === ANY;
 }
 
-const needsResolving = (d: TemplateDivision): boolean => isAnyDivision(d) || d.stages.some((s) => s.poolSize !== undefined);
+const needsResolving = (d: TemplateDivision): boolean => isAnyDivision(d) || d.stages.some((s) => s.poolSize !== undefined || s.splitGroupMates !== undefined);
 
 /** `poolSize` -> `groups` for `count` entrants. The schema guarantees every offered count divides; a count that does not is
  *  a refusal upstream, never a rounded pool count here. */
@@ -39,6 +42,16 @@ function withGroups(stages: TemplateStage[], count: number): TemplateStage[] {
     if (s.poolSize === undefined) return s;
     const { poolSize, ...rest } = s;
     return { ...rest, groups: count / poolSize };
+  });
+}
+
+/** `splitGroupMates` -> the stage's seats, over the group count of the stage before it (`withGroups` has set it). */
+function withDraw(stages: TemplateStage[]): TemplateStage[] {
+  return stages.map((s, i) => {
+    if (s.splitGroupMates === undefined) return s;
+    const { splitGroupMates, ...rest } = s;
+    void splitGroupMates;
+    return { ...rest, progression: { ...rest.progression!, placement: "seeded_map", map: superGroupsDraw(stages[i - 1]!.groups!) } };
   });
 }
 
@@ -67,7 +80,7 @@ export function resolveTemplate(template: CompetitionTemplate, choice?: Template
     }
     if (any || (given.entrantCount !== undefined && d.entrantCountOptions !== undefined) || needsResolving(d)) {
       const count = d.entrantCountOptions !== undefined && given.entrantCount !== undefined ? given.entrantCount : d.entrantCount;
-      next = { ...d, entrantCount: count, stages: withGroups(d.stages, count) };
+      next = { ...d, entrantCount: count, stages: withDraw(withGroups(d.stages, count)) };
       if (any) {
         // The builder narrows a division to the kind it showed (C9 Q3, n3): the template does the same.
         const kind = identity.entrantKind!;

@@ -4,7 +4,7 @@
 //
 // The script seeds a field that does NOT divide by the root stage's pool count (w5aField: pools x 3 + 1), and posts the row with the take the root
 // stage feeds turned into a cross-pool comparison: `topNPerGroup n` becomes `topNPerGroup n-1` plus `bestNth nth n` over EVERY pool (the same seat
-// count, so the destination keeps its shape and no cross-pool draw is refused - RB5-D10; a snake placement becomes rank_order, the product's rule). It plays the row out and, before the destination's draft
+// count, so the destination keeps its shape and no cross-pool draw is refused - RB5-D10; a snake or seeded draw becomes rank_order). It plays the row out and, before the destination's draft
 // is confirmed, re-proposes it (the organiser's Recompute) to read the slots' stored basis. Expected values are the rulebook's, read against the
 // stage's OWN final tables, never against the basis the product answered:
 //   the fold        every pool's table lists exactly its seated members, each with (size - 1) x legs played (X-PO-1; a short pool is no defect);
@@ -45,9 +45,11 @@ export function f4Bodies(bodies: readonly StagePostBody[]): StagePostBody[] {
       }),
     }));
     // The product refuses a snake placement over a bestNth-sourced pot by name (CONFIG_INVALID: snakeMerge would seed the weakest wildcard into the
-    // strongest slot), so a snake destination is posted rank_order - the placement the product names.
-    const placement = b.progression.placement === "snake" ? "rank_order" : b.progression.placement;
-    return { ...b, progression: { ...b.progression, sources, placement } } as StagePostBody;
+    // strongest slot), and a seeded map names seats the rewritten take no longer makes, so both are posted rank_order - the placement the
+    // product names - with no map.
+    const { map, ...rest } = b.progression;
+    void map;
+    return { ...b, progression: { ...rest, sources, placement: "rank_order" } } as StagePostBody;
   });
 }
 

@@ -211,7 +211,8 @@ describe("cutBeyondFieldExpected's supply is the engine's: a rank wave is all or
 
   /** The slots the engine can fill with a top `n` of `pools` pools holding `sizes` entrants: pools x the most ranks it resolves. */
   function engineSupply(sizes: readonly number[], n: number): number {
-    const base = stages[1]!.progression as unknown as ProgressionSpec;
+    // Who plays where does not change what the pools supply, and the row's seeded map names seats of its own top-2 take only.
+    const base = { ...(stages[1]!.progression as unknown as ProgressionSpec), placement: "rank_order" as const, map: undefined };
     let waves = 0;
     for (let w = 1; w <= n; w++) {
       const spec = { ...base, sources: base.sources.map((s) => ({ ...s, take: [{ kind: "topNPerGroup", n: w }] })) } as unknown as ProgressionSpec;

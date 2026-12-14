@@ -245,9 +245,10 @@ describe("template catalog", () => {
       expect(super8.progression?.sources).toHaveLength(1);
       expect(super8.progression?.sources[0]?.stage).toBe("previous");
       expect(super8.progression?.sources[0]?.take).toEqual([{ kind: "topNPerGroup", n: 2 }]);
-      expect(super8.progression?.placement).toBe("snake");
+      // Owner ruling (P1 G3): group-mates are drawn apart, A1 C1 B2 D2 | B1 D1 A2 C2 (super-groups-draw.test.ts runs the placement).
+      expect(super8.progression?.placement).toBe("seeded_map");
       expect(super8.progression?.timing).toBe("setup");
-      expect(super8.progression?.map).toBeUndefined();
+      expect(super8.progression?.map?.map((m) => `${m.slot}:${m.source}`)).toEqual(["1:A1", "2:B1", "3:D1", "4:C1", "5:B2", "6:A2", "7:C2", "8:D2"]);
 
       const sfAndFinal = stages[2]!;
       expect(sfAndFinal.size).toBe(4);
@@ -392,9 +393,9 @@ describe("template catalog", () => {
 
     it("X-BD-3 t20-super8 is byte-identical", () => {
       // pin, no defect expected: the file as committed before W5 touched the catalog, minus the deleted suggestedCourtTags key
-      // (2026-12-07 owner ruling; re-pinned, the only byte change).
+      // (2026-12-07 owner ruling; re-pinned), and the Super 8 draw that keeps group-mates apart, version 2 (P1 G3; re-pinned).
       const bytes = readFileSync(join(__dirname, "..", "catalog", "t20-super8.json"));
-      expect(createHash("sha256").update(bytes).digest("hex")).toBe("c92fbe5ed0f8b8294a9bb6d775a7ea7a83c6a191c0470dd1ec2cbbd7fb7ad3e4");
+      expect(createHash("sha256").update(bytes).digest("hex")).toBe("eb7b7a0dd1d753f49cf562daa01edded427ad65ca5e3b521981dcdd57621e291");
       // And with no choice a fixed template resolves to itself: the very object, so every existing create is unchanged.
       const t20 = getTemplate("t20-super8")!;
       const r = resolveTemplate(t20, undefined);

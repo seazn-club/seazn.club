@@ -799,7 +799,7 @@ describe.skipIf(!HAS_DB)("createFromTemplate — seeding persistence (P7/D1b T3)
     expect(byId.get(groupStage!.id)).toBeNull();
     expect(byId.get(super8Stage!.id)).toMatchObject({
       sources: [{ stage: "previous" }],
-      placement: "snake",
+      placement: "seeded_map",
     });
     expect(byId.get(knockoutStage!.id)).toMatchObject({
       sources: [{ stage: "previous" }],
