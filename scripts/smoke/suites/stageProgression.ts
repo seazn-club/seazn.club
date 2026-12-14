@@ -265,6 +265,30 @@ export async function stageProgressionSuite(): Promise<void> {
 
   await oneStepStartSmoke();
   await addStageWaitsSmoke();
+  await worldCupSeedingSmoke();
+}
+
+/** P1 G3 (owner answer 2): wc32 version 2 gives its knockout seeding rules, so a new division carries them. */
+async function worldCupSeedingSmoke(): Promise<void> {
+  const owner = newSession();
+  await signIn(owner, `delivered+dtx_wc32_${tag}@resend.dev`);
+  const made = v1data<{ divisions: { id: string }[] }>(
+    await v1(owner, "/api/v1/competitions/from-template", "POST", {
+      template_key: "wc32",
+      name: `DTX WC32 ${tag}`,
+      ends_on: "2030-12-31",
+    }),
+  );
+  const stages = v1data<
+    { kind: string; progression: { timing: string; sources: { take: { kind: string; n: number }[] }[] } | null }[]
+  >(await v1(owner, `/api/v1/divisions/${made.divisions[0].id}/stages`));
+  const progression = stages.find((s) => s.kind === "knockout")?.progression;
+  check(
+    "wc32: a new division's knockout takes the top 2 of each group and waits for Confirm",
+    progression?.timing === "setup" &&
+      progression.sources[0]?.take[0]?.kind === "topNPerGroup" &&
+      progression.sources[0]?.take[0]?.n === 2,
+  );
 }
 
 /**

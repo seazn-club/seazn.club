@@ -91,11 +91,24 @@ describe("template catalog", () => {
     }
   });
 
-  it("wc32 (P4-era, byte-stable) still carries no seeding wiring on its knockout stage — P7 did not retrofit it", () => {
+  // P1 group 3 (owner answer 2, 13 Dec 2026): version 2 gave wc32's knockout its seeding rules, so the organiser can start it
+  // from the group stage. The expected figures are the format's own: eight groups, the top two of each, a round of 16.
+  it("wc32 knockout takes the top 2 of each of 8 groups", () => {
     const wc32 = getTemplate("wc32")!;
-    expect(wc32.divisions[0]!.stages).toHaveLength(2);
-    expect(wc32.divisions[0]!.stages.map((s) => s.kind)).toEqual(["group", "knockout"]);
-    expect(wc32.divisions[0]!.stages[1]!.progression).toBeUndefined();
+    expect(wc32.version).toBe(2);
+    const stages = wc32.divisions[0]!.stages;
+    expect(stages.map((s) => s.kind)).toEqual(["group", "knockout"]);
+    const [groups, knockout] = stages as [(typeof stages)[number], (typeof stages)[number]];
+    expect(groups.groups).toBe(8);
+    expect(groups.progression).toBeUndefined(); // nothing precedes the group stage
+    expect(knockout.size).toBe(16);
+    expect(knockout.progression?.sources).toHaveLength(1);
+    expect(knockout.progression?.sources[0]?.stage).toBe("previous");
+    expect(knockout.progression?.sources[0]?.take).toEqual([{ kind: "topNPerGroup", n: 2 }]);
+    expect(knockout.progression?.placement).toBe("rank_order");
+    expect(knockout.progression?.timing).toBe("setup");
+    const take = knockout.progression!.sources[0]!.take[0] as { n: number };
+    expect(take.n * groups.groups!, "the take fills the bracket exactly").toBe(knockout.size);
   });
 
   // P7/D1b — the 3 entries StageSeeding unlocked. Each pins `take`,

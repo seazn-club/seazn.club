@@ -28,10 +28,8 @@
 // `stage: "previous"` only (TemplateStageProgression, just below the
 // imports): a catalog JSON has no live stage UUIDs for the `{stageId}`
 // branch to reference — they only exist once instantiation creates the real
-// stage rows. wc32's knockout stage predates this and still carries no
-// progression wiring to its group stage (documented in catalog/wc32.json)
-// — retrofitting it is out of scope here; the 5 P4 entries' output must
-// stay byte-stable.
+// stage rows. wc32's knockout stage predates this; its version 2 gained the
+// wiring (top 2 of each group, `setup`; owner answer 2, P1 group 3).
 import "server-only";
 import { z } from "zod";
 import { StageKind, ProgressionSchema, TiebreakerKeyS, type ProgressionInput } from "@/server/api-v1/schemas";

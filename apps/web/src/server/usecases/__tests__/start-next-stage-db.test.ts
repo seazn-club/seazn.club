@@ -222,8 +222,9 @@ describe.skipIf(!HAS_DB)("completing a source writes the next stage's waiting ma
       checked++;
     }
     console.log(`[start-next-stage] templates whose second stage waits for the first: ${checked} (${SETUP_NEXT.join(", ")})`);
-    // Anti-vacuity: an empty or renamed catalogue must fail, not pass with nothing checked.
-    expect(checked).toBeGreaterThanOrEqual(3);
+    // Anti-vacuity: an empty or renamed catalogue must fail, not pass with nothing checked. wc32 joined with its version 2.
+    expect(SETUP_NEXT).toContain("wc32");
+    expect(checked).toBeGreaterThanOrEqual(5);
   });
 
   it("a second compute writes no second set of matches", async () => {

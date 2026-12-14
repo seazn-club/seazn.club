@@ -748,6 +748,28 @@ describe.skipIf(!HAS_DB)("createFromTemplate — seeding persistence (P7/D1b T3)
     ]);
   });
 
+  it("a division made from wc32 version 2 stores the progression on its knockout, and none on its groups", async () => {
+    await seedTemplateSportCatalog();
+    const { auth } = await seedOrg("community");
+    const result = await createFromTemplate(auth, {
+      template_key: "wc32",
+      template_version: 2,
+      name: `wc32-seeding-${randomUUID().slice(0, 6)}`,
+      ends_on: "2030-12-31",
+      visibility: "private",
+    });
+    const [groups, knockout] = result.divisions[0]!.stages;
+    const rows = await sql<{ id: string; progression: Record<string, unknown> | null }[]>`
+      select id, progression from stages where id in ${sql([groups!.id, knockout!.id])}`;
+    expect(rows).toHaveLength(2);
+    expect(rows.find((r) => r.id === groups!.id)!.progression).toBeNull();
+    expect(rows.find((r) => r.id === knockout!.id)!.progression).toMatchObject({
+      sources: [{ stage: "previous", take: [{ kind: "topNPerGroup", n: 2 }] }],
+      placement: "rank_order",
+      timing: "setup",
+    });
+  });
+
   it("t20-super8's TWO `timing:\"setup\"` stages (super8 + knockout) both persist, snake and rank_order placements alike", async () => {
     await seedTemplateSportCatalog();
     const { auth } = await seedOrg("community"); // 3 stages — free on Community since V471
