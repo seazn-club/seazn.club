@@ -170,30 +170,27 @@ describe.skipIf(!HAS_DB)("/api/admin/settings with the database", () => {
   beforeAll(async () => {
     releaseLock = await lockDiscountRows();
     writeRealLog = true;
-    const [{ id }] = await sql<{ id: string }[]>`
-      insert into users (email, display_name, email_verified)
-      values (${`settings-route-${randomUUID().slice(0, 8)}@test.local`}, 'Settings Route', true)
-      returning id`;
-    actor = id;
   });
 
   beforeEach(async () => {
     await sql`delete from platform_settings where key like 'discount.%'`;
-    await sql`delete from staff_audit_log where actor_id = ${actor}`;
+    // A fresh staff user for every test. The staff log is a hash chain (V111): deleting rows from it, by target OR by actor, breaks the
+    // chain on a database that keeps them, so this suite deletes none and never deletes the user the rows point at. Isolation comes from
+    // the actor instead: a test judges only the log rows its own actor wrote (`myChanges`).
+    const [{ id }] = await sql<{ id: string }[]>`
+      insert into users (email, display_name, email_verified)
+      values (${`settings-route-${randomUUID()}@test.local`}, 'Settings Route', true)
+      returning id`;
+    actor = id;
   });
 
   afterEach(async () => {
     await sql`delete from platform_settings where key like 'discount.%'`;
-    // This suite's own rows only, by its own actor: a sweep by target would also delete another run's rows and break the
-    // staff log's hash chain on a database that has accumulated them.
-    await sql`delete from staff_audit_log where actor_id = ${actor}`;
   });
 
   afterAll(async () => {
     writeRealLog = false;
     await sql`delete from platform_settings where key like 'discount.%'`;
-    await sql`delete from staff_audit_log where actor_id = ${actor}`;
-    await sql`delete from users where id = ${actor}`;
     await releaseLock();
     const globalForDb = globalThis as { _sql?: { end(): Promise<void> } };
     const client = globalForDb._sql;

@@ -26,6 +26,7 @@ import {
   type PassUnknownCompetitionAlertEmail,
 } from "@/lib/email";
 import { queueStaffAlert } from "@/server/usecases/staff-alert";
+import { withSaleDiscount } from "@/lib/discount-checkout";
 
 /**
  * Checkout branding (verified against API 2026-06-24.dahlia). Kept in code
@@ -272,8 +273,11 @@ export function buildPassCheckoutParams(args: {
   /** What the reused customer already has on file (street, name), read before the call: the session overwrites none of it. */
   customerFacts?: CustomerFacts;
   currency?: string;
+  /** The Event Pass sale coupon while its switch is ON (lib/discount-checkout.ts), read by the route at request time. It swaps the
+   *  code box for `discounts`; absent, null or "" is today's checkout exactly. */
+  discountCouponId?: string | null;
 }): Stripe.Checkout.SessionCreateParams {
-  return {
+  return withSaleDiscount({
     ui_mode: "embedded_page",
     mode: "payment",
     // The customer half (customer or customer_email, what may be updated, the tax-ID box, saved cards): lib/checkout-customer.ts.
@@ -304,7 +308,7 @@ export function buildPassCheckoutParams(args: {
     allow_promotion_codes: true,
     branding_settings: { ...CHECKOUT_BRANDING },
     automatic_tax: { enabled: true },
-  };
+  }, args.discountCouponId);
 }
 
 /**

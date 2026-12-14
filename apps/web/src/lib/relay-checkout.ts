@@ -20,6 +20,7 @@ import { customerCheckoutParams, type CustomerFacts } from "@/lib/checkout-custo
 import { type StreamCreditPack, type StreamPackSize, streamPack, streamPackPriceDrift } from "@/lib/stream-credit-packs";
 import { streamPackPriceDriftAlertEmail } from "@/lib/email";
 import { captureError } from "@/lib/sentry";
+import { openWithSaleCoupon, withSaleDiscount } from "@/lib/discount-checkout";
 import { log } from "@/server/logger";
 import { queueStaffAlert } from "@/server/usecases/staff-alert";
 
@@ -43,8 +44,11 @@ export function buildRelayCheckoutParams(args: {
   /** What the reused customer already has on file (street, name), read before the call: the session overwrites none of it. */
   customerFacts?: CustomerFacts;
   customerEmail?: string;
+  /** The Seazn credit packs' sale coupon while their switch is ON (lib/discount-checkout.ts). It swaps the code box for `discounts`;
+   *  absent, null or "" is today's checkout exactly. */
+  discountCouponId?: string | null;
 }): Stripe.Checkout.SessionCreateParams {
-  return {
+  return withSaleDiscount({
     ui_mode: "embedded_page",
     mode: "payment",
     // The customer half (customer or customer_email, what may be updated, the tax-ID box, saved cards): lib/checkout-customer.ts.
@@ -72,7 +76,7 @@ export function buildRelayCheckoutParams(args: {
     branding_settings: { ...CHECKOUT_BRANDING },
     automatic_tax: { enabled: true },
     integration_identifier: INTEGRATION_IDENTIFIER,
-  };
+  }, args.discountCouponId);
 }
 
 /**
@@ -184,22 +188,32 @@ export async function createRelayCheckout(args: {
   /** What the reused customer already has on file (street, name), read before the call: the session overwrites none of it. */
   customerFacts?: CustomerFacts;
   customerEmail?: string;
+  /** The Seazn packs' sale coupon while the switch is ON, as the route read it at request time (see `buildRelayCheckoutParams`). */
+  discountCouponId?: string | null;
 }): Promise<Stripe.Checkout.Session> {
   const pack = streamPack(args.size);
   if (!pack) throw new HttpError(400, `Unknown Seazn credit pack: ${args.size}`);
   const priceId = await resolveStreamPackPriceId(pack);
   const bucket = Math.floor(Date.now() / 30_000);
-  const params = buildRelayCheckoutParams({
-    priceId,
-    orgId: args.orgId,
-    fixtureId: args.fixtureId,
-    pack,
-    returnUrl: args.returnUrl,
-    currency: args.currency,
-    customerId: args.customerId ?? undefined,
-    customerFacts: args.customerFacts,
-    customerEmail: args.customerEmail,
-  });
-  // Tagged at the call, so the key stays the digest of the purchase itself (the tag is constant per deployment).
-  return getStripe().checkout.sessions.create(withSeaznEnv(params), { idempotencyKey: relayCheckoutIdempotencyKey(params, bucket) });
+  // A coupon deleted in the Stripe dashboard must not stop a sale: `openWithSaleCoupon` retries once WITHOUT it and logs loudly.
+  return openWithSaleCoupon(
+    "stream_credit_packs",
+    args.discountCouponId,
+    (discountCouponId) =>
+      buildRelayCheckoutParams({
+        priceId,
+        orgId: args.orgId,
+        fixtureId: args.fixtureId,
+        pack,
+        returnUrl: args.returnUrl,
+        currency: args.currency,
+        customerId: args.customerId ?? undefined,
+        customerFacts: args.customerFacts,
+        customerEmail: args.customerEmail,
+        discountCouponId,
+      }),
+    // Tagged at the call, so the key stays the digest of the purchase itself (the tag is constant per deployment). The key is of the
+    // params actually sent, so the retry without the discount carries its own.
+    (params) => getStripe().checkout.sessions.create(withSeaznEnv(params), { idempotencyKey: relayCheckoutIdempotencyKey(params, bucket) }),
+  );
 }

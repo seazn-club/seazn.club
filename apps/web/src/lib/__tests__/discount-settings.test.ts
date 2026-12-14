@@ -115,30 +115,28 @@ describe.skipIf(!HAS_DB)("discount settings (database)", () => {
 
   beforeAll(async () => {
     releaseLock = await lockDiscountRows();
-    const [{ id }] = await sql<{ id: string }[]>`
-      insert into users (email, display_name, email_verified)
-      values (${`discount-admin-${randomUUID().slice(0, 8)}@test.local`}, 'Discount Admin', true)
-      returning id`;
-    actor = id;
   });
 
   beforeEach(async () => {
     await sql`delete from platform_settings where key like 'discount.%'`;
     fakeDiscountCache.reset();
     fakeDiscountStripe.reset(ALL_KEYS);
+    // A fresh staff user for every test. The staff log is a hash chain (V111): deleting rows from it, by target OR by actor, breaks the
+    // chain on a database that keeps them, so this suite deletes none and never deletes the user the rows point at. Isolation comes from
+    // the actor instead: a test judges only the log rows its own actor wrote.
+    const [{ id }] = await sql<{ id: string }[]>`
+      insert into users (email, display_name, email_verified)
+      values (${`discount-admin-${randomUUID()}@test.local`}, 'Discount Admin', true)
+      returning id`;
+    actor = id;
   });
 
   afterEach(async () => {
     await sql`delete from platform_settings where key like 'discount.%'`;
-    // This suite's own log rows only, by its own actor: a sweep by target would also delete another run's rows and break
-    // the staff log's hash chain on a database that has accumulated them.
-    await sql`delete from staff_audit_log where actor_id = ${actor}`;
   });
 
   afterAll(async () => {
     await sql`delete from platform_settings where key like 'discount.%'`;
-    await sql`delete from staff_audit_log where actor_id = ${actor}`;
-    await sql`delete from users where id = ${actor}`;
     await releaseLock();
     const globalForDb = globalThis as { _sql?: { end(): Promise<void> } };
     const client = globalForDb._sql;
@@ -364,7 +362,8 @@ describe.skipIf(!HAS_DB)("discount settings (database)", () => {
     await setDiscount({ product: "event_pass", on: false, actorId: actor });
     await expect(setDiscount({ product: "pro", on: false, actorId: actor })).rejects.toMatchObject({ status: 409 });
     expect(await mine()).toEqual(afterThree);
-    expect(await recentDiscountChanges("pro", 50)).toEqual([]);
+    // Judged by this test's own actor, like `mine`: the log keeps every earlier test's and run's rows for these targets.
+    expect((await recentDiscountChanges("pro", 50)).filter((r) => r.actorEmail === email)).toEqual([]);
   });
 
   it("lists the last changes for one product newest first, from the staff log", async () => {
