@@ -30,7 +30,7 @@ function fx(o: Partial<RunSheetFixture> = {}): RunSheetFixture {
 }
 const row = (fixture: RunSheetFixture): ReactElement[] =>
   renderIsland(RunSheetRow, {
-    fixture, href: HREF, tz: "Europe/London", orgTz: "UTC", nowMs: Date.UTC(2026, 8, 10, 12, 0, 0),
+    fixture, stageKind: "league", href: HREF, tz: "Europe/London", orgTz: "UTC", nowMs: Date.UTC(2026, 8, 10, 12, 0, 0),
     canEdit: true, entrantNames: { e1: "Alpha", e2: "Bravo" },
   }).tree();
 const chip = (tree: ReactElement[]): ReactElement | undefined => tree.find((el) => propsOf(el)["data-testid"] === "run-sheet-format-changed");

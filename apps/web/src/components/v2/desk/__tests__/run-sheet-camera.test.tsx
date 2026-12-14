@@ -75,6 +75,7 @@ const online = (o: Partial<RunSheetOnlinePlay> = {}): RunSheetOnlinePlay => ({
 function row(opts: { onlinePlay?: RunSheetOnlinePlay; arbiterHref?: string | null; fixture?: RunSheetFixture } = {}): ReactElement[] {
   return renderIsland(RunSheetRow, {
     fixture: opts.fixture ?? fx(),
+    stageKind: "league",
     href: "/o/org/c/comp/d/div/f/7",
     tz: TZ,
     orgTz: TZ,
