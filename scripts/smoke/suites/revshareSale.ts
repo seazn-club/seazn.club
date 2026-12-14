@@ -107,7 +107,7 @@ export async function revshareSaleSuite(): Promise<void> {
     // synthetic session id in front of the live account. A live-looking or missing key skips the leg, counted, never passes it.
     const gate = stripeArmGate(BASE, process.env.STRIPE_SECRET_KEY);
     if (!gate.ok) {
-      skip(`revshare sale: the pass-session leg is skipped (${gate.why}: the pass limb's mint guard reads the session's price from Stripe)`);
+      skip(`revshare sale: the pass-session leg is skipped (the pass limb's mint guard reads the session's price from Stripe; ${gate.why})`);
     } else {
       const comp = await v1(s, "/api/v1/competitions", "POST", { ends_on: "2030-12-31", name: `Revshare Pass Cup ${tag}`, visibility: "unlisted" });
       const compId = (comp.json.data as { id?: string } | undefined)?.id;

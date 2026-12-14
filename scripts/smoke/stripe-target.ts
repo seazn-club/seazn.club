@@ -29,7 +29,7 @@ export function stripeArmTarget(base: string): StripeArmTarget {
   if (LOOPBACK_HOSTS.has(host)) return { ok: true };
   return {
     ok: false,
-    why: `the target is ${host}, not a server started on this machine: the coupon is minted by THAT server with its own Stripe key, and nothing it serves reports whether that key is a sandbox`,
+    why: `the target is ${host}, not a server started on this machine: the Stripe objects are created or changed by THAT server with its own Stripe key, and nothing it serves reports whether that key is a sandbox`,
   };
 }
 
