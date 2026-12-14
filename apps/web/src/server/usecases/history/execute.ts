@@ -106,15 +106,20 @@ export async function execute(
         // W2c Task 14: the snapshot does not carry a match's own format, so the delete is refused by name instead —
         // over exactly the rows it removes.
         await refuseOwnFormatLoss(tx, tx`id in ${tx(ids)} and ${unplayed(tx)}`);
-        const removed = await tx<{ id: string; scored: boolean }[]>`
+        const removed = await tx<{ id: string; stage_id: string; scored: boolean }[]>`
           with gone as (
-            delete from fixtures where id in ${tx(ids)} and ${unplayed(tx)} returning id
+            delete from fixtures where id in ${tx(ids)} and ${unplayed(tx)} returning id, stage_id
           )
-          select gone.id, exists (select 1 from score_events se where se.fixture_id = gone.id) as scored
+          select gone.id, gone.stage_id, exists (select 1 from score_events se where se.fixture_id = gone.id) as scored
           from gone`;
         // Phase 3 wave 1 (G-1): the chess invites still queued for the boards just deleted end with them (`fixture_deleted`). Named
         // from the rows the delete returned - an unplayed filter above may have spared some - and ended in this same transaction.
         await cancelBoardInvites(tx, removed.map((row) => row.id), FIXTURE_DELETED_REASON);
+        // A draft seed proposal names its stage's matches seat by seat (`destinationSlot`). With any of them gone it can never be
+        // confirmed (a redraw mints new ids), and the desk sends no request for a live draft - so it is withdrawn here, in the same
+        // transaction: the next press or Recompute draws the matches again and proposes over them.
+        const stageIds = [...new Set(removed.map((row) => row.stage_id))];
+        if (stageIds.length > 0) await tx`update stage_seed_proposals set status = 'stale' where stage_id in ${tx(stageIds)} and status = 'draft'`;
         wrote(removed);
         if (removed.some((row) => row.scored)) effects.scoredFixtureRemoved = true;
       }

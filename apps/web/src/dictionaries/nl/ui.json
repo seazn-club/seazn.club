@@ -315,7 +315,7 @@
   "progression.confirming": "Bevestigen…",
   "progression.confirmedNotice.one": "Bevestigd — {count} positie ingevuld.",
   "progression.confirmedNotice.other": "Bevestigd — {count} posities ingevuld.",
-  "progression.staleBanner": "De stand is gewijzigd sinds dit voorstel werd berekend. Bereken het opnieuw om de actuele geplaatsten te zien.",
+  "progression.staleBanner": "Dit voorstel is verouderd. Bereken het opnieuw om de actuele geplaatsten te zien.",
   "progression.recompute": "Opnieuw berekenen",
   "progression.recomputing": "Berekenen…",
   "progression.noProposalYet": "Nog geen voorstel voor deze fase.",

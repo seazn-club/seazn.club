@@ -32,7 +32,8 @@ import { createDivision } from "../divisions";
 import { createEntrants } from "../entrants";
 import { startDivision } from "../schedule";
 import { scoreEvent } from "../scoring";
-import { completeStage, computeSeedProposal, createStages, deleteStage, generateStageFixtures, getSeedProposal, rebuildStageFixtures } from "../stages";
+import { completeStage, computeSeedProposal, confirmSeedProposal, createStages, deleteStage, generateStageFixtures, getSeedProposal, rebuildStageFixtures } from "../stages";
+import { clearPoolEntrants, createCheckpoint, redoDivision, restoreCheckpoint, undoDivision } from "../history";
 
 vi.mock("@/lib/posthog-server", () => ({ captureServer: vi.fn().mockResolvedValue(undefined) }));
 // The one seam mocked for the route cases below: who is asking. The route, the body parse, the usecase and the database are real.
@@ -410,5 +411,104 @@ describe.skipIf(!HAS_DB)("the remedy the SEEDING_SLOTS_MISMATCH sentence names r
     const matches = await matchesOf(ko!.id);
     expect(matches).toHaveLength(3);
     expect(matches.filter((m) => m.home !== null && m.away !== null), "both semi-finals are filled from the table").toHaveLength(2);
+  });
+});
+
+// Review round 2: a draft names its stage's matches seat by seat. When a history step takes those matches away, the draft it leaves
+// behind can never be confirmed and the card sends no request for a live one - so the step withdraws it, and the next press draws
+// both again. Every history door deletes through one executor: Undo, Redo, a save-point restore and a pool clear.
+describe.skipIf(!HAS_DB)("removing the waiting matches withdraws the draft that names them", () => {
+  type Rig = { auth: AuthCtx; divisionId: string; leagueId: string; koId: string };
+
+  /** The card as a reloaded page builds it once the source is complete: its draft's status comes from the page's own read. */
+  const pressReloaded = async (r: Rig) =>
+    runAdvance(offerFor(r.koId, "open"), (await getSeedProposal(r.auth, r.koId))?.status, {
+      complete: () => completeStage(r.auth, r.leagueId),
+      propose: () => postProposal(r.auth, r.koId, { keep_same_slate: true }),
+    });
+
+  async function confirmDraft(r: Rig) {
+    const draft = (await getSeedProposal(r.auth, r.koId))!;
+    expect(draft.status).toBe("draft");
+    expect((await confirmSeedProposal(r.auth, r.koId, { proposalId: draft.id })).filled, "every qualifier is seated").toBe(4);
+    const seated = (await matchesOf(r.koId)).filter((m) => m.home !== null && m.away !== null);
+    expect(seated, "both semi-finals hold two players").toHaveLength(2);
+  }
+
+  async function pressed() {
+    const r = await leagueToKnockout(4, 4);
+    await decideBySeed(r.auth, r.leagueId);
+    expect(await press(r)).toBe("drawn");
+    expect(await matchesOf(r.koId), "premise: the press drew the knockout").toHaveLength(3);
+    return r;
+  }
+
+  const statuses = async (stageId: string) => (await liveProposals(stageId)).map((p) => p.status);
+
+  it("press, Undo, press, Confirm", async () => {
+    const r = await pressed();
+    await undoDivision(r.auth, r.divisionId);
+    expect(await matchesOf(r.koId), "premise: Undo took the matches away").toHaveLength(0);
+    expect(await statuses(r.koId)).toEqual(["stale"]);
+    expect(await pressReloaded(r)).toBe("drawn");
+    expect(await matchesOf(r.koId)).toHaveLength(3);
+    expect(await statuses(r.koId)).toEqual(["stale", "draft"]);
+    await confirmDraft(r);
+  });
+
+  it("Undo then Redo: the old draft stays withdrawn, and the next press proposes over the redrawn matches without a second set", async () => {
+    const r = await pressed();
+    const old = (await liveProposals(r.koId))[0]!;
+    await undoDivision(r.auth, r.divisionId);
+    await redoDivision(r.auth, r.divisionId);
+    expect(await matchesOf(r.koId), "premise: Redo drew the matches again").toHaveLength(3);
+    expect(await statuses(r.koId)).toEqual(["stale"]);
+    expect((await refusal(confirmSeedProposal(r.auth, r.koId, { proposalId: old.id })))?.code).toBe("SEEDING_PROPOSAL_STALE");
+    expect(await pressReloaded(r)).toBe("drawn");
+    expect(await matchesOf(r.koId), "never a second set").toHaveLength(3);
+    await confirmDraft(r);
+  });
+
+  it("restoring a save point from before the press", async () => {
+    const r = await leagueToKnockout(4, 4);
+    await decideBySeed(r.auth, r.leagueId);
+    const before = await createCheckpoint(r.auth, r.divisionId, "before the knockout");
+    expect(await press(r)).toBe("drawn");
+    await restoreCheckpoint(r.auth, r.divisionId, before.id, true);
+    expect(await matchesOf(r.koId), "premise: the restore took the matches away").toHaveLength(0);
+    expect(await statuses(r.koId)).toEqual(["stale"]);
+    expect(await pressReloaded(r)).toBe("drawn");
+    await confirmDraft(r);
+  });
+
+  it("clearing a super group's pool", async () => {
+    const r = await templateRig("super-groups");
+    const [first, second] = r.stages;
+    await decideBySeed(r.auth, first!.id);
+    await completeStage(r.auth, first!.id);
+    expect(await statuses(second!.id), "premise: the completion drafted").toEqual(["draft"]);
+    const before = await matchesOf(second!.id);
+    const out = await clearPoolEntrants(r.auth, before[0]!.pool_id!, true);
+    expect(out.removed, "premise: the clear removed that pool's matches").toBeGreaterThan(0);
+    expect((await matchesOf(second!.id)).length).toBe(before.length - out.removed);
+    expect(await statuses(second!.id)).toEqual(["stale"]);
+    // The way back: Undo restores the pool's matches, and the next press proposes over the whole stage again.
+    await undoDivision(r.auth, r.divisionId);
+    expect((await matchesOf(second!.id)).length, "premise: Undo restored the pool").toBe(before.length);
+    expect(await pressReloaded({ auth: r.auth, divisionId: r.divisionId, leagueId: first!.id, koId: second!.id })).toBe("drawn");
+    expect(await statuses(second!.id)).toEqual(["stale", "draft"]);
+  });
+
+  it("an Undo that removes no match of the stage leaves its draft live", async () => {
+    // The guard is about removed matches, not about Undo: a generate on another stage, undone, leaves this draft as it was.
+    const r = await pressed();
+    await lock(r.divisionId, false);
+    const [other] = await createStages(r.auth, r.divisionId, { seq: 3, kind: "league", name: "Friendly", config: {} } as never);
+    await generateStageFixtures(r.auth, other!.id);
+    expect((await matchesOf(other!.id)).length, "premise: the other stage drew matches").toBeGreaterThan(0);
+    await undoDivision(r.auth, r.divisionId);
+    expect(await matchesOf(other!.id), "premise: Undo took the other stage's matches").toHaveLength(0);
+    expect(await statuses(r.koId)).toEqual(["draft"]);
+    expect(await matchesOf(r.koId)).toHaveLength(3);
   });
 });

@@ -85,7 +85,9 @@ describe("ProgressionPanel — stale proposal (regression: banner, never a silen
   it("surfaces the stale banner", () => {
     const html = renderToStaticMarkup(<ProgressionPanel {...baseProps({ proposal: stale })} />);
     expect(html).toContain('data-progression-state="stale"');
-    expect(html).toContain("Standings changed since this proposal was computed");
+    // Not only standings stale a draft: an Undo that takes its matches away does too, so the banner names no cause.
+    expect(html).toContain("This proposal is out of date");
+    expect(html).not.toContain("Standings changed");
   });
 
   it("renders NO confirm affordance at all — not just disabled, structurally absent", () => {

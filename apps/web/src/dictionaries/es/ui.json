@@ -315,7 +315,7 @@
   "progression.confirming": "Confirmando…",
   "progression.confirmedNotice.one": "Confirmado — {count} posición cubierta.",
   "progression.confirmedNotice.other": "Confirmado — {count} posiciones cubiertas.",
-  "progression.staleBanner": "La clasificación cambió desde que se calculó esta propuesta. Vuelve a calcularla para ver los clasificados actuales.",
+  "progression.staleBanner": "Esta propuesta está desactualizada. Vuelve a calcularla para ver los clasificados actuales.",
   "progression.recompute": "Volver a calcular",
   "progression.recomputing": "Calculando…",
   "progression.noProposalYet": "Todavía no hay una propuesta para esta fase.",
