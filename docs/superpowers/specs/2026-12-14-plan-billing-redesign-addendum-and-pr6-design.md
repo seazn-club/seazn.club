@@ -51,6 +51,7 @@ one PR.
   - Downgrade (Pro with no card subscription);
   - Start free trial (Community, lime).
 - Cancel subscription and Switch to yearly stay in Your plan.
+- A covered organisation (billed by another organisation's payer) sees who pays and no action. It keeps "Your past invoices" (§2.6) and its past pass purchases (§2.7).
 
 ### 2.3 Your plan
 
@@ -80,7 +81,7 @@ one PR.
 
 ### 2.6 Payment and invoices
 
-As in base §5.5.
+As in base §5.5, with one change: a covered organisation (billed by another organisation's payer) keeps "Your past invoices" with its note. Those are the former payer's own receipts, a control that viewer has today. Only the payer's controls (card, billing details, current invoices, "Powered by Stripe") are hidden for it.
 
 ### 2.7 Event Pass
 
@@ -96,7 +97,7 @@ As in base §5.5.
 
   Today those axes are divisions 15>10, entrants 128>64, courts 8>4, own_channel_free, and fee_bps 250<300. AI credits
   are left out.
-- Hidden for a covered organisation (billed by another organisation's payer).
+- A covered organisation (billed by another organisation's payer) keeps its past pass purchases, read-only. Only the offer is hidden for it.
 
 ### 2.8 Monthly→annual preview
 
