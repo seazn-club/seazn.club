@@ -67,9 +67,25 @@ export default async function AffiliatesPage({
               </div>
             ))}
           </div>
-          <p className="mt-6 max-w-2xl text-sm text-slate-500" data-testid="affiliates-payout">
+          {/* What earns commission, in the owner's words (affiliates.earn): read by the kit page too, so the two cannot differ. */}
+          <p className="mt-6 max-w-2xl text-base text-slate-700" data-testid="affiliates-earn">
+            {t(d, "affiliates.earn", AFFILIATE_TERMS)}
+          </p>
+          <p className="mt-2 max-w-2xl text-base text-slate-700" data-testid="affiliates-earn-none">
+            {t(d, "affiliates.earnNone")}
+          </p>
+          <p className="mt-4 max-w-2xl text-sm text-slate-500" data-testid="affiliates-payout">
             {t(d, "affiliates.payout", AFFILIATE_TERMS)}
           </p>
+          <div className="card mt-8 flex flex-col gap-4 p-6 sm:flex-row sm:items-center sm:justify-between">
+            <div>
+              <h2 className="font-semibold text-slate-800">{t(d, "affiliates.kit.title")}</h2>
+              <p className="text-sm text-slate-500">{t(d, "affiliates.kit.body")}</p>
+            </div>
+            <a href={`/${lang}/affiliates/kit`} className="btn btn-ghost shrink-0" data-testid="affiliates-kit-link">
+              {t(d, "affiliates.kit.cta")} →
+            </a>
+          </div>
         </section>
         <section className="bg-purple-50 py-14 text-center">
           <h2 className="mb-3 text-2xl font-bold text-purple-900">{t(d, "affiliates.cta.title")}</h2>
