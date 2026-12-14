@@ -47,15 +47,15 @@ import { openFormatDialog } from "../helpers/rules-strip";
  * builder submits through, unchanged by C9 — so "the payload is unchanged"
  * means the same stages any earlier builder sent for the same knobs.
  *
- * ## A lost answer (P1 group 2)
+ * ## One request, and a lost answer (P1 group 2)
  *
- * Create is ONE request: the division and its format are written together. Its
- * first answer is lost (Playwright fetches it and aborts it to the page): the
- * organiser sees our words on Review, and Create again is refused on the name,
- * under the name field, with a link to the division the first try made. The
- * database then holds one division with the values typed, and the format's
- * stages once. A second division of the competition cannot be renamed onto
- * that name in Settings.
+ * Create is ONE request: the division and its format are written together. A
+ * second division of the competition cannot then be renamed onto its name in
+ * Settings. In a test of its own, the answer to a create is lost (Playwright
+ * fetches it and aborts it to the page): the organiser sees our words on
+ * Review, and Create again is refused on the name, under the name field, with a
+ * link to the division the first try made. The database then holds that one
+ * division and its format's stages once.
  *
  * ## Chess
  *
@@ -343,6 +343,15 @@ async function readBack(
   });
 }
 
+/** Every write the page sends to a division's stages from here on: a create sends none (P1 group 2). */
+function stagesWritesOf(page: Page): string[] {
+  const writes: string[] = [];
+  page.on("request", (r) => {
+    if (r.method() !== "GET" && /\/api\/v1\/divisions\/[^/]+\/stages$/.test(new URL(r.url()).pathname)) writes.push(r.method());
+  });
+  return writes;
+}
+
 /** Lands on the new division's Fixtures tab (owner, C9): its slug, from the URL. */
 async function landed(page: Page): Promise<string> {
   await page.waitForURL(/\/o\/[^/]+\/c\/[^/]+\/d\/(?!new(?:$|[/?]))[^/?]+\?tab=fixtures$/, { timeout: NAV_MS });
@@ -582,50 +591,19 @@ test("an organiser makes a division in four steps, edits it from Review, and the
   await expect(reviewRow(page, "format")).toContainText(plural("divBuilder.review.pools", 2));
   await expect(reviewRow(page, "format")).not.toContainText(plural("divBuilder.review.pools", 3));
 
-  // ---- Create, on a bad connection (P1 group 2): the one request reaches the server, which makes the division and its
-  // format, and its answer is then lost.
-  const stagesWrites: string[] = [];
-  page.on("request", (r) => {
-    if (r.method() !== "GET" && /\/api\/v1\/divisions\/[^/]+\/stages$/.test(new URL(r.url()).pathname)) stagesWrites.push(r.method());
-  });
-  let createPosts = 0;
-  const divisionsRoute = `**/api/v1/competitions/${compId}/divisions`;
-  await page.route(divisionsRoute, async (route) => {
-    if (route.request().method() !== "POST" || ++createPosts > 1) return route.continue();
-    await route.fetch();
-    return route.abort("failed");
-  });
+  // ---- Create: one request makes the division and its format, and the schedule settings follow it.
+  const stagesWrites = stagesWritesOf(page);
   const create = page.getByTestId("division-builder-create");
   await expect(create).toBeEnabled();
   await create.click();
-  // No answer, so nothing places it on a step: Review, where Create is. FU5: the reader's own words, never the browser's
-  // "Failed to fetch" / "Load failed" / "NetworkError...". The positive (our copy is up) pairs the negative.
-  await expect(page.getByTestId("division-builder-error")).toContainText(L["save.err.unreachable"]!);
-  await onStep(page, "review");
-  await expect(page.locator("body")).not.toContainText(/Failed to fetch|Load failed|NetworkError when attempting to fetch/);
-  await page.screenshot({ path: testInfo.outputPath("create-lost-answer-1280.png"), fullPage: true });
-  // Create again: the name is taken - said under the name field, with the way to the division the first try made.
-  await create.click();
-  await onStep(page, "who");
-  const taken = page.getByTestId("division-builder-name-taken");
-  await expect(taken).toContainText(fill("division.name.taken", { name }));
-  await expect(page.getByTestId("division-builder-name")).toHaveAttribute("aria-invalid", "true");
-  for (const width of [320, 768, 1280] as const) {
-    await page.setViewportSize({ width, height: width < 768 ? 720 : 900 });
-    await expectNoHorizontalScroll(page);
-    await page.screenshot({ path: testInfo.outputPath(`name-taken-${width}.png`), fullPage: true });
-  }
-  await page.getByTestId("division-builder-name-taken-link").click();
   const slug = await landed(page);
-  await page.unroute(divisionsRoute);
-  expect(createPosts, "the create, then the refused second").toBe(2);
   expect(stagesWrites, "the stages travel inside the create, never on their own").toEqual([]);
   await expect(page.getByTestId("division-rules-strip")).toBeVisible({ timeout: NAV_MS });
   await page.screenshot({ path: testInfo.outputPath("landing-fixtures-1280.png"), fullPage: true });
 
   // ---- The record, read from the database.
   const { division, stages, schedule, divisionsInCompetition } = await readBack(slug, compId);
-  expect(divisionsInCompetition, "one division, however many times Create was pressed").toBe(1);
+  expect(divisionsInCompetition, "one division").toBe(1);
   const startIso = await page.evaluate(() => new Date("2030-06-12T09:00").toISOString());
   const endIso = await page.evaluate(() => new Date("2030-06-13T23:59:00").toISOString());
   const fields: [string, unknown, unknown][] = [
@@ -661,7 +639,7 @@ test("an organiser makes a division in four steps, edits it from Review, and the
   expect(unchecked, "a column read back with no expected value").toEqual([]);
   expect(fieldsRead, "fields read back").toBeGreaterThanOrEqual(Object.keys(division).length - 2);
   const want = buildTemplateStages("groups_ko", { qualified: 4, swissRounds: 3, poolCount: 2, legs: 2 });
-  expect(stages.length, "the stages the format builds, once").toBe(want.length);
+  expect(stages.length, "the stages the format builds").toBe(want.length);
   let stagesChecked = 0;
   for (const [i, w] of want.entries()) {
     expect(stages[i], `stage ${i + 1}`).toMatchObject({ seq: i + 1, kind: w.kind, name: w.name, config: w.config, progression: w.progression });
@@ -688,6 +666,56 @@ test("an organiser makes a division in four steps, edits it from Review, and the
   await page.screenshot({ path: testInfo.outputPath("settings-name-taken-1280.png"), fullPage: true });
   await nameField.fill(`Other ${TAG} two`);
   await expect(page.getByTestId("division-settings-name-taken"), "typing clears it").toBeHidden();
+});
+
+test("a create whose answer is lost is refused on the name the second time, with a link to the division it made", async ({ page, request }, testInfo) => {
+  test.setTimeout(budget(3, 40, 0));
+  const compId = await openBuilderFromCompetition(page, request, "Builder lost answer");
+  const name = `Lost answer ${TAG}`;
+  await pickBuilderSport(page, "generic");
+  await page.getByTestId("division-builder-name").fill(name);
+  for (const step of ["format", "rules", "review"] as const) {
+    await next(page);
+    await onStep(page, step);
+  }
+
+  // The request reaches the server, which makes the division and its format, and its answer is then lost.
+  const stagesWrites = stagesWritesOf(page);
+  let createPosts = 0;
+  const divisionsRoute = `**/api/v1/competitions/${compId}/divisions`;
+  await page.route(divisionsRoute, async (route) => {
+    if (route.request().method() !== "POST" || ++createPosts > 1) return route.continue();
+    await route.fetch();
+    return route.abort("failed");
+  });
+  const create = page.getByTestId("division-builder-create");
+  await expect(create).toBeEnabled();
+  await create.click();
+  // No answer, so nothing places it on a step: Review, where Create is. FU5: the reader's own words, never the browser's
+  // "Failed to fetch" / "Load failed" / "NetworkError...". The positive (our copy is up) pairs the negative.
+  await expect(page.getByTestId("division-builder-error")).toContainText(L["save.err.unreachable"]!);
+  await onStep(page, "review");
+  await expect(page.locator("body")).not.toContainText(/Failed to fetch|Load failed|NetworkError when attempting to fetch/);
+  await page.screenshot({ path: testInfo.outputPath("create-lost-answer-1280.png"), fullPage: true });
+  // Create again: the name is taken - said under the name field, with the way to the division the first try made.
+  await create.click();
+  await onStep(page, "who");
+  await expect(page.getByTestId("division-builder-name-taken")).toContainText(fill("division.name.taken", { name }));
+  await expect(page.getByTestId("division-builder-name")).toHaveAttribute("aria-invalid", "true");
+  for (const width of [320, 768, 1280] as const) {
+    await page.setViewportSize({ width, height: width < 768 ? 720 : 900 });
+    await expectNoHorizontalScroll(page);
+    await page.screenshot({ path: testInfo.outputPath(`name-taken-${width}.png`), fullPage: true });
+  }
+  await page.getByTestId("division-builder-name-taken-link").click();
+  const slug = await landed(page);
+  await page.unroute(divisionsRoute);
+  expect(createPosts, "the create, then the refused second").toBe(2);
+  expect(stagesWrites, "the stages travel inside the create, never on their own").toEqual([]);
+  const { stages, divisionsInCompetition } = await readBack(slug, compId);
+  expect(divisionsInCompetition, "one division, however many times Create was pressed").toBe(1);
+  expect(stages.length, "anti-vacuity: the format was written").toBeGreaterThan(0);
+  expect(stages.map((s) => s.seq), "and written once").toEqual(stages.map((_, i) => i + 1));
 });
 
 /** The eight controls Lichess plays, read from the catalogue's source (server-only, so not importable here). */
