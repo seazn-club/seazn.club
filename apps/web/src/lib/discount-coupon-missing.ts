@@ -18,8 +18,10 @@ import { cacheKey, settingKey } from "@/lib/discount-read";
  * and on again) names a coupon the row no longer holds, so it marks nothing and returns false. A fresh switch-on writes a new row
  * without the field, which is what clears it.
  *
- * The cache entry is dropped after a true call, so the pages stop quoting the sale within one read instead of up to 300 s later.
- * (`cacheDel` fails open: a Redis that is down leaves the TTL as the bound, which is the lesser fault named in `openWithSaleCoupon`.)
+ * The cache entry is dropped after a true call, so the pages stop quoting the sale within one read instead of up to 300 s later. The drop
+ * is NOT awaited: the caller is a buyer's checkout about to open its full-price session, and the cache client has no command timeout, so
+ * a Redis that stalls without dropping the connection would hang that buyer. The UPDATE is awaited (the once-per-id alert depends on its
+ * answer); the drop is fire-and-forget, and one that never lands leaves the TTL as the bound, the lesser fault named in `openWithSaleCoupon`.
  */
 export async function markSaleCouponMissing(product: DiscountProduct, couponId: string): Promise<boolean> {
   const rows = await sql<{ key: string }[]>`
@@ -30,6 +32,8 @@ export async function markSaleCouponMissing(product: DiscountProduct, couponId: 
        and not (value ? 'couponMissingAt')
     returning key`;
   if (rows.length === 0) return false;
-  await cacheDel(cacheKey());
+  void cacheDel(cacheKey()).catch(() => {
+    /* fail open: the 300 s TTL bounds a page quoting a dead sale */
+  });
   return true;
 }

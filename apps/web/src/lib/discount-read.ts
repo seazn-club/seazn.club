@@ -1,6 +1,7 @@
 import "server-only";
 // The READ side of the sale switches (discount switch spec 2026-12-13): the stored row's shape, its strict decode, and the
-// cache-aside read that checkout and the pages use. Split from lib/discount-settings.ts (Task 2) so that lib/billing.ts, the
+// reads of it: the cache-aside read the pages use (`readDiscounts`) and the uncached read checkout uses (`readDiscountsFresh`, through
+// `activeDiscounts({ fresh: true })`, so a switched-off sale cannot be re-poisoned into the cache and applied). Split from lib/discount-settings.ts (Task 2) so that lib/billing.ts, the
 // checkout routes and every buyer surface can read a switch without importing the WRITE side, which pulls lib/admin (and,
 // through it, lib/auth, credits and revshare) and the Stripe coupon mint. This module's imports are the database, the cache
 // and the zero-import product list: nothing that could form a cycle with billing. A verbatim move; the writer re-exports
