@@ -50,6 +50,7 @@ import type { MatchCentreDocT } from "@/server/public-site/match-centre-schema";
 import { decidedOutcomeText, shootoutScoreFromDetail, tiebreakScoreFromDetail } from "@/lib/scoring-vocab";
 import { linkOnlyRobots } from "@/lib/competition-listing";
 import { FORFEIT_SENTENCE_KEYS, creditsNobody as outcomeCreditsNobody } from "@/lib/forfeit-tag";
+import { BYE_WORD_KEYS } from "@/lib/bye-words";
 import { routes } from "@/lib/routes";
 import { hasFeature } from "@/lib/entitlements";
 import { resolveSponsors } from "@/server/usecases/sponsors";
@@ -92,7 +93,8 @@ function decidedLineFor(
   dict: Dict,
 ): string | null {
   const line = matchCentre.header.statusLine;
-  if (line !== null && (FORFEIT_SENTENCE_KEYS as readonly string[]).includes(line.key)) {
+  // P1 G3 #78: a bye's sentence is the builder's too ("Bye — …"), never a result worded here.
+  if (line !== null && ((FORFEIT_SENTENCE_KEYS as readonly string[]).includes(line.key) || (BYE_WORD_KEYS as readonly string[]).includes(line.key))) {
     return t(dict, line.key, line.params);
   }
   return decidedOutcomeText(

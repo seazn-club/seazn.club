@@ -1,6 +1,8 @@
 // The organiser's one-line result ("Bears of Brockley won (w/o)") — the division page's run sheet and the fixture
 // console read it from here, so the two cannot word one result two ways (W2b loop H F2). Moved verbatim from
 // `components/v2/stages-panel.tsx`, which re-exports it for its existing importers. Client-safe: no `server-only`.
+import { byeWordKey } from "@/lib/bye-words";
+import { isByeAward } from "@/lib/fixture-bye";
 import type { MessageKey } from "@/lib/messages";
 import {
   NO_LEDGER,
@@ -19,14 +21,15 @@ type Msg = (key: MessageKey, vars?: Record<string, string | number>) => string;
 // W2b Task 13 (spec §5.5, UI-2): a credited result carries its tag — `forfeitTag` is the one reader, and `ledger` is
 // the row's active abandon (`forfeitLedgerOfReason(fixture.abandon_reason)`; absent ⇒ none, never the status). A winner
 // reads "{name} won (w/o)" / "(ret.)" / "(DQ)" / "(Aband. · DLS)"; a double walkover, which has no winner, reads its
-// tag alone ("2× w/o" — before W2b it read nothing); a level abandon its level word and the tag. A bye keeps today's
-// "won (w/o)" (no tag: `schedule.outcome.wonWo` below). The tags are ui.json's copies of public.json's, word for word
+// tag alone ("2× w/o" — before W2b it read nothing); a level abandon its level word and the tag. A bye is no result: it
+// reads by the stage kind (`byeWordKey`, P1 G3 #78), never "won". The tags are ui.json's copies of public.json's, word for word
 // (forfeit-tag.test.ts), so the organiser and the spectator read one abbreviation. `seats`: the fixture's two seats, so a
 // forfeit stored before W2b reads its tag too (`forfeitTag`, Loop R I-1).
 export function outcomeText(
   msg: Msg,
   outcome: unknown,
   entrantNames: Record<string, string>,
+  stageKind: string | null | undefined,
   ledger: ForfeitLedger = NO_LEDGER,
   seats?: ForfeitSeats,
 ): string | null {
@@ -38,14 +41,14 @@ export function outcomeText(
     const word = msg(tag.tagKey);
     if (tag.kind === "double_walkover") return word;
     if (o.kind === "win" || o.kind === "award") return msg("schedule.outcome.wonTagged", { name: winner, tag: word });
-    const level = outcomeText(msg, outcome, entrantNames);
+    const level = outcomeText(msg, outcome, entrantNames, stageKind);
     return level === null ? word : `${level} · ${word}`;
   }
   switch (o.kind) {
     case "win":
       return msg("schedule.outcome.won", { name: winner });
     case "award":
-      return msg("schedule.outcome.wonWo", { name: winner });
+      return isByeAward(outcome) ? msg(byeWordKey(stageKind)) : msg("schedule.outcome.wonWo", { name: winner });
     case "draw":
       return msg("schedule.outcome.draw");
     case "tie":
@@ -72,12 +75,13 @@ export function outcomeTextParts(
   msg: Msg,
   outcome: unknown,
   entrantNames: Record<string, string>,
+  stageKind: string | null | undefined,
   ledger: ForfeitLedger = NO_LEDGER,
   seats?: ForfeitSeats,
 ): { lead: string; tail: string } | null {
   const winnerId = (outcome as { winner?: unknown } | null)?.winner;
   const key = typeof winnerId === "string" ? winnerId : "";
-  const marked = outcomeText(msg, outcome, { ...entrantNames, [key]: NAME_MARK }, ledger, seats);
+  const marked = outcomeText(msg, outcome, { ...entrantNames, [key]: NAME_MARK }, stageKind, ledger, seats);
   if (marked === null) return null;
   const at = marked.indexOf(NAME_MARK);
   if (at === -1) return { lead: "", tail: marked };

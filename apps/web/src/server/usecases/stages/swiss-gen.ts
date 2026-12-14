@@ -3,13 +3,14 @@ import "server-only";
 // and round-one draw order, and `swissGen` (shells, Pair next, byes).
 
 import { SWISS_ABANDONED_BOARDS_REASON } from "@/lib/swiss-abandoned-refusal";
+import { SWISS_UNFINISHED_BOARDS_REASON } from "@/lib/swiss-unfinished-refusal";
 import { applyRoundOneColourLot, swissColourLot, swissDrawSeed, swissDrawnFieldOrder, swissRoundOneOrder } from "@/lib/swiss-draw";
 import { HttpError } from "@/lib/errors";
 import { isChessSport } from "@/lib/chess-individual-only";
 import { swissRefusal } from "../swiss-refusal";
 import { stageGraphSizeGate } from "@/lib/format-size-gates";
 import { knockoutRefusal } from "../knockout-refusal";
-import { judgeSwissRounds, swissRoundsGuidance, type SwissRoundsJudgement, type SwissRoundsShrunk } from "@/lib/swiss-rounds";
+import { judgeSwissRounds, swissRoundsAreAutomatic, swissRoundsDefault, swissRoundsGuidance, type SwissRoundsJudgement, type SwissRoundsShrunk } from "@/lib/swiss-rounds";
 import { isRootSwissStage } from "@/lib/open-entry-stages";
 import { EngineError, type MatchOutcome } from "@seazn/engine/core";
 import { pairRound, pairKey, type SwissStanding, type SwissRoundBoard, type SwissRoundFacts, type Colour } from "@seazn/engine/scheduling";
@@ -24,7 +25,8 @@ import { maxRoundPoints } from "@/server/engine-db/swiss-max-round-points";
 import { rankedStageStandings, stageTablePoints, stageTablePointsBefore } from "@/server/engine-db/competition";
 import { forfeitPlayedFacts, playedFor } from "@/server/engine-db/forfeit-played";
 import { isSwissBoardSeated, isSwissByeShellExtKey, latestSeatedSwissRound, nextUnseatedSwissRound, planSwissShells } from "@/lib/swiss-shell";
-import { inSwissRoundField, swissFirstRoundIn } from "@/lib/swiss-late-entry";
+import { swissUndecidedBoards } from "@/lib/swiss-waiting-boards";
+import { inSwissRoundField } from "@/lib/swiss-late-entry";
 import { type SwissPairingMode, storedSwissPairing, effectiveSwissPairing, SWISS_PAIRING_ROUND_ONE_ONLY_CODE, SWISS_PAIRING_ROUND_ONE_ONLY_MESSAGE } from "@/lib/swiss-pairing";
 import { byeAward, isOneSidedAwardBye } from "@/lib/fixture-bye";
 import { BYE_SLOT_LABEL } from "@/lib/bye-line";
@@ -32,6 +34,7 @@ import type { Tx, ActiveEntrant, SwissExistingFixture, SwissGenResult } from "./
 import { assertDivisionRoundsFit } from "../online-package/format";
 import { refuseCutBeyondField } from "./cut-gate";
 import { divisionHasStarted } from "./helpers";
+import { swissActiveEntrants } from "../swiss-auto-rounds";
 import { NO_SWISS_RESHAPE, addSwissReshape, reconcileSwissRoundShells } from "./swiss-reconcile";
 
 import { DECIDED } from "./decided-statuses";
@@ -116,6 +119,8 @@ export async function refuseFormatTooSmall(tx: Tx, divisionId: string): Promise<
  * stamps), so a withdrawal after the shells were minted is caught here, before the division opens. Refused as sent (a
  * 422, `canFinish: false`: nothing is played before Start). A field under 2 is left to the Generate's own refusal, and a
  * Swiss with every round seated has nothing left to pair. Reads only — the caller runs it before its first write.
+ * P1 G3 (#76): an automatic count (`roundsAuto`) with no match drawn is left out too - its stored number is a placeholder
+ * the draw replaces with the field's default, which is never above the hard maximum.
  */
 export async function refuseSwissRoundsAboveMaxAtStart(tx: Tx, divisionId: string): Promise<void> {
   const stages = await tx<{ id: string; kind: string; progression: unknown; config: Record<string, unknown> }[]>`
@@ -127,6 +132,7 @@ export async function refuseSwissRoundsAboveMaxAtStart(tx: Tx, divisionId: strin
     }
     const existing = await tx<{ round_no: number; home_entrant_id: string | null; away_entrant_id: string | null; outcome: unknown; ext_key: string | null }[]>`
       select round_no, home_entrant_id, away_entrant_id, outcome, ext_key from fixtures where stage_id = ${stage.id}`;
+    if (swissRoundsAreAutomatic(stage.config, existing.length > 0)) continue;
     const target = existing.length === 0 ? 1 : nextUnseatedSwissRound(existing);
     if (target === null) continue;
     const field = swissFieldForRound(await swissActiveEntrants(tx, divisionId, stage.id), target);
@@ -144,18 +150,9 @@ export function swissFieldForRound(entrants: ActiveEntrant[], target: number): A
   return entrants.filter((e) => inSwissRoundField(e.swiss_first_round, target));
 }
 
-/**
- * W3 T9 (V487; carry from T6): the division's active entrants as a Swiss stage reads them — `generateStageFixturesTx`'s
- * active select, with each first round scoped to `stageId` (`swissFirstRoundIn`: a stamp written by another Swiss stage
- * counts as from round 1 here). Late entry (`swiss-late-entry.ts`) re-pairs a round over the same list.
- */
-export async function swissActiveEntrants(tx: Tx, divisionId: string, stageId: string): Promise<ActiveEntrant[]> {
-  const rows = await tx<{ id: string; seed: number | null; swiss_first_round: number | null; swiss_first_round_stage_id: string | null }[]>`
-    select id, seed, swiss_first_round, swiss_first_round_stage_id from entrants
-    where division_id = ${divisionId} and status in ('registered', 'confirmed')
-    order by seed nulls last, created_at, id`;
-  return rows.map((e) => ({ id: e.id, seed: e.seed, swiss_first_round: swissFirstRoundIn(e, stageId) }));
-}
+// W3 T9's reader of a Swiss stage's active entrants lives in `../swiss-auto-rounds` (a leaf module the online-package count
+// reads too); re-exported so its importers keep their path.
+export { swissActiveEntrants };
 
 /** Review m4: a Swiss round's field (`swissFieldForRound`) under 2 is refused exactly as generateStageFixturesTx refuses a
  *  roster under 2 — the same code, message and data, so every reader of that refusal reads this one too. Nothing is
@@ -550,8 +547,10 @@ export function swissPairRanksTable(pairing: SwissPairingMode, existing: readonl
 // Swiss shell fixtures (2026-09-18 programme): first Generate mints empty rows for
 // every round the organiser declared in `config.rounds`; Pair next (a later
 // Generate when shells already exist) seats one round at a time onto those
-// shells. The organiser-set round budget is the only authority — nothing here
-// derives or persists `rounds` from field size.
+// shells. The organiser-set round budget is the only authority. The one exception
+// (P1 G3, #76) is a stage whose `roundsAuto` flag is set: the mint stores the
+// default for its round-1 field as `config.rounds` before anything reads it, and
+// the flag stays, so a later Undo or Rebuild back to no matches recomputes.
 //
 // W3 T6 (spec §4, ruling 251): `entrants` is the whole active list; each round
 // is paired, sized and scored over its own field (`swissFieldForRound`), so a
@@ -578,17 +577,22 @@ export async function swissGen(
     if (override !== undefined) {
       throw new HttpError(422, SWISS_PAIRING_ROUND_ONE_ONLY_MESSAGE, SWISS_PAIRING_ROUND_ONE_ONLY_CODE);
     }
+    // Minted at round 1's field; every later round is resized to its own field when its Pair reaches it.
+    const mintField = swissFieldForRound(entrants, 1);
+    // P1 G3 (#76): an automatic count follows its field at the draw, stored before the package check reads it.
+    const mintRounds = cfg.roundsAuto === true ? swissRoundsDefault(mintField.length) : rounds;
+    if (mintRounds !== rounds) {
+      await tx`update stages set config = config || ${tx.json({ rounds: mintRounds } as never)} where id = ${stageId}`;
+    }
     // Online Chess (spec 2026-11-23 §7.6, P1, P15): Generate mints every round the stage declares, so the division's declared
     // rounds must fit its package's size, until a round opens (a frozen package is never asked). A stage stored over its size
     // before this gate stops here, with the size that covers it, instead of minting boards the first round could not open.
     await assertDivisionRoundsFit(tx, divisionId);
-    // Minted at round 1's field; every later round is resized to its own field when its Pair reaches it.
-    const mintField = swissFieldForRound(entrants, 1);
     refuseSwissFieldUnderTwo(stageId, mintField.length);
     // W3 T11 (X-SW-16): the mint is a Generate — nothing is played yet, so nothing can be finished.
-    const swissRounds = judgeSwissRoundsAt(rounds, mintField.length, false);
+    const swissRounds = judgeSwissRoundsAt(mintRounds, mintField.length, false);
     return {
-      gen: planSwissShells(rounds, mintField.length).map((shell) => ({
+      gen: planSwissShells(mintRounds, mintField.length).map((shell) => ({
         extKey: shell.extKey,
         roundNo: shell.roundNo,
         seqInRound: shell.seqInRound,
@@ -641,32 +645,24 @@ export async function swissGen(
   }
 
   if (target > 1) {
-    const seatedPrev = existing.filter(
-      (f) =>
-        f.round_no === target - 1 &&
-        isSwissBoardSeated({
-          home_entrant_id: f.home_entrant_id,
-          away_entrant_id: f.away_entrant_id,
-          outcome: f.outcome,
-        }),
-    );
-    const undecided = seatedPrev.filter((f) => !DECIDED.has(f.status));
+    const undecided = swissUndecidedBoards(existing);
     if (undecided.length > 0) {
       // W2c P-7 / X-AB-5: an abandoned board holds the round until the organiser settles it (it is deliberately NOT in
-      // DECIDED), and the refusal names it so the organiser knows which board to settle.
-      const abandoned = undecided
-        .filter((f) => f.status === "abandoned")
-        .sort((x, y) => x.seq_in_round - y.seq_in_round)
-        .map((f) => ({ fixtureId: f.id, round: f.round_no, board: f.seq_in_round }));
+      // DECIDED), and the refusal names it so the organiser knows which board to settle. Otherwise (#275) it names
+      // every board still to finish.
+      const wire = (b: (typeof undecided)[number]) => ({ fixtureId: b.id, round: b.round, board: b.board });
+      const abandonedIds = new Set(existing.filter((f) => f.status === "abandoned").map((f) => f.id));
+      const abandoned = undecided.filter((b) => abandonedIds.has(b.id)).map(wire);
       const named = abandoned.map((b) => `round ${b.round} board ${b.board}`).join(", ");
       throw new EngineError(
         "STAGE_NOT_READY",
         abandoned.length === 0
           ? "current swiss round has undecided fixtures"
           : `current swiss round has undecided fixtures - settle the abandoned ${abandoned.length === 1 ? "board" : "boards"} first: ${named}`,
-        // `reason` rides with the boards so the wire (api-v1/http.ts) and the desk (generatePreconditionMessage) can
-        // name them in the reader's language; a refusal with no abandoned board keeps the bare shape.
-        { stageId, ...(abandoned.length === 0 ? {} : { reason: SWISS_ABANDONED_BOARDS_REASON, abandoned }) },
+        // `reason` rides with the boards so the wire (api-v1/http.ts) and the desk can name them in the reader's language.
+        abandoned.length === 0
+          ? { stageId, reason: SWISS_UNFINISHED_BOARDS_REASON, boards: undecided.map(wire) }
+          : { stageId, reason: SWISS_ABANDONED_BOARDS_REASON, abandoned },
       );
     }
   }

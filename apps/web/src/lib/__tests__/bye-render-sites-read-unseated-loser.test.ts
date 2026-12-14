@@ -8,9 +8,11 @@
 //  - label:   a `resolveSlotLabel(label, …)` call whose label is not the literal `null` (a null label can only print
 //             the fallback — TBD — never a stored bye; those are counted, not checked);
 //  - namer:   a `namer.seat(fixtureId, seat, label)` call (`publicRoundNamer`, the public pages' seat namer);
-//  - key:     the bye copy's keys as literals — `bracket.slot.bye` (the stored label, "Bye"), `schedule.bye` ("{name}
-//             has a bye"), `eventCopy.forfeit.bye`, `pad.ribbon.core.forfeit.bye` — and, where one is a module-level
+//  - key:     the bye copy's keys as literals — `bracket.slot.bye` (the stored label, "Bye"), `schedule.outcome.byeAdvance` /
+//             `byeRound` (the bye's sentence by stage kind, P1 G3 #78), `eventCopy.forfeit.bye`, `pad.ribbon.core.forfeit.bye` — and, where one is a module-level
 //             constant, every reference to that constant instead (in its own file and any file importing it);
+//  - word:    a `byeWordKey(stageKind)` call (lib/bye-words.ts), the one picker of a bye's sentence (P1 G3 #78): every
+//             call is a render of that sentence, though no key literal appears at it;
 //  - literal: a string literal "Bye" in code.
 // Each site must be ROUTED — an enclosing function names the reader (imported from lib/forfeit-tag) or a registered
 // carrier of it (below, each itself checked to call the reader) — or EXEMPT, by file and enclosing function, with the
@@ -32,7 +34,7 @@ const ts: typeof TS = createRequire(import.meta.url)("typescript");
 const WEB = new URL("../../../", import.meta.url).pathname; // apps/web/ from apps/web/src/lib/__tests__
 const READER_FILE = "src/lib/forfeit-tag.ts";
 const READERS = ["unseatedForfeitLoser", "unseatedForfeitLoserName"] as const;
-const BYE_KEYS = new Set(["bracket.slot.bye", "schedule.bye", "eventCopy.forfeit.bye", "pad.ribbon.core.forfeit.bye"]);
+const BYE_KEYS = new Set(["bracket.slot.bye", "schedule.outcome.byeAdvance", "schedule.outcome.byeRound", "eventCopy.forfeit.bye", "pad.ribbon.core.forfeit.bye"]);
 const BYE_WORD = "Bye";
 
 /** A name a site may call instead of the reader: `decl`, declared in `file`, must itself call the reader. A site may use
@@ -51,6 +53,7 @@ const CARRIERS: readonly Carrier[] = [
   { name: "unseatedName", file: "src/server/slideshow-data.ts", why: "the slideshow's dead-seat name, R116-3" },
   { name: "standIn", file: "src/server/slideshow-data.ts", why: "the public slideshow's dead-seat name, R116-1" },
   { name: "isBye", file: "src/lib/run-sheet-groups.ts", why: "the run sheet's bye row, R116-3" },
+  { name: "byeSitter", file: "src/lib/bye-words.ts", why: "which side sits out a bye line (never a dead seat), P1 G3 #78" },
   {
     name: "home_unseated_name",
     file: CONSOLE_PAGE,
@@ -89,6 +92,25 @@ const EXEMPT: readonly Exemption[] = [
   { file: "src/blog/examples/swiss-claims.ts", fn: "<module>", sites: 1, reason: "the blog examples' one declaration of the cell they print for a board with a bye (BYE_CELL); it names no seat, and the examples read the pairing's own bye, never a withdrawn player's" },
   // The public seat namer's own fallback: library code its callers (namer sites, checked) sit above.
   { file: "src/server/public-site/feeder-slot-label.ts", fn: "publicSlotLabel", sites: 1, reason: "the public seat namer's own fallback; its callers are checked as namer sites" },
+  // P1 G3 #78: the one word table. `byeWordKey` picks the sentence by stage kind and renders nothing: every call to it is a
+  // `word` site, checked in its own right. The `<module>` site is `ByeWordKey`'s type reading the list.
+  { file: "src/lib/bye-words.ts", fn: "byeWordKey", sites: 2, reason: "the two sentence keys it picks between; renders nothing, each caller is checked as a word site" },
+  { file: "src/lib/bye-words.ts", fn: "<module>", sites: 1, reason: "the `ByeWordKey` type reads `BYE_WORD_KEYS`; renders nothing" },
+  // The result sentence: its bye branch runs only for an award whose reason IS "bye" (`isByeAward`). Ruling 116's walkover is
+  // a `withdrew` award, which `forfeitTag` words above that branch.
+  { file: "src/lib/outcome-text.ts", fn: "outcomeText", sites: 1, reason: "a bye sentence only for an award with reason `bye` (isByeAward); a withdrawn winner's walkover is `withdrew`" },
+  {
+    file: "src/server/public-site/schedule-copy.ts",
+    fn: "publicScheduleCopy", sites: 2,
+    reason: "the Schedule's copy, both sentences handed down; `scheduleByeOf` picks one only for a row `byeSitter` calls a bye",
+    via: [{ file: "src/lib/bye-words.ts", decl: "byeSitter" }],
+  },
+  {
+    file: "src/app/(public)/live/[orgSlug]/[competitionSlug]/[divisionSlug]/fixtures/[fixtureId]/page.tsx",
+    fn: "decidedLineFor", sites: 1,
+    reason: "re-translates the match centre's own status line; that line is a bye sentence only where the builder asked `byeSitter`",
+    via: [{ file: "src/lib/bye-words.ts", decl: "byeSitter" }],
+  },
   // Fallback namers handed to a reader that names her first.
   {
     file: "src/server/public-site/match-centre-load.ts",
@@ -214,7 +236,7 @@ const EXEMPT: readonly Exemption[] = [
 interface Site {
   readonly file: string;
   readonly line: number;
-  readonly kind: "label" | "namer" | "key" | "key-ref" | "literal";
+  readonly kind: "label" | "namer" | "key" | "key-ref" | "literal" | "word";
   readonly fn: string;
   readonly routed: boolean;
 }
@@ -227,7 +249,10 @@ function gitFiles(): string[] {
     .filter((f) => f !== "src/lib/i18n-keys.ts");
 }
 
-const TRIGGER = /resolveSlotLabel\(|\.seat\(|bracket\.slot\.bye|schedule\.bye|eventCopy\.forfeit\.bye|pad\.ribbon\.core\.forfeit\.bye|["'`]Bye["'`]/;
+/** The keys as a regex alternation, built from BYE_KEYS: the trigger and the census read the SAME list the parser does, so a
+ *  renamed key cannot leave one of them looking for the old spelling (P1 G3 #78 renamed `schedule.bye` and only the set moved). */
+const KEY_PATTERN = [...BYE_KEYS].map((k) => k.replace(/\./g, "\\.")).join("|");
+const TRIGGER = new RegExp(`resolveSlotLabel\\(|byeWordKey\\(|\\.seat\\(|${KEY_PATTERN}|["'\`]Bye["'\`]`);
 
 const textCache = new Map<string, string>();
 const read = (file: string): string => {
@@ -345,7 +370,7 @@ function scan(): { sites: Site[]; nullLabels: number; carriersUsed: Set<string>;
   const consts = keyConstants(triggered);
   const sites: Site[] = [];
   const carriersUsed = new Set<string>();
-  const astCensus = { resolveSlotLabel: 0, seat: 0, key: 0, literal: 0 };
+  const astCensus = { resolveSlotLabel: 0, seat: 0, key: 0, literal: 0, word: 0 };
   let nullLabels = 0;
 
   for (const file of files) {
@@ -394,6 +419,9 @@ function scan(): { sites: Site[]; nullLabels: number; carriersUsed: Set<string>;
           astCensus.resolveSlotLabel++;
           if (n.arguments[0]?.kind === ts.SyntaxKind.NullKeyword) nullLabels++;
           else add(n, "label");
+        } else if (ts.isIdentifier(callee) && callee.text === "byeWordKey") {
+          astCensus.word++;
+          add(n, "word");
         } else if (ts.isPropertyAccessExpression(callee) && callee.name.text === "seat") {
           astCensus.seat++;
           add(n, "namer");
@@ -447,14 +475,15 @@ const isImportName = (n: TS.Identifier) => !!n.parent && (ts.isImportSpecifier(n
 /** The independent census: the raw text with comments cut by a regex (not the parser), each pattern counted. A string
  *  holding `//` is protected by requiring the `//` not follow a colon or a quote (a URL, a protocol-relative path). */
 function regexCensus(files: readonly string[]): Record<string, number> {
-  const out = { resolveSlotLabel: 0, seat: 0, key: 0, literal: 0 };
+  const out = { resolveSlotLabel: 0, seat: 0, key: 0, literal: 0, word: 0 };
   for (const file of files) {
     const body = read(file)
       .replace(/\/\*[\s\S]*?\*\//g, "")
       .replace(/(^|[^:"'`\\])\/\/[^\n]*/g, "$1");
     out.resolveSlotLabel += [...body.matchAll(/\bresolveSlotLabel\(/g)].length - [...body.matchAll(/function resolveSlotLabel\(/g)].length;
     out.seat += [...body.matchAll(/\.seat\(/g)].length;
-    out.key += [...body.matchAll(/["'`](?:bracket\.slot\.bye|schedule\.bye|eventCopy\.forfeit\.bye|pad\.ribbon\.core\.forfeit\.bye)["'`]/g)].length;
+    out.word += [...body.matchAll(/\bbyeWordKey\(/g)].length - [...body.matchAll(/function byeWordKey\(/g)].length;
+    out.key += [...body.matchAll(new RegExp(`["'\`](?:${KEY_PATTERN})["'\`]`, "g"))].length;
     out.literal += [...body.matchAll(/["'`]Bye["'`]/g)].length;
   }
   return out;
@@ -472,7 +501,7 @@ describe("R116-4: every bye render site reads `unseatedForfeitLoser` (ruling 116
       routed: sites.filter((s) => s.routed).length,
       exempt: sites.filter((s) => !s.routed && exemptionOf(s) !== undefined).length,
       nullLabels,
-      byKind: Object.fromEntries(["label", "namer", "key", "key-ref", "literal"].map((k) => [k, sites.filter((s) => s.kind === k).length])),
+      byKind: Object.fromEntries(["label", "namer", "key", "key-ref", "literal", "word"].map((k) => [k, sites.filter((s) => s.kind === k).length])),
     };
     console.log(`[bye-render-sites] ${JSON.stringify(summary)}`);
     if (process.env.BYE_SITES_DUMP) writeFileSync(process.env.BYE_SITES_DUMP, JSON.stringify(sites, null, 1));
@@ -481,6 +510,7 @@ describe("R116-4: every bye render site reads `unseatedForfeitLoser` (ruling 116
     expect(summary.exempt, "no exempt site: the exemption key is not being read").toBeGreaterThan(0);
     expect(astCensus, "the parser and the regex census disagree — a call shape the scan cannot read").toEqual(regexCensus(gitFiles()));
     expect(astCensus.resolveSlotLabel, "resolveSlotLabel sites").toBe(summary.byKind.label! + nullLabels);
+    expect(summary.byKind.word, "zero bye-sentence sites checked is a failure").toBeGreaterThan(0);
   });
 
   it("every site asks the reader (or a carrier of it), or is exempt with its reason", () => {

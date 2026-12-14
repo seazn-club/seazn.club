@@ -1,5 +1,6 @@
-// Match Day C8 — the New competition form's two pure rules. Dependency-free so
-// the island and the tests read the same functions.
+// Match Day C8 — the New competition form's two pure rules. Pure and client-safe
+// so the island and the tests read the same functions.
+import { dateTooFar } from "@/lib/competition-date-limit";
 
 /**
  * Where "Ends on" goes when "Starts on" changes.
@@ -26,19 +27,21 @@ export function endsOnAfterStartChange(c: {
 }
 
 /** Why Create is disabled, or null when it is not. */
-export type CreateBlocker = "name" | "endsOn" | "both" | "order";
+export type CreateBlocker = "name" | "endsOn" | "both" | "tooFar" | "order";
 
 /**
  * The first thing standing between the form and a valid create. A missing field
- * outranks the date order — there is nothing to compare until the End exists.
- * Start is optional, so it is never a blocker on its own.
+ * outranks the date rules — there is nothing to compare until the End exists. A
+ * date past the five-year limit (`maxDate`) outranks the order, so a mistyped
+ * year is named as that. Start is optional, so it is never a blocker on its own.
  */
-export function createBlocker(c: { name: string; startsOn: string; endsOn: string }): CreateBlocker | null {
+export function createBlocker(c: { name: string; startsOn: string; endsOn: string; maxDate: string }): CreateBlocker | null {
   const noName = c.name.trim() === "";
   const noEnd = c.endsOn === "";
   if (noName && noEnd) return "both";
   if (noName) return "name";
   if (noEnd) return "endsOn";
+  if (dateTooFar({ starts_on: c.startsOn, ends_on: c.endsOn }, c.maxDate)) return "tooFar";
   // An empty Start sorts before every date, so it is never after the End.
   if (c.endsOn < c.startsOn) return "order";
   return null;

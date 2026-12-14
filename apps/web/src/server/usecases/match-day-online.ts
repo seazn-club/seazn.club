@@ -30,6 +30,7 @@ import { divisionScoringClosed } from "@/lib/division-phase";
 import { openWindowBoards } from "@/lib/round-column";
 import { latestOpenedRoundNos, onlineRoundKey, onlineRoundPhase } from "@/lib/match-day/online";
 import { nextUnseatedSwissRound } from "@/lib/swiss-shell";
+import { swissGamesToFinish } from "@/lib/swiss-waiting-boards";
 import type { MatchDayOnlineRound } from "@/lib/match-day/types";
 import type { ArbiterBoard, ArbiterRound } from "@/lib/arbiter-view";
 import type { OpenRoundView } from "@/lib/open-round";
@@ -79,10 +80,17 @@ export async function readOnlineRounds(
     const shells =
       swissIds.length === 0
         ? []
-        : await tx<{ stage_id: string; round_no: number; home_entrant_id: string | null; away_entrant_id: string | null; outcome: unknown; ext_key: string | null }[]>`
-            select stage_id, round_no, home_entrant_id, away_entrant_id, outcome, ext_key
+        : await tx<{ stage_id: string; id: string; round_no: number; seq_in_round: number; status: string; home_entrant_id: string | null; away_entrant_id: string | null; outcome: unknown; ext_key: string | null }[]>`
+            select stage_id, id, round_no, seq_in_round, status, home_entrant_id, away_entrant_id, outcome, ext_key
               from fixtures where stage_id = any(${swissIds}::uuid[])`;
-    const pairNext = new Map(swissIds.map((id) => [id, nextUnseatedSwissRound(shells.filter((f) => f.stage_id === id))]));
+    // #208: and how many games it waits for, counted over every board of the stage - the panel's own list leaves out the
+    // viewer's boards.
+    const pairNext = new Map(
+      swissIds.map((id) => {
+        const own = shells.filter((f) => f.stage_id === id);
+        return [id, { round: nextUnseatedSwissRound(own), unfinished: swissGamesToFinish(own) }];
+      }),
+    );
     return { days: new Map(days.map((x) => [x.division_id, x])), tzs, stages, pairNext };
   });
   // The sealed read, once for every online division: which (stage, round) have been opened, and when.
@@ -104,6 +112,8 @@ export async function readOnlineRounds(
   return perDivision.flat();
 }
 
+type PairNext = { round: number | null; unfinished: number };
+
 type DivisionCtx = {
   now: Date;
   offered: boolean;
@@ -111,8 +121,9 @@ type DivisionCtx = {
   day: DivisionDay;
   stages: readonly StageRow[];
   opens: Awaited<ReturnType<typeof roundOpensOfDivisions>>;
-  /** Each Swiss stage's next round to pair (`nextUnseatedSwissRound`); a stage of any other kind is not in it. */
-  pairNext: ReadonlyMap<string, number | null>;
+  /** Each Swiss stage's next round to pair (`nextUnseatedSwissRound`) and the games it waits for (`swissGamesToFinish`);
+   *  a stage of any other kind is not in it. */
+  pairNext: ReadonlyMap<string, PairNext>;
   queue: QueueReads;
 };
 
@@ -217,13 +228,15 @@ async function rowsOfDivision(auth: AuthCtx, d: DivisionRow, ctx: DivisionCtx): 
   return out.map((r) => ({ ...r, multi_stage: multi }));
 }
 
-const rowShell = (stage: StageRow, roundNo: number, pairNext: ReadonlyMap<string, number | null>) => ({
+const rowShell = (stage: StageRow, roundNo: number, pairNext: ReadonlyMap<string, PairNext>) => ({
   key: onlineRoundKey(stage.id, roundNo),
   stage_id: stage.id,
   stage_name: stage.name,
   round_no: roundNo,
   /** MD-R15: the stage's own fact (the same on every row of it), null for any stage that is not a Swiss with a round still to pair. */
-  pair_next_round: pairNext.get(stage.id) ?? null,
+  pair_next_round: pairNext.get(stage.id)?.round ?? null,
+  /** #208: the stage's games still to finish before that round can be paired; 0 for any stage that is not a Swiss. */
+  pair_next_unfinished: pairNext.get(stage.id)?.unfinished ?? 0,
 });
 
 /** A board of either list with its hold reason: the held lister's own word for a board that IS on hold, null for any other. The lister

@@ -33,6 +33,7 @@ import { useLocaleOrDefault, useMsg } from "@/components/i18n/dict-provider";
 import { intlLocaleFor } from "@/lib/public-date-locale";
 import type { MessageKey } from "@/lib/messages";
 import { publishWouldList, UNLISTED_STATUS } from "@/lib/competition-listing";
+import { DATE_TOO_FAR, dateTooFar, maxCompetitionDate, maxDateLabel } from "@/lib/competition-date-limit";
 import { OpenStagesWarning } from "@/components/v2/open-stages-warning";
 import type { OpenStageRow } from "@/lib/open-stages";
 
@@ -58,6 +59,7 @@ const STATUSES = ["draft", "published", "live", "completed", "archived"];
 const DRAFT_UNLISTED_HINT_ID = "compset-draft-unlisted-hint";
 const OPEN_STAGES_WARNING_ID = "compset-open-stages-warning";
 const SAVE_MESSAGE_ID = "compset-save-message";
+const DATE_TOO_FAR_ID = "compset-date-too-far";
 /** The violet every public page falls back to without a brand colour (BrandColorPicker's own default). */
 const DEFAULT_BRAND = "#7c3aed";
 
@@ -105,10 +107,14 @@ function statusLabel(msg: Msg, status: string): string {
   return label === key ? status : label;
 }
 
-/** An option's words in the Status select. A draft says it is not listed (#237). The first letter is raised in the text, not by
- *  CSS `capitalize`, which raises EVERY word and would print "Draft · Not Listed". */
-function statusOptionLabel(msg: Msg, status: string): string {
-  const label = status === UNLISTED_STATUS ? msg("compset.status.draftNotListed") : statusLabel(msg, status);
+/** An option's words in the Status select. A draft says what its listing is: a public one is listed once published (P1 g2 #37),
+ *  a private or link-only one is not listed (#237). The first letter is raised in the text, not by CSS `capitalize`, which raises
+ *  EVERY word and would print "Draft · Not Listed". */
+function statusOptionLabel(msg: Msg, status: string, visibility: string): string {
+  const label =
+    status !== UNLISTED_STATUS
+      ? statusLabel(msg, status)
+      : msg(publishWouldList({ visibility, status }) ? "compset.status.draftListedOnPublish" : "compset.status.draftNotListed");
   return label.charAt(0).toUpperCase() + label.slice(1);
 }
 
@@ -134,9 +140,11 @@ export function unsavedFields(form: FormState, baseline: FormState): (keyof Form
 function previewDates(locale: string, starts: string, ends: string): string | null {
   const day = (d: string) => new Date(`${d}T00:00:00Z`);
   const fmt = new Intl.DateTimeFormat(intlLocaleFor(locale), { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" });
-  if (starts && ends && ends >= starts) return fmt.formatRange(day(starts), day(ends));
-  if (ends) return fmt.format(day(ends));
-  if (starts) return fmt.format(day(starts));
+  // A date box takes a year of five digits, which has no Date: formatting it would throw and take the page with it.
+  const [from, to] = [starts, ends].map((d) => (d && !Number.isNaN(day(d).getTime()) ? d : ""));
+  if (from && to && to >= from) return fmt.formatRange(day(from), day(to));
+  if (to) return fmt.format(day(to));
+  if (from) return fmt.format(day(from));
   return null;
 }
 
@@ -217,6 +225,23 @@ export function CompetitionSettings({
   }
 
   const readOnly = !canEdit || competition.frozen;
+  const maxDate = maxCompetitionDate(new Date());
+  // The browser's own check stays on: a half-typed date reads as "", which a save would send as "no date". So a date
+  // already STORED past the limit gets no ceiling, or that check would block saving anything else.
+  const dateCeiling = (stored: string) => (stored > maxDate ? undefined : maxDate);
+  const dateTooFarText = (max: string) => msg("comp.validation.dateTooFar", { date: maxDateLabel(locale, max) });
+  // Only a changed date is held to the five-year limit, as the server holds it: a competition already past it must still
+  // save its name. Said as the date is typed, with Save off (the create form's way): the inputs carry `max`, so a submit
+  // would be stopped by the browser's own bubble, in its own language, before `save` could say it.
+  const dateBlock = dateTooFar(
+    {
+      starts_on: form.starts_on === baseline.starts_on ? null : form.starts_on,
+      ends_on: form.ends_on === baseline.ends_on ? null : form.ends_on,
+    },
+    maxDate,
+  )
+    ? dateTooFarText(maxDate)
+    : null;
   const showSuggestion = !readOnly && suggestedStatus && suggestedStatus !== form.status;
   const draftUnlisted = publishWouldList(form);
   // W4 T21 (AN-1, X-CH-8; owner pick R24 4A): completing WARNS, never refuses. The warning follows the form — it shows
@@ -297,6 +322,11 @@ export function CompetitionSettings({
       setError(msg("comp.wizard.endsOn.required"));
       return;
     }
+    // Save is off while this holds; asked again for a submit that did not come from the button.
+    if (dateBlock) {
+      setError(dateBlock);
+      return;
+    }
     if (form.starts_on && form.ends_on < form.starts_on) {
       setError(msg("comp.validation.endsBeforeStarts"));
       return;
@@ -342,6 +372,8 @@ export function CompetitionSettings({
     } catch (err) {
       if (err instanceof ApiV1Error && err.code === "PAYMENT_REQUIRED") {
         setPaywallFeature(String(err.extra.feature_key ?? ""));
+      } else if (err instanceof ApiV1Error && err.code === DATE_TOO_FAR) {
+        setError(dateTooFarText(String(err.extra.max)));
       } else {
         setError(err instanceof Error ? err.message : msg("compset.failed"));
       }
@@ -371,7 +403,13 @@ export function CompetitionSettings({
   const notices = (
     <>
       {paywallFeature && <UpgradeGate feature={paywallFeature} viewerPlan={viewerPlan} />}
-      {error && <p className="rounded-md bg-red-50 px-3 py-2 text-sm text-red-600">{error}</p>}
+      {dateBlock ? (
+        <p id={DATE_TOO_FAR_ID} role="alert" data-testid="compset-date-too-far" className="rounded-md bg-red-50 px-3 py-2 text-sm text-red-600">
+          {dateBlock}
+        </p>
+      ) : (
+        error && <p className="rounded-md bg-red-50 px-3 py-2 text-sm text-red-600">{error}</p>
+      )}
     </>
   );
   const footer = canEdit ? (
@@ -380,6 +418,7 @@ export function CompetitionSettings({
       messageId={SAVE_MESSAGE_ID}
       canDiscard={dirty.length > 0}
       busy={busy}
+      blockedBy={dateBlock ? DATE_TOO_FAR_ID : undefined}
       onDiscard={() => {
         setFormState(baseline);
         setError(null);
@@ -400,7 +439,7 @@ export function CompetitionSettings({
             name is the sr-only "Status" (the label's first text, which e2e also anchors on). Dashed while the pick is
             unsaved — Save sends it with the rest. */}
         <label
-          className={`relative inline-flex min-w-0 items-center rounded-full border bg-white text-sm font-medium text-slate-800 has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-purple-600 ${
+          className={`relative inline-flex min-w-0 max-w-full items-center rounded-full border bg-white text-sm font-medium text-slate-800 has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-purple-600 ${
             statusDirty ? "border-dashed border-purple-500" : "border-purple-200"
           }`}
           data-testid="compset-status-chip"
@@ -412,11 +451,11 @@ export function CompetitionSettings({
             value={form.status}
             onChange={(e) => setForm({ ...form, status: e.target.value })}
             aria-describedby={statusDescribedBy}
-            className="min-h-11 cursor-pointer appearance-none rounded-full bg-transparent py-1 pl-7 pr-8 focus:outline-none disabled:cursor-not-allowed sm:min-h-9"
+            className="min-h-11 min-w-0 max-w-full cursor-pointer appearance-none rounded-full bg-transparent py-1 pl-7 pr-8 focus:outline-none disabled:cursor-not-allowed sm:min-h-9"
           >
             {STATUSES.map((s) => (
               <option key={s} value={s}>
-                {statusOptionLabel(msg, s)}
+                {statusOptionLabel(msg, s, form.visibility)}
               </option>
             ))}
           </select>
@@ -511,6 +550,7 @@ export function CompetitionSettings({
                   kind="date"
                   label={msg("compset.starts")}
                   disabled={readOnly}
+                  max={dateCeiling(baseline.starts_on)}
                   value={form.starts_on}
                   onChange={(v) => setForm({ ...form, starts_on: v })}
                 />
@@ -520,6 +560,7 @@ export function CompetitionSettings({
                   required
                   requiredMark
                   min={form.starts_on || undefined}
+                  max={dateCeiling(baseline.ends_on)}
                   disabled={readOnly}
                   value={form.ends_on}
                   onChange={(v) => setForm({ ...form, ends_on: v })}
@@ -580,7 +621,7 @@ export function CompetitionSettings({
               )}
             </>
           }
-          notices={paywallFeature || error ? notices : undefined}
+          notices={paywallFeature || error || dateBlock ? notices : undefined}
           footer={footer}
         />
       ) : (
@@ -665,7 +706,7 @@ export function CompetitionSettings({
               </div>
             </>
           }
-          notices={paywallFeature || error ? notices : undefined}
+          notices={paywallFeature || error || dateBlock ? notices : undefined}
           footer={footer}
         />
       )}

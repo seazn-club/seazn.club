@@ -8,10 +8,26 @@ import type { ForfeitWords } from "@/lib/forfeit-tag";
 import type { PackedRows } from "@/lib/packed-rows";
 import { isCatchUpRoundExtKey } from "@/lib/roundrobin-late-entry";
 import { isStaleFixture } from "@/lib/live-staleness";
-import { bucketCounts, planRounds, type PlannedRound } from "@/lib/round-paging";
+import { bucketCounts, planRounds, type PlannedRound, type RoundBuckets } from "@/lib/round-paging";
+import { countsAsMatch } from "@/lib/run-sheet-groups";
 import { scheduleRoundGroups, sharedRoundNames } from "@/lib/schedule-round-groups";
 
-type GroupedFixture = Pick<PublicFixture, "id" | "stage_id" | "round_no" | "seq_in_round" | "status" | "live_stale" | "scheduled_at" | "ext_key">;
+type GroupedFixture = Pick<
+  PublicFixture,
+  | "id"
+  | "stage_id"
+  | "round_no"
+  | "seq_in_round"
+  | "status"
+  | "live_stale"
+  | "scheduled_at"
+  | "ext_key"
+  | "outcome"
+  | "home_entrant_id"
+  | "away_entrant_id"
+  | "home_slot_label"
+  | "away_slot_label"
+>;
 
 export interface PagedScheduleGroup extends PlannedRound {
   /** The round's heading, as the small schedule's round view names it (`scheduleRoundGroups`). */
@@ -24,6 +40,8 @@ export interface PagedScheduleGroup extends PlannedRound {
   sitsOut: string | null;
   /** The first time in the round - the "Times in BST" caption's instant; null when nothing in it has a time. */
   anchorAt: string | null;
+  /** P1 G3 #77: the bye rows the round lists beside its counts, which leave them out. Absent when it has none. */
+  byes?: RoundBuckets;
 }
 
 export interface PagedScheduleInput {
@@ -50,15 +68,25 @@ export function pageSchedule<F extends GroupedFixture>(
       notFinished: r.fixtures.some(isStaleFixture),
     })),
   );
-  const groups = rounds.map((r, i): PagedScheduleGroup => ({
-    ...plan[i]!,
-    label: r.label,
-    stageId: r.stageId,
-    roundNo: r.roundNo,
-    catchUp: catchUpOf(r),
-    sitsOut: a.sitsOut?.[`${r.stageId}:${r.roundNo}`] ?? null,
-    anchorAt: r.fixtures.find((f) => f.scheduled_at)?.scheduled_at ?? null,
-  }));
+  const countsOf = (rows: readonly F[]) => bucketCounts(rows, (f) => f.status, (f) => f.live_stale === true);
+  const sumOf = (c: RoundBuckets) => c.live + c.upcoming + c.result;
+  const groups = rounds.map((r, i): PagedScheduleGroup => {
+    // #77: the planner reads every row (a bye still says where the round stands); the header counts its matches and keeps byes apart.
+    const counted = countsOf(r.fixtures.filter(countsAsMatch));
+    const byes = countsOf(r.fixtures.filter((f) => !countsAsMatch(f)));
+    return {
+      ...plan[i]!,
+      ...counted,
+      total: sumOf(counted),
+      ...(sumOf(byes) > 0 ? { byes } : {}),
+      label: r.label,
+      stageId: r.stageId,
+      roundNo: r.roundNo,
+      catchUp: catchUpOf(r),
+      sitsOut: a.sitsOut?.[`${r.stageId}:${r.roundNo}`] ?? null,
+      anchorAt: r.fixtures.find((f) => f.scheduled_at)?.scheduled_at ?? null,
+    };
+  });
   return { groups, rowsOf: new Map(rounds.map((r) => [r.key, r.fixtures])) };
 }
 

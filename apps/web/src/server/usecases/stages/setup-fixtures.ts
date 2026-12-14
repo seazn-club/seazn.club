@@ -106,9 +106,15 @@ export async function writeProgressionSetupFixtures(
   // 13's self-pairing draw actually reaches.
   const placed = placeDescriptors(pots, progression.placement, progression.map, stage.kind);
   if (placed.length < 2) {
+    // Named like the stranded-seed refusal below (every placed qualifier is stranded here), so each door says the same
+    // actionable sentence in the reader's language rather than this message.
     throw new EngineError("STAGE_NOT_READY", "this stage's progression rules produce fewer than 2 qualifiers", {
       stageId,
-      count: placed.length,
+      reason: "seeded_pool_too_few_qualifiers",
+      groups: 1,
+      qualifiers: placed.length,
+      required: 2,
+      stranded: placed.length,
     });
   }
 

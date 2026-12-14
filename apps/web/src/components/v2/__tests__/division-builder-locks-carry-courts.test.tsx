@@ -158,8 +158,8 @@ describe("I4 (K5): the carry select reaches the stages request", () => {
       goToStep(h, "review");
       pressCreate(h);
       await flush();
-      const post = calls(/\/stages$/).at(-1);
-      const stages = (post![1] as { json: { kind: string; progression: { carry?: string } | null }[] }).json;
+      const post = calls(/\/divisions$/).at(-1);
+      const stages = (post![1] as { json: { stages: { kind: string; progression: { carry?: string } | null }[] } }).json.stages;
       expect(stages.map((s) => s.kind), carry).toEqual(["league", "knockout"]);
       expect(stages[0]!.progression, carry).toBeNull();
       if (carry === "none") expect(stages[1]!.progression && Object.hasOwn(stages[1]!.progression, "carry"), carry).toBe(false);

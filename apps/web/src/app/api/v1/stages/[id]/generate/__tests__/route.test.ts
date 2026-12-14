@@ -91,6 +91,26 @@ describe("POST /api/v1/stages/{id}/generate — optional { pairing } body", () =
     expect(generateMock.mock.calls[0]).toEqual([AUTH, STAGE_ID, { pairing: "rank_adjacent" }]);
   });
 
+  it.each([
+    [{ pairRoundOne: true }],
+    [{ pairRoundOne: true, pairing: "rank_adjacent" }],
+  ])("forwards %j to the usecase (P1 G3: Draw round 1)", async (body) => {
+    const res = await POST(post(JSON.stringify(body)), ctx);
+
+    expect(res.status).toBe(200);
+    expect(generateMock).toHaveBeenCalledTimes(1);
+    expect(generateMock.mock.calls[0]).toEqual([AUTH, STAGE_ID, body]);
+  });
+
+  it("400s a pairRoundOne that is not a boolean, and generates nothing", async () => {
+    const res = await POST(post(JSON.stringify({ pairRoundOne: "yes" })), ctx);
+    const json = (await res.json()) as ErrorEnvelope;
+
+    expect(res.status).toBe(400);
+    expect(json.error.code).toBe("VALIDATION");
+    expect(generateMock).not.toHaveBeenCalled();
+  });
+
   it("400s a body that is not JSON, and generates nothing", async () => {
     const res = await POST(post("{pairing: fold"), ctx);
     const json = (await res.json()) as ErrorEnvelope;

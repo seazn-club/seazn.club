@@ -19,7 +19,7 @@ import { z } from "zod";
 import { describe, expect, it } from "vitest";
 import { SPORT_RULES, configKeysFor } from "../../../apps/web/src/lib/match-rules/index.ts";
 import { effectiveEntrantModel, stageKeysFor } from "@seazn/engine/sport";
-import { PAIR_FORMAT_REFUSED_REASON, REFUSED_CELL_REASON, ROW_KEYS, STANDALONE_REFUSED_REASON, SPORT_KEYS, TEMPLATE_ROW_KEYS, noOrganiserPathCell, refusedCell, stagesForRow, type RowKey } from "../lib/catalogue.ts";
+import { CARD_ROWS, PAIR_FORMAT_REFUSED_REASON, REFUSED_CELL_REASON, ROW_KEYS, STANDALONE_REFUSED_REASON, SPORT_KEYS, TEMPLATE_ROW_KEYS, noOrganiserPathCell, refusedCell, stagesForRow, type RowKey } from "../lib/catalogue.ts";
 import { pairFormatRefusal } from "../../../apps/web/src/lib/pair-format-rule.ts";
 import { STAGE_TEMPLATES, templatesForSport } from "../../../apps/web/src/lib/format-templates.ts";
 import {
@@ -693,7 +693,7 @@ describe("applicability — the cells the product refuses (chess is individual-o
     expect(refusedPair.sort()).toEqual([...PAIR_REFUSED_CELLS].sort());
   });
   it("the template rows are exactly the product's STAGE_TEMPLATES keys, in its order (a deleted template leaves no row behind)", () => {
-    expect([...TEMPLATE_ROW_KEYS].sort()).toEqual(STAGE_TEMPLATES.map((t) => t.key).sort());
+    expect([...TEMPLATE_ROW_KEYS, ...Object.keys(CARD_ROWS)].sort()).toEqual(STAGE_TEMPLATES.map((t) => t.key).sort());
     expect(TEMPLATE_ROW_KEYS.length).toBeGreaterThan(0);
   });
   it("RB7-R8 the ten pair-format cells plan no L3 case any more (they were planned over HTTP as no-organiser-path cells): each drops every L3 id with the server's code as the reason", () => {

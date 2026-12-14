@@ -65,6 +65,8 @@ export {
   listStagesWithTableRules,
   getStageWithTableRules,
   assertStageBatchGates,
+  prepareStageBatch,
+  insertStageBatch,
   createStages,
   divisionFormatLocked,
   replaceStages,

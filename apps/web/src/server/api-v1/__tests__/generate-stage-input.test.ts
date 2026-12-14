@@ -11,6 +11,12 @@ describe("GenerateStageInput", () => {
   // the TypeError from `undefined.parse`, so it passed with no schema at all.
   it("rejects an unknown mode", () =>
     expect(() => GenerateStageInput.parse({ pairing: "dutch" })).toThrow(z.ZodError));
+  it.each([true, false])("accepts pairRoundOne %s, alone or with a pairing mode", (pairRoundOne) => {
+    expect(GenerateStageInput.parse({ pairRoundOne })).toEqual({ pairRoundOne });
+    expect(GenerateStageInput.parse({ pairRoundOne, pairing: "fold" })).toEqual({ pairRoundOne, pairing: "fold" });
+  });
+  it("rejects a pairRoundOne that is not a boolean", () =>
+    expect(() => GenerateStageInput.parse({ pairRoundOne: "true" })).toThrow(z.ZodError));
   it("rejects unknown keys (typo guard)", () =>
     expect(() => GenerateStageInput.parse({ paring: "fold" })).toThrow(z.ZodError));
 });

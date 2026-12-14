@@ -33,7 +33,8 @@ import { resetFormOf } from "@/lib/reset-row";
 import { queueRowAnchor } from "@/components/v2/external-play-held-copy";
 import type { HoldState } from "@/server/relay/domain/session";
 import { fixtureStatusLabel, VOID_STATUSES } from "@/components/v2/stages-panel";
-import { ORGANISER_TAG_FULL_KEY, outcomeTagWords, outcomeText, outcomeTextParts, splitResultTail } from "@/lib/outcome-text";
+import { ORGANISER_TAG_FULL_KEY, outcomeTagWords, outcomeTextParts, splitResultTail } from "@/lib/outcome-text";
+import { byeWordKey } from "@/lib/bye-words";
 import { forfeitLedgerOfReason, unseatedForfeitLoser, unseatedWithdrew, type ForfeitEntrantStatuses } from "@/lib/forfeit-tag";
 import { OutcomeTagText } from "@/components/v2/outcome-tag-text";
 import { formatChangedTag } from "./run-sheet-tags";
@@ -166,8 +167,12 @@ export function RunSheetRow({
   venueNoun = "court",
   inRound = false,
   poolLabel,
+  stageKind,
+  showBoardNo = false,
 }: {
   fixture: RunSheetFixture;
+  /** The kind of the fixture's stage: a bye reads by it (P1 G3 #78, `byeWordKey`). Required so every mount states it. */
+  stageKind: string | undefined;
   href: string;
   /** The VENUE zone (`scheduleSettings.tz`) — the time cell's DISPLAY and
    *  `fixtureRowAction`'s "scheduled today" rule both key off it. */
@@ -232,6 +237,9 @@ export function RunSheetRow({
    *  bar per round across its pools, so the row has to say which pool it is. Drawn as a small chip (a label, not a control: no tap
    *  floor owed). Absent = the match belongs to no pool the page can name: no chip. */
   poolLabel?: string;
+  /** P1 G3 #281: a board sport's row says its board (`seq_in_round`, the number the round panel calls "Board {n}"). Byes and void
+   *  lines return before the meta line, so they never carry one. */
+  showBoardNo?: boolean;
   /** Match Day B2 (spec 2026-10-31 §9: "Unscheduled fixtures link to the free-court candidate list"). Present ONLY on a match
    *  day, for an organiser (the division page decides both: it is the same `needsYouHome` rule that puts Open Match Day on the
    *  competition page, read for `editable`), and then it is where the "Find a court" link on an unscheduled match leads:
@@ -342,11 +350,9 @@ export function RunSheetRow({
   // R7(a)/(b): a bye is structural, never schedulable, never actionable —
   // rendered exactly as FixtureLine's own (retired) bye branch did.
   //
-  // Swiss Pair sits the award on the bye shell (`forfeited` + outcome.award).
-  // Showing only "{name} has a bye" hid that the sit-out was already decided
-  // — Gus looked awarded after the points fix, then Finn's R2 bye looked like
-  // a bare sit-out again. An awarded bye carries an award outcome, so always
-  // pair the bye label with the walkover result (`schedule.outcome.wonWo`).
+  // P1 G3 #78 (owner 14 Dec): one sentence, awarded or not, by the stage kind
+  // ("goes straight to the next round" / "no match this round"). Nobody won a
+  // bye, so it is never worded as a result.
   //
   // W4 B1a review N1: a bye line before its award (`isWaitingByeLine`) is a bye
   // too, with no award yet — and often no seat: a bracket's day-one bye, or a
@@ -365,12 +371,10 @@ export function RunSheetRow({
             msg,
             "schedule.tbd",
           );
-    const awarded = outcomeText(msg, fixture.outcome, entrantNames);
     return (
       <li className="px-4 py-2 text-sm text-slate-500 italic" data-testid="run-sheet-bye">
         {inRound ? null : `${msg("schedule.round", { n: fixture.round_no })} · `}
-        {msg("schedule.bye", { name })}
-        {awarded ? ` · ${awarded}` : null}
+        {`${name} · ${msg(byeWordKey(stageKind))}`}
       </li>
     );
   }
@@ -445,7 +449,7 @@ export function RunSheetRow({
     );
   // Loop H F1: the result cut where the winner's name ends — `decided` is the whole string, as before; the tail is what
   // the phone line below keeps whole ("won (w/o)" never truncates; the name does).
-  const decidedParts = outcomeTextParts(msg, fixture.outcome, entrantNames, forfeitLedgerOfReason(fixture.abandon_reason), fixture);
+  const decidedParts = outcomeTextParts(msg, fixture.outcome, entrantNames, stageKind, forfeitLedgerOfReason(fixture.abandon_reason), fixture);
   // Design audit 4.3: the tag in that result, with its expansion — both copies below render it as a named symbol.
   const decidedTag = outcomeTagWords(
     msg,
@@ -528,6 +532,7 @@ export function RunSheetRow({
     stageName ? stageName : null,
     courtLabel ? courtLabel : null,
     inRound ? null : msg("schedule.round", { n: fixture.round_no }),
+    showBoardNo ? msg("arbiter.boardNo", { n: fixture.seq_in_round }) : null,
     noTimeYet ? msg("runsheet.noTimeYet") : null,
   ]
     .filter((part): part is string => part !== null)

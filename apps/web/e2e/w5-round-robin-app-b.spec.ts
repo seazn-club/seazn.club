@@ -1,5 +1,5 @@
 import { test, expect, type APIRequestContext, type Page } from "@playwright/test";
-import { TAG, apiJson, competitionPath, divisionPath, expectNoHorizontalScroll, invalidateOrgEntitlements, setEntitlementOverrideSql, showAllFormats, stageCardOf } from "./helpers";
+import { TAG, apiJson, competitionPath, divisionPath, expectNoHorizontalScroll, invalidateOrgEntitlements, setEntitlementOverrideSql, showAllFormats, stageCardOf, waitForDivisionBody } from "./helpers";
 import { dismissCookieBanner } from "./scorepad-a11y-kit";
 import { STAGE_TEMPLATES, buildTemplateStages } from "../src/lib/format-templates";
 import { crossPoolDraw } from "@seazn/engine/scheduling";
@@ -79,6 +79,7 @@ test.describe("X-UP-1 the runner-up compared on three matches", () => {
       fill("table.bestNth.leftOut.none", { name: names.b2, pool: label("B") }),
     ];
     await page.goto(await divisionPath(request, divisionId, "?tab=standings"));
+    await waitForDivisionBody(page); // else `toBeHidden` below passes over a page that is not drawn yet
     await dismissCookieBanner(page);
     const note = page.getByTestId("standings-bestnth-basis");
     await expect(note.getByTestId("standings-bestnth-basis-line")).toHaveText(line);
@@ -1134,7 +1135,10 @@ test.describe("the seven round-robin rows are all driven", () => {
     expect(tableFirst.length, "anti-vacuity: the registry names round-robin templates").toBeGreaterThan(0);
     const gallery = SUPER_GROUPS.divisions[0]!.stages.map((st) => st.kind);
     expect(gallery, "the super-groups template is table, table, bracket").toEqual(["group", "group", "knockout"]);
-    expect([...tableFirst, "group_group_ko"].sort(), "every round-robin row of the registry plus the gallery's has a describe here").toEqual(ROWS.map((r) => r.key).sort());
+    // P1 G3: the builder's `groups_super_ko` card builds the gallery's table -> table -> bracket, so the `group_group_ko` row stands for both.
+    const card = STAGE_TEMPLATES.find((t) => t.key === "groups_super_ko")!.build(knobs).map((st) => st.kind);
+    expect(card, "the builder's super groups card is the gallery's shape").toEqual(gallery);
+    expect([...tableFirst.filter((k) => k !== "groups_super_ko"), "group_group_ko"].sort(), "every round-robin row of the registry plus the gallery's has a describe here").toEqual(ROWS.map((r) => r.key).sort());
     expect(ROWS).toHaveLength(7);
     expect(registeredRows, "one describe registered per row").toBe(7);
     expect(new Set(ROWS.map((r) => r.key)).size, "no row twice").toBe(7);
@@ -1326,5 +1330,50 @@ test.describe("hub: a competition with many divisions", () => {
       expect(m.domNodes, `${width}: the DOM node count`).toBeLessThanOrEqual(HUB_CEILING.domNodes);
       expect(m.ttfbMs, `${width}: time to first byte (ms)`).toBeLessThanOrEqual(HUB_CEILING.ttfbMs);
     }
+  });
+});
+
+// P1 G3 #281: the Fixtures tab's name search over a big league (over 200 lines, so the page sends only the open rounds' rows and a
+// tally of the rest). A match in a round nobody has opened is found by a player's name typed without its accent, opens from its
+// row, and clearing the box puts the sheet back. At 1280 and 320.
+test.describe("#281 the run sheet's search", () => {
+  test("a name finds a match in a folded round, and the row opens it", async ({ page, request }) => {
+    test.setTimeout(180_000);
+    const comp = await apiJson<{ id: string }>(request, "/api/v1/competitions", "POST", { ends_on: "2030-12-31", name: `Search ${TAG}`, visibility: "private" });
+    expect(comp.status, JSON.stringify(comp.error)).toBe(201);
+    const div = await apiJson<{ id: string }>(request, `/api/v1/competitions/${comp.data!.id}/divisions`, "POST", { name: "Open", sport_key: "generic", variant_key: "score", config: GENERIC_CONFIG });
+    expect(div.status, JSON.stringify(div.error)).toBe(201);
+    const divisionId = div.data!.id;
+    const wanted = `Zo\u00eb Lindstr\u00f6m ${TAG}`;
+    const field = await apiJson<{ id: string; display_name: string }[]>(request, `/api/v1/divisions/${divisionId}/entrants`, "POST",
+      Array.from({ length: 22 }, (_, i) => ({ kind: "individual", display_name: i === 0 ? wanted : `Searcher ${i + 1} ${TAG}`, seed: i + 1 })));
+    expect(field.status, JSON.stringify(field.error)).toBe(201);
+    const stage = await apiJson<{ id: string }>(request, `/api/v1/divisions/${divisionId}/stages`, "POST", { seq: 1, kind: "league", name: "League", config: { legs: 1 } });
+    expect(stage.status, JSON.stringify(stage.error)).toBe(201);
+    expect((await apiJson(request, `/api/v1/stages/${stage.data!.id}/generate`, "POST")).status).toBe(200);
+    const lines = (await apiJson<{ fixture_no: number; round_no: number; home_entrant_id: string | null; away_entrant_id: string | null }[]>(request, `/api/v1/divisions/${divisionId}/fixtures`)).data ?? [];
+    expect(lines.length, "premise: over the paging line").toBeGreaterThan(200);
+    const playerId = field.data!.find((e) => e.display_name === wanted)!.id;
+    const last = Math.max(...lines.map((f) => f.round_no));
+    const match = lines.find((f) => f.round_no === last && (f.home_entrant_id === playerId || f.away_entrant_id === playerId))!;
+    const path = await divisionPath(request, divisionId, "?tab=fixtures");
+    for (const width of [1280, 320]) {
+      await page.setViewportSize({ width, height: 900 });
+      await page.goto(path);
+      await dismissCookieBanner(page);
+      const box = page.getByTestId("run-sheet-search");
+      const row = page.locator(`li[data-fixture-no="${match.fixture_no}"]`);
+      await expect(box, `${width}: the search box`).toBeVisible();
+      await expect(row, `${width}: premise, the last round is not sent`).toHaveCount(0);
+      await box.fill("zoe lindstrom");
+      await expect(row, `${width}: found in a folded round`).toBeVisible({ timeout: 20_000 });
+      await expect(page.locator("li[data-fixture-no]"), `${width}: only that player's matches`).toHaveCount(21);
+      await expectNoHorizontalScroll(page);
+      await box.fill("");
+      await expect(row, `${width}: clearing restores the sheet`).toHaveCount(0);
+    }
+    await page.getByTestId("run-sheet-search").fill("zoe lindstrom");
+    await page.locator(`li[data-fixture-no="${match.fixture_no}"]`).getByRole("link", { name: wanted }).first().click();
+    await expect(page).toHaveURL(new RegExp(`/f/${match.fixture_no}(\\?|$)`));
   });
 });

@@ -321,6 +321,13 @@ describe("Format: five cards, then Show more as the sixth cell of the cards' gri
     expect(offering, "some sport offers the pair formats").toBeGreaterThan(0);
   });
 
+  it("P1 g2 #172: football, a team sport, shows League before Show more", () => {
+    expect(modelOf("football").defaultKind, "premise: football opens on teams").toBe("team");
+    const h = onSport("football");
+    toFormat(h);
+    expect(visibleTemplateKeys(h)).toContain("league");
+  });
+
   it("collapsed, a pair format shows only as the pick: badminton opens on its first card shown (I1), not one; picked, each takes the fifth slot", () => {
     const h = onSport("badminton");
     toFormat(h);

@@ -36,6 +36,7 @@ import {
   applyStandingsCarry,
   buildTemplateStages,
   clampKnob,
+  superGroupsDraw,
   type StageDraft,
   type TemplateKnobs,
 } from "../../../apps/web/src/lib/format-templates.ts";
@@ -55,6 +56,11 @@ export type ApiOnlyRowKey = (typeof API_ONLY_ROWS)[number];
 export type RowKey = TemplateRowKey | ApiOnlyRowKey;
 
 export const ROW_KEYS: readonly RowKey[] = [...TEMPLATE_ROW_KEYS, ...API_ONLY_ROWS];
+
+/** P1 G3: a builder card whose stage graph an API-only row already plays, so it adds no row of its own. The builder's Groups ->
+ *  Super groups -> Knockout builds group_group_ko's shape (t20-super8's at its default four groups); the browser layer does not drive
+ *  the card yet. catalogue.test.ts holds the card's own graph to the row's. */
+export const CARD_ROWS = Object.freeze({ groups_super_ko: "group_group_ko" } as const satisfies Readonly<Record<string, ApiOnlyRowKey>>);
 
 export const SPORT_KEYS: readonly string[] = builtinModules.map((m) => m.key);
 
@@ -155,9 +161,9 @@ export const isKnobRow = (row: string): row is KnobRowKey => Object.hasOwn(KNOB_
  *  group → group → knockout shape. Pinned field by field by catalogue.test.ts. */
 export const SUPER8 = Object.freeze({ firstPools: 4, secondPools: 2, take: 2 } as const);
 
-const feed = (placement: "snake" | "rank_order"): NonNullable<StageDraft["progression"]> => ({
+const feed = (draw: Pick<NonNullable<StageDraft["progression"]>, "placement" | "map">): NonNullable<StageDraft["progression"]> => ({
   sources: [{ stage: "previous", take: [{ kind: "topNPerGroup", n: SUPER8.take }] }],
-  placement,
+  ...draw,
   timing: "setup",
 });
 
@@ -172,8 +178,8 @@ function apiOnlyStages(row: ApiOnlyRowKey, knobs: TemplateKnobs): StageDraft[] {
       const group = builderStages("groups_ko", knobs)[0];
       return [
         { ...group, config: { ...group.config, pools: { count: SUPER8.firstPools } } },
-        { ...group, name: "Second group stage", config: { ...group.config, pools: { count: SUPER8.secondPools } }, progression: feed("snake") },
-        { kind: "knockout", name: "Knockout", config: {}, progression: feed("rank_order") },
+        { ...group, name: "Second group stage", config: { ...group.config, pools: { count: SUPER8.secondPools } }, progression: feed({ placement: "seeded_map", map: superGroupsDraw(SUPER8.firstPools) }) },
+        { kind: "knockout", name: "Knockout", config: {}, progression: feed({ placement: "rank_order" }) },
       ];
     }
     case "knockout_third_place": {

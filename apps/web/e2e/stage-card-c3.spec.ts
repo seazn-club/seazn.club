@@ -315,8 +315,8 @@ test("a Swiss stage mid-round: Pair next leads, Complete waits (disabled, with i
   await openSheet();
   const pairNext = card.getByTestId("stage-generate");
   const complete = card.getByTestId("stage-complete");
-  // Round 1 waiting (shells only): Pair next leads; Complete is there, disabled, and says why (all four matches are open).
-  await expect(pairNext, "Pair next leads").toHaveText(/pair next round/i);
+  // Round 1 waiting (shells only): Draw round 1 leads; Complete is there, disabled, and says why (all four matches are open).
+  await expect(pairNext, "Draw round 1 leads").toHaveText(/draw round 1/i);
   await expect(pairNext).toHaveClass(/btn-primary/);
   await expect(complete, "Complete is present").toBeVisible();
   await expect(complete).toBeDisabled();
@@ -325,8 +325,33 @@ test("a Swiss stage mid-round: Pair next leads, Complete waits (disabled, with i
 
   // Pair round 1: now MID-ROUND (round 1 seated and open, round 2 still waiting). Pair next still leads - there is a round to pair -
   // and Complete still waits; Unpair is offered for the round just seated.
+  // #207/#294: the button stays on Working until the new rows are drawn. Recorded as the page changes: the moment the label
+  // leaves Working it reads Pair next AND round 1's names are already on the card - no reload.
+  type Seen = { label: string; named: boolean };
+  await page.evaluate(
+    ({ stageId, name }) => {
+      const root = document.querySelector(`section[data-stage-id="${stageId}"]`)!;
+      const trail: { label: string; named: boolean }[] = [];
+      (window as unknown as { __pairTrail: typeof trail }).__pairTrail = trail;
+      new MutationObserver(() => {
+        trail.push({
+          label: root.querySelector('[data-testid="stage-generate"]')?.textContent?.trim() ?? "",
+          named: [...root.querySelectorAll("li[data-fixture-no]")].some((li) => li.textContent?.includes(name) ?? false),
+        });
+      }).observe(root, { subtree: true, childList: true, characterData: true, attributes: true });
+    },
+    { stageId: stage.data!.id, name: `S1 ${TAG}` },
+  );
   await pairNext.click();
   await expect.poll(async () => (await apiJson<{ round_no: number; home_entrant_id: string | null; stage_id: string }[]>(request, `/api/v1/divisions/${divisionId}/fixtures`)).data!.filter((f) => f.round_no === 1 && f.home_entrant_id !== null).length, { timeout: 20_000 }).toBe(2);
+  await expect(card.getByTestId("stage-generate"), "the new label, without a reload").toHaveText(uiEn["schedule.pairNext"]!, { timeout: 20_000 });
+  const trail = await page.evaluate(() => (window as unknown as { __pairTrail: Seen[] }).__pairTrail);
+  const busyAt = trail.findIndex((t) => t.label === uiEn["schedule.working"]);
+  expect(busyAt, "premise: the button went busy").toBeGreaterThanOrEqual(0);
+  expect(
+    trail.slice(busyAt).find((t) => t.label !== uiEn["schedule.working"]),
+    "released with the new label and the new names already on screen",
+  ).toEqual({ label: uiEn["schedule.pairNext"], named: true });
   await page.reload({ waitUntil: "load" });
   await dismissCookieBanner(page);
   await openSheet();
@@ -561,21 +586,18 @@ async function seedKnockoutDivision(request: Parameters<typeof apiJson>[0], kind
   return { divisionId: div.data!.id, stageId: stage.data!.id };
 }
 
-test("E1: a single-elimination knockout card has a Bracket button; the tree is closed by default, opens inside the card, and scrolls sideways there", async ({ page, request }) => {
+test("E1: a single-elimination knockout card has a Bracket button; the tree is open by default inside the card, scrolls sideways there, and closes on a press", async ({ page, request }) => {
   test.setTimeout(150_000);
   const { divisionId, stageId } = await seedKnockoutDivision(request, "knockout", 8);
   const card = await openCard(page, request, divisionId, stageId);
 
   const tool = card.getByTestId("stage-tool-bracket");
   await expect(tool, "the knockout card has a Bracket button").toBeAttached();
-  await expect(tool).toHaveAttribute("aria-expanded", "false");
+  // P1 G3 #81: open without a press.
+  await expect(tool).toHaveAttribute("aria-expanded", "true");
   await expect(tool).toHaveAttribute("aria-controls", `stage-panel-${stageId}-bracket`);
-  // Closed by default - and nothing draws the tree anywhere else on the page (the page-level mount is retired for this kind).
-  await expect(page.getByTestId("bracket-panel"), "closed: no tree anywhere on the page").toHaveCount(0);
-
-  await openStagePanel(card, "bracket");
   const tree = card.getByTestId("bracket-panel");
-  await expect(tree, "the tree opened inside the card").toBeVisible();
+  await expect(tree, "the tree is open inside the card").toBeVisible();
   await expect(page.getByTestId("bracket-panel"), "and it is the only tree on the page").toHaveCount(1);
   await expect(tree.locator('a[href*="/f/"]').first(), "the tree draws the stage's matches").toBeVisible();
   // The tree sits BELOW the header and inside the same card as the fixtures it draws.
@@ -587,12 +609,15 @@ test("E1: a single-elimination knockout card has a Bracket button; the tree is c
   expect(await scroller.evaluate((el) => getComputedStyle(el).overflowX), "the tree scrolls horizontally inside the card").toBe("auto");
   await expectNoHorizontalScroll(page);
 
-  // Toggling the same control closes it again (the sequence, not one tap), and a reload starts closed.
+  // The same control closes it and opens it again (the sequence, not one tap), and a reload starts open.
   await closeStagePanel(card, "bracket");
   await expect(page.getByTestId("bracket-panel")).toHaveCount(0);
+  await openStagePanel(card, "bracket");
+  await expect(tree).toBeVisible();
+  await closeStagePanel(card, "bracket");
   await page.reload({ waitUntil: "load" });
-  await expect(stageCardOf(page, stageId).getByTestId("stage-tool-bracket")).toHaveAttribute("aria-expanded", "false");
-  await expect(page.getByTestId("bracket-panel"), "a reload closes it").toHaveCount(0);
+  await expect(stageCardOf(page, stageId).getByTestId("stage-tool-bracket")).toHaveAttribute("aria-expanded", "true");
+  await expect(page.getByTestId("bracket-panel"), "a reload opens it again").toHaveCount(1);
 });
 
 test("E1: a double-elimination stage's Bracket button is a LINK to its two-lane tree, which stays on the page", async ({ page, request }) => {

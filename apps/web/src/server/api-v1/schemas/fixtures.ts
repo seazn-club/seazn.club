@@ -277,6 +277,7 @@ export const MatchDayOnlineRound = z.object({
   own_boards: z.number().int().nonnegative(),
   /** The Swiss round this row's stage would pair next (the lowest round with an unseated board), the same on every row of the stage; null for any other stage and for a Swiss with every round seated. The round panel offers "Pair next round" from it once the round is over. */
   pair_next_round: z.number().int().positive().nullable().meta({ description: "The Swiss round this row's stage would pair next (the lowest round with an unseated board), the same on every row of the stage. Null for any other kind of stage and for a Swiss with every round seated." }),
+  pair_next_unfinished: z.number().int().nonnegative().meta({ description: "How many games of the stage's last paired round are still to finish before the next one can be paired, over every board of the stage (the viewer's own included; an abandoned board is not counted). 0 for any other kind of stage." }),
 });
 
 export const MatchDayView = z.object({

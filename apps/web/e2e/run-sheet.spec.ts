@@ -1644,9 +1644,10 @@ test("Task 10: the stage rail folds into a bottom sheet at 320, one stage's shee
   const rail2 = rails.nth(1);
 
   // Match Day C3: a stage that has fixtures has no Generate (it leads with Complete, waiting); a fresh stage leads with Generate.
-  // Each rail's own first control is what folds.
+  // P1 G3 (#169): the fresh stage's Generate is its one primary button and stays on the card; its Delete is what folds there.
   const generate1 = rail1.getByTestId("stage-complete");
-  const generate2 = rail2.getByTestId("stage-generate");
+  const generate2 = rail2.getByTestId("stage-delete");
+  const lone = rail2.getByTestId("stage-generate");
   const trigger1 = rail1.getByTestId("stage-rail-trigger");
   const trigger2 = rail2.getByTestId("stage-rail-trigger");
 
@@ -1655,7 +1656,10 @@ test("Task 10: the stage rail folds into a bottom sheet at 320, one stage's shee
   // visibility is exactly what the fold denies; the assertion has to prove
   // the control still EXISTS, hidden, not that it was never built.
   await expect(generate1, "stage 1's stage-complete never rendered at all — nothing to fold").toBeAttached();
-  await expect(generate2, "stage 2's stage-generate never rendered at all — nothing to fold").toBeAttached();
+  await expect(generate2, "stage 2's stage-delete never rendered at all — nothing to fold").toBeAttached();
+  await expect(lone, "a stage with no matches shows Generate with no tap").toBeVisible();
+  await expect(rail2.locator('[data-testid="stage-generate"]'), "one button, never two").toHaveCount(1);
+  expect((await lone.boundingBox())!.height, "and it clears the tap floor").toBeGreaterThanOrEqual(44);
   await expect(generate1, "stage 1's control is visible before any tap — the fold did not happen").not.toBeVisible();
   await expect(generate2, "stage 2's control is visible before any tap — the fold did not happen").not.toBeVisible();
   await expect(trigger1, "stage 1's Stage tools trigger is not visible at 320").toBeVisible();
@@ -2637,7 +2641,7 @@ test("at 1280 the tree and the draw list under it name the same feeder for the s
 
   const sheet = page.getByTestId("run-sheet");
   await expect(sheet, "the draw list never rendered").toBeVisible({ timeout: 20_000 });
-  // Match Day E1 item 3: the tree opens inside the Cup's card from its Bracket button (closed by default).
+  // Match Day E1 item 3: the tree sits inside the Cup's card, under its Bracket button (open by default, P1 G3 #81).
   const tree = await openBracket(page, koId);
   await expect(tree, "the bracket tree never rendered").toBeVisible({ timeout: 20_000 });
 

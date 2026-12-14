@@ -38,11 +38,12 @@ interface Rig {
   entrants: { id: string; display_name: string }[];
 }
 
-/** 8 entrants, 4 pools of 2, topNPerGroup(2) -> 8 qualifiers into a
+/** 8 entrants, `poolCount` pools (default 4 of 2), topNPerGroup(2) into a
  *  `timing: "setup"` knockout, every group match decided. Mirrors
  *  stage-progression.spec.ts's rig; that spec proves the happy path over
- *  HTTP, this one proves what the screen shows when someone leaves. */
-async function seedToProposal(request: APIRequestContext, tag: string): Promise<Rig> {
+ *  HTTP, this one proves what the screen shows when someone leaves. With fewer pools than four (so somebody is below the
+ *  cut) the better seed wins every match, so each pool finishes in seed order. */
+async function seedToProposal(request: APIRequestContext, tag: string, poolCount = 4): Promise<Rig> {
   const comp = await apiJson<{ id: string }>(request, "/api/v1/competitions", "POST", {
     ends_on: "2030-12-31",
     name: `Withdraw Seed ${tag}`,
@@ -76,7 +77,7 @@ async function seedToProposal(request: APIRequestContext, tag: string): Promise<
     `/api/v1/divisions/${divisionId}/stages`,
     "POST",
     [
-      { seq: 1, kind: "group", name: "Groups", config: { pools: { count: 4 } } },
+      { seq: 1, kind: "group", name: "Groups", config: { pools: { count: poolCount } } },
       {
         seq: 2,
         kind: "knockout",
@@ -97,7 +98,7 @@ async function seedToProposal(request: APIRequestContext, tag: string): Promise<
   const koGen = await apiJson(request, `/api/v1/stages/${koStageId}/generate`, "POST");
   expect(koGen.status, JSON.stringify(koGen.error)).toBe(200);
 
-  const groupGen = await apiJson<{ fixtures: { id: string }[] }>(
+  const groupGen = await apiJson<{ fixtures: { id: string; home_entrant_id: string | null; away_entrant_id: string | null }[] }>(
     request,
     `/api/v1/stages/${groupStageId}/generate`,
     "POST",
@@ -107,12 +108,14 @@ async function seedToProposal(request: APIRequestContext, tag: string): Promise<
   const started = await apiJson(request, `/api/v1/divisions/${divisionId}/start`, "POST");
   expect(started.status, JSON.stringify(started.error)).toBeLessThan(300);
 
+  const seedOf = new Map(entrants.data!.map((e, i) => [e.id, i + 1]));
   for (const f of groupGen.data!.fixtures) {
     const state = await apiJson<{ last_seq: number }>(request, `/api/v1/fixtures/${f.id}/state`);
+    const homeWins = poolCount === 4 || seedOf.get(f.home_entrant_id!)! < seedOf.get(f.away_entrant_id!)!;
     const scored = await apiJson(request, `/api/v1/fixtures/${f.id}/events`, "POST", {
       expected_seq: state.data!.last_seq,
       type: "generic.result",
-      payload: { p1Score: 2, p2Score: 0 },
+      payload: homeWins ? { p1Score: 2, p2Score: 0 } : { p1Score: 0, p2Score: 2 },
     });
     expect(scored.status, JSON.stringify(scored.error)).toBe(201);
   }
@@ -698,4 +701,41 @@ test("C2: a line with nobody left on either side renders as void, not as a match
     await page.setViewportSize({ width, height: 900 });
     await expectNoHorizontalScroll(page);
   }
+});
+
+// P1 G3 (#4): a withdrawal after the draw was confirmed sends it back to "not confirmed" - the Entrants tab says so, and its
+// link lands on the draw's card. Two pools of four, so somebody is below the cut to take her place (an exhausted cut would keep
+// the confirmed draw, her seat a walkover).
+test("a withdrawal that resets a confirmed draw is announced on the Entrants tab, with a link to the draw", async ({ page, request }) => {
+  const rig = await seedToProposal(request, `${TAG}-banner`, 2);
+  const proposal = await apiJson<{ id: string; computed: { qualifiers: ProposedSeat[] } }>(
+    request,
+    `/api/v1/stages/${rig.koStageId}/seed-proposal`,
+    "POST",
+  );
+  expect(proposal.status, JSON.stringify(proposal.error)).toBe(201);
+  expect(proposal.data!.computed.qualifiers).toHaveLength(4);
+  const confirmed = await apiJson(request, `/api/v1/stages/${rig.koStageId}/seed-proposal/confirm`, "POST", {
+    proposalId: proposal.data!.id,
+  });
+  expect(confirmed.status, JSON.stringify(confirmed.error)).toBe(200);
+
+  const entrantsUrl = await divisionPath(request, rig.divisionId, "?tab=entrants");
+  await page.goto(entrantsUrl);
+  const banner = page.getByTestId("entrants-draw-needs-confirm");
+  await expect(banner, "a confirmed draw asks for nothing").toHaveCount(0);
+
+  const departing = proposal.data!.computed.qualifiers[0]!.entrantId;
+  const withdrawn = await apiJson(request, `/api/v1/entrants/${departing}/withdraw`, "POST");
+  expect(withdrawn.status, JSON.stringify(withdrawn.error)).toBeLessThan(300);
+
+  await page.goto(entrantsUrl);
+  await expect(banner).toContainText(say("progression.confirmNeeded.knockout"));
+  for (const width of [1280, 768, 320]) {
+    await page.setViewportSize({ width, height: 900 });
+    await expectNoHorizontalScroll(page);
+  }
+  await banner.getByRole("link", { name: say("progression.confirmNeeded.link") }).click();
+  await expect(page).toHaveURL(new RegExp(`tab=fixtures#progression-${rig.koStageId}$`));
+  await expect(page.locator(`#progression-${rig.koStageId}`)).toBeVisible();
 });

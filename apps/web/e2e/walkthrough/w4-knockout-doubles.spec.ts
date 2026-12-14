@@ -20,7 +20,7 @@
 // real match (RB4-P1): pairs 5, 6, 7 and the late pair (pairs 3 and 4 lost their second); it is a bracket of four, and its better
 // seeds win, so PAIR 5 is the Plate champion.
 import { expect, request as pwRequest, test, type APIRequestContext } from "@playwright/test";
-import { TAG, activeOrg, apiJson, divisionPath, expectNoHorizontalScroll, pickBuilderSport, showAllFormats } from "../helpers";
+import { TAG, activeOrg, apiJson, divisionPath, expectNoHorizontalScroll, pickBuilderSport, showAllFormats, stageCardOf } from "../helpers";
 import { dismissCookieBanner } from "../scorepad-a11y-kit";
 import { createNewPlayer } from "../support/new-player";
 
@@ -150,6 +150,9 @@ test("an organiser builds a doubles Knockout + Plate for seven pairs, adds a lat
 
   await page.goto(await divisionPath(request, divisionId, "?tab=fixtures"));
   await dismissCookieBanner(page);
+  // P1 G3 (#169): Start waits for a match, so the main draw is generated first, from its own stage card.
+  await stageCardOf(page, main.id).getByTestId("stage-generate").click();
+  await expect(page.getByTestId("launch-start-division"), "a match exists: Start appears").toBeVisible({ timeout: STEP_MS });
   await page.getByTestId("launch-start-division").click();
   await page.getByTestId("start-confirm").getByTestId("start-confirm-confirm").click();
   await expect(page.getByTestId("launch-start-division"), "started: no Start button").toHaveCount(0, { timeout: STEP_MS });

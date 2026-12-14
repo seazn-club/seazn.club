@@ -3,11 +3,12 @@
 // a refusal lands are decided here, so they can be tested without a DOM.
 import type { EntrantKind } from "@seazn/engine/sport";
 import { builtinModules } from "@seazn/engine/sports";
-import { STAGE_TEMPLATES, type TemplateKnobs } from "@/lib/format-templates";
+import { americanoCourtsFor } from "@/lib/americano-setup-refusals";
+import { STAGE_TEMPLATES, buildTemplateStages, type StageDraft, type TemplateKnobs } from "@/lib/format-templates";
 import { PAIR_MINTING_STAGE_KINDS, entrantKindsPlayPairMinting } from "@/lib/chess-individual-only-rule";
 import { PAIR_FORMAT_NEEDS_INDIVIDUALS, PAIR_FORMAT_NEEDS_SCORE, pairFormatTakes, type PairFormatTakes } from "@/lib/pair-format-rule";
 import { swissRoundsDefault } from "@/lib/swiss-rounds";
-import { estimateMinutes, estimateTemplate, type FormatEstimate } from "./format-estimate";
+import { estimateMinutes, estimateStages, type FormatEstimate } from "./format-estimate";
 
 export const BUILDER_STEPS = ["who", "format", "rules", "review"] as const;
 export type BuilderStep = (typeof BUILDER_STEPS)[number];
@@ -62,15 +63,27 @@ export interface RankedTemplate {
  *  format and then 6th one as a show more", and the Sport picker "similar"). Both the Format and the Sport pickers. */
 export const SUGGESTED_COUNT = 5;
 
+/** More than the plan's hours (#48): the estimate takes longer than the day the planner box holds. Exactly the hours still
+ *  fits; a format with no fixed draw (null) has no clock to overrun. The one reading of "over", the ranking's `fits` and the
+ *  "over your N hours" line both. */
+export function overPlanHours(minutes: number | null, hours: number): boolean {
+  return minutes !== null && minutes > hours * 60;
+}
+
+/** A card's drafts on the plan's courts, as the picked card's are (`formatStagesFor`): an americano or mexicano is drawn on them (as many as
+ *  its players fill), never the template's own two, so tapping a card does not change its time or its over-hours line. */
+function onPlanCourts(drafts: StageDraft[], plan: PlanInput): StageDraft[] {
+  return drafts.map((d) => (d.kind === "americano" ? { ...d, config: { ...d.config, courtCount: americanoCourtsFor(plan.entrants, plan.venues) } } : d));
+}
+
 /** Every offered template, best first for the plan: formats with a fixed draw before those without (a ladder has no
  *  clock to budget); among them those that fit the time first; of those, the one that guarantees everyone the most
  *  matches, then the fewest matches; of those that do not fit, the least overrun. Ties keep the offer's order. */
 export function rankTemplates(offered: readonly string[], plan: PlanInput, knobs: TemplateKnobs): RankedTemplate[] {
-  const budget = plan.hours * 60;
   const rows = offered.map((key, i) => {
-    const estimate = estimateTemplate(key, plan.entrants, knobs);
+    const estimate = estimateStages(onPlanCourts(buildTemplateStages(key, knobs), plan), plan.entrants);
     const minutes = estimateMinutes(estimate, plan.venues, plan.matchMinutes);
-    return { key, estimate, minutes, fits: minutes !== null && minutes <= budget, i };
+    return { key, estimate, minutes, fits: minutes !== null && !overPlanHours(minutes, plan.hours), i };
   });
   rows.sort((a, b) => {
     const drawA = a.minutes !== null;
@@ -97,7 +110,7 @@ export const OPENING_PLAN = { entrants: 16, venues: 2, hours: 4 } as const;
 
 /** The knobs every card is ranked at: the builder's opening knobs for a field of `entrants`. */
 export function openingKnobs(entrants: number): TemplateKnobs {
-  return { qualified: 4, swissRounds: swissRoundsDefault(entrants), poolCount: 2, legs: 1 };
+  return { qualified: 4, swissRounds: swissRoundsDefault(entrants), poolCount: 2, legs: 1, entrants };
 }
 
 /**
@@ -134,6 +147,20 @@ export function collapsedPicks(order: readonly string[], picked: string | null, 
   let give = head.length - 1;
   while (give >= 0 && keep.has(head[give]!)) give--;
   return give < 0 ? [...head, picked] : [...head.slice(0, give), ...head.slice(give + 1), picked];
+}
+
+/** `key` brought into the first SUGGESTED_COUNT of the picker's order (P1 g2 #172): past them, it takes the last of those
+ *  slots no `keep` card holds, and that card goes just after them. Absent, already in view, or every slot kept: unchanged. */
+export function pinInView(order: readonly string[], key: string, keep: ReadonlySet<string>): string[] {
+  const at = order.indexOf(key);
+  let give = SUGGESTED_COUNT - 1;
+  while (give >= 0 && keep.has(order[give]!)) give--;
+  if (at < SUGGESTED_COUNT || give < 0) return [...order];
+  const out = [...order];
+  out.splice(at, 1);
+  const [displaced] = out.splice(give, 1, key);
+  out.splice(SUGGESTED_COUNT, 0, displaced!);
+  return out;
 }
 
 /** A partner-rotation format (Americano, Mexicano): one whose stages mint pair entrants (PAIR_MINTING_STAGE_KINDS). */
@@ -243,17 +270,16 @@ const RULE_FIELDS = new Set(["config", "tiebreakers", "variant_key"]);
 /** Refusals of the match rules, online play and tie-breaks (createDivision's write doors). */
 const RULE_CODES = new Set(["CONFIG_INVALID", "INVALID_TIME_CONTROL", "ONLINE_PLAY_INVALID", "ONLINE_PLAY_SPORT", "ONLINE_CHESS_DISABLED"]);
 
-/** The step a create refusal belongs to, so it is shown beside what caused it. The stages POST is the Format step's;
- *  the division POST's refusals are placed by their code or the field their issues name; anything else (a quota, a
- *  finished competition) stays on Review, where Create is. */
-export function stepForCreateError(
-  phase: "division" | "stages",
-  err: { code?: string; extra?: Record<string, unknown> },
-): BuilderStep {
-  if (phase === "stages") return "format";
-  if (err.code === "CHESS_INDIVIDUAL_ONLY") return "who";
+/** The step a create refusal belongs to, so it is shown beside what caused it: a taken name is Who plays'; a format
+ *  refusal is Format's (tagged by the server, or named by its issue paths); others are placed by their code or the field
+ *  their issues name; anything else (a quota, a finished competition) stays on Review, where Create is. */
+export function stepForCreateError(err: { code?: string; extra?: Record<string, unknown> }): BuilderStep {
+  if (err.code === "DIVISION_NAME_TAKEN" || err.code === "CHESS_INDIVIDUAL_ONLY") return "who";
+  // One request writes the division and its format: the server tags a format refusal `part: "format"`, and a refusal of
+  // the body's shape says so only by its issue paths (`stages`...).
   const issues = Array.isArray(err.extra?.issues) ? (err.extra!.issues as { path?: unknown }[]) : [];
   const heads = issues.map((i) => (Array.isArray(i?.path) ? String(i.path[0]) : ""));
+  if (err.extra?.part === "format" || heads.includes("stages")) return "format";
   if (heads.some((h) => WHO_FIELDS.has(h))) return "who";
   if (heads.some((h) => RULE_FIELDS.has(h)) || (err.code !== undefined && RULE_CODES.has(err.code))) return "rules";
   return "review";

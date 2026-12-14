@@ -135,7 +135,7 @@ vi.mock("@/server/usecases/match-day", () => ({
   findCourtForDivision: today.findCourt,
 }));
 
-import DivisionPage from "../page";
+import DivisionPage from "./_division-page";
 import { StagesPanel } from "@/components/v2/stages-panel";
 import { routes } from "@/lib/routes";
 import { needsYouHome } from "@/components/v2/desk/needs-you";

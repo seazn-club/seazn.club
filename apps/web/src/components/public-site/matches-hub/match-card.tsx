@@ -247,6 +247,11 @@ export function MatchCard({
   const describedBy =
     [m.forfeit ? `mh-forfeit-${m.fixtureId}` : null, stream ? streamDescriptionId(m.fixtureId) : null].filter(Boolean).join(" ") || undefined;
 
+  // P1 G3 #78 (owner 14 Dec): a bye card is one line - who sits out and why - in the sentence its stage kind reads. Nobody won it,
+  // so it has no status, no time, no result and no second side.
+  const sitter = m.bye === undefined ? null : m.header.sides[m.bye.side];
+  const byeText = sitter === null ? null : `${sitter.name} · ${m.bye!.line}`;
+
   return (
     <Link
       href={m.href}
@@ -262,7 +267,7 @@ export function MatchCard({
       // another. The key now carries both names in every locale, and
       // `match-card.test.tsx` asserts the RENDERED attribute rather than the
       // call, because the call was already right.
-      aria-label={ifNeeded ? t(dict, "matchesHub.card.ifNeeded", { round: roundText }) : t(dict, "matchesHub.card.label", { home: s0.name, away: s1.name })}
+      aria-label={byeText ?? (ifNeeded ? t(dict, "matchesHub.card.ifNeeded", { round: roundText }) : t(dict, "matchesHub.card.label", { home: s0.name, away: s1.name }))}
       // W2b Task 13: the label above REPLACES the card's content for a screen reader, so a credited result's sentence
       // is attached as the link's description — the tag below is its visible abbreviation.
       aria-describedby={describedBy}
@@ -295,7 +300,7 @@ export function MatchCard({
         ) : null}
         <span className={stream ? "ml-auto flex shrink-0 items-center gap-1.5" : "ml-auto shrink-0"}>
           {stream ? <StreamCamera cue={stream} fixtureId={m.fixtureId} dict={dict} /> : null}
-          {expunged ? (
+          {sitter !== null ? null : expunged ? (
             // W5 T23 (RB5-W2): a match a withdrawal removed is not "Ended" and has no time to show: the match centre's own word.
             <span data-testid="mh-match-expunged">{t(dict, "matchCentre.status.abandoned")}</span>
           ) : m.bucket === "live" ? (
@@ -321,7 +326,16 @@ export function MatchCard({
         </span>
       </div>
       <div className="mt-2 space-y-1">
-        {ifNeeded ? (
+        {sitter !== null ? (
+          <div data-testid="mh-match-bye" className="flex items-center gap-2">
+            {sitter.entrantId !== "" ? (
+              <EntityLogo src={sitter.badgeUrl} name={sitter.name} colour={sitter.colour} size={crestSize} />
+            ) : (
+              <PendingCrest size={crestSize} />
+            )}
+            <span className="min-w-0 flex-1 break-words text-[15px] text-ink">{byeText}</span>
+          </div>
+        ) : ifNeeded ? (
           <div data-testid="mh-match-if-needed" className="flex items-center gap-2 text-ink-muted">
             <PendingCrest size={crestSize} />
             <span className="min-w-0 flex-1 break-words text-[15px] italic">{t(dict, "matchCentre.status.ifNeeded")}</span>
@@ -340,7 +354,7 @@ export function MatchCard({
           venue-less card keeps its result right-aligned exactly as it was. */}
       <div className="mt-2 flex flex-wrap items-baseline justify-between gap-x-2 gap-y-0.5 text-xs text-ink-muted">
         <span className="min-w-0 truncate">{[m.venueName, m.courtName].filter(Boolean).join(" · ")}</span>
-        {expunged ? null : m.forfeit ? (
+        {sitter !== null || expunged ? null : m.forfeit ? (
           // W2b Task 13 (UI-2 option A): a credited result — a forfeit, a double walkover, an abandon with a result —
           // shows its tag, the sentence its tooltip and accessible name. An abandon keeps its result sentence beside
           // the tag ("Eagles won by 12 runs (DLS)" · "Aband. · DLS"); a forfeit's tag replaces the bare "Forfeited".

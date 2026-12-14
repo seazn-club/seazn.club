@@ -146,8 +146,8 @@ function renderedRows(html: string): number[] {
 /** How many bye ghost rows the sheet rendered, counted by the copy the bye
  *  branch actually prints — derived from the catalog, not a typed twin. */
 function byeRowCount(html: string): number {
-  const phrase = messages["schedule.bye"].replace("{name}", "Alpha");
-  return html.split(phrase).length - 1;
+  // #78: a league's bye reads "no match this round", a bracket's "goes straight to the next round".
+  return (["schedule.outcome.byeRound", "schedule.outcome.byeAdvance"] as const).reduce((n, key) => n + html.split(`Alpha · ${messages[key]}`).length - 1, 0);
 }
 
 /** The W1 authority's own answer for the same rows — the source every
@@ -343,6 +343,9 @@ describe("byes are structural context, not work (R7a)", () => {
   it("the fixtures under test really are byes, and really do render under All", () => {
     expect(BRACKET_FIXTURES.filter(isBye).map((f) => f.fixture_no)).toEqual([11, 12]);
     const html = sheetHtml("all", true, BRACKET_FIXTURES, KNOCKOUT);
+    // #78: the mount hands each row its stage's kind, so a knockout's bye says it goes straight through.
+    expect(html).toContain(`Alpha · ${messages["schedule.outcome.byeAdvance"]}`);
+    expect(html).not.toContain(messages["schedule.outcome.byeRound"]);
     // The POSITIVE pair for every absence assertion below. Byes carry no
     // `data-fixture-no`, so they are counted by their own copy.
     expect(byeRowCount(html)).toBe(2);

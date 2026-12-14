@@ -14,6 +14,7 @@ import { isSettleRefusalReason } from "@/lib/settle-refusal-reason";
 import { isDivisionGateReason } from "@/lib/division-phase";
 import { forfeitPhaseRefusalOf } from "@/lib/forfeit-phase-refusal";
 import { SWISS_ABANDONED_BOARDS_REASON, abandonedBoardsOf } from "@/lib/swiss-abandoned-refusal";
+import { SWISS_UNFINISHED_BOARDS_REASON, unfinishedBoardsOf } from "@/lib/swiss-unfinished-refusal";
 import { ABANDONED_MATCHES_REASON, heldMatchesOf } from "@/lib/abandoned-matches-refusal";
 import { AMERICANO_NO_COURTS, AMERICANO_TOO_FEW_PLAYERS } from "@/lib/americano-door";
 import { configIssuesOf } from "@/lib/config-issue-copy";
@@ -321,6 +322,12 @@ async function v1Inner<T>(
       if (err.code === "STAGE_NOT_READY" && (err.data as { reason?: unknown } | undefined)?.reason === SWISS_ABANDONED_BOARDS_REASON) {
         const abandoned = abandonedBoardsOf(err.data);
         if (abandoned) extra = { reason: SWISS_ABANDONED_BOARDS_REASON, abandoned };
+      }
+      // P1 group 3 (#275): the round still being played holds the next one. The reason always goes out, so the desk never
+      // shows the English sentence; the boards go out when they parse (lib/swiss-unfinished-refusal.ts).
+      if (err.code === "STAGE_NOT_READY" && (err.data as { reason?: unknown } | undefined)?.reason === SWISS_UNFINISHED_BOARDS_REASON) {
+        const boards = unfinishedBoardsOf(err.data);
+        extra = { reason: SWISS_UNFINISHED_BOARDS_REASON, ...(boards ? { boards } : {}) };
       }
       // W2c X-AB-5 (fix round 2, N2): Complete stage is refused while a TABLE stage holds a match for the organiser's
       // settle; the refusal names the matches the same way (lib/abandoned-matches-refusal.ts), under its own reason.

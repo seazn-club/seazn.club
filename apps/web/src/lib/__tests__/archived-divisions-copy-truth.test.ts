@@ -99,6 +99,12 @@ describe(`${KEY} tells the truth about the division slot in every locale`, () =>
     });
   }
 
+  // Restore is not "exactly as it was": a name another division took since comes back numbered (usecases/divisions, restore).
+  it("every locale says a taken name comes back with a number", () => {
+    expect(LOCALES.length).toBeGreaterThan(3);
+    for (const locale of LOCALES) expect(line(locale), `${locale} ${KEY}`).toContain("(2)");
+  });
+
   it("every locale holds its own translation, not a copy of a sibling", () => {
     const seen = new Map<string, string>();
     const dupes: string[] = [];

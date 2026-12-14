@@ -69,9 +69,9 @@ async function created(h: H) {
   expect(currentStep(h), "premise: the builder reached Review").toBe("review");
   pressCreate(h);
   await flush();
-  const post = calls(/\/stages$/).at(-1);
-  expect(post, "the stages request was sent").toBeTruthy();
-  return (post![1] as { json: { kind: string; config?: Record<string, unknown> }[] }).json;
+  const post = calls(/\/divisions$/).at(-1);
+  expect(post, "the create request was sent").toBeTruthy();
+  return (post![1] as { json: { stages: { kind: string; config?: Record<string, unknown> }[] } }).json.stages;
 }
 
 beforeEach(() => {

@@ -6,7 +6,9 @@ import "server-only";
 import type { sql, Tx } from "@/lib/db";
 import { HttpError } from "@/lib/errors";
 import { isOnlineSize } from "@/lib/online-chess-package";
+import { swissRoundsAreAutomatic } from "@/lib/swiss-rounds";
 import { effectivePolicy, readCameraPolicy, type CameraPolicy } from "@/server/external-play/camera-policy";
+import { autoSwissRounds, type SwissFieldStage } from "../swiss-auto-rounds";
 import type { PackageRow } from "./types";
 
 interface RawPackageRow {
@@ -117,14 +119,18 @@ export async function derivedCameras(db: Tx | typeof sql, divisionId: string, di
  *  refuse to play one (CONFIG_INVALID) — so it costs nothing until a round count is declared, and every door that declares one
  *  re-asks the size (spec §7.6). It is never read as 1, and never as a product default: the round budget is declared up
  *  front, "never derived from field size" (the stage API). `exceptStageId` leaves one stage out: a rounds edit that is not stored yet
- *  adds its new count to the others' (format.ts `assertDivisionRoundsFit`). */
+ *  adds its new count to the others' (format.ts `assertDivisionRoundsFit`). An automatic stage (`roundsAuto`, P1 G3) with
+ *  no match drawn counts what its draw will store - the default for its field - never its stored placeholder. */
 export async function countedRounds(db: Tx | typeof sql, divisionId: string, exceptStageId?: string): Promise<number> {
-  const stages = await db<{ rounds: unknown }[]>`
-    select config -> 'rounds' as rounds from stages
+  const stages = await db<(SwissFieldStage & { rounds: unknown; drawn: boolean })[]>`
+    select id, division_id, kind, progression, config, config -> 'rounds' as rounds,
+           exists (select 1 from fixtures f where f.stage_id = stages.id) as drawn
+      from stages
      where division_id = ${divisionId} and kind = 'swiss' ${exceptStageId === undefined ? db`` : db`and id <> ${exceptStageId}`}`;
   let total = 0;
   for (const s of stages) {
-    if (typeof s.rounds === "number" && Number.isInteger(s.rounds) && s.rounds >= 1) total += s.rounds;
+    if (typeof s.rounds !== "number" || !Number.isInteger(s.rounds) || s.rounds < 1) continue;
+    total += swissRoundsAreAutomatic(s.config, s.drawn) ? await autoSwissRounds(db, s) : s.rounds;
   }
   return total;
 }

@@ -1,5 +1,5 @@
 // Shared state and helpers (pass/fail counters, check, sessions, the HTTP/DB helpers, tag): see the header of that file.
-import { newSession, check, signIn, tag, v1, v1data } from "../harness.ts";
+import { call, newSession, check, html, signIn, tag, v1, v1data } from "../harness.ts";
 
 /**
  * D4a/P5 stage progression (own fresh free session — not an entitlement
@@ -262,4 +262,188 @@ export async function stageProgressionSuite(): Promise<void> {
     payload: { p1Score: 2, p2Score: 1 },
   });
   check("stage progression: next stage is playable — the now-filled KO fixture scores 201", koScore.status === 201);
+
+  await oneStepStartSmoke();
+  await addStageWaitsSmoke();
+  await worldCupSeedingSmoke();
+}
+
+/** P1 G3 (owner answer 2): wc32 version 2 gives its knockout seeding rules, so a new division carries them. */
+async function worldCupSeedingSmoke(): Promise<void> {
+  const owner = newSession();
+  await signIn(owner, `delivered+dtx_wc32_${tag}@resend.dev`);
+  const made = v1data<{ divisions: { id: string }[] }>(
+    await v1(owner, "/api/v1/competitions/from-template", "POST", {
+      template_key: "wc32",
+      name: `DTX WC32 ${tag}`,
+      ends_on: "2030-12-31",
+    }),
+  );
+  const stages = v1data<
+    { kind: string; progression: { timing: string; sources: { take: { kind: string; n: number }[] }[] } | null }[]
+  >(await v1(owner, `/api/v1/divisions/${made.divisions[0].id}/stages`));
+  const progression = stages.find((s) => s.kind === "knockout")?.progression;
+  check(
+    "wc32: a new division's knockout takes the top 2 of each group and waits for Confirm",
+    progression?.timing === "setup" &&
+      progression.sources[0]?.take[0]?.kind === "topNPerGroup" &&
+      progression.sources[0]?.take[0]?.n === 2,
+  );
+}
+
+/**
+ * P1 G3 (owner answer 1): a knockout added after a table stage is saved `setup`, so it waits for Confirm like a template's.
+ * The body below is the one the Add stage form posts after a league (`addStageProgression(4, "setup")`, pinned by
+ * stages-panel-add-stage-progression.test.tsx). Own fresh free session.
+ */
+async function addStageWaitsSmoke(): Promise<void> {
+  const owner = newSession();
+  await signIn(owner, `delivered+dtx_addstage_${tag}@resend.dev`);
+  const comp = v1data<{ id: string }>(
+    await v1(owner, "/api/v1/competitions", "POST", { ends_on: "2030-12-31", name: `DTX Add Stage ${tag}` }),
+  );
+  const div = v1data<{ id: string }>(
+    await v1(owner, `/api/v1/competitions/${comp.id}/divisions`, "POST", {
+      name: "Open",
+      sport_key: "generic",
+      variant_key: "score",
+      config: { points: { w: 3, d: 1, l: 0 }, progressScore: false },
+    }),
+  );
+  await v1(
+    owner,
+    `/api/v1/divisions/${div.id}/entrants`,
+    "POST",
+    Array.from({ length: 4 }, (_, i) => ({ kind: "individual", display_name: `Add ${i + 1}`, seed: i + 1 })),
+  );
+  const league = v1data<{ id: string }>(
+    await v1(owner, `/api/v1/divisions/${div.id}/stages`, "POST", { seq: 1, kind: "league", name: "League" }),
+  );
+  await v1(owner, `/api/v1/stages/${league.id}/generate`, "POST");
+  const finals = v1data<{ id: string }>(
+    await v1(owner, `/api/v1/divisions/${div.id}/stages`, "POST", {
+      seq: 2,
+      kind: "knockout",
+      name: "Finals",
+      config: {},
+      progression: {
+        sources: [{ stage: "previous", take: [{ kind: "rankRange", from: 1, to: 4 }] }],
+        placement: "rank_order",
+        timing: "setup",
+      },
+    }),
+  );
+  const saved = v1data<{ id: string; progression: { timing: string } | null }[]>(
+    await v1(owner, `/api/v1/divisions/${div.id}/stages`),
+  ).find((s) => s.id === finals.id);
+  check("add stage: a knockout added after a league is saved with setup timing", saved?.progression?.timing === "setup");
+  // The Generate the form presses at once: refused (STAGE_NOT_READY) for an `on_complete` stage, matches drawn waiting here.
+  const drawn = v1data<{ created: number; fixtures: { home_entrant_id: string | null; away_entrant_id: string | null }[] }>(
+    await v1(owner, `/api/v1/stages/${finals.id}/generate`, "POST"),
+  );
+  check(
+    "add stage: its Generate draws the bracket before the league finishes, nobody seated",
+    drawn.created === 3 && drawn.fixtures.every((f) => f.home_entrant_id === null && f.away_entrant_id === null),
+  );
+}
+
+/**
+ * P1 G3 (#1, #2): a template division's next stage needs no press of Generate. Deciding a stage's matches and completing it
+ * writes the next stage's waiting matches (both seats TBD) and a draft seed proposal in the same call — first the Super
+ * groups after the groups, then the knockout after the Super groups. Own fresh free session.
+ */
+async function oneStepStartSmoke(): Promise<void> {
+  const owner = newSession();
+  await signIn(owner, `delivered+dtx_p1start_${tag}@resend.dev`);
+  const made = v1data<{ competitionId: string; divisions: { id: string }[] }>(
+    await v1(owner, "/api/v1/competitions/from-template", "POST", {
+      template_key: "super-groups",
+      name: `DTX One Step ${tag}`,
+      ends_on: "2030-12-31",
+      sport_key: "generic",
+      variant_key: "score",
+      entrant_kind: "individual",
+      entrant_count: 12,
+    }),
+  );
+  const divId = made.divisions[0].id;
+  await v1(
+    owner,
+    `/api/v1/divisions/${divId}/entrants`,
+    "POST",
+    Array.from({ length: 12 }, (_, i) => ({ kind: "individual", display_name: `Step ${i + 1}`, seed: i + 1 })),
+  );
+  const stages = v1data<{ id: string; seq: number }[]>(await v1(owner, `/api/v1/divisions/${divId}/stages`)).sort(
+    (a, b) => a.seq - b.seq,
+  );
+  const [groups, superGroups, knockout] = stages;
+  const rows = async (stageId: string) =>
+    v1data<{ id: string; stage_id: string; home_entrant_id: string | null; away_entrant_id: string | null }[]>(
+      await v1(owner, `/api/v1/divisions/${divId}/fixtures`),
+    ).filter((f) => f.stage_id === stageId);
+  const decideAll = async (stageId: string): Promise<boolean> => {
+    let decided = 0;
+    for (const f of await rows(stageId)) {
+      const state = v1data<{ last_seq: number }>(await v1(owner, `/api/v1/fixtures/${f.id}/state`));
+      const scored = await v1(owner, `/api/v1/fixtures/${f.id}/events`, "POST", {
+        expected_seq: state.last_seq,
+        type: "generic.result",
+        payload: { p1Score: 2, p2Score: 0 },
+      });
+      if (scored.status !== 201) return false;
+      decided++;
+    }
+    return decided > 0;
+  };
+  const completeAndDraft = async (stageId: string, nextId: string): Promise<boolean> => {
+    const out = v1data<{ completed: boolean; seed_proposal?: { status: string } }>(
+      await v1(owner, `/api/v1/stages/${stageId}/complete`, "POST"),
+    );
+    const waiting = await rows(nextId);
+    return (
+      out.completed === true &&
+      out.seed_proposal?.status === "draft" &&
+      waiting.length > 0 &&
+      waiting.every((f) => f.home_entrant_id === null && f.away_entrant_id === null)
+    );
+  };
+
+  await v1(owner, `/api/v1/stages/${groups.id}/generate`, "POST");
+  const started = await v1(owner, `/api/v1/divisions/${divId}/start`, "POST");
+  check("one step start: the template division starts", started.status < 300);
+  check("one step start: nothing is written for the Super groups before the groups finish", (await rows(superGroups.id)).length === 0);
+  check("one step start: every group match scores", await decideAll(groups.id));
+  // The Fixtures page before anyone completes anything: the groups card offers the next step in Complete's place. Anchored on
+  // `="`, which React writes only for a rendered attribute.
+  const [org] = (await call(owner, "/api/orgs")) as { slug: string }[];
+  const comp = v1data<{ slug: string }>(await v1(owner, `/api/v1/competitions/${made.competitionId}`));
+  const div = v1data<{ slug: string }>(await v1(owner, `/api/v1/divisions/${divId}`));
+  const fixturesPage = await html(owner, `/o/${org.slug}/c/${comp.slug}/d/${div.slug}?tab=fixtures`);
+  check(
+    "one step start: the Fixtures page offers the Super groups on the groups card, in Complete stage's place",
+    fixturesPage.status === 200 &&
+      fixturesPage.body.includes('data-testid="stage-advance"') &&
+      !fixturesPage.body.includes('data-testid="stage-complete"'),
+  );
+  check(
+    "one step start: completing the groups writes the Super groups' waiting matches and a draft",
+    await completeAndDraft(groups.id, superGroups.id),
+  );
+
+  const proposal = v1data<{ id: string; computed: { ties: { slots: string[]; entrantIds: string[] }[] } }>(
+    await v1(owner, `/api/v1/stages/${superGroups.id}/seed-proposal`, "POST"),
+  );
+  // Every match is 2-0, so entrants across groups finish level: a flagged tie is settled in the order offered.
+  const confirmed = await v1(owner, `/api/v1/stages/${superGroups.id}/seed-proposal/confirm`, "POST", {
+    proposalId: proposal.id,
+    ...(proposal.computed.ties.length > 0
+      ? { tiePicks: proposal.computed.ties.map((t) => ({ slots: t.slots, order: t.entrantIds })) }
+      : {}),
+  });
+  check("one step start: the Super groups draw confirms", confirmed.status === 200);
+  check("one step start: every Super groups match scores", await decideAll(superGroups.id));
+  check(
+    "one step start: completing the Super groups writes the knockout's waiting matches and a draft",
+    await completeAndDraft(superGroups.id, knockout.id),
+  );
 }

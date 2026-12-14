@@ -55,6 +55,7 @@ vi.mock("@/lib/i18n", () => ({
 vi.mock("@/server/usecases/divisions", () => ({
   getDivision: vi.fn(async () => ({
     id: "div-1",
+    created_at: "2026-12-14T09:30:15.000Z",
     name: "Division One",
     status: "active",
     sport_key: division.sport_key,
@@ -128,7 +129,7 @@ vi.mock("@/lib/posthog-server", async (importOriginal) => {
   return { ...actual, isServerFeatureEnabled: flags.isServerFeatureEnabled };
 });
 
-import DivisionPage from "../page";
+import DivisionPage from "./_division-page";
 import { ArbiterEntryCard } from "@/components/v2/arbiter-entry-card";
 import { DivisionSettings } from "@/components/v2/division-settings";
 import { ExternalPlayNeedsResultQueue } from "@/components/v2/external-play-needs-result-queue";

@@ -28,8 +28,8 @@ import {
 } from "@/lib/matches-hub";
 import type { CompetitionHubDocT } from "@/server/public-site/competition-hub-schema";
 import { MatchCard } from "./match-card";
-import { HubRounds, pageCount, useHubTeamMatches } from "./hub-rounds";
-import { hubBucketTotals, hubRoundKey, type HubRoundPage } from "@/lib/hub-round-paging";
+import { HubRounds, pageCards, useHubTeamMatches } from "./hub-rounds";
+import { hubBucketCards, hubBucketTotals, hubRoundKey, type HubRoundPage } from "@/lib/hub-round-paging";
 import { HUB_RAIL_CLASS, hubChip } from "./hub-chip";
 import { writeDivisionParam, writeSearchParam } from "../use-tab-param";
 import { matchHasTeam, teamEntrantIds, teamOptions } from "@/lib/hub-team-filter";
@@ -197,6 +197,8 @@ export function MatchesTab({
   // than "this division has none of those".
   // W5 follow-ups C: a big division's folded rounds (`roundPages`) are not in `matches`; their counts are.
   const counts: BucketCounts = hubBucketTotals(doc);
+  // #77: a bye card is listed and counted nowhere, so which chips exist is read off the cards and each chip's number off the counts.
+  const cards: BucketCounts = hubBucketCards(doc);
 
   // Only divisions that actually have a fixture: a hub document carries every
   // division, including ones drawn but not scheduled, and a chip for one of
@@ -206,7 +208,7 @@ export function MatchesTab({
   // #142: what Upcoming does not list gives no division a chip either. A paged division also counts its round headers.
   const listable = doc.matches.filter((match) => !hiddenCard(match));
   const withMatches = new Set(listable.map((match) => match.divisionSlug));
-  for (const p of doc.roundPages ?? []) if (p.total > 0) withMatches.add(p.divisionSlug);
+  for (const p of doc.roundPages ?? []) if (p.total > 0 || p.byes !== undefined) withMatches.add(p.divisionSlug);
   const divisions = doc.divisions.filter((d) => withMatches.has(d.slug));
   // ONE expression of which chips exist, read by both the rail and the
   // reconciliation below. Writing the two conditions separately gave the
@@ -267,24 +269,29 @@ export function MatchesTab({
   // whole document on every tick (design R10). Falling back to the ladder moves
   // the view on its own instead of stranding it.
   //
-  // `counts[chosen] > 0` also catches an out-of-domain `?filter=` value that a
-  // Task 11/12 caller reads off a URL: `counts["nonsense"]` is `undefined`,
+  // `cards[chosen] > 0` also catches an out-of-domain `?filter=` value that a
+  // Task 11/12 caller reads off a URL: `cards["nonsense"]` is `undefined`,
   // `undefined > 0` is false, and the ladder answers.
+  // #77: the ladder reads the counted matches first, so the tab never opens on a list of byes while there is a match to show.
   //
   // With a team chosen the ladder reads THAT team's matches, or a team with one match to play would open on Live (someone else's)
   // over "No matches here". A team with none at all - or none read yet - keeps the competition's answer. The chips' totals stay the
   // competition's, and a tapped chip still wins.
   // Only a status the competition has a chip for counts: rows read for an earlier build can still call an ended match live.
+  const mineChipped = { matches: mine.filter((match) => cards[match.bucket] > 0) };
   const filter =
-    chosen !== null && counts[chosen] > 0
+    chosen !== null && cards[chosen] > 0
       ? chosen
-      : (defaultMatchesFilter(hubBucketTotals({ matches: mine.filter((match) => counts[match.bucket] > 0) })) ?? defaultMatchesFilter(counts));
+      : (defaultMatchesFilter(hubBucketTotals(mineChipped)) ??
+        defaultMatchesFilter(hubBucketCards(mineChipped)) ??
+        defaultMatchesFilter(counts) ??
+        defaultMatchesFilter(cards));
 
   // The ABSOLUTE empty case, stated first and before any rail is built —
   // `defaultMatchesFilter`'s own rule, repeated here because it is the same
   // rule: a competition with no fixtures has nothing to filter, and three
   // chips reading zero above an empty list is worse than one sentence.
-  // `filter` is null exactly when every count is zero - no match served and none folded (`hubBucketTotals`), which for a document
+  // `filter` is null exactly when there is no card to list - none served and none folded (`hubBucketCards`), which for a document
   // without `roundPages` is `matches.length === 0`, as before.
   // Matches that are there and counted nowhere are all untimed slots nobody is in (#142); the Knockout tab draws them.
   if (filter === null) {
@@ -311,7 +318,7 @@ export function MatchesTab({
   for (const p of doc.roundPages ?? []) pagesOf.set(p.divisionId, [...(pagesOf.get(p.divisionId) ?? []), p]);
   // #239: a chosen team's matches are listed by day instead, so no round is drawn.
   const pagedInScope = team !== null ? [] : divisions.filter((d) => pagesOf.has(d.id) && (division === null || d.slug === division));
-  const pagedHasRows = pagedInScope.some((d) => pagesOf.get(d.id)!.some((p) => pageCount(p, filter) > 0));
+  const pagedHasRows = pagedInScope.some((d) => pagesOf.get(d.id)!.some((p) => pageCards(p, filter) > 0));
   // A match a round page heads is drawn by `HubRounds`; every other match of a paged division - its knockout's, never paged - stays in
   // the list by day, so the chips (which count it) and the list agree.
   const pagedRounds = new Set((doc.roundPages ?? []).map((p) => p.key));
@@ -361,7 +368,7 @@ export function MatchesTab({
         aria-label={t(dict, "matchesHub.filtersLabel")}
         className={HUB_RAIL_CLASS}
       >
-        {MATCH_BUCKETS.filter((bucket) => counts[bucket] > 0).map((bucket) =>
+        {MATCH_BUCKETS.filter((bucket) => cards[bucket] > 0).map((bucket) =>
           hubChip(
             `mh-filter-${bucket}`,
             `${t(dict, `matchesHub.filter.${bucket}`)} ${counts[bucket]}`,

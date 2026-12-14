@@ -15,9 +15,11 @@
 // home/away_slot_label the moment the division is created
 // (generateProgressionSetupFixtures, usecases/stages/setup-fixtures.ts) — the picker no longer
 // waits for the source stage to complete before a later stage's fixtures
-// exist. `stages-panel.tsx`'s ad-hoc AddStageForm and the seed scripts
-// still default to "on_complete" (R4 scoped the flip to this file plus
-// config/format-gallery.tsx's cannedStages) — this file's templates do not.
+// exist. `stages-panel.tsx`'s ad-hoc AddStageForm saves "setup" after a
+// group, league or Swiss stage and "on_complete" after a bracket
+// (`addStageTiming`, P1 group 3); the seed scripts still write "on_complete"
+// (R4 scoped that flip to this file plus config/format-gallery.tsx's
+// cannedStages).
 //
 // `take`'s element type reuses the engine's own TakeRule (rather than a
 // hand-rolled `unknown[]`/`{kind:string}[]` restated here) so this file and
@@ -41,6 +43,7 @@ import type { TakeRule } from "@seazn/engine/competition";
 // A relative `.ts` import, never `@/`: tools/matrix loads this file under plain node (catalogue.ts), and the rule file
 // imports nothing, so node can follow it (tools/matrix/__tests__/boundary.test.ts pins both).
 import { entrantKindsRefuseStageKind, sportRefusesStageKind } from "./chess-individual-only-rule.ts";
+import { SUPER_GROUPS_BOUNDS } from "./format-bounds.ts";
 
 export type StandingsCarry = "none" | "points" | "full";
 
@@ -63,6 +66,41 @@ export interface TemplateKnobs {
   swissRounds: number;
   poolCount: number;
   legs: number;
+  /** groups_super_ko only: the field its groups are sized from (`superGroupsPools`). Absent, the catalog template's own four. */
+  entrants?: number;
+  /** groups_super_ko only: the group count typed in the Pools box, or the one the division has, which stands over the field's. */
+  superGroups?: number | null;
+  /** groups_super_ko only: the draw the division already has (the Format dialog), which stands over the template's. */
+  storedDraw?: SuperGroupsDraw | null;
+}
+
+/** A super groups stage's draw as a division stores it, and the first groups it was made over. */
+export type SuperGroupsDraw = Pick<NonNullable<StageDraft["progression"]>, "placement" | "map"> & { groups: number };
+
+/** Groups → Super groups → Knockout needs three groups of about four: the fewest entrants it is offered for. */
+export const GROUPS_SUPER_KO_MIN_ENTRANTS = 12;
+
+/** The groups of about four a field of `entrants` takes: never fewer than three, never past the pool ceiling. Unknown (no plan,
+ *  or nobody signed up yet) is the catalog template's own four (16 entrants). */
+export function superGroupsPools(entrants: number | undefined): number {
+  if (entrants === undefined || entrants < 2) return 4;
+  return Math.min(SUPER_GROUPS_BOUNDS.max, Math.max(SUPER_GROUPS_BOUNDS.min, Math.round(entrants / 4)));
+}
+
+/** Groups → Super groups' draw, as a `seeded_map` for the super groups' stage (the top 2 of `groups` first groups into two pools):
+ *  group `g`'s winner takes super group `g mod 2` and its runner-up the other, so no super group holds two from one first group, at
+ *  any group count. The seats are the ones the seeded snake (`snakeDistribute`) deals into two pools - 1, 4, 5, 8, ... into the
+ *  first and 2, 3, 6, 7, ... into the second - and winners take the earlier ones. */
+export function superGroupsDraw(groups: number): { slot: string; source: string }[] {
+  const pools: [string[], string[]] = [[], []];
+  for (const rank of [1, 2]) {
+    for (let g = 0; g < groups; g++) pools[(g + rank - 1) % 2]!.push(`${String.fromCharCode(65 + g)}${rank}`);
+  }
+  const taken = [0, 0];
+  return Array.from({ length: groups * 2 }, (_, seat) => {
+    const pool = seat % 4 === 0 || seat % 4 === 3 ? 0 : 1;
+    return { slot: String(seat + 1), source: pools[pool]![taken[pool]!++]! };
+  });
 }
 
 /** The builder's split of a qualifier count over pools: `q = pools * n + r` - the top `n` of EVERY pool, then `r` more from the next
@@ -135,9 +173,8 @@ export const STAGE_TEMPLATES: {
       //
       // Placement is `rank_order`, NOT `snake` (owner ruling 13, found by
       // review before it shipped — F3 programme index). `snake` is chosen
-      // by the TARGET stage's kind, not the source's: t20-super8's `snake`
-      // (server/templates/catalog/*.json) is correct because ITS target is
-      // a group stage, where reversing alternate wave-major pots
+      // by the TARGET stage's kind, not the source's: it is only ever right
+      // for a GROUP target, where reversing alternate wave-major pots
       // distributes strength across pools. This template's target is a
       // KNOCKOUT, which must not reverse — generateSingleElim's
       // seedPositions fold (scheduling/bracket.ts:52-63, used at :156-163)
@@ -180,6 +217,34 @@ export const STAGE_TEMPLATES: {
     build: ({ poolCount }) => [
       { kind: "group", name: "Group stage", config: { legs: 1, pools: { count: poolCount } }, progression: null },
     ],
+  },
+  {
+    // P1 G3: groups of about four, the top 2 of each into two super groups, the top 2 of each super group into semi-finals and a
+    // final - server/templates/catalog/super-groups.json's shape, for any sport (t20-super8 is the same shape with four groups). The
+    // group count follows the field until the organiser types one (`superGroups`); `poolCount` is the other formats' knob.
+    key: "groups_super_ko",
+    build: ({ entrants, superGroups, storedDraw }) => {
+      const groups = superGroups ?? superGroupsPools(entrants);
+      // A division's own draw stands, so a Format Save never moves its qualifiers. A map names the groups it was made for: it is
+      // kept at that count only, and drawn again at any other.
+      const kept = storedDraw && (storedDraw.placement !== "seeded_map" || storedDraw.groups === groups) ? storedDraw : null;
+      const draw = kept
+        ? { placement: kept.placement, ...(kept.map ? { map: kept.map } : {}) }
+        : { placement: "seeded_map" as const, map: superGroupsDraw(groups) };
+      return [
+        { kind: "group", name: "Group stage", config: { legs: 1, pools: { count: groups } }, progression: null },
+        { kind: "group", name: "Super groups", config: { legs: 1, pools: { count: 2 } }, progression: {
+          sources: [{ stage: "previous", take: [{ kind: "topNPerGroup", n: 2 }] }],
+          ...draw,
+          timing: "setup",
+        } },
+        { kind: "knockout", name: "Knockout", config: {}, progression: {
+          sources: [{ stage: "previous", take: [{ kind: "topNPerGroup", n: 2 }] }],
+          placement: "rank_order",
+          timing: "setup",
+        } },
+      ];
+    },
   },
   {
     key: "group_stepladder",
@@ -388,9 +453,21 @@ export function buildTemplateStages(templateKey: string, knobs: TemplateKnobs): 
     // chosen round budget. startDivision refuses a swiss stage without one.
     if (d.kind === "swiss") config.rounds = knobs.swissRounds;
     if (d.kind === "league" || d.kind === "group") config.legs = knobs.legs;
-    if (d.kind === "group") config.pools = { count: knobs.poolCount };
     return { ...d, config };
   });
+}
+
+/** Groups → Super groups → Knockout, as the builder and the catalog's super-groups and t20-super8 build it: three or more groups
+ *  feed two super groups, the top 2 of each group; the top 2 of each super group feed the knockout. Any other cut is custom. */
+function isSuperGroupsShape(stages: { config?: Record<string, unknown> | null; progression?: StageDraft["progression"] }[]): boolean {
+  const poolsOf = (at: number) => (stages[at]?.config as { pools?: { count?: unknown } } | null | undefined)?.pools?.count;
+  const takesTopTwo = (at: number) => {
+    const sources = stages[at]?.progression?.sources;
+    const take = sources?.[0]?.take;
+    return sources?.length === 1 && take?.length === 1 && take[0]!.kind === "topNPerGroup" && take[0]!.n === 2;
+  };
+  const groups = poolsOf(0);
+  return stages[0]?.progression == null && typeof groups === "number" && groups >= 3 && poolsOf(1) === 2 && takesTopTwo(1) && takesTopTwo(2);
 }
 
 /** Best-effort reverse map: existing stages → template key (null = custom). */
@@ -415,6 +492,7 @@ export function detectTemplate(
   // A lone group stage is group_only - unless it carries a progression: it has nothing to progress from, so that is a custom graph
   // (re-applying group_only would drop it). Pools and legs are the stage's own knobs, whatever their value.
   if (kinds === "group") return stages[0]?.progression == null ? "group_only" : null;
+  if (kinds === "group+group+knockout") return isSuperGroupsShape(stages) ? "groups_super_ko" : null;
   if (kinds === "league+stepladder") return "group_stepladder";
   if (kinds === "league+page_playoff") return "group_playoffs";
   if (kinds === "swiss") return "swiss";

@@ -89,7 +89,8 @@ async function ensureRig(page: Page, request: APIRequestContext): Promise<Rig> {
   expect(org.id, "the active org is the one just made").toBe(orgId);
   const comp = await apiJson<{ id: string; slug: string }>(page.request, "/api/v1/competitions", "POST", {
     name: `Discount Cup ${Date.now().toString(36)}`,
-    ends_on: "2099-12-31",
+    // Inside the five-year competition date limit (P1 group 2, DATE_TOO_FAR), and far enough to stay in the future.
+    ends_on: "2030-12-31",
     visibility: "unlisted",
   });
   expect(comp.status, "the competition the pass is bought for").toBe(201);

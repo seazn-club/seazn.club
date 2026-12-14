@@ -29,6 +29,7 @@ import {
   expectNoHorizontalScroll,
   screenshotAtWidths,
   TAG,
+  waitForDivisionBody,
 } from "../helpers";
 
 const GENERIC_CONFIG = { points: { w: 3, d: 1, l: 0 }, progressScore: false };
@@ -84,6 +85,7 @@ test("an over-age roster add is blocked, a reason-less retry stays blocked, and 
 
   const entrantsUrl = await divisionPath(request, divisionId, "?tab=entrants");
   await page.goto(entrantsUrl, { waitUntil: "load" });
+  await waitForDivisionBody(page); // the mode toggle is read with `isVisible()` below
 
   // The shared e2e org accumulates teams from OTHER specs, and the add form
   // defaults to "Existing team" mode once any exist (AddEntrantForm's own

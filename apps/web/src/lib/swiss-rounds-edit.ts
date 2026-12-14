@@ -62,8 +62,10 @@ export function swissMoreItemsOf(control: Pick<SwissRoundControl, "started" | "a
 export interface SwissRoundControl {
   /** A board of the stage has started (`swissBoardStartedSql`): the count and the chess colours are fixed. */
   started: boolean;
-  /** The stored round count. */
+  /** The round count in force: the stored one, or the field's default on an automatic stage with no match drawn. */
   rounds: number;
+  /** P1 G3 (#76): the count still follows the field (`roundsAuto`, no match drawn) - the rail says "Automatic". */
+  automatic?: boolean;
   /** The stored chess-colours switch (`config.chess === true`). */
   chess: boolean;
   /** The field the next Pair seats — the one the PATCH judges a count against (null: no field known yet). */
@@ -131,7 +133,10 @@ export function swissRoundsEditPreview(args: {
   let added: SwissRoundsEditPreview["added"] = null;
   if (drawn && to > from) {
     const held = new Set(fixtures.map((f) => f.round_no));
-    const minted = Array.from({ length: to - from }, (_, i) => from + 1 + i).filter((r) => !held.has(r));
+    // The dialog previews every keystroke, so a long typed number must not build a list that long: one past the maximum is
+    // already refused.
+    const upTo = Math.min(to, max + 1);
+    const minted = Array.from({ length: upTo - from }, (_, i) => from + 1 + i).filter((r) => !held.has(r));
     const field = control.addRound.field;
     if (minted.length > 0 && field !== null && field >= 2) {
       added = { from: minted[0]!, to: minted[minted.length - 1]!, matchesPerRound: swissBoardsForField(field).boards };

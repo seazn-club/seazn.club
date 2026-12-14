@@ -132,7 +132,7 @@ vi.mock("@/server/stream-panel-context", async (importOriginal) => {
   };
 });
 
-import DivisionPage from "../page";
+import DivisionPage from "./_division-page";
 import { hasFeature } from "@/lib/entitlements";
 import { StagesPanel } from "@/components/v2/stages-panel";
 import { PhoneStopProbe } from "@/components/v2/fixture-stream-panel";

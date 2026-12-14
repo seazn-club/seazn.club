@@ -5,6 +5,8 @@
 // (`generatePreconditionMessage`). The same validated shape on both sides: a refusal that does not parse keeps the
 // code's own copy and never renders a guess. No `server-only`: the stages panel reads it too.
 
+import type { MessageKey } from "@/lib/messages";
+
 export const SWISS_ABANDONED_BOARDS_REASON = "swiss_abandoned_boards" as const;
 
 export interface AbandonedBoard {
@@ -19,7 +21,19 @@ export interface AbandonedBoard {
  *  an empty list, or any entry that is not `{fixtureId: string, round: positive int, board: positive int}`. */
 export function abandonedBoardsOf(data: unknown): AbandonedBoard[] | null {
   if (typeof data !== "object" || data === null) return null;
-  const list = (data as { abandoned?: unknown }).abandoned;
+  return boardsIn((data as { abandoned?: unknown }).abandoned);
+}
+
+/** The refusal as one sentence in the reader's language, naming each abandoned board; null when it does not parse. */
+export function swissAbandonedText(data: unknown, msg: (key: MessageKey, vars?: Record<string, string | number>) => string): string | null {
+  const boards = abandonedBoardsOf(data);
+  if (boards === null) return null;
+  const named = boards.map((b) => msg("schedule.error.swissAbandonedRef", { round: b.round, board: b.board })).join(", ");
+  return msg(boards.length === 1 ? "schedule.error.swissAbandonedOne" : "schedule.error.swissAbandonedMany", { boards: named });
+}
+
+/** A list of named boards, or null when it is not a non-empty list of `{fixtureId, round, board}` entries. */
+export function boardsIn(list: unknown): AbandonedBoard[] | null {
   if (!Array.isArray(list) || list.length === 0) return null;
   const out: AbandonedBoard[] = [];
   for (const b of list) {

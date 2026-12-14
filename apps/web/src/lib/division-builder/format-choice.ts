@@ -4,7 +4,7 @@
 // order, the knobs each format shows, the stages it builds and the bounds a knob is judged by cannot drift apart.
 //
 // Pure: the picker's state lives in the screen (`useFormatKnobs`), the derivations here.
-import { FORMAT_BOUNDS, type FormatBoundKey, withinFormatBounds } from "@/lib/format-bounds";
+import { FORMAT_BOUNDS, type FormatBoundKey, SUPER_GROUPS_BOUNDS } from "@/lib/format-bounds";
 import { AMERICANO_MAX_COURTS, americanoCourtsFor } from "@/lib/americano-setup-refusals";
 import { stageGraphSizeGate, type SizeRefusal } from "@/lib/format-size-gates";
 import { formatMaxEntrants, formatMaxGate, type FormatMaxGate } from "@/lib/format-max-entrants";
@@ -13,19 +13,22 @@ import type { ViewerPlan } from "@/lib/viewer-plan";
 import { cutIssue, type CutReason } from "@/lib/field-cut-gate";
 import { MIN_POOL_SIZE, poolSizeIssue } from "@/lib/pool-size-gate";
 import {
+  GROUPS_SUPER_KO_MIN_ENTRANTS,
   applyStandingsCarry,
   buildTemplateStages,
   clampKnob,
   detectTemplate,
+  superGroupsPools,
   templateHasProgression,
   type StageDraft,
   type StandingsCarry,
+  type SuperGroupsDraw,
 } from "@/lib/format-templates";
 import type { MessageKey } from "@/lib/messages";
 import { bracketResetOf } from "@/lib/grand-final";
 import { thirdPlaceFlagOf, thirdPlaceModeOf, thirdPlaceOffered, type ThirdPlaceMode } from "@/lib/third-place";
 import { estimateMinutes, estimateStages, type FormatEstimate } from "./format-estimate";
-import { collapsedPicks, formatPickerOrder, keepSizeGatedInView, openingKnobs, rankTemplates, SUGGESTED_COUNT, type PlanInput, type RankedTemplate } from "./model";
+import { collapsedPicks, pinInView, formatPickerOrder, keepSizeGatedInView, openingKnobs, rankTemplates, SUGGESTED_COUNT, type PlanInput, type RankedTemplate } from "./model";
 
 /** The format knobs as the picker holds them: what the organiser typed, unclamped (a cleared box reads 0). */
 export interface FormatKnobValues {
@@ -43,6 +46,14 @@ export interface FormatKnobValues {
   /** T15 F10 (review m-7): the americano or mexicano stage the division already has, as its settings card stores it. Re-applying the SAME mode
    *  sends its courts and rounds back; absent (the builder), or another mode picked, the plan and the template decide. */
   americano?: StoredAmericano | null;
+  /** P1 G3 (#76): the Swiss rounds still follow the field - the stored stage is automatic and no number has been typed.
+   *  Sent as `roundsAuto`; absent, `swissRounds` is the organiser's fixed count. */
+  swissRoundsAuto?: boolean;
+  /** P1 G3: Groups → Super groups → Knockout's group count, as typed in the Pools box or as the division has it (the Format
+   *  dialog). Absent, the field sizes the groups (`poolsBox`). */
+  superGroups?: number | null;
+  /** P1 G3: the super groups' draw the division already has (the Format dialog), so a Save never moves its qualifiers. */
+  storedDraw?: SuperGroupsDraw | null;
 }
 export interface StoredAmericano {
   mode: "americano" | "mexicano";
@@ -71,9 +82,9 @@ export interface FormatKnobsShown {
 export function formatKnobsShown(template: string): FormatKnobsShown {
   return {
     secondStage: template === "league_ko" || template === "groups_ko" || template === "group_stepladder" || template === "swiss_knockout",
-    pools: template === "groups_ko" || template === "group_only",
+    pools: template === "groups_ko" || template === "group_only" || template === "groups_super_ko",
     rounds: template === "swiss" || template === "swiss_playoff" || template === "swiss_knockout",
-    legs: template === "league" || template === "league_ko" || template === "groups_ko" || template === "group_only" || template === "group_stepladder",
+    legs: template === "league" || template === "league_ko" || template === "groups_ko" || template === "group_only" || template === "groups_super_ko" || template === "group_stepladder",
     carry: templateHasProgression(template),
     thirdPlace: hasStageOfKind(template, "knockout"),
     grandFinal: hasStageOfKind(template, "double_elim"),
@@ -115,6 +126,14 @@ export function thirdPlaceOffer(template: string, knobs: Pick<FormatKnobValues, 
   return { offered: smallest === null || thirdPlaceOffered(smallest), entrants: smallest };
 }
 
+/** The Pools box of a format: the figure it shows and its bounds. Groups → Super groups → Knockout opens at one group per about
+ *  four of the field and holds what is typed there; every other format shows the pool knob. */
+export function poolsBox(template: string, knobs: Pick<FormatKnobValues, "poolCount" | "superGroups">, entrants?: number): { value: number; min: number; max: number } {
+  return template === "groups_super_ko"
+    ? { value: knobs.superGroups ?? superGroupsPools(entrants), ...SUPER_GROUPS_BOUNDS }
+    : { value: knobs.poolCount, ...FORMAT_BOUNDS.pools };
+}
+
 /** What a format knob refused: the knob, the label the picker shows it under and its bounds, plus - for the pools knob that fits its
  *  bounds but not the field (W5 T12, X-BD-1) - the pool-size verdict. `poolSize` is absent on a plain out-of-bounds number. */
 export interface FormatBoundIssue {
@@ -140,19 +159,20 @@ export interface FormatBoundIssue {
  *  largest cut that works. The pools knob is judged first, and only a pool count that fits the field is a shape to cut from. */
 export function formatBoundIssue(
   template: string,
-  knobs: Pick<FormatKnobValues, "qualified" | "swissRounds" | "poolCount">,
+  knobs: Pick<FormatKnobValues, "qualified" | "swissRounds" | "poolCount" | "superGroups">,
   entrants?: number,
 ): FormatBoundIssue | null {
   const shown = formatKnobsShown(template);
-  const asked: [FormatBoundKey, number, MessageKey][] = [];
-  if (shown.pools) asked.push(["pools", knobs.poolCount, "wizard.pools"]);
-  if (shown.rounds) asked.push(["swissRounds", knobs.swissRounds, "wizard.rounds"]);
-  if (shown.secondStage) asked.push(["qualify", knobs.qualified, "wizard.qualify"]);
-  for (const [field, value, label] of asked) {
-    if (!withinFormatBounds(field, value)) return { field, label, ...FORMAT_BOUNDS[field] };
+  const box = poolsBox(template, knobs, entrants);
+  const asked: [FormatBoundKey, number, MessageKey, { min: number; max: number }][] = [];
+  if (shown.pools) asked.push(["pools", box.value, "wizard.pools", { min: box.min, max: box.max }]);
+  if (shown.rounds) asked.push(["swissRounds", knobs.swissRounds, "wizard.rounds", FORMAT_BOUNDS.swissRounds]);
+  if (shown.secondStage) asked.push(["qualify", knobs.qualified, "wizard.qualify", FORMAT_BOUNDS.qualify]);
+  for (const [field, value, label, bounds] of asked) {
+    if (!Number.isInteger(value) || value < bounds.min || value > bounds.max) return { field, label, ...bounds };
     if (field === "pools" && entrants !== undefined) {
       const issue = poolSizeIssue(entrants, value);
-      if (issue !== null) return { field, label, ...FORMAT_BOUNDS[field], poolSize: { entrants, pools: value, size: issue.size, suggested: issue.suggested } };
+      if (issue !== null) return { field, label, ...bounds, poolSize: { entrants, pools: value, size: issue.size, suggested: issue.suggested } };
     }
     if (field === "qualify" && entrants !== undefined) {
       const pools = shown.pools ? knobs.poolCount : 1;
@@ -177,9 +197,16 @@ export function formatBoundText(issue: FormatBoundIssue, msg: (key: MessageKey, 
   const p = issue.poolSize;
   if (p === undefined) return msg("wizard.err.formatBound", { field, min: issue.min, max: issue.max });
   const vars = { field, entrants: p.entrants, pools: p.pools, required: p.pools * MIN_POOL_SIZE };
-  return p.suggested !== null && p.suggested >= FORMAT_BOUNDS.pools.min
+  // A count under this box's own minimum is no suggestion.
+  return p.suggested !== null && p.suggested >= issue.min
     ? msg("wizard.err.poolSize", { ...vars, suggested: p.suggested })
     : msg("wizard.err.poolSizeNone", vars);
+}
+
+/** P1 G3: Groups → Super groups → Knockout needs three groups of about four, so below that its card cannot be picked. A floor of
+ *  the builder's own, not a draw-size refusal: the server would accept the stages. */
+export function belowFormatMinimum(template: string, entrants: number): boolean {
+  return template === "groups_super_ko" && entrants < GROUPS_SUPER_KO_MIN_ENTRANTS;
 }
 
 /** The stage drafts a format sends. A cleared knob reads as Number("") === 0, so every number knob goes through the one
@@ -195,6 +222,9 @@ export function formatStagesFor(template: string, knobs: FormatKnobValues, entra
       swissRounds: knobs.swissRounds,
       poolCount: clampKnob(knobs.poolCount, FORMAT_BOUNDS.pools.min, FORMAT_BOUNDS.pools.max),
       legs: knobs.legs,
+      entrants,
+      superGroups: knobs.superGroups == null ? undefined : clampKnob(knobs.superGroups, SUPER_GROUPS_BOUNDS.min, SUPER_GROUPS_BOUNDS.max),
+      storedDraw: knobs.storedDraw,
     }),
     knobs.standingsCarry,
   );
@@ -206,6 +236,8 @@ export function formatStagesFor(template: string, knobs: FormatKnobValues, entra
   return drafts.map((d) => {
     if (d.kind === "knockout") return { ...d, config: { ...d.config, thirdPlace: thirdPlaceFlagOf(mode) } };
     if (d.kind === "double_elim") return { ...d, config: { ...d.config, bracketReset: knobs.bracketReset } };
+    // `replaceStages` does not carry the flag across: a draft without it turns the stored placeholder into a fixed count.
+    if (d.kind === "swiss" && knobs.swissRoundsAuto) return { ...d, config: { ...d.config, roundsAuto: true } };
     // App PR B Task 10 fix round 1 (I-3; T7's C1): an americano or mexicano is drawn on the courts the plan picked (as many as its players
     // fill), never the template's fixed 2 - so 32 players on 8 picked courts draw 8 courts a round. With no plan (no courts or fewer than
     // four players counted) the template's own count stands; the settings card's Courts stepper changes it until the draw.
@@ -347,6 +379,8 @@ export interface FormatPickerView {
    *  max is past it - division-builder-format-max.test.tsx). The card is shown disabled saying so (`formatMaxGateText`), and Next and
    *  Create refuse on it, as the server's create and Start doors refuse the same field (FORMAT_TOO_MANY_ENTRANTS). */
   maxGate: (key: string) => FormatMaxGate | null;
+  /** P1 G3: the least entrants a card needs when the plan's field is under it (`belowFormatMinimum`), else null. */
+  belowMinimum: (key: string) => number | null;
 }
 
 type Msg = (key: MessageKey, vars?: Record<string, string | number>) => string;
@@ -377,12 +411,16 @@ export function formatPickerView(input: {
   entrantCap?: EntrantCap;
   /** B3 fix round: the division plays online chess, so the card's maximum is held to the online maximum. Absent: it does not. */
   onlineChess?: boolean;
+  /** P1 g2 #172: the sport opens on teams, or the division takes teams - League is then always among the first five. */
+  teamSport?: boolean;
 }): FormatPickerView {
   const ranked = rankTemplates(input.offer, input.plan, openingKnobs(input.plan.entrants));
   const sizeGates = new Map(input.offer.map((key) => [key, stageGraphSizeGate(buildTemplateStages(key, openingKnobs(input.plan.entrants)), input.plan.entrants)]));
   const gated = new Set(input.offer.filter((key) => sizeGates.get(key) !== null));
-  const pickerOrder = keepSizeGatedInView(formatPickerOrder(ranked.map((r) => r.key)), gated);
-  const shownKeys = collapsedPicks(pickerOrder, input.template, gated);
+  const sized = keepSizeGatedInView(formatPickerOrder(ranked.map((r) => r.key)), gated);
+  const pickerOrder = input.teamSport === true ? pinInView(sized, "league", gated) : sized;
+  // A team sport's League is kept too: a pick from Show more takes another card's slot.
+  const shownKeys = collapsedPicks(pickerOrder, input.template, input.teamSport === true ? new Set([...gated, "league"]) : gated);
   // Owner pick 5 "A": a card the division cannot play (`pairGated`) is never folded away - it stays on show, last (C9 R2: Americano and Mexicano
   // after every other card), so the organiser reads why it is disabled without opening Show more.
   const folded = (key: string) => !input.showAll && !shownKeys.includes(key) && input.pairGated?.has(key) !== true;
@@ -416,6 +454,7 @@ export function formatPickerView(input: {
     // The picked card at its knobs as they stand, every other at its opening knobs (as `sizeGate` reads them).
     maxGate: (key) =>
       formatMaxGate(key === input.template ? input.stages : buildTemplateStages(key, openingKnobs(input.plan.entrants)), input.plan.entrants),
+    belowMinimum: (key) => (belowFormatMinimum(key, input.plan.entrants) ? GROUPS_SUPER_KO_MIN_ENTRANTS : null),
   };
 }
 
@@ -483,30 +522,41 @@ export function currentStandingsCarryFromStages(stages: { progression: StageDraf
 }
 
 /** The picker's opening state for a division that already has stages: the format they are (`detectTemplate`; null for a
- *  custom graph or none) and its knobs as stored. `swissRounds` is null where no Swiss stage stores rounds, so the box
- *  follows the field's default until typed in. */
+ *  custom graph or none) and its knobs as stored. `swissRounds` is null where no Swiss stage stores rounds, and where its
+ *  count is automatic (`swissRoundsAuto`; the stored number is then a placeholder), so the box follows the field's default
+ *  until typed in. */
 export function formatChoiceFromStages(stages: SavedStage[]): {
   template: string | null;
   qualified: number;
   poolCount: number;
   swissRounds: number | null;
+  swissRoundsAuto: boolean;
   legs: number;
   standingsCarry: StandingsCarry;
   thirdPlace: ThirdPlaceMode;
   bracketReset: boolean;
   americano: StoredAmericano | null;
+  superGroupsDraw: SuperGroupsDraw | null;
 } {
   const configOf = (kinds: readonly string[]) => stages.find((st) => kinds.includes(st.kind))?.config ?? null;
-  const rounds = (configOf(["swiss"]) as { rounds?: unknown } | null)?.rounds;
+  const swiss = configOf(["swiss"]) as { rounds?: unknown; roundsAuto?: unknown } | null;
+  const rounds = swiss?.rounds;
+  const swissRoundsAuto = swiss?.roundsAuto === true;
   const legs = (configOf(["league", "group"]) as { legs?: unknown } | null)?.legs;
   const pools = (configOf(["group"]) as { pools?: { count?: unknown } } | null)?.pools?.count;
   const doubleElim = stages.find((st) => st.kind === "double_elim");
   const session = configOf(["americano"]) as { mode?: unknown; courtCount?: unknown; rounds?: unknown } | null;
+  const template = stages.length === 0 ? null : detectTemplate(stages.map((st) => ({ ...st, config: st.config ?? null })));
+  const poolCount = typeof pools === "number" ? pools : 2;
+  // The shape check behind `groups_super_ko` has read the second stage's progression.
+  const fed = template === "groups_super_ko" ? stages[1]!.progression! : null;
   return {
-    template: stages.length === 0 ? null : detectTemplate(stages.map((st) => ({ ...st, config: st.config ?? null }))),
+    template,
     qualified: currentQualifiedFromStages(stages),
-    poolCount: typeof pools === "number" ? pools : 2,
-    swissRounds: typeof rounds === "number" ? rounds : null,
+    poolCount,
+    superGroupsDraw: fed === null ? null : { groups: poolCount, placement: fed.placement, map: fed.map },
+    swissRounds: typeof rounds === "number" && !swissRoundsAuto ? rounds : null,
+    swissRoundsAuto,
     legs: typeof legs === "number" ? legs : 1,
     standingsCarry: currentStandingsCarryFromStages(stages),
     // One choice for the format: Play-off when any knockout stage stores it.

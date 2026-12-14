@@ -32,6 +32,7 @@ import { ONLINE_PACKAGE_CODES } from "@/lib/online-chess-package";
 import { quoteOf } from "@/lib/__tests__/_receipt-quote";
 import { openNoticeText } from "../../desk/open-round-control";
 import { arbiterRound, board, done, held, iso, live, NOW, openWindow, overRound, playingRound, round, withState } from "./_online-fixtures";
+import type { ArbiterBoard } from "@/lib/arbiter-view";
 
 type Call = { url: string; json?: unknown; resolve: (v: unknown) => void; reject: (e: unknown) => void };
 const net = vi.hoisted(() => ({ calls: [] as Call[] }));
@@ -344,9 +345,8 @@ describe("RoundFocus: Pair next round (MD-R15)", () => {
     expect(textIn(h, "md-round-pair")).toContain(t("matchDay.round.pairHint", { round: 4 }));
   });
 
-  it("is not offered while a board still plays, when the stage pairs no round, or a round further on, and not to frozen, viewer or club-not-offered readers", () => {
+  it("is not offered when the stage pairs no round, or a round further on, and not to frozen, viewer or club-not-offered readers", () => {
     const refused: [string, string][] = [
-      ["a board still plays", html(playingRound("stage-1:3", { pair_next_round: 4 }))],
       ["no round left to pair", html(over({ pair_next_round: null }))],
       ["a round further on is next (round 4 is already paired)", html(over({ pair_next_round: 5 }))],
       ["frozen", html(over(), { reader: FROZEN })],
@@ -354,13 +354,24 @@ describe("RoundFocus: Pair next round (MD-R15)", () => {
       ["not offered", html(over(), { reader: NOT_OFFERED })],
     ];
     for (const [why, h] of refused) expect(count(h, "md-round-pair-next"), why).toBe(0);
-    expect(refused.length, "anti-vacuity").toBe(6);
+    expect(refused.length, "anti-vacuity").toBe(5);
   });
 
-  it("a board owed its invite again keeps the round open: not over, no Pair next", () => {
+  it("#208: while boards still play the press stands disabled with how many are left, and opens when the last one is over", () => {
+    const h = html(playingRound("stage-1:3", { pair_next_round: 4, pair_next_unfinished: 2 }));
+    expect(tagOf(h, "md-round-pair-next")).toContain('aria-disabled="true"');
+    expect(textIn(h, "stage-pair-hint")).toBe(pl("stageCard.gamesToFinish", 2));
+    expect(textIn(h, "md-round-pair"), "not the 'every board is over' hint").not.toContain(t("matchDay.round.pairHint", { round: 4 }));
+    const open = html(over());
+    expect(tagOf(open, "md-round-pair-next")).not.toContain('aria-disabled="true"');
+    expect(count(open, "stage-pair-hint")).toBe(0);
+  });
+
+  it("a board owed its invite again keeps the round open: 1 still to finish, and the reinvite is what is offered", () => {
     const owedView = VIEW({ state: "open", press: "reinvite", pairings: [P(1, { fixtureId: "o-1", owedSeats: 2 })] });
-    const r = round("stage-1:3", "playing", arbiterRound([done("1-0", { fixtureId: "o-1" }), done("0-1")]), { pair_next_round: 4, view: owedView });
-    expect(count(html(r), "md-round-pair-next")).toBe(0);
+    const r = round("stage-1:3", "playing", arbiterRound([done("1-0", { fixtureId: "o-1" }), done("0-1")]), { pair_next_round: 4, pair_next_unfinished: 1, view: owedView });
+    expect(tagOf(html(r), "md-round-pair-next")).toContain('aria-disabled="true"');
+    expect(textIn(html(r), "stage-pair-hint")).toBe(pl("stageCard.gamesToFinish", 1));
     expect(count(html(r), "arbiter-column-reinvite"), "it is the reinvite that is offered").toBe(1);
   });
 });
@@ -586,6 +597,43 @@ describe("RoundFocus: Pair next round - the stage rail's own route, one request,
     net.calls[1]!.reject(new Error("network"));
     await flush();
     expect(underEnglish(ui.tree().find((e) => typeof propsOf(e).onPair === "function")!)).toContain(esc(en["matchDay.round.pairFailed"]!));
+  });
+
+  it("#275: a refusal for games still to finish says so and links each board to its match page", async () => {
+    const r = overRound("stage-1:3", { pair_next_round: 4 });
+    const [b1, b2] = r.round!.boards as [ArbiterBoard, ArbiterBoard];
+    const ui = renderIsland(RoundFocus, props(r));
+    pairProps(ui)!.onPair(4);
+    net.calls[0]!.reject(
+      new ApiV1Error("current swiss round has undecided fixtures", 422, "STAGE_NOT_READY", {
+        reason: "swiss_round_unfinished",
+        boards: [b1, b2].map((b, i) => ({ fixtureId: b.fixtureId, round: 3, board: i + 1 })),
+      }),
+    );
+    await flush();
+    const h = underEnglish(ui.tree().find((e) => typeof propsOf(e).onPair === "function")!);
+    expect(h).toContain(esc(en["schedule.error.swissUnfinished"]!));
+    expect(h, "never the server's English").not.toContain("undecided fixtures");
+    for (const [i, b] of [b1, b2].entries()) {
+      expect(h).toContain(`href="/o/club/c/autumn/d/online-rapid/f/${b.fixtureNo}"`);
+      expect(h).toContain(esc(t("schedule.error.heldMatchRef", { round: 3, board: i + 1 })));
+    }
+  });
+
+  it("an abandoned board's refusal names it in the reader's words, not 'could not be paired'", async () => {
+    const ui = renderIsland(RoundFocus, props(overRound("stage-1:3", { pair_next_round: 4 })));
+    pairProps(ui)!.onPair(4);
+    net.calls[0]!.reject(
+      new ApiV1Error("current swiss round has undecided fixtures - settle the abandoned board first", 422, "STAGE_NOT_READY", {
+        reason: "swiss_abandoned_boards",
+        abandoned: [{ fixtureId: "fx-ab", round: 3, board: 2 }],
+      }),
+    );
+    await flush();
+    const h = underEnglish(ui.tree().find((e) => typeof propsOf(e).onPair === "function")!);
+    expect(h).toContain(esc(t("schedule.error.swissAbandonedOne", { boards: t("schedule.error.swissAbandonedRef", { round: 3, board: 2 }) })));
+    expect(h).not.toContain(esc(en["matchDay.round.pairFailed"]!));
+    expect(h, "never the server's English").not.toContain("undecided fixtures");
   });
 });
 

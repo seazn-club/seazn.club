@@ -3,7 +3,7 @@ title: When is there a third-place match, and who shares third without one?
 seoTitle: Third-place match: when is there one, and who shares third?
 description: A knockout only separates its two beaten semi-finalists if they play each other. Without a third-place match, they share third.
 date: 2026-11-23
-updated: 2026-12-10
+updated: 2026-12-14
 author: Seazn
 topic: knockout
 sports: all
@@ -31,4 +31,4 @@ With 3 players, one gets a round-1 bye straight into the final, leaving only **o
 
 ## Where you set it
 
-Check the **Third place** toggle on your knockout stage (**Shared** or **Play-off match**). If withdrawals drop the draw below {{fact:third-place-match.smallestPlayoffField}} before starting, Seazn warns *"{{fact:third-place-match.tooFewMessage}}"* with a **Use Shared** shortcut before allowing start — identical across all **{{fact:third-place-match.sportCount}} sports**.
+Open **Match rules** on your knockout stage card and choose **Third place**: **Shared** or **Play-off match**. It is saved as soon as you pick. If withdrawals drop the draw below {{fact:third-place-match.smallestPlayoffField}} before starting, Seazn warns *"{{fact:third-place-match.tooFewMessage}}"* with a **Use Shared** shortcut before allowing start — identical across all **{{fact:third-place-match.sportCount}} sports**.

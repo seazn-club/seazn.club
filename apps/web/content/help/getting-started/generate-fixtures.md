@@ -10,27 +10,27 @@ Fixtures are the matches your format calls for. You make them from the division'
 ## Generate
 
 1. Open the division and choose **Fixtures**.
-2. On the stage card, press **Generate fixtures**. On a phone it is under **Stage tools**. Before you do, the card reads **Pending** and "No fixtures yet — generate them when entrants are registered." A knockout also says "Needs at least 4 entrants".
+2. On the stage card, press **Generate fixtures**. A Swiss stage reads **Draw round 1** instead: one press makes its matches and pairs the first round. On a phone this first button is on the card itself; the stage's other controls are under **Stage tools**. Before you press it, the card reads **Pending** and "No fixtures yet — generate them when entrants are registered." A knockout also says "Needs at least 4 entrants".
 
 ![The Fixtures tab of a league division just after Generate fixtures: the notice that 6 fixtures were generated, the stage card marked Active, and Round 1 to Round 3 with two matches each, every one showing No time yet and a Set time button.](/help/getting-started/league-fixtures-generated.webp "A four-entrant league just after Generate fixtures")
 
-The stage turns **Active**. A notice says how many fixtures it made, and the matches are listed round by round. The matches show **No time yet** with a **Set time** button, and the tab counts them as **to schedule**.
+The stage turns **Active**. A notice says how many matches are ready, and the matches are listed round by round. The matches show **No time yet** with a **Set time** button, and the tab counts them as **to schedule**. On a chess division each match also shows its board number, such as **Board 1**. **Start tournament** appears at the top of the division once there are matches.
 
 > **Example**
-> A league of four players makes **Generated 6 fixture(s) (0 already existed).** It is three rounds of two matches, so every pair plays once. A knockout of four makes two semi-finals and a final.
+> For a league of four players the notice reads **6 matches are ready.** It is three rounds of two matches, so every pair plays once. A knockout of four makes two semi-finals and a final.
 
-On a league the button then goes away, so you do not press it a second time. A Swiss works round by round: **Generate fixtures** lays out the rounds with empty places (**TBD** against **TBD**, marked **Awaiting draw**), and **Pair next round** seats the players of the next round.
+On a league the button then goes away, so you do not press it a second time. A Swiss works round by round: **Draw round 1** pairs the first round and leaves the later rounds with empty places (**TBD** against **TBD**, marked **Awaiting draw**), and **Pair next round** seats the players of the next round once every match of the current one has a result.
 
 ## When the roster changes before you start
 
-Add someone after you generated, and the stage card tells you, with the control your format needs. The League, Knockout and Swiss rows were seen on a division of four to six players before **Start tournament**. The Double elimination row follows the product's own tests, which add and withdraw players on a drawn double elimination of four, five and six and then press **Start tournament** and **Update draw**.
+Add someone after you generated, and the stage card tells you, with the control your format needs. The League and Knockout rows were seen on a division of four to six players before **Start tournament**. The Double elimination row follows the product's own tests, which add and withdraw players on a drawn double elimination of four, five and six and then press **Start tournament** and **Update draw**.
 
 | Format | The card says | You press |
 |---|---|---|
 | League | **Fixtures don't match the roster**, then "Active, but not on a fixture yet:" and the name | **Rebuild fixtures** |
 | Knockout | The same notice, and **Update draw** appears beside **Complete stage** | **Update draw** |
 | Double elimination | The same notice, with **Update draw** | **Update draw** |
-| Swiss | **Waiting for the next round**, then "Not paired this round:" and the names of the players not yet seated | **Pair next round** |
+| Swiss | **Waiting for the next round**, then "Not paired this round:" and the names of the players not yet seated | **Pair next round**, or **Unpair last round** then **Draw round 1** to put them in round 1 |
 
 **League.** **Rebuild fixtures** asks "Rebuild this stage's fixtures?" and says how many fixtures it deletes. It also says "Times and courts stay with each match's place in the draw." and "This can't be undone." If the fixtures carry officials, team sheets or linked scoring devices, the box lists them and says you will set them up again. Press **Rebuild** to go ahead, or **Cancel**.
 
@@ -47,7 +47,7 @@ Add someone after you generated, and the stage card tells you, with the control 
 > **Example**
 > You generated a double elimination of five, which has three byes in round 1 of the winners' bracket and a losers' bracket match that nobody can play. You add a sixth player. **Update draw** says "1 new entrant placed in a bye." and the sixth plays seed 3, whose bye they took.
 
-**Swiss.** Before round 1 is paired, the card lists every entrant after "Not paired this round:", so a newcomer is one more name in that list and **Pair next round** seats them with everyone else. Once round 1 is paired, a late player waits, and only then does the list name the latecomer alone. The card also says "Swiss pairs one round at a time. Use Pair next round to seat them." **Pair next round** refuses while the current round has undecided matches, so you seat the newcomer once round 1 has its results.
+**Swiss.** **Draw round 1** pairs the first round at once, so a player you add after it is not in round 1. The card names them after "Not paired this round:". While no match in round 1 has a result it says "Swiss pairs one round at a time. To put them in round 1, use Unpair last round, then Draw round 1." Otherwise **Pair next round** seats them in the next round: it stays greyed, saying how many games are still to finish, while the current round has matches without a result.
 
 Once a match in the stage has a result, **Rebuild fixtures** refuses and says "Can't rebuild — this stage already has recorded results. Complete it as it stands, or use Generate to add missing entrants instead." On a league that has started, a player you add gets catch-up matches at once, with no **Rebuild fixtures** button to press. A player who arrives on their own waits on the Fixtures tab, and while no match in the stage has started you can choose **Rebuild fixtures** there instead of catch-up matches. [A division's life](/help/divisions/lifecycle) shows who can still join each format.
 

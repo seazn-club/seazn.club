@@ -37,6 +37,7 @@ vi.mock("@/lib/resolve-locale", () => ({ resolveLocale: vi.fn(async () => state.
 vi.mock("@/server/usecases/divisions", () => ({
   getDivision: vi.fn(async () => ({
     id: "div-1",
+    created_at: "2026-12-14T09:30:15.000Z",
     name: "Division One",
     status: "setup",
     sport_key: state.sport_key,
@@ -96,7 +97,7 @@ vi.mock("@/server/external-play/camera-policy", async (importOriginal) => {
   return { ...actual, competitionCameraPolicy: vi.fn(async () => "off") };
 });
 
-import DivisionPage from "../page";
+import DivisionPage from "./_division-page";
 
 const PAGE = {
   auth: { orgId: "org-1", userId: "user-1", role: "owner" },

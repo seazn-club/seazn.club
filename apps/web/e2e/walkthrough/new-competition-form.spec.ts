@@ -668,6 +668,27 @@ async function segmentSlack(labels: Locator) {
   );
 }
 
+test.describe("New competition form: the five-year date limit", () => {
+  test("a date past five years leaves Create off and says the last day", async ({ page }) => {
+    test.setTimeout(budget(2, 8));
+    const org = await activeOrg(page);
+    const form = await openBlankForm(page, org.slug);
+    const ends = form.getByLabel(new RegExp(`^${uiEn["comp.wizard.endsOn"]}`));
+    const create = form.getByRole("button", { name: uiEn["comp.wizard.create"]!, exact: true });
+    const year = new Date().getUTCFullYear();
+    await form.getByPlaceholder(uiEn["comp.wizard.name.placeholder"]!).fill(`Far ${TAG}`);
+    await ends.fill(`${year + 6}-01-01`);
+    await expect(create).toBeDisabled();
+    // The sentence is the dictionary's, its {date} the form's own last day: five years on.
+    await expect(ends).toHaveAttribute("max", new RegExp(`^${year + 5}-`));
+    await expect(form.getByTestId("create-blocker")).toContainText(uiEn["comp.validation.dateTooFar"]!.split("{date}")[0]!);
+    await expect(form.getByTestId("create-blocker")).toContainText(String(year + 5));
+    // A date inside the limit turns Create back on.
+    await ends.fill(`${year + 1}-01-01`);
+    await expect(create).toBeEnabled();
+  });
+});
+
 test.describe("New competition form: the visibility segments", () => {
   test("no word of a segment label is broken across lines, in any language, at any width", async ({ page }) => {
     // One navigation pair per language (the form page, then Start blank), then a resize and a few reads per width.

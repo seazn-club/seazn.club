@@ -82,3 +82,39 @@ test("pick a template, land on the competition page with its structure, see entr
   // is the one on screen at this spec's default desktop viewport.
   await expect(page.getByText(/entrants?/i).last()).toBeVisible();
 });
+
+test("a date past five years leaves Use this template off and says why", async ({ page, request }) => {
+  const { data: orgs } = await apiJson<OrgInfo[]>(request, "/api/orgs");
+  const orgSlug = orgs?.[0]?.slug;
+  if (!orgSlug) throw new Error("no org for the authenticated session — auth.setup.ts must run first");
+
+  await page.goto(`/o/${orgSlug}/c/new`);
+  await page.getByTestId("template-card-box-league").click();
+  const sheet = page.getByRole("dialog");
+  const ends = sheet.getByLabel("Ends on", { exact: false });
+  const year = new Date().getUTCFullYear();
+  await ends.fill(`${year + 6}-01-01`);
+  await expect(ends).toHaveAttribute("max", new RegExp(`^${year + 5}-`));
+  await expect(sheet.getByTestId("template-date-too-far")).toContainText(String(year + 5));
+  await expect(sheet.getByTestId("template-detail-submit")).toBeDisabled();
+});
+
+test("a card names its sport, and picking a start date fills the end date", async ({ page, request }) => {
+  const { data: orgs } = await apiJson<OrgInfo[]>(request, "/api/orgs");
+  const orgSlug = orgs?.[0]?.slug;
+  if (!orgSlug) throw new Error("no org for the authenticated session — auth.setup.ts must run first");
+
+  await page.goto(`/o/${orgSlug}/c/new`);
+  await expect(page.getByTestId("template-card-box-league").getByTestId("template-card-sport")).toHaveText("Badminton");
+  await page.getByTestId("template-card-box-league").click();
+  const sheet = page.getByRole("dialog");
+  await expect(sheet.getByTestId("template-detail-sport")).toHaveText("Badminton");
+  const starts = sheet.getByLabel("Starts on", { exact: false });
+  const ends = sheet.getByLabel("Ends on", { exact: false });
+  await expect(ends).toHaveValue("");
+  await starts.fill("2030-06-10");
+  await expect(ends).toHaveValue("2030-06-10");
+  // Start moves past End: End goes with it.
+  await starts.fill("2030-06-12");
+  await expect(ends).toHaveValue("2030-06-12");
+});

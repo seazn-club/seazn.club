@@ -24,7 +24,16 @@ import {
   detectTemplate,
   templateHasProgression,
   templatesForSport,
+  type StageDraft,
 } from "../format-templates";
+import { belowFormatMinimum, formatStagesFor } from "../division-builder/format-choice";
+import { stageGraphCutIssue } from "../field-cut-gate";
+import { formatMaxGate } from "../format-max-entrants";
+import { stageGraphSizeGate } from "../format-size-gates";
+import superGroups from "@/server/templates/catalog/super-groups.json";
+import t20Super8 from "@/server/templates/catalog/t20-super8.json";
+import { getTemplate } from "@/server/templates/catalog";
+import { resolveTemplate } from "@/server/templates/resolve";
 import { builtinModules } from "@seazn/engine/sports";
 import { effectiveEntrantModel } from "@seazn/engine/sport";
 import { FORMAT_FAMILIES } from "@/config/format-gallery";
@@ -327,8 +336,8 @@ describe("format-templates emit progression, not qualification", () => {
 // onward produced zero qualifiers. Replaced with the engine's own
 // topNPerGroup (+ a bestNth remainder) take. Placement is `rank_order`, NOT
 // `snake` (owner ruling 13, found by review before it shipped): `snake` is
-// chosen by the TARGET stage's kind, not the source's — t20-super8's `snake`
-// is legitimate because its target is a GROUP stage, where reversing
+// chosen by the TARGET stage's kind, not the source's — a `snake`
+// is legitimate only for a GROUP target, where reversing
 // alternate wave-major pots distributes strength across pools, but a
 // KNOCKOUT target must not reverse. generateSingleElim's seedPositions fold
 // (scheduling/bracket.ts:52-63, used at :156-163) pairs seed i against seed
@@ -906,5 +915,81 @@ describe("templatesForSport: the format templates offered per sport (chess indiv
     expect(keysOf(templatesForSport(CHESS, kindsFor(CHESS)))).toEqual(first);
     expect(keysOf(STAGE_TEMPLATES)).toEqual(ALL_KEYS);
     expect(ALL_KEYS).toEqual(expect.arrayContaining(REFUSED_FOR_CHESS));
+  });
+});
+
+// P1 G3 (design "Groups → Super groups → Knockout"): the shape of server/templates/catalog/super-groups.json as a builder
+// format. Every expected number and rule is read off that catalog file, never off the template.
+describe("groups_super_ko: Groups → Super groups → Knockout", () => {
+  const CATALOG = superGroups.divisions[0]!;
+  const [groups, supers, knockout] = CATALOG.stages;
+  const KNOBS = { qualified: 4, swissRounds: 3, poolCount: 2, legs: 1, standingsCarry: "none" as const, thirdPlace: "shared" as const, bracketReset: true };
+  /** A catalog division at a field of `n`, as the stage rows it creates read back. */
+  const stored = (division: typeof CATALOG | (typeof t20Super8.divisions)[number], n: number) =>
+    division.stages.map((s) => {
+      const pools = "poolSize" in s && s.poolSize !== undefined ? n / s.poolSize : "groups" in s ? s.groups : undefined;
+      return {
+        kind: s.kind,
+        config: pools === undefined ? {} : { pools: { count: pools } },
+        progression: ("progression" in s ? s.progression : null) as StageDraft["progression"],
+      };
+    });
+
+  it("builds three stages for 12, 16, 24 and 32 and stays under each format's caps", () => {
+    let checked = 0;
+    for (const n of CATALOG.entrantCountOptions) {
+      const stages = formatStagesFor("groups_super_ko", KNOBS, n);
+      expect(stages.map((s) => s.kind), `${n}`).toEqual(CATALOG.stages.map((s) => s.kind));
+      expect(stages.map((s) => s.name), `${n}`).toEqual(["Group stage", "Super groups", "Knockout"]);
+      expect(stages[0]!.config.pools, `${n}`).toEqual({ count: n / groups!.poolSize! });
+      expect(stages[1]!.config.pools, `${n}`).toEqual({ count: supers!.groups });
+      expect(stages[0]!.progression, `${n}`).toBeNull();
+      // The draw is the field's own, as the catalog's card draws it at that size.
+      const made = resolveTemplate(getTemplate("super-groups")!, { sportKey: "badminton", variantKey: "bwf", entrantKind: "individual", entrantCount: n });
+      expect(made.ok, `${n}`).toBe(true);
+      expect(stages[1]!.progression, `${n}`).toEqual(made.ok ? made.template.divisions[0]!.stages[1]!.progression : null);
+      expect(stages[2]!.progression, `${n}`).toEqual(knockout!.progression);
+      expect(formatMaxGate(stages, n), `${n}: the first draw fits one Start`).toBeNull();
+      expect(stageGraphSizeGate(stages, n), `${n}: size gate`).toBeNull();
+      expect(stageGraphCutIssue(stages, n), `${n}: every cut can be filled`).toBeNull();
+      checked++;
+    }
+    expect(checked).toBe(4);
+  });
+
+  it("an odd field takes groups of about four, never fewer than three groups", () => {
+    const pools = (n: number) => (formatStagesFor("groups_super_ko", KNOBS, n)[0]!.config.pools as { count: number }).count;
+    expect([12, 13, 14, 18, 22].map(pools)).toEqual([3, 3, 4, 5, 6]);
+  });
+
+  it("11 entrants: not offered; 12: offered", () => {
+    expect(belowFormatMinimum("groups_super_ko", 11)).toBe(true);
+    expect(belowFormatMinimum("groups_super_ko", 12)).toBe(false);
+    expect(belowFormatMinimum("groups_ko", 2), "only this format has the floor").toBe(false);
+  });
+
+  it("detectTemplate round-trips it, and the catalog's super-groups and t20-super8 divisions", () => {
+    expect(detectTemplate(formatStagesFor("groups_super_ko", KNOBS, 16))).toBe("groups_super_ko");
+    let checked = 0;
+    for (const n of CATALOG.entrantCountOptions) {
+      expect(detectTemplate(stored(CATALOG, n)), `super-groups at ${n}`).toBe("groups_super_ko");
+      checked++;
+    }
+    expect(detectTemplate(stored(t20Super8.divisions[0]!, t20Super8.divisions[0]!.entrantCount))).toBe("groups_super_ko");
+    expect(checked).toBe(4);
+  });
+
+  it("a two-stage shape is not detected as it, and nor is a three-stage one that cuts differently", () => {
+    const [a, b, c] = formatStagesFor("groups_super_ko", KNOBS, 16);
+    expect(detectTemplate([a!, b!])).toBeNull();
+    expect(detectTemplate([a!, c!])).toBe("groups_ko");
+    const topOne = { ...c!, progression: { ...c!.progression!, sources: [{ stage: "previous" as const, take: [{ kind: "topNPerGroup" as const, n: 1 }] }] } };
+    expect(detectTemplate([a!, b!, topOne])).toBeNull();
+  });
+
+  it("the Format dialog keeps the group count the division already has, whoever has signed up so far", () => {
+    const kept = formatStagesFor("groups_super_ko", { ...KNOBS, superGroups: 6 }, 10, 2, "so_far");
+    expect(kept[0]!.config.pools).toEqual({ count: 6 });
+    expect(kept[1]!.config.pools, "the super groups are always two").toEqual({ count: supers!.groups });
   });
 });

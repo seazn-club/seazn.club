@@ -10,8 +10,10 @@ import {
   fixturePath,
   scoreFixture,
   seedVenueWithCourts,
+  stageCardOf,
   withDb,
 } from "./helpers";
+import { dismissCookieBanner } from "./scorepad-a11y-kit";
 import { closeOpenContexts } from "./spectator-public-helpers";
 import { openFormatDialog } from "./helpers/rules-strip";
 import { spectator } from "./spectator-w2-kit";
@@ -232,7 +234,8 @@ test.describe("X-RB-1 pre-Start reshape keeps pinned boards", () => {
 
     await page.goto(await divisionPath(request, divisionId, "?tab=fixtures"));
     const pairNext = page.getByTestId("stage-generate");
-    await expect(pairNext).toHaveText(/pair next round/i, { timeout: 20_000 });
+    // P1 G3 (#75): round 1 is the one waiting, so the button says it draws it.
+    await expect(pairNext).toHaveText(/draw round 1/i, { timeout: 20_000 });
     await pairNext.click();
     await expect
       .poll(async () => round2(await stageFixtures(request, divisionId, stageId)).map((f) => `${f.seq_in_round}:${f.ext_key}`), {
@@ -337,7 +340,7 @@ test.describe("X-SW-21 no Add match on a Swiss stage", () => {
 // The Settings tab's Rounds box names the same guidance before the organiser presses anything. Generic sport: the bounds
 // are arithmetic on the field, which no sport field reaches (swiss-rounds-cap.test.ts sweeps every sport on the server).
 test.describe("X-SW-16 rounds above the hard max are refused at Start", () => {
-  test("4 entrants × 5 rounds: Start is refused with the field's guidance, the division stays in setup, and the Format dialog names the guidance", async ({
+  test("4 entrants × 5 rounds: Draw round 1 and Start are refused with the field's guidance, the division stays in setup, and the Format dialog names the guidance", async ({
     page,
     request,
   }) => {
@@ -377,10 +380,12 @@ test.describe("X-SW-16 rounds above the hard max are refused at Start", () => {
       "For 4 entrants: 2 rounds recommended, at most 3.",
     );
 
-    // The console's Start, then its confirmation: refused, said in English copy from the dictionary, not the wire's.
-    await page.goto(await divisionPath(request, divisionId));
-    await page.getByRole("button", { name: "Start tournament" }).click();
-    await page.getByTestId("start-confirm-confirm").click();
+    // P1 G3 (#169): with no match the console offers no Start, so the stage's own "Draw round 1" is the press: refused, said in
+    // English copy from the dictionary, not the wire's.
+    await page.goto(await divisionPath(request, divisionId, "?tab=fixtures"));
+    await dismissCookieBanner(page);
+    await expect(page.getByTestId("launch-start-division"), "no match yet: no Start").toHaveCount(0);
+    await stageCardOf(page, stageId).getByTestId("stage-generate").click();
     await expect(page.getByText(`${uiEn["swiss.refusal.SWISS_ROUNDS_ABOVE_MAX"]} ${guidance}`)).toBeVisible({ timeout: 20_000 });
 
     // Nothing was written: the division is still in setup and the stage holds no fixture.
@@ -604,6 +609,8 @@ test.describe("X-SW-28 Undo clears a paired round", () => {
       await expect(row).toContainText(nameOf.get(b.away_entrant_id!)!);
     }
     await expect(page.getByTestId("run-sheet-bye")).toHaveCount(1);
+    // P1 G3 #78: a Swiss bye says there is no match this round, never that anyone won.
+    await expect(page.getByTestId("run-sheet-bye")).toContainText(uiEn["schedule.outcome.byeRound"]!);
 
     // Undo, on the History panel.
     await page.goto(await divisionPath(request, divisionId, "/schedule?tab=history"));
@@ -1214,9 +1221,16 @@ test.describe("X-SW-17 edit rounds, then add a round after play", () => {
       await expect(dialog.getByTestId("stage-rounds-more"), "5 is the hard max for 6").toBeDisabled();
       await dialog.getByTestId("stage-rounds-fewer").click();
       await dialog.getByTestId("stage-rounds-fewer").click();
-      await expect(dialog.getByTestId("stage-rounds-value")).toHaveText("3");
+      await expect(dialog.getByTestId("stage-rounds-value")).toHaveValue("3");
       await expect(dialog.getByTestId("stage-rounds-removed")).toHaveText(fill("stage.rounds.preview.removeMany.other", { from: 4, to: 5, count: 6 }));
       expect(await roundsIn(), "nothing written before Save").toEqual([1, 2, 3, 4, 5]);
+      // P1 G3 (#76): the count is a box too. Empty is not 0: Save waits and the range is named; then the typed 3 is what saves.
+      const box = dialog.getByTestId("stage-rounds-value");
+      await box.fill("");
+      await expect(dialog.getByTestId("stage-rounds-save")).toBeDisabled();
+      await expect(dialog.getByTestId("stage-rounds-range")).toHaveText(fill("stage.rounds.dialog.range", { min: 1, max: 5 }));
+      await box.fill("3");
+      await expect(dialog.getByTestId("stage-rounds-range")).toHaveCount(0);
       const saved = page.waitForResponse((res) => res.url().endsWith(`/api/v1/stages/${r.stageId}`) && res.request().method() === "PATCH");
       await dialog.getByTestId("stage-rounds-save").click();
       expect((await saved).status(), "Save writes once").toBe(200);
@@ -1838,5 +1852,29 @@ test.describe("X-SW-18 requested half/zero byes have no path and refuse with gui
         winner: board!.away_entrant_id,
       });
     }
+  });
+});
+
+// #208 (P1 group 3): "Pair next round" waits for the round - greyed with how many games are left, live after the last result.
+test.describe("#208 Pair next waits for the round", () => {
+  test("disabled with the reason while a game is left, enabled after the last result", async ({ page, request }) => {
+    test.setTimeout(180_000);
+    const sport = LATE_SPORTS.find((s) => s.key === "boardgame")!;
+    const r = await startedSwiss(request, sport, 4, 2, "Wait");
+    const boards = await r.boards(1);
+    expect(boards.length, "premise: round 1 has two boards").toBe(2);
+    await sport.win(request, boards[0]!, boards[0]!.home_entrant_id!);
+
+    await page.goto(await divisionPath(request, r.divisionId, "?tab=fixtures"));
+    const pairNext = page.getByTestId("stage-generate");
+    await expect(pairNext).toHaveText(uiEn["schedule.pairNext"]!, { timeout: 20_000 });
+    await expect(pairNext).toHaveAttribute("aria-disabled", "true");
+    await expect(page.getByTestId("stage-pair-hint")).toHaveText(fill("stageCard.gamesToFinish.one", { count: 1 }));
+
+    await sport.win(request, boards[1]!, boards[1]!.home_entrant_id!);
+    await page.reload({ waitUntil: "load" });
+    await expect(pairNext).toHaveText(uiEn["schedule.pairNext"]!, { timeout: 20_000 });
+    await expect(pairNext, "the last result is in").not.toHaveAttribute("aria-disabled", "true");
+    await expect(page.getByTestId("stage-pair-hint")).toHaveCount(0);
   });
 });

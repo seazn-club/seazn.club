@@ -59,7 +59,7 @@ const stateOf = (html: string): string | null => /data-stage-points-state="([a-z
 const text = (html: string): string => html.replace(/<[^>]*>/g, " ").replace(/&#x27;/g, "'").replace(/\s+/g, " ");
 
 describe("the points section is on a TABLE stage's card and on no other", () => {
-  it("sweep: every sport, on every table kind and every bracket kind - present iff the engine says the kind has a table", () => {
+  it("sweep: every sport, on every table kind and every bracket kind - present iff the kind has a table paying result points (#341: not an americano)", () => {
     let checked = 0;
     let present = 0;
     let absent = 0;
@@ -67,7 +67,7 @@ describe("the points section is on a TABLE stage's card and on no other", () => 
     for (const m of builtinModules)
       for (const kind of kinds) {
         const html = panel({ sportKey: m.key, divisionConfig: {}, stages: stageOf(kind) });
-        const expected = (DRAW_KINDS as ReadonlySet<string>).has(kind);
+        const expected = (DRAW_KINDS as ReadonlySet<string>).has(kind) && kind !== "americano"; // owner 14 Dec
         expect(html.includes(sectionTag), `${m.key}/${kind}`).toBe(expected);
         checked++;
         if (expected) present++;

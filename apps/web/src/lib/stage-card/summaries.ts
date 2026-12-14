@@ -9,6 +9,7 @@
 import { RATIO_LEDGERS } from "@seazn/engine/competition";
 import type { TiebreakerKey } from "@seazn/engine/sport";
 import { builtinModules } from "@seazn/engine/sports";
+import type { AdvanceOffer } from "@/lib/advance-stage";
 import type { FixtureStatusValue } from "@/lib/fixture-status";
 import type { MessageKey } from "@/lib/messages";
 
@@ -223,7 +224,7 @@ export function stageCardCollapse(i: {
 // Stage actions (item 8): the buttons follow the stage's state.
 // ---------------------------------------------------------------------------------------------------------------------
 
-export type StageAction = "generate" | "pair_next" | "unpair" | "complete" | "add_match" | "draw_next";
+export type StageAction = "generate" | "pair_next" | "unpair" | "complete" | "advance" | "add_match" | "draw_next";
 
 /** One button: the action, and whether it can be pressed now. Both slots (`primary`, `secondary`) hold this one shape, so
  *  the card renders them with one component and never re-derives a flag. */
@@ -256,6 +257,15 @@ export interface StageActionInput {
    *  every court of the highest round is terminal, and the courts still open. Optional: only a mexicano caller passes it, and every
    *  other caller (absent) gets today's answer byte for byte. */
   readonly mexicano?: { readonly drawable: boolean; readonly openCourts: readonly number[] | null };
+  /** P1 group 3 (#1, #2): the stage's next one waits on it (`advanceOffer`, lib/advance-stage.ts) - "Start the knockout" /
+   *  "Start the Super groups" then stands where Complete would. Absent: today's answer. */
+  readonly advance?: Pick<AdvanceOffer, "state" | "unfinished" | "waitingOn">;
+  /** #208: the boards of the last paired Swiss round still to finish (`swissGamesToFinish`, lib/swiss-waiting-boards.ts). Pair
+   *  next waits while it is above 0. Absent: nothing to wait for. */
+  readonly pairUnfinished?: number;
+  /** P1 G3 (#169): the kind's matches are made as it goes (a ladder's challenges), so Generate writes it none. Optional: only a
+   *  ladder passes it. */
+  readonly onDemand?: boolean;
 }
 
 /** The stage's lifecycle (`stages.status`: pending -> active when its fixtures are generated -> complete). */
@@ -269,7 +279,8 @@ const isCount = (n: unknown): n is number => typeof n === "number" && Number.isI
  *
  * - **Pair next round** (`pair_next`) leads whenever a Swiss round waits to be paired and the stage has fixtures (the rail's
  *   label gate: `fixtureCount > 0 && swissHasUnseated`). It is the Swiss form of Generate, so Generate is not also offered;
- *   Complete is then never the lead (the rail's 2026-09-20 defect: Complete led over Pair next).
+ *   Complete is then never the lead (the rail's 2026-09-20 defect: Complete led over Pair next). It is disabled while a
+ *   match of the last paired round is still to finish (#208, `pairUnfinished`).
  * - **Generate** leads a stage that has not started and has no round to pair, and is offered on no other: once the stage has
  *   started - it left `pending`, or a match is already played or being scored (contradictory input counts as started, so
  *   Generate, which builds fixtures, is never offered over a result) - it is gone. One exception (W4 B2 fix round 1, item 6):
@@ -284,7 +295,12 @@ const isCount = (n: unknown): n is number => typeof n === "number" && Number.isI
  * - **Unpair** is offered whenever the panel says the latest Swiss round can be unpaired (the rail's gate, which does not ask
  *   whether the stage has started).
  * - **Add match** is secondary, for a stage kind that takes one, once the stage has fixtures.
- * - A complete stage offers nothing; a started stage with no fixtures has nothing to complete or add to.
+ * - A complete stage offers nothing. A stage that is not complete but holds no match, with nothing played, is offered Generate
+ *   again, whatever its status: History > Undo of a generation deletes the matches and leaves the stage `active`, and without
+ *   Generate no button would be left on it (P1 G3 #169). Not a ladder (`onDemand`): Generate writes it nothing.
+ * - **Start the next stage** (`advance`, P1 group 3) takes Complete's place where the next stage waits on this one. Enabled when
+ *   no match is left to finish and the Complete gate is open; a complete stage keeps it (alone) while the draw is unconfirmed,
+ *   and it is disabled there while another source of the next stage is still open.
  * - **Draw next round** (`draw_next`, W7a Task 10) leads a started MEXICANO with fixtures (`mexicano` given), enabled per the door;
  *   Complete (the organiser's Finish) is then its one secondary. Without `mexicano` nothing here changes.
  *
@@ -293,10 +309,14 @@ const isCount = (n: unknown): n is number => typeof n === "number" && Number.isI
  */
 export function stageActions(s: StageActionInput): { primary: StageButton | null; secondary: StageButton[] } {
   if (!STAGE_STATUSES.has(s.status)) throw new Error(`stageActions: unknown stage status "${s.status}"`);
-  for (const [name, n] of [["played", s.played], ["inPlay", s.inPlay], ["unplayed", s.unplayed]] as const) {
+  for (const [name, n] of [["played", s.played], ["inPlay", s.inPlay], ["unplayed", s.unplayed], ["pairUnfinished", s.pairUnfinished ?? 0]] as const) {
     if (!isCount(n)) throw new Error(`stageActions: ${name} is not a count (${String(n)})`);
   }
-  if (s.status === "complete") return { primary: null, secondary: [] };
+  const advance = s.advance;
+  if (s.status === "complete") {
+    if (advance?.state !== "open") return { primary: null, secondary: [] };
+    return { primary: { action: "advance", enabled: advance.unfinished === 0 && advance.waitingOn === null }, secondary: [] };
+  }
   const started = s.status !== "pending" || s.played + s.inPlay > 0;
   const nothingOpen = s.inPlay + s.unplayed === 0;
   const pairing = s.pairNext && s.hasFixtures;
@@ -309,14 +329,22 @@ export function stageActions(s: StageActionInput): { primary: StageButton | null
     return { primary: { action: "draw_next", enabled: s.mexicano.drawable }, secondary: [{ action: "complete", enabled: nothingOpen }] };
   }
 
+  // The stage's way out: Complete, or "Start the next stage" where the next one waits on this one.
+  const finish: StageButton =
+    advance === undefined
+      ? { action: "complete", enabled: nothingOpen }
+      : { action: "advance", enabled: nothingOpen && advance.unfinished === 0 };
+
+  const undrawn = !s.hasFixtures && s.played + s.inPlay === 0 && s.onDemand !== true;
+
   let primary: StageButton | null = null;
-  if (pairing) primary = on("pair_next");
-  else if (!started || (s.updateDraw && s.hasFixtures && s.inPlay === 0)) primary = on("generate");
-  else if (s.hasFixtures && nothingOpen) primary = on("complete");
+  if (pairing) primary = { action: "pair_next", enabled: (s.pairUnfinished ?? 0) === 0 };
+  else if (!started || undrawn || (s.updateDraw && s.hasFixtures && s.inPlay === 0)) primary = on("generate");
+  else if (s.hasFixtures && finish.enabled) primary = finish;
 
   const secondary: StageButton[] = [];
   if (s.adhoc && s.hasFixtures) secondary.push(on("add_match"));
   if (s.canUnpair) secondary.push(on("unpair"));
-  if (started && s.hasFixtures && primary?.action !== "complete") secondary.push({ action: "complete", enabled: nothingOpen });
+  if (started && s.hasFixtures && primary?.action !== finish.action) secondary.push(finish);
   return { primary, secondary };
 }

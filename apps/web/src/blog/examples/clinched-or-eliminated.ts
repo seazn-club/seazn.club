@@ -76,10 +76,10 @@ function metaOf(ranked: RankedStage): StageQualMeta {
 }
 
 /** One table read through the app's standings-status builder: every row's words, or null where the builder shows none. */
-function wordsOf(ranked: RankedStage, fixtures: QualFixture[], names: Record<string, string>): Map<string, Words> | null {
+function wordsOf(ranked: RankedStage, fixtures: QualFixture[], names: Record<string, string>, finished: boolean): Map<string, Words> | null {
   const meta = metaOf(ranked);
   const input: QualificationViewInput = {
-    stage: { id: "blog-stage", kind: "league", meta },
+    stage: { id: "blog-stage", kind: "league", finished, meta },
     poolId: null,
     rows: ranked.rows,
     fixtures,
@@ -141,13 +141,14 @@ function build(): ExampleResult {
   const names = Object.fromEntries(TEAMS.map((n) => [idOf(n), n]));
   const before = rank(sport, cfg, PLAYED_ROUNDS);
   const after = rank(sport, cfg, ALL_ROUNDS);
-  const beforeWords = wordsOf(before, fixturesOf(SCORES, PLAYED_ROUNDS, before), names);
+  const beforeWords = wordsOf(before, fixturesOf(SCORES, PLAYED_ROUNDS, before), names, false);
   if (beforeWords === null) throw new Error("clinched-or-eliminated: the builder shows no status with one round to play");
-  const afterWords = wordsOf(after, fixturesOf(SCORES, ALL_ROUNDS, after), names);
+  // The "after" column is the finished stage: every round played and the organiser has completed it.
+  const afterWords = wordsOf(after, fixturesOf(SCORES, ALL_ROUNDS, after), names, true);
   if (afterWords === null) throw new Error("clinched-or-eliminated: the builder shows no status for a finished table");
   // Before a ball is kicked there is nothing to read: the builder shows no status at all.
   const none = rank(sport, cfg, 0);
-  const noneWords = wordsOf(none, fixturesOf(SCORES, 0, none), names);
+  const noneWords = wordsOf(none, fixturesOf(SCORES, 0, none), names, false);
   const bounds = boundsInForce(metaOf(before), null);
   if (bounds === null) throw new Error("clinched-or-eliminated: the table's rule gives no per-match bounds");
   const leftOf = (id: string) => SCORES.filter((s) => s.round > PLAYED_ROUNDS && (s.home === id || s.away === id)).length;

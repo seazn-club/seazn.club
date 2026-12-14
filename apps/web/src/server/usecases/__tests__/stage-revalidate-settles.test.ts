@@ -26,7 +26,7 @@ import { createCompetition } from "../competitions";
 import { createDivision } from "../divisions";
 import { createEntrants } from "../entrants";
 import { scoreEvent } from "../scoring";
-import { completeStage, confirmSeedProposal, createStages, generateStageFixtures, unpairSwissRound } from "../stages";
+import { completeStage, computeSeedProposal, confirmSeedProposal, createStages, generateStageFixtures, unpairSwissRound } from "../stages";
 import { GENERIC_CONFIG, seedOrg } from "./_seed";
 
 const HAS_DB = !!process.env.DATABASE_URL;
@@ -263,6 +263,37 @@ describe.skipIf(!HAS_DB)("a stage write resolves only after the revalidation it 
     expect(seen.toldBeforeResolve, "the division was told before Generate resolved").toBeGreaterThanOrEqual(1);
     expect(seen.toldAfterResolve, "nothing is told after it resolved").toBe(0);
   }, 90_000);
+
+  it("a compute that writes the stage's waiting matches publishes and revalidates; one that writes nothing does neither", async () => {
+    const t = await groupsFeedingSetupKnockout();
+    await generateStageFixtures(t.auth, t.groupStageId);
+    const groupFixtures = await sql<{ id: string }[]>`select id from fixtures where stage_id = ${t.groupStageId}`;
+    expect(groupFixtures.length, "the rig has group matches to decide").toBeGreaterThan(0);
+    for (const f of groupFixtures) {
+      await appendEvent(t.auth.orgId, f.id, 0, { type: "core.start", payload: {} });
+      await appendEvent(t.auth.orgId, f.id, 1, { type: "generic.result", payload: { p1Score: 2, p2Score: 0 } });
+    }
+    // Completed while the timetable is frozen, so no match of the knockout is written yet: the next compute is the one that writes.
+    await sql`update divisions set schedule_locked = true where id = ${t.divisionId}`;
+    await completeStage(t.auth, t.groupStageId).catch(() => null);
+    await sql`update divisions set schedule_locked = false where id = ${t.divisionId}`;
+    const [before] = await sql<{ n: number }[]>`select count(*)::int n from fixtures where stage_id = ${t.koStageId}`;
+    expect(before!.n, "premise: the knockout has no matches").toBe(0);
+
+    const writing = await observe(t.divisionId, () => computeSeedProposal(t.auth, t.koStageId));
+    expect(writing.outcome).toBe("resolved");
+    expect(writing.held, "anti-vacuity: compute reached fireStageRevalidate's lookup").toBeGreaterThanOrEqual(1);
+    expect(writing.lookupsDoneAtResolve, "every lookup had finished when compute resolved").toBe(writing.held);
+    expect(writing.toldBeforeResolve, "the division was told before compute resolved").toBeGreaterThanOrEqual(1);
+    expect(writing.toldAfterResolve).toBe(0);
+    expect(writing.firesInAll, "and the timetable write was published (afterScheduleWrite's own fire)").toBeGreaterThan(writing.toldBeforeResolve);
+
+    // The second call writes nothing: only a draft.
+    const again = await observe(t.divisionId, () => computeSeedProposal(t.auth, t.koStageId));
+    expect(again.outcome).toBe("resolved");
+    expect(again.held, "nothing written, nothing looked up").toBe(0);
+    expect(again.firesInAll, "and nobody told").toBe(0);
+  }, 120_000);
 
   it("Confirm a seed proposal: the same", async () => {
     const t = await groupsFeedingSetupKnockout();

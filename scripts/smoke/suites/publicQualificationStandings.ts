@@ -168,7 +168,7 @@ export async function publicQualificationStandingsSuite(): Promise<void> {
   );
 
   // --- W5 app PR B Task 6 (X-QS-1; R24 pick 17 A): a FINISHED league into Finals keeps its cut, frozen. Every line of a league
-  // of four played (no Complete: nobody seated yet, so the markers freeze from the final table's order). The page draws one cut
+  // of four played and the stage completed (P1 G3 #3: the past tense waits for Complete). The page draws one cut
   // line in the past tense, each row "qualified" or "out" with the through tick / out dash, and a legend of TWO keys - "Still
   // open" is gone. Before Task 6 the finished table drew no cut, no marker and no legend at all.
   const doneDiv = await mkDiv("Done");
@@ -190,6 +190,8 @@ export async function publicQualificationStandingsSuite(): Promise<void> {
   await v1(free, `/api/v1/divisions/${doneDiv.id}/start`, "POST");
   for (const f of doneGen.fixtures.filter((x) => x.home_entrant_id !== null && x.away_entrant_id !== null)) await score(f.id);
   await settle(doneLeague, 12);
+  const doneStage = v1data<{ completed: boolean }>(await v1(free, `/api/v1/stages/${doneLeague}/complete`, "POST"));
+  check(`frozen cut (X-QS-1): the played-out league completes (completed=${doneStage.completed})`, doneStage.completed === true);
   const donePage = await html(newSession(), `/live/${org.slug}/${comp.slug}/${doneDiv.slug}?tab=standings`);
   const doneRows = [...donePage.body.matchAll(/<tr data-qual="(\w+)"[^>]*>([\s\S]*?)<\/tr>/g)].map((m) => ({
     status: m[1] ?? "",

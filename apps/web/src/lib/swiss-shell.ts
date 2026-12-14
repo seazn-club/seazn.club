@@ -149,7 +149,7 @@ export function isSwissBoardSeated(f: {
   return f.home_entrant_id !== null && f.away_entrant_id !== null;
 }
 
-type SwissFixtureRow = {
+export type SwissFixtureRow = {
   round_no: number;
   home_entrant_id: string | null;
   away_entrant_id: string | null;

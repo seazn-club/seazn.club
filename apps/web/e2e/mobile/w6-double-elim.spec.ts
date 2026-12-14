@@ -24,7 +24,8 @@
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { test, expect, type Locator, type Page } from "@playwright/test";
-import { TAG, apiJson, divisionPath, expandStageCard, expectNoHorizontalScroll, stageCardOf } from "../helpers";
+import { TAG, apiJson, closeStagePanel, divisionPath, expandStageCard, expectNoHorizontalScroll, stageCardOf } from "../helpers";
+import { openRulesFold } from "../helpers/rules-strip";
 import { dismissCookieBanner } from "../scorepad-a11y-kit";
 import { addEntrant, deDivision, frameOf, homeWins, newCompetition, playable, say } from "../support/w6-double-elim-kit";
 import { chipWord, completeStage, expectedChips, knockoutDivision, playOut, rulebookDoubleElim, rulebookKnockout, slugsOf } from "../support/final-places-kit";
@@ -341,6 +342,7 @@ test.describe("W6 double elimination, the A2 surfaces at this width", () => {
     await homeWins(request, first!.id); // scoring has started, so the Format control is locked and says why
     await page.goto(`${path}?tab=fixtures`);
     await dismissCookieBanner(page);
+    await openRulesFold(page); // and the card is folded into the fixtures bar (#170)
     const button = page.getByTestId("division-rules-format");
     await button.scrollIntoViewIfNeeded();
     const vw = page.viewportSize()!.width;
@@ -479,6 +481,7 @@ test.describe("Final places at this width", () => {
 
   test("the organiser's console knockout card: read whole in the stage card with the Bracket panel CLOSED, each staff line whole, and the page does not scroll", async ({ page, request }) => {
     // Review I-3: the card is not behind the Bracket button - a finished stage starts folded (PB1), so unfolding it is the one tap that reads the places.
+    // A knockout's bracket opens with its card (P1 G3 #81): it is closed again by its own button, so the places are read without the tree.
     test.setTimeout(240_000);
     const tag = `${TAG}-${projectTag()}`;
     const comp = await newCompetition(request, `FP mobile ko staff ${tag}`);
@@ -491,6 +494,8 @@ test.describe("Final places at this width", () => {
     const stage = stageCardOf(page, ko.stageId);
     await expect(stage).toBeVisible({ timeout: STEP_MS });
     await expandStageCard(stage);
+    await expect(stage.getByTestId("stage-bracket"), "the bracket is open with its card (#81)").toHaveCount(1);
+    await closeStagePanel(stage, "bracket");
     const card = stage.getByTestId("final-places");
     await expect(card, "the console's knockout card, read without opening the Bracket panel").toBeVisible({ timeout: STEP_MS });
     await expect(stage.getByTestId("stage-bracket"), "premise: the Bracket panel is closed").toHaveCount(0);

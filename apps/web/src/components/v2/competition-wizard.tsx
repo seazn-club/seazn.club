@@ -28,8 +28,9 @@ import { ShowcaseOptIn } from "@/components/v2/showcase-optin";
 import { FirstDivisionPrompt, type CreatedCompetition } from "@/components/v2/first-division-prompt";
 import { DateTimeField } from "@/components/v2/shared/datetime-field";
 import { createBlocker, endsOnAfterStartChange, type CreateBlocker } from "@/lib/new-competition-form";
+import { DATE_TOO_FAR, maxCompetitionDate, maxDateLabel } from "@/lib/competition-date-limit";
 import { routes } from "@/lib/routes";
-import { useMsg } from "@/components/i18n/dict-provider";
+import { useLocaleOrDefault, useMsg } from "@/components/i18n/dict-provider";
 import type { MessageKey } from "@/lib/messages";
 
 /** The sentence beside a disabled Create, one per thing that can be missing. */
@@ -37,6 +38,7 @@ const BLOCKER_KEY: Record<CreateBlocker, MessageKey> = {
   name: "comp.wizard.missing.name",
   endsOn: "comp.wizard.missing.endsOn",
   both: "comp.wizard.missing.both",
+  tooFar: "comp.validation.dateTooFar",
   order: "comp.validation.endsBeforeStarts",
 };
 
@@ -71,6 +73,7 @@ export function CompetitionWizard({
   viewerPlan: ViewerPlan;
 }) {
   const msg = useMsg();
+  const locale = useLocaleOrDefault();
   const router = useRouter();
   const [name, setName] = useState("");
   const [description, setDescription] = useState("");
@@ -102,7 +105,11 @@ export function CompetitionWizard({
   // Showcase is only real on Public; elsewhere it can never be on. Leaving
   // Public switches it off (consent is given again on the way back).
   const showcaseOn = visibility === "public" && discoverable;
-  const blocker = createBlocker({ name, startsOn, endsOn });
+  // The last day either date may be; both boxes stop there, and a typed year past it blocks Create.
+  const maxDate = maxCompetitionDate(new Date());
+  const blocker = createBlocker({ name, startsOn, endsOn, maxDate });
+  const dateTooFarText = (max: string) => msg("comp.validation.dateTooFar", { date: maxDateLabel(locale, max) });
+  const blockerText = blocker === null ? "" : blocker === "tooFar" ? dateTooFarText(maxDate) : msg(BLOCKER_KEY[blocker]);
   // No public slot left and a visibility the cap meters: the server will create this one PRIVATE (it never refuses a create over the
   // cap), so the checklist is told BEFORE Create rather than the organiser finding out on the card after. The request is unchanged -
   // the form still asks for what was picked and the server is the authority on what is created.
@@ -134,7 +141,7 @@ export function CompetitionWizard({
     // `required` attribute: that fires the browser's own English tooltip and
     // preempts this message entirely.
     if (blocker) {
-      setError(msg(BLOCKER_KEY[blocker]));
+      setError(blockerText);
       return;
     }
     setBusy(true);
@@ -190,6 +197,8 @@ export function CompetitionWizard({
           feature: String(err.extra.feature_key ?? ""),
           reason: typeof err.extra.reason === "string" ? err.extra.reason : undefined,
         });
+      } else if (err instanceof ApiV1Error && err.code === DATE_TOO_FAR) {
+        setError(dateTooFarText(String(err.extra.max)));
       } else {
         setError(err instanceof Error ? err.message : msg("comp.wizard.failed"));
       }
@@ -296,6 +305,7 @@ export function CompetitionWizard({
             <DateTimeField
               kind="date"
               label={msg("comp.wizard.startsOn")}
+              max={maxDate}
               value={startsOn}
               onChange={pickStart}
             />
@@ -311,6 +321,7 @@ export function CompetitionWizard({
                 required
                 requiredMark
                 min={startsOn || undefined}
+                max={maxDate}
                 value={endsOn}
                 onChange={setEndsOn}
               />
@@ -377,7 +388,7 @@ export function CompetitionWizard({
             aria-live="polite"
             className="min-w-0 flex-1 text-sm text-slate-700 max-sm:text-center"
           >
-            {blocker ? msg(BLOCKER_KEY[blocker]) : ""}
+            {blockerText}
           </p>
           <div className="flex flex-col-reverse gap-2 sm:ml-auto sm:flex-row">
             <button

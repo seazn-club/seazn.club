@@ -26,7 +26,7 @@ import type { TiebreakerKey } from "@seazn/engine/sport";
 import { builtinModules } from "@seazn/engine/sports";
 import { TAG, addEntrantsViaApi, apiJson, divisionPath, expectNoHorizontalScroll, openStagePanel, stageCardOf } from "./helpers";
 import { dismissCookieBanner } from "./scorepad-a11y-kit";
-import { openPanels } from "./helpers/rules-strip";
+import { openPanels, openRulesFold } from "./helpers/rules-strip";
 
 const L = JSON.parse(readFileSync(fileURLToPath(new URL("../src/dictionaries/en/ui.json", import.meta.url)), "utf8")) as Record<string, string>;
 const say = (key: string, vars: Record<string, string | number> = {}): string =>
@@ -301,6 +301,7 @@ test("football group stage with a shoot-out: the points rows are exactly the out
 async function openFormat(page: Page, request: APIRequestContext, divisionId: string): Promise<void> {
   await page.goto(await divisionPath(request, divisionId, "?tab=fixtures"), { waitUntil: "load" });
   await dismissCookieBanner(page);
+  await openRulesFold(page); // once a match has started the card is folded into the fixtures bar (#170)
   const strip = page.getByTestId("division-rules-strip");
   await expect(strip).toBeVisible({ timeout: STEP_MS });
   await openPanels(strip, "points");

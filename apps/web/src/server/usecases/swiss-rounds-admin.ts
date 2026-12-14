@@ -40,10 +40,9 @@ import { EngineError } from "@seazn/engine/core";
 import { isChessSport } from "@/lib/chess-individual-only-rule";
 import { withTenant } from "@/lib/db";
 import { HttpError } from "@/lib/errors";
-import { isRootSwissStage } from "@/lib/open-entry-stages";
 import { carrySlots } from "@/lib/rebuild-slots";
 import { SCHEDULE_LOCKED_CODE, SCHEDULE_LOCKED_MESSAGE } from "@/lib/schedule-lock";
-import { judgeSwissRounds, type SwissRoundsJudgement } from "@/lib/swiss-rounds";
+import { judgeSwissRounds, swissRoundsAreAutomatic, type SwissRoundsJudgement } from "@/lib/swiss-rounds";
 import type { SwissRoundControl } from "@/lib/swiss-rounds-edit";
 import {
   isSwissBoardSeated,
@@ -65,6 +64,7 @@ import { assertDivisionRoundsFit } from "./online-package/format";
 import { swissRefusal } from "./swiss-refusal";
 import { roundRobinRefusal } from "./roundrobin-refusal";
 import { START_LINE_BUDGET } from "@/lib/format-max-entrants";
+import { autoSwissRounds, swissStageEntrants } from "./swiss-auto-rounds";
 import {
   DECIDED,
   clearSwissFixtureSeats,
@@ -72,9 +72,7 @@ import {
   judgeSwissRoundsAt,
   lockSwissBoardAppends,
   refuseSwissFieldUnderTwo,
-  swissActiveEntrants,
   swissFieldForRound,
-  type ActiveEntrant,
   type CompleteStageResult,
   type SwissExistingFixture,
 } from "./stages";
@@ -108,20 +106,16 @@ function storedRounds(stage: SwissStageRow): number {
   return rounds;
 }
 
-/**
- * The entrants a Swiss stage pairs, as `generateStageFixturesTx` reads them: a stage fed by an earlier one draws from its
- * `config.qualified` (∩ the active roster, every qualifier from round 1); a root Swiss from the whole active roster, with
- * each latecomer's first round. Null for a fed Swiss before its draw: it has no field yet (T11's Start check skips it
- * for the same reason), and its own Generate judges the count once it does.
- */
-async function swissStageEntrants(tx: Tx, stage: SwissStageRow): Promise<ActiveEntrant[] | null> {
-  const active = await swissActiveEntrants(tx, stage.division_id, stage.id);
-  const qualified = stage.config.qualified;
-  if (Array.isArray(qualified)) {
-    const activeIds = new Set(active.map((e) => e.id));
-    return (qualified as string[]).filter((id) => activeIds.has(id)).map((id, i) => ({ id, seed: i + 1, swiss_first_round: null }));
-  }
-  return isRootSwissStage(stage) ? active : null;
+/** The count in force: an automatic stage (P1 G3, #76) with no match drawn plays the default for its field, never the
+ *  stored placeholder. */
+async function roundsInForce(tx: Tx, stage: SwissStageRow, drawn: boolean): Promise<number> {
+  const rounds = storedRounds(stage);
+  return swissRoundsAreAutomatic(stage.config, drawn) ? autoSwissRounds(tx, stage) : rounds;
+}
+
+async function hasMatches(tx: Tx, stageId: string): Promise<boolean> {
+  const [row] = await tx`select 1 from fixtures where stage_id = ${stageId} limit 1`;
+  return row !== undefined;
 }
 
 /** Over (ruling 250, "This Swiss is over"): the stage is complete, or a later stage of the division (its knockout) has a
@@ -300,7 +294,7 @@ export async function swissAddRoundState(
   stage: SwissStageRow,
   opts: { excluding?: string } = {},
 ): Promise<SwissAddRoundState> {
-  const rounds = storedRounds(stage);
+  const rounds = await roundsInForce(tx, stage, await hasMatches(tx, stage.id));
   const refused = (refusal: SwissAddRoundRefusal, field: number | null, hardMax: number | null, over = false) => ({
     over,
     rounds,
@@ -436,7 +430,8 @@ export interface PatchSwissStageResult {
  * Written: rounds above the new count are deleted (their laid-out slots reported, `carrySlots`); rounds added are minted
  * for each round's own field, once the stage holds shells (before its first Generate the count is only stored, and the
  * Generate mints it); the config; and, when the count moved, one `swiss_rounds_changed { via: "edit" }`. The same count
- * again writes nothing.
+ * again writes nothing - except on an automatic stage (`roundsAuto`, P1 G3), where naming a count stores it and ends
+ * the automatic one.
  */
 export async function patchSwissStage(auth: AuthCtx, stageId: string, body: PatchSwissStage): Promise<PatchSwissStageResult> {
   const write = await withTenant(auth.orgId, async (tx) => {
@@ -445,9 +440,12 @@ export async function patchSwissStage(auth: AuthCtx, stageId: string, body: Patc
     // question — it can never succeed, started or not, so a started stage hears the permanent reason, not the start lock.
     // A stage stored off before this is left as it is (no migration): switching it ON still goes through below.
     if (body.chess === false && isChessSport(await divisionSport(tx, stage.division_id))) throw swissRefusal("SWISS_CHESS_ALWAYS_ON");
-    const from = storedRounds(stage);
-    const to = body.rounds ?? from;
     const rows = await stageRows(tx, stageId);
+    const from = await roundsInForce(tx, stage, rows.length > 0);
+    const to = body.rounds ?? from;
+    // P1 G3 (#76): a saved number is the organiser's own - it stores the count and ends the automatic one, even when it is
+    // the number the dialog already showed (the stored placeholder is not that number).
+    const wasAuto = stage.config.roundsAuto === true;
     const removed = rows.filter((f) => f.round_no > to);
 
     // The seated boards (the only ones a scorer or an online game can start) and every row the edit would delete take
@@ -524,11 +522,12 @@ export async function patchSwissStage(auth: AuthCtx, stageId: string, body: Patc
     // W3 PR #1104 CI: the keys this write can carry are `rounds` and `chess` and no others, written as a literal so the
     // table-writers source scan (table-writers-source.test.ts) can SEE that it never carries a tie-break order. An
     // undefined key is dropped by the JSON serialiser, so only the keys that changed reach the merge.
-    const roundsPatch = body.rounds !== undefined && to !== from ? to : undefined;
+    const roundsPatch = body.rounds !== undefined && (to !== from || wasAuto) ? to : undefined;
+    const autoPatch = body.rounds !== undefined && wasAuto ? false : undefined;
     const chessPatch = body.chess !== undefined && body.chess !== stage.config.chess ? body.chess : undefined;
     const changed = roundsPatch !== undefined || chessPatch !== undefined;
     if (changed) {
-      await tx`update stages set config = config || ${tx.json({ rounds: roundsPatch, chess: chessPatch } as never)} where id = ${stageId}`;
+      await tx`update stages set config = config || ${tx.json({ rounds: roundsPatch, chess: chessPatch, roundsAuto: autoPatch } as never)} where id = ${stageId}`;
     }
     if (to !== from) {
       await appendRoundsChanged(tx, stage.division_id, { stage_id: stageId, from, to, via: "edit" }, auth.userId);
@@ -584,7 +583,9 @@ export async function addSwissRound(auth: AuthCtx, stageId: string): Promise<{ r
       const entrants = (await swissStageEntrants(tx, stage)) ?? [];
       added = await mintRoundShells(tx, stage, to, swissFieldForRound(entrants, to).length);
     }
-    await tx`update stages set config = config || ${tx.json({ rounds: to } as never)} where id = ${stageId}`;
+    // A round added is a number the organiser chose: an automatic count ends here.
+    const autoPatch = stage.config.roundsAuto === true ? false : undefined;
+    await tx`update stages set config = config || ${tx.json({ rounds: to, roundsAuto: autoPatch } as never)} where id = ${stageId}`;
     await appendRoundsChanged(tx, stage.division_id, { stage_id: stageId, from, to, via: "add_round" }, auth.userId);
     return { rounds: to, added, divisionId: stage.division_id, competitionId: await competitionOf(tx, stage.division_id) };
   });
@@ -661,7 +662,10 @@ export async function finishSwissNow(auth: AuthCtx, stageId: string): Promise<Fi
       await tx`delete from fixtures where id in ${tx(ids)}`;
     }
     if (k !== state.rounds) {
-      await tx`update stages set config = config || ${tx.json({ rounds: k } as never)} where id = ${stageId}`;
+      // An automatic stage (P1 G3) is fixed at the count it finished after, as a saved or added round fixes it: a later
+      // Rebuild must not go back to the field's default. Undefined is dropped by the JSON, leaving a fixed stage as it was.
+      const autoPatch = stage.config.roundsAuto === true ? false : undefined;
+      await tx`update stages set config = config || ${tx.json({ rounds: k, roundsAuto: autoPatch } as never)} where id = ${stageId}`;
       await appendRoundsChanged(tx, stage.division_id, { stage_id: stageId, from: state.rounds, to: k, via: "finish" }, auth.userId);
     }
     if (!(await tableStageCompletable(tx, stageId))) {
@@ -701,14 +705,17 @@ export async function listSwissRoundControls(auth: AuthCtx, divisionId: string):
       where division_id = ${divisionId} and kind = 'swiss' order by seq`;
     const out: Record<string, SwissRoundControl> = {};
     for (const stage of stages) {
-      const rounds = stage.config.rounds;
-      if (typeof rounds !== "number" || !Number.isInteger(rounds) || rounds < 1) continue;
+      const declared = stage.config.rounds;
+      if (typeof declared !== "number" || !Number.isInteger(declared) || declared < 1) continue;
       const rows = await stageRows(tx, stage.id);
+      const automatic = swissRoundsAreAutomatic(stage.config, rows.length > 0);
+      const rounds = await roundsInForce(tx, stage, rows.length > 0);
       const add = await swissAddRoundState(tx, stage);
       const finish = await swissFinishState(tx, stage, rows);
       out[stage.id] = {
         started: await stageHasStarted(tx, stage.id),
         rounds,
+        ...(automatic ? { automatic: true as const } : {}),
         chess: stage.config.chess === true,
         field: await nextPairField(tx, stage, rows),
         addRound: { canAddRound: add.canAddRound, refusal: add.refusal, field: add.field, hardMax: add.hardMax },

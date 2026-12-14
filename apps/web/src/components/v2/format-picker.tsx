@@ -22,8 +22,8 @@ import { doubleElimFormatReason } from "@/lib/feature-copy";
 import { FORMAT_BOUNDS } from "@/lib/format-bounds";
 import { STAGE_TEMPLATES, type StageDraft, type StandingsCarry } from "@/lib/format-templates";
 import { pairFormatRefusalKey } from "@/lib/pair-format-rule";
-import type { PairRotationGate } from "@/lib/division-builder/model";
-import { capLineText, formatMaxGateText, thirdPlaceOffer, type FormatKnobsShown, type FormatPickerView } from "@/lib/division-builder/format-choice";
+import { overPlanHours, type PairRotationGate } from "@/lib/division-builder/model";
+import { capLineText, formatMaxGateText, poolsBox, thirdPlaceOffer, type FormatKnobsShown, type FormatPickerView } from "@/lib/division-builder/format-choice";
 import { crossPoolDrawCanRefuse } from "@/lib/cross-pool-draw-risk";
 import { templateRefusedOnline } from "@/lib/online-format-refusal";
 import type { ThirdPlaceMode } from "@/lib/third-place";
@@ -65,6 +65,10 @@ export interface FormatKnobsState {
   setSwissRoundsPicked: Dispatch<SetStateAction<number | null>>;
   poolCount: number;
   setPoolCount: Dispatch<SetStateAction<number>>;
+  /** Groups → Super groups → Knockout's own count (`poolsBox`): null until typed (the dialog: until then the stored one), so the
+   *  box follows the field. */
+  superGroupsPicked: number | null;
+  setSuperGroupsPicked: Dispatch<SetStateAction<number | null>>;
   legs: number;
   setLegs: Dispatch<SetStateAction<number>>;
   standingsCarry: StandingsCarry;
@@ -85,6 +89,7 @@ export interface FormatKnobsInit {
   qualified?: number;
   swissRounds?: number | null;
   poolCount?: number;
+  superGroups?: number | null;
   legs?: number;
   standingsCarry?: StandingsCarry;
   thirdPlace?: ThirdPlaceMode;
@@ -98,6 +103,7 @@ export function useFormatKnobs(init: FormatKnobsInit = {}): FormatKnobsState {
   const [qualified, setQualified] = useState(init.qualified ?? 4);
   const [swissRoundsPicked, setSwissRoundsPicked] = useState<number | null>(init.swissRounds ?? null);
   const [poolCount, setPoolCount] = useState(init.poolCount ?? 2);
+  const [superGroupsPicked, setSuperGroupsPicked] = useState<number | null>(init.superGroups ?? null);
   const [legs, setLegs] = useState(init.legs ?? 1);
   const [standingsCarry, setStandingsCarry] = useState<StandingsCarry>(init.standingsCarry ?? "none");
   const [thirdPlace, setThirdPlace] = useState<ThirdPlaceMode>(init.thirdPlace ?? "shared");
@@ -112,6 +118,8 @@ export function useFormatKnobs(init: FormatKnobsInit = {}): FormatKnobsState {
     setSwissRoundsPicked,
     poolCount,
     setPoolCount,
+    superGroupsPicked,
+    setSuperGroupsPicked,
     legs,
     setLegs,
     standingsCarry,
@@ -141,6 +149,7 @@ export function formatPickerFields({
   viewerPlan,
   onlineChess = false,
   pairGate,
+  hoursLimit,
 }: {
   msg: ReturnType<typeof useMsg>;
   msgPlural: ReturnType<typeof useMsgPlural>;
@@ -154,7 +163,8 @@ export function formatPickerFields({
   view: FormatPickerView;
   /** The picked format's drafts (`formatStagesFor`): the plan gate's wording reads their kinds. */
   stages: StageDraft[];
-  /** The field the Swiss rounds guidance is counted for: the builder's plan, the division's entrants. */
+  /** The field the Swiss rounds guidance is counted for, and the Pools box of Groups → Super groups → Knockout is sized from: the
+   *  builder's plan, the division's entrants. */
   guidanceEntrants: number;
   /** B4 M-5: the count the Play-off offer is judged on, where it differs from the guidance count (the Format dialog of a division
    *  with fewer than two entrants guides on the opening plan, but offers the Play-off for the real, smaller field). */
@@ -169,11 +179,15 @@ export function formatPickerFields({
    *  Mexicano) - it takes no individual players, or records only a winner (`pairRotationGate`, lib/division-builder/model.ts). Such a
    *  card stays on show, greyed and unpickable, saying why and linking the guide; null or absent: no card is held back. */
   pairGate?: (key: string) => PairRotationGate | null;
+  /** P1 g2 #48: the planner's hours. A card whose estimate takes longer says "over your N hours". Absent (the Format dialog, which
+   *  has no hours box): no card says it. */
+  hoursLimit?: number;
 }): ReactNode {
   const hoursText = (minutes: number) =>
     new Intl.NumberFormat(locale, { style: "unit", unit: "hour", unitDisplay: "short", maximumFractionDigits: 1 }).format(Math.round((minutes / 60) * 10) / 10);
   const { ranked, pickerOrder, suggested, folded, foldedCount, estimate, estimateMins, templateLock, carryLocked } = view;
   const { showAll, setShowAll } = knobs;
+  const pools = poolsBox(template, { poolCount: knobs.poolCount, superGroups: knobs.superGroupsPicked }, guidanceEntrants);
 
   return (
     <>
@@ -201,7 +215,9 @@ export function formatPickerFields({
             const pairRefused = sizeGate === null && !onlineRefused ? (pairGate?.(t.key) ?? null) : null;
             // App PR B Task 7 (RB7-A11, E14): a field past the format's max (Americano and Mexicano: 32 players) - greyed, saying so.
             const maxGate = sizeGate === null && !onlineRefused && pairRefused === null ? view.maxGate(t.key) : null;
-            const gated = sizeGate !== null || onlineRefused || pairRefused !== null || maxGate !== null;
+            // P1 G3: Groups → Super groups → Knockout below its floor of 12 entrants - greyed, saying so.
+            const minimum = sizeGate === null && !onlineRefused && pairRefused === null && maxGate === null ? view.belowMinimum(t.key) : null;
+            const gated = sizeGate !== null || onlineRefused || pairRefused !== null || maxGate !== null || minimum !== null;
             const surface = picked
               ? "border-purple-500 bg-purple-50 text-purple-900"
               : gated
@@ -216,6 +232,7 @@ export function formatPickerFields({
                 data-online-refused={onlineRefused ? "" : undefined}
                 data-pair-refused={pairRefused?.code}
                 data-max-gated={maxGate !== null ? "" : undefined}
+                data-below-minimum={minimum ?? undefined}
                 aria-disabled={gated ? "true" : undefined}
                 className={`${folded(t.key) ? "hidden" : "flex"} group min-h-11 min-w-0 ${gated ? "cursor-not-allowed" : "cursor-pointer"} gap-3 rounded-lg border p-3 text-sm transition has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-purple-600 ${surface}`}
               >
@@ -247,6 +264,10 @@ export function formatPickerFields({
                     <span className="mt-1 block text-xs font-semibold text-amber-800" data-testid={`division-builder-max-reason-${t.key}`}>
                       {formatMaxGateText(t.build({ qualified: 4, swissRounds: 3, poolCount: 2, legs: 1 })[0]?.kind, maxGate, msg, locale)}
                     </span>
+                  ) : minimum !== null ? (
+                    <span className="mt-1 block text-xs font-semibold text-amber-800" data-testid={`division-builder-minimum-reason-${t.key}`}>
+                      {msg("divBuilder.format.groupsSuperKo.minimum", { min: minimum })}
+                    </span>
                   ) : onlineRefused ? (
                     <span className="mt-1 block text-xs font-semibold text-amber-800" data-testid={`division-builder-online-reason-${t.key}`}>
                       {msg("onlineChess.format.pickerNote")}
@@ -258,6 +279,12 @@ export function formatPickerFields({
                         : [msgPlural("divBuilder.card.matches", est.matches, { count: est.matches }), mins === null ? null : msg("divBuilder.card.about", { time: hoursText(mins) })]
                             .filter((x) => x !== null)
                             .join(" · ")}
+                    </span>
+                  )}
+                  {/* P1 g2 #48: advice, not a refusal - the card stays pickable. Its own element, so the estimate line reads as before. */}
+                  {!gated && hoursLimit !== undefined && overPlanHours(mins, hoursLimit) && (
+                    <span className="mt-0.5 block text-xs font-medium text-amber-800" data-testid={`division-builder-over-hours-${t.key}`}>
+                      {msgPlural("divBuilder.card.overHours", hoursLimit, { count: new Intl.NumberFormat(locale).format(hoursLimit) })}
                     </span>
                   )}
                   {/* W5 B4 (F8) and plan limits PR 2 (B3): how many entrants the division can hold, stated before the wall - the plan's
@@ -306,10 +333,14 @@ export function formatPickerFields({
             <input
               type="number"
               data-format-bound="pools"
-              min={FORMAT_BOUNDS.pools.min}
-              max={FORMAT_BOUNDS.pools.max}
-              value={knobs.poolCount}
-              onChange={(e) => knobs.setPoolCount(Number(e.target.value))}
+              min={pools.min}
+              max={pools.max}
+              value={pools.value}
+              onChange={(e) => {
+                const typed = Number(e.target.value);
+                if (template === "groups_super_ko") knobs.setSuperGroupsPicked(typed);
+                else knobs.setPoolCount(typed);
+              }}
               className="input min-h-11"
             />
           </label>

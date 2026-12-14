@@ -24,7 +24,7 @@ import esUi from "@/dictionaries/es/ui.json";
 import frUi from "@/dictionaries/fr/ui.json";
 import nlUi from "@/dictionaries/nl/ui.json";
 import type { AuthCtx } from "@/server/api-v1/auth";
-import { addStageErrorText } from "@/components/v2/stages-panel";
+import { addStageErrorText, addStageTiming } from "@/components/v2/stages-panel";
 import { POST } from "@/app/api/v1/divisions/[id]/stages/route";
 import { completeStage, createStages, generateStageFixtures } from "../stages";
 import { createCompetition } from "../competitions";
@@ -84,13 +84,13 @@ async function division(source: Source, complete: boolean): Promise<{ auth: Auth
   return { auth, divId: div.id, srcId: src!.id };
 }
 
-/** The Add-stage form's own body (`addStageProgression`, stages-panel.tsx): a knockout taking ranks 1..topN of the previous stage. */
+/** The Add-stage form's body after a group or league (P1 group 3: setup), with the take each case asks. */
 const addStageBody = (take: unknown[]) => ({
   seq: 2,
   kind: "knockout",
   name: "Finals",
   config: {},
-  progression: { sources: [{ stage: "previous", take }], placement: "rank_order", timing: "on_complete" },
+  progression: { sources: [{ stage: "previous", take }], placement: "rank_order", timing: addStageTiming("group") },
 });
 const TOP_4 = [{ kind: "rankRange", from: 1, to: 4 }];
 

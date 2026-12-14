@@ -354,7 +354,7 @@ describe("W4 T9: a root knockout keeps the entrant list open after Start", () =>
 
   it("every template answers the lock its rulebook row names", () => {
     // Open after Start: the root knockouts (X-LE-1), the root Swiss templates (W3, X-SW-12), the open formats (Jul3/08).
-    // W5 (X-CU-9): and the six whose entry stage is a root league or group (RB5-L1, L2).
+    // W5 (X-CU-9): and the seven whose entry stage is a root league or group (RB5-L1, L2; P1 G3 added groups_super_ko).
     // W6 (RB6-L1): and the double elimination, whose winners' bracket's round 1 takes a late player.
     const OPEN = new Set([
       ...ROOT_KNOCKOUT_TEMPLATES,
@@ -369,6 +369,7 @@ describe("W4 T9: a root knockout keeps the entrant list open after Start", () =>
       "league_ko",
       "groups_ko",
       "group_only",
+      "groups_super_ko",
       "group_stepladder",
       "group_playoffs",
     ]);
@@ -456,16 +457,16 @@ describe("W5 T4: a root league or group keeps the entrant list open after Start"
   const KNOBS = { qualified: 4, swissRounds: 3, poolCount: 2, legs: 1 };
   const rowsOf = (key: string): (Row & { name: string })[] =>
     buildTemplateStages(key, KNOBS).map((d, i) => ({ ...d, seq: i + 1, status: "active" }));
-  /** The templates whose entry stage is a league or group: pinned by name (Task 14 added `group_only`). */
-  const TABLE_TEMPLATES = ["league", "league_ko", "groups_ko", "group_only", "group_stepladder", "group_playoffs"];
+  /** The templates whose entry stage is a league or group: pinned by name (Task 14 added `group_only`, P1 G3 `groups_super_ko`). */
+  const TABLE_TEMPLATES = ["league", "league_ko", "groups_ko", "group_only", "groups_super_ko", "group_stepladder", "group_playoffs"];
 
-  it("X-CU-9 the templates whose entry stage is a table are exactly the six the rulebook names", () => {
+  it("X-CU-9 the templates whose entry stage is a table are exactly the seven the rulebook names", () => {
     const opening = STAGE_TEMPLATES.filter((t) => {
       const [first] = buildTemplateStages(t.key, KNOBS);
       return (first?.kind === "league" || first?.kind === "group") && first.progression === null;
     }).map((t) => t.key);
     expect([...opening].sort()).toEqual([...TABLE_TEMPLATES].sort());
-    expect(opening.length, "anti-vacuity").toBe(6);
+    expect(opening.length, "anti-vacuity").toBe(7);
   });
 
   it("X-CU-9 a root league or group keeps the list open after Start, and the Start dialog says so", () => {

@@ -24,6 +24,20 @@ import { routes } from "../src/lib/routes";
 import { decodeFeePercent } from "../src/lib/platform-fee";
 
 /**
+ * The division page's body is off its skeleton (P1 group 2, #36: its own Suspense boundary). The content STREAMS into a hidden
+ * box and React reveals it on a timer, so after `load` it can be in the DOM and still not be drawn: `isVisible()` says no,
+ * `boundingBox()` is null, and a measurement or a `toBeHidden()` passes over nothing (CI run 49410381723: the tab rail had
+ * no width, and a phone's Stage tools sheet was never opened). `toHaveCount`, `toHaveText` and `toBeAttached` read the hidden
+ * content too, so they are not this wait. Call it after a `goto` of a division page and before any such read; on every other
+ * page it passes at once. The testid is pinned by `division-page-boundary.test.tsx`.
+ */
+export async function waitForDivisionBody(page: Page): Promise<void> {
+  await expect(page.getByTestId("division-page-skeleton"), "the division page's body is still behind its skeleton").toHaveCount(0, {
+    timeout: 30_000,
+  });
+}
+
+/**
  * v3/02 §4 viewport gate: the page-level rule is "no horizontal scroll,
  * ever" — anything wide must scroll inside its OWN container (pattern 4,
  * `.scroll-x` = `overflow-x-auto`; see globals.css:367 and the table note at
@@ -62,6 +76,7 @@ export async function expectNoHorizontalScroll(
   page: Page,
   opts: { allowancePx?: number } = {},
 ): Promise<void> {
+  await waitForDivisionBody(page);
   const allowance = opts.allowancePx ?? 1;
   const worst = await page.evaluate(() => {
     const html = document.documentElement;
@@ -189,6 +204,7 @@ export async function overflowingIn(
   truncatedByDesign: string[];
   screenReaderOnly: string[];
 }> {
+  await waitForDivisionBody(page);
   return page.evaluate(
     ({ rootSel, childSel, absent }) => {
       const root = document.querySelector<HTMLElement>(rootSel);
@@ -540,6 +556,7 @@ export async function screenshotAtWidths(
   for (const width of widths) {
     await page.setViewportSize({ width, height: 900 });
     await beforeShot?.(page);
+    await waitForDivisionBody(page);
     await page.screenshot({ path: `${testInfo.outputPath()}/${name}-${width}.png`, fullPage: true });
   }
   if (original) await page.setViewportSize(original);
@@ -3079,7 +3096,7 @@ export async function openStagePanel(card: Locator, panel: StagePanel): Promise<
 }
 
 /** Match Day E1 item 3: open the bracket tree of a single-elimination knockout stage (the bracket no longer sits above the cards; it
- *  opens inside its stage's card, closed by default) and return the tree. With no `stageId` it takes the one card whose Bracket button
+ *  opens inside its stage's card, open by default) and return the tree. With no `stageId` it takes the one card whose Bracket button
  *  TOGGLES (a disclosure, `aria-expanded`), so a double-elimination or stepladder card (a link to its page tree) or a greyed one is not
  *  confused with it. */
 export async function openBracket(page: Page, stageId?: string): Promise<Locator> {

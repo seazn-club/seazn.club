@@ -316,6 +316,28 @@ describe("FixturePage generateMetadata — score + result in the title (Task 14)
     expect(m.title).toContain("Home XI won by 65 runs"); // the result phrase, resolved from header.statusLine
   });
 
+  // P1 G3 #78: a bye's sentence is the builder's (the header's statusLine), never a result worded by the page.
+  it("a bye's title carries its sentence, never a won-by line", async () => {
+    const doc = cricketDocFor("decided");
+    doc.header = { ...doc.header, status: "other", scoreLines: [null, null], statusLine: { key: "schedule.outcome.byeAdvance" } };
+    getPublicFixture.mockResolvedValue(
+      baseDataWithMC(
+        "en",
+        doc,
+        { status: "forfeited", outcome: { kind: "award", winner: "home", reason: "bye" }, home_entrant_id: "home" },
+        { home: "Home XI" },
+      ),
+    );
+    const { generateMetadata } = await import("../page");
+    const m = await generateMetadata({
+      params: Promise.resolve({ orgSlug: "test-org", competitionSlug: "test-comp", divisionSlug: "open", fixtureId: "f1" }),
+    });
+    expect(m.title).toContain("Bye — goes straight to the next round");
+    expect(m.title).not.toContain(" won");
+    // The description and share text go through the page's own decided sentence: the same words, not nothing.
+    expect(m.description).toContain("Bye — goes straight to the next round");
+  });
+
   it("a SCHEDULED fixture's title is untouched — no bare, empty parentheses", async () => {
     getPublicFixture.mockResolvedValue(
       baseDataWithMC(

@@ -110,3 +110,20 @@ describe.skipIf(!HAS_DB)("loadMatchCentre — the forfeit sentence's outside wor
     expect(t(EN, doc.header.statusLine!.key, doc.header.statusLine!.params)).toBe(`Abandoned (floodlights) — ${winner} won`);
   });
 });
+
+// P1 G3 #78 (owner 14 Dec): the loader reads the stage's KIND, so a bye line's header says why it was one.
+describe.skipIf(!HAS_DB)("loadMatchCentre - a bye line reads its stage kind's sentence", () => {
+  it("#78: the loader hands the builder the stage kind - a knockout's bye goes straight through", async () => {
+    // single-sport: badminton - the bye comes from the bracket draw, which is sport-blind.
+    const s = await seedBracket({ sport: "badminton", variant: "bwf", stageKind: "knockout", entrants: 3 });
+    await publish(s.competitionId);
+    const ctx = await ctxOf(s.divisionId);
+    const rows = await sql<{ id: string }[]>`
+      select id from fixtures where division_id = ${s.divisionId}
+        and (home_entrant_id is null) <> (away_entrant_id is null) and outcome->>'kind' = 'award'`;
+    expect(rows.length, "rig: three entrants in a knockout leave one bye").toBe(1);
+    const doc = await loadMatchCentre(sql, await publicRow(rows[0]!.id), ctx);
+    expect(doc.header.statusLine).toEqual({ key: "schedule.outcome.byeAdvance" });
+    expect(t(EN, doc.header.statusLine!.key)).toBe("Bye — goes straight to the next round");
+  });
+});

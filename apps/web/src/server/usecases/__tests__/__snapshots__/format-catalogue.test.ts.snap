@@ -61,6 +61,26 @@ exports[`format catalogue — shape regression (F1 Task 5) > every shipped forma
     "stages": "group:-",
   },
   {
+    "key": "groups_super_ko",
+    "rounds": [
+      [
+        "Group A",
+        "Group B",
+        "Group C",
+        "Group D",
+      ],
+      [
+        "Group A",
+        "Group B",
+      ],
+      [
+        "Semi-finals",
+        "Final",
+      ],
+    ],
+    "stages": "group:->group:Q>knockout:Q",
+  },
+  {
     "key": "group_stepladder",
     "rounds": [
       [

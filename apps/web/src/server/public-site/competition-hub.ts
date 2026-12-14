@@ -89,6 +89,7 @@ import { byPoolOrder } from "@/lib/pool-order";
 import { poolNaming, poolCaption } from "@/lib/pool-label";
 import { isSwissByeShellExtKey } from "@/lib/swiss-shell";
 import { BYE_SLOT_LABEL, isStoredVoidLine, withoutVoidLines } from "@/lib/bye-line";
+import { byeSitter, byeWordKey } from "@/lib/bye-words";
 import { isIfNeededReset } from "@/lib/reset-row";
 import { swissRoundState, type SwissRoundState } from "@/lib/swiss-round-state";
 import { readEveryPublicDivision } from "./read-every-division";
@@ -942,6 +943,7 @@ export async function loadCompetitionHub(
         slot: (label, seat) => namer.seat(f.id, seat, label),
       });
       const stage = stageById.get(f.stage_id);
+      const sitter = byeSitter(f);
       if (f.venue_name) venues.add(f.venue_name);
       const { bucket } = hubLiveness(f.status, f.live_stale);
       const winner = f.outcome?.winner ?? null;
@@ -963,6 +965,7 @@ export async function loadCompetitionHub(
         href: `${divHref}/fixtures/${f.id}`,
         header: hubHeader(f, sides, d.sport_key, generatedAt),
         byeSides: hubByeSides(f),
+        ...(sitter === null ? {} : { bye: { side: sitter === "home" ? (0 as const) : (1 as const), line: ui(byeWordKey(stage?.kind)) } }),
         // W5 T23 (RB5-W2): a withdrawal's removal, struck on the card as on the public schedule. Absent unless true.
         ...(f.expunged === true ? { expunged: true } : {}),
         // W5 follow-ups C (review C2): a catch-up round's line, so the hub's round planner never reads it as the season's frontier.

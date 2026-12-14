@@ -103,7 +103,11 @@ const BY_LOCALE: Record<Locale, Dict> = { en, es, fr, nl };
  *  SEEDING_TOP_N_ACROSS_GROUPS (W5 follow-ups A2): a Top N take (`rankRange`, the Add stage form's take) saved against a source of
  *  {pools} groups - the engine reads that take from one table only, so the stage would never fill. Refused at save
  *  (`refuseTopNAcrossGroups`, server/usecases/stage-seeding.ts); SEEDING_QUALIFY_TOO_FEW: the Add stage form's count under a knockout's minimum,
- *  refused at save (`groupTakeRefusal`); the group-aware Add stage form (owner Option C, 2026-11-24) posts a per-group take instead. */
+ *  refused at save (`groupTakeRefusal`); the group-aware Add stage form (owner Option C, 2026-11-24) posts a per-group take instead.
+ *
+ *  SEEDING_SLOTS_MISMATCH (P1 group 3, walkthrough #1): the stage HAS matches, but they hold no seat for a qualifier - drawn for
+ *  other rules. Not SEEDING_RULES_MISSING's copy, which tells the organiser to add rules: the rules are there. Two sentences: delete
+ *  and Add stage where that can put the stage back, else Undo (`restorable` on the refusal). */
 export const SEEDING_ERROR_CODES = [
   "SEEDING_MAP_SLOT_INVALID",
   "SEEDING_MAP_SOURCE_INVALID",
@@ -132,6 +136,7 @@ export const SEEDING_ERROR_CODES = [
   "SEEDING_CROSS_POOL_DRAW_TOO_LARGE",
   "SEEDING_TOP_N_ACROSS_GROUPS",
   "SEEDING_QUALIFY_TOO_FEW",
+  "SEEDING_SLOTS_MISMATCH",
 ] as const;
 export type SeedingErrorCode = (typeof SEEDING_ERROR_CODES)[number];
 
@@ -195,6 +200,8 @@ export function seedingErrorMessage(
   if (code === "SEEDING_PROPOSAL_STALE" && vars?.reason === PROPOSAL_STALE_SUPERSEDED) return t(dict, "seeding.proposalSuperseded", vars);
   if (code === "SEEDING_PROPOSAL_STALE" && vars?.reason === PROPOSAL_STALE_REDRAWN) return t(dict, "seeding.proposalRedrawn", vars);
   if (code === "SEEDING_SOURCE_INCOMPLETE" && vars?.reason === SOURCE_MID_CORRECTION) return t(dict, "seeding.sourceMidCorrection", vars);
+  // P1 g3 review: "delete the stage" is said only where Add stage can put it back (`restorable`, lib/add-stage-kinds.ts). Not said reads as no.
+  if (code === "SEEDING_SLOTS_MISMATCH" && (vars as Record<string, unknown> | undefined)?.restorable !== true) return t(dict, `seeding.${code}.undo`, vars);
   // Add stage after groups (owner Option C): a refusal raised AT SAVE by `groupTakeRefusal` carries `phase`, which picks the save copy
   // (`seeding.<CODE>.<phase>`, "Pick one of ...") over the draw-time copy ("Results are in, delete the stage ...") that is not true yet.
   if (typeof vars?.phase === "string" && CODES_WITH_SAVE_COPY.has(code)) return t(dict, `seeding.${code}.${vars.phase}`, vars);

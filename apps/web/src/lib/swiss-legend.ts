@@ -24,12 +24,13 @@
 // reaches a screen. On screen it is "matches".
 import { nextUnseatedSwissRound, swissBoardsForField } from "@/lib/swiss-shell";
 import { swissRoundField, type EntrantSwissFirstRounds } from "@/lib/swiss-late-entry";
+import { swissRoundsAreAutomatic } from "@/lib/swiss-rounds";
 
 export type SwissLegend = {
-  /** The round budget the organiser DECLARED (`stage.config.rounds`). Never
-   *  derived from field size — `swissGen` is explicit that nothing derives or
-   *  persists `rounds` from the field. */
-  rounds: number;
+  /** The round budget the organiser DECLARED (`stage.config.rounds`), or null
+   *  while it is automatic (P1 G3, #76: `roundsAuto` with no match drawn - the
+   *  stored number is a placeholder, so the line says "Automatic"). */
+  rounds: number | null;
   /** Matches the CURRENT active field requires per round, or `null` once the
    *  stage is COMPLETE — see `SWISS_LEGEND_COMPLETE_STATUSES`. Nullable rather
    *  than a separate flag so `swissLegendText` cannot forget the branch: the
@@ -86,14 +87,14 @@ export const SWISS_LEGEND_COMPLETE_STATUSES: ReadonlySet<string> = new Set(["com
  */
 export const SWISS_LEGEND_MIN_FIELD = 2;
 
-/** The ONE non-plural key this module looks up. Spelled as a literal rather
+/** The non-plural keys this module looks up. Spelled as a literal rather
  *  than `string` so `useMsg` — whose parameter is the closed `MessageKey`
  *  union, not a widened string — satisfies `SwissLegendI18n` under
  *  `strictFunctionTypes`. It also keeps the module's whole key surface
  *  visible in one place. The plural keys below take their `.one`/`.other`
  *  suffix inside the runtime, so their BASE is not itself a `MessageKey` and
  *  `plural` is typed on `string` accordingly. */
-type SwissLegendMessageKey = "stage.swissLegend.line" | "stage.swissLegend.lineComplete";
+type SwissLegendMessageKey = "stage.swissLegend.line" | "stage.swissLegend.lineComplete" | "swiss.rounds.automatic";
 
 /** Minimal i18n surface, so the derivation stays testable against the real
  *  catalog without dragging React in. Satisfied by `useMsg`/`useMsgPlural`. */
@@ -167,9 +168,10 @@ export function swissStageLegend(args: {
       : args.activeEntrantIds;
   if (kind !== "swiss") return null;
   if (activeEntrantIds === undefined) return null;
-  const rounds = config.rounds;
+  const declared = config.rounds;
   // Same admission test `swissGen` applies before it will mint anything.
-  if (typeof rounds !== "number" || !Number.isInteger(rounds) || rounds < 1) return null;
+  if (typeof declared !== "number" || !Number.isInteger(declared) || declared < 1) return null;
+  const rounds = swissRoundsAreAutomatic(config, fixtureCount > 0) ? null : declared;
   const field = swissActiveFieldSize(config, activeEntrantIds);
   if (field < SWISS_LEGEND_MIN_FIELD) return null;
   // A finished stage keeps the two figures that are true forever and withholds
@@ -213,7 +215,7 @@ export function swissLegendRound(fixtures: Parameters<typeof nextUnseatedSwissRo
  * than string surgery in the component.
  */
 export function swissLegendText(legend: SwissLegend, i18n: SwissLegendI18n): string {
-  const rounds = i18n.plural("stage.swissLegend.rounds", legend.rounds);
+  const rounds = legend.rounds === null ? i18n.t("swiss.rounds.automatic") : i18n.plural("stage.swissLegend.rounds", legend.rounds);
   const fixtures = i18n.plural("stage.swissLegend.fixtures", legend.fixtures);
   if (legend.matches === null) {
     return i18n.t("stage.swissLegend.lineComplete", { rounds, fixtures });

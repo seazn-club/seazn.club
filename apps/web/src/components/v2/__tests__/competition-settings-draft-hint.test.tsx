@@ -61,10 +61,10 @@ const statusSelect = (tree: ReactElement[]) =>
 describe("CompetitionSettings — the draft's listing hint", () => {
   it("premise: the hint is real copy, not a missing key", () => {
     expect(HINT).not.toBe("compset.draftUnlisted");
-    expect(HINT).toContain("link");
+    expect(HINT).toBe("Anyone with the link can see it. Listed once you publish.");
   });
 
-  it("a PUBLIC DRAFT says it is link-only and not listed until published", () => {
+  it("a PUBLIC DRAFT says anyone with the link sees it, listed once published", () => {
     expect(mount({ visibility: "public", status: "draft" }).text()).toContain(HINT);
   });
 
@@ -122,17 +122,21 @@ describe("CompetitionSettings — the hint DESCRIBES the Status select, it is no
   });
 });
 
-// #237: the option itself says a draft is not listed, for every draft (public, private or unlisted - none is on a listing).
-// The words are drawn as written: a CSS `capitalize` on the select would print "Draft · Not Listed", so the first letter is
+// #237, P1 g2 #37: the option itself says what a draft's listing is - a public draft is listed once published, a private or
+// link-only one is not listed. The words are drawn as written: a CSS `capitalize` on the select would print "Draft · Not Listed", so the first letter is
 // raised in the text instead.
-describe("CompetitionSettings — the Status select names a draft as not listed", () => {
+describe("CompetitionSettings — the Status select says what a draft's listing is", () => {
   const options = (tree: ReactElement[]) => walk(statusSelect(tree)).filter((el) => el.type === "option");
   const labelOf = (tree: ReactElement[], value: string) => textOf(options(tree).find((el) => propsOf(el).value === value)!);
 
-  it("the draft option reads 'Draft · not listed', whatever the visibility", () => {
+  it("the draft option reads 'listed once you publish' for a public competition, 'not listed' otherwise", () => {
     let checked = 0;
-    for (const visibility of ["public", "private", "unlisted"]) {
-      expect(labelOf(mount({ visibility, status: "draft" }).tree(), "draft"), visibility).toBe("Draft · not listed");
+    for (const [visibility, label] of [
+      ["public", "Draft · listed once you publish"],
+      ["private", "Draft · not listed"],
+      ["unlisted", "Draft · not listed"],
+    ] as const) {
+      expect(labelOf(mount({ visibility, status: "draft" }).tree(), "draft"), visibility).toBe(label);
       checked++;
     }
     expect(checked).toBe(3);

@@ -1,5 +1,5 @@
 // Shared state and helpers (pass/fail counters, check, sessions, the HTTP/DB helpers, tag): see the header of that file.
-import { type Session, raw, call, check, tag, v1, v1data } from "../harness.ts";
+import { type Session, newSession, signIn, raw, call, check, html, tag, v1, v1data } from "../harness.ts";
 
 /**
  * Growth-wave coverage the earlier suites miss (kept per feedback: every
@@ -152,4 +152,84 @@ export async function divisionLifecycleSuite(admin: Session, proOrgId: string): 
     "arch: results intact after restore",
     v1data<{ status: string }>(fixture).status === "decided",
   );
+
+  // --- P1 group 2: one request writes a division and its format, or neither.
+  const names = async () =>
+    v1data<{ name: string }[]>(await v1(admin, `/api/v1/competitions/${proCompId}/divisions`)).map((d) => d.name);
+  const whole = await v1(admin, `/api/v1/competitions/${proCompId}/divisions`, "POST", {
+    name: "With format",
+    ...genericDivision,
+    stages: [{ seq: 1, kind: "league", name: "League" }],
+  });
+  check("atomic: create with stages answers 201", whole.status === 201);
+  const wholeStages = await v1(admin, `/api/v1/divisions/${v1data<{ id: string }>(whole).id}/stages`);
+  check(
+    "atomic: the stages were written with the division",
+    v1data<{ kind: string }[]>(wholeStages).map((s) => s.kind).join() === "league",
+  );
+  // #36: the page streams behind the division's loading.tsx (200 from the first byte), so assert its Fixtures content came.
+  const proOrg = ((await call(admin, "/api/orgs")) as { id: string; slug: string }[]).find((o) => o.id === proOrgId)!;
+  const proSlug = v1data<{ slug: string }>(await v1(admin, `/api/v1/competitions/${proCompId}`)).slug;
+  const freshPage = await html(admin, `/o/${proOrg.slug}/c/${proSlug}/d/${v1data<{ slug: string }>(whole).slug}?tab=fixtures`);
+  check(
+    "atomic: the fresh division's page answers 200 with its Fixtures content",
+    freshPage.status === 200 && freshPage.body.includes('data-testid="division-rules-strip"'),
+  );
+  const before = await names();
+  const noRounds = await v1(admin, `/api/v1/competitions/${proCompId}/divisions`, "POST", {
+    name: "No rounds",
+    ...genericDivision,
+    stages: [{ seq: 1, kind: "swiss", name: "Swiss" }],
+  });
+  check(
+    "atomic: a Swiss without rounds is refused (422 STAGE_SWISS_ROUNDS_REQUIRED, part format)",
+    noRounds.status === 422 &&
+      noRounds.json.error?.code === "STAGE_SWISS_ROUNDS_REQUIRED" &&
+      (noRounds.json.error as { part?: string }).part === "format",
+  );
+  check("atomic: and no division is left behind", (await names()).join() === before.join());
+
+  // A second live division of one name is refused; restoring an archived one whose name is taken adds " (2)".
+  const dupe = await v1(admin, `/api/v1/competitions/${proCompId}/divisions`, "POST", {
+    name: "  with FORMAT ",
+    ...genericDivision,
+  });
+  check(
+    "names: duplicate create is 409 DIVISION_NAME_TAKEN",
+    dupe.status === 409 && dupe.json.error?.code === "DIVISION_NAME_TAKEN",
+  );
+  const wholeId = v1data<{ id: string }>(whole).id;
+  await v1(admin, `/api/v1/divisions/${wholeId}/archive`, "POST");
+  const again = await v1(admin, `/api/v1/competitions/${proCompId}/divisions`, "POST", {
+    name: "With format",
+    ...genericDivision,
+  });
+  check("names: an archived division does not hold its name", again.status === 201);
+  const back = await v1(admin, `/api/v1/divisions/${wholeId}/archive`, "DELETE");
+  check("names: restore adds (2) to a taken name", v1data<{ name: string }>(back).name === "With format (2)");
+
+  // Engine 12.1.0: football's 5-a-side preset reaches the product through `sync:sports`, so a division can take it.
+  const fives = await v1(admin, `/api/v1/competitions/${proCompId}/divisions`, "POST", {
+    name: "Fives",
+    sport_key: "football",
+    variant_key: "5-a-side",
+  });
+  check("presets: a football 5-a-side division is created (201)", fives.status === 201);
+
+  // --- The new-division builder's Format step is server-rendered (#46, #48, #172). A fresh owner has run no division, so the
+  // builder opens on football: its planner carries the Match length box, a knockout at football's own length is over the
+  // planner's four hours, and League, a team sport's, is among the cards shown.
+  const planner = newSession();
+  await signIn(planner, `delivered+smoke-planner-${tag}@resend.dev`);
+  const plannerComp = v1data<{ id: string; slug: string }>(
+    await v1(planner, "/api/v1/competitions", "POST", { ends_on: "2030-12-31", name: `Planner ${tag}` }),
+  );
+  const plannerOrg = ((await call(planner, "/api/orgs")) as { slug: string }[])[0];
+  const builder = await html(planner, `/o/${plannerOrg.slug}/c/${plannerComp.slug}/d/new`);
+  check("planner: the new-division page renders", builder.status === 200);
+  check("planner: the Format step has the Match length box", builder.body.includes('data-testid="division-builder-plan-minutes"'));
+  check("planner: football's knockout says it is over the planner's hours", builder.body.includes('data-testid="division-builder-over-hours-knockout"'));
+  const leagueCard = /<label[^>]*data-template="league"[^>]*>/.exec(builder.body)?.[0] ?? "";
+  check("planner: the League card carries its estimate", builder.body.includes('data-testid="division-builder-estimate-league"'));
+  check("planner: League is shown, not folded behind Show more, for a team sport", /class="flex /.test(leagueCard));
 }

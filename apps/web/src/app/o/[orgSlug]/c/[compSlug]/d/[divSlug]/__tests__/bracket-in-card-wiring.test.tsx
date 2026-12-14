@@ -98,7 +98,7 @@ vi.mock("@/server/external-play/camera-policy", async (importOriginal) => {
   return { ...actual, competitionCameraPolicy: vi.fn(async () => "off") };
 });
 
-import DivisionPage from "../page";
+import DivisionPage from "./_division-page";
 
 const PAGE = {
   auth: { orgId: "org-1", userId: "user-1", role: "owner" },

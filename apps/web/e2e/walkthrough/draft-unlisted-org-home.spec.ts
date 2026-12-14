@@ -121,8 +121,8 @@ test("a new public draft is off the org home but open by link; publishing it fro
   await expect(status, "the hint is the select's description").toHaveAccessibleDescription(
     ui("compset.draftUnlisted"),
   );
-  await expect(status.locator("option:checked"), "the status itself says it is not listed (#237)").toHaveText(
-    ui("compset.status.draftNotListed"),
+  await expect(status.locator("option:checked"), "the status itself says it is listed once published (#237, #37)").toHaveText(
+    ui("compset.status.draftListedOnPublish"),
   );
   await status.selectOption("published");
   await expect(hint, "the hint follows the form, before any save").toHaveCount(0);

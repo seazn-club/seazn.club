@@ -151,7 +151,9 @@ describe.skipIf(!HAS_DB)("slug hygiene (PROMPT-30)", () => {
     const { auth } = await seedOrg();
     const c = await createCompetition(auth, compInput("Dup Cup"));
     const a = await createDivision(auth, c.id, divInput("Open"));
-    const b = await createDivision(auth, c.id, divInput("Open"));
+    // Two live divisions cannot share a name (#334), but two names can share a
+    // slug base, and that is what the dedupe is for.
+    const b = await createDivision(auth, c.id, divInput("Open!"));
     expect(a.slug).toBe("open");
     expect(b.slug).toBe("open-2");
   });

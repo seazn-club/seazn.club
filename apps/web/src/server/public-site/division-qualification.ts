@@ -40,10 +40,10 @@ import {
   type QualificationView,
 } from "./qualification-view";
 
-/** A stage as the public views and the console read it: its id and kind, the
- *  V414 columns `stageQualMeta` maps, and (W2d T9) its table rules from the one
+/** A stage as the public views and the console read it: its id, kind and status (P1 G3 #3: `complete` is what turns the
+ *  past-tense words on), the V414 columns `stageQualMeta` maps, and (W2d T9) its table rules from the one
  *  loader — absent or null when the loader refused the stage (no status). */
-export type QualStage = { id: string; kind: string; table_rules?: StageTableRulesDoc | null } & Parameters<typeof stageQualMeta>[0];
+export type QualStage = { id: string; kind: string; status: string; table_rules?: StageTableRulesDoc | null } & Parameters<typeof stageQualMeta>[0];
 
 /** One standings table: the stage's overall snapshot (`pool_id` null) or one
  *  pool's. */
@@ -103,7 +103,12 @@ export function divisionQualification(
     if (!i.module_ && pointsRuleScoresForfeits(rules.points)) return null;
     return buildQualificationView({
       // The rule in force: one authority, the loader (no SQL column publishes it — T9 review m3).
-      stage: { id: stage.id, kind: stage.kind, meta: { ...stageQualMeta(stage), tablePointsRule: rules.points } },
+      stage: {
+        id: stage.id,
+        kind: stage.kind,
+        finished: stage.status === "complete",
+        meta: { ...stageQualMeta(stage), tablePointsRule: rules.points },
+      },
       poolId: snap.pool_id ?? null,
       rows: snap.rows,
       fixtures: i.fixtures,

@@ -392,6 +392,15 @@ describe.skipIf(!HAS_DB)("the funnel claim's named refusals", () => {
     expect(ok.body.data?.redirect).toMatch(/^\/o\//);
   });
 
+  it("a first day past five years: 422 DATE_TOO_FAR, signed in, NOTHING written — never the part-built card", async () => {
+    const { token, email } = await draft({ start_date: "2099-12-31" });
+    const got = await claim(token);
+    expect(got.status).toBe(422);
+    expect(got.body).toMatchObject({ ok: false, code: "DATE_TOO_FAR" });
+    expect(await orgsCreatedBy((await userOf(email))!), "no organisation either").toBe(0);
+    expect(h.captured, "an expected refusal, not a server fault").toEqual([]);
+  });
+
   it("making the new org the active one fails: FUNNEL_CLAIM_SIGNED_IN as well", async () => {
     h.failActiveOrg = true;
     const { token, email } = await draft();

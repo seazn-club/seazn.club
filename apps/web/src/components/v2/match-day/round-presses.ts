@@ -10,6 +10,7 @@
 import { ApiV1Error } from "@/lib/client-v1";
 import type { CheckinExtendBoardResult } from "@/lib/checkin-extend";
 import { nextRoundNoticeOf, type NextRoundNotice } from "@/lib/swiss-next-round";
+import { SWISS_UNFINISHED_BOARDS_REASON } from "@/lib/swiss-unfinished-refusal";
 import { codeOf, extendBoardPath } from "../checkin-extend-ui";
 
 type Post = (path: string, body?: unknown) => Promise<unknown>;
@@ -105,7 +106,7 @@ export const pairNextPath = (stageId: string): string => `/api/v1/stages/${encod
 export function pairNextRunner(deps: { dispatch: (a: PairNextAction) => void; post: Post; refresh: () => void }) {
   let inflight = false;
   return {
-    /** `round`: the round the press is expected to seat (the panel's `pairNextRound`); the answer's own `swiss_paired_round` wins when it names one. */
+    /** `round`: the round the press is expected to seat (the panel's `pairNextOffer`); the answer's own `swiss_paired_round` wins when it names one. */
     pair: async (stageId: string, round: number): Promise<boolean> => {
       if (inflight) return false;
       inflight = true;
@@ -121,6 +122,8 @@ export function pairNextRunner(deps: { dispatch: (a: PairNextAction) => void; po
           type: "done",
           outcome: err instanceof ApiV1Error ? { ok: false, code: err.code, extra: err.extra } : { ok: false, code: "UNKNOWN", extra: {} },
         });
+        // #275: games still to finish means the press should have been waiting, so this page is behind - re-read the day.
+        if (err instanceof ApiV1Error && err.code === "STAGE_NOT_READY" && err.extra.reason === SWISS_UNFINISHED_BOARDS_REASON) deps.refresh();
       } finally {
         inflight = false;
       }

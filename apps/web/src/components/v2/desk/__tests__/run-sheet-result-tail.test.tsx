@@ -116,8 +116,8 @@ describe("outcomeTextParts — the result cut where the winner's name ends", () 
       const msg = msgOf(d);
       for (const c of CASES) {
         const ledger = forfeitLedgerOfReason(c.abandon);
-        const full = outcomeText(msg, c.outcome, NAMES, ledger);
-        const parts = outcomeTextParts(msg, c.outcome, NAMES, ledger);
+        const full = outcomeText(msg, c.outcome, NAMES, "league", ledger);
+        const parts = outcomeTextParts(msg, c.outcome, NAMES, "league", ledger);
         const label = `${locale} ${c.name}`;
         expect(full, `${label}: a result line`).not.toBeNull();
         expect(parts, label).not.toBeNull();
@@ -133,11 +133,11 @@ describe("outcomeTextParts — the result cut where the winner's name ends", () 
 
   it("no outcome reads no parts; a winner missing from the names reads '?', as outcomeText does", () => {
     const msg = msgOf(LOCALES.en!);
-    expect(outcomeTextParts(msg, null, NAMES)).toBeNull();
+    expect(outcomeTextParts(msg, null, NAMES, "league")).toBeNull();
     const stranger = { kind: "award", winner: "zz", loser: "e1", reason: "walkover" };
-    const parts = outcomeTextParts(msg, stranger, NAMES)!;
+    const parts = outcomeTextParts(msg, stranger, NAMES, "league")!;
     expect(parts.lead).toBe("?");
-    expect(parts.lead + parts.tail).toBe(outcomeText(msg, stranger, NAMES));
+    expect(parts.lead + parts.tail).toBe(outcomeText(msg, stranger, NAMES, "league"));
   });
 
   it("splitResultTail cuts only a line that ENDS with the tail; anything else is all lead", () => {
@@ -210,7 +210,7 @@ describe("the run sheet's phone line never truncates the result's tail (loop H F
     let checked = 0;
     for (const c of CASES) {
       const html = renderToStaticMarkup(
-        <RunSheetRow
+        <RunSheetRow stageKind="league"
           fixture={fx({ status: c.status, outcome: c.outcome, abandon_reason: c.abandon })}
           awaitsSettle={false}
           href="/f/1"
@@ -236,7 +236,7 @@ describe("the run sheet's phone line never truncates the result's tail (loop H F
       // The visible text is unchanged: round meta, the void status where there is one, then the result.
       const meta = msg("schedule.round", { n: 2 });
       const status = VOID_STATUSES.has(c.status) ? `${fixtureStatusLabel(msg, c.status)} · ` : "";
-      expect(lead.text + tail.text, c.name).toBe(`${meta} · ${status}${outcomeText(msg, c.outcome, NAMES, forfeitLedgerOfReason(c.abandon))}`);
+      expect(lead.text + tail.text, c.name).toBe(`${meta} · ${status}${outcomeText(msg, c.outcome, NAMES, "league", forfeitLedgerOfReason(c.abandon))}`);
       if (c.winner !== null) expect(lead.text.endsWith(c.winner), `${c.name}: the name is what truncates`).toBe(true);
       checked++;
     }
@@ -245,7 +245,7 @@ describe("the run sheet's phone line never truncates the result's tail (loop H F
 
   it("a row with no result keeps its line whole: one truncating span, no tail", () => {
     const html = renderToStaticMarkup(
-      <RunSheetRow fixture={fx({})} awaitsSettle={false} href="/f/1" tz="UTC" orgTz="UTC" nowMs={Date.UTC(2026, 8, 5, 12)} canEdit entrantNames={NAMES} />,
+      <RunSheetRow stageKind="league" fixture={fx({})} awaitsSettle={false} href="/f/1" tz="UTC" orgTz="UTC" nowMs={Date.UTC(2026, 8, 5, 12)} canEdit entrantNames={NAMES} />,
     );
     const s = spans(phoneLine(html).inner);
     expect(s.filter((x) => x.cls.includes("shrink-0") && x.cls.includes("whitespace-pre")), "no tail span").toHaveLength(0);

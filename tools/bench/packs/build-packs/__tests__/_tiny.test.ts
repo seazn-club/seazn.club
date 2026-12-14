@@ -274,7 +274,7 @@ describe("buildSeedPlan — the T4 generalisation, exercised on a REAL two-divis
     // MANUAL — a named assignment onto rr-r1-c1, carried through verbatim.
     expect(dee.personRef).toBe("p-dee");
     expect(dee.role_keys).toEqual(["referee"]);
-    expect(dee.unavailable).toEqual([{ date: "2099-01-02", note: "family commitment" }]);
+    expect(dee.unavailable).toEqual([{ date: "2031-01-03", note: "family commitment" }]);
     expect(dee.assignments).toEqual([
       { divisionRef: "d-tiny", fixtureExtKey: "rr-r1-c1-L1", roleKey: "referee" },
     ]);
@@ -328,10 +328,10 @@ describe("packs/_tiny.json — venues and scheduleConfig (B04 T6)", () => {
       // again: a court renamed in the venue block and not in the config would
       // otherwise pass here and only fail at `encodeConstraints`, live.
       expect(cfg.courts).toEqual(courtRefs);
-      // Inside the competition window (2099-01-01..2099-01-03) — a startAt
+      // Inside the competition window (2031-01-02..2031-01-04) — a startAt
       // outside it 422s SCHEDULE_OUTSIDE_COMPETITION on the settings PUT.
       expect(typeof cfg.startAt).toBe("string");
-      expect(String(cfg.startAt).startsWith("2099-01-01")).toBe(true);
+      expect(String(cfg.startAt).startsWith("2031-01-02")).toBe(true);
       // An explicit UTC offset: `encodeConstraints` THROWS on an offsetless
       // ISO string, because reading one against the host timezone would make
       // the checker's oracle machine-dependent.

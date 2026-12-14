@@ -74,6 +74,7 @@ function fx(o: Partial<RunSheetFixture> = {}): RunSheetFixture {
 function row(options: { canEdit?: boolean; streamState?: HoldState; fixture?: RunSheetFixture } = {}): ReactElement[] {
   return renderIsland(RunSheetRow, {
     fixture: options.fixture ?? fx(),
+    stageKind: "league",
     href: HREF,
     tz: TZ,
     orgTz: ORG_TZ,

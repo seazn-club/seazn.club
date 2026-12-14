@@ -9,7 +9,7 @@ Every division has a **Settings** tab beside Entrants, Fixtures, Standings and S
 
 ![A division's Settings tab: General, a note pointing to Division rules, Required court tags, News auto-drafts, Public page, Sharing and embed, and the Danger zone](/help/divisions/settings-tab.webp "The Settings tab of a division that has not started")
 
-- **General.** Rename the division with **Save name**. Upload a **Card logo** with **Upload image**. Without one, the card wears a monogram.
+- **General.** Rename the division with **Save name**. A name another division of the competition already has is refused, with **Open it** to go to that division. Upload a **Card logo** with **Upload image**. Without one, the card wears a monogram.
 - **Required court tags.** Court tags the division requires. It reads "Any court" until you set some.
 - **News auto-drafts.** A section that reads Off until you change it. See [news](/help/sharing/news).
 - **Public page.** Holds options for the division's public page, such as whether seed numbers show.
@@ -20,7 +20,7 @@ Some sports add sections. A chess division also has **Online play** and **Camera
 
 ## The format and the rules are not here
 
-A note on the tab says so: the format, the match rules, the points and the tie-breaks are set on the **Fixtures** tab, under **Division rules**. Choose **Open Division rules** to jump there.
+A note on the tab says so: the format, the match rules, the points and the tie-breaks are set on the **Fixtures** tab, under **Division rules**. Choose **Open Division rules** to jump there. Once a match has started, the card is folded into a **Division rules** button in that tab's filter bar; press it to open the card.
 
 - **Format** changes the competition structure. See [a division's life](/help/divisions/lifecycle) for when it locks.
 - **Match rules**, **Points** and **Tie-breaks** on the **Division rules** card are the division's rules. The card says every stage plays them unless the stage's own card sets different ones. A stage card has its own **Match rules**, **Points** and **Tie-breaks** for that stage alone.

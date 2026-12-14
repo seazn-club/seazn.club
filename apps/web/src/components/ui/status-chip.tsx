@@ -3,7 +3,7 @@
 // vocabulary is a data table, not scattered class strings.
 import { type MessageKey } from "@/lib/messages";
 import { chipShowsCount } from "@/lib/public-site";
-import { UNLISTED_STATUS } from "@/lib/competition-listing";
+import { UNLISTED_STATUS, publishWouldList } from "@/lib/competition-listing";
 import { msgFor } from "@/lib/messages-i18n";
 import type { Locale } from "@/lib/i18n-constants";
 
@@ -101,6 +101,7 @@ export function StatusChip({
   className = "",
   locale = "en",
   competitionStatus,
+  competitionVisibility,
 }: {
   state: ChipState;
   className?: string;
@@ -108,11 +109,17 @@ export function StatusChip({
    *  listing, so its "Draft" says so (#237). The state "draft" alone cannot tell: it is read off the divisions, and a quiet
    *  PUBLISHED competition reads it too while being listed. */
   competitionStatus?: string;
+  /** The competition's visibility, passed beside `competitionStatus`: a public draft is listed once published and says so
+   *  (P1 g2 #37). Absent, or link-only or private: "not listed". */
+  competitionVisibility?: string;
   /** Active locale for the chip vocabulary; server callers pass the resolved
    *  locale, everyone else gets English. */
   locale?: Locale;
 }) {
-  const word = state === "draft" && competitionStatus === UNLISTED_STATUS ? "compset.status.draftNotListed" : CHIP_KEY[state];
+  const draftWord = publishWouldList({ visibility: competitionVisibility ?? "", status: competitionStatus ?? "" })
+    ? "compset.status.draftListedOnPublish"
+    : "compset.status.draftNotListed";
+  const word = state === "draft" && competitionStatus === UNLISTED_STATUS ? draftWord : CHIP_KEY[state];
   return (
     <span
       data-chip={state}

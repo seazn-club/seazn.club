@@ -10,6 +10,7 @@ import { useEffect, useRef, useState } from "react";
 // sibling stages-panel-*.test.tsx files for the same pattern). Each row is a
 // raw file-download link (not a client <Link>), matching how every other
 // export button in this codebase links straight to the /api/v1 route.
+import { ChevronDown, FileText } from "lucide-react";
 import { useMsg } from "@/components/i18n/dict-provider";
 import { downloadBlob } from "@/lib/download-blob";
 
@@ -197,17 +198,21 @@ export function DocumentsMenu({
   ];
 
   return (
-    <details ref={rootRef} className="relative">
+    // #170: the second button of the fixtures bar (documents-menu's one mount). On a phone the menu positions against the bar, the
+    // nearest positioned box, so it spans the bar and never runs off the screen; from `md` it hangs under the button's right edge.
+    <details ref={rootRef} className="group max-md:flex-auto md:relative">
       <summary
-        className="btn btn-ghost cursor-pointer text-xs [&::-webkit-details-marker]:hidden"
+        className="inline-flex min-h-11 w-full cursor-pointer list-none items-center justify-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 text-xs font-semibold text-slate-700 hover:bg-slate-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-purple-600 group-open:border-purple-200 group-open:bg-purple-50 group-open:text-purple-800 max-md:gap-1 max-md:px-1.5 [&::-webkit-details-marker]:hidden"
         data-testid="documents-menu-trigger"
       >
+        <FileText aria-hidden className="h-4 w-4 shrink-0" />
         {msg("documents.title")}
+        <ChevronDown aria-hidden className="h-3.5 w-3.5 shrink-0 transition-transform group-open:rotate-180 motion-reduce:transition-none" />
       </summary>
       <div
         role="menu"
         aria-label={msg("documents.title")}
-        className="absolute right-0 top-9 z-20 w-64 rounded-xl border border-purple-100 bg-white py-1 shadow-lg"
+        className="absolute top-full z-20 mt-1 rounded-xl border border-purple-100 bg-white py-1 shadow-lg max-md:inset-x-0 md:right-0 md:w-64"
       >
         {rows.map((row) => (
           <div key={row.label} className="px-3 py-2 text-sm text-slate-700">

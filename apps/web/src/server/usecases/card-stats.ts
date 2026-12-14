@@ -8,7 +8,7 @@ import type { AuthCtx } from "@/server/api-v1/auth";
 // `buildCourtDirectory`) — a bare joined `courts.name` can't tell apart two
 // venues that legally share one court name.
 import { courtNamesById } from "./schedule";
-import { storedVoidLineSql } from "@/server/engine-db/system-bye-sql";
+import { countsAsMatchSql } from "@/server/engine-db/system-bye-sql";
 import type { MessageKey } from "@/lib/messages";
 import { stageKindsLabel } from "@/lib/stage-kind-label";
 
@@ -88,20 +88,18 @@ export interface DivisionCardStats {
   next: NextFixture | null;
 }
 
-// "Played" = a recorded result (decided/finalized), plus generation-time
-// award byes (forfeited with one side null — knockout + swiss sit-outs).
+// Both figures count MATCHES only (`countsAsMatchSql`, P1 G3 #77: no byes, no void lines - a bye line still owed a walkover is one).
+// "Played" = a recorded result (decided/finalized), plus a walkover over a seat nobody holds (forfeited with one side null).
 // Two-sided forfeited walkovers stay out so they match division-phase's
-// PLAYED_STATUSES. Without the bye clause, a sit-out sits in `total`
-// forever and the ledger reads "N-1 of N" for a round that is done.
-// Denominator still excludes cancelled fixtures.
+// PLAYED_STATUSES. Denominator still excludes cancelled fixtures.
 // W2a ruling D-H2: a held level result (`needs_decision`) counts — division-phase.ts's PLAYED_STATUSES says the same, so
 // the "N of M played" beside the pill and the phase under it agree. (A recorded abandon awaiting its settle is stored
 // `abandoned`; this SQL count cannot see that it is held, so it stays out here and the phase alone counts it.)
 const PLAYED = ["decided", "finalized", "needs_decision"] as const;
 
 /** The SQL `played` clause of `listDivisionCardStats` below, for one row in TS: a played status, or a forfeit with an empty
- *  seat (a bye award, a walkover over a dead seat). The desk reads it (W4 B1b fix round 1, Q1) to take a row its "N of M
- *  played" does not count back out of exactly the number this file put it in. Keep it beside the SQL it restates. */
+ *  seat (a walkover over a dead seat). The desk reads it for a division with no card row, over the rows `countsAsMatch` keeps.
+ *  Keep it beside the SQL it restates. */
 export function cardStatsCountsPlayed(f: { status: string; home_entrant_id: string | null; away_entrant_id: string | null }): boolean {
   return (
     (PLAYED as readonly string[]).includes(f.status) ||
@@ -159,13 +157,13 @@ export async function listCompetitionCardStats(
           where d.competition_id = c.id and d.archived_at is null
             and (f.status in ${tx([...PLAYED])}
               or (f.status = 'forfeited'
-                and (f.home_entrant_id is null or f.away_entrant_id is null)))) as played,
+                and (f.home_entrant_id is null or f.away_entrant_id is null)))
+            and ${countsAsMatchSql(tx, "f")}) as played,
         (select count(*)::int from fixtures f
           join divisions d on d.id = f.division_id
           where d.competition_id = c.id and d.archived_at is null
             and f.status <> 'cancelled'
-            -- W6 T14c fix round 1 (M1): a double elimination's void line is no match, so no part of M (the desk takes it out of the division's the same way).
-            and not ${storedVoidLineSql(tx, "f")}) as total,
+            and ${countsAsMatchSql(tx, "f")}) as total,
         coalesce((select array_agg(x.sport_key order by x.n desc, x.sport_key)
           from (select d.sport_key, count(*) as n from divisions d
                  where d.competition_id = c.id and d.archived_at is null
@@ -247,9 +245,10 @@ export async function listDivisionCardStats(
           where f.division_id = d.id
             and (f.status in ${tx([...PLAYED])}
               or (f.status = 'forfeited'
-                and (f.home_entrant_id is null or f.away_entrant_id is null)))) as played,
+                and (f.home_entrant_id is null or f.away_entrant_id is null)))
+            and ${countsAsMatchSql(tx, "f")}) as played,
         (select count(*)::int from fixtures f
-          where f.division_id = d.id and f.status <> 'cancelled') as total,
+          where f.division_id = d.id and f.status <> 'cancelled' and ${countsAsMatchSql(tx, "f")}) as total,
         nf.next
       from divisions d
       left join registration_settings rs on rs.division_id = d.id

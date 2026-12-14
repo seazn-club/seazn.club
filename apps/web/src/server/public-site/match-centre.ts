@@ -101,6 +101,7 @@ import { courtSubLines, scoreLevels } from "@/lib/score/levels";
 import { intlLocaleFor } from "@/lib/public-date-locale";
 import { forfeitLedgerOf, forfeitSentence, forfeitTag, type ForfeitEntrantStatuses } from "@/lib/forfeit-tag";
 import { isIfNeededReset } from "@/lib/reset-row";
+import { byeSitter, byeWordKey } from "@/lib/bye-words";
 import { isStaleFixture, NOT_FINISHED_KEY } from "@/lib/live-staleness";
 import type { PublicFixture } from "./data";
 import type { PublicPerson } from "./public-lineups";
@@ -131,6 +132,8 @@ export interface MatchCentreInput {
   now: Date;
   hrefs: { division: string; competition: string; calendar: string | null };
   stage: { name: string; roundLabel: string | null } | null;
+  /** P1 G3 #78: the fixture's stage kind, which bye sentence a bye line reads (`byeWordKey`). Absent or null: none. */
+  stageKind?: string | null;
   /** Fix round 1 (Important #2) — the DIVISION's own pinned module version
    *  (`data.ts:190`'s `module_version`, threaded through by Task 9). A single
    *  division's read must always resolve its OWN pinned version
@@ -978,6 +981,7 @@ function buildHeader(
     doubleWalkoverNext?: string | null;
     unseatedForfeitLoser?: { readonly id: string; readonly name: string } | null;
     entrantStatuses?: ForfeitEntrantStatuses;
+    stageKind?: string | null;
   },
   onlineGameInPlay: boolean,
   onlineGameStarting: boolean,
@@ -1129,6 +1133,10 @@ function buildHeader(
     });
     statusLine = sentence.params === undefined ? { key: sentence.key } : { key: sentence.key, params: sentence.params };
   }
+
+  // P1 G3 #78 (owner 14 Dec): a bye reads why the side has no match, by the stage kind, awarded or not - never "Forfeited",
+  // "Starts …" or a result. Last, so no other branch outranks it.
+  if (forfeitExtra.stageKind != null && byeSitter(fixture) !== null) statusLine = { key: byeWordKey(forfeitExtra.stageKind) };
 
   // Both read through the SHARED readers in `lib/public-site.ts` — the same
   // ones `live-score.tsx` uses — rather than reaching into `summary.detail`
@@ -1477,6 +1485,7 @@ export function buildMatchCentre(input: MatchCentreInput): MatchCentreDocT {
       doubleWalkoverNext: input.doubleWalkoverNext,
       unseatedForfeitLoser: input.unseatedForfeitLoser,
       entrantStatuses: input.entrantStatuses,
+      stageKind: input.stageKind,
     },
     input.onlineGameInPlay === true,
     input.onlineGameStarting === true,

@@ -192,7 +192,7 @@ async function load(
   const rules = stage.table_rules;
   expect(rules, "the public read carries the stage's table rules").toBeTruthy();
   const view = buildQualificationView({
-    stage: { id: stage.id, kind: stage.kind, meta: { ...stageQualMeta(stage), tablePointsRule: rules!.points } },
+    stage: { id: stage.id, kind: stage.kind, finished: stage.status === "complete", meta: { ...stageQualMeta(stage), tablePointsRule: rules!.points } },
     poolId,
     rows: snap?.rows ?? [],
     // W2c X-PT-1: the played facts as the public surfaces read them (one read of the forfeit-shaped ledgers).

@@ -15,7 +15,7 @@ import { assertOnlineFormat } from "@/server/usecases/online-package/format";
  *  plate and the qualifying-into-main draw, which are knockouts. Typed from the spec. */
 const RUNS_ONLINE = ["swiss", "swiss_playoff", "swiss_knockout", "knockout", "double_elim", "ko_plate", "qualifying_main"];
 /** A league, a group or a ladder anywhere in the format refuses it; americano and mexicano are neither Swiss nor knockout. */
-const REFUSED_ONLINE = ["league", "league_ko", "groups_ko", "group_only", "group_stepladder", "group_playoffs", "americano", "mexicano", "ladder"];
+const REFUSED_ONLINE = ["league", "league_ko", "groups_ko", "group_only", "groups_super_ko", "group_stepladder", "group_playoffs", "americano", "mexicano", "ladder"];
 
 describe("onlineRefusedKind: the first stage kind Online Chess does not run", () => {
   it("names the first refused kind, in stage order, and null for a format that runs", () => {

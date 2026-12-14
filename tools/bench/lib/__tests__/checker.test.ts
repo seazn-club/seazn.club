@@ -814,7 +814,7 @@ describe("checkBoard", () => {
 // default run (verified by hand against all five constraints in both
 // places):
 //
-//   fx-tiny-1  2099-01-01 (Thu)  09:00  c-tiny-1   [the R22 pin: this
+//   fx-tiny-1  2031-01-02 (Thu)  09:00  c-tiny-1   [the R22 pin: this
 //                                                    division's first
 //                                                    declared stream is
 //                                                    ALWAYS locked to its own
@@ -826,13 +826,13 @@ describe("checkBoard", () => {
 //                                                    starts at 09:30, not
 //                                                    09:00: it must abut this
 //                                                    fixture, not swallow it]
-//   fx-tiny-2  2099-01-01 (Thu)  09:45  c-tiny-2
-//   fx-tiny-3  2099-01-02 (Fri)  09:00  c-tiny-1
+//   fx-tiny-2  2031-01-02 (Thu)  09:45  c-tiny-2
+//   fx-tiny-3  2031-01-03 (Fri)  09:00  c-tiny-1
 //
 // Each violation case moves exactly ONE fixture, chosen so it trips the
 // named rule alone: `_tiny.ts`'s court hours close an hour before its
 // session windows do, specifically so a move can cross one bound without
-// the other, and day 3 (2099-01-03) is left off the session-window list on
+// the other, and day 3 (2031-01-04) is left off the session-window list on
 // purpose so it stays the region that violates 2a.
 describe("checkBoard — _tiny's own declared config is live (B04 T7a)", () => {
   const TINY_PACK = buildTinyPack();
@@ -881,9 +881,9 @@ describe("checkBoard — _tiny's own declared config is live (B04 T7a)", () => {
 
   const TINY_DIVISION_ID = "div-tiny";
   const TINY_TEMPLATE = [
-    { fixtureId: "fx-tiny-1", extKey: "rr-r1-c1", iso: "2099-01-01T09:00:00.000Z", courtId: "crt-1", roundNo: 1 },
-    { fixtureId: "fx-tiny-2", extKey: "rr-r2-c1", iso: "2099-01-01T09:45:00.000Z", courtId: "crt-2", roundNo: 2 },
-    { fixtureId: "fx-tiny-3", extKey: "rr-r3-c1", iso: "2099-01-02T09:00:00.000Z", courtId: "crt-1", roundNo: 3 },
+    { fixtureId: "fx-tiny-1", extKey: "rr-r1-c1", iso: "2031-01-02T09:00:00.000Z", courtId: "crt-1", roundNo: 1 },
+    { fixtureId: "fx-tiny-2", extKey: "rr-r2-c1", iso: "2031-01-02T09:45:00.000Z", courtId: "crt-2", roundNo: 2 },
+    { fixtureId: "fx-tiny-3", extKey: "rr-r3-c1", iso: "2031-01-03T09:00:00.000Z", courtId: "crt-1", roundNo: 3 },
   ] as const;
 
   /** One of `_tiny`'s three real `d-tiny` fixtures, at its own live-run slot
@@ -937,7 +937,7 @@ describe("checkBoard — _tiny's own declared config is live (B04 T7a)", () => {
     // window: rest stays huge, the day cap (2) is not reached on day 1 or
     // day 3, and round order still holds (round 3 later than round 2, day 3
     // after day 1).
-    const moved = tinyFixture(2, { iso: "2099-01-03T09:00:00.000Z" });
+    const moved = tinyFixture(2, { iso: "2031-01-04T09:00:00.000Z" });
     const r = checkBoard(tinyBoard([tinyFixture(0), tinyFixture(1), moved]), TINY_CONSTRAINTS);
     expect(kinds(r.findings)).toEqual(["outside_session_windows"]);
     expect(r.findings[0].fixtureIds).toEqual(["fx-tiny-3"]);
@@ -948,7 +948,7 @@ describe("checkBoard — _tiny's own declared config is live (B04 T7a)", () => {
     // court at 10:00 (still day 1, so the day cap stays at exactly 2; still
     // 30 minutes clear of fx-1's own 09:00-09:30, so rest is untouched) lands
     // inside it.
-    const moved = tinyFixture(1, { iso: "2099-01-01T10:00:00.000Z", courtId: "crt-1" });
+    const moved = tinyFixture(1, { iso: "2031-01-02T10:00:00.000Z", courtId: "crt-1" });
     const r = checkBoard(tinyBoard([tinyFixture(0), moved, tinyFixture(2)]), TINY_CONSTRAINTS);
     expect(kinds(r.findings)).toEqual(["inside_blackout"]);
     expect(r.findings[0].fixtureIds).toEqual(["fx-tiny-2"]);
@@ -959,7 +959,7 @@ describe("checkBoard — _tiny's own declared config is live (B04 T7a)", () => {
     // session window's 20:00 close — the asymmetry `_tiny.ts` declares on
     // purpose so this case cannot be satisfied by the window guard instead.
     // Still c-tiny-2, so the blackout (c-tiny-1 only) is not in play.
-    const moved = tinyFixture(1, { iso: "2099-01-01T19:15:00.000Z" });
+    const moved = tinyFixture(1, { iso: "2031-01-02T19:15:00.000Z" });
     const r = checkBoard(tinyBoard([tinyFixture(0), moved, tinyFixture(2)]), TINY_CONSTRAINTS);
     expect(kinds(r.findings)).toEqual(["outside_court_hours"]);
     expect(r.findings[0].fixtureIds).toEqual(["fx-tiny-2"]);
@@ -970,7 +970,7 @@ describe("checkBoard — _tiny's own declared config is live (B04 T7a)", () => {
     // declared floor of 15. Both entrants play every fixture, so both
     // series breach — matching the abstract rest tests above, grounded in
     // _tiny's own numbers instead. Still c-tiny-2, so the blackout is moot.
-    const moved = tinyFixture(1, { iso: "2099-01-01T09:35:00.000Z" });
+    const moved = tinyFixture(1, { iso: "2031-01-02T09:35:00.000Z" });
     const r = checkBoard(tinyBoard([tinyFixture(0), moved, tinyFixture(2)]), TINY_CONSTRAINTS);
     expect(kinds(r.findings)).toEqual(["entrant_below_rest", "entrant_below_rest"]);
     expect(r.findings[0].fixtureIds).toEqual(["fx-tiny-1", "fx-tiny-2"]);
@@ -989,8 +989,8 @@ describe("checkBoard — _tiny's own declared config is live (B04 T7a)", () => {
       fixtureId: "fx-tiny-4",
       divisionId: TINY_DIVISION_ID,
       divisionRef: "d-tiny",
-      start: Date.parse("2099-01-01T15:00:00.000Z"),
-      end: Date.parse("2099-01-01T15:30:00.000Z"),
+      start: Date.parse("2031-01-02T15:00:00.000Z"),
+      end: Date.parse("2031-01-02T15:30:00.000Z"),
       courtId: "crt-2",
       entrantIds: ["e-alpha", "e-bravo"],
       personIds: [],
@@ -1017,7 +1017,7 @@ describe("checkBoard — _tiny's own declared config is live (B04 T7a)", () => {
     // slot onto day 1, c-tiny-2 (not c-tiny-1, so the blackout stays out of
     // it) at 11:00 — 45 minutes clear of fx-2 (09:45-10:15), so rest is not
     // what catches this.
-    const moved = tinyFixture(2, { iso: "2099-01-01T11:00:00.000Z", courtId: "crt-2" });
+    const moved = tinyFixture(2, { iso: "2031-01-02T11:00:00.000Z", courtId: "crt-2" });
     const r = checkBoard(tinyBoard([tinyFixture(0), tinyFixture(1), moved]), TINY_CONSTRAINTS);
     expect(kinds(r.findings)).toEqual(["day_cap_exceeded", "day_cap_exceeded"]);
     expect(r.findings[0].measured).toBe(3);

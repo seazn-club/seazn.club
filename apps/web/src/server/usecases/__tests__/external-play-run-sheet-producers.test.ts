@@ -62,6 +62,7 @@ async function rowFor(r: SeedOnlineChessRoundResult, fixtureId: string, panelOff
     home_slot_label: null, away_slot_label: null, lane: null, is_final: false, third_place: false, conditional: false, ext_key: null,
   };
   const tree = renderIsland(RunSheetRow, {
+    stageKind: "league",
     fixture,
     href: `/o/org/c/comp/d/div/f/1`,
     tz: "UTC",

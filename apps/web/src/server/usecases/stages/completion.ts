@@ -20,6 +20,7 @@ import { fireStageRevalidate } from "./helpers";
 import { seedNextStage, type SeededStage } from "./carry-over";
 import { generateStageFixturesUnpublished } from "./generate";
 import { computeSeedProposal } from "./seed-proposal";
+import { addStageCanRestore } from "@/lib/add-stage-kinds";
 import { markDependentSeedProposalsStale } from "./seed-stale";
 import { TABLE_CUT_DRIFT_KINDS } from "@/lib/table-cut-drift";
 import { isFirstLossProgression, maybeProposePlate } from "../plate-field";
@@ -28,7 +29,6 @@ import { RANK_OVERRIDE_TABLE_KINDS, planRankOverride } from "@/lib/rank-override
 import { readStagePins, readStageSeating } from "../rank-override";
 import { inTheField } from "@/lib/entrant-field";
 import { roundRobinRefusal } from "../roundrobin-refusal";
-import { isRoundRobinRefusalCode } from "@/lib/roundrobin-refusals";
 import { BEST_NTH_REFUSAL_CODES, CROSS_POOL_REFUSAL_CODES } from "@/lib/seeding-error";
 
 /**
@@ -96,8 +96,8 @@ export interface CompleteStageResult extends CompleteResult {
  * Guarded progression (doc 08 §3): no-op unless the completion predicate
  * holds. On completion:
  *  - a `timing: "setup"` next stage (D4a/P5) gets a DRAFT seed proposal
- *    computed (never auto-filled — propose + confirm); its fixtures already
- *    exist as TBD placeholders, generated at division setup time.
+ *    computed (never auto-filled — propose + confirm); its TBD placeholder
+ *    matches are written with it when it has none yet.
  *  - a `timing: "on_complete"` next stage (the OLDER `.qualification`
  *    mechanism) keeps its existing auto-seed-then-generate behaviour,
  *    idempotent — an already-seeded stage is not re-seeded.
@@ -162,6 +162,18 @@ export async function completeStage(
   }
 }
 
+/** What a STAGE_COMPLETED_SEEDING_FAILED wrap says about its refusal: the code as `cause`, with the fields its sentence reads. The
+ *  match writer and the resolver refuse with `EngineError`, not `HttpError`; its `data` is not wire contract, so only the seeded
+ *  shortfall's numbers go out (the same list api-v1/http.ts forwards on the direct door). */
+function wrappedCause(err: unknown): Record<string, unknown> {
+  if (err instanceof HttpError) return err.code === undefined ? {} : { ...err.extra, cause: err.code };
+  if (!EngineError.is(err)) return {};
+  const data = (err.data ?? {}) as Record<string, unknown>;
+  if (data.reason !== "seeded_pool_too_few_qualifiers") return { cause: err.code };
+  const { reason, groups, qualifiers, required, stranded } = data;
+  return { cause: err.code, reason, groups, qualifiers, required, stranded };
+}
+
 /** W5 T17: the stage after `current` still has its draw to take - an `on_complete` progression with no fixtures. A first
  *  Complete that the division's schedule freeze refused the draw leaves exactly this (the completion committed, the
  *  generation was skipped), and a repeat after the freeze lifts is that draw's retry (R10h). A `setup` progression is never
@@ -202,13 +214,14 @@ async function progressCompletedStage(
   current: { division_id: string; seq: number },
   result: CompleteResult,
 ): Promise<CompleteStageResult> {
-  const next = await withTenant(auth.orgId, async (tx) => {
-    const [row] = await tx<{ id: string; progression: Record<string, unknown> | null }[]>`
-      select id, progression from stages
+  // Every later stage: the first is the one to draw, and their kinds say whether a refusal of that draw may name delete-and-add-again.
+  const later = await withTenant(auth.orgId, (tx) =>
+    tx<{ id: string; kind: string; progression: Record<string, unknown> | null }[]>`
+      select id, kind, progression from stages
       where division_id = ${current.division_id} and seq > ${current.seq}
-      order by seq limit 1`;
-    return row ?? null;
-  });
+      order by seq`,
+  );
+  const next = later[0] ?? null;
   const nextProgression = next?.progression as (ProgressionSpec & { timing: "setup" | "on_complete" }) | null | undefined;
 
   await fireStageRevalidate(auth.orgId, stageId);
@@ -259,7 +272,8 @@ async function progressCompletedStage(
     // misconfiguration, not a "wait for it" case, and must propagate — same
     // as QUALIFICATION_INVALID does.
     try {
-      const proposal = await computeSeedProposal(auth, next!.id);
+      // Keeps a live draft of the same slate: a second press that saw the stage complete may have taken the division lock first.
+      const proposal = await computeSeedProposal(auth, next!.id, { refreshSameSlate: true });
       return { ...result, seed_proposal: { id: proposal.id, status: proposal.status } };
     } catch (err) {
       // F3 ultrareview finding 4 — this stage's completion committed in its
@@ -281,18 +295,15 @@ async function progressCompletedStage(
           { event: "seed_proposal_compute_failed", stageId, nextStageId: next!.id, err: String(err) },
           "stage completed, but computing the next stage's seed proposal failed",
         );
-        // B4 fix wave (12b m1): a round-robin refusal (RR_CUT_EXCEEDS_FIELD) rides inside the wrap by name with its own fields, so the
-        // desk says that sentence in the reader's language instead of the server's English reason.
-        // W5 app PR B T4 (K19): so does a best-Nth cut nobody can supply (SEEDING_BESTNTH_NO_SUPPLIER), said in the seeding copy.
-        const cause =
-          err instanceof HttpError && err.code !== undefined && (isRoundRobinRefusalCode(err.code) || BEST_NTH_REFUSAL_CODES.has(err.code) || CROSS_POOL_REFUSAL_CODES.has(err.code))
-            ? { ...err.extra, cause: err.code }
-            : {};
+        // Every coded refusal rides inside the wrap by name with its own fields, so the desk says it in the reader's language and
+        // never in the server's English (lib/completed-seeding-failed.ts: round-robin and seeding sentences, a frozen timetable,
+        // and one generic sentence for the rest).
+        const cause = wrappedCause(err);
         throw new HttpError(
           409,
           err instanceof Error ? err.message : String(err),
           "STAGE_COMPLETED_SEEDING_FAILED",
-          { ...cause, stageId, nextStageId: next!.id },
+          { ...cause, stageId, nextStageId: next!.id, restorable: addStageCanRestore(later.map((s) => s.kind)) },
         );
       }
       if (!(err instanceof HttpError && err.code === "SEEDING_SOURCE_INCOMPLETE")) throw err;

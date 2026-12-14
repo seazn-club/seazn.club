@@ -18,7 +18,7 @@ import { COUNTRY_SEPARATION_NOT_OFFERED_MESSAGE } from "../../../apps/web/src/li
 import { schemasText } from "./product-text.ts";
 import { SWISS_REQUESTED_BYES_DEFERRED_MESSAGE } from "../../../apps/web/src/lib/swiss-refusals.ts";
 import {
-  API_ONLY_ROWS, BUILDER_DEFAULT_KNOBS, BUILDER_KNOB_BOUNDS, BUILDER_PREFERRED_VARIANT, ROW_KEYS,
+  API_ONLY_ROWS, BUILDER_DEFAULT_KNOBS, BUILDER_KNOB_BOUNDS, BUILDER_PREFERRED_VARIANT, CARD_ROWS, ROW_KEYS,
   SPORT_KEYS, TEMPLATE_ROW_KEYS, UnknownRow, builderDefaultVariant, builderStages, cellId, stagesForRow,
 } from "../lib/catalogue.ts";
 
@@ -74,7 +74,19 @@ describe("catalogue — empty case first", () => {
 describe("catalogue — rows", () => {
   it("every template row exists in the product's STAGE_TEMPLATES, and nothing there is missing from the catalogue", () => {
     const product = STAGE_TEMPLATES.map((t) => t.key).sort();
-    expect([...TEMPLATE_ROW_KEYS].sort()).toEqual(product);
+    expect([...TEMPLATE_ROW_KEYS, ...Object.keys(CARD_ROWS)].sort()).toEqual(product);
+  });
+
+  it("a card another row plays builds that row's graph: the same kinds, pools and feeds", () => {
+    const shape = (stages: { kind: string; config: Record<string, unknown>; progression: unknown }[]) =>
+      stages.map((s) => ({ kind: s.kind, pools: (s.config as { pools?: unknown }).pools, progression: s.progression }));
+    let checked = 0;
+    for (const [card, row] of Object.entries(CARD_ROWS)) {
+      const own = STAGE_TEMPLATES.find((t) => t.key === card)!.build(BUILDER_DEFAULT_KNOBS);
+      expect(shape(own), card).toEqual(shape(stagesForRow(row)));
+      checked++;
+    }
+    expect(checked).toBeGreaterThan(0);
   });
 
   it("a misspelled key throws UnknownRow instead of building a league (Review Focus 2)", () => {
@@ -464,7 +476,7 @@ describe("catalogue — builder parity (text pins; a builder change reds here)",
   // shares with Settings and the validator, so the pin reads the builder's calls by NAME and the mirror by VALUE.
   it("clamp bounds match the builder's drafts' clampKnob calls (format-choice.ts formatStagesFor, FMT5)", () => {
     // App PR B Task 10 fix round 1 (I-3): the plan's courts ride as the fourth argument (an americano's courtCount).
-    expect(BUILDER).toContain("return formatStagesFor(template, { qualified, swissRounds, poolCount, legs, standingsCarry, thirdPlace, bracketReset }, planEntrantCount, planNumber(planVenues, PLAN_BOUNDS.venues));");
+    expect(BUILDER).toContain("return formatStagesFor(template, { qualified, swissRounds, poolCount, superGroups: superGroupsPicked, legs, standingsCarry, thirdPlace, bracketReset }, planEntrantCount, planNumber(planVenues, PLAN_BOUNDS.venues));");
     expect(CHOICE).toContain("clampKnob(knobs.qualified, FORMAT_BOUNDS.qualify.min, FORMAT_BOUNDS.qualify.max)");
     expect(CHOICE).toContain("clampKnob(knobs.poolCount, FORMAT_BOUNDS.pools.min, FORMAT_BOUNDS.pools.max)");
     expect(BUILDER_KNOB_BOUNDS).toEqual({ qualified: FORMAT_BOUNDS.qualify, poolCount: FORMAT_BOUNDS.pools });

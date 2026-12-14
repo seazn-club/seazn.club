@@ -26,9 +26,8 @@ import { AMERICANO_COURTS_INVALID_EN, AMERICANO_MAX_COURTS, AMERICANO_NEEDS_COUR
 // strip-types as the engine imports above do.
 import { TOP_LEVEL_STAGE_DECIDERS } from "../../../lib/top-level-stage-deciders.ts";
 import { AMERICANO_ROUND_MINUTES_REQUIRED_EN, ROUND_MINUTES } from "../../../lib/round-minutes.ts";
-import { Uuid, StageKind, RequiredCourtTags, VenueId, CourtId, Visibility, Slug } from "./common.ts";
+import { Uuid, StageKind, RequiredCourtTags, VenueId, CourtId, Visibility, Slug, TiebreakerKeyS } from "./common.ts";
 import { checkDateOrder, PublicQuotaDegraded } from "./competitions.ts";
-import { TiebreakerKeyS } from "./divisions.ts";
 
 // ---------------------------------------------------------------------------
 // Stages
@@ -292,6 +291,9 @@ export const StageConfig = z
     // is refused by NAME too (`CreateStage`'s check below, 422 AMERICANO_ROUNDS_INVALID); a Swiss keeps the plain floor.
     rounds: z.number().int().min(FORMAT_BOUNDS.swissRounds.min).optional()
       .meta({ description: "Swiss: the rounds (at least 1). Americano: the rotation's rounds, a whole number from 1 to 60 - any other is refused 422 AMERICANO_ROUNDS_INVALID `{min, max}`." }),
+    // P1 G3 (#76): set by the "Swiss" template. While the stage has no match, `rounds` is a placeholder: the first draw stores
+    // the default for its field and keeps the flag (an Undo back to no matches recomputes); saving a number ends it.
+    roundsAuto: z.boolean().optional().meta({ description: "Swiss: the round count follows the number of players. While the stage has no matches, `rounds` is a placeholder and the first draw stores the default for the field; changing the count with `PATCH /stages/{id}` stores `false`." }),
     chess: z.boolean().optional(),
     // W3 T18 (RB3-7(c), signed 252; X-SW-18): a requested half-point or zero-point bye is DEFERRED — no path, and the one
     // key a client would reach for refuses by name (`http.ts` answers 400 SWISS_REQUESTED_BYES_DEFERRED with the guidance).
@@ -365,8 +367,9 @@ const StageBody = z
 export const CreateStage = StageBody
   // W7a app PR B Task 7 (RB7-E8), T15 F9: an americano's rounds under one or past `AMERICANO_ROUNDS.max`, refused by name (`http.ts`: 422 AMERICANO_ROUNDS_INVALID) - asked even when
   // the config's own floor already failed (`when`), so the named issue sits beside zod's and the reader finds it. `rounds` is the Swiss's key
-  // too, so only the stage's kind can say which sentence is owed.
-  .refine((v) => !(v.kind === "americano" && typeof v.config?.rounds === "number" && (v.config.rounds < AMERICANO_ROUNDS.min || v.config.rounds > AMERICANO_ROUNDS.max)), {
+  // too, so only the stage's kind can say which sentence is owed. `when` also hands the predicate a body that failed the type check, so it reads
+  // through `?.`: a `null` stage is zod's own 400, never a TypeError.
+  .refine((v) => !(v?.kind === "americano" && typeof v.config?.rounds === "number" && (v.config.rounds < AMERICANO_ROUNDS.min || v.config.rounds > AMERICANO_ROUNDS.max)), {
     error: AMERICANO_ROUNDS_INVALID_EN,
     path: ["config", "rounds"],
     when: () => true,
@@ -378,7 +381,7 @@ export const CreateStages = z.union([CreateStage, z.array(CreateStage).min(1).ma
 /** PUT /divisions/{id}/stages: the same graph, but for an americano's rounds past the cap (T15 fix round 2, B-5). A stage stored past it before
  *  the cap existed may be sent back as it stands, and only the stored stage can say so: `replaceStages` asks, and refuses any other with the
  *  same 422 AMERICANO_ROUNDS_INVALID. Under one is refused here, as at the create. */
-const ReplaceStage = StageBody.refine((v) => !(v.kind === "americano" && typeof v.config?.rounds === "number" && v.config.rounds < AMERICANO_ROUNDS.min), {
+const ReplaceStage = StageBody.refine((v) => !(v?.kind === "americano" && typeof v.config?.rounds === "number" && v.config.rounds < AMERICANO_ROUNDS.min), {
   error: AMERICANO_ROUNDS_INVALID_EN,
   path: ["config", "rounds"],
   when: () => true,

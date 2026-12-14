@@ -5,6 +5,7 @@ import "server-only";
 import { z } from "zod";
 import { withTenant } from "@/lib/db";
 import { HttpError, PaymentRequiredError } from "@/lib/errors";
+import { assertDatesWithinLimit } from "@/lib/competition-date-limit";
 import { getLimit, requireFeature, withinLimit } from "@/lib/entitlements";
 import { publicDashboardsReason } from "@/lib/feature-copy";
 import { captureServer } from "@/lib/posthog-server";
@@ -314,6 +315,7 @@ export async function createCompetition(
   auth: AuthCtx,
   input: CreateCompetition,
 ): Promise<CompetitionRow> {
+  assertDatesWithinLimit({ starts_on: input.starts_on, ends_on: input.ends_on });
   await assertActiveQuota(auth);
   // NEVER BLOCK A CREATE on the public-dashboard cap (T15/F, owner ruling
   // 2026-09-03). Competitions are public BY DEFAULT now, and Free is 3 active
@@ -670,6 +672,12 @@ export async function patchCompetition(
     if (!before) throw new HttpError(404, "competition not found");
     refOrgSlug = before.org_slug;
     refSlugBefore = before.slug;
+    // The five-year limit judges only a CHANGED date: the settings form re-sends both, and a competition already past the
+    // limit must still save its name.
+    assertDatesWithinLimit({
+      starts_on: patch.starts_on === before.starts_on ? null : patch.starts_on,
+      ends_on: patch.ends_on === before.ends_on ? null : patch.ends_on,
+    });
     // Settings walkthrough F8. `checkDateOrder` (api-v1/schemas/competitions.ts) is a
     // `superRefine` on the request BODY, so it only ever compares the two
     // dates a single request CARRIES — and the settings form always sends

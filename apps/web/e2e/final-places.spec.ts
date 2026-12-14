@@ -9,7 +9,7 @@
 // Badminton only, on purpose: the card reads stored columns (ext_key, status, outcome, the two seats) that no sport's rule reads; the sport-blind rows are swept in the reader's unit tests.
 // No describe is serial: each test builds its own competition over the API (REACHES), so the file stays in the default parallel project.
 import { test, expect, type APIRequestContext, type Page } from "@playwright/test";
-import { TAG, apiJson, divisionPath, expandStageCard, expectNoHorizontalScroll, openBracket, stageCardOf } from "./helpers";
+import { TAG, apiJson, closeStagePanel, divisionPath, expandStageCard, expectNoHorizontalScroll, openBracket, stageCardOf } from "./helpers";
 import { dismissCookieBanner } from "./scorepad-a11y-kit";
 import {
   chipWord,
@@ -208,12 +208,15 @@ test.describe("Final places on a single knockout", () => {
     await expectNoHorizontalScroll(page);
 
     // The console: the card sits in the stage card's body, OUTSIDE the Bracket panel (review I-3) - so unfolding the finished stage (it starts folded, PB1)
-    // is enough, and the Bracket button stays closed. Each name carries where the run ended.
+    // is enough, and it reads the same with the Bracket panel closed. The panel opens with the card (P1 G3 #81), so it is closed by its own button first.
+    // Each name carries where the run ended.
     await page.goto(await divisionPath(request, ko.divisionId, "?tab=fixtures"));
     await dismissCookieBanner(page);
     const stage = stageCardOf(page, ko.stageId);
     await expect(stage).toBeVisible({ timeout: STEP_MS });
     await expandStageCard(stage);
+    await expect(stage.getByTestId("stage-bracket"), "the bracket is open with its card (#81)").toHaveCount(1);
+    await closeStagePanel(stage, "bracket");
     const card = stage.getByTestId("final-places");
     await expect(card, "the console's card is read without opening the Bracket panel").toBeVisible({ timeout: STEP_MS });
     await expect(stage.getByTestId("stage-bracket"), "premise: the Bracket panel is still closed").toHaveCount(0);

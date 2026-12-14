@@ -155,7 +155,7 @@
   "pricing.matrix.sponsors.tiers": "Sponsorniveaus",
   "pricing.matrix.sponsors.monetize": "Sponsor-monetisatie",
   "pricing.matrix.formats.core": "Competitie, groepen, knock-out en Zwitsers",
-  "pricing.matrix.formats.core.note": "Omvat Competitie, Competitie + Finales, Groepen + knock-out, Alleen groepen, Groep + stepladder, Zwitsers, Zwitserse knock-out, Knock-out, Knock-out + Plate en Kwalificatie + Hoofdschema.",
+  "pricing.matrix.formats.core.note": "Omvat Competitie, Competitie + Finales, Groepen + knock-out, Alleen groepen, Groepen → Supergroepen → Knock-out, Groep + stepladder, Zwitsers, Zwitserse knock-out, Knock-out, Knock-out + Plate en Kwalificatie + Hoofdschema.",
   "pricing.matrix.formats.double_elim": "Dubbele eliminatie en play-offs (IPL-stijl, Zwitserse play-offs)",
   "pricing.matrix.formats.advanced": "Americano, Mexicano en ladders",
   "pricing.matrix.standings.own_rules": "Je eigen punten en tiebreakers",

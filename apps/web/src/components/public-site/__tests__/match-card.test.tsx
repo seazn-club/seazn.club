@@ -782,3 +782,40 @@ describe("MatchCard", () => {
     expect(decided).toContain(translate(dict, "matchesHub.ended"));
   });
 });
+
+// P1 G3 #78 (owner 14 Dec): a bye card is one line - who sits out, and the sentence its stage kind reads (pre-resolved by the
+// builder, `HubMatch.bye`). No result, no status, no time, no second side: nobody won it and nobody is playing it.
+describe("#78: a bye card is one line", () => {
+  const bye = (side: 0 | 1) => {
+    const real = { masked: false, entrantId: "e1", name: "Blue Blazers", short: "BLZ", colour: null, badgeUrl: null };
+    const empty = { masked: false, entrantId: "", name: "Bye", short: "BYE", colour: null, badgeUrl: null };
+    return hubMatch({
+      bucket: "completed",
+      byeSides: side === 0 ? [false, true] : [true, false],
+      bye: { side, line: "Bye — no match this round" },
+      header: { status: "other", statusLine: { key: "matchCentre.status.forfeited" }, sides: side === 0 ? [real, empty] : [empty, real] },
+    });
+  };
+
+  it("either side: `{name} · {sentence}`, as its text and its accessible name; nothing else", () => {
+    let checked = 0;
+    for (const side of [0, 1] as const) {
+      const html = card(bye(side));
+      const line = "Blue Blazers · Bye — no match this round";
+      expect(html).toContain('data-testid="mh-match-bye"');
+      expect(html).toContain(`>${line}<`);
+      expect(html, "the accessible name is the line").toContain(`aria-label="${line}"`);
+      expect(html, "no side rows").not.toContain('data-testid="mh-match-side-');
+      expect(html, "no status line").not.toContain(translate(dict, "matchCentre.status.forfeited"));
+      expect(html, "no 'Ended'").not.toContain(translate(dict, "matchesHub.ended"));
+      expect(html, "no footer result").not.toContain('data-testid="mh-match-status"');
+      checked++;
+    }
+    expect(checked).toBe(2);
+    // The positive pair: the same card without `bye` keeps its two rows and its status line.
+    const plain = card(hubMatch({ bucket: "completed", header: { status: "other", statusLine: { key: "matchCentre.status.forfeited" } } }));
+    expect(plain).toContain('data-testid="mh-match-side-1"');
+    expect(plain).toContain(translate(dict, "matchCentre.status.forfeited"));
+    expect(plain).not.toContain('data-testid="mh-match-bye"');
+  });
+});

@@ -79,7 +79,7 @@ describe("generatePreconditionMessage — StagesPanel generate-click classifier"
   // B4 fix wave (12b m1): a setup-timing completion whose proposal trips the cut arrives WRAPPED (the stage completed): the organiser
   // reads the cut's own sentence inside the "completed, but" line, in her language - never the server's English reason.
   // differential: today the wrap's `{reason}` is the server's English message.
-  it("STAGE_COMPLETED_SEEDING_FAILED caused by RR_CUT_EXCEEDS_FIELD says the cut's sentence in every locale; another cause keeps the reason", () => {
+  it("STAGE_COMPLETED_SEEDING_FAILED caused by RR_CUT_EXCEEDS_FIELD says the cut's sentence in every locale; no named cause says the generic one", () => {
     const wire = "7 can't qualify from this field: it can supply at most 6.";
     const err = new ApiV1Error(wire, 409, "STAGE_COMPLETED_SEEDING_FAILED", { cause: "RR_CUT_EXCEEDS_FIELD", qualified: 7, max: 6, reason: "bestnth_unsuppliable", stageId: "s1", nextStageId: "s2" });
     const dicts: Record<string, Dict> = { en: en as Dict, es: es as Dict, fr: fr as Dict, nl: nl as Dict };
@@ -93,9 +93,11 @@ describe("generatePreconditionMessage — StagesPanel generate-click classifier"
       checked++;
     }
     expect(checked).toBe(4);
-    // the pair: a wrap with no named cause keeps the server's reason, as before
+    // the pair (P1 group 3, #2): a wrap with no named cause says the generic sentence, never the server's reason
     const plain = new ApiV1Error("boom", 409, "STAGE_COMPLETED_SEEDING_FAILED", { stageId: "s1", nextStageId: "s2" });
-    expect(classifyActError(plain, msg, "en").text).toContain("boom");
+    const text = classifyActError(plain, msg, "en").text;
+    expect(text).toContain(tRuntime(en as Dict, "schedule.error.completedSeedingUnknown"));
+    expect(text).not.toContain("boom");
   });
 
   it("RR_CUT_EXCEEDS_FIELD is said in every locale with its two numbers, never the server's English", () => {

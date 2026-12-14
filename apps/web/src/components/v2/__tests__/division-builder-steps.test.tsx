@@ -5,8 +5,8 @@
 //     unfinished step; going back is free, and nothing typed is lost moving between steps (every step stays mounted);
 //   - Edit from Review opens the row's step with a way straight back, and the receipt shows what was changed there;
 //   - Create stays disabled (with the reason and a way to the step) while any step is blocked;
-//   - a server refusal lands on the step that holds its field; a division created whose stages were refused is not
-//     created twice (Create then sends the stages only);
+//   - Create is one request (the division and its stages); a server refusal lands on the step that holds its field, a
+//     name already taken is said under the name field with a link, and leaving is guarded only while Create runs;
 //   - the entrant kind: nothing is sent at the sport's own default, the kind and every kind the sport allows otherwise;
 //     the default is the ENGINE's per sport (volleyball teams, badminton individuals), and an untouched kind follows the sport;
 //   - chess with online play: Lichess without one of its eight controls is refused on Division rules; with one, it is sent;
@@ -19,9 +19,8 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { builtinModules } from "@seazn/engine/sports";
 import { effectiveEntrantModel, type EntrantKind } from "@seazn/engine/sport";
 import { propsOf, renderIsland, textOf, walk } from "@/components/__tests__/_hook-harness";
-import { DivisionBuilder, SavedNote, divisionCreateConfig, eligibilityPatch, type SportOption } from "@/components/v2/division-builder";
-import { DivisionRulesStrip } from "@/components/v2/rules/division-rules-strip";
-import { SportIcon } from "@/components/v2/division-builder/sport-icon";
+import { DivisionBuilder, divisionCreateConfig, eligibilityPatch, type SportOption } from "@/components/v2/division-builder";
+import { UpgradeGate } from "@/components/upgrade-gate";
 import { STAGE_TEMPLATES } from "@/lib/format-templates";
 import { rulesFor } from "@/lib/match-rules";
 import { renderToStaticMarkup } from "react-dom/server";
@@ -149,26 +148,6 @@ function toStandingsFormat(h: H) {
   next(h);
   pickTemplate(h, "league");
 }
-/** m9: each Who-plays tile (sport, entrant kind, category) and how it answers a pointer - read off its own classes, and
- *  its icon's for a sport tile. */
-const whoTileTones = (h: H) =>
-  h
-    .tree()
-    .filter((e) => e.type === "label" && ["data-sport", "data-entrant-kind", "data-category"].some((a) => propsOf(e)[a] !== undefined))
-    .map((e) => {
-      const has = (c: string, cls: unknown) => String(cls).split(/\s+/).includes(c);
-      const cls = propsOf(e).className;
-      const icon = walk(e).find((c) => c.type === SportIcon);
-      const p = propsOf(e);
-      return {
-        key: String(p["data-sport"] ?? p["data-entrant-kind"] ?? p["data-category"]),
-        group: p["data-sport"] !== undefined ? "sport" : p["data-entrant-kind"] !== undefined ? "kind" : "category",
-        pointer: has("cursor-pointer", cls),
-        idle: has("cursor-default", cls),
-        hover: has("hover:border-purple-200", cls),
-        iconLive: icon !== undefined && has("group-hover:text-lime-700", propsOf(icon).className),
-      };
-    });
 const reviewRow = (h: H, id: string): string => {
   const row = h.tree().find((e) => e.type === "li" && propsOf(e)["data-review-row"] === id);
   if (!row) throw new Error(`no review row ${id}`);
@@ -384,31 +363,34 @@ describe("Review: a receipt, Edit back to each step, Create", () => {
 });
 
 describe("Create", () => {
-  it("POSTs the division, then its stages, then the schedule seed, and lands on the new division's Fixtures tab", async () => {
+  it("Create sends one request carrying the stages, then the schedule seed", async () => {
     const h = mount(sportsFor("badminton"));
     walkToReview(h, "Open");
     pressCreate(h);
     await flush();
     const order = apiV1Mock.mock.calls.map(([url, opts]) => `${(opts as { method?: string }).method} ${String(url)}`);
-    expect(order).toEqual(["POST /api/v1/competitions/c1/divisions", "POST /api/v1/divisions/d1/stages", "PUT /api/v1/divisions/d1/schedule-settings"]);
+    expect(order).toEqual(["POST /api/v1/competitions/c1/divisions", "PUT /api/v1/divisions/d1/schedule-settings"]);
+    // The stages travel inside the one request, numbered in the order the builder lists them.
+    const stages = divisionBody().stages as { seq: number }[];
+    expect(stages.length).toBeGreaterThan(0);
+    expect(stages.map((s) => s.seq)).toEqual(stages.map((_s, i) => i + 1));
     // A9 (owner): land on the stage cards, where Generate names what it is waiting for.
     expect(pushMock).toHaveBeenCalledWith("/o/org/c/comp/d/open?tab=fixtures");
   });
 
   it("a refusal lands on the step that holds its field (counts)", async () => {
     let checked = 0;
-    for (const [code, phase, step] of [
-      ["CONFIG_INVALID", "division", "rules"],
-      ["INVALID_TIME_CONTROL", "division", "rules"],
-      ["CHESS_INDIVIDUAL_ONLY", "division", "who"],
-      ["COMPETITION_ENDED", "division", "review"],
-      ["STAGE_SWISS_ROUNDS_REQUIRED", "stages", "format"],
-      ["VALIDATION_FAILED", "stages", "format"],
+    for (const [code, extra, step] of [
+      ["CONFIG_INVALID", {}, "rules"],
+      ["INVALID_TIME_CONTROL", {}, "rules"],
+      ["CHESS_INDIVIDUAL_ONLY", {}, "who"],
+      ["COMPETITION_ENDED", {}, "review"],
+      ["STAGE_SWISS_ROUNDS_REQUIRED", { part: "format" }, "format"],
+      ["VALIDATION", { issues: [{ path: ["stages", 0, "kind"] }] }, "format"],
     ] as const) {
       apiV1Mock.mockReset();
-      apiV1Mock.mockImplementation(async (url: string) => {
-        if (String(url).endsWith(phase === "division" ? "/divisions" : "/stages")) throw new ApiV1Error("refused", 422, code, {});
-        return String(url).endsWith("/divisions") ? { id: "d1", slug: "open" } : {};
+      apiV1Mock.mockImplementation(async () => {
+        throw new ApiV1Error("Invalid input", 422, code, extra);
       });
       const h = mount(sportsFor("badminton"));
       walkToReview(h, "Open");
@@ -416,6 +398,8 @@ describe("Create", () => {
       await flush();
       expect(currentStep(h), code).toBe(step);
       expect(stepError(h), `${code}: said on that step`).not.toBeNull();
+      // A body-shape refusal says nothing in words of its own: never the server's English.
+      if (code === "VALIDATION") expect(stepError(h)).toBe(UI["wizard.failed"]);
       expect(pushMock, code).not.toHaveBeenCalled();
       checked++;
     }
@@ -433,240 +417,100 @@ describe("Create", () => {
     expect(stepError(h)).toBe(UI["division.create.competitionEnded"]);
   });
 
-  it("stages refused after the division was made: Create again sends the stages only, never a second division", async () => {
-    let stagesRefused = 0;
-    apiV1Mock.mockImplementation(async (url: string) => {
-      if (String(url).endsWith("/stages") && stagesRefused === 0) {
-        stagesRefused++;
-        throw new ApiV1Error("rounds", 422, "STAGE_SWISS_ROUNDS_REQUIRED", {});
-      }
-      return String(url).endsWith("/divisions") ? { id: "d1", slug: "open" } : {};
+  it("a 500 or a proxy's 502 on Create says so in our words, never the server's", async () => {
+    let checked = 0;
+    for (const [status, message] of [[500, "Internal server error"], [502, "Request failed (502)"]] as const) {
+      apiV1Mock.mockReset();
+      apiV1Mock.mockImplementation(async () => {
+        throw new ApiV1Error(message, status, "UNKNOWN", {});
+      });
+      const h = mount(sportsFor("badminton"));
+      walkToReview(h, "Open");
+      pressCreate(h);
+      await flush();
+      expect(currentStep(h), message).toBe("review");
+      expect(stepError(h), message).toBe(UI["save.err.server"]);
+      checked++;
+    }
+    expect(checked).toBe(2);
+  });
+
+  it("a taken name lands on Who plays with a link to that division", async () => {
+    apiV1Mock.mockImplementation(async () => {
+      throw new ApiV1Error("taken", 409, "DIVISION_NAME_TAKEN", { divisionId: "d0", slug: "open-2", name: "Open" });
     });
     const h = mount(sportsFor("badminton"));
-    walkToReview(h, "Open");
+    walkToReview(h, "open");
+    expect(byTestId(h, "division-builder-name-taken")).toBeUndefined();
     pressCreate(h);
     await flush();
-    expect(currentStep(h)).toBe("format");
-    expect(stepError(h)).toBe(UI["stage.err.swissRoundsRequired"]);
-    next(h);
-    next(h);
-    expect(currentStep(h)).toBe("review");
-    expect(textOf(byTestId(h, "division-builder-created-no-stages")!)).toContain("Open");
-    expect(textOf(byTestId(h, "division-builder-create")!).trim()).toBe(UI["divBuilder.create.stages"]);
-    pressCreate(h);
-    await flush();
-    expect(posts(/\/divisions$/).length, "the division is POSTed once").toBe(1);
-    expect(posts(/\/stages$/).length, "the stages twice: refused, then sent").toBe(2);
-    expect(pushMock).toHaveBeenCalledWith("/o/org/c/comp/d/open?tab=fixtures");
+    expect(currentStep(h)).toBe("who");
+    // The existing division's own name, from the server's answer.
+    expect(textOf(byTestId(h, "division-builder-name-taken")!)).toContain(fill(UI["division.name.taken"]!, { name: "Open" }));
+    const link = byTestId(h, "division-builder-name-taken-link")!;
+    expect(textOf(link)).toBe(UI["division.name.openExisting"]);
+    expect(propsOf(link).href).toBe("/o/org/c/comp/d/open-2?tab=fixtures");
+    expect(pushMock).not.toHaveBeenCalled();
+    setName(h, "Open 2");
+    expect(byTestId(h, "division-builder-name-taken"), "typing clears it").toBeUndefined();
   });
 
-  // Discount switch, Task 9 (owner, seen on staging): "created, but its stages were not added" is a statement about a
-  // FAILED stages request. The division exists the moment its POST answers, which is before the stages request is even
-  // sent, so a warning keyed on "the division exists" flashed through every stages request that went on to succeed.
-  describe("the created-no-stages warning speaks only after a stages failure", () => {
-    const WARNING = "division-builder-created-no-stages";
-    /** `/divisions` answers; each `/stages` call waits on its own gate (or throws, for the ones listed in `refuse`). */
-    function stagesHeld(refuse: ReadonlySet<number> = new Set()) {
-      const gates: Array<() => void> = [];
-      let stagesCalls = 0;
-      apiV1Mock.mockImplementation(async (url: string) => {
-        if (String(url).endsWith("/divisions")) return { id: "d1", slug: "open" };
-        if (String(url).endsWith("/stages")) {
-          const call = stagesCalls++;
-          if (refuse.has(call)) throw new ApiV1Error("rounds", 422, "STAGE_SWISS_ROUNDS_REQUIRED", {});
-          await new Promise<void>((release) => gates.push(release));
-        }
-        return {};
+  it("a 402 tagged part=format shows the paywall on Format; untagged stays on Review", async () => {
+    let checked = 0;
+    for (const [extra, step] of [
+      [{ feature_key: "formats.advanced", part: "format" }, "format"],
+      [{ feature_key: "divisions.per_competition.max" }, "review"],
+    ] as const) {
+      apiV1Mock.mockReset();
+      apiV1Mock.mockImplementation(async () => {
+        throw new ApiV1Error("upgrade", 402, "PAYMENT_REQUIRED", extra);
       });
-      return { gates };
+      const h = mount(sportsFor("badminton"));
+      walkToReview(h, "Open");
+      pressCreate(h);
+      await flush();
+      expect(currentStep(h), extra.feature_key).toBe(step);
+      expect(h.tree().some((e) => e.type === UpgradeGate && propsOf(e).feature === extra.feature_key), extra.feature_key).toBe(true);
+      checked++;
     }
-
-    // Badminton and chess ("boardgame" in the engine; the sport the owner saw it on): the flag lives in one handler with one stages
-    // call site and no sport branch, so two sports prove the handler, not a sport table.
-    it("is absent while the stages request is pending, and after it succeeds (badminton and chess)", async () => {
-      let checked = 0;
-      for (const sport of ["badminton", "boardgame"]) {
-        apiV1Mock.mockReset();
-        pushMock.mockReset();
-        const { gates } = stagesHeld();
-        const h = mount(sportsFor(sport));
-        walkToReview(h, "Open");
-        expect(byTestId(h, WARNING), `${sport}: the empty case: nothing created, no warning`).toBeUndefined();
-        pressCreate(h);
-        await flush();
-        // Anti-vacuity: the division is made and the stages request is out, so `created` is set - the old guard's trigger.
-        expect(posts(/\/divisions$/).length, sport).toBe(1);
-        expect(posts(/\/stages$/).length, `${sport}: the stages request is in flight`).toBe(1);
-        expect(gates.length, `${sport}: and held`).toBe(1);
-        expect(pushMock, sport).not.toHaveBeenCalled();
-        expect(byTestId(h, WARNING), `${sport}: pending: no warning`).toBeUndefined();
-        gates[0]!();
-        await flush();
-        expect(pushMock, sport).toHaveBeenCalledWith("/o/org/c/comp/d/open?tab=fixtures");
-        expect(byTestId(h, WARNING), `${sport}: succeeded: no warning`).toBeUndefined();
-        checked++;
-      }
-      expect(checked, "both sports ran").toBe(2);
-    });
-
-    it("is shown after a stages-phase failure, and gone again while the retry is in flight", async () => {
-      const { gates } = stagesHeld(new Set([0]));
-      const h = mount(sportsFor("badminton"));
-      walkToReview(h, "Open");
-      pressCreate(h);
-      await flush();
-      expect(stepError(h)).toBe(UI["stage.err.swissRoundsRequired"]);
-      next(h);
-      next(h);
-      expect(currentStep(h)).toBe("review");
-      expect(textOf(byTestId(h, WARNING)!), "after the refusal: the warning names the division").toContain("Open");
-      // The retry is held: the old refusal no longer speaks for a request that has not answered.
-      pressCreate(h);
-      await flush();
-      const stageCalls = posts(/\/stages$/).map(([, o]) => (o as { method: string }).method);
-      expect(stageCalls, "refused POST, then the retry PUT").toEqual(["POST", "PUT"]);
-      expect(gates.length, "the retry is held").toBe(1);
-      expect(pushMock).not.toHaveBeenCalled();
-      expect(byTestId(h, WARNING), "retry in flight: no warning").toBeUndefined();
-      gates[0]!();
-      await flush();
-      expect(pushMock).toHaveBeenCalledWith("/o/org/c/comp/d/open?tab=fixtures");
-      expect(byTestId(h, WARNING), "retry succeeded: no warning").toBeUndefined();
-    });
-
-    // PAYMENT_REQUIRED has its own arm in the catch (the paywall, not the error line), and a stages request refused for a plan
-    // limit is a stages failure like any other: the division exists and has no stages.
-    it("is shown after a stages request refused for the plan (PAYMENT_REQUIRED), the paywall's arm included", async () => {
-      apiV1Mock.mockImplementation(async (url: string) => {
-        if (String(url).endsWith("/stages")) throw new ApiV1Error("Upgrade required", 402, "PAYMENT_REQUIRED", { feature_key: "formats.double_elim" });
-        return String(url).endsWith("/divisions") ? { id: "d1", slug: "open" } : {};
-      });
-      const h = mount(sportsFor("badminton"));
-      walkToReview(h, "Open");
-      pressCreate(h);
-      await flush();
-      expect(posts(/\/stages$/).length, "the stages request was refused").toBe(1);
-      expect(currentStep(h), "the paywall lands on Format").toBe("format");
-      expect(stepError(h), "the paywall arm, not the error line").toBeNull();
-      expect(h.tree().some((e) => propsOf(e).feature === "formats.double_elim"), "the upgrade gate for the refused key").toBe(true);
-      next(h);
-      next(h);
-      expect(currentStep(h)).toBe("review");
-      expect(byTestId(h, WARNING), "the division exists and has no stages: the note is drawn").toBeDefined();
-      expect(textOf(byTestId(h, WARNING)!), "and names the division").toContain("Open");
-      expect(pushMock).not.toHaveBeenCalled();
-    });
-
-    it("comes back when the retry is refused too (a second failure is a failure again)", async () => {
-      const { gates } = stagesHeld(new Set([0, 1]));
-      const h = mount(sportsFor("badminton"));
-      walkToReview(h, "Open");
-      pressCreate(h);
-      await flush();
-      next(h);
-      next(h);
-      expect(byTestId(h, WARNING), "first refusal: shown").toBeDefined();
-      pressCreate(h);
-      await flush();
-      expect(posts(/\/stages$/).length, "the retry went out and was refused").toBe(2);
-      expect(gates.length, "nothing was held: both were refused").toBe(0);
-      next(h);
-      next(h);
-      expect(currentStep(h)).toBe("review");
-      expect(textOf(byTestId(h, WARNING)!), "second refusal: shown again").toContain("Open");
-      expect(pushMock).not.toHaveBeenCalled();
-    });
-
-    it("is never shown when the division POST itself fails (nothing was created)", async () => {
-      apiV1Mock.mockImplementation(async (url: string) => {
-        if (String(url).endsWith("/divisions")) throw new ApiV1Error("refused", 422, "CONFIG_INVALID", {});
-        return {};
-      });
-      const h = mount(sportsFor("badminton"));
-      walkToReview(h, "Open");
-      pressCreate(h);
-      await flush();
-      expect(posts(/\/divisions$/).length, "the division POST was tried").toBe(1);
-      expect(posts(/\/stages$/).length, "and no stages were sent").toBe(0);
-      expect(stepError(h), "the refusal is said").not.toBeNull();
-      expect(byTestId(h, WARNING)).toBeUndefined();
-      goToStep(h, "review");
-      expect(currentStep(h)).toBe("review");
-      expect(byTestId(h, WARNING), "on Review too").toBeUndefined();
-    });
+    expect(checked).toBe(2);
   });
 
-  // C9 fix round 1 (I1): the retry sends the stages only, so what the division was SAVED with must not stay editable -
-  // an edit there would be dropped without a word. Who plays and the Division rules strip lock, the receipt says which
-  // rows are saved, and the retry REPLACES the stages (PUT): a first POST whose answer was lost cannot double them.
-  it("I1: after a refused stages request, Who plays and the rules lock, the receipt says saved, and the retry PUTs the stages", async () => {
-    let stagesRefused = 0;
-    apiV1Mock.mockImplementation(async (url: string) => {
-      if (String(url).endsWith("/stages") && stagesRefused === 0) {
-        stagesRefused++;
-        throw new TypeError("Failed to fetch"); // a dropped connection, not a server answer
-      }
-      return String(url).endsWith("/divisions") ? { id: "d1", slug: "open" } : {};
+  it("leaving is guarded only while Create runs, and the button says which part it is on", async () => {
+    const listening = new Set<unknown>();
+    let heardAtPush = -1;
+    vi.stubGlobal("window", {
+      addEventListener: (type: string, fn: unknown) => type === "beforeunload" && listening.add(fn),
+      removeEventListener: (type: string, fn: unknown) => type === "beforeunload" && listening.delete(fn),
     });
-    // Every sport, badminton first (the opening): enough tiles that the Sport picker folds behind its Show more tile.
-    const h = mount(sportsFor("badminton", ...ALL.map((s) => s.key).filter((k) => k !== "badminton")));
-    toStandingsFormat(h);
-    // The empty case first: nothing is saved before the first Create, so nothing is locked and every row has Edit.
-    walkToReview(h, "Open");
-    // Review 4 (n2): the Sport picker's Show more tile answers a hover while editable, and not once saved.
-    const moreHovers = () => {
-      const more = byTestId(h, "division-builder-sport-more");
-      if (!more) throw new Error("no Sport Show more tile");
-      return String(propsOf(more).className).split(/\s+/).filter((c) => /(^|:)hover:/.test(c));
-    };
-    expect(moreHovers(), "editable: Show more answers a hover").not.toEqual([]);
-    expect(propsOf(byTestId(h, "division-builder-who-fields")!).disabled).toBe(false);
-    expect(propsOf(byTestId(h, "division-builder-rules-fields")!).disabled).toBe(false);
-    // m9 (C9 review 3): an editable tile invites the tap - a pointer cursor, and a hover border on the unpicked ones.
-    expect(whoTileTones(h).every((t) => t.pointer && !t.idle), "editable: every Who-plays tile is tappable").toBe(true);
-    expect(whoTileTones(h).filter((t) => t.hover).length, "editable: the unpicked tiles answer a hover").toBeGreaterThan(0);
-    for (const id of ["who", "format", "rules", "points", "tiebreaks", "schedule"]) expect(byTestId(h, `division-builder-edit-${id}`), id).toBeDefined();
-    expect(h.tree().some((e) => e.type === SavedNote)).toBe(false);
-    pressCreate(h);
-    await flush();
-    expect(byTestId(h, "division-builder-created-no-stages")).toBeDefined();
-    // Saved: the two steps' controls sit in a disabled fieldset (a browser disables every control inside it).
-    expect(propsOf(byTestId(h, "division-builder-who-fields")!).disabled).toBe(true);
-    expect(propsOf(byTestId(h, "division-builder-rules-fields")!).disabled).toBe(true);
-    // m9: saved, no Who-plays tile looks tappable - no pointer, no hover border, no lime on hover (counted).
-    const tones = whoTileTones(h);
-    expect(["sport", "kind", "category"].map((g) => tones.filter((t) => t.group === g).length > 0), "a sport, kind and category tile each").toEqual([true, true, true]);
-    for (const t of tones) expect([t.key, t.pointer, t.hover, t.idle, t.iconLive], t.key).toEqual([t.key, false, false, true, false]);
-    expect(tones.filter((t) => t.group === "sport").length, "every sport's tile read").toBe(ALL.length);
-    expect(moreHovers(), "saved: Show more answers no hover").toEqual([]);
-    expect(walk(byTestId(h, "division-builder-who-fields")!).some((e) => propsOf(e)["data-testid"] === "division-builder-name")).toBe(true);
-    expect(walk(byTestId(h, "division-builder-rules-fields")!).some((e) => e.type === DivisionRulesStrip)).toBe(true);
-    expect(h.tree().filter((e) => e.type === SavedNote).map((e) => propsOf(e).name)).toEqual(["Open", "Open"]);
-    // The receipt: saved rows lose Edit and say so; Format and the schedule seed are still the organiser's to change.
-    let savedRows = 0;
-    for (const id of ["who", "rules", "points", "tiebreaks"]) {
-      expect(byTestId(h, `division-builder-edit-${id}`), id).toBeUndefined();
-      expect(textOf(byTestId(h, `division-builder-saved-${id}`)!), id).toBe(UI["divBuilder.review.saved"]);
-      expect(reviewRow(h, id), id).toContain(UI["divBuilder.review.savedLater"]);
-      savedRows++;
+    pushMock.mockImplementation(() => {
+      heardAtPush = listening.size;
+    });
+    const answers: ((v: unknown) => void)[] = [];
+    apiV1Mock.mockImplementation(() => new Promise((resolve) => answers.push(resolve)));
+    try {
+      const h = mount(sportsFor("badminton"));
+      walkToReview(h, "Open");
+      const button = () => textOf(byTestId(h, "division-builder-create")!).trim();
+      expect(listening.size, "not before Create").toBe(0);
+      const ways = ["division-builder-cancel", "division-builder-back", ...["who", "format", "rules", "review"].map((s) => `division-builder-step-${s}`), "division-builder-edit-who"];
+      const off = () => ways.map((id) => (byTestId(h, id)!.props as { disabled?: boolean }).disabled ?? false);
+      expect(off(), "every way off the step is open before Create").toEqual(ways.map(() => false));
+      pressCreate(h);
+      await flush();
+      expect(off(), "and shut while it is in flight").toEqual(ways.map(() => true));
+      expect(listening.size, "while the division is being written").toBe(1);
+      expect(button()).toBe(UI["divBuilder.create.working"]);
+      answers[0]!({ id: "d1", slug: "open" });
+      await flush();
+      expect(listening.size, "while the schedule seed is being written").toBe(1);
+      expect(button()).toBe(UI["divBuilder.create.opening"]);
+      answers[1]!({});
+      await flush();
+      expect(heardAtPush, "off before the router moves").toBe(0);
+    } finally {
+      vi.unstubAllGlobals();
     }
-    expect(savedRows).toBe(4);
-    for (const id of ["format", "schedule"]) {
-      expect(byTestId(h, `division-builder-edit-${id}`), id).toBeDefined();
-      expect(byTestId(h, `division-builder-saved-${id}`), id).toBeUndefined();
-    }
-    // The refusal lands on Format (the step still to send); back to Review through each Next.
-    expect(currentStep(h)).toBe("format");
-    next(h);
-    next(h);
-    expect(currentStep(h)).toBe("review");
-    // The retry: no second division, and the stages REPLACE (PUT) rather than add (the first request was POST).
-    pressCreate(h);
-    await flush();
-    expect(posts(/\/divisions$/).length).toBe(1);
-    const stageMethods = posts(/\/stages$/).map(([, o]) => (o as { method: string }).method);
-    expect(stageMethods).toEqual(["POST", "PUT"]);
-    expect(pushMock).toHaveBeenCalledWith("/o/org/c/comp/d/open?tab=fixtures");
   });
 });
 

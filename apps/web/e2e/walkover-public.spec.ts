@@ -678,7 +678,7 @@ async function arriveInFinal(request: APIRequestContext, ko: Awaited<ReturnType<
 }
 
 // R116-3 (W2b Task 16; owner ruling 116): the ORGANISER's surfaces — the division's run sheet (`?tab=fixtures`) and the
-// bracket panel above it — read the same tie as a walkover naming her in her seat, never "{name} has a bye" and never
+// bracket panel above it — read the same tie as a walkover naming her in her seat, never a bye line and never
 // the bye label. The positive pair is the same tie before the arrival, where her dead seat reads as a bye: the run sheet's
 // bye ROW naming the feeder that walks over it (X-SD-5, W4 B1a review N1: a bye line waiting on its feeder is a bye on
 // the sheet, no Set time; owner-approved 2026-11-07), the bracket panel the bye word. And a DQ'd winner's dead seat
@@ -689,8 +689,10 @@ test.describe("W2b R116-3 — the organiser's run sheet and bracket read ruling 
     await activeOrg(page);
     const UI = JSON.parse(readFileSync(fileURLToPath(new URL("../src/dictionaries/en/ui.json", import.meta.url)), "utf8")) as Record<string, string>;
     const bye = UI["bracket.slot.bye"]!;
-    const hasBye = UI["schedule.bye"]!;
-    expect([bye, hasBye].every(Boolean), "ui.json's bye words").toBe(true);
+    // P1 G3 #78: a bracket's bye row reads "{name} · Bye — goes straight to the next round".
+    const byeAdvance = UI["schedule.outcome.byeAdvance"]!;
+    const byeLine = (name: string) => `${name} · ${byeAdvance}`;
+    expect([bye, byeAdvance].every(Boolean), "ui.json's bye words").toBe(true);
     // No word boundary: the run sheet's seat spans glue to their neighbours in innerText ("ByevsWinner of R1·2"). None
     // of this draw's names holds the letters, so the bare word is the probe.
     const BYE = new RegExp(bye, "i");
@@ -716,13 +718,13 @@ test.describe("W2b R116-3 — the organiser's run sheet and bracket read ruling 
     await page.goto(fixtures);
     await dismissCookieBanner(page);
     await openBracket(page); // Match Day E1 item 3: the tree opens inside the knockout stage's card, closed on every load
-    // X-SD-5 (owner-approved 2026-11-07, "Winner of R1·2 has a bye"): before the arrival the final is a bye line waiting
+    // X-SD-5 (owner-approved 2026-11-07; the sentence is P1 G3 #78's): before the arrival the final is a bye line waiting
     // on SF2, so the run sheet draws it as its bye ROW, naming the side that sits out by its feeder's label — the
-    // dictionary's own "Winner of {ext}" inside its own "{name} has a bye", never "?", never the bye label, never her.
+    // dictionary's own "Winner of {ext}" before its own bye sentence, never "?", never the bye label, never her.
     const winnerOf = UI["slot.winner_match"]!;
-    expect([winnerOf.includes("{ext}"), hasBye.includes("{name}")], "premise: the two templates carry their slots").toEqual([true, true]);
+    expect(winnerOf.includes("{ext}"), "premise: the feeder template carries its slot").toBe(true);
     const esc = (x: string) => x.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-    const WAITING_BYE = new RegExp(`${esc(winnerOf.split("{ext}")[0]!)}\\S.*${esc(hasBye.split("{name}")[1]!)}`);
+    const WAITING_BYE = new RegExp(`${esc(winnerOf.split("{ext}")[0]!)}\\S.*${esc(` · ${byeAdvance}`)}`);
     await expect(s.byeRows, "before: the waiting final is the sheet's one bye row").toHaveCount(1, { timeout: STEP_MS });
     await expect(s.byeRows, "before: it names the feeder that walks over her seat").toHaveText(WAITING_BYE);
     await expect(s.byeRows, "before: and never a '?' crest").not.toContainText("?");
@@ -750,7 +752,7 @@ test.describe("W2b R116-3 — the organiser's run sheet and bracket read ruling 
         console.log(`R116-3 ${width} ${where}: ${(await at.innerText()).replace(/\s+/g, " ").trim()}`);
         screens++;
       }
-      await expect(s.row, `${width}: no "has a bye"`).not.toContainText(hasBye.replace("{name}", arrivingName));
+      await expect(s.row, `${width}: no bye line`).not.toContainText(byeLine(arrivingName));
       // Design audit 4.1: her name is marked as withdrawn — one chip, the entrant status's word, inside the row's line.
       const chip = s.row.getByTestId("run-sheet-withdrawn");
       await expect(chip, `${width}: one Withdrawn chip`).toHaveCount(1);
@@ -805,7 +807,7 @@ test.describe("W2b R116-3 — the organiser's run sheet and bracket read ruling 
     await page.goto(await divisionPath(request, dq.ko.divId, "?tab=fixtures"));
     await dismissCookieBanner(page);
     await openBracket(page);
-    const dqBye = d.byeRows.filter({ hasText: hasBye.replace("{name}", dqArrivingName) });
+    const dqBye = d.byeRows.filter({ hasText: byeLine(dqArrivingName) });
     await expect(dqBye, "the run sheet keeps the bye row").toHaveCount(1, { timeout: STEP_MS });
     await expect(d.byeRows, "and it is the only bye row").toHaveCount(1);
     await expect(dqBye, "naming nobody else").not.toContainText(dqName);

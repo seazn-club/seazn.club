@@ -18,6 +18,7 @@ export function ThirdPlaceChoice({
   busy = false,
   testId = "third-place-choice",
   storedView = false,
+  savesOnPick = false,
 }: {
   value: ThirdPlaceMode;
   onChange: (mode: ThirdPlaceMode) => void;
@@ -30,6 +31,8 @@ export function ThirdPlaceChoice({
   /** B4 I-2: the stage settings show what is STORED. A stored Play-off the field can no longer play stays picked (disabled), says
    *  the count, and offers "Use Shared" (pick 7A); the builder keeps reading it as Shared, since it SENDS Shared there. */
   storedView?: boolean;
+  /** #170: inside the Match rules panel, beside a Save button that does not cover this control: the hint says it saves by itself. */
+  savesOnPick?: boolean;
 }) {
   const msg = useMsg();
   const name = useId();
@@ -82,7 +85,7 @@ export function ThirdPlaceChoice({
             ? msg("thirdPlace.tooFewCount", { count: offer.entrants })
             : !offer.offered
               ? msg("thirdPlace.hiddenBelow4")
-              : msg(shown === "playoff" ? "thirdPlace.playoffHint" : "thirdPlace.sharedHint")}
+              : `${msg(shown === "playoff" ? "thirdPlace.playoffHint" : "thirdPlace.sharedHint")}${savesOnPick ? ` ${msg("thirdPlace.savedOnPick")}` : ""}`}
       </p>
       {stuckPlayoff && !readOnly && (
         <button type="button" data-testid={`${testId}-use-shared`} disabled={busy} onClick={() => onChange("shared")} className="btn btn-ghost mt-2 min-h-11 px-3 py-1.5 text-sm">

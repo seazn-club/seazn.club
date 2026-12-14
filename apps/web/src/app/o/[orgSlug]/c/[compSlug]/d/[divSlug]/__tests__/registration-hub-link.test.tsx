@@ -103,7 +103,7 @@ vi.mock("@/server/usecases/stream-sessions", () => ({
   openStreamStates: async () => ({}),
 }));
 
-import DivisionPage from "../page";
+import DivisionPage from "./_division-page";
 import Link from "@/components/ui/console-link";
 import { GettingStartedPanel } from "@/components/v2/getting-started-panel";
 import { builtinModules } from "@seazn/engine/sports";

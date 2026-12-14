@@ -41,7 +41,7 @@ describe("endsOnAfterStartChange", () => {
 });
 
 describe("createBlocker", () => {
-  const ok = { name: "Autumn Open", startsOn: "2026-11-14", endsOn: "2026-11-15" };
+  const ok = { name: "Autumn Open", startsOn: "2026-11-14", endsOn: "2026-11-15", maxDate: "2031-11-14" };
 
   it("is null when nothing is missing", () => {
     expect(createBlocker(ok)).toBeNull();

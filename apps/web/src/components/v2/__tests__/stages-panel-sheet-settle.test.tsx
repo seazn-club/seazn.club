@@ -128,7 +128,7 @@ type Case = {
 };
 
 const CASES: Case[] = [
-  { label: "Generate lands", action: "generate", answer: async () => ({ created: 6, existing: 0 }), landed: true, line: { testid: null, text: "Generated 6 fixture(s)" } },
+  { label: "Generate lands", action: "generate", answer: async () => ({ created: 6, existing: 0, fixtures: leagueFixtures }), landed: true, line: { testid: null, text: "6 matches are ready." } },
   { label: "Complete lands", action: "complete", answer: async () => ({ completed: true }), landed: true, line: { testid: null, text: EN["schedule.notice.completed"]! } },
   {
     label: "Complete on an already complete stage (the no-op)",
@@ -156,7 +156,7 @@ const CASES: Case[] = [
       throw refused("STAGE_COMPLETED_SEEDING_FAILED", "no seats", 409);
     },
     landed: false,
-    line: { testid: "schedule-warning", text: "no seats" },
+    line: { testid: "schedule-warning", text: EN["schedule.error.completedSeedingUnknown"]! },
   },
   {
     label: "refusal: Unpair failed (red line)",

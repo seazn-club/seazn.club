@@ -1,13 +1,27 @@
 // Match Day C2: the division's match format, standings points and tie-break order moved from Settings' Match rules block to
 // the Division rules strip at the top of the Fixtures tab (`components/v2/rules/division-rules-strip.tsx`). Its panels open
 // inline from three toggles; each panel has its own Save. One way in for every spec that used to drive Settings.
+// Fixtures first (#170): once play has started the card is folded into the fixtures bar's "Division rules" button.
 import { expect, type Locator, type Page } from "@playwright/test";
 
 export type RulesPanel = "format" | "points" | "tiebreaks";
 
+/** On the Fixtures tab: open the Division rules card where play has folded it into the bar. Before play it is already there. */
+export async function openRulesFold(page: Page): Promise<void> {
+  const button = page.getByTestId("fixtures-rules-toggle");
+  await expect(button.or(page.getByTestId("division-rules-strip")).first()).toBeVisible({ timeout: 20_000 });
+  if (!(await button.isVisible())) return;
+  // A click before hydration is a no-op: retry click + check, clicking only while it is still closed.
+  await expect(async () => {
+    if ((await button.getAttribute("aria-expanded")) !== "true") await button.click();
+    await expect(button).toHaveAttribute("aria-expanded", "true", { timeout: 1_000 });
+  }).toPass({ timeout: 15_000 });
+}
+
 /** The strip on the division's Fixtures tab (`divisionUrl` without a query), with `panels` open. */
 export async function openDivisionRules(page: Page, divisionUrl: string, ...panels: RulesPanel[]): Promise<Locator> {
   await page.goto(`${divisionUrl}?tab=fixtures`);
+  await openRulesFold(page);
   const strip = page.getByTestId("division-rules-strip");
   await expect(strip).toBeVisible({ timeout: 20_000 });
   await openPanels(strip, ...panels);
@@ -39,6 +53,7 @@ export const savePoints = (strip: Locator): Locator => strip.getByTestId("divisi
 /** The card's Format button on the division's Fixtures tab (`divisionUrl` without a query). */
 export async function formatButton(page: Page, divisionUrl: string): Promise<Locator> {
   await page.goto(`${divisionUrl}?tab=fixtures`);
+  await openRulesFold(page);
   const button = page.getByTestId("division-rules-format");
   await expect(button).toBeVisible({ timeout: 20_000 });
   return button;

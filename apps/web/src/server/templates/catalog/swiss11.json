@@ -1,6 +1,6 @@
 {
   "key": "swiss11",
-  "version": 1,
+  "version": 2,
   "i18n": {
     "nameKey": "templates.swiss11.name",
     "descriptionKey": "templates.swiss11.desc"
@@ -16,7 +16,7 @@
         {
           "i18nNameKey": "templates.stage.swissRounds",
           "kind": "swiss",
-          "config": { "rounds": 11 },
+          "config": { "rounds": 5, "roundsAuto": true },
           "scheduleDefaults": {
             "matchMinutes": 90,
             "gapMinutes": 15

@@ -390,6 +390,10 @@ test.describe("W7a T11 screens", () => {
     await page.setViewportSize({ width: 1280, height: 900 });
     await page.goto(await divisionPath(request, session.divisionId, "?tab=fixtures"));
     await dismissCookieBanner(page);
+    // P1 G3 #341: a mexicano card says it ranks by personal points and offers no points rule or tie-break order.
+    await expect(page.getByTestId("stage-format-summary")).toContainText(say("stageCard.summary.personalPoints"));
+    await expect(page.getByTestId("stage-tool-points")).toHaveCount(0);
+    await expect(page.getByTestId("stage-tool-tiebreaks")).toHaveCount(0);
     const draw = page.getByTestId("stage-draw-next");
     await expect(draw, "Draw next round leads the rail").toBeVisible({ timeout: 20_000 });
     await expect(draw).toHaveText(say("americano.drawNext"));

@@ -22,8 +22,10 @@ import {
   isPairRotationTemplate,
   openingKnobs,
   openingTemplate,
+  overPlanHours,
   pairRotationGate,
   pickAfterChange,
+  pinInView,
   rankTemplates,
   sportPickerOrder,
   stepForCreateError,
@@ -148,18 +150,22 @@ describe("steps", () => {
   });
 
   it("a server refusal lands on the step that holds its field", () => {
-    expect(stepForCreateError("stages", { code: "SWISS_ROUNDS_REQUIRED" })).toBe("format");
-    expect(stepForCreateError("stages", {})).toBe("format");
-    expect(stepForCreateError("division", { code: "CONFIG_INVALID" })).toBe("rules");
-    expect(stepForCreateError("division", { code: "INVALID_TIME_CONTROL" })).toBe("rules");
-    expect(stepForCreateError("division", { code: "ONLINE_CHESS_DISABLED" })).toBe("rules");
-    expect(stepForCreateError("division", { code: "CHESS_INDIVIDUAL_ONLY" })).toBe("who");
-    expect(stepForCreateError("division", { code: "VALIDATION_FAILED", extra: { issues: [{ path: ["name"] }] } })).toBe("who");
-    expect(stepForCreateError("division", { code: "VALIDATION_FAILED", extra: { issues: [{ path: ["age_max"] }] } })).toBe("who");
-    expect(stepForCreateError("division", { code: "VALIDATION_FAILED", extra: { issues: [{ path: ["tiebreakers", 0] }] } })).toBe("rules");
+    // P1 group 2: one request writes the division and its format, so the refusal itself says which it is about.
+    expect(stepForCreateError({ code: "DIVISION_NAME_TAKEN", extra: { name: "Open" } })).toBe("who");
+    expect(stepForCreateError({ code: "STAGE_SWISS_ROUNDS_REQUIRED", extra: { part: "format" } })).toBe("format");
+    expect(stepForCreateError({ code: "PAYMENT_REQUIRED", extra: { part: "format" } })).toBe("format");
+    // A body-shape refusal of the stages carries no `part`: the issue path says it (the wording promises only that).
+    expect(stepForCreateError({ code: "VALIDATION", extra: { issues: [{ path: ["stages", 0, "kind"] }] } })).toBe("format");
+    expect(stepForCreateError({ code: "CONFIG_INVALID" })).toBe("rules");
+    expect(stepForCreateError({ code: "INVALID_TIME_CONTROL" })).toBe("rules");
+    expect(stepForCreateError({ code: "ONLINE_CHESS_DISABLED" })).toBe("rules");
+    expect(stepForCreateError({ code: "CHESS_INDIVIDUAL_ONLY" })).toBe("who");
+    expect(stepForCreateError({ code: "VALIDATION", extra: { issues: [{ path: ["name"] }] } })).toBe("who");
+    expect(stepForCreateError({ code: "VALIDATION", extra: { issues: [{ path: ["age_max"] }] } })).toBe("who");
+    expect(stepForCreateError({ code: "VALIDATION", extra: { issues: [{ path: ["tiebreakers", 0] }] } })).toBe("rules");
     // Nothing to place it by (a quota, a finished competition): Review, where Create is.
-    expect(stepForCreateError("division", { code: "PAYMENT_REQUIRED" })).toBe("review");
-    expect(stepForCreateError("division", {})).toBe("review");
+    expect(stepForCreateError({ code: "PAYMENT_REQUIRED" })).toBe("review");
+    expect(stepForCreateError({})).toBe("review");
   });
 });
 
@@ -563,5 +569,31 @@ describe("pick 5 A: the cards stay, each with its reason (divisionFormatOffer wi
       expect(pairRotationGate(opened, ["individual"], refusal), `needsScore ${String(refusal.needsScore)}`).toBeNull();
     }
     expect(openingTemplate(["americano", "mexicano"], 30, ["individual"], [], { needsScore: true })).toBe("league");
+  });
+});
+
+describe("over your N hours (P1 g2 #48)", () => {
+  it("exactly the hours is not over, one minute more is; a format with no clock is never over", () => {
+    expect(overPlanHours(240, 4)).toBe(false);
+    expect(overPlanHours(241, 4)).toBe(true);
+    expect(overPlanHours(null, 4)).toBe(false);
+  });
+});
+
+describe("League pinned into view (P1 g2 #172)", () => {
+  const ORDER = ["a", "b", "c", "d", "e", "f", "league", "g"];
+
+  it("empty order, absent League, League already in view: unchanged", () => {
+    expect(pinInView([], "league", new Set())).toEqual([]);
+    expect(pinInView(["a", "b", "c", "d", "e", "f"], "league", new Set())).toEqual(["a", "b", "c", "d", "e", "f"]);
+    expect(pinInView(["a", "league", "b", "c", "d", "e"], "league", new Set())).toEqual(["a", "league", "b", "c", "d", "e"]);
+  });
+
+  it("League past the five takes the last slot; the card it displaces goes just after", () => {
+    expect(pinInView(ORDER, "league", new Set())).toEqual(["a", "b", "c", "d", "league", "e", "f", "g"]);
+  });
+
+  it("a size-gated slot is not taken", () => {
+    expect(pinInView(ORDER, "league", new Set(["d", "e"]))).toEqual(["a", "b", "league", "d", "e", "c", "f", "g"]);
   });
 });

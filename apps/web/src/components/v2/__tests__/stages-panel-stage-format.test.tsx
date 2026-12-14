@@ -33,6 +33,7 @@ import {
 } from "@/lib/match-rules";
 import { msg } from "@/lib/messages";
 import { pointsTheOnlyGameIsPlayedTo } from "@/lib/__tests__/_single-game-target";
+import { tableRulesOf } from "../stage-rules/__tests__/_table-rules-fixture";
 import { badminton } from "@seazn/engine/sports/setbased";
 import { BRACKET_KINDS, StageKind } from "@seazn/engine/core";
 import { stageDefaultsFor } from "@seazn/engine/sport";
@@ -913,5 +914,34 @@ describe("Match Day C2 — the Division rules strip heads the Fixtures tab, with
   it("with a stage: the strip, once", () => {
     const html = panel({ rulesStrip: strip });
     expect(html.split('data-testid="division-rules-strip"').length - 1).toBe(1);
+  });
+});
+
+// P1 G3 #341 (owner 14 Dec): an Americano (and a Mexicano, the same stage kind) is ranked by each player's own points. Its card offers
+// no points rule or tie-break order, and says so in one sentence - a league, the other table kind, keeps both.
+describe("#341: an americano card ranks by personal points", () => {
+  const stageOf = (kind: string) => [{ id: STAGE_ID, seq: 1, kind, name: kind, config: {}, progression: null, status: "active" }];
+  const card = (kind: "league" | "americano") =>
+    panel({ stages: stageOf(kind), stageTableRules: { [STAGE_ID]: tableRulesOf(badminton, kind, { cfg: badminton.configSchema.parse({ bestOf: 3 }) }) } });
+
+  it("americano card has the sentence and neither button; a league has both", () => {
+    const am = card("americano");
+    const league = card("league");
+    const sentence = enUi["stageCard.summary.personalPoints"];
+    expect(sentence, "the owner's words").toBe("Ranked by personal points");
+    expect(summaryLine(am)).toContain(sentence);
+    expect(summaryLine(league)).not.toContain(sentence);
+    for (const tool of ["points", "tiebreaks"]) {
+      expect(am, `americano: no ${tool} button`).not.toContain(`data-testid="stage-tool-${tool}"`);
+      expect(am, `americano: no ${tool} panel, though the panels are asked for`).not.toContain(`id="stage-panel-${STAGE_ID}-${tool}"`);
+      expect(league, `league: the ${tool} button`).toContain(`data-testid="stage-tool-${tool}"`);
+      expect(league, `league: the ${tool} panel`).toContain(`id="stage-panel-${STAGE_ID}-${tool}"`);
+    }
+    // No win/loss clause and no ties clause on the americano line: the match format and the one sentence.
+    const clauses = summaryLine(am).split(" · ");
+    expect(clauses.at(-1)).toBe(sentence);
+    const formatLine = summaryLine(panel({ stages: stageOf("americano"), stageTableRules: {} })).split(" · ")[0];
+    expect(clauses, "the format, then the sentence - nothing else").toEqual([formatLine, sentence]);
+    expect(am).not.toContain('data-testid="stage-differs"');
   });
 });

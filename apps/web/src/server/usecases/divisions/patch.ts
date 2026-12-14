@@ -81,6 +81,7 @@ import {
 import type { OnlineSize } from "@/lib/online-chess-package";
 import { type DivisionRow, COLS } from "./types";
 import { deriveYouth } from "./helpers";
+import { assertDivisionNameFree, lockDivisionNames, nameKey } from "./name";
 
 // Structural comparison for the format-lock exemption below. Sorts object keys
 // so two configs compare equal regardless of insertion order (pragmatic
@@ -789,6 +790,13 @@ export async function patchDivision(
         select name, slug, competition_id from divisions where id = ${id}`;
       if (!before) throw new HttpError(404, "division not found");
       nameBefore = before.name;
+      // #334: a rename onto another live division's name is refused, under the competition's name lock (after `division:`,
+      // taken above by a save that takes both). A save that keeps the name, or only recases it, asks nothing - so two
+      // divisions that already share a name can still be saved.
+      if (nameKey(patch.name) !== nameKey(before.name)) {
+        await lockDivisionNames(tx, before.competition_id);
+        await assertDivisionNameFree(tx, before.competition_id, patch.name, id);
+      }
     }
     const regenerating = !!patch.name && !!before && patch.name !== before.name;
 

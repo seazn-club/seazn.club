@@ -312,7 +312,7 @@ test("draw list: the sibling-fed final reads 'Winner of R1·1 vs Winner of R1·2
   const origin = new URL(page.url()).origin;
   await page.context().addCookies([{ name: "seazn_locale", value: "es", url: origin }]);
   await page.reload({ waitUntil: "load" });
-  await openBracket(page); // a reload closes the card's tree again
+  await openBracket(page); // the card's tree, read again after the reload
   await expect(sheet.getByText(ES_R1_1, { exact: false }).first()).toBeVisible({ timeout: 20_000 });
   await expect(sheet).not.toContainText(EN_R1_1);
   // The tree localizes with it — both surfaces read the dictionary, neither

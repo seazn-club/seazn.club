@@ -11,7 +11,7 @@ A **competition** is the event itself: "Summer League 2026" or "Spring Smash". I
 
 On a new organisation, press **Create my first competition →** on the welcome screen. Anywhere else, open your organisation's home page and press **+ New Competition**. (An empty home page also offers **Create your first competition**.)
 
-The **New competition** page opens on a gallery of ready-made formats such as **Grand Slam — 128 draw** and **Swiss — 11 rounds**. This page follows **Start from blank**.
+The **New competition** page opens on a gallery of ready-made formats such as **Grand Slam — 128 draw** and **Swiss**, whose number of rounds follows how many players you have until round 1 is drawn. Each card names the sport or sports it is for, or says **Any sport** where you choose it. This page follows **Start from blank**.
 
 ## Fill it in
 
@@ -19,7 +19,7 @@ The **New competition** page opens on a gallery of ready-made formats such as **
 
 1. Type a **Name**. The web address comes from it.
 2. Choose **Starts on** if you know it. You can leave it empty.
-3. Choose **Ends on**. It is required. It fills itself in from the start date, so change it if the event runs longer. An end date before the start date is refused: "The end date cannot be before the start date." and **Create competition** stays off.
+3. Choose **Ends on**. It is required. It fills itself in from the start date, so change it if the event runs longer. An end date before the start date is refused: "The end date cannot be before the start date." and **Create competition** stays off. Neither date can be more than five years from today: the date boxes stop there, and a later date typed in is refused in the same way, with the last day you can choose.
 4. Pick **Who can see this**: **Private**, **Link only** or **Public**. **Public** is already chosen. [Who can see what](/help/sharing/visibility) explains each one.
 5. Switch on **Showcase on seazn.club** only if you want the event featured on the seazn.club home and sport pages.
 6. Add a **Description** if you like. **Write** and **Preview** show what visitors will read.
@@ -31,7 +31,7 @@ The button stays off until the form has what it needs. Under it the form says **
 
 A panel reads **Competition created** and shows the name, the visibility and the dates. Below it, **Add your first division** explains that a division holds one format, its entrants and its fixtures, and that singles and doubles would usually be two divisions. Press **Add division** to go on to [adding a division](/help/getting-started/add-a-division), or **Later** to stop here.
 
-The new competition is a **draft**. Its page says **Setting up** and shows its divisions and registrations. A draft that is **Public** behaves like **Link only**: anyone with the address can open it, but your organisation page does not list it. In your console its card and its **Status** setting read **Draft · not listed**. If your plan has no public slot left, the form creates it **Private** instead: see the limits below.
+The new competition is a **draft**. Its page says **Setting up** and shows its divisions and registrations. A draft that is **Public** behaves like **Link only**: anyone with the address can open it, but your organisation page does not list it. In your console its card and its **Status** setting read **Draft · listed once you publish**. A **Private** or **Link only** draft reads **Draft · not listed**. If your plan has no public slot left, the form creates it **Private** instead: see the limits below.
 
 ## Publish it
 

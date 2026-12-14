@@ -36,7 +36,7 @@ import { builtinModules } from "@seazn/engine/sports";
 import { entrantKindCap, type AnySportModule } from "@seazn/engine/sport";
 import { sql } from "@/lib/db";
 import { HttpError } from "@/lib/errors";
-import { STAGE_TEMPLATES, buildTemplateStages, templatesForSport } from "@/lib/format-templates";
+import { GROUPS_SUPER_KO_MIN_ENTRANTS, STAGE_TEMPLATES, buildTemplateStages, templatesForSport } from "@/lib/format-templates";
 import { QUALIFYING_MAIN_MIN } from "@/lib/format-size-gates";
 import { engineEntrantKinds } from "@/lib/__tests__/_engine-entrant-kinds";
 import { rb4L4ExpectedLine, type StoredByeLine } from "@/lib/__tests__/rb4-l4-oracle";
@@ -259,7 +259,8 @@ async function templateRig(template: string, kind: Kind, n: number, sport: Sport
     division.id,
     Array.from({ length: n }, (_, i) => entrantInput(kind, `P${i + 1}`, i + 1)),
   );
-  const drafts = buildTemplateStages(template, KNOBS);
+  // The field goes with the knobs: Groups -> Super groups -> Knockout sizes its groups from it (the others ignore it).
+  const drafts = buildTemplateStages(template, { ...KNOBS, entrants: n });
   const ids: string[] = [];
   for (const [i, d] of drafts.entries()) {
     // Through the API's own request schema: what the picker builds is what the API accepts, and a malformed draft throws
@@ -272,8 +273,10 @@ async function templateRig(template: string, kind: Kind, n: number, sport: Sport
     ids.push(stage!.id);
   }
   await startDivision(auth, division.id);
-  const tailId = ids[1] ?? null;
-  if (tailId !== null) await generateStageFixtures(auth, tailId);
+  // The fed knockout: the first one after the entry stage (Groups -> Super groups -> Knockout has a fed group between them).
+  const koAt = drafts.findIndex((d, i) => i > 0 && d.kind === "knockout");
+  const tailId = koAt > 0 ? ids[koAt]! : (ids[1] ?? null);
+  for (const fed of ids.slice(1)) await generateStageFixtures(auth, fed);
   return {
     template,
     kind,
@@ -906,12 +909,13 @@ describe.runIf(HAS_DB)("X-LE-3 X-LE-4 X-LE-5 X-LE-6 X-LE-7 X-LE-10 X-LE-11 X-LE-
 const FED_OUTCOME: Record<string, "table_open" | "joins_swiss"> = {
   league_ko: "table_open",
   groups_ko: "table_open",
+  groups_super_ko: "table_open",
   swiss_knockout: "joins_swiss",
 };
 
-describe.runIf(HAS_DB)("X-LE-2 fed tails: league_ko, groups_ko, swiss_knockout never seat a late entrant in the knockout", () => {
-  it("what is enumerated: the three fed templates, each with a declared outcome", () => {
-    expect([...FED_TEMPLATES].sort(), "re-pinned from format-templates.ts").toEqual(["groups_ko", "league_ko", "swiss_knockout"]);
+describe.runIf(HAS_DB)("X-LE-2 fed tails: league_ko, groups_ko, groups_super_ko, swiss_knockout never seat a late entrant in the knockout", () => {
+  it("what is enumerated: the four fed templates, each with a declared outcome", () => {
+    expect([...FED_TEMPLATES].sort(), "re-pinned from format-templates.ts").toEqual(["groups_ko", "groups_super_ko", "league_ko", "swiss_knockout"]);
     expect(Object.keys(FED_OUTCOME).sort(), "an outcome per fed template").toEqual([...FED_TEMPLATES].sort());
   });
 
@@ -921,13 +925,14 @@ describe.runIf(HAS_DB)("X-LE-2 fed tails: league_ko, groups_ko, swiss_knockout n
   for (const template of FED_TEMPLATES) {
     for (const kind of KINDS) {
       it(`${template} × ${kind} (${sportOf(kind).key}) the knockout never seats a late entrant X-LE-2 X-LE-10 X-LE-11`, async () => {
-        const rig = await templateRig(template, kind, 6);
+        // Groups -> Super groups -> Knockout is offered from twelve.
+        const rig = await templateRig(template, kind, template === "groups_super_ko" ? GROUPS_SUPER_KO_MIN_ENTRANTS : 6);
         expect(rig.tailId, `premise: ${template} has a knockout after its first stage`).not.toBeNull();
         const knockoutId = rig.tailId!;
         const tailBefore = await tailRowsOf(rig);
         expect(tailBefore.length, "premise: the knockout's day-one bracket is laid out").toBeGreaterThan(0);
         const [tail] = await sql<{ kind: string }[]>`select kind from stages where id = ${knockoutId}`;
-        expect(tail!.kind, "premise: the second stage is the fed knockout").toBe("knockout");
+        expect(tail!.kind, "premise: the tail is the fed knockout").toBe("knockout");
 
         if (FED_OUTCOME[template] === "table_open") {
           // differential: today (110b2ccbd3) the add is refused 422 "the entrant list is locked".
@@ -968,7 +973,7 @@ describe.runIf(HAS_DB)("X-LE-2 fed tails: league_ko, groups_ko, swiss_knockout n
   it("anti-vacuity: every fed template × kind was checked, and the outcome split is the declared one", () => {
     expect(checked.size, "cells checked").toBeGreaterThan(0);
     expect(checked.size, "templates × kinds").toBe(FED_TEMPLATES.length * KINDS.length);
-    expect(opened.size, "league_ko and groups_ko keep their table's list open").toBe(KINDS.length * Object.values(FED_OUTCOME).filter((o) => o === "table_open").length);
+    expect(opened.size, "the table-fed templates keep their table's list open").toBe(KINDS.length * Object.values(FED_OUTCOME).filter((o) => o === "table_open").length);
     expect(joined.size, "swiss_knockout joins its Swiss").toBe(KINDS.length * Object.values(FED_OUTCOME).filter((o) => o === "joins_swiss").length);
     expect(opened.size + joined.size, "every cell fell in exactly one bucket").toBe(checked.size);
   });

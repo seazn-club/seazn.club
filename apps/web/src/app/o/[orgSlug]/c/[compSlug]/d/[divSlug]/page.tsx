@@ -1,9 +1,11 @@
 export const dynamic = "force-dynamic";
 // Division console (PROMPT-15 task 1): entrants & rosters, fixture console
 // (per stage: generate/complete/schedule), standings with the cascade trace.
+import { Suspense } from "react";
 import Link from "@/components/ui/console-link";
 import { UserPlus } from "lucide-react";
 import { StatusChip, divisionChipState } from "@/components/ui/status-chip";
+import { addStageCanRestore } from "@/lib/add-stage-kinds";
 import { routes, searchOf } from "@/lib/routes";
 import { resolveLocale } from "@/lib/resolve-locale";
 import { getDictionary, plural, t } from "@/lib/i18n";
@@ -23,7 +25,7 @@ import {
   getStageRosterDrift,
 } from "@/server/usecases/stages";
 import { listPinnedStagePoints, listStageQualificationMeta, type StageQualMetaRow } from "@/server/usecases/stage-qualification";
-import { stageTakesPoints } from "@/components/v2/stage-rules/stage-points-model";
+import { stagePaysResultPoints, stageTakesPoints } from "@/components/v2/stage-rules/stage-points-model";
 import { divisionQualification, qualificationFixtures } from "@/server/public-site/division-qualification";
 import { formatLockedStageIds } from "@/server/usecases/stage-rules";
 import { listSwissRoundControls } from "@/server/usecases/swiss-rounds-admin";
@@ -84,11 +86,14 @@ import { lineupCatalogFor } from "@/server/usecases/lineup-catalog";
 import { effectiveEntrantModel, type TableStageKind, type TiebreakerKey } from "@seazn/engine/sport";
 import type { ProgressionSpec } from "@seazn/engine/competition";
 import { confirmedDrawReopens as confirmedDrawReopensFor, seedingSourceReady } from "@/lib/seeding-source-ready";
+import { KNOCKOUT_TARGET_KINDS, proposalStatusByStage } from "@/lib/advance-stage";
 import { plateCardStatesFor } from "@/server/usecases/plate-field";
 import { sql, withTenant } from "@/lib/db";
 import { DivisionDangerZone } from "@/components/v2/division-danger-zone";
 import { EmbedSnippet } from "@/components/v2/embed-snippet";
 import { DivisionSettings } from "@/components/v2/division-settings";
+import { DivisionPageSkeleton } from "@/components/v2/division-page-skeleton";
+import { ScrollToHash } from "@/components/v2/scroll-to-hash";
 import type { DivisionFormatProps } from "@/components/v2/rules/division-format";
 import { competitionCameraPolicy } from "@/server/external-play/camera-policy";
 import { divisionPlaysOnline } from "@/server/external-play/online-play";
@@ -165,14 +170,16 @@ const EDIT_TABS = [...TABS, "discipline", "settings"] as const;
 type Tab = (typeof EDIT_TABS)[number];
 const TABLE_KINDS = new Set(["league", "group", "swiss"]);
 
+// `oc`, `checkout`, `session_id` and `size` are the return from buying Seazn credits on this division (the relay-checkout route's
+// `returnTo: "division"`): the receipt reopens (`oc=pay`, a later task's) and Stripe's session is reconciled below.
+type DivisionPageQuery = { tab?: string; format?: string; section?: string; oc?: string; checkout?: string; session_id?: string; size?: string };
+
 export default async function DivisionPage({
   params,
   searchParams,
 }: {
   params: Promise<{ orgSlug: string; compSlug: string; divSlug: string }>;
-  // `oc`, `checkout`, `session_id` and `size` are the return from buying Seazn credits on this division (the relay-checkout route's
-  // `returnTo: "division"`): the receipt reopens (`oc=pay`, a later task's) and Stripe's session is reconciled below.
-  searchParams: Promise<{ tab?: string; format?: string; section?: string; oc?: string; checkout?: string; session_id?: string; size?: string }>;
+  searchParams: Promise<DivisionPageQuery>;
 }) {
   const [
     { orgSlug, compSlug, divSlug },
@@ -181,14 +188,37 @@ export default async function DivisionPage({
     params,
     searchParams,
   ]);
-  const rawTab = query.tab;
   // FMT5: Settings › Format moved to the Fixtures tab's Division rules card; an address that asked for it by name lands on
   // the card with the Format dialog open. Before any read, and outside every try: `redirect` throws NEXT_REDIRECT.
   if (isOldFormatAddress(query)) redirect(formatDialogHref(orgSlug, compSlug, divSlug));
   // A renamed org, competition or division redirects to this same tab, its query kept (review I3).
   const page = await requireDivisionPage(orgSlug, compSlug, divSlug, { search: searchOf(query) });
+  // P1 group 2 (#36): the reads below take a moment, so a skeleton shows while they run. The boundary is HERE, after the
+  // gate, and not a `loading.tsx`: a segment boundary sends 200 before the gate has answered, so a refused or unknown
+  // address would stop answering 404 (and a renamed one redirecting).
+  return (
+    <Suspense fallback={<DivisionPageSkeleton />}>
+      <DivisionBody orgSlug={orgSlug} compSlug={compSlug} divSlug={divSlug} query={query} page={page} />
+    </Suspense>
+  );
+}
+
+async function DivisionBody({
+  orgSlug,
+  compSlug,
+  divSlug,
+  query,
+  page,
+}: {
+  orgSlug: string;
+  compSlug: string;
+  divSlug: string;
+  query: DivisionPageQuery;
+  page: Awaited<ReturnType<typeof requireDivisionPage>>;
+}) {
   const { auth, canEdit } = page;
   const id = page.division.id;
+  const rawTab = query.tab;
   // Back from Stripe after buying Seazn credits FROM this division (spec 2026-11-23 §7.6, §8.4): reconcile the session BEFORE any
   // balance is read, so the credits are in the ledger even when this render beats the webhook — exactly as the Settings tab and the
   // fixture page do on their own returns. Organisers only (the people who may pay a package); best-effort and idempotent (it and the
@@ -409,6 +439,8 @@ export default async function DivisionPage({
     editable && seedingStages.length > 0
       ? await Promise.all(seedingStages.map((s) => getSeedProposal(auth, s.id)))
       : [];
+  // P1 group 3: the fixtures tab's "Start the knockout" button reads the same proposals.
+  const proposalStatus = proposalStatusByStage(seedingStages, seedProposals);
   // W4 T8 (X-PL-5, X-PL-2): a plate (a stage taking `firstLosses`) has no lines until round two decides its field, so its card is
   // told where the field stands - waiting `done` of `total`, ready, or too small - from the main draw's own first-loss field.
   const plateCardStates = editable
@@ -417,9 +449,11 @@ export default async function DivisionPage({
   // "draft" = computed, waiting for the organiser to confirm it. "stale" = a
   // source's standings moved underneath it and it needs recomputing. Both are
   // waiting on a human; "confirmed" is done and never nags.
-  const pendingSeedProposals = seedProposals.filter(
-    (p) => p?.status === "draft" || p?.status === "stale",
-  ).length;
+  const drawsToConfirm = seedingStages.filter((_, i) => {
+    const status = seedProposals[i]?.status;
+    return status === "draft" || status === "stale";
+  });
+  const pendingSeedProposals = drawsToConfirm.length;
   // F3 Task 5 (5a) — the roster-drift banner StagesPanel renders per stage.
   // Only the ROOT stage (no progression source) draws fixtures directly from
   // the live active roster (getStageRosterDrift's own doc comment,
@@ -863,7 +897,8 @@ export default async function DivisionPage({
       progression: (st.progression ?? null) as unknown as StageDraft["progression"],
     }));
     const current = savedStages.length === 0 ? null : detectTemplate(savedStages);
-    const sportKinds = effectiveEntrantModel(sportModule.entrantModel ?? null, null).kinds;
+    const sportModel = effectiveEntrantModel(sportModule.entrantModel ?? null, null);
+    const sportKinds = sportModel.kinds;
     const [locked, templateLocks, carryAllowed, mintedPairs] = await Promise.all([
       divisionFormatLocked(auth, id),
       templateLocksForOrg(auth.orgId, competition.id),
@@ -883,6 +918,8 @@ export default async function DivisionPage({
       }),
       pairNeedsScore: pairFormatNeedsScore(division.sport_key, division.config as Record<string, unknown> | null),
       entrantKinds: entrantModel.kinds,
+      // P1 g2 #172: a team sport keeps League among the first five, as the new-division builder does.
+      teamSport: sportModel.defaultKind === "team" || entrantModel.defaultKind === "team",
       templateLocks,
       carryAllowed,
       viewerPlan,
@@ -971,7 +1008,7 @@ export default async function DivisionPage({
             {/* The sport and variant as WORDS in the viewer's locale. This chip printed the stored keys and `.chip`'s
                 `capitalize` made "boardgame" read "Boardgame" (owner staging test 2026-10-19). The keys themselves
                 stay the identity everywhere else; only what is shown changes. */}
-            <span className="chip">
+            <span className="chip" data-testid="division-variant-chip">
               {`${sportLabel(division.sport_key, (k) => t(dict, k))} · ${variantWord(division.sport_key, division.variant_key, (k) => t(dict, k))}`}
             </span>
             <StatusChip state={divisionChipState(division.status)} locale={locale} />
@@ -1128,6 +1165,25 @@ export default async function DivisionPage({
 
         {tab === "entrants" && (
           <div className="space-y-6">
+            {/* P1 G3 (#4): a withdrawal can send a confirmed draw back to "not confirmed" while the organiser is on this tab;
+                say so here, with the way to the card. `drawsToConfirm` is empty for a viewer and for a frozen competition. */}
+            {drawsToConfirm.length > 0 && (
+              <div data-testid="entrants-draw-needs-confirm" role="status" className="card space-y-1 border-amber-200 bg-amber-50 p-4 text-sm text-amber-900">
+                {drawsToConfirm.map((st) => (
+                  <p key={st.id} className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
+                    <span>
+                      {/* Two waiting draws are each named: "the knockout draw" twice would not say which is which. */}
+                      {drawsToConfirm.length === 1 && KNOCKOUT_TARGET_KINDS.has(st.kind)
+                        ? t(dict, "progression.confirmNeeded.knockout")
+                        : t(dict, "progression.confirmNeeded.stage", { stage: st.name })}
+                    </span>
+                    <Link className="inline-flex min-h-11 items-center font-semibold underline" href={`${routes.division(orgSlug, compSlug, divSlug, "fixtures")}#progression-${st.id}`}>
+                      {t(dict, "progression.confirmNeeded.link")}
+                    </Link>
+                  </p>
+                ))}
+              </div>
+            )}
             {/* Match Day C4 (owner, 2026-10-31): the entrant kinds left Settings for the top of this tab, organiser only - they decide
                 what the add-entrant form below offers. `canEdit` here is the PAGE-level organiser (a viewer never gets the block);
                 the block itself is handed `editable`, so a billing-frozen club's organiser sees it read-only, as Settings showed it.
@@ -1257,6 +1313,7 @@ export default async function DivisionPage({
                 stageNames={stageNames}
                 departedEntrantIds={departedEntrantIds}
                 confirmedDrawReopens={confirmedDrawReopens[i] ?? false}
+                restorable={addStageCanRestore(stages.filter((s) => s.seq >= st.seq).map((s) => s.kind))}
                 plate={plateCardStates[i] ?? null}
                 locale={locale}
                 canEdit={editable}
@@ -1347,6 +1404,7 @@ export default async function DivisionPage({
               // Match Day PB1 x W3 T17: a COMPLETED stage's card starts as one line, and the cut-drift warning lives on a completed
               // Swiss (W4 T14: or knockout) - so the cards that carry it are listed here and start open. Each list reads the SAME
               // predicate the card draws its notice from, so the two cannot disagree.
+              proposalStatus={proposalStatus}
               attentionStageIds={[...swissCutDriftStageIds(stages, editable, swissCutDrift), ...knockoutCutDriftStageIds(stages, editable, knockoutCutDrift), ...tableCutDriftStageIds(stages, editable, tableCutDrift)]}
               matchDayHref={matchDayHref}
               rulesStrip={{
@@ -1356,7 +1414,8 @@ export default async function DivisionPage({
                 divisionConfig: (division.config ?? {}) as Record<string, unknown>,
                 // The stored division order as is (`DivisionRow.tiebreakers` is already `string[] | null`): null is "the sport's".
                 divisionTiebreakers: division.tiebreakers as TiebreakerKey[] | null,
-                tableKinds: [...new Set(stages.map((s) => s.kind).filter(stageTakesPoints))] as TableStageKind[],
+                // #341: an americano pays no result points, so it is no table kind the rules strip can edit.
+                tableKinds: [...new Set(stages.map((s) => s.kind).filter(stagePaysResultPoints))] as TableStageKind[],
                 canEdit: editable,
                 ruleDict,
                 pointsDict,
@@ -1408,7 +1467,7 @@ export default async function DivisionPage({
                   const qualification =
                     stageMeta && qualificationFor
                       ? qualificationFor(
-                          { id: stage.id, kind: stage.kind, ...stageMeta },
+                          { id: stage.id, kind: stage.kind, status: stage.status, ...stageMeta },
                           { pool_id: poolId, rows: snap.rows as StandingsRow[] },
                         )
                       : null;
@@ -1609,6 +1668,7 @@ export default async function DivisionPage({
               <DivisionDangerZone
                 divisionId={id}
                 divisionName={division.name}
+                createdAt={new Date(division.created_at).toISOString()}
                 orgSlug={orgSlug}
                 compSlug={compSlug}
                 // Whether archiving keeps this division's quota slot spent
@@ -1626,6 +1686,8 @@ export default async function DivisionPage({
             }
           />
         )}
+        {/* After the skeleton: a link's `#…` target is only now on the page (scroll-to-hash.tsx). */}
+        <ScrollToHash />
       </main>
     </>
   );

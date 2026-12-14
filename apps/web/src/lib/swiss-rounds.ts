@@ -90,6 +90,12 @@ export function swissRoundsDefault(field: number | undefined): number {
   return swissRoundsGuidance(field).recommended;
 }
 
+/** P1 G3 (#76): a Swiss whose count still follows its field - `roundsAuto` (the "Swiss" template's flag) with no match
+ *  drawn. Until then the stored `rounds` is a placeholder no screen may state. */
+export function swissRoundsAreAutomatic(config: Record<string, unknown> | null | undefined, drawn: boolean): boolean {
+  return config?.roundsAuto === true && !drawn;
+}
+
 /** `rounds` against the field's bounds: refused above the hard maximum, a warning above the safe one, else ok. */
 export function judgeSwissRounds(rounds: number, field: number): SwissRoundsJudgement {
   if (!Number.isInteger(rounds) || rounds < 1) {

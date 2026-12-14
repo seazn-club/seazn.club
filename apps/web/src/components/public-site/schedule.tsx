@@ -20,6 +20,7 @@ import { ForfeitTagChip } from "./forfeit-tag-chip";
 import { bracketForfeitWords } from "@/lib/bracket-forfeit-words";
 import { isCatchUpRoundExtKey } from "@/lib/roundrobin-late-entry";
 import { withoutVoidLines } from "@/lib/bye-line";
+import { byeSitter, byeWordKey } from "@/lib/bye-words";
 import { isIfNeededReset } from "@/lib/reset-row";
 import { isLiveFixture, isStaleFixture } from "@/lib/live-staleness";
 import { scheduleRoundGroups, sharedRoundNames } from "@/lib/schedule-round-groups";
@@ -90,6 +91,8 @@ export interface ScheduleProps {
    *  id, a board with nothing to watch absent, with their words in the org's locale. Absent for every other
    *  division (and in the embed). Each is a LABEL inside the row's own link — the row already opens the fixture
    *  page, where the watch panel is — so there is never a link inside a link. */
+  /** P1 G3 #78: each stage's kind, keyed by stage id - which bye sentence a row reads. Absent: no bye row is rewritten. */
+  stageKinds?: Record<string, string>;
   watch?: {
     links: Record<string, PublicWatchLink>;
     copy: ScheduleWatchCopy;
@@ -159,6 +162,24 @@ export interface ScheduleCopy {
    *  empty - the public dictionary's `matchCentre.status.ifNeeded`, the match page's own word, from `publicScheduleCopy`. Optional: a caller that hands none shows the slot labels,
    *  exactly as before. */
   ifNeeded?: string;
+  /** P1 G3 #78: a bye row's sentence, by the stage kind (`byeWordKey`) - the public dictionary's `schedule.outcome.byeAdvance` /
+   *  `byeRound`. Optional: a caller that hands none keeps the two-line row. */
+  byeAdvance?: string;
+  byeRound?: string;
+}
+
+/** P1 G3 #78 (owner 14 Dec): the side that sits out a bye row and its sentence, or null for any other row (or when the caller
+ *  hands no stage kinds or no words, which keeps the old two-line row - never a guessed sentence). */
+export function scheduleByeOf(
+  f: PublicFixture,
+  stageKinds: Record<string, string> | undefined,
+  copy: ScheduleCopy,
+): { side: "home" | "away"; line: string } | null {
+  const side = byeSitter(f);
+  const kind = stageKinds?.[f.stage_id];
+  if (side === null || kind === undefined) return null;
+  const line = byeWordKey(kind) === "schedule.outcome.byeAdvance" ? copy.byeAdvance : copy.byeRound;
+  return line === undefined ? null : { side, line };
 }
 
 // Day bucket key as the venue-local calendar date (YYYY-MM-DD) so a 23:30 venue
@@ -284,6 +305,7 @@ export function ScorebugRow({
   forfeit,
   watch,
   roundOpenedAt,
+  bye = null,
 }: {
   fixture: PublicFixture;
   entrantNames: Record<string, string>;
@@ -298,6 +320,8 @@ export function ScorebugRow({
   watch: { link: PublicWatchLink; copy: ScheduleWatchCopy } | null;
   /** V4: when this online board's round opened, or null (no online play, the round not open, or nothing to play). */
   roundOpenedAt: string | null;
+  /** P1 G3 #78: a bye row - who sits out and why (`scheduleByeOf`). Null for every other row. */
+  bye?: { side: "home" | "away"; line: string } | null;
 }) {
   const live = isLiveFixture(f);
   // #240: in play on the row but idle for 24 hours. It keeps its score and reads "Not finished"; nothing draws it live.
@@ -345,6 +369,18 @@ export function ScorebugRow({
   const ifNeededWord = copy.ifNeeded !== undefined && isIfNeededReset(f) ? copy.ifNeeded : null;
   const homeName = ifNeededWord ?? sideName(f.home_entrant_id, "home");
   const awayName = ifNeededWord !== null ? "" : sideName(f.away_entrant_id, "away");
+
+  // P1 G3 #78: a bye is one line - who sits out and why. No clock, no score, no second side: nobody is playing it and nobody won it.
+  if (bye !== null) {
+    return (
+      <Link href={href} data-testid="schedule-bye" className="grid grid-cols-[3.5rem_minmax(0,1fr)] items-center gap-x-3 px-3.5 py-2.5 transition hover:bg-accent-soft/60">
+        <span aria-hidden />
+        <span className="min-w-0 break-words text-[15px] font-medium leading-6 text-ink-muted">
+          {`${bye.side === "home" ? homeName : awayName} · ${bye.line}`}
+        </span>
+      </Link>
+    );
+  }
 
   const nameCls = (id: string | null) =>
     expunged
@@ -472,6 +508,7 @@ export function Schedule({
   copy,
   locale,
   watch,
+  stageKinds,
 }: ScheduleProps) {
   // W6 Task 14c (owner option C): a stored VOID line (a double elimination's draw-dead line) is no match and nothing a spectator can act on - it is left
   // out of every view, whole-division reads included (`withoutVoidLines`, the one filter the paged schedule's seam shares).
@@ -644,6 +681,7 @@ export function Schedule({
                     forfeit={forfeitWords.get(f.id)}
                     watch={watch?.links[f.id] ? { link: watch.links[f.id]!, copy: watch.copy } : null}
                     roundOpenedAt={watch?.roundOpenedAt?.[f.id] ?? null}
+                    bye={scheduleByeOf(f, stageKinds, copy)}
                   />
                 </li>
               ))}

@@ -179,13 +179,15 @@ describe.skipIf(!HAS_DB)("fetchDivisionRows — real Postgres", () => {
     const dupeIds: string[] = [];
     for (let i = 0; i < 5; i++) {
       const division = await createDivision(owner, competition.id, {
-        name: "Same Name Division",
+        name: `Same Name Division ${i}`,
         sport_key: "generic",
         variant_key: "score",
         config: { points: { w: 3, d: 1, l: 0 }, progressScore: false },
       });
       dupeIds.push(division.id);
     }
+    // No door makes a second live division of one name (#334), but those made before it stand: seed that state by SQL.
+    await sql`update divisions set name = 'Same Name Division' where id in ${sql(dupeIds)}`;
 
     const rows = await fetchDivisionRows(owner, competition.id);
     const dupeRowOrder = rows.filter((r) => dupeIds.includes(r.division_id)).map((r) => r.division_id);

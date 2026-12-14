@@ -78,6 +78,8 @@ describe("seedingErrorMessage — mechanics", () => {
       "SEEDING_TOP_N_ACROSS_GROUPS",
       // Add stage after groups (owner Option C): a count under a knockout's minimum, refused at save.
       "SEEDING_QUALIFY_TOO_FEW",
+      // P1 group 3 (#1): a next stage whose matches were drawn for other rules - the rules it has are not missing.
+      "SEEDING_SLOTS_MISMATCH",
     ];
     expect([...SEEDING_ERROR_CODES].sort()).toEqual([...expected].sort());
   });
@@ -191,5 +193,26 @@ describe("seedingErrorMessage - a source mid-correction (A2)", () => {
     expect(new Set(LOCALES.map((l) => files[l]!["seeding.sourceMidCorrection"])).size).toBe(LOCALES.length);
     expect(files.en!["seeding.sourceMidCorrection"]).toMatch(/grand final/i);
     expect(files.en!["seeding.sourceMidCorrection"]).toMatch(/again/i);
+  });
+});
+
+// P1 group 3 review I1: the SEEDING_SLOTS_MISMATCH sentence sent the organiser to Rebuild fixtures, which the server refuses for
+// every stage with seeding rules (the only stages that raise it). The remedy that works is delete and Add stage again
+// (start-next-stage-db.test.ts drives it). The button names are each locale's own ui.json entries.
+describe("SEEDING_SLOTS_MISMATCH names a remedy the desk has", () => {
+  it("names Add stage by its own label in every locale, and never Rebuild", () => {
+    let checked = 0;
+    for (const locale of LOCALES) {
+      const ui = JSON.parse(readFileSync(resolve(__dirname, `../../dictionaries/${locale}/ui.json`), "utf8")) as Record<string, string>;
+      const addStage = ui["schedule.addStageBtn"]!;
+      const rebuild = ui["progression.rosterDrift.rebuildCta"]!;
+      expect(addStage && rebuild, `premise: ${locale} labels both buttons`).toBeTruthy();
+      // Said where Add stage can put the stage back; the other sentence is stage-restore-remedy.test.ts's.
+      const said = seedingErrorMessage(locale, "SEEDING_SLOTS_MISMATCH", "fallback", { restorable: true } as never);
+      expect(said, locale).toContain(addStage);
+      expect(said, `${locale}: Rebuild is refused on these stages`).not.toContain(rebuild);
+      checked++;
+    }
+    expect(checked).toBe(LOCALES.length);
   });
 });

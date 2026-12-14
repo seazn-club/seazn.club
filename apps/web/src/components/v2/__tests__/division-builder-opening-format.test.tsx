@@ -174,8 +174,8 @@ describe("Q5: the builder opens on the top suggestion", () => {
     goToStep(h, "review");
     pressCreate(h);
     await flush();
-    const stagesCall = apiV1Mock.mock.calls.filter(([url]) => /\/stages$/.test(String(url))).at(-1);
-    const sent = (stagesCall![1] as { json: { kind: string }[] }).json.map((s) => s.kind);
+    const createCall = apiV1Mock.mock.calls.filter(([url]) => /\/divisions$/.test(String(url))).at(-1);
+    const sent = (createCall![1] as { json: { stages: { kind: string }[] } }).json.stages.map((s) => s.kind);
     const kinds = STAGE_TEMPLATES.find((t) => t.key === want)!.build({ qualified: 4, swissRounds: 4, poolCount: 2, legs: 1 }).map((s) => s.kind);
     expect(sent).toEqual(kinds);
   });

@@ -611,12 +611,13 @@ describe("F4: unequal pools - the fold of a short pool, and the best-Nth compare
       expect(take, row).toEqual({ nth: n, count: pools });
       const seats = (b: typeof second) => takesOf(b).reduce((k, t) => k + takeSeats(t, pools), 0);
       expect(seats(posted.find((b) => b.seq === second.seq)!), `${row}: the destination keeps its shape`).toBe(seats(second));
-      // a snake over a bestNth pot is refused by the product (CONFIG_INVALID), so it is posted rank_order; any other placement is the row's
-      const placement = posted.find((b) => b.seq === second.seq)!.progression!.placement;
-      expect(placement, row).toBe(second.progression.placement === "snake" ? "rank_order" : second.progression.placement);
+      // a snake over a bestNth pot is refused by the product (CONFIG_INVALID), and a seeded map names seats the rewritten take no longer
+      // makes: every fed stage is posted rank_order with no map
+      const sent = posted.find((b) => b.seq === second.seq)!.progression!;
+      expect([sent.placement, sent.map], row).toEqual(["rank_order", undefined]);
     }
     expect(fed).toBeGreaterThan(0);
-    expect(stagesForRow("group_group_ko")[1]!.progression!.placement, "the premise: a snake row is among them").toBe("snake");
+    expect(stagesForRow("group_group_ko")[1]!.progression!.placement, "the premise: a seeded row is among them").toBe("seeded_map");
     expect(() => f4Bodies([{ ...stagesForRow("groups_ko")[0]!, kind: "league" } as never])).toThrow(/no pooled group/);
     const odd = stagesForRow("groups_ko").map((b) => (b.seq === 2 ? { ...b, progression: { ...b.progression!, sources: [{ stage: "previous", take: [{ kind: "rankRange", from: 1, to: 4 }] }] } } : b));
     expect(() => f4Bodies(odd as never)).toThrow(/rankRange/);

@@ -153,6 +153,8 @@ export default async function EmbedWidgetPage({ params }: Props) {
   // N1f f2: two stages can name a round the same ("Final" in a knockout and in
   // its plate); the round view heads those groups with the stage as well.
   const stageNames = Object.fromEntries(stages.map((s) => [s.id, s.name]));
+  // P1 G3 #78: a bye row's sentence reads the stage kind.
+  const stageKinds = Object.fromEntries(stages.map((s) => [s.id, s.kind]));
 
   // One bracket, drawn the same way by the bracket widget and by the standings widget (ST-G7).
   const bracketOf = (stage: (typeof stages)[number]) => (
@@ -193,6 +195,7 @@ export default async function EmbedWidgetPage({ params }: Props) {
         roundLabels={roundLabels}
         stageOrder={stageOrder}
         stageNames={stageNames}
+        stageKinds={stageKinds}
         // W5 app PR B Task 1 (K8; X-SF-4): the round's "Sits out" line, as the division page prints it (one helper, one read).
         sitsOut={publicSitsOutLines(dict, stages, entrantNames, entrantStatuses)}
         copy={scheduleCopy}

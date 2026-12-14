@@ -17,3 +17,24 @@ export function tooFewGroupEntrantsText(extra: Record<string, unknown>, msg: Msg
   if (extra.suggested === null || typeof extra.suggested === "number") return msg("schedule.error.tooFewGroupEntrantsAdd", vars);
   return msg("schedule.error.tooFewGroupEntrants", vars);
 }
+
+/** The seeded path's twin (`seeded_pool_too_few_qualifiers`): the shortfall is in the QUALIFIERS the seeding rules produce, not in
+ *  registered entrants. Read by the stage rail (lib/classify-act-error.ts) and by a completion that could not draw its next stage
+ *  (lib/completed-seeding-failed.ts). */
+export function tooFewSeededQualifiersText(extra: Record<string, unknown>, msg: Msg): string {
+  const groups = Number(extra.groups ?? 1);
+  // P7 fix round: groups<=1 (an ungrouped seeded kind, or a group stage left at pools.count's default of 1) must never fall back to
+  // tooFewEntrants ("add entrants"): a `.progression` (timing: "setup") stage's entrants are synthetic slot:N seeds minted from its
+  // take rules, not rows a user can add. The lever is the seeding rules or the source stage's qualifier count.
+  return groups > 1
+    ? msg("schedule.error.tooFewSeededQualifiers", {
+        required: Number(extra.required ?? groups * 2),
+        have: Number(extra.qualifiers ?? 0),
+        groups,
+        stranded: Number(extra.stranded ?? 0),
+      })
+    : msg("schedule.error.tooFewQualifiers", {
+        qualifiers: Number(extra.qualifiers ?? 0),
+        stranded: Number(extra.stranded ?? 0),
+      });
+}

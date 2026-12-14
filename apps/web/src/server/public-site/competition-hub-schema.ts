@@ -212,6 +212,10 @@ export const HubMatch = z.object({
    *  Optional because a hub document cached before the field existed (Redis
    *  15s, ISR 30s) reaches the client without it — absent reads as "no bye". */
   byeSides: z.tuple([z.boolean(), z.boolean()]).optional(),
+  /** P1 G3 #78 (owner 14 Dec): a bye - the side that sits out (`side`) and its sentence by the stage kind, pre-resolved in the
+   *  org's locale (`byeWordKey`). The card reads `{name} · {line}`, never a result. Absent on every other card, and on a document
+   *  cached before the field existed, which keeps the two-row card. */
+  bye: z.object({ side: z.union([z.literal(0), z.literal(1)]), line: z.string() }).optional(),
   /** W5 T23 (RB5-W2; B5 merge finding, owner "fix now"): a withdrawal under half EXPUNGED this match (`PublicFixture.expunged`): it
    *  will not be played and any result it had no longer counts. The card says so as the public schedule does (27eddf373f): both
    *  names struck, no time and no score, "Abandoned" in the status slot — never "Ended". Optional: a document cached before the
@@ -589,6 +593,8 @@ export const CompetitionHubDoc = z.object({
         stageName: z.string(),
         roundNo: z.number(),
         label: z.string().nullable(),
+        /** #77: the bye cards the round lists beside its counts, which leave them out. Absent when it has none. */
+        byes: z.object({ live: z.number(), upcoming: z.number(), result: z.number() }).optional(),
       }),
     )
     .optional(),

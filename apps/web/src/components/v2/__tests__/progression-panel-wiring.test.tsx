@@ -9,6 +9,7 @@ import { describe, expect, it, vi, beforeEach } from "vitest";
 import { propsOf, renderIsland, walk } from "@/components/__tests__/_hook-harness";
 import type { ReactElement } from "react";
 import enErrorsJson from "@/dictionaries/en/errors.json";
+import enUi from "@/dictionaries/en/ui.json";
 
 const net = vi.hoisted(() => ({
   calls: [] as { url: string; method?: string; json?: unknown }[],
@@ -55,6 +56,7 @@ function baseProps(overrides: Partial<ProgressionPanelProps> = {}): ProgressionP
     stageNames: STAGE_NAMES,
     departedEntrantIds: [],
     confirmedDrawReopens: false,
+    restorable: true,
     locale: "en",
     canEdit: true,
     ...overrides,
@@ -325,6 +327,52 @@ describe("ProgressionPanel — compute/recompute wiring", () => {
     expect(net.calls[0]!.url).toBe("/api/v1/stages/ko1/seed-proposal");
     expect(net.calls.some((c) => c.url.includes("confirm"))).toBe(false);
   });
+
+  // P1 group 3 (#1): Compute now writes the stage's waiting matches when it has none, so a frozen timetable refuses it. The
+  // refusal is said in the reader's language off its code, never the server's English sentence.
+  it("a frozen timetable says so in the reader's own sentence, not the server's", async () => {
+    const { ApiV1Error } = await import("@/lib/client-v1");
+    net.handler = async () => {
+      throw new ApiV1Error("raw server english about a frozen timetable", 422, "SCHEDULE_LOCKED");
+    };
+    const island = renderIsland(ProgressionPanel, baseProps({ proposal: null }));
+    await (propsOf(findButtonByText(island.tree(), "Compute proposal")!).onClick as () => Promise<void> | void)();
+    await new Promise((r) => setTimeout(r, 0));
+
+    const text = island.text();
+    expect(text).toContain((enUi as Record<string, string>)["stage.error.scheduleFrozen"]!);
+    expect(text).not.toContain("raw server english");
+  });
+});
+
+// P1 group 3 review I3: Compute runs the match writer now, so it meets the writer's STAGE_NOT_READY too. Said as the start
+// button says it: the named shortfall with its numbers, or one generic sentence - never the server's English.
+describe("ProgressionPanel — a set-up refusal from the match writer", () => {
+  const en = enUi as Record<string, string>;
+  const shortfall = { reason: "seeded_pool_too_few_qualifiers", groups: 2, qualifiers: 3, required: 4, stranded: 1 };
+  const filled = en["schedule.error.tooFewSeededQualifiers"]!.replace(/\{(\w+)\}/g, (_, k: string) => String({ ...shortfall, have: shortfall.qualifiers }[k as "groups"]));
+
+  it("is said in the reader's sentence, never the server's", async () => {
+    const { ApiV1Error } = await import("@/lib/client-v1");
+    expect(filled, "premise: every placeholder has a number").not.toContain("{");
+    let checked = 0;
+    for (const [extra, sentence] of [
+      [shortfall, filled],
+      // No reason: permanent, so the setup-fault sentence (review round 3), with the way out `restorable` allows.
+      [{}, en["schedule.error.seedingFailed"]!.replace("{reason}", en["schedule.error.completedSeedingSetupFault"]!)],
+    ] as const) {
+      net.handler = async () => {
+        throw new ApiV1Error("raw server english about qualifiers", 422, "STAGE_NOT_READY", extra);
+      };
+      const island = renderIsland(ProgressionPanel, baseProps({ proposal: null }));
+      await (propsOf(findButtonByText(island.tree(), "Compute proposal")!).onClick as () => Promise<void> | void)();
+      await new Promise((r) => setTimeout(r, 0));
+      expect(island.text(), sentence).toContain(sentence);
+      expect(island.text()).not.toContain("raw server english");
+      checked++;
+    }
+    expect(checked).toBe(2);
+  });
 });
 
 describe("ProgressionPanel — API errors resolve through seedingErrorMessage, never a raw code", () => {
@@ -544,5 +592,29 @@ describe("ProgressionPanel — recompute clears stale local edits (review findin
     // survive into the payload — before the fix it did, and the server
     // would reject it (SEEDING_EDIT_UNKNOWN_SLOT / SEEDING_SLOT_FOREIGN_FIXTURE).
     expect((confirmCall!.json as { edits: unknown[] }).edits).toEqual([]);
+  });
+});
+
+// Review round 3: the panel's own Compute names delete-and-add only when the page says Add stage can put this stage back.
+describe("ProgressionPanel — a setup fault on Compute", () => {
+  it("says the way out the page's `restorable` allows", async () => {
+    const { ApiV1Error } = await import("@/lib/client-v1");
+    let checked = 0;
+    for (const [restorable, sentence] of [
+      [true, enUi["schedule.error.completedSeedingSetupFault"]],
+      [false, enUi["schedule.error.completedSeedingSetupFaultSupport"]],
+    ] as const) {
+      net.handler = async () => {
+        throw new ApiV1Error("raw server english", 422, "CONFIG_INVALID");
+      };
+      const island = renderIsland(ProgressionPanel, baseProps({ restorable }));
+      await (propsOf(findButtonByText(island.tree(), enUi["progression.computeCta"])!).onClick as () => Promise<void> | void)();
+      await new Promise((r) => setTimeout(r, 0));
+      const said = island.text();
+      expect(said, String(restorable)).toContain(sentence);
+      expect(said, String(restorable)).not.toContain("raw server english");
+      checked++;
+    }
+    expect(checked).toBe(2);
   });
 });

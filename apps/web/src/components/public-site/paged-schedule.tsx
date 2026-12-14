@@ -20,7 +20,7 @@ import {
   type ScheduleRoundsAnswer,
   type ScheduleRowExtras,
 } from "@/lib/schedule-paging";
-import { ScorebugRow, type ScheduleCopy, type ScheduleWatchCopy } from "./schedule";
+import { ScorebugRow, scheduleByeOf, type ScheduleCopy, type ScheduleWatchCopy } from "./schedule";
 
 export { teamSuggestions };
 
@@ -39,6 +39,8 @@ export interface PagedScheduleProps {
   locale: string;
   /** An online chess division's watch words; the links themselves ride each row's extras. */
   watchCopy?: ScheduleWatchCopy;
+  /** P1 G3 #78: each stage's kind, keyed by stage id - which bye sentence a row reads. */
+  stageKinds?: Record<string, string>;
 }
 
 /** A folded round's last read: for which document (`from`), its rows, or that it failed (the rows before it kept). "Loading" is not
@@ -68,10 +70,10 @@ export function chipCount(g: Pick<PagedScheduleGroup, "total" | RoundBucket>, ch
 }
 
 /** The rounds a chip lists, in the order it lists them: every round under All; a chip lists only the rounds holding one of its
- *  matches, Results most recent first. */
+ *  rows - a match or a bye (#77: listed, never counted) - Results most recent first. */
 export function roundsForChip(groups: readonly PagedScheduleGroup[], chip: PagedChip): PagedScheduleGroup[] {
   if (chip === "all") return [...groups];
-  const holding = groups.filter((g) => g[chip] > 0);
+  const holding = groups.filter((g) => g[chip] + (g.byes?.[chip] ?? 0) > 0);
   return chip === "result" ? holding.reverse() : holding;
 }
 
@@ -82,7 +84,7 @@ async function fetchRounds(url: string): Promise<ScheduleRoundsAnswer> {
   return ((await res.json()) as { data: ScheduleRoundsAnswer }).data;
 }
 
-export function PagedSchedule({ data, entrantNames, divisionPath, tz, copy, pagedCopy, locale, watchCopy }: PagedScheduleProps) {
+export function PagedSchedule({ data, entrantNames, divisionPath, tz, copy, pagedCopy, locale, watchCopy, stageKinds }: PagedScheduleProps) {
   const dateTag = intlLocaleFor(locale);
   // The open rounds' rows, unpacked once.
   const initial = useMemo(() => {
@@ -211,6 +213,7 @@ export function PagedSchedule({ data, entrantNames, divisionPath, tz, copy, page
             forfeit={extras.forfeit[f.id]}
             watch={watchCopy && extras.watchLinks?.[f.id] ? { link: extras.watchLinks[f.id]!, copy: watchCopy } : null}
             roundOpenedAt={extras.roundOpenedAt?.[f.id] ?? null}
+            bye={scheduleByeOf(f, stageKinds, copy)}
           />
         </li>
       ))}

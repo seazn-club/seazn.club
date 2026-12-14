@@ -442,3 +442,20 @@ describe("embed route - ISR window (fix round 2)", () => {
     expect(EMBED_SETTLE_MS, "the wait covers the window and then some").toBeGreaterThan(revalidate * 1_000);
   });
 });
+
+// P1 G3 #78 (owner 14 Dec): the embed keeps the bye card as one line, reading the org-locale sentence for its stage's kind.
+describe("embed schedule widget - a bye row (#78)", () => {
+  const bye = () => [F({ id: "bye", home_entrant_id: "e1", away_slot_label: { key: "bracket.slot.bye", params: {} }, status: "forfeited", outcome: { kind: "award", winner: "e1", reason: "bye" } as never })];
+
+  it("a knockout's goes straight to the next round; a league's has no match; in the org's locale", async () => {
+    let checked = 0;
+    for (const [locale, kind, key] of [["en", "knockout", "schedule.outcome.byeAdvance"], ["es", "league", "schedule.outcome.byeRound"]] as const) {
+      const { html } = await scheduleOf(locale, kind, bye());
+      const dict = await getDictionary(locale, "public");
+      expect(html, `${locale} ${kind}`).toContain('data-testid="schedule-bye"');
+      expect(html, `${locale} ${kind}`).toContain(`>${esc(`Side 1 · ${t(dict, key)}`)}<`);
+      checked++;
+    }
+    expect(checked, "cases checked").toBe(2);
+  });
+});

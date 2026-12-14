@@ -41,6 +41,8 @@ import { swissDrawSeed, swissRoundOneOrder } from "../../../apps/web/src/lib/swi
  * the one write that needs DATABASE_URL is T6's stamp of `entrants.swiss_first_round` — a round-2 start set BEFORE Start,
  * which no route writes (Task 9's writer stamps only an arrival after Start) — and without it that check fails rather
  * than skips. Every check is counted, and a run that checked nothing fails.
+ * P1 G3 (#75): one Generate with `pairRoundOne` creates every round AND seats round 1. P1 G3 (#76): the "Swiss" template's
+ * automatic round count is read off the field at the draw (8 entrants: 3 rounds).
  * SMOKE_ONLY=w3SwissA runs it alone (SELECTABLE_SUITES).
  */
 export async function w3SwissASuite(): Promise<void> {
@@ -59,8 +61,11 @@ export async function w3SwissASuite(): Promise<void> {
   // names a Swiss table's round: round 2 of 3, in play, in its document, read anonymously) + T17: 1 (a correction that
   // moves the Swiss cut after the knockout began leaves every bracket seat, and the swiss-cut route names who is out and
   // who is in — null before the correction) + T18: 1 (a stage config naming requestedByes is refused 400
-  // SWISS_REQUESTED_BYES_DEFERRED with the guidance on create, replace and PATCH, and the stages read back unchanged).
-  const EXPECTED_CHECKS = 23;
+  // SWISS_REQUESTED_BYES_DEFERRED with the guidance on create, replace and PATCH, and the stages read back unchanged)
+  // + P1 G3 #75: 1 (one Generate with pairRoundOne creates every round's matches and seats round 1 only) + #76: 1 (the
+  // Swiss template's 8-entrant division draws with 3 rounds, rulebook §3.1's recommendation, not the placeholder 5) + #77: 1
+  // (an odd field's card counts its boards, never its byes) + #275: 1 (an early Pair next names the boards still to finish).
+  const EXPECTED_CHECKS = 27;
   let checked = 0;
   const w3Check = (label: string, cond: boolean) => {
     checked++;
@@ -70,7 +75,7 @@ export async function w3SwissASuite(): Promise<void> {
   const owner = newSession();
   const who = await signIn(owner, `delivered+w3a_${tag}@resend.dev`);
   const orgId = who.org_id;
-  // This suite opens three competitions for one fresh community owner, and the plan allows fewer live at once (`competitions.max_active`;
+  // This suite opens several competitions for one fresh community owner, and the plan allows fewer live at once (`competitions.max_active`;
   // it was 3 when the suite was written). What each check asks is its Swiss rule, so no OTHER plan limit may be what answers: the cap is
   // lifted for this org only, the way publicQuotaDegrade and onlineChessDesk lift it.
   await insertEntitlementOverride(owner, orgId, "competitions.max_active", 50);
@@ -96,6 +101,8 @@ export async function w3SwissASuite(): Promise<void> {
     seq_in_round: number;
     scheduled_at: string | null;
     court_id: string | null;
+    home_entrant_id: string | null;
+    away_entrant_id: string | null;
     ext_key?: string | null;
   };
   type Rebuilt = { removed: number; slots?: { kept: number; freed: number; unscheduled: number } };
@@ -715,6 +722,18 @@ export async function w3SwissASuite(): Promise<void> {
       const { res, row } = await addLate(sw.divId, "LateC");
       const after = (await sw.rows()).filter((f) => f.round_no === 1);
       const frozen = mid.length > 0 && mid.every((f) => sameRow(f, after.find((x) => x.id === f.id))) && after.length === mid.length;
+      // P1 G3 (#275): both boards of round 1 are still to finish (one in play), so an early Pair next is refused and names them.
+      const early = await v1(owner, `/api/v1/stages/${sw.stageId}/generate`, "POST");
+      const refusal: { code?: string; reason?: string; boards?: unknown } | undefined = early.json.error;
+      const stillOpen = [...r1].sort((a, b) => a.seq_in_round - b.seq_in_round).map((b) => ({ fixtureId: b.id, round: 1, board: b.seq_in_round }));
+      const earlyOk =
+        sw.ready && r1.length === 2 && early.status === 422 && refusal?.code === "STAGE_NOT_READY" &&
+        refusal.reason === "swiss_round_unfinished" && JSON.stringify(refusal.boards) === JSON.stringify(stillOpen);
+      w3Check(
+        "w3a #275: an early Pair next is refused swiss_round_unfinished, naming the 2 boards of round 1 still to finish" +
+          (earlyOk ? "" : ` — ${sw.setup}, ${early.status} ${JSON.stringify(early.json).slice(0, 240)}, expected ${JSON.stringify(stillOpen)}`),
+        earlyOk,
+      );
       const forfeits: number[] = [];
       for (const b of r1) forfeits.push((await appendScoreEvent(owner, b.id, "core.forfeit", { by: b.away_entrant_id, reason: "walkover" })).status);
       const pair2 = await v1(owner, `/api/v1/stages/${sw.stageId}/generate`, "POST");
@@ -1108,6 +1127,93 @@ export async function w3SwissASuite(): Promise<void> {
         ok,
       );
     }
+  }
+
+  // P1 G3 (#75) — the desk's "Draw round 1": one press with `pairRoundOne` creates every round's matches and pairs round 1.
+  // A competition of its own: the first one already holds four divisions, the community plan's cap per competition.
+  {
+    const drawCompId = v1data<{ id: string } | undefined>(
+      await v1(owner, "/api/v1/competitions", "POST", { ends_on: "2030-12-31", name: `W3a one press ${tag}`, visibility: "private" }),
+    )?.id;
+    const divId = v1data<{ id: string } | undefined>(
+      await v1(owner, `/api/v1/competitions/${drawCompId}/divisions`, "POST", {
+        name: "One press", sport_key: "generic", variant_key: "score",
+        config: { points: { w: 3, d: 1, l: 0 }, progressScore: false },
+      }),
+    )?.id;
+    await v1(owner, `/api/v1/divisions/${divId}/entrants`, "POST",
+      Array.from({ length: 6 }, (_, i) => ({ kind: "individual", display_name: `Draw ${i + 1} ${tag}`, seed: i + 1 })));
+    const stageId = v1data<{ id: string } | undefined>(
+      await v1(owner, `/api/v1/divisions/${divId}/stages`, "POST", { seq: 1, kind: "swiss", name: "Swiss", config: { rounds: 3 } }),
+    )?.id;
+    const drawn = await v1(owner, `/api/v1/stages/${stageId}/generate`, "POST", { pairRoundOne: true });
+    const rows = (v1data<Fx[] | undefined>(await v1(owner, `/api/v1/divisions/${divId}/fixtures`)) ?? []).filter((f) => f.stage_id === stageId);
+    const seatedIn = (round: number) => rows.filter((f) => f.round_no === round && f.home_entrant_id !== null && f.away_entrant_id !== null).length;
+    const created = v1data<{ created: number } | undefined>(drawn)?.created;
+    const ok = drawn.status === 200 && created === 9 && rows.length === 9 && seatedIn(1) === 3 && seatedIn(2) === 0 && seatedIn(3) === 0;
+    w3Check(
+      "w3a P1 G3 #75: one Generate with pairRoundOne creates three rounds of three boards and seats round 1 only" +
+        (ok ? "" : ` — status ${drawn.status}, created ${created}, rows ${rows.length}, seated ${seatedIn(1)}/${seatedIn(2)}/${seatedIn(3)}`),
+      ok,
+    );
+  }
+
+  // P1 G3 (#76) — the "Swiss" template: the round count is automatic until the draw, then follows the field.
+  {
+    const made = v1data<{ divisions: { id: string; stages: { id: string }[] }[] } | undefined>(
+      await v1(owner, "/api/v1/competitions/from-template", "POST", {
+        template_key: "swiss11", name: `W3a Swiss template ${tag}`, ends_on: "2030-12-31",
+      }),
+    );
+    const divId = made?.divisions[0]?.id;
+    const stageId = made?.divisions[0]?.stages[0]?.id;
+    await v1(owner, `/api/v1/divisions/${divId}/entrants`, "POST",
+      Array.from({ length: 8 }, (_, i) => ({ kind: "individual", display_name: `Tpl ${i + 1} ${tag}`, seed: i + 1 })));
+    const drawn = await v1(owner, `/api/v1/stages/${stageId}/generate`, "POST", { pairRoundOne: true });
+    const rows = (v1data<Fx[] | undefined>(await v1(owner, `/api/v1/divisions/${divId}/fixtures`)) ?? []).filter((f) => f.stage_id === stageId);
+    const stored = (v1data<{ id: string; config: { rounds?: number; roundsAuto?: boolean } }[] | undefined>(
+      await v1(owner, `/api/v1/divisions/${divId}/stages`),
+    ) ?? []).find((s) => s.id === stageId)?.config;
+    const maxRound = rows.reduce((m, f) => Math.max(m, f.round_no), 0);
+    const ok = drawn.status === 200 && stored?.rounds === 3 && stored.roundsAuto === true && rows.length === 12 && maxRound === 3;
+    w3Check(
+      "w3a P1 G3 #76: the Swiss template's 8-entrant division draws 3 rounds of 4 boards, the count taken from the field" +
+        (ok ? "" : ` — status ${drawn.status}, stored ${JSON.stringify(stored)}, rows ${rows.length}, rounds ${maxRound}`),
+      ok,
+    );
+  }
+
+  // P1 G3 (#77) — a bye is no match. Five players over three rounds: two boards a round and one sits out, so the stage holds
+  // nine rows and the card reads six matches, none played (the awarded round-1 bye is not one).
+  {
+    const oddId = v1data<{ id: string } | undefined>(
+      await v1(owner, "/api/v1/competitions", "POST", { ends_on: "2030-12-31", name: `W3a odd field ${tag}`, visibility: "private" }),
+    )?.id;
+    const divId = v1data<{ id: string } | undefined>(
+      await v1(owner, `/api/v1/competitions/${oddId}/divisions`, "POST", {
+        name: "Odd",
+        sport_key: "generic",
+        variant_key: "score",
+        config: { resultMode: "score", allowDraws: true, points: { w: 3, d: 1, l: 0 }, progressScore: false },
+      }),
+    )?.id;
+    await v1(owner, `/api/v1/divisions/${divId}/entrants`, "POST",
+      Array.from({ length: 5 }, (_, i) => ({ kind: "individual", display_name: `Odd ${i + 1} ${tag}`, seed: i + 1 })));
+    const stageId = v1data<{ id: string } | undefined>(
+      await v1(owner, `/api/v1/divisions/${divId}/stages`, "POST", { seq: 1, kind: "swiss", name: "Swiss", config: { rounds: 3 } }),
+    )?.id;
+    const drawn = await v1(owner, `/api/v1/stages/${stageId}/generate`, "POST", { pairRoundOne: true });
+    const rows = (v1data<Fx[] | undefined>(await v1(owner, `/api/v1/divisions/${divId}/fixtures`)) ?? []).filter((f) => f.stage_id === stageId);
+    const desk = v1data<{ divisions: Record<string, { total: number; played: number }> } | undefined>(
+      await v1(owner, `/api/v1/competitions/${oddId}/desk`),
+    );
+    const card = desk?.divisions[divId ?? ""];
+    const ok = drawn.status === 200 && rows.length === 9 && card?.total === 6 && card.played === 0;
+    w3Check(
+      "w3a P1 G3 #77: an odd Swiss field's card counts its six boards and none of its three byes" +
+        (ok ? "" : ` — status ${drawn.status}, rows ${rows.length}, card ${JSON.stringify(card)}`),
+      ok,
+    );
   }
 
   check(`w3a: the W3 Swiss app-A suite ran its ${EXPECTED_CHECKS} checks (ran ${checked})`, checked === EXPECTED_CHECKS);

@@ -444,6 +444,18 @@ describe("KnockoutTab — the round rail", () => {
     expect(h).toMatch(chip("main-3", F, "0/1"));
   });
 
+  // P1 G3 #77: five entrants in an 8-draw - three of the four quarter-finals are bye cards. The desk says "0 of 1"; so does the chip.
+  it("a bye card is drawn but counted in neither number", () => {
+    const bye = (id: string, name: string) => ({ ...ko(id, "completed", QF, [S(name), tbd("Bye")], 0), byeSides: [false, true] as [boolean, boolean] });
+    const doc = hubDoc({
+      matches: [bye("q1", "Ana"), bye("q2", "Ben"), bye("q3", "Cara"), ko("q4", "upcoming", QF, [S("Dev"), S("Eli")])],
+      knockouts: [knockoutView("cup", "premier", [koRound("main-1", QF, ["q1", "q2", "q3", "q4"])])],
+    });
+    const h = render(doc);
+    expect(h).toMatch(new RegExp(`data-testid="mh-knockout-round-${VIEW}-main-1"[^>]*>${QF}<span[^>]*>0\\/1</span></button>`));
+    expect(h, "the bye cards stay").toContain("Cara");
+  });
+
   it("a round with a LIVE fixture shows a dot that is NAMED for a screen reader, instead of a count", () => {
     const h = render(MID);
     const qf = h.match(new RegExp(`data-testid="mh-knockout-round-${VIEW}-main-1"[^>]*>(.*?)</button>`))?.[1];

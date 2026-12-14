@@ -269,7 +269,7 @@ describe("StageRail", () => {
     expect(checked, "anti-vacuity: Swiss states rendered").toBe(3);
   });
 
-  it("Swiss with zero fixtures labels Generate; with unseated shells labels Pair next", () => {
+  it("Swiss with zero fixtures labels Draw round 1; with unseated shells past round 1 labels Pair next", () => {
     const swiss = { id: "s1", name: "Swiss", kind: "swiss", seq: 1, status: "active" } as never;
     const pendingSwiss = { id: "s1", name: "Swiss", kind: "swiss", seq: 1, status: "pending" } as never;
     const empty = renderToStaticMarkup(
@@ -277,8 +277,9 @@ describe("StageRail", () => {
         onAct={async () => true} onDelete={() => {}} addingTo={null} onToggleAddMatch={() => {}}
         adhoc={false} {...NEUTRAL} counts={{ played: 0, inPlay: 0, unplayed: 0 }} matchCount={0} />,
     );
-    expect(empty).toContain("Generate fixtures");
+    expect(empty).toContain(">Draw round 1</button>");
     expect(empty).not.toContain("Pair next round");
+    expect(empty).not.toContain("Generate fixtures");
 
     const unseated = renderToStaticMarkup(
       <StageRail stage={swiss} canEdit busy={null} fixtureCount={8} deletable={false}
@@ -387,9 +388,36 @@ describe("StageRail — which action holds the filled primary", () => {
     expect(checked).toBe(2);
   });
 
-  it("a started stage with no fixtures offers neither Generate nor Complete (nothing to build, nothing to finish)", () => {
-    const v = variants(rail({ stage: league, fixtureCount: 0, counts: { played: 0, inPlay: 0, unplayed: 0 }, matchCount: 0 }));
-    expect(v).toEqual({ generate: null, complete: null });
+  // P1 G3 (#169): below `md` the card's one primary button does not wait behind "Stage tools" while the stage holds no match. CSS is
+  // what draws it (this is the class seam only; e2e/run-sheet.spec.ts sees it at 320). One button, the same node the sheet holds.
+  it("with no fixtures the closed phone sheet is drawn with Generate alone; with fixtures, or open, it is as before", () => {
+    const decoded = (html: string) => html.replaceAll("&amp;", "&").replaceAll("&gt;", ">");
+    const classOf = (html: string, attr: string) => new RegExp(`${attr}[^>]*?class="([^"]*)"`).exec(html)![1]!;
+    const sheet = (html: string) => decoded(classOf(html, 'data-testid="stage-rail-sheet"'));
+    const actions = (html: string) => decoded(classOf(html, 'data-rail-actions="true"'));
+    const bare = rail({ stage: league, fixtureCount: 0, counts: { played: 0, inPlay: 0, unplayed: 0 }, matchCount: 0 });
+    expect(bare.match(/data-testid="stage-generate"/g), "one button, never two").toHaveLength(1);
+    expect(sheet(bare).split(" "), "the sheet is not hidden").not.toContain("hidden");
+    expect(sheet(bare)).toContain("max-md:[&>:not([data-rail-actions])]:hidden");
+    expect(actions(bare)).toContain("max-md:[&>:not([data-testid=stage-pairing-root])]:hidden");
+
+    const drawn = rail({ stage: { ...(league as object), status: "pending" }, fixtureCount: 6 });
+    const opened = rail({ stage: league, fixtureCount: 0, counts: { played: 0, inPlay: 0, unplayed: 0 }, matchCount: 0, open: true });
+    expect(sheet(drawn).split(" "), "with fixtures the closed sheet hides").toContain("hidden");
+    for (const html of [drawn, opened]) expect(sheet(html) + actions(html)).not.toContain(":not(");
+  });
+
+  it("a started stage with no fixtures (its Generate undone) is offered Generate again, with no Complete; a ladder is not", () => {
+    const empty = { fixtureCount: 0, counts: { played: 0, inPlay: 0, unplayed: 0 }, matchCount: 0 };
+    let checked = 0;
+    for (const stage of [swiss, league]) {
+      expect(variants(rail({ ...empty, stage })), (stage as { kind: string }).kind).toEqual({ generate: "primary", complete: null });
+      checked++;
+    }
+    expect(checked).toBe(2);
+    // A running ladder holds no match until someone challenges: Generate would write it nothing.
+    const ladder = { ...(league as object), kind: "ladder" } as never;
+    expect(variants(rail({ ...empty, stage: ladder }))).toEqual({ generate: null, complete: null });
   });
 
   it("off Swiss, a stray swissHasUnseated hands nobody 'Pair next round'; the league's Complete leads once played", () => {
@@ -448,9 +476,33 @@ describe("StageRail — the Pair next split button", () => {
     expect(tag(html, "stage-pairing-toggle")).toMatch(/\brounded-l-none\b/);
   });
 
-  it("Generate keeps its testid and its label logic (review ruling R5)", () => {
-    const html = rail({ swissPairingMenu: ROUND_ONE });
-    expect(html).toContain(">Pair next round</button>");
+  // Below `md` the greyed button's reason opens in flow under it, so the pair grows; a stretched arrow grew with it (80px by 44px).
+  it("while Pair next waits, the arrow keeps its own height beside the button and its reason", () => {
+    const waiting = rail({ swissPairingMenu: ROUND_ONE, pairUnfinished: 2 });
+    expect(waiting).toContain('data-testid="stage-pair-hint"'); // positive pair first: this is the waiting shape
+    expect(tag(waiting, "stage-pairing-toggle")).toMatch(/\bself-start\b/);
+    expect(tag(rail({ swissPairingMenu: ROUND_ONE }), "stage-pairing-toggle")).not.toMatch(/\bself-start\b/);
+  });
+
+  // P1 G3 (#75): the first press is "Draw round 1" both before the matches exist and with them empty; then "Pair next round".
+  it("Generate keeps its testid; the label is Draw round 1 with no matches and with empty matches", () => {
+    // A stage with no matches has not started (a started stage offers no Generate at all).
+    const pending = { ...(swiss as object), status: "pending" } as never;
+    let checked = 0;
+    for (const [fixtureCount, swissHasUnseated, menu] of [
+      [0, false, ROUND_ONE], // no matches yet
+      [0, false, null], // no matches, and no menu (a stage waiting for its qualifiers)
+      [8, true, ROUND_ONE], // the matches exist, round 1 is empty
+    ] as const) {
+      const html = rail({ stage: pending, fixtureCount, swissHasUnseated, swissPairingMenu: menu, counts: { played: 0, inPlay: 0, unplayed: 0 } });
+      expect(html, `${fixtureCount} fixtures, menu ${menu ? "round 1" : "none"}`).toContain(">Draw round 1</button>");
+      checked++;
+    }
+    expect(checked, "anti-vacuity").toBe(3);
+    // Past round 1 it is "Pair next round" again.
+    expect(rail({ fixtureCount: 8, swissHasUnseated: true, swissPairingMenu: { ...ROUND_ONE, round: 2, choosable: false } })).toContain(
+      ">Pair next round</button>",
+    );
   });
 
   it("the toggle is disabled while any stage action is in flight, like its neighbours", () => {

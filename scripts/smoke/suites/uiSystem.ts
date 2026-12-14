@@ -33,6 +33,15 @@ export async function uiSystemSuite(admin: Session, proOrgSlug: string): Promise
       !frDash.body.includes(">Competitions</h1>"),
   );
 
+  // P1 g2 #37: a PUBLIC draft is listed once published, and its card on the org home says so.
+  const listable = await v1(admin, `/api/v1/competitions/${comp.id}`, "PATCH", { visibility: "public" });
+  const publicDash = await html(admin, "/dashboard");
+  const publicCard = publicDash.body.split(`data-comp="${comp.slug}"`)[1]?.split("</article>")[0] ?? "";
+  check(
+    "a public draft's card says it is listed once published",
+    listable.status === 200 && publicCard.includes(">Draft · listed once you publish<"),
+  );
+
   const flip = await v1(admin, `/api/v1/competitions/${comp.id}`, "PATCH", {
     visibility: "unlisted",
   });

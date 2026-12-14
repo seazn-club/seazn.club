@@ -12,6 +12,7 @@ import { captureServer } from "@/lib/posthog-server";
 import { EVENTS } from "@/lib/analytics-events";
 import type { AuthCtx } from "@/server/api-v1/auth";
 import { TEMPLATE_CATALOG, getTemplate } from "@/server/templates/catalog";
+import { generateStageFixtures } from "../stages";
 import type { CompetitionTemplate } from "@/server/templates/schema";
 import { isAnyDivision } from "@/server/templates/resolve";
 import {
@@ -177,7 +178,7 @@ describe.skipIf(!HAS_DB)("createFromTemplate (D1a, P4)", () => {
     expect(any, "the sweep reached the any-sport template").toBe(1);
   });
 
-  it("wc32's group stage snapshots config.pools.count from its `groups` sugar; swiss11's config.rounds passes through", async () => {
+  it("wc32's group stage snapshots config.pools.count from its `groups` sugar; swiss11 stores an automatic round count", async () => {
     await seedTemplateSportCatalog();
     const { auth } = await seedOrg("pro");
     const wc32 = await createFromTemplate(auth, {
@@ -198,9 +199,11 @@ describe.skipIf(!HAS_DB)("createFromTemplate (D1a, P4)", () => {
       visibility: "private",
     });
     const swissStageId = swiss.divisions[0]!.stages[0]!.id;
-    const [swissStage] = await sql<{ config: { rounds?: number } }[]>`
+    const [swissStage] = await sql<{ config: { rounds?: number; roundsAuto?: boolean } }[]>`
       select config from stages where id = ${swissStageId}`;
-    expect(swissStage!.config.rounds).toBe(11);
+    // P1 G3 (#76), catalog version 2: the count follows the field at the first draw; 5 is only the placeholder it holds until then.
+    expect(getTemplate("swiss11")!.version).toBe(2);
+    expect({ rounds: swissStage!.config.rounds, roundsAuto: swissStage!.config.roundsAuto }).toEqual({ rounds: 5, roundsAuto: true });
   });
 
   it("BG-SW-1 the template door stores chess: true on a boardgame Swiss (swiss11), and nothing on a tennis Swiss", async () => {
@@ -748,6 +751,38 @@ describe.skipIf(!HAS_DB)("createFromTemplate — seeding persistence (P7/D1b T3)
     ]);
   });
 
+  it("a division made from wc32 version 2 stores the progression on its knockout, and none on its groups", async () => {
+    await seedTemplateSportCatalog();
+    const { auth } = await seedOrg("community");
+    const result = await createFromTemplate(auth, {
+      template_key: "wc32",
+      template_version: 2,
+      name: `wc32-seeding-${randomUUID().slice(0, 6)}`,
+      ends_on: "2030-12-31",
+      visibility: "private",
+    });
+    const [groups, knockout] = result.divisions[0]!.stages;
+    const rows = await sql<{ id: string; progression: Record<string, unknown> | null }[]>`
+      select id, progression from stages where id in ${sql([groups!.id, knockout!.id])}`;
+    expect(rows).toHaveLength(2);
+    expect(rows.find((r) => r.id === groups!.id)!.progression).toBeNull();
+    expect(rows.find((r) => r.id === knockout!.id)!.progression).toMatchObject({
+      sources: [{ stage: "previous", take: [{ kind: "topNPerGroup", n: 2 }] }],
+      placement: "seeded_map",
+      timing: "setup",
+    });
+    // The product's own door draws it, before a match is played. The World Cup's first tie of each half (the whole bracket is
+    // pinned in catalog.test.ts): winner of group A against runner-up of B, winner of B against runner-up of A.
+    await generateStageFixtures(auth, knockout!.id);
+    const firstRound = await sql<{ h: { key: string; params: { g: string } }; a: { key: string; params: { g: string } } }[]>`
+      select home_slot_label as h, away_slot_label as a from fixtures where stage_id = ${knockout!.id} and round_no = 1`;
+    expect(firstRound).toHaveLength(8);
+    const seat = (label: { key: string; params: { g: string } }) =>
+      `${label.params.g}${label.key === "slot.winner_group" ? 1 : label.key === "slot.runner_up_group" ? 2 : "?"}`;
+    const ties = firstRound.map((f) => [seat(f.h), seat(f.a)].sort().join(" v ")).sort();
+    expect(ties).toEqual(["A1 v B2", "A2 v B1", "C1 v D2", "C2 v D1", "E1 v F2", "E2 v F1", "G1 v H2", "G2 v H1"]);
+  });
+
   it("t20-super8's TWO `timing:\"setup\"` stages (super8 + knockout) both persist, snake and rank_order placements alike", async () => {
     await seedTemplateSportCatalog();
     const { auth } = await seedOrg("community"); // 3 stages — free on Community since V471
@@ -764,7 +799,7 @@ describe.skipIf(!HAS_DB)("createFromTemplate — seeding persistence (P7/D1b T3)
     expect(byId.get(groupStage!.id)).toBeNull();
     expect(byId.get(super8Stage!.id)).toMatchObject({
       sources: [{ stage: "previous" }],
-      placement: "snake",
+      placement: "seeded_map",
     });
     expect(byId.get(knockoutStage!.id)).toMatchObject({
       sources: [{ stage: "previous" }],

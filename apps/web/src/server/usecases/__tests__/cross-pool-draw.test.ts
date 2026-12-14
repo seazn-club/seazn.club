@@ -682,6 +682,21 @@ describe.skipIf(!HAS_DB)("D-B2-1 a tie pick re-draws round one: pool-mates still
     expect(expected.pairs, "the premise: the engine seats B1 v A2").toEqual([[b1, a2].sort().join(" v ")]);
   });
 
+  it("a pick on a draft whose match seats have gone is refused SEEDING_SLOTS_MISMATCH, never as missing rules", async () => {
+    // The re-draw over a picked slate needs the stage's matches to still hold a seat for every qualifier. They are drawn - so the
+    // refusal is the mismatch, not "this stage has no seeding rules".
+    const { b, draft, tie } = await scene(2);
+    await sql`update fixtures set home_slot_label = null, away_slot_label = null
+               where id = (select id from fixtures where stage_id = ${b.koId} and round_no = 1 order by seq_in_round limit 1)`;
+    const occupant = new Map(draft.computed.qualifiers.map((q) => [q.destinationSlot, q.entrantId] as const));
+    const order = tie.slots.map((s) => occupant.get(s)!);
+    const err = await refusal(confirmSeedProposal(b.auth, b.koId, { proposalId: draft.id, tiePicks: [{ slots: tie.slots, order }] }));
+    expect(err?.status).toBe(422);
+    expect(err?.code).toBe("SEEDING_SLOTS_MISMATCH");
+    expect(await filledLines(b), "nothing filled").toBe(0);
+    expect((await getSeedProposal(b.auth, b.koId))!.status).toBe("draft");
+  });
+
   it("a pick fixes its tier's order: the stored seed reshuffles the level winners, never the picked runners-up (3 pools)", async () => {
     // 9 into 3 (A = 1,6,7; B = 2,5,8; C = 3,4,9), every winner 1-0: the three winners are level across the pools on every key and
     // played (tier 1 is shuffled with the stored seed, X-PD-3), and so are the three runners-up - one flagged tie, three seats.

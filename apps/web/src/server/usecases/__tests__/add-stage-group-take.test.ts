@@ -1,12 +1,14 @@
 // Add stage after a stage of SEVERAL groups (owner Option C, 2026-11-24): the form's one count "Qualify to the knockout: N" saves a
 // per-group take (`topNPerGroup`, then `bestNth` for the remainder - the division builder's own split, `groupsKoTake`), timing
-// on_complete. Every scene folds the form's OWN body (`addStageGroupProgression`, stages-panel.tsx) through the real doors:
-// `createStages` (the usecase behind POST /divisions/{id}/stages), a real draw, real results through `scoreEvent`, the real
-// `completeStage` that seeds and generates the knockout - so a seam declared on one end and never read on the other cannot hide.
+// setup (P1 group 3, owner answer 1, 13 Dec 2026: an added knockout waits for Confirm, as a template's does). Every scene folds the
+// form's OWN body (`addStageGroupProgression`, stages-panel.tsx) through the real doors: `createStages` (the usecase behind POST
+// /divisions/{id}/stages), a real draw, real results through `scoreEvent`, the real `completeStage` (which draws the waiting matches
+// and a draft) and Confirm - so a seam declared on one end and never read on the other cannot hide.
 //
-// Shapes the draw refuses for EVERY outcome are refused AT SAVE by its own codes (SEEDING_CROSS_POOL_DRAW_TOO_LARGE,
-// SEEDING_PAGE_PLAYOFF_NEEDS_FOUR), by SEEDING_QUALIFY_TOO_FEW and by RR_CUT_EXCEEDS_FIELD, writing nothing - never a save that then
-// never generates. A shape the draw only CAN refuse (SEEDING_POOL_SEPARATION_IMPOSSIBLE, when the best runner-up comes from the wrong
+// An `on_complete` stage (the API's; the form no longer posts it after groups) whose shape the draw refuses for EVERY outcome is
+// refused AT SAVE by its own codes (SEEDING_CROSS_POOL_DRAW_TOO_LARGE, SEEDING_PAGE_PLAYOFF_NEEDS_FOUR), by SEEDING_QUALIFY_TOO_FEW
+// and by RR_CUT_EXCEEDS_FIELD, writing nothing. A setup stage is not judged there (the builder's behaviour); the form offers only
+// counts no draw can refuse. A shape the draw only CAN refuse (SEEDING_POOL_SEPARATION_IMPOSSIBLE, when the best runner-up comes from the wrong
 // group) is SAVED - owner policy 2026-11-24 - and the draw refuses it by name once the groups are played; the form never offers one. Expected values come from the rulebook / bounds (FORMAT_BOUNDS, the round-robin sizes), never from the code under test.
 // Sports: generic and boardgame (the two the scene builders can score through a result event; the take reads only places, so two
 // sports with different result events prove it is not generic-shaped). Real Postgres required; skipped without DATABASE_URL.
@@ -18,8 +20,8 @@ import { snakeSizes } from "@/lib/field-cut-gate";
 import { groupsKoTake } from "@/lib/format-templates";
 import { groupTakeWorkingCounts } from "@/lib/group-take-refusal";
 import type { AuthCtx } from "@/server/api-v1/auth";
-import { addStageGroupProgression } from "@/components/v2/stages-panel";
-import { completeStage, createStages, deleteStage, generateStageFixtures } from "../stages";
+import { addStageGroupProgression, addStageProgression } from "@/components/v2/stages-panel";
+import { completeStage, confirmSeedProposal, createStages, deleteStage, generateStageFixtures, getSeedProposal } from "../stages";
 import { createCompetition } from "../competitions";
 import { createDivision } from "../divisions";
 import { createEntrants } from "../entrants";
@@ -95,8 +97,21 @@ const formBody = (count: number, pools: number, kind = "knockout") => ({
   progression: addStageGroupProgression(count, pools),
 });
 
+/** The same take saved `on_complete` - the API's door, which judges the draw at save. */
+const onCompleteBody = (count: number, pools: number, kind = "knockout") => ({
+  ...formBody(count, pools, kind),
+  progression: { ...addStageGroupProgression(count, pools), timing: "on_complete" as const },
+});
+
+/** Confirm the draft the groups' completion worked out. */
+async function confirmDraw(g: Groups, koId: string): Promise<void> {
+  const draft = await getSeedProposal(g.auth, koId);
+  expect(draft?.status, "the completion worked out a draft").toBe("draft");
+  await confirmSeedProposal(g.auth, koId, { proposalId: draft!.id });
+}
+
 /** A take of one place: refused at save whatever the groups do (a knockout needs FORMAT_BOUNDS.qualify.min). */
-const tooFewBody = () => ({ ...formBody(8, 4), progression: { ...addStageGroupProgression(8, 4), sources: [{ stage: "previous", take: [{ kind: "bestNth", nth: 1, count: 1 }] }] } });
+const tooFewBody = () => ({ ...onCompleteBody(8, 4), progression: { ...onCompleteBody(8, 4).progression, sources: [{ stage: "previous", take: [{ kind: "bestNth", nth: 1, count: 1 }] }] } });
 
 const refusalOf = (p: Promise<unknown>) =>
   p.then(
@@ -121,19 +136,21 @@ async function knockoutField(g: Groups, koId: string): Promise<{ seated: number;
   return { seated: seated.size, realPairs: pairs.length, sameGroupPairs: pairs.filter((l) => poolOf.get(l.home_entrant_id!) === poolOf.get(l.away_entrant_id!)).length };
 }
 
-describe.skipIf(!HAS_DB)("Add stage after groups: the per-group take saves, and Complete then seeds the knockout it names", () => {
+describe.skipIf(!HAS_DB)("Add stage after groups: the per-group take saves, and Complete then Confirm seeds the knockout it names", () => {
   for (const sport of ["generic", "boardgame"] as const) {
-    it(`${sport}: 4 groups of 4, "qualify 8" (top 2 per group) saves before the groups finish; Complete seeds 8 and no round-one line pairs a group against itself`, async () => {
+    it(`${sport}: 4 groups of 4, "qualify 8" (top 2 per group) saves before the groups finish; Confirm seeds 8 and no round-one line pairs a group against itself`, async () => {
       const g = await groups({ sport, entrants: 16, pools: 4 });
       const body = formBody(8, 4);
       expect(body.progression.sources[0]!.take, "the premise: the form's take is the per-group one").toEqual([{ kind: "topNPerGroup", n: 2 }]);
       const [ko] = await createStages(g.auth, g.divId, body as never);
       expect(ko!.seq).toBe(2);
-      // The form's own next step: a Generate while the groups are not finished waits (no refusal that strands the stage).
-      const waits = await refusalOf(generateStageFixtures(g.auth, ko!.id));
-      expect(waits?.code, "waits for the groups").toBe("STAGE_NOT_READY");
+      // The form's own next step: a Generate while the groups are not finished draws the matches, nobody seated.
+      expect((await generateStageFixtures(g.auth, ko!.id)).created, "waiting matches").toBeGreaterThan(0);
+      expect((await knockoutField(g, ko!.id)).seated, "nobody seated yet").toBe(0);
       const done = await completeGroups(g);
-      expect(done.next_stage_fixtures, "completing the groups generated the knockout's lines").toBeGreaterThan(0);
+      expect(done.seed_proposal?.status, "completing the groups worked out the draft").toBe("draft");
+      expect((await knockoutField(g, ko!.id)).seated, "and still seats nobody before Confirm").toBe(0);
+      await confirmDraw(g, ko!.id);
       const field = await knockoutField(g, ko!.id);
       expect(field.seated, "the knockout seats the 8 qualifiers").toBe(8);
       expect(field.realPairs, "anti-vacuity: round one has real lines").toBe(4);
@@ -141,7 +158,7 @@ describe.skipIf(!HAS_DB)("Add stage after groups: the per-group take saves, and 
     });
   }
 
-  it("UNEQUAL groups (5,5,4,4 = 18 entrants): \"qualify 10\" saves top 2 + the 2 best thirds; Complete seats exactly 10, 2 real round-one lines, no group against itself", async () => {
+  it("UNEQUAL groups (5,5,4,4 = 18 entrants): \"qualify 10\" saves top 2 + the 2 best thirds; Confirm seats exactly 10, 2 real round-one lines, no group against itself", async () => {
     const g = await groups({ sport: "generic", entrants: 18, pools: 4 });
     const sizes = (await sql<{ n: number }[]>`select count(distinct e)::int as n from fixtures f cross join lateral (values (f.home_entrant_id), (f.away_entrant_id)) x(e) where f.stage_id = ${g.srcId} group by f.pool_id`).map((r) => r.n).sort();
     expect(sizes, "the premise: the snake left unequal groups").toEqual([4, 4, 5, 5]);
@@ -149,7 +166,9 @@ describe.skipIf(!HAS_DB)("Add stage after groups: the per-group take saves, and 
     expect(body.progression.sources[0]!.take, "the premise: top 2 per group + 2 best 3rd-placed").toEqual(groupsKoTake(10, 4));
     expect(body.progression.sources[0]!.take.map((t) => t.kind)).toEqual(["topNPerGroup", "bestNth"]);
     const [ko] = await createStages(g.auth, g.divId, body as never);
-    await completeGroups(g);
+    // `gapMargins`: no two thirds end level, so the draft carries no tie for the organiser to pick before Confirm.
+    await completeGroups(g, [], true);
+    await confirmDraw(g, ko!.id);
     const field = await knockoutField(g, ko!.id);
     expect(field.seated, "the knockout seats the 10 qualifiers").toBe(10);
     // Rule: a bracket of the next power of two (16) seats the top 16 - 10 = 6 seeds on byes, so the 10 qualifiers play 10 - 8 = 2 real round-one lines.
@@ -157,19 +176,19 @@ describe.skipIf(!HAS_DB)("Add stage after groups: the per-group take saves, and 
     expect(field.sameGroupPairs).toBe(0);
   });
 
-  it("a single-group source keeps today's Top N: the same door saves a rankRange and Complete seats it", async () => {
+  it("a single-group source keeps today's Top N: the same door saves a rankRange and Confirm seats it", async () => {
     const g = await groups({ sport: "generic", entrants: 6, pools: 1 });
     const [ko] = await createStages(g.auth, g.divId, {
-      seq: 2, kind: "knockout", name: "Finals", config: {},
-      progression: { sources: [{ stage: "previous", take: [{ kind: "rankRange", from: 1, to: 4 }] }], placement: "rank_order", timing: "on_complete" },
+      seq: 2, kind: "knockout", name: "Finals", config: {}, progression: addStageProgression(4, "setup"),
     } as never);
     await completeGroups(g);
+    await confirmDraw(g, ko!.id);
     expect((await knockoutField(g, ko!.id)).seated).toBe(4);
   });
 });
 
 describe.skipIf(!HAS_DB)("Add stage after groups: sequences", () => {
-  it("add, delete it, add again: the second add saves the same and still seeds on Complete; a refused add in between leaves nothing behind", async () => {
+  it("add, delete it, add again: the second add saves the same and still seeds on Confirm; a refused add in between leaves nothing behind", async () => {
     const g = await groups({ sport: "generic", entrants: 16, pools: 4 });
     const [first] = await createStages(g.auth, g.divId, formBody(8, 4) as never);
     await deleteStage(g.auth, first!.id);
@@ -179,6 +198,7 @@ describe.skipIf(!HAS_DB)("Add stage after groups: sequences", () => {
     expect(await stagesOf(g.divId), "the refusal wrote nothing").toEqual([1]);
     const [second] = await createStages(g.auth, g.divId, formBody(8, 4) as never);
     await completeGroups(g);
+    await confirmDraw(g, second!.id);
     expect((await knockoutField(g, second!.id)).seated).toBe(8);
   });
 
@@ -188,6 +208,7 @@ describe.skipIf(!HAS_DB)("Add stage after groups: sequences", () => {
     await withdrawEntrantCascade(g.auth, member!.id);
     const [ko] = await createStages(g.auth, g.divId, formBody(8, 4) as never);
     await completeGroups(g, [member!.id]);
+    await confirmDraw(g, ko!.id);
     const field = await knockoutField(g, ko!.id);
     expect(field.seated).toBe(8);
     expect(field.sameGroupPairs).toBe(0);
@@ -197,7 +218,7 @@ describe.skipIf(!HAS_DB)("Add stage after groups: sequences", () => {
     const g = await groups({ sport: "generic", entrants: 16, pools: 4 });
     const [member] = await sql<{ id: string }[]>`select id from entrants where division_id = ${g.divId} and seed = 16`;
     await withdrawEntrantCascade(g.auth, member!.id);
-    const err = await refusalOf(createStages(g.auth, g.divId, formBody(16, 4) as never));
+    const err = await refusalOf(createStages(g.auth, g.divId, onCompleteBody(16, 4) as never));
     expect(err?.code).toBe("RR_CUT_EXCEEDS_FIELD");
     expect(err!.extra).toMatchObject({ qualified: 16, max: 15 });
     expect(await stagesOf(g.divId)).toEqual([1]);
@@ -205,11 +226,11 @@ describe.skipIf(!HAS_DB)("Add stage after groups: sequences", () => {
 });
 
 describe.skipIf(!HAS_DB)("Add stage after groups: what the save door does NOT judge", () => {
-  it("a setup-timing stage (the builder's templates) keeps its behaviour: the shape the save door refuses on_complete (more qualifiers than the draw takes) still SAVES - the builder only warns of it", async () => {
+  it("a setup-timing stage (the builder's templates, and now the form) keeps its behaviour: the shape the save door refuses on_complete (more qualifiers than the draw takes) still SAVES", async () => {
     const g = await groups({ sport: "generic", entrants: 40, pools: 4 });
-    const body = formBody(FORMAT_BOUNDS.qualify.max + 1, 4);
-    expect((await refusalOf(createStages(g.auth, g.divId, body as never)))?.code, "the premise: on_complete refuses it").toBe("SEEDING_CROSS_POOL_DRAW_TOO_LARGE");
-    const [saved] = await createStages(g.auth, g.divId, { ...body, progression: { ...body.progression, timing: "setup" } } as never);
+    const count = FORMAT_BOUNDS.qualify.max + 1;
+    expect((await refusalOf(createStages(g.auth, g.divId, onCompleteBody(count, 4) as never)))?.code, "the premise: on_complete refuses it").toBe("SEEDING_CROSS_POOL_DRAW_TOO_LARGE");
+    const [saved] = await createStages(g.auth, g.divId, formBody(count, 4) as never);
     expect(saved!.seq).toBe(2);
   });
 
@@ -220,7 +241,7 @@ describe.skipIf(!HAS_DB)("Add stage after groups: what the save door does NOT ju
     await withdrawEntrantCascade(g.auth, member!.id);
     const [{ n: roster }] = await sql<{ n: number }[]>`select count(*)::int as n from entrants where division_id = ${g.divId} and status in ('registered', 'confirmed')`;
     expect(roster, "the premise: the roster is one short of the table").toBe(15);
-    const [saved] = await createStages(g.auth, g.divId, formBody(16, 4) as never);
+    const [saved] = await createStages(g.auth, g.divId, onCompleteBody(16, 4) as never);
     expect(saved!.seq, "the table holds 16 rows, so the cut of 16 saves").toBe(2);
   });
 
@@ -229,11 +250,11 @@ describe.skipIf(!HAS_DB)("Add stage after groups: what the save door does NOT ju
     // A second group stage fed from the first: its own field is the first's qualifiers, 8 of them, not the 16 on the roster.
     const [second] = await createStages(g.auth, g.divId, {
       seq: 2, kind: "group", name: "Second groups", config: { legs: 1, pools: { count: 2 } },
-      progression: addStageGroupProgression(8, 4),
+      progression: onCompleteBody(8, 4).progression,
     } as never);
     expect(second!.seq).toBe(2);
     // 8 qualifiers into 2 pools of 4: a knockout of 6 (3 per group) is fine against the 8 it holds, and the 16 on the roster is irrelevant.
-    const [ko] = await createStages(g.auth, g.divId, { seq: 3, kind: "knockout", name: "Finals", config: {}, progression: addStageGroupProgression(6, 2) } as never);
+    const [ko] = await createStages(g.auth, g.divId, { seq: 3, kind: "knockout", name: "Finals", config: {}, progression: onCompleteBody(6, 2).progression } as never);
     expect(ko!.seq).toBe(3);
   });
 });
@@ -241,7 +262,7 @@ describe.skipIf(!HAS_DB)("Add stage after groups: what the save door does NOT ju
 describe.skipIf(!HAS_DB)("Add stage after groups: impossible shapes are refused at SAVE, by name, writing nothing", () => {
   it("separation CAN happen, not always: 4 groups, qualify 5 (top 1 + the best runner-up) SAVES - the draw refuses it by name only if that runner-up is the wrong group's - and the form never offers it", async () => {
     const g = await groups({ sport: "generic", entrants: 16, pools: 4 });
-    const [saved] = await createStages(g.auth, g.divId, formBody(5, 4) as never);
+    const [saved] = await createStages(g.auth, g.divId, onCompleteBody(5, 4) as never);
     expect(saved!.seq, "saved: only an 'always' refusal is a 422").toBe(2);
     expect(groupTakeWorkingCounts("knockout", 4, 16), "the form's list leaves it out").not.toContain(5);
     expect(groupTakeWorkingCounts("knockout", 4, 16), "anti-vacuity: and still offers counts").toContain(8);
@@ -255,7 +276,7 @@ describe.skipIf(!HAS_DB)("Add stage after groups: impossible shapes are refused 
   // refused, every one naming pool D with 2 of the 5 qualifiers - the pool order comes from the entrants' seeds, not the draw's lot.
   it("a saved 'can refuse' shape DRAWN by the real Complete: pool D supplies both players of round one - refused by name, 409 STAGE_COMPLETED_SEEDING_FAILED whose cause is SEEDING_POOL_SEPARATION_IMPOSSIBLE, and nothing seeded", async () => {
     const g = await groups({ sport: "generic", entrants: 16, pools: 4 });
-    const [saved] = await createStages(g.auth, g.divId, formBody(5, 4) as never);
+    const [saved] = await createStages(g.auth, g.divId, onCompleteBody(5, 4) as never);
     expect(saved!.seq, "premise: the shape saved (only an always-refuse shape is a 422 at save)").toBe(2);
     const err = await refusalOf(completeGroups(g, [], true));
     expect(err, "refused, not completed").not.toBeNull();
@@ -277,7 +298,7 @@ describe.skipIf(!HAS_DB)("Add stage after groups: impossible shapes are refused 
 
   it("past the draw's bounds: qualify 33 of 40 entrants -> SEEDING_CROSS_POOL_DRAW_TOO_LARGE with the bounds from FORMAT_BOUNDS", async () => {
     const g = await groups({ sport: "generic", entrants: 40, pools: 4 });
-    const err = await refusalOf(createStages(g.auth, g.divId, formBody(FORMAT_BOUNDS.qualify.max + 1, 4) as never));
+    const err = await refusalOf(createStages(g.auth, g.divId, onCompleteBody(FORMAT_BOUNDS.qualify.max + 1, 4) as never));
     expect(err?.code).toBe("SEEDING_CROSS_POOL_DRAW_TOO_LARGE");
     expect(err!.extra).toMatchObject({ entrants: 33, maxEntrants: FORMAT_BOUNDS.qualify.max, maxPools: FORMAT_BOUNDS.pools.max, phase: "save" });
     expect(await stagesOf(g.divId)).toEqual([1]);
@@ -285,24 +306,23 @@ describe.skipIf(!HAS_DB)("Add stage after groups: impossible shapes are refused 
 
   it("more groups than the draw takes: 9 groups -> SEEDING_CROSS_POOL_DRAW_TOO_LARGE (saveGroups: no count mends it)", async () => {
     const g = await groups({ sport: "generic", entrants: 18, pools: FORMAT_BOUNDS.pools.max + 1 });
-    const err = await refusalOf(createStages(g.auth, g.divId, formBody(9, FORMAT_BOUNDS.pools.max + 1) as never));
+    const err = await refusalOf(createStages(g.auth, g.divId, onCompleteBody(9, FORMAT_BOUNDS.pools.max + 1) as never));
     expect(err?.code).toBe("SEEDING_CROSS_POOL_DRAW_TOO_LARGE");
     expect(err!.extra).toMatchObject({ pools: 9, phase: "saveGroups" });
   });
 
   it("a page playoff seats four: qualify 8 -> SEEDING_PAGE_PLAYOFF_NEEDS_FOUR; 4 saves", async () => {
     const g = await groups({ sport: "generic", entrants: 16, pools: 4 });
-    const err = await refusalOf(createStages(g.auth, g.divId, formBody(8, 4, "page_playoff") as never));
+    const err = await refusalOf(createStages(g.auth, g.divId, onCompleteBody(8, 4, "page_playoff") as never));
     expect(err?.code).toBe("SEEDING_PAGE_PLAYOFF_NEEDS_FOUR");
     expect(err!.extra).toMatchObject({ entrants: 8 });
-    const [ok] = await createStages(g.auth, g.divId, formBody(4, 4, "page_playoff") as never);
+    const [ok] = await createStages(g.auth, g.divId, onCompleteBody(4, 4, "page_playoff") as never);
     expect(ok!.seq).toBe(2);
   });
 
   it("too few: a take of one place -> SEEDING_QUALIFY_TOO_FEW with the minimum", async () => {
     const g = await groups({ sport: "generic", entrants: 16, pools: 4 });
-    const body = { ...formBody(8, 4), progression: { ...addStageGroupProgression(8, 4), sources: [{ stage: "previous", take: [{ kind: "bestNth", nth: 1, count: 1 }] }] } };
-    const err = await refusalOf(createStages(g.auth, g.divId, body as never));
+    const err = await refusalOf(createStages(g.auth, g.divId, tooFewBody() as never));
     expect(err?.code).toBe("SEEDING_QUALIFY_TOO_FEW");
     expect(err!.extra).toMatchObject({ qualified: 1, min: FORMAT_BOUNDS.qualify.min });
     expect(await stagesOf(g.divId)).toEqual([1]);
@@ -311,7 +331,7 @@ describe.skipIf(!HAS_DB)("Add stage after groups: impossible shapes are refused 
   it("more than the groups hold: qualify 17 of 16 -> RR_CUT_EXCEEDS_FIELD naming the most they can supply (16 = the field's own size, snakeSizes)", async () => {
     const g = await groups({ sport: "generic", entrants: 16, pools: 4 });
     const field = snakeSizes(16, 4).reduce((a, b) => a + b, 0);
-    const err = await refusalOf(createStages(g.auth, g.divId, formBody(17, 4) as never));
+    const err = await refusalOf(createStages(g.auth, g.divId, onCompleteBody(17, 4) as never));
     expect(err?.code).toBe("RR_CUT_EXCEEDS_FIELD");
     expect(err!.extra).toMatchObject({ qualified: 17, max: field });
     expect(await stagesOf(g.divId)).toEqual([1]);

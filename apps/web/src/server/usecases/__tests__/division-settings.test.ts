@@ -343,7 +343,7 @@ describe.skipIf(!HAS_DB)("createDivision persists eligibility columns (RS007 wiz
     const owner = await seedOwner();
     const { competition } = await rig(owner);
     const division = await createDivision(owner, competition.id, {
-      name: "Open",
+      name: "Unrestricted", // the rig's own division is "Open", and two live divisions cannot share a name
       sport_key: "generic",
       variant_key: "score",
       config: { points: { w: 3, d: 1, l: 0 }, progressScore: false },

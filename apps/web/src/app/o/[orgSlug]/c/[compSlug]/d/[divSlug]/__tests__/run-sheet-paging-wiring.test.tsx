@@ -115,7 +115,7 @@ vi.mock("@/server/usecases/stream-sessions", () => ({
   openStreamStates: async () => ({}),
 }));
 
-import DivisionPage from "../page";
+import DivisionPage from "./_division-page";
 import { StagesPanel } from "@/components/v2/stages-panel";
 import { GET as roundsGET } from "../rounds/route";
 import type { FoldedRunSheetRound } from "@/lib/run-sheet-paging";

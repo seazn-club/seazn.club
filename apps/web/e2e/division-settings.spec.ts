@@ -1033,3 +1033,24 @@ test("entrant kinds: a view-only member's Entrants tab does not carry them", asy
     });
   }
 });
+
+// #80: the header chip names the sport and variant; the rules card saves the variant. The chip must follow the save with no reload.
+test("changing the format updates the header chip without a reload", async ({ page, request }) => {
+  const org = await activeOrg(page);
+  const rig = await seedRig(request);
+  const stage = await apiJson(request, `/api/v1/divisions/${rig.divisionId}/stages`, "POST", { seq: 1, kind: "league", name: "League" });
+  expect(stage.status, `premise: a stage: ${JSON.stringify(stage.error)}`).toBeLessThan(300);
+
+  const strip = await openDivisionRules(page, `/o/${org.slug}/c/${rig.compSlug}/d/${rig.divSlug}`, "format");
+  const chip = page.getByTestId("division-variant-chip");
+  await expect(chip, "premise: the division plays by Score").toContainText(uiString("en", "variant.generic.score"));
+  await page.evaluate(() => {
+    (window as unknown as { __noReload: boolean }).__noReload = true;
+  });
+
+  await strip.getByRole("combobox", { name: new RegExp(`^${uiString("en", "divset.variant")}`) }).selectOption("win_loss");
+  await saveFormat(strip).click();
+  await expect(strip.getByTestId("division-rules-saved")).toHaveText(uiString("en", "divset.notice.rulesSaved"));
+  await expect(chip).toContainText(uiString("en", "variant.generic.winLoss"), { timeout: 20_000 });
+  expect(await page.evaluate(() => (window as unknown as { __noReload?: boolean }).__noReload), "the page was never reloaded").toBe(true);
+});

@@ -29,6 +29,9 @@ import { buildTemplateStages } from "../../../apps/web/src/lib/format-templates.
  * `roundRobinLineKey`). A league of four, Started (a round-1 line begun): late player L1 owes the four, appended in rounds 4-7 in
  * seed order (every member's earliest round is 1, so listed order decides, RB5-L6); late player L2 then owes the four in rounds
  * 8-11 and L1 last, in round 12 (L1's earliest round is 4, RB5-L16), and no pair is stored twice.
+ *
+ * P1 G3 (#281): the Fixtures tab's name search reads the folded rounds through the desk's `rounds?entrants=` - it answers the
+ * stage's rows with either side in the list and no other, and refuses a blank list.
  */
 export async function w5RoundRobinBSuite(): Promise<void> {
   // Task 0: 1 (an unequal groups_ko proposal's 7th seat is the runner-up compared on the smallest pool's matches).
@@ -39,7 +42,8 @@ export async function w5RoundRobinBSuite(): Promise<void> {
   // Task 5: 1 (three pools' top two into the quarter-finals: the stored draw seed, A1 and B1 on byes, C2 v A2 and C1 v B2).
   // Task 7: 2 (a −3 with a reason re-ranks a started league and the anonymous hub's footnote says why; the refusals by name, the Undo
   //   returns the table and the footnote goes, a second Undo is refused).
-  const EXPECTED_CHECKS = 10;
+  // P1 G3 #281: 1 (the run sheet's search read: a player's three lines in the league of four, and a blank list refused).
+  const EXPECTED_CHECKS = 11;
   let checked = 0;
   const w5Check = (label: string, cond: boolean) => {
     checked++;
@@ -478,6 +482,21 @@ export async function w5RoundRobinBSuite(): Promise<void> {
       "w5b X-ADJ-3/4: no reason and zero refused by name, Undo returns the table and takes the footnote, a second Undo is refused" +
         (ok10 ? "" : ` - no reason ${noReason.status} ${noReason.json.error?.code}, zero ${zero.status} ${zero.json.error?.code}, undo ${undo.status}, again ${again.status} ${again.json.error?.code}, back ${JSON.stringify(back.map((r) => r.points))}, notes ${gone.length}`),
       ok10,
+    );
+
+    // Check 11 - P1 G3 (#281): the desk's search read over the same league. Three of its six lines are Ad1's (she meets the other
+    // three once), taken from the division's own fixtures read; the blank list is refused.
+    const divSlug = v1data<{ slug?: string } | undefined>(dRes)?.slug ?? "";
+    const desk = `/o/${orgSlug}/c/${pub?.slug}/d/${divSlug}/rounds?division=${divId}&stage=${stageId}`;
+    const found = await v1(owner, `${desk}&entrants=${a1}`);
+    const got = (v1data<Fx[] | undefined>(found) ?? []).map((f) => f.id).sort();
+    const want = lines.filter((f) => f.home_entrant_id === a1 || f.away_entrant_id === a1).map((f) => f.id).sort();
+    const blank = await v1(owner, `${desk}&entrants=`);
+    const ok11 = found.status === 200 && want.length === 3 && lines.length === 6 && got.join() === want.join() && blank.status === 400;
+    w5Check(
+      "w5b #281: rounds?entrants= answers only that player's three lines, and refuses a blank list" +
+        (ok11 ? "" : ` - ${found.status}, got ${got.length} of ${lines.length}, want ${want.length}, blank ${blank.status}`),
+      ok11,
     );
   }
 

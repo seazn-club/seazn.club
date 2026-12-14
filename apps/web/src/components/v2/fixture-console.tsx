@@ -50,8 +50,10 @@ import { useLocaleOrDefault, useMsg, useMsgPlural } from "@/components/i18n/dict
 import { scoringErrorText, decidedOutcomeText, shootoutScoreFromDetail, tiebreakScoreFromDetail } from "@/lib/scoring-vocab";
 import { forfeitLedgerOf, forfeitTag, unseatedWithdrew } from "@/lib/forfeit-tag";
 import { ORGANISER_TAG_FULL_KEY, outcomeTagWords, outcomeText } from "@/lib/outcome-text";
+import { isByeAward } from "@/lib/fixture-bye";
 import { OutcomeTagText } from "@/components/v2/outcome-tag-text";
 import { scoreStatusLabel } from "@/lib/score-status-label";
+import { BYE_CHIP_KEY, byeSitter } from "@/lib/bye-words";
 import { resolveSlotLabel } from "@/lib/slot-label";
 import { entrantDisplayName } from "@/lib/entrant-name";
 import type { SlotLabel } from "@/server/usecases/stage-seeding";
@@ -1410,6 +1412,7 @@ export function FixtureConsole({
   // the content-track sizing, so the chip's width cannot inflate the `auto` "vs" track and starve the names (it did).
   // Read off the live outcome and the seats.
   const seatsOf = { outcome: live.outcome, home_entrant_id: home?.id ?? null, away_entrant_id: away?.id ?? null };
+  const byeLine = byeSitter({ ...seatsOf, home_slot_label: fixture.home_slot_label ?? null, away_slot_label: fixture.away_slot_label ?? null }) !== null;
   // W3 T15 ruling 2: each seated side's status — a DISQUALIFIED side's cascade walkover is never worded as a withdrawal.
   const sideStatuses = Object.fromEntries([home, away].flatMap((s) => (s?.status === undefined ? [] : [[s.id, s.status]])));
   // W4 T18 (K12): keyed by ENTRANT id, as the cascade's `core.forfeit.by` is — a seat-keyed set never matched one.
@@ -1459,8 +1462,8 @@ export function FixtureConsole({
   // Design audit 4.3: the tag in that line, with its expansion (accessible name and tooltip).
   const decidedTag = outcomeTagWords(msg, outcome, forfeitLedger, seatsOf, sideStatuses, ORGANISER_TAG_FULL_KEY);
   const decidedLine =
-    forfeitTag(outcome, forfeitLedger, seatsOf) !== null
-      ? outcomeText(msg, outcome, entrantNames, forfeitLedger, seatsOf)
+    forfeitTag(outcome, forfeitLedger, seatsOf) !== null || isByeAward(outcome)
+      ? outcomeText(msg, outcome, entrantNames, stageKind, forfeitLedger, seatsOf)
       : decidedOutcomeText(
           outcome,
           entrantNames,
@@ -1593,8 +1596,8 @@ export function FixtureConsole({
             {headerName("away", awayName ?? fixture.away_unseated_name ?? resolveSlotLabel(fixture.away_slot_label ?? null, msg, "schedule.tbd"))}
           </h1>
           {/* Fix round 1 (M6): `normal-case` — `.badge` capitalizes, which Title-Cased the localised status word. */}
-          <span className={`badge normal-case ${STATUS_STYLE[live.status] ?? ""}`}>
-            {scoreStatusLabel(msg, live.status)}
+          <span className={`badge normal-case ${STATUS_STYLE[byeLine ? "scheduled" : live.status] ?? ""}`}>
+            {byeLine ? msg(BYE_CHIP_KEY) : scoreStatusLabel(msg, live.status)}
           </span>
         </div>
         <div className="max-md:mt-1 max-md:flex max-md:items-center max-md:justify-between max-md:gap-2">

@@ -4,7 +4,8 @@
 // What counts as a write of a tie-break order: an INSERT of a division or a stage row (each carries its order or its whole
 // config), an UPDATE of `divisions` that names `tiebreakers` or sets columns from a dynamic list, and an UPDATE of
 // `stages.config` that writes a `tiebreakers` / `crossGroupTiebreakers` key or a config that is not a literal-key merge.
-// Each must sit in a top-level function that calls `validateCascade` itself or a guard of `table-rule-guards.ts` that does.
+// Each must sit in a top-level function that calls `validateCascade` itself or a guard of `table-rule-guards.ts` that does,
+// directly or through another top-level function of its own file (a writer's checks may live in a helper beside it).
 // The other `stages.config` writers (a literal-key merge of `rules`, `rank_overrides`, `ladder_order`, …, or a key
 // removal) cannot write an order: they are counted as exempt, so a scan that stopped seeing writers would red.
 // Non-test files under apps/web/src/server, found with `git grep -a` (files here read as binary to a bare grep).
@@ -33,21 +34,30 @@ function topLevelFunctions(text: string): { name: string; start: number; end: nu
   return out;
 }
 
-/** The guards that validate an order: those of table-rule-guards.ts whose own body calls `validateCascade`, and those that
- *  call one of them (closed over the file). */
-function cascadeGuards(): Set<string> {
-  const fns = topLevelFunctions(readFileSync(GUARDS, "utf8"));
-  const guards = new Set(fns.filter((f) => /\bvalidateCascade\(/.test(f.body)).map((f) => f.name));
+/** `seed`, plus the name of every function of `fns` that calls one of the names, closed over the file. Comments are read off
+ *  first: a body runs to the next declaration, so it holds that one's doc comment, and a guard NAMED in prose is not a call. */
+function closeOver(seed: Iterable<string>, fns: { name: string; body: string }[]): Set<string> {
+  const names = new Set(seed);
+  const code = (body: string) => body.replace(/\/\*[\s\S]*?\*\//g, "").replace(/^\s*\/\/.*$/gm, "");
   for (let grew = true; grew; ) {
     grew = false;
     for (const f of fns) {
-      if (guards.has(f.name)) continue;
-      if ([...guards].some((g) => new RegExp(`\\b${g}\\(`).test(f.body))) {
-        guards.add(f.name);
+      if (names.has(f.name)) continue;
+      const body = code(f.body);
+      if ([...names].some((n) => new RegExp(`\\b${n}\\(`).test(body))) {
+        names.add(f.name);
         grew = true;
       }
     }
   }
+  return names;
+}
+
+/** The guards that validate an order: those of table-rule-guards.ts that call `validateCascade`, themselves or through
+ *  another of the file's. */
+function cascadeGuards(): Set<string> {
+  const guards = closeOver(["validateCascade"], topLevelFunctions(readFileSync(GUARDS, "utf8")));
+  guards.delete("validateCascade");
   return guards;
 }
 
@@ -167,6 +177,29 @@ describe("W2d T10 every writer of a tie-break order validates it (source scan)",
     expect(cases.length, "anti-vacuity").toBe(14);
   });
 
+  it("a writer's check counts when a helper of its own file holds it, and not when the guard is only named in a comment", () => {
+    const fns = topLevelFunctions(
+      [
+        "async function helper(tx) {",
+        "  refuseIt(tx);",
+        "}",
+        "// plain() does not call refuseIt(",
+        "async function quiet(tx) {",
+        "  return tx;",
+        "}",
+        "/** mentions helper( and refuseIt( in prose only */",
+        "async function viaHelper(tx) {",
+        "  await helper(tx);",
+        "}",
+        "async function twoDeep(tx) {",
+        "  await viaHelper(tx);",
+        "}",
+      ].join("\n"),
+    );
+    expect(fns.map((f) => f.name), "anti-vacuity: the functions were read").toEqual(["helper", "quiet", "viaHelper", "twoDeep"]);
+    expect([...closeOver(["refuseIt"], fns)].sort()).toEqual(["helper", "refuseIt", "twoDeep", "viaHelper"]);
+  });
+
   it("every SQL write to divisions.tiebreakers and stages.config under W/server is in a function that calls validateCascade (counted; 0 fails)", () => {
     const guards = cascadeGuards();
     expect(guards.size, "anti-vacuity: the guards module has a guard that calls validateCascade").toBeGreaterThan(0);
@@ -181,8 +214,7 @@ describe("W2d T10 every writer of a tie-break order validates it (source scan)",
       checked++;
       const fns = topLevelFunctions(readFileSync(resolve(WEB, w.file), "utf8"));
       const owner = fns.find((f) => f.start <= w.line && w.line < f.end);
-      const validates =
-        owner !== undefined && (/\bvalidateCascade\(/.test(owner.body) || [...guards].some((g) => new RegExp(`\\b${g}\\(`).test(owner.body)));
+      const validates = owner !== undefined && closeOver(["validateCascade", ...guards], fns).has(owner.name);
       if (!validates) fails.push(`${w.file}:${w.line} (${owner?.name ?? "top level"})`);
     }
     console.info(`[table-writers-source] ${checked} order writers, ${exempt} exempt config writers, guards: ${[...guards].join(", ")}`);

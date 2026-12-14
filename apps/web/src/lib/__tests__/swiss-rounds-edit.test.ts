@@ -109,4 +109,21 @@ describe("swissRoundsEditPreview (X-SW-17, the rounds dialog)", () => {
     // A field under two is no pairable field either.
     expect(swissRoundsEditPreview({ fixtures: [], from: 3, to: 4, control: control(1) }).judgement).toBeNull();
   });
+
+  it("a typed number far past the maximum previews no further than one round past it (every keystroke builds the list)", () => {
+    const rows = shells(6, 3);
+    let checked = 0;
+    for (const to of [HARD_MAX(6) + 1, 40, 9_999_999_999]) {
+      const p = swissRoundsEditPreview({ fixtures: rows, from: 3, to, control: control(6) });
+      expect(p.added, `to ${to}`).toEqual({ from: 4, to: HARD_MAX(6) + 1, matchesPerRound: 3 });
+      expect(p.judgement?.verdict, `to ${to}: the judgement still reads the number typed`).toBe("refuse");
+      checked += 1;
+    }
+    expect(checked, "anti-vacuity").toBe(3);
+  });
+
+  it("with no pairable field the list is held to the unknown-field maximum plus one", () => {
+    const p = swissRoundsEditPreview({ fixtures: shells(6, 3), from: 3, to: 9_999_999_999, control: control(null, 6) });
+    expect(p.added).toEqual({ from: 4, to: SWISS_ROUNDS_UNKNOWN_FIELD_MAX + 1, matchesPerRound: 3 });
+  });
 });

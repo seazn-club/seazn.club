@@ -7,7 +7,7 @@
 import { pagesByRound, planRounds, type PlannedRound, type RoundBuckets } from "@/lib/round-paging";
 import { matchHasTeam, teamEntrantIds } from "@/lib/hub-team-filter";
 import { isNotFinished } from "@/lib/live-staleness";
-import { hiddenCard } from "@/lib/matches-hub";
+import { hiddenCard, isByeCard } from "@/lib/matches-hub";
 import type { CompetitionHubDocT, HubMatchT } from "@/server/public-site/competition-hub-schema";
 
 /** One round of a paged division, as the Matches tab heads it. `open`: its matches are in the served document. */
@@ -18,6 +18,8 @@ export interface HubRoundPage extends PlannedRound {
   roundNo: number;
   /** The round's role label (`roundRoleLabel`, resolved in the org's locale); null when it has none beyond its number. */
   label: string | null;
+  /** #77: the bye cards the round lists beside its counts, which leave them out. Absent when it has none. */
+  byes?: RoundBuckets;
 }
 
 /** A round's key, stable for a document: the division, the stage's name, the round number. */
@@ -83,11 +85,15 @@ export function windowHubDoc<D extends Pick<CompetitionHubDocT, "matches" | "kno
     rounds.forEach((r, i) => {
       const first = r.rows[0]!;
       // #142: the planner read every match (a hidden one is still unplayed); the header counts what Upcoming will list.
-      const hidden = r.rows.filter(hiddenCard).length;
+      // #77: and no bye card, which is listed and kept apart.
+      const listed = r.rows.filter((m) => !hiddenCard(m));
+      const counted = hubBuckets(listed.filter((m) => !isByeCard(m)));
+      const byes = hubBuckets(listed.filter(isByeCard));
       // #240: a round holding a "Not finished" match is served, so the landing's status line reads that match. `open` says so:
       // a served round left closed would be counted twice by the chips (its rows, then its header).
       const open = plan[i]!.open || notFinished[i]!;
-      pages.push({ ...plan[i]!, open, upcoming: plan[i]!.upcoming - hidden, total: plan[i]!.total - hidden, divisionId: first.divisionId, divisionSlug: first.divisionSlug, stageName: first.stageName, roundNo: first.roundNo, label: first.roundLabel });
+      const total = counted.live + counted.upcoming + counted.result;
+      pages.push({ ...plan[i]!, open, ...counted, total, ...(byes.live + byes.upcoming + byes.result > 0 ? { byes } : {}), divisionId: first.divisionId, divisionSlug: first.divisionSlug, stageName: first.stageName, roundNo: first.roundNo, label: first.roundLabel });
       if (!open) for (const m of r.rows) folded.add(m.fixtureId);
     });
   }
@@ -120,11 +126,13 @@ export function hubEntrantMatches(doc: Pick<CompetitionHubDocT, "matches" | "kno
   return doc.matches.filter((m) => m.divisionSlug === divisionSlug && !brackets.has(m.fixtureId) && matchHasTeam(m, ids));
 }
 
+type ChipDoc = { matches: readonly (Parameters<typeof hiddenCard>[0] & Parameters<typeof isByeCard>[0])[]; roundPages?: readonly HubRoundPage[] };
+
 /** The chips' totals over the whole competition: the served matches plus every folded round's own counts, both without the
- *  matches Upcoming does not list (#142). */
-export function hubBucketTotals(doc: { matches: readonly Parameters<typeof hiddenCard>[0][]; roundPages?: readonly HubRoundPage[] }) {
+ *  matches Upcoming does not list (#142) and without the bye cards (#77). */
+export function hubBucketTotals(doc: ChipDoc) {
   const counts = { live: 0, upcoming: 0, completed: 0 };
-  for (const m of doc.matches) if (!hiddenCard(m)) counts[m.bucket] += 1;
+  for (const m of doc.matches) if (!hiddenCard(m) && !isByeCard(m)) counts[m.bucket] += 1;
   for (const p of doc.roundPages ?? []) {
     if (p.open) continue;
     counts.live += p.live;
@@ -132,4 +140,17 @@ export function hubBucketTotals(doc: { matches: readonly Parameters<typeof hidde
     counts.completed += p.result;
   }
   return counts;
+}
+
+/** What each chip LISTS: its total plus the bye cards it shows (#77). It says which chips exist and where the tab can open. */
+export function hubBucketCards(doc: ChipDoc) {
+  const cards = hubBucketTotals(doc);
+  for (const m of doc.matches) if (!hiddenCard(m) && isByeCard(m)) cards[m.bucket] += 1;
+  for (const p of doc.roundPages ?? []) {
+    if (p.open || p.byes === undefined) continue;
+    cards.live += p.byes.live;
+    cards.upcoming += p.byes.upcoming;
+    cards.completed += p.byes.result;
+  }
+  return cards;
 }

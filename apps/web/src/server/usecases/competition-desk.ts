@@ -798,8 +798,6 @@ export async function getCompetitionDesk(
     // it would leave an "unscheduled" on the division that no action clears. Once settled (Pair seats the shell, the
     // seed confirm awards the bye, the walkover lands) it is a decided line like any other (`isWaitingByeLine`).
     const work = rows.filter((x) => !isWaitingByeLine(x));
-    // The rows "N of M played" leaves out (`countsAsMatch`, below): every bye line but one awaiting its walkover.
-    const notMatches = rows.filter((x) => !countsAsMatch(x));
     const stageKindById = new Map(divisionStages.map((x) => [x.id, x.kind]));
     const phaseFixtures: PhaseFixture[] = work.map((x) => ({
       id: x.id,
@@ -869,14 +867,12 @@ export async function getCompetitionDesk(
     out.set(d.id, {
       phase: resolvePhase(input),
       attention,
-      // W4 B1b fix round 1 (Q1, controller ruling; supersedes the B1a quirk): "N of M played" counts by the round bar's own rule,
-      // `countsAsMatch` (lib/run-sheet-groups.ts) - a bye line is no match (a setup bye waiting on the confirm, a bye award, a
-      // Swiss bye) except one awaiting its walkover, which is owed: in the total, never played. card-stats counts every
-      // non-cancelled row in `total` and a bye award in `played`, so each row the rule leaves out comes back out of exactly the
-      // number(s) card-stats put it in. The desk and the bars therefore say the same M, and the same N wherever their "settled"
-      // agrees (a double walkover, a held settle and a cancellation are counted differently, outside this rule).
-      played: (s?.played ?? rows.filter(cardStatsCountsPlayed).length) - notMatches.filter(cardStatsCountsPlayed).length,
-      total: (s?.total ?? rows.filter((x) => x.status !== "cancelled").length) - notMatches.filter((x) => x.status !== "cancelled").length,
+      // W4 B1b fix round 1 (Q1), P1 G3 #77: "N of M played" counts by the round bar's own rule, `countsAsMatch`
+      // (lib/run-sheet-groups.ts) - card-stats reads it in SQL (`countsAsMatchSql`), and so does this fallback for a division
+      // with no card row. The desk and the bars therefore say the same M, and the same N wherever their "settled" agrees (a
+      // double walkover, a held settle and a cancellation are counted differently, outside this rule).
+      played: s?.played ?? rows.filter(countsAsMatch).filter(cardStatsCountsPlayed).length,
+      total: s?.total ?? rows.filter((x) => countsAsMatch(x) && x.status !== "cancelled").length,
       unscheduled: work.filter((x) => x.status === "scheduled" && x.scheduled_at === null).length,
       in_play: inPlay,
       entrants: s?.entrants ?? 0,

@@ -4651,6 +4651,7 @@ describe.runIf(HAS_DB)("job 5 — the camera evidence after the match (C1)", () 
         const [fx] = await sql<Pick<RunSheetFixture, "status" | "outcome" | "home_entrant_id" | "away_entrant_id" | "stage_id" | "round_no">[]>`
           select status, outcome, home_entrant_id, away_entrant_id, stage_id, round_no from fixtures where id = ${m.b.fixtureId}`;
         const tree = renderIsland(RunSheetRow, {
+          stageKind: "league",
           fixture: {
             ...fx!, id: m.b.fixtureId, fixture_no: 1, seq_in_round: 1, scheduled_at: new Date(m.startedAt).toISOString(),
             court_name: null, court_id: null, venue_name: null, officials: [], home_slot_label: null, away_slot_label: null,

@@ -13,8 +13,12 @@ import {
   seedVenueWithCourts,
   seedCompletedLeague,
   stageCardOf,
+  waitForDivisionBody,
 } from "../helpers";
 import { projectTag } from "./_shared";
+import { waitForHydration } from "../directory-kit";
+import { seedGroupsToKnockout } from "../helpers/start-knockout";
+import { say } from "../support/w6-double-elim-kit";
 
 // Serial, kept from the original file: P6 task B setup fills `p6bDivisionId` / `p6bKoStageId`; the confirm, round-3 and PB1 tests read them and mutate the same division, in order.
 test.describe.configure({ mode: "serial" });
@@ -280,6 +284,7 @@ test("P6 task B fix round 3 (Critical 1), Match Day C3: a stage that already has
   expect(gen.data!.fixtures.length).toBe(2);
 
   await page.goto(await divisionPath(page.request, regenDivisionId, "?tab=fixtures"), { waitUntil: "load" });
+  await waitForDivisionBody(page); // the reads below need the page drawn, not merely in the DOM
 
   // The stage card by its stage id: since W5 (X-BD-2) the division's format card above it says "Groups only", so a card found by the
   // text "Groups" is the format card, which holds no rail.
@@ -329,6 +334,7 @@ test("PB1 item 3: a completed stage is one line and a finished round is one bar 
   await loginUi(page, P6B_EMAIL());
   const { divisionId, stageId } = await seedCompletedLeague(page.request, "phone-fold", p6bCompetitionId);
   await page.goto(await divisionPath(page.request, divisionId, "?tab=fixtures"), { waitUntil: "load" });
+  await waitForDivisionBody(page); // the reads below need the page drawn, not merely in the DOM
   const card = stageCardOf(page, stageId);
   const toggle = card.getByTestId("stage-collapse-toggle");
   const body = card.locator(`#stage-body-${stageId}`);
@@ -373,4 +379,46 @@ test("PB1 item 3: a completed stage is one line and a finished round is one bar 
   await expectNoHorizontalScroll(page);
   await toggle.click();
   await expect(body).toBeVisible();
+});
+
+// P1 group 3 (#2): "Start the knockout" on a phone. It sits in the card's Stage tools sheet (from md up, in the header),
+// says why it waits, and after the press the next stage's panel - ABOVE the pressed card - is brought on screen. Its own
+// account: the serial account above is at its Community competition cap.
+test("start the knockout: the phone sheet's button waits, then draws the final and scrolls to it", async ({ page }) => {
+  test.setTimeout(150_000);
+  await loginUi(page, `delivered+startko-${TAG}-${projectTag()}@resend.dev`);
+  const rig = await seedGroupsToKnockout(page.request, `phone-${TAG}-${projectTag()}`);
+  const [first, second] = rig.matches;
+  await scoreFixture(page.request, first!.id, 2, 0);
+  await page.goto(await divisionPath(page.request, rig.divisionId, "?tab=fixtures"), { waitUntil: "load" });
+  await waitForDivisionBody(page); // the reads below need the page drawn, not merely in the DOM
+
+  const card = stageCardOf(page, rig.groupsId);
+  const trigger = card.getByTestId("stage-rail-trigger");
+  const start = card.getByTestId("stage-advance");
+  // Gate the open on the toggle being visible, never on a width literal (AGENTS.md rule 22).
+  const openSheet = async () => {
+    await waitForHydration(start); // a click before hydration is a no-op
+    if ((await trigger.isVisible()) && (await trigger.getAttribute("aria-expanded")) !== "true") await trigger.click();
+  };
+  await expect(start).toBeAttached();
+  await openSheet();
+  await expect(start).toBeVisible();
+  await expect(start).toHaveAttribute("aria-disabled", "true");
+  await expect(card.getByTestId("stage-advance-hint")).toHaveText(say("stageCard.gamesToFinish", { count: 1 }));
+  expect((await start.boundingBox())!.height, "a 44px target").toBeGreaterThanOrEqual(43.5);
+  await expectNoHorizontalScroll(page);
+
+  await scoreFixture(page.request, second!.id, 5, 0);
+  await page.reload({ waitUntil: "load" });
+  await openSheet();
+  await expect(start).not.toHaveAttribute("aria-disabled", "true");
+  await start.click();
+
+  const panel = page.locator(`#progression-${rig.knockoutId}`);
+  await expect(panel).toHaveAttribute("data-progression-state", "draft", { timeout: 20_000 });
+  await expect(panel, "scrolled to, not left above the fold").toBeInViewport();
+  await expect(panel.getByTestId("progression-confirm-final")).toBeVisible();
+  await expect(page.getByTestId("stage-rail-backdrop"), "the sheet closed on the answer").toHaveCount(0);
+  await expectNoHorizontalScroll(page);
 });

@@ -14,7 +14,7 @@
 // Every step stays mounted (hidden when not current), so moving between steps and Edit from Review never loses what was
 // typed. Create POSTs the division, then its stages, then the schedule seed (non-fatal), exactly as the 4-tab builder
 // did: the inventory in the C9 report maps every input of that builder to its step here.
-import { Fragment, useMemo, useState, type ReactNode } from "react";
+import { Fragment, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
 import { buildRuleOverride } from "./rules/match-format-editor";
 import { divisionPointsDirty, divisionPointsOf, divisionPointsPatch, stagePointsHeadline } from "./rules/points-editor";
@@ -24,7 +24,7 @@ import { DivisionRulesStrip } from "./rules/division-rules-strip";
 import { CAMERA_INHERIT, cameraSelectOptions, cameraSummary, type CameraChoice } from "./division-settings";
 import type { CameraPolicy } from "@/lib/camera-policy";
 import { pairFormatNeedsScore, pairFormatRefusalKey } from "@/lib/pair-format-rule";
-import { stageTakesPoints } from "./stage-rules/stage-points-model";
+import { stagePaysResultPoints } from "./stage-rules/stage-points-model";
 import { divisionSummaryClauses } from "./stage-rules/stage-row-model";
 import { moduleFor } from "@/lib/rule-scope";
 import type { EntrantKind, TableStageKind, TiebreakerKey } from "@seazn/engine/sport";
@@ -32,6 +32,7 @@ import { ruleFormState } from "./match-rules-state";
 import { ruleContextFor } from "@/lib/match-rules";
 import { templatesForSport, type StageDraft } from "@/lib/format-templates";
 import { apiV1, ApiV1Error } from "@/lib/client-v1";
+import { divisionNameTaken } from "@/components/v2/division-name-taken";
 import { routes } from "@/lib/routes";
 import { SWISS_ROUNDS_REQUIRED_CODE } from "@/lib/swiss-shell";
 import { UpgradeGate } from "@/components/upgrade-gate";
@@ -64,7 +65,7 @@ import type { DivisionCategoryValue } from "@/components/registration-hub-row-de
 import { divisionEndBounds, divisionStartBounds, endDateIsBackwards, type CompetitionWindow } from "@/lib/date-order";
 // FMT5: the format picker (cards, Show more, plan locks, knobs) is shared with the Division rules card's Format dialog.
 import { formatPickerFields, TILE_ICON_LIVE, TILE_ICON_MOTION, TILE_ICON_PICKED, paywallReasonForStages, useFormatKnobs } from "@/components/v2/format-picker";
-import { formatBoundIssue, formatBoundText, formatKnobsShown, formatMaxGateText, formatPickerView, formatStagesFor, type EntrantCap } from "@/lib/division-builder/format-choice";
+import { formatBoundIssue, formatBoundText, formatKnobsShown, formatMaxGateText, formatPickerView, formatStagesFor, poolsBox, type EntrantCap } from "@/lib/division-builder/format-choice";
 import { plannerBound, plannerClampText } from "@/lib/division-builder/planner-bound";
 import { formatMaxEntrants } from "@/lib/format-max-entrants";
 import { useLimitStep } from "@/components/competition-pass-provider";
@@ -82,6 +83,7 @@ import {
   divisionPlaysTemplate,
   OPENING_PLAN,
   openingTemplate,
+  overPlanHours,
   pickAfterChange,
   firstBlockedStep,
   sportPickerOrder,
@@ -120,17 +122,14 @@ function unitPhrases(text: string): ReactNode {
     </Fragment>
   ));
 }
-/** The receipt rows the division POST already saved (I1): read-only once the division exists. */
-const SAVED_WITH_DIVISION: readonly string[] = ["who", "rules", "points", "tiebreaks", "online"];
-
-/** Who plays and Division rules, once saved: what they show is what the division holds, and where to change it. */
-export function SavedNote({ name }: { name: string }) {
-  const msg = useMsg();
-  return (
-    <p role="status" className="mb-3 rounded-md bg-slate-50 px-3 py-2 text-sm text-slate-700" data-testid="division-builder-saved-note">
-      {msg("divBuilder.saved.note", { name })}
-    </p>
-  );
+/** The browser's own "leave this page?" prompt, until the returned release is called. */
+function askBeforeUnload(): () => void {
+  const ask = (event: BeforeUnloadEvent) => {
+    event.preventDefault();
+    event.returnValue = ""; // older Chromium and Safari show the prompt only when this is set
+  };
+  globalThis.window?.addEventListener("beforeunload", ask);
+  return () => globalThis.window?.removeEventListener("beforeunload", ask);
 }
 
 /** The entrant kinds the format offer reads (templatesForSport, C9 fix round 1 I5): the engine's declaration the page
@@ -158,6 +157,8 @@ const PLAN_ENTRANTS_MIN = 2;
 const PLAN_BOUNDS = {
   venues: { min: 1, max: 64, whole: true },
   hours: { min: 1, max: 240, whole: false },
+  // The schedule settings' own bounds (`ScheduleSettings.matchMinutes`): the planner's box writes the value they save.
+  matchMinutes: { min: 1, max: 1440, whole: true },
 } as const;
 
 /** A plan box's typed text as the number the estimates read: within its bounds (entrants and venues whole numbers, hours
@@ -173,6 +174,7 @@ const TEMPLATE_FAMILY: Record<string, string> = {
   league: "league",
   league_ko: "league",
   groups_ko: "groups-knockout",
+  groups_super_ko: "groups-knockout",
   group_stepladder: "stepladder",
   group_playoffs: "page_playoff",
   swiss: "swiss",
@@ -412,6 +414,7 @@ export function DivisionBuilder({
     qualified,
     swissRoundsPicked,
     poolCount,
+    superGroupsPicked,
     legs,
     standingsCarry,
     thirdPlace,
@@ -426,6 +429,12 @@ export function DivisionBuilder({
   const [planEntrants, setPlanEntrants] = useState(String(OPENING_PLAN.entrants));
   const [planVenues, setPlanVenues] = useState(String(OPENING_PLAN.venues));
   const [planHours, setPlanHours] = useState(String(OPENING_PLAN.hours));
+  // #46: the Format step's Match length box edits the Division rules box's own value (`matchMinutes`). It keeps what is typed until
+  // blur, so emptying it to retype never jumps to the rules box's fallback under the cursor. Null: it shows the value.
+  const [planMinutesText, setPlanMinutesText] = useState<string | null>(null);
+  // The length (and whether it was the organiser's) as the box was focused: a box left empty or 0 gives it back, so "90"
+  // deleted digit by digit does not stay at the 9 passed on the way.
+  const [planMinutesAtFocus, setPlanMinutesAtFocus] = useState<{ minutes: number; touched: boolean } | null>(null);
   // D8b (#290): the number the organiser typed when the planner cut it to its bound, so the line that says why outlives the blur that
   // rewrites the box. Cleared by the next keystroke. The count itself is read below, once the picked format is known.
   const [planCutFrom, setPlanCutFrom] = useState<number | null>(null);
@@ -467,7 +476,7 @@ export function DivisionBuilder({
   const typedEntrants = planNumber(planEntrants, { min: PLAN_ENTRANTS_MIN, max: Number.POSITIVE_INFINITY, whole: true });
   const typedStages = formatStagesFor(
     template,
-    { qualified, swissRounds: swissRoundsPicked ?? swissRoundsDefault(typedEntrants), poolCount, legs, standingsCarry, thirdPlace, bracketReset },
+    { qualified, swissRounds: swissRoundsPicked ?? swissRoundsDefault(typedEntrants), poolCount, superGroups: superGroupsPicked, legs, standingsCarry, thirdPlace, bracketReset },
     typedEntrants,
     planNumber(planVenues, PLAN_BOUNDS.venues),
   );
@@ -516,20 +525,14 @@ export function DivisionBuilder({
   const [formatRefusal, setFormatRefusal] = useState<{ text: string; knobs: string } | null>(null);
   const [paywallFeature, setPaywallFeature] = useState<string | null>(null);
   const [paywallReason, setPaywallReason] = useState<string | undefined>(undefined);
-  const [busy, setBusy] = useState(false);
-  // A division created whose stages were then refused: Create again adds the stages to IT, never a second division.
-  const [created, setCreated] = useState<{ id: string; slug: string; name: string } | null>(null);
-  // Whether the stages request of the Create that made it (or of the last retry) was refused. `created` is set BEFORE that
-  // request is sent, so "the division exists" cannot say "its stages were not added": only a refusal can. Cleared when a
-  // Create starts, so the sentence is not drawn through the retry's own request.
-  const [stagesFailed, setStagesFailed] = useState(false);
-  // C9 fix round 1 (I1): what the division was saved with (Who plays, the Division rules strip) is read-only once it
-  // exists; only the stages (Format) and the schedule seed are still to be sent.
-  const saved = created !== null;
-  // m9 (C9 review 3): once saved, Who plays is a disabled fieldset - its tiles neither invite a tap nor answer a hover.
-  const tileCursor = saved ? "cursor-default" : "cursor-pointer";
-  const tileHover = saved ? "" : "hover:border-purple-200";
-  const rowSaved = (id: string) => saved && SAVED_WITH_DIVISION.includes(id);
+  // What Create is doing: writing the division and its format, then opening it. Null while idle.
+  const [progress, setProgress] = useState<"working" | "opening" | null>(null);
+  // The live division that already holds the typed name, said under the name field until it is typed over.
+  const [nameTaken, setNameTaken] = useState<{ name: string; slug: string } | null>(null);
+  const nameRef = useRef<HTMLInputElement>(null);
+  useEffect(() => {
+    if (nameTaken !== null) nameRef.current?.focus();
+  }, [nameTaken]);
 
   function selectSport(key: string) {
     setSportKey(key);
@@ -563,11 +566,13 @@ export function DivisionBuilder({
   // so a knob is judged and sent exactly when it is on screen. Declared above buildStages, which runs during render.
   const knobsShown = formatKnobsShown(template);
   const { secondStage: hasSecondStage, pools: showPools, rounds: showRounds, legs: showLegs } = knobsShown;
+  // What the Pools box shows, for the Review row (`poolsBox`).
+  const poolsShown = poolsBox(template, { poolCount, superGroups: superGroupsPicked }, planEntrantCount).value;
 
   /** The first VISIBLE format knob outside FORMAT_BOUNDS, as a sentence naming it, or null (fix round 1, M1). */
   function formatBoundProblem(): string | null {
     // W5 T12 (X-BD-1): the plan's field is judged too, so a pool count it cannot fill is refused here, with the count that works.
-    const issue = formatBoundIssue(template, { qualified, swissRounds, poolCount }, planEntrantCount);
+    const issue = formatBoundIssue(template, { qualified, swissRounds, poolCount, superGroups: superGroupsPicked }, planEntrantCount);
     return issue === null ? null : formatBoundText(issue, msg);
   }
 
@@ -578,14 +583,17 @@ export function DivisionBuilder({
     if (gate !== null) return knockoutRefusalText(gate.code, { min: gate.min }, msg);
     // App PR B Task 7 (RB7-A11, E14): a plan past the picked format's max (Americano and Mexicano: 32 players), in the card's own words.
     const over = formatView.maxGate(template);
-    return over === null ? null : formatMaxGateText(buildStages()[0]?.kind, over, msg, locale);
+    if (over !== null) return formatMaxGateText(buildStages()[0]?.kind, over, msg, locale);
+    // P1 G3: Groups → Super groups → Knockout needs three groups of about four, in the card's own words.
+    const least = formatView.belowMinimum(template);
+    return least === null ? null : msg("divBuilder.format.groupsSuperKo.minimum", { min: least });
   }
 
   /** The picked format's drafts (format-choice.ts `formatStagesFor`: B, round-4 review — one clampKnob over one set of
    *  bounds; the Top N read only where it is on screen). */
   function buildStages(): StageDraft[] {
     // App PR B Task 10 fix round 1 (I-3): the plan's courts ride into an americano's draft (`courtCount`), so Generate draws on them.
-    return formatStagesFor(template, { qualified, swissRounds, poolCount, legs, standingsCarry, thirdPlace, bracketReset }, planEntrantCount, planNumber(planVenues, PLAN_BOUNDS.venues));
+    return formatStagesFor(template, { qualified, swissRounds, poolCount, superGroups: superGroupsPicked, legs, standingsCarry, thirdPlace, bracketReset }, planEntrantCount, planNumber(planVenues, PLAN_BOUNDS.venues));
   }
 
   // What the division will be created with (the variant's preset under the rules typed on Division rules): the points
@@ -600,7 +608,8 @@ export function DivisionBuilder({
   };
   const builderPoints = sportModule === null ? undefined : divisionPointsOf(sportModule, builderCfg);
   const stagesNow = buildStages();
-  const draftTableKinds = [...new Set(stagesNow.map((s) => s.kind).filter(stageTakesPoints))] as TableStageKind[];
+  // #341: only the stages that pay win/loss points. An Americano ranks by personal points, so it offers no Points or Tie-breaks.
+  const draftTableKinds = [...new Set(stagesNow.map((s) => s.kind).filter(stagePaysResultPoints))] as TableStageKind[];
   // W2e Task 29: the write doors' refusals beside their fields, laid over the variant's own preset as the server will.
   const ruleState = ruleFormState({ sportKey, variantKey, values: ruleValues, base: variantPreset ?? {} });
   const ruleProblemText = (): string | null => {
@@ -649,6 +658,7 @@ export function DivisionBuilder({
     // The page says whether the limit is Community's own (`entrantCapFor`); any other finite limit is shown as the lower figure, no plan named.
     ...(entrantCap !== undefined ? { entrantCap } : {}),
     onlineChess: lichess,
+    teamSport: sport?.entrants?.defaultKind === "team" || entrantKind === "team",
   });
   const { estimate, estimateMins, templateLock, carryLocked } = formatView;
 
@@ -740,13 +750,13 @@ export function DivisionBuilder({
   // Any change to the format or its knobs invalidates a shown example: one drawn for other knobs is CLEARED during
   // render (not from an effect), which also drops an answer still in flight when a knob moved (see
   // division-builder-example-knobs.test.tsx). A clear, not a hidden value: changing the knobs back does not resurrect it.
-  const knobs = JSON.stringify([template, qualified, swissRounds, poolCount, legs, standingsCarry]);
+  const knobs = JSON.stringify([template, qualified, swissRounds, poolCount, superGroupsPicked, legs, standingsCarry]);
   if (shownPreview && shownPreview.knobs !== knobs) setPreview(null);
   const preview = shownPreview?.phases ?? null;
 
   // Match Day E1 item 8 (D1): the same render-phase clear for a format refusal, from the error slot and the example's,
   // and only if the slot still holds THAT sentence.
-  const boundKnobs = JSON.stringify([template, qualified, swissRounds, poolCount, plan.entrants]);
+  const boundKnobs = JSON.stringify([template, qualified, swissRounds, poolCount, superGroupsPicked, plan.entrants]);
   if (formatRefusal !== null && formatRefusal.knobs !== boundKnobs) {
     setFormatRefusal(null);
     if (error?.text === formatRefusal.text) setError(null);
@@ -786,6 +796,7 @@ export function DivisionBuilder({
       return;
     }
     setError(null);
+    setNameTaken(null);
     setPaywallFeature(null);
     setPaywallReason(undefined);
 
@@ -803,40 +814,35 @@ export function DivisionBuilder({
       entrants: sport?.entrants && entrantKind !== null ? entrantsConfigFor(sport.entrants, entrantKind) : undefined,
     });
 
-    setBusy(true);
-    setStagesFailed(false);
-    let phase: "division" | "stages" = "division";
+    setProgress("working");
     // Declared outside try{} so the catch can read WHICH stage kinds were submitted.
     let stages: StageDraft[] = [];
+    // A tab closed mid-create is the one way to not know whether the division was made: ask first. Released before the
+    // router moves, so leaving for the new division is never asked about.
+    let release = () => {};
     try {
-      let division = created;
-      if (division === null) {
-        const made = await apiV1<{ id: string; slug: string }>(`/api/v1/competitions/${competitionId}/divisions`, {
-          method: "POST",
-          json: {
-            name,
-            sport_key: sportKey,
-            variant_key: variantKey,
-            config,
-            // The division's own tie-break order (`divisions.tiebreakers`). Absent while untouched: the sport's.
-            ...(sentOrder === null ? {} : { tiebreakers: sentOrder }),
-            // m6: only an online division, and only a picked policy - untouched, the server's default (inherit) stands.
-            ...(lichess && cameraChoice !== CAMERA_INHERIT ? { camera_policy: cameraChoice } : {}),
-            // Online Chess credits: the size the select shows (the default covers the drafted Swiss rounds), so the stages sent next are
-            // never refused for rounds the size does not include. Nothing is paid here: the package is paid before the first Online Chess round.
-            ...(onlineSize !== null ? { online_size: onlineSize } : {}),
-            ...eligibilityPatch({ maxAge, cutoffMonth, cutoffDay, category, customNote }),
-          },
-        });
-        division = { id: made.id, slug: made.slug, name };
-      }
-      const retry = created !== null;
-      setCreated(division);
-      phase = "stages";
+      release = askBeforeUnload();
       stages = buildStages().map((s, i) => ({ ...s, seq: i + 1 }));
-      // I1: a retry REPLACES the stages (PUT) rather than adding them: on a bad connection the first POST can land while
-      // its answer is lost, and a second POST would leave the division with two stage graphs.
-      await apiV1(`/api/v1/divisions/${division.id}/stages`, { method: retry ? "PUT" : "POST", json: stages });
+      // One request writes the division and its format, or neither (P1 group 2).
+      const division = await apiV1<{ id: string; slug: string }>(`/api/v1/competitions/${competitionId}/divisions`, {
+        method: "POST",
+        json: {
+          name,
+          sport_key: sportKey,
+          variant_key: variantKey,
+          config,
+          // The division's own tie-break order (`divisions.tiebreakers`). Absent while untouched: the sport's.
+          ...(sentOrder === null ? {} : { tiebreakers: sentOrder }),
+          // m6: only an online division, and only a picked policy - untouched, the server's default (inherit) stands.
+          ...(lichess && cameraChoice !== CAMERA_INHERIT ? { camera_policy: cameraChoice } : {}),
+          // Online Chess credits: the size the select shows (the default covers the drafted Swiss rounds), so the stages are
+          // never refused for rounds the size does not include. Nothing is paid here: the package is paid before the first Online Chess round.
+          ...(onlineSize !== null ? { online_size: onlineSize } : {}),
+          ...eligibilityPatch({ maxAge, cutoffMonth, cutoffDay, category, customNote }),
+          stages,
+        },
+      });
+      setProgress("opening");
 
       // Seed scheduling settings. Non-fatal: the board can set these later, so a failure here does not block create.
       const seedInput = { courts, matchMinutes, startAt: scheduleStart, endAt: scheduleEnd };
@@ -855,17 +861,20 @@ export function DivisionBuilder({
 
       // Land on the stage cards (Match Day C9, owner): Generate there names what it is waiting for.
       // Refresh the router cache so OrgLayout's BreadcrumbNameMap loads the new division's saved name.
+      release();
       router.push(routes.division(orgSlug, compSlug, division.slug, "fixtures"));
       router.refresh();
     } catch (err) {
-      // The division exists and its stages were refused (or never arrived): this, not the division's creation, is what Review says.
-      if (phase === "stages") setStagesFailed(true);
-      const at = stepForCreateError(phase, err instanceof ApiV1Error ? { code: err.code, extra: err.extra } : {});
+      release();
+      const at = stepForCreateError(err instanceof ApiV1Error ? { code: err.code, extra: err.extra } : {});
       if (err instanceof ApiV1Error && err.code === "PAYMENT_REQUIRED") {
         const feature = String(err.extra.feature_key ?? "");
         setPaywallFeature(feature);
         setPaywallReason(paywallReasonForStages(feature, stages));
-        setStep(phase === "stages" ? "format" : "review");
+        setStep(at);
+      } else if (err instanceof ApiV1Error && err.code === "DIVISION_NAME_TAKEN") {
+        setStep(at);
+        setNameTaken({ name: String(err.extra.name ?? name), slug: String(err.extra.slug) });
       } else {
         let text: string;
         if (err instanceof ApiV1Error && err.code === "COMPETITION_ENDED") {
@@ -873,6 +882,12 @@ export function DivisionBuilder({
           text = msg("division.create.competitionEnded");
         } else if (err instanceof ApiV1Error && err.code === SWISS_ROUNDS_REQUIRED_CODE) {
           text = msg("stage.err.swissRoundsRequired");
+        } else if (err instanceof ApiV1Error && err.code === "VALIDATION") {
+          // A body-shape refusal's message is the server's English ("Invalid input").
+          text = msg("wizard.failed");
+        } else if (err instanceof ApiV1Error && err.status >= 500) {
+          // A failed server or proxy answers in English ("Internal server error", "Request failed (502)").
+          text = msg("save.err.server");
         } else {
           // Every other refusal says itself in the reader's language off its code and issues - the Online Chess package doors' four
           // (format, rounds need a size, rounds above the most, camera not paid for) included: `settingsSaveErrorText` is their one reader.
@@ -881,7 +896,7 @@ export function DivisionBuilder({
         setStep(at);
         setError({ step: at, text });
       }
-      setBusy(false);
+      setProgress(null);
     }
   }
 
@@ -936,7 +951,7 @@ export function DivisionBuilder({
       label: msg("wizard.tab.format"),
       value: [
         templateLabel(template),
-        showPools ? msgPlural("divBuilder.review.pools", poolCount, { count: poolCount }) : null,
+        showPools ? msgPlural("divBuilder.review.pools", poolsShown, { count: poolsShown }) : null,
         showRounds ? msgPlural("divBuilder.card.rounds", swissRounds, { count: swissRounds }) : null,
         hasSecondStage ? msg("divBuilder.review.top", { count: qualified }) : null,
         showLegs ? msg(legs === 2 ? "wizard.legsHomeAway" : "wizard.legsSingle") : null,
@@ -995,6 +1010,10 @@ export function DivisionBuilder({
           },
         ]
       : []),
+    // #341: the Americano's one line about its ranking, in place of the two rows above.
+    ...(stagesNow.some((s) => s.kind === "americano")
+      ? [{ id: "ranking", step: "format" as const, label: msg("divBuilder.review.ranking"), value: msg("stageCard.summary.personalPoints"), later: msg("divBuilder.review.later.format") }]
+      : []),
     {
       id: "schedule",
       step: "rules",
@@ -1023,15 +1042,16 @@ export function DivisionBuilder({
           {BUILDER_STEPS.map((s, i) => {
             const current = s === step;
             const done = i < stepIndex;
-            const flagged = error !== null && error.step === s;
+            const flagged = (error !== null && error.step === s) || (s === "who" && nameTaken !== null);
             return (
               <li key={s} className="min-w-0">
                 <button
                   type="button"
                   onClick={() => goTo(s)}
+                  disabled={progress !== null}
                   aria-current={current ? "step" : undefined}
                   data-testid={`division-builder-step-${s}`}
-                  className={`flex min-h-11 w-full min-w-0 items-center gap-2 rounded-lg border px-2 text-left text-sm font-medium transition focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-purple-600 max-md:justify-center ${
+                  className={`flex min-h-11 w-full min-w-0 items-center gap-2 rounded-lg border px-2 text-left text-sm font-medium transition focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-purple-600 disabled:opacity-60 max-md:justify-center ${
                     current ? "border-purple-500 bg-purple-50 text-purple-800" : "border-slate-200 bg-white text-slate-600 hover:border-purple-200"
                   }`}
                 >
@@ -1056,25 +1076,30 @@ export function DivisionBuilder({
 
       {/* ---------------- 1 Who plays ---------------- */}
       <section className={section("who")} data-testid="division-builder-who" aria-label={msg("divBuilder.step.who")}>
-        {created !== null && <SavedNote name={created.name} />}
-        {/* C9 fix round 1 (I1): once the division is saved (its stages refused), what it was saved with is read-only here -
-            a retry sends the stages only, so an edit here would be silently dropped. */}
-        {/* C9 review 2 (n5): once saved, the step reads as read-only - dimmed, as its disabled controls are - beside the
-            note saying where it changes now. A disclosure closed then stays closed; Review lists what it holds. */}
-        <fieldset disabled={saved} className="card min-w-0 space-y-4 p-4 transition-opacity disabled:opacity-70 md:p-6" data-testid="division-builder-who-fields">
-          <label className="block">
-            <span className="label">{msg("wizard.divisionName")}</span>
-            <input
-              autoFocus
-              required
-              data-testid="division-builder-name"
-              maxLength={200}
-              value={name}
-              onChange={(e) => setName(e.target.value)}
-              placeholder={msg("wizard.divisionNamePlaceholder")}
-              className="input min-h-11"
-            />
-          </label>
+        <div className="card min-w-0 space-y-4 p-4 md:p-6" data-testid="division-builder-who-fields">
+          <div>
+            <label className="block">
+              <span className="label">{msg("wizard.divisionName")}</span>
+              <input
+                ref={nameRef}
+                autoFocus
+                required
+                data-testid="division-builder-name"
+                maxLength={200}
+                value={name}
+                onChange={(e) => {
+                  setName(e.target.value);
+                  setNameTaken(null);
+                }}
+                aria-invalid={nameTaken !== null || undefined}
+                aria-describedby={nameTaken !== null ? "division-builder-name-taken" : undefined}
+                placeholder={msg("wizard.divisionNamePlaceholder")}
+                className="input min-h-11"
+              />
+            </label>
+            {nameTaken !== null &&
+              divisionNameTaken({ msg, name: nameTaken.name, href: routes.division(orgSlug, compSlug, nameTaken.slug, "fixtures"), testId: "division-builder-name-taken" })}
+          </div>
           <div>
             {/* C9 R2 (owner 2026-11-03, mock "Sport A"): a tile per sport, an icon and its name, in a radio group - native
                 radios sharing one name, so the arrow keys move between the tiles and the pick is the checked radio. Five
@@ -1089,12 +1114,12 @@ export function DivisionBuilder({
                     <label
                       key={key}
                       data-sport={key}
-                      className={`${sportFolded(key) ? "hidden" : "flex"} group min-h-14 min-w-0 ${tileCursor} items-center gap-3 rounded-lg border px-3 py-2 text-sm transition max-sm:flex-col max-sm:items-start max-sm:justify-center max-sm:gap-1 has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-purple-600 ${
-                        picked ? "border-purple-500 bg-purple-50 font-semibold text-purple-900" : `border-slate-200 bg-white text-slate-700 ${tileHover}`
+                      className={`${sportFolded(key) ? "hidden" : "flex"} group min-h-14 min-w-0 cursor-pointer items-center gap-3 rounded-lg border px-3 py-2 text-sm transition max-sm:flex-col max-sm:items-start max-sm:justify-center max-sm:gap-1 has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-purple-600 ${
+                        picked ? "border-purple-500 bg-purple-50 font-semibold text-purple-900" : `border-slate-200 bg-white text-slate-700 hover:border-purple-200`
                       }`}
                     >
                       <input type="radio" name="division-sport" value={key} checked={picked} onChange={() => selectSport(key)} className="sr-only" />
-                      <SportIcon sportKey={key} className={`shrink-0 ${TILE_ICON_MOTION} ${picked ? TILE_ICON_PICKED : `text-slate-500 ${saved ? "" : TILE_ICON_LIVE}`}`} />
+                      <SportIcon sportKey={key} className={`shrink-0 ${TILE_ICON_MOTION} ${picked ? TILE_ICON_PICKED : `text-slate-500 ${TILE_ICON_LIVE}`}`} />
                       {/* "Any other game" names the catch-all here only; everywhere else it keeps the catalogue's name. */}
                       <span className="min-w-0 break-words">{key === CATCH_ALL_SPORT ? msg("divBuilder.sport.generic") : sportLabel(key, msg)}</span>
                     </label>
@@ -1107,7 +1132,7 @@ export function DivisionBuilder({
                     aria-expanded={sportsOpen}
                     aria-controls="division-builder-sports"
                     data-testid="division-builder-sport-more"
-                    className={`flex min-h-14 min-w-0 items-center justify-center rounded-lg border border-dashed border-slate-300 bg-white px-3 py-2 text-center text-sm font-medium text-purple-700 transition ${saved ? "" : "hover:border-purple-300 hover:bg-purple-50"} focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-purple-600`}
+                    className={`flex min-h-14 min-w-0 items-center justify-center rounded-lg border border-dashed border-slate-300 bg-white px-3 py-2 text-center text-sm font-medium text-purple-700 transition hover:border-purple-300 hover:bg-purple-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-purple-600`}
                   >
                     {sportsOpen ? msg("divBuilder.showFewer") : msgPlural("divBuilder.sport.showMore", sportsFoldedCount, { count: sportsFoldedCount })}
                   </button>
@@ -1129,8 +1154,8 @@ export function DivisionBuilder({
                     <label
                       key={k}
                       data-entrant-kind={k}
-                      className={`inline-flex min-h-11 ${tileCursor} items-center rounded-full border px-4 text-sm transition has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-purple-600 ${
-                        entrantKind === k ? "border-purple-500 bg-purple-50 font-medium text-purple-800" : `border-slate-200 text-slate-600 ${tileHover}`
+                      className={`inline-flex min-h-11 cursor-pointer items-center rounded-full border px-4 text-sm transition has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-purple-600 ${
+                        entrantKind === k ? "border-purple-500 bg-purple-50 font-medium text-purple-800" : `border-slate-200 text-slate-600 hover:border-purple-200`
                       }`}
                     >
                       <input
@@ -1169,8 +1194,8 @@ export function DivisionBuilder({
                   /* The bench's organiser driver clicks THIS, not the input: the radio is `sr-only`, so a real click on it
                    * is intercepted by this label. The hook lives on exactly one element per value (strict-mode safe). */
                   data-category={c.key}
-                  className={`inline-flex min-h-11 ${tileCursor} items-center rounded-full border px-4 text-sm transition has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-purple-600 ${
-                    category === c.key ? "border-purple-500 bg-purple-50 font-medium text-purple-800" : `border-slate-200 text-slate-600 ${tileHover}`
+                  className={`inline-flex min-h-11 cursor-pointer items-center rounded-full border px-4 text-sm transition has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-purple-600 ${
+                    category === c.key ? "border-purple-500 bg-purple-50 font-medium text-purple-800" : `border-slate-200 text-slate-600 hover:border-purple-200`
                   }`}
                 >
                   <input type="radio" name="division-category" value={c.key} checked={category === c.key} onChange={() => setCategory(c.key)} className="sr-only" />
@@ -1253,7 +1278,7 @@ export function DivisionBuilder({
               </label>
             </div>
           </div>
-        </fieldset>
+        </div>
       </section>
 
       {/* ---------------- 2 Format ---------------- */}
@@ -1262,9 +1287,10 @@ export function DivisionBuilder({
           <fieldset className="min-w-0" data-testid="division-builder-plan">
             <legend className="text-sm font-medium text-slate-800">{msg("divBuilder.plan.title")}</legend>
             <p className="text-xs text-slate-500" data-testid="division-builder-plan-note">
-              {msg("divBuilder.plan.note", { minutes: plan.matchMinutes })}
+              {msg("divBuilder.plan.note", { minutes: plan.matchMinutes, venues: venueText.plural })}
             </p>
-            <div className="mt-2 grid grid-cols-3 gap-2 md:max-w-md">
+            {/* Bottom-aligned: a label that wraps (the match length's, at 320) leaves every box on one line. */}
+            <div className="mt-2 grid grid-cols-2 items-end gap-2 md:max-w-2xl md:grid-cols-4">
               <label className="block min-w-0">
                 <span className="label">{msg("recommend.entrants")}</span>
                 <input
@@ -1295,6 +1321,33 @@ export function DivisionBuilder({
                   onChange={(e) => setPlanVenues(e.target.value)}
                   onBlur={() => setPlanVenues(String(planNumber(planVenues, PLAN_BOUNDS.venues)))}
                   data-testid="division-builder-plan-venues"
+                  className="input min-h-11 w-full"
+                />
+              </label>
+              <label className="block min-w-0">
+                <span className="label">{msg("boardset.matchLength")}</span>
+                <input
+                  type="number"
+                  min={PLAN_BOUNDS.matchMinutes.min}
+                  max={PLAN_BOUNDS.matchMinutes.max}
+                  value={planMinutesText ?? String(matchMinutes)}
+                  onFocus={() => setPlanMinutesAtFocus({ minutes: sportMatchMinutes, touched: matchMinutesTouched })}
+                  onChange={(e) => {
+                    const raw = e.target.value;
+                    setPlanMinutesText(raw);
+                    // Nothing usable typed yet (empty, 0): the value stands until there is.
+                    if (raw.trim() === "" || !(Number(raw) >= PLAN_BOUNDS.matchMinutes.min)) return;
+                    setMatchMinutesTouched(true);
+                    setMatchMinutes(planNumber(raw, PLAN_BOUNDS.matchMinutes));
+                  }}
+                  onBlur={() => {
+                    if (planMinutesText !== null && !(Number(planMinutesText) >= PLAN_BOUNDS.matchMinutes.min) && planMinutesAtFocus) {
+                      setMatchMinutes(planMinutesAtFocus.minutes);
+                      setMatchMinutesTouched(planMinutesAtFocus.touched);
+                    }
+                    setPlanMinutesText(null);
+                  }}
+                  data-testid="division-builder-plan-minutes"
                   className="input min-h-11 w-full"
                 />
               </label>
@@ -1334,6 +1387,7 @@ export function DivisionBuilder({
             viewerPlan,
             onlineChess: lichess,
             pairGate: pairGateOf,
+            hoursLimit: plan.hours,
           })}
 
           <div className="flex flex-wrap items-center gap-3">
@@ -1402,9 +1456,7 @@ export function DivisionBuilder({
 
       {/* ---------------- 3 Division rules ---------------- */}
       <section className={section("rules")} data-testid="division-builder-rules" aria-label={msg("rulesStrip.title")}>
-        {created !== null && <SavedNote name={created.name} />}
-        {/* I1: the rules were saved with the division - read-only on a retry; the schedule card below is not saved yet. */}
-        <fieldset disabled={saved} className="min-w-0 transition-opacity disabled:opacity-70" data-testid="division-builder-rules-fields">
+        <div className="min-w-0" data-testid="division-builder-rules-fields">
         {sportModule !== null && sport !== undefined && (
           <DivisionRulesStrip
             // The draft has no division yet; the strip never PATCHes in draft mode (it throws if it ever tried).
@@ -1476,7 +1528,7 @@ export function DivisionBuilder({
             }}
           />
         )}
-        </fieldset>
+        </div>
 
         <div className="card space-y-4 p-4 md:p-6" data-testid="division-builder-schedule">
           <div className="flex min-w-0 flex-wrap items-center justify-between gap-2">
@@ -1592,6 +1644,12 @@ export function DivisionBuilder({
               </div>
             ))}
           </dl>
+          {/* #48: the same words the picked card says, on the screen where Create is. */}
+          {overPlanHours(estimateMins, plan.hours) && (
+            <p role="status" data-testid="division-builder-review-over-hours" className="rounded-md bg-amber-50 px-3 py-2 text-center text-sm text-amber-800 first-letter:uppercase">
+              {msgPlural("divBuilder.card.overHours", plan.hours, { count: numberText(plan.hours) })}
+            </p>
+          )}
           <ol className="space-y-1" data-testid="division-builder-stages">
             {estimate.stages.map((s, i) => (
               <li key={i} className="flex min-w-0 flex-wrap items-baseline gap-x-2 text-sm text-slate-700" data-stage-kind={s.kind}>
@@ -1618,32 +1676,22 @@ export function DivisionBuilder({
               <div className="min-w-0">
                 <p className="text-xs font-semibold text-slate-600">{r.label}</p>
                 <p className="min-w-0 break-words text-sm text-slate-900">{r.value}</p>
-                <p className="mt-0.5 text-xs text-slate-500">{rowSaved(r.id) ? msg("divBuilder.review.savedLater") : r.later}</p>
+                <p className="mt-0.5 text-xs text-slate-500">{r.later}</p>
               </div>
-              {rowSaved(r.id) ? (
-                <span className="shrink-0 rounded-full bg-emerald-50 px-2.5 py-1 text-xs font-medium text-emerald-800" data-testid={`division-builder-saved-${r.id}`}>
-                  {msg("divBuilder.review.saved")}
-                </span>
-              ) : (
-                <button
-                  type="button"
-                  onClick={() => goTo(r.step, { fromReview: true })}
-                  aria-label={msg("divBuilder.review.editRow", { row: r.label })}
-                  data-testid={`division-builder-edit-${r.id}`}
-                  className="btn btn-ghost min-h-11 shrink-0 px-3 text-sm"
-                >
-                  {msg("divBuilder.review.edit")}
-                </button>
-              )}
+              <button
+                type="button"
+                onClick={() => goTo(r.step, { fromReview: true })}
+                disabled={progress !== null}
+                aria-label={msg("divBuilder.review.editRow", { row: r.label })}
+                data-testid={`division-builder-edit-${r.id}`}
+                className="btn btn-ghost min-h-11 shrink-0 px-3 text-sm"
+              >
+                {msg("divBuilder.review.edit")}
+              </button>
             </li>
           ))}
         </ul>
 
-        {created !== null && stagesFailed && (
-          <p role="status" className="rounded-md bg-amber-50 px-3 py-2 text-sm text-amber-800" data-testid="division-builder-created-no-stages">
-            {msg("divBuilder.created.noStages", { name: created.name })}
-          </p>
-        )}
         {/* Drawn only on Review (the step it is about), so the sentence is not also in the hidden markup of the step
             the organiser is mending. */}
         {step === "review" && blocked !== null && (
@@ -1675,12 +1723,12 @@ export function DivisionBuilder({
       )}
 
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <button type="button" onClick={() => router.push(routes.competition(orgSlug, compSlug))} className="btn btn-ghost min-h-11">
+        <button type="button" onClick={() => router.push(routes.competition(orgSlug, compSlug))} disabled={progress !== null} data-testid="division-builder-cancel" className="btn btn-ghost min-h-11">
           {msg("wizard.cancel")}
         </button>
         <div className="flex flex-wrap justify-end gap-2">
           {stepIndex > 0 && (
-            <button type="button" onClick={() => goTo(BUILDER_STEPS[stepIndex - 1]!)} className="btn btn-ghost min-h-11" data-testid="division-builder-back">
+            <button type="button" onClick={() => goTo(BUILDER_STEPS[stepIndex - 1]!)} disabled={progress !== null} className="btn btn-ghost min-h-11" data-testid="division-builder-back">
               {msg("wizard.back")}
             </button>
           )}
@@ -1694,10 +1742,10 @@ export function DivisionBuilder({
               type="button"
               data-testid="division-builder-create"
               onClick={() => void submit()}
-              disabled={busy || blocked !== null}
+              disabled={progress !== null || blocked !== null}
               className="btn btn-primary min-h-11"
             >
-              {busy ? msg("wizard.creating") : created !== null ? msg("divBuilder.create.stages") : msg("wizard.create")}
+              {progress === "working" ? msg("divBuilder.create.working") : progress === "opening" ? msg("divBuilder.create.opening") : msg("wizard.create")}
             </button>
           ) : (
             <button type="button" data-testid="division-builder-next" onClick={goNext} className="btn btn-primary min-h-11">

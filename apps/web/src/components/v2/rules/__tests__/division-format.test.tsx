@@ -312,6 +312,52 @@ describe("the Format dialog: the picker over the division's own format", () => {
   });
 });
 
+// P1 G3 (#76): a Swiss whose rounds are automatic stores a placeholder (5) the draw replaces. Re-applying the format must
+// not turn that placeholder into a fixed count.
+describe("P1 G3: the Format dialog keeps an automatic Swiss automatic until a number is typed", () => {
+  const automatic = () => stagesOf("swiss", { swissRounds: 5 }).map((st) => ({ ...st, config: { ...st.config, roundsAuto: true } }));
+  // X-SW-16, eight entrants: band 3, safe maximum 4 - so 3, never the placeholder's 5.
+  const ENTRANTS = 8;
+  const DEFAULT = 3;
+  const save = async (stages: DivisionFormatStage[], typed: string | null) => {
+    apiV1Mock.mockReset();
+    apiV1Mock.mockResolvedValueOnce(NOTHING).mockResolvedValueOnce([]);
+    const { h } = mountDialog({ stages, entrants: ENTRANTS });
+    const opened = Number(propsOf(boundInput(h, "swissRounds")!).value);
+    if (typed !== null) type(h, "swissRounds", typed);
+    click(h, "division-format-save");
+    await flush();
+    const sent = calls();
+    expect(sent.length, "the dry run and the write").toBe(2);
+    expect(sent[1]!.json).toEqual(sent[0]!.json);
+    return { opened, config: sent[1]!.json![0]!.config! };
+  };
+
+  it("opens at the field's count, and an unchanged Save sends the flag, not a fixed 5", async () => {
+    const { opened, config } = await save(automatic(), null);
+    expect(opened).toBe(DEFAULT);
+    expect(config).toMatchObject({ rounds: DEFAULT, roundsAuto: true });
+  });
+
+  it("a typed number is fixed, even when it is the number the box already showed", async () => {
+    let checked = 0;
+    for (const typed of ["4", String(DEFAULT)]) {
+      const { config } = await save(automatic(), typed);
+      expect(config.rounds, `typed ${typed}`).toBe(Number(typed));
+      expect(config, `typed ${typed}`).not.toHaveProperty("roundsAuto");
+      checked++;
+    }
+    expect(checked, "anti-vacuity").toBe(2);
+  });
+
+  it("a Swiss with a fixed count is sent as it is, and gains no flag", async () => {
+    const { opened, config } = await save(stagesOf("swiss", { swissRounds: 7 }), null);
+    expect(opened).toBe(7);
+    expect(config.rounds).toBe(7);
+    expect(config).not.toHaveProperty("roundsAuto");
+  });
+});
+
 // T15 F10 (review m-7): Save on the format the division already has must not undo what its settings card stores.
 describe("T15 F10 m-7 re-applying an americano or mexicano keeps the card's courts and rounds", () => {
   const stored = (mode: "americano" | "mexicano", over: Record<string, unknown>) => stagesOf(mode).map((s) => ({ ...s, config: { ...s.config, ...over } }));
@@ -361,6 +407,60 @@ describe("T15 fix round 2: an americano picked in the Format dialog stores the d
       }
     }
     expect(checked).toBe(8);
+  });
+});
+
+// P1 G3: the dialog keeps the group count a Groups -> Super groups -> Knockout already has, so a Save does not reshape it to
+// whoever has signed up since.
+describe("P1 G3: a stored super groups division keeps its group count on Save", () => {
+  it("six groups stay six with 14 signed up, and Save sends the three stages", async () => {
+    const stages: DivisionFormatStage[] = buildTemplateStages("groups_super_ko", { qualified: 4, swissRounds: 5, poolCount: 2, legs: 1, superGroups: 6 }).map((d) => ({
+      name: d.name,
+      kind: d.kind,
+      config: d.config,
+      progression: d.progression,
+    }));
+    apiV1Mock.mockResolvedValueOnce(NOTHING).mockResolvedValueOnce([]);
+    const { h } = mountDialog({ stages, entrants: 14 });
+    expect(pickedTemplate(h as never), "it opens on its own format").toBe("groups_super_ko");
+    click(h, "division-format-save");
+    await flush();
+    const sent = calls()[1]!.json as { kind: string; config: { pools?: { count: number } } }[];
+    expect(sent.map((x) => x.kind)).toEqual(["group", "group", "knockout"]);
+    expect(sent[0]!.config.pools).toEqual({ count: 6 });
+  });
+
+  // Review I1: the count can be changed here - the draw refuses a count the sign-ups cannot fill, and this is its control.
+  it("shows the stored count in the Pools box, and Save sends the count typed there", async () => {
+    const stages: DivisionFormatStage[] = buildTemplateStages("groups_super_ko", { qualified: 4, swissRounds: 5, poolCount: 2, legs: 1, superGroups: 6 }).map((d) => ({
+      name: d.name,
+      kind: d.kind,
+      config: d.config,
+      progression: d.progression,
+    }));
+    apiV1Mock.mockResolvedValueOnce(NOTHING).mockResolvedValueOnce([]);
+    const { h } = mountDialog({ stages, entrants: 11 });
+    expect(propsOf(boundInput(h, "pools")!).value).toBe(6);
+    (propsOf(boundInput(h, "pools")!).onChange as (e: unknown) => void)({ target: { value: "5" } });
+    click(h, "division-format-save");
+    await flush();
+    expect((calls()[1]!.json as { config: { pools?: { count: number } } }[])[0]!.config.pools).toEqual({ count: 5 });
+  });
+
+  // Owner ruling: only new divisions are drawn group-mates apart. One drawn with a snake keeps it on Save.
+  it("keeps the draw the division has: a stored snake stays a snake", async () => {
+    const stages: DivisionFormatStage[] = buildTemplateStages("groups_super_ko", { qualified: 4, swissRounds: 5, poolCount: 2, legs: 1, superGroups: 4 }).map((d, i) => ({
+      name: d.name,
+      kind: d.kind,
+      config: d.config,
+      progression: i === 1 ? { sources: d.progression!.sources, placement: "snake" as const, timing: "setup" as const } : d.progression,
+    }));
+    apiV1Mock.mockResolvedValueOnce(NOTHING).mockResolvedValueOnce([]);
+    const { h } = mountDialog({ stages, entrants: 16 });
+    click(h, "division-format-save");
+    await flush();
+    const sent = (calls()[1]!.json as unknown as { progression: unknown }[])[1]!.progression;
+    expect(sent).toEqual(stages[1]!.progression);
   });
 });
 
@@ -735,5 +835,19 @@ describe("M-5: the Format dialog offers the Play-off on the division's REAL fiel
     }
     expect(seen).toBe(5);
     expect(OPENING_PLAN.entrants, "premise: the stand-in field would have offered it").toBeGreaterThanOrEqual(THIRD_PLACE_MIN);
+  });
+});
+
+describe("P1 g2 #172: a team sport's dialog keeps League in view", () => {
+  const football = { sportKey: "football", entrantKinds: ["team"], offer: templatesForSport("football", ["team"]).map((t) => t.key), entrants: 16, matchMinutes: 90 };
+  const shownCard = (h: Island, key: string) => {
+    const card = h.tree().find((e) => e.type === "label" && propsOf(e)["data-template"] === key)!;
+    return !/(^|\s)hidden(\s|$)/.test(String(propsOf(card).className));
+  };
+
+  it("League is shown without Show more", () => {
+    expect(shownCard(mountDialog({ ...football, teamSport: true }).h, "league")).toBe(true);
+    // Premise: without it, football's ranking folds League away.
+    expect(shownCard(mountDialog(football).h, "league")).toBe(false);
   });
 });

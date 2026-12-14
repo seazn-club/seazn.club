@@ -15,7 +15,7 @@ On [Match Day](/help/scheduling/match-day#what-is-holding-a-match-or-a-court), a
 
 Archive is refused while registration is open for the division. The message says to close registration first, then archive it.
 
-To bring a division back, open the competition's **Settings** tab and choose the **Archived** tab, which shows a count in brackets. The list shows each archived division with **Restore** and **Purge…**, and says restore brings everything back exactly as it was. Restoring checks your plan's division limit again, so it can be refused when the competition is full.
+To bring a division back, open the competition's **Settings** tab and choose the **Archived** tab, which shows a count in brackets. The list shows each archived division with **Restore** and **Purge…**, and says restore brings everything back. The one change can be its name: if another division of the competition has taken it since, the restored one comes back as, for example, "Men's A (2)", at the same address. Restoring checks your plan's division limit again, so it can be refused when the competition is full.
 
 Restoring a division, or moving its competition's **Status** off **archived**, brings its matches back on Match Day: a match left in play holds its players and court again, and its matches can be called again.
 
@@ -39,7 +39,7 @@ The limit for divisions in one competition is {{plan:divisions.per_competition.m
 
 ## Delete
 
-**Delete division…** removes a division for good. It is only possible **before the division starts**. Once a division has started, delete is refused, even when nothing has been scored. The message says to archive it instead. You confirm a delete by typing the division's name.
+**Delete division…** removes a division for good. It is only possible **before the division starts**. Once a division has started, delete is refused, even when nothing has been scored. The message says to archive it instead. The confirm box says when the division was created, and you confirm a delete by typing the division's name.
 
 Delete destroys the division, its stages, fixtures, schedules and entrant entries. People, teams and clubs are kept, because they belong to your organisation.
 

@@ -8,13 +8,13 @@
 // type-only names come in through `import type`, and nothing uses the `@/` alias.
 //
 // This barrel is the map and the whole public surface. Open the ONE module you need:
-//   common.ts                ids (Uuid, CourtId, VenueId, Slug), status and kind enums, ApiKeyScope, RequiredCourtTags: the leaf every module may import
+//   common.ts                ids (Uuid, CourtId, VenueId, Slug), status and kind enums, ApiKeyScope, RequiredCourtTags, TiebreakerKeyS: the leaf every module may import
 //   competitions.ts          competitions: create/patch/read, discovery info, public-quota degraded, the date-order check (ENDS_BEFORE_STARTS)
-//   divisions.ts             divisions: create/patch/read, age band and cutoff checks, camera policy, patched-division report, eligibility override (RS011)
+//   stages.ts                stages: take/progression rules (+ engine twins), stage config, court tags, stage and fixture rules, table-stage rules, standings, templates
+//   divisions.ts             divisions: create (with its stages)/patch/read, age band and cutoff checks, camera policy, patched-division report, eligibility override (RS011)
 //   entrants.ts              entrants: create/patch/read, teams and squads, roster sync, withdraw cascade, Swiss and knockout late-entry results
 //   persons.ts               persons and profiles: consent, merge, claims, availability, and the /me surface (MyFixtures, MyTeam, CheckinLink)
-//   stages.ts                stages: take/progression rules (+ engine twins), stage config, court tags, stage and fixture rules, table-stage rules, standings, templates
-//   fixtures.ts              fixtures: patch and stream, Match Day call/rounds/courts/candidates, external-play arbiter, lobby, room and video
+//   fixtures.ts             fixtures: patch and stream, Match Day call/rounds/courts/candidates, external-play arbiter, lobby, room and video
 //   streaming.ts             streaming (R1): stream sessions, targets and YouTube, phone beat, relay heartbeat, phase and job contracts
 //   scoring.ts               Fixture read model, competition desk, lineups, score events (append/import), fixture state, API keys, device links, scorer sheets
 //   generation.ts            stage actions: generate, rebuild and unpair results, Swiss reshape and rounds, open round, check-in extension, complete
@@ -201,7 +201,7 @@ export {
   RestoreCompetitionScheduleRequest, RestoreCompetitionScheduleResult, OverrideStandings,
 } from "./ai-planning.ts";
 export {
-  SeedProposalComputed, SeedProposal, ConfirmSeedProposal, ConfirmSeedProposalResult, LadderChallenge,
+  SeedProposalComputed, SeedProposal, ComputeSeedProposal, ConfirmSeedProposal, ConfirmSeedProposalResult, LadderChallenge,
   SuspensionStatus, DisciplineRulesDoc, PutDisciplineRules, DisciplineRulesResponse, CreateSuspension,
   DecideSuspension, Suspension, PutMarkBody, MarkSummary, IncidentKind, ReportIncident, PutReportBody, MatchReport,
   FixtureReport, FixtureSquadMember,

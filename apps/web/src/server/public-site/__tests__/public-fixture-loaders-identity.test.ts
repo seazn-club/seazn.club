@@ -368,6 +368,8 @@ async function loadMatchCentreBefore(q: Sql, fixture: PublicFixture, ctx: MatchC
     formatLabel,
     // W3 T15 review I4 (after the freeze, mirrored): the statuses the real loader hands the builder with the sides.
     entrantStatuses: statuses,
+    // P1 G3 #78, mirrored after the freeze: the loader names the stage kind, which words a bracket or swiss bye as a bye.
+    stageKind: stageRow?.kind ?? null,
   };
   return buildMatchCentre(input);
 }

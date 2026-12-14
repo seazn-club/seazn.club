@@ -10,6 +10,7 @@ import {
 } from "../online-package";
 import { type DivisionRow, COLS } from "./types";
 import { assertCompetitionNotEnded } from "./helpers";
+import { freeRestoredName, lockDivisionNames } from "./name";
 
 // ---------------------------------------------------------------------------
 // Delete / archive / restore — v3/09 §4 (PROMPT-38). Graduated
@@ -280,13 +281,18 @@ export async function restoreDivision(auth: AuthCtx, id: string): Promise<Divisi
              or (division_has_results(d.id) and d.slot_waived_at is null))`;
     assertWithinLimit(divisionCap, "divisions.per_competition.max", n + 1);
 
+    // #334: it comes back under a free name - its own, or "name (2)" where a live division has taken it - keeping its slug.
+    await lockDivisionNames(tx, existing.competition_id);
+    // Read again under the lock: a rename that committed while this waited is the name to bring back, not the one read above.
+    const [held] = await tx<{ name: string }[]>`select name from divisions where id = ${id}`;
+    const name = await freeRestoredName(tx, existing.competition_id, held!.name, id);
     const [row] = await tx<DivisionRow[]>`
-      update divisions set archived_at = null where id = ${id} returning ${tx(COLS)}`;
+      update divisions set archived_at = null, name = ${name} where id = ${id} returning ${tx(COLS)}`;
     await auditCompetition(
       tx,
       existing.competition_id,
       "division_restored",
-      { division_id: id, name: existing.name, slug: existing.slug },
+      { division_id: id, name, slug: row!.slug },
       auth.userId,
     );
     restored = true;

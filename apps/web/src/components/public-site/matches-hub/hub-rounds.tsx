@@ -20,9 +20,13 @@ type Bucket = HubMatchT["bucket"];
 export const pageCount = (p: Pick<HubRoundPage, "live" | "upcoming" | "result">, bucket: Bucket) =>
   bucket === "completed" ? p.result : p[bucket];
 
+/** #77: the cards the round lists under a bucket - its count and its bye cards. */
+export const pageCards = (p: Pick<HubRoundPage, "live" | "upcoming" | "result" | "byes">, bucket: Bucket) =>
+  pageCount(p, bucket) + (p.byes === undefined ? 0 : pageCount(p.byes, bucket));
+
 /** The rounds the chip lists, in the order it lists them. */
 export function hubRoundsFor(pages: readonly HubRoundPage[], bucket: Bucket): HubRoundPage[] {
-  const holding = pages.filter((p) => pageCount(p, bucket) > 0);
+  const holding = pages.filter((p) => pageCards(p, bucket) > 0);
   return bucket === "completed" ? holding.reverse() : holding;
 }
 

@@ -2,6 +2,7 @@
 title: How do you run a club chess tournament, start to finish?
 description: Pick a format and time control, collect names, pair each round, record results and share the table. A plain checklist for the club organiser.
 date: 2026-12-07
+updated: 2026-12-14
 author: Seazn
 topic: organising
 sports: boardgame
@@ -53,8 +54,8 @@ Plan each round around both clocks plus time to change over. At 15 minutes with 
 2. Add a division and choose chess as the sport. Pick your format.
 3. Choose **Classical**, **Rapid** or **Blitz**. A new chess division starts on **Blitz**.
 4. Add players on the **Entrants** tab, one by one or with **Import CSV**. You can also let them [register themselves](/help/registration/registering-for-a-competition).
-5. Press **Generate fixtures**, then **Pair next round** for round one.
-6. Press **Start tournament**.
+5. Press **Draw round 1**. It makes the matches and pairs the first round.
+6. Press **Start tournament**. It appears once the matches exist.
 
 ## On the day
 

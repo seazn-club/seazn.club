@@ -221,7 +221,7 @@ export default async function DivisionHomePage({ params }: Props) {
   // forfeit copy, an online chess division's watch links) - built in `publicScheduleContext`, the one place the round loader
   // beside this page builds them too (W5 follow-ups C), so a round loaded on a tap reads as the rounds this page sent.
   const sc = await publicScheduleContext(data, { locale: orgLocale, dict });
-  const { namer, slotLabels, roundLabels, stageOrder, stageNames, watch } = sc;
+  const { namer, slotLabels, roundLabels, stageOrder, stageNames, stageKinds, watch } = sc;
   const scheduleCopy = sc.copy;
 
   // SPEC-1: active suspensions under the standings (consent-gated names). Public
@@ -601,6 +601,7 @@ export default async function DivisionHomePage({ params }: Props) {
                 copy={scheduleCopy}
                 pagedCopy={pagedScheduleCopy(dict)}
                 locale={orgLocale}
+                stageKinds={stageKinds}
                 {...(watch ? { watchCopy: watch.copy } : {})}
               />
             ) : (
@@ -615,6 +616,7 @@ export default async function DivisionHomePage({ params }: Props) {
                 roundLabels={roundLabels}
                 stageOrder={stageOrder}
                 stageNames={stageNames}
+                stageKinds={stageKinds}
                 sitsOut={sc.sitsOut}
                 copy={scheduleCopy}
                 locale={orgLocale}

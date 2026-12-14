@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import { FORFEIT_REASONS } from "@seazn/engine/core";
 import { renderToStaticMarkup } from "react-dom/server";
+import { createElement } from "react";
 import { RunSheetRow, SCHEDULE_ERROR_FALLBACK_KEY, scheduleErrorKey } from "@/components/v2/desk/run-sheet-row";
 import { fixtureStatusLabel, outcomeText, VOID_STATUSES } from "@/components/v2/stages-panel";
 import { hasAssignedScorer } from "@/lib/fixture-row-action";
@@ -71,7 +72,7 @@ const textOf = (html: string) => html.replace(/<[^>]+>/g, "");
 
 function rowHtml(fixture: RunSheetFixture, canEdit = true, stageName?: string | null, awaitsSettle = false): string {
   return renderToStaticMarkup(
-    <RunSheetRow
+    <RunSheetRow stageKind="league"
       fixture={fixture}
       awaitsSettle={awaitsSettle}
       href="/f/1"
@@ -150,7 +151,7 @@ describe("a voided row says WHY it is struck through", () => {
     const html = rowHtml(fx({ status: "forfeited", outcome }));
     expectRowRendered(html);
     expect(html).toContain(fixtureStatusLabel(msg, "forfeited"));
-    expect(html).toContain(outcomeText(msg, outcome, ENTRANTS)!);
+    expect(html).toContain(outcomeText(msg, outcome, ENTRANTS, "league")!);
     // ...and it is still routed to "Result", i.e. the fix restores the missing
     // text without disturbing the ladder Task 2 pinned.
     expect(rowAction(html)).toBe("result");
@@ -192,7 +193,7 @@ describe("a voided row says WHY it is struck through", () => {
     const outcome = { kind: "win", winner: "e1" };
     const html = rowHtml(fx({ status: "decided", outcome }));
     expectRowRendered(html);
-    expect(html).toContain(outcomeText(msg, outcome, ENTRANTS)!);
+    expect(html).toContain(outcomeText(msg, outcome, ENTRANTS, "league")!);
     expect(html).not.toContain(fixtureStatusLabel(msg, "decided"));
   });
 
@@ -264,7 +265,7 @@ describe("a held fixture (needs_decision) reads Needs a decision and offers Sett
   // organiser's `canSettle` true - scoring and settling are not freeze-gated, and the fixture page already offers the settle.
   it("PB3 m7: a frozen competition (canEdit false, canSettle true) still offers Settle on the held row", () => {
     const html = renderToStaticMarkup(
-      <RunSheetRow fixture={HELD} href="/f/1" tz={TZ} orgTz={TZ} nowMs={NOW_MS} canEdit={false} canSettle entrantNames={ENTRANTS} />,
+      <RunSheetRow stageKind="league" fixture={HELD} href="/f/1" tz={TZ} orgTz={TZ} nowMs={NOW_MS} canEdit={false} canSettle entrantNames={ENTRANTS} />,
     );
     expectRowRendered(html);
     expect(html).toContain('data-testid="run-sheet-held-chip"');
@@ -274,23 +275,23 @@ describe("a held fixture (needs_decision) reads Needs a decision and offers Sett
 
   it("PB3 m7: ...and nothing else is loosened - the same frozen row's time stays a plain label, its unscheduled twin stays a view", () => {
     const timed = renderToStaticMarkup(
-      <RunSheetRow fixture={fx()} href="/f/1" tz={TZ} orgTz={TZ} nowMs={NOW_MS} canEdit={false} canSettle entrantNames={ENTRANTS} />,
+      <RunSheetRow stageKind="league" fixture={fx()} href="/f/1" tz={TZ} orgTz={TZ} nowMs={NOW_MS} canEdit={false} canSettle entrantNames={ENTRANTS} />,
     );
     expectRowRendered(timed);
     expect(timed, "the time cell is not an editor on a frozen competition").not.toContain('data-testid="run-sheet-edit-time"');
     const unscheduled = renderToStaticMarkup(
-      <RunSheetRow fixture={fx({ scheduled_at: null })} href="/f/1" tz={TZ} orgTz={TZ} nowMs={NOW_MS} canEdit={false} canSettle entrantNames={ENTRANTS} />,
+      <RunSheetRow stageKind="league" fixture={fx({ scheduled_at: null })} href="/f/1" tz={TZ} orgTz={TZ} nowMs={NOW_MS} canEdit={false} canSettle entrantNames={ENTRANTS} />,
     );
     expectRowRendered(unscheduled);
     expect(rowAction(unscheduled)).toBe("view");
     // The positive pair: the editable row gets both (the time cell IS an editor, and the unscheduled row offers the time).
     expect(
       renderToStaticMarkup(
-        <RunSheetRow fixture={fx()} href="/f/1" tz={TZ} orgTz={TZ} nowMs={NOW_MS} canEdit canSettle entrantNames={ENTRANTS} />,
+        <RunSheetRow stageKind="league" fixture={fx()} href="/f/1" tz={TZ} orgTz={TZ} nowMs={NOW_MS} canEdit canSettle entrantNames={ENTRANTS} />,
       ),
     ).toContain('data-testid="run-sheet-edit-time"');
     const editable = renderToStaticMarkup(
-      <RunSheetRow fixture={fx({ scheduled_at: null })} href="/f/1" tz={TZ} orgTz={TZ} nowMs={NOW_MS} canEdit canSettle entrantNames={ENTRANTS} />,
+      <RunSheetRow stageKind="league" fixture={fx({ scheduled_at: null })} href="/f/1" tz={TZ} orgTz={TZ} nowMs={NOW_MS} canEdit canSettle entrantNames={ENTRANTS} />,
     );
     expect(rowAction(editable)).toBe("set_time");
   });
@@ -374,8 +375,10 @@ describe("a held fixture (needs_decision) reads Needs a decision and offers Sett
   });
 });
 
-describe("an awarded bye names the sit-out AND the walkover", () => {
-  it("shows schedule.bye and schedule.outcome.wonWo for a one-sided award", () => {
+const byeOfRound = (name: string) => `${name} · ${msg("schedule.outcome.byeRound")}`;
+
+describe("#78: an awarded bye names the sit-out and why, never a result", () => {
+  it("reads its stage kind's sentence for a one-sided award", () => {
     const outcome = { kind: "award" as const, winner: "e1" };
     const html = rowHtml(
       fx({
@@ -386,10 +389,21 @@ describe("an awarded bye names the sit-out AND the walkover", () => {
         scheduled_at: null,
       }),
     );
-    expect(html).toContain(msg("schedule.bye", { name: "Alpha" }));
-    expect(html).toContain(outcomeText(msg, outcome, ENTRANTS)!);
+    expect(html).toContain(byeOfRound("Alpha"));
+    expect(html, "and never the word won (#78)").not.toContain(msg("schedule.outcome.wonWo", { name: "Alpha" }));
     expect(html).toContain('data-testid="run-sheet-bye"');
     expect(rowAction(html)).toBeNull();
+  });
+
+  it("a bracket's bye goes straight to the next round; a table stage's has no match this round", () => {
+    const f = fx({ status: "forfeited", outcome: { kind: "award", winner: "e1", reason: "bye" }, home_entrant_id: "e1", away_entrant_id: null, scheduled_at: null });
+    let checked = 0;
+    for (const [kind, sentence] of [["knockout", msg("schedule.outcome.byeAdvance")], ["double_elim", msg("schedule.outcome.byeAdvance")], ["league", msg("schedule.outcome.byeRound")], ["swiss", msg("schedule.outcome.byeRound")]] as const) {
+      const html = renderToStaticMarkup(createElement(RunSheetRow, { fixture: f, stageKind: kind, href: "/f", tz: "UTC", orgTz: "UTC", nowMs: 0, canEdit: true, entrantNames: ENTRANTS }));
+      expect(html, kind).toContain(`Alpha · ${sentence}`);
+      checked++;
+    }
+    expect(checked, "kinds checked").toBe(4);
   });
 });
 
@@ -402,7 +416,7 @@ describe("R116-3: ruling 116's walkover reads as a walkover naming her, never a 
   const NAMES = { ...ENTRANTS, e3: "Charlie" };
   const render = (f: RunSheetFixture) =>
     renderToStaticMarkup(
-      <RunSheetRow fixture={f} href="/f/1" tz={TZ} orgTz={TZ} nowMs={NOW_MS} canEdit entrantNames={NAMES} />,
+      <RunSheetRow stageKind="league" fixture={f} href="/f/1" tz={TZ} orgTz={TZ} nowMs={NOW_MS} canEdit entrantNames={NAMES} />,
     );
 
   it("either seat: her name, the walkover's result, the ordinary walkover's action — and no bye row", () => {
@@ -417,11 +431,11 @@ describe("R116-3: ruling 116's walkover reads as a walkover naming her, never a 
       // The oracle: the same walkover with her still seated.
       const ordinary = render(fx({ status: "forfeited", outcome, scheduled_at: null, home_entrant_id: dead === "home" ? "e3" : "e1", away_entrant_id: dead === "home" ? "e1" : "e3" }));
       expect(html, `${dead}: not the bye row`).not.toContain('data-testid="run-sheet-bye"');
-      expect(html, `${dead}: no "has a bye"`).not.toContain(msg("schedule.bye", { name: "Alpha" }));
+      expect(html, `${dead}: no bye sentence`).not.toContain(msg("schedule.outcome.byeRound"));
       expect(html, `${dead}: no bye label`).not.toContain(`>${msg("bracket.slot.bye")}<`);
       expect(html, `${dead}: names her`).toContain("Charlie");
       expect(html, `${dead}: and the winner`).toContain("Alpha");
-      expect(textOf(html), `${dead}: the walkover's result`).toContain(outcomeText(msg, outcome, NAMES)!);
+      expect(textOf(html), `${dead}: the walkover's result`).toContain(outcomeText(msg, outcome, NAMES, "league")!);
       expect(rowAction(html), `${dead}: the ordinary walkover's action`).toBe(rowAction(ordinary));
       // Design audit 4.1: and marks her as gone — the departed-entrant chip right after her name (ladder-panel's
       // pattern), the entrant status's own word; the ordinary walkover (her seated) has none.
@@ -448,7 +462,7 @@ describe("R116-3: ruling 116's walkover reads as a walkover naming her, never a 
       fx({ status: "forfeited", outcome: { kind: "award", winner: "e1", loser: null, reason: "bye" } as never, scheduled_at: null, away_entrant_id: null, away_slot_label: BYE_LABEL }),
     );
     expect(html).toContain('data-testid="run-sheet-bye"');
-    expect(html).toContain(msg("schedule.bye", { name: "Alpha" }));
+    expect(html).toContain(byeOfRound("Alpha"));
     expect(html).not.toContain("Charlie");
     expect(html, "no Withdrawn chip on a bye (audit 4.1)").not.toContain('data-testid="run-sheet-withdrawn"');
   });
@@ -465,7 +479,7 @@ describe("W4 B1a N1: a pre-award bye line is the bye row, naming the side that s
   const FEED = { key: "slot.winner_match", params: { round: 1, seq: 2 } };
   const render = (f: RunSheetFixture, feed?: { home?: typeof FEED; away?: typeof FEED }) =>
     renderToStaticMarkup(
-      <RunSheetRow
+      <RunSheetRow stageKind="league"
         fixture={f}
         href="/f/1"
         tz={TZ}
@@ -477,7 +491,7 @@ describe("W4 B1a N1: a pre-award bye line is the bye row, naming the side that s
       />,
     );
   const preAward = { status: "scheduled", outcome: null, scheduled_at: null, home_entrant_id: null, away_entrant_id: null } as const;
-  const byeOf = (name: string) => msg("schedule.bye", { name });
+  const byeOf = byeOfRound;
 
   it("either phantom side: a day-one line names the other side's stored label, offers nothing, and is never \"? / Bye has a bye\"", () => {
     let checked = 0;
@@ -653,7 +667,7 @@ describe("a disqualified entrant's cascade walkover: the run sheet says disquali
   const award = { kind: "award" as const, winner: "e1", loser: "e2", reason: "withdrew" as const };
   const render = (statuses?: Record<string, string>) =>
     renderToStaticMarkup(
-      <RunSheetRow
+      <RunSheetRow stageKind="league"
         fixture={fx({ status: "forfeited", outcome: award, scheduled_at: null })}
         href="/f/1"
         tz={TZ}
@@ -671,7 +685,7 @@ describe("a disqualified entrant's cascade walkover: the run sheet says disquali
     expect(full, "en ui.json words the organiser's disqualified walkover").toBeTruthy();
     const html = render({ e1: "registered", e2: "disqualified" });
     expectRowRendered(html);
-    expect(textOf(html), "the result line reads the walkover").toContain(outcomeText(msg, award, ENTRANTS)!);
+    expect(textOf(html), "the result line reads the walkover").toContain(outcomeText(msg, award, ENTRANTS, "league")!);
     expect(html, "the tag names the disqualification").toContain(named(full!));
     expect(html, "never the withdrawal's expansion").not.toContain(UI["forfeit.tagFull.withdrew"]!);
     expect(html.toLowerCase(), "nowhere a withdrawal").not.toMatch(/withdr/);

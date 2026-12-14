@@ -16,6 +16,7 @@ import { propsOf, renderIsland, textOf } from "@/components/__tests__/_hook-harn
 import { CompetitionSettings } from "../competition-settings";
 import { expandSettingsCard } from "./_settings-card-expand";
 import { BrandColorPicker } from "@/components/brand-color-picker";
+import { DateTimeField } from "../shared/datetime-field";
 import { VisibilitySegmented } from "@/components/ui/visibility-segmented";
 import { ShowcaseOptIn } from "../showcase-optin";
 import { CompetitionReach } from "../competition-reach";
@@ -48,6 +49,7 @@ type Over = Partial<{
   discoveryBranding: boolean;
   themeBranding: boolean;
   hasYouthDivisions: boolean;
+  endsOn: string;
 }>;
 
 const mount = (o: Over = {}) =>
@@ -60,7 +62,7 @@ const mount = (o: Over = {}) =>
         slug: "winter-open",
         description: "Three days by the harbour.",
         starts_on: "2026-11-14",
-        ends_on: "2026-11-16",
+        ends_on: o.endsOn ?? "2026-11-16",
         visibility: o.visibility ?? "public",
         status: o.status ?? "published",
         frozen: o.frozen ?? false,
@@ -276,6 +278,89 @@ describe("CompetitionSettings C8 — the New competition form's controls, wired 
     const tree = mount({ frozen: true }).tree();
     expect(propsOf(tree.find((el) => el.type === VisibilitySegmented)!).disabled).toBe(true);
     expect(propsOf(tree.find((el) => el.type === ShowcaseOptIn)!).disabled).toBe(true);
+  });
+});
+
+describe("CompetitionSettings — no date past five years (#35)", () => {
+  const dateInput = (island: Island, label: string) => {
+    const field = island.tree().find((el) => el.type === DateTimeField && propsOf(el).label === say(label))!;
+    return propsOf(field) as { value: string; max?: string; onChange: (v: string) => void };
+  };
+
+  it("a competition already past it saves a new name, its dates sent as they are", async () => {
+    const island = mount({ endsOn: "2099-06-30" });
+    typeName(island, "Harbour Vale Winter Open II");
+    await submit(island);
+    expect(api).toHaveBeenCalledTimes(1);
+    expect(sent().ends_on).toBe("2099-06-30");
+  });
+
+  // A half-typed or impossible date reads as "", which a save would send as "no start date": only the browser can tell, so
+  // its own check stays on, and a date stored past the limit gets no ceiling for it to block the form with.
+  it("leaves the browser's date check on, with no ceiling on a date already past the limit", () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date("2026-12-14T10:00:00Z"));
+    const island = mount({ endsOn: "2099-06-30" });
+    const form = island.tree().find((el) => el.type === "form")!;
+    expect(propsOf(form).noValidate).toBeFalsy();
+    expect(dateInput(island, "compset.ends").max).toBeUndefined();
+    expect(dateInput(island, "compset.starts").max).toBe("2031-12-14");
+    vi.useRealTimers();
+  });
+
+  it("a changed date past it is refused with the last day allowed, and nothing is sent", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date("2026-12-14T10:00:00Z"));
+    const island = mount();
+    expect([dateInput(island, "compset.starts").max, dateInput(island, "compset.ends").max]).toEqual(["2031-12-14", "2031-12-14"]);
+    // A five-digit year also has no calendar day, which the preview line must survive.
+    dateInput(island, "compset.ends").onChange("20260-11-16");
+    await submit(island);
+    vi.useRealTimers();
+    expect(api).not.toHaveBeenCalled();
+    expect(textOf(island.tree())).toContain("Pick a date no later than 14 Dec 2031.");
+  });
+
+  // Browser validation of #1404 (M5): the date inputs carry `max`, so pressing Save with a date past it was stopped by the
+  // browser's own bubble, in the browser's language, before the form's sentence could show. The sentence now shows as the
+  // date is typed and Save is off, as the create form does.
+  const sentence = (island: Island) => island.tree().find((el) => propsOf(el)["data-testid"] === "compset-date-too-far");
+  const saveButton = (island: Island) =>
+    island.tree().find((el) => el.type === "button" && propsOf(el).type === "submit" && textOf(el) === say("compset.save"))!;
+
+  it("a date typed past it: the translated sentence shows at once and Save is off, on either tab; the limit itself saves", () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date("2026-12-14T10:00:00Z"));
+    const island = mount();
+    expect(sentence(island), "premise: nothing is said for the stored dates").toBeUndefined();
+    expect(propsOf(saveButton(island)).disabled, "premise: Save is on").toBe(false);
+
+    dateInput(island, "compset.ends").onChange("2031-12-15");
+    expect(textOf(sentence(island)!)).toBe("Pick a date no later than 14 Dec 2031.");
+    expect(propsOf(saveButton(island)).disabled).toBe(true);
+    expect(String(propsOf(saveButton(island))["aria-describedby"]).split(" "), "Save says why it is off").toContain(
+      propsOf(sentence(island)!).id,
+    );
+
+    (propsOf(tabNamed(island.tree(), "compset.tab.branding")!).onClick as () => void)();
+    expect(textOf(sentence(island)!), "the other tab saves the same form").toBe("Pick a date no later than 14 Dec 2031.");
+    expect(propsOf(saveButton(island)).disabled).toBe(true);
+    (propsOf(tabNamed(island.tree(), "compset.tab.general")!).onClick as () => void)();
+
+    dateInput(island, "compset.ends").onChange("2031-12-14");
+    expect(sentence(island)).toBeUndefined();
+    expect(propsOf(saveButton(island)).disabled).toBe(false);
+    vi.useRealTimers();
+  });
+
+  it("a stored date already past it says nothing and leaves Save on", () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date("2026-12-14T10:00:00Z"));
+    const island = mount({ endsOn: "2099-06-30" });
+    typeName(island, "Harbour Vale Winter Open II");
+    expect(sentence(island)).toBeUndefined();
+    expect(propsOf(saveButton(island)).disabled).toBe(false);
+    vi.useRealTimers();
   });
 });
 

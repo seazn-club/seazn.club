@@ -80,6 +80,7 @@ vi.mock("@/server/usecases/divisions", () => ({
     logo_storage_path: null,
     competition_id: "comp-1",
     camera_policy: null,
+    created_at: "2026-12-14T09:30:15.000Z",
   })),
   listVariantOptions: vi.fn(async () => []),
 }));
@@ -141,7 +142,7 @@ vi.mock("@/server/usecases/match-day", () => ({
   findCourtForDivision: vi.fn(async () => null),
 }));
 
-import DivisionPage from "../page";
+import DivisionPage from "./_division-page";
 import { StagesPanel } from "@/components/v2/stages-panel";
 import { DivisionSettings } from "@/components/v2/division-settings";
 import { EntrantsPanel } from "@/components/v2/entrants-panel";
@@ -360,6 +361,12 @@ describe("the Format button's offer is the builder's, over THIS division's entra
     }
     expect(pairRotationGate("league", format!.entrantKinds), "the positive pair: the rest is playable").toBeNull();
     expect(format!.offer, "the positive pair: the rest of the offer stands").toContain("league");
+  });
+
+  it("P1 g2 #172: the dialog is told a team sport is one (football), and an individual sport is not (badminton)", async () => {
+    expect((await withEngineModel("badminton", () => formatProp()))!.teamSport).toBe(false);
+    division.sport_key = "football";
+    expect((await withEngineModel("football", () => formatProp()))!.teamSport).toBe(true);
   });
 
   it("chess: individual-only whatever the stored override says, and no pair-rotation format", async () => {

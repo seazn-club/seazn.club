@@ -34,6 +34,8 @@ import {
 } from "@/lib/public-dashboard-upgrade";
 import { doubleElimFormatReason } from "@/lib/feature-copy";
 import { DateTimeField } from "@/components/v2/shared/datetime-field";
+import { DATE_TOO_FAR, dateTooFar, maxCompetitionDate, maxDateLabel } from "@/lib/competition-date-limit";
+import { endsOnAfterStartChange } from "@/lib/new-competition-form";
 import { routes } from "@/lib/routes";
 import { useLocaleOrDefault, useT } from "@/components/i18n/dict-provider";
 import { ordinalText, type OrdinalKeys } from "@/lib/bestnth-basis-note";
@@ -347,6 +349,15 @@ function TemplateChoiceFields({
   );
 }
 
+/** The sports a template is played in, for its card and sheet: each named once. A division with no sport of its own
+ *  (the sheet asks for it) reads "Any sport". */
+export function templateSportLine(template: CompetitionTemplate, msg: Msg): string {
+  const names = template.divisions.map((division) =>
+    isAnyDivision(division) ? msg("templates.gallery.anySport") : sportLabel(division.sportKey, msg),
+  );
+  return [...new Set(names)].join(", ");
+}
+
 export function TemplateCard({
   template,
   msg,
@@ -379,6 +390,10 @@ export function TemplateCard({
       className="card flex flex-col items-start gap-2 p-5 text-left transition hover:border-purple-300 hover:shadow-md"
     >
       <span className="text-base font-semibold text-purple-900">{msg(template.i18n.nameKey)}</span>
+      {/* `normal-case`: the house chip capitalises every word, which would title-case "Tous les sports". */}
+      <span data-testid="template-card-sport" className="chip normal-case">
+        {templateSportLine(template, msg)}
+      </span>
       <span className="text-sm text-slate-500">{msg(template.i18n.descriptionKey)}</span>
       <span className="mt-1 text-xs font-medium text-purple-600">
         {/* A template that names no field of its own (X-BD-3) has no entrant total to state: the sheet asks for it. */}
@@ -447,6 +462,16 @@ export function TemplateDetailSheet({
   const progressionLines = templateProgressionLines(msg, shown, locale);
   const over = templateOverLimit(shown.divisions.filter((division) => !isAnyDivision(division)), entrantCap);
   const limitNextStep = useLimitStep(viewerPlan);
+  // The last day either date may be. A date past it keeps the button off and says why, as the blank form does.
+  const maxDate = maxCompetitionDate(new Date());
+  const dateTooFarText = (max: string) => msg("comp.validation.dateTooFar", { date: maxDateLabel(locale, max) });
+  const tooFar = dateTooFar({ starts_on: startsOn, ends_on: endsOn }, maxDate) !== null;
+
+  /** Ends follows Starts, as in the blank form (see `endsOnAfterStartChange`). */
+  function pickStart(next: string) {
+    setEndsOn(endsOnAfterStartChange({ prevStart: startsOn, nextStart: next, endsOn }));
+    setStartsOn(next);
+  }
 
   async function submit(e: React.FormEvent) {
     e.preventDefault();
@@ -459,6 +484,7 @@ export function TemplateDetailSheet({
       setError(msg("comp.wizard.endsOn.required"));
       return;
     }
+    if (tooFar) return; // Said beside the dates; the button is off, and an Enter in a field stops here.
     if (startsOn && endsOn < startsOn) {
       setError(msg("comp.validation.endsBeforeStarts"));
       return;
@@ -495,8 +521,11 @@ export function TemplateDetailSheet({
       const nextPaywall = paywallFromError(err, template);
       if (nextPaywall) {
         setPaywall(nextPaywall);
+      } else if (err instanceof ApiV1Error && err.code === DATE_TOO_FAR) {
+        setError(dateTooFarText(String(err.extra.max)));
       } else {
-        setError(err instanceof Error ? err.message : msg("comp.wizard.failed"));
+        // Never the server's own words, which are English. A version retired by a deploy is mended by a reload.
+        setError(msg(err instanceof ApiV1Error && err.code === "TEMPLATE_VERSION_RETIRED" ? "templates.detail.retired" : "templates.detail.failed"));
       }
     } finally {
       setBusy(false);
@@ -576,7 +605,7 @@ export function TemplateDetailSheet({
           <button
             type="submit"
             form="template-detail-form"
-            disabled={busy || !name.trim() || (anyDivision !== undefined && choice === null)}
+            disabled={busy || !name.trim() || tooFar || (anyDivision !== undefined && choice === null)}
             data-testid="template-detail-submit"
             className="btn btn-primary min-h-11"
           >
@@ -609,18 +638,25 @@ export function TemplateDetailSheet({
           <DateTimeField
             kind="date"
             label={msg("comp.wizard.startsOn")}
+            max={maxDate}
             value={startsOn}
-            onChange={setStartsOn}
+            onChange={pickStart}
           />
           <DateTimeField
             kind="date"
             label={`${msg("comp.wizard.endsOn")} *`}
             required
             min={startsOn || undefined}
+            max={maxDate}
             value={endsOn}
             onChange={setEndsOn}
           />
         </div>
+        {tooFar && (
+          <p role="alert" data-testid="template-date-too-far" className="rounded-md bg-red-50 px-3 py-2 text-sm text-red-600">
+            {dateTooFarText(maxDate)}
+          </p>
+        )}
 
         {anyDivision && choice && (
           <TemplateChoiceFields msg={msg} division={anyDivision} template={template} sports={sports} choice={choice} onChange={setChoice} />
@@ -632,6 +668,12 @@ export function TemplateDetailSheet({
             {msg("templates.detail.noSports")}
           </p>
         )}
+
+        <div>
+          <span data-testid="template-detail-sport" className="chip normal-case">
+            {templateSportLine(template, msg)}
+          </span>
+        </div>
 
         <p>{msg(template.i18n.descriptionKey)}</p>
 

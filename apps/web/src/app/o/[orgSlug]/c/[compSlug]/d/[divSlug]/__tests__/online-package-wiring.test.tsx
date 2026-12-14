@@ -55,6 +55,7 @@ vi.mock("@/lib/i18n", () => ({
 vi.mock("@/server/usecases/divisions", () => ({
   getDivision: vi.fn(async () => ({
     id: "div-1",
+    created_at: "2026-12-14T09:30:15.000Z",
     name: "Division One",
     status: "active",
     sport_key: division.sport_key,
@@ -78,6 +79,7 @@ vi.mock("@/server/usecases/fixtures", () => ({
 vi.mock("@/server/usecases/entrants", () => ({
   listEntrants: vi.fn(async () => []),
   listLichessLinkGaps: unlinked.read,
+  DEPARTED_STATUSES: new Set(["withdrawn", "disqualified"]),
 }));
 vi.mock("@/server/usecases/schedule", () => ({
   getScheduleSettings: vi.fn(async () => ({ config: { courts: [] }, tz: schedule.tz })),
@@ -131,7 +133,7 @@ const pkg = vi.hoisted(() => ({ view: vi.fn() }));
 vi.mock("@/server/usecases/online-package", () => ({ onlinePackageView: pkg.view }));
 vi.mock("@/server/usecases/stream-credits-checkout", () => ({ reconcileStreamCreditsCheckout: vi.fn(async () => true) }));
 
-import DivisionPage from "../page";
+import DivisionPage from "./_division-page";
 import { StagesPanel } from "@/components/v2/stages-panel";
 import { EntrantsPanel } from "@/components/v2/entrants-panel";
 import { forgetOnlineChessFlagCache } from "@/server/usecases/external-play/online-chess-flag";
@@ -275,6 +277,19 @@ describe("division page: the Online Chess package facts reach the Division rules
     const strip = stripOf(await renderPage("fixtures"));
     expect(strip.onlinePackage).toBeUndefined();
     expect(spy).toHaveBeenCalledWith(expect.objectContaining({ err, divisionId: "div-1" }), expect.stringContaining("online chess package"));
+  });
+
+  it("#341: the strip offers table rules for a league and none for an americano (it pays no result points)", async () => {
+    offered();
+    const { listStages } = await import("@/server/usecases/stages");
+    const stage = (id: string, kind: string, seq: number) => ({ id, kind, seq, name: kind, config: {}, progression: null, status: "pending" });
+    vi.mocked(listStages).mockResolvedValue([stage("s1", "americano", 1), stage("s2", "league", 2)] as never);
+    try {
+      const strip = stripOf(await renderPage("fixtures")) as unknown as { tableKinds: string[] };
+      expect(strip.tableKinds).toEqual(["league"]);
+    } finally {
+      vi.mocked(listStages).mockResolvedValue([]);
+    }
   });
 });
 

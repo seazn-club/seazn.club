@@ -49,6 +49,12 @@ export function stageTakesPoints(kind: string): boolean {
   return (DRAW_KINDS as ReadonlySet<string>).has(kind);
 }
 
+/** P1 G3 #341 (owner 14 Dec): does the stage's table pay RESULT points (win, draw, loss)? An americano takes points but ranks by each
+ *  player's own, so it offers no points rule and no tie-break order. Draw handling keeps reading `stageTakesPoints`. */
+export function stagePaysResultPoints(kind: string): boolean {
+  return stageTakesPoints(kind) && kind !== "americano";
+}
+
 /** A stage as the section reads it: its kind and its own config (its `rules` move the outcomes it reaches). */
 export interface StageShape {
   readonly kind: string;

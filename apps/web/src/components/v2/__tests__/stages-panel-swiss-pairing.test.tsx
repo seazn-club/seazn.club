@@ -95,11 +95,11 @@ const props = {
 const TOGGLE = 'data-testid="stage-pairing-toggle"';
 
 describe("StagesPanel — hands the Pair next split button its menu", () => {
-  it("a Swiss stage with round 1 waiting gets the toggle, beside Pair next", () => {
+  it("a Swiss stage with round 1 waiting gets the toggle, beside Draw round 1", () => {
     const html = renderToStaticMarkup(
       <StagesPanel {...props} stages={[swissStage()]} fixtures={fixtures()} />,
     );
-    expect(html).toContain(">Pair next round</button>");
+    expect(html).toContain(">Draw round 1</button>");
     expect(html).toContain(TOGGLE);
     expect(html).toContain('aria-controls="pairing-menu-s1"');
   });
@@ -132,9 +132,17 @@ describe("StagesPanel — hands the Pair next split button its menu", () => {
     expect(waiting).toContain(TOGGLE);
   });
 
-  it("no shells yet (first Generate) ⇒ no toggle — the server refuses a pick there", () => {
+  // P1 G3 (#75): the press creates the matches AND pairs round 1, so the pairing order is offered before they exist.
+  it("no matches yet ⇒ Draw round 1, with the toggle", () => {
     const html = renderToStaticMarkup(<StagesPanel {...props} stages={[swissStage({ rounds: 2 }, "pending")]} fixtures={[]} />);
-    expect(html).toContain(">Generate fixtures</button>");
+    expect(html).toContain(">Draw round 1</button>");
+    expect(html).toContain(TOGGLE);
+  });
+
+  it("no matches and no qualifiers yet (a fed stage) ⇒ Draw round 1, and no toggle", () => {
+    const fed = { ...swissStage({ rounds: 2 }, "pending"), progression: { sources: [{ stage: "previous", take: [] }] } };
+    const html = renderToStaticMarkup(<StagesPanel {...props} stages={[fed as never]} fixtures={[]} />);
+    expect(html).toContain(">Draw round 1</button>");
     expect(html).not.toContain(TOGGLE);
   });
 
@@ -236,7 +244,7 @@ describe("StagesPanel — rounds >= 2 explain how to change a pairing (X-SW-30)"
     return renderToStaticMarkup(dict ? <DictProvider {...dict}>{panel}</DictProvider> : panel);
   };
   const HINT = 'data-testid="stage-pairing-change-hint"';
-  const COPY = "Round pairings follow the Swiss rules. After correcting a result or the entrants, Unpair, then Pair next.";
+  const COPY = "Round pairings follow the Swiss rules. After correcting a result or the entrants, use Unpair last round, then pair that round again.";
   /** Round 1 seated and PLAYED: a decided row, which `swissRoundHasPlayedResult` reads as a result. */
   const playedRound1 = () => fixtures([1]).map((f) => (f.round_no === 1 ? { ...f, status: "decided" } : f));
 
@@ -369,6 +377,45 @@ describe("StagesPanel — rounds >= 2 explain how to change a pairing (X-SW-30)"
   });
 });
 
+// The drift card's Swiss note ("Waiting for the next round") names the button the rail shows for seating the waiting entrant.
+describe("StagesPanel — the Swiss waiting note names the rail's own button", () => {
+  const drift = { s1: { ghosts: [], unplaced: [{ id: "e9", display_name: "New Nadia" }] } };
+  const NOTE = /data-testid="roster-drift-swiss-note"[^>]*>([^<]*)<\/p>/;
+  const render = (rows: ReturnType<typeof fixtures>, over: Record<string, unknown> = {}, dict?: typeof es) => {
+    const panel = <StagesPanel {...props} stages={[swissStage()]} fixtures={rows} rosterDrift={drift} {...over} />;
+    return renderToStaticMarkup(dict ? <DictProvider dict={dict} locale="es">{panel}</DictProvider> : panel);
+  };
+  const played = () => fixtures([1]).map((f) => (f.round_no === 1 ? { ...f, status: "decided" } : f));
+  const lateStamp = { entrantSwissFirstRounds: { e9: { swiss_first_round: 2, swiss_first_round_stage_id: "s1" } } };
+  const DRAW = "Swiss pairs one round at a time. Use Draw round 1 to seat them.";
+  const REDO = "Swiss pairs one round at a time. To put them in round 1, use Unpair last round, then Draw round 1.";
+  const NEXT = "Swiss pairs one round at a time. Use Pair next round to seat them.";
+
+  it("round 1 unpaired, paired and unplayed, played, and a late entrant stamped for round 2", () => {
+    const ROWS = [
+      { name: "round 1 waiting", html: render(fixtures()), note: DRAW, button: ">Draw round 1</button>" },
+      { name: "round 1 paired, unplayed", html: render(fixtures([1])), note: REDO, button: ">Unpair last round</button>" },
+      { name: "round 1 played", html: render(played()), note: NEXT, button: ">Pair next round</button>" },
+      { name: "first round 2", html: render(fixtures([1]), lateStamp), note: NEXT, button: ">Pair next round</button>" },
+    ];
+    let checked = 0;
+    for (const r of ROWS) {
+      expect(NOTE.exec(r.html)?.[1], r.name).toBe(r.note);
+      expect(r.html, `${r.name}: the button the note names is on the card`).toContain(r.button);
+      checked++;
+    }
+    expect(checked, "anti-vacuity: rows").toBe(4);
+  });
+
+  it("in Spanish it names the Spanish buttons", () => {
+    const redo = NOTE.exec(render(fixtures([1]), {}, es))?.[1] ?? "";
+    expect(redo).toContain(es["schedule.unpair"]);
+    expect(redo).toContain(es["schedule.drawRound1"]);
+    expect(redo).not.toContain("{");
+    expect(NOTE.exec(render(played(), {}, es))?.[1]).toContain(es["schedule.pairNext"]);
+  });
+});
+
 // W3 RB3-15 A (X-SW-21, ruling 252): the panel's half of "no Add match on a Swiss stage". The rail refuses on the kind
 // whatever it is handed (stage-rail.test.tsx); this pins that the PANEL no longer calls Swiss an ad-hoc kind either,
 // so the two guards are each killable on their own.
@@ -463,8 +510,8 @@ describe("StagesPanel — the Swiss 'paired by the system' sentence is on the le
 describe("StagesPanel — tells the rail whether a press landed (review M2)", () => {
   type OnAct = (stageId: string, action: "generate", opts?: { pairing?: "fold" | "rank_adjacent" }) => Promise<boolean>;
 
-  function railOnAct(): OnAct {
-    const island = renderIsland(StagesPanel, { ...props, stages: [swissStage()], fixtures: fixtures() });
+  function railOnAct(stage: Record<string, unknown> = swissStage()): OnAct {
+    const island = renderIsland(StagesPanel, { ...props, stages: [stage as never], fixtures: fixtures() });
     const rails = island.tree().filter((el) => el.type === StageRail);
     expect(rails).toHaveLength(1);
     return propsOf(rails[0]!).onAct as OnAct;
@@ -485,7 +532,16 @@ describe("StagesPanel — tells the rail whether a press landed (review M2)", ()
   it("resolves true when generate lands — and sent the pick it was given", async () => {
     generateAnswers(() => Promise.resolve({ created: 4, existing: 4 }));
     await expect(railOnAct()("s1", "generate", { pairing: "rank_adjacent" })).resolves.toBe(true);
-    expect(generateBodies()).toEqual([{ pairing: "rank_adjacent" }]);
+    expect(generateBodies()).toEqual([{ pairing: "rank_adjacent", pairRoundOne: true }]);
+  });
+
+  // P1 G3 (#75): the desk's press on a Swiss always asks for round 1 too (the server ignores it once matches exist);
+  // every other kind keeps the empty body.
+  it("an ordinary press asks a Swiss to pair round 1, and asks no other kind", async () => {
+    generateAnswers(() => Promise.resolve({ created: 4, existing: 4 }));
+    await railOnAct()("s1", "generate");
+    await railOnAct({ ...swissStage(), kind: "league" })("s1", "generate");
+    expect(generateBodies()).toEqual([{ pairRoundOne: true }, {}]);
   });
 
   it.each([
@@ -496,7 +552,7 @@ describe("StagesPanel — tells the rail whether a press landed (review M2)", ()
   ])("resolves false when generate does not land: %s", async (_label, failure) => {
     generateAnswers(() => Promise.reject(failure()));
     await expect(railOnAct()("s1", "generate", { pairing: "rank_adjacent" })).resolves.toBe(false);
-    expect(generateBodies()).toEqual([{ pairing: "rank_adjacent" }]);
+    expect(generateBodies()).toEqual([{ pairing: "rank_adjacent", pairRoundOne: true }]);
   });
 });
 
@@ -862,14 +918,15 @@ describe("X-SW-10 the desk warns, in the amber channel, when the next round may 
     await flush();
     return { island, landed, sheetOpen: () => propsOf(railOf()).open as boolean };
   }
-  const PAIRED = { created: 4, existing: 16 };
+  // What the server answers after a Pair of round 1: four boards, with names.
+  const PAIRED = { created: 4, existing: 16, fixtures: fixtures([1]).filter((f) => f.round_no === 1) };
 
   it("empty case first: an ordinary Pair answer (no verdict) renders no next-round line, and the success notice is there", async () => {
     const { island, landed } = await press(PAIRED);
     expect(landed, "the press landed").toBe(true);
     const tree = island.tree();
     // the positive pair: the page is rendering its notice, so the absence below is the verdict's, not a dead tree
-    expect(textOf(tree), "the success notice is on the desk").toContain("Generated 4 fixture(s)");
+    expect(textOf(tree), "the success notice is on the desk").toContain("Round 1 is ready: 4 matches.");
     expect(byTestId(tree, TESTID), "no verdict, no caution").toHaveLength(0);
   });
 
@@ -886,7 +943,7 @@ describe("X-SW-10 the desk warns, in the amber channel, when the next round may 
     expect(said, "names the NEXT round (paired 3, warns about 4)").toContain("Round 4 may not be possible");
     expect(said, "and the way out, after the round just paired").toContain("You can finish after round 3.");
     expect(said, "no template placeholder is left").not.toMatch(/[{}]/);
-    expect(textOf(tree), "the success notice is still said").toContain("Generated 4 fixture(s)");
+    expect(textOf(tree), "the success notice is still said").toContain("Round 1 is ready: 4 matches.");
     expect(byTestId(tree, "schedule-error"), "the red line stays empty").toHaveLength(0);
     expect(byTestId(tree, "schedule-pairing-refusal"), "and it is not the refusal notice").toHaveLength(0);
     // differential: the numbers follow the server's paired round, not a constant
@@ -929,7 +986,7 @@ describe("X-SW-10 the desk warns, in the amber channel, when the next round may 
       { ...PAIRED, swiss_next_round: "pairable", swiss_paired_round: 3 },
     ]) {
       const { island } = await press(answer);
-      expect(textOf(island.tree()), "the success notice is on the desk").toContain("Generated 4 fixture(s)");
+      expect(textOf(island.tree()), "the success notice is on the desk").toContain("Round 1 is ready: 4 matches.");
       expect(byTestId(island.tree(), TESTID), JSON.stringify(answer)).toHaveLength(0);
       checked++;
     }

@@ -3,8 +3,9 @@
 // — refuses by name, with guidance (record a walkover on the player's board).
 //
 // Three parts:
-//  1. The refusal, driven through the REAL consumers: the create/replace/patch route handlers parse the real schemas
-//     (`CreateStages`, `PatchSwissStage`) and answer through the real `v1()` envelope. The usecases and the auth door are
+//  1. The refusal, driven through the REAL consumers: the create/replace/patch route handlers (and the create-division
+//     handler, whose body carries the stages) parse the real schemas
+//     (`CreateStages`, `CreateDivision`, `PatchSwissStage`) and answer through the real `v1()` envelope. The usecases and the auth door are
 //     mocked (this file has no DB); what it proves is the wire — status, the NAMED code, the guidance sentence, the
 //     field — and that nothing reaches a usecase. A fixture on both ends would prove the fixture.
 //  2. The deferral: the published request surface (`openapi/v1.json`) DECLARES no per-entrant bye request property anywhere
@@ -26,6 +27,7 @@ import { STAGE_DECIDER_MOVED } from "@/server/api-v1/schemas";
 import { buildOpenApiDocument } from "@/server/api-v1/openapi";
 import type { createStages as CreateFn, replaceStages as ReplaceFn } from "@/server/usecases/stages";
 import type { patchSwissStage as PatchFn } from "@/server/usecases/swiss-rounds-admin";
+import type { createDivision as CreateDivisionFn } from "@/server/usecases/divisions";
 
 const AUTH: AuthCtx = { orgId: "org1", via: "session", userId: "user1", role: "owner", keyId: null };
 
@@ -33,6 +35,7 @@ const createMock = vi.hoisted(() => vi.fn<typeof CreateFn>());
 const replaceMock = vi.hoisted(() => vi.fn<typeof ReplaceFn>());
 const patchMock = vi.hoisted(() => vi.fn<typeof PatchFn>());
 const rulesMock = vi.hoisted(() => vi.fn());
+const createDivisionMock = vi.hoisted(() => vi.fn<typeof CreateDivisionFn>());
 const authMock = vi.hoisted(() => vi.fn(async () => AUTH));
 vi.mock("@/server/usecases/stages", () => ({
   createStages: createMock,
@@ -42,12 +45,14 @@ vi.mock("@/server/usecases/stages", () => ({
   getStageWithTableRules: vi.fn(),
 }));
 vi.mock("@/server/usecases/swiss-rounds-admin", () => ({ patchSwissStage: patchMock }));
+vi.mock("@/server/usecases/divisions", () => ({ createDivision: createDivisionMock, listDivisions: vi.fn() }));
 vi.mock("@/server/usecases/stage-rules", () => ({ putStageRules: rulesMock }));
 vi.mock("@/server/api-v1/auth", () => ({ requireResourceAuth: authMock }));
 
 import { POST as CREATE, PUT as REPLACE } from "@/app/api/v1/divisions/[id]/stages/route";
 import { PATCH } from "@/app/api/v1/stages/[id]/route";
 import { PUT as PUT_RULES } from "@/app/api/v1/stages/[id]/rules/route";
+import { POST as CREATE_DIVISION } from "@/app/api/v1/competitions/[id]/divisions/route";
 
 /** The brief's sentence (task-18-brief.md), typed here: the table row is the code under test, never the oracle. */
 const GUIDANCE =
@@ -69,6 +74,14 @@ interface ErrorEnvelope {
 }
 
 const swissStage = (config: Record<string, unknown>) => ({ seq: 1, kind: "swiss", name: "Swiss", config });
+const compCtx = { params: Promise.resolve({ id: "33333333-3333-4333-8333-333333333333" }) };
+const divisionReq = (stage: unknown) =>
+  json("http://localhost/api/v1/competitions/33333333-3333-4333-8333-333333333333/divisions", "POST", {
+    name: "Open",
+    sport_key: "generic",
+    variant_key: "score",
+    stages: [stage],
+  });
 
 /** What a client might send as a bye request: a list of per-entrant requests, a flag, a map, a bare number, null. */
 const REQUESTS: [string, unknown][] = [
@@ -84,6 +97,8 @@ beforeEach(() => {
   replaceMock.mockReset();
   patchMock.mockReset();
   rulesMock.mockReset();
+  createDivisionMock.mockReset();
+  createDivisionMock.mockResolvedValue({ id: "d1" } as never);
   authMock.mockReset();
   authMock.mockResolvedValue(AUTH);
   createMock.mockResolvedValue([{ id: "s1" }] as never);
@@ -101,6 +116,7 @@ describe("X-SW-18 requested half/zero byes are refused by name, with guidance", 
       { label: "PUT a list of stages", field: "[0].config.requestedByes", send: (v) => REPLACE(stagesReq("PUT", [swissStage({ requestedByes: v })]), divCtx) },
       { label: "PATCH the key alone", field: "requestedByes", send: (v) => PATCH(patchReq({ requestedByes: v }), stageCtx) },
       { label: "PATCH beside a real edit", field: "requestedByes", send: (v) => PATCH(patchReq({ rounds: 3, requestedByes: v }), stageCtx) },
+      { label: "POST a division with its stages", field: "stages[0].config.requestedByes", send: (v) => CREATE_DIVISION(divisionReq(swissStage({ requestedByes: v })), compCtx) },
     ];
     let checked = 0;
     for (const door of doors) {
@@ -122,8 +138,9 @@ describe("X-SW-18 requested half/zero byes are refused by name, with guidance", 
     expect(createMock).not.toHaveBeenCalled();
     expect(replaceMock).not.toHaveBeenCalled();
     expect(patchMock).not.toHaveBeenCalled();
-    // Anti-vacuity: 6 doors x 5 request shapes.
-    expect(checked).toBe(30);
+    expect(createDivisionMock).not.toHaveBeenCalled();
+    // Anti-vacuity: 7 doors x 5 request shapes.
+    expect(checked).toBe(35);
     expect(checked).toBe(doors.length * REQUESTS.length);
   });
 
@@ -163,6 +180,9 @@ describe("X-SW-18 requested half/zero byes are refused by name, with guidance", 
     expect(replaced.status).toBe(200);
     const patched = await PATCH(patchReq({ rounds: 3 }), stageCtx);
     expect(patched.status).toBe(200);
+    const division = await CREATE_DIVISION(divisionReq(swissStage({ rounds: 3 })), compCtx);
+    expect(division.status).toBe(201);
+    expect(createDivisionMock).toHaveBeenCalledTimes(1);
     expect(createMock).toHaveBeenCalledTimes(1);
     expect(replaceMock).toHaveBeenCalledTimes(1);
     expect(patchMock).toHaveBeenCalledTimes(1);
@@ -251,7 +271,7 @@ describe("the stage-decider reader still works beside the requested-bye reader, 
 //  - It matches DECLARED property names only. The entrant doors (POST /divisions/{id}/entrants, PATCH /entrants/{id}) are
 //    non-strict objects: a body naming an undeclared key such as `requestedByes` is ACCEPTED (201 / 200) and the key is
 //    silently dropped. "No operation declares it" is not "every operation refuses it": the named refusal covers the
-//    stage-config doors (create, replace, PATCH /stages/{id}) only.
+//    stage-config doors (create, replace, PATCH /stages/{id}, and a division created with its stages) only.
 //  - PUT /stages/{id}/rules (a strict object spreading only the decider refusals) answers a body naming `requestedByes`
 //    the generic unknown-key 400 "Invalid input", not SWISS_REQUESTED_BYES_DEFERRED.
 // ---------------------------------------------------------------------------------------------------------------------
@@ -369,17 +389,19 @@ describe("X-SW-18 the deferral: no API operation declares a per-entrant bye requ
     // Every property that matches /bye/i is on the allow-list, and requestedByes only as the never-schema.
     expect(offenders(sweep.matches).map(print), "a per-entrant bye request (or a widened refusal slot) in a request schema").toEqual([]);
     // The sweep is not blind: the allowed names it exists to tell apart from a request ARE reached. `byes` on the two
-    // stage doors (single + list arm, POST + PUT) and the refusal slot on both create doors and the PATCH.
+    // stage doors (single + list arm, POST + PUT) and on a division created with its stages (`stages[]`, one arm); the
+    // refusal slot on all of those create doors and the PATCH.
     const found = (name: string) => sweep.matches.filter((m) => m.name === name).map((m) => m.op);
     expect(found("byes").sort(), "byes (the knockout draw's seeded byes)").toEqual(
-      ["POST /api/v1/divisions/{id}/stages", "POST /api/v1/divisions/{id}/stages", "PUT /api/v1/divisions/{id}/stages", "PUT /api/v1/divisions/{id}/stages"].sort(),
+      ["POST /api/v1/competitions/{id}/divisions", "POST /api/v1/divisions/{id}/stages", "POST /api/v1/divisions/{id}/stages", "PUT /api/v1/divisions/{id}/stages", "PUT /api/v1/divisions/{id}/stages"].sort(),
     );
-    expect(found("round_byes").sort(), "round_byes (the round-robin draw's own record) on the two stage doors").toEqual(
-      ["POST /api/v1/divisions/{id}/stages", "POST /api/v1/divisions/{id}/stages", "PUT /api/v1/divisions/{id}/stages", "PUT /api/v1/divisions/{id}/stages"].sort(),
+    expect(found("round_byes").sort(), "round_byes (the round-robin draw's own record) on the stage and create-division doors").toEqual(
+      ["POST /api/v1/competitions/{id}/divisions", "POST /api/v1/divisions/{id}/stages", "POST /api/v1/divisions/{id}/stages", "PUT /api/v1/divisions/{id}/stages", "PUT /api/v1/divisions/{id}/stages"].sort(),
     );
     expect(found("requestedByes").sort(), "requestedByes (T18's refusal slot) on create, replace and PATCH").toEqual(
       [
         "PATCH /api/v1/stages/{id}",
+        "POST /api/v1/competitions/{id}/divisions",
         "POST /api/v1/divisions/{id}/stages",
         "POST /api/v1/divisions/{id}/stages",
         "PUT /api/v1/divisions/{id}/stages",
@@ -389,6 +411,7 @@ describe("X-SW-18 the deferral: no API operation declares a per-entrant bye requ
     expect(found("byeCredit").sort(), "byeCredit (W7a T6, the americano session setting) on create, replace and PATCH").toEqual(
       [
         "PATCH /api/v1/stages/{id}",
+        "POST /api/v1/competitions/{id}/divisions",
         "POST /api/v1/divisions/{id}/stages",
         "POST /api/v1/divisions/{id}/stages",
         "PUT /api/v1/divisions/{id}/stages",

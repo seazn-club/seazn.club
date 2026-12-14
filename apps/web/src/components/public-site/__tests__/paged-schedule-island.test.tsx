@@ -297,3 +297,21 @@ describe("the header of a folded round holding a not-finished match", () => {
     expect(headerText(island, round3.key)).not.toContain(dict["paging.state.finished"]);
   });
 });
+
+// P1 G3 #78: the paged list hands a row what a bye row reads - the words for its stage's kind - and nothing for a played row.
+describe("#78: a bye row in the paged Schedule", () => {
+  it("reads its stage kind's sentence; a row with two sides gets none", () => {
+    const all = rows();
+    const at = all.findIndex((f) => f.round_no === 8);
+    all[at] = { ...all[at]!, away_entrant_id: null, away_slot_label: { key: "bracket.slot.bye", params: {} }, status: "forfeited", outcome: { kind: "award", winner: "e1", reason: "bye" } } as PublicFixture;
+    let checked = 0;
+    for (const [kind, line] of [["knockout", "Bye — goes straight to the next round"], ["league", "Bye — no match this round"]] as const) {
+      const island = renderIsland(PagedSchedule, { ...props(dataOf(all)), stageKinds: { lg: kind } } as never) as unknown as Island;
+      const rowsDrawn = island.tree().filter((el) => propsOf(el).railMode !== undefined);
+      expect(rowsDrawn.length, "premise: whole rounds of rows are drawn, the bye among them").toBeGreaterThanOrEqual(15);
+      expect(rowsDrawn.filter((el) => propsOf(el).bye != null).map((el) => propsOf(el).bye), kind).toEqual([{ side: "home", line }]);
+      checked++;
+    }
+    expect(checked, "kinds checked").toBe(2);
+  });
+});

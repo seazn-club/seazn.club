@@ -124,7 +124,7 @@ describe("swissStageLegend", () => {
     expect(legend!.bye).toBe(true);
     expect(legend!.fixtures).toBe(12);
     // rounds × (matches + bye) = 18 ≠ 12 — the legend does NOT reconcile them.
-    expect(legend!.rounds * (legend!.matches! + 1)).not.toBe(legend!.fixtures);
+    expect(legend!.rounds! * (legend!.matches! + 1)).not.toBe(legend!.fixtures);
   });
 
   it("agrees with swissBoardsForField across the whole small-field table, not one lucky sample", () => {
@@ -532,5 +532,43 @@ describe("swissLegendRound — the round whose field the legend sizes", () => {
       checked += 1;
     }
     expect(checked).toBe(TABLE.length);
+  });
+});
+
+// P1 G3 (#76): a Swiss with `roundsAuto` and no match drawn has no count to state - the stored number is the template's
+// placeholder, so the line says "Automatic" (in the reader's language) and never 5.
+describe("swiss legend: an automatic round count", () => {
+  const LOCALES = { en, es, fr, nl } as const;
+  const WORD = { en: "Automatic", es: "Automático", fr: "Automatique", nl: "Automatisch" } as const;
+  const i18nFor = (loc: keyof typeof LOCALES) => ({
+    t: (key: string, vars?: Record<string, string | number>) => tRuntime(LOCALES[loc], key, vars),
+    plural: (key: string, count: number, vars?: Record<string, string | number>) => pluralRuntime(LOCALES[loc], key, count, loc, vars),
+  });
+  const legend = (config: Record<string, unknown>, fixtureCount: number) =>
+    swissStageLegend({ kind: "swiss", status: "pending", config, activeEntrantIds: ids(8), fixtureCount })!;
+
+  it("before the draw the count clause is the word, in all four locales, and no 5 is printed", () => {
+    let checked = 0;
+    for (const loc of Object.keys(LOCALES) as (keyof typeof LOCALES)[]) {
+      const l = legend({ rounds: 5, roundsAuto: true }, 0);
+      expect(l.rounds).toBeNull();
+      const text = swissLegendText(l, i18nFor(loc));
+      expect(text.startsWith(WORD[loc]), `${loc}: ${text}`).toBe(true);
+      expect(text, loc).not.toContain("5");
+      checked += 1;
+    }
+    expect(checked).toBe(4);
+  });
+
+  it("once matches exist, or without the flag, the stored number is stated", () => {
+    expect(legend({ rounds: 3, roundsAuto: true }, 12).rounds).toBe(3);
+    expect(legend({ rounds: 5 }, 0).rounds).toBe(5);
+    expect(legend({ rounds: 5, roundsAuto: false }, 0).rounds).toBe(5);
+    expect(swissLegendText(legend({ rounds: 5 }, 0), i18nFor("en"))).toContain("5 rounds");
+  });
+
+  it("a finished stage keeps the same rule: the word only while nothing was ever drawn", () => {
+    const l = swissStageLegend({ kind: "swiss", status: "complete", config: { rounds: 5, roundsAuto: true }, activeEntrantIds: ids(8), fixtureCount: 0 })!;
+    expect(swissLegendText(l, i18nFor("en"))).toContain("Automatic");
   });
 });

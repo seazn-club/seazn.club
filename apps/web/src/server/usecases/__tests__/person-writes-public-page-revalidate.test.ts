@@ -342,8 +342,9 @@ async function publicCompetition(s: Scene, name: string) {
 }
 
 async function rosterIn(s: Scene, competitionId: string, personId: string, name: string) {
+  // Named for the person: a competition refuses a second live division of one name (#334), and `scene` already holds "Open".
   const division = await createDivision(s.owner, competitionId, {
-    name: "Open",
+    name: `Open ${personId.slice(0, 8)}`,
     sport_key: "generic",
     variant_key: "score",
     config: DIVISION_CONFIG,

@@ -169,9 +169,10 @@ export default async function OrgHomePage({
       name: c.name,
       href: routes.competition(orgSlug, c.slug),
       chip: (
-        // Wraps: "Draft · not listed" beside a pass seal is wider than a phone's card.
+        // Wraps: "Draft · not listed" beside a pass seal is wider than a phone's card. A long draft word ("listed once you
+        // publish" in French) wraps inside the chip rather than past a 320 card.
         <span className="flex min-w-0 flex-wrap items-center gap-1.5">
-          <StatusChip state={c.frozen ? "frozen" : chip} competitionStatus={c.status} locale={locale} />
+          <StatusChip state={c.frozen ? "frozen" : chip} competitionStatus={c.status} competitionVisibility={c.visibility} locale={locale} className="max-w-full" />
           {/* A seal, not a second word: the status chip owns the card's word; this says the pass is on and carries its label
               on the element itself. v17 gap #301: the whole decision (lime vs ended) lives in <PassSeal>, which renders in a
               test. */}

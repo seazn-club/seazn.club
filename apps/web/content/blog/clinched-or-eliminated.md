@@ -2,7 +2,7 @@
 title: How does Seazn know a team is through, or out?
 description: Seazn works out the fewest and most points each team can still finish on, then says who is through, who is out and who still needs help.
 date: 2026-11-23
-updated: 2026-12-10
+updated: 2026-12-14
 author: Seazn
 topic: round-robin
 sports: all
@@ -67,7 +67,7 @@ You are neither safe nor eliminated — even winning out is not enough unless ot
 
 ## After the last round is played
 
-Forecasts turn into final statuses: top **{{fact:clinched-or-eliminated.cut}}** show **Qualified** (**{{fact:clinched-or-eliminated.qualifiedTeams}}**) and the rest show **Out** (e.g. **{{fact:clinched-or-eliminated.needsHelpTeams}}**, *"{{fact:clinched-or-eliminated.finalOutHeadline}}"*).
+A played-out table keeps saying **Through** and **Out** until the organiser completes the stage, because a result can still be corrected. Then the forecasts turn into final statuses: top **{{fact:clinched-or-eliminated.cut}}** show **Qualified** (**{{fact:clinched-or-eliminated.qualifiedTeams}}**) and the rest show **Out** (e.g. **{{fact:clinched-or-eliminated.needsHelpTeams}}**, *"{{fact:clinched-or-eliminated.finalOutHeadline}}"*).
 
 Two mid-season edge cases update marks automatically:
 

@@ -438,7 +438,7 @@ function pageTransport(pages: { items: { id: string; org_id: string; slug: strin
 
 const LOOKUP_PLAN: SeedPlan = {
   org: { name: "Bench Tiny Club", slug: "bench-tiny-club", timezone: "UTC" },
-  competition: { name: "Bench Tiny Series", slug: "bench-tiny-series", endsOn: "2099-01-03" },
+  competition: { name: "Bench Tiny Series", slug: "bench-tiny-series", endsOn: "2031-01-04" },
   divisions: [],
   persons: [],
   entrants: [],
@@ -935,7 +935,7 @@ describe("runTinySuite — --keep idempotence (T4)", () => {
     // `Date.now() + 24h` and the real API answered 422
     // SCHEDULE_OUTSIDE_COMPETITION: `usecases/schedule/` requires a
     // division's schedule to sit inside its competition's dates, and `_tiny`
-    // declares 2099. The fake transport accepts any schedule-settings PUT, so
+    // declares 2031. The fake transport accepts any schedule-settings PUT, so
     // offline there was nothing to fail — the fourth fixture in this wave to
     // accept what the product refuses.
     // B04: `--engine` is an ASSERTION now, so the fake has to say which engine

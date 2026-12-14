@@ -12,11 +12,12 @@
 //    BUILDER_DEFAULT_KNOBS.
 //  - Division rules: the Division rules strip in its draft mode; the Variant select is the strip's
 //    (`<label><span class="label">divset.variant</span><select>`), options `value={v.key}`.
-//  - Create: POST /api/v1/competitions/<compId>/divisions → {id, slug}; THEN POST /api/v1/divisions/<division.id>/stages
-//    with the stage array; a schedule-settings PUT (non-fatal); then router.push(routes.division(org, comp, slug,
-//    "fixtures")) - the division's page on its Fixtures tab (the path is the division's; the tab is the query).
+//  - Create: ONE POST /api/v1/competitions/<compId>/divisions, carrying `stages`, writes the division and its format
+//    (P1 group 2) and answers {id, slug}; a schedule-settings PUT (non-fatal); then router.push(routes.division(org, comp,
+//    slug, "fixtures")) - the division's page on its Fixtures tab (the path is the division's; the tab is the query).
 import type { Page } from "playwright";
 import { KNOB_ROWS, isKnobRow, type KnobRowKey, type TemplateRowKey } from "../../catalogue.ts";
+import { unwrapEnvelope } from "../../driver/envelope.ts";
 import { actAndAwait } from "../respond.ts";
 import { DATA, NAME, TESTID, templateLabel } from "../selectors.ts";
 import { actBudget, attrEquals, awaitScreen, exactPath, navBudget, selectorValue, shoot, visit, type PageCtx } from "./ctx.ts";
@@ -30,10 +31,10 @@ export const BUILDER_STEP_COUNT = 4;
 export interface DivisionOut { id: string; competition_id: string; name: string; slug: string; sport_key: string; variant_key: string; config: Record<string, unknown>; status: string }
 export interface StageOut { id: string; division_id: string; seq: number; kind: string; name: string; config: Record<string, unknown>; progression: unknown; status: string }
 
-export class StagesForAnotherDivision extends Error {
-  constructor(wanted: string, got: string) {
-    super(`browser: the builder created its division and then answered stages at ${got}, not ${wanted} — these are not this division's stages`);
-    this.name = "StagesForAnotherDivision";
+export class BuilderWroteNoStages extends Error {
+  constructor(divisionId: string) {
+    super(`browser: the builder created division ${divisionId} and it has no stages — the format never reached the create request`);
+    this.name = "BuilderWroteNoStages";
   }
 }
 
@@ -51,21 +52,14 @@ export class BuilderNeverOfferedCreate extends Error {
   }
 }
 
-/** Both answers Create produces, in the product's order: the division, then
- *  the stages posted under ITS id. Both waits exist before `act` clicks (the
- *  stages wait is registered first, the division's inside it). A refused
- *  division is its RefusedCall (no stages are ever posted); stages answered
- *  at another division's path are refused by name. */
-export async function awaitDivisionAndStages(page: Pick<Page, "waitForResponse">, compId: string, act: () => Promise<void>, budget: number): Promise<{ division: DivisionOut; stages: StageOut[] }> {
-  let divisionAnswer!: Promise<{ data: DivisionOut; path: string }>;
-  const { data: stages, path } = await actAndAwait<StageOut | StageOut[]>(page, { method: "POST", path: /^\/api\/v1\/divisions\/[^/]+\/stages$/ }, async () => {
-    divisionAnswer = actAndAwait<DivisionOut>(page, { method: "POST", path: exactPath(`/api/v1/competitions/${compId}/divisions`) }, act, budget);
-    await divisionAnswer;
-  }, budget);
-  const { data: division } = await divisionAnswer;
-  const wanted = `/api/v1/divisions/${division.id}/stages`;
-  if (path !== wanted) throw new StagesForAnotherDivision(wanted, path);
-  return { division, stages: Array.isArray(stages) ? stages : [stages] };
+/** The stages the create wrote with the division (one request, P1 group 2): its answer carries the division only, so they
+ *  are read back through the same envelope HttpDriver uses. The builder always sends a format, so none is a fault. */
+export async function readBuiltStages(page: Pick<Page, "request">, divisionId: string): Promise<StageOut[]> {
+  const path = `/api/v1/divisions/${divisionId}/stages`;
+  const r = await page.request.get(path);
+  const stages = unwrapEnvelope<StageOut[]>("GET", path, r.status(), await r.json().catch(() => null));
+  if (stages.length === 0) throw new BuilderWroteNoStages(divisionId);
+  return stages;
 }
 
 /** The stored division is the sport and variant the builder was set to. */
@@ -123,11 +117,11 @@ export async function createDivisionUi(c: PageCtx, compSlug: string, compId: str
     throw new BuilderNeverOfferedCreate(BUILDER_STEP_COUNT, (await error.count()) > 0 ? await error.innerText({ timeout: t }) : null);
   }
   const before = await shoot(c, "02-division-built-before", rules);
-  const built = await awaitDivisionAndStages(page, compId, () => create.click({ timeout: t }), actBudget(c, 2));
-  assertBuiltAsAsked(built.division, input);
-  const landing = paths.division(c.orgSlug, compSlug, built.division.slug);
+  const { data: division } = await actAndAwait<DivisionOut>(page, { method: "POST", path: exactPath(`/api/v1/competitions/${compId}/divisions`) }, () => create.click({ timeout: t }), actBudget(c, 2));
+  assertBuiltAsAsked(division, input);
+  const landing = paths.division(c.orgSlug, compSlug, division.slug);
   const nav = navBudget(c);
   await awaitScreen(() => page.waitForURL((u) => u.pathname === landing, { timeout: nav }), `the new division's page ${landing}`, nav);
   await shoot(c, "02-division-built", before);
-  return built;
+  return { division, stages: await readBuiltStages(page, division.id) };
 }

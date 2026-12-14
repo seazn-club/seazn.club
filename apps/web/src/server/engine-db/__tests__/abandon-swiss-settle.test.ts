@@ -116,8 +116,12 @@ describe.skipIf(!HAS_DB)("X-AB-5 an abandoned board holds the next Swiss round u
     expect((await rowOf(b.id)).status, "rig: board B is in play").toBe("in_play");
     const inPlay = await refusalOf(s.auth, s.stageId);
     expect(inPlay, "an undecided board holds the round").not.toBeNull();
-    // Exactly the refusal it always was: no abandoned list, the old words.
-    expect([inPlay!.code, inPlay!.message, inPlay!.data]).toEqual(["STAGE_NOT_READY", "current swiss round has undecided fixtures", { stageId: s.stageId }]);
+    // No abandoned list and the old words: a board in play is named only as a game still to finish (P1 group 3, #275).
+    expect([inPlay!.code, inPlay!.message, inPlay!.data]).toEqual([
+      "STAGE_NOT_READY",
+      "current swiss round has undecided fixtures",
+      { stageId: s.stageId, reason: "swiss_round_unfinished", boards: [{ fixtureId: b.id, round: 1, board: b.seq_in_round }] },
+    ]);
     await post(s.auth, b.id, "core.abandon", { reason: "weather" });
     const abandoned = await refusalOf(s.auth, s.stageId);
     expect(abandoned!.data.abandoned, "now it is named").toEqual([{ fixtureId: b.id, round: 1, board: b.seq_in_round }]);

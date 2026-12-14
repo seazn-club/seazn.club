@@ -1,6 +1,6 @@
 // Swiss shell mint + Pair next — first Generate creates empty fixture rows for
 // every configured round; subsequent Generates seat one round at a time.
-import { afterAll, describe, expect, it } from "vitest";
+import { afterAll, describe, expect, it, vi } from "vitest";
 import { randomUUID } from "node:crypto";
 import { sql } from "@/lib/db";
 import { EngineError } from "@seazn/engine/core";
@@ -19,6 +19,20 @@ import {
   unpairSwissRound,
 } from "../stages";
 import { seedOrg } from "./_seed";
+
+// P1 G3 (#75): "Draw round 1" runs two Generate passes in one transaction. To witness that they are ONE transaction, a test
+// makes the second pass fail: the pairing pass is the `swissGen` call that finds rows already there. Off for every other test.
+const failPairingPass = vi.hoisted(() => ({ on: false }));
+vi.mock("../stages/swiss-gen", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../stages/swiss-gen")>();
+  return {
+    ...actual,
+    swissGen: async (...args: Parameters<typeof actual.swissGen>) => {
+      if (failPairingPass.on && args[5].length > 0) throw new Error("pairing pass failed on purpose");
+      return actual.swissGen(...args);
+    },
+  };
+});
 
 const HAS_DB = !!process.env.DATABASE_URL;
 
@@ -51,7 +65,11 @@ async function fixturesOf(stageId: string): Promise<FixtureRow[]> {
 
 /** Competition + division + entrants, no stages — the create-time guard block
  *  below needs a division `createStages` has never run against. */
-async function seedSwissDivision(auth: AuthCtx, entrantCount = 4): Promise<string> {
+async function seedSwissDivision(
+  auth: AuthCtx,
+  entrantCount = 4,
+  sport: { sport_key: string; variant_key: string } = { sport_key: "badminton", variant_key: "bwf" },
+): Promise<string> {
   const comp = await createCompetition(auth, {
     ends_on: "2030-12-31",
     name: "Swiss shells " + randomUUID().slice(0, 6),
@@ -61,8 +79,7 @@ async function seedSwissDivision(auth: AuthCtx, entrantCount = 4): Promise<strin
   const division = await createDivision(auth, comp.id, {
     name: "Open",
     slug: "open-" + randomUUID().slice(0, 6),
-    sport_key: "badminton",
-    variant_key: "bwf",
+    ...sport,
     config: {},
   });
   await createEntrants(
@@ -82,8 +99,9 @@ async function seedSwissStage(
   auth: AuthCtx,
   config: Record<string, unknown>,
   entrantCount = 4,
+  sport?: { sport_key: string; variant_key: string },
 ): Promise<{ divisionId: string; stageId: string }> {
-  const divisionId = await seedSwissDivision(auth, entrantCount);
+  const divisionId = await seedSwissDivision(auth, entrantCount, sport);
   const division = { id: divisionId };
   const [stage] = await createStages(auth, division.id, {
     seq: 1,
@@ -624,5 +642,116 @@ describe.runIf(HAS_DB)("swiss rounds are declared at create time", () => {
       select id, config from stages where division_id = ${divisionId}`;
     expect(rows.map((r) => r.id)).toEqual([stageId]);
     expect(rows[0]!.config.rounds).toBe(3);
+  });
+});
+
+/** The history entries Undo steps over, for one stage. */
+async function generatedEntries(stageId: string): Promise<number> {
+  const [row] = await sql<{ n: number }[]>`
+    select count(*)::int as n from division_events where type = 'fixtures_generated' and payload->>'stage_id' = ${stageId}`;
+  return row!.n;
+}
+
+/** The seeds on each side of each seated match of a round, as unordered pairs (colours and board order are another rule). */
+async function seededPairs(stageId: string, round: number): Promise<string[]> {
+  const rows = await sql<{ h: number; a: number }[]>`
+    select h.seed as h, a.seed as a from fixtures f
+    join entrants h on h.id = f.home_entrant_id join entrants a on a.id = f.away_entrant_id
+    where f.stage_id = ${stageId} and f.round_no = ${round}`;
+  return rows.map((r) => [r.h, r.a].sort((x, y) => x - y).join("-")).sort();
+}
+
+describe.runIf(HAS_DB)("P1 G3 (#75): one press draws round 1", () => {
+  it.each([
+    ["badminton", "bwf"],
+    ["boardgame", "classical"], // chess: the second sport family, with its colour and draw-order rules
+  ])("one press creates every round and seats round 1 (%s)", async (sport_key, variant_key) => {
+    const { auth } = await seedOrg();
+    const { stageId } = await seedSwissStage(auth, { rounds: 3 }, 6, { sport_key, variant_key });
+
+    const out = await generateStageFixtures(auth, stageId, { pairRoundOne: true });
+
+    // 3 rounds, floor(6 / 2) boards a round: the answer counts the matches CREATED, not the seats filled after.
+    expect(out.created).toBe(9);
+    const rows = await fixturesOf(stageId);
+    expect(rows).toHaveLength(9);
+    expect(rows.filter((f) => f.round_no === 1).map(isSeated)).toEqual([true, true, true]);
+    expect(rows.filter((f) => f.round_no > 1).some(isSeated)).toBe(false);
+    // ...and the answer's fixtures are the paired ones: round 1 comes back with names in it.
+    const firstRound = out.fixtures.filter((f) => f.round_no === 1);
+    expect(firstRound).toHaveLength(3);
+    expect(firstRound.every((f) => f.home_entrant_id !== null && f.away_entrant_id !== null)).toBe(true);
+    // Two history entries, so Undo still steps back twice.
+    expect(await generatedEntries(stageId)).toBe(2);
+  });
+
+  it("without the flag the first press seats nobody (Start and API callers)", async () => {
+    const { auth } = await seedOrg();
+    const { stageId } = await seedSwissStage(auth, { rounds: 3 }, 6);
+
+    const out = await generateStageFixtures(auth, stageId);
+
+    expect(out.created).toBe(9);
+    const rows = await fixturesOf(stageId);
+    expect(rows).toHaveLength(9);
+    expect(rows.some(isSeated)).toBe(false);
+    expect(await generatedEntries(stageId)).toBe(1);
+  });
+
+  it.each([
+    // Six seeds, rulebook pairing orders: the top half meets the bottom half (fold), or neighbours meet (rank adjacent).
+    ["fold", ["1-4", "2-5", "3-6"]],
+    ["rank_adjacent", ["1-2", "3-4", "5-6"]],
+  ] as const)("the chosen pairing order applies to an empty stage (%s)", async (pairing, pairs) => {
+    const { auth } = await seedOrg();
+    const { stageId } = await seedSwissStage(auth, { rounds: 3 }, 6);
+
+    await generateStageFixtures(auth, stageId, { pairRoundOne: true, pairing });
+
+    expect(await seededPairs(stageId, 1)).toEqual(pairs);
+  });
+
+  it("a field of 1 refuses and writes nothing", async () => {
+    const { auth } = await seedOrg();
+    const { stageId } = await seedSwissStage(auth, { rounds: 3 }, 1);
+
+    await expect(generateStageFixtures(auth, stageId, { pairRoundOne: true })).rejects.toSatisfy((err: unknown) =>
+      EngineError.is(err, "STAGE_NOT_READY"),
+    );
+
+    expect(await fixturesOf(stageId)).toEqual([]);
+    expect(await generatedEntries(stageId)).toBe(0);
+  });
+
+  it("is one transaction: a pairing pass that fails leaves no matches behind", async () => {
+    const { auth } = await seedOrg();
+    const { stageId } = await seedSwissStage(auth, { rounds: 3 }, 6);
+
+    failPairingPass.on = true;
+    try {
+      await expect(generateStageFixtures(auth, stageId, { pairRoundOne: true })).rejects.toThrow("pairing pass failed on purpose");
+    } finally {
+      failPairingPass.on = false;
+    }
+
+    expect(await fixturesOf(stageId)).toEqual([]);
+    expect(await generatedEntries(stageId)).toBe(0);
+  });
+
+  it("the flag on a paired stage pairs the next round", async () => {
+    const { auth } = await seedOrg();
+    const { divisionId, stageId } = await seedSwissStage(auth, { rounds: 3 });
+    await generateStageFixtures(auth, stageId, { pairRoundOne: true });
+    await startDivision(auth, divisionId);
+    await playRoundHomeWins(auth.orgId, stageId, 1);
+
+    const out = await generateStageFixtures(auth, stageId, { pairRoundOne: true });
+
+    expect(out.created).toBe(2);
+    const rows = await fixturesOf(stageId);
+    expect(rows).toHaveLength(6);
+    expect(rows.filter((f) => f.round_no === 2).map(isSeated)).toEqual([true, true]);
+    expect(rows.filter((f) => f.round_no === 3).some(isSeated)).toBe(false);
+    expect(await generatedEntries(stageId)).toBe(3);
   });
 });

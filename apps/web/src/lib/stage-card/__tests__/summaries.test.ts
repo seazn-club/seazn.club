@@ -482,8 +482,9 @@ describe("stageActions", () => {
     expect(of({ status: "pending", hasFixtures: false })).toEqual({ primary: on("generate"), secondary: [] });
   });
 
-  it("an active stage with no fixtures at all offers nothing (nothing to complete, nowhere to add a match)", () => {
-    expect(of({ status: "active", hasFixtures: false })).toEqual({ primary: null, secondary: [] });
+  it("an active stage with no fixtures at all (its Generate undone) offers Generate, and nothing else; a ladder offers nothing", () => {
+    expect(of({ status: "active", hasFixtures: false })).toEqual({ primary: on("generate"), secondary: [] });
+    expect(of({ status: "active", hasFixtures: false, adhoc: false, onDemand: true })).toEqual({ primary: null, secondary: [] });
   });
 
   it("not started with fixtures: Generate leads, Add match is there for a stage that takes ad-hoc matches, Complete is not", () => {
@@ -568,6 +569,11 @@ describe("stageActions", () => {
       expect(got.primary).toEqual(on("pair_next"));
       expect(got.secondary).toContainEqual(on("unpair"));
     });
+
+    it("#208: Pair next leads but waits while games of the last paired round are still to finish, and opens at 0", () => {
+      expect(of({ status: "active", unplayed: 4, pairNext: true, pairUnfinished: 2 }).primary).toEqual(off("pair_next"));
+      expect(of({ status: "active", unplayed: 4, pairNext: true, pairUnfinished: 0 }).primary).toEqual(on("pair_next"));
+    });
   });
 
   // M1: "started" is stated here as a RULE, not copied from the code. Spec §12 item 8 hides Generate once the stage has
@@ -632,7 +638,9 @@ describe("stageActions", () => {
                     // A bye is stored `forfeited` and counts as played, so `played` cannot say "a result exists" for a bracket:
                     // the panel's own answer (`knockoutUpdateDrawOffered`, byes out) does; stageActions keeps only the in-play bar.
                     const updateOwed = updateDraw && hasFixtures && inPlay === 0;
-                    expect(actions.includes("generate"), at).toBe(live && (!started || updateOwed) && !pairing);
+                    // P1 G3 (#169): a stage holding no match, nothing played, is offered Generate whatever its status (a Generate undone).
+                    const undrawn = !hasFixtures && played + inPlay === 0;
+                    expect(actions.includes("generate"), at).toBe(live && (!started || undrawn || updateOwed) && !pairing);
                     if (live && updateOwed && !pairing) expect(got.primary?.action, `${at}: Update draw leads`).toBe("generate");
                     // Pair next: whenever a round waits and the stage has fixtures; it leads.
                     expect(actions.includes("pair_next"), at).toBe(live && pairing);
@@ -691,6 +699,54 @@ describe("stageActions", () => {
     });
     it("a complete stage offers nothing, drift or not", () => {
       expect(of({ ...ko, status: "complete", unplayed: 0, played: 7, updateDraw: true })).toEqual({ primary: null, secondary: [] });
+    });
+  });
+
+  // P1 group 3 (#1, #2): a stage whose next one waits on it offers "Start the knockout" / "Start the Super groups" where
+  // Complete stood, and keeps the button once complete while the draw is unconfirmed.
+  describe("Start the next stage (advance takes Complete's place)", () => {
+    const finish = { state: "finish", unfinished: 0, waitingOn: null } as const;
+    const open = { state: "open", unfinished: 0, waitingOn: null } as const;
+
+    it("leads once every match is played, enabled, and Complete is not offered beside it", () => {
+      const got = of({ played: 6, advance: finish });
+      expect(got).toEqual({ primary: on("advance"), secondary: [on("add_match")] });
+      expect(named(got)).not.toContain("complete");
+    });
+
+    it("is present and disabled while a match is open, by the Complete gate or by the games count", () => {
+      expect(of({ inPlay: 1, advance: { ...finish, unfinished: 1 } }).secondary).toContainEqual(off("advance"));
+      // The counts say open even where no game is left to name: the server's Complete gate still refuses.
+      expect(of({ unplayed: 1, advance: finish }).secondary).toContainEqual(off("advance"));
+      // And the other half alone: a game still to finish holds it even where the counts read nothing open.
+      const named1 = of({ played: 6, advance: { ...finish, unfinished: 1 } });
+      expect(named1.secondary).toContainEqual(off("advance"));
+      expect(named1.primary?.action).not.toBe("advance");
+    });
+
+    it("another source still open does not disable it before completion: the press completes this one", () => {
+      expect(of({ played: 6, advance: { ...finish, waitingOn: "Group B" } }).primary).toEqual(on("advance"));
+    });
+
+    it("a completed stage keeps it, alone, until the draw is confirmed", () => {
+      expect(of({ status: "complete", played: 6, advance: open })).toEqual({ primary: on("advance"), secondary: [] });
+      expect(of({ status: "complete", played: 6, advance: { ...open, waitingOn: "Group B" } })).toEqual({
+        primary: off("advance"),
+        secondary: [],
+      });
+      expect(of({ status: "complete", played: 6 }), "no offer: the old answer").toEqual({ primary: null, secondary: [] });
+    });
+
+    it("a Swiss with a round still to pair leads with Pair next and holds the start back", () => {
+      const got = of({ played: 4, unplayed: 2, pairNext: true, advance: { ...finish, unfinished: 2 } });
+      expect(got.primary).toEqual(on("pair_next"));
+      expect(got.secondary).toContainEqual(off("advance"));
+      expect(named(got)).not.toContain("complete");
+    });
+
+    it("never offered before the stage starts, or on a stage with no matches", () => {
+      expect(named(of({ status: "pending", unplayed: 3, advance: { ...finish, unfinished: 3 } }))).not.toContain("advance");
+      expect(named(of({ status: "active", hasFixtures: false, advance: finish }))).not.toContain("advance");
     });
   });
 

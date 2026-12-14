@@ -120,11 +120,14 @@ describe("I2 Add stage: 'later' only for the wait; any other Generate refusal is
     expect(m.onError.mock.calls.filter((c) => c[0] !== ""), "the lock line, once").toEqual([[SCHEDULE_LOCKED_MESSAGE]]);
   });
 
-  it("a filled stage still says how many fixtures it made (the success path is untouched)", async () => {
-    net.generate = () => Promise.resolve({ created: 3 });
+  it("a filled stage says how many matches it made, as its card counts them: a bye line is no match (P1 G3 #77)", async () => {
+    // Six qualifiers in a bracket of eight: the answer holds every waiting line, two of them byes.
+    const line = (away: string) => ({ status: "scheduled", outcome: null, home_entrant_id: null, away_entrant_id: null, home_slot_label: null, away_slot_label: { key: away, params: {} } });
+    const fixtures = [...Array.from({ length: 5 }, () => line("schedule.tbd")), line("bracket.slot.bye"), line("bracket.slot.bye")];
+    net.generate = () => Promise.resolve({ created: 7, existing: 0, fixtures });
     const m = mount();
     await flush();
-    expect(m.onDone.mock.calls).toEqual([[en("schedule.notice.stageAdded", { n: 3, topN: 4 })]]);
+    expect(m.onDone.mock.calls).toEqual([[en("schedule.notice.stageAdded", { n: 5, topN: 4 })]]);
     expect(card(m.island.tree())).toBeUndefined();
   });
 });

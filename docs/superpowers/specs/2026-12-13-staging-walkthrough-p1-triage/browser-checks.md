@@ -1,0 +1,16 @@
+# Browser checks on stg (owner's Chrome, org org-9a53eecb0d, 2026-12-13). Nothing saved.
+- #236 REPRODUCED: hub lists 5 old events, no TEST events (drafts, by design).
+- #240 REPRODUCED: hub shows Tes011 "6 LIVE NOW".
+- #141/#238 REPRODUCED: expired Pandyas poster (valid to 25 Oct) shown large on the festival page (org sponsor, by design).
+- #237 REPRODUCED: festival public by link.
+- #241 NOT REPRODUCED: match card click on Matches tab opens the match.
+- #142 NOT REPRODUCED now: 53 upcoming, 0 TBD sides.
+- #239 REPRODUCED on competition page: no search input (division page not checked).
+- #33 REPRODUCED: template cards show no sport.
+- #321 REPRODUCED: "128 draw ... five rounds".
+- #34 REPRODUCED: template dialog "Ends on *" empty. #35: date inputs have no max (year entry not typed).
+- #46/#48/#313 REPRODUCED: football planner "90-minute matches", 16 teams 4 hr -> Knockout about 12 hr, no warning.
+- #172 REPRODUCED: football suggestions omit League (behind "Show 9 more").
+- #290 REPRODUCED: typed 200, box silently became 64.
+- #36/#315/#334 NOT CHECKED: needs creating a division.
+- #170 REPRODUCED: fixtures tab shows draw banner, Division rules card, Documents, filters before the first stage (TEST Groups Knockout 8). #81: bracket closed behind a button. Walkover rows read "won (w/o)".

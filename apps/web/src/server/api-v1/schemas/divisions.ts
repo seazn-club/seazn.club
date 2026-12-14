@@ -14,26 +14,16 @@ import { z } from "zod";
 // though it resolves fine under tsc/Next.js/vitest.
 import { isValidCutoffDay, REASON_MIN, REASON_MAX } from "../../../lib/registration-rules.ts";
 import { CAMERA_POLICIES } from "../../../lib/camera-policy.ts";
-import { Slug, DivisionStatus, RequiredCourtTags, Uuid } from "./common.ts";
+import { Slug, DivisionStatus, RequiredCourtTags, Uuid, TiebreakerKeyS } from "./common.ts";
 import { OnlineSaveResultS, OnlineSizeS } from "./online-package.ts";
+import { CreateStage } from "./stages.ts";
 
 // ---------------------------------------------------------------------------
 // Divisions
 // ---------------------------------------------------------------------------
 
-/** F5: the engine's TiebreakerKey union, enforced at the edge — an unknown
- *  key (e.g. the preset NAME "fifa2026") silently no-ops every comparison and
- *  standings degrade to the deterministic seed-order fallback. 400 instead. */
-export const TiebreakerKeyS = z.enum([
-  "points", "wins", "h2h_points", "h2h_diff", "h2h_for", "diff", "for", "nrr",
-  "set_ratio", "game_ratio", "board_ratio", "point_ratio", "buchholz",
-  "buchholz_cut1", "sberger", "direct", "fair_play", "seed", "lots",
-  // W2d (spec §5.6; Task 4's keys, moved here by PS-2c): the BWF/ITTF/ATP/FIH/IIHF steps and the h2h block modifiers.
-  "set_diff", "point_diff", "h2h_two", "h2h_wins", "h2h_set_ratio", "h2h_point_ratio", "h2h_reapply", "h2h_exclusion",
-  "matches_played", "field_goals",
-  // W3 app-B T1 (X-SW-9; engine 2.0.0): the Swiss chain's opponents' score difference (the sport's own unit).
-  "opp_diff",
-]);
+// Lives in common.ts since stages.ts needs it and this module takes `CreateStage` from stages.ts (P1 group 2).
+export { TiebreakerKeyS };
 
 /** V364 first-class eligibility: gender category badge/gate (evaluated in
  *  registration-eligibility.ts). `open`, null, and `mixed` all constrain
@@ -178,6 +168,11 @@ export const CreateDivision = z
      *  Swiss rounds is refused with the package's own codes. Named for a division that does not play online: 422
      *  ONLINE_FORMAT_NOT_SUPPORTED. */
     online_size: OnlineSizeS.optional(),
+    /** The division's format, written with the division in one transaction (P1 group 2): the stages
+     *  `POST /divisions/{id}/stages` takes, judged by the same checks and plan gates. A refusal writes no division. A
+     *  plan gate or format rule the server raises on the format carries `part: "format"`; a refusal of the body's shape
+     *  names `stages` in its `issues[].path` instead, and an engine refusal carries neither. */
+    stages: z.array(CreateStage).min(1).max(20).optional(),
   })
   .superRefine(checkAgeBand)
   .superRefine(checkAgeCutoff);

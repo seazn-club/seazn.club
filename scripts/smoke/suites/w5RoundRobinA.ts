@@ -1,6 +1,6 @@
 // Shared state and helpers (pass/fail counters, check, sessions, the HTTP helpers, tag): see the header of that file.
 import { call, check, html, insertEntitlementOverride, newSession, setPlan, signIn, tag, v1, v1data } from "../harness.ts";
-import { detectTemplate } from "../../../apps/web/src/lib/format-templates.ts";
+import { buildTemplateStages, detectTemplate } from "../../../apps/web/src/lib/format-templates.ts";
 
 /**
  * Format matrix W5 round-robin app PR A, Task 2 (X-CU-6 FX-G1 #879; FX-G21) — the smoke proof, over real HTTP against a live
@@ -119,7 +119,8 @@ export async function w5RoundRobinASuite(): Promise<void> {
   //   private standings without pool_id return every pool and /pools lists A and B).
   // Task 23: 1 (the desk's waiting strip: an automatic arrival after Start is listed on the table card by name, the strip's tap
   //   places them against all four, and the strip is gone from the page).
-  const EXPECTED_CHECKS = 28;
+  // P1 G3: 1 (the builder's Groups -> Super groups -> Knockout for twelve: three stages in one post, both fed ones timed for setup).
+  const EXPECTED_CHECKS = 29;
   let checked = 0;
   const w5Check = (label: string, cond: boolean) => {
     checked++;
@@ -1011,6 +1012,42 @@ export async function w5RoundRobinASuite(): Promise<void> {
     w5Check(
       "w5a X-RR-6: a league created with legs 3 draws three legs (18 lines) and reads back as a league with its 3 legs, never a template of its own" +
         (ok ? "" : ` - comp ${cRes.status}, div ${dRes.status}, entrants ${made.length}, stage ${posted.status}, generate ${gen.status}, lines ${lines.length}, back ${JSON.stringify(back)?.slice(0, 200)}`),
+      ok,
+    );
+  }
+
+  // P1 G3 - the builder's "Groups → Super groups → Knockout" for twelve entrants: its own drafts, posted in one call as the builder posts
+  // them, are three stages (three groups, then two super groups, then a knockout), the two fed ones timed for setup, and Generate draws the
+  // three groups of four (6 lines each). The second org, a competition of its own.
+  {
+    const second = newSession();
+    await signIn(second, `delivered+w5a2_${tag}@resend.dev`);
+    const cRes = await v1(second, "/api/v1/competitions", "POST", { ends_on: "2030-12-31", name: `W5 RR A super groups format ${tag}`, visibility: "private" });
+    const compId = v1data<{ id: string } | undefined>(cRes)?.id;
+    const dRes = await v1(second, `/api/v1/competitions/${compId ?? "no-competition"}/divisions`, "POST", {
+      name: "Super groups format",
+      sport_key: "generic",
+      variant_key: "score",
+      config: { resultMode: "score", allowDraws: true, points: { w: 3, d: 1, l: 0 }, progressScore: false },
+    });
+    const divId = v1data<{ id: string } | undefined>(dRes)?.id;
+    const made = v1data<{ id: string }[] | undefined>(
+      await v1(second, `/api/v1/divisions/${divId}/entrants`, "POST",
+        Array.from({ length: 12 }, (_, i) => ({ kind: "individual", display_name: `Sg ${i + 1} ${tag}`, seed: i + 1 }))),
+    ) ?? [];
+    const posted = await v1(second, `/api/v1/divisions/${divId}/stages`, "POST",
+      buildTemplateStages("groups_super_ko", { qualified: 4, swissRounds: 5, poolCount: 2, legs: 1, entrants: 12 }).map((d, i) => ({ ...d, seq: i + 1 })));
+    type Stored = { id: string; seq: number; kind: string; config: { pools?: { count?: number } } | null; progression: { timing?: string } | null };
+    const stored = (v1data<Stored[] | undefined>(await v1(second, `/api/v1/divisions/${divId}/stages`)) ?? []).slice().sort((a, b) => a.seq - b.seq);
+    const gen = await v1(second, `/api/v1/stages/${stored[0]?.id}/generate`, "POST");
+    const lines = (v1data<Fx[] | undefined>(await v1(second, `/api/v1/divisions/${divId}/fixtures`)) ?? []).filter((f) => f.stage_id === stored[0]?.id);
+    const shape = JSON.stringify(stored.map((x) => [x.kind, x.config?.pools?.count ?? null, x.progression?.timing ?? null]));
+    const ok =
+      cRes.status === 201 && dRes.status === 201 && made.length === 12 && posted.status === 201 && gen.status === 200 && lines.length === 18 &&
+      shape === JSON.stringify([["group", 3, null], ["group", 2, "setup"], ["knockout", null, "setup"]]);
+    w5Check(
+      "w5a P1 G3: the builder's Groups → Super groups → Knockout for twelve is three stages (3 groups, 2 super groups, knockout), fed ones at setup, 18 group lines" +
+        (ok ? "" : ` - comp ${cRes.status}, div ${dRes.status}, entrants ${made.length}, post ${posted.status}, generate ${gen.status}, lines ${lines.length}, shape ${shape}`),
       ok,
     );
   }

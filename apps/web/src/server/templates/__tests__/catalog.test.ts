@@ -8,8 +8,10 @@ import { describe, expect, it } from "vitest";
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
+import { expandSources, placeDescriptors } from "@seazn/engine/competition";
 import { builtinModules } from "@seazn/engine/sports";
 import { StageKind } from "@/server/api-v1/schemas";
+import { generate } from "@/server/usecases/stages/generators";
 import { TEMPLATE_CATALOG, getTemplate } from "../catalog";
 import { resolveTemplate } from "../resolve";
 import { sportRefusesStageKind } from "@/lib/chess-individual-only";
@@ -78,6 +80,21 @@ describe("template catalog", () => {
     expect(getTemplate("americano-night")!.divisions.some((d) => d.sportKey !== "boardgame" && d.stages.some((st) => st.kind === "americano"))).toBe(true);
   });
 
+  // createFromTemplate inserts its divisions itself (usecases/templates.ts), past the duplicate-name check the other doors
+  // ask (P1 group 2), so the catalog owes it: no template may name two of its divisions the same, in any locale.
+  it("each template's division names are distinct in every locale", () => {
+    const locales: Record<string, unknown>[] = [uiEn, uiEs, uiFr, uiNl];
+    let checked = 0;
+    for (const template of TEMPLATE_CATALOG) {
+      for (const [i, dict] of locales.entries()) {
+        const names = template.divisions.map((d) => String(dict[d.i18nNameKey]).trim().toLowerCase());
+        expect(new Set(names).size, `${template.key}, locale #${i}: ${names.join(", ")}`).toBe(names.length);
+        checked++;
+      }
+    }
+    expect(checked, "templates x locales checked").toBe(TEMPLATE_CATALOG.length * locales.length);
+  });
+
   it("every i18n key referenced by the catalog is a dotted templates.* key, never literal English", () => {
     for (const template of TEMPLATE_CATALOG) {
       expect(template.i18n.nameKey).toMatch(/^templates\./);
@@ -91,11 +108,83 @@ describe("template catalog", () => {
     }
   });
 
-  it("wc32 (P4-era, byte-stable) still carries no seeding wiring on its knockout stage — P7 did not retrofit it", () => {
-    const wc32 = getTemplate("wc32")!;
-    expect(wc32.divisions[0]!.stages).toHaveLength(2);
-    expect(wc32.divisions[0]!.stages.map((s) => s.kind)).toEqual(["group", "knockout"]);
-    expect(wc32.divisions[0]!.stages[1]!.progression).toBeUndefined();
+  // P1 group 3 (owner answer 2, 13 Dec 2026): version 2 gave wc32's knockout its seeding rules, so the organiser can start it
+  // from the group stage. Every expectation here is the FIFA World Cup's own bracket, never read off the catalog or the code.
+  // A qualifier is written "A1" (winner of group A) or "A2" (its runner-up).
+  describe("wc32 — the knockout as drawn is the World Cup's", () => {
+    const GROUPS = ["A", "B", "C", "D", "E", "F", "G", "H"];
+    /** The round of 16, the two halves of the draw, each listed quarter-final by quarter-final. */
+    const HALVES: string[][][] = [
+      [["A1 v B2", "C1 v D2"], ["E1 v F2", "G1 v H2"]],
+      [["B1 v A2", "D1 v C2"], ["F1 v E2", "H1 v G2"]],
+    ];
+    const tie = (pair: string) => pair.split(" v ").sort().join(" v ");
+
+    /** The bracket a setup Generate draws before a match is played: the catalog's own take and placement, expanded and placed
+     *  by the engine, paired and fed by the server's `generate`. Each line is named by the round-of-16 ties under it. */
+    function drawnKnockout() {
+      const wc32 = getTemplate("wc32")!;
+      const [groups, knockout] = wc32.divisions[0]!.stages;
+      const progression = knockout!.progression!;
+      const poolKeys = GROUPS.slice(0, groups!.groups!);
+      const pots = expandSources(progression.sources, () => ({ poolKeys }));
+      const placed = placeDescriptors(pots, progression.placement, progression.map, knockout!.kind);
+      const qualifierOf = new Map<string, string>(
+        placed.map((p, i) => {
+          if (p.descriptor.kind !== "group_rank") throw new Error(`not a group finisher: ${p.descriptor.kind}`);
+          return [`slot:${i + 1}`, `${p.descriptor.pool}${p.descriptor.rank}`] as const;
+        }),
+      );
+      const gen = generate(knockout!.kind, {}, placed.map((_, i) => ({ id: `slot:${i + 1}`, seed: i + 1, swiss_first_round: null })), new Map());
+      const under = new Map<string, string[]>(); // extKey -> the round-of-16 ties that feed it
+      for (const g of [...gen].sort((a, b) => a.roundNo - b.roundNo)) {
+        if (g.roundNo === 1) under.set(g.extKey, [tie(`${qualifierOf.get(g.home!)} v ${qualifierOf.get(g.away!)}`)]);
+        else under.set(g.extKey, [...under.get(g.homeFrom!.extKey)!, ...under.get(g.awayFrom!.extKey)!].sort());
+      }
+      const round = (n: number) => gen.filter((g) => g.roundNo === n).map((g) => under.get(g.extKey)!);
+      return { gen, qualifiers: [...qualifierOf.values()].sort(), round };
+    }
+    const sorted = (lists: string[][]) => lists.map((l) => l.join(" | ")).sort();
+
+    it("is version 2, takes the top 2 of each of 8 groups into 16 places, and waits for Confirm", () => {
+      const wc32 = getTemplate("wc32")!;
+      expect(wc32.version).toBe(2);
+      const [groups, knockout] = wc32.divisions[0]!.stages;
+      expect(wc32.divisions[0]!.stages.map((s) => s.kind)).toEqual(["group", "knockout"]);
+      expect(groups!.groups).toBe(GROUPS.length);
+      expect(groups!.progression).toBeUndefined(); // nothing precedes the group stage
+      expect(knockout!.size).toBe(16);
+      expect(knockout!.progression?.sources.map((s) => s.stage)).toEqual(["previous"]);
+      expect(knockout!.progression?.sources[0]?.take).toEqual([{ kind: "topNPerGroup", n: 2 }]);
+      expect(knockout!.progression?.timing).toBe("setup");
+      expect(drawnKnockout().qualifiers).toEqual(GROUPS.flatMap((g) => [`${g}1`, `${g}2`]));
+    });
+
+    it("draws the eight round-of-16 ties: each group winner against the runner-up of its paired group", () => {
+      const expected = HALVES.flat(2).map(tie).sort();
+      expect(expected, "premise: eight ties").toHaveLength(8);
+      expect(drawnKnockout().round(1).flat().sort()).toEqual(expected);
+    });
+
+    it("feeds the four quarter-finals and keeps the two halves of the draw apart until the final", () => {
+      const drawn = drawnKnockout();
+      expect(sorted(drawn.round(2))).toEqual(sorted(HALVES.flat().map((qf) => qf.map(tie).sort())));
+      expect(sorted(drawn.round(3)), "the semi-finals are the two halves").toEqual(sorted(HALVES.map((half) => half.flat().map(tie).sort())));
+      expect(drawn.gen.filter((g) => g.roundNo === 4), "one final").toHaveLength(1);
+      expect(drawn.gen).toHaveLength(15);
+    });
+
+    it("two qualifiers from one group can only meet in the final", () => {
+      const semis = drawnKnockout().round(3);
+      expect(semis, "premise: two semi-finals").toHaveLength(2);
+      let checked = 0;
+      for (const g of GROUPS) {
+        const halfOf = (q: string) => semis.findIndex((ties) => ties.some((t) => t.split(" v ").includes(q)));
+        expect([halfOf(`${g}1`), halfOf(`${g}2`)].sort(), `group ${g}`).toEqual([0, 1]);
+        checked++;
+      }
+      expect(checked).toBe(GROUPS.length);
+    });
   });
 
   // P7/D1b — the 3 entries StageSeeding unlocked. Each pins `take`,
@@ -171,9 +260,10 @@ describe("template catalog", () => {
       expect(super8.progression?.sources).toHaveLength(1);
       expect(super8.progression?.sources[0]?.stage).toBe("previous");
       expect(super8.progression?.sources[0]?.take).toEqual([{ kind: "topNPerGroup", n: 2 }]);
-      expect(super8.progression?.placement).toBe("snake");
+      // Owner ruling (P1 G3): group-mates are drawn apart, A1 C1 B2 D2 | B1 D1 A2 C2 (super-groups-draw.test.ts runs the placement).
+      expect(super8.progression?.placement).toBe("seeded_map");
       expect(super8.progression?.timing).toBe("setup");
-      expect(super8.progression?.map).toBeUndefined();
+      expect(super8.progression?.map?.map((m) => `${m.slot}:${m.source}`)).toEqual(["1:A1", "2:B1", "3:D1", "4:C1", "5:B2", "6:A2", "7:C2", "8:D2"]);
 
       const sfAndFinal = stages[2]!;
       expect(sfAndFinal.size).toBe(4);
@@ -318,9 +408,9 @@ describe("template catalog", () => {
 
     it("X-BD-3 t20-super8 is byte-identical", () => {
       // pin, no defect expected: the file as committed before W5 touched the catalog, minus the deleted suggestedCourtTags key
-      // (2026-12-07 owner ruling; re-pinned, the only byte change).
+      // (2026-12-07 owner ruling; re-pinned), and the Super 8 draw that keeps group-mates apart, version 2 (P1 G3; re-pinned).
       const bytes = readFileSync(join(__dirname, "..", "catalog", "t20-super8.json"));
-      expect(createHash("sha256").update(bytes).digest("hex")).toBe("c92fbe5ed0f8b8294a9bb6d775a7ea7a83c6a191c0470dd1ec2cbbd7fb7ad3e4");
+      expect(createHash("sha256").update(bytes).digest("hex")).toBe("eb7b7a0dd1d753f49cf562daa01edded427ad65ca5e3b521981dcdd57621e291");
       // And with no choice a fixed template resolves to itself: the very object, so every existing create is unchanged.
       const t20 = getTemplate("t20-super8")!;
       const r = resolveTemplate(t20, undefined);

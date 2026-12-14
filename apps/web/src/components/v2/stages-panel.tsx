@@ -14,18 +14,25 @@
 // Delete) on the left, the Match rules / Points / Tie-breaks buttons on the right -
 // and its rows sit under one bar per round (the round's name, "N of M played", and
 // its time span), not under day headings.
-import { tooFewGroupEntrantsText } from "@/lib/group-precondition";
-import { Fragment, useEffect, useMemo, useRef, useState } from "react";
+import {
+  classifyActError,
+  generatePreconditionMessage,
+  onlinePackageRefusalOf,
+  ruleRefusalOf,
+  type MatchNameLookup,
+  type StageNameLookup,
+} from "@/lib/classify-act-error";
+export { classifyActError, generatePreconditionMessage };
+export type { MatchNameLookup, StageNameLookup };
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState, useTransition, type ReactNode } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { routes } from "@/lib/routes";
+import { teamSuggestions } from "@/lib/team-suggestions";
 import { FORMAT_BOUNDS } from "@/lib/format-bounds";
 import { groupsKoTake } from "@/lib/format-templates";
 import { defaultGroupCount, groupCountsFor, GroupTakeField, type GroupSource } from "@/components/v2/add-stage-group-take";
 import { apiV1, ApiV1Error } from "@/lib/client-v1";
-import { ruleRefusalText } from "@/lib/rule-errors";
-import { SWISS_ABANDONED_BOARDS_REASON, abandonedBoardsOf } from "@/lib/swiss-abandoned-refusal";
-import { ABANDONED_MATCHES_REASON, heldMatchesOf } from "@/lib/abandoned-matches-refusal";
 import { rulesWriteErrorText } from "@/lib/config-issue-copy";
 import { PLAYED_REFUSAL_CODE } from "@/lib/played-fixture-statuses";
 import { SCHEDULE_LOCKED_CODE } from "@/lib/schedule-lock";
@@ -36,7 +43,6 @@ import { isUndoRefusalCode, undoRefusalText } from "@/lib/undo-refusals";
 import { isRoundRobinRefusalCode } from "@/lib/roundrobin-refusals";
 import { pointsAdjustmentOffered } from "@/lib/points-adjustment-offer";
 import { PointsAdjustmentDialog, type AdjustmentsRead } from "@/components/v2/points-adjustment-dialog";
-import { completedSeedingFailedText } from "@/lib/completed-seeding-failed";
 import { isKnockoutRefusalCode, knockoutRefusalText } from "@/lib/knockout-refusals";
 import { doubleElimRefusalText } from "@/lib/double-elim-refusals";
 import { knockoutUpdateDrawOffered } from "@/lib/bracket-reconcile";
@@ -63,20 +69,18 @@ import { UpgradeGate } from "@/components/upgrade-gate";
 import type { ViewerPlan } from "@/lib/viewer-plan";
 import type { HoldState } from "@/server/relay/domain/session";
 import { useConfirm } from "@/components/ui/confirm-provider";
-import { ChevronRight } from "lucide-react";
+import { ChevronRight, SlidersHorizontal } from "lucide-react";
 import { useLocaleOrDefault, useMsg, useMsgPlural } from "@/components/i18n/dict-provider";
 import { useNow } from "@/components/public-site/match-centre/use-now";
 import { seedingErrorMessage } from "@/lib/seeding-error";
-import { scoringErrorText } from "@/lib/scoring-vocab";
 import type { Dict, Locale } from "@/lib/i18n-constants";
 import type { MessageKey } from "@/lib/messages";
 import { americanoErrorText } from "@/lib/americano-error";
 import { doorRound, mexicanoDoor } from "@/lib/americano-door";
-import { onlinePackageRefusalText } from "@/lib/online-package-refusal";
 import { DEFAULT_MATCH_MINUTES, isUnscheduledFixture } from "@/lib/division-phase";
 import { feedLabels, type FeedRow } from "@/lib/schedule-board";
 import { roundRoleFor, roundRoleLabel } from "@/lib/round-role-label";
-import { parseRoundRoleKey, type PointsRule } from "@seazn/engine/competition";
+import { parseRoundRoleKey, type PointsRule, type ProgressionSpec } from "@seazn/engine/competition";
 import { TagChipInput } from "@/components/ui/tag-chip-input";
 // Per-stage rules row (design §T5, D7; W2c Task 17). Match Day C2: the format, points and tie-breaks are the ONE component
 // each (`components/v2/rules/`), the same the division builder and the Division rules strip render, so the editors cannot
@@ -96,14 +100,17 @@ import { rulesLineText } from "@/lib/rules-line";
 import { showKindPill, tiesSummary } from "@/lib/stage-card/layout";
 import { stageKindLabel, stageLabelKind } from "@/lib/stage-kind-label";
 import { stageCardCollapse, stageCounts, unitLabelKey } from "@/lib/stage-card/summaries";
-import { pointsDiffer, stageTakesPoints } from "@/components/v2/stage-rules/stage-points-model";
+import { pointsDiffer, stagePaysResultPoints, stageTakesPoints } from "@/components/v2/stage-rules/stage-points-model";
 import { TiebreaksEditor, stageLikeOf } from "@/components/v2/rules/tiebreaks-editor";
 import { DivisionRulesStrip, TOGGLE_OFF, TOGGLE_ON, type DivisionRulesStripProps, type RulesPanel } from "@/components/v2/rules/division-rules-strip";
+import { thirdPlaceModeOf } from "@/lib/third-place";
 import { BracketPanel } from "@/components/v2/bracket-panel";
 import { FinalPlacesCard } from "@/components/final-places-card";
 import type { FinalPlacesView } from "@/lib/final-places-view";
 import { WithReasonTip } from "@/components/v2/desk/reason-tip";
 import { bracketAccess, bracketPlacement } from "@/lib/bracket-view";
+import { BYE_REASON_KEYS, byeReason, placedByQualifying, roundOneByes } from "@/lib/bye-reason";
+import { isReconcilingBracketKind } from "@/lib/reconciling-bracket-kinds";
 import { inheritedOrder as inheritedOrderOf, stagePooled, takesBestNthFrom, tiebreaksDiffer } from "@/components/v2/stage-rules/stage-tiebreaks-model";
 import type { StageTableRules } from "@/server/api-v1/schemas";
 import { isStagePreset, resolvedStageCfg, stageFormatSaveFragment } from "@/components/v2/stage-rules/stage-row-model";
@@ -134,6 +141,8 @@ import {
   nextUnseatedSwissRound,
   swissRoundHasPlayedResult,
 } from "@/lib/swiss-shell";
+import { swissGamesToFinish } from "@/lib/swiss-waiting-boards";
+import { SWISS_UNFINISHED_BOARDS_REASON, unfinishedBoardsOf, type UnfinishedBoard } from "@/lib/swiss-unfinished-refusal";
 // The Swiss shape legend (owner-approved 2026-09-22, option B) — the one line
 // under a swiss stage's title. Pure derivation + copy assembly live there; see
 // that module's header for why the match count is taken from the FIELD and
@@ -146,12 +155,8 @@ import { tableCutDriftOf, tableCutDriftText, type TableCutDrift } from "@/lib/ta
 // Swiss round-1 pairing (spec 2026-09-22-swiss-round-one-pairing, "UI") — the
 // split button's menu. Client-safe leaves only: never the
 // `@seazn/engine/scheduling` barrel (the whole solver; `@seazn/scheduler` is the grpc side).
-import {
-  SWISS_PAIRING_NOT_SWISS_CODE,
-  SWISS_PAIRING_ROUND_ONE_ONLY_CODE,
-  type SwissPairingMode,
-} from "@/lib/swiss-pairing";
-import { swissPairingMenuFor, swissUnpairChangeHint, type EntrantSwissFirstRounds } from "@/lib/swiss-pairing-menu";
+import type { SwissPairingMode } from "@/lib/swiss-pairing";
+import { swissPairingMenuFor, swissSeatRoute, swissUnpairChangeHint, type EntrantSwissFirstRounds } from "@/lib/swiss-pairing-menu";
 import { swissDoorRefusalText } from "@/lib/swiss-door-refusal";
 import { ROOT_KNOCKOUT_KINDS, isRunningRootSwiss } from "@/lib/open-entry-stages";
 // Competition Desk W2 (Task 4) — the run sheet's grouping builder + the
@@ -159,7 +164,11 @@ import { ROOT_KNOCKOUT_KINDS, isRunningRootSwiss } from "@/lib/open-entry-stages
 // `BRACKET_STAGE_KINDS`) are the SINGLE authorities now (R2a/R10,
 // docs/superpowers/specs/2026-09-02-competition-desk-prompts/_INDEX.md) —
 // this file's own former copies are deleted below.
-import { buildRunSheet, isBye, latchedOpen, matchesBegun, roundDone, type RunSheetFixture, type RunSheetOnlinePlay } from "@/lib/run-sheet-groups";
+import { buildRunSheet, countsAsMatch, isBye, latchedOpen, matchesBegun, roundDone, type RunSheetFixture, type RunSheetOnlinePlay } from "@/lib/run-sheet-groups";
+import { ADVANCE_SOURCE_KINDS, advanceOffer, nextStageBySeq, runAdvance, type AdvanceOffer } from "@/lib/advance-stage";
+import { resolveSeedingSourceStage } from "@/lib/seeding-source-ready";
+import { ADD_STAGE_KINDS } from "@/lib/add-stage-kinds";
+import { advanceErrorText } from "@/lib/advance-stage-error";
 import type { ForfeitEntrantStatuses } from "@/lib/forfeit-tag";
 import { RUN_SHEET_FILTER_LABEL, RunSheet, RunSheetFilterBar, runSheetHasRows, type RunSheetFilter } from "@/components/v2/desk/run-sheet";
 import { foldedTally, type FoldedRunSheetRound } from "@/lib/run-sheet-paging";
@@ -300,6 +309,12 @@ interface FixtureRow {
  *  either way. A page render WITH folded rounds always sends a new array (the server builds it each time), and the sheet then
  *  re-reads every folded round it has open (review I1) - which is the point, not a waste. */
 const NO_FOLDED_ROUNDS: readonly FoldedRunSheetRound[] = [];
+/** #170: the folded Division rules card's id, for the fixtures bar button's `aria-controls` (one per page). */
+const RULES_CARD_ID = "division-rules-card";
+/** #281: how many searched entrants one `rounds?entrants=` read carries. */
+const SEARCH_IDS_PER_READ = 150;
+// A constant, not a `{}` default in the signature: the scroll after a press re-reads this prop by identity.
+const NO_PROPOSALS: Readonly<Record<string, "draft" | "stale" | "confirmed">> = {};
 
 function toRunSheetFixture(f: FixtureRow): RunSheetFixture {
   return {
@@ -574,6 +589,9 @@ interface Props {
   /** Final places (Option A, owner 2026-12-02): each knockout stage's "Final places" card, built on the server from the one reader
    *  (`finalPlacesOfDivision`, staff copy: the "Out in ..." line included). Absent for a stage with no final place yet. */
   finalPlaces?: Readonly<Record<string, FinalPlacesView>>;
+  /** P1 group 3 (#1, #2): each setup-timing stage's live proposal, by stage id, from the proposals the division page loads.
+   *  Decides whether the source card offers "Start the knockout" and whether a press asks for a new draft. */
+  proposalStatus?: Readonly<Record<string, "draft" | "stale" | "confirmed">>;
 }
 
 // PROMPT-66: stage kinds that accept an ad-hoc match (standings fold every
@@ -726,7 +744,7 @@ function scrollIntoViewIfHidden(el: HTMLElement) {
   el.scrollIntoView({ block: "nearest", behavior: reduce ? "auto" : "smooth" });
 }
 
-export function StagesPanel({ divisionId, competitionId, orgSlug, compSlug, divSlug, stages, fixtures, foldedRounds = NO_FOLDED_ROUNDS, entrantNames, entrantBadges, headlines, pools, activeEntrantIds, entrantSeeds, entrantSwissFirstRounds, venues = [], rosterDrift = {}, canEdit, canSettle, sportKey, variantKey = null, divisionConfig = {}, ruleDict, pointsDict, formatLockedStageIds = [], pinnedStagePoints = {}, stageTableRules = {}, tz, orgTz, canExport, matchMinutes = DEFAULT_MATCH_MINUTES, viewerPlan, streamStates, awaitingSettle, onlinePlay, kickoffs, onlineAwaitsStart = false, arbiterHref = null, matchDayHref = null, rulesStrip, initialOpenPanels, attentionStageIds, divisionStatus, swissRoundControls, entrantStatuses, swissCutDrift, knockoutCutDrift, tableCutDrift, knockoutWaiting = [], tableWaiting = [], tableLatePools = null, drawSeeds = {}, crossPoolDraws = {}, thirdPlaceDropped = [], startedKnockoutStageIds = [], resetLockedStageIds = [], finalPlaces = {} }: Props) {
+export function StagesPanel({ divisionId, competitionId, orgSlug, compSlug, divSlug, stages, fixtures, foldedRounds = NO_FOLDED_ROUNDS, entrantNames, entrantBadges, headlines, pools, activeEntrantIds, entrantSeeds, entrantSwissFirstRounds, venues = [], rosterDrift = {}, canEdit, canSettle, sportKey, variantKey = null, divisionConfig = {}, ruleDict, pointsDict, formatLockedStageIds = [], pinnedStagePoints = {}, stageTableRules = {}, tz, orgTz, canExport, matchMinutes = DEFAULT_MATCH_MINUTES, viewerPlan, streamStates, awaitingSettle, onlinePlay, kickoffs, onlineAwaitsStart = false, arbiterHref = null, matchDayHref = null, rulesStrip, initialOpenPanels, attentionStageIds, divisionStatus, swissRoundControls, entrantStatuses, swissCutDrift, knockoutCutDrift, tableCutDrift, knockoutWaiting = [], tableWaiting = [], tableLatePools = null, drawSeeds = {}, crossPoolDraws = {}, thirdPlaceDropped = [], startedKnockoutStageIds = [], resetLockedStageIds = [], finalPlaces = {}, proposalStatus = NO_PROPOSALS }: Props) {
   const msg = useMsg();
   // Owner-approved redesign, "Option A" (Task 10 follow-up) — the stage
   // card body's fixtures-progress summary, below. `useMsgPlural`, the
@@ -788,8 +806,21 @@ export function StagesPanel({ divisionId, competitionId, orgSlug, compSlug, divS
   // locale; `plan` is the Finish it confirms (null: not offered). Cleared by any later act() / Swiss write, exactly as the
   // red line is.
   const [pairingRefusal, setPairingRefusal] = useState<{ stageId: string; notice: NoPairingNotice; plan: SwissFinishPlan | null } | null>(null);
+  // #275: a Pair next refused because games of the round are still to finish - the boards, listed as links to their
+  // matches. Cleared with `pairingRefusal`.
+  const [unfinishedBoards, setUnfinishedBoards] = useState<UnfinishedBoard[] | null>(null);
   const [paywallFeature, setPaywallFeature] = useState<string | null>(null);
-  const [busy, setBusy] = useState<string | null>(null); // stage id in flight
+  // #207/#294: a stage action stays busy until the screen has the new rows. `inFlight` is the request; `router.refresh()`
+  // answers at once, so it runs in a transition (`refreshBusy`) and `refreshing` holds the stage until the new page renders.
+  // A refused action refreshes outside the transition, so it releases as soon as it answers.
+  const [inFlight, setInFlight] = useState<string | null>(null); // stage id whose request is out
+  const [refreshFor, setRefreshFor] = useState<string | null>(null);
+  const [refreshing, startRefresh] = useTransition();
+  const busy = inFlight ?? (refreshing ? refreshFor : null);
+  const refreshBusy = (stageId: string) => {
+    setRefreshFor(stageId);
+    startRefresh(() => router.refresh());
+  };
   const [notice, setNotice] = useState<string | null>(null);
   // "Générer les matchs" precondition-not-met (design/fix-ui/03 §"misleading
   // success message"): distinct from `notice` (success, green) and `error`
@@ -917,6 +948,17 @@ export function StagesPanel({ divisionId, competitionId, orgSlug, compSlug, divS
     // Keyed on the two props every refresh re-sends and nothing else changes (`tableWaiting` / `knockoutWaiting` default to a new
     // `[]` each render, which would fire this in the bump's own commit and spend the re-check before the refresh lands).
   }, [fixtures, stages]);
+  // P1 group 3 (#2): after "Start the knockout" the next stage's panel (`#progression-<id>`, above this one on the page) is
+  // brought into view. It may not be there yet - it arrives with the refresh - so the target waits until it is.
+  const advanceScrollTo = useRef<string | null>(null);
+  const [advanceScroll, setAdvanceScroll] = useState(0);
+  useEffect(() => {
+    if (advanceScrollTo.current === null || typeof document === "undefined") return;
+    const panel = document.getElementById(`progression-${advanceScrollTo.current}`);
+    if (!panel) return;
+    advanceScrollTo.current = null;
+    scrollUnderHeader(panel);
+  }, [advanceScroll, proposalStatus, fixtures]);
   // m2 (fix round 2): the sheet's Add match opens its form inside the card, behind the scrim - on a phone it closes the sheet and
   // brings the form into view the same way.
   const [addMatchScroll, setAddMatchScroll] = useState(0);
@@ -953,13 +995,38 @@ export function StagesPanel({ divisionId, competitionId, orgSlug, compSlug, divS
   // organiser had to find. Match Day is where "today" lives now. (Spec 2026-09-30 §2: the checkout return lands on the fixture
   // page, so D2's `initialRunSheetFilter` is gone.)
   const [filter, setFilter] = useState<RunSheetFilter>("all");
+  // P1 G3 #281: the run sheet's name search, over the whole division and over the chips - pressing a chip clears it.
+  const [search, setSearch] = useState("");
+  const pickFilter = (next: RunSheetFilter) => {
+    setSearch("");
+    setFilter(next);
+  };
+  // #281: a stage's rows for the searched names, folded rounds included. A stable identity (the sheet re-asks on a new one), asked
+  // in slices so a long list of names stays inside the request line's limit.
+  const searchRounds = useCallback(
+    async (stageId: string, entrantIds: string[]): Promise<RunSheetFixture[]> => {
+      const rows = new Map<string, FixtureRow>();
+      for (let at = 0; at < entrantIds.length; at += SEARCH_IDS_PER_READ) {
+        const q = new URLSearchParams({ division: divisionId, stage: stageId, entrants: entrantIds.slice(at, at + SEARCH_IDS_PER_READ).join(",") });
+        const res = await fetch(`${routes.division(orgSlug, compSlug, divSlug)}/rounds?${q}`, { headers: { accept: "application/json" } });
+        if (!res.ok) throw new Error(`rounds ${res.status}`);
+        for (const row of ((await res.json()) as { data: FixtureRow[] }).data) rows.set(row.id, row);
+      }
+      return [...rows.values()].map(toRunSheetFixture);
+    },
+    [divisionId, orgSlug, compSlug, divSlug],
+  );
   // Match Day C3: which of each stage's three settings panels (Match rules / Points / Tie-breaks) is open, as `${stageId}:${panel}`.
   // Owned here, like `addingTo` and `openRailFor`, so the header's buttons (stateless inline JSX: the test harness never walks a
   // nested component's render) and the panels they open share it. Several can be open at once.
   const [openPanels, setOpenPanels] = useState<ReadonlySet<string>>(
-    () => new Set(stages.flatMap((st) => (initialOpenPanels ?? []).map((panel) => `${st.id}:${panel}`))),
+    () => new Set(stages.flatMap((st) => (initialOpenPanels ?? []).filter((panel) => panel !== "bracket").map((panel) => `${st.id}:${panel}`))),
   );
-  const panelOpen = (stageId: string, panel: StagePanelKey): boolean => openPanels.has(`${stageId}:${panel}`);
+  // P1 G3 #81 (owner 14 Dec): a knockout's tree is open until it is closed by hand, so what is held is the stages CLOSED - a bracket
+  // drawn after a press is open too. It is not in `openPanels`, which keeps a card from starting folded: a finished knockout still does.
+  const [closedBrackets, setClosedBrackets] = useState<ReadonlySet<string>>(() => new Set());
+  const panelOpen = (stageId: string, panel: StagePanelKey): boolean =>
+    panel === "bracket" ? !closedBrackets.has(stageId) : openPanels.has(`${stageId}:${panel}`);
   // Match Day PB1: which completed cards the person has folded / opened by hand, by stage id - their tap over the card's default
   // (`stageCardCollapse`). Kept for the page visit and nothing longer: no storage, a reload starts every card from its default again.
   const [stageToggled, setStageToggled] = useState<ReadonlyMap<string, boolean>>(() => new Map());
@@ -968,13 +1035,22 @@ export function StagesPanel({ divisionId, competitionId, orgSlug, compSlug, divS
   // person's fold, so it is never hidden behind a choice made before it existed. Both are written during render, never in an effect.
   const [stageLatch, setStageLatch] = useState<ReadonlyMap<string, boolean>>(() => new Map());
   const [attentionWas, setAttentionWas] = useState<ReadonlySet<string>>(() => new Set(attentionStageIds ?? []));
-  const togglePanel = (stageId: string, panel: StagePanelKey) =>
-    setOpenPanels((prev) => {
+  // #170: once play has started (a real match past `scheduled`, folded rounds' too) the Division rules card folds into a button in the
+  // fixtures bar. Read once, like the card latches above: a match that starts during the visit must not move the card under the reader.
+  const [rulesFold] = useState(
+    () => matchesBegun(fixtures.map(toRunSheetFixture)) + foldedRounds.reduce((n, r) => n + r.begun, 0) > 0,
+  );
+  // A deep link into the card (`?format=open`, an open panel) opens it.
+  const [rulesOpen, setRulesOpen] = useState(() => rulesStrip?.format?.initialOpen === true || (rulesStrip?.initialOpen?.length ?? 0) > 0);
+  const togglePanel = (stageId: string, panel: StagePanelKey) => {
+    const flip = (key: string) => (prev: ReadonlySet<string>) => {
       const next = new Set(prev);
-      const key = `${stageId}:${panel}`;
       if (!next.delete(key)) next.add(key);
       return next;
-    });
+    };
+    if (panel === "bracket") setClosedBrackets(flip(stageId));
+    else setOpenPanels(flip(`${stageId}:${panel}`));
+  };
   const closePanel = (stageId: string, panel: RulesPanel) => {
     setOpenPanels((prev) => {
       const next = new Set(prev);
@@ -1030,10 +1106,11 @@ export function StagesPanel({ divisionId, competitionId, orgSlug, compSlug, divS
     setWarning(null);
     setNextRound(null);
     setPairingRefusal(null);
-    setBusy(stageId);
+    setUnfinishedBoards(null);
+    setInFlight(stageId);
     try {
       setNotice(await write());
-      router.refresh();
+      refreshBusy(stageId);
       return null;
     } catch (err) {
       const refusal = refusalOf(err);
@@ -1046,7 +1123,7 @@ export function StagesPanel({ divisionId, competitionId, orgSlug, compSlug, divS
       if (err instanceof ApiV1Error) router.refresh();
       return refusal;
     } finally {
-      setBusy(null);
+      setInFlight(null);
       closeRailSheet(stageId);
     }
   }
@@ -1101,10 +1178,11 @@ export function StagesPanel({ divisionId, competitionId, orgSlug, compSlug, divS
 
   async function act(
     stageId: string,
-    action: "generate" | "complete" | "delete" | "unpair" | "draw_next",
-    // Swiss round 1 only: the organiser's split-button pick, already reduced
+    action: "generate" | "complete" | "advance" | "delete" | "unpair" | "draw_next",
+    // `pairing` — Swiss round 1 only: the organiser's split-button pick, already reduced
     // to "the non-default mode, or nothing" by `swissPairingOverride`.
-    opts?: { pairing?: SwissPairingMode },
+    // `advance` — the offer the card drew "Start the knockout" from.
+    opts?: { pairing?: SwissPairingMode; advance?: AdvanceOffer },
   ): Promise<boolean> {
     // Resolves whether the action LANDED — the rail's split button clears its
     // round-1 pick only on `true` (review M2). A refused or failed action is
@@ -1115,21 +1193,28 @@ export function StagesPanel({ divisionId, competitionId, orgSlug, compSlug, divS
     setWarning(null);
     setNextRound(null);
     setPairingRefusal(null);
+    setUnfinishedBoards(null);
     setGameExists(false);
     setSharedOffer(null);
-    setBusy(stageId);
+    setInFlight(stageId);
     try {
       if (action === "delete") {
         await apiV1(`/api/v1/stages/${stageId}`, { method: "DELETE" });
         setNotice(msg("schedule.notice.stageDeleted"));
       } else if (action === "generate") {
+        const kind = stages.find((s) => s.id === stageId)?.kind;
         const out = await apiV1<GenerateNoticeWire>(`/api/v1/stages/${stageId}/generate`, {
           method: "POST",
           // `{}` stays the body for every ordinary press — the server still
-          // accepts it and applies its own default.
-          json: opts?.pairing ? { pairing: opts.pairing } : {},
+          // accepts it and applies its own default. P1 G3 (#75): a Swiss press
+          // also asks for round 1, so "Draw round 1" is one press; the server
+          // ignores it once the stage has matches.
+          json: {
+            ...(opts?.pairing ? { pairing: opts.pairing } : {}),
+            ...(kind === "swiss" ? { pairRoundOne: true } : {}),
+          },
         });
-        setNotice(generateNoticeText(out, msg, msgPlural, locale));
+        setNotice(generateNoticeText(out, msg, msgPlural, locale, kind));
         // W3 T11 review m1: a caution, not a success — the amber channel.
         setWarning(generateWarningText(out, msgPlural));
         // W3 app-B T7 (X-SW-10): and the look-ahead's caution, in its own line. Pair next is pressed inside the phone's
@@ -1140,6 +1225,19 @@ export function StagesPanel({ divisionId, competitionId, orgSlug, compSlug, divS
         // open by name; that refusal is said in `classifyActError` (americanoErrorText), with a refresh for the board that offered the press.
         await apiV1(`/api/v1/stages/${stageId}/next-round`, { method: "POST", json: {} });
         setNotice(msg("americano.drawNext.done"));
+      } else if (action === "advance") {
+        const offer = opts?.advance;
+        if (!offer) throw new Error("advance pressed on a stage that offers none");
+        const outcome = await runAdvance(offer, proposalStatus[offer.nextStageId], {
+          complete: () => apiV1(`/api/v1/stages/${stageId}/complete`, { method: "POST", json: {} }),
+          propose: () => apiV1(`/api/v1/stages/${offer.nextStageId}/seed-proposal`, { method: "POST", json: { keep_same_slate: true } }),
+        });
+        if (outcome === "waiting") setNotice(msg("stageCard.waitingOn", { stage: offer.waitingOn ?? "" }));
+        else if (outcome === "not_ready") setNotice(msg("schedule.notice.notReady"));
+        else {
+          advanceScrollTo.current = offer.nextStageId;
+          setAdvanceScroll((n) => n + 1);
+        }
       } else if (action === "unpair") {
         const out = await apiV1<{ cleared: number; round: number }>(
           `/api/v1/stages/${stageId}/unpair`,
@@ -1170,13 +1268,25 @@ export function StagesPanel({ divisionId, competitionId, orgSlug, compSlug, divS
                 : msg("schedule.notice.completed"),
         );
       }
-      router.refresh();
+      refreshBusy(stageId);
       return true;
     } catch (err) {
       // Unreadable details (a stale server) read null: the generic Swiss branch below says the generic sentence.
       const noPairing = err instanceof ApiV1Error && err.code === "SWISS_NO_LEGAL_PAIRING" ? noPairingDetailsOf(err.extra) : null;
+      // Boards that do not parse read null: the classifier below says the generic translated sentence.
+      const unfinished =
+        err instanceof ApiV1Error && err.code === "STAGE_NOT_READY" && err.extra.reason === SWISS_UNFINISHED_BOARDS_REASON
+          ? unfinishedBoardsOf(err.extra)
+          : null;
       if (err instanceof ApiV1Error && err.code === "PAYMENT_REQUIRED") {
         setPaywallFeature(String(err.extra.feature_key ?? ""));
+      } else if (action === "advance") {
+        const text = advanceErrorText(err, msg, msgPlural, locale, opts?.advance?.restorable ?? false);
+        if (classifyActError(err, msg, locale).tone === "warning") setWarning(text);
+        else setError(text);
+        setOpenRailFor(null);
+        // The press may have completed the source stage before it was refused: the board is re-read either way.
+        router.refresh();
       } else {
         if (action === "unpair" && isOnlineGameExists(err)) {
           setGameExists(true);
@@ -1192,6 +1302,12 @@ export function StagesPanel({ divisionId, competitionId, orgSlug, compSlug, divS
           const plan = noPairingFinishPlan(noPairing, stageRounds);
           setPairingRefusal({ stageId, notice: noPairingNotice(plan ? noPairing : { ...noPairing, canFinish: false }), plan });
           setOpenRailFor(null);
+        } else if (unfinished !== null) {
+          // #275: the button should have been waiting, so this page is stale - re-read it, and list what is left. The
+          // phone's Stage-tools sheet closes, as below, so the list is what shows.
+          setUnfinishedBoards(unfinished);
+          setOpenRailFor(null);
+          router.refresh();
         } else if (err instanceof ApiV1Error && err.code === "KO_THIRD_PLACE_TOO_FEW") {
           const text = msg("thirdPlace.tooFewCount", { count: Number(err.extra.entrants ?? 0) });
           setError(text);
@@ -1224,7 +1340,7 @@ export function StagesPanel({ divisionId, competitionId, orgSlug, compSlug, divS
       }
       return false;
     } finally {
-      setBusy(null);
+      setInFlight(null);
       closeRailSheet(stageId);
     }
   }
@@ -1259,19 +1375,20 @@ export function StagesPanel({ divisionId, competitionId, orgSlug, compSlug, divS
     // Final review m1: a refusal notice (and its live Finish) describes the stage this Rebuild replaces — cleared, as act and
     // swissStageWrite clear it.
     setPairingRefusal(null);
+    setUnfinishedBoards(null);
     setGameExists(false);
-    setBusy(stageId);
+    setInFlight(stageId);
     try {
       const out = await apiV1<{ created: number; existing: number } & RebuiltOutcome>(
         `/api/v1/stages/${stageId}/rebuild`,
         { method: "POST", json: {} },
       );
       setNotice(rebuiltNotice(out, msg, msgPlural));
-      router.refresh();
+      refreshBusy(stageId);
     } catch (err) {
       showRebuildRefusal(err);
     } finally {
-      setBusy(null);
+      setInFlight(null);
       bumpOutcomeScroll();
     }
   }
@@ -1321,6 +1438,9 @@ export function StagesPanel({ divisionId, competitionId, orgSlug, compSlug, divS
     const active = new Set(activeEntrantIds);
     return new Set(Object.keys(entrantNames).filter((id) => !active.has(id)));
   })();
+  // #281: the entrants whose name holds what was typed (accent and case blind), or null while the box is empty.
+  const query = search.trim();
+  const runSheetSearch = query === "" ? null : { query, ids: new Set(teamSuggestions(entrantNames, query, Infinity).map((t) => t.id)) };
   const runSheetProps = {
     blocks: runSheetBlocks,
     stages,
@@ -1340,7 +1460,11 @@ export function StagesPanel({ divisionId, competitionId, orgSlug, compSlug, divS
     canSettle: canSettle ?? canEdit,
     hrefFor: (f: { fixture_no: number }) => routes.fixture(orgSlug, compSlug, divSlug, f.fixture_no),
     filter,
-    onFilter: setFilter,
+    onFilter: pickFilter,
+    search: runSheetSearch,
+    searchRounds,
+    // #281: a board sport's rows say their board (the round panel's own "Board {n}" number).
+    showBoardNo: sportKey === "boardgame",
     boardSlotOptions,
     onRescheduled: () => {
       setNotice(msg("schedule.rescheduled"));
@@ -1383,14 +1507,39 @@ export function StagesPanel({ divisionId, competitionId, orgSlug, compSlug, divS
       streamStates,
       onlinePlay,
       kickoffs,
+      searchIds: runSheetSearch?.ids,
     }) ||
     // A folded round keeps its bar under All, and under Unscheduled while it holds an unscheduled match (`foldedRoundShows`).
-    (filter === "all" && foldedRounds.length > 0) ||
-    (filter === "unscheduled" && foldedUnscheduled > 0);
+    // Under a name search (#281) its rows are not here yet, so a found name may play in it.
+    (runSheetSearch !== null
+      ? runSheetSearch.ids.size > 0 && foldedRounds.length > 0
+      : (filter === "all" && foldedRounds.length > 0) || (filter === "unscheduled" && foldedUnscheduled > 0));
+
+  // #170: the bar's own buttons. Division rules only once the card has folded into it; Documents whenever exports are on.
+  const rulesToggle = rulesStrip !== undefined && rulesFold;
+  const barTools =
+    rulesToggle || canExport ? (
+      <div data-testid="fixtures-bar-tools" className="flex min-w-0 flex-wrap gap-2 max-md:w-full md:ml-auto">
+        {rulesToggle && (
+          <button
+            type="button"
+            data-testid="fixtures-rules-toggle"
+            aria-expanded={rulesOpen}
+            aria-controls={RULES_CARD_ID}
+            onClick={() => setRulesOpen((open) => !open)}
+            className={`inline-flex min-h-11 items-center justify-center gap-1.5 rounded-lg border px-3 text-xs font-semibold focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-purple-600 max-md:flex-auto max-md:gap-1 max-md:px-1.5 ${rulesOpen ? TOGGLE_ON : TOGGLE_OFF}`}
+          >
+            <SlidersHorizontal aria-hidden className="h-4 w-4 shrink-0" />
+            {msg("rulesStrip.title")}
+          </button>
+        )}
+        {canExport && <DocumentsMenu divisionId={divisionId} competitionId={competitionId} />}
+      </div>
+    ) : null;
 
   return (
     <div className="space-y-6">
-      {rulesStrip !== undefined && <DivisionRulesStrip {...rulesStrip} />}
+      {rulesStrip !== undefined && !rulesFold && <DivisionRulesStrip {...rulesStrip} />}
       {notice && (
         <p className="flex items-center gap-2 rounded-md bg-emerald-50 px-3 py-2 text-sm text-emerald-700" role="status" data-outcome-line data-testid="schedule-notice">
           {notice}
@@ -1453,6 +1602,33 @@ export function StagesPanel({ divisionId, competitionId, orgSlug, compSlug, divS
           )}
         </div>
       )}
+      {unfinishedBoards && (
+        <div
+          role="status"
+          data-outcome-line
+          data-testid="schedule-pairing-unfinished"
+          className="flex flex-col gap-2 rounded-md bg-amber-50 px-3 py-2 text-sm text-amber-800"
+        >
+          <p>{msg("schedule.error.swissUnfinished")}</p>
+          <ul className="flex flex-col">
+            {unfinishedBoards.map((b) => {
+              const fixture = fixtures.find((f) => f.id === b.fixtureId);
+              const ref = msg("schedule.error.heldMatchRef", { round: b.round, board: b.board });
+              return (
+                <li key={b.fixtureId}>
+                  {fixture ? (
+                    <Link href={routes.fixture(orgSlug, compSlug, divSlug, fixture.fixture_no)} className="inline-flex min-h-11 items-center underline">
+                      {ref}
+                    </Link>
+                  ) : (
+                    ref
+                  )}
+                </li>
+              );
+            })}
+          </ul>
+        </div>
+      )}
       {gameExists && (
         <div data-outcome-line>
           <OnlineGameExistsNotice arbiterHref={arbiterHref} />
@@ -1478,17 +1654,6 @@ export function StagesPanel({ divisionId, competitionId, orgSlug, compSlug, divS
         </button>
       )}
 
-      {/* Print (item 8). The tz caption that used to sit beside this moved
-          into `<RunSheet>`, under its filter segment (Competition Desk W2,
-          Task 4/C2) — same `data-testid="tz-caption"`, so nothing that
-          locates it by testid needs to change. `DocumentsMenu` itself is
-          UNCHANGED here for now: it moves to the stage rail in Task 5, which
-          does not exist yet. */}
-      <div className="flex flex-wrap items-center gap-3">
-        <div className="flex-1" />
-        {canExport && <DocumentsMenu divisionId={divisionId} competitionId={competitionId} />}
-      </div>
-
       {/* Match Day B1 (spec 2026-10-31 §9, "remove the Now playing banner"): the in-play strip that floated above the rounds
           is gone — what is being played is Match Day's to show. The run sheet below still lists every match, in play or not. */}
 
@@ -1499,7 +1664,8 @@ export function StagesPanel({ divisionId, competitionId, orgSlug, compSlug, divS
       {/* Match Day C3: the division's fixtures filter, then the stage cards, each holding its own stage's rows. The wrapper keeps the
           `run-sheet` testid the desk's tests and page-level scans know (one per division, absent when there are no fixtures). */}
       <div data-testid={runSheetBlocks.length > 0 ? "run-sheet" : undefined} className="space-y-6">
-        {runSheetBlocks.length > 0 && (
+        {/* #170: one fixtures bar - the filters, then the buttons. Before there are matches it holds the buttons alone. */}
+        {runSheetBlocks.length > 0 ? (
           <div className="card">
             <RunSheetFilterBar
               blocks={runSheetBlocks}
@@ -1509,21 +1675,37 @@ export function StagesPanel({ divisionId, competitionId, orgSlug, compSlug, divS
               onlinePlay={onlinePlay}
               kickoffs={kickoffs}
               filter={filter}
-              onFilter={setFilter}
+              onFilter={pickFilter}
               foldedUnscheduled={foldedUnscheduled}
-            />
+              query={search}
+              onQuery={setSearch}
+            >
+              {barTools}
+            </RunSheetFilterBar>
           </div>
+        ) : (
+          barTools && (
+            <div className="card relative flex flex-wrap items-center gap-3 px-4 py-3" data-testid="fixtures-bar">
+              {barTools}
+            </div>
+          )
+        )}
+        {/* The folded Division rules card, directly under the bar that opens it. */}
+        {rulesStrip !== undefined && rulesFold && (
+          <DivisionRulesStrip {...rulesStrip} id={RULES_CARD_ID} folded={!rulesOpen} onExpand={() => setRulesOpen(true)} />
         )}
         {runSheetBlocks.length > 0 && !anyRowsKept && (
           <div data-testid="run-sheet-empty" className="card px-4 py-10 text-center">
             <p className="text-sm text-slate-500">
-              {msg("runsheet.emptyFilter.message", { filter: msg(RUN_SHEET_FILTER_LABEL[filter]) })}
+              {runSheetSearch !== null
+                ? msg("runsheet.search.none", { query: runSheetSearch.query })
+                : msg("runsheet.emptyFilter.message", { filter: msg(RUN_SHEET_FILTER_LABEL[filter]) })}
             </p>
-            {filter !== "all" && (
+            {runSheetSearch === null && filter !== "all" && (
               <button
                 type="button"
                 data-testid="run-sheet-empty-show-all"
-                onClick={() => setFilter("all")}
+                onClick={() => pickFilter("all")}
                 className="btn btn-ghost mt-3 min-h-11 px-3 text-xs"
               >
                 {msg("runsheet.filter.all")}
@@ -1535,6 +1717,21 @@ export function StagesPanel({ divisionId, competitionId, orgSlug, compSlug, divS
         .sort((a, b) => a.seq - b.seq)
         .map((stage) => {
         const stageFixtures = fixtures.filter((f) => f.stage_id === stage.id);
+        // #170: a knockout's Third place, mounted twice below - the control inside Match rules, the problems on the card.
+        const thirdPlace =
+          stage.kind === "knockout"
+            ? {
+                stageId: stage.id,
+                config: stage.config,
+                fed: (stage.progression !== null && stage.progression !== undefined) || activeEntrantIds === undefined,
+                started: startedKnockoutStageIds.includes(stage.id) || stageFixtures.some((f) => !isBye(toRunSheetFixture(f)) && f.status !== "scheduled"),
+                field: activeEntrantIds?.length ?? 0,
+                dropped: thirdPlaceDropped.includes(stage.id),
+                canEdit,
+              }
+            : null;
+        // Without a sport module there is no Match rules panel (`StageRulesArea` draws nothing): the card keeps the whole control.
+        const hasRulesPanel = sportKey !== undefined && moduleFor(sportKey) !== null;
         // W5 follow-ups C: the stage's folded rounds' share of every figure below (zero for a stage that ships every row).
         const foldedShare = foldedTally(foldedRounds, stage.id);
         const stageRowCount = stageFixtures.length + foldedShare.rows;
@@ -1582,13 +1779,12 @@ export function StagesPanel({ divisionId, competitionId, orgSlug, compSlug, divS
         // actions beneath it. The void Option A was built to fill is closed
         // by Option B's stacking, not by the bar, so removing it does not
         // reopen that gap. `stageInPlay` below now feeds ONLY
-        // the counts line; `stageNonByeCount` also still gates the whole
+        // the counts line; `stageMatchCount` also still gates the whole
         // block below (an all-bye stage renders neither the counts nor,
         // formerly, the bar).
         const stageInPlay = stageFixtures.filter(
           (f) => f.status === "in_play" && !isBye(toRunSheetFixture(f)),
         );
-        const stageNonByeCount = stageFixtures.filter((f) => !isBye(toRunSheetFixture(f))).length + foldedShare.nonBye;
         // D12 (T16): online boards whose round nobody has opened — not invited, not playable, owing nothing yet.
         const stageNotOpened = stageFixtures.filter((f) => onlinePlay?.[f.id]?.unopened === true);
         // Match Day C3: the buttons follow the stage's state. `stageCounts` over ALL the stage's fixtures - Swiss unseated shells and
@@ -1607,14 +1803,26 @@ export function StagesPanel({ divisionId, competitionId, orgSlug, compSlug, divS
         // Match Day E1 fix round 1 (controller ruling): the counts line's "N done" is the SAME number the stage's round bars add up to -
         // `roundDone` over the stage's real matches (byes out), i.e. `stageCounts`' settled bucket with a held match open. It used to be a
         // strict "decided / finalized" filter of its own, which read "1 played" beside the bar's "2 of 3 done" once a walkover existed.
-        const stageDone = roundDone(stageFixtures.map(toRunSheetFixture), awaitingIds).done + foldedShare.done;
+        const shownRounds = roundDone(stageFixtures.map(toRunSheetFixture), awaitingIds);
+        const stageDone = shownRounds.done + foldedShare.done;
+        // P1 G3 #77: the stage's MATCHES, the number every count on the card shows - the round bars' own totals (`countsAsMatch`):
+        // no byes (one still owed a walkover is a match) and no void line.
+        const stageMatchCount = shownRounds.total + foldedShare.rounds.reduce((n, r) => n + r.total, 0);
         // The stage's three settings buttons, built ONCE: the header row (from `md`) and the "Stage tools" sheet's top rows (below `md`,
         // an editor only) are the same list. Points and Tie-breaks only on a table stage whose rules read.
-        const takesPoints = stageTakesPoints(stage.kind);
+        const takesPoints = stagePaysResultPoints(stage.kind);
         // Match Day E1 item 3: a single-elimination knockout's tree opens from here too - LAST in the group, for everyone who can read the
         // card (the page used to draw it above the cards for every viewer). `bracketPlacement` is the one predicate for who draws what:
         // a double-elimination layout or a stepladder is not a card's to draw and keeps its place on the page.
         const bracketInCard = bracketPlacement(stage.kind, stageFixtures) === "card";
+        // P1 G3 #81: who sat out the first round, and why - for the kinds whose draw gives byes (a knockout, a double elimination).
+        // An API stage that overrides its own draw (`config.byes`, `config.slotOrder`) is left unsaid: no line here words that choice.
+        const byes =
+          isReconcilingBracketKind(stage.kind) && !Array.isArray(stage.config.byes) && !Array.isArray(stage.config.slotOrder)
+            ? roundOneByes(stageFixtures, entrantSeeds ?? {})
+            : { holders: [], others: [] };
+        const byesWhy =
+          entrantSeeds === undefined ? null : byeReason({ ...byes, seeds: entrantSeeds, fed: placedByQualifying(stage.progression, stage.config) });
         // SCF fix round 1 (owner 2026-11-03: "every knockout stage card gets a Bracket button"): EVERY bracket-kind card carries the button,
         // and `bracketAccess` says what it does - open the tree in the card (`toggle`), jump to the page's tree (`link`, the double
         // elimination layout and the stepladder, whose trees stay on the page), or sit greyed with its reason until there is something to
@@ -1706,10 +1914,25 @@ export function StagesPanel({ divisionId, competitionId, orgSlug, compSlug, divS
         // Match Day PB1 (owner 2026-11-02): a completed stage is one line - number and name, the Completed pill and "N of M done" - until
         // someone opens it. Its settings buttons and actions fold away with the body (their panels render in the body, so a button that
         // opened an unseen panel would be a lie); they come back on open. Open by default when something on the card wants a person.
-        const attention = attentionStageIds?.includes(stage.id) === true;
+        // P1 group 3 (#1, #2): "Start the knockout" / "Start the Super groups", where the next stage waits on this one. The
+        // games still to finish are matches only (`countsAsMatch`, byes out), over the rows shown and the folded rounds. A
+        // completed stage with the draw unconfirmed starts open: the button on it is the way forward.
+        const nextStage = nextStageBySeq(stages, stage);
+        const advance =
+          (canEdit
+            ? advanceOffer({
+                stage,
+                stages,
+                fixtureCount: stageRowCount,
+                unfinished:
+                  shownRounds.total - shownRounds.done + foldedShare.rounds.reduce((n, r) => n + r.total - r.done, 0),
+                proposalStatus: nextStage ? proposalStatus[nextStage.id] : undefined,
+              })
+            : null) ?? undefined;
+        const attention = attentionStageIds?.includes(stage.id) === true || advance?.state === "open";
         const collapse = stageCardCollapse({
           status: stage.status,
-          realMatches: stageNonByeCount,
+          realMatches: stageMatchCount,
           openMatches: counts.inPlay + counts.unplayed,
           attention,
           panelOpen: [...openPanels].some((key) => key.startsWith(`${stage.id}:`)),
@@ -1737,7 +1960,9 @@ export function StagesPanel({ divisionId, competitionId, orgSlug, compSlug, divS
         // The person's tap over the default - and only while the card has a toggle: a stage that stops being complete is never folded
         // behind a choice made when it was (`folded` asks `collapsible` first).
         const cardOpen = stageToggled.get(stage.id) ?? latched;
-        const folded = collapse.collapsible && !cardOpen;
+        // #281: a name search opens every card - a hit under a folded one is not found - so no card offers its fold meanwhile.
+        const cardFoldable = collapse.collapsible && runSheetSearch === null;
+        const folded = cardFoldable && !cardOpen;
         const stageBodyId = `stage-body-${stage.id}`;
         // Match Day E1 item 1: the card's old footer row ("To schedule in this stage N ->", a link to the Schedule page) is gone - the
         // counts line above the rows already says "N to schedule" in the card's own words (`stage-progress-counts`).
@@ -1756,6 +1981,8 @@ export function StagesPanel({ divisionId, competitionId, orgSlug, compSlug, divS
         const swissShellFixtures = stageFixtures.map((f) => ({ ...f, ext_key: f.ext_key ?? null }));
         const swissHasUnseated =
           stage.kind === "swiss" && nextUnseatedSwissRound(swissShellFixtures) !== null;
+        // #208: the games of the last paired round still to finish - Pair next waits for them.
+        const pairUnfinished = stage.kind === "swiss" ? swissGamesToFinish(swissShellFixtures) : 0;
         // PARTLY seated counts (2026-09-22). This asked `latestSeatedSwissRound`
         // for a WHOLLY seated round, so an organiser who deleted an entrant
         // before Start — leaving one board with a single null slot — lost the
@@ -1784,6 +2011,7 @@ export function StagesPanel({ divisionId, competitionId, orgSlug, compSlug, divS
           // corrected result or roster) — said only while that is true: a running root Swiss (the ONE predicate behind
           // the late-add rail) whose Unpair button is on offer on this same card.
           changeByUnpair: isRunningRootSwiss(stage) && canUnpairSwiss,
+          awaitingQualifiers: stage.progression != null && !Array.isArray(stage.config.qualified),
         });
         // Batch-4 m2: the same line beside Unpair when no Pair next menu carries it (every round seated).
         const unpairChangeHint = swissUnpairChangeHint({
@@ -1814,7 +2042,7 @@ export function StagesPanel({ divisionId, competitionId, orgSlug, compSlug, divS
           status: stage.status,
           config: stage.config,
           activeEntrantIds,
-          fixtureCount: stageRowCount,
+          fixtureCount: stageMatchCount,
           round: swissLegendRound(swissShellFixtures),
           stageId: stage.id,
           entrantFirstRounds: entrantSwissFirstRounds,
@@ -1872,6 +2100,20 @@ export function StagesPanel({ divisionId, competitionId, orgSlug, compSlug, divS
         // W4 B2 fix round 2 (item 1): an empty first-round place (a deleted entrant) is drift too — `rosterDriftShown` is the
         // one test, read by the banner below and by Update draw's offer.
         const hasDrift = rosterDriftShown(drift);
+        // The waiting note names the button the rail shows for seating them (read only when the card draws it).
+        const seatRoute = swissSeatRoute({
+          fixtures: swissShellFixtures,
+          canUnpair: canUnpairSwiss,
+          waitingIds: drift?.unplaced.map((e) => e.id) ?? [],
+          stageId: stage.id,
+          entrantFirstRounds: entrantSwissFirstRounds,
+        });
+        const swissSeatNote =
+          seatRoute === "redo_round_one"
+            ? msg("progression.rosterDrift.swissNoteRoundOne", { unpair: msg("schedule.unpair"), draw: msg("schedule.drawRound1") })
+            : msg("progression.rosterDrift.swissNote", {
+                button: msg(seatRoute === "draw" ? "schedule.drawRound1" : "schedule.pairNext"),
+              });
         // W4 B2 fix round 1 (item 6): a root knockout drawn before its roster moved is `active` before Start, so Generate comes
         // back as "Update draw" (place a newcomer / vacate a withdrawal in place) until the division starts.
         const updateDraw = knockoutUpdateDrawOffered({
@@ -1923,9 +2165,11 @@ export function StagesPanel({ divisionId, competitionId, orgSlug, compSlug, divS
             adhoc: ADHOC_STAGE_KINDS.has(stage.kind),
             swissHasUnseated,
             canUnpairSwiss,
+            pairUnfinished,
             deletable,
             swissRounds: swissRoundsRail,
             updateDraw,
+            advance,
           }).hasActions;
         const railEl = canEdit ? (
           <div data-testid="stage-rail" className="min-w-0 max-md:w-full md:flex md:items-center">
@@ -1935,10 +2179,11 @@ export function StagesPanel({ divisionId, competitionId, orgSlug, compSlug, divS
             busy={busy}
             fixtureCount={stageRowCount}
             counts={counts}
-            matchCount={stageNonByeCount}
+            matchCount={stageMatchCount}
             deletable={deletable}
             mexicano={mexicanoRail}
-            onAct={(stageId, action, opts) => act(stageId, action, opts)}
+            advance={advance}
+            onAct={(stageId, action, opts) => act(stageId, action, { ...opts, advance })}
             onDelete={(s) => {
               void (async () => {
                 const ok = await confirmDialog({
@@ -1964,6 +2209,7 @@ export function StagesPanel({ divisionId, competitionId, orgSlug, compSlug, divS
             adhoc={ADHOC_STAGE_KINDS.has(stage.kind)}
             swissHasUnseated={swissHasUnseated}
             canUnpairSwiss={canUnpairSwiss}
+            pairUnfinished={pairUnfinished}
             swissPairingMenu={swissPairingMenu}
             // W3 T10/T12/T13 + batch-4 (merge with Match Day #1103): the late-add More, the Rounds chip and the fed-Swiss More ride
             // the rail, so they sit in the header's actions group from `md` and in the Stage tools sheet below it - one DOM, each
@@ -2017,7 +2263,7 @@ export function StagesPanel({ divisionId, competitionId, orgSlug, compSlug, divS
               <div data-testid="stage-sheet" className="min-w-0">
                 <header className="flex flex-wrap items-center gap-x-3 gap-y-2 border-b border-slate-100 px-4 py-3">
                   <h3 className="min-w-0 text-sm font-semibold text-slate-800">
-                    {collapse.collapsible ? (
+                    {cardFoldable ? (
                       <button
                         type="button"
                         data-testid="stage-collapse-toggle"
@@ -2054,7 +2300,7 @@ export function StagesPanel({ divisionId, competitionId, orgSlug, compSlug, divS
                   <span className={`badge ${stageStatusStyle(stage.status)}`}>{stageStatusLabel(msg, stage.status)}</span>
                   {folded && (
                     <span data-testid="stage-collapsed-summary" className="min-w-0 text-xs text-slate-600">
-                      {msgPlural("runsheet.round.done", stageNonByeCount, { done: stageDone, total: stageNonByeCount })}
+                      {msgPlural("runsheet.round.done", stageMatchCount, { done: stageDone, total: stageMatchCount })}
                     </span>
                   )}
                   {/* Match Day C3 (owner-approved mock, option 2): the stage's three settings open from here, inline under the
@@ -2334,7 +2580,9 @@ export function StagesPanel({ divisionId, competitionId, orgSlug, compSlug, divS
                       </p>
                     )}
                     {swissAwaitingPairing(stage.kind, drift) && (
-                      <p className="mt-1 text-xs text-slate-600">{msg("progression.rosterDrift.swissNote")}</p>
+                      <p className="mt-1 text-xs text-slate-600" data-testid="roster-drift-swiss-note">
+                        {swissSeatNote}
+                      </p>
                     )}
                     {/* No destructive remedy for a swiss stage that is merely
                         between rounds. "Rebuild fixtures" deletes the round
@@ -2423,22 +2671,15 @@ export function StagesPanel({ divisionId, competitionId, orgSlug, compSlug, divS
                     pointsOpen={panelOpen(stage.id, "points")}
                     tiebreaksOpen={panelOpen(stage.id, "tiebreaks")}
                     onClose={(panel) => closePanel(stage.id, panel)}
+                    formatExtra={thirdPlace && <StageThirdPlace {...thirdPlace} part="panel" />}
+                    thirdPlaceDropped={thirdPlace?.dropped ?? false}
                   />
                 )}
 
-                {/* B4 T10 (X-TP-2, X-TP-6; picks 1A/7A; C35): a knockout stage's Third place, beside its other settings: editable until a
-                    line has started, then read-only; a plate's dropped third-place match said in one line. */}
-                {stage.kind === "knockout" && (
-                  <StageThirdPlace
-                    stageId={stage.id}
-                    config={stage.config}
-                    fed={(stage.progression !== null && stage.progression !== undefined) || activeEntrantIds === undefined}
-                    started={startedKnockoutStageIds.includes(stage.id) || stageFixtures.some((f) => !isBye(toRunSheetFixture(f)) && f.status !== "scheduled")}
-                    field={activeEntrantIds?.length ?? 0}
-                    dropped={thirdPlaceDropped.includes(stage.id)}
-                    canEdit={canEdit}
-                  />
-                )}
+                {/* B4 T10 (X-TP-2, X-TP-6; picks 1A/7A; C35): a knockout stage's Third place: editable until a line has started, then
+                    read-only. #170: the control is inside Match rules (above); the card keeps what is wrong - a Play-off the field can no
+                    longer play, a plate's dropped match - and is the whole of it where there is no Match rules panel. */}
+                {thirdPlace && <StageThirdPlace {...thirdPlace} part={hasRulesPanel ? "problems" : "all"} />}
 
                 {/* W6 app B T10 (X-DE-9; R24 picks 1 and 2): a double elimination's Grand final - "Reset if needed | Single match" - beside its other
                     settings, in Third place's own place. Editable until the first grand final has a result (the server's read, `resetLockedStageIds`),
@@ -2453,8 +2694,8 @@ export function StagesPanel({ divisionId, competitionId, orgSlug, compSlug, divS
                   />
                 )}
 
-                {/* Match Day E1 item 3 (owner 2026-11-01): the bracket tree, INSIDE the knockout stage's card, closed until the header's
-                    Bracket button (or the phone sheet's row) opens it. The existing panel, unchanged: it keeps its own horizontal
+                {/* Match Day E1 item 3 (owner 2026-11-01): the bracket tree, INSIDE the knockout stage's card, open until the header's
+                    Bracket button (or the phone sheet's row) closes it (P1 G3 #81). The existing panel, unchanged: it keeps its own horizontal
                     scroller, and `min-w-0` here is what lets that scroller shrink to the card instead of widening the page. The
                     `fixtures` it draws from are this stage's; `divisionFixtures` is the whole division's, for the feeder labels. */}
                 {/* Final places (Option A, review I-3): a knockout's card sits in the stage's body, ABOVE the Bracket panel and not inside it - the same
@@ -2464,6 +2705,14 @@ export function StagesPanel({ divisionId, competitionId, orgSlug, compSlug, divS
                     <FinalPlacesCard view={finalPlaces[stage.id]!} />
                   </div>
                 ) : null}
+
+                {byesWhy === null ? null : (
+                  <p data-testid="stage-byes-line" className="min-w-0 border-b border-slate-100 px-4 py-2 text-xs wrap-break-word text-slate-600">
+                    {msg(BYE_REASON_KEYS[byesWhy], {
+                      names: new Intl.ListFormat(locale, { style: "long", type: "conjunction" }).format(byes.holders.map((id) => entrantNames[id] ?? "")),
+                    })}
+                  </p>
+                )}
 
                 {bracketInCard && panelOpen(stage.id, "bracket") && (
                   <div id={`stage-panel-${stage.id}-bracket`} data-testid="stage-bracket" className="min-w-0 border-b border-slate-100 px-4 py-3">
@@ -2483,7 +2732,7 @@ export function StagesPanel({ divisionId, competitionId, orgSlug, compSlug, divS
 
                 {/* Owner-approved redesign, "Option A" — the body's fixtures-
                     progress counts line. Renders for a stage that HAS
-                    fixtures (guarded on `stageNonByeCount > 0`, not merely
+                    fixtures (guarded on `stageMatchCount > 0`, not merely
                     `stageFixtures.length > 0`, so a stage that is somehow
                     all-bye falls through safely); a stage with none keeps
                     the existing "no fixtures yet" message just below,
@@ -2499,7 +2748,7 @@ export function StagesPanel({ divisionId, competitionId, orgSlug, compSlug, divS
                     fill was closed by Option B's stacking, not by the bar,
                     so its removal reopens nothing. This line remains the
                     card's one statement of where the stage is up to. */}
-                {stageRowCount > 0 && stageNonByeCount > 0 && (
+                {stageRowCount > 0 && stageMatchCount > 0 && (
                   <div className="px-4 py-3" data-testid="stage-progress">
                     {/* Suppress any clause whose count is zero (_RULES.md:
                         "an empty cell is not information" — this programme
@@ -2550,10 +2799,15 @@ export function StagesPanel({ divisionId, competitionId, orgSlug, compSlug, divS
                 )}
 
                 {/* An online division that has not started: one line, on the first stage only (the start is the division's, not a
-                    stage's). The Start button is on this tab; the round itself is opened on Match Day. */}
+                    stage's). The Start button is on this tab; the round itself is opened on Match Day. With no match yet there is no Start
+                    (launch-actions: only a ladder offers it then), so the line says to create the matches first. */}
                 {canEdit && onlineAwaitsStart && stage.seq === Math.min(...stages.map((s) => s.seq)) && (
                   <p className="px-4 py-3 text-xs text-slate-500" data-testid="online-start-hint">
-                    {msg("externalPlay.openRound.startFirst")}
+                    {msg(
+                      fixtures.length === 0 && foldedRounds.length === 0 && stage.kind !== "ladder"
+                        ? "externalPlay.openRound.generateFirst"
+                        : "externalPlay.openRound.startFirst",
+                    )}
                   </p>
                 )}
 
@@ -2572,15 +2826,15 @@ export function StagesPanel({ divisionId, competitionId, orgSlug, compSlug, divS
                   />
                 )}
 
-                {/* An `on_complete` progression stage (what "Add stage"
-                    creates) gets no fixtures until the stage before it
-                    completes, so "generate them when entrants are
-                    registered" was wrong advice there — it names the stage
-                    it is waiting on instead (owner-approved "Option 1,
-                    wording only"). Every other empty stage keeps today's
-                    copy. */}
+                {/* A progression stage with no fixtures yet gets them from the
+                    stage it draws on (an `on_complete` one when that stage
+                    completes; a `setup` one when its draw is worked out), so
+                    "generate them when entrants are registered" was wrong
+                    advice there — it names the stage it is waiting on instead
+                    (owner-approved "Option 1, wording only"). Every other
+                    empty stage keeps today's copy. */}
                 {stageRowCount === 0 && (() => {
-                  const waitingOn = progressionWaitSource(stage, stages);
+                  const waitingOn = progressionWaitSource(stage, stages, stageRowCount);
                   return (
                     <p className="px-4 py-4 text-sm text-slate-500" data-testid="stage-no-fixtures">
                       {waitingOn
@@ -2610,6 +2864,7 @@ export function StagesPanel({ divisionId, competitionId, orgSlug, compSlug, divS
         <AddStageForm
           divisionId={divisionId}
           nextSeq={Math.max(0, ...stages.map((s) => s.seq)) + 1}
+          previousKind={lastStageBySeq(stages)?.kind ?? null}
           groupSource={addStageGroupSource(stages, activeEntrantIds)}
           onDone={(noticeMsg) => {
             setNotice(noticeMsg);
@@ -2663,17 +2918,15 @@ function adjustRefusalText(err: unknown, msg: (key: MessageKey, vars?: Record<st
 // the previous stage's final table; if that stage is already complete the
 // server seeds + generates on the spot. Kind labels come from the dictionary (W6 T14d: they were English in every locale -
 // `stageKindLabel`, the one place a kind becomes words).
-const ADD_KINDS = [{ key: "knockout" }, { key: "stepladder" }, { key: "double_elim" }] as const;
+const ADD_KINDS = ADD_STAGE_KINDS.map((key) => ({ key }));
 
-/** The follow-up stage's progression rule — pure, so the POST body shape is
- *  unit-testable without the interactive hook-harness (same reasoning as
- *  generatePreconditionMessage below: AddStageForm is a nested stateful
- *  component, opaque to the harness's one-level-deep expansion). F2: was
- *  `{ topN }`; `rankRange` is the collapsed survivor (owner ruling 4).
- *  `timing: "on_complete"` because this form always tries to /generate
- *  immediately after creating the stage, falling back to "seed on
- *  completion" only via STAGE_NOT_READY below — exactly on_complete
- *  semantics (F2 plan Decision 1), never the propose/confirm "setup" flow. */
+/** P1 group 3 (owner answer 1, 13 Dec 2026): the timing the Add stage form saves, from the stage the new one follows. After a table
+ *  stage (group, league, Swiss) it is `setup`: its Generate draws the matches waiting and the organiser confirms who goes in, as
+ *  with a template's knockout. After a bracket, which advances by itself, it stays `on_complete`. */
+export function addStageTiming(previousKind: string | null): "setup" | "on_complete" {
+  return previousKind !== null && ADVANCE_SOURCE_KINDS.has(previousKind) ? "setup" : "on_complete";
+}
+
 /** W5 follow-ups fix round 1 (review I2): whether a Generate refused right after Add stage is the one wait the stage is built for -
  *  its previous stage not complete yet, whose completion seeds and generates it (generate.ts, `previous_stage_incomplete`). Every
  *  other refusal, STAGE_NOT_READY of another kind included (the engine's "takes rank 5, but only 4 are available"), is said by name:
@@ -2684,13 +2937,20 @@ export function addStageWaitsForPrevious(err: unknown): boolean {
 
 /** The follow-up stage's progression after a source of SEVERAL groups (owner Option C, 2026-11-24): one count, "Qualify to the
  *  knockout: N", split into a per-group take by the division builder's own function (`groupsKoTake`: top n of every group, then the
- *  best (n+1)th-placed for the remainder). `on_complete` for the same reason as `addStageProgression` below. */
+ *  best (n+1)th-placed for the remainder). `setup` always: its source is a group (`addStageTiming`). */
 export function addStageGroupProgression(count: number, pools: number) {
   return {
     sources: [{ stage: "previous" as const, take: groupsKoTake(count, pools) }],
     placement: "rank_order" as const,
-    timing: "on_complete" as const,
+    timing: "setup" as const,
   };
+}
+
+/** The stage a new one's `previous` resolves to: the one with the largest seq, or null with no stage. */
+function lastStageBySeq<S extends { seq: number }>(stages: readonly S[]): S | null {
+  let last: S | null = null;
+  for (const s of stages) if (last === null || s.seq > last.seq) last = s;
+  return last;
 }
 
 /** The group source the Add stage form follows, or null: the LAST stage (the one a new stage's `previous` resolves to) when it is a
@@ -2700,8 +2960,7 @@ export function addStageGroupSource(
   stages: readonly { seq: number; kind: string; config: Record<string, unknown>; progression: Record<string, unknown> | null }[],
   activeEntrantIds: readonly string[] | undefined,
 ): GroupSource | null {
-  let last: (typeof stages)[number] | null = null;
-  for (const s of stages) if (last === null || s.seq > last.seq) last = s;
+  const last = lastStageBySeq(stages);
   if (last === null || last.kind !== "group") return null;
   const count = (last.config.pools as { count?: unknown } | undefined)?.count;
   if (typeof count !== "number" || !Number.isInteger(count) || count < 2) return null;
@@ -2709,39 +2968,48 @@ export function addStageGroupSource(
   return { pools: count, entrants: last.progression === null && activeEntrantIds !== undefined ? activeEntrantIds.length : null };
 }
 
-export function addStageProgression(topN: number) {
+/** The follow-up stage's progression rule — pure, so the POST body shape is unit-testable without the interactive hook-harness.
+ *  F2: was `{ topN }`; `rankRange` is the collapsed survivor (owner ruling 4). `timing` is `addStageTiming`'s of the stage it
+ *  follows; the form Generates right after the save either way (`setup`: waiting matches; `on_complete`: seeded at once, or
+ *  refused until the previous stage completes, `addStageWaitsForPrevious`). */
+export function addStageProgression(topN: number, timing: "setup" | "on_complete") {
   return {
     sources: [{ stage: "previous" as const, take: [{ kind: "rankRange" as const, from: 1, to: topN }] }],
     placement: "rank_order" as const,
-    timing: "on_complete" as const,
+    timing,
   };
 }
 
 /**
- * The stage an `on_complete` progression stage is still waiting on, or null.
+ * The stage a progression stage is still waiting on for its matches, or null.
  *
- * Mirrors the server's own refusal exactly (usecases/stages/generate.ts generateStageFixtures'
- * pre-flight → STAGE_NOT_READY `previous_stage_incomplete`): a progression
- * whose timing is `on_complete`, not yet seeded (`config.qualified` absent),
- * whose IMMEDIATELY previous stage by seq is not complete. That stage is also
- * the one whose completion seeds and generates this one (seedNextStage), so it
- * is the stage the empty card names. Null whenever the server would NOT refuse
- * Generate — no progression, `setup` timing, already seeded, no earlier stage,
- * or that stage already complete — so the card keeps today's copy there.
- * Exported pure, for the same no-DOM reason as `addStageProgression`.
+ * `on_complete` mirrors the server's own refusal exactly (usecases/stages/generate.ts generateStageFixtures' pre-flight →
+ * STAGE_NOT_READY `previous_stage_incomplete`): not yet seeded (`config.qualified` absent), its IMMEDIATELY previous stage by seq
+ * not complete. That stage is also the one whose completion seeds and generates this one (seedNextStage), so it is the stage the
+ * empty card names. `setup` (P1 group 3): only while the stage holds no line (`rowCount` 0) - a template's before Start, or one
+ * added after a table stage whose matches are not drawn - the first source still open is named (`resolveSeedingSourceStage`, the
+ * server's own source rule). Null otherwise: no progression, already seeded, no earlier stage, or the source(s) complete - so the
+ * card keeps today's copy there. Exported pure, for the same no-DOM reason as `addStageProgression`.
  */
-export function progressionWaitSource<S extends { seq: number; status: string }>(
+export function progressionWaitSource<S extends { id: string; seq: number; status: string }>(
   stage: { seq: number; config: Record<string, unknown>; progression: Record<string, unknown> | null },
   stages: readonly S[],
+  rowCount: number,
 ): S | null {
-  if (stage.progression?.timing !== "on_complete") return null;
-  if (Array.isArray(stage.config.qualified)) return null;
-  let previous: S | null = null;
-  for (const s of stages) {
-    if (s.seq < stage.seq && (previous === null || s.seq > previous.seq)) previous = s;
+  if (stage.progression === null || Array.isArray(stage.config.qualified)) return null;
+  if (stage.progression.timing === "on_complete") {
+    const previous = lastStageBySeq(stages.filter((s) => s.seq < stage.seq));
+    return previous === null || previous.status === "complete" ? null : previous;
   }
-  if (previous === null || previous.status === "complete") return null;
-  return previous;
+  if (stage.progression.timing !== "setup" || rowCount > 0) return null;
+  // One division's stages: the division scope of the server's resolution is already applied (as in `advanceOffer`).
+  const rows = stages.map((s) => ({ id: s.id, seq: s.seq, status: s.status, division_id: "", stage: s }));
+  const { sources } = stage.progression as unknown as ProgressionSpec;
+  for (const source of sources) {
+    const from = resolveSeedingSourceStage(rows, { division_id: "", seq: stage.seq }, source.stage);
+    if (from !== undefined && from.status !== "complete") return from.stage;
+  }
+  return null;
 }
 
 /** The Add-stage form's Top N choices: every whole number in FORMAT_BOUNDS.qualify. */
@@ -2753,6 +3021,7 @@ const ADD_STAGE_TOP_N: readonly number[] = Array.from(
 export function AddStageForm({
   divisionId,
   nextSeq,
+  previousKind,
   groupSource = null,
   onDone,
   onError,
@@ -2761,6 +3030,8 @@ export function AddStageForm({
 }: {
   divisionId: string;
   nextSeq: number;
+  /** The kind of the stage this one follows (the last by seq), which decides its timing (`addStageTiming`). */
+  previousKind: string | null;
   /** Owner Option C (2026-11-24): the stage this one follows, when it is a group stage of two or more pools - the form then asks ONE
    *  count ("Qualify to the knockout") in place of Top N, and posts the per-group take it splits into. Null: Top N, as before. */
   groupSource?: GroupSource | null;
@@ -2797,18 +3068,20 @@ export function AddStageForm({
           kind,
           name: name.trim() || "Finals",
           config: {},
-          progression: groupSource !== null && qualifyCount !== null ? addStageGroupProgression(qualifyCount, groupSource.pools) : addStageProgression(topN),
+          progression: groupSource !== null && qualifyCount !== null ? addStageGroupProgression(qualifyCount, groupSource.pools) : addStageProgression(topN, addStageTiming(previousKind)),
         },
       });
       try {
-        const gen = await apiV1<{ created: number }>(`/api/v1/stages/${stage.id}/generate`, {
+        const gen = await apiV1<GenerateNoticeWire>(`/api/v1/stages/${stage.id}/generate`, {
           method: "POST",
           json: {},
         });
+        // P1 G3 #77: the stage's MATCHES, as its card counts them: a bye line is written, and is no match.
+        const matches = (gen.fixtures ?? []).filter(countsAsMatch).length;
         onDone(
           groupSource !== null && qualifyCount !== null
-            ? msg("schedule.notice.stageAddedGroups", { n: gen.created, count: qualifyCount })
-            : msg("schedule.notice.stageAdded", { n: gen.created, topN }),
+            ? msg("schedule.notice.stageAddedGroups", { n: matches, count: qualifyCount })
+            : msg("schedule.notice.stageAdded", { n: matches, topN }),
         );
       } catch (err) {
         // Previous stage not complete yet — the stage exists; completion will
@@ -2990,119 +3263,6 @@ export function rebuildBlockedMessage(err: unknown, msg: Msg): string | null {
   return msg("progression.rosterDrift.blockedNotice");
 }
 
-/**
- * "Générer les matchs" precondition failure (design/fix-ui/03 §"misleading
- * success message"): generateStageFixtures throws STAGE_NOT_READY with
- * `data.reason: "group_too_few_entrants"` when a group stage passed the
- * total-entrant gate but can't pair fixtures once split across its
- * configured groups. Returns the actionable, localized reason to show as a
- * distinct (amber, non-success) banner — or null for every other error,
- * which the caller falls through to the generic red error banner for.
- * Exported (pure, no state) so this classification is unit-testable without
- * a DOM/jsdom harness, which this repo's component tests don't set up.
- */
-/**
- * How a failed generate/complete/delete is shown to the organiser: amber
- * (something specific to fix) vs red (it failed), and whether the board
- * needs re-reading. Exported pure for the same reason its two siblings above
- * are — this panel's tests render it with renderToStaticMarkup, which never
- * fires a handler, so a classifier left inline in the catch block is untested
- * code on the path an organiser only reaches when something has gone wrong.
- */
-export function classifyActError(
-  err: unknown,
-  msg: Msg,
-  locale: Locale,
-  stageName?: StageNameLookup,
-  matchName?: MatchNameLookup,
-): { tone: "warning" | "error"; text: string; refresh: boolean } {
-  // F3 ultrareview finding 4 — the completion COMMITTED in its own
-  // transaction; only the next stage's seed proposal failed afterwards
-  // (completeStage, usecases/stages/completion.ts). Amber, because the stage really is
-  // complete and the organiser has one concrete thing to fix — and a refresh,
-  // because otherwise the board keeps showing a completed stage as active and
-  // the next click lands on an already-complete stage.
-  // B4 fix wave (12b m1): a cut the field cannot supply rides inside the wrap by name with its numbers - said in the reader's
-  // language by the one home of this sentence, which the open-stages warning shares (B5 n1).
-  const completedBut = completedSeedingFailedText(err, msg, locale);
-  if (completedBut !== null) return { tone: "warning", text: completedBut, refresh: true };
-  // Swiss round-1 pairing, review ruling R4 — the server refused the pick
-  // (the round moved on under the desk, or the stage is not Swiss). Its
-  // `*_MESSAGE` is English wire text and must never reach the desk, so the
-  // CODE maps to a dictionary line. Amber and a refresh, the
-  // STAGE_COMPLETED_SEEDING_FAILED shape above: nothing failed server-side,
-  // but the board that offered the pick is stale.
-  if (
-    err instanceof ApiV1Error &&
-    (err.code === SWISS_PAIRING_ROUND_ONE_ONLY_CODE || err.code === SWISS_PAIRING_NOT_SWISS_CODE)
-  ) {
-    return { tone: "warning", text: msg("schedule.pairing.error.roundOneOnly"), refresh: true };
-  }
-  // W2b D11 (spec §5.4 corner 3): Complete refused because a departed entrant still holds a seat in a line that
-  // decided nobody. Amber — one match to record — named in the reader's language (`scoringErrorText`), never the
-  // server's English sentence with its ids.
-  if (err instanceof ApiV1Error && err.code === "STAGE_SEAT_DEPARTED") {
-    return { tone: "warning", text: scoringErrorText(err.code, err.message, msg, "schedule.error.failed", err.extra), refresh: false };
-  }
-  // W4 T6 (AN-2): Complete refused because a line of the bracket is still owed a result (STAGE_HAS_UNDECIDED_FIXTURES:
-  // a third-place match unplayed beside a decided final). Amber — matches to finish — in the reader's language, never
-  // the server's English sentence.
-  // B3 fix round 1 (review #6): a sentence that names something (KO_LATE_ENTRY_FED_STAGE's `{stage}`) takes it from the
-  // envelope's fields, which the server sends beside the code (`knockoutRefusal(code, details)` → `err.extra`).
-  if (err instanceof ApiV1Error && isKnockoutRefusalCode(err.code)) {
-    return { tone: "warning", text: knockoutRefusalText(err.code, err.extra, msg), refresh: false };
-  }
-  // W6 T11 (RB6-E1, RB6-E2): Generate on a double elimination of 0 or 1 entrants, by name (never the generic "isn't ready yet"). Amber: nothing
-  // broke; the field is what to mend.
-  const deText = err instanceof ApiV1Error ? doubleElimRefusalText(err.code, err.extra, msg) : null;
-  if (deText !== null) return { tone: "warning", text: deText, refresh: false };
-  // W5 T12b (X-BD-8, RB5-E6): a cut the field cannot supply, refused at Generate before Start or at an on_complete completion, says so
-  // in the reader's language, naming the largest cut that works. Amber: the stage stands, the format or the field is what to mend. A
-  // setup-timing completion whose proposal trips it arrives wrapped as STAGE_COMPLETED_SEEDING_FAILED, carrying the code as `cause`
-  // (B4 fix wave), and is said by the wrap's branch above.
-  if (err instanceof ApiV1Error && err.code === "RR_CUT_EXCEEDS_FIELD") {
-    return { tone: "warning", text: undoRefusalText(err.code, err.extra, msg, locale), refresh: true };
-  }
-  // W5 T23 (B2 batch M2): every other round-robin refusal a stage action meets — Generate after Start (RR_GENERATE_AFTER_START, which
-  // points at the waiting strip's "Add to the table"), a redraw that would clear setup or drop an Add match row — in the reader's
-  // language, never the server's English. Amber: the stage stands; the sentence says what to do. A refresh: the strip it points at
-  // may hold someone the desk's last read did not.
-  // W5 B4 (F8): a first draw past its format's max entrants (FORMAT_TOO_MANY_ENTRANTS) or past the line budget (DRAW_TOO_LARGE)
-  // says its numbers the reader's way (review I-1).
-  if (err instanceof ApiV1Error && isRoundRobinRefusalCode(err.code)) {
-    return { tone: "warning", text: undoRefusalText(err.code, err.extra, msg, locale), refresh: true };
-  }
-  // W7a Task 10 (RB7-R4, E1-E3, E5, E6, M6-M8): an americano/mexicano refusal a stage action meets - Generate or Draw next round with too
-  // few players or no court, a court of the round still open, the door on a stage that is not a mexicano, a team entrant, a pair format
-  // the division cannot play - in the reader's language off its code (lib/americano-error.ts), never the server's English. Amber: the
-  // stage stands; the sentence says what to do. A refresh for the open round: the board that offered the press may be stale.
-  const americano = err instanceof ApiV1Error ? americanoErrorText(err, msg) : null;
-  if (americano !== null) return { tone: "warning", text: americano, refresh: err instanceof ApiV1Error && err.code === "MEXICANO_ROUND_OPEN" };
-  const precondition = generatePreconditionMessage(err, msg, stageName, matchName);
-  if (precondition) return { tone: "warning", text: precondition, refresh: false };
-  // F3 ultrareview finding 10 — was `err.message` verbatim, i.e. raw English
-  // regardless of locale for every SEEDING_* code this panel can raise
-  // (generateProgressionSetupFixtures throws SEEDING_MAP_SOURCE_AMBIGUOUS
-  // straight out of `generate`). The copy already existed in all four
-  // errors.json; nothing on THIS path read it. No codes were added to that
-  // allowlist — see seeding-error.ts's own scope note — this is a second
-  // reader of copy that was already written and already tested.
-  const rule = ruleRefusalOf(err, msg);
-  if (rule !== null) return { tone: "error", text: rule, refresh: false };
-  // Online Chess credits: a Generate that meets the division's size (ONLINE_ROUNDS_NEED_SIZE / ONLINE_ROUNDS_ABOVE_MAX, swiss-gen.ts)
-  // says so in the reader's language, with the size to move to.
-  const online = onlinePackageRefusalOf(err, msg);
-  if (online !== null) return { tone: "error", text: online, refresh: false };
-  if (err instanceof ApiV1Error) {
-    return { tone: "error", text: seedingErrorMessage(locale, err.code, err.message), refresh: false };
-  }
-  return {
-    tone: "error",
-    text: err instanceof Error ? err.message : msg("schedule.error.failed"),
-    refresh: false,
-  };
-}
-
 /** What "Undo" beside a notice says when the server refuses it. The played
  *  refusal (a match the change touches has a result or scoring recorded) is said
  *  locally, off the CODE — the server's sentence is English, and
@@ -3115,13 +3275,6 @@ export function undoRefusalMessage(err: unknown, msg: Msg, locale: Locale): stri
   // B4 re-review N-1: the reader's locale, so a round-robin sentence's numbers group their way (`roundRobinRefusalText`).
   if (err instanceof ApiV1Error && isUndoRefusalCode(err.code)) return undoRefusalText(err.code, err.extra, msg, locale);
   return ruleRefusalOf(err, msg) ?? (err instanceof Error ? err.message : msg("schedule.error.undoFailed"));
-}
-
-/** Online Chess credits (spec 2026-11-23 §7.6, §8.1): the package doors' refusals (a format Online Chess does not run, rounds the size
- *  does not include, a camera not paid for) in the reader's language off their CODE - never the server's English. Null for any other
- *  error: the caller keeps its own copy. */
-function onlinePackageRefusalOf(err: unknown, msg: Msg): string | null {
-  return err instanceof ApiV1Error ? onlinePackageRefusalText(err, (key, vars) => msg(key as MessageKey, vars)) : null;
 }
 
 /** W3 T12 Fix round 1 (review m1): a refused Swiss stage write — the rounds dialog's Save, Add a round — in the reader's
@@ -3143,12 +3296,6 @@ export function swissFinishRefusal(err: unknown, msg: Msg, msgPlural: MsgPlural,
   const refusal = swissStageRefusal(err, msg, msgPlural, locale);
   const notReady = swissFinishNotReadyText(refusal.code, msg);
   return notReady === null ? refusal : { ...refusal, text: notReady };
-}
-
-/** W2c batch-3 M1: a rule-lock refusal (`FIXTURE_HAS_OWN_FORMAT` from a rebuild, an Undo or a Swiss reshape, and the
- *  rest of `lib/rule-errors.ts`) said in the reader's language off its code — never the server's English sentence. */
-function ruleRefusalOf(err: unknown, msg: Msg): string | null {
-  return err instanceof ApiV1Error ? ruleRefusalText(err.code, err.extra, msg) : null;
 }
 
 /** Rebuild's red line when the refusal is not the amber STAGE_HAS_RESULTS (`rebuildBlockedMessage`). Exported pure for
@@ -3189,19 +3336,11 @@ export function addStageErrorText(err: unknown, msg: Msg, locale: Locale): strin
   return err instanceof Error ? err.message : msg("schedule.error.failed");
 }
 
-/** Stage id → its name on this board, or undefined when the board does not
- *  hold that stage. */
-export type StageNameLookup = (stageId: string) => string | undefined;
-
-/** Fixture id → who plays it ("Ana – Ben"), or undefined when the board does not hold that match (or its seats are
- *  not both filled). Names a held match in the Complete-stage refusal. */
 /** A line as the Add match form's round planner reads it: it seats its sides unless it was voided ("Not played", `cancelled`) or a
  *  withdrawal expunged it - the server's own `seats` rule (`addFixture`). */
 function adhocRowOf(f: Pick<FixtureRow, "round_no" | "home_entrant_id" | "away_entrant_id" | "status" | "expunged">): AdhocRoundRow {
   return { round_no: f.round_no, home: f.home_entrant_id, away: f.away_entrant_id, seats: f.status !== "cancelled" && f.expunged !== true };
 }
-
-export type MatchNameLookup = (fixtureId: string) => string | undefined;
 
 /** The board's lookup for a held match: "Ana – Ben" from the fixture's two seats (an entrant it cannot name reads "?"),
  *  undefined when the board does not hold the fixture or a seat is empty - the caller then says round and number. */
@@ -3215,81 +3354,6 @@ export function matchNamerFor(
       ? `${entrantNames[f.home_entrant_id] ?? "?"} – ${entrantNames[f.away_entrant_id] ?? "?"}`
       : undefined;
   };
-}
-
-export function generatePreconditionMessage(
-  err: unknown,
-  msg: Msg,
-  stageName?: StageNameLookup,
-  matchName?: MatchNameLookup,
-): string | null {
-  if (!(err instanceof ApiV1Error) || err.code !== "STAGE_NOT_READY") return null;
-  // An `on_complete` progression stage pressed Generate before its source
-  // stage completed (the stage "Add stage" creates — see
-  // progressionWaitSource). Was the server's English sentence in a red
-  // banner; now an amber notice naming both stages. The ids come from the
-  // envelope (api-v1/http.ts) and the names from this board. A board that
-  // cannot name one of them is stale (it renders every stage of the
-  // division), so that case says the same thing without the names — still
-  // amber, still never the wire text.
-  if (err.extra.reason === "previous_stage_incomplete") {
-    const source = stageName?.(String(err.extra.previousStageId ?? ""));
-    const stage = stageName?.(String(err.extra.stageId ?? ""));
-    return source && stage
-      ? msg("schedule.error.previousStageIncomplete", { source, stage })
-      : msg("schedule.error.previousStageIncompleteUnnamed");
-  }
-  // W2c P-7 / X-AB-5 (fix round 1, I2): the next Swiss round is not drawn while an abandoned board has no result. The
-  // boards ride the envelope (api-v1/http.ts, lib/swiss-abandoned-refusal.ts); an organiser reads WHICH to settle, in
-  // their own language. A shape that does not parse keeps the code's own copy (null here), never a guess.
-  if (err.extra.reason === SWISS_ABANDONED_BOARDS_REASON) {
-    const boards = abandonedBoardsOf(err.extra);
-    if (boards === null) return null;
-    const named = boards.map((b) => msg("schedule.error.swissAbandonedRef", { round: b.round, board: b.board })).join(", ");
-    return msg(boards.length === 1 ? "schedule.error.swissAbandonedOne" : "schedule.error.swissAbandonedMany", { boards: named });
-  }
-  // W2c X-AB-5 (fix round 2, N2): Complete stage is refused while a table stage holds a match for the organiser's settle.
-  // Named by its players where this board can (it renders every match of the division), else by round and number - in
-  // the reader's language, never the wire sentence. A shape that does not parse keeps the code's own copy (null).
-  if (err.extra.reason === ABANDONED_MATCHES_REASON) {
-    const held = heldMatchesOf(err.extra);
-    if (held === null) return null;
-    const named = held
-      .map((h) => matchName?.(h.fixtureId) ?? msg("schedule.error.heldMatchRef", { round: h.round, board: h.board }))
-      .join(", ");
-    return msg(held.length === 1 ? "schedule.error.completeHeldOne" : "schedule.error.completeHeldMany", { matches: named });
-  }
-  if (err.extra.reason === "group_too_few_entrants") return tooFewGroupEntrantsText(err.extra, msg);
-  // F2a (P7 follow-up): the SEEDED-path analogue — a `.progression`
-  // (timing: "setup") group stage whose placed seeds can't fill its
-  // configured pools
-  // (generateSeededStageFixtures) throws this reason instead. Same
-  // actionable-banner treatment; distinct copy because the shortfall is in
-  // QUALIFIERS the seeding rules produce, not in registered entrants.
-  if (err.extra.reason === "seeded_pool_too_few_qualifiers") {
-    const groups = Number(err.extra.groups ?? 1);
-    // P7 fix round (Major, whole-branch review): groups<=1 (an ungrouped
-    // seeded kind, or a group stage left at pools.count's default of 1)
-    // used to fall back to the PLAIN path's tooFewEntrants copy ("add at
-    // least 2 entrants to this stage first") — unactionable here, since a
-    // a `.progression` (timing: "setup") stage's entrants are synthetic
-    // slot:N seeds minted from its take rules (usecases/stages/), not
-    // rows a user can add.
-    // The seeded path's real lever is the seeding rules or the source
-    // stage's qualifier count, so it gets its own copy, never tooFewEntrants.
-    return groups > 1
-      ? msg("schedule.error.tooFewSeededQualifiers", {
-          required: Number(err.extra.required ?? groups * 2),
-          have: Number(err.extra.qualifiers ?? 0),
-          groups,
-          stranded: Number(err.extra.stranded ?? 0),
-        })
-      : msg("schedule.error.tooFewQualifiers", {
-          qualifiers: Number(err.extra.qualifiers ?? 0),
-          stranded: Number(err.extra.stranded ?? 0),
-        });
-  }
-  return null;
 }
 
 /** Voided fixtures render struck through with the reason (item 6). EXPORTED
@@ -3561,6 +3625,8 @@ function StageRulesArea({
   pointsOpen,
   tiebreaksOpen,
   onClose,
+  formatExtra,
+  thirdPlaceDropped,
 }: {
   msg: Msg;
   stageId: string;
@@ -3586,6 +3652,10 @@ function StageRulesArea({
   pointsOpen: boolean;
   tiebreaksOpen: boolean;
   onClose: (panel: RulesPanel) => void;
+  /** #170: a setting that lives in the Match rules panel but saves itself (a knockout's Third place). */
+  formatExtra?: ReactNode;
+  /** C35: the draw left the third-place match out, so the summary line must not also say there is one. */
+  thirdPlaceDropped: boolean;
 }) {
   const sportModule = useMemo(() => moduleFor(sportKey), [sportKey]);
   const readOnly = locked || !canEdit;
@@ -3656,7 +3726,9 @@ function StageRulesArea({
   const mode = readOnly ? "locked" : "edit";
   const state = locked ? "locked" : overridden ? "overridden" : "inherited";
   const preset = overridden && isStagePreset(sportModule, kind, variantKey, rules);
-  const takesPoints = stageTakesPoints(kind);
+  const takesPoints = stagePaysResultPoints(kind);
+  // #341: a table that takes points but pays no result points (an americano) says how it ranks instead of a points and a ties clause.
+  const personalPoints = stageTakesPoints(kind) && !takesPoints ? msg("stageCard.summary.personalPoints") : null;
 
   // THE ONE-LINE SUMMARY (spec §12 items 5, 6, 12): format · points · ties, each said once, in the words of the public line and
   // the sport's own unit ("game", not "set", for badminton). The panels below say the rest.
@@ -3677,7 +3749,11 @@ function StageRulesArea({
     takesPoints && tiebreaks !== null
       ? tiesSummary(tiebreaks.tableRules.tiebreakers.keys, (k) => msg(unitLabelKey(k, sportKey)), msg("stageCard.summary.then"))
       : null;
-  const parts = [formatText, pointsText, tiesSteps === null ? null : msg("stageCard.summary.ties", { steps: tiesSteps })].filter(
+  // #170: the third-place choice is out of sight in the panel, so the line says the one that is not the default - unless the draw
+  // dropped that match (the card says so instead).
+  const playoffText =
+    kind === "knockout" && !thirdPlaceDropped && thirdPlaceModeOf(stageConfig) === "playoff" ? msg("thirdPlace.summaryPlayoff") : null;
+  const parts = [formatText, playoffText, personalPoints, pointsText, tiesSteps === null ? null : msg("stageCard.summary.ties", { steps: tiesSteps })].filter(
     (x): x is string => x !== null && x !== "",
   );
   // "A stage that differs says so" (item 12): which of the three sections no longer follow the division.
@@ -3822,6 +3898,7 @@ function StageRulesArea({
           )}
           {!readOnly && <p className="text-xs text-slate-500">{msg("schedule.stageFormat.hint")}</p>}
           {error !== null && <p className="text-xs text-red-600">{error}</p>}
+          {formatExtra}
         </div>
       )}
       {/* W2c Task 18 (S3): the stage's own points, a table stage only (a bracket has no table to rank). Its own PUT arm and

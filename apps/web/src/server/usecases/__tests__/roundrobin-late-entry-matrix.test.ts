@@ -17,11 +17,11 @@
 //
 // Enumerated, never sampled:
 //   templates — every STAGE_TEMPLATES entry whose first built stage is a league or group (lib/format-templates.ts),
-//               pinned to the six the brief names (Task 14 added group_only). A seventh reds the pin rather than slipping past.
+//               pinned to the seven named (Task 14 added group_only, P1 G3 groups_super_ko). An eighth reds the pin rather than slipping past.
 //   kinds     — every `entrants.kind` (EntrantKind), each played by a sport whose engine module DECLARES it and offers every
 //               entry template (`entrantModel.kinds`, `templatesForSport`), its natural sport first. Derived, never typed.
 //   cases     — the wire's four (`catch_up`, `rebuild_offered`, `refused`, `waiting`) plus `tapped` (a waiting arrival placed by
-//               the organiser's one tap, answering `catch_up` with source "organiser"): 6 x 3 x 5 = 90.
+//               the organiser's one tap, answering `catch_up` with source "organiser"): 7 x 3 x 5 = 105.
 //   fed tail  — the four bracket-fed templates x kinds = 12: the bracket never seats a late entrant (X-LE-2, RB5-L2).
 import { afterAll, describe, expect, it } from "vitest";
 import { randomUUID } from "node:crypto";
@@ -62,21 +62,26 @@ const COMPLETE = "This table has finished. Late players can't join it.";
 const ALREADY_PLACED = "This player already has their fixtures.";
 /** The W4 knockout refusal table's row (lib/knockout-refusals.ts) a tap on a bracket answers: no bracket takes a late entrant (RB5-L2). */
 const BRACKET_NOT_WAITING = "This player isn't waiting to join this bracket.";
+/** The table's row (lib/roundrobin-refusals.ts) a tap on a table the player does not wait on answers. */
+const TABLE_NOT_WAITING = "This player isn't waiting for a place.";
 
 // ─── What is enumerated ────────────────────────────────────────────────────────────────────────────────────────────────
 
 const KNOBS = { qualified: 4, swissRounds: 3, poolCount: 2, legs: 1 };
 const POOL_COUNT = KNOBS.poolCount;
+/** P1 G3: Groups -> Super groups -> Knockout sizes its groups from the field; here it keeps the rig's two, as a division's stored
+ *  count does in the Format dialog, so its table is Groups + Knockout's. */
+const knobsFor = (template: string) => (template === "groups_super_ko" ? { ...KNOBS, superGroups: POOL_COUNT } : KNOBS);
 
 /** Every template whose FIRST stage is a league or group, off the templates' own graphs. */
 const ENTRY_TEMPLATES = STAGE_TEMPLATES.filter((t) => {
-  const first = t.build(KNOBS)[0];
+  const first = t.build(knobsFor(t.key))[0];
   return first !== undefined && (first.kind === "league" || first.kind === "group");
 }).map((t) => t.key);
-const PINNED_ENTRY_TEMPLATES = ["league", "league_ko", "groups_ko", "group_only", "group_stepladder", "group_playoffs"];
+const PINNED_ENTRY_TEMPLATES = ["league", "league_ko", "groups_ko", "group_only", "groups_super_ko", "group_stepladder", "group_playoffs"];
 /** The entry templates with a bracket fed from the table. */
-const FED_TEMPLATES = ENTRY_TEMPLATES.filter((t) => buildTemplateStages(t, KNOBS).length > 1);
-const PINNED_FED_TEMPLATES = ["league_ko", "groups_ko", "group_stepladder", "group_playoffs"];
+const FED_TEMPLATES = ENTRY_TEMPLATES.filter((t) => buildTemplateStages(t, knobsFor(t)).length > 1);
+const PINNED_FED_TEMPLATES = ["league_ko", "groups_ko", "groups_super_ko", "group_stepladder", "group_playoffs"];
 
 const KINDS: readonly Kind[] = EntrantKind.options;
 const CASES = ["catch_up", "rebuild_offered", "refused", "waiting", "tapped"] as const;
@@ -154,7 +159,7 @@ function entrantInput(kind: Kind, name: string, seed?: number) {
  *  BEFORE Start (so the table is drawn without them) — the automatic arrival a Reinstate then brings. */
 async function templateRig(template: string, kind: Kind, opts: { back?: boolean } = {}): Promise<Rig> {
   const sport = SPORT_OF.get(kind)!;
-  const drafts = buildTemplateStages(template, KNOBS);
+  const drafts = buildTemplateStages(template, knobsFor(template));
   const first = drafts[0]!;
   const isGroup = first.kind === "group";
   const fieldSize = isGroup ? 11 : 5;
@@ -649,7 +654,7 @@ const RULES: Record<CaseKey, string> = {
 const NEEDS_BACK: Record<CaseKey, boolean> = { catch_up: false, rebuild_offered: false, refused: true, waiting: true, tapped: true };
 
 describe("W5 T7: the axes are what the registry and the templates declare", () => {
-  it("the entry templates are the six the brief names, and the bracket-fed ones four", () => {
+  it("the entry templates are the seven the brief names, and the fed ones five", () => {
     expect(ENTRY_TEMPLATES.length, "anti-vacuity: entry templates").toBeGreaterThan(0);
     expect([...ENTRY_TEMPLATES].sort()).toEqual([...PINNED_ENTRY_TEMPLATES].sort());
     expect([...FED_TEMPLATES].sort()).toEqual([...PINNED_FED_TEMPLATES].sort());
@@ -696,10 +701,15 @@ describe.skipIf(!HAS_DB)("W5 T7: a bracket fed from a table never seats a late e
         const late = await addLate(rig, "Late");
         const answer = tableAnswer(late.late_entry);
         expect(answer, "the add joins the table").toMatchObject({ case: "catch_up", stage_id: rig.tableId });
-        // A tap addressed to a BRACKET stage places nobody there.
+        // A tap addressed to a BRACKET stage places nobody there; nor one to a fed table (P1 G3: the super groups).
         for (const tail of rig.tailIds) {
+          const [{ kind: tailKind }] = await sql<{ kind: string }[]>`select kind from stages where id = ${tail}`;
           const err = await refusal(placeWaitingLateEntrant(rig.auth, tail, rig.backId!));
-          expect(err, `a tap on the fed bracket ${tail} is refused by name`).toMatchObject({ status: 409, code: "KO_LATE_ENTRY_NOT_WAITING", message: BRACKET_NOT_WAITING });
+          expect(err, `a tap on the fed ${tailKind} ${tail} is refused by name`).toMatchObject(
+            tailKind === "group"
+              ? { status: 409, code: "RR_LATE_ENTRY_NOT_WAITING", message: TABLE_NOT_WAITING }
+              : { status: 409, code: "KO_LATE_ENTRY_NOT_WAITING", message: BRACKET_NOT_WAITING },
+          );
         }
         expect(await waitingOn(rig.backId!), "the refused tap left the waiting marker").toEqual({ table: rig.tableId, knockout: null });
         // The table's own tap still places them.
@@ -718,14 +728,14 @@ describe.skipIf(!HAS_DB)("W5 T7: a bracket fed from a table never seats a late e
 });
 
 describe.skipIf(!HAS_DB)("W5 T7: the sweep checked every cell", () => {
-  it("90 cells (6 templates x 3 kinds x 5 cases) and 12 fed-tail rows, none vacuous", () => {
+  it("105 cells (7 templates x 3 kinds x 5 cases) and 15 fed-tail rows, none vacuous", () => {
     const expectedCells = ENTRY_TEMPLATES.length * KINDS.length * CASES.length;
     const expectedFed = FED_TEMPLATES.length * KINDS.length;
     console.log(`W5 T7 matrix: checked ${checked.size}/${expectedCells} cells, ${fedChecked.size}/${expectedFed} fed-tail rows`);
-    expect(expectedCells, "the brief's arithmetic: 6 x 3 x 5").toBe(90);
-    expect(expectedFed, "the brief's arithmetic: 4 x 3").toBe(12);
-    expect(checked.size, "every cell ran to the end").toBe(90);
-    expect(fedChecked.size, "every fed-tail row ran to the end").toBe(12);
+    expect(expectedCells, "the brief's arithmetic: 7 x 3 x 5").toBe(105);
+    expect(expectedFed, "the brief's arithmetic: 5 x 3").toBe(15);
+    expect(checked.size, "every cell ran to the end").toBe(105);
+    expect(fedChecked.size, "every fed-tail row ran to the end").toBe(15);
     for (const t of ENTRY_TEMPLATES) for (const k of KINDS) for (const c of CASES) expect(checked.has(cellKey(t, k, c)), cellKey(t, k, c)).toBe(true);
   });
 });

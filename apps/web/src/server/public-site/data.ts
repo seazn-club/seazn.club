@@ -25,6 +25,7 @@ import { labelPlayerStats, groupCareerStatsBySport, type CareerSportStats } from
 // (usecases/player-stats.ts) and me.ts's listMyCareerStats, review round 2
 // finding 2.
 import { careerMatchesByDivision } from "@/server/usecases/player-stats";
+import { resolveAutoSwissRounds } from "@/server/usecases/swiss-auto-rounds";
 import { toLocale, type Locale } from "@/lib/i18n-constants";
 import { msgFor } from "@/lib/messages-i18n";
 import type { MessageKey } from "@/lib/messages";
@@ -1028,8 +1029,12 @@ export async function readPublicDivisionDetail(
              -- W5 T3 (X-SF-4): who sits out which round, for the fixtures list's "Sits out" line - the one other key of config read here.
              (select x.config->'round_byes' from stages x where x.id = public_stages_v.id) as round_byes,
              -- C16: the stored progression, for the champion rule graph ONLY (see stageFeedsOf); never published.
-             (select x.progression from stages x where x.id = public_stages_v.id) as progression
+             (select x.progression from stages x where x.id = public_stages_v.id) as progression,
+             -- P1 G3 (#76): an automatic Swiss with no match drawn - its swiss_rounds is the template's placeholder, resolved below.
+             (select x.kind = 'swiss' and x.config -> 'roundsAuto' = 'true'::jsonb and not exists (select 1 from fixtures f where f.stage_id = x.id)
+                from stages x where x.id = public_stages_v.id) as rounds_auto
       from public_stages_v where division_id = ${division.id} order by seq`;
+    await resolveAutoSwissRounds(sql, stages as (PublicStage & { rounds_auto?: boolean | null })[], (st) => st.id);
     // W2d Task 9: every stage's table rules in one read — its pin once started, else its live layers (OC2).
     const tableRules = await stageTableRulesDocs(sql, stages.map((st) => st.id));
     for (const st of stages) st.table_rules = tableRules[st.id] ?? null;

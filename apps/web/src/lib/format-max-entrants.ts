@@ -77,7 +77,8 @@ function startShape(stage: FormatStage): StartShape {
       // A Swiss draws one board a round at the very least, so past START_LINE_BUDGET rounds it is over the budget at every field of two or
       // more: any larger number gives the same verdict and the same max, and reading it as the budget plus one keeps `planSwissShells` (every
       // round at once) and the memo's keys bounded however large a stored number is (D8b fix 1, I1: a million rounds held a request 5.9 s).
-      const rounds = wholeAtLeastOne(cfg.rounds);
+      // P1 G3 (#76): an automatic count (`roundsAuto`) is drawn from the field itself, so its stored number is not what Start draws.
+      const rounds = cfg.roundsAuto === true ? null : wholeAtLeastOne(cfg.rounds);
       return { kind: stage.kind, rounds: rounds === null ? null : Math.min(rounds, START_LINE_BUDGET + 1) };
     }
     case "knockout":

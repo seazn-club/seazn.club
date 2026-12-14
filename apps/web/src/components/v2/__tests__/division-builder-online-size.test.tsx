@@ -395,11 +395,11 @@ describe("Review says what the choice is and what it costs, and spends nothing",
   });
 });
 
-describe("the server's package refusals at Create, in the organiser's words (the stages POST after the division exists)", () => {
+describe("the server's package refusals at Create, in the organiser's words (raised on the format, with the division)", () => {
   const refusedStages = async (e: { status: number; code?: string; extra?: unknown }) => {
-    apiV1Mock.mockReset().mockImplementation(async (url: string) => {
-      if (String(url).endsWith("/divisions")) return { id: "d1", slug: "online" };
-      throw new ApiV1Error("server wording - English only", e.status, String(e.code), (e.extra ?? {}) as Record<string, unknown>);
+    apiV1Mock.mockReset().mockImplementation(async () => {
+      // One request writes the division and its format; the server tags the refusal as the format's.
+      throw new ApiV1Error("server wording - English only", e.status, String(e.code), { ...((e.extra ?? {}) as Record<string, unknown>), part: "format" });
     });
     const h = mount();
     swiss(h, 7);

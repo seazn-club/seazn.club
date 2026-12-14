@@ -11,7 +11,7 @@ import { SETTLED_FIXTURE_STATUSES } from "@/lib/fixture-status";
 import { toLocale, type Locale } from "@/lib/i18n-constants";
 import { QUICK_MATCH_SYSTEM_ORG_ID } from "@/lib/quick-match-constants";
 import type { QuickMatchCounts } from "@/lib/quick-match-finished";
-import { isBye, type MatchLineRow } from "@/lib/run-sheet-groups";
+import { countsAsMatch, type MatchLineRow } from "@/lib/run-sheet-groups";
 import type { QuickMatchFormat } from "./quick-match-preview";
 
 const SYSTEM_ORG = QUICK_MATCH_SYSTEM_ORG_ID;
@@ -64,12 +64,12 @@ export const toRow = (r: QuickMatchDbRow): QuickMatchRow => ({
  *  the phase read this one predicate. */
 export const isNotPlayed = (f: { status: string }): boolean => f.status === "cancelled";
 
-/** A quick match's "{played} of {count}" (plan 2 Task 5, B7d): its matches are its non-bye fixtures (`isBye`, the shared
+/** A quick match's "{played} of {count}" (plan 2 Task 5, B7d): its matches are what `countsAsMatch` says (P1 G3 #77, the shared
  *  predicate, never re-derived), the played ones are those whose status is settled (SETTLED_FIXTURE_STATUSES), and the Not
  *  played ones (plan 4) are counted beside them, never out of the total (§6: "N of M played · K not played", M the full
  *  total). The home, the Continue card, the account list and /admin read this one count. */
 export function playedOf(rows: readonly MatchLineRow[]): QuickMatchCounts {
-  const matches = rows.filter((r) => !isBye(r));
+  const matches = rows.filter(countsAsMatch);
   return {
     played: matches.filter((r) => SETTLED_FIXTURE_STATUSES.has(r.status)).length,
     notPlayed: matches.filter(isNotPlayed).length,

@@ -98,7 +98,7 @@ const en = uiEn as Record<string, string>;
 const fr = uiFr as Record<string, string>;
 const LOCALES: Record<string, Record<string, string>> = { en, fr, es: uiEs, nl: uiNl };
 
-const comp = (slug: string, status: string, name = slug) => ({ id: `id-${slug}`, name, slug, status, ends_on: null });
+const comp = (slug: string, status: string, name = slug, visibility = "public") => ({ id: `id-${slug}`, name, slug, status, visibility, ends_on: null });
 const stats = (slug: string, over: Partial<Stats> = {}): Stats => ({
   competition_id: `id-${slug}`,
   divisions: 1,
@@ -219,10 +219,10 @@ describe("the today deck", () => {
       checked++;
     }
     expect(checked).toBe(2);
-    // The Draft one is in the deck as a Draft: the chip still says so, and that it is not listed (#237).
+    // The Draft one is in the deck as a Draft: the chip still says so, and that publishing will list it (#237, #37).
     expect(rows[1]).toContain('data-chip="draft"');
-    expect(rows[1]).toContain(`>${en["compset.status.draftNotListed"]}<`);
-    expect(rows[0]).not.toContain(en["compset.status.draftNotListed"]);
+    expect(rows[1]).toContain(`>${en["compset.status.draftListedOnPublish"]}<`);
+    expect(rows[0]).not.toContain(en["compset.status.draftListedOnPublish"]);
     // Nothing on today: a quiet card, and no Open Match Day anywhere on it.
     const cards = blocks(html, "org-home-card");
     expect(cards.map(slugOf)).toEqual(["quiet-league"]);
@@ -368,26 +368,29 @@ describe("the sports line — from the divisions", () => {
   });
 });
 
-describe("a draft card says it is not listed (#237)", () => {
-  it("only the competition that IS a draft: a published one with nothing under way reads plain Draft, and is listed", async () => {
+describe("a draft card says what its listing is (#237, #37)", () => {
+  it("a public draft is listed once published, a private one not listed, and a published one reads plain Draft", async () => {
     seed([
       [comp("hidden", "draft"), stats("hidden"), 0],
+      [comp("shut", "draft", "shut", "private"), stats("shut"), 0],
       [comp("quiet", "published"), stats("quiet"), 0],
     ]);
     const cards = new Map(blocks(await render(), "org-home-card").map((c) => [slugOf(c), c]));
-    expect(cards.size).toBe(2);
+    expect(cards.size).toBe(3);
     expect(cards.get("hidden")).toContain('data-chip="draft"');
-    expect(cards.get("hidden")).toContain(`>${en["compset.status.draftNotListed"]}<`);
+    expect(cards.get("hidden")).toContain(`>${en["compset.status.draftListedOnPublish"]}<`);
+    expect(cards.get("shut")).toContain(`>${en["compset.status.draftNotListed"]}<`);
     expect(cards.get("quiet")).toContain('data-chip="draft"');
     expect(cards.get("quiet")).toContain(`>${en["chip.draft"]}<`);
     expect(cards.get("quiet")).not.toContain(en["compset.status.draftNotListed"]);
+    expect(cards.get("quiet")).not.toContain(en["compset.status.draftListedOnPublish"]);
   });
 
   it("says it in French too", async () => {
     h.locale = "fr";
     seed([[comp("cachee", "draft"), stats("cachee"), 0]]);
     const [card] = blocks(await render(), "org-home-card");
-    expect(card).toContain(`>${fr["compset.status.draftNotListed"]}<`);
+    expect(card).toContain(`>${fr["compset.status.draftListedOnPublish"]}<`);
   });
 });
 

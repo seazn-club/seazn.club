@@ -28,10 +28,11 @@
 // runtime function directly, with zero new provider dependency.
 import { useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
-import { useDict, useMsg } from "@/components/i18n/dict-provider";
+import { useDict, useMsg, useMsgPlural } from "@/components/i18n/dict-provider";
 import type { MessageKey } from "@/lib/messages";
 import { apiV1, ApiV1Error } from "@/lib/client-v1";
 import { resolveSlotLabel, type SlotLabelLookup } from "@/lib/slot-label";
+import { advanceErrorText } from "@/lib/advance-stage-error";
 import { seedingErrorMessage } from "@/lib/seeding-error";
 import { plural } from "@/lib/i18n-runtime";
 import type { Locale } from "@/lib/i18n-constants";
@@ -216,6 +217,9 @@ export interface ProgressionPanelProps {
    *  lib/seeding-source-ready.ts: the server's own gate). Required, not defaulted: Confirm's warning promises a recompute
    *  only on a yes, and a caller that forgets it should fail to compile rather than quietly go back to promising. */
   confirmedDrawReopens: boolean;
+  /** Can this stage, and any after it, be deleted and added again (lib/add-stage-kinds.ts)? A refusal names that only on a yes.
+   *  Required for the same reason as `confirmedDrawReopens`. */
+  restorable: boolean;
   /** W4 T8: where a plate's field stands (`lib/plate-card-state.ts`); null for every other stage. A plate has no lines day one, so
    *  its card says "draws after round 2 - n of m first matches decided" while the field is open, and "not enough first-match
    *  losers" when it completed by name; once the field is known the card is the ordinary proposal one. */
@@ -234,11 +238,13 @@ export function ProgressionPanel({
   stageNames,
   departedEntrantIds,
   confirmedDrawReopens,
+  restorable,
   plate = null,
   locale,
   canEdit,
 }: ProgressionPanelProps) {
   const msg = useMsg();
+  const msgPlural = useMsgPlural();
   const dict = useDict();
   const router = useRouter();
   const [editsBySlot, setEditsBySlot] = useState<Map<string, string>>(new Map());
@@ -249,11 +255,10 @@ export function ProgressionPanel({
   const allEntrantIds = useMemo(() => Object.keys(entrantNames), [entrantNames]);
   const tiedSlots = useMemo(() => new Set(proposal?.computed.ties.flatMap((t) => t.slots) ?? []), [proposal]);
 
+  /** Said as the start button says it (`advanceErrorText`): a named code in the reader's language with its numbers, one generic
+   *  sentence for the rest, never the server's English. Compute runs the match writer, so it meets the writer's refusals too. */
   function reportError(err: unknown) {
-    setError(
-      // W5 app PR B T5 (K22): a cross-pool refusal names its numbers ({pool}, {count}, {entrants}); `extra` carries them.
-      err instanceof ApiV1Error ? seedingErrorMessage(locale, err.code, err.message, err.extra as Record<string, string | number> | undefined) : msg("progression.genericError"),
-    );
+    setError(err instanceof ApiV1Error ? advanceErrorText(err, msg, msgPlural, locale, restorable) : msg("progression.genericError"));
   }
 
   async function recompute() {
@@ -344,7 +349,7 @@ export function ProgressionPanel({
 
   if (!proposal && plate?.state === "waiting") {
     return (
-      <section className="card mb-6 p-4" data-progression-state="plate-waiting">
+      <section id={`progression-${stageId}`} className="card mb-6 p-4" data-progression-state="plate-waiting">
         <h3 className="text-sm font-semibold text-slate-800">{stageName}</h3>
         <p className="mt-2 text-sm text-slate-500">{msg("plate.drawsAfterRound2", { done: plate.done, total: plate.total })}</p>
       </section>
@@ -352,7 +357,7 @@ export function ProgressionPanel({
   }
   if (!proposal && plate?.state === "refused") {
     return (
-      <section className="card mb-6 border-red-200 p-4" data-progression-state="plate-refused">
+      <section id={`progression-${stageId}`} className="card mb-6 border-red-200 p-4" data-progression-state="plate-refused">
         <h3 className="text-sm font-semibold text-slate-800">{stageName}</h3>
         <p className="mt-2 text-sm text-red-700" role="alert">
           {seedingErrorMessage(locale, "SEEDING_FIRSTLOSSES_DE_SOURCE", msg("plate.tooSmall"))}
@@ -362,7 +367,7 @@ export function ProgressionPanel({
   }
   if (!proposal && plate?.state === "too_small") {
     return (
-      <section className="card mb-6 p-4" data-progression-state="plate-too-small">
+      <section id={`progression-${stageId}`} className="card mb-6 p-4" data-progression-state="plate-too-small">
         <h3 className="text-sm font-semibold text-slate-800">{stageName}</h3>
         <p className="mt-2 text-sm text-slate-500">{msg("plate.tooSmall")}</p>
       </section>
@@ -372,7 +377,7 @@ export function ProgressionPanel({
   if (!proposal) {
     if (!sourceReady && plate?.state !== "ready") return null;
     return (
-      <section className="card mb-6 p-4" data-progression-state="empty">
+      <section id={`progression-${stageId}`} className="card mb-6 p-4" data-progression-state="empty">
         <h3 className="text-sm font-semibold text-slate-800">{stageName}</h3>
         <p className="mt-2 text-sm text-slate-500">{msg("progression.noProposalYet")}</p>
         {error && (
@@ -394,7 +399,7 @@ export function ProgressionPanel({
 
   if (proposal.status === "stale") {
     return (
-      <section className="card mb-6 border-amber-200 bg-amber-50 p-4" data-progression-state="stale">
+      <section id={`progression-${stageId}`} className="card mb-6 border-amber-200 bg-amber-50 p-4" data-progression-state="stale">
         <h3 className="text-sm font-semibold text-slate-800">{stageName}</h3>
         <p className="mt-2 text-sm text-amber-800">{msg("progression.staleBanner")}</p>
         {error && (
@@ -416,7 +421,7 @@ export function ProgressionPanel({
 
   if (proposal.status === "confirmed") {
     return (
-      <section className="card mb-6 border-emerald-200 bg-emerald-50 p-4" data-progression-state="confirmed">
+      <section id={`progression-${stageId}`} className="card mb-6 border-emerald-200 bg-emerald-50 p-4" data-progression-state="confirmed">
         <h3 className="text-sm font-semibold text-slate-800">{stageName}</h3>
         <p className="mt-2 text-sm text-emerald-800">{msg("progression.alreadyConfirmed")}</p>
       </section>
@@ -436,7 +441,7 @@ export function ProgressionPanel({
   // and the Recompute the draft branch has never carried.
   if (proposal.computed.qualifiers.length === 0) {
     return (
-      <section className="card mb-6 p-4" data-progression-state="draft-empty">
+      <section id={`progression-${stageId}`} className="card mb-6 p-4" data-progression-state="draft-empty">
         <h3 className="text-sm font-semibold text-slate-800">{stageName}</h3>
         <p className="mt-2 text-sm text-slate-500">{msg("progression.noQualifiersLeft")}</p>
         {error && (
@@ -459,7 +464,7 @@ export function ProgressionPanel({
   const ready = allTiesResolved(proposal.computed.ties, editsBySlot);
 
   return (
-    <section className="card mb-6 overflow-hidden" data-progression-state="draft">
+    <section id={`progression-${stageId}`} className="card mb-6 overflow-hidden" data-progression-state="draft">
       <header className="border-b border-slate-100 px-4 py-3">
         <h3 className="text-sm font-semibold text-slate-800">{stageName}</h3>
         <p className="text-xs text-slate-500">{msg("progression.heading")}</p>

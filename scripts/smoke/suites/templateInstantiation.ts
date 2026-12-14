@@ -1,5 +1,5 @@
 // Shared state and helpers (pass/fail counters, check, sessions, the HTTP/DB helpers, tag): see the header of that file.
-import { newSession, check, signIn, tag, v1, v1data } from "../harness.ts";
+import { newSession, check, signIn, tag, v1, v1data, BASE, call, cookieHeader } from "../harness.ts";
 
 /**
  * P4/D1a: template instantiation through the REAL route — one template end
@@ -13,6 +13,11 @@ import { newSession, check, signIn, tag, v1, v1data } from "../harness.ts";
 export async function templateInstantiationSuite(): Promise<void> {
   const free = newSession();
   await signIn(free, `delivered+dtx_template_${tag}@resend.dev`);
+
+  // P1 G2 (#33): the template gallery names each template's sport, in the server-rendered page.
+  const [org] = (await call(free, "/api/orgs")) as { slug: string }[];
+  const gallery = await (await fetch(`${BASE}/o/${org.slug}/c/new`, { headers: { cookie: cookieHeader(free) } })).text();
+  check("template gallery: the cards name their sport", gallery.includes('data-testid="template-card-sport"'));
   const created = v1data<{
     competitionId: string;
     slug: string;
@@ -50,6 +55,19 @@ export async function templateInstantiationSuite(): Promise<void> {
     "template instantiation: americano-night is refused 402 PAYMENT_REQUIRED on a free session, through the real route",
     gated.status === 402 &&
       (gated.json.error)?.code === "PAYMENT_REQUIRED",
+  );
+
+  // P1 G2 (#35): no competition date more than five years ahead, on the template route too.
+  const now = new Date();
+  const dayPastLimit = new Date(Date.UTC(now.getUTCFullYear() + 5, now.getUTCMonth(), now.getUTCDate() + 1)).toISOString().slice(0, 10);
+  const far = await v1(free, "/api/v1/competitions/from-template", "POST", {
+    template_key: "slam128",
+    name: `DTX Far ${tag}`,
+    ends_on: dayPastLimit,
+  });
+  check(
+    "template instantiation: an end date a day past five years is refused 422 DATE_TOO_FAR",
+    far.status === 422 && far.json.error?.code === "DATE_TOO_FAR",
   );
 
   // P7/D1b (T5) — multi-stage instantiation: t20-super8 (group -> Super 8 ->

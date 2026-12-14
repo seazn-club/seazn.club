@@ -15,6 +15,7 @@ import {
   enclosingStageCard,
   openStagePanel,
   stageCardOf,
+  waitForDivisionBody,
 } from "../helpers";
 import { builtinModules } from "@seazn/engine/sports";
 import { stageDefaultsFor } from "@seazn/engine/sport";
@@ -22,7 +23,7 @@ import { expectStageToolsSheet } from "../helpers/stage-tools-sheet";
 import { moduleOf, summaryFormatText } from "../helpers/stage-summary";
 import { RULEBOOK_SPLITS } from "../../src/components/v2/stage-rules/__tests__/_points-split-rulebook";
 import { dismissCookieBanner } from "../scorepad-a11y-kit";
-import { openPanels, saveFormat } from "../helpers/rules-strip";
+import { openPanels, openRulesFold, saveFormat } from "../helpers/rules-strip";
 import { withDb } from "../rs007-money-kit";
 import { payThroughPayDoor } from "../match-room-kit";
 import { onlinePrice } from "../online-chess-rate";
@@ -79,6 +80,7 @@ test("swiss pairing split button: the toggle and the round-1 options hold the 44
   expect(started.status, "start mints the swiss shells").toBe(200);
 
   await page.goto(await divisionPath(request, swissDivisionId, "?tab=fixtures"), { waitUntil: "load" });
+  await waitForDivisionBody(page); // `isVisible()` below reads nothing behind the skeleton
 
   // Below `md` the rail folds into the "Stage tools" sheet (AGENTS rule 22):
   // OPEN it, gated on the trigger being visible — never on a width literal.
@@ -88,7 +90,8 @@ test("swiss pairing split button: the toggle and the round-1 options hold the 44
   const railScope = page.getByTestId(folded ? "stage-rail-sheet" : "stage-rail");
 
   const toggle = page.getByTestId("stage-pairing-toggle");
-  await expect(page.getByTestId("stage-generate")).toHaveText("Pair next round");
+  // P1 G3 (#75): round 1 is the one waiting, so the button says it draws it.
+  await expect(page.getByTestId("stage-generate")).toHaveText("Draw round 1");
   await assertTapFloor(toggle, "pairing toggle");
   // The toggle is a glyph with no text to widen it — the floor is both axes.
   expect((await toggle.boundingBox())!.width, "pairing toggle width").toBeGreaterThanOrEqual(44);
@@ -169,6 +172,7 @@ test("W2c stage format row at every width: sections, the deciders notice and the
   // --- football: the sections, the selects, the notice -------------------------------------------------------------
   const fb = await seed("football", "11-a-side", "football");
   await page.goto(await divisionPath(page.request, fb.divisionId, "?tab=fixtures"), { waitUntil: "load" });
+  await waitForDivisionBody(page); // `isVisible()` below reads nothing behind the skeleton
   await dismissCookieBanner(page);
   const row = page.getByTestId(`stage-format-row-${fb.stageId}`);
   await expect(row).toBeVisible({ timeout: 20_000 });
@@ -225,7 +229,12 @@ test("W2c stage format row at every width: sections, the deciders notice and the
   const interactive = editor.locator("select, input, button");
   const n = await interactive.count();
   expect(n, "the editor has controls to measure").toBeGreaterThan(4);
-  for (let i = 0; i < n; i++) await assertTapFloor(interactive.nth(i), `football editor control ${i}`);
+  for (let i = 0; i < n; i++) {
+    const c = interactive.nth(i);
+    // #170: the Third place radios are in this panel; they are drawn sr-only and tapped through their <label>.
+    const radio = await c.evaluate((el) => el instanceof HTMLInputElement && el.type === "radio");
+    await assertTapFloor(radio ? c.locator("xpath=ancestor::label[1]") : c, `football editor control ${i}`);
+  }
   // Both deciders off: the notice shows, inside the row, at this width.
   await row.getByTestId("stage-rule-field-extraTime").locator("select").selectOption("off");
   await row.getByTestId("stage-rule-field-shootout").locator("select").selectOption("off");
@@ -373,6 +382,7 @@ test("Division rules strip field layout at every width: labels above their contr
   const stage = await apiJson<{ id: string }>(request, `/api/v1/divisions/${div.data!.id}/stages`, "POST", { seq: 1, kind: "league", name: "League" });
   expect(stage.status, `stage: ${JSON.stringify(stage.error)}`).toBeLessThan(300);
   await page.goto(await divisionPath(request, div.data!.id, "?tab=fixtures"), { waitUntil: "load" });
+  await waitForDivisionBody(page); // `isVisible()` below reads nothing behind the skeleton
   await dismissCookieBanner(page);
   const strip = page.getByTestId("division-rules-strip");
   await expect(strip).toBeVisible({ timeout: 20_000 });
@@ -682,6 +692,7 @@ test("W2c stage points section at every width: the sentence, More, the walkover 
   const footballVariant = Object.keys(builtinModules.find((m) => m.key === "football")!.variants)[0]!;
   const fb = await seed("football", footballVariant, "football", { points: { win: 4, draw: 2, loss: 1 } });
   await page.goto(await divisionPath(page.request, fb.divisionId, "?tab=fixtures"), { waitUntil: "load" });
+  await waitForDivisionBody(page); // `isVisible()` below reads nothing behind the skeleton
   await dismissCookieBanner(page);
   // Match Day C3: the Points section opens from the card's header (a phone: from the Stage settings menu).
   await openStagePanel(stageCardOf(page, fb.stageId), "points");
@@ -810,6 +821,7 @@ test("W2d stage Tie-breaks section at every width: the fold opens, the arrows, r
   };
 
   await page.goto(await divisionPath(page.request, div.data!.id, "?tab=fixtures"), { waitUntil: "load" });
+  await waitForDivisionBody(page); // `isVisible()` below reads nothing behind the skeleton
   await dismissCookieBanner(page);
   await openStagePanel(stageCardOf(page, stageId), "tiebreaks");
   const section = page.getByTestId(`stage-tiebreaks-${stageId}`);
@@ -1031,6 +1043,7 @@ test("E1 fix 1 m7: every control in every rules panel (the stage card's three, t
   expect(stage.status, `stage: ${JSON.stringify(stage.error)}`).toBeLessThan(300);
   const stageId = stage.data!.id;
   await page.goto(await divisionPath(request, div.data!.id, "?tab=fixtures"), { waitUntil: "load" });
+  await waitForDivisionBody(page); // `isVisible()` below reads nothing behind the skeleton
   await dismissCookieBanner(page);
 
   const CONTROLS = 'select, input:not([type="hidden"]), textarea, button, a[href], [role="switch"]';
@@ -1158,6 +1171,7 @@ test("W2c division lock lines at every width: each line is on screen and readabl
 
   await page.goto(await divisionPath(request, div.data!.id, "?tab=fixtures"), { waitUntil: "load" });
   await dismissCookieBanner(page);
+  await openRulesFold(page); // a match has started: the card is folded into the fixtures bar (#170)
   const strip = page.getByTestId("division-rules-strip");
   await expect(strip).toBeVisible({ timeout: 20_000 });
   await openPanels(strip, "format");
@@ -1247,6 +1261,7 @@ test("stage tools sheet: a settled action closes it, so the outcome notice is vi
   }
 
   await page.goto(await divisionPath(request, divisionId, "?tab=fixtures"), { waitUntil: "load" });
+  await waitForDivisionBody(page); // `isVisible()` below reads nothing behind the skeleton
   await dismissCookieBanner(page);
   const card = page.locator(`[data-stage-id="${stageId}"]`);
   const trigger = card.getByTestId("stage-rail-trigger");
@@ -1319,6 +1334,7 @@ test("stage tools sheet: a refused action (Generate before its source stage comp
   expect(finals.status, "the on_complete finals stage").toBe(201);
 
   await page.goto(await divisionPath(request, divisionId, "?tab=fixtures"), { waitUntil: "load" });
+  await waitForDivisionBody(page); // `isVisible()` below reads nothing behind the skeleton
   await dismissCookieBanner(page);
   const card = page.locator(`[data-stage-id="${finals.data!.id}"]`);
   const generate = card.getByTestId("stage-generate");

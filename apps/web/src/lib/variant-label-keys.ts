@@ -91,7 +91,7 @@ export function variantOptionLabel(
  * accepted that gap), so the picker names both formats with the date. Closed per sport, like the label map; a variant
  * with no entry has no note. `Object.hasOwn` on both levels, as `variantWordKey`.
  *
- * W2e T33a (PO decision): a note that says "BWF adopts 3x15 from <date>" reads wrong once the date has come, so it is shown only
+ * W2e T33a (PO decision): a note that says "from <date> BWF plays 3x15" reads wrong once the date has come, so it is shown only
  * until that day. The date is ONE constant (`BWF_3X15_FROM`): the note's lifetime and the date it prints both come from it, so
  * they cannot drift apart. The sentence takes `{date}`, written in the reader's locale by the same day-month rule the public
  * pages use.
@@ -100,11 +100,13 @@ export const BWF_3X15_FROM = "2027-01-04T00:00:00Z";
 
 interface VariantHintEntry {
   readonly key: MessageKey;
+  /** The note for a division whose variant can no longer change (a started stage): the dates, with no pick to make. */
+  readonly lockedKey: MessageKey;
   /** The ISO instant the note stops being true from: it shows strictly before it, and never again after. */
   readonly until: string;
 }
 
-const BWF_HINT: VariantHintEntry = { key: "variant.badminton.hint3x15", until: BWF_3X15_FROM };
+const BWF_HINT: VariantHintEntry = { key: "variant.badminton.hint3x15", lockedKey: "variant.badminton.hint3x15Locked", until: BWF_3X15_FROM };
 
 export const VARIANT_HINT_KEYS: Readonly<Record<string, Readonly<Record<string, VariantHintEntry>>>> = {
   badminton: {
@@ -115,6 +117,7 @@ export const VARIANT_HINT_KEYS: Readonly<Record<string, Readonly<Record<string, 
 
 export interface VariantHint {
   readonly key: MessageKey;
+  readonly lockedKey: MessageKey;
   /** The variables the sentence takes: the date, in the reader's locale. */
   readonly vars: { readonly date: string };
 }
@@ -129,5 +132,5 @@ export function variantHint(sportKey: string, variantKey: string, locale: string
   const date = formatPublicInstant(locale, "UTC", entry.until, { day: "numeric", month: "long", year: "numeric" });
   // The instant is a constant above; unparseable can only be a bad edit of it, which must fail loudly, not print a blank date.
   if (date === null) throw new Error(`variant hint: ${entry.until} is not an instant`);
-  return { key: entry.key, vars: { date } };
+  return { key: entry.key, lockedKey: entry.lockedKey, vars: { date } };
 }

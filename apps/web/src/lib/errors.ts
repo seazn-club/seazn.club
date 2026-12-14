@@ -21,6 +21,14 @@ export class HttpError extends Error {
   }
 }
 
+/** A refusal one PART of a request earned (the create-division request's format, its `stages`): the same error, with
+ *  `extra.part` naming the part, so the screen can put the message by that part's controls. Marked in place, never rebuilt,
+ *  so a `PaymentRequiredError` stays one (its 402 body). Anything that is not an `HttpError` is returned as it is. */
+export function refusalPart(err: unknown, part: "format"): unknown {
+  if (err instanceof HttpError) Object.assign(err, { extra: { ...err.extra, part } });
+  return err;
+}
+
 /** Thrown by entitlement gates; maps to HTTP 402. `extra` merges into the
  *  error body the same way HttpError's does — e.g. a purchase OFFER next to
  *  the refusal. (v17 gap #293 sent `{ offer: "extra_org" }` on orgs.max_owned;

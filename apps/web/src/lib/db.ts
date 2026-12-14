@@ -314,6 +314,11 @@ export async function withTenant<T>(
      *  what the prelude read or `fn` returned, never by a read of a row `fn` just deleted. A throw rolls back `fn` too.
      *  Allow-listed: lib/__tests__/privileged-epilogue-boundary.test.ts names every caller. */
     privilegedEpilogue?: (tx: Tx, result: T) => Promise<void>;
+    /** Runs after everything, `privilegedEpilogue` included, on this transaction's own connection with the role set to app_user
+     *  again, so row security applies: for tenant writes that must read a row the privileged epilogue has just written (the
+     *  create-division request writes its stages here, whose checks read the Online Chess package row - P1 group 2). It gets
+     *  `fn`'s result. A throw rolls back `fn` and the epilogue too. */
+    tenantEpilogue?: (tx: Tx, result: T) => Promise<void>;
     /** A READ made of several statements that must describe one moment (T15 F10, review m-12: the americano view): the whole transaction
      *  reads the snapshot its first statement took, and writes nothing (REPEATABLE READ, READ ONLY - so it can never fail to serialise). */
     snapshot?: boolean;
@@ -329,6 +334,10 @@ export async function withTenant<T>(
     if (opts.privilegedEpilogue) {
       await tx`reset role`;
       await opts.privilegedEpilogue(tx, result);
+    }
+    if (opts.tenantEpilogue) {
+      await tx`set local role app_user`;
+      await opts.tenantEpilogue(tx, result);
     }
     return result;
   };

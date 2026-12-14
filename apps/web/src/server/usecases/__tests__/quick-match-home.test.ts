@@ -288,6 +288,9 @@ describe("playedOf / isQuickMatchFinished: a Not played match counts as done, an
       ["a bye is no match: in none of the three counts", [byeLine(), line("decided")], { played: 1, notPlayed: 0, total: 1 }, true],
       ["a bye beside the one match, not played: finished with nothing played",
         [byeLine(), line("cancelled")], { played: 0, notPlayed: 1, total: 1 }, true],
+      // P1 G3 #77: the one match rule - a double elimination's stored void line is nobody's match either.
+      ["a stored void line is no match: in none of the three counts",
+        [line("abandoned", { home_entrant_id: null, away_entrant_id: null }), line("scheduled")], { played: 0, notPlayed: 0, total: 1 }, false],
     ];
     let checked = 0;
     for (const [why, rows, want, finished] of cases) {
@@ -296,7 +299,7 @@ describe("playedOf / isQuickMatchFinished: a Not played match counts as done, an
       checked++;
     }
     expect(checked).toBe(cases.length);
-    expect(checked).toBe(9);
+    expect(checked).toBe(10);
     // The table can witness the regression it exists for: a case where finished differs from "every match played".
     expect(cases.filter(([, , w, f]) => f && w.played < w.total).length).toBeGreaterThan(0);
   });

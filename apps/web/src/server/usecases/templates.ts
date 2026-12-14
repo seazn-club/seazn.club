@@ -34,6 +34,7 @@ import "server-only";
 import { randomUUID } from "node:crypto";
 import { withTenant } from "@/lib/db";
 import { HttpError } from "@/lib/errors";
+import { assertDatesWithinLimit } from "@/lib/competition-date-limit";
 import { assertWithinLimit, getLimit, requireFeature } from "@/lib/entitlements";
 import { validatePointsRule } from "@seazn/engine/competition";
 import { log } from "@/server/logger";
@@ -141,6 +142,9 @@ export async function instantiateTemplate(
   if (template.divisions.some(isAnyDivision)) {
     throw new HttpError(400, `template '${template.key}' names no sport of its own: resolve it against a choice first`, TEMPLATE_CHOICE_REQUIRED_CODE);
   }
+  // The five-year limit, as createCompetition asks it: before any gate or quota, so a date nobody can use is not answered
+  // with an upgrade prompt.
+  assertDatesWithinLimit({ starts_on: input.starts_on, ends_on: input.ends_on });
 
   // W7a (RB7-R1, R2, S5): a division the template's own stage graph cannot play - americano or mexicano on chess, on a sport
   // or a division of no individual players, or on a generic division that records only a winner - is refused by name

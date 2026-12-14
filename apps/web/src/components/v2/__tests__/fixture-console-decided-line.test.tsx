@@ -44,7 +44,7 @@ const ev = (id: string, seq: number, type: string, payload: unknown, voids: stri
 const ABANDON = [ev("ev-1", 1, "core.start", {}), ev("ev-2", 2, "core.abandon", { reason: "rain" })];
 
 /** The decided line's markup — or null when the console prints none. */
-function decidedLineHtml(status: string, outcome: unknown, events: EventIn[] = []): string | null {
+function decidedLineHtml(status: string, outcome: unknown, events: EventIn[] = [], stageKind = "league"): string | null {
   const live: LiveState = { status, last_seq: events.length, summary: null, state: null, outcome };
   const html = renderToStaticMarkup(
     <FixtureConsole
@@ -56,7 +56,7 @@ function decidedLineHtml(status: string, outcome: unknown, events: EventIn[] = [
       initialEvents={events}
       canEdit
       canOrganise
-      stageKind="league"
+      stageKind={stageKind}
       recorderNames={{}}
       audit={null}
       viewerPlan="community"
@@ -67,8 +67,8 @@ function decidedLineHtml(status: string, outcome: unknown, events: EventIn[] = [
 }
 
 /** The decided line's text, tags stripped — or null when the console prints none. */
-function decidedLine(status: string, outcome: unknown, events: EventIn[] = []): string | null {
-  const line = decidedLineHtml(status, outcome, events);
+function decidedLine(status: string, outcome: unknown, events: EventIn[] = [], stageKind = "league"): string | null {
+  const line = decidedLineHtml(status, outcome, events, stageKind);
   return line === null ? null : line.replace(/<[^>]+>/g, "").replace(/&#x27;/g, "'").replace(/\s+/g, " ").trim();
 }
 
@@ -271,5 +271,53 @@ describe("a disqualified entrant's cascade walkover: the console says disqualifi
       checked++;
     }
     expect(checked).toBe(2);
+  });
+});
+
+// P1 G3 #78 (owner 14 Dec): a bye is an award nobody won - the console says why the entrant sat out, by the stage kind.
+describe("#78: the console's decided line for a bye", () => {
+  it("never says won; each stage kind reads its own sentence", () => {
+    const outcome = { kind: "award", winner: HOME.id, reason: "bye" };
+    let checked = 0;
+    for (const [kind, key] of [["knockout", "schedule.outcome.byeAdvance"], ["league", "schedule.outcome.byeRound"], ["group", "schedule.outcome.byeRound"]] as const) {
+      expect(decidedLine("forfeited", outcome, [], kind), kind).toBe(word(key));
+      checked++;
+    }
+    expect(checked, "kinds checked").toBe(3);
+    // The pair: a walkover still says who won.
+    expect(decidedLine("forfeited", { kind: "award", winner: AWAY.id, loser: HOME.id, reason: "walkover" }, [], "knockout")).toContain(AWAY.name);
+  });
+});
+
+// A bye line is stored `forfeited` once its award lands, and the header's status chip said so (P1 G3 #78 worded every
+// other surface). The chip reads the same test of a bye as the rest (`byeSitter`, lib/bye-words.ts).
+describe("the console's status chip on a bye line", () => {
+  const BYE_LABEL = { key: "bracket.slot.bye", params: {} };
+  const chip = (status: string, outcome: unknown, away: SideInfo | null, awayLabel: typeof BYE_LABEL | null) => {
+    const html = renderToStaticMarkup(
+      <FixtureConsole
+        fixture={{ id: "f1", status, scheduled_at: null, venue_name: null, court_name: null, round_no: 1, away_slot_label: awayLabel }}
+        sport={sport}
+        home={HOME}
+        away={away}
+        initialState={{ status, last_seq: 0, summary: null, state: null, outcome }}
+        initialEvents={[]}
+        canEdit
+        canOrganise
+        stageKind="knockout"
+        recorderNames={{}}
+        audit={null}
+        viewerPlan="community"
+      />,
+    );
+    return /<span class="badge normal-case [^"]*">([^<]*)<\/span>/.exec(html)?.[1] ?? null;
+  };
+
+  it("says bye, awarded or still waiting on its award; a walkover between two sides keeps its status word", () => {
+    expect(chip("forfeited", { kind: "award", winner: HOME.id, reason: "bye" }, null, BYE_LABEL)).toBe(word("score.status.bye"));
+    expect(chip("scheduled", null, null, BYE_LABEL)).toBe(word("score.status.bye"));
+    expect(chip("forfeited", { kind: "award", winner: HOME.id, loser: AWAY.id, reason: "walkover" }, AWAY, null)).toBe(
+      word("score.status.forfeited"),
+    );
   });
 });

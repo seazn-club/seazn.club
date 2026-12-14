@@ -49,6 +49,9 @@ export function publicScheduleCopy(dict: Dict, ui: (key: "schedule.tbd") => stri
     empty: t(dict, "division.scheduleEmpty"),
     // W4 B5b (pick 3A): the division page banner's own words (`title.joint`), so the row and the banner say one thing.
     jointWinners: t(dict, "title.joint"),
+    // P1 G3 #78: the two bye sentences, so a bye row says why the side has no match (`byeWordKey` picks by the stage kind).
+    byeAdvance: t(dict, "schedule.outcome.byeAdvance"),
+    byeRound: t(dict, "schedule.outcome.byeRound"),
     // W6 app PR B, Task 16 fix wave A2 (T72 / I1b): the match page's own word for a grand-final reset nobody owes yet, so the row and the page it opens say one thing.
     ifNeeded: t(dict, "matchCentre.status.ifNeeded"),
   };

@@ -21,6 +21,19 @@ export async function divisionSettingsSuite(admin: Session): Promise<void> {
     }),
   );
 
+  // P1 group 2: a rename onto another live division's name is refused.
+  await v1(admin, `/api/v1/competitions/${comp.id}/divisions`, "POST", {
+    name: "Second",
+    sport_key: "generic",
+    variant_key: "score",
+    config: { points: { w: 3, d: 1, l: 0 }, progressScore: false },
+  });
+  const taken = await raw(admin, `/api/v1/divisions/${div.id}`, "PATCH", { name: "second" });
+  check(
+    "names: rename onto another division's name is 409 DIVISION_NAME_TAKEN",
+    taken.status === 409 && (taken.json.error as { code?: string } | undefined)?.code === "DIVISION_NAME_TAKEN",
+  );
+
   const pre = await raw(admin, `/api/v1/divisions/${div.id}`, "PATCH", {
     config: { points: { w: 2, d: 1, l: 0 }, progressScore: false },
   });

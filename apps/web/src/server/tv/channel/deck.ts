@@ -103,7 +103,7 @@ export async function organiserDeck(
   });
   const tables = board.tables.map(({ stageId, poolId, rows }) => {
     const stage = board.stages.find((s) => s.id === stageId)!;
-    return { stage: { id: stage.id, kind: stage.kind, ...meta.get(stage.id) } as QualStage, poolId, rows };
+    return { stage: { id: stage.id, kind: stage.kind, status: stage.status, ...meta.get(stage.id) } as QualStage, poolId, rows };
   });
 
   const feeds = stageFeedsOf(board.stages);

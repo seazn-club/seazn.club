@@ -826,7 +826,7 @@ export async function runDlsGateProbe(input: DlsGateProbeInput): Promise<DlsGate
     body: {
       name: `Bench DLS Gate Probe ${runTag}`,
       slug: `bench-dls-probe-${runTag}`,
-      ends_on: "2099-01-03",
+      ends_on: "2031-01-04",
     },
   });
 

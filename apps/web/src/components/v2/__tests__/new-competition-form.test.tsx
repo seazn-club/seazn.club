@@ -158,7 +158,7 @@ describe("required fields are marked, and the mark is not part of the accessible
   it("exactly the fields createBlocker can block on carry an aria-hidden asterisk; optional ones carry none", () => {
     // Which fields are required comes from the rules library, not from a list
     // typed here: a field is required iff leaving it blank (the rest filled) blocks Create.
-    const full = { name: "Autumn Open", startsOn: "", endsOn: "2026-11-15" };
+    const full = { name: "Autumn Open", startsOn: "", endsOn: "2026-11-15", maxDate: "2031-11-14" };
     const required = (["name", "startsOn", "endsOn"] as const).filter(
       (f) => createBlocker({ ...full, [f]: "" }) !== null,
     );
@@ -471,6 +471,7 @@ describe("Create is disabled until the form can be created, and says what is mis
     name: msg("comp.wizard.missing.name"),
     endsOn: msg("comp.wizard.missing.endsOn"),
     both: msg("comp.wizard.missing.both"),
+    tooFar: "Pick a date no later than 14 Dec 2031.",
     order: msg("comp.validation.endsBeforeStarts"),
   };
 
@@ -492,6 +493,8 @@ describe("Create is disabled until the form can be created, and says what is mis
   });
 
   it("each missing field has its own reason, shown beside the disabled button", () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date("2026-12-14T10:00:00Z")); // five years on is 14 Dec 2031
     const cases: [string, (i: Island) => void, CreateBlocker][] = [
       ["nothing typed", () => {}, "both"],
       ["a name only", (i) => typeName(i, "Autumn Open"), "endsOn"],
@@ -506,6 +509,14 @@ describe("Create is disabled until the form can be created, and says what is mis
         },
         "order",
       ],
+      [
+        "an End past five years",
+        (i) => {
+          typeName(i, "Autumn Open");
+          typeEnd(i, "2031-12-15");
+        },
+        "tooFar",
+      ],
     ];
     for (const [label, setup, blocker] of cases) {
       const island = mount();
@@ -515,7 +526,8 @@ describe("Create is disabled until the form can be created, and says what is mis
       // another one's (several are substrings of "Add a name and an end date").
       expect(textOf(blockerNote(island)!), label).toBe(REASON[blocker]);
     }
-    expect(new Set(Object.values(REASON)).size).toBe(4);
+    vi.useRealTimers();
+    expect(new Set(Object.values(REASON)).size).toBe(5);
   });
 
   it("is enabled, with no reason, once it can be created — and the button names the reason it is waiting on", () => {
@@ -530,8 +542,20 @@ describe("Create is disabled until the form can be created, and says what is mis
   it("the blocker the button obeys is the one createBlocker names", () => {
     const island = mount();
     typeName(island, "x");
-    expect(createBlocker({ name: "x", startsOn: "", endsOn: "" })).toBe("endsOn");
+    expect(createBlocker({ name: "x", startsOn: "", endsOn: "", maxDate: "2031-11-14" })).toBe("endsOn");
     expect(propsOf(createButton(island)).disabled).toBe(true);
+  });
+
+  it("a typed year 20260 disables Create and says why (#35), and both date boxes stop at five years", () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date("2026-12-14T10:00:00Z"));
+    const island = mount();
+    typeName(island, "x");
+    typeEnd(island, "20260-11-15");
+    vi.useRealTimers();
+    expect(propsOf(createButton(island)).disabled).toBe(true);
+    expect(textOf(blockerNote(island)!)).toBe("Pick a date no later than 14 Dec 2031.");
+    expect(dateFields(island).map((f) => propsOf(f).max)).toEqual(["2031-12-14", "2031-12-14"]);
   });
 
   it("a submit that gets past the disabled button (Enter in a field) still posts nothing and says why", async () => {

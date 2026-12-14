@@ -42,8 +42,8 @@ export type SwissPairingMenu = {
   /** Review m1 — a drawn round 1 whose field also holds a seeded entrant: the seeds go first, then the draw. False
    *  whenever `unseededDrawn` is. */
   seededAheadOfDraw: boolean;
-  /** X-SW-30 (W3 T14, SW-L12): from round 2 on, the read-only mode line also says how to change a pairing — Unpair, then
-   *  Pair next. True only when the caller said Unpair is the way (`swissPairingMenuFor`'s `changeByUnpair`) and the
+  /** X-SW-30 (W3 T14, SW-L12): from round 2 on, the read-only mode line also says how to change a pairing — Unpair last
+   *  round, then pair that round again. True only when the caller said Unpair is the way (`swissPairingMenuFor`'s `changeByUnpair`) and the
    *  round is read-only. Optional so a hand-built menu (a test's literal) reads as no line; the producer always sets it. */
   changeHint?: boolean;
 };
@@ -130,9 +130,11 @@ export function swissFieldDrawn(
 }
 
 /**
- * The menu for one stage, or `null` when there is none: not Swiss, no shells
- * yet (the first Generate mints them — the server refuses a pick there), or
- * R3 — no round waiting to be paired.
+ * The menu for one stage, or `null` when there is none: not Swiss, a stage with
+ * no matches that is still waiting for its qualifiers (no field to order), or
+ * R3 — no round waiting to be paired. A stage with no matches IS a round-1
+ * state (P1 G3 #75: "Draw round 1" creates the matches and pairs round 1 in one
+ * press), so its pairing order is offered before they exist.
  */
 export function swissPairingMenuFor(args: {
   kind: string;
@@ -151,9 +153,13 @@ export function swissPairingMenuFor(args: {
    *  (`canUnpairSwiss`, stages-panel.tsx). The menu adds the round: round 1 is choosable, so it never carries the line.
    *  Absent: no line. */
   changeByUnpair?: boolean;
+  /** P1 G3: the stage draws from an earlier one and its qualifiers are not stored yet. Read only while it has no matches. */
+  awaitingQualifiers?: boolean;
 }): SwissPairingMenu | null {
-  if (args.kind !== "swiss" || args.fixtures.length === 0) return null;
-  const round = nextUnseatedSwissRound(args.fixtures);
+  if (args.kind !== "swiss") return null;
+  const undrawn = args.fixtures.length === 0;
+  if (undrawn && args.awaitingQualifiers === true) return null;
+  const round = undrawn ? 1 : nextUnseatedSwissRound(args.fixtures);
   if (round === null) return null;
   const stored = storedSwissPairing(args.config);
   const field =
@@ -186,8 +192,9 @@ export function swissPairingDrawNote(
 }
 
 /** X-SW-30 (W3 T14, SW-L12) — the line under the read-only mode line in round 2 and later: "Round pairings follow the
- *  Swiss rules. After correcting a result or the entrants, Unpair, then Pair next." A board's seats cannot be edited
- *  (`PATCH /fixtures/{id}` refuses them) and the rules decide the pairing, so Unpair then Pair next re-derives the SAME
+ *  Swiss rules. After correcting a result or the entrants, use Unpair last round, then pair that round again." (The press
+ *  that pairs it again reads Draw round 1 or Pair next round, so the line names neither.) A board's seats cannot be edited
+ *  (`PATCH /fixtures/{id}` refuses them) and the rules decide the pairing, so unpairing and pairing again re-derives the SAME
  *  pairing unless an input changed; the line says so rather than promising a different one. `null` in the choosable
  *  round 1 and whenever the menu was not given the hint. */
 export function swissPairingChangeNote(
@@ -198,7 +205,7 @@ export function swissPairingChangeNote(
 }
 
 /** X-SW-30 (W3 T14) carried past the menu (batch-4 review m2): the same line — "Round pairings follow the Swiss rules.
- *  After correcting a result or the entrants, Unpair, then Pair next." — said beside Unpair when there is NO Pair next
+ *  After correcting a result or the entrants, use Unpair last round, then pair that round again." — said beside Unpair when there is NO Pair next
  *  menu to carry it: every round is seated, so the round Unpair would clear is the final one. The same gate as the menu's
  *  line (`changeByUnpair`: a running root Swiss whose Unpair is on offer) and the same round rule (a round from 2 on —
  *  round 1's pairing is a choice, not the rules'), so the line shows in exactly one place. False whenever a round waits
@@ -212,6 +219,27 @@ export function swissUnpairChangeHint(args: {
   if (nextUnseatedSwissRound(args.fixtures) !== null) return false;
   const round = latestSwissRoundWithAnySeat(args.fixtures);
   return round !== null && round >= 2;
+}
+
+/** Which button seats the entrants a Swiss card lists as waiting, so its note names what the rail shows:
+ *  `draw` — round 1 is the round waiting (the rail reads Draw round 1); `redo_round_one` — round 1 is paired with Unpair
+ *  on offer and every waiting entrant may play in it, so Unpair last round then Draw round 1 puts them there;
+ *  `pair_next` — the rest. An entrant stamped to start later (a late entry, kept by Unpair) cannot be drawn into round 1. */
+export function swissSeatRoute(args: {
+  fixtures: Parameters<typeof nextUnseatedSwissRound>[0];
+  /** `canUnpairSwiss`, stages-panel.tsx: the Unpair button is on offer. */
+  canUnpair: boolean;
+  waitingIds: readonly string[];
+  stageId: string;
+  entrantFirstRounds?: EntrantSwissFirstRounds;
+}): "draw" | "redo_round_one" | "pair_next" {
+  // Nobody waiting is no reason to say either (`every` over nothing would say yes).
+  const inRoundOne =
+    args.waitingIds.length > 0 &&
+    swissRoundField(args.waitingIds, 1, args.stageId, args.entrantFirstRounds).length === args.waitingIds.length;
+  if (!inRoundOne) return "pair_next";
+  if (nextUnseatedSwissRound(args.fixtures) === 1) return "draw";
+  return args.canUnpair && latestSwissRoundWithAnySeat(args.fixtures) === 1 ? "redo_round_one" : "pair_next";
 }
 
 /** The hint under one option: "1v6, 2v7, 3v8…" when R1 allows numbers,

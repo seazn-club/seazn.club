@@ -516,26 +516,26 @@ describe("LiveScoreBody — a double walkover shows no score on any sport (revie
 describe("outcomeText — the division result line (stages-panel, read by the run sheet)", () => {
   const ui = (key: string, vars?: Record<string, string | number>) => msg(key as never, vars);
   it("empty case first: no outcome is no line; a played win reads as before", () => {
-    expect(outcomeText(ui, null, NAMES)).toBeNull();
-    expect(outcomeText(ui, { kind: "win", winner: "h" }, NAMES)).toBe("Riverside FC won");
+    expect(outcomeText(ui, null, NAMES, "league")).toBeNull();
+    expect(outcomeText(ui, { kind: "win", winner: "h" }, NAMES, "league")).toBe("Riverside FC won");
   });
   it("each forfeit reason carries its tag; a double walkover reads its tag (it read nothing before); a bye keeps today's copy", () => {
     let rows = 0;
     for (const reason of FORFEIT_REASONS) {
-      expect(outcomeText(ui, award(reason), NAMES), reason).toBe(`Riverside FC won (${TAG[reason]})`);
+      expect(outcomeText(ui, award(reason), NAMES, "league"), reason).toBe(`Riverside FC won (${TAG[reason]})`);
       rows++;
     }
     expect(rows).toBe(4);
-    expect(outcomeText(ui, { kind: "double_walkover" }, NAMES)).toBe(UI["forfeit.tag.doubleWalkover"]);
-    expect(outcomeText(ui, { kind: "award", winner: "h", loser: null, reason: "bye" }, NAMES)).toBe(
-      UI["schedule.outcome.wonWo"]!.replace("{name}", "Riverside FC"),
-    );
+    expect(outcomeText(ui, { kind: "double_walkover" }, NAMES, "league")).toBe(UI["forfeit.tag.doubleWalkover"]);
+    // P1 G3 #78 (owner 14 Dec): a bye is no result - it reads why the side has no match, by the stage kind, never "won".
+    expect(outcomeText(ui, { kind: "award", winner: "h", loser: null, reason: "bye" }, NAMES, "league")).toBe(UI["schedule.outcome.byeRound"]);
+    expect(outcomeText(ui, { kind: "award", winner: "h", loser: null, reason: "bye" }, NAMES, "knockout")).toBe(UI["schedule.outcome.byeAdvance"]);
   });
   it("X-AB-2: an abandon's tag reads the row's ledger — none without it", () => {
     const dls = { kind: "win", winner: "h", loser: "a", method: "dls" };
-    expect(outcomeText(ui, dls, NAMES)).toBe("Riverside FC won");
-    expect(outcomeText(ui, dls, NAMES, { abandon: { reason: "rain" } })).toBe("Riverside FC won (Aband. · DLS)");
-    expect(outcomeText(ui, { kind: "no_result" }, NAMES, { abandon: { reason: "rain" } })).toBe(
+    expect(outcomeText(ui, dls, NAMES, "league")).toBe("Riverside FC won");
+    expect(outcomeText(ui, dls, NAMES, "league", { abandon: { reason: "rain" } })).toBe("Riverside FC won (Aband. · DLS)");
+    expect(outcomeText(ui, { kind: "no_result" }, NAMES, "league", { abandon: { reason: "rain" } })).toBe(
       `${UI["schedule.outcome.noResult"]} · ${UI["forfeit.tag.abandonedNoResult"]}`,
     );
   });
@@ -576,7 +576,7 @@ describe("Loop R I-1: a forfeit STORED before W2b reads w/o on every surface tha
     const bye = fixture({ away_entrant_id: null, outcome: { kind: "award", winner: "h", method: "walkover" } as never });
     expect(hubForfeit(bye, ctx())).toBeNull();
     const ui = (key: string, vars?: Record<string, string | number>) => msg(key as never, vars);
-    expect(outcomeText(ui, LEGACY, NAMES, undefined, { home_entrant_id: "h", away_entrant_id: null })).toBe(
+    expect(outcomeText(ui, LEGACY, NAMES, "league", undefined, { home_entrant_id: "h", away_entrant_id: null })).toBe(
       UI["schedule.outcome.wonWo"]!.replace("{name}", "Riverside FC"),
     );
   });
@@ -593,7 +593,7 @@ describe("Loop R I-1: a forfeit STORED before W2b reads w/o on every surface tha
     const ui = (key: string, vars?: Record<string, string | number>) => msg(key as never, vars);
     let reasons = 0;
     for (const reason of FORFEIT_REASONS) {
-      expect(outcomeText(ui, { ...LEGACY, method: reason }, NAMES, undefined, SEATS), reason).toBe(`Riverside FC won (${TAG[reason]})`);
+      expect(outcomeText(ui, { ...LEGACY, method: reason }, NAMES, "league", undefined, SEATS), reason).toBe(`Riverside FC won (${TAG[reason]})`);
       reasons++;
     }
     expect(reasons).toBe(4);

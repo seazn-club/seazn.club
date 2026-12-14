@@ -1,17 +1,19 @@
-import { test, expect, type Page } from "@playwright/test";
+import { test, expect, type Locator, type Page } from "@playwright/test";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
-import { TAG, apiJson, addEntrantsViaApi, divisionPath, scoreFixture } from "./helpers";
+import { waitForHydration } from "./directory-kit";
+import { TAG, apiJson, addEntrantsViaApi, divisionPath, scoreFixture, stageCardOf } from "./helpers";
 import { dismissCookieBanner } from "./scorepad-a11y-kit";
 
 /**
  * Add stage after a stage of SEVERAL groups (owner Option C, 2026-11-24): the form's Top N select gives way to ONE count,
  * "Qualify to the knockout", with a live line saying the split and the round it makes. This drives it the way an organiser does -
- * the real form, on a real division of 4 groups - then completes the groups and reads the knockout the draw made.
+ * the real form, on a real division of 4 groups. The added knockout is `setup` (P1 group 3, owner answer 1): its matches are drawn
+ * waiting at once; then the groups finish, the card's "Start the knockout" works out the draw, and Confirm seats it.
  *
  * Desktop only (a spec outside e2e/mobile/ runs at the desktop width). The unit suites pin the pure pieces (the split, the
  * predicate, the form's posted body); this is the seam they cannot see: the form's own POST through the real save door, the
- * real Complete, the real draw.
+ * real Generate, the real one-press start and the real Confirm.
  *
  * 18 entrants snaked into 4 groups (5, 5, 4, 4), "qualify 10": Top 2 per group + the 2 best 3rd-placed, a bracket of 16 with 6 byes.
  * Expected values come from the rule (10 qualifiers; 16 - 10 = 6 byes; 10 - 8 = 2 real round-one lines), not from a run.
@@ -36,8 +38,20 @@ async function openAddStage(page: Page) {
   await page.getByRole("button", { name: en["schedule.addStage"]!, exact: true }).click();
 }
 
+/** A tied qualifier has no default pick: take the first name each empty row still offers, in table order. */
+async function resolveTies(panel: Locator): Promise<void> {
+  const selects = panel.locator("tbody select");
+  const n = await selects.count();
+  for (let i = 0; i < n; i++) {
+    const select = selects.nth(i);
+    if ((await select.inputValue()) !== "") continue;
+    const value = await select.locator("option:not([value=''])").first().getAttribute("value");
+    await select.selectOption(value!);
+  }
+}
+
 test.describe("Add stage after groups: one count, a live line, a draw that works", () => {
-  test("4 groups of 4-5: pick 10 in the form, see the split and the byes, save; Complete seats exactly 10", async ({ page, request }) => {
+  test("4 groups of 4-5: pick 10 in the form, see the split and the byes, save; one press and Confirm seat exactly 10", async ({ page, request }) => {
     test.setTimeout(240_000);
     const comp = await apiJson<{ id: string }>(request, "/api/v1/competitions", "POST", {
       name: `AddStage groups ${TAG} ${Math.random().toString(36).slice(2, 6)}`,
@@ -103,33 +117,46 @@ test.describe("Add stage after groups: one count, a live line, a draw that works
     await expect(count.locator('option[value="5"]'), "a refused count is not listed").toHaveCount(0);
     await expect(page.getByTestId("add-stage-group-omitted")).toBeVisible();
 
-    // ---- 4. save through the form's own POST; the stage appears (waiting on the groups).
+    // ---- 4. save through the form's own POST; its Generate draws the knockout's matches at once, waiting.
     const saved = page.waitForResponse((r) => r.url().endsWith(`/api/v1/divisions/${div.data!.id}/stages`) && r.request().method() === "POST");
     await page.getByRole("button", { name: en["schedule.addStageBtn"]!, exact: true }).click();
     const res = await saved;
     expect(res.status(), "the save door accepts the shape").toBe(201);
     const posted = res.request().postDataJSON() as { progression: { sources: { take: { kind: string; n?: number; nth?: number; count?: number }[] }[]; timing: string } };
-    expect(posted.progression.timing).toBe("on_complete");
+    expect(posted.progression.timing).toBe("setup");
     expect(posted.progression.sources[0]!.take.map((t) => t.kind)).toEqual(["topNPerGroup", "bestNth"]);
     expect(posted.progression.sources[0]!.take[0]).toMatchObject({ n: 2 });
     expect(posted.progression.sources[0]!.take[1]).toMatchObject({ nth: 3, count: 2 });
 
-    // ---- 5. the groups finish; Complete draws the knockout from the form's own take. Home always wins.
+    const stageId = ((await res.json()) as { data: { id: string } }).data.id;
+    const groupIds = new Set(gen.data!.fixtures.map((f) => f.id));
+    const knockoutRows = async () => {
+      const all = await apiJson<Fx[]>(request, `/api/v1/divisions/${div.data!.id}/fixtures`);
+      return (all.data ?? []).filter((f) => !groupIds.has(f.id));
+    };
+    const seatedOf = (rows: readonly Fx[]) => new Set(rows.flatMap((f) => [f.home_entrant_id, f.away_entrant_id]).filter((id): id is string => id !== null));
+    await expect.poll(async () => (await knockoutRows()).length, { message: "the waiting matches, drawn right after Add" }).toBeGreaterThan(0);
+    expect(seatedOf(await knockoutRows()).size, "nobody seated before Confirm").toBe(0);
+
+    // ---- 5. the groups finish (home always wins); the groups card starts the knockout and Confirm seats it.
     expect((await apiJson(request, `/api/v1/divisions/${div.data!.id}/start`, "POST")).status, "start").toBe(200);
     for (const f of gen.data!.fixtures) await scoreFixture(request, f.id, 2, 0);
-    const done = await apiJson<{ completed: boolean; next_stage_fixtures?: number }>(request, `/api/v1/stages/${groups.data!.id}/complete`, "POST", {});
-    expect(done.status, "complete the groups").toBe(200);
-    expect(done.data?.completed).toBe(true);
-    expect(done.data?.next_stage_fixtures, "the knockout was drawn on completion").toBeGreaterThan(0);
+    await page.reload();
+    const press = stageCardOf(page, groups.data!.id).getByTestId("stage-advance");
+    await expect(press).toHaveText(en["schedule.startKnockout"]!);
+    await waitForHydration(press);
+    await press.click();
+    const panel = page.locator(`#progression-${stageId}`);
+    await expect(panel).toHaveAttribute("data-progression-state", "draft", { timeout: 20_000 });
+    await resolveTies(panel);
+    await panel.getByRole("button", { name: en["progression.confirmCta"]! }).click();
+    await expect(panel).toHaveAttribute("data-progression-state", "confirmed", { timeout: 20_000 });
 
-    const all = await apiJson<Fx[]>(request, `/api/v1/divisions/${div.data!.id}/fixtures`);
-    const groupIds = new Set(gen.data!.fixtures.map((f) => f.id));
-    const knockout = (all.data ?? []).filter((f) => !groupIds.has(f.id));
+    const knockout = await knockoutRows();
     expect(knockout.length, "anti-vacuity: the knockout has fixtures").toBeGreaterThan(0);
     const first = Math.min(...knockout.map((f) => f.round_no));
     const pairs = knockout.filter((f) => f.round_no === first && f.home_entrant_id !== null && f.away_entrant_id !== null);
     expect(pairs.length, "10 qualifiers into a bracket of 16: 10 - 8 = 2 real round-one lines (the rest are byes)").toBe(QUALIFIED - 8);
-    const seated = new Set(knockout.flatMap((f) => [f.home_entrant_id, f.away_entrant_id]).filter((id): id is string => id !== null));
-    expect(seated.size, "exactly the qualifiers are seated").toBe(QUALIFIED);
+    expect(seatedOf(knockout).size, "exactly the qualifiers are seated").toBe(QUALIFIED);
   });
 });
