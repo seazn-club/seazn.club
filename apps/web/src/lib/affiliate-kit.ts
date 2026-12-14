@@ -92,39 +92,34 @@ export function clipFiles(id: ClipId): { video: string; poster: string } {
 
 // ---- prices -------------------------------------------------------------------------------------------------------------------------
 
-/** The sale percents on the two products the kit quotes (`activeDiscounts()`), `null` for "not on sale". */
-export interface KitSale {
-  /** The Event Pass sale. Read only while the pass is on sale (`passOnSale`): a pass that is not sold is not quoted at any price. */
-  pass: number | null;
-  pro: number | null;
-}
-
-/** No sale: the list prices, which is also what a failed read of the sale switches draws (like /pricing). */
-export const NO_KIT_SALE: KitSale = { pass: null, pro: null };
-
 export interface KitPrices {
   currency: Currency;
-  /** What a club would pay: the list price, or the sale price while the Pro sale is on (`shownPrice`). */
+  /** What a club pays: ALWAYS the list price. Pro's sale is a first-payment discount, so a Pro price quoted from it would understate what an affiliate earns on every renewal. */
   proMonthlyMinor: number;
   proAnnualMinor: number;
-  /** The Event Pass price a club would pay (sale price during a sale), or null while the pass is off sale: the kit then names no pass at all, as /pricing does. */
+  /** The Event Pass price a club would pay (sale price during a sale: it is a one-off, so the sale is the whole price), or null while the pass is off sale: the kit then names no pass at all, as /pricing does. */
   passMinor: number | null;
 }
 
 /**
- * The prices the kit quotes, in the viewer's currency, from the pricing source: what a club would pay, so during a sale the sale price
- * (`shownPrice`, the one function every buyer screen draws its sale price from), and the list price otherwise. The pass is the cheapest
- * rung on offer (the same rung /pricing quotes), and absent while the on-sale registry has it switched off.
+ * The prices the kit quotes, in the viewer's currency, from the pricing source. The Event Pass is a one-off purchase, so during a sale the
+ * kit quotes the sale price (`shownPrice`, the one function every buyer screen draws its sale price from; `passSalePercent` null is the
+ * list price, which is also what a failed read of the sale switches draws, like /pricing). Pro stays at the list price in every state
+ * (owner, 2026-12-14): its sale takes money off the FIRST payment only, and an affiliate is paid on every renewal at the full price, so the
+ * tickets, the earnings example and the posts must not quote the first-payment figure as if it were every month's.
  *
- * The earnings example and the commission figures are worked out from these same numbers, so they are a share of what is quoted.
+ * The pass is the cheapest rung on offer (the same rung /pricing quotes), and absent while the on-sale registry has it switched off. The
+ * commission figures and the earnings example are worked out from these same numbers, so they are a share of what is quoted.
  */
-export function kitPrices(currency: Currency, passOnSale: boolean, sale: KitSale = NO_KIT_SALE): KitPrices {
+export function kitPrices(currency: Currency, passOnSale: boolean, passSalePercent: number | null = null): KitPrices {
   // The sale is applied to each rung before the cheapest is picked: a half-up discount never reorders two prices, so it is the rung /pricing quotes.
-  const rung = lowestPricedRung(PASS_KEYS.map((key) => ({ key, amountMinor: shownPrice(passPrice(currency, key), sale.pass).payMinor })));
+  const rung = lowestPricedRung(PASS_KEYS.map((key) => ({ key, amountMinor: shownPrice(passPrice(currency, key), passSalePercent).payMinor })));
   return {
     currency,
-    proMonthlyMinor: shownPrice(proPrice("monthly", currency), sale.pro).payMinor,
-    proAnnualMinor: shownPrice(proPrice("annual", currency), sale.pro).payMinor,
+    // price-site: list Pro's sale is first-payment only and the kit's figures are a share of what a club pays on every renewal, so a sale never lowers them
+    proMonthlyMinor: proPrice("monthly", currency),
+    // price-site: list Pro's sale is first-payment only and the kit's figures are a share of what a club pays on every renewal, so a sale never lowers them
+    proAnnualMinor: proPrice("annual", currency),
     passMinor: passOnSale ? rung.amountMinor : null,
   };
 }
