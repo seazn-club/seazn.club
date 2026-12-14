@@ -36,12 +36,12 @@ import { PointsEditor } from "@/components/v2/rules/points-editor";
 import { TiebreaksEditor } from "@/components/v2/rules/tiebreaks-editor";
 import { sql } from "@/lib/db";
 import { sportOptionsFrom } from "@/lib/sport-options";
-import { CreateDivision, CreateStages, PatchDivision } from "@/server/api-v1/schemas";
+import { CreateDivision, PatchDivision } from "@/server/api-v1/schemas";
 import { loadTableRules } from "@/server/engine-db/table-rules";
 import { createCompetition } from "../competitions";
 import { createDivision, getDivision, patchDivision } from "../divisions";
 import { putStageRules } from "../stage-rules";
-import { createStages } from "../stages";
+import { createStages, listStages } from "../stages";
 import { GENERIC_CONFIG, seedOrg } from "./_seed";
 
 const HAS_DB = !!process.env.DATABASE_URL;
@@ -226,19 +226,20 @@ describe.skipIf(!HAS_DB)("Match Day C2: what the builder's Division rules step s
     const order = divisionOrder(m, cfgNow);
     (propsOf(find(builderRules(h).tree(), TiebreaksEditor)).onChange as (next: TiebreakerKey[] | null) => void)(order);
 
-    // Name, each step's Next, Create on Review, as the organiser does; the two POSTs captured.
+    // Name, each step's Next, Create on Review, as the organiser does; the one POST captured (it carries the stages).
     apiV1Mock.mockImplementation(async (url: string) => (String(url).endsWith("/divisions") ? { id: "d1", slug: "open" } : {}));
     walkToReview(h, "Open");
     pressCreate(h);
-    await vi.waitFor(() => expect(apiV1Mock.mock.calls.some(([url]) => String(url).endsWith("/stages"))).toBe(true));
+    await vi.waitFor(() => expect(apiV1Mock.mock.calls.some(([url]) => String(url).endsWith("/divisions"))).toBe(true));
     const divisionBody = apiV1Mock.mock.calls.find(([url]) => String(url).endsWith("/divisions"))![1] as { json: unknown };
-    const stagesBody = apiV1Mock.mock.calls.find(([url]) => String(url).endsWith("/stages"))![1] as { json: unknown };
 
-    // The same bodies through the routes' schemas and use cases, on a real database.
+    // The same body through the route's schema and use case, on a real database: one request writes the division and its stages.
+    const sent = CreateDivision.parse(divisionBody.json);
+    expect(sent.stages?.length ?? 0, "premise: the builder sends the format's stages with the division").toBeGreaterThan(0);
     const { auth } = await seedOrg("pro");
     const comp = await createCompetition(auth, { ends_on: "2030-12-31", name: "C2 builder " + randomUUID().slice(0, 8), visibility: "private", branding: {} });
-    const d = await createDivision(auth, comp.id, CreateDivision.parse(divisionBody.json));
-    const stages = await createStages(auth, d.id, CreateStages.parse(stagesBody.json));
+    const d = await createDivision(auth, comp.id, sent);
+    const stages = await listStages(auth, d.id);
     const table = stages.find((st) => ["league", "group", "swiss", "americano"].includes(st.kind));
     expect(table, "premise: the builder's draft keeps a table stage").toBeDefined();
     const rules = await loadTableRules(sql, table!.id);
