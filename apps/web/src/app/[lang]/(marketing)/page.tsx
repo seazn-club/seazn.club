@@ -13,6 +13,7 @@ import { HeroEventLink } from "@/components/marketing/hero-event-link";
 import { RecentStrip } from "@/components/quick-match/recent-strip";
 import { preferredCurrency } from "@/lib/currency-server";
 import { loadPricingMatrix } from "@/lib/pricing-matrix-server";
+import { activeDiscounts } from "@/lib/discount-settings";
 import { getDictionary, t } from "@/lib/i18n";
 import { hasLocale } from "@/lib/i18n-constants";
 import { marketingMeta } from "@/lib/seo-meta";
@@ -70,7 +71,10 @@ export default async function HomePage({ params }: { params: Promise<{ lang: str
   // screen offers, read and named the way that page does (`listQuickMatchSports`, `setupSports`), so it never offers a
   // sport /play would ignore. Empty on failure: the Start alone, and /play says why. The failure is logged at error, as
   // /play logs the same read (review m3): the hero's one primary is dead until it recovers.
-  const [currency, planMatrix, recentQuickMatches, quickMatchOffer, ui] = await Promise.all([
+  //
+  // `discounts` (discount switch, spec 2026-12-13): which products are on sale. A read that fails is "no sale", so the finale's
+  // ticket falls back to its list price instead of taking the home page down; checkout reads the switch again at the click.
+  const [currency, planMatrix, recentQuickMatches, quickMatchOffer, ui, discounts] = await Promise.all([
     preferredCurrency(null).catch(() => "usd" as const),
     loadPricingMatrix().catch(() => ({})),
     readRecentQuickMatches(),
@@ -79,6 +83,7 @@ export default async function HomePage({ params }: { params: Promise<{ lang: str
       return [];
     }),
     getDictionary(lang, "ui"),
+    activeDiscounts().catch(() => null),
   ]);
   const heroSports = setupSports(quickMatchOffer, ui);
   // Every scene's accessible name, so a swap on the client names the new sport in the page's language.
@@ -176,7 +181,13 @@ export default async function HomePage({ params }: { params: Promise<{ lang: str
               {t(d, "home.finale.title")}
             </h2>
             <p className="mb-10 text-sm text-[#b7aede]">{t(d, "home.finale.subhead")}</p>
-            <TicketStubs currency={currency} dict={d} matrix={planMatrix} locale={lang} />
+            <TicketStubs
+              currency={currency}
+              dict={d}
+              matrix={planMatrix}
+              locale={lang}
+              discount={discounts?.event_pass ? { percent: discounts.event_pass.percent, dict: ui } : null}
+            />
             {/* "Create free account" is the wrong ask of someone who already
                 has one, so the signed-in pair leads with the console instead.
                 Starting a tournament stays available — an existing organiser is

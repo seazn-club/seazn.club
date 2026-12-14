@@ -2255,6 +2255,8 @@ export type DictionaryKey =
   | "disc.tab.pending.one"
   | "disc.tab.pending.other"
   | "disc.tab.pendingHint"
+  | "discount.chip"
+  | "discount.was"
   | "discovery.badge.featured"
   | "discovery.badge.live"
   | "discovery.by"

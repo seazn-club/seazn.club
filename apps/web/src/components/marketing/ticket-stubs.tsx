@@ -1,9 +1,11 @@
 import Link from "next/link";
 import { ticketTiers } from "@/lib/pricing-cards";
 import type { Currency } from "@/lib/currency";
+import { lowestPassRung } from "@/lib/pass-ladder";
 import { t } from "@/lib/i18n-runtime";
 import type { Dict } from "@/lib/i18n-constants";
 import type { MatrixData } from "@/lib/pricing-matrix";
+import { DiscountedPrice } from "@/components/discount-price";
 import { Reveal } from "./reveal";
 
 /** Floodlit finale pricing (design/v3/12 §4.8): three ticket stubs, Event
@@ -16,13 +18,24 @@ export function TicketStubs({
   dict,
   matrix,
   locale,
+  discount = null,
 }: {
   currency: Currency;
   dict: Dict;
   matrix: MatrixData;
   /** The page's locale: a fee of 2.5% reads "2,5" in French (the bullets' decimal). */
   locale: string;
+  /** The Event Pass's sale (discount switch, spec 2026-12-13): its percent, and the `ui` dictionary the chip is read from. The
+   *  percent and the dictionary travel together so one cannot arrive without the other. Null (the default) is no sale, and every
+   *  stub then prints exactly what it printed before the switch existed. `ticketTiers` still returns LIST prices; only the pass
+   *  stub's price line is drawn differently, from the same rung it quotes. */
+  discount?: { percent: number; dict: Dict } | null;
 }) {
+  // The pass stub is the one `ticketTiers` names `pricing.pass.name`; it is absent when the pass is off sale, and a sale then has
+  // nothing to draw on.
+  const passName = t(dict, "pricing.pass.name");
+  const periodOf = (tier: { period?: string }) =>
+    tier.period ? <span className="text-base font-medium text-[#b7aede]">{tier.period}</span> : null;
   return (
     <div className="flex flex-wrap justify-center gap-5">
       {ticketTiers(currency, dict, matrix, locale).map((tier, i) => (
@@ -55,10 +68,21 @@ export function TicketStubs({
                 {tier.prefix}
               </span>
             ) : null}
-            {tier.price}
-            {tier.period ? (
-              <span className="text-base font-medium text-[#b7aede]">{tier.period}</span>
-            ) : null}
+            {discount && tier.tier === passName ? (
+              <DiscountedPrice
+                fullMinor={lowestPassRung(currency).amountMinor}
+                percent={discount.percent}
+                currency={currency}
+                dict={discount.dict}
+                tone="dark"
+                suffix={periodOf(tier)}
+              />
+            ) : (
+              <>
+                {tier.price}
+                {periodOf(tier)}
+              </>
+            )}
           </p>
           <ul className="w-40 space-y-1 text-xs leading-relaxed text-[#cfc6ec]">
             {tier.bullets.map((b) => (

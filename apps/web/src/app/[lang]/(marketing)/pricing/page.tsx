@@ -43,6 +43,8 @@ import { pickActiveOrg } from "@/lib/active-org";
 import { isPaidPlan, orgPlanKey } from "@/lib/entitlements";
 import { passCtaVariant } from "@/lib/pass-cta";
 import { onSale } from "@/lib/on-sale";
+import { activeDiscounts } from "@/lib/discount-settings";
+import { DiscountedPrice } from "@/components/discount-price";
 import { CurrencySwitcher } from "@/components/currency-switcher";
 import { Hint } from "@/components/ui/hint";
 import { ProPriceCard } from "@/components/pro-price-card";
@@ -159,9 +161,15 @@ export default async function PricingPage({
 }) {
   const { lang } = await params;
   if (!hasLocale(lang)) notFound();
-  const d = await getDictionary(lang, "marketing");
+  // `ui` carries the two `discount.*` words (the chip and the screen-reader "Was"); it is read for the server render only and never
+  // reaches the browser.
+  const [d, ui] = await Promise.all([getDictionary(lang, "marketing"), getDictionary(lang, "ui")]);
 
   const currency: Currency = await preferredCurrency(null);
+  // The discount switch (spec 2026-12-13), read ONCE for the page. A read that fails is "no sale": a marketing page renders
+  // from the list prices rather than not at all, and the buyer is then charged by the same read at checkout.
+  const discounts = await activeDiscounts().catch(() => null);
+  const passDiscount = discounts?.event_pass?.percent ?? null;
   // The comparison table AND the per-card credit lines render from
   // plan_entitlements so marketing can never drift from what the resolver
   // enforces (spec 2026-07-18 pro-plus-tier §5; v17 SPEC-6 A1 for credits). DB
@@ -193,7 +201,10 @@ export default async function PricingPage({
   const proCreditsLine =
     proCredits != null ? plural(d, "pricing.streams.perMonth", proCredits, lang) : null;
 
-  const passLabel = formatMinor(passPrice(currency, "event_pass"), currency);
+  const passMinor = passPrice(currency, "event_pass");
+  // The LIST price, which is what the FAQ quotes (like the help tokens, a sentence about the pass names its price, not today's
+  // sale). The ticket's own price line draws the sale through `<DiscountedPrice>` below.
+  const passLabel = formatMinor(passMinor, currency);
 
   // A3: the Event Pass is one switch (config/on-sale.json). Off sale, the ticket above the plans is not rendered at all (no empty
   // frame, no orphaned margin), and its column leaves the comparison: a column for an offer with no checkout behind it is a
@@ -430,10 +441,18 @@ export default async function PricingPage({
                           data-pass-price
                           className="mk-cond mt-0.5 whitespace-nowrap text-[2.25rem] font-bold leading-[0.95] text-cream"
                         >
-                          {passLabel}
-                          <span className="text-sm font-normal text-[#bdb4e2]">
-                            {t(d, "pricing.pass.per")}
-                          </span>
+                          <DiscountedPrice
+                            fullMinor={passMinor}
+                            percent={passDiscount}
+                            currency={currency}
+                            dict={ui}
+                            tone="dark"
+                            suffix={
+                              <span className="text-sm font-normal text-[#bdb4e2]">
+                                {t(d, "pricing.pass.per")}
+                              </span>
+                            }
+                          />
                         </p>
                         {stubCapsLine && (
                           <p className="mt-1.5 text-[0.78rem] leading-snug text-[#bdb4e2]">

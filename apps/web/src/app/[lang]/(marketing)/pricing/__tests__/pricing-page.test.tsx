@@ -25,6 +25,22 @@ const h = vi.hoisted(() => ({
     bool_value: boolean | null;
     int_value: number | null;
   }[],
+  // The discount switch (spec 2026-12-13): what `activeDiscounts()` answers. Every switch off unless a test turns one on (and puts it back).
+  discounts: { stream_credit_packs: null, pro: null, event_pass: null } as Record<
+    "stream_credit_packs" | "pro" | "event_pass",
+    { percent: number; couponId: string } | null
+  >,
+  /** When set, `activeDiscounts()` rejects, as a database that is down would. */
+  discountsFail: false,
+}));
+
+// The READ of the sale switches, at the seam the page imports it from. The real `readDiscounts` and its strict decode are proven by
+// lib/__tests__/discount-settings.test.ts; here the page is driven with each answer the read can give.
+vi.mock("@/lib/discount-settings", () => ({
+  activeDiscounts: async () => {
+    if (h.discountsFail) throw new Error("the database is down");
+    return h.discounts;
+  },
 }));
 
 // The on-sale registry (config/on-sale.json), mutable so a test can take the Event Pass off sale. The REAL `onSale` reads it, so the switch is
@@ -71,6 +87,11 @@ import { PRICING_RAIL_SPORTS, pricingRailKey, PRICING_RAIL_FOOTER_KEY } from "@/
 import { PRICING_PLAN_KEYS, buildPricingSections, type PricingRow } from "@/lib/pricing-matrix";
 import { v577Row } from "@/lib/__tests__/_v577-plan-rows";
 import { PASS_WINDOW_DAYS } from "@/lib/event-pass-window";
+import { OWNER_PASS_PRICES } from "@/lib/__tests__/_owner-prices";
+import enUi from "@/dictionaries/en/ui.json";
+import esUi from "@/dictionaries/es/ui.json";
+import frUi from "@/dictionaries/fr/ui.json";
+import nlUi from "@/dictionaries/nl/ui.json";
 import enMarketing from "@/dictionaries/en/marketing.json";
 import esMarketing from "@/dictionaries/es/marketing.json";
 import frMarketing from "@/dictionaries/fr/marketing.json";
@@ -1403,5 +1424,158 @@ describe("/pricing's rows that explain themselves: a dotted label and a bubble (
       expect(tableOf(markup)).toContain(decode(DICT.en![OWN_KEY]!));
       expect(columnsOf(tableOf(markup))).toContain("event_pass");
     });
+  });
+});
+
+// ── The discount switch, option A (spec 2026-12-13, Task 3): the Event Pass ticket's price under a sale. ──────────────────────────
+//
+// With the switch OFF the ticket is what it was before the switch existed, BYTE FOR BYTE: the price paragraph is pinned below as the
+// literal markup the page printed before this wave (captured from the tree before the change, not rebuilt from the component). ON, the
+// list price is struck, the sale price sits beside it and a chip says how much is off, in the visitor's language. The Pro card is
+// Task 4's, and is asserted untouched either way here.
+describe("/pricing's Event Pass ticket under the discount switch (option A)", () => {
+  const UI: Record<string, Record<string, string>> = { en: enUi, es: esUi, fr: frUi, nl: nlUi } as Record<string, Record<string, string>>;
+  const MKT = { en: enMarketing, es: esMarketing, fr: frMarketing, nl: nlMarketing } as Record<string, Record<string, string>>;
+  /** What Stripe took off the pass at 50% in each currency (Task 0's 48-row table: usd 2999, eur 2799, gbp 2499, inr 149900). */
+  const STRIPE_OFF_AT_50: Record<"usd" | "eur" | "gbp" | "inr", number> = { usd: 1500, eur: 1400, gbp: 1250, inr: 74950 };
+  const PRO_CARD = 'class="card relative flex flex-col border-purple-400 bg-purple-50 p-8"';
+
+  const passOn = (percent: number) => {
+    h.discounts = { stream_credit_packs: null, pro: null, event_pass: { percent, couponId: "coupon_test" } };
+  };
+  const priceLineOf = (markup: string): string => {
+    const m = /<p data-pass-price[^>]*>[\s\S]*?<\/p>/.exec(markup);
+    if (!m) throw new Error("the ticket has no price line");
+    return m[0];
+  };
+
+  afterEach(() => {
+    h.currency = "usd";
+    h.discounts = { stream_credit_packs: null, pro: null, event_pass: null };
+    h.discountsFail = false;
+  });
+
+  it("OFF: the price line is the literal markup the page printed before the switch existed, with no chip and no strike anywhere", async () => {
+    const { markup } = await render();
+    expect(priceLineOf(markup)).toBe(
+      `<p data-pass-price="true" class="mk-cond mt-0.5 whitespace-nowrap text-[2.25rem] font-bold leading-[0.95] text-cream">${M_PRICE}<span class="text-sm font-normal text-[#bdb4e2]">${enMarketing["pricing.pass.per"]}</span></p>`,
+    );
+    for (const probe of ['data-testid="discount-chip"', 'data-testid="price-was"', 'data-testid="price-now"', "<s ", "<s>"]) {
+      expect(markup, probe).not.toContain(probe);
+    }
+  });
+
+  it("OFF in every currency and language: the price line is the list price and its qualifier, nothing more", async () => {
+    let checked = 0;
+    for (const currency of ["usd", "eur", "gbp", "inr"] as const) {
+      for (const lang of ["en", "es", "fr", "nl"]) {
+        h.currency = currency;
+        const { markup } = await render(LIVE, lang);
+        const per = MKT[lang]!["pricing.pass.per"]!;
+        expect(priceLineOf(markup), `${currency} ${lang}`).toBe(
+          `<p data-pass-price="true" class="mk-cond mt-0.5 whitespace-nowrap text-[2.25rem] font-bold leading-[0.95] text-cream">${formatMinor(OWNER_PASS_PRICES[currency], currency)}<span class="text-sm font-normal text-[#bdb4e2]">${per}</span></p>`,
+        );
+        checked++;
+      }
+    }
+    expect(checked).toBe(16);
+  });
+
+  it("ON at 50%: strikes the list price, shows the sale price and the chip, and keeps '/ event' beside the sale price", async () => {
+    passOn(50);
+    const { markup } = await render();
+    const line = priceLineOf(markup);
+    expect(line).toMatch(/<s data-testid="price-was"[^>]*>/);
+    const now = /data-testid="price-now">([^<]*)<\/span>(<span[^>]*>[^<]*<\/span>)/.exec(line);
+    expect(now, "the sale price, with the qualifier right after it").not.toBeNull();
+    expect(now![1]).toBe(formatMinor(OWNER_PASS_PRICES.usd - STRIPE_OFF_AT_50.usd, "usd"));
+    expect(now![2]).toContain(enMarketing["pricing.pass.per"].trim());
+    expect(/data-testid="price-was"[^>]*>([^<]*)</.exec(line)![1]).toBe(M_PRICE);
+    expect(/data-testid="discount-chip"[^>]*>([^<]*)</.exec(line)![1]).toBe(enUi["discount.chip"].replace("{percent}", "50"));
+    expect(enUi["discount.chip"].replace("{percent}", "50")).toBe("50% off");
+    // The chip and both prices live inside the ticket's stub, not elsewhere on the page.
+    const stub = elementOf(markup, 'data-pass-stub="true"');
+    for (const id of ["price-was", "price-now", "discount-chip"]) expect(stub, id).toContain(`data-testid="${id}"`);
+  });
+
+  it("ON: each currency shows the amount Stripe charges (Task 0), and each locale the chip in its own words", async () => {
+    passOn(50);
+    let checked = 0;
+    for (const currency of ["usd", "eur", "gbp", "inr"] as const) {
+      for (const lang of ["en", "es", "fr", "nl"]) {
+        h.currency = currency;
+        const { markup } = await render(LIVE, lang);
+        const line = priceLineOf(markup);
+        expect(/data-testid="price-was"[^>]*>([^<]*)</.exec(line)![1], `${currency} ${lang}: was`).toBe(formatMinor(OWNER_PASS_PRICES[currency], currency));
+        expect(/data-testid="price-now">([^<]*)</.exec(line)![1], `${currency} ${lang}: now`).toBe(
+          formatMinor(OWNER_PASS_PRICES[currency] - STRIPE_OFF_AT_50[currency], currency),
+        );
+        expect(/data-testid="discount-chip"[^>]*>([^<]*)</.exec(line)![1], `${currency} ${lang}: chip`).toBe(UI[lang]!["discount.chip"]!.replace("{percent}", "50"));
+        checked++;
+      }
+    }
+    expect(checked).toBe(16);
+    expect(new Set(["en", "es", "fr", "nl"].map((l) => UI[l]!["discount.chip"])).size, "four locales, four wordings").toBe(4);
+  });
+
+  it("ON: a different percent is a different price (the band's ends)", async () => {
+    passOn(5);
+    expect(/data-testid="price-now">([^<]*)</.exec(priceLineOf((await render()).markup))![1]).toBe(formatMinor(OWNER_PASS_PRICES.usd - 150, "usd"));
+    passOn(90);
+    const line = priceLineOf((await render()).markup);
+    expect(/data-testid="price-now">([^<]*)</.exec(line)![1]).toBe(formatMinor(OWNER_PASS_PRICES.usd - 2699, "usd"));
+    expect(/data-testid="discount-chip"[^>]*>([^<]*)</.exec(line)![1]).toBe("90% off");
+  });
+
+  it("another product's switch does not put the pass on sale (Pro and the Seazn packs on, the pass off)", async () => {
+    h.discounts = {
+      stream_credit_packs: { percent: 50, couponId: "coupon_packs" },
+      pro: { percent: 50, couponId: "coupon_pro" },
+      event_pass: null,
+    };
+    const { markup } = await render();
+    expect(markup).not.toContain('data-testid="discount-chip"');
+    expect(priceLineOf(markup)).toContain(`>${M_PRICE}<`);
+  });
+
+  it("the Pro card is the same markup with the pass on sale, with Pro on sale, and with neither (Task 4 owns it)", async () => {
+    const off = elementOf((await render()).markup, PRO_CARD);
+    passOn(50);
+    const passSale = elementOf((await render()).markup, PRO_CARD);
+    h.discounts = { stream_credit_packs: null, pro: { percent: 50, couponId: "coupon_pro" }, event_pass: null };
+    const proSale = elementOf((await render()).markup, PRO_CARD);
+    expect(off.length, "the Pro card was found, and is not empty").toBeGreaterThan(200);
+    expect(passSale).toBe(off);
+    expect(proSale).toBe(off);
+  });
+
+  it("the sequence: on, then off again, leaves exactly the OFF markup (no state carried between renders)", async () => {
+    const before = (await render()).markup;
+    passOn(50);
+    const during = (await render()).markup;
+    h.discounts = { stream_credit_packs: null, pro: null, event_pass: null };
+    const after = (await render()).markup;
+    expect(during).not.toBe(before);
+    expect(after).toBe(before);
+  });
+
+  it("a read that fails leaves the ticket at its list price and the page standing", async () => {
+    h.discountsFail = true;
+    const { markup, plain } = await render();
+    expect(priceLineOf(markup)).toContain(`>${M_PRICE}<`);
+    expect(markup).not.toContain('data-testid="discount-chip"');
+    expect(plain, "the rest of the page still rendered").toContain(enMarketing["pricing.enterprise.heading"]);
+  });
+
+  it("the Event Pass off sale: no ticket at all, sale or not", async () => {
+    passOn(50);
+    sale.event_pass = false;
+    try {
+      const { markup } = await render();
+      expect(markup).not.toContain("data-pass-price");
+      expect(markup).not.toContain('data-testid="discount-chip"');
+    } finally {
+      sale.event_pass = true;
+    }
   });
 });
