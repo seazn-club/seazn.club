@@ -61,7 +61,7 @@ const REMOTE = [
   // look-alikes a substring or prefix match would let through
   "http://localhost.example.com",
   "http://127.0.0.1.nip.io",
-  "http://localhost@example.com", // userinfo: the host is example.com
+  "http://localhost@attacker.invalid", // userinfo: the host is attacker.invalid
   "http://example.com/localhost",
   "http://192.168.1.20:3000", // another machine on the LAN
 ];

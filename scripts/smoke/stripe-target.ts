@@ -17,7 +17,7 @@ export type StripeArmTarget = { ok: true } | { ok: false; why: string };
 /**
  * Whether the suite may take its Stripe arm against the server at `base` (`SMOKE_BASE`). Anything that is not a loopback URL is refused with the
  * reason, including a URL that does not parse. The host is read from the parsed URL, never matched as a substring, so `http://localhost.example`
- * and `http://localhost@example.com` (whose host is `example.com`) are both remote.
+ * and `http://localhost@attacker.invalid` (whose host is `attacker.invalid`) are both remote.
  */
 export function stripeArmTarget(base: string): StripeArmTarget {
   let host: string;
