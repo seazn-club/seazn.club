@@ -16,6 +16,7 @@ import { cursorFromQuery } from "@/server/usecases/stream-credit-history";
 import { reconcileStreamCreditsReturn } from "@/server/usecases/stream-credits-checkout";
 import { onSaleCreditPackOptions } from "@/lib/currency";
 import { preferredCurrency } from "@/lib/currency-server";
+import { streamPackSalePercent } from "@/lib/stream-pack-sale";
 import { resolveLocale } from "@/lib/resolve-locale";
 import { getDictionary, t } from "@/lib/i18n";
 import { SettingsShell, navContext } from "../_components/settings-nav";
@@ -51,7 +52,9 @@ export default async function CreditsSettingsPage({
       notice = outcome === "granted" ? "paid" : outcome === "processing" ? "processing" : outcome === "unconfirmed" ? "unconfirmed" : null;
     }
     const cursor = cursorFromQuery(sp.before);
-    const view = await getStreamCreditsTab(auth, orgId, { cursor });
+    // Discount switch Task 3b: the sale on the Seazn credit packs, for the buy sheet's tiles. A cached setting read that fails soft (no sale);
+    // it runs beside the tab's own read, which is still asked after the reconcile above.
+    const [view, discountPercent] = await Promise.all([getStreamCreditsTab(auth, orgId, { cursor }), streamPackSalePercent()]);
     body = (
       <BillingStreamCredits
         view={view}
@@ -60,6 +63,7 @@ export default async function CreditsSettingsPage({
         orgId={orgId}
         orgSlug={orgSlug}
         currency={currency}
+        discountPercent={discountPercent}
         notice={notice}
         cursor={cursor}
       />

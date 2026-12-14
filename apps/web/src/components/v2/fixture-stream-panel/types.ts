@@ -89,6 +89,10 @@ export interface StreamPanelContext {
   /** P1 — the currency the relay-checkout route will CHARGE (`preferredCurrency`, resolved by the page for the same
    *  org and browser), so the tiles quote the amount the checkout's line shows — never a GBP number above a USD sheet. */
   currency: Currency;
+  /** Discount switch Task 3b — the sale on the Seazn credit packs as the SERVER read it (`streamPackSalePercent`, 5 to 90): the credit tiles
+   *  show the sale price beside the struck list price and the chip. Null: no sale (or no tiles). Display only — the checkout reads the
+   *  setting again at the click. Optional so a context built without it is "no sale", exactly the tiles as they were. */
+  discountPercent?: number | null;
   /** PR 4 D3 — what each destination costs in Seazn credits for THIS competition, as the server decided it (server/stream-costs.ts:
    *  one `streaming.own_channel_free` read turned into `streamCostTable`'s cells). The picker's cost lines and the Phone tab's Go
    *  live gate read their cell and never decide a cost. Null without the relay, where the tab draws no picker. */

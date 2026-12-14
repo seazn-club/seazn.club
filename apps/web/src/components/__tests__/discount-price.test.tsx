@@ -118,6 +118,18 @@ describe("<DiscountedPrice> on sale", () => {
     expect(dark.replace(/text-\[#bdb4e2\]/g, "T")).toBe(light.replace(/text-slate-500/g, "T"));
   });
 
+  it("draws the struck price at the host's size: 'md' (the default, every marketing surface) is the 17px it always was; 'sm' (a console tile's body text) is text-xs, and nothing else differs", () => {
+    const md = render();
+    expect(md, "the default is the medium size, byte for byte").toBe(render({ size: "md" }));
+    expect(md).toMatch(/<s [^>]*class="[^"]*\btext-\[17px\]/);
+    const sm = render({ size: "sm" });
+    expect(sm).toMatch(/<s [^>]*class="[^"]*\btext-xs\b/);
+    expect(sm, "the small strike is not 17px").not.toContain("text-[17px]");
+    expect(sm.replace("text-xs", "text-[17px]"), "only the strike's size changes").toBe(md);
+    // The no-sale branch has no strike, so no size: it is the plain price either way.
+    expect(render({ percent: null, size: "sm" })).toBe(render({ percent: null }));
+  });
+
   it("works in every currency (each prints its own symbol, and the sale is below the list)", () => {
     let checked = 0;
     for (const currency of SUPPORTED_CURRENCIES) {

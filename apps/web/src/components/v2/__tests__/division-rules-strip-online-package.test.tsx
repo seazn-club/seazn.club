@@ -237,6 +237,19 @@ describe("the package line (amber pay line, paid chip) and the receipt request t
     });
   });
 
+  // Discount switch Task 3b: the strip is the middle hop between the division page and the receipt's credit tiles; a strip that rebuilt `buy`
+  // from its parts would drop the sale and draw the list price inside the receipt.
+  it("Task 3b: hands the host `buy` whole, so the Seazn credit pack sale the page read reaches the receipt's tiles - a percent, none, and a `buy` that says nothing", () => {
+    let checked = 0;
+    for (const discountPercent of [50, 5, null]) {
+      const buy = { orgId: "org-1", currency: "gbp" as const, discountPercent };
+      expect(propsOf(hostOf(mount(ON, unpaid({ buy })))!).buy, `@ ${discountPercent}`).toEqual(buy);
+      checked++;
+    }
+    expect(checked).toBe(3);
+    expect(propsOf(hostOf(mount(ON, unpaid()))!).buy, "no sale said: none handed over").toEqual({ orgId: "org-1", currency: "gbp" });
+  });
+
   it("is drawn for every stored state (unpaid, paid, frozen) and for none of: no live row, online play off, the builder's draft, another sport", () => {
     let checked = 0;
     for (const stored of [{ size: 16, paid: null, frozen: false }, { size: 32, paid: { size: 32, camerasPaid: false, creditsPer16: OLD_RATE }, frozen: false }, { size: 64, paid: null, frozen: true }] as const) {

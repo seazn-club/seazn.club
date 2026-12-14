@@ -93,6 +93,8 @@ export interface MatchDayCtx {
   /** The currency the organisation is charged in (`preferredCurrency`), for the credits chooser inside Online Chess's pay-and-open receipt. Absent
    *  where the mount has none to give: a short balance then links to the credits page instead. */
   currency?: Currency;
+  /** Discount switch Task 3b: the sale on the Seazn credit packs (the match-day page's read), for the same chooser's tiles. Absent or null: no sale. */
+  discountPercent?: number | null;
   /** PR 4 D3 (m9): what a stream to each kind of destination costs on this competition (the match-day page reads it for an organiser, once).
    *  The court sheet's radios draw a cost line from it. Absent where the mount has none to give: no line is drawn. */
   streamCosts?: StreamCostTable;

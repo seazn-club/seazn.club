@@ -17,10 +17,16 @@
 //   P9 rail after read  resolve the rail's context BEFORE the side's own read       → "the rail's streaming balance is the number the Streaming side shows"
 //   P10 rail source     the rail reads the AI wallet again                          → "the rail shows the streaming balance on the AI side too"
 //   P11 switch order    AI first again                                              → "the switch is on both sides, Streaming first"
+//   P12 sale            do not hand the view the pack sale the page read (Task 3b)   → "hands the view the Seazn credit pack sale it read"
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { prerender } from "react-dom/static";
 import { readFileSync } from "node:fs";
 import path from "node:path";
+
+// Discount switch Task 3b: the setting read the page asks (`streamPackSalePercent` runs for real over it).
+const sale = vi.hoisted(() => ({ active: vi.fn() }));
+const NO_SALE = { stream_credit_packs: null, pro: null, event_pass: null };
+vi.mock("@/lib/discount-read", () => ({ activeDiscounts: () => sale.active() }));
 
 const {
   requireBillingPage, resolveLocale, preferredCurrency, getCreditsTab, getStreamCreditsTab, reconcile,
@@ -63,7 +69,7 @@ vi.mock("@/lib/entitlements", () => ({ orgPlanKey }));
 vi.mock("@/lib/credits", () => ({ walletIdFor, balance }));
 vi.mock("@/components/billing-credits", () => ({ BillingCredits: () => <div data-testid="ai-credits-panel" /> }));
 vi.mock("@/components/billing-stream-credits", () => ({
-  BillingStreamCredits: (p: { notice: string | null; cursor?: string; orgId: string; orgSlug: string; currency: string; view: { marker: string; total?: number } }) => (
+  BillingStreamCredits: (p: { notice: string | null; cursor?: string; orgId: string; orgSlug: string; currency: string; discountPercent?: number | null; view: { marker: string; total?: number } }) => (
     <div
       data-testid="stream-credits-panel"
       data-total={p.view.total ?? "none"}
@@ -72,6 +78,7 @@ vi.mock("@/components/billing-stream-credits", () => ({
       data-org={p.orgId}
       data-slug={p.orgSlug}
       data-currency={p.currency}
+      data-discount={p.discountPercent ?? "none"}
       data-marker={p.view.marker}
     />
   ),
@@ -116,6 +123,7 @@ async function render(sp: SP = {}): Promise<string> {
 
 beforeEach(() => {
   vi.clearAllMocks();
+  sale.active.mockReset().mockResolvedValue(NO_SALE);
   resolveLocale.mockResolvedValue("en");
   preferredCurrency.mockResolvedValue("gbp");
   requireBillingPage.mockResolvedValue({ org: ORG, auth: AUTH, user: { id: "u1" }, viaPayer: false });
@@ -246,6 +254,33 @@ describe("Settings → Credits → Streaming: what the page hands the view", () 
     expect(out).toContain('data-slug="riverside"'); // the SLUG in the URL, which requireBillingPage resolved this org from
     expect(out).toContain('data-currency="eur"');
     expect(out).toContain('data-marker="view-1"');
+  });
+
+  // Discount switch Task 3b (P12): the Settings buy sheet shows the pack sale, so the page must hand its view the percent it READ. A prop
+  // the page never passes would compile and render the list price on the one screen the sale exists for.
+  it("hands the view the Seazn credit pack sale it read: the stored percent while on, none while off, none when the setting cannot be read (P12)", async () => {
+    const shown = async (): Promise<string | undefined> => /data-testid="stream-credits-panel"[^>]*data-discount="([^"]*)"/.exec(await render({}))?.[1];
+    let checked = 0;
+    for (const percent of [5, 50, 90]) {
+      sale.active.mockResolvedValue({ ...NO_SALE, stream_credit_packs: { percent, couponId: "co_fake" } });
+      expect(await shown(), `percent ${percent}`).toBe(String(percent));
+      checked++;
+    }
+    sale.active.mockResolvedValue(NO_SALE);
+    expect(await shown(), "off").toBe("none");
+    sale.active.mockResolvedValue({ stream_credit_packs: null, pro: { percent: 30, couponId: "co_a" }, event_pass: { percent: 20, couponId: "co_b" } });
+    expect(await shown(), "another product's sale is not the packs'").toBe("none");
+    sale.active.mockRejectedValue(new Error("settings store unavailable"));
+    expect(await shown(), "an unreadable setting is no sale, and the page still renders").toBe("none");
+    expect(checked).toBe(3);
+  });
+
+  it("the AI side has no pack tiles, so it reads no sale (P2's twin)", async () => {
+    sale.active.mockResolvedValue({ ...NO_SALE, stream_credit_packs: { percent: 50, couponId: "co_fake" } });
+    await render({ kind: "ai" });
+    expect(sale.active).not.toHaveBeenCalled();
+    await render({});
+    expect(sale.active, "the Streaming side reads it once").toHaveBeenCalledTimes(1);
   });
 
   it("only a success return with a session id is reconciled (P4) — and before the balance is read (P3)", async () => {

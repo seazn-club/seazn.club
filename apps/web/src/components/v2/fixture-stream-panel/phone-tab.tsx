@@ -82,6 +82,7 @@ export function PhoneTab({
   streamSplit,
   monthlyAllowance,
   currency,
+  discountPercent,
   streamCosts,
   phoneLostMinutes,
   autoStopMinutes,
@@ -95,6 +96,8 @@ export function PhoneTab({
   streamSplit: StreamCreditSplit | null;
   monthlyAllowance: number;
   currency: Currency;
+  /** Discount switch Task 3b: the sale on the Seazn credit packs (StreamPanelContext.discountPercent), handed to the body untouched. */
+  discountPercent?: number | null;
   /** PR 4 D3: what each kind of destination costs (StreamPanelContext.streamCosts), handed to the body untouched. */
   streamCosts: StreamCostTable | null;
   /** W19: the server's phone-lost window (StreamPanelContext.phoneLostMinutes), handed to the body untouched. */
@@ -637,6 +640,7 @@ export function PhoneTab({
         stopFailed={session.stopFailed}
         checkoutOpen={checkoutSecret !== null}
         currency={currency}
+        discountPercent={discountPercent}
         costs={streamCosts}
         split={streamSplit}
         monthlyAllowance={monthlyAllowance}

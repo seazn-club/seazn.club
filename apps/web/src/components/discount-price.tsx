@@ -26,6 +26,13 @@ const WAS_TONE: Record<DiscountTone, string> = {
   light: "text-slate-500",
 };
 
+/** How large the struck list price is drawn. `md` is the 17px every marketing surface has always had; `sm` is for a host whose own
+ *  body text is smaller than that (a console credit tile's `text-sm` price), where a 17px strike would out-shout the price it sits
+ *  beside. Only the strike changes size: the sale price inherits the host's, and the chip is the same everywhere. */
+export type DiscountSize = "md" | "sm";
+
+const WAS_SIZE: Record<DiscountSize, string> = { md: "text-[17px]", sm: "text-xs" };
+
 export interface DiscountedPriceProps {
   /** The list price in `currency`'s minor unit. For a line with a quantity above 1, the LINE total (see lib/discount-price.ts). */
   fullMinor: number;
@@ -37,6 +44,8 @@ export interface DiscountedPriceProps {
   /** The `ui` dictionary the chip and the screen-reader line are read from. Not read when there is no sale. */
   dict: Dict;
   tone?: DiscountTone;
+  /** The struck price's size; the medium default is what every surface printed before this prop existed. */
+  size?: DiscountSize;
   /** The qualifier that follows the price ("/ event", "/ month"). It sits right after the sale price and may wrap below it
    *  when the box is narrow; the figure itself never splits. */
   suffix?: ReactNode;
@@ -49,6 +58,7 @@ export function DiscountedPrice({
   locale,
   dict,
   tone = "light",
+  size = "md",
   suffix,
 }: DiscountedPriceProps) {
   const shown = shownPrice(fullMinor, percent);
@@ -67,7 +77,7 @@ export function DiscountedPrice({
     // whole (`price-now` is nowrap): the qualifier after the sale price ("en une fois", "/ événement") may drop to the next line
     // rather than push the stub or the `overflow-hidden` ticket wider than its box.
     <span className="inline-flex flex-wrap items-baseline gap-x-2.5 gap-y-1 whitespace-normal">
-      <s data-testid="price-was" aria-hidden="true" className={`text-[17px] font-medium decoration-[1.5px] ${WAS_TONE[tone]}`}>
+      <s data-testid="price-was" aria-hidden="true" className={`${WAS_SIZE[size]} font-medium decoration-[1.5px] ${WAS_TONE[tone]}`}>
         {was}
       </s>
       <span className="sr-only">{t(dict, "discount.was", { price: was })}</span>

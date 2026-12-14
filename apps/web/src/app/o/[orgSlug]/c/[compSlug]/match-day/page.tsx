@@ -22,6 +22,7 @@ import { getCompetition, listFrozenCompetitions } from "@/server/usecases/compet
 import { orgPlanKey } from "@/lib/entitlements";
 import { viewerPlanFrom } from "@/lib/viewer-plan";
 import { preferredCurrency } from "@/lib/currency-server";
+import { streamPackSalePercent } from "@/lib/stream-pack-sale";
 import { listDivisions } from "@/server/usecases/divisions";
 import { resolveLocale } from "@/lib/resolve-locale";
 import { getDictionary } from "@/lib/i18n";
@@ -65,7 +66,10 @@ export default async function MatchDayPage({
   // that fails leaves the banner as it was rather than failing the page.
   // Online Chess credits: the currency the pay-and-open receipt's credits chooser charges in. Only an organiser can open a round, so only an
   // organiser pays the read; a viewer's page carries none (the receipt is never drawn for them).
-  const currency = page.canEdit ? await preferredCurrency(page.auth.orgId) : undefined;
+  // Discount switch Task 3b: the sale on the Seazn credit packs rides with it, for the same chooser's tiles (a cached setting read that fails soft).
+  const [currency, discountPercent] = page.canEdit
+    ? await Promise.all([preferredCurrency(page.auth.orgId), streamPackSalePercent()])
+    : [undefined, undefined];
   // PR 4 D3 (m9): what a stream costs here, for the court sheet's radios - read once, for the organiser who can link a court, never for a viewer.
   // A read that fails leaves the radios without a cost line (never a broken page), as the frozen-names read below does.
   const streamCosts = page.canEdit ? await streamCostsFor(page.auth.orgId, id).catch(() => undefined) : undefined;
@@ -82,6 +86,7 @@ export default async function MatchDayPage({
         compSlug={page.competition.slug}
         orgId={page.auth.orgId}
         currency={currency}
+        discountPercent={discountPercent}
         streamCosts={streamCosts}
         locale={locale}
         divisions={divisions.map((d) => ({ id: d.id, name: d.name }))}

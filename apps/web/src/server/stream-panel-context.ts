@@ -17,6 +17,7 @@ import type { StreamPanelContext } from "@/components/v2/fixture-stream-panel";
 import { hasFeature } from "@/lib/entitlements";
 import { getDictionary, type Locale } from "@/lib/i18n";
 import { preferredCurrency } from "@/lib/currency-server";
+import { streamPackSalePercent } from "@/lib/stream-pack-sale";
 import { isServerFeatureEnabled } from "@/lib/posthog-server";
 import type { AuthCtx } from "@/server/api-v1/auth";
 import { overlayKeyFor } from "@/server/overlay/overlay-key";
@@ -185,9 +186,12 @@ export async function loadStreamPanelContext(args: {
   // the one sponsor read, only with the panel. The club's default style and timing are gone: there is nothing left to default.
   // PR 4 D3: what each destination costs for THIS competition (the picker's cost lines) — one `streaming.own_channel_free` read, only
   // with the Phone tab (`relayOn`: the tab shows no picker without it).
-  const [credits, currency, streamCosts, phoneCapture, storedPrefs, previewSides, onStreamSponsors] = await Promise.all([
+  // Discount switch Task 3b: the sale on the Seazn credit packs, for the credit tiles the Phone tab and the flag-off credits section draw. One
+  // cached setting read (it fails soft: no sale), and only with the relay, which is the only place a tile exists.
+  const [credits, currency, discountPercent, streamCosts, phoneCapture, storedPrefs, previewSides, onStreamSponsors] = await Promise.all([
     relayOn ? relayCredits(auth, auth.orgId) : null,
     relayOn ? preferredCurrency(auth.orgId) : ("gbp" as const),
+    relayOn ? streamPackSalePercent() : null,
     relayOn ? streamCostsFor(auth.orgId, competitionId) : null,
     entitled ? phoneCaptureOffered(auth) : false,
     entitled ? streamPrefsOf(auth.orgId, args.fixtureIds) : NO_STORED_PREFS,
@@ -223,6 +227,9 @@ export async function loadStreamPanelContext(args: {
     // browser (subscription → cookie → Accept-Language) — so the tiles quote the checkout's own amount. Without the
     // relay there are no tiles, and nothing reads it.
     currency,
+    // Discount switch Task 3b: the percent the tiles show beside the struck list price (null: no sale, or no tiles). Display only: the
+    // checkout reads the setting again at the click.
+    discountPercent,
     // PR 4 D3: the cost of each destination for this competition, as `streamCostTable` decides it. Null without the relay, where no picker is drawn.
     streamCosts,
     sportKey: args.sportKey,

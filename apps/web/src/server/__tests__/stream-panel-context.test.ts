@@ -27,6 +27,13 @@ vi.mock("@/server/usecases/stream-credits-checkout", () => ({
 // P1: the currency the relay-checkout route charges — the loader resolves the SAME function for the same org.
 const money = vi.hoisted(() => ({ preferredCurrency: vi.fn<(orgId: string | null, req?: Request) => Promise<string>>(async () => "gbp") }));
 vi.mock("@/lib/currency-server", () => ({ preferredCurrency: (orgId: string | null, req?: Request) => money.preferredCurrency(orgId, req) }));
+// Discount switch Task 3b: the sale on the Seazn credit packs. The loader reads it through the REAL `streamPackSalePercent`, over the setting
+// read doubled here (the decode, the cache and the failure modes of the setting are proven in lib/__tests__/discount-settings.test.ts).
+const sale = vi.hoisted(() => ({
+  active: vi.fn<() => Promise<Record<"stream_credit_packs" | "pro" | "event_pass", { percent: number; couponId: string } | null>>>(),
+}));
+vi.mock("@/lib/discount-read", () => ({ activeDiscounts: () => sale.active() }));
+const NO_SALE = { stream_credit_packs: null, pro: null, event_pass: null };
 // Capture QR v2 (carry 2, owner 2026-10-04): the PostHog flag that offers the phone-camera option. Doubled at the
 // helper the loader calls, so a test reads WHAT it asked (flag, distinct id, org group, fallback) and decides the answer.
 const flags = vi.hoisted(() => ({
@@ -102,6 +109,7 @@ beforeEach(() => {
   relay.balance.mockReset().mockResolvedValue(0);
   relay.split.mockReset().mockImplementation((total) => ({ monthly: 0, pass: 0, pack: total, monthlyAllowance: 1 }));
   money.preferredCurrency.mockReset().mockResolvedValue("gbp");
+  sale.active.mockReset().mockResolvedValue(NO_SALE);
   vi.mocked(hasFeature).mockReset().mockImplementation(async () => true);
   vi.mocked(getDictionary).mockClear();
   flags.isServerFeatureEnabled.mockReset().mockResolvedValue(false);
@@ -121,13 +129,13 @@ describe("the gate: offered:false reads NOTHING (review #11 — the scorer's and
   it("offered:false reads NOTHING — no entitlement query, no reconcile, no credits, no currency, no dictionary (a read-only viewer or a frozen page)", async () => {
     const got = await load({ status: "success", sessionId: "cs_1" }, { offered: false });
     expect(got).toBeUndefined();
-    const deps = [hasFeature, relay.reconcile, relay.balance, money.preferredCurrency, getDictionary, flags.isServerFeatureEnabled, prefs.streamPrefsOf, pageFacts.relayOverlayPageFacts, sponsors.cardsFor] as const;
+    const deps = [hasFeature, relay.reconcile, relay.balance, money.preferredCurrency, getDictionary, flags.isServerFeatureEnabled, prefs.streamPrefsOf, pageFacts.relayOverlayPageFacts, sponsors.cardsFor, sale.active] as const;
     let checked = 0;
     for (const dep of deps) {
       expect(dep).not.toHaveBeenCalled();
       checked++;
     }
-    expect(checked).toBe(9);
+    expect(checked).toBe(10);
   });
 
   it("the loader's reads: offered:true calls each dependency AT MOST once per render (hasFeature exactly three times, all competition-scoped) — the count cannot grow unnoticed", async () => {
@@ -361,6 +369,62 @@ describe("P1: the Phone tab is handed the currency the checkout will charge", ()
     expect(stream?.currency).toBe("gbp");
     expect(relay.balance).not.toHaveBeenCalled();
     expect(money.preferredCurrency).not.toHaveBeenCalled();
+  });
+});
+
+// Discount switch Task 3b: the credit tiles show the sale, so the panel is handed the percent the SERVER read - the seam from the setting to
+// the Phone tab's tiles and the flag-off credits section. A percent the tiles are never handed would compile, render and show the list
+// price on every screen, so the loader's own answer is pinned here, through the real `streamPackSalePercent`.
+describe("Task 3b: the panel is handed the Seazn credit pack sale", () => {
+  it("the stored percent while the switch is on, and null while it is off - every percent the band holds, off again after on", async () => {
+    let checked = 0;
+    for (const percent of [5, 30, 50, 90]) {
+      sale.active.mockResolvedValue({ ...NO_SALE, stream_credit_packs: { percent, couponId: "co_fake" } });
+      expect((await load())?.discountPercent, `percent ${percent}`).toBe(percent);
+      checked++;
+    }
+    sale.active.mockResolvedValue(NO_SALE);
+    expect((await load())?.discountPercent, "off again after on").toBeNull();
+    checked++;
+    expect(checked).toBe(5);
+  });
+
+  it("answers for the packs alone: a sale on Pro or the Event Pass is not a pack sale", async () => {
+    sale.active.mockResolvedValue({ stream_credit_packs: null, pro: { percent: 30, couponId: "co_a" }, event_pass: { percent: 20, couponId: "co_b" } });
+    expect((await load())?.discountPercent).toBeNull();
+  });
+
+  it("is read ONCE per render, and only when there are tiles to draw: no relay (no Phone tab, no credits section) reads nothing", async () => {
+    sale.active.mockResolvedValue({ ...NO_SALE, stream_credit_packs: { percent: 50, couponId: "co_fake" } });
+    expect((await load())?.discountPercent, "premise: the relay is on").toBe(50);
+    expect(sale.active).toHaveBeenCalledTimes(1);
+    // No relay entitlement: the panel draws no tile, so no read (the page keeps its query budget) and nothing to hand over.
+    sale.active.mockClear();
+    vi.mocked(hasFeature).mockImplementation(async (_org, key) => key !== "streaming.relay");
+    const noRelay = await load();
+    expect(noRelay?.relayEntitled, "premise: overlay yes, relay no").toBe(false);
+    expect(noRelay?.discountPercent).toBeNull();
+    expect(sale.active).not.toHaveBeenCalled();
+    // ...and a deployment with no relay at all.
+    vi.mocked(hasFeature).mockImplementation(async () => true);
+    setRelayDriversForTest(disabledRelayDrivers());
+    try {
+      const off = await load();
+      expect(off?.relayDisabled, "premise: the deployment has no relay").toBe(true);
+      expect(off?.discountPercent).toBeNull();
+      expect(sale.active).not.toHaveBeenCalled();
+    } finally {
+      setRelayDriversForTest(null);
+    }
+  });
+
+  it("a setting that cannot be read is no sale, and the rest of the context still loads (a display read never takes the page down)", async () => {
+    sale.active.mockRejectedValue(new Error("settings store unavailable"));
+    relay.balance.mockResolvedValue(4);
+    const stream = await load();
+    expect(stream?.discountPercent).toBeNull();
+    expect(stream?.streamBalance, "the credits are still read").toBe(4);
+    expect(stream?.currency).toBe("gbp");
   });
 });
 
