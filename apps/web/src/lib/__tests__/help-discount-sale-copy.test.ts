@@ -62,7 +62,7 @@ const PRODUCT_WORDS: Record<DiscountProduct, RegExp> = {
 };
 
 const ON_ITS_OWN = /\bon its own\b|\bautomatically\b/i;
-const PRICE_SHOWN_IS_PAID = /price shown (?:at checkout |here )?is the price you pay/i;
+const PRICE_SHOWN_IS_PAID = /price shown (?:on the buy screens |here )?is the price you pay/i;
 const NO_CODE_BOX = /no promotion-code box/i;
 /** The precise claim: only a checkout that carries the sale loses the box. A Pro checkout for a group that has had Pro keeps it. */
 const BOX_GONE_ONLY_WITH_THE_SALE = /checkout that carries the sale has no promotion-code box/i;
@@ -177,9 +177,9 @@ describe("help: the AI credits page says AI packs are not part of a sale", () =>
     const params = buildCreditPackCheckoutParams({ priceId: "price_ai", orgId: "org_1", packKey: "credits_10", credits: CREDIT_PACKS.credits_10.credits, returnUrl: "https://test.local/r" });
     expect(params.allow_promotion_codes).toBe(true);
     expect(params, "no discounts key").not.toHaveProperty("discounts");
-    const aiPackKeys = Object.keys(CREDIT_PACKS);
-    expect(aiPackKeys.length, "AI packs read").toBeGreaterThan(0);
-    for (const key of aiPackKeys) expect(DISCOUNT_PRODUCTS as readonly string[], key).not.toContain(key);
+    // The switch is exactly these three. The AI packs are not one of them, which is what credits.md says; a fourth product (an AI pack among them) fails here.
+    expect([...DISCOUNT_PRODUCTS]).toEqual(["stream_credit_packs", "pro", "event_pass"]);
+    expect(Object.keys(CREDIT_PACKS).length, "AI packs read").toBeGreaterThan(0);
   });
 });
 
