@@ -516,7 +516,7 @@
   "affiliateKit.counts.no.0": "El plan gratuito Community: no se paga nada, así que no se gana nada.",
   "affiliateKit.prices.h3": "Precios de los planes en {currency}",
   "affiliateKit.prices.sub": "El lado derecho de cada entrada muestra lo que ganas.",
-  "affiliateKit.prices.saleNote": "Durante una oferta, los precios de aquí muestran el precio de oferta. Termina cuando termina la oferta.",
+  "affiliateKit.prices.saleNote": "Durante una oferta del Pase de Evento, el precio del pase que aparece aquí es el precio de oferta. Termina cuando termina la oferta.",
   "affiliateKit.rack.keep": "Te quedas",
   "affiliateKit.rack.free.stub": "No se paga nada",
   "affiliateKit.rack.pass.note": "{upgrade}. Pago único, sin suscripción.",

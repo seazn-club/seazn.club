@@ -33,7 +33,7 @@ import { revshareEnabled } from "@/lib/revshare-shared";
 //
 // MONEY IS NEVER TYPED. Prices come from the pricing seed through lib/currency (the readers /pricing uses), in the viewer's currency, and show
 // the Event Pass's sale price while a sale is on (`shownPrice`, the function every buyer screen draws a sale from; Pro stays at list, its sale
-// being a first-payment discount), with a line that says so;
+// being a first-payment discount), with a line that says so while a pass sale is on;
 // the share, the length and the payout terms from AFFILIATE_TERMS; the Event Pass is shown only while the on-sale registry sells it.
 // The page reads the currency cookie, so it renders per request.
 export const dynamic = "force-dynamic";
@@ -66,7 +66,11 @@ export default async function AffiliateKitPage({ params }: { params: Promise<{ l
   // a first-payment discount, so Pro is never quoted from it (see `kitPrices`). Read once, and a read that fails is "no sale", as on /pricing: the
   // kit renders from the list prices rather than not at all.
   const discounts = await activeDiscounts().catch(() => null);
-  const prices = kitPrices(currency, onSale("event_pass"), discounts?.event_pass?.percent ?? null);
+  const passSalePercent = discounts?.event_pass?.percent ?? null;
+  const prices = kitPrices(currency, onSale("event_pass"), passSalePercent);
+  // The fine-print line says the PASS price is a sale price, so it is drawn only while that is true: a pass sale is on AND the kit names the pass at all.
+  // Pro's sale never moves a figure here, so it never earns the line.
+  const passSaleNote = prices.passMinor !== null && passSalePercent !== null;
   const money = (minor: number) => formatMinor(minor, currency);
   const { percent, years } = AFFILIATE_TERMS;
   const proMonthly = money(prices.proMonthlyMinor);
@@ -267,9 +271,11 @@ export default async function AffiliateKitPage({ params }: { params: Promise<{ l
                     percent={percent}
                   />
                 </ul>
-                <p className="ak-note" data-testid="kit-sale-note">
-                  {t(d, "affiliateKit.prices.saleNote")}
-                </p>
+                {passSaleNote && (
+                  <p className="ak-note" data-testid="kit-sale-note">
+                    {t(d, "affiliateKit.prices.saleNote")}
+                  </p>
+                )}
                 <p className="ak-note">
                   {t(d, "affiliateKit.offer.note")} <a href={`/${lang}/pricing`}>{t(d, "affiliateKit.offer.note.link")}</a>
                 </p>

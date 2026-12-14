@@ -271,20 +271,59 @@ describe("during a sale the kit shows the Event Pass at its sale price (shownPri
     expect(byTestId(page, "kit-calc-total")).toBe(money(listPer * AFFILIATE_TERMS.years * 12, "usd"));
   });
 
-  it("the fine-print line is the dictionary's own, in every locale, whether or not a sale is on (checked = locales x 2 states)", async () => {
+  it("the fine-print line is about the Event Pass alone: drawn only while a pass sale is on (and the pass is for sale), and the dictionary's own in every locale (checked = locales x 4 states)", async () => {
+    const states: { name: string; discounts: typeof discountsBox.value; shown: boolean }[] = [
+      { name: "no sale", discounts: { event_pass: null, pro: null }, shown: false },
+      { name: "ONLY a Pro sale", discounts: { event_pass: null, pro: { percent: 50 } }, shown: false },
+      { name: "ONLY a pass sale", discounts: { event_pass: { percent: 50 }, pro: null }, shown: true },
+      { name: "both sales", discounts: { event_pass: { percent: 50 }, pro: { percent: 50 } }, shown: true },
+    ];
     let checked = 0;
-    for (const on of [false, true]) {
-      discountsBox.value = on ? { event_pass: { percent: 50 }, pro: { percent: 50 } } : { event_pass: null, pro: null };
+    let shownSeen = 0;
+    for (const state of states) {
+      discountsBox.value = state.discounts;
       for (const lang of LOCALES) {
         const d = await getDictionary(lang, "marketing");
         const page = await html(lang);
         const line = t(d, "affiliateKit.prices.saleNote");
         expect(line.length, `${lang}: PREMISE: the key has text`).toBeGreaterThan(20);
-        expect(byTestId(page, "kit-sale-note"), `${lang} sale ${on ? "on" : "off"}`).toBe(norm(line));
+        expect(hasTestId(page, "kit-sale-note"), `${lang} ${state.name}`).toBe(state.shown);
+        if (state.shown) {
+          expect(byTestId(page, "kit-sale-note"), `${lang} ${state.name}`).toBe(norm(line));
+          shownSeen++;
+        }
+        // It names the Event Pass (the house name for it in this language) and says nothing of Pro, whose sale it must never claim.
+        expect(line, `${lang}: the line names the Event Pass`).toContain(t(d, "pricing.pass.name"));
+        expect(line, `${lang}: the line never mentions Pro`).not.toMatch(/\bPro\b/);
         checked++;
       }
     }
-    expect(checked).toBe(LOCALES.length * 2);
+    expect(checked).toBe(LOCALES.length * states.length);
+    expect(shownSeen, "the line was seen in every locale, in both states that show it").toBe(LOCALES.length * 2);
+  });
+
+  it("with ONLY a Pro sale on, every Pro figure is the list price and nothing on the page says the prices are sale prices", async () => {
+    const monthly = seedAmount(proSeed().monthly, "usd");
+    const annual = seedAmount(proSeed().annual, "usd");
+    const pass = seedAmount(passSeed(), "usd");
+    expect(shownPrice(monthly, 50).payMinor, "PREMISE: a first-payment price would differ from the list price").toBeLessThan(monthly);
+    discountsBox.value = { event_pass: null, pro: { percent: 50 } };
+    const page = await html("en");
+    expect(byTestId(page, "kit-ticket-price")).toBe(money(monthly, "usd"));
+    expect(byTestId(page, "kit-rack-monthly-keep")).toBe(money(share(monthly), "usd"));
+    expect(byTestId(page, "kit-rack-yearly-keep")).toBe(money(share(annual), "usd"));
+    expect(byTestId(page, "kit-rack-pass-keep"), "the pass is at list too: its own switch is off").toBe(money(share(pass), "usd"));
+    expect(hasTestId(page, "kit-sale-note"), "no fine print about a sale").toBe(false);
+    const d = await getDictionary("en", "marketing");
+    expect(visible(page), "the sale line is not on the page in any other place").not.toContain(norm(t(d, "affiliateKit.prices.saleNote")));
+  });
+
+  it("a pass sale whose pass is off sale draws no fine print (the kit names no pass, so there is no pass price to call a sale price)", async () => {
+    setSale(false);
+    discountsBox.value = { event_pass: { percent: 50 }, pro: null };
+    const page = await html("en");
+    expect(hasTestId(page, "kit-rack-pass"), "PREMISE: the pass is not on the page").toBe(false);
+    expect(hasTestId(page, "kit-sale-note")).toBe(false);
   });
 });
 
