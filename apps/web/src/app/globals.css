@@ -1208,48 +1208,58 @@ html:has(.mkf) { scroll-snap-type: y proximity; }
   outline-color: var(--mk-lime);
 }
 
+/* The bites are painted INSIDE the seam's own 26px box. They used to be two 26px circles hung 13px outside the seam's edge and
+   clipped by `.pass-ticket`'s `overflow-hidden`, and a box that hangs outside its parent is scrollable overflow even when it is
+   clipped: the stacked seam measured 301px of content in the ticket's 288px (and the side-by-side seam 14px in a 0px box), which
+   the sale-on width scan in e2e/discount-display.spec.ts reads as clipped content, at every width, with the sale on or off.
+   The seam is 26px across and pulled back with a -12px margin on both sides, so it takes the same 2px of layout the dashed
+   rule did. `.ticket-seam::before` is the dashed rule, `::after` the two bites above it (half a circle at each end: the other
+   half would be outside the box, which is what the ticket's clip used to hide). It covers padding only, never a control, and
+   `pointer-events: none` makes sure it takes no tap. */
 .ticket-seam {
   position: relative;
   flex: none;
-  height: 0;
-  border-top: 2px dashed rgb(124 58 237 / 0.45);
+  height: 26px;
+  margin: -12px 0;
+  pointer-events: none;
 }
 .ticket-seam::before,
 .ticket-seam::after {
   content: "";
   position: absolute;
-  top: -13px;
-  width: 26px;
-  height: 26px;
-  border-radius: 9999px;
-  /* The page's own canvas — .pass-ticket clips the outer half, leaving a bite. */
-  background: var(--background);
 }
 .ticket-seam::before {
-  left: -13px;
+  left: 0;
+  right: 0;
+  top: 12px;
+  border-top: 2px dashed rgb(124 58 237 / 0.45);
 }
 .ticket-seam::after {
-  right: -13px;
+  inset: 0;
+  /* The page's own canvas, so each bite reads as a hole punched out of the ticket. */
+  background:
+    radial-gradient(circle at 0 50%, var(--background) 12.5px, transparent 13px),
+    radial-gradient(circle at 100% 50%, var(--background) 12.5px, transparent 13px);
 }
 @media (min-width: 640px) {
   .ticket-seam {
     height: auto;
-    width: 0;
+    width: 26px;
+    margin: 0 -12px;
     align-self: stretch;
+  }
+  .ticket-seam::before {
+    left: 12px;
+    right: auto;
+    top: 0;
+    bottom: 0;
     border-top: 0;
     border-left: 2px dashed rgb(124 58 237 / 0.45);
   }
-  .ticket-seam::before,
   .ticket-seam::after {
-    left: -12px;
-    right: auto;
-  }
-  .ticket-seam::before {
-    top: -13px;
-  }
-  .ticket-seam::after {
-    top: auto;
-    bottom: -13px;
+    background:
+      radial-gradient(circle at 50% 0, var(--background) 12.5px, transparent 13px),
+      radial-gradient(circle at 50% 100%, var(--background) 12.5px, transparent 13px);
   }
 }
 
