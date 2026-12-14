@@ -122,8 +122,7 @@ function redact(pack: unknown): unknown {
 
 interface DivSpec {
   name: string;
-  /** Defaults to a slugified `name`. Set explicitly to seed same-NAMED
-   *  divisions — `createDivision` enforces a unique slug, not a unique name. */
+  /** Defaults to a slugified `name`. */
   slug?: string;
   courts: string[];
   matchMinutes: number;
@@ -1017,13 +1016,14 @@ describe.skipIf(!HAS_DB)("buildCompetitionPack (#350)", () => {
 describe.skipIf(!HAS_DB)("buildCompetitionPack ordering (#350)", () => {
   // M4: since the fix round the division order decides every later division's
   // greedy result, not merely emission order — so a UUID tie-break makes the
-  // DRAFT non-reproducible. `createDivision` enforces a unique slug, not a
-  // unique name, so same-named divisions are reachable and slug is the stable
-  // domain key. Four divisions are seeded in the order d, b, a, c: creation
-  // order and id order both differ from slug order.
+  // DRAFT non-reproducible. The doors refuse a second live division of one name
+  // (#334), but there is no database constraint and duplicates that already
+  // stand are left alone, so same-named divisions are still reachable and slug
+  // is the stable domain key. Four divisions are seeded in the order d, b, a, c:
+  // creation order and id order both differ from slug order.
   it("orders same-named divisions by slug, not by their random ids", async () => {
     const specs: DivSpec[] = ["d", "b", "a", "c"].map((s) => ({
-      name: "Same",
+      name: `Same ${s}`,
       slug: `same-${s}`,
       courts: ["Court 1"],
       matchMinutes: 30,
@@ -1035,6 +1035,14 @@ describe.skipIf(!HAS_DB)("buildCompetitionPack ordering (#350)", () => {
     const orgB = await seedOrg("pro");
     const seedA = await seedCompetition(orgA.auth, "Slug Cup", specs);
     const seedB = await seedCompetition(orgB.auth, "Slug Cup", specs);
+    // The doors refuse the duplicate, so the legacy shape is written straight
+    // into the table. Without it the NAMES would order the divisions and the
+    // slug tie-break would never be asked.
+    for (const competitionId of [seedA.competitionId, seedB.competitionId]) {
+      await sql`update divisions set name = 'Same' where competition_id = ${competitionId}`;
+      const names = await sql<{ name: string }[]>`select name from divisions where competition_id = ${competitionId}`;
+      expect(names.map((n) => n.name), "premise: four divisions share one name").toEqual(["Same", "Same", "Same", "Same"]);
+    }
     const packA = await buildCompetitionPack(
       orgA.auth,
       seedA.competitionId,

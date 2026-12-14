@@ -12,8 +12,8 @@ import "server-only";
 // here sorts on stable DOMAIN keys; where a joint sort needs a division
 // discriminator it uses the division's NAME and SLUG, never the per-seed UUID.
 // Slug matters as more than a tie-break: division order decides the sequential
-// draft below, so it decides pack CONTENT, and `createDivision` enforces a
-// unique slug but not a unique name.
+// draft below, so it decides pack CONTENT, and a name is not a key (#334 refuses
+// a NEW duplicate; there is no database constraint, so old ones stand).
 //
 // The three things a joint pack must get right that a per-division pack cannot:
 //   * the run's own divisions must not be served to each other as immovable
@@ -318,7 +318,7 @@ export async function buildCompetitionPack(
   // is not a cosmetic tie-break — the sequential draft below means this order
   // decides every later division's greedy result, so a UUID tie-break would
   // make two identically-seeded boards with same-named divisions produce
-  // different packs. `createDivision` enforces a unique slug, not a unique name.
+  // different packs. Such pairs can stand from before the name rule (#334).
   const order = [...requested].sort(
     (a, b) => cmp(nameById.get(a)!, nameById.get(b)!) || cmp(slugById.get(a)!, slugById.get(b)!),
   );

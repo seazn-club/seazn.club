@@ -45,9 +45,11 @@ async function aCompetition(auth: Auth): Promise<string> {
 /** A division of `sport`. A Community org may hold two live competitions, so a case that needs more than two divisions passes ONE
  *  competition to put them all in; without one, the division gets a competition of its own. */
 async function withDivision(auth: Auth, sport: "generic" | "football", competitionId?: string) {
+  // A name of its own each time: a competition refuses a second live division of one name (#334).
+  const tag = randomUUID().slice(0, 6);
   return createDivision(auth, competitionId ?? (await aCompetition(auth)), sport === "football"
-    ? { name: "Teams", sport_key: "football", variant_key: "11-a-side", config: {} }
-    : { name: "Open", sport_key: "generic", variant_key: "score", config: { points: { w: 3, d: 1, l: 0 }, progressScore: false } });
+    ? { name: `Teams ${tag}`, sport_key: "football", variant_key: "11-a-side", config: {} }
+    : { name: `Open ${tag}`, sport_key: "generic", variant_key: "score", config: { points: { w: 3, d: 1, l: 0 }, progressScore: false } });
 }
 
 describe.skipIf(!HAS_DB)("clubScorePreview", () => {
