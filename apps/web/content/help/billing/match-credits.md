@@ -47,7 +47,7 @@ The credits that expire first are spent first: this month's free credits, or an 
 
 If the payment is still processing, the page says so, and the credits arrive as soon as it clears. Bought credits never expire.
 
-While a sale on Seazn credit packs is running, each pack shows the price you pay and a tag saying how much is off, beside the usual price struck through. The sale applies on its own: the price shown is the price you pay, the discount comes off the pack's total, and there is no code to enter. The checkout has no promotion-code box while the sale runs. When the sale ends, packs go back to their usual price.
+While a sale on Seazn credit packs is running, each pack shows the price you pay and a tag saying how much is off, beside the usual price struck through. The sale applies on its own: the price shown is the price you pay, the discount comes off the pack's total, and there is no code to enter. A checkout that carries the sale has no promotion-code box. When the sale ends, packs go back to their usual price.
 
 ## Streaming on an Event Pass
 

@@ -1,18 +1,20 @@
 // Help follows the sale switch (discount switch plan 2026-12-14, Task 7). Staff can put Seazn credit packs, the Pro subscription and the
 // Event Pass on a percentage sale: it applies at checkout on its own, the price a buyer is shown is the price charged, and the
-// checkout's promotion-code box is gone while a sale is on. Help pages that sell one of these say so, and the one page that does NOT
+// checkout that carries the sale has no promotion-code box. Help pages that sell one of these say so, and the one page that does NOT
 // sell any of them on the switch (AI credits) says that instead.
 //
 // What the copy is pinned to:
 //  - the PRODUCT LIST is `DISCOUNT_PRODUCTS`, read from the engine's own declaration. A fourth product added to the switch fails the
 //    registry test here until a page is named for it.
-//  - "the checkout has no promotion-code box" is pinned to the REAL builders (`buildPassCheckoutParams`, `buildRelayCheckoutParams`,
+//  - "a checkout that carries the sale has no promotion-code box" is pinned to the REAL builders (`buildPassCheckoutParams`, `buildRelayCheckoutParams`,
 //    `buildEmbeddedCheckoutParams`): fed a sale coupon they drop `allow_promotion_codes` and carry `discounts`, and fed none they keep
-//    the box. The AI pack builder takes no coupon and keeps the box, which is what credits.md says.
+//    the box. The AI pack builder keeps the box and carries no `discounts`, which is what credits.md says. A Pro checkout for a group that
+//    has had Pro carries no sale (`proDiscountEligible`), so it keeps the box: help says "a checkout that carries the sale", not "the checkout".
 //  - "a group that has never had Pro" is pinned to `proDiscountEligible`, the one predicate the shown price and the coupon both read.
 //  - the screen's own sentence, "The discount applies to your first payment, after your trial.", is read from the `ui` dictionary,
 //    not typed here, so a reworded screen moves this test with it.
-//  - NO figure is typed on a sale paragraph: no digit at all, so no percentage and no price (price tokens print LIST prices).
+//  - NO figure is typed on a sale paragraph or in a sale section: no digit at all, so no percentage and no price. A price TOKEN prints a LIST
+//    price, and the paragraph that prints one says so.
 //
 // Not covered here, on purpose: how the buy screens look (the discount components own that) and Stripe's own rounding (Task 0).
 import { readFileSync, readdirSync } from "node:fs";
@@ -34,6 +36,14 @@ const UI = uiEn as Record<string, string>;
 const blocks = (page: string): string[] => readFileSync(join(HELP, page), "utf8").split(/\n\s*\n|\n(?=- )/);
 /** The paragraphs of a page that talk about a sale. */
 const saleBlocks = (page: string): string[] => blocks(page).filter((b) => /\bsale\b/i.test(b));
+/** Everything a reader would take as part of the sale copy, for the no-figure scan: every block in a section whose heading names a sale, and every block
+ *  anywhere that says sale, discount, promotion-code, a struck, usual, list or paid price, a tag or "off", so a sale paragraph that never says "sale" is still scanned. */
+const saleCopy = (page: string): string[] => {
+  const sections = readFileSync(join(HELP, page), "utf8").split(/^(?=## )/m);
+  const inSaleSection = sections.filter((sec) => /\bsale\b/i.test(sec.split("\n")[0]!)).flatMap((sec) => sec.split(/\n\s*\n|\n(?=- )/));
+  const byWords = blocks(page).filter((b) => /\b(?:sale|discount|promotion-code|struck through|usual price|list prices?|price you pay|tag|off)\b/i.test(b));
+  return [...new Set([...inSaleSection, ...byWords])];
+};
 
 /** Which help pages say a sale of each product applies. A page may speak for more than one product. */
 const SALE_PAGES: Record<DiscountProduct, string[]> = {
@@ -54,6 +64,8 @@ const PRODUCT_WORDS: Record<DiscountProduct, RegExp> = {
 const ON_ITS_OWN = /\bon its own\b|\bautomatically\b/i;
 const PRICE_SHOWN_IS_PAID = /price shown (?:is|here is) the price you pay/i;
 const NO_CODE_BOX = /no promotion-code box/i;
+/** The precise claim: only a checkout that carries the sale loses the box. A Pro checkout for a group that has had Pro keeps it. */
+const BOX_GONE_ONLY_WITH_THE_SALE = /checkout that carries the sale has no promotion-code box/i;
 
 describe("help: the sale switch's product list is covered", () => {
   it("every product on the switch has a help page named for it, and no page is named for a product that is not on it", () => {
@@ -83,18 +95,28 @@ describe("help: every page that sells a product on the switch says a sale applie
       expect(text, `${page} price shown is the price paid`).toMatch(PRICE_SHOWN_IS_PAID);
       expect(text, `${page} no promotion-code box`).toMatch(NO_CODE_BOX);
     }
+    expect(own.length, "pages checked").toBeGreaterThan(0);
   });
 
-  it("no sale paragraph on any page types a figure: no percentage, no price, no digit", () => {
+  it("the code box is said to go with the sale on the checkout that carries it, never with 'the checkout' in general", () => {
+    // plans.md joins this list when its own wording is brought in line (the next commit).
+    const pages = ["billing/match-credits.md", "billing/buy-an-event-pass.md", "billing/change-plan.md"];
+    for (const page of pages) expect(saleBlocks(page).join("\n\n"), `${page} narrow code-box claim`).toMatch(BOX_GONE_ONLY_WITH_THE_SALE);
+    expect(pages.length, "pages checked").toBeGreaterThan(0);
+  });
+
+  it("no sale copy on any page types a figure: no percentage, no price, no digit", () => {
     const pages = [...new Set([...Object.values(SALE_PAGES).flat(), AI_PAGE])];
     let checked = 0;
     for (const page of pages) {
-      for (const b of saleBlocks(page)) {
+      const copy = saleCopy(page);
+      expect(copy.length, `${page}: sale copy found`).toBeGreaterThan(0);
+      for (const b of copy) {
         checked += 1;
         expect(b, `${page}: ${b.slice(0, 60)}`).not.toMatch(/\d/);
       }
     }
-    expect(checked, "sale paragraphs checked").toBeGreaterThanOrEqual(pages.length);
+    expect(checked, "sale blocks checked").toBeGreaterThanOrEqual(pages.length);
   });
 
   it("Seazn credit packs: the discount comes off the pack's total", () => {
@@ -109,6 +131,16 @@ describe("help: every page that sells a product on the switch says a sale applie
       expect(text, `${page} first payment`).toMatch(/first payment/i);
       expect(text, `${page} free trial`).toMatch(/free trial/i);
       expect(text, `${page} renewals`).toMatch(/renewals?[^.]*full price/i);
+      // A group that has had Pro, even only a free trial, pays the usual price (proDiscountEligible: no trial stamp AND no subscription id).
+      expect(text, `${page} a trial counts as having had Pro`).toMatch(/even only a free trial/i);
+      expect(text, `${page} the returning group pays the usual price`).toMatch(/usual price/i);
+    }
+    // A group that has had Pro may still SEE the sale on /pricing (shown to every visitor, labelled for new subscribers) and its checkout keeps the box.
+    // plans.md joins this list when its own wording is brought in line (the next commit).
+    for (const page of ["billing/change-plan.md"]) {
+      const text = saleBlocks(page).filter((b) => /\bPro\b/.test(b)).join("\n\n");
+      expect(text, `${page} may still see the sale on the pricing page`).toMatch(/may still see the sale on the pricing page/i);
+      expect(text, `${page} its checkout keeps the box`).toMatch(/its checkout keeps the box/i);
     }
     // The screen's own sentence is quoted on the Pro-buying page (bold after "says", which help-billing-ui-quotes checks against the dictionary), verbatim from the dictionary.
     const trialLine = UI["discount.afterTrial"];
@@ -116,23 +148,21 @@ describe("help: every page that sells a product on the switch says a sale applie
     expect(readFileSync(join(HELP, "billing/change-plan.md"), "utf8")).toContain(`**${trialLine}**`);
   });
 
-  it("the Event Pass paragraphs sit inside the on-sale switch, so a page without a pass never mentions one", () => {
+  it("every sentence about an Event Pass sale sits inside the on-sale switch, and none outside it", () => {
+    const SWITCH = /\{\{#onsale event_pass\}\}([\s\S]*?)\{\{\/onsale\}\}/g;
+    /** The sentences of `text` that name the Event Pass and a sale, the switch's own markers not counted as prose. */
+    const passSaleSentences = (text: string): string[] =>
+      text
+        .split(/\n\s*\n|\n(?=- )/)
+        .flatMap((b) => b.split(/(?<=[.!?])\s+/))
+        .map((x) => x.replace(/\{\{[#/]onsale event_pass\}\}/g, "").trim().replace(/^- /, ""))
+        .filter((x) => /Event Pass/.test(x) && /\bsale\b/i.test(x));
     for (const page of ["billing/buy-an-event-pass.md", "billing/plans.md"]) {
       const text = readFileSync(join(HELP, page), "utf8");
-      const inside = [...text.matchAll(/\{\{#onsale event_pass\}\}([\s\S]*?)\{\{\/onsale\}\}/g)].map((m) => m[1]!).join("\n");
-      const passSale = saleBlocks(page).filter((b) => /Event Pass/.test(b));
-      expect(passSale.length, `${page} has an Event Pass sale paragraph`).toBeGreaterThan(0);
-      // Every sentence of those paragraphs that names the Event Pass and the sale is inside the switch (the switch's own markers are not prose).
-      let checked = 0;
-      for (const b of passSale) {
-        for (const raw of b.split(/(?<=[.!?])\s+/)) {
-          const s = raw.replace(/\{\{[#/]onsale event_pass\}\}/g, "").trim().replace(/^- /, "");
-          if (!/Event Pass/.test(s) || !/\bsale\b/i.test(s)) continue;
-          checked += 1;
-          expect(inside, `${page}: ${s.slice(0, 70)}`).toContain(s);
-        }
-      }
-      expect(checked, `${page}: Event Pass sale sentences checked`).toBeGreaterThan(0);
+      const inside = [...text.matchAll(SWITCH)].map((m) => m[1]!).join("\n");
+      const outside = text.replace(SWITCH, "");
+      expect(passSaleSentences(inside).length, `${page}: Event Pass sale sentences inside the switch`).toBeGreaterThan(0);
+      expect(passSaleSentences(outside), `${page}: Event Pass sale sentences OUTSIDE the switch`).toEqual([]);
     }
   });
 });
@@ -145,18 +175,17 @@ describe("help: the AI credits page says AI packs are not part of a sale", () =>
     expect(text).toMatch(/does not (?:cover|apply)|not part of/i);
   });
 
-  it("the AI pack checkout takes no sale coupon and keeps the promotion-code box, even when handed one", () => {
-    const base = { priceId: "price_ai", orgId: "org_1", packKey: "credits_10", credits: CREDIT_PACKS.credits_10.credits, returnUrl: "https://test.local/r" };
-    const plain = buildCreditPackCheckoutParams(base);
-    const handed = buildCreditPackCheckoutParams({ ...base, discountCouponId: "coupon_x" } as never);
-    for (const params of [plain, handed]) {
-      expect(params.allow_promotion_codes).toBe(true);
-      expect(params, "no discounts key").not.toHaveProperty("discounts");
-    }
+  it("the AI pack checkout keeps the promotion-code box and carries no discounts, and no AI pack is a product on the switch", () => {
+    const params = buildCreditPackCheckoutParams({ priceId: "price_ai", orgId: "org_1", packKey: "credits_10", credits: CREDIT_PACKS.credits_10.credits, returnUrl: "https://test.local/r" });
+    expect(params.allow_promotion_codes).toBe(true);
+    expect(params, "no discounts key").not.toHaveProperty("discounts");
+    const aiPackKeys = Object.keys(CREDIT_PACKS);
+    expect(aiPackKeys.length, "AI packs read").toBeGreaterThan(0);
+    for (const key of aiPackKeys) expect(DISCOUNT_PRODUCTS as readonly string[], key).not.toContain(key);
   });
 });
 
-describe("help: 'no promotion-code box while a sale runs' is what the real checkout builders do", () => {
+describe("help: 'a checkout that carries the sale has no promotion-code box' is what the real checkout builders do", () => {
   const RETURN_URL = "https://test.local/return";
   const builders: Record<string, (couponId: string | null) => ReturnType<typeof buildPassCheckoutParams>> = {
     event_pass: (discountCouponId) =>
@@ -186,5 +215,15 @@ describe("help: 'a group that has never had Pro' is the predicate checkout uses"
     expect(proDiscountEligible(null), "a brand-new group with no row yet").toBe(true);
     expect(proDiscountEligible({ trial_used_at: "2026-01-01T00:00:00Z", stripe_subscription_id: null }), "trialled, never paid").toBe(false);
     expect(proDiscountEligible({ trial_used_at: null, stripe_subscription_id: "sub_1" }), "lapsed payer, stamp cleared").toBe(false);
+  });
+});
+
+describe("help: a price token prints a LIST price, and the paragraph says so", () => {
+  it("every paragraph that prints a {{price:...}} token says they are list prices", () => {
+    const pages = readdirSync(HELP, { recursive: true, encoding: "utf8" }).filter((f) => f.endsWith(".md"));
+    const priced = pages.flatMap((page) => blocks(page).filter((b) => /\{\{price:/.test(b)).map((b) => ({ page, b })));
+    console.info(`help-discount-sale: ${pages.length} pages read, ${priced.length} paragraphs print a price token`);
+    expect(priced.length, "paragraphs with a price token").toBeGreaterThan(0);
+    expect(priced.filter((x) => !/list prices?/i.test(x.b)).map((x) => x.page)).toEqual([]);
   });
 });

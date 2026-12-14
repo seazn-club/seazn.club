@@ -251,7 +251,8 @@ export const APPROVED_EVENT_PASS_INVENTORY: string[] = [
   "7aa057ffbd42dc33",
   "a9ea405a3ad2513e",
   "8ea5b3a5f33cba51",
-  "f7b07ebbc2cb7f07",
+  // RE-PINNED (owner approval PENDING) 2026-12-14 (discount switch, Task 7 fix round 1): surface 5 (the price paragraph, inside its on-sale block) CHANGED in place: the {{price:event_pass}} amounts are LIST prices, and during a sale the upgrade page shows the lower price and the checkout charges it. Read against lib/discount-checkout.ts withSaleDiscount and components/pass-upgrade.tsx.
+  "5ae8c54ee03d0c7a",
   "c27678f55e74fd41",
   "a56736ce6a60ceba",
   "198b83a447e2ab00",
@@ -366,7 +367,7 @@ export const APPROVED_PLANS_INVENTORY: string[] = [
   "dd27df0879d298dc",
   "64292216a6fb9bd2",
   "781ff1aa18a168a6",
-  // RE-APPROVED 2026-12-14 (discount switch, Task 7), OWNER READ PENDING (new wording, to be put to the owner with the screens): five surfaces added between 'Several organisations on one bill' and 'The platform fee on entry fees', none changed or moved: the 'When a sale is running' heading and its four
+  // RE-PINNED (owner approval PENDING) 2026-12-14 (discount switch, Task 7; new wording, to be put to the owner with the screens): five surfaces added between 'Several organisations on one bill' and 'The platform fee on entry fees', none changed or moved: the 'When a sale is running' heading and its four
   // paragraphs (what a sale is and that it applies on its own with no code box; Pro, for a billing group that has never had Pro, off the first payment; Seazn credit packs, off the pack's
   // total; the Event Pass, inside its own {{#onsale event_pass}} block). Read against lib/discount-checkout.ts (withSaleDiscount drops allow_promotion_codes), lib/discount-eligibility.ts
   // (proDiscountEligible: no trial stamp and no Stripe subscription) and the Task 0 Stripe proof (the discount lands on the first paid invoice after the trial, renewals full). No figure is typed.
@@ -777,8 +778,9 @@ export const APPROVED_BUY_PASS_INVENTORY: string[] = [
   "d6bb793bdd9153a7",
   "676b8f60a1cf656c",
   "99472764b41be9b0",
-  // RE-APPROVED 2026-12-14 (discount switch, Task 7), OWNER READ PENDING (new wording, to be put to the owner with the screens): ONE surface added, after the "paid for twice" bullet: the 'A sale applies on its own' bullet under Paying. Read against lib/discount-checkout.ts withSaleDiscount (a sale coupon replaces allow_promotion_codes, so the checkout has no code box), lib/billing.ts buildPassCheckoutParams and components/pass-upgrade.tsx (the upgrade page draws the struck list price, the price paid and the chip). No figure is typed.
-  "f1e28422486ee376",
+  // RE-PINNED (owner approval PENDING) 2026-12-14 (discount switch, Task 7; new wording, to be put to the owner with the screens): ONE surface added, after the "paid for twice" bullet: the 'A sale applies on its own' bullet under Paying. Read against lib/discount-checkout.ts withSaleDiscount (a sale coupon replaces allow_promotion_codes, so the checkout has no code box), lib/billing.ts buildPassCheckoutParams and components/pass-upgrade.tsx (the upgrade page draws the struck list price, the price paid and the chip). No figure is typed.
+  // RE-PINNED (owner approval PENDING) 2026-12-14 (discount switch, Task 7 fix round 1): this bullet CHANGED in place (same position): it now says 'a checkout that carries the sale has no promotion-code box', not 'the checkout' (a Pro checkout for a group that has had Pro keeps the box, so the broad claim was wrong).
+  "670c3761957908ad",
   "ddb02a507c342d14",
   "141f98762fb2f282",
   "cd204f5233ee7db6",
