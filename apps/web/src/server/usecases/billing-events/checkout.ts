@@ -122,10 +122,11 @@ export async function handleCheckoutCompleted(session: Stripe.Checkout.Session) 
           session.id;
         const walletId = await walletIdFor(orgId);
         await recordPackPurchase(walletId, credits, stripeRef);
-        // Affiliate report, AFTER the grant landed (see reportOneOffSale: never reached for an ungranted purchase, never delays one).
-        await reportOneOffSale(orgId, session);
         if (session.customer) await linkStripeCustomer(orgId, session.customer as string);
         await pinBillingCurrency(orgId, session.currency);
+        // Affiliate report, LAST: after the grant, the customer link and the currency pin, so a slow Revshare delays none of those
+        // writes (see reportOneOffSale: never reached for an ungranted purchase).
+        await reportOneOffSale(orgId, session);
       } else {
         // Paid, but neither the metadata snapshot nor the catalog fallback
         // could resolve a credit amount — a silent zero-grant here would be
@@ -261,10 +262,6 @@ export async function handleCheckoutCompleted(session: Stripe.Checkout.Session) 
       if (res.duplicateIntent) {
         await refundDuplicatePassPayment(res.duplicateIntent);
       } else {
-        // Affiliate report: ONLY here. Every refusal above (mint-guard price mismatch, no competition, an already-reversed payment, an
-        // unknown competition) returned before this line, and the duplicate branch just sent the payment back, so none of them is a
-        // sale. A same-intent replay (reconcile-on-return recorded the pass first) lands here too, and is the sale.
-        await reportOneOffSale(orgId, session);
         // The money trace. This branch RETURNS before the shared
         // linkStripeCustomer below, so a pass-only org's stripe_customer_id
         // stayed NULL — and the billing page lists invoices.list({ customer }),
@@ -276,6 +273,11 @@ export async function handleCheckoutCompleted(session: Stripe.Checkout.Session) 
         // First purchase of ANY kind fixes the org's billing currency, so a
         // pass buyer is never re-quoted in another currency for Pro later.
         await pinBillingCurrency(orgId, session.currency);
+        // Affiliate report: ONLY on this branch, and LAST (after the customer link and the currency pin, so a slow Revshare delays
+        // neither). Every refusal above (mint-guard price mismatch, no competition, an already-reversed payment, an unknown
+        // competition) returned before this branch, and the duplicate branch just sent the payment back, so none of them is a sale.
+        // A same-intent replay (reconcile-on-return recorded the pass first) lands here too, and is the sale.
+        await reportOneOffSale(orgId, session);
         // NB: the SPEC-5 §2 "first paid competition" earn grant is NOT hooked
         // here. Buying an Event Pass is not the same as an org taking a paid
         // registration, and stacking +10 onto the pass's +25 credits was wrong.

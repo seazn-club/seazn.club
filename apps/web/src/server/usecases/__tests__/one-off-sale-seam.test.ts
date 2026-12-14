@@ -519,6 +519,22 @@ describe.skipIf(!HAS_DB)("one-off sales reach Revshare through handleCheckoutCom
     expect(grantedAtPost).toEqual([true]);
   });
 
+  it.each(EACH)("%s: the customer link and the currency pin are written before the POST goes out (a slow Revshare delays neither)", async (_label, product) => {
+    const b = await seedBuyer({ storedCustomer: null });
+    const customer = `cus_link_${s}_${uniq()}`;
+    const session = sessionFor(product, b, { customer, currency: "eur" });
+    const written = async () =>
+      (await sql<{ stripe_customer_id: string | null; currency: string | null }[]>`select stripe_customer_id, currency from subscriptions where id = ${b.groupId}`)[0];
+    expect(await written()).toEqual({ stripe_customer_id: null, currency: null }); // the pre-state: neither write has happened yet
+    const writtenAtPost: Array<Awaited<ReturnType<typeof written>>> = [];
+    fetchMock.mockImplementation(async () => {
+      writtenAtPost.push(await written());
+      return { ok: true, status: 200 };
+    });
+    await runEvent(completed(session));
+    expect(writtenAtPost).toEqual([{ stripe_customer_id: customer, currency: "eur" }]);
+  });
+
   // --- Pro has its own path ---------------------------------------------------------------------------------------------------
 
   const proInvoice = (subId: string, customer: string, invoiceId: string, amount: number): Stripe.Event =>
