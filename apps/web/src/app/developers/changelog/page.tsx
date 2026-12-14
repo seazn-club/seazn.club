@@ -11,6 +11,9 @@ const ENTRIES: { date: string; title: string; lines: string[] }[] = [
     lines: [
       "New: POST /competitions/{id}/divisions takes an optional `stages`, 1 to 20 stages in the shape of POST /divisions/{id}/stages. The division and its stages are written together, with the same checks and plan gates: a refusal writes neither.",
       "New: a refusal the format earned carries `part: \"format\"`.",
+      "Changed: POST /competitions/{id}/divisions and PATCH /divisions/{id} answer 409 DIVISION_NAME_TAKEN { divisionId, slug, name } for a name a live division of the competition already has, ignoring case and surrounding spaces. Recasing a division's own name is allowed, and divisions that already share a name keep it.",
+      "Changed: DELETE /divisions/{id}/archive restores a division whose name has since been taken as \"name (2)\".",
+      "These land in v1 in place: no client outside the web app uses the API yet.",
     ],
   },
   {

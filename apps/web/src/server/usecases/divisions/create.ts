@@ -37,6 +37,7 @@ import { insertStageBatch, prepareStageBatch } from "../stages";
 import type { OnlineSize } from "@/lib/online-chess-package";
 import { type DivisionRow, COLS } from "./types";
 import { deriveYouth, assertCompetitionNotEnded } from "./helpers";
+import { assertDivisionNameFree, lockDivisionNames } from "./name";
 
 /** Activation funnel (feature 1): step after competition_created. Exported
  *  so createFromTemplate (usecases/templates.ts, D1a) can fire the SAME
@@ -202,6 +203,10 @@ export async function createDivision(
         and (d.archived_at is null
              or (division_has_results(d.id) and d.slot_waived_at is null))`;
     assertWithinLimit(divisionCap, "divisions.per_competition.max", n + 1);
+
+    // #334: one live division of a name per competition - asked after the cap, so a full competition still answers 402.
+    await lockDivisionNames(tx, competitionId);
+    await assertDivisionNameFree(tx, competitionId, input.name);
 
     const { moduleVersion, config: finalConfig, cameraPolicy } = await resolveDivisionWrite(tx, input);
 

@@ -180,4 +180,23 @@ export async function divisionLifecycleSuite(admin: Session, proOrgId: string): 
       (noRounds.json.error as { part?: string }).part === "format",
   );
   check("atomic: and no division is left behind", (await names()).join() === before.join());
+
+  // A second live division of one name is refused; restoring an archived one whose name is taken adds " (2)".
+  const dupe = await v1(admin, `/api/v1/competitions/${proCompId}/divisions`, "POST", {
+    name: "  with FORMAT ",
+    ...genericDivision,
+  });
+  check(
+    "names: duplicate create is 409 DIVISION_NAME_TAKEN",
+    dupe.status === 409 && dupe.json.error?.code === "DIVISION_NAME_TAKEN",
+  );
+  const wholeId = v1data<{ id: string }>(whole).id;
+  await v1(admin, `/api/v1/divisions/${wholeId}/archive`, "POST");
+  const again = await v1(admin, `/api/v1/competitions/${proCompId}/divisions`, "POST", {
+    name: "With format",
+    ...genericDivision,
+  });
+  check("names: an archived division does not hold its name", again.status === 201);
+  const back = await v1(admin, `/api/v1/divisions/${wholeId}/archive`, "DELETE");
+  check("names: restore adds (2) to a taken name", v1data<{ name: string }>(back).name === "With format (2)");
 }

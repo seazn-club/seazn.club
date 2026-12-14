@@ -9,6 +9,7 @@ import "server-only";
 //
 //   types       the division row, its column list (COLS, sibling-only) and the variant option the format editor offers
 //   helpers     deriveYouth, and the finished-competition guard create and restore share (assertCompetitionNotEnded, sibling-only)
+//   name        the duplicate-name rule: the competition's name lock, the refusal, and a restored division's free name (sibling-only)
 //   queries     the read paths: variant options, a competition's divisions, one division, the sports an org has run
 //   create      createDivision (plan cap, online-chess flag, the competition delete's shared lock, the Online Chess package row) and fireDivisionCreated
 //   lifecycle   delete (with the Online Chess package refund), archive and restore a division; the danger zone's refund read

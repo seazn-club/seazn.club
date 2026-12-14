@@ -80,6 +80,21 @@ describe("template catalog", () => {
     expect(getTemplate("americano-night")!.divisions.some((d) => d.sportKey !== "boardgame" && d.stages.some((st) => st.kind === "americano"))).toBe(true);
   });
 
+  // createFromTemplate inserts its divisions itself (usecases/templates.ts), past the duplicate-name check the other doors
+  // ask (P1 group 2), so the catalog owes it: no template may name two of its divisions the same, in any locale.
+  it("each template's division names are distinct in every locale", () => {
+    const locales: Record<string, unknown>[] = [uiEn, uiEs, uiFr, uiNl];
+    let checked = 0;
+    for (const template of TEMPLATE_CATALOG) {
+      for (const [i, dict] of locales.entries()) {
+        const names = template.divisions.map((d) => String(dict[d.i18nNameKey]).trim().toLowerCase());
+        expect(new Set(names).size, `${template.key}, locale #${i}: ${names.join(", ")}`).toBe(names.length);
+        checked++;
+      }
+    }
+    expect(checked, "templates x locales checked").toBe(TEMPLATE_CATALOG.length * locales.length);
+  });
+
   it("every i18n key referenced by the catalog is a dotted templates.* key, never literal English", () => {
     for (const template of TEMPLATE_CATALOG) {
       expect(template.i18n.nameKey).toMatch(/^templates\./);
