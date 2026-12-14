@@ -204,6 +204,10 @@ const WALKTHROUGH_SPECS: string[] = [
   "rs007-invite-pay-cancel.spec.ts",
   "rs007-money-matrix.spec.ts",
   "event-pass.spec.ts",
+  // The discount switch against the real sandbox: staff switch a sale on through the admin section, and the Event Pass, a Seazn credit
+  // pack and Pro each open a Checkout Session that carries the coupon at Stripe's own half-up price with no code box, then off brings the
+  // code box back. Skips without a test-mode key (and FAILS on CI without one). The heavy leg, for the sale rows being global to its database.
+  "discount-switch.spec.ts",
   // The player payment page's card path: chase mail -> /r/pay/<token> -> hosted Checkout -> "Paid", and a second Pay reusing
   // the same session. Opt-in on the same secrets as registration-connect.spec.ts.
   "registration-pay-page-card.spec.ts",
@@ -981,11 +985,14 @@ describe("e2e CI wiring", () => {
     expect(present.filter((f) => selects(sponsor, f))).toEqual(["walkthrough/sponsor-stream-matrix.spec.ts"]);
 
     // The heavy carve-out is these files (quick-match and rs007-money-matrix since 2026-11-26; the three overlay seam walkthroughs since
-    // 2026-12-06, run 47705654742: rest 1/4 was cancelled at the cap with group3-overlay-seam added to a shard that was already 17-19 min),
+    // 2026-12-06, run 47705654742: rest 1/4 was cancelled at the cap with group3-overlay-seam added to a shard that was already 17-19 min;
+    // discount-switch since 2026-12-14, for a reason that is not the clock: it switches the GLOBAL sale rows on, and a CI leg has a database
+    // of its own, so this leg, where no other spec opens a pass, pack or Pro checkout, is where a sale changes no other spec's price),
     // every one of which must exist and be its only matches.
     const heavy = projectNamed(await configFor(undefined, "heavy"), "walkthrough");
     const heavyFiles = [
       "walkthrough/cricket-overlay-seam.spec.ts",
+      "walkthrough/discount-switch.spec.ts",
       "walkthrough/group12-overlay-seam.spec.ts",
       "walkthrough/group3-overlay-seam.spec.ts",
       "walkthrough/quick-match.spec.ts",

@@ -1,0 +1,220 @@
+// Shared state and helpers (pass/fail counters, check, sessions, the HTTP/DB helpers, tag): see the header of that file.
+import { check, newSession, raw, signIn, skip, smokeDb, smokeStripe, tag, setStaff, v1 } from "../harness.ts";
+// A zero-import app module (the band and the product list), importable under `node --experimental-strip-types`; the band is read from
+// the code that enforces it, so a re-cut moves this suite with it.
+import { DISCOUNT_PERCENT_MAX, DISCOUNT_PERCENT_MIN, DISCOUNT_PRODUCTS, isDiscountPercent, type DiscountProduct } from "../../../apps/web/src/lib/discount-products.ts";
+
+/**
+ * The discount switch at the wire (discount switch PR, Task 8; spec 2026-12-13): staff put the Event Pass on sale through
+ * `PUT /api/admin/settings`, and the checkout it opens carries the sale.
+ *
+ * KEYLESS (always): only a superadmin may switch a sale (a customer and a support member are refused 401); a percent outside the
+ * band, a fraction, an ON with no percent, an unknown product and a stray key are each refused 422; and a refusal writes NOTHING (the
+ * count of `discount.*` rows and of `discount_set` staff-log rows is the same after as before). An OFF with nothing stored is a 409.
+ *
+ * STRIPE (only with a test-mode STRIPE_SECRET_KEY and the Event Pass price synced in that sandbox; skips cleanly otherwise, counted as a
+ * SKIP and never as a pass): a community buyer with one competition opens the pass checkout, and the session is read back from STRIPE.
+ *   OFF  the promotion-code box is on and no coupon is attached;
+ *   ON   the coupon the staff write minted is attached (`discounts`), there is NO promotion-code box, and Stripe's own total is its own
+ *        subtotal less the percent, rounded half-up, which is the figure every buyer surface prints (the independent authority here is
+ *        Stripe's subtotal, never a price this suite types);
+ *   a CHANGED percent (the sequence: the switch is already on) mints a new coupon and the next checkout carries the new one;
+ *   OFF again: the box is back and no coupon rides. A second OFF changes nothing and logs nothing.
+ * Another product beside it: Pro, whose switch was never turned on, still opens its checkout with the box (when its catalogue is
+ * synced), so a sale does not leak across products.
+ *
+ * Its own staff, support and buyer sign-ins; nothing from SubsetCtx. The row the Event Pass sale writes is put back as found (or removed)
+ * and the coupons it minted are deleted from the sandbox, in `finally`.
+ */
+export async function discountSwitchSuite(): Promise<void> {
+  const db = smokeDb();
+  let checks = 0;
+  const count = (label: string, cond: boolean) => {
+    checks += 1;
+    check(label, cond);
+  };
+  let stripeChecks = 0;
+  const stripeCount = (label: string, cond: boolean) => {
+    stripeChecks += 1;
+    count(label, cond);
+  };
+  const product: DiscountProduct = "event_pass";
+  const key = `discount.${product}`;
+  // An input, inside the band the code enforces; a half-up case needs an odd subtotal at an even percent, which Stripe's own subtotal
+  // decides, so the expected discount below is computed from it and not typed.
+  const PERCENT = 50;
+  const NEXT_PERCENT = DISCOUNT_PERCENT_MIN + 5;
+  count("discount switch: premise: both sale percents are inside the band the code enforces", isDiscountPercent(PERCENT) && isDiscountPercent(NEXT_PERCENT) && PERCENT !== NEXT_PERCENT);
+
+  const staffEmail = `delivered+discsw_staff_${tag}@resend.dev`;
+  const supportEmail = `delivered+discsw_support_${tag}@resend.dev`;
+  const buyerEmail = `delivered+discsw_buyer_${tag}@resend.dev`;
+  const staff = newSession();
+  const support = newSession();
+  const buyer = newSession();
+  const mintedCoupons: string[] = [];
+  const priorRow = await db<{ value: unknown }[]>`select value from platform_settings where key = ${key}`;
+
+  const rowCount = async () => (await db<{ n: number }[]>`select count(*)::int as n from platform_settings where key like 'discount.%'`)[0].n;
+  const auditCount = async () =>
+    (await db<{ n: number }[]>`select count(*)::int as n from staff_audit_log where action = 'discount_set' and target_id = ${key}`)[0].n;
+  const stored = async () => (await db<{ value: { on?: boolean; percent?: number; couponId?: string } }[]>`select value from platform_settings where key = ${key}`)[0]?.value;
+  const put = (s: typeof staff, discount: unknown) => raw(s, "/api/admin/settings", "PUT", { discount });
+
+  try {
+    await signIn(staff, staffEmail);
+    await signIn(support, supportEmail);
+    const buyerAuth = await signIn(buyer, buyerEmail);
+    await setStaff(staffEmail, "superadmin");
+    await db`update users set is_staff = true, staff_role = 'support' where email = ${supportEmail}`;
+
+    // --- KEYLESS ---------------------------------------------------------------------------------------------------------------
+    const rowsBefore = await rowCount();
+    const auditBefore = await auditCount();
+    const on = (percent?: number) => ({ product, on: true, ...(percent === undefined ? {} : { percent }) });
+    count("discount switch: a customer is refused (401)", (await put(buyer, on(PERCENT))).status === 401);
+    count("discount switch: a support member is refused (401)", (await put(support, on(PERCENT))).status === 401);
+    for (const [label, body] of [
+      [`below the band (${DISCOUNT_PERCENT_MIN - 1})`, on(DISCOUNT_PERCENT_MIN - 1)],
+      [`above the band (${DISCOUNT_PERCENT_MAX + 1})`, on(DISCOUNT_PERCENT_MAX + 1)],
+      ["a fraction", on(PERCENT + 0.5)],
+      ["a numeric string", { product, on: true, percent: String(PERCENT) }],
+      ["an ON with no percent", on()],
+      ["an unknown product", { product: "pro_plus", on: true, percent: PERCENT }],
+      ["a stray key", { ...on(PERCENT), coupon: "co_not_yours" }],
+    ] as const) {
+      const res = await put(staff, body);
+      count(`discount switch: a superadmin's ${label} is refused (422), before any Stripe call`, res.status === 422);
+    }
+    count(
+      "discount switch: a refusal wrote nothing (no row, no staff-log row)",
+      (await rowCount()) === rowsBefore && (await auditCount()) === auditBefore,
+    );
+    // An OFF with nothing stored: a product that has no row, if any (a shared dev database may hold them all).
+    const stored409 = await db<{ key: string }[]>`select key from platform_settings where key like 'discount.%'`;
+    const bare = DISCOUNT_PRODUCTS.find((p) => !stored409.some((r) => r.key === `discount.${p}`));
+    if (bare) {
+      count(`discount switch: an OFF on ${bare}, which has never been on, is refused (409)`, (await put(staff, { product: bare, on: false })).status === 409);
+    } else {
+      skip("discount switch: every product already has a stored row here, so there is none to refuse an OFF on");
+    }
+
+    // --- STRIPE ----------------------------------------------------------------------------------------------------------------
+    const stripeKey = process.env.STRIPE_SECRET_KEY;
+    if (!stripeKey || !(stripeKey.startsWith("sk_test") || stripeKey.startsWith("rk_test"))) {
+      skip("discount switch: Stripe arm skipped (no test-mode STRIPE_SECRET_KEY)");
+      return;
+    }
+    const stripe = await smokeStripe();
+    const comp = await v1(buyer, "/api/v1/competitions", "POST", { ends_on: "2030-12-31", name: `Discount Cup ${tag}`, visibility: "unlisted" });
+    const compId = (comp.json.data as { id?: string } | undefined)?.id;
+    count("discount switch: the buyer's competition exists", comp.status === 201 && !!compId);
+    buyer.cookies["seazn_org"] = buyerAuth.org_id;
+
+    const open = async (path: string, body: unknown) => {
+      const res = await raw(buyer, path, "POST", body);
+      const secret = (res.json.data as { client_secret?: string } | undefined)?.client_secret ?? "";
+      const id = secret.split("_secret_")[0];
+      return { status: res.status, session: id ? await stripe.checkout.sessions.retrieve(id) : null };
+    };
+    const openPass = () => open("/api/billing/pass-checkout", { competition_id: compId });
+    const couponsOn = (s: { discounts?: { coupon: unknown }[] | null } | null) =>
+      (s?.discounts ?? []).flatMap((d) => (typeof d.coupon === "string" ? [d.coupon] : d.coupon && typeof d.coupon === "object" ? [(d.coupon as { id: string }).id] : []));
+
+    const baseline = await openPass();
+    if (baseline.status !== 200 || !baseline.session) {
+      skip(`discount switch: Stripe arm skipped (the pass checkout answered ${baseline.status}: the Event Pass price is probably not synced in this sandbox)`);
+      return;
+    }
+    stripeCount(
+      "discount switch: sale OFF: the pass checkout has the promotion-code box and carries no coupon",
+      baseline.session.allow_promotion_codes === true && couponsOn(baseline.session).length === 0,
+    );
+
+    // ON through the real route.
+    const onRes = await put(staff, on(PERCENT));
+    stripeCount("discount switch: staff switch the Event Pass on at the typed percent (200)", onRes.status === 200);
+    const row = await stored();
+    stripeCount(
+      "discount switch: the row is stored on, at that percent, with the coupon the write minted",
+      row?.on === true && row.percent === PERCENT && typeof row.couponId === "string" && row.couponId !== "",
+    );
+    if (row?.couponId) mintedCoupons.push(row.couponId);
+    const coupon = row?.couponId ? await stripe.coupons.retrieve(row.couponId).catch(() => null) : null;
+    stripeCount(
+      "discount switch: STRIPE holds that coupon at the typed percent, usable, and tagged for the Event Pass",
+      coupon?.percent_off === PERCENT && coupon.valid === true && coupon.metadata?.seazn_discount === product,
+    );
+    stripeCount("discount switch: the switch-on wrote exactly one staff-log row", (await auditCount()) === auditBefore + 1);
+
+    const sale = await openPass();
+    stripeCount("discount switch: sale ON: the pass checkout opens (200)", sale.status === 200 && !!sale.session);
+    const s = sale.session;
+    stripeCount("discount switch: sale ON: the session carries the stored coupon and nothing else", JSON.stringify(couponsOn(s)) === JSON.stringify([row?.couponId]));
+    stripeCount("discount switch: sale ON: NO promotion-code box beside a sale (Stripe refuses both)", s?.allow_promotion_codes !== true);
+    const subtotal = s?.amount_subtotal ?? 0;
+    const takenOff = Math.round((subtotal * PERCENT) / 100);
+    stripeCount(
+      "discount switch: sale ON: Stripe's total is ITS OWN subtotal less the percent, half-up, and its discount line says so",
+      subtotal > 0 && s?.amount_total === subtotal - takenOff && s?.total_details?.amount_discount === takenOff,
+    );
+    stripeCount("discount switch: sale ON: a different session from the one the box was on", s?.id !== baseline.session.id);
+
+    // ANOTHER PRODUCT: Pro's switch was never turned on.
+    const pro = await open("/api/billing/checkout", { plan_key: "pro", interval: "monthly" });
+    if (pro.status === 200 && pro.session) {
+      stripeCount(
+        "discount switch: another product: Pro, never switched on, still opens WITH the box and no coupon while the pass is on sale",
+        pro.session.allow_promotion_codes === true && couponsOn(pro.session).length === 0,
+      );
+    } else {
+      skip(`discount switch: the Pro leg skipped (the Pro checkout answered ${pro.status}: the catalogue is probably not synced)`);
+    }
+
+    // SEQUENCE: the sale is already on; change the percent.
+    const changed = await put(staff, on(NEXT_PERCENT));
+    stripeCount("discount switch: the sale is already on; a new percent is accepted (200)", changed.status === 200);
+    const row2 = await stored();
+    if (row2?.couponId) mintedCoupons.push(row2.couponId);
+    stripeCount(
+      "discount switch: a changed percent mints a NEW coupon (a coupon is immutable) and stores it",
+      row2?.percent === NEXT_PERCENT && !!row2.couponId && row2.couponId !== row?.couponId,
+    );
+    const resale = await openPass();
+    stripeCount(
+      "discount switch: the next checkout carries the NEW coupon, never the old one",
+      JSON.stringify(couponsOn(resale.session)) === JSON.stringify([row2?.couponId]) &&
+        resale.session?.total_details?.amount_discount === Math.round(((resale.session?.amount_subtotal ?? 0) * NEXT_PERCENT) / 100),
+    );
+
+    // OFF.
+    const auditOn = await auditCount();
+    const off = await put(staff, { product, on: false });
+    stripeCount("discount switch: staff switch the Event Pass off (200)", off.status === 200 && (await stored())?.on === false);
+    const after = await openPass();
+    stripeCount(
+      "discount switch: sale OFF again: the checkout is back to the promotion-code box with no coupon",
+      after.status === 200 && after.session?.allow_promotion_codes === true && couponsOn(after.session).length === 0 && after.session?.total_details?.amount_discount === 0,
+    );
+    stripeCount("discount switch: the switch-off wrote one staff-log row", (await auditCount()) === auditOn + 1);
+    const again = await put(staff, { product, on: false });
+    stripeCount(
+      "discount switch: a second OFF changes nothing: 200, and no new staff-log row",
+      again.status === 200 && (await auditCount()) === auditOn + 1,
+    );
+  } finally {
+    // Put the sale OFF through the route (it drops the cache), then restore the row as found, and delete the coupons it minted.
+    await put(staff, { product, on: false }).catch(() => undefined);
+    if (priorRow.length === 0) await db`delete from platform_settings where key = ${key}`;
+    else await db`update platform_settings set value = ${db.json(priorRow[0].value as Parameters<typeof db.json>[0])} where key = ${key}`;
+    if (mintedCoupons.length > 0 && process.env.STRIPE_SECRET_KEY) {
+      const stripe = await smokeStripe();
+      for (const id of mintedCoupons) await stripe.coupons.del(id).catch(() => undefined);
+    }
+    await setStaff(staffEmail, null).catch(() => undefined);
+    await db`update users set is_staff = false, staff_role = null where email = ${supportEmail}`;
+    // Anti-vacuity: the keyless half always runs, and the Stripe half either ran or said it skipped.
+    check(`discount switch: anti-vacuity: ${checks} checks ran (${stripeChecks} against Stripe)`, checks >= 11);
+    await db.end();
+  }
+}

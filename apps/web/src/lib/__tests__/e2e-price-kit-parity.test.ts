@@ -11,6 +11,8 @@ import {
   type Currency,
 } from "@/lib/currency";
 import { ORG_ADDONS, orgAddonPriceMinor } from "@/lib/org-addons";
+import { shownPrice } from "@/lib/discount-price";
+import { STREAM_CREDIT_PACKS, streamPackAmountMinor } from "@/lib/stream-credit-packs";
 import { ORG_ADDON_PLAN_KEYS } from "@/lib/org-addon-plans";
 import {
   CREDIT_PACK_KEYS,
@@ -26,6 +28,7 @@ import {
   proMinor,
   passLabel,
   proAnnualPerMonthLabel,
+  salePayMinor,
 } from "../../../e2e/price-kit";
 
 /**
@@ -203,5 +206,49 @@ describe("e2e/price-kit mirrors lib/currency", () => {
     // to a buyer as a free pack, the same failure `orgAddonMinor`'s null
     // branch above exists to prevent.
     expect(() => creditPackMinor("credits_not_a_pack")).toThrow(/credit pack/);
+  });
+
+  // The sale price (discount switch, Task 8). The kit's `salePayMinor` is a second spelling of the shown-price rule, written with
+  // `Math.round` where production does integer arithmetic, so each guards the other. Two halves: literal rows from the rulebook
+  // (Stripe's own rounding, measured against the sandbox in Task 0 and recorded in the plan's Task 3), which neither function
+  // computes, and a sweep of every price a surface can show against production.
+  it("prices a sale exactly as the shown-price function does, half cases included", () => {
+    const rulebook: [full: number, percent: number, pay: number][] = [
+      [1499, 50, 749], // 749.5 is a half: Stripe takes 750 off
+      [12899, 50, 6449],
+      [179, 50, 89], // 89.5 again, on a small figure
+      [59900, 15, 50915], // INR
+      [1099, 33, 736], // an odd minor amount, no half
+      [2999, 90, 300],
+      [2999, 5, 2849],
+    ];
+    for (const [full, percent, pay] of rulebook) {
+      expect(salePayMinor(full, percent), `${full} at ${percent}%`).toBe(pay);
+      expect(shownPrice(full, percent).payMinor, `production, ${full} at ${percent}%`).toBe(pay);
+    }
+    // The sweep: the pass, both Pro intervals and every Seazn pack, in every currency that prices them, at the band's edges and
+    // two interior points. A pack with no price in a currency (`streamPackAmountMinor` undefined) is skipped, never zeroed.
+    const percents = [5, 33, 50, 90];
+    let checked = 0;
+    for (const currency of SUPPORTED_CURRENCIES) {
+      const prices: number[] = [
+        ...PASS_KEYS.map((k) => passPrice(currency, k)),
+        proPrice("monthly", currency),
+        proPrice("annual", currency),
+        ...STREAM_CREDIT_PACKS.flatMap((p) => {
+          const amount = streamPackAmountMinor(p, currency);
+          return amount === undefined ? [] : [amount];
+        }),
+      ];
+      for (const full of prices) {
+        for (const percent of percents) {
+          expect(salePayMinor(full, percent), `${full} ${currency} at ${percent}%`).toBe(shownPrice(full, percent).payMinor);
+          checked++;
+        }
+      }
+    }
+    // Anti-vacuity: the sweep really walked prices (zero checked is a failure), and at least one of them sat on a half.
+    expect(checked).toBeGreaterThan(percents.length * SUPPORTED_CURRENCIES.length);
+    expect(rulebook.some(([full, percent]) => (full * percent) % 100 === 50)).toBe(true);
   });
 });

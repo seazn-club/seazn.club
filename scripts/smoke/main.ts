@@ -118,6 +118,7 @@ import { divisionRealtimeDoorSuite } from "./suites/divisionRealtimeDoor.ts";
 import { streamOverlaySuite } from "./suites/streamOverlay.ts";
 import { v3ContentApiSuite } from "./suites/v3ContentApi.ts";
 import { disciplineSuite } from "./suites/discipline.ts";
+import { discountSwitchSuite } from "./suites/discountSwitch.ts";
 import { playerStatsSuite } from "./suites/playerStats.ts";
 import { scorePadV2AppendSuite } from "./suites/scorePadV2Append.ts";
 import { footballFidelityGateSuite } from "./suites/footballFidelityGate.ts";
@@ -989,6 +990,11 @@ export async function main() {
   // is already over (#353) — each paired with the same competition while the
   // pass, or the sale, still stands. Own fresh orgs; keyless-safe.
   await suite("passLockEnforcement", () => passLockEnforcementSuite());
+
+  // The staff sale switch (discount switch Task 8): refusals that write nothing, then, with a test-mode Stripe key and the Event Pass price
+  // synced, the pass checkout carries the sale coupon and no code box, a changed percent mints a new coupon, and off brings the box back.
+  // Its own staff, support and buyer sign-ins; skips its Stripe arm cleanly without the key.
+  await suite("discountSwitch", () => discountSwitchSuite());
 
   // --- v17 gap W10: purchased add-on capacity dies with the money that rented
   // it. A churned subscription (#330) and a lost dispute (#331) each cancel the

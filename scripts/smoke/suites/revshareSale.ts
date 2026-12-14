@@ -1,5 +1,5 @@
 // Shared state and helpers (pass/fail counters, check, sessions, the HTTP/DB helpers, tag): see the header of that file.
-import { newSession, check, signIn, tag, postSignedStripeWebhook, smokeDb } from "../harness.ts";
+import { newSession, check, skip, signIn, tag, postSignedStripeWebhook, smokeDb, v1 } from "../harness.ts";
 
 /**
  * Revshare affiliate sale reporting, server half.
@@ -13,6 +13,13 @@ import { newSession, check, signIn, tag, postSignedStripeWebhook, smokeDb } from
  * processed in the ledger, and leave the subscription active. The request body
  * (cents, GBP, invoice-id transaction, oldest ref_code) is pinned against the
  * real handler by revshare-sale-seam.test.ts.
+ *
+ * PASS SESSION (discount switch Task 8): a signed `checkout.session.completed` for an Event Pass bought at a SALE price (the session
+ * carries Stripe's own `amount_total` and `total_details.amount_discount`) for the same attributed group goes through the pass limb and
+ * `reportOneOffSale`: 200, the ledger row processed, and the pass recorded (so the report was reached, never merely skipped past). Needs
+ * STRIPE_SECRET_KEY as well, because the pass limb's mint guard reads the session's price from Stripe; a run without it counts the leg as
+ * a SKIP. The amount reported to Revshare is the amount PAID (`oneOffSaleAmountCents`), pinned against the real handler by
+ * one-off-sales tests; what smoke owns is that a sale-priced pass session does not break the webhook.
  *
  * Skips, loudly, in two cases:
  *  - no STRIPE_WEBHOOK_SECRET: cannot sign an event this server will accept
@@ -91,6 +98,51 @@ export async function revshareSaleSuite(): Promise<void> {
 
     const [sub] = await db<{ status: string }[]>`select status from subscriptions where id = ${row.wallet_id}`;
     check("revshare sale: the subscription is still active after both attributed invoices", sub?.status === "active");
+
+    // --- the pass session leg (discount switch Task 8) --------------------------------------------------------------------------
+    if (!process.env.STRIPE_SECRET_KEY) {
+      skip("revshare sale: the pass-session leg is skipped (no STRIPE_SECRET_KEY: the pass limb's mint guard reads the session's price from Stripe)");
+    } else {
+      const comp = await v1(s, "/api/v1/competitions", "POST", { ends_on: "2030-12-31", name: `Revshare Pass Cup ${tag}`, visibility: "unlisted" });
+      const compId = (comp.json.data as { id?: string } | undefined)?.id;
+      check("revshare sale: the attributed group's competition for the pass exists", comp.status === 201 && !!compId);
+      const sessionId = `cs_smoke_rs_pass_${tag}`;
+      const eventId = `evt_smoke_${tag}_rs_pass`;
+      // A sale-priced session: Stripe's own subtotal, its discount line, and the total the buyer paid. The figures only need to be a
+      // consistent triple; the webhook reports what was PAID.
+      const subtotal = 2900;
+      const discount = 1450;
+      const status = await postSignedStripeWebhook(
+        "checkout.session.completed",
+        {
+          id: sessionId,
+          object: "checkout.session",
+          mode: "payment",
+          status: "complete",
+          payment_status: "paid",
+          currency: "usd",
+          // null, as passGrants builds it: a fake customer id would make the pass limb ask Stripe about a customer that is not there. The
+          // report then falls back to the group's own stored customer, which is the one stamped above.
+          customer: null,
+          payment_intent: `pi_smoke_rs_${tag}`,
+          amount_subtotal: subtotal,
+          amount_total: subtotal - discount,
+          total_details: { amount_discount: discount, amount_tax: 0 },
+          metadata: { org_id: orgId, competition_id: compId, pass_key: "event_pass" },
+        },
+        eventId,
+      );
+      check("revshare sale: the app accepts the signed, sale-priced pass session for an attributed group (200)", status === 200);
+      const [ev] = await db<{ processed_at: Date | null }[]>`select processed_at from billing_events where id = ${eventId}`;
+      check("revshare sale: the pass-session event is marked processed", !!ev?.processed_at);
+      const [pass] = await db<{ n: number }[]>`select count(*)::int as n from competition_passes where competition_id = ${compId ?? null}`;
+      check(
+        "revshare sale: the pass was recorded, so the one-off report was REACHED (a refused pass never reports)",
+        pass?.n === 1,
+      );
+      const [after] = await db<{ status: string }[]>`select status from subscriptions where id = ${row.wallet_id}`;
+      check("revshare sale: the group's subscription row is untouched by the pass session", after?.status === "active");
+    }
   } finally {
     await db.end();
   }
