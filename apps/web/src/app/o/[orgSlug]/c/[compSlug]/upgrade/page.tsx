@@ -75,8 +75,8 @@ import {
 import { passExceedsPlan, rungsExceedingPlan } from "@/lib/pass-vs-plan";
 import { onSale } from "@/lib/on-sale";
 import { activeDiscounts } from "@/lib/discount-read";
-import { proSalePercent } from "@/lib/discount-eligibility";
-import { proFirstPaymentLine } from "@/lib/discount-pro-copy";
+import { proSaleTerms } from "@/lib/discount-eligibility";
+import { proAfterTrialLine, proFirstPaymentLine } from "@/lib/discount-pro-copy";
 import { DiscountedPrice } from "@/components/discount-price";
 import { passSalePercent } from "@/lib/pass-sale";
 import { heldRungName, offeredRungName, passLadderOptions, type PassRungOption } from "@/lib/pass-ladder";
@@ -413,8 +413,8 @@ export default async function CompetitionUpgradePage({
   const trialAvailable = checkoutTrialDays(subRow) > 0;
   // The Pro sale, for the "go Pro next" card only (ProNext is not drawn on a paid plan). Judged on the group's own row, so a group that has had
   // Pro sees today's price; a failed read is "no sale" and the card renders at the list price.
-  const proPercent =
-    state.kind !== "paid_plan" && !paidPlan ? proSalePercent((await activeDiscounts().catch(() => null))?.pro, subRow) : null;
+  const proSale =
+    state.kind !== "paid_plan" && !paidPlan ? proSaleTerms((await activeDiscounts().catch(() => null))?.pro, subRow) : null;
   // The Event Pass sale (discount switch, Task 3c), for the ladder only, which is drawn only on the offer: every other state shows no price to
   // pay, so it reads nothing. The pass checkout applies the same coupon to every buyer, so there is no per-group rule here.
   const passSale = state.kind === "offer" ? await passSalePercent() : null;
@@ -551,7 +551,7 @@ export default async function CompetitionUpgradePage({
           orgSlug={orgSlug}
           orgName={page.org.name}
           trialAvailable={trialAvailable}
-          proPercent={proPercent}
+          proSale={proSale}
           proCompetitionsUnlimited={matrix.get("pro")?.get(PRO_COMPETITIONS_FEATURE)?.int === null}
         />
       )}
@@ -1107,7 +1107,7 @@ function ProNext({
   orgSlug,
   orgName,
   trialAvailable,
-  proPercent,
+  proSale,
   proCompetitionsUnlimited,
 }: {
   dict: Dict;
@@ -1119,8 +1119,8 @@ function ProNext({
    *  the org's subscription. The CTA below drops its trial clause once this
    *  is false, whatever pass state put the card on screen. */
   trialAvailable: boolean;
-  /** The Pro sale's percent for THIS group (`proSalePercent`), or null: no sale, or a group that has had Pro. Null draws today's card exactly. */
-  proPercent: number | null;
+  /** The Pro sale's percent and length in months for THIS group (`proSaleTerms`), or null: no sale, or a group that has had Pro. Null draws today's card exactly. */
+  proSale: { percent: number; months: number } | null;
   /** Pro's `competitions.max_active` is a STORED NULL. A missing row is not "no limit", so it never reaches `true` here. */
   proCompetitionsUnlimited: boolean;
 }) {
@@ -1139,16 +1139,16 @@ function ProNext({
       <p className="mt-2 text-3xl font-bold text-slate-900 tabular-nums">
         <DiscountedPrice
           fullMinor={proPrice("monthly", currency)}
-          percent={proPercent}
+          percent={proSale?.percent ?? null}
           currency={currency}
           dict={dict}
           suffix={<span className="text-base font-normal text-slate-500">{t(dict, "upgrade.perMonth")}</span>}
         />
       </p>
-      {proPercent !== null && (
+      {proSale !== null && (
         <p data-pro-sale-line className="mt-1 text-sm font-medium text-slate-700">
-          {proFirstPaymentLine({ dict, interval: "monthly", currency, percent: proPercent })}
-          {trialAvailable && <span className="font-normal text-slate-600"> {t(dict, "discount.afterTrial")}</span>}
+          {proFirstPaymentLine({ dict, interval: "monthly", currency, percent: proSale.percent, months: proSale.months })}
+          {trialAvailable && <span className="font-normal text-slate-600"> {proAfterTrialLine({ dict, months: proSale.months })}</span>}
         </p>
       )}
       {/* The ended state gets its OWN body, not the owned one. That string

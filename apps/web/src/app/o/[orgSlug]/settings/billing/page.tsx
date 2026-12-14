@@ -38,8 +38,8 @@ import { inlineSalePrice } from "@/lib/discount-inline-price";
 import { passSalePercent } from "@/lib/pass-sale";
 import { onSale } from "@/lib/on-sale";
 import { activeDiscounts } from "@/lib/discount-read";
-import { proSalePercent } from "@/lib/discount-eligibility";
-import { proFirstPaymentLine } from "@/lib/discount-pro-copy";
+import { proSaleTerms } from "@/lib/discount-eligibility";
+import { proAfterTrialLine, proFirstPaymentLine } from "@/lib/discount-pro-copy";
 import { DiscountedPrice } from "@/components/discount-price";
 import { preferredCurrency } from "@/lib/currency-server";
 import { planLabel } from "@/lib/plan-label";
@@ -251,9 +251,11 @@ export default async function BillingPage({
   // draws no figure rows at all (null, not an empty matrix: an empty matrix would read as one data fault per cell) while the grid
   // still renders.
   // The Pro sale (discount switch, Task 4): read only where the offer is drawn, and shown only to a billing group the checkout would give it
-  // to. `sub` is the group's real row (`select s.*` above), and `proSalePercent` is the predicate the checkout route applies to the same two
-  // columns, so what is quoted here is what the checkout carries. A failed read is "no sale": the offer renders at the list price.
-  const proPercent = upgradeFees ? proSalePercent((await activeDiscounts().catch(() => null))?.pro, sub) : null;
+  // to. `sub` is the group's real row (`select s.*` above), and `proSaleTerms` is the predicate the checkout route applies to the same two
+  // columns, so what is quoted here is what the checkout carries: the percent AND the sale's length in months, which every sentence below
+  // names. A failed read is "no sale": the offer renders at the list price.
+  const proSale = upgradeFees ? proSaleTerms((await activeDiscounts().catch(() => null))?.pro, sub) : null;
+  const proPercent = proSale?.percent ?? null;
   const upgradeMatrix: MatrixData | null = upgradeFees ? await loadPricingMatrix().catch(() => null) : null;
   const upgradeRows = upgradeMatrix ? { community: communityPlanRows(upgradeMatrix), pro: proPlanRows(upgradeMatrix) } : null;
   const figureRow = (row: PlanRow | null | undefined) => (row ? <li>✓ {t(dict, row.key, row.vars)}</li> : null);
@@ -695,16 +697,16 @@ export default async function BillingPage({
                     }
                   />
                 </p>
-                {proPercent !== null && (
+                {proSale !== null && (
                   <p data-pro-sale-line className="mt-1 text-sm font-medium text-slate-700">
-                    {proFirstPaymentLine({ dict, interval: "monthly", currency, percent: proPercent })}
+                    {proFirstPaymentLine({ dict, interval: "monthly", currency, percent: proSale.percent, months: proSale.months })}
                   </p>
                 )}
                 {/* Eligible implies the trial is still available (both read `trial_used_at`), but the line is asked of the trial itself: it says
                     the discount lands on the first payment AFTER the trial, so it is only true where a trial comes first. */}
-                {proPercent !== null && trialAvailable && (
+                {proSale !== null && trialAvailable && (
                   <p data-testid="pro-sale-trial" className="text-xs text-slate-600">
-                    {t(dict, "discount.afterTrial")}
+                    {proAfterTrialLine({ dict, months: proSale.months })}
                   </p>
                 )}
                 <ul className="mt-3 space-y-1 text-slate-700">
@@ -731,18 +733,18 @@ export default async function BillingPage({
               <UpgradeButton
                 interval="annual"
                 label={`${trialAvailable ? t(dict, "billing.cta.startTrial") : t(dict, "billing.cta.goPro")} — ${
-                  proPercent !== null
-                    ? proFirstPaymentLine({ dict, interval: "annual", currency, percent: proPercent })
+                  proSale !== null
+                    ? proFirstPaymentLine({ dict, interval: "annual", currency, percent: proSale.percent, months: proSale.months })
                     : `${formatMinor(Math.round(proPrice("annual", currency) / 12), currency)}${t(dict, "billing.perMoBilledYearly")}`
                 }`}
               />
               <UpgradeButton
                 interval="monthly"
                 label={
-                  proPercent !== null
-                    ? proFirstPaymentLine({ dict, interval: "monthly", currency, percent: proPercent })
+                  proSale !== null
+                    ? proFirstPaymentLine({ dict, interval: "monthly", currency, percent: proSale.percent, months: proSale.months })
                     : t(dict, "billing.orMonthly", {
-                        price: formatMinor(proPrice("monthly", currency), currency), // price-site: list the no-sale branch of the proPercent ternary above, so list is what is charged
+                        price: formatMinor(proPrice("monthly", currency), currency), // price-site: list the no-sale branch of the proSale ternary above, so list is what is charged
                       })
                 }
                 ghost

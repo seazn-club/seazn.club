@@ -2,7 +2,7 @@ import Link from "next/link";
 import { ticketTiers } from "@/lib/pricing-cards";
 import { proPrice, type Currency } from "@/lib/currency";
 import { lowestPassRung } from "@/lib/pass-ladder";
-import { proFirstPaymentLine } from "@/lib/discount-pro-copy";
+import { proAfterTrialLine, proFirstPaymentLine } from "@/lib/discount-pro-copy";
 import { t } from "@/lib/i18n-runtime";
 import type { Dict } from "@/lib/i18n-constants";
 import type { MatrixData } from "@/lib/pricing-matrix";
@@ -33,8 +33,9 @@ export function TicketStubs({
    *  stub's price line is drawn differently, from the same rung it quotes. */
   discount?: { percent: number; dict: Dict } | null;
   /** The Pro sale (discount switch, Task 4), in the same shape. The home page is public, so every visitor is shown it and the stub says who it
-   *  is for ("for new subscribers"); the checkout gives it only to a group that has never had Pro. Null (the default) is no sale. */
-  proDiscount?: { percent: number; dict: Dict } | null;
+   *  is for ("for new subscribers"); the checkout gives it only to a group that has never had Pro. `months` is the sale's length, which the
+   *  stub's sentences name. Null (the default) is no sale. */
+  proDiscount?: { percent: number; months: number; dict: Dict } | null;
 }) {
   // The pass stub is the one `ticketTiers` names `pricing.pass.name`; it is absent when the pass is off sale, and a sale then has
   // nothing to draw on.
@@ -106,9 +107,9 @@ export function TicketStubs({
                 {t(proDiscount.dict, "discount.newSubscribers")}
               </span>
               <span data-pro-sale-line>
-                {proFirstPaymentLine({ dict: proDiscount.dict, interval: "monthly", currency, percent: proDiscount.percent })}
+                {proFirstPaymentLine({ dict: proDiscount.dict, interval: "monthly", currency, percent: proDiscount.percent, months: proDiscount.months })}
               </span>{" "}
-              <span data-pro-sale-trial>{t(proDiscount.dict, "discount.afterTrial")}</span>
+              <span data-pro-sale-trial>{proAfterTrialLine({ dict: proDiscount.dict, months: proDiscount.months })}</span>
             </p>
           )}
           <ul className="w-40 space-y-1 text-xs leading-relaxed text-[#cfc6ec]">

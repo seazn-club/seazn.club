@@ -187,7 +187,7 @@ export default async function HomePage({ params }: { params: Promise<{ lang: str
               matrix={planMatrix}
               locale={lang}
               discount={discounts?.event_pass ? { percent: discounts.event_pass.percent, dict: ui } : null}
-              proDiscount={discounts?.pro ? { percent: discounts.pro.percent, dict: ui } : null}
+              proDiscount={discounts?.pro ? { percent: discounts.pro.percent, months: discounts.pro.months, dict: ui } : null}
             />
             {/* "Create free account" is the wrong ask of someone who already
                 has one, so the signed-in pair leads with the console instead.

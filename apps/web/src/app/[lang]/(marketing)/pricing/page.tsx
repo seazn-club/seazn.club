@@ -49,7 +49,7 @@ import { passCtaVariant } from "@/lib/pass-cta";
 import { onSale } from "@/lib/on-sale";
 import { activeDiscounts } from "@/lib/discount-read";
 import { DiscountedPrice } from "@/components/discount-price";
-import { proFirstPaymentLine } from "@/lib/discount-pro-copy";
+import { proAfterTrialLine, proFirstPaymentLine } from "@/lib/discount-pro-copy";
 import { CurrencySwitcher } from "@/components/currency-switcher";
 import { Hint } from "@/components/ui/hint";
 import { ProPriceCard } from "@/components/pro-price-card";
@@ -314,25 +314,25 @@ export default async function PricingPage({
   // The Pro sale (discount switch, Task 4). This page is public, so there is no group to judge: every visitor is shown the sale, and the
   // card says who it is for ("for new subscribers"). The signed-in surfaces (billing, the upgrade page, the paywalls) show it only to a group
   // the checkout would give it to. A failed read is `null` above: the card stays at its list price.
-  const proPercent = discounts?.pro?.percent ?? null;
+  const proTerms = discounts?.pro ?? null;
   const proSale =
-    proPercent === null
+    proTerms === null
       ? null
       : {
           monthlyPrice: (
             <DiscountedPrice
               fullMinor={proPrice("monthly", currency)}
-              percent={proPercent}
+              percent={proTerms.percent}
               currency={currency}
               dict={ui}
               suffix={<span className="text-lg font-normal text-slate-600">{t(d, "pricing.pro.per")}</span>}
             />
           ),
-          annualPrice: <DiscountedPrice fullMinor={proPrice("annual", currency)} percent={proPercent} currency={currency} dict={ui} />,
-          monthlyLine: proFirstPaymentLine({ dict: ui, interval: "monthly", currency, percent: proPercent }),
-          annualLine: proFirstPaymentLine({ dict: ui, interval: "annual", currency, percent: proPercent }),
+          annualPrice: <DiscountedPrice fullMinor={proPrice("annual", currency)} percent={proTerms.percent} currency={currency} dict={ui} />,
+          monthlyLine: proFirstPaymentLine({ dict: ui, interval: "monthly", currency, percent: proTerms.percent, months: proTerms.months }),
+          annualLine: proFirstPaymentLine({ dict: ui, interval: "annual", currency, percent: proTerms.percent, months: proTerms.months }),
           qualifier: t(ui, "discount.newSubscribers"),
-          afterTrial: t(ui, "discount.afterTrial"),
+          afterTrial: proAfterTrialLine({ dict: ui, months: proTerms.months }),
         };
 
   const proFeeBps = feeBps("pro");

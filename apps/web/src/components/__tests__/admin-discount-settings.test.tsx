@@ -185,10 +185,28 @@ describe("Discounts section on /admin/settings", () => {
     typeMonths(h, pro, "3");
     await click(toggle(h, pro));
     const proConfirm = (confirmMock.mock.calls.at(-1)?.[0] as { body: string }).body;
-    expect(proConfirm).toBe("New Pro subscribers (groups that never had Pro) get 35% off for the first 3 months, until you switch it off.");
+    expect(proConfirm).toBe(
+      "New Pro subscribers (groups that never had Pro) get 35% off for the first 3 months (annual buyers get their whole first year at the sale price), until you switch it off.",
+    );
     expect(fetchCalls.at(-1)?.body).toEqual({ discount: { product: pro, on: true, percent: 35, months: 3 } });
     expect(server.calls.at(-1)).toEqual({ product: pro, on: true, percent: 35, months: 3, actorId: "staff-1" });
     expect(h.text(), "the card's state names the months").toContain("On: 35% off for the first 3 months");
+    expect(h.text(), "and says what a yearly buyer gets").toContain("annual: the whole first year");
+
+    // Only the months change on the sale that is on (35% stays 35%): the Apply dialog names the months, not the percent it did not touch.
+    typeMonths(h, pro, "5");
+    expect(applyButtons(h), "only the Pro sale is on").toHaveLength(1);
+    await click(applyButtons(h)[0]);
+    const monthsOnly = confirmMock.mock.calls.at(-1)?.[0] as { title: string; body: string };
+    expect(monthsOnly.title).toBe("Change the Pro subscription sale to 5 months?");
+    expect(monthsOnly.body).toContain("for the first 5 months");
+    // One month is the first payment and says nothing of a yearly buyer (a one-month sale is a single payment either way).
+    typeMonths(h, pro, "1");
+    await click(applyButtons(h)[0]);
+    expect((confirmMock.mock.calls.at(-1)?.[0] as { body: string }).body).toBe(
+      "New Pro subscribers (groups that never had Pro) get 35% off their first payment, until you switch it off.",
+    );
+    expect(confirmMock.mock.calls.at(-1)?.[0] as { title: string }).toMatchObject({ title: "Change the Pro subscription sale to 1 month?" });
 
     // A support user: every control disabled, no Apply, and the page says why.
     const initial = allOff();

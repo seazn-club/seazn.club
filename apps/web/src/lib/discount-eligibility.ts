@@ -39,3 +39,15 @@ export function proDiscountEligible(group: ProDiscountGroup | null | undefined):
 export function proSalePercent(sale: { percent: number } | null | undefined, group: ProDiscountGroup | null | undefined): number | null {
   return sale && proDiscountEligible(group) ? sale.percent : null;
 }
+
+/**
+ * What a VIEWER should be shown about the Pro sale: its percent AND its length in months, or `null` for "show the list price". The same
+ * judgement as `proSalePercent` (the sale is on AND this group would get it at checkout), returning the months beside the percent so a
+ * surface cannot quote the percent and forget the length. `sale` is `activeDiscounts().pro`.
+ */
+export function proSaleTerms(
+  sale: { percent: number; months: number } | null | undefined,
+  group: ProDiscountGroup | null | undefined,
+): { percent: number; months: number } | null {
+  return sale && proDiscountEligible(group) ? { percent: sale.percent, months: sale.months } : null;
+}

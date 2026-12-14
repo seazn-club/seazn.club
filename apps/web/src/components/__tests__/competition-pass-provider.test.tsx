@@ -19,6 +19,7 @@ import {
   usePassLockReason,
   usePassRung,
   useLimitStep,
+  useProSaleMonths,
   useProSalePercent,
   usePassDiscountPercent,
   CompetitionPassRowScope,
@@ -548,6 +549,24 @@ describe("useProSalePercent", () => {
       checked++;
     }
     expect(renderToStaticMarkup(<CompetitionPassProvider passKey={null} proSalePercent={null}><SaleProbe /></CompetitionPassProvider>)).toContain("sale:null");
+    expect(checked).toBe(3);
+  });
+});
+
+// The Pro sale's length (Task 3): carried beside the percent, null by default so a provider mounted without it reads as no length (the gate
+// then falls back to the one-month sentence a legacy setting has).
+describe("useProSaleMonths", () => {
+  function MonthsProbe() {
+    return <span>{`months:${useProSaleMonths()}`}</span>;
+  }
+  it("is null with no provider and where the provider is mounted without it; carries the length the layout read, 1 to 12", () => {
+    expect(renderToStaticMarkup(<MonthsProbe />)).toContain("months:null");
+    expect(renderToStaticMarkup(<CompetitionPassProvider passKey={null}><MonthsProbe /></CompetitionPassProvider>)).toContain("months:null");
+    let checked = 0;
+    for (const months of [1, 3, 12]) {
+      expect(renderToStaticMarkup(<CompetitionPassProvider passKey={null} proSalePercent={50} proSaleMonths={months}><MonthsProbe /></CompetitionPassProvider>)).toContain(`months:${months}`);
+      checked++;
+    }
     expect(checked).toBe(3);
   });
 });

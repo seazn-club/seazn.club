@@ -379,7 +379,8 @@ export const APPROVED_PLANS_INVENTORY: string[] = [
   // APPROVED 2026-12-14 by owner (discount switch, Task 7 fix round 1): the next two surfaces CHANGED in place. The general paragraph now says 'the price shown at checkout is the price you pay' and 'a checkout that carries the sale has no promotion-code box' (a Pro checkout for a group that has had Pro carries no sale, so it keeps the box); the Pro paragraph adds that such a group may still see the sale on the pricing page (shown to every visitor, pricing/page.tsx) but pays the usual price and its checkout keeps the box (api/billing/checkout/route.ts proDiscountEligible).
   // APPROVED 2026-12-14 by owner (discount switch, Task 7 fix round 2): the general paragraph (surface 47) CHANGED in place: 'the price shown on the buy screens is the price you pay' replaces 'the price shown at checkout', which is not true on Stripe's page for a Pro trial (it shows 0 due today).
   "4bd5b8bfc6fdcbc3",
-  "64e8883dde20e219",
+  // UPDATED 2026-12-14 (billing redesign PR 6, Task 3), wording per the plan's Task 3 text and addendum section 5; NOT a separate owner sign-off of this exact sentence (flagged in the task report): the Pro paragraph (surface 49) CHANGED in place, 'the first payment' is now 'the first month, or the first few months when the sale says so, and a yearly payer's whole first year' (the sale's length is staff-set, 1 to 12 months: lib/discount-products.ts, discount-coupon.ts). No figure is typed.
+  "5da6674e36508232",
   "0cf8c55a48de3c86",
   "6aa7487de1b7d501",
   "f8caf2ade16bbe59",

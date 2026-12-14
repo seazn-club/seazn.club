@@ -97,7 +97,7 @@ const h = vi.hoisted(() => ({
   // The Pro sale switch as `activeDiscounts()` returns it; `discountsFail` makes the read reject, as a database that is down would.
   discounts: { stream_credit_packs: null, pro: null, event_pass: null } as Record<
     "stream_credit_packs" | "pro" | "event_pass",
-    { percent: number; couponId: string } | null
+    { percent: number; couponId: string; months?: number } | null
   >,
   discountsFail: false,
   // How many times the page asked for the sale setting (the Event Pass ladder's read is counted beside the Go Pro card's).
@@ -1489,8 +1489,8 @@ describe("the owned and ended pass show the same dates line as the competition p
 // and the switch for real; only the switch's READ is faked, at the seam. Each figure is a literal from `_pro-sale-literals.ts`.
 describe("the Go Pro card under the Pro discount switch (option A)", () => {
   const UI: Record<string, Record<string, string>> = { en: enUi2, es: esUi, fr: frUi, nl: nlUi } as Record<string, Record<string, string>>;
-  const proOn = (percent = 50) => {
-    h.discounts = { stream_credit_packs: null, pro: { percent, couponId: "co_pro" }, event_pass: null };
+  const proOn = (percent = 50, months = 1) => {
+    h.discounts = { stream_credit_packs: null, pro: { percent, couponId: "co_pro", months }, event_pass: null };
   };
   const SALE_PROBES = ['data-testid="discount-chip"', 'data-testid="price-was"', "data-pro-sale-line"];
   const cardOf = (html: string, dict: Record<string, string> = uiEn as Record<string, string>): string => {
@@ -1518,6 +1518,14 @@ describe("the Go Pro card under the Pro discount switch (option A)", () => {
     expect(textOf(card, 'data-testid="discount-chip"')).toBe("50% off");
     expect(textOf(card, "data-pro-sale-line")).toBe("$7.49 for your first month, then $14.99/mo The discount applies to your first payment, after your trial.");
     expect(card, "the CTA still sells the trial").toContain(t(uiEn, "upgrade.proCard.cta"));
+  });
+
+  it("a three-month sale: the monthly sentence names the count and the after-trial note names both the yearly and the monthly case", async () => {
+    proOn(50, 3);
+    const card = cardOf(await render());
+    expect(textOf(card, "data-pro-sale-line")).toBe(
+      "$7.49 for your first 3 monthly payments, then $14.99/mo The discount applies after your trial: to your first year if you pay yearly, or to your first 3 monthly payments.",
+    );
   });
 
   // The rule is "never had Pro": each way of having had it is its own cell, compared with the same group while the switch is OFF, so the
@@ -1688,7 +1696,7 @@ describe("the Event Pass ladder under the Event Pass sale (Task 3c)", () => {
   });
 
   it("the sale is the Event Pass's own: a sale on Pro or on the Seazn packs leaves the rung at the list price", async () => {
-    h.discounts = { stream_credit_packs: { percent: 30, couponId: "co_p" }, pro: { percent: 30, couponId: "co_x" }, event_pass: null };
+    h.discounts = { stream_credit_packs: { percent: 30, couponId: "co_p" }, pro: { percent: 30, couponId: "co_x", months: 1 }, event_pass: null };
     const rung = rungOf(await render());
     expect(rung).toContain(M_PRICE);
     expect(rung).not.toContain('data-testid="discount-chip"');

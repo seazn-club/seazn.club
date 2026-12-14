@@ -9863,6 +9863,8 @@
   "discount.was": "Was {price}",
   "discount.newSubscribers": "for new subscribers",
   "discount.proFirstMonth": "{first} for your first month, then {then}/mo",
+  "discount.proFirstMonths": "{first} for your first {n} monthly payments, then {then}/mo",
   "discount.proFirstYear": "{first} for your first year, then {then}/yr",
-  "discount.afterTrial": "The discount applies to your first payment, after your trial."
+  "discount.afterTrial": "The discount applies to your first payment, after your trial.",
+  "discount.afterTrialMonths": "The discount applies after your trial: to your first year if you pay yearly, or to your first {n} monthly payments."
 }

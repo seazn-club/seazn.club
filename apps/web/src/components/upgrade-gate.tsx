@@ -13,6 +13,7 @@ import {
   usePassRung,
   usePassSellableRungs,
   useProSalePercent,
+  useProSaleMonths,
   usePassDiscountPercent,
 } from "@/components/competition-pass-provider";
 import { PASS_ABOVE_PRO_KEYS } from "@/lib/pass-comparison";
@@ -21,7 +22,8 @@ import { lowestPassRung, lowestPricedRung, passActiveLabel } from "@/lib/pass-la
 import { passLineText, passWindowSpan } from "@/lib/event-pass-dates";
 import { PASS_FEATURES } from "@/lib/pass-features";
 import { onSale } from "@/lib/on-sale";
-import { proPriceLabel } from "@/lib/discount-pro-copy";
+import { proAfterTrialLine, proPriceLabel } from "@/lib/discount-pro-copy";
+import { DISCOUNT_MONTHS_DEFAULT } from "@/lib/discount-products";
 import { inlineSalePrice } from "@/lib/discount-inline-price";
 import { planAlreadyHeld, type ViewerPlan } from "@/lib/viewer-plan";
 import { routes } from "@/lib/routes";
@@ -254,8 +256,11 @@ export function UpgradeGate({
   const passAbovePro = usePassAbovePro();
   // The Pro line every card below quotes: today's "<price>/mo", or the first-month sentence while the Pro sale is on for this group.
   const proSale = useProSalePercent();
-  const proLabel = proPriceLabel({ dict, currency, percent: proSale });
-  const saleNote = proSale !== null ? t(dict, "discount.afterTrial") : undefined;
+  // The sale's length in months, which every sentence below names. A provider that carries a percent without it (a mount that predates the
+  // field) reads as the one-month sale a legacy setting has, so the sentence is today's.
+  const proMonths = useProSaleMonths() ?? DISCOUNT_MONTHS_DEFAULT;
+  const proLabel = proPriceLabel({ dict, currency, percent: proSale, months: proMonths });
+  const saleNote = proSale !== null ? proAfterTrialLine({ dict, months: proMonths }) : undefined;
   // The Event Pass sale, for the pass's "from" price below: the checkout charges the sale, so the line quotes it (null: today's list price).
   const passSale = usePassDiscountPercent();
   const passOwned = gate === "held";

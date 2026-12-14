@@ -53,7 +53,7 @@ import { loadPricingMatrix } from "@/lib/pricing-matrix-server";
 import { log } from "@/server/logger";
 import { sql } from "@/lib/db";
 import { activeDiscounts } from "@/lib/discount-read";
-import { proSalePercent } from "@/lib/discount-eligibility";
+import { proSaleTerms } from "@/lib/discount-eligibility";
 import { passSalePercent } from "@/lib/pass-sale";
 
 /**
@@ -75,7 +75,7 @@ export default async function CompetitionLayout({
   params: Promise<{ orgSlug: string; compSlug: string }>;
 }) {
   const { orgSlug, compSlug } = await params;
-  const { passKey, paidPlan, sellableRungs, currency, lockReason, passLine, viewerPlan, passAbovePro, proSalePercent: salePercent, discountPercent } = await passState(orgSlug, compSlug);
+  const { passKey, paidPlan, sellableRungs, currency, lockReason, passLine, viewerPlan, passAbovePro, proSalePercent: salePercent, proSaleMonths: saleMonths, discountPercent } = await passState(orgSlug, compSlug);
   return (
     <CompetitionPassProvider
       passKey={passKey}
@@ -87,6 +87,7 @@ export default async function CompetitionLayout({
       viewerPlan={viewerPlan}
       passAbovePro={passAbovePro}
       proSalePercent={salePercent}
+      proSaleMonths={saleMonths}
       discountPercent={discountPercent}
     >
       {children}
@@ -159,6 +160,7 @@ async function passState(
     viewerPlan: ViewerPlan;
     passAbovePro: boolean;
     proSalePercent: number | null;
+    proSaleMonths: number | null;
     discountPercent: number | null;
   }
 > {
@@ -174,6 +176,7 @@ async function passState(
     viewerPlan: "unknown" as ViewerPlan,
     passAbovePro: false,
     proSalePercent: null,
+    proSaleMonths: null,
     discountPercent: null,
   };
   const org = await orgBySlug(orgSlug);
@@ -227,6 +230,8 @@ async function passState(
       log.warn({ err, orgId: org.id, competitionId: comp.id }, "the plan table for the held pass could not be read; the gate sends the reader to us");
     }
   }
+  // The Pro sale's percent and length, read together so one cannot arrive without the other.
+  const proSale = paid || !member ? null : await proSaleFor(org.id);
   return {
     ...scope,
     paidPlan: covered,
@@ -234,7 +239,8 @@ async function passState(
     currency,
     viewerPlan: viewerPlanFrom(planKey),
     passAbovePro,
-    proSalePercent: paid || !member ? null : await proSaleFor(org.id),
+    proSalePercent: proSale?.percent ?? null,
+    proSaleMonths: proSale?.months ?? null,
     // The Event Pass sale (Task 3c), read only where a pass is for sale here: the pass checkout applies it to every buyer, so there is no
     // group rule to judge, and a competition that holds a pass, is past the line, or has nothing left to sell reads nothing and quotes none.
     discountPercent: sellableRungs.length > 0 ? await passSalePercent() : null,
@@ -242,13 +248,13 @@ async function passState(
 }
 
 /**
- * The Pro sale for this organisation's billing group (discount switch, Task 4), for the paywalls' "Go Pro" line: the percent while the `pro`
- * switch is on AND the group has never had Pro, else null. Asked only of a member on an unpaid plan (the one reader a Go Pro button is
+ * The Pro sale for this organisation's billing group (discount switch, Task 4), for the paywalls' "Go Pro" line: the percent and the sale's
+ * length in months while the `pro` switch is on AND the group has never had Pro, else null. Asked only of a member on an unpaid plan (the one reader a Go Pro button is
  * drawn for), and the group row is read only while the switch is on, so a sale that is off costs one cached read. The predicate is the
  * checkout's own (`lib/discount-eligibility.ts`) over the same two columns, so the line quotes what the checkout will carry. A read that
  * fails is "no sale": the gate prints the list price rather than the page failing.
  */
-async function proSaleFor(orgId: string): Promise<number | null> {
+async function proSaleFor(orgId: string): Promise<{ percent: number; months: number } | null> {
   try {
     const pro = (await activeDiscounts()).pro;
     if (!pro) return null;
@@ -256,7 +262,7 @@ async function proSaleFor(orgId: string): Promise<number | null> {
       select s.trial_used_at, s.stripe_subscription_id
       from organizations o join subscriptions s on s.id = o.subscription_id
       where o.id = ${orgId}`;
-    return proSalePercent(pro, group);
+    return proSaleTerms(pro, group);
   } catch (err) {
     log.warn({ err, orgId }, "the Pro sale could not be read; the paywall quotes the list price");
     return null;

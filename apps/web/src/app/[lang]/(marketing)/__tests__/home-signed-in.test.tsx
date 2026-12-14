@@ -24,7 +24,7 @@ const { getCurrentUser, redirect } = vi.hoisted(() => ({
 const sale = vi.hoisted(() => ({
   discounts: { stream_credit_packs: null, pro: null, event_pass: null } as Record<
     "stream_credit_packs" | "pro" | "event_pass",
-    { percent: number; couponId: string } | null
+    { percent: number; couponId: string; months?: number } | null
   >,
   fail: false,
 }));
@@ -169,7 +169,7 @@ describe("marketing home — the Event Pass stub under the discount switch", () 
     getCurrentUser.mockResolvedValue(null);
     sale.discounts = {
       stream_credit_packs: { percent: 50, couponId: "coupon_packs" },
-      pro: { percent: 50, couponId: "coupon_pro" },
+      pro: { percent: 50, couponId: "coupon_pro", months: 1 },
       event_pass: null,
     };
     const html = await render();
@@ -212,8 +212,8 @@ describe("marketing home — the Pro stub under the discount switch", () => {
     if (!m) throw new Error(`no ${attr} in ${block}`);
     return plain(m[1]!);
   };
-  const proOn = (percent = 50) => {
-    sale.discounts = { stream_credit_packs: null, pro: { percent, couponId: "coupon_pro" }, event_pass: null };
+  const proOn = (percent = 50, months = 1) => {
+    sale.discounts = { stream_credit_packs: null, pro: { percent, couponId: "coupon_pro", months }, event_pass: null };
   };
   const UI: Record<string, Record<string, string>> = { en: enUi, es: esUi, fr: frUi, nl: nlUi } as Record<string, Record<string, string>>;
   const [WAS, NOW] = PRO_WAS_NOW_AT_50.usd.monthly;
@@ -242,6 +242,17 @@ describe("marketing home — the Pro stub under the discount switch", () => {
     expect(part(block!, "data-pro-sale-line")).toBe(SENTENCE);
     expect(part(block!, "data-pro-sale-trial")).toBe(enUi["discount.afterTrial"]);
     expect(html.match(/data-pro-sale="true"/g), "one block, on the Pro stub only").toHaveLength(1);
+  });
+
+  it("a three-month sale: the Pro stub's sentence names the count and its trial line names the yearly and the monthly case", async () => {
+    getCurrentUser.mockResolvedValue(null);
+    proOn(50, 3);
+    const block = saleBlock(await render());
+    expect(block, "the sale block under the Pro price").not.toBeNull();
+    expect(part(block!, "data-pro-sale-line")).toBe("$7.49 for your first 3 monthly payments, then $14.99/mo");
+    expect(part(block!, "data-pro-sale-trial")).toBe(
+      "The discount applies after your trial: to your first year if you pay yearly, or to your first 3 monthly payments.",
+    );
   });
 
   it("OFF: the Pro stub is today's '$14.99/mo' with no chip, no strike and no sale block anywhere on the page", async () => {
@@ -277,7 +288,7 @@ describe("marketing home — the Pro stub under the discount switch", () => {
     expect(priceLines(passOnly)[1]).toContain("discount-chip");
     sale.discounts = {
       stream_credit_packs: null,
-      pro: { percent: 50, couponId: "coupon_pro" },
+      pro: { percent: 50, couponId: "coupon_pro", months: 1 },
       event_pass: { percent: 50, couponId: "coupon_test" },
     };
     const both = await render();

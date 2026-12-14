@@ -9863,6 +9863,8 @@
   "discount.was": "Was {price}",
   "discount.newSubscribers": "voor nieuwe abonnees",
   "discount.proFirstMonth": "{first} voor je eerste maand, daarna {then}/mnd",
+  "discount.proFirstMonths": "{first} voor je eerste {n} maandelijkse betalingen, daarna {then}/mnd",
   "discount.proFirstYear": "{first} voor je eerste jaar, daarna {then}/jaar",
-  "discount.afterTrial": "De korting geldt voor je eerste betaling, na je proefperiode."
+  "discount.afterTrial": "De korting geldt voor je eerste betaling, na je proefperiode.",
+  "discount.afterTrialMonths": "De korting geldt na je proefperiode: voor je eerste jaar als je jaarlijks betaalt, of voor je eerste {n} maandelijkse betalingen."
 }

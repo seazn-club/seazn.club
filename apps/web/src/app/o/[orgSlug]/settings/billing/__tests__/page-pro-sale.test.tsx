@@ -31,7 +31,7 @@ const h = vi.hoisted(() => ({
   },
   discounts: { stream_credit_packs: null, pro: null, event_pass: null } as Record<
     "stream_credit_packs" | "pro" | "event_pass",
-    { percent: number; couponId: string } | null
+    { percent: number; couponId: string; months?: number } | null
   >,
   discountsFail: false,
   /** Every Pro checkout button the page rendered: what it says is the claim. */
@@ -148,8 +148,8 @@ const render = async (): Promise<string> => {
     .replace(/&amp;/g, "&")
     .replace(/&#x27;|&#39;/g, "'");
 };
-const proOn = (percent = 50) => {
-  h.discounts = { stream_credit_packs: null, pro: { percent, couponId: "co_pro" }, event_pass: null };
+const proOn = (percent = 50, months = 1) => {
+  h.discounts = { stream_credit_packs: null, pro: { percent, couponId: "co_pro", months }, event_pass: null };
 };
 const proOff = () => {
   h.discounts = { stream_credit_packs: null, pro: null, event_pass: null };
@@ -321,6 +321,35 @@ describe("the billing page's Pro offer: a group that has never had Pro, sale ON"
     const failed = await render();
     expect(failed).toBe(before);
     expect(buttonLabel("monthly")).toBe("or $14.99 monthly");
+  });
+
+  // The sale's length (Task 3): staff set months, so the monthly tile and button say "your first 3 monthly payments", the yearly button still
+  // says "your first year", and the trial line names both. The words come from the dictionary's templates over the figures the table above pins.
+  it("a three-month sale: the tile and the monthly button name the count, the yearly button keeps its first year, the trial line names both", async () => {
+    proOn(50, 3);
+    const html = await render();
+    expect(textOf(proTile(html), "data-pro-sale-line")).toBe("$7.49 for your first 3 monthly payments, then $14.99/mo");
+    expect(buttonLabel("monthly")).toBe("$7.49 for your first 3 monthly payments, then $14.99/mo");
+    expect(buttonLabel("annual")).toBe("Start free trial — $64.49 for your first year, then $128.99/yr");
+    expect(textOf(html, 'data-testid="pro-sale-trial"')).toBe(
+      "The discount applies after your trial: to your first year if you pay yearly, or to your first 3 monthly payments.",
+    );
+  });
+
+  it("a three-month sale reads in every language from that language's dictionary (the count is in each sentence)", async () => {
+    let checked = 0;
+    for (const lang of ["en", "es", "fr", "nl"]) {
+      h.locale = lang;
+      proOn(50, 3);
+      const html = await render();
+      const d = UI[lang]!;
+      const month = d["discount.proFirstMonths"]!.replace("{first}", "$7.49").replace("{n}", "3").replace("{then}", "$14.99");
+      expect(buttonLabel("monthly"), `${lang} monthly`).toBe(month);
+      expect(textOf(html, 'data-testid="pro-sale-trial"'), `${lang} after trial`).toBe(d["discount.afterTrialMonths"]!.replace("{n}", "3"));
+      expect(html, `${lang}: no raw key`).not.toMatch(/discount\.[a-zA-Z]+/);
+      checked++;
+    }
+    expect(checked).toBe(4);
   });
 
   it("another product's switch (the pass, the packs) does not put Pro on sale", async () => {

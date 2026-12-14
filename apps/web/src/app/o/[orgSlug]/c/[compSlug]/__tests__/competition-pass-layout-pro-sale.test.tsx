@@ -43,7 +43,7 @@ vi.mock("@/lib/discount-read", async (importOriginal) => {
 import { sql } from "@/lib/db";
 import { setDiscount } from "@/lib/discount-settings";
 import { invalidateSlugCache } from "@/server/slug-resolve";
-import { CompetitionPassProvider, useProSalePercent } from "@/components/competition-pass-provider";
+import { CompetitionPassProvider, useProSaleMonths, useProSalePercent } from "@/components/competition-pass-provider";
 import { UpgradeGate } from "@/components/upgrade-gate";
 import { PRO_FIRST_PAYMENT_AT_50 } from "@/lib/__tests__/_pro-sale-literals";
 import CompetitionLayout from "../layout";
@@ -57,6 +57,9 @@ const orgs: { orgId: string; subscriptionId: string }[] = [];
 
 function Probe() {
   return <span id="p">{`sale:${useProSalePercent()}`}</span>;
+}
+function MonthsProbe() {
+  return <span id="m">{`months:${useProSaleMonths()}`}</span>;
 }
 
 /** An org with a real group row: `trial` and `sub` are the two columns the rule reads; `plan` the group's plan. */
@@ -90,7 +93,8 @@ const gateLine = async (rig: { orgSlug: string; compSlug: string }) => {
     .replace(/&amp;/g, "&");
   return /Go Pro — ([^<]*)</.exec(html)?.[1] ?? null;
 };
-const turn = (on: boolean, percent = 50) => setDiscount({ product: "pro", on, percent, actorId: userId });
+const turn = (on: boolean, percent = 50, months?: number) =>
+  setDiscount({ product: "pro", on, percent, ...(months === undefined ? {} : { months }), actorId: userId });
 
 beforeAll(async () => {
   if (!HAS_DB) return;
@@ -141,6 +145,18 @@ describe.skipIf(!HAS_DB)("the competition layout's Pro sale", () => {
     await turn(true, 50);
     const rig = await seed();
     expect(await probe(rig)).toBe("sale:50");
+    expect(await gateLine(rig)).toBe(SALE_LINE);
+  });
+
+  // The sale's length rides the same read as its percent (Task 3): a three-month sale reaches the provider and the gate says so.
+  it("ON for three months: the months arrive beside the percent and the gate prints the plural sentence; one month is the singular again", async () => {
+    await turn(true, 50, 3);
+    const rig = await seed();
+    expect(await probe(rig)).toBe("sale:50");
+    expect(/months:[^<]*/.exec(renderToStaticMarkup(await layoutOf(rig, <MonthsProbe />)))![0]).toBe("months:3");
+    expect(await gateLine(rig)).toBe("$7.49 for your first 3 monthly payments, then $14.99/mo");
+    await turn(true, 50, 1);
+    expect(/months:[^<]*/.exec(renderToStaticMarkup(await layoutOf(rig, <MonthsProbe />)))![0]).toBe("months:1");
     expect(await gateLine(rig)).toBe(SALE_LINE);
   });
 

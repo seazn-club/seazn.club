@@ -26,7 +26,7 @@ const h = vi.hoisted(() => ({
   candidates: [{ id: "c-1", name: "Summer League", slug: "summer-league" }] as { id: string; name: string; slug: string }[],
   discounts: { stream_credit_packs: null, pro: null, event_pass: null } as Record<
     "stream_credit_packs" | "pro" | "event_pass",
-    { percent: number; couponId: string } | null
+    { percent: number; couponId: string; months?: number } | null
   >,
   discountsFail: false,
   /** How many times the page asked for the sale setting: the offer's own read is the only one it makes while the Pro tile is not drawn. */
@@ -218,7 +218,7 @@ describe("the billing page's Event Pass offer under the Event Pass sale", () => 
   });
 
   it("the sale is the Event Pass's own: a sale on Pro or on the Seazn packs leaves the offer at the list price", async () => {
-    h.discounts = { stream_credit_packs: { percent: 30, couponId: "co_p" }, pro: { percent: 30, couponId: "co_x" }, event_pass: null };
+    h.discounts = { stream_credit_packs: { percent: 30, couponId: "co_p" }, pro: { percent: 30, couponId: "co_x", months: 1 }, event_pass: null };
     const offer = offerOf(await render())!;
     expect(linkOf(offer)).toBe(t(UI.en!, "billing.passOffer.cta", { price: "$29.99" }));
     expect(offer).not.toContain("% off");

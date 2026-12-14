@@ -6,7 +6,8 @@ import "server-only";
 // and the zero-import product list: nothing that could form a cycle with billing. A verbatim move; the writer re-exports
 // every name it used to define, so no importer changed.
 //
-// One `platform_settings` row per product, `discount.<product>`, each `{ percent, on, couponId, changedAt, changedBy }`. Same shape
+// One `platform_settings` row per product, `discount.<product>`, each `{ percent, on, couponId, changedAt, changedBy }` (and, on Pro's only,
+// `months`, the sale's length: a legacy row without it reads as one month). Same shape
 // as lib/platform-settings.ts's fee: a bespoke cache-aside read (short TTL, schema-namespaced key, invalidated on every write)
 // and a strict decode of the jsonb value. That file is deliberately left alone; the fee path stays byte-identical.
 import { sql } from "@/lib/db";

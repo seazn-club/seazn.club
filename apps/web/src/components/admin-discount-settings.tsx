@@ -79,6 +79,9 @@ function describeChange(detail: unknown): string {
 /** How long a Pro sale lasts, in staff words: one month is the first payment, a longer sale is named by its months. */
 const monthsPhrase = (months: number): string => (months === 1 ? "their first payment" : `for the first ${months} months`);
 
+/** What a longer sale means for a buyer who pays yearly: the coupon covers the first twelve months, so the one yearly invoice is discounted whole. */
+const ANNUAL_NOTE = "annual buyers get their whole first year at the sale price";
+
 /**
  * What a sale does, in the confirm's words. Pro is NOT "every checkout": its coupon is applied for the first `months` months only,
  * and only for a billing group that has never had Pro (owner decision, 2026-12-13; months: owner 12-14); the packs and the pass
@@ -86,7 +89,9 @@ const monthsPhrase = (months: number): string => (months === 1 ? "their first pa
  */
 function saleSentence(product: DiscountProduct, percent: number, months: number): string {
   return product === "pro"
-    ? `New Pro subscribers (groups that never had Pro) get ${percent}% off ${monthsPhrase(months)}, until you switch it off.`
+    ? `New Pro subscribers (groups that never had Pro) get ${percent}% off ${monthsPhrase(months)}${
+        months === 1 ? "" : ` (${ANNUAL_NOTE})`
+      }, until you switch it off.`
     : `Every new checkout for ${DISCOUNT_PRODUCT_LABEL[product]} gets ${percent}% off until you switch it off.`;
 }
 
@@ -94,7 +99,7 @@ function saleSentence(product: DiscountProduct, percent: number, months: number)
 function onLabel(product: DiscountProduct, percent: number | null, months: number | null): string {
   if (product !== "pro") return `On: ${percent}% off`;
   const m = months ?? DISCOUNT_MONTHS_DEFAULT;
-  return m === 1 ? `On: ${percent}% off the first payment` : `On: ${percent}% off for the first ${m} months`;
+  return m === 1 ? `On: ${percent}% off the first payment` : `On: ${percent}% off for the first ${m} months (annual: the whole first year)`;
 }
 
 /**
@@ -187,9 +192,16 @@ export function AdminDiscountSettings({ initial, canWrite }: { initial: Discount
     if (product === "pro" && !isDiscountMonths(months)) return Promise.resolve();
     const label = DISCOUNT_PRODUCT_LABEL[product];
     const changing = cards[product].on;
+    // Only the months changed on a Pro sale that is already on: the percent is the one it has, so the title names the months instead.
+    const onlyMonthsChanged =
+      product === "pro" && changing && cards.pro.percent === percent && (cards.pro.months ?? DISCOUNT_MONTHS_DEFAULT) !== months;
     return run(product, { on: true, percent, ...(months === undefined ? {} : { months }) }, () =>
       confirm({
-        title: changing ? `Change the ${label} sale to ${percent}%?` : `Put ${label} on sale at ${percent}%?`,
+        title: onlyMonthsChanged
+          ? `Change the ${label} sale to ${months} ${months === 1 ? "month" : "months"}?`
+          : changing
+            ? `Change the ${label} sale to ${percent}%?`
+            : `Put ${label} on sale at ${percent}%?`,
         body: saleSentence(product, percent, months ?? DISCOUNT_MONTHS_DEFAULT),
         confirmLabel: changing ? "Apply" : "Switch on",
       }),

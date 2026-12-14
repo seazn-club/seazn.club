@@ -13,7 +13,7 @@ const h = vi.hoisted(() => ({
   /** What `activeDiscounts()` answers; every switch off unless a test turns one on (the `beforeEach` puts it back). */
   discounts: { stream_credit_packs: null, pro: null, event_pass: null } as Record<
     "stream_credit_packs" | "pro" | "event_pass",
-    { percent: number; couponId: string } | null
+    { percent: number; couponId: string; months?: number } | null
   >,
   registry: {} as Record<string, boolean>,
   rows: [] as { plan_key: string; feature_key: string; bool_value: boolean | null; int_value: number | null }[],
@@ -156,7 +156,7 @@ describe("/pricing's add-ons strip: Seazn credits, Online chess tournament, Extr
     expect(sale, "PREMISE: the sale price is not the list price").not.toBe(lowestList);
     expect(STRIP.exec(text(await render()))![1]).toBe(formatMinor(sale, "usd"));
     // The other two products' switches leave the pack line at its list price.
-    h.discounts = { stream_credit_packs: null, pro: { percent: 50, couponId: "coupon_pro" }, event_pass: { percent: 50, couponId: "coupon_pass" } };
+    h.discounts = { stream_credit_packs: null, pro: { percent: 50, couponId: "coupon_pro", months: 1 }, event_pass: { percent: 50, couponId: "coupon_pass" } };
     expect(STRIP.exec(text(await render()))![1]).toBe(formatMinor(lowestList, "usd"));
   });
 

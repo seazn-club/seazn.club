@@ -29,7 +29,7 @@ const h = vi.hoisted(() => ({
   // The discount switch (spec 2026-12-13): what `activeDiscounts()` answers. Every switch off unless a test turns one on (and puts it back).
   discounts: { stream_credit_packs: null, pro: null, event_pass: null } as Record<
     "stream_credit_packs" | "pro" | "event_pass",
-    { percent: number; couponId: string } | null
+    { percent: number; couponId: string; months?: number } | null
   >,
   /** When set, `activeDiscounts()` rejects, as a database that is down would. */
   discountsFail: false,
@@ -1871,7 +1871,7 @@ describe("/pricing's Event Pass ticket under the discount switch (option A)", ()
   it("another product's switch does not put the pass on sale (Pro and the Seazn packs on, the pass off)", async () => {
     h.discounts = {
       stream_credit_packs: { percent: 50, couponId: "coupon_packs" },
-      pro: { percent: 50, couponId: "coupon_pro" },
+      pro: { percent: 50, couponId: "coupon_pro", months: 1 },
       event_pass: null,
     };
     const { markup } = await render();
@@ -1891,7 +1891,7 @@ describe("/pricing's Event Pass ticket under the discount switch (option A)", ()
     expect(off.length, "the Pro card was found, and is not empty").toBeGreaterThan(200);
     expect(passSale).toBe(off);
     expect(packSale).toBe(off);
-    h.discounts = { stream_credit_packs: null, pro: { percent: 50, couponId: "coupon_pro" }, event_pass: null };
+    h.discounts = { stream_credit_packs: null, pro: { percent: 50, couponId: "coupon_pro", months: 1 }, event_pass: null };
     expect(elementOf((await render()).markup, PRO_CARD), "and Pro's switch does move it").not.toBe(off);
   });
 
@@ -1935,8 +1935,8 @@ describe("/pricing's Event Pass ticket under the discount switch (option A)", ()
 describe("/pricing's Pro card under the Pro discount switch (option A)", () => {
   const UI: Record<string, Record<string, string>> = { en: enUi, es: esUi, fr: frUi, nl: nlUi } as Record<string, Record<string, string>>;
   const PRO_CARD = 'class="card relative flex flex-col border-purple-400 bg-purple-50 p-8"';
-  const proOn = (percent: number) => {
-    h.discounts = { stream_credit_packs: null, pro: { percent, couponId: "coupon_pro" }, event_pass: null };
+  const proOn = (percent: number, months = 1) => {
+    h.discounts = { stream_credit_packs: null, pro: { percent, couponId: "coupon_pro", months }, event_pass: null };
   };
   const textOfFirst = (markup: string, attr: string): string => {
     const m = new RegExp(`<(\\w+)[^>]*${attr}[^>]*>([\\s\\S]*?)</\\1>`).exec(markup);
@@ -1985,6 +1985,17 @@ describe("/pricing's Pro card under the Pro discount switch (option A)", () => {
     expect(textOfFirst(monthly, 'data-testid="price-now"')).toBe("$7.49");
     expect(textOfFirst(monthly, 'data-testid="discount-chip"')).toBe("50% off");
     expect(monthly, "the per-month qualifier stays beside the sale price").toContain(enMarketing["pricing.pro.per"]);
+  });
+
+  it("a three-month sale: the monthly line names the count, the yearly line stays the first year, and the trial line names both cases", async () => {
+    proOn(50, 3);
+    const { markup } = await render();
+    const sale = lastCard().sale!;
+    expect(sale.monthlyLine).toBe("$7.49 for your first 3 monthly payments, then $14.99/mo");
+    expect(sale.annualLine).toBe("$64.49 for your first year, then $128.99/yr");
+    expect(textOfFirst(elementOf(markup, PRO_CARD), "data-pro-sale-trial")).toBe(
+      "The discount applies after your trial: to your first year if you pay yearly, or to your first 3 monthly payments.",
+    );
   });
 
   it("every currency x both intervals: the sentence and the was/now figures are the ones Stripe's rule gives (8 sentences, 16 figures)", async () => {
