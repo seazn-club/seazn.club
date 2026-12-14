@@ -16,6 +16,7 @@ import { AFFILIATE_PORTAL_URL, AFFILIATE_TERMS } from "@/lib/affiliate-terms";
 import { AUDIENCES, KIT_CLIPS, KIT_LOGOS, KIT_SCREENS, KIT_SHARE, buildAudiences, clipFiles, kitPrices, screenImage } from "@/lib/affiliate-kit";
 import { commissionMinor } from "@/lib/affiliate-kit-math";
 import { contactHref } from "@/lib/contact";
+import { activeDiscounts } from "@/lib/discount-read";
 import { PASS_SPAN, passSpanFor } from "@/lib/event-pass-dates";
 import { formatMinor } from "@/lib/currency";
 import { preferredCurrency } from "@/lib/currency-server";
@@ -30,7 +31,8 @@ import { revshareEnabled } from "@/lib/revshare-shared";
 // /affiliates and 404s with it (NEXT_PUBLIC_REVSHARE_ENABLED=1), so stg and local never advertise a programme that is not live. Kept
 // out of search results: it is a resource for affiliates, not a landing page.
 //
-// MONEY IS NEVER TYPED. Prices come from the pricing seed through lib/currency (the readers /pricing uses), in the viewer's currency;
+// MONEY IS NEVER TYPED. Prices come from the pricing seed through lib/currency (the readers /pricing uses), in the viewer's currency, and show
+// the sale price while a sale is on (`shownPrice`, the function every buyer screen draws a sale from), with a line that says so;
 // the share, the length and the payout terms from AFFILIATE_TERMS; the Event Pass is shown only while the on-sale registry sells it.
 // The page reads the currency cookie, so it renders per request.
 export const dynamic = "force-dynamic";
@@ -59,7 +61,10 @@ export default async function AffiliateKitPage({ params }: { params: Promise<{ l
 
   // ---- the money: the pricing seed, in the viewer's currency ------------------------------------------------------------------------
   const currency = await preferredCurrency(null);
-  const prices = kitPrices(currency, onSale("event_pass"));
+  // What a club would pay: the sale price while a sale is on (`shownPrice`, inside `kitPrices`), the list price otherwise. Read once, and a read
+  // that fails is "no sale", as on /pricing: the kit renders from the list prices rather than not at all.
+  const discounts = await activeDiscounts().catch(() => null);
+  const prices = kitPrices(currency, onSale("event_pass"), { pass: discounts?.event_pass?.percent ?? null, pro: discounts?.pro?.percent ?? null });
   const money = (minor: number) => formatMinor(minor, currency);
   const { percent, years } = AFFILIATE_TERMS;
   const proMonthly = money(prices.proMonthlyMinor);
@@ -260,6 +265,9 @@ export default async function AffiliateKitPage({ params }: { params: Promise<{ l
                     percent={percent}
                   />
                 </ul>
+                <p className="ak-note" data-testid="kit-sale-note">
+                  {t(d, "affiliateKit.prices.saleNote")}
+                </p>
                 <p className="ak-note">
                   {t(d, "affiliateKit.offer.note")} <a href={`/${lang}/pricing`}>{t(d, "affiliateKit.offer.note.link")}</a>
                 </p>

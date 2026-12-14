@@ -7,6 +7,7 @@
 // `{pro}` / `{pass}` placeholders, so a string never carries a figure of its own.
 import { AUDIENCES, type Audience } from "@/lib/affiliate-kit-audience";
 import { PASS_KEYS, passPrice, proPrice, type Currency } from "@/lib/currency";
+import { shownPrice } from "@/lib/discount-price";
 import type { Dict } from "@/lib/i18n-constants";
 import { t } from "@/lib/i18n-runtime";
 import { lowestPricedRung } from "@/lib/pass-ladder";
@@ -91,27 +92,39 @@ export function clipFiles(id: ClipId): { video: string; poster: string } {
 
 // ---- prices -------------------------------------------------------------------------------------------------------------------------
 
+/** The sale percents on the two products the kit quotes (`activeDiscounts()`), `null` for "not on sale". */
+export interface KitSale {
+  /** The Event Pass sale. Read only while the pass is on sale (`passOnSale`): a pass that is not sold is not quoted at any price. */
+  pass: number | null;
+  pro: number | null;
+}
+
+/** No sale: the list prices, which is also what a failed read of the sale switches draws (like /pricing). */
+export const NO_KIT_SALE: KitSale = { pass: null, pro: null };
+
 export interface KitPrices {
   currency: Currency;
+  /** What a club would pay: the list price, or the sale price while the Pro sale is on (`shownPrice`). */
   proMonthlyMinor: number;
   proAnnualMinor: number;
-  /** The Event Pass price, or null while the pass is off sale: the kit then names no pass at all, as /pricing does. */
+  /** The Event Pass price a club would pay (sale price during a sale), or null while the pass is off sale: the kit then names no pass at all, as /pricing does. */
   passMinor: number | null;
 }
 
 /**
- * The prices the kit quotes, in the viewer's currency, from the pricing source. The pass is the cheapest rung on offer (the same rung
- * /pricing quotes), and absent while the on-sale registry has it switched off.
+ * The prices the kit quotes, in the viewer's currency, from the pricing source: what a club would pay, so during a sale the sale price
+ * (`shownPrice`, the one function every buyer screen draws its sale price from), and the list price otherwise. The pass is the cheapest
+ * rung on offer (the same rung /pricing quotes), and absent while the on-sale registry has it switched off.
+ *
+ * The earnings example and the commission figures are worked out from these same numbers, so they are a share of what is quoted.
  */
-export function kitPrices(currency: Currency, passOnSale: boolean): KitPrices {
-  // price-site: list the kit's posts are pasted onto other sites and outlive any sale window, and its earnings example is a share of the list price; a staff sale is global and temporary, so neither promises it (the buyer's own screens draw the sale)
-  const rung = lowestPricedRung(PASS_KEYS.map((key) => ({ key, amountMinor: passPrice(currency, key) })));
+export function kitPrices(currency: Currency, passOnSale: boolean, sale: KitSale = NO_KIT_SALE): KitPrices {
+  // The sale is applied to each rung before the cheapest is picked: a half-up discount never reorders two prices, so it is the rung /pricing quotes.
+  const rung = lowestPricedRung(PASS_KEYS.map((key) => ({ key, amountMinor: shownPrice(passPrice(currency, key), sale.pass).payMinor })));
   return {
     currency,
-    // price-site: list a post an affiliate copies quotes the list price on purpose, like the earnings example (see kitPrices)
-    proMonthlyMinor: proPrice("monthly", currency),
-    // price-site: list a post an affiliate copies quotes the list price on purpose, like the earnings example (see kitPrices)
-    proAnnualMinor: proPrice("annual", currency),
+    proMonthlyMinor: shownPrice(proPrice("monthly", currency), sale.pro).payMinor,
+    proAnnualMinor: shownPrice(proPrice("annual", currency), sale.pro).payMinor,
     passMinor: passOnSale ? rung.amountMinor : null,
   };
 }

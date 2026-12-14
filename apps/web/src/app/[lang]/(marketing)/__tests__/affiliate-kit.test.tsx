@@ -23,12 +23,25 @@ vi.mock("next/navigation", async (importOriginal) => {
 // The viewer's currency: the cookie is not there in a unit test, so the page's reader is replaced by one the test sets.
 const currencyBox = vi.hoisted(() => ({ value: "usd" as "usd" | "eur" | "gbp" | "inr" }));
 vi.mock("@/lib/currency-server", () => ({ preferredCurrency: async () => currencyBox.value }));
+// The READ of the sale switches, at the seam the page imports it from (as pricing-page.test.tsx does): the page is driven with each answer
+// the read can give. The real read and its strict decode are proven by lib/__tests__/discount-settings.test.ts.
+const discountsBox = vi.hoisted(() => ({
+  value: { event_pass: null, pro: null } as { event_pass: { percent: number } | null; pro: { percent: number } | null },
+  fail: false,
+}));
+vi.mock("@/lib/discount-read", () => ({
+  activeDiscounts: async () => {
+    if (discountsBox.fail) throw new Error("the database is down");
+    return discountsBox.value;
+  },
+}));
 
 import onSaleJson from "@/config/on-sale.json";
 import stripePlans from "@/config/stripe-plans.json";
 import { AFFILIATE_PORTAL_URL, AFFILIATE_TERMS } from "@/lib/affiliate-terms";
 import { KIT_SCREENS, screenImage } from "@/lib/affiliate-kit";
 import { CALC_DEFAULT_CLUBS } from "@/lib/affiliate-kit-math";
+import { shownPrice } from "@/lib/discount-price";
 import { formatMinor, type Currency } from "@/lib/currency";
 import { PASS_WINDOW_DAYS } from "@/lib/event-pass-window";
 import { getDictionary, t } from "@/lib/i18n";
@@ -40,6 +53,8 @@ const ENABLED = "NEXT_PUBLIC_REVSHARE_ENABLED";
 beforeEach(() => {
   vi.stubEnv(ENABLED, "1");
   currencyBox.value = "usd";
+  discountsBox.value = { event_pass: null, pro: null };
+  discountsBox.fail = false;
 });
 afterEach(() => {
   vi.unstubAllEnvs();
@@ -180,6 +195,98 @@ describe("renders for real in every locale", () => {
       const contact = page.match(/<a\b[^>]*data-testid="kit-contact"[^>]*>/)?.[0] ?? "";
       expect(contact, lang).toMatch(/href="[^"]*\/contact\?topic=other"/);
     }
+  });
+});
+
+describe("during a sale the kit shows the price a club would pay (shownPrice), and says so", () => {
+  const CURRENCIES = ["usd", "eur", "gbp", "inr"] as const;
+  // 5 and 90 are the ends of the stored range; 50 lands a half on the odd seed amounts (half up is the rule), 33 does not divide anything evenly.
+  const PERCENTS = [5, 33, 50, 90] as const;
+
+  it("every Pro and pass figure, and the commission worked from it, is shownPrice of the seed's list price, in every currency at every percent (checked counts figures)", async () => {
+    let checked = 0;
+    for (const currency of CURRENCIES) {
+      currencyBox.value = currency;
+      const monthly = seedAmount(proSeed().monthly, currency);
+      const annual = seedAmount(proSeed().annual, currency);
+      const pass = seedAmount(passSeed(), currency);
+      for (const percent of PERCENTS) {
+        discountsBox.value = { event_pass: { percent }, pro: { percent } };
+        const page = await html("en");
+        const m = shownPrice(monthly, percent).payMinor;
+        const a = shownPrice(annual, percent).payMinor;
+        const p = shownPrice(pass, percent).payMinor;
+        // The differential: a sale price that equalled the list price would pass every line below on its own.
+        expect(m, `${currency} ${percent}%: PREMISE: the sale lowers the monthly price`).toBeLessThan(monthly);
+        expect(p, `${currency} ${percent}%: PREMISE: the sale lowers the pass price`).toBeLessThan(pass);
+        expect(byTestId(page, "kit-ticket-price"), `${currency} ${percent}%`).toBe(money(m, currency));
+        expect(byTestId(page, "kit-ticket-keep"), `${currency} ${percent}%`).toBe(money(share(m), currency));
+        expect(byTestId(page, "kit-rack-monthly-keep"), `${currency} ${percent}%`).toBe(money(share(m), currency));
+        expect(byTestId(page, "kit-rack-yearly-keep"), `${currency} ${percent}%`).toBe(money(share(a), currency));
+        expect(byTestId(page, "kit-rack-pass-keep"), `${currency} ${percent}%`).toBe(money(share(p), currency));
+        expect(visible(page), `${currency} ${percent}%: the sale pass price is printed`).toContain(money(p, currency));
+        checked += 5;
+      }
+    }
+    expect(checked).toBe(CURRENCIES.length * PERCENTS.length * 5);
+  });
+
+  it("the sale on and then off: the price follows it both ways, the pass and Pro independently", async () => {
+    const monthly = seedAmount(proSeed().monthly, "usd");
+    const pass = seedAmount(passSeed(), "usd");
+    discountsBox.value = { event_pass: null, pro: { percent: 50 } };
+    const proOnly = await html("en");
+    expect(byTestId(proOnly, "kit-ticket-price")).toBe(money(shownPrice(monthly, 50).payMinor, "usd"));
+    expect(byTestId(proOnly, "kit-rack-pass-keep"), "Pro's sale leaves the pass at its list price").toBe(money(share(pass), "usd"));
+    discountsBox.value = { event_pass: { percent: 50 }, pro: null };
+    const passOnly = await html("en");
+    expect(byTestId(passOnly, "kit-ticket-price"), "the pass's sale leaves Pro at its list price").toBe(money(monthly, "usd"));
+    expect(byTestId(passOnly, "kit-rack-pass-keep")).toBe(money(share(shownPrice(pass, 50).payMinor), "usd"));
+    discountsBox.value = { event_pass: null, pro: null };
+    const off = await html("en");
+    expect(byTestId(off, "kit-ticket-price")).toBe(money(monthly, "usd"));
+    expect(byTestId(off, "kit-rack-pass-keep")).toBe(money(share(pass), "usd"));
+  });
+
+  it("a read of the sale switches that fails draws the list prices and the page still renders, as /pricing does", async () => {
+    discountsBox.fail = true;
+    const page = await html("en");
+    expect(byTestId(page, "kit-ticket-price")).toBe(money(seedAmount(proSeed().monthly, "usd"), "usd"));
+  });
+
+  it("the Event Pass off sale is not named at any price, sale or not", async () => {
+    setSale(false);
+    discountsBox.value = { event_pass: { percent: 50 }, pro: { percent: 50 } };
+    const page = await html("en");
+    expect(hasTestId(page, "kit-rack-pass")).toBe(false);
+  });
+
+  it("the earnings example is a share of the quoted price: its opening figures follow the sale price (and differ from the list-price ones)", async () => {
+    const list = seedAmount(proSeed().monthly, "usd");
+    const onSalePrice = shownPrice(list, 50).payMinor;
+    const listPer = CALC_DEFAULT_CLUBS * share(list);
+    const salePer = CALC_DEFAULT_CLUBS * share(onSalePrice);
+    expect(salePer, "PREMISE: the sale changes the example, or the lines below cannot tell").toBeLessThan(listPer);
+    discountsBox.value = { event_pass: null, pro: { percent: 50 } };
+    const page = await html("en");
+    expect(byTestId(page, "kit-calc-per")).toBe(money(salePer, "usd"));
+    expect(byTestId(page, "kit-calc-total")).toBe(money(salePer * AFFILIATE_TERMS.years * 12, "usd"));
+  });
+
+  it("the fine-print line is the dictionary's own, in every locale, whether or not a sale is on (checked = locales x 2 states)", async () => {
+    let checked = 0;
+    for (const on of [false, true]) {
+      discountsBox.value = on ? { event_pass: { percent: 50 }, pro: { percent: 50 } } : { event_pass: null, pro: null };
+      for (const lang of LOCALES) {
+        const d = await getDictionary(lang, "marketing");
+        const page = await html(lang);
+        const line = t(d, "affiliateKit.prices.saleNote");
+        expect(line.length, `${lang}: PREMISE: the key has text`).toBeGreaterThan(20);
+        expect(byTestId(page, "kit-sale-note"), `${lang} sale ${on ? "on" : "off"}`).toBe(norm(line));
+        checked++;
+      }
+    }
+    expect(checked).toBe(LOCALES.length * 2);
   });
 });
 

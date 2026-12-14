@@ -333,6 +333,7 @@ export type DictionaryKey =
   | "affiliateKit.posts.title.email"
   | "affiliateKit.posts.title.social"
   | "affiliateKit.prices.h3"
+  | "affiliateKit.prices.saleNote"
   | "affiliateKit.prices.sub"
   | "affiliateKit.rack.free.stub"
   | "affiliateKit.rack.keep"

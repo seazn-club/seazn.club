@@ -3,7 +3,8 @@
 // the readers the kit uses), so a wrong reader cannot agree with its own fixture.
 import { afterEach, describe, expect, it } from "vitest";
 import stripePlans from "@/config/stripe-plans.json";
-import { AUDIENCES, EMAIL_PARAGRAPHS, NO_PASS_VARIANTS, PITCH_POINTS, buildAudiences, isAudience, kitPrices } from "@/lib/affiliate-kit";
+import { AUDIENCES, EMAIL_PARAGRAPHS, NO_PASS_VARIANTS, NO_KIT_SALE, PITCH_POINTS, buildAudiences, isAudience, kitPrices } from "@/lib/affiliate-kit";
+import { shownPrice } from "@/lib/discount-price";
 import { blanksIn } from "@/lib/affiliate-kit-posts";
 import { getDictionary, t } from "@/lib/i18n";
 import { LOCALES } from "@/lib/i18n-constants";
@@ -48,6 +49,37 @@ describe("kitPrices", () => {
     monthly.unit_amount += 111;
     restore.push(() => (monthly.unit_amount -= 111));
     expect(kitPrices("usd", true).proMonthlyMinor).toBe(before + 111);
+  });
+
+  it("during a sale each quoted price is shownPrice of the list price: Pro and the pass independently, in every currency at every percent (checked counts prices)", () => {
+    let checked = 0;
+    for (const currency of ["usd", "eur", "gbp", "inr"] as const) {
+      const list = kitPrices(currency, true, NO_KIT_SALE);
+      expect(list.passMinor, `${currency}: PREMISE: the pass is on sale`).not.toBeNull();
+      for (const percent of [5, 33, 50, 90]) {
+        const both = kitPrices(currency, true, { pass: percent, pro: percent });
+        expect(both.proMonthlyMinor, `${currency} ${percent}%`).toBe(shownPrice(list.proMonthlyMinor, percent).payMinor);
+        expect(both.proAnnualMinor, `${currency} ${percent}%`).toBe(shownPrice(list.proAnnualMinor, percent).payMinor);
+        expect(both.passMinor, `${currency} ${percent}%`).toBe(shownPrice(list.passMinor!, percent).payMinor);
+        // the differential: a quoted sale price equal to the list one would satisfy every line above by itself
+        expect(both.proMonthlyMinor, `${currency} ${percent}%`).toBeLessThan(list.proMonthlyMinor);
+        expect(both.passMinor!, `${currency} ${percent}%`).toBeLessThan(list.passMinor!);
+        // independence: Pro's sale does not touch the pass, the pass's sale does not touch Pro
+        const proOnly = kitPrices(currency, true, { pass: null, pro: percent });
+        expect(proOnly.passMinor, `${currency} ${percent}%`).toBe(list.passMinor);
+        const passOnly = kitPrices(currency, true, { pass: percent, pro: null });
+        expect(passOnly.proMonthlyMinor, `${currency} ${percent}%`).toBe(list.proMonthlyMinor);
+        expect(passOnly.proAnnualMinor, `${currency} ${percent}%`).toBe(list.proAnnualMinor);
+        checked += 3;
+      }
+    }
+    expect(checked).toBe(4 * 4 * 3);
+  });
+
+  it("a pass that is off sale is null at any sale percent, and no sale is the list price (the default argument)", () => {
+    expect(kitPrices("usd", false, { pass: 50, pro: 50 }).passMinor).toBeNull();
+    expect(kitPrices("usd", true)).toEqual(kitPrices("usd", true, NO_KIT_SALE));
+    expect(kitPrices("usd", true, { pass: 50, pro: 50 })).not.toEqual(kitPrices("usd", true));
   });
 
   it("the pass price is the seed's, while it is on sale, and null the moment it is not", () => {

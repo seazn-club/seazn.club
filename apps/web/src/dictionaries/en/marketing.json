@@ -515,6 +515,7 @@
   "affiliateKit.counts.no.0": "The free Community plan: nothing is paid, so nothing is earned.",
   "affiliateKit.prices.h3": "Plan prices in {currency}",
   "affiliateKit.prices.sub": "The right-hand side of each ticket shows what you earn.",
+  "affiliateKit.prices.saleNote": "During a sale, prices here show the sale price. It ends when the sale does.",
   "affiliateKit.rack.keep": "You keep",
   "affiliateKit.rack.free.stub": "Nothing is paid",
   "affiliateKit.rack.pass.note": "{upgrade}. One-time, no subscription.",

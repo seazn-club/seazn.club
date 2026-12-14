@@ -515,6 +515,7 @@
   "affiliateKit.counts.no.0": "Het gratis Community-abonnement: er wordt niets betaald, dus er valt niets te verdienen.",
   "affiliateKit.prices.h3": "Planprijzen in {currency}",
   "affiliateKit.prices.sub": "De rechterkant van elk ticket laat zien wat je verdient.",
+  "affiliateKit.prices.saleNote": "Tijdens een actie laten de prijzen hier de actieprijs zien. Die eindigt als de actie eindigt.",
   "affiliateKit.rack.keep": "Jij houdt over",
   "affiliateKit.rack.free.stub": "Er wordt niets betaald",
   "affiliateKit.rack.pass.note": "{upgrade}. Eenmalig, geen abonnement.",

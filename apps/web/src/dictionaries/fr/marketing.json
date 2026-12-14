@@ -515,6 +515,7 @@
   "affiliateKit.counts.no.0": "L'offre gratuite Communauté : rien n'est payé, donc rien n'est gagné.",
   "affiliateKit.prices.h3": "Prix des offres en {currency}",
   "affiliateKit.prices.sub": "La partie droite de chaque ticket montre ce que vous gagnez.",
+  "affiliateKit.prices.saleNote": "Pendant une promotion, les prix affichés ici sont les prix promotionnels. Le prix promotionnel prend fin avec la promotion.",
   "affiliateKit.rack.keep": "Vous gardez",
   "affiliateKit.rack.free.stub": "Rien n'est payé",
   "affiliateKit.rack.pass.note": "{upgrade}. Paiement unique, sans abonnement.",
