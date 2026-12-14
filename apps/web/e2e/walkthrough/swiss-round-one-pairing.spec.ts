@@ -32,7 +32,7 @@ import { test, expect, type Page, type Locator, type TestInfo } from "@playwrigh
 import AxeBuilder from "@axe-core/playwright";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
-import { TAG, apiJson, addEntrantsViaApi, divisionPath, expectNoHorizontalScroll } from "../helpers";
+import { TAG, apiJson, addEntrantsViaApi, divisionPath, expectNoHorizontalScroll, waitForDivisionBody } from "../helpers";
 import { pairRound, pairKey, type SwissStanding } from "@seazn/engine/scheduling/swiss";
 import type { EntrantId } from "@seazn/engine/core";
 // Pure, client-safe leaves (the swiss ones are guarded against the server-only
@@ -190,6 +190,7 @@ const swissCard = (page: Page): Locator =>
 async function openRail(page: Page, width: number): Promise<Locator> {
   await page.setViewportSize({ width, height: width < 768 ? 740 : 900 });
   await page.goto(await divisionPath(page.request, divisionId, "?tab=fixtures"));
+  await waitForDivisionBody(page); // the trigger is read with `isVisible()` below
   const card = swissCard(page);
   await expect(card, "the Swiss stage card is not on the fixtures tab").toHaveCount(1, { timeout: STEP_MS });
   const trigger = card.getByTestId("stage-rail-trigger");

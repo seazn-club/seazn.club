@@ -106,8 +106,12 @@ test("swiss shells: schedule TBD, Pair, score, Unpair, re-Pair", async ({ page, 
   };
 
   await decideRound(1);
+  // The results went in over the API and the tab has no live refresh: load it again, as an organiser whose scorers entered them
+  // elsewhere would. Until then the button stays off, naming the games it last saw unfinished (P1 group 3, #208).
+  await page.reload();
 
   await expect(pairNext).toHaveText(/pair next round/i);
+  await expect(pairNext, "every round 1 game is in, so the next round can be drawn").toBeEnabled();
   await pairNext.click();
   await expect.poll(() => roundSeated(2), { timeout: 20_000 }).toBe(true);
   expect(await roundSeated(1)).toBe(true);

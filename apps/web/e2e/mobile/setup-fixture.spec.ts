@@ -18,6 +18,7 @@ import {
   seedVenueWithCourts,
   setBoolEntitlementOverrideSql,
   overflowingIn,
+  waitForDivisionBody,
 } from "../helpers";
 import { uiEn } from "../match-room-kit";
 import { dismissConsent, freshOrg } from "../directory-kit";
@@ -799,6 +800,7 @@ test("axe: no serious/critical violations on key surfaces (v3/11 gap 11)", async
     const response = await page.goto(path, { waitUntil: "load" });
     expect(response, `${path}: navigation produced no response`).not.toBeNull();
     expect(response!.status(), `${path} returned ${response!.status()}`).toBeLessThan(400);
+    await waitForDivisionBody(page); // axe over the skeleton scans nothing of the division page
     await page.waitForTimeout(300);
     const results = await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa"]).analyze();
     const blocking = results.violations.filter(

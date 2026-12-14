@@ -1597,7 +1597,8 @@ test.describe("X-SF-1 the hub marks the leaver", () => {
 test.describe("n1 the open-stages warning says completed, but", () => {
   test("Complete stage on a group whose knockout cannot be seeded: the amber 'completed, but' line with the cut's sentence, the stage complete and gone from the list; no page scroll at 1280/768/320", async ({ page, request }) => {
     test.setTimeout(300_000);
-    const comp = await apiJson<{ id: string }>(request, "/api/v1/competitions", "POST", { ends_on: "2030-12-31", name: `n1 wrap ${TAG}`, visibility: "private" });
+    // Public: the late arrival below comes through the public registration door.
+    const comp = await apiJson<{ id: string }>(request, "/api/v1/competitions", "POST", { ends_on: "2030-12-31", name: `n1 wrap ${TAG}`, visibility: "public" });
     expect(comp.status, JSON.stringify(comp.error)).toBe(201);
     const div = await apiJson<{ id: string }>(request, `/api/v1/competitions/${comp.data!.id}/divisions`, "POST", { name: "Open", sport_key: "generic", variant_key: "score", config: GENERIC_CONFIG });
     expect(div.status, JSON.stringify(div.error)).toBe(201);
@@ -1618,9 +1619,12 @@ test.describe("n1 the open-stages warning says completed, but", () => {
     expect(groups.status, JSON.stringify(groups.error)).toBe(201);
     expect((await apiJson(request, `/api/v1/stages/${groups.data!.id}/generate`, "POST")).status).toBe(200);
     expect((await apiJson(request, `/api/v1/divisions/${divisionId}/start`, "POST")).status).toBe(200);
-    // The cut gate holds BEFORE Start only (W5 T12b fix round 1, 974988a947): with this knockout already in place Start itself is
-    // refused (422 RR_CUT_EXCEEDS_FIELD, 8 asked of 6). So the knockout is added after Start, where neither its creation nor its
-    // Generate is gated, and the shortfall reaches the completion's proposal (the resolve backstop) - the path this test is about.
+    // The save door counts the division's FIELD and the completion reads the TABLES. Before Start this knockout is refused (422
+    // RR_CUT_EXCEEDS_FIELD, 8 asked of 6), and since P1 group 3 (review M1) saving it after Start is refused the same way while the
+    // field cannot fill it. A registration confirmed after Start counts in the field (8, pools of 4 by the count) but waits outside
+    // the tables (4 and 3), so the save passes and the shortfall reaches the completion's proposal (the resolve backstop) - the path
+    // this test is about.
+    await registerLate(request, comp.data!.id, divisionId, `n1 Late ${TAG}`);
     const finals = await apiJson<{ id: string }>(request, `/api/v1/divisions/${divisionId}/stages`, "POST", {
       seq: 2,
       kind: "knockout",

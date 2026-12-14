@@ -13,6 +13,7 @@ import {
   seedVenueWithCourts,
   seedCompletedLeague,
   stageCardOf,
+  waitForDivisionBody,
 } from "../helpers";
 import { projectTag } from "./_shared";
 import { waitForHydration } from "../directory-kit";
@@ -283,6 +284,7 @@ test("P6 task B fix round 3 (Critical 1), Match Day C3: a stage that already has
   expect(gen.data!.fixtures.length).toBe(2);
 
   await page.goto(await divisionPath(page.request, regenDivisionId, "?tab=fixtures"), { waitUntil: "load" });
+  await waitForDivisionBody(page); // the reads below need the page drawn, not merely in the DOM
 
   // The stage card by its stage id: since W5 (X-BD-2) the division's format card above it says "Groups only", so a card found by the
   // text "Groups" is the format card, which holds no rail.
@@ -332,6 +334,7 @@ test("PB1 item 3: a completed stage is one line and a finished round is one bar 
   await loginUi(page, P6B_EMAIL());
   const { divisionId, stageId } = await seedCompletedLeague(page.request, "phone-fold", p6bCompetitionId);
   await page.goto(await divisionPath(page.request, divisionId, "?tab=fixtures"), { waitUntil: "load" });
+  await waitForDivisionBody(page); // the reads below need the page drawn, not merely in the DOM
   const card = stageCardOf(page, stageId);
   const toggle = card.getByTestId("stage-collapse-toggle");
   const body = card.locator(`#stage-body-${stageId}`);
@@ -388,6 +391,7 @@ test("start the knockout: the phone sheet's button waits, then draws the final a
   const [first, second] = rig.matches;
   await scoreFixture(page.request, first!.id, 2, 0);
   await page.goto(await divisionPath(page.request, rig.divisionId, "?tab=fixtures"), { waitUntil: "load" });
+  await waitForDivisionBody(page); // the reads below need the page drawn, not merely in the DOM
 
   const card = stageCardOf(page, rig.groupsId);
   const trigger = card.getByTestId("stage-rail-trigger");

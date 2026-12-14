@@ -1,5 +1,5 @@
 import { test, expect, type APIRequestContext, type Page } from "@playwright/test";
-import { TAG, apiJson, competitionPath, divisionPath, expectNoHorizontalScroll, invalidateOrgEntitlements, setEntitlementOverrideSql, showAllFormats, stageCardOf } from "./helpers";
+import { TAG, apiJson, competitionPath, divisionPath, expectNoHorizontalScroll, invalidateOrgEntitlements, setEntitlementOverrideSql, showAllFormats, stageCardOf, waitForDivisionBody } from "./helpers";
 import { dismissCookieBanner } from "./scorepad-a11y-kit";
 import { STAGE_TEMPLATES, buildTemplateStages } from "../src/lib/format-templates";
 import { crossPoolDraw } from "@seazn/engine/scheduling";
@@ -79,6 +79,7 @@ test.describe("X-UP-1 the runner-up compared on three matches", () => {
       fill("table.bestNth.leftOut.none", { name: names.b2, pool: label("B") }),
     ];
     await page.goto(await divisionPath(request, divisionId, "?tab=standings"));
+    await waitForDivisionBody(page); // else `toBeHidden` below passes over a page that is not drawn yet
     await dismissCookieBanner(page);
     const note = page.getByTestId("standings-bestnth-basis");
     await expect(note.getByTestId("standings-bestnth-basis-line")).toHaveText(line);

@@ -15,6 +15,7 @@ import {
   enclosingStageCard,
   openStagePanel,
   stageCardOf,
+  waitForDivisionBody,
 } from "../helpers";
 import { builtinModules } from "@seazn/engine/sports";
 import { stageDefaultsFor } from "@seazn/engine/sport";
@@ -79,6 +80,7 @@ test("swiss pairing split button: the toggle and the round-1 options hold the 44
   expect(started.status, "start mints the swiss shells").toBe(200);
 
   await page.goto(await divisionPath(request, swissDivisionId, "?tab=fixtures"), { waitUntil: "load" });
+  await waitForDivisionBody(page); // `isVisible()` below reads nothing behind the skeleton
 
   // Below `md` the rail folds into the "Stage tools" sheet (AGENTS rule 22):
   // OPEN it, gated on the trigger being visible — never on a width literal.
@@ -170,6 +172,7 @@ test("W2c stage format row at every width: sections, the deciders notice and the
   // --- football: the sections, the selects, the notice -------------------------------------------------------------
   const fb = await seed("football", "11-a-side", "football");
   await page.goto(await divisionPath(page.request, fb.divisionId, "?tab=fixtures"), { waitUntil: "load" });
+  await waitForDivisionBody(page); // `isVisible()` below reads nothing behind the skeleton
   await dismissCookieBanner(page);
   const row = page.getByTestId(`stage-format-row-${fb.stageId}`);
   await expect(row).toBeVisible({ timeout: 20_000 });
@@ -379,6 +382,7 @@ test("Division rules strip field layout at every width: labels above their contr
   const stage = await apiJson<{ id: string }>(request, `/api/v1/divisions/${div.data!.id}/stages`, "POST", { seq: 1, kind: "league", name: "League" });
   expect(stage.status, `stage: ${JSON.stringify(stage.error)}`).toBeLessThan(300);
   await page.goto(await divisionPath(request, div.data!.id, "?tab=fixtures"), { waitUntil: "load" });
+  await waitForDivisionBody(page); // `isVisible()` below reads nothing behind the skeleton
   await dismissCookieBanner(page);
   const strip = page.getByTestId("division-rules-strip");
   await expect(strip).toBeVisible({ timeout: 20_000 });
@@ -688,6 +692,7 @@ test("W2c stage points section at every width: the sentence, More, the walkover 
   const footballVariant = Object.keys(builtinModules.find((m) => m.key === "football")!.variants)[0]!;
   const fb = await seed("football", footballVariant, "football", { points: { win: 4, draw: 2, loss: 1 } });
   await page.goto(await divisionPath(page.request, fb.divisionId, "?tab=fixtures"), { waitUntil: "load" });
+  await waitForDivisionBody(page); // `isVisible()` below reads nothing behind the skeleton
   await dismissCookieBanner(page);
   // Match Day C3: the Points section opens from the card's header (a phone: from the Stage settings menu).
   await openStagePanel(stageCardOf(page, fb.stageId), "points");
@@ -816,6 +821,7 @@ test("W2d stage Tie-breaks section at every width: the fold opens, the arrows, r
   };
 
   await page.goto(await divisionPath(page.request, div.data!.id, "?tab=fixtures"), { waitUntil: "load" });
+  await waitForDivisionBody(page); // `isVisible()` below reads nothing behind the skeleton
   await dismissCookieBanner(page);
   await openStagePanel(stageCardOf(page, stageId), "tiebreaks");
   const section = page.getByTestId(`stage-tiebreaks-${stageId}`);
@@ -1037,6 +1043,7 @@ test("E1 fix 1 m7: every control in every rules panel (the stage card's three, t
   expect(stage.status, `stage: ${JSON.stringify(stage.error)}`).toBeLessThan(300);
   const stageId = stage.data!.id;
   await page.goto(await divisionPath(request, div.data!.id, "?tab=fixtures"), { waitUntil: "load" });
+  await waitForDivisionBody(page); // `isVisible()` below reads nothing behind the skeleton
   await dismissCookieBanner(page);
 
   const CONTROLS = 'select, input:not([type="hidden"]), textarea, button, a[href], [role="switch"]';
@@ -1254,6 +1261,7 @@ test("stage tools sheet: a settled action closes it, so the outcome notice is vi
   }
 
   await page.goto(await divisionPath(request, divisionId, "?tab=fixtures"), { waitUntil: "load" });
+  await waitForDivisionBody(page); // `isVisible()` below reads nothing behind the skeleton
   await dismissCookieBanner(page);
   const card = page.locator(`[data-stage-id="${stageId}"]`);
   const trigger = card.getByTestId("stage-rail-trigger");
@@ -1326,6 +1334,7 @@ test("stage tools sheet: a refused action (Generate before its source stage comp
   expect(finals.status, "the on_complete finals stage").toBe(201);
 
   await page.goto(await divisionPath(request, divisionId, "?tab=fixtures"), { waitUntil: "load" });
+  await waitForDivisionBody(page); // `isVisible()` below reads nothing behind the skeleton
   await dismissCookieBanner(page);
   const card = page.locator(`[data-stage-id="${finals.data!.id}"]`);
   const generate = card.getByTestId("stage-generate");

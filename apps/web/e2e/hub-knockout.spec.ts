@@ -174,6 +174,9 @@ interface HubMatch {
   /** `[home, away]`, true where that side is a bye (fix round 2b). Absent on
    *  a document built before the field existed. */
   byeSides?: [boolean, boolean];
+  /** A bye card's sitting-out side and its sentence (P1 G3 #78). Absent on
+   *  every other card. */
+  bye?: { side: 0 | 1; line: string };
 }
 interface HubDoc {
   tabs: string[];
@@ -1021,12 +1024,12 @@ test.describe("competition hub: Knockout tab", () => {
     );
   });
 
-  // Fix round 2b (27941e5b4): a bye is not "to be decided", so its side
-  // keeps the placeholder box but shows NO glyph (`data-crest="empty"`). A
-  // side waiting on a result keeps the "?" (`data-crest="pending"`). Both
-  // are read from the producer's `byeSides`, so this drives the real stored
-  // bye label through the real card.
-  test("2b at 1280: a bye's side is the EMPTY box with no text and not the waiting '?'; the final's waiting side on the same draw keeps '?'", async ({
+  // P1 G3 #78 (owner 14 Dec): a bye card is one line - who sits out and why -
+  // with no second side, so no placeholder box stands in for an opponent who
+  // does not exist. A side WAITING on a result is another matter: it keeps the
+  // "?" (`data-crest="pending"`). The bye is read from the producer's `byeSides`,
+  // so this drives the real stored bye label through the real card.
+  test("2b at 1280: a bye is one line saying who sits out and why, with no opponent's row; the final's waiting side on the same draw keeps '?'", async ({
     page,
   }) => {
     test.setTimeout(budget(5));
@@ -1038,29 +1041,30 @@ test.describe("competition hub: Knockout tab", () => {
     const byeMatch = firstRound.fixtureIds.map((id) => byId.get(id)!).find((m) => m.byeSides?.includes(true))!;
     const byeSide = byeMatch.byeSides!.indexOf(true);
     const filledSide = 1 - byeSide;
+    const sitter = byeMatch.header.sides[filledSide]!;
     const finalMatch = byId.get(final.fixtureIds[0]!)!;
     const waitingSide = finalMatch.header.sides.findIndex(
       (s, i) => s.entrantId === "" && finalMatch.byeSides?.[i] !== true,
     );
 
     // The premise, from the document the page renders.
-    expect(byeMatch.header.sides[filledSide]!.entrantId, "the bye's other side is the entrant it advances").not.toBe("");
+    expect(sitter.entrantId, "the bye's other side is the entrant it advances").not.toBe("");
+    expect(byeMatch.bye?.side, "the document names that entrant as the one sitting out").toBe(filledSide);
     expect(waitingSide, JSON.stringify(finalMatch)).toBeGreaterThanOrEqual(0);
+
+    // The spec's sentence for a knockout bye (#78), typed: a spec cannot import a JSON-backed module.
+    const line = `${sitter.name} · Bye — goes straight to the next round`;
 
     await openKnockout(page, hubUrl(orgSlug, byeDraw, "?tab=knockout"));
     await roundChip(page, view, firstRound).click();
     await expect(roundChip(page, view, firstRound)).toHaveAttribute("aria-pressed", "true");
     const byeCard = page.getByTestId(`mh-match-${byeMatch.fixtureId}`);
     await expect(byeCard).toBeVisible();
-    const byeSideBox = byeCard.getByTestId(`mh-match-side-${byeSide}`);
-    const emptyCrest = byeSideBox.locator('[data-crest="empty"]');
-    await expect(emptyCrest).toHaveCount(1);
-    await expect(emptyCrest).toBeVisible();
-    await expect(emptyCrest).toHaveText("");
-    expect(await emptyCrest.textContent(), "a bye's crest carries a glyph").toBe("");
-    await expect(byeSideBox.locator('[data-crest="pending"]'), "a bye drawn as the waiting '?'").toHaveCount(0);
-    // The same card's entrant side is neither placeholder.
-    await expect(byeCard.getByTestId(`mh-match-side-${filledSide}`).locator("[data-crest]")).toHaveCount(0);
+    await expect(byeCard.getByTestId("mh-match-bye")).toContainText(line);
+    await expect(byeCard, "a screen reader hears the same line").toHaveAttribute("aria-label", line);
+    await expect(byeCard.getByTestId("mh-match-side-0"), "no two-row card").toHaveCount(0);
+    await expect(byeCard.getByTestId("mh-match-side-1")).toHaveCount(0);
+    await expect(byeCard.locator("[data-crest]"), "no box for an opponent who does not exist").toHaveCount(0);
 
     // The positive pair, same draw: a side WAITING on a result keeps the "?"
     // and is not the empty box.
