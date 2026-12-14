@@ -1234,7 +1234,7 @@ describe.skipIf(!HAS_DB)("the four-locale dictionaries say what the resolver enf
     {
       // Task 7b (discount switch, owner 2026-12-14): the own-channel row stopped being a tick and became sentences. Each one is a claim
       // about what a stream costs, so each is pinned: the Event Pass's "Unlimited streams ..." and the courts line under it, and the cost of a
-      // match on the other plans. The row's LABEL and its hover note ("Your own channel, like YouTube.") stay in the exempt bucket below.
+      // match on the other plans. The row's LABEL and its hover note ("Your own channel (YouTube).") stay in the exempt bucket below.
       match: /^pricing\.matrix\.streaming\.(own_channel_free\.(unlimited|perMatch\.(one|other))|courts_at_once\.upTo\.(one|other))$/,
       pinned: true,
       why: "the own-channel streaming row's sentences: what a stream to your own channel costs on each plan (nothing on the Event Pass, a Seazn credit per match elsewhere) and how many courts the pass streams at once, each worked out live from streamCost() and the courts row, with the words around them the claim",

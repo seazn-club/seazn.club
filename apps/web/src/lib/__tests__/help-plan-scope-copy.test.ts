@@ -33,6 +33,7 @@ import type { MatrixData } from "@/lib/pricing-matrix";
 import { helpTokensIn, resolveHelpTokens } from "@/server/help-tokens";
 import { allHelpArticles } from "@/server/help-content";
 import uiEn from "@/dictionaries/en/ui.json";
+import marketingEn from "@/dictionaries/en/marketing.json";
 import { helpArticleBySlug, webSource } from "./_help-copy";
 
 const HAS_DB = !!process.env.DATABASE_URL;
@@ -457,9 +458,13 @@ describe("the Event Pass pages say a Pro organisation can be offered a pass for 
 // =============================================================================
 // A stream to the organiser's OWN channel costs no Seazn credit on a competition with a live Event Pass (`streaming.own_channel_free`, V577,
 // true on the pass row only); Seazn Hosted and the composed mode cost one credit on every plan. The pages name the rule once in the owner's
-// words (12-13) - "Free on an Event Pass", then what is free - and the DB half pins the gate they name to the table it lives in.
-describe("the free-streaming-on-an-Event-Pass line is the owner's wording on every page that states it, and the gate it names is the pass's alone", () => {
-  const RULE = "Free on an Event Pass: streaming to your own channel, like YouTube.";
+// words (12-14) - "With an Event Pass: unlimited streams to your own channel (YouTube)", the phrase /pricing's own-channel row says - and the DB
+// half pins the gate they name to the table it lives in.
+describe("the unlimited-own-channel-on-an-Event-Pass line is the owner's wording on every page that states it, and the gate it names is the pass's alone", () => {
+  // The condition is typed (only a pass makes the own channel cost no credit); the phrase is read from the marketing dictionary, so the pages and
+  // the pricing row cannot say it two ways.
+  const PHRASE = marketingEn["pricing.matrix.streaming.own_channel_free.unlimited"];
+  const RULE = `With an Event Pass: ${PHRASE.charAt(0).toLowerCase()}${PHRASE.slice(1)}.`;
   const PAGES = ["billing/match-credits", "billing/event-pass", "scheduling/match-day-stream"] as const;
 
   it("each page carries the rule in the owner's order, once (checked=3)", () => {

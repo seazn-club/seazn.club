@@ -275,7 +275,8 @@ export const APPROVED_EVENT_PASS_INVENTORY: string[] = [
   "47575ba7b53d0edb",
   "30d5c541b4a2dd45",
   // APPROVED 2026-12-13 by owner (plan-limits PR 4 D3): the streaming bullet. Read against lib/stream-cost-line.ts + server/relay/domain/stream-cost.ts (own channel free on the event_pass row, Seazn and composed cost 1; V577).
-  "3402866c22833288",
+  // APPROVED 2026-12-14 by owner (phrase "Unlimited streams to your own channel", YouTube only): the streaming bullet's lead is now "With an Event Pass: unlimited streams to your own channel (YouTube).", replacing "Free on an Event Pass: streaming to your own channel, like YouTube." The sentences after it are unchanged and the condition stays in front (only an Event Pass makes an own channel cost no credit: streamCost, V577). The phrase is /pricing's own-channel row (pricing.matrix.streaming.own_channel_free.unlimited).
+  "c26669a35688a91f",
   "df08806a9a15530e",
   "b90d6ce033e2aacc",
   "363febc178ed3a6d",

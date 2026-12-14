@@ -1401,7 +1401,7 @@ describe("/pricing's rows that explain themselves: a dotted label and a bubble (
 
     it("says what the owner approved, in English, and the OBS sentence is the help paragraph's own", () => {
       expect(enMarketing[`pricing.matrix.${OWN}` as keyof typeof enMarketing]).toBe("Streaming to your own channel");
-      expect(enMarketing[`pricing.matrix.${OWN}.note` as keyof typeof enMarketing]).toBe("Your own channel, like YouTube.");
+      expect(enMarketing[`pricing.matrix.${OWN}.note` as keyof typeof enMarketing]).toBe("Your own channel (YouTube).");
       expect(enMarketing[`pricing.matrix.${COURTS}` as keyof typeof enMarketing]).toBe("Courts streaming at once");
       const courtsNote = enMarketing[`pricing.matrix.${COURTS}.note` as keyof typeof enMarketing];
       expect(courtsNote).toBe(

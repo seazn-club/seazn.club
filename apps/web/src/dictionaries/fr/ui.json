@@ -1994,7 +1994,7 @@
   "streaming.seazn.chip.noAccount": "Ni compte ni clé",
   "streaming.seazn.chip.matchPage": "Diffusé sur la page du match",
   "streaming.seazn.chip.replay": "Replay conservé",
-  "streaming.seazn.cost": "Utilise un crédit Seazn par match, même avec un Event Pass. Gratuit avec un Event Pass : diffuser sur votre propre chaîne, comme YouTube.",
+  "streaming.seazn.cost": "Utilise un crédit Seazn par match, même avec un Event Pass. Avec un Event Pass : diffusions illimitées sur votre propre chaîne (YouTube).",
   "streaming.seazn.off": "Désactivé. Les matchs ne peuvent pas choisir {name} pour de nouveaux directs. Les replays déjà faits restent sur la page de leur match. Les matchs qui avaient choisi {name} demanderont une autre destination.",
   "streaming.seazn.switch": "Proposer {name} sur les matchs",
   "streaming.seazn.state.on": "Activé",

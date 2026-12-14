@@ -2,7 +2,7 @@
 // product now has. On a competition with a live Event Pass a stream to the organiser's OWN channel costs no Seazn credit
 // (`streaming.own_channel_free`, V577, true on the pass row only); Seazn Hosted still costs one, pass or not.
 //
-// So each of those lines carries the exception in one short clause, in all four locales, and says WHERE it is free ("to your own channel"):
+// So each of those lines carries the exception in one short clause, in all four locales, and says WHERE it is unlimited ("to your own channel"):
 // a line that read "streaming is free with an Event Pass" would be false for Seazn Hosted. The fact the clause states is read from the plan
 // table (V577's own rows here; the live `plan_entitlements` when a database is up), never typed, so a pass that loses the entitlement
 // reds this test and sends someone to the copy.
@@ -38,13 +38,27 @@ const COST_LINES = [
   "product.matchday.ticket.stubBottom",
 ] as const;
 
-/** The exception in each locale's words. Copy, not a figure: the claim it makes is read from the plan table below. */
-const EXCEPTION: Record<string, RegExp> = {
-  en: /free to your own channel with an Event Pass/i,
-  es: /gratis en tu propio canal con un Event Pass/i,
-  fr: /gratuit sur votre propre cha[iî]ne avec un Event Pass/i,
-  nl: /gratis naar je eigen kanaal met een Event Pass/i,
+/**
+ * The exception in each locale's words (owner 2026-12-14: "Unlimited streams to your own channel (YouTube)" everywhere). Copy, not a figure:
+ * the claim it makes is read from the plan table below. The condition ("With an Event Pass") is typed here; the phrase after it is the
+ * /pricing row's own (`pricing.matrix.streaming.own_channel_free.unlimited`), read from each locale's dictionary, so a line and the row
+ * cannot say it two ways.
+ */
+const LEAD: Record<string, string> = { en: "With an Event Pass: ", es: "Con un Event Pass: ", fr: "Avec un Event Pass : ", nl: "Met een Event Pass: " };
+const lowerFirst = (text: string): string => text.charAt(0).toLowerCase() + text.slice(1);
+const phraseOf = (lang: string): string => lowerFirst(DICTS[lang]!["pricing.matrix.streaming.own_channel_free.unlimited"]!);
+/** The sentence five of the six lines carry. */
+const exceptionSentence = (lang: string): string => `${LEAD[lang]}${phraseOf(lang)}.`;
+/** The meta description is held to 160 characters, so it says the same thing in one clause (no platform: the sentence before it names YouTube). */
+const META_KEY = "product.streaming.meta.description";
+const META_EXCEPTION: Record<string, RegExp> = {
+  en: /unlimited to your own channel with an Event Pass/i,
+  es: /ilimitado en tu propio canal con un Event Pass/i,
+  fr: /illimité sur votre propre chaîne avec un Event Pass/i,
+  nl: /onbeperkt op je eigen kanaal met een Event Pass/i,
 };
+/** What a line must contain, and the exact text to cut out of it before the "free is said only of ..." scan. */
+const exceptionIn = (lang: string, key: string): string | RegExp => (key === META_KEY ? META_EXCEPTION[lang]! : exceptionSentence(lang));
 
 /** The one other "free" a cost line may carry: the free PLAN ("on every plan, the free one included"), which is about the plan, not a price. */
 const FREE_PLAN: Record<string, RegExp> = {
@@ -71,7 +85,9 @@ describe("the streaming-cost lines name the Event Pass exception, and the except
       for (const key of COST_LINES) {
         const line = DICTS[lang]![key];
         expect(line, `${lang} ${key}: no such key`).toBeTruthy();
-        expect(line, `${lang} ${key} does not name the exception`).toMatch(EXCEPTION[lang]!);
+        const exception = exceptionIn(lang, key);
+        if (typeof exception === "string") expect(line, `${lang} ${key} does not name the exception`).toContain(exception);
+        else expect(line, `${lang} ${key} does not name the exception`).toMatch(exception);
         checked++;
       }
     }
@@ -86,7 +102,7 @@ describe("the streaming-cost lines name the Event Pass exception, and the except
         const line = DICTS[lang]![key]!;
         expect(line, `${lang} ${key}: the exception replaced the cost`).toMatch(CREDIT[lang]!);
         // Seazn Hosted costs one credit on a pass: the only "free" in a cost line is the own-channel clause itself.
-        const rest = line.replace(EXCEPTION[lang]!, "").replace(FREE_PLAN[lang]!, "");
+        const rest = line.replace(exceptionIn(lang, key), "").replace(FREE_PLAN[lang]!, "");
         expect(rest, `${lang} ${key}: says something is free beyond the own channel`).not.toMatch(
           /\b(free|gratis|gratuit|gratuite|gratuita|kostenlos)\b/i,
         );

@@ -1994,7 +1994,7 @@
   "streaming.seazn.chip.noAccount": "No account or key",
   "streaming.seazn.chip.matchPage": "Plays on the match page",
   "streaming.seazn.chip.replay": "Replay kept",
-  "streaming.seazn.cost": "Uses one Seazn credit per match, even with an Event Pass. Free on an Event Pass: streaming to your own channel, like YouTube.",
+  "streaming.seazn.cost": "Uses one Seazn credit per match, even with an Event Pass. With an Event Pass: unlimited streams to your own channel (YouTube).",
   "streaming.seazn.off": "Off. Matches can't pick {name} for new streams. Replays already made stay up on their match pages. Matches that picked {name} will ask for another destination.",
   "streaming.seazn.switch": "Offer {name} on matches",
   "streaming.seazn.state.on": "On",
