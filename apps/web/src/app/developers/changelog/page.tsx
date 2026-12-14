@@ -11,7 +11,8 @@ const ENTRIES: { date: string; title: string; lines: string[] }[] = [
     lines: [
       "Changed: POST /stages/{id}/seed-proposal, and the completion that drafts a proposal, now also write the stage's waiting matches (both seats TBD) when it has none. Calling POST /stages/{id}/generate first is no longer needed.",
       "New: on a frozen timetable that call answers 422 SCHEDULE_LOCKED, and nothing is written.",
-      "Changed: matches that were drawn for different seeding rules answer 422 SEEDING_SLOTS_MISMATCH (it was 422 SEEDING_RULES_MISSING), on seed-proposal and on its confirm. Rebuild that stage's fixtures.",
+      "Changed: matches that were drawn for different seeding rules answer 422 SEEDING_SLOTS_MISMATCH (it was 422 SEEDING_RULES_MISSING), on seed-proposal and on its confirm. Delete that stage (and any stage after it) and add it again: rebuild is refused on a stage with seeding rules.",
+      "New: POST /stages/{id}/seed-proposal takes an optional `keep_same_slate`. True keeps a live draft that offers the same slate instead of replacing it.",
       "These land in v1 in place: no client outside the web app uses the API yet.",
     ],
   },

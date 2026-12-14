@@ -59,6 +59,14 @@ export const SeedProposal = z.object({
 });
 export type SeedProposal = z.infer<typeof SeedProposal>;
 
+/** POST /stages/{id}/seed-proposal. The body is optional, and so is its one field. */
+export const ComputeSeedProposal = z.object({
+  /** Keep a live draft that offers the same slate (qualifiers, ties, third-place note) instead of replacing it. Sent by the
+   *  Fixtures tab's one-press start, which may be working from an older page than that draft. Default false: a new draft. */
+  keep_same_slate: z.boolean().optional(),
+});
+export type ComputeSeedProposal = z.infer<typeof ComputeSeedProposal>;
+
 /** POST /stages/{id}/seed-proposal/confirm. */
 export const ConfirmSeedProposal = z.object({
   proposalId: Uuid,

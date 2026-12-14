@@ -790,7 +790,7 @@ export function StageRail({
                       ? msgPlural("stageCard.gamesToFinish", advance.unfinished)
                       : advance.waitingOn !== null
                         ? msg("stageCard.waitingOn", { stage: advance.waitingOn })
-                        : msgPlural("stageCard.completeHint", matchCount)
+                        : msgPlural("stageCard.advanceHint", matchCount)
                   }
                   reasonTestId="stage-advance-hint"
                 >

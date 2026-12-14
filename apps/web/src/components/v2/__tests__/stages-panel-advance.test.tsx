@@ -207,6 +207,14 @@ describe("StagesPanel — one press", () => {
     expect(m.calls).toEqual(["/api/v1/stages/g/complete", "/api/v1/stages/ko/seed-proposal"]);
   });
 
+  // Review I4: this card may be older than a draft another organiser is reading, so its ask keeps a same-slate draft.
+  it("asks for the draft with keep_same_slate", async () => {
+    const m = await mount({ stages });
+    await m.press();
+    const asks = apiV1Mock.mock.calls.filter((c) => String(c[0]).endsWith("/seed-proposal"));
+    expect(asks.map((c) => (c[1] as { json?: unknown }).json)).toEqual([{ keep_same_slate: true }]);
+  });
+
   it("a complete source: a live draft sends no request; a stale or missing one asks once", async () => {
     let checked = 0;
     for (const [status, wanted] of [

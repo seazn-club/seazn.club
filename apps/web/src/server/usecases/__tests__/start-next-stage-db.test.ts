@@ -6,6 +6,8 @@
 // swept are the catalogue's own, never typed here.
 // Real Postgres required; skipped without DATABASE_URL.
 import { afterAll, describe, expect, it, vi } from "vitest";
+import enUi from "@/dictionaries/en/ui.json";
+import enErrors from "@/dictionaries/en/errors.json";
 import { randomUUID } from "node:crypto";
 import { builtinModules } from "@seazn/engine/sports";
 import { sql } from "@/lib/db";
@@ -13,6 +15,14 @@ import { HttpError } from "@/lib/errors";
 import { invalidateOrgEntitlements } from "@/lib/entitlements";
 import type { AuthCtx } from "@/server/api-v1/auth";
 import { setOrgPlan } from "@/lib/__tests__/_billing-group";
+import { runAdvance, type AdvanceOffer } from "@/lib/advance-stage";
+import { ApiV1Error } from "@/lib/client-v1";
+import { completedSeedingFailedText } from "@/lib/completed-seeding-failed";
+import { t } from "@/lib/i18n-runtime";
+import type { Dict } from "@/lib/i18n-constants";
+import type { MessageKey } from "@/lib/messages";
+import { POST as seedProposalPOST } from "@/app/api/v1/stages/[id]/seed-proposal/route";
+import { addStageProgression } from "@/components/v2/stages-panel";
 import { getTemplate, TEMPLATE_CATALOG } from "@/server/templates/catalog";
 import { isAnyDivision, resolveTemplate } from "@/server/templates/resolve";
 import type { CompetitionTemplate, TemplateStage } from "@/server/templates/schema";
@@ -22,9 +32,15 @@ import { createDivision } from "../divisions";
 import { createEntrants } from "../entrants";
 import { startDivision } from "../schedule";
 import { scoreEvent } from "../scoring";
-import { completeStage, computeSeedProposal, createStages, generateStageFixtures, getSeedProposal } from "../stages";
+import { completeStage, computeSeedProposal, createStages, deleteStage, generateStageFixtures, getSeedProposal, rebuildStageFixtures } from "../stages";
 
 vi.mock("@/lib/posthog-server", () => ({ captureServer: vi.fn().mockResolvedValue(undefined) }));
+// The one seam mocked for the route cases below: who is asking. The route, the body parse, the usecase and the database are real.
+const routeAuth = vi.hoisted(() => ({ current: null as null | AuthCtx }));
+vi.mock("@/server/api-v1/auth", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/server/api-v1/auth")>()),
+  requireResourceAuth: async () => routeAuth.current,
+}));
 
 const HAS_DB = !!process.env.DATABASE_URL;
 const GENERIC = { sportKey: "generic", variantKey: "score", entrantKind: "individual" as const };
@@ -274,5 +290,125 @@ describe.skipIf(!HAS_DB)("completing a source writes the next stage's waiting ma
       select count(*)::int as n from fixtures where stage_id = ${r.koId} and (home_slot_label is not null or away_slot_label is not null)`;
     expect(labels!.n, "the refusal changed nothing").toBe(0);
     expect(await getSeedProposal(r.auth, r.koId)).toBeNull();
+  });
+});
+
+const liveProposals = (stageId: string) =>
+  sql<{ id: string; status: string }[]>`select id, status from stage_seed_proposals where stage_id = ${stageId} order by created_at, id`;
+
+/** What the button's card offers for a source stage with every match played. */
+const offerFor = (koId: string, state: AdvanceOffer["state"]): AdvanceOffer => ({
+  nextStageId: koId, nextStageName: "Finals", target: "knockout", unfinished: 0, waitingOn: null, state,
+});
+
+/** POST /stages/{id}/seed-proposal through the real route. `body` undefined: no body at all (an API caller). */
+async function postProposal(auth: AuthCtx, stageId: string, body?: Record<string, unknown>) {
+  routeAuth.current = auth;
+  const res = await seedProposalPOST(
+    new Request(`http://localhost/api/v1/stages/${stageId}/seed-proposal`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+    }),
+    { params: Promise.resolve({ id: stageId }) },
+  );
+  const out = (await res.json()) as { data?: { id: string }; error?: { code: string } };
+  expect(res.status, JSON.stringify(out)).toBe(201);
+  return out.data!.id;
+}
+
+/** One press of the start button, with the real usecases behind its two requests. */
+const press = (r: { auth: AuthCtx; leagueId: string; koId: string }) =>
+  runAdvance(offerFor(r.koId, "finish"), undefined, {
+    complete: () => completeStage(r.auth, r.leagueId),
+    propose: () => postProposal(r.auth, r.koId, { keep_same_slate: true }),
+  });
+
+describe.skipIf(!HAS_DB)("a second press of the start button (review I4)", () => {
+  it("on a stage the first press completed but could not draw, it draws: already complete is complete", async () => {
+    const r = await leagueToKnockout(4, 4);
+    await decideBySeed(r.auth, r.leagueId);
+    await lock(r.divisionId, true);
+    // The first press: the completion stands, the draw is refused by the frozen timetable.
+    await expect(press(r)).rejects.toMatchObject({ code: "STAGE_COMPLETED_SEEDING_FAILED" });
+    await lock(r.divisionId, false);
+    // The second, from the same stale card: the server answers already_complete with no draft.
+    await expect(press(r)).resolves.toBe("drawn");
+    expect(await matchesOf(r.koId)).toHaveLength(3);
+    expect((await liveProposals(r.koId)).map((p) => p.status)).toEqual(["draft"]);
+  });
+
+  it("two presses at once both end drawn, with one live draft", async () => {
+    const r = await leagueToKnockout(4, 4);
+    await decideBySeed(r.auth, r.leagueId);
+    expect(await Promise.all([press(r), press(r)])).toEqual(["drawn", "drawn"]);
+    expect(await matchesOf(r.koId)).toHaveLength(3);
+    expect((await liveProposals(r.koId)).filter((p) => p.status === "draft")).toHaveLength(1);
+  });
+
+  it("a stale tab's press keeps the draft another organiser is reading; the organiser's Recompute still replaces it", async () => {
+    const r = await leagueToKnockout(4, 4);
+    await decideBySeed(r.auth, r.leagueId);
+    const drawn = (await completeStage(r.auth, r.leagueId)).seed_proposal!;
+    // The stale tab: loaded before the draft, so its card says "no draft" and it asks for one.
+    const outcome = await runAdvance(offerFor(r.koId, "open"), undefined, {
+      complete: () => completeStage(r.auth, r.leagueId),
+      propose: () => postProposal(r.auth, r.koId, { keep_same_slate: true }),
+    });
+    expect(outcome).toBe("drawn");
+    expect(await liveProposals(r.koId), "the same draft, still live, nothing staled").toEqual([{ id: drawn.id, status: "draft" }]);
+
+    // Recompute sends no flag (and an API caller no body): a new draft, the old one staled.
+    const again = await postProposal(r.auth, r.koId);
+    expect(again).not.toBe(drawn.id);
+    expect((await liveProposals(r.koId)).map((p) => p.status)).toEqual(["stale", "draft"]);
+  });
+});
+
+const enMsg = (key: MessageKey, vars?: Record<string, string | number>) => t(enUi as unknown as Dict, key, vars);
+
+describe.skipIf(!HAS_DB)("a refusal of the match writer inside a completion says its cause (review m1)", () => {
+  it("one qualifier: the cause and its numbers ride the wrap, and the desk says what to change", async () => {
+    const r = await leagueToKnockout(4, 2);
+    await decideBySeed(r.auth, r.leagueId);
+    await sql`update stages set progression = jsonb_set(progression, '{sources,0,take,0,to}', '1') where id = ${r.koId}`;
+    const refused = await refusal(completeStage(r.auth, r.leagueId));
+    expect(refused?.code).toBe("STAGE_COMPLETED_SEEDING_FAILED");
+    expect(refused?.extra).toMatchObject({ cause: "STAGE_NOT_READY", reason: "seeded_pool_too_few_qualifiers", qualifiers: 1 });
+    const said = completedSeedingFailedText(new ApiV1Error("SERVER ENGLISH", 409, refused!.code!, refused!.extra!), enMsg)!;
+    expect(said).toContain(enMsg("schedule.error.tooFewQualifiers", { qualifiers: 1, stranded: 1 }));
+    expect(said).not.toContain(enUi["schedule.error.completedSeedingUnknown"]);
+  });
+
+  it("a map that names no seat: the writer's seeding code reaches its own sentence", async () => {
+    const r = await leagueToKnockout(4, 4);
+    await decideBySeed(r.auth, r.leagueId);
+    await sql`update stages set progression = jsonb_set(progression, '{placement}', '"seeded_map"') || ${sql.json({ map: [{ source: "nobody", slot: 1 }] })}::jsonb where id = ${r.koId}`;
+    const refused = await refusal(completeStage(r.auth, r.leagueId));
+    expect(refused?.code).toBe("STAGE_COMPLETED_SEEDING_FAILED");
+    const cause = String(refused?.extra?.cause ?? "");
+    expect(cause, "the engine's own code").toMatch(/^SEEDING_/);
+    const sentence = (enErrors as Record<string, string>)[`seeding.${cause}`];
+    expect(sentence, `premise: ${cause} has a sentence`).toBeTruthy();
+    expect(completedSeedingFailedText(new ApiV1Error("SERVER ENGLISH", 409, refused!.code!, refused!.extra!), enMsg)).toContain(sentence!);
+  });
+});
+
+describe.skipIf(!HAS_DB)("the remedy the SEEDING_SLOTS_MISMATCH sentence names really works (review I1)", () => {
+  it("delete the waiting stage, Add stage again: its matches are drawn and filled from the finished table", async () => {
+    const r = await leagueToKnockout(4, 2);
+    await generateStageFixtures(r.auth, r.koId);
+    await decideBySeed(r.auth, r.leagueId);
+    await sql`update stages set progression = jsonb_set(progression, '{sources,0,take,0,to}', '4') where id = ${r.koId}`;
+    expect((await refusal(completeStage(r.auth, r.leagueId)))?.extra?.cause).toBe("SEEDING_SLOTS_MISMATCH");
+    // Rebuild is refused for every stage with seeding rules, which is why the sentence cannot name it.
+    expect((await refusal(rebuildStageFixtures(r.auth, r.koId)))?.code).toBe("STAGE_NOT_ROOT");
+
+    await deleteStage(r.auth, r.koId);
+    const [ko] = await createStages(r.auth, r.divisionId, { seq: 2, kind: "knockout", name: "Finals", config: {}, progression: addStageProgression(4) } as never);
+    await generateStageFixtures(r.auth, ko!.id);
+    const matches = await matchesOf(ko!.id);
+    expect(matches).toHaveLength(3);
+    expect(matches.filter((m) => m.home !== null && m.away !== null), "both semi-finals are filled from the table").toHaveLength(2);
   });
 });

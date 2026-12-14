@@ -16,11 +16,27 @@ const read = (locale: Locale, ns: "ui" | "errors") =>
 const RAW = "this stage has no generated TBD fixtures yet — generate its fixtures first (raw server english)";
 
 /** Each cause, and the sentence the reader must get for it. */
-const CASES: { label: string; cause: string | undefined; sentence: (ui: Dict, errors: Dict) => string }[] = [
+const CASES: { label: string; cause: string | undefined; extra?: Record<string, string | number>; sentence: (ui: Dict, errors: Dict) => string }[] = [
   { label: "a seeding code", cause: "SEEDING_SLOTS_MISMATCH", sentence: (_ui, errors) => errors["seeding.SEEDING_SLOTS_MISMATCH"] as string },
   { label: "a frozen timetable", cause: "SCHEDULE_LOCKED", sentence: (ui) => ui["stage.error.scheduleFrozen"] as string },
   { label: "a code nobody wrote a sentence for", cause: "SOMETHING_NEW", sentence: (ui) => ui["schedule.error.completedSeedingUnknown"] as string },
   { label: "no cause at all", cause: undefined, sentence: (ui) => ui["schedule.error.completedSeedingUnknown"] as string },
+  // Review m1: the match writer's own refusals are permanent setup faults - "reload and press again" never cures one.
+  {
+    label: "too few seeded qualifiers, one table",
+    cause: "STAGE_NOT_READY",
+    extra: { reason: "seeded_pool_too_few_qualifiers", groups: 1, qualifiers: 1, required: 2, stranded: 1 },
+    sentence: (ui) => t(ui, "schedule.error.tooFewQualifiers", { qualifiers: 1, stranded: 1 }),
+  },
+  {
+    label: "too few seeded qualifiers, groups",
+    cause: "STAGE_NOT_READY",
+    extra: { reason: "seeded_pool_too_few_qualifiers", groups: 2, qualifiers: 3, required: 4, stranded: 1 },
+    sentence: (ui) => t(ui, "schedule.error.tooFewSeededQualifiers", { required: 4, have: 3, groups: 2, stranded: 1 }),
+  },
+  { label: "a not-ready with no reason", cause: "STAGE_NOT_READY", sentence: (ui) => ui["schedule.error.completedSeedingSetupFault"] as string },
+  { label: "rules that cannot be read", cause: "CONFIG_INVALID", sentence: (ui) => ui["schedule.error.completedSeedingSetupFault"] as string },
+  { label: "a qualification fault", cause: "QUALIFICATION_INVALID", sentence: (ui) => ui["schedule.error.completedSeedingSetupFault"] as string },
 ];
 
 describe("completedSeedingFailedText — never the server's own words", () => {
@@ -31,7 +47,7 @@ describe("completedSeedingFailedText — never the server's own words", () => {
       const errors = read(locale, "errors");
       const msg = (key: MessageKey, vars?: Record<string, string | number>) => t(ui, key, vars);
       for (const c of CASES) {
-        const err = new ApiV1Error(RAW, 409, STAGE_COMPLETED_SEEDING_FAILED, { ...(c.cause ? { cause: c.cause } : {}), stageId: "s1", nextStageId: "s2" });
+        const err = new ApiV1Error(RAW, 409, STAGE_COMPLETED_SEEDING_FAILED, { ...c.extra, ...(c.cause ? { cause: c.cause } : {}), stageId: "s1", nextStageId: "s2" });
         const out = completedSeedingFailedText(err, msg, locale);
         const wanted = c.sentence(ui, errors);
         expect(wanted, `${locale}/${c.label}: premise - the dictionary has the sentence`).toEqual(expect.any(String));

@@ -121,6 +121,15 @@ describe("StageRail — start the next stage", () => {
     expect(render({ status: "complete" })).not.toContain('data-testid="stage-advance"');
   });
 
+  // Review m2: nothing named to wait on, yet not every match is closed. The hint sits under "Start the knockout" and must not name
+  // the Complete stage button that is not there.
+  it("the fallback reason names no other button", () => {
+    const html = render({ counts: ONE_OPEN, advance: { ...OFFER, unfinished: 0 } });
+    expect(button(html)![0], "premise: still disabled").toContain('aria-disabled="true"');
+    expect(html).toContain(EN["stageCard.advanceHint.other"]!.replace("{count}", "6"));
+    expect(html).not.toContain(EN["stageCard.completeHint.other"]!.replace("{count}", "6"));
+  });
+
   it("a completed source waiting on another says which", () => {
     const html = render({ status: "complete", advance: { ...OFFER, state: "open", waitingOn: "Group B" } });
     expect(button(html)![0]).toContain('aria-disabled="true"');

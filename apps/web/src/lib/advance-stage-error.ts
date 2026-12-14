@@ -1,6 +1,6 @@
 // What a refused "Start the knockout" press says (P1 group 3, #2). It is `classifyActError`'s named sentences, the ones every
 // other stage action on the panel uses, with its two raw-text fallbacks replaced: the server's English never reaches the desk.
-import { classifyActError } from "@/components/v2/stages-panel";
+import { classifyActError } from "@/lib/classify-act-error";
 import { ApiV1Error } from "@/lib/client-v1";
 import type { Locale } from "@/lib/i18n-constants";
 import type { MessageKey } from "@/lib/messages";

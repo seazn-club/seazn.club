@@ -81,7 +81,9 @@ export function advanceOffer(i: {
 
 /** The two requests one press may make. The panel supplies them, with their literal URLs. */
 export interface AdvanceRequests {
-  complete(): Promise<{ completed?: boolean; seed_proposal?: unknown }>;
+  /** `already_complete`: another press or tab completed the stage first; this call did nothing more. */
+  complete(): Promise<{ completed?: boolean; already_complete?: boolean; seed_proposal?: unknown }>;
+  /** Must keep a live draft that names the same slate (`keep_same_slate`): this card may be older than that draft. */
   propose(): Promise<unknown>;
 }
 
@@ -99,7 +101,9 @@ export async function runAdvance(
     const out = await requests.complete();
     // The completion works the draft out itself when every source is complete.
     if (out.seed_proposal) return "drawn";
-    if (out.completed === false) return "not_ready";
+    // `completed: false` alone is the server refusing; with `already_complete` the stage IS complete and may still owe its draft
+    // (the other press's proposal not written yet, or refused by a timetable since unfrozen).
+    if (out.completed === false && out.already_complete !== true) return "not_ready";
   }
   if (offer.waitingOn !== null) return "waiting";
   // A live draft is never worked out again: the organiser may already be reading it.

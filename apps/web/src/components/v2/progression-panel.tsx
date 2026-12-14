@@ -28,12 +28,12 @@
 // runtime function directly, with zero new provider dependency.
 import { useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
-import { useDict, useMsg } from "@/components/i18n/dict-provider";
+import { useDict, useMsg, useMsgPlural } from "@/components/i18n/dict-provider";
 import type { MessageKey } from "@/lib/messages";
 import { apiV1, ApiV1Error } from "@/lib/client-v1";
 import { resolveSlotLabel, type SlotLabelLookup } from "@/lib/slot-label";
+import { advanceErrorText } from "@/lib/advance-stage-error";
 import { seedingErrorMessage } from "@/lib/seeding-error";
-import { SCHEDULE_LOCKED_CODE } from "@/lib/schedule-lock";
 import { plural } from "@/lib/i18n-runtime";
 import type { Locale } from "@/lib/i18n-constants";
 import type { SlotLabel } from "@/server/usecases/stage-seeding";
@@ -240,6 +240,7 @@ export function ProgressionPanel({
   canEdit,
 }: ProgressionPanelProps) {
   const msg = useMsg();
+  const msgPlural = useMsgPlural();
   const dict = useDict();
   const router = useRouter();
   const [editsBySlot, setEditsBySlot] = useState<Map<string, string>>(new Map());
@@ -250,16 +251,10 @@ export function ProgressionPanel({
   const allEntrantIds = useMemo(() => Object.keys(entrantNames), [entrantNames]);
   const tiedSlots = useMemo(() => new Set(proposal?.computed.ties.flatMap((t) => t.slots) ?? []), [proposal]);
 
+  /** Said as the start button says it (`advanceErrorText`): a named code in the reader's language with its numbers, one generic
+   *  sentence for the rest, never the server's English. Compute runs the match writer, so it meets the writer's refusals too. */
   function reportError(err: unknown) {
-    // P1 group 3 (#1): Compute writes a stage's waiting matches when it has none, so a frozen timetable refuses it.
-    if (err instanceof ApiV1Error && err.code === SCHEDULE_LOCKED_CODE) {
-      setError(msg("stage.error.scheduleFrozen"));
-      return;
-    }
-    setError(
-      // W5 app PR B T5 (K22): a cross-pool refusal names its numbers ({pool}, {count}, {entrants}); `extra` carries them.
-      err instanceof ApiV1Error ? seedingErrorMessage(locale, err.code, err.message, err.extra as Record<string, string | number> | undefined) : msg("progression.genericError"),
-    );
+    setError(err instanceof ApiV1Error ? advanceErrorText(err, msg, msgPlural, locale) : msg("progression.genericError"));
   }
 
   async function recompute() {

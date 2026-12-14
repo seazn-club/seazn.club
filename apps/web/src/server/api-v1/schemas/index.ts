@@ -201,7 +201,7 @@ export {
   RestoreCompetitionScheduleRequest, RestoreCompetitionScheduleResult, OverrideStandings,
 } from "./ai-planning.ts";
 export {
-  SeedProposalComputed, SeedProposal, ConfirmSeedProposal, ConfirmSeedProposalResult, LadderChallenge,
+  SeedProposalComputed, SeedProposal, ComputeSeedProposal, ConfirmSeedProposal, ConfirmSeedProposalResult, LadderChallenge,
   SuspensionStatus, DisciplineRulesDoc, PutDisciplineRules, DisciplineRulesResponse, CreateSuspension,
   DecideSuspension, Suspension, PutMarkBody, MarkSummary, IncidentKind, ReportIncident, PutReportBody, MatchReport,
   FixtureReport, FixtureSquadMember,

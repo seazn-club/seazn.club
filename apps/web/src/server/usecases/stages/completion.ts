@@ -161,6 +161,18 @@ export async function completeStage(
   }
 }
 
+/** What a STAGE_COMPLETED_SEEDING_FAILED wrap says about its refusal: the code as `cause`, with the fields its sentence reads. The
+ *  match writer and the resolver refuse with `EngineError`, not `HttpError`; its `data` is not wire contract, so only the seeded
+ *  shortfall's numbers go out (the same list api-v1/http.ts forwards on the direct door). */
+function wrappedCause(err: unknown): Record<string, unknown> {
+  if (err instanceof HttpError) return err.code === undefined ? {} : { ...err.extra, cause: err.code };
+  if (!EngineError.is(err)) return {};
+  const data = (err.data ?? {}) as Record<string, unknown>;
+  if (data.reason !== "seeded_pool_too_few_qualifiers") return { cause: err.code };
+  const { reason, groups, qualifiers, required, stranded } = data;
+  return { cause: err.code, reason, groups, qualifiers, required, stranded };
+}
+
 /** W5 T17: the stage after `current` still has its draw to take - an `on_complete` progression with no fixtures. A first
  *  Complete that the division's schedule freeze refused the draw leaves exactly this (the completion committed, the
  *  generation was skipped), and a repeat after the freeze lifts is that draw's retry (R10h). A `setup` progression is never
@@ -283,7 +295,7 @@ async function progressCompletedStage(
         // Every coded refusal rides inside the wrap by name with its own fields, so the desk says it in the reader's language and
         // never in the server's English (lib/completed-seeding-failed.ts: round-robin and seeding sentences, a frozen timetable,
         // and one generic sentence for the rest).
-        const cause = err instanceof HttpError && err.code !== undefined ? { ...err.extra, cause: err.code } : {};
+        const cause = wrappedCause(err);
         throw new HttpError(
           409,
           err instanceof Error ? err.message : String(err),

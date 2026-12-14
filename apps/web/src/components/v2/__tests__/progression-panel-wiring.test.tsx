@@ -344,6 +344,35 @@ describe("ProgressionPanel — compute/recompute wiring", () => {
   });
 });
 
+// P1 group 3 review I3: Compute runs the match writer now, so it meets the writer's STAGE_NOT_READY too. Said as the start
+// button says it: the named shortfall with its numbers, or one generic sentence - never the server's English.
+describe("ProgressionPanel — a set-up refusal from the match writer", () => {
+  const en = enUi as Record<string, string>;
+  const shortfall = { reason: "seeded_pool_too_few_qualifiers", groups: 2, qualifiers: 3, required: 4, stranded: 1 };
+  const filled = en["schedule.error.tooFewSeededQualifiers"]!.replace(/\{(\w+)\}/g, (_, k: string) => String({ ...shortfall, have: shortfall.qualifiers }[k as "groups"]));
+
+  it("is said in the reader's sentence, never the server's", async () => {
+    const { ApiV1Error } = await import("@/lib/client-v1");
+    expect(filled, "premise: every placeholder has a number").not.toContain("{");
+    let checked = 0;
+    for (const [extra, sentence] of [
+      [shortfall, filled],
+      [{}, en["schedule.error.advanceFailed"]!],
+    ] as const) {
+      net.handler = async () => {
+        throw new ApiV1Error("raw server english about qualifiers", 422, "STAGE_NOT_READY", extra);
+      };
+      const island = renderIsland(ProgressionPanel, baseProps({ proposal: null }));
+      await (propsOf(findButtonByText(island.tree(), "Compute proposal")!).onClick as () => Promise<void> | void)();
+      await new Promise((r) => setTimeout(r, 0));
+      expect(island.text(), sentence).toContain(sentence);
+      expect(island.text()).not.toContain("raw server english");
+      checked++;
+    }
+    expect(checked).toBe(2);
+  });
+});
+
 describe("ProgressionPanel — API errors resolve through seedingErrorMessage, never a raw code", () => {
   it("a SEEDING_TIE_UNRESOLVED confirm failure shows the translated copy, not the wire code", async () => {
     const { ApiV1Error } = await import("@/lib/client-v1");

@@ -195,3 +195,23 @@ describe("seedingErrorMessage - a source mid-correction (A2)", () => {
     expect(files.en!["seeding.sourceMidCorrection"]).toMatch(/again/i);
   });
 });
+
+// P1 group 3 review I1: the SEEDING_SLOTS_MISMATCH sentence sent the organiser to Rebuild fixtures, which the server refuses for
+// every stage with seeding rules (the only stages that raise it). The remedy that works is delete and Add stage again
+// (start-next-stage-db.test.ts drives it). The button names are each locale's own ui.json entries.
+describe("SEEDING_SLOTS_MISMATCH names a remedy the desk has", () => {
+  it("names Add stage by its own label in every locale, and never Rebuild", () => {
+    let checked = 0;
+    for (const locale of LOCALES) {
+      const ui = JSON.parse(readFileSync(resolve(__dirname, `../../dictionaries/${locale}/ui.json`), "utf8")) as Record<string, string>;
+      const addStage = ui["schedule.addStageBtn"]!;
+      const rebuild = ui["progression.rosterDrift.rebuildCta"]!;
+      expect(addStage && rebuild, `premise: ${locale} labels both buttons`).toBeTruthy();
+      const said = seedingErrorMessage(locale, "SEEDING_SLOTS_MISMATCH", "fallback");
+      expect(said, locale).toContain(addStage);
+      expect(said, `${locale}: Rebuild is refused on these stages`).not.toContain(rebuild);
+      checked++;
+    }
+    expect(checked).toBe(LOCALES.length);
+  });
+});

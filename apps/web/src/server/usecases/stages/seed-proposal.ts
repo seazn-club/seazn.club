@@ -110,7 +110,7 @@ function wireQualifier(q: ResolvedSeat, resolved: readonly { id: string }[], des
 
 /** The refusal for matches that no longer hold a seat for every qualifier: drawn for other rules, so only a Rebuild redraws them. */
 const slotsMismatch = (stageId: string): HttpError =>
-  new HttpError(422, "this stage's matches don't match its current seeding rules — rebuild its fixtures first", "SEEDING_SLOTS_MISMATCH", { stageId });
+  new HttpError(422, "this stage's matches don't match its current seeding rules — delete the stage and add it again", "SEEDING_SLOTS_MISMATCH", { stageId });
 
 /**
  * Compute (or recompute) a DRAFT seed proposal for a `timing: "setup"`
@@ -135,7 +135,8 @@ const slotsMismatch = (stageId: string): HttpError =>
 export async function computeSeedProposal(
   auth: AuthCtx,
   stageId: string,
-  /** B3 fix wave (m-6): a re-proposal the system makes after a source moved (`seed-stale.ts`), never the organiser's Recompute.
+  /** B3 fix wave (m-6): a re-proposal the system makes after a source moved (`seed-stale.ts`), or the one-press start working from
+   *  a page that may be older than the draft (`keep_same_slate`) - never the organiser's Recompute.
    *  When the live draft already names the SAME slate (qualifiers, ties, the third-place note) - only the standings it was read
    *  from moved, as on each intermediate write of a correction - that draft is refreshed in place (its `standingsHash`, so the
    *  confirm's freshness check reads it current) instead of being staled for an identical new row. */

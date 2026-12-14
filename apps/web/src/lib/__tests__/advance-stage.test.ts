@@ -167,7 +167,7 @@ const OFFER: AdvanceOffer = {
 };
 
 /** The two requests a press may make, recorded in order. */
-function doors(completeAnswer: { completed?: boolean; seed_proposal?: unknown } = { completed: true }) {
+function doors(completeAnswer: { completed?: boolean; already_complete?: boolean; seed_proposal?: unknown } = { completed: true }) {
   const calls: string[] = [];
   return {
     calls,
@@ -199,6 +199,15 @@ describe("runAdvance — one press", () => {
     const d = doors({ completed: false });
     expect(await runAdvance(OFFER, undefined, d)).toBe("not_ready");
     expect(d.calls).toEqual(["complete"]);
+  });
+
+  // Review I4: another press or tab completed it first. `completed: false` there is not a refusal.
+  it("treats an already completed stage as completed: it asks for the draft, or says which source it still waits on", async () => {
+    const done = { completed: false, already_complete: true, seed_proposal: null };
+    const d = doors(done);
+    expect(await runAdvance(OFFER, undefined, d)).toBe("drawn");
+    expect(d.calls).toEqual(["complete", "propose"]);
+    expect(await runAdvance({ ...OFFER, waitingOn: "Group B" }, undefined, doors(done))).toBe("waiting");
   });
 
   it("stops at another open source, after completing this one", async () => {
