@@ -1,5 +1,5 @@
 // Shared state and helpers (pass/fail counters, check, sessions, the HTTP/DB helpers, tag): see the header of that file.
-import { newSession, check, signIn, tag, v1, v1data } from "../harness.ts";
+import { newSession, check, signIn, tag, v1, v1data, BASE, call, cookieHeader } from "../harness.ts";
 
 /**
  * P4/D1a: template instantiation through the REAL route — one template end
@@ -13,6 +13,11 @@ import { newSession, check, signIn, tag, v1, v1data } from "../harness.ts";
 export async function templateInstantiationSuite(): Promise<void> {
   const free = newSession();
   await signIn(free, `delivered+dtx_template_${tag}@resend.dev`);
+
+  // P1 G2 (#33): the template gallery names each template's sport, in the server-rendered page.
+  const [org] = (await call(free, "/api/orgs")) as { slug: string }[];
+  const gallery = await (await fetch(`${BASE}/o/${org.slug}/c/new`, { headers: { cookie: cookieHeader(free) } })).text();
+  check("template gallery: the cards name their sport", gallery.includes('data-testid="template-card-sport"'));
   const created = v1data<{
     competitionId: string;
     slug: string;

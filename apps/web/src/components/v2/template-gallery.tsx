@@ -35,6 +35,7 @@ import {
 import { doubleElimFormatReason } from "@/lib/feature-copy";
 import { DateTimeField } from "@/components/v2/shared/datetime-field";
 import { DATE_TOO_FAR, dateTooFar, maxCompetitionDate, maxDateLabel } from "@/lib/competition-date-limit";
+import { endsOnAfterStartChange } from "@/lib/new-competition-form";
 import { routes } from "@/lib/routes";
 import { useLocaleOrDefault, useT } from "@/components/i18n/dict-provider";
 import { ordinalText, type OrdinalKeys } from "@/lib/bestnth-basis-note";
@@ -348,6 +349,15 @@ function TemplateChoiceFields({
   );
 }
 
+/** The sports a template is played in, for its card and sheet: each named once. A division with no sport of its own
+ *  (the sheet asks for it) reads "Any sport". */
+export function templateSportLine(template: CompetitionTemplate, msg: Msg): string {
+  const names = template.divisions.map((division) =>
+    isAnyDivision(division) ? msg("templates.gallery.anySport") : sportLabel(division.sportKey, msg),
+  );
+  return [...new Set(names)].join(", ");
+}
+
 export function TemplateCard({
   template,
   msg,
@@ -380,6 +390,10 @@ export function TemplateCard({
       className="card flex flex-col items-start gap-2 p-5 text-left transition hover:border-purple-300 hover:shadow-md"
     >
       <span className="text-base font-semibold text-purple-900">{msg(template.i18n.nameKey)}</span>
+      {/* `normal-case`: the house chip capitalises every word, which would title-case "Tous les sports". */}
+      <span data-testid="template-card-sport" className="chip normal-case">
+        {templateSportLine(template, msg)}
+      </span>
       <span className="text-sm text-slate-500">{msg(template.i18n.descriptionKey)}</span>
       <span className="mt-1 text-xs font-medium text-purple-600">
         {/* A template that names no field of its own (X-BD-3) has no entrant total to state: the sheet asks for it. */}
@@ -452,6 +466,12 @@ export function TemplateDetailSheet({
   const maxDate = maxCompetitionDate(new Date());
   const dateTooFarText = (max: string) => msg("comp.validation.dateTooFar", { date: maxDateLabel(locale, max) });
   const tooFar = dateTooFar({ starts_on: startsOn, ends_on: endsOn }, maxDate) !== null;
+
+  /** Ends follows Starts, as in the blank form (see `endsOnAfterStartChange`). */
+  function pickStart(next: string) {
+    setEndsOn(endsOnAfterStartChange({ prevStart: startsOn, nextStart: next, endsOn }));
+    setStartsOn(next);
+  }
 
   async function submit(e: React.FormEvent) {
     e.preventDefault();
@@ -619,7 +639,7 @@ export function TemplateDetailSheet({
             label={msg("comp.wizard.startsOn")}
             max={maxDate}
             value={startsOn}
-            onChange={setStartsOn}
+            onChange={pickStart}
           />
           <DateTimeField
             kind="date"
@@ -647,6 +667,12 @@ export function TemplateDetailSheet({
             {msg("templates.detail.noSports")}
           </p>
         )}
+
+        <div>
+          <span data-testid="template-detail-sport" className="chip normal-case">
+            {templateSportLine(template, msg)}
+          </span>
+        </div>
 
         <p>{msg(template.i18n.descriptionKey)}</p>
 
