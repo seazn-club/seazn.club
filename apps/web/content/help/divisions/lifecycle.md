@@ -9,7 +9,7 @@ A division is **Draft**, then **Live**, then **Completed**. The badge next to th
 
 ## Draft
 
-You are setting up. Add entrants and seeds, pick a format, generate fixtures, clear them and try another format. Nothing is scored yet. When the fixtures look right, choose **Start tournament**.
+You are setting up. Add entrants and seeds, pick a format, generate fixtures, clear them and try another format. Nothing is scored yet. **Start tournament** appears once the division has matches (a ladder, which has no fixture list, shows it straight away). When the fixtures look right, choose it.
 
 While the division is a draft, changing the format with fixtures already generated asks first. The **Format** button lists what it will clear: the stages, the unplayed fixtures. It says entrants, seeds and division rules stay, and that you generate the new fixtures afterwards. Choose **Clear and change format** to go ahead, or the keep button to stay on the current format.
 
@@ -17,7 +17,7 @@ While the division is a draft, changing the format with fixtures already generat
 
 **Start tournament** locks the entrant list for most formats. The Start dialog says which case you are in. A format that closes the list says "Entrant list closes. Withdrawals still work; no one new can be added.", and the Entrants tab then says the list is locked and that withdrawals still work. A format that takes late players says so instead, and the table below lists them.
 
-Once a stage is running, the **Format** button on **Division rules** shows a lock, and the stage card says "Locked: the stage has started".
+Once a stage is running, the **Format** button on **Division rules** shows a lock, and the stage card says "Locked: the stage has started". After the first match has started, the **Division rules** card folds into a **Division rules** button in the **Fixtures** tab's filter bar; press it to open the card.
 
 Who can still join a live division depends on the format and on how far play has gone:
 

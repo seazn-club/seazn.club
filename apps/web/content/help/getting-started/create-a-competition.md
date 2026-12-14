@@ -11,7 +11,7 @@ A **competition** is the event itself: "Summer League 2026" or "Spring Smash". I
 
 On a new organisation, press **Create my first competition →** on the welcome screen. Anywhere else, open your organisation's home page and press **+ New Competition**. (An empty home page also offers **Create your first competition**.)
 
-The **New competition** page opens on a gallery of ready-made formats such as **Grand Slam — 128 draw** and **Swiss — 11 rounds**. This page follows **Start from blank**.
+The **New competition** page opens on a gallery of ready-made formats such as **Grand Slam — 128 draw** and **Swiss**, whose number of rounds follows how many players you have until round 1 is drawn. This page follows **Start from blank**.
 
 ## Fill it in
 

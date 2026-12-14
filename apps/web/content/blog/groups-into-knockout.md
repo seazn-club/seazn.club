@@ -2,7 +2,7 @@
 title: How do teams go from the groups into the knockout?
 description: The top teams of each group are seated in group order, winners first, then runners-up. Seazn keeps teams from one group apart in round one.
 date: 2026-11-23
-updated: 2026-12-10
+updated: 2026-12-14
 author: Seazn
 topic: groups
 sports: all
@@ -49,9 +49,9 @@ How Seazn prevents it:
 
 ### Reviewing before locking
 
-Generate the knockout stage ahead of time so its empty slots exist. Once groups finish:
+When every group match has a result, press **Start the knockout** on the group stage card. It completes the groups and drafts the draw.
 
-- The fixtures screen shows **"{{fact:groups-into-knockout.proposalBadge}}"** with **"{{fact:groups-into-knockout.proposalHeading}}"** and the bracket note *"{{fact:groups-into-knockout.drawNote}}"*.
+- A dot marks the Fixtures tab (**"{{fact:groups-into-knockout.proposalBadge}}"**), and the knockout shows **"{{fact:groups-into-knockout.proposalHeading}}"** with the bracket note *"{{fact:groups-into-knockout.drawNote}}"*.
 - Nothing locks until you press **"{{fact:groups-into-knockout.confirmButton}}"** ({{fact:groups-into-knockout.confirmFinal}}).
 
 ## In every sport

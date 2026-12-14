@@ -13,7 +13,7 @@ On the **Fixtures** tab, **+ Add stage** has a **Qualify from table** choice, an
 
 With 12 or more entrants, the Format list also offers **Groups → Super groups → Knockout**. Groups of about four play first. The top two of each go into two super groups, and the top two of each super group play semi-finals and a final. **Pools** sets the number of first groups: it opens at about one for every four entrants, and takes three or more.
 
-When the groups finish, the knockout stage shows a **Seed proposal** card with **Proposed qualifiers**. Choose **Confirm proposal** to fill the bracket. The card warns that once confirmed, Undo cannot take the draw back. Unless you set your own order, the bracket seeds in the standard way, so the top two seeds meet only in the final.
+When every group match has a result, press **Start the knockout** on the group stage card. Until then the button is greyed and says why, for example how many games are still to finish. It completes the groups and shows **Proposed qualifiers** for the knockout. Choose **Confirm proposal** to fill the bracket. The card warns "Once confirmed, Undo can't take this draw back." With super groups, the first groups' card reads **Start the Super groups**, and you confirm that draw the same way. A knockout you add after the groups with **+ Add stage** has its matches straight away, with empty places until you confirm the draw. Unless you set your own order, the bracket seeds in the standard way, so the top two seeds meet only in the final.
 
 ## Through the API
 

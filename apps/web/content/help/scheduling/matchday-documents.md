@@ -11,7 +11,7 @@ The **Documents** menu gives you the paperwork for the day: a timetable for the 
 
 ## Open the menu
 
-Open the division, go to the **Fixtures** tab and select **Documents**. The menu lists eight documents:
+Open the division, go to the **Fixtures** tab and select **Documents** in the filter bar. The menu lists eight documents:
 
 | Document | PDF | XLSX |
 | --- | --- | --- |

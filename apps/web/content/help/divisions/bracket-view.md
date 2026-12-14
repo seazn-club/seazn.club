@@ -12,11 +12,11 @@ A knockout stage draws as a bracket: the early rounds on the outside, converging
 
 Open the division's **Fixtures** tab. A knockout's bracket is already open on its stage card, above the match list. **Bracket** on the card closes it and opens it again; on a phone it is in the **Stage tools** menu. The match list has a heading for each round: **Quarter-finals**, **Semi-finals** and **Final**.
 
-When a knockout or double elimination has byes in round 1, a line on the stage card names who has them and why: they are the top seeds, the best-placed qualifiers, drawn at random, or the top seeds first with the rest drawn.
+When a knockout or double elimination has byes in round 1, a line on the stage card names who has them and why: they are the top seeds, the best-placed qualifiers, drawn at random, or the top seeds first with the rest drawn. In the match list, a bye row shows the name and **Bye — goes straight to the next round**.
 
 On a phone the tree is wider than the screen, so you swipe it sideways.
 
-**Third place** is a choice on the stage card: **Shared** or **Play-off match**. With **Shared**, no third-place match is drawn. The choice cannot change once play has started.
+**Third place** is in the knockout stage card's **Match rules**: **Shared** or **Play-off match**, saved as soon as you pick. With **Shared**, no third-place match is drawn. With a play-off, the card says "Third place: play-off match". The choice cannot change once play has started.
 
 A double elimination's stage card has a **Grand final** choice: **Reset if needed** or **Single match**. A new double elimination opens at **Reset if needed**. If the winners' bracket champion loses the grand final, the two play once more to decide the title. With **Single match**, one match decides it, whoever wins. You can change the choice until the first grand final has a result. After that the card reads **The grand final has been played. This cannot change now.** Choosing **Single match** removes the reset match. If it had a time and court, the card tells you that slot is free again, and a reset match you turn back on has no time or court yet.
 

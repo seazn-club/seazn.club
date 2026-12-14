@@ -38,7 +38,7 @@ The variant and the match rules decide how a match is scored. They start from th
 
 **What this makes** shows an estimate, such as 15 matches in 4 rounds for 16 entrants on 2 courts. You add the real entrants after you create the division. Each choice has an **Edit** button and a note about where to change it later. Press **Create division**.
 
-You land on the division's **Fixtures** tab. The stage is **Pending** with a **Generate fixtures** button. A knockout adds "Needs at least 4 entrants". Next: [add entrants](/help/getting-started/add-entrants).
+You land on the division's **Fixtures** tab. The stage is **Pending** with a **Generate fixtures** button (**Draw round 1** on a Swiss). A knockout adds "Needs at least 4 entrants". **Start tournament** appears once there are matches. Next: [add entrants](/help/getting-started/add-entrants).
 
 ## Limits
 
@@ -58,4 +58,4 @@ When the competition is full, the builder lets you reach **Review**. A panel the
 
 ## Change it later
 
-The format can change until scoring starts, from **Format** on the **Division rules** card of the **Fixtures** tab. The Review step says the same: "Later: Fixtures › Division rules › Format, until scoring starts." After the first score, the tab says "Format is locked once scoring starts." See [a division's life](/help/divisions/lifecycle) for what locks and when, and [division settings](/help/divisions/settings) for the **Settings** tab.
+The format can change until scoring starts, from **Format** on the **Division rules** card of the **Fixtures** tab. The Review step says the same: "Later: Fixtures › Division rules › Format, until scoring starts." After a match has started, that card is folded into a **Division rules** button in the tab's filter bar, and its **Format** button is locked: "Format is locked once scoring starts." See [a division's life](/help/divisions/lifecycle) for what locks and when, and [division settings](/help/divisions/settings) for the **Settings** tab.

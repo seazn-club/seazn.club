@@ -2,7 +2,7 @@
 title: Two teams finish level on points: who finishes higher?
 description: Level teams are split by an ordered list of checks, and the first check that tells them apart decides who finishes higher in the table.
 date: 2026-11-23
-updated: 2026-12-10
+updated: 2026-12-14
 author: Seazn
 topic: tie-breaks
 sports: all
@@ -75,7 +75,7 @@ Once a stage starts, its card reads **"Locked: the stage has started"** and its 
 
 ## Where you set it
 
-Open your division's **Fixtures** tab and select **Tie-breaks** on **Division rules** or on an individual stage card:
+Open your division's **Fixtures** tab and select **Tie-breaks** on **Division rules** or on an individual stage card. Once a match has started, press **Division rules** in the tab's filter bar to open that card.
 
 - The primary ranking measure stays **always first**, and drawing of lots stays **always last**.
 - Reorder, add, or remove any step in between (football also offers presets under **Reset to**).
