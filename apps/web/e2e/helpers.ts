@@ -12,6 +12,9 @@ import {
 // hand-maintained list.
 import type { PassKey } from "../src/lib/currency";
 import type { DiscountProduct } from "../src/lib/discount-products";
+// A VALUE import with zero imports of its own (like platform-fee below): the key of the cache entry the sale switches are read from, so the
+// helpers that write a sale row by SQL delete the SAME entry the product reads and `setDiscount` drops.
+import { discountsCacheKey } from "../src/lib/discount-cache-key";
 import { routes } from "../src/lib/routes";
 // The one VALUE import from the app, and deliberately so: lib/platform-fee.ts
 // has zero imports of its own (no server-only, no db, no Redis), so nothing of
@@ -2067,10 +2070,10 @@ export async function platformFeePercentSql(): Promise<number | null> {
  * changedBy }`). A row the decoder refuses reads as OFF, so a malformed seed makes every positive check fail loudly rather
  * than pass on a sale that never drew.
  *
- * WRITES THE ROW, NOT THE CACHE. `lib/discount-read.ts` caches the rows for 300 s in Redis and only `setDiscount` drops that
- * entry. CI's e2e jobs run with no REDIS_URL (every read goes to Postgres), which is why a SQL seed is visible at once there;
- * on a server WITH Redis a seed can sit unseen for five minutes. The display spec asserts the chip appears after the seed, so
- * a stale cache fails it visibly instead of passing vacuously.
+ * THE ROW AND THE CACHE. `lib/discount-read.ts` caches the rows for 300 s in Redis and only `setDiscount` drops that entry, so
+ * after the write this also drops it (`dropDiscountsCache`) on a target that has one. CI's e2e jobs run with no Redis (every read
+ * goes to Postgres), where there is nothing to drop and the call does nothing. The display spec asserts the chip appears after the
+ * seed, so a cache this missed would fail it visibly instead of passing vacuously.
  */
 export async function setDiscountSql(product: DiscountProduct, percent: number, couponId: string): Promise<void> {
   const value = { percent, on: true, couponId, changedAt: new Date().toISOString(), changedBy: "e2e-seed" };
@@ -2080,18 +2083,45 @@ export async function setDiscountSql(product: DiscountProduct, percent: number, 
       values (${`discount.${product}`}, ${sql.json(value)})
       on conflict (key) do update set value = excluded.value, updated_at = now()`;
   });
+  await dropDiscountsCache();
+}
+
+/**
+ * Drop the sale switches' cache entry on the Redis the SERVER UNDER TEST reads, so a `discount.*` row written by SQL is the one the
+ * next page render sees, not a copy cached up to 300 s ago (`lib/discount-read.ts`). The same invalidation `setDiscount` makes after
+ * a staff write, with the key from the one module both sides read (`lib/discount-cache-key.ts`).
+ *
+ * KEYED ON `E2E_TARGET_REDIS_URL`, NOT `REDIS_URL`: `global-setup.ts` aborts the run when the RUNNER's shell has `REDIS_URL` (the
+ * fail-closed magic-link limiter would throttle the suite's own logins), so a drop gated on it could never run in any suite that
+ * gets to a spec. The target's Redis is named on purpose, by an operator who points the suite at a Redis-backed server. Unset (CI,
+ * seazn-env: neither runs Redis) it does nothing and returns null; set, a failure to connect or delete THROWS, because a stale
+ * entry left behind silently is the defect this exists to remove. Returns how many entries it deleted (0 or 1).
+ */
+export async function dropDiscountsCache(): Promise<number | null> {
+  const url = process.env.E2E_TARGET_REDIS_URL;
+  if (!url) return null;
+  const { default: Redis } = await import("ioredis");
+  const redis = new Redis(url, { lazyConnect: true, maxRetriesPerRequest: 1 });
+  try {
+    await redis.connect();
+    return await redis.del(discountsCacheKey(process.env.DB_SCHEMA));
+  } finally {
+    redis.disconnect();
+  }
 }
 
 /**
  * Take every sale off: delete the three `discount.*` rows (a missing row means OFF). The restore for `setDiscountSql`, and for a
  * spec that switched a sale on through the admin section. Returns how many rows it removed, so a caller can tell "restored" from
- * "there was nothing to restore". Same Redis caveat as `setDiscountSql`.
+ * "there was nothing to restore". Drops the cache entry after the delete, as `setDiscountSql` does.
  */
 export async function clearDiscountsSql(): Promise<number> {
-  return withDb(async (sql) => {
+  const removed = await withDb(async (sql) => {
     const gone = await sql`delete from platform_settings where key like 'discount.%'`;
     return gone.count;
   });
+  await dropDiscountsCache();
+  return removed;
 }
 
 /** One `discount.*` row as stored: its key and its JSON value, verbatim. */
@@ -2113,10 +2143,11 @@ export async function snapshotDiscountsSql(): Promise<DiscountRowSnapshot[]> {
 
 /**
  * Put the `discount.*` rows back to exactly `saved`: delete whatever a spec left, then write each snapshotted row verbatim. Returns
- * how many it wrote (0 on a fresh database, which is the usual CI case: "restore to nothing"). Same Redis caveat as `setDiscountSql`.
+ * how many it wrote (0 on a fresh database, which is the usual CI case: "restore to nothing"). Drops the cache entry after the write, as
+ * `setDiscountSql` does: this is the restore the display spec's `afterAll` leaves the next spec's server reads to.
  */
 export async function restoreDiscountsSql(saved: readonly DiscountRowSnapshot[]): Promise<number> {
-  return withDb(async (sql) => {
+  const written = await withDb(async (sql) => {
     await sql`delete from platform_settings where key like 'discount.%'`;
     for (const row of saved) {
       await sql`
@@ -2126,6 +2157,8 @@ export async function restoreDiscountsSql(saved: readonly DiscountRowSnapshot[])
     }
     return saved.length;
   });
+  await dropDiscountsCache();
+  return written;
 }
 
 export interface OrgInfo {

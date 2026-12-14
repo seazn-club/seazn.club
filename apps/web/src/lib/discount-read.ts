@@ -11,6 +11,7 @@ import "server-only";
 // and a strict decode of the jsonb value. That file is deliberately left alone; the fee path stays byte-identical.
 import { sql } from "@/lib/db";
 import { cacheGet, cacheSet } from "@/lib/cache";
+import { discountsCacheKey } from "@/lib/discount-cache-key";
 import { DISCOUNT_PRODUCTS, isDiscountPercent, type DiscountProduct } from "@/lib/discount-products";
 
 export interface DiscountSetting {
@@ -25,7 +26,6 @@ export interface DiscountSetting {
   changedBy: string;
 }
 
-const CACHE_KEY_PREFIX = "platform:discounts:v1";
 const TTL_SECONDS = 300;
 
 /** The settings key of a product. Exported for the writer (lib/discount-settings.ts), which stores under the same key. */
@@ -39,7 +39,7 @@ export function settingKey(product: DiscountProduct): string {
  * writer, which drops this entry on every change.
  */
 export function cacheKey(): string {
-  return `${CACHE_KEY_PREFIX}:${process.env.DB_SCHEMA ?? "seazn_club"}`;
+  return discountsCacheKey(process.env.DB_SCHEMA);
 }
 
 /** @internal — exported for tests. */
