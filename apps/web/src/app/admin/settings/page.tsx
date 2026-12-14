@@ -32,6 +32,9 @@ export default async function AdminSettingsPage() {
         percent: discounts[p]?.percent ?? null,
         // Pro alone has a length. A stored Pro sale with no `months` (written before the field existed) is a one-month sale.
         months: p === "pro" && discounts[p] ? (discounts[p].months ?? DISCOUNT_MONTHS_DEFAULT) : null,
+        // A sale that is ON but whose Stripe coupon was found deleted (`couponMissingAt`): buyers see no sale and checkout charges list
+        // price, so the card says so. An OFF row keeps the marker but has nothing to act on, so it shows no line.
+        couponMissing: Boolean(discounts[p]?.on && discounts[p]?.couponMissingAt),
         changedAt: discounts[p]?.changedAt ?? null,
         actorEmail: history[i][0]?.actorEmail ?? null,
         history: history[i],

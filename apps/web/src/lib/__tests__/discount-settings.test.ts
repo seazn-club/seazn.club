@@ -56,6 +56,8 @@ describe("decodeDiscount", () => {
     { name: "the highest percent, 90", value: { ...valid, percent: 90 }, ok: true },
     { name: "a Pro row with months 3", value: { ...valid, months: 3 }, ok: true },
     { name: "months 13 (past the band)", value: { ...valid, months: 13 }, ok: false },
+    { name: "a row marked couponMissingAt (the coupon was deleted in Stripe)", value: { ...valid, couponMissingAt: "2026-12-14T11:00:00.000Z" }, ok: true },
+    { name: "couponMissingAt that is not a string", value: { ...valid, couponMissingAt: 5 }, ok: false },
     { name: "jsonb null", value: null, ok: false },
     { name: "jsonb false", value: false, ok: false },
     { name: "an empty string", value: "", ok: false },
@@ -88,7 +90,7 @@ describe("decodeDiscount", () => {
       checked += 1;
     }
     expect(checked).toBe(rows.length);
-    expect(rows.filter((r) => r.ok).length).toBe(5);
+    expect(rows.filter((r) => r.ok).length).toBe(6);
   });
 
   it("returns a copy of the five fields, never the stored object with stray members", () => {
@@ -259,6 +261,15 @@ describe.skipIf(!HAS_DB)("discount settings (database)", () => {
     await sql`insert into platform_settings (key, value) values ('discount.pro', ${sql.json({ ...valid, couponId: "co_legacy" })})`;
     expect((await readDiscounts()).pro).toEqual({ ...valid, couponId: "co_legacy" });
     expect((await activeDiscounts()).pro).toEqual({ percent: 50, couponId: "co_legacy", months: 1 });
+  });
+
+  it("switching a sale whose coupon was deleted ON again writes a fresh row without the marker, and it is quoted again under the new coupon", async () => {
+    await sql`insert into platform_settings (key, value) values ('discount.event_pass', ${sql.json({ ...valid, couponId: "co_deleted", couponMissingAt: "2026-12-14T11:00:00.000Z" })})`;
+    expect((await activeDiscounts()).event_pass, "PREMISE: the marked sale reads as off").toBeNull();
+    const again = await setDiscount({ product: "event_pass", on: true, percent: 50, actorId: actor });
+    expect("couponMissingAt" in again.after).toBe(false);
+    expect(await rawRow("event_pass")).not.toContain("couponMissingAt");
+    expect((await activeDiscounts()).event_pass).toEqual({ percent: 50, couponId: "co_fake_1" });
   });
 
   it("Pro on for 3 months stores months and mints a repeating 3-month coupon; a new length is a new coupon; off keeps the months", async () => {

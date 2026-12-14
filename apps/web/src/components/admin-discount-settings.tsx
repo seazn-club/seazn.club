@@ -40,6 +40,8 @@ export interface DiscountCardState {
   on: boolean;
   percent: number | null;
   months: number | null;
+  /** True while the sale is ON but Stripe no longer has its coupon (deleted in the dashboard): buyers see no sale, so staff must switch it off and on. */
+  couponMissing: boolean;
   changedAt: string | null;
   actorEmail: string | null;
   history: DiscountChange[];
@@ -153,6 +155,8 @@ export function AdminDiscountSettings({ initial, canWrite }: { initial: Discount
           on: stored.on,
           percent: stored.percent,
           months: product === "pro" ? (stored.months ?? DISCOUNT_MONTHS_DEFAULT) : null,
+          // Whatever was written, a write mints a new coupon or turns the sale off: neither leaves a deleted coupon to report.
+          couponMissing: false,
           changedAt: stored.changedAt,
           actorEmail: null,
         },
@@ -322,6 +326,9 @@ export function AdminDiscountSettings({ initial, canWrite }: { initial: Discount
                 </span>
               )}
             </div>
+            {card.couponMissing && (
+              <p className="text-xs font-medium text-red-400">Coupon missing in Stripe: switch the sale off and on to mint a new one</p>
+            )}
             <p className="text-xs text-slate-400">
               {card.changedAt === null
                 ? "Never switched on."

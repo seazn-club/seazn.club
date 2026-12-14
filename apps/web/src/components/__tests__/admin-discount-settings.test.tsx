@@ -65,7 +65,7 @@ import { propsOf, renderIsland, textOf } from "@/components/__tests__/_hook-harn
 
 const fetchCalls: { url: string; body: unknown }[] = [];
 
-const neverOn = { on: false, percent: null, months: null, changedAt: null, actorEmail: null, history: [] };
+const neverOn = { on: false, percent: null, months: null, couponMissing: false, changedAt: null, actorEmail: null, history: [] };
 const allOff = (): DiscountCards => ({ stream_credit_packs: { ...neverOn }, pro: { ...neverOn }, event_pass: { ...neverOn } });
 
 type Island = ReturnType<typeof renderIsland<{ initial: DiscountCards; canWrite: boolean }>>;
@@ -210,7 +210,7 @@ describe("Discounts section on /admin/settings", () => {
 
     // A support user: every control disabled, no Apply, and the page says why.
     const initial = allOff();
-    initial.pro = { on: true, percent: 25, months: 2, changedAt: "2026-12-14T09:00:00.000Z", actorEmail: "boss@example.com", history: [] };
+    initial.pro = { on: true, percent: 25, months: 2, couponMissing: false, changedAt: "2026-12-14T09:00:00.000Z", actorEmail: "boss@example.com", history: [] };
     const ro = renderIsland(AdminDiscountSettings, { initial, canWrite: false });
     for (const p of DISCOUNT_PRODUCTS) {
       expect(propsOf(percentBox(ro, p)).disabled, `${p} percent box`).toBe(true);
@@ -221,5 +221,23 @@ describe("Discounts section on /admin/settings", () => {
     expect(ro.text()).toContain("On: 25% off for the first 2 months");
     expect(ro.text()).toContain("by boss@example.com");
     expect(ro.text()).toContain("Read-only");
+  });
+
+  it("a sale whose Stripe coupon was deleted shows the red 'Coupon missing' line once, on its own card; a healthy sale and a card that is off show none", () => {
+    const MISSING = "Coupon missing in Stripe: switch the sale off and on to mint a new one";
+    const stamp = { months: null, changedAt: "2026-12-14T09:00:00.000Z", actorEmail: "boss@example.com", history: [] };
+    const initial = allOff();
+    initial.pro = { ...stamp, on: true, percent: 35, months: 1, couponMissing: true };
+    initial.event_pass = { ...stamp, on: true, percent: 20, couponMissing: false };
+    const h = renderIsland(AdminDiscountSettings, { initial, canWrite: true });
+    expect(h.text().split(MISSING).length - 1, "the line appears once on the page: only the Pro sale is missing its coupon").toBe(1);
+    const line = h.tree().filter((el) => textOf(propsOf(el).children as never).trim() === MISSING);
+    expect(line, "one element carries it").toHaveLength(1);
+    expect(String(propsOf(line[0]).className), "in red").toContain("text-red-400");
+
+    const healthy = allOff();
+    healthy.event_pass = { ...stamp, on: true, percent: 20, couponMissing: false };
+    expect(renderIsland(AdminDiscountSettings, { initial: healthy, canWrite: true }).text()).not.toContain(MISSING);
+    expect(renderIsland(AdminDiscountSettings, { initial: allOff(), canWrite: true }).text()).not.toContain(MISSING);
   });
 });
