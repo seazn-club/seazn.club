@@ -1,7 +1,7 @@
 import "server-only";
 import type postgres from "postgres";
 import { withTenant, type Tx } from "@/lib/db";
-import { HttpError } from "@/lib/errors";
+import { HttpError, refusalPart } from "@/lib/errors";
 import {
   chessIndividualOnlyError,
   entrantsOverrideWidensBeyondIndividual,
@@ -33,6 +33,7 @@ import { assertTimeControl } from "@/server/external-play/time-controls";
 import type { BoardgameClockInput } from "@/server/external-play/clock";
 import { assertOnlineChessOffered } from "../external-play/online-chess-flag";
 import { decideOnlineSize, lockCompetitionDivisions, writeOnlineSize } from "../online-package";
+import { insertStageBatch, prepareStageBatch } from "../stages";
 import type { OnlineSize } from "@/lib/online-chess-package";
 import { type DivisionRow, COLS } from "./types";
 import { deriveYouth, assertCompetitionNotEnded } from "./helpers";
@@ -53,6 +54,83 @@ export async function fireDivisionCreated(
     orgId: auth.orgId,
     properties: { sport_key: sportKey, competition_id: competitionId },
   });
+}
+
+/** The competition a new division goes into: 404 for one the tenant cannot see, 409 for a finished one. */
+async function assertCompetitionTakesDivisions(tx: Tx, competitionId: string): Promise<void> {
+  const [comp] = await tx`select 1 from competitions where id = ${competitionId}`;
+  if (!comp) throw new HttpError(404, "competition not found");
+  await assertCompetitionNotEnded(tx, competitionId);
+}
+
+/** The division the request will store: its pinned module version, its config (the variant preset under the request's
+ *  overrides, validated by the sport) and its camera policy. Refuses everything the sport's own module refuses. Asked by the
+ *  insert transaction, and first, for a request with `stages`, by a read ahead of it: the stage gates judge this division
+ *  before its row exists. */
+async function resolveDivisionWrite(tx: Tx, input: CreateDivision) {
+  // Sport catalog carries the latest shipped module version; the division
+  // pins it now and forever (doc 02 §4).
+  const [sport] = await tx<{ module_version: string }[]>`
+    select module_version from sports where key = ${input.sport_key}`;
+  if (!sport) throw new HttpError(422, `unknown sport '${input.sport_key}'`);
+
+  // Variant preset: system (org_id null) or this org's own (RLS scopes it).
+  const [variant] = await tx<{ config: Record<string, unknown> }[]>`
+    select config from sport_variants
+    where sport_key = ${input.sport_key} and key = ${input.variant_key}
+    order by org_id nulls last limit 1`;
+  if (!variant) {
+    throw new HttpError(422, `unknown variant '${input.variant_key}' for ${input.sport_key}`);
+  }
+
+  // Merge preset + overrides, then validate the snapshot through the pinned
+  // module's own schema — an invalid config never reaches the DB.
+  const sportModule = resolveModule(input.sport_key, sport.module_version);
+  const merged = { ...variant.config, ...input.config };
+  const parsed = sportModule.configSchema.safeParse(merged);
+  if (!parsed.success) {
+    throw new EngineError("CONFIG_INVALID", `invalid ${input.sport_key} config`, {
+      issues: parsed.error.issues,
+    });
+  }
+  const finalConfig = parsed.data as Record<string, unknown>;
+  // W2e (spec §5.5, E15; VB-CF-1, TT-CF-1, TN-CF-1): the engine's write-door refusals, after its schema.
+  refuseConfigWriteIssues(sportModule, input.sport_key, finalConfig);
+  // W2d Task 10 (spec §5.5; Task 8 carry): a points table keyed by anything but a set score is refused at write, and
+  // the division's own tie-break order is validated against the sport (`validateCascade`'s kind-independent rules:
+  // every stage created under it is then asked its own kind's, `createStages`). `[]` is an order too: refused, empty.
+  refuseStrayPointsMapKeys(finalConfig);
+  if (input.tiebreakers !== undefined && input.tiebreakers !== null) refuseCascadeForSport(sportModule, finalConfig, input.tiebreakers);
+  const inputCfg = input.config as Record<string, unknown>;
+  const onlinePlay =
+    inputCfg && "onlinePlay" in inputCfg
+      ? assertOnlinePlayValue(input.sport_key, inputCfg.onlinePlay)
+      : readOnlinePlay(null);
+  applyOnlinePlayToConfig(finalConfig, onlinePlay);
+  const incomingEntrants = inputCfg?.entrants;
+  if (incomingEntrants != null && typeof incomingEntrants === "object") {
+    // Chess is individual-only (owner ruling 2026-10-26): the entrant-shape
+    // override may not widen it to pairs or teams. Nothing is stored yet, so
+    // there is no legacy value to tolerate here (patchDivision does).
+    if (isChessSport(input.sport_key) && entrantsOverrideWidensBeyondIndividual(incomingEntrants)) {
+      throw chessIndividualOnlyError();
+    }
+    finalConfig.entrants = incomingEntrants;
+  }
+  // T6: a column, not a config key — absent ⇒ null ⇒ inherit, exactly like
+  // every division created before the column existed. No round can be open
+  // on a division that does not exist yet, so there is nothing to gate and
+  // nothing changed to audit.
+  const cameraPolicy = assertCameraPolicyValue(input.camera_policy);
+  assertCameraPolicyForSport(input.sport_key, cameraPolicy);
+  // T5-I1/T6 (M12): a division played online must have a clock the Board
+  // API will actually play, and the organiser learns that HERE, at setup —
+  // a 1+0 is CREATED by Lichess and then every move is refused, so a later
+  // check would only fire at round open. Over-the-board chess is untouched.
+  if (readOnlinePlay(finalConfig) === "lichess") {
+    assertTimeControl(finalConfig.clock as BoardgameClockInput | undefined);
+  }
+  return { moduleVersion: sport.module_version, config: finalConfig, cameraPolicy };
 }
 
 export async function createDivision(
@@ -87,11 +165,26 @@ export async function createDivision(
   const onlinePlanCap =
     onlineAsked && input.online_size !== undefined ? await getLimit(auth.orgId, "entrants.per_division.max", competitionId) : null;
   let onlineSize: OnlineSize | null = null;
+  // The format (P1 group 2): its gates are pooled reads, so they are asked here, before the transaction, of the division
+  // as it will be stored. Its writes run at the end of the transaction, below.
+  let format: { inputs: NonNullable<CreateDivision["stages"]>; stageCap: number | null; frozen: ReadonlySet<string> } | null = null;
+  if (input.stages !== undefined) {
+    const planned = await withTenant(auth.orgId, async (tx) => {
+      await assertCompetitionTakesDivisions(tx, competitionId);
+      return resolveDivisionWrite(tx, input);
+    });
+    const gates = await prepareStageBatch(
+      auth,
+      { competition_id: competitionId, sport_key: input.sport_key, module_version: planned.moduleVersion, config: planned.config },
+      input.stages,
+    ).catch((err: unknown) => {
+      throw refusalPart(err, "format");
+    });
+    format = { inputs: input.stages, ...gates };
+  }
 
   const row = await withTenant(auth.orgId, async (tx) => {
-    const [comp] = await tx`select 1 from competitions where id = ${competitionId}`;
-    if (!comp) throw new HttpError(404, "competition not found");
-    await assertCompetitionNotEnded(tx, competitionId);
+    await assertCompetitionTakesDivisions(tx, competitionId);
 
     // Doc 10 §1: `divisions.per_competition.max` (Community's real bite: 4 —
     // V270 set 2, V319 raised it). Counted in the same tx as the insert
@@ -110,68 +203,7 @@ export async function createDivision(
              or (division_has_results(d.id) and d.slot_waived_at is null))`;
     assertWithinLimit(divisionCap, "divisions.per_competition.max", n + 1);
 
-    // Sport catalog carries the latest shipped module version; the division
-    // pins it now and forever (doc 02 §4).
-    const [sport] = await tx<{ module_version: string }[]>`
-      select module_version from sports where key = ${input.sport_key}`;
-    if (!sport) throw new HttpError(422, `unknown sport '${input.sport_key}'`);
-
-    // Variant preset: system (org_id null) or this org's own (RLS scopes it).
-    const [variant] = await tx<{ config: Record<string, unknown> }[]>`
-      select config from sport_variants
-      where sport_key = ${input.sport_key} and key = ${input.variant_key}
-      order by org_id nulls last limit 1`;
-    if (!variant) {
-      throw new HttpError(422, `unknown variant '${input.variant_key}' for ${input.sport_key}`);
-    }
-
-    // Merge preset + overrides, then validate the snapshot through the pinned
-    // module's own schema — an invalid config never reaches the DB.
-    const sportModule = resolveModule(input.sport_key, sport.module_version);
-    const merged = { ...variant.config, ...input.config };
-    const parsed = sportModule.configSchema.safeParse(merged);
-    if (!parsed.success) {
-      throw new EngineError("CONFIG_INVALID", `invalid ${input.sport_key} config`, {
-        issues: parsed.error.issues,
-      });
-    }
-    const finalConfig = parsed.data as Record<string, unknown>;
-    // W2e (spec §5.5, E15; VB-CF-1, TT-CF-1, TN-CF-1): the engine's write-door refusals, after its schema.
-    refuseConfigWriteIssues(sportModule, input.sport_key, finalConfig);
-    // W2d Task 10 (spec §5.5; Task 8 carry): a points table keyed by anything but a set score is refused at write, and
-    // the division's own tie-break order is validated against the sport (`validateCascade`'s kind-independent rules:
-    // every stage created under it is then asked its own kind's, `createStages`). `[]` is an order too: refused, empty.
-    refuseStrayPointsMapKeys(finalConfig);
-    if (input.tiebreakers !== undefined && input.tiebreakers !== null) refuseCascadeForSport(sportModule, finalConfig, input.tiebreakers);
-    const inputCfg = input.config as Record<string, unknown>;
-    const onlinePlay =
-      inputCfg && "onlinePlay" in inputCfg
-        ? assertOnlinePlayValue(input.sport_key, inputCfg.onlinePlay)
-        : readOnlinePlay(null);
-    applyOnlinePlayToConfig(finalConfig, onlinePlay);
-    const incomingEntrants = inputCfg?.entrants;
-    if (incomingEntrants != null && typeof incomingEntrants === "object") {
-      // Chess is individual-only (owner ruling 2026-10-26): the entrant-shape
-      // override may not widen it to pairs or teams. Nothing is stored yet, so
-      // there is no legacy value to tolerate here (patchDivision does).
-      if (isChessSport(input.sport_key) && entrantsOverrideWidensBeyondIndividual(incomingEntrants)) {
-        throw chessIndividualOnlyError();
-      }
-      finalConfig.entrants = incomingEntrants;
-    }
-    // T6: a column, not a config key — absent ⇒ null ⇒ inherit, exactly like
-    // every division created before the column existed. No round can be open
-    // on a division that does not exist yet, so there is nothing to gate and
-    // nothing changed to audit.
-    const cameraPolicy = assertCameraPolicyValue(input.camera_policy);
-    assertCameraPolicyForSport(input.sport_key, cameraPolicy);
-    // T5-I1/T6 (M12): a division played online must have a clock the Board
-    // API will actually play, and the organiser learns that HERE, at setup —
-    // a 1+0 is CREATED by Lichess and then every move is refused, so a later
-    // check would only fire at round open. Over-the-board chess is untouched.
-    if (readOnlinePlay(finalConfig) === "lichess") {
-      assertTimeControl(finalConfig.clock as BoardgameClockInput | undefined);
-    }
+    const { moduleVersion, config: finalConfig, cameraPolicy } = await resolveDivisionWrite(tx, input);
 
     // Shared by both slug paths so the generated one can be RETRIED against
     // the unique index — `q` is the savepoint, and replaces `tx` inside it.
@@ -195,7 +227,7 @@ export async function createDivision(
                                age_cutoff_month, age_cutoff_day, eligibility_note, youth,
                                camera_policy)
         values (${competitionId}, ${input.name}, ${slug}, ${input.sport_key}, ${input.variant_key},
-                ${q.json(finalConfig as never)}, ${sport.module_version},
+                ${q.json(finalConfig as never)}, ${moduleVersion},
                 ${input.tiebreakers ? q.json(input.tiebreakers as never) : null},
                 ${input.category ?? null}, ${input.age_min ?? null}, ${ageMax},
                 ${input.age_cutoff_month ?? null}, ${input.age_cutoff_day ?? null},
@@ -252,6 +284,18 @@ export async function createDivision(
             if (onlineSize !== null) {
               await writeOnlineSize(etx, { orgId: auth.orgId, divisionId: created.id, divisionName: created.name, size: onlineSize });
             }
+          },
+        }
+      : {}),
+    // The stages go in LAST, after the package row above and back under row security: an online division's stage checks
+    // read that row (the rounds its size includes), so written any earlier they would be skipped. A refusal rolls back
+    // the division and the package with them.
+    ...(format !== null
+      ? {
+          tenantEpilogue: async (etx: Tx, created: DivisionRow) => {
+            await insertStageBatch(etx, created.id, format.inputs, format.stageCap, format.frozen).catch((err: unknown) => {
+              throw refusalPart(err, "format");
+            });
           },
         }
       : {}),

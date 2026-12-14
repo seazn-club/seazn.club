@@ -40,6 +40,19 @@ export const CompetitionStatus = z.enum(["draft", "published", "live", "complete
 // Doc 12 §1: 'scheduled' = timetable published, scoring not yet open.
 export const DivisionStatus = z.enum(["setup", "scheduled", "active", "completed"]);
 export const StageKind = z.enum(["league", "group", "swiss", "knockout", "double_elim", "stepladder", "page_playoff", "americano", "ladder"]);
+/** F5: the engine's TiebreakerKey union, enforced at the edge — an unknown
+ *  key (e.g. the preset NAME "fifa2026") silently no-ops every comparison and
+ *  standings degrade to the deterministic seed-order fallback. 400 instead. */
+export const TiebreakerKeyS = z.enum([
+  "points", "wins", "h2h_points", "h2h_diff", "h2h_for", "diff", "for", "nrr",
+  "set_ratio", "game_ratio", "board_ratio", "point_ratio", "buchholz",
+  "buchholz_cut1", "sberger", "direct", "fair_play", "seed", "lots",
+  // W2d (spec §5.6; Task 4's keys, moved here by PS-2c): the BWF/ITTF/ATP/FIH/IIHF steps and the h2h block modifiers.
+  "set_diff", "point_diff", "h2h_two", "h2h_wins", "h2h_set_ratio", "h2h_point_ratio", "h2h_reapply", "h2h_exclusion",
+  "matches_played", "field_goals",
+  // W3 app-B T1 (X-SW-9; engine 2.0.0): the Swiss chain's opponents' score difference (the sport's own unit).
+  "opp_diff",
+]);
 export const EntrantKind = z.enum(["team", "individual", "pair"]);
 export const EntrantStatus = z.enum(["registered", "confirmed", "withdrawn", "disqualified"]);
 // v3/08 §2: ranked scopes — read < score < manage. "write" is the legacy

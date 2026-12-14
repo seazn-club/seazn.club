@@ -374,22 +374,35 @@ export async function assertStageBatchGates(
   return stageCap;
 }
 
-/** Define (part of) the stage graph for a division. Each stage is written with its kind's preset match rules
- *  (`stage-defaults.ts`, X-SR-6) under any `config.rules` sent with it, validated as `PUT /stages/{id}/rules` validates
- *  a save (SC-P8). The pooled gates first, then the inserts in one transaction (`insertStageBatch`). */
-export async function createStages(auth: AuthCtx, divisionId: string, input: CreateStages): Promise<StageRow[]> {
-  const inputs: StageInput[] = Array.isArray(input) ? input : [input];
+/** Everything a stage batch needs BEFORE its transaction opens: the input's own refusals, the pooled gates
+ *  (`assertStageBatchGates`) and the frozen set, which `insertStageBatch` then takes. Both writers of a NEW batch ask it,
+ *  `createStages` and the create-division request (P1 group 2). `divComp` is the division as it stands - or, at a create,
+ *  as it will be stored; `undefined` (no such division) refuses nothing here and is a 404 in the insert. */
+export async function prepareStageBatch(
+  auth: AuthCtx,
+  divComp: ({ competition_id: string } & PairFormatDivision) | undefined,
+  inputs: readonly StageInput[],
+): Promise<{ stageCap: number | null; frozen: Set<string> }> {
   assertSwissRoundsDeclared(inputs);
-  // Format gates honour an Event Pass on this division's competition
-  // (v3/07 §3), so resolve the competition before gating.
-  const [divComp] = await sql<({ competition_id: string } & PairFormatDivision)[]>`
-    select competition_id, sport_key, module_version, config from divisions where id = ${divisionId}`;
   const stageCap = await assertStageBatchGates(auth, divComp, inputs);
   // Resolved BEFORE the transaction: the lookup queries the POOLED `sql` proxy
   // (`getLimit`), and `withTenant` pins a pooled connection for its whole
   // callback — see entitlement-freeze.ts. The set is keyed on the ORG, so it
   // needs no id the transaction has not read yet, and `assertNotFrozen` is pure.
   const frozen = await frozenCompetitionIds(auth.orgId);
+  return { stageCap, frozen };
+}
+
+/** Define (part of) the stage graph for a division. Each stage is written with its kind's preset match rules
+ *  (`stage-defaults.ts`, X-SR-6) under any `config.rules` sent with it, validated as `PUT /stages/{id}/rules` validates
+ *  a save (SC-P8). The pooled gates first, then the inserts in one transaction (`insertStageBatch`). */
+export async function createStages(auth: AuthCtx, divisionId: string, input: CreateStages): Promise<StageRow[]> {
+  const inputs: StageInput[] = Array.isArray(input) ? input : [input];
+  // Format gates honour an Event Pass on this division's competition
+  // (v3/07 §3), so resolve the competition before gating.
+  const [divComp] = await sql<({ competition_id: string } & PairFormatDivision)[]>`
+    select competition_id, sport_key, module_version, config from divisions where id = ${divisionId}`;
+  const { stageCap, frozen } = await prepareStageBatch(auth, divComp, inputs);
   return withTenant(auth.orgId, (tx) => insertStageBatch(tx, divisionId, inputs, stageCap, frozen));
 }
 
@@ -413,7 +426,7 @@ export async function createStages(auth: AuthCtx, divisionId: string, input: Cre
  *  `for update`, which waits for every key share) and names a masking field (it already holds the row `for no key update`)
  *  crossed the two on a completed division: 40P01. Taking the row first makes them queue on it instead. Same order as
  *  `patchDivision`'s format path (advisory lock, then row); `putStageRules` takes no division row lock. */
-async function insertStageBatch(
+export async function insertStageBatch(
   tx: Tx,
   divisionId: string,
   inputs: readonly StageInput[],

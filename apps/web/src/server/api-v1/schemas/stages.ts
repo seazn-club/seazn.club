@@ -26,9 +26,8 @@ import { AMERICANO_COURTS_INVALID_EN, AMERICANO_MAX_COURTS, AMERICANO_NEEDS_COUR
 // strip-types as the engine imports above do.
 import { TOP_LEVEL_STAGE_DECIDERS } from "../../../lib/top-level-stage-deciders.ts";
 import { AMERICANO_ROUND_MINUTES_REQUIRED_EN, ROUND_MINUTES } from "../../../lib/round-minutes.ts";
-import { Uuid, StageKind, RequiredCourtTags, VenueId, CourtId, Visibility, Slug } from "./common.ts";
+import { Uuid, StageKind, RequiredCourtTags, VenueId, CourtId, Visibility, Slug, TiebreakerKeyS } from "./common.ts";
 import { checkDateOrder, PublicQuotaDegraded } from "./competitions.ts";
-import { TiebreakerKeyS } from "./divisions.ts";
 
 // ---------------------------------------------------------------------------
 // Stages

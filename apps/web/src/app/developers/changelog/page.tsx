@@ -7,6 +7,14 @@ export const metadata: Metadata = { title: "Changelog & versioning" };
 const ENTRIES: { date: string; title: string; lines: string[] }[] = [
   {
     date: "2026-12-14",
+    title: "Create a division and its format in one request",
+    lines: [
+      "New: POST /competitions/{id}/divisions takes an optional `stages`, 1 to 20 stages in the shape of POST /divisions/{id}/stages. The division and its stages are written together, with the same checks and plan gates: a refusal writes neither.",
+      "New: a refusal the format earned carries `part: \"format\"`.",
+    ],
+  },
+  {
+    date: "2026-12-14",
     title: "Working out a stage's draw writes its waiting matches",
     lines: [
       "Changed: POST /stages/{id}/seed-proposal, and the completion that drafts a proposal, now also write the stage's waiting matches (both seats TBD) when it has none. Calling POST /stages/{id}/generate first is no longer needed.",

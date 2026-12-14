@@ -152,4 +152,32 @@ export async function divisionLifecycleSuite(admin: Session, proOrgId: string): 
     "arch: results intact after restore",
     v1data<{ status: string }>(fixture).status === "decided",
   );
+
+  // --- P1 group 2: one request writes a division and its format, or neither.
+  const names = async () =>
+    v1data<{ name: string }[]>(await v1(admin, `/api/v1/competitions/${proCompId}/divisions`)).map((d) => d.name);
+  const whole = await v1(admin, `/api/v1/competitions/${proCompId}/divisions`, "POST", {
+    name: "With format",
+    ...genericDivision,
+    stages: [{ seq: 1, kind: "league", name: "League" }],
+  });
+  check("atomic: create with stages answers 201", whole.status === 201);
+  const wholeStages = await v1(admin, `/api/v1/divisions/${v1data<{ id: string }>(whole).id}/stages`);
+  check(
+    "atomic: the stages were written with the division",
+    v1data<{ kind: string }[]>(wholeStages).map((s) => s.kind).join() === "league",
+  );
+  const before = await names();
+  const noRounds = await v1(admin, `/api/v1/competitions/${proCompId}/divisions`, "POST", {
+    name: "No rounds",
+    ...genericDivision,
+    stages: [{ seq: 1, kind: "swiss", name: "Swiss" }],
+  });
+  check(
+    "atomic: a Swiss without rounds is refused (422 SWISS_ROUNDS_REQUIRED, part format)",
+    noRounds.status === 422 &&
+      noRounds.json.error?.code === "SWISS_ROUNDS_REQUIRED" &&
+      (noRounds.json.error as { part?: string }).part === "format",
+  );
+  check("atomic: and no division is left behind", (await names()).join() === before.join());
 }

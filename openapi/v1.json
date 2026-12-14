@@ -7565,7 +7565,7 @@
         ]
       },
       "post": {
-        "summary": "Create a division (pins sport module version). With onlinePlay 'lichess', 403 ONLINE_CHESS_DISABLED unless the club is offered online chess (the PostHog flag `online-chess`), and 400 INVALID_TIME_CONTROL unless config.clock is one of the curated Board API controls (error.controls lists them); camera_policy null or absent inherits the competition's, and a non-off value on a sport that cannot play online is 422 CAMERA_POLICY_SPORT. Chess divisions take individual players only: a config.entrants override that names pair or team is 422 CHESS_INDIVIDUAL_ONLY. Online, the division's unpaid Online Chess package is opened at `online_size` (absent: 16); a size above the plan's per-division limit is the plan's 402, a size named for a division that does not play online is 422 ONLINE_FORMAT_NOT_SUPPORTED",
+        "summary": "Create a division (pins sport module version). With onlinePlay 'lichess', 403 ONLINE_CHESS_DISABLED unless the club is offered online chess (the PostHog flag `online-chess`), and 400 INVALID_TIME_CONTROL unless config.clock is one of the curated Board API controls (error.controls lists them); camera_policy null or absent inherits the competition's, and a non-off value on a sport that cannot play online is 422 CAMERA_POLICY_SPORT. Chess divisions take individual players only: a config.entrants override that names pair or team is 422 CHESS_INDIVIDUAL_ONLY. Online, the division's unpaid Online Chess package is opened at `online_size` (absent: 16); a size above the plan's per-division limit is the plan's 402, a size named for a division that does not play online is 422 ONLINE_FORMAT_NOT_SUPPORTED. `stages` (optional) writes the format with the division, in one transaction, with the checks and plan gates of POST /divisions/{id}/stages: any refusal writes neither, and a refusal the format earned carries `part: \"format\"`",
         "tags": [
           "divisions"
         ],
@@ -7758,6 +7758,524 @@
                       64,
                       128
                     ]
+                  },
+                  "stages": {
+                    "minItems": 1,
+                    "maxItems": 20,
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "seq": {
+                          "type": "integer",
+                          "minimum": 1,
+                          "maximum": 9007199254740991
+                        },
+                        "kind": {
+                          "type": "string",
+                          "enum": [
+                            "league",
+                            "group",
+                            "swiss",
+                            "knockout",
+                            "double_elim",
+                            "stepladder",
+                            "page_playoff",
+                            "americano",
+                            "ladder"
+                          ]
+                        },
+                        "name": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 200
+                        },
+                        "config": {
+                          "default": {},
+                          "type": "object",
+                          "properties": {
+                            "extraTime": {
+                              "not": {}
+                            },
+                            "overtime": {
+                              "not": {}
+                            },
+                            "shootout": {
+                              "not": {}
+                            },
+                            "superOver": {
+                              "not": {}
+                            },
+                            "tieBoard": {
+                              "not": {}
+                            },
+                            "tiebreakRungs": {
+                              "not": {}
+                            },
+                            "legs": {
+                              "type": "integer",
+                              "minimum": 1,
+                              "maximum": 8
+                            },
+                            "pools": {
+                              "type": "object",
+                              "properties": {
+                                "count": {
+                                  "type": "integer",
+                                  "minimum": 1,
+                                  "maximum": 9007199254740991,
+                                  "description": "One pool per key letter, A to Z: at most 26. Past it the write is refused 422 RR_TOO_MANY_POOLS."
+                                }
+                              },
+                              "required": [
+                                "count"
+                              ],
+                              "additionalProperties": false
+                            },
+                            "thirdPlace": {
+                              "description": "Knockout only: whether the stage plays a third-place match. Not offered on a double elimination, whatever the value: the write is refused 422 DE_THIRD_PLACE_NOT_OFFERED.",
+                              "type": "boolean"
+                            },
+                            "byes": {
+                              "description": "Knockout only: the entrant ids that take the byes. Not offered on a double elimination: the write is refused 422 DE_DRAW_OVERRIDE_NOT_OFFERED.",
+                              "type": "array",
+                              "items": {
+                                "type": "string"
+                              }
+                            },
+                            "slotOrder": {
+                              "description": "Knockout only: an explicit slot map (seed numbers, `null` for an empty slot) that overrides the draw. Not offered on a double elimination: the write is refused 422 DE_DRAW_OVERRIDE_NOT_OFFERED.",
+                              "type": "array",
+                              "items": {
+                                "anyOf": [
+                                  {
+                                    "type": "integer",
+                                    "minimum": -9007199254740991,
+                                    "maximum": 9007199254740991
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ]
+                              }
+                            },
+                            "bracketReset": {
+                              "description": "Double elimination only: whether a second grand final (the reset) is played when the losers' champion wins the first. A double elimination created with no value is stored `true` (\"Reset if needed\"); `false` is \"Single match\" (whoever wins the grand final is champion). A stage stored before this default has no value and stays a single match. Change it later with `PATCH /stages/{id}` `{ \"bracketReset\": boolean }`, until the first grand final has a result.",
+                              "type": "boolean"
+                            },
+                            "countrySeparation": {
+                              "not": {}
+                            },
+                            "mode": {
+                              "type": "string",
+                              "enum": [
+                                "americano",
+                                "mexicano"
+                              ]
+                            },
+                            "courtCount": {
+                              "description": "Americano / mexicano: the courts in play, a whole number from 1 to 8. Fewer is refused 422 AMERICANO_NEEDS_COURT, more 422 AMERICANO_COURTS_INVALID.",
+                              "type": "integer",
+                              "minimum": 1,
+                              "maximum": 8
+                            },
+                            "byeCredit": {
+                              "description": "Americano / mexicano: what a player who sits a round out is credited — `average` (their own average points per game, the default) or `none`. Locked once a fixture of the stage starts.",
+                              "type": "string",
+                              "enum": [
+                                "average",
+                                "none"
+                              ]
+                            },
+                            "matchLength": {
+                              "description": "Americano / mexicano: the round format — `game_out` (each match is played out, the default) or `timed` (each match ends at its target or when the scorer calls Time, whichever comes first; needs `roundMinutes`, else 422 AMERICANO_ROUND_MINUTES_REQUIRED). Locked once a fixture of the stage starts (its first event).",
+                              "type": "string",
+                              "enum": [
+                                "game_out",
+                                "timed"
+                              ]
+                            },
+                            "roundMinutes": {
+                              "description": "Americano / mexicano: a timed round's length in minutes (5-120), shown to the scorer (no clock ends a match). Required with `matchLength: \"timed\"`; read only then. Out of 5-120 is refused 422 AMERICANO_ROUND_MINUTES_REQUIRED `{min, max}`.",
+                              "type": "integer",
+                              "minimum": 5,
+                              "maximum": 120
+                            },
+                            "rounds": {
+                              "description": "Swiss: the rounds (at least 1). Americano: the rotation's rounds, a whole number from 1 to 60 - any other is refused 422 AMERICANO_ROUNDS_INVALID `{min, max}`.",
+                              "type": "integer",
+                              "minimum": 1,
+                              "maximum": 9007199254740991
+                            },
+                            "roundsAuto": {
+                              "description": "Swiss: the round count follows the number of players. While the stage has no matches, `rounds` is a placeholder and the first draw stores the default for the field; changing the count with `PATCH /stages/{id}` stores `false`.",
+                              "type": "boolean"
+                            },
+                            "chess": {
+                              "type": "boolean"
+                            },
+                            "requestedByes": {
+                              "not": {}
+                            },
+                            "pairing": {
+                              "type": "string",
+                              "enum": [
+                                "fold",
+                                "rank_adjacent"
+                              ]
+                            },
+                            "challengeRange": {
+                              "type": "integer",
+                              "minimum": 1,
+                              "maximum": 9007199254740991
+                            },
+                            "ladder_order": {
+                              "type": "array",
+                              "items": {
+                                "type": "string"
+                              }
+                            },
+                            "qualified": {
+                              "type": "array",
+                              "items": {
+                                "type": "string"
+                              }
+                            },
+                            "h2h_scope": {
+                              "type": "string",
+                              "const": "overall"
+                            },
+                            "rngSeed": {
+                              "type": "number"
+                            },
+                            "points": {},
+                            "carry_deltas": {},
+                            "rank_overrides": {},
+                            "round_byes": {
+                              "type": "array",
+                              "items": {
+                                "type": "object",
+                                "properties": {
+                                  "pool": {
+                                    "anyOf": [
+                                      {
+                                        "type": "string"
+                                      },
+                                      {
+                                        "type": "null"
+                                      }
+                                    ]
+                                  },
+                                  "round_no": {
+                                    "type": "integer",
+                                    "minimum": 1,
+                                    "maximum": 9007199254740991
+                                  },
+                                  "leg": {
+                                    "type": "integer",
+                                    "minimum": 1,
+                                    "maximum": 8
+                                  },
+                                  "entrant_id": {
+                                    "type": "string",
+                                    "minLength": 1
+                                  }
+                                },
+                                "required": [
+                                  "pool",
+                                  "round_no",
+                                  "leg",
+                                  "entrant_id"
+                                ],
+                                "additionalProperties": false
+                              }
+                            },
+                            "cross_feeds": {},
+                            "placements": {},
+                            "rules": {
+                              "anyOf": [
+                                {
+                                  "type": "object",
+                                  "propertyNames": {
+                                    "type": "string"
+                                  },
+                                  "additionalProperties": {}
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            }
+                          },
+                          "additionalProperties": false
+                        },
+                        "progression": {
+                          "anyOf": [
+                            {
+                              "type": "object",
+                              "properties": {
+                                "sources": {
+                                  "minItems": 1,
+                                  "maxItems": 8,
+                                  "type": "array",
+                                  "items": {
+                                    "type": "object",
+                                    "properties": {
+                                      "stage": {
+                                        "anyOf": [
+                                          {
+                                            "type": "string",
+                                            "const": "previous"
+                                          },
+                                          {
+                                            "type": "object",
+                                            "properties": {
+                                              "stageId": {
+                                                "type": "string",
+                                                "format": "uuid",
+                                                "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                                              }
+                                            },
+                                            "required": [
+                                              "stageId"
+                                            ],
+                                            "additionalProperties": false
+                                          }
+                                        ]
+                                      },
+                                      "take": {
+                                        "minItems": 1,
+                                        "maxItems": 8,
+                                        "type": "array",
+                                        "items": {
+                                          "anyOf": [
+                                            {
+                                              "type": "object",
+                                              "properties": {
+                                                "kind": {
+                                                  "type": "string",
+                                                  "const": "rankRange"
+                                                },
+                                                "from": {
+                                                  "type": "integer",
+                                                  "minimum": 1,
+                                                  "maximum": 9007199254740991
+                                                },
+                                                "to": {
+                                                  "type": "integer",
+                                                  "minimum": 1,
+                                                  "maximum": 9007199254740991
+                                                }
+                                              },
+                                              "required": [
+                                                "kind",
+                                                "from",
+                                                "to"
+                                              ],
+                                              "additionalProperties": false
+                                            },
+                                            {
+                                              "type": "object",
+                                              "properties": {
+                                                "kind": {
+                                                  "type": "string",
+                                                  "const": "topNPerGroup"
+                                                },
+                                                "n": {
+                                                  "type": "integer",
+                                                  "minimum": 1,
+                                                  "maximum": 16
+                                                }
+                                              },
+                                              "required": [
+                                                "kind",
+                                                "n"
+                                              ],
+                                              "additionalProperties": false
+                                            },
+                                            {
+                                              "type": "object",
+                                              "properties": {
+                                                "kind": {
+                                                  "type": "string",
+                                                  "const": "bestNth"
+                                                },
+                                                "nth": {
+                                                  "type": "integer",
+                                                  "minimum": 1,
+                                                  "maximum": 9007199254740991
+                                                },
+                                                "count": {
+                                                  "type": "integer",
+                                                  "minimum": 1,
+                                                  "maximum": 9007199254740991
+                                                },
+                                                "normaliseUnequalPools": {
+                                                  "type": "boolean"
+                                                }
+                                              },
+                                              "required": [
+                                                "kind",
+                                                "nth",
+                                                "count"
+                                              ],
+                                              "additionalProperties": false
+                                            },
+                                            {
+                                              "type": "object",
+                                              "properties": {
+                                                "kind": {
+                                                  "type": "string",
+                                                  "const": "picks"
+                                                },
+                                                "picks": {
+                                                  "minItems": 1,
+                                                  "type": "array",
+                                                  "items": {
+                                                    "type": "object",
+                                                    "properties": {
+                                                      "pool": {
+                                                        "type": "string",
+                                                        "minLength": 1
+                                                      },
+                                                      "rank": {
+                                                        "type": "integer",
+                                                        "minimum": 1,
+                                                        "maximum": 9007199254740991
+                                                      }
+                                                    },
+                                                    "required": [
+                                                      "pool",
+                                                      "rank"
+                                                    ],
+                                                    "additionalProperties": false
+                                                  }
+                                                }
+                                              },
+                                              "required": [
+                                                "kind",
+                                                "picks"
+                                              ],
+                                              "additionalProperties": false
+                                            },
+                                            {
+                                              "type": "object",
+                                              "properties": {
+                                                "kind": {
+                                                  "type": "string",
+                                                  "const": "roundLosers"
+                                                },
+                                                "round": {
+                                                  "type": "integer",
+                                                  "minimum": 1,
+                                                  "maximum": 9007199254740991
+                                                },
+                                                "count": {
+                                                  "type": "integer",
+                                                  "minimum": 1,
+                                                  "maximum": 9007199254740991
+                                                }
+                                              },
+                                              "required": [
+                                                "kind",
+                                                "round",
+                                                "count"
+                                              ],
+                                              "additionalProperties": false
+                                            },
+                                            {
+                                              "type": "object",
+                                              "properties": {
+                                                "kind": {
+                                                  "type": "string",
+                                                  "const": "firstLosses"
+                                                }
+                                              },
+                                              "required": [
+                                                "kind"
+                                              ],
+                                              "additionalProperties": false
+                                            }
+                                          ]
+                                        }
+                                      }
+                                    },
+                                    "required": [
+                                      "stage",
+                                      "take"
+                                    ],
+                                    "additionalProperties": false
+                                  }
+                                },
+                                "placement": {
+                                  "type": "string",
+                                  "enum": [
+                                    "seeded_map",
+                                    "snake",
+                                    "rank_order"
+                                  ]
+                                },
+                                "map": {
+                                  "maxItems": 64,
+                                  "type": "array",
+                                  "items": {
+                                    "type": "object",
+                                    "properties": {
+                                      "slot": {
+                                        "type": "string",
+                                        "minLength": 1,
+                                        "maxLength": 20
+                                      },
+                                      "source": {
+                                        "type": "string",
+                                        "minLength": 1,
+                                        "maxLength": 40
+                                      }
+                                    },
+                                    "required": [
+                                      "slot",
+                                      "source"
+                                    ],
+                                    "additionalProperties": false
+                                  }
+                                },
+                                "timing": {
+                                  "type": "string",
+                                  "enum": [
+                                    "setup",
+                                    "on_complete"
+                                  ]
+                                },
+                                "carry": {
+                                  "type": "string",
+                                  "enum": [
+                                    "none",
+                                    "points",
+                                    "full"
+                                  ]
+                                }
+                              },
+                              "required": [
+                                "sources",
+                                "placement",
+                                "timing"
+                              ],
+                              "additionalProperties": false
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        }
+                      },
+                      "required": [
+                        "seq",
+                        "kind",
+                        "name",
+                        "config"
+                      ],
+                      "additionalProperties": false
+                    }
                   }
                 },
                 "required": [
