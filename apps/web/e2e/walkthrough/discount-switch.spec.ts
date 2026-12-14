@@ -31,9 +31,9 @@ import type { Currency } from "../../src/lib/currency";
 //   OFF  the next checkout is back to the promotion-code box, no coupon, the list price.
 //
 // The embedded Stripe page is checked too (its own iframe, read as visible text): the total the buyer is about to pay, and the box.
-// That is the half written blind. Stripe's iframe wording is Stripe's to change, so each of those checks is a plain text probe (an
-// amount from `price-kit`, the words "promotion code") and sits AFTER the API check that proves the same fact, so a red on one of them
-// with the API check green is Stripe's page and not the switch.
+// Stripe's iframe wording is Stripe's to change, so each of those checks is a plain text probe (an amount from `price-kit`, and the
+// words of the code box, `PROMO_BOX`) and sits AFTER the API check that proves the same fact, so a red on one of them with the API
+// check green is Stripe's page and not the switch.
 //
 // WHAT IS NOT DONE, on purpose: no card is entered and nothing is paid. The completion webhook is the smoke suite's
 // (scripts/smoke/suites/revshareSale.ts, the pass-session leg, and discountSwitch.ts), the card entry is event-pass.spec.ts's.
@@ -230,9 +230,10 @@ const sessionCurrency = (s: Stripe.Checkout.Session): Currency => {
 /** The body text of the embedded checkout's own frame. */
 const checkoutBody = (page: Page): Locator => page.frameLocator('iframe[src*="stripe.com"]').first().locator("body");
 
-// THE FRAME'S WORDING IS A BLIND PROBE: it was written without ever seeing Stripe's hosted page, and Stripe owns the copy. Every proof
-// of the sale (the coupon, the code box, the amounts) is made against the Checkout Session read back from the API; these probes only
-// add "and the buyer's page says so too". So they are SOFT (a miss is recorded and fails the test at its end, it does not abort the
+// THE FRAME'S WORDING IS STRIPE'S, and it was first guessed: the code box was written as "promotion code" and Stripe's page says
+// "Add code" (CI run 49327604391 read the frame as "Test ModeSeazn Club Event Pass$29.99Add codeView details…"). Every proof of the
+// sale (the coupon, the code box, the amounts) is made against the Checkout Session read back from the API; these probes only add
+// "and the buyer's page says so too". So they are SOFT (a miss is recorded and fails the test at its end, it does not abort the
 // steps after it), and once one has missed the rest are skipped, so a frame that does not read as expected costs one wait and not one
 // per probe. They are never what a green or a red on the sale itself rests on.
 const frameExpect = expect.configure({ soft: true });
@@ -258,7 +259,13 @@ async function expectFrameLacksCodeBox(page: Page, rendered: string): Promise<vo
   await frameExpect(checkoutBody(page), "Stripe's page has no promotion-code box beside a sale").not.toContainText(PROMO_BOX);
 }
 
-const PROMO_BOX = /promotion code/i;
+/**
+ * The code box in Stripe's embedded page. ONE pattern for both directions: the sale-off probes expect it, and the sale-on probe
+ * (`expectFrameLacksCodeBox`) expects its absence, so the two can never drift onto different words. "Add code" is what the page
+ * prints today (measured, run 49327604391); "promotion code" is the wording this probe first guessed, kept because the page may still
+ * use it in another state or language, and it is the API's own name for the box (`allow_promotion_codes`).
+ */
+const PROMO_BOX = /add code|promotion code/i;
 
 // ── 1 · The Event Pass ─────────────────────────────────────────────────────────────────────────────────────────────────
 test("the Event Pass: off it has the code box, staff switch it on through the section, the checkout carries the coupon at the shown price, and switching off brings the box back", async ({
