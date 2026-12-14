@@ -1741,7 +1741,7 @@ describe("/pricing's Event Pass ticket under the discount switch (option A)", ()
     const { markup, plain } = await render();
     expect(priceLineOf(markup)).toContain(`>${M_PRICE}<`);
     expect(markup).not.toContain('data-testid="discount-chip"');
-    expect(plain, "the rest of the page still rendered").toContain(enMarketing["pricing.enterprise.heading"]);
+    expect(plain, "the rest of the page still rendered").toContain(enMarketing["pricing.contact.heading"]);
   });
 
   it("the Event Pass off sale: no ticket at all, sale or not", async () => {
