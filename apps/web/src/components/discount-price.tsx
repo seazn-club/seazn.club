@@ -37,8 +37,8 @@ export interface DiscountedPriceProps {
   /** The `ui` dictionary the chip and the screen-reader line are read from. Not read when there is no sale. */
   dict: Dict;
   tone?: DiscountTone;
-  /** The qualifier that follows the price ("/ event", "/ month"). Kept with the sale price in one unbreakable group, so it
-   *  never orphans onto its own line beside the struck price. */
+  /** The qualifier that follows the price ("/ event", "/ month"). It sits right after the sale price and may wrap below it
+   *  when the box is narrow; the figure itself never splits. */
   suffix?: ReactNode;
 }
 
@@ -63,14 +63,18 @@ export function DiscountedPrice({
   const was = formatMinor(shown.fullMinor, currency, locale);
   return (
     // `whitespace-normal` because the host paragraph is often `whitespace-nowrap` (the ticket's price): this group has to wrap
-    // at 320 px, where the struck price, the sale price and the chip do not fit on one line. Each unit inside it stays whole.
+    // at 320 px, where the struck price, the sale price and the chip do not fit on one line. Only the figures themselves stay
+    // whole (`price-now` is nowrap): the qualifier after the sale price ("en une fois", "/ événement") may drop to the next line
+    // rather than push the stub or the `overflow-hidden` ticket wider than its box.
     <span className="inline-flex flex-wrap items-baseline gap-x-2.5 gap-y-1 whitespace-normal">
       <s data-testid="price-was" aria-hidden="true" className={`text-[17px] font-medium decoration-[1.5px] ${WAS_TONE[tone]}`}>
         {was}
       </s>
       <span className="sr-only">{t(dict, "discount.was", { price: was })}</span>
-      <span className="whitespace-nowrap">
-        <span data-testid="price-now">{formatMinor(shown.payMinor, currency, locale)}</span>
+      <span>
+        <span data-testid="price-now" className="whitespace-nowrap">
+          {formatMinor(shown.payMinor, currency, locale)}
+        </span>
         {suffix}
       </span>
       <span

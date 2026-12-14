@@ -43,7 +43,7 @@ import { pickActiveOrg } from "@/lib/active-org";
 import { isPaidPlan, orgPlanKey } from "@/lib/entitlements";
 import { passCtaVariant } from "@/lib/pass-cta";
 import { onSale } from "@/lib/on-sale";
-import { activeDiscounts } from "@/lib/discount-settings";
+import { activeDiscounts } from "@/lib/discount-read";
 import { DiscountedPrice } from "@/components/discount-price";
 import { CurrencySwitcher } from "@/components/currency-switcher";
 import { Hint } from "@/components/ui/hint";

@@ -36,7 +36,7 @@ const h = vi.hoisted(() => ({
 
 // The READ of the sale switches, at the seam the page imports it from. The real `readDiscounts` and its strict decode are proven by
 // lib/__tests__/discount-settings.test.ts; here the page is driven with each answer the read can give.
-vi.mock("@/lib/discount-settings", () => ({
+vi.mock("@/lib/discount-read", () => ({
   activeDiscounts: async () => {
     if (h.discountsFail) throw new Error("the database is down");
     return h.discounts;
@@ -1486,7 +1486,10 @@ describe("/pricing's Event Pass ticket under the discount switch (option A)", ()
     const { markup } = await render();
     const line = priceLineOf(markup);
     expect(line).toMatch(/<s data-testid="price-was"[^>]*>/);
-    const now = /data-testid="price-now">([^<]*)<\/span>(<span[^>]*>[^<]*<\/span>)/.exec(line);
+    // The paragraph itself stays `whitespace-nowrap` (that is its OFF markup, pinned above); the sale group resets it, so a
+    // narrow ticket wraps the struck price, the sale price and the chip instead of clipping them.
+    expect(line).toMatch(/<span class="inline-flex flex-wrap [^"]*\bwhitespace-normal\b/);
+    const now = /data-testid="price-now"[^>]*>([^<]*)<\/span>(<span[^>]*>[^<]*<\/span>)/.exec(line);
     expect(now, "the sale price, with the qualifier right after it").not.toBeNull();
     expect(now![1]).toBe(formatMinor(OWNER_PASS_PRICES.usd - STRIPE_OFF_AT_50.usd, "usd"));
     expect(now![2]).toContain(enMarketing["pricing.pass.per"].trim());
@@ -1507,7 +1510,7 @@ describe("/pricing's Event Pass ticket under the discount switch (option A)", ()
         const { markup } = await render(LIVE, lang);
         const line = priceLineOf(markup);
         expect(/data-testid="price-was"[^>]*>([^<]*)</.exec(line)![1], `${currency} ${lang}: was`).toBe(formatMinor(OWNER_PASS_PRICES[currency], currency));
-        expect(/data-testid="price-now">([^<]*)</.exec(line)![1], `${currency} ${lang}: now`).toBe(
+        expect(/data-testid="price-now"[^>]*>([^<]*)</.exec(line)![1], `${currency} ${lang}: now`).toBe(
           formatMinor(OWNER_PASS_PRICES[currency] - STRIPE_OFF_AT_50[currency], currency),
         );
         expect(/data-testid="discount-chip"[^>]*>([^<]*)</.exec(line)![1], `${currency} ${lang}: chip`).toBe(UI[lang]!["discount.chip"]!.replace("{percent}", "50"));
@@ -1520,10 +1523,10 @@ describe("/pricing's Event Pass ticket under the discount switch (option A)", ()
 
   it("ON: a different percent is a different price (the band's ends)", async () => {
     passOn(5);
-    expect(/data-testid="price-now">([^<]*)</.exec(priceLineOf((await render()).markup))![1]).toBe(formatMinor(OWNER_PASS_PRICES.usd - 150, "usd"));
+    expect(/data-testid="price-now"[^>]*>([^<]*)</.exec(priceLineOf((await render()).markup))![1]).toBe(formatMinor(OWNER_PASS_PRICES.usd - 150, "usd"));
     passOn(90);
     const line = priceLineOf((await render()).markup);
-    expect(/data-testid="price-now">([^<]*)</.exec(line)![1]).toBe(formatMinor(OWNER_PASS_PRICES.usd - 2699, "usd"));
+    expect(/data-testid="price-now"[^>]*>([^<]*)</.exec(line)![1]).toBe(formatMinor(OWNER_PASS_PRICES.usd - 2699, "usd"));
     expect(/data-testid="discount-chip"[^>]*>([^<]*)</.exec(line)![1]).toBe("90% off");
   });
 

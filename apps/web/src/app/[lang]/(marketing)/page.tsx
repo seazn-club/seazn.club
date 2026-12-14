@@ -13,7 +13,7 @@ import { HeroEventLink } from "@/components/marketing/hero-event-link";
 import { RecentStrip } from "@/components/quick-match/recent-strip";
 import { preferredCurrency } from "@/lib/currency-server";
 import { loadPricingMatrix } from "@/lib/pricing-matrix-server";
-import { activeDiscounts } from "@/lib/discount-settings";
+import { activeDiscounts } from "@/lib/discount-read";
 import { getDictionary, t } from "@/lib/i18n";
 import { hasLocale } from "@/lib/i18n-constants";
 import { marketingMeta } from "@/lib/seo-meta";

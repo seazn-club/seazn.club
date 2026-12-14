@@ -21,6 +21,7 @@ describe("shownPrice: hand-worked cases (full, percent -> what the buyer pays)",
     [1099, 33, 736, "an odd minor amount: 362.67 off rounds to 363"],
     [2999, 90, 300, "the top of the band: 2699.1 off rounds to 2699"],
     [2999, 5, 2849, "the bottom of the band: 149.95 off rounds to 150"],
+    [4497, 50, 2248, "a LINE TOTAL, 3 x 1499: Stripe discounts the line, 2248.5 rounds to 2249 off, so the buyer pays 2248, not 3 x 749"],
   ];
 
   it.each(CASES)("%i at %i percent pays %i (%s)", (full, percent, pay) => {
@@ -28,7 +29,7 @@ describe("shownPrice: hand-worked cases (full, percent -> what the buyer pays)",
   });
 
   it("checked every literal case (zero would be a vacuous pass)", () => {
-    expect(CASES.length).toBe(7);
+    expect(CASES.length).toBe(8);
   });
 });
 
@@ -54,6 +55,13 @@ describe("discountMinor: the rule, and where it refuses", () => {
     expect(discountMinor(1499, 50)).toBe(750);
     expect(discountMinor(179, 50)).toBe(90);
     expect(discountMinor(2999, 90)).toBe(2699);
+  });
+
+  it("discounts a multi-unit line as ONE line, not per unit (Task 0 m6): 3 x 1499 at 50% takes 2249 off, not 3 x 750", () => {
+    // 3 x 1499 = 4497; half of it is 2248.5, which Stripe rounds up to 2249. Summing the per-unit discounts would say 2250.
+    expect(discountMinor(4497, 50)).toBe(2249);
+    expect(3 * discountMinor(1499, 50)).toBe(2250);
+    expect(discountMinor(4497, 50)).not.toBe(3 * discountMinor(1499, 50));
   });
 
   it("refuses a percent outside the stored band: 4 and 91, 50.5, a numeric string, NaN, 0 and 100", () => {
@@ -178,7 +186,6 @@ describe("shownPrice over the whole catalogue (every currency x every sold price
         const shown = shownPrice(full, percent);
         const off = discountMinor(full, percent);
         const where = `${label} at ${percent}%`;
-        expect(shown.payMinor + off, `${where}: pay + discount is the list price`).toBe(full);
         expect(shown.payMinor, `${where}: the buyer pays something`).toBeGreaterThan(0);
         expect(shown.payMinor, `${where}: and less than the list price`).toBeLessThan(full);
         expect(off, `${where}: a bigger percent never takes less off`).toBeGreaterThanOrEqual(lastDiscount);

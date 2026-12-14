@@ -93,9 +93,15 @@ describe("<DiscountedPrice> on sale", () => {
     expect(markup).toMatch(new RegExp(`<span class="sr-only">Was ${formatMinor(FULL, "usd").replace("$", "\\$")}</span>`));
   });
 
-  it("keeps the qualifier beside the sale price, inside the one unbreakable group", () => {
+  it("keeps the figure whole and lets the qualifier wrap: nowrap sits on price-now alone, the group resets it to normal", () => {
     const markup = render({ suffix: <span data-per="x">/ event</span> });
-    expect(markup).toMatch(/<span class="whitespace-nowrap"><span data-testid="price-now">[^<]*<\/span><span data-per="x">\/ event<\/span><\/span>/);
+    // The sale price, then the qualifier directly after it, inside one wrapper that is NOT nowrap...
+    expect(markup).toMatch(/<span><span data-testid="price-now" class="whitespace-nowrap">[^<]*<\/span><span data-per="x">\/ event<\/span><\/span>/);
+    // ...under a group that resets an inherited `white-space: nowrap` (the pricing ticket's price paragraph carries one) and wraps.
+    expect(markup).toMatch(/^<span class="inline-flex flex-wrap [^"]*\bwhitespace-normal\b[^"]*">/);
+    // Nothing else in the sale markup is nowrap but the figure and the chip.
+    const nowrap = [...markup.matchAll(/<(\w+)([^>]*)class="[^"]*\bwhitespace-nowrap\b/g)].map((m) => `${m[1]}${m[2]}`.trim());
+    expect(nowrap).toEqual(['span data-testid="price-now"', 'span data-testid="discount-chip"']);
   });
 
   it("follows the percent: 5% and 90% show their own figures (the band's ends)", () => {
