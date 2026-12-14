@@ -107,18 +107,30 @@ export async function raceAfterRowUpdate(
   const running: Promise<PromiseSettledResult<unknown>>[] = [];
   try {
     running.push(settled(first));
-    const [firstPid] = await waitForParked(1, holderPid);
+    const parked = await waitForParked(1, holderPid);
+    // The next step parks `second` behind `first`'s pid, so it must be the ONE backend behind the holder, not whichever came first.
+    if (parked.length !== 1) throw new Error(`precondition: exactly one call should be parked behind the holder, saw ${parked.length} (pids ${parked.join(", ")})`);
+    const firstPid = parked[0]!;
     release();
     await holding;
-    // `first` has the writer's version and is held with the row locked; if it settled instead, it never got there.
-    await Promise.race([
-      held.reached,
-      running[0]!.then(() => {
-        throw new Error("precondition: the first call finished before it was held with the row");
-      }),
-    ]);
+    // `first` has the writer's version and is held with the row locked; if it settled instead, it never got there, and if it
+    // is simply stuck, the wait ends at the same 15 s as `waitForParked` rather than at the test timeout with connections held.
+    let stuck!: ReturnType<typeof setTimeout>;
+    try {
+      await Promise.race([
+        held.reached,
+        running[0]!.then(() => {
+          throw new Error("precondition: the first call finished before it was held with the row");
+        }),
+        new Promise<never>((_, reject) => {
+          stuck = setTimeout(() => reject(new Error("precondition: the first call was not held with the row within 15 s")), 15_000);
+        }),
+      ]);
+    } finally {
+      clearTimeout(stuck);
+    }
     running.push(settled(second));
-    await waitForParked(1, firstPid!);
+    await waitForParked(1, firstPid);
   } finally {
     held.letGo();
     release();
