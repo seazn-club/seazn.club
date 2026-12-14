@@ -2,6 +2,9 @@ import Link from "@/components/ui/console-link";
 import { platformFeeDefault } from "@/lib/platform-settings";
 import { requireStaff } from "@/lib/admin";
 import { AdminPlatformSettings } from "@/components/admin-platform-settings";
+import { AdminDiscountSettings, type DiscountCards } from "@/components/admin-discount-settings";
+import { DISCOUNT_PRODUCTS } from "@/lib/discount-products";
+import { readDiscounts, recentDiscountChanges } from "@/lib/discount-settings";
 
 export const dynamic = "force-dynamic";
 
@@ -17,6 +20,23 @@ export default async function AdminSettingsPage() {
   // pages awaits `requireStaff()` first.
   const staff = await requireStaff();
   const fee = await platformFeeDefault();
+  // The sale switches: each product's stored setting and its last three changes from the staff log. "Who set it" is the newest
+  // log row's actor (`setDiscount` writes the row in the same transaction as the change); a setting with no log row shows no "by".
+  const discounts = await readDiscounts();
+  const history = await Promise.all(DISCOUNT_PRODUCTS.map((p) => recentDiscountChanges(p, 3)));
+  const cards = Object.fromEntries(
+    DISCOUNT_PRODUCTS.map((p, i) => [
+      p,
+      {
+        on: discounts[p]?.on ?? false,
+        percent: discounts[p]?.percent ?? null,
+        changedAt: discounts[p]?.changedAt ?? null,
+        actorEmail: history[i][0]?.actorEmail ?? null,
+        history: history[i],
+      },
+    ]),
+  ) as DiscountCards;
+  const canWrite = staff.staff_role === "superadmin";
   return (
     <div className="space-y-6">
       <div>
@@ -26,10 +46,8 @@ export default async function AdminSettingsPage() {
           entitlement (registration.fee_bps), and a plan with no rate refuses checkout.
         </p>
       </div>
-      <AdminPlatformSettings
-        initialFeePercent={fee}
-        canWrite={staff.staff_role === "superadmin"}
-      />
+      <AdminPlatformSettings initialFeePercent={fee} canWrite={canWrite} />
+      <AdminDiscountSettings initial={cards} canWrite={canWrite} />
       <p className="text-xs text-slate-500">
         See what the cut has earned →{" "}
         <Link href="/admin/revenue" className="text-purple-300 hover:text-white">
