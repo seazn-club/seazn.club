@@ -675,6 +675,23 @@ describe("pickers print the localised variant label, with the raw name as fallba
       }
     });
 
+    // P1 g2 #45: the note says how to get 3×21 - by the option's own name, under the field's own label.
+    it("the note names the 3×21 option by its own label", () => {
+      let checked = 0;
+      for (const dict of [enUi, esUi, frUi, nlUi] as Record<string, string>[]) {
+        const text = dict["variant.badminton.hint3x15"]!;
+        // The option reads "BWF 3×21 (21 points)": its name is the part before the bracket.
+        const option = dict["variant.badminton.bwf"]!.split(" (")[0]!;
+        expect(option).toContain("3×21");
+        expect(text).toContain(option);
+        expect(text).toContain("3×15");
+        expect(text).toContain("{date}");
+        expect(text.toLowerCase()).toContain(dict["divset.variant"]!.toLowerCase());
+        checked++;
+      }
+      expect(checked).toBe(4);
+    });
+
     it("is gone from the day BWF adopts 3x15, in the builder and in Settings: the last millisecond before shows it, the day itself does not", () => {
       activeDict.current = enUi as Record<string, string>;
       activeLocale.current = "en";

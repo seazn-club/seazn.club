@@ -4833,7 +4833,7 @@
   "variant.badminton.bwf": "BWF 3×21 (21 punten)",
   "variant.badminton.bwf3x15": "BWF 3×15 (15 punten)",
   "variant.badminton.short": "Kort (11 punten)",
-  "variant.badminton.hint3x15": "De BWF voert 3×15 in vanaf {date}. Tot die datum geldt 3×21.",
+  "variant.badminton.hint3x15": "De BWF speelt nu 3×21. Vanaf {date} wordt het 3×15, hier al de standaard. Kies BWF 3×21 bij Variant voor 3×21.",
   "variant.boardgame.classical": "Klassiek",
   "variant.boardgame.rapid": "Rapid",
   "variant.boardgame.blitz": "Blitz",

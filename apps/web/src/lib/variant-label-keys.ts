@@ -91,7 +91,7 @@ export function variantOptionLabel(
  * accepted that gap), so the picker names both formats with the date. Closed per sport, like the label map; a variant
  * with no entry has no note. `Object.hasOwn` on both levels, as `variantWordKey`.
  *
- * W2e T33a (PO decision): a note that says "BWF adopts 3x15 from <date>" reads wrong once the date has come, so it is shown only
+ * W2e T33a (PO decision): a note that says "from <date> BWF plays 3x15" reads wrong once the date has come, so it is shown only
  * until that day. The date is ONE constant (`BWF_3X15_FROM`): the note's lifetime and the date it prints both come from it, so
  * they cannot drift apart. The sentence takes `{date}`, written in the reader's locale by the same day-month rule the public
  * pages use.
