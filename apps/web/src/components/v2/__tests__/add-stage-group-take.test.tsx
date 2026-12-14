@@ -46,9 +46,11 @@ const field = (tree: ReactElement[]) => tree.find((n) => n.type === GroupTakeFie
 const addButton = (tree: ReactElement[]) => tree.find((n) => n.type === "button" && textOf(n).trim() === en("schedule.addStageBtn"))!;
 const qualifySelect = (tree: ReactElement[]) => tree.find((n) => n.type === "select" && (propsOf(n) as { "data-format-bound"?: string })["data-format-bound"] === "qualify");
 
+/** The stage the form follows: the group stage the count reads, else a league. */
 function mount(groupSource: { pools: number; entrants: number | null } | null) {
   const onDone = vi.fn();
-  const island = renderIsland(AddStageForm, { divisionId: "d1", nextSeq: 2, groupSource, onDone, onError: vi.fn(), onPaywall: vi.fn(), onRefresh: vi.fn() } as never);
+  const previousKind = groupSource === null ? "league" : "group";
+  const island = renderIsland(AddStageForm, { divisionId: "d1", nextSeq: 2, previousKind, groupSource, onDone, onError: vi.fn(), onPaywall: vi.fn(), onRefresh: vi.fn() } as never);
   click(island.tree(), en("schedule.addStage"));
   return { island, onDone };
 }
@@ -68,7 +70,8 @@ describe("the form after a stage of several groups", () => {
     click(m.island.tree(), en("schedule.addStageBtn"));
     await flush();
     expect((stagePost().progression as { sources: { take: unknown[] }[] }).sources[0]!.take).toEqual([{ kind: "topNPerGroup", n: 2 }]);
-    expect(stagePost().progression).toMatchObject({ placement: "rank_order", timing: "on_complete" });
+    // P1 group 3 (owner answer 1): after a table stage the knockout waits for Confirm.
+    expect(stagePost().progression).toMatchObject({ placement: "rank_order", timing: "setup" });
     expect(m.onDone.mock.calls, "the notice names the qualifiers, not a Top N").toEqual([[en("schedule.notice.stageAddedGroups", { n: 7, count: 8 })]]);
   });
 
@@ -150,7 +153,7 @@ describe("any other source keeps today's Top N", () => {
     expect(qualifySelect(m.island.tree()), "Top N select").toBeDefined();
     click(m.island.tree(), en("schedule.addStageBtn"));
     await flush();
-    expect(stagePost().progression).toEqual(addStageProgression(4));
+    expect(stagePost().progression).toEqual(addStageProgression(4, "setup"));
     expect((stagePost().progression as { sources: { take: unknown[] }[] }).sources[0]!.take).toEqual([{ kind: "rankRange", from: 1, to: 4 }]);
   });
 });

@@ -568,6 +568,7 @@ describe("the Add-stage form's Top N offers FORMAT_BOUNDS.qualify (fix round 1, 
     const h = renderIsland(AddStageForm, {
       divisionId: "d1",
       nextSeq: 2,
+      previousKind: "league",
       onDone: vi.fn(),
       onError: vi.fn(),
       onPaywall: vi.fn(),

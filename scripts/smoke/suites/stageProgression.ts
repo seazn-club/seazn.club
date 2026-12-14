@@ -264,6 +264,63 @@ export async function stageProgressionSuite(): Promise<void> {
   check("stage progression: next stage is playable — the now-filled KO fixture scores 201", koScore.status === 201);
 
   await oneStepStartSmoke();
+  await addStageWaitsSmoke();
+}
+
+/**
+ * P1 G3 (owner answer 1): a knockout added after a table stage is saved `setup`, so it waits for Confirm like a template's.
+ * The body below is the one the Add stage form posts after a league (`addStageProgression(4, "setup")`, pinned by
+ * stages-panel-add-stage-progression.test.tsx). Own fresh free session.
+ */
+async function addStageWaitsSmoke(): Promise<void> {
+  const owner = newSession();
+  await signIn(owner, `delivered+dtx_addstage_${tag}@resend.dev`);
+  const comp = v1data<{ id: string }>(
+    await v1(owner, "/api/v1/competitions", "POST", { ends_on: "2030-12-31", name: `DTX Add Stage ${tag}` }),
+  );
+  const div = v1data<{ id: string }>(
+    await v1(owner, `/api/v1/competitions/${comp.id}/divisions`, "POST", {
+      name: "Open",
+      sport_key: "generic",
+      variant_key: "score",
+      config: { points: { w: 3, d: 1, l: 0 }, progressScore: false },
+    }),
+  );
+  await v1(
+    owner,
+    `/api/v1/divisions/${div.id}/entrants`,
+    "POST",
+    Array.from({ length: 4 }, (_, i) => ({ kind: "individual", display_name: `Add ${i + 1}`, seed: i + 1 })),
+  );
+  const league = v1data<{ id: string }>(
+    await v1(owner, `/api/v1/divisions/${div.id}/stages`, "POST", { seq: 1, kind: "league", name: "League" }),
+  );
+  await v1(owner, `/api/v1/stages/${league.id}/generate`, "POST");
+  const finals = v1data<{ id: string }>(
+    await v1(owner, `/api/v1/divisions/${div.id}/stages`, "POST", {
+      seq: 2,
+      kind: "knockout",
+      name: "Finals",
+      config: {},
+      progression: {
+        sources: [{ stage: "previous", take: [{ kind: "rankRange", from: 1, to: 4 }] }],
+        placement: "rank_order",
+        timing: "setup",
+      },
+    }),
+  );
+  const saved = v1data<{ id: string; progression: { timing: string } | null }[]>(
+    await v1(owner, `/api/v1/divisions/${div.id}/stages`),
+  ).find((s) => s.id === finals.id);
+  check("add stage: a knockout added after a league is saved with setup timing", saved?.progression?.timing === "setup");
+  // The Generate the form presses at once: refused (STAGE_NOT_READY) for an `on_complete` stage, matches drawn waiting here.
+  const drawn = v1data<{ created: number; fixtures: { home_entrant_id: string | null; away_entrant_id: string | null }[] }>(
+    await v1(owner, `/api/v1/stages/${finals.id}/generate`, "POST"),
+  );
+  check(
+    "add stage: its Generate draws the bracket before the league finishes, nobody seated",
+    drawn.created === 3 && drawn.fixtures.every((f) => f.home_entrant_id === null && f.away_entrant_id === null),
+  );
 }
 
 /**

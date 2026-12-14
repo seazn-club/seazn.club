@@ -22,9 +22,10 @@ import esUi from "@/dictionaries/es/ui.json";
 import frUi from "@/dictionaries/fr/ui.json";
 import nlUi from "@/dictionaries/nl/ui.json";
 import type { AuthCtx } from "@/server/api-v1/auth";
-import { addStageErrorText, addStageWaitsForPrevious } from "@/components/v2/stages-panel";
+import { addStageErrorText, addStageProgression, addStageTiming, addStageWaitsForPrevious } from "@/components/v2/stages-panel";
+import { ADD_STAGE_KINDS } from "@/lib/add-stage-kinds";
 import { POST as generatePOST } from "@/app/api/v1/stages/[id]/generate/route";
-import { completeStage, createStages, generateStageFixtures } from "../stages";
+import { completeStage, computeSeedProposal, confirmSeedProposal, createStages, generateStageFixtures, getSeedProposal } from "../stages";
 import { createCompetition } from "../competitions";
 import { createDivision } from "../divisions";
 import { createEntrants } from "../entrants";
@@ -85,13 +86,14 @@ async function division(kind: Kind, entrants: number, complete: boolean): Promis
   return { auth, divId: div.id, srcId: src!.id };
 }
 
-/** The Add-stage form's own body (`addStageProgression`, stages-panel.tsx): a knockout taking ranks 1..topN of the previous stage. */
-const addStageBody = (topN: number) => ({
+/** The Add-stage form's own body (`addStageProgression`, stages-panel.tsx): a stage taking ranks 1..topN of a `source` stage, saved
+ *  with the timing the form gives that source (P1 group 3: setup after a table, on_complete after a bracket). */
+const addStageBody = (source: Kind, topN: number, kind: string = "knockout") => ({
   seq: 2,
-  kind: "knockout",
+  kind,
   name: "Finals",
   config: {},
-  progression: { sources: [{ stage: "previous", take: [{ kind: "rankRange", from: 1, to: topN }] }], placement: "rank_order", timing: "on_complete" },
+  progression: addStageProgression(topN, addStageTiming(source)),
 });
 
 const refusalOf = (p: Promise<unknown>) =>
@@ -105,7 +107,7 @@ const stagesOf = async (divId: string) => (await sql<{ seq: number }[]>`select s
 describe.skipIf(!HAS_DB)("I2 Add stage after a finished source refuses a Top N its table cannot supply", () => {
   it("a complete six-entrant league asked for its top 8: refused RR_CUT_EXCEEDS_FIELD (8 of at most 6), nothing added", async () => {
     const d = await division("league", 6, true);
-    const err = await refusalOf(createStages(d.auth, d.divId, addStageBody(8) as never));
+    const err = await refusalOf(createStages(d.auth, d.divId, addStageBody("league", 8) as never));
     expect(err, "the add is refused").toBeInstanceOf(HttpError);
     expect(err!.status).toBe(422);
     expect(err!.code).toBe("RR_CUT_EXCEEDS_FIELD");
@@ -115,7 +117,7 @@ describe.skipIf(!HAS_DB)("I2 Add stage after a finished source refuses a Top N i
 
   it("a complete four-entrant knockout asked for its top 8 (a whole-round cut): refused by name (8 of at most 4), nothing added", async () => {
     const d = await division("knockout", 4, true);
-    const err = await refusalOf(createStages(d.auth, d.divId, addStageBody(8) as never));
+    const err = await refusalOf(createStages(d.auth, d.divId, addStageBody("knockout", 8) as never));
     expect(err?.code, "the engine's shortfall, said by name").toBe("RR_CUT_EXCEEDS_FIELD");
     expect(err!.extra).toMatchObject({ qualified: 8, max: 4 });
     expect(await stagesOf(d.divId)).toEqual([1]);
@@ -136,7 +138,7 @@ describe.skipIf(!HAS_DB)("I2 Add stage after a finished source refuses a Top N i
       [1, 8],
     ] as const) {
       const body = {
-        ...addStageBody(to),
+        ...addStageBody("knockout", to),
         progression: { sources: [{ stage: "previous", take: [{ kind: "rankRange", from, to }] }], placement: "rank_order", timing: "on_complete" },
       };
       const ranks = Array.from({ length: to - from + 1 }, (_, i) => from + i);
@@ -152,12 +154,12 @@ describe.skipIf(!HAS_DB)("I2 Add stage after a finished source refuses a Top N i
   it("the sequence: a second Add stage after the refusal is refused the same way, and a Top N the table CAN supply then saves", async () => {
     const d = await division("league", 6, true);
     for (let attempt = 1; attempt <= 2; attempt++) {
-      expect((await refusalOf(createStages(d.auth, d.divId, addStageBody(8) as never)))?.code, `attempt ${attempt}`).toBe("RR_CUT_EXCEEDS_FIELD");
+      expect((await refusalOf(createStages(d.auth, d.divId, addStageBody("league", 8) as never)))?.code, `attempt ${attempt}`).toBe("RR_CUT_EXCEEDS_FIELD");
     }
-    const rows = await createStages(d.auth, d.divId, addStageBody(4) as never);
+    const rows = await createStages(d.auth, d.divId, addStageBody("league", 4) as never);
     expect(rows.map((s) => s.seq), "Top 4 of six saves").toEqual([2]);
     const gen = await generateStageFixtures(d.auth, rows[0]!.id);
-    expect(gen.created, "and fills: a four-seat knockout has three lines").toBeGreaterThan(0);
+    expect(gen.created, "and draws: a four-seat knockout has three lines").toBe(3);
   });
 
   it("positive pairs: the whole table (Top 6 of six, Top 4 of a four-knockout) saves; a Top 8 of a league NOT yet complete saves (the completion judges it)", async () => {
@@ -168,7 +170,7 @@ describe.skipIf(!HAS_DB)("I2 Add stage after a finished source refuses a Top N i
       ["league", 6, 8, false],
     ] as const) {
       const d = await division(kind, n, complete);
-      const rows = await createStages(d.auth, d.divId, addStageBody(topN) as never);
+      const rows = await createStages(d.auth, d.divId, addStageBody(kind, topN) as never);
       expect(rows.map((s) => s.seq), `${kind} of ${n}${complete ? " complete" : ""}: Top ${topN} saves`).toEqual([2]);
       saved += 1;
     }
@@ -176,8 +178,9 @@ describe.skipIf(!HAS_DB)("I2 Add stage after a finished source refuses a Top N i
   });
 
   it("the desk says 'later' only for the wait it means: a source not yet complete answers previous_stage_incomplete on the wire; any other STAGE_NOT_READY is a refusal", async () => {
-    const d = await division("league", 6, false);
-    const [stage] = await createStages(d.auth, d.divId, addStageBody(4) as never);
+    // The one wait the form still posts: after a bracket (on_complete). A table source's stage is drawn waiting at once.
+    const d = await division("knockout", 8, false);
+    const [stage] = await createStages(d.auth, d.divId, addStageBody("knockout", 4) as never);
     authAs.current = d.auth;
     const res = await generatePOST(new Request(`http://local/api/v1/stages/${stage!.id}/generate`, { method: "POST", body: "{}" }), {
       params: Promise.resolve({ id: stage!.id }),
@@ -214,4 +217,51 @@ describe.skipIf(!HAS_DB)("I2 Add stage after a finished source refuses a Top N i
     }
     expect(locales, "anti-vacuity: four locales").toBe(4);
   });
+});
+
+// P1 group 3, Task 3 (owner answer 1, 13 Dec 2026): a knockout added after a table stage is drawn waiting - its matches, nobody
+// seated - and seated only by the organiser's Confirm, as a template's knockout is. The ranking is the scene's own (the lower seed
+// wins every game, so seeds 1..4 finish 1..4); match counts are the format's arithmetic (a single elimination of 4 is 3 matches).
+type Line = { home: string | null; away: string | null; status: string };
+const linesOf = (stageId: string) =>
+  sql<Line[]>`select home_entrant_id as home, away_entrant_id as away, status from fixtures where stage_id = ${stageId}
+               order by round_no, seq_in_round`;
+const seatedSeeds = async (lines: readonly Line[]) => {
+  const ids = lines.flatMap((l) => [l.home, l.away]).filter((id): id is string => id !== null);
+  if (ids.length === 0) return [];
+  return (await sql<{ seed: number }[]>`select distinct seed from entrants where id = any(${ids}) order by seed`).map((r) => r.seed);
+};
+
+describe.skipIf(!HAS_DB)("Add stage after a finished table waits for Confirm", () => {
+  it("add after a completed league writes waiting matches, seeds nobody", async () => {
+    const d = await division("league", 6, true);
+    const [ko] = await createStages(d.auth, d.divId, addStageBody("league", 4) as never);
+    expect((await generateStageFixtures(d.auth, ko!.id)).created).toBe(3);
+    const drawn = await linesOf(ko!.id);
+    expect(drawn).toHaveLength(3);
+    expect(drawn.every((l) => l.home === null && l.away === null && l.status === "scheduled"), "nobody seated").toBe(true);
+    expect(await getSeedProposal(d.auth, ko!.id), "no draft until the organiser asks").toBeNull();
+    // A second press of Generate writes nothing more.
+    expect((await generateStageFixtures(d.auth, ko!.id)).created).toBe(0);
+    expect(await linesOf(ko!.id)).toEqual(drawn);
+  });
+
+  it("every kind Add stage offers: waiting matches, then the draft and Confirm seat exactly the top four", async () => {
+    let checked = 0;
+    for (const kind of ADD_STAGE_KINDS) {
+      const d = await division("league", 6, true);
+      const [stage] = await createStages(d.auth, d.divId, addStageBody("league", 4, kind) as never);
+      await generateStageFixtures(d.auth, stage!.id);
+      const drawn = await linesOf(stage!.id);
+      expect(drawn.length, `${kind}: matches drawn`).toBeGreaterThan(0);
+      expect(await seatedSeeds(drawn), `${kind}: nobody seated before Confirm`).toEqual([]);
+      const draft = await computeSeedProposal(d.auth, stage!.id, {});
+      expect(draft.status, kind).toBe("draft");
+      await confirmSeedProposal(d.auth, stage!.id, { proposalId: draft.id });
+      expect(await seatedSeeds(await linesOf(stage!.id)), `${kind}: Confirm seats ranks 1-4`).toEqual([1, 2, 3, 4]);
+      checked += 1;
+    }
+    console.info(`add stage after a finished table: ${checked} kinds drawn waiting and confirmed`);
+    expect(checked, "anti-vacuity").toBe(ADD_STAGE_KINDS.length);
+  }, 180_000);
 });

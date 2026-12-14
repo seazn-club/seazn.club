@@ -1,14 +1,20 @@
 import { test, expect, type APIRequestContext, type Page } from "@playwright/test";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
+import { waitForHydration } from "./directory-kit";
 import { TAG, apiJson, addEntrantsViaApi, divisionPath, scoreFixture } from "./helpers";
 import { dismissCookieBanner } from "./scorepad-a11y-kit";
 
 /**
- * A stage added with "Add stage" is an `on_complete` progression stage: it
- * gets no fixtures until the stage before it completes, and the server
- * refuses Generate until then (STAGE_NOT_READY, reason
- * "previous_stage_incomplete"). Owner-approved "Option 1, wording only":
+ * A stage added with "Add stage" after a table stage is `setup` (P1 group 3,
+ * owner answer 1): while it holds no matches its card names the stage it waits
+ * on; Generate draws them waiting, nobody seated; the source completing works
+ * out a draft, and Confirm seats it.
+ *
+ * An `on_complete` stage (after a bracket, or saved through the API) gets no
+ * fixtures until the stage before it completes, and the server refuses
+ * Generate until then (STAGE_NOT_READY, reason "previous_stage_incomplete").
+ * Owner-approved "Option 1, wording only":
  *
  *  - the empty card names the stage it is waiting on, instead of "generate
  *    them when entrants are registered";
@@ -18,7 +24,7 @@ import { dismissCookieBanner } from "./scorepad-a11y-kit";
  *
  * The unit suite (stages-panel-progression-wait.test.tsx) pins the
  * classifier and the card against fixtures; this is the seam those cannot
- * see: the REAL server refusal, through the real envelope, into the real
+ * see: the REAL server, through the real envelope, into the real card and
  * banner — then the source completing and the message going away.
  */
 
@@ -34,14 +40,17 @@ const fill = (key: string, vars: Record<string, string>) => {
   return tpl!.replace(/\{(\w+)\}/g, (m, k: string) => vars[k] ?? m);
 };
 
-// The body AddStageForm POSTs (`addStageProgression(4)` in stages-panel.tsx,
-// whose shape stages-panel-add-stage-progression.test.tsx pins). Copied, not
-// imported: stages-panel.tsx pulls JSON dictionaries this loader refuses.
+// The body AddStageForm POSTs after a league (`addStageProgression(4, "setup")`
+// in stages-panel.tsx, whose shape stages-panel-add-stage-progression.test.tsx
+// pins). Copied, not imported: stages-panel.tsx pulls JSON dictionaries this
+// loader refuses.
 const ADD_STAGE_PROGRESSION = {
   sources: [{ stage: "previous", take: [{ kind: "rankRange", from: 1, to: 4 }] }],
   placement: "rank_order",
-  timing: "on_complete",
+  timing: "setup",
 };
+/** API-made: the form posts `on_complete` only after a bracket. */
+const ON_COMPLETE_PROGRESSION = { ...ADD_STAGE_PROGRESSION, timing: "on_complete" };
 
 // Distinct names, neither a substring of the other, so "named the wrong
 // stage" is a different sentence rather than a lucky match.
@@ -50,7 +59,7 @@ const WAITING = "Cup Finals";
 
 type Fx = { id: string; home_entrant_id: string | null; away_entrant_id: string | null };
 
-async function leagueWithWaitingFinals(request: APIRequestContext) {
+async function leagueWithWaitingFinals(request: APIRequestContext, progression: typeof ADD_STAGE_PROGRESSION) {
   const comp = await apiJson<{ id: string; slug: string }>(request, "/api/v1/competitions", "POST", {
     name: `AddStage wait ${TAG} ${Math.random().toString(36).slice(2, 6)}`,
     visibility: "public",
@@ -74,9 +83,9 @@ async function leagueWithWaitingFinals(request: APIRequestContext) {
   // A 4-entrant single round robin is C(4,2) = 6 matches.
   expect(gen.data?.fixtures ?? [], "a 4-entrant round robin").toHaveLength(6);
   const finals = await apiJson<{ id: string }>(request, `/api/v1/divisions/${div.data!.id}/stages`, "POST", {
-    seq: 2, kind: "knockout", name: WAITING, config: {}, progression: ADD_STAGE_PROGRESSION,
+    seq: 2, kind: "knockout", name: WAITING, config: {}, progression,
   });
-  expect(finals.status, "add the on_complete finals stage").toBe(201);
+  expect(finals.status, `add the ${progression.timing} finals stage`).toBe(201);
   return {
     divisionId: div.data!.id,
     leagueId: league.data!.id,
@@ -109,12 +118,62 @@ function stageCard(page: Page, seq: number, name: string) {
 }
 
 test.describe("Add stage: a stage waiting on its source says so", () => {
-  test("the empty card names the source; an early Generate is amber and named; completing the source draws it", async ({
+  test("after a league: the empty card names it; Generate draws waiting matches; completing it and Confirm seat them", async ({
     page,
     request,
   }) => {
     test.setTimeout(180_000);
-    const rig = await leagueWithWaitingFinals(request);
+    const rig = await leagueWithWaitingFinals(request, ADD_STAGE_PROGRESSION);
+    await page.goto(await divisionPath(request, rig.divisionId, "?tab=fixtures"));
+    await dismissCookieBanner(page);
+    const finals = stageCard(page, 2, WAITING);
+    const awaiting = fill("schedule.noFixtures.awaitingCan", { stage: SOURCE });
+
+    // ---- 1. no matches yet: the empty card names the stage it waits on.
+    await expect(finals.getByTestId("stage-no-fixtures")).toHaveText(awaiting);
+
+    // ---- 2. Generate draws the knockout's matches at once, waiting: no refusal, no banner, nobody seated.
+    const drawn = page.waitForResponse(
+      (r) => r.url().endsWith(`/api/v1/stages/${rig.finalsId}/generate`) && r.request().method() === "POST",
+    );
+    await finals.getByTestId("stage-generate").click();
+    expect((await drawn).status(), "a setup stage generates before its source completes").toBe(200);
+    await expect(finals.getByTestId("stage-run-sheet")).toBeVisible();
+    await expect(page.getByTestId("stage-no-fixtures")).toHaveCount(0);
+    await expect(page.getByTestId("schedule-error")).toHaveCount(0);
+    const finalsRows = async () => {
+      const all = await apiJson<(Fx & { stage_id: string })[]>(request, `/api/v1/divisions/${rig.divisionId}/fixtures`);
+      return (all.data ?? []).filter((f) => f.stage_id === rig.finalsId);
+    };
+    const seated = (rows: readonly Fx[]) => rows.flatMap((f) => [f.home_entrant_id, f.away_entrant_id]).filter((id) => id !== null);
+    // A 4-seed single-elimination bracket is 2 semi-finals + 1 final.
+    await expect.poll(async () => (await finalsRows()).length).toBe(3);
+    expect(seated(await finalsRows()), "nobody seated").toEqual([]);
+
+    // ---- 3. the league completes: a draft, and Confirm seats the four.
+    expect((await apiJson(request, `/api/v1/divisions/${rig.divisionId}/start`, "POST")).status, "start").toBe(200);
+    await scoreInSeedOrder(request, rig.fixtures, rig.entrantIds);
+    const done = await apiJson<{ completed: boolean; seed_proposal?: { status: string } | null }>(
+      request, `/api/v1/stages/${rig.leagueId}/complete`, "POST", {},
+    );
+    expect(done.status, "complete the league").toBe(200);
+    expect(done.data?.seed_proposal?.status, "the draft").toBe("draft");
+    await page.reload();
+    const panel = page.locator(`#progression-${rig.finalsId}`);
+    await expect(panel).toHaveAttribute("data-progression-state", "draft");
+    const confirm = panel.getByRole("button", { name: en["progression.confirmCta"]! });
+    await waitForHydration(confirm);
+    await confirm.click();
+    await expect(panel).toHaveAttribute("data-progression-state", "confirmed", { timeout: 20_000 });
+    await expect.poll(async () => seated(await finalsRows()).length, { message: "both semi-finals filled" }).toBe(4);
+  });
+
+  test("an on_complete stage: the empty card names the source; an early Generate is amber and named; completing the source draws it", async ({
+    page,
+    request,
+  }) => {
+    test.setTimeout(180_000);
+    const rig = await leagueWithWaitingFinals(request, ON_COMPLETE_PROGRESSION);
     await page.goto(await divisionPath(request, rig.divisionId, "?tab=fixtures"));
     await dismissCookieBanner(page);
 

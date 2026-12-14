@@ -15,9 +15,11 @@
 // home/away_slot_label the moment the division is created
 // (generateProgressionSetupFixtures, usecases/stages/setup-fixtures.ts) — the picker no longer
 // waits for the source stage to complete before a later stage's fixtures
-// exist. `stages-panel.tsx`'s ad-hoc AddStageForm and the seed scripts
-// still default to "on_complete" (R4 scoped the flip to this file plus
-// config/format-gallery.tsx's cannedStages) — this file's templates do not.
+// exist. `stages-panel.tsx`'s ad-hoc AddStageForm saves "setup" after a
+// group, league or Swiss stage and "on_complete" after a bracket
+// (`addStageTiming`, P1 group 3); the seed scripts still write "on_complete"
+// (R4 scoped that flip to this file plus config/format-gallery.tsx's
+// cannedStages).
 //
 // `take`'s element type reuses the engine's own TakeRule (rather than a
 // hand-rolled `unknown[]`/`{kind:string}[]` restated here) so this file and

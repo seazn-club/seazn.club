@@ -79,7 +79,7 @@ import { doorRound, mexicanoDoor } from "@/lib/americano-door";
 import { DEFAULT_MATCH_MINUTES, isUnscheduledFixture } from "@/lib/division-phase";
 import { feedLabels, type FeedRow } from "@/lib/schedule-board";
 import { roundRoleFor, roundRoleLabel } from "@/lib/round-role-label";
-import { parseRoundRoleKey, type PointsRule } from "@seazn/engine/competition";
+import { parseRoundRoleKey, type PointsRule, type ProgressionSpec } from "@seazn/engine/competition";
 import { TagChipInput } from "@/components/ui/tag-chip-input";
 // Per-stage rules row (design §T5, D7; W2c Task 17). Match Day C2: the format, points and tie-breaks are the ONE component
 // each (`components/v2/rules/`), the same the division builder and the Division rules strip render, so the editors cannot
@@ -159,7 +159,8 @@ import { ROOT_KNOCKOUT_KINDS, isRunningRootSwiss } from "@/lib/open-entry-stages
 // docs/superpowers/specs/2026-09-02-competition-desk-prompts/_INDEX.md) —
 // this file's own former copies are deleted below.
 import { buildRunSheet, isBye, latchedOpen, matchesBegun, roundDone, type RunSheetFixture, type RunSheetOnlinePlay } from "@/lib/run-sheet-groups";
-import { advanceOffer, nextStageBySeq, runAdvance, type AdvanceOffer } from "@/lib/advance-stage";
+import { ADVANCE_SOURCE_KINDS, advanceOffer, nextStageBySeq, runAdvance, type AdvanceOffer } from "@/lib/advance-stage";
+import { resolveSeedingSourceStage } from "@/lib/seeding-source-ready";
 import { ADD_STAGE_KINDS } from "@/lib/add-stage-kinds";
 import { advanceErrorText } from "@/lib/advance-stage-error";
 import type { ForfeitEntrantStatuses } from "@/lib/forfeit-tag";
@@ -2629,15 +2630,15 @@ export function StagesPanel({ divisionId, competitionId, orgSlug, compSlug, divS
                   />
                 )}
 
-                {/* An `on_complete` progression stage (what "Add stage"
-                    creates) gets no fixtures until the stage before it
-                    completes, so "generate them when entrants are
-                    registered" was wrong advice there — it names the stage
-                    it is waiting on instead (owner-approved "Option 1,
-                    wording only"). Every other empty stage keeps today's
-                    copy. */}
+                {/* A progression stage with no fixtures yet gets them from the
+                    stage it draws on (an `on_complete` one when that stage
+                    completes; a `setup` one when its draw is worked out), so
+                    "generate them when entrants are registered" was wrong
+                    advice there — it names the stage it is waiting on instead
+                    (owner-approved "Option 1, wording only"). Every other
+                    empty stage keeps today's copy. */}
                 {stageRowCount === 0 && (() => {
-                  const waitingOn = progressionWaitSource(stage, stages);
+                  const waitingOn = progressionWaitSource(stage, stages, stageRowCount);
                   return (
                     <p className="px-4 py-4 text-sm text-slate-500" data-testid="stage-no-fixtures">
                       {waitingOn
@@ -2667,6 +2668,7 @@ export function StagesPanel({ divisionId, competitionId, orgSlug, compSlug, divS
         <AddStageForm
           divisionId={divisionId}
           nextSeq={Math.max(0, ...stages.map((s) => s.seq)) + 1}
+          previousKind={lastStageBySeq(stages)?.kind ?? null}
           groupSource={addStageGroupSource(stages, activeEntrantIds)}
           onDone={(noticeMsg) => {
             setNotice(noticeMsg);
@@ -2722,15 +2724,13 @@ function adjustRefusalText(err: unknown, msg: (key: MessageKey, vars?: Record<st
 // `stageKindLabel`, the one place a kind becomes words).
 const ADD_KINDS = ADD_STAGE_KINDS.map((key) => ({ key }));
 
-/** The follow-up stage's progression rule — pure, so the POST body shape is
- *  unit-testable without the interactive hook-harness (same reasoning as
- *  generatePreconditionMessage below: AddStageForm is a nested stateful
- *  component, opaque to the harness's one-level-deep expansion). F2: was
- *  `{ topN }`; `rankRange` is the collapsed survivor (owner ruling 4).
- *  `timing: "on_complete"` because this form always tries to /generate
- *  immediately after creating the stage, falling back to "seed on
- *  completion" only via STAGE_NOT_READY below — exactly on_complete
- *  semantics (F2 plan Decision 1), never the propose/confirm "setup" flow. */
+/** P1 group 3 (owner answer 1, 13 Dec 2026): the timing the Add stage form saves, from the stage the new one follows. After a table
+ *  stage (group, league, Swiss) it is `setup`: its Generate draws the matches waiting and the organiser confirms who goes in, as
+ *  with a template's knockout. After a bracket, which advances by itself, it stays `on_complete`. */
+export function addStageTiming(previousKind: string | null): "setup" | "on_complete" {
+  return previousKind !== null && ADVANCE_SOURCE_KINDS.has(previousKind) ? "setup" : "on_complete";
+}
+
 /** W5 follow-ups fix round 1 (review I2): whether a Generate refused right after Add stage is the one wait the stage is built for -
  *  its previous stage not complete yet, whose completion seeds and generates it (generate.ts, `previous_stage_incomplete`). Every
  *  other refusal, STAGE_NOT_READY of another kind included (the engine's "takes rank 5, but only 4 are available"), is said by name:
@@ -2741,13 +2741,20 @@ export function addStageWaitsForPrevious(err: unknown): boolean {
 
 /** The follow-up stage's progression after a source of SEVERAL groups (owner Option C, 2026-11-24): one count, "Qualify to the
  *  knockout: N", split into a per-group take by the division builder's own function (`groupsKoTake`: top n of every group, then the
- *  best (n+1)th-placed for the remainder). `on_complete` for the same reason as `addStageProgression` below. */
+ *  best (n+1)th-placed for the remainder). `setup` always: its source is a group (`addStageTiming`). */
 export function addStageGroupProgression(count: number, pools: number) {
   return {
     sources: [{ stage: "previous" as const, take: groupsKoTake(count, pools) }],
     placement: "rank_order" as const,
-    timing: "on_complete" as const,
+    timing: "setup" as const,
   };
+}
+
+/** The stage a new one's `previous` resolves to: the one with the largest seq, or null with no stage. */
+function lastStageBySeq<S extends { seq: number }>(stages: readonly S[]): S | null {
+  let last: S | null = null;
+  for (const s of stages) if (last === null || s.seq > last.seq) last = s;
+  return last;
 }
 
 /** The group source the Add stage form follows, or null: the LAST stage (the one a new stage's `previous` resolves to) when it is a
@@ -2757,8 +2764,7 @@ export function addStageGroupSource(
   stages: readonly { seq: number; kind: string; config: Record<string, unknown>; progression: Record<string, unknown> | null }[],
   activeEntrantIds: readonly string[] | undefined,
 ): GroupSource | null {
-  let last: (typeof stages)[number] | null = null;
-  for (const s of stages) if (last === null || s.seq > last.seq) last = s;
+  const last = lastStageBySeq(stages);
   if (last === null || last.kind !== "group") return null;
   const count = (last.config.pools as { count?: unknown } | undefined)?.count;
   if (typeof count !== "number" || !Number.isInteger(count) || count < 2) return null;
@@ -2766,39 +2772,48 @@ export function addStageGroupSource(
   return { pools: count, entrants: last.progression === null && activeEntrantIds !== undefined ? activeEntrantIds.length : null };
 }
 
-export function addStageProgression(topN: number) {
+/** The follow-up stage's progression rule — pure, so the POST body shape is unit-testable without the interactive hook-harness.
+ *  F2: was `{ topN }`; `rankRange` is the collapsed survivor (owner ruling 4). `timing` is `addStageTiming`'s of the stage it
+ *  follows; the form Generates right after the save either way (`setup`: waiting matches; `on_complete`: seeded at once, or
+ *  refused until the previous stage completes, `addStageWaitsForPrevious`). */
+export function addStageProgression(topN: number, timing: "setup" | "on_complete") {
   return {
     sources: [{ stage: "previous" as const, take: [{ kind: "rankRange" as const, from: 1, to: topN }] }],
     placement: "rank_order" as const,
-    timing: "on_complete" as const,
+    timing,
   };
 }
 
 /**
- * The stage an `on_complete` progression stage is still waiting on, or null.
+ * The stage a progression stage is still waiting on for its matches, or null.
  *
- * Mirrors the server's own refusal exactly (usecases/stages/generate.ts generateStageFixtures'
- * pre-flight → STAGE_NOT_READY `previous_stage_incomplete`): a progression
- * whose timing is `on_complete`, not yet seeded (`config.qualified` absent),
- * whose IMMEDIATELY previous stage by seq is not complete. That stage is also
- * the one whose completion seeds and generates this one (seedNextStage), so it
- * is the stage the empty card names. Null whenever the server would NOT refuse
- * Generate — no progression, `setup` timing, already seeded, no earlier stage,
- * or that stage already complete — so the card keeps today's copy there.
- * Exported pure, for the same no-DOM reason as `addStageProgression`.
+ * `on_complete` mirrors the server's own refusal exactly (usecases/stages/generate.ts generateStageFixtures' pre-flight →
+ * STAGE_NOT_READY `previous_stage_incomplete`): not yet seeded (`config.qualified` absent), its IMMEDIATELY previous stage by seq
+ * not complete. That stage is also the one whose completion seeds and generates this one (seedNextStage), so it is the stage the
+ * empty card names. `setup` (P1 group 3): only while the stage holds no line (`rowCount` 0) - a template's before Start, or one
+ * added after a table stage whose matches are not drawn - the first source still open is named (`resolveSeedingSourceStage`, the
+ * server's own source rule). Null otherwise: no progression, already seeded, no earlier stage, or the source(s) complete - so the
+ * card keeps today's copy there. Exported pure, for the same no-DOM reason as `addStageProgression`.
  */
-export function progressionWaitSource<S extends { seq: number; status: string }>(
+export function progressionWaitSource<S extends { id: string; seq: number; status: string }>(
   stage: { seq: number; config: Record<string, unknown>; progression: Record<string, unknown> | null },
   stages: readonly S[],
+  rowCount: number,
 ): S | null {
-  if (stage.progression?.timing !== "on_complete") return null;
-  if (Array.isArray(stage.config.qualified)) return null;
-  let previous: S | null = null;
-  for (const s of stages) {
-    if (s.seq < stage.seq && (previous === null || s.seq > previous.seq)) previous = s;
+  if (stage.progression === null || Array.isArray(stage.config.qualified)) return null;
+  if (stage.progression.timing === "on_complete") {
+    const previous = lastStageBySeq(stages.filter((s) => s.seq < stage.seq));
+    return previous === null || previous.status === "complete" ? null : previous;
   }
-  if (previous === null || previous.status === "complete") return null;
-  return previous;
+  if (stage.progression.timing !== "setup" || rowCount > 0) return null;
+  // One division's stages: the division scope of the server's resolution is already applied (as in `advanceOffer`).
+  const rows = stages.map((s) => ({ id: s.id, seq: s.seq, status: s.status, division_id: "", stage: s }));
+  const { sources } = stage.progression as unknown as ProgressionSpec;
+  for (const source of sources) {
+    const from = resolveSeedingSourceStage(rows, { division_id: "", seq: stage.seq }, source.stage);
+    if (from !== undefined && from.status !== "complete") return from.stage;
+  }
+  return null;
 }
 
 /** The Add-stage form's Top N choices: every whole number in FORMAT_BOUNDS.qualify. */
@@ -2810,6 +2825,7 @@ const ADD_STAGE_TOP_N: readonly number[] = Array.from(
 export function AddStageForm({
   divisionId,
   nextSeq,
+  previousKind,
   groupSource = null,
   onDone,
   onError,
@@ -2818,6 +2834,8 @@ export function AddStageForm({
 }: {
   divisionId: string;
   nextSeq: number;
+  /** The kind of the stage this one follows (the last by seq), which decides its timing (`addStageTiming`). */
+  previousKind: string | null;
   /** Owner Option C (2026-11-24): the stage this one follows, when it is a group stage of two or more pools - the form then asks ONE
    *  count ("Qualify to the knockout") in place of Top N, and posts the per-group take it splits into. Null: Top N, as before. */
   groupSource?: GroupSource | null;
@@ -2854,7 +2872,7 @@ export function AddStageForm({
           kind,
           name: name.trim() || "Finals",
           config: {},
-          progression: groupSource !== null && qualifyCount !== null ? addStageGroupProgression(qualifyCount, groupSource.pools) : addStageProgression(topN),
+          progression: groupSource !== null && qualifyCount !== null ? addStageGroupProgression(qualifyCount, groupSource.pools) : addStageProgression(topN, addStageTiming(previousKind)),
         },
       });
       try {

@@ -1,5 +1,5 @@
-// A stage added with "Add stage" (AddStageForm) is an `on_complete`
-// progression stage: it has no fixtures until the stage before it completes,
+// An `on_complete` progression stage (an "Add stage" after a bracket, or one
+// saved through the API) has no fixtures until the stage before it completes,
 // and the server refuses Generate until then (usecases/stages/
 // generateStageFixtures' pre-flight, STAGE_NOT_READY reason
 // "previous_stage_incomplete"). Two screens used to tell the organiser the
@@ -17,6 +17,10 @@
 // Every progression below comes from `addStageProgression` — the form's own
 // POST body — so these tests describe the stage the form really creates, not
 // a hand-typed look-alike.
+//
+// P1 group 3, Task 3: a `setup` stage with no lines yet (a template's knockout
+// before Start, one added after a table stage whose draw is not worked out)
+// waits on its source too: it names it until the source completes.
 import { describe, expect, it, vi } from "vitest";
 import type { ReactElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
@@ -75,7 +79,7 @@ const LEAGUE = {
 };
 const FINALS = {
   id: "s2", seq: 2, kind: "knockout", name: "Cup Finals",
-  config: {}, progression: addStageProgression(4) as Record<string, unknown>, status: "pending",
+  config: {}, progression: addStageProgression(4, "on_complete") as Record<string, unknown>, status: "pending",
 };
 
 const FIXTURE = {
@@ -113,30 +117,25 @@ const lookup = (id: string) => NAMES[id];
 describe("progressionWaitSource — the stage an on_complete stage is waiting on", () => {
   // Empty case first: with nothing to wait on, every question answers "no".
   it("empty case: a stage list with no earlier stage, or a stage with no progression, waits on nothing", () => {
-    expect(progressionWaitSource(FINALS, [])).toBeNull();
-    expect(progressionWaitSource(FINALS, [FINALS])).toBeNull();
-    expect(progressionWaitSource(LEAGUE, [LEAGUE, FINALS])).toBeNull();
+    expect(progressionWaitSource(FINALS, [], 0)).toBeNull();
+    expect(progressionWaitSource(FINALS, [FINALS], 0)).toBeNull();
+    expect(progressionWaitSource(LEAGUE, [LEAGUE, FINALS], 0)).toBeNull();
   });
 
   it("an on_complete stage whose previous stage is not complete waits on that stage", () => {
-    expect(progressionWaitSource(FINALS, [LEAGUE, FINALS])).toBe(LEAGUE);
+    expect(progressionWaitSource(FINALS, [LEAGUE, FINALS], 0)).toBe(LEAGUE);
     // A `pending` source waits too — "not complete" is the server's rule, not "active".
     const pendingLeague = { ...LEAGUE, status: "pending" };
-    expect(progressionWaitSource(FINALS, [pendingLeague, FINALS])).toBe(pendingLeague);
+    expect(progressionWaitSource(FINALS, [pendingLeague, FINALS], 0)).toBe(pendingLeague);
   });
 
   it("once the previous stage is complete it waits on nothing (Generate now works)", () => {
-    expect(progressionWaitSource(FINALS, [{ ...LEAGUE, status: "complete" }, FINALS])).toBeNull();
+    expect(progressionWaitSource(FINALS, [{ ...LEAGUE, status: "complete" }, FINALS], 0)).toBeNull();
   });
 
   it("an already-seeded stage (config.qualified) waits on nothing — the server skips the check too", () => {
     const seeded = { ...FINALS, config: { qualified: ["e1", "e2"] } };
-    expect(progressionWaitSource(seeded, [LEAGUE, seeded])).toBeNull();
-  });
-
-  it("a timing:'setup' progression waits on nothing — it draws a TBD bracket at once", () => {
-    const setup = { ...FINALS, progression: { ...addStageProgression(4), timing: "setup" } };
-    expect(progressionWaitSource(setup, [LEAGUE, setup])).toBeNull();
+    expect(progressionWaitSource(seeded, [LEAGUE, seeded], 0)).toBeNull();
   });
 
   // Ordering differential: the server reads the IMMEDIATELY previous stage by
@@ -147,12 +146,49 @@ describe("progressionWaitSource — the stage an on_complete stage is waiting on
     const pools = { ...LEAGUE, id: "p", seq: 3, name: "Pools", status: "complete" };
     const middle = { ...LEAGUE, id: "m", seq: 7, name: "Middle", status: "active" };
     const last = { ...FINALS, id: "l", seq: 12 };
-    expect(progressionWaitSource(last, [last, pools, middle])).toBe(middle);
+    expect(progressionWaitSource(last, [last, pools, middle], 0)).toBe(middle);
     // …and the reverse: an earlier stage still open does not count once the
     // immediately previous one is complete.
     const openPools = { ...pools, status: "active" };
     const doneMiddle = { ...middle, status: "complete" };
-    expect(progressionWaitSource(last, [doneMiddle, last, openPools])).toBeNull();
+    expect(progressionWaitSource(last, [doneMiddle, last, openPools], 0)).toBeNull();
+  });
+});
+
+describe("progressionWaitSource — a setup stage with no lines yet", () => {
+  const setup = { ...FINALS, progression: addStageProgression(4, "setup") as Record<string, unknown> };
+
+  it("with no lines it waits on its open source; with lines, or a complete source, it waits on nothing", () => {
+    expect(progressionWaitSource(setup, [LEAGUE, setup], 0)).toBe(LEAGUE);
+    expect(progressionWaitSource(setup, [{ ...LEAGUE, status: "pending" }, setup], 0)?.id).toBe("s1");
+    // Its waiting matches are on the card: they are the card's content, not an empty state.
+    expect(progressionWaitSource(setup, [LEAGUE, setup], 3)).toBeNull();
+    expect(progressionWaitSource(setup, [{ ...LEAGUE, status: "complete" }, setup], 0)).toBeNull();
+    expect(progressionWaitSource({ ...setup, config: { qualified: ["e1"] } }, [LEAGUE, setup], 0)).toBeNull();
+    // Nothing to resolve: no earlier stage, and an empty stage list.
+    expect(progressionWaitSource(setup, [setup], 0)).toBeNull();
+    expect(progressionWaitSource(setup, [], 0)).toBeNull();
+  });
+
+  it("a named source (builder) is the one it waits on, not the stage before it by seq", () => {
+    const named = { ...setup, id: "s3", seq: 3, progression: { ...setup.progression, sources: [{ stage: { stageId: "s1" }, take: [] }] } };
+    const consolation = { ...FINALS, id: "s2", name: "Main" };
+    expect(progressionWaitSource(named, [LEAGUE, consolation, named], 0)).toBe(LEAGUE);
+    expect(progressionWaitSource(named, [{ ...LEAGUE, status: "complete" }, consolation, named], 0)).toBeNull();
+  });
+
+  it("several sources: the first one still open is named", () => {
+    const open = { ...LEAGUE, id: "s2", seq: 2, name: "Other", status: "active" };
+    const two = { ...setup, id: "s3", seq: 3, progression: { ...setup.progression, sources: [{ stage: { stageId: "s1" }, take: [] }, { stage: { stageId: "s2" }, take: [] }] } };
+    expect(progressionWaitSource(two, [{ ...LEAGUE, status: "complete" }, open, two], 0)).toBe(open);
+    expect(progressionWaitSource(two, [LEAGUE, open, two], 0)).toBe(LEAGUE);
+  });
+
+  it("the empty setup card names its source in the panel; one with lines shows none of the empty-card copy", () => {
+    const html = renderToStaticMarkup(<StagesPanel {...baseProps} stages={[LEAGUE, setup]} />);
+    expect(count(html, escapeHtml(String(msg("schedule.noFixtures.awaitingCan", { stage: "Spring League" }))))).toBe(1);
+    const filled = renderToStaticMarkup(<StagesPanel {...baseProps} stages={[LEAGUE, setup]} fixtures={[FIXTURE]} />);
+    expect(filled).not.toContain(escapeHtml(String(msg("schedule.noFixtures.awaitingCan", { stage: "Spring League" }))));
   });
 });
 

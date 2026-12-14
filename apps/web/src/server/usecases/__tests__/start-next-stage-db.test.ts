@@ -22,7 +22,7 @@ import { t } from "@/lib/i18n-runtime";
 import type { Dict } from "@/lib/i18n-constants";
 import type { MessageKey } from "@/lib/messages";
 import { POST as seedProposalPOST } from "@/app/api/v1/stages/[id]/seed-proposal/route";
-import { addStageProgression } from "@/components/v2/stages-panel";
+import { addStageProgression, addStageTiming } from "@/components/v2/stages-panel";
 import { getTemplate, TEMPLATE_CATALOG } from "@/server/templates/catalog";
 import { isAnyDivision, resolveTemplate } from "@/server/templates/resolve";
 import type { CompetitionTemplate, TemplateStage } from "@/server/templates/schema";
@@ -426,7 +426,7 @@ describe.skipIf(!HAS_DB)("a refusal of the match writer inside a completion says
 });
 
 describe.skipIf(!HAS_DB)("the remedy the SEEDING_SLOTS_MISMATCH sentence names really works (review I1)", () => {
-  it("delete the waiting stage, Add stage again: its matches are drawn and filled from the finished table", async () => {
+  it("delete the waiting stage, Add stage again: its matches are drawn waiting, then the card's press and Confirm fill them", async () => {
     const r = await leagueToKnockout(4, 2);
     await generateStageFixtures(r.auth, r.koId);
     await decideBySeed(r.auth, r.leagueId);
@@ -436,11 +436,20 @@ describe.skipIf(!HAS_DB)("the remedy the SEEDING_SLOTS_MISMATCH sentence names r
     expect((await refusal(rebuildStageFixtures(r.auth, r.koId)))?.code).toBe("STAGE_NOT_ROOT");
 
     await deleteStage(r.auth, r.koId);
-    const [ko] = await createStages(r.auth, r.divisionId, { seq: 2, kind: "knockout", name: "Finals", config: {}, progression: addStageProgression(4) } as never);
+    // The form's own body after a league (P1 group 3): setup, so its Generate draws the matches and seats nobody.
+    const [ko] = await createStages(r.auth, r.divisionId, { seq: 2, kind: "knockout", name: "Finals", config: {}, progression: addStageProgression(4, addStageTiming("league")) } as never);
     await generateStageFixtures(r.auth, ko!.id);
-    const matches = await matchesOf(ko!.id);
-    expect(matches).toHaveLength(3);
-    expect(matches.filter((m) => m.home !== null && m.away !== null), "both semi-finals are filled from the table").toHaveLength(2);
+    const filled = async () => (await matchesOf(ko!.id)).filter((m) => m.home !== null && m.away !== null);
+    expect(await matchesOf(ko!.id)).toHaveLength(3);
+    expect(await filled()).toHaveLength(0);
+    // The finished league's card now offers the start button ("open"), and Confirm seats the draw.
+    expect(await runAdvance(offerFor(ko!.id, "open"), undefined, {
+      complete: () => completeStage(r.auth, r.leagueId),
+      propose: () => postProposal(r.auth, ko!.id, { keep_same_slate: true }),
+    })).toBe("drawn");
+    const draft = (await getSeedProposal(r.auth, ko!.id))!;
+    await confirmSeedProposal(r.auth, ko!.id, { proposalId: draft.id });
+    expect(await filled(), "both semi-finals are filled from the table").toHaveLength(2);
   });
 });
 
