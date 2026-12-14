@@ -52,6 +52,12 @@ describe("#170: the third-place choice", () => {
     expect(render({ ...ko, stages: [stage("s1", 1, "knockout")] }), "Shared is the default and is not said").not.toContain(en["thirdPlace.summaryPlayoff"]!);
   });
 
+  it("a plate whose third-place match was dropped does not also say there is one", () => {
+    const h = render({ ...ko, thirdPlaceDropped: ["s1"] });
+    expect(h).toContain(en["thirdPlace.dropped"]!);
+    expect(h).not.toContain(en["thirdPlace.summaryPlayoff"]!);
+  });
+
   it("a Play-off the field can no longer play stays on the card, outside the panel", () => {
     const h = render({ ...ko, activeEntrantIds: ["e1", "e2"] });
     expect(count(h, CONTROL)).toBe(1);

@@ -4,10 +4,16 @@
 // plate's dropped third-place match said in one line. Static markup: the PATCH wiring is the route's and the usecase's own tests.
 import { describe, expect, it, vi } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";
+import { propsOf, renderIsland } from "@/components/__tests__/_hook-harness";
 import { StagesPanel } from "@/components/v2/stages-panel";
+import { StageThirdPlace } from "@/components/v2/stage-third-place";
+import { ThirdPlaceChoice } from "@/components/v2/third-place-choice";
 import uiEn from "@/dictionaries/en/ui.json";
+import { ApiV1Error } from "@/lib/client-v1";
 import { THIRD_PLACE_MIN } from "@/lib/third-place";
 
+const api = vi.hoisted(() => ({ apiV1: vi.fn() }));
+vi.mock("@/lib/client-v1", async (original) => ({ ...(await original<typeof import("@/lib/client-v1")>()), apiV1: api.apiV1 }));
 vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: vi.fn(), push: vi.fn() }) }));
 vi.mock("@/components/ui/confirm-provider", () => ({ useConfirm: () => vi.fn(async () => false) }));
 
@@ -98,5 +104,20 @@ describe("the knockout stage card's Third place control", () => {
     expect(h).toContain(en["thirdPlace.dropped"]!);
     // a viewer still reads it: it is information, not a control
     expect(render({ ...two, thirdPlaceDropped: ["s2"], canEdit: false })).toContain('data-testid="stage-third-place-dropped"');
+  });
+});
+
+describe("a refused third-place change keeps its sentence on screen", () => {
+  it("Use Shared refused because a match started elsewhere: the button goes, the reason stays", async () => {
+    api.apiV1.mockRejectedValueOnce(new ApiV1Error("server words", 409, "THIRD_PLACE_LOCKED"));
+    const props = { stageId: "s1", config: { thirdPlace: true }, fed: false, started: false, field: 2, dropped: false, canEdit: true, part: "problems" as const };
+    const h = renderIsland(StageThirdPlace, props);
+    const choice = () => h.tree().find((e) => e.type === ThirdPlaceChoice);
+    (propsOf(choice()!).onChange as (m: string) => void)("shared");
+    await vi.waitFor(() => expect(h.text()).toContain(en["knockout.refusal.THIRD_PLACE_LOCKED"]!));
+    // The page's next read says the stage has started: the button on the card has nothing left to offer.
+    h.rerender({ ...props, started: true });
+    expect(choice(), "the control is gone").toBeUndefined();
+    expect(h.text()).toContain(en["knockout.refusal.THIRD_PLACE_LOCKED"]!);
   });
 });

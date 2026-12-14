@@ -2656,6 +2656,7 @@ export function StagesPanel({ divisionId, competitionId, orgSlug, compSlug, divS
                     tiebreaksOpen={panelOpen(stage.id, "tiebreaks")}
                     onClose={(panel) => closePanel(stage.id, panel)}
                     formatExtra={thirdPlace && <StageThirdPlace {...thirdPlace} part="panel" />}
+                    thirdPlaceDropped={thirdPlace?.dropped ?? false}
                   />
                 )}
 
@@ -3607,6 +3608,7 @@ function StageRulesArea({
   tiebreaksOpen,
   onClose,
   formatExtra,
+  thirdPlaceDropped,
 }: {
   msg: Msg;
   stageId: string;
@@ -3634,6 +3636,8 @@ function StageRulesArea({
   onClose: (panel: RulesPanel) => void;
   /** #170: a setting that lives in the Match rules panel but saves itself (a knockout's Third place). */
   formatExtra?: ReactNode;
+  /** C35: the draw left the third-place match out, so the summary line must not also say there is one. */
+  thirdPlaceDropped: boolean;
 }) {
   const sportModule = useMemo(() => moduleFor(sportKey), [sportKey]);
   const readOnly = locked || !canEdit;
@@ -3727,8 +3731,10 @@ function StageRulesArea({
     takesPoints && tiebreaks !== null
       ? tiesSummary(tiebreaks.tableRules.tiebreakers.keys, (k) => msg(unitLabelKey(k, sportKey)), msg("stageCard.summary.then"))
       : null;
-  // #170: the third-place choice is out of sight in the panel, so the line says the one that is not the default.
-  const playoffText = kind === "knockout" && thirdPlaceModeOf(stageConfig) === "playoff" ? msg("thirdPlace.summaryPlayoff") : null;
+  // #170: the third-place choice is out of sight in the panel, so the line says the one that is not the default - unless the draw
+  // dropped that match (the card says so instead).
+  const playoffText =
+    kind === "knockout" && !thirdPlaceDropped && thirdPlaceModeOf(stageConfig) === "playoff" ? msg("thirdPlace.summaryPlayoff") : null;
   const parts = [formatText, playoffText, personalPoints, pointsText, tiesSteps === null ? null : msg("stageCard.summary.ties", { steps: tiesSteps })].filter(
     (x): x is string => x !== null && x !== "",
   );

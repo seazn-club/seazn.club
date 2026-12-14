@@ -55,7 +55,7 @@ export function StageThirdPlace({
       if (err instanceof ApiV1Error && err.code === "KO_THIRD_PLACE_TOO_FEW") {
         setError(msg("thirdPlace.tooFewCount", { count: Number(err.extra.entrants ?? field) }));
       } else {
-        setError((err instanceof ApiV1Error ? knockoutRefusalText(err.code, err.extra, msg) : null) ?? (err instanceof Error ? err.message : msg("schedule.error.failed")));
+        setError((err instanceof ApiV1Error ? knockoutRefusalText(err.code, err.extra, msg) : null) ?? msg("schedule.error.failed"));
       }
       // A refusal means the page's last read is stale (a start landed): read it again.
       if (err instanceof ApiV1Error) router.refresh();
@@ -68,7 +68,8 @@ export function StageThirdPlace({
   const stuck = stored === "playoff" && !offer.offered && !started;
   const control = canEdit && (part === "all" || (part === "panel" ? !stuck : stuck));
   const line = dropped && part !== "panel";
-  if (!control && !line) return null;
+  // A refusal re-reads the page and can leave nothing to choose here; its sentence stays.
+  if (!control && !line && !error) return null;
   return (
     <div className={`min-w-0 space-y-2 ${part === "panel" ? "border-t border-slate-200 pt-3" : "border-b border-slate-100 px-4 py-3"}`} data-testid="stage-third-place">
       {control && (
