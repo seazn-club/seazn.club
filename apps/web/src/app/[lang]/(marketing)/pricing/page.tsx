@@ -18,6 +18,7 @@ import {
 import { FEE_BPS_KEY, feeNumber, isFeeBps } from "@/lib/fee-rate";
 import { lowestPricedRung } from "@/lib/pass-ladder";
 import { creditWorthMinor } from "@/lib/stream-credit-worth";
+import { streamCost } from "@/server/relay/domain/stream-cost";
 import { PRICING_RAIL_SPORTS, pricingRailKey, PRICING_RAIL_FOOTER_KEY } from "@/lib/pricing-rail";
 import {
   FREE_CARD_BULLETS,
@@ -223,6 +224,15 @@ export default async function PricingPage({
         ? plural(d, "pricing.streams.passGrant", passCredits, lang)
         : plural(d, "pricing.streams.passGrantWorth", passCredits, lang, { price: formatMinor(passWorth, currency) });
   const proCreditsLine = monthlyCreditsLine(proCredits);
+  // The ticket's own-channel line (owner, 2026-12-14): the SAME words as the comparison table's Event Pass cell (one dictionary key, so the
+  // two cannot drift), shown only when the offered rung's `streaming.own_channel_free` cell is READ as true and the engine's own cost table
+  // agrees that such a stream is free (`streamCost`, the decision the table's cell and the go-live charge both take). A cell that is missing or
+  // NULL, or false, prints nothing, never an assumed "Unlimited". The whole ticket is already absent while the pass is off sale.
+  const passOwnChannelFree = matrix["streaming.own_channel_free"]?.[offeredRung.key]?.bool_value;
+  const passOwnChannelLine =
+    typeof passOwnChannelFree === "boolean" && streamCost("own_channel", { ownChannelFree: passOwnChannelFree }).credits === 0
+      ? t(d, "pricing.matrix.streaming.own_channel_free.unlimited")
+      : null;
 
   const passMinor = passPrice(currency, "event_pass"); // price-site: list feeds passLabel, the FAQ sentence that quotes the list price on purpose
   // The LIST price, which is what the FAQ quotes (like the help tokens, a sentence about the pass names its price, not today's
@@ -518,6 +528,11 @@ export default async function PricingPage({
                         {stubCapsLine && (
                           <p className="mt-1.5 text-[0.78rem] leading-snug text-[#bdb4e2]">
                             {stubCapsLine}
+                          </p>
+                        )}
+                        {passOwnChannelLine && (
+                          <p className="mt-1 text-[0.78rem] leading-snug text-[#bdb4e2]" data-pass-stub-own-channel>
+                            {passOwnChannelLine}
                           </p>
                         )}
                         {passCreditsLine && (

@@ -63,6 +63,7 @@ const rowsFor = (counts: Record<string, number>): typeof h.rows => [
 ];
 
 afterEach(() => {
+  sale.event_pass = true;
   h.currency = "usd";
   h.discounts = { stream_credit_packs: null, pro: null, event_pass: null };
   sale.stream_pack_1 = true;
@@ -90,8 +91,8 @@ const worth = (n: number, currency: Currency, packs = STREAM_CREDIT_PACKS): stri
   return formatMinor(currency === "inr" ? Math.floor(exact / 100) * 100 : Math.round(exact), currency);
 };
 
-const render = async (lang = "en", counts: Record<string, number> = COUNT) => {
-  h.rows = rowsFor(counts);
+const render = async (lang = "en", counts: Record<string, number> = COUNT, edit: (rows: typeof h.rows) => typeof h.rows = (rows) => rows) => {
+  h.rows = edit(rowsFor(counts));
   const markup = renderToStaticMarkup(await PricingPage({ params: Promise.resolve({ lang }) }));
   const plain = decode(markup.replace(/<[^>]*>/g, " ").replace(/\s+/g, " "));
   return { markup, plain };
@@ -288,6 +289,66 @@ describe("/pricing says what streaming to your own channel costs on each plan, a
       }
     }
     expect(checked).toBe(expected);
+  });
+
+  it("the Event Pass ticket carries the same 'Unlimited' sentence as the table's pass cell, in every language, under the divisions line", async () => {
+    let checked = 0;
+    // The pass's caps rows, so the ticket has a divisions line to sit under (V577's own figures; the entrants cell is NULL: the format's maximum).
+    const divisions = v577Count("event_pass", "divisions.per_competition.max");
+    const withCaps = (rows: typeof h.rows): typeof h.rows => [
+      ...rows,
+      { plan_key: "event_pass", feature_key: "divisions.per_competition.max", bool_value: null, int_value: divisions },
+      { plan_key: "event_pass", feature_key: "entrants.per_division.max", bool_value: null, int_value: null },
+    ];
+    for (const lang of LOCALES) {
+      const { markup } = await render(lang, COUNT, withCaps);
+      const stub = markup.slice(markup.indexOf('data-pass-stub="true"'));
+      const line = /<p[^>]*data-pass-stub-own-channel[^>]*>([^<]*)<\/p>/.exec(stub);
+      expect(line, `${lang}: the ticket has the line`).not.toBeNull();
+      const onTicket = decode(line![1]!);
+      // Same words as the table's cell for the pass: read back from the rendered table, not from the dictionary, so a second key cannot pass.
+      const passAt = [...tableOf(markup).matchAll(/data-pricing-column="([^"]+)"/g)].map((m) => m[1]!).indexOf("event_pass");
+      expect(passAt, `${lang}: premise: the table has a pass column`).toBeGreaterThanOrEqual(0);
+      const inTable = tableRow(tableOf(markup), DICT[lang]!["pricing.matrix.streaming.own_channel_free"]!)[passAt]!.value;
+      expect(onTicket, `${lang}: the ticket says what the table says`).toBe(inTable);
+      expect(onTicket).toBe(DICT[lang]!["pricing.matrix.streaming.own_channel_free.unlimited"]);
+      // Under the divisions line and above the credits line: price, divisions, own channel, credits, in that order and with nothing between.
+      const price = stub.indexOf("data-pass-price");
+      const own = stub.indexOf("data-pass-stub-own-channel");
+      const credits = stub.indexOf("text-lime-300");
+      expect(price, `${lang}: price first`).toBeGreaterThan(-1);
+      expect(own, `${lang}: own channel after the price`).toBeGreaterThan(price);
+      expect(credits, `${lang}: credits after the own-channel line`).toBeGreaterThan(own);
+      const between = decode(stub.slice(price, own));
+      expect(between, `${lang}: the divisions line is what it sits under`).toContain(fill(DICT[lang]!["pricing.pass.stub.capsFormatMax"]!, { divisions }));
+      expect(between.split("<p").length - 1, `${lang}: the divisions line and its own paragraph, nothing else between the price and it`).toBe(2);
+      checked += 1;
+    }
+    expect(checked, "anti-vacuity: four languages").toBe(LOCALES.length);
+  });
+
+  it("the ticket drops the line when the pass does not grant own-channel streaming: a false cell, a NULL cell and a missing row all say nothing", async () => {
+    const stubOf = (markup: string) => markup.slice(markup.indexOf('data-pass-stub="true"'));
+    const withPass = (bool: boolean | null) => (rows: typeof h.rows) =>
+      rows.map((r) => (r.plan_key === "event_pass" && r.feature_key === OWN ? { ...r, bool_value: bool } : r));
+    // The positive pair first: the unmoved rows say it, so the three cases below are not "the line is never printed".
+    expect(stubOf((await render("en")).markup)).toContain("data-pass-stub-own-channel");
+    const off = await render("en", COUNT, withPass(false));
+    expect(stubOf(off.markup), "false").not.toContain("data-pass-stub-own-channel");
+    const nulled = await render("en", COUNT, withPass(null));
+    expect(stubOf(nulled.markup), "NULL").not.toContain("data-pass-stub-own-channel");
+    const missing = await render("en", COUNT, (rows) => rows.filter((r) => !(r.plan_key === "event_pass" && r.feature_key === OWN)));
+    expect(stubOf(missing.markup), "no row (the pass falls through to Community's false)").not.toContain("data-pass-stub-own-channel");
+    // ...and the table agrees with the ticket in each case: neither says "Unlimited" for a pass that is not granted it.
+    for (const r of [off, nulled, missing]) expect(r.plain).not.toContain(DICT.en!["pricing.matrix.streaming.own_channel_free.unlimited"]);
+  });
+
+  it("the ticket is gone while the pass is off sale, and so is its line (the sentence is on the page nowhere)", async () => {
+    sale.event_pass = false;
+    const { markup, plain } = await render("en");
+    expect(markup).not.toContain("data-pass-stub");
+    expect(markup).not.toContain("data-pass-stub-own-channel");
+    expect(plain).not.toContain(DICT.en!["pricing.matrix.streaming.own_channel_free.unlimited"]);
   });
 
   it("leaks no raw key, placeholder or NaN into any currency's page", async () => {
