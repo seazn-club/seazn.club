@@ -196,8 +196,8 @@ export async function compToPro(
                                  then now() else status_changed_at end,
         updated_at = now()
       where id = ${subscriptionId}`;
-    // Mirror logStaffAction's columns (lib/admin.ts) on THIS tx — never call
-    // logStaffAction itself inside the tx, it opens its own connection.
+    // Mirror logStaffAction's columns (lib/admin.ts) on THIS tx. logStaffAction takes a tx as its last
+    // argument (`db`), so passing the tx as `db` logs inside it; this hand-written insert predates that.
     await tx`
       insert into staff_audit_log (actor_id, action, target_type, target_id, detail)
       values (${actorId}, 'comp_to_pro', 'org', ${orgId}, ${tx.json({

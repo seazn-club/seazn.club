@@ -1,6 +1,6 @@
 import "server-only";
 import crypto from "node:crypto";
-import { sql } from "@/lib/db";
+import { sql, type Tx } from "@/lib/db";
 import { requireUser } from "@/lib/auth";
 import { AuthError, HttpError } from "@/lib/errors";
 import { QUICK_MATCH_SYSTEM_USER_ID } from "@/lib/quick-match-constants";
@@ -99,12 +99,15 @@ export async function logStaffAction(
   targetType: "org" | "user" | "entitlement" | "coupon" | "size_pack" | "platform",
   targetId: string,
   detail?: Record<string, unknown>,
+  // The connection to write on. A caller that makes a change in a transaction passes its `tx`, so the change and its
+  // log row commit or roll back together (the discount switch: a live sale never goes unlogged). Default: the pool.
+  db: typeof sql | Tx = sql,
 ): Promise<void> {
   // sql.json → real jsonb object (a pre-stringified value lands as a jsonb
   // *string* and detail->>'reason' style reads come back empty).
-  await sql`
+  await db`
     insert into staff_audit_log (actor_id, action, target_type, target_id, detail)
-    values (${actorId}, ${action}, ${targetType}, ${targetId}, ${detail ? sql.json(detail as never) : null})`;
+    values (${actorId}, ${action}, ${targetType}, ${targetId}, ${detail ? db.json(detail as never) : null})`;
 }
 
 /** Create a time-boxed impersonation token (1 hour). */

@@ -127,7 +127,7 @@ export interface OnlinePackageStrip extends OnlinePackageFacts {
   receipt: OnlineReceiptRequest | null;
   /** Who pays and in which currency, for the credits chooser a short balance opens inside the receipt. Null: the chooser is a link to the
    *  credits page (a reader without the organisation's id). */
-  buy: { orgId: string; currency: Currency } | null;
+  buy: { orgId: string; currency: Currency; /** The sale on the Seazn credit packs (the server page's read, Task 3b): the chooser's tiles show it. Absent or null: no sale. */ discountPercent?: number | null } | null;
 }
 
 /** The builder's draft state, owned by the builder so it survives moving between its steps. */

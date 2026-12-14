@@ -2,12 +2,15 @@
 
 import { Component, Fragment, useRef, useState, type ReactNode } from "react";
 import dynamic from "next/dynamic";
-import { useLocaleOrDefault, useMsg } from "@/components/i18n/dict-provider";
+import { useDict, useLocaleOrDefault, useMsg } from "@/components/i18n/dict-provider";
+import { DiscountedPrice } from "@/components/discount-price";
 import { useStreamLength } from "@/components/i18n/use-stream-length";
 import { fetchRelayCheckoutClientSecret } from "@/lib/billing-checkout-client";
 import { loadCheckoutSheet } from "../stream-checkout-sheet-loader";
 import { formatMinor, type Currency } from "@/lib/currency";
-import { streamPackAmountMinor, streamPackPerMatchMinor, type StreamPackSize } from "@/lib/stream-credit-packs";
+import type { StreamPackSize } from "@/lib/stream-credit-packs";
+import type { Dict } from "@/lib/i18n-constants";
+import { shownStreamPack } from "@/lib/stream-pack-shown";
 import { streamPacksOnSale } from "@/lib/stream-packs-on-sale";
 import type { StreamCreditSplit, CheckoutError } from "./types";
 import { type Msg, switchedOff } from "./shared";
@@ -146,6 +149,7 @@ export function StreamCredits({
   streamSplit,
   monthlyAllowance,
   currency,
+  discountPercent,
 }: {
   fixtureId: string;
   orgId: string;
@@ -153,6 +157,8 @@ export function StreamCredits({
   streamSplit: StreamCreditSplit | null;
   monthlyAllowance: number;
   currency: Currency;
+  /** The sale on the Seazn credit packs (StreamPanelContext.discountPercent), handed to the body untouched. Absent or null: no sale. */
+  discountPercent?: number | null;
 }) {
   const [busy, setBusy] = useState(false);
   const c = useCreditCheckout({ orgId, fixtureId, setBusy });
@@ -163,6 +169,7 @@ export function StreamCredits({
         split={streamSplit}
         monthlyAllowance={monthlyAllowance}
         currency={currency}
+        discountPercent={discountPercent}
         busy={busy}
         showBuy={c.showBuy}
         planGate={c.planGate}
@@ -185,6 +192,8 @@ export interface StreamCreditsBodyProps {
   split: StreamCreditSplit | null;
   monthlyAllowance: number;
   currency: Currency;
+  /** The sale on the Seazn credit packs: the tiles show the sale price beside the struck list price. Absent or null: no sale. */
+  discountPercent?: number | null;
   busy: boolean;
   showBuy: boolean;
   planGate: boolean;
@@ -199,6 +208,7 @@ export interface StreamCreditsBodyProps {
  *  (`data-credits-root`), never the Phone tab's `data-phone-body` — e2e reads that one as "the Phone tab is here". */
 export function StreamCreditsBody(p: StreamCreditsBodyProps) {
   const msg = useMsg();
+  const dict = useDict();
   const locale = useLocaleOrDefault();
   const matchLength = useStreamLength();
   // At balance 0 the chooser IS the section (nothing behind it to go back to), as the Phone tab's forced chooser is.
@@ -228,6 +238,8 @@ export function StreamCreditsBody(p: StreamCreditsBodyProps) {
       {card &&
         creditsCard(msg, locale, {
           currency: p.currency,
+          discountPercent: p.discountPercent,
+          dict,
           monthlyAllowance: p.monthlyAllowance,
           matchLength,
           tilesDisabled: p.busy || p.checkoutOpen,
@@ -251,6 +263,10 @@ export function creditsCard(
   locale: string,
   o: {
     currency: Currency;
+    /** The sale on the Seazn credit packs (the server's read, handed down untouched). Absent or null: no sale, the tiles as they were. */
+    discountPercent?: number | null;
+    /** The active `ui` dictionary (`useDict()`), for the sale's chip and screen-reader words: `DiscountedPrice` is hook-free and takes it as a prop. */
+    dict: Dict;
     monthlyAllowance: number;
     /** `useStreamLength()`: the cap on one credit's match, in words — the sentence's `{length}`. */
     matchLength: string;
@@ -285,10 +301,9 @@ export function creditsCard(
           )}
           <div className="mt-2 grid grid-cols-1 gap-2 md:grid-cols-3">
             {packs.map((pack) => {
-              // P1: the amount the pack's Stripe price charges in the checkout's currency. A currency the price has no
-              // option for quotes NOTHING rather than a GBP number under the wrong sign (the checkout would refuse it).
-              const total = streamPackAmountMinor(pack, o.currency);
-              const perMatch = streamPackPerMatchMinor(pack, o.currency);
+              // P1: the amount the pack's Stripe price charges in the checkout's currency, and what the buyer pays after the sale. A
+              // currency the price has no option for quotes NOTHING rather than a GBP number under the wrong sign (the checkout would refuse it).
+              const shown = shownStreamPack(pack, o.currency, o.discountPercent ?? null);
               return (
               <button
                 key={pack.size}
@@ -306,12 +321,19 @@ export function creditsCard(
                 }`}
               >
                 <span className="block text-lg font-semibold text-slate-800">{msg(pack.labelKey)}</span>
-                {total !== undefined && (
-                  <span className="block text-sm text-slate-600">{formatMinor(total, o.currency, locale)}</span>
+                {shown !== undefined && (
+                  <span className="block text-sm text-slate-600">
+                    {/* No sale: the plain text the tile always had, not even a wrapper element. */}
+                    {shown.percent === null ? (
+                      formatMinor(shown.fullMinor, o.currency, locale)
+                    ) : (
+                      <DiscountedPrice fullMinor={shown.fullMinor} percent={shown.percent} currency={o.currency} locale={locale} dict={o.dict} size="sm" />
+                    )}
+                  </span>
                 )}
-                {perMatch !== undefined && (
+                {shown !== undefined && (
                   <span className="block text-[11px] text-slate-600">
-                    {msg("stream.credits.perMatch", { price: formatMinor(perMatch, o.currency, locale) })}
+                    {msg("stream.credits.perMatch", { price: formatMinor(shown.perMatchMinor, o.currency, locale) })}
                   </span>
                 )}
                 {pack.popular && (

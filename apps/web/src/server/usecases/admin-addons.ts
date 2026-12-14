@@ -92,8 +92,8 @@ export async function grantAddon(
       return { id: existing!.id, applied: false };
     }
 
-    // Mirror logStaffAction's columns (lib/admin.ts) on THIS tx — never call
-    // logStaffAction itself here, it opens its own connection outside the tx.
+    // Mirror logStaffAction's columns (lib/admin.ts) on THIS tx. logStaffAction takes a tx as its last
+    // argument (`db`), so passing the tx as `db` logs inside it; this hand-written insert predates that.
     await tx`
       insert into staff_audit_log (actor_id, action, target_type, target_id, detail)
       values (${actorId}, 'addon_grant', 'org', ${orgId}, ${tx.json({
@@ -159,7 +159,7 @@ export async function revokeAddon(
       throw new HttpError(409, "This add-on cannot be revoked from the admin adjustment layer.");
     }
 
-    // Mirror logStaffAction's columns (lib/admin.ts) on THIS tx — see grantAddon.
+    // Mirror logStaffAction's columns (lib/admin.ts) on THIS tx (pass the tx as `db` to log inside it) — see grantAddon.
     await tx`
       insert into staff_audit_log (actor_id, action, target_type, target_id, detail)
       values (${actorId}, 'addon_revoke', 'org', ${orgId},

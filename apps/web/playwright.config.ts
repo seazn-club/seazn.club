@@ -29,7 +29,7 @@ const BASE = process.env.PLAYWRIGHT_BASE ?? "http://localhost:3000";
 const AUTH_STATE = "e2e/.auth/pro.json";
 
 const SERIAL_SPECS =
-  /(journey-pro|journey-community|org-management|billing|billing-states|billing-groups|billing-groups-journey|members-roles|scorer|device-links|division-delete|pricing-v3|player-accounts|fixture-config-snapshot|public-dashboards)\.spec\.ts/;
+  /(journey-pro|journey-community|org-management|billing|billing-states|billing-groups|billing-groups-journey|members-roles|scorer|device-links|division-delete|pricing-v3|player-accounts|fixture-config-snapshot|public-dashboards|discount-display)\.spec\.ts/;
 
 // --- how e2e.yml splits the `parallel` project across seven jobs -----------
 //
@@ -278,7 +278,7 @@ const WALKTHROUGH_SPONSOR = /walkthrough[\\/]sponsor-stream-matrix\.spec\.ts/;
 // test on that run (the same replay reproduces main's 938s step within 2%), group3 alone leaves rest 1/4 at ~925s of step (19.3 min of job); group3 + group12 at ~810s
 // (17.3 min); all three at ~710s (15.6 min), and the three files cost ~1460 worker-seconds, which this leg packs into ~720s of step (~15 min) beside quick-match's
 // serial 255s. The compositor half (cricket-overlay-seam-compositor) stays in "rest": it holds the stream-slot pool and costs 38s. ESTIMATES until a CI run reports.
-const WALKTHROUGH_HEAVY = /walkthrough[\\/](quick-match|rs007-money-matrix|cricket-overlay-seam|group12-overlay-seam|group3-overlay-seam)\.spec\.ts/;
+const WALKTHROUGH_HEAVY = /walkthrough[\\/](quick-match|rs007-money-matrix|cricket-overlay-seam|group12-overlay-seam|group3-overlay-seam|discount-switch)\.spec\.ts/;
 const WALKTHROUGH_SLICE = process.env.E2E_WALKTHROUGH_SLICE;
 const WALKTHROUGH_SLICE_MATCH: Record<string, RegExp> = {
   capture: WALKTHROUGH_CAPTURE,

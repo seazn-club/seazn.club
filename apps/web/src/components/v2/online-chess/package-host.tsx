@@ -50,7 +50,7 @@ export interface OnlinePackageHostProps {
   /** Change size on the amber line: take the organiser to the select. */
   onChangeSize: () => void;
   /** Where credits are bought (the chooser inside the receipt), and where to send a reader who cannot see it. */
-  buy: { orgId: string; currency: Currency } | null;
+  buy: { orgId: string; currency: Currency; /** The sale on the Seazn credit packs (the server page's read, Task 3b): the chooser's tiles show it. Absent or null: no sale. */ discountPercent?: number | null } | null;
   buyMoreHref: string;
 }
 
@@ -181,7 +181,7 @@ export function OnlinePackageHost(p: OnlinePackageHostProps): ReactNode {
                 {msg("stream.phone.buyMore")}
               </a>
             ) : (
-              <BuyStreamCredits orgId={p.buy.orgId} currency={p.buy.currency} preselect={pack} returnTo={{ divisionId, size, cameras }} />
+              <BuyStreamCredits orgId={p.buy.orgId} currency={p.buy.currency} discountPercent={p.buy.discountPercent} preselect={pack} returnTo={{ divisionId, size, cameras }} />
             )
           }
           onClose={() => {

@@ -2,7 +2,7 @@
 
 import { Fragment, type ReactNode } from "react";
 import { Check, ChevronRight, CircleAlert, Copy, ExternalLink, Info, RefreshCw, RotateCcw, TriangleAlert, X } from "lucide-react";
-import { useLocaleOrDefault, useMsg, useMsgPlural } from "@/components/i18n/dict-provider";
+import { useDict, useLocaleOrDefault, useMsg, useMsgPlural } from "@/components/i18n/dict-provider";
 import { useStreamLength } from "@/components/i18n/use-stream-length";
 import { ChannelSafetyNotice } from "@/components/v2/stream-channel-safety";
 import { FixtureDestinationPicker } from "../fixture-destination-picker";
@@ -120,6 +120,9 @@ export interface PhoneTabBodyProps {
   checkoutOpen: boolean;
   /** P1: the currency the checkout will charge; the tiles quote in it. */
   currency: Currency;
+  /** The sale on the Seazn credit packs (StreamPanelContext.discountPercent, the server's read): the tiles show the sale price beside the struck
+   *  list price. Absent or null: no sale, the tiles as they were. */
+  discountPercent?: number | null;
   /** W23 (I-1): the RAW projection's restart allowance — null with no reuse window open. `free` is what admission would
    *  waive the credit for; at balance 0 it is what keeps Go live reachable instead of the forced chooser. */
   restart: StreamSessionCurrent["restart"];
@@ -184,6 +187,7 @@ const SUMMARY_CARD = "mt-4 space-y-3 rounded-lg bg-white p-4 ring-1 ring-purple-
 /** §8a option A (Stepper) + §8b option A (Three tiles) — values from the sheet. Pure. */
 export function PhoneTabBody(p: PhoneTabBodyProps) {
   const msg = useMsg();
+  const dict = useDict();
   const streamingHref = useStreamingHref();
   const msgPlural = useMsgPlural();
   const locale = useLocaleOrDefault();
@@ -1174,6 +1178,8 @@ export function PhoneTabBody(p: PhoneTabBodyProps) {
       {buyCard &&
         creditsCard(msg, locale, {
           currency: p.currency,
+          discountPercent: p.discountPercent,
+          dict,
           monthlyAllowance: p.monthlyAllowance,
           matchLength,
           tilesDisabled: p.busy || frozen || p.checkoutOpen || p.seatPaused === true,

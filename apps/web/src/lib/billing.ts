@@ -27,6 +27,7 @@ import {
   type PassUnknownCompetitionAlertEmail,
 } from "@/lib/email";
 import { queueStaffAlert } from "@/server/usecases/staff-alert";
+import { withSaleDiscount } from "@/lib/discount-checkout";
 
 /**
  * Checkout branding (verified against API 2026-06-24.dahlia). Kept in code
@@ -130,6 +131,9 @@ export function buildEmbeddedCheckoutParams(args: {
    *  org has had a group since creation). org_id stays alongside it — attribution
    *  and the subscription.created analytics event still key off the buying org. */
   subscriptionId?: string;
+  /** The Pro sale coupon while its switch is ON and this group has never had Pro (lib/discount-eligibility.ts, decided by the route).
+   *  It swaps the code box for `discounts` on the SESSION, never in `subscription_data`; absent, null or "" is today's checkout exactly. */
+  discountCouponId?: string | null;
 }): Stripe.Checkout.SessionCreateParams {
   const quantity = Math.max(1, args.quantity ?? 1);
   assertPriceBillsQuantity({
@@ -145,7 +149,7 @@ export function buildEmbeddedCheckoutParams(args: {
     org_id: args.orgId,
     ...(args.subscriptionId ? { subscription_id: args.subscriptionId } : {}),
   };
-  return {
+  return withSaleDiscount({
     // stripe-node v22 names the embedded UI mode "embedded_page".
     ui_mode: "embedded_page",
     mode: "subscription",
@@ -182,7 +186,7 @@ export function buildEmbeddedCheckoutParams(args: {
     allow_promotion_codes: true,
     branding_settings: { ...CHECKOUT_BRANDING },
     automatic_tax: { enabled: true },
-  };
+  }, args.discountCouponId);
 }
 
 /**
@@ -273,8 +277,11 @@ export function buildPassCheckoutParams(args: {
   /** What the reused customer already has on file (street, name), read before the call: the session overwrites none of it. */
   customerFacts?: CustomerFacts;
   currency?: string;
+  /** The Event Pass sale coupon while its switch is ON (lib/discount-checkout.ts), read by the route at request time. It swaps the
+   *  code box for `discounts`; absent, null or "" is today's checkout exactly. */
+  discountCouponId?: string | null;
 }): Stripe.Checkout.SessionCreateParams {
-  return {
+  return withSaleDiscount({
     ui_mode: "embedded_page",
     mode: "payment",
     // The customer half (customer or customer_email, what may be updated, the tax-ID box, saved cards): lib/checkout-customer.ts.
@@ -305,7 +312,7 @@ export function buildPassCheckoutParams(args: {
     allow_promotion_codes: true,
     branding_settings: { ...CHECKOUT_BRANDING },
     automatic_tax: { enabled: true },
-  };
+  }, args.discountCouponId);
 }
 
 /**

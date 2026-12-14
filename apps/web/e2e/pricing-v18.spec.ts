@@ -1,5 +1,7 @@
 import { expect, test, type Locator, type Page } from "@playwright/test";
 import AxeBuilder from "@axe-core/playwright";
+import { readFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
 import { expectNoHorizontalScroll } from "./helpers";
 // Prices from the seed, never a literal — see price-kit.ts's own header for
 // why a VALUE import of src/lib/currency here would collect ZERO TESTS
@@ -455,10 +457,10 @@ test.describe("pricing v18 — the box office redesign (R14)", () => {
     await expect(bubble).toHaveAttribute("data-open", "false");
   });
 
-  // The two rows the owner added (2026-12-13). The figures are V577's, pinned against the page's own markup by the unit tests
-  // (`pricing-page.test.tsx`, which reads them out of the migration); here the SHAPE is held on a real database: one plan ticked, three
-  // different limits that rise from Community to the pass.
-  test("the streaming rows: 'Free on an Event Pass' is ticked on one plan only, and 'Courts streaming at once' rises Community, Pro, pass", async ({ page }) => {
+  // The two streaming rows (owner, 2026-12-13; the first reworded 2026-12-14). The figures are V577's, pinned against the page's own markup by
+  // the unit tests (`pricing-page.test.tsx`, `pricing-stream-rows.test.tsx`); here the SHAPE is held on a real database: one plan says
+  // "Unlimited streams", the others say what a match costs, and the courts rise from Community to the pass.
+  test("the streaming rows: the Event Pass is the one plan that streams to your own channel without limit, and 'Courts streaming at once' rises Community, Pro, pass", async ({ page }) => {
     await page.setViewportSize({ width: 1280, height: 900 });
     await page.goto("/pricing");
     // Columns are found by their key, never by their position in PRICING_PLAN_KEYS: the pass column leaves the table while the pass is off
@@ -470,15 +472,26 @@ test.describe("pricing v18 — the box office redesign (R14)", () => {
     const cells = async (label: string) =>
       (await page.locator("[data-pricing-matrix] tbody tr").filter({ hasText: label }).locator("td").allInnerTexts()).slice(1).map((c) => c.trim());
     const passAt = columns.indexOf("event_pass");
+    // The cost of a match is the engine's number (`streamCost`), not one this spec types: the cell says "<n> Seazn credit(s) per match".
+    const PER_MATCH_CELL = /^\d+ Seazn credits? per match$/;
 
-    const own = await cells("Free on an Event Pass");
+    const own = await cells("Streaming to your own channel");
+    expect(own, "one cell per plan column").toHaveLength(columns.length);
+    // The owner's sentence, read from the dictionary the page renders it from (never retyped: the platforms it names have changed once already).
+    const UNLIMITED = (JSON.parse(readFileSync(fileURLToPath(new URL("../src/dictionaries/en/marketing.json", import.meta.url)), "utf8")) as Record<string, string>)[
+      "pricing.matrix.streaming.own_channel_free.unlimited"
+    ]!;
+    expect(UNLIMITED, "premise: the dictionary has the sentence").toContain("Unlimited");
+    const unlimited = own.filter((c) => c.startsWith(UNLIMITED));
     if (passAt === -1) {
-      // Off sale: a row that only the pass ticks would be dashes under every column left, so it is not printed at all.
-      expect(own, "the pass is off sale: its row is gone with its column").toEqual([]);
+      // Off sale: the column is gone, and so is the promise; what is left is the cost of a match on Community and Pro.
+      expect(unlimited, "the pass is off sale: nobody says 'Unlimited'").toEqual([]);
+      for (const c of own) expect(c).toMatch(PER_MATCH_CELL);
     } else {
-      expect(own, "one cell per plan column").toHaveLength(columns.length);
-      expect(own.filter((c) => c === "✓"), "one ticked column").toHaveLength(1);
-      expect(own[passAt], "the pass is the ticked column").toBe("✓");
+      expect(unlimited, "one column says it").toHaveLength(1);
+      expect(own[passAt], "the pass is that column").toContain(UNLIMITED);
+      expect(own[passAt], "with its courts under it").toMatch(/up to \d+ courts at once/);
+      for (const [i, c] of own.entries()) if (i !== passAt) expect(c, `${columns[i]}: a match costs a credit`).toMatch(PER_MATCH_CELL);
     }
 
     const courts = (await cells(COURTS_ROW)).map(Number);

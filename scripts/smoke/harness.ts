@@ -1639,6 +1639,11 @@ export async function cleanup(tag: string): Promise<void> {
     `delivered+places_staff_${tag}@resend.dev`,
     `delivered+places_support_${tag}@resend.dev`,
     `delivered+places_coowner_${tag}@resend.dev`,
+    // discountSwitchSuite — the superadmin who switches the sale (a staff ACTOR once a sale is written, so that row stays, like the
+    // places superadmin above), the support member it refuses, and the community buyer who opens the checkout.
+    `delivered+discsw_staff_${tag}@resend.dev`,
+    `delivered+discsw_support_${tag}@resend.dev`,
+    `delivered+discsw_buyer_${tag}@resend.dev`,
     // billingGroupsAttachSuite — the payer whose ride-out
     // and community bills it builds. Its groups go with the empty-group purge.
     `delivered+bgattach_${tag}@resend.dev`,

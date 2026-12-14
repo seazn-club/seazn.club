@@ -9804,5 +9804,11 @@
   "americano.err.AMERICANO_LATE_ENTRY_NEEDS_PERSON": "La session a commencé : un retardataire la rejoint comme un seul joueur. Choisissez une personne parmi les Joueurs, puis ajoutez-la.",
   "americano.err.AMERICANO_ROSTER_LOCKED": "La session a commencé : cette inscription garde son joueur. Retirez-le, puis ajoutez l’autre joueur comme nouvelle inscription.",
   "americano.err.AMERICANO_SESSION_PAIR": "Le tirage a créé cette paire pour placer deux joueurs. Modifiez ou retirez plutôt l’inscription du joueur.",
-  "entrants.americanoLate.pickPerson": "Pour placer un retardataire dans la rotation, choisissez une personne parmi les Joueurs."
+  "entrants.americanoLate.pickPerson": "Pour placer un retardataire dans la rotation, choisissez une personne parmi les Joueurs.",
+  "discount.chip": "{percent} % de réduction",
+  "discount.was": "Avant {price}",
+  "discount.newSubscribers": "pour les nouveaux abonnés",
+  "discount.proFirstMonth": "{first} le premier mois, puis {then}/mois",
+  "discount.proFirstYear": "{first} la première année, puis {then}/an",
+  "discount.afterTrial": "La réduction s'applique à votre premier paiement, après l'essai."
 }

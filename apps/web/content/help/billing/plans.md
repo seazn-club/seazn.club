@@ -72,6 +72,17 @@ Two things no plan sells are switched on by our team for one organisation: an AP
 
 One subscription can pay for several organisations, with one card and one invoice. Every organisation on the bill runs on the bill's plan. See [billing groups](/help/billing/groups) and, when the bill is full, [add-ons](/help/billing/add-ons).
 
+## When a sale is running
+
+A sale takes a percentage off one product for a while. It applies on its own at checkout: there is no code to enter, the price shown on the buy screens is the price you pay, and a checkout that carries the sale has no promotion-code box. The prices in these guides are list prices.
+
+A sale on Pro is for a billing group that has never had Pro. A group that has had Pro before, even only a free trial, may still see the sale on the pricing page, but it pays the usual price and its checkout keeps the box. The discount comes off the first payment, which is the invoice at the end of the free trial, and every renewal after it is at the full price. See [start, switch or cancel Pro](/help/billing/change-plan).
+
+A sale on Seazn credit packs is for every buyer, and the discount comes off the pack's total. See [Seazn credits](/help/billing/match-credits#buy-a-pack).
+
+{{#onsale event_pass}}
+A sale on the Event Pass is for every buyer too. See [buy an Event Pass](/help/billing/buy-an-event-pass#paying).
+{{/onsale}}
 ## The platform fee on entry fees
 
 Taking entry fees is free on every plan. What your plan changes is the fee we keep from each entry paid by card:

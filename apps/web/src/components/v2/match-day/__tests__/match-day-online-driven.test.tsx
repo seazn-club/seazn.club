@@ -1039,7 +1039,7 @@ describe("the board in focus's cameras: only a watchable side is joined, only fo
 describe("Online Chess credits: the shell hands the round panel the organisation and its currency", () => {
   const ctxOf = (o: Partial<MatchDayShellProps>) => {
     const island = renderIsland(MatchDayShell, props({ ...night(), online_rounds: [round("stage-1:3", "before", null)] } as MatchDayView, { focusRoundKey: "stage-1:3", ...o }));
-    return parts(island.tree()).round!.ctx as { orgId?: string; currency?: string; orgSlug: string };
+    return parts(island.tree()).round!.ctx as { orgId?: string; currency?: string; discountPercent?: number | null; orgSlug: string };
   };
 
   it("both reach the panel's ctx; with none given the ctx carries none (the pair)", () => {
@@ -1047,6 +1047,17 @@ describe("Online Chess credits: the shell hands the round panel the organisation
     const bare = ctxOf({});
     expect(bare.orgId).toBeUndefined();
     expect(bare.currency).toBeUndefined();
+  });
+
+  // Discount switch Task 3b: the Seazn credit pack sale rides the same ctx as the currency, for the receipt's tiles.
+  it("Task 3b: the page's pack sale reaches the panel's ctx - a percent, none, and a shell that is told nothing", () => {
+    let checked = 0;
+    for (const discountPercent of [50, 5, null]) {
+      expect(ctxOf({ orgId: "org-1", currency: "eur", discountPercent }).discountPercent, `@ ${discountPercent}`).toBe(discountPercent);
+      checked++;
+    }
+    expect(checked).toBe(3);
+    expect(ctxOf({ orgId: "org-1", currency: "eur" }).discountPercent, "no sale said: none handed over").toBeUndefined();
   });
 });
 

@@ -11,6 +11,7 @@ import {
 // rather than re-declaring it is what keeps a new rung from needing a sixth
 // hand-maintained list.
 import type { PassKey } from "../src/lib/currency";
+import type { DiscountProduct } from "../src/lib/discount-products";
 import { routes } from "../src/lib/routes";
 // The one VALUE import from the app, and deliberately so: lib/platform-fee.ts
 // has zero imports of its own (no server-only, no db, no Redis), so nothing of
@@ -2052,6 +2053,78 @@ export async function platformFeePercentSql(): Promise<number | null> {
     // headline defect, reproduced inside the fixture built to prevent it. A
     // second copy of the rule here is how the two drift apart.
     return decodeFeePercent(row?.value);
+  });
+}
+
+/**
+ * Put one product ON SALE by writing its `discount.<product>` row straight into `platform_settings`, with a coupon id that
+ * exists nowhere (the caller names it: `co_e2e_seed` and the like). For the DISPLAY specs only: every page that shows a sale
+ * reads the row and the percent and never asks Stripe whether the coupon is real, so a fake id draws every surface. A CHECKOUT
+ * against such a row is refused by Stripe ("No such coupon"), so a spec that buys must switch the sale on through the real
+ * `PUT /api/admin/settings` instead (walkthrough/discount-switch.spec.ts).
+ *
+ * The value is exactly the shape `setDiscount` writes and `decodeDiscount` accepts (`{ percent, on, couponId, changedAt,
+ * changedBy }`). A row the decoder refuses reads as OFF, so a malformed seed makes every positive check fail loudly rather
+ * than pass on a sale that never drew.
+ *
+ * WRITES THE ROW, NOT THE CACHE. `lib/discount-read.ts` caches the rows for 300 s in Redis and only `setDiscount` drops that
+ * entry. CI's e2e jobs run with no REDIS_URL (every read goes to Postgres), which is why a SQL seed is visible at once there;
+ * on a server WITH Redis a seed can sit unseen for five minutes. The display spec asserts the chip appears after the seed, so
+ * a stale cache fails it visibly instead of passing vacuously.
+ */
+export async function setDiscountSql(product: DiscountProduct, percent: number, couponId: string): Promise<void> {
+  const value = { percent, on: true, couponId, changedAt: new Date().toISOString(), changedBy: "e2e-seed" };
+  await withDb(async (sql) => {
+    await sql`
+      insert into platform_settings (key, value)
+      values (${`discount.${product}`}, ${sql.json(value)})
+      on conflict (key) do update set value = excluded.value, updated_at = now()`;
+  });
+}
+
+/**
+ * Take every sale off: delete the three `discount.*` rows (a missing row means OFF). The restore for `setDiscountSql`, and for a
+ * spec that switched a sale on through the admin section. Returns how many rows it removed, so a caller can tell "restored" from
+ * "there was nothing to restore". Same Redis caveat as `setDiscountSql`.
+ */
+export async function clearDiscountsSql(): Promise<number> {
+  return withDb(async (sql) => {
+    const gone = await sql`delete from platform_settings where key like 'discount.%'`;
+    return gone.count;
+  });
+}
+
+/** One `discount.*` row as stored: its key and its JSON value, verbatim. */
+export interface DiscountRowSnapshot {
+  key: string;
+  value: unknown;
+}
+
+/**
+ * Read every `discount.*` row, before a spec starts writing them. CI's database is fresh, so there is nothing to keep there; a
+ * developer's local database may hold a REAL sale a spec must not delete. Pair with `restoreDiscountsSql` in an `afterAll`.
+ */
+export async function snapshotDiscountsSql(): Promise<DiscountRowSnapshot[]> {
+  return withDb(async (sql) => {
+    const rows = await sql<DiscountRowSnapshot[]>`select key, value from platform_settings where key like 'discount.%' order by key`;
+    return rows.map((r) => ({ key: r.key, value: r.value }));
+  });
+}
+
+/**
+ * Put the `discount.*` rows back to exactly `saved`: delete whatever a spec left, then write each snapshotted row verbatim. Returns
+ * how many it wrote (0 on a fresh database, which is the usual CI case: "restore to nothing"). Same Redis caveat as `setDiscountSql`.
+ */
+export async function restoreDiscountsSql(saved: readonly DiscountRowSnapshot[]): Promise<number> {
+  return withDb(async (sql) => {
+    await sql`delete from platform_settings where key like 'discount.%'`;
+    for (const row of saved) {
+      await sql`
+        insert into platform_settings (key, value)
+        values (${row.key}, ${sql.json(row.value as Parameters<typeof sql.json>[0])})
+        on conflict (key) do update set value = excluded.value, updated_at = now()`;
+    }
+    return saved.length;
   });
 }
 

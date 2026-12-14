@@ -43,6 +43,12 @@ import { openFormatDialog } from "../helpers/rules-strip";
  * then holds one division with the values typed before the refusal and the
  * format's stages once - a second append would have doubled them.
  *
+ * Each stages request is held on a gate, so the "created, but its stages were
+ * not added" note is read WHILE a request is in flight: absent through the first
+ * request (the division exists, nothing has failed), present after the refusal,
+ * absent again through the retry. The note is a statement about a failure, not
+ * about the division existing (discount switch, Task 9).
+ *
  * ## Chess
  *
  * The second test is chess with online play: on Division rules, online play is
@@ -571,15 +577,26 @@ test("an organiser makes a division in four steps, edits it from Review, and the
   // ---- Create, on a bad connection (I1): the first stages request lands on the server, and its answer is lost.
   const stagesCalls: string[] = [];
   const stagesRoute = "**/api/v1/divisions/*/stages";
+  // Each stages request waits on its own gate (pushed in the same tick as the call is counted), so a state can be read while
+  // the request is in flight.
+  const gates: Array<() => void> = [];
   await page.route(stagesRoute, async (route) => {
-    stagesCalls.push(route.request().method());
-    if (stagesCalls.length > 1) return route.continue();
+    // This call's own ordinal, taken before the gate: read after it, `stagesCalls.length` would count a later request.
+    const n = stagesCalls.push(route.request().method());
+    await new Promise<void>((release) => gates.push(release));
+    if (n > 1) return route.continue();
     await route.fetch();
     return route.abort("failed");
   });
+  const createdNoStages = page.getByTestId("division-builder-created-no-stages");
   const create = page.getByTestId("division-builder-create");
   await expect(create).toBeEnabled();
+  await expect(createdNoStages, "nothing is created yet: no note").toHaveCount(0);
   await create.click();
+  // Held: the division was made and its stages request is out, but nothing has failed, so nothing says it did.
+  await expect.poll(() => gates.length, "the first stages request is held").toBe(1);
+  await expect(createdNoStages, "stages request in flight: no note").toHaveCount(0);
+  gates[0]!();
   // The refusal lands on Format, the step whose stages were refused.
   await onStep(page, "format");
   await expect(page.getByTestId("division-builder-error")).toBeVisible();
@@ -604,6 +621,9 @@ test("an organiser makes a division in four steps, edits it from Review, and the
   await page.screenshot({ path: testInfo.outputPath("stages-refused-rules-1280.png"), fullPage: true });
   await stepButton(page, "review").click();
   await onStep(page, "review");
+  // After the refusal the note is drawn, and names the division.
+  await expect(createdNoStages, "after the stages refusal: the note").toBeVisible();
+  await expect(createdNoStages).toContainText(name);
   for (const id of ["who", "rules", "points", "tiebreaks"]) {
     await expect(page.getByTestId(`division-builder-saved-${id}`), `${id} saved with the division`).toHaveText(L["divBuilder.review.saved"]!);
   }
@@ -625,6 +645,10 @@ test("an organiser makes a division in four steps, edits it from Review, and the
   await onStep(page, "review");
   // ---- Create again: the stages are REPLACED, and it lands on the new division's Fixtures tab.
   await create.click();
+  // The retry is held: the old refusal no longer speaks for a request that has not answered.
+  await expect.poll(() => gates.length, "the retry's stages request is held").toBe(2);
+  await expect(createdNoStages, "retry in flight: no note").toHaveCount(0);
+  gates[1]!();
   const slug = await landed(page);
   await page.unroute(stagesRoute);
   expect(stagesCalls, "the retry replaces the stages the lost answer made").toEqual(["POST", "PUT"]);

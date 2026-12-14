@@ -16,6 +16,8 @@ import { requireBillingOwner } from "@/server/usecases/billing-manage";
 import { preferredCurrency } from "@/lib/currency-server";
 import { routes } from "@/lib/routes";
 import { customerForCheckout } from "@/server/usecases/billing-cards";
+import { openWithSaleCoupon, saleCouponId } from "@/lib/discount-checkout";
+import { proDiscountEligible } from "@/lib/discount-eligibility";
 
 /** POST /api/billing/checkout — start an EMBEDDED Stripe Checkout session and
  *  return its client_secret; the billing page mounts <EmbeddedCheckout> with it
@@ -66,24 +68,40 @@ export async function POST(req: Request) {
     // assertPriceBillsQuantity, which refuses rather than overcharge.
     const billingScheme =
       quantity > 1 ? (await getStripe().prices.retrieve(plan.price_id)).billing_scheme : null;
-    const session = await getStripe().checkout.sessions.create(
-      withSeaznEnv(buildEmbeddedCheckoutParams({
-        priceId: plan.price_id,
-        orgId,
-        // The durable webhook key: this subscription pays for THIS group, and
-        // stays true even if `orgId` later moves to another one.
-        subscriptionId,
-        returnUrl: `${baseUrl(req)}${routes.billing(org.slug)}?checkout=success&session_id={CHECKOUT_SESSION_ID}`,
-        // One trial per org — a re-subscribing org pays from day one.
-        trialDays: checkoutTrialDays(sub),
-        currency: await preferredCurrency(orgId, req),
-        // What the customer already has on file, so this checkout overwrites none of it (and its saved cards can be offered).
-        customerFacts: await customerForCheckout(sub?.stripe_customer_id, { name: user.display_name, email: user.email }),
-        customerId: sub?.stripe_customer_id ?? undefined,
-        customerEmail: user.email,
-        quantity,
-        billingScheme,
-      })),
+    // The Pro sale (discount switch, Task 4). Eligibility is judged HERE, on the group row this route just read for the checkout itself
+    // (`sub`: its trial stamp and its Stripe subscription id), never on anything the request says: the body is `.strict()` and has no
+    // coupon field, and the coupon id comes from the stored setting alone. A group that has ever had Pro (it trialled, or it holds or
+    // held a subscription) is opened at today's session, with the code box. The setting is read at the click, and a read that fails
+    // never blocks the sale: `saleCouponId` logs, reports and answers "no sale".
+    const saleCoupon = proDiscountEligible(sub) ? await saleCouponId("pro") : null;
+    // The currency and the customer half are read ONCE, so the builder is pure and `openWithSaleCoupon` can build it again without a
+    // coupon Stripe no longer has (a sale is the sale's fault, never the buyer's: it opens at the full price and logs once).
+    const currency = await preferredCurrency(orgId, req);
+    // What the customer already has on file, so this checkout overwrites none of it (and its saved cards can be offered).
+    const customerFacts = await customerForCheckout(sub?.stripe_customer_id, { name: user.display_name, email: user.email });
+    const priceId = plan.price_id;
+    const session = await openWithSaleCoupon(
+      "pro",
+      saleCoupon,
+      (discountCouponId) =>
+        buildEmbeddedCheckoutParams({
+          priceId,
+          orgId,
+          // The durable webhook key: this subscription pays for THIS group, and
+          // stays true even if `orgId` later moves to another one.
+          subscriptionId,
+          returnUrl: `${baseUrl(req)}${routes.billing(org.slug)}?checkout=success&session_id={CHECKOUT_SESSION_ID}`,
+          // One trial per org — a re-subscribing org pays from day one.
+          trialDays: checkoutTrialDays(sub),
+          currency,
+          customerFacts,
+          customerId: sub?.stripe_customer_id ?? undefined,
+          customerEmail: user.email,
+          quantity,
+          billingScheme,
+          discountCouponId,
+        }),
+      (params) => getStripe().checkout.sessions.create(withSeaznEnv(params)),
     );
 
     return { client_secret: session.client_secret };

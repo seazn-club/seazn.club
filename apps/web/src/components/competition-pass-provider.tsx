@@ -86,6 +86,19 @@ interface PassContext {
    * not, when the pass holds more than Pro does.
    */
   passAbovePro: boolean;
+  /**
+   * The Pro sale's percent for THIS organisation's billing group, or null (discount switch, Task 4): the switch is on AND the group has
+   * never had Pro, which the layout judges with the checkout's own predicate (`proSalePercent`). Null for every other reader, and where the
+   * layout leaves it out, so a gate's Pro line reads exactly as it did before the switch existed.
+   */
+  proSalePercent: number | null;
+  /**
+   * The Event Pass sale's percent, or null (discount switch, Task 3c): the `event_pass` switch is on. The pass checkout applies the sale to
+   * every buyer, so unlike the Pro sale there is no per-organisation test, and the layout reads it only where a pass is for sale here at
+   * all. Carried so a gate can quote the buyer's price in its "from" line instead of a list price the checkout will not charge. Null where
+   * the layout leaves it out, so a gate reads exactly as it did before the switch existed.
+   */
+  discountPercent: number | null;
 }
 
 const CompetitionPassContext = createContext<PassContext>({
@@ -97,6 +110,8 @@ const CompetitionPassContext = createContext<PassContext>({
   passLine: null,
   viewerPlan: "unknown",
   passAbovePro: false,
+  proSalePercent: null,
+  discountPercent: null,
 });
 
 /**
@@ -159,6 +174,10 @@ export function CompetitionPassProvider({
   viewerPlan,
   // False for the reason `paidPlan` defaults to false: the safe default is today's behaviour (the plan stays on offer).
   passAbovePro = false,
+  // Null for the same reason: no sale is today's behaviour (the list price).
+  proSalePercent = null,
+  // Null for the same reason: no sale is today's behaviour (the list price).
+  discountPercent = null,
   children,
 }: {
   passKey: PassKey | null;
@@ -169,13 +188,15 @@ export function CompetitionPassProvider({
   passLine?: PassLine | null;
   viewerPlan?: ViewerPlan;
   passAbovePro?: boolean;
+  proSalePercent?: number | null;
+  discountPercent?: number | null;
   children: ReactNode;
 }) {
   const value = useMemo(
     // `unknown` for an omission, for the reason `lockReason` defaults to null: it says nothing, rather than the wrong thing. Said here and not
     // as a destructure default, which `viewer-plan-coverage.test.ts` reads as a call site answering "unknown".
-    () => ({ passKey, paidPlan, currency, lockReason, sellableRungs, passLine, viewerPlan: viewerPlan ?? ("unknown" as ViewerPlan), passAbovePro }),
-    [passKey, paidPlan, currency, lockReason, sellableRungs, passLine, viewerPlan, passAbovePro],
+    () => ({ passKey, paidPlan, currency, lockReason, sellableRungs, passLine, viewerPlan: viewerPlan ?? ("unknown" as ViewerPlan), passAbovePro, proSalePercent, discountPercent }),
+    [passKey, paidPlan, currency, lockReason, sellableRungs, passLine, viewerPlan, passAbovePro, proSalePercent, discountPercent],
   );
   return (
     <CompetitionPassContext.Provider value={value}>{children}</CompetitionPassContext.Provider>
@@ -326,4 +347,14 @@ export function useLimitStep(viewerPlan?: ViewerPlan): LimitStep {
 /** The pass this competition holds is bigger than Pro on the limits a pass is bought for (see `passAbovePro`); false outside a competition. */
 export function usePassAbovePro(): boolean {
   return useContext(CompetitionPassContext).passAbovePro;
+}
+
+/** The Pro sale's percent for this organisation's billing group, or null (no sale, a group that has had Pro, or no competition in scope). */
+export function useProSalePercent(): number | null {
+  return useContext(CompetitionPassContext).proSalePercent;
+}
+
+/** The Event Pass sale's percent for the competition in view, or null (no sale, or no competition in scope). */
+export function usePassDiscountPercent(): number | null {
+  return useContext(CompetitionPassContext).discountPercent;
 }

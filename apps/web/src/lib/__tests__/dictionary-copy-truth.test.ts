@@ -1084,7 +1084,10 @@ describe.skipIf(!HAS_DB)("the four-locale dictionaries say what the resolver enf
     // in the in-app comparison (`pricing.matrix.realtime.scores(.note)`, `upgrade.limit.realtime.scores(.note)`: 4 keys x 4 locales; the two
     // plan-card lines `billing.community.f7` and `billing.pro.f7` changed their text and kept their pins).
     // 436 -> 440: plan-limits D8 pinned the owner-approved line beside the pass ticket, `pricing.pass.vsPro` (1 key x 4 locales).
-    expect(APPROVED_DICTIONARY_COPY.length * DICTIONARY_LOCALES.length).toBe(440);
+    // 440 -> 480: discount switch Task 7b (owner, 2026-12-14) pinned the own-channel row's sentences (`pricing.matrix.streaming.own_channel_free.unlimited`,
+    // `.perMatch.one/other`, `courts_at_once.upTo.one/other`: 5 keys) and the included-credit "worth" lines (`pricing.streams.worth`,
+    // `perMonthWorth.one/other`, `passGrantWorth.one/other`: 5 keys), 10 keys x 4 locales.
+    expect(APPROVED_DICTIONARY_COPY.length * DICTIONARY_LOCALES.length).toBe(480);
     // Every entry must say what it claims and what decides it — a pin with no
     // `why` is a snapshot, and a snapshot teaches the next editor to re-record
     // rather than to re-check.
@@ -1126,7 +1129,7 @@ describe.skipIf(!HAS_DB)("the four-locale dictionaries say what the resolver enf
       // `pass\.stub\.caps\w*`, and the fee pill on `card\.feePill` — both added
       // here rather than opening a new rule, since they are the SAME claim
       // class (a live number, words around it that decide what it means).
-      match: /^pricing\.(credits\.\w+|streams\.\w+\.(one|other)|addons\.(credits|seat|org)|card\.feePill|pass\.(per|from|stub\.caps\w*|span\.days\.(one|other))|community\.price)$/,
+      match: /^pricing\.(credits\.\w+|streams\.(\w+\.(one|other)|worth)|addons\.(credits|seat|org)|card\.feePill|pass\.(per|from|stub\.caps\w*|span\.days\.(one|other))|community\.price)$/,
       pinned: true,
       why: "quotes money or an allowance — the number is interpolated live, so the words around it are the claim",
     },
@@ -1229,7 +1232,15 @@ describe.skipIf(!HAS_DB)("the four-locale dictionaries say what the resolver enf
       why: "the comparison table's cell for a NULL entrants cap: the plan sets no ceiling, so each format's own maximum applies. It is the word a buyer reads instead of an infinity, which is the claim",
     },
     {
-      match: /^pricing\.(?!matrix\.(orgs\.max_owned|fees|sponsors\.monetize)\.note$|matrix\.formatMax$)(matrix|table)\./,
+      // Task 7b (discount switch, owner 2026-12-14): the own-channel row stopped being a tick and became sentences. Each one is a claim
+      // about what a stream costs, so each is pinned: the Event Pass's "Unlimited streams ..." and the courts line under it, and the cost of a
+      // match on the other plans. The row's LABEL and its hover note ("Your own channel, like YouTube.") stay in the exempt bucket below.
+      match: /^pricing\.matrix\.streaming\.(own_channel_free\.(unlimited|perMatch\.(one|other))|courts_at_once\.upTo\.(one|other))$/,
+      pinned: true,
+      why: "the own-channel streaming row's sentences: what a stream to your own channel costs on each plan (nothing on the Event Pass, a Seazn credit per match elsewhere) and how many courts the pass streams at once, each worked out live from streamCost() and the courts row, with the words around them the claim",
+    },
+    {
+      match: /^pricing\.(?!matrix\.(orgs\.max_owned|fees|sponsors\.monetize)\.note$|matrix\.formatMax$|matrix\.streaming\.(own_channel_free\.(unlimited|perMatch\.(one|other))|courts_at_once\.upTo\.(one|other))$)(matrix|table)\./,
       pinned: false,
       why: "row labels and column headers of the comparison table. Every VALUE in that table is rendered live from plan_entitlements by lib/pricing-matrix.ts, so the labels name features rather than asserting anything about them. This rule once swallowed pricing.matrix.orgs.max_owned.note, a full sentence quoting a rate, so the exempt side is now scanned by the claim vocabularies too — pricing.matrix.fees.note is excluded the same way and for the same reason. pricing.matrix.staffGranted.note stays IN this bucket: 'Switched on by our team for one organisation' routes the reader, it asserts no checkable rate or grant, which is the same shape pricing.contact.link already is",
     },

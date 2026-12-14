@@ -17,6 +17,8 @@ The trial lasts 14 days. Each organisation gets one trial. If your organisation 
 
 No card is needed to start.
 
+While a sale on Pro is running and your billing group has never had Pro, the buttons show the first payment instead of the usual price, and a line under the price says **The discount applies to your first payment, after your trial.** The free trial does not change. The discount comes off the first payment, which is the invoice at the end of the trial, and every renewal after it is at the full price. A checkout that carries the sale has no promotion-code box. A group that has had Pro before, even only a free trial, may still see the sale on the pricing page, but it pays the usual price and its checkout keeps the box.
+
 While the trial runs, **Current plan** shows **Pro** and the days left, for example **10 days remaining in trial**. With no card on file it also shows **Add a card to keep Pro →**. With a card on file it says **Card on file — Pro continues after the trial.** If the trial ends with no card on file, your organisation moves to Community. Nothing is deleted. See [downgrading to Community](/help/billing/downgrade).
 
 ## Switch between monthly and yearly

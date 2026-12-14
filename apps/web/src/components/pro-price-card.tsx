@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import Link from "next/link";
 
 /**
@@ -35,6 +35,24 @@ export interface ProPriceCardLabels {
   cta: string;
 }
 
+/**
+ * The Pro sale (discount switch spec 2026-12-13, Task 4), finished on the server so this client card holds neither the dictionary
+ * nor any arithmetic: the two headline price nodes are the server's `<DiscountedPrice>` (struck list price, sale price, chip) for each
+ * state of the toggle, the two lines are `proFirstPaymentLine` ("$64.49 for your first year, then $128.99/yr"), and the two
+ * qualifiers are dictionary strings. The public page shows the sale to every visitor, so it says who it is for ("for new subscribers").
+ * Absent or null is no sale, and the card is then exactly what it was before the switch existed.
+ */
+export interface ProPriceCardSale {
+  monthlyPrice: ReactNode;
+  annualPrice: ReactNode;
+  monthlyLine: string;
+  annualLine: string;
+  /** `discount.newSubscribers`. */
+  qualifier: string;
+  /** `discount.afterTrial`: the card offers the 14-day trial, and the discount lands on the first payment after it. */
+  afterTrial: string;
+}
+
 interface Props {
   /** Pre-formatted, currency-correct strings from the server page. */
   monthly: string;
@@ -49,6 +67,7 @@ interface Props {
    *  supply the rate; suppressed, never rendered with a hole. */
   feeLine?: string;
   labels: ProPriceCardLabels;
+  sale?: ProPriceCardSale | null;
 }
 
 /**
@@ -79,6 +98,7 @@ export function ProPriceCard({
   creditsLine,
   feeLine,
   labels,
+  sale = null,
 }: Props) {
   const [annual, setAnnual] = useState(true);
 
@@ -93,16 +113,28 @@ export function ProPriceCard({
         {labels.tier}
       </p>
 
-      <p className="mb-1 text-4xl font-bold text-purple-900">
-        {annual ? annualPerMonth : monthly}
-        {/* slate-600, not slate-500. This card is `bg-purple-50`, and
-            #64748b on #faf5ff is 4.42:1 — under the 4.5 floor. The same token
-            passes at 4.76 on white, which is why it looks safe until you read
-            it against THIS card's own background. */}
-        <span className="text-lg font-normal text-slate-600">{labels.perMonth}</span>
+      {/* On sale the headline is the server's sale price node, and `[&_s]:text-slate-600` darkens the struck list price it carries: this
+          card is purple-50, where the component's slate-500 is 4.42:1 (the same contrast note as the per-month suffix below). */}
+      <p className={`mb-1 text-4xl font-bold text-purple-900${sale ? " [&_s]:text-slate-600" : ""}`}>
+        {sale ? (
+          annual ? sale.annualPrice : sale.monthlyPrice
+        ) : (
+          <>
+            {annual ? annualPerMonth : monthly}
+            {/* slate-600, not slate-500. This card is `bg-purple-50`, and
+                #64748b on #faf5ff is 4.42:1 — under the 4.5 floor. The same token
+                passes at 4.76 on white, which is why it looks safe until you read
+                it against THIS card's own background. */}
+            <span className="text-lg font-normal text-slate-600">{labels.perMonth}</span>
+          </>
+        )}
       </p>
       <p className="mb-3 text-sm text-slate-600" data-pro-billing-note>
-        {annual ? (
+        {sale ? (
+          <span data-pro-sale-line className="font-semibold text-purple-900">
+            {annual ? sale.annualLine : sale.monthlyLine}
+          </span>
+        ) : annual ? (
           <>
             {labels.annualBilled} —{" "}
             {/* emerald-700, not -600. #059669 on this card's purple-50 is
@@ -117,6 +149,14 @@ export function ProPriceCard({
           labels.monthlyNote
         )}
       </p>
+      {sale && (
+        <div data-pro-sale className="mb-3 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-slate-600">
+          <span data-pro-sale-audience className="rounded-full border border-purple-300 bg-white px-2 py-0.5 font-semibold text-purple-800">
+            {sale.qualifier}
+          </span>
+          <span data-pro-sale-trial>{sale.afterTrial}</span>
+        </div>
+      )}
 
       <label className="mb-6 inline-flex w-fit cursor-pointer items-center gap-2 text-sm text-slate-600">
         <button

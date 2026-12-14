@@ -12,6 +12,7 @@ import "server-only";
 //   dispatch          processStripeEvent — the dispatch table
 //   ledger            billing_events: claim/run, replay, stuck-event sweep, reads
 //   checkout          checkout.session.completed (packs, passes, subscriptions)
+//   one-off-sales     Revshare reporting of the Event Pass, Seazn packs and AI packs at the amount paid (Pro is reported per invoice)
 //   subscriptions     customer.subscription.* and payment-method mirroring
 //   subscription-link what follows a subscription's write to its group: the first payment's mail, whichever event came first
 //   invoices          invoice.payment_failed / payment_succeeded / payment_action_required, renewal true-up

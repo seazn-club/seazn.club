@@ -63,6 +63,17 @@ vi.mock("@/lib/currency-server", () => ({
   },
 }));
 
+// Discount switch Task 3b: the sale on the Seazn credit packs, for the credits chooser inside the pay-and-open receipt. The setting read is doubled
+// and counted; `streamPackSalePercent` runs for real over it.
+const saleRead = vi.hoisted(() => ({ calls: 0, answer: null as { percent: number; couponId: string } | null, fails: false }));
+vi.mock("@/lib/discount-read", () => ({
+  activeDiscounts: async () => {
+    saleRead.calls++;
+    if (saleRead.fails) throw new Error("settings store unavailable");
+    return { stream_credit_packs: saleRead.answer, pro: null, event_pass: null };
+  },
+}));
+
 // PR 4 D3: what each kind of destination costs on THIS competition (an Event Pass is competition-scoped): the server's one read, doubled here and
 // counted. The real table is `streamCostsFor` (server/__tests__/stream-costs.test.ts).
 const costRead = vi.hoisted(() => ({ calls: [] as [string, string][], fails: false }));
@@ -162,6 +173,55 @@ describe("Online Chess credits - the page hands the shell the organisation's cur
     const props = await shellProps();
     expect(props.currency).toBeUndefined();
     expect(currencyRead.calls).toEqual([]);
+  });
+});
+
+// Discount switch Task 3b: the page hands the shell the Seazn credit pack sale - the seam where a page that never passes it would compile,
+// render and draw the list price inside the one receipt that is opened because the balance is short.
+describe("Task 3b - the page hands the shell the Seazn credit pack sale, for an organiser only", () => {
+  const shellProps = async () => {
+    const tree = (await Page({ params: Promise.resolve({ orgSlug: "riverside", compSlug: "summer-league" }), searchParams: Promise.resolve({}) })) as {
+      props: { children: { type: unknown; props: { discountPercent?: number | null; currency?: string } } };
+    };
+    expect(tree.props.children.type).toBe(MatchDayShell);
+    return tree.props.children.props;
+  };
+  const reset = (canEdit: boolean) => {
+    h.frozen = false;
+    h.canEdit = canEdit;
+    saleRead.calls = 0;
+    saleRead.answer = null;
+    saleRead.fails = false;
+  };
+
+  it("an organiser's page carries the stored percent while the switch is on, and null while it is off - read once", async () => {
+    let checked = 0;
+    for (const percent of [5, 50, 90]) {
+      reset(true);
+      saleRead.answer = { percent, couponId: "co_fake" };
+      expect((await shellProps()).discountPercent, `percent ${percent}`).toBe(percent);
+      expect(saleRead.calls, `percent ${percent}: one read`).toBe(1);
+      checked++;
+    }
+    reset(true);
+    expect((await shellProps()).discountPercent, "off").toBeNull();
+    expect(checked).toBe(3);
+  });
+
+  it("a view-only reader's page carries none and the read is never made (the pair)", async () => {
+    reset(false);
+    saleRead.answer = { percent: 50, couponId: "co_fake" };
+    const props = await shellProps();
+    expect(props.discountPercent).toBeUndefined();
+    expect(saleRead.calls).toBe(0);
+  });
+
+  it("fails soft: a setting that cannot be read is no sale, and the page still renders with its currency", async () => {
+    reset(true);
+    saleRead.fails = true;
+    const props = await shellProps();
+    expect(props.discountPercent).toBeNull();
+    expect(props.currency, "the rest of the page is untouched").toBe("eur");
   });
 });
 

@@ -28,7 +28,7 @@ export interface OpenPayReceiptProps {
   divisionId: string;
   viewerPlan: ViewerPlan;
   /** Who is charged and in which currency, for the credits chooser a short balance opens; null: a link to the credits page instead. */
-  buy: { orgId: string; currency: Currency } | null;
+  buy: { orgId: string; currency: Currency; /** The sale on the Seazn credit packs (the server page's read, Task 3b): the chooser's tiles show it. Absent or null: no sale. */ discountPercent?: number | null } | null;
   buyMoreHref: string;
   /** The confirm: the open again, with `pay`. Resolves when the open answered (the receipt then closes); rejects with what the door threw. */
   onPay(body: PayBody): Promise<void>;
@@ -60,7 +60,7 @@ export function OpenPayReceipt(p: OpenPayReceiptProps) {
             {msg("stream.phone.buyMore")}
           </a>
         ) : (
-          <BuyStreamCredits orgId={p.buy.orgId} currency={p.buy.currency} preselect={pack} returnTo={{ divisionId, size: shortSize, cameras }} />
+          <BuyStreamCredits orgId={p.buy.orgId} currency={p.buy.currency} discountPercent={p.buy.discountPercent} preselect={pack} returnTo={{ divisionId, size: shortSize, cameras }} />
         )
       }
       onClose={p.onClose}

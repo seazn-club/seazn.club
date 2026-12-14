@@ -8,7 +8,7 @@ related: billing/buy-an-event-pass, billing/event-pass-ends, billing/plans, bill
 An **Event Pass** upgrades one competition for {{pass:window}}, counted from its first match. It is not a subscription. It suits the event that comes round once or twice a year: the club championship, a fundraiser, a school sports day. A pass always ends within {{pass:stop}} of the day it was bought. See [when an Event Pass ends](/help/billing/event-pass-ends).
 
 {{#onsale event_pass}}
-A pass costs {{price:event_pass}} in dollars, euros, pounds and rupees, and you pay in your billing currency. The price is also on the [pricing page](/pricing) and on the competition's upgrade page.
+A pass costs {{price:event_pass}} in dollars, euros, pounds and rupees, and you pay in your billing currency. The price is also on the [pricing page](/pricing) and on the competition's upgrade page. These are list prices: during a sale on the Event Pass, the upgrade page shows the lower price you pay, and the checkout charges it.
 {{/onsale}}
 
 ## What changes for the competition

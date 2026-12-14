@@ -519,6 +519,10 @@ export function DivisionBuilder({
   const [busy, setBusy] = useState(false);
   // A division created whose stages were then refused: Create again adds the stages to IT, never a second division.
   const [created, setCreated] = useState<{ id: string; slug: string; name: string } | null>(null);
+  // Whether the stages request of the Create that made it (or of the last retry) was refused. `created` is set BEFORE that
+  // request is sent, so "the division exists" cannot say "its stages were not added": only a refusal can. Cleared when a
+  // Create starts, so the sentence is not drawn through the retry's own request.
+  const [stagesFailed, setStagesFailed] = useState(false);
   // C9 fix round 1 (I1): what the division was saved with (Who plays, the Division rules strip) is read-only once it
   // exists; only the stages (Format) and the schedule seed are still to be sent.
   const saved = created !== null;
@@ -800,6 +804,7 @@ export function DivisionBuilder({
     });
 
     setBusy(true);
+    setStagesFailed(false);
     let phase: "division" | "stages" = "division";
     // Declared outside try{} so the catch can read WHICH stage kinds were submitted.
     let stages: StageDraft[] = [];
@@ -853,6 +858,8 @@ export function DivisionBuilder({
       router.push(routes.division(orgSlug, compSlug, division.slug, "fixtures"));
       router.refresh();
     } catch (err) {
+      // The division exists and its stages were refused (or never arrived): this, not the division's creation, is what Review says.
+      if (phase === "stages") setStagesFailed(true);
       const at = stepForCreateError(phase, err instanceof ApiV1Error ? { code: err.code, extra: err.extra } : {});
       if (err instanceof ApiV1Error && err.code === "PAYMENT_REQUIRED") {
         const feature = String(err.extra.feature_key ?? "");
@@ -1632,7 +1639,7 @@ export function DivisionBuilder({
           ))}
         </ul>
 
-        {created !== null && (
+        {created !== null && stagesFailed && (
           <p role="status" className="rounded-md bg-amber-50 px-3 py-2 text-sm text-amber-800" data-testid="division-builder-created-no-stages">
             {msg("divBuilder.created.noStages", { name: created.name })}
           </p>

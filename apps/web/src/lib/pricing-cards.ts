@@ -341,7 +341,7 @@ export function ticketTiers(currency: Currency, d: Dict, matrix: MatrixData, loc
     // `lowestPassRung` exists to delete. A discount on L, or a rung added
     // underneath, now moves this number with it.
     prefix: t(d, "pricing.pass.from"),
-    price: formatMinor(lowestPassRung(currency).amountMinor, currency),
+    price: formatMinor(lowestPassRung(currency).amountMinor, currency), // price-site: list the stub data is list; TicketStubs draws the Event Pass sale over it (ticket-stubs.tsx)
     period: t(d, "home.stub.once"),
     bullets: cardBullets(d, PASS_CARD_BULLETS, matrix, locale).slice(0, 4),
     glow: true,
@@ -357,7 +357,7 @@ export function ticketTiers(currency: Currency, d: Dict, matrix: MatrixData, loc
     ...(onSale("event_pass") ? [passTier] : []),
     {
       tier: t(d, "pricing.table.pro"),
-      price: formatMinor(proPrice("monthly", currency), currency),
+      price: formatMinor(proPrice("monthly", currency), currency), // price-site: list the stub data is list; TicketStubs draws the Pro sale over it (ticket-stubs.tsx)
       period: t(d, "home.stub.perMonth"),
       bullets: cardBullets(d, PRO_CARD_BULLETS, matrix, locale).slice(0, 4),
     },

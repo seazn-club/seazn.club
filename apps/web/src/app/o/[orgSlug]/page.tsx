@@ -32,8 +32,10 @@ import {
 import { sql } from "@/lib/db";
 import { competitionIsEnded, isPaidPlan, orgPlanKey, passLockReason } from "@/lib/entitlements";
 import { passLiveSql } from "@/lib/event-pass-window";
-import { formatMinor, isPassKey } from "@/lib/currency";
+import { isPassKey } from "@/lib/currency";
 import { lowestPassRung } from "@/lib/pass-ladder";
+import { inlineSalePrice } from "@/lib/discount-inline-price";
+import { passSalePercent } from "@/lib/pass-sale";
 import { onSale } from "@/lib/on-sale";
 import { PassSeal } from "@/components/pass-seal";
 import { preferredCurrency } from "@/lib/currency-server";
@@ -93,7 +95,7 @@ export default async function OrgHomePage({
   // plan is paid. That is exactly what `usePassGateState()` collapses to
   // "paid_plan"; the same precedence, from the same predicate, on the server.
   const paidPlan = isPaidPlan(await orgPlanKey(org.id));
-  const [passRows, currency] = await Promise.all([
+  const [passRows, currency, passSale] = await Promise.all([
     paidPlan
       ? []
       : // Presence, never payment: a staff-granted pass has a null
@@ -113,6 +115,9 @@ export default async function OrgHomePage({
           join competitions c on c.id = cp.competition_id
           where cp.org_id = ${org.id}`,
     preferredCurrency(org.id),
+    // The Event Pass sale (discount switch, Task 3c), read only where the menu can offer the pass: an editor on an unpaid plan, while the pass
+    // is on sale. A viewer or a paid plan sees no item, so it reads nothing.
+    !paidPlan && canEdit && onSale("event_pass") ? passSalePercent() : null,
   ]);
   // isPassKey, not a cast: the column is `not null default 'event_pass'` and a
   // row written by a future rung this build predates must still land on a real
@@ -128,8 +133,9 @@ export default async function OrgHomePage({
   );
   // The card menu's "Event Pass — from {price}" quotes the ladder FLOOR: the
   // menu item offers no choice of rung, and the choice itself lives on the
-  // upgrade page it links to (v17 #294).
-  const passLabel = formatMinor(lowestPassRung(currency).amountMinor, currency);
+  // upgrade page it links to (v17 #294). While the Event Pass sale is on it is the buyer's price with its "N% off": the pass checkout
+  // charges the sale, and a menu label is a string, so the plain-text form (`inlineSalePrice`) stands in for the struck-through component.
+  const passLabel = inlineSalePrice({ fullMinor: lowestPassRung(currency).amountMinor, percent: passSale, currency, dict });
 
   // The card's chip is read off its divisions (UI5 item 6, owner 2026-11-03: a published competition said "Registration
   // open" with no division window open). The signals ride on the card stats' one query for the whole list. A card with no

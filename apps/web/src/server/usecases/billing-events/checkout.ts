@@ -24,6 +24,7 @@ import { getSizePack } from "@/lib/size-packs";
 import { handleRegistrationCheckoutCompleted } from "@/server/usecases/registrations";
 import { alertCreditPackGrantFailed, alertSizePackGrantFailed } from "./staff-alerts";
 import { checkoutGroupId } from "./group-resolution";
+import { reportOneOffSale } from "./one-off-sales";
 
 // ---------------------------------------------------------------------------
 // Event handlers
@@ -123,6 +124,9 @@ export async function handleCheckoutCompleted(session: Stripe.Checkout.Session) 
         await recordPackPurchase(walletId, credits, stripeRef);
         if (session.customer) await linkStripeCustomer(orgId, session.customer as string);
         await pinBillingCurrency(orgId, session.currency);
+        // Affiliate report, LAST: after the grant, the customer link and the currency pin, so a slow Revshare delays none of those
+        // writes (see reportOneOffSale: never reached for an ungranted purchase).
+        await reportOneOffSale(orgId, session);
       } else {
         // Paid, but neither the metadata snapshot nor the catalog fallback
         // could resolve a credit amount — a silent zero-grant here would be
@@ -174,7 +178,8 @@ export async function handleCheckoutCompleted(session: Stripe.Checkout.Session) 
   if (session.metadata?.kind === "stream_credits") {
     // G1 (Task 14 fix round 1): the branch lives in stream-credits-checkout.ts so reconcile-on-return runs the SAME
     // settled gate, credits derivation and idempotent writer — the two converge on one ledger row.
-    await fulfilStreamCreditsCheckout(orgId, session, { alertStaff: true });
+    // True only once the ledger holds the purchase (not for an unsettled or a refused one): the affiliate report follows the grant.
+    if (await fulfilStreamCreditsCheckout(orgId, session, { alertStaff: true })) await reportOneOffSale(orgId, session);
     return;
   }
 
@@ -268,6 +273,11 @@ export async function handleCheckoutCompleted(session: Stripe.Checkout.Session) 
         // First purchase of ANY kind fixes the org's billing currency, so a
         // pass buyer is never re-quoted in another currency for Pro later.
         await pinBillingCurrency(orgId, session.currency);
+        // Affiliate report: ONLY on this branch, and LAST (after the customer link and the currency pin, so a slow Revshare delays
+        // neither). Every refusal above (mint-guard price mismatch, no competition, an already-reversed payment, an unknown
+        // competition) returned before this branch, and the duplicate branch just sent the payment back, so none of them is a sale.
+        // A same-intent replay (reconcile-on-return recorded the pass first) lands here too, and is the sale.
+        await reportOneOffSale(orgId, session);
         // NB: the SPEC-5 §2 "first paid competition" earn grant is NOT hooked
         // here. Buying an Event Pass is not the same as an org taking a paid
         // registration, and stacking +10 onto the pass's +25 credits was wrong.

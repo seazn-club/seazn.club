@@ -697,6 +697,17 @@ describe("the Phone tab reads the §5.3 gate, then hands the container the conte
     expect(propsOf(tabOf(true)!).pasteCodeShown).toBe(true);
   });
 
+  // Discount switch Task 3b: the seam between the loader's percent and the credit tiles. A prop the panel never hands the container would
+  // compile, render and show the list price on every Phone tab, so the hand-over is pinned with a value the default cannot produce.
+  it("Task 3b: the container is handed the page's Seazn credit pack sale (StreamPanelContext.discountPercent) untouched - a percent, none, and a context that says nothing", () => {
+    const tabOf = (o: Partial<StreamPanelContext>) => phone({ relayEntitled: true, ...o }).tree().find((el) => el.type === PhoneTab);
+    expect(ctx().discountPercent, "premise: the default carries no sale, so 50 is a value the default cannot produce").toBeUndefined();
+    expect(propsOf(tabOf({ discountPercent: 50 })!).discountPercent).toBe(50);
+    expect(propsOf(tabOf({ discountPercent: 5 })!).discountPercent, "another percent: not a constant").toBe(5);
+    expect(propsOf(tabOf({ discountPercent: null })!).discountPercent).toBeNull();
+    expect(propsOf(tabOf({})!).discountPercent, "no sale said: none handed over").toBeUndefined();
+  });
+
   it("buying is the EMBEDDED checkout in the repo's Modal, never a navigation (owner ruling 8) — the source half", () => {
     // The behaviour is driven below (PhoneTab — checkout). This pins the negative the node harness cannot drive: no
     // hosted-checkout hop anywhere in the module — nor in the lazily loaded checkout sheet (I2).
@@ -3256,6 +3267,21 @@ describe("PhoneTab — fetch, poll, reveal and every action, through the real v1
     expect(bodyOf(island).balance, "the chip is still the total").toBe(TAB.streamBalance);
   });
 
+  it("Task 3b: the container hands the body the page's pack sale untouched (the seam: a body that is never told draws every tile at the list price)", async () => {
+    serve({ current: null, targets: TARGETS });
+    let checked = 0;
+    for (const discountPercent of [50, 5, null]) {
+      const island = track(renderIsland(PhoneTab, { ...TAB, discountPercent }));
+      await settle();
+      expect(bodyOf(island).discountPercent, `@ ${discountPercent}`).toBe(discountPercent);
+      checked++;
+    }
+    expect(checked).toBe(3);
+    const none = track(renderIsland(PhoneTab, TAB));
+    await settle();
+    expect(bodyOf(none).discountPercent, "a tab handed nothing hands the body nothing").toBeUndefined();
+  });
+
   it("PR 4 D3: the container hands the body the server's cost table untouched (the seam: a literal null here would compile, render and silence every cost line)", async () => {
     serve({ current: null, targets: TARGETS });
     const costs: StreamCostTable = {
@@ -5372,6 +5398,22 @@ describe("PhoneTab — fetch, poll, reveal and every action, through the real v1
         gated++;
       }
       expect(gated).toBe(2);
+    });
+
+    // Discount switch Task 3b: the flag-off credits section is a tile host too, so the percent must reach it by the SAME seam: the context ->
+    // the panel's mount of StreamCredits -> the body's chooser.
+    it("Task 3b: flag OFF hands the credits section the page's pack sale, and the section hands its body the same number", () => {
+      const sectionOf = (o: Partial<StreamPanelContext>) => openPanel({ relayEntitled: true, phoneCapture: false, ...o }).tree().find((el) => el.type === StreamCredits);
+      expect(propsOf(sectionOf({ discountPercent: 50 })!).discountPercent).toBe(50);
+      expect(propsOf(sectionOf({ discountPercent: 5 })!).discountPercent).toBe(5);
+      expect(propsOf(sectionOf({})!).discountPercent, "no sale said: none handed over").toBeUndefined();
+      let checked = 0;
+      for (const discountPercent of [50, 5, null]) {
+        const island = track(renderIsland(StreamCredits, { ...CREDITS, discountPercent }));
+        expect(creditsBody(island).props.discountPercent, `section -> body @ ${discountPercent}`).toBe(discountPercent);
+        checked++;
+      }
+      expect(checked).toBe(3);
     });
 
     // B8 re-review P4: the flag clause of the mount. Flag ON, the purchase is the Phone tab's alone — an organiser who

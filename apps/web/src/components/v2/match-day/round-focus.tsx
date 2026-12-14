@@ -1031,7 +1031,7 @@ export function RoundFocus(p: RoundFocusProps) {
           ask={openRound.state.pay}
           divisionId={round.division_id}
           viewerPlan={ctx.viewerPlan}
-          buy={ctx.orgId !== undefined && ctx.currency !== undefined ? { orgId: ctx.orgId, currency: ctx.currency } : null}
+          buy={ctx.orgId !== undefined && ctx.currency !== undefined ? { orgId: ctx.orgId, currency: ctx.currency, discountPercent: ctx.discountPercent } : null}
           buyMoreHref={routes.creditsStream(ctx.orgSlug)}
           onPay={openRound.pay}
           failureWords={(code) => openFailureWords(code, msg)}

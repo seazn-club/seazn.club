@@ -16,6 +16,7 @@ import { passExceedsPlan } from "@/lib/pass-vs-plan";
 import { requireOnSale } from "@/lib/on-sale";
 import { PassPriceDriftError, requirePassPriceInSync } from "@/lib/pass-price-guard";
 import { customerForCheckout } from "@/server/usecases/billing-cards";
+import { openWithSaleCoupon, saleCouponId } from "@/lib/discount-checkout";
 
 const schema = z
   .object({
@@ -211,39 +212,58 @@ export async function POST(req: Request) {
       `${baseUrl(req)}${routes.competitionUpgrade(org.slug, comp.slug)}` +
       `?checkout=success&session_id={CHECKOUT_SESSION_ID}`;
 
-    const params = buildPassCheckoutParams({
-      priceId: price.price_id,
-      // Same rung as the price above, always: the metadata is what the webhook
-      // and reconcile-on-return record, so a mismatch entitles the buyer to a
-      // rung they did not pay for (or vice versa).
-      passKey: pass_key,
-      orgId,
-      competitionId: competition_id,
-      competitionName: comp.name,
-      returnUrl,
-      currency: await preferredCurrency(orgId, req),
-      // What the customer already has on file, so this checkout overwrites none of it (and its saved cards can be offered).
-      customerFacts: await customerForCheckout(isPayer ? sub?.stripe_customer_id : null, { name: user.display_name, email: user.email }),
-      customerId: (isPayer ? sub?.stripe_customer_id : null) ?? undefined,
-      customerEmail: user.email,
-    });
-    const session = await getStripe().checkout.sessions.create(
-      withSeaznEnv(params),
-      // Scope the key to the REQUESTING owner (org+comp+user). A double-click /
-      // retry of the SAME owner's purchase still reuses one session (dedup,
-      // ~24h). But two DIFFERENT owners racing the same comp send different
-      // params (per-user customer_email) — an org+comp-only key would collide
-      // and 400 on the param mismatch, so each owner mints a DISTINCT session;
-      // the losing duplicate is caught by the pass auto-refund (P0-3b).
-      //
-      // Scoped by RUNG too (v17 #294) for exactly the same reason: an owner who
-      // switches rung sends different params under the same key and would be
-      // 400'd — stuck on whichever rung they clicked first.
-      //
-      // And by the PARAMETERS themselves (`passCheckoutIdempotencyKey`): they vary with what the
-      // customer has on file, so a payer who saved a name or a street between two taps would
-      // otherwise be refused by Stripe with a raw 500 for up to 24 hours.
-      { idempotencyKey: passCheckoutIdempotencyKey(params, { orgId, competitionId: competition_id, userId: user.id, passKey: pass_key }) },
+    // The Event Pass's sale switch, read at REQUEST time (the setting's own 300 s cache is dropped on every write), so a switch flipped
+    // between the page render and this click charges what the setting says now. The coupon id comes from the stored setting alone: the
+    // body above is `.strict()` and has no coupon field, so a buyer cannot name one. A read that fails never blocks the sale: it logs,
+    // reports and opens the checkout at the full price (`saleCouponId`).
+    const saleCoupon = await saleCouponId("event_pass");
+    // The currency and the customer half are read ONCE, here, so the builder is pure and `openWithSaleCoupon` can call it again without
+    // the coupon. `priceId` is narrowed to a string by the refusal above; a closure would lose that narrowing on `price.price_id`.
+    const currency = await preferredCurrency(orgId, req);
+    const customerFacts = await customerForCheckout(isPayer ? sub?.stripe_customer_id : null, { name: user.display_name, email: user.email });
+    const priceId = price.price_id;
+    const session = await openWithSaleCoupon(
+      "event_pass",
+      saleCoupon,
+      (discountCouponId) =>
+        buildPassCheckoutParams({
+          priceId,
+          // Same rung as the price above, always: the metadata is what the webhook
+          // and reconcile-on-return record, so a mismatch entitles the buyer to a
+          // rung they did not pay for (or vice versa).
+          passKey: pass_key,
+          orgId,
+          competitionId: competition_id,
+          competitionName: comp.name,
+          returnUrl,
+          currency,
+          // What the customer already has on file, so this checkout overwrites none of it (and its saved cards can be offered).
+          customerFacts,
+          customerId: (isPayer ? sub?.stripe_customer_id : null) ?? undefined,
+          customerEmail: user.email,
+          discountCouponId,
+        }),
+      (params) =>
+        getStripe().checkout.sessions.create(
+          withSeaznEnv(params),
+          // Scope the key to the REQUESTING owner (org+comp+user). A double-click /
+          // retry of the SAME owner's purchase still reuses one session (dedup,
+          // ~24h). But two DIFFERENT owners racing the same comp send different
+          // params (per-user customer_email) — an org+comp-only key would collide
+          // and 400 on the param mismatch, so each owner mints a DISTINCT session;
+          // the losing duplicate is caught by the pass auto-refund (P0-3b).
+          //
+          // Scoped by RUNG too (v17 #294) for exactly the same reason: an owner who
+          // switches rung sends different params under the same key and would be
+          // 400'd — stuck on whichever rung they clicked first.
+          //
+          // And by the PARAMETERS themselves (`passCheckoutIdempotencyKey`): they vary with what the
+          // customer has on file, so a payer who saved a name or a street between two taps would
+          // otherwise be refused by Stripe with a raw 500 for up to 24 hours. The sale coupon is one of those parameters, so a switch
+          // flipped between two taps is a new key, never a replay of the other session; and a retry without a dead coupon is keyed by
+          // its own params.
+          { idempotencyKey: passCheckoutIdempotencyKey(params, { orgId, competitionId: competition_id, userId: user.id, passKey: pass_key }) },
+        ),
     );
 
     return { client_secret: session.client_secret };

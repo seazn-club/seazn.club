@@ -231,3 +231,18 @@ export function creditPackMinor(key: string, currency: Currency = DEFAULT_CURREN
 export function creditPackLabel(key: string, currency: Currency = DEFAULT_CURRENCY): string {
   return money(creditPackMinor(key, currency), currency);
 }
+
+/**
+ * What a buyer PAYS for `fullMinor` while a `percent` sale is on, in minor units: the list price less the discount, where the
+ * discount is `fullMinor × percent / 100` rounded HALF UP (1499 at 50% takes 750 off, because 749.5 is a half, so the buyer pays
+ * 749). That is Stripe's own rounding for a `percent_off` coupon, measured against the sandbox in the discount switch's Task 0.
+ *
+ * Restated here, not imported, for this file's whole reason to exist (`lib/discount-price.ts` is the production function and a
+ * value import of it from a spec is an `@/` alias the e2e loader may refuse), and written WITH A DIFFERENT FORMULATION on
+ * purpose: production does integer arithmetic (`floor((full × percent × 2 + 100) / 200)`); this uses `Math.round`, which rounds a
+ * `.5` up for a positive number, and a quotient with a denominator of 100 is either exactly `k + 0.5` (representable) or at least
+ * 0.01 from it. Two spellings of one rule is what lets `e2e-price-kit-parity.test.ts` catch a drift in either.
+ */
+export function salePayMinor(fullMinor: number, percent: number): number {
+  return fullMinor - Math.round((fullMinor * percent) / 100);
+}

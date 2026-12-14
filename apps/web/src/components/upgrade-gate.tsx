@@ -12,13 +12,17 @@ import {
   usePassLockReason,
   usePassRung,
   usePassSellableRungs,
+  useProSalePercent,
+  usePassDiscountPercent,
 } from "@/components/competition-pass-provider";
 import { PASS_ABOVE_PRO_KEYS } from "@/lib/pass-comparison";
-import { formatMinor, passPrice, proPrice, type Currency } from "@/lib/currency";
+import { passPrice, type Currency } from "@/lib/currency";
 import { lowestPassRung, lowestPricedRung, passActiveLabel } from "@/lib/pass-ladder";
 import { passLineText, passWindowSpan } from "@/lib/event-pass-dates";
 import { PASS_FEATURES } from "@/lib/pass-features";
 import { onSale } from "@/lib/on-sale";
+import { proPriceLabel } from "@/lib/discount-pro-copy";
+import { inlineSalePrice } from "@/lib/discount-inline-price";
 import { planAlreadyHeld, type ViewerPlan } from "@/lib/viewer-plan";
 import { routes } from "@/lib/routes";
 import { contactHref } from "@/lib/contact";
@@ -142,6 +146,12 @@ function paidPlan(
    * paywall answering "Go Pro" to an org already on Pro would be wrong.
    */
   planCovers: boolean,
+  /**
+   * The Pro price as the card prints it: "<price>/mo", or, while the Pro sale is on for this group, the first-month sentence
+   * (`proPriceLabel`). Built once by the caller, from the same `shownPrice` every other Pro surface uses, so this function does no
+   * price arithmetic of its own.
+   */
+  priceLabel: string,
 ): PlanCta {
   const staffGranted = featurePlan(feature) === "staff";
   if (planCovers || staffGranted) {
@@ -152,15 +162,14 @@ function paidPlan(
       href: contactHref(feature === "orgs.max_owned" ? "more-orgs" : "other"),
     };
   }
-  const minor = proPrice("monthly", currency);
-  return { kind: "priced", name: "Pro", price: `${formatMinor(minor, currency)}/mo`, href };
+  return { kind: "priced", name: "Pro", price: priceLabel, href };
 }
 
 /** The button a `PlanCta` renders as — one shape for both arms, so the three
  *  cards below don't each hand-write the priced/contact branch. A plain
  *  `<a>` for the contact arm, never `<Link>`: the contact page is a marketing
  *  page outside the console, so a full navigation is the right one. */
-function PlanCtaButton({ plan }: { plan: PlanCta }) {
+function PlanCtaButton({ plan, note }: { plan: PlanCta; note?: string }) {
   const msg = useMsg();
   if (plan.kind === "contact") {
     return (
@@ -169,10 +178,22 @@ function PlanCtaButton({ plan }: { plan: PlanCta }) {
       </a>
     );
   }
-  return (
+  const button = (
     <Link href={plan.href} className="btn btn-primary px-4 py-2 text-sm">
       Go {plan.name} — {plan.price}
     </Link>
+  );
+  // The Pro sale's qualifier (discount switch, Task 4): the discount lands on the first payment AFTER the trial, which an eligible group is
+  // always given (both read `trial_used_at`). Absent without a sale, so the card is then exactly what it was.
+  return note ? (
+    <>
+      {button}
+      <p data-pro-sale-trial className="mt-2 text-xs text-purple-700">
+        {note}
+      </p>
+    </>
+  ) : (
+    button
   );
 }
 
@@ -231,6 +252,12 @@ export function UpgradeGate({
   const locale = useLocaleOrDefault();
   const sellable = usePassSellableRungs();
   const passAbovePro = usePassAbovePro();
+  // The Pro line every card below quotes: today's "<price>/mo", or the first-month sentence while the Pro sale is on for this group.
+  const proSale = useProSalePercent();
+  const proLabel = proPriceLabel({ dict, currency, percent: proSale });
+  const saleNote = proSale !== null ? t(dict, "discount.afterTrial") : undefined;
+  // The Event Pass sale, for the pass's "from" price below: the checkout charges the sale, so the line quotes it (null: today's list price).
+  const passSale = usePassDiscountPercent();
   const passOwned = gate === "held";
   const passEnded = gate === "ended";
   // #376 — the competition is past the pass line and never held one. Distinct
@@ -264,13 +291,18 @@ export function UpgradeGate({
   const passHref = liftable && gate === "none" && onSale("event_pass") ? passHrefFromPath(pathname, feature) : null;
   // "from", and the FLOOR of the ladder: the floor of what is ACTUALLY for sale to THIS org, not of the ladder (#327): a rung the checkout
   // refuses must not set the quoted price. Derived, never typed, so a discount or a second rung moves it (lib/pass-ladder.ts).
+  // While the Event Pass sale is on the floor is shown at the buyer's price with its "N% off" (`inlineSalePrice`: a string slot cannot hold the
+  // struck-through component), because that is what the pass checkout charges.
   const passFrom = (): string =>
-    formatMinor(
-      sellable.length > 0
-        ? lowestPricedRung(sellable.map((key) => ({ key, amountMinor: passPrice(currency, key) }))).amountMinor
-        : lowestPassRung(currency).amountMinor,
+    inlineSalePrice({
+      fullMinor:
+        sellable.length > 0
+          ? lowestPricedRung(sellable.map((key) => ({ key, amountMinor: passPrice(currency, key) }))).amountMinor
+          : lowestPassRung(currency).amountMinor,
+      percent: passSale,
       currency,
-    );
+      dict,
+    });
   // A viewer who already holds the plan this key would otherwise sell them (Pro) and still has a pass on offer: the pass beats the plan
   // on this key (the pass is judged by `sellablePassRungs`, which offers a rung only when it exceeds the plan on some axis, as Pro's 64
   // entrants against the pass's 128). The offer is the pass alone: "Go Pro" to a Pro organisation is no offer.
@@ -323,7 +355,7 @@ export function UpgradeGate({
   // The badge's "On request" is a phrase, so it comes from the reader's dictionary ("Pro" is the plan's own name).
   const badgeLabel = staffGranted ? t(dict, "upgrade.badge.onRequest") : undefined;
   if (compact) {
-    const compactCta = (noPlanStep || staffGranted) && !passBeyondPlan ? paidPlan(feature, currency, href, true) : null;
+    const compactCta = (noPlanStep || staffGranted) && !passBeyondPlan ? paidPlan(feature, currency, href, true, proLabel) : null;
     return (
       <Link
         // A pill for an org already on a paid plan points at the conversation,
@@ -357,7 +389,7 @@ export function UpgradeGate({
   // The org already holds this competition's pass. One path out, and an
   // acknowledgement that they have already paid us once for this competition.
   if (passOwned) {
-    const plan = paidPlan(feature, currency, href, noPlanStep);
+    const plan = paidPlan(feature, currency, href, noPlanStep, proLabel);
     return (
       <div
         data-feature={feature}
@@ -389,7 +421,7 @@ export function UpgradeGate({
             : "This one is not included in the Event Pass."}
         </p>
         <div className="mt-3">
-          <PlanCtaButton plan={plan} />
+          <PlanCtaButton plan={plan} note={saleNote} />
         </div>
         {/* Only a priced, self-serve plan is named here: a staff grant is
             a conversation, not a plan to point at. */}
@@ -417,7 +449,7 @@ export function UpgradeGate({
   // the impossible pairing ever did arrive it degrades to the plain Pro card
   // rather than rendering a heading above a missing sentence.
   if (passEnded && lockReason) {
-    const plan = paidPlan(feature, currency, href, planCovers);
+    const plan = paidPlan(feature, currency, href, planCovers, proLabel);
     return (
       <div
         data-feature={feature}
@@ -441,7 +473,7 @@ export function UpgradeGate({
             sentence the competition page shows, finished on the server; left out, never invented, when the layout supplied none. */}
         {passLine && <p className="mt-2">{passLineText(passLine)}</p>}
         <div className="mt-3">
-          <PlanCtaButton plan={plan} />
+          <PlanCtaButton plan={plan} note={saleNote} />
         </div>
       </div>
     );
@@ -463,7 +495,7 @@ export function UpgradeGate({
   // working — false twice over here, since nothing was bought. The two cards
   // carry separate copy for exactly that reason.
   if (passClosed && lockReason) {
-    const plan = paidPlan(feature, currency, href, planCovers);
+    const plan = paidPlan(feature, currency, href, planCovers, proLabel);
     return (
       <div
         data-feature={feature}
@@ -486,7 +518,7 @@ export function UpgradeGate({
             above; the layout reads `terminal` here and nothing else (competition-pass-layout.test.tsx pins both). */}
         <p className="mt-2">{t(dict, "upgrade.closed.reasonTerminal")}</p>
         <div className="mt-3">
-          <PlanCtaButton plan={plan} />
+          <PlanCtaButton plan={plan} note={saleNote} />
         </div>
       </div>
     );
@@ -494,7 +526,6 @@ export function UpgradeGate({
 
   if (passHref) {
     const passLabel = passFrom();
-    const proLabel = `${formatMinor(proPrice("monthly", currency), currency)}/mo`;
     return (
       <div
         data-feature={feature}
@@ -526,6 +557,11 @@ export function UpgradeGate({
             </Link>
           )}
         </div>
+        {!passBeyondPlan && saleNote && (
+          <p data-pro-sale-trial className="mt-2 text-xs text-purple-700">
+            {saleNote}
+          </p>
+        )}
         {/* How long the pass lasts, from the window constants and in this language (never typed into the sentence). One sentence, true before
             and after play: when the days start is the buy page's to say, one tap further, where it asks the database whether anything has been
             played. Replaces "for its lifetime", false since C2. */}
@@ -551,7 +587,7 @@ export function UpgradeGate({
   // been told to upgrade by a card that looks identical has been told the
   // opposite twice in the same colour.
   if (planCovers) {
-    const plan = paidPlan(feature, currency, href, true);
+    const plan = paidPlan(feature, currency, href, true, proLabel);
     return (
       <div
         data-feature={feature}
@@ -572,7 +608,7 @@ export function UpgradeGate({
             `beyondPlanCopyFaults` in lib/copy-truth.ts pins that. */}
         <p className="mt-2">{msg("upgrade.beyondPlan.body")}</p>
         <div className="mt-3">
-          <PlanCtaButton plan={plan} />
+          <PlanCtaButton plan={plan} note={saleNote} />
         </div>
       </div>
     );
@@ -590,7 +626,7 @@ export function UpgradeGate({
       </p>
       {staffGranted ? (
         <div className="mt-3">
-          <PlanCtaButton plan={paidPlan(feature, currency, href, false)} />
+          <PlanCtaButton plan={paidPlan(feature, currency, href, false, proLabel)} />
         </div>
       ) : (
         <p className="mt-2">

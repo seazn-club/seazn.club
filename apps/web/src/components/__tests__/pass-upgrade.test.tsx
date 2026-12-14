@@ -51,6 +51,12 @@ import type { Dict } from "@/lib/i18n-constants";
 // The REAL dictionary, not a stub: `t()` returns the KEY on a miss, so this
 // also fails if a key the picker needs was never added to en/ui.json.
 import ui from "@/dictionaries/en/ui.json";
+import uiEs from "@/dictionaries/es/ui.json";
+import uiFr from "@/dictionaries/fr/ui.json";
+import uiNl from "@/dictionaries/nl/ui.json";
+import { passLadderOptions } from "@/lib/pass-ladder";
+import { PASS_FLOOR_SALE, PASS_FLOOR_SALE_AT_50 } from "@/lib/__tests__/_pass-sale-literals";
+import type { Currency } from "@/lib/currency";
 
 vi.mock("@/lib/billing-checkout-client", () => ({
   fetchPassCheckoutClientSecret: vi.fn(),
@@ -468,5 +474,95 @@ describe("PassUpgradeButton — the buyer's selection reaches checkout", () => {
     expect(alert).toBeDefined();
     // The ladder is still there — a failed attempt must not swallow the picker.
     expect(buyButton(island.tree())).toBeDefined();
+  });
+});
+
+// ── The Event Pass sale on the ladder (discount switch spec 2026-12-13, Task 3c) ─────────────────────────────────────────────────────────
+//
+// The upgrade page is where the buyer commits, so the rung's price is drawn in option A: the list price struck through, the sale price beside it
+// and the "N% off" chip (`<DiscountedPrice tone="dark">`, the ladder sits on the night ticket). The percent arrives as `discountPercent`; with
+// none the ladder is exactly what it was. The rung's list amount is the ladder's own (`passLadderOptions`, the declared price list), and every
+// expected figure is a literal from `_pass-sale-literals.ts`. The page's own read of the setting is proven in upgrade-page.test.tsx.
+describe("PassRungLadder — the Event Pass sale (Task 3c)", () => {
+  const seedOptions = (currency: Currency): PassRungOption[] =>
+    passLadderOptions(currency, { event_pass: { entrants: 128, divisions: 10 } });
+  const priceOf = (html: string, id: "price-was" | "price-now" | "discount-chip") => {
+    const m = new RegExp(`<(\\w+)[^>]*data-testid="${id}"[^>]*>([\\s\\S]*?)</\\1>`).exec(html);
+    return m === null ? null : m[2]!.replace(/<[^>]*>/g, "");
+  };
+
+  it("OFF: today's ladder, the element tree and the markup alike, and no sale part is drawn (an explicit null is the same as none)", () => {
+    const base = ladder({ options: seedOptions("usd") });
+    const explicit = ladder({ options: seedOptions("usd"), discountPercent: null });
+    expect(explicit.html).toBe(base.html);
+    expect(base.html).toContain("$29.99");
+    for (const probe of ['data-testid="price-was"', 'data-testid="price-now"', 'data-testid="discount-chip"']) expect(base.html, probe).not.toContain(probe);
+    // The element tree carries the price as plain text, as it always has (no component wrapped round it while no sale is on).
+    expect(explicit.tree.some((el) => typeof el.type === "function" && el.type.name === "DiscountedPrice")).toBe(false);
+  });
+
+  it("ON at 50 percent: the list price struck, the buyer's price beside it, the chip, and no bare list price left as the price", () => {
+    const { html } = ladder({ options: seedOptions("usd"), discountPercent: 50 });
+    expect(priceOf(html, "price-was")).toBe("$29.99");
+    expect(priceOf(html, "price-now")).toBe("$14.99");
+    expect(priceOf(html, "discount-chip")).toBe("50% off");
+    // The screen-reader line says what the struck price was, in the dictionary's words.
+    expect(text(html)).toContain("was $29.99");
+  });
+
+  it("the sale changes ONLY the price: the radio, the caps lines and the buy button are untouched", () => {
+    const off = ladder({ options: seedOptions("usd") });
+    const on = ladder({ options: seedOptions("usd"), discountPercent: 50 });
+    const part = /<span class="app-display block text-2xl[^>]*>[\s\S]*?<\/span>(?=<span class="mt-1\.5)/;
+    expect(part.test(off.html), "premise: the price span is where the test looks").toBe(true);
+    expect(on.html, "premise: the sale does change the page").not.toBe(off.html);
+    expect(on.html.replace(part, "")).toBe(off.html.replace(part, ""));
+    expect(buyButton(on.tree)).toBeDefined();
+    expect(radios(on.tree)).toHaveLength(1);
+  });
+
+  it("every worked row: each percent and each currency prints its own figures (7 rows, the band's ends and a currency with decimals)", () => {
+    let checked = 0;
+    for (const row of PASS_FLOOR_SALE) {
+      const { html } = ladder({ options: seedOptions(row.currency), currency: row.currency, discountPercent: row.percent });
+      expect(priceOf(html, "price-was"), `${row.currency} ${row.percent}%: list`).toBe(row.list);
+      expect(priceOf(html, "price-now"), `${row.currency} ${row.percent}%: ${row.why}`).toBe(row.pay);
+      expect(priceOf(html, "discount-chip"), `${row.currency} ${row.percent}%: chip`).toBe(`${row.percent}% off`);
+      checked++;
+    }
+    expect(checked).toBe(PASS_FLOOR_SALE.length);
+    expect(Object.keys(PASS_FLOOR_SALE_AT_50)).toHaveLength(4);
+  });
+
+  it("every language: the chip and the struck-price line are that language's own (four distinct chips)", () => {
+    const seen = new Set<string>();
+    for (const [lang, d] of [["en", ui], ["es", uiEs], ["fr", uiFr], ["nl", uiNl]] as const) {
+      const dictionary = d as unknown as Dict;
+      const { html } = ladder({ options: seedOptions("usd"), dict: dictionary, discountPercent: 50 });
+      const chip = priceOf(html, "discount-chip")!;
+      expect(chip, lang).toBe(t(dictionary, "discount.chip", { percent: 50 }));
+      expect(chip, `${lang}: no raw key`).not.toMatch(/discount\./);
+      expect(html, `${lang}: the was-line`).toContain(t(dictionary, "discount.was", { price: "$29.99" }).replace(/'/g, "&#x27;"));
+      seen.add(chip);
+    }
+    expect(seen.size).toBe(4);
+  });
+
+  it("a reader who cannot buy still sees the sale price (the price list stays on screen for whoever takes the number to the owner)", () => {
+    const { html, tree } = ladder({ options: seedOptions("usd"), discountPercent: 50, canBuy: false });
+    expect(buyButton(tree), "premise: no buy button for this reader").toBeUndefined();
+    expect(priceOf(html, "price-now")).toBe("$14.99");
+    expect(priceOf(html, "discount-chip")).toBe("50% off");
+  });
+
+  it("the percent a stateful shell is given reaches the ladder it draws (a shell that dropped the prop would print the list price)", () => {
+    const shell = (discountPercent?: number | null) =>
+      renderToStaticMarkup(
+        <PassUpgradeButton competitionId="comp-1" options={seedOptions("usd")} currency="usd" dict={dict} canBuy discountPercent={discountPercent} />,
+      );
+    expect(priceOf(shell(50), "price-now"), "ON through the shell").toBe("$14.99");
+    expect(priceOf(shell(50), "discount-chip")).toBe("50% off");
+    expect(shell(null), "OFF through the shell is the ladder's own OFF markup").toBe(ladder({ options: seedOptions("usd") }).html);
+    expect(shell(), "no prop at all is the same").toBe(shell(null));
   });
 });

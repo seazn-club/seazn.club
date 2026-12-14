@@ -633,7 +633,8 @@ export async function staffSetExtraOrgPlaces(args: {
       const cadence = applied.cadence!;
       const currency = isSupportedCurrency(applied.currency) ? applied.currency : "usd";
       const priceMinor = orgAddonPriceMinor(planKey, currency, cadence) ?? 0;
-      // Mirror logStaffAction's columns (lib/admin.ts) on THIS tx — logStaffAction opens its own connection outside it.
+      // Mirror logStaffAction's columns (lib/admin.ts) on THIS tx. logStaffAction takes a tx as its last argument (`db`), so passing the
+      // tx as `db` logs inside it; this hand-written insert predates that and is left as it was.
       const [audit] = await tx<{ id: string }[]>`
         insert into staff_audit_log (actor_id, action, target_type, target_id, detail)
         values (${staffUserId}, 'extra_org_places_set', 'org', ${orgId}, ${tx.json({
