@@ -54,6 +54,9 @@ import type { Dict } from "@/lib/i18n-constants";
 let pathname: string | null = "/o/riverside/c/summer-league/d/new";
 vi.mock("next/navigation", () => ({ usePathname: () => pathname }));
 
+/** The pill a staff-granted key wears (plan limits PR 5). The wording is the product's, typed once here. */
+const STAFF_BADGE_LABEL = "On request";
+
 const PASS_PRICE = formatMinor(passPrice("usd", "event_pass"), "usd"); // "$29"
 // What a two-rung product may be quoted at on a surface offering no choice.
 const FLOOR_USD = formatMinor(lowestPassRung("usd").amountMinor, "usd"); // "$29"
@@ -873,9 +876,40 @@ describe("UpgradeGate — the streaming gates never name Enterprise (V426)", () 
     expect(checked).toBe(2 * 2 * 2 * 2);
   });
 
-  it("the positive control: api.write — still above every self-serve plan — DOES wear the Enterprise badge", () => {
+  // Plan limits PR 5: Enterprise is gone. The two keys no self-serve plan grants (api.write, badge removal) wear the staff badge
+  // and offer Contact us — never a price, never the word Enterprise. Both arms (pill, card) and both keys, each with its positive
+  // pair (a Pro key beside them is still sold at a price).
+  it("the positive control: api.write and dashboard.branding — above every self-serve plan — wear the staff badge, pill and card, and name no plan", () => {
     pathname = "/o/riverside/settings";
-    expect(render(<Gate feature="api.write" compact />)).toMatch(/Enterprise/);
+    let checked = 0;
+    for (const feature of ["api.write", "dashboard.branding"]) {
+      for (const compact of [true, false]) {
+        const html = render(<Gate feature={feature} compact={compact} />);
+        const where = `${feature} · ${compact ? "pill" : "card"}`;
+        expect(html, where).toContain(STAFF_BADGE_LABEL);
+        expect(html, where).not.toMatch(/Enterprise/);
+        expect(html, where).toContain(`data-feature="${feature}"`);
+        checked++;
+      }
+    }
+    expect(checked).toBe(2 * 2);
+    // The org-level card's way on is Contact us for a staff key (the conversation, never the plan picker), and the plan picker for a
+    // Pro key; and the pill likewise. Each arm differs from the other's, so neither passes on the other's value.
+    const contactUs = t(uiEn as unknown as Dict, "upgrade.contactUs");
+    const staffCard = render(<Gate feature="api.write" />);
+    expect(staffCard).toContain(contactUs);
+    expect(staffCard).toContain('href="/contact?topic=other"');
+    expect(staffCard).not.toContain("See plans &amp; upgrade");
+    const proCard = render(<Gate feature={NOT_LIFTABLE} />);
+    expect(proCard).toContain("See plans &amp; upgrade");
+    expect(proCard).not.toContain(contactUs);
+    expect(proCard).not.toContain(STAFF_BADGE_LABEL);
+    const staffPill = render(<Gate feature="dashboard.branding" compact />);
+    expect(staffPill).toContain(contactUs);
+    expect(staffPill).not.toContain("Upgrade →");
+    const proPill = render(<Gate feature={NOT_LIFTABLE} compact />);
+    expect(proPill).toContain("Upgrade →");
+    expect(proPill).not.toContain(contactUs);
   });
 });
 

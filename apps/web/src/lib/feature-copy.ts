@@ -124,7 +124,7 @@ export const FEATURE_REASONS: Record<string, string> = {
   // forward the OLD `stats.player` sentence verbatim (it is still Pro + pass,
   // exactly as `stats.player` was before the split).
   "stats.player.career": "Career stats across every competition are on Pro and the Event Pass.",
-  // Every paid plan (Pro, Enterprise) and both Event Pass rungs: only Community lacks it. Named by the gate, not a plan list.
+  // Every paid plan (Pro) and both Event Pass rungs: only Community lacks it. Named by the gate, not a plan list.
   "scoring.audit_export": "The signed match audit trail download is on paid plans and the Event Pass.",
   "discipline.enforced": "Automatic suspension tracking is on Pro and the Event Pass.",
   "tiebreakers.custom": "Custom tiebreaker order is switched off for this organisation.",
@@ -157,27 +157,30 @@ export const FEATURE_REASONS: Record<string, string> = {
   // the fallback for a caller with no limit to hand (the /admin reason column,
   // <UpgradeGate>'s key-only lookup).
   "dashboard.public.max": "Your plan's public dashboards are all in use — archive a finished one, or upgrade.",
-  // V396 made badge removal enterprise-only, so this must not say "Pro" — a
+  // V396 made badge removal something no self-serve plan holds, so this must not say "Pro" — a
   // Pro subscriber reading it would be told to buy what they already have.
-  // `featurePlan` sends the gate to Contact-us via ENTERPRISE_FEATURES below.
+  // `featurePlan` sends the gate to Contact-us via STAFF_GRANTED_FEATURES below
+  // (plan limits PR 5: there is no Enterprise plan any more; our team switches it on for one organisation).
   //
   // It also must not still say "colours work on every plan": V397 split the
   // accent colour onto its own key and priced it at Pro, so that half of the
   // sentence stopped being true the moment this key stopped gating it. The
-  // logo half is still true — `branding` is free on every plan (V310).
-  "dashboard.branding": "Removing the seazn.club badge is an Enterprise feature (Contact us) — your own club logo works on every plan.",
+  // logo half is still true — `branding` is free on every plan (V310) — and is
+  // worded as "not affected", NOT "works on every plan": that phrase is the free-claim vocabulary
+  // `freeClaimFaults` reads, and it would judge THIS key's sentence as a claim that the badge's removal is free.
+  "dashboard.branding": "Removing the seazn.club badge is switched on by our team for one organisation (Contact us) — your own club logo is not affected.",
   // V397 (entitlements v18 W2 T17): the accent colour used to ride
   // `dashboard.branding` above, which is why it went dark for Pro when badge
-  // removal became enterprise-only. It is a plain Pro feature and `featurePlan`
+  // removal became staff-granted. It is a plain Pro feature and `featurePlan`
   // answers "pro" for it by default — it is deliberately NOT in
-  // ENTERPRISE_FEATURES, or this gate would quote Contact-us for something a
+  // STAFF_GRANTED_FEATURES, or this gate would quote Contact-us for something a
   // self-serve upgrade already covers.
   "dashboard.theme": "Your own colours on public pages, the slideshow and shared cards are a Pro feature — your club logo works on every plan.",
   "dashboard.player_profiles": "Public player profiles are on Pro and the Event Pass.",
   realtime: "Live push updates are on Pro and the Event Pass.",
   // Platform
   "api.access": "API keys are a Pro feature.",
-  "api.write": "Write access via the API is an Enterprise feature (Contact us) — read keys work on Pro.",
+  "api.write": "Write access via the API is switched on by our team for one organisation (Contact us) — read keys work on Pro.",
   exports: "CSV/PDF exports are switched off for this organisation.",
   "exports.branded": "Branded print templates (club colours, sponsor logos) are on Pro and the Event Pass.",
   // Clubs & bulk import (Jul3/01 §7)
@@ -326,28 +329,29 @@ export function publicDashboardsReason(limit: number | null): string {
 
 // Cheapest plan that unlocks each feature (mirrors plan_entitlements,
 // V112 + V240 + V393). Everything not listed unlocks on Pro — only the
-// above-Pro (Contact-us `enterprise`) exceptions need rows. (The AI run cap
+// staff-granted (Contact-us) exceptions need rows. (The AI run cap
 // that used to be a graded quota here — V302: 5/10/20/50 — was retired in
 // v17 Phase 2 Task 5, V322: the credit wallet meters runs on every tier now.)
 //
-// Entitlements v18 (V393): `pro_plus` is retired and its above-Pro
-// conversations move to a non-public, Contact-us-only `enterprise` plan.
-// `ENTERPRISE_FEATURES` holds ONE key, and the reason it holds exactly one
-// is worth stating, because the first version of this list held three and
-// broke the product's main conversion path.
+// Plan limits PR 5 (Enterprise removed). Entitlements v18 (V393) had retired `pro_plus` and moved its
+// above-Pro conversations onto a non-public, Contact-us-only `enterprise` plan; that plan is gone, and what
+// it alone granted is now switched on for ONE organisation by our team, as a staff `org_entitlement_overrides`
+// row (written from /admin, with its `staff_audit_log` line). The set below is those keys.
+// `STAFF_GRANTED_FEATURES` holds TWO keys, and the reason it holds exactly these is worth stating, because the
+// first version of this list held three and broke the product's main conversion path.
 //
 // A key belongs here only when NO SELF-SERVE PLAN GRANTS IT AT ALL.
-// `api.write` qualifies: false on community, false on pro, true only on
-// enterprise (V393), so "contact us" really is the cheapest way to get it.
+// `api.write` qualifies: false on community, false on pro, and no pass rung lifts it, so a staff
+// override is the only way to hold it, and "contact us" really is the cheapest way to get it.
 //
 // It briefly also held `competitions.max_active` and `dashboard.public.max`,
 // on the rule "every INT key whose Pro value is already the ceiling
 // (`int_value IS NULL`, unlimited)". That rule is BACKWARDS, and design §4
 // states it in the same backwards form — see the correction recorded there.
 // If Pro is already unlimited then Pro is precisely the cheapest plan that
-// unlocks the key, so the answer is "pro". Sending it to "enterprise" meant a
-// Community organiser hitting the 3-competition cap saw an `Enterprise ◆`
-// badge and a mailto button, with the priced "Go Pro" link suppressed
+// unlocks the key, so the answer is "pro". Sending it to the Contact-us arm meant a
+// Community organiser hitting the 3-competition cap saw a contact badge
+// and a Contact-us button, with the priced "Go Pro" link suppressed
 // (`upgrade-gate.tsx` renders a price only for `kind: "priced"`) — no
 // self-serve route out of the paywall on the highest-volume Free→Pro gate
 // in the product. Found in review, not by a test: the test that was supposed
@@ -361,8 +365,8 @@ export function publicDashboardsReason(limit: number | null): string {
 // gates on them at all.
 //
 // If an above-Pro int upsell is ever wanted, the correct predicate is the
-// INVERSE of the one that broke: a key where Pro is FINITE and enterprise is
-// unlimited (`members.max` is pro 10, enterprise NULL). Note that such a key
+// INVERSE of the one that broke: a key where Pro is FINITE and nothing self-serve is unlimited
+// (`members.max` is pro 10, NULL on the retired plan). Note that such a key
 // is still "pro" for a Community org — `featurePlan` answers per KEY, not per
 // caller's current plan, so a plan-aware answer needs a different function,
 // not a bigger set.
@@ -373,7 +377,9 @@ export function publicDashboardsReason(limit: number | null): string {
 // rule above exactly as `api.write` does. Leaving it out would have pointed a
 // Pro subscriber at a "Go Pro" upgrade for something Pro no longer includes,
 // which `entitlements-v18-enterprise-ceiling.test.ts` catches by deriving the
-// set from the live matrix rather than from this list.
+// set from the live matrix rather than from this list. Removing the badge on the PUBLIC pages is all a
+// staff grant of this key does: the Seazn mark on every other surface (embeds, overlay, posters, emails, QR codes,
+// the YouTube description) is always on (`seazn-mark-surfaces.test.ts` holds that table).
 //
 // V402 (Stream Overlay W1, 2026-09-09) added `streaming.overlay` and
 // `streaming.relay` here while no plan granted them. V426 (Streaming R1 Task
@@ -381,21 +387,23 @@ export function publicDashboardsReason(limit: number | null): string {
 // grants both on EVERY plan, so by the rule above they left this set — the
 // re-examination the V402 note asked the GA migration for. A streaming gate is
 // now reachable only through a staff `org_entitlement_overrides` row set to
-// false, and it must never name Enterprise;
+// false, and it must never name a plan;
 // `entitlements-v18-enterprise-ceiling.test.ts` derives that from the live
 // matrix rather than from this list.
-const ENTERPRISE_FEATURES = new Set([
+const STAFF_GRANTED_FEATURES = new Set([
   "api.write",
   "dashboard.branding",
 ]);
 
-export type PaidPlan = "pro" | "enterprise";
+/** What a paywall points a reader at for a key: the self-serve plan that unlocks it, or "staff" — a conversation, because no
+ *  plan sells it and only our team can switch it on for an organisation. */
+export type FeaturePlan = "pro" | "staff";
 
 /**
  * Cheapest plan that unlocks a feature key. Never throws.
  *
  * A contains-ladder with exactly one rung: is this key in
- * `ENTERPRISE_FEATURES`? The "no" branch is the DEFAULT, and it is
+ * `STAFF_GRANTED_FEATURES`? The "no" branch is the DEFAULT, and it is
  * deliberate, not incidental — it covers both an ordinary Pro-gated key
  * (the overwhelming majority) AND a key this map has never heard of (a typo,
  * a key retired from the matrix, a future addition nobody wired here yet).
@@ -403,8 +411,8 @@ export type PaidPlan = "pro" | "enterprise";
  * key is the safe default: the worse failure mode is quoting Contact-us for
  * something a self-serve upgrade already covers.
  */
-export function featurePlan(featureKey: string): PaidPlan {
-  return ENTERPRISE_FEATURES.has(featureKey) ? "enterprise" : "pro";
+export function featurePlan(featureKey: string): FeaturePlan {
+  return STAFF_GRANTED_FEATURES.has(featureKey) ? "staff" : "pro";
 }
 
 /**

@@ -98,23 +98,22 @@ function passHrefFromPath(pathname: string | null, feature: string): string | nu
   return `${routes.competitionUpgrade(m[1], m[2])}?feature=${encodeURIComponent(feature)}`;
 }
 
-/** A resolved paywall action: either a priced Pro upgrade, or — entitlements
- *  v18 — a Contact-us link (the contact page) for the handful of keys above Pro (`api.write`
- *  plus the two ceiling ints; see feature-copy.ts's `ENTERPRISE_FEATURES`).
- *  Both carry their own `href` so the caller always renders the same button
+/** A resolved paywall action: either a priced Pro upgrade, or a Contact-us link (the contact page) for a key no
+ *  self-serve plan sells — the staff-granted keys (see feature-copy.ts's `STAFF_GRANTED_FEATURES`) and the ceilings a plan
+ *  already at its top cannot lift. Both carry their own `href` so the caller always renders the same button
  *  shape without branching twice. */
 type PlanCta =
   | { kind: "priced"; name: string; price: string; href: string }
-  | { kind: "contact"; name: "Enterprise" | null; href: string };
+  | { kind: "contact"; href: string };
 
 /**
  * The paywall action that actually unlocks a key: a priced Pro upgrade, or
- * — for the short list of above-Pro keys — a Contact-us link.
+ * — for the short list of staff-granted keys — a Contact-us link.
  *
  * The two-path card can't hardcode Pro — the pass-owned card also renders
  * for features the pass never covered, and one of those (api.write) is
- * above Pro. Reading the plan from the same helper <PlanBadge> uses keeps
- * the button from saying "Go Pro" directly beneath an ENTERPRISE badge.
+ * staff-granted. Reading the plan from the same helper <PlanBadge> uses keeps
+ * the button from saying "Go Pro" directly beneath an "On request" badge.
  *
  * `currency` comes from the competition layout via the pass provider, and every
  * amount on one card must use it: a paywall quoting the pass in £ beside Pro in
@@ -144,19 +143,12 @@ function paidPlan(
    */
   planCovers: boolean,
 ): PlanCta {
-  const aboveSelfServe = featurePlan(feature) === "enterprise";
-  if (planCovers || aboveSelfServe) {
+  const staffGranted = featurePlan(feature) === "staff";
+  if (planCovers || staffGranted) {
+    // `PlanCtaButton` prints `upgrade.contactUs` and the coverage footnote is gated on `kind === "priced"`, so no plan is
+    // named on this arm: a Pro org past a Pro ceiling is not being sold anything, and a staff key is not a plan at all.
     return {
       kind: "contact",
-      // Named only when Enterprise is genuinely what is being pointed at. A
-      // Pro org past a Pro ceiling is not being sold Enterprise — nothing is
-      // for sale on that path — and labelling it so would put a tier name on
-      // a conversation we have not had yet. `name` reaches no rendered string
-      // on this arm (`PlanCtaButton` prints `upgrade.contactUs`, and the
-      // coverage footnote is gated on `kind === "priced"`), so this is
-      // about what the value MEANS to the next reader of it, not about what
-      // the card shows today.
-      name: aboveSelfServe ? "Enterprise" : null,
       href: contactHref(feature === "orgs.max_owned" ? "more-orgs" : "other"),
     };
   }
@@ -325,8 +317,11 @@ export function UpgradeGate({
     );
   }
 
+  // A staff-granted key (api.write, badge removal) is sold by no plan, so every arm below that would send the reader to a plan picker
+  // ("Upgrade →", "See plans & upgrade →") sends them to the conversation instead.
+  const staffGranted = featurePlan(feature) === "staff";
   if (compact) {
-    const compactCta = noPlanStep && !passBeyondPlan ? paidPlan(feature, currency, href, true) : null;
+    const compactCta = (noPlanStep || staffGranted) && !passBeyondPlan ? paidPlan(feature, currency, href, true) : null;
     return (
       <Link
         // A pill for an org already on a paid plan points at the conversation,
@@ -351,7 +346,7 @@ export function UpgradeGate({
         {!noPlanStep && <PlanBadge feature={feature} />}
         {reason}{" "}
         <span className="font-semibold underline">
-          {passBeyondPlan ? msg("pass.entry.buy", { price: passFrom() }) : noPlanStep ? msg("upgrade.contactUs") : "Upgrade →"}
+          {passBeyondPlan ? msg("pass.entry.buy", { price: passFrom() }) : noPlanStep || staffGranted ? msg("upgrade.contactUs") : "Upgrade →"}
         </span>
       </Link>
     );
@@ -394,7 +389,7 @@ export function UpgradeGate({
         <div className="mt-3">
           <PlanCtaButton plan={plan} />
         </div>
-        {/* Only a priced, self-serve plan is named here: an Enterprise deal is
+        {/* Only a priced, self-serve plan is named here: a staff grant is
             a conversation, not a plan to point at. */}
         {plan.kind === "priced" && (
           <p className="mt-2 text-xs text-purple-700">
@@ -591,11 +586,17 @@ export function UpgradeGate({
         <PlanBadge feature={feature} />
         {reason}
       </p>
-      <p className="mt-2">
-        <Link href={href} className="font-semibold text-purple-700 underline">
-          See plans & upgrade →
-        </Link>
-      </p>
+      {staffGranted ? (
+        <div className="mt-3">
+          <PlanCtaButton plan={paidPlan(feature, currency, href, false)} />
+        </div>
+      ) : (
+        <p className="mt-2">
+          <Link href={href} className="font-semibold text-purple-700 underline">
+            See plans & upgrade →
+          </Link>
+        </p>
+      )}
     </div>
   );
 }

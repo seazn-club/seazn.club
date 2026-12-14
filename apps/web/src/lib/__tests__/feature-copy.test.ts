@@ -57,11 +57,12 @@ describe("V395 (entitlements v18 W2 T12) — the two reason strings that moved",
 const FEATURE_REASONS_IMPORT_BULK = featureReason("import.bulk");
 
 describe("feature-copy V290", () => {
-  it("maps Enterprise (Contact-us) features to \"enterprise\" (entitlements v18)", () => {
-    // ENTERPRISE_FEATURES is api.write and NOTHING else: a key belongs there
+  it("maps the staff-granted (Contact-us) features to \"staff\" (plan limits PR 5)", () => {
+    // STAFF_GRANTED_FEATURES is api.write and dashboard.branding and NOTHING else: a key belongs there
     // only when no self-serve plan grants it at all. See
     // `entitlements-v18-enterprise-ceiling.test.ts` for the DB-derived proof.
-    expect(featurePlan("api.write")).toBe("enterprise");
+    expect(featurePlan("api.write")).toBe("staff");
+    expect(featurePlan("dashboard.branding")).toBe("staff");
     // These two were briefly in that set, on the rule "every int key whose
     // Pro value is the ceiling" (design §4 states it that way and is WRONG).
     // If Pro is already unlimited, Pro is the cheapest plan that unlocks the
@@ -92,7 +93,7 @@ describe("feature-copy V290", () => {
     // next step up for the bool feature-flag itself.
     expect(featurePlan("scheduling.ai")).toBe("pro");
     // V426 (Streaming R1 Task 14b): every plan streams, so neither streaming key is above self-serve any more. They
-    // were in ENTERPRISE_FEATURES from V402 until then; a paywall for either must never say Contact-us / Enterprise.
+    // were in the Contact-us set from V402 until then; a paywall for either must never say Contact-us / Enterprise.
     expect(featurePlan("streaming.overlay")).toBe("pro");
     expect(featurePlan("streaming.relay")).toBe("pro");
   });
@@ -517,8 +518,9 @@ describe.skipIf(!process.env.DATABASE_URL)("every paywall reason names the plan 
         { ...live, "api.write": { ...live["api.write"], enterprise: { bool: false, int: null } } },
       ).join(" | "),
     ).toContain("api.write: calls it an Enterprise feature, but enterprise does not grant it");
-    // …and the shipped enterprise sentences are CLEAN, or the two probes above
-    // would pass on a rule that always fires.
+    // …and the two staff-granted sentences (plan limits PR 5) name NO plan at all: not Pro (a Pro attribution is false for a key pro
+    // refuses), not Enterprise, not "free on every plan". A sentence that claims nothing cannot be wrong, so the rule judges neither and
+    // reports only that it examined nothing — which is the right answer for these two and the only fault they may carry.
     expect(
       freeClaimFaults(
         [
@@ -527,7 +529,9 @@ describe.skipIf(!process.env.DATABASE_URL)("every paywall reason names the plan 
         ],
         live,
       ),
-    ).toEqual([]);
+    ).toEqual([
+      "no reason attributed a plan — the attribution vocabulary has gone stale and this rule examined nothing",
+    ]);
 
     // Anti-vacuity, both ends. A sentence that attributes no plan is not
     // judged — but a whole map of them means the vocabulary has gone stale.

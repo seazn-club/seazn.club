@@ -1,22 +1,22 @@
 // Tiny plan pill shown on any gated button/panel so users see the required
 // tier before they click (doc 10 §3). Server- and client-safe (no hooks).
-import { COMMUNITY_GRANTED_FEATURES, featurePlan, type PaidPlan } from "@/lib/feature-copy";
+import { COMMUNITY_GRANTED_FEATURES, featurePlan, type FeaturePlan } from "@/lib/feature-copy";
 
-// Entitlements v18: `pro_plus` retired (V393); the above-Pro badge now reads
-// "Enterprise" for the Contact-us conversation (design §4). Both are
-// `Record<PaidPlan, …>`, so a third `PaidPlan` member with no style/label
+// The pill names what a key needs: Pro (a priced upgrade) or "On request" (plan limits PR 5: no self-serve plan sells it, our team
+// switches it on for one organisation — the Contact-us conversation, design §4). Both are
+// `Record<FeaturePlan, …>`, so a third member with no style/label
 // here is a compile error rather than a silently blank pill.
-const STYLE: Record<PaidPlan, string> = {
+const STYLE: Record<FeaturePlan, string> = {
   pro: "bg-purple-100 text-purple-700",
-  enterprise: "bg-indigo-100 text-indigo-700",
+  staff: "bg-indigo-100 text-indigo-700",
 };
 
-const LABEL: Record<PaidPlan, string> = {
+const LABEL: Record<FeaturePlan, string> = {
   pro: "Pro ✦",
-  enterprise: "Enterprise ◆",
+  staff: "On request ◆",
 };
 
-export function PlanBadge({ plan, feature }: { plan?: PaidPlan; feature?: string }) {
+export function PlanBadge({ plan, feature }: { plan?: FeaturePlan; feature?: string }) {
   // A key Community already grants is free on every plan (owner ruling
   // 2026-10-20: what is free shows no gate) — naming Pro on it would sell the
   // reader something their free plan already has. Driven by the list, so a key
