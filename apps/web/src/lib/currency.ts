@@ -277,16 +277,11 @@ export function onSaleCreditPackOptions(currency: Currency): CreditPackOption[] 
   return creditPackOptions(currency).filter((o) => isSellableId(o.key) && onSale(o.key));
 }
 
-/** `lowestCreditPackAmount` over the packs on sale, or null when none is — the "AI credits from …" line is dropped, never "from $0". */
-export function lowestOnSaleCreditPackAmount(currency: Currency): number | null {
-  const options = onSaleCreditPackOptions(currency);
-  return options.length === 0 ? null : Math.min(...options.map((o) => o.amountMinor));
-}
-
 /**
- * The CHEAPEST credit pack in a currency, for the "AI credits from …" line.
+ * The CHEAPEST AI credit pack in a currency. (The /pricing add-ons strip no longer quotes it: it quotes the cheapest Seazn credit pack on
+ * sale, through `streamPacksOnSale` and `shownStreamPack`.)
  *
- * v17 gap wave 7, fix round 2: `pricing.addons.credits` hardcoded "$10" in all
+ * v17 gap wave 7, fix round 2: the add-ons strip's old "AI credits from …" line hardcoded "$10" in all
  * four locales and rendered statically, on a page where every other price goes
  * through `formatMinor(…, currency)` behind the `CurrencySwitcher`. The seed's
  * cheapest pack was eur 900 / gbp 800 / inr 79900 when that was written (it is
