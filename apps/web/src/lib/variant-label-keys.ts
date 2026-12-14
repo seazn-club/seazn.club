@@ -100,11 +100,13 @@ export const BWF_3X15_FROM = "2027-01-04T00:00:00Z";
 
 interface VariantHintEntry {
   readonly key: MessageKey;
+  /** The note for a division whose variant can no longer change (a started stage): the dates, with no pick to make. */
+  readonly lockedKey: MessageKey;
   /** The ISO instant the note stops being true from: it shows strictly before it, and never again after. */
   readonly until: string;
 }
 
-const BWF_HINT: VariantHintEntry = { key: "variant.badminton.hint3x15", until: BWF_3X15_FROM };
+const BWF_HINT: VariantHintEntry = { key: "variant.badminton.hint3x15", lockedKey: "variant.badminton.hint3x15Locked", until: BWF_3X15_FROM };
 
 export const VARIANT_HINT_KEYS: Readonly<Record<string, Readonly<Record<string, VariantHintEntry>>>> = {
   badminton: {
@@ -115,6 +117,7 @@ export const VARIANT_HINT_KEYS: Readonly<Record<string, Readonly<Record<string, 
 
 export interface VariantHint {
   readonly key: MessageKey;
+  readonly lockedKey: MessageKey;
   /** The variables the sentence takes: the date, in the reader's locale. */
   readonly vars: { readonly date: string };
 }
@@ -129,5 +132,5 @@ export function variantHint(sportKey: string, variantKey: string, locale: string
   const date = formatPublicInstant(locale, "UTC", entry.until, { day: "numeric", month: "long", year: "numeric" });
   // The instant is a constant above; unparseable can only be a bad edit of it, which must fail loudly, not print a blank date.
   if (date === null) throw new Error(`variant hint: ${entry.until} is not an instant`);
-  return { key: entry.key, vars: { date } };
+  return { key: entry.key, lockedKey: entry.lockedKey, vars: { date } };
 }

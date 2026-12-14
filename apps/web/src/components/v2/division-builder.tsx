@@ -1287,7 +1287,7 @@ export function DivisionBuilder({
           <fieldset className="min-w-0" data-testid="division-builder-plan">
             <legend className="text-sm font-medium text-slate-800">{msg("divBuilder.plan.title")}</legend>
             <p className="text-xs text-slate-500" data-testid="division-builder-plan-note">
-              {msg("divBuilder.plan.note", { minutes: plan.matchMinutes })}
+              {msg("divBuilder.plan.note", { minutes: plan.matchMinutes, venues: venueText.plural })}
             </p>
             {/* Bottom-aligned: a label that wraps (the match length's, at 320) leaves every box on one line. */}
             <div className="mt-2 grid grid-cols-2 items-end gap-2 md:max-w-2xl md:grid-cols-4">

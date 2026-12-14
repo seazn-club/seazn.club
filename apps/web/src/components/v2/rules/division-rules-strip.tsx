@@ -655,7 +655,8 @@ export function DivisionRulesStrip({
       )}
       {hint !== undefined && (
         <p id={`${panelId}-variant-hint`} role="note" data-testid="division-variant-hint" className="mt-2 min-w-0 rounded-md bg-slate-50 px-3 py-2 text-xs leading-snug text-slate-700">
-          {msg(hint.key, hint.vars)}
+          {/* A locked variant cannot be picked (the select above is off), so the note drops its "choose" sentence. */}
+          {msg(variantLock === undefined ? hint.key : hint.lockedKey, hint.vars)}
         </p>
       )}
     </div>

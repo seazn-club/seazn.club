@@ -106,6 +106,15 @@ describe("m2: the plan note names the match length the Format estimates assume",
     expect(noteMinutes(h)).toBe(boxMinutes(h));
   });
 
+  // The note also says where courts are booked, in the sport's own word (badminton plays on courts).
+  it("names the sport's playing places where it says to book them", () => {
+    const h = mount();
+    setName(h, "Open");
+    next(h);
+    const note = textOf(byTestId(h, "division-builder-plan-note")!);
+    expect(read("divBuilder.plan.note", note).venues).toBe(UI["venue.noun.court.plural"]!.toLowerCase());
+  });
+
   it("25 typed on Division rules, then Back: the note says 25, and the picked card's estimate equals Review's", () => {
     const h = mount();
     setName(h, "Open");

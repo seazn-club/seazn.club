@@ -13513,6 +13513,7 @@ export type DictionaryKey =
   | "variant.badminton.bwf"
   | "variant.badminton.bwf3x15"
   | "variant.badminton.hint3x15"
+  | "variant.badminton.hint3x15Locked"
   | "variant.badminton.short"
   | "variant.boardgame.blitz"
   | "variant.boardgame.classical"

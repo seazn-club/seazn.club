@@ -692,6 +692,53 @@ describe("pickers print the localised variant label, with the raw name as fallba
       expect(checked).toBe(4);
     });
 
+    // P1 g2 #45: once a stage has started the Variant select is off, so the note keeps the dates and stops asking for a pick.
+    it("once a stage has started, the note keeps the dates and drops the pick-3×21 instruction", () => {
+      vi.useFakeTimers({ toFake: ["Date"] });
+      vi.setSystemTime(BEFORE);
+      const ENTRANT_MODEL: EffectiveEntrantModel = { kinds: ["individual"], defaultKind: "individual", squadNumbers: false, captain: false, maxTeamMembers: null };
+      const variants = [...sportWith([])[0]!.variants];
+      let checked = 0;
+      for (const [dict, locale] of [[enUi, "en"], [esUi, "es"]] as const) {
+        activeDict.current = dict as Record<string, string>;
+        activeLocale.current = locale;
+        const option = dict["variant.badminton.bwf"].split(" (")[0]!;
+        for (const variant of Object.keys(VARIANT_HINT_KEYS.badminton!)) {
+          for (const locked of [false, true]) {
+            const h = renderIsland(DivisionRulesStrip, stripPropsOf({
+              division: { id: "d1", name: "Open", sport_key: "badminton", variant_key: variant, config: storedFor(BADMINTON, variant), logo_url: null, logo_storage_path: null },
+              orgId: "org1", variants, structureLocked: false, stages: [], canEdit: true,
+              lockedFields: locked ? [{ field: "variant_key", code: "DIVISION_FORMAT_LOCKED", stageId: "s1", stageName: "League" }] : [],
+              divisionPathPrefix: "/o/org/c/comp/d/", fixturesHref: "/o/org/c/comp/d/div/fixtures", embed: null, danger: null,
+              entrantModel: ENTRANT_MODEL, entrantModelSource: "sport", autoPosts: false, canAutoPost: false, showSeeds: true, viewerPlan: "community",
+            } as unknown as DivisionShape));
+            const label = `${locale} ${variant} ${locked ? "started" : "open"}`;
+            const sel = h.tree().find((e) => e.type === "select" && propsOf(e)["data-testid"] === "division-settings-variant")!;
+            expect(propsOf(sel).disabled, label).toBe(locked);
+            const note = textOf(hintOf(h)!).trim();
+            expect(note, label).toContain(dateIn(locale));
+            expect(note, label).toContain("3×15");
+            expect(note.includes(option), label).toBe(!locked);
+            expect(note.toLowerCase().includes(dict["divset.variant"].toLowerCase()), label).toBe(!locked);
+            checked++;
+          }
+        }
+      }
+      expect(checked, "locales x noted variants x lock states").toBe(8);
+      // All four dictionaries carry the started-stage sentence: the facts, and no instruction.
+      let dicts = 0;
+      for (const dict of [enUi, esUi, frUi, nlUi] as Record<string, string>[]) {
+        const text = dict["variant.badminton.hint3x15Locked"]!;
+        expect(text).toContain("{date}");
+        expect(text).toContain("3×15");
+        expect(text).toContain("3×21");
+        expect(text).not.toContain(dict["variant.badminton.bwf"]!.split(" (")[0]!);
+        expect(text.toLowerCase()).not.toContain(dict["divset.variant"]!.toLowerCase());
+        dicts++;
+      }
+      expect(dicts).toBe(4);
+    });
+
     it("is gone from the day BWF adopts 3x15, in the builder and in Settings: the last millisecond before shows it, the day itself does not", () => {
       activeDict.current = enUi as Record<string, string>;
       activeLocale.current = "en";
