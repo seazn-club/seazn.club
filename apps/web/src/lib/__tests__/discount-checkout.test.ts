@@ -1,5 +1,6 @@
 // The checkout half of the sale switch (discount switch, Task 2): `withSaleDiscount` swaps the code box for the sale coupon, and
-// `openWithSaleCoupon` keeps a dead coupon from breaking a sale. Pure; no database. The two builders it is wired into
+// `openWithSaleCoupon` keeps a dead coupon from breaking a sale, and `saleCouponId` keeps a failed setting read from blocking one.
+// No database (the setting read is doubled here and driven for real in app/api/billing/__tests__/discount-doors.test.ts). The two builders it is wired into
 // (buildPassCheckoutParams, buildRelayCheckoutParams) are swept here so a builder that forgot the argument is a red.
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type Stripe from "stripe";
@@ -7,10 +8,12 @@ import { canonicalJson } from "@/lib/canonical-json";
 import { buildPassCheckoutParams, passCheckoutIdempotencyKey } from "@/lib/billing";
 import { buildRelayCheckoutParams, relayCheckoutIdempotencyKey } from "@/lib/relay-checkout";
 import { STREAM_CREDIT_PACKS } from "@/lib/stream-credit-packs";
-import { isMissingCouponError, openWithSaleCoupon, withSaleDiscount } from "@/lib/discount-checkout";
+import { forgetDeadSaleCouponsForTests, isMissingCouponError, openWithSaleCoupon, saleCouponId, withSaleDiscount } from "@/lib/discount-checkout";
 
 const sentry = vi.hoisted(() => ({ capture: vi.fn() }));
 vi.mock("@/lib/sentry", () => ({ captureError: sentry.capture }));
+const read = vi.hoisted(() => ({ active: vi.fn() }));
+vi.mock("@/lib/discount-read", () => ({ activeDiscounts: read.active }));
 const logged = vi.hoisted(() => ({ error: vi.fn() }));
 vi.mock("@/server/logger", () => ({ log: { error: logged.error, warn: vi.fn(), info: vi.fn(), debug: vi.fn() } }));
 
@@ -97,11 +100,12 @@ const BUILDERS: { name: string; build: (coupon?: string | null) => Params; key: 
 ];
 
 describe("the pass and relay builders carry the sale coupon", () => {
-  it("sweep: both builders x {off, on} (4 cells), and the off params are byte-for-byte what the builder made before the argument existed", () => {
+  it("sweep: both builders x {off, on} (4 cells): an omitted argument, null and \"\" all build the same off params, and on differs from off only by the swapped keys", () => {
     let checked = 0;
     for (const b of BUILDERS) {
+      // The argument omitted, which is every pre-existing caller. (This compares the builder with itself; that the off shape is today's
+      // shape is pinned by billing-checkout.test.ts and relay-checkout.test.ts, which are unchanged in what they assert.)
       const off = b.build();
-      // "Before the argument existed": the arg omitted, which is every pre-existing caller.
       expect(off.allow_promotion_codes, `${b.name} off`).toBe(true);
       expect("discounts" in off, `${b.name} off`).toBe(false);
       expect(canonicalJson(b.build(null)), `${b.name}: null is the same as omitted`).toBe(canonicalJson(off));
@@ -153,6 +157,19 @@ describe("isMissingCouponError", () => {
     expect(isMissingCouponError(noSuchCoupon())).toBe(true);
   });
 
+  // Each way of recognising the coupon, ALONE: a wording change in Stripe's message must not blind the param branch, and a missing
+  // param must not blind the message branch. Both are measured to arrive together today.
+  it("is true on the PARAM alone (the message says nothing about a coupon)", () => {
+    const err = Object.assign(new Error("Something we have never seen"), { type: "StripeInvalidRequestError", code: "resource_missing", param: "discounts[0][coupon]" });
+    expect(isMissingCouponError(err)).toBe(true);
+  });
+
+  it("is true on the MESSAGE alone (no param at all)", () => {
+    const err = Object.assign(new Error("No such coupon: 'co_x'"), { type: "StripeInvalidRequestError", code: "resource_missing" });
+    expect(err).not.toHaveProperty("param");
+    expect(isMissingCouponError(err)).toBe(true);
+  });
+
   it.each([
     ["a missing PRICE (same code, other param)", Object.assign(new Error("No such price: 'price_x'"), { type: "StripeInvalidRequestError", code: "resource_missing", param: "line_items[0][price]" })],
     ["a missing customer", Object.assign(new Error("No such customer: 'cus_x'"), { type: "StripeInvalidRequestError", code: "resource_missing", param: "customer" })],
@@ -171,6 +188,7 @@ describe("openWithSaleCoupon", () => {
   beforeEach(() => {
     sentry.capture.mockReset();
     logged.error.mockReset();
+    forgetDeadSaleCouponsForTests();
   });
 
   const build = (c: string | null) => withSaleDiscount(base(), c);
@@ -240,6 +258,43 @@ describe("openWithSaleCoupon", () => {
     expect(logged.error).not.toHaveBeenCalled();
   });
 
+  it("a coupon already known dead costs ONE Stripe call, not two, and is not reported again; another id is still tried and reported on its own", async () => {
+    const dead = new Set(["co_dead_a", "co_dead_b"]);
+    const open = vi.fn<(p: Params) => Promise<Stripe.Checkout.Session>>(async (p) => {
+      const c = p.discounts?.[0]?.coupon;
+      if (c && dead.has(c)) throw noSuchCoupon(c);
+      return session("cs_ok");
+    });
+    // First checkout for the id: the doomed request, then the retry (2 calls), reported once.
+    await openWithSaleCoupon("event_pass", "co_dead_a", build, open);
+    expect(open).toHaveBeenCalledTimes(2);
+    expect(logged.error).toHaveBeenCalledTimes(1);
+    expect(sentry.capture).toHaveBeenCalledTimes(1);
+
+    // Second checkout for the same id: ONE call, already without the discount, nothing more to say.
+    open.mockClear();
+    const second = await openWithSaleCoupon("event_pass", "co_dead_a", build, open);
+    expect(second.id).toBe("cs_ok");
+    expect(open).toHaveBeenCalledTimes(1);
+    expect(open.mock.calls[0]![0].allow_promotion_codes).toBe(true);
+    expect("discounts" in open.mock.calls[0]![0]).toBe(false);
+    expect(logged.error).toHaveBeenCalledTimes(1);
+    expect(sentry.capture).toHaveBeenCalledTimes(1);
+
+    // A different dead id is not covered by the first: it is tried (2 calls) and reported on its own.
+    open.mockClear();
+    await openWithSaleCoupon("event_pass", "co_dead_b", build, open);
+    expect(open).toHaveBeenCalledTimes(2);
+    expect(logged.error).toHaveBeenCalledTimes(2);
+    expect(sentry.capture).toHaveBeenCalledTimes(2);
+
+    // A LIVE id after that is still tried with its discount (the memory is per id, never "the sale is off").
+    open.mockClear();
+    await openWithSaleCoupon("event_pass", "co_live", build, open);
+    expect(open).toHaveBeenCalledTimes(1);
+    expect(open.mock.calls[0]![0].discounts).toEqual([{ coupon: "co_live" }]);
+  });
+
   it("with NO coupon, a 'No such coupon' error is not ours to retry (nothing was attached): rethrown after one request", async () => {
     const err = noSuchCoupon();
     const open = vi.fn(async () => {
@@ -247,5 +302,35 @@ describe("openWithSaleCoupon", () => {
     });
     await expect(openWithSaleCoupon("event_pass", null, build, open)).rejects.toBe(err);
     expect(open).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("saleCouponId", () => {
+  beforeEach(() => {
+    sentry.capture.mockReset();
+    logged.error.mockReset();
+    read.active.mockReset();
+  });
+
+  const active = (over: Partial<Record<"stream_credit_packs" | "pro" | "event_pass", { percent: number; couponId: string } | null>>) =>
+    ({ stream_credit_packs: null, pro: null, event_pass: null, ...over });
+
+  it("answers the stored coupon id of the product that is ON, and null for one that is off", async () => {
+    read.active.mockResolvedValue(active({ event_pass: { percent: 50, couponId: "co_pass" } }));
+    expect(await saleCouponId("event_pass")).toBe("co_pass");
+    expect(await saleCouponId("stream_credit_packs")).toBeNull();
+    expect(await saleCouponId("pro")).toBeNull();
+    expect(logged.error).not.toHaveBeenCalled();
+  });
+
+  it("a failed read never blocks the sale: null (full price, code box), logged and reported once per failed read", async () => {
+    read.active.mockRejectedValue(new Error("the database is down"));
+    expect(await saleCouponId("event_pass")).toBeNull();
+    expect(logged.error).toHaveBeenCalledTimes(1);
+    expect(sentry.capture).toHaveBeenCalledTimes(1);
+    expect(JSON.stringify(logged.error.mock.calls[0]?.[0])).toContain("event_pass");
+    // And the next read, once the fault clears, sells at the sale again: nothing was remembered about the failure.
+    read.active.mockResolvedValue(active({ event_pass: { percent: 50, couponId: "co_pass" } }));
+    expect(await saleCouponId("event_pass")).toBe("co_pass");
   });
 });

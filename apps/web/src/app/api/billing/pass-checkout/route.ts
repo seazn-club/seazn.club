@@ -16,8 +16,7 @@ import { passExceedsPlan } from "@/lib/pass-vs-plan";
 import { requireOnSale } from "@/lib/on-sale";
 import { PassPriceDriftError, requirePassPriceInSync } from "@/lib/pass-price-guard";
 import { customerForCheckout } from "@/server/usecases/billing-cards";
-import { activeDiscounts } from "@/lib/discount-read";
-import { openWithSaleCoupon } from "@/lib/discount-checkout";
+import { openWithSaleCoupon, saleCouponId } from "@/lib/discount-checkout";
 
 const schema = z
   .object({
@@ -215,8 +214,9 @@ export async function POST(req: Request) {
 
     // The Event Pass's sale switch, read at REQUEST time (the setting's own 300 s cache is dropped on every write), so a switch flipped
     // between the page render and this click charges what the setting says now. The coupon id comes from the stored setting alone: the
-    // body above is `.strict()` and has no coupon field, so a buyer cannot name one.
-    const sale = (await activeDiscounts()).event_pass;
+    // body above is `.strict()` and has no coupon field, so a buyer cannot name one. A read that fails never blocks the sale: it logs,
+    // reports and opens the checkout at the full price (`saleCouponId`).
+    const saleCoupon = await saleCouponId("event_pass");
     // The currency and the customer half are read ONCE, here, so the builder is pure and `openWithSaleCoupon` can call it again without
     // the coupon. `priceId` is narrowed to a string by the refusal above; a closure would lose that narrowing on `price.price_id`.
     const currency = await preferredCurrency(orgId, req);
@@ -224,7 +224,7 @@ export async function POST(req: Request) {
     const priceId = price.price_id;
     const session = await openWithSaleCoupon(
       "event_pass",
-      sale?.couponId,
+      saleCoupon,
       (discountCouponId) =>
         buildPassCheckoutParams({
           priceId,

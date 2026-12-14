@@ -18,7 +18,7 @@ import { relayUnavailable } from "@/server/relay/drivers";
 import { log } from "@/server/logger";
 import { requireOnSale } from "@/lib/on-sale";
 import { customerForCheckout } from "@/server/usecases/billing-cards";
-import { activeDiscounts } from "@/lib/discount-read";
+import { saleCouponId } from "@/lib/discount-checkout";
 
 /** Every error the Stripe SDK raises for a request carries a `type` of `Stripe…Error` (invalid request, API, connection,
  *  rate limit, authentication, permission, idempotency). Read by shape, as billing-manage.ts reads it — a genuine bug
@@ -188,8 +188,9 @@ export async function POST(req: Request) {
     // The Seazn packs' sale switch (all three sizes share it), read at REQUEST time: a switch flipped between the page render and this
     // click charges what the setting says now. The coupon id comes from the stored setting alone: the body is a union of `.strict()`
     // shapes with no coupon field, so a buyer cannot name one. The AI credit packs are another door (credit-pack-checkout) and keep
-    // their code box whatever this switch says.
-    const sale = (await activeDiscounts()).stream_credit_packs;
+    // their code box whatever this switch says. A read that fails never blocks the sale: it logs, reports and opens the checkout at the
+    // full price (`saleCouponId`).
+    const saleCoupon = await saleCouponId("stream_credit_packs");
     let session: Awaited<ReturnType<typeof createRelayCheckout>>;
     try {
       session = await createRelayCheckout({
@@ -205,7 +206,7 @@ export async function POST(req: Request) {
         customerFacts: await customerForCheckout(sub?.stripe_customer_id, { name: user.display_name, email: user.email }),
         customerId: sub?.stripe_customer_id,
         customerEmail: user.email,
-        discountCouponId: sale?.couponId,
+        discountCouponId: saleCoupon,
       });
     } catch (err) {
       // B5 (Task 14 fix round 1): Stripe refusing to open the session — an account missing its tax head-office

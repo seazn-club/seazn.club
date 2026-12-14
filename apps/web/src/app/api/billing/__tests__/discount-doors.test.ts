@@ -11,7 +11,9 @@
 //   3. the other products do not leak: with ONE switch on, the other doors are untouched, and with all three on the AI packs keep their box;
 //   4. the buyer cannot name a coupon: a body carrying `coupon` or `discounts` is a 400 that reaches no Stripe call;
 //   5. the setting is read at the click: a switch flipped with a warm cache is seen by the very next checkout;
-//   6. a coupon deleted in Stripe while its switch stays on does not break the sale: one retry without it, logged and reported.
+//   6. a coupon deleted in Stripe while its switch stays on does not break the sale: one retry without it, logged and reported
+//      once, and the next checkout for that coupon makes one Stripe call;
+//   7. a setting read that FAILS never blocks a sale: the door answers 200 at the full price with the code box, logged and reported.
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { randomUUID } from "node:crypto";
 import type Stripe from "stripe";
@@ -28,6 +30,8 @@ const h = vi.hoisted(() => ({
   sent: [] as { params: Stripe.Checkout.SessionCreateParams; key: string | undefined }[],
   /** Coupon ids Stripe no longer has: a session naming one is refused as "No such coupon". */
   dead: new Set<string>(),
+  /** While set, the setting's cache read throws (a database or cache fault under `readDiscounts`). */
+  failRead: false,
   capture: vi.fn(),
 }));
 
@@ -80,7 +84,10 @@ vi.mock("@/lib/cache", async (importOriginal) => {
   const mine = (key: string) => key.startsWith("platform:discounts:");
   return {
     ...actual,
-    cacheGet: async <T>(key: string): Promise<T | null> => (mine(key) ? fake.cacheGet<T>(key) : actual.cacheGet<T>(key)),
+    cacheGet: async <T>(key: string): Promise<T | null> => {
+      if (mine(key) && h.failRead) throw new Error("the sale setting store is down");
+      return mine(key) ? fake.cacheGet<T>(key) : actual.cacheGet<T>(key);
+    },
     cacheSet: async (key: string, value: unknown, ttl: number): Promise<void> => (mine(key) ? fake.cacheSet(key, value) : actual.cacheSet(key, value, ttl)),
     cacheDel: async (...keys: string[]): Promise<void> => {
       await fake.cacheDel(...keys.filter(mine));
@@ -106,6 +113,7 @@ import { CREDIT_PACKS } from "@/lib/credit-packs";
 import { STREAM_CREDIT_PACKS } from "@/lib/stream-credit-packs";
 import { DISCOUNT_PRODUCTS, type DiscountProduct } from "@/lib/discount-products";
 import { setDiscount } from "@/lib/discount-settings";
+import { forgetDeadSaleCouponsForTests } from "@/lib/discount-checkout";
 import { lockDiscountRows, fakeDiscountCache } from "@/lib/__tests__/_discount-test-kit";
 import { seedOrg } from "@/server/usecases/__tests__/_rig";
 import { streamRig } from "@/server/relay/__tests__/_session-rig";
@@ -164,13 +172,20 @@ afterAll(async () => {
   if (!HAS_DB) return;
   await sql`delete from platform_settings where key like 'discount.%'`;
   await releaseLock();
+  // The suite's own pool, as the sibling DB suites close theirs: the module-level client would otherwise hold the process open.
+  const globalForDb = globalThis as { _sql?: { end(): Promise<void> } };
+  const client = globalForDb._sql;
+  globalForDb._sql = undefined;
+  await client?.end();
 });
 
 beforeEach(async () => {
   if (!HAS_DB) return;
   h.sent.length = 0;
   h.dead.clear();
+  h.failRead = false;
   h.capture.mockReset();
+  forgetDeadSaleCouponsForTests();
   fakeDiscountCache.reset();
   await sql`delete from platform_settings where key like 'discount.%'`;
   // One pass per competition, forever: nothing here fulfils one, but a leftover from another suite would make the pass door refuse.
@@ -271,6 +286,8 @@ describe.skipIf(!HAS_DB)("the sale switch at the checkout doors", () => {
       const out = await relayDoor(pack.size)();
       expect([pack.size, out.status]).toEqual([pack.size, 200]);
       expect(hasSaleCoupon(last(out), "stream_credit_packs"), `pack ${pack.size} on`).toBe(true);
+      // One pack per session: a quantity above 1 would discount the LINE TOTAL, not each unit, so "every session is quantity 1" is a guard here.
+      expect(last(out).line_items?.map((l) => l.quantity), `pack ${pack.size} on: quantity`).toEqual([1]);
       // The grant snapshot is untouched by the sale: what is bought is the same pack.
       expect(last(out).metadata).toMatchObject({ kind: "stream_credits", pack: String(pack.size), credits: String(pack.credits) });
       checked++;
@@ -280,6 +297,7 @@ describe.skipIf(!HAS_DB)("the sale switch at the checkout doors", () => {
       const out = await relayDoor(pack.size)();
       expect(out.status).toBe(200);
       expect(hasCodeBox(last(out)), `pack ${pack.size} off`).toBe(true);
+      expect(last(out).line_items?.map((l) => l.quantity), `pack ${pack.size} off: quantity`).toEqual([1]);
       checked++;
     }
     console.info(`discount doors packs: ${checked} cells checked`);
@@ -368,7 +386,7 @@ describe.skipIf(!HAS_DB)("the sale switch at the checkout doors", () => {
     expect(hasSaleCoupon(last(await passDoor()()), "event_pass")).toBe(true);
   });
 
-  it("a coupon deleted in Stripe while its switch stays ON does not break the sale: one retry WITHOUT it, the code box back, logged and reported", async () => {
+  it("a coupon deleted in Stripe while its switch stays ON does not break the sale: one retry WITHOUT it, the code box back, reported once; the next checkout is ONE call", async () => {
     let checked = 0;
     const cases: { product: DiscountProduct; door: () => Promise<Opened> }[] = [
       { product: "event_pass", door: passDoor() },
@@ -376,6 +394,8 @@ describe.skipIf(!HAS_DB)("the sale switch at the checkout doors", () => {
     ];
     for (const { product, door } of cases) {
       h.capture.mockReset();
+      // Every cell is the FIRST time this process meets its coupon dead (the pack sizes share one coupon).
+      forgetDeadSaleCouponsForTests();
       await turn(product, true);
       h.dead.add(`co_test_${product}`);
       const out = await door();
@@ -386,10 +406,49 @@ describe.skipIf(!HAS_DB)("the sale switch at the checkout doors", () => {
       expect(hasCodeBox(out.sent[1]!.params), product).toBe(true);
       expect(out.sent[0]!.key, product).not.toBe(out.sent[1]!.key);
       expect(h.capture, `${product}: reported`).toHaveBeenCalledTimes(1);
+      // The NEXT checkout: the id is known dead, so one Stripe call, already at the full price, and nothing reported again.
+      const next = await door();
+      expect(next.status, `${product} next`).toBe(200);
+      expect(next.sent, `${product} next: one Stripe call, not two`).toHaveLength(1);
+      expect(hasCodeBox(last(next)), `${product} next`).toBe(true);
+      expect(h.capture, `${product}: not reported again`).toHaveBeenCalledTimes(1);
       h.dead.clear();
       checked++;
     }
     expect(checked).toBe(1 + STREAM_CREDIT_PACKS.length);
     expect(checked).toBeGreaterThan(1);
+  });
+
+  it("a setting read that FAILS never blocks a sale: both doors answer 200 at the full price with the code box, logged and reported; the sale is back when the fault clears", async () => {
+    let checked = 0;
+    await turn("event_pass", true);
+    await turn("stream_credit_packs", true);
+    const doors: [string, () => Promise<Opened>][] = [
+      ["pass", passDoor()],
+      ...STREAM_CREDIT_PACKS.map((p): [string, () => Promise<Opened>] => [`pack ${p.size}`, relayDoor(p.size)]),
+    ];
+    // Premise: with the read healthy, every one of these doors is ON SALE (otherwise "full price" below proves nothing).
+    for (const [name, door] of doors) {
+      const out = await door();
+      expect(out.status, `${name} healthy`).toBe(200);
+      expect(last(out).discounts, `${name} healthy: on sale`).toBeDefined();
+    }
+    fakeDiscountCache.reset();
+    h.failRead = true;
+    for (const [name, door] of doors) {
+      h.capture.mockReset();
+      const out = await door();
+      expect(out.status, `${name} with the read failing`).toBe(200);
+      expect(out.sent, name).toHaveLength(1);
+      expect(hasCodeBox(last(out)), `${name}: full price, code box`).toBe(true);
+      expect(h.capture, `${name}: reported`).toHaveBeenCalledTimes(1);
+      checked++;
+    }
+    expect(checked).toBe(1 + STREAM_CREDIT_PACKS.length);
+    expect(checked).toBeGreaterThan(1);
+    // The fault clears: nothing was remembered, the sale is on again.
+    h.failRead = false;
+    expect(hasSaleCoupon(last(await passDoor()()), "event_pass")).toBe(true);
+    expect(hasSaleCoupon(last(await relayDoor(STREAM_CREDIT_PACKS[0]!.size)()), "stream_credit_packs")).toBe(true);
   });
 });
