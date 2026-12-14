@@ -48,6 +48,7 @@ const UI_PREFIXES = [
   "stream.", // going live without a Seazn credit
   "chip.", // the Read-only chip on a frozen competition
   "confirm.downgrade.", // the downgrade confirmation
+  "discount.", // the sale: the chip, the struck price's screen-reader line, the Pro first-payment lines
 ] as const;
 const SURFACES: { file: string; counts: (key: string) => boolean }[] = [
   { file: "ui.json", counts: (key) => UI_PREFIXES.some((prefix) => key.startsWith(prefix)) },

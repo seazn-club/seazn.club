@@ -366,6 +366,15 @@ export const APPROVED_PLANS_INVENTORY: string[] = [
   "dd27df0879d298dc",
   "64292216a6fb9bd2",
   "781ff1aa18a168a6",
+  // RE-APPROVED 2026-12-14 (discount switch, Task 7), OWNER READ PENDING (new wording, to be put to the owner with the screens): five surfaces added between 'Several organisations on one bill' and 'The platform fee on entry fees', none changed or moved: the 'When a sale is running' heading and its four
+  // paragraphs (what a sale is and that it applies on its own with no code box; Pro, for a billing group that has never had Pro, off the first payment; Seazn credit packs, off the pack's
+  // total; the Event Pass, inside its own {{#onsale event_pass}} block). Read against lib/discount-checkout.ts (withSaleDiscount drops allow_promotion_codes), lib/discount-eligibility.ts
+  // (proDiscountEligible: no trial stamp and no Stripe subscription) and the Task 0 Stripe proof (the discount lands on the first paid invoice after the trial, renewals full). No figure is typed.
+  "7568fc08d2c11ce4",
+  "c40b4eaba131e157",
+  "02bd0bafaab0d27b",
+  "0cf8c55a48de3c86",
+  "6aa7487de1b7d501",
   "f8caf2ade16bbe59",
   "3346f44e2631b5f2",
   "63402ce5db94d1d1",
@@ -768,6 +777,8 @@ export const APPROVED_BUY_PASS_INVENTORY: string[] = [
   "d6bb793bdd9153a7",
   "676b8f60a1cf656c",
   "99472764b41be9b0",
+  // RE-APPROVED 2026-12-14 (discount switch, Task 7), OWNER READ PENDING (new wording, to be put to the owner with the screens): ONE surface added, after the "paid for twice" bullet: the 'A sale applies on its own' bullet under Paying. Read against lib/discount-checkout.ts withSaleDiscount (a sale coupon replaces allow_promotion_codes, so the checkout has no code box), lib/billing.ts buildPassCheckoutParams and components/pass-upgrade.tsx (the upgrade page draws the struck list price, the price paid and the chip). No figure is typed.
+  "f1e28422486ee376",
   "ddb02a507c342d14",
   "141f98762fb2f282",
   "cd204f5233ee7db6",
