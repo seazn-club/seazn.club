@@ -28,6 +28,7 @@ import {
   page,
   assertOneOf,
 } from "../http";
+import { CreateDivision, CreateStages, ReplaceStages } from "../schemas";
 
 // Only `captureException` is used by the kernel; the spy is what proves a 422
 // does not page anyone.
@@ -621,6 +622,25 @@ describe("parseBody", () => {
   it("400s malformed JSON", async () => {
     const req = new Request("http://x/", { method: "POST", body: "{nope" });
     await expect(parseBody(req, schema)).rejects.toMatchObject({ status: 400 });
+  });
+
+  // The stage schemas' americano refine runs even when the type check fails (`when`), so it is handed the raw value.
+  it("400s a stage that is not an object, on every body that takes stages", async () => {
+    const division = { name: "Open", sport_key: "badminton", variant_key: "singles" };
+    let checked = 0;
+    for (const [schema, sent] of [
+      [CreateDivision, { ...division, stages: [null] }],
+      [CreateStages, [null]],
+      [CreateStages, null],
+      [ReplaceStages, [null]],
+      [ReplaceStages, null],
+    ] as const) {
+      const req = new Request("http://x/", { method: "POST", body: JSON.stringify(sent) });
+      const res = await v1(() => parseBody(req, schema as z.ZodType));
+      expect(res.status, JSON.stringify(sent)).toBe(400);
+      checked++;
+    }
+    expect(checked, "anti-vacuity").toBe(5);
   });
 });
 

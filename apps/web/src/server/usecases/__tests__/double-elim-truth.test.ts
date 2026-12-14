@@ -329,15 +329,19 @@ describe.skipIf(!HAS_DB)("W6 truth run: the pins that hold on main", () => {
   });
 
   it("X-TP-8 W6 the stage card mounts Third place for a knockout stage only", async () => {
-    // The second mount (`components/v2/stages-panel.tsx`) cannot render in this node-environment suite, so this is a SOURCE pin:
-    // the one JSX block that mounts <StageThirdPlace> sits directly behind `stage.kind === "knockout" &&`. A mutation that
-    // widens it (to `!== "double_elim"`, or drops the guard) turns this red; the screenshot at n=5 is the rendered witness.
+    // A SOURCE pin on `components/v2/stages-panel.tsx`: #170 mounts <StageThirdPlace> twice (the control inside Match rules, through
+    // a prop; the problems on the card) and a prop mount cannot render in this node-environment suite. Every mount sits directly
+    // behind `thirdPlace &&`, and `thirdPlace` is null for every stage but a `stage.kind === "knockout"` one. Widening that
+    // condition (to `!== "double_elim"`, or dropping it), or mounting past it, turns this red.
     const { readFileSync } = await import("node:fs");
     const { resolve } = await import("node:path");
     const src = readFileSync(resolve(__dirname, "../../../components/v2/stages-panel.tsx"), "utf8");
     const mounts = src.match(/<StageThirdPlace\b/g) ?? [];
-    expect(mounts.length, "anti-vacuity: the panel mounts <StageThirdPlace> exactly once").toBe(1);
-    expect(src, "RB6-M4: the mount sits behind a knockout-only guard").toMatch(/stage\.kind === "knockout" && \(\s*<StageThirdPlace\b/);
+    expect(mounts.length, "anti-vacuity: the panel mounts <StageThirdPlace> twice").toBe(2);
+    const guarded = src.match(/\bthirdPlace && \(?\s*<StageThirdPlace\b/g) ?? [];
+    expect(guarded.length, "RB6-M4: every mount sits behind `thirdPlace &&`").toBe(mounts.length);
+    expect((src.match(/\bconst thirdPlace\b/g) ?? []).length, "one declaration to guard").toBe(1);
+    expect(src, "RB6-M4: `thirdPlace` is knockout-only, null otherwise").toMatch(/const thirdPlace =\s*stage\.kind === "knockout"\s*\?\s*\{[^{}]*\}\s*:\s*null;/);
   });
 });
 

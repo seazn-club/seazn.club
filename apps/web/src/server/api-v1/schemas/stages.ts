@@ -367,8 +367,9 @@ const StageBody = z
 export const CreateStage = StageBody
   // W7a app PR B Task 7 (RB7-E8), T15 F9: an americano's rounds under one or past `AMERICANO_ROUNDS.max`, refused by name (`http.ts`: 422 AMERICANO_ROUNDS_INVALID) - asked even when
   // the config's own floor already failed (`when`), so the named issue sits beside zod's and the reader finds it. `rounds` is the Swiss's key
-  // too, so only the stage's kind can say which sentence is owed.
-  .refine((v) => !(v.kind === "americano" && typeof v.config?.rounds === "number" && (v.config.rounds < AMERICANO_ROUNDS.min || v.config.rounds > AMERICANO_ROUNDS.max)), {
+  // too, so only the stage's kind can say which sentence is owed. `when` also hands the predicate a body that failed the type check, so it reads
+  // through `?.`: a `null` stage is zod's own 400, never a TypeError.
+  .refine((v) => !(v?.kind === "americano" && typeof v.config?.rounds === "number" && (v.config.rounds < AMERICANO_ROUNDS.min || v.config.rounds > AMERICANO_ROUNDS.max)), {
     error: AMERICANO_ROUNDS_INVALID_EN,
     path: ["config", "rounds"],
     when: () => true,
@@ -380,7 +381,7 @@ export const CreateStages = z.union([CreateStage, z.array(CreateStage).min(1).ma
 /** PUT /divisions/{id}/stages: the same graph, but for an americano's rounds past the cap (T15 fix round 2, B-5). A stage stored past it before
  *  the cap existed may be sent back as it stands, and only the stored stage can say so: `replaceStages` asks, and refuses any other with the
  *  same 422 AMERICANO_ROUNDS_INVALID. Under one is refused here, as at the create. */
-const ReplaceStage = StageBody.refine((v) => !(v.kind === "americano" && typeof v.config?.rounds === "number" && v.config.rounds < AMERICANO_ROUNDS.min), {
+const ReplaceStage = StageBody.refine((v) => !(v?.kind === "americano" && typeof v.config?.rounds === "number" && v.config.rounds < AMERICANO_ROUNDS.min), {
   error: AMERICANO_ROUNDS_INVALID_EN,
   path: ["config", "rounds"],
   when: () => true,
