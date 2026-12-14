@@ -1,4 +1,5 @@
 // Shared state and helpers (pass/fail counters, check, sessions, the HTTP/DB helpers, tag): see the header of that file.
+import { readFileSync } from "node:fs";
 import { BASE, check, renderedAttr } from "../harness.ts";
 import { CHASE } from "../../../apps/web/src/lib/marketing/cricket-chase.ts";
 
@@ -8,6 +9,10 @@ import { CHASE } from "../../../apps/web/src/lib/marketing/cricket-chase.ts";
 const OPENING = CHASE.opening;
 const OPENING_STREAM_SCORE = `${OPENING.runs}-${OPENING.wkts}`;
 const OPENING_SIGNAL_SCORE = `${OPENING.runs}/${OPENING.wkts}`;
+
+/** The marketing dictionary the pricing page speaks (the smoke's `/pricing` negotiates English). The word a staff-granted row's cell says is read
+ *  from it, never typed beside the page. */
+const EN_MARKETING = JSON.parse(readFileSync(new URL("../../../apps/web/src/dictionaries/en/marketing.json", import.meta.url), "utf8")) as Record<string, string>;
 
 export async function marketingSuite(): Promise<void> {
   const home = await fetch(`${BASE}/`, { redirect: "manual" });
@@ -174,8 +179,12 @@ export async function marketingSuite(): Promise<void> {
   // against — "Size M" / "Event Pass M" are gone from every selling surface.
   check("pricing: no 'Size M' / 'Event Pass M' rung suffix", !phtml.includes("Event Pass M"));
   // W3 fix round 2, item 3: the row no plan grants routes to Contact-us
-  // rather than reading as a flat "no".
-  check("pricing: the row no plan grants carries its routing note", phtml.includes("On request"));
+  // rather than reading as a flat "no". Plan-limits PR 5: the cell says the dictionary's "Contact us" and IS a link to the contact page's
+  // "other" topic (the same one the upgrade gate and billing/plans.md send this request to), so the check reads the anchors, not a bare word.
+  const contactUs = EN_MARKETING["pricing.matrix.contactUs"];
+  const routed = [...phtml.matchAll(/<a\b[^>]*\bhref="([^"]*)"[^>]*>([\s\S]*?)<\/a>/g)]
+    .filter((m) => m[1] === "/contact?topic=other" && m[2]!.replace(/<[^>]+>/g, "").trim() === contactUs);
+  check("pricing: the row no plan grants carries its routing note", typeof contactUs === "string" && contactUs.length > 0 && routed.length > 0);
   // W3 fix round 2, item 6: the dedicated Platform fee FAQ entry.
   check(
     "pricing: dedicated Platform fee FAQ entry shipped",

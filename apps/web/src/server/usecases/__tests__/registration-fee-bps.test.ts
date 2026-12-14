@@ -58,6 +58,7 @@ import {
   feeBpsFor,
   feeBpsOrNull,
   handleRegistrationCheckoutCompleted,
+  planFeeBps,
   putRegistrationSettings,
   resumeRegistrationCheckout,
 } from "../registrations";
@@ -261,7 +262,7 @@ describe.skipIf(!HAS_DB)("card fee rates in basis points (Task A2a)", () => {
     expect(freshMint.args.payment_intent_data?.application_fee_amount).toBe(cut(FEE, passBps));
   });
 
-  it("5. a missing, zero, null or out-of-range fee row refuses paid checkout fee_rate_unread and creates no session (I4c)", async () => {
+  it("5. a zero, null or out-of-range fee override refuses paid checkout fee_rate_unread and creates no session; a plan with no fee row refuses its own reader, and an org cannot hold one (I4c)", async () => {
     const communityBps = await planFiniteInt(sql, "community", FEE_KEY);
     const refusals: { name: string; arrange: (orgId: string) => Promise<void> }[] = [
       { name: "an override of 0", arrange: (orgId) => override(orgId, 0) },
@@ -281,19 +282,24 @@ describe.skipIf(!HAS_DB)("card fee rates in basis points (Task A2a)", () => {
       expect(ok.args.payment_intent_data?.application_fee_amount, `${c.name}: the pair`).toBe(cut(FEE, communityBps));
     }
 
-    // The empty case: a plan with no fee row at all. The resolver reads a missing int row as 0, which must refuse, never fall
-    // through to the admin platform default (FP16).
+    // The empty case: a plan with no fee row at all. `planFeeBps` reads the plan's own row, and a missing row is read as 0, which must
+    // refuse, never fall through to the admin platform default (FP16).
     const planKey = `tmp_no_fee_${randomUUID().slice(0, 8)}`;
     await sql`insert into plans (key, name) values (${planKey}, ${"Temp " + planKey})`;
     try {
       const [{ rows }] = await sql<{ rows: number }[]>`
         select count(*)::int as rows from plan_entitlements where plan_key = ${planKey} and feature_key = ${FEE_KEY}`;
       expect(rows, "premise: the temporary plan carries no fee row").toBe(0);
-      const r = await cardRig("community");
-      await setOrgPlan(r.orgId, planKey as AnyPlanKey);
-      await invalidateOrgEntitlements(r.orgId);
-      await expectRefused(r, "a plan with no fee row");
+      await expect(planFeeBps(planKey as AnyPlanKey), "a plan with no fee row").rejects.toMatchObject({ status: 500, code: "fee_rate_unread" });
       checked++;
+      // The pair, and what plan-limits PR 5 changed: an organisation cannot HOLD that plan. A subscription key that is neither
+      // Community nor Pro resolves Community (lib/plan-keys.ts `knownPlanKey`), so the checkout of an org whose subscription names
+      // it is charged Community's own rate, and the missing row is never read for it. Before PR 5 this checkout refused.
+      const held = await cardRig("community");
+      await setOrgPlan(held.orgId, planKey as AnyPlanKey);
+      await invalidateOrgEntitlements(held.orgId);
+      const onUnknown = await mintFor(held, "unknown-plan@test.local");
+      expect(onUnknown.args.payment_intent_data?.application_fee_amount, "an org on a plan the product does not know pays Community's rate").toBe(cut(FEE, communityBps));
     } finally {
       await sql`update subscriptions set plan_key = 'community' where plan_key = ${planKey}`;
       await sql`delete from plans where key = ${planKey}`;
