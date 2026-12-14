@@ -32,6 +32,8 @@ export const VARIANT_LABEL_KEYS: Readonly<Record<string, Readonly<Record<string,
     youth: "variant.football.youth",
     "small-sided": "variant.football.smallSided",
     "mini-soccer": "variant.football.miniSoccer",
+    "6-a-side": "variant.football.sixASide",
+    "5-a-side": "variant.football.fiveASide",
   },
   generic: { win_loss: "variant.generic.winLoss", score: "variant.generic.score" },
   hockey: {

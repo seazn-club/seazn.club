@@ -74,7 +74,7 @@ describe("walkover-credit: the empty case first", () => {
         checked++;
       }
     }
-    expect(checked).toBe(45); // 5+5+4+3+2+4+4+4+6+3+5 cfg entries in walkover-credit-cfgs.ts (tennis short-sets since W2e)
+    expect(checked).toBe(47); // 7+5+4+3+2+4+4+4+6+3+5 cfg entries in walkover-credit-cfgs.ts (tennis short-sets since W2e; football 6-a-side and 5-a-side since engine 12.1.0)
     expect(chess).toBe(4); // chess's 4 cfg entries
   });
 
@@ -108,15 +108,15 @@ describe("walkover-credit: the empty case first", () => {
     expect(refusalOf({ sport: "football", cfg: cfgOf("football", DEFAULT), reason: "walkover", played: { home: [], away: [] } })).toBe("offender-unknown");
   });
 
-  it("the enumeration is never empty: 11 × 5 = 55 base cases first, chess's retirement included (ruling 118), then every other cfg and played scenario — 215 in all", () => {
+  it("the enumeration is never empty: 11 × 5 = 55 base cases first, chess's retirement included (ruling 118), then every other cfg and played scenario — 221 in all", () => {
     const all = enumerateCreditCases();
-    // 55 base + 161 variants, counted by hand from walkover-credit-cfgs.ts (see the report), less the one retirement
+    // 55 base + 167 variants, counted by hand from walkover-credit-cfgs.ts (see the report), less the one retirement
     // ruling 113 refuses — generic's untouched win/loss tally, the one played scenario whose empty sheet is nothing
     // played. (R112 fix round 2, m3: generic's win/loss tally scenario adds its retirement, disqualification and
     // withdrawal — 158 variants, was 155. Ruling 118: chess's empty sheet is its Start, which is play, so its
     // retirement is back — 212, was 211. W2e Task 5: tennis's declared short-sets adds its walkover, withdrawal and double
-    // walkover — 215, was 212.)
-    expect(all.length).toBe(215);
+    // walkover — 215, was 212. Engine 12.1.0: football's 6-a-side and 5-a-side each add the same three — 221, was 215.)
+    expect(all.length).toBe(221);
     const base = all.slice(0, 55);
     expect(base.length).toBe(55);
     // the base holds each sport × each reason exactly once — chess's retirement included (ruling 118)
@@ -177,7 +177,7 @@ describe("walkover-credit: the Appendix A examples (brief Step 1)", () => {
       }
     });
     expect(sports).toBe(11);
-    expect(checked).toBe(45);
+    expect(checked).toBe(47);
   });
   it("X-PS-2: retired and an in-match disqualification credit statsMatch true; X-PS-1 + rulings 115 and 127: a walkover never counts as a match played, nor do a disqualification or a withdrawal with nothing played — after play they do", () => {
     let checked = 0;
@@ -193,7 +193,7 @@ describe("walkover-credit: the Appendix A examples (brief Step 1)", () => {
       expect(walkoverCredit(c).statsMatch, c.label).toBe(want);
       checked++;
     }
-    expect(checked).toBe(215);
+    expect(checked).toBe(221);
     // Both readings of the disqualification are reached: one per played scenario, less the one sheet that holds no
     // play — generic's untouched win/loss tally (ruling 113), which ruling 115 reads as a walkover. Chess's empty sheet
     // is its Start, which is play (ruling 118).
@@ -228,7 +228,7 @@ describe("walkover-credit: the goal sports (FB, HK, IH)", () => {
   it("FB-WO-1: every football cfg the product declares credits 3-0", () => {
     let n = 0;
     for (const { name } of WALKOVER_CREDIT_DATA.football?.cfgs ?? []) { expect(wo("football", name), name).toEqual(single(goals(3, 0), goals(0, 3), false)); n++; }
-    expect(n).toBe(5);
+    expect(n).toBe(7);
   });
 });
 
@@ -398,7 +398,7 @@ describe("walkover-credit: the cross-sport rows (X-RT-1, X-WD-1 / PF-7, X-RS-1)"
         before++;
       }
     }
-    expect(before).toBe(45);
+    expect(before).toBe(47);
     // the witness that the two credits differ: a football withdrawal at 0-5 down keeps 5-0, not 3-0
     expect(ret("football", DEFAULT, [5], [0], "away", "withdrew").winner).toEqual(goals(5, 0));
     expect(walkoverCredit({ sport: "football", cfg: cfgOf("football", DEFAULT), reason: "withdrew" }).winner).toEqual(goals(3, 0));
@@ -450,7 +450,7 @@ describe("walkover-credit transitions (TEST-STRATEGY rule 1: a second call, the 
       expect(JSON.stringify(c), c.label).toBe(before);
       checked++;
     }
-    expect(checked).toBe(215);
+    expect(checked).toBe(221);
   });
 
   it("the side at fault decides who is credited: home at fault mirrors away at fault (every played scenario, scoresheet mirrored)", () => {
@@ -469,7 +469,7 @@ describe("walkover-credit transitions (TEST-STRATEGY rule 1: a second call, the 
     expect(enumerateCreditCases()).toEqual(enumerateCreditCases());
     let answered = 0;
     for (const c of enumerateCreditCases()) { expect(refusalOf(c), c.label).toBe("answered"); answered++; }
-    expect(answered).toBe(215);
+    expect(answered).toBe(221);
   });
 });
 
@@ -612,7 +612,7 @@ describe("walkover-credit's vocabulary is the product's (the registry, each spor
       }
     });
     expect(sports).toBe(11);
-    expect(checked).toBe(43); // 45 entries less 2 named extras (hockey frozen at 3, volleyball best of 3); badminton's 3x15 and tennis's short-sets are declared since W2e
+    expect(checked).toBe(45); // 47 entries less 2 named extras (hockey frozen at 3, volleyball best of 3); badminton's 3x15 and tennis's short-sets are declared since W2e
   });
 
   it("each cfg key the data writes exists in the sport's configSchema (and the schema accepts the value written)", () => {
@@ -635,7 +635,7 @@ describe("walkover-credit's vocabulary is the product's (the registry, each spor
       }
     });
     expect(sports).toBe(11);
-    expect(entries).toBe(45);
+    expect(entries).toBe(47);
     expect(keys).toBeGreaterThan(entries); // chess entries write no key; the rest write at least one
   });
 
@@ -657,7 +657,7 @@ describe("walkover-credit's vocabulary is the product's (the registry, each spor
       }
     });
     expect(sports).toBe(11);
-    expect(names).toBe(43); // zero compared would be a vacuous green
+    expect(names).toBe(45); // zero compared would be a vacuous green
     expect(keys).toBeGreaterThan(names - 2); // every declared entry but chess's two writes a key
     // A listed difference that is no longer a difference fails too: the list is cleared, never left stale.
     expect([...diffs].sort(), `the data and the engine's declaration differ at: ${diffs.join("; ")}`).toEqual(Object.keys(EXPECTED_DIFFERENCES).sort());
@@ -675,7 +675,7 @@ describe("walkover-credit's vocabulary is the product's (the registry, each spor
         else { expect(fromEngine, `${key} ${name}`).toEqual(fromData); same++; }
       }
     });
-    expect(same + differ).toBe(43);
+    expect(same + differ).toBe(45);
     expect(differ).toBe(Object.keys(EXPECTED_DIFFERENCES).length);
   });
 

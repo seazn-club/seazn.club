@@ -19,6 +19,8 @@ You pick a format when you create the division. A new football division starts o
 | **11-a-side** | 2 halves of 45 minutes | No |
 | **Youth** | 2 halves of 30 minutes | Yes |
 | **Small-sided** | 2 halves of 20 minutes, 7 a side | Yes |
+| **6-a-side** | 2 halves of 20 minutes, 6 a side | Yes |
+| **5-a-side** | 2 halves of 20 minutes, 5 a side | Yes |
 | **Mini-soccer** | 4 quarters of 10 minutes, 7 a side | Yes |
 
 ## Goals

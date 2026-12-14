@@ -96,6 +96,8 @@ const RULEBOOK_SIDE_SIZE: Readonly<Record<string, SideRow>> = {
   "football/11-a-side": { size: 11, source: "IFAB Laws of the Game 2026/27, Law 3.1 (Number of players): \"A match is played by two teams, each with a maximum of eleven players; one must be the goalkeeper\" (read) — https://www.theifab.com/laws/latest/the-players/" },
   "football/mini-soccer": { excluded: "house variant: no committed W2 rulebook row gives its side size — the football settings row lists team size as a setting with no figure", rulebook: { file: GOALS, quote: "| Half length, halves/quarters, team size | default |" } },
   "football/small-sided": { excluded: "house variant: no committed W2 rulebook row gives its side size — the football settings row lists team size as a setting with no figure", rulebook: { file: GOALS, quote: "| Half length, halves/quarters, team size | default |" } },
+  "football/6-a-side": { excluded: "house variant: no committed W2 rulebook row gives its side size — the football settings row lists team size as a setting with no figure", rulebook: { file: GOALS, quote: "| Half length, halves/quarters, team size | default |" } },
+  "football/5-a-side": { excluded: "house variant: no committed W2 rulebook row gives its side size — the football settings row lists team size as a setting with no figure", rulebook: { file: GOALS, quote: "| Half length, halves/quarters, team size | default |" } },
   "football/youth": { excluded: "house variant: the committed W2 rulebook names football youth only for its shoot-out attempts, never its side size", rulebook: { file: GOALS, quote: "| Shoot-out attempts (5; youth 3) | default | ✔ | ✘ | ✘ |" } },
   "cricket/hundred": { size: 11, source: "ECB The Hundred Playing Conditions 2026, clause 1.1.1 (replacing Law 1.1): \"A match is played between two sides, each of eleven players, one of whom shall be captain\" (read) — https://resources.ecb.co.uk/ecb/document/2026/03/24/f8005182-b39c-4c25-83bd-1ffff0415b7a/The-Hundred-2026.pdf" },
   "cricket/odi": { size: 11, source: "ICC Men's One-Day International Playing Conditions (effective July 2025), clause 1.1 (Number of players): \"A match is played between two sides, each of eleven players\" (read) — https://images.icc-cricket.com/image/upload/prd/d25dbgishkx0kijb4jeu.pdf" },
@@ -269,7 +271,7 @@ describe("rosters — players per side against the catalog (a W2 finding, plan r
     expect(compared, "team presets compared with a rulebook side size").toBeGreaterThan(0);
     // No stale row: every row names a team preset the sweep visited.
     expect(Object.keys(RULEBOOK_SIDE_SIZE).filter((k) => !visited.includes(k))).toEqual([]);
-    expect(visited.length, "team presets").toBe(15);
+    expect(visited.length, "team presets").toBe(17);
     // The finding cannot vanish (an empty list is a failure) or silently grow.
     expect(found.length, "side-size mismatches found").toBeGreaterThan(0);
     expect(found.map((m) => m.id)).toContain("volleyball/beach");
@@ -281,7 +283,7 @@ describe("rosters — players per side against the catalog (a W2 finding, plan r
     // lineup warning on one of these is the known finding, never a red) is
     // exactly the one the rulebook finds (W1-driving Task 4, T3-R1).
     expect([...SIDE_SIZE_FOUND]).toEqual(found.map((m) => m.id));
-    expect(excluded).toEqual(["football/mini-soccer", "football/small-sided", "football/youth", "icehockey/recreational"]);
+    expect(excluded).toEqual(["football/5-a-side", "football/6-a-side", "football/mini-soccer", "football/small-sided", "football/youth", "icehockey/recreational"]);
   });
 
   it("hockey/youth is engine-witnessed: its own strength.base (players on the pitch) agrees with its rulebook row and not with its catalog", () => {

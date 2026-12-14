@@ -46,6 +46,8 @@ const ROWS: readonly Row[] = [
   { sport: "football", variant: "11-a-side", labelKey: "variant.football.elevenASide", nums: (c) => [c.halves, c.halfMinutes], words: (c) => [c.rollingSubs === true ? "Yes" : "No"] },
   { sport: "football", variant: "youth", labelKey: "variant.football.youth", nums: (c) => [c.halves, c.halfMinutes], words: (c) => [c.rollingSubs === true ? "Yes" : "No"] },
   { sport: "football", variant: "small-sided", labelKey: "variant.football.smallSided", nums: (c) => [c.halves, c.halfMinutes, c.teamSize], words: (c) => [c.rollingSubs === true ? "Yes" : "No"] },
+  { sport: "football", variant: "6-a-side", labelKey: "variant.football.sixASide", nums: (c) => [c.halves, c.halfMinutes, c.teamSize], words: (c) => [c.rollingSubs === true ? "Yes" : "No"] },
+  { sport: "football", variant: "5-a-side", labelKey: "variant.football.fiveASide", nums: (c) => [c.halves, c.halfMinutes, c.teamSize], words: (c) => [c.rollingSubs === true ? "Yes" : "No"] },
   { sport: "football", variant: "mini-soccer", labelKey: "variant.football.miniSoccer", nums: (c) => [c.halves, c.halfMinutes, c.teamSize], words: (c) => [c.rollingSubs === true ? "Yes" : "No"] },
   { sport: "cricket", variant: "t20", labelKey: "variant.cricket.t20", nums: (c) => [c.ballsPerInnings / c.ballsPerOver, c.ballsPerOver, c.maxOversPerBowler] },
   { sport: "cricket", variant: "odi", labelKey: "variant.cricket.odi", nums: (c) => [c.ballsPerInnings / c.ballsPerOver, c.ballsPerOver, c.maxOversPerBowler] },
@@ -106,7 +108,7 @@ describe("help: per-sport format tables are the engine's declarations", () => {
     }
     expect(checked, "anti-vacuity: rows checked").toBe(ROWS.length);
     expect(checked).toBeGreaterThan(20);
-    expect(words, "anti-vacuity: word cells checked (football x4, volleyball x2, cricket Test x2)").toBeGreaterThanOrEqual(8);
+    expect(words, "anti-vacuity: word cells checked (football x6, volleyball x2, cricket Test x2)").toBeGreaterThanOrEqual(8);
   });
 
   it("a page has no format row that matches no variant, and the tennis no-ad note names exactly the engine's no-ad formats", () => {
@@ -197,7 +199,7 @@ describe("help: per-sport format tables are the engine's declarations", () => {
       expect(bold(extraSentence), `${v}: extra-time markers`).toEqual(withExtra.filter((m) => !markers.includes(m)).map(label));
       football++;
     }
-    expect(football, "anti-vacuity: football variants checked").toBe(4);
+    expect(football, "anti-vacuity: football variants checked").toBe(6);
   });
 
   it("each page names the variant a new division starts on, and it is the one the builder preselects", () => {

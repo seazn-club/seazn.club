@@ -52,6 +52,8 @@ export const WALKOVER_CREDIT_DATA: Readonly<Record<string, SportCreditData>> = {
       { name: "youth", cfg: { awardScore: { goals: 3 } }, source: "FB-WO-1: Appendix A names one football walkover, 3-0" },
       { name: "small-sided", cfg: { awardScore: { goals: 3 } }, source: "FB-WO-1: Appendix A names one football walkover, 3-0" },
       { name: "mini-soccer", cfg: { awardScore: { goals: 3 } }, source: "FB-WO-1: Appendix A names one football walkover, 3-0" },
+      { name: "6-a-side", cfg: { awardScore: { goals: 3 } }, source: "FB-WO-1: Appendix A names one football walkover, 3-0" },
+      { name: "5-a-side", cfg: { awardScore: { goals: 3 } }, source: "FB-WO-1: Appendix A names one football walkover, 3-0" },
     ],
     played: [
       { name: "the side at fault is losing 0-5 (FB-RT-1: the result on the pitch is upheld)", cfg: SCHEMA_DEFAULT, home: [5], away: [0] },

@@ -1,10 +1,20 @@
 {
-  "engine": "9.0.0",
-  "generatedAt": "2026-11-14T14:14:48.613Z",
+  "engine": "12.1.0",
+  "generatedAt": "2026-12-14T19:18:29.314Z",
   "offered": [
     {
       "sport_key": "football",
       "variant_key": "11-a-side",
+      "knockoutAllowed": true
+    },
+    {
+      "sport_key": "football",
+      "variant_key": "5-a-side",
+      "knockoutAllowed": true
+    },
+    {
+      "sport_key": "football",
+      "variant_key": "6-a-side",
       "knockoutAllowed": true
     },
     {
