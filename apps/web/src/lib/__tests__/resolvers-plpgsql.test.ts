@@ -48,8 +48,11 @@ const V452 = deltaBySuffix("online_chess_realtime_policy");
 // this delta's plpgsql form. The applied catalog is that delta's from then on; the static claims above stay about this delta.
 const V540 = deltaBySuffix("w5_qualification_frozen_cut");
 // The pass clock (design 2026-12-06 §4): a LATER definer of org_has_feature/3 - the pass arm asks the pass's own window, the body otherwise
-// this delta's. The applied catalog is that delta's from then on.
+// this delta's. The applied catalog was that delta's until the Enterprise retirement below.
 const PASS_CLOCK = deltaBySuffix("event_pass_clock_and_credits");
+// The Enterprise retirement (plan limits PR 5, E2): the LATEST definer of org_has_feature/3 - the plan arm reads a plan key that is not Community
+// or Pro as Community (lib/plan-keys.ts), the body otherwise the pass clock's. The applied catalog is that delta's from then on.
+const PLAN_KEY_ARM = deltaBySuffix("enterprise_retired");
 
 const HEADERS = {
   ohf3: /create (?:or replace )?function (?:\$\{flyway:defaultSchema\}\.)?org_has_feature\(\s*p_org_id uuid,\s*p_feature_key text,\s*p_competition_id uuid\s*\)/i,
@@ -142,6 +145,16 @@ describe("the delta's bodies are the previous definers' queries, verbatim", () =
     );
     expect(after).toBe(expected);
   });
+
+  it("the Enterprise retirement's re-issue of org_has_feature/3 changes the plan arm's last line and nothing else", () => {
+    const before = norm(bodyAfter(PASS_CLOCK.text, HEADERS.ohf3));
+    const after = norm(bodyAfter(PLAN_KEY_ARM.text, HEADERS.ohf3));
+    const part = "else coalesce(s.plan_key, 'community')";
+    expect(before.split(part).length - 1, part).toBe(1);
+    expect(after).toBe(
+      before.replace(part, () => "else case when s.plan_key in ('community', 'pro') then s.plan_key else 'community' end"),
+    );
+  });
 });
 
 type ProcRow = {
@@ -172,7 +185,7 @@ const EXPECTED: { sig: string; args: string[]; modes: string[] | null; ret: stri
     retset: false,
     rows: 0,
     header: HEADERS.ohf3,
-    source: PASS_CLOCK,
+    source: PLAN_KEY_ARM,
   },
   {
     sig: "stage_qualification_meta(uuid)",

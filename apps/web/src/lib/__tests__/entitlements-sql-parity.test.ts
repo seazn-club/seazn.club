@@ -14,6 +14,7 @@ import { randomUUID } from "node:crypto";
 import type Stripe from "stripe";
 import { sql } from "@/lib/db";
 import { planFiniteInt } from "./_plan-catalogue";
+import { PLAN_KEYS } from "@/lib/types";
 import { syncSubscription } from "@/lib/billing";
 import {
   getLimit,
@@ -203,6 +204,42 @@ describe.skipIf(!HAS_DB)("org_has_feature parity with lib/entitlements", () => {
     await invalidateOrgEntitlements(orgId);
     expect(await hasFeature(orgId, "realtime")).toBe(true);
     expect(await sqlHasFeature(orgId, "realtime")).toBe(true);
+  });
+
+  // PR 5 (E1a for TypeScript, V588 for SQL): `subscriptions.plan_key` is a foreign key to `plans`, whose rows include the pass rungs, and a key that
+  // is neither Community nor Pro is Community in BOTH resolvers (lib/plan-keys.ts `knownPlanKey`). Before V588 the SQL one read the raw key, so a
+  // subscription on `event_pass` answered the pass's whole matrix on every public surface while the app answered Community. The probe keys are
+  // the ones where the unknown plan's OWN row grants and Community's does not, so a resolver that reads the raw key is told apart from one that
+  // does not; `enterprise` is left out on purpose: PR 5 retires it, and a row seeded here would be one the migration refuses over on a long-lived
+  // test database that has not run V588 yet.
+  it("resolves a plan key that is neither Community nor Pro as Community, in both resolvers, on every key where it would differ", async () => {
+    const known = new Set<string>(PLAN_KEYS);
+    const unknown = (await sql<{ key: string }[]>`select key from plans where key <> 'enterprise' order by key`)
+      .map((r) => r.key)
+      .filter((k) => !known.has(k));
+    expect(unknown, "the premise: the pass rungs are plans rows that are not Community or Pro").toContain("event_pass");
+    let checked = 0;
+    for (const plan of unknown) {
+      const probes = (
+        await sql<{ feature_key: string }[]>`
+          select u.feature_key from plan_entitlements u
+            join plan_entitlements c on c.plan_key = 'community' and c.feature_key = u.feature_key
+           where u.plan_key = ${plan} and u.bool_value and c.bool_value is false
+           order by u.feature_key`
+      ).map((r) => r.feature_key);
+      expect(probes.length, `${plan}: it grants something Community does not`).toBeGreaterThan(0);
+      await sql`
+        update subscriptions set plan_key = ${plan}, status = 'active'
+        where id = (select subscription_id from organizations o where o.id = ${orgId})`;
+      await invalidateOrgEntitlements(orgId);
+      for (const key of probes) {
+        expect(await hasFeature(orgId, key), `server: ${plan} / ${key}`).toBe(false);
+        expect(await sqlHasFeature(orgId, key), `database: ${plan} / ${key}`).toBe(false);
+        checked++;
+      }
+    }
+    expect(checked).toBeGreaterThan(0);
+    console.log(`sql parity: unknown plan keys (${unknown.join(", ")}) checked=${checked}`);
   });
 
   it("honours an Event Pass for the competition in scope, and only that one", async () => {

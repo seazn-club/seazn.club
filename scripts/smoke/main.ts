@@ -710,9 +710,9 @@ export async function main() {
   //     (slot, position, order, role(s), shirt number), and the events door answers the Date header the pad's clock samples.
   await suite("deviceLinkFootball", () => deviceLinkFootballSuite());
 
-  // --- the above-Pro rung (Task 11): community's save-point window and its
-  // ungated officials, api.write re-armed above Pro, and the rung above Pro
-  // lifting the window and minting the key — own fresh org, restores its own
+  // --- api.write is a staff grant (Task 11, PR 5): community's save-point window and its
+  // ungated officials, api.write refused on Pro, and a staff override on a Pro org
+  // minting the key — own fresh org, restores its own
   // plan before returning (shared-DB poison trap).
   await suite("aboveProRung", () => aboveProRungSuite());
 
@@ -903,8 +903,8 @@ export async function main() {
   await suite("p72", () => p72Suite());
 
   // --- payments-hardening (Task 16): the 4-plan user matrix — one fresh owner
-  // per plan (community/pro/enterprise/event_pass) asserting the entitlements that
-  // distinguish its tier at the resolution + HTTP-status level. Own fresh orgs;
+  // per plan (community/pro/event_pass) and one Pro org carrying a staff override, asserting the entitlements that
+  // distinguish each at the resolution + HTTP-status level. Own fresh orgs;
   // keyless-safe. The HTTP-level plan-truth net for the two e2e tasks that follow.
   await smokePlanMatrix();
 
@@ -1202,7 +1202,7 @@ async function smokePlanMatrix(): Promise<void> {
     owner: Session,
     orgId: string,
     hostCompId: string,
-    key: string, // email suffix + label: community | pro | enterprise | pass
+    key: string, // email suffix + label: community | pro | staff | pass
     expectBranded: boolean,
   ): Promise<void> => {
     // --- Full data feed: one division, all three entrant shapes. Entrant #1
@@ -1538,58 +1538,44 @@ async function smokePlanMatrix(): Promise<void> {
     proCapped.status === 402 && featureKey(proCapped).feature_key === "ai.credits",
   );
 
-  // === PERSONA 3 — enterprise (the tier above Pro) ======================
-  // WAS pro_plus. V393 (entitlements v18) deleted that plan from `plans`, and
-  // `subscriptions.plan_key` carries a live FK, so this flip was throwing and
-  // taking the rest of the run with it. The persona's JOB is unchanged — it is
-  // the above-Pro rung of the matrix — so it follows the rung to `enterprise`
-  // rather than being deleted; the numbers below move to that column.
-  const ent = newSession();
-  const entOrg = (await signIn(ent, `delivered+smoke-enterprise-${tag}@resend.dev`)).org_id;
-  await setPlan(entOrg, "enterprise", ent);
-  const entEnt = await readEnt(ent, entOrg);
-  check("matrix/enterprise: org resolves the enterprise plan", entEnt.plan_key === "enterprise");
-  // Deliberate literals, for the reason PERSONA 1 spells out: this script reads
-  // the number back out of the live API, so deriving it from `plan_entitlements`
-  // would make the check a tautology. The independent oracle is design doc §2,
-  // pinned cell-for-cell by `entitlements-v18-matrix.test.ts`.
-  check(
-    "matrix/enterprise: ai.credits.monthly resolves 500 (V393)",
-    entEnt.entitlements["ai.credits.monthly"]?.limit === 500,
-  );
-  check(
-    "matrix/enterprise: registration.fee_bps resolves 100 (the floor rate, 1%)",
-    entEnt.entitlements["registration.fee_bps"]?.limit === 100,
-  );
+  // === PERSONA 3 — a Pro org with a staff override (PR 5 retired the rung above Pro) ====
+  // WAS enterprise. No plan holds api.write or dashboard.branding any more; staff switch them on for one organisation with an
+  // `org_entitlement_overrides` row (the row /admin/entitlements writes). The persona keeps its JOB, the organisation that has something Pro
+  // alone does not, as exactly that: a Pro org and ONE override, for the one key the checks below need (api.write). officials.auto and
+  // exports.branded are Pro's own, so they take no override.
+  const staff = newSession();
+  const staffOrg = (await signIn(staff, `delivered+smoke-staff-${tag}@resend.dev`)).org_id;
+  await setPlan(staffOrg, "pro", staff);
+  const staffBefore = await readEnt(staff, staffOrg);
+  check("matrix/staff: a Pro org without the override has api.write off", staffBefore.entitlements["api.write"]?.enabled === false);
+  await insertEntitlementOverride(staff, staffOrg, "api.write", true);
+  const staffEnt = await readEnt(staff, staffOrg);
+  check("matrix/staff: the org still resolves the pro plan, with the override on", staffEnt.plan_key === "pro");
+  check("matrix/staff: the api.write override resolves on", staffEnt.entitlements["api.write"]?.enabled === true);
 
-  // api.write grants: a write-capable (manage) key mints above Pro — the same
-  // key 402s on a plain Pro org (aboveProRungSuite covers the negative). This is
-  // still a REAL differentiator after v18: api.write is true on enterprise and
-  // false on pro.
-  const entKey = await v1(ent, `/api/v1/orgs/${entOrg}/api-keys`, "POST", {
-    name: `matrix ent ${tag}`,
+  // api.write grants: a write-capable (manage) key mints once staff switch it on — the same key 402s on the same org before
+  // (aboveProRungSuite covers the negative).
+  const staffKey = await v1(staff, `/api/v1/orgs/${staffOrg}/api-keys`, "POST", {
+    name: `matrix staff ${tag}`,
     scopes: ["manage"],
   });
-  check("matrix/enterprise: api.write grants a manage-scope key (201)", entKey.status === 201);
+  check("matrix/staff: the api.write override grants a manage-scope key (201)", staffKey.status === 201);
 
-  // officials.auto: kept, but it is no longer a TIER assertion. V290 put the
-  // grant above Pro and this check was written against that; V393 brought it
-  // back down to Pro (jul3Suite asserts the Pro side directly). What survives
-  // here is the propose path working end to end on the top tier — coverage of
-  // the feature, not of the rung it used to sit on.
+  // officials.auto: Pro's own since V393 (jul3Suite asserts the Pro side directly), so no override is needed. What this keeps is the propose
+  // path working end to end on this org.
   const entComp = v1data<{ id: string }>(
-    await v1(ent, "/api/v1/competitions", "POST", { ends_on: "2030-12-31",
-      name: `Matrix Enterprise ${tag}`,
+    await v1(staff, "/api/v1/competitions", "POST", { ends_on: "2030-12-31",
+      name: `Matrix Staff ${tag}`,
     }),
   );
   const entDiv = v1data<{ id: string }>(
-    await v1(ent, `/api/v1/competitions/${entComp.id}/divisions`, "POST", {
+    await v1(staff, `/api/v1/competitions/${entComp.id}/divisions`, "POST", {
       name: "Open",
       ...genericDiv,
     }),
   );
   await v1(
-    ent,
+    staff,
     `/api/v1/divisions/${entDiv.id}/entrants`,
     "POST",
     ["A", "B", "C", "D"].map((n, i) => ({
@@ -1599,25 +1585,25 @@ async function smokePlanMatrix(): Promise<void> {
     })),
   );
   const entStage = v1data<{ id: string }>(
-    await v1(ent, `/api/v1/divisions/${entDiv.id}/stages`, "POST", {
+    await v1(staff, `/api/v1/divisions/${entDiv.id}/stages`, "POST", {
       seq: 1,
       kind: "league",
       name: "League",
     }),
   );
   const entFixtures = v1data<{ fixtures: { id: string }[] }>(
-    await v1(ent, `/api/v1/stages/${entStage.id}/generate`, "POST"),
+    await v1(staff, `/api/v1/stages/${entStage.id}/generate`, "POST"),
   ).fixtures;
-  await v1(ent, `/api/v1/divisions/${entDiv.id}/start`, "POST");
-  await v1(ent, "/api/v1/officials", "POST", {
+  await v1(staff, `/api/v1/divisions/${entDiv.id}/start`, "POST");
+  await v1(staff, "/api/v1/officials", "POST", {
     display_name: `Matrix Ref ${tag}`,
     role_keys: ["referee"],
   });
-  const entAuto = await v1(ent, `/api/v1/divisions/${entDiv.id}/officials/auto`, "POST", {
+  const entAuto = await v1(staff, `/api/v1/divisions/${entDiv.id}/officials/auto`, "POST", {
     policy: { roles: ["referee"] },
   });
   check(
-    "matrix/enterprise: officials.auto is allowed (200, assignments proposed)",
+    "matrix/staff: officials.auto is allowed (200, assignments proposed)",
     entAuto.status === 200 &&
       Array.isArray(v1data<{ assignments: unknown[] }>(entAuto).assignments),
   );
@@ -1629,11 +1615,11 @@ async function smokePlanMatrix(): Promise<void> {
   // `call` returns json.data and THROWS on ok:false — it has no .status, so
   // assert the value actually landed. The two checks below are meaningless if
   // this org is still on UTC, so this must fail loudly rather than silently.
-  const tzOrg = (await call(ent, `/api/orgs/${entOrg}`, "PATCH", {
+  const tzOrg = (await call(staff, `/api/orgs/${staffOrg}`, "PATCH", {
     timezone: "America/Los_Angeles",
   })) as { timezone: string };
   check(
-    "matrix/enterprise #448: org timezone set to America/Los_Angeles",
+    "matrix/staff #448: org timezone set to America/Los_Angeles",
     tzOrg.timezone === "America/Los_Angeles",
   );
 
@@ -1646,23 +1632,23 @@ async function smokePlanMatrix(): Promise<void> {
     "2026-07-12T03:00:00.000Z",
   ];
   const capVenue = v1data<{ id: string }>(
-    await v1(ent, `/api/v1/orgs/${entOrg}/venues`, "POST", { name: `Cap Venue ${tag}` }),
+    await v1(staff, `/api/v1/orgs/${staffOrg}/venues`, "POST", { name: `Cap Venue ${tag}` }),
   );
   const capCourt = v1data<{ id: string }>(
-    await v1(ent, `/api/v1/orgs/${entOrg}/venues/${capVenue.id}/courts`, "POST", {
+    await v1(staff, `/api/v1/orgs/${staffOrg}/venues/${capVenue.id}/courts`, "POST", {
       name: "Court 1",
     }),
   );
   const capIds = entFixtures.slice(0, 4).map((f) => f.id);
   for (const [i, id] of capIds.entries()) {
-    await v1(ent, `/api/v1/fixtures/${id}`, "PATCH", {
+    await v1(staff, `/api/v1/fixtures/${id}`, "PATCH", {
       scheduled_at: localSaturday[i],
       court_id: capCourt.id,
     });
   }
   // Park every other fixture far away so it cannot compete for the capped ref.
   for (const [i, f] of entFixtures.slice(4).entries()) {
-    await v1(ent, `/api/v1/fixtures/${f.id}`, "PATCH", {
+    await v1(staff, `/api/v1/fixtures/${f.id}`, "PATCH", {
       scheduled_at: `2026-09-${String(i + 1).padStart(2, "0")}T18:00:00.000Z`,
       court_id: capCourt.id,
     });
@@ -1671,13 +1657,13 @@ async function smokePlanMatrix(): Promise<void> {
   // The cap only binds if NO other official can absorb the overflow, so give
   // this one a role nobody else on the roster holds ("Matrix Ref" is referee).
   const cappedRef = v1data<{ id: string }>(
-    await v1(ent, "/api/v1/officials", "POST", {
+    await v1(staff, "/api/v1/officials", "POST", {
       display_name: `Capped Judge ${tag}`,
       role_keys: ["judge"],
       max_per_day: 2,
     }),
   );
-  const capAuto = await v1(ent, `/api/v1/divisions/${entDiv.id}/officials/auto`, "POST", {
+  const capAuto = await v1(staff, `/api/v1/divisions/${entDiv.id}/officials/auto`, "POST", {
     policy: { roles: ["judge"] },
     rng_seed: "tz448",
   });
@@ -1690,11 +1676,11 @@ async function smokePlanMatrix(): Promise<void> {
     (a) => capSet.has(a.fixtureId) && a.officialId === cappedRef.id,
   );
   check(
-    "matrix/enterprise #448: maxPerDay caps on the ORG day across a UTC midnight",
+    "matrix/staff #448: maxPerDay caps on the ORG day across a UTC midnight",
     capAuto.status === 200 && cappedOnSaturday.length === 2,
   );
   check(
-    "matrix/enterprise #448: the two over-cap local-Saturday slots report role_unfilled",
+    "matrix/staff #448: the two over-cap local-Saturday slots report role_unfilled",
     capBody.conflicts.filter(
       (c) => c.kind === "role_unfilled" && capSet.has(c.fixtureId ?? ""),
     ).length === 2,
@@ -1783,7 +1769,7 @@ async function smokePlanMatrix(): Promise<void> {
   // competition-scoped and must never leak to the org — see the note above).
   await seedFeedAndAssert(comm, commOrg, cComp.id, "community", false);
   await seedFeedAndAssert(pro, proOrg, proComp.id, "pro", true);
-  await seedFeedAndAssert(ent, entOrg, entComp.id, "enterprise", true);
+  await seedFeedAndAssert(staff, staffOrg, entComp.id, "staff", true);
   await seedFeedAndAssert(passer, passOrg, passedComp.id, "pass", false);
 }
 
