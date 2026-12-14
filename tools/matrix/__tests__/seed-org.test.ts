@@ -720,6 +720,12 @@ describe("mirror pin: the deny is what the product's resolver reads as a live fa
   // whose every action adds a nullable column. Anything else — a trigger, an
   // index, a policy, a constraint, a rename, a drop, a NOT NULL column — reds,
   // naming the file. The deny's own columns are read from seed-org's SQL.
+  // One more thing is understood: the table's NAME inside the message literal of
+  // a `raise <level> '...'` statement (V588's guard tells a human which table to
+  // write a row to). That is prose the migration prints, not SQL it runs. It is
+  // matched by the raise statement's own shape and nothing wider, so a name in
+  // any other string — `execute 'alter table org_entitlement_overrides ...'` —
+  // still reds.
   it("the deny upsert holds against the table as EVERY migration that touches it defines it", () => {
     const TABLE = "org_entitlement_overrides";
     const locations = [...readFileSync(resolve(REPO, "db/flyway.toml"), "utf8").matchAll(/"filesystem:([^"]+)"/g)].map((m) => m[1] ?? "");
@@ -743,12 +749,16 @@ describe("mirror pin: the deny is what the product's resolver reads as a live fa
     const creates: { file: string; cols: Map<string, { notNull: boolean; hasDefault: boolean }>; pk: string[] }[] = [];
     const added = new Map<string, string>();
     let dml = 0;
+    let messages = 0;
     let mentions = 0;
     for (const file of files) {
       const sql = readFileSync(resolve(REPO, file), "utf8").replace(/\/\*[\s\S]*?\*\//g, " ").replace(/--[^\n]*/g, " ").replace(/\s+/g, " ").toLowerCase();
+      // The message literals of `raise <level> '...'` ('' is an escaped quote inside one): [open quote, end of literal).
+      const raised = [...sql.matchAll(/\braise (?:exception|notice|warning|info|log|debug) '(?:[^']|'')*'/g)].map((r) => [r.index + r[0].indexOf("'"), r.index + r[0].length] as const);
       for (const m of sql.matchAll(new RegExp(`\\b${TABLE}\\b`, "g"))) {
         mentions++;
         const at = m.index;
+        if (raised.some(([open, close]) => at > open && at < close)) { messages++; continue; }
         const before = sql.slice(Math.max(0, at - 40), at);
         const end = sql.indexOf(";", at);
         const rest = sql.slice(at + TABLE.length, end < 0 ? undefined : end).trim();
@@ -783,6 +793,7 @@ describe("mirror pin: the deny is what the product's resolver reads as a live fa
     // Anti-vacuity: the sweep saw the table, and each kind it judges at least once.
     expect(mentions).toBeGreaterThan(0);
     expect(dml).toBeGreaterThan(0);
+    expect(messages, "a raise message that names the table was seen and set aside").toBeGreaterThan(0);
     expect(creates.length).toBeGreaterThan(0);
     expect(added.size).toBeGreaterThan(0);
     expect(unknown, "a migration changes org_entitlement_overrides in a way this pin does not understand").toEqual([]);
