@@ -24,7 +24,7 @@ import {
 } from "@/lib/classify-act-error";
 export { classifyActError, generatePreconditionMessage };
 export type { MatchNameLookup, StageNameLookup };
-import { Fragment, useEffect, useMemo, useRef, useState } from "react";
+import { Fragment, useEffect, useMemo, useRef, useState, useTransition } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { routes } from "@/lib/routes";
@@ -797,7 +797,17 @@ export function StagesPanel({ divisionId, competitionId, orgSlug, compSlug, divS
   // red line is.
   const [pairingRefusal, setPairingRefusal] = useState<{ stageId: string; notice: NoPairingNotice; plan: SwissFinishPlan | null } | null>(null);
   const [paywallFeature, setPaywallFeature] = useState<string | null>(null);
-  const [busy, setBusy] = useState<string | null>(null); // stage id in flight
+  // #207/#294: a stage action stays busy until the screen has the new rows. `inFlight` is the request; `router.refresh()`
+  // answers at once, so it runs in a transition (`refreshBusy`) and `refreshing` holds the stage until the new page renders.
+  // A refused action refreshes outside the transition, so it releases as soon as it answers.
+  const [inFlight, setInFlight] = useState<string | null>(null); // stage id whose request is out
+  const [refreshFor, setRefreshFor] = useState<string | null>(null);
+  const [refreshing, startRefresh] = useTransition();
+  const busy = inFlight ?? (refreshing ? refreshFor : null);
+  const refreshBusy = (stageId: string) => {
+    setRefreshFor(stageId);
+    startRefresh(() => router.refresh());
+  };
   const [notice, setNotice] = useState<string | null>(null);
   // "Générer les matchs" precondition-not-met (design/fix-ui/03 §"misleading
   // success message"): distinct from `notice` (success, green) and `error`
@@ -1049,10 +1059,10 @@ export function StagesPanel({ divisionId, competitionId, orgSlug, compSlug, divS
     setWarning(null);
     setNextRound(null);
     setPairingRefusal(null);
-    setBusy(stageId);
+    setInFlight(stageId);
     try {
       setNotice(await write());
-      router.refresh();
+      refreshBusy(stageId);
       return null;
     } catch (err) {
       const refusal = refusalOf(err);
@@ -1065,7 +1075,7 @@ export function StagesPanel({ divisionId, competitionId, orgSlug, compSlug, divS
       if (err instanceof ApiV1Error) router.refresh();
       return refusal;
     } finally {
-      setBusy(null);
+      setInFlight(null);
       closeRailSheet(stageId);
     }
   }
@@ -1137,7 +1147,7 @@ export function StagesPanel({ divisionId, competitionId, orgSlug, compSlug, divS
     setPairingRefusal(null);
     setGameExists(false);
     setSharedOffer(null);
-    setBusy(stageId);
+    setInFlight(stageId);
     try {
       if (action === "delete") {
         await apiV1(`/api/v1/stages/${stageId}`, { method: "DELETE" });
@@ -1209,7 +1219,7 @@ export function StagesPanel({ divisionId, competitionId, orgSlug, compSlug, divS
                 : msg("schedule.notice.completed"),
         );
       }
-      router.refresh();
+      refreshBusy(stageId);
       return true;
     } catch (err) {
       // Unreadable details (a stale server) read null: the generic Swiss branch below says the generic sentence.
@@ -1270,7 +1280,7 @@ export function StagesPanel({ divisionId, competitionId, orgSlug, compSlug, divS
       }
       return false;
     } finally {
-      setBusy(null);
+      setInFlight(null);
       closeRailSheet(stageId);
     }
   }
@@ -1306,18 +1316,18 @@ export function StagesPanel({ divisionId, competitionId, orgSlug, compSlug, divS
     // swissStageWrite clear it.
     setPairingRefusal(null);
     setGameExists(false);
-    setBusy(stageId);
+    setInFlight(stageId);
     try {
       const out = await apiV1<{ created: number; existing: number } & RebuiltOutcome>(
         `/api/v1/stages/${stageId}/rebuild`,
         { method: "POST", json: {} },
       );
       setNotice(rebuiltNotice(out, msg, msgPlural));
-      router.refresh();
+      refreshBusy(stageId);
     } catch (err) {
       showRebuildRefusal(err);
     } finally {
-      setBusy(null);
+      setInFlight(null);
       bumpOutcomeScroll();
     }
   }

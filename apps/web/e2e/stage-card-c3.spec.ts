@@ -325,8 +325,33 @@ test("a Swiss stage mid-round: Pair next leads, Complete waits (disabled, with i
 
   // Pair round 1: now MID-ROUND (round 1 seated and open, round 2 still waiting). Pair next still leads - there is a round to pair -
   // and Complete still waits; Unpair is offered for the round just seated.
+  // #207/#294: the button stays on Working until the new rows are drawn. Recorded as the page changes: the moment the label
+  // leaves Working it reads Pair next AND round 1's names are already on the card - no reload.
+  type Seen = { label: string; named: boolean };
+  await page.evaluate(
+    ({ stageId, name }) => {
+      const root = document.querySelector(`section[data-stage-id="${stageId}"]`)!;
+      const trail: { label: string; named: boolean }[] = [];
+      (window as unknown as { __pairTrail: typeof trail }).__pairTrail = trail;
+      new MutationObserver(() => {
+        trail.push({
+          label: root.querySelector('[data-testid="stage-generate"]')?.textContent?.trim() ?? "",
+          named: [...root.querySelectorAll("li[data-fixture-no]")].some((li) => li.textContent?.includes(name) ?? false),
+        });
+      }).observe(root, { subtree: true, childList: true, characterData: true, attributes: true });
+    },
+    { stageId: stage.data!.id, name: `S1 ${TAG}` },
+  );
   await pairNext.click();
   await expect.poll(async () => (await apiJson<{ round_no: number; home_entrant_id: string | null; stage_id: string }[]>(request, `/api/v1/divisions/${divisionId}/fixtures`)).data!.filter((f) => f.round_no === 1 && f.home_entrant_id !== null).length, { timeout: 20_000 }).toBe(2);
+  await expect(card.getByTestId("stage-generate"), "the new label, without a reload").toHaveText(uiEn["schedule.pairNext"]!, { timeout: 20_000 });
+  const trail = await page.evaluate(() => (window as unknown as { __pairTrail: Seen[] }).__pairTrail);
+  const busyAt = trail.findIndex((t) => t.label === uiEn["schedule.working"]);
+  expect(busyAt, "premise: the button went busy").toBeGreaterThanOrEqual(0);
+  expect(
+    trail.slice(busyAt).find((t) => t.label !== uiEn["schedule.working"]),
+    "released with the new label and the new names already on screen",
+  ).toEqual({ label: uiEn["schedule.pairNext"], named: true });
   await page.reload({ waitUntil: "load" });
   await dismissCookieBanner(page);
   await openSheet();

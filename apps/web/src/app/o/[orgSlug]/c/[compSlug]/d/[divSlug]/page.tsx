@@ -975,7 +975,7 @@ export default async function DivisionPage({
             {/* The sport and variant as WORDS in the viewer's locale. This chip printed the stored keys and `.chip`'s
                 `capitalize` made "boardgame" read "Boardgame" (owner staging test 2026-10-19). The keys themselves
                 stay the identity everywhere else; only what is shown changes. */}
-            <span className="chip">
+            <span className="chip" data-testid="division-variant-chip">
               {`${sportLabel(division.sport_key, (k) => t(dict, k))} · ${variantWord(division.sport_key, division.variant_key, (k) => t(dict, k))}`}
             </span>
             <StatusChip state={divisionChipState(division.status)} locale={locale} />
