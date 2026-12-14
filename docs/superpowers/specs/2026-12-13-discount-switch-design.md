@@ -4,6 +4,10 @@ Status: design, decisions by the owner on 2026-12-13 (incl. builder-check answer
 `~/seazn-artifacts/2026-12-13_discount-switch-badges_dsw1301/index.html` (local sign-off page, option A).
 Ships as its own PR straight after plan-limits PR 4 (#1400), in the same prod release.
 
+**Owner change, 2026-12-14 (relayed by the coordinator): the control goes on the EXISTING `/admin/settings` page** (staging:
+https://stg.seazn.club/admin/settings) as a Discounts section, not on a new /admin Discounts page. No new page, no nav entry.
+It reuses that page's `platform_settings` edit and staff-log pattern. Plan: `docs/superpowers/plans/2026-12-14-discount-switch.md`.
+
 ## Why
 
 The owner wants to run a sale without touching code or Stripe. Example: put the Event Pass or Seazn credit
@@ -40,9 +44,9 @@ Buyers should not need a code: the price they see is the price they pay.
 
 ## Approaches (owner picked A)
 
-- **A: one /admin page with a % and a switch per product. The server creates and attaches the Stripe coupon.**
-  Staff never touch Stripe. One place, and it cannot be configured wrong. It reuses the existing settings page
-  pattern, the staff log and `lib/coupons.ts`. **Picked.**
+- **A: one Discounts section on the existing /admin/settings page, with a % and a switch per product. The server creates
+  and attaches the Stripe coupon.** Staff never touch Stripe. One place, and it cannot be configured wrong. It reuses the
+  existing settings page pattern, the staff log and `lib/coupons.ts`. **Picked** (placement changed 2026-12-14, see the top).
 - B: staff build coupons on the existing Coupons page, and each switch picks one. It is more flexible, but a
   coupon of the wrong kind (a fixed amount, or `forever`) slips through, and staff work in two places.
 - C: lower the prices during a sale. Rejected: it trips the drift guards, and "first payment only" is
@@ -133,13 +137,15 @@ Buyers should not need a code: the price they see is the price they pay.
   switch changes.
 - All new strings go in the 4 locales.
 
-### /admin → Discounts (desktop only, 1280)
-- A table with one row per product: product, %, switch, "on since <date> by <staff>", and the last 3 changes
-  from the staff log.
+### /admin/settings → Discounts section (desktop only, 1280)
+- A section on the existing Platform settings page, under the entry-fee card, in the same card style. One row per
+  product: product, %, switch, "on since <date> by <staff>", and the last 3 changes from the staff log.
 - Switching on, or saving a new % while on, asks for confirmation: "Every new checkout for <product> gets X% off
   until you switch it off." The % may be edited while on, with that confirmation.
-- Superadmin only, as with platform settings. Each change is written to `logStaffAction` (target type
-  "platform", with the product, old and new %, and on/off).
+- Superadmin only, as the rest of the page: a support-role staff member sees the rows read-only, and the route refuses
+  the write. Each change is written to `logStaffAction` (target type "platform", with the product, old and new %, and
+  on/off), exactly as the entry-fee write is.
+- No new page, route or nav entry. The write goes through the page's existing `/api/admin/settings` route.
 
 ### Affiliates
 - **Report Event Pass, Seazn credit pack and AI credit pack payments to Revshare** on checkout completion (`payment_status` =
@@ -163,9 +169,9 @@ Buyers should not need a code: the price they see is the price they pay.
   - a mutation that leaves the code box on reds.
 - The shown-price function per currency, with a case where rounding matters (₹, and an odd minor amount). The
   expected values come from the rulebook rule, not from the function.
-- /admin API:
+- /admin/settings API (the Discounts section's write):
   - one happy-path test: on, then a new %, then off;
-  - each step writes the staff log and creates exactly one coupon;
+  - each step writes the staff log; on and a new % each create exactly one coupon, off creates none;
   - a Stripe failure leaves the setting unchanged;
   - 4 and 91 are refused.
 - Affiliates:
