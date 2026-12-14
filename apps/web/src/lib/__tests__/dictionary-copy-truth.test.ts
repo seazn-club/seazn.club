@@ -1087,7 +1087,9 @@ describe.skipIf(!HAS_DB)("the four-locale dictionaries say what the resolver enf
     // 440 -> 480: discount switch Task 7b (owner, 2026-12-14) pinned the own-channel row's sentences (`pricing.matrix.streaming.own_channel_free.unlimited`,
     // `.perMatch.one/other`, `courts_at_once.upTo.one/other`: 5 keys) and the included-credit "worth" lines (`pricing.streams.worth`,
     // `perMonthWorth.one/other`, `passGrantWorth.one/other`: 5 keys), 10 keys x 4 locales.
-    expect(APPROVED_DICTIONARY_COPY.length * DICTIONARY_LOCALES.length).toBe(480);
+    // 480 -> 484: the add-ons strip (owner, 2026-12-14) swapped `pricing.addons.credits` for `pricing.addons.seaznCredits` (same count) and added
+    // `pricing.addons.onlineChess` (1 key x 4 locales).
+    expect(APPROVED_DICTIONARY_COPY.length * DICTIONARY_LOCALES.length).toBe(484);
     // Every entry must say what it claims and what decides it — a pin with no
     // `why` is a snapshot, and a snapshot teaches the next editor to re-record
     // rather than to re-check.
@@ -1129,7 +1131,7 @@ describe.skipIf(!HAS_DB)("the four-locale dictionaries say what the resolver enf
       // `pass\.stub\.caps\w*`, and the fee pill on `card\.feePill` — both added
       // here rather than opening a new rule, since they are the SAME claim
       // class (a live number, words around it that decide what it means).
-      match: /^pricing\.(credits\.\w+|streams\.(\w+\.(one|other)|worth)|addons\.(credits|seat|org)|card\.feePill|pass\.(per|from|stub\.caps\w*|span\.days\.(one|other))|community\.price)$/,
+      match: /^pricing\.(credits\.\w+|streams\.(\w+\.(one|other)|worth)|addons\.(seaznCredits|onlineChess|seat|org)|card\.feePill|pass\.(per|from|stub\.caps\w*|span\.days\.(one|other))|community\.price)$/,
       pinned: true,
       why: "quotes money or an allowance — the number is interpolated live, so the words around it are the claim",
     },
@@ -1517,7 +1519,7 @@ describe.skipIf(!HAS_DB)("the four-locale dictionaries say what the resolver enf
   /**
    * FIX ROUND 2 — no /pricing string may hardcode a currency.
    *
-   * `pricing.addons.credits` said "$10" in all four locales (es "desde 10 $",
+   * `pricing.addons.credits` (since replaced by `pricing.addons.seaznCredits`) said "$10" in all four locales (es "desde 10 $",
    * fr "à partir de 10 $", nl "vanaf $10") and rendered statically, while every
    * other price on the page is interpolated behind the CurrencySwitcher. The
    * seed's cheapest pack was eur 900 / gbp 800 / aud 1500 / inr 79900 when that
@@ -1559,7 +1561,8 @@ describe.skipIf(!HAS_DB)("the four-locale dictionaries say what the resolver enf
     // The replacement must actually interpolate, in every locale — otherwise
     // deleting the amount would satisfy the absence rule above.
     for (const locale of DICTIONARY_LOCALES) {
-      expect(load(locale, "marketing")["pricing.addons.credits"], `${locale}`).toContain("{price}");
+      expect(load(locale, "marketing")["pricing.addons.seaznCredits"], `${locale}`).toContain("{price}");
+      expect(load(locale, "marketing")["pricing.addons.credits"], `${locale}: the AI credits item is gone`).toBeUndefined();
     }
   });
 

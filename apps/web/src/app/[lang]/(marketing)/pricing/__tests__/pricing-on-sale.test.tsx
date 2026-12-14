@@ -1,7 +1,7 @@
 // A3: /pricing reads the on-sale registry (config/on-sale.json). Off sale, the Event Pass ticket above the plans is not rendered AT ALL
 // (no empty frame), its column leaves the comparison (table and phone accordion alike — a column for an offer with no checkout behind
-// it is a choice that cannot be taken), and the add-ons strip quotes the cheapest AI pack ON SALE, or drops that line when none is.
-// Free and Pro are never touched: a plan is a different sale.
+// it is a choice that cannot be taken), and the add-ons strip quotes the cheapest Seazn credit pack ON SALE (at the price a buyer pays), or
+// drops that line when none is. Free and Pro are never touched: a plan is a different sale.
 //
 // The registry is the JSON module itself, replaced by a mutable object, so the real `onSale` reads a flipped switch and the real page
 // renders. Same render harness as pricing-page.test.tsx (react-dom/server, db/auth/shell mocked).
@@ -9,6 +9,12 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";
 
 const h = vi.hoisted(() => ({
+  currency: "usd" as "usd" | "eur" | "gbp" | "inr",
+  /** What `activeDiscounts()` answers; every switch off unless a test turns one on (the `beforeEach` puts it back). */
+  discounts: { stream_credit_packs: null, pro: null, event_pass: null } as Record<
+    "stream_credit_packs" | "pro" | "event_pass",
+    { percent: number; couponId: string } | null
+  >,
   registry: {} as Record<string, boolean>,
   rows: [] as { plan_key: string; feature_key: string; bool_value: boolean | null; int_value: number | null }[],
 }));
@@ -18,7 +24,9 @@ vi.mock("@/config/on-sale.json", async (importOriginal) => {
   return { default: h.registry };
 });
 vi.mock("@/lib/db", () => ({ sql: () => Promise.resolve(h.rows) }));
-vi.mock("@/lib/currency-server", () => ({ preferredCurrency: async () => "usd" }));
+vi.mock("@/lib/currency-server", () => ({ preferredCurrency: async () => h.currency }));
+// The READ of the sale switches, at the seam the page imports it from (the real read and its decode are proven by lib/__tests__/discount-settings.test.ts).
+vi.mock("@/lib/discount-read", () => ({ activeDiscounts: async () => h.discounts }));
 vi.mock("@/lib/auth", () => ({
   getCurrentUser: async () => null,
   getUserOrgs: async () => [],
@@ -35,8 +43,10 @@ vi.mock("next/navigation", () => ({
 }));
 
 import PricingPage from "../page";
-import { creditPackOptions, formatMinor } from "@/lib/currency";
+import { formatMinor, SUPPORTED_CURRENCIES, type Currency } from "@/lib/currency";
+import { shownPrice } from "@/lib/discount-price";
 import { SELLABLE_IDS, type SellableId } from "@/lib/on-sale";
+import { STREAM_CREDIT_PACKS, streamPackAmountMinor } from "@/lib/stream-credit-packs";
 import { PRICING_PLAN_KEYS } from "@/lib/pricing-matrix";
 
 // The rows the page's matrix needs to render columns at all; the figures are not what this file asserts.
@@ -57,7 +67,11 @@ const accordion = (markup: string): string[] => [...markup.matchAll(/data-pricin
 const allOn = () => {
   for (const id of SELLABLE_IDS) h.registry[id] = true;
 };
-beforeEach(allOn);
+beforeEach(() => {
+  allOn();
+  h.currency = "usd";
+  h.discounts = { stream_credit_packs: null, pro: null, event_pass: null };
+});
 
 describe("/pricing with the Event Pass off sale", () => {
   it("on sale the ticket and its column are there (the premise every absence below is measured against)", async () => {
@@ -103,26 +117,62 @@ describe("/pricing with the Event Pass off sale", () => {
   });
 });
 
-describe("/pricing's AI-credits add-on line", () => {
-  const packs = creditPackOptions("usd");
-  const line = (price: number) => `AI credits from ${formatMinor(price, "usd")}`;
+describe("/pricing's add-ons strip: Seazn credits, Online chess tournament, Extra org", () => {
+  // The expected figures come from the catalogue and the discount rule themselves, never typed: the pack amounts the checkout charges
+  // (`streamPackAmountMinor`) and the half-up sale arithmetic (`shownPrice`), each over the packs as the table declares them.
+  const sizes = STREAM_CREDIT_PACKS.map((p) => p.size);
+  const listOf = (size: number, currency: Currency): number => {
+    const pack = STREAM_CREDIT_PACKS.find((p) => p.size === size)!;
+    return streamPackAmountMinor(pack, currency)!;
+  };
   const text = (markup: string) => markup.replace(/<[^>]*>/g, " ").replace(/\s+/g, " ");
+  /** The three items as the strip prints them, in order; `price` is whatever the first one says it costs. */
+  const STRIP = /Seazn credits from (\S+) ＋ Online chess tournament ＋ Extra org/;
 
-  it("quotes the cheapest pack ON SALE: switching the cheapest off moves the floor to the next one", async () => {
-    const byAmount = [...packs].sort((a, b) => a.amountMinor - b.amountMinor);
-    expect(byAmount.length, "PREMISE: at least two packs").toBeGreaterThan(1);
-    expect(text(await render()), "all on: the cheapest").toContain(line(byAmount[0]!.amountMinor));
-    expect(byAmount[1]!.amountMinor, "the case must discriminate").not.toBe(byAmount[0]!.amountMinor);
-    h.registry[byAmount[0]!.key as SellableId] = false;
-    const t2 = text(await render());
-    expect(t2).toContain(line(byAmount[1]!.amountMinor));
-    expect(t2).not.toContain(line(byAmount[0]!.amountMinor));
+  it("lists the three items in order, and the Seazn credits price is the LOWEST pack's, in every currency", async () => {
+    let checked = 0;
+    for (const currency of SUPPORTED_CURRENCIES) {
+      h.currency = currency;
+      const lists = sizes.map((s) => listOf(s, currency));
+      expect(new Set(lists).size, `${currency}: the packs differ in price, so lowest and highest cannot be confused`).toBeGreaterThan(1);
+      const m = STRIP.exec(text(await render()));
+      expect(m, `${currency}: the strip reads Seazn credits, Online chess tournament, Extra org, in that order`).not.toBeNull();
+      expect(m![1], `${currency}: the lowest pack`).toBe(formatMinor(Math.min(...lists), currency));
+      expect(m![1], `${currency}: not the highest pack`).not.toBe(formatMinor(Math.max(...lists), currency));
+      checked++;
+    }
+    expect(checked, "every supported currency was checked").toBe(SUPPORTED_CURRENCIES.length);
+    expect(checked).toBeGreaterThan(0);
   });
 
-  it("every pack off: the line is dropped, with the rest of the strip intact", async () => {
-    for (const p of packs) h.registry[p.key as SellableId] = false;
+  it("no AI credits item is left in the strip", async () => {
+    expect(text(await render())).not.toContain("AI credits from");
+  });
+
+  it("with a Seazn credit-pack sale ON the price is the lowest pack's SALE price; Pro's and the pass's switches do not move it", async () => {
+    const lowestList = Math.min(...sizes.map((s) => listOf(s, "usd")));
+    h.discounts = { stream_credit_packs: { percent: 50, couponId: "coupon_packs" }, pro: null, event_pass: null };
+    const sale = shownPrice(lowestList, 50).payMinor;
+    expect(sale, "PREMISE: the sale price is not the list price").not.toBe(lowestList);
+    expect(STRIP.exec(text(await render()))![1]).toBe(formatMinor(sale, "usd"));
+    // The other two products' switches leave the pack line at its list price.
+    h.discounts = { stream_credit_packs: null, pro: { percent: 50, couponId: "coupon_pro" }, event_pass: { percent: 50, couponId: "coupon_pass" } };
+    expect(STRIP.exec(text(await render()))![1]).toBe(formatMinor(lowestList, "usd"));
+  });
+
+  it("quotes the cheapest pack ON SALE: switching the cheapest off moves the floor to the next one", async () => {
+    const bySize = sizes.map((size) => ({ size, list: listOf(size, "usd") })).sort((a, b) => a.list - b.list);
+    expect(bySize.length, "PREMISE: at least two packs").toBeGreaterThan(1);
+    expect(STRIP.exec(text(await render()))![1], "all on: the cheapest").toBe(formatMinor(bySize[0]!.list, "usd"));
+    expect(bySize[1]!.list, "the case must discriminate").not.toBe(bySize[0]!.list);
+    h.registry[`stream_pack_${bySize[0]!.size}` as SellableId] = false;
+    expect(STRIP.exec(text(await render()))![1]).toBe(formatMinor(bySize[1]!.list, "usd"));
+  });
+
+  it("every pack off: the credits item is dropped, with Online chess tournament and Extra org still there in order", async () => {
+    for (const size of sizes) h.registry[`stream_pack_${size}` as SellableId] = false;
     const t3 = text(await render());
-    expect(t3).not.toContain("AI credits from");
-    expect(t3, "the other add-ons stay").toContain("Extra org");
+    expect(t3).not.toContain("Seazn credits from");
+    expect(t3, "the other two add-ons stay, in order").toMatch(/Online chess tournament ＋ Extra org/);
   });
 });

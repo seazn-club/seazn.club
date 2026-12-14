@@ -439,13 +439,24 @@ export const APPROVED_DICTIONARY_COPY: ApprovedValue[] = [
   },
   {
     file: "marketing",
-    key: "pricing.addons.credits",
-    why: "the credit-pack add-on line. FIX ROUND 2: this hardcoded \"$10\" in all four locales and rendered statically, while every other price on /pricing goes through formatMinor(…, currency) behind the CurrencySwitcher — and config/stripe-plans.json `packs` prices the cheapest pack at eur 900 / gbp 800 / aud 1500 / inr 79900, so the literal was false in FOUR of the five supported currencies (#191's defect). The amount is now interpolated as {price} from lib/currency.ts lowestCreditPackAmount(), so what is pinned here is the WORDING around it: \"from\" is load-bearing because larger packs cost more. Packs never expire (D2), which is why no duration qualifier belongs here. NOTE the previous version of this note asserted the claim was true and named `credit_packs`, an identifier that does not exist — the JSON key is `packs`.",
+    key: "pricing.addons.seaznCredits",
+    why: "the credit-pack add-on line (owner, 2026-12-14: the strip says Seazn credits, not AI credits). The amount is interpolated as {price}: the LOWEST Seazn credit pack on sale in the viewer's currency, at the price a buyer pays (`shownStreamPack` over `streamPacksOnSale()`, so the list price, or the sale price while the credit-pack switch is on), and the item is dropped when no pack on sale carries a price in that currency, never \"from $0\". What is pinned here is the WORDING around it: \"from\" is load-bearing because larger packs cost more, and \"Seazn credits\" is the match-credit currency (`lib/stream-credit-packs.ts`), not the AI wallet. Packs never expire, which is why no duration qualifier belongs here.",
     text: {
-      en: "AI credits from {price}",
-      es: "Créditos de IA desde {price}",
-      fr: "Crédits IA à partir de {price}",
-      nl: "AI-credits vanaf {price}",
+      en: "Seazn credits from {price}",
+      es: "Créditos Seazn desde {price}",
+      fr: "Crédits Seazn à partir de {price}",
+      nl: "Seazn-credits vanaf {price}",
+    },
+  },
+  {
+    file: "marketing",
+    key: "pricing.addons.onlineChess",
+    why: "the Online Chess add-on label (owner, 2026-12-14). It names the thing a club buys, a tournament, with no price on the strip: Online Chess is paid in Seazn credits, once, before the first online round opens (content/help/sports/chess.md, Online Chess: sizes and credits), so a money figure here would be a second authority beside the help table's.",
+    text: {
+      en: "Online chess tournament",
+      es: "Torneo de ajedrez en línea",
+      fr: "Tournoi d'échecs en ligne",
+      nl: "Online schaaktoernooi",
     },
   },
   {

@@ -19,6 +19,8 @@ import {
 import { FEE_BPS_KEY, feeNumber, isFeeBps } from "@/lib/fee-rate";
 import { lowestPricedRung } from "@/lib/pass-ladder";
 import { creditWorthMinor } from "@/lib/stream-credit-worth";
+import { streamPacksOnSale } from "@/lib/stream-packs-on-sale";
+import { shownStreamPack } from "@/lib/stream-pack-shown";
 import { streamCost } from "@/server/relay/domain/stream-cost";
 import { PRICING_RAIL_SPORTS, pricingRailKey, PRICING_RAIL_FOOTER_KEY } from "@/lib/pricing-rail";
 import {
@@ -34,7 +36,6 @@ import { passOutgrowsProIn } from "@/lib/pass-comparison";
 import { loadPricingMatrix } from "@/lib/pricing-matrix-server";
 import {
   formatMinor,
-  lowestOnSaleCreditPackAmount,
   PASS_KEYS,
   passPrice,
   proPrice,
@@ -250,8 +251,15 @@ export default async function PricingPage({
   // (lib/pricing-matrix `sectionsForColumns`). The own-channel row is not one of those any more: it says something in every column (the pass's
   // "Unlimited streams", the cost of a match on the others), so it stays, minus the pass's column and the sentence that promised it.
   const sections = sectionsForColumns(buildPricingSections(matrix, { locale: lang, dict: d, currency }), planColumns);
-  // The add-ons strip's credits line quotes the cheapest AI pack ON SALE, and is dropped when none is.
-  const lowestCreditPrice = lowestOnSaleCreditPackAmount(currency);
+  // The add-ons strip's "Seazn credits from …" quotes the cheapest Seazn credit pack ON SALE at what a buyer pays (`shownStreamPack`: the
+  // list price, or the sale price while the credit-pack switch is on, the figure the tiles draw), and is dropped when no pack on sale carries
+  // a price in this currency. Never "from $0".
+  const streamPackPercent = discounts?.stream_credit_packs?.percent ?? null;
+  const streamPackPrices = streamPacksOnSale().flatMap((pack) => {
+    const shown = shownStreamPack(pack, currency, streamPackPercent);
+    return shown === undefined ? [] : [shown.payMinor];
+  });
+  const lowestStreamPackPrice = streamPackPrices.length === 0 ? null : Math.min(...streamPackPrices);
 
   // The fee-percent pill Free and Pro cards both print (R14 composition —
   // the mockup repeats this pill across every offer). Absence must suppress
@@ -737,14 +745,18 @@ export default async function PricingPage({
                 <span className="text-xs font-semibold uppercase tracking-wider text-purple-600">
                   {t(d, "pricing.addons.label")}
                 </span>
-                {lowestCreditPrice !== null && (
+                {lowestStreamPackPrice !== null && (
                   <span className="flex items-center gap-1.5">
                     <span aria-hidden>⚡</span>
-                    {t(d, "pricing.addons.credits", {
-                      price: formatMinor(lowestCreditPrice, currency),
+                    {t(d, "pricing.addons.seaznCredits", {
+                      price: formatMinor(lowestStreamPackPrice, currency),
                     })}
                   </span>
                 )}
+                <span className="flex items-center gap-1.5">
+                  <span aria-hidden>＋</span>
+                  {t(d, "pricing.addons.onlineChess")}
+                </span>
                 <span className="flex items-center gap-1.5">
                   <span aria-hidden>＋</span>
                   {t(d, "pricing.addons.org")}
