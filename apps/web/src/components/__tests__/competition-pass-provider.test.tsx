@@ -611,28 +611,32 @@ describe("mergeSale", () => {
   const ssr: SaleTerms = { proSale: { percent: 35, months: 1 }, passPercent: 20 };
 
   it("a fetch that has not answered (or failed) keeps the layout's values: the offline first paint", () => {
-    expect(mergeSale(ssr, null)).toEqual(ssr);
+    expect(mergeSale(ssr, null, true)).toEqual(ssr);
   });
 
   it("fetched Pro terms replace the layout's, the percent and the length together", () => {
-    expect(mergeSale(ssr, { proSale: { percent: 50, months: 3 }, passPercent: 20 }).proSale).toEqual({ percent: 50, months: 3 });
+    expect(mergeSale(ssr, { proSale: { percent: 50, months: 3 }, passPercent: 20 }, true).proSale).toEqual({ percent: 50, months: 3 });
   });
 
   it("the layout kept an old Pro percent: the fetch says there is no sale now, so the merged Pro sale is null", () => {
-    expect(mergeSale(ssr, { proSale: null, passPercent: 20 }).proSale).toBeNull();
+    expect(mergeSale(ssr, { proSale: null, passPercent: 20 }, true).proSale).toBeNull();
   });
 
   it("a Pro sale switched on after the layout rendered reaches it: the layout said none, the fetch says 50", () => {
-    expect(mergeSale({ proSale: null, passPercent: null }, { proSale: { percent: 50, months: 1 }, passPercent: null }).proSale).toEqual({ percent: 50, months: 1 });
+    expect(mergeSale({ proSale: null, passPercent: null }, { proSale: { percent: 50, months: 1 }, passPercent: null }, true).proSale).toEqual({ percent: 50, months: 1 });
   });
 
   it("the pass percent follows the fetch where the layout had one to sell: a changed percent, and a switched-off sale", () => {
-    expect(mergeSale(ssr, { proSale: null, passPercent: 40 }).passPercent).toBe(40);
-    expect(mergeSale(ssr, { proSale: null, passPercent: null }).passPercent).toBeNull();
+    expect(mergeSale(ssr, { proSale: null, passPercent: 40 }, true).passPercent).toBe(40);
+    expect(mergeSale(ssr, { proSale: null, passPercent: null }, true).passPercent).toBeNull();
   });
 
-  it("a competition the layout found NOTHING to sell stays null although the organisation's fetch says 35 (the pass quote is per competition)", () => {
-    expect(mergeSale({ proSale: null, passPercent: null }, { proSale: null, passPercent: 35 }).passPercent).toBeNull();
+  it("a pass sale switched on after the layout rendered reaches a competition that IS sellable: the layout said none, the fetch says 20", () => {
+    expect(mergeSale({ proSale: null, passPercent: null }, { proSale: null, passPercent: 20 }, true).passPercent).toBe(20);
+  });
+
+  it("a competition with NOTHING to sell stays null although the organisation's fetch says 35 (the pass quote is per competition)", () => {
+    expect(mergeSale({ proSale: null, passPercent: null }, { proSale: null, passPercent: 35 }, false).passPercent).toBeNull();
   });
 });
 

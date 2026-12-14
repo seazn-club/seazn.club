@@ -102,7 +102,7 @@ interface PassContext {
    * every buyer, so unlike the Pro sale there is no per-organisation test, and the layout reads it only where a pass is for sale here at
    * all. Carried so a gate can quote the buyer's price in its "from" line instead of a list price the checkout will not charge. Null where
    * the layout leaves it out, so a gate reads exactly as it did before the switch existed. Like the Pro sale, the layout's value is the first
-   * paint; the fetched percent may change it or switch it off, but never turns a layout's null (nothing to sell HERE) into a quote.
+   * paint; the fetched percent applies only where this competition has a pass to sell (`sellableRungs`), so it never turns "nothing to sell HERE" into a quote.
    */
   discountPercent: number | null;
 }
@@ -124,13 +124,15 @@ export interface SaleTerms {
  * two facts are merged by different rules, on purpose:
  *   - PRO: the fetched value wins when there is one, including a fetched `null`. A layout that kept an old 35% is corrected by "no sale
  *     now", and a sale switched on since is picked up.
- *   - PASS: a per-competition `null` wins over the fetch. The layout renders a pass percent only where THIS competition has a pass to sell,
- *     and the organisation-level answer must never turn "nothing to sell here" into a quote. The fetched percent applies only where the
- *     layout had one, so it can change it or switch it off, never invent one.
+ *   - PASS: whether THIS competition has a pass to sell wins over the fetch. `passSellable` is the layout's own gate
+ *     (`sellableRungs.length > 0`: no pass held, not past the line, something left to sell). Where nothing is sellable the percent is null
+ *     whatever the organisation-level answer says, so the fetch can never turn "nothing to sell here" into a quote. Where something is
+ *     sellable the fetched percent is taken as it is, including a fetched null (the sale was switched off) and a percent the layout did not
+ *     have (the sale was switched on after it rendered).
  */
-export function mergeSale(ssr: SaleTerms, fetched: SaleTerms | null): SaleTerms {
+export function mergeSale(ssr: SaleTerms, fetched: SaleTerms | null, passSellable: boolean): SaleTerms {
   if (fetched === null) return ssr;
-  return { proSale: fetched.proSale, passPercent: ssr.passPercent === null ? null : fetched.passPercent };
+  return { proSale: fetched.proSale, passPercent: passSellable ? fetched.passPercent : null };
 }
 
 /**
@@ -283,7 +285,8 @@ export function CompetitionPassProvider({
   const [fetched, setFetched] = useState<SaleTerms | null>(null);
   // An answer identical to the one held is dropped, so a navigation that changed nothing re-renders no gate.
   const onTerms = useCallback((terms: SaleTerms) => setFetched((held) => (sameTerms(held, terms) ? held : terms)), []);
-  const sale = useMemo(() => mergeSale(ssr, fetched), [ssr, fetched]);
+  const passSellable = sellableRungs.length > 0;
+  const sale = useMemo(() => mergeSale(ssr, fetched, passSellable), [ssr, fetched, passSellable]);
   const value = useMemo(
     // `unknown` for an omission, for the reason `lockReason` defaults to null: it says nothing, rather than the wrong thing. Said here and not
     // as a destructure default, which `viewer-plan-coverage.test.ts` reads as a call site answering "unknown".
