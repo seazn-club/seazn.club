@@ -183,7 +183,7 @@ export async function marketingSuite(): Promise<void> {
   // "other" topic (the same one the upgrade gate and billing/plans.md send this request to), so the check reads the anchors, not a bare word.
   const contactUs = EN_MARKETING["pricing.matrix.contactUs"];
   const routed = [...phtml.matchAll(/<a\b[^>]*\bhref="([^"]*)"[^>]*>([\s\S]*?)<\/a>/g)]
-    .filter((m) => m[1] === "/contact?topic=other" && m[2]!.replace(/<[^>]+>/g, "").trim() === contactUs);
+    .filter((m) => m[1] === "/contact?topic=other" && m[2].replace(/<[^>]+>/g, "").trim() === contactUs);
   check("pricing: the row no plan grants carries its routing note", typeof contactUs === "string" && contactUs.length > 0 && routed.length > 0);
   // W3 fix round 2, item 6: the dedicated Platform fee FAQ entry.
   check(
