@@ -2,6 +2,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import stripePlans from "@/config/stripe-plans.json";
 import { STREAM_CREDIT_PACKS } from "@/lib/stream-credit-packs";
+import { PASS_KEYS as PASS_RUNGS_SOLD } from "@/lib/currency";
 import { SEAZN_ENV_KEY, seaznEnvName } from "@/lib/stripe-env";
 import { DISCOUNT_PRODUCTS, DISCOUNT_PRODUCT_LABEL, type DiscountProduct } from "@/lib/discount-products";
 import { fakeDiscountStripe, fakeProductFor } from "@/lib/__tests__/_discount-test-kit";
@@ -65,6 +66,20 @@ describe("discountLookupKeys", () => {
     expect(discountLookupKeys("stream_credit_packs")).toEqual(PACK_KEYS);
     expect(discountLookupKeys("pro")).toEqual(PRO_KEYS);
     expect(discountLookupKeys("event_pass")).toEqual(PASS_KEYS);
+  });
+
+  // Task 3c: every Event Pass surface quotes the sale at the ladder's floor and the pass checkout applies THIS coupon, so a rung the ladder can
+  // sell that the coupon does not cover would show a sale the buyer is not given. Read from the sold-rung list, not typed here.
+  it("covers every Event Pass rung the ladder sells, so a shown sale price is a charged one", () => {
+    const covered = new Set(discountLookupKeys("event_pass"));
+    let checked = 0;
+    for (const rung of PASS_RUNGS_SOLD) {
+      const declared = stripePlans.passes.find((p) => p.key === rung);
+      expect(declared, `${rung}: a sold rung has a declaration in stripe-plans.json`).toBeDefined();
+      expect(covered.has(declared!.price.lookup_key), `${rung}: ${declared!.price.lookup_key} is a price the sale coupon covers`).toBe(true);
+      checked++;
+    }
+    expect(checked, "anti-vacuity: the sold-rung list is read, not empty").toBeGreaterThan(0);
   });
 
   it("never lists an AI credit pack price", () => {

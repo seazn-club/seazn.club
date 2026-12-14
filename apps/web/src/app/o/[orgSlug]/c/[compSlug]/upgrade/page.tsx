@@ -78,6 +78,7 @@ import { activeDiscounts } from "@/lib/discount-read";
 import { proSalePercent } from "@/lib/discount-eligibility";
 import { proFirstPaymentLine } from "@/lib/discount-pro-copy";
 import { DiscountedPrice } from "@/components/discount-price";
+import { passSalePercent } from "@/lib/pass-sale";
 import { heldRungName, offeredRungName, passLadderOptions, type PassRungOption } from "@/lib/pass-ladder";
 import { preferredCurrency } from "@/lib/currency-server";
 import { resolveLocale } from "@/lib/resolve-locale";
@@ -414,6 +415,9 @@ export default async function CompetitionUpgradePage({
   // Pro sees today's price; a failed read is "no sale" and the card renders at the list price.
   const proPercent =
     state.kind !== "paid_plan" && !paidPlan ? proSalePercent((await activeDiscounts().catch(() => null))?.pro, subRow) : null;
+  // The Event Pass sale (discount switch, Task 3c), for the ladder only, which is drawn only on the offer: every other state shows no price to
+  // pay, so it reads nothing. The pass checkout applies the same coupon to every buyer, so there is no per-group rule here.
+  const passSale = state.kind === "offer" ? await passSalePercent() : null;
 
   const ceilingFeature = state.kind === "ceiling" ? state.feature : null;
   const title =
@@ -498,6 +502,7 @@ export default async function CompetitionUpgradePage({
           granted={!!pass && !pass.stripe_payment_intent}
           heldRung={heldRung}
           ladderOptions={ladderOptions}
+          passSale={passSale}
           line={line}
           played={played}
         />
@@ -585,6 +590,7 @@ function Ticket({
   granted,
   heldRung,
   ladderOptions,
+  passSale,
   line,
   played,
 }: {
@@ -611,6 +617,8 @@ function Ticket({
   heldRung: PassKey;
   /** Both rungs, smallest first. Rendered only in the unsold state. */
   ladderOptions: PassRungOption[];
+  /** The Event Pass sale's percent for the ladder (a price drawn in option A), or null with no sale. Read only on the offer. */
+  passSale: number | null;
   /** The pass's dates, finished on the server; null where there is no pass. Printed on the owned, ceiling and ended states. */
   line: PassLine | null;
   /** Has anything been played here? Words the unsold offer: the 30 days start at the first match, or when you buy. */
@@ -750,6 +758,7 @@ function Ticket({
             currency={currency}
             dict={dict}
             canBuy={state.canBuy}
+            discountPercent={passSale}
           />
         )}
       </div>

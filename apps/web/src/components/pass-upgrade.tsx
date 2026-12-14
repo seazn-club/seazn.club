@@ -7,6 +7,7 @@ import { fetchPassCheckoutClientSecret } from "@/lib/billing-checkout-client";
 import type { CheckoutSecretResult } from "@/lib/billing-checkout-client";
 import { stripePromise } from "@/lib/stripe-browser";
 import { Modal } from "@/components/modal";
+import { DiscountedPrice } from "@/components/discount-price";
 import { formatMinor, PASS_KEYS, type Currency, type PassKey } from "@/lib/currency";
 // Client-safe i18n: `@/lib/i18n` pulls in `server-only`, which breaks the build
 // for a "use client" island. Same convention as buy-credits.tsx.
@@ -121,6 +122,7 @@ export function PassRungLadder({
   canBuy,
   loading,
   failure,
+  discountPercent = null,
 }: {
   /** Both rungs, smallest first — `passLadderOptions()`'s order. */
   options: PassRungOption[];
@@ -137,6 +139,11 @@ export function PassRungLadder({
   canBuy: boolean;
   loading: boolean;
   failure: PassCheckoutFailure | null;
+  /**
+   * The Event Pass sale's percent (discount switch, Task 3c), or null: the pass checkout charges the sale, so each rung's price is drawn in
+   * option A (the list price struck through, the sale price beside it, the "N% off" chip). Null draws today's ladder exactly: a plain price.
+   */
+  discountPercent?: number | null;
 }) {
   return (
     <div className="text-left">
@@ -238,7 +245,12 @@ export function PassRungLadder({
                   {offeredRungName(dict, option.key, PASS_KEYS.length)}
                 </span>
                 <span className="app-display block text-2xl font-bold leading-none text-white tabular-nums">
-                  {formatMinor(option.amountMinor, currency)}
+                  {/* Plain text with no sale, the component only while one is on: the element tree and the markup stay today's. */}
+                  {discountPercent === null ? (
+                    formatMinor(option.amountMinor, currency)
+                  ) : (
+                    <DiscountedPrice fullMinor={option.amountMinor} percent={discountPercent} currency={currency} dict={dict} tone="dark" />
+                  )}
                 </span>
                 {/* The difference, led with — a buyer is buying entrants and
                     divisions, not a letter. Read live from plan_entitlements by
@@ -321,12 +333,15 @@ export function PassUpgradeButton({
   currency,
   dict,
   canBuy,
+  discountPercent = null,
 }: {
   competitionId: string;
   options: PassRungOption[];
   currency: Currency;
   dict: Dict;
   canBuy: boolean;
+  /** The Event Pass sale's percent for the ladder (see `PassRungLadder`), or null. */
+  discountPercent?: number | null;
 }) {
   // `options` is the rungs on offer, smallest first (`passLadderOptions()`), so
   // the fallback is unreachable today. It is here because a non-null assertion
@@ -362,6 +377,7 @@ export function PassUpgradeButton({
       canBuy={canBuy}
       loading={loading}
       failure={failure}
+      discountPercent={discountPercent}
     />
   );
 }

@@ -54,6 +54,7 @@ import { log } from "@/server/logger";
 import { sql } from "@/lib/db";
 import { activeDiscounts } from "@/lib/discount-read";
 import { proSalePercent } from "@/lib/discount-eligibility";
+import { passSalePercent } from "@/lib/pass-sale";
 
 /**
  * `params` is a PROMISE in this version of Next and must be awaited —
@@ -74,7 +75,7 @@ export default async function CompetitionLayout({
   params: Promise<{ orgSlug: string; compSlug: string }>;
 }) {
   const { orgSlug, compSlug } = await params;
-  const { passKey, paidPlan, sellableRungs, currency, lockReason, passLine, viewerPlan, passAbovePro, proSalePercent: salePercent } = await passState(orgSlug, compSlug);
+  const { passKey, paidPlan, sellableRungs, currency, lockReason, passLine, viewerPlan, passAbovePro, proSalePercent: salePercent, discountPercent } = await passState(orgSlug, compSlug);
   return (
     <CompetitionPassProvider
       passKey={passKey}
@@ -86,6 +87,7 @@ export default async function CompetitionLayout({
       viewerPlan={viewerPlan}
       passAbovePro={passAbovePro}
       proSalePercent={salePercent}
+      discountPercent={discountPercent}
     >
       {children}
     </CompetitionPassProvider>
@@ -157,6 +159,7 @@ async function passState(
     viewerPlan: ViewerPlan;
     passAbovePro: boolean;
     proSalePercent: number | null;
+    discountPercent: number | null;
   }
 > {
   const none = {
@@ -171,6 +174,7 @@ async function passState(
     viewerPlan: "unknown" as ViewerPlan,
     passAbovePro: false,
     proSalePercent: null,
+    discountPercent: null,
   };
   const org = await orgBySlug(orgSlug);
   if (!org || "renamedTo" in org) return none;
@@ -231,6 +235,9 @@ async function passState(
     viewerPlan: viewerPlanFrom(planKey),
     passAbovePro,
     proSalePercent: paid || !member ? null : await proSaleFor(org.id),
+    // The Event Pass sale (Task 3c), read only where a pass is for sale here: the pass checkout applies it to every buyer, so there is no
+    // group rule to judge, and a competition that holds a pass, is past the line, or has nothing left to sell reads nothing and quotes none.
+    discountPercent: sellableRungs.length > 0 ? await passSalePercent() : null,
   };
 }
 

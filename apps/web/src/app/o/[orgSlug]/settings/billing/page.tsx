@@ -33,6 +33,8 @@ import { TrackOnMount } from "@/components/analytics-track-mount";
 import { EVENTS } from "@/lib/analytics-events";
 import { asCurrency, formatMinor, proPrice, onSaleCreditPackOptions } from "@/lib/currency";
 import { lowestPassRung } from "@/lib/pass-ladder";
+import { inlineSalePrice } from "@/lib/discount-inline-price";
+import { passSalePercent } from "@/lib/pass-sale";
 import { onSale } from "@/lib/on-sale";
 import { activeDiscounts } from "@/lib/discount-read";
 import { proSalePercent } from "@/lib/discount-eligibility";
@@ -287,6 +289,8 @@ export default async function BillingPage({
         order by c.created_at desc
         limit 5`
     : [];
+  // The Event Pass sale (discount switch, Task 3c), read only where the offer is drawn: it renders nothing without a candidate competition.
+  const passSale = passCandidates.length > 0 ? await passSalePercent() : null;
 
   return (
     <>
@@ -637,8 +641,10 @@ export default async function BillingPage({
           rows={passCandidates}
           orgSlug={orgSlug}
           // "From": the offer names no rung, so it must quote the ladder's
-          // floor rather than one rung's price as the price (v17 #294).
-          price={formatMinor(lowestPassRung(currency).amountMinor, currency)} // price-site: list KNOWN GAP 3c the pass offer quotes the ladder floor at list while the pass checkout charges the sale
+          // floor rather than one rung's price as the price (v17 #294). While the Event Pass sale is on it is the buyer's price with its
+          // "N% off": the pass checkout charges the sale, and the offer's note and link are sentences with a `{price}` slot, so it is the
+          // plain-text form (`inlineSalePrice`), not the struck-through component.
+          price={inlineSalePrice({ fullMinor: lowestPassRung(currency).amountMinor, percent: passSale, currency, dict })}
           dict={dict}
           locale={locale}
         />

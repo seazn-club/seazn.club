@@ -23,6 +23,7 @@ import stripePlans from "@/config/stripe-plans.json";
 import { formatMinor } from "@/lib/currency";
 import { PRO_FIRST_PAYMENT_AT_50, PRO_WAS_NOW_AT_50 } from "@/lib/__tests__/_pro-sale-literals";
 import enUi2 from "@/dictionaries/en/ui.json";
+import { PASS_FLOOR_SALE } from "@/lib/__tests__/_pass-sale-literals";
 import esUi from "@/dictionaries/es/ui.json";
 import frUi from "@/dictionaries/fr/ui.json";
 import nlUi from "@/dictionaries/nl/ui.json";
@@ -99,6 +100,8 @@ const h = vi.hoisted(() => ({
     { percent: number; couponId: string } | null
   >,
   discountsFail: false,
+  // How many times the page asked for the sale setting (the Event Pass ladder's read is counted beside the Go Pro card's).
+  discountReads: 0,
   currency: "usd" as "usd" | "eur" | "gbp" | "inr",
   locale: "en",
   // v17 gap #326: an unresolved `pass_mint_refusals` row for this competition.
@@ -226,6 +229,7 @@ vi.mock("@/lib/resolve-locale", () => ({ resolveLocale: async () => h.locale }))
 // The READ of the sale switches, at the seam the page imports it from (the real read and its strict decode are lib/__tests__/discount-settings.test.ts's).
 vi.mock("@/lib/discount-read", () => ({
   activeDiscounts: async () => {
+    h.discountReads++;
     if (h.discountsFail) throw new Error("the database is down");
     return h.discounts;
   },
@@ -320,6 +324,7 @@ beforeEach(() => {
   h.stripeSubscriptionId = null;
   h.discounts = { stream_credit_packs: null, pro: null, event_pass: null };
   h.discountsFail = false;
+  h.discountReads = 0;
   h.currency = "usd";
   h.locale = "en";
   h.passUnderReview = false;
@@ -1610,5 +1615,108 @@ describe("the Go Pro card under the Pro discount switch (option A)", () => {
     proOn(50);
     const card = cardOf(await render());
     expect(card.includes(t(uiEn, "upgrade.proCard.cta"))).toBe(card.includes(t(uiEn, "discount.afterTrial")));
+  });
+});
+
+// The Event Pass ladder under the Event Pass sale (discount switch spec 2026-12-13, Task 3c). This is the page where the buyer commits, so the rung's
+// price is drawn in option A and read fresh on every visit through the REAL `passSalePercent` over a doubled setting read at the page's own import
+// path. The seam is driven page-to-checkout-button: the page reads, hands the percent to the ticket, the ticket to the shell, the shell to the ladder.
+describe("the Event Pass ladder under the Event Pass sale (Task 3c)", () => {
+  const UI: Record<string, Record<string, string>> = { en: enUi2, es: esUi, fr: frUi, nl: nlUi } as Record<string, Record<string, string>>;
+  const passOn = (percent = 50) => {
+    h.discounts = { stream_credit_packs: null, pro: null, event_pass: { percent, couponId: "co_pass" } };
+  };
+  /** The rung's row on the ticket: the radio's label, from its opening tag to its close. */
+  const rungOf = (html: string): string => {
+    const at = html.indexOf('data-pass-rung="event_pass"');
+    if (at < 0) throw new Error("the ladder is not on the page");
+    return html.slice(at, html.indexOf("</label>", at));
+  };
+  const textOf = (html: string, attr: string): string | null => {
+    const m = new RegExp(`<(\\w+)[^>]*${attr}[^>]*>([\\s\\S]*?)</\\1>`).exec(html);
+    return m === null ? null : m[2]!.replace(/<[^>]*>/g, "").replace(/&#x27;|&#39;/g, "'");
+  };
+
+  it("OFF: the rung is today's plain price, with no strike, no chip and no sale words", async () => {
+    const rung = rungOf(await render());
+    expect(rung).toContain(M_PRICE);
+    for (const probe of ['data-testid="price-was"', 'data-testid="price-now"', 'data-testid="discount-chip"']) expect(rung, probe).not.toContain(probe);
+  });
+
+  it("ON at 50 percent: the struck list price, the buyer's price and the chip, and the buy button is still the one button", async () => {
+    passOn(50);
+    const html = await render();
+    const rung = rungOf(html);
+    expect(textOf(rung, 'data-testid="price-was"')).toBe("$29.99");
+    expect(textOf(rung, 'data-testid="price-now"')).toBe("$14.99");
+    expect(textOf(rung, 'data-testid="discount-chip"')).toBe("50% off");
+    expect(html.match(/data-pass-buy(?![-\w])/g), "one buy button").toHaveLength(1);
+  });
+
+  it("a reader who cannot buy still sees the sale price (a non-owner takes the number to whoever can spend it)", async () => {
+    passOn(50);
+    h.role = "editor";
+    const html = await render();
+    expect(html, "premise: no buy button for this reader").not.toMatch(/data-pass-buy(?![-\w])/);
+    expect(textOf(rungOf(html), 'data-testid="price-now"')).toBe("$14.99");
+  });
+
+  it("every worked row: each percent and each currency prints its own figures", async () => {
+    let checked = 0;
+    for (const row of PASS_FLOOR_SALE) {
+      h.currency = row.currency;
+      passOn(row.percent);
+      const rung = rungOf(await render());
+      expect(textOf(rung, 'data-testid="price-was"'), `${row.currency} ${row.percent}%: list`).toBe(row.list);
+      expect(textOf(rung, 'data-testid="price-now"'), `${row.currency} ${row.percent}%: ${row.why}`).toBe(row.pay);
+      expect(textOf(rung, 'data-testid="discount-chip"')).toBe(`${row.percent}% off`);
+      checked++;
+    }
+    expect(checked).toBe(7);
+  });
+
+  it("every language says the chip in its own words (four distinct chips)", async () => {
+    passOn(50);
+    const seen = new Set<string>();
+    for (const lang of ["en", "es", "fr", "nl"] as const) {
+      h.locale = lang;
+      const chip = textOf(rungOf(await render()), 'data-testid="discount-chip"')!;
+      expect(chip, lang).toBe(t(UI[lang] as never, "discount.chip", { percent: 50 }));
+      seen.add(chip);
+    }
+    expect(seen.size).toBe(4);
+  });
+
+  it("the sale is the Event Pass's own: a sale on Pro or on the Seazn packs leaves the rung at the list price", async () => {
+    h.discounts = { stream_credit_packs: { percent: 30, couponId: "co_p" }, pro: { percent: 30, couponId: "co_x" }, event_pass: null };
+    const rung = rungOf(await render());
+    expect(rung).toContain(M_PRICE);
+    expect(rung).not.toContain('data-testid="discount-chip"');
+  });
+
+  it("the sequence: on, then off again, is exactly the OFF page; a failed read is the OFF page too", async () => {
+    const before = await render();
+    passOn(50);
+    const during = await render();
+    h.discounts = { stream_credit_packs: null, pro: null, event_pass: null };
+    expect(await render()).toBe(before);
+    expect(during).not.toBe(before);
+    passOn(50);
+    h.discountsFail = true;
+    expect(await render()).toBe(before);
+  });
+
+  it("no ladder, no pass read: a held, ended or closed pass and a paid plan are the same page with the sale on, and read the setting one time fewer than the offer does", async () => {
+    // Every state reads the setting once for the Go Pro card (not on a paid plan); the OFFER reads it once more, for the ladder.
+    passOn(50);
+    await render();
+    const offerReads = h.discountReads;
+    const offerCard = await render();
+    expect(offerCard).toContain('data-testid="discount-chip"');
+    h.discountReads = 0;
+    heldPass();
+    const held = await render();
+    expect(held, "a held pass has no ladder").not.toContain('data-pass-rung="event_pass"');
+    expect(h.discountReads, "a held pass reads the setting for the Go Pro card only").toBe(offerReads - 1);
   });
 });

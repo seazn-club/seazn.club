@@ -13,14 +13,16 @@ import {
   usePassRung,
   usePassSellableRungs,
   useProSalePercent,
+  usePassDiscountPercent,
 } from "@/components/competition-pass-provider";
 import { PASS_ABOVE_PRO_KEYS } from "@/lib/pass-comparison";
-import { formatMinor, passPrice, type Currency } from "@/lib/currency";
+import { passPrice, type Currency } from "@/lib/currency";
 import { lowestPassRung, lowestPricedRung, passActiveLabel } from "@/lib/pass-ladder";
 import { passLineText, passWindowSpan } from "@/lib/event-pass-dates";
 import { PASS_FEATURES } from "@/lib/pass-features";
 import { onSale } from "@/lib/on-sale";
 import { proPriceLabel } from "@/lib/discount-pro-copy";
+import { inlineSalePrice } from "@/lib/discount-inline-price";
 import { planAlreadyHeld, type ViewerPlan } from "@/lib/viewer-plan";
 import { routes } from "@/lib/routes";
 import { contactHref } from "@/lib/contact";
@@ -262,6 +264,8 @@ export function UpgradeGate({
   const proSale = useProSalePercent();
   const proLabel = proPriceLabel({ dict, currency, percent: proSale });
   const saleNote = proSale !== null ? t(dict, "discount.afterTrial") : undefined;
+  // The Event Pass sale, for the pass's "from" price below: the checkout charges the sale, so the line quotes it (null: today's list price).
+  const passSale = usePassDiscountPercent();
   const passOwned = gate === "held";
   const passEnded = gate === "ended";
   // #376 — the competition is past the pass line and never held one. Distinct
@@ -295,14 +299,18 @@ export function UpgradeGate({
   const passHref = liftable && gate === "none" && onSale("event_pass") ? passHrefFromPath(pathname, feature) : null;
   // "from", and the FLOOR of the ladder: the floor of what is ACTUALLY for sale to THIS org, not of the ladder (#327): a rung the checkout
   // refuses must not set the quoted price. Derived, never typed, so a discount or a second rung moves it (lib/pass-ladder.ts).
-  // price-site: list KNOWN GAP 3c the gate quotes the pass floor at list while the pass checkout charges the sale (Task 3c removes this marker)
+  // While the Event Pass sale is on the floor is shown at the buyer's price with its "N% off" (`inlineSalePrice`: a string slot cannot hold the
+  // struck-through component), because that is what the pass checkout charges.
   const passFrom = (): string =>
-    formatMinor(
-      sellable.length > 0
-        ? lowestPricedRung(sellable.map((key) => ({ key, amountMinor: passPrice(currency, key) }))).amountMinor // price-site: list KNOWN GAP 3c the pass floor at list (Task 3c removes this marker)
-        : lowestPassRung(currency).amountMinor,
+    inlineSalePrice({
+      fullMinor:
+        sellable.length > 0
+          ? lowestPricedRung(sellable.map((key) => ({ key, amountMinor: passPrice(currency, key) }))).amountMinor
+          : lowestPassRung(currency).amountMinor,
+      percent: passSale,
       currency,
-    );
+      dict,
+    });
   // A viewer who already holds the plan this key would otherwise sell them (Pro) and still has a pass on offer: the pass beats the plan
   // on this key (the pass is judged by `sellablePassRungs`, which offers a rung only when it exceeds the plan on some axis, as Pro's 64
   // entrants against the pass's 128). The offer is the pass alone: "Go Pro" to a Pro organisation is no offer.
