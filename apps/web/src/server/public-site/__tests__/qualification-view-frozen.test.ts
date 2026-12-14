@@ -17,6 +17,9 @@ import type { AnySportModule } from "@seazn/engine/sport";
 import { builtinModules } from "@seazn/engine/sports";
 import { declaredCfgs, defaultOrderOf, simOptionsFor, simulateDivision } from "@seazn/engine/testkit";
 import en from "@/dictionaries/en/public.json";
+import es from "@/dictionaries/es/public.json";
+import fr from "@/dictionaries/fr/public.json";
+import nl from "@/dictionaries/nl/public.json";
 import { plural, t, type TKey } from "@/lib/i18n-runtime";
 import { QualRowView, QualTable } from "../competition-hub-schema";
 import { buildQualificationView, divisionAwardAddsToLedger, divisionPointsBounds, type QualFixture, type QualificationViewInput, type StageQualMeta } from "../qualification-view";
@@ -77,7 +80,7 @@ function meta(over: Partial<StageQualMeta> = {}): StageQualMeta {
 
 function input(o: { kind?: string; meta?: StageQualMeta; ids: string[]; fixtures: QualFixture[]; order: string[]; statuses?: Record<string, string>; poolId?: string | null }): QualificationViewInput {
   return {
-    stage: { id: "S", kind: o.kind ?? "league", meta: o.meta ?? meta() },
+    stage: { id: "S", kind: o.kind ?? "league", finished: true, meta: o.meta ?? meta() },
     poolId: o.poolId ?? null,
     rows: rowsOf(o.ids, o.fixtures, o.order),
     fixtures: o.fixtures,
@@ -98,6 +101,48 @@ const markers = (v: ReturnType<typeof buildQualificationView>, ids: readonly str
 const FOUR = ["A", "B", "C", "D"];
 /** A league of four, every line played: A 3 wins, B 2, C 1, D 0. */
 const finished = () => roundRobin(FOUR);
+
+// P1 group 3 (#3; design 2026-12-13, "Qualified / went through waits until the stage is finished"): every match played is not
+// the same as a finished stage - a result can still be corrected until the organiser completes it. Until then the table speaks
+// with its "Through" words; the engine's verdicts are the same either way.
+describe("#3 a played-out table whose stage is still open speaks in the present", () => {
+  const DICTS = { en, es, fr, nl } as const;
+
+  it("open stage: the Through words and no past tense; completed stage: the past tense, in all four locales", () => {
+    let locales = 0;
+    for (const locale of ["en", "es", "fr", "nl"] as const) {
+      const dict = DICTS[locale];
+      const say = (k: TKey, v?: Record<string, string | number>) => t(dict, k, v);
+      const many = (k: string, c: number, v?: Record<string, string | number>) => plural(dict, k, c, locale, v);
+      const base = input({ ids: FOUR, fixtures: finished(), order: FOUR });
+      const view = (isFinished: boolean) =>
+        buildQualificationView({ ...base, stage: { ...base.stage, finished: isFinished }, msg: say, plural: many })!;
+
+      const open = view(false);
+      expect(open.table.legend.through, `${locale} legend`).toBe(say("table.qual.legend.through"));
+      expect(open.table.label, `${locale} cut line`).toBe(many("table.qual.cut", 2, { n: 2, next: "Finals" }));
+      expect(open.rows.A!.label, `${locale} row`).toBe(say("table.qual.status.through"));
+      expect(open.rows.A!.headline, `${locale} headline`).toBe(say("table.qual.headline.through", { next: "Finals" }));
+      expect(open.rows.C!.headline, `${locale} out headline`).toBe(many("table.qual.headline.out", 2, { n: 2 }));
+      expect(open.rows.A!.status, "the verdict itself is unchanged").toBe("qualified");
+      expect(open.table.legend.open, "nothing is left to play").toBeNull();
+
+      const done = view(true);
+      expect(done.table.legend.through, `${locale} legend, finished`).toBe(say("table.qual.legend.qualified"));
+      expect(done.table.label, `${locale} cut line, finished`).toBe(many("table.qual.cutFrozen", 2, { n: 2, next: "Finals" }));
+      expect(done.rows.A!.label, `${locale} row, finished`).toBe(say("table.qual.status.qualified"));
+      expect(done.rows.A!.headline, `${locale} headline, finished`).toBe(say("table.qual.headline.qualified", { next: "Finals" }));
+      expect(done.rows.C!.headline, `${locale} out headline, finished`).toBe(say("table.qual.headline.outFrozen", { next: "Finals" }));
+      locales++;
+    }
+    expect(locales, "four locales").toBe(4);
+    // The words the owner named, read straight off the English page.
+    const base = input({ ids: FOUR, fixtures: finished(), order: FOUR });
+    const open = JSON.stringify(buildQualificationView({ ...base, stage: { ...base.stage, finished: false } }));
+    // case-sensitive: the stored verdict kind "qualified" is in the document, the shown words are what is checked
+    expect(open).not.toMatch(/Qualified|[Ww]ent through|[Dd]id not go through/);
+  });
+});
 
 describe("X-QS-1 / X-QS-2 a finished table keeps its cut, frozen (W5 app PR B Task 6)", () => {
   it("X-QS-1 a complete league shows Qualified and Out, never nothing", () => {
@@ -255,7 +300,7 @@ function engineScene(mod: AnySportModule, cfg: unknown, wins: readonly (readonly
 
 function sportInput(mod: AnySportModule, cfg: unknown, s: ReturnType<typeof engineScene>, cut: number, over: Partial<StageQualMeta> = {}): QualificationViewInput {
   return {
-    stage: { id: "S", kind: "league", meta: meta({ qualifyCount: cut, ...over }) },
+    stage: { id: "S", kind: "league", finished: true, meta: meta({ qualifyCount: cut, ...over }) },
     poolId: null,
     rows: s.rows,
     fixtures: s.fixtures,

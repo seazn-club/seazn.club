@@ -92,6 +92,7 @@ function rulesDoc(points: unknown = null): StageTableRulesDoc {
 const stage = (over: Partial<QualStage> = {}): QualStage => ({
   id: "S",
   kind: "league",
+  status: "active",
   qualify_count: 2,
   qualify_per_group: false,
   next_stage_name: "Finals",
@@ -138,6 +139,23 @@ const SNAP_A: QualSnapshot = { pool_id: "pA", rows: [row("e1", 1, 1, 1), row("e2
 const SNAP_B: QualSnapshot = { pool_id: "pB", rows: [row("e4", 1, 2, 2), row("e5", 2, 0, 1), row("e6", 3, 0, 1)] };
 const GROUP = stage({ kind: "group", qualify_count: 1, qualify_per_group: true });
 const POOL_IDS = ["e1", "e2", "e3", "e4", "e5", "e6"];
+
+// P1 group 3 (#3): the past tense is the STAGE's (status `complete`), not the table's. The assembly is what turns the row's
+// status into the builder's `finished`.
+describe("divisionQualification - the stage's status decides the tense", () => {
+  const PLAYED = [won(null, 1, "A", "B"), won(null, 2, "A", "C"), won(null, 3, "A", "D"), won(null, 4, "B", "C"), won(null, 5, "B", "D"), won(null, 6, "C", "D")];
+  const SNAP: QualSnapshot = { pool_id: null, rows: [row("A", 1, 3, 3), row("B", 2, 2, 3), row("C", 3, 1, 3), row("D", 4, 0, 3)] };
+
+  it("every match played: an open stage reads Through, a completed one Qualified", () => {
+    const qual = assemble({ fixtures: PLAYED, ids: ["A", "B", "C", "D"] });
+    const labelsOf = (status: string) => {
+      const view = qual(stage({ status }), SNAP)!;
+      return [view.table.legend.through, view.table.label, view.rows.A!.label];
+    };
+    expect(labelsOf("active")).toEqual(["Through", "Top 2 go through to Finals", "Through"]);
+    expect(labelsOf("complete")).toEqual(["Qualified", "Top 2 went through to Finals", "Qualified"]);
+  });
+});
 
 describe("divisionQualification — no status stated first", () => {
   it("a retired module build gives no view for any table: the loader cannot resolve its module, so the stage carries no rules", () => {

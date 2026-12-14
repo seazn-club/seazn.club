@@ -40,7 +40,7 @@ const ROWS = IDS.map((id, i) => ({ entrantId: id, rank: i + 1, played: 3, won: 3
 
 function frozenView(statuses: Record<string, string>) {
   return buildQualificationView({
-    stage: { id: "S", kind: "league", meta: { qualifyCount: 2, qualifyPerGroup: false, nextStageName: "Finals", swissRounds: null, pointsRule: null, hasRankOverrides: false, tablePointsRule: null } },
+    stage: { id: "S", kind: "league", finished: true, meta: { qualifyCount: 2, qualifyPerGroup: false, nextStageName: "Finals", swissRounds: null, pointsRule: null, hasRankOverrides: false, tablePointsRule: null } },
     poolId: null,
     rows: ROWS,
     fixtures: FIXTURES,

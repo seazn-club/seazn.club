@@ -8,7 +8,7 @@ import { resolveSeedingSourceStage } from "./seeding-source-ready";
 /** The stage kinds a press can start the next stage from: a table of results, never a bracket (which advances by itself). */
 export const ADVANCE_SOURCE_KINDS: ReadonlySet<string> = new Set(["group", "league", "swiss"]);
 
-const KNOCKOUT_TARGET_KINDS: ReadonlySet<string> = new Set(["knockout", "double_elim", "stepladder", "page_playoff"]);
+export const KNOCKOUT_TARGET_KINDS: ReadonlySet<string> = new Set(["knockout", "double_elim", "stepladder", "page_playoff"]);
 
 export interface AdvanceStage {
   id: string;

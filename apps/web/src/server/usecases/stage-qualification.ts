@@ -32,8 +32,8 @@ import { resolveAutoSwissRounds } from "@/server/usecases/swiss-auto-rounds";
 import type { AuthCtx } from "@/server/api-v1/auth";
 import type { QualStage } from "@/server/public-site/division-qualification";
 
-/** One stage's V414 columns — a `public_stages_v` row minus its identity. */
-export type StageQualMetaRow = Omit<QualStage, "id" | "kind">;
+/** One stage's V414 columns — a `public_stages_v` row minus its identity and status (the caller holds the stage). */
+export type StageQualMetaRow = Omit<QualStage, "id" | "kind" | "status">;
 
 /** stage id → its V414 meta, for the given stages of the caller's org. Ids of
  *  another org's stages are absent from the map. */

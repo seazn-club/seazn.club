@@ -220,6 +220,8 @@ function input(scene: Scene, over: Partial<QualificationViewInput> = {}, dict: D
     stage: {
       id: "S",
       kind: scene.kind,
+      // every scene's stage is completed: the past tense of a played-out table is what these cases read (P1 G3 #3)
+      finished: true,
       // A stage whose own rule pays its table unless the scene says otherwise (the loader's rule in force, T9: the pin,
       // else the own rule), so a scene that sets only `pointsRule` gets it for both.
       meta: {

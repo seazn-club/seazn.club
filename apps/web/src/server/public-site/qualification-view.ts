@@ -185,7 +185,10 @@ export interface QualificationView {
 }
 
 export interface QualificationViewInput {
-  stage: { id: string; kind: string; meta: StageQualMeta };
+  /** `finished` (P1 G3, #3): the stage is completed (`stages.status = 'complete'`). The past-tense words ("Qualified", "went
+   *  through") wait for it; a played-out table whose stage is still open keeps the "Through" words, because a result can
+   *  still be corrected. Verdicts do not depend on it. */
+  stage: { id: string; kind: string; finished: boolean; meta: StageQualMeta };
   /** The pool this table is (null = the stage's one table). */
   poolId: string | null;
   /** The table's standings snapshot, ranked (rankStandings output). */
@@ -334,9 +337,11 @@ function statusLabel(s: QualStatus, i: QualificationViewInput): string {
       return i.msg("table.qual.status.needsHelp");
     case "out":
       return i.msg("table.qual.status.out");
-    // W5 app PR B Task 6 (X-QS-1, R24 pick 17 A): the frozen marker of a complete stage's row that went through.
+    // W5 app PR B Task 6 (X-QS-1, R24 pick 17 A): the frozen marker of a complete stage's row that went through. P1 G3
+    // (#3): the past tense only once the stage itself is finished (the engine answers `qualified` on a played-out table
+    // only, so the stage is the one question left).
     case "qualified":
-      return i.msg("table.qual.status.qualified");
+      return i.msg(i.stage.finished ? "table.qual.status.qualified" : "table.qual.status.through");
     // Any kind this build does not know reads as `through`, so a newer engine never prints a key.
     default:
       return i.msg("table.qual.status.through");
@@ -377,7 +382,7 @@ export function ifYouLoseSentence(
   }
 }
 
-function headline(s: QualStatus, i: QualificationViewInput, next: string, n: number, frozen: boolean): string {
+function headline(s: QualStatus, i: QualificationViewInput, next: string, n: number, past: boolean): string {
   switch (s.kind) {
     case "through":
       return i.msg("table.qual.headline.through", { next });
@@ -386,12 +391,12 @@ function headline(s: QualStatus, i: QualificationViewInput, next: string, n: num
     case "needs_help":
       return i.msg("table.qual.headline.needsHelp");
     case "out":
-      // W5 Task 6: on a finished table "Out" is a verdict, not a forecast.
-      if (frozen) return i.msg("table.qual.headline.outFrozen", { next });
+      // W5 Task 6: on a finished stage's table "Out" is a verdict, not a forecast.
+      if (past) return i.msg("table.qual.headline.outFrozen", { next });
       // Pluralised on N (final review COPY): "…in the top 1" read badly.
       return i.plural("table.qual.headline.out", n, { n });
     case "qualified":
-      return i.msg("table.qual.headline.qualified", { next });
+      return i.msg(i.stage.finished ? "table.qual.headline.qualified" : "table.qual.headline.through", { next });
     default: // any later kind: as `through`.
       return i.msg("table.qual.headline.through", { next });
   }
@@ -676,6 +681,8 @@ export function buildQualificationView(i: QualificationViewInput): Qualification
   };
   const result = qualificationStatus(engine);
   if (result === null) return null;
+  // P1 G3 (#3): the past tense needs both a played-out table and a finished stage.
+  const past = complete && i.stage.finished;
 
   const next = meta.nextStageName;
   const orderedIds = contenders.map((r) => r.entrantId);
@@ -766,7 +773,7 @@ export function buildQualificationView(i: QualificationViewInput): Qualification
       status: statusKindOf(res.status),
       label,
       ariaLabel: i.msg("table.qual.rankLabel", { rank: r.rank ?? position + 1, status: label }),
-      headline: headline(res.status, i, next, cut, complete),
+      headline: headline(res.status, i, next, cut, past),
       ifYouLose:
         res.ifYouLose && !nextIsBye(r.entrantId)
           ? ifYouLoseSentence(res.ifYouLose, (engine.remaining.get(r.entrantId) ?? 0) - 1, i)
@@ -783,8 +790,8 @@ export function buildQualificationView(i: QualificationViewInput): Qualification
   // Two plurals, two keys (final review COPY): the cut sentence agrees with N
   // ("First place goes…" / "Top 2 go…"), the rounds left with the rounds.
   // One key pluralised on the rounds printed "Top 1 go through".
-  // W5 Task 6 (R24 pick 17 A): a finished table's line says the places WENT through.
-  const cutLine = i.plural(complete ? "table.qual.cutFrozen" : "table.qual.cut", cut, { n: cut, next });
+  // W5 Task 6 (R24 pick 17 A): a finished stage's line says the places WENT through.
+  const cutLine = i.plural(past ? "table.qual.cutFrozen" : "table.qual.cut", cut, { n: cut, next });
   // The line renders after a row of the WHOLE table (departed rows included): under the cut-th contender. F3 above
   // guarantees one exists (the cut is below the field still playing).
   const cutIndex = ordered.indexOf(contenders[cut - 1]!) + 1;
@@ -792,9 +799,9 @@ export function buildQualificationView(i: QualificationViewInput): Qualification
     table: {
       cutIndex,
       label: roundsLeft > 0 ? `${cutLine} · ${i.plural("table.qual.roundsLeft", roundsLeft)}` : cutLine,
-      // W5 Task 6 (R24 pick 17 A): finished, the tick reads "Qualified" and nothing is still open.
+      // W5 Task 6 (R24 pick 17 A): played out, nothing is still open; the tick reads "Qualified" once the stage is finished.
       legend: {
-        through: i.msg(complete ? "table.qual.legend.qualified" : "table.qual.legend.through"),
+        through: i.msg(past ? "table.qual.legend.qualified" : "table.qual.legend.through"),
         open: complete ? null : i.msg("table.qual.legend.open"),
         out: i.msg("table.qual.legend.out"),
         hint: i.msg("table.qual.legend.hint"),

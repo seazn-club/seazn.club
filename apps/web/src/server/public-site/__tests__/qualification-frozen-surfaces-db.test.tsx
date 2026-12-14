@@ -62,6 +62,8 @@ afterAll(async () => {
 const NAMES = ["Ann", "Ben", "Cat", "Dan"];
 /** R24 pick 17 A. */
 const QUALIFIED = "Qualified";
+// P1 G3 (#3): the word of a played-out table whose stage is still open - the past tense waits for Complete.
+const THROUGH = "Through";
 
 interface Rig {
   auth: AuthCtx;
@@ -156,10 +158,12 @@ describe.skipIf(!HAS_DB)("X-QS-1 a finished league keeps its cut on every surfac
     expect(live.table.legend.open).toBe("Still open");
     expect(await playAll(r)).toBe(1);
 
-    // every line played, not yet Completed: nobody is seated, so the markers freeze from the final table's own order
+    // every line played, not yet Completed: nobody is seated, so the markers freeze from the final table's own order - in
+    // the present tense until the stage is completed (P1 G3 #3)
     const before = await pageTable(r);
     expect(before.stage.qualified, "nobody seated yet").toBeNull();
-    expect(byName(r, before.view!.rows)).toEqual({ Ann: QUALIFIED, Ben: QUALIFIED, Cat: "Out", Dan: "Out" });
+    expect(byName(r, before.view!.rows)).toEqual({ Ann: THROUGH, Ben: THROUGH, Cat: "Out", Dan: "Out" });
+    expect(before.view!.table.label).toBe("Top 2 go through to Finals");
 
     // the producer: Complete seeds Finals on_complete; V540 publishes who went through, in its stored order
     await completeStage(r.auth, r.stageId);
@@ -265,7 +269,8 @@ async function orgTable(r: Rig) {
     fixtures: await qualificationFixtures(data.fixtures, module_, data.stages),
     entrantStatuses: Object.fromEntries(data.entrants.map((e) => [e.id, e.status])),
     entrantNames: Object.fromEntries(data.entrants.map((e) => [e.id, e.display_name])),
-  })({ id: r.stageId, kind: "league", ...meta } as never, { pool_id: null, rows: snap.rows as never });
+    // the console page hands the view the stage's own status beside its meta (P1 G3 #3)
+  })({ id: r.stageId, kind: "league", status: data.stages.find((s) => s.id === r.stageId)!.status, ...meta } as never, { pool_id: null, rows: snap.rows as never });
   return { meta, view };
 }
 
@@ -275,8 +280,7 @@ async function everySurface(r: Rig) {
   const org = byName(r, (await orgTable(r)).view?.rows ?? {});
   const doc = CompetitionHubDoc.parse(await loadCompetitionHub(r.slugs[0], r.slugs[1], new Date(), { uncached: true }));
   const hubTable = doc.tables.find((t) => t.divisionId === r.divisionId && t.qualification !== null);
-  const hubLabel: Record<string, string> = { qualified: QUALIFIED, out: "Out" };
-  const hub = Object.fromEntries(NAMES.map((n) => [n, hubLabel[hubTable?.rows.find((x) => x.name === n)?.qual?.status ?? ""] ?? "none"]));
+  const hub = Object.fromEntries(NAMES.map((n) => [n, hubTable?.rows.find((x) => x.name === n)?.qual?.label ?? "none"]));
   const root = await EmbedWidgetPage({ params: Promise.resolve({ id: r.divisionId, widget: "standings" }) });
   const html = renderToStaticMarkup(elements(root).find((el) => el.type === StandingsTable)!);
   const ranked = (await pageTable(r)).view;
@@ -302,12 +306,13 @@ describe.skipIf(!HAS_DB)("I-1 a cut-line tie waiting on the organiser's pick sho
     expect(rowOf(lotLoser).rank, "premise: the class holds 2nd and 3rd, across the cut of 2").toBe(3);
 
     // 1. every line played, not yet Completed: the tie straddles the cut - no verdict on Ben or Cat; Ann and Dan keep theirs
-    const waiting = { Ann: QUALIFIED, Ben: "none", Cat: "none", Dan: "Out" };
+    const open = { Ann: THROUGH, Ben: "none", Cat: "none", Dan: "Out" };
     const before = await everySurface(r);
-    expect(before.page, "division page, before Complete").toEqual(waiting);
-    expect(before.org, "organiser console, before Complete").toEqual(waiting);
-    expect(before.hub, "hub, before Complete").toEqual(waiting);
-    expect(before.ranked!.table.label, "the line still stands at the cut").toBe("Top 2 went through to Finals");
+    expect(before.page, "division page, before Complete").toEqual(open);
+    expect(before.org, "organiser console, before Complete").toEqual(open);
+    expect(before.hub, "hub, before Complete").toEqual(open);
+    expect(before.ranked!.table.label, "the line still stands at the cut, in the present tense").toBe("Top 2 go through to Finals");
+    const waiting = { Ann: QUALIFIED, Ben: "none", Cat: "none", Dan: "Out" };
 
     // 2. Complete (setup): a draft, its tie flagged - still nobody seated, still no verdict for the class
     await completeStage(r.auth, r.stageId);
@@ -341,12 +346,12 @@ describe.skipIf(!HAS_DB)("I-1 a cut-line tie waiting on the organiser's pick sho
     expect(after.html).toContain(`aria-label="Rank ${rowOf(lotWinner).rank}, Out, show details"`);
   });
 
-  it("the positive pair: the same tie wholly above the cut (Top 3) freezes at once - nothing waits on the pick", async () => {
+  it("the positive pair: the same tie wholly above the cut (Top 3) keeps every verdict at once - nothing waits on the pick", async () => {
     // Ben and Cat level at 2nd-3rd, the cut at 3: both go through whatever the pick, so every row keeps its verdict.
     const r = await league("setup");
     await sql`update stages set progression = jsonb_set(progression, '{sources,0,take,0,to}', '3'::jsonb) where id = ${r.finalsId}`;
     expect(await playTied(r)).toBe(6);
-    const all = { Ann: QUALIFIED, Ben: QUALIFIED, Cat: QUALIFIED, Dan: "Out" };
+    const all = { Ann: THROUGH, Ben: THROUGH, Cat: THROUGH, Dan: "Out" };
     const s = await everySurface(r);
     expect(s.page).toEqual(all);
     expect(s.org).toEqual(all);

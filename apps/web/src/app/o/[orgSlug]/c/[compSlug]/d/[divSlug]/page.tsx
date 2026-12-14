@@ -85,7 +85,7 @@ import { lineupCatalogFor } from "@/server/usecases/lineup-catalog";
 import { effectiveEntrantModel, type TableStageKind, type TiebreakerKey } from "@seazn/engine/sport";
 import type { ProgressionSpec } from "@seazn/engine/competition";
 import { confirmedDrawReopens as confirmedDrawReopensFor, seedingSourceReady } from "@/lib/seeding-source-ready";
-import { proposalStatusByStage } from "@/lib/advance-stage";
+import { KNOCKOUT_TARGET_KINDS, proposalStatusByStage } from "@/lib/advance-stage";
 import { plateCardStatesFor } from "@/server/usecases/plate-field";
 import { sql, withTenant } from "@/lib/db";
 import { DivisionDangerZone } from "@/components/v2/division-danger-zone";
@@ -421,9 +421,11 @@ export default async function DivisionPage({
   // "draft" = computed, waiting for the organiser to confirm it. "stale" = a
   // source's standings moved underneath it and it needs recomputing. Both are
   // waiting on a human; "confirmed" is done and never nags.
-  const pendingSeedProposals = seedProposals.filter(
-    (p) => p?.status === "draft" || p?.status === "stale",
-  ).length;
+  const drawsToConfirm = seedingStages.filter((_, i) => {
+    const status = seedProposals[i]?.status;
+    return status === "draft" || status === "stale";
+  });
+  const pendingSeedProposals = drawsToConfirm.length;
   // F3 Task 5 (5a) — the roster-drift banner StagesPanel renders per stage.
   // Only the ROOT stage (no progression source) draws fixtures directly from
   // the live active roster (getStageRosterDrift's own doc comment,
@@ -1132,6 +1134,24 @@ export default async function DivisionPage({
 
         {tab === "entrants" && (
           <div className="space-y-6">
+            {/* P1 G3 (#4): a withdrawal can send a confirmed draw back to "not confirmed" while the organiser is on this tab;
+                say so here, with the way to the card. `drawsToConfirm` is empty for a viewer and for a frozen competition. */}
+            {drawsToConfirm.length > 0 && (
+              <div data-testid="entrants-draw-needs-confirm" role="status" className="card space-y-1 border-amber-200 bg-amber-50 p-4 text-sm text-amber-900">
+                {drawsToConfirm.map((st) => (
+                  <p key={st.id} className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
+                    <span>
+                      {KNOCKOUT_TARGET_KINDS.has(st.kind)
+                        ? t(dict, "progression.confirmNeeded.knockout")
+                        : t(dict, "progression.confirmNeeded.stage", { stage: st.name })}
+                    </span>
+                    <Link className="inline-flex min-h-11 items-center font-semibold underline" href={`${routes.division(orgSlug, compSlug, divSlug, "fixtures")}#progression-${st.id}`}>
+                      {t(dict, "progression.confirmNeeded.link")}
+                    </Link>
+                  </p>
+                ))}
+              </div>
+            )}
             {/* Match Day C4 (owner, 2026-10-31): the entrant kinds left Settings for the top of this tab, organiser only - they decide
                 what the add-entrant form below offers. `canEdit` here is the PAGE-level organiser (a viewer never gets the block);
                 the block itself is handed `editable`, so a billing-frozen club's organiser sees it read-only, as Settings showed it.
@@ -1415,7 +1435,7 @@ export default async function DivisionPage({
                   const qualification =
                     stageMeta && qualificationFor
                       ? qualificationFor(
-                          { id: stage.id, kind: stage.kind, ...stageMeta },
+                          { id: stage.id, kind: stage.kind, status: stage.status, ...stageMeta },
                           { pool_id: poolId, rows: snap.rows as StandingsRow[] },
                         )
                       : null;

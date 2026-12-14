@@ -107,6 +107,7 @@ vi.mock("@/server/external-play/camera-policy", async (importOriginal) => {
 
 import DivisionPage from "../page";
 import { LaunchActions } from "@/components/v2/launch-actions";
+import { getSeedProposal } from "@/server/usecases/stages";
 
 const PAGE = {
   auth: { orgId: "org-1", userId: "user-1", role: "owner" },
@@ -235,5 +236,73 @@ describe("T15 F8 Start's field count", () => {
     state.stages = [stage("league")];
     expect((await launchProps("standings")).activeEntrants).toBe(0);
     expect(state.americanoField).not.toHaveBeenCalled();
+  });
+});
+
+// P1 group 3 (#4): a withdrawal after a confirmed draw sends the draw back to "not confirmed", and the organiser is usually on
+// the Entrants tab when that happens - so the tab says so, with the way to the card. Same scaffold, same page.
+describe("#4 the Entrants tab says a draw is waiting to be confirmed", () => {
+  const LEAGUE = { id: "st-1", seq: 1, kind: "league", name: "League", status: "complete", config: {}, progression: null };
+  const next = (kind: string, name: string) => ({
+    id: "st-2",
+    seq: 2,
+    kind,
+    name,
+    status: "pending",
+    config: {},
+    progression: { timing: "setup", placement: "rank_order", sources: [{ stage: "previous", take: [{ kind: "rankRange", from: 1, to: 2 }] }] },
+  });
+  const proposed = (status: "draft" | "stale" | "confirmed" | null) =>
+    vi.mocked(getSeedProposal).mockResolvedValue(status === null ? (null as never) : ({ status } as never));
+  /** The banner's words and links on the page a tab returns; null when there is no banner. */
+  async function banner(tab = "entrants") {
+    const found: ReactElement[] = [];
+    walk(await renderPage(tab), (el) => {
+      if ((el.props as Record<string, unknown>)["data-testid"] === "entrants-draw-needs-confirm") found.push(el);
+    });
+    expect(found.length, "at most one banner").toBeLessThan(2);
+    if (found.length === 0) return null;
+    const words: string[] = [];
+    const hrefs: string[] = [];
+    walk(found[0]!, (el) => {
+      const { children, href } = el.props as { children?: unknown; href?: unknown };
+      if (typeof href === "string") hrefs.push(href);
+      for (const c of [children].flat()) if (typeof c === "string") words.push(c);
+    });
+    return { words, hrefs };
+  }
+
+  it("a draft or a stale draw: the banner, naming the knockout and linking to its card on Fixtures", async () => {
+    state.stages = [LEAGUE, next("knockout", "Finals")];
+    let checked = 0;
+    for (const status of ["draft", "stale"] as const) {
+      proposed(status);
+      const b = (await banner())!;
+      expect(b.words, status).toEqual(["The knockout draw needs confirming.", "Open the draw"]);
+      expect(b.hrefs, status).toEqual(["/o/org/c/comp/d/div?tab=fixtures#progression-st-2"]);
+      checked++;
+    }
+    expect(checked).toBe(2);
+  });
+
+  it("a group stage waiting for its draw is named", async () => {
+    state.stages = [{ ...LEAGUE, kind: "group" }, next("group", "Super groups")];
+    proposed("draft");
+    expect((await banner())!.words).toContain("The Super groups draw needs confirming.");
+  });
+
+  it("no banner: confirmed, never drawn, a viewer, or another tab", async () => {
+    state.stages = [LEAGUE, next("knockout", "Finals")];
+    let checked = 0;
+    for (const status of ["confirmed", null] as const) {
+      proposed(status);
+      expect(await banner(), String(status)).toBeNull();
+      checked++;
+    }
+    proposed("draft");
+    expect(await banner("standings"), "the standings tab").toBeNull();
+    pageAuth.requireDivisionPage.mockResolvedValue({ ...PAGE, canEdit: false });
+    expect(await banner(), "a viewer").toBeNull();
+    expect(checked).toBe(2);
   });
 });

@@ -73,6 +73,7 @@ function settled(): QualificationViewInput {
     stage: {
       id: "S",
       kind: "league",
+      finished: true,
       meta: {
         qualifyCount: 1, qualifyPerGroup: false, nextStageName: "Finals", swissRounds: null,
         pointsRule: null, hasRankOverrides: false, tablePointsRule: null,
