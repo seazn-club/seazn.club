@@ -1022,11 +1022,28 @@ describe("e2e CI wiring", () => {
     // The pattern is not dead: the writer that buys a pass, a pack and Pro matches it (the pair of "no other spec matches").
     expect(READS_A_SALE_PRICE.test(text("walkthrough/discount-switch.spec.ts")), "the reader pattern matches the writer that opens those checkouts").toBe(true);
 
+    // The slices are READ FROM e2e.yml's matrix legs (the `- group:` blocks the sibling guards parse), never typed here: a sixth slice added
+    // to the workflow is a new leg this test must look at, and a typed list would silently skip it. A floor on each count keeps a parse
+    // that found nothing from reading as "nothing to check".
+    const yml = readFileSync(join(REPO_ROOT, ".github/workflows/e2e.yml"), "utf8")
+      .split("\n")
+      .map((line) => line.replace(/(^|\s)#.*$/, ""))
+      .join("\n");
+    const field = (block: string, key: string): string => (new RegExp(`\\n\\s*${key}: *(.*)`).exec(block)?.[1] ?? "").trim().replace(/^""$/, "");
+    const matrix = yml
+      .split(/\n\s*- group: /)
+      .slice(1)
+      .map((block) => ({ project: field(block, "project"), slice: field(block, "slice"), wslice: field(block, "walkthrough_slice") }));
+    const parallelSlices = [...new Set(matrix.filter((l) => l.project === "parallel" && l.slice !== "").map((l) => l.slice))];
+    const walkthroughSlices = [...new Set(matrix.filter((l) => l.project === "walkthrough" && l.wslice !== "").map((l) => l.wslice))];
+    expect(parallelSlices.length, `parallel slices e2e.yml dispatches: ${parallelSlices.join(", ")}`).toBeGreaterThanOrEqual(4);
+    expect(walkthroughSlices.length, `walkthrough slices e2e.yml dispatches: ${walkthroughSlices.join(", ")}`).toBeGreaterThanOrEqual(5);
+
     const legs: { name: string; project: ProjectLike; concurrent: boolean }[] = [];
-    for (const slice of ["heavy", "mid", "extra", "rest"]) {
+    for (const slice of parallelSlices) {
       legs.push({ name: `parallel/${slice}`, project: projectNamed(await configFor(slice), "parallel"), concurrent: true });
     }
-    for (const slice of ["capture", "stream", "sponsor", "heavy", "rest"]) {
+    for (const slice of walkthroughSlices) {
       legs.push({ name: `walkthrough/${slice}`, project: projectNamed(await configFor(undefined, slice), "walkthrough"), concurrent: true });
     }
     // One worker: its files run one after another, never beside each other (pinned against e2e.yml just below).
@@ -1054,7 +1071,6 @@ describe("e2e CI wiring", () => {
     expect(offenders, "a spec that reads a sale-priced surface would see another spec's sale; move one of them to a leg of its own").toEqual([]);
 
     // The serial exemption rests on one worker, so the step that runs the project must still say so.
-    const yml = readFileSync(join(REPO_ROOT, ".github/workflows/e2e.yml"), "utf8");
     expect(yml, "e2e.yml runs the serial project on ONE worker").toMatch(/playwright test --project=serial --workers=1\b/);
   });
 
