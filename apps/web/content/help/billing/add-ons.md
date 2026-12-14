@@ -9,7 +9,7 @@ An add-on buys more of one thing without changing your plan. The **Add-ons** pag
 
 ## Extra organisations
 
-One subscription already covers several organisations: Pro covers {{plan:orgs.max_owned:pro}}, and Enterprise is unlimited. Each organisation after the first costs no more than half the base rate, up to that limit. When every place is full, an extra organisation raises the limit by one for the whole billing group, so you do not have to change plan. See [billing groups](/help/billing/groups) for how organisations share a bill.
+One subscription already covers several organisations: Pro covers {{plan:orgs.max_owned:pro}}. Each organisation after the first costs no more than half the base rate, up to that limit. When every place is full, an extra organisation raises the limit by one for the whole billing group, so you do not have to change plan. See [billing groups](/help/billing/groups) for how organisations share a bill.
 
 Extra organisation places are added by our team. There is no way to buy one on screen. To add one, [contact us](/contact?topic=more-orgs) and say how many organisations you run. On a Pro bill with a card subscription, the **Add-ons** page counts the organisations on the bill against its limit and says, for example, "Extra organisation places are arranged by our team. This bill has 0. Contact us to change them." Its **Contact us** link opens the same contact page.
 
@@ -43,7 +43,7 @@ Everyone who can open **Add-ons** sees the same page: the person who pays, and e
 - **On Pro with a card subscription**, the page counts the organisations on the bill, says how many extra places it has, and links to the contact page.
 - **On Community**, the page says **Add-ons are available on Pro. Upgrade to go past the Community limit.**
 - **On Pro without a card subscription**, for example while a plan set up by our team is active, the page says **Extra organisations need an active paid subscription. Complete checkout on the Billing tab first.**
-- **On Enterprise**, the page says **Your plan already covers unlimited organisations — there is nothing to add here.**
+- **With no limit on organisations**, which our team can set for one organisation, the page says **Your plan already covers unlimited organisations — there is nothing to add here.**
 
 ## If you remove extra organisations
 

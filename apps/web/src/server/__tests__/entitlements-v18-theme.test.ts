@@ -3,7 +3,7 @@
 //
 // `dashboard.branding` used to gate two unrelated things — removing the
 // "Powered by seazn.club" badge AND the accent colour on every public surface.
-// V396 made badge removal enterprise-only, and took a paying Pro customer's
+// V396 took badge removal off Pro (it is a staff grant for one organisation now), and took a paying Pro customer's
 // brand colour off their public pages with it. This suite is the witness that
 // the two are now independent, so the next ruling that moves ONE of them
 // cannot silently move the other.
@@ -35,6 +35,7 @@ vi.mock("next/cache", () => ({
 import { sql } from "@/lib/db";
 import { hasFeature, invalidateOrgEntitlements } from "@/lib/entitlements";
 import { setOrgPlan } from "@/lib/__tests__/_billing-group";
+import { grantStaffBool } from "@/lib/__tests__/_staff-grant";
 import type { AuthCtx } from "@/server/api-v1/auth";
 import { getPublicCompetition, getPublicOrg } from "@/server/public-site/data";
 import { orgBoardChrome } from "@/server/slideshow-data";
@@ -118,11 +119,13 @@ describe.skipIf(!HAS_DB)("the public accent colour (V397: dashboard.theme)", () 
     expect(await hasFeature(scene.orgId, "dashboard.theme")).toBe(false);
   });
 
-  it("reaches an ENTERPRISE org, which also removes the badge", async () => {
-    const scene = await seedScene("enterprise");
+  it("still reaches a PRO org's landing page when staff also grant it badge removal: the two keys move independently", async () => {
+    const scene = await seedScene("pro");
+    await grantStaffBool(scene.orgId, "dashboard.branding", true);
     const page = await getPublicOrg(scene.orgSlug);
     expect(accentOf(page!.org.branding)).toBe(ACCENT);
-    expect(page!.org.branded).toBe(true);
+    expect(page!.org.branded).toBe(true); // badge REMOVED by the grant: dashboard.branding
+    expect(await hasFeature(scene.orgId, "dashboard.theme")).toBe(true);
   });
 
   it("carries a PRO competition's own colour through public_competitions_v", async () => {

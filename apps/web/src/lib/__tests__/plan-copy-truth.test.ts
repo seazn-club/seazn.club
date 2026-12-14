@@ -129,8 +129,8 @@ const quantifiedProducts: QuantifiedProduct[] = [
 // change shipped with no running witness at all while the suite looked clean.
 //
 // The three tests that read it are gone with it (see below). Nothing replaces
-// them: they asserted a description for a plan that no longer has one, and
-// `enterprise` has no seed product to describe — it is not purchasable.
+// them: they asserted a description for a plan that no longer has one, and no
+// other plan has a seed product to describe in its place.
 
 // ─────────────────────────────────────────────────────────────────────────────
 // The guards, against the real seed.
@@ -332,11 +332,11 @@ describe.skipIf(!HAS_DB)("stripe-plans.json quotes the numbers the matrix enforc
   //   • "Pro Plus's unlimited-scale claim is unlimited on Plus and capped on Pro"
   //   • "Pro Plus's 'largest credit grant' claim is the matrix's strict maximum"
   //
-  // They are DELETED rather than repointed at `enterprise`, and the reason is
-  // not that the tier changed name. Enterprise has no `stripe-plans.json`
-  // entry at all — design §4 makes it a Contact-us conversation, never a
-  // priced, self-serve SKU — so there is no seed description for any of the
-  // three to read. A guard over a description that does not exist would pass
+  // They are DELETED rather than repointed at another plan, and the reason is
+  // not that the tier changed name. No plan above Pro has a `stripe-plans.json`
+  // entry at all — it is a Contact-us conversation, never a priced,
+  // self-serve SKU — so there is no seed description for any of the three to
+  // read. A guard over a description that does not exist would pass
   // vacuously, which is worse than its absence.
   //
   // The mechanism each one proved is NOT lost:
@@ -348,9 +348,9 @@ describe.skipIf(!HAS_DB)("stripe-plans.json quotes the numbers the matrix enforc
   //   • "quotes its own live organisation allowance" below still walks every
   //     plan the seed DOES carry;
   //   • the credit-superlative check has nothing left to guard: no surviving
-  //     seed description claims a credit superlative. If Enterprise ever gains
-  //     public copy, that copy needs this check rebuilt against it — recorded
-  //     as owed in the v18 _INDEX.md.
+  //     seed description claims a credit superlative. If a plan above Pro ever
+  //     gains public copy, that copy needs this check rebuilt against it —
+  //     recorded as owed in the v18 _INDEX.md.
 
   // Every plan description quotes its group ceiling in prose. That number is
   // `orgs.max_owned`, and exceeding it is a PURCHASE (the extra-org add-on,

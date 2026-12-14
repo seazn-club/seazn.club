@@ -45,6 +45,7 @@ import {
   assertWithinGroupCap,
   billablePlanQuantity,
   capacityBasis,
+  groupCapResolvingOrg,
   groupIdsOwnedBy,
   groupOrgLimit,
   nextAttachOnPaidPlace,
@@ -54,6 +55,7 @@ import {
 } from "@/lib/billing-group";
 import { PaymentRequiredError } from "@/lib/errors";
 import { featureReason } from "@/lib/feature-copy";
+import { grantStaffInt } from "./_staff-grant";
 import { groupAcceptsOrgs } from "@/lib/subscription-status";
 
 const HAS_DB = !!process.env.DATABASE_URL;
@@ -174,8 +176,7 @@ describe("assertWithinGroupCap — a full group is refused with no purchase offe
 // Pure — no DB, so CI's no-database unit job runs it.
 // A bill takes another organisation only if it is Community or has a LIVE Stripe
 // subscription. A paid plan with no Stripe subscription — a ride-out a detach
-// minted, a staff comp, a staff trial grant — is closed, Enterprise included
-// (owner, 2026-11-22). past_due, cancelling and inactive are NOT this rule's
+// minted, a staff comp, a staff trial grant — is closed (owner, 2026-11-22). past_due, cancelling and inactive are NOT this rule's
 // business: their own gates run first in attachOrgToGroup, which is why a
 // past_due or `incomplete` row answers `true` here.
 //
@@ -200,7 +201,6 @@ describe("groupAcceptsOrgs — ride-out and comp bills take no new organisations
     ["incomplete Pro (live; refused by the inactive gate)", { plan_key: "pro", stripe_subscription_id: "sub_1", status: "incomplete" }, true],
     ["ride-out or staff comp: paid plan, no Stripe", { plan_key: "pro", stripe_subscription_id: null, status: "active" }, false],
     ["staff trial grant: paid plan trialing, no Stripe", { plan_key: "pro", stripe_subscription_id: null, status: "trialing" }, false],
-    ["Enterprise, no Stripe (owner 2026-11-22: closed too)", { plan_key: "enterprise", stripe_subscription_id: null, status: "active" }, false],
     ["cancelled Pro (dead id kept; also a win-back comp)", { plan_key: "pro", stripe_subscription_id: "sub_1", status: "canceled" }, false],
   ] as const;
 
@@ -211,7 +211,7 @@ describe("groupAcceptsOrgs — ride-out and comp bills take no new organisations
     // would inflate this count without testing anything more.
     const distinct = new Set(cases.map(([, g]) => JSON.stringify(g)));
     expect(distinct.size).toBe(cases.length);
-    expect(cases.length).toBe(11);
+    expect(cases.length).toBe(10);
     // Both answers are represented, so neither a `return true` nor a
     // `return false` mutant can pass the table.
     expect(cases.filter(([, , w]) => w).length).toBeGreaterThan(0);
@@ -502,18 +502,16 @@ describe.skipIf(!HAS_DB)("the group cap counts orgs in the GROUP", () => {
     );
   });
 
-  it("never refuses an Enterprise group — its orgs.max_owned is unlimited", async () => {
-    // Pro Plus used to sit here with a finite 10. Enterprise replaced it with a
-    // NULL cap (V393), which is a different property worth its own case: the
-    // guard must read null as "no ceiling" rather than as zero, which is what a
-    // missing row would resolve to.
-    const [row] = await sql<{ int_value: number | null }[]>`
-      select int_value from plan_entitlements
-       where plan_key = 'enterprise' and feature_key = 'orgs.max_owned'`;
-    expect(row, "enterprise must HAVE an orgs.max_owned row — a missing one denies").toBeDefined();
-    expect(row!.int_value, "enterprise orgs.max_owned must be unlimited").toBeNull();
-
-    const big = await seedGroup("enterprise", 12);
+  it("never refuses a group whose cap-resolving org carries a staff grant of unlimited orgs: the guard reads null as no ceiling, not as zero", async () => {
+    // A NULL cap is a property worth its own case: the guard must read null as "no ceiling" rather than as zero, which is what a
+    // missing row would resolve to. Reached through the staff grant (`int_value` NULL = unlimited) on the one org that speaks for the group.
+    const big = await seedGroup("pro", 12);
+    await expect(assertGroupMayHoldAnotherOrg(big.subId), "premise: without the grant a Pro group of 12 is full").rejects.toBeInstanceOf(
+      PaymentRequiredError,
+    );
+    const resolving = await groupCapResolvingOrg(big.subId);
+    expect(resolving, "premise: the group has an org to speak for it").not.toBeNull();
+    await grantStaffInt(resolving!.id, "orgs.max_owned", null);
     await expect(assertGroupMayHoldAnotherOrg(big.subId)).resolves.toBeUndefined();
   });
 });

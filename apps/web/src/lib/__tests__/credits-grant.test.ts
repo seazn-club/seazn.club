@@ -36,12 +36,11 @@ const uniq = () => randomUUID().slice(0, 8);
 
 /** `ai.credits.monthly` per plan, READ from the live matrix rather than typed
  *  here — the ladder has already moved three times (V320 community 10 / pro 60,
- *  V393 community 5 / pro 35 / enterprise 500, V395 pro 25) and a typed number
+ *  V393 community 5 / pro 35, V395 pro 25) and a typed number
  *  stops testing the arithmetic the moment it drifts. */
 const rate: Record<string, number> = {};
 /** Same rule for the one-time trial grant, which V395 moved to 15 and V526 to 8, on PRO ONLY
- *  — enterprise keeps 20, deliberately (its numbers are set per deal), so the
- *  two rungs must be read separately and never assumed equal. */
+ *  (Community carries no trial row), so it is read separately and never assumed equal to the monthly rate. */
 const trial: Record<string, number> = {};
 
 beforeAll(async () => {
@@ -55,12 +54,11 @@ beforeAll(async () => {
      where feature_key = 'ai.credits.trial'`;
   for (const r of trialRows) if (r.int_value !== null) trial[r.plan_key] = r.int_value;
   expect(trial.pro, "no pro ai.credits.trial row").toBeGreaterThan(0);
-  expect(trial.enterprise, "no enterprise ai.credits.trial row").toBeGreaterThan(0);
-  // Anti-vacuity: these tests multiply and compare the two rungs, so both must
+  // Anti-vacuity: these tests multiply and compare the two plans' rates, so both must
   // exist and they must DIFFER, or every assertion below is satisfied by zero.
   expect(rate.pro, "no pro ai.credits.monthly row").toBeGreaterThan(0);
-  expect(rate.enterprise, "no enterprise ai.credits.monthly row").toBeGreaterThan(0);
-  expect(rate.enterprise).not.toBe(rate.pro);
+  expect(rate.community, "no community ai.credits.monthly row").toBeGreaterThan(0);
+  expect(rate.community).not.toBe(rate.pro);
 });
 
 async function seedOrg(): Promise<string> {
@@ -82,12 +80,12 @@ describe.skipIf(!HAS_DB)("ai credit wallet — grants", () => {
 
     it("is a no-op on a second call in the same period", async () => {
       const walletId = randomUUID();
-      await grantMonthly(walletId, "enterprise", 2);
-      expect(await balance(walletId)).toBe(rate.enterprise! * 2);
+      await grantMonthly(walletId, "pro", 2);
+      expect(await balance(walletId)).toBe(rate.pro! * 2);
 
-      const secondGrant = await grantMonthly(walletId, "enterprise", 2);
+      const secondGrant = await grantMonthly(walletId, "pro", 2);
       expect(secondGrant).toBe(0);
-      expect(await balance(walletId)).toBe(rate.enterprise! * 2);
+      expect(await balance(walletId)).toBe(rate.pro! * 2);
     });
 
     it("grants nothing for a plan with no ai.credits.monthly row", async () => {
@@ -174,23 +172,18 @@ describe.skipIf(!HAS_DB)("ai credit wallet — grants", () => {
       expect(await balance(subId)).toBe(trial.pro);
       // Owner 2026-11-16 (V526): a trial never hands out more than a paid month of the same plan does.
       expect(trial.pro, "pro's trial grant against its monthly grant").toBeLessThanOrEqual(rate.pro!);
-      // V395 (W2 T12) cut PRO's trial below enterprise's 20 (V526 took it to 8) — an
-      // asymmetry the owner confirmed deliberately, because enterprise numbers
-      // are set per deal. Pinned so a later wave "tidying" the two back into
-      // one number reds here instead of shipping.
-      expect(trial.pro).toBeLessThan(trial.enterprise!);
     });
 
     it("is a no-op on a second call for the same org", async () => {
       const orgId = await seedOrg();
-      const subId = await setOrgPlan(orgId, "enterprise");
+      const subId = await setOrgPlan(orgId, "pro");
 
       await grantTrial(orgId);
-      expect(await balance(subId)).toBe(trial.enterprise);
+      expect(await balance(subId)).toBe(trial.pro);
 
       const secondGrant = await grantTrial(orgId);
       expect(secondGrant).toBe(0);
-      expect(await balance(subId)).toBe(trial.enterprise);
+      expect(await balance(subId)).toBe(trial.pro);
     });
 
     it("is a no-op when trial_used_at is already set (trial used another way)", async () => {

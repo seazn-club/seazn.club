@@ -39,7 +39,7 @@ Open the competition, then **Settings**. In **Status**, choose **published** and
 
 ## How many you can have
 
-Your plan limits how many competitions can be active at once. A draft counts. Community allows {{plan:competitions.max_active:community}}. Pro and Enterprise set no limit.
+Your plan limits how many competitions can be active at once. A draft counts. Community allows {{plan:competitions.max_active:community}}. Pro sets no limit.
 
 At the limit, the form says "Your plan's active-competition limit is reached." and links to plans. Setting a competition to **completed** frees its place for a new one.
 

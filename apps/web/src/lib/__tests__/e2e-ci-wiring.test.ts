@@ -204,6 +204,10 @@ const WALKTHROUGH_SPECS: string[] = [
   "rs007-invite-pay-cancel.spec.ts",
   "rs007-money-matrix.spec.ts",
   "event-pass.spec.ts",
+  // The discount switch against the real sandbox: staff switch a sale on through the admin section, and the Event Pass, a Seazn credit
+  // pack and Pro each open a Checkout Session that carries the coupon at Stripe's own half-up price with no code box, then off brings the
+  // code box back. Skips without a test-mode key (and FAILS on CI without one). The heavy leg, for the sale rows being global to its database.
+  "discount-switch.spec.ts",
   // The player payment page's card path: chase mail -> /r/pay/<token> -> hosted Checkout -> "Paid", and a second Pay reusing
   // the same session. Opt-in on the same secrets as registration-connect.spec.ts.
   "registration-pay-page-card.spec.ts",
@@ -981,11 +985,14 @@ describe("e2e CI wiring", () => {
     expect(present.filter((f) => selects(sponsor, f))).toEqual(["walkthrough/sponsor-stream-matrix.spec.ts"]);
 
     // The heavy carve-out is these files (quick-match and rs007-money-matrix since 2026-11-26; the three overlay seam walkthroughs since
-    // 2026-12-06, run 47705654742: rest 1/4 was cancelled at the cap with group3-overlay-seam added to a shard that was already 17-19 min),
+    // 2026-12-06, run 47705654742: rest 1/4 was cancelled at the cap with group3-overlay-seam added to a shard that was already 17-19 min;
+    // discount-switch since 2026-12-14, for a reason that is not the clock: it switches the GLOBAL sale rows on, and a CI leg has a database
+    // of its own, so this leg, where no other spec opens a pass, pack or Pro checkout, is where a sale changes no other spec's price),
     // every one of which must exist and be its only matches.
     const heavy = projectNamed(await configFor(undefined, "heavy"), "walkthrough");
     const heavyFiles = [
       "walkthrough/cricket-overlay-seam.spec.ts",
+      "walkthrough/discount-switch.spec.ts",
       "walkthrough/group12-overlay-seam.spec.ts",
       "walkthrough/group3-overlay-seam.spec.ts",
       "walkthrough/quick-match.spec.ts",
@@ -993,6 +1000,78 @@ describe("e2e CI wiring", () => {
     ];
     for (const f of heavyFiles) expect(present, `the heavy carve-out names "${f}", which does not exist`).toContain(f);
     expect(present.filter((f) => selects(heavy, f))).toEqual(heavyFiles);
+  });
+
+  // A SALE IS A GLOBAL ROW. `platform_settings discount.*` is one row per product for the whole database, not per org, so a spec that
+  // switches one on changes the price on every page and checkout that reads it, for every spec running AT THE SAME TIME on that database.
+  // A CI leg has a database of its own, so the isolation is the LEG: this test pins that no spec that reads a sale-priced surface shares
+  // a concurrent leg with a spec that writes a sale. The heavy walkthrough leg runs `--workers=3`, so three files overlap there; the
+  // serial project runs one worker (pinned below), so its files never do.
+  //
+  // Reads each spec's SOURCE for the surfaces: the pass, pack and Pro checkout routes, /pricing, the credits and billing settings pages,
+  // and the testids those draw. It does not follow imports into helpers, so a spec that reaches one of them only through a helper is
+  // not seen: a limit, stated, and the reason the match list is wide.
+  it("keeps every spec that reads a sale-priced surface out of a concurrent leg with a spec that writes a sale", async () => {
+    const WRITES_A_SALE = /setDiscountSql\(|admin-discount-/;
+    const READS_A_SALE_PRICE =
+      /pass-checkout|relay-checkout|billing\/checkout|api\/billing|\/pricing|settings\/credits|settings\/billing|data-pass-|\/upgrade|credits-stream-buy|data-pro-sale/;
+    const present = specFiles();
+    const text = (f: string): string => readFileSync(join(E2E_DIR, f), "utf8");
+    const writers = present.filter((f) => WRITES_A_SALE.test(text(f)));
+    expect(writers.sort(), "the two discount specs are the specs that write a sale").toEqual(["discount-display.spec.ts", "walkthrough/discount-switch.spec.ts"]);
+    // The pattern is not dead: the writer that buys a pass, a pack and Pro matches it (the pair of "no other spec matches").
+    expect(READS_A_SALE_PRICE.test(text("walkthrough/discount-switch.spec.ts")), "the reader pattern matches the writer that opens those checkouts").toBe(true);
+
+    // The slices are READ FROM e2e.yml's matrix legs (the `- group:` blocks the sibling guards parse), never typed here: a sixth slice added
+    // to the workflow is a new leg this test must look at, and a typed list would silently skip it. A floor on each count keeps a parse
+    // that found nothing from reading as "nothing to check".
+    const yml = readFileSync(join(REPO_ROOT, ".github/workflows/e2e.yml"), "utf8")
+      .split("\n")
+      .map((line) => line.replace(/(^|\s)#.*$/, ""))
+      .join("\n");
+    const field = (block: string, key: string): string => (new RegExp(`\\n\\s*${key}: *(.*)`).exec(block)?.[1] ?? "").trim().replace(/^""$/, "");
+    const matrix = yml
+      .split(/\n\s*- group: /)
+      .slice(1)
+      .map((block) => ({ project: field(block, "project"), slice: field(block, "slice"), wslice: field(block, "walkthrough_slice") }));
+    const parallelSlices = [...new Set(matrix.filter((l) => l.project === "parallel" && l.slice !== "").map((l) => l.slice))];
+    const walkthroughSlices = [...new Set(matrix.filter((l) => l.project === "walkthrough" && l.wslice !== "").map((l) => l.wslice))];
+    expect(parallelSlices.length, `parallel slices e2e.yml dispatches: ${parallelSlices.join(", ")}`).toBeGreaterThanOrEqual(4);
+    expect(walkthroughSlices.length, `walkthrough slices e2e.yml dispatches: ${walkthroughSlices.join(", ")}`).toBeGreaterThanOrEqual(5);
+
+    const legs: { name: string; project: ProjectLike; concurrent: boolean }[] = [];
+    for (const slice of parallelSlices) {
+      legs.push({ name: `parallel/${slice}`, project: projectNamed(await configFor(slice), "parallel"), concurrent: true });
+    }
+    for (const slice of walkthroughSlices) {
+      legs.push({ name: `walkthrough/${slice}`, project: projectNamed(await configFor(undefined, slice), "walkthrough"), concurrent: true });
+    }
+    // One worker: its files run one after another, never beside each other (pinned against e2e.yml just below).
+    legs.push({ name: "serial", project: projectNamed(await configFor(undefined), "serial"), concurrent: false });
+
+    const offenders: string[] = [];
+    let legsWithAWriter = 0;
+    let readersChecked = 0;
+    for (const leg of legs) {
+      const inLeg = present.filter((f) => selects(leg.project, f));
+      const writing = inLeg.filter((f) => writers.includes(f));
+      if (writing.length === 0) continue;
+      legsWithAWriter++;
+      if (!leg.concurrent) continue;
+      if (writing.length > 1) offenders.push(`${leg.name}: two sale writers run side by side: ${writing.join(", ")}`);
+      for (const f of inLeg) {
+        if (writers.includes(f)) continue;
+        readersChecked++;
+        if (READS_A_SALE_PRICE.test(text(f))) offenders.push(`${leg.name}: ${f} reads a sale-priced surface beside ${writing.join(", ")}`);
+      }
+    }
+    // Anti-vacuity: both writers sit in a leg we looked at, and the concurrent one had neighbours to check (zero checked is a failure).
+    expect(legsWithAWriter, "legs holding a sale writer: the heavy walkthrough leg and the serial project").toBeGreaterThanOrEqual(2);
+    expect(readersChecked, "specs checked beside a concurrent sale writer").toBeGreaterThan(0);
+    expect(offenders, "a spec that reads a sale-priced surface would see another spec's sale; move one of them to a leg of its own").toEqual([]);
+
+    // The serial exemption rests on one worker, so the step that runs the project must still say so.
+    expect(yml, "e2e.yml runs the serial project on ONE worker").toMatch(/playwright test --project=serial --workers=1\b/);
   });
 
   // The two assertions the floors above cannot make. See WALKTHROUGH_SPECS for
@@ -3043,5 +3122,64 @@ describe("e2e.yml: a specs-only run uploads its pictures, pass or fail, and a fu
     expect(job, "e2e-specs aliases e2e-parallel's steps").toMatch(/^ {4}steps: \*e2e_steps\s*$/m);
     expect(job, "its one leg has slug specs, which the upload's condition keys on").toMatch(/^ +slug: specs\s*$/m);
     expect(jobBody("e2e-parallel"), "e2e-parallel declares the anchor").toMatch(/^ {4}steps: &e2e_steps\s*$/m);
+  });
+});
+
+// The affiliates specs (e2e/affiliates-page.spec.ts, the affiliate kit test in e2e/mobile/public-pages.spec.ts, and
+// revshare-attribution.spec.ts) `test.skip` unless NEXT_PUBLIC_REVSHARE_ENABLED=1 was baked into the BUILD and is in the Playwright
+// process, and e2e.yml leaves it off, so a run gave them no signal. The specs-only dispatch now takes an opt-in `revshare` input. What
+// is pinned: it exists and is off by default; only a specs run can take it (the step keys on `matrix.slug == 'specs'`); it is exported
+// before the install and the build so both the server and the runner see it; and NO job's env carries the variable (a full run is unchanged).
+describe("e2e.yml: the opt-in `revshare` input turns the Revshare switch on for a specs-only run and for nothing else", () => {
+  const yml = readFileSync(join(REPO_ROOT, ".github/workflows/e2e.yml"), "utf8")
+    .split("\n")
+    .map((line) => line.replace(/(^|\s)#.*$/, ""))
+    .join("\n");
+  const jobBody = (name: string): string => {
+    const starts = [...yml.matchAll(/^ {2}([A-Za-z0-9_-]+):\s*$/gm)];
+    const at = starts.findIndex((m) => m[1] === name);
+    expect(at, `e2e.yml has its ${name} job`).toBeGreaterThanOrEqual(0);
+    return yml.slice(starts[at]!.index!, starts[at + 1]?.index ?? yml.length);
+  };
+  const stepsOf = (job: string): string[] => {
+    const starts = [...job.matchAll(/^ {6}- /gm)];
+    return starts.map((m, i) => job.slice(m.index!, starts[i + 1]?.index ?? job.length));
+  };
+  const nameOf = (step: string) => /^ {6}- name: (.+)$/m.exec(step)?.[1]?.trim() ?? "";
+  const STEP = "Specs run — Revshare switch on (opt-in)";
+
+  it("is a boolean dispatch input, off by default", () => {
+    const inputs = yml.slice(yml.indexOf("\n    inputs:\n"), yml.indexOf("\nconcurrency:\n"));
+    expect(inputs).toMatch(/\n {6}revshare:\n(?: {8}.*\n)*? {8}type: boolean\n(?: {8}.*\n)*? {8}default: false\n/);
+  });
+
+  it("is taken by ONE step, in the shared step list the e2e-specs job aliases, that only a specs leg can run and that exports to GITHUB_ENV", () => {
+    const steps = stepsOf(jobBody("e2e-parallel"));
+    expect(steps.length, "anti-vacuity: steps read").toBeGreaterThan(10);
+    const matches = steps.filter((s) => nameOf(s) === STEP);
+    expect(matches, "exactly one such step in the shared list").toHaveLength(1);
+    const step = matches[0]!;
+    expect(/^ +if: *(.+?)\s*$/m.exec(step)?.[1], "only a specs leg that asked for it").toBe("matrix.slug == 'specs' && inputs.revshare");
+    expect(step).toContain('echo "NEXT_PUBLIC_REVSHARE_ENABLED=1" >> "$GITHUB_ENV"');
+    // before the install and before any build or run step: the variable is baked at BUILD time, so it must exist by then
+    const at = steps.indexOf(step);
+    const install = steps.findIndex((s) => /run: pnpm install --frozen-lockfile/.test(s));
+    const build = steps.findIndex((s) => /\bbuild\b/.test(nameOf(s)) || /next build|pnpm (?:run )?build|seazn-env/.test(s));
+    expect(install, "install step found").toBeGreaterThan(-1);
+    expect(at, "exported before the install").toBeLessThan(install);
+    if (build > -1) expect(at, "exported before the build").toBeLessThan(build);
+    expect(jobBody("e2e-specs"), "the specs job runs that list").toMatch(/^ {4}steps: \*e2e_steps\s*$/m);
+  });
+
+  it("no job's env sets the variable, and no other job has the step: a full run's environment is unchanged", () => {
+    expect(yml.match(/NEXT_PUBLIC_REVSHARE_ENABLED:/g), "no env: entry anywhere in the workflow, whichever job").toBeNull();
+    expect(yml.match(/echo "NEXT_PUBLIC_REVSHARE_ENABLED=/g), "one export in the whole workflow: the step's").toHaveLength(1);
+    let jobsChecked = 0;
+    for (const job of ["e2e-parallel", "e2e-serial", "e2e-mobile", "e2e-seazn", "e2e-specs"]) {
+      expect(jobBody(job), job).not.toMatch(/NEXT_PUBLIC_REVSHARE_ENABLED:/);
+      jobsChecked++;
+    }
+    expect(jobsChecked).toBe(5);
+    for (const job of ["e2e-serial", "e2e-mobile", "e2e-seazn"]) expect(stepsOf(jobBody(job)).map(nameOf), job).not.toContain(STEP);
   });
 });

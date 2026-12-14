@@ -24,7 +24,7 @@ import { setOrgPlan } from "@/lib/__tests__/_billing-group";
 const HAS_DB = !!process.env.DATABASE_URL;
 
 /** Every plan key the matrix carries. */
-const PLANS = ["community", "pro", "enterprise", "event_pass", "event_pass_l"] as const;
+const PLANS = ["community", "pro", "event_pass", "event_pass_l"] as const;
 
 async function seedOrg(): Promise<string> {
   const suffix = randomUUID().slice(0, 8);

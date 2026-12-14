@@ -1,24 +1,24 @@
 // `featurePlan()` answers ONE question: what is the CHEAPEST plan that
 // unlocks this feature key? (`feature-copy.ts`.) The paywall UI turns that
-// answer into either a priced "Go Pro" link or a "Contact us" mailto, so
+// answer into either a priced "Go Pro" link or a "Contact us" link, so
 // getting it wrong does not fail loudly — it quietly removes the customer's
 // self-serve route out of a paywall.
 //
 // THIS TEST EXISTS BECAUSE ITS PREVIOUS VERSION PINNED THE BUG.
 // The first cut derived "every int key whose Pro row is unlimited
-// (`int_value IS NULL`) must read as enterprise" — which is backwards, and
+// (`int_value IS NULL`) must read as the above-Pro answer" — which is backwards, and
 // the design doc states it in the same backwards form. If Pro is already
 // unlimited then Pro IS the cheapest plan that unlocks the key. Deriving an
 // expectation from the database does not help when the DERIVATION RULE is
 // wrong: the test agreed with the code, both were wrong together, and a
-// Community organiser hitting the 3-competition cap was shown an
-// `Enterprise ◆` badge with no price. Found by review, not by this file.
+// Community organiser hitting the 3-competition cap was shown a contact badge
+// with no price. Found by review, not by this file.
 //
-// The rule asserted here instead:
-//   enterprise  ⟺  no self-serve plan grants it at all
+// The rule asserted here instead (plan limits PR 5: no plan sits above Pro, the above-Pro answer is "staff"):
+//   staff  ⟺  no self-serve plan grants it at all
 // A finite Pro cap is still an unlock (Free 3 → Pro unlimited is exactly the
 // upgrade the gate should sell), so every int key is "pro". Only a key that
-// community AND pro both refuse, and enterprise grants, is "enterprise".
+// community AND pro both refuse is "staff": a staff `org_entitlement_overrides` row is the only way to hold it.
 //
 // Derived live from `plan_entitlements` per AGENTS.md #19, never a table
 // typed in here — but note the lesson above: derivation is only as good as
@@ -37,10 +37,10 @@ interface Row {
 }
 
 describe.skipIf(!HAS_DB)("featurePlan names the cheapest unlocking plan (entitlements v18)", () => {
-  it("every key a self-serve plan grants reads as pro, and only the rest read as enterprise", async () => {
+  it("every key a self-serve plan grants reads as pro, and only the rest read as staff", async () => {
     const rows = await sql<Row[]>`
       select feature_key, plan_key, bool_value, int_value from plan_entitlements
-      where plan_key in ('community', 'pro', 'enterprise')`;
+      where plan_key in ('community', 'pro')`;
 
     // Anti-vacuity floor: a query that silently matched nothing, or a schema
     // change that renamed a column, must not pass this test by default.
@@ -62,28 +62,28 @@ describe.skipIf(!HAS_DB)("featurePlan names the cheapest unlocking plan (entitle
     };
 
     // V577 (2026-12-06): `streaming.own_channel_free` is a price switch only the Event Pass grants (community and pro are false by
-    // design, enterprise has no row). Nothing refuses on it, so no paywall ever asks `featurePlan` about it, and "no self-serve
-    // plan grants it, so enterprise" would be the rule misread for a key that a self-serve PASS grants. Named, not subtracted silently.
+    // design). Nothing refuses on it, so no paywall ever asks `featurePlan` about it, and "no self-serve
+    // plan grants it, so staff" would be the rule misread for a key that a self-serve PASS grants. Named, not subtracted silently.
     const NOT_A_PAYWALL_KEY = new Set(["streaming.own_channel_free"]);
-    const expectedEnterprise: string[] = [];
+    const expectedStaff: string[] = [];
     const expectedPro: string[] = [];
     for (const key of byKey.keys()) {
       if (NOT_A_PAYWALL_KEY.has(key)) continue;
-      (proGrants(key) ? expectedPro : expectedEnterprise).push(key);
+      (proGrants(key) ? expectedPro : expectedStaff).push(key);
     }
 
     // Both sides must be non-empty, or one branch of the ladder is never
     // exercised and a reorder/emptying mutant survives.
-    expect(expectedEnterprise.length).toBeGreaterThan(0);
+    expect(expectedStaff.length).toBeGreaterThan(0);
     expect(expectedPro.length).toBeGreaterThan(10);
 
     const wrong: string[] = [];
     for (const key of expectedPro) {
       if (featurePlan(key) !== "pro") wrong.push(`${key}: pro grants it, expected "pro"`);
     }
-    for (const key of expectedEnterprise) {
-      if (featurePlan(key) !== "enterprise") {
-        wrong.push(`${key}: no self-serve plan grants it, expected "enterprise"`);
+    for (const key of expectedStaff) {
+      if (featurePlan(key) !== "staff") {
+        wrong.push(`${key}: no self-serve plan grants it, expected "staff"`);
       }
     }
     expect(wrong, `featurePlan disagrees with the live matrix:\n  ${wrong.join("\n  ")}`).toEqual(
@@ -94,7 +94,7 @@ describe.skipIf(!HAS_DB)("featurePlan names the cheapest unlocking plan (entitle
   it("a Pro cap that is UNLIMITED still reads as pro — the exact regression this file was rewritten for", async () => {
     // The case where the right answer differs from the wrong answer's
     // constant. This key resolves unlimited on Pro (int_value IS NULL), which
-    // the retired rule read as "enterprise". A Community org hits it on the
+    // the retired rule read as the above-Pro answer. A Community org hits it on the
     // ordinary create path, so it must offer a PRICE.
     //
     // `dashboard.public.max` used to be the second key here and is gone from
@@ -115,18 +115,23 @@ describe.skipIf(!HAS_DB)("featurePlan names the cheapest unlocking plan (entitle
     }
   });
 
-  it("api.write is the enterprise key, and it is enterprise because NO self-serve plan carries it", async () => {
+  it("api.write and dashboard.branding are the staff keys, and they are staff because NO self-serve plan carries them", async () => {
     const rows = await sql<Row[]>`
       select feature_key, plan_key, bool_value, int_value from plan_entitlements
-      where feature_key = 'api.write'`;
-    const by = new Map(rows.map((r) => [r.plan_key, r]));
-    // The REASON, not just the answer: assert the premise that makes
-    // "enterprise" correct, so if a later wave grants api.write to Pro this
-    // test fails rather than silently continuing to send people to a mailto.
-    expect(by.get("community")?.bool_value).not.toBe(true);
-    expect(by.get("pro")?.bool_value).not.toBe(true);
-    expect(by.get("enterprise")?.bool_value).toBe(true);
-    expect(featurePlan("api.write")).toBe("enterprise");
+      where feature_key in ('api.write', 'dashboard.branding')`;
+    // Anti-vacuity: both keys have rows to read, or the premise below is asserted over nothing.
+    expect(new Set(rows.map((r) => r.feature_key)), "both staff keys are in the matrix").toEqual(
+      new Set(["api.write", "dashboard.branding"]),
+    );
+    // The REASON, not just the answer: assert the premise that makes "staff" correct, so if a later wave grants either key to a
+    // self-serve plan this test fails rather than silently continuing to send people to a conversation.
+    for (const key of ["api.write", "dashboard.branding"] as const) {
+      for (const plan of ["community", "pro", "event_pass"]) {
+        const row = rows.find((r) => r.feature_key === key && r.plan_key === plan);
+        if (row !== undefined) expect(row.bool_value, `${plan} must not grant ${key}`).not.toBe(true);
+      }
+      expect(featurePlan(key), key).toBe("staff");
+    }
   });
 
   it("an unknown key falls to pro, the deliberate default of a contains-ladder", () => {

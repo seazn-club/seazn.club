@@ -47,9 +47,9 @@ import { invalidatePublicCache } from "./scoring";
  * The write and its audit row commit TOGETHER, so a crash can never leave a
  * re-snapshotted fixture with no record of who did it. `sql.begin` rather than
  * `withTenant`: this is a staff action across orgs, and `staff_audit_log` is not
- * an org-scoped table. Mirrors `logStaffAction`'s columns inline rather than
- * calling it — that helper opens its own connection and would land outside this
- * transaction (same reasoning as `admin-plan.ts`).
+ * an org-scoped table. Mirrors `logStaffAction`'s columns inline; the helper now
+ * takes a tx as its last argument (`db`), so passing the tx as `db` logs inside this
+ * transaction too, and this hand-written insert predates that (as in `admin-plan.ts`).
  */
 
 export interface FixtureConfigPanel {
@@ -350,8 +350,8 @@ export async function resnapshotFixtureConfig(
     // is not over after two sets) as decide one, and a stale non-null outcome
     // beside a null fold is what feeds the standings table. All of it is
     // `refreezeFixture` (engine-db/refreeze.ts), above.
-    // Mirror logStaffAction's columns (lib/admin.ts) on THIS tx — never call
-    // logStaffAction itself inside the tx, it opens its own connection.
+    // Mirror logStaffAction's columns (lib/admin.ts) on THIS tx. logStaffAction takes a tx as its last
+    // argument (`db`), so passing the tx as `db` logs inside it; this hand-written insert predates that.
     await tx`
       insert into staff_audit_log (actor_id, action, target_type, target_id, detail)
       values (${actorId}, 'fixture_config_resnapshot', 'fixture', ${fixtureId}, ${tx.json({

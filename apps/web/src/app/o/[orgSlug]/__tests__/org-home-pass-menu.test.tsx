@@ -31,6 +31,13 @@ const h = vi.hoisted(() => ({
   // The held-pass rows the page's one query answers with. Empty for every case that is about the OFFER (a held pass suppresses it and
   // would make those pass for the wrong reason); the case at the foot sets one.
   passRows: [] as Array<{ competition_id: string; pass_key: string; status: string; pass_live: boolean }>,
+  // The Event Pass sale (discount switch, Task 3c): what the setting read answers, how often it was asked, and whether it fails.
+  salePercent: null as number | null,
+  otherSales: false,
+  saleReads: 0,
+  failSaleRead: false,
+  currency: "usd" as string,
+  locale: "en" as string,
 }));
 
 vi.mock("@/server/page-auth", () => ({
@@ -73,8 +80,22 @@ vi.mock("@/lib/entitlements", async (orig) => ({
   ...(await orig<typeof import("@/lib/entitlements")>()),
   orgPlanKey: async () => h.planKey,
 }));
-vi.mock("@/lib/currency-server", () => ({ preferredCurrency: async () => "usd" }));
-vi.mock("@/lib/resolve-locale", () => ({ resolveLocale: async () => "en" }));
+vi.mock("@/lib/currency-server", () => ({ preferredCurrency: async () => h.currency }));
+vi.mock("@/lib/resolve-locale", () => ({ resolveLocale: async () => h.locale }));
+// The sale read the page reaches through `passSalePercent` (the buyer side of the setting, `@/lib/discount-read`): doubled at the page's own
+// import path so the REAL helper and the REAL page run over it.
+vi.mock("@/lib/discount-read", () => ({
+  activeDiscounts: async () => {
+    h.saleReads++;
+    if (h.failSaleRead) throw new Error("the sale setting store is down");
+    const other = h.otherSales ? { percent: 30, couponId: "co_other" } : null;
+    return {
+      stream_credit_packs: other,
+      pro: other,
+      event_pass: h.salePercent === null ? null : { percent: h.salePercent, couponId: "co_pass" },
+    };
+  },
+}));
 vi.mock("@/components/billing-banner", () => ({ BillingBanner: () => null }));
 
 // The card menu, stubbed down to the one thing under test. <CardMenu> renders
@@ -95,6 +116,13 @@ vi.mock("@/components/ui/card-menu", () => ({
 }));
 
 import Page from "../page";
+import { t } from "@/lib/i18n-runtime";
+import type { Dict } from "@/lib/i18n-constants";
+import { PASS_FLOOR_SALE, PASS_FLOOR_SALE_AT_50 } from "@/lib/__tests__/_pass-sale-literals";
+import uiEn from "@/dictionaries/en/ui.json";
+import uiEs from "@/dictionaries/es/ui.json";
+import uiFr from "@/dictionaries/fr/ui.json";
+import uiNl from "@/dictionaries/nl/ui.json";
 
 const comp = (over: Partial<(typeof h.competitions)[number]> = {}) => ({
   id: "comp-1",
@@ -124,6 +152,12 @@ beforeEach(() => {
   h.canEdit = true;
   h.competitions = [comp()];
   h.passRows = [];
+  h.salePercent = null;
+  h.otherSales = false;
+  h.saleReads = 0;
+  h.failSaleRead = false;
+  h.currency = "usd";
+  h.locale = "en";
 });
 
 describe("the dashboard card menu offers the pass only while it could apply", () => {
@@ -192,5 +226,100 @@ describe("the seal on a held card names a rung that is sold", () => {
     expect(html).toContain('data-pass-held-rung="event_pass"');
     expect(html).not.toContain("event_pass_l");
     expect(offersPass(html)).toBe(false);
+  });
+});
+
+// The menu item's label is the pass's "from" price (discount switch, Task 3c): while the Event Pass sale is on the pass checkout charges the
+// sale, so the label quotes the buyer's price with the dictionary's "N% off" (a menu label is a string: the struck-through component cannot go
+// in it). The page's own read is driven end to end: the REAL page, the REAL `passSalePercent` over a doubled setting read.
+describe("the card menu's pass label under the Event Pass sale", () => {
+  const LABEL = /<li data-menu-href="\/o\/riverside\/c\/summer-league\/upgrade">([^<]*)<\/li>/;
+  const labelOf = (html: string) => (LABEL.exec(html)?.[1] ?? "").replace(/&#x27;|&#39;/g, "'").replace(/&amp;/g, "&");
+  const DICTS = [["en", uiEn], ["es", uiEs], ["fr", uiFr], ["nl", uiNl]] as const;
+  const menuBuy = (price: string, dict: unknown = uiEn) => t(dict as Dict, "pass.menu.buy", { price });
+
+  it("OFF: today's label, from the list price, and the setting is read (a switch that is off is an answer, not an absence)", async () => {
+    const html = await render();
+    expect(offersPass(html), "premise: the offer is there").toBe(true);
+    expect(labelOf(html)).toBe(menuBuy("$29.99"));
+    expect(html).not.toContain("% off");
+    expect(h.saleReads).toBeGreaterThan(0);
+  });
+
+  it("ON at 50 percent: the label quotes the buyer's price and the chip words, never the list price", async () => {
+    h.salePercent = 50;
+    const label = labelOf(await render());
+    expect(label).toBe(menuBuy("$14.99 (50% off)"));
+    expect(label).not.toContain("$29.99");
+  });
+
+  it("the percent is the stored one (5, 33, 50 and 90 each print their own price)", async () => {
+    let checked = 0;
+    for (const row of PASS_FLOOR_SALE.filter((r) => r.currency === "usd")) {
+      h.salePercent = row.percent;
+      expect(labelOf(await render()), `${row.percent}%: ${row.why}`).toBe(menuBuy(`${row.pay} (${row.percent}% off)`));
+      checked++;
+    }
+    expect(checked).toBe(4);
+  });
+
+  it("every currency prices the sale from that currency's own list price", async () => {
+    h.salePercent = 50;
+    let checked = 0;
+    for (const currency of ["usd", "eur", "gbp", "inr"] as const) {
+      h.currency = currency;
+      expect(labelOf(await render()), `${currency}: ${PASS_FLOOR_SALE_AT_50[currency].why}`).toBe(menuBuy(`${PASS_FLOOR_SALE_AT_50[currency].pay} (50% off)`));
+      checked++;
+    }
+    expect(checked).toBe(4);
+  });
+
+  it("every language says the chip in its own words, around the same figure (four distinct labels)", async () => {
+    h.salePercent = 50;
+    const seen = new Set<string>();
+    for (const [lang, dict] of DICTS) {
+      h.locale = lang;
+      const chip = t(dict as unknown as Dict, "discount.chip", { percent: 50 });
+      const label = labelOf(await render());
+      expect(label, lang).toBe(menuBuy(`$14.99 (${chip})`, dict));
+      seen.add(label);
+    }
+    expect(seen.size).toBe(4);
+  });
+
+  it("the sale is the Event Pass's own: a sale on Pro or on the Seazn packs leaves the label at the list price", async () => {
+    h.otherSales = true;
+    expect(labelOf(await render())).toBe(menuBuy("$29.99"));
+  });
+
+  it("a setting that cannot be read is 'no sale': the page still renders, the label is the list price", async () => {
+    h.salePercent = 50;
+    h.failSaleRead = true;
+    const html = await render();
+    expect(offersPass(html)).toBe(true);
+    expect(labelOf(html)).toBe(menuBuy("$29.99"));
+  });
+
+  it("no offer, no read: a reader who cannot edit, and a paid plan, see no pass item and the setting is not read for it", async () => {
+    h.salePercent = 50;
+    h.canEdit = false;
+    let html = await render();
+    expect(offersPass(html), "a viewer is not offered the pass").toBe(false);
+    expect(h.saleReads, "no read for a viewer").toBe(0);
+    h.canEdit = true;
+    h.planKey = "pro";
+    html = await render();
+    expect(offersPass(html), "a paid plan is not offered the pass").toBe(false);
+    expect(h.saleReads, "no read for a paid plan").toBe(0);
+    // The positive pair: the same page, a community editor, does read it and draws the sale.
+    h.planKey = "community";
+    expect(labelOf(await render())).toBe(menuBuy("$14.99 (50% off)"));
+    expect(h.saleReads).toBeGreaterThan(0);
+  });
+
+  it("a finished competition has no pass item, sale or not", async () => {
+    h.salePercent = 50;
+    h.competitions = [comp({ status: "completed" })];
+    expect(offersPass(await render({ finished: "1" }))).toBe(false);
   });
 });

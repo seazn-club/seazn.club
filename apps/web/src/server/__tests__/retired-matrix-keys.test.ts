@@ -46,7 +46,7 @@ const RETIRED_FEATURE_KEYS: readonly { key: string; retiredBy: string }[] = [
  */
 const RETIRED_PLAN_KEYS: readonly { key: string; retiredBy: string }[] = [
   { key: "business", retiredBy: "V290 — folded into pro_plus, itself retired by V393" },
-  { key: "pro_plus", retiredBy: "V393 (entitlements v18) — replaced by enterprise" },
+  { key: "pro_plus", retiredBy: "V393 (entitlements v18)" },
 ];
 
 describe.skipIf(!HAS_DB)("retired entitlement keys and plans stay retired", () => {
@@ -85,7 +85,7 @@ describe.skipIf(!HAS_DB)("retired entitlement keys and plans stay retired", () =
   // rather than a silent divergence. This is what catches a retired plan
   // coming back under a name nobody thought to add to RETIRED_PLAN_KEYS.
   //
-  // Every row but a test's TEMPORARY one (PR #1283 review G1): six billing tests insert `tmp_*` rows in parallel on the same
+  // Every row but a test's TEMPORARY one (PR #1283 review G1): the billing tests insert `tmp_*` rows in parallel on the same
   // database, and this sweep used to red on whichever was live. Only that prefix is excluded - not a filter on the declared
   // keys, which would make the reverse direction vacuous - and the case below holds every inserting test to the prefix.
   it("the live plans table is exactly the plan keys the code knows about", async () => {
@@ -132,8 +132,10 @@ describe.skipIf(!HAS_DB)("retired entitlement keys and plans stay retired", () =
         keysWritten.push({ file: f.slice(src.length + 1), key: key! });
       }
     }
-    // Anti-vacuity: the six billing tests that motivated the exclusion are found, one insert each at least.
-    expect(inserts, "no insert into plans was found").toBeGreaterThanOrEqual(6);
+    // Anti-vacuity: the four billing tests that still insert a temporary plan are found, one insert each at least (three more went with
+    // the retirement of the plan above Pro: a key that is neither Community nor Pro resolves as Community, so a temporary plan no longer grants
+    // zero credits, covers a pass, or witnesses a reconcile's cache change — billing-reconcile-invalidate now switches between real plans).
+    expect(inserts, "no insert into plans was found").toBeGreaterThanOrEqual(4);
     expect(keysWritten.length).toBe(inserts);
     expect(keysWritten.filter((k) => !k.key.startsWith(TEMP_PLAN_KEY_PREFIX)), "inserted plan keys without the prefix").toEqual([]);
   });

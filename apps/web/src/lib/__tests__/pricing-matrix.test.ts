@@ -5,14 +5,13 @@
 //
 // Entitlements v18 (V393): the `pro_plus` column is GONE, and owner decision
 // 2026-09-05 took `event_pass_l` off sale, so `PRICING_PLAN_KEYS` is three wide
-// (community / event_pass / pro). `enterprise` is deliberately not a column
-// (design §4: it is the Contact-us strip below the table, not a priced offer),
-// and neither is a rung nobody can buy — this table's whole job is to help a
+// (community / event_pass / pro). A column is a plan a reader can buy (the
+// Contact-us strip below the table is not one), and a rung nobody can buy is not one either — this table's whole job is to help a
 // reader CHOOSE, and a column for an offer that has no checkout is a choice
 // that cannot be taken.
 import { afterAll, describe, expect, it } from "vitest";
 import {
-  buildPricingSections,
+  buildPricingSections as buildSections,
   PRICING_PLAN_KEYS,
   PRICING_COLUMN_LABEL_KEY,
   sectionsForColumns,
@@ -21,10 +20,30 @@ import {
   type PricingRow,
   type PricingSection,
 } from "@/lib/pricing-matrix";
-import { ALL_PLAN_KEYS, PASS_KEYS, RETIRED_PASS_KEYS } from "@/lib/currency";
+import { ALL_PLAN_KEYS, LEGACY_PLAN_KEYS, PASS_KEYS, RETIRED_PASS_KEYS } from "@/lib/currency";
 import { ENTITLEMENT_DOMAINS } from "@/lib/entitlement-domains";
+import { featurePlan } from "@/lib/feature-copy";
 import { sql } from "@/lib/db";
+import { streamCost } from "@/server/relay/domain/stream-cost";
 import { v577Matrix, v577Row } from "./_v577-plan-rows";
+import type { Dict, Locale } from "@/lib/i18n-constants";
+import enMarketing from "@/dictionaries/en/marketing.json";
+import esMarketing from "@/dictionaries/es/marketing.json";
+import frMarketing from "@/dictionaries/fr/marketing.json";
+import nlMarketing from "@/dictionaries/nl/marketing.json";
+
+// The builder says words for a few rows (what a stream costs, what a credit is worth), so it is asked in a language and a currency. This
+// file is about the PIVOT, not those words (`pricing-matrix-stream-rows.test.ts` owns them): every call here asks in English, USD, unless
+// a test names a locale (the fees row's percent is the one that reads it).
+const MARKETING: Record<string, Dict> = { en: enMarketing, es: esMarketing, fr: frMarketing, nl: nlMarketing } as unknown as Record<string, Dict>;
+/** What one paid own-channel match costs, in the dictionary's English: the number is the engine's `streamCost`, the singular or plural the dictionary's. */
+const PER_MATCH = (() => {
+  const n = streamCost("own_channel", { ownChannelFree: false }).credits;
+  const key = `pricing.matrix.streaming.own_channel_free.perMatch.${new Intl.PluralRules("en").select(n) === "one" ? "one" : "other"}`;
+  return (enMarketing as unknown as Record<string, string>)[key]!.replace("{count}", String(n));
+})();
+const buildPricingSections = (data: MatrixData, locale: string = "en") =>
+  buildSections(data, { locale: locale as Locale, dict: MARKETING[locale]!, currency: "usd" });
 
 const HAS_DB = !!process.env.DATABASE_URL;
 
@@ -121,13 +140,13 @@ const DATA: MatrixData = {
     pro: cell(null, true),
   },
   // V398 re-cut this ladder for the additive-fee model: community 8 -> 5, both
-  // pass rungs 5 -> 4. Pro and enterprise were already pure margin and did not
+  // pass rungs 5 -> 4. Pro was already pure margin and did not
   // move. V526 (owner 2026-11-16): both pass rungs 4 -> 3.
   // The credit rows (V526's ladder). Both carry a pass row, a ONE-OFF amount paid when the pass is bought.
   "streaming.relay": { community: cell(null, true), event_pass: cell(null, true), pro: cell(null, true) },
-  "streaming.credits.monthly": { community: cell(5), event_pass: cell(10), pro: cell(20), enterprise: cell(20) },
+  "streaming.credits.monthly": { community: cell(5), event_pass: cell(10), pro: cell(20) },
   // V577 gave the pass its own AI row (10): the purchase grants it (lib/pass-ai-credits.ts) and this cell prints it.
-  "ai.credits.monthly": { community: cell(3), event_pass: cell(10), pro: cell(8), enterprise: cell(500) },
+  "ai.credits.monthly": { community: cell(3), event_pass: cell(10), pro: cell(8) },
   // Basis points, the key a charge reads (V577): 5%, 2.5%, 3%.
   "registration.fee_bps": {
     community: cell(500),
@@ -195,12 +214,11 @@ const DATA: MatrixData = {
   // W3 fix round 2, item 3: the one row where every purchasable-plan cell is
   // dashed. Values mirror the live matrix exactly (checked directly against
   // `entw3`'s plan_entitlements, 2026-09-06): denied on every self-serve plan,
-  // granted only on enterprise, which is why it earns the routing note below
-  // rather than reading as a flat "no" with nowhere to send the reader.
+  // granted by no plan: staff switch it on for one organisation, which is why it
+  // is a staff-granted row below rather than a flat "no" with nowhere to send the reader.
   "api.write": {
     community: cell(null, false),
     pro: cell(null, false),
-    enterprise: cell(null, true),
   },
   // Plan limits D7: the two streaming rows /pricing prints beside the free-streams row. Read out of V577's own inserts rather than typed,
   // so a figure in this fixture is the plan table's and not a second copy of it; the live-matrix mirror at the foot of this file holds
@@ -226,10 +244,15 @@ describe("buildPricingSections — the /pricing pivot", () => {
     return String(value);
   };
 
-  it("returns one section per ENTITLEMENT_DOMAINS entry, in domain order", () => {
-    expect(sections).toHaveLength(10);
+  // The formats domain is the one /pricing prints as TWO sections (owner, 2026-12-14: Competition formats, then Standings and rules); /admin still
+  // groups it as one. Every other domain is one section under its own slug, in domain order (the two sections' own rows are
+  // pricing-matrix-format-rows.test.ts's).
+  it("returns one section per ENTITLEMENT_DOMAINS entry, in domain order, the formats domain as two", () => {
+    expect(sections).toHaveLength(11);
     expect(sections.map((s) => s.labelKey)).toEqual(
-      ENTITLEMENT_DOMAINS.map((d) => `pricing.matrix.section.${d.slug}`),
+      ENTITLEMENT_DOMAINS.flatMap((d) =>
+        (d.slug === "formats" ? ["formats", "standings"] : [d.slug]).map((slug) => `pricing.matrix.section.${slug}`),
+      ),
     );
   });
 
@@ -252,11 +275,12 @@ describe("buildPricingSections — the /pricing pivot", () => {
   // The columns are the PURCHASABLE offers, and nothing else. Enumerated
   // against the authority in lib/currency.ts rather than typed here, so this
   // asks the same question the page does instead of restating today's answer.
-  it("is every purchasable plan — no enterprise, and no retired rung", () => {
+  it("is every purchasable plan — no retired rung and no legacy row", () => {
     // The positive half first: this table must not quietly lose a column.
     expect([...PRICING_PLAN_KEYS]).toEqual(
       ALL_PLAN_KEYS.filter(
-        (k) => k !== "enterprise" && !(RETIRED_PASS_KEYS as readonly string[]).includes(k),
+        (k) =>
+          !(LEGACY_PLAN_KEYS as readonly string[]).includes(k) && !(RETIRED_PASS_KEYS as readonly string[]).includes(k),
       ),
     );
     expect(PRICING_PLAN_KEYS).toContain("community");
@@ -266,7 +290,6 @@ describe("buildPricingSections — the /pricing pivot", () => {
     for (const retired of RETIRED_PASS_KEYS) {
       expect(PRICING_PLAN_KEYS, `${retired} is not sold`).not.toContain(retired);
     }
-    expect(PRICING_PLAN_KEYS).not.toContain("enterprise");
     // Anti-vacuity: the retired rung is a REAL plan row (kept until the contract migration), so the exclusion above is a filter and
     // not a statement about a key that never existed.
     expect(RETIRED_PASS_KEYS.length).toBeGreaterThan(0);
@@ -306,9 +329,15 @@ describe("buildPricingSections — the /pricing pivot", () => {
     // maximum" and prints as words, so competitions.max_active is the only row left that renders an infinity at all. Without
     // this assertion the case would keep its name while proving nothing about unlimited rendering.
     expect(cells("pricing.matrix.competitions.max_active").pro).toBe("∞");
-    const rendered = JSON.stringify(sections);
-    expect(rendered).not.toMatch(/unlimited/i);
-    expect(rendered).toContain("∞");
+    // The rule is about a CAP printing as a word (a number cell, an infinity). One row says "Unlimited" on purpose and in a sentence, by the
+    // owner's word of 2026-12-14: "Unlimited streams to your own channel (YouTube)" (today's words), on the pass. It is the ONLY row
+    // that may, counted here, so a second cell that learns the word is a red and not a quiet widening of the exception.
+    const OWN_CHANNEL = "pricing.matrix.streaming.own_channel_free";
+    const rows = sections.flatMap((sec) => sec.rows);
+    expect(rows.filter((r) => /unlimited/i.test(JSON.stringify(r))).map((r) => r.labelKey), "the one row that says the word").toEqual([OWN_CHANNEL]);
+    const rest = JSON.stringify(sections.map((sec) => ({ ...sec, rows: sec.rows.filter((r) => r.labelKey !== OWN_CHANNEL) })));
+    expect(rest).not.toMatch(/unlimited/i);
+    expect(rest).toContain("∞");
   });
 
   it("renders the divisions ladder and the entrants ladder as numbers (16, 64, 128), and a NULL entrants cell as 'Format maximum'", () => {
@@ -544,9 +573,7 @@ describe("buildPricingSections — the /pricing pivot", () => {
       .flatMap((sec) => sec.rows)
       .find((r) => r.labelKey === "pricing.matrix.fees")!;
     expect(zero.cells.pro, "a rate of 0 is no rate (a checkout refuses it), never a promise of 0%").not.toMatch(/\d/);
-    // The 1% rung did not disappear with pro_plus — it moved to `enterprise`,
-    // which is not a /pricing column by design (§4: Contact-us, not a priced
-    // offer). `entitlements-v18-matrix.test.ts` pins the row itself.
+    // The 1% rung that pro_plus carried is not a /pricing column: nothing sold carries it.
   });
 
   it("charges every column — no plan is barred from taking entry fees", () => {
@@ -626,61 +653,55 @@ describe("buildPricingSections — the /pricing pivot", () => {
   });
 });
 
-// W3 fix round 2, item 3: "Write API access" is the one row of 56 where every
-// purchasable-plan cell reads "—" — the single self-serve-unreachable feature
-// (design §4: only `api.write` qualifies). It reads as a flat "no" with no
-// hint that anyone can get it. DERIVED from the matrix — a row qualifies when
-// every PRICING_PLAN_KEYS plan denies it AND enterprise grants it — never a
-// hardcoded "api.write" check, so a key becoming (or ceasing to be)
-// enterprise-only later moves the treatment with it automatically.
-describe("enterprise-only rows get a routing note, derived from the matrix (W3 fix round 2)", () => {
-  it("api.write — denied everywhere purchasable, granted only on enterprise — carries the note", () => {
+// Staff-granted rows (plan limits PR 5, design §5). `featurePlan` (lib/feature-copy.ts) is the one list of features no self-serve plan sells and
+// our team switches on for one organisation; its rows print "Contact us" under every column, never a tick (no plan sells it) and never a
+// bare dash (a flat "no" with nowhere to go).
+describe("staff-granted rows say Contact us", () => {
+  // The rows come from the engine's own declarations: every feature the domain list renders, asked of `featurePlan`.
+  const rendered = ENTITLEMENT_DOMAINS.flatMap((d) => d.features);
+  const staffFeatures = rendered.filter((f) => featurePlan(f) === "staff");
+
+  it("api.write is the staff-granted row, and says Contact us in every column", () => {
+    expect(staffFeatures.length, "no rendered feature is staff-granted: the sweep below would pass vacuously").toBeGreaterThan(0);
     const rows = buildPricingSections(DATA).flatMap((s) => s.rows);
-    const apiWrite = rows.find((r) => r.labelKey === "pricing.matrix.api.write")!;
-    expect(apiWrite, "the row must exist").toBeTruthy();
-    // The premise, read from the fixture rather than assumed.
-    for (const plan of PRICING_PLAN_KEYS) expect(apiWrite.cells[plan], plan).toBe("—");
-    expect(apiWrite.noteKey).toBe("pricing.matrix.enterpriseOnly.note");
+    let checked = 0;
+    for (const feature of staffFeatures) {
+      const row = rows.find((r) => r.labelKey === `pricing.matrix.${feature}`);
+      expect(row, `${feature}: the row must exist`).toBeTruthy();
+      for (const plan of PRICING_PLAN_KEYS) {
+        expect(row!.cells[plan], `${feature} / ${plan}`).toBe("pricing.matrix.contactUs");
+        checked += 1;
+      }
+      expect(row!.noteKey, feature).toBe("pricing.matrix.staffGranted.note");
+    }
+    expect(checked, "cells checked").toBe(staffFeatures.length * PRICING_PLAN_KEYS.length);
   });
 
-  it("does not tag a row enterprise-only just because it is enterprise-only AND some plan also grants it", () => {
-    // A row every self-serve plan denies but ALSO enterprise denies is a plain
-    // "no", not a routing opportunity — no plan sells it. A row where a
-    // purchasable plan already grants it is reachable by buying, so it must
-    // not print a Contact-us note either.
+  it("does not read the row's cells from the matrix: a plan row that says true is still Contact us", () => {
+    // The premise that no plan grants it is the catalogue's (entitlements-v18-staff-ceiling.test.ts holds it against the live rows);
+    // what this row owes is that it never prints a tick for a feature a plan does not sell, whatever a stray row says.
     const data: MatrixData = {
       "api.write": {
-        community: { bool_value: false, int_value: null },
-        // Now Pro grants it too — reachable without Enterprise.
-        event_pass: { bool_value: false, int_value: null },
+        community: { bool_value: true, int_value: null },
         pro: { bool_value: true, int_value: null },
-        enterprise: { bool_value: true, int_value: null },
       },
     };
     const row = buildPricingSections(data)
       .flatMap((s) => s.rows)
       .find((r) => r.labelKey === "pricing.matrix.api.write")!;
-    expect(row.noteKey).toBeUndefined();
+    for (const plan of PRICING_PLAN_KEYS) expect(row.cells[plan], plan).toBe("pricing.matrix.contactUs");
   });
 
-  it("does not tag a row nobody grants at all — enterprise denies it too", () => {
-    const data: MatrixData = {
-      "api.write": {
-        community: { bool_value: false, int_value: null },
-        pro: { bool_value: false, int_value: null },
-        enterprise: { bool_value: false, int_value: null },
-      },
-    };
-    const row = buildPricingSections(data)
-      .flatMap((s) => s.rows)
-      .find((r) => r.labelKey === "pricing.matrix.api.write")!;
-    expect(row.noteKey).toBeUndefined();
-  });
-
-  it("is exactly one row of the whole table — not a blanket treatment", () => {
+  it("is exactly the staff-granted rows of the whole table — not a blanket treatment", () => {
     const rows = buildPricingSections(DATA).flatMap((s) => s.rows);
-    const noted = rows.filter((r) => r.noteKey === "pricing.matrix.enterpriseOnly.note");
-    expect(noted.map((r) => r.labelKey)).toEqual(["pricing.matrix.api.write"]);
+    const noted = rows.filter((r) => r.noteKey === "pricing.matrix.staffGranted.note");
+    expect(noted.map((r) => r.labelKey)).toEqual(staffFeatures.map((f) => `pricing.matrix.${f}`));
+    // Nothing else prints it: a Pro-gated key's row keeps reading its cells.
+    const other = rows.filter((r) => r.noteKey !== "pricing.matrix.staffGranted.note");
+    expect(other.length, "the rest of the table was not read").toBeGreaterThan(20);
+    for (const r of other) {
+      for (const plan of PRICING_PLAN_KEYS) expect(r.cells[plan], `${r.labelKey} / ${plan}`).not.toBe("pricing.matrix.contactUs");
+    }
   });
 
   it("leaves the orgs.max_owned and fees rows' own notes untouched", () => {
@@ -691,6 +712,14 @@ describe("enterprise-only rows get a routing note, derived from the matrix (W3 f
     expect(rows.find((r) => r.labelKey === "pricing.matrix.fees")?.noteKey).toBe(
       "pricing.matrix.fees.note",
     );
+  });
+
+  it("a row with no tick in any shown column keeps its place when columns are hidden", () => {
+    // `sectionsForColumns` hides a row whose only ticks sit in a hidden column; a Contact-us row has no tick anywhere, so it stays.
+    const all = buildPricingSections(DATA);
+    const columns = PRICING_PLAN_KEYS.filter((p) => p !== "event_pass");
+    const shown = sectionsForColumns(all, columns).flatMap((s) => s.rows);
+    expect(shown.some((r) => r.labelKey === "pricing.matrix.api.write")).toBe(true);
   });
 });
 
@@ -708,14 +737,14 @@ describe.skipIf(!HAS_DB)("V310 packaging: logos + paid entry for everyone", () =
 
   it("grants org logos (branding) on every plan, community included", async () => {
     const get = await load("branding");
-    for (const plan of ["community", "event_pass", "pro", "enterprise"]) {
+    for (const plan of ["community", "event_pass", "pro"]) {
       expect(get(plan)?.bool_value, plan).toBe(true);
     }
   });
 
   it("grants registration.paid on every plan, community included", async () => {
     const get = await load("registration.paid");
-    for (const plan of ["community", "event_pass", "pro", "enterprise"]) {
+    for (const plan of ["community", "event_pass", "pro"]) {
       expect(get(plan)?.bool_value, plan).toBe(true);
     }
   });
@@ -726,19 +755,17 @@ describe.skipIf(!HAS_DB)("V310 packaging: logos + paid entry for everyone", () =
   //
   // The ladder is in BASIS POINTS: `registration.fee_bps` is the key a charge reads (V577). The legacy percent rows stay until
   // the contract migration drops them, and v577-fee-bps-migration.test.ts pins that they still say floor(bps / 100).
-  it("ladders registration.fee_bps 500/250/250/300/100 with an EXPLICIT community row", async () => {
+  it("ladders registration.fee_bps 500/250/250/300 with an EXPLICIT community row", async () => {
     const get = await load("registration.fee_bps");
     expect(get("community"), "community needs a real row, not a fallback").toBeDefined();
     expect(get("community")?.int_value).toBe(500);
     expect(get("event_pass")?.int_value).toBe(250);
     expect(get("event_pass_l")?.int_value).toBe(250);
     expect(get("pro")?.int_value).toBe(300);
-    // V393 moved the floor from pro_plus onto enterprise.
-    expect(get("enterprise")?.int_value).toBe(100);
     expect(get("community")!.int_value!).toBeGreaterThan(0);
     // The pass undercuts Community (it is a saving), and every rung's rate is a printable one.
     expect(get("event_pass")!.int_value!).toBeLessThan(get("community")!.int_value!);
-    for (const plan of ["community", "event_pass", "event_pass_l", "pro", "enterprise"]) {
+    for (const plan of ["community", "event_pass", "event_pass_l", "pro"]) {
       const bps = get(plan)?.int_value;
       expect(Number.isInteger(bps) && bps! > 0 && bps! <= 10_000, `${plan} is a rate a page may print (${bps} bps)`).toBe(true);
     }
@@ -746,15 +773,14 @@ describe.skipIf(!HAS_DB)("V310 packaging: logos + paid entry for everyone", () =
 
   // Deliberate: logos are table stakes, removing OUR badge is not. V396 (W2
   // T15, owner ruling 2026-09-03) moved it off Pro as well — the badge is
-  // shown on every self-serve plan now, so this is an enterprise-only row and
-  // no longer the Pro differentiator D7 called it.
-  it("leaves dashboard.branding denied to every self-serve plan — enterprise only", async () => {
+  // shown on every self-serve plan now, and removing it is a staff grant, so
+  // no plan row grants it.
+  it("leaves dashboard.branding denied to every self-serve plan — a staff grant lifts it", async () => {
     const get = await load("dashboard.branding");
     expect(get("community")?.bool_value).toBe(false);
     expect(get("event_pass")?.bool_value).toBe(false);
     expect(get("event_pass_l")?.bool_value).toBe(false);
     expect(get("pro")?.bool_value).toBe(false);
-    expect(get("enterprise")?.bool_value).toBe(true);
   });
 
   // Consequence the guard depends on: branding and registration.paid must stop
@@ -806,7 +832,6 @@ describe.skipIf(!HAS_DB)("scale caps: the shape of the free, pass and Pro ladder
     });
     // V393: the dormant L rung is a FINITE 512, never the old ∞.
     expect(get("event_pass_l")?.int_value).toEqual(expect.any(Number));
-    expect(get("enterprise"), "enterprise must keep a row").toBeDefined();
   });
 
   it("keeps entrants.per_division.max in the pass-lifted set", async () => {
@@ -814,7 +839,7 @@ describe.skipIf(!HAS_DB)("scale caps: the shape of the free, pass and Pro ladder
     expect(get("event_pass")?.int_value).not.toBe(get("community")?.int_value);
   });
 
-  it("keeps community's competitions.max_active finite; pro and enterprise stay unlimited", async () => {
+  it("keeps community's competitions.max_active finite; pro stays unlimited", async () => {
     const get = await load("competitions.max_active");
     // The row must EXIST and be finite — a deleted row resolves to 0 (`const base = row ? row.int_value : 0`), which would bar
     // a free org from running any competition at all rather than a few.
@@ -822,8 +847,6 @@ describe.skipIf(!HAS_DB)("scale caps: the shape of the free, pass and Pro ladder
     expect(get("community")?.int_value).toEqual(expect.any(Number));
     expect(get("pro"), "pro must keep a row").toBeDefined();
     expect(get("pro")?.int_value, "Pro's headline is \"unlimited competitions\"").toBeNull();
-    expect(get("enterprise"), "enterprise must keep a row").toBeDefined();
-    expect(get("enterprise")?.int_value).toBeNull();
   });
 
   it("gives the pass more divisions than Pro, and Pro more than community", async () => {
@@ -1014,8 +1037,8 @@ describe("buildPricingSections: the Screens section", () => {
   });
 });
 
-// Plan limits D7 (owner, 2026-12-13): the streaming section gains two rows, "Free on an Event Pass" and "Courts streaming at once", straight
-// after the free-streams row. Both read `plan_entitlements` like every other row; what V577 declared for them is the oracle here.
+// Plan limits D7 (owner, 2026-12-13): the streaming section gains two rows, "Streaming to your own channel" (first "Free on an Event Pass", a
+// tick; since 2026-12-14 a sentence in every column) and "Courts streaming at once", straight after the free-streams row. Both read `plan_entitlements` like every other row; what V577 declared for them is the oracle here.
 describe("buildPricingSections: the streaming section's two plan-limit rows (D7)", () => {
   const SECTION = "pricing.matrix.section.streaming";
   const OWN = "streaming.own_channel_free";
@@ -1038,16 +1061,18 @@ describe("buildPricingSections: the streaming section's two plan-limit rows (D7)
     }
   });
 
-  it("ticks 'Free on an Event Pass' for the plans V577 grants it to, and dashes the rest: the pass column only", () => {
-    const expected = Object.fromEntries(PRICING_PLAN_KEYS.map((p) => [p, v577Row(p, OWN).bool_value === true ? "✓" : "—"]));
+  it("says what a stream to your own channel costs on each plan: the sentence on the plan V577 grants it to, the cost of a match on the rest", () => {
+    // The wording and the per-locale cases are `pricing-matrix-stream-rows.test.ts`'s; this is the pivot: WHICH plan's cell says which.
+    const unlimited = enMarketing["pricing.matrix.streaming.own_channel_free.unlimited"];
+    const expected = Object.fromEntries(PRICING_PLAN_KEYS.map((p) => [p, v577Row(p, OWN).bool_value === true ? unlimited : PER_MATCH]));
     expect(rowOf(DATA, OWN_LABEL).cells).toEqual(expected);
-    // The differential: the three columns do not all say the same, so a row that ticked (or dashed) every column cannot pass.
-    expect(Object.values(expected).filter((c) => c === "✓")).toEqual(["✓"]);
-    expect(expected.event_pass, "the pass is the one ticked column").toBe("✓");
-    // The cell is READ: flipping the pass off and Community on flips both columns.
+    // The differential: the three columns do not all say the same, so a row that said one thing everywhere cannot pass.
+    expect(Object.values(expected).filter((c) => c === unlimited), "one plan is granted it").toHaveLength(1);
+    expect(expected.event_pass, "the pass is that plan").toBe(unlimited);
+    // The cell is READ: flipping the pass off and Community on swaps the two columns.
     const flipped = { ...DATA, [OWN]: { ...DATA[OWN], event_pass: cell(null, false), community: cell(null, true) } };
-    expect(rowOf(flipped, OWN_LABEL).cells).toMatchObject({ community: "✓", event_pass: "—", pro: "—" });
-    // An unloaded table never ticks it.
+    expect(rowOf(flipped, OWN_LABEL).cells).toMatchObject({ community: unlimited, event_pass: PER_MATCH, pro: PER_MATCH });
+    // An unloaded table says nothing about it.
     expect(rowOf({} as MatrixData, OWN_LABEL).cells).toEqual({ community: "—", event_pass: "—", pro: "—" });
   });
 
@@ -1079,8 +1104,8 @@ describe("buildPricingSections: the streaming section's two plan-limit rows (D7)
 });
 
 // Plan limits D7 review (owner, 2026-12-13): the Event Pass column leaves the table while the pass is off sale (config/on-sale.json). A
-// row whose ONLY tick is in a column that left would then print dashes everywhere, and "Free on an Event Pass" with two dashes reads as
-// "not free". `sectionsForColumns` is the one rule that hides such a row (and a heading left over nothing).
+// row whose ONLY tick is in a column that left would then print dashes everywhere, and a pass-only tick with two dashes beside it reads as
+// "not included" (the own-channel row used to be one; it says something in every column now, so it stays). `sectionsForColumns` is the one rule that hides such a row (and a heading left over nothing).
 describe("sectionsForColumns: a row whose only tick is in a column that is not shown is not shown", () => {
   const OWN_LABEL = "pricing.matrix.streaming.own_channel_free";
   const ALL: readonly PricingPlanKey[] = PRICING_PLAN_KEYS;
@@ -1099,21 +1124,20 @@ describe("sectionsForColumns: a row whose only tick is in a column that is not s
     expect(labels(sectionsForColumns(sections, ALL))).toHaveLength(total);
   });
 
-  it("drops 'Free on an Event Pass' and nothing else when the pass column is not shown", () => {
-    // Premise, from V577's own rows: the pass is the one plan that row ticks, so it is the case this rule exists for.
-    expect(v577Row("event_pass", "streaming.own_channel_free").bool_value).toBe(true);
-    expect(v577Row("community", "streaming.own_channel_free").bool_value).toBe(false);
-    expect(v577Row("pro", "streaming.own_channel_free").bool_value).toBe(false);
-
+  it("keeps the own-channel row when the pass column is not shown: it has no tick, and its Community and Pro cells still say what a stream costs", () => {
+    // Task 7b reworded the row from a tick under the pass into a sentence in every column, so the rule that hides a pass-only TICK has nothing
+    // of this row to hide. The rule itself is held by the synthetic rows below (`passOnly`), and by the real table: no row of the live
+    // fixture is ticked in the pass column alone any more, which is the premise that makes "nothing dropped" the right answer here.
+    expect(v577Row("event_pass", "streaming.own_channel_free").bool_value, "premise: the pass still holds it").toBe(true);
     const sections = buildPricingSections(DATA);
     const before = labels(sections);
     const after = labels(sectionsForColumns(sections, NO_PASS));
+    expect(before.length, "anti-vacuity: a real table").toBeGreaterThan(40);
     expect(before).toContain(OWN_LABEL);
-    expect(after).not.toContain(OWN_LABEL);
-    expect(before.filter((l) => !after.includes(l)), "exactly one row left").toEqual([OWN_LABEL]);
-    expect(after.filter((l) => !before.includes(l)), "and none appeared").toEqual([]);
-    // The sections keep their order, and only the streaming one shrank.
-    expect(sectionsForColumns(sections, NO_PASS).map((s) => s.labelKey)).toEqual(sections.map((s) => s.labelKey));
+    expect(after).toContain(OWN_LABEL);
+    const cellsLeft = sectionsForColumns(sections, NO_PASS).flatMap((s) => s.rows).find((r) => r.labelKey === OWN_LABEL)!.cells;
+    expect([cellsLeft.community, cellsLeft.pro], "what is left of the row").toEqual([PER_MATCH, PER_MATCH]);
+    expect(after, "and no other row left either").toEqual(before);
   });
 
   it("keeps a row with a number in it (no tick anywhere): the courts row stays, whatever the columns", () => {

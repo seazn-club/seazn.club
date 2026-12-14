@@ -36,7 +36,7 @@ const UI_EN = JSON.parse(
 // import event-pass.spec.ts and helpers.ts already make. Keyed off the real
 // unions so a third rung or a fifth currency is a compile error here rather
 // than a price this kit quietly cannot quote.
-import type { Currency, PassKey, RetiredPassKey } from "../src/lib/currency";
+import type { Currency, LegacyPlanKey, PassKey, RetiredPassKey } from "../src/lib/currency";
 
 /** The currency the suite runs in: Playwright's default locale is en-US, and
  *  `currencyFromAcceptLanguage` maps that to usd. Pinned in the parity test. */
@@ -87,6 +87,9 @@ export function money(
  */
 export const PASS_RUNGS = ["event_pass"] as const satisfies readonly PassKey[];
 export const RETIRED_PASS_RUNGS = ["event_pass_l"] as const satisfies readonly RetiredPassKey[];
+/** The `plans` rows the product no longer has, kept until the contract migration deletes them: `LEGACY_PLAN_KEYS` in `src/lib/currency.ts`, mirrored
+ *  for the same import reason and pinned by the same parity test. A spec that sweeps `plans` or `plan_entitlements` leaves them out BY NAME. */
+export const LEGACY_PLANS = ["enterprise"] as const satisfies readonly LegacyPlanKey[];
 
 /**
  * The HELD marker a buyer reads once a pass is active — "Event Pass active".
@@ -227,4 +230,19 @@ export function creditPackMinor(key: string, currency: Currency = DEFAULT_CURREN
  *  its `Pay {price}` button quotes for the selected rung. */
 export function creditPackLabel(key: string, currency: Currency = DEFAULT_CURRENCY): string {
   return money(creditPackMinor(key, currency), currency);
+}
+
+/**
+ * What a buyer PAYS for `fullMinor` while a `percent` sale is on, in minor units: the list price less the discount, where the
+ * discount is `fullMinor × percent / 100` rounded HALF UP (1499 at 50% takes 750 off, because 749.5 is a half, so the buyer pays
+ * 749). That is Stripe's own rounding for a `percent_off` coupon, measured against the sandbox in the discount switch's Task 0.
+ *
+ * Restated here, not imported, for this file's whole reason to exist (`lib/discount-price.ts` is the production function and a
+ * value import of it from a spec is an `@/` alias the e2e loader may refuse), and written WITH A DIFFERENT FORMULATION on
+ * purpose: production does integer arithmetic (`floor((full × percent × 2 + 100) / 200)`); this uses `Math.round`, which rounds a
+ * `.5` up for a positive number, and a quotient with a denominator of 100 is either exactly `k + 0.5` (representable) or at least
+ * 0.01 from it. Two spellings of one rule is what lets `e2e-price-kit-parity.test.ts` catch a drift in either.
+ */
+export function salePayMinor(fullMinor: number, percent: number): number {
+  return fullMinor - Math.round((fullMinor * percent) / 100);
 }

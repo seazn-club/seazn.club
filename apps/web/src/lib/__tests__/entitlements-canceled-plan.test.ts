@@ -96,11 +96,6 @@ describe.skipIf(!HAS_DB)("a cancelled subscription does not convey its plan", ()
     expect(await getLimit(orgId, "competitions.max_active")).toBe(COMMUNITY_MAX_ACTIVE);
   });
 
-  it("the same shape at enterprise also degrades", async () => {
-    const orgId = await seedOrg({ status: "canceled", planKey: "enterprise" });
-    expect(await orgPlanKey(orgId)).toBe("community");
-  });
-
   // The guard. compOrg leaves status='canceled' on a departed row on purpose, so
   // this is what a staff comp on a previously-subscribed org actually looks like.
   it("canceled + a RUNNING comp still conveys pro — staff grants survive", async () => {

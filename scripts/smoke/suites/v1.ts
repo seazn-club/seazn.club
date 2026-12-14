@@ -5,6 +5,7 @@ import { foldEpochOf } from "@seazn/engine/sport";
 // Shared state and helpers (pass/fail counters, check, sessions, the HTTP/DB helpers, tag): see the header of that file.
 import {
   BASE, type Session, newSession, cookieHeader, raw, check, tag, insertEntitlementOverride, html, v1, v1data,
+  setPlan, smokeDb, bustOrgEntitlements,
 } from "../harness.ts";
 
 /**
@@ -452,6 +453,29 @@ export async function v1Suite(admin: Session, orgId: string, orgSlug: string): P
       Authorization: `Bearer ${secret}`,
     });
     check("v1 Bearer key authenticates reads", keyed.status === 200 && keyed.json.ok === true);
+
+    // A key's rate limit follows the plan its org RESOLVES to, not the `plan_key` on the subscription row (plan limits PR 5, E1a): a
+    // cancelled Pro subscription keeps `plan_key = 'pro'` for ever. Read off the real X-RateLimit-Limit header with no figure typed:
+    // this Community org's key reads the free limit, the same key reads a higher one while the org is Pro, and the free one again
+    // once the Pro subscription is cancelled (the override above keeps the key admitted).
+    const limitOf = (r: { headers: Headers }) => Number(r.headers.get("X-RateLimit-Limit"));
+    const readWithKey = () => v1(newSession(), "/api/v1/competitions", "GET", undefined, { Authorization: `Bearer ${secret}` });
+    const freeLimit = limitOf(keyed);
+    await setPlan(orgId, "pro", admin);
+    const proLimit = limitOf(await readWithKey());
+    const subDb = smokeDb();
+    try {
+      await subDb`
+        update subscriptions set status = 'canceled', updated_at = now()
+         where id = (select subscription_id from organizations where id = ${orgId})`;
+    } finally {
+      await subDb.end();
+    }
+    await bustOrgEntitlements(admin, orgId);
+    const cancelledLimit = limitOf(await readWithKey());
+    check("v1 key rate: an active Pro org's key reads a higher limit than Community's", Number.isFinite(freeLimit) && proLimit > freeLimit);
+    check("v1 key rate: a cancelled-Pro org's read key reports the free limit", cancelledLimit === freeLimit);
+    await setPlan(orgId, "community", admin);
     const keyedWrite = await v1(
       newSession(),
       "/api/v1/competitions",

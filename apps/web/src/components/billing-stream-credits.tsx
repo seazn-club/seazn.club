@@ -28,6 +28,8 @@ interface Props {
   orgId: string;
   orgSlug: string;
   currency: Currency;
+  /** The sale on the Seazn credit packs as the page read it (`streamPackSalePercent`); the buy sheet's tiles show it. Absent or null: no sale. */
+  discountPercent?: number | null;
   notice: StreamPurchaseNotice;
   /** The cursor this page was read with — present means "not the first page", so the pager offers the way back. */
   cursor: string | undefined;
@@ -141,7 +143,7 @@ function HistoryRow({ row, dict, locale }: { row: StreamHistoryRow; dict: Dict; 
  * ~490px wide and a five-column grid left the Activity column ~60px; from 1024 the card is 744px and Activity gets ~180px. It scrolls with the page — nothing here is a scroll region — and a long competition or entrant
  * name truncates inside `min-w-0` all the way up the chain.
  */
-export function BillingStreamCredits({ view, dict, locale, orgId, orgSlug, currency, notice, cursor }: Props) {
+export function BillingStreamCredits({ view, dict, locale, orgId, orgSlug, currency, discountPercent, notice, cursor }: Props) {
   const rows = view.history.rows;
   const older = view.history.nextCursor
     ? `${routes.creditsStream(orgSlug)}&before=${encodeURIComponent(view.history.nextCursor)}`
@@ -204,7 +206,7 @@ export function BillingStreamCredits({ view, dict, locale, orgId, orgSlug, curre
       {(view.offer !== "on" || streamPacksOnSale().length > 0) && (
         <div className="mt-5">
           {view.offer === "on" ? (
-            <BuyStreamCredits orgId={orgId} currency={currency} />
+            <BuyStreamCredits orgId={orgId} currency={currency} discountPercent={discountPercent} />
           ) : (
             <p
               data-testid="credits-stream-notice"

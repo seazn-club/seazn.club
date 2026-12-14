@@ -99,6 +99,8 @@ export interface MatchDayShellProps {
   orgId?: string;
   /** The currency the organisation is charged in, for the credits chooser inside Online Chess's pay-and-open receipt; absent, it links to the credits page. */
   currency?: Currency;
+  /** Discount switch Task 3b: the sale on the Seazn credit packs as the page read it, for the same chooser's tiles. Absent or null: no sale. */
+  discountPercent?: number | null;
   /** PR 4 D3 (m9): what a stream to each kind of destination costs here - the court sheet's cost lines. Absent: none are drawn. */
   streamCosts?: StreamCostTable;
   locale: Locale;
@@ -139,6 +141,7 @@ export function MatchDayShell({
   compSlug,
   orgId,
   currency,
+  discountPercent,
   streamCosts,
   locale,
   divisions,
@@ -287,7 +290,7 @@ export function MatchDayShell({
   /** A phone shows one court (a match, a round, a board) full-screen only while what it opened is still there. */
   const phoneCourt = phoneOpen && (focused !== null || focusedMatch !== null || focusedRound !== null || focusedBoard !== null);
   const noun = sharedNoun(courts.length > 0 ? courts : allCourts);
-  const ctx: MatchDayCtx = { competitionId, orgSlug, compSlug, locale, tz: view.tz, dict, scoreDict, viewerPlan, readOnly, frozen: frozenNow, orgId, currency, streamCosts, viewNow: view.now, onTailEnd: refreshOnTailEnd };
+  const ctx: MatchDayCtx = { competitionId, orgSlug, compSlug, locale, tz: view.tz, dict, scoreDict, viewerPlan, readOnly, frozen: frozenNow, orgId, currency, discountPercent, streamCosts, viewNow: view.now, onTailEnd: refreshOnTailEnd };
   const words = levelWords(scoreDict);
   /** The round or board in focus, for the list's highlight (`aria-current`). */
   const selectedOnline: OnlineOpened | null =

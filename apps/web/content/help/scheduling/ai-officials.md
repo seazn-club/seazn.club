@@ -5,7 +5,7 @@ order: 9
 related: scheduling/ai-scheduling, scheduling/ai-review, scheduling/ai-credits, scheduling/officials-assign
 ---
 
-**AI Officials** is the third step of the AI Schedule console. Once the times are proposed, it puts an official on each match. It only proposes. Nothing is written until you apply. You can draft and review on every plan. Saving the officials when you apply needs Pro, an Enterprise plan or an [Event Pass](/help/billing/event-pass), the same as **Propose** on the [Officials tab](/help/scheduling/officials-assign).
+**AI Officials** is the third step of the AI Schedule console. Once the times are proposed, it puts an official on each match. It only proposes. Nothing is written until you apply. You can draft and review on every plan. Saving the officials when you apply needs Pro or an [Event Pass](/help/billing/event-pass), the same as **Propose** on the [Officials tab](/help/scheduling/officials-assign).
 
 ![The Officials step of the AI Schedule console after a default draft. The summary says Draft duty spread from the solver, no AI tokens used. Role coverage reads 6 of 6, and each of the six matches lists its court, time and referee. Two of them carry a flag.](/help/scheduling/ai-officials.webp "The Officials step after a draft: role coverage, a referee on each of six matches, and two flagged assignments.")
 

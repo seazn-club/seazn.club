@@ -159,16 +159,28 @@ export function isRetiredPassKey(value: unknown): value is RetiredPassKey {
   return typeof value === "string" && (RETIRED_PASS_KEYS as readonly string[]).includes(value);
 }
 
-/** Union of every `plans.key` value: the subscription plans, the pass rung, and the retired rung whose rows remain
+/**
+ * A plan that is no longer a plan but whose `plans` and `plan_entitlements` rows stay until the contract migration (G1), because
+ * the app version running before a deploy still reads them. No subscription holds it (the PR 5 migration refuses to run over one)
+ * and `knownPlanKey` reads it as Community, so it is not a `PlanKey`. Listed only so `AnyPlanKey` stays the exact set of `plans.key`
+ * rows, which the admin entitlements table and the catalogue guards are built on.
+ */
+export const LEGACY_PLAN_KEYS = ["enterprise"] as const;
+export type LegacyPlanKey = (typeof LEGACY_PLAN_KEYS)[number];
+
+export function isLegacyPlanKey(value: unknown): value is LegacyPlanKey {
+  return typeof value === "string" && (LEGACY_PLAN_KEYS as readonly string[]).includes(value);
+}
+
+/** Union of every `plans.key` value: the subscription plans, the pass rung, and the retired keys whose rows remain
  *  (`ALL_PLAN_KEYS` below is the ordered list; this is just the type). */
-export type AnyPlanKey = PlanKey | PassKey | RetiredPassKey;
+export type AnyPlanKey = PlanKey | PassKey | RetiredPassKey | LegacyPlanKey;
 
 /**
  * Every `plans.key` row in the database, in ONE canonical price-ascending
  * column order — the union `PRICING_PLAN_KEYS` (`lib/pricing-matrix.ts`, the
  * purchasable columns) and `ADMIN_PLAN_KEYS` (`lib/entitlement-admin.ts`,
- * all of them — `/admin/entitlements` shows staff every plan, `enterprise`
- * and the retired rung included) both derive from by filtering/aliasing this,
+ * every plan staff can edit, the retired rung included) both derive from by filtering/aliasing this,
  * rather than each hand-typing its own copy.
  *
  * A `Record<AnyPlanKey, true>` object literal, not a hand-typed array,
@@ -265,16 +277,11 @@ export function onSaleCreditPackOptions(currency: Currency): CreditPackOption[] 
   return creditPackOptions(currency).filter((o) => isSellableId(o.key) && onSale(o.key));
 }
 
-/** `lowestCreditPackAmount` over the packs on sale, or null when none is — the "AI credits from …" line is dropped, never "from $0". */
-export function lowestOnSaleCreditPackAmount(currency: Currency): number | null {
-  const options = onSaleCreditPackOptions(currency);
-  return options.length === 0 ? null : Math.min(...options.map((o) => o.amountMinor));
-}
-
 /**
- * The CHEAPEST credit pack in a currency, for the "AI credits from …" line.
+ * The CHEAPEST AI credit pack in a currency. (The /pricing add-ons strip no longer quotes it: it quotes the cheapest Seazn credit pack on
+ * sale, through `streamPacksOnSale` and `shownStreamPack`.)
  *
- * v17 gap wave 7, fix round 2: `pricing.addons.credits` hardcoded "$10" in all
+ * v17 gap wave 7, fix round 2: the add-ons strip's old "AI credits from …" line hardcoded "$10" in all
  * four locales and rendered statically, on a page where every other price goes
  * through `formatMinor(…, currency)` behind the `CurrencySwitcher`. The seed's
  * cheapest pack was eur 900 / gbp 800 / inr 79900 when that was written (it is

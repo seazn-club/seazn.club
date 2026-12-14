@@ -34,7 +34,7 @@ A change can take a few minutes to reach public pages.
 A public player card shows your name, your matches and your stats in that competition, and your team and squad number. Three things must all be true before one exists:
 
 1. **Show my name publicly** is ticked. Nothing the club pays for turns it on.
-2. The club's plan carries public player cards. Pro and Enterprise do, and so does a competition with an [Event Pass](/help/billing/event-pass). Community does not. See [plans at a glance](/help/billing/plans).
+2. The club's plan carries public player cards. Pro does, and so does a competition with an [Event Pass](/help/billing/event-pass). Community does not. See [plans at a glance](/help/billing/plans).
 3. The division shows full names. A youth division shows a first name and an initial by default, so it has no card.
 
 When all three hold, **Public profile** appears beside your block in **My stats** and opens the card. When one fails, there is no link. The card's own page then reads **This player page isn’t available**.

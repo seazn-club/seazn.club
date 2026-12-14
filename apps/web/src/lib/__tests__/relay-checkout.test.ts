@@ -444,6 +444,8 @@ describe("createRelayCheckout", () => {
       customerId: null,
       customerFacts: { hasStreetAddress: false, hasName: false },
       customerEmail: "o@example.com",
+      // The sale switch's coupon (lib/discount-checkout.ts): none while it is off.
+      discountCouponId: null,
     };
     /** One call, the price id Stripe resolves the pack's lookup key to, and the key and params it was sent with. */
     async function keyFor(args: Args, priceId = "price_5"): Promise<{ key: string; sent: Record<string, unknown> }> {
@@ -468,6 +470,8 @@ describe("createRelayCheckout", () => {
         customerId: "cus_existing",
         customerFacts: { hasStreetAddress: true, hasName: true },
         customerEmail: "treasurer@example.com",
+        // The coupon ALONE moves the key (a switch flipped between two taps must never replay the other session).
+        discountCouponId: "co_sale",
       };
       expect(Object.keys(VARIANTS).sort(), "a createRelayCheckout argument with no row").toEqual(Object.keys(BASE).sort());
       let checked = 0;

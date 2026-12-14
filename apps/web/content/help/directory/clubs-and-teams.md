@@ -44,7 +44,6 @@ Your plan sets how many clubs and teams your directory can hold and how large on
 |---|---|---|---|
 | Community | {{plan:clubs.max:community}} | {{plan:teams.max:community}} | {{plan:teams.squad_max:community}} |
 | Pro | {{plan:clubs.max:pro}} | {{plan:teams.max:pro}} | {{plan:teams.squad_max:pro}} |
-| Enterprise | Unlimited | Unlimited | Unlimited |
 
 Clubs, teams and squads belong to the organisation, not to one competition, so an [Event Pass](/help/billing/event-pass) does not change them.
 

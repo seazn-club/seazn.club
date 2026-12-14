@@ -64,7 +64,7 @@ describe("the one mailto left", () => {
 
 describe("the re-pointed contact links", () => {
   const SITES: { file: string; link: string }[] = [
-    { file: "src/app/[lang]/(marketing)/pricing/page.tsx", link: 'contactHref("more-orgs")' },
+    { file: "src/app/[lang]/(marketing)/pricing/page.tsx", link: 'contactHref("other")' },
     { file: "src/app/help/page.tsx", link: 'contactHref("help")' },
     { file: "src/components/help-menu.tsx", link: 'contactHref("help")' },
     { file: "content/help/billing/groups.md", link: "](/contact?topic=more-orgs)" },

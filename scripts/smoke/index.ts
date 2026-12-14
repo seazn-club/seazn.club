@@ -13,6 +13,7 @@ import {
 } from "./harness.ts";
 import { main } from "./main.ts";
 import { disciplineSuite } from "./suites/discipline.ts";
+import { discountSwitchSuite } from "./suites/discountSwitch.ts";
 import { bracketFinishSuite } from "./suites/bracketFinish.ts";
 import { walkoverCreditSuite } from "./suites/walkoverCredit.ts";
 import { outboxTrialWarningSuite } from "./suites/outboxTrialWarning.ts";
@@ -145,6 +146,9 @@ const SELECTABLE_SUITES: Record<string, (c: SubsetCtx) => Promise<void>> = {
     const orgs = (await call(c.admin, "/api/orgs")) as { id: string; slug: string }[];
     await disciplineSuite(c.admin, c.orgId, orgs.find((o) => o.id === c.orgId)!.slug);
   },
+  // The staff sale switch at the wire: refusals that write nothing, then (with a sandbox key) the Event Pass checkout carries the coupon and
+  // no code box, a changed percent mints a new coupon, and off brings the box back. Its own staff, support and buyer sign-ins; nothing from SubsetCtx.
+  discountSwitch: () => discountSwitchSuite(),
 };
 
 /** The subset's setup: the same calls main() makes for this state, in main()'s order — the admin sign-in, the plan

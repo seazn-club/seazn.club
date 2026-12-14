@@ -178,7 +178,7 @@ export const PRO_CARD_BULLETS: readonly CardBullet[] = [
   { key: "pricing.pro.f4" },
   { key: "pricing.pro.f5" },
   // WAS "Remove the “Powered by Seazn” badge". V396 (W2 T15, owner ruling
-  // 2026-09-03) made badge removal ENTERPRISE-only — every self-serve plan
+  // 2026-09-03) made badge removal staff-granted — every self-serve plan
   // carries the badge now, Pro included — so this bullet promised a row Pro no
   // longer holds. V397 then split the accent colour onto `dashboard.theme`,
   // which IS a Pro grant and is the visual differentiator the badge line used
@@ -208,15 +208,15 @@ export const PRO_CARD_BULLETS: readonly CardBullet[] = [
 //
 // Leaving them was not neutral. Every bullet was read under an EXCLUSIVITY
 // frame, and four of the five named rows that no longer exist on any plan
-// (`officials.auto` came back to Pro, `api.write` is enterprise-only,
+// (`officials.auto` came back to Pro, `api.write` is staff-granted,
 // `support.priority` was deleted by V393, `clubs.hierarchy` is free) — so the
 // guards that judged them reported five live falsehoods against a card nobody
 // can see, which is noise that hides the real ones.
 //
 // The `pricing.plus.f1-5` / `soon1-8` DICTIONARY keys stay for now: pruning the
 // four locale trees is W3's, and an unrendered key costs nothing while an
-// unrendered ARRAY costs a guard's attention. Enterprise is a Contact-us strip
-// (design §4), not a priced column, so nothing replaces this here.
+// unrendered ARRAY costs a guard's attention. The Contact-us strip under the
+// table (design §4) is not a priced column, so nothing replaces this here.
 
 /**
  * Render a card's bullets in one locale, filling every figure from the live
@@ -341,7 +341,7 @@ export function ticketTiers(currency: Currency, d: Dict, matrix: MatrixData, loc
     // `lowestPassRung` exists to delete. A discount on L, or a rung added
     // underneath, now moves this number with it.
     prefix: t(d, "pricing.pass.from"),
-    price: formatMinor(lowestPassRung(currency).amountMinor, currency),
+    price: formatMinor(lowestPassRung(currency).amountMinor, currency), // price-site: list the stub data is list; TicketStubs draws the Event Pass sale over it (ticket-stubs.tsx)
     period: t(d, "home.stub.once"),
     bullets: cardBullets(d, PASS_CARD_BULLETS, matrix, locale).slice(0, 4),
     glow: true,
@@ -357,7 +357,7 @@ export function ticketTiers(currency: Currency, d: Dict, matrix: MatrixData, loc
     ...(onSale("event_pass") ? [passTier] : []),
     {
       tier: t(d, "pricing.table.pro"),
-      price: formatMinor(proPrice("monthly", currency), currency),
+      price: formatMinor(proPrice("monthly", currency), currency), // price-site: list the stub data is list; TicketStubs draws the Pro sale over it (ticket-stubs.tsx)
       period: t(d, "home.stub.perMonth"),
       bullets: cardBullets(d, PRO_CARD_BULLETS, matrix, locale).slice(0, 4),
     },

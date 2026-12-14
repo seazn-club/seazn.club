@@ -1600,7 +1600,7 @@ export async function cleanup(tag: string): Promise<void> {
     `delivered+p72comm_${tag}@resend.dev`,
     `delivered+smoke-community-${tag}@resend.dev`,
     `delivered+smoke-pro-${tag}@resend.dev`,
-    `delivered+smoke-enterprise-${tag}@resend.dev`,
+    `delivered+smoke-staff-${tag}@resend.dev`,
     `delivered+smoke-pass-${tag}@resend.dev`,
     // T20 publicQuotaDegradeSuite — its own community org (the cap-many public
     // competitions, the degraded one and the templated one all cascade with
@@ -1610,7 +1610,7 @@ export async function cleanup(tag: string): Promise<void> {
     // sponsors, packages, person and AI ledger rows all cascade with it).
     `delivered+passgrant_${tag}@resend.dev`,
     // Task 20 — the three extra users seeded per plan org (owner is above).
-    ...["community", "pro", "enterprise", "pass"].flatMap((k) => [
+    ...["community", "pro", "staff", "pass"].flatMap((k) => [
       `delivered+official_${k}_${tag}@resend.dev`,
       `delivered+official2_${k}_${tag}@resend.dev`,
       `delivered+player_${k}_${tag}@resend.dev`,
@@ -1639,6 +1639,11 @@ export async function cleanup(tag: string): Promise<void> {
     `delivered+places_staff_${tag}@resend.dev`,
     `delivered+places_support_${tag}@resend.dev`,
     `delivered+places_coowner_${tag}@resend.dev`,
+    // discountSwitchSuite — the superadmin who switches the sale (a staff ACTOR once a sale is written, so that row stays, like the
+    // places superadmin above), the support member it refuses, and the community buyer who opens the checkout.
+    `delivered+discsw_staff_${tag}@resend.dev`,
+    `delivered+discsw_support_${tag}@resend.dev`,
+    `delivered+discsw_buyer_${tag}@resend.dev`,
     // billingGroupsAttachSuite — the payer whose ride-out
     // and community bills it builds. Its groups go with the empty-group purge.
     `delivered+bgattach_${tag}@resend.dev`,

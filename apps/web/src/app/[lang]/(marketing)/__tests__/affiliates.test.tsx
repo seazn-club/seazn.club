@@ -41,6 +41,11 @@ const KEYS = [
   "affiliates.card.2.title",
   "affiliates.card.2.body",
   "affiliates.payout",
+  "affiliates.earn",
+  "affiliates.earnNone",
+  "affiliates.kit.title",
+  "affiliates.kit.body",
+  "affiliates.kit.cta",
   "affiliates.cta.title",
   "affiliates.cta.subtext",
   "affiliates.cta.button",
@@ -106,6 +111,17 @@ describe("/affiliates page", () => {
       const page = await html(lang);
       expect(page, lang).toContain(t(d, "affiliates.h1", AFFILIATE_TERMS));
       expect(page, lang).toContain(t(d, "affiliates.payout", AFFILIATE_TERMS));
+      // What earns commission: the owner's sentence and the add-ons line, as the dictionaries hold them (HTML-escaped on the page).
+      const esc = (x: string) => x.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#x27;");
+      expect(page, lang).toContain(esc(t(d, "affiliates.earn", AFFILIATE_TERMS)));
+      expect(page, lang).toContain(esc(t(d, "affiliates.earnNone")));
+      // ...and the way on to the kit: one link, to the locale's own kit page
+      const kit = page.match(/<a\b[^>]*data-testid="affiliates-kit-link"[^>]*>/)?.[0] ?? "";
+      expect(kit, `${lang}: kit link not found`).not.toBe("");
+      expect(kit, lang).toContain(`href="/${lang}/affiliates/kit"`);
+      expect(page.match(/data-testid="affiliates-kit-link"/g), lang).toHaveLength(1);
+      // a real tap target: `.btn` alone is 38px tall, so the link carries Tailwind's 44px minimum (the e2e spec measures the painted box)
+      expect(kit, `${lang}: kit link tap height`).toMatch(/class="[^"]*\bmin-h-11\b/);
       // Judge the CTA's OWN tag: the page carries other external links, so a
       // page-wide match for rel/target would pass with the CTA's attributes gone.
       const cta = page.match(/<a\b[^>]*data-testid="affiliates-join"[^>]*>/)?.[0] ?? "";
@@ -154,7 +170,9 @@ describe("four-locale copy", () => {
     const mustHold: Record<string, string[]> = {
       "affiliates.h1": ["{percent}", "{years}"],
       "affiliates.subhead": ["{percent}", "{years}"],
+      "affiliates.card.1.body": ["{referralDays}"],
       "affiliates.card.2.body": ["{percent}", "{years}"],
+      "affiliates.earn": ["{percent}"],
       "affiliates.meta.description": ["{percent}", "{years}"],
       "affiliates.payout": ["{payoutDelayDays}", "{payoutMinimum}", "{payoutMethod}"],
     };
@@ -169,6 +187,6 @@ describe("four-locale copy", () => {
         }
       }
     }
-    expect(checked).toBe(LOCALES.length * 11); // anti-vacuity: 2+2+2+2+3 placeholders per locale
+    expect(checked).toBe(LOCALES.length * 13); // anti-vacuity: 2+2+1+2+1+2+3 placeholders per locale
   });
 });

@@ -16,7 +16,8 @@ import { passScopeOf, readPassRowOnce } from "@/server/usecases/event-pass";
 import { CompetitionWrapUpPrompt } from "@/components/competition-wrap-up-prompt";
 import { needsWrapUp } from "@/lib/competition-wrapup";
 import { fmtDate, UTC } from "@/lib/format";
-import { formatMinor } from "@/lib/currency";
+import { inlineSalePrice } from "@/lib/discount-inline-price";
+import { passSalePercent } from "@/lib/pass-sale";
 import { lowestPassRung, passActiveLabels } from "@/lib/pass-ladder";
 import { preferredCurrency } from "@/lib/currency-server";
 import { routes, searchOf } from "@/lib/routes";
@@ -91,6 +92,9 @@ export default async function CompetitionPage({
   ]);
   // The rung, whether the pass still applies and the line are ONE read, restated below for everything on this page.
   const passScope = passScopeOf(passRow, { dict, locale });
+  // The Event Pass sale (discount switch, Task 3c), read on this visit like the row above and only where the entry below can offer the pass: an
+  // editor, on a competition that holds none and is not past the line. Anything else draws no buy link, so it reads nothing.
+  const passSale = canEdit && passScope.passKey === null && passScope.lockReason === null ? await passSalePercent() : null;
   const trialAvailable = checkoutTrialDays(subRow) > 0;
   // W4 T21 review I1 (ruling 273): the wrap-up prompt's "Mark completed" is a second door to `completed`, for the
   // organisers who never open settings — so it lists the open stages exactly as the settings select does. Read only
@@ -516,8 +520,9 @@ export default async function CompetitionPage({
               href={routes.competitionUpgrade(orgSlug, compSlug)}
               buyLabel={t(dict, "pass.entry.buy", {
                 // The ladder's FLOOR, derived — the copy says "from" and this
-                // link leads to the page where the rung is actually chosen.
-                price: formatMinor(lowestPassRung(currency).amountMinor, currency),
+                // link leads to the page where the rung is actually chosen. While the Event Pass sale is on it is the buyer's price with
+                // its "N% off" (a link label is a string, so `inlineSalePrice`, not the struck-through component).
+                price: inlineSalePrice({ fullMinor: lowestPassRung(currency).amountMinor, percent: passSale, currency, dict }),
               })}
               activeLabels={passActiveLabels(dict)}
               endedLabel={t(dict, "pass.entry.ended")}

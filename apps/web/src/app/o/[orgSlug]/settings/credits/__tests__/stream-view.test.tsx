@@ -51,12 +51,12 @@ const view = (over: Partial<StreamCreditsTabView> = {}): StreamCreditsTabView =>
   ...over,
 });
 
-async function markup(v: StreamCreditsTabView, loc: Loc = "en", extra: { notice?: "paid" | "processing" | "unconfirmed" | null; cursor?: string } = {}): Promise<string> {
+async function markup(v: StreamCreditsTabView, loc: Loc = "en", extra: { notice?: "paid" | "processing" | "unconfirmed" | null; cursor?: string; discountPercent?: number | null } = {}): Promise<string> {
   const dict = await getDictionary(loc, "ui");
   return renderToStaticMarkup(
     <BillingStreamCredits
       view={v} dict={dict} locale={loc} orgId="org-1" orgSlug="riverside" currency="gbp"
-      notice={extra.notice ?? null} cursor={extra.cursor}
+      notice={extra.notice ?? null} cursor={extra.cursor} discountPercent={extra.discountPercent}
     />,
   );
 }
@@ -76,6 +76,28 @@ describe("BillingStreamCredits — an Event Pass's credits", () => {
       checked++;
     }
     expect(checked, "anti-vacuity: all four locales were rendered").toBe(4);
+  });
+});
+
+// Discount switch Task 3b: the page hands this view the Seazn credit pack sale it read (credits/__tests__/page.test.tsx, P12), and this is the half
+// that hands it to the buy sheet's tiles. Rendered through the REAL BuyStreamCredits (no stub), so the number has to reach a tile to be seen.
+describe("BillingStreamCredits — the pack sale reaches the buy sheet's tiles", () => {
+  it("on sale every tile shows the struck list price, the sale price and the chip; with no sale, or no tiles, there is none", async () => {
+    const on = await markup(view(), "en", { discountPercent: 50 });
+    // The 5-pack in gbp (the harness's currency): 749p list, 374p after 50% (hand-worked), per match 75p.
+    expect(on).toMatch(/data-testid="credits-stream-buy-pack-5"[^>]*>[\s\S]*?<s data-testid="price-was"[^>]*>£7\.49<\/s>/);
+    expect(on).toContain('data-testid="price-now" class="whitespace-nowrap">£3.74</span>');
+    expect(on).toContain("£0.75 per match");
+    expect([...on.matchAll(/data-testid="discount-chip"/g)].length, "one chip per tile").toBe(STREAM_CREDIT_PACKS.length);
+    for (const off of [undefined, null]) {
+      const out = await markup(view(), "en", { discountPercent: off });
+      expect(out, `${off}: the list price`).toContain("£7.49</span>");
+      expect(out, `${off}: no chip`).not.toContain("discount-chip");
+      expect(out, `${off}: no strike`).not.toContain('data-testid="price-was"');
+    }
+    // No tiles when Stream is not on offer: nothing to show a sale on.
+    const none = await markup(view({ offer: "notIncluded" }), "en", { discountPercent: 50 });
+    expect(none).not.toContain("discount-chip");
   });
 });
 

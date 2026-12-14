@@ -31,7 +31,6 @@ Each calendar month your organisation gets a grant of AI credits:
 | --- | --- |
 | Community | {{plan:ai.credits.monthly:community}} |
 | Pro | {{plan:ai.credits.monthly:pro}} for each organisation the subscription pays for |
-| Enterprise | {{plan:ai.credits.monthly:enterprise}} |
 
 The grant does not roll over. A new grant arrives at the start of each calendar month, counted in UTC, and any grant credits left from the month before are removed then.
 
@@ -56,6 +55,8 @@ If a run fails before it gives you anything to use, you are not charged: the cre
 3. Pay. The credits land in your wallet once the payment clears.
 
 Packs are priced in your billing currency. Your first purchase of any kind fixes that currency for the organisation.
+
+A sale on [Seazn credit packs](/help/billing/match-credits#buy-a-pack) does not cover AI credit packs. They stay at their usual price.
 
 ## Shared across a billing group
 

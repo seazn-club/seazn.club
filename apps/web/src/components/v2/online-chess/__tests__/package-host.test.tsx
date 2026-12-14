@@ -438,6 +438,22 @@ describe("the credits chooser a short balance opens (owner ruling 8)", () => {
     expect(propsOf(chooser)).toMatchObject({ orgId: "org-1", currency: "gbp", preselect: 5, returnTo: { divisionId: "div-1", size: 128, cameras: true } });
   });
 
+  // Discount switch Task 3b: the chooser is a tile host, and the sale rides on `buy` beside the currency (the division page reads it). A chooser
+  // never handed the percent would draw the list price inside the one receipt that is opened because the balance is short.
+  it("Task 3b: hands the chooser the Seazn credit pack sale `buy` carries - a percent, none, and a `buy` that says nothing", () => {
+    let checked = 0;
+    for (const discountPercent of [50, 5, null]) {
+      const h = mount({ request: { size: null, key: "cs_a" }, buy: { orgId: "org-1", currency: "gbp", discountPercent } });
+      const chooser = receiptProps(h).renderBuy({ pack: 5, size: 128, cameras: true });
+      expect(chooser.type).toBe(BuyStreamCredits);
+      expect(propsOf(chooser).discountPercent, `@ ${discountPercent}`).toBe(discountPercent);
+      checked++;
+    }
+    expect(checked).toBe(3);
+    const bare = mount({ request: { size: null, key: "cs_a" } });
+    expect(propsOf(receiptProps(bare).renderBuy({ pack: 5, size: 128, cameras: true })).discountPercent, "no sale said: none handed over").toBeUndefined();
+  });
+
   it("sweeps every pack and every size: the return names each exactly", () => {
     const h = mount({ request: { size: null, key: "cs_a" } });
     let checked = 0;

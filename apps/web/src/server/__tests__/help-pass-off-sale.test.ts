@@ -197,6 +197,6 @@ describe("with the Event Pass off sale, no help page offers it", () => {
     const rowsOf = (html: string) => (html.match(/<tr>/g) ?? []).length;
     expect(rowsOf(without), "one table row fewer").toBe(rowsOf(withPass) - 1);
     expect(withPass).toContain("Event Pass");
-    for (const plan of ["Community", "Pro", "Enterprise"]) expect(without, `${plan} row stays`).toContain(plan);
+    for (const plan of ["Community", "Pro"]) expect(without, `${plan} row stays`).toContain(plan);
   });
 });

@@ -694,7 +694,7 @@
   "registrationPaid.cartMixedTitle": "Some entries are awaiting approval",
   "registrationPaid.cartMixedBody": "Your payment is in. The entries marked as awaiting approval still need the organiser's yes; we will email you as soon as they give it.",
   "registrationPaid.textTotal": "Total paid: {amount}",
-  "contactTopic.more-orgs": "More organisations / Enterprise",
+  "contactTopic.more-orgs": "More organisations",
   "contactTopic.billing": "Billing",
   "contactTopic.help": "Help with Seazn",
   "contactTopic.other": "Other",

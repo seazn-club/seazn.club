@@ -8,7 +8,7 @@ related: billing/buy-an-event-pass, billing/event-pass-ends, billing/plans, bill
 An **Event Pass** upgrades one competition for {{pass:window}}, counted from its first match. It is not a subscription. It suits the event that comes round once or twice a year: the club championship, a fundraiser, a school sports day. A pass always ends within {{pass:stop}} of the day it was bought. See [when an Event Pass ends](/help/billing/event-pass-ends).
 
 {{#onsale event_pass}}
-A pass costs {{price:event_pass}} in dollars, euros, pounds and rupees, and you pay in your billing currency. The price is also on the [pricing page](/pricing) and on the competition's upgrade page.
+A pass costs {{price:event_pass}} in dollars, euros, pounds and rupees, and you pay in your billing currency. The price is also on the [pricing page](/pricing) and on the competition's upgrade page. These are list prices: during a sale on the Event Pass, the upgrade page shows the lower price you pay, and the checkout charges it.
 {{/onsale}}
 
 ## What changes for the competition
@@ -41,7 +41,7 @@ The pass's lower platform fee applies to entries paid by card while the pass app
 ## What else you get
 
 - **A free slot.** A competition with a pass does not count against your active-competition limit until the pass ends. If one of its divisions is still under way then, it stays out of the count for up to {{pass:underway}} longer.
-- **Free on an Event Pass: streaming to your own channel, like YouTube.** A match on this competition that streams to a channel you connected, or to a stream key you added, spends no Seazn credit. A match streamed to Seazn Hosted still spends one credit. See [Seazn credits](/help/billing/match-credits).
+- **With an Event Pass: unlimited streams to your own channel (YouTube).** A match on this competition that streams to a channel you connected, or to a stream key you added, spends no Seazn credit. A match streamed to Seazn Hosted still spends one credit. See [Seazn credits](/help/billing/match-credits).
 - **One-time credits.** An Event Pass adds a one-time top-up of AI credits to your organisation, and a one-time batch of Seazn credits. You can spend them on any competition until the pass ends. What is left then expires.{{#onsale event_pass}} The amounts are on the [pricing page](/pricing).{{/onsale}}
 
 ## What it does not include
@@ -65,7 +65,7 @@ Once a competition holds a pass, its overview shows **Event Pass active** with t
 On Pro, a competition with a pass gets whichever number is higher, the pass's or your plan's, on each limit. A pass never lowers a limit your plan already gives you.
 
 {{#onsale event_pass}}
-On Pro, the pass is offered for one competition when it raises something Pro caps: the divisions a competition can hold ({{plan:divisions.per_competition.max:event_pass}} with a pass, {{plan:divisions.per_competition.max:pro}} on Pro), the teams or players per division ({{plan:entrants.per_division.max:event_pass}} with a pass, {{plan:entrants.per_division.max:pro}} on Pro) and the platform fee on card entries ({{plan:registration.fee_bps:event_pass}}% with a pass, {{plan:registration.fee_bps:pro}}% on Pro). The upgrade page then says **Your Pro plan already covers this competition, apart from the limits it caps — the Event Pass below raises those.** Its comparison still lists every row, with your plan's column beside the pass's, and under it the page says **Where your plan is already higher, your plan's number applies — buying a pass never lowers a limit you have.** On Enterprise, the pass is not offered, because nothing it raises is above what Enterprise already has. The upgrade page says **Your plan already includes every Event Pass feature, on every competition in** your organisation's name **— not just this one.**
+On Pro, the pass is offered for one competition when it raises something Pro caps: the divisions a competition can hold ({{plan:divisions.per_competition.max:event_pass}} with a pass, {{plan:divisions.per_competition.max:pro}} on Pro), the teams or players per division ({{plan:entrants.per_division.max:event_pass}} with a pass, {{plan:entrants.per_division.max:pro}} on Pro) and the platform fee on card entries ({{plan:registration.fee_bps:event_pass}}% with a pass, {{plan:registration.fee_bps:pro}}% on Pro). The upgrade page then says **Your Pro plan already covers this competition, apart from the limits it caps — the Event Pass below raises those.** Its comparison still lists every row, with your plan's column beside the pass's, and under it the page says **Where your plan is already higher, your plan's number applies — buying a pass never lowers a limit you have.**
 {{/onsale}}
 
 ## One pass, one competition

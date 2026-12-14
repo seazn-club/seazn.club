@@ -1,7 +1,7 @@
 // Plan figures in help come from the plan table (`{{plan:<feature>:<plan>}}`,
 // server/help-tokens.ts), never typed. Two sweeps guard that:
 //  1. a percentage or a currency amount on a line that also names a plan (Community, Event Pass,
-//     Pro, Enterprise) or "platform fee";
+//     Pro) or "platform fee";
 //  2. a limit spelled out in words next to a plan name or "your plan": "three competitions",
 //     "a fourth", "a second one", "twelve entrants". A count in words goes stale the same way a
 //     typed figure does, and an example that hard-codes one (add four divisions, the fifth is
@@ -43,7 +43,7 @@ import { describe, expect, it } from "vitest";
 import { allHelpArticles } from "@/server/help-content";
 
 const FIGURE = /\d+(?:\.\d+)?\s?%|[$£€]\s?\d/;
-const PLAN_WORD = /\b(?:Community|Event Pass|Pro|Enterprise)\b|platform fee/i;
+const PLAN_WORD = /\b(?:Community|Event Pass|Pro)\b|platform fee/i;
 
 /** Lines that type a plan figure: a % or a currency amount beside a plan name or "platform fee". */
 function typedPlanFigureLines(markdown: string): { line: number; text: string }[] {
@@ -66,7 +66,7 @@ const SPELLED_COUNT = new RegExp(
   "i",
 );
 /** A plan named, or "your plan": the context in which a spelled count is a plan limit. */
-const PLAN_CONTEXT = /\b(?:Community|Event Pass|Pro|Enterprise)\b|platform fee|\b(?:your|the|a) plans?\b/i;
+const PLAN_CONTEXT = /\b(?:Community|Event Pass|Pro)\b|platform fee|\b(?:your|the|a) plans?\b/i;
 
 /** A table row is one unit; prose is split into sentences. */
 function unitsOf(line: string): string[] {
@@ -138,20 +138,20 @@ describe("typedPlanFigureLines: hand-written cases", () => {
     "The Platform Fee is 2.5% here.",
     "Pro is £14.99 a month.",
     "That costs €12 on Event Pass.",
-    "| Enterprise | 2.5% |",
-    "Enterprise pays 2% on entry fees.",
+    "| Pro | 2.5% |",
+    "Pro pays 2% on entry fees.",
     "Community pays 5% and {{plan:registration.fee_bps:pro}}% on Pro.", // a token beside a typed figure still hits
   ];
   const CLEAN = [
     "| Community | {{plan:registration.fee_bps:community}} |",
-    "| Enterprise | {{plan:registration.fee_bps:enterprise}}% |",
+    "| Pro | {{plan:registration.fee_bps:pro}}% |",
     "Fee: {{plan:registration.fee_bps:pro}}%",
     "Add your 64 entrants and share the link.",
     "A 5% swing in the vote.", // a figure, but no plan named
     "The Pro Series trophy.", // "Pro" alone, no figure
     "Provider fees are 3%.", // 'Pro' only as a prefix of another word
     "Community days are free.",
-    "Enterprise customers get a contact.", // Enterprise alone, no figure
+    "Pro customers get a contact.", // Pro alone, no figure
     "",
   ];
   it("flags every hit case and none of the clean cases", () => {
@@ -174,7 +174,7 @@ describe("spelledPlanCountLines: hand-written cases", () => {
     "On Community the public slot is taken. You start a third competition.", // the sentence after the plan name
     "On Community, the page refuses a second one.",
     "An Event Pass lifts the limit to twelve entrants.",
-    "Enterprise allows eight teams.",
+    "Pro allows eight teams.",
     "Your plan covers four dashboards.",
     "| Community | up to six players |",
     "> You build a fifth division. Your plan has no room.", // the count BEFORE the plan sentence
@@ -207,7 +207,7 @@ describe("spelledPlanCountLines: hand-written cases", () => {
 describe("sweepPlanFigures: a planted corpus", () => {
   it("reports each planted defect once and counts what it scanned", () => {
     const planted = [
-      { slug: "planted/typed", markdown: "intro\n| Enterprise | 2.5% |\nclean" },
+      { slug: "planted/typed", markdown: "intro\n| Pro | 2.5% |\nclean" },
       { slug: "planted/spelled", markdown: "intro\nOn Community you create three competitions.\nclean" },
       { slug: "planted/clean", markdown: "intro\nFee {{plan:registration.fee_bps:pro}}% on Pro.\nTwo teams play." },
     ];

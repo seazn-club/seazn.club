@@ -161,7 +161,7 @@ export async function createCheckpoint(
       // and `event_pass_l` each carry their own `schedule.checkpoints.max` row, and a pass reaches this read as an
       // overlay on the competition scope passed to `getLimit` above, never as an org's plan key.
       if (limit !== null && limit < 1) throw new PaymentRequiredError("schedule.checkpoints.max");
-      // A null limit is unlimited (the `enterprise` row's) — never evict.
+      // A null limit is unlimited (a staff override's) — never evict.
       if (limit !== null && n >= limit) {
         // Replace ONLY the oldest, never down to the limit (Event Pass programme C4, owner 2026-12-08). A division can hold
         // MORE than its plan keeps: the pass that allowed five ended, or the club left Pro. Nothing is taken from it in

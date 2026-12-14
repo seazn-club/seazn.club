@@ -6,6 +6,8 @@ import { walletIdFor } from "@/lib/credits";
 // from here, so importing it back would close a cycle.
 import { LIVE_SUBSCRIPTION_STATUSES } from "@/lib/subscription-status";
 import { passLiveSql } from "@/lib/event-pass-window";
+import { knownPlanKey } from "@/lib/plan-keys";
+import type { PlanKey } from "@/lib/types";
 // The one place that knows which direction "better" runs in per feature (#327).
 import { betterInt } from "@/lib/pass-vs-plan";
 
@@ -85,7 +87,8 @@ async function resolve(
 }
 
 /**
- * Does this plan key pay us anything? The ONE predicate for "paid org".
+ * Does this plan key pay us anything? The ONE predicate for "paid org": Pro, and nothing else. A key the product does not know
+ * (`knownPlanKey`) is Community, so a stray `plans` row can never read as a paying organisation.
  *
  * It is deliberately the same test the pass arm of `resolveFromDb` applies:
  * under any paid plan the Event Pass is moot, because every key the pass lifts
@@ -101,12 +104,10 @@ async function resolve(
  * never about the presence of a Stripe id.
  */
 export function isPaidPlan(planKey: string): boolean {
-  return planKey !== "community";
+  return knownPlanKey(planKey) === "pro";
 }
 
-/** A subscription whose row still claims a paid plan (`pro`, or `enterprise`
- *  from a staff comp — `pro_plus` was dropped by V393 and no row can name it
- *  any more) while
+/** A subscription whose row still claims a paid plan (`pro`) while
  *  the resolver has degraded it to community — a lapsed trial, an expired staff
  *  comp, or exhausted dunning. The billing page uses this to show the RESOLVED
  *  plan plus a resubscribe path for such an org, instead of the stale
@@ -184,7 +185,7 @@ export function competitionIsEnded(status: string): boolean {
  * NOT cached: `resolve()` caches whole entitlement answers a layer above, and a
  * second TTL here would let a plan change and its entitlements disagree.
  */
-export async function orgPlanKey(orgId: string): Promise<string> {
+export async function orgPlanKey(orgId: string): Promise<PlanKey> {
   // A comped plan past its end date resolves as community at read time —
   // no scheduler flips it, the resolution does (bounded by the 5-min cache).
   const [orgPlan] = await sql<{ plan_key: string }[]>`
@@ -274,7 +275,9 @@ export async function orgPlanKey(orgId: string): Promise<string> {
     from organizations o
     left join subscriptions s on s.id = o.subscription_id
     where o.id = ${orgId}`;
-  return orgPlan?.plan_key ?? "community";
+  // The row's key is read through `knownPlanKey`: one that names no plan the product knows is Community, here and in every
+  // classifier built on this, so the entitlement rows read below are never an unknown plan's.
+  return knownPlanKey(orgPlan?.plan_key);
 }
 
 async function resolveFromDb(

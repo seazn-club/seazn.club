@@ -14,6 +14,7 @@ import {
 import { requireSubscriptionIdForOrg, subscriptionIdForOrg } from "@/lib/billing-group";
 import { LIVE_SUBSCRIPTION_STATUSES, hasLiveSubscription } from "@/lib/subscription-status";
 import { grantTrialForRow } from "@/lib/credits";
+import { knownPlanKey, knownPlanKeyForPrice } from "@/lib/plan-keys";
 import { PASS_KEYS, isPassKey, isRetiredPassKey, type PassKey } from "@/lib/currency";
 import stripePlans from "@/config/stripe-plans.json";
 import { grantPassPurchaseCredits } from "@/lib/pass-purchase-grants";
@@ -26,6 +27,7 @@ import {
   type PassUnknownCompetitionAlertEmail,
 } from "@/lib/email";
 import { queueStaffAlert } from "@/server/usecases/staff-alert";
+import { withSaleDiscount } from "@/lib/discount-checkout";
 
 /**
  * Checkout branding (verified against API 2026-06-24.dahlia). Kept in code
@@ -129,6 +131,9 @@ export function buildEmbeddedCheckoutParams(args: {
    *  org has had a group since creation). org_id stays alongside it — attribution
    *  and the subscription.created analytics event still key off the buying org. */
   subscriptionId?: string;
+  /** The Pro sale coupon while its switch is ON and this group has never had Pro (lib/discount-eligibility.ts, decided by the route).
+   *  It swaps the code box for `discounts` on the SESSION, never in `subscription_data`; absent, null or "" is today's checkout exactly. */
+  discountCouponId?: string | null;
 }): Stripe.Checkout.SessionCreateParams {
   const quantity = Math.max(1, args.quantity ?? 1);
   assertPriceBillsQuantity({
@@ -144,7 +149,7 @@ export function buildEmbeddedCheckoutParams(args: {
     org_id: args.orgId,
     ...(args.subscriptionId ? { subscription_id: args.subscriptionId } : {}),
   };
-  return {
+  return withSaleDiscount({
     // stripe-node v22 names the embedded UI mode "embedded_page".
     ui_mode: "embedded_page",
     mode: "subscription",
@@ -181,7 +186,7 @@ export function buildEmbeddedCheckoutParams(args: {
     allow_promotion_codes: true,
     branding_settings: { ...CHECKOUT_BRANDING },
     automatic_tax: { enabled: true },
-  };
+  }, args.discountCouponId);
 }
 
 /**
@@ -272,8 +277,11 @@ export function buildPassCheckoutParams(args: {
   /** What the reused customer already has on file (street, name), read before the call: the session overwrites none of it. */
   customerFacts?: CustomerFacts;
   currency?: string;
+  /** The Event Pass sale coupon while its switch is ON (lib/discount-checkout.ts), read by the route at request time. It swaps the
+   *  code box for `discounts`; absent, null or "" is today's checkout exactly. */
+  discountCouponId?: string | null;
 }): Stripe.Checkout.SessionCreateParams {
-  return {
+  return withSaleDiscount({
     ui_mode: "embedded_page",
     mode: "payment",
     // The customer half (customer or customer_email, what may be updated, the tax-ID box, saved cards): lib/checkout-customer.ts.
@@ -304,7 +312,7 @@ export function buildPassCheckoutParams(args: {
     allow_promotion_codes: true,
     branding_settings: { ...CHECKOUT_BRANDING },
     automatic_tax: { enabled: true },
-  };
+  }, args.discountCouponId);
 }
 
 /**
@@ -690,13 +698,13 @@ export function paymentMethodFromStripeSubscription(
   return (customer as Stripe.Customer).invoice_settings?.default_payment_method ? true : null;
 }
 
-/** Look up our plan_key from a Stripe price ID. */
+/** The plan a Stripe price buys, or null for a price absent from `plans`. A price on a plan the product does not know is Community. */
 export async function planKeyForPrice(priceId: string): Promise<string | null> {
   const [row] = await sql<{ key: string }[]>`
     select key from plans
     where stripe_price_id_monthly = ${priceId}
        or stripe_price_id_annual  = ${priceId}`;
-  return row?.key ?? null;
+  return row ? knownPlanKeyForPrice(row.key, priceId) : null;
 }
 
 /**
@@ -733,11 +741,11 @@ export async function syncSubscriptionForGroup(
   // row, so picking it by position resolved "unknown price" and left the group
   // on whatever plan_key it already had (#329).
   const priceId = planItem(stripeSub)?.price?.id ?? null;
-  const knownPlanKey = priceId ? await planKeyForPrice(priceId) : null;
+  const pricedPlan = priceId ? await planKeyForPrice(priceId) : null;
   // Unknown price (grandfathered/migrated in Stripe but not synced into `plans`):
   // keep the org's current plan instead of silently downgrading every affected
   // customer — the stripe:sync drift is a staff problem, not the customer's.
-  if (priceId && !knownPlanKey) console.error("syncSubscription: unknown price", priceId);
+  if (priceId && !pricedPlan) console.error("syncSubscription: unknown price", priceId);
   // Loud for the same reason the unknown-price branch above is: the fallback
   // below silently lands a possibly-PAYING customer on a status that conveys
   // nothing, and a drift we never see is a drift nobody fixes. Same shape as
@@ -781,20 +789,19 @@ export async function syncSubscriptionForGroup(
     // holds the lock and already knows trial_used_at is null"). Read the
     // PRE-update trial_used_at here: a brand-new paid subscription is still
     // 'community' in the DB until the UPDATE below commits, so the grant
-    // must use the plan this sync is ABOUT to set (`knownPlanKey`), not
+    // must use the plan this sync is ABOUT to set (`pricedPlan`), not
     // whatever is currently stored — reading the stale plan would look up
     // the trial matrix row for the wrong plan and silently grant 0.
     const [current] = await tx<{ plan_key: string; trial_used_at: string | null }[]>`
       select plan_key, trial_used_at from subscriptions where id = ${subscriptionId} for update`;
     if (current && current.trial_used_at === null) {
-      const resolvedPlanKey = knownPlanKey ?? current.plan_key ?? "community";
-      await grantTrialForRow(tx, subscriptionId, resolvedPlanKey);
+      await grantTrialForRow(tx, subscriptionId, pricedPlan ?? knownPlanKey(current.plan_key));
     }
 
     await tx`
       update subscriptions set
         -- Unknown price keeps the group's current plan (never mass-downgrade on drift).
-        plan_key               = coalesce(${knownPlanKey}, subscriptions.plan_key, 'community'),
+        plan_key               = coalesce(${pricedPlan}, subscriptions.plan_key, 'community'),
         status                 = ${status},
         stripe_subscription_id = ${stripeSub.id},
         current_period_end     = ${periodEnd ? new Date(periodEnd * 1000).toISOString() : null},

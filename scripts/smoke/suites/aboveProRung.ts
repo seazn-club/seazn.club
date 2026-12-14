@@ -1,16 +1,26 @@
 // Shared state and helpers (pass/fail counters, check, sessions, the HTTP/DB helpers, tag): see the header of that file.
-import { newSession, check, signIn, tag, html, v1, v1data, setPlan } from "../harness.ts";
+import { readFileSync } from "node:fs";
+import { newSession, check, signIn, tag, html, v1, v1data, setPlan, insertEntitlementOverride, removeEntitlementOverride } from "../harness.ts";
 
-/** The rung ABOVE Pro (Task 11, spec §1), walked on one org across three plans:
+/** The words of the strip under the pricing table, read from the dictionary `/en/pricing` speaks, never typed beside the page. */
+const EN_MARKETING = JSON.parse(readFileSync(new URL("../../../apps/web/src/dictionaries/en/marketing.json", import.meta.url), "utf8")) as Record<string, string>;
+const ABOVE_PRO_OFFER = EN_MARKETING["pricing.contact.text"];
+/** A dictionary string as it sits in the page's markup: React escapes the characters of text. */
+const asMarkup = (text: string | undefined): string => (text ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+/** The two pieces of copy the league-ops check below reads: the Pro card's bullet and the comparison row's label, as `/en/pricing` speaks them. */
+const PRO_CARD_DISCIPLINE = asMarkup(EN_MARKETING["pricing.pro.f7"]);
+const DISCIPLINE_ROW_LABEL = asMarkup(EN_MARKETING["pricing.matrix.discipline.enforced"]);
+
+/** api.write beyond Pro (Task 11, spec §1; PR 5), walked on one org across community and Pro:
  *  community's save-point window rolls at 2 and its officials stay ungated,
  *  Pro's read-only keys stay free while a score- or manage-scope key still
- *  402s on api.write, and the tier above Pro lifts the save-point window and
- *  mints the write-capable key.
+ *  402s on api.write, and a staff override on that Pro org (the row
+ *  /admin/entitlements writes) lets the write-capable key mint, and taking the
+ *  override back refuses it again.
  *
- *  Was `proPlusSuite`. V393 (entitlements v18) deleted `pro_plus` from `plans`,
- *  so the rung is `enterprise` now; the suite follows the rung rather than the
- *  plan name, because what it exists to prove — that api.write is the
- *  above-Pro differentiator — is still true.
+ *  Was `proPlusSuite`, then walked a plan above Pro. PR 5 retired it:
+ *  no plan holds api.write now, so the suite's proof — that api.write is what
+ *  Pro does not have — is made with an override, which is the only way it opens.
  *
  *  Runs on its own fresh community owner (never touches org/org2 from main()),
  *  but still restores the org's own plan at the end (shared-DB poison trap:
@@ -106,15 +116,15 @@ export async function aboveProRungSuite(): Promise<void> {
   );
 
   // (b) Pro: read-only keys stay free (api.access), but a score- or
-  // manage-scope key still needs the rung ABOVE Pro — V290 re-armed it and
-  // v18 kept it there (api.write: false on pro, true on enterprise).
+  // manage-scope key still needs a staff grant — V290 re-armed it, v18 kept it,
+  // and PR 5 made it a staff grant (api.write: false on every plan).
   await setPlan(orgId, "pro", owner);
   const proScoreKey = await v1(owner, `/api/v1/orgs/${orgId}/api-keys`, "POST", {
     name: "plus score",
     scopes: ["score"],
   });
   check(
-    "rung: pro 402s a score-scope key (api.write is granted above Pro only)",
+    "rung: pro 402s a score-scope key (api.write is a staff grant, no plan holds it)",
     proScoreKey.status === 402 &&
       (proScoreKey.json.error as { feature_key?: string } | undefined)?.feature_key === "api.write",
   );
@@ -123,42 +133,40 @@ export async function aboveProRungSuite(): Promise<void> {
     scopes: ["manage"],
   });
   check(
-    "rung: pro 402s a manage-scope key (api.write is granted above Pro only)",
+    "rung: pro 402s a manage-scope key (api.write is a staff grant, no plan holds it)",
     proManageKey.status === 402 &&
       (proManageKey.json.error as { feature_key?: string } | undefined)?.feature_key ===
         "api.write",
   );
 
-  // (c) The rung ABOVE Pro. Was `pro_plus`; V393 (entitlements v18) deleted that
-  // plan from `plans` and `subscriptions.plan_key` carries a live FK, so this
-  // flip was throwing. `enterprise` is the rung now.
-  await setPlan(orgId, "enterprise", owner);
+  // (c) Pro still, with ONE staff override for the one key the manage-scope key needs. No plan holds api.write (PR 5); staff switch it on
+  // for an organisation by writing the row below, which busts the org's entitlement cache the way setPlan does.
+  await insertEntitlementOverride(owner, orgId, "api.write", true);
 
   // NOT a cap lift any more, and the old name said it was. V393 DELETED
   // `officials.per_fixture.max` outright — arm (a) above already gets 200 for
   // the same two officials on COMMUNITY. So what is worth asserting here is
-  // that the key stays gone at the top of the ladder too: if a row for it ever
-  // reappeared, a finite cap would arrive on every plan at once and this is the
-  // tier where nobody would think to look.
+  // that the key stays gone on Pro too: if a row for it ever reappeared, a
+  // finite cap would arrive on every plan at once.
   const officialsOk = await setTwoOfficials();
   check(
-    "rung: two officials on one fixture still land above Pro (V393 deleted officials.per_fixture.max)",
+    "rung: two officials on one fixture still land on Pro (V393 deleted officials.per_fixture.max)",
     officialsOk.status === 200,
   );
 
   // A save-point lift, asserted so it can FAIL. `201` alone is satisfied by
   // community too, because #382 made the over-cap 3rd ROLL rather than 402 —
-  // the difference between the tiers is whether anything was EVICTED to make
-  // room. Community rolled at 2 (asserted above, `evicted.label`); above Pro
-  // the cap is unlimited, so the 3rd must land with no eviction and the window
-  // must hold three.
+  // the difference between the plans is whether anything was EVICTED to make
+  // room. Community rolled at 2 (asserted above, `evicted.label`); Pro's window
+  // is wider (`schedule.checkpoints.max`), so the 3rd must land with no
+  // eviction and the window must hold three.
   const cp3 = await v1(owner, `/api/v1/divisions/${div.id}/checkpoints`, "POST", {
     label: `rung 3 ${tag}`,
   });
   const cp3Evicted = (cp3.json.data as { evicted?: { label?: string } } | undefined)?.evicted;
   const cpListAfter = await v1(owner, `/api/v1/divisions/${div.id}/checkpoints`, "GET");
   check(
-    "rung: the save-point window lifts above Pro — the 3rd lands and evicts NOTHING (community rolled here)",
+    "rung: Pro's save-point window is wider than community's — the 3rd lands and evicts NOTHING (community rolled here)",
     cp3.status === 201 &&
       cp3Evicted === undefined &&
       ((cpListAfter.json.data as { kind?: string }[] | undefined) ?? []).filter(
@@ -170,27 +178,40 @@ export async function aboveProRungSuite(): Promise<void> {
     name: "rung manage",
     scopes: ["manage"],
   });
-  check("rung: the tier above Pro mints a manage-scope key", rungManageKey.status === 201);
+  check("rung: a Pro org with a staff api.write override mints a manage-scope key", rungManageKey.status === 201);
+
+  // The override taken back: the same key is refused again. Without this the check above cannot tell a grant from a plan that opened.
+  await removeEntitlementOverride(owner, orgId, "api.write");
+  const afterManageKey = await v1(owner, `/api/v1/orgs/${orgId}/api-keys`, "POST", {
+    name: "rung manage after",
+    scopes: ["manage"],
+  });
+  check(
+    "rung: with the override taken back the manage-scope key is refused again (api.write)",
+    afterManageKey.status === 402 &&
+      (afterManageKey.json.error as { feature_key?: string } | undefined)?.feature_key === "api.write",
+  );
 
   // (d) /pricing renders the matrix marker + the above-Pro offer — marketing
   // never drifts from what the resolver enforces (spec §5). The Pro Plus CARD
   // is gone with the plan (V393); design §4 replaced it with a Contact-us strip
-  // under the comparison table (`pricing.enterprise.*`), so that strip is what
-  // the above-Pro offer looks like now.
+  // under the comparison table, so that strip is what the above-Pro offer looks like now.
   const pricing = await html(newSession(), "/en/pricing");
   check(
     "rung: /pricing carries the comparison table + the above-Pro contact offer",
     pricing.status === 200 &&
       pricing.body.includes("data-pricing-matrix") &&
-      pricing.body.includes("federations, leagues at scale") &&
+      typeof ABOVE_PRO_OFFER === "string" && ABOVE_PRO_OFFER.length > 0 && pricing.body.includes(ABOVE_PRO_OFFER) &&
       pricing.body.includes("Talk to us"),
   );
   // T84: the three v16 league-ops entitlements (discipline, marks, auto
   // news) are surfaced on the Pro card + comparison matrix, not just gated.
   check(
     "rung: /pricing surfaces the v16 league-ops entitlements",
-    pricing.body.includes("Suspensions &amp; discipline tracking") &&
-      pricing.body.includes("Automatic suspension tracking"),
+    PRO_CARD_DISCIPLINE.length > 0 &&
+      DISCIPLINE_ROW_LABEL.length > 0 &&
+      pricing.body.includes(PRO_CARD_DISCIPLINE) &&
+      pricing.body.includes(DISCIPLINE_ROW_LABEL),
   );
 
   // Restore: this org is never touched by another suite in main(), but leave

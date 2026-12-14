@@ -11,6 +11,7 @@
 //   P3 href         `buyMoreHref` dropped or built from another route                            -> "hands the strip the view's facts"
 //   P4 failure      the read's throw not caught (a 500 over a courtesy)                          -> "a failing read is logged"
 //   P5 format card  `onlinePlay` of the Format dialog not handed down / read from the wrong key  -> "the Format dialog is told whether the division plays online"
+//   P6 sale         the pack sale (Task 3b) not read / not put on `buy`, read where no strip draws, or its failure not soft -> "the receipt's credit tiles are handed the Seazn credit pack sale"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { tenantRunningPrelude, type TenantOpts } from "@/lib/__tests__/_with-tenant-mock";
 import { isValidElement, type ReactElement, type ReactNode } from "react";
@@ -122,6 +123,10 @@ vi.mock("@/lib/posthog-server", async (importOriginal) => {
   return { ...actual, isServerFeatureEnabled: flags.isServerFeatureEnabled };
 });
 
+// Discount switch Task 3b: the setting read the page asks for the receipt's credit tiles (`streamPackSalePercent` runs for real over it).
+const sale = vi.hoisted(() => ({ active: vi.fn() }));
+const NO_SALE = { stream_credit_packs: null, pro: null, event_pass: null };
+vi.mock("@/lib/discount-read", () => ({ activeDiscounts: () => sale.active() }));
 const pkg = vi.hoisted(() => ({ view: vi.fn() }));
 vi.mock("@/server/usecases/online-package", () => ({ onlinePackageView: pkg.view }));
 vi.mock("@/server/usecases/stream-credits-checkout", () => ({ reconcileStreamCreditsCheckout: vi.fn(async () => true) }));
@@ -198,6 +203,7 @@ beforeEach(() => {
   schedule.tz = "UTC";
   fx.rows = [];
   pkg.view.mockReset().mockResolvedValue(VIEW);
+  sale.active.mockReset().mockResolvedValue(NO_SALE);
   pageAuth.requireDivisionPage.mockReset().mockResolvedValue(PAGE);
   queue.listOpenRounds.mockReset().mockResolvedValue([]);
   queue.listNeedsOrganiserExternalPlay.mockReset().mockResolvedValue([]);
@@ -218,7 +224,7 @@ describe("division page: the Online Chess package facts reach the Division rules
     const strip = stripOf(await renderPage("fixtures"));
     expect(pkg.view).toHaveBeenCalledTimes(1);
     expect(pkg.view).toHaveBeenCalledWith({ orgId: "org-1", competitionId: "comp-1", divisionId: "div-1" });
-    expect(strip.onlinePackage).toEqual({ ...VIEW, buyMoreHref: routes.creditsStream("org"), receipt: null, buy: { orgId: "org-1", currency: "gbp" } });
+    expect(strip.onlinePackage).toEqual({ ...VIEW, buyMoreHref: routes.creditsStream("org"), receipt: null, buy: { orgId: "org-1", currency: "gbp", discountPercent: null } });
     expect(routes.creditsStream("org"), "premise: the Streaming side of the credits page").toBe("/o/org/settings/credits?kind=stream");
     expect(functionProps(strip.onlinePackage!), "the strip is a client island: no function crosses").toEqual([]);
   });
@@ -269,6 +275,54 @@ describe("division page: the Online Chess package facts reach the Division rules
     const strip = stripOf(await renderPage("fixtures"));
     expect(strip.onlinePackage).toBeUndefined();
     expect(spy).toHaveBeenCalledWith(expect.objectContaining({ err, divisionId: "div-1" }), expect.stringContaining("online chess package"));
+  });
+});
+
+describe("division page: the receipt's credit tiles are handed the Seazn credit pack sale (Task 3b)", () => {
+  const buyOf = async () => stripOf(await renderPage("fixtures")).onlinePackage?.buy as { orgId?: string; currency?: string; discountPercent?: number | null } | undefined;
+
+  it("the receipt's credit tiles are handed the Seazn credit pack sale: the stored percent while on, null while off (P6)", async () => {
+    offered();
+    let checked = 0;
+    for (const percent of [5, 50, 90]) {
+      sale.active.mockResolvedValue({ ...NO_SALE, stream_credit_packs: { percent, couponId: "co_fake" } });
+      expect(await buyOf(), `percent ${percent}`).toEqual({ orgId: "org-1", currency: "gbp", discountPercent: percent });
+      checked++;
+    }
+    sale.active.mockResolvedValue(NO_SALE);
+    expect(await buyOf(), "off again after on").toEqual({ orgId: "org-1", currency: "gbp", discountPercent: null });
+    sale.active.mockResolvedValue({ stream_credit_packs: null, pro: { percent: 30, couponId: "co_a" }, event_pass: { percent: 20, couponId: "co_b" } });
+    expect((await buyOf())?.discountPercent, "another product's sale is not the packs'").toBeNull();
+    expect(checked).toBe(3);
+  });
+
+  it("a setting that cannot be read is no sale, and the strip still has its package facts (P6: the failure is soft)", async () => {
+    offered();
+    sale.active.mockRejectedValue(new Error("settings store unavailable"));
+    const strip = stripOf(await renderPage("fixtures"));
+    expect(strip.onlinePackage, "the package facts survive").toMatchObject({ ...VIEW, buy: { orgId: "org-1", currency: "gbp", discountPercent: null } });
+  });
+
+  it("is read only where the strip draws the receipt's tiles: not for the flag off, another sport, another tab or a viewer - and once where it does", async () => {
+    let checked = 0;
+    flagIs(FLAG_STATES[1]!);
+    await renderPage("fixtures");
+    expect(sale.active, "flag off").not.toHaveBeenCalled();
+    checked++;
+    offered();
+    for (const tab of ["settings", "standings", "entrants"]) {
+      await renderPage(tab);
+      expect(sale.active, tab).not.toHaveBeenCalled();
+      checked++;
+    }
+    pageAuth.requireDivisionPage.mockResolvedValue({ ...PAGE, canEdit: false });
+    await renderPage("fixtures");
+    expect(sale.active, "viewer").not.toHaveBeenCalled();
+    checked++;
+    pageAuth.requireDivisionPage.mockResolvedValue(PAGE);
+    await renderPage("fixtures");
+    expect(sale.active, "the positive pair: an organiser on chess with the flag on").toHaveBeenCalledTimes(1);
+    expect(checked).toBe(5);
   });
 });
 

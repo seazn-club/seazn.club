@@ -10,7 +10,7 @@ import fr from "@/dictionaries/fr/ui.json";
 import nl from "@/dictionaries/nl/ui.json";
 
 const DICTS: Record<(typeof LOCALES)[number], Dict> = { en: en as Dict, es: es as Dict, fr: fr as Dict, nl: nl as Dict };
-const PLANS = ["community", "pro", "enterprise"] as const;
+const PLANS = ["community", "pro"] as const;
 
 describe("the plan names in the size select's notes", () => {
   it("every locale writes each plan's product name, as English does", () => {

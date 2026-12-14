@@ -134,14 +134,10 @@ export async function planPanel(orgId: string): Promise<PlanPanel> {
   }
   // Liveness, not mere presence: a cancelled subscription keeps its id for
   // ever, and that org's plan is no longer sourced from Stripe.
-  // Any PAID plan without a live subscription is a comp — an org comped at
-  // enterprise is just as comped as one at pro. (pro_plus retired,
-  // entitlements v18 V393 — enterprise is its above-Pro successor, and is
-  // ALWAYS comped: design §4 says it is granted only through this admin
-  // path or a bespoke Stripe subscription, never self-serve checkout.)
+  // Any PAID plan without a live subscription is a comp. Pro is the only paid plan.
   const source = hasLiveSubscription(sub)
     ? "stripe"
-    : sub.plan_key === "pro" || sub.plan_key === "enterprise"
+    : sub.plan_key === "pro"
       ? "comped"
       : "none";
   return {
@@ -200,8 +196,8 @@ export async function compToPro(
                                  then now() else status_changed_at end,
         updated_at = now()
       where id = ${subscriptionId}`;
-    // Mirror logStaffAction's columns (lib/admin.ts) on THIS tx — never call
-    // logStaffAction itself inside the tx, it opens its own connection.
+    // Mirror logStaffAction's columns (lib/admin.ts) on THIS tx. logStaffAction takes a tx as its last
+    // argument (`db`), so passing the tx as `db` logs inside it; this hand-written insert predates that.
     await tx`
       insert into staff_audit_log (actor_id, action, target_type, target_id, detail)
       values (${actorId}, 'comp_to_pro', 'org', ${orgId}, ${tx.json({
@@ -364,8 +360,7 @@ export async function extendTrial(
     // No live subscription: the grant has to CONVEY Pro, because entitlements
     // resolve on plan_key — status/trial_end grant nothing. comped_until is the
     // expiry the resolver already honours, so nothing needs to sweep it. Only
-    // lift a community org; an org comped at enterprise (pro_plus's retired,
-    // entitlements v18) must not be demoted.
+    // lift a community org; an org already on a paid plan keeps it.
     //
     // status only moves to 'trialing' when there is NO subscription id at all.
     // A departed org keeps its dead id, and writing a live-looking status onto

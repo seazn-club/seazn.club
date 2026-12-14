@@ -6,21 +6,23 @@
 // This exercises the real wiring path (syncSubscription), not credits.ts's
 // grantTrial directly (that's covered by credits-grant.test.ts).
 // Real Postgres required; skipped without DATABASE_URL.
-import { afterAll, describe, expect, it } from "vitest";
+import { afterAll, describe, expect, it, vi } from "vitest";
 import { randomUUID } from "node:crypto";
 import type Stripe from "stripe";
 import { sql } from "@/lib/db";
 import { syncSubscription } from "@/lib/billing";
 import { balance } from "@/lib/credits";
 import { setOrgPlan } from "./_billing-group";
+import { knownPrices } from "./_known-prices";
 
 const HAS_DB = !!process.env.DATABASE_URL;
 const uniq = () => randomUUID().slice(0, 8);
-const tempPlanKeys: string[] = [];
+
+// A price on the Pro plan, without writing one onto the global `plans` row (see _known-prices.ts).
+vi.mock("@/lib/db", async (importOriginal) => (await import("./_known-prices")).withKnownPrices(await importOriginal<typeof import("@/lib/db")>()));
 
 /** Pro's own `ai.credits.trial`, READ from the matrix rather than typed. The
- *  figure has moved (V395 cut PRO from 20 to 15 and deliberately left
- *  enterprise at 20), and a literal here would assert yesterday's number while
+ *  figure has moved (V395 cut PRO from 20 to 15, V526 to 8), and a literal here would assert yesterday's number while
  *  still looking like it was testing the ordering this file is about. */
 async function proTrialCredits(): Promise<number> {
   const [row] = await sql<{ int_value: number | null }[]>`
@@ -28,21 +30,6 @@ async function proTrialCredits(): Promise<number> {
      where plan_key = 'pro' and feature_key = 'ai.credits.trial'`;
   expect(row?.int_value, "pro must carry a finite ai.credits.trial row").toBeTypeOf("number");
   return row!.int_value!;
-}
-
-/** A temp plan with a known Stripe price AND its own `ai.credits.trial` row —
- *  proves syncSubscriptionForGroup grants against the PRICE-RESOLVED plan
- *  (what this sync is about to set), not whatever plan_key is still stored
- *  from before the upgrade. Torn down in afterAll. */
-async function seedPlanWithTrialCredits(trialCredits: number): Promise<{ key: string; priceId: string }> {
-  const key = `tmp_plan_${uniq()}`;
-  const priceId = `price_known_${uniq()}`;
-  await sql`insert into plans (key, name, stripe_price_id_monthly)
-            values (${key}, ${"Temp " + key}, ${priceId})`;
-  await sql`insert into plan_entitlements (plan_key, feature_key, int_value)
-            values (${key}, 'ai.credits.trial', ${trialCredits})`;
-  tempPlanKeys.push(key);
-  return { key, priceId };
 }
 
 async function seedOrg(): Promise<string> {
@@ -85,18 +72,6 @@ function stripeSub(over: {
 
 afterAll(async () => {
   if (!HAS_DB) return;
-  if (tempPlanKeys.length) {
-    // Same teardown order as billing-sync-guards.test.ts: orgs must let go of
-    // the group (organizations_subscription_fk) before the subscriptions row
-    // referencing the temp plan can go, before plan_entitlements/plans.
-    await sql`
-      update organizations set subscription_id = null
-       where subscription_id in (select id from subscriptions
-                                  where plan_key = any(${tempPlanKeys}))`;
-    await sql`delete from subscriptions where plan_key = any(${tempPlanKeys})`;
-    await sql`delete from plan_entitlements where plan_key = any(${tempPlanKeys})`;
-    await sql`delete from plans where key = any(${tempPlanKeys})`;
-  }
   const globalForDb = globalThis as { _sql?: { end(): Promise<void> } };
   const client = globalForDb._sql;
   globalForDb._sql = undefined;
@@ -155,12 +130,14 @@ describe.skipIf(!HAS_DB)("trial credit grant wiring (syncSubscriptionForGroup)",
     // plan from the Stripe price. Reading the stored plan_key at grant time
     // (rather than the resolved one) would look up 'community' — no
     // ai.credits.trial row — and silently grant 0.
-    const { priceId } = await seedPlanWithTrialCredits(15);
+    const priceId = `price_pro_${uniq()}`;
+    knownPrices.rows.set(priceId, "pro");
     const orgId = await seedOrg();
     const subId = await setOrgPlan(orgId, "community");
 
     await syncSubscription(orgId, stripeSub({ id: "sub_upgrade", status: "active", priceId }));
 
-    expect(await balance(subId)).toBe(15);
+    // Pro's own figure, read from the matrix; Community has no trial row, so the stored plan would have granted 0.
+    expect(await balance(subId)).toBe(await proTrialCredits());
   });
 });

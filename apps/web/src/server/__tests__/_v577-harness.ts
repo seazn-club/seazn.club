@@ -1,6 +1,6 @@
 // The V577 migration harness (plan 2026-12-06, "Migration tests find files by suffix"): a SCRATCH schema migrated by the real
 // Flyway to the migration just before V577, seeded the way the database looked before it, then taken through V577 itself.
-// Built by Task A2a; reused by C2 (the pass clock backfill), D4 (the chess package rate) and E2 (the Enterprise repoint).
+// Built by Task A2a; reused by C2 (the pass clock backfill), D4 (the chess package rate) and E2 (the legacy-plan repoint).
 //
 // Why Flyway and not a copy of the live tables: the live schema is already AFTER V577 (its columns, its rows), so "before"
 // cannot be rebuilt from it without un-applying the file by hand, and a hand un-apply is a second copy of the migration that

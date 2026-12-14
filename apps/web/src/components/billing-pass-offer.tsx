@@ -74,9 +74,11 @@ export function BillingPassOffer({
             </span>
             <Link
               href={routes.competitionUpgrade(orgSlug, row.slug)}
-              // ml-auto, not shrink-0 alone: a long competition name wraps the
-              // link onto its own line, where justify-between strands it left.
-              className="ml-auto shrink-0 text-xs font-semibold text-purple-600 hover:underline"
+              // ml-auto: a long competition name wraps the link onto its own line, where justify-between strands it left.
+              // NOT shrink-0, and bounded by max-w-full: with the Event Pass sale on the label carries the chip words too (es and fr run to
+              // about 50 characters, wider than a 320px card), and a link held at its full text width overflows the card. Free to shrink,
+              // it wraps inside the row.
+              className="ml-auto max-w-full text-xs font-semibold text-purple-600 hover:underline"
             >
               {t(dict, "billing.passOffer.cta", { price })} →
             </Link>

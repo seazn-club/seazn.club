@@ -67,6 +67,8 @@ describe("an offer never draws from the catalogue directly", () => {
     const tiles = UI.filter((f) => /\bstreamPacksOnSale\(/.test(code(f)));
     expect(tiles.sort()).toEqual(
       [
+        // Not a tile: the /pricing add-ons strip quotes "Seazn credits from {price}" from the lowest pack ON SALE (never the catalogue's).
+        "app/[lang]/(marketing)/pricing/page.tsx",
         "components/billing-stream-credits.tsx",
         "components/buy-stream-credits.tsx",
         "components/v2/fixture-stream-panel/credits.tsx",

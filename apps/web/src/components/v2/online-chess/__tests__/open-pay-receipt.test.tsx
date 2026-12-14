@@ -88,6 +88,19 @@ describe("OpenPayReceipt: a pay-and-open receipt on the STORED size (decision 15
     expect(link.type).toBe("a");
     expect(link.props.href).toBe("/o/club/settings/credits?kind=stream");
   });
+  // Discount switch Task 3b: Match Day's pay-and-open receipt is the other host of this chooser; the sale rides on `buy` beside the currency.
+  it("Task 3b: hands the chooser the Seazn credit pack sale `buy` carries - a percent, none, and a `buy` that says nothing", () => {
+    let checked = 0;
+    for (const discountPercent of [50, 5, null]) {
+      const choose = receiptOf({ buy: { orgId: "org-1", currency: "gbp", discountPercent } }).renderBuy({ pack: 5, size: 64, cameras: true });
+      expect(choose.type).toBe(BuyStreamCredits);
+      expect(choose.props.discountPercent, `@ ${discountPercent}`).toBe(discountPercent);
+      checked++;
+    }
+    expect(checked).toBe(3);
+    expect(receiptOf().renderBuy({ pack: 5, size: 64, cameras: true }).props.discountPercent, "no sale said: none handed over").toBeUndefined();
+  });
+
   // Fix round 1 (I1, ruling 3): the warning that the press would invite nobody is fed by the 402's own count of invitable boards.
   it("hands the receipt the nobody-to-invite warning exactly when the 402 counted ZERO invitable boards - one board, many, and an unknown count draw none", () => {
     const cases: [number | null, boolean][] = [[0, true], [1, false], [3, false], [40, false], [null, false]];

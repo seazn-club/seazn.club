@@ -162,12 +162,11 @@ describe("the line ends in the next step for the viewer's plan", () => {
   const cases: [ViewerPlan, number, string][] = [
     ["community", LIMITS.community, ui["templates.gallery.overLimit.stepUpgrade"]!],
     ["pro", LIMITS.pro, ui["templates.gallery.overLimit.stepPass"]!],
-    ["enterprise", LIMITS.pro, ui["limitStep.contact"]!],
   ];
 
-  it("the card and the sheet both end in it: Community the plan, Pro the Event Pass, Enterprise a conversation, never the other plan's step", () => {
+  it("the card and the sheet both end in it: Community the plan, Pro the Event Pass, never the other plan's step", () => {
     const every = new Set(cases.map(([, , step]) => step));
-    expect(every.size, "premise: three different sentences").toBe(3);
+    expect(every.size, "premise: two different sentences").toBe(2);
     let checked = 0;
     for (const [plan, cap, step] of cases) {
       const card = cardOf(gallery(cap, plan), "slam128");
@@ -178,7 +177,7 @@ describe("the line ends in the next step for the viewer's plan", () => {
         checked++;
       }
     }
-    expect(checked, "anti-vacuity: three plans, card and sheet").toBe(6);
+    expect(checked, "anti-vacuity: two plans, card and sheet").toBe(4);
   });
 
   it("a card that fits (or no limit) says no step at all", () => {

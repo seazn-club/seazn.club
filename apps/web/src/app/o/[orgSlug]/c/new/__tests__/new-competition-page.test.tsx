@@ -36,6 +36,8 @@ const h = vi.hoisted(() => ({
   sports: [{ key: "football", name: "football", variants: [] }] as unknown[],
   sportsFail: false,
   sportsAsked: [] as string[],
+  /** E1b review m4: a tier `featurePlan` is forced to answer with (null: its own answer). */
+  tier: null as "pro" | "staff" | null,
 }));
 
 vi.mock("@/lib/db", () => ({
@@ -74,6 +76,10 @@ vi.mock("next/navigation", () => ({
   useRouter: () => ({ push: vi.fn(), refresh: vi.fn() }),
 }));
 vi.mock("@/lib/resolve-locale", () => ({ resolveLocale: async () => "en" }));
+vi.mock("@/lib/feature-copy", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/lib/feature-copy")>();
+  return { ...actual, featurePlan: (key: string) => h.tier ?? actual.featurePlan(key) };
+});
 vi.mock("@/lib/client-v1", async () => {
   const actual = await vi.importActual<typeof import("@/lib/client-v1")>("@/lib/client-v1");
   return { ...actual, apiV1: vi.fn() };
@@ -102,6 +108,7 @@ beforeEach(() => {
   h.sports = [{ key: "football", name: "football", variants: [] }];
   h.sportsFail = false;
   h.sportsAsked = [];
+  h.tier = null;
 });
 
 describe("the create page hands the gallery the org the description editor uploads to", () => {
@@ -178,6 +185,19 @@ describe("the create page supplies the public-dashboard upgrade figure", () => {
     // would let a vanished row advertise an uncapped plan.
     h.rows = [];
     expect((await galleryProps()).publicDashboardUpgrade).toMatchObject({ limit: undefined });
+  });
+
+  // E1b review m4: `featurePlan` answers "pro" | "staff", and the page uses its answer as a plan_key and a plan's display name. For a key
+  // no plan sells that is not a plan: the page refuses to ask (no query for "staff") and renders the form without the figure.
+  it("asks about the real plan 'pro' for the dashboard cap, and never queries a staff-granted key's 'plan'", async () => {
+    await galleryProps();
+    expect(h.calls[0], "the dashboard cap is a Pro key: the row asked for is pro's").toEqual(["pro", PUBLIC_DASHBOARD_FEATURE]);
+    h.calls = [];
+    h.tier = "staff";
+    const props = await galleryProps();
+    expect(h.calls, "no plan_entitlements query for 'staff'").toEqual([]);
+    expect(props.publicDashboardUpgrade, "the card is handed no plan and no figure").toBeNull();
+    expect(props.orgId, "the page still rendered the gallery").toBe("org1");
   });
 
   it("still renders the form when the matrix read fails outright", async () => {

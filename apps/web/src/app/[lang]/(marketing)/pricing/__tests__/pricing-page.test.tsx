@@ -16,6 +16,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";
 import { readFileSync } from "node:fs";
+import path from "node:path";
 
 const h = vi.hoisted(() => ({
   currency: "usd" as "usd" | "eur" | "gbp" | "inr",
@@ -25,7 +26,37 @@ const h = vi.hoisted(() => ({
     bool_value: boolean | null;
     int_value: number | null;
   }[],
+  // The discount switch (spec 2026-12-13): what `activeDiscounts()` answers. Every switch off unless a test turns one on (and puts it back).
+  discounts: { stream_credit_packs: null, pro: null, event_pass: null } as Record<
+    "stream_credit_packs" | "pro" | "event_pass",
+    { percent: number; couponId: string } | null
+  >,
+  /** When set, `activeDiscounts()` rejects, as a database that is down would. */
+  discountsFail: false,
+  /** The props the page handed the Pro card on each render (the card opens on its yearly state, so its monthly arm is read from here). */
+  proCards: [] as Parameters<typeof import("@/components/pro-price-card").ProPriceCard>[0][],
 }));
+
+// The READ of the sale switches, at the seam the page imports it from. The real `readDiscounts` and its strict decode are proven by
+// lib/__tests__/discount-settings.test.ts; here the page is driven with each answer the read can give.
+vi.mock("@/lib/discount-read", () => ({
+  activeDiscounts: async () => {
+    if (h.discountsFail) throw new Error("the database is down");
+    return h.discounts;
+  },
+}));
+
+// The page's own props to the Pro card, recorded; the real card still renders (a wrapper, not a stand-in), so the markup is unchanged.
+vi.mock("@/components/pro-price-card", async (importOriginal) => {
+  const real = await importOriginal<typeof import("@/components/pro-price-card")>();
+  return {
+    ...real,
+    ProPriceCard: (props: Parameters<typeof real.ProPriceCard>[0]) => {
+      h.proCards.push(props);
+      return <real.ProPriceCard {...props} />;
+    },
+  };
+});
 
 // The on-sale registry (config/on-sale.json), mutable so a test can take the Event Pass off sale. The REAL `onSale` reads it, so the switch is
 // exercised through the reader the page calls, not a stand-in for it. Every sellable stays on unless a test turns it off (and puts it back).
@@ -67,10 +98,20 @@ import {
   formatMinor,
   passPrice,
 } from "@/lib/currency";
+import { STREAM_CREDIT_PACKS, streamPackAmountMinor } from "@/lib/stream-credit-packs";
+import { streamCost } from "@/server/relay/domain/stream-cost";
 import { PRICING_RAIL_SPORTS, pricingRailKey, PRICING_RAIL_FOOTER_KEY } from "@/lib/pricing-rail";
 import { PRICING_PLAN_KEYS, buildPricingSections, type PricingRow } from "@/lib/pricing-matrix";
+import { ENTITLEMENT_DOMAINS } from "@/lib/entitlement-domains";
+import { featurePlan } from "@/lib/feature-copy";
 import { v577Row } from "@/lib/__tests__/_v577-plan-rows";
 import { PASS_WINDOW_DAYS } from "@/lib/event-pass-window";
+import { OWNER_PASS_PRICES } from "@/lib/__tests__/_owner-prices";
+import { PRO_FIRST_PAYMENT_AT_50, PRO_WAS_NOW_AT_50 } from "@/lib/__tests__/_pro-sale-literals";
+import enUi from "@/dictionaries/en/ui.json";
+import esUi from "@/dictionaries/es/ui.json";
+import frUi from "@/dictionaries/fr/ui.json";
+import nlUi from "@/dictionaries/nl/ui.json";
 import enMarketing from "@/dictionaries/en/marketing.json";
 import esMarketing from "@/dictionaries/es/marketing.json";
 import frMarketing from "@/dictionaries/fr/marketing.json";
@@ -82,12 +123,24 @@ import {
   cardBullets,
 } from "@/lib/pricing-cards";
 import type { MatrixData } from "@/lib/pricing-matrix";
-import type { Dict } from "@/lib/i18n-constants";
+import type { Dict, Locale } from "@/lib/i18n-constants";
 
 /** The pass's usd price AS THE PAGE RENDERS IT — derived, never typed. W3
  *  repriced onto charm points ("$15" became "$11.99"), and a typed
  *  string would have turned a legitimate reprice into a page regression. */
 const M_PRICE = formatMinor(passPrice("usd", "event_pass"), "usd");
+
+/** What `n` Seazn credits are worth in `currency` as the page prints it: `n` times the cheapest per-credit pack price, rounded half up (down to a
+ *  whole rupee in INR, owner 2026-12-14), worked here from the pack table (floats) and not through the function the page calls. */
+/** What one paid own-channel match costs, in the dictionary's English: the number is the engine's, the singular or plural the dictionary's. */
+const PER_MATCH_EN = (() => {
+  const n = streamCost("own_channel", { ownChannelFree: false }).credits;
+  return enMarketing[`pricing.matrix.streaming.own_channel_free.perMatch.${new Intl.PluralRules("en").select(n) === "one" ? "one" : "other"}` as keyof typeof enMarketing].replace("{count}", String(n));
+})();
+const WORTH = (n: number, currency: "usd" | "eur" | "gbp" | "inr" = "usd"): string => {
+  const exact = n * Math.min(...STREAM_CREDIT_PACKS.map((p) => streamPackAmountMinor(p, currency)! / p.credits));
+  return formatMinor(currency === "inr" ? Math.floor(exact / 100) * 100 : Math.round(exact), currency);
+};
 
 /**
  * The keys this page's Event Pass ticket renders from: the two V341 makes the
@@ -269,6 +322,72 @@ describe("/pricing's line on what the Event Pass is for (owner-approved 12-13)",
   });
 });
 
+describe("/pricing's band of what every plan includes, above the comparison table (owner pick 2026-12-14, layout A; wording ruled 2026-12-14)", () => {
+  const DICTS: Record<string, Record<string, string>> = { en: enMarketing, es: esMarketing, fr: frMarketing, nl: nlMarketing };
+  // The owner's order is Match Day, remote scoring, streaming. These are KEY names, not copy: every word the assertions compare is read out of
+  // each locale's dictionary.
+  const ITEM_KEYS = ["pricing.includedBand.matchDay", "pricing.includedBand.remoteScoring", "pricing.includedBand.streaming"] as const;
+  const EYEBROW_KEY = "pricing.includedBand.eyebrow" as const;
+  const NOTE_KEY = "pricing.includedBand.note" as const;
+
+  const bandOf = (markup: string): string => elementOf(markup, "data-pricing-every-plan");
+  /** The text of each list item with its tick (aria-hidden) taken out: the words a reader, and a screen reader, gets. */
+  const itemsOf = (band: string): string[] =>
+    [...band.matchAll(/<li[^>]*>([\s\S]*?)<\/li>/g)].map((m) => textOfMarkup(m[1]!.replace(/<span[^>]*aria-hidden[^>]*>[\s\S]*?<\/span>/g, "")).trim());
+  const paragraphsOf = (band: string): string[] => [...band.matchAll(/<p[^>]*>([\s\S]*?)<\/p>/g)].map((m) => textOfMarkup(m[1]!).trim());
+
+  it("reads the eyebrow, the three items in the owner's order and the small line, every word from the dictionary", async () => {
+    const { markup } = await render();
+    const band = bandOf(markup);
+    for (const key of [EYEBROW_KEY, ...ITEM_KEYS, NOTE_KEY]) {
+      expect(typeof enMarketing[key], `${key} is a string in the dictionary`).toBe("string");
+    }
+    expect(paragraphsOf(band), "the eyebrow above the items, the small line under them").toEqual([enMarketing[EYEBROW_KEY], enMarketing[NOTE_KEY]]);
+    expect(itemsOf(band)).toEqual(ITEM_KEYS.map((key) => enMarketing[key]));
+    expect(ITEM_KEYS.length, "anti-vacuity: three items").toBe(3);
+  });
+
+  it("is a real list: one <ul> of three <li>, each tick aria-hidden, the list named by the eyebrow", async () => {
+    const band = bandOf((await render()).markup);
+    expect(band.match(/<ul[\s>]/g), "one list").toHaveLength(1);
+    expect(band.match(/<li[\s>]/g), "three items").toHaveLength(3);
+    const ticks = [...band.matchAll(/<li[^>]*>\s*<span[^>]*>([^<]*)<\/span>/g)];
+    expect(ticks, "a tick in front of every item").toHaveLength(3);
+    for (const m of ticks) {
+      expect(m[0], "the tick is hidden from assistive tech").toMatch(/aria-hidden="true"/);
+      expect(m[1]).toBe("✓");
+    }
+    const labelledBy = /<ul[^>]*aria-labelledby="([^"]+)"/.exec(band)?.[1];
+    expect(labelledBy, "the list carries a name").toBeTruthy();
+    expect(new RegExp(`<p[^>]*id="${labelledBy}"[^>]*>\\s*${enMarketing[EYEBROW_KEY]}\\s*</p>`).test(band), "the name is the eyebrow").toBe(true);
+  });
+
+  it("sits above the comparison table, which keeps its own markup", async () => {
+    const { markup } = await render();
+    const band = markup.indexOf("data-pricing-every-plan");
+    const table = markup.indexOf("data-pricing-matrix");
+    expect(band, "the band is on the page").toBeGreaterThan(-1);
+    expect(table, "the table is on the page").toBeGreaterThan(-1);
+    expect(band, "the band comes before the table").toBeLessThan(table);
+    expect(markup.match(/data-pricing-every-plan/g), "one band").toHaveLength(1);
+  });
+
+  it("is in all four locales, each with its own words", async () => {
+    let checked = 0;
+    for (const [lang, dict] of Object.entries(DICTS)) {
+      const band = bandOf((await render(LIVE, lang)).markup);
+      expect(paragraphsOf(band), `${lang}: eyebrow and small line`).toEqual([dict[EYEBROW_KEY], dict[NOTE_KEY]]);
+      expect(itemsOf(band), `${lang}: the three items`).toEqual(ITEM_KEYS.map((key) => dict[key]));
+      expect(band, `${lang}: no key printed in place of a missing string`).not.toContain("pricing.includedBand");
+      checked++;
+    }
+    expect(checked, "anti-vacuity: four locales").toBe(4);
+    for (const key of [EYEBROW_KEY, NOTE_KEY, "pricing.includedBand.remoteScoring", "pricing.includedBand.streaming"] as const) {
+      expect(new Set(Object.values(DICTS).map((d) => d[key])).size, `${key}: four different sentences, not one copied`).toBe(4);
+    }
+  });
+});
+
 /** The Event Pass answer's words about its AI credits, worked by hand: the count in its own plural, and when they expire. */
 const AI_TOP_UP: Record<string, (n: number) => string> = {
   en: (n) => `a one-time AI credit top-up (+${n} AI credit${n === 1 ? "" : "s"}) that expires when the pass ends`,
@@ -300,11 +419,11 @@ describe("/pricing's Event Pass ticket sells only the rung that is on sale", () 
     const communityCredits = cellOf("community", "streaming.credits.monthly");
     const proCredits = cellOf("pro", "streaming.credits.monthly");
     const hiddenCredits = cellOf("event_pass_l", "streaming.credits.monthly");
-    expect(stub).toContain(`+${passCredits} Seazn credits, one-time. They expire when the pass ends.`);
+    expect(stub).toContain(`+${passCredits} Seazn credits, worth ${WORTH(passCredits)}, one-time. They expire when the pass ends.`);
     expect(text).not.toMatch(/AI credits, one-time|AI credits \/ month/);
     // Each plan's own monthly figure, singular or plural by its count.
-    expect(text).toContain(`${communityCredits} Seazn credits / month`);
-    expect(text).toContain(`${proCredits} Seazn credits / month`);
+    expect(text).toContain(`${communityCredits} Seazn credits / month, worth ${WORTH(communityCredits)}`);
+    expect(text).toContain(`${proCredits} Seazn credits / month, worth ${WORTH(proCredits)}`);
     expect(text).not.toContain(`+${hiddenCredits} Seazn credits`);
 
     // The negative half, about the CAPS, not just the ladder markup: the
@@ -455,8 +574,6 @@ describe("/pricing's comparison table has no column for a rung nobody can buy", 
         `${label} L`,
       );
     }
-    // `enterprise` is the Contact-us strip, never a priced column (design §4).
-    expect(rendered).not.toContain("enterprise");
   });
 
   it("is a REAL table at desktop — visible with no click needed", async () => {
@@ -666,7 +783,7 @@ describe("/pricing's table and its 320 accordion agree, row for row", () => {
   // W3 fix round 2 (items 3 + 6): a row's noteKey used to render only in the
   // ≥768 table — the 320 accordion built its own `<dt>` with no note at all,
   // which would have made the fees row's additive-fee disclosure and the
-  // enterprise-only routing note both INVISIBLE on a phone. `rule 22`-shaped:
+  // staff-granted routing note both INVISIBLE on a phone. `rule 22`-shaped:
   // a class-scan cannot see this, only a render can.
   it("renders a row's note on the phone accordion too, not just the ≥768 table", async () => {
     const { markup } = await render();
@@ -687,6 +804,109 @@ describe("/pricing's table and its 320 accordion agree, row for row", () => {
   });
 });
 
+// The old FORMATS section is two sections (owner, 2026-12-14, "formats layout"): the competition formats, then the standings and rules. The
+// builder's rules are lib/__tests__/pricing-matrix-format-rows.test.ts's; this proves the PAGE paints them, in order, in every language, the note of
+// the first row in the table AND the phone accordion, and a tick under exactly the plans whose entitlements say so.
+describe("/pricing's Competition formats and Standings and rules sections", () => {
+  const DICTS: Record<string, Record<string, string>> = { en: enMarketing, es: esMarketing, fr: frMarketing, nl: nlMarketing };
+  const SECTION_KEYS = ["pricing.matrix.section.formats", "pricing.matrix.section.standings"] as const;
+  const ROW_KEYS = [
+    "pricing.matrix.formats.core",
+    "pricing.matrix.formats.double_elim",
+    "pricing.matrix.formats.advanced",
+    "pricing.matrix.standings.own_rules",
+    "pricing.matrix.standings.carry_over",
+    "pricing.matrix.discipline.enforced",
+  ] as const;
+  /** The six entitlements, per plan. They differ across plans on purpose, and row 4's two keys differ from one another on pro. */
+  const FLAGS: Record<string, Record<string, boolean>> = {
+    "formats.double_elim": { community: true, event_pass: true, pro: true },
+    "formats.advanced": { community: false, event_pass: true, pro: true },
+    "standings.custom_points": { community: true, pro: true },
+    "tiebreakers.custom": { community: true, pro: false },
+    "standings.carry_over": { community: false, pro: true },
+    "discipline.enforced": { community: false, event_pass: true, pro: true },
+  };
+  const ROWS = [
+    ...LIVE,
+    ...Object.entries(FLAGS).flatMap(([feature_key, plans]) =>
+      Object.entries(plans).map(([plan_key, value]) => ({ plan_key, feature_key, bool_value: value, int_value: null })),
+    ),
+  ];
+  const flag = (feature: string, plan: string): boolean => FLAGS[feature]![plan] ?? (plan === "event_pass" ? FLAGS[feature]!.community : undefined) ?? false;
+  /** What the table says under each plan: the pass has no row of its own in some of these and reads community's, like the resolver. */
+  const EXPECTED_TICKS = (plan: string): string[] =>
+    [
+      true,
+      flag("formats.double_elim", plan),
+      flag("formats.advanced", plan),
+      flag("standings.custom_points", plan) && flag("tiebreakers.custom", plan),
+      flag("standings.carry_over", plan),
+      flag("discipline.enforced", plan),
+    ].map((on) => (on ? "✓" : "—"));
+  const decode = (html: string) => textOfMarkup(html).trim();
+  /** The table's lines in order: a section's heading is one cell, a row is its label plus one cell per column. */
+  const linesOf = (markup: string): string[][] => {
+    const table = /<table[^>]*data-pricing-matrix[^>]*>([\s\S]*?)<\/table>/.exec(markup)![1]!;
+    return (table.match(/<tr>[\s\S]*?<\/tr>/g) ?? []).map((tr) => [...tr.matchAll(/<td[^>]*>([\s\S]*?)<\/td>/g)].map((m) => decode(m[1]!)));
+  };
+  const OWNER_EN = {
+    sections: ["Competition formats", "Standings and rules"],
+    rows: [
+      "League, groups, knockout and Swiss",
+      "Double elimination and playoffs (IPL-style, Swiss playoff)",
+      "Americano, Mexicano and ladders",
+      "Your own points and tiebreakers",
+      "Carry standings from one phase to the next",
+      "Cards turn into suspensions automatically",
+    ],
+  };
+
+  it("prints the two headings and the six rows in the owner's order, each in the visitor's language", async () => {
+    let checked = 0;
+    for (const [lang, dict] of Object.entries(DICTS)) {
+      const lines = linesOf((await render(ROWS, lang)).markup);
+      const heading = (key: string) => lines.findIndex((cells) => cells.length === 1 && cells[0] === dict[key]);
+      const rowAt = (key: string) => lines.findIndex((cells) => cells.length > 1 && cells[0]!.startsWith(dict[key]!));
+      const at = [heading(SECTION_KEYS[0]), ...ROW_KEYS.slice(0, 3).map(rowAt), heading(SECTION_KEYS[1]), ...ROW_KEYS.slice(3).map(rowAt)];
+      expect(at.every((i) => i >= 0), `${lang}: every heading and row is in the table (${at.join(",")})`).toBe(true);
+      expect(at, `${lang}: in the owner's order, one directly after the other`).toEqual(Array.from({ length: 8 }, (_, i) => at[0]! + i));
+      checked += at.length;
+    }
+    expect(checked, "anti-vacuity: eight lines in four languages").toBe(8 * 4);
+    // English is the owner's own wording, typed from the approval.
+    const en = DICTS.en!;
+    expect(SECTION_KEYS.map((k) => en[k])).toEqual(OWNER_EN.sections);
+    expect(ROW_KEYS.map((k) => en[k])).toEqual(OWNER_EN.rows);
+  });
+
+  it("ticks each plan's column from the entitlements: all three plans on row 1, row 4 only where both of its keys hold", async () => {
+    const lines = linesOf((await render(ROWS)).markup);
+    const rows = ROW_KEYS.map((key) => lines.find((cells) => cells.length > 1 && cells[0]!.startsWith(enMarketing[key])));
+    expect(rows.every((r) => r !== undefined), "all six rows rendered").toBe(true);
+    const printed = PRICING_PLAN_KEYS.map((plan) => rows.map((r) => r![1 + PRICING_PLAN_KEYS.indexOf(plan)]));
+    expect(printed).toEqual(PRICING_PLAN_KEYS.map((plan) => EXPECTED_TICKS(plan)));
+    expect(new Set(printed.flat()).size, "anti-vacuity: both ticks and dashes were painted").toBe(2);
+  });
+
+  it("carries the first row's note in the table AND the phone accordion, in every language, and no other row of the two sections has one", async () => {
+    let checked = 0;
+    for (const [lang, dict] of Object.entries(DICTS)) {
+      const { markup } = await render(ROWS, lang);
+      const note = dict["pricing.matrix.formats.core.note"]!;
+      const table = textOfMarkup(/<table[^>]*data-pricing-matrix[^>]*>([\s\S]*?)<\/table>/.exec(markup)![1]!);
+      const accordion = textOfMarkup(/data-pricing-accordion[\s\S]*$/.exec(markup)![0]);
+      expect(table, `${lang}: the table carries the note`).toContain(note);
+      expect(accordion, `${lang}: the accordion carries it too`).toContain(note);
+      const rowOf = (key: string) => elementOf(markup, `data-pricing-accordion-row="${key}"`);
+      expect(rowOf(ROW_KEYS[0]), `${lang}: it hangs on the first row's label`).toContain("data-hint-trigger");
+      for (const key of ROW_KEYS.slice(1)) expect(rowOf(key), `${lang}: ${key} has no note`).not.toContain("data-hint-trigger");
+      checked += 2;
+    }
+    expect(checked, "anti-vacuity: table and accordion in four languages").toBe(8);
+  });
+});
+
 /**
  * ── THE SECONDARY, WEAKER GUARD: what a Spanish visitor actually reads ──────
  *
@@ -703,7 +923,7 @@ describe("/pricing's table and its 320 accordion agree, row for row", () => {
  * that exists in `en` and is simply MISSING from `es` (parity-green if the key
  * were absent everywhere, and invisible to a per-file read) shows up here as
  * English on a Spanish page. That is the leak this catches. This also covers
- * every key R14 added (the rail, the stub, the fee pills, the enterprise
+ * every key R14 added (the rail, the stub, the fee pills, the Contact-us
  * heading) — nothing about that set is special-cased below.
  */
 describe("the plan cards speak the visitor's language", () => {
@@ -1004,11 +1224,12 @@ describe("/pricing reads every figure from its source", () => {
   });
 
   it("one credit of a pass is named in the singular, on the ticket and in the Event Pass answer, in every locale", async () => {
+    const W = WORTH(1);
     const TICKET: Record<string, string> = {
-      en: "+1 Seazn credit, one-time. It expires when the pass ends.",
-      es: "+1 crédito Seazn, una sola vez. Caduca cuando termina el pase.",
-      fr: "+1 crédit Seazn, une seule fois. Il expire à la fin du pass.",
-      nl: "+1 Seazn-credit, eenmalig. Hij vervalt als de pass afloopt.",
+      en: `+1 Seazn credit, worth ${W}, one-time. It expires when the pass ends.`,
+      es: `+1 crédito Seazn, con un valor de ${W}, una sola vez. Caduca cuando termina el pase.`,
+      fr: `+1 crédit Seazn, d'une valeur de ${W}, une seule fois. Il expire à la fin du pass.`,
+      nl: `+1 Seazn-credit, ter waarde van ${W}, eenmalig. Hij vervalt als de pass afloopt.`,
     };
     let checked = 0;
     for (const locale of ["en", "es", "fr", "nl"]) {
@@ -1152,7 +1373,7 @@ describe("/pricing's comparison table keeps its last column clear of the scroll 
 
 // ── Plan limits D7 (owner, 2026-12-13): a row that has a note is a dotted-underline label, and the note is a bubble behind it. The
 // text stays in the markup (a visually hidden node a crawler and a screen reader both read), and the label names it with
-// `aria-describedby`. Two rows are new: "Free on an Event Pass" and "Courts streaming at once", both read from V577's rows.
+// `aria-describedby`. Two rows are new: "Streaming to your own channel" (first a tick, "Free on an Event Pass"; since 2026-12-14 a sentence in each column) and "Courts streaming at once", both read from V577's rows.
 //
 // What a server render can prove is the markup; the opening (hover, focus, tap, Escape) is `e2e/pricing-v18.spec.ts`'s, and the placement
 // rules are `components/ui/__tests__/hint-state.test.ts`'s. Every sweep prints what it checked, and zero checked is a failure.
@@ -1162,8 +1383,8 @@ describe("/pricing's rows that explain themselves: a dotted label and a bubble (
   const decode = (s: string) => s.replace(/&#x27;|&#39;/g, "'").replace(/&amp;/g, "&").replace(/&quot;/g, '"');
   const strip = (html: string) => decode(html.replace(/<[^>]*>/g, ""));
 
-  /** V577's own rows for the two new keys, as the table loads them, plus the enterprise cell that makes "Write API access" a routed row.
-   *  Nothing here is typed: a figure is the migration's, so a change to the plan table moves the page's expectation with it. */
+  /** V577's own rows for the two new keys, as the table loads them. Nothing here is typed: a figure is the migration's, so a change to
+   *  the plan table moves the page's expectation with it. */
   const D7_ROWS: typeof h.rows = [
     ...LIVE,
     ...PRICING_PLAN_KEYS.flatMap((plan) =>
@@ -1172,7 +1393,6 @@ describe("/pricing's rows that explain themselves: a dotted label and a bubble (
         return { plan_key: plan, feature_key: feature, bool_value: row.bool_value, int_value: row.int_value };
       }),
     ),
-    { plan_key: "enterprise", feature_key: "api.write", bool_value: true, int_value: null },
   ];
   const matrixOf = (rows: typeof h.rows) => {
     const data: import("@/lib/pricing-matrix").MatrixData = {};
@@ -1186,7 +1406,7 @@ describe("/pricing's rows that explain themselves: a dotted label and a bubble (
     return decode(DICT[locale]![noteKey]!).replace("{length}", length);
   };
   const rowsWithNote = (rows: typeof h.rows, locale = "en"): (PricingRow & { noteKey: string })[] =>
-    buildPricingSections(matrixOf(rows), locale)
+    buildPricingSections(matrixOf(rows), { locale: locale as Locale, dict: DICT[locale] as Dict, currency: "usd" })
       .flatMap((sec) => sec.rows)
       .filter((r): r is PricingRow & { noteKey: string } => r.noteKey !== undefined);
 
@@ -1249,7 +1469,7 @@ describe("/pricing's rows that explain themselves: a dotted label and a bubble (
     // The phone accordion: every plan lists the same rows, so each noted row is a button under each plan, and no other row is.
     const plans = [...markup.matchAll(/data-pricing-accordion-plan="([^"]+)"/g)].map((m) => m[1]!);
     expect(plans, "the accordion's plans").toEqual([...PRICING_PLAN_KEYS]);
-    const sections = buildPricingSections(matrixOf(D7_ROWS), "en").flatMap((s) => s.rows);
+    const sections = buildPricingSections(matrixOf(D7_ROWS), { locale: "en", dict: enMarketing as unknown as Dict, currency: "usd" }).flatMap((s) => s.rows);
     for (const plan of plans) {
       const byRow = accordionRows(planDetails(markup, plan));
       expect(byRow.size, `${plan}: every row is listed`).toBe(sections.length);
@@ -1288,30 +1508,69 @@ describe("/pricing's rows that explain themselves: a dotted label and a bubble (
       return [...tr.matchAll(/<td[^>]*>([\s\S]*?)<\/td>/g)].slice(1).map((m) => strip(m[1]!).trim());
     };
 
-    it("'Free on an Event Pass' is ticked for the pass column only, where V577 says so; 'Courts streaming at once' prints V577's figure for each plan", async () => {
+    /** The two parts of a data cell: its value, and the second line (`data-pricing-cell-detail`) when it has one. */
+    const partsOf = (html: string): { value: string; detail: string | null } => ({
+      value: strip(html.replace(/<span[^>]*data-pricing-cell-detail[^>]*>[\s\S]*?<\/span>/, "")).trim(),
+      detail: ((d) => (d === undefined ? null : decode(d)))(/data-pricing-cell-detail[^>]*>([^<]*)</.exec(html)?.[1]),
+    });
+    const tableCellsOfRow = (table: string, label: string) => {
+      const tr = dataRowsOf(table).find((row) => strip(/<td[^>]*>([\s\S]*?)<\/td>/.exec(row)![1]!).startsWith(label));
+      if (!tr) throw new Error(`no table row starts with "${label}"`);
+      return [...tr.matchAll(/<td[^>]*>([\s\S]*?)<\/td>/g)].slice(1).map((m) => partsOf(m[1]!));
+    };
+    /** What a plan's column must say for the own-channel row, from V577's rows and the engine's cost table: the owner's sentence and the courts
+     *  under it on a plan that holds the flag, the cost of a match (the engine's own number) on the rest. */
+    const ownExpected = (plan: string) =>
+      v577Row(plan, OWN).bool_value === true
+        ? { value: enMarketing["pricing.matrix.streaming.own_channel_free.unlimited"], detail: `up to ${v577Row(plan, COURTS).int_value} courts at once` }
+        : { value: PER_MATCH_EN, detail: null };
+
+    it("'Streaming to your own channel' says the owner's sentence and the pass's courts on the pass and the cost of a match on the others; 'Courts streaming at once' prints V577's figure for each plan", async () => {
       const { markup } = await render(D7_ROWS);
       const table = tableOf(markup);
       const columns = [...table.matchAll(/data-pricing-column="([^"]+)"/g)].map((m) => m[1]!);
       expect(columns, "premise: the columns are the plans").toEqual([...PRICING_PLAN_KEYS]);
-      const own = columns.map((plan) => (v577Row(plan, OWN).bool_value === true ? "✓" : "—"));
+      const own = columns.map(ownExpected);
       const courts = columns.map((plan) => String(v577Row(plan, COURTS).int_value));
-      expect(cellsOfRow(table, labelOf("en", OWN))).toEqual(own);
+      expect(tableCellsOfRow(table, labelOf("en", OWN))).toEqual(own);
       expect(cellsOfRow(table, labelOf("en", COURTS))).toEqual(courts);
       // Differentials: the three columns differ in each row, so a row that said one thing everywhere cannot pass.
-      expect(own.filter((c) => c === "✓"), "only one column is ticked").toHaveLength(1);
+      expect(own.filter((c) => c.detail !== null), "only one column is free").toHaveLength(1);
+      expect(new Set(own.map((c) => c.value)).size, "two different sentences").toBe(2);
       expect(new Set(courts).size, "three different figures").toBe(columns.length);
       // The phone accordion says the same under each plan.
       for (const [i, plan] of columns.entries()) {
         const rows = accordionRows(planDetails(markup, plan));
-        const value = (feature: string) => strip(/<dd[^>]*>([\s\S]*?)<\/dd>/.exec(rows.get(`pricing.matrix.${feature}`)!)![1]!).trim();
-        expect(value(OWN), `${plan}: own channel`).toBe(own[i]);
-        expect(value(COURTS), `${plan}: courts`).toBe(courts[i]);
+        const ddOf = (feature: string) => /<dd[^>]*>([\s\S]*?)<\/dd>/.exec(rows.get(`pricing.matrix.${feature}`)!)![1]!;
+        expect(partsOf(ddOf(OWN)), `${plan}: own channel`).toEqual(own[i]);
+        expect(strip(ddOf(COURTS)).trim(), `${plan}: courts`).toBe(courts[i]);
+      }
+    });
+
+    it("lays the sentence row out as sentences: the table's cells wrap and the phone accordion stacks the value under its label (and no other row does)", async () => {
+      const { markup } = await render(D7_ROWS);
+      const cellClass = (html: string) => /<td class="([^"]*)"/.exec(html)![1]!;
+      const own = dataRowsOf(tableOf(markup)).find((tr) => strip(/<td[^>]*>([\s\S]*?)<\/td>/.exec(tr)![1]!).startsWith(labelOf("en", OWN)))!;
+      const ownCells = [...own.matchAll(/<td[^>]*>[\s\S]*?<\/td>/g)].slice(1).map((m) => cellClass(m[0]));
+      expect(ownCells, "a cell per plan").toHaveLength(PRICING_PLAN_KEYS.length);
+      for (const c of ownCells) {
+        expect(c).toContain("whitespace-normal");
+        expect(c).not.toContain("whitespace-nowrap");
+      }
+      // Every OTHER row keeps its cells on one line, as before: the wrap is the sentence row's alone.
+      const others = dataRowsOf(tableOf(markup)).filter((tr) => tr !== own);
+      expect(others.length, "anti-vacuity: a table of other rows").toBeGreaterThan(40);
+      for (const tr of others) for (const m of tr.matchAll(/<td class="([^"]*)"/g)) if (m[1]!.includes("text-center")) expect(m[1]).toContain("whitespace-nowrap");
+      for (const plan of PRICING_PLAN_KEYS) {
+        const classOf = (key: string) => new RegExp(`class="([^"]*)"[^>]*data-pricing-accordion-row="${key.replace(/[.]/g, "\\.")}"`).exec(planDetails(markup, plan))![1]!;
+        expect(classOf(`pricing.matrix.${OWN}`), `${plan}: stacked`).toContain("flex-col");
+        expect(classOf(`pricing.matrix.${COURTS}`), `${plan}: a plain row stays side by side`).toContain("justify-between");
       }
     });
 
     it("says what the owner approved, in English, and the OBS sentence is the help paragraph's own", () => {
-      expect(enMarketing[`pricing.matrix.${OWN}` as keyof typeof enMarketing]).toBe("Free on an Event Pass");
-      expect(enMarketing[`pricing.matrix.${OWN}.note` as keyof typeof enMarketing]).toBe("Streaming to your own channel, like YouTube.");
+      expect(enMarketing[`pricing.matrix.${OWN}` as keyof typeof enMarketing]).toBe("Streaming to your own channel");
+      expect(enMarketing[`pricing.matrix.${OWN}.note` as keyof typeof enMarketing]).toBe("Your own channel (YouTube).");
       expect(enMarketing[`pricing.matrix.${COURTS}` as keyof typeof enMarketing]).toBe("Courts streaming at once");
       const courtsNote = enMarketing[`pricing.matrix.${COURTS}.note` as keyof typeof enMarketing];
       expect(courtsNote).toBe(
@@ -1346,8 +1605,103 @@ describe("/pricing's rows that explain themselves: a dotted label and a bubble (
     });
   });
 
-  // D7 review (owner, 2026-12-13): while the pass is off sale its column leaves the table, and "Free on an Event Pass" would be left with two
-  // dashes, which reads as "not free". Such a row leaves with the column.
+  // Plan limits PR 5 (design §5): a feature no self-serve plan sells, that our team switches on for one organisation, prints "Contact us" under
+  // every plan, in the table and in each plan of the phone accordion, in every language. Which rows those are is `featurePlan`'s declaration
+  // (the same list the upgrade gate and the plan badge read), asked of every feature the table renders; the wording is the rulebook below.
+  describe("the staff-granted rows say Contact us, in every language", () => {
+    // Design §5 ("help says contact us"): the one phrase each language says it with. Typed once, here, as the rulebook; the page's own
+    // dictionary is what is compared against it.
+    const CONTACT_US: Record<string, RegExp> = {
+      en: /^Contact us$/,
+      es: /^Cont[aá]ctanos$/,
+      fr: /^Contactez-nous$/,
+      nl: /^Neem contact op$/,
+    };
+    const staffFeatures = ENTITLEMENT_DOMAINS.flatMap((d) => d.features).filter((f) => featurePlan(f) === "staff");
+
+    it("every staff-granted row prints Contact us under every plan, never a tick (checked is printed)", async () => {
+      expect(staffFeatures.length, "anti-vacuity: the table renders at least one staff-granted feature").toBeGreaterThan(0);
+      let checked = 0;
+      for (const locale of Object.keys(CONTACT_US)) {
+        const word = decode(DICT[locale]!["pricing.matrix.contactUs"]!);
+        expect(word, `${locale}: the dictionary says Contact us in its own language`).toMatch(CONTACT_US[locale]!);
+        if (locale !== "en") expect(word, `${locale}: translated`).not.toBe(decode(DICT.en!["pricing.matrix.contactUs"]!));
+        const { markup } = await render(LIVE, locale);
+        for (const feature of staffFeatures) {
+          const label = decode(DICT[locale]![`pricing.matrix.${feature}`]!);
+          // The table: the row starting with the feature's label, one cell per plan column.
+          const tr = dataRowsOf(tableOf(markup)).find((row) => strip(/<td[^>]*>([\s\S]*?)<\/td>/.exec(row)![1]!).trim().startsWith(label));
+          expect(tr, `${locale}/${feature}: a row in the table`).toBeDefined();
+          const cells = [...tr!.matchAll(/<td[^>]*>([\s\S]*?)<\/td>/g)].slice(1).map((m) => strip(m[1]!).trim());
+          expect(cells, `${locale}/${feature}: Contact us under every plan`).toEqual(PRICING_PLAN_KEYS.map(() => word));
+          checked++;
+          // The phone accordion: the same words under each plan's disclosure.
+          for (const plan of PRICING_PLAN_KEYS) {
+            const row = accordionRows(planDetails(markup, plan)).get(`pricing.matrix.${feature}`);
+            expect(row, `${locale}/${feature}/${plan}: a row in the accordion`).toBeDefined();
+            expect(strip(/<dd[^>]*>([\s\S]*?)<\/dd>/.exec(row!)![1]!).trim(), `${locale}/${feature}/${plan}`).toBe(word);
+          }
+          checked++;
+        }
+      }
+      console.log(`staff-granted rows checked=${checked} (features ${staffFeatures.length}, locales ${Object.keys(CONTACT_US).length}, renders 2)`);
+      expect(checked, "four languages, the table and the accordion, per feature").toBe(staffFeatures.length * Object.keys(CONTACT_US).length * 2);
+    });
+
+    // Plan limits PR 5, final fix wave (review m3): "Contact us" there is a way in, not a dead word. The target is the one billing/plans.md
+    // gives for this very request ("[contact us](/contact?topic=other)"), and the one the upgrade gate uses for a staff-granted feature:
+    // read out of the help page below, never typed beside the code under test.
+    const helpPlans = readFileSync(path.join(process.cwd(), "content/help/billing/plans.md"), "utf8");
+    const TOPIC_OTHER = /\(\/contact\?topic=other\)/.exec(helpPlans) ? "/contact?topic=other" : null;
+    const anchorsTo = (fragment: string, href: string): string[] =>
+      [...fragment.matchAll(/<a\b[^>]*\bhref="([^"]*)"[^>]*>([\s\S]*?)<\/a>/g)].filter((m) => m[1] === href).map((m) => strip(m[2]!).trim());
+
+    it("every staff-granted row's Contact us is a link to the contact page's 'other' topic, in the table and in each plan's accordion", async () => {
+      expect(TOPIC_OTHER, "premise: the help page names the 'other' topic for this request").not.toBeNull();
+      let checked = 0;
+      for (const locale of Object.keys(CONTACT_US)) {
+        const word = decode(DICT[locale]!["pricing.matrix.contactUs"]!);
+        const { markup } = await render(LIVE, locale);
+        for (const feature of staffFeatures) {
+          const label = decode(DICT[locale]![`pricing.matrix.${feature}`]!);
+          const tr = dataRowsOf(tableOf(markup)).find((row) => strip(/<td[^>]*>([\s\S]*?)<\/td>/.exec(row)![1]!).trim().startsWith(label))!;
+          const cells = [...tr.matchAll(/<td[^>]*>([\s\S]*?)<\/td>/g)].slice(1).map((m) => m[1]!);
+          expect(cells.length, `${locale}/${feature}: a cell per plan`).toBe(PRICING_PLAN_KEYS.length);
+          for (const cell of cells) {
+            expect(anchorsTo(cell, TOPIC_OTHER!), `${locale}/${feature}: the cell is one link, to the 'other' topic, saying Contact us`).toEqual([word]);
+            checked++;
+          }
+          for (const plan of PRICING_PLAN_KEYS) {
+            const row = accordionRows(planDetails(markup, plan)).get(`pricing.matrix.${feature}`)!;
+            expect(anchorsTo(/<dd[^>]*>([\s\S]*?)<\/dd>/.exec(row)![1]!, TOPIC_OTHER!), `${locale}/${feature}/${plan}: accordion`).toEqual([word]);
+            checked++;
+          }
+        }
+      }
+      console.log(`staff-granted Contact us links checked=${checked}`);
+      expect(checked, "four languages x features x (a cell per plan in the table + a row per plan in the accordion)").toBe(
+        Object.keys(CONTACT_US).length * staffFeatures.length * PRICING_PLAN_KEYS.length * 2,
+      );
+    });
+
+    it("the 'Bigger than a season?' band opens the same 'other' topic (billing/plans.md says the band is for the write API and the badge), in every language", async () => {
+      expect(TOPIC_OTHER, "premise: the help page names the 'other' topic for this request").not.toBeNull();
+      let checked = 0;
+      for (const locale of Object.keys(CONTACT_US)) {
+        const { markup } = await render(LIVE, locale);
+        const link = decode(DICT[locale]!["pricing.contact.link"]!);
+        expect(anchorsTo(markup, TOPIC_OTHER!), `${locale}: the band's link, among the page's links to the 'other' topic`).toContain(link);
+        // And not the "more organisations" card, which is about a different request.
+        expect(anchorsTo(markup, "/contact?topic=more-orgs"), `${locale}: no link on the page opens 'more-orgs'`).toEqual([]);
+        checked++;
+      }
+      expect(checked).toBe(Object.keys(CONTACT_US).length);
+    });
+  });
+
+  // D7 review (owner, 2026-12-13): while the pass is off sale its column leaves the table. The row used to leave with it ("Free on an Event Pass"
+  // would have been two dashes, which reads as "not free"); Task 7b made it a sentence in every column, so what is left under Community and Pro
+  // is the cost of a match, which is still true and still useful. What must NOT survive is the word "Unlimited": the offer behind it is not on sale.
   describe("while the Event Pass is off sale", () => {
     afterEach(() => {
       sale.event_pass = true;
@@ -1357,8 +1711,9 @@ describe("/pricing's rows that explain themselves: a dotted label and a bubble (
     const labelCells = (table: string) => dataRowsOf(table).map((tr) => strip(/<td[^>]*>([\s\S]*?)<\/td>/.exec(tr)![1]!).trim());
     const columnsOf = (table: string) => [...table.matchAll(/data-pricing-column="([^"]+)"/g)].map((m) => m[1]!);
     const countOf = (markup: string, needle: string) => markup.split(needle).length - 1;
+    const UNLIMITED = "Unlimited streams to your own channel";
 
-    it("drops the one row only the pass ticks, in the table and under every plan, and no other row (the on-sale page is the baseline)", async () => {
+    it("takes the pass's column and its 'Unlimited' off the page, keeps the own-channel row for the plans left, and drops no other row (the on-sale page is the baseline)", async () => {
       const on = await render(D7_ROWS);
       sale.event_pass = false;
       const off = await render(D7_ROWS);
@@ -1369,39 +1724,339 @@ describe("/pricing's rows that explain themselves: a dotted label and a bubble (
       expect(columnsOf(onTable), "on sale: the pass is a column").toContain("event_pass");
       expect(columnsOf(offTable), "off sale: it is not").not.toContain("event_pass");
 
-      // The table: exactly one row went, and it is the pass's own.
+      // The word is on the page while the pass is sold and nowhere (table, accordion, ticket, FAQ) once it is not: no promise of an unsold offer.
+      expect(on.plain, "on sale: the sentence is on the page").toContain(UNLIMITED);
+      expect(off.plain, "off sale: no 'Unlimited streams'").not.toContain(UNLIMITED);
+      expect(off.plain, "...nor the courts line that rode with it").not.toMatch(/up to \d+ courts at once/);
+
+      // The table: the same rows, the own-channel one included, and none appeared.
       const onRows = labelCells(onTable);
       const offRows = labelCells(offTable);
-      const gone = onRows.filter((r) => !offRows.includes(r));
-      console.log(`rows on sale=${onRows.length} off sale=${offRows.length} dropped=${gone.length}`);
+      console.log(`rows on sale=${onRows.length} off sale=${offRows.length}`);
       expect(onRows.length, "anti-vacuity: a real table").toBeGreaterThan(40);
-      expect(gone, "exactly one row left").toHaveLength(1);
-      expect(gone[0]!.startsWith(decode(DICT.en![OWN_KEY]!)), "and it is 'Free on an Event Pass'").toBe(true);
-      expect(offRows.filter((r) => !onRows.includes(r)), "and no row appeared").toEqual([]);
-      expect(offRows.length).toBe(onRows.length - 1);
+      expect(offRows, "the same rows").toEqual(onRows);
+      const own = dataRowsOf(offTable).find((tr) => strip(/<td[^>]*>([\s\S]*?)<\/td>/.exec(tr)![1]!).trim().startsWith(decode(DICT.en![OWN_KEY]!)))!;
+      expect([...own.matchAll(/<td/g)].length, "label + the two plans left").toBe(3);
+      expect(strip(own), "what is left says what a match costs").toContain(PER_MATCH_EN);
       // Its neighbour, the courts row, stays, with one figure per plan still shown (Community and Pro).
       const courtsLabel = decode(DICT.en![`pricing.matrix.${COURTS}`]!);
       const courtsRow = dataRowsOf(offTable).find((tr) => strip(/<td[^>]*>([\s\S]*?)<\/td>/.exec(tr)![1]!).trim().startsWith(courtsLabel));
       expect(courtsRow, "the courts row is still there").toBeDefined();
       expect([...courtsRow!.matchAll(/<td/g)].length, "label + the two plans left").toBe(3);
 
-      // The phone accordion: no pass details, and in the plans that remain the row is gone too (it was listed under all three before).
+      // The phone accordion: no pass details, and the row is listed under the two plans that remain.
       expect(countOf(on.markup, `data-pricing-accordion-row="${OWN_KEY}"`), "on sale: listed under every plan").toBe(PRICING_PLAN_KEYS.length);
-      expect(countOf(off.markup, `data-pricing-accordion-row="${OWN_KEY}"`), "off sale: listed under none").toBe(0);
+      expect(countOf(off.markup, `data-pricing-accordion-row="${OWN_KEY}"`), "off sale: listed under the two left").toBe(PRICING_PLAN_KEYS.length - 1);
       expect(countOf(off.markup, 'data-pricing-accordion-plan="event_pass"')).toBe(0);
-      // Nothing else of the section left with it: each remaining plan lists one row fewer than before.
       for (const plan of PRICING_PLAN_KEYS.filter((p) => p !== "event_pass")) {
-        expect(accordionRows(planDetails(off.markup, plan)).size, `${plan}: one row fewer`).toBe(accordionRows(planDetails(on.markup, plan)).size - 1);
+        expect(accordionRows(planDetails(off.markup, plan)).size, `${plan}: the same rows as before`).toBe(accordionRows(planDetails(on.markup, plan)).size);
       }
     });
 
-    it("puts the row back when the pass is on sale again (the switch, not a stale module state)", async () => {
+    it("puts the pass's column and sentence back when the pass is on sale again (the switch, not a stale module state)", async () => {
       sale.event_pass = false;
       await render(D7_ROWS);
       sale.event_pass = true;
-      const { markup } = await render(D7_ROWS);
+      const { markup, plain } = await render(D7_ROWS);
       expect(tableOf(markup)).toContain(decode(DICT.en![OWN_KEY]!));
       expect(columnsOf(tableOf(markup))).toContain("event_pass");
+      expect(plain).toContain(UNLIMITED);
     });
+  });
+});
+
+// ── The discount switch, option A (spec 2026-12-13, Task 3): the Event Pass ticket's price under a sale. ──────────────────────────
+//
+// With the switch OFF the ticket is what it was before the switch existed, BYTE FOR BYTE: the price paragraph is pinned below as the
+// literal markup the page printed before this wave (captured from the tree before the change, not rebuilt from the component). ON, the
+// list price is struck, the sale price sits beside it and a chip says how much is off, in the visitor's language. The Pro card is
+// Task 4's, and is asserted untouched either way here.
+describe("/pricing's Event Pass ticket under the discount switch (option A)", () => {
+  const UI: Record<string, Record<string, string>> = { en: enUi, es: esUi, fr: frUi, nl: nlUi } as Record<string, Record<string, string>>;
+  const MKT = { en: enMarketing, es: esMarketing, fr: frMarketing, nl: nlMarketing } as Record<string, Record<string, string>>;
+  /** What Stripe took off the pass at 50% in each currency (Task 0's 48-row table: usd 2999, eur 2799, gbp 2499, inr 149900). */
+  const STRIPE_OFF_AT_50: Record<"usd" | "eur" | "gbp" | "inr", number> = { usd: 1500, eur: 1400, gbp: 1250, inr: 74950 };
+  const PRO_CARD = 'class="card relative flex flex-col border-purple-400 bg-purple-50 p-8"';
+
+  const passOn = (percent: number) => {
+    h.discounts = { stream_credit_packs: null, pro: null, event_pass: { percent, couponId: "coupon_test" } };
+  };
+  const priceLineOf = (markup: string): string => {
+    const m = /<p data-pass-price[^>]*>[\s\S]*?<\/p>/.exec(markup);
+    if (!m) throw new Error("the ticket has no price line");
+    return m[0];
+  };
+
+  afterEach(() => {
+    h.currency = "usd";
+    h.discounts = { stream_credit_packs: null, pro: null, event_pass: null };
+    h.discountsFail = false;
+  });
+
+  it("OFF: the price line is the literal markup the page printed before the switch existed, with no chip and no strike anywhere", async () => {
+    const { markup } = await render();
+    expect(priceLineOf(markup)).toBe(
+      `<p data-pass-price="true" class="mk-cond mt-0.5 whitespace-nowrap text-[2.25rem] font-bold leading-[0.95] text-cream">${M_PRICE}<span class="text-sm font-normal text-[#bdb4e2]">${enMarketing["pricing.pass.per"]}</span></p>`,
+    );
+    for (const probe of ['data-testid="discount-chip"', 'data-testid="price-was"', 'data-testid="price-now"', "<s ", "<s>"]) {
+      expect(markup, probe).not.toContain(probe);
+    }
+  });
+
+  it("OFF in every currency and language: the price line is the list price and its qualifier, nothing more", async () => {
+    let checked = 0;
+    for (const currency of ["usd", "eur", "gbp", "inr"] as const) {
+      for (const lang of ["en", "es", "fr", "nl"]) {
+        h.currency = currency;
+        const { markup } = await render(LIVE, lang);
+        const per = MKT[lang]!["pricing.pass.per"]!;
+        expect(priceLineOf(markup), `${currency} ${lang}`).toBe(
+          `<p data-pass-price="true" class="mk-cond mt-0.5 whitespace-nowrap text-[2.25rem] font-bold leading-[0.95] text-cream">${formatMinor(OWNER_PASS_PRICES[currency], currency)}<span class="text-sm font-normal text-[#bdb4e2]">${per}</span></p>`,
+        );
+        checked++;
+      }
+    }
+    expect(checked).toBe(16);
+  });
+
+  it("ON at 50%: strikes the list price, shows the sale price and the chip, and keeps '/ event' beside the sale price", async () => {
+    passOn(50);
+    const { markup } = await render();
+    const line = priceLineOf(markup);
+    expect(line).toMatch(/<s data-testid="price-was"[^>]*>/);
+    // The paragraph itself stays `whitespace-nowrap` (that is its OFF markup, pinned above); the sale group resets it, so a
+    // narrow ticket wraps the struck price, the sale price and the chip instead of clipping them.
+    expect(line).toMatch(/<span class="inline-flex flex-wrap [^"]*\bwhitespace-normal\b/);
+    const now = /data-testid="price-now"[^>]*>([^<]*)<\/span>(<span[^>]*>[^<]*<\/span>)/.exec(line);
+    expect(now, "the sale price, with the qualifier right after it").not.toBeNull();
+    expect(now![1]).toBe(formatMinor(OWNER_PASS_PRICES.usd - STRIPE_OFF_AT_50.usd, "usd"));
+    expect(now![2]).toContain(enMarketing["pricing.pass.per"].trim());
+    expect(/data-testid="price-was"[^>]*>([^<]*)</.exec(line)![1]).toBe(M_PRICE);
+    expect(/data-testid="discount-chip"[^>]*>([^<]*)</.exec(line)![1]).toBe(enUi["discount.chip"].replace("{percent}", "50"));
+    expect(enUi["discount.chip"].replace("{percent}", "50")).toBe("50% off");
+    // The chip and both prices live inside the ticket's stub, not elsewhere on the page.
+    const stub = elementOf(markup, 'data-pass-stub="true"');
+    for (const id of ["price-was", "price-now", "discount-chip"]) expect(stub, id).toContain(`data-testid="${id}"`);
+  });
+
+  it("ON: each currency shows the amount Stripe charges (Task 0), and each locale the chip in its own words", async () => {
+    passOn(50);
+    let checked = 0;
+    for (const currency of ["usd", "eur", "gbp", "inr"] as const) {
+      for (const lang of ["en", "es", "fr", "nl"]) {
+        h.currency = currency;
+        const { markup } = await render(LIVE, lang);
+        const line = priceLineOf(markup);
+        expect(/data-testid="price-was"[^>]*>([^<]*)</.exec(line)![1], `${currency} ${lang}: was`).toBe(formatMinor(OWNER_PASS_PRICES[currency], currency));
+        expect(/data-testid="price-now"[^>]*>([^<]*)</.exec(line)![1], `${currency} ${lang}: now`).toBe(
+          formatMinor(OWNER_PASS_PRICES[currency] - STRIPE_OFF_AT_50[currency], currency),
+        );
+        expect(/data-testid="discount-chip"[^>]*>([^<]*)</.exec(line)![1], `${currency} ${lang}: chip`).toBe(UI[lang]!["discount.chip"]!.replace("{percent}", "50"));
+        checked++;
+      }
+    }
+    expect(checked).toBe(16);
+    expect(new Set(["en", "es", "fr", "nl"].map((l) => UI[l]!["discount.chip"])).size, "four locales, four wordings").toBe(4);
+  });
+
+  it("ON: a different percent is a different price (the band's ends)", async () => {
+    passOn(5);
+    expect(/data-testid="price-now"[^>]*>([^<]*)</.exec(priceLineOf((await render()).markup))![1]).toBe(formatMinor(OWNER_PASS_PRICES.usd - 150, "usd"));
+    passOn(90);
+    const line = priceLineOf((await render()).markup);
+    expect(/data-testid="price-now"[^>]*>([^<]*)</.exec(line)![1]).toBe(formatMinor(OWNER_PASS_PRICES.usd - 2699, "usd"));
+    expect(/data-testid="discount-chip"[^>]*>([^<]*)</.exec(line)![1]).toBe("90% off");
+  });
+
+  it("another product's switch does not put the pass on sale (Pro and the Seazn packs on, the pass off)", async () => {
+    h.discounts = {
+      stream_credit_packs: { percent: 50, couponId: "coupon_packs" },
+      pro: { percent: 50, couponId: "coupon_pro" },
+      event_pass: null,
+    };
+    const { markup } = await render();
+    // Pro's own switch is on, so ITS card carries a chip (Task 4); the pass's ticket and everything outside the Pro card do not.
+    const outsideProCard = markup.replace(elementOf(markup, PRO_CARD), "<PRO-CARD/>");
+    expect(outsideProCard).not.toContain('data-testid="discount-chip"');
+    expect(elementOf(markup, PRO_CARD), "positive: the Pro card does carry one").toContain('data-testid="discount-chip"');
+    expect(priceLineOf(markup)).toContain(`>${M_PRICE}<`);
+  });
+
+  it("the Pro card is the same markup with the pass on sale (or the packs) as with neither: only Pro's own switch moves it (Task 4)", async () => {
+    const off = elementOf((await render()).markup, PRO_CARD);
+    passOn(50);
+    const passSale = elementOf((await render()).markup, PRO_CARD);
+    h.discounts = { stream_credit_packs: { percent: 50, couponId: "coupon_packs" }, pro: null, event_pass: null };
+    const packSale = elementOf((await render()).markup, PRO_CARD);
+    expect(off.length, "the Pro card was found, and is not empty").toBeGreaterThan(200);
+    expect(passSale).toBe(off);
+    expect(packSale).toBe(off);
+    h.discounts = { stream_credit_packs: null, pro: { percent: 50, couponId: "coupon_pro" }, event_pass: null };
+    expect(elementOf((await render()).markup, PRO_CARD), "and Pro's switch does move it").not.toBe(off);
+  });
+
+  it("the sequence: on, then off again, leaves exactly the OFF markup (no state carried between renders)", async () => {
+    const before = (await render()).markup;
+    passOn(50);
+    const during = (await render()).markup;
+    h.discounts = { stream_credit_packs: null, pro: null, event_pass: null };
+    const after = (await render()).markup;
+    expect(during).not.toBe(before);
+    expect(after).toBe(before);
+  });
+
+  it("a read that fails leaves the ticket at its list price and the page standing", async () => {
+    h.discountsFail = true;
+    const { markup, plain } = await render();
+    expect(priceLineOf(markup)).toContain(`>${M_PRICE}<`);
+    expect(markup).not.toContain('data-testid="discount-chip"');
+    expect(plain, "the rest of the page still rendered").toContain(enMarketing["pricing.contact.heading"]);
+  });
+
+  it("the Event Pass off sale: no ticket at all, sale or not", async () => {
+    passOn(50);
+    sale.event_pass = false;
+    try {
+      const { markup } = await render();
+      expect(markup).not.toContain("data-pass-price");
+      expect(markup).not.toContain('data-testid="discount-chip"');
+    } finally {
+      sale.event_pass = true;
+    }
+  });
+});
+
+// ── The discount switch, option A (Task 4): the Pro card's price under the Pro sale. ───────────────────────────────────────────────
+//
+// /pricing is public, so the sale is shown to every visitor and says who it is for ("for new subscribers"); the signed-in surfaces show it
+// only to a group the checkout would give it to. The card opens on its yearly state, so the monthly arm is read from the props the page
+// handed it (`h.proCards`). Every figure is a literal from `_pro-sale-literals.ts`, worked out from Stripe's measured rule, never from
+// the code under test. OFF is the card exactly as it was, pinned against a capture of the unmodified tree (see the card's own test).
+describe("/pricing's Pro card under the Pro discount switch (option A)", () => {
+  const UI: Record<string, Record<string, string>> = { en: enUi, es: esUi, fr: frUi, nl: nlUi } as Record<string, Record<string, string>>;
+  const PRO_CARD = 'class="card relative flex flex-col border-purple-400 bg-purple-50 p-8"';
+  const proOn = (percent: number) => {
+    h.discounts = { stream_credit_packs: null, pro: { percent, couponId: "coupon_pro" }, event_pass: null };
+  };
+  const textOfFirst = (markup: string, attr: string): string => {
+    const m = new RegExp(`<(\\w+)[^>]*${attr}[^>]*>([\\s\\S]*?)</\\1>`).exec(markup);
+    if (!m) throw new Error(`nothing carries ${attr}`);
+    // React escapes an apostrophe in a text node ("s'applique" arrives as "s&#x27;applique").
+    return m[2]!.replace(/<[^>]*>/g, "").replace(/&#x27;|&#39;/g, "'").replace(/&amp;/g, "&");
+  };
+  const lastCard = () => h.proCards[h.proCards.length - 1]!;
+
+  afterEach(() => {
+    h.currency = "usd";
+    h.discounts = { stream_credit_packs: null, pro: null, event_pass: null };
+    h.discountsFail = false;
+    h.proCards.length = 0;
+  });
+
+  it("OFF: no sale prop, no chip, no strike and no audience pill anywhere in the card", async () => {
+    const { markup } = await render();
+    const card = elementOf(markup, PRO_CARD);
+    expect(lastCard().sale ?? null, "the page hands the card no sale").toBeNull();
+    for (const probe of ['data-testid="discount-chip"', 'data-testid="price-was"', "<s ", "data-pro-sale", "for new subscribers"]) {
+      expect(card, probe).not.toContain(probe);
+    }
+    expect(card, "the list headline and the saving note are what they were").toContain("data-pro-annual-saving");
+  });
+
+  it("ON at 50 percent, yearly (the card's default): the struck year, the first-year price, the chip, and the sentence the owner asked for", async () => {
+    proOn(50);
+    const { markup } = await render();
+    const card = elementOf(markup, PRO_CARD);
+    expect(textOfFirst(card, 'data-testid="price-was"')).toBe("$128.99");
+    expect(textOfFirst(card, 'data-testid="price-now"')).toBe("$64.49");
+    expect(textOfFirst(card, 'data-testid="discount-chip"')).toBe("50% off");
+    expect(textOfFirst(card, "data-pro-sale-line")).toBe("$64.49 for your first year, then $128.99/yr");
+    expect(textOfFirst(card, "data-pro-sale-audience")).toBe("for new subscribers");
+    expect(textOfFirst(card, "data-pro-sale-trial")).toBe("The discount applies to your first payment, after your trial.");
+  });
+
+  it("ON, monthly arm (what the toggle shows when it is switched off): $7.49 for your first month, then $14.99/mo", async () => {
+    proOn(50);
+    await render();
+    const sale = lastCard().sale!;
+    expect(sale.monthlyLine).toBe("$7.49 for your first month, then $14.99/mo");
+    const monthly = renderToStaticMarkup(<>{sale.monthlyPrice}</>);
+    expect(textOfFirst(monthly, 'data-testid="price-was"')).toBe("$14.99");
+    expect(textOfFirst(monthly, 'data-testid="price-now"')).toBe("$7.49");
+    expect(textOfFirst(monthly, 'data-testid="discount-chip"')).toBe("50% off");
+    expect(monthly, "the per-month qualifier stays beside the sale price").toContain(enMarketing["pricing.pro.per"]);
+  });
+
+  it("every currency x both intervals: the sentence and the was/now figures are the ones Stripe's rule gives (8 sentences, 16 figures)", async () => {
+    let checked = 0;
+    for (const currency of SUPPORTED_CURRENCIES) {
+      h.currency = currency;
+      proOn(50);
+      h.proCards.length = 0;
+      await render();
+      const sale = lastCard().sale!;
+      for (const [c, interval, sentence] of PRO_FIRST_PAYMENT_AT_50.filter(([c]) => c === currency)) {
+        expect(interval === "monthly" ? sale.monthlyLine : sale.annualLine, `${c} ${interval}`).toBe(sentence);
+        const node = renderToStaticMarkup(<>{interval === "monthly" ? sale.monthlyPrice : sale.annualPrice}</>);
+        const [was, now] = PRO_WAS_NOW_AT_50[c][interval];
+        expect(textOfFirst(node, 'data-testid="price-was"'), `${c} ${interval} was`).toBe(was);
+        expect(textOfFirst(node, 'data-testid="price-now"'), `${c} ${interval} now`).toBe(now);
+        checked++;
+      }
+    }
+    expect(checked, "currency x interval cells checked").toBe(SUPPORTED_CURRENCIES.length * 2);
+    expect(checked).toBe(8);
+  });
+
+  it("every language: the chip, the audience pill and the after-trial line are read from that language's dictionary (four distinct wordings)", async () => {
+    const seen = new Set<string>();
+    for (const lang of ["en", "es", "fr", "nl"]) {
+      proOn(50);
+      const { markup } = await render(LIVE, lang);
+      const card = elementOf(markup, PRO_CARD);
+      expect(textOfFirst(card, 'data-testid="discount-chip"'), `${lang} chip`).toBe(UI[lang]!["discount.chip"]!.replace("{percent}", "50"));
+      const pill = textOfFirst(card, "data-pro-sale-audience");
+      expect(pill, `${lang} pill`).toBe(UI[lang]!["discount.newSubscribers"]);
+      expect(textOfFirst(card, "data-pro-sale-trial"), `${lang} trial line`).toBe(UI[lang]!["discount.afterTrial"]);
+      expect(card, `${lang}: no raw key`).not.toMatch(/discount\.[a-zA-Z]+/);
+      seen.add(pill);
+    }
+    expect(seen.size, "four locales, four wordings").toBe(4);
+  });
+
+  it("ON changes the page ONLY inside the Pro card: the FAQ, the table and the meta still quote list prices", async () => {
+    const off = (await render()).markup;
+    proOn(50);
+    const on = (await render()).markup;
+    expect(on).not.toBe(off);
+    const strip = (m: string) => m.replace(elementOf(m, PRO_CARD), "<PRO-CARD/>");
+    expect(strip(on)).toBe(strip(off));
+  });
+
+  it("the sequence: on, then off again, is exactly the OFF markup; and a second ON after it is the first ON again", async () => {
+    const before = (await render()).markup;
+    proOn(50);
+    const first = (await render()).markup;
+    h.discounts = { stream_credit_packs: null, pro: null, event_pass: null };
+    expect((await render()).markup).toBe(before);
+    proOn(50);
+    expect((await render()).markup).toBe(first);
+  });
+
+  it("a read that fails leaves the Pro card at its list price and the page standing", async () => {
+    proOn(50);
+    h.discountsFail = true;
+    const { markup } = await render();
+    expect(elementOf(markup, PRO_CARD)).not.toContain('data-testid="discount-chip"');
+    expect(lastCard().sale ?? null).toBeNull();
+  });
+
+  it("the percent comes from the stored setting: 5 and 90 draw their own figures (usd monthly 1499: 5 percent pays 1424, 90 percent pays 150)", async () => {
+    proOn(5);
+    await render();
+    expect(lastCard().sale!.monthlyLine).toBe("$14.24 for your first month, then $14.99/mo");
+    proOn(90);
+    await render();
+    expect(lastCard().sale!.monthlyLine).toBe("$1.50 for your first month, then $14.99/mo");
   });
 });

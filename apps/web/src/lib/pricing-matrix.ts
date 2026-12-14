@@ -4,15 +4,24 @@
 // them through here, grouped by ENTITLEMENT_DOMAINS so /pricing and
 // /admin/entitlements tell the same story.
 import { ENTITLEMENT_DOMAINS } from "@/lib/entitlement-domains";
+import { featurePlan } from "@/lib/feature-copy";
 import { FEE_BPS_KEY, formatFeePercent, isFeeBps } from "@/lib/fee-rate";
 import {
   ALL_PLAN_KEYS,
+  formatMinor,
+  isLegacyPlanKey,
   isRetiredPassKey,
   PASS_KEYS,
   RETIRED_PASS_KEYS,
   type AnyPlanKey,
+  type Currency,
+  type LegacyPlanKey,
   type RetiredPassKey,
 } from "@/lib/currency";
+import type { Dict, Locale } from "@/lib/i18n-constants";
+import { plural, t } from "@/lib/i18n-runtime";
+import { creditWorthMinor } from "@/lib/stream-credit-worth";
+import { streamCost } from "@/server/relay/domain/stream-cost";
 
 export interface MatrixCell {
   bool_value: boolean | null;
@@ -36,22 +45,20 @@ export type MatrixData = Record<string, Record<string, MatrixCell>>;
  * that class of gap a type error instead.
  *
  * Entitlements v18: derived from `lib/currency.ts`'s `ALL_PLAN_KEYS` — every
- * plan in the database — filtered down to the PURCHASABLE columns.
- * `enterprise` is never a `/pricing` column (design §4: it's the Contact-us
- * strip below the table, not a priced offer); `lib/entitlement-admin.ts`'s
- * `ADMIN_PLAN_KEYS` derives from the same list unfiltered, so a plan added to
+ * plan in the database — filtered down to the PURCHASABLE columns. A legacy
+ * row (`LEGACY_PLAN_KEYS`, no plan any more) is never a column; `lib/entitlement-admin.ts`'s
+ * `ADMIN_PLAN_KEYS` derives from the same list, so a plan added to
  * one can't be forgotten on the other.
  *
  * Nor is the retired larger pass rung (`RETIRED_PASS_KEYS` in lib/currency.ts).
- * Same reason as `enterprise`, one step further: this table exists to help a
- * reader CHOOSE between the offers, and a column for an offer with no checkout
- * behind it is a choice that cannot be taken.
+ * This table exists to help a reader CHOOSE between the offers, and a column
+ * for an offer with no checkout behind it is a choice that cannot be taken.
  *
- * `/admin/entitlements` keeps every plan, the retired rung included: staff need
- * to see what the resolver enforces, not what the shop sells.
+ * `/admin/entitlements` keeps the retired rung: staff need to see what the
+ * resolver enforces, not what the shop sells.
  */
 export const PRICING_PLAN_KEYS = ALL_PLAN_KEYS.filter(
-  (k): k is Exclude<AnyPlanKey, "enterprise" | RetiredPassKey> => k !== "enterprise" && !isRetiredPassKey(k),
+  (k): k is Exclude<AnyPlanKey, LegacyPlanKey | RetiredPassKey> => !isLegacyPlanKey(k) && !isRetiredPassKey(k),
 );
 
 export type PricingPlanKey = (typeof PRICING_PLAN_KEYS)[number];
@@ -82,6 +89,24 @@ export interface PricingRow {
   noteKey?: string;
   /** One rendered value per column, keyed by plan. */
   cells: Record<PricingPlanKey, string>;
+  /** A second, smaller line under a column's value ("worth $7.50", "up to 8 courts at once"), for the plans that have one. Finished words:
+   *  the builder says them in the viewer's language and currency. Absent for a row that has none; a plan not listed has none. */
+  details?: Partial<Record<PricingPlanKey, string>>;
+  /** The cells are sentences, not figures: the table lets them wrap and the phone accordion stacks the value under its label instead of
+   *  setting the two side by side (a 65-character value beside a label is a column 80px wide). */
+  wide?: true;
+}
+
+/**
+ * What a row needs to say its words: the viewer's language, that language's marketing dictionary and the currency the page prices in.
+ * The cells of the plain rows are locale-free literals (a number, ∞, a tick), but a row that says "1 Seazn credit per match" or
+ * "worth $7.50" owes the reader a sentence, and a sentence needs all three. Required: a builder asked without them would have to
+ * guess a language, and a guess prints the wrong one.
+ */
+export interface PricingCellContext {
+  locale: Locale;
+  dict: Dict;
+  currency: Currency;
 }
 
 /** Build a row's cells by asking `value` for each column in turn. */
@@ -259,13 +284,62 @@ function oneOffCell(amount: number | null | undefined): string {
  * Free match streams. A subscription column is a MONTHLY grant; a pass column is the ONE-OFF amount granted when the
  * pass is bought (usecases/stream-credits.ts `streamMonthlyRate`: a pass key never grants monthly). So a pass reads
  * its OWN row and never falls through to community — a pass with no row adds nothing, which is what "—" says.
+ *
+ * Each count that is a number carries what those credits are WORTH, as the second line of its cell ("worth $7.50": the count at the
+ * cheapest per-credit price among the packs on sale, `lib/stream-credit-worth.ts`). A dash, an ∞ and a 0 price nothing; a currency the
+ * packs have no price for prices nothing either, so the line is then absent rather than "worth $0".
  */
-function streamCreditsRow(data: MatrixData): PricingRow {
+function streamCreditsRow(data: MatrixData, ctx: PricingCellContext): PricingRow {
   const cell = data["streaming.credits.monthly"];
+  const details: Partial<Record<PricingPlanKey, string>> = {};
+  for (const plan of PRICING_PLAN_KEYS) {
+    const count = cell?.[plan]?.int_value;
+    if (count == null) continue;
+    const worth = creditWorthMinor(count, ctx.currency);
+    if (worth !== null) details[plan] = t(ctx.dict, "pricing.streams.worth", { price: formatMinor(worth, ctx.currency) });
+  }
   return {
     labelKey: "pricing.matrix.streaming.credits.monthly",
     noteKey: "pricing.matrix.streaming.credits.monthly.note",
     cells: cellsFor((plan) => (PASS_PLANS.has(plan) ? oneOffCell(cell?.[plan]?.int_value) : intCell(cell?.[plan]))),
+    ...(Object.keys(details).length > 0 ? { details } : {}),
+  };
+}
+
+/**
+ * Streaming to your own channel (plan limits D7, reworded by Task 7b at the owner's word, 2026-12-14). It used to be a tick under the
+ * Event Pass ("Free on an Event Pass") whose label said nothing about WHAT was free until a reader opened the bubble. Now each plan's
+ * column says what a stream to the organiser's own channel costs there:
+ *   - a plan that holds `streaming.own_channel_free` (the Event Pass): "Unlimited streams to your own channel (YouTube)",
+ *     with "up to {n} courts at once" under it, `n` read from that plan's `streaming.courts_at_once.max`;
+ *   - every other plan: "{n} Seazn credit per match".
+ * The branch and the `n` are the ENGINE's: `streamCost` (relay/domain/stream-cost.ts) is the one place the cost of a stream is decided and
+ * the one the go-live charges, so the page cannot say "1" while the start charges 2, and a pass that is made to cost a credit stops saying
+ * "Unlimited". "Unlimited" is the claim that there is no count of streams to run out of (admission has no such count; the ceilings are
+ * the courts streaming at once and the phone), which `pricing-matrix-stream-rows.test.ts` drives through `admit` before it checks the copy.
+ *
+ * A cell it cannot read (no row, a NULL flag) is a dash and carries no line: neither "Unlimited" nor a price is said about a plan the table
+ * does not describe. A pass with no row of its own takes Community's, like every pass cell (`cellAt`).
+ */
+function ownChannelRow(data: MatrixData, ctx: PricingCellContext): PricingRow {
+  const details: Partial<Record<PricingPlanKey, string>> = {};
+  const cells = cellsFor((plan) => {
+    const flag = cellAt(data, "streaming.own_channel_free", plan)?.bool_value;
+    if (flag === undefined || flag === null) return DASH;
+    const { credits } = streamCost("own_channel", { ownChannelFree: flag });
+    if (credits > 0) return plural(ctx.dict, "pricing.matrix.streaming.own_channel_free.perMatch", credits, ctx.locale);
+    const courts = cellAt(data, "streaming.courts_at_once.max", plan)?.int_value;
+    if (courts != null && courts > 0) {
+      details[plan] = plural(ctx.dict, "pricing.matrix.streaming.courts_at_once.upTo", courts, ctx.locale);
+    }
+    return t(ctx.dict, "pricing.matrix.streaming.own_channel_free.unlimited");
+  });
+  return {
+    labelKey: "pricing.matrix.streaming.own_channel_free",
+    noteKey: "pricing.matrix.streaming.own_channel_free.note",
+    cells,
+    wide: true,
+    ...(Object.keys(details).length > 0 ? { details } : {}),
   };
 }
 
@@ -283,20 +357,39 @@ function aiCreditsRow(data: MatrixData): PricingRow {
   };
 }
 
+/** The merged row of the Standings and rules section: one line, two entitlements. Not a feature key (the domain list names the two real keys,
+ *  which /admin shows one by one): the name /pricing's split (`PRICING_SECTION_PARTS`) gives to the pair. */
+export const OWN_RULES_ROW = "standings.own_rules";
+/** The two entitlements "Your own points and tiebreakers" reads. */
+export const OWN_RULES_FEATURES = ["standings.custom_points", "tiebreakers.custom"] as const;
+
 /**
- * Whether a feature is reachable by NO purchasable plan and IS granted on
- * enterprise — the self-serve-unreachable class (design §4: today just
- * `api.write`). DERIVED from the matrix, never a hardcoded key list: a key
- * that becomes enterprise-only later gets the routing note automatically,
- * and one that stops being enterprise-only loses it the same way.
- *
- * Only meaningful for a boolean row — `cellFormatter`'s caller below gates
- * this on `fmt === boolCell`, so an int row (a cap, not a yes/no) can never
- * pick it up even if `enterprise` happened to carry a truthy int value.
+ * "Your own points and tiebreakers" (owner, 2026-12-14): a division can set its own points for a win, a draw and a loss AND its own tiebreakers, and the
+ * two are one idea to a reader comparing plans, so one row says both. It ticks only where BOTH hold: a plan with one of the two would otherwise read as
+ * having both. Each plan's flags are read like every other row's, a pass column falling through to community.
  */
-function isEnterpriseOnlyFeature(data: MatrixData, feature: string): boolean {
-  if (data[feature]?.enterprise?.bool_value !== true) return false;
-  return PRICING_PLAN_KEYS.every((plan) => cellAt(data, feature, plan)?.bool_value !== true);
+function ownRulesRow(data: MatrixData): PricingRow {
+  return {
+    labelKey: `pricing.matrix.${OWN_RULES_ROW}`,
+    cells: cellsFor((plan) =>
+      OWN_RULES_FEATURES.every((feature) => cellAt(data, feature, plan)?.bool_value === true) ? CHECK : DASH,
+    ),
+  };
+}
+
+/** The dictionary key a staff-granted row's cell prints as: "Contact us". The page translates a `pricing.matrix.`-prefixed cell. */
+export const CONTACT_US_CELL = "pricing.matrix.contactUs";
+
+/**
+ * A staff-granted row: a feature no self-serve plan sells, that our team switches on for one organisation (design §5; `featurePlan` in
+ * lib/feature-copy.ts is the one list, and the upgrade gate and the plan badge read it too). Today that is `api.write`; the badge removal
+ * is on the list but has no row in this table. Its row prints "Contact us" under every column rather than a bare dash, which would read as
+ * a flat "no" with nowhere to go, or a tick, which would promise a plan sells it.
+ *
+ * Only a boolean row can be one (`buildRow` gates it on `fmt === boolCell`): an int row is a cap, never a yes/no a team switches on.
+ */
+function isStaffGrantedFeature(feature: string): boolean {
+  return featurePlan(feature) === "staff";
 }
 
 /**
@@ -306,32 +399,36 @@ function isEnterpriseOnlyFeature(data: MatrixData, feature: string): boolean {
  *    otherwise read as "the screens do not update".
  *  - `sponsors.monetize`: the one money claim this row owes: what a sponsorship paid by card costs (SPONSOR_PLATFORM_FEE_PERCENT, a fixed
  *    rate that is NOT the entry-fee rate in the row above it).
- *  - `streaming.own_channel_free`: which stream is free ("Free on an Event Pass" alone does not say).
  *  - `streaming.courts_at_once.max`: what counts as a court at once (a stream sent from OBS does not).
- * The credit rows, the fees row and the orgs row carry theirs from their own builders above.
+ * The credit rows, the own-channel row, the fees row and the orgs row carry theirs from their own builders above.
  */
 const ROW_NOTE: ReadonlyMap<string, string> = new Map([
   ["realtime", "pricing.matrix.realtime.note"],
   ["sponsors.monetize", "pricing.matrix.sponsors.monetize.note"],
-  ["streaming.own_channel_free", "pricing.matrix.streaming.own_channel_free.note"],
   ["streaming.courts_at_once.max", "pricing.matrix.streaming.courts_at_once.max.note"],
 ]);
 
-function buildRow(data: MatrixData, feature: string, locale?: string): PricingRow {
+function buildRow(data: MatrixData, feature: string, ctx: PricingCellContext): PricingRow {
   if (isPassedEventFeature(feature)) return competitionsRow(data, feature);
   if (feature === "orgs.max_owned") return orgsRow(data);
   // registration.paid is never rendered bare — it's folded with
   // registration.fee_bps into the honest "fees" row instead.
-  if (feature === "registration.paid") return feesRow(data, locale);
-  if (feature === "streaming.credits.monthly") return streamCreditsRow(data);
+  if (feature === "registration.paid") return feesRow(data, ctx.locale);
+  if (feature === "streaming.credits.monthly") return streamCreditsRow(data, ctx);
+  if (feature === "streaming.own_channel_free") return ownChannelRow(data, ctx);
   if (feature === "ai.credits.monthly") return aiCreditsRow(data);
+  if (feature === OWN_RULES_ROW) return ownRulesRow(data);
   const fmt = cellFormatter(feature);
-  // The routing note (W3 fix round 2, item 3): of 56 rows, exactly one today
-  // has every purchasable cell dashed with nowhere for the reader to go —
-  // reusing the same noteKey mechanism `orgsRow` and `feesRow` already use,
-  // never a second rendering path.
-  const noteKey =
-    ROW_NOTE.get(feature) ?? (fmt === boolCell && isEnterpriseOnlyFeature(data, feature) ? "pricing.matrix.enterpriseOnly.note" : undefined);
+  // A staff-granted row (design §5) says "Contact us" and routes with a note, through the same noteKey mechanism `orgsRow` and `feesRow`
+  // already use, never a second rendering path.
+  if (fmt === boolCell && isStaffGrantedFeature(feature)) {
+    return {
+      labelKey: `pricing.matrix.${feature}`,
+      noteKey: "pricing.matrix.staffGranted.note",
+      cells: cellsFor(() => CONTACT_US_CELL),
+    };
+  }
+  const noteKey = ROW_NOTE.get(feature);
   return {
     labelKey: `pricing.matrix.${feature}`,
     ...(noteKey ? { noteKey } : {}),
@@ -346,12 +443,16 @@ function buildRow(data: MatrixData, feature: string, locale?: string): PricingRo
  * comparison to read. A tick here is a claim about the product, held by `screens-every-plan.test.ts`, which opens both as a Community
  * organisation; it is not a cell of the table, so an unloaded table does not change it.
  */
-const EVERY_PLAN_ROWS: Readonly<Record<string, readonly string[]>> = {
-  screens: ["pricing.matrix.screens.slideshow", "pricing.matrix.screens.court"],
+const EVERY_PLAN_ROWS: Readonly<Record<string, readonly { labelKey: string; noteKey?: string }[]>> = {
+  screens: [{ labelKey: "pricing.matrix.screens.slideshow" }, { labelKey: "pricing.matrix.screens.court" }],
+  // "League, groups, knockout and Swiss" (owner, 2026-12-14): the formats no plan gates. Which formats those are is a claim about the two
+  // format gates (`stageNeedsDoubleElimGate`, `stageNeedsAdvancedFormatsGate`), held by `pricing-matrix-format-rows.test.ts`, which derives the free
+  // templates from them and checks the note below names every one by the picker's own name and no gated one.
+  formats: [{ labelKey: "pricing.matrix.formats.core", noteKey: "pricing.matrix.formats.core.note" }],
 };
 
-function everyPlanRow(labelKey: string): PricingRow {
-  return { labelKey, cells: cellsFor(() => CHECK) };
+function everyPlanRow({ labelKey, noteKey }: { labelKey: string; noteKey?: string }): PricingRow {
+  return { labelKey, ...(noteKey ? { noteKey } : {}), cells: cellsFor(() => CHECK) };
 }
 
 /**
@@ -364,26 +465,42 @@ const ALSO_SAID_BY: Readonly<Record<string, readonly { labelKey: string; noteKey
   realtime: [{ labelKey: "pricing.matrix.realtime.scores", noteKey: "pricing.matrix.realtime.scores.note" }],
 };
 
-function rowsOf(data: MatrixData, feature: string, locale?: string): PricingRow[] {
-  const row = buildRow(data, feature, locale);
+function rowsOf(data: MatrixData, feature: string, ctx: PricingCellContext): PricingRow[] {
+  const row = buildRow(data, feature, ctx);
   return [row, ...(ALSO_SAID_BY[feature] ?? []).map((also) => ({ ...row, ...also, cells: { ...row.cells } }))];
 }
 
-/** One section per ENTITLEMENT_DOMAINS entry, in domain order. Keys not
- *  listed there (vestigial D9 keys + domains.custom) are never rendered. */
-export function buildPricingSections(data: MatrixData, locale?: string): PricingSection[] {
-  return ENTITLEMENT_DOMAINS.map((domain) => ({
-    labelKey: `pricing.matrix.section.${domain.slug}`,
-    rows: [
-      ...(EVERY_PLAN_ROWS[domain.slug] ?? []).map(everyPlanRow),
-      ...domain.features.flatMap((feature) => rowsOf(data, feature, locale)),
-    ],
-  }));
+/**
+ * A domain /admin shows as ONE section that /pricing prints as several (owner, 2026-12-14): the old Formats section held six rows nobody could
+ * tell apart, and reads better as the competition formats on one side and the standings and rules on the other. The split is done HERE, in the
+ * pricing layer, and `ENTITLEMENT_DOMAINS` is left alone: /admin groups by it and still lists all six keys under Formats, one switch each.
+ * A part names the features it prints, in order, or the merged row (`OWN_RULES_ROW`, which reads two keys); a domain not listed here is one section
+ * under its own slug. `pricing-matrix-format-rows.test.ts` holds that the parts together read every key of the domain exactly once.
+ */
+export const PRICING_SECTION_PARTS: Readonly<Record<string, readonly { slug: string; features: readonly string[] }[]>> = {
+  formats: [
+    { slug: "formats", features: ["formats.double_elim", "formats.advanced"] },
+    { slug: "standings", features: [OWN_RULES_ROW, "standings.carry_over", "discipline.enforced"] },
+  ],
+};
+
+/** The sections /pricing prints, in domain order (a split domain's parts in the order of `PRICING_SECTION_PARTS`). Keys not listed in
+ *  ENTITLEMENT_DOMAINS (vestigial D9 keys + domains.custom) are never rendered. */
+export function buildPricingSections(data: MatrixData, ctx: PricingCellContext): PricingSection[] {
+  return ENTITLEMENT_DOMAINS.flatMap((domain) =>
+    (PRICING_SECTION_PARTS[domain.slug] ?? [{ slug: domain.slug, features: domain.features }]).map((part) => ({
+      labelKey: `pricing.matrix.section.${part.slug}`,
+      rows: [
+        ...(EVERY_PLAN_ROWS[part.slug] ?? []).map(everyPlanRow),
+        ...part.features.flatMap((feature) => rowsOf(data, feature, ctx)),
+      ],
+    })),
+  );
 }
 
 /**
  * The sections a table with only `columns` should print. A row whose ONLY ticks sit in a column that is not shown would print dashes
- * under every column that is: "Free on an Event Pass" with the pass off sale reads as "not free". So that row leaves with its column,
+ * under every column that is: a row ticked under the Event Pass alone, with the pass off sale, reads as "not included". So that row leaves with its column,
  * and a section left with no rows leaves with them. A row with no tick anywhere (a figure, a note) is never hidden by this: it has
  * something to say to whoever is left. A tick is a cell that starts with the check mark, so "✓ 5%" counts as one.
  */

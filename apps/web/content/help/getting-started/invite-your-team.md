@@ -49,7 +49,6 @@ Your plan counts the members of an organisation, and the owner takes a seat.
 |---|---|
 | Community | {{plan:members.max:community}} |
 | Pro | {{plan:members.max:pro}} |
-| Enterprise | Unlimited |
 
 When the seats are full you can still create invites. The person who opens one and presses **Join organization** is refused with "You've reached your plan's team-member seats." Free a seat first, or see [plans at a glance](/help/billing/plans).
 

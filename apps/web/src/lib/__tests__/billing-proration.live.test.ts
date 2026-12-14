@@ -74,8 +74,7 @@ describe.skipIf(!LIVE)(
 
       // Every target the console offers: the interval switch, plus any
       // same-interval plan upgrade. Both go through the same builders, so both
-      // were broken. Since v18 `pro` is the only self-serve subscription —
-      // `enterprise` is is_public=false with no Stripe price ids — so
+      // were broken. Since v18 `pro` is the only self-serve subscription, so
       // `alsoOffered` is empty today and the interval switch is the whole set.
       // A new paid plan joins this loop automatically rather than going
       // uncovered, which is the failure the hardcoded `pro_plus` produced.

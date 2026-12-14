@@ -7,6 +7,7 @@ import { MarketingShell } from "@/components/marketing/marketing-shell";
 import { TrackOnMount } from "@/components/analytics-track-mount";
 import { EVENTS } from "@/lib/analytics-events";
 import {
+  CONTACT_US_CELL,
   buildPricingSections,
   sectionsForColumns,
   PRICING_PLAN_KEYS,
@@ -17,6 +18,10 @@ import {
 } from "@/lib/pricing-matrix";
 import { FEE_BPS_KEY, feeNumber, isFeeBps } from "@/lib/fee-rate";
 import { lowestPricedRung } from "@/lib/pass-ladder";
+import { creditWorthMinor } from "@/lib/stream-credit-worth";
+import { streamPacksOnSale } from "@/lib/stream-packs-on-sale";
+import { shownStreamPack } from "@/lib/stream-pack-shown";
+import { streamCost } from "@/server/relay/domain/stream-cost";
 import { PRICING_RAIL_SPORTS, pricingRailKey, PRICING_RAIL_FOOTER_KEY } from "@/lib/pricing-rail";
 import {
   FREE_CARD_BULLETS,
@@ -31,7 +36,6 @@ import { passOutgrowsProIn } from "@/lib/pass-comparison";
 import { loadPricingMatrix } from "@/lib/pricing-matrix-server";
 import {
   formatMinor,
-  lowestOnSaleCreditPackAmount,
   PASS_KEYS,
   passPrice,
   proPrice,
@@ -43,6 +47,9 @@ import { pickActiveOrg } from "@/lib/active-org";
 import { isPaidPlan, orgPlanKey } from "@/lib/entitlements";
 import { passCtaVariant } from "@/lib/pass-cta";
 import { onSale } from "@/lib/on-sale";
+import { activeDiscounts } from "@/lib/discount-read";
+import { DiscountedPrice } from "@/components/discount-price";
+import { proFirstPaymentLine } from "@/lib/discount-pro-copy";
 import { CurrencySwitcher } from "@/components/currency-switcher";
 import { Hint } from "@/components/ui/hint";
 import { ProPriceCard } from "@/components/pro-price-card";
@@ -77,6 +84,12 @@ export const dynamic = "force-dynamic";
  *  the "keeps its last column clear of the scroll fade" describe in `__tests__/pricing-page.test.tsx`. */
 const LAST_COLUMN_CLEAR_OF_FADE = "pr-8";
 
+/** A row whose cells are SENTENCES (`PricingRow.wide`, lib/pricing-matrix.ts): the table's cell may wrap, with a floor so it never narrows to one
+ *  word a line, and the phone accordion stacks the value under its label (a 65-character value beside a label leaves the label 80px). */
+const WIDE_CELL = "min-w-[10rem] whitespace-normal";
+const WIDE_ROW = "flex flex-col items-start gap-0.5 py-1.5";
+const PLAIN_ROW = "flex items-center justify-between gap-3 py-1.5";
+
 const CELL_TONE: Record<PricingPlanKey, string> = {
   community: "text-slate-500",
   event_pass: "text-[#3f6212]",
@@ -85,7 +98,7 @@ const CELL_TONE: Record<PricingPlanKey, string> = {
 
 // "proPlus" removed (entitlements v18 — the plan is retired, and its
 // {plus}/{plusAnnual}-interpolated answer went with it). The page already
-// carries a Contact-us strip under the table (`pricing.enterprise.*`) for
+// carries a Contact-us strip under the table (`pricing.contact.*`) for
 // the above-Pro conversation; a proper FAQ entry for it is W3's redesign,
 // not restored here as a stopgap.
 // W3 fix round 2 (item 6): `platformFee` is a DEDICATED entry — the existing
@@ -112,6 +125,11 @@ const FAQ_KEYS = [
 /** The FAQ answers that quote a card rate through `{communityFee}` / `{passFee}` / `{proFee}`. Each is shown only when all three
  *  rates read (`platformFeeReadable`): a missing one hides the entry rather than printing a placeholder or a guessed number. */
 const FEE_FAQ_KEYS: ReadonlySet<string> = new Set(["fees", "platformFee", "eventPass", "groups"]);
+
+/** What no plan withholds, in the owner's order: the three ticked items of the "Included on every plan" band above the comparison table
+ *  (owner's pick 2026-12-14, layout A). Scoring.device_links, streaming.relay and streaming.overlay are true on every plan row; Match Day
+ *  has no gate at all (`dictionary-copy-truth` pins the wording). "Included", never "free": a stream still uses a Seazn credit. */
+const INCLUDED_BAND_ITEM_KEYS = ["pricing.includedBand.matchDay", "pricing.includedBand.remoteScoring", "pricing.includedBand.streaming"] as const;
 
 // `pricing.meta.description` quotes USD amounts deliberately, unlike the page
 // body, which honours the currency switcher. Metadata is what a crawler reads,
@@ -159,9 +177,15 @@ export default async function PricingPage({
 }) {
   const { lang } = await params;
   if (!hasLocale(lang)) notFound();
-  const d = await getDictionary(lang, "marketing");
+  // `ui` carries the two `discount.*` words (the chip and the screen-reader "Was"); it is read for the server render only and never
+  // reaches the browser.
+  const [d, ui] = await Promise.all([getDictionary(lang, "marketing"), getDictionary(lang, "ui")]);
 
   const currency: Currency = await preferredCurrency(null);
+  // The discount switch (spec 2026-12-13), read ONCE for the page. A read that fails is "no sale": a marketing page renders
+  // from the list prices rather than not at all, and the buyer is then charged by the same read at checkout.
+  const discounts = await activeDiscounts().catch(() => null);
+  const passDiscount = discounts?.event_pass?.percent ?? null;
   // The comparison table AND the per-card credit lines render from
   // plan_entitlements so marketing can never drift from what the resolver
   // enforces (spec 2026-07-18 pro-plus-tier §5; v17 SPEC-6 A1 for credits). DB
@@ -179,32 +203,68 @@ export default async function PricingPage({
   };
   const communityCredits = streamCredits("community");
   const proCredits = streamCredits("pro");
-  const communityCreditsLine =
-    communityCredits != null ? plural(d, "pricing.streams.perMonth", communityCredits, lang) : null;
+  // Owner-approved 2026-12-14: each included credit line says what those credits are worth (e.g. "N Seazn credits / month, worth <price>"):
+  // the count at the cheapest per-credit price of a pack on sale, at LIST price (`lib/stream-credit-worth.ts`, the same function the
+  // comparison table's rows read). A currency the packs carry no price for, or no pack on sale, has no worth, and the line is then the
+  // plain count, never "worth $0".
+  const monthlyCreditsLine = (count: number | null): string | null => {
+    if (count === null) return null;
+    const worth = creditWorthMinor(count, currency);
+    return worth === null
+      ? plural(d, "pricing.streams.perMonth", count, lang)
+      : plural(d, "pricing.streams.perMonthWorth", count, lang, { price: formatMinor(worth, currency) });
+  };
+  const communityCreditsLine = monthlyCreditsLine(communityCredits);
   // W2 T5 (design R9): the top-up is sized by rung. It names the grant of the
   // rung actually being offered — the cheapest one on sale, the same rung the
   // headline price quotes, so the two figures on this card are about the same
   // product.
   const offeredRung = lowestPricedRung(
-    PASS_KEYS.map((key) => ({ key, amountMinor: passPrice(currency, key) })),
+    PASS_KEYS.map((key) => ({ key, amountMinor: passPrice(currency, key) })), // price-site: list only picks the cheapest rung, no amount is printed from this call
   );
   const passCredits = streamCredits(offeredRung.key);
-  const passCreditsLine = passCredits != null ? plural(d, "pricing.streams.passGrant", passCredits, lang) : null;
-  const proCreditsLine =
-    proCredits != null ? plural(d, "pricing.streams.perMonth", proCredits, lang) : null;
+  const passWorth = passCredits === null ? null : creditWorthMinor(passCredits, currency);
+  const passCreditsLine =
+    passCredits === null
+      ? null
+      : passWorth === null
+        ? plural(d, "pricing.streams.passGrant", passCredits, lang)
+        : plural(d, "pricing.streams.passGrantWorth", passCredits, lang, { price: formatMinor(passWorth, currency) });
+  const proCreditsLine = monthlyCreditsLine(proCredits);
+  // The ticket's own-channel line (owner, 2026-12-14; its lime accent too, 2026-12-14: the unlimited line is the ticket's highlight, the credits
+  // line under it is muted like the divisions line): the SAME words as the comparison table's Event Pass cell (one dictionary key, so the
+  // two cannot drift), shown only when the offered rung's `streaming.own_channel_free` cell is READ as true and the engine's own cost table
+  // agrees that such a stream is free (`streamCost`, the decision the table's cell and the go-live charge both take). A cell that is missing or
+  // NULL, or false, prints nothing, never an assumed "Unlimited". The whole ticket is already absent while the pass is off sale.
+  const passOwnChannelFree = matrix["streaming.own_channel_free"]?.[offeredRung.key]?.bool_value;
+  const passOwnChannelLine =
+    typeof passOwnChannelFree === "boolean" && streamCost("own_channel", { ownChannelFree: passOwnChannelFree }).credits === 0
+      ? t(d, "pricing.matrix.streaming.own_channel_free.unlimited")
+      : null;
 
-  const passLabel = formatMinor(passPrice(currency, "event_pass"), currency);
+  const passMinor = passPrice(currency, "event_pass"); // price-site: list feeds passLabel, the FAQ sentence that quotes the list price on purpose
+  // The LIST price, which is what the FAQ quotes (like the help tokens, a sentence about the pass names its price, not today's
+  // sale). The ticket's own price line draws the sale through `<DiscountedPrice>` below.
+  const passLabel = formatMinor(passMinor, currency);
 
   // A3: the Event Pass is one switch (config/on-sale.json). Off sale, the ticket above the plans is not rendered at all (no empty
   // frame, no orphaned margin), and its column leaves the comparison: a column for an offer with no checkout behind it is a
   // choice that cannot be taken.
   const passOnSale = onSale("event_pass");
   const planColumns = PRICING_PLAN_KEYS.filter((plan) => plan !== "event_pass" || passOnSale);
-  // A row only the pass ticks ("Free on an Event Pass") would print dashes under every column left, which reads as "not free": it leaves with
-  // its column (lib/pricing-matrix `sectionsForColumns`).
-  const sections = sectionsForColumns(buildPricingSections(matrix, lang), planColumns);
-  // The add-ons strip's credits line quotes the cheapest AI pack ON SALE, and is dropped when none is.
-  const lowestCreditPrice = lowestOnSaleCreditPackAmount(currency);
+  // A row only the pass ticks would print dashes under every column left, which reads as "not free": it leaves with its column
+  // (lib/pricing-matrix `sectionsForColumns`). The own-channel row is not one of those any more: it says something in every column (the pass's
+  // "Unlimited streams", the cost of a match on the others), so it stays, minus the pass's column and the sentence that promised it.
+  const sections = sectionsForColumns(buildPricingSections(matrix, { locale: lang, dict: d, currency }), planColumns);
+  // The add-ons strip's "Seazn credits from …" quotes the cheapest Seazn credit pack ON SALE at what a buyer pays (`shownStreamPack`: the
+  // list price, or the sale price while the credit-pack switch is on, the figure the tiles draw), and is dropped when no pack on sale carries
+  // a price in this currency. Never "from $0".
+  const streamPackPercent = discounts?.stream_credit_packs?.percent ?? null;
+  const streamPackPrices = streamPacksOnSale().flatMap((pack) => {
+    const shown = shownStreamPack(pack, currency, streamPackPercent);
+    return shown === undefined ? [] : [shown.payMinor];
+  });
+  const lowestStreamPackPrice = streamPackPrices.length === 0 ? null : Math.min(...streamPackPrices);
 
   // The fee-percent pill Free and Pro cards both print (R14 composition —
   // the mockup repeats this pill across every offer). Absence must suppress
@@ -250,7 +310,30 @@ export default async function PricingPage({
   // the session or the plan read is unavailable.
   const passBiggerThanPro = passOutgrowsProIn(matrix, offeredRung.key);
   const passCta = await passColumnCta().catch(() => "signup" as const);
-  const proMonthly = formatMinor(proPrice("monthly", currency), currency);
+  const proMonthly = formatMinor(proPrice("monthly", currency), currency); // price-site: sale the list figure ProPriceCard strikes beside the sale (sale={proSale} below)
+  // The Pro sale (discount switch, Task 4). This page is public, so there is no group to judge: every visitor is shown the sale, and the
+  // card says who it is for ("for new subscribers"). The signed-in surfaces (billing, the upgrade page, the paywalls) show it only to a group
+  // the checkout would give it to. A failed read is `null` above: the card stays at its list price.
+  const proPercent = discounts?.pro?.percent ?? null;
+  const proSale =
+    proPercent === null
+      ? null
+      : {
+          monthlyPrice: (
+            <DiscountedPrice
+              fullMinor={proPrice("monthly", currency)}
+              percent={proPercent}
+              currency={currency}
+              dict={ui}
+              suffix={<span className="text-lg font-normal text-slate-600">{t(d, "pricing.pro.per")}</span>}
+            />
+          ),
+          annualPrice: <DiscountedPrice fullMinor={proPrice("annual", currency)} percent={proPercent} currency={currency} dict={ui} />,
+          monthlyLine: proFirstPaymentLine({ dict: ui, interval: "monthly", currency, percent: proPercent }),
+          annualLine: proFirstPaymentLine({ dict: ui, interval: "annual", currency, percent: proPercent }),
+          qualifier: t(ui, "discount.newSubscribers"),
+          afterTrial: t(ui, "discount.afterTrial"),
+        };
 
   const proFeeBps = feeBps("pro");
   const passFeeBps = feeBps(offeredRung.key);
@@ -268,7 +351,7 @@ export default async function PricingPage({
   const faqVars = {
     pass: passLabel,
     pro: proMonthly,
-    proAnnual: formatMinor(proPrice("annual", currency), currency),
+    proAnnual: formatMinor(proPrice("annual", currency), currency), // price-site: list the FAQ quotes the list price on purpose, like the help tokens
     // Read by `pricing.faq.platformFee.a` and `pricing.faq.fees.a` (A2b took the typed rates out of the latter), and only
     // rendered when `platformFeeReadable` is true (see the FAQ_KEYS filter below) — the
     // `?? 0` here is unreachable in practice, never a rendered "0%".
@@ -297,6 +380,31 @@ export default async function PricingPage({
   // "passedEvent" prose cell is a real dict key (see lib/pricing-matrix).
   const cellText = (value: string): string =>
     value.startsWith("pricing.matrix.") ? t(d, value) : value;
+
+  // A staff-granted row's "Contact us" is a way in, not a dead word: it opens the contact page on "Something else", the topic the upgrade
+  // gate and the help page send the same request to (`billing/plans`). Every other cell is its own text.
+  const cellNode = (value: string) =>
+    value === CONTACT_US_CELL ? (
+      <a href={contactHref("other")} className="underline decoration-dotted underline-offset-4 hover:text-purple-900">
+        {cellText(value)}
+      </a>
+    ) : (
+      cellText(value)
+    );
+
+  // A cell's second line ("worth $7.50", "up to 8 courts at once"), in the table and the phone accordion alike. It inherits the column's
+  // colour and is smaller and lighter than the value above it, so the figure stays what the eye lands on. It sits the way its value sits:
+  // centred under the count in the table (the cell is `text-center`), right under the count in the accordion's side-by-side row, and left
+  // under a sentence in the accordion's stacked (wide) row.
+  const cellDetail = (r: PricingRow, plan: PricingPlanKey, where: "table" | "accordion") => {
+    const detail = r.details?.[plan];
+    const align = where === "table" ? "text-center" : r.wide ? "" : "text-right";
+    return detail ? (
+      <span className={`block text-xs font-normal ${align}`.trimEnd()} data-pricing-cell-detail>
+        {detail}
+      </span>
+    ) : null;
+  };
 
   // The pass card's CTA — one Link, reused both on the stub (always) and at
   // the ticket's foot on phone (the phone-only repeat action, md:hidden). No
@@ -364,7 +472,7 @@ export default async function PricingPage({
           </div>
 
           {/* ══ The counter (R14): a real ticket, then the two subscribe-or-
-              not offers, then the enterprise strip — all on one night band,
+              not offers, then the Contact-us strip — all on one night band,
               matching the marquee above. ══ */}
           <section className="bg-[linear-gradient(180deg,var(--mk-night),var(--mk-night-2))] px-4 pb-16 pt-12 sm:pt-14">
             <div className="mx-auto max-w-6xl">
@@ -430,18 +538,31 @@ export default async function PricingPage({
                           data-pass-price
                           className="mk-cond mt-0.5 whitespace-nowrap text-[2.25rem] font-bold leading-[0.95] text-cream"
                         >
-                          {passLabel}
-                          <span className="text-sm font-normal text-[#bdb4e2]">
-                            {t(d, "pricing.pass.per")}
-                          </span>
+                          <DiscountedPrice
+                            fullMinor={passMinor}
+                            percent={passDiscount}
+                            currency={currency}
+                            dict={ui}
+                            tone="dark"
+                            suffix={
+                              <span className="text-sm font-normal text-[#bdb4e2]">
+                                {t(d, "pricing.pass.per")}
+                              </span>
+                            }
+                          />
                         </p>
                         {stubCapsLine && (
                           <p className="mt-1.5 text-[0.78rem] leading-snug text-[#bdb4e2]">
                             {stubCapsLine}
                           </p>
                         )}
+                        {passOwnChannelLine && (
+                          <p className="mt-1 text-[0.78rem] leading-snug text-lime-300" data-pass-stub-own-channel>
+                            {passOwnChannelLine}
+                          </p>
+                        )}
                         {passCreditsLine && (
-                          <p className="mt-1 text-[0.78rem] leading-snug text-lime-300">
+                          <p className="mt-1 text-[0.78rem] leading-snug text-[#bdb4e2]" data-pass-stub-credits>
                             {passCreditsLine}
                           </p>
                         )}
@@ -560,10 +681,11 @@ export default async function PricingPage({
                 {/* Pro — annual toggle default-on */}
                 <ProPriceCard
                   monthly={proMonthly}
-                  annualPerMonth={formatMinor(Math.round(proPrice("annual", currency) / 12), currency)}
+                  annualPerMonth={formatMinor(Math.round(proPrice("annual", currency) / 12), currency)} // price-site: sale the list figure ProPriceCard strikes beside the sale (sale={proSale} below)
                   features={cardBullets(d, PRO_CARD_BULLETS, matrix, lang)}
                   creditsLine={proCreditsLine ?? undefined}
                   feeLine={feePill("pro") ?? undefined}
+                  sale={proSale}
                   // Every string the card paints, resolved HERE. The component
                   // carries no copy and no English fallback — see
                   // components/pro-price-card.tsx and the source scan in
@@ -577,7 +699,7 @@ export default async function PricingPage({
                     tier: t(d, "pricing.table.pro"),
                     perMonth: t(d, "pricing.pro.per"),
                     annualBilled: t(d, "pricing.pro.annualBilled", {
-                      total: formatMinor(proPrice("annual", currency), currency),
+                      total: formatMinor(proPrice("annual", currency), currency), // price-site: sale printed by ProPriceCard only when no sale is on (the sale lines replace it)
                     }),
                     annualSaving: t(d, "pricing.pro.annualSaving"),
                     monthlyNote: t(d, "pricing.pro.monthlyNote"),
@@ -590,22 +712,22 @@ export default async function PricingPage({
                 />
               </div>
 
-              {/* ══ Enterprise — a hairline band, not a priced column ══════ */}
+              {/* ══ Contact us — a hairline band, not a priced column ══════ */}
               <div className="mt-10 rounded-2xl border border-[#3b2a6e] bg-[#1d1145] px-6 py-7 sm:px-8">
                 <div className="flex flex-col gap-5 lg:flex-row lg:items-center lg:justify-between">
                   <div className="min-w-0">
                     <h2 className="mk-display text-2xl font-bold text-cream">
-                      {t(d, "pricing.enterprise.heading")}
+                      {t(d, "pricing.contact.heading")}
                     </h2>
                     <p className="mt-2 max-w-[60ch] text-sm leading-relaxed text-[#bdb4e2]">
-                      {t(d, "pricing.enterprise.text")}
+                      {t(d, "pricing.contact.text")}
                     </p>
                   </div>
                   <a
-                    href={contactHref("more-orgs")}
+                    href={contactHref("other")}
                     className="mk-display block shrink-0 rounded-lg border-2 border-lime-400 px-6 py-3.5 text-center text-[15px] font-semibold tracking-[0.1em] text-lime-400 transition hover:bg-lime-400 hover:text-night lg:w-auto lg:py-3"
                   >
-                    {t(d, "pricing.enterprise.link")}
+                    {t(d, "pricing.contact.link")}
                   </a>
                 </div>
               </div>
@@ -628,14 +750,18 @@ export default async function PricingPage({
                 <span className="text-xs font-semibold uppercase tracking-wider text-purple-600">
                   {t(d, "pricing.addons.label")}
                 </span>
-                {lowestCreditPrice !== null && (
+                {lowestStreamPackPrice !== null && (
                   <span className="flex items-center gap-1.5">
                     <span aria-hidden>⚡</span>
-                    {t(d, "pricing.addons.credits", {
-                      price: formatMinor(lowestCreditPrice, currency),
+                    {t(d, "pricing.addons.seaznCredits", {
+                      price: formatMinor(lowestStreamPackPrice, currency),
                     })}
                   </span>
                 )}
+                <span className="flex items-center gap-1.5">
+                  <span aria-hidden>＋</span>
+                  {t(d, "pricing.addons.onlineChess")}
+                </span>
                 <span className="flex items-center gap-1.5">
                   <span aria-hidden>＋</span>
                   {t(d, "pricing.addons.org")}
@@ -652,9 +778,33 @@ export default async function PricingPage({
             {sections.length > 0 && (
               <>
                 <h2 className="sr-only">{t(d, "pricing.table.compareLabel")}</h2>
-                <p className="mx-auto mt-10 max-w-2xl text-center text-sm text-slate-600" data-pricing-every-plan>
-                  {t(d, "pricing.everyPlan")}
-                </p>
+                {/* The "Included on every plan" band (owner's pick 2026-12-14, layout A; the eyebrow and the small line were re-worded the same
+                    day, because "free" was false for a stream): the night of the Event Pass ticket in a lime frame, so what every plan
+                    includes reads as one block instead of a grey footnote. The eyebrow names the list. lime-400 and white on night are
+                    far above 4.5:1, and the small line is the page's own #bdb4e2 (9.5:1 on night). Below `md` it stacks: eyebrow, then the
+                    items one to a line; from `md` the eyebrow and the items share a row and the small line sits under them. */}
+                <div
+                  className="mt-8 flex flex-col gap-x-8 gap-y-3 rounded-2xl border-2 border-lime-400 bg-night px-4 py-4 text-white sm:px-6 sm:py-5 md:flex-row md:flex-wrap md:items-center"
+                  data-pricing-every-plan
+                >
+                  <p id="pricing-included-band-eyebrow" className="text-xs font-bold uppercase tracking-wider text-lime-400 md:flex-none">
+                    {t(d, "pricing.includedBand.eyebrow")}
+                  </p>
+                  <ul
+                    aria-labelledby="pricing-included-band-eyebrow"
+                    className="flex min-w-0 flex-col gap-2 md:flex-1 md:basis-[25rem] md:flex-row md:flex-wrap md:gap-x-7 md:gap-y-2.5"
+                  >
+                    {INCLUDED_BAND_ITEM_KEYS.map((key) => (
+                      <li key={key} className="flex min-w-0 items-start gap-2 text-sm font-semibold md:text-[15px]">
+                        <span aria-hidden="true" className="font-extrabold text-lime-400">
+                          ✓
+                        </span>
+                        {t(d, key)}
+                      </li>
+                    ))}
+                  </ul>
+                  <p className="text-[13px] leading-snug text-[#bdb4e2] md:basis-full">{t(d, "pricing.includedBand.note")}</p>
+                </div>
 
                 <div
                   className="scroll-x scroll-x-fade mt-12 hidden rounded-2xl border border-purple-100 bg-white md:block"
@@ -694,9 +844,10 @@ export default async function PricingPage({
                               {planColumns.map((plan, i) => (
                                 <td
                                   key={plan}
-                                  className={`whitespace-nowrap text-center ${CELL_TONE[plan]} ${i === planColumns.length - 1 ? LAST_COLUMN_CLEAR_OF_FADE : ""}`}
+                                  className={`${r.wide ? WIDE_CELL : "whitespace-nowrap"} text-center ${CELL_TONE[plan]} ${i === planColumns.length - 1 ? LAST_COLUMN_CLEAR_OF_FADE : ""}`}
                                 >
-                                  {cellText(r.cells[plan])}
+                                  {cellNode(r.cells[plan])}
+                                  {cellDetail(r, plan, "table")}
                                 </td>
                               ))}
                             </tr>
@@ -734,12 +885,13 @@ export default async function PricingPage({
                               {section.rows.map((r) => (
                                 <div
                                   key={r.labelKey}
-                                  className="flex items-center justify-between gap-3 py-1.5"
+                                  className={r.wide ? WIDE_ROW : PLAIN_ROW}
                                   data-pricing-accordion-row={r.labelKey}
                                 >
                                   <dt className="min-w-0 text-slate-600">{rowLabel(r)}</dt>
-                                  <dd className={`shrink-0 font-medium ${CELL_TONE[plan]}`}>
-                                    {cellText(r.cells[plan])}
+                                  <dd className={`${r.wide ? "min-w-0" : "shrink-0"} font-medium ${CELL_TONE[plan]}`}>
+                                    {cellNode(r.cells[plan])}
+                                    {cellDetail(r, plan, "accordion")}
                                   </dd>
                                 </div>
                               ))}

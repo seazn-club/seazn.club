@@ -964,16 +964,6 @@ export const PRO_ATTRIBUTION = new RegExp(
 // pair of phantom faults until this alternative existed.
 
 /**
- * "…is an Enterprise feature", the Contact-us tier's own attribution.
- *
- * Its own pattern rather than a `(?:Pro|Enterprise)` alternation inside
- * `PRO_ATTRIBUTION`, because the two make DIFFERENT claims about the same row:
- * a Pro attribution says pro grants it, an Enterprise attribution says pro does
- * NOT. Folding them together would have had this guard demand that
- * `dashboard.branding` — badge removal, enterprise-only since V396 — be granted
- * on Pro, which is the very thing the sentence says it is not.
- */
-/**
  * "…and the Event Pass", the sentence naming the other plan that grants a key.
  *
  * Only used NEGATIVELY: a "Pro feature" claim is a fault when a pass rung also
@@ -982,17 +972,6 @@ export const PRO_ATTRIBUTION = new RegExp(
  * them", not "did we phrase it a particular way".
  */
 export const PASS_ATTRIBUTION = /\bevent\s+pass\b/i;
-
-// Same noun-class widening as `PRO_ATTRIBUTION`, and the same reasoning: an
-// Enterprise attribution keyed to "feature" alone is one synonym from the
-// identical evasion, even though no shipped Enterprise sentence has used a
-// different noun yet.
-export const ENTERPRISE_ATTRIBUTION = new RegExp(
-  String.raw`\b(?:is|are)\s+(?:a|an)\s+Enterprise\s+${PAID_TIER_NOUN}\b` +
-    String.raw`|\b(?:is|are)\s+Enterprise\s+${PAID_TIER_NOUN}\b` +
-    String.raw`|\bneeds?\s+(?:an\s+)?Enterprise\s+plan\b`,
-  "i",
-);
 
 /** "…works on every plan", "free on every plan", "included on every plan". */
 export const FREE_ATTRIBUTION =
@@ -1017,17 +996,15 @@ export function freeClaimFaults(
     // describe something that is not a row (see `import.bulk`, which quotes a
     // cap and names no plan).
     const attributesPro = PRO_ATTRIBUTION.test(text);
-    const attributesEnterprise = ENTERPRISE_ATTRIBUTION.test(text);
     // A free claim counts as a claim about THIS key only when the sentence
     // makes no paid attribution at all. Several reasons pair the two on
     // purpose — "Sponsor tiers … are a Pro feature — the flat partner strip is
-    // free on every plan", "Removing the seazn.club badge is an Enterprise
-    // feature — your own club logo works on every plan" — where the free half
+    // free on every plan" — where the free half
     // is a CONTRAST about a different capability. Reading it as a claim about
     // the gated key reported five honest sentences as falsehoods on this
     // guard's first two runs.
-    const attributesFree = !attributesPro && !attributesEnterprise && FREE_ATTRIBUTION.test(text);
-    if (!attributesPro && !attributesEnterprise && !attributesFree) continue;
+    const attributesFree = !attributesPro && FREE_ATTRIBUTION.test(text);
+    if (!attributesPro && !attributesFree) continue;
     judged += 1;
     if (!rows[key]) {
       faults.push(`${key}: attributes a plan, but plan_entitlements has no such feature`);
@@ -1044,9 +1021,8 @@ export function freeClaimFaults(
     const grants = (r: { bool: boolean | null; int: number | null } | undefined): boolean =>
       r !== undefined && (r.bool !== null ? r.bool === true : r.int === null || r.int > 0);
     const communityGrants = grants(row);
-    if ((attributesPro || attributesEnterprise) && communityGrants) {
-      const named = attributesPro ? "Pro" : "Enterprise";
-      faults.push(`${key}: calls it ${named === "Pro" ? "a Pro" : "an Enterprise"} feature, but community already grants it`);
+    if (attributesPro && communityGrants) {
+      faults.push(`${key}: calls it a Pro feature, but community already grants it`);
     }
     if (attributesFree && !communityGrants) {
       faults.push(`${key}: says it works on every plan, but community does not grant it`);
@@ -1058,7 +1034,7 @@ export function freeClaimFaults(
       faults.push(`${key}: calls it a Pro feature, but pro does not grant it either`);
     }
     // …and the EVENT PASS, which not one of the rules above can see. They
-    // reason about community, pro and enterprise only, so "a Pro feature" for a
+    // reason about community and pro only, so "a Pro feature" for a
     // key a pass rung ALSO grants satisfies every one of them — while telling a
     // pass holder to go and buy an upgrade they are already holding. That is
     // precisely the failure the Pro rule above exists to catch, one plan over.
@@ -1074,19 +1050,6 @@ export function freeClaimFaults(
         faults.push(
           `${key}: calls it a Pro feature without naming the Event Pass, which grants it too (${rungs.join(", ")})`,
         );
-      }
-    }
-    // …and the ENTERPRISE claim, judged the other way round: naming the
-    // Contact-us tier asserts that PRO does not have it. A key Pro grants,
-    // sold as enterprise-only, sends a paying subscriber to a sales
-    // conversation for something already on their bill.
-    if (attributesEnterprise) {
-      if (proRow !== undefined && grants(proRow)) {
-        faults.push(`${key}: calls it an Enterprise feature, but pro grants it`);
-      }
-      const entRow = rows[key]?.enterprise;
-      if (entRow !== undefined && !grants(entRow)) {
-        faults.push(`${key}: calls it an Enterprise feature, but enterprise does not grant it`);
       }
     }
   }
@@ -3305,17 +3268,17 @@ export const PAID_OVERCLAIM_VOCAB: Array<[feature: string, byLocale: Record<Dict
  * use.
  *
  * Untranslated on purpose, and that is what makes this rule locale-robust
- * rather than an English guard silently passing three dictionaries: "Pro",
- * "Event Pass" and "Enterprise" are proper nouns here and ship identically in
+ * rather than an English guard silently passing three dictionaries: "Pro" and
+ * "Event Pass" are proper nouns here and ship identically in
  * es/fr/nl (`upgrade.rung.m` is "Event Pass M" in all four). A rule phrased
  * around English GRAMMAR — `PRO_ATTRIBUTION` and its siblings above — cannot
  * make that claim, which is why those take a per-locale vocabulary and this
  * does not.
  *
- * Its own constant rather than reusing `PAID_PLAN_NAME`: that one is missing
- * Enterprise, and widening it would change what several unrelated rules judge.
+ * Its own constant rather than reusing `PAID_PLAN_NAME`: that one is case-sensitive
+ * and capturing, and changing it would change what several unrelated rules judge.
  */
-export const ANY_PLAN_NAME = /\b(?:Pro Plus|Pro|Event Pass|Enterprise|Community)\b/i;
+export const ANY_PLAN_NAME = /\b(?:Pro Plus|Pro|Event Pass|Community)\b/i;
 
 /**
  * The beyond-plan card's sentence — shown ONLY to an org already on a paid
@@ -3324,7 +3287,7 @@ export const ANY_PLAN_NAME = /\b(?:Pro Plus|Pro|Event Pass|Enterprise|Community)
  * It must name no plan at all, in any locale. Every other paywall sentence in
  * this product exists to attribute a capability to a tier; this one is shown
  * to a reader for whom every such attribution is either something they already
- * hold ("Pro") or a negotiation a sentence cannot conduct ("Enterprise"). The
+ * hold ("Pro") or a negotiation a sentence cannot conduct ("Contact us"). The
  * failure it guards against is concrete and was the shipped behaviour: the
  * card said "See plans & upgrade" to an org whose plan was in that list.
  *
@@ -3398,10 +3361,8 @@ export function localePaidOverclaimFaults(
  * W2 (entitlements v18): the leading plan is now an ARGUMENT. It was hardcoded
  * `pro_plus`, and V393 deleted that plan — so the guard compared `undefined`
  * against everything, reported the claim false in four locales, and named a
- * plan that no longer exists in its own failure message. The live ordering is
- * enterprise 500 > pro 25 > community 5 (V393 + V395), and enterprise is a
- * Contact-us strip rather than a priced card, so a caller has to say which plan
- * its copy is claiming leadership FOR rather than inherit yesterday's answer.
+ * plan that no longer exists in its own failure message. A caller has to say
+ * which plan its copy is claiming leadership FOR rather than inherit yesterday's answer.
  */
 export function localeCreditLeadershipFaults(
   values: LocalisedValue[],
@@ -3726,12 +3687,6 @@ export const FEE_LADDER_PLAN_KEYS: Record<string, string[]> = {
   Community: ["community"],
   "Event Pass": ["event_pass"],
   Pro: ["pro"],
-  // W2 (entitlements v18): "Pro Plus" -> "Enterprise". V393 deleted `pro_plus`
-  // from `plans`, and the 1% floor moved onto `enterprise` — so the ladder's
-  // bottom rung kept its rate and changed its name. The LABEL is what a reader
-  // sees in the table, which is why this map is keyed on it rather than on the
-  // plan key: a row nobody can buy any more is still a row that lies.
-  Enterprise: ["enterprise"],
 };
 
 /**
@@ -4193,9 +4148,9 @@ const GLUE_REACH = 60;
  *
  *  - THE PLAN comes from the section HEADING when the heading names exactly one
  *    ("## Pro — $14.99/month"), and only otherwise from plan names in the clause.
- *    Heading-first is load-bearing: `plans.md`'s Enterprise paragraph opens
- *    "Everything in Pro, plus unlimited ... teams, clubs and organisations",
- *    which is TRUE of enterprise and false of the pro named inside it.
+ *    Heading-first is load-bearing: a paragraph under another plan's heading can
+ *    open "Everything in Pro, plus unlimited ... teams, clubs and organisations",
+ *    which is true of the plan the heading names and false of the pro named inside it.
  *  - THE AXIS is the noun the unlimited word GOVERNS — reachable across list
  *    glue only. "unlimited seats, teams, clubs and organisations" claims all
  *    four; "Unlimited active competitions, 20 divisions in each" claims none of

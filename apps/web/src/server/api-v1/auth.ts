@@ -7,7 +7,7 @@ import { sql } from "@/lib/db";
 import { getOrgRole, requireUser, resolveActiveOrg } from "@/lib/auth";
 import { AuthError, HttpError } from "@/lib/errors";
 import { FIXTURE_PLAYERS_CHANGED, FIXTURE_PLAYERS_CHANGED_EN } from "@/lib/players-changed";
-import { requireFeature } from "@/lib/entitlements";
+import { orgPlanKey, requireFeature } from "@/lib/entitlements";
 import { cacheEnabled, incrWindow } from "@/lib/cache";
 import { rateLimit } from "@/lib/rate-limit";
 import { EDITOR_ROLES, READ_ROLES, type OrgRole } from "@/lib/types";
@@ -88,7 +88,7 @@ interface ApiKeyRow {
 // Per-key rate limit (v3/08 §2): 60 rpm baseline, 300 rpm on Pro, counted on
 // a one-minute window. Redis owns the counter in prod; the in-process map
 // keeps the limit real (and testable) when no Redis is configured.
-const KEY_RATE = { free: 60, pro: 300, windowSeconds: 60 };
+export const KEY_RATE = { free: 60, pro: 300, windowSeconds: 60 };
 const localWindows = new Map<string, { count: number; resetAt: number }>();
 
 async function keyWindowCount(keyId: string, windowSeconds: number): Promise<number> {
@@ -107,11 +107,8 @@ async function keyWindowCount(keyId: string, windowSeconds: number): Promise<num
 }
 
 async function apiKeyRateLimit(key: ApiKeyRow): Promise<void> {
-  const [sub] = await sql<{ plan_key: string }[]>`
-    select s.plan_key from subscriptions s
-    join organizations o on o.subscription_id = s.id
-    where o.id = ${key.org_id}`;
-  const limit = sub?.plan_key === "pro" ? KEY_RATE.pro : KEY_RATE.free;
+  // The RESOLVED plan, not the subscription row's: a cancelled Pro org keeps `plan_key = 'pro'` on its row for ever.
+  const limit = (await orgPlanKey(key.org_id)) === "pro" ? KEY_RATE.pro : KEY_RATE.free;
   const count = await keyWindowCount(key.id, KEY_RATE.windowSeconds);
   const reset = Math.ceil(Date.now() / 1000 / KEY_RATE.windowSeconds) * KEY_RATE.windowSeconds;
   setRateLimitInfo({ limit, remaining: limit - count, reset });
@@ -185,6 +182,11 @@ async function apiKeyAuth(req: Request, token: string, orgId: string | null): Pr
       `This key is limited to '${key.scopes.join("', '")}' — this endpoint needs the '${match.scope}' scope. Create a key with the right scope in org settings.`,
     );
   }
+  // `api.write` on EVERY keyed write, not only when the key was minted (usecases/api-keys.ts): no plan holds it, staff grant it
+  // to one organisation, and a key minted under the grant must stop writing when staff withdraw it (402, key `api.write`) and
+  // write again on a re-grant. Reads on the same key are unaffected. The route's scope decides, so a legacy `write` row and a
+  // `score` key hitting a score route are both covered. Same cached read as `api.access` above: no extra query per request.
+  if (match.scope !== "read") await requireFeature(key.org_id, "api.write");
   if (key.competition_id) {
     if (!match.pin || !match.resourceId) {
       throw new HttpError(

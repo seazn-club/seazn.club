@@ -42,7 +42,7 @@ import { grantRigPackCredits, seedOverlayFixture, setRigPlan, type OverlayRig } 
 import { STREAM_CREDIT_PACKS } from "../../src/lib/stream-credit-packs";
 // The sold and the retired pass rungs, from the e2e price kit: it restates both lists for the import-attribute reason below and
 // `e2e-price-kit-parity.test.ts` pins each, member for member, against `lib/currency.ts`.
-import { PASS_RUNGS as PASS_KEYS, RETIRED_PASS_RUNGS } from "../price-kit";
+import { LEGACY_PLANS, PASS_RUNGS as PASS_KEYS, RETIRED_PASS_RUNGS } from "../price-kit";
 import {
   CREDITS_SLOT_KEY,
   FAKE_CONNECT_MS,
@@ -62,6 +62,7 @@ const PASS_LOOKUP_KEYS: Record<string, string | undefined> = Object.fromEntries(
     }
   ).passes?.map((p) => [p.key, p.price?.lookup_key]) ?? [],
 );
+
 
 // ---------------------------------------------------------------------------------------------------------------------
 // Budget — derived, never a flat literal (AGENTS.md class 20). Each test states its own counts as its FIRST act.
@@ -477,13 +478,12 @@ async function deliver(page: Page, ev: ReturnType<typeof signedEvent>): Promise<
 // B1 — the monthly grant, per plan
 // =====================================================================================================================
 
-/** The plans B1 sweeps, one width each so the three widths are all driven. The PLAN NAMES are the sweep; their
+/** The plans B1 sweeps, one width each (the 1280 width is driven by the B3 upgrade and the pack tests below). The PLAN NAMES are the sweep; their
  *  numbers are never typed — each is read from V426's row by `setRigPlan`. The registry test below proves this table
  *  is every subscription plan that declares a rate, so a plan added to the catalogue cannot go unswept. */
 const B1_PLANS = [
   { plan: "community", width: 320 },
   { plan: "pro", width: 768 },
-  { plan: "enterprise", width: 1280 },
 ] as const;
 
 test("B1 · the sweep's plan table is EVERY subscription plan V426 declares a monthly rate for (and the pass rungs B5 reads are declared too)", async () => {
@@ -498,7 +498,10 @@ test("B1 · the sweep's plan table is EVERY subscription plan V426 declares a mo
   const passes = declared.filter((k) => sold.includes(k));
   // The retired larger rung keeps its V426 row until the contract migration: a one-off pass row, never a subscription plan.
   const retired = declared.filter((k) => retiredRungs.includes(k));
-  const subscription = declared.filter((k) => !sold.includes(k) && !retiredRungs.includes(k));
+  // The `plans` rows the product no longer has keep their V426 row until the contract migration: excluded BY NAME, so a plan added to the
+  // catalogue is a subscription plan here and must be swept, not silently skipped.
+  const legacy = LEGACY_PLANS as readonly string[];
+  const subscription = declared.filter((k) => !sold.includes(k) && !retiredRungs.includes(k) && !legacy.includes(k));
   // Anti-vacuity: an empty catalogue answers "equal" to an empty table.
   expect(subscription.length, "V426 declares no subscription plan rate at all").toBeGreaterThan(0);
   expect(subscription.sort(), "B1_PLANS must name every subscription plan with a monthly rate").toEqual(
@@ -1269,7 +1272,7 @@ test("B7 · own channel on a competition with a live Event Pass: going live spen
 // for a stream that costs none. The organiser's Go live is TAPPED (B7 reaches live by API), so the gate the screen applies is the one
 // under test.
 
-test("B8 · balance 0 on a competition with a live Event Pass: the own channel's Go live is reachable and reads 'Free with your Event Pass' — no buy-credits card, no consume row, and the go-live spends nothing", async ({
+test("B8 · balance 0 on a competition with a live Event Pass: the own channel's Go live is reachable and reads 'Unlimited with your Event Pass' — no buy-credits card, no consume row, and the go-live spends nothing", async ({
   page,
 }) => {
   test.setTimeout(budget({ seeds: 1, navs: 4, acts: 16, lives: 1 }) + SLOT_WAIT_MS + TEARDOWN_MS);

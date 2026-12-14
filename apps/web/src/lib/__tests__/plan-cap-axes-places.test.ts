@@ -7,7 +7,7 @@
 import { describe, expect, it } from "vitest";
 import { PLAN_CAP_AXES, planCapProseClaims } from "@/lib/copy-truth";
 
-const LABELS = { Community: "community", Pro: "pro", Enterprise: "enterprise" };
+const LABELS = { Community: "community", Pro: "pro" };
 const teamsClaims = (text: string) => planCapProseClaims(text, LABELS).filter((c) => c.feature === "teams.max");
 
 describe("teams.max: 'teams or players' is exempt only where it names the places in a division", () => {

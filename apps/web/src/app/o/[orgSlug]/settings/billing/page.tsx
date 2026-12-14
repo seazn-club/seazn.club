@@ -29,11 +29,18 @@ import {
 } from "@/server/usecases/entitlement-freeze";
 import { type Subscription } from "@/lib/types";
 import { getLimit, isPaidPlan, isPlanLapsed, orgPlanKey } from "@/lib/entitlements";
+import { knownPlanKey } from "@/lib/plan-keys";
 import { TrackOnMount } from "@/components/analytics-track-mount";
 import { EVENTS } from "@/lib/analytics-events";
 import { asCurrency, formatMinor, proPrice, onSaleCreditPackOptions } from "@/lib/currency";
 import { lowestPassRung } from "@/lib/pass-ladder";
+import { inlineSalePrice } from "@/lib/discount-inline-price";
+import { passSalePercent } from "@/lib/pass-sale";
 import { onSale } from "@/lib/on-sale";
+import { activeDiscounts } from "@/lib/discount-read";
+import { proSalePercent } from "@/lib/discount-eligibility";
+import { proFirstPaymentLine } from "@/lib/discount-pro-copy";
+import { DiscountedPrice } from "@/components/discount-price";
 import { preferredCurrency } from "@/lib/currency-server";
 import { planLabel } from "@/lib/plan-label";
 import { PoweredByStripe } from "@/components/powered-by-stripe";
@@ -150,12 +157,13 @@ export default async function BillingPage({
     join organizations o on o.subscription_id = s.id
     where o.id = ${orgId}`;
 
-  const planKey = sub?.plan_key ?? "community";
+  // The plan the row names as the PRODUCT knows it: a key it does not know (a pass rung, a retired plan) is Community here as it is in every
+  // resolver, so the "Current plan" card and the buttons below read Community, never the raw key.
+  const planKey = knownPlanKey(sub?.plan_key);
   const status = sub?.status ?? "active";
-  // Entitlements v18 (V393): `pro_plus` is retired, so "paid" is simply
-  // "not Community" — it also covers a comped `enterprise` org, which is
-  // just as paid as one on Pro and must not see the upgrade section either.
-  const isPaid = planKey !== "community";
+  // "Paid" is the one definition (`isPaidPlan`: a plan the product knows, and not Community). A row naming a key the product does not
+  // know (a pass rung, a retired plan) resolves Community everywhere else, so it must not read as paid here and hide the upgrade section.
+  const isPaid = isPaidPlan(planKey);
   // One trial per org (V277): the upgrade CTA must not promise a trial the
   // checkout won't grant.
   const trialAvailable = !sub?.trial_used_at;
@@ -242,6 +250,10 @@ export default async function BillingPage({
   // number typed into the dictionary. A row that cannot be built from them is dropped (lib/billing-plan-rows.ts), and a failed read
   // draws no figure rows at all (null, not an empty matrix: an empty matrix would read as one data fault per cell) while the grid
   // still renders.
+  // The Pro sale (discount switch, Task 4): read only where the offer is drawn, and shown only to a billing group the checkout would give it
+  // to. `sub` is the group's real row (`select s.*` above), and `proSalePercent` is the predicate the checkout route applies to the same two
+  // columns, so what is quoted here is what the checkout carries. A failed read is "no sale": the offer renders at the list price.
+  const proPercent = upgradeFees ? proSalePercent((await activeDiscounts().catch(() => null))?.pro, sub) : null;
   const upgradeMatrix: MatrixData | null = upgradeFees ? await loadPricingMatrix().catch(() => null) : null;
   const upgradeRows = upgradeMatrix ? { community: communityPlanRows(upgradeMatrix), pro: proPlanRows(upgradeMatrix) } : null;
   const figureRow = (row: PlanRow | null | undefined) => (row ? <li>✓ {t(dict, row.key, row.vars)}</li> : null);
@@ -279,6 +291,8 @@ export default async function BillingPage({
         order by c.created_at desc
         limit 5`
     : [];
+  // The Event Pass sale (discount switch, Task 3c), read only where the offer is drawn: it renders nothing without a candidate competition.
+  const passSale = passCandidates.length > 0 ? await passSalePercent() : null;
 
   return (
     <>
@@ -629,8 +643,10 @@ export default async function BillingPage({
           rows={passCandidates}
           orgSlug={orgSlug}
           // "From": the offer names no rung, so it must quote the ladder's
-          // floor rather than one rung's price as the price (v17 #294).
-          price={formatMinor(lowestPassRung(currency).amountMinor, currency)}
+          // floor rather than one rung's price as the price (v17 #294). While the Event Pass sale is on it is the buyer's price with its
+          // "N% off": the pass checkout charges the sale, and the offer's note and link are sentences with a `{price}` slot, so it is the
+          // plain-text form (`inlineSalePrice`), not the struck-through component.
+          price={inlineSalePrice({ fullMinor: lowestPassRung(currency).amountMinor, percent: passSale, currency, dict })}
           dict={dict}
           locale={locale}
         />
@@ -665,10 +681,32 @@ export default async function BillingPage({
               </div>
               <div className="rounded-xl border-2 border-purple-500 bg-purple-50 p-4">
                 <p className="mb-1 font-semibold text-purple-700">Pro</p>
-                <p className="text-2xl font-bold text-slate-800">
-                  {formatMinor(proPrice("monthly", currency), currency)}
-                  <span className="text-base font-normal text-slate-500">{t(dict, "billing.perMo")}</span>
+                {/* On sale the struck list price is darkened (`[&_s]`): this tile is purple-50, where the component's slate-500 is 4.42:1.
+                    And the headline drops its "/mo": "$7.49/mo" would read as a recurring price, when it is the FIRST payment only. The
+                    sentence under it says what is paid first and what follows. */}
+                <p className={`text-2xl font-bold text-slate-800${proPercent !== null ? " [&_s]:text-slate-600" : ""}`}>
+                  <DiscountedPrice
+                    fullMinor={proPrice("monthly", currency)}
+                    percent={proPercent}
+                    currency={currency}
+                    dict={dict}
+                    suffix={
+                      proPercent === null ? <span className="text-base font-normal text-slate-500">{t(dict, "billing.perMo")}</span> : undefined
+                    }
+                  />
                 </p>
+                {proPercent !== null && (
+                  <p data-pro-sale-line className="mt-1 text-sm font-medium text-slate-700">
+                    {proFirstPaymentLine({ dict, interval: "monthly", currency, percent: proPercent })}
+                  </p>
+                )}
+                {/* Eligible implies the trial is still available (both read `trial_used_at`), but the line is asked of the trial itself: it says
+                    the discount lands on the first payment AFTER the trial, so it is only true where a trial comes first. */}
+                {proPercent !== null && trialAvailable && (
+                  <p data-testid="pro-sale-trial" className="text-xs text-slate-600">
+                    {t(dict, "discount.afterTrial")}
+                  </p>
+                )}
                 <ul className="mt-3 space-y-1 text-slate-700">
                   {figureRow(upgradeRows?.pro.f1)}
                   {figureRow(upgradeRows?.pro.f2)}
@@ -692,16 +730,21 @@ export default async function BillingPage({
             <div className="flex flex-wrap items-center gap-3">
               <UpgradeButton
                 interval="annual"
-                label={`${trialAvailable ? t(dict, "billing.cta.startTrial") : t(dict, "billing.cta.goPro")} — ${formatMinor(
-                  Math.round(proPrice("annual", currency) / 12),
-                  currency,
-                )}${t(dict, "billing.perMoBilledYearly")}`}
+                label={`${trialAvailable ? t(dict, "billing.cta.startTrial") : t(dict, "billing.cta.goPro")} — ${
+                  proPercent !== null
+                    ? proFirstPaymentLine({ dict, interval: "annual", currency, percent: proPercent })
+                    : `${formatMinor(Math.round(proPrice("annual", currency) / 12), currency)}${t(dict, "billing.perMoBilledYearly")}`
+                }`}
               />
               <UpgradeButton
                 interval="monthly"
-                label={t(dict, "billing.orMonthly", {
-                  price: formatMinor(proPrice("monthly", currency), currency),
-                })}
+                label={
+                  proPercent !== null
+                    ? proFirstPaymentLine({ dict, interval: "monthly", currency, percent: proPercent })
+                    : t(dict, "billing.orMonthly", {
+                        price: formatMinor(proPrice("monthly", currency), currency), // price-site: list the no-sale branch of the proPercent ternary above, so list is what is charged
+                      })
+                }
                 ghost
               />
             </div>

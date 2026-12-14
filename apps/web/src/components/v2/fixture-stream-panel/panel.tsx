@@ -319,6 +319,7 @@ export function FixtureStreamPanel({
               streamSplit={stream.streamSplit}
               monthlyAllowance={stream.monthlyAllowance}
               currency={stream.currency}
+              discountPercent={stream.discountPercent}
             />
           )}
         </>
@@ -344,6 +345,7 @@ export function FixtureStreamPanel({
               streamSplit={stream.streamSplit}
               monthlyAllowance={stream.monthlyAllowance}
               currency={stream.currency}
+              discountPercent={stream.discountPercent}
               streamCosts={stream.streamCosts}
               phoneLostMinutes={stream.phoneLostMinutes}
               autoStopMinutes={stream.autoStopMinutes}

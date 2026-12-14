@@ -1,4 +1,5 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { ALL_PLAN_KEYS } from "@/lib/currency";
 import { PASS_WINDOW_DAYS } from "@/lib/event-pass-window";
 import { readFileSync } from "node:fs";
 import {
@@ -711,7 +712,7 @@ const CARD_SURFACES: CardSurface[] = [
       { feature: "exports", plans: ["pro"], says: /\bofficials, exports\b/i },
       { feature: "officials.marks", plans: ["pro"], says: /\bofficials, exports\b/i },
       // WAS the badge bullet, `dashboard.branding`. V396 (W2 T15) made badge
-      // removal enterprise-only — Pro carries the badge now — so that claim
+      // removal a staff grant — Pro carries the badge now — so that claim
       // became false on the card selling it, which is exactly the falsehood
       // class this rule was built for. V397 split the accent COLOUR onto
       // `dashboard.theme`, which Pro does grant, and that is the bullet's
@@ -1082,10 +1083,8 @@ function cardBulletAttributionFaults(
 // "Everything in Pro, plus…" frame in the direction nobody else guarded — a
 // HIGHER plan quietly losing something the card one column left still promises
 // — and it was scoped to `pricing.plus.note`, a frame `/pricing` no longer
-// renders for a plan V393 deleted. Enterprise is a Contact-us strip, not a
-// column that claims to contain Pro, so there is no superset frame left to
-// enforce. If W3 gives the enterprise strip a "everything in Pro, plus…"
-// sentence, this rule is what it owes.
+// renders for a plan V393 deleted. No column claims to contain Pro, so there
+// is no superset frame left to enforce.
 
 /**
  * FIX ROUND 1 (I4) — THE CARDS, AGAINST EACH OTHER.
@@ -1242,7 +1241,7 @@ describe("the card-bullet guards survive a rewording", () => {
     expect(faults).toContain("PASS_FEATURES[0]");
     expect(faults).toContain("Upgrades ONE competition, forever");
     // The Pro card's two W2 falsehoods: a division cap V393 set to 20 sold as
-    // unlimited, and badge removal V396 moved to enterprise still promised.
+    // unlimited, and badge removal V396 made a staff grant still promised.
     expect(faults).toContain("PRO_FEATURES[0]");
     expect(faults).toContain("Unlimited competitions & divisions");
     expect(faults).toContain("PRO_FEATURES[5]");
@@ -1628,12 +1627,11 @@ describe.skipIf(!HAS_DB)("plan-card copy quotes the numbers the matrix enforces"
   //
   // W2 (entitlements v18) re-cut all three: community 10 -> 5 and pro 60 -> 35
   // (V393), pro 35 -> 25 (V395), and the 200 belonged to `pro_plus`, a plan
-  // V393 deleted — enterprise carries 500. LITERALS on purpose: reading them
+  // V393 deleted. LITERALS on purpose: reading them
   // back out of the same table the cards read would make this a tautology.
-  it("plan_entitlements grants the credit-line numbers the cards quote (3 / 8 / 500)", async () => {
+  it("plan_entitlements grants the credit-line numbers the cards quote (3 / 8)", async () => {
     expect(await capFor("ai.credits.monthly", "community")).toBe(3);
     expect(await capFor("ai.credits.monthly", "pro")).toBe(8);
-    expect(await capFor("ai.credits.monthly", "enterprise")).toBe(500);
   });
 
   // The in-app billing panel is a SECOND hand-written copy of the same claims,
@@ -1998,10 +1996,7 @@ describe.skipIf(!HAS_DB)("plan-card copy quotes the numbers the matrix enforces"
         await capFor(feature, "pro"),
       ];
       expect(cells, `${feature}: each column carries its own plan's cap`).toEqual(expected.map((cap) => cellWords(feature, cap)));
-      // "Enterprise sets no limit on either" — the page's words, against the row.
-      expect(await capFor(feature, "enterprise"), `${feature}: enterprise is uncapped`).toBeNull();
     }
-    expect(md).toContain("Enterprise sets no limit on either");
 
     // The withdrawn rung's ceilings are what a reader would come here to find, so they are exactly what must be
     // gone (owner decision 2026-09-05). L's entrant cap was NULL and the old answer said so in words ("no limit at
@@ -2039,7 +2034,7 @@ describe.skipIf(!HAS_DB)("plan-card copy quotes the numbers the matrix enforces"
   // Task 15 (help rewrite). `create-a-competition.md` told Community "10 active competitions" while the matrix said 3,
   // and no test read the article, so the figure stood. The cap is a token now, so the number cannot drift; what a token
   // cannot pin is that the sentence names the right plan's cell and that the unlimited words match null rows.
-  it("the create-a-competition article states Community's active-competition cap, and that Pro and Enterprise have none", async () => {
+  it("the create-a-competition article states Community's active-competition cap, and that Pro has none", async () => {
     const md = await resolvedHelp("content/help/getting-started/create-a-competition.md");
     const community = await capFor("competitions.max_active", "community");
     expect(community, "Community is capped").not.toBeNull();
@@ -2048,8 +2043,7 @@ describe.skipIf(!HAS_DB)("plan-card copy quotes the numbers the matrix enforces"
     expect(md).toContain(`Community allows ${community}.`);
     expect(md, "the withdrawn figure").not.toMatch(/\b10 active competitions\b/);
     expect(await capFor("competitions.max_active", "pro"), "Pro is unlimited (null row)").toBeNull();
-    expect(await capFor("competitions.max_active", "enterprise"), "Enterprise is unlimited (null row)").toBeNull();
-    expect(md).toContain("Pro and Enterprise set no limit.");
+    expect(md, "the unlimited words sit beside Pro's null row").toContain("Pro sets no limit.");
 
     // Fix round 1 (review m2): the second limit, on PUBLISHED public and link-only competitions. Same figure on both pages
     // that state it; a draft is not counted (the meter's status set is published and live, `PUBLIC_DASHBOARD_STATUSES`).
@@ -2102,7 +2096,7 @@ describe.skipIf(!HAS_DB)("plan-card copy quotes the numbers the matrix enforces"
     );
   });
 
-  // Task 15 (help rewrite). `api/keys.md` splits by plan: a key needs Pro, and a key that writes needs Enterprise. The
+  // Task 15 (help rewrite). `api/keys.md` splits by plan: a key needs Pro, and a key that writes is not self-serve. The
   // words are pinned to the two flags the key routes read (`api.access`, `api.write`), so a flag moving breaks the page.
   it("the api/keys article's plan split matches api.access and api.write", async () => {
     const md = readFileSync("content/help/api/keys.md", "utf8");
@@ -2114,25 +2108,17 @@ describe.skipIf(!HAS_DB)("plan-card copy quotes the numbers the matrix enforces"
     };
     expect(await flag("api.access", "community"), "Community has no keys").toBe(false);
     expect(await flag("api.access", "pro"), "Pro has keys").toBe(true);
-    expect(await flag("api.access", "enterprise"), "Enterprise has keys").toBe(true);
     expect(md).toContain("Keys are a Pro feature.");
     expect(await flag("api.write", "pro"), "Pro cannot write").toBe(false);
-    expect(await flag("api.write", "enterprise"), "Enterprise can write").toBe(true);
     expect(md).toContain("On Pro, **Read** is the choice you can use.");
-    expect(md).toContain("On Enterprise, all three are open to you.");
 
-    // Fix round 1 (review m6): the per-key rate limit, read from the constant the route enforces. Every plan but Pro gets
-    // the baseline, so Enterprise's figure is the baseline's. Source declarations, not a figure typed here.
+    // Fix round 1 (review m6): the per-key rate limit, read from the constant the route enforces. The article names Pro's figure only
+    // (a key needs Pro, so there is no other plan's to name). Source declaration, not a figure typed here.
     const auth = readFileSync("src/server/api-v1/auth.ts", "utf8");
     const rate = auth.match(/KEY_RATE\s*=\s*\{\s*free:\s*(\d+),\s*pro:\s*(\d+)/);
     expect(rate, "KEY_RATE declaration found in auth.ts").not.toBeNull();
-    const [, free, pro] = rate!;
-    expect(md).toContain(`${pro} calls on Pro and ${free} on Enterprise`);
-    expect(Number(pro), "Pro's limit differs from the baseline, so the sentence can tell them apart").not.toBe(Number(free));
-    // Review N2: the page says Enterprise gets the BASELINE. That is a claim about the plan mapping, which the two constants
-    // above do not carry: only the ternary decides who gets which. Pinned as text so a change that hands Enterprise (or any
-    // other plan) the Pro figure reds this test instead of leaving the page wrong.
-    expect(auth, "only Pro gets the higher per-key limit").toContain('sub?.plan_key === "pro" ? KEY_RATE.pro : KEY_RATE.free');
+    const [, , pro] = rate!;
+    expect(md).toContain(`limit per minute: ${pro} calls on Pro. `);
   });
 
   // `content/help/billing/plans.md` was the ONE help article with no test
@@ -2212,22 +2198,26 @@ describe.skipIf(!HAS_DB)("plan-card copy quotes the numbers the matrix enforces"
         const entrants = await capFor("entrants.per_division.max", planKey);
         expect(section(heading), `${heading} entrants`).toMatch(form(entrants));
       }
-      // Enterprise's cap is NULL in the matrix, so the article must say so in
-      // words rather than print a number. It was Pro Plus's section until W2;
-      // V393 deleted that plan and enterprise took its place at the top of the
-      // ladder (design §4 — a Contact-us tier, not a priced one).
-      expect(await capFor("entrants.per_division.max", "enterprise")).toBeNull();
-      expect(section("Enterprise").toLowerCase()).toContain("unlimited teams or players per division");
     });
 
-    it("quotes the live monthly credit allowances", async () => {
-      // The same three numbers the /pricing cards render live. Here they are
-      // hand-written prose, in a table-shaped sentence, four plans deep.
+    it("quotes the live monthly credit allowances, as the whole ROW of the limits table", async () => {
+      // The same numbers the /pricing cards render live. Asserted as the whole row, Community's cell then Pro's, so a figure
+      // moved to the wrong column or a column added without its cell reds, which a bare number found anywhere in the file would not.
       const md = article();
-      for (const plan of ["community", "pro", "enterprise"]) {
-        const credits = await capFor("ai.credits.monthly", plan);
-        quotesCap(md, credits, `${plan} credits`);
+      let checked = 0;
+      for (const [label, feature] of [
+        ["AI credits a month", "ai.credits.monthly"],
+        ["Free Seazn credits a month", "streaming.credits.monthly"],
+      ] as const) {
+        const community = await capFor(feature, "community");
+        const pro = await capFor(feature, "pro");
+        expect(community, `${feature}: the two columns differ, or a swapped pair reads as clean`).not.toBe(pro);
+        const row = md.split("\n").find((l) => l.startsWith(`| ${label} |`));
+        expect(row, `no "${label}" row in the limits table`).toBeTruthy();
+        expect(row, `${label} row`).toBe(`| ${label} | ${community} | ${pro} |`);
+        checked += 1;
       }
+      expect(checked, "rows checked").toBe(2);
     });
 
     it("quotes the live platform fee in its table ROW, for every plan", async () => {
@@ -2241,7 +2231,6 @@ describe.skipIf(!HAS_DB)("plan-card copy quotes the numbers the matrix enforces"
       const rows: Array<[string, number | null]> = [
         ["Community", await fee("community")],
         ["Pro", await fee("pro")],
-        ["Enterprise", await fee("enterprise")],
       ];
       for (const [label, bps] of rows) {
         // bps / 100, worked here: the help token prints it through `feeNumber`, which this must not call.
@@ -2265,7 +2254,7 @@ describe.skipIf(!HAS_DB)("plan-card copy quotes the numbers the matrix enforces"
   // every card that still exists, and `localeCreditLeadershipFaults` survives
   // in copy-truth.ts with the leading plan as an ARGUMENT (it hardcoded
   // `pro_plus`, which V393 deleted), exercised by dictionary-copy-truth.test.ts
-  // against the live ordering — enterprise 500 > pro 25 > community 5.
+  // against the live ordering — pro 8 > community 3.
 
   const boolGrants = async (features: string[]): Promise<FeatureGrants> => {
     const rows = await sql<{ feature_key: string; plan_key: string; bool_value: boolean | null }[]>`
@@ -2279,17 +2268,14 @@ describe.skipIf(!HAS_DB)("plan-card copy quotes the numbers the matrix enforces"
 
   // `scheduling.ai` is granted on EVERY plan key there is, which is why no card
   // may sell it as something a plan adds. Asserted as the whole set rather than
-  // key by key: a plan APPEARING (enterprise, V393) or DISAPPEARING (pro_plus,
-  // same migration) is exactly the change that would make a per-key spot check
-  // read as clean.
+  // key by key: a plan APPEARING or DISAPPEARING (pro_plus, V393) is exactly
+  // the change that would make a per-key spot check read as clean. The set is the engine's own
+  // declaration of every plan key (`ALL_PLAN_KEYS`), not a list typed here.
   it("scheduling.ai is granted on every plan, so it differentiates nothing", async () => {
-    expect((await boolGrants(["scheduling.ai"]))["scheduling.ai"]).toEqual({
-      community: true,
-      enterprise: true,
-      event_pass: true,
-      event_pass_l: true,
-      pro: true,
-    });
+    const granted = (await boolGrants(["scheduling.ai"]))["scheduling.ai"]!;
+    expect(Object.keys(granted).sort()).toEqual([...ALL_PLAN_KEYS].sort());
+    expect(Object.keys(granted).length, "anti-vacuity: plan keys were checked").toBeGreaterThanOrEqual(4);
+    expect(Object.values(granted).every((v) => v === true)).toBe(true);
   });
 
   // ── FIX ROUND 1 (I2 / I4): every card number against its row ───────────────
@@ -2436,7 +2422,7 @@ describe.skipIf(!HAS_DB)("plan-card copy quotes the numbers the matrix enforces"
       [feature]: { ...rows[feature], [plan]: { ...rows[feature]![plan]!, ...patch } },
     });
     for (const [feature, plan, patch, expected] of [
-      // WAS `dashboard.branding`. V396 made badge removal enterprise-only and
+      // WAS `dashboard.branding`. V396 made badge removal a staff grant and
       // V397 split the accent colour onto `dashboard.theme`, so the Pro card's
       // visual claim is the colour and this probe follows it.
       ["dashboard.theme", "pro", { bool: false }, "PRO_FEATURES: promises dashboard.theme, but pro does not grant it"],
@@ -2607,8 +2593,7 @@ describe.skipIf(!HAS_DB)("plan-card copy quotes the numbers the matrix enforces"
     // to the Pro card — a contradiction while `officials.auto` was Pro Plus's
     // exclusive. V393 granted that key to Pro, so the Pro card now says it and
     // the sentence is TRUE; the probe would assert a fault that must not exist.
-    // `api.write` is the key that plays the old role: enterprise-only, and
-    // enterprise is a Contact-us strip rather than a card.
+    // `api.write` is the key that plays the old role: a staff grant, never a plan's, so no card may sell it.
     expect(
       crossCardExclusivityFaults(
         CARD_SURFACES,

@@ -26,7 +26,7 @@ Owners and admins get the key form. A viewer who opens **Platform API** sees "On
 | **Score** | Everything Read does, plus push live scores and start divisions — for scoreboard integrations. |
 | **Manage** | Full access: create competitions, generate fixtures, moderate registrations. Treat like a password. |
 
-On Pro, **Read** is the choice you can use. **Score** and **Manage** are greyed out with **On request — talk to us**. On Enterprise, all three are open to you.
+On Pro, **Read** is the choice you can use. **Score** and **Manage** are greyed out with **On request — talk to us**. A key that can write is switched on by our team for one organisation: [contact us](/contact?topic=other).
 
 A key limited to one competition lists as "Spring Open only". The page says "A limited key only works inside the chosen competition — hand it to a vendor without exposing the rest."
 
@@ -44,7 +44,8 @@ Send the secret in an `Authorization: Bearer sc_…` header. The panel says the 
 ## What a key cannot do
 
 - **Keep working without Pro.** If your plan drops to Community, the same key is refused: "API keys are a Pro feature."
-- **Call without limit.** Each key has its own limit per minute: 300 calls on Pro and 60 on Enterprise. The next call is refused with "Rate limit exceeded for this API key — retry after the window resets." A call that gets past the key, plan, route and scope checks carries `X-RateLimit-Limit` and `X-RateLimit-Remaining`.
+- **Keep writing once our team switches writing off.** A **Score** or **Manage** key writes only while our team has switched writing on for your organisation. If they switch it off, the same key's writes are refused: "Write access via the API is switched on by our team for one organisation (Contact us) — read keys work on Pro." The calls a **Read** key can make still work, and switching writing on again lets the key write again. The key itself is not revoked.
+- **Call without limit.** Each key has its own limit per minute: 300 calls on Pro. The next call is refused with "Rate limit exceeded for this API key — retry after the window resets." A call that gets past the key, plan, route and scope checks carries `X-RateLimit-Limit` and `X-RateLimit-Remaining`.
 - **Reach every endpoint.** A key calls only the endpoints the API lists for its scope. It cannot make or revoke keys: that call is refused with "API keys cannot access this endpoint — use a session login."
 
 A **Manage** key can create and change clubs, teams, competitions, divisions, entrants, fixtures, schedules and registrations, so keep it like a password.

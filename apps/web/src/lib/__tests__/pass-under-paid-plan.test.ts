@@ -7,14 +7,17 @@
 // subscribed to Pro silently lost unlimited entrants on the competition they
 // had already paid to unlock — a PAID action that took something away.
 //
-// What ships instead is the BETTER of the two, per axis. This suite pins all
-// four directions of that, because getting any one of them backwards is a
+// What ships instead is the BETTER of the two, per axis. This suite pins the
+// three directions of that it can witness, because getting any one of them backwards is a
 // money-facing bug:
 //
 //   * pass better  → pass wins   (divisions: the M pass vs Pro, both read from the table)
 //   * plan better  → plan wins   (streaming credits: Pro vs the M pass, both read from the table)
-//   * lower better → smaller wins (registration.fee_bps: Enterprise below the pass, the pass below Pro)
-//   * pass says false → plan's true survives (the pass never revokes)
+//   * lower better → smaller wins (registration.fee_bps: the pass below Pro and below Community; the other direction, a plan
+//     below the pass, is `pass-vs-plan.test.ts`'s pure `betterInt` sweep, because no plan the product holds charges less than the pass)
+//
+// A fourth direction, "the pass says false and the plan's true survives", has no key to stand on in the catalogue now: no feature is true on
+// Community or Pro and false on a pass rung. A case for it would need a made-up `plan_entitlements` row in a table every parallel worker reads.
 //
 // Real Postgres required; skipped without DATABASE_URL.
 import { afterAll, beforeEach, describe, expect, it } from "vitest";
@@ -22,6 +25,8 @@ import { randomUUID } from "node:crypto";
 import { sql } from "@/lib/db";
 import { planFiniteInt } from "./_plan-catalogue";
 import { getLimit, hasFeature, invalidateOrgEntitlements } from "@/lib/entitlements";
+import { PASS_KEYS, RETIRED_PASS_KEYS } from "@/lib/currency";
+import { PLAN_KEYS } from "@/lib/types";
 
 const HAS_DB = !!process.env.DATABASE_URL;
 const uniq = () => randomUUID().slice(0, 8);
@@ -85,6 +90,30 @@ describe.skipIf(!HAS_DB)("an Event Pass under a paid plan (#327/#337)", () => {
     compId = await seedCompetition(orgId);
   });
 
+  // The witness of the fourth direction, which has no case of its own (header): the resolver lets a pass's `false` leave the plan's `true`
+  // standing (`entitlements.ts`, the pass overlay). That is only unobservable while the catalogue holds no key that is true on a plan and
+  // false on a pass rung. The plans are EVERY plan an organisation can hold (`PLAN_KEYS`): Community plus a pass is the common purchase,
+  // so a key true on Community and false on a pass rung would make the overlay observable just as one on Pro would. The day a migration
+  // creates one, this reds, and the case "the pass says false, the plan's true survives" is owed here.
+  it("premise: no feature is true on any plan and false on a pass rung, so a pass's `false` has nothing to revoke", async () => {
+    const passRungs = [...PASS_KEYS, ...RETIRED_PASS_KEYS];
+    expect(PLAN_KEYS.length, "anti-vacuity: the plans an organisation can hold").toBeGreaterThan(1);
+    const rows = await sql<{ plan_key: string; feature_key: string; pass_key: string; plan_true: boolean; pass_value: boolean | null }[]>`
+      select base.plan_key, base.feature_key, pass.plan_key as pass_key, (base.bool_value is true) as plan_true, pass.bool_value as pass_value
+        from plan_entitlements base
+        join plan_entitlements pass on pass.feature_key = base.feature_key and pass.plan_key in ${sql(passRungs)}
+       where base.plan_key in ${sql([...PLAN_KEYS])} and base.bool_value is not null and pass.bool_value is not null`;
+    // Anti-vacuity, per plan: the join found boolean keys stated on both sides for EACH plan, and one is true on it, or "none is
+    // plan-true and pass-false" is about nothing for that plan (a premise that checked Pro alone left Community unwitnessed).
+    for (const plan of PLAN_KEYS) {
+      const own = rows.filter((r) => r.plan_key === plan);
+      expect(own.length, `${plan}: boolean keys stated on both the plan and a pass rung`).toBeGreaterThan(0);
+      expect(own.some((r) => r.plan_true), `${plan}: at least one is true on the plan`).toBe(true);
+    }
+    const revoking = rows.filter((r) => r.plan_true && r.pass_value === false).map((r) => `${r.plan_key}/${r.feature_key}/${r.pass_key}`);
+    expect(revoking, "features true on a plan and false on a pass rung").toEqual([]);
+  });
+
   it("keeps the pass's HIGHER ceiling when the org upgrades to Pro", async () => {
     // #337 itself: a cap the pass lifts above the plan's must survive the upgrade, or a PAID action takes something away.
     // The pair is chosen from the table, never typed: `divisions.per_competition.max` is higher on the M pass than on Pro
@@ -110,47 +139,32 @@ describe.skipIf(!HAS_DB)("an Event Pass under a paid plan (#327/#337)", () => {
     expect(await getLimit(orgId, key, compId)).toBe(Math.max(passRow, planRow));
   });
 
-  it("charges the LOWER of the plan's and the pass's entry-fee rate, in basis points, whichever side that is", async () => {
+  it("charges the LOWER of the plan's and the pass's entry-fee rate, in basis points: the pass lowers a higher plan rate on its own competition only", async () => {
     // The money case, read from the table in the key a charge reads (V577, `registration.fee_bps`). A plain max-of-both would
     // bill the organiser the HIGHER rate on every entry to their passed competition: a pass, or a plan, that they PAID for
-    // making them worse off. Both directions are witnessed, so neither can be a boring pass:
-    //   * Enterprise charges less than the pass: the plan's lower rate must survive the pass;
-    //   * Pro charges MORE than the pass (3% against 2.5%): the pass lowers it.
+    // making them worse off. The pass undercuts both plans (2.5% against Pro's 3% and Community's 5%), so the pass-lower arm is
+    // witnessed on both; the plan-lower arm has no plan to stand on any more and is `pass-vs-plan.test.ts`'s.
     const key = "registration.fee_bps";
     const pass = await planFiniteInt(sql, "event_pass_l", key);
     const pro = await planFiniteInt(sql, "pro", key);
-    const enterprise = await planFiniteInt(sql, "enterprise", key);
-    expect(enterprise, "premise: Enterprise undercuts the pass, so the plan-lower arm is witnessed").toBeLessThan(pass);
+    const community = await planFiniteInt(sql, "community", key);
     expect(pass, "premise: the pass undercuts Pro, so the pass-lower arm is witnessed").toBeLessThan(pro);
+    expect(pass, "premise: the pass undercuts Community too").toBeLessThan(community);
 
-    await setPlan(orgId, "enterprise");
-    expect(await getLimit(orgId, key, compId), "no pass yet: the plan's own rate").toBe(enterprise);
-    await grantPass(orgId, compId, "event_pass_l");
-    expect(await getLimit(orgId, key, compId), "the pass must not raise the plan's rate").toBe(enterprise);
-
-    await setPlan(orgId, "pro");
-    expect(await getLimit(orgId, key, compId), "the pass lowers Pro's rate on its own competition").toBe(pass);
-    // …and only on that competition: the org-level read is Pro's own.
-    expect(await getLimit(orgId, key)).toBe(pro);
-  });
-
-  it("does not let the pass switch off a feature the plan grants", async () => {
-    // `dashboard.branding` is true on ENTERPRISE and false on both rungs.
-    // Before #327 the pass arm never ran under a paid plan so this could not
-    // arise; now it does, and a coalesce that took the pass's `false` first
-    // would strip a paid feature from exactly the competition the org paid
-    // extra for.
-    //
-    // The plan under test is `enterprise` because V396 (W2 T15) moved badge
-    // removal off Pro, and this key is now the ONLY plan-true / both-rungs-
-    // false shape left in the whole matrix — a query for another candidate
-    // returns nothing. So this case has to follow the key rather than stay on
-    // Pro; the invariant it guards is unchanged, and it is asserted at the one
-    // place the matrix still expresses it.
-    await setPlan(orgId, "enterprise");
-    await grantPass(orgId, compId, "event_pass_l");
-    expect(await hasFeature(orgId, "dashboard.branding", compId)).toBe(true);
-    expect(await sqlHasFeature(orgId, "dashboard.branding", compId)).toBe(true);
+    let checked = 0;
+    for (const [plan, own] of [["community", community], ["pro", pro]] as const) {
+      // A competition of its own per plan: a pass, once bought, is not taken back.
+      const passed = await seedCompetition(orgId);
+      await setPlan(orgId, plan);
+      expect(await getLimit(orgId, key, passed), `${plan}: no pass yet, the plan's own rate`).toBe(own);
+      await grantPass(orgId, passed, "event_pass_l");
+      expect(await getLimit(orgId, key, passed), `${plan}: the pass lowers the plan's rate on its own competition`).toBe(pass);
+      // …and only on that competition: the org-level read, and a competition without the pass, are the plan's own.
+      expect(await getLimit(orgId, key), `${plan}: the org-level read is the plan's own`).toBe(own);
+      expect(await getLimit(orgId, key, await seedCompetition(orgId)), `${plan}: a competition without the pass`).toBe(own);
+      checked++;
+    }
+    expect(checked, "anti-vacuity: both plans were swept").toBe(2);
   });
 
   it("still lifts a community org's blocked feature, in both resolvers", async () => {

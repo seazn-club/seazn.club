@@ -168,7 +168,7 @@ describe("{{#feature <key> <plan>}} shows its body only while the boolean cell i
   });
   it("an integer cell, a missing plan and a missing feature throw naming the token: no boolean is guessed", () => {
     expect(() => resolveHelpSwitches("{{#feature divisions.per_competition.max pro}}x{{/feature}}", MATRIX)).toThrow(/divisions\.per_competition\.max.*not a boolean/s);
-    expect(() => resolveHelpSwitches(BODY("enterprise"), MATRIX)).toThrow(/streaming\.own_channel_free.*enterprise/s);
+    expect(() => resolveHelpSwitches(BODY("event_pass_l"), MATRIX)).toThrow(/streaming\.own_channel_free.*event_pass_l/s);
     expect(() => resolveHelpSwitches("{{#feature no.such.key pro}}x{{/feature}}", MATRIX)).toThrow(/no\.such\.key/);
   });
   it("with no plan table the markers are dropped and the body kept (the headings walk), never printed raw", () => {

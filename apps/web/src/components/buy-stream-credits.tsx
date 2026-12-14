@@ -12,13 +12,15 @@
 // (R5a), one Session per sheet (N2), and a sheet that cannot load is a refused checkout, never the page's error screen (M1).
 import { Component, useRef, useState, type ReactNode } from "react";
 import dynamic from "next/dynamic";
-import { useLocaleOrDefault, useMsg } from "@/components/i18n/dict-provider";
+import { useDict, useLocaleOrDefault, useMsg } from "@/components/i18n/dict-provider";
+import { DiscountedPrice } from "@/components/discount-price";
 import { useStreamLength } from "@/components/i18n/use-stream-length";
 import { loadCheckoutSheet } from "@/components/v2/stream-checkout-sheet-loader";
 import { fetchRelayCheckoutClientSecret } from "@/lib/billing-checkout-client";
 import { formatMinor, type Currency } from "@/lib/currency";
 import type { OnlineSize } from "@/lib/online-chess-package";
-import { streamPackAmountMinor, streamPackPerMatchMinor, type StreamPackSize } from "@/lib/stream-credit-packs";
+import type { StreamPackSize } from "@/lib/stream-credit-packs";
+import { shownStreamPack } from "@/lib/stream-pack-shown";
 import { streamPacksOnSale } from "@/lib/stream-packs-on-sale";
 
 const StreamCheckoutModal = dynamic(loadCheckoutSheet, { ssr: false });
@@ -49,14 +51,20 @@ export function BuyStreamCredits({
   currency,
   returnTo,
   preselect,
+  discountPercent,
 }: {
   orgId: string;
   currency: Currency;
   returnTo?: BuyReturn;
+  /** The sale on the Seazn credit packs, as the SERVER page read it (`streamPackSalePercent`): the tiles then show the sale price beside
+   *  the struck list price. Display only: the request below names no percent and no coupon, and the route applies the sale it reads at the
+   *  click. Absent or null: no sale, the markup the tiles had before the switch existed. */
+  discountPercent?: number | null;
   /** The pack to highlight and focus: the smallest one that covers a shortfall. Nothing is bought until the organiser taps a tile. */
   preselect?: StreamPackSize;
 }) {
   const msg = useMsg();
+  const dict = useDict();
   const locale = useLocaleOrDefault();
   const matchLength = useStreamLength();
   const [busy, setBusy] = useState(false);
@@ -118,10 +126,9 @@ export function BuyStreamCredits({
       <p data-testid="credits-stream-buy-line" className="mt-0.5 text-xs text-slate-500">{msg("stream.credits.line", { length: matchLength })}</p>
       <div className="mt-2 grid grid-cols-1 gap-2 md:grid-cols-3">
         {packs.map((pack) => {
-          // The amount the pack's Stripe price charges in the checkout's currency. A currency the price has no option for
-          // quotes NOTHING rather than a GBP number under the wrong sign (the checkout would refuse it).
-          const total = streamPackAmountMinor(pack, currency);
-          const perMatch = streamPackPerMatchMinor(pack, currency);
+          // The amount the pack's Stripe price charges in the checkout's currency, and what the buyer pays after the sale. A currency the
+          // price has no option for quotes NOTHING rather than a GBP number under the wrong sign (the checkout would refuse it).
+          const shown = shownStreamPack(pack, currency, discountPercent ?? null);
           const chosen = preselect === pack.size;
           return (
             <button
@@ -140,12 +147,19 @@ export function BuyStreamCredits({
               }`}
             >
               <span className="block text-lg font-semibold text-slate-800">{msg(pack.labelKey)}</span>
-              {total !== undefined && (
-                <span className="block text-sm text-slate-600">{formatMinor(total, currency, locale)}</span>
+              {shown !== undefined && (
+                <span className="block text-sm text-slate-600">
+                  {/* No sale: the plain text the tile always had, not even a wrapper element. */}
+                  {shown.percent === null ? (
+                    formatMinor(shown.fullMinor, currency, locale)
+                  ) : (
+                    <DiscountedPrice fullMinor={shown.fullMinor} percent={shown.percent} currency={currency} locale={locale} dict={dict} size="sm" />
+                  )}
+                </span>
               )}
-              {perMatch !== undefined && (
+              {shown !== undefined && (
                 <span className="block text-xs text-slate-600">
-                  {msg("stream.credits.perMatch", { price: formatMinor(perMatch, currency, locale) })}
+                  {msg("stream.credits.perMatch", { price: formatMinor(shown.perMatchMinor, currency, locale) })}
                 </span>
               )}
               {chosen ? (

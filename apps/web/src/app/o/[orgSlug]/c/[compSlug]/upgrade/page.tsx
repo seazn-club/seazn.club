@@ -66,7 +66,6 @@ import { routes, searchOf } from "@/lib/routes";
 import { PassUpgradeButton } from "@/components/pass-upgrade";
 import { Tip } from "@/components/ui/tip";
 import {
-  formatMinor,
   isPassKey,
   PASS_KEYS,
   proPrice,
@@ -75,6 +74,11 @@ import {
 } from "@/lib/currency";
 import { passExceedsPlan, rungsExceedingPlan } from "@/lib/pass-vs-plan";
 import { onSale } from "@/lib/on-sale";
+import { activeDiscounts } from "@/lib/discount-read";
+import { proSalePercent } from "@/lib/discount-eligibility";
+import { proFirstPaymentLine } from "@/lib/discount-pro-copy";
+import { DiscountedPrice } from "@/components/discount-price";
+import { passSalePercent } from "@/lib/pass-sale";
 import { heldRungName, offeredRungName, passLadderOptions, type PassRungOption } from "@/lib/pass-ladder";
 import { preferredCurrency } from "@/lib/currency-server";
 import { resolveLocale } from "@/lib/resolve-locale";
@@ -188,8 +192,10 @@ export default async function CompetitionUpgradePage({
     // The group's `trial_used_at` (v17 gap #354): the Go Pro CTA below must ask
     // the SAME question the checkout does — `checkoutTrialDays` — rather than
     // promise a trial a second, independent read might disagree with.
-    sql<{ trial_used_at: string | null }[]>`
-      select s.trial_used_at from organizations o join subscriptions s on s.id = o.subscription_id
+    // `stripe_subscription_id` rides along for the Pro sale (discount switch, Task 4): the group qualifies for it only while it has never had
+    // Pro, which is `lib/discount-eligibility.ts` over these two columns, the very predicate the checkout route applies to the same row.
+    sql<{ trial_used_at: string | null; stripe_subscription_id: string | null }[]>`
+      select s.trial_used_at, s.stripe_subscription_id from organizations o join subscriptions s on s.id = o.subscription_id
       where o.id = ${orgId}`,
     // A payment for THIS competition was taken and then refused by the mint
     // guard (v17 gap #326, V342). Read here rather than inferred from the
@@ -405,6 +411,13 @@ export default async function CompetitionUpgradePage({
   // `trial_period_days` from (lib/billing.ts): an org whose `trial_used_at`
   // is already set must not be promised a trial the checkout will not grant.
   const trialAvailable = checkoutTrialDays(subRow) > 0;
+  // The Pro sale, for the "go Pro next" card only (ProNext is not drawn on a paid plan). Judged on the group's own row, so a group that has had
+  // Pro sees today's price; a failed read is "no sale" and the card renders at the list price.
+  const proPercent =
+    state.kind !== "paid_plan" && !paidPlan ? proSalePercent((await activeDiscounts().catch(() => null))?.pro, subRow) : null;
+  // The Event Pass sale (discount switch, Task 3c), for the ladder only, which is drawn only on the offer: every other state shows no price to
+  // pay, so it reads nothing. The pass checkout applies the same coupon to every buyer, so there is no per-group rule here.
+  const passSale = state.kind === "offer" ? await passSalePercent() : null;
 
   const ceilingFeature = state.kind === "ceiling" ? state.feature : null;
   const title =
@@ -489,6 +502,7 @@ export default async function CompetitionUpgradePage({
           granted={!!pass && !pass.stripe_payment_intent}
           heldRung={heldRung}
           ladderOptions={ladderOptions}
+          passSale={passSale}
           line={line}
           played={played}
         />
@@ -537,6 +551,7 @@ export default async function CompetitionUpgradePage({
           orgSlug={orgSlug}
           orgName={page.org.name}
           trialAvailable={trialAvailable}
+          proPercent={proPercent}
           proCompetitionsUnlimited={matrix.get("pro")?.get(PRO_COMPETITIONS_FEATURE)?.int === null}
         />
       )}
@@ -575,6 +590,7 @@ function Ticket({
   granted,
   heldRung,
   ladderOptions,
+  passSale,
   line,
   played,
 }: {
@@ -601,6 +617,8 @@ function Ticket({
   heldRung: PassKey;
   /** Both rungs, smallest first. Rendered only in the unsold state. */
   ladderOptions: PassRungOption[];
+  /** The Event Pass sale's percent for the ladder (a price drawn in option A), or null with no sale. Read only on the offer. */
+  passSale: number | null;
   /** The pass's dates, finished on the server; null where there is no pass. Printed on the owned, ceiling and ended states. */
   line: PassLine | null;
   /** Has anything been played here? Words the unsold offer: the 30 days start at the first match, or when you buy. */
@@ -740,6 +758,7 @@ function Ticket({
             currency={currency}
             dict={dict}
             canBuy={state.canBuy}
+            discountPercent={passSale}
           />
         )}
       </div>
@@ -1088,6 +1107,7 @@ function ProNext({
   orgSlug,
   orgName,
   trialAvailable,
+  proPercent,
   proCompetitionsUnlimited,
 }: {
   dict: Dict;
@@ -1099,6 +1119,8 @@ function ProNext({
    *  the org's subscription. The CTA below drops its trial clause once this
    *  is false, whatever pass state put the card on screen. */
   trialAvailable: boolean;
+  /** The Pro sale's percent for THIS group (`proSalePercent`), or null: no sale, or a group that has had Pro. Null draws today's card exactly. */
+  proPercent: number | null;
   /** Pro's `competitions.max_active` is a STORED NULL. A missing row is not "no limit", so it never reaches `true` here. */
   proCompetitionsUnlimited: boolean;
 }) {
@@ -1108,7 +1130,6 @@ function ProNext({
   // What it adds is the second door: the plan is not the only sensible move
   // when the competition itself is over.
   const ended = state.kind === "ended";
-  const proMonthly = formatMinor(proPrice("monthly", currency), currency);
 
   return (
     <section className={`card mt-6 p-6 ${held || ended ? "" : "border-dashed"}`}>
@@ -1116,9 +1137,20 @@ function ProNext({
         {t(dict, held || ended ? "upgrade.owned.nextTitle" : "upgrade.proCard.title")}
       </p>
       <p className="mt-2 text-3xl font-bold text-slate-900 tabular-nums">
-        {proMonthly}
-        <span className="text-base font-normal text-slate-500">{t(dict, "upgrade.perMonth")}</span>
+        <DiscountedPrice
+          fullMinor={proPrice("monthly", currency)}
+          percent={proPercent}
+          currency={currency}
+          dict={dict}
+          suffix={<span className="text-base font-normal text-slate-500">{t(dict, "upgrade.perMonth")}</span>}
+        />
       </p>
+      {proPercent !== null && (
+        <p data-pro-sale-line className="mt-1 text-sm font-medium text-slate-700">
+          {proFirstPaymentLine({ dict, interval: "monthly", currency, percent: proPercent })}
+          {trialAvailable && <span className="font-normal text-slate-600"> {t(dict, "discount.afterTrial")}</span>}
+        </p>
+      )}
       {/* The ended state gets its OWN body, not the owned one. That string
           opens "The pass stays with this competition whatever you do next",
           which reads as "it still works" — directly contradicting the card

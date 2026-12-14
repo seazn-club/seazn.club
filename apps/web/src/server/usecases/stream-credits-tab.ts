@@ -88,7 +88,7 @@ export async function projectedStreamCreditsTotal(orgId: string, now: Date = new
   // As `relayCredits` does when its grant fails (a corrupt ledger's `ledger_negative`, a lock or plan read): answer the
   // ungranted total rather than lose the rail. The projection is display-only, so it is not reported either.
   try {
-    return split.total + (await projectMonthlyRollDelta(sql, orgId, await streamMonthlyRate(orgId, { quiet: true }), split, now));
+    return split.total + (await projectMonthlyRollDelta(sql, orgId, await streamMonthlyRate(orgId), split, now));
   } catch {
     return split.total;
   }

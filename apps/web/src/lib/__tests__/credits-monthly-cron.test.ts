@@ -18,13 +18,13 @@
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { randomUUID } from "node:crypto";
 import { sql, statementCount } from "@/lib/db";
-import { balance, grantBalance, grantMonthlyForAllWallets, utcMonthStart } from "@/lib/credits";
-import type { AnyPlanKey } from "@/lib/currency";
+import { balance, grantBalance, grantMonthlyForAllWallets, paidRiderOrgsForGrant, utcMonthStart } from "@/lib/credits";
+import { orgPlanKey } from "@/lib/entitlements";
 import { setOrgPlan } from "./_billing-group";
 
 /** `ai.credits.monthly` per plan, READ from the live matrix rather than typed
  *  here. The ladder has already moved twice (V320 community 10 / pro 60,
- *  V393 community 5 / pro 35 / enterprise 500) and a typed number stops
+ *  V393 community 5 / pro 35) and a typed number stops
  *  testing the sweep's arithmetic the moment it drifts. */
 const rate: Record<string, number> = {};
 
@@ -77,35 +77,18 @@ afterEach(() => {
 
 const HAS_DB_RATE = !!process.env.DATABASE_URL;
 
-/** A plan with no `ai.credits.monthly` row, so its wallets grant nothing: the test's OWN temporary `plans` row (the `tmp_`
- *  convention, `_plan-catalogue.ts`), never a seeded plan. No seeded plan is a safe witness: the Event Pass carries a row since V577,
- *  and the only one left, `event_pass_l`, is deleted by the contract migration. Torn down in `finally`, subscriptions repointed first. */
-async function withZeroGrantPlan(run: (planKey: AnyPlanKey) => Promise<void>): Promise<void> {
-  const zeroPlanKey = `tmp_zero_grant_${randomUUID().slice(0, 8)}`;
-  await sql`insert into plans (key, name) values (${zeroPlanKey}, ${"Temp " + zeroPlanKey})`;
-  try {
-    const [{ n }] = await sql<{ n: number }[]>`
-      select count(*)::int as n from plan_entitlements where plan_key = ${zeroPlanKey} and feature_key = 'ai.credits.monthly'`;
-    expect(n, "premise: the temporary plan carries no ai.credits.monthly row, so it grants nothing").toBe(0);
-    await run(zeroPlanKey as AnyPlanKey); // a `plans` row the key unions do not list; setOrgPlan is typed on them
-  } finally {
-    await sql`update subscriptions set plan_key = 'community' where plan_key = ${zeroPlanKey}`;
-    await sql`delete from plans where key = ${zeroPlanKey}`;
-  }
-}
-
 beforeAll(async () => {
   if (!HAS_DB_RATE) return;
   const rows = await sql<{ plan_key: string; int_value: number | null }[]>`
     select plan_key, int_value from plan_entitlements
      where feature_key = 'ai.credits.monthly'`;
   for (const r of rows) if (r.int_value !== null) rate[r.plan_key] = r.int_value;
-  // Anti-vacuity: the sweep tests below prove that three plans get three
-  // DIFFERENT rates, so all three must exist and disagree.
-  for (const k of ["community", "pro", "enterprise"]) {
+  // Anti-vacuity: the sweep tests below prove that two plans get two
+  // DIFFERENT rates, so both must exist and disagree.
+  for (const k of ["community", "pro"]) {
     expect(rate[k], `no ${k} ai.credits.monthly row`).toBeGreaterThan(0);
   }
-  expect(new Set([rate.community, rate.pro, rate.enterprise]).size).toBe(3);
+  expect(new Set([rate.community, rate.pro]).size).toBe(2);
 });
 
 describe.skipIf(!HAS_DB)("grantMonthlyForAllWallets (billing-grant cron)", () => {
@@ -139,13 +122,13 @@ describe.skipIf(!HAS_DB)("grantMonthlyForAllWallets (billing-grant cron)", () =>
 
   it("is a no-op on a second run in the same calendar month (idempotent per period)", async () => {
     const orgId = await seedOrg();
-    const subId = await setOrgPlan(orgId, "enterprise");
+    const subId = await setOrgPlan(orgId, "pro");
 
     await grantMonthlyForAllWallets({ walletIds: [subId] });
-    expect(await balance(subId)).toBe(rate.enterprise!);
+    expect(await balance(subId)).toBe(rate.pro!);
 
     await grantMonthlyForAllWallets({ walletIds: [subId] });
-    expect(await balance(subId)).toBe(rate.enterprise!);
+    expect(await balance(subId)).toBe(rate.pro!);
   });
 
   it("REGRESSION (#290): grants the resolved Community rate for a canceled (churned) subscription, not zero", async () => {
@@ -403,18 +386,18 @@ describe.skipIf(!HAS_DB)("grantMonthlyForAllWallets (billing-grant cron)", () =>
   // subscription in the schema" — the assertions below pin that new meaning.
   it("does not re-consider a wallet already granted this period (#390)", async () => {
     const orgId = await seedOrg();
-    const subId = await setOrgPlan(orgId, "enterprise");
+    const subId = await setOrgPlan(orgId, "pro");
 
     const first = await grantMonthlyForAllWallets({ walletIds: [subId] });
     expect(first.wallets).toBe(1);
-    expect(first.granted).toBe(rate.enterprise!);
+    expect(first.granted).toBe(rate.pro!);
 
     // Second run the same month: the wallet is filtered out by the sweep
     // itself, so it is never opened, locked, or re-read.
     const second = await grantMonthlyForAllWallets({ walletIds: [subId] });
     expect(second.wallets).toBe(0);
     expect(second.granted).toBe(0);
-    expect(await balance(subId)).toBe(rate.enterprise!);
+    expect(await balance(subId)).toBe(rate.pro!);
   });
 
   it("still grants a wallet that has no key for this period (#390)", async () => {
@@ -427,7 +410,7 @@ describe.skipIf(!HAS_DB)("grantMonthlyForAllWallets (billing-grant cron)", () =>
 
   it("#390: the anti-join is a pre-filter, not the guard — a concurrent double-run still grants once", async () => {
     const orgId = await seedOrg();
-    const subId = await setOrgPlan(orgId, "enterprise");
+    const subId = await setOrgPlan(orgId, "pro");
     // Both calls pass the anti-join (neither sees a key yet); the advisory
     // lock and the in-transaction key check must still make exactly one of
     // them win. If the anti-join were ever mistaken for the guard, this is
@@ -437,97 +420,100 @@ describe.skipIf(!HAS_DB)("grantMonthlyForAllWallets (billing-grant cron)", () =>
       grantMonthlyForAllWallets({ walletIds: [subId] }),
     ]);
     expect(a.failed + b.failed).toBe(0);
-    expect(a.granted + b.granted).toBe(rate.enterprise!);
-    expect(await balance(subId)).toBe(rate.enterprise!);
+    expect(a.granted + b.granted).toBe(rate.pro!);
+    expect(await balance(subId)).toBe(rate.pro!);
   });
 
-  it("#390: a zero-grant plan keeps re-qualifying, and that is harmless", async () => {
+  it("#390: a zero-grant wallet keeps re-qualifying, and that is harmless", async () => {
     // `delta <= 0` returns BEFORE the idempotency key is written, so a wallet
-    // whose plan grants nothing never writes one and comes back every day.
+    // whose grant is zero never writes one and comes back every day.
     // Documented, not fixed by the anti-join alone — and the reason Task 11
     // resolves the grant amount in the sweep rather than per row.
     //
-    // The zero-grant plan is the test's own temporary plan with no `ai.credits.monthly` row (`withZeroGrantPlan`). NOT `community`,
-    // which carries a row, so it grants, writes a key, and IS filtered out on the second run; NOT `event_pass`, which has carried a
-    // row since V577; NOT `event_pass_l`, which the contract migration deletes.
-    await withZeroGrantPlan(async (zeroPlan) => {
-      const orgId = await seedOrg();
-      const subId = await setOrgPlan(orgId, zeroPlan);
+    // The zero is the SEAT COUNT's: a paid wallet with `quantity_paid = 0`. No plan grants zero any more (every plan a subscription can
+    // resolve to carries an `ai.credits.monthly` row: a key that is neither Community nor Pro is Community), so this is the one
+    // shape left that reaches the early return. NOT `community`, which carries a row, so it grants, writes a key, and IS filtered
+    // out on the second run.
+    const orgId = await seedOrg();
+    const subId = await setOrgPlan(orgId, "pro");
+    await sql`update subscriptions set quantity_paid = 0 where id = ${subId}`;
 
-      const first = await grantMonthlyForAllWallets({ walletIds: [subId] });
-      expect(first.granted).toBe(0);
+    const first = await grantMonthlyForAllWallets({ walletIds: [subId] });
+    expect(first.wallets).toBe(1);
+    expect(first.granted).toBe(0);
 
-      const second = await grantMonthlyForAllWallets({ walletIds: [subId] });
-      expect(second.wallets).toBe(first.wallets); // still considered — no key was ever written
-      expect(second.granted).toBe(0);
-      expect(await balance(subId)).toBe(0);
-    });
+    const second = await grantMonthlyForAllWallets({ walletIds: [subId] });
+    expect(second.wallets).toBe(first.wallets); // still considered — no key was ever written
+    expect(second.granted).toBe(0);
+    expect(await balance(subId)).toBe(0);
   });
 
-  it("#390: grants three different plans their own rate in ONE sweep", async () => {
+  it("#390: the grant amount is read ONCE for the whole sweep, so the cost is a per-wallet slope plus a fixed two statements", async () => {
+    // What the batched `ai.credits.monthly` read buys: the sweep (1) + ONE read covering every distinct plan key (1), however many wallets
+    // there are; everything else is per wallet. A read hoisted back into the per-wallet loop adds one statement per wallet and grows the
+    // fixed part with N. The zero-grant population (a paid wallet with `quantity_paid = 0`: `delta <= 0` returns before any transaction)
+    // is the pure per-row overhead, and the one that pays it every day.
+    //
+    // The per-wallet cost is MEASURED, not typed: the two primitives the sweep calls once per wallet (`orgPlanKey`, the rider count), run
+    // on a wallet the sweep never sees. `orgPlanKey` stays one query per row on purpose (a seven-arm resolver; a second copy in the cron
+    // could grant a different amount than every other entitlement read).
+    const wallet = async () => {
+      const orgId = await seedOrg();
+      const subId = await setOrgPlan(orgId, "pro");
+      await sql`update subscriptions set quantity_paid = 0 where id = ${subId}`;
+      return { orgId, subId };
+    };
+    const probe = await wallet();
+    // Run once cold and measure the second: the first call pays one-off costs (lazy import, first resolve) that no later wallet repeats.
+    await orgPlanKey(probe.orgId);
+    await paidRiderOrgsForGrant(probe.subId, "pro", 1);
+    const probeFrom = statementCount();
+    await orgPlanKey(probe.orgId);
+    await paidRiderOrgsForGrant(probe.subId, "pro", 1);
+    const perWallet = statementCount() - probeFrom;
+    expect(perWallet, "premise: a wallet costs at least its plan resolve").toBeGreaterThanOrEqual(1);
+
+    const used: number[] = [];
+    for (const n of [2, 4]) {
+      const wallets = await Promise.all(Array.from({ length: n }, wallet));
+      const from = statementCount();
+      const res = await grantMonthlyForAllWallets({ walletIds: wallets.map((w) => w.subId) });
+      const cost = statementCount() - from;
+      expect(res.wallets, `N=${n}: every wallet considered`).toBe(n);
+      expect(res.granted, `N=${n}: a zero-grant population`).toBe(0);
+      expect(res.failed).toBe(0);
+      expect(cost - n * perWallet, `N=${n}: the fixed part is the sweep and one batched read`).toBeLessThanOrEqual(2);
+      used.push(cost);
+    }
+    expect(used[1]! - used[0]!, "doubling the wallets adds the per-wallet cost and nothing else").toBeLessThanOrEqual(2 * perWallet);
+  });
+
+  it("#390: grants two different plans their own rate in ONE sweep", async () => {
     // The observable guard on resolving the grant amount in the sweep rather
     // than per row: a single hoisted `ai.credits.monthly` read invites exactly
     // one failure mode — smearing the first plan's rate across every wallet.
-    // Three plans that disagree is the only shape that can catch it; a sweep
+    // Two plans that disagree are the smallest shape that can catch it; a sweep
     // of same-plan wallets is satisfied by the bug.
-    const [proOrg, plusOrg, commOrg] = await Promise.all([seedOrg(), seedOrg(), seedOrg()]);
+    const [proOrg, commOrg] = await Promise.all([seedOrg(), seedOrg()]);
     const pro = await setOrgPlan(proOrg, "pro");
-    const plus = await setOrgPlan(plusOrg, "enterprise");
     const comm = await setOrgPlan(commOrg, "community");
 
-    const res = await grantMonthlyForAllWallets({ walletIds: [pro, plus, comm] });
+    const res = await grantMonthlyForAllWallets({ walletIds: [pro, comm] });
 
-    expect(res.wallets).toBe(3);
+    expect(res.wallets).toBe(2);
     expect(res.failed).toBe(0);
     expect(await balance(pro)).toBe(rate.pro!);
-    expect(await balance(plus)).toBe(rate.enterprise!);
     expect(await balance(comm)).toBe(rate.community!);
-    expect(res.granted).toBe(rate.pro! + rate.enterprise! + rate.community!);
-  });
-
-  it("#390: a re-qualifying zero-grant wallet costs one statement per wallet, not two", async () => {
-    const orgs = await Promise.all([seedOrg(), seedOrg(), seedOrg(), seedOrg()]);
-    await withZeroGrantPlan(async (zeroPlan) => {
-      const subs = await Promise.all(orgs.map((o) => setOrgPlan(o, zeroPlan)));
-
-      const before = statementCount();
-      const res = await grantMonthlyForAllWallets({ walletIds: subs });
-      const used = statementCount() - before;
-
-      expect(res.wallets).toBe(subs.length);
-      expect(res.granted).toBe(0);
-
-      // Budget, DERIVED not fitted: the sweep itself (1) + one `orgPlanKey`
-      // resolve per wallet (N) + ONE batched `ai.credits.monthly` read covering
-      // every distinct plan key (1) = N + 2.
-      //
-      // The zero-grant plan carries no `ai.credits.monthly` row, so `delta <= 0` returns
-      // before any transaction is opened — this measures the PURE per-row
-      // overhead with no grant work mixed in. It is also the population that
-      // pays it every single day: a zero-grant wallet never writes an
-      // idempotency key, so the #390 anti-join can never filter it out. If the
-      // sweep's per-row cost is going to matter anywhere, it is here.
-      //
-      // Before this change it was 1 + 2N — `grantMonthly` did its own
-      // `plan_entitlements` read per wallet on top of `orgPlanKey`'s.
-      //
-      // `orgPlanKey` stays one query per row on purpose: it is a seven-arm
-      // resolver (comp expiry, past_due grace, trial backstop, incomplete,
-      // canceled, org suspension) and the app has already paid for three
-      // divergent copies of it once. A cron with its own subtly different plan
-      // resolution would grant the WRONG AMOUNT — far worse than an N+1.
-      expect(used).toBeLessThanOrEqual(subs.length + 2);
-    });
+    expect(res.granted).toBe(rate.pro! + rate.community!);
   });
 
   // #390 edges. The six above pin the anti-join's happy path; these pin the
   // ways it could quietly stop being a PRE-FILTER and start being a bug —
   // wrong period scope, wrong empty-scope branch, wrong population.
   //
-  // (A plan carrying no `ai.credits.monthly` row at all is NOT re-pinned here:
-  // "#390: a zero-grant plan keeps re-qualifying, and that is harmless" above
-  // already seeds a temporary plan with no row —
-  // and asserts a 0 grant and a 0 balance with nothing thrown.)
+  // (A zero-grant wallet is NOT re-pinned here: "#390: a zero-grant wallet
+  // keeps re-qualifying, and that is harmless" above asserts a 0 grant and a 0
+  // balance with nothing thrown.)
 
   it("#390: a wallet granted in the PREVIOUS month still qualifies this month — the anti-join is period-scoped, not 'ever granted'", async () => {
     // The single highest-consequence way to get the anti-join wrong: match on

@@ -121,6 +121,7 @@ import { onlineBoardsOffered } from "@/server/online-boards-offered";
 import { onlinePackageView } from "@/server/usecases/online-package";
 import { onlineReceiptRequest } from "@/lib/online-package-return";
 import { preferredCurrency } from "@/lib/currency-server";
+import { streamPackSalePercent } from "@/lib/stream-pack-sale";
 import type { OnlinePackageStrip } from "@/components/v2/rules/division-rules-strip";
 import { ProgressionPanel } from "@/components/v2/progression-panel";
 import { LaunchActions } from "@/components/v2/launch-actions";
@@ -816,15 +817,17 @@ export default async function DivisionPage({
   if (onlineChessOn && tab === "fixtures") {
     try {
       // The currency the credits chooser inside the receipt charges in (the relay-checkout route's own `preferredCurrency`), read with the facts.
-      const [view, currency] = await Promise.all([
+      // Discount switch Task 3b: the sale on the Seazn credit packs rides with the currency, for the same tiles (a cached setting read that fails soft).
+      const [view, currency, discountPercent] = await Promise.all([
         onlinePackageView({ orgId: auth.orgId, competitionId: competition.id, divisionId: id }),
         preferredCurrency(auth.orgId),
+        streamPackSalePercent(),
       ]);
       onlinePackage = {
         ...view,
         buyMoreHref: routes.creditsStream(orgSlug),
         receipt: onlineReceiptRequest(query),
-        buy: { orgId: auth.orgId, currency },
+        buy: { orgId: auth.orgId, currency, discountPercent },
       };
     } catch (err) {
       log.error({ err, divisionId: id }, "online chess package: reading the size and price facts failed; the strip renders without the size select");

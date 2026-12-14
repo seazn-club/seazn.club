@@ -322,11 +322,9 @@ const HALF_CLAIM_VALUES: LocalisedValue[] = [
  * tarifa base", so the retired form has to carry enough context ("adicional a
  * mitad…") to tell the two apart.
  */
-// The three plan-ATTRIBUTION patterns `freeClaimFaults` reads (W2). They live
-// in copy-truth's exports, so `inertPatternFaults` demands a fixture for each
-// — and `ENTERPRISE_ATTRIBUTION` had none on the run it was added, which is
-// the corpus doing exactly its job: a pattern nobody exercises makes every
-// assertion resting on it report clean.
+// The plan-ATTRIBUTION patterns `freeClaimFaults` reads (W2). They live
+// in copy-truth's exports, so `inertPatternFaults` demands a fixture for each:
+// a pattern nobody exercises makes every assertion resting on it report clean.
 const ATTRIBUTION_POSITIVES = [
   // PRO_ATTRIBUTION — all four arms. The "is on Pro" arm was added 2026-09-05
   // with the twelve reasons that name both plans; without a fixture here it was
@@ -340,10 +338,6 @@ const ATTRIBUTION_POSITIVES = [
   // rung also grants the key and the sentence does not say so — but it is still
   // a pattern, and a pattern nobody can fire is a rule that examines nothing.
   "the Event Pass covers this competition",
-  // ENTERPRISE_ATTRIBUTION — both arms, because the second ("needs an
-  // Enterprise plan") is the one no shipped sentence uses today.
-  "Write access via the API is an Enterprise feature",
-  "this needs an Enterprise plan",
   // FREE_ATTRIBUTION
   "your own club logo works on every plan",
   "free for everyone",
@@ -1090,7 +1084,14 @@ describe.skipIf(!HAS_DB)("the four-locale dictionaries say what the resolver enf
     // in the in-app comparison (`pricing.matrix.realtime.scores(.note)`, `upgrade.limit.realtime.scores(.note)`: 4 keys x 4 locales; the two
     // plan-card lines `billing.community.f7` and `billing.pro.f7` changed their text and kept their pins).
     // 436 -> 440: plan-limits D8 pinned the owner-approved line beside the pass ticket, `pricing.pass.vsPro` (1 key x 4 locales).
-    expect(APPROVED_DICTIONARY_COPY.length * DICTIONARY_LOCALES.length).toBe(440);
+    // 440 -> 480: discount switch Task 7b (owner, 2026-12-14) pinned the own-channel row's sentences (`pricing.matrix.streaming.own_channel_free.unlimited`,
+    // `.perMatch.one/other`, `courts_at_once.upTo.one/other`: 5 keys) and the included-credit "worth" lines (`pricing.streams.worth`,
+    // `perMonthWorth.one/other`, `passGrantWorth.one/other`: 5 keys), 10 keys x 4 locales.
+    // 480 -> 484: the add-ons strip (owner, 2026-12-14) swapped `pricing.addons.credits` for `pricing.addons.seaznCredits` (same count) and added
+    // `pricing.addons.onlineChess` (1 key x 4 locales).
+    // 484 -> 500: the free-on-every-plan band (owner's pick, 2026-12-14, layout A) replaced the one grey line `pricing.everyPlan` with five keys,
+    // `pricing.includedBand.eyebrow/matchDay/remoteScoring/streaming/note` (-1 + 5 = +4 keys x 4 locales; first named `freeBand`).
+    expect(APPROVED_DICTIONARY_COPY.length * DICTIONARY_LOCALES.length).toBe(500);
     // Every entry must say what it claims and what decides it — a pin with no
     // `why` is a snapshot, and a snapshot teaches the next editor to re-record
     // rather than to re-check.
@@ -1132,7 +1133,7 @@ describe.skipIf(!HAS_DB)("the four-locale dictionaries say what the resolver enf
       // `pass\.stub\.caps\w*`, and the fee pill on `card\.feePill` — both added
       // here rather than opening a new rule, since they are the SAME claim
       // class (a live number, words around it that decide what it means).
-      match: /^pricing\.(credits\.\w+|streams\.\w+\.(one|other)|addons\.(credits|seat|org)|card\.feePill|pass\.(per|from|stub\.caps\w*|span\.days\.(one|other))|community\.price)$/,
+      match: /^pricing\.(credits\.\w+|streams\.(\w+\.(one|other)|worth)|addons\.(seaznCredits|onlineChess|seat|org)|card\.feePill|pass\.(per|from|stub\.caps\w*|span\.days\.(one|other))|community\.price)$/,
       pinned: true,
       why: "quotes money or an allowance — the number is interpolated live, so the words around it are the claim",
     },
@@ -1222,10 +1223,12 @@ describe.skipIf(!HAS_DB)("the four-locale dictionaries say what the resolver enf
     },
     {
       // Owner 2026-11-16 ("update the pricing page … matchday, live streaming, court bounded live streaming, remote
-      // scoring"): the line above the comparison table naming what no plan withholds.
-      match: /^pricing\.everyPlan$/,
+      // scoring"): the line above the comparison table naming what no plan withholds. Since 2026-12-14 (owner's pick, layout A) it is the
+      // "Included on every plan" band: an eyebrow, three ticked items and a small line, one key each (`pricing.includedBand.*`). The eyebrow
+      // first read "Free on every plan"; the owner ruled that false (a stream costs a credit) and the note now says so.
+      match: /^pricing\.includedBand\.(eyebrow|matchDay|remoteScoring|streaming|note)$/,
       pinned: true,
-      why: "a capability claim about EVERY plan: Match Day, remote scoring and phone streaming (per match or per court) are withheld by none. scoring.device_links, streaming.relay and streaming.overlay are true on every plan row; Match Day has no gate at all",
+      why: "a capability claim about EVERY plan: Match Day, remote scoring and phone streaming are withheld by no plan, and every plan comes with Seazn credits that a stream uses (one per match or per court). scoring.device_links, streaming.relay and streaming.overlay are true on every plan row; Match Day has no gate at all; pricing-included-band-truth.test.ts reads the credit grants and the per-stream cost",
     },
     {
       // F1 (plan limits): the table's cell word for a NULL entrants cell. Not a row label: it is what the cell SAYS, and 'unlimited'
@@ -1235,9 +1238,17 @@ describe.skipIf(!HAS_DB)("the four-locale dictionaries say what the resolver enf
       why: "the comparison table's cell for a NULL entrants cap: the plan sets no ceiling, so each format's own maximum applies. It is the word a buyer reads instead of an infinity, which is the claim",
     },
     {
-      match: /^pricing\.(?!matrix\.(orgs\.max_owned|fees|sponsors\.monetize)\.note$|matrix\.formatMax$)(matrix|table)\./,
+      // Task 7b (discount switch, owner 2026-12-14): the own-channel row stopped being a tick and became sentences. Each one is a claim
+      // about what a stream costs, so each is pinned: the Event Pass's "Unlimited streams ..." and the courts line under it, and the cost of a
+      // match on the other plans. The row's LABEL and its hover note ("Your own channel (YouTube).") stay in the exempt bucket below.
+      match: /^pricing\.matrix\.streaming\.(own_channel_free\.(unlimited|perMatch\.(one|other))|courts_at_once\.upTo\.(one|other))$/,
+      pinned: true,
+      why: "the own-channel streaming row's sentences: what a stream to your own channel costs on each plan (nothing on the Event Pass, a Seazn credit per match elsewhere) and how many courts the pass streams at once, each worked out live from streamCost() and the courts row, with the words around them the claim",
+    },
+    {
+      match: /^pricing\.(?!matrix\.(orgs\.max_owned|fees|sponsors\.monetize)\.note$|matrix\.formatMax$|matrix\.streaming\.(own_channel_free\.(unlimited|perMatch\.(one|other))|courts_at_once\.upTo\.(one|other))$)(matrix|table)\./,
       pinned: false,
-      why: "row labels and column headers of the comparison table. Every VALUE in that table is rendered live from plan_entitlements by lib/pricing-matrix.ts, so the labels name features rather than asserting anything about them. This rule once swallowed pricing.matrix.orgs.max_owned.note, a full sentence quoting a rate, so the exempt side is now scanned by the claim vocabularies too — pricing.matrix.fees.note is excluded the same way and for the same reason. pricing.matrix.enterpriseOnly.note stays IN this bucket: 'Enterprise only — talk to us' routes the reader, it asserts no checkable rate or grant, which is the same shape pricing.enterprise.link already is",
+      why: "row labels and column headers of the comparison table. Every VALUE in that table is rendered live from plan_entitlements by lib/pricing-matrix.ts, so the labels name features rather than asserting anything about them. This rule once swallowed pricing.matrix.orgs.max_owned.note, a full sentence quoting a rate, so the exempt side is now scanned by the claim vocabularies too — pricing.matrix.fees.note is excluded the same way and for the same reason. pricing.matrix.staffGranted.note stays IN this bucket: 'Switched on by our team for one organisation' routes the reader, it asserts no checkable rate or grant, which is the same shape pricing.contact.link already is",
     },
     {
       match: /^pricing\.final\.subhead$/,
@@ -1251,11 +1262,11 @@ describe.skipIf(!HAS_DB)("the four-locale dictionaries say what the resolver enf
     },
     {
       // `heading` added here R14: "Bigger than a season?" is the same kind of
-      // scene-setting question `text` already was, over the SSO/federations
+      // scene-setting question `text` already was, over the federations
       // strip rather than the sentence beside it.
-      match: /^pricing\.enterprise\.(heading|text|link)$/,
+      match: /^pricing\.contact\.(heading|text|link)$/,
       pinned: false,
-      why: "the 'talk to us' strip's heading and prompt. `text` NAMES SSO, which is on the coming-soon roadmap, but both ask whether the reader needs more than Pro rather than stating we ship it",
+      why: "the 'talk to us' strip's heading and prompt. Both ask whether the reader needs more than Pro (`text` names federations and leagues at scale, not a feature we ship; it named SSO until 2026-12-14, when the owner struck it: the product has no single sign-on), rather than stating what any plan grants",
     },
     {
       match: /^pricing\.(?!addons\.label$)\w+\.(name|cta|ctaSignedIn|popular|label)$/,
@@ -1512,7 +1523,7 @@ describe.skipIf(!HAS_DB)("the four-locale dictionaries say what the resolver enf
   /**
    * FIX ROUND 2 — no /pricing string may hardcode a currency.
    *
-   * `pricing.addons.credits` said "$10" in all four locales (es "desde 10 $",
+   * `pricing.addons.credits` (since replaced by `pricing.addons.seaznCredits`) said "$10" in all four locales (es "desde 10 $",
    * fr "à partir de 10 $", nl "vanaf $10") and rendered statically, while every
    * other price on the page is interpolated behind the CurrencySwitcher. The
    * seed's cheapest pack was eur 900 / gbp 800 / aud 1500 / inr 79900 when that
@@ -1554,7 +1565,8 @@ describe.skipIf(!HAS_DB)("the four-locale dictionaries say what the resolver enf
     // The replacement must actually interpolate, in every locale — otherwise
     // deleting the amount would satisfy the absence rule above.
     for (const locale of DICTIONARY_LOCALES) {
-      expect(load(locale, "marketing")["pricing.addons.credits"], `${locale}`).toContain("{price}");
+      expect(load(locale, "marketing")["pricing.addons.seaznCredits"], `${locale}`).toContain("{price}");
+      expect(load(locale, "marketing")["pricing.addons.credits"], `${locale}: the AI credits item is gone`).toBeUndefined();
     }
   });
 
@@ -1723,7 +1735,7 @@ describe.skipIf(!HAS_DB)("the four-locale dictionaries say what the resolver enf
     // that is still Pro-only.
     { key: "billing.pro.f4", plan: "pro", polarity: "granted", features: ["stats.player"] },
     // WAS `dashboard.branding`. V396 (W2 T15) made badge removal
-    // enterprise-only, so that row went FALSE on pro and this ✓ would have been
+    // staff-granted, so that row went FALSE on pro and this ✓ would have been
     // a live falsehood; V397 split the accent colour — which is what "Custom
     // branding" means here — onto `dashboard.theme`, which pro does grant.
     { key: "billing.pro.f5", plan: "pro", polarity: "granted", features: ["dashboard.theme"] },
@@ -2546,15 +2558,13 @@ describe.skipIf(!HAS_DB)("the four-locale dictionaries match plan_entitlements",
   //
   //  • "scheduling.ai is granted on every plan, so it differentiates nothing"
   //    moved to pricing-cards.test.ts, where it now asserts the whole plan set
-  //    (enterprise in, pro_plus out) rather than five hardcoded keys.
+  //    rather than five hardcoded keys.
   //  • "the FAQ quotes each plan's live organisation cap" pinned `pro` and
-  //    `pro_plus` org caps in four locales. `pro` is still 5 and still quoted;
-  //    enterprise's cap is NULL, so the sentence a re-approval writes has to say
-  //    so in WORDS. help-copy-truth.test.ts already enforces exactly that shape
-  //    on the add-ons article, and W3 owns the /pricing FAQ's own rewrite.
+  //    `pro_plus` org caps in four locales. help-copy-truth.test.ts enforces the
+  //    same shape on the add-ons article, and W3 owns the /pricing FAQ's own rewrite.
   //
   // The credit-leadership guard itself survives and is exercised further down
-  // with the live ordering (community 5 / pro 25 / enterprise 500) and with the
+  // with the live ordering (community 5 / pro 25) and with the
   // leader passed explicitly.
 
   // ── W2: the four caps in the Event Pass FAQ answer ────────────────────────
@@ -3475,32 +3485,32 @@ describe("the dictionary guards survive a rewording, in every locale", () => {
   // The LEADER is an argument now (W2): it was hardcoded `pro_plus`, a plan
   // V393 deleted, so the guard compared `undefined` against everything and
   // named a plan that does not exist in its own failure message. The live
-  // ordering is enterprise 500 > pro 25 > community 5.
+  // ordering is pro 25 > community 5.
   it("judges the credit-leadership claim against the numbers, both ways", () => {
-    const live = { community: 5, pro: 25, enterprise: 500 };
+    const live = { community: 5, pro: 25 };
     for (const [locale, honest] of [
       ["en", "plus the largest monthly AI credit grant"],
       ["es", "más la mayor asignación mensual de créditos de IA"],
       ["fr", "plus la plus grosse dotation mensuelle de crédits IA"],
       ["nl", "plus de grootste maandelijkse AI-credittoekenning"],
     ] as Array<[DictionaryLocale, string]>) {
-      expect(localeCreditLeadershipFaults(v(locale, honest), live, "enterprise"), locale).toEqual([]);
+      expect(localeCreditLeadershipFaults(v(locale, honest), live, "pro"), locale).toEqual([]);
       // The claim stated while the matrix contradicts it — the lower plan
       // catching up, which leaves every string true and the comparative false.
       expect(
-        localeCreditLeadershipFaults(v(locale, honest), { ...live, pro: 900 }, "enterprise").join(" "),
+        localeCreditLeadershipFaults(v(locale, honest), { ...live, community: 900 }, "pro").join(" "),
         locale,
-      ).toContain("but enterprise grants 500");
+      ).toContain("but pro grants 25");
       // …and the leader ARGUMENT itself has to bite: the same numbers, claimed
       // for the wrong plan. This is the case that shipped for a whole wave as
       // `undefined` and reported a plan nobody could buy.
       expect(
-        localeCreditLeadershipFaults(v(locale, honest), live, "pro").join(" "),
+        localeCreditLeadershipFaults(v(locale, honest), live, "community").join(" "),
         locale,
-      ).toContain("but pro grants 25");
+      ).toContain("but community grants 5");
     }
     // Deletion: dropping the claim entirely.
-    expect(localeCreditLeadershipFaults(v("en", "plus priority support"), live, "enterprise")).toEqual([
+    expect(localeCreditLeadershipFaults(v("en", "plus priority support"), live, "pro")).toEqual([
       "en k: never claims the largest monthly AI credit grant",
     ]);
   });

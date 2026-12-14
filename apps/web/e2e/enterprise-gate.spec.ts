@@ -10,6 +10,8 @@ import {
   communityLimit,
   mintLoginPathBySql,
   grantCompetitionPassSql,
+  invalidateOrgEntitlements,
+  setBoolEntitlementOverrideSql,
   setOwnerStaffSql,
 } from "./helpers";
 // Type-only — erased at build, so it never triggers `@/` alias resolution or
@@ -17,42 +19,43 @@ import {
 // header comment on `PassKey`).
 import type { PassKey } from "../src/lib/currency";
 
-// W4 Task 5 (N1) — the enterprise tier and V393's moved caps had no browser
-// proof. Five mechanisms are asserted here:
+// The staff gate (plan limits PR 5, E1b). There is no Enterprise plan: the two keys it alone held, `api.write` and
+// `dashboard.branding` (badge removal), are SWITCHED ON PER ORGANISATION BY STAFF, through an `org_entitlement_overrides` row,
+// and no self-serve plan carries either. (The file keeps the name it was written under, W4 Task 5 / N1.) Five mechanisms:
 //
 //   C1  schedule.checkpoints.max ROLLS a window rather than 402ing at the cap
 //       (#382) — enumerated across the whole plan table, because this is
 //       exactly the number (pro 5 -> 10, V393) a deleted spec once hardcoded
-//       and never noticed move.
-//   C2  api.write is the enterprise-only scope on api key minting, both
-//       directions (a plan with api.access but not api.write; a plan with
-//       neither).
-//   C3  dashboard.branding's real surface (see note below — NOT a settings
-//       paywall, which this key does not have).
+//       and never noticed move. Every plan an organisation can hold has a
+//       finite cap, so the old "unlimited" row is gone with the plan.
+//   C2  api.write is staff-granted on api key minting, both directions and
+//       the sequence: Pro refuses a write scope (402 naming api.write) and
+//       still mints a read key; a staff override lets the SAME write scope
+//       mint; a plan with neither api.access nor api.write fails on
+//       api.access, a different refusal.
+//   C3  dashboard.branding's real surface: the public "Powered by Seazn
+//       Club" footer. Community and Pro carry it, a staff override on one
+//       organisation removes it, and removing the override brings it back
+//       (see note below — NOT a settings paywall, which this key does not
+//       have). The Seazn mark itself, on every OTHER surface, is proven by
+//       `src/server/__tests__/seazn-mark-surfaces.test.ts`.
 //   C4  SKIPPED. `officials.auto` competition-scoping already has full,
 //       both-direction, three-route HTTP coverage in
 //       `e2e/pass-scope-officials.spec.ts` (W2 T6, merged). Re-writing it here
-//       would assert nothing new and cost a slow duplicate browser test — the
-//       same call the brief itself made for the enterprise-ceiling ladder
-//       (already covered by entitlements-v18-enterprise-ceiling.test.ts).
-//   C5  /admin/entitlements renders one column per plan, enterprise included.
+//       would assert nothing new and cost a slow duplicate browser test.
+//   C5  /admin/entitlements renders one column per plan the admin knows.
 //
-// ── Why C3 is not what the plan brief described ─────────────────────────────
-// The brief's premise was a `settings?tab=branding` panel gated by
-// `[data-feature="dashboard.branding"]`, offering "Contact us" instead of
-// "Go Pro". That surface does not exist. `dashboard.branding` was split from
-// the org brand-COLOUR picker in V397 (entitlements v18 W2 T17) and is now
-// "badge removal, alone" (server/public-site/data.ts:354) — there is no
-// settings tab, no write action, and therefore no `requireFeature` call and no
-// PaymentRequiredError for this key anywhere in the app (grepped exhaustively:
-// its only runtime consumer is `org_has_feature(o.id, 'dashboard.branding')`
-// in loadOrg). There is also no "Contact us" CTA anywhere in the product for
-// enterprise at all — `/pricing` and the org settings billing upgrade grid
-// both omit the enterprise card entirely (grepped; zero hits for "Contact
-// us"). So the real, and previously undriven, surface of this key is the
-// PUBLIC "Powered by Seazn Club" attribution footer
-// (`(public)/live/[orgSlug]/layout.tsx:110`, `{org.branded ? null : (...)}`)
-// — unauthenticated, and exactly the mechanism V396 made enterprise-only.
+// ── Why C3 is not a settings paywall ────────────────────────────────────────
+// `dashboard.branding` was split from the org brand-COLOUR picker in V397
+// (entitlements v18 W2 T17) and is "badge removal, alone"
+// (server/public-site/data.ts) — there is no settings tab, no write action,
+// and therefore no `requireFeature` call and no PaymentRequiredError for this
+// key anywhere in the app: its only runtime consumer is
+// `org_has_feature(o.id, 'dashboard.branding')` in loadOrg. The real surface
+// is the PUBLIC "Powered by Seazn Club" attribution footer
+// (`(public)/live/[orgSlug]/layout.tsx`, `{org.branded ? null : (...)}`),
+// unauthenticated. The customer-facing words for both keys are the
+// "Contact us" sentences in `lib/feature-copy.ts`.
 //
 // ── Why C5 reads entitlement-admin.ts as TEXT, not as a module ──────────────
 // `entitlement-admin.ts` re-exports `lib/currency.ts`'s `ALL_PLAN_KEYS`, and
@@ -100,7 +103,7 @@ async function withDb<T>(fn: (sql: import("postgres").Sql) => Promise<T>): Promi
   }
 }
 
-type PlanArg = "community" | "pro" | "event_pass" | "event_pass_l" | "enterprise";
+type PlanArg = "community" | "pro" | "event_pass" | "event_pass_l";
 
 interface Rig {
   orgId: string;
@@ -186,18 +189,13 @@ test.describe("save points roll a window rather than refusing", () => {
   // Enumerate the TABLE, not a sample: the pro rung moved 5 -> 10 under V393
   // right next to three plans that did not, and that is exactly the kind of
   // drift a single-sample test cannot see.
-  for (const plan of ["community", "pro", "event_pass", "event_pass_l", "enterprise"] as const) {
+  for (const plan of ["community", "pro", "event_pass", "event_pass_l"] as const) {
     test(`${plan}: the cap+1th save point evicts the oldest, and nothing 402s`, async ({ page }) => {
       const cap = await planCapSql(CHECKPOINTS, plan);
-      if (cap == null) {
-        // enterprise is unlimited (null cap). Assert that fact rather than
-        // skip it — a skipped row proves nothing, and "unlimited" is a real
-        // claim about the plan.
-        expect(plan, `${plan} has a null ${CHECKPOINTS} cap — only enterprise may`).toBe(
-          "enterprise",
-        );
-        return;
-      }
+      // Anti-vacuity: a plan with no row, or a null (unlimited) cap, would skip the roll below and still read green. Every plan an
+      // organisation can hold has a finite cap, so a missing or null one is a FAILURE here rather than a skipped row.
+      expect(typeof cap, `${plan} has a finite ${CHECKPOINTS} cap`).toBe("number");
+      if (typeof cap !== "number") return;
 
       const rig = await seedOrgOnPlan(plan);
       await signIn(page, rig.ownerEmail);
@@ -235,41 +233,58 @@ test.describe("save points roll a window rather than refusing", () => {
 });
 
 // ===========================================================================
-// C2 — api.write is the enterprise-only scope (api-keys.ts:42, :47)
+// C2 — api.write is staff-granted (api-keys.ts: api.access first, api.write second)
 // ===========================================================================
 
-test.describe("api.write is the enterprise-only scope", () => {
-  test("refuses a write-scoped key on pro, and STILL mints a read-only one", async ({ page }) => {
+/** The message a 402 carries, whichever field the envelope put the feature in. */
+const refusalText = (r: { error?: unknown }): string =>
+  ((r.error as Record<string, unknown> | undefined)?.feature as string | undefined) ??
+  (r.error as { message?: string } | undefined)?.message ??
+  "";
+
+test.describe("api.write is staff-granted", () => {
+  test("refuses a write-scoped key on pro, STILL mints a read-only one, and mints the write scope once staff grant api.write", async ({
+    page,
+  }) => {
     const rig = await seedOrgOnPlan("pro");
     await signIn(page, rig.ownerEmail);
+    const mint = (name: string, scopes: string[]) =>
+      apiJson<{ secret: string }>(page.request, `/api/v1/orgs/${rig.orgId}/api-keys`, "POST", { name: `${TAG}-${name}`, scopes });
 
-    const refused = await apiJson(page.request, `/api/v1/orgs/${rig.orgId}/api-keys`, "POST", {
-      name: `${TAG}-write`,
-      scopes: ["read", "write"],
-    });
+    // No self-serve plan holds the key: the matrix says so, so the 402 below is the catalogue's doing and not a coincidence.
+    expect(await planFlagSql("api.write", "pro"), "premise: pro does not hold api.write").not.toBe(true);
+    expect(await planFlagSql("api.write", "community"), "premise: nor does community").not.toBe(true);
+
+    const refused = await mint("write", ["read", "write"]);
     expect(refused.status, "a write scope on pro must be refused").toBe(402);
-    expect(
-      ((refused.error as Record<string, unknown> | undefined)?.feature as string | undefined) ??
-        refused.error?.message ??
-        "",
-      "must name api.write, not just refuse",
-    ).toContain("api.write");
+    expect(refusalText(refused), "must name api.write, not just refuse").toContain("api.write");
 
     // The positive pair. Without it, a build that refused ALL key minting
     // would pass the row above and look correct.
-    const minted = await apiJson<{ secret: string }>(
-      page.request,
-      `/api/v1/orgs/${rig.orgId}/api-keys`,
-      "POST",
-      { name: `${TAG}-read`, scopes: ["read"] },
-    );
+    const minted = await mint("read", ["read"]);
     expect(minted.status, "a read-only key must still mint on pro").toBeLessThan(400);
     expect(minted.data?.secret).toBeTruthy();
+
+    // Staff grant it for THIS organisation (an override row, what /admin writes): the same request now mints.
+    await setBoolEntitlementOverrideSql(rig.orgId, "api.write", true);
+    await invalidateOrgEntitlements(page.request, rig.orgId);
+    const granted = await mint("write-granted", ["read", "write"]);
+    expect(granted.status, "a write scope mints once staff grant api.write").toBeLessThan(400);
+    expect(granted.data?.secret).toBeTruthy();
+
+    // And the grant is the organisation's alone: another Pro org is still refused.
+    const other = await seedOrgOnPlan("pro");
+    await signIn(page, other.ownerEmail);
+    const otherRefused = await apiJson(page.request, `/api/v1/orgs/${other.orgId}/api-keys`, "POST", {
+      name: `${TAG}-other`,
+      scopes: ["read", "write"],
+    });
+    expect(otherRefused.status, "another org on the same plan stays refused").toBe(402);
   });
 
-  // api.access is checked FIRST (api-keys.ts:42) and api.write second (:47).
-  // Two guards covering for each other are each untested, so one row has to
-  // separate them: a plan without api.access must fail differently.
+  // api.access is checked FIRST and api.write second. Two guards covering for
+  // each other are each untested, so one row has to separate them: a plan
+  // without api.access must fail differently.
   test("an api.access refusal is not an api.write refusal", async ({ page }) => {
     const rig = await seedOrgOnPlan("community");
     await signIn(page, rig.ownerEmail);
@@ -279,47 +294,51 @@ test.describe("api.write is the enterprise-only scope", () => {
       scopes: ["read"],
     });
     expect(res.status).toBe(402);
-    expect(
-      ((res.error as Record<string, unknown> | undefined)?.feature as string | undefined) ??
-        res.error?.message ??
-        "",
-    ).toContain("api.access");
+    expect(refusalText(res)).toContain("api.access");
   });
 });
 
 // ===========================================================================
-// C3 — dashboard.branding: the public attribution footer, enterprise-only
+// C3 — dashboard.branding: the public attribution footer, staff-granted
 // ===========================================================================
 
 test.describe("dashboard.branding gates the public attribution footer", () => {
-  test("an Enterprise org's public page hides it; a Pro org's still carries it", async ({
+  test("Community and Pro carry it; a staff override on one organisation removes it, and withdrawing the override brings it back", async ({
     page,
   }) => {
+    const community = await seedOrgOnPlan("community");
     const pro = await seedOrgOnPlan("pro");
-    const enterprise = await seedOrgOnPlan("enterprise");
+    const attribution = page.getByText("Powered by", { exact: false });
+
+    // The matrix side of the same fact, so a passing browser check below is never mistaken for a coincidence of what happened to
+    // render: no self-serve plan removes the badge.
+    expect(await planFlagSql("dashboard.branding", "community")).not.toBe(true);
+    expect(await planFlagSql("dashboard.branding", "pro")).not.toBe(true);
 
     // No auth anywhere under (public)/live — a bare page.goto is enough.
+    for (const rig of [community, pro]) {
+      await page.goto(`/live/${rig.orgSlug}`);
+      await expect(attribution, `${rig.orgSlug}: no plan buys badge removal`).toBeVisible();
+    }
+
+    // Staff grant it to the Pro org only: its footer loses the mark, the Community org's keeps it.
+    await setBoolEntitlementOverrideSql(pro.orgId, "dashboard.branding", true);
+    await invalidateOrgEntitlements(page.request, pro.orgId);
     await page.goto(`/live/${pro.orgSlug}`);
-    await expect(
-      page.getByText("Powered by", { exact: false }),
-      "pro has not paid for badge removal (enterprise-only since V396)",
-    ).toBeVisible();
+    await expect(attribution, "the staff-granted org may remove it").toHaveCount(0);
+    await page.goto(`/live/${community.orgSlug}`);
+    await expect(attribution, "an org without the grant still carries it").toBeVisible();
 
-    await page.goto(`/live/${enterprise.orgSlug}`);
-    await expect(
-      page.getByText("Powered by", { exact: false }),
-      "enterprise is the one plan that may remove it",
-    ).toHaveCount(0);
-
-    // The matrix side of the same fact, so a passing browser check above is
-    // never mistaken for a coincidence of what happened to render.
-    expect(await planFlagSql("dashboard.branding", "pro")).not.toBe(true);
-    expect(await planFlagSql("dashboard.branding", "enterprise")).toBe(true);
+    // The sequence, not just the grant: withdraw it and the mark is back.
+    await setBoolEntitlementOverrideSql(pro.orgId, "dashboard.branding", false);
+    await invalidateOrgEntitlements(page.request, pro.orgId);
+    await page.goto(`/live/${pro.orgSlug}`);
+    await expect(attribution, "withdrawn: the mark returns").toBeVisible();
   });
 });
 
 // ===========================================================================
-// C5 — /admin/entitlements renders one column per plan, enterprise included
+// C5 — /admin/entitlements renders one column per plan the admin knows
 // ===========================================================================
 
 /** `ADMIN_PLAN_LABEL` read from the live source file — see the file header for
@@ -340,7 +359,7 @@ function readAdminPlanLabel(): Record<string, string> {
 }
 
 test.describe("/admin/entitlements", () => {
-  test("renders one column per plan, enterprise included", async ({ page }) => {
+  test("renders one column per plan", async ({ page }) => {
     const labelByKey = readAdminPlanLabel();
     const expectedLabels = Object.values(labelByKey);
     expect(expectedLabels.length).toBeGreaterThan(0);
@@ -382,7 +401,7 @@ test.describe("/admin/entitlements", () => {
 // rendered `#upgrade` unconditionally would pass every existing check.
 //
 // "Genuinely non-lapsed" is the load-bearing word: `isPaid` alone
-// (`planKey !== "community"`) is not the real gate — `planLapsed` also
+// (`isPaidPlan(planKey)`) is not the real gate — `planLapsed` also
 // participates (`(!isPaid || planLapsed) && isPayer`), so a paid-but-lapsed
 // org (a stale trial, a 14-day-dunning past_due, an expired comp) still SEES
 // the grid by design (the resolver has already degraded it to community) and

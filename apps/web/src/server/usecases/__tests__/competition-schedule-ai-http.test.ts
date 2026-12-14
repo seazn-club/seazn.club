@@ -65,7 +65,6 @@ vi.mock("../ai-runs-admin", async (importOriginal) => {
 });
 
 import { sql } from "@/lib/db";
-import { invalidateOrgEntitlements } from "@/lib/entitlements";
 import type { AuthCtx } from "@/server/api-v1/auth";
 import { AiCompetitionLastResult, AiCompetitionPlanResponse } from "@/server/api-v1/schemas";
 import type { AiCompetitionPlanResponse as CompetitionPlanWire } from "@/server/api-v1/schemas";
@@ -78,7 +77,7 @@ import { createDivision } from "../divisions";
 import { createEntrants } from "../entrants";
 import { createStages, generateStageFixtures } from "../stages";
 import { GENERIC_CONFIG, seedCourts, seedOrg } from "./_seed";
-import { setOrgPlan } from "@/lib/__tests__/_billing-group";
+import { grantStaffBool } from "@/lib/__tests__/_staff-grant";
 import { recordPackPurchase, walletIdFor } from "@/lib/credits";
 import { POST as planRoute } from "@/app/api/v1/competitions/[id]/schedule/ai-plan/route";
 import { GET as lastRoute } from "@/app/api/v1/competitions/[id]/schedule/ai-last/route";
@@ -168,7 +167,7 @@ async function seedDivision(
 const ALPHA_MOVABLE = 6;
 const BETA_MOVABLE = 10;
 
-/** enterprise (api.write is Enterprise-only after V393; scheduling keys are
+/** a Pro org with a staff `api.write` grant (no plan holds api.write; scheduling keys are
  *  free on every plan now)
  *  with a funded wallet, plus two divisions on DISJOINT courts so a legal joint
  *  plan exists. */
@@ -177,9 +176,8 @@ async function seedBoard(): Promise<{
   competitionId: string;
   divisions: SeededDivision[];
 }> {
-  const { auth } = await seedOrg("community");
-  await setOrgPlan(auth.orgId, "enterprise");
-  await invalidateOrgEntitlements(auth.orgId);
+  const { auth } = await seedOrg("pro");
+  await grantStaffBool(auth.orgId, "api.write", true);
   await recordPackPurchase(await walletIdFor(auth.orgId), 100, `seed-${randomUUID()}`);
   const comp = await createCompetition(auth, {
     ends_on: "2030-12-31",

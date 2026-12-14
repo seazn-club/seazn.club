@@ -20,12 +20,10 @@ import stripePlans from "@/config/stripe-plans.json";
 // yearly charge at the plan's annual tier-2, never a monthly one — so every
 // lookup here takes the bill's cadence (`itemCadence` of its plan item).
 // Entitlements v18 (V393) retired `pro_plus`, so there is no second plan rate.
-// The other live plans have no rider for their own reasons: `community` because
-// passing the free organisation is an upgrade rather than a purchase, and
-// `enterprise` because V393 made its `orgs.max_owned` unlimited (NULL) — there
-// is no ceiling to lift, so there is nothing to sell. The per-plan SHAPE is kept
-// because a second tier may legitimately price differently if one is ever added
-// back, not because two plan rates exist now.
+// The other live plan has no rider for its own reason: `community`, because
+// passing the free organisation is an upgrade rather than a purchase. The
+// per-plan SHAPE is kept because a second tier may legitimately price
+// differently if one is ever added back, not because two plan rates exist now.
 //
 // Rates live in config/stripe-plans.json and are deliberately not restated in
 // prose here — the "$9 / $19" this comment used to quote was stale on both the
@@ -117,8 +115,7 @@ export function isOrgAddonItem(item: Stripe.SubscriptionItem): boolean {
 
 /** The catalog entry for a plan on a cadence, or undefined when that plan has
  *  no add-on on it — today every plan but `pro`. Community, because passing the
- *  free organisation is an upgrade rather than a purchase; enterprise, because
- *  its `orgs.max_owned` is unlimited (V393) and there is no ceiling to lift.
+ *  free organisation is an upgrade rather than a purchase.
  *  `interval` is the bill's own cadence (`itemCadence` of its plan item): the
  *  rider never bills on a different cycle from the plan it rides. */
 export function orgAddonForPlan(
@@ -154,7 +151,7 @@ export function planHasOrgAddon(planKey: string): boolean {
  * plan, and the old rate is not what they will be billed.
  *
  * Returns null when the plan has no rider SKU on that cadence — today that is
- * every plan except `pro` (community, enterprise and both event passes), so the
+ * every plan except `pro` (community and both event passes), so the
  * caller has nothing to sell and must not render a price at all.
  */
 export function orgAddonPriceMinor(

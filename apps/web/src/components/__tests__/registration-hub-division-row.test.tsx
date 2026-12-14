@@ -736,7 +736,7 @@ describe("RegistrationHubDivisionRow - the entrant limit's capacity and strip", 
     expect(propsOf(strip!).viewerPlan).toBe("community");
     expect(propsOf(strip!).waitingHref, "no href given: none handed on").toBeNull();
     // The plan handed on is the page's, whichever it is (a fixed "community" would offer Pro to a Pro organiser).
-    for (const plan of ["pro", "enterprise", "unknown"] as const) {
+    for (const plan of ["pro", "unknown"] as const) {
       const other = walk(RegistrationHubDivisionRow({ row: { ...BASE_ROW, capNotice: NOTICE }, context: { ...BASE_CONTEXT, viewerPlan: plan } }));
       expect(propsOf(other.find((e) => e.type === PlanCapNotice)!).viewerPlan, plan).toBe(plan);
     }

@@ -193,7 +193,7 @@ describe.skipIf(!HAS_DB)("entitlement split (doc 09 §4, doc 10)", () => {
   // The view's key CHANGED in W2 (entitlements v18 T17, V397):
   // `dashboard.branding` -> `dashboard.theme`. The colour and the "Powered by
   // seazn.club" badge shared one key until then, so V396 making badge removal
-  // enterprise-only silently emptied this blob for Pro. The assertion is
+  // a staff-only grant silently emptied this blob for Pro. The assertion is
   // unchanged and still has its teeth — override the key the view reads and
   // the colour comes back, override anything else and it does not — but it now
   // names the key that actually gates a colour. Overriding `dashboard.branding`

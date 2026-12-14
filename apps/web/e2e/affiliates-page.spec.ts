@@ -33,6 +33,18 @@ test.describe("affiliates page", () => {
       await expect(payout).toContainText(AFFILIATE_TERMS.payoutMinimum);
       await expect(payout).toContainText(AFFILIATE_TERMS.payoutMethod);
 
+      // What earns commission, in the owner's words: Pro payments and the one-off purchases, add-ons nothing.
+      const earn = page.getByTestId("affiliates-earn");
+      await expect(earn).toBeVisible();
+      await expect(earn).toContainText(`${AFFILIATE_TERMS.percent}%`);
+      await expect(earn).toContainText("Event Pass");
+      await expect(page.getByTestId("affiliates-earn-none")).toContainText("Add-ons");
+      // The way on to the kit, at a real tap size.
+      const kit = page.getByTestId("affiliates-kit-link");
+      await expect(kit).toBeVisible();
+      await expect(kit).toHaveAttribute("href", "/en/affiliates/kit");
+      expect((await kit.boundingBox())?.height ?? 0).toBeGreaterThanOrEqual(40);
+
       const cta = page.getByTestId("affiliates-join");
       await expect(cta).toBeVisible();
       await expect(cta).toHaveAttribute("href", AFFILIATE_PORTAL_URL);
@@ -57,6 +69,18 @@ test.describe("affiliates page", () => {
     await link.click();
     await expect(page).toHaveURL(/\/affiliates$/);
     await expect(page.getByTestId("affiliates-join")).toBeVisible();
+    await ctx.close();
+  });
+
+  test("the kit link opens the kit page, and the kit's earnings sentence is the one this page prints", async ({ browser }) => {
+    const ctx = await anon(browser);
+    const page = await ctx.newPage();
+    await page.goto("/en/affiliates");
+    const sentence = (await page.getByTestId("affiliates-earn").innerText()).trim();
+    await page.getByTestId("affiliates-kit-link").click();
+    await expect(page).toHaveURL(/\/en\/affiliates\/kit$/);
+    await expect(page.getByTestId("kit-ticket")).toBeVisible();
+    expect((await page.getByTestId("kit-earn").innerText()).trim(), "one sentence, two pages").toBe(sentence);
     await ctx.close();
   });
 

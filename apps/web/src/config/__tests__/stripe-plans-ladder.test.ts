@@ -625,7 +625,7 @@ describe("the platform fee ladder — the rules themselves", () => {
   // whether the guard can SEE the faults it is written for. These are the
   // mutants, as cases.
   const LIVE: LadderShape = {
-    plans: ["community", "pro", "event_pass", "event_pass_l", "enterprise"],
+    plans: ["community", "pro", "event_pass", "event_pass_l"],
     free: "community",
     rungs: ["event_pass", "event_pass_l"],
   };
@@ -636,7 +636,6 @@ describe("the platform fee ladder — the rules themselves", () => {
         pro: 300,
         event_pass: 250,
         event_pass_l: 250,
-        enterprise: 100,
         ...over,
       }),
     );

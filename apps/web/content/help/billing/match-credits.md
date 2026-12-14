@@ -30,7 +30,6 @@ Open **Settings** and choose **Credits**. The page has two sides, switched at th
 | --- | --- |
 | Community | {{plan:streaming.credits.monthly:community}} |
 | Pro | {{plan:streaming.credits.monthly:pro}} |
-| Enterprise | {{plan:streaming.credits.monthly:enterprise}} |
 
 Free credits that are not used by the end of the month expire. The history shows them as **Unused free credits expired**.
 
@@ -47,9 +46,11 @@ The credits that expire first are spent first: this month's free credits, or an 
 
 If the payment is still processing, the page says so, and the credits arrive as soon as it clears. Bought credits never expire.
 
+While a sale on Seazn credit packs is running, each pack shows the price you pay and a tag saying how much is off, beside the usual price struck through. The sale applies on its own: the price shown is the price you pay, the discount comes off the pack's total, and there is no code to enter. A checkout that carries the sale has no promotion-code box. When the sale ends, packs go back to their usual price.
+
 ## Streaming on an Event Pass
 
-**Free on an Event Pass:** streaming to your own channel, like YouTube. On a competition with a live [Event Pass](/help/billing/event-pass), a match streamed to a YouTube channel you connected, or to a stream key you added, spends no Seazn credit. Under that destination the match's **Stream** panel reads **Free with your Event Pass**, and **Go live** is there even when your balance is 0.
+**With an Event Pass:** unlimited streams to your own channel (YouTube). On a competition with a live [Event Pass](/help/billing/event-pass), a match streamed to a YouTube channel you connected, or to a stream key you added, spends no Seazn credit. Under that destination the match's **Stream** panel reads **Unlimited with your Event Pass**, and **Go live** is there even when your balance is 0.
 
 With a live Event Pass and no destination picked on the match, your own channel is the one selected, ahead of Seazn Hosted, if you have connected one.
 

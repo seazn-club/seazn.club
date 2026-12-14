@@ -1,7 +1,7 @@
 // Shared state and helpers (pass/fail counters, check, sessions, the HTTP/DB helpers, tag): see the header of that file.
 import { readFileSync } from "node:fs";
 import { assertPlayerCopyClean, planCapFragments, scanPlayerCopy, type PlayerPage } from "../../../apps/web/src/lib/player-plan-copy.ts";
-import { newSession, call, check, signIn, tag, v1, v1data, smokeDb, planCap, planFigure, html, setPlan, insertEntitlementOverride, removeEntitlementOverride } from "../harness.ts";
+import { newSession, call, check, signIn, tag, v1, v1data, smokeDb, planCap, planFigure, html, setPlan, grantPass, insertEntitlementOverride, removeEntitlementOverride } from "../harness.ts";
 
 /**
  * The plan's entrant cap (`entrants.per_division.max`), over real HTTP against a Community organisation.
@@ -17,6 +17,8 @@ import { newSession, call, check, signIn, tag, v1, v1data, smokeDb, planCap, pla
  *   6. (B4) the organiser's desk says so: the entrants tab and the registration hub show the near-the-limit line, the at-the-limit line
  *      with who is waiting and the offer, nothing for a division that has started, and, after the upgrade, the room line (nobody promoted);
  *   7. (B4) a player is told none of it: every public page of the full division, in every language, is free of plan wording.
+ *   8. (PR 5, E1b) the Seazn mark stays on the public site: `/live/<org>` carries the dictionary's "Powered by" text for a Community
+ *      organisation, a Pro one and a Community one with an Event Pass (badge removal is staff-granted; no plan buys it).
  *
  * The cap is read from `plan_entitlements` (the table the resolver reads), never typed here, so a re-cut moves the checks with it.
  * Every count that is checked is printed, so a run that checked nothing is visible.
@@ -420,4 +422,31 @@ export async function planLimitsSuite(): Promise<void> {
   );
   check("plan limits: the room line makes no offer", afterUpgrade.offers === 0);
   console.log(`plan limits: after the upgrade - entrants ${waitingAfter}, waiting ${waitlisted.length}, room line "${afterUpgrade.room}"`);
+
+  // --- 11. the Seazn mark stays on the public site, on every plan (PR 5, E1b) --------------------------------------------------------
+  // Badge removal (`dashboard.branding`) is switched on by staff for one organisation and no plan holds it, so the footer's "Powered by"
+  // line must be in the server's HTML for Community, Pro and a Community organisation holding an Event Pass. The expected text is the en
+  // dictionary's own sentence with the brand slot cut out (never typed here), counted in the page body.
+  const publicDict = JSON.parse(readFileSync(new URL("../../../apps/web/src/dictionaries/en/public.json", import.meta.url), "utf8")) as Record<string, string>;
+  const poweredBy = publicDict["layout.poweredBy"].split("{brand}")[0].trim();
+  check("plan limits: premise - the dictionary's powered-by sentence has text before its brand slot", poweredBy.length > 0);
+  const markCount = (body: string): number => body.split(poweredBy).length - 1;
+  let markChecked = 0;
+  // Read at the plan state each context needs: the page is fetched as soon as the organisation is put in that state.
+  const readMark = async (label: string, path: string): Promise<void> => {
+    const page = await html(owner, path);
+    check(`plan limits: ${label} - the public page renders`, page.status === 200);
+    const n = markCount(page.body);
+    check(`plan limits: ${label} - the footer carries the Seazn mark ("${poweredBy}")`, n >= 1);
+    markChecked++;
+    console.log(`plan limits: Seazn mark - ${label}: "${poweredBy}" x${n}`);
+  };
+  // Pro: the organisation is on Pro here after section 9.
+  await readMark("Pro", `/live/${orgSlug}`);
+  await setPlan(who.org_id, "community", owner);
+  await readMark("Community", `/live/${orgSlug}`);
+  await grantPass(who.org_id, comp.id, "event_pass");
+  await readMark("Community + Event Pass (organisation page)", `/live/${orgSlug}`);
+  await readMark("Community + Event Pass (the passed competition)", `/live/${orgSlug}/${comp.slug}`);
+  check("plan limits: the Seazn mark sweep checked every context (anti-vacuity)", markChecked === 4);
 }

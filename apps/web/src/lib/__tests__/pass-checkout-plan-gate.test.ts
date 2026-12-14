@@ -1,13 +1,7 @@
-// The pass-checkout route refuses a paid org — "Your plan already includes
-// every Event Pass feature." It used to decide that from the raw
-// `subscriptions.plan_key` column, which keeps saying 'pro' after a comp lapses
-// or a subscription is cancelled. So a lapsed org was told its plan covered the
-// pass when it no longer did, and was blocked from a purchase it was entitled to
-// make. Task 21 then made the upgrade page render from `orgPlanKey`, which
-// applies those read-time degradations — leaving a visible buy button that 400s.
-//
-// The route now judges eligibility through the same resolver as the page, so
-// there is one answer to "is this org on a paid plan".
+// The pass-checkout route sells a pass exactly where it adds something to the organisation's resolved plan: the gate is computed
+// from `plan_entitlements`, one plan at a time (`passBeatsPlan`), and the plan it is asked about comes from `orgPlanKey`, the same
+// resolver the upgrade page renders from. Community and Pro are the only plans, and the one-rung pass beats both, so both may buy;
+// the rest of this file is the checkout's own behaviour (the rung it is asked for, the mint guard, a re-buy, a finished competition).
 //
 // Real Postgres required; skipped without DATABASE_URL.
 import { afterAll, beforeAll, beforeEach, describe, it, expect, vi } from "vitest";
@@ -121,8 +115,7 @@ import { POST as passCheckoutPOST } from "@/app/api/billing/pass-checkout/route"
 import { maybeAlertPassRungMismatch, reconcilePassCheckout } from "@/lib/billing";
 import { passCheckoutErrorKey } from "@/lib/pass-ladder";
 import { fetchPassCheckoutClientSecret } from "@/lib/billing-checkout-client";
-import { orgPlanKey } from "@/lib/entitlements";
-import { passBeatsPlan, passExceedsPlan, type EntitlementRow } from "@/lib/pass-vs-plan";
+import { passBeatsPlan, type EntitlementRow } from "@/lib/pass-vs-plan";
 import { passGrantsByRung, planFiniteInt } from "./_plan-catalogue";
 import { retrieveInSyncPassPrice } from "./_pass-price-fixture";
 import { processStripeEvent } from "@/server/usecases/billing-events";
@@ -188,7 +181,7 @@ const req = (competitionId: string, body?: Record<string, unknown>) =>
 
 // A plan that is NOT a pass rung, for the one test that needs a price some OTHER plan holds: the mint guard must accept the retired rung's
 // stored price and no other plan's.
-const OTHER_PLAN = "enterprise";
+const OTHER_PLAN = "pro";
 
 afterAll(async () => {
   if (!HAS_DB) return;
@@ -223,106 +216,8 @@ const giveOtherPlanPrice = async (priceId: string) => {
   planPrice.rows.set(OTHER_PLAN, priceId);
 };
 
-describe.skipIf(!HAS_DB)("pass-checkout eligibility uses the resolver, not raw plan_key", () => {
-
-  /** A temporary `plans` row that COVERS the rung: it carries a copy of the rung's rows for exactly the keys where the rung beats Pro
-   *  (the keys the one-rung pass added over Pro: divisions, places per division (128 over Pro's 64, owner decision 2026-12-13), courts at
-   *  once, own-channel streaming, and since V577 §3 the card fee in basis points, the pass's 2.5% under Pro's 3%; `registration.fee_bps`
-   *  is lower-is-better). `passBeatsPlan`
-   *  compares only keys present on both sides, so a plan holding those keys at the rung's own values leaves nothing for the rung to
-   *  add. Deliberately NOT a copy of every row: the streaming suites scan `streaming.overlay`, `.relay` and `.credits.monthly` raw
-   *  across all plans, and a worker running them in parallel would see a stray row. The refusal witness, now that no seeded paid plan
-   *  covers the one-rung pass. Torn down in `finally` (subscriptions repointed first), never left for a sweep to see. */
-  const withCoveringPlan = async (passKey: string, run: (planKey: string) => Promise<void>): Promise<void> => {
-    const key = `tmp_cover_${randomUUID().slice(0, 8)}`;
-    await sql`insert into plans (key, name) values (${key}, ${"Temp " + key})`;
-    try {
-      const rowsOf = (plan: string) =>
-        sql<EntitlementRow[]>`select feature_key, bool_value, int_value from plan_entitlements where plan_key = ${plan}`;
-      const proRows = await rowsOf("pro");
-      const beating = (await rowsOf(passKey)).filter((r) => passBeatsPlan([r], proRows)).map((r) => r.feature_key);
-      expect(
-        beating.sort(),
-        "premise: the keys where the pass beats Pro are these five; its credits are given once, so they are not compared with a month's",
-      ).toEqual([
-        "divisions.per_competition.max",
-        "entrants.per_division.max",
-        "registration.fee_bps",
-        "streaming.courts_at_once.max",
-        "streaming.own_channel_free",
-      ]);
-      const copied = await sql`
-        insert into plan_entitlements (plan_key, feature_key, bool_value, int_value)
-        select ${key}, feature_key, bool_value, int_value from plan_entitlements
-         where plan_key = ${passKey} and feature_key in ${sql(beating)}`;
-      expect(copied.count, "every beating key was copied").toBe(beating.length);
-      await run(key);
-    } finally {
-      await sql`update subscriptions set plan_key = 'community' where plan_key = ${key}`;
-      await sql`delete from plan_entitlements where plan_key = ${key}`;
-      await sql`delete from plans where key = ${key}`;
-    }
-  };
-
-  it("lets an org whose COMP HAS LAPSED buy a pass, though plan_key still says a plan that covers it", async () => {
-    // The raw `subscriptions.plan_key` keeps naming the covering plan after the comp lapses, and that plan really does cover the pass,
-    // so a route that read the raw key would REFUSE. The resolver (`orgPlanKey`) degrades the org to community, which may buy. (Pro
-    // can no longer carry this guard: the one-rung pass beats Pro, so a raw 'pro' read would also answer 200.)
-    await withCoveringPlan("event_pass", async (planKey) => {
-      const { orgId, compId } = await seedOrgWithComp();
-      await givePrice();
-      // `comped_until` is in the past, so the resolver degrades the org to community.
-      await sql`with _owner as (
-        insert into users (email, display_name, email_verified)
-        values ('seedowner-' || gen_random_uuid() || '@test.local', 'Seed Owner', true)
-        returning id
-      ),
-      _seed_sub as (
-        insert into subscriptions (owner_user_id, plan_key, status, currency, comped_until)
-        select coalesce(o.created_by, (select id from _owner)), ${planKey}, 'active', 'usd', now() - interval '1 day' from organizations o where o.id = ${orgId}
-        returning id
-      )
-      update organizations set subscription_id = (select id from _seed_sub) where id = ${orgId}`;
-      authState.orgId = orgId;
-
-      // Both halves of the premise, so the 200 below can only come from the resolver: the raw key refuses, the resolved plan allows.
-      const [{ raw }] = await sql<{ raw: string }[]>`
-        select s.plan_key as raw from subscriptions s join organizations o on o.subscription_id = s.id where o.id = ${orgId}`;
-      expect(raw, "premise: the raw column still names the covering plan").toBe(planKey);
-      expect(await passExceedsPlan("event_pass", raw), "premise: the raw plan covers the pass, so a raw read would refuse").toBe(false);
-      expect(await orgPlanKey(orgId), "premise: the resolver degrades the lapsed comp to community").toBe("community");
-      expect(await passExceedsPlan("event_pass", "community"), "premise: community may buy").toBe(true);
-
-      const res = await passCheckoutPOST(req(compId));
-      expect(res.status).toBe(200);
-      expect(stripeMock.checkoutCreate).toHaveBeenCalledTimes(1);
-    });
-  });
-
-  it("still refuses an org on a genuinely live paid plan that covers the pass", async () => {
-    await withCoveringPlan("event_pass", async (planKey) => {
-      const { orgId, compId } = await seedOrgWithComp();
-      await givePrice();
-      await sql`with _owner as (
-        insert into users (email, display_name, email_verified)
-        values ('seedowner-' || gen_random_uuid() || '@test.local', 'Seed Owner', true)
-        returning id
-      ),
-      _seed_sub as (
-        insert into subscriptions (owner_user_id, plan_key, status, currency)
-        select coalesce(o.created_by, (select id from _owner)), ${planKey}, 'active', 'usd' from organizations o where o.id = ${orgId}
-        returning id
-      )
-      update organizations set subscription_id = (select id from _seed_sub) where id = ${orgId}`;
-      authState.orgId = orgId;
-
-      const res = await passCheckoutPOST(req(compId));
-      expect(res.status).toBe(400);
-      expect(stripeMock.checkoutCreate).not.toHaveBeenCalled();
-    });
-  });
-
-  // v17 gap #327 — the refusal above is now about COVERAGE, not about being
+describe.skipIf(!HAS_DB)("pass-checkout eligibility is computed from the plan's rows (v17 #327)", () => {
+  // v17 gap #327 — the gate is about COVERAGE, not about being
   // paid. Pro holds fewer divisions and courts than the pass, so a Pro organiser
   // running a larger event has something real to buy and used to be refused it
   // while being told their plan covered it.
@@ -366,20 +261,6 @@ describe.skipIf(!HAS_DB)("pass-checkout eligibility uses the resolver, not raw p
     const res = await passCheckoutPOST(req(compId, { pass_key: "event_pass" }));
     expect(res.status).toBe(beats ? 200 : 400);
     expect(stripeMock.checkoutCreate).toHaveBeenCalledTimes(beats ? 1 : 0);
-  });
-
-  it("refuses ENTERPRISE the pass — that plan really is a superset", async () => {
-    // Enterprise carries no entrant ceiling at all, so the pass adds nothing to it. This
-    // is what stops #327 from becoming "paid orgs may buy passes": the gate is
-    // computed from plan_entitlements, one plan at a time.
-    const { orgId, compId } = await seedOrgWithComp();
-    await givePrice();
-    await seedPaid(orgId, "enterprise");
-    authState.orgId = orgId;
-
-    const res = await passCheckoutPOST(req(compId, { pass_key: "event_pass" }));
-    expect(res.status).toBe(400);
-    expect(stripeMock.checkoutCreate).not.toHaveBeenCalled();
   });
 
   it("still lets a plain community org buy", async () => {

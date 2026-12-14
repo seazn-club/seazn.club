@@ -26,6 +26,7 @@ import { builtinModules } from "@seazn/engine/sports";
 import { sql } from "@/lib/db";
 import { invalidateOrgEntitlements } from "@/lib/entitlements";
 import { setOrgPlan } from "@/lib/__tests__/_billing-group";
+import { grantStaffBool } from "@/lib/__tests__/_staff-grant";
 import { ruleErrorMessage, ruleRefusalText } from "@/lib/rule-errors";
 import { msg } from "@/lib/messages";
 import es from "@/dictionaries/es/ui.json";
@@ -61,9 +62,9 @@ const base = { win: { regulation: 3 }, draw: 1, loss: { regulation: 0 }, shootou
 const withBonus = { ...base, bonuses: [{ when: "forfeit_loss" as const, points: 1 }] };
 const withForfeit = { ...base, forfeit: { winnerPoints: 3, loserPoints: 0 } };
 
-/** An org with a real owner (an API key needs a session's user; a `manage` key needs `api.write`, Enterprise-only since
- *  V393). */
-async function seedOrg(plan: "pro" | "community" | "enterprise" = "pro"): Promise<AuthCtx> {
+/** An org with a real owner (an API key needs a session's user; a `manage` key needs `api.write`, which no plan holds: `keyFor` below
+ *  has staff grant it to the one organisation). */
+async function seedOrg(plan: "pro" | "community" = "pro"): Promise<AuthCtx> {
   const suffix = randomUUID().slice(0, 8);
   const owner = await makeUser("owner");
   const [{ id: orgId }] = await sql<{ id: string }[]>`
@@ -611,6 +612,7 @@ describe.skipIf(!HAS_DB)("W2d T10 the division save re-asks coverage for every s
 // ---------------------------------------------------------------------------------------------------------------------
 
 async function keyFor(auth: AuthCtx): Promise<string> {
+  await grantStaffBool(auth.orgId, "api.write", true);
   return (await createApiKey(auth, { name: `k-${randomUUID().slice(0, 6)}`, scopes: ["manage"] })).secret;
 }
 const keyed = (secret: string, method: string, path: string, body: unknown): Request =>
@@ -689,7 +691,7 @@ describe.skipIf(!HAS_DB)("W2d T10 fix round 1 I2: a FLAT rule over a sport that 
 
 describe.skipIf(!HAS_DB)("ST-G8 over the real HTTP route", () => {
   it("W2d T10: 422 POINTS_OUTCOME_UNCOVERED carries the outcomes, and a client says it in the reader's language", async () => {
-    const auth = await seedOrg("enterprise");
+    const auth = await seedOrg("pro");
     const secret = await keyFor(auth);
     const { divisionId } = await seedDivision(auth, "cricket", "t20");
     const s = await seedStage(auth, divisionId, 1, "league");
@@ -707,7 +709,7 @@ describe.skipIf(!HAS_DB)("ST-G8 over the real HTTP route", () => {
   });
 
   it("fix round 1 I2: over HTTP a flat rule on IIHF ice hockey is 422 POINTS_SPLIT_FLATTENED with its splits, and a client says it in the reader's language", async () => {
-    const auth = await seedOrg("enterprise");
+    const auth = await seedOrg("pro");
     const secret = await keyFor(auth);
     const { divisionId } = await seedDivision(auth, "icehockey", "iihf");
     const s = await seedStage(auth, divisionId, 1, "league");
@@ -726,7 +728,7 @@ describe.skipIf(!HAS_DB)("ST-G8 over the real HTTP route", () => {
   });
 
   it("over HTTP the base rule lands 200 with the stored rule in the answer, and so does a bonus rule (X-PT-1; all scoring is free)", async () => {
-    const auth = await seedOrg("enterprise");
+    const auth = await seedOrg("pro");
     const secret = await keyFor(auth);
     const { divisionId } = await seedDivision(auth, "badminton", "short");
     const s = await seedStage(auth, divisionId, 1, "league");
@@ -739,7 +741,7 @@ describe.skipIf(!HAS_DB)("ST-G8 over the real HTTP route", () => {
   });
 
   it("the body: {} is refused; an unknown key is refused; a top-level decider is refused NAMING the key and where to set it (M-6), on the PUT and on POST /stages", async () => {
-    const auth = await seedOrg("enterprise");
+    const auth = await seedOrg("pro");
     const secret = await keyFor(auth);
     const { divisionId } = await seedDivision(auth, "football", "11-a-side");
     const s = await seedStage(auth, divisionId, 1, "knockout");
@@ -784,7 +786,7 @@ describe.skipIf(!HAS_DB)("ST-G8 over the real HTTP route", () => {
   // create door uses, so a decider that is neither `shootout` nor `extraTime` gets the same named 400 over the real
   // routes, never zod's "Invalid input" (which would leave the door's named refusal unreachable: M-6 pt4).
   it("R-13b-1 a top-level decider only the engine declares (superOver, tiebreakRungs, tieBoard, overtime) is refused NAMING the key on all three routes; nothing written", async () => {
-    const auth = await seedOrg("enterprise");
+    const auth = await seedOrg("pro");
     const secret = await keyFor(auth);
     const { divisionId } = await seedDivision(auth, "cricket", "t20");
     const s = await seedStage(auth, divisionId, 1, "knockout");
@@ -892,7 +894,7 @@ describe.skipIf(!HAS_DB)("M6 config.points: null at create and replace means no 
   });
 
   it("over the real routes: POST and PUT /divisions/{id}/stages accept `config.points: null` (201 / 200), never a 400", async () => {
-    const auth = await seedOrg("enterprise");
+    const auth = await seedOrg("pro");
     const secret = await keyFor(auth);
     const { divisionId } = await seedDivision(auth, "badminton", "short");
     const post = await postStagesRoute(

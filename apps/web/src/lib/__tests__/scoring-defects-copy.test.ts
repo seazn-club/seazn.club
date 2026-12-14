@@ -93,7 +93,7 @@ describe("item 3: the dead seq-conflict tip is gone", () => {
   });
 });
 
-// ── Item 4: "a Pro feature" for something the Event Pass and Enterprise also include ──────────────────────────────────
+// ── Item 4: "a Pro feature" for something the Event Pass also includes ──────────────────────────────────
 // The signed audit download is the `scoring.audit_export` feature: every plan has it except the free Community plan, and
 // an Event Pass unlocks it for its own competition. The lock's label and hint therefore name the GATE (a paid plan or an
 // Event Pass), never a plan list, which goes stale the next time the catalogue moves.
@@ -171,6 +171,5 @@ describe.skipIf(!HAS_DB)("item 4: the plan catalogue behind the signed-audit cop
     ).toEqual([]);
     expect(granted.has("pro"), "pro").toBe(true);
     expect([...granted].some((k) => k.startsWith("event_pass")), "the Event Pass rungs").toBe(true);
-    expect(granted.has("enterprise"), "enterprise").toBe(true);
   });
 });

@@ -9,8 +9,6 @@ describe("planLabel", () => {
   it("spells the paid plans the way the product does", () => {
     expect(planLabel("pro")).toBe("Pro");
     expect(planLabel("community")).toBe("Community");
-    // Entitlements v18 (V393): the above-Pro, Contact-us-only plan.
-    expect(planLabel("enterprise")).toBe("Enterprise");
   });
 
   it("never leaks a raw key: an unmapped plan is title-cased, not shown as-is", () => {

@@ -19,7 +19,6 @@ const ROWS: Row[] = [
   { viewerPlan: "pro", passGateState: "none", passOffered: false, want: "contact", why: "Pro with no pass on sale: nothing self-serve" },
   { viewerPlan: "pro", passGateState: "paid_plan", passOffered: false, want: "contact", why: "Pro with the pass held (or none to sell): the most we sell" },
   { viewerPlan: "pro", passGateState: "paid_plan", passOffered: true, want: "contact", why: "paid_plan means nothing is left to sell" },
-  { viewerPlan: "enterprise", passGateState: "none", passOffered: true, want: "contact", why: "above Pro: never the plan" },
   { viewerPlan: "unknown", passGateState: "none", passOffered: true, want: "upgrade", why: "unknown degrades to what the refusal said before" },
   { viewerPlan: "unknown", passGateState: "paid_plan", passOffered: false, want: "contact", why: "the layout says a paid plan: believed" },
   { viewerPlan: "unknown", passGateState: "held", passOffered: false, heldPassAbovePro: true, want: "contact", why: "the layout says a bigger pass is held: believed" },
@@ -30,7 +29,7 @@ describe("limitStep", () => {
     for (const r of ROWS) {
       expect(limitStep({ viewerPlan: r.viewerPlan, passGateState: r.passGateState, passOffered: r.passOffered, heldPassAbovePro: r.heldPassAbovePro ?? false }), `${r.viewerPlan}/${r.passGateState}/offered=${r.passOffered}: ${r.why}`).toBe(r.want);
     }
-    expect(ROWS.length, "anti-vacuity: every row was read").toBe(15);
+    expect(ROWS.length, "anti-vacuity: every row was read").toBe(14);
     expect(new Set(ROWS.map((r) => r.want)), "and the table reaches all three steps").toEqual(new Set(["upgrade", "pass", "contact"]));
   });
 

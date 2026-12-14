@@ -30,11 +30,12 @@ When the payment goes through, the competition's overview shows **Event Pass act
 - If you are the person who pays for the organisation's bill, the checkout can use the cards already saved on the bill. Any other owner enters a card at the checkout, and the bill's cards are never shown to them.
 - Prices are in your billing currency. Your first purchase of any kind, a pass or a subscription, sets that currency for later purchases.
 - If the same pass is paid for twice, for example by two people at once, the second payment is refunded automatically.
+- **A sale applies on its own.** During a sale on the Event Pass, the pass's price on the competition's overview, on **Plan & Billing** and on the upgrade page carries a tag saying how much is off, and the upgrade page shows the usual price struck through beside the price you pay. The price shown is the price you pay, there is no code to enter, and a checkout that carries the sale has no promotion-code box.
 
 ## When there is no Buy button
 
 - **The competition already has a pass.** The upgrade page shows **Event Pass active** instead. A competition holds one pass.
-- **Your plan already covers it.** On Enterprise, the upgrade page says **Your plan already includes every Event Pass feature, on every competition in** your organisation's name **— not just this one.** On Pro, the page offers a pass only while the pass raises something Pro caps: see [where you see the pass](/help/billing/event-pass#where-you-see-it).
+- **Your plan already covers it.** On Pro, the page offers a pass only while the pass raises something Pro caps: see [where you see the pass](/help/billing/event-pass#where-you-see-it).
 - **The competition is closed to passes.** See below.
 
 If something changed after the page loaded, for example someone else bought the pass a moment ago, choosing **Buy the pass** shows **This purchase can’t go ahead — the page may be out of date. Reload and try again.**

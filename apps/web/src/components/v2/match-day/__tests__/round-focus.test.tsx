@@ -924,6 +924,27 @@ describe("RoundFocus: an unpaid package stands the pay-and-open receipt up", () 
     expect(onChanged).not.toHaveBeenCalled();
   });
 
+  // Discount switch Task 3b: the ctx's Seazn credit pack sale goes into the receipt's `buy` beside the currency, for the chooser's tiles.
+  it("Task 3b: the receipt's `buy` carries the ctx's pack sale - a percent, none - and the credits link still has no `buy` at all", async () => {
+    let checked = 0;
+    for (const discountPercent of [50, 5, null]) {
+      net.calls.length = 0;
+      const m = mount({ ctx: { ...paidCtx, discountPercent } as MatchDayCtx });
+      await openAndAskToPay(m);
+      expect(m.receiptProps().buy, `@ ${discountPercent}`).toEqual({ orgId: "org-1", currency: "eur", discountPercent });
+      checked++;
+    }
+    expect(checked).toBe(3);
+    net.calls.length = 0;
+    const none = mount({});
+    await openAndAskToPay(none);
+    expect((none.receiptProps().buy as { discountPercent?: unknown }).discountPercent, "a ctx that says nothing hands nothing").toBeUndefined();
+    net.calls.length = 0;
+    const noCurrency = mount({ ctx: { ...paidCtx, currency: undefined, discountPercent: 50 } as MatchDayCtx });
+    await openAndAskToPay(noCurrency);
+    expect(noCurrency.receiptProps().buy, "no currency: the credits link, whatever the sale").toBeNull();
+  });
+
   it("with no currency from the page the chooser is the credits link (buy null), never a chooser that would charge in a guessed currency", async () => {
     const m = mount({ ctx: { ...paidCtx, currency: undefined } as MatchDayCtx });
     await openAndAskToPay(m);

@@ -169,7 +169,8 @@ export async function markHandoverTidyDone(id: string, staffId: string): Promise
       returning subscription_id, payload`;
     if (!row) return false;
     const customerId = (row.payload as { customerId?: unknown } | null)?.customerId;
-    // Mirror logStaffAction's columns (lib/admin.ts) on THIS tx - it opens its own connection, outside the transaction.
+    // Mirror logStaffAction's columns (lib/admin.ts) on THIS tx. It takes a tx as its last argument (`db`), so passing the tx as `db` logs
+    // inside it; this hand-written insert predates that and is left as it was.
     await tx`
       insert into staff_audit_log (actor_id, action, target_type, target_id, detail)
       values (${staffId}, 'billing_handover_tidy_done', 'platform', ${id}, ${tx.json({

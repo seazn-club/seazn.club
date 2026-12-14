@@ -212,7 +212,7 @@ export interface PublicOrg {
   id: string;
   name: string;
   slug: string;
-  branded: boolean; // dashboard.branding (enterprise) — removable seazn footer + OG badge
+  branded: boolean; // dashboard.branding (staff-granted per org) — removable seazn footer + OG badge
   /** Org brand color blob — emptied in-query without dashboard.theme (V397).
    *  A DIFFERENT key from `branded` above; see loadOrg's note. */
   branding: unknown;
@@ -549,7 +549,7 @@ async function loadOrg(orgSlug: string): Promise<PublicOrg | null> {
   //
   //   branding           org LOGO (upload + display)  free on every plan (V310)
   //   dashboard.theme    org ACCENT COLOUR            Pro and above (V397)
-  //   dashboard.branding badge removal, ALONE         enterprise only (V396)
+  //   dashboard.branding badge removal, ALONE         staff-granted per organisation (no plan holds it)
   //
   // `branded` is NOT the logo/name gate — it is the "may remove the seazn
   // attribution" perk (the Powered-by footer and the OG-card badge; see
@@ -558,7 +558,7 @@ async function loadOrg(orgSlug: string): Promise<PublicOrg | null> {
   // killed the free-tier growth lever until this was re-gated.
   //
   // The colour rode `dashboard.branding` too, until V396 made badge removal
-  // enterprise-only — and took Pro's brand colour off its public pages with
+  // a perk no plan holds — and took Pro's brand colour off its public pages with
   // it, a visible downgrade nobody bought. Four smoke checks caught that and
   // were left RED rather than edited to match the defect. Do not re-weld these:
   // `entitlements-v18-theme.test.ts` asserts the colour and the badge TOGETHER

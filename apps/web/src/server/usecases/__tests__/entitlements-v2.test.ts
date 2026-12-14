@@ -12,6 +12,7 @@ import { cricket } from "@seazn/engine/sports/cricket";
 import { icehockey } from "@seazn/engine/sports/icehockey";
 import { sql } from "@/lib/db";
 import { planFiniteInt, planInt } from "@/lib/__tests__/_plan-catalogue";
+import { grantStaffBool } from "@/lib/__tests__/_staff-grant";
 import { getLimit, invalidateOrgEntitlements } from "@/lib/entitlements";
 import type { AuthCtx } from "@/server/api-v1/auth";
 import { createCompetition, patchCompetition, listCompetitions, getCompetition } from "../competitions";
@@ -25,7 +26,7 @@ import { feeBpsFor } from "../registrations";
 
 const HAS_DB = !!process.env.DATABASE_URL;
 
-type Plan = "community" | "pro" | "enterprise";
+type Plan = "community" | "pro";
 
 const GENERIC_CONFIG = {
   resultMode: "score",
@@ -167,10 +168,10 @@ const MATRIX: { feature: string; plan: Plan; allowed: boolean }[] = [
   { feature: "cricket.dls",                   plan: "pro",       allowed: true },
   { feature: "api.access",                    plan: "community", allowed: false },
   { feature: "api.access",                    plan: "pro",       allowed: true },
-  // V393 (entitlements v18) re-homes api.write above Pro on Enterprise: score/manage keys need it (a
-  // community org's write-key attempt still 402s on api.access first, above).
+  // api.write is above every plan: score/manage keys need it, and only a staff
+  // grant for one organisation holds it (the "api.write × pro + a staff grant" test below). A community org's write-key attempt still
+  // 402s on api.access first, above.
   { feature: "api.write",                     plan: "pro",       allowed: false },
-  { feature: "api.write",                     plan: "enterprise", allowed: true },
 ];
 
 async function probe(feature: string, auth: AuthCtx): Promise<() => Promise<unknown>> {
@@ -306,6 +307,16 @@ describe.skipIf(!HAS_DB)("entitlements v2 matrix (doc 10 §1/§2)", () => {
     } else {
       await expect(act()).rejects.toMatchObject({ status: 402, featureKey: feature });
     }
+  });
+
+  it("api.write × pro + a staff grant → allowed; the grant withdrawn → refused again (featureKey api.write)", async () => {
+    const { auth } = await seedOrg("pro");
+    const act = await probe("api.write", auth);
+    await expect(act(), "Pro alone").rejects.toMatchObject({ status: 402, featureKey: "api.write" });
+    await grantStaffBool(auth.orgId, "api.write", true);
+    await expect(act(), "Pro + the staff grant").resolves.toBeDefined();
+    await grantStaffBool(auth.orgId, "api.write", false);
+    await expect(act(), "the grant withdrawn").rejects.toMatchObject({ status: 402, featureKey: "api.write" });
   });
 
   it("cricket.revise with a MANUAL umpire target is always allowed (doc 10 §1)", async () => {

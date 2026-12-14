@@ -91,7 +91,9 @@ describe("the fixed sponsorship fee is the one the copy states", () => {
       checked++;
     }
     expect(checked).toBe(4);
-    const rows = buildPricingSections({}).flatMap((sec) => sec.rows);
+    // The builder says words for a few rows, so it is asked in a language and a currency; the sponsor row it checks here has none.
+    const dict = JSON.parse(readFileSync(join(process.cwd(), "src/dictionaries/en/marketing.json"), "utf8")) as Record<string, string>;
+    const rows = buildPricingSections({}, { locale: "en", dict, currency: "usd" }).flatMap((sec) => sec.rows);
     const row = rows.find((r) => r.labelKey === "pricing.matrix.sponsors.monetize");
     expect(row?.noteKey).toBe("pricing.matrix.sponsors.monetize.note");
     // Only that row: the tiers row beside it makes no money claim.

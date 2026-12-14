@@ -12,7 +12,8 @@ import { log } from "@/server/logger";
 import { CompetitionPassEntry } from "@/components/competition-pass-entry";
 import { CompetitionPassRowScope } from "@/components/competition-pass-provider";
 import { passScopeOf, readPassRowOnce } from "@/server/usecases/event-pass";
-import { formatMinor } from "@/lib/currency";
+import { inlineSalePrice } from "@/lib/discount-inline-price";
+import { passSalePercent } from "@/lib/pass-sale";
 import { lowestPassRung, passActiveLabels } from "@/lib/pass-ladder";
 import { preferredCurrency } from "@/lib/currency-server";
 import { hasFeature, orgPlanKey } from "@/lib/entitlements";
@@ -54,7 +55,7 @@ export default async function CompetitionSettingsPage({
       hasFeature(auth.orgId, "discovery.branding"),
       // The competition BRANDING tab (accent colour) — `dashboard.theme` since
       // V397 (entitlements v18 W2 T17), not `dashboard.branding`. That key is
-      // badge removal alone and has been enterprise-only since V396, so reading
+      // badge removal alone and has been staff-granted since V396, so reading
       // it here would have hidden this tab from every Pro subscriber while
       // `public_competitions_v` went on emptying the colour they had already
       // saved. Both ends of that chain move together, by design.
@@ -83,6 +84,9 @@ export default async function CompetitionSettingsPage({
     ]);
   // The rung, whether the pass still applies and the line are ONE read, restated below for everything on this page.
   const passScope = passScopeOf(passRow, { dict, locale });
+  // The Event Pass sale (discount switch, Task 3c), read on this visit like the row above and only where the entry below can offer the pass: an
+  // editor, on a competition that holds none and is not past the line. Anything else draws no buy link, so it reads nothing.
+  const passSale = canEdit && passScope.passKey === null && passScope.lockReason === null ? await passSalePercent() : null;
   const viewerPlan = viewerPlanFrom(planKey);
   const archivedDivisions = allDivisions.filter((d) => d.archived_at !== null);
   // What a PURGE of each archived division does to its Online Chess package (spec 2026-11-23 §11): archive holds the package and
@@ -152,8 +156,9 @@ export default async function CompetitionSettingsPage({
           href={routes.competitionUpgrade(orgSlug, compSlug)}
           buyLabel={t(dict, "pass.entry.buy", {
             // The ladder's FLOOR, derived — the copy says "from" and this
-            // link leads to the page where the rung is actually chosen.
-            price: formatMinor(lowestPassRung(currency).amountMinor, currency),
+            // link leads to the page where the rung is actually chosen. While the Event Pass sale is on it is the buyer's price with its
+            // "N% off" (a link label is a string, so `inlineSalePrice`, not the struck-through component).
+            price: inlineSalePrice({ fullMinor: lowestPassRung(currency).amountMinor, percent: passSale, currency, dict }),
           })}
           activeLabels={passActiveLabels(dict)}
           endedLabel={t(dict, "pass.entry.ended")}

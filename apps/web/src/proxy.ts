@@ -374,7 +374,7 @@ function proxyCore(request: NextRequest): NextResponse {
   // without a visible redirect. Localized URLs like /fr/start are served
   // directly. Extend MARKETING_UNPREFIXED as more marketing pages move under
   // [lang].
-  const MARKETING_UNPREFIXED = new Set(["/", "/start", "/play", "/pricing", "/live", "/affiliates", "/sports", CONTACT_PATH]);
+  const MARKETING_UNPREFIXED = new Set(["/", "/start", "/play", "/pricing", "/live", "/affiliates", "/affiliates/kit", "/sports", CONTACT_PATH]);
   // Marketing trees with sub-paths (e.g. /product/streaming, /sports/cricket) —
   // prefix match (the exact-match Set can't cover dynamic child routes).
   const MARKETING_PREFIXED = ["/product/", "/sports/"];

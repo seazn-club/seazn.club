@@ -25,6 +25,10 @@ import type { Dict, Locale } from "@/lib/i18n-constants";
 import { v1 } from "@/server/api-v1/http";
 import { streamCost, streamPathOf } from "@/server/relay/domain/stream-cost";
 import { SeaznDestinationCard } from "../seazn-destination-card";
+import enMarketing from "@/dictionaries/en/marketing.json";
+import esMarketing from "@/dictionaries/es/marketing.json";
+import frMarketing from "@/dictionaries/fr/marketing.json";
+import nlMarketing from "@/dictionaries/nl/marketing.json";
 
 // ─── doubles: the transport only ───────────────────────────────────────────────────────────────────────────────────────
 const transport = vi.hoisted(() => ({ impl: null as null | ((url: string, opts?: { method?: string; json?: unknown }) => Promise<unknown>) }));
@@ -69,6 +73,8 @@ const m = (k: MessageKey, vars: Record<string, string | number> = {}): string =>
 // The owner's brand (2026-11-23), a literal here so the test does not read it from the code under test. T33c review m3: it has ONE
 // authority, `STREAM_KIND_BRAND.seazn`; no dictionary carries it (the 4 locales test below pins the key's absence).
 const NAME = "Seazn Hosted";
+/** A phrase that opens a sentence in the dictionary, set mid-sentence after a lead-in: its first letter drops to lower case. */
+const lowerFirst = (s: string): string => s.charAt(0).toLowerCase() + s.slice(1);
 const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#x27;");
 const LOCALES = ["en", "es", "fr", "nl"] as const;
 const dictOf = (locale: (typeof LOCALES)[number]): Dict =>
@@ -212,11 +218,34 @@ describe("the cost line and the reasons", () => {
     expect([streamCost(own, { ownChannelFree: true }).credits, streamCost(own, { ownChannelFree: false }).credits], "PREMISE: own channel").toEqual([0, 1]);
     const line = m("streaming.seazn.cost");
     expect(line, "Seazn's one credit holds on a pass").toMatch(/one Seazn credit per match, even with an Event Pass/);
-    // Owner wording (12-13): the rule is named as "Free on an Event Pass", then what is free.
-    expect(line).toContain("Free on an Event Pass: streaming to your own channel, like YouTube.");
-    expect(line.indexOf("Free on an Event Pass")).toBeGreaterThan(line.indexOf("one Seazn credit"));
+    // Owner wording (12-14): "Unlimited streams to your own channel (YouTube)" everywhere, with its condition kept in front, because only an
+    // Event Pass makes an own channel cost no credit (the PREMISE above). The phrase is the /pricing row's own, read from the marketing
+    // dictionary: the card, the row and the help pages cannot say it two ways.
+    const phrase = lowerFirst(enMarketing["pricing.matrix.streaming.own_channel_free.unlimited"]);
+    expect(phrase, "PREMISE: the phrase names the platform the owner allows, YouTube only").toContain("(YouTube)");
+    expect(line).toContain(`With an Event Pass: ${phrase}.`);
+    expect(line.indexOf("With an Event Pass:")).toBeGreaterThan(line.indexOf("one Seazn credit"));
     const html = cardHtml({ offered: true });
     expect(html).toContain(esc(line));
+  });
+
+  it("every locale's cost line says the /pricing row's own phrase for the free own channel, after Seazn's credit (checked=4 locales)", () => {
+    const marketing = { en: enMarketing, es: esMarketing, fr: frMarketing, nl: nlMarketing } as const;
+    let checked = 0;
+    for (const locale of LOCALES) {
+      const phrase = lowerFirst(marketing[locale]["pricing.matrix.streaming.own_channel_free.unlimited"]);
+      const line = dictOf(locale)["streaming.seazn.cost"] as string;
+      expect(phrase.length, `${locale}: PREMISE: a phrase was read`).toBeGreaterThan(10);
+      expect(line, `${locale}: the line carries the pricing row's phrase`).toContain(phrase);
+      // The condition stays in front of it (the sentence is true only on a pass): "<an Event Pass lead>: <phrase>."
+      const at = line.indexOf(phrase);
+      expect(line.slice(at - 3, at), `${locale}: a lead-in colon sits before the phrase`).toMatch(/: $/);
+      expect(line.slice(0, at), `${locale}: the lead-in names the Event Pass`).toContain("Event Pass");
+      // ...and Seazn's own credit is said first, so the free path reads as the exception.
+      expect(line.indexOf("Event Pass"), `${locale}: Seazn's credit comes first`).toBeGreaterThan(line.indexOf("Seazn"));
+      checked++;
+    }
+    expect(checked).toBe(LOCALES.length);
   });
 
   it("when Seazn is the better choice: a lead, a lead-in and exactly three reasons, in order - on the card as an editor and a viewer see it (checked=2 viewers)", () => {

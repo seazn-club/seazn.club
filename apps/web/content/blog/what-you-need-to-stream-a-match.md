@@ -20,7 +20,7 @@ You need four things: **an Android phone, a tripod that holds it sideways, power
 | Tripod | Holds the phone sideways and stays put | Tall enough to see over people standing in front |
 | Power | A full battery and a charger | A power bank that stays connected while you stream |
 | Internet | 4G, 5G or Wi-Fi that holds steady at the spot where the tripod stands | Tested at that spot before match day |
-| Seazn | A Seazn credit (free on an Event Pass: streaming to your own channel, like YouTube), and your YouTube stream key or a connected YouTube channel | Both set up the day before |
+| Seazn | A Seazn credit, or an Event Pass for unlimited streams to your own channel (YouTube), and your YouTube stream key or a connected YouTube channel | Both set up the day before |
 
 ## The phone
 
@@ -64,7 +64,7 @@ What matters is **upload** speed, at the place where the tripod stands, while pe
 
 1. Add your YouTube stream key. In YouTube Studio, select **Go live**, then **Stream**, and copy the stream key. In Seazn, open **Streaming** and select **Add streaming key**. An owner or admin adds it once, and you can then pick it for any match.
    The other option is to select **Connect YouTube** on the same page and connect your channel. A phone that follows a court all day needs a connected channel: a court cannot use a stream key.
-2. Check your Seazn credits. Each video uses one, with one exception: **Free on an Event Pass:** streaming to your own channel, like YouTube. The [pricing page](/pricing) says how long one credit covers, and [Seazn credits](/help/billing/match-credits) explains how they are spent and where to buy more.
+2. Check your Seazn credits. Each video uses one, with one exception: **With an Event Pass:** unlimited streams to your own channel (YouTube). The [pricing page](/pricing) says how long one credit covers, and [Seazn credits](/help/billing/match-credits) explains how they are spent and where to buy more.
 3. For one match, open the match, select **Stream** and pick the destination. In the Seazn Club Mobile App, open **Live Stream**, scan the match's code, then press and hold **Go live** for 3 seconds.
 4. For a court, select **Stream this court** on Match Day, pick the connected channel, and scan the court's code the same way. Then switch on the matches to stream.
 

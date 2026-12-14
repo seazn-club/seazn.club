@@ -48,11 +48,15 @@ import uiFr from "@/dictionaries/fr/ui.json";
 import uiNl from "@/dictionaries/nl/ui.json";
 import { PASS_WINDOW_DAYS } from "@/lib/event-pass-window";
 import type { Dict } from "@/lib/i18n-constants";
+import { PRO_FIRST_PAYMENT_AT_50 } from "@/lib/__tests__/_pro-sale-literals";
 
 // usePathname is the gate's only other input; a module-level handle lets each
 // case place the gate on a different route.
 let pathname: string | null = "/o/riverside/c/summer-league/d/new";
 vi.mock("next/navigation", () => ({ usePathname: () => pathname }));
+
+/** The pill a staff-granted key wears (plan limits PR 5): the dictionary's own word, never typed here. */
+const STAFF_BADGE_LABEL = (uiEn as Record<string, string>)["upgrade.badge.onRequest"]!;
 
 const PASS_PRICE = formatMinor(passPrice("usd", "event_pass"), "usd"); // "$29"
 // What a two-rung product may be quoted at on a surface offering no choice.
@@ -119,7 +123,8 @@ function render(
     lockReason = null,
     line = null,
     passAbovePro = false,
-    provider = passKey !== null || paidPlan || lockReason !== null,
+    proSalePercent = null,
+    provider = passKey !== null || paidPlan || lockReason !== null || proSalePercent !== null,
   }: {
     passKey?: PassKey | null;
     paidPlan?: boolean;
@@ -127,6 +132,7 @@ function render(
     lockReason?: PassLockReason | null;
     line?: PassLine | null;
     passAbovePro?: boolean;
+    proSalePercent?: number | null;
     provider?: boolean;
   } = {},
 ) {
@@ -139,6 +145,7 @@ function render(
         lockReason={lockReason}
         passLine={line}
         passAbovePro={passAbovePro}
+        proSalePercent={proSalePercent}
       >
         {node}
       </CompetitionPassProvider>
@@ -348,10 +355,10 @@ describe("UpgradeGate — pass held (D1: never re-sell a pass the org holds)", (
   });
 
   it("offers Contact-us, not a price, for a key above Pro", () => {
-    // A pass holder can hit an ENTERPRISE gate inside the competition they
+    // A pass holder can hit a staff-granted gate inside the competition they
     // paid for — write API keys (entitlements v18: officials.auto moved to
     // plain Pro, so api.write is the above-Pro example now). The card
-    // carries an ENTERPRISE badge, so a priced "Go Pro" button underneath it
+    // carries the staff badge, so a priced "Go Pro" button underneath it
     // would send them to buy the wrong (nonexistent) thing — it must be the
     // Contact-us link instead: the contact page, topic "other" (every key but
     // the organisation cap).
@@ -709,14 +716,6 @@ describe("UpgradeGate — paid plan (D1: any paid plan → Pro path only)", () =
     expect(html).toContain("See plans &amp; upgrade");
   });
 
-  it("treats an enterprise viewer as already holding the plan", () => {
-    // Enterprise is above Pro, so "Go Pro" is a downgrade pitch. It reaches
-    // the same card by the same route rather than a third branch.
-    pathname = "/o/riverside/settings/billing";
-    const html = render(<Gate feature={LIFTABLE} viewerPlan="enterprise" />);
-    expect(html).toContain("data-beyond-plan");
-  });
-
   it("degrades 'unknown' to the pre-prop behaviour, and NOT to silence", () => {
     // app/directory, app/clubs/[id] and app/import render paywalls with no
     // organization in server scope, so "unknown" is what they can honestly
@@ -861,7 +860,7 @@ describe("UpgradeGate — reason override", () => {
 // inside a competition and at org level: the pill is what the Phone tab renders, the card is what a future caller would.
 describe("UpgradeGate — the streaming gates never name Enterprise (V426)", () => {
   it("renders no 'Enterprise' for streaming.overlay or streaming.relay, on any viewer plan, compact or card", () => {
-    const plans: ViewerPlan[] = ["community", "pro", "enterprise"];
+    const plans: ViewerPlan[] = ["community", "pro"];
     let checked = 0;
     for (const feature of ["streaming.overlay", "streaming.relay"]) {
       for (const viewerPlan of plans) {
@@ -878,17 +877,89 @@ describe("UpgradeGate — the streaming gates never name Enterprise (V426)", () 
         }
       }
     }
-    expect(checked).toBe(2 * 3 * 2 * 2);
+    expect(checked).toBe(2 * 2 * 2 * 2);
   });
 
-  it("the positive control: api.write — still above every self-serve plan — DOES wear the Enterprise badge", () => {
+  // Plan limits PR 5: Enterprise is gone. The two keys no self-serve plan grants (api.write, badge removal) wear the staff badge
+  // and offer Contact us — never a price, never the word Enterprise. Both arms (pill, card) and both keys, each with its positive
+  // pair (a Pro key beside them is still sold at a price).
+  it("the positive control: api.write and dashboard.branding — above every self-serve plan — wear the staff badge, pill and card, and name no plan", () => {
     pathname = "/o/riverside/settings";
-    expect(render(<Gate feature="api.write" compact />)).toMatch(/Enterprise/);
+    let checked = 0;
+    for (const feature of ["api.write", "dashboard.branding"]) {
+      for (const compact of [true, false]) {
+        const html = render(<Gate feature={feature} compact={compact} />);
+        const where = `${feature} · ${compact ? "pill" : "card"}`;
+        expect(html, where).toContain(STAFF_BADGE_LABEL);
+        expect(html, where).not.toMatch(/Enterprise/);
+        expect(html, where).toContain(`data-feature="${feature}"`);
+        checked++;
+      }
+    }
+    expect(checked).toBe(2 * 2);
+    // The org-level card's way on is Contact us for a staff key (the conversation, never the plan picker), and the plan picker for a
+    // Pro key; and the pill likewise. Each arm differs from the other's, so neither passes on the other's value.
+    const contactUs = t(uiEn as unknown as Dict, "upgrade.contactUs");
+    const staffCard = render(<Gate feature="api.write" />);
+    expect(staffCard).toContain(contactUs);
+    expect(staffCard).toContain('href="/contact?topic=other"');
+    expect(staffCard).not.toContain("See plans &amp; upgrade");
+    const proCard = render(<Gate feature={NOT_LIFTABLE} />);
+    expect(proCard).toContain("See plans &amp; upgrade");
+    expect(proCard).not.toContain(contactUs);
+    expect(proCard).not.toContain(STAFF_BADGE_LABEL);
+    const staffPill = render(<Gate feature="dashboard.branding" compact />);
+    expect(staffPill).toContain(contactUs);
+    expect(staffPill).not.toContain("Upgrade →");
+    // The pill has no room to explain, so its href is the message: the conversation for a staff key, never the plan picker.
+    expect(staffPill).toContain('href="/contact?topic=other"');
+    expect(staffPill).not.toContain('href="/settings/billing"');
+    expect(staffPill).not.toContain(UPGRADE_HREF);
+    const proPill = render(<Gate feature={NOT_LIFTABLE} compact />);
+    expect(proPill).toContain("Upgrade →");
+    expect(proPill).not.toContain(contactUs);
+    // The pair: a Pro key's pill goes to the plan picker and not to the conversation, so neither href passes on the other's.
+    expect(proPill).toContain('href="/settings/billing"');
+    expect(proPill).not.toContain('href="/contact?topic=');
+  });
+});
+
+// E1b review m3: the badge's "On request" is a phrase, so it is the reader's language, never a hardcoded English word.
+describe("the staff badge speaks the reader's language (E1b review m3)", () => {
+  it("renders each locale's own word on a staff key, pill and card, and the English word on none of the other three", () => {
+    pathname = "/o/riverside/settings";
+    const dicts = { en: uiEn, es: uiEs, fr: uiFr, nl: uiNl } as unknown as Record<"en" | "es" | "fr" | "nl", Dict>;
+    const words = Object.fromEntries(Object.entries(dicts).map(([loc, d]) => [loc, t(d, "upgrade.badge.onRequest")])) as Record<string, string>;
+    // The differential: four words that are not all one, or the loop below could pass on a badge that ignored the locale.
+    expect(new Set(Object.values(words)).size, "the four locales name it four ways").toBe(4);
+    let checked = 0;
+    for (const [loc, dict] of Object.entries(dicts) as ["en" | "es" | "fr" | "nl", Dict][]) {
+      for (const compact of [true, false]) {
+        const html = renderToStaticMarkup(
+          <DictProvider dict={dict} locale={loc}>
+            <Gate feature="api.write" compact={compact} />
+          </DictProvider>,
+        );
+        const where = `${loc} · ${compact ? "pill" : "card"}`;
+        expect(html, where).toContain(`${words[loc]} ◆`);
+        if (loc !== "en") expect(html, `${where}: no English word`).not.toContain(words.en!);
+        checked++;
+      }
+    }
+    expect(checked).toBe(4 * 2);
+    // A Pro key's badge is the plan's own name in every locale: unchanged.
+    expect(
+      renderToStaticMarkup(
+        <DictProvider dict={dicts.fr} locale="fr">
+          <Gate feature={NOT_LIFTABLE} />
+        </DictProvider>,
+      ),
+    ).toContain("Pro ✦");
   });
 });
 
 // Billing-groups fixes Task 6b (owner 2026-11-22): the contact arm goes to the contact page with its topic chosen, never a mailto.
-// Controller ruling: the organisation cap is "more-orgs" (the page opens on "More organisations / Enterprise" with its helper),
+// Controller ruling: the organisation cap is "more-orgs" (the page opens on "More organisations" with its helper),
 // every other key "other". Anchored on `href="/contact?topic=`, never a bare substring.
 describe("the contact arm's destination (Task 6b)", () => {
   it("a Pro org at the organisation cap is sent to /contact?topic=more-orgs, never a mailto", () => {
@@ -1036,5 +1107,156 @@ describe("UpgradeGate — a held pass bigger than Pro (D8 fix 1)", () => {
     const other = [...PASS_FEATURES].find((k) => !PASS_ABOVE_PRO_KEYS.has(k))!;
     const html = render(<Gate feature={other} />, { passKey: "event_pass", passAbovePro: true });
     expect(html, other).toMatch(/Go Pro/);
+  });
+});
+
+// ── The discount switch, option A (Task 4): the paywall's "Go Pro" line under the Pro sale. ─────────────────────────────────────────────
+//
+// The layout hands the provider the Pro sale's percent only for a group that has never had Pro (layout test: competition-pass-layout-pro-sale);
+// the gate prints it wherever it quotes Pro's price: `Go Pro - <price>` in every priced card, and the offer card's second button. With no
+// sale the line is exactly "<price>/mo". Every figure is a literal from `_pro-sale-literals.ts` (Stripe's measured rule applied by hand).
+describe("UpgradeGate - the Pro line under the Pro sale (option A)", () => {
+  const SALE = "$7.49 for your first month, then $14.99/mo";
+  const norm = (html: string) => html.replace(/&#x27;|&#39;/g, "'").replace(/&amp;/g, "&").replace(/<!-- -->/g, "");
+  const inCompetition = () => {
+    pathname = "/o/riverside/c/summer-league/d/new";
+  };
+  // One card for each way the gate sells Pro: the offer (both paths, Pro is the second button), and the three single-path cards (a held pass
+  // at its ceiling, an ended pass, a closed competition) whose button is the shared `PlanCtaButton`.
+  const CARDS: [string, Parameters<typeof render>[1]][] = [
+    ["the offer card (pass or Pro)", {}],
+    ["a held pass at its ceiling", { passKey: "event_pass" }],
+    ["an ended pass", { passKey: "event_pass", lockReason: "expired" as PassLockReason }],
+    ["a closed competition that never held a pass", { lockReason: "expired" as PassLockReason }],
+  ];
+
+  it("OFF: every card quotes today's '<price>/mo' and an explicit null sale is byte-identical to no sale at all", () => {
+    inCompetition();
+    let checked = 0;
+    for (const [name, opts] of CARDS) {
+      const base = render(<Gate feature={LIFTABLE} />, { ...opts, provider: true });
+      const explicit = render(<Gate feature={LIFTABLE} />, { ...opts, proSalePercent: null });
+      expect(explicit, name).toBe(base);
+      expect(norm(base), name).toContain("Go Pro — $14.99/mo");
+      expect(norm(base), `${name}: no sale wording`).not.toContain("first month");
+      expect(base, `${name}: no after-trial qualifier`).not.toContain("data-pro-sale-trial");
+      checked++;
+    }
+    expect(checked).toBe(CARDS.length);
+    expect(checked).toBe(4);
+  });
+
+  it("ON at 50 percent: every priced card says 'Go Pro - <first month>, then <list>/mo' and never the bare list price beside it", () => {
+    inCompetition();
+    let checked = 0;
+    for (const [name, opts] of CARDS) {
+      const html = norm(render(<Gate feature={LIFTABLE} />, { ...opts, proSalePercent: 50 }));
+      expect(html, name).toContain(`Go Pro — ${SALE}`);
+      expect(html, `${name}: the list-price-only line is gone`).not.toContain("Go Pro — $14.99/mo");
+      checked++;
+    }
+    expect(checked).toBe(4);
+  });
+
+  it("a key the pass never lifts: a held pass sends the reader to Pro at the sale price; the plain 'See plans' card quotes no price at all", () => {
+    inCompetition();
+    expect(norm(render(<Gate feature={NOT_LIFTABLE} />, { passKey: "event_pass", proSalePercent: 50 }))).toContain(`Go Pro — ${SALE}`);
+    expect(norm(render(<Gate feature={NOT_LIFTABLE} />, { passKey: "event_pass" }))).toContain("Go Pro — $14.99/mo");
+    const plain = norm(render(<Gate feature={NOT_LIFTABLE} />, { proSalePercent: 50 }));
+    expect(plain, "positive: that card is the plain link").toContain("See plans & upgrade");
+    expect(plain, "no price on it, so no sale wording").not.toContain("first month");
+  });
+
+  // The qualifier: a group that is eligible for the sale is always given the trial (both read `trial_used_at`), and the discount lands on the
+  // first payment AFTER it. The card says so beside the Pro button, from the dictionary (`discount.afterTrial`), never typed here.
+  const TRIAL_NOTE = /<p data-pro-sale-trial[^>]*>[^<]*<\/p>/g;
+  const AFTER_TRIAL_EN = (uiEn as Record<string, string>)["discount.afterTrial"]!;
+
+  it("ON: every priced card carries the after-trial qualifier exactly once, in the dictionary's words; OFF carries none", () => {
+    inCompetition();
+    let checked = 0;
+    for (const [name, opts] of CARDS) {
+      const on = norm(render(<Gate feature={LIFTABLE} />, { ...opts, proSalePercent: 50 }));
+      expect(on.match(TRIAL_NOTE), `${name}: one qualifier`).toHaveLength(1);
+      expect(on, name).toContain(AFTER_TRIAL_EN);
+      const off = render(<Gate feature={LIFTABLE} />, { ...opts, provider: true });
+      expect(off, `${name}: none without a sale`).not.toContain("data-pro-sale-trial");
+      expect(norm(off), `${name}: nor its words`).not.toContain(AFTER_TRIAL_EN);
+      checked++;
+    }
+    expect(checked).toBe(CARDS.length);
+  });
+
+  it("the qualifier follows the Pro button's own presence: a Pro viewer the pass beats sees no Go Pro and no qualifier; the pill and Contact cards neither", () => {
+    pathname = "/o/riverside/c/summer-league/d/main";
+    const beaten = render(<Gate feature="entrants.per_division.max" viewerPlan="pro" />, { proSalePercent: 50 });
+    expect(beaten, "premise: this card sells the pass").toContain("data-pass-cta");
+    expect(beaten).not.toMatch(/Go Pro/);
+    expect(beaten).not.toContain("data-pro-sale-trial");
+    expect(render(<Gate feature={LIFTABLE} compact />, { proSalePercent: 50 })).not.toContain("data-pro-sale-trial");
+    expect(render(<Gate feature="api.write" />, { proSalePercent: 50 })).not.toContain("data-pro-sale-trial");
+  });
+
+  it("the sale changes ONLY the Pro price text and adds the qualifier: the rest of each card is byte-identical", () => {
+    inCompetition();
+    let checked = 0;
+    for (const [name, opts] of CARDS) {
+      const off = render(<Gate feature={LIFTABLE} />, { ...opts, provider: true });
+      const on = render(<Gate feature={LIFTABLE} />, { ...opts, proSalePercent: 50 });
+      expect(on, name).not.toBe(off);
+      expect(norm(on).replace(TRIAL_NOTE, "").replace(SALE, "$14.99/mo"), name).toBe(norm(off));
+      checked++;
+    }
+    expect(checked).toBe(4);
+  });
+
+  it("the pill carries no price, so the sale does not reach it", () => {
+    inCompetition();
+    const off = render(<Gate feature={LIFTABLE} compact />, { provider: true });
+    expect(render(<Gate feature={LIFTABLE} compact />, { proSalePercent: 50 })).toBe(off);
+  });
+
+  it("a paid plan, or a key above Pro, is a Contact-us card: no Pro price, so no sale wording", () => {
+    inCompetition();
+    for (const html of [
+      render(<Gate feature={LIFTABLE} viewerPlan="pro" />, { paidPlan: true, proSalePercent: 50 }),
+      render(<Gate feature="api.write" />, { proSalePercent: 50 }),
+    ]) {
+      expect(norm(html)).not.toContain("first month");
+      expect(norm(html)).not.toMatch(/Go Pro/);
+    }
+  });
+
+  it("every currency: the sentence is Stripe's rule applied to that currency's list price (4 cells)", () => {
+    inCompetition();
+    let checked = 0;
+    for (const currency of ["usd", "eur", "gbp", "inr"] as const) {
+      const sentence = PRO_FIRST_PAYMENT_AT_50.find(([c, i]) => c === currency && i === "monthly")![2];
+      expect(norm(render(<Gate feature={LIFTABLE} />, { currency, proSalePercent: 50 })), currency).toContain(`Go Pro — ${sentence}`);
+      checked++;
+    }
+    expect(checked).toBe(4);
+  });
+
+  it("every language: the sentence is that language's own wording of the same two figures (four distinct lines)", () => {
+    inCompetition();
+    const seen = new Set<string>();
+    for (const [lang, dict] of [["en", uiEn], ["es", uiEs], ["fr", uiFr], ["nl", uiNl]] as const) {
+      const html = norm(
+        renderToStaticMarkup(
+          <DictProvider dict={dict as Dict} locale={lang}>
+            <CompetitionPassProvider passKey={null} proSalePercent={50}>
+              <Gate feature={LIFTABLE} />
+            </CompetitionPassProvider>
+          </DictProvider>,
+        ),
+      );
+      const line = (dict as Record<string, string>)["discount.proFirstMonth"]!.replace("{first}", "$7.49").replace("{then}", "$14.99");
+      expect(html, lang).toContain(`Go Pro — ${line}`);
+      expect(html, `${lang}: no raw key`).not.toMatch(/discount\.[a-zA-Z]+/);
+      expect(html, `${lang}: the qualifier in that language`).toContain((dict as Record<string, string>)["discount.afterTrial"]!);
+      seen.add(line);
+    }
+    expect(seen.size).toBe(4);
   });
 });

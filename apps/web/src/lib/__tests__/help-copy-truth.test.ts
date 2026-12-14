@@ -827,11 +827,11 @@ describe.skipIf(!HAS_DB)("the AI pages' joint-board claim is the matrix's (#382)
     // competition's Event Pass" true and the guard's pass-exemption sensible.
     // V393 (entitlements v18 W2 T1) granted the key to community, so joint
     // planning is free on every plan and every plan gate on it is now false.
-    for (const plan of ["community", "event_pass", "event_pass_l", "pro", "enterprise"]) {
+    for (const plan of ["community", "event_pass", "event_pass_l", "pro"]) {
       expect(grant("scheduling.multi_division", plan), `multi_division on ${plan}`).toBe(true);
     }
     // Why the board itself may not be described as paid.
-    for (const plan of ["community", "event_pass", "event_pass_l", "pro", "enterprise"]) {
+    for (const plan of ["community", "event_pass", "event_pass_l", "pro"]) {
       expect(grant("scheduling.board", plan), `scheduling.board on ${plan}`).toBe(true);
     }
   });
@@ -871,15 +871,15 @@ describe.skipIf(!HAS_DB)("ai-officials.md's 'every plan' claim is the matrix's (
   });
 
   // The other half of the page's claim: SAVING the officials needs `officials.auto` (applyOfficialAssignments calls
-  // requireFeature on it — the AI console's apply posts to the same route). The page says Pro, Enterprise or an Event
+  // requireFeature on it — the AI console's apply posts to the same route). The page says Pro or an Event
   // Pass can save, and Community cannot. Read from the matrix, never typed here.
-  it("officials.auto is on for Pro, Enterprise and the Event Pass and off for Community", async () => {
+  it("officials.auto is on for Pro and the Event Pass and off for Community", async () => {
     const rows = await sql<{ plan_key: string; bool_value: boolean | null }[]>`
       select plan_key, bool_value from plan_entitlements
       where feature_key = 'officials.auto' order by plan_key`;
     expect(rows.length, "no officials.auto rows — the gate's key moved").toBeGreaterThan(3);
     const on = (plan: string) => rows.find((r) => r.plan_key === plan)?.bool_value === true;
-    for (const plan of ["pro", "enterprise", "event_pass", "event_pass_l"]) {
+    for (const plan of ["pro", "event_pass", "event_pass_l"]) {
       expect(on(plan), `ai-officials.md says ${plan} can save officials on apply`).toBe(true);
     }
     expect(on("community"), "ai-officials.md says Community cannot save officials on apply").toBe(false);
@@ -952,7 +952,7 @@ describe.skipIf(!HAS_DB)("billing help articles quote the numbers the matrix enf
    */
   const LADDER_REQUIREMENTS: Record<string, { require: string[]; why: string }> = {
     "billing/groups": {
-      require: ["Community", "Pro", "Enterprise"],
+      require: ["Community", "Pro"],
       why: "the column is 'The group's plan'. An Event Pass upgrades ONE COMPETITION and is not a plan a billing group can sit on, so a row for it would be a falsehood rather than a completeness win — the article's own next line is 'Community holds 1 and Pro holds 5'.",
     },
   };
@@ -1001,8 +1001,11 @@ describe.skipIf(!HAS_DB)("billing help articles quote the numbers the matrix enf
       `fewer than three fee ladders found — the sweep has gone blind (found: ${JSON.stringify(found)})`,
     ).toBeGreaterThanOrEqual(3);
     expect(new Set(found.map((f) => f.slug)).size, "one article, scanned repeatedly").toBeGreaterThanOrEqual(3);
+    // A table with a declared subset owes exactly that subset (the group's plan: Community and Pro); every other ladder owes the three it
+    // has always carried. The floor is the declaration's own, so a row lost from either shape is still a shape change.
     for (const f of found) {
-      expect(f.rows, `${f.slug}: a fee table with fewer than three rows is a shape change`).toBeGreaterThanOrEqual(3);
+      const floor = LADDER_REQUIREMENTS[f.slug]?.require.length ?? 3;
+      expect(f.rows, `${f.slug}: a fee table with fewer than ${floor} rows is a shape change`).toBeGreaterThanOrEqual(floor);
     }
     // …and every declared subset must name a table that EXISTS, or the
     // exemption is a licence for an article nobody publishes.
@@ -1066,10 +1069,9 @@ describe.skipIf(!HAS_DB)("billing help articles quote the numbers the matrix enf
         compared.push(where);
         const live = await capFor(feature, planKey);
         if (live === null) {
-          // A NULL entrants cap is the FORMAT's maximum, said by the token (the resolver's phrase). Enterprise's typed "No limit" is the
-          // Enterprise-removal PR's to repoint (plan-limits E): it is still accepted there, and nowhere else.
+          // A NULL entrants cap is the FORMAT's maximum, said by the token (the resolver's phrase).
           const tokenCell = /^\{\{plan:([\w.]+):(\w+)\}\}$/.exec(cell);
-          if (NULL_CAP_FEATURES.has(feature) && planKey !== "enterprise") {
+          if (NULL_CAP_FEATURES.has(feature)) {
             if (!tokenCell) faults.push(`${where} says "${cell}", but ${feature} is the format's maximum on ${planKey}: it must be the {{plan:${feature}:${planKey}}} token`);
             else if (tokenCell[1] !== feature || tokenCell[2] !== planKey) {
               faults.push(`${where} carries {{plan:${tokenCell[1]}:${tokenCell[2]}}}, but the row and column name ${feature} on ${planKey}`);
@@ -1125,16 +1127,16 @@ describe.skipIf(!HAS_DB)("billing help articles quote the numbers the matrix enf
     const { faults, compared } = await tokenTableCells("plans.md", withSalesOn(plans));
     expect(faults).toEqual([]);
     expect(nullCapCells - before, "Pro's entrants cell is an integer on the live catalogue (64), not a NULL read as the format's maximum").toBe(0);
-    // Eight rows by three plans, plus the fee ladder's four plan rows.
-    expect(compared.length, "the limits table was not read").toBe(28);
+    // Eight rows by two plans (Community, Pro), plus the fee ladder's three plan rows.
+    expect(compared.length, "the limits table was not read").toBe(19);
   });
 
   it("the per-plan credit tables pair every cell with its own plan's live value (review m12)", async () => {
     for (const slug of ["credits", "match-credits"]) {
       const { faults, compared } = await tokenTableCells(`${slug}.md`, helpArticle(slug));
       expect(faults, slug).toEqual([]);
-      // Community, Pro and Enterprise, one column each.
-      expect(compared.length, `${slug}: the per-plan table was not read`).toBe(3);
+      // Community and Pro, one column each.
+      expect(compared.length, `${slug}: the per-plan table was not read`).toBe(2);
     }
   });
 
@@ -1226,13 +1228,11 @@ describe.skipIf(!HAS_DB)("billing help articles quote the numbers the matrix enf
   // own plan, not the pass's — by the pairing test above.
 
   it("every monthly AI credit figure in plans.md is that plan's live grant", async () => {
-    // `enterprise`, not `pro_plus`: V393 deleted that plan and moved the top
-    // grant onto enterprise (500, re-cut from 200 in the same wave).
     // The monthly figures are the "AI credits a month" row of plans.md's limits
     // table; the pairing test above reads each cell against its own plan.
     const row = plans.split("\n").find((l) => /^\|\s*AI credits a month\s*\|/.test(l));
     expect(row, "plans.md lost its AI credits row").toBeDefined();
-    for (const key of ["community", "pro", "enterprise"]) {
+    for (const key of ["community", "pro"]) {
       expect(row, `${key}'s monthly grant`).toContain(`{{plan:ai.credits.monthly:${key}}}`);
     }
     // The pass's own AI grant sits in the catalogue as an `ai.credits.monthly` cell on the pass rows (V577: the figure the pass's
@@ -1628,17 +1628,13 @@ describe("the help-prose guards survive a rewording, not just a revert", () => {
   });
 
   it("catches a fee-ladder row that drifts from the matrix, and one that vanishes", () => {
-    // `enterprise`, not `pro_plus` — V393 deleted that plan and the 1% floor
-    // moved onto enterprise, so the ladder's bottom rung kept its rate and
-    // changed its name (see FEE_LADDER_PLAN_KEYS).
-    const live = { community: 8, event_pass: 5, pro: 2, enterprise: 1 };
+    const live = { community: 8, event_pass: 5, pro: 2 };
     const table = [
       "| Plan | Platform fee |",
       "| --- | --- |",
       "| Community | 8% |",
       "| Event Pass | 5% |",
       "| Pro | 2% |",
-      "| Enterprise | 1% |",
     ].join("\n");
     expect(feeLadderFaults(feeLadderRows(table), live)).toEqual([]);
 
@@ -1666,7 +1662,7 @@ describe("the help-prose guards survive a rewording, not just a revert", () => {
     // Registration help renders each cell from the plan table (`{{plan:registration.fee_bps:<plan>}}`), so there is
     // no typed percent to compare. The rate cannot go stale; what can still go wrong is a label on the wrong plan's
     // cell, or a row that vanishes.
-    const live = { community: 8, event_pass: 5, pro: 2, enterprise: 1 };
+    const live = { community: 8, event_pass: 5, pro: 2 };
     const tok = (plan: string) => `{{plan:registration.fee_bps:${plan}}}`;
     const table = [
       "| Plan | Platform fee |",
@@ -1674,15 +1670,13 @@ describe("the help-prose guards survive a rewording, not just a revert", () => {
       `| Community | ${tok("community")}% |`,
       `| Event Pass | ${tok("event_pass")}% |`,
       `| Pro | ${tok("pro")}% |`,
-      `| Enterprise | ${tok("enterprise")}% |`,
     ].join("\n");
     const rows = feeLadderRows(table);
-    // anti-vacuity: four rows read, each a token row with the plan key the token names (underscore intact)
+    // anti-vacuity: three rows read, each a token row with the plan key the token names (underscore intact)
     expect(rows.map((r) => [r.plan, r.tokenPlan, r.percent])).toEqual([
       ["Community", "community", null],
       ["Event Pass", "event_pass", null],
       ["Pro", "pro", null],
-      ["Enterprise", "enterprise", null],
     ]);
     expect(feeLadderFaults(rows, live)).toEqual([]);
     expect(feeLadderTables(table), "found by shape").toHaveLength(1);
@@ -1715,14 +1709,12 @@ describe("the help-prose guards survive a rewording, not just a revert", () => {
       "| --- | --- |",
       "| Community | 5% |",
       "| Pro | 2% |",
-      "| Enterprise | 1% |",
     ].join("\n");
     const article = ["# Anything", "", "Some prose.", "", ladder, "", "More prose."].join("\n");
     expect(feeLadderTables(article)).toHaveLength(1);
     expect(feeLadderTables(article)[0]!.rows.map((r) => r.plan)).toEqual([
       "Community",
       "Pro",
-      "Enterprise",
     ]);
     // Two copies in one article are two tables, not one — the drifted copy is
     // exactly the case that went unscanned for a wave.
@@ -1735,7 +1727,7 @@ describe("the help-prose guards survive a rewording, not just a revert", () => {
     // …and a table whose plan names were ALL renamed at once is still found by
     // its header, so the rows can be reported as unrecognised rather than
     // vanishing from the sweep.
-    const renamedRows = ladder.replace(/Community|Pro|Enterprise/g, "Mystery");
+    const renamedRows = ladder.replace(/Community|Pro/g, "Mystery");
     expect(feeLadderTables(renamedRows), "found by its header").toHaveLength(1);
 
     // And it does NOT drag in a table that is not a fee ladder.
@@ -1751,32 +1743,31 @@ describe("the help-prose guards survive a rewording, not just a revert", () => {
   });
 
   it("lets a table declare the subset it carries, and refuses a bad declaration", () => {
-    const live = { community: 5, event_pass: 4, pro: 2, enterprise: 1 };
+    const live = { community: 5, event_pass: 4, pro: 2 };
     const groupsShaped = [
       "| The group's plan | Platform fee on entries |",
       "| --- | --- |",
       "| Community | 5% |",
       "| Pro | 2% |",
-      "| Enterprise | 1% |",
     ].join("\n");
     const rows = feeLadderRows(groupsShaped);
     // Without the declaration it is INCOMPLETE, which is the default and the
     // right default — a dropped row reads as "that plan has no platform fee".
     expect(feeLadderFaults(rows, live)).toEqual(["fee ladder: no row for Event Pass"]);
     // With it, the omission is a recorded decision.
-    expect(feeLadderFaults(rows, live, ["Community", "Pro", "Enterprise"])).toEqual([]);
+    expect(feeLadderFaults(rows, live, ["Community", "Pro"])).toEqual([]);
     // The declaration cannot excuse a WRONG RATE — only a missing row.
     expect(
       feeLadderFaults(
         feeLadderRows(groupsShaped.replace("| Pro | 2% |", "| Pro | 8% |")),
         live,
-        ["Community", "Pro", "Enterprise"],
+        ["Community", "Pro"],
       ).join(" "),
     ).toContain('"Pro" quotes 8%, but pro enforces 2%');
     // …nor can it name a label that is not a ladder row at all, which is how a
     // typo would otherwise silently drop a plan from the required set.
-    expect(feeLadderFaults(rows, live, ["Community", "Pro", "Enterprize"]).join(" ")).toContain(
-      'required label "Enterprize" is not a ladder row at all',
+    expect(feeLadderFaults(rows, live, ["Community", "Pro", "Prp"]).join(" ")).toContain(
+      'required label "Prp" is not a ladder row at all',
     );
   });
 
@@ -3390,11 +3381,7 @@ describe("the add-ons article's behaviour claims are pinned to the code", () => 
 
 describe.skipIf(!HAS_DB)("the add-ons article quotes the caps the matrix enforces", () => {
   // W2 (entitlements v18): the second plan was `pro_plus`, whose row V393
-  // deleted. Enterprise took its place at the top of the ladder — and its cap
-  // is NULL, so the two halves of this test are no longer symmetrical. Pro has
-  // a number and the article must quote it; enterprise has none and the article
-  // must say so in WORDS, because a null cap printed as a number is exactly the
-  // failure the L rung taught this suite.
+  // deleted. Pro has a number and the article must quote it.
   it("names each plan's own organisation limit", async () => {
     const capFor = async (plan: string): Promise<number | null> => {
       const [row] = await sql<{ int_value: number | null }[]>`
@@ -3409,13 +3396,6 @@ describe.skipIf(!HAS_DB)("the add-ons article quotes the caps the matrix enforce
     expect(addOns, "the cap is the Pro token").toContain("Pro covers {{plan:orgs.max_owned:pro}}");
     const resolved = resolveHelpTokens(addOns, await loadPricingMatrix());
     expect(resolved, "Pro's live organisation cap").toContain(`Pro covers ${pro}`);
-
-    const enterprise = await capFor("enterprise");
-    expect(enterprise, "enterprise's org cap is unlimited").toBeNull();
-    expect(addOns, "enterprise's null cap, in words").toMatch(/Enterprise\s+is\s+unlimited/i);
-    // …and no number may be attached to it, which is how a null cap comes to be
-    // sold as a ceiling.
-    expect(addOns, "a figure quoted for an unlimited cap").not.toMatch(/Enterprise\s+covers\s+\d/i);
   });
 });
 
@@ -3835,14 +3815,17 @@ describe.skipIf(!HAS_DB)("no help article misquotes a per-plan capacity cap", ()
   // something, and the floors are floors so a new article is a pass.
   it("actually read the cells and the claims it says are clean", async () => {
     const { cells, claims } = await sweep();
+    // 8 is what the tree reads today: the limits table in plans.md is two plans wide now (the Enterprise column is gone), so the floor
+    // went from 12 to 8 with it. Measured by running the sweep, not derived from the code under test.
     expect(
       cells,
       "no capacity TABLE cells were compared - the table half is inert",
-    ).toBeGreaterThanOrEqual(12);
+    ).toBeGreaterThanOrEqual(8);
+    // 3 is what the tree reads today: one prose claim about Enterprise went with the plan from the copy (4 before). Measured by running the sweep.
     expect(
       claims,
       "no capacity PROSE claims were compared - the prose half is inert",
-    ).toBeGreaterThanOrEqual(4);
+    ).toBeGreaterThanOrEqual(3);
   });
 
   // ...and the vocabulary itself must be live. A label map built from a renamed
@@ -3851,7 +3834,6 @@ describe.skipIf(!HAS_DB)("no help article misquotes a per-plan capacity cap", ()
   it("reads row labels with the vocabulary the product renders", () => {
     expect(PLAN_KEY_BY_LABEL["Community"]).toBe("community");
     expect(PLAN_KEY_BY_LABEL["Pro"]).toBe("pro");
-    expect(PLAN_KEY_BY_LABEL["Enterprise"]).toBe("enterprise");
     expect(PLAN_KEY_BY_LABEL["Event Pass"]).toBe("event_pass");
     expect(Object.keys(PLAN_KEY_BY_LABEL).length, "the label vocabulary collapsed").toBe(
       ALL_PLAN_KEYS.length,
@@ -3882,15 +3864,19 @@ describe.skipIf(!HAS_DB)("no help article misquotes a per-plan capacity cap", ()
     expect(faults.join(" ")).toContain("probe/wrong-figure.md: Community/Clubs");
   });
 
-  it("catches an unlimited cap printed as a ceiling", async () => {
-    const { faults } = await sweep([
-      {
-        slug: "probe/false-ceiling",
-        text: "| Plan | Teams |\n| --- | --- |\n| Enterprise | 500 |\n",
-      },
-    ]);
-    expect(faults.join(" ")).toContain("probe/false-ceiling.md: Enterprise/Teams");
-    expect(faults.join(" ")).toContain("unlimited on enterprise");
+  it("catches an unlimited cap printed as a ceiling", () => {
+    // No live plan sets a NULL cap on these four axes any more, so the lookup is a rig input: one cell the matrix leaves unlimited. The
+    // rule under test is the cell comparison, which the live sweep above cannot reach until a catalogue row goes NULL again.
+    const live: PlanCapLookup = (feature, planKey) => (feature === "teams.max" && planKey === "pro" ? null : undefined);
+    const ceiling = planCapTables("| Plan | Teams |\n| --- | --- |\n| Pro | 500 |\n", PLAN_KEY_BY_LABEL);
+    expect(ceiling.reduce((n, t) => n + t.cells.length, 0), "the probe table was not read").toBe(1);
+    const faults = planCapTableFaults("probe/false-ceiling.md", ceiling, live);
+    expect(faults.join(" ")).toContain("probe/false-ceiling.md: Pro/Teams");
+    expect(faults.join(" ")).toContain("unlimited on pro");
+    // The positive pair: the same cell saying Unlimited is true copy.
+    const honest = planCapTables("| Plan | Teams |\n| --- | --- |\n| Pro | Unlimited |\n", PLAN_KEY_BY_LABEL);
+    expect(honest.reduce((n, t) => n + t.cells.length, 0), "the honest table was not read").toBe(1);
+    expect(planCapTableFaults("probe/honest.md", honest, live)).toEqual([]);
   });
 
   it("catches a cap invented for a plan that sets none", async () => {
@@ -3942,12 +3928,18 @@ describe.skipIf(!HAS_DB)("no help article misquotes a per-plan capacity cap", ()
   // an unlimited word reaches only across list glue, and the reason "team
   // members" is not a teams claim.
   it("leaves true copy alone - heading beats a plan named inside the sentence", async () => {
+    // The attribution itself, read straight off the claims: under a Community heading, a sentence that names Pro is still a claim about
+    // Community (a rule that took the plan from the clause would read these as Pro's).
+    const headed = planCapProseClaims(
+      ["## Community - the free plan", "Everything in Pro, plus unlimited seats, teams and clubs."].join("\n\n"),
+      PLAN_KEY_BY_LABEL,
+    );
+    expect(headed.length, "no claims were read - the attribution check is vacuous").toBeGreaterThan(0);
+    expect(headed.map((c) => c.planKey)).toEqual(headed.map(() => "community"));
     const { faults } = await sweep([
       {
         slug: "probe/true-copy",
         text: [
-          "## Enterprise - talk to us",
-          "Everything in Pro, plus unlimited seats, teams, clubs and organisations.",
           "## Pro - the club plan",
           "Unlimited active competitions, 20 divisions in each, 10 team members.",
         ].join("\n\n"),
