@@ -817,19 +817,19 @@ export const APPROVED_DICTIONARY_COPY: ApprovedValue[] = [
   // no Stripe rate — that is Stripe's to change.
   {
     file: "marketing",
-    key: "pricing.freeBand.eyebrow",
-    why: "the band's eyebrow: what is free on every plan, the free one included. Source of truth: plan_entitlements holds scoring.device_links (V488), streaming.relay and streaming.overlay as true on every plan row, and Match Day carries no entitlement gate. APPROVED 2026-12-14 by owner (layout A: the free-on-every-plan band above the comparison table; replaces the grey line pricing.everyPlan, owner ruling 2026-11-16).",
+    key: "pricing.includedBand.eyebrow",
+    why: "the band's eyebrow: what is INCLUDED on every plan, the free one too. Deliberately not 'free': streaming costs a Seazn credit. Source of truth: plan_entitlements holds scoring.device_links (V488), streaming.relay and streaming.overlay as true on every plan row, and Match Day carries no entitlement gate. APPROVED 2026-12-14 by owner (band wording): the band reads \"Included on every plan\", not \"Free on every plan\" - the owner ruled the word free false, since a stream costs a Seazn credit and only an own-channel stream on a live Event Pass is free. Layout A (owner pick 2026-12-14); replaces the grey line pricing.everyPlan (owner ruling 2026-11-16).",
     text: {
-      en: "Free on every plan",
-      es: "Gratis en todos los planes",
-      fr: "Gratuit dans chaque offre",
-      nl: "Gratis in elk abonnement",
+      en: "Included on every plan",
+      es: "Incluido en todos los planes",
+      fr: "Inclus dans chaque offre",
+      nl: "Inbegrepen in elk abonnement",
     },
   },
   {
     file: "marketing",
-    key: "pricing.freeBand.matchDay",
-    why: "the band's first tick: Match Day is on every plan, the free one included. Source of truth: plan_entitlements holds scoring.device_links (V488), streaming.relay and streaming.overlay as true on every plan row, and Match Day carries no entitlement gate. APPROVED 2026-12-14 by owner (layout A: the free-on-every-plan band above the comparison table; replaces the grey line pricing.everyPlan, owner ruling 2026-11-16).",
+    key: "pricing.includedBand.matchDay",
+    why: "the band's first tick: Match Day is included on every plan, the free one too. Source of truth: plan_entitlements holds scoring.device_links (V488), streaming.relay and streaming.overlay as true on every plan row, and Match Day carries no entitlement gate. APPROVED 2026-12-14 by owner (band wording): the band reads \"Included on every plan\", not \"Free on every plan\" - the owner ruled the word free false, since a stream costs a Seazn credit and only an own-channel stream on a live Event Pass is free. Layout A (owner pick 2026-12-14); replaces the grey line pricing.everyPlan (owner ruling 2026-11-16).",
     text: {
       en: "Match Day",
       es: "Match Day",
@@ -839,8 +839,8 @@ export const APPROVED_DICTIONARY_COPY: ApprovedValue[] = [
   },
   {
     file: "marketing",
-    key: "pricing.freeBand.remoteScoring",
-    why: "the band's second tick: remote scoring from any phone is on every plan, the free one included. Source of truth: plan_entitlements holds scoring.device_links (V488), streaming.relay and streaming.overlay as true on every plan row, and Match Day carries no entitlement gate. APPROVED 2026-12-14 by owner (layout A: the free-on-every-plan band above the comparison table; replaces the grey line pricing.everyPlan, owner ruling 2026-11-16).",
+    key: "pricing.includedBand.remoteScoring",
+    why: "the band's second tick: remote scoring from any phone is included on every plan, the free one too. Source of truth: plan_entitlements holds scoring.device_links (V488), streaming.relay and streaming.overlay as true on every plan row, and Match Day carries no entitlement gate. APPROVED 2026-12-14 by owner (band wording): the band reads \"Included on every plan\", not \"Free on every plan\" - the owner ruled the word free false, since a stream costs a Seazn credit and only an own-channel stream on a live Event Pass is free. Layout A (owner pick 2026-12-14); replaces the grey line pricing.everyPlan (owner ruling 2026-11-16).",
     text: {
       en: "Remote scoring from any phone",
       es: "Puntuación remota desde cualquier teléfono",
@@ -850,8 +850,8 @@ export const APPROVED_DICTIONARY_COPY: ApprovedValue[] = [
   },
   {
     file: "marketing",
-    key: "pricing.freeBand.streaming",
-    why: "the band's third tick: live streaming from a phone is on every plan, the free one included. Source of truth: plan_entitlements holds scoring.device_links (V488), streaming.relay and streaming.overlay as true on every plan row, and Match Day carries no entitlement gate. APPROVED 2026-12-14 by owner (layout A: the free-on-every-plan band above the comparison table; replaces the grey line pricing.everyPlan, owner ruling 2026-11-16).",
+    key: "pricing.includedBand.streaming",
+    why: "the band's third tick: live streaming from a phone is included on every plan, the free one too (the stream itself costs Seazn credits, said in the band's note). Source of truth: plan_entitlements holds scoring.device_links (V488), streaming.relay and streaming.overlay as true on every plan row, and Match Day carries no entitlement gate. APPROVED 2026-12-14 by owner (band wording): the band reads \"Included on every plan\", not \"Free on every plan\" - the owner ruled the word free false, since a stream costs a Seazn credit and only an own-channel stream on a live Event Pass is free. Layout A (owner pick 2026-12-14); replaces the grey line pricing.everyPlan (owner ruling 2026-11-16).",
     text: {
       en: "Live streaming from a phone",
       es: "Retransmisión en directo desde un teléfono",
@@ -861,13 +861,13 @@ export const APPROVED_DICTIONARY_COPY: ApprovedValue[] = [
   },
   {
     file: "marketing",
-    key: "pricing.freeBand.note",
-    why: "the band's small line: streaming goes per match or per court, and the free plan includes all three items. Source of truth: plan_entitlements holds scoring.device_links (V488), streaming.relay and streaming.overlay as true on every plan row, and Match Day carries no entitlement gate. APPROVED 2026-12-14 by owner (layout A: the free-on-every-plan band above the comparison table; replaces the grey line pricing.everyPlan, owner ruling 2026-11-16).",
+    key: "pricing.includedBand.note",
+    why: "the band's small line: each live stream uses one Seazn credit per match or per court, and every plan comes with Seazn credits. streaming.credits.monthly is a positive grant on every plan the page sells (Community and Pro monthly, the Event Pass once), and streamCost (server/relay/domain/stream-cost.ts) charges 1 credit for a paid stream on every destination in both modes; pricing-included-band-truth.test.ts reads both. APPROVED 2026-12-14 by owner (band wording): the band reads \"Included on every plan\", not \"Free on every plan\" - the owner ruled the word free false, since a stream costs a Seazn credit and only an own-channel stream on a live Event Pass is free. Layout A (owner pick 2026-12-14); replaces the grey line pricing.everyPlan (owner ruling 2026-11-16).",
     text: {
-      en: "Streaming goes per match or per court. The free plan includes all three.",
-      es: "La retransmisión se hace por partido o por pista. El plan gratuito incluye las tres cosas.",
-      fr: "La diffusion se fait par match ou par terrain. L'offre gratuite inclut les trois.",
-      nl: "Streamen kan per wedstrijd of per baan. Het gratis abonnement bevat alle drie.",
+      en: "Each live stream uses one Seazn credit per match or per court, and every plan comes with Seazn credits.",
+      es: "Cada retransmisión en directo usa un crédito Seazn por partido o por pista, y todos los planes incluyen créditos Seazn.",
+      fr: "Chaque diffusion en direct utilise un crédit Seazn par match ou par terrain, et chaque offre comprend des crédits Seazn.",
+      nl: "Elke livestream gebruikt één Seazn-credit per wedstrijd of per baan, en elk abonnement bevat Seazn-credits.",
     },
   },
   {

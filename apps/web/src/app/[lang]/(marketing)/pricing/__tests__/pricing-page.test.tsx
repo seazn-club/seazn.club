@@ -322,13 +322,13 @@ describe("/pricing's line on what the Event Pass is for (owner-approved 12-13)",
   });
 });
 
-describe("/pricing's free-on-every-plan band above the comparison table (owner pick 2026-12-14, layout A)", () => {
+describe("/pricing's band of what every plan includes, above the comparison table (owner pick 2026-12-14, layout A; wording ruled 2026-12-14)", () => {
   const DICTS: Record<string, Record<string, string>> = { en: enMarketing, es: esMarketing, fr: frMarketing, nl: nlMarketing };
   // The owner's order is Match Day, remote scoring, streaming. These are KEY names, not copy: every word the assertions compare is read out of
   // each locale's dictionary.
-  const ITEM_KEYS = ["pricing.freeBand.matchDay", "pricing.freeBand.remoteScoring", "pricing.freeBand.streaming"] as const;
-  const EYEBROW_KEY = "pricing.freeBand.eyebrow" as const;
-  const NOTE_KEY = "pricing.freeBand.note" as const;
+  const ITEM_KEYS = ["pricing.includedBand.matchDay", "pricing.includedBand.remoteScoring", "pricing.includedBand.streaming"] as const;
+  const EYEBROW_KEY = "pricing.includedBand.eyebrow" as const;
+  const NOTE_KEY = "pricing.includedBand.note" as const;
 
   const bandOf = (markup: string): string => elementOf(markup, "data-pricing-every-plan");
   /** The text of each list item with its tick (aria-hidden) taken out: the words a reader, and a screen reader, gets. */
@@ -378,11 +378,11 @@ describe("/pricing's free-on-every-plan band above the comparison table (owner p
       const band = bandOf((await render(LIVE, lang)).markup);
       expect(paragraphsOf(band), `${lang}: eyebrow and small line`).toEqual([dict[EYEBROW_KEY], dict[NOTE_KEY]]);
       expect(itemsOf(band), `${lang}: the three items`).toEqual(ITEM_KEYS.map((key) => dict[key]));
-      expect(band, `${lang}: no key printed in place of a missing string`).not.toContain("pricing.freeBand");
+      expect(band, `${lang}: no key printed in place of a missing string`).not.toContain("pricing.includedBand");
       checked++;
     }
     expect(checked, "anti-vacuity: four locales").toBe(4);
-    for (const key of [EYEBROW_KEY, NOTE_KEY, "pricing.freeBand.remoteScoring", "pricing.freeBand.streaming"] as const) {
+    for (const key of [EYEBROW_KEY, NOTE_KEY, "pricing.includedBand.remoteScoring", "pricing.includedBand.streaming"] as const) {
       expect(new Set(Object.values(DICTS).map((d) => d[key])).size, `${key}: four different sentences, not one copied`).toBe(4);
     }
   });
