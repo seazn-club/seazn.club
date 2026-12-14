@@ -47,6 +47,7 @@ import { knockoutRefusal } from "./knockout-refusal";
 import { LUCKY_LOSER_SOURCE_KINDS, luckyLoserPool, qualifiersOfCut, rankCutOf } from "./lucky-loser";
 import { plateFieldOf } from "./plate-field";
 import { bestNthSourceOf, withPoolResults } from "./pool-results";
+import { refuseCutBeyondStartedField } from "./stages/cut-gate";
 import { refuseGroupTakeShape } from "./stages/group-take-gate";
 import { poolCount, POOL_KEYS, BRACKET_KINDS, REAL_TABLE_KINDS, loadBracketFixtures, americanoPlacementTables, departedEntrantIds } from "./stages";
 
@@ -375,6 +376,9 @@ export async function validateStageProgression(
       throw knockoutRefusal("KO_CUT_NOT_WHOLE_ROUND", { from: rule.from, to: rule.to, width: rule.to - rule.from + 1 });
     }
   });
+  // Last, so a shape a rule above already names keeps its own words: after Start the save is the only door left to ask the field.
+  // Preset sources are a template being instantiated: that division cannot have started, and this path reads nothing.
+  if (presetSources === undefined) await refuseCutBeyondStartedField(tx, target.division_id, progression, sourceRows, shapes.map((s) => s.poolKeys.length));
 }
 
 /** Standings fingerprint — changes iff any qualifying rank/entrant changes,

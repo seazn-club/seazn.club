@@ -22,7 +22,7 @@ import esUi from "@/dictionaries/es/ui.json";
 import frUi from "@/dictionaries/fr/ui.json";
 import nlUi from "@/dictionaries/nl/ui.json";
 import type { AuthCtx } from "@/server/api-v1/auth";
-import { addStageErrorText, addStageProgression, addStageTiming, addStageWaitsForPrevious } from "@/components/v2/stages-panel";
+import { addStageErrorText, addStageGroupProgression, addStageProgression, addStageTiming, addStageWaitsForPrevious } from "@/components/v2/stages-panel";
 import { ADD_STAGE_KINDS } from "@/lib/add-stage-kinds";
 import { POST as generatePOST } from "@/app/api/v1/stages/[id]/generate/route";
 import { completeStage, computeSeedProposal, confirmSeedProposal, createStages, generateStageFixtures, getSeedProposal } from "../stages";
@@ -30,6 +30,7 @@ import { createCompetition } from "../competitions";
 import { createDivision } from "../divisions";
 import { createEntrants } from "../entrants";
 import { startDivision } from "../schedule";
+import { withdrawEntrantCascade } from "../withdrawal";
 import { post } from "./_groups-ko-scene";
 import { seedOrg } from "./_seed";
 
@@ -51,20 +52,23 @@ afterAll(async () => {
   await c?.end();
 });
 
-type Kind = "league" | "knockout";
+type Kind = "league" | "swiss" | "group" | "knockout";
+
+/** Each first stage's own settings: one leg, three Swiss rounds, two pools. */
+const SOURCE_CONFIG: Record<Kind, Record<string, unknown>> = { league: { legs: 1 }, swiss: { rounds: 3 }, group: { pools: { count: 2 } }, knockout: {} };
 
 /** A division of `entrants` whose first stage is `kind`, drawn and started; with `complete`, every line decided (the lower seed
  *  wins) until the stage is complete through the real door. */
-async function division(kind: Kind, entrants: number, complete: boolean): Promise<{ auth: AuthCtx; divId: string; srcId: string }> {
+async function division(kind: Kind, entrants: number, complete: boolean, start = true): Promise<{ auth: AuthCtx; divId: string; srcId: string }> {
   const { auth } = await seedOrg("pro");
   const comp = await createCompetition(auth, { ends_on: "2030-12-31", name: "Add stage", visibility: "private", branding: {} });
   const [variant] = await sql<{ key: string; config: Record<string, unknown> }[]>`
     select key, config from sport_variants where sport_key = 'generic' and is_system order by key limit 1`;
   const div = await createDivision(auth, comp.id, { name: "Open", slug: "open", sport_key: "generic", variant_key: variant!.key, config: variant!.config } as never);
   await createEntrants(auth, div.id, Array.from({ length: entrants }, (_, i) => ({ kind: "individual" as const, display_name: `E${i + 1}`, seed: i + 1, members: [] })));
-  const [src] = await createStages(auth, div.id, [{ seq: 1, kind, name: "First", config: kind === "league" ? { legs: 1 } : {} }] as never);
+  const [src] = await createStages(auth, div.id, [{ seq: 1, kind, name: "First", config: SOURCE_CONFIG[kind] }] as never);
   await generateStageFixtures(auth, src!.id);
-  await startDivision(auth, div.id);
+  if (start) await startDivision(auth, div.id);
   if (complete) {
     const seedOf = new Map((await sql<{ id: string; seed: number }[]>`select id, seed from entrants where division_id = ${div.id}`).map((e) => [e.id, e.seed]));
     // A knockout seats its later rounds as results land: decide what is playable until nothing is.
@@ -162,15 +166,16 @@ describe.skipIf(!HAS_DB)("I2 Add stage after a finished source refuses a Top N i
     expect(gen.created, "and draws: a four-seat knockout has three lines").toBe(3);
   });
 
-  it("positive pairs: the whole table (Top 6 of six, Top 4 of a four-knockout) saves; a Top 8 of a league NOT yet complete saves (the completion judges it)", async () => {
+  it("positive pairs: the whole table (Top 6 of six, Top 4 of a four-knockout) saves; an on_complete Top 8 of a league NOT yet complete saves (the completion judges it)", async () => {
     let saved = 0;
-    for (const [kind, n, topN, complete] of [
-      ["league", 6, 6, true],
-      ["knockout", 4, 4, true],
-      ["league", 6, 8, false],
+    for (const [kind, n, topN, complete, timing] of [
+      ["league", 6, 6, true, addStageTiming("league")],
+      ["knockout", 4, 4, true, addStageTiming("knockout")],
+      ["league", 6, 8, false, "on_complete"],
     ] as const) {
       const d = await division(kind, n, complete);
-      const rows = await createStages(d.auth, d.divId, addStageBody(kind, topN) as never);
+      const body = { ...addStageBody(kind, topN), progression: addStageProgression(topN, timing) };
+      const rows = await createStages(d.auth, d.divId, body as never);
       expect(rows.map((s) => s.seq), `${kind} of ${n}${complete ? " complete" : ""}: Top ${topN} saves`).toEqual([2]);
       saved += 1;
     }
@@ -264,4 +269,69 @@ describe.skipIf(!HAS_DB)("Add stage after a finished table waits for Confirm", (
     console.info(`add stage after a finished table: ${checked} kinds drawn waiting and confirmed`);
     expect(checked, "anti-vacuity").toBe(ADD_STAGE_KINDS.length);
   }, 180_000);
+});
+
+// P1 group 3 (batch B review, M1): once the division has started, nothing asked whether a cut fits the field (`refuseCutBeyondField`
+// holds before Start only), so a Top 32 added after a six-team league saved, drew its matches and could never seat them. The save
+// asks. Expected numbers are the scene's own head count.
+describe.skipIf(!HAS_DB)("Add stage after Start refuses a cut the field cannot supply", () => {
+  const TABLES = ["league", "swiss", "group"] as const;
+  /** The form's own body for a `source`: Top N of one table, or the per-group count after two pools. */
+  const bodyFor = (source: (typeof TABLES)[number], count: number, kind: string) => ({
+    ...addStageBody(source, count, kind),
+    ...(source === "group" ? { progression: addStageGroupProgression(count, 2) } : {}),
+  });
+
+  it("32 from six is refused by name and writes nothing - every table stage, every stage Add stage offers", async () => {
+    let checked = 0;
+    for (const source of TABLES) {
+      const d = await division(source, 6, false);
+      for (const kind of ADD_STAGE_KINDS) {
+        const err = await refusalOf(createStages(d.auth, d.divId, bodyFor(source, 32, kind) as never));
+        expect(err?.code, `${source} -> ${kind}`).toBe("RR_CUT_EXCEEDS_FIELD");
+        expect(err!.status).toBe(422);
+        expect(err!.extra, `${source} -> ${kind}`).toMatchObject({ qualified: 32, max: 6 });
+        expect(await stagesOf(d.divId), `${source} -> ${kind}: nothing was added`).toEqual([1]);
+        checked++;
+      }
+    }
+    console.info(`[add-stage cut] refused: ${checked}`);
+    expect(checked).toBe(TABLES.length * ADD_STAGE_KINDS.length);
+    expect(checked).toBeGreaterThan(0);
+  });
+
+  it("the whole field saves, a withdrawal after Start keeps her row: 6 of 6 saves with five left, 7 is refused", async () => {
+    const d = await division("league", 6, false);
+    const [member] = await sql<{ id: string }[]>`select id from entrants where division_id = ${d.divId} and seed = 6`;
+    await withdrawEntrantCascade(d.auth, member!.id);
+    const [{ n }] = await sql<{ n: number }[]>`select count(*)::int as n from entrants where division_id = ${d.divId} and status in ('registered', 'confirmed')`;
+    expect(n, "the premise: the roster is one short of the table").toBe(5);
+    const err = await refusalOf(createStages(d.auth, d.divId, addStageBody("league", 7) as never));
+    expect(err?.extra).toMatchObject({ qualified: 7, max: 6 });
+    const [saved] = await createStages(d.auth, d.divId, addStageBody("league", 6) as never);
+    expect(saved!.seq).toBe(2);
+  });
+
+  it("an entrant who is out and never had a match holds no place: 6 drawn and a seventh withdrawn, 7 is refused", async () => {
+    const d = await division("league", 6, false);
+    // Written straight to the table: entering her through the door after Start is a late entry, which draws her matches.
+    const [late] = await sql<{ id: string }[]>`
+      insert into entrants (division_id, org_id, kind, display_name, seed, status)
+      select division_id, org_id, kind, 'Never drawn', 7, 'withdrawn' from entrants where division_id = ${d.divId} and seed = 1
+      returning id`;
+    const [{ n }] = await sql<{ n: number }[]>`select count(*)::int as n from entrants where division_id = ${d.divId}`;
+    expect(n, "the premise: seven entrants on the division").toBe(7);
+    const [{ lines }] = await sql<{ lines: number }[]>`
+      select count(*)::int as lines from fixtures where division_id = ${d.divId} and ${late!.id} in (home_entrant_id, away_entrant_id)`;
+    expect(lines, "the premise: she holds no line").toBe(0);
+    const err = await refusalOf(createStages(d.auth, d.divId, addStageBody("league", 7) as never));
+    expect(err?.extra).toMatchObject({ qualified: 7, max: 6 });
+  });
+
+  it("before Start a stage may be planned ahead of the field: it saves, and its Generate is what refuses", async () => {
+    const d = await division("league", 6, false, false);
+    const [saved] = await createStages(d.auth, d.divId, addStageBody("league", 8) as never);
+    expect(saved!.seq).toBe(2);
+    expect((await refusalOf(generateStageFixtures(d.auth, saved!.id)))?.code).toBe("RR_CUT_EXCEEDS_FIELD");
+  });
 });
