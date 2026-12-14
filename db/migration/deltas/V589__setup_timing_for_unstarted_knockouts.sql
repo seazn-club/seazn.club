@@ -1,4 +1,4 @@
--- V588 — P1 group 3 (walkthrough #1, #2; design 2026-12-13-p1-g3-fixtures-tab-design.md, owner answer 1, 13 Dec 2026): an
+-- V589 — P1 group 3 (walkthrough #1, #2; design 2026-12-13-p1-g3-fixtures-tab-design.md, owner answer 1, 13 Dec 2026): an
 -- "Add stage" knockout waits for the organiser's Confirm, as a template's does. New ones are saved `progression.timing` =
 -- 'setup' by the app; this moves the UNSTARTED ones saved before it. Its test reads this file by glob
 -- (apps/web/src/server/usecases/__tests__/setup-timing-delta-db.test.ts).

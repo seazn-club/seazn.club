@@ -161,7 +161,7 @@ Strings: `schedule.startKnockout` "Start the knockout"; `schedule.startNextGroup
 
 **Files:**
 - Modify: `components/v2/stages-panel.tsx` (`addStageProgression`, `addStageGroupProgression`, `progressionWaitSource`, `AddStageForm` ~:2660-2860, empty-card copy ~:2582), `lib/format-templates.ts` (header comment only)
-- Create: `db/migration/deltas/V588__setup_timing_for_unstarted_knockouts.sql` (next free number above V587 at merge time)
+- Create: `db/migration/deltas/V589__setup_timing_for_unstarted_knockouts.sql` (next free number above V588 at merge time)
 - Test: `stages-panel-add-stage-progression.test.tsx`, `add-stage-group-take.test.tsx`, `stages-panel-progression-wait.test.tsx` (:139 expects `null` for setup today), `server/usecases/__tests__/add-stage-{after-complete-source,after-groups,group-take}.test.ts`, new `server/usecases/__tests__/setup-timing-delta-db.test.ts`
 
 **Interfaces:**
