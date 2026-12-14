@@ -9283,7 +9283,7 @@
   "divBuilder.eligibility.open": "Ouverte à tous les âges",
   "divBuilder.eligibility.add": "Ajouter",
   "divBuilder.plan.title": "Prévoir pour",
-  "divBuilder.plan.note": "Sert aux estimations ci-dessous et à suggérer le nombre de tours du système suisse. La durée du match ({minutes} minutes) est enregistrée avec le calendrier ; les participants et les heures ne le sont pas. Réservez les {venues} dans Calendrier, à l’étape suivante ; seul un Americano ou un Mexicano garde le nombre saisi ici.",
+  "divBuilder.plan.note": "Sert aux estimations ci-dessous et à suggérer le nombre de tours du système suisse. La durée du match ({minutes} minutes) est enregistrée avec le calendrier ; les participants et les heures ne le sont pas. Le nombre de {venues} n’est pas enregistré non plus, sauf dans le tirage d’un Americano ou d’un Mexicano ; la réservation se fait dans Calendrier, à l’étape suivante.",
   "divBuilder.plan.venues.court": "Terrains",
   "divBuilder.plan.venues.pitch": "Terrains",
   "divBuilder.plan.venues.table": "Tables",

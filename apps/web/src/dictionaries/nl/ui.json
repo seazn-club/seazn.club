@@ -9283,7 +9283,7 @@
   "divBuilder.eligibility.open": "Open voor alle leeftijden",
   "divBuilder.eligibility.add": "Toevoegen",
   "divBuilder.plan.title": "Plannen voor",
-  "divBuilder.plan.note": "Gebruikt voor de schattingen hieronder en om het aantal Zwitserse rondes voor te stellen. De wedstrijdduur ({minutes} minuten) wordt met het schema opgeslagen; deelnemers en uren niet. Boek {venues} onder Planning in de volgende stap; alleen een Americano of Mexicano houdt het hier getypte aantal.",
+  "divBuilder.plan.note": "Gebruikt voor de schattingen hieronder en om het aantal Zwitserse rondes voor te stellen. De wedstrijdduur ({minutes} minuten) wordt met het schema opgeslagen; deelnemers en uren niet. Het aantal {venues} wordt ook niet opgeslagen, behalve in de loting van een Americano of Mexicano; boeken doe je onder Planning in de volgende stap.",
   "divBuilder.plan.venues.court": "Banen",
   "divBuilder.plan.venues.pitch": "Velden",
   "divBuilder.plan.venues.table": "Tafels",

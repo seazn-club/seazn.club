@@ -9283,7 +9283,7 @@
   "divBuilder.eligibility.open": "Abierta a todas las edades",
   "divBuilder.eligibility.add": "Añadir",
   "divBuilder.plan.title": "Planificar para",
-  "divBuilder.plan.note": "Se usa para las estimaciones de abajo y para sugerir las rondas del suizo. La duración del partido ({minutes} minutos) se guarda con el calendario; los participantes y las horas no se guardan. Reserva {venues} en Calendario, en el paso siguiente; solo un Americano o Mexicano conserva el número escrito aquí.",
+  "divBuilder.plan.note": "Se usa para las estimaciones de abajo y para sugerir las rondas del suizo. La duración del partido ({minutes} minutos) se guarda con el calendario; los participantes y las horas no se guardan. El número de {venues} tampoco se guarda, salvo en el sorteo de un Americano o Mexicano; la reserva se hace en Calendario, en el paso siguiente.",
   "divBuilder.plan.venues.court": "Pistas",
   "divBuilder.plan.venues.pitch": "Campos",
   "divBuilder.plan.venues.table": "Mesas",
