@@ -689,7 +689,8 @@ export function StageRail({
                     // exists only while a Swiss round waits to be paired, which
                     // is exactly when `pairingIsNext` holds (both read
                     // `nextUnseatedSwissRound` over the same fixtures).
-                    className="btn btn-primary min-h-11 min-w-11 rounded-l-none border-l border-white/40 px-2 text-xs"
+                    // `self-start` while Pair next waits: its reason opens under the button below `md`, and a stretched arrow grew with it.
+                    className={`btn btn-primary min-h-11 min-w-11 rounded-l-none border-l border-white/40 px-2 text-xs${pairWaits ? " self-start" : ""}`}
                   >
                     <span aria-hidden="true">{pairingOpen ? "▴" : "▾"}</span>
                   </button>

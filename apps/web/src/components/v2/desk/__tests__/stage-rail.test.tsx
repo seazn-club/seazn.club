@@ -476,6 +476,14 @@ describe("StageRail — the Pair next split button", () => {
     expect(tag(html, "stage-pairing-toggle")).toMatch(/\brounded-l-none\b/);
   });
 
+  // Below `md` the greyed button's reason opens in flow under it, so the pair grows; a stretched arrow grew with it (80px by 44px).
+  it("while Pair next waits, the arrow keeps its own height beside the button and its reason", () => {
+    const waiting = rail({ swissPairingMenu: ROUND_ONE, pairUnfinished: 2 });
+    expect(waiting).toContain('data-testid="stage-pair-hint"'); // positive pair first: this is the waiting shape
+    expect(tag(waiting, "stage-pairing-toggle")).toMatch(/\bself-start\b/);
+    expect(tag(rail({ swissPairingMenu: ROUND_ONE }), "stage-pairing-toggle")).not.toMatch(/\bself-start\b/);
+  });
+
   // P1 G3 (#75): the first press is "Draw round 1" both before the matches exist and with them empty; then "Pair next round".
   it("Generate keeps its testid; the label is Draw round 1 with no matches and with empty matches", () => {
     // A stage with no matches has not started (a started stage offers no Generate at all).
