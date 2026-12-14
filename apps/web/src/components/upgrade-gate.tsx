@@ -12,13 +12,15 @@ import {
   usePassLockReason,
   usePassRung,
   usePassSellableRungs,
+  useProSalePercent,
 } from "@/components/competition-pass-provider";
 import { PASS_ABOVE_PRO_KEYS } from "@/lib/pass-comparison";
-import { formatMinor, passPrice, proPrice, type Currency } from "@/lib/currency";
+import { formatMinor, passPrice, type Currency } from "@/lib/currency";
 import { lowestPassRung, lowestPricedRung, passActiveLabel } from "@/lib/pass-ladder";
 import { passLineText, passWindowSpan } from "@/lib/event-pass-dates";
 import { PASS_FEATURES } from "@/lib/pass-features";
 import { onSale } from "@/lib/on-sale";
+import { proPriceLabel } from "@/lib/discount-pro-copy";
 import { planAlreadyHeld, type ViewerPlan } from "@/lib/viewer-plan";
 import { routes } from "@/lib/routes";
 import { contactHref } from "@/lib/contact";
@@ -143,6 +145,12 @@ function paidPlan(
    * paywall answering "Go Pro" to an org already on Pro would be wrong.
    */
   planCovers: boolean,
+  /**
+   * The Pro price as the card prints it: "<price>/mo", or, while the Pro sale is on for this group, the first-month sentence
+   * (`proPriceLabel`). Built once by the caller, from the same `shownPrice` every other Pro surface uses, so this function does no
+   * price arithmetic of its own.
+   */
+  priceLabel: string,
 ): PlanCta {
   const aboveSelfServe = featurePlan(feature) === "enterprise";
   if (planCovers || aboveSelfServe) {
@@ -160,8 +168,7 @@ function paidPlan(
       href: contactHref(feature === "orgs.max_owned" ? "more-orgs" : "other"),
     };
   }
-  const minor = proPrice("monthly", currency);
-  return { kind: "priced", name: "Pro", price: `${formatMinor(minor, currency)}/mo`, href };
+  return { kind: "priced", name: "Pro", price: priceLabel, href };
 }
 
 /** The button a `PlanCta` renders as — one shape for both arms, so the three
@@ -239,6 +246,8 @@ export function UpgradeGate({
   const locale = useLocaleOrDefault();
   const sellable = usePassSellableRungs();
   const passAbovePro = usePassAbovePro();
+  // The Pro line every card below quotes: today's "<price>/mo", or the first-month sentence while the Pro sale is on for this group.
+  const proLabel = proPriceLabel({ dict, currency, percent: useProSalePercent() });
   const passOwned = gate === "held";
   const passEnded = gate === "ended";
   // #376 — the competition is past the pass line and never held one. Distinct
@@ -326,7 +335,7 @@ export function UpgradeGate({
   }
 
   if (compact) {
-    const compactCta = noPlanStep && !passBeyondPlan ? paidPlan(feature, currency, href, true) : null;
+    const compactCta = noPlanStep && !passBeyondPlan ? paidPlan(feature, currency, href, true, proLabel) : null;
     return (
       <Link
         // A pill for an org already on a paid plan points at the conversation,
@@ -360,7 +369,7 @@ export function UpgradeGate({
   // The org already holds this competition's pass. One path out, and an
   // acknowledgement that they have already paid us once for this competition.
   if (passOwned) {
-    const plan = paidPlan(feature, currency, href, noPlanStep);
+    const plan = paidPlan(feature, currency, href, noPlanStep, proLabel);
     return (
       <div
         data-feature={feature}
@@ -420,7 +429,7 @@ export function UpgradeGate({
   // the impossible pairing ever did arrive it degrades to the plain Pro card
   // rather than rendering a heading above a missing sentence.
   if (passEnded && lockReason) {
-    const plan = paidPlan(feature, currency, href, planCovers);
+    const plan = paidPlan(feature, currency, href, planCovers, proLabel);
     return (
       <div
         data-feature={feature}
@@ -466,7 +475,7 @@ export function UpgradeGate({
   // working — false twice over here, since nothing was bought. The two cards
   // carry separate copy for exactly that reason.
   if (passClosed && lockReason) {
-    const plan = paidPlan(feature, currency, href, planCovers);
+    const plan = paidPlan(feature, currency, href, planCovers, proLabel);
     return (
       <div
         data-feature={feature}
@@ -497,7 +506,6 @@ export function UpgradeGate({
 
   if (passHref) {
     const passLabel = passFrom();
-    const proLabel = `${formatMinor(proPrice("monthly", currency), currency)}/mo`;
     return (
       <div
         data-feature={feature}
@@ -554,7 +562,7 @@ export function UpgradeGate({
   // been told to upgrade by a card that looks identical has been told the
   // opposite twice in the same colour.
   if (planCovers) {
-    const plan = paidPlan(feature, currency, href, true);
+    const plan = paidPlan(feature, currency, href, true, proLabel);
     return (
       <div
         data-feature={feature}

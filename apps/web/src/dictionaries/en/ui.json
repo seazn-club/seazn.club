@@ -9806,5 +9806,9 @@
   "americano.err.AMERICANO_SESSION_PAIR": "The draw made this pair to seat two players. Change or withdraw the player's own entry instead.",
   "entrants.americanoLate.pickPerson": "To seat a late arrival in the rotation, pick one person from Players.",
   "discount.chip": "{percent}% off",
-  "discount.was": "Was {price}"
+  "discount.was": "Was {price}",
+  "discount.newSubscribers": "for new subscribers",
+  "discount.proFirstMonth": "{first} for your first month, then {then}/mo",
+  "discount.proFirstYear": "{first} for your first year, then {then}/yr",
+  "discount.afterTrial": "The discount applies to your first payment, after your trial."
 }

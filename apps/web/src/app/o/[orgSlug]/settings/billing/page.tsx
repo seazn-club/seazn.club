@@ -34,6 +34,10 @@ import { EVENTS } from "@/lib/analytics-events";
 import { asCurrency, formatMinor, proPrice, onSaleCreditPackOptions } from "@/lib/currency";
 import { lowestPassRung } from "@/lib/pass-ladder";
 import { onSale } from "@/lib/on-sale";
+import { activeDiscounts } from "@/lib/discount-read";
+import { proSalePercent } from "@/lib/discount-eligibility";
+import { proFirstPaymentLine } from "@/lib/discount-pro-copy";
+import { DiscountedPrice } from "@/components/discount-price";
 import { preferredCurrency } from "@/lib/currency-server";
 import { planLabel } from "@/lib/plan-label";
 import { PoweredByStripe } from "@/components/powered-by-stripe";
@@ -242,6 +246,10 @@ export default async function BillingPage({
   // number typed into the dictionary. A row that cannot be built from them is dropped (lib/billing-plan-rows.ts), and a failed read
   // draws no figure rows at all (null, not an empty matrix: an empty matrix would read as one data fault per cell) while the grid
   // still renders.
+  // The Pro sale (discount switch, Task 4): read only where the offer is drawn, and shown only to a billing group the checkout would give it
+  // to. `sub` is the group's real row (`select s.*` above), and `proSalePercent` is the predicate the checkout route applies to the same two
+  // columns, so what is quoted here is what the checkout carries. A failed read is "no sale": the offer renders at the list price.
+  const proPercent = upgradeFees ? proSalePercent((await activeDiscounts().catch(() => null))?.pro, sub) : null;
   const upgradeMatrix: MatrixData | null = upgradeFees ? await loadPricingMatrix().catch(() => null) : null;
   const upgradeRows = upgradeMatrix ? { community: communityPlanRows(upgradeMatrix), pro: proPlanRows(upgradeMatrix) } : null;
   const figureRow = (row: PlanRow | null | undefined) => (row ? <li>✓ {t(dict, row.key, row.vars)}</li> : null);
@@ -665,9 +673,15 @@ export default async function BillingPage({
               </div>
               <div className="rounded-xl border-2 border-purple-500 bg-purple-50 p-4">
                 <p className="mb-1 font-semibold text-purple-700">Pro</p>
-                <p className="text-2xl font-bold text-slate-800">
-                  {formatMinor(proPrice("monthly", currency), currency)}
-                  <span className="text-base font-normal text-slate-500">{t(dict, "billing.perMo")}</span>
+                {/* On sale the struck list price is darkened (`[&_s]`): this tile is purple-50, where the component's slate-500 is 4.42:1. */}
+                <p className={`text-2xl font-bold text-slate-800${proPercent !== null ? " [&_s]:text-slate-600" : ""}`}>
+                  <DiscountedPrice
+                    fullMinor={proPrice("monthly", currency)}
+                    percent={proPercent}
+                    currency={currency}
+                    dict={dict}
+                    suffix={<span className="text-base font-normal text-slate-500">{t(dict, "billing.perMo")}</span>}
+                  />
                 </p>
                 <ul className="mt-3 space-y-1 text-slate-700">
                   {figureRow(upgradeRows?.pro.f1)}
@@ -692,19 +706,31 @@ export default async function BillingPage({
             <div className="flex flex-wrap items-center gap-3">
               <UpgradeButton
                 interval="annual"
-                label={`${trialAvailable ? t(dict, "billing.cta.startTrial") : t(dict, "billing.cta.goPro")} — ${formatMinor(
-                  Math.round(proPrice("annual", currency) / 12),
-                  currency,
-                )}${t(dict, "billing.perMoBilledYearly")}`}
+                label={`${trialAvailable ? t(dict, "billing.cta.startTrial") : t(dict, "billing.cta.goPro")} — ${
+                  proPercent !== null
+                    ? proFirstPaymentLine({ dict, interval: "annual", currency, percent: proPercent })
+                    : `${formatMinor(Math.round(proPrice("annual", currency) / 12), currency)}${t(dict, "billing.perMoBilledYearly")}`
+                }`}
               />
               <UpgradeButton
                 interval="monthly"
-                label={t(dict, "billing.orMonthly", {
-                  price: formatMinor(proPrice("monthly", currency), currency),
-                })}
+                label={
+                  proPercent !== null
+                    ? proFirstPaymentLine({ dict, interval: "monthly", currency, percent: proPercent })
+                    : t(dict, "billing.orMonthly", {
+                        price: formatMinor(proPrice("monthly", currency), currency),
+                      })
+                }
                 ghost
               />
             </div>
+            {/* Eligible implies the trial is still available (both read `trial_used_at`), but the line is asked of the trial itself:
+                it says the discount lands on the first payment AFTER the trial, so it is only true where a trial comes first. */}
+            {proPercent !== null && trialAvailable && (
+              <p data-testid="pro-sale-trial" className="mt-2 text-xs text-slate-500">
+                {t(dict, "discount.afterTrial")}
+              </p>
+            )}
             <p className="mt-2 text-xs text-emerald-600">
               {t(dict, "billing.annualSaves")}
             </p>

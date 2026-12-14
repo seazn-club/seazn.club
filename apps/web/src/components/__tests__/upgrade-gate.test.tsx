@@ -48,6 +48,7 @@ import uiFr from "@/dictionaries/fr/ui.json";
 import uiNl from "@/dictionaries/nl/ui.json";
 import { PASS_WINDOW_DAYS } from "@/lib/event-pass-window";
 import type { Dict } from "@/lib/i18n-constants";
+import { PRO_FIRST_PAYMENT_AT_50 } from "@/lib/__tests__/_pro-sale-literals";
 
 // usePathname is the gate's only other input; a module-level handle lets each
 // case place the gate on a different route.
@@ -119,7 +120,8 @@ function render(
     lockReason = null,
     line = null,
     passAbovePro = false,
-    provider = passKey !== null || paidPlan || lockReason !== null,
+    proSalePercent = null,
+    provider = passKey !== null || paidPlan || lockReason !== null || proSalePercent !== null,
   }: {
     passKey?: PassKey | null;
     paidPlan?: boolean;
@@ -127,6 +129,7 @@ function render(
     lockReason?: PassLockReason | null;
     line?: PassLine | null;
     passAbovePro?: boolean;
+    proSalePercent?: number | null;
     provider?: boolean;
   } = {},
 ) {
@@ -139,6 +142,7 @@ function render(
         lockReason={lockReason}
         passLine={line}
         passAbovePro={passAbovePro}
+        proSalePercent={proSalePercent}
       >
         {node}
       </CompetitionPassProvider>
@@ -1036,5 +1040,124 @@ describe("UpgradeGate — a held pass bigger than Pro (D8 fix 1)", () => {
     const other = [...PASS_FEATURES].find((k) => !PASS_ABOVE_PRO_KEYS.has(k))!;
     const html = render(<Gate feature={other} />, { passKey: "event_pass", passAbovePro: true });
     expect(html, other).toMatch(/Go Pro/);
+  });
+});
+
+// ── The discount switch, option A (Task 4): the paywall's "Go Pro" line under the Pro sale. ─────────────────────────────────────────────
+//
+// The layout hands the provider the Pro sale's percent only for a group that has never had Pro (layout test: competition-pass-layout-pro-sale);
+// the gate prints it wherever it quotes Pro's price: `Go Pro - <price>` in every priced card, and the offer card's second button. With no
+// sale the line is exactly "<price>/mo". Every figure is a literal from `_pro-sale-literals.ts` (Stripe's measured rule applied by hand).
+describe("UpgradeGate - the Pro line under the Pro sale (option A)", () => {
+  const SALE = "$7.49 for your first month, then $14.99/mo";
+  const norm = (html: string) => html.replace(/&#x27;|&#39;/g, "'").replace(/&amp;/g, "&").replace(/<!-- -->/g, "");
+  const inCompetition = () => {
+    pathname = "/o/riverside/c/summer-league/d/new";
+  };
+  // One card for each way the gate sells Pro: the offer (both paths, Pro is the second button), and the three single-path cards (a held pass
+  // at its ceiling, an ended pass, a closed competition) whose button is the shared `PlanCtaButton`.
+  const CARDS: [string, Parameters<typeof render>[1]][] = [
+    ["the offer card (pass or Pro)", {}],
+    ["a held pass at its ceiling", { passKey: "event_pass" }],
+    ["an ended pass", { passKey: "event_pass", lockReason: "expired" as PassLockReason }],
+    ["a closed competition that never held a pass", { lockReason: "expired" as PassLockReason }],
+  ];
+
+  it("OFF: every card quotes today's '<price>/mo' and an explicit null sale is byte-identical to no sale at all", () => {
+    inCompetition();
+    let checked = 0;
+    for (const [name, opts] of CARDS) {
+      const base = render(<Gate feature={LIFTABLE} />, { ...opts, provider: true });
+      const explicit = render(<Gate feature={LIFTABLE} />, { ...opts, proSalePercent: null });
+      expect(explicit, name).toBe(base);
+      expect(norm(base), name).toContain("Go Pro — $14.99/mo");
+      expect(norm(base), `${name}: no sale wording`).not.toContain("first month");
+      checked++;
+    }
+    expect(checked).toBe(CARDS.length);
+    expect(checked).toBe(4);
+  });
+
+  it("ON at 50 percent: every priced card says 'Go Pro - <first month>, then <list>/mo' and never the bare list price beside it", () => {
+    inCompetition();
+    let checked = 0;
+    for (const [name, opts] of CARDS) {
+      const html = norm(render(<Gate feature={LIFTABLE} />, { ...opts, proSalePercent: 50 }));
+      expect(html, name).toContain(`Go Pro — ${SALE}`);
+      expect(html, `${name}: the list-price-only line is gone`).not.toContain("Go Pro — $14.99/mo");
+      checked++;
+    }
+    expect(checked).toBe(4);
+  });
+
+  it("a key the pass never lifts: a held pass sends the reader to Pro at the sale price; the plain 'See plans' card quotes no price at all", () => {
+    inCompetition();
+    expect(norm(render(<Gate feature={NOT_LIFTABLE} />, { passKey: "event_pass", proSalePercent: 50 }))).toContain(`Go Pro — ${SALE}`);
+    expect(norm(render(<Gate feature={NOT_LIFTABLE} />, { passKey: "event_pass" }))).toContain("Go Pro — $14.99/mo");
+    const plain = norm(render(<Gate feature={NOT_LIFTABLE} />, { proSalePercent: 50 }));
+    expect(plain, "positive: that card is the plain link").toContain("See plans & upgrade");
+    expect(plain, "no price on it, so no sale wording").not.toContain("first month");
+  });
+
+  it("the sale changes ONLY the Pro price text: the rest of each card is byte-identical", () => {
+    inCompetition();
+    let checked = 0;
+    for (const [name, opts] of CARDS) {
+      const off = render(<Gate feature={LIFTABLE} />, { ...opts, provider: true });
+      const on = render(<Gate feature={LIFTABLE} />, { ...opts, proSalePercent: 50 });
+      expect(on, name).not.toBe(off);
+      expect(norm(on).replace(SALE, "$14.99/mo"), name).toBe(norm(off));
+      checked++;
+    }
+    expect(checked).toBe(4);
+  });
+
+  it("the pill carries no price, so the sale does not reach it", () => {
+    inCompetition();
+    const off = render(<Gate feature={LIFTABLE} compact />, { provider: true });
+    expect(render(<Gate feature={LIFTABLE} compact />, { proSalePercent: 50 })).toBe(off);
+  });
+
+  it("a paid plan, or a key above Pro, is a Contact-us card: no Pro price, so no sale wording", () => {
+    inCompetition();
+    for (const html of [
+      render(<Gate feature={LIFTABLE} viewerPlan="pro" />, { paidPlan: true, proSalePercent: 50 }),
+      render(<Gate feature="api.write" />, { proSalePercent: 50 }),
+    ]) {
+      expect(norm(html)).not.toContain("first month");
+      expect(norm(html)).not.toMatch(/Go Pro/);
+    }
+  });
+
+  it("every currency: the sentence is Stripe's rule applied to that currency's list price (4 cells)", () => {
+    inCompetition();
+    let checked = 0;
+    for (const currency of ["usd", "eur", "gbp", "inr"] as const) {
+      const sentence = PRO_FIRST_PAYMENT_AT_50.find(([c, i]) => c === currency && i === "monthly")![2];
+      expect(norm(render(<Gate feature={LIFTABLE} />, { currency, proSalePercent: 50 })), currency).toContain(`Go Pro — ${sentence}`);
+      checked++;
+    }
+    expect(checked).toBe(4);
+  });
+
+  it("every language: the sentence is that language's own wording of the same two figures (four distinct lines)", () => {
+    inCompetition();
+    const seen = new Set<string>();
+    for (const [lang, dict] of [["en", uiEn], ["es", uiEs], ["fr", uiFr], ["nl", uiNl]] as const) {
+      const html = norm(
+        renderToStaticMarkup(
+          <DictProvider dict={dict as Dict} locale={lang}>
+            <CompetitionPassProvider passKey={null} proSalePercent={50}>
+              <Gate feature={LIFTABLE} />
+            </CompetitionPassProvider>
+          </DictProvider>,
+        ),
+      );
+      const line = (dict as Record<string, string>)["discount.proFirstMonth"]!.replace("{first}", "$7.49").replace("{then}", "$14.99");
+      expect(html, lang).toContain(`Go Pro — ${line}`);
+      expect(html, `${lang}: no raw key`).not.toMatch(/discount\.[a-zA-Z]+/);
+      seen.add(line);
+    }
+    expect(seen.size).toBe(4);
   });
 });

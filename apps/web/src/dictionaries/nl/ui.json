@@ -9806,5 +9806,9 @@
   "americano.err.AMERICANO_SESSION_PAIR": "De loting heeft dit paar gemaakt om twee spelers in te delen. Wijzig de eigen inschrijving van de speler of trek die terug.",
   "entrants.americanoLate.pickPerson": "Kies één persoon uit Spelers om een laatkomer in de rotatie te plaatsen.",
   "discount.chip": "{percent}% korting",
-  "discount.was": "Was {price}"
+  "discount.was": "Was {price}",
+  "discount.newSubscribers": "voor nieuwe abonnees",
+  "discount.proFirstMonth": "{first} voor je eerste maand, daarna {then}/mnd",
+  "discount.proFirstYear": "{first} voor je eerste jaar, daarna {then}/jaar",
+  "discount.afterTrial": "De korting geldt voor je eerste betaling, na je proefperiode."
 }

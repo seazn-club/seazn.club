@@ -9806,5 +9806,9 @@
   "americano.err.AMERICANO_SESSION_PAIR": "El sorteo creó esta pareja para colocar a dos jugadores. Cambia o retira la inscripción propia del jugador.",
   "entrants.americanoLate.pickPerson": "Para sentar a quien llega tarde en la rotación, elige una persona de Jugadores.",
   "discount.chip": "{percent}% de descuento",
-  "discount.was": "Antes {price}"
+  "discount.was": "Antes {price}",
+  "discount.newSubscribers": "para nuevos suscriptores",
+  "discount.proFirstMonth": "{first} el primer mes, luego {then}/mes",
+  "discount.proFirstYear": "{first} el primer año, luego {then}/año",
+  "discount.afterTrial": "El descuento se aplica a tu primer pago, después de la prueba."
 }

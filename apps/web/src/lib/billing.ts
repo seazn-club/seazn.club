@@ -130,6 +130,9 @@ export function buildEmbeddedCheckoutParams(args: {
    *  org has had a group since creation). org_id stays alongside it — attribution
    *  and the subscription.created analytics event still key off the buying org. */
   subscriptionId?: string;
+  /** The Pro sale coupon while its switch is ON and this group has never had Pro (lib/discount-eligibility.ts, decided by the route).
+   *  It swaps the code box for `discounts` on the SESSION, never in `subscription_data`; absent, null or "" is today's checkout exactly. */
+  discountCouponId?: string | null;
 }): Stripe.Checkout.SessionCreateParams {
   const quantity = Math.max(1, args.quantity ?? 1);
   assertPriceBillsQuantity({
@@ -145,7 +148,7 @@ export function buildEmbeddedCheckoutParams(args: {
     org_id: args.orgId,
     ...(args.subscriptionId ? { subscription_id: args.subscriptionId } : {}),
   };
-  return {
+  return withSaleDiscount({
     // stripe-node v22 names the embedded UI mode "embedded_page".
     ui_mode: "embedded_page",
     mode: "subscription",
@@ -182,7 +185,7 @@ export function buildEmbeddedCheckoutParams(args: {
     allow_promotion_codes: true,
     branding_settings: { ...CHECKOUT_BRANDING },
     automatic_tax: { enabled: true },
-  };
+  }, args.discountCouponId);
 }
 
 /**

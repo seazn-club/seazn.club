@@ -32,6 +32,8 @@ const h = vi.hoisted(() => ({
   >,
   /** When set, `activeDiscounts()` rejects, as a database that is down would. */
   discountsFail: false,
+  /** The props the page handed the Pro card on each render (the card opens on its yearly state, so its monthly arm is read from here). */
+  proCards: [] as Parameters<typeof import("@/components/pro-price-card").ProPriceCard>[0][],
 }));
 
 // The READ of the sale switches, at the seam the page imports it from. The real `readDiscounts` and its strict decode are proven by
@@ -42,6 +44,18 @@ vi.mock("@/lib/discount-read", () => ({
     return h.discounts;
   },
 }));
+
+// The page's own props to the Pro card, recorded; the real card still renders (a wrapper, not a stand-in), so the markup is unchanged.
+vi.mock("@/components/pro-price-card", async (importOriginal) => {
+  const real = await importOriginal<typeof import("@/components/pro-price-card")>();
+  return {
+    ...real,
+    ProPriceCard: (props: Parameters<typeof real.ProPriceCard>[0]) => {
+      h.proCards.push(props);
+      return <real.ProPriceCard {...props} />;
+    },
+  };
+});
 
 // The on-sale registry (config/on-sale.json), mutable so a test can take the Event Pass off sale. The REAL `onSale` reads it, so the switch is
 // exercised through the reader the page calls, not a stand-in for it. Every sellable stays on unless a test turns it off (and puts it back).
@@ -88,6 +102,7 @@ import { PRICING_PLAN_KEYS, buildPricingSections, type PricingRow } from "@/lib/
 import { v577Row } from "@/lib/__tests__/_v577-plan-rows";
 import { PASS_WINDOW_DAYS } from "@/lib/event-pass-window";
 import { OWNER_PASS_PRICES } from "@/lib/__tests__/_owner-prices";
+import { PRO_FIRST_PAYMENT_AT_50, PRO_WAS_NOW_AT_50 } from "@/lib/__tests__/_pro-sale-literals";
 import enUi from "@/dictionaries/en/ui.json";
 import esUi from "@/dictionaries/es/ui.json";
 import frUi from "@/dictionaries/fr/ui.json";
@@ -1537,19 +1552,24 @@ describe("/pricing's Event Pass ticket under the discount switch (option A)", ()
       event_pass: null,
     };
     const { markup } = await render();
-    expect(markup).not.toContain('data-testid="discount-chip"');
+    // Pro's own switch is on, so ITS card carries a chip (Task 4); the pass's ticket and everything outside the Pro card do not.
+    const outsideProCard = markup.replace(elementOf(markup, PRO_CARD), "<PRO-CARD/>");
+    expect(outsideProCard).not.toContain('data-testid="discount-chip"');
+    expect(elementOf(markup, PRO_CARD), "positive: the Pro card does carry one").toContain('data-testid="discount-chip"');
     expect(priceLineOf(markup)).toContain(`>${M_PRICE}<`);
   });
 
-  it("the Pro card is the same markup with the pass on sale, with Pro on sale, and with neither (Task 4 owns it)", async () => {
+  it("the Pro card is the same markup with the pass on sale (or the packs) as with neither: only Pro's own switch moves it (Task 4)", async () => {
     const off = elementOf((await render()).markup, PRO_CARD);
     passOn(50);
     const passSale = elementOf((await render()).markup, PRO_CARD);
-    h.discounts = { stream_credit_packs: null, pro: { percent: 50, couponId: "coupon_pro" }, event_pass: null };
-    const proSale = elementOf((await render()).markup, PRO_CARD);
+    h.discounts = { stream_credit_packs: { percent: 50, couponId: "coupon_packs" }, pro: null, event_pass: null };
+    const packSale = elementOf((await render()).markup, PRO_CARD);
     expect(off.length, "the Pro card was found, and is not empty").toBeGreaterThan(200);
     expect(passSale).toBe(off);
-    expect(proSale).toBe(off);
+    expect(packSale).toBe(off);
+    h.discounts = { stream_credit_packs: null, pro: { percent: 50, couponId: "coupon_pro" }, event_pass: null };
+    expect(elementOf((await render()).markup, PRO_CARD), "and Pro's switch does move it").not.toBe(off);
   });
 
   it("the sequence: on, then off again, leaves exactly the OFF markup (no state carried between renders)", async () => {
@@ -1580,5 +1600,140 @@ describe("/pricing's Event Pass ticket under the discount switch (option A)", ()
     } finally {
       sale.event_pass = true;
     }
+  });
+});
+
+// ── The discount switch, option A (Task 4): the Pro card's price under the Pro sale. ───────────────────────────────────────────────
+//
+// /pricing is public, so the sale is shown to every visitor and says who it is for ("for new subscribers"); the signed-in surfaces show it
+// only to a group the checkout would give it to. The card opens on its yearly state, so the monthly arm is read from the props the page
+// handed it (`h.proCards`). Every figure is a literal from `_pro-sale-literals.ts`, worked out from Stripe's measured rule, never from
+// the code under test. OFF is the card exactly as it was, pinned against a capture of the unmodified tree (see the card's own test).
+describe("/pricing's Pro card under the Pro discount switch (option A)", () => {
+  const UI: Record<string, Record<string, string>> = { en: enUi, es: esUi, fr: frUi, nl: nlUi } as Record<string, Record<string, string>>;
+  const PRO_CARD = 'class="card relative flex flex-col border-purple-400 bg-purple-50 p-8"';
+  const proOn = (percent: number) => {
+    h.discounts = { stream_credit_packs: null, pro: { percent, couponId: "coupon_pro" }, event_pass: null };
+  };
+  const textOfFirst = (markup: string, attr: string): string => {
+    const m = new RegExp(`<(\\w+)[^>]*${attr}[^>]*>([\\s\\S]*?)</\\1>`).exec(markup);
+    if (!m) throw new Error(`nothing carries ${attr}`);
+    // React escapes an apostrophe in a text node ("s'applique" arrives as "s&#x27;applique").
+    return m[2]!.replace(/<[^>]*>/g, "").replace(/&#x27;|&#39;/g, "'").replace(/&amp;/g, "&");
+  };
+  const lastCard = () => h.proCards[h.proCards.length - 1]!;
+
+  afterEach(() => {
+    h.currency = "usd";
+    h.discounts = { stream_credit_packs: null, pro: null, event_pass: null };
+    h.discountsFail = false;
+    h.proCards.length = 0;
+  });
+
+  it("OFF: no sale prop, no chip, no strike and no audience pill anywhere in the card", async () => {
+    const { markup } = await render();
+    const card = elementOf(markup, PRO_CARD);
+    expect(lastCard().sale ?? null, "the page hands the card no sale").toBeNull();
+    for (const probe of ['data-testid="discount-chip"', 'data-testid="price-was"', "<s ", "data-pro-sale", "for new subscribers"]) {
+      expect(card, probe).not.toContain(probe);
+    }
+    expect(card, "the list headline and the saving note are what they were").toContain("data-pro-annual-saving");
+  });
+
+  it("ON at 50 percent, yearly (the card's default): the struck year, the first-year price, the chip, and the sentence the owner asked for", async () => {
+    proOn(50);
+    const { markup } = await render();
+    const card = elementOf(markup, PRO_CARD);
+    expect(textOfFirst(card, 'data-testid="price-was"')).toBe("$128.99");
+    expect(textOfFirst(card, 'data-testid="price-now"')).toBe("$64.49");
+    expect(textOfFirst(card, 'data-testid="discount-chip"')).toBe("50% off");
+    expect(textOfFirst(card, "data-pro-sale-line")).toBe("$64.49 for your first year, then $128.99/yr");
+    expect(textOfFirst(card, "data-pro-sale-audience")).toBe("for new subscribers");
+    expect(textOfFirst(card, "data-pro-sale-trial")).toBe("The discount applies to your first payment, after your trial.");
+  });
+
+  it("ON, monthly arm (what the toggle shows when it is switched off): $7.49 for your first month, then $14.99/mo", async () => {
+    proOn(50);
+    await render();
+    const sale = lastCard().sale!;
+    expect(sale.monthlyLine).toBe("$7.49 for your first month, then $14.99/mo");
+    const monthly = renderToStaticMarkup(<>{sale.monthlyPrice}</>);
+    expect(textOfFirst(monthly, 'data-testid="price-was"')).toBe("$14.99");
+    expect(textOfFirst(monthly, 'data-testid="price-now"')).toBe("$7.49");
+    expect(textOfFirst(monthly, 'data-testid="discount-chip"')).toBe("50% off");
+    expect(monthly, "the per-month qualifier stays beside the sale price").toContain(enMarketing["pricing.pro.per"]);
+  });
+
+  it("every currency x both intervals: the sentence and the was/now figures are the ones Stripe's rule gives (8 sentences, 16 figures)", async () => {
+    let checked = 0;
+    for (const currency of SUPPORTED_CURRENCIES) {
+      h.currency = currency;
+      proOn(50);
+      h.proCards.length = 0;
+      await render();
+      const sale = lastCard().sale!;
+      for (const [c, interval, sentence] of PRO_FIRST_PAYMENT_AT_50.filter(([c]) => c === currency)) {
+        expect(interval === "monthly" ? sale.monthlyLine : sale.annualLine, `${c} ${interval}`).toBe(sentence);
+        const node = renderToStaticMarkup(<>{interval === "monthly" ? sale.monthlyPrice : sale.annualPrice}</>);
+        const [was, now] = PRO_WAS_NOW_AT_50[c][interval];
+        expect(textOfFirst(node, 'data-testid="price-was"'), `${c} ${interval} was`).toBe(was);
+        expect(textOfFirst(node, 'data-testid="price-now"'), `${c} ${interval} now`).toBe(now);
+        checked++;
+      }
+    }
+    expect(checked, "currency x interval cells checked").toBe(SUPPORTED_CURRENCIES.length * 2);
+    expect(checked).toBe(8);
+  });
+
+  it("every language: the chip, the audience pill and the after-trial line are read from that language's dictionary (four distinct wordings)", async () => {
+    const seen = new Set<string>();
+    for (const lang of ["en", "es", "fr", "nl"]) {
+      proOn(50);
+      const { markup } = await render(LIVE, lang);
+      const card = elementOf(markup, PRO_CARD);
+      expect(textOfFirst(card, 'data-testid="discount-chip"'), `${lang} chip`).toBe(UI[lang]!["discount.chip"]!.replace("{percent}", "50"));
+      const pill = textOfFirst(card, "data-pro-sale-audience");
+      expect(pill, `${lang} pill`).toBe(UI[lang]!["discount.newSubscribers"]);
+      expect(textOfFirst(card, "data-pro-sale-trial"), `${lang} trial line`).toBe(UI[lang]!["discount.afterTrial"]);
+      expect(card, `${lang}: no raw key`).not.toMatch(/discount\.[a-zA-Z]+/);
+      seen.add(pill);
+    }
+    expect(seen.size, "four locales, four wordings").toBe(4);
+  });
+
+  it("ON changes the page ONLY inside the Pro card: the FAQ, the table and the meta still quote list prices", async () => {
+    const off = (await render()).markup;
+    proOn(50);
+    const on = (await render()).markup;
+    expect(on).not.toBe(off);
+    const strip = (m: string) => m.replace(elementOf(m, PRO_CARD), "<PRO-CARD/>");
+    expect(strip(on)).toBe(strip(off));
+  });
+
+  it("the sequence: on, then off again, is exactly the OFF markup; and a second ON after it is the first ON again", async () => {
+    const before = (await render()).markup;
+    proOn(50);
+    const first = (await render()).markup;
+    h.discounts = { stream_credit_packs: null, pro: null, event_pass: null };
+    expect((await render()).markup).toBe(before);
+    proOn(50);
+    expect((await render()).markup).toBe(first);
+  });
+
+  it("a read that fails leaves the Pro card at its list price and the page standing", async () => {
+    proOn(50);
+    h.discountsFail = true;
+    const { markup } = await render();
+    expect(elementOf(markup, PRO_CARD)).not.toContain('data-testid="discount-chip"');
+    expect(lastCard().sale ?? null).toBeNull();
+  });
+
+  it("the percent comes from the stored setting: 5 and 90 draw their own figures (usd monthly 1499: 5 percent pays 1424, 90 percent pays 150)", async () => {
+    proOn(5);
+    await render();
+    expect(lastCard().sale!.monthlyLine).toBe("$14.24 for your first month, then $14.99/mo");
+    proOn(90);
+    await render();
+    expect(lastCard().sale!.monthlyLine).toBe("$1.50 for your first month, then $14.99/mo");
   });
 });

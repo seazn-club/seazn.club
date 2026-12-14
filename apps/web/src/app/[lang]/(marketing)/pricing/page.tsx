@@ -45,6 +45,7 @@ import { passCtaVariant } from "@/lib/pass-cta";
 import { onSale } from "@/lib/on-sale";
 import { activeDiscounts } from "@/lib/discount-read";
 import { DiscountedPrice } from "@/components/discount-price";
+import { proFirstPaymentLine } from "@/lib/discount-pro-copy";
 import { CurrencySwitcher } from "@/components/currency-switcher";
 import { Hint } from "@/components/ui/hint";
 import { ProPriceCard } from "@/components/pro-price-card";
@@ -262,6 +263,29 @@ export default async function PricingPage({
   const passBiggerThanPro = passOutgrowsProIn(matrix, offeredRung.key);
   const passCta = await passColumnCta().catch(() => "signup" as const);
   const proMonthly = formatMinor(proPrice("monthly", currency), currency);
+  // The Pro sale (discount switch, Task 4). This page is public, so there is no group to judge: every visitor is shown the sale, and the
+  // card says who it is for ("for new subscribers"). The signed-in surfaces (billing, the upgrade page, the paywalls) show it only to a group
+  // the checkout would give it to. A failed read is `null` above: the card stays at its list price.
+  const proPercent = discounts?.pro?.percent ?? null;
+  const proSale =
+    proPercent === null
+      ? null
+      : {
+          monthlyPrice: (
+            <DiscountedPrice
+              fullMinor={proPrice("monthly", currency)}
+              percent={proPercent}
+              currency={currency}
+              dict={ui}
+              suffix={<span className="text-lg font-normal text-slate-600">{t(d, "pricing.pro.per")}</span>}
+            />
+          ),
+          annualPrice: <DiscountedPrice fullMinor={proPrice("annual", currency)} percent={proPercent} currency={currency} dict={ui} />,
+          monthlyLine: proFirstPaymentLine({ dict: ui, interval: "monthly", currency, percent: proPercent }),
+          annualLine: proFirstPaymentLine({ dict: ui, interval: "annual", currency, percent: proPercent }),
+          qualifier: t(ui, "discount.newSubscribers"),
+          afterTrial: t(ui, "discount.afterTrial"),
+        };
 
   const proFeeBps = feeBps("pro");
   const passFeeBps = feeBps(offeredRung.key);
@@ -583,6 +607,7 @@ export default async function PricingPage({
                   features={cardBullets(d, PRO_CARD_BULLETS, matrix, lang)}
                   creditsLine={proCreditsLine ?? undefined}
                   feeLine={feePill("pro") ?? undefined}
+                  sale={proSale}
                   // Every string the card paints, resolved HERE. The component
                   // carries no copy and no English fallback — see
                   // components/pro-price-card.tsx and the source scan in

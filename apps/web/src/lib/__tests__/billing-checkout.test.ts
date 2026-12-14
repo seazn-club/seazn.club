@@ -32,6 +32,7 @@ import {
   PASS_KEYS,
   SUPPORTED_CURRENCIES,
 } from "@/lib/currency";
+import { canonicalJson } from "@/lib/canonical-json";
 import { HttpError } from "@/lib/errors";
 import { checkoutSchema } from "@/lib/types";
 import seed from "@/config/stripe-plans.json";
@@ -132,6 +133,86 @@ describe("buildEmbeddedCheckoutParams", () => {
       expect(buildEmbeddedCheckoutParams({ ...base, currency: c }).currency).toBe(c);
     }
     expect(missing).toEqual([]);
+  });
+});
+
+// The Pro sale (discount switch spec 2026-12-13, Task 4). The builder only CARRIES a coupon the route hands it (the route decides
+// eligibility, lib/discount-eligibility.ts): `discountCouponId` swaps the code box for `discounts`, on the SESSION and never inside
+// `subscription_data` (Task 0 proved the coupon on the session in the production trial shape), and leaves every other param alone.
+describe("buildEmbeddedCheckoutParams carries the Pro sale coupon", () => {
+  const TRIAL_SHAPES = [
+    { label: "trial (14 days)", trialDays: 14 },
+    { label: "no trial (trial already used)", trialDays: 0 },
+  ] as const;
+  const PRICE_IDS = { monthly: "price_pro_monthly", annual: "price_pro_annual" } as const;
+
+  it("on: discounts carries the coupon and the code box key is ABSENT, for monthly and annual, with and without the trial (4 cells)", () => {
+    let checked = 0;
+    for (const interval of ["monthly", "annual"] as const) {
+      for (const shape of TRIAL_SHAPES) {
+        const label = `${interval}, ${shape.label}`;
+        const p = buildEmbeddedCheckoutParams({ ...base, priceId: PRICE_IDS[interval], trialDays: shape.trialDays, customerEmail: "a@b.com", discountCouponId: "co_pro_sale" });
+        expect(p.discounts, label).toEqual([{ coupon: "co_pro_sale" }]);
+        // Absent, not undefined: a key is a key to canonicalJson and to Stripe.
+        expect("allow_promotion_codes" in p, label).toBe(false);
+        // On the session only: nothing about the sale goes into the subscription (Task 0 proved the session shape).
+        const sd = (p.subscription_data ?? {}) as Record<string, unknown>;
+        expect("discounts" in sd, `${label}: subscription_data has no discounts`).toBe(false);
+        expect("coupon" in sd, `${label}: subscription_data has no coupon`).toBe(false);
+        expect("promotion_code" in sd, `${label}: subscription_data has no promotion_code`).toBe(false);
+        expect(p.line_items, label).toEqual([{ price: PRICE_IDS[interval], quantity: 1 }]);
+        checked++;
+      }
+    }
+    expect(checked).toBe(4);
+  });
+
+  it("the trial is untouched by the sale: the same 14 days, the same no-card rule, the same cancel-at-end behaviour", () => {
+    const off = buildEmbeddedCheckoutParams({ ...base, customerEmail: "a@b.com" });
+    const on = buildEmbeddedCheckoutParams({ ...base, customerEmail: "a@b.com", discountCouponId: "co_pro_sale" });
+    expect(on.subscription_data?.trial_period_days).toBe(14);
+    expect(on.subscription_data?.trial_settings).toEqual({ end_behavior: { missing_payment_method: "cancel" } });
+    expect(on.payment_method_collection).toBe("if_required");
+    expect(on.subscription_data).toEqual(off.subscription_data);
+    // No trial: still no trial block and still the card is collected (no payment_method_collection key).
+    const noTrial = buildEmbeddedCheckoutParams({ ...base, trialDays: 0, customerEmail: "a@b.com", discountCouponId: "co_pro_sale" });
+    expect("payment_method_collection" in noTrial).toBe(false);
+    expect(noTrial.subscription_data?.trial_period_days).toBeUndefined();
+  });
+
+  it("off (omitted, null, ''): today's params exactly, code box on, no discounts key (sweep over both intervals x both trial shapes)", () => {
+    let checked = 0;
+    for (const interval of ["monthly", "annual"] as const) {
+      for (const shape of TRIAL_SHAPES) {
+        const args = { ...base, priceId: PRICE_IDS[interval], trialDays: shape.trialDays, customerEmail: "a@b.com" };
+        const today = buildEmbeddedCheckoutParams(args);
+        expect(today.allow_promotion_codes, `${interval}, ${shape.label}`).toBe(true);
+        expect("discounts" in today, `${interval}, ${shape.label}`).toBe(false);
+        for (const off of [null, undefined, ""] as const) {
+          expect(canonicalJson(buildEmbeddedCheckoutParams({ ...args, discountCouponId: off })), `${interval}, ${shape.label}, ${JSON.stringify(off)}`).toBe(canonicalJson(today));
+          checked++;
+        }
+      }
+    }
+    expect(checked).toBe(12);
+  });
+
+  it("on differs from off ONLY by the two swapped keys (nothing else about the checkout moves), incl. a multi-seat group", () => {
+    // quantity 3 on the graduated price: the coupon is on the session, the seats and the tiered-price guard are unchanged.
+    for (const extra of [{}, { quantity: 3, billingScheme: "tiered" as const }]) {
+      const args = { ...base, customerEmail: "a@b.com", currency: "gbp", subscriptionId: "grp-1", ...extra };
+      const off = buildEmbeddedCheckoutParams(args);
+      const { discounts, ...onRest } = buildEmbeddedCheckoutParams({ ...args, discountCouponId: "co_pro_sale" });
+      expect(discounts).toEqual([{ coupon: "co_pro_sale" }]);
+      expect({ ...onRest, allow_promotion_codes: true }).toEqual(off);
+    }
+  });
+
+  it("the sale is a different request from no sale (the digest of the params differs), and the same sale twice is the same request", () => {
+    const off = buildEmbeddedCheckoutParams({ ...base, customerEmail: "a@b.com" });
+    const on = buildEmbeddedCheckoutParams({ ...base, customerEmail: "a@b.com", discountCouponId: "co_pro_sale" });
+    expect(canonicalJson(on)).not.toBe(canonicalJson(off));
+    expect(canonicalJson(on)).toBe(canonicalJson(buildEmbeddedCheckoutParams({ ...base, customerEmail: "a@b.com", discountCouponId: "co_pro_sale" })));
   });
 });
 
