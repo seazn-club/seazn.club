@@ -18,6 +18,7 @@ import frUi from "@/dictionaries/fr/ui.json";
 import nlUi from "@/dictionaries/nl/ui.json";
 import type { Dict } from "@/lib/i18n-constants";
 import { PASS_WINDOW_DAYS } from "@/lib/event-pass-window";
+import { inlineSalePrice } from "@/lib/discount-inline-price";
 
 const ROWS = [
   { id: "c1", name: "Summer League", slug: "summer-league" },
@@ -77,6 +78,35 @@ describe("BillingPassOffer: the sentence says how long the pass lasts (plan C2b)
       const html = text(renderToStaticMarkup(<BillingPassOffer rows={ROWS} orgSlug="riverside" price="$29" dict={dict} locale={locale} />));
       expect(html, locale).toContain(`${PASS_WINDOW_DAYS} ${words[locale]}`);
       expect(html, locale).not.toMatch(/[{}]/);
+      checked++;
+    }
+    expect(checked).toBe(4);
+  });
+});
+
+// With the Event Pass sale on, the link's label carries the price AND the chip words ("Améliorer — à partir de 14,99 $ (50 % de réduction) →",
+// about 50 characters in fr and es) inside a ~248px card at 320. A `shrink-0` link stays as wide as its text and pushes past the card; the link must
+// be free to shrink to the row and wrap. vitest runs `environment: "node"`, so the computed layout is not measurable here: this pins the classes that
+// make the wrap possible, with the browser check left to the sale-on 320 pass. Another sport: N/A.
+describe("BillingPassOffer: a sale-length link label wraps inside the card instead of overflowing it", () => {
+  const dicts = { en: enUi, es: esUi, fr: frUi, nl: nlUi } as const;
+  const linkOf = (html: string) => /<a [^>]*href="\/o\/riverside\/c\/summer-league\/upgrade"[^>]*>/.exec(html)![0];
+  const classesOf = (tag: string) => (/class="([^"]*)"/.exec(tag)?.[1] ?? "").split(/\s+/).filter(Boolean);
+
+  it("in every language the link can shrink and wrap: no shrink-0, no nowrap or truncation, bounded by its row", () => {
+    let checked = 0;
+    for (const locale of ["en", "es", "fr", "nl"] as const) {
+      const dict = { ...enUi, ...dicts[locale] } as unknown as Dict;
+      const price = inlineSalePrice({ fullMinor: 2999, percent: 50, currency: "usd", dict });
+      const html = renderToStaticMarkup(<BillingPassOffer rows={ROWS} orgSlug="riverside" price={price} dict={dict} locale={locale} />);
+      const cls = classesOf(linkOf(html));
+      expect(cls, `${locale}: the link carries its classes (the pattern found the link)`).toContain("text-xs");
+      expect(cls, `${locale}: shrink-0 holds the link at its full text width`).not.toContain("shrink-0");
+      expect(cls, `${locale}: a wrap-blocking class`).not.toContain("whitespace-nowrap");
+      expect(cls, `${locale}: a truncating class`).not.toContain("truncate");
+      expect(cls, `${locale}: bounded by the row, so a long label wraps instead of overflowing`).toContain("max-w-full");
+      expect(cls, `${locale}: still pushed to the row's end when short`).toContain("ml-auto");
+      expect(html.replace(/<!-- -->/g, ""), `${locale}: the label is whole, price and chip words`).toContain(price);
       checked++;
     }
     expect(checked).toBe(4);

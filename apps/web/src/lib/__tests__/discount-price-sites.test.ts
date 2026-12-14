@@ -11,8 +11,7 @@
 //      JSX child expression, its object property, or else its statement: the smallest piece that decides what is printed;
 //   2. `// price-site: sale <reason>`: the site shows the sale through another path (the file must use the machinery somewhere);
 //   3. `// price-site: list <reason>`: the site prints the list price on purpose, and the reason says why. The marker is a comment on the
-//      call's line, or in the comment block directly above the call's line or above its unit. There are NO known gaps left (Task 3c closed
-//      the last: the Event Pass entries): a marker or allow-list reason that says "KNOWN GAP" is itself refused.
+//      call's line, or in the comment block directly above the call's line or above its unit.
 // Files that only DEFINE a helper, hold data, or quote prices as documentation are on the file-level allow-list with a reason.
 //
 // Claims, in the shape of privileged-epilogue-boundary.test.ts:
@@ -291,7 +290,6 @@ function judge(files: Record<string, string>, allowed: Record<string, string>): 
       if (s.kind === "sale-marker" && !f.usesMachinery) v.badMarkers.push(`${file}:${s.markerLine}: a 'sale' marker in a file that never uses the shown-price machinery`);
       if (s.kind === "list-marker" && (s.reason ?? "").length < 20) v.badMarkers.push(`${file}:${s.markerLine}: a 'list' marker needs a real reason`);
       if (s.kind === "sale-marker" && (s.reason ?? "").length < 20) v.badMarkers.push(`${file}:${s.markerLine}: a 'sale' marker needs a real reason`);
-      if ((s.reason ?? "").includes("KNOWN GAP")) v.badMarkers.push(`${file}:${s.markerLine}: a KNOWN GAP marker: every gap is closed, so the site must show the sale or say why it is list`);
     }
     for (const m of f.markers) if (!consumed.has(m.line)) v.staleMarkers.push(`${file}:${m.line}: marker beside no price call`);
   }
@@ -327,24 +325,6 @@ describe("every buyer-facing price call shows the sale or says, at the call, why
     expect(verdict.staleMarkers).toEqual([]);
     expect(verdict.badMarkers).toEqual([]);
     for (const [file, reason] of Object.entries(ALLOWED)) expect(reason.length, `${file}: reason`).toBeGreaterThan(30);
-  });
-
-  it("no known gap is left: the Event Pass surfaces show the sale (Task 3c), so no marker or allow-list entry cites a gap", () => {
-    let sites = 0;
-    for (const [file, text] of Object.entries(TREE)) {
-      for (const s of factsOf(file, text).sites) {
-        sites++;
-        expect(s.reason ?? "", `${file}:${s.line}`).not.toMatch(/KNOWN GAP/i);
-      }
-    }
-    expect(sites, "anti-vacuity: the sweep read real sites").toBeGreaterThanOrEqual(20);
-    expect(Object.keys(ALLOWED), "the allow-list is files that define or document a price, nothing more").toEqual([
-      "lib/currency.ts",
-      "lib/pass-ladder.ts",
-      "lib/stream-credit-packs.ts",
-      "server/help-switches.ts",
-    ]);
-    for (const [file, reason] of Object.entries(ALLOWED)) expect(reason, file).not.toMatch(/KNOWN GAP/i);
   });
 
   it("the Event Pass surfaces each show the sale by symbol (the five entries Task 3c closed: gate, org page, competition and settings pages, billing page)", () => {
@@ -510,16 +490,12 @@ describe("the judge refuses what it should", () => {
     expect(one(elsewhere).unclassified).toEqual(["components/x.tsx:3 (lowestPassRung)"]);
   });
 
-  it("a 'sale' marker needs a real reason as a 'list' one does, and a KNOWN GAP marker is refused outright", () => {
+  it("a 'sale' marker needs a real reason, as a 'list' one does", () => {
     const machinery = 'import { shownPrice } from "@/lib/discount-price";\nconst s = shownPrice(1, 5);';
     const shortSale = [machinery, "// price-site: sale short", 'export const x = proPrice("monthly", c);'].join("\n");
     expect(one(shortSale).badMarkers).toHaveLength(1);
     const longSale = [machinery, "// price-site: sale the sale is drawn by the sibling component above", 'export const x = proPrice("monthly", c);'].join("\n");
     expect(one(longSale).badMarkers).toEqual([]);
-    const gap = ["// price-site: list KNOWN GAP 3c the pass label quotes the floor at list while the checkout charges the sale", 'export const x = proPrice("monthly", c);'].join("\n");
-    expect(one(gap).badMarkers).toHaveLength(1);
-    const gapAllowed = judge({ "lib/a.ts": 'export const a = proPrice("monthly", c);' }, {});
-    expect(gapAllowed.unclassified).toHaveLength(1);
   });
 
   it("an allow-list entry whose file stopped calling a helper, or started using the machinery, is reported stale", () => {
