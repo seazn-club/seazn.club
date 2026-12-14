@@ -3045,3 +3045,62 @@ describe("e2e.yml: a specs-only run uploads its pictures, pass or fail, and a fu
     expect(jobBody("e2e-parallel"), "e2e-parallel declares the anchor").toMatch(/^ {4}steps: &e2e_steps\s*$/m);
   });
 });
+
+// The affiliates specs (e2e/affiliates-page.spec.ts, the affiliate kit test in e2e/mobile/public-pages.spec.ts, and
+// revshare-attribution.spec.ts) `test.skip` unless NEXT_PUBLIC_REVSHARE_ENABLED=1 was baked into the BUILD and is in the Playwright
+// process, and e2e.yml leaves it off, so a run gave them no signal. The specs-only dispatch now takes an opt-in `revshare` input. What
+// is pinned: it exists and is off by default; only a specs run can take it (the step keys on `matrix.slug == 'specs'`); it is exported
+// before the install and the build so both the server and the runner see it; and NO job's env carries the variable (a full run is unchanged).
+describe("e2e.yml: the opt-in `revshare` input turns the Revshare switch on for a specs-only run and for nothing else", () => {
+  const yml = readFileSync(join(REPO_ROOT, ".github/workflows/e2e.yml"), "utf8")
+    .split("\n")
+    .map((line) => line.replace(/(^|\s)#.*$/, ""))
+    .join("\n");
+  const jobBody = (name: string): string => {
+    const starts = [...yml.matchAll(/^ {2}([A-Za-z0-9_-]+):\s*$/gm)];
+    const at = starts.findIndex((m) => m[1] === name);
+    expect(at, `e2e.yml has its ${name} job`).toBeGreaterThanOrEqual(0);
+    return yml.slice(starts[at]!.index!, starts[at + 1]?.index ?? yml.length);
+  };
+  const stepsOf = (job: string): string[] => {
+    const starts = [...job.matchAll(/^ {6}- /gm)];
+    return starts.map((m, i) => job.slice(m.index!, starts[i + 1]?.index ?? job.length));
+  };
+  const nameOf = (step: string) => /^ {6}- name: (.+)$/m.exec(step)?.[1]?.trim() ?? "";
+  const STEP = "Specs run — Revshare switch on (opt-in)";
+
+  it("is a boolean dispatch input, off by default", () => {
+    const inputs = yml.slice(yml.indexOf("\n    inputs:\n"), yml.indexOf("\nconcurrency:\n"));
+    expect(inputs).toMatch(/\n {6}revshare:\n(?: {8}.*\n)*? {8}type: boolean\n(?: {8}.*\n)*? {8}default: false\n/);
+  });
+
+  it("is taken by ONE step, in the shared step list the e2e-specs job aliases, that only a specs leg can run and that exports to GITHUB_ENV", () => {
+    const steps = stepsOf(jobBody("e2e-parallel"));
+    expect(steps.length, "anti-vacuity: steps read").toBeGreaterThan(10);
+    const matches = steps.filter((s) => nameOf(s) === STEP);
+    expect(matches, "exactly one such step in the shared list").toHaveLength(1);
+    const step = matches[0]!;
+    expect(/^ +if: *(.+?)\s*$/m.exec(step)?.[1], "only a specs leg that asked for it").toBe("matrix.slug == 'specs' && inputs.revshare");
+    expect(step).toContain('echo "NEXT_PUBLIC_REVSHARE_ENABLED=1" >> "$GITHUB_ENV"');
+    // before the install and before any build or run step: the variable is baked at BUILD time, so it must exist by then
+    const at = steps.indexOf(step);
+    const install = steps.findIndex((s) => /run: pnpm install --frozen-lockfile/.test(s));
+    const build = steps.findIndex((s) => /\bbuild\b/.test(nameOf(s)) || /next build|pnpm (?:run )?build|seazn-env/.test(s));
+    expect(install, "install step found").toBeGreaterThan(-1);
+    expect(at, "exported before the install").toBeLessThan(install);
+    if (build > -1) expect(at, "exported before the build").toBeLessThan(build);
+    expect(jobBody("e2e-specs"), "the specs job runs that list").toMatch(/^ {4}steps: \*e2e_steps\s*$/m);
+  });
+
+  it("no job's env sets the variable, and no other job has the step: a full run's environment is unchanged", () => {
+    expect(yml.match(/NEXT_PUBLIC_REVSHARE_ENABLED:/g), "no env: entry anywhere in the workflow, whichever job").toBeNull();
+    expect(yml.match(/echo "NEXT_PUBLIC_REVSHARE_ENABLED=/g), "one export in the whole workflow: the step's").toHaveLength(1);
+    let jobsChecked = 0;
+    for (const job of ["e2e-parallel", "e2e-serial", "e2e-mobile", "e2e-seazn", "e2e-specs"]) {
+      expect(jobBody(job), job).not.toMatch(/NEXT_PUBLIC_REVSHARE_ENABLED:/);
+      jobsChecked++;
+    }
+    expect(jobsChecked).toBe(5);
+    for (const job of ["e2e-serial", "e2e-mobile", "e2e-seazn"]) expect(stepsOf(jobBody(job)).map(nameOf), job).not.toContain(STEP);
+  });
+});
