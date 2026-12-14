@@ -817,13 +817,57 @@ export const APPROVED_DICTIONARY_COPY: ApprovedValue[] = [
   // no Stripe rate — that is Stripe's to change.
   {
     file: "marketing",
-    key: "pricing.everyPlan",
-    why: "what every plan includes, the free one too: Match Day, remote scoring from any phone, and live streaming from a phone per match or per court. Source of truth: plan_entitlements holds scoring.device_links (V488), streaming.relay and streaming.overlay as true on every plan; Match Day carries no entitlement gate. Owner ruling 2026-11-16.",
+    key: "pricing.freeBand.eyebrow",
+    why: "the band's eyebrow: what is free on every plan, the free one included. Source of truth: plan_entitlements holds scoring.device_links (V488), streaming.relay and streaming.overlay as true on every plan row, and Match Day carries no entitlement gate. APPROVED 2026-12-14 by owner (layout A: the free-on-every-plan band above the comparison table; replaces the grey line pricing.everyPlan, owner ruling 2026-11-16).",
     text: {
-      en: "On every plan, the free one included: Match Day, remote scoring from any phone, and live streaming from a phone, per match or per court.",
-      es: "En todos los planes, incluido el gratuito: Match Day, puntuación remota desde cualquier teléfono y retransmisión en directo desde un teléfono, por partido o por pista.",
-      fr: "Dans chaque offre, la gratuite comprise : Match Day, le score à distance depuis n'importe quel téléphone et la diffusion en direct depuis un téléphone, par match ou par terrain.",
-      nl: "In elk abonnement, ook het gratis: Match Day, scoren op afstand vanaf elke telefoon en livestreaming vanaf een telefoon, per wedstrijd of per baan.",
+      en: "Free on every plan",
+      es: "Gratis en todos los planes",
+      fr: "Gratuit dans chaque offre",
+      nl: "Gratis in elk abonnement",
+    },
+  },
+  {
+    file: "marketing",
+    key: "pricing.freeBand.matchDay",
+    why: "the band's first tick: Match Day is on every plan, the free one included. Source of truth: plan_entitlements holds scoring.device_links (V488), streaming.relay and streaming.overlay as true on every plan row, and Match Day carries no entitlement gate. APPROVED 2026-12-14 by owner (layout A: the free-on-every-plan band above the comparison table; replaces the grey line pricing.everyPlan, owner ruling 2026-11-16).",
+    text: {
+      en: "Match Day",
+      es: "Match Day",
+      fr: "Match Day",
+      nl: "Match Day",
+    },
+  },
+  {
+    file: "marketing",
+    key: "pricing.freeBand.remoteScoring",
+    why: "the band's second tick: remote scoring from any phone is on every plan, the free one included. Source of truth: plan_entitlements holds scoring.device_links (V488), streaming.relay and streaming.overlay as true on every plan row, and Match Day carries no entitlement gate. APPROVED 2026-12-14 by owner (layout A: the free-on-every-plan band above the comparison table; replaces the grey line pricing.everyPlan, owner ruling 2026-11-16).",
+    text: {
+      en: "Remote scoring from any phone",
+      es: "Puntuación remota desde cualquier teléfono",
+      fr: "Score à distance depuis n'importe quel téléphone",
+      nl: "Scoren op afstand vanaf elke telefoon",
+    },
+  },
+  {
+    file: "marketing",
+    key: "pricing.freeBand.streaming",
+    why: "the band's third tick: live streaming from a phone is on every plan, the free one included. Source of truth: plan_entitlements holds scoring.device_links (V488), streaming.relay and streaming.overlay as true on every plan row, and Match Day carries no entitlement gate. APPROVED 2026-12-14 by owner (layout A: the free-on-every-plan band above the comparison table; replaces the grey line pricing.everyPlan, owner ruling 2026-11-16).",
+    text: {
+      en: "Live streaming from a phone",
+      es: "Retransmisión en directo desde un teléfono",
+      fr: "Diffusion en direct depuis un téléphone",
+      nl: "Livestreaming vanaf een telefoon",
+    },
+  },
+  {
+    file: "marketing",
+    key: "pricing.freeBand.note",
+    why: "the band's small line: streaming goes per match or per court, and the free plan includes all three items. Source of truth: plan_entitlements holds scoring.device_links (V488), streaming.relay and streaming.overlay as true on every plan row, and Match Day carries no entitlement gate. APPROVED 2026-12-14 by owner (layout A: the free-on-every-plan band above the comparison table; replaces the grey line pricing.everyPlan, owner ruling 2026-11-16).",
+    text: {
+      en: "Streaming goes per match or per court. The free plan includes all three.",
+      es: "La retransmisión se hace por partido o por pista. El plan gratuito incluye las tres cosas.",
+      fr: "La diffusion se fait par match ou par terrain. L'offre gratuite inclut les trois.",
+      nl: "Streamen kan per wedstrijd of per baan. Het gratis abonnement bevat alle drie.",
     },
   },
   {

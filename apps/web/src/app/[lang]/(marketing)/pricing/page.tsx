@@ -126,6 +126,11 @@ const FAQ_KEYS = [
  *  rates read (`platformFeeReadable`): a missing one hides the entry rather than printing a placeholder or a guessed number. */
 const FEE_FAQ_KEYS: ReadonlySet<string> = new Set(["fees", "platformFee", "eventPass", "groups"]);
 
+/** What no plan withholds, in the owner's order: the three ticked items of the "Free on every plan" band above the comparison table
+ *  (owner's pick 2026-12-14, layout A). Scoring.device_links, streaming.relay and streaming.overlay are true on every plan row; Match Day
+ *  has no gate at all (`dictionary-copy-truth` pins the wording). */
+const FREE_BAND_ITEM_KEYS = ["pricing.freeBand.matchDay", "pricing.freeBand.remoteScoring", "pricing.freeBand.streaming"] as const;
+
 // `pricing.meta.description` quotes USD amounts deliberately, unlike the page
 // body, which honours the currency switcher. Metadata is what a crawler reads,
 // and a crawler carries no switcher cookie — it would always resolve to the
@@ -773,9 +778,32 @@ export default async function PricingPage({
             {sections.length > 0 && (
               <>
                 <h2 className="sr-only">{t(d, "pricing.table.compareLabel")}</h2>
-                <p className="mx-auto mt-10 max-w-2xl text-center text-sm text-slate-600" data-pricing-every-plan>
-                  {t(d, "pricing.everyPlan")}
-                </p>
+                {/* The "Free on every plan" band (owner's pick 2026-12-14, layout A): the night of the Event Pass ticket in a lime frame, so
+                    the free value reads as one block instead of a grey footnote. The eyebrow names the list. lime-400 and white on night are
+                    far above 4.5:1, and the small line is the page's own #bdb4e2 (9.5:1 on night). Below `md` it stacks: eyebrow, then the
+                    items one to a line; from `md` the eyebrow and the items share a row and the small line sits under them. */}
+                <div
+                  className="mt-8 flex flex-col gap-x-8 gap-y-3 rounded-2xl border-2 border-lime-400 bg-night px-4 py-4 text-white sm:px-6 sm:py-5 md:flex-row md:flex-wrap md:items-center"
+                  data-pricing-every-plan
+                >
+                  <p id="pricing-free-band-eyebrow" className="text-xs font-bold uppercase tracking-wider text-lime-400 md:flex-none">
+                    {t(d, "pricing.freeBand.eyebrow")}
+                  </p>
+                  <ul
+                    aria-labelledby="pricing-free-band-eyebrow"
+                    className="flex min-w-0 flex-col gap-2 md:flex-1 md:basis-[25rem] md:flex-row md:flex-wrap md:gap-x-7 md:gap-y-2.5"
+                  >
+                    {FREE_BAND_ITEM_KEYS.map((key) => (
+                      <li key={key} className="flex min-w-0 items-start gap-2 text-sm font-semibold md:text-[15px]">
+                        <span aria-hidden="true" className="font-extrabold text-lime-400">
+                          ✓
+                        </span>
+                        {t(d, key)}
+                      </li>
+                    ))}
+                  </ul>
+                  <p className="text-[13px] leading-snug text-[#bdb4e2] md:basis-full">{t(d, "pricing.freeBand.note")}</p>
+                </div>
 
                 <div
                   className="scroll-x scroll-x-fade mt-12 hidden rounded-2xl border border-purple-100 bg-white md:block"

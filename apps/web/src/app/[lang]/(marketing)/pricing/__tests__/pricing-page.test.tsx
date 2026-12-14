@@ -322,6 +322,72 @@ describe("/pricing's line on what the Event Pass is for (owner-approved 12-13)",
   });
 });
 
+describe("/pricing's free-on-every-plan band above the comparison table (owner pick 2026-12-14, layout A)", () => {
+  const DICTS: Record<string, Record<string, string>> = { en: enMarketing, es: esMarketing, fr: frMarketing, nl: nlMarketing };
+  // The owner's order is Match Day, remote scoring, streaming. These are KEY names, not copy: every word the assertions compare is read out of
+  // each locale's dictionary.
+  const ITEM_KEYS = ["pricing.freeBand.matchDay", "pricing.freeBand.remoteScoring", "pricing.freeBand.streaming"] as const;
+  const EYEBROW_KEY = "pricing.freeBand.eyebrow" as const;
+  const NOTE_KEY = "pricing.freeBand.note" as const;
+
+  const bandOf = (markup: string): string => elementOf(markup, "data-pricing-every-plan");
+  /** The text of each list item with its tick (aria-hidden) taken out: the words a reader, and a screen reader, gets. */
+  const itemsOf = (band: string): string[] =>
+    [...band.matchAll(/<li[^>]*>([\s\S]*?)<\/li>/g)].map((m) => textOfMarkup(m[1]!.replace(/<span[^>]*aria-hidden[^>]*>[\s\S]*?<\/span>/g, "")).trim());
+  const paragraphsOf = (band: string): string[] => [...band.matchAll(/<p[^>]*>([\s\S]*?)<\/p>/g)].map((m) => textOfMarkup(m[1]!).trim());
+
+  it("reads the eyebrow, the three items in the owner's order and the small line, every word from the dictionary", async () => {
+    const { markup } = await render();
+    const band = bandOf(markup);
+    for (const key of [EYEBROW_KEY, ...ITEM_KEYS, NOTE_KEY]) {
+      expect(typeof enMarketing[key], `${key} is a string in the dictionary`).toBe("string");
+    }
+    expect(paragraphsOf(band), "the eyebrow above the items, the small line under them").toEqual([enMarketing[EYEBROW_KEY], enMarketing[NOTE_KEY]]);
+    expect(itemsOf(band)).toEqual(ITEM_KEYS.map((key) => enMarketing[key]));
+    expect(ITEM_KEYS.length, "anti-vacuity: three items").toBe(3);
+  });
+
+  it("is a real list: one <ul> of three <li>, each tick aria-hidden, the list named by the eyebrow", async () => {
+    const band = bandOf((await render()).markup);
+    expect(band.match(/<ul[\s>]/g), "one list").toHaveLength(1);
+    expect(band.match(/<li[\s>]/g), "three items").toHaveLength(3);
+    const ticks = [...band.matchAll(/<li[^>]*>\s*<span[^>]*>([^<]*)<\/span>/g)];
+    expect(ticks, "a tick in front of every item").toHaveLength(3);
+    for (const m of ticks) {
+      expect(m[0], "the tick is hidden from assistive tech").toMatch(/aria-hidden="true"/);
+      expect(m[1]).toBe("✓");
+    }
+    const labelledBy = /<ul[^>]*aria-labelledby="([^"]+)"/.exec(band)?.[1];
+    expect(labelledBy, "the list carries a name").toBeTruthy();
+    expect(new RegExp(`<p[^>]*id="${labelledBy}"[^>]*>\\s*${enMarketing[EYEBROW_KEY]}\\s*</p>`).test(band), "the name is the eyebrow").toBe(true);
+  });
+
+  it("sits above the comparison table, which keeps its own markup", async () => {
+    const { markup } = await render();
+    const band = markup.indexOf("data-pricing-every-plan");
+    const table = markup.indexOf("data-pricing-matrix");
+    expect(band, "the band is on the page").toBeGreaterThan(-1);
+    expect(table, "the table is on the page").toBeGreaterThan(-1);
+    expect(band, "the band comes before the table").toBeLessThan(table);
+    expect(markup.match(/data-pricing-every-plan/g), "one band").toHaveLength(1);
+  });
+
+  it("is in all four locales, each with its own words", async () => {
+    let checked = 0;
+    for (const [lang, dict] of Object.entries(DICTS)) {
+      const band = bandOf((await render(LIVE, lang)).markup);
+      expect(paragraphsOf(band), `${lang}: eyebrow and small line`).toEqual([dict[EYEBROW_KEY], dict[NOTE_KEY]]);
+      expect(itemsOf(band), `${lang}: the three items`).toEqual(ITEM_KEYS.map((key) => dict[key]));
+      expect(band, `${lang}: no key printed in place of a missing string`).not.toContain("pricing.freeBand");
+      checked++;
+    }
+    expect(checked, "anti-vacuity: four locales").toBe(4);
+    for (const key of [EYEBROW_KEY, NOTE_KEY, "pricing.freeBand.remoteScoring", "pricing.freeBand.streaming"] as const) {
+      expect(new Set(Object.values(DICTS).map((d) => d[key])).size, `${key}: four different sentences, not one copied`).toBe(4);
+    }
+  });
+});
+
 /** The Event Pass answer's words about its AI credits, worked by hand: the count in its own plural, and when they expire. */
 const AI_TOP_UP: Record<string, (n: number) => string> = {
   en: (n) => `a one-time AI credit top-up (+${n} AI credit${n === 1 ? "" : "s"}) that expires when the pass ends`,

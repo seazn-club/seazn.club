@@ -1089,7 +1089,9 @@ describe.skipIf(!HAS_DB)("the four-locale dictionaries say what the resolver enf
     // `perMonthWorth.one/other`, `passGrantWorth.one/other`: 5 keys), 10 keys x 4 locales.
     // 480 -> 484: the add-ons strip (owner, 2026-12-14) swapped `pricing.addons.credits` for `pricing.addons.seaznCredits` (same count) and added
     // `pricing.addons.onlineChess` (1 key x 4 locales).
-    expect(APPROVED_DICTIONARY_COPY.length * DICTIONARY_LOCALES.length).toBe(484);
+    // 484 -> 500: the free-on-every-plan band (owner's pick, 2026-12-14, layout A) replaced the one grey line `pricing.everyPlan` with five keys,
+    // `pricing.freeBand.eyebrow/matchDay/remoteScoring/streaming/note` (-1 + 5 = +4 keys x 4 locales).
+    expect(APPROVED_DICTIONARY_COPY.length * DICTIONARY_LOCALES.length).toBe(500);
     // Every entry must say what it claims and what decides it — a pin with no
     // `why` is a snapshot, and a snapshot teaches the next editor to re-record
     // rather than to re-check.
@@ -1221,8 +1223,9 @@ describe.skipIf(!HAS_DB)("the four-locale dictionaries say what the resolver enf
     },
     {
       // Owner 2026-11-16 ("update the pricing page … matchday, live streaming, court bounded live streaming, remote
-      // scoring"): the line above the comparison table naming what no plan withholds.
-      match: /^pricing\.everyPlan$/,
+      // scoring"): the line above the comparison table naming what no plan withholds. Since 2026-12-14 (owner's pick, layout A) it is the
+      // "Free on every plan" band: an eyebrow, three ticked items and a small line, one key each (`pricing.freeBand.*`).
+      match: /^pricing\.freeBand\.(eyebrow|matchDay|remoteScoring|streaming|note)$/,
       pinned: true,
       why: "a capability claim about EVERY plan: Match Day, remote scoring and phone streaming (per match or per court) are withheld by none. scoring.device_links, streaming.relay and streaming.overlay are true on every plan row; Match Day has no gate at all",
     },
