@@ -3614,6 +3614,7 @@
   "compset.save": "Guardar cambios",
   "divset.failed": "Error",
   "save.err.unreachable": "No se pudo conectar con Seazn. Revisa tu conexión e inténtalo de nuevo.",
+  "save.err.server": "Seazn no pudo completar la operación. Inténtalo de nuevo en un momento.",
   "rules.err.shareNeedsDraws": "Compartir los puntos requiere que se permitan los empates: activa primero 'Permitir empates'.",
   "rules.err.pairRoundShare": "Un abandono en americano o mexicano no se puede repartir: el partido abona a sus cuatro jugadores o, en una sesión cronometrada tras el inicio, conserva su marcador. Elige otra regla de abandono.",
   "rules.err.shareNeedsDrawnGame": "Compartir los puntos requiere que sea posible una partida empatada: primero cambia 'Partida empatada en el máximo de tableros' a 'Partida empatada'.",

@@ -6,6 +6,7 @@
 import { afterAll, describe, expect, it } from "vitest";
 import { randomUUID } from "node:crypto";
 import { sql } from "@/lib/db";
+import { invalidateOrgEntitlements } from "@/lib/entitlements";
 import type { AuthCtx } from "@/server/api-v1/auth";
 import { createCompetition } from "../competitions";
 import { archiveDivision, createDivision, patchDivision, restoreDivision } from "../divisions";
@@ -53,6 +54,26 @@ describe.skipIf(!HAS_DB)("division names are unique among a competition's live d
     const other = await competitionFor(auth);
     await make(auth, other, "Open");
     expect(await namesOf(other)).toEqual(["Open"]);
+  });
+
+  // Review Focus 1: the answer to a create on the last free slot is lost and the organiser presses Create again. The
+  // division exists, so the useful answer is its name and link, not the paywall.
+  it("a create of a taken name in a full competition answers the name, not the cap", async () => {
+    const { auth } = await seedOrg("community");
+    await sql`
+      insert into org_entitlement_overrides (org_id, feature_key, int_value, reason)
+      values (${auth.orgId}, 'divisions.per_competition.max', 1, 'last-slot probe')`;
+    await invalidateOrgEntitlements(auth.orgId);
+    const competitionId = await competitionFor(auth);
+    const first = await make(auth, competitionId, "Open");
+
+    await expect(make(auth, competitionId, "Open")).rejects.toMatchObject({
+      status: 409,
+      code: "DIVISION_NAME_TAKEN",
+      extra: { slug: first.slug },
+    });
+    // Another name on the same full competition is still the plan's answer.
+    await expect(make(auth, competitionId, "Juniors")).rejects.toMatchObject({ status: 402, featureKey: "divisions.per_competition.max" });
   });
 
   it("rename to a taken name is refused; recasing your own name is allowed", async () => {

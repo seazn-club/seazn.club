@@ -3668,6 +3668,7 @@
   "disc.me.title": "Suspensions",
   "divset.failed": "Échec",
   "save.err.unreachable": "Impossible de joindre Seazn. Vérifiez votre connexion et réessayez.",
+  "save.err.server": "Seazn n'a pas pu terminer l'opération. Réessayez dans un instant.",
   "rules.err.shareNeedsDraws": "Partager les points nécessite d'autoriser les matchs nuls : activez d'abord « Autoriser les nulles ».",
   "rules.err.pairRoundShare": "Un abandon en americano ou en mexicano ne peut pas être partagé : le match crédite ses quatre joueurs ou, dans une session chronométrée après le début, garde son score. Choisissez une autre règle d'abandon.",
   "rules.err.shareNeedsDrawnGame": "Partager les points nécessite qu'une partie nulle soit possible : réglez d'abord « Partie à égalité au maximum de plateaux » sur « Partie nulle ».",

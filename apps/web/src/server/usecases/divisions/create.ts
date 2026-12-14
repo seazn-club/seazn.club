@@ -187,6 +187,11 @@ export async function createDivision(
   const row = await withTenant(auth.orgId, async (tx) => {
     await assertCompetitionTakesDivisions(tx, competitionId);
 
+    // #334: one live division of a name per competition. Asked BEFORE the cap: a retry of a create whose answer was lost
+    // must get the name and its link even when that division took the last slot, not the paywall.
+    await lockDivisionNames(tx, competitionId);
+    await assertDivisionNameFree(tx, competitionId, input.name);
+
     // Doc 10 §1: `divisions.per_competition.max` (Community's real bite: 4 —
     // V270 set 2, V319 raised it). Counted in the same tx as the insert
     // (doc 10 §2 rule 1).
@@ -203,10 +208,6 @@ export async function createDivision(
         and (d.archived_at is null
              or (division_has_results(d.id) and d.slot_waived_at is null))`;
     assertWithinLimit(divisionCap, "divisions.per_competition.max", n + 1);
-
-    // #334: one live division of a name per competition - asked after the cap, so a full competition still answers 402.
-    await lockDivisionNames(tx, competitionId);
-    await assertDivisionNameFree(tx, competitionId, input.name);
 
     const { moduleVersion, config: finalConfig, cameraPolicy } = await resolveDivisionWrite(tx, input);
 

@@ -3668,6 +3668,7 @@
   "disc.me.title": "Suspensions",
   "divset.failed": "Failed",
   "save.err.unreachable": "Couldn't reach Seazn. Check your connection and try again.",
+  "save.err.server": "Seazn couldn't finish that. Try again in a moment.",
   "rules.err.shareNeedsDraws": "Sharing the points needs draws to be allowed — set 'Allow draws' to on first.",
   "rules.err.pairRoundShare": "An americano or mexicano abandon cannot be shared: the court credits its four players, or in a timed session after Start keeps its score. Choose another abandon rule.",
   "rules.err.shareNeedsDrawnGame": "Sharing the points needs a drawn game to be possible — set 'Game tied at max boards' to 'Drawn game' first.",

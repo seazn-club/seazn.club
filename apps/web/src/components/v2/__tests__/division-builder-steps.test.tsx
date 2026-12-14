@@ -417,6 +417,24 @@ describe("Create", () => {
     expect(stepError(h)).toBe(UI["division.create.competitionEnded"]);
   });
 
+  it("a 500 or a proxy's 502 on Create says so in our words, never the server's", async () => {
+    let checked = 0;
+    for (const [status, message] of [[500, "Internal server error"], [502, "Request failed (502)"]] as const) {
+      apiV1Mock.mockReset();
+      apiV1Mock.mockImplementation(async () => {
+        throw new ApiV1Error(message, status, "UNKNOWN", {});
+      });
+      const h = mount(sportsFor("badminton"));
+      walkToReview(h, "Open");
+      pressCreate(h);
+      await flush();
+      expect(currentStep(h), message).toBe("review");
+      expect(stepError(h), message).toBe(UI["save.err.server"]);
+      checked++;
+    }
+    expect(checked).toBe(2);
+  });
+
   it("a taken name lands on Who plays with a link to that division", async () => {
     apiV1Mock.mockImplementation(async () => {
       throw new ApiV1Error("taken", 409, "DIVISION_NAME_TAKEN", { divisionId: "d0", slug: "open-2", name: "Open" });
@@ -475,8 +493,12 @@ describe("Create", () => {
       walkToReview(h, "Open");
       const button = () => textOf(byTestId(h, "division-builder-create")!).trim();
       expect(listening.size, "not before Create").toBe(0);
+      const ways = ["division-builder-cancel", "division-builder-back", ...["who", "format", "rules", "review"].map((s) => `division-builder-step-${s}`), "division-builder-edit-who"];
+      const off = () => ways.map((id) => (byTestId(h, id)!.props as { disabled?: boolean }).disabled ?? false);
+      expect(off(), "every way off the step is open before Create").toEqual(ways.map(() => false));
       pressCreate(h);
       await flush();
+      expect(off(), "and shut while it is in flight").toEqual(ways.map(() => true));
       expect(listening.size, "while the division is being written").toBe(1);
       expect(button()).toBe(UI["divBuilder.create.working"]);
       answers[0]!({ id: "d1", slug: "open" });

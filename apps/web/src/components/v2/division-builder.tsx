@@ -875,6 +875,9 @@ export function DivisionBuilder({
         } else if (err instanceof ApiV1Error && err.code === "VALIDATION") {
           // A body-shape refusal's message is the server's English ("Invalid input").
           text = msg("wizard.failed");
+        } else if (err instanceof ApiV1Error && err.status >= 500) {
+          // A failed server or proxy answers in English ("Internal server error", "Request failed (502)").
+          text = msg("save.err.server");
         } else {
           // Every other refusal says itself in the reader's language off its code and issues - the Online Chess package doors' four
           // (format, rounds need a size, rounds above the most, camera not paid for) included: `settingsSaveErrorText` is their one reader.
@@ -1035,9 +1038,10 @@ export function DivisionBuilder({
                 <button
                   type="button"
                   onClick={() => goTo(s)}
+                  disabled={progress !== null}
                   aria-current={current ? "step" : undefined}
                   data-testid={`division-builder-step-${s}`}
-                  className={`flex min-h-11 w-full min-w-0 items-center gap-2 rounded-lg border px-2 text-left text-sm font-medium transition focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-purple-600 max-md:justify-center ${
+                  className={`flex min-h-11 w-full min-w-0 items-center gap-2 rounded-lg border px-2 text-left text-sm font-medium transition focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-purple-600 disabled:opacity-60 max-md:justify-center ${
                     current ? "border-purple-500 bg-purple-50 text-purple-800" : "border-slate-200 bg-white text-slate-600 hover:border-purple-200"
                   }`}
                 >
@@ -1632,6 +1636,7 @@ export function DivisionBuilder({
               <button
                 type="button"
                 onClick={() => goTo(r.step, { fromReview: true })}
+                disabled={progress !== null}
                 aria-label={msg("divBuilder.review.editRow", { row: r.label })}
                 data-testid={`division-builder-edit-${r.id}`}
                 className="btn btn-ghost min-h-11 shrink-0 px-3 text-sm"
@@ -1673,12 +1678,12 @@ export function DivisionBuilder({
       )}
 
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <button type="button" onClick={() => router.push(routes.competition(orgSlug, compSlug))} className="btn btn-ghost min-h-11">
+        <button type="button" onClick={() => router.push(routes.competition(orgSlug, compSlug))} disabled={progress !== null} data-testid="division-builder-cancel" className="btn btn-ghost min-h-11">
           {msg("wizard.cancel")}
         </button>
         <div className="flex flex-wrap justify-end gap-2">
           {stepIndex > 0 && (
-            <button type="button" onClick={() => goTo(BUILDER_STEPS[stepIndex - 1]!)} className="btn btn-ghost min-h-11" data-testid="division-builder-back">
+            <button type="button" onClick={() => goTo(BUILDER_STEPS[stepIndex - 1]!)} disabled={progress !== null} className="btn btn-ghost min-h-11" data-testid="division-builder-back">
               {msg("wizard.back")}
             </button>
           )}

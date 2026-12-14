@@ -9819,6 +9819,7 @@ export type DictionaryKey =
   | "sanction.penalty"
   | "sanction.point_penalty"
   | "sanction.warning"
+  | "save.err.server"
   | "save.err.unreachable"
   | "sched.board.court"
   | "schedule.SCHEDULE_COURT_STILL_IN_USE.fixed"

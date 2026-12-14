@@ -3614,6 +3614,7 @@
   "compset.save": "Wijzigingen opslaan",
   "divset.failed": "Mislukt",
   "save.err.unreachable": "Seazn is niet bereikbaar. Controleer je verbinding en probeer het opnieuw.",
+  "save.err.server": "Seazn kon dit niet afronden. Probeer het zo opnieuw.",
   "rules.err.shareNeedsDraws": "Punten delen vereist dat gelijkspel is toegestaan: zet eerst 'Gelijkspel toestaan' aan.",
   "rules.err.pairRoundShare": "Een gestaakte americano- of mexicano-wedstrijd kan niet worden gedeeld: hij crediteert zijn vier spelers of, in een getimede sessie na de start, behoudt hij zijn score. Kies een andere regel voor staken.",
   "rules.err.shareNeedsDrawnGame": "Punten delen vereist dat een gelijkspel mogelijk is: zet eerst 'Partij gelijk bij het maximum aantal borden' op 'Remisepartij'.",
