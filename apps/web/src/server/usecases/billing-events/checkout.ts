@@ -43,11 +43,6 @@ export async function handleCheckoutCompleted(session: Stripe.Checkout.Session) 
     return;
   }
 
-  // Affiliate reporting for the one-off products (Event Pass, Seazn packs, AI packs). FIRST, before any limb, because the limbs below
-  // return from many places and a report placed in one would be skipped by the others. reportOneOffSale swallows and logs its own
-  // failure, so nothing it does (a lookup error, a Revshare outage) can reach a grant. Pro is NOT reported here: it is invoice-reported.
-  await reportOneOffSale(session);
-
   // Size-pack one-time purchase (v17 SPEC-2 §3, Phase 3 Task 3b) — lifts ONE
   // competition's entrant cap by writing an org_addons row. This is the SINGLE
   // writer of that row; idempotent on the payment_intent id (the V324 partial
@@ -127,6 +122,8 @@ export async function handleCheckoutCompleted(session: Stripe.Checkout.Session) 
           session.id;
         const walletId = await walletIdFor(orgId);
         await recordPackPurchase(walletId, credits, stripeRef);
+        // Affiliate report, AFTER the grant landed (see reportOneOffSale: never reached for an ungranted purchase, never delays one).
+        await reportOneOffSale(orgId, session);
         if (session.customer) await linkStripeCustomer(orgId, session.customer as string);
         await pinBillingCurrency(orgId, session.currency);
       } else {
@@ -180,7 +177,8 @@ export async function handleCheckoutCompleted(session: Stripe.Checkout.Session) 
   if (session.metadata?.kind === "stream_credits") {
     // G1 (Task 14 fix round 1): the branch lives in stream-credits-checkout.ts so reconcile-on-return runs the SAME
     // settled gate, credits derivation and idempotent writer — the two converge on one ledger row.
-    await fulfilStreamCreditsCheckout(orgId, session, { alertStaff: true });
+    // True only once the ledger holds the purchase (not for an unsettled or a refused one): the affiliate report follows the grant.
+    if (await fulfilStreamCreditsCheckout(orgId, session, { alertStaff: true })) await reportOneOffSale(orgId, session);
     return;
   }
 
@@ -263,6 +261,10 @@ export async function handleCheckoutCompleted(session: Stripe.Checkout.Session) 
       if (res.duplicateIntent) {
         await refundDuplicatePassPayment(res.duplicateIntent);
       } else {
+        // Affiliate report: ONLY here. Every refusal above (mint-guard price mismatch, no competition, an already-reversed payment, an
+        // unknown competition) returned before this line, and the duplicate branch just sent the payment back, so none of them is a
+        // sale. A same-intent replay (reconcile-on-return recorded the pass first) lands here too, and is the sale.
+        await reportOneOffSale(orgId, session);
         // The money trace. This branch RETURNS before the shared
         // linkStripeCustomer below, so a pass-only org's stripe_customer_id
         // stayed NULL — and the billing page lists invoices.list({ customer }),

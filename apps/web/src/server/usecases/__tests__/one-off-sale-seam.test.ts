@@ -6,7 +6,9 @@
 // amount_total after the discount, less tax) and the Revshare contract, never read back from the code under test.
 //
 // The sequence cases are the point: a redelivery, a session that settles later, a repeat buyer, a Pro subscription session that
-// must NOT report here, and a lookup that fails while the grant limb still has to run.
+// must NOT report here, a lookup that fails while the grant limb still has to run, and the ORDER: a payment the handler refuses or
+// sends back (a duplicate pass, a payment already refunded, an unknown competition, a pack that cannot be granted) is not a sale, so
+// the report follows fulfilment, and the grant has already landed when the POST goes out.
 //
 // Real Postgres required for the seam half; skipped without DATABASE_URL. The two pure functions are tested without one.
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -14,7 +16,7 @@ import { randomUUID } from "node:crypto";
 import type Stripe from "stripe";
 import { sql } from "@/lib/db";
 import { log } from "@/server/logger";
-import { buildEmbeddedCheckoutParams, buildPassCheckoutParams } from "@/lib/billing";
+import { buildEmbeddedCheckoutParams, buildPassCheckoutParams, recordPassPurchase } from "@/lib/billing";
 import { buildCreditPackCheckoutParams, CREDIT_PACKS } from "@/lib/credit-packs";
 import { buildRelayCheckoutParams } from "@/lib/relay-checkout";
 import { streamPack } from "@/lib/stream-credit-packs";
@@ -22,12 +24,12 @@ import { runEvent } from "../billing-events";
 import { oneOffSaleAmountCents, oneOffSaleKind, type OneOffSaleKind } from "../billing-events/one-off-sales";
 
 // Linking a Stripe customer onto a billing group re-derives the card flag through a REAL Stripe round trip, which its own try/catch
-// swallows. This only keeps the suite off the network; every assertion below reads the database or the captured fetch.
+// swallows (the stub has no `customers`, so it throws a TypeError inside that catch). The one call this suite OBSERVES is the refund of
+// a duplicate Event Pass payment, which is how a test knows the duplicate branch was reached. Nothing leaves the process.
+const stripeMock = vi.hoisted(() => ({ refundCreate: vi.fn() }));
 vi.mock("@/lib/stripe", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/stripe")>()),
-  getStripe: () => {
-    throw new Error("one-off-sale seam suite makes no Stripe calls");
-  },
+  getStripe: () => ({ refunds: { create: stripeMock.refundCreate } }),
 }));
 
 const HAS_DB = !!process.env.DATABASE_URL;
@@ -115,6 +117,8 @@ describe.skipIf(!HAS_DB)("one-off sales reach Revshare through handleCheckoutCom
   const bodyOf = (i: number) => JSON.parse(revshareCalls()[i][1].body as string);
 
   beforeEach(() => {
+    stripeMock.refundCreate.mockReset();
+    stripeMock.refundCreate.mockResolvedValue({ id: "re_test" });
     fetchMock.mockReset();
     fetchMock.mockResolvedValue({ ok: true, status: 200 });
     vi.stubGlobal("fetch", fetchMock);
@@ -373,8 +377,10 @@ describe.skipIf(!HAS_DB)("one-off sales reach Revshare through handleCheckoutCom
   it.each(EACH)("%s: an org with no billing group reports nothing and does not throw", async (_label, product) => {
     const b = await seedBuyer({ billingGroup: false });
     expect(b.groupId).toBeNull();
+    const errorLog = vi.spyOn(log, "error").mockImplementation(() => undefined);
     await expect(runEvent(completed(sessionFor(product, b)))).resolves.toBe(true);
     expect(revshareCalls()).toHaveLength(0);
+    expect(revshareErrors(errorLog)).toEqual([]); // a null group id matches no row: nothing to catch
     await expectLiveControl(product);
   });
 
@@ -416,6 +422,101 @@ describe.skipIf(!HAS_DB)("one-off sales reach Revshare through handleCheckoutCom
     await expect(runEvent(completed(sized))).resolves.toBe(true);
     expect(revshareCalls()).toHaveLength(0);
     await expectLiveControl("credit_pack", b);
+  });
+
+  // --- a payment the handler refuses or sends back is not a sale -----------------------------------------------------------------
+
+  it("a DUPLICATE Event Pass payment (sent straight back) is not reported; the first payment for that competition is", async () => {
+    const b = await seedBuyer();
+    const first = sessionFor("event_pass", b);
+    await runEvent(completed(first));
+    expect(revshareCalls()).toHaveLength(1);
+    expect(bodyOf(0).transaction_id).toBe(first.id);
+    stripeMock.refundCreate.mockClear();
+    fetchMock.mockClear();
+    const duplicate = sessionFor("event_pass", b); // a second owner / second tab pays for the already-passed competition
+    await runEvent(completed(duplicate));
+    expect(stripeMock.refundCreate).toHaveBeenCalledTimes(1); // the duplicate branch WAS reached
+    expect(stripeMock.refundCreate.mock.calls[0][0]).toEqual({ payment_intent: duplicate.payment_intent });
+    expect(revshareCalls()).toHaveLength(0);
+    const [row] = await sql<{ stripe_payment_intent: string }[]>`select stripe_payment_intent from competition_passes where competition_id = ${b.compId}`;
+    expect(row.stripe_payment_intent).toBe(first.payment_intent); // the original pass is untouched
+    await expectLiveControl("event_pass", b);
+  });
+
+  it("a payment that was already refunded before the purchase was recorded is not reported", async () => {
+    const b = await seedBuyer();
+    const session = sessionFor("event_pass", b);
+    await sql`insert into reversed_payments (stripe_payment_intent) values (${session.payment_intent as string})`;
+    await expect(runEvent(completed(session))).resolves.toBe(true);
+    expect(await granted("event_pass", b, session)).toBe(false); // nothing was bought
+    expect(revshareCalls()).toHaveLength(0);
+    await expectLiveControl("event_pass", b);
+  });
+
+  it("a pass paid for a competition this database does not have is not reported", async () => {
+    const b = await seedBuyer();
+    const session = sessionFor("event_pass", { orgId: b.orgId, compId: randomUUID() });
+    const errorLog = vi.spyOn(log, "error").mockImplementation(() => undefined);
+    await expect(runEvent(completed(session))).resolves.toBe(true);
+    expect(errorLog.mock.calls.some(([, msg]) => typeof msg === "string" && msg.includes("the competition does not exist in this database"))).toBe(true);
+    expect(revshareCalls()).toHaveLength(0);
+    await expectLiveControl("event_pass", b);
+  });
+
+  it("a pass session with no competition_id is not reported", async () => {
+    const b = await seedBuyer();
+    const session = sessionFor("event_pass", b);
+    delete (session.metadata as Record<string, string | undefined>).competition_id;
+    await expect(runEvent(completed(session))).resolves.toBe(true);
+    expect(revshareCalls()).toHaveLength(0);
+    await expectLiveControl("event_pass", b);
+  });
+
+  it("a pass the reconcile-on-return page recorded first IS reported by the webhook (a same-intent replay is the sale, not a duplicate)", async () => {
+    const b = await seedBuyer();
+    const session = sessionFor("event_pass", b);
+    await recordPassPurchase({ orgId: b.orgId, competitionId: b.compId, passKey: "event_pass", paymentIntent: session.payment_intent as string });
+    await runEvent(completed(session));
+    expect(stripeMock.refundCreate).not.toHaveBeenCalled();
+    expect(revshareCalls()).toHaveLength(1);
+    expect(bodyOf(0).transaction_id).toBe(session.id);
+  });
+
+  it("a paid AI pack the handler could not grant (no credits snapshot, unknown pack) is not reported", async () => {
+    const b = await seedBuyer();
+    const session = sessionFor("credit_pack", b, { metadata: { pack_key: "credits_nope" } });
+    delete (session.metadata as Record<string, string | undefined>).credits;
+    const errorLog = vi.spyOn(log, "error").mockImplementation(() => undefined);
+    await expect(runEvent(completed(session))).resolves.toBe(true);
+    expect(errorLog.mock.calls.some(([, msg]) => typeof msg === "string" && msg.includes("paid but ungranted"))).toBe(true);
+    expect(await granted("credit_pack", b, session)).toBe(false);
+    expect(revshareCalls()).toHaveLength(0);
+    await expectLiveControl("credit_pack", b);
+  });
+
+  it("a paid Seazn pack the handler could not grant (no credits snapshot, unknown pack) is not reported", async () => {
+    const b = await seedBuyer();
+    const session = sessionFor("stream_credits", b, { metadata: { pack: "99" } });
+    delete (session.metadata as Record<string, string | undefined>).credits;
+    const errorLog = vi.spyOn(log, "error").mockImplementation(() => undefined);
+    await expect(runEvent(completed(session))).resolves.toBe(true);
+    expect(errorLog.mock.calls.some(([, msg]) => typeof msg === "string" && msg.includes("paid but ungranted"))).toBe(true);
+    expect(await granted("stream_credits", b, session)).toBe(false);
+    expect(revshareCalls()).toHaveLength(0);
+    await expectLiveControl("stream_credits", b);
+  });
+
+  it.each(EACH)("%s: the grant has already landed when the POST goes out (the report follows fulfilment, never delays it)", async (_label, product) => {
+    const b = await seedBuyer();
+    const session = sessionFor(product, b);
+    const grantedAtPost: boolean[] = [];
+    fetchMock.mockImplementation(async () => {
+      grantedAtPost.push(await granted(product, b, session));
+      return { ok: true, status: 200 };
+    });
+    await runEvent(completed(session));
+    expect(grantedAtPost).toEqual([true]);
   });
 
   // --- Pro has its own path ---------------------------------------------------------------------------------------------------

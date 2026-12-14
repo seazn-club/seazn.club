@@ -48,26 +48,31 @@ export function oneOffSaleAmountCents(session: Stripe.Checkout.Session): number 
 }
 
 /**
- * Report one paid one-off session to Revshare. Called once from `handleCheckoutCompleted`, before the grant limbs, and it NEVER
- * throws: a lookup error or an affiliate outage is logged here so it cannot reach a grant or fail the webhook.
+ * Report one paid one-off session to Revshare. Called from `handleCheckoutCompleted`, once per product limb, AFTER that limb has
+ * fulfilled the purchase: a Pass payment the pass limb refuses or sends back (a duplicate, an already-refunded payment, an unknown
+ * competition, a mint-guard price mismatch) is not a sale, so the report is never reached for it, and a grant never waits behind the
+ * Revshare call (up to its 5 s timeout). The no-clawback ruling covers only LATER refunds.
+ *
+ * It NEVER throws: a lookup error or an affiliate outage is logged here, so it cannot fail the webhook or undo the grant before it.
+ * `orgId` is the enclosing gate's `session.metadata.org_id`, the same immutable value the limbs grant to.
  *
  * - The code is the PAYING group's frozen `subscriptions.revshare_ref_code`, the same one Pro reports under. The group is the
  *   session's stamped group, else the buying org's current one (`checkoutGroupId`); none of the three one-off builders stamps one.
- * - The transaction id is the Checkout Session id: unique per sale, and carried by every delivery of it, so a second event for the
- *   same session reaches Revshare as the same transaction. A redelivery of one event never gets here twice (runEvent's claim).
+ * - The transaction id is the Checkout Session id: unique per sale and carried by every delivery of it. A redelivery of one event is
+ *   stopped by runEvent's claim, but not always: a claim whose lease is older than ten minutes is re-run, and a limb that throws
+ *   leaves the event to be re-run, so this can be met again for one session. The floor is Revshare's dedupe on `transaction_id`.
  * - The customer is the session's, else the group's stored Stripe customer, else the group id: always stable per payer.
  * - `reportSale` owns the master switch, the missing key and the zero amount.
  */
-export async function reportOneOffSale(session: Stripe.Checkout.Session): Promise<void> {
+export async function reportOneOffSale(orgId: string, session: Stripe.Checkout.Session): Promise<void> {
   try {
     if (!oneOffSaleKind(session)) return;
-    // The grant limbs refuse a session with no org_id (nothing is granted), and an unknown currency cannot be reported.
-    const orgId = session.metadata?.org_id;
-    if (!orgId || !session.currency) return;
+    // An unknown currency cannot be reported.
+    if (!session.currency) return;
     const groupId = await checkoutGroupId(session, orgId);
-    if (!groupId) return;
-    const [group] = await sql<{ revshare_ref_code: string | null; stripe_customer_id: string | null }[]>`
-      select revshare_ref_code, stripe_customer_id from subscriptions where id = ${groupId}`;
+    // No group (an org with none) matches no row, so it falls out at the next line with the rest.
+    const [group] = await sql<{ id: string; revshare_ref_code: string | null; stripe_customer_id: string | null }[]>`
+      select id, revshare_ref_code, stripe_customer_id from subscriptions where id = ${groupId}`;
     if (!group?.revshare_ref_code) return;
     const sessionCustomer = typeof session.customer === "string" ? session.customer : session.customer?.id;
     await reportSale({
@@ -75,7 +80,7 @@ export async function reportOneOffSale(session: Stripe.Checkout.Session): Promis
       transactionId: session.id,
       amountCents: oneOffSaleAmountCents(session),
       currency: session.currency,
-      customerId: sessionCustomer || group.stripe_customer_id || groupId,
+      customerId: sessionCustomer || group.stripe_customer_id || group.id,
     });
   } catch (err) {
     log.error({ err, sessionId: session.id }, "revshare: one-off sale report failed");
