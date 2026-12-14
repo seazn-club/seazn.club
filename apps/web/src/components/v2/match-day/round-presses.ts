@@ -10,6 +10,7 @@
 import { ApiV1Error } from "@/lib/client-v1";
 import type { CheckinExtendBoardResult } from "@/lib/checkin-extend";
 import { nextRoundNoticeOf, type NextRoundNotice } from "@/lib/swiss-next-round";
+import { SWISS_UNFINISHED_BOARDS_REASON } from "@/lib/swiss-unfinished-refusal";
 import { codeOf, extendBoardPath } from "../checkin-extend-ui";
 
 type Post = (path: string, body?: unknown) => Promise<unknown>;
@@ -121,6 +122,8 @@ export function pairNextRunner(deps: { dispatch: (a: PairNextAction) => void; po
           type: "done",
           outcome: err instanceof ApiV1Error ? { ok: false, code: err.code, extra: err.extra } : { ok: false, code: "UNKNOWN", extra: {} },
         });
+        // #275: games still to finish means the press should have been waiting, so this page is behind - re-read the day.
+        if (err instanceof ApiV1Error && err.code === "STAGE_NOT_READY" && err.extra.reason === SWISS_UNFINISHED_BOARDS_REASON) deps.refresh();
       } finally {
         inflight = false;
       }

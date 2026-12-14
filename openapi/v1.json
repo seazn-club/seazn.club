@@ -4674,6 +4674,12 @@
                                   }
                                 ],
                                 "description": "The Swiss round this row's stage would pair next (the lowest round with an unseated board), the same on every row of the stage. Null for any other kind of stage and for a Swiss with every round seated."
+                              },
+                              "pair_next_unfinished": {
+                                "type": "integer",
+                                "minimum": 0,
+                                "maximum": 9007199254740991,
+                                "description": "How many games of the stage's last paired round are still to finish before the next one can be paired, over every board of the stage (the viewer's own included; an abandoned board is not counted). 0 for any other kind of stage."
                               }
                             },
                             "required": [
@@ -4692,7 +4698,8 @@
                               "round",
                               "needs_decision",
                               "own_boards",
-                              "pair_next_round"
+                              "pair_next_round",
+                              "pair_next_unfinished"
                             ],
                             "additionalProperties": false
                           }
@@ -4960,7 +4967,8 @@
                           {}
                         ],
                         "own_boards": 0,
-                        "pair_next_round": 1
+                        "pair_next_round": 1,
+                        "pair_next_unfinished": 0
                       }
                     ],
                     "online_failed": true,

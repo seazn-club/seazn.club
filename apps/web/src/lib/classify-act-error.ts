@@ -14,7 +14,7 @@ import { americanoErrorText } from "@/lib/americano-error";
 import { ruleRefusalText } from "@/lib/rule-errors";
 import { onlinePackageRefusalText } from "@/lib/online-package-refusal";
 import { seedingErrorMessage } from "@/lib/seeding-error";
-import { SWISS_ABANDONED_BOARDS_REASON, abandonedBoardsOf } from "@/lib/swiss-abandoned-refusal";
+import { SWISS_ABANDONED_BOARDS_REASON, swissAbandonedText } from "@/lib/swiss-abandoned-refusal";
 import { SWISS_UNFINISHED_BOARDS_REASON } from "@/lib/swiss-unfinished-refusal";
 import { ABANDONED_MATCHES_REASON, heldMatchesOf } from "@/lib/abandoned-matches-refusal";
 import { tooFewGroupEntrantsText, tooFewSeededQualifiersText } from "@/lib/group-precondition";
@@ -183,12 +183,7 @@ export function generatePreconditionMessage(
   // W2c P-7 / X-AB-5 (fix round 1, I2): the next Swiss round is not drawn while an abandoned board has no result. The
   // boards ride the envelope (api-v1/http.ts, lib/swiss-abandoned-refusal.ts); an organiser reads WHICH to settle, in
   // their own language. A shape that does not parse keeps the code's own copy (null here), never a guess.
-  if (err.extra.reason === SWISS_ABANDONED_BOARDS_REASON) {
-    const boards = abandonedBoardsOf(err.extra);
-    if (boards === null) return null;
-    const named = boards.map((b) => msg("schedule.error.swissAbandonedRef", { round: b.round, board: b.board })).join(", ");
-    return msg(boards.length === 1 ? "schedule.error.swissAbandonedOne" : "schedule.error.swissAbandonedMany", { boards: named });
-  }
+  if (err.extra.reason === SWISS_ABANDONED_BOARDS_REASON) return swissAbandonedText(err.extra, msg);
   // P1 group 3 (#275): games still to finish. The desk lists the boards as links itself (stages-panel.tsx); this is what
   // is said when they do not parse - a translated sentence, never the server's.
   if (err.extra.reason === SWISS_UNFINISHED_BOARDS_REASON) return msg("schedule.error.swissUnfinishedAny");

@@ -9,15 +9,14 @@
 // server's open reports (`OPEN_ROUND_SKIP_REASONS`, lib/open-round.ts); the stage-and-round pairing is typed in each seed.
 // Anti-vacuity: every sweep reports what it checked, zero is a failure.
 import { describe, expect, it } from "vitest";
-import { emptyExtendTally, inExtendWindow } from "@/lib/checkin-extend";
-import { OPEN_ROUND_SKIP_REASONS, type OpenRoundView } from "@/lib/open-round";
+import { inExtendWindow } from "@/lib/checkin-extend";
+import { OPEN_ROUND_SKIP_REASONS } from "@/lib/open-round";
 import type { MatchDayOnlineRound } from "../types";
 import { NEEDS_REASONS, type NeedsReason } from "@/server/external-play/types";
-import { arbiterRound, board, done, held, live, openWindow, pairedRound, round, withState, NOW } from "@/components/v2/match-day/__tests__/_online-fixtures";
+import { arbiterRound, done, held, live, openWindow, pairedRound, round, NOW } from "@/components/v2/match-day/__tests__/_online-fixtures";
 import { linkHolds, nextRoundOf, pairNextOffer } from "../online";
 
 const MIN = 60_000;
-const iso = (ms: number) => new Date(ms).toISOString();
 
 /** An opened round of stage `s` whose every board is decided. */
 const over = (key: string, extra: Partial<MatchDayOnlineRound> = {}) => round(key, "playing", arbiterRound([done("1-0"), done("0-1")]), extra);
@@ -82,48 +81,8 @@ describe("pairNextOffer - MD-R15/#208: Pair next round stands on an opened round
     expect(pairNextOffer(swiss(over("s1:4"), 5))).toEqual({ round: 5, unfinished: 0 });
   });
 
-  it("a board checking in, playing, or held is counted: the offer stands with 1 still to finish", () => {
-    let checked = 0;
-    for (const unfinished of [board(), live(), held(0)]) {
-      const r = round("s1:1", "playing", arbiterRound([done("1-0"), unfinished]), { pair_next_round: 2 });
-      expect(pairNextOffer(r), unfinished.state.kind).toEqual({ round: 2, unfinished: 1 });
-      checked += 1;
-    }
-    expect(checked).toBe(3);
-  });
-
-  it("every state that is over counts as finished: a score, no result, and a cancelled board", () => {
-    let checked = 0;
-    for (const state of [{ kind: "result", score: "1-0", noResult: false }, { kind: "result", score: null, noResult: true }, { kind: "cancelled" }] as const) {
-      const r = round("s1:1", "playing", arbiterRound([withState(state), done()]), { pair_next_round: 2 });
-      expect(pairNextOffer(r), state.kind).toEqual({ round: 2, unfinished: 0 });
-      checked += 1;
-    }
-    expect(checked).toBe(3);
-  });
-
-  it("a board over that is OWED an invite (a re-armed No result) is waiting, not finished: it is counted", () => {
-    const rearmed = done(null, { fixtureId: "rearm" });
-    const view: OpenRoundView = {
-      stageId: "s1",
-      stageName: "Swiss",
-      roundNo: 1,
-      state: "open",
-      openedAt: iso(NOW),
-      deadlineAt: iso(NOW + 5 * MIN),
-      windowMinutes: 10,
-      staggered: false,
-      batches: [],
-      staggerSpanMinutes: 0,
-      scheduledAt: null,
-      press: "reopen",
-      pairings: [{ fixtureId: "rearm", boardNo: 1, whiteName: "A", blackName: "B", invitedAt: null, owedSeats: 2, canResend: false }],
-      extendableBoards: 0,
-      extendWindows: [],
-      extendRefusals: emptyExtendTally(),
-      earlierInPlay: [],
-    };
-    const r = round("s1:1", "playing", arbiterRound([rearmed, done()]), { pair_next_round: 2, view });
+  it("the count is the server's stamp, not the boards on this panel: the viewer's own board is counted though the panel does not list it", () => {
+    const r = round("s1:1", "playing", arbiterRound([done("1-0")], { ownBoards: 1 }), { pair_next_round: 2, pair_next_unfinished: 1 });
     expect(pairNextOffer(r)).toEqual({ round: 2, unfinished: 1 });
   });
 

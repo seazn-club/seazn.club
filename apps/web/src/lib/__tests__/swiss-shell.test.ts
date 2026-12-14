@@ -5,6 +5,7 @@ import {
   isSwissBoardSeated,
   nextUnseatedSwissRound,
   swissUndecidedBoards,
+  swissGamesToFinish,
   latestSeatedSwissRound,
   latestSwissRoundWithAnySeat,
   swissRoundHasPlayedResult,
@@ -719,6 +720,12 @@ describe("swissUndecidedBoards", () => {
       { id: "r2-b1", round: 2, board: 1 },
       { id: "r2-b2", round: 2, board: 2 },
     ]);
+  });
+
+  it("the games Pair next waits for leave an abandoned board out: the press stays live so the server can name it", () => {
+    const rows = [board("r1-b1", 1, 1, "scheduled"), board("r1-b2", 1, 2, "abandoned"), empty("r2-b1", 2)];
+    expect(swissUndecidedBoards(rows).length, "premise: the server's refusal still holds both").toBe(2);
+    expect(swissGamesToFinish(rows)).toBe(1);
   });
 
   it("nothing is counted before round 1 is paired", () => {

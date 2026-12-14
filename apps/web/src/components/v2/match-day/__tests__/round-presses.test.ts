@@ -211,6 +211,16 @@ describe("pairNextRunner - MD-R15: the stage rail's own generate route, with its
   });
 });
 
+describe("pairNextRunner - #275: games still to finish means this page is behind", () => {
+  it("re-reads the day on that refusal, as the Fixtures tab does", async () => {
+    let refreshed = 0;
+    const err = new ApiV1Error("no", 422, "STAGE_NOT_READY", { reason: "swiss_round_unfinished", boards: [{ fixtureId: "fx-1", round: 1, board: 1 }] });
+    const runner = pairNextRunner({ dispatch: () => {}, post: () => Promise.reject(err), refresh: () => (refreshed += 1) });
+    await runner.pair("st-9", 2);
+    expect(refreshed).toBe(1);
+  });
+});
+
 describe("pairNextUi - one request at a time; the answer stays on screen after the press itself has gone", () => {
   it("EMPTY CASE FIRST: idle, no answer; an answer with nothing in flight is dropped", () => {
     const idle = initialPairNext();

@@ -35,6 +35,7 @@ import { boardsOwedAnInvite, checkinClock, checkinTally, openWindowBoards, playi
 import { isSwissRefusalCode } from "@/lib/swiss-refusals";
 import { swissRefusalText } from "@/lib/swiss-refusal-text";
 import { SWISS_UNFINISHED_BOARDS_REASON, unfinishedBoardsOf } from "@/lib/swiss-unfinished-refusal";
+import { SWISS_ABANDONED_BOARDS_REASON, swissAbandonedText } from "@/lib/swiss-abandoned-refusal";
 import Link from "@/components/ui/console-link";
 import { nextRoundText } from "@/lib/swiss-next-round";
 import { BUTTON_QUIET, CLOCK_FACE, MUTED, SOFT } from "../arbiter-flag-cards";
@@ -1167,6 +1168,7 @@ function PairNextBlock({
   const n = state.notice;
   const unfinishedRefused = n !== null && n.kind === "failed" && n.code === "STAGE_NOT_READY" && n.extra.reason === SWISS_UNFINISHED_BOARDS_REASON;
   const unfinished = unfinishedRefused ? unfinishedBoardsOf(n.extra) : null;
+  const abandonedText = n !== null && n.kind === "failed" && n.extra.reason === SWISS_ABANDONED_BOARDS_REASON ? swissAbandonedText(n.extra, msg) : null;
   const text =
     n === null
       ? null
@@ -1180,7 +1182,7 @@ function PairNextBlock({
               : isSwissRefusalCode(n.code)
                 ? swissRefusalText(n.code, n.extra, msg, plural)
                 : !unfinishedRefused
-                  ? msg("matchDay.round.pairFailed")
+                  ? (abandonedText ?? msg("matchDay.round.pairFailed"))
                   : unfinished === null
                     ? msg("schedule.error.swissUnfinishedAny")
                     : msg("schedule.error.swissUnfinished"),

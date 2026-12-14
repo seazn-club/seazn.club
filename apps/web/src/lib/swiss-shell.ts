@@ -206,6 +206,13 @@ export function swissUndecidedBoards(
     .map((f) => ({ id: f.id, round: f.round_no, board: f.seq_in_round }));
 }
 
+/** #208: how many games "Pair next round" waits for. An abandoned board holds the round too, but it is not a game still to
+ *  finish: the press stays live, and the server's refusal names the board and says to settle it. */
+export function swissGamesToFinish(fixtures: Parameters<typeof swissUndecidedBoards>[0]): number {
+  const abandoned = new Set(fixtures.filter((f) => f.status === "abandoned").map((f) => f.id));
+  return swissUndecidedBoards(fixtures).filter((b) => !abandoned.has(b.id)).length;
+}
+
 /** Highest fully seated round; null if none seated. */
 export function latestSeatedSwissRound(fixtures: readonly SwissFixtureRow[]): number | null {
   const roundNos = [...new Set(fixtures.map((f) => f.round_no))].sort((a, b) => a - b);

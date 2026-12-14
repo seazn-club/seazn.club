@@ -94,6 +94,14 @@ describe("StagesPanel - Pair next waits for the round", () => {
     expect(o.hint).toBeNull();
   });
 
+  it("an abandoned board alone leaves Pair next live: pressing it is how the organiser is told which board to settle", async () => {
+    const m = await mount([row("sw-r1-b1", 1, 1, "decided"), row("sw-r1-b2", 1, 2, "abandoned"), unseated]);
+    const h = railHtml(m.rail());
+    expect(h.button, "premise: the button is drawn").not.toBeNull();
+    expect(h.button).not.toContain('aria-disabled="true"');
+    expect(h.hint).toBeNull();
+  });
+
   it("a refusal lists the games still to finish on the Fixtures tab, each a link to its match", async () => {
     const boards = [
       { fixtureId: "sw-r1-b1", round: 1, board: 1 },

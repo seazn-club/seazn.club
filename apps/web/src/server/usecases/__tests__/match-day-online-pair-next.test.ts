@@ -86,4 +86,17 @@ describe.runIf(HAS_DB)("readOnlineRounds - pair_next_round: the round the row's 
     expect(parsed.length).toBe(1);
     expect(parsed[0]!.pair_next_round).toBe(2);
   });
+
+  it("#208: the row says how many games are still to finish, an abandoned one left out, and the number crosses the schema", async () => {
+    const r = await seedOnlineSwiss({ players: 4, rounds: 3 });
+    await openStamp(r, 1, at(-5));
+    const read = async () => MatchDayView.shape.online_rounds.parse(await readOnlineRounds(r.owner, r.competitionId, NOW))[0]!.pair_next_unfinished;
+    const boards = await sql<{ id: string }[]>`select id from fixtures where stage_id = ${r.stageId} and round_no = 1 order by seq_in_round`;
+    expect(boards.length, "premise: round 1 has two boards").toBe(2);
+    expect(await read(), "both still to finish").toBe(2);
+    await sql`update fixtures set status = 'decided' where id = ${boards[0]!.id}`;
+    expect(await read()).toBe(1);
+    await sql`update fixtures set status = 'abandoned' where id = ${boards[1]!.id}`;
+    expect(await read(), "an abandoned board is not a game still to finish").toBe(0);
+  });
 });

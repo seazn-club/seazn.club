@@ -260,7 +260,7 @@ export interface StageActionInput {
   /** P1 group 3 (#1, #2): the stage's next one waits on it (`advanceOffer`, lib/advance-stage.ts) - "Start the knockout" /
    *  "Start the Super groups" then stands where Complete would. Absent: today's answer. */
   readonly advance?: Pick<AdvanceOffer, "state" | "unfinished" | "waitingOn">;
-  /** #208: the boards of the last paired Swiss round still to finish (`swissUndecidedBoards`, lib/swiss-shell.ts). Pair
+  /** #208: the boards of the last paired Swiss round still to finish (`swissGamesToFinish`, lib/swiss-shell.ts). Pair
    *  next waits while it is above 0. Absent: nothing to wait for. */
   readonly pairUnfinished?: number;
 }

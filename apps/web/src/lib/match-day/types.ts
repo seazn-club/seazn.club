@@ -303,6 +303,9 @@ export interface MatchDayOnlineRound {
    *  for a Swiss stage with every round seated; a stage-level fact, stamped on every row of the stage by `readOnlineRounds`. Optional in the
    *  type only, so a row built without the producer (a test fixture) reads as null - the way `hold_reason` is. */
   pair_next_round?: number | null;
+  /** #208: the games still to finish before that round can be paired (`swissGamesToFinish`, over every board of the stage -
+   *  `round.boards` leaves out the viewer's own). Stamped by `readOnlineRounds`; optional for the same reason as the above. */
+  pair_next_unfinished?: number;
 }
 
 /** The focused board's position, from the bridge's moves (`fenAfter`): the read-only chess board's whole input. */

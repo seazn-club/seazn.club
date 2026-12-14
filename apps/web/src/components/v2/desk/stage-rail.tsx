@@ -158,7 +158,7 @@ export interface StageRailProps {
   swissHasUnseated: boolean;
   /** Swiss-only: latest seated round has no played results — shows Unpair. */
   canUnpairSwiss: boolean;
-  /** Swiss-only, #208: the games of the last paired round still to finish (`swissUndecidedBoards`). Pair next waits and
+  /** Swiss-only, #208: the games of the last paired round still to finish (`swissGamesToFinish`). Pair next waits and
    *  says how many while above 0. Absent ⇒ 0. */
   pairUnfinished?: number;
   /** Swiss only, and only while a round waits to be paired; null otherwise

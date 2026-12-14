@@ -136,7 +136,7 @@ import {
   latestSwissRoundWithAnySeat,
   nextUnseatedSwissRound,
   swissRoundHasPlayedResult,
-  swissUndecidedBoards,
+  swissGamesToFinish,
 } from "@/lib/swiss-shell";
 import { SWISS_UNFINISHED_BOARDS_REASON, unfinishedBoardsOf, type UnfinishedBoard } from "@/lib/swiss-unfinished-refusal";
 // The Swiss shape legend (owner-approved 2026-09-22, option B) — the one line
@@ -1877,7 +1877,7 @@ export function StagesPanel({ divisionId, competitionId, orgSlug, compSlug, divS
         const swissHasUnseated =
           stage.kind === "swiss" && nextUnseatedSwissRound(swissShellFixtures) !== null;
         // #208: the games of the last paired round still to finish - Pair next waits for them.
-        const pairUnfinished = stage.kind === "swiss" ? swissUndecidedBoards(swissShellFixtures).length : 0;
+        const pairUnfinished = stage.kind === "swiss" ? swissGamesToFinish(swissShellFixtures) : 0;
         // PARTLY seated counts (2026-09-22). This asked `latestSeatedSwissRound`
         // for a WHOLLY seated round, so an organiser who deleted an entrant
         // before Start — leaving one board with a single null slot — lost the
