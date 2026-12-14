@@ -372,8 +372,9 @@ export const APPROVED_PLANS_INVENTORY: string[] = [
   // total; the Event Pass, inside its own {{#onsale event_pass}} block). Read against lib/discount-checkout.ts (withSaleDiscount drops allow_promotion_codes), lib/discount-eligibility.ts
   // (proDiscountEligible: no trial stamp and no Stripe subscription) and the Task 0 Stripe proof (the discount lands on the first paid invoice after the trial, renewals full). No figure is typed.
   "7568fc08d2c11ce4",
-  "c40b4eaba131e157",
-  "02bd0bafaab0d27b",
+  // RE-PINNED (owner approval PENDING) 2026-12-14 (discount switch, Task 7 fix round 1): the next two surfaces CHANGED in place. The general paragraph now says 'the price shown at checkout is the price you pay' and 'a checkout that carries the sale has no promotion-code box' (a Pro checkout for a group that has had Pro carries no sale, so it keeps the box); the Pro paragraph adds that such a group may still see the sale on the pricing page (shown to every visitor, pricing/page.tsx) but pays the usual price and its checkout keeps the box (api/billing/checkout/route.ts proDiscountEligible).
+  "65aad57bd782f2af",
+  "64e8883dde20e219",
   "0cf8c55a48de3c86",
   "6aa7487de1b7d501",
   "f8caf2ade16bbe59",

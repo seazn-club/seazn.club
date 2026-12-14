@@ -74,9 +74,9 @@ One subscription can pay for several organisations, with one card and one invoic
 
 ## When a sale is running
 
-A sale takes a percentage off one product for a while. It applies on its own at checkout: the price shown is the price you pay, there is no code to enter, and the checkout has no promotion-code box while the sale runs. The prices in these guides are list prices.
+A sale takes a percentage off one product for a while. It applies on its own at checkout: there is no code to enter, the price shown at checkout is the price you pay, and a checkout that carries the sale has no promotion-code box. The prices in these guides are list prices.
 
-A sale on Pro is for a billing group that has never had Pro. A group that has had Pro before, even only a free trial, pays the usual price. The discount comes off the first payment, which is the invoice at the end of the free trial, and every renewal after it is at the full price. See [start, switch or cancel Pro](/help/billing/change-plan).
+A sale on Pro is for a billing group that has never had Pro. A group that has had Pro before, even only a free trial, may still see the sale on the pricing page, but it pays the usual price and its checkout keeps the box. The discount comes off the first payment, which is the invoice at the end of the free trial, and every renewal after it is at the full price. See [start, switch or cancel Pro](/help/billing/change-plan).
 
 A sale on Seazn credit packs is for every buyer, and the discount comes off the pack's total. See [Seazn credits](/help/billing/match-credits#buy-a-pack).
 

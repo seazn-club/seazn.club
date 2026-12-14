@@ -62,7 +62,7 @@ const PRODUCT_WORDS: Record<DiscountProduct, RegExp> = {
 };
 
 const ON_ITS_OWN = /\bon its own\b|\bautomatically\b/i;
-const PRICE_SHOWN_IS_PAID = /price shown (?:is|here is) the price you pay/i;
+const PRICE_SHOWN_IS_PAID = /price shown (?:at checkout |here )?is the price you pay/i;
 const NO_CODE_BOX = /no promotion-code box/i;
 /** The precise claim: only a checkout that carries the sale loses the box. A Pro checkout for a group that has had Pro keeps it. */
 const BOX_GONE_ONLY_WITH_THE_SALE = /checkout that carries the sale has no promotion-code box/i;
@@ -99,8 +99,7 @@ describe("help: every page that sells a product on the switch says a sale applie
   });
 
   it("the code box is said to go with the sale on the checkout that carries it, never with 'the checkout' in general", () => {
-    // plans.md joins this list when its own wording is brought in line (the next commit).
-    const pages = ["billing/match-credits.md", "billing/buy-an-event-pass.md", "billing/change-plan.md"];
+    const pages = ["billing/match-credits.md", "billing/buy-an-event-pass.md", "billing/change-plan.md", "billing/plans.md"];
     for (const page of pages) expect(saleBlocks(page).join("\n\n"), `${page} narrow code-box claim`).toMatch(BOX_GONE_ONLY_WITH_THE_SALE);
     expect(pages.length, "pages checked").toBeGreaterThan(0);
   });
@@ -136,8 +135,7 @@ describe("help: every page that sells a product on the switch says a sale applie
       expect(text, `${page} the returning group pays the usual price`).toMatch(/usual price/i);
     }
     // A group that has had Pro may still SEE the sale on /pricing (shown to every visitor, labelled for new subscribers) and its checkout keeps the box.
-    // plans.md joins this list when its own wording is brought in line (the next commit).
-    for (const page of ["billing/change-plan.md"]) {
+    for (const page of ["billing/change-plan.md", "billing/plans.md"]) {
       const text = saleBlocks(page).filter((b) => /\bPro\b/.test(b)).join("\n\n");
       expect(text, `${page} may still see the sale on the pricing page`).toMatch(/may still see the sale on the pricing page/i);
       expect(text, `${page} its checkout keeps the box`).toMatch(/its checkout keeps the box/i);
