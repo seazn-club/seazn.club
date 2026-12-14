@@ -804,6 +804,109 @@ describe("/pricing's table and its 320 accordion agree, row for row", () => {
   });
 });
 
+// The old FORMATS section is two sections (owner, 2026-12-14, "formats layout"): the competition formats, then the standings and rules. The
+// builder's rules are lib/__tests__/pricing-matrix-format-rows.test.ts's; this proves the PAGE paints them, in order, in every language, the note of
+// the first row in the table AND the phone accordion, and a tick under exactly the plans whose entitlements say so.
+describe("/pricing's Competition formats and Standings and rules sections", () => {
+  const DICTS: Record<string, Record<string, string>> = { en: enMarketing, es: esMarketing, fr: frMarketing, nl: nlMarketing };
+  const SECTION_KEYS = ["pricing.matrix.section.formats", "pricing.matrix.section.standings"] as const;
+  const ROW_KEYS = [
+    "pricing.matrix.formats.core",
+    "pricing.matrix.formats.double_elim",
+    "pricing.matrix.formats.advanced",
+    "pricing.matrix.standings.own_rules",
+    "pricing.matrix.standings.carry_over",
+    "pricing.matrix.discipline.enforced",
+  ] as const;
+  /** The six entitlements, per plan. They differ across plans on purpose, and row 4's two keys differ from one another on pro. */
+  const FLAGS: Record<string, Record<string, boolean>> = {
+    "formats.double_elim": { community: true, event_pass: true, pro: true },
+    "formats.advanced": { community: false, event_pass: true, pro: true },
+    "standings.custom_points": { community: true, pro: true },
+    "tiebreakers.custom": { community: true, pro: false },
+    "standings.carry_over": { community: false, pro: true },
+    "discipline.enforced": { community: false, event_pass: true, pro: true },
+  };
+  const ROWS = [
+    ...LIVE,
+    ...Object.entries(FLAGS).flatMap(([feature_key, plans]) =>
+      Object.entries(plans).map(([plan_key, value]) => ({ plan_key, feature_key, bool_value: value, int_value: null })),
+    ),
+  ];
+  const flag = (feature: string, plan: string): boolean => FLAGS[feature]![plan] ?? (plan === "event_pass" ? FLAGS[feature]!.community : undefined) ?? false;
+  /** What the table says under each plan: the pass has no row of its own in some of these and reads community's, like the resolver. */
+  const EXPECTED_TICKS = (plan: string): string[] =>
+    [
+      true,
+      flag("formats.double_elim", plan),
+      flag("formats.advanced", plan),
+      flag("standings.custom_points", plan) && flag("tiebreakers.custom", plan),
+      flag("standings.carry_over", plan),
+      flag("discipline.enforced", plan),
+    ].map((on) => (on ? "✓" : "—"));
+  const decode = (html: string) => textOfMarkup(html).trim();
+  /** The table's lines in order: a section's heading is one cell, a row is its label plus one cell per column. */
+  const linesOf = (markup: string): string[][] => {
+    const table = /<table[^>]*data-pricing-matrix[^>]*>([\s\S]*?)<\/table>/.exec(markup)![1]!;
+    return (table.match(/<tr>[\s\S]*?<\/tr>/g) ?? []).map((tr) => [...tr.matchAll(/<td[^>]*>([\s\S]*?)<\/td>/g)].map((m) => decode(m[1]!)));
+  };
+  const OWNER_EN = {
+    sections: ["Competition formats", "Standings and rules"],
+    rows: [
+      "League, groups, knockout and Swiss",
+      "Double elimination and playoffs (IPL-style, Swiss playoff)",
+      "Americano, Mexicano and ladders",
+      "Your own points and tiebreakers",
+      "Carry standings from one phase to the next",
+      "Cards turn into suspensions automatically",
+    ],
+  };
+
+  it("prints the two headings and the six rows in the owner's order, each in the visitor's language", async () => {
+    let checked = 0;
+    for (const [lang, dict] of Object.entries(DICTS)) {
+      const lines = linesOf((await render(ROWS, lang)).markup);
+      const heading = (key: string) => lines.findIndex((cells) => cells.length === 1 && cells[0] === dict[key]);
+      const rowAt = (key: string) => lines.findIndex((cells) => cells.length > 1 && cells[0]!.startsWith(dict[key]!));
+      const at = [heading(SECTION_KEYS[0]), ...ROW_KEYS.slice(0, 3).map(rowAt), heading(SECTION_KEYS[1]), ...ROW_KEYS.slice(3).map(rowAt)];
+      expect(at.every((i) => i >= 0), `${lang}: every heading and row is in the table (${at.join(",")})`).toBe(true);
+      expect(at, `${lang}: in the owner's order, one directly after the other`).toEqual(Array.from({ length: 8 }, (_, i) => at[0]! + i));
+      checked += at.length;
+    }
+    expect(checked, "anti-vacuity: eight lines in four languages").toBe(8 * 4);
+    // English is the owner's own wording, typed from the approval.
+    const en = DICTS.en!;
+    expect(SECTION_KEYS.map((k) => en[k])).toEqual(OWNER_EN.sections);
+    expect(ROW_KEYS.map((k) => en[k])).toEqual(OWNER_EN.rows);
+  });
+
+  it("ticks each plan's column from the entitlements: all three plans on row 1, row 4 only where both of its keys hold", async () => {
+    const lines = linesOf((await render(ROWS)).markup);
+    const rows = ROW_KEYS.map((key) => lines.find((cells) => cells.length > 1 && cells[0]!.startsWith(enMarketing[key])));
+    expect(rows.every((r) => r !== undefined), "all six rows rendered").toBe(true);
+    const printed = PRICING_PLAN_KEYS.map((plan) => rows.map((r) => r![1 + PRICING_PLAN_KEYS.indexOf(plan)]));
+    expect(printed).toEqual(PRICING_PLAN_KEYS.map((plan) => EXPECTED_TICKS(plan)));
+    expect(new Set(printed.flat()).size, "anti-vacuity: both ticks and dashes were painted").toBe(2);
+  });
+
+  it("carries the first row's note in the table AND the phone accordion, in every language, and no other row of the two sections has one", async () => {
+    let checked = 0;
+    for (const [lang, dict] of Object.entries(DICTS)) {
+      const { markup } = await render(ROWS, lang);
+      const note = dict["pricing.matrix.formats.core.note"]!;
+      const table = textOfMarkup(/<table[^>]*data-pricing-matrix[^>]*>([\s\S]*?)<\/table>/.exec(markup)![1]!);
+      const accordion = textOfMarkup(/data-pricing-accordion[\s\S]*$/.exec(markup)![0]);
+      expect(table, `${lang}: the table carries the note`).toContain(note);
+      expect(accordion, `${lang}: the accordion carries it too`).toContain(note);
+      const rowOf = (key: string) => elementOf(markup, `data-pricing-accordion-row="${key}"`);
+      expect(rowOf(ROW_KEYS[0]), `${lang}: it hangs on the first row's label`).toContain("data-hint-trigger");
+      for (const key of ROW_KEYS.slice(1)) expect(rowOf(key), `${lang}: ${key} has no note`).not.toContain("data-hint-trigger");
+      checked += 2;
+    }
+    expect(checked, "anti-vacuity: table and accordion in four languages").toBe(8);
+  });
+});
+
 /**
  * ── THE SECONDARY, WEAKER GUARD: what a Spanish visitor actually reads ──────
  *

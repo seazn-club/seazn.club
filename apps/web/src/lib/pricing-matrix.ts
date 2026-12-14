@@ -357,6 +357,26 @@ function aiCreditsRow(data: MatrixData): PricingRow {
   };
 }
 
+/** The merged row of the Standings and rules section: one line, two entitlements. Not a feature key (the domain list names the two real keys,
+ *  which /admin shows one by one): the name /pricing's split (`PRICING_SECTION_PARTS`) gives to the pair. */
+export const OWN_RULES_ROW = "standings.own_rules";
+/** The two entitlements "Your own points and tiebreakers" reads. */
+export const OWN_RULES_FEATURES = ["standings.custom_points", "tiebreakers.custom"] as const;
+
+/**
+ * "Your own points and tiebreakers" (owner, 2026-12-14): a division can set its own points for a win, a draw and a loss AND its own tiebreakers, and the
+ * two are one idea to a reader comparing plans, so one row says both. It ticks only where BOTH hold: a plan with one of the two would otherwise read as
+ * having both. Each plan's flags are read like every other row's, a pass column falling through to community.
+ */
+function ownRulesRow(data: MatrixData): PricingRow {
+  return {
+    labelKey: `pricing.matrix.${OWN_RULES_ROW}`,
+    cells: cellsFor((plan) =>
+      OWN_RULES_FEATURES.every((feature) => cellAt(data, feature, plan)?.bool_value === true) ? CHECK : DASH,
+    ),
+  };
+}
+
 /** The dictionary key a staff-granted row's cell prints as: "Contact us". The page translates a `pricing.matrix.`-prefixed cell. */
 export const CONTACT_US_CELL = "pricing.matrix.contactUs";
 
@@ -397,6 +417,7 @@ function buildRow(data: MatrixData, feature: string, ctx: PricingCellContext): P
   if (feature === "streaming.credits.monthly") return streamCreditsRow(data, ctx);
   if (feature === "streaming.own_channel_free") return ownChannelRow(data, ctx);
   if (feature === "ai.credits.monthly") return aiCreditsRow(data);
+  if (feature === OWN_RULES_ROW) return ownRulesRow(data);
   const fmt = cellFormatter(feature);
   // A staff-granted row (design §5) says "Contact us" and routes with a note, through the same noteKey mechanism `orgsRow` and `feesRow`
   // already use, never a second rendering path.
@@ -422,12 +443,16 @@ function buildRow(data: MatrixData, feature: string, ctx: PricingCellContext): P
  * comparison to read. A tick here is a claim about the product, held by `screens-every-plan.test.ts`, which opens both as a Community
  * organisation; it is not a cell of the table, so an unloaded table does not change it.
  */
-const EVERY_PLAN_ROWS: Readonly<Record<string, readonly string[]>> = {
-  screens: ["pricing.matrix.screens.slideshow", "pricing.matrix.screens.court"],
+const EVERY_PLAN_ROWS: Readonly<Record<string, readonly { labelKey: string; noteKey?: string }[]>> = {
+  screens: [{ labelKey: "pricing.matrix.screens.slideshow" }, { labelKey: "pricing.matrix.screens.court" }],
+  // "League, groups, knockout and Swiss" (owner, 2026-12-14): the formats no plan gates. Which formats those are is a claim about the two
+  // format gates (`stageNeedsDoubleElimGate`, `stageNeedsAdvancedFormatsGate`), held by `pricing-matrix-format-rows.test.ts`, which derives the free
+  // templates from them and checks the note below names every one by the picker's own name and no gated one.
+  formats: [{ labelKey: "pricing.matrix.formats.core", noteKey: "pricing.matrix.formats.core.note" }],
 };
 
-function everyPlanRow(labelKey: string): PricingRow {
-  return { labelKey, cells: cellsFor(() => CHECK) };
+function everyPlanRow({ labelKey, noteKey }: { labelKey: string; noteKey?: string }): PricingRow {
+  return { labelKey, ...(noteKey ? { noteKey } : {}), cells: cellsFor(() => CHECK) };
 }
 
 /**
@@ -445,16 +470,32 @@ function rowsOf(data: MatrixData, feature: string, ctx: PricingCellContext): Pri
   return [row, ...(ALSO_SAID_BY[feature] ?? []).map((also) => ({ ...row, ...also, cells: { ...row.cells } }))];
 }
 
-/** One section per ENTITLEMENT_DOMAINS entry, in domain order. Keys not
- *  listed there (vestigial D9 keys + domains.custom) are never rendered. */
+/**
+ * A domain /admin shows as ONE section that /pricing prints as several (owner, 2026-12-14): the old Formats section held six rows nobody could
+ * tell apart, and reads better as the competition formats on one side and the standings and rules on the other. The split is done HERE, in the
+ * pricing layer, and `ENTITLEMENT_DOMAINS` is left alone: /admin groups by it and still lists all six keys under Formats, one switch each.
+ * A part names the features it prints, in order, or the merged row (`OWN_RULES_ROW`, which reads two keys); a domain not listed here is one section
+ * under its own slug. `pricing-matrix-format-rows.test.ts` holds that the parts together read every key of the domain exactly once.
+ */
+export const PRICING_SECTION_PARTS: Readonly<Record<string, readonly { slug: string; features: readonly string[] }[]>> = {
+  formats: [
+    { slug: "formats", features: ["formats.double_elim", "formats.advanced"] },
+    { slug: "standings", features: [OWN_RULES_ROW, "standings.carry_over", "discipline.enforced"] },
+  ],
+};
+
+/** The sections /pricing prints, in domain order (a split domain's parts in the order of `PRICING_SECTION_PARTS`). Keys not listed in
+ *  ENTITLEMENT_DOMAINS (vestigial D9 keys + domains.custom) are never rendered. */
 export function buildPricingSections(data: MatrixData, ctx: PricingCellContext): PricingSection[] {
-  return ENTITLEMENT_DOMAINS.map((domain) => ({
-    labelKey: `pricing.matrix.section.${domain.slug}`,
-    rows: [
-      ...(EVERY_PLAN_ROWS[domain.slug] ?? []).map(everyPlanRow),
-      ...domain.features.flatMap((feature) => rowsOf(data, feature, ctx)),
-    ],
-  }));
+  return ENTITLEMENT_DOMAINS.flatMap((domain) =>
+    (PRICING_SECTION_PARTS[domain.slug] ?? [{ slug: domain.slug, features: domain.features }]).map((part) => ({
+      labelKey: `pricing.matrix.section.${part.slug}`,
+      rows: [
+        ...(EVERY_PLAN_ROWS[part.slug] ?? []).map(everyPlanRow),
+        ...part.features.flatMap((feature) => rowsOf(data, feature, ctx)),
+      ],
+    })),
+  );
 }
 
 /**

@@ -5,6 +5,11 @@ import { newSession, check, signIn, tag, html, v1, v1data, setPlan, insertEntitl
 /** The words of the strip under the pricing table, read from the dictionary `/en/pricing` speaks, never typed beside the page. */
 const EN_MARKETING = JSON.parse(readFileSync(new URL("../../../apps/web/src/dictionaries/en/marketing.json", import.meta.url), "utf8")) as Record<string, string>;
 const ABOVE_PRO_OFFER = EN_MARKETING["pricing.contact.text"];
+/** A dictionary string as it sits in the page's markup: React escapes the characters of text. */
+const asMarkup = (text: string | undefined): string => (text ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+/** The two pieces of copy the league-ops check below reads: the Pro card's bullet and the comparison row's label, as `/en/pricing` speaks them. */
+const PRO_CARD_DISCIPLINE = asMarkup(EN_MARKETING["pricing.pro.f7"]);
+const DISCIPLINE_ROW_LABEL = asMarkup(EN_MARKETING["pricing.matrix.discipline.enforced"]);
 
 /** api.write beyond Pro (Task 11, spec §1; PR 5), walked on one org across community and Pro:
  *  community's save-point window rolls at 2 and its officials stay ungated,
@@ -203,8 +208,10 @@ export async function aboveProRungSuite(): Promise<void> {
   // news) are surfaced on the Pro card + comparison matrix, not just gated.
   check(
     "rung: /pricing surfaces the v16 league-ops entitlements",
-    pricing.body.includes("Suspensions &amp; discipline tracking") &&
-      pricing.body.includes("Automatic suspension tracking"),
+    PRO_CARD_DISCIPLINE.length > 0 &&
+      DISCIPLINE_ROW_LABEL.length > 0 &&
+      pricing.body.includes(PRO_CARD_DISCIPLINE) &&
+      pricing.body.includes(DISCIPLINE_ROW_LABEL),
   );
 
   // Restore: this org is never touched by another suite in main(), but leave

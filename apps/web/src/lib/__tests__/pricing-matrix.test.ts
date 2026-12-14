@@ -244,10 +244,15 @@ describe("buildPricingSections — the /pricing pivot", () => {
     return String(value);
   };
 
-  it("returns one section per ENTITLEMENT_DOMAINS entry, in domain order", () => {
-    expect(sections).toHaveLength(10);
+  // The formats domain is the one /pricing prints as TWO sections (owner, 2026-12-14: Competition formats, then Standings and rules); /admin still
+  // groups it as one. Every other domain is one section under its own slug, in domain order (the two sections' own rows are
+  // pricing-matrix-format-rows.test.ts's).
+  it("returns one section per ENTITLEMENT_DOMAINS entry, in domain order, the formats domain as two", () => {
+    expect(sections).toHaveLength(11);
     expect(sections.map((s) => s.labelKey)).toEqual(
-      ENTITLEMENT_DOMAINS.map((d) => `pricing.matrix.section.${d.slug}`),
+      ENTITLEMENT_DOMAINS.flatMap((d) =>
+        (d.slug === "formats" ? ["formats", "standings"] : [d.slug]).map((slug) => `pricing.matrix.section.${slug}`),
+      ),
     );
   });
 
