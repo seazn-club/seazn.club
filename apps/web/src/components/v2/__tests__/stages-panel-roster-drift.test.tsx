@@ -276,7 +276,9 @@ describe("attachmentWarning — what the rebuild clears besides fixtures", () =>
 // the organiser. Both were the same shape: the panel had one branch for
 // "everything else" and it showed `err.message` in red.
 describe("classifyActError — amber vs red, and whether the board is stale", () => {
-  it("a completion that committed but whose seeding failed is amber, carries the reason, and refreshes", () => {
+  // P1 group 3 (#2): the reason is a sentence in the reader's language (the generic one when the wrap names no cause), never
+  // the server's English.
+  it("a completion that committed but whose seeding failed is amber, says what to do, and refreshes", () => {
     const err = new ApiV1Error(
       "entrant e1 qualifies through more than one source or take rule",
       409,
@@ -287,7 +289,8 @@ describe("classifyActError — amber vs red, and whether the board is stale", ()
     expect(out.tone).toBe("warning");
     // Red would say "it failed" about an action that half-succeeded.
     expect(out.refresh).toBe(true);
-    expect(out.text).toContain("qualifies through more than one");
+    expect(out.text).toContain(msg("schedule.error.completedSeedingUnknown"));
+    expect(out.text).not.toContain("qualifies through more than one");
     expect(out.text).toContain("Stage completed");
   });
 

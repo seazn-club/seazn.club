@@ -6,8 +6,9 @@
 import { ApiV1Error } from "@/lib/client-v1";
 import type { Locale } from "@/lib/i18n-constants";
 import type { MessageKey } from "@/lib/messages";
-import { BEST_NTH_REFUSAL_CODES, CROSS_POOL_REFUSAL_CODES, seedingErrorMessage } from "@/lib/seeding-error";
+import { seedingErrorMessage } from "@/lib/seeding-error";
 import { isRoundRobinRefusalCode } from "@/lib/roundrobin-refusals";
+import { SCHEDULE_LOCKED_CODE } from "@/lib/schedule-lock";
 import { undoRefusalText } from "@/lib/undo-refusals";
 
 export const STAGE_COMPLETED_SEEDING_FAILED = "STAGE_COMPLETED_SEEDING_FAILED";
@@ -19,18 +20,17 @@ export function completedSeedingFailedText(
   locale: Locale = "en",
 ): string | null {
   if (!(err instanceof ApiV1Error) || err.code !== STAGE_COMPLETED_SEEDING_FAILED) return null;
-  // B4 fix wave (12b m1): a cut the field cannot supply rides inside the wrap by name (`cause`, completion.ts) with its numbers, so
-  // the reason is the cut's own sentence in the reader's language, never the server's English.
+  // The wrap names the refusal (`cause`, completion.ts) with its numbers. The reader gets that code's own sentence in her
+  // language, never `err.message`, which is the server's English: a round-robin refusal (W5 B4 I-1), a seeding one (errors.json),
+  // a frozen timetable, or one generic sentence for anything else.
   const cause = err.extra?.cause;
-  // W5 B4 review I-1: so does every other round-robin refusal the next stage's draw can raise (completion.ts wraps them all by name) -
-  // a field past the format's max entrants, a draw past the line budget - its numbers grouped the reader's way.
-  const reason =
-    isRoundRobinRefusalCode(cause)
-      ? undoRefusalText(cause, err.extra, msg, locale)
-      : // W5 app PR B T4 (K19): a best-Nth cut nobody supplies, in the seeding copy (errors.json), with its numbers.
-        // W5 app PR B T5 (K22): so is a cross-pool draw that cannot separate the pools.
-        typeof cause === "string" && (BEST_NTH_REFUSAL_CODES.has(cause) || CROSS_POOL_REFUSAL_CODES.has(cause))
-        ? seedingErrorMessage(locale, cause, err.message, err.extra as Record<string, string | number> | undefined)
-        : err.message;
+  const unknown = msg("schedule.error.completedSeedingUnknown");
+  const reason = isRoundRobinRefusalCode(cause)
+    ? undoRefusalText(cause, err.extra, msg, locale)
+    : cause === SCHEDULE_LOCKED_CODE
+      ? msg("stage.error.scheduleFrozen")
+      : typeof cause === "string"
+        ? seedingErrorMessage(locale, cause, unknown, err.extra as Record<string, string | number> | undefined)
+        : unknown;
   return msg("schedule.error.completedSeedingFailed", { reason });
 }

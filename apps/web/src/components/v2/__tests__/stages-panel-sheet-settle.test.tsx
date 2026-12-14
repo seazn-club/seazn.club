@@ -156,7 +156,7 @@ const CASES: Case[] = [
       throw refused("STAGE_COMPLETED_SEEDING_FAILED", "no seats", 409);
     },
     landed: false,
-    line: { testid: "schedule-warning", text: "no seats" },
+    line: { testid: "schedule-warning", text: EN["schedule.error.completedSeedingUnknown"]! },
   },
   {
     label: "refusal: Unpair failed (red line)",

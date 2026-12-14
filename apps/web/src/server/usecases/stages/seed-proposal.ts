@@ -10,10 +10,11 @@ import { resolveStoredProgression } from "../stored-progression";
 import { BYE_SLOT_LABEL } from "@/lib/bye-line";
 import type { AuthCtx } from "@/server/api-v1/auth";
 import { log } from "@/server/logger";
-import { afterScheduleWrite, validateSchedule, courtNamesById } from "../schedule";
+import { afterScheduleWrite, validateSchedule, courtNamesById, divisionLockState } from "../schedule";
+import { SCHEDULE_LOCKED_CODE, SCHEDULE_LOCKED_MESSAGE } from "@/lib/schedule-lock";
 import { departedLoseBestNth, descriptorKey, destinationSlotsBySeed, sourcesToTables, persistCrossGroupDraws, standingsHash, poolTableRowsAcrossSources, type SlotDescriptor } from "../stage-seeding";
 import { refuseCutBeyondTables } from "./cut-gate";
-import { STAGE_COLS, type StageRow, type FixtureRow, type Tx } from "./types";
+import { STAGE_COLS, type StageRow, type FixtureRow, type Tx, type GenerateWrite } from "./types";
 import { fireStageRevalidate, refoldStageTable, departedEntrantIds } from "./helpers";
 import { fillSlot, resolveBracketSeats } from "./bracket-seats";
 import { knockoutRefusal } from "../knockout-refusal";
@@ -107,22 +108,29 @@ function wireQualifier(q: ResolvedSeat, resolved: readonly { id: string }[], des
   };
 }
 
+/** The refusal for matches that no longer hold a seat for every qualifier: drawn for other rules, so only a Rebuild redraws them. */
+const slotsMismatch = (stageId: string): HttpError =>
+  new HttpError(422, "this stage's matches don't match its current seeding rules — rebuild its fixtures first", "SEEDING_SLOTS_MISMATCH", { stageId });
+
 /**
  * Compute (or recompute) a DRAFT seed proposal for a `timing: "setup"`
  * stage (design's API contract: POST /stages/{id}/seed-proposal). Never
- * fills anything — propose + confirm, owner ruling. At most one 'draft' row
+ * seats anybody — propose + confirm, owner ruling. At most one 'draft' row
  * per stage (DB partial unique index backs this too): any existing draft is
- * marked 'stale' first.
+ * marked 'stale' first. A stage with NO matches yet gets its waiting ones
+ * written here, in the same transaction, and published after it commits.
  *
- * Errors: 422 SEEDING_RULES_MISSING (no progression, or its rules can't
- * resolve against this stage's generated TBD fixtures — generate them
- * first); 409 SEEDING_SOURCE_INCOMPLETE (a source stage not complete, or has
- * no standings yet); 409 SEEDING_ALREADY_CONFIRMED (this stage's slots are
- * already filled — recompute is refused, not just a no-op, so the caller
- * doesn't mistake a stale draft for something actionable); 422
- * SEEDING_CARRY_SOURCE_INVALID (F6 — `carry` set against a source that offers
- * a downstream stage a finishing order rather than a points table, i.e. any
- * kind outside REAL_TABLE_KINDS).
+ * Errors: 422 SEEDING_RULES_MISSING (no progression); 422
+ * SEEDING_SLOTS_MISMATCH (the stage's matches hold no seat for a qualifier:
+ * drawn for other rules, never written over); 422 SCHEDULE_LOCKED (matches
+ * would have to be written on a frozen timetable); 409
+ * SEEDING_SOURCE_INCOMPLETE (a source stage not complete, or has no standings
+ * yet); 409 SEEDING_ALREADY_CONFIRMED (this stage's slots are already filled —
+ * recompute is refused, not just a no-op, so the caller doesn't mistake a
+ * stale draft for something actionable); 422 SEEDING_CARRY_SOURCE_INVALID
+ * (F6 — `carry` set against a source that offers a downstream stage a
+ * finishing order rather than a points table, i.e. any kind outside
+ * REAL_TABLE_KINDS).
  */
 export async function computeSeedProposal(
   auth: AuthCtx,
@@ -133,7 +141,9 @@ export async function computeSeedProposal(
    *  confirm's freshness check reads it current) instead of being staled for an identical new row. */
   opts: { refreshSameSlate?: boolean } = {},
 ): Promise<SeedProposalOut> {
-  return withTenant(auth.orgId, async (tx) => {
+  // The waiting matches this call wrote, if it wrote any: published once the transaction has committed, below.
+  const drawn: { write?: GenerateWrite } = {};
+  const out = await withTenant(auth.orgId, async (tx): Promise<SeedProposalOut> => {
     const [stage] = await tx<StageRow[]>`select ${tx(STAGE_COLS)} from stages where id = ${stageId}`;
     if (!stage) throw new HttpError(404, "stage not found");
     if (!stage.progression) {
@@ -203,6 +213,13 @@ export async function computeSeedProposal(
     // and a direct propose is refused by name rather than writing an empty draw.
     if (firstLossPlate && resolvedProgression.qualifiers.length < 2) throw knockoutRefusal("PLATE_FIELD_TOO_SMALL");
     if (firstLossPlate) await writeProgressionSetupFixtures(tx, stageId, { checkSeats: true });
+    // #1/#2: every other stage with NO matches gets its waiting ones here, before the draw across pools reads their lines and the
+    // seats are read off their slots. Only when there are none: a stage already drawn for other rules keeps its matches and is
+    // refused by name below, never given a second set beside them.
+    else if ((await tx`select 1 from fixtures where stage_id = ${stageId} limit 1`).length === 0) {
+      if ((await divisionLockState(tx, stage.division_id)).frozen) throw new HttpError(422, SCHEDULE_LOCKED_MESSAGE, SCHEDULE_LOCKED_CODE);
+      drawn.write = await writeProgressionSetupFixtures(tx, stageId);
+    }
     const resolvedSeats = firstLossPlate ? await reseedPlateQualifiers(tx, stage, resolvedProgression.qualifiers) : resolvedProgression.qualifiers;
     // W5 app PR B T5 (FX-G5): a knockout fed from two or more pools seats round one across the pools, its level runs drawn with the
     // stage's stored seed (`drawAcrossPools`; null - today's seats - for any other field). Over the FULL slate, before the departed
@@ -213,14 +230,7 @@ export async function computeSeedProposal(
     await persistCrossGroupDraws(tx, resolved, newLotsDraws);
 
     const slotBySeed = await destinationSlotsBySeed(tx, stageId);
-    if (slotBySeed.size === 0) {
-      throw new HttpError(
-        422,
-        "this stage has no generated TBD fixtures yet — generate its fixtures first",
-        "SEEDING_RULES_MISSING",
-        { stageId },
-      );
-    }
+    if (slotBySeed.size === 0) throw slotsMismatch(stageId);
     // P6 (F3 review item 1, RESOLVED) — was keyed by bare descriptorKey,
     // colliding across two sources that emit the same descriptor (trivially:
     // two rankRange sources, or two group_rank sources sharing a pool letter
@@ -256,14 +266,7 @@ export async function computeSeedProposal(
     // the seeding rules, and filtering first would let a departed
     // qualifier's missing slot pass unnoticed (and, if every qualifier had
     // departed, would hand `some()` an empty array to answer `false` to).
-    if (resolvedQualifiers.some((q) => q.destinationSlot === "")) {
-      throw new HttpError(
-        422,
-        "this stage's generated TBD fixtures don't match its current seeding rules — regenerate them first",
-        "SEEDING_RULES_MISSING",
-        { stageId },
-      );
-    }
+    if (resolvedQualifiers.some((q) => q.destinationSlot === "")) throw slotsMismatch(stageId);
     // A qualifier who has left the field is never OFFERED. Progression
     // resolves over the standings tables, which deliberately still carry her
     // (see departedEntrantIds) — so without this an organiser is shown, and
@@ -340,6 +343,12 @@ export async function computeSeedProposal(
 
     return { id: row!.id, stageId, status: "draft", computed };
   });
+  // The same publish and revalidate a setup Generate does (generate.ts): the new matches carry the hub's kick-offs and courts.
+  if (drawn.write !== undefined && drawn.write.outcome.created > 0) {
+    await fireStageRevalidate(auth.orgId, stageId);
+    afterScheduleWrite(drawn.write.divisionId, drawn.write.competitionId, "schedule", []);
+  }
+  return out;
 }
 
 /** B3 m-6: do two proposals offer the same slate? Everything the organiser confirms - who sits where, the ties to resolve, the
@@ -469,9 +478,7 @@ async function redrawAnsweredTies(
   const basisOf = new Map(slate.map((q) => [seedProposalKey(q.sourceIndex, q.descriptor), q.basis] as const));
   return out.qualifiers.map((q) => {
     const slot = slotsBySeed.get(q.seed)?.[0];
-    if (slot === undefined) {
-      throw new HttpError(422, "this stage's generated TBD fixtures don't match its current seeding rules — regenerate them first", "SEEDING_RULES_MISSING", { stageId: stage.id });
-    }
+    if (slot === undefined) throw slotsMismatch(stage.id);
     return wireQualifier({ ...q, basis: basisOf.get(seedProposalKey(q.sourceIndex, q.descriptor)) }, src.resolved, slot);
   });
 }

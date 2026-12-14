@@ -78,6 +78,8 @@ describe("seedingErrorMessage — mechanics", () => {
       "SEEDING_TOP_N_ACROSS_GROUPS",
       // Add stage after groups (owner Option C): a count under a knockout's minimum, refused at save.
       "SEEDING_QUALIFY_TOO_FEW",
+      // P1 group 3 (#1): a next stage whose matches were drawn for other rules - the rules it has are not missing.
+      "SEEDING_SLOTS_MISMATCH",
     ];
     expect([...SEEDING_ERROR_CODES].sort()).toEqual([...expected].sort());
   });

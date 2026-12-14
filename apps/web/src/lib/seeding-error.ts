@@ -103,7 +103,10 @@ const BY_LOCALE: Record<Locale, Dict> = { en, es, fr, nl };
  *  SEEDING_TOP_N_ACROSS_GROUPS (W5 follow-ups A2): a Top N take (`rankRange`, the Add stage form's take) saved against a source of
  *  {pools} groups - the engine reads that take from one table only, so the stage would never fill. Refused at save
  *  (`refuseTopNAcrossGroups`, server/usecases/stage-seeding.ts); SEEDING_QUALIFY_TOO_FEW: the Add stage form's count under a knockout's minimum,
- *  refused at save (`groupTakeRefusal`); the group-aware Add stage form (owner Option C, 2026-11-24) posts a per-group take instead. */
+ *  refused at save (`groupTakeRefusal`); the group-aware Add stage form (owner Option C, 2026-11-24) posts a per-group take instead.
+ *
+ *  SEEDING_SLOTS_MISMATCH (P1 group 3, walkthrough #1): the stage HAS matches, but they hold no seat for a qualifier - drawn for
+ *  other rules. Not SEEDING_RULES_MISSING's copy, which tells the organiser to add rules: the rules are there. */
 export const SEEDING_ERROR_CODES = [
   "SEEDING_MAP_SLOT_INVALID",
   "SEEDING_MAP_SOURCE_INVALID",
@@ -132,6 +135,7 @@ export const SEEDING_ERROR_CODES = [
   "SEEDING_CROSS_POOL_DRAW_TOO_LARGE",
   "SEEDING_TOP_N_ACROSS_GROUPS",
   "SEEDING_QUALIFY_TOO_FEW",
+  "SEEDING_SLOTS_MISMATCH",
 ] as const;
 export type SeedingErrorCode = (typeof SEEDING_ERROR_CODES)[number];
 

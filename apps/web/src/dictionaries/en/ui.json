@@ -2706,6 +2706,7 @@
   "schedule.error.conflict": "That time and court clash with the rest of the schedule — pick a different time or court, then save again.",
   "schedule.error.played": "This match has a result or scoring recorded, so it can't be moved or locked.",
   "schedule.error.completedSeedingFailed": "Stage completed — but the next stage's seeding couldn't be prepared: {reason}",
+  "schedule.error.completedSeedingUnknown": "reload the page and press the button again",
   "schedule.notice.nothingToSchedule": "Nothing to schedule — no free slots or nothing unscheduled.",
   "schedule.notice.placed": "Placed {n} fixture(s).",
   "schedule.notice.stageDeleted": "Stage deleted.",

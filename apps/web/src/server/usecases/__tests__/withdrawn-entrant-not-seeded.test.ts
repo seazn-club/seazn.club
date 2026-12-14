@@ -314,7 +314,7 @@ describe.skipIf(!HAS_DB)("a withdrawn entrant is not seedable (timing: 'setup')"
     expect((err as HttpError).code).toBe("SEEDING_ENTRANT_WITHDRAWN");
   });
 
-  it("still raises SEEDING_RULES_MISSING when a DEPARTED qualifier is the one whose destination slot has gone missing", async () => {
+  it("still raises SEEDING_SLOTS_MISMATCH when a DEPARTED qualifier is the one whose destination slot has gone missing", async () => {
     // The fixtures-don't-match-the-rules check runs over the FULL resolved
     // slate, before the departed filter. Run it after, and the one signal
     // that the generated TBD fixtures no longer match the seeding rules is
@@ -336,7 +336,7 @@ describe.skipIf(!HAS_DB)("a withdrawn entrant is not seedable (timing: 'setup')"
 
     const err = await computeSeedProposal(auth, koStageId).catch((e: unknown) => e);
     expect(err).toBeInstanceOf(HttpError);
-    expect((err as HttpError).code).toBe("SEEDING_RULES_MISSING");
+    expect((err as HttpError).code).toBe("SEEDING_SLOTS_MISMATCH");
   });
 });
 
@@ -390,7 +390,7 @@ describe.skipIf(!HAS_DB)("a status flip refreshes the draft proposal the organis
 
     // Break this stage's seeding resolution: with no slot labels,
     // destinationSlotsBySeed comes back empty and computeSeedProposal throws
-    // SEEDING_RULES_MISSING — before it reaches its OWN draft-staling write.
+    // SEEDING_SLOTS_MISMATCH (the matches are there, so none are written over) — before it reaches its OWN draft-staling write.
     await sql`update fixtures set home_slot_label = null, away_slot_label = null
               where stage_id = ${koStageId}`;
 

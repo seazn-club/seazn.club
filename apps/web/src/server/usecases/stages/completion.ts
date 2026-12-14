@@ -28,7 +28,6 @@ import { RANK_OVERRIDE_TABLE_KINDS, planRankOverride } from "@/lib/rank-override
 import { readStagePins, readStageSeating } from "../rank-override";
 import { inTheField } from "@/lib/entrant-field";
 import { roundRobinRefusal } from "../roundrobin-refusal";
-import { isRoundRobinRefusalCode } from "@/lib/roundrobin-refusals";
 import { BEST_NTH_REFUSAL_CODES, CROSS_POOL_REFUSAL_CODES } from "@/lib/seeding-error";
 
 /**
@@ -96,8 +95,8 @@ export interface CompleteStageResult extends CompleteResult {
  * Guarded progression (doc 08 §3): no-op unless the completion predicate
  * holds. On completion:
  *  - a `timing: "setup"` next stage (D4a/P5) gets a DRAFT seed proposal
- *    computed (never auto-filled — propose + confirm); its fixtures already
- *    exist as TBD placeholders, generated at division setup time.
+ *    computed (never auto-filled — propose + confirm); its TBD placeholder
+ *    matches are written with it when it has none yet.
  *  - a `timing: "on_complete"` next stage (the OLDER `.qualification`
  *    mechanism) keeps its existing auto-seed-then-generate behaviour,
  *    idempotent — an already-seeded stage is not re-seeded.
@@ -281,13 +280,10 @@ async function progressCompletedStage(
           { event: "seed_proposal_compute_failed", stageId, nextStageId: next!.id, err: String(err) },
           "stage completed, but computing the next stage's seed proposal failed",
         );
-        // B4 fix wave (12b m1): a round-robin refusal (RR_CUT_EXCEEDS_FIELD) rides inside the wrap by name with its own fields, so the
-        // desk says that sentence in the reader's language instead of the server's English reason.
-        // W5 app PR B T4 (K19): so does a best-Nth cut nobody can supply (SEEDING_BESTNTH_NO_SUPPLIER), said in the seeding copy.
-        const cause =
-          err instanceof HttpError && err.code !== undefined && (isRoundRobinRefusalCode(err.code) || BEST_NTH_REFUSAL_CODES.has(err.code) || CROSS_POOL_REFUSAL_CODES.has(err.code))
-            ? { ...err.extra, cause: err.code }
-            : {};
+        // Every coded refusal rides inside the wrap by name with its own fields, so the desk says it in the reader's language and
+        // never in the server's English (lib/completed-seeding-failed.ts: round-robin and seeding sentences, a frozen timetable,
+        // and one generic sentence for the rest).
+        const cause = err instanceof HttpError && err.code !== undefined ? { ...err.extra, cause: err.code } : {};
         throw new HttpError(
           409,
           err instanceof Error ? err.message : String(err),

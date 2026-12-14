@@ -6,6 +6,16 @@ export const metadata: Metadata = { title: "Changelog & versioning" };
 // and dated; this page IS the versioning promise (v3/08 §3).
 const ENTRIES: { date: string; title: string; lines: string[] }[] = [
   {
+    date: "2026-12-14",
+    title: "Working out a stage's draw writes its waiting matches",
+    lines: [
+      "Changed: POST /stages/{id}/seed-proposal, and the completion that drafts a proposal, now also write the stage's waiting matches (both seats TBD) when it has none. Calling POST /stages/{id}/generate first is no longer needed.",
+      "New: on a frozen timetable that call answers 422 SCHEDULE_LOCKED, and nothing is written.",
+      "Changed: matches that were drawn for different seeding rules answer 422 SEEDING_SLOTS_MISMATCH (it was 422 SEEDING_RULES_MISSING), on seed-proposal and on its confirm. Rebuild that stage's fixtures.",
+      "These land in v1 in place: no client outside the web app uses the API yet.",
+    ],
+  },
+  {
     date: "2026-12-12",
     title: "A side with no saved lineup can save one after the match starts",
     lines: [

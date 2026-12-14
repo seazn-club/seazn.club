@@ -19,6 +19,7 @@ import uiEn from "@/dictionaries/en/ui.json";
 import uiEs from "@/dictionaries/es/ui.json";
 import uiFr from "@/dictionaries/fr/ui.json";
 import uiNl from "@/dictionaries/nl/ui.json";
+import errorsEn from "@/dictionaries/en/errors.json";
 import type { Dict } from "@/lib/i18n-constants";
 import { OPEN_STAGE_STATES, type OpenStageRow } from "@/lib/open-stages";
 
@@ -295,11 +296,13 @@ describe("OpenStagesWarning — the list itself", () => {
     expect(checked).toBe(2);
   });
 
-  it("n1: a wrap with any other cause still says 'completed, but' and refreshes (the rail's reason: the server's own sentence)", async () => {
+  // P1 group 3 (#2): a named cause is said in its own sentence, never in the server's English.
+  it("n1: a wrap with a seeding cause still says 'completed, but' and refreshes (the reason: the cause's own sentence)", async () => {
     api.mockRejectedValueOnce(new ApiV1Error("seed map ambiguous", 409, "STAGE_COMPLETED_SEEDING_FAILED", { cause: "SEEDING_MAP_SOURCE_AMBIGUOUS" }));
     const island = warn();
     await click(completeButtons(island.tree())[0]!);
-    expect(island.text()).toContain(say("schedule.error.completedSeedingFailed", { reason: "seed map ambiguous" }));
+    expect(island.text()).toContain(say("schedule.error.completedSeedingFailed", { reason: errorsEn["seeding.SEEDING_MAP_SOURCE_AMBIGUOUS"] }));
+    expect(island.text()).not.toContain("seed map ambiguous");
     expect(refresh).toHaveBeenCalledTimes(1);
   });
 });

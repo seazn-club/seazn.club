@@ -9,6 +9,7 @@ import { describe, expect, it, vi, beforeEach } from "vitest";
 import { propsOf, renderIsland, walk } from "@/components/__tests__/_hook-harness";
 import type { ReactElement } from "react";
 import enErrorsJson from "@/dictionaries/en/errors.json";
+import enUi from "@/dictionaries/en/ui.json";
 
 const net = vi.hoisted(() => ({
   calls: [] as { url: string; method?: string; json?: unknown }[],
@@ -324,6 +325,22 @@ describe("ProgressionPanel — compute/recompute wiring", () => {
     expect(net.calls).toHaveLength(1);
     expect(net.calls[0]!.url).toBe("/api/v1/stages/ko1/seed-proposal");
     expect(net.calls.some((c) => c.url.includes("confirm"))).toBe(false);
+  });
+
+  // P1 group 3 (#1): Compute now writes the stage's waiting matches when it has none, so a frozen timetable refuses it. The
+  // refusal is said in the reader's language off its code, never the server's English sentence.
+  it("a frozen timetable says so in the reader's own sentence, not the server's", async () => {
+    const { ApiV1Error } = await import("@/lib/client-v1");
+    net.handler = async () => {
+      throw new ApiV1Error("raw server english about a frozen timetable", 422, "SCHEDULE_LOCKED");
+    };
+    const island = renderIsland(ProgressionPanel, baseProps({ proposal: null }));
+    await (propsOf(findButtonByText(island.tree(), "Compute proposal")!).onClick as () => Promise<void> | void)();
+    await new Promise((r) => setTimeout(r, 0));
+
+    const text = island.text();
+    expect(text).toContain((enUi as Record<string, string>)["stage.error.scheduleFrozen"]!);
+    expect(text).not.toContain("raw server english");
   });
 });
 

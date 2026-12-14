@@ -33,6 +33,7 @@ import type { MessageKey } from "@/lib/messages";
 import { apiV1, ApiV1Error } from "@/lib/client-v1";
 import { resolveSlotLabel, type SlotLabelLookup } from "@/lib/slot-label";
 import { seedingErrorMessage } from "@/lib/seeding-error";
+import { SCHEDULE_LOCKED_CODE } from "@/lib/schedule-lock";
 import { plural } from "@/lib/i18n-runtime";
 import type { Locale } from "@/lib/i18n-constants";
 import type { SlotLabel } from "@/server/usecases/stage-seeding";
@@ -250,6 +251,11 @@ export function ProgressionPanel({
   const tiedSlots = useMemo(() => new Set(proposal?.computed.ties.flatMap((t) => t.slots) ?? []), [proposal]);
 
   function reportError(err: unknown) {
+    // P1 group 3 (#1): Compute writes a stage's waiting matches when it has none, so a frozen timetable refuses it.
+    if (err instanceof ApiV1Error && err.code === SCHEDULE_LOCKED_CODE) {
+      setError(msg("stage.error.scheduleFrozen"));
+      return;
+    }
     setError(
       // W5 app PR B T5 (K22): a cross-pool refusal names its numbers ({pool}, {count}, {entrants}); `extra` carries them.
       err instanceof ApiV1Error ? seedingErrorMessage(locale, err.code, err.message, err.extra as Record<string, string | number> | undefined) : msg("progression.genericError"),
