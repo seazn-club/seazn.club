@@ -9311,6 +9311,8 @@
   "divBuilder.card.rounds.one": "{count} ronda",
   "divBuilder.card.rounds.other": "{count} rondas",
   "divBuilder.card.about": "unas {time}",
+  "divBuilder.card.overHours.one": "supera tu {count} hora",
+  "divBuilder.card.overHours.other": "supera tus {count} horas",
   "divBuilder.card.noDraw": "Sin cuadro fijo",
   "divBuilder.card.needsEntrants": "Necesita al menos {min} participantes. Tienes {count}.",
   "divBuilder.card.maxEntrants": "Hasta {max} participantes",

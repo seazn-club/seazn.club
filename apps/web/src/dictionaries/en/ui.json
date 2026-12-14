@@ -9311,6 +9311,8 @@
   "divBuilder.card.rounds.one": "{count} round",
   "divBuilder.card.rounds.other": "{count} rounds",
   "divBuilder.card.about": "about {time}",
+  "divBuilder.card.overHours.one": "over your {count} hour",
+  "divBuilder.card.overHours.other": "over your {count} hours",
   "divBuilder.card.noDraw": "No fixed draw",
   "divBuilder.card.needsEntrants": "Needs at least {min} entrants. You have {count}.",
   "divBuilder.card.maxEntrants": "Up to {max} entrants",

@@ -1,5 +1,5 @@
 // Shared state and helpers (pass/fail counters, check, sessions, the HTTP/DB helpers, tag): see the header of that file.
-import { type Session, raw, call, check, html, tag, v1, v1data } from "../harness.ts";
+import { type Session, newSession, signIn, raw, call, check, html, tag, v1, v1data } from "../harness.ts";
 
 /**
  * Growth-wave coverage the earlier suites miss (kept per feedback: every
@@ -207,4 +207,18 @@ export async function divisionLifecycleSuite(admin: Session, proOrgId: string): 
   check("names: an archived division does not hold its name", again.status === 201);
   const back = await v1(admin, `/api/v1/divisions/${wholeId}/archive`, "DELETE");
   check("names: restore adds (2) to a taken name", v1data<{ name: string }>(back).name === "With format (2)");
+
+  // --- The new-division builder's Format step is server-rendered (#46, #48). A fresh owner has run no division, so the
+  // builder opens on football: its planner carries the Match length box, and a knockout at football's own length is over
+  // the planner's four hours.
+  const planner = newSession();
+  await signIn(planner, `delivered+smoke-planner-${tag}@resend.dev`);
+  const plannerComp = v1data<{ id: string; slug: string }>(
+    await v1(planner, "/api/v1/competitions", "POST", { ends_on: "2030-12-31", name: `Planner ${tag}` }),
+  );
+  const plannerOrg = ((await call(planner, "/api/orgs")) as { slug: string }[])[0];
+  const builder = await html(planner, `/o/${plannerOrg.slug}/c/${plannerComp.slug}/d/new`);
+  check("planner: the new-division page renders", builder.status === 200);
+  check("planner: the Format step has the Match length box", builder.body.includes('data-testid="division-builder-plan-minutes"'));
+  check("planner: football's knockout says it is over the planner's hours", builder.body.includes('data-testid="division-builder-over-hours-knockout"'));
 }

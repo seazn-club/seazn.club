@@ -22,6 +22,7 @@ import {
   isPairRotationTemplate,
   openingKnobs,
   openingTemplate,
+  overPlanHours,
   pairRotationGate,
   pickAfterChange,
   rankTemplates,
@@ -567,5 +568,13 @@ describe("pick 5 A: the cards stay, each with its reason (divisionFormatOffer wi
       expect(pairRotationGate(opened, ["individual"], refusal), `needsScore ${String(refusal.needsScore)}`).toBeNull();
     }
     expect(openingTemplate(["americano", "mexicano"], 30, ["individual"], [], { needsScore: true })).toBe("league");
+  });
+});
+
+describe("over your N hours (P1 g2 #48)", () => {
+  it("exactly the hours is not over, one minute more is; a format with no clock is never over", () => {
+    expect(overPlanHours(240, 4)).toBe(false);
+    expect(overPlanHours(241, 4)).toBe(true);
+    expect(overPlanHours(null, 4)).toBe(false);
   });
 });

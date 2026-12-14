@@ -83,6 +83,7 @@ import {
   divisionPlaysTemplate,
   OPENING_PLAN,
   openingTemplate,
+  overPlanHours,
   pickAfterChange,
   firstBlockedStep,
   sportPickerOrder,
@@ -156,6 +157,8 @@ const PLAN_ENTRANTS_MIN = 2;
 const PLAN_BOUNDS = {
   venues: { min: 1, max: 64, whole: true },
   hours: { min: 1, max: 240, whole: false },
+  // The schedule settings' own bounds (`ScheduleSettings.matchMinutes`): the planner's box writes the value they save.
+  matchMinutes: { min: 1, max: 1440, whole: true },
 } as const;
 
 /** A plan box's typed text as the number the estimates read: within its bounds (entrants and venues whole numbers, hours
@@ -426,6 +429,9 @@ export function DivisionBuilder({
   const [planEntrants, setPlanEntrants] = useState(String(OPENING_PLAN.entrants));
   const [planVenues, setPlanVenues] = useState(String(OPENING_PLAN.venues));
   const [planHours, setPlanHours] = useState(String(OPENING_PLAN.hours));
+  // #46: the Format step's Match length box edits the Division rules box's own value (`matchMinutes`). It keeps what is typed until
+  // blur, so emptying it to retype never jumps to the rules box's fallback under the cursor. Null: it shows the value.
+  const [planMinutesText, setPlanMinutesText] = useState<string | null>(null);
   // D8b (#290): the number the organiser typed when the planner cut it to its bound, so the line that says why outlives the blur that
   // rewrites the box. Cleared by the next keystroke. The count itself is read below, once the picked format is known.
   const [planCutFrom, setPlanCutFrom] = useState<number | null>(null);
@@ -1279,7 +1285,8 @@ export function DivisionBuilder({
             <p className="text-xs text-slate-500" data-testid="division-builder-plan-note">
               {msg("divBuilder.plan.note", { minutes: plan.matchMinutes })}
             </p>
-            <div className="mt-2 grid grid-cols-3 gap-2 md:max-w-md">
+            {/* Bottom-aligned: a label that wraps (the match length's, at 320) leaves every box on one line. */}
+            <div className="mt-2 grid grid-cols-2 items-end gap-2 md:max-w-2xl md:grid-cols-4">
               <label className="block min-w-0">
                 <span className="label">{msg("recommend.entrants")}</span>
                 <input
@@ -1310,6 +1317,26 @@ export function DivisionBuilder({
                   onChange={(e) => setPlanVenues(e.target.value)}
                   onBlur={() => setPlanVenues(String(planNumber(planVenues, PLAN_BOUNDS.venues)))}
                   data-testid="division-builder-plan-venues"
+                  className="input min-h-11 w-full"
+                />
+              </label>
+              <label className="block min-w-0">
+                <span className="label">{msg("boardset.matchLength")}</span>
+                <input
+                  type="number"
+                  min={PLAN_BOUNDS.matchMinutes.min}
+                  max={PLAN_BOUNDS.matchMinutes.max}
+                  value={planMinutesText ?? String(matchMinutes)}
+                  onChange={(e) => {
+                    const raw = e.target.value;
+                    setPlanMinutesText(raw);
+                    // Nothing usable typed yet (empty, 0): the value stands until there is.
+                    if (raw.trim() === "" || !(Number(raw) >= PLAN_BOUNDS.matchMinutes.min)) return;
+                    setMatchMinutesTouched(true);
+                    setMatchMinutes(planNumber(raw, PLAN_BOUNDS.matchMinutes));
+                  }}
+                  onBlur={() => setPlanMinutesText(null)}
+                  data-testid="division-builder-plan-minutes"
                   className="input min-h-11 w-full"
                 />
               </label>
@@ -1349,6 +1376,7 @@ export function DivisionBuilder({
             viewerPlan,
             onlineChess: lichess,
             pairGate: pairGateOf,
+            hoursLimit: plan.hours,
           })}
 
           <div className="flex flex-wrap items-center gap-3">
@@ -1605,6 +1633,12 @@ export function DivisionBuilder({
               </div>
             ))}
           </dl>
+          {/* #48: the same words the picked card says, on the screen where Create is. */}
+          {overPlanHours(estimateMins, plan.hours) && (
+            <p role="status" data-testid="division-builder-review-over-hours" className="rounded-md bg-amber-50 px-3 py-2 text-center text-sm text-amber-800 first-letter:uppercase">
+              {msgPlural("divBuilder.card.overHours", plan.hours, { count: numberText(plan.hours) })}
+            </p>
+          )}
           <ol className="space-y-1" data-testid="division-builder-stages">
             {estimate.stages.map((s, i) => (
               <li key={i} className="flex min-w-0 flex-wrap items-baseline gap-x-2 text-sm text-slate-700" data-stage-kind={s.kind}>

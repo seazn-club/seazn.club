@@ -9311,6 +9311,8 @@
   "divBuilder.card.rounds.one": "{count} ronde",
   "divBuilder.card.rounds.other": "{count} rondes",
   "divBuilder.card.about": "ongeveer {time}",
+  "divBuilder.card.overHours.one": "meer dan je {count} uur",
+  "divBuilder.card.overHours.other": "meer dan je {count} uur",
   "divBuilder.card.noDraw": "Geen vast schema",
   "divBuilder.card.needsEntrants": "Minstens {min} deelnemers nodig. Je hebt er {count}.",
   "divBuilder.card.maxEntrants": "Tot {max} deelnemers",

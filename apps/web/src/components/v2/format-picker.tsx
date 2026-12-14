@@ -22,7 +22,7 @@ import { doubleElimFormatReason } from "@/lib/feature-copy";
 import { FORMAT_BOUNDS } from "@/lib/format-bounds";
 import { STAGE_TEMPLATES, type StageDraft, type StandingsCarry } from "@/lib/format-templates";
 import { pairFormatRefusalKey } from "@/lib/pair-format-rule";
-import type { PairRotationGate } from "@/lib/division-builder/model";
+import { overPlanHours, type PairRotationGate } from "@/lib/division-builder/model";
 import { capLineText, formatMaxGateText, poolsBox, thirdPlaceOffer, type FormatKnobsShown, type FormatPickerView } from "@/lib/division-builder/format-choice";
 import { crossPoolDrawCanRefuse } from "@/lib/cross-pool-draw-risk";
 import { templateRefusedOnline } from "@/lib/online-format-refusal";
@@ -149,6 +149,7 @@ export function formatPickerFields({
   viewerPlan,
   onlineChess = false,
   pairGate,
+  hoursLimit,
 }: {
   msg: ReturnType<typeof useMsg>;
   msgPlural: ReturnType<typeof useMsgPlural>;
@@ -178,6 +179,9 @@ export function formatPickerFields({
    *  Mexicano) - it takes no individual players, or records only a winner (`pairRotationGate`, lib/division-builder/model.ts). Such a
    *  card stays on show, greyed and unpickable, saying why and linking the guide; null or absent: no card is held back. */
   pairGate?: (key: string) => PairRotationGate | null;
+  /** P1 g2 #48: the planner's hours. A card whose estimate takes longer says "over your N hours". Absent (the Format dialog, which
+   *  has no hours box): no card says it. */
+  hoursLimit?: number;
 }): ReactNode {
   const hoursText = (minutes: number) =>
     new Intl.NumberFormat(locale, { style: "unit", unit: "hour", unitDisplay: "short", maximumFractionDigits: 1 }).format(Math.round((minutes / 60) * 10) / 10);
@@ -275,6 +279,12 @@ export function formatPickerFields({
                         : [msgPlural("divBuilder.card.matches", est.matches, { count: est.matches }), mins === null ? null : msg("divBuilder.card.about", { time: hoursText(mins) })]
                             .filter((x) => x !== null)
                             .join(" · ")}
+                    </span>
+                  )}
+                  {/* P1 g2 #48: advice, not a refusal - the card stays pickable. Its own element, so the estimate line reads as before. */}
+                  {!gated && hoursLimit !== undefined && overPlanHours(mins, hoursLimit) && (
+                    <span className="mt-0.5 block text-xs font-medium text-amber-800" data-testid={`division-builder-over-hours-${t.key}`}>
+                      {msgPlural("divBuilder.card.overHours", hoursLimit, { count: new Intl.NumberFormat(locale).format(hoursLimit) })}
                     </span>
                   )}
                   {/* W5 B4 (F8) and plan limits PR 2 (B3): how many entrants the division can hold, stated before the wall - the plan's

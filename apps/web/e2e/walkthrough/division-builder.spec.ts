@@ -718,6 +718,43 @@ test("a create whose answer is lost is refused on the name the second time, with
   expect(stages.map((s) => s.seq), "and written once").toEqual(stages.map((_, i) => i + 1));
 });
 
+test("football: a knockout over the plan's four hours says so on its card and on Review, until the match is shortened", async ({ page, request }) => {
+  test.setTimeout(budget(3, 30, 0));
+  await openBuilderFromCompetition(page, request, "Builder over hours");
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await pickBuilderSport(page, "football");
+  await page.getByTestId("division-builder-name").fill(`Over hours ${TAG}`);
+  await next(page);
+  await onStep(page, "format");
+  // #46: the planner's box opens at the sport's own length, the value the Division rules box holds.
+  const length = page.getByTestId("division-builder-plan-minutes");
+  await expect(length).toHaveValue(await page.getByTestId("division-builder-match-minutes").inputValue());
+
+  // #48: 16 entrants on 2 pitches is more than 4 hours of knockout. Advice only: the card is picked all the same.
+  await showAllFormats(page);
+  const knockout = await card(page, "knockout");
+  const warning = page.getByTestId("division-builder-over-hours-knockout");
+  await expect(warning).toHaveText(plural("divBuilder.card.overHours", 4));
+  await knockout.click();
+  await expect(knockout.locator("input")).toBeChecked();
+  for (const step of ["rules", "review"] as const) {
+    await next(page);
+    await onStep(page, step);
+  }
+  const reviewWarning = page.getByTestId("division-builder-review-over-hours");
+  await expect(reviewWarning).toHaveText(plural("divBuilder.card.overHours", 4));
+
+  // Ten-minute matches fit: the card and Review both go quiet.
+  await stepButton(page, "format").click();
+  await onStep(page, "format");
+  await length.fill("10");
+  await expect(page.getByTestId("division-builder-match-minutes")).toHaveValue("10");
+  await expect(warning).toHaveCount(0);
+  await stepButton(page, "review").click();
+  await onStep(page, "review");
+  await expect(reviewWarning).toHaveCount(0);
+});
+
 /** The eight controls Lichess plays, read from the catalogue's source (server-only, so not importable here). */
 function lichessCatalogue(): { key: string; limitSeconds: number; incrementSeconds: number }[] {
   const src = readFileSync(fileURLToPath(new URL("../../src/server/external-play/time-controls.ts", import.meta.url)), "utf8");

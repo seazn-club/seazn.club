@@ -62,15 +62,21 @@ export interface RankedTemplate {
  *  format and then 6th one as a show more", and the Sport picker "similar"). Both the Format and the Sport pickers. */
 export const SUGGESTED_COUNT = 5;
 
+/** More than the plan's hours (#48): the estimate takes longer than the day the planner box holds. Exactly the hours still
+ *  fits; a format with no fixed draw (null) has no clock to overrun. The one reading of "over", the ranking's `fits` and the
+ *  "over your N hours" line both. */
+export function overPlanHours(minutes: number | null, hours: number): boolean {
+  return minutes !== null && minutes > hours * 60;
+}
+
 /** Every offered template, best first for the plan: formats with a fixed draw before those without (a ladder has no
  *  clock to budget); among them those that fit the time first; of those, the one that guarantees everyone the most
  *  matches, then the fewest matches; of those that do not fit, the least overrun. Ties keep the offer's order. */
 export function rankTemplates(offered: readonly string[], plan: PlanInput, knobs: TemplateKnobs): RankedTemplate[] {
-  const budget = plan.hours * 60;
   const rows = offered.map((key, i) => {
     const estimate = estimateTemplate(key, plan.entrants, knobs);
     const minutes = estimateMinutes(estimate, plan.venues, plan.matchMinutes);
-    return { key, estimate, minutes, fits: minutes !== null && minutes <= budget, i };
+    return { key, estimate, minutes, fits: minutes !== null && !overPlanHours(minutes, plan.hours), i };
   });
   rows.sort((a, b) => {
     const drawA = a.minutes !== null;

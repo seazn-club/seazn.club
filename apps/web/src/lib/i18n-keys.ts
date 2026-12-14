@@ -2642,6 +2642,8 @@ export type DictionaryKey =
   | "divBuilder.card.maxEntrants"
   | "divBuilder.card.needsEntrants"
   | "divBuilder.card.noDraw"
+  | "divBuilder.card.overHours.one"
+  | "divBuilder.card.overHours.other"
   | "divBuilder.card.pairHelp"
   | "divBuilder.card.pro"
   | "divBuilder.card.rounds.one"
