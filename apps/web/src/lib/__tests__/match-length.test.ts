@@ -5,6 +5,7 @@
 // widen or narrow the lookup without a test noticing.
 import { describe, expect, it } from "vitest";
 import { defaultMatchMinutes, timeControlMatchMinutes } from "@/lib/match-length";
+import { builtinModules } from "@seazn/engine/sports";
 import { SHIP1_TIME_CONTROLS } from "@/server/external-play/time-controls";
 
 describe("defaultMatchMinutes", () => {
@@ -51,6 +52,19 @@ describe("defaultMatchMinutes", () => {
     const tour = defaultMatchMinutes("tennis", "tour");
     expect(fast4).toBeLessThan(shortSets);
     expect(shortSets).toBeLessThan(tour);
+  });
+
+  // The slot is the preset's own playing time (engine 12.1.0 declares both formats), so a retuned preset moves this test.
+  it("the football small formats open at 2×20 minutes", () => {
+    const football = builtinModules.find((m) => m.key === "football")!;
+    let checked = 0;
+    for (const variant of ["5-a-side", "6-a-side"]) {
+      const preset = football.variants[variant] as { halves: number; halfMinutes: number };
+      expect(preset.halves * preset.halfMinutes, variant).toBe(40);
+      expect(defaultMatchMinutes("football", variant), variant).toBe(preset.halves * preset.halfMinutes);
+      checked++;
+    }
+    expect(checked).toBe(2);
   });
 
   it("is case-insensitive on both sport and variant", () => {

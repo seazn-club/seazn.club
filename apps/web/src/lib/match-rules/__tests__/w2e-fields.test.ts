@@ -216,25 +216,24 @@ describe("R157 labels and help come through the dictionary, in all four locales"
     expect(field.help, "the English fallback is the same copy").toBe(LOCALES.en![field.helpKey!]);
   });
 
-  // M2 (review): the rolling-subs help names the variants that set it. The set is the ENGINE's (the football presets that carry
-  // `rollingSubs: true`), so a variant added to the list owes the copy; every locale names mini-soccer (its word for it).
-  it("R157 the rolling-subs help names every football variant that sets it (youth, small-sided, mini-soccer), in every locale", () => {
+  // M2 (review), restated with engine 12.1.0: six football variants now, so the help names the ONE that does not set it
+  // rather than listing the five that do. The exception is the ENGINE's (the presets without `rollingSubs: true`), so a
+  // second variant without it owes the copy; every locale names that variant with its own label for it.
+  it("R157 the rolling-subs help names the only football variant that does not set it, in every locale", () => {
     const football = moduleOf("football");
-    const setting = Object.entries(football.variants as Record<string, Record<string, unknown>>)
-      .filter(([, v]) => v.rollingSubs === true)
-      .map(([name]) => name);
-    expect(setting, "premise: the engine's variants that set it").toEqual(expect.arrayContaining(["youth", "small-sided", "mini-soccer"]));
+    const variants = Object.entries(football.variants as Record<string, Record<string, unknown>>);
+    const without = variants.filter(([, v]) => v.rollingSubs !== true).map(([name]) => name);
+    expect(without, "premise: the engine's variants that do not set it").toEqual(["11-a-side"]);
+    expect(variants.length - without.length, "anti-vacuity: variants that set it").toBeGreaterThan(0);
     const field = fieldOf("football", "rollingSubs")!;
-    for (const name of setting) expect(field.help, `en help names ${name}`).toContain(name);
     let judged = 0;
     for (const locale of ["en", "es", "fr", "nl"]) {
-      expect(LOCALES[locale]![field.helpKey!], `${locale} names mini-soccer`).toMatch(/mini/i);
+      const label = LOCALES[locale]!["variant.football.elevenASide"]!;
+      expect(LOCALES[locale]![field.helpKey!]!.toLowerCase(), `${locale} names ${label}`).toContain(label.toLowerCase());
       judged++;
     }
     expect(judged).toBe(4);
-    // 11-a-side does not set it, and the help still says so (the negative pair).
-    expect(football.variants["11-a-side"]).not.toHaveProperty("rollingSubs");
-    expect(field.help).toContain("11-a-side");
+    expect(field.help, "the English fallback is the same copy").toBe(LOCALES.en![field.helpKey!]);
   });
 });
 

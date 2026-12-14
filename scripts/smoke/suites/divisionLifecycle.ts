@@ -208,6 +208,14 @@ export async function divisionLifecycleSuite(admin: Session, proOrgId: string): 
   const back = await v1(admin, `/api/v1/divisions/${wholeId}/archive`, "DELETE");
   check("names: restore adds (2) to a taken name", v1data<{ name: string }>(back).name === "With format (2)");
 
+  // Engine 12.1.0: football's 5-a-side preset reaches the product through `sync:sports`, so a division can take it.
+  const fives = await v1(admin, `/api/v1/competitions/${proCompId}/divisions`, "POST", {
+    name: "Fives",
+    sport_key: "football",
+    variant_key: "5-a-side",
+  });
+  check("presets: a football 5-a-side division is created (201)", fives.status === 201);
+
   // --- The new-division builder's Format step is server-rendered (#46, #48, #172). A fresh owner has run no division, so the
   // builder opens on football: its planner carries the Match length box, a knockout at football's own length is over the
   // planner's four hours, and League, a team sport's, is among the cards shown.

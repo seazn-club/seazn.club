@@ -94,14 +94,15 @@ export const FOOTBALL_RULES: RuleField[] = [
     read: readNumber("maxSubs"),
   },
   // W2e Task 28 (owner D5, ruling 157) - the two substitution knobs the editor never offered. Rolling subs let a substituted
-  // player return and lift the cap (the engine never applies `maxSubs` under it); the youth, small-sided, mini-soccer, 6-a-side and
-  // 5-a-side variants set it, 11-a-side does not. Optional with no engine default, so a blank control stores nothing.
+  // player return and lift the cap (the engine never applies `maxSubs` under it); every variant but 11-a-side sets it, so
+  // the help names that exception rather than a list the next preset would outgrow. Optional with no engine default, so a
+  // blank control stores nothing.
   {
     key: "rollingSubs",
     edits: ["rollingSubs"],
     label: "Rolling substitutions",
     labelKey: "rules.field.rollingSubs.label",
-    help: "Substituted players may come back on and there is no cap on substitutions. On in the youth, small-sided, mini-soccer, 6-a-side and 5-a-side variants; off in 11-a-side.",
+    help: "Substituted players may come back on and there is no cap on substitutions. On in every variant except 11-a-side.",
     helpKey: "rules.field.rollingSubs.help",
     kind: "bool",
     build: (v) => ({ rollingSubs: v === "on" }),

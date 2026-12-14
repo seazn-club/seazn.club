@@ -759,6 +759,40 @@ test("football: a knockout over the plan's four hours says so on its card and on
   await expect(reviewWarning).toHaveCount(0);
 });
 
+test("football: a 5-a-side division is named 5-a-side and starts on a 40-minute match", async ({ page, request }) => {
+  test.setTimeout(budget(3, 30, 0));
+  const compId = await openBuilderFromCompetition(page, request, "Builder five a side");
+  await page.setViewportSize({ width: 1280, height: 900 });
+  const preset = (mod("football").variants as Record<string, { halves: number; halfMinutes: number }>)["5-a-side"]!;
+  await pickBuilderSport(page, "football");
+  await page.getByTestId("division-builder-name").fill(`Five a side ${TAG}`);
+  for (const step of ["format", "rules"] as const) {
+    await next(page);
+    await onStep(page, step);
+  }
+  const variant = page.getByTestId("division-builder-rules").getByTestId("division-rules-strip").getByTestId("division-settings-variant");
+  await variant.selectOption("5-a-side");
+  await expect(variant.locator("option:checked")).toHaveText(L["variant.football.fiveASide"]!);
+  // The slot follows the picked format: the preset's own two halves.
+  await page.getByTestId("division-builder-schedule-toggle").click();
+  await expect(page.getByTestId("division-builder-match-minutes")).toHaveValue(String(preset.halves * preset.halfMinutes));
+  await next(page);
+  await onStep(page, "review");
+  await page.getByTestId("division-builder-create").click();
+  const slug = await landed(page);
+
+  // The division's settings read the format back by name, and the record holds the 40-minute slot.
+  const settings = page.getByTestId("division-rules-strip");
+  await expect(settings).toBeVisible({ timeout: NAV_MS });
+  await settings.getByTestId("division-rules-toggle-format").click();
+  const stored = settings.getByTestId("division-settings-variant");
+  await expect(stored).toHaveValue("5-a-side");
+  await expect(stored.locator("option:checked")).toHaveText(L["variant.football.fiveASide"]!);
+  const { division, schedule } = await readBack(slug, compId);
+  expect(division.variant_key).toBe("5-a-side");
+  expect(schedule?.matchMinutes).toBe(preset.halves * preset.halfMinutes);
+});
+
 /** The eight controls Lichess plays, read from the catalogue's source (server-only, so not importable here). */
 function lichessCatalogue(): { key: string; limitSeconds: number; incrementSeconds: number }[] {
   const src = readFileSync(fileURLToPath(new URL("../../src/server/external-play/time-controls.ts", import.meta.url)), "utf8");
