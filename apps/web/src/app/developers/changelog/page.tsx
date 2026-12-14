@@ -7,6 +7,18 @@ export const metadata: Metadata = { title: "Changelog & versioning" };
 const ENTRIES: { date: string; title: string; lines: string[] }[] = [
   {
     date: "2026-12-14",
+    title: "Four templates move to version 2; a Swiss can size its rounds and pair round 1 in one call",
+    lines: [
+      "Changed: the competition templates super-groups, t20-super8, wc32 and swiss11 are now version 2. POST /competitions/from-template with template_version 1 for one of them answers 409 TEMPLATE_VERSION_RETIRED { live_version }. Send 2, or leave template_version out.",
+      "Changed: super-groups and t20-super8 now draw the two qualifiers of one first group into different super groups. wc32 now seeds its knockout from the top 2 of each group, in the World Cup's round-of-16 order. swiss11's round count now follows the number of players, in place of 11 fixed rounds.",
+      "New: a Swiss stage takes config.roundsAuto. While it has no matches, rounds is a placeholder, and the first draw stores the default for the field. Naming a count with PATCH /stages/{id} stores false.",
+      "New: POST /stages/{id}/generate takes an optional pairRoundOne. On a Swiss stage with no matches, true creates its matches and pairs round 1 in the same call. Any other stage is generated as before.",
+      "Changed, once, for stored stages: a knockout, stepladder, double elimination or page playoff with progression.timing \"on_complete\", not yet seeded and with no matches, whose one source is \"previous\" and whose previous stage is an unfinished group, league or Swiss, is now \"setup\". That stage's completion drafts a seed proposal to confirm instead of drawing. A division with auto_progress on is left as it was.",
+      "These land in v1 in place: no client outside the web app uses the API yet.",
+    ],
+  },
+  {
+    date: "2026-12-14",
     title: "A competition date is at most five years ahead",
     lines: [
       "Changed: POST /competitions, PATCH /competitions/{id} and POST /competitions/from-template answer 422 DATE_TOO_FAR { field, max } for a `starts_on` or `ends_on` later than five years from today (UTC). `max` is the last day accepted.",
