@@ -1,5 +1,7 @@
 import { expect, test, type Locator, type Page } from "@playwright/test";
 import AxeBuilder from "@axe-core/playwright";
+import { readFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
 import { expectNoHorizontalScroll } from "./helpers";
 // Prices from the seed, never a literal — see price-kit.ts's own header for
 // why a VALUE import of src/lib/currency here would collect ZERO TESTS
@@ -476,14 +478,19 @@ test.describe("pricing v18 — the box office redesign (R14)", () => {
 
     const own = await cells("Streaming to your own channel");
     expect(own, "one cell per plan column").toHaveLength(columns.length);
-    const unlimited = own.filter((c) => c.startsWith("Unlimited streams to your own channel (YouTube, Facebook, Twitch)"));
+    // The owner's sentence, read from the dictionary the page renders it from (never retyped: the platforms it names have changed once already).
+    const UNLIMITED = (JSON.parse(readFileSync(fileURLToPath(new URL("../src/dictionaries/en/marketing.json", import.meta.url)), "utf8")) as Record<string, string>)[
+      "pricing.matrix.streaming.own_channel_free.unlimited"
+    ]!;
+    expect(UNLIMITED, "premise: the dictionary has the sentence").toContain("Unlimited");
+    const unlimited = own.filter((c) => c.startsWith(UNLIMITED));
     if (passAt === -1) {
       // Off sale: the column is gone, and so is the promise; what is left is the cost of a match on Community and Pro.
       expect(unlimited, "the pass is off sale: nobody says 'Unlimited'").toEqual([]);
       for (const c of own) expect(c).toMatch(PER_MATCH_CELL);
     } else {
       expect(unlimited, "one column says it").toHaveLength(1);
-      expect(own[passAt], "the pass is that column").toContain("Unlimited streams to your own channel");
+      expect(own[passAt], "the pass is that column").toContain(UNLIMITED);
       expect(own[passAt], "with its courts under it").toMatch(/up to \d+ courts at once/);
       for (const [i, c] of own.entries()) if (i !== passAt) expect(c, `${columns[i]}: a match costs a credit`).toMatch(PER_MATCH_CELL);
     }

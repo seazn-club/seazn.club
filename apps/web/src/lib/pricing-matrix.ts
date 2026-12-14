@@ -309,8 +309,8 @@ function streamCreditsRow(data: MatrixData, ctx: PricingCellContext): PricingRow
  * Streaming to your own channel (plan limits D7, reworded by Task 7b at the owner's word, 2026-12-14). It used to be a tick under the
  * Event Pass ("Free on an Event Pass") whose label said nothing about WHAT was free until a reader opened the bubble. Now each plan's
  * column says what a stream to the organiser's own channel costs there:
- *   - a plan that holds `streaming.own_channel_free` (the Event Pass): "Unlimited streams to your own channel (YouTube, Facebook,
- *     Twitch)", with "up to {n} courts at once" under it, `n` read from that plan's `streaming.courts_at_once.max`;
+ *   - a plan that holds `streaming.own_channel_free` (the Event Pass): "Unlimited streams to your own channel (YouTube)",
+ *     with "up to {n} courts at once" under it, `n` read from that plan's `streaming.courts_at_once.max`;
  *   - every other plan: "{n} Seazn credit per match".
  * The branch and the `n` are the ENGINE's: `streamCost` (relay/domain/stream-cost.ts) is the one place the cost of a stream is decided and
  * the one the go-live charges, so the page cannot say "1" while the start charges 2, and a pass that is made to cost a credit stops saying

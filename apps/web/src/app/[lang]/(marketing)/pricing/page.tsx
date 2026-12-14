@@ -224,7 +224,8 @@ export default async function PricingPage({
         ? plural(d, "pricing.streams.passGrant", passCredits, lang)
         : plural(d, "pricing.streams.passGrantWorth", passCredits, lang, { price: formatMinor(passWorth, currency) });
   const proCreditsLine = monthlyCreditsLine(proCredits);
-  // The ticket's own-channel line (owner, 2026-12-14): the SAME words as the comparison table's Event Pass cell (one dictionary key, so the
+  // The ticket's own-channel line (owner, 2026-12-14; its lime accent too, 2026-12-14: the unlimited line is the ticket's highlight, the credits
+  // line under it is muted like the divisions line): the SAME words as the comparison table's Event Pass cell (one dictionary key, so the
   // two cannot drift), shown only when the offered rung's `streaming.own_channel_free` cell is READ as true and the engine's own cost table
   // agrees that such a stream is free (`streamCost`, the decision the table's cell and the go-live charge both take). A cell that is missing or
   // NULL, or false, prints nothing, never an assumed "Unlimited". The whole ticket is already absent while the pass is off sale.
@@ -531,12 +532,12 @@ export default async function PricingPage({
                           </p>
                         )}
                         {passOwnChannelLine && (
-                          <p className="mt-1 text-[0.78rem] leading-snug text-[#bdb4e2]" data-pass-stub-own-channel>
+                          <p className="mt-1 text-[0.78rem] leading-snug text-lime-300" data-pass-stub-own-channel>
                             {passOwnChannelLine}
                           </p>
                         )}
                         {passCreditsLine && (
-                          <p className="mt-1 text-[0.78rem] leading-snug text-lime-300">
+                          <p className="mt-1 text-[0.78rem] leading-snug text-[#bdb4e2]" data-pass-stub-credits>
                             {passCreditsLine}
                           </p>
                         )}

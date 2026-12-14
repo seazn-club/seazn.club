@@ -1450,12 +1450,12 @@ export const APPROVED_DICTIONARY_COPY: ApprovedValue[] = [
   {
     file: "marketing",
     key: "pricing.matrix.streaming.own_channel_free.unlimited",
-    why: "the Event Pass cell of the comparison's 'Streaming to your own channel' row (owner-approved 2026-12-14, Task 7b: 'Unlimited streams to your own channel (YouTube, Facebook, Twitch)'). 'Unlimited' is checked against the engine, not asserted: streamCost('own_channel', {ownChannelFree:true}) is 0 credits and admit() has no count-of-streams ceiling, only courts at once, the phone and recording storage (pricing-matrix-stream-rows.test.ts reads AdmitInput's own declaration for any count of streams, and sweeps free admissions over balances and restarts). It is shown only for a plan whose streaming.own_channel_free cell is true, so a plan that does not hold the flag can never say it.",
+    why: "the Event Pass cell of the comparison's 'Streaming to your own channel' row (owner-approved 2026-12-14, Task 7b: 'Unlimited streams to your own channel (YouTube)'). 'Unlimited' is checked against the engine, not asserted: streamCost('own_channel', {ownChannelFree:true}) is 0 credits and admit() has no count-of-streams ceiling, only courts at once, the phone and recording storage (pricing-matrix-stream-rows.test.ts reads AdmitInput's own declaration for any count of streams, and sweeps free admissions over balances and restarts). It is shown only for a plan whose streaming.own_channel_free cell is true, so a plan that does not hold the flag can never say it.",
     text: {
-      en: "Unlimited streams to your own channel (YouTube, Facebook, Twitch)",
-      es: "Emisiones ilimitadas a tu propio canal (YouTube, Facebook, Twitch)",
-      fr: "Diffusions illimitées sur votre propre chaîne (YouTube, Facebook, Twitch)",
-      nl: "Onbeperkte streams naar je eigen kanaal (YouTube, Facebook, Twitch)",
+      en: "Unlimited streams to your own channel (YouTube)",
+      es: "Emisiones ilimitadas a tu propio canal (YouTube)",
+      fr: "Diffusions illimitées sur votre propre chaîne (YouTube)",
+      nl: "Onbeperkte streams naar je eigen kanaal (YouTube)",
     },
   },
   {

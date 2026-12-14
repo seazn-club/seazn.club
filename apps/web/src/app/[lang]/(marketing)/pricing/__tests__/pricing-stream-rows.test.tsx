@@ -1,7 +1,7 @@
 // /pricing, rendered: the streaming rows and the included-credit lines of Task 7b (discount switch, owner-approved 2026-12-14).
 //
-//   * the comparison's "Streaming to your own channel" row: the Event Pass column says "Unlimited streams to your own channel (YouTube,
-//     Facebook, Twitch)" with the pass's courts ("up to N courts at once") under it; Community and Pro say what a match costs ("N Seazn credit per match");
+//   * the comparison's "Streaming to your own channel" row: the Event Pass column says "Unlimited streams to your own channel (YouTube)"
+//     with the pass's courts ("up to N courts at once") under it; Community and Pro say what a match costs ("N Seazn credit per match");
 //   * every included-credit line says what the credits are worth: the table's "Free match streams" row and the phone accordion, the Community
 //     and Pro cards' chips and the Event Pass ticket ("N Seazn credits / month, worth $X"), in the visitor's currency.
 //
@@ -116,7 +116,7 @@ const accordionCell = (markup: string, plan: string, rowKey: string) => {
 const chipOf = (markup: string, marker: string) => strip(new RegExp(`<p[^>]*${marker}[^>]*>([\\s\\S]*?)</p>`).exec(markup)![1]!).replace(/^⚡/, "").trim();
 const stubLine = (markup: string) => {
   const stub = markup.slice(markup.indexOf('data-pass-stub="true"'));
-  return strip(/<p[^>]*text-lime-300[^>]*>([\s\S]*?)<\/p>/.exec(stub)![1]!).trim();
+  return strip(/<p[^>]*data-pass-stub-credits[^>]*>([\s\S]*?)<\/p>/.exec(stub)![1]!).trim();
 };
 
 describe("/pricing says what streaming to your own channel costs on each plan, and what the included credits are worth", () => {
@@ -315,13 +315,44 @@ describe("/pricing says what streaming to your own channel costs on each plan, a
       // Under the divisions line and above the credits line: price, divisions, own channel, credits, in that order and with nothing between.
       const price = stub.indexOf("data-pass-price");
       const own = stub.indexOf("data-pass-stub-own-channel");
-      const credits = stub.indexOf("text-lime-300");
+      const credits = stub.indexOf("data-pass-stub-credits");
       expect(price, `${lang}: price first`).toBeGreaterThan(-1);
       expect(own, `${lang}: own channel after the price`).toBeGreaterThan(price);
       expect(credits, `${lang}: credits after the own-channel line`).toBeGreaterThan(own);
       const between = decode(stub.slice(price, own));
       expect(between, `${lang}: the divisions line is what it sits under`).toContain(fill(DICT[lang]!["pricing.pass.stub.capsFormatMax"]!, { divisions }));
       expect(between.split("<p").length - 1, `${lang}: the divisions line and its own paragraph, nothing else between the price and it`).toBe(2);
+      checked += 1;
+    }
+    expect(checked, "anti-vacuity: four languages").toBe(LOCALES.length);
+  });
+
+  it("the ticket's accent is the unlimited line: it carries the lime class, the credits line and the divisions line are muted, and nothing else in the slot is lime", async () => {
+    const withCaps = (rows: typeof h.rows): typeof h.rows => [
+      ...rows,
+      { plan_key: "event_pass", feature_key: "divisions.per_competition.max", bool_value: null, int_value: v577Count("event_pass", "divisions.per_competition.max") },
+      { plan_key: "event_pass", feature_key: "entrants.per_division.max", bool_value: null, int_value: null },
+    ];
+    let checked = 0;
+    for (const lang of LOCALES) {
+      const { markup } = await render(lang, COUNT, withCaps);
+      const stub = markup.slice(markup.indexOf('data-pass-stub="true"'));
+      const price = stub.indexOf("data-pass-price");
+      const creditsAt = stub.indexOf("data-pass-stub-credits");
+      expect(creditsAt, `${lang}: the credits line is there`).toBeGreaterThan(price);
+      const slotLines = stub.slice(price, stub.indexOf("</p>", creditsAt)); // the price, divisions, own-channel and credits paragraphs
+      const classOf = (marker: string) => new RegExp(`<p[^>]*class="([^"]*)"[^>]*${marker}|<p[^>]*${marker}[^>]*class="([^"]*)"`).exec(slotLines);
+      const own = classOf("data-pass-stub-own-channel");
+      const credits = classOf("data-pass-stub-credits");
+      expect(own, `${lang}: own-channel paragraph found`).not.toBeNull();
+      expect(credits, `${lang}: credits paragraph found`).not.toBeNull();
+      const ownClass = own![1] ?? own![2]!;
+      const creditsClass = credits![1] ?? credits![2]!;
+      expect(ownClass, `${lang}: the unlimited line is the accent`).toContain("text-lime-300");
+      expect(creditsClass, `${lang}: the credits line is not`).not.toContain("text-lime-300");
+      expect(creditsClass, `${lang}: it is muted like the divisions line`).toContain("text-[#bdb4e2]");
+      // Exactly one lime paragraph among the price, divisions, own-channel and credits lines.
+      expect(slotLines.split("text-lime-300").length - 1, `${lang}: one accent in the slot`).toBe(1);
       checked += 1;
     }
     expect(checked, "anti-vacuity: four languages").toBe(LOCALES.length);

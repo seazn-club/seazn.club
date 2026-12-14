@@ -1504,7 +1504,7 @@
   "pricing.matrix.streaming.credits.monthly.note": "Elke maand bij Community en Pro; eenmalig bij een Event Pass, en die vervallen als de pass afloopt. Eén stream dekt één wedstrijd, tot {length}. Meer zijn te koop in pakketten.",
   "pricing.matrix.streaming.own_channel_free": "Streamen naar je eigen kanaal",
   "pricing.matrix.streaming.own_channel_free.note": "Je eigen kanaal, zoals YouTube.",
-  "pricing.matrix.streaming.own_channel_free.unlimited": "Onbeperkte streams naar je eigen kanaal (YouTube, Facebook, Twitch)",
+  "pricing.matrix.streaming.own_channel_free.unlimited": "Onbeperkte streams naar je eigen kanaal (YouTube)",
   "pricing.matrix.streaming.own_channel_free.perMatch.one": "{count} Seazn-credit per wedstrijd",
   "pricing.matrix.streaming.own_channel_free.perMatch.other": "{count} Seazn-credits per wedstrijd",
   "pricing.matrix.streaming.courts_at_once.max": "Banen die tegelijk streamen",

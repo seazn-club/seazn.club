@@ -1353,7 +1353,7 @@ describe("/pricing's rows that explain themselves: a dotted label and a bubble (
      *  under it on a plan that holds the flag, the cost of a match (the engine's own number) on the rest. */
     const ownExpected = (plan: string) =>
       v577Row(plan, OWN).bool_value === true
-        ? { value: "Unlimited streams to your own channel (YouTube, Facebook, Twitch)", detail: `up to ${v577Row(plan, COURTS).int_value} courts at once` }
+        ? { value: enMarketing["pricing.matrix.streaming.own_channel_free.unlimited"], detail: `up to ${v577Row(plan, COURTS).int_value} courts at once` }
         : { value: PER_MATCH_EN, detail: null };
 
     it("'Streaming to your own channel' says the owner's sentence and the pass's courts on the pass and the cost of a match on the others; 'Courts streaming at once' prints V577's figure for each plan", async () => {

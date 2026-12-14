@@ -1,6 +1,6 @@
 // /pricing's two streaming rows that say what a match costs (discount switch Task 7b, owner-approved 2026-12-14):
 //
-//   * "Streaming to your own channel": the Event Pass column reads "Unlimited streams to your own channel (YouTube, Facebook, Twitch)"
+//   * "Streaming to your own channel": the Event Pass column reads "Unlimited streams to your own channel (YouTube)" (the owner's words, as the dictionary has them)
 //     with "up to 8 courts at once" under it; Community and Pro read "1 Seazn credit per match";
 //   * "Free match streams": every plan's included Seazn credits carry "worth {price}", the credits priced at the cheapest pack on sale.
 //
@@ -101,7 +101,7 @@ describe("the claim: an Event Pass streams to your own channel without a limit o
       checked += 1;
     }
     console.log(`own-channel platforms checked=${checked}`);
-    expect(checked, "anti-vacuity: the three platforms the cell names").toBe(3);
+    expect(checked, "anti-vacuity: the three own-channel platforms (the cell names YouTube; the others take the same path)").toBe(3);
   });
 
   it("admission is given no count of streams and no period: a free stream has nothing to run out of (read from AdmitInput's own declaration)", () => {
@@ -166,9 +166,9 @@ describe("'Streaming to your own channel': what each plan's column says", () => 
   /** What one paid match costs, from the engine's own table: the number the "per match" cell must print. */
   const PER_MATCH = streamCost("own_channel", { ownChannelFree: false }).credits;
 
-  it("says the owner's English: Unlimited, with the three platforms and the pass's courts, on the pass; the cost of a match on the others", () => {
+  it("says the owner's English: Unlimited, with the platform and the pass's courts, on the pass; the cost of a match on the others", () => {
     const row = rowOf(DATA, OWN_LABEL);
-    expect(row.cells.event_pass).toBe("Unlimited streams to your own channel (YouTube, Facebook, Twitch)");
+    expect(row.cells.event_pass).toBe(en["pricing.matrix.streaming.own_channel_free.unlimited"]);
     expect(row.cells.community).toBe(`${PER_MATCH} Seazn credit per match`);
     expect(row.cells.pro).toBe(`${PER_MATCH} Seazn credit per match`);
     expect(PER_MATCH, "premise: today a match costs one credit, so the singular is the one printed").toBe(1);
@@ -197,8 +197,8 @@ describe("'Streaming to your own channel': what each plan's column says", () => 
       expect(row.details?.event_pass, `${locale}: courts`).toBe(
         fill(d[`${COURTS_UP_TO}.${courtsPlural}`] ?? d[`${COURTS_UP_TO}.other`]!, { count: courts }),
       );
-      // The three platforms are proper nouns, said the same in every language, and the word for a credit is the locale's own.
-      for (const name of ["YouTube", "Facebook", "Twitch"]) expect(row.cells.event_pass, `${locale}: ${name}`).toContain(name);
+      // The platform is a proper noun, said the same in every language, and the word for a credit is the locale's own.
+      expect(row.cells.event_pass, `${locale}: the platform`).toContain("YouTube");
       expect(`${row.cells.community} ${row.cells.event_pass}`, `${locale}: no raw key leaks`).not.toMatch(/pricing\.|\{/);
       if (locale !== "en") {
         expect(row.cells.event_pass, `${locale}: the pass cell is translated`).not.toBe(en[`${OWN_LABEL}.unlimited` as keyof typeof en]);
@@ -212,7 +212,7 @@ describe("'Streaming to your own channel': what each plan's column says", () => 
   it("reads each plan's own cell: flip the pass off and Community on and the two columns swap their words", () => {
     const flipped: MatrixData = { ...DATA, [OWN]: { ...DATA[OWN], event_pass: cell(null, false), community: cell(null, true) } };
     const row = rowOf(flipped, OWN_LABEL);
-    expect(row.cells.community).toBe("Unlimited streams to your own channel (YouTube, Facebook, Twitch)");
+    expect(row.cells.community).toBe(en["pricing.matrix.streaming.own_channel_free.unlimited"]);
     expect(row.cells.event_pass).toBe(`${PER_MATCH} Seazn credit per match`);
     expect(row.cells.pro).toBe(`${PER_MATCH} Seazn credit per match`);
     // The courts line follows the column that is free, and only that one.

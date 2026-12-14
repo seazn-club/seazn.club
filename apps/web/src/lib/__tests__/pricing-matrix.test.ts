@@ -326,7 +326,7 @@ describe("buildPricingSections — the /pricing pivot", () => {
     // this assertion the case would keep its name while proving nothing about unlimited rendering.
     expect(cells("pricing.matrix.competitions.max_active").pro).toBe("∞");
     // The rule is about a CAP printing as a word (a number cell, an infinity). One row says "Unlimited" on purpose and in a sentence, by the
-    // owner's word of 2026-12-14: "Unlimited streams to your own channel (YouTube, Facebook, Twitch)", on the pass. It is the ONLY row
+    // owner's word of 2026-12-14: "Unlimited streams to your own channel (YouTube)" (today's words), on the pass. It is the ONLY row
     // that may, counted here, so a second cell that learns the word is a red and not a quiet widening of the exception.
     const OWN_CHANNEL = "pricing.matrix.streaming.own_channel_free";
     const rows = sections.flatMap((sec) => sec.rows);
