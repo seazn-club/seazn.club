@@ -40,11 +40,18 @@ export async function discountSwitchSuite(): Promise<void> {
   };
   const product: DiscountProduct = "event_pass";
   const key = `discount.${product}`;
-  // An input, inside the band the code enforces; a half-up case needs an odd subtotal at an even percent, which Stripe's own subtotal
-  // decides, so the expected discount below is computed from it and not typed.
+  // Inputs, inside the band the code enforces. 50 carries a SINGLE factor of two, so an odd subtotal lands on an exact half there (the
+  // only place the price shown and the price Stripe charges can part); the premise below asserts that against Stripe's own subtotal
+  // instead of assuming it. The expected discount is computed from that subtotal, never typed.
   const PERCENT = 50;
-  const NEXT_PERCENT = DISCOUNT_PERCENT_MIN + 5;
+  // The second percent is one NOTHING ELSE in the sandbox uses (the band's top less one), so the coupon-minted witness below cannot be
+  // fooled by another run: it is the body the customer, the support member and the malformed requests send and are refused, and then
+  // the body a superadmin sends and is accepted (the positive pair of every refusal).
+  const NEXT_PERCENT = DISCOUNT_PERCENT_MAX - 1;
   count("discount switch: premise: both sale percents are inside the band the code enforces", isDiscountPercent(PERCENT) && isDiscountPercent(NEXT_PERCENT) && PERCENT !== NEXT_PERCENT);
+  // A coupon minted at any of these, for this product, since the suite began, was minted by a write that should have been refused.
+  const REFUSED_PERCENTS = [DISCOUNT_PERCENT_MIN - 1, DISCOUNT_PERCENT_MAX + 1, PERCENT + 0.5, NEXT_PERCENT];
+  const since = Math.floor(Date.now() / 1000) - 120;
 
   const staffEmail = `delivered+discsw_staff_${tag}@resend.dev`;
   const supportEmail = `delivered+discsw_support_${tag}@resend.dev`;
@@ -72,16 +79,18 @@ export async function discountSwitchSuite(): Promise<void> {
     const rowsBefore = await rowCount();
     const auditBefore = await auditCount();
     const on = (percent?: number) => ({ product, on: true, ...(percent === undefined ? {} : { percent }) });
-    count("discount switch: a customer is refused (401)", (await put(buyer, on(PERCENT))).status === 401);
-    count("discount switch: a support member is refused (401)", (await put(support, on(PERCENT))).status === 401);
+    // One VALID body, refused by who sends it: the same object a superadmin later sends and has applied (the pair, in the Stripe arm).
+    const validBody = on(NEXT_PERCENT);
+    count("discount switch: a customer is refused (401)", (await put(buyer, validBody)).status === 401);
+    count("discount switch: a support member is refused (401)", (await put(support, validBody)).status === 401);
     for (const [label, body] of [
       [`below the band (${DISCOUNT_PERCENT_MIN - 1})`, on(DISCOUNT_PERCENT_MIN - 1)],
       [`above the band (${DISCOUNT_PERCENT_MAX + 1})`, on(DISCOUNT_PERCENT_MAX + 1)],
       ["a fraction", on(PERCENT + 0.5)],
-      ["a numeric string", { product, on: true, percent: String(PERCENT) }],
+      ["a numeric string", { product, on: true, percent: String(NEXT_PERCENT) }],
       ["an ON with no percent", on()],
       ["an unknown product", { product: "pro_plus", on: true, percent: PERCENT }],
-      ["a stray key", { ...on(PERCENT), coupon: "co_not_yours" }],
+      ["a stray key", { ...on(NEXT_PERCENT), coupon: "co_not_yours" }],
     ] as const) {
       const res = await put(staff, body);
       count(`discount switch: a superadmin's ${label} is refused (422), before any Stripe call`, res.status === 422);
@@ -130,6 +139,17 @@ export async function discountSwitchSuite(): Promise<void> {
       "discount switch: sale OFF: the pass checkout has the promotion-code box and carries no coupon",
       baseline.session.allow_promotion_codes === true && couponsOn(baseline.session).length === 0,
     );
+    // The coupons STRIPE holds for this product at a percent a refused write carried, created since the suite began.
+    const mintedByRefused = async () =>
+      (await stripe.coupons.list({ created: { gte: since }, limit: 100 })).data.filter(
+        (c) => c.metadata?.seazn_discount === product && c.percent_off !== null && REFUSED_PERCENTS.includes(c.percent_off),
+      );
+    const stray = await mintedByRefused();
+    mintedCoupons.push(...stray.map((c) => c.id)); // a coupon the witness finds is still cleaned up, so a red run leaves nothing behind
+    stripeCount(
+      "discount switch: every refusal above (customer, support, out of band, fraction, string, stray key) happened BEFORE Stripe: no coupon was minted by one",
+      stray.length === 0,
+    );
 
     // ON through the real route.
     const onRes = await put(staff, on(PERCENT));
@@ -155,6 +175,10 @@ export async function discountSwitchSuite(): Promise<void> {
     const subtotal = s?.amount_subtotal ?? 0;
     const takenOff = Math.round((subtotal * PERCENT) / 100);
     stripeCount(
+      "discount switch: premise: at this percent Stripe's own subtotal sits on an exact HALF, so the half-up rule is what is checked below, not a round figure",
+      subtotal > 0 && (subtotal * PERCENT) % 100 === 50,
+    );
+    stripeCount(
       "discount switch: sale ON: Stripe's total is ITS OWN subtotal less the percent, half-up, and its discount line says so",
       subtotal > 0 && s?.amount_total === subtotal - takenOff && s?.total_details?.amount_discount === takenOff,
     );
@@ -172,10 +196,18 @@ export async function discountSwitchSuite(): Promise<void> {
     }
 
     // SEQUENCE: the sale is already on; change the percent.
-    const changed = await put(staff, on(NEXT_PERCENT));
-    stripeCount("discount switch: the sale is already on; a new percent is accepted (200)", changed.status === 200);
+    const changed = await put(staff, validBody);
+    stripeCount(
+      "discount switch: the sale is already on; the SAME body the customer and the support member were refused (401) is accepted from a superadmin (200)",
+      changed.status === 200,
+    );
     const row2 = await stored();
     if (row2?.couponId) mintedCoupons.push(row2.couponId);
+    const seen = await mintedByRefused();
+    stripeCount(
+      "discount switch: the witness is not blind: the same listing finds exactly the one coupon that accepted write minted",
+      seen.length === 1 && seen[0].id === row2?.couponId,
+    );
     stripeCount(
       "discount switch: a changed percent mints a NEW coupon (a coupon is immutable) and stores it",
       row2?.percent === NEXT_PERCENT && !!row2.couponId && row2.couponId !== row?.couponId,

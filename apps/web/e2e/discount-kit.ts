@@ -12,7 +12,6 @@ import { randomBytes } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import type { Page } from "@playwright/test";
-import { DISCOUNT_PERCENT_MAX, DISCOUNT_PERCENT_MIN } from "../src/lib/discount-products";
 import { STREAM_CREDIT_PACKS, streamPackAmountMinor, type StreamCreditPack } from "../src/lib/stream-credit-packs";
 import { TAG, mintLoginPathBySql, withDb } from "./helpers";
 import { money, passMinor, proMinor, salePayMinor } from "./price-kit";
@@ -51,25 +50,8 @@ export function ui(locale: UiLocale, key: string, vars: Record<string, string | 
 export const en = (key: string, vars: Record<string, string | number> = {}): string => ui("en", key, vars);
 
 // ── The percents ────────────────────────────────────────────────────────────────────────────────────────────────────────
-// Three DIFFERENT percents, one per product, so a surface that read another product's switch draws the wrong number and a
-// text match fails (one shared percent could not tell the pass's switch from Pro's). All three sit inside the declared band.
-/** The Event Pass's: the middle of the band (rounded), so it is neither edge and not a round half. */
-export const PASS_PERCENT = Math.round((DISCOUNT_PERCENT_MIN + DISCOUNT_PERCENT_MAX) / 2);
-/** Pro's: half the pass's, rounded. */
-export const PRO_PERCENT = Math.round(PASS_PERCENT / 2);
-/** The Seazn credit packs': the two added, capped at the band's top. */
-export const PACK_PERCENT = Math.min(DISCOUNT_PERCENT_MAX, PASS_PERCENT + PRO_PERCENT);
-/** A second percent for the pass, for "change the sale while it is on" (a new coupon): any in-band value that is none of the above. */
-export const PASS_PERCENT_NEXT = DISCOUNT_PERCENT_MIN + PRO_PERCENT;
-
-// A guard, not a comment: if a band re-cut collapsed two of these into one, or pushed one out of the band, the specs would stop
-// distinguishing the products, so the module refuses to load.
-{
-  const all = [PASS_PERCENT, PRO_PERCENT, PACK_PERCENT, PASS_PERCENT_NEXT];
-  if (new Set(all).size !== all.length || all.some((p) => p < DISCOUNT_PERCENT_MIN || p > DISCOUNT_PERCENT_MAX)) {
-    throw new Error(`discount-kit: the sale percents must be distinct and inside ${DISCOUNT_PERCENT_MIN}-${DISCOUNT_PERCENT_MAX}: ${all.join(", ")}`);
-  }
-}
+// Chosen in `discount-percents.ts` (kept apart from this file's database client so the parity test can count what they hit).
+export { PACK_PERCENT, PASS_PERCENT, PRO_PERCENT, isHalfCase } from "./discount-percents";
 
 // ── What a sale prints ──────────────────────────────────────────────────────────────────────────────────────────────────
 /** The chip's words ("48% off"): the dictionary's `discount.chip`. */

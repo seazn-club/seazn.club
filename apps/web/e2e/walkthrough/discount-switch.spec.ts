@@ -1,9 +1,18 @@
 import { test, expect, type APIRequestContext, type Cookie, type Locator, type Page } from "@playwright/test";
 import Stripe from "stripe";
-import { activeOrg, apiJson, clearDiscountsSql, setOwnerStaffRoleSql, withDb } from "../helpers";
+import {
+  activeOrg,
+  apiJson,
+  clearDiscountsSql,
+  restoreDiscountsSql,
+  setOwnerStaffRoleSql,
+  snapshotDiscountsSql,
+  withDb,
+  type DiscountRowSnapshot,
+} from "../helpers";
 import { signInOwnAccount, signedInUserId } from "../own-account";
 import { waitForHydration } from "../directory-kit";
-import { PACK_PERCENT, PASS_PERCENT, PRO_PERCENT, chipText, en, packPrices, passNow, proFirstLine } from "../discount-kit";
+import { PACK_PERCENT, PASS_PERCENT, PRO_PERCENT, chipText, en, isHalfCase, packPrices, passNow, proFirstLine } from "../discount-kit";
 import { money, passMinor, salePayMinor } from "../price-kit";
 import { DISCOUNT_PRODUCT_LABEL, type DiscountProduct } from "../../src/lib/discount-products";
 import { STREAM_CREDIT_PACKS, streamPackAmountMinor } from "../../src/lib/stream-credit-packs";
@@ -88,9 +97,21 @@ async function ensureRig(page: Page, request: APIRequestContext): Promise<Rig> {
   return rig;
 }
 
+// A developer's local database may hold a REAL sale and the real coupon it points at: keep the rows, and put them back after the last
+// test. The Stripe coupons THIS file minted (sandbox only: REAL_KEY is a test key) are deleted, so the sandbox does not collect one per run.
+let savedSales: DiscountRowSnapshot[] = [];
+const mintedCoupons = new Set<string>();
+test.beforeAll(async () => {
+  savedSales = await snapshotDiscountsSql();
+});
 test.afterAll(async () => {
-  await clearDiscountsSql();
+  await restoreDiscountsSql(savedSales);
   if (rig) await setOwnerStaffRoleSql(rig.orgId, null);
+  if (REAL_KEY) {
+    // A coupon already used by a session stays on that session; deleting only stops new redemptions. A delete that fails (already gone)
+    // is not a test failure.
+    for (const id of mintedCoupons) await stripe.coupons.del(id).catch(() => undefined);
+  }
 });
 
 // ── The admin section, driven as staff does ────────────────────────────────────────────────────────────────────────────
@@ -126,9 +147,11 @@ async function adminSwitchOn(page: Page, product: DiscountProduct, percent: numb
       await page.getByRole("alertdialog").getByRole("button", { name: "Switch on" }).click();
     })(),
   ]);
+  // The row first, and its coupon noted for the sandbox clean-up before any assertion below can throw.
+  const stored = await storedSale(product);
+  if (stored?.couponId) mintedCoupons.add(stored.couponId);
   expect(put.status(), `PUT /api/admin/settings, ${product} on at ${percent}`).toBe(200);
   await expect(card.getByText(`On: ${percent}% off`), "the card says the sale is on").toBeVisible({ timeout: NAV_MS });
-  const stored = await storedSale(product);
   expect(stored, `the ${product} row is stored`).toMatchObject({ on: true, percent });
   expect(stored!.couponId, "a Stripe coupon was minted for the sale").toMatch(/\S/);
   // The coupon as STRIPE holds it: the percent the staff member typed, and usable.
@@ -207,15 +230,32 @@ const sessionCurrency = (s: Stripe.Checkout.Session): Currency => {
 /** The body text of the embedded checkout's own frame. */
 const checkoutBody = (page: Page): Locator => page.frameLocator('iframe[src*="stripe.com"]').first().locator("body");
 
+// THE FRAME'S WORDING IS A BLIND PROBE: it was written without ever seeing Stripe's hosted page, and Stripe owns the copy. Every proof
+// of the sale (the coupon, the code box, the amounts) is made against the Checkout Session read back from the API; these probes only
+// add "and the buyer's page says so too". So they are SOFT (a miss is recorded and fails the test at its end, it does not abort the
+// steps after it), and once one has missed the rest are skipped, so a frame that does not read as expected costs one wait and not one
+// per probe. They are never what a green or a red on the sale itself rests on.
+const frameExpect = expect.configure({ soft: true });
+/** A soft probe has already missed in this test (hard failures throw, so any recorded error is a soft one). */
+const frameProbeMissed = (): boolean => test.info().errors.length > 0;
+
 async function expectFrameShows(page: Page, ...texts: (string | RegExp)[]): Promise<void> {
-  await expect(page.locator('iframe[src*="stripe.com"]').first(), "Stripe's embedded checkout frame mounts").toBeVisible({ timeout: STRIPE_MS });
-  for (const text of texts) await expect(checkoutBody(page), `Stripe's page shows ${String(text)}`).toContainText(text, { timeout: STRIPE_MS });
+  if (frameProbeMissed()) return;
+  await frameExpect(page.locator('iframe[src*="stripe.com"]').first(), "Stripe's embedded checkout frame mounts").toBeVisible({ timeout: STRIPE_MS });
+  for (const text of texts) {
+    if (frameProbeMissed()) return;
+    await frameExpect(checkoutBody(page), `Stripe's page shows ${String(text)}`).toContainText(text, { timeout: STRIPE_MS });
+  }
 }
 
-/** A negative probe with its positive pair: the frame has rendered the total (so it is not simply empty) and still has no code box. */
+/**
+ * A negative probe with its positive pair: the frame has rendered `rendered` (a total, or the plan's name, read from the API, so the
+ * frame is not simply empty) and still has no code box.
+ */
 async function expectFrameLacksCodeBox(page: Page, rendered: string): Promise<void> {
   await expectFrameShows(page, rendered);
-  await expect(checkoutBody(page), "Stripe's page has no promotion-code box beside a sale").not.toContainText(/promotion code/i);
+  if (frameProbeMissed()) return;
+  await frameExpect(checkoutBody(page), "Stripe's page has no promotion-code box beside a sale").not.toContainText(PROMO_BOX);
 }
 
 const PROMO_BOX = /promotion code/i;
@@ -325,8 +365,11 @@ test("the Seazn credit packs: every pack's checkout carries the coupon at Stripe
     expect(tapped.id, "a sale is a new session").not.toBe(before.id);
     await expectFrameLacksCodeBox(page, money(salePayMinor(popularList!, PACK_PERCENT), cur));
 
-    // EVERY pack, through the route: Stripe's rounding against `salePayMinor` on each list price (the half cases among them).
+    // EVERY pack, through the route: Stripe's rounding against `salePayMinor` on each list price. PACK_PERCENT is DERIVED to land on an
+    // exact half for at least one of them (discount-percents.ts; 48, 24 and 72 can never), so this is where Stripe's charge and the
+    // shown price could part, and the number of halves hit is asserted below, not assumed.
     let priced = 0;
+    let halves = 0;
     for (const pack of STREAM_CREDIT_PACKS) {
       const list = streamPackAmountMinor(pack, cur);
       if (list === undefined) continue;
@@ -335,8 +378,13 @@ test("the Seazn credit packs: every pack's checkout carries the coupon at Stripe
       expectPriced(s, `pack ${pack.size}, sale on`, list, PACK_PERCENT);
       expect(s.metadata, `pack ${pack.size}: the session is for the pack asked for`).toMatchObject({ kind: "stream_credits", org_id: r.orgId, pack: String(pack.size) });
       priced++;
+      if (isHalfCase(list, PACK_PERCENT)) halves++;
     }
     expect(priced, "anti-vacuity: every pack with a price in the session's currency was checked against Stripe").toBeGreaterThan(0);
+    expect(
+      halves,
+      `of ${priced} packs checked against Stripe in ${cur}, how many sat on an exact half at ${PACK_PERCENT}% (the percent is derived from the USD prices; any other currency needs its own)`,
+    ).toBeGreaterThan(0);
 
     // OFF again.
     await adminSwitchOff(page, "stream_credit_packs");
@@ -382,8 +430,11 @@ test("Pro: the billing page says the first payment, the checkout carries the cou
     expect(s.id, "a sale is a new session").not.toBe(off.id);
     // The trial comes first, so nothing is due today and Stripe reports no discount on the session itself (Task 0's measurement).
     expect(s.amount_total, "nothing is due today on a trial").toBe(0);
-    await expect(page.locator('iframe[src*="stripe.com"]').first(), "Stripe's embedded checkout frame mounts").toBeVisible({ timeout: STRIPE_MS });
-    await expect(checkoutBody(page), "Stripe's page has no promotion-code box beside the sale").not.toContainText(PROMO_BOX, { timeout: 15_000 });
+    // Nothing is due today, so the frame has no total to name: the pair is the plan itself, as Stripe's own line item calls it.
+    const lines = await stripe.checkout.sessions.listLineItems(s.id, { limit: 1 });
+    const planName = lines.data[0]?.description ?? "";
+    expect(planName, "Stripe names the line the Pro checkout sells").toMatch(/\S/);
+    await expectFrameLacksCodeBox(page, planName);
 
     // OFF once more: the code box is back, on a session of its own.
     await adminSwitchOff(page, "pro");

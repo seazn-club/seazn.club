@@ -1002,6 +1002,62 @@ describe("e2e CI wiring", () => {
     expect(present.filter((f) => selects(heavy, f))).toEqual(heavyFiles);
   });
 
+  // A SALE IS A GLOBAL ROW. `platform_settings discount.*` is one row per product for the whole database, not per org, so a spec that
+  // switches one on changes the price on every page and checkout that reads it, for every spec running AT THE SAME TIME on that database.
+  // A CI leg has a database of its own, so the isolation is the LEG: this test pins that no spec that reads a sale-priced surface shares
+  // a concurrent leg with a spec that writes a sale. The heavy walkthrough leg runs `--workers=3`, so three files overlap there; the
+  // serial project runs one worker (pinned below), so its files never do.
+  //
+  // Reads each spec's SOURCE for the surfaces: the pass, pack and Pro checkout routes, /pricing, the credits and billing settings pages,
+  // and the testids those draw. It does not follow imports into helpers, so a spec that reaches one of them only through a helper is
+  // not seen: a limit, stated, and the reason the match list is wide.
+  it("keeps every spec that reads a sale-priced surface out of a concurrent leg with a spec that writes a sale", async () => {
+    const WRITES_A_SALE = /setDiscountSql\(|admin-discount-/;
+    const READS_A_SALE_PRICE =
+      /pass-checkout|relay-checkout|billing\/checkout|api\/billing|\/pricing|settings\/credits|settings\/billing|data-pass-|\/upgrade|credits-stream-buy|data-pro-sale/;
+    const present = specFiles();
+    const text = (f: string): string => readFileSync(join(E2E_DIR, f), "utf8");
+    const writers = present.filter((f) => WRITES_A_SALE.test(text(f)));
+    expect(writers.sort(), "the two discount specs are the specs that write a sale").toEqual(["discount-display.spec.ts", "walkthrough/discount-switch.spec.ts"]);
+    // The pattern is not dead: the writer that buys a pass, a pack and Pro matches it (the pair of "no other spec matches").
+    expect(READS_A_SALE_PRICE.test(text("walkthrough/discount-switch.spec.ts")), "the reader pattern matches the writer that opens those checkouts").toBe(true);
+
+    const legs: { name: string; project: ProjectLike; concurrent: boolean }[] = [];
+    for (const slice of ["heavy", "mid", "extra", "rest"]) {
+      legs.push({ name: `parallel/${slice}`, project: projectNamed(await configFor(slice), "parallel"), concurrent: true });
+    }
+    for (const slice of ["capture", "stream", "sponsor", "heavy", "rest"]) {
+      legs.push({ name: `walkthrough/${slice}`, project: projectNamed(await configFor(undefined, slice), "walkthrough"), concurrent: true });
+    }
+    // One worker: its files run one after another, never beside each other (pinned against e2e.yml just below).
+    legs.push({ name: "serial", project: projectNamed(await configFor(undefined), "serial"), concurrent: false });
+
+    const offenders: string[] = [];
+    let legsWithAWriter = 0;
+    let readersChecked = 0;
+    for (const leg of legs) {
+      const inLeg = present.filter((f) => selects(leg.project, f));
+      const writing = inLeg.filter((f) => writers.includes(f));
+      if (writing.length === 0) continue;
+      legsWithAWriter++;
+      if (!leg.concurrent) continue;
+      if (writing.length > 1) offenders.push(`${leg.name}: two sale writers run side by side: ${writing.join(", ")}`);
+      for (const f of inLeg) {
+        if (writers.includes(f)) continue;
+        readersChecked++;
+        if (READS_A_SALE_PRICE.test(text(f))) offenders.push(`${leg.name}: ${f} reads a sale-priced surface beside ${writing.join(", ")}`);
+      }
+    }
+    // Anti-vacuity: both writers sit in a leg we looked at, and the concurrent one had neighbours to check (zero checked is a failure).
+    expect(legsWithAWriter, "legs holding a sale writer: the heavy walkthrough leg and the serial project").toBeGreaterThanOrEqual(2);
+    expect(readersChecked, "specs checked beside a concurrent sale writer").toBeGreaterThan(0);
+    expect(offenders, "a spec that reads a sale-priced surface would see another spec's sale; move one of them to a leg of its own").toEqual([]);
+
+    // The serial exemption rests on one worker, so the step that runs the project must still say so.
+    const yml = readFileSync(join(REPO_ROOT, ".github/workflows/e2e.yml"), "utf8");
+    expect(yml, "e2e.yml runs the serial project on ONE worker").toMatch(/playwright test --project=serial --workers=1\b/);
+  });
+
   // The two assertions the floors above cannot make. See WALKTHROUGH_SPECS for
   // why the list is manual. Both messages NAME the file: "expected 22, got 21"
   // sends the reader hunting, which is most of the reason a count floor is not

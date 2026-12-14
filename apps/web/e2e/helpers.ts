@@ -2093,6 +2093,40 @@ export async function clearDiscountsSql(): Promise<number> {
   });
 }
 
+/** One `discount.*` row as stored: its key and its JSON value, verbatim. */
+export interface DiscountRowSnapshot {
+  key: string;
+  value: unknown;
+}
+
+/**
+ * Read every `discount.*` row, before a spec starts writing them. CI's database is fresh, so there is nothing to keep there; a
+ * developer's local database may hold a REAL sale a spec must not delete. Pair with `restoreDiscountsSql` in an `afterAll`.
+ */
+export async function snapshotDiscountsSql(): Promise<DiscountRowSnapshot[]> {
+  return withDb(async (sql) => {
+    const rows = await sql<DiscountRowSnapshot[]>`select key, value from platform_settings where key like 'discount.%' order by key`;
+    return rows.map((r) => ({ key: r.key, value: r.value }));
+  });
+}
+
+/**
+ * Put the `discount.*` rows back to exactly `saved`: delete whatever a spec left, then write each snapshotted row verbatim. Returns
+ * how many it wrote (0 on a fresh database, which is the usual CI case: "restore to nothing"). Same Redis caveat as `setDiscountSql`.
+ */
+export async function restoreDiscountsSql(saved: readonly DiscountRowSnapshot[]): Promise<number> {
+  return withDb(async (sql) => {
+    await sql`delete from platform_settings where key like 'discount.%'`;
+    for (const row of saved) {
+      await sql`
+        insert into platform_settings (key, value)
+        values (${row.key}, ${sql.json(row.value as Parameters<typeof sql.json>[0])})
+        on conflict (key) do update set value = excluded.value, updated_at = now()`;
+    }
+    return saved.length;
+  });
+}
+
 export interface OrgInfo {
   id: string;
   slug: string;

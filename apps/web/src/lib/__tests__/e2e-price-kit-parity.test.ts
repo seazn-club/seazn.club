@@ -30,6 +30,8 @@ import {
   proAnnualPerMonthLabel,
   salePayMinor,
 } from "../../../e2e/price-kit";
+import { PACK_PERCENT, PASS_PERCENT, PRO_PERCENT, USD_PACK_PRICES, isHalfCase } from "../../../e2e/discount-percents";
+import { DISCOUNT_PERCENT_MAX, DISCOUNT_PERCENT_MIN } from "@/lib/discount-products";
 
 /**
  * The e2e suite cannot import `@/lib/currency` at RUNTIME.
@@ -228,8 +230,11 @@ describe("e2e/price-kit mirrors lib/currency", () => {
     }
     // The sweep: the pass, both Pro intervals and every Seazn pack, in every currency that prices them, at the band's edges and
     // two interior points. A pack with no price in a currency (`streamPackAmountMinor` undefined) is skipped, never zeroed.
+    // 50 is in the list on purpose: it is the percent with a SINGLE factor of two, so an odd price lands on an exact half there (the
+    // only place the shown price and Stripe's charge can part). 5, 33 and 90 are the band's edges and an interior point.
     const percents = [5, 33, 50, 90];
     let checked = 0;
+    let halves = 0;
     for (const currency of SUPPORTED_CURRENCIES) {
       const prices: number[] = [
         ...PASS_KEYS.map((k) => passPrice(currency, k)),
@@ -244,11 +249,46 @@ describe("e2e/price-kit mirrors lib/currency", () => {
         for (const percent of percents) {
           expect(salePayMinor(full, percent), `${full} ${currency} at ${percent}%`).toBe(shownPrice(full, percent).payMinor);
           checked++;
+          if (isHalfCase(full, percent)) {
+            halves++;
+            // On a half, the discount rounds UP (Stripe's rule), so the buyer pays the LOWER of the two candidates: the pair that tells
+            // half-up from half-down, which agree everywhere else.
+            expect(salePayMinor(full, percent), `${full} ${currency} at ${percent}%: a half rounds the discount up`).toBe(
+              full - (Math.floor((full * percent) / 100) + 1),
+            );
+          }
         }
       }
     }
-    // Anti-vacuity: the sweep really walked prices (zero checked is a failure), and at least one of them sat on a half.
+    // Anti-vacuity: the sweep really walked prices (zero checked is a failure), and a COUNT of the (price, percent) pairs that sat on a
+    // half, from the sweep itself and not from the hand-typed rulebook above; zero halves is a failure, because a sweep that never
+    // reaches one cannot tell this kit's rounding from a floor.
     expect(checked).toBeGreaterThan(percents.length * SUPPORTED_CURRENCIES.length);
-    expect(rulebook.some(([full, percent]) => (full * percent) % 100 === 50)).toBe(true);
+    expect(halves, `of ${checked} (price, percent) pairs, how many sat on an exact half`).toBeGreaterThan(0);
+    expect(rulebook.some(([full, percent]) => isHalfCase(full, percent))).toBe(true);
+  });
+
+  // The percents the specs actually USE. 48, 24 and 72 (the first three picked) carry four, three and three factors of two, so no price
+  // at all lands on a half at any of them (0 of 200,000 measured): a walkthrough that compared Stripe to the shown price at those could
+  // never see the two part. The pack percent is therefore DERIVED to hit one, and this counts what it hits on the real pack prices.
+  it("uses a pack sale percent that lands on a half on at least one real pack price, and every sale percent is in the band", () => {
+    expect(USD_PACK_PRICES.length, "anti-vacuity: the catalogue prices at least one pack in USD").toBeGreaterThan(0);
+    const halves = USD_PACK_PRICES.filter((full) => isHalfCase(full, PACK_PERCENT));
+    expect(halves.length, `of ${USD_PACK_PRICES.length} USD pack prices, how many sit on a half at ${PACK_PERCENT}%`).toBeGreaterThan(0);
+    for (const full of halves) {
+      expect(salePayMinor(full, PACK_PERCENT), `pack ${full} at ${PACK_PERCENT}%`).toBe(shownPrice(full, PACK_PERCENT).payMinor);
+      // The differential: half-down would charge one minor unit MORE, so this price is one where a wrong rounding is visible.
+      expect(salePayMinor(full, PACK_PERCENT)).toBe(full - Math.floor((full * PACK_PERCENT) / 100) - 1);
+    }
+    // The percent the helper refuses to rely on: one with two or more factors of two cannot hit a half on ANY integer price.
+    const fourFactorsOfTwo = 48;
+    expect(
+      Array.from({ length: 2_000 }, (_, i) => i + 1).filter((full) => isHalfCase(full, fourFactorsOfTwo)),
+      "the original pass percent can never be a half",
+    ).toEqual([]);
+    for (const percent of [PASS_PERCENT, PRO_PERCENT, PACK_PERCENT]) {
+      expect(percent >= DISCOUNT_PERCENT_MIN && percent <= DISCOUNT_PERCENT_MAX, `${percent} is in the band`).toBe(true);
+    }
+    expect(new Set([PASS_PERCENT, PRO_PERCENT, PACK_PERCENT]).size, "one percent per product").toBe(3);
   });
 });

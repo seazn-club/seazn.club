@@ -1,5 +1,15 @@
 import { test, expect, type Browser, type BrowserContext, type Locator, type Page } from "@playwright/test";
-import { apiJson, clearDiscountsSql, expectNoHorizontalScroll, overflowingIn, planCapSql, setDiscountSql } from "./helpers";
+import {
+  apiJson,
+  clearDiscountsSql,
+  expectNoHorizontalScroll,
+  overflowingIn,
+  planCapSql,
+  restoreDiscountsSql,
+  setDiscountSql,
+  snapshotDiscountsSql,
+  type DiscountRowSnapshot,
+} from "./helpers";
 import {
   DESKTOP_WIDTH,
   MATRIX_WIDTHS,
@@ -44,11 +54,14 @@ const budget = (c: { navs: number; acts?: number }): number => Math.max(60_000, 
 const SEED_COUPON = "co_e2e_seed";
 const GENERIC = { sport_key: "generic", variant_key: "score", config: { points: { w: 3, d: 1, l: 0 }, progressScore: false } };
 
+// A developer's local database may hold a REAL sale: keep it, start from none, and put it back after the last test (CI's is fresh).
+let savedSales: DiscountRowSnapshot[] = [];
 test.beforeAll(async () => {
+  savedSales = await snapshotDiscountsSql();
   await clearDiscountsSql();
 });
 test.afterAll(async () => {
-  await clearDiscountsSql();
+  await restoreDiscountsSql(savedSales);
 });
 
 /** A visitor with nothing stored: what the marketing pages show a stranger. */
@@ -303,7 +316,8 @@ test("a sale on every product fits at all seven widths: no horizontal scroll, no
     // would be CUT OFF rather than scrolled, which a "no horizontal scroll" check alone cannot see. The first element of `target` is
     // tagged and scanned by its tag (`querySelector` returns the first match of a selector, which is not always the one meant).
     const scan = async (target: Locator, what: string, width: number) => {
-      await expect(target.first(), `${what} is on the page at ${width}px`).toBeAttached();
+      // VISIBLE, not merely attached: a box with `display:none` has no geometry, so a scan of it finds nothing to clip and passes.
+      await expect(target.first(), `${what} is visible on the page at ${width}px`).toBeVisible();
       const tag = `ds-${measured}`;
       await target.first().evaluate((el, t) => el.setAttribute("data-ds-scan", t), tag);
       const found = await overflowingIn(page, `[data-ds-scan="${tag}"]`, "*", `${what} is not on the page at ${width}`);
@@ -313,7 +327,10 @@ test("a sale on every product fits at all seven widths: no horizontal scroll, no
     const worth = marketingLead("en", "pricing.streams.worth");
     expect(worth, "premise: the dictionary's 'worth' lead-in is a word").toMatch(/\w/);
 
+    // The two comparison rows the owner's streaming copy lives in (their `data-pricing-accordion-row` values are the matrix row keys).
+    const ACCORDION_STREAM_ROWS = ["pricing.matrix.streaming.own_channel_free", "pricing.matrix.streaming.credits.monthly"];
     const scansAt: number[] = [];
+    const regimes = new Map<number, "table" | "accordion">();
     for (const width of [...MATRIX_WIDTHS, DESKTOP_WIDTH]) {
       const before = measured;
       await page.setViewportSize({ width, height: 900 });
@@ -338,8 +355,31 @@ test("a sale on every product fits at all seven widths: no horizontal scroll, no
         await expect(line.first(), `the ${what} credit line says what its credits are worth, at ${width}px`).toBeVisible();
         await scan(line, `the ${what} 'worth' line`, width);
       }
-      // The comparison table's streaming rows sit in a `.scroll-x` rail: reachable, never cut off.
-      await scan(page.locator("[data-pricing-matrix]"), "the comparison table", width);
+      // The comparison: a real table from the `md` breakpoint (its streaming rows sit in a `.scroll-x` rail: reachable, never cut off),
+      // a per-plan accordion below it, where the table is `display:none` and has no geometry to scan. Whichever the width shows is the
+      // one scanned, and EXACTLY ONE of them must be showing, so a width that shows neither cannot pass by scanning nothing. The
+      // accordion's plans are closed on load: each is opened so its two streaming rows (the own-channel one and the credits one,
+      // whose "worth" line is the long one) are rendered before they are measured.
+      const tableShown = await page.locator("[data-pricing-matrix]").isVisible();
+      expect(tableShown !== (await page.locator("[data-pricing-accordion]").isVisible()), `at ${width}px exactly one of the comparison table and the accordion is showing`).toBe(true);
+      if (tableShown) {
+        regimes.set(width, "table");
+        await scan(page.locator("[data-pricing-matrix]"), "the comparison table", width);
+      } else {
+        regimes.set(width, "accordion");
+        const plans = page.locator("[data-pricing-accordion-plan]");
+        const planCount = await plans.count();
+        expect(planCount, `the accordion lists the plans at ${width}px`).toBeGreaterThan(0);
+        for (let i = 0; i < planCount; i++) {
+          const plan = plans.nth(i);
+          await plan.evaluate((el) => {
+            (el as HTMLDetailsElement).open = true;
+          });
+          for (const row of ACCORDION_STREAM_ROWS) {
+            await scan(plan.locator(`[data-pricing-accordion-row="${row}"]`), `the accordion's ${row} row, plan ${i}`, width);
+          }
+        }
+      }
 
       await page.goto("/");
       await expect(homePassStub(page)).toHaveCount(1);
@@ -359,7 +399,14 @@ test("a sale on every product fits at all seven widths: no horizontal scroll, no
     // Anti-vacuity: every width ran the same, non-empty set of scans (a width that skipped one would read as fewer).
     expect(scansAt, "one scan count per width").toHaveLength(MATRIX_WIDTHS.length + 1);
     expect(scansAt[0], "the first width scanned something").toBeGreaterThan(0);
-    expect(new Set(scansAt).size, `every width ran the same scans: ${scansAt.join(", ")}`).toBe(1);
+    // The table and the accordion are different sets of scans, so "the same scans" holds WITHIN a regime; and both regimes must have been
+    // met, or the run proved one of them only (the matrix widths straddle the breakpoint, so a run that met one lost a width).
+    const widths = [...MATRIX_WIDTHS, DESKTOP_WIDTH];
+    for (const regime of ["table", "accordion"] as const) {
+      const counts = widths.flatMap((w, i) => (regimes.get(w) === regime ? [scansAt[i]!] : []));
+      expect(counts.length, `anti-vacuity: at least one width showed the ${regime}`).toBeGreaterThan(0);
+      expect(new Set(counts).size, `every ${regime} width ran the same scans: ${counts.join(", ")}`).toBe(1);
+    }
   } finally {
     await ctx.close();
     await clearDiscountsSql();
