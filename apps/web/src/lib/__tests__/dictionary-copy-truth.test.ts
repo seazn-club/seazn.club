@@ -1245,11 +1245,11 @@ describe.skipIf(!HAS_DB)("the four-locale dictionaries say what the resolver enf
     },
     {
       // `heading` added here R14: "Bigger than a season?" is the same kind of
-      // scene-setting question `text` already was, over the SSO/federations
+      // scene-setting question `text` already was, over the federations
       // strip rather than the sentence beside it.
       match: /^pricing\.contact\.(heading|text|link)$/,
       pinned: false,
-      why: "the 'talk to us' strip's heading and prompt. `text` NAMES SSO, which is on the coming-soon roadmap, but both ask whether the reader needs more than Pro rather than stating we ship it",
+      why: "the 'talk to us' strip's heading and prompt. Both ask whether the reader needs more than Pro (`text` names federations and leagues at scale, not a feature we ship; it named SSO until 2026-12-14, when the owner struck it: the product has no single sign-on), rather than stating what any plan grants",
     },
     {
       match: /^pricing\.(?!addons\.label$)\w+\.(name|cta|ctaSignedIn|popular|label)$/,

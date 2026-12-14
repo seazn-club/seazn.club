@@ -313,7 +313,8 @@ export const APPROVED_EVENT_PASS_INVENTORY: string[] = [
 // in their own {{#onsale event_pass}} block, so the page stops offering a pass while it is off sale (lib/on-sale.ts). Nothing else on the page moved.
 // APPROVED 2026-12-13 by owner (plan-limits PR 4 D2 fix 1, M6): one paragraph added after 'When you reach a limit': how many courts stream at once, through the plan tokens (Community, Pro, Event Pass), and that an OBS stream does not count. Read in full; nothing else on the page moved.
 export const APPROVED_PLANS_INVENTORY: string[] = [
-  // Re-approved by the implementer for the Enterprise removal, 2026-12-14 (plan-limits PR 5 E3b; owner read pending), Enterprise removed from every surface: the description (surface 2), the limits table (one column fewer: Community and Pro, every figure still a plan token), and the closing section (now 'When Pro is not enough': two things no plan sells, switched on by our team, read against lib/feature-copy.ts STAFF_GRANTED_FEATURES), and the fee table's last row removed.
+  // APPROVED 2026-12-14 by owner (plan-limits PR 5 E3b): the closing section, now 'When Pro is not enough' (two things no plan sells, switched on by our team, read against lib/feature-copy.ts STAFF_GRANTED_FEATURES). Read in full.
+  // Re-approved by the implementer for the Enterprise removal, 2026-12-14 (plan-limits PR 5 E3b; owner read pending), Enterprise removed from every surface: the description (surface 2), the limits table (one column fewer: Community and Pro, every figure still a plan token), and the fee table's last row removed.
   // RE-APPROVED 2026-12-13 (plan-limits D8, owner decision: Community 16, Pro 64, Event Pass 128), four surfaces, each read against plan_entitlements' entrants.per_division.max:
   // the limits table's entrants row, the pass's opening, Pro's opening and Enterprise's "no limits" sentence now say "teams or players per division" (a place is one team, pair or
   // player); every figure is still a plan token, and Enterprise keeps its typed "No limit".
@@ -547,7 +548,8 @@ export const APPROVED_PLANS_INVENTORY: string[] = [
  * filed as #338.)
  */
 export const APPROVED_ADD_ONS_INVENTORY: string[] = [
-  // Re-approved by the implementer for the Enterprise removal, 2026-12-14 (plan-limits PR 5 E3b; owner read pending), Enterprise removed from every surface: the 'one subscription already covers several organisations' sentence (surface 6) and the 'no limit on organisations' bullet (surface 27, the page's unlimited notice is reached only through a staff NULL override: add-ons/page.tsx).
+  // APPROVED 2026-12-14 by owner (plan-limits PR 5 E3b): the 'no limit on organisations' bullet (surface 27, add-ons.md line 46; the page's unlimited notice is reached only through a staff NULL override: add-ons/page.tsx). Read in full.
+  // Re-approved by the implementer for the Enterprise removal, 2026-12-14 (plan-limits PR 5 E3b; owner read pending), Enterprise removed from every surface: the 'one subscription already covers several organisations' sentence (surface 6).
   "95758731e8170665",
   "94b108e21eafe2f6",
   "e3cae01efe43902a",

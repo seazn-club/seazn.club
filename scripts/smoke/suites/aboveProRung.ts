@@ -1,5 +1,10 @@
 // Shared state and helpers (pass/fail counters, check, sessions, the HTTP/DB helpers, tag): see the header of that file.
+import { readFileSync } from "node:fs";
 import { newSession, check, signIn, tag, html, v1, v1data, setPlan, insertEntitlementOverride, removeEntitlementOverride } from "../harness.ts";
+
+/** The words of the strip under the pricing table, read from the dictionary `/en/pricing` speaks, never typed beside the page. */
+const EN_MARKETING = JSON.parse(readFileSync(new URL("../../../apps/web/src/dictionaries/en/marketing.json", import.meta.url), "utf8")) as Record<string, string>;
+const ABOVE_PRO_OFFER = EN_MARKETING["pricing.contact.text"];
 
 /** api.write beyond Pro (Task 11, spec §1; PR 5), walked on one org across community and Pro:
  *  community's save-point window rolls at 2 and its officials stay ungated,
@@ -191,7 +196,7 @@ export async function aboveProRungSuite(): Promise<void> {
     "rung: /pricing carries the comparison table + the above-Pro contact offer",
     pricing.status === 200 &&
       pricing.body.includes("data-pricing-matrix") &&
-      pricing.body.includes("federations, leagues at scale") &&
+      typeof ABOVE_PRO_OFFER === "string" && ABOVE_PRO_OFFER.length > 0 && pricing.body.includes(ABOVE_PRO_OFFER) &&
       pricing.body.includes("Talk to us"),
   );
   // T84: the three v16 league-ops entitlements (discipline, marks, auto
