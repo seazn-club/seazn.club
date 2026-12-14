@@ -75,7 +75,7 @@ export async function w3SwissASuite(): Promise<void> {
   const owner = newSession();
   const who = await signIn(owner, `delivered+w3a_${tag}@resend.dev`);
   const orgId = who.org_id;
-  // This suite opens three competitions for one fresh community owner, and the plan allows fewer live at once (`competitions.max_active`;
+  // This suite opens several competitions for one fresh community owner, and the plan allows fewer live at once (`competitions.max_active`;
   // it was 3 when the suite was written). What each check asks is its Swiss rule, so no OTHER plan limit may be what answers: the cap is
   // lifted for this org only, the way publicQuotaDegrade and onlineChessDesk lift it.
   await insertEntitlementOverride(owner, orgId, "competitions.max_active", 50);
@@ -1130,9 +1130,13 @@ export async function w3SwissASuite(): Promise<void> {
   }
 
   // P1 G3 (#75) — the desk's "Draw round 1": one press with `pairRoundOne` creates every round's matches and pairs round 1.
+  // A competition of its own: the first one already holds four divisions, the community plan's cap per competition.
   {
+    const drawCompId = v1data<{ id: string } | undefined>(
+      await v1(owner, "/api/v1/competitions", "POST", { ends_on: "2030-12-31", name: `W3a one press ${tag}`, visibility: "private" }),
+    )?.id;
     const divId = v1data<{ id: string } | undefined>(
-      await v1(owner, `/api/v1/competitions/${comp?.id}/divisions`, "POST", {
+      await v1(owner, `/api/v1/competitions/${drawCompId}/divisions`, "POST", {
         name: "One press", sport_key: "generic", variant_key: "score",
         config: { points: { w: 3, d: 1, l: 0 }, progressScore: false },
       }),
