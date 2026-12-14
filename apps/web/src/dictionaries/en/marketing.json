@@ -1503,7 +1503,7 @@
   "pricing.matrix.streaming.credits.monthly": "Free match streams",
   "pricing.matrix.streaming.credits.monthly.note": "Each month on Community and Pro; once with an Event Pass, and those expire when the pass ends. One stream covers one match for up to {length}. More are sold in packs.",
   "pricing.matrix.streaming.own_channel_free": "Streaming to your own channel",
-  "pricing.matrix.streaming.own_channel_free.note": "Your own channel, like YouTube. Seazn video still costs a Seazn credit per match on every plan, even with an Event Pass.",
+  "pricing.matrix.streaming.own_channel_free.note": "Your own channel, like YouTube.",
   "pricing.matrix.streaming.own_channel_free.unlimited": "Unlimited streams to your own channel (YouTube, Facebook, Twitch)",
   "pricing.matrix.streaming.own_channel_free.perMatch.one": "{count} Seazn credit per match",
   "pricing.matrix.streaming.own_channel_free.perMatch.other": "{count} Seazn credits per match",

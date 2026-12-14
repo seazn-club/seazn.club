@@ -471,6 +471,8 @@ test.describe("pricing v18 — the box office redesign (R14)", () => {
     const cells = async (label: string) =>
       (await page.locator("[data-pricing-matrix] tbody tr").filter({ hasText: label }).locator("td").allInnerTexts()).slice(1).map((c) => c.trim());
     const passAt = columns.indexOf("event_pass");
+    // The cost of a match is the engine's number (`streamCost`), not one this spec types: the cell says "<n> Seazn credit(s) per match".
+    const PER_MATCH_CELL = /^\d+ Seazn credits? per match$/;
 
     const own = await cells("Streaming to your own channel");
     expect(own, "one cell per plan column").toHaveLength(columns.length);
@@ -478,12 +480,12 @@ test.describe("pricing v18 — the box office redesign (R14)", () => {
     if (passAt === -1) {
       // Off sale: the column is gone, and so is the promise; what is left is the cost of a match on Community and Pro.
       expect(unlimited, "the pass is off sale: nobody says 'Unlimited'").toEqual([]);
-      for (const c of own) expect(c).toBe("1 Seazn credit per match");
+      for (const c of own) expect(c).toMatch(PER_MATCH_CELL);
     } else {
       expect(unlimited, "one column says it").toHaveLength(1);
       expect(own[passAt], "the pass is that column").toContain("Unlimited streams to your own channel");
       expect(own[passAt], "with its courts under it").toMatch(/up to \d+ courts at once/);
-      for (const [i, c] of own.entries()) if (i !== passAt) expect(c, `${columns[i]}: a match costs a credit`).toBe("1 Seazn credit per match");
+      for (const [i, c] of own.entries()) if (i !== passAt) expect(c, `${columns[i]}: a match costs a credit`).toMatch(PER_MATCH_CELL);
     }
 
     const courts = (await cells(COURTS_ROW)).map(Number);

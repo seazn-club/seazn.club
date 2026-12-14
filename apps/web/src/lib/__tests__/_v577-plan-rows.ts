@@ -1,13 +1,15 @@
 // The plan rows V577 INSERTS, read out of the migration file itself, for tests that need a figure the plan table declares (plan limits D7:
-// the pricing page's "Courts streaming at once" and "Free on an Event Pass" rows).
+// the pricing page's "Courts streaming at once" and "Streaming to your own channel" rows).
 //
 // A figure typed into a test is a second copy of the plan table. The migration is the declaration, so the expectation is read from it:
 // a row the file does not insert is an error here, never a quiet default, and the parser reports how many rows it found so a changed
 // call shape (a renamed helper function) reds instead of matching nothing.
 //
-// Only what `pg_temp.v577_add(plan, key, bool, int)` inserts is read, which is every key V577 INTRODUCES (`streaming.own_channel_free`,
-// `streaming.courts_at_once.max`, `online_chess.credits_per_16`, the pass's `ai.credits.monthly`). The in-place figure changes
-// (`v577_set_int`) are not rows it declares whole, and a later migration may move them; none is read here.
+// `v577InsertedRows` reads what `pg_temp.v577_add(plan, key, bool, int)` inserts, which is every key V577 INTRODUCES
+// (`streaming.own_channel_free`, `streaming.courts_at_once.max`, `online_chess.credits_per_16`, the pass's `ai.credits.monthly`).
+// `v577SetInt` / `v577Count` read the in-place figure changes (`v577_set_int(plan, key, n)`: the credits each plan is granted, the divisions
+// ladder), for a test that needs the number a plan is given and would otherwise type it. A later migration may move such a figure: these
+// read what V577 SAYS, never what a database holds today, so a test that must follow the live row reads the table.
 //
 // The file is found by its SUFFIX, never by its number: whichever branch merges second renumbers (`server/__tests__/_v577-harness.ts`
 // does the same for the DB tests).
@@ -30,7 +32,10 @@ function findBySuffix(dir: string, suffix: string, out: string[] = []): string[]
 
 const ADD = /pg_temp\.v577_add\(\s*'([^']+)'\s*,\s*'([^']+)'\s*,\s*(true|false|null)\s*,\s*(-?\d+|null)\s*\)/g;
 
+const SET_INT = /pg_temp\.v577_set_int\(\s*'([^']+)'\s*,\s*'([^']+)'\s*,\s*(-?\d+|null)\s*\)/g;
+
 let cached: Map<string, MatrixCell> | undefined;
+let cachedSetInt: Map<string, number | null> | undefined;
 
 /** Every row V577 inserts, keyed `<feature> <plan>`. */
 export function v577InsertedRows(): Map<string, MatrixCell> {
@@ -69,4 +74,25 @@ export function v577Matrix(features: readonly string[], plans: readonly string[]
     }
   }
   return data;
+}
+
+/** Every in-place integer V577 sets, keyed `<feature> <plan>` (null is a NULL, "no figure of the plan's own"). */
+export function v577SetIntRows(): Map<string, number | null> {
+  if (cachedSetInt) return cachedSetInt;
+  const files = findBySuffix(MIGRATIONS, V577_SUFFIX);
+  if (files.length !== 1) throw new Error(`expected exactly one *${V577_SUFFIX} under db/migration, found ${files.length}`);
+  const rows = new Map<string, number | null>();
+  for (const m of readFileSync(files[0]!, "utf8").matchAll(SET_INT)) rows.set(`${m[2]} ${m[1]}`, m[3] === "null" ? null : Number(m[3]));
+  // Anti-vacuity: V577 sets a dozen figures. A parser that matched none (the helper was renamed) must not read as "no figures".
+  if (rows.size < 6) throw new Error(`parsed only ${rows.size} v577_set_int rows from V577: the call shape changed`);
+  cachedSetInt = rows;
+  return rows;
+}
+
+/** The whole number V577 sets `feature` to on `plan` (Community's and Pro's `streaming.credits.monthly`, the pass's one-off grant). Throws
+ *  for a figure V577 does not set, or sets to NULL. */
+export function v577Count(plan: string, feature: string): number {
+  const n = v577SetIntRows().get(`${feature} ${plan}`);
+  if (n === undefined || n === null) throw new Error(`V577 sets no ${plan} / ${feature} figure`);
+  return n;
 }

@@ -127,10 +127,17 @@ import type { Dict, Locale } from "@/lib/i18n-constants";
  *  string would have turned a legitimate reprice into a page regression. */
 const M_PRICE = formatMinor(passPrice("usd", "event_pass"), "usd");
 
-/** What `n` Seazn credits are worth in `currency` as the page prints it: `n` times the cheapest per-credit pack price, rounded half up, worked
- *  here from the pack table (floats and `Math.round`) and not through the function the page calls. */
-const WORTH = (n: number, currency: "usd" | "eur" | "gbp" | "inr" = "usd"): string =>
-  formatMinor(Math.round(n * Math.min(...STREAM_CREDIT_PACKS.map((p) => streamPackAmountMinor(p, currency)! / p.credits))), currency);
+/** What `n` Seazn credits are worth in `currency` as the page prints it: `n` times the cheapest per-credit pack price, rounded half up (down to a
+ *  whole rupee in INR, owner 2026-12-14), worked here from the pack table (floats) and not through the function the page calls. */
+/** What one paid own-channel match costs, in the dictionary's English: the number is the engine's, the singular or plural the dictionary's. */
+const PER_MATCH_EN = (() => {
+  const n = streamCost("own_channel", { ownChannelFree: false }).credits;
+  return enMarketing[`pricing.matrix.streaming.own_channel_free.perMatch.${new Intl.PluralRules("en").select(n) === "one" ? "one" : "other"}` as keyof typeof enMarketing].replace("{count}", String(n));
+})();
+const WORTH = (n: number, currency: "usd" | "eur" | "gbp" | "inr" = "usd"): string => {
+  const exact = n * Math.min(...STREAM_CREDIT_PACKS.map((p) => streamPackAmountMinor(p, currency)! / p.credits));
+  return formatMinor(currency === "inr" ? Math.floor(exact / 100) * 100 : Math.round(exact), currency);
+};
 
 /**
  * The keys this page's Event Pass ticket renders from: the two V341 makes the
@@ -1196,7 +1203,7 @@ describe("/pricing's comparison table keeps its last column clear of the scroll 
 
 // ── Plan limits D7 (owner, 2026-12-13): a row that has a note is a dotted-underline label, and the note is a bubble behind it. The
 // text stays in the markup (a visually hidden node a crawler and a screen reader both read), and the label names it with
-// `aria-describedby`. Two rows are new: "Free on an Event Pass" and "Courts streaming at once", both read from V577's rows.
+// `aria-describedby`. Two rows are new: "Streaming to your own channel" (first a tick, "Free on an Event Pass"; since 2026-12-14 a sentence in each column) and "Courts streaming at once", both read from V577's rows.
 //
 // What a server render can prove is the markup; the opening (hover, focus, tap, Escape) is `e2e/pricing-v18.spec.ts`'s, and the placement
 // rules are `components/ui/__tests__/hint-state.test.ts`'s. Every sweep prints what it checked, and zero checked is a failure.
@@ -1347,7 +1354,7 @@ describe("/pricing's rows that explain themselves: a dotted label and a bubble (
     const ownExpected = (plan: string) =>
       v577Row(plan, OWN).bool_value === true
         ? { value: "Unlimited streams to your own channel (YouTube, Facebook, Twitch)", detail: `up to ${v577Row(plan, COURTS).int_value} courts at once` }
-        : { value: `${streamCost("own_channel", { ownChannelFree: false }).credits} Seazn credit per match`, detail: null };
+        : { value: PER_MATCH_EN, detail: null };
 
     it("'Streaming to your own channel' says the owner's sentence and the pass's courts on the pass and the cost of a match on the others; 'Courts streaming at once' prints V577's figure for each plan", async () => {
       const { markup } = await render(D7_ROWS);
@@ -1394,9 +1401,7 @@ describe("/pricing's rows that explain themselves: a dotted label and a bubble (
 
     it("says what the owner approved, in English, and the OBS sentence is the help paragraph's own", () => {
       expect(enMarketing[`pricing.matrix.${OWN}` as keyof typeof enMarketing]).toBe("Streaming to your own channel");
-      expect(enMarketing[`pricing.matrix.${OWN}.note` as keyof typeof enMarketing]).toBe(
-        "Your own channel, like YouTube. Seazn video still costs a Seazn credit per match on every plan, even with an Event Pass.",
-      );
+      expect(enMarketing[`pricing.matrix.${OWN}.note` as keyof typeof enMarketing]).toBe("Your own channel, like YouTube.");
       expect(enMarketing[`pricing.matrix.${COURTS}` as keyof typeof enMarketing]).toBe("Courts streaming at once");
       const courtsNote = enMarketing[`pricing.matrix.${COURTS}.note` as keyof typeof enMarketing];
       expect(courtsNote).toBe(
@@ -1469,7 +1474,7 @@ describe("/pricing's rows that explain themselves: a dotted label and a bubble (
       expect(offRows, "the same rows").toEqual(onRows);
       const own = dataRowsOf(offTable).find((tr) => strip(/<td[^>]*>([\s\S]*?)<\/td>/.exec(tr)![1]!).trim().startsWith(decode(DICT.en![OWN_KEY]!)))!;
       expect([...own.matchAll(/<td/g)].length, "label + the two plans left").toBe(3);
-      expect(strip(own), "what is left says what a match costs").toContain("1 Seazn credit per match");
+      expect(strip(own), "what is left says what a match costs").toContain(PER_MATCH_EN);
       // Its neighbour, the courts row, stays, with one figure per plan still shown (Community and Pro).
       const courtsLabel = decode(DICT.en![`pricing.matrix.${COURTS}`]!);
       const courtsRow = dataRowsOf(offTable).find((tr) => strip(/<td[^>]*>([\s\S]*?)<\/td>/.exec(tr)![1]!).trim().startsWith(courtsLabel));

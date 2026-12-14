@@ -1,9 +1,9 @@
 // /pricing, rendered: the streaming rows and the included-credit lines of Task 7b (discount switch, owner-approved 2026-12-14).
 //
 //   * the comparison's "Streaming to your own channel" row: the Event Pass column says "Unlimited streams to your own channel (YouTube,
-//     Facebook, Twitch)" with "up to 8 courts at once" under it; Community and Pro say "1 Seazn credit per match";
+//     Facebook, Twitch)" with the pass's courts ("up to N courts at once") under it; Community and Pro say what a match costs ("N Seazn credit per match");
 //   * every included-credit line says what the credits are worth: the table's "Free match streams" row and the phone accordion, the Community
-//     and Pro cards' chips and the Event Pass ticket ("20 Seazn credits / month, worth $29.99"), in the visitor's currency.
+//     and Pro cards' chips and the Event Pass ticket ("N Seazn credits / month, worth $X"), in the visitor's currency.
 //
 // Rendered through react-dom/server like pricing-page.test.tsx, whose mock header this repeats (a test file owns its own mocks). The builder's
 // rules (a dash for a cell it cannot read, a currency with no pack price) are `lib/__tests__/pricing-matrix-stream-rows.test.ts`'s; this file
@@ -39,7 +39,7 @@ import { PRICING_PLAN_KEYS } from "@/lib/pricing-matrix";
 import { formatMinor, SUPPORTED_CURRENCIES } from "@/lib/currency";
 import { STREAM_CREDIT_PACKS, streamPackAmountMinor } from "@/lib/stream-credit-packs";
 import { streamCost } from "@/server/relay/domain/stream-cost";
-import { v577Matrix, v577Row } from "@/lib/__tests__/_v577-plan-rows";
+import { v577Count, v577Matrix, v577Row } from "@/lib/__tests__/_v577-plan-rows";
 import enMarketing from "@/dictionaries/en/marketing.json";
 import esMarketing from "@/dictionaries/es/marketing.json";
 import frMarketing from "@/dictionaries/fr/marketing.json";
@@ -51,14 +51,15 @@ const DICT = { en: enMarketing, es: esMarketing, fr: frMarketing, nl: nlMarketin
 const OWN = "streaming.own_channel_free";
 const COURTS = "streaming.courts_at_once.max";
 const CREDITS = "streaming.credits.monthly";
-/** V577's counts: Community 5 a month, the pass 10 once, Pro 20 a month. Inputs to the page; what they are worth is worked below. */
-const COUNT: Record<string, number> = { community: 5, event_pass: 10, pro: 20 };
+/** What V577 grants each plan: Community's and Pro's a month, the pass's once. READ from V577's own `v577_set_int` calls, never typed here. */
+const COUNT: Record<string, number> = Object.fromEntries(PRICING_PLAN_KEYS.map((plan) => [plan, v577Count(plan, CREDITS)]));
 
-const ROWS: typeof h.rows = [
+/** The rows the page's `sql` returns: V577's two stream-limit rows plus a credit count per plan (the V577 ones unless a test hands its own). */
+const rowsFor = (counts: Record<string, number>): typeof h.rows => [
   ...Object.entries(v577Matrix([OWN, COURTS], PRICING_PLAN_KEYS)).flatMap(([feature, plans]) =>
     Object.entries(plans).map(([plan_key, c]) => ({ plan_key, feature_key: feature, bool_value: c.bool_value, int_value: c.int_value })),
   ),
-  ...PRICING_PLAN_KEYS.map((plan_key) => ({ plan_key, feature_key: CREDITS, bool_value: null, int_value: COUNT[plan_key]! })),
+  ...PRICING_PLAN_KEYS.map((plan_key) => ({ plan_key, feature_key: CREDITS, bool_value: null, int_value: counts[plan_key]! })),
 ];
 
 afterEach(() => {
@@ -77,17 +78,20 @@ const pluralOf = (locale: string, n: number) => new Intl.PluralRules(locale).sel
 const say = (locale: string, key: string, n: number, vars: Record<string, string | number> = {}) =>
   fill(DICT[locale]![`${key}.${pluralOf(locale, n)}`] ?? DICT[locale]![`${key}.other`]!, { count: n, ...vars });
 
-/** What `n` credits are worth in `currency`, worked from the pack table by this test's own route (float rates, Math.round). `packs` are the ones on sale. */
+/** What `n` credits are worth in `currency`, worked from the pack table by this test's own route (float rates; `Math.round` to the minor unit,
+ *  and DOWN to a whole rupee for INR: the owner's ruling of 2026-12-14). `packs` are the ones on sale. */
 const worth = (n: number, currency: Currency, packs = STREAM_CREDIT_PACKS): string | null => {
   const rates = packs.flatMap((p) => {
     const a = streamPackAmountMinor(p, currency);
     return a === undefined ? [] : [a / p.credits];
   });
-  return rates.length === 0 ? null : formatMinor(Math.round(n * Math.min(...rates)), currency);
+  if (rates.length === 0) return null;
+  const exact = n * Math.min(...rates);
+  return formatMinor(currency === "inr" ? Math.floor(exact / 100) * 100 : Math.round(exact), currency);
 };
 
-const render = async (lang = "en") => {
-  h.rows = ROWS;
+const render = async (lang = "en", counts: Record<string, number> = COUNT) => {
+  h.rows = rowsFor(counts);
   const markup = renderToStaticMarkup(await PricingPage({ params: Promise.resolve({ lang }) }));
   const plain = decode(markup.replace(/<[^>]*>/g, " ").replace(/\s+/g, " "));
   return { markup, plain };
@@ -178,13 +182,41 @@ describe("/pricing says what streaming to your own channel costs on each plan, a
     expect(checked, "anti-vacuity: three lines x currencies x languages").toBe(3 * SUPPORTED_CURRENCIES.length * LOCALES.length);
   });
 
-  it("is the owner's worked check on the English USD page: Pro 20 worth $29.99, Community 5 worth $7.50 (not the 5-pack's price), the pass's 10 worth $15", async () => {
+  it("says each plan's count at the cheapest rate on the English USD page, and a count equal to a dearer pack's size is not that pack's price", async () => {
+    const { markup } = await render("en");
+    const at = (n: number) => ({ price: worth(n, "usd")! });
+    expect(chipOf(markup, "bg-purple-100\\/70")).toBe(say("en", "pricing.streams.perMonthWorth", COUNT.pro!, at(COUNT.pro!)));
+    expect(chipOf(markup, "bg-slate-100")).toBe(say("en", "pricing.streams.perMonthWorth", COUNT.community!, at(COUNT.community!)));
+    expect(stubLine(markup)).toBe(say("en", "pricing.streams.passGrantWorth", COUNT.event_pass!, at(COUNT.event_pass!)));
+    // The differential, on counts this test picks from the catalogue: Community granted exactly a DEARER-per-credit pack's credits is worth
+    // that count at the best rate, not the pack's own price.
+    const rate = (p: (typeof STREAM_CREDIT_PACKS)[number]) => streamPackAmountMinor(p, "usd")! / p.credits;
+    const cheapest = Math.min(...STREAM_CREDIT_PACKS.map(rate));
+    const dearer = STREAM_CREDIT_PACKS.filter((p) => rate(p) > cheapest);
+    expect(dearer.length, "premise: some pack costs more per credit than the best one").toBeGreaterThan(0);
+    for (const p of dearer) {
+      const r = await render("en", { ...COUNT, community: p.credits });
+      const chip = chipOf(r.markup, "bg-slate-100");
+      expect(chip).toBe(say("en", "pricing.streams.perMonthWorth", p.credits, { price: worth(p.credits, "usd")! }));
+      expect(chip, `${p.credits} credits is not the ${p.credits}-pack's price`).not.toContain(`worth ${formatMinor(streamPackAmountMinor(p, "usd")!, "usd")}`);
+    }
+  });
+
+  it("says INR in whole rupees, cut down: the exact worth has paise on some plan, and the page never rounds it up a rupee", async () => {
+    h.currency = "inr";
     const { markup, plain } = await render("en");
-    expect(chipOf(markup, "bg-purple-100\\/70")).toBe("20 Seazn credits / month, worth $29.99");
-    expect(chipOf(markup, "bg-slate-100")).toBe("5 Seazn credits / month, worth $7.50");
-    expect(stubLine(markup)).toBe("+10 Seazn credits, worth $15, one-time. They expire when the pass ends.");
-    // The 5-pack's own price is on no line: Community's worth is a rate, not a pack.
-    expect(plain).not.toContain(`worth ${formatMinor(streamPackAmountMinor(STREAM_CREDIT_PACKS.find((p) => p.credits === 5)!, "usd")!, "usd")}`);
+    const rate = Math.min(...STREAM_CREDIT_PACKS.map((p) => streamPackAmountMinor(p, "inr")! / p.credits));
+    let withPaise = 0;
+    for (const plan of PRICING_PLAN_KEYS) {
+      const exact = COUNT[plan]! * rate;
+      expect(plain, `${plan}: the whole rupees below the exact value`).toContain(`worth ${formatMinor(Math.floor(exact / 100) * 100, "inr")}`);
+      if (exact % 100 !== 0) {
+        withPaise += 1;
+        expect(plain, `${plan}: not rounded up`).not.toContain(`worth ${formatMinor(Math.ceil(exact / 100) * 100, "inr")}`);
+      }
+    }
+    expect(withPaise, "anti-vacuity: a plan whose exact worth has paise").toBeGreaterThan(0);
+    expect(markup).not.toMatch(/worth ₹[\d,]+\.\d/);
   });
 
   it("states LIST prices while the discount switch has the credit packs, the pass and Pro on sale: the worth does not move", async () => {
@@ -206,23 +238,25 @@ describe("/pricing says what streaming to your own channel costs on each plan, a
     expect(worthLines(on).table.every((d) => d !== null && /^worth \$/.test(d)), "and they are worth lines").toBe(true);
   });
 
-  it("follows what can be bought: with the 20-pack off sale every worth uses the 5-pack's rate, and with every pack off no 'worth' is said anywhere", async () => {
+  it("follows what can be bought: with the best-value pack off sale every worth uses the next one's rate, and with every pack off no 'worth' is said anywhere", async () => {
+    const rate = (p: (typeof STREAM_CREDIT_PACKS)[number]) => streamPackAmountMinor(p, "usd")! / p.credits;
+    const best = STREAM_CREDIT_PACKS.reduce((a, b) => (rate(b) < rate(a) ? b : a));
     const before = await render("en");
-    sale.stream_pack_20 = false;
-    const rest = STREAM_CREDIT_PACKS.filter((p) => p.credits !== 20);
+    (sale as Record<string, boolean>)[`stream_pack_${best.size}`] = false;
+    const rest = STREAM_CREDIT_PACKS.filter((p) => p !== best);
     const mid = await render("en");
-    expect(chipOf(mid.markup, "bg-purple-100\\/70")).toBe(`20 Seazn credits / month, worth ${worth(20, "usd", rest)}`);
+    const perMonth = (n: number, packs?: typeof rest) => say("en", "pricing.streams.perMonthWorth", n, { price: worth(n, "usd", packs)! });
+    expect(chipOf(mid.markup, "bg-purple-100\\/70")).toBe(perMonth(COUNT.pro!, rest));
     expect(chipOf(mid.markup, "bg-purple-100\\/70"), "premise: the rate moved").not.toBe(chipOf(before.markup, "bg-purple-100\\/70"));
-    expect(tableRow(tableOf(mid.markup), enMarketing["pricing.matrix.streaming.credits.monthly"])[2]!.detail).toBe(`worth ${worth(20, "usd", rest)}`);
+    expect(tableRow(tableOf(mid.markup), enMarketing["pricing.matrix.streaming.credits.monthly"])[2]!.detail).toBe(`worth ${worth(COUNT.pro!, "usd", rest)}`);
 
-    sale.stream_pack_1 = false;
-    sale.stream_pack_5 = false;
+    for (const p of STREAM_CREDIT_PACKS) (sale as Record<string, boolean>)[`stream_pack_${p.size}`] = false;
     const none = await render("en");
     expect(none.plain, "no pack on sale: nothing is worth anything").not.toMatch(/\bworth\b/);
     // The counts are still there, as they were before the worth existed.
-    expect(chipOf(none.markup, "bg-purple-100\\/70")).toBe("20 Seazn credits / month");
-    expect(chipOf(none.markup, "bg-slate-100")).toBe("5 Seazn credits / month");
-    expect(stubLine(none.markup)).toBe("+10 Seazn credits, one-time. They expire when the pass ends.");
+    expect(chipOf(none.markup, "bg-purple-100\\/70")).toBe(say("en", "pricing.streams.perMonth", COUNT.pro!));
+    expect(chipOf(none.markup, "bg-slate-100")).toBe(say("en", "pricing.streams.perMonth", COUNT.community!));
+    expect(stubLine(none.markup)).toBe(say("en", "pricing.streams.passGrant", COUNT.event_pass!));
     expect(tableRow(tableOf(none.markup), enMarketing["pricing.matrix.streaming.credits.monthly"]).map((c) => c.detail)).toEqual([null, null, null]);
   });
 

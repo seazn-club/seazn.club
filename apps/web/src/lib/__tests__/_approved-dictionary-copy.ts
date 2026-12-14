@@ -1450,23 +1450,12 @@ export const APPROVED_DICTIONARY_COPY: ApprovedValue[] = [
   {
     file: "marketing",
     key: "pricing.matrix.streaming.own_channel_free.unlimited",
-    why: "the Event Pass cell of the comparison's 'Streaming to your own channel' row (owner-approved 2026-12-14, Task 7b: 'Unlimited streams to your own channel (YouTube, Facebook, Twitch)'). 'Unlimited' is checked against the engine, not asserted: streamCost('own_channel', {ownChannelFree:true}) is 0 credits and admit() has no count-of-streams ceiling, only courts at once, the phone and recording storage (pricing-matrix-stream-rows.test.ts runs 100 admissions at a zero balance). It is shown only for a plan whose streaming.own_channel_free cell is true, so a plan that does not hold the flag can never say it.",
+    why: "the Event Pass cell of the comparison's 'Streaming to your own channel' row (owner-approved 2026-12-14, Task 7b: 'Unlimited streams to your own channel (YouTube, Facebook, Twitch)'). 'Unlimited' is checked against the engine, not asserted: streamCost('own_channel', {ownChannelFree:true}) is 0 credits and admit() has no count-of-streams ceiling, only courts at once, the phone and recording storage (pricing-matrix-stream-rows.test.ts reads AdmitInput's own declaration for any count of streams, and sweeps free admissions over balances and restarts). It is shown only for a plan whose streaming.own_channel_free cell is true, so a plan that does not hold the flag can never say it.",
     text: {
       en: "Unlimited streams to your own channel (YouTube, Facebook, Twitch)",
       es: "Emisiones ilimitadas a tu propio canal (YouTube, Facebook, Twitch)",
       fr: "Diffusions illimitées sur votre propre chaîne (YouTube, Facebook, Twitch)",
       nl: "Onbeperkte streams naar je eigen kanaal (YouTube, Facebook, Twitch)",
-    },
-  },
-  {
-    file: "marketing",
-    key: "pricing.matrix.streaming.own_channel_free.note",
-    why: "the hover note of the own-channel row. It adds a carve-out the owner's two strings do not carry, flagged for the owner's veto (Task 7b report): Seazn video (a stream out of Seazn's own relay) costs a Seazn credit per match on EVERY plan, the pass included, because streamCost() charges 'seazn' and 'composed' paths 1 credit and waives only 'own_channel' via own_channel_free. Without it 'Unlimited' reads as 'all streaming is free on a pass'.",
-    text: {
-      en: "Your own channel, like YouTube. Seazn video still costs a Seazn credit per match on every plan, even with an Event Pass.",
-      es: "Tu propio canal, como YouTube. El vídeo de Seazn sigue costando un crédito Seazn por partido en todos los planes, incluso con un Event Pass.",
-      fr: "Votre propre chaîne, comme YouTube. La vidéo Seazn coûte toujours un crédit Seazn par match sur tous les plans, même avec un Event Pass.",
-      nl: "Je eigen kanaal, zoals YouTube. Seazn-video kost nog steeds een Seazn-credit per wedstrijd bij elk plan, ook met een Event Pass.",
     },
   },
   {

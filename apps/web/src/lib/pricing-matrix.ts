@@ -455,7 +455,7 @@ export function buildPricingSections(data: MatrixData, ctx: PricingCellContext):
 
 /**
  * The sections a table with only `columns` should print. A row whose ONLY ticks sit in a column that is not shown would print dashes
- * under every column that is: "Free on an Event Pass" with the pass off sale reads as "not free". So that row leaves with its column,
+ * under every column that is: a row ticked under the Event Pass alone, with the pass off sale, reads as "not included". So that row leaves with its column,
  * and a section left with no rows leaves with them. A row with no tick anywhere (a figure, a note) is never hidden by this: it has
  * something to say to whoever is left. A tick is a cell that starts with the check mark, so "✓ 5%" counts as one.
  */

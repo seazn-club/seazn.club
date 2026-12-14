@@ -24,6 +24,7 @@ import {
 import { ALL_PLAN_KEYS, PASS_KEYS, RETIRED_PASS_KEYS } from "@/lib/currency";
 import { ENTITLEMENT_DOMAINS } from "@/lib/entitlement-domains";
 import { sql } from "@/lib/db";
+import { streamCost } from "@/server/relay/domain/stream-cost";
 import { v577Matrix, v577Row } from "./_v577-plan-rows";
 import type { Dict, Locale } from "@/lib/i18n-constants";
 import enMarketing from "@/dictionaries/en/marketing.json";
@@ -35,6 +36,12 @@ import nlMarketing from "@/dictionaries/nl/marketing.json";
 // file is about the PIVOT, not those words (`pricing-matrix-stream-rows.test.ts` owns them): every call here asks in English, USD, unless
 // a test names a locale (the fees row's percent is the one that reads it).
 const MARKETING: Record<string, Dict> = { en: enMarketing, es: esMarketing, fr: frMarketing, nl: nlMarketing } as unknown as Record<string, Dict>;
+/** What one paid own-channel match costs, in the dictionary's English: the number is the engine's `streamCost`, the singular or plural the dictionary's. */
+const PER_MATCH = (() => {
+  const n = streamCost("own_channel", { ownChannelFree: false }).credits;
+  const key = `pricing.matrix.streaming.own_channel_free.perMatch.${new Intl.PluralRules("en").select(n) === "one" ? "one" : "other"}`;
+  return (enMarketing as unknown as Record<string, string>)[key]!.replace("{count}", String(n));
+})();
 const buildPricingSections = (data: MatrixData, locale: string = "en") =>
   buildSections(data, { locale: locale as Locale, dict: MARKETING[locale]!, currency: "usd" });
 
@@ -1032,8 +1039,8 @@ describe("buildPricingSections: the Screens section", () => {
   });
 });
 
-// Plan limits D7 (owner, 2026-12-13): the streaming section gains two rows, "Free on an Event Pass" and "Courts streaming at once", straight
-// after the free-streams row. Both read `plan_entitlements` like every other row; what V577 declared for them is the oracle here.
+// Plan limits D7 (owner, 2026-12-13): the streaming section gains two rows, "Streaming to your own channel" (first "Free on an Event Pass", a
+// tick; since 2026-12-14 a sentence in every column) and "Courts streaming at once", straight after the free-streams row. Both read `plan_entitlements` like every other row; what V577 declared for them is the oracle here.
 describe("buildPricingSections: the streaming section's two plan-limit rows (D7)", () => {
   const SECTION = "pricing.matrix.section.streaming";
   const OWN = "streaming.own_channel_free";
@@ -1059,14 +1066,14 @@ describe("buildPricingSections: the streaming section's two plan-limit rows (D7)
   it("says what a stream to your own channel costs on each plan: the sentence on the plan V577 grants it to, the cost of a match on the rest", () => {
     // The wording and the per-locale cases are `pricing-matrix-stream-rows.test.ts`'s; this is the pivot: WHICH plan's cell says which.
     const unlimited = enMarketing["pricing.matrix.streaming.own_channel_free.unlimited"];
-    const expected = Object.fromEntries(PRICING_PLAN_KEYS.map((p) => [p, v577Row(p, OWN).bool_value === true ? unlimited : "1 Seazn credit per match"]));
+    const expected = Object.fromEntries(PRICING_PLAN_KEYS.map((p) => [p, v577Row(p, OWN).bool_value === true ? unlimited : PER_MATCH]));
     expect(rowOf(DATA, OWN_LABEL).cells).toEqual(expected);
     // The differential: the three columns do not all say the same, so a row that said one thing everywhere cannot pass.
     expect(Object.values(expected).filter((c) => c === unlimited), "one plan is granted it").toHaveLength(1);
     expect(expected.event_pass, "the pass is that plan").toBe(unlimited);
     // The cell is READ: flipping the pass off and Community on swaps the two columns.
     const flipped = { ...DATA, [OWN]: { ...DATA[OWN], event_pass: cell(null, false), community: cell(null, true) } };
-    expect(rowOf(flipped, OWN_LABEL).cells).toMatchObject({ community: unlimited, event_pass: "1 Seazn credit per match", pro: "1 Seazn credit per match" });
+    expect(rowOf(flipped, OWN_LABEL).cells).toMatchObject({ community: unlimited, event_pass: PER_MATCH, pro: PER_MATCH });
     // An unloaded table says nothing about it.
     expect(rowOf({} as MatrixData, OWN_LABEL).cells).toEqual({ community: "—", event_pass: "—", pro: "—" });
   });
@@ -1099,8 +1106,8 @@ describe("buildPricingSections: the streaming section's two plan-limit rows (D7)
 });
 
 // Plan limits D7 review (owner, 2026-12-13): the Event Pass column leaves the table while the pass is off sale (config/on-sale.json). A
-// row whose ONLY tick is in a column that left would then print dashes everywhere, and "Free on an Event Pass" with two dashes reads as
-// "not free". `sectionsForColumns` is the one rule that hides such a row (and a heading left over nothing).
+// row whose ONLY tick is in a column that left would then print dashes everywhere, and a pass-only tick with two dashes beside it reads as
+// "not included" (the own-channel row used to be one; it says something in every column now, so it stays). `sectionsForColumns` is the one rule that hides such a row (and a heading left over nothing).
 describe("sectionsForColumns: a row whose only tick is in a column that is not shown is not shown", () => {
   const OWN_LABEL = "pricing.matrix.streaming.own_channel_free";
   const ALL: readonly PricingPlanKey[] = PRICING_PLAN_KEYS;
@@ -1131,7 +1138,7 @@ describe("sectionsForColumns: a row whose only tick is in a column that is not s
     expect(before).toContain(OWN_LABEL);
     expect(after).toContain(OWN_LABEL);
     const cellsLeft = sectionsForColumns(sections, NO_PASS).flatMap((s) => s.rows).find((r) => r.labelKey === OWN_LABEL)!.cells;
-    expect([cellsLeft.community, cellsLeft.pro], "what is left of the row").toEqual(["1 Seazn credit per match", "1 Seazn credit per match"]);
+    expect([cellsLeft.community, cellsLeft.pro], "what is left of the row").toEqual([PER_MATCH, PER_MATCH]);
     expect(after, "and no other row left either").toEqual(before);
   });
 

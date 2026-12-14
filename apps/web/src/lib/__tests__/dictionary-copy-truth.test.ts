@@ -1090,10 +1090,10 @@ describe.skipIf(!HAS_DB)("the four-locale dictionaries say what the resolver enf
     // in the in-app comparison (`pricing.matrix.realtime.scores(.note)`, `upgrade.limit.realtime.scores(.note)`: 4 keys x 4 locales; the two
     // plan-card lines `billing.community.f7` and `billing.pro.f7` changed their text and kept their pins).
     // 436 -> 440: plan-limits D8 pinned the owner-approved line beside the pass ticket, `pricing.pass.vsPro` (1 key x 4 locales).
-    // 440 -> 484: discount switch Task 7b (owner, 2026-12-14) pinned the own-channel row's sentences (`pricing.matrix.streaming.own_channel_free.unlimited`,
-    // `.note`, `.perMatch.one/other`, `courts_at_once.upTo.one/other`: 6 keys) and the included-credit "worth" lines (`pricing.streams.worth`,
-    // `perMonthWorth.one/other`, `passGrantWorth.one/other`: 5 keys), 11 keys x 4 locales.
-    expect(APPROVED_DICTIONARY_COPY.length * DICTIONARY_LOCALES.length).toBe(484);
+    // 440 -> 480: discount switch Task 7b (owner, 2026-12-14) pinned the own-channel row's sentences (`pricing.matrix.streaming.own_channel_free.unlimited`,
+    // `.perMatch.one/other`, `courts_at_once.upTo.one/other`: 5 keys) and the included-credit "worth" lines (`pricing.streams.worth`,
+    // `perMonthWorth.one/other`, `passGrantWorth.one/other`: 5 keys), 10 keys x 4 locales.
+    expect(APPROVED_DICTIONARY_COPY.length * DICTIONARY_LOCALES.length).toBe(480);
     // Every entry must say what it claims and what decides it — a pin with no
     // `why` is a snapshot, and a snapshot teaches the next editor to re-record
     // rather than to re-check.
@@ -1239,14 +1239,14 @@ describe.skipIf(!HAS_DB)("the four-locale dictionaries say what the resolver enf
     },
     {
       // Task 7b (discount switch, owner 2026-12-14): the own-channel row stopped being a tick and became sentences. Each one is a claim
-      // about what a stream costs, so each is pinned: the Event Pass's "Unlimited streams ..." and the courts line under it, the cost of a
-      // match on the other plans, and the hover note's carve-out that Seazn video still costs a credit. The row's LABEL stays in the exempt bucket below.
-      match: /^pricing\.matrix\.streaming\.(own_channel_free\.(unlimited|note|perMatch\.(one|other))|courts_at_once\.upTo\.(one|other))$/,
+      // about what a stream costs, so each is pinned: the Event Pass's "Unlimited streams ..." and the courts line under it, and the cost of a
+      // match on the other plans. The row's LABEL and its hover note ("Your own channel, like YouTube.") stay in the exempt bucket below.
+      match: /^pricing\.matrix\.streaming\.(own_channel_free\.(unlimited|perMatch\.(one|other))|courts_at_once\.upTo\.(one|other))$/,
       pinned: true,
       why: "the own-channel streaming row's sentences: what a stream to your own channel costs on each plan (nothing on the Event Pass, a Seazn credit per match elsewhere) and how many courts the pass streams at once, each worked out live from streamCost() and the courts row, with the words around them the claim",
     },
     {
-      match: /^pricing\.(?!matrix\.(orgs\.max_owned|fees|sponsors\.monetize)\.note$|matrix\.formatMax$|matrix\.streaming\.(own_channel_free\.(unlimited|note|perMatch\.(one|other))|courts_at_once\.upTo\.(one|other))$)(matrix|table)\./,
+      match: /^pricing\.(?!matrix\.(orgs\.max_owned|fees|sponsors\.monetize)\.note$|matrix\.formatMax$|matrix\.streaming\.(own_channel_free\.(unlimited|perMatch\.(one|other))|courts_at_once\.upTo\.(one|other))$)(matrix|table)\./,
       pinned: false,
       why: "row labels and column headers of the comparison table. Every VALUE in that table is rendered live from plan_entitlements by lib/pricing-matrix.ts, so the labels name features rather than asserting anything about them. This rule once swallowed pricing.matrix.orgs.max_owned.note, a full sentence quoting a rate, so the exempt side is now scanned by the claim vocabularies too — pricing.matrix.fees.note is excluded the same way and for the same reason. pricing.matrix.enterpriseOnly.note stays IN this bucket: 'Enterprise only — talk to us' routes the reader, it asserts no checkable rate or grant, which is the same shape pricing.enterprise.link already is",
     },

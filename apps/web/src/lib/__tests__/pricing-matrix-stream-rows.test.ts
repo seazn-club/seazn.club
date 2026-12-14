@@ -9,6 +9,12 @@
 // never typed here: the credit cost from `streamCost`, the courts from V577's rows, the worth from `STREAM_CREDIT_PACKS`. The words are
 // the dictionary's, per locale.
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { createRequire } from "node:module";
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
+
+// `import ts from "typescript"` makes Vite inline-transform the ~9 MB typescript.js (see __tests__/app-module-exports.test.ts).
+const ts: typeof import("typescript") = createRequire(import.meta.url)("typescript");
 
 const sale = vi.hoisted(() => ({ event_pass: true, stream_pack_1: true, stream_pack_5: true, stream_pack_20: true, credits_10: true, credits_25: true, credits_50: true, credits_100: true, seazn_hosted: true }));
 vi.mock("@/config/on-sale.json", () => ({ default: sale }));
@@ -26,7 +32,7 @@ import { STREAM_CREDIT_PACKS, streamPackAmountMinor } from "@/lib/stream-credit-
 import { streamCost, streamPathOf, type DestinationKind } from "@/server/relay/domain/stream-cost";
 import { admit } from "@/server/relay/domain/session";
 import type { Dict, Locale } from "@/lib/i18n-constants";
-import { v577Matrix, v577Row } from "./_v577-plan-rows";
+import { v577Count, v577Matrix, v577Row } from "./_v577-plan-rows";
 import en from "@/dictionaries/en/marketing.json";
 import es from "@/dictionaries/es/marketing.json";
 import fr from "@/dictionaries/fr/marketing.json";
@@ -49,8 +55,8 @@ const CREDITS_LABEL = `pricing.matrix.${CREDITS}`;
 const PLANS: readonly PricingPlanKey[] = PRICING_PLAN_KEYS;
 
 const cell = (int: number | null = null, bool: boolean | null = null) => ({ int_value: int, bool_value: bool });
-/** V577's own rows for the two plan-limit keys, plus the credit counts each plan is granted (V577: Community 5 a month, the pass 10 once, Pro 20). */
-const CREDIT_COUNTS: Record<PricingPlanKey, number> = { community: 5, event_pass: 10, pro: 20 };
+/** V577's own rows for the two plan-limit keys, plus the credit counts each plan is granted: read from V577's `v577_set_int` calls, never typed. */
+const CREDIT_COUNTS: Record<PricingPlanKey, number> = Object.fromEntries(PLANS.map((p) => [p, v577Count(p, CREDITS)])) as Record<PricingPlanKey, number>;
 const DATA: MatrixData = {
   ...v577Matrix([OWN, COURTS], PLANS),
   [CREDITS]: Object.fromEntries(PLANS.map((p) => [p, cell(CREDIT_COUNTS[p])])),
@@ -64,10 +70,11 @@ const rowOf = (data: MatrixData, labelKey: string, c: PricingCellContext = ctx()
 };
 /** A dictionary string with its `{vars}` filled the way the page fills them. */
 const fill = (s: string, vars: Record<string, string | number>) => s.replace(/\{(\w+)\}/g, (_, k) => String(vars[k]));
-/** The unit price the test computes the worth from, by its OWN route (floats and Math.round), not the function's integer one. */
-const worthOf = (n: number, currency: Currency): number => {
-  const rate = Math.min(...STREAM_CREDIT_PACKS.map((p) => streamPackAmountMinor(p, currency)! / p.credits));
-  return Math.round(n * rate);
+/** What `n` credits are worth, by the test's OWN route (float rates; `Math.round` to the minor unit, and to a whole rupee DOWN for INR: the
+ *  owner's ruling of 2026-12-14), not the function's integer one. `packs` are the ones a buyer can buy. */
+const worthOf = (n: number, currency: Currency, packs: readonly (typeof STREAM_CREDIT_PACKS)[number][] = STREAM_CREDIT_PACKS): number => {
+  const rate = Math.min(...packs.map((p) => streamPackAmountMinor(p, currency)! / p.credits));
+  return currency === "inr" ? Math.floor((n * rate) / 100) * 100 : Math.round(n * rate);
 };
 
 describe("the claim: an Event Pass streams to your own channel without a limit on how many (the engine, not the copy)", () => {
@@ -97,16 +104,47 @@ describe("the claim: an Event Pass streams to your own channel without a limit o
     expect(checked, "anti-vacuity: the three platforms the cell names").toBe(3);
   });
 
-  it("the free stream needs no credit and has no count to run out of: it is admitted on a balance of 0, as often as it is asked", () => {
-    // `admit` has no field for how many streams the organisation has started: the only ceilings on a free stream are the courts streaming
-    // NOW, the plan and the phone. So asked a hundred times in turn (each one over before the next), every ask is admitted.
+  it("admission is given no count of streams and no period: a free stream has nothing to run out of (read from AdmitInput's own declaration)", () => {
+    // `admit(i: AdmitInput)` decides on what it is GIVEN. If the declaration carried "streams started this month" (or any such count), the
+    // word "Unlimited" would be a claim about a ceiling the engine can enforce. So the declaration is read, field by field, nested ones too.
+    const text = readFileSync(resolve(import.meta.dirname, "../../server/relay/domain/session.ts"), "utf8");
+    const sf = ts.createSourceFile("session.ts", text, ts.ScriptTarget.Latest, true);
+    const names: string[] = [];
+    const collect = (members: import("typescript").NodeArray<import("typescript").TypeElement>) => {
+      for (const m of members) {
+        if (!ts.isPropertySignature(m) || !m.name) continue;
+        names.push(m.name.getText(sf));
+        if (m.type && ts.isTypeLiteralNode(m.type)) collect(m.type.members);
+      }
+    };
+    sf.forEachChild((n) => {
+      if (ts.isInterfaceDeclaration(n) && n.name.text === "AdmitInput") collect(n.members);
+    });
+    console.log(`AdmitInput fields read=${names.length}: ${names.join(", ")}`);
+    expect(names.length, "anti-vacuity: the interface was found and its fields read").toBeGreaterThanOrEqual(10);
+    // The two fields the claim DOES rest on are there (so the reader reads the right declaration): the credit cost and the courts ceiling.
+    expect(names).toEqual(expect.arrayContaining(["creditCost", "courts", "streaming", "max"]));
+    const COUNTS_STREAMS = /count|total|quota|period|month|week|used|started|allowance|budget|remaining|perDay|perOrg/i;
+    expect(names.filter((n) => COUNTS_STREAMS.test(n)), "a field that counts streams over time would make 'Unlimited' false").toEqual([]);
+  });
+
+  it("a free stream's admission does not turn on the balance or a restart: every combination is admitted (and a paid one is refused, so the sweep can fail)", () => {
+    const max = v577Row("event_pass", COURTS).int_value!;
     let admitted = 0;
-    for (let i = 0; i < 100; i++) {
-      const r = admit({ ...ADMIT, courts: { streaming: 0, max: 8 } });
-      expect(r.ok, `ask ${i}`).toBe(true);
-      if (r.ok) admitted += 1;
+    for (const balance of [0, 1, 1_000_000]) {
+      for (const restartWithinReuseWindow of [false, true]) {
+        for (let streaming = 0; streaming < max; streaming++) {
+          const r = admit({ ...ADMIT, balance, restartWithinReuseWindow, courts: { streaming, max } });
+          expect(r.ok, `balance ${balance}, restart ${restartWithinReuseWindow}, ${streaming} of ${max} courts`).toBe(true);
+          admitted += 1;
+        }
+      }
     }
-    expect(admitted, "anti-vacuity: the asks were counted").toBe(100);
+    console.log(`free admissions checked=${admitted}`);
+    expect(admitted, "anti-vacuity: balances x restarts x court counts").toBe(3 * 2 * max);
+    // The same ladder, a paid stream, an empty balance and no free restart: refused for want of a credit. Without this the sweep above could
+    // pass on an `admit` that ignored `balance` and `creditCost` altogether.
+    expect(admit({ ...ADMIT, creditCost: 1, balance: 0, restartWithinReuseWindow: false })).toMatchObject({ ok: false, refusal: "no_credits" });
   });
 
   it("the one ceiling is courts at once: the pass's own figure admits up to it and refuses past it, naming the limit", () => {
@@ -117,7 +155,7 @@ describe("the claim: an Event Pass streams to your own channel without a limit o
     expect(refused).toMatchObject({ ok: false, refusal: "courts_at_once", limit: max });
   });
 
-  it("is a claim about the OWN channel only: Seazn video costs a credit on a pass (the note says so), and a paid stream is refused on a balance of 0", () => {
+  it("is a claim about the OWN channel only: Seazn video costs a credit even on a pass, and a paid stream is refused on a balance of 0", () => {
     const seazn = streamPathOf({ mode: "passthrough", targetKind: "seazn" });
     expect(streamCost(seazn, { ownChannelFree: true }).credits).toBeGreaterThan(0);
     expect(admit({ ...ADMIT, creditCost: 1 })).toMatchObject({ ok: false, refusal: "no_credits" });
@@ -208,13 +246,23 @@ describe("'Free match streams': every plan's included credits are worth somethin
   const worthText = (locale: Locale, n: number, currency: Currency) =>
     fill(DICTS[locale]["pricing.streams.worth"]!, { price: formatMinor(worthOf(n, currency), currency) });
 
-  it("the owner's worked check, USD: Pro 20 is $29.99, Community 5 is $7.50 (not the 5-pack's price), the pass's 10 is $15", () => {
+  it("USD: each plan's worth is its count at the cheapest rate, and the cells themselves are the counts they were (the pass's a one-off '+')", () => {
     const row = rowOf(DATA, CREDITS_LABEL);
-    expect(row.details).toEqual({ community: "worth $7.50", event_pass: "worth $15", pro: "worth $29.99" });
-    // ...and the cells themselves are the counts they were, with the pass's a one-off "+".
-    expect(row.cells).toEqual({ community: "5", event_pass: "+10", pro: "20" });
-    // The 5-pack costs $8.99: the Community line is NOT that, nor the 5-pack's per-credit rate.
-    expect(streamPackAmountMinor(STREAM_CREDIT_PACKS.find((p) => p.credits === 5)!, "usd")).not.toBe(750);
+    expect(row.details).toEqual(Object.fromEntries(PLANS.map((p) => [p, worthText("en", CREDIT_COUNTS[p], "usd")])));
+    expect(row.cells).toEqual({ community: String(CREDIT_COUNTS.community), event_pass: `+${CREDIT_COUNTS.event_pass}`, pro: String(CREDIT_COUNTS.pro) });
+  });
+
+  it("prices a count at the cheapest rate, never at the price of the pack of that size: a count equal to a dearer pack's credits is not that pack's price", () => {
+    const rate = (p: (typeof STREAM_CREDIT_PACKS)[number]) => streamPackAmountMinor(p, "usd")! / p.credits;
+    const cheapest = Math.min(...STREAM_CREDIT_PACKS.map(rate));
+    const dearer = STREAM_CREDIT_PACKS.filter((p) => rate(p) > cheapest);
+    expect(dearer.length, "premise: some pack costs more per credit than the best one").toBeGreaterThan(0);
+    for (const p of dearer) {
+      const data: MatrixData = { [CREDITS]: { community: cell(p.credits), event_pass: cell(null), pro: cell(null) } };
+      const got = rowOf(data, CREDITS_LABEL).details?.community;
+      expect(got, `${p.credits} credits`).toBe(worthText("en", p.credits, "usd"));
+      expect(got, `${p.credits} credits is not the ${p.credits}-pack's price`).not.toBe(`worth ${formatMinor(streamPackAmountMinor(p, "usd")!, "usd")}`);
+    }
   });
 
   it("derives each from the pack table, for every plan in every currency and language (checked is printed)", () => {
@@ -240,11 +288,22 @@ describe("'Free match streams': every plan's included credits are worth somethin
     expect(seen.size, "the worth is not one string pasted everywhere").toBeGreaterThan(PLANS.length);
   });
 
-  it("INR is priced in rupees by the INR pack, not converted from dollars", () => {
+  it("INR is priced in rupees by the INR pack, not converted from dollars, in WHOLE rupees and cut down (owner, 2026-12-14)", () => {
     const row = rowOf(DATA, CREDITS_LABEL, ctx("en", "inr"));
-    const twenty = STREAM_CREDIT_PACKS.find((p) => p.credits === 20)!;
-    expect(row.details?.pro).toBe(`worth ${formatMinor(streamPackAmountMinor(twenty, "inr")!, "inr")}`);
-    expect(row.details?.pro).toContain("₹");
+    const rate = Math.min(...STREAM_CREDIT_PACKS.map((p) => streamPackAmountMinor(p, "inr")! / p.credits));
+    let withPaise = 0;
+    for (const plan of PLANS) {
+      const exact = CREDIT_COUNTS[plan] * rate;
+      const detail = row.details![plan]!;
+      expect(detail, `${plan}: a rupee price`).toContain("₹");
+      expect(detail, `${plan}: no paise on the page`).not.toMatch(/[.,]\d{2}\b(?!\d)/);
+      expect(detail, `${plan}: the whole rupees under the exact value`).toBe(`worth ${formatMinor(Math.floor(exact / 100) * 100, "inr")}`);
+      if (exact % 100 !== 0) {
+        withPaise += 1;
+        expect(detail, `${plan}: not the rounded-up rupee`).not.toBe(`worth ${formatMinor(Math.ceil(exact / 100) * 100, "inr")}`);
+      }
+    }
+    expect(withPaise, "anti-vacuity: some plan's exact worth has paise, so cutting differs from rounding").toBeGreaterThan(0);
   });
 
   it("a plan with no count, a count of 0 or unlimited has no worth line (a dash and a ∞ price nothing)", () => {
@@ -267,8 +326,7 @@ describe("'Free match streams': every plan's included credits are worth somethin
     const without = rowOf(DATA, CREDITS_LABEL).details!.pro;
     expect(without, "a pack nobody can buy sets no price").not.toBe(before);
     const rest = STREAM_CREDIT_PACKS.filter((p) => p.credits !== 20);
-    const rate = Math.min(...rest.map((p) => streamPackAmountMinor(p, "usd")! / p.credits));
-    expect(without).toBe(`worth ${formatMinor(Math.round(20 * rate), "usd")}`);
+    expect(without).toBe(`worth ${formatMinor(worthOf(20, "usd", rest), "usd")}`);
     sale.stream_pack_1 = false;
     sale.stream_pack_5 = false;
     expect(rowOf(DATA, CREDITS_LABEL).details).toBeUndefined();

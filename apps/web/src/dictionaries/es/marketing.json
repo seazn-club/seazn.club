@@ -1503,7 +1503,7 @@
   "pricing.matrix.streaming.credits.monthly": "Retransmisiones de partido gratis",
   "pricing.matrix.streaming.credits.monthly.note": "Cada mes con Community y Pro; una sola vez con un Event Pass, y esos caducan cuando termina el pase. Una retransmisión cubre un partido, hasta {length}. Se venden más en packs.",
   "pricing.matrix.streaming.own_channel_free": "Emisión en tu propio canal",
-  "pricing.matrix.streaming.own_channel_free.note": "Tu propio canal, como YouTube. El vídeo de Seazn sigue costando un crédito Seazn por partido en todos los planes, incluso con un Event Pass.",
+  "pricing.matrix.streaming.own_channel_free.note": "Tu propio canal, como YouTube.",
   "pricing.matrix.streaming.own_channel_free.unlimited": "Emisiones ilimitadas a tu propio canal (YouTube, Facebook, Twitch)",
   "pricing.matrix.streaming.own_channel_free.perMatch.one": "{count} crédito Seazn por partido",
   "pricing.matrix.streaming.own_channel_free.perMatch.other": "{count} créditos Seazn por partido",
