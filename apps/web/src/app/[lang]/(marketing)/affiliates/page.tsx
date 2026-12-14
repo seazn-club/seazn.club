@@ -82,7 +82,7 @@ export default async function AffiliatesPage({
               <h2 className="font-semibold text-slate-800">{t(d, "affiliates.kit.title")}</h2>
               <p className="text-sm text-slate-500">{t(d, "affiliates.kit.body")}</p>
             </div>
-            <a href={`/${lang}/affiliates/kit`} className="btn btn-ghost shrink-0" data-testid="affiliates-kit-link">
+            <a href={`/${lang}/affiliates/kit`} className="btn btn-ghost min-h-11 shrink-0" data-testid="affiliates-kit-link">
               {t(d, "affiliates.kit.cta")} →
             </a>
           </div>

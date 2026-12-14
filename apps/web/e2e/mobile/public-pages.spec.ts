@@ -951,7 +951,31 @@ test("affiliate kit: chips switch the posts, a pasted link fills them, Copy copi
   const noOverflow = async (when: string) => {
     await expectNoHorizontalScroll(page);
     const found = await overflowingIn(page, ".ak", "*", `${when}: the kit's root (.ak) is missing`);
-    expect(found.clipped, `${when}: boxes that cut their content off`).toEqual([]);
+    // One exemption, checked (class 23): a TEXT field scrolls its own long value (caret, arrow keys, drag-select): native and reachable, not
+    // content that is cut off (the pasted link at 320 is 281px in a 250px field). Each box excused is matched, by the same description
+    // `overflowingIn` gives it, to a text field read straight from the DOM (a textarea, or an input of a text kind): a range or a checkbox
+    // that overflowed would match nothing here and stay in `clipped`.
+    const textFields = await page.locator(".ak").evaluate((root) =>
+      [...root.querySelectorAll<HTMLInputElement | HTMLTextAreaElement>("input, textarea")]
+        .filter((el) => el.tagName === "TEXTAREA" || /^(text|url|email|search|tel)$/.test((el as HTMLInputElement).type))
+        .map((el) => `${el.tagName.toLowerCase()} ${el.scrollWidth}px content in ${el.clientWidth}px`),
+    );
+    const unmatched = [...textFields];
+    const clipped = found.clipped.filter((box) => {
+      const at = unmatched.indexOf(box);
+      if (at < 0) return true;
+      unmatched.splice(at, 1);
+      return false;
+    });
+    expect(clipped, `${when}: boxes that cut their content off`).toEqual([]);
+    // ...and a field that scrolls its value must still FIT its card: the value may run on inside the field, the field may not run out of it.
+    const fit = await page.getByTestId("kit-link-input").evaluate((el) => {
+      const field = el.getBoundingClientRect();
+      const card = el.closest(".ak-linkbox")!.getBoundingClientRect();
+      return { fieldLeft: field.left, fieldRight: field.right, cardLeft: card.left, cardRight: card.right };
+    });
+    expect(fit.fieldLeft, `${when}: the link field starts inside its card`).toBeGreaterThanOrEqual(fit.cardLeft - 0.5);
+    expect(fit.fieldRight, `${when}: the link field ends inside its card`).toBeLessThanOrEqual(fit.cardRight + 0.5);
     // The two exemptions are checked too (class 23): the kit has no scroll rail and no ellipsis or line clamp by design, so a box that
     // lands in either list is a new overflow hiding behind an exemption, not a feature.
     expect(found.scrollable, `${when}: scroll rails (the kit has none)`).toEqual([]);

@@ -120,6 +120,8 @@ describe("/affiliates page", () => {
       expect(kit, `${lang}: kit link not found`).not.toBe("");
       expect(kit, lang).toContain(`href="/${lang}/affiliates/kit"`);
       expect(page.match(/data-testid="affiliates-kit-link"/g), lang).toHaveLength(1);
+      // a real tap target: `.btn` alone is 38px tall, so the link carries Tailwind's 44px minimum (the e2e spec measures the painted box)
+      expect(kit, `${lang}: kit link tap height`).toMatch(/class="[^"]*\bmin-h-11\b/);
       // Judge the CTA's OWN tag: the page carries other external links, so a
       // page-wide match for rel/target would pass with the CTA's attributes gone.
       const cta = page.match(/<a\b[^>]*data-testid="affiliates-join"[^>]*>/)?.[0] ?? "";
