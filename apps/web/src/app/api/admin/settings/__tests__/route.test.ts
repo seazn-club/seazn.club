@@ -13,6 +13,8 @@ import { fakeDiscountCache, fakeDiscountStripe, lockDiscountRows } from "@/lib/_
 const requireSuperadminMock = vi.fn<() => Promise<{ id: string }>>();
 /** True only in the database block: the staff log is a real insert there, a spy alone everywhere else. */
 let writeRealLog = false;
+/** When set, the staff-log write fails: "before" rejects without writing; "after" writes the row and THEN rejects. */
+let failLog: false | "before" | "after" = false;
 const logStaffActionMock = vi.fn<(...args: unknown[]) => Promise<void>>();
 vi.mock("@/lib/admin", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/lib/admin")>();
@@ -23,6 +25,10 @@ vi.mock("@/lib/admin", async (importOriginal) => {
     // them back.
     logStaffAction: (...args: Parameters<typeof actual.logStaffAction>) => {
       logStaffActionMock(...args);
+      if (failLog === "before") return Promise.reject(new Error("the staff log is down"));
+      if (failLog === "after") {
+        return actual.logStaffAction(...args).then(() => Promise.reject(new Error("the staff log failed after its write")));
+      }
       return writeRealLog ? actual.logStaffAction(...args) : Promise.resolve();
     },
   };
@@ -72,6 +78,7 @@ let actor = "";
 beforeEach(() => {
   requireSuperadminMock.mockReset().mockImplementation(async () => ({ id: actor }));
   logStaffActionMock.mockReset();
+  failLog = false;
   platformFeeDefaultMock.mockReset().mockResolvedValue(5);
   setPlatformFeeDefaultMock.mockReset().mockResolvedValue(undefined);
   fakeDiscountCache.reset();
@@ -172,22 +179,33 @@ describe.skipIf(!HAS_DB)("/api/admin/settings with the database", () => {
 
   beforeEach(async () => {
     await sql`delete from platform_settings where key like 'discount.%'`;
-    await sql`delete from staff_audit_log where target_id like 'discount.%'`;
+    await sql`delete from staff_audit_log where actor_id = ${actor}`;
   });
 
   afterEach(async () => {
     await sql`delete from platform_settings where key like 'discount.%'`;
-    await sql`delete from staff_audit_log where target_id like 'discount.%'`;
+    // This suite's own rows only, by its own actor: a sweep by target would also delete another run's rows and break the
+    // staff log's hash chain on a database that has accumulated them.
+    await sql`delete from staff_audit_log where actor_id = ${actor}`;
   });
 
   afterAll(async () => {
     writeRealLog = false;
+    await sql`delete from platform_settings where key like 'discount.%'`;
+    await sql`delete from staff_audit_log where actor_id = ${actor}`;
+    await sql`delete from users where id = ${actor}`;
     await releaseLock();
     const globalForDb = globalThis as { _sql?: { end(): Promise<void> } };
     const client = globalForDb._sql;
     globalForDb._sql = undefined;
     await client?.end();
   });
+
+  /** This suite's own log rows for a product, newest first (a log that holds other runs' rows must not move an assertion). */
+  const myChanges = async (product: (typeof DISCOUNT_PRODUCTS)[number]) => {
+    const [{ email }] = await sql<{ email: string }[]>`select email from users where id = ${actor}`;
+    return (await recentDiscountChanges(product, 50)).filter((r) => r.actorEmail === email);
+  };
 
   it("GET answers the fee and exactly the three products, all null before any switch is set", async () => {
     platformFeeDefaultMock.mockResolvedValue(5);
@@ -218,14 +236,14 @@ describe.skipIf(!HAS_DB)("/api/admin/settings with the database", () => {
     expect(fakeDiscountStripe.create, "off mints no coupon").toHaveBeenCalledTimes(2);
     expect((await activeDiscounts()).event_pass).toBeNull();
 
-    // The log calls the route made...
-    expect(logStaffActionMock.mock.calls).toEqual([
+    // The log calls made while the change was written (the trailing argument is the transaction they ride on)...
+    expect(logStaffActionMock.mock.calls.map((c) => c.slice(0, 5))).toEqual([
       [actor, "discount_set", "platform", "discount.event_pass", { product: "event_pass", on: true, oldPercent: null, newPercent: 50, oldOn: false, couponId: "co_fake_1" }],
       [actor, "discount_set", "platform", "discount.event_pass", { product: "event_pass", on: true, oldPercent: 50, newPercent: 40, oldOn: true, couponId: "co_fake_2" }],
       [actor, "discount_set", "platform", "discount.event_pass", { product: "event_pass", on: false, oldPercent: 40, newPercent: 40, oldOn: true, couponId: "co_fake_2" }],
     ]);
     // ...and the rows they left, read back through the same reader the admin page will use, newest first.
-    const rows = await recentDiscountChanges("event_pass");
+    const rows = await myChanges("event_pass");
     expect(rows.map((r) => (r.detail as { newPercent: number; on: boolean }).on)).toEqual([false, true, true]);
     expect(rows.map((r) => (r.detail as { newPercent: number }).newPercent)).toEqual([40, 40, 50]);
   });
@@ -240,7 +258,50 @@ describe.skipIf(!HAS_DB)("/api/admin/settings with the database", () => {
     expect((await json(res)).ok).toBe(false);
     expect(logStaffActionMock).not.toHaveBeenCalled();
     expect((await activeDiscounts()).pro).toEqual({ percent: 30, couponId: "co_fake_1" });
-    expect(await recentDiscountChanges("pro")).toHaveLength(1);
+    expect(await myChanges("pro")).toHaveLength(1);
+  });
+
+  it("a failed log write rolls the change back: the setting is as it was and no row is left", async () => {
+    // From nothing: a live sale must never exist without its log row.
+    failLog = "before";
+    const fromNothing = await put({ discount: { product: "pro", on: true, percent: 30 } });
+    expect(fromNothing.status).toBe(500);
+    expect(logStaffActionMock, "the log write was attempted").toHaveBeenCalledTimes(1);
+    expect((await activeDiscounts()).pro).toBeNull();
+    const [{ n }] = await sql<{ n: number }[]>`select count(*)::int as n from platform_settings where key = 'discount.pro'`;
+    expect(n).toBe(0);
+
+    // From a live sale: switching it off does not go through either.
+    failLog = false;
+    await put({ discount: { product: "pro", on: true, percent: 30 } });
+    failLog = "before";
+    const off = await put({ discount: { product: "pro", on: false } });
+    expect(off.status).toBe(500);
+    expect((await activeDiscounts()).pro).toEqual({ percent: 30, couponId: "co_fake_2" });
+    expect(await myChanges("pro")).toHaveLength(1);
+  });
+
+  it("a failure after the log row was written rolls that row back too: it rides the change's own transaction", async () => {
+    failLog = "after";
+    const res = await put({ discount: { product: "pro", on: true, percent: 30 } });
+    expect(res.status).toBe(500);
+    expect(logStaffActionMock, "the log row WAS written before the failure").toHaveBeenCalledTimes(1);
+    expect((await activeDiscounts()).pro).toBeNull();
+    expect(await myChanges("pro"), "a change that did not happen leaves no log row").toHaveLength(0);
+  });
+
+  it("an off on an already-off product is a 200 that logs nothing; an off with nothing stored is a 409 that logs nothing", async () => {
+    await put({ discount: { product: "event_pass", on: true, percent: 50 } });
+    await put({ discount: { product: "event_pass", on: false } });
+    expect(logStaffActionMock).toHaveBeenCalledTimes(2);
+
+    const again = await put({ discount: { product: "event_pass", on: false } });
+    expect(again.status).toBe(200);
+    const nothing = await put({ discount: { product: "pro", on: false } });
+    expect(nothing.status).toBe(409);
+    expect(logStaffActionMock, "neither writes a log row").toHaveBeenCalledTimes(2);
+    expect(await myChanges("event_pass")).toHaveLength(2);
+    expect(await myChanges("pro")).toHaveLength(0);
   });
 
   it("the fee arm and the discount arm do not disturb each other", async () => {

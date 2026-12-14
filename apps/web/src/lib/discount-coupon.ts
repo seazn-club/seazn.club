@@ -108,6 +108,11 @@ export async function createDiscountCoupon(product: DiscountProduct, percent: nu
     );
   }
   const productIds = [...new Set(keys.map((k) => productByKey.get(k)!))];
+  // A coupon with no products to scope to would discount EVERYTHING. Unreachable while every product declares at least
+  // one price, which is exactly why it is a guard rather than a comment: an emptied catalogue stops here.
+  if (productIds.length === 0) {
+    throw new HttpError(502, `No Stripe product resolved for the ${product} discount; no coupon was created.`);
+  }
 
   try {
     const coupon = await stripe.coupons.create(discountCouponParams(product, percent, productIds));

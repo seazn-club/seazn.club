@@ -5,7 +5,8 @@ import "server-only";
 // and an upsert that records `updated_by`. That file is deliberately left alone; the fee path stays byte-identical.
 import { sql } from "@/lib/db";
 import { HttpError } from "@/lib/errors";
-import { cacheGet, cacheSet, cacheDelPattern } from "@/lib/cache";
+import { cacheGet, cacheSet, cacheDel } from "@/lib/cache";
+import { logStaffAction } from "@/lib/admin";
 import { createDiscountCoupon } from "@/lib/discount-coupon";
 import { DISCOUNT_PRODUCTS, isDiscountPercent, type DiscountProduct } from "@/lib/discount-products";
 
@@ -23,6 +24,9 @@ export interface DiscountSetting {
 
 const CACHE_KEY_PREFIX = "platform:discounts:v1";
 const TTL_SECONDS = 300;
+
+/** The `staff_audit_log.action` of every change `setDiscount` makes. */
+const DISCOUNT_AUDIT_ACTION = "discount_set";
 
 /** The settings key of a product. */
 function settingKey(product: DiscountProduct): string {
@@ -94,12 +98,15 @@ export async function activeDiscounts(): Promise<Record<DiscountProduct, { perce
 }
 
 /**
- * Staff write. The order is the whole contract: validate the product, then (switching ON) create the coupon, then write
- * the row, then drop the cache.
+ * Staff write. The order is the whole contract: validate the product, then (switching ON) create the coupon, then, in one
+ * transaction, lock the product, write the row AND its `discount_set` staff-log row, then drop the cache.
  *
- *  - A Stripe failure throws before the write, so the stored setting is exactly what it was, and it is never `on`
+ *  - A Stripe failure throws before the transaction, so the stored setting is exactly what it was, and it is never `on`
  *    without a coupon id. A coupon created for a write that then failed is orphaned in Stripe; that is harmless, since
  *    nothing names it.
+ *  - The staff-log row is written on the SAME transaction as the upsert, so a failed log write rolls the change back and
+ *    a sale is never live without its record. A change that wrote nothing (off on an already-off product) writes no log
+ *    row either.
  *  - Switching on ALWAYS creates a coupon, even at the same percent: a coupon is immutable, so a new percent is a new
  *    coupon and the old one is left where it is.
  *  - Switching off keeps the last `percent` and `couponId` and flips `on`. It creates nothing. Off on a product that is
@@ -107,8 +114,10 @@ export async function activeDiscounts(): Promise<Record<DiscountProduct, { perce
  *  - The percent is validated where the coupon is made (`createDiscountCoupon`), before any Stripe call; an off ignores
  *    whatever percent it is handed.
  *
- * The read-then-write runs in one transaction with the row locked, so two writers on one product serialise and each
- * reports the row it actually replaced. The Stripe call is outside it: no network under a row lock.
+ * Two writers on one product serialise on a transaction advisory lock keyed on the product, so each reads (and reports
+ * as `before`) the row it actually replaces. A `select ... for update` would not do that: it locks nothing when the row
+ * does not exist yet, and two first-ever writers would both read null. The Stripe call is outside the transaction: no
+ * network under a lock.
  */
 export async function setDiscount(args: {
   product: DiscountProduct;
@@ -126,7 +135,8 @@ export async function setDiscount(args: {
   const couponId = on ? await createDiscountCoupon(product, percent ?? Number.NaN) : null;
 
   const result = await sql.begin(async (tx) => {
-    const [row] = await tx<{ value: unknown }[]>`select value from platform_settings where key = ${key} for update`;
+    await tx`select pg_advisory_xact_lock(hashtext(${"discount:" + product}))`;
+    const [row] = await tx<{ value: unknown }[]>`select value from platform_settings where key = ${key}`;
     const before = decodeDiscount(row?.value);
     let after: DiscountSetting;
     if (on) {
@@ -141,16 +151,25 @@ export async function setDiscount(args: {
       values (${key}, ${tx.json({ ...after })}, ${actorId})
       on conflict (key) do update
         set value = excluded.value, updated_at = now(), updated_by = excluded.updated_by`;
+    await logStaffAction(actorId, DISCOUNT_AUDIT_ACTION, "platform", key, {
+      product,
+      on: after.on,
+      oldPercent: before?.percent ?? null,
+      newPercent: after.percent,
+      oldOn: before?.on ?? false,
+      couponId: after.couponId,
+    }, tx);
     return { before, after, wrote: true };
   });
 
-  if (result.wrote) await cacheDelPattern(cacheKey());
+  if (result.wrote) await cacheDel(cacheKey());
   return { before: result.before, after: result.after };
 }
 
 /**
- * The last `limit` changes to one product's switch, newest first, from the staff log (`discount_set` rows the
- * /api/admin/settings route writes AFTER each successful change): when, who, and the detail it recorded.
+ * The last `limit` changes to one product's switch, newest first, from the staff log (the `discount_set` rows
+ * `setDiscount` writes in the same transaction as each change): when, who, and the detail it recorded. `limit` is
+ * truncated to a whole number and clamped to 1-50; a non-finite one falls back to 3.
  */
 export async function recentDiscountChanges(
   product: DiscountProduct,
@@ -161,7 +180,7 @@ export async function recentDiscountChanges(
     select l.created_at, u.email, l.detail
     from staff_audit_log l
     join users u on u.id = l.actor_id
-    where l.action = 'discount_set' and l.target_id = ${settingKey(product)}
+    where l.action = ${DISCOUNT_AUDIT_ACTION} and l.target_id = ${settingKey(product)}
     order by l.created_at desc, l.chain_seq desc nulls last
     limit ${n}`;
   return rows.map((r) => ({ at: new Date(r.created_at).toISOString(), actorEmail: r.email, detail: r.detail }));

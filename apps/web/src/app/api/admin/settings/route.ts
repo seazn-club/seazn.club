@@ -57,16 +57,10 @@ export async function PUT(req: Request) {
     }
 
     const { product, on, percent } = parsed.data.discount;
-    const { before, after } = await setDiscount({ product, on, percent, actorId: staff.id });
-    // After the change, never before: a Stripe refusal leaves no log row for a change that did not happen.
-    await logStaffAction(staff.id, "discount_set", "platform", `discount.${product}`, {
-      product,
-      on,
-      oldPercent: before?.percent ?? null,
-      newPercent: after.percent,
-      oldOn: before?.on ?? false,
-      couponId: after.couponId,
-    });
+    // `setDiscount` writes the `discount_set` staff-log row itself, on the same transaction as the change: a Stripe
+    // refusal or a failed log write leaves neither the setting nor a log row, and an off on an already-off product (a
+    // change that wrote nothing) logs nothing.
+    await setDiscount({ product, on, percent, actorId: staff.id });
     return { discounts: await readDiscounts() };
   });
 }

@@ -114,10 +114,12 @@ describe("createDiscountCoupon", () => {
 
   it("refuses, naming the missing lookup key, when Stripe has no price for one of the product's keys", async () => {
     // The guard: an empty or short `applies_to.products` would ship a coupon that discounts MORE than the product.
+    let checked = 0;
     for (const product of DISCOUNT_PRODUCTS) {
       const keys = discountLookupKeys(product);
       expect(keys.length).toBeGreaterThan(0);
       for (const missing of keys) {
+        checked += 1;
         fakeDiscountStripe.reset(ALL_KEYS);
         fakeDiscountStripe.products.delete(missing);
         await expect(createDiscountCoupon(product, 50), `${product} without ${missing}`).rejects.toMatchObject({
@@ -127,6 +129,8 @@ describe("createDiscountCoupon", () => {
         expect(fakeDiscountStripe.create, `${product} without ${missing}: no coupon may be created`).not.toHaveBeenCalled();
       }
     }
+    // Anti-vacuity: one case per price the three products declare, 3 packs + Pro's monthly and annual + the pass.
+    expect(checked).toBe(6);
   });
 
   it("refuses, and creates nothing, when Stripe has no price at all (the empty product list)", async () => {

@@ -102,10 +102,12 @@ class FakeDiscountCache {
         // The JSON round trip is the point: Redis stores a string, so a value that does not survive it is a bug here too.
         this.entries.set(key, JSON.stringify(value));
       },
-      cacheDelPattern: async (pattern: string): Promise<void> => {
-        this.log.push({ op: "del", key: pattern });
-        const re = new RegExp(`^${pattern.replace(/[.+^${}()|[\]\\]/g, "\\$&").replace(/\*/g, ".*")}$`);
-        for (const k of [...this.entries.keys()]) if (re.test(k)) this.entries.delete(k);
+      // The one direct DEL the settings writer sends (cacheDel, not a SCAN): one key, or none.
+      cacheDel: async (...keys: string[]): Promise<void> => {
+        for (const key of keys) {
+          this.log.push({ op: "del", key });
+          this.entries.delete(key);
+        }
       },
     };
   }

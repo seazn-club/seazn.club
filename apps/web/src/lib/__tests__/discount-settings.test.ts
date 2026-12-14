@@ -130,10 +130,15 @@ describe.skipIf(!HAS_DB)("discount settings (database)", () => {
 
   afterEach(async () => {
     await sql`delete from platform_settings where key like 'discount.%'`;
-    await sql`delete from staff_audit_log where target_id like 'discount.%'`;
+    // This suite's own log rows only, by its own actor: a sweep by target would also delete another run's rows and break
+    // the staff log's hash chain on a database that has accumulated them.
+    await sql`delete from staff_audit_log where actor_id = ${actor}`;
   });
 
   afterAll(async () => {
+    await sql`delete from platform_settings where key like 'discount.%'`;
+    await sql`delete from staff_audit_log where actor_id = ${actor}`;
+    await sql`delete from users where id = ${actor}`;
     await releaseLock();
     const globalForDb = globalThis as { _sql?: { end(): Promise<void> } };
     const client = globalForDb._sql;
@@ -290,6 +295,10 @@ describe.skipIf(!HAS_DB)("discount settings (database)", () => {
     ]);
     const created = new Set([a.after.couponId, b.after.couponId]);
     expect(created.size).toBe(2);
+    // Serialised on the product's lock, so exactly one writer found nothing and the other found that writer's row.
+    const [first, second] = a.before === null ? [a, b] : [b, a];
+    expect(first.before).toBeNull();
+    expect(second.before).toEqual(first.after);
     expect(fakeDiscountStripe.create).toHaveBeenCalledTimes(2);
     const stored = (await readDiscounts()).event_pass;
     expect(stored?.on).toBe(true);
@@ -297,11 +306,79 @@ describe.skipIf(!HAS_DB)("discount settings (database)", () => {
     expect(stored!.percent).toBe(stored!.couponId === a.after.couponId ? 50 : 40);
   });
 
-  it("lists the last changes for one product newest first, from the staff log", async () => {
-    // Empty case first.
-    expect(await recentDiscountChanges("event_pass")).toEqual([]);
+  it("holds the product's lock while it reads and writes: a write waits for a holder and then completes", async () => {
+    // Two first-ever writers both read null under `select ... for update` (no row, nothing to lock), and a Promise.all race
+    // cannot show a lock exists (the pool may simply run them one by one). So hold the lock from a second transaction,
+    // start the write, and look for it waiting in pg_locks. A write that never asks for the lock finishes instead.
+    for (const product of DISCOUNT_PRODUCTS) {
+      fakeDiscountStripe.reset(ALL_KEYS);
+      let release!: () => void;
+      const released = new Promise<void>((r) => (release = r));
+      let taken!: () => void;
+      const isTaken = new Promise<void>((r) => (taken = r));
+      const holder = sql.begin(async (tx) => {
+        await tx`select pg_advisory_xact_lock(hashtext(${"discount:" + product}))`;
+        taken();
+        await released;
+      });
+      await isTaken;
 
+      let done = false;
+      const running = setDiscount({ product, on: true, percent: 50, actorId: actor }).finally(() => (done = true));
+      let waiting = false;
+      for (let i = 0; i < 400 && !done && !waiting; i++) {
+        const [{ n }] = await sql<{ n: number }[]>`
+          select count(*)::int as n from pg_locks
+          where locktype = 'advisory' and not granted and objid = hashtext(${"discount:" + product})::oid`;
+        waiting = n > 0;
+        if (!waiting) await new Promise((r) => setTimeout(r, 25));
+      }
+      const finishedWhileHeld = done;
+      release();
+      await holder;
+      const written = await running;
+      expect(waiting, `${product}: the write must be seen waiting for the product's lock`).toBe(true);
+      expect(finishedWhileHeld, `${product}: the write must not finish while the lock is held`).toBe(false);
+      expect(written.after).toMatchObject({ on: true, percent: 50 });
+      await sql`delete from platform_settings where key = ${"discount." + product}`;
+    }
+  });
+
+  it("writes one discount_set log row per change, in the same write, and none for a change that wrote nothing", async () => {
+    const mine = async () =>
+      (await recentDiscountChanges("event_pass", 50)).filter((r) => r.actorEmail === email).map((r) => r.detail);
     const [{ email }] = await sql<{ email: string }[]>`select email from users where id = ${actor}`;
+    expect(await mine()).toEqual([]);
+
+    await setDiscount({ product: "event_pass", on: true, percent: 50, actorId: actor });
+    await setDiscount({ product: "event_pass", on: true, percent: 40, actorId: actor });
+    await setDiscount({ product: "event_pass", on: false, actorId: actor });
+    const afterThree = await mine();
+    expect(afterThree).toEqual([
+      { product: "event_pass", on: false, oldPercent: 40, newPercent: 40, oldOn: true, couponId: "co_fake_2" },
+      { product: "event_pass", on: true, oldPercent: 50, newPercent: 40, oldOn: true, couponId: "co_fake_2" },
+      { product: "event_pass", on: true, oldPercent: null, newPercent: 50, oldOn: false, couponId: "co_fake_1" },
+    ]);
+
+    // The no-op off, and the refused off, write no row.
+    await setDiscount({ product: "event_pass", on: false, actorId: actor });
+    await expect(setDiscount({ product: "pro", on: false, actorId: actor })).rejects.toMatchObject({ status: 409 });
+    expect(await mine()).toEqual(afterThree);
+    expect(await recentDiscountChanges("pro", 50)).toEqual([]);
+  });
+
+  it("lists the last changes for one product newest first, from the staff log", async () => {
+    const [{ email }] = await sql<{ email: string }[]>`select email from users where id = ${actor}`;
+    // Only this suite's own rows are judged: a log that has accumulated other runs' rows for these targets must not move
+    // an assertion. (Anything newer than the rows written below could only be from a concurrent writer, and the suite
+    // holds the discount lock.)
+    const mine = async (product: DiscountProduct, limit?: number) =>
+      (await recentDiscountChanges(product, limit)).filter((r) => r.actorEmail === email);
+    const ns = (rows: { detail: unknown }[]) => rows.map((r) => (r.detail as { n: number }).n);
+
+    // Empty case first.
+    expect(await mine("event_pass", 50)).toEqual([]);
+
     for (const n of [1, 2, 3, 4]) {
       await logStaffAction(actor, "discount_set", "platform", "discount.event_pass", { product: "event_pass", n });
     }
@@ -309,13 +386,41 @@ describe.skipIf(!HAS_DB)("discount settings (database)", () => {
     await logStaffAction(actor, "platform_fee_default_set", "platform", "discount.event_pass", { n: 100 });
 
     const three = await recentDiscountChanges("event_pass");
-    expect(three.map((r) => (r.detail as { n: number }).n)).toEqual([4, 3, 2]);
+    expect(ns(three)).toEqual([4, 3, 2]);
     expect(three[0].actorEmail).toBe(email);
     expect(new Date(three[0].at).toISOString()).toBe(three[0].at);
     expect(three[0].at >= three[1].at).toBe(true);
 
-    expect((await recentDiscountChanges("event_pass", 10)).map((r) => (r.detail as { n: number }).n)).toEqual([4, 3, 2, 1]);
-    expect((await recentDiscountChanges("pro")).map((r) => (r.detail as { n: number }).n)).toEqual([99]);
-    expect(await recentDiscountChanges("stream_credit_packs")).toEqual([]);
+    expect(ns(await recentDiscountChanges("event_pass", 10)).slice(0, 4)).toEqual([4, 3, 2, 1]);
+    expect(ns(await mine("pro", 50))).toEqual([99]);
+    expect(await mine("stream_credit_packs", 50)).toEqual([]);
+  });
+
+  it("clamps the limit to 1-50, truncates it, and falls back to 3 when it is not a number", async () => {
+    // 52 rows in one statement (one created_at: the order inside it is the chain sequence).
+    await sql`
+      insert into staff_audit_log (actor_id, action, target_type, target_id, detail)
+      select ${actor}, 'discount_set', 'platform', 'discount.stream_credit_packs', jsonb_build_object('n', g)
+      from generate_series(1, 52) g`;
+    const ns = (rows: { detail: unknown }[]) => rows.map((r) => (r.detail as { n: number }).n);
+    const cases: { limit: number; want: number; why: string }[] = [
+      { limit: 3, want: 3, why: "as asked" },
+      { limit: 0, want: 1, why: "0 clamps up to 1" },
+      { limit: -5, want: 1, why: "negative clamps up to 1" },
+      { limit: 2.9, want: 2, why: "a fraction truncates" },
+      { limit: 1000, want: 50, why: "a large limit clamps down to 50" },
+      { limit: 51, want: 50, why: "51 clamps down to 50" },
+      { limit: Number.NaN, want: 3, why: "NaN falls back to 3" },
+      { limit: Number.POSITIVE_INFINITY, want: 3, why: "Infinity falls back to 3" },
+    ];
+    let checked = 0;
+    for (const c of cases) {
+      const rows = await recentDiscountChanges("stream_credit_packs", c.limit);
+      expect(rows.length, `limit ${c.limit}: ${c.why}`).toBe(c.want);
+      // Newest first throughout: 52 down.
+      expect(ns(rows), `limit ${c.limit}`).toEqual(Array.from({ length: c.want }, (_, i) => 52 - i));
+      checked += 1;
+    }
+    expect(checked).toBe(8);
   });
 });
