@@ -8,7 +8,9 @@
 --   - never seeded (`config.qualified` absent);
 --   - holds no fixture;
 --   - exactly one source, "previous";
---   - that previous stage (the greatest lower `seq` in the division) is a group, league or Swiss that is not complete.
+--   - that previous stage (the greatest lower `seq` in the division) is a group, league or Swiss that is not complete;
+--   - its division does not advance by itself (`divisions.auto_progress`, set over the API only): there, the last result of
+--     the table stage must go on drawing the knockout with nobody there to confirm it.
 -- Such a stage was waiting to be seeded and drawn by its source's completion. It now gets a draft at that completion (the
 -- completion writes its waiting matches), and the organiser confirms who goes in. Everything else is left alone: a drawn or
 -- seeded stage, one after a bracket, one naming its source, and every stage already 'setup'. No schema change.
@@ -26,7 +28,11 @@ begin
      and s.kind in ('knockout', 'stepladder', 'double_elim', 'page_playoff')
      and not (s.config ? 'qualified')
      and not exists (select 1 from fixtures f where f.stage_id = s.id)
-     and jsonb_array_length(s.progression -> 'sources') = 1
+     and not exists (select 1 from divisions d where d.id = s.division_id and d.auto_progress)
+     -- `case`, not two `and`s: only it fixes the order, and `jsonb_array_length` raises on a value that is not a list.
+     and case when jsonb_typeof(s.progression -> 'sources') = 'array'
+              then jsonb_array_length(s.progression -> 'sources') = 1
+              else false end
      and s.progression -> 'sources' -> 0 ->> 'stage' = 'previous'
      and (select p.kind in ('group', 'league', 'swiss') and p.status <> 'complete'
             from stages p

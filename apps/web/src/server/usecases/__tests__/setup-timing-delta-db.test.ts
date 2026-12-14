@@ -48,6 +48,8 @@ interface Case {
   name: string;
   converts: boolean;
   stages: Row[];
+  /** The division advances by itself (`divisions.auto_progress`, set over the API only). */
+  autoProgress?: boolean;
 }
 
 const TAKE = [{ kind: "rankRange", from: 1, to: 4 }];
@@ -77,6 +79,8 @@ const CASES: Case[] = [
   { name: "the previous stage by seq is a knockout, an earlier one is the open table", converts: false, stages: [table("league"), table("knockout"), target()] },
   { name: "no stage before it", converts: false, stages: [target()] },
   { name: "already setup", converts: false, stages: [table(), target({ timing: "setup" })] },
+  // Its last league result must go on drawing the knockout with nobody there to confirm it.
+  { name: "the division advances by itself (auto_progress)", converts: false, autoProgress: true, stages: [table(), target()] },
 ];
 
 /** The judged stage of each case, written row by row, under one competition of its own org. */
@@ -86,8 +90,8 @@ async function seed(): Promise<{ name: string; converts: boolean; stageId: strin
   const out: { name: string; converts: boolean; stageId: string }[] = [];
   for (const c of CASES) {
     const [division] = await sql<{ id: string }[]>`
-      insert into divisions (competition_id, org_id, name, slug, sport_key, variant_key, config, module_version)
-      values (${comp.id}, ${auth.orgId}, ${c.name}, ${"d-" + randomUUID().slice(0, 8)}, 'generic', 'score', ${sql.json({})}, '1.0.0')
+      insert into divisions (competition_id, org_id, name, slug, sport_key, variant_key, config, module_version, auto_progress)
+      values (${comp.id}, ${auth.orgId}, ${c.name}, ${"d-" + randomUUID().slice(0, 8)}, 'generic', 'score', ${sql.json({})}, '1.0.0', ${c.autoProgress ?? false})
       returning id`;
     const ids: string[] = [];
     for (const [i, row] of c.stages.entries()) {
