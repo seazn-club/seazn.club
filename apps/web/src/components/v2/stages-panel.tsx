@@ -24,10 +24,11 @@ import {
 } from "@/lib/classify-act-error";
 export { classifyActError, generatePreconditionMessage };
 export type { MatchNameLookup, StageNameLookup };
-import { Fragment, useEffect, useMemo, useRef, useState, useTransition } from "react";
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState, useTransition } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { routes } from "@/lib/routes";
+import { teamSuggestions } from "@/lib/team-suggestions";
 import { FORMAT_BOUNDS } from "@/lib/format-bounds";
 import { groupsKoTake } from "@/lib/format-templates";
 import { defaultGroupCount, groupCountsFor, GroupTakeField, type GroupSource } from "@/components/v2/add-stage-group-take";
@@ -307,6 +308,8 @@ interface FixtureRow {
  *  either way. A page render WITH folded rounds always sends a new array (the server builds it each time), and the sheet then
  *  re-reads every folded round it has open (review I1) - which is the point, not a waste. */
 const NO_FOLDED_ROUNDS: readonly FoldedRunSheetRound[] = [];
+/** #281: how many searched entrants one `rounds?entrants=` read carries. */
+const SEARCH_IDS_PER_READ = 150;
 // A constant, not a `{}` default in the signature: the scroll after a press re-reads this prop by identity.
 const NO_PROPOSALS: Readonly<Record<string, "draft" | "stale" | "confirmed">> = {};
 
@@ -989,6 +992,27 @@ export function StagesPanel({ divisionId, competitionId, orgSlug, compSlug, divS
   // organiser had to find. Match Day is where "today" lives now. (Spec 2026-09-30 §2: the checkout return lands on the fixture
   // page, so D2's `initialRunSheetFilter` is gone.)
   const [filter, setFilter] = useState<RunSheetFilter>("all");
+  // P1 G3 #281: the run sheet's name search, over the whole division and over the chips - pressing a chip clears it.
+  const [search, setSearch] = useState("");
+  const pickFilter = (next: RunSheetFilter) => {
+    setSearch("");
+    setFilter(next);
+  };
+  // #281: a stage's rows for the searched names, folded rounds included. A stable identity (the sheet re-asks on a new one), asked
+  // in slices so a long list of names stays inside the request line's limit.
+  const searchRounds = useCallback(
+    async (stageId: string, entrantIds: string[]): Promise<RunSheetFixture[]> => {
+      const rows = new Map<string, FixtureRow>();
+      for (let at = 0; at < entrantIds.length; at += SEARCH_IDS_PER_READ) {
+        const q = new URLSearchParams({ division: divisionId, stage: stageId, entrants: entrantIds.slice(at, at + SEARCH_IDS_PER_READ).join(",") });
+        const res = await fetch(`${routes.division(orgSlug, compSlug, divSlug)}/rounds?${q}`, { headers: { accept: "application/json" } });
+        if (!res.ok) throw new Error(`rounds ${res.status}`);
+        for (const row of ((await res.json()) as { data: FixtureRow[] }).data) rows.set(row.id, row);
+      }
+      return [...rows.values()].map(toRunSheetFixture);
+    },
+    [divisionId, orgSlug, compSlug, divSlug],
+  );
   // Match Day C3: which of each stage's three settings panels (Match rules / Points / Tie-breaks) is open, as `${stageId}:${panel}`.
   // Owned here, like `addingTo` and `openRailFor`, so the header's buttons (stateless inline JSX: the test harness never walks a
   // nested component's render) and the panels they open share it. Several can be open at once.
@@ -1404,6 +1428,9 @@ export function StagesPanel({ divisionId, competitionId, orgSlug, compSlug, divS
     const active = new Set(activeEntrantIds);
     return new Set(Object.keys(entrantNames).filter((id) => !active.has(id)));
   })();
+  // #281: the entrants whose name holds what was typed (accent and case blind), or null while the box is empty.
+  const query = search.trim();
+  const runSheetSearch = query === "" ? null : { query, ids: new Set(teamSuggestions(entrantNames, query, Infinity).map((t) => t.id)) };
   const runSheetProps = {
     blocks: runSheetBlocks,
     stages,
@@ -1423,7 +1450,11 @@ export function StagesPanel({ divisionId, competitionId, orgSlug, compSlug, divS
     canSettle: canSettle ?? canEdit,
     hrefFor: (f: { fixture_no: number }) => routes.fixture(orgSlug, compSlug, divSlug, f.fixture_no),
     filter,
-    onFilter: setFilter,
+    onFilter: pickFilter,
+    search: runSheetSearch,
+    searchRounds,
+    // #281: a board sport's rows say their board (the round panel's own "Board {n}" number).
+    showBoardNo: sportKey === "boardgame",
     boardSlotOptions,
     onRescheduled: () => {
       setNotice(msg("schedule.rescheduled"));
@@ -1466,10 +1497,13 @@ export function StagesPanel({ divisionId, competitionId, orgSlug, compSlug, divS
       streamStates,
       onlinePlay,
       kickoffs,
+      searchIds: runSheetSearch?.ids,
     }) ||
     // A folded round keeps its bar under All, and under Unscheduled while it holds an unscheduled match (`foldedRoundShows`).
-    (filter === "all" && foldedRounds.length > 0) ||
-    (filter === "unscheduled" && foldedUnscheduled > 0);
+    // Under a name search (#281) its rows are not here yet, so a found name may play in it.
+    (runSheetSearch !== null
+      ? runSheetSearch.ids.size > 0 && foldedRounds.length > 0
+      : (filter === "all" && foldedRounds.length > 0) || (filter === "unscheduled" && foldedUnscheduled > 0));
 
   return (
     <div className="space-y-6">
@@ -1619,21 +1653,25 @@ export function StagesPanel({ divisionId, competitionId, orgSlug, compSlug, divS
               onlinePlay={onlinePlay}
               kickoffs={kickoffs}
               filter={filter}
-              onFilter={setFilter}
+              onFilter={pickFilter}
               foldedUnscheduled={foldedUnscheduled}
+              query={search}
+              onQuery={setSearch}
             />
           </div>
         )}
         {runSheetBlocks.length > 0 && !anyRowsKept && (
           <div data-testid="run-sheet-empty" className="card px-4 py-10 text-center">
             <p className="text-sm text-slate-500">
-              {msg("runsheet.emptyFilter.message", { filter: msg(RUN_SHEET_FILTER_LABEL[filter]) })}
+              {runSheetSearch !== null
+                ? msg("runsheet.search.none", { query: runSheetSearch.query })
+                : msg("runsheet.emptyFilter.message", { filter: msg(RUN_SHEET_FILTER_LABEL[filter]) })}
             </p>
-            {filter !== "all" && (
+            {runSheetSearch === null && filter !== "all" && (
               <button
                 type="button"
                 data-testid="run-sheet-empty-show-all"
-                onClick={() => setFilter("all")}
+                onClick={() => pickFilter("all")}
                 className="btn btn-ghost mt-3 min-h-11 px-3 text-xs"
               >
                 {msg("runsheet.filter.all")}
@@ -1873,7 +1911,9 @@ export function StagesPanel({ divisionId, competitionId, orgSlug, compSlug, divS
         // The person's tap over the default - and only while the card has a toggle: a stage that stops being complete is never folded
         // behind a choice made when it was (`folded` asks `collapsible` first).
         const cardOpen = stageToggled.get(stage.id) ?? latched;
-        const folded = collapse.collapsible && !cardOpen;
+        // #281: a name search opens every card - a hit under a folded one is not found - so no card offers its fold meanwhile.
+        const cardFoldable = collapse.collapsible && runSheetSearch === null;
+        const folded = cardFoldable && !cardOpen;
         const stageBodyId = `stage-body-${stage.id}`;
         // Match Day E1 item 1: the card's old footer row ("To schedule in this stage N ->", a link to the Schedule page) is gone - the
         // counts line above the rows already says "N to schedule" in the card's own words (`stage-progress-counts`).
@@ -2160,7 +2200,7 @@ export function StagesPanel({ divisionId, competitionId, orgSlug, compSlug, divS
               <div data-testid="stage-sheet" className="min-w-0">
                 <header className="flex flex-wrap items-center gap-x-3 gap-y-2 border-b border-slate-100 px-4 py-3">
                   <h3 className="min-w-0 text-sm font-semibold text-slate-800">
-                    {collapse.collapsible ? (
+                    {cardFoldable ? (
                       <button
                         type="button"
                         data-testid="stage-collapse-toggle"

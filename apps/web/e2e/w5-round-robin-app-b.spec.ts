@@ -1328,3 +1328,48 @@ test.describe("hub: a competition with many divisions", () => {
     }
   });
 });
+
+// P1 G3 #281: the Fixtures tab's name search over a big league (over 200 lines, so the page sends only the open rounds' rows and a
+// tally of the rest). A match in a round nobody has opened is found by a player's name typed without its accent, opens from its
+// row, and clearing the box puts the sheet back. At 1280 and 320.
+test.describe("#281 the run sheet's search", () => {
+  test("a name finds a match in a folded round, and the row opens it", async ({ page, request }) => {
+    test.setTimeout(180_000);
+    const comp = await apiJson<{ id: string }>(request, "/api/v1/competitions", "POST", { ends_on: "2030-12-31", name: `Search ${TAG}`, visibility: "private" });
+    expect(comp.status, JSON.stringify(comp.error)).toBe(201);
+    const div = await apiJson<{ id: string }>(request, `/api/v1/competitions/${comp.data!.id}/divisions`, "POST", { name: "Open", sport_key: "generic", variant_key: "score", config: GENERIC_CONFIG });
+    expect(div.status, JSON.stringify(div.error)).toBe(201);
+    const divisionId = div.data!.id;
+    const wanted = `Zo\u00eb Lindstr\u00f6m ${TAG}`;
+    const field = await apiJson<{ id: string; display_name: string }[]>(request, `/api/v1/divisions/${divisionId}/entrants`, "POST",
+      Array.from({ length: 22 }, (_, i) => ({ kind: "individual", display_name: i === 0 ? wanted : `Searcher ${i + 1} ${TAG}`, seed: i + 1 })));
+    expect(field.status, JSON.stringify(field.error)).toBe(201);
+    const stage = await apiJson<{ id: string }>(request, `/api/v1/divisions/${divisionId}/stages`, "POST", { seq: 1, kind: "league", name: "League", config: { legs: 1 } });
+    expect(stage.status, JSON.stringify(stage.error)).toBe(201);
+    expect((await apiJson(request, `/api/v1/stages/${stage.data!.id}/generate`, "POST")).status).toBe(200);
+    const lines = (await apiJson<{ fixture_no: number; round_no: number; home_entrant_id: string | null; away_entrant_id: string | null }[]>(request, `/api/v1/divisions/${divisionId}/fixtures`)).data ?? [];
+    expect(lines.length, "premise: over the paging line").toBeGreaterThan(200);
+    const playerId = field.data!.find((e) => e.display_name === wanted)!.id;
+    const last = Math.max(...lines.map((f) => f.round_no));
+    const match = lines.find((f) => f.round_no === last && (f.home_entrant_id === playerId || f.away_entrant_id === playerId))!;
+    const path = await divisionPath(request, divisionId, "?tab=fixtures");
+    for (const width of [1280, 320]) {
+      await page.setViewportSize({ width, height: 900 });
+      await page.goto(path);
+      await dismissCookieBanner(page);
+      const box = page.getByTestId("run-sheet-search");
+      const row = page.locator(`li[data-fixture-no="${match.fixture_no}"]`);
+      await expect(box, `${width}: the search box`).toBeVisible();
+      await expect(row, `${width}: premise, the last round is not sent`).toHaveCount(0);
+      await box.fill("zoe lindstrom");
+      await expect(row, `${width}: found in a folded round`).toBeVisible({ timeout: 20_000 });
+      await expect(page.locator("li[data-fixture-no]"), `${width}: only that player's matches`).toHaveCount(21);
+      await expectNoHorizontalScroll(page);
+      await box.fill("");
+      await expect(row, `${width}: clearing restores the sheet`).toHaveCount(0);
+    }
+    await page.getByTestId("run-sheet-search").fill("zoe lindstrom");
+    await page.locator(`li[data-fixture-no="${match.fixture_no}"]`).getByRole("link", { name: wanted }).first().click();
+    await expect(page).toHaveURL(new RegExp(`/f/${match.fixture_no}(\\?|$)`));
+  });
+});

@@ -168,6 +168,7 @@ export function RunSheetRow({
   inRound = false,
   poolLabel,
   stageKind,
+  showBoardNo = false,
 }: {
   fixture: RunSheetFixture;
   /** The kind of the fixture's stage: a bye reads by it (P1 G3 #78, `byeWordKey`). Required so every mount states it. */
@@ -236,6 +237,9 @@ export function RunSheetRow({
    *  bar per round across its pools, so the row has to say which pool it is. Drawn as a small chip (a label, not a control: no tap
    *  floor owed). Absent = the match belongs to no pool the page can name: no chip. */
   poolLabel?: string;
+  /** P1 G3 #281: a board sport's row says its board (`seq_in_round`, the number the round panel calls "Board {n}"). Byes and void
+   *  lines return before the meta line, so they never carry one. */
+  showBoardNo?: boolean;
   /** Match Day B2 (spec 2026-10-31 §9: "Unscheduled fixtures link to the free-court candidate list"). Present ONLY on a match
    *  day, for an organiser (the division page decides both: it is the same `needsYouHome` rule that puts Open Match Day on the
    *  competition page, read for `editable`), and then it is where the "Find a court" link on an unscheduled match leads:
@@ -528,6 +532,7 @@ export function RunSheetRow({
     stageName ? stageName : null,
     courtLabel ? courtLabel : null,
     inRound ? null : msg("schedule.round", { n: fixture.round_no }),
+    showBoardNo ? msg("arbiter.boardNo", { n: fixture.seq_in_round }) : null,
     noTimeYet ? msg("runsheet.noTimeYet") : null,
   ]
     .filter((part): part is string => part !== null)
