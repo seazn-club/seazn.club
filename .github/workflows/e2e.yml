@@ -210,6 +210,16 @@ on:
           - mobile-430
           - tablet-768
           - tablet-834
+      # Revshare switch for a specs-only run (opt-in, OFF by default). NEXT_PUBLIC_REVSHARE_ENABLED is baked at BUILD time and the
+      # affiliates specs (e2e/affiliates-page.spec.ts, the affiliate kit test in e2e/mobile/public-pages.spec.ts,
+      # e2e/revshare-attribution.spec.ts) skip unless the server was built with it AND the Playwright process has it, so a normal run
+      # gives them no signal at all. On, ONLY the e2e-specs job exports it (see its `Specs run — Revshare switch on` step); every full
+      # job's env is unchanged, and on a `push` (empty inputs) nothing differs.
+      revshare:
+        description: "Specs-only run: build and test with NEXT_PUBLIC_REVSHARE_ENABLED=1 (the affiliates specs skip without it)"
+        required: false
+        type: boolean
+        default: false
 
 concurrency:
   # A specs-only run is its own group, so dispatching one never cancels a full run in flight on the same ref (and the
@@ -1094,6 +1104,13 @@ jobs:
         run: node scripts/e2e-specs-check.mjs files
         env:
           SPECS: ${{ inputs.specs }}
+
+      # Opt-in `revshare` input: exported to the rest of THIS job (the build and the Playwright process both read it) through
+      # GITHUB_ENV, not through an `env:` override of the shared `e2e_env` anchor, so no other job's env can change and the
+      # workflow does not depend on YAML merge keys. Only a specs run (`matrix.slug == 'specs'`) can ever take it.
+      - name: Specs run — Revshare switch on (opt-in)
+        if: matrix.slug == 'specs' && inputs.revshare
+        run: echo "NEXT_PUBLIC_REVSHARE_ENABLED=1" >> "$GITHUB_ENV"
 
       - run: pnpm install --frozen-lockfile
         env:

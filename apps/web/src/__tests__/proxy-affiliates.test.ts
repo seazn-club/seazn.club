@@ -33,6 +33,19 @@ describe("footer /affiliates link resolves through the proxy", () => {
     expect(checked).toBe(LOCALES.length);
   });
 
+  // The kit is linked from /affiliates, and the link is unprefixed like it: a path nobody rewrites is a 404.
+  it("/affiliates/kit is rewritten under the resolved locale for every locale, and its look-alikes are not", () => {
+    let checked = 0;
+    for (const lang of LOCALES) {
+      expect(rewriteTarget(proxy(req("/affiliates/kit", `seazn_locale=${lang}`)))).toBe(`/${lang}/affiliates/kit`);
+      checked++;
+    }
+    expect(checked).toBe(LOCALES.length);
+    for (const bad of ["/affiliates/kits", "/affiliates/kit/extra", "/affiliates/other"]) {
+      expect(rewriteTarget(proxy(req(bad, "seazn_locale=fr"))), bad).toBe("/none");
+    }
+  });
+
   it("an unprefixed path that is NOT on the allow-list is not rewritten (negative pair)", () => {
     expect(rewriteTarget(proxy(req("/definitely-not-a-marketing-page", "seazn_locale=fr")))).toBe("/none");
   });
@@ -49,12 +62,12 @@ describe("connect-src names revshare.so exactly where the tracking script may ru
     const csp = res.headers.get("content-security-policy") ?? res.headers.get("content-security-policy-report-only") ?? "";
     return csp.split("; ").find((d) => d.startsWith("connect-src "))?.split(" ") ?? [];
   };
-  const LANDINGS = ["/en", "/fr/pricing", "/nl/start", "/es/sports/cricket", "/fr/product/streaming", "/en/affiliates", "/blog", "/help/a"];
+  const LANDINGS = ["/en", "/fr/pricing", "/nl/start", "/es/sports/cricket", "/fr/product/streaming", "/en/affiliates", "/en/affiliates/kit", "/blog", "/help/a"];
   // The unprefixed marketing paths are answered by the [lang] rewrite. The built server may run the proxy AGAIN on the
   // URL it rewrote to, and that pass writes the policy the browser gets (seen on a local prod build;
   // e2e/revshare-attribution.spec.ts's `/` landing covers it). The second pass is driven here; the first pass's own
   // header is proxy-csp.test.ts's.
-  const REWRITTEN = ["/", "/pricing", "/start", "/sports/cricket", "/product/streaming", "/affiliates"];
+  const REWRITTEN = ["/", "/pricing", "/start", "/sports/cricket", "/product/streaming", "/affiliates", "/affiliates/kit"];
   const ELSEWHERE = ["/dashboard", "/admin/capture-records", "/login", "/magic-link", "/score/tok", "/claim/tok", "/start/claim", "/live/club/cup"];
 
   it.each(["enforce", "report-only"])("revshare on, CSP_MODE=%s: landings only, listed once", (mode) => {

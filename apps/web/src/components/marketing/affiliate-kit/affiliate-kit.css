@@ -1,0 +1,300 @@
+/* The affiliate kit (/<lang>/affiliates/kit). One stylesheet for the page and its islands, scoped under .ak and prefixed ak-, on the shared
+   --mk-* palette and the marketing display face (--mk-font-display, mounted by MarketingShell). Layout follows the approved "box office"
+   prototype: a to-scale price ticket whose lime stub is exactly the affiliate's share, then bands of light and night. Mobile first; the
+   two-column layouts start at 720px and the three-column ones at 1040px. */
+.ak {
+  --ak-night: var(--mk-night);
+  --ak-night-2: var(--mk-night-2);
+  --ak-cream: var(--mk-cream);
+  --ak-warm: var(--mk-light-warm);
+  --ak-wash: var(--mk-light-violet);
+  --ak-lime: var(--mk-lime);
+  --ak-purple: var(--mk-purple);
+  --ak-ball: var(--mk-live);
+  --ak-lime-ink: #3f6212;
+  --ak-purple-ink: #5b21b6;
+  --ak-lav: #bdb4e2;
+  --ak-rule: #3b2a6e;
+  --ak-ink-2: #463a60;
+  --ak-line: #e2d9f3;
+  --ak-display: var(--mk-font-display, var(--font-geist-sans));
+  color: var(--ak-night);
+  background: var(--ak-night);
+  line-height: 1.55;
+  font-size: 16px;
+}
+:where(.ak) *,
+:where(.ak) *::before,
+:where(.ak) *::after { box-sizing: border-box; }
+:where(.ak) :where(h1, h2, h3, p, ul, ol, dl, dd, figure, fieldset) { margin: 0; padding: 0; }
+:where(.ak) fieldset { border: 0; min-width: 0; }
+:where(.ak) :where(ul, ol) { list-style: none; }
+:where(.ak) img, :where(.ak) video { display: block; max-width: 100%; height: auto; }
+:where(.ak) :where(button, input) { font: inherit; color: inherit; }
+:where(.ak) button { cursor: pointer; }
+.ak [hidden] { display: none !important; }
+.ak-vh { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.ak :focus-visible { outline: 3px solid var(--ak-purple); outline-offset: 2px; border-radius: 4px; }
+.ak-band--night :focus-visible, .ak-band--night2 :focus-visible, .ak-hero :focus-visible { outline-color: var(--ak-lime); }
+.ak-skip:focus { position: fixed; z-index: 60; left: 8px; top: 8px; width: auto; height: auto; padding: 10px 14px; clip-path: none; background: var(--ak-lime); color: var(--ak-night); border-radius: 8px; font-weight: 600; }
+
+.ak-wrap { max-width: 1120px; margin-inline: auto; padding-inline: 16px; }
+.ak-band { padding-block: 56px; scroll-margin-top: 72px; }
+.ak-band--warm { background: var(--ak-warm); }
+.ak-band--wash { background: var(--ak-wash); }
+.ak-band--cream { background: var(--ak-cream); }
+.ak-band--night { background: var(--ak-night); color: var(--ak-cream); }
+.ak-band--night2 { background: linear-gradient(180deg, var(--ak-night-2), var(--ak-night)); color: var(--ak-cream); }
+
+.ak-h1, .ak-h2, .ak-h3 { font-family: var(--ak-display); letter-spacing: 0.02em; }
+.ak-h1, .ak-h2 { text-transform: uppercase; font-weight: 700; }
+.ak-h1 { font-size: clamp(2.5rem, 11.5vw, 4.75rem); line-height: 0.94; }
+.ak-h2 { font-size: clamp(2rem, 8vw, 3.25rem); line-height: 0.96; }
+.ak-h3 { font-weight: 700; font-size: 1.375rem; line-height: 1.05; text-transform: uppercase; }
+.ak-sub { margin-top: 12px; max-width: 58ch; color: var(--ak-ink-2); }
+.ak-band--night .ak-sub, .ak-band--night2 .ak-sub { color: var(--ak-lav); }
+
+/* Buttons */
+.ak-btn { display: inline-flex; align-items: center; justify-content: center; gap: 8px; max-width: 100%; min-height: 44px; padding: 10px 18px; border: 2px solid transparent; border-radius: 8px; font-family: var(--ak-display); font-weight: 700; font-size: 1.0625rem; line-height: 1.1; letter-spacing: 0.06em; text-align: center; text-transform: uppercase; text-decoration: none; white-space: normal; overflow-wrap: anywhere; }
+.ak-btn svg { width: 18px; height: 18px; flex: none; }
+.ak-btn-lime { background: var(--ak-lime); color: var(--ak-night); }
+.ak-btn-lime:hover { background: #b6ee5a; }
+.ak-btn-night { background: var(--ak-night); color: var(--ak-cream); }
+.ak-btn-night:hover { background: var(--ak-night-2); }
+.ak-btn-line { background: transparent; border-color: currentColor; }
+.ak-btn-line:hover { background: rgb(124 58 237 / 0.08); }
+.ak-btn[aria-disabled="true"] { opacity: 0.45; pointer-events: none; }
+.ak-btn.is-done { background: var(--ak-lime); color: var(--ak-night); border-color: var(--ak-lime); }
+.ak-textbtn { background: none; border: 0; padding: 0; color: inherit; font-weight: 600; text-decoration: underline; text-underline-offset: 3px; }
+
+/* Hero */
+.ak-hero { background: linear-gradient(180deg, var(--ak-night-2), var(--ak-night)); color: var(--ak-cream); padding-block: 36px 52px; scroll-margin-top: 72px; }
+.ak-hero-grid { display: grid; gap: 30px; }
+.ak-kicker { font-family: var(--ak-display); font-weight: 600; font-size: 1.0625rem; letter-spacing: 0.04em; color: var(--ak-lime); margin-bottom: 10px; }
+.ak-lede { margin-top: 18px; max-width: 46ch; font-size: 1.0625rem; color: var(--ak-lav); }
+.ak-why { margin-top: 16px; max-width: 46ch; padding-left: 14px; border-left: 4px solid var(--ak-lime); color: var(--ak-cream); font-weight: 500; }
+
+/* The ticket. Body and stub are drawn to scale: the stub is exactly the affiliate's share of the price. The widths come from the share
+   itself (--ak-share, a percentage set inline), so a change to the percentage redraws the ticket. */
+.ak-ticket { min-width: 0; }
+.ak-tk { --ak-tk-notch: var(--ak-night-2); --ak-padx: 12px; display: grid; grid-template-columns: calc(100% - var(--ak-share, 40%)) var(--ak-share, 40%); container-type: inline-size; filter: drop-shadow(0 22px 34px rgb(0 0 0 / 0.45)); }
+.ak-tk-body, .ak-tk-stub { min-width: 0; display: flex; flex-direction: column; justify-content: center; gap: 2px; padding: 18px var(--ak-padx); }
+.ak-tk-body { background: var(--ak-cream); color: var(--ak-night); border-radius: 10px 0 0 10px; }
+.ak-tk-stub { position: relative; background: var(--ak-lime); color: var(--ak-night); border-radius: 0 10px 10px 0; border-left: 2px dashed rgb(21 11 54 / 0.5); transform-origin: 0 0; }
+.ak-tk-stub::before, .ak-tk-stub::after { content: ""; position: absolute; left: -9px; width: 16px; height: 16px; border-radius: 50%; background: var(--ak-tk-notch); }
+.ak-tk-stub::before { top: -8px; }
+.ak-tk-stub::after { bottom: -8px; }
+.ak-tk-k { font-family: var(--ak-display); font-weight: 600; font-size: 0.9375rem; letter-spacing: 0.03em; line-height: 1.15; }
+/* An amount is as large as the ticket allows (--ak-vw of its width, up to --ak-vmax) but never wider than the box it sits in: the box is
+   its side of the ticket (--ak-side, in container units) less the padding both sides and the stub's dashed edge, and the amount is
+   --ak-chars wide (the longest unbreakable word of it, set inline) at --ak-adv of an em per character. So a long amount (a thousand-rupee yearly price) in a 40% stub at 320px
+   gets a smaller size instead of breaking mid-number or sticking out. Without container units the plain clamp above it applies. */
+.ak-tk-v { --ak-vw: 12cqi; --ak-vmax: 4.5rem; --ak-adv: 0.52; font-family: var(--ak-display); font-weight: 700; font-size: clamp(2rem, 9vw, 3rem); font-size: clamp(1rem, min(var(--ak-vw), calc((var(--ak-side, 60) * 1cqi - 2 * var(--ak-padx) - 2px) / (var(--ak-chars, 6) * var(--ak-adv)))), var(--ak-vmax)); line-height: 0.95; letter-spacing: 0.01em; overflow-wrap: anywhere; }
+.ak-tk-body .ak-tk-v { --ak-side: calc(100 - var(--ak-share-n, 40)); }
+.ak-tk-stub .ak-tk-v { --ak-side: var(--ak-share-n, 40); }
+.ak-tk-s { font-size: 0.8125rem; line-height: 1.3; }
+.ak-ticket figcaption { margin-top: 14px; font-size: 0.875rem; color: var(--ak-lav); }
+@media (prefers-reduced-motion: no-preference) {
+  .ak-hero .ak-tk-stub { animation: ak-tear 0.7s 0.6s cubic-bezier(0.22, 1.2, 0.36, 1) both; }
+  @keyframes ak-tear { from { transform: none; } to { transform: translateY(5px) rotate(2.2deg); } }
+}
+
+.ak-linkbox { min-width: 0; padding: 18px 16px; border: 1px solid var(--ak-rule); border-radius: 14px; background: rgb(0 0 0 / 0.22); }
+.ak-linkbox label { display: block; font-family: var(--ak-display); font-weight: 700; font-size: 1.25rem; letter-spacing: 0.03em; text-transform: uppercase; }
+.ak-linkbox-row { display: grid; gap: 10px; margin-top: 10px; }
+.ak-linkbox input { width: 100%; min-width: 0; min-height: 48px; padding: 10px 14px; border: 2px solid var(--ak-rule); border-radius: 8px; background: var(--ak-warm); color: var(--ak-night); font-size: 1rem; }
+.ak-linkbox input::placeholder { color: #6f6590; }
+.ak-linkbox input[aria-invalid="true"] { border-color: var(--ak-ball); }
+.ak-linkbox-status { margin-top: 10px; font-size: 0.9375rem; color: var(--ak-cream); overflow-wrap: anywhere; }
+.ak-linkbox-status.is-set { color: var(--ak-lime); }
+.ak-linkbox-status.is-bad { color: #fca5a5; }
+.ak-linkbox-foot { margin-top: 8px; display: flex; flex-wrap: wrap; gap: 6px 16px; font-size: 0.875rem; color: var(--ak-lav); }
+.ak-linkbox-foot a { font-weight: 600; color: var(--ak-cream); text-underline-offset: 3px; }
+.ak-linkbox-self { flex-basis: 100%; }
+
+/* Who buys */
+.ak-chips { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 22px; }
+.ak-chip { position: relative; display: block; }
+.ak-chip input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; }
+.ak-chip span { display: flex; align-items: center; justify-content: center; min-height: 48px; padding: 8px 10px; border: 2px solid var(--ak-line); border-radius: 8px; background: #fff; font-family: var(--ak-display); font-weight: 700; font-size: 1.0625rem; letter-spacing: 0.03em; text-transform: uppercase; text-align: center; line-height: 1.05; overflow-wrap: anywhere; }
+.ak-chip input:checked + span { background: var(--ak-night); border-color: var(--ak-night); color: var(--ak-cream); box-shadow: inset 0 -5px 0 var(--ak-lime); }
+.ak-chip input:focus-visible + span { outline: 3px solid var(--ak-purple); outline-offset: 2px; }
+.ak-pitch { display: grid; gap: 22px; margin-top: 22px; padding: 20px 16px; border: 1px solid var(--ak-line); border-radius: 14px; background: #fff; }
+.ak-pitch-who { margin-top: 6px; color: var(--ak-ink-2); }
+.ak-ticks { display: grid; gap: 12px; margin-top: 16px; }
+.ak-ticks li { display: grid; grid-template-columns: 22px 1fr; gap: 10px; align-items: start; }
+.ak-ticks svg { width: 22px; height: 22px; margin-top: 1px; color: var(--ak-lime-ink); }
+.ak-pitch-shot { min-width: 0; }
+.ak-pitch-shot img { display: block; width: 100%; height: auto; border: 1px solid var(--ak-line); border-radius: 10px; background: var(--ak-wash); }
+/* A phone screen is shown whole: narrower, never cropped. Its box comes from the shape the markup declares (--ak-w and --ak-h, the image's own
+   width and height) and NOT from the file: a lazy image that has not loaded has no size of its own, so `width: auto` drew it as an empty
+   2px box and the page jumped when it arrived. A definite width plus the declared ratio reserves the right box before the first byte. */
+.ak-pitch-shot.is-phone img { width: min(100%, calc(540px * var(--ak-w) / var(--ak-h))); height: auto; aspect-ratio: var(--ak-w) / var(--ak-h); margin-inline: auto; }
+.ak-pitch-shot.is-phone figcaption { text-align: center; }
+.ak-pitch-shot figcaption, .ak-card figcaption { margin-top: 8px; font-size: 0.875rem; color: var(--ak-ink-2); }
+
+/* Offer */
+.ak-offer-grid { display: grid; gap: 26px; margin-top: 26px; }
+.ak-terms { border-top: 1px solid var(--ak-rule); }
+.ak-terms div { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 12px; padding: 12px 0; border-bottom: 1px solid var(--ak-rule); }
+.ak-terms dt { color: var(--ak-lav); font-size: 0.9375rem; overflow-wrap: anywhere; }
+.ak-terms dd { font-weight: 500; }
+.ak-terms dd b { font-family: var(--ak-display); font-weight: 700; font-size: 1.5rem; line-height: 1; letter-spacing: 0.02em; color: var(--ak-lime); margin-right: 4px; }
+.ak-terms-more { margin-top: 12px; font-size: 0.875rem; }
+.ak-terms-more a { color: var(--ak-cream); font-weight: 600; text-underline-offset: 3px; }
+.ak-counts { padding: 18px 16px; border: 1px solid var(--ak-rule); border-radius: 14px; background: var(--ak-night-2); }
+.ak-counts ul { display: grid; gap: 10px; margin-top: 12px; }
+.ak-counts li { display: grid; grid-template-columns: 20px 1fr; gap: 10px; }
+.ak-counts svg { width: 20px; height: 20px; margin-top: 2px; }
+.ak-counts .yes svg { color: var(--ak-lime); }
+.ak-counts .no svg { color: #fca5a5; }
+.ak-counts-lead { margin-top: 10px; color: var(--ak-cream); }
+.ak-counts-note { margin-top: 12px; font-size: 0.875rem; color: var(--ak-lav); }
+
+.ak-prices-head { margin-top: 44px; }
+.ak-prices-tools { display: inline-block; margin-top: 12px; padding: 6px 14px; border-radius: 10px; background: var(--ak-cream); color: var(--ak-night); }
+.ak-rack { display: grid; gap: 14px; margin-top: 18px; }
+.ak-rack .ak-tk { --ak-tk-notch: var(--ak-night); filter: none; }
+.ak-rack .ak-tk-body, .ak-rack .ak-tk-stub { padding-block: 14px; }
+.ak-rack .ak-tk-v { --ak-vw: 10.5cqi; --ak-vmax: 2.5rem; font-size: clamp(1.5rem, 8vw, 2.5rem); font-size: clamp(1rem, min(var(--ak-vw), calc((var(--ak-side, 60) * 1cqi - 2 * var(--ak-padx) - 2px) / (var(--ak-chars, 6) * var(--ak-adv)))), var(--ak-vmax)); }
+.ak-tk-name { font-family: var(--ak-display); font-weight: 700; font-size: 1.0625rem; letter-spacing: 0.05em; text-transform: uppercase; color: var(--ak-lime-ink); }
+.ak-rack .ak-tk-stub.is-nil { background: #d9d2ea; }
+.ak-note { margin-top: 16px; max-width: 64ch; font-size: 0.9375rem; color: var(--ak-lav); }
+.ak-note a { color: var(--ak-cream); font-weight: 600; text-underline-offset: 3px; }
+
+.ak-calc { margin-top: 44px; padding: 22px 16px; border-radius: 14px; background: var(--ak-cream); color: var(--ak-night); }
+.ak-calc-grid { display: grid; gap: 22px; margin-top: 16px; }
+.ak-calc label.ak-calc-n, .ak-seg legend { display: block; font-weight: 600; }
+.ak-calc output { font-family: var(--ak-display); font-weight: 700; font-size: 1.75rem; line-height: 1; margin-left: 6px; }
+.ak-calc input[type="range"] { width: 100%; margin: 12px 0 0; accent-color: var(--ak-purple); min-height: 32px; }
+.ak-seg { margin-top: 18px; }
+.ak-seg-row { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 8px; }
+.ak-seg .ak-chip span { min-height: 44px; font-size: 1rem; border-color: #d6ccb9; }
+.ak-calc-out { display: grid; gap: 14px; align-content: start; }
+.ak-calc-line span { display: block; font-size: 0.9375rem; color: var(--ak-ink-2); }
+.ak-calc-line strong { display: block; font-family: var(--ak-display); font-weight: 700; font-size: clamp(2.5rem, 12vw, 3.75rem); line-height: 0.95; letter-spacing: 0.01em; overflow-wrap: anywhere; }
+.ak-calc-sum { font-size: 0.875rem; color: var(--ak-ink-2); }
+.ak-roll { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 18px; }
+.ak-roll i { width: 40px; height: 18px; border-radius: 3px; background: linear-gradient(90deg, #fff 0 60%, var(--ak-lime) 60% 100%); box-shadow: inset 0 0 0 1px rgb(21 11 54 / 0.35); }
+.ak-fine { margin-top: 16px; max-width: 70ch; font-size: 0.875rem; color: var(--ak-ink-2); }
+
+/* Posts */
+.ak-posts-head { display: grid; gap: 14px; }
+.ak-for { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; color: var(--ak-ink-2); }
+.ak-for b { color: var(--ak-night); font-weight: 600; }
+.ak-for .ak-textbtn { min-height: 44px; color: var(--ak-purple-ink); }
+.ak-blanks { margin-top: 6px; font-size: 0.9375rem; color: var(--ak-ink-2); max-width: 64ch; }
+.ak-linkstate { margin-top: 14px; font-size: 0.9375rem; color: var(--ak-ink-2); overflow-wrap: anywhere; }
+.ak-linkstate.is-set { color: var(--ak-lime-ink); font-weight: 500; }
+.ak-linkstate .ak-textbtn { min-height: 44px; color: var(--ak-purple-ink); }
+.ak-posts-grid { display: grid; gap: 16px; margin-top: 22px; }
+.ak-post { min-width: 0; display: flex; flex-direction: column; gap: 14px; padding: 18px 16px; border: 1px solid var(--ak-line); border-radius: 14px; background: #fff; }
+.ak-post-subject { padding: 8px 12px; border-radius: 8px; background: var(--ak-wash); font-size: 0.9375rem; overflow-wrap: anywhere; }
+.ak-post-subject span:first-child { color: var(--ak-ink-2); margin-right: 6px; }
+.ak-post-text { flex: 1; white-space: pre-wrap; overflow-wrap: anywhere; font-size: 0.9688rem; }
+.ak-post-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.ak-post-hint { font-size: 0.8125rem; color: var(--ak-ink-2); min-height: 1.2em; }
+.ak-disclose { margin-top: 22px; display: grid; grid-template-columns: 6px 1fr; gap: 14px; padding: 4px 0; }
+.ak-disclose::before { content: ""; border-radius: 3px; background: var(--ak-lime); }
+.ak-disclose p { margin-top: 6px; max-width: 64ch; color: var(--ak-ink-2); }
+
+/* Clips */
+.ak-clips { display: grid; gap: 16px; margin-top: 24px; }
+.ak-stage { position: relative; min-width: 0; aspect-ratio: var(--ak-stage-ar, 1560 / 1080); border: 1px solid var(--ak-rule); border-radius: 14px; overflow: hidden; background: #0d0624; }
+.ak-stage img, .ak-stage video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; object-position: top; }
+.ak-stage video { opacity: 0; transition: opacity 0.25s; }
+.ak-stage[data-state="clip"] video { opacity: 1; }
+.ak-stage-tag { position: absolute; left: 10px; top: 10px; padding: 3px 10px; border-radius: 6px; background: rgb(21 11 54 / 0.88); color: var(--ak-cream); font-size: 0.75rem; font-weight: 600; }
+.ak-stage-toggle { position: absolute; right: 10px; bottom: 10px; min-height: 44px; padding: 6px 14px; border: 1px solid var(--ak-rule); border-radius: 8px; background: rgb(21 11 54 / 0.88); color: var(--ak-cream); font-size: 0.8125rem; font-weight: 600; }
+.ak-stage[data-state="clip"] .ak-stage-tag { display: none; }
+.ak-clip-cards { display: grid; gap: 10px; }
+.ak-clip-card { display: block; width: 100%; min-height: 44px; padding: 14px 14px; border: 1px solid var(--ak-rule); border-left: 6px solid var(--ak-rule); border-radius: 10px; background: rgb(0 0 0 / 0.2); color: var(--ak-cream); text-align: left; }
+.ak-clip-card b { display: block; font-family: var(--ak-display); font-weight: 700; font-size: 1.25rem; letter-spacing: 0.03em; text-transform: uppercase; line-height: 1.05; }
+.ak-clip-card span { display: block; margin-top: 6px; font-size: 0.9375rem; color: var(--ak-lav); }
+.ak-clip-card[aria-pressed="true"] { border-left-color: var(--ak-lime); background: var(--ak-night-2); }
+.ak-clip-dl { margin-top: 14px; font-size: 0.875rem; color: var(--ak-lav); }
+.ak-clip-dl a { display: inline-flex; align-items: center; min-height: 44px; color: var(--ak-cream); font-weight: 600; text-underline-offset: 3px; }
+
+/* Screens, logos, share images */
+.ak-shots { margin-top: 24px; columns: 1; column-gap: 16px; }
+.ak-card { break-inside: avoid; margin-bottom: 16px; padding: 12px; border: 1px solid var(--ak-line); border-radius: 14px; background: #fff; }
+.ak-card img { width: 100%; border-radius: 8px; border: 1px solid var(--ak-line); }
+/* A phone screen is shown whole: narrower, never cropped. */
+.ak-card.is-phone img { width: min(100%, calc(440px * var(--ak-w) / var(--ak-h))); height: auto; aspect-ratio: var(--ak-w) / var(--ak-h); margin-inline: auto; }
+.ak-dl { margin-top: 10px; display: inline-flex; align-items: center; gap: 6px; min-height: 44px; font-weight: 600; color: var(--ak-purple-ink); text-underline-offset: 3px; }
+.ak-dl svg { width: 18px; height: 18px; }
+.ak-media-head { margin-top: 44px; }
+.ak-logos { display: grid; gap: 16px; margin-top: 18px; }
+.ak-logo-card { padding: 12px; border: 1px solid var(--ak-line); border-radius: 14px; background: #fff; }
+.ak-logo-swatch { display: grid; place-items: center; padding: 22px 18px; border-radius: 8px; border: 1px solid var(--ak-line); background: var(--ak-cream); }
+.ak-logo-swatch.is-dark { background: var(--ak-night); border-color: var(--ak-night); }
+.ak-logo-swatch img { width: min(100%, 360px); }
+.ak-logo-card p, .ak-share-card p { margin-top: 8px; font-size: 0.875rem; color: var(--ak-ink-2); }
+.ak-shares { display: grid; gap: 16px; margin-top: 18px; }
+.ak-share-card { display: flex; flex-direction: column; padding: 12px; border: 1px solid var(--ak-line); border-radius: 14px; background: #fff; }
+.ak-share-card img { width: 100%; border-radius: 8px; }
+.ak-share-card.is-match { order: -1; border-color: var(--ak-night); box-shadow: inset 0 -5px 0 var(--ak-lime); }
+.ak-share-card .ak-match { align-self: flex-start; margin-top: 10px; padding: 2px 10px; border-radius: 6px; background: var(--ak-night); color: var(--ak-cream); font-size: 0.75rem; font-weight: 600; }
+
+/* Rules */
+.ak-rules-head { display: grid; grid-template-columns: auto 1fr; gap: 14px; align-items: center; }
+.ak-redcard { width: 34px; height: 46px; border-radius: 5px; background: var(--ak-ball); transform: rotate(-6deg); box-shadow: 0 6px 14px rgb(21 11 54 / 0.25); }
+.ak-rules { display: grid; gap: 10px; margin-top: 24px; }
+.ak-rules li { display: grid; grid-template-columns: 22px 1fr; gap: 12px; padding: 14px 14px; border-radius: 10px; background: var(--ak-warm); }
+.ak-rules svg { width: 22px; height: 22px; margin-top: 1px; color: #b91c1c; }
+.ak-rules b { font-weight: 600; }
+
+/* Join */
+.ak-join-in { display: grid; gap: 22px; }
+.ak-join p { max-width: 52ch; color: var(--ak-lav); }
+.ak-join .ak-btn { justify-self: start; min-height: 56px; padding: 14px 26px; font-size: 1.25rem; }
+.ak-join-url { font-size: 0.875rem; color: var(--ak-lav); overflow-wrap: anywhere; }
+.ak-join-q { margin-top: 22px; }
+.ak-join-q a { color: var(--ak-cream); font-weight: 600; text-underline-offset: 3px; }
+.ak-join ol { display: grid; gap: 8px; counter-reset: ak-step; }
+.ak-join ol li { display: grid; grid-template-columns: 30px 1fr; gap: 10px; align-items: baseline; counter-increment: ak-step; }
+.ak-join ol li::before { content: counter(ak-step); font-family: var(--ak-display); font-weight: 700; font-size: 1.5rem; line-height: 1; color: var(--ak-lime); }
+
+.ak-foot { background: var(--ak-night); color: var(--ak-lav); border-top: 1px solid var(--ak-rule); padding-block: 26px 40px; font-size: 0.875rem; }
+.ak-foot ul { display: grid; gap: 8px; max-width: 76ch; }
+.ak-foot a { color: var(--ak-cream); text-underline-offset: 3px; }
+
+/* Wider screens */
+@media (min-width: 480px) {
+  .ak-linkbox-row { grid-template-columns: 1fr auto; }
+  .ak-terms div { grid-template-columns: minmax(0, 0.8fr) minmax(0, 1.2fr); }
+}
+@media (min-width: 720px) {
+  .ak-wrap { padding-inline: 28px; }
+  .ak-band { padding-block: 84px; }
+  .ak-hero { padding-block: 56px 76px; }
+  .ak-hero .ak-tk { --ak-padx: 24px; }
+  .ak-tk-body, .ak-tk-stub { padding-block: 26px; }
+  .ak-tk-k { font-size: 1.0625rem; }
+  .ak-tk-s { font-size: 0.9375rem; }
+  .ak-linkbox { padding: 22px 22px; }
+  .ak-chips { grid-template-columns: repeat(4, 1fr); }
+  .ak-pitch { grid-template-columns: 1fr 1fr; align-items: start; padding: 26px; }
+  .ak-offer-grid { grid-template-columns: 1.25fr 1fr; align-items: start; }
+  .ak-rack { grid-template-columns: 1fr 1fr; }
+  .ak-rack .ak-tk-body, .ak-rack .ak-tk-stub { padding-block: 14px; }
+  .ak-calc { padding: 28px; }
+  .ak-calc-grid { grid-template-columns: 1.1fr 1fr; gap: 36px; }
+  .ak-posts-head { grid-template-columns: 1fr auto; align-items: end; }
+  .ak-shots { columns: 2; }
+  .ak-logos { grid-template-columns: 1fr 1fr; }
+  .ak-shares { grid-template-columns: 1fr 1fr; }
+  .ak-rules { grid-template-columns: 1fr 1fr; }
+}
+@media (min-width: 1040px) {
+  .ak-hero-grid { grid-template-columns: minmax(0, 1.08fr) minmax(0, 0.92fr); column-gap: 60px; align-items: start; }
+  .ak-hero-copy { grid-column: 1; grid-row: 1; }
+  .ak-linkbox { grid-column: 1; grid-row: 2; }
+  .ak-hero .ak-ticket { grid-column: 2; grid-row: 1 / span 2; align-self: center; }
+  .ak-pitch { grid-template-columns: 0.9fr 1.1fr; gap: 36px; }
+  .ak-posts-grid { grid-template-columns: repeat(3, 1fr); }
+  .ak-clips { grid-template-columns: minmax(0, 1fr) 290px; align-items: start; gap: 22px; }
+  .ak-shots { columns: 3; }
+  .ak-shares { grid-template-columns: repeat(4, 1fr); }
+  .ak-join-in { grid-template-columns: 1.1fr 0.9fr; align-items: center; column-gap: 60px; }
+}
