@@ -164,7 +164,7 @@ import { ROOT_KNOCKOUT_KINDS, isRunningRootSwiss } from "@/lib/open-entry-stages
 // `BRACKET_STAGE_KINDS`) are the SINGLE authorities now (R2a/R10,
 // docs/superpowers/specs/2026-09-02-competition-desk-prompts/_INDEX.md) —
 // this file's own former copies are deleted below.
-import { buildRunSheet, isBye, latchedOpen, matchesBegun, roundDone, type RunSheetFixture, type RunSheetOnlinePlay } from "@/lib/run-sheet-groups";
+import { buildRunSheet, countsAsMatch, isBye, latchedOpen, matchesBegun, roundDone, type RunSheetFixture, type RunSheetOnlinePlay } from "@/lib/run-sheet-groups";
 import { ADVANCE_SOURCE_KINDS, advanceOffer, nextStageBySeq, runAdvance, type AdvanceOffer } from "@/lib/advance-stage";
 import { resolveSeedingSourceStage } from "@/lib/seeding-source-ready";
 import { ADD_STAGE_KINDS } from "@/lib/add-stage-kinds";
@@ -3072,14 +3072,16 @@ export function AddStageForm({
         },
       });
       try {
-        const gen = await apiV1<{ created: number }>(`/api/v1/stages/${stage.id}/generate`, {
+        const gen = await apiV1<GenerateNoticeWire>(`/api/v1/stages/${stage.id}/generate`, {
           method: "POST",
           json: {},
         });
+        // P1 G3 #77: the stage's MATCHES, as its card counts them: a bye line is written, and is no match.
+        const matches = (gen.fixtures ?? []).filter(countsAsMatch).length;
         onDone(
           groupSource !== null && qualifyCount !== null
-            ? msg("schedule.notice.stageAddedGroups", { n: gen.created, count: qualifyCount })
-            : msg("schedule.notice.stageAdded", { n: gen.created, topN }),
+            ? msg("schedule.notice.stageAddedGroups", { n: matches, count: qualifyCount })
+            : msg("schedule.notice.stageAdded", { n: matches, topN }),
         );
       } catch (err) {
         // Previous stage not complete yet — the stage exists; completion will

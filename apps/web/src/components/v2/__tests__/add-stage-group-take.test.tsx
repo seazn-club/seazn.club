@@ -25,7 +25,11 @@ vi.mock("@/lib/client-v1", async (importOriginal) => {
     ...actual,
     apiV1: (url: string, options?: { method?: string; json?: Record<string, unknown> }) => {
       if (options?.method === "POST") net.posts.push({ url, body: options.json ?? {} });
-      if (url.endsWith("/generate")) return Promise.resolve({ created: 7 });
+      if (url.endsWith("/generate")) {
+        // Eight qualifiers: seven matches, and every line of the answer is one.
+        const line = { status: "scheduled", outcome: null, home_entrant_id: null, away_entrant_id: null, home_slot_label: null, away_slot_label: null };
+        return Promise.resolve({ created: 7, existing: 0, fixtures: Array.from({ length: 7 }, () => line) });
+      }
       return Promise.resolve({ id: "s9" });
     },
   };
