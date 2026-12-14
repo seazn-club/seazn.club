@@ -1293,7 +1293,7 @@ const DECIDED_STATUSES = ["decided", "finalized", "forfeited"] as const;
  *
  * So the honest answer is the one T13 reached for the two person-stats
  * readers: resolve the key against each competition and report the set that
- * passes. A Pro/Enterprise org gets every competition back (its plan row says
+ * passes. A Pro org gets every competition back (its plan row says
  * yes for all of them); a Free org with one pass gets exactly that one; a
  * plain Free org gets an empty set, which is the 402.
  *

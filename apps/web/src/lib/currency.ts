@@ -168,6 +168,10 @@ export function isRetiredPassKey(value: unknown): value is RetiredPassKey {
 export const LEGACY_PLAN_KEYS = ["enterprise"] as const;
 export type LegacyPlanKey = (typeof LEGACY_PLAN_KEYS)[number];
 
+export function isLegacyPlanKey(value: unknown): value is LegacyPlanKey {
+  return typeof value === "string" && (LEGACY_PLAN_KEYS as readonly string[]).includes(value);
+}
+
 /** Union of every `plans.key` value: the subscription plans, the pass rung, and the retired keys whose rows remain
  *  (`ALL_PLAN_KEYS` below is the ordered list; this is just the type). */
 export type AnyPlanKey = PlanKey | PassKey | RetiredPassKey | LegacyPlanKey;
@@ -176,8 +180,7 @@ export type AnyPlanKey = PlanKey | PassKey | RetiredPassKey | LegacyPlanKey;
  * Every `plans.key` row in the database, in ONE canonical price-ascending
  * column order — the union `PRICING_PLAN_KEYS` (`lib/pricing-matrix.ts`, the
  * purchasable columns) and `ADMIN_PLAN_KEYS` (`lib/entitlement-admin.ts`,
- * all of them — `/admin/entitlements` shows staff every plan, `enterprise`
- * and the retired rung included) both derive from by filtering/aliasing this,
+ * every plan staff can edit, the retired rung included) both derive from by filtering/aliasing this,
  * rather than each hand-typing its own copy.
  *
  * A `Record<AnyPlanKey, true>` object literal, not a hand-typed array,

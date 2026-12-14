@@ -3861,7 +3861,6 @@
   "onlineChess.size.note.back.other": "{count} credits terug",
   "onlineChess.size.plan.community": "Community",
   "onlineChess.size.plan.pro": "Pro",
-  "onlineChess.size.plan.enterprise": "Enterprise",
   "onlineChess.size.plan.unknown": "je abonnement",
   "onlineChess.size.help": "Het maximale aantal spelers dat kan meedoen. Dit wordt de inschrijfgrens.",
   "onlineChess.price.cost.one": "Online schaken: {count} credit",

@@ -1,7 +1,7 @@
 // Plan figures in help come from the plan table (`{{plan:<feature>:<plan>}}`,
 // server/help-tokens.ts), never typed. Two sweeps guard that:
 //  1. a percentage or a currency amount on a line that also names a plan (Community, Event Pass,
-//     Pro, Enterprise) or "platform fee";
+//     Pro) or "platform fee";
 //  2. a limit spelled out in words next to a plan name or "your plan": "three competitions",
 //     "a fourth", "a second one", "twelve entrants". A count in words goes stale the same way a
 //     typed figure does, and an example that hard-codes one (add four divisions, the fifth is
@@ -43,7 +43,7 @@ import { describe, expect, it } from "vitest";
 import { allHelpArticles } from "@/server/help-content";
 
 const FIGURE = /\d+(?:\.\d+)?\s?%|[$£€]\s?\d/;
-const PLAN_WORD = /\b(?:Community|Event Pass|Pro|Enterprise)\b|platform fee/i;
+const PLAN_WORD = /\b(?:Community|Event Pass|Pro)\b|platform fee/i;
 
 /** Lines that type a plan figure: a % or a currency amount beside a plan name or "platform fee". */
 function typedPlanFigureLines(markdown: string): { line: number; text: string }[] {
@@ -66,7 +66,7 @@ const SPELLED_COUNT = new RegExp(
   "i",
 );
 /** A plan named, or "your plan": the context in which a spelled count is a plan limit. */
-const PLAN_CONTEXT = /\b(?:Community|Event Pass|Pro|Enterprise)\b|platform fee|\b(?:your|the|a) plans?\b/i;
+const PLAN_CONTEXT = /\b(?:Community|Event Pass|Pro)\b|platform fee|\b(?:your|the|a) plans?\b/i;
 
 /** A table row is one unit; prose is split into sentences. */
 function unitsOf(line: string): string[] {

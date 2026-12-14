@@ -15,7 +15,7 @@ The person who pays sees the bill under **Settings → Plan & Billing**, in **Or
 
 The first organisation pays the plan's normal rate. Each organisation after it, up to the plan's limit, costs no more than half the base rate. The plan prices in your currency are on the [pricing page](/pricing), and when you add an organisation to a paid bill, the dialog says what your bill goes up by before you confirm. On a yearly bill it is charged to your card when you confirm, and a declined card adds nothing. On a monthly bill it goes on your next invoice.
 
-Pro has room for {{plan:orgs.max_owned:pro}} organisations on one bill, and Enterprise has no limit. Community covers {{plan:orgs.max_owned:community}}. Past the limit, our team can add extra organisation places to a Pro bill: [contact us](/contact?topic=more-orgs). Each place costs the same as each organisation after the first, on the bill's own monthly or yearly cycle, and the organisation on it is charged once, for the place. See [add-ons](/help/billing/add-ons) and [when a bill cannot take one](/help/billing/add-an-organisation#when-a-bill-cannot-take-one).
+Pro has room for {{plan:orgs.max_owned:pro}} organisations on one bill. Community covers {{plan:orgs.max_owned:community}}. Past the limit, our team can add extra organisation places to a Pro bill: [contact us](/contact?topic=more-orgs). Each place costs the same as each organisation after the first, on the bill's own monthly or yearly cycle, and the organisation on it is charged once, for the place. See [add-ons](/help/billing/add-ons) and [when a bill cannot take one](/help/billing/add-an-organisation#when-a-bill-cannot-take-one).
 
 ## Every organisation runs on the bill's plan
 
@@ -25,7 +25,6 @@ An organisation on the bill gets the bill's plan: its limits, features and platf
 | --- | --- |
 | Community | {{plan:registration.fee_bps:community}}% |
 | Pro | {{plan:registration.fee_bps:pro}}% |
-| Enterprise | {{plan:registration.fee_bps:enterprise}}% |
 
 The limits are per organisation, not shared. Every organisation on a Pro bill gets Pro's limits. Team members are per organisation too, so someone who helps run two of them is invited to each. See [inviting your team](/help/getting-started/invite-your-team).
 

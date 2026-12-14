@@ -5,9 +5,8 @@
 //
 // Entitlements v18 (V393): the `pro_plus` column is GONE, and owner decision
 // 2026-09-05 took `event_pass_l` off sale, so `PRICING_PLAN_KEYS` is three wide
-// (community / event_pass / pro). `enterprise` is deliberately not a column
-// (design §4: it is the Contact-us strip below the table, not a priced offer),
-// and neither is a rung nobody can buy — this table's whole job is to help a
+// (community / event_pass / pro). A column is a plan a reader can buy (the
+// Contact-us strip below the table is not one), and a rung nobody can buy is not one either — this table's whole job is to help a
 // reader CHOOSE, and a column for an offer that has no checkout is a choice
 // that cannot be taken.
 import { afterAll, describe, expect, it } from "vitest";
@@ -21,8 +20,9 @@ import {
   type PricingRow,
   type PricingSection,
 } from "@/lib/pricing-matrix";
-import { ALL_PLAN_KEYS, PASS_KEYS, RETIRED_PASS_KEYS } from "@/lib/currency";
+import { ALL_PLAN_KEYS, LEGACY_PLAN_KEYS, PASS_KEYS, RETIRED_PASS_KEYS } from "@/lib/currency";
 import { ENTITLEMENT_DOMAINS } from "@/lib/entitlement-domains";
+import { featurePlan } from "@/lib/feature-copy";
 import { sql } from "@/lib/db";
 import { v577Matrix, v577Row } from "./_v577-plan-rows";
 
@@ -195,12 +195,11 @@ const DATA: MatrixData = {
   // W3 fix round 2, item 3: the one row where every purchasable-plan cell is
   // dashed. Values mirror the live matrix exactly (checked directly against
   // `entw3`'s plan_entitlements, 2026-09-06): denied on every self-serve plan,
-  // granted only on enterprise, which is why it earns the routing note below
-  // rather than reading as a flat "no" with nowhere to send the reader.
+  // granted by no plan: staff switch it on for one organisation, which is why it
+  // is a staff-granted row below rather than a flat "no" with nowhere to send the reader.
   "api.write": {
     community: cell(null, false),
     pro: cell(null, false),
-    enterprise: cell(null, true),
   },
   // Plan limits D7: the two streaming rows /pricing prints beside the free-streams row. Read out of V577's own inserts rather than typed,
   // so a figure in this fixture is the plan table's and not a second copy of it; the live-matrix mirror at the foot of this file holds
@@ -252,11 +251,12 @@ describe("buildPricingSections — the /pricing pivot", () => {
   // The columns are the PURCHASABLE offers, and nothing else. Enumerated
   // against the authority in lib/currency.ts rather than typed here, so this
   // asks the same question the page does instead of restating today's answer.
-  it("is every purchasable plan — no enterprise, and no retired rung", () => {
+  it("is every purchasable plan — no retired rung and no legacy row", () => {
     // The positive half first: this table must not quietly lose a column.
     expect([...PRICING_PLAN_KEYS]).toEqual(
       ALL_PLAN_KEYS.filter(
-        (k) => k !== "enterprise" && !(RETIRED_PASS_KEYS as readonly string[]).includes(k),
+        (k) =>
+          !(LEGACY_PLAN_KEYS as readonly string[]).includes(k) && !(RETIRED_PASS_KEYS as readonly string[]).includes(k),
       ),
     );
     expect(PRICING_PLAN_KEYS).toContain("community");
@@ -266,7 +266,6 @@ describe("buildPricingSections — the /pricing pivot", () => {
     for (const retired of RETIRED_PASS_KEYS) {
       expect(PRICING_PLAN_KEYS, `${retired} is not sold`).not.toContain(retired);
     }
-    expect(PRICING_PLAN_KEYS).not.toContain("enterprise");
     // Anti-vacuity: the retired rung is a REAL plan row (kept until the contract migration), so the exclusion above is a filter and
     // not a statement about a key that never existed.
     expect(RETIRED_PASS_KEYS.length).toBeGreaterThan(0);
@@ -624,61 +623,55 @@ describe("buildPricingSections — the /pricing pivot", () => {
   });
 });
 
-// W3 fix round 2, item 3: "Write API access" is the one row of 56 where every
-// purchasable-plan cell reads "—" — the single self-serve-unreachable feature
-// (design §4: only `api.write` qualifies). It reads as a flat "no" with no
-// hint that anyone can get it. DERIVED from the matrix — a row qualifies when
-// every PRICING_PLAN_KEYS plan denies it AND enterprise grants it — never a
-// hardcoded "api.write" check, so a key becoming (or ceasing to be)
-// enterprise-only later moves the treatment with it automatically.
-describe("enterprise-only rows get a routing note, derived from the matrix (W3 fix round 2)", () => {
-  it("api.write — denied everywhere purchasable, granted only on enterprise — carries the note", () => {
+// Staff-granted rows (plan limits PR 5, design §5). `featurePlan` (lib/feature-copy.ts) is the one list of features no self-serve plan sells and
+// our team switches on for one organisation; its rows print "Contact us" under every column, never a tick (no plan sells it) and never a
+// bare dash (a flat "no" with nowhere to go).
+describe("staff-granted rows say Contact us", () => {
+  // The rows come from the engine's own declarations: every feature the domain list renders, asked of `featurePlan`.
+  const rendered = ENTITLEMENT_DOMAINS.flatMap((d) => d.features);
+  const staffFeatures = rendered.filter((f) => featurePlan(f) === "staff");
+
+  it("api.write is the staff-granted row, and says Contact us in every column", () => {
+    expect(staffFeatures.length, "no rendered feature is staff-granted: the sweep below would pass vacuously").toBeGreaterThan(0);
     const rows = buildPricingSections(DATA).flatMap((s) => s.rows);
-    const apiWrite = rows.find((r) => r.labelKey === "pricing.matrix.api.write")!;
-    expect(apiWrite, "the row must exist").toBeTruthy();
-    // The premise, read from the fixture rather than assumed.
-    for (const plan of PRICING_PLAN_KEYS) expect(apiWrite.cells[plan], plan).toBe("—");
-    expect(apiWrite.noteKey).toBe("pricing.matrix.enterpriseOnly.note");
+    let checked = 0;
+    for (const feature of staffFeatures) {
+      const row = rows.find((r) => r.labelKey === `pricing.matrix.${feature}`);
+      expect(row, `${feature}: the row must exist`).toBeTruthy();
+      for (const plan of PRICING_PLAN_KEYS) {
+        expect(row!.cells[plan], `${feature} / ${plan}`).toBe("pricing.matrix.contactUs");
+        checked += 1;
+      }
+      expect(row!.noteKey, feature).toBe("pricing.matrix.staffGranted.note");
+    }
+    expect(checked, "cells checked").toBe(staffFeatures.length * PRICING_PLAN_KEYS.length);
   });
 
-  it("does not tag a row enterprise-only just because it is enterprise-only AND some plan also grants it", () => {
-    // A row every self-serve plan denies but ALSO enterprise denies is a plain
-    // "no", not a routing opportunity — no plan sells it. A row where a
-    // purchasable plan already grants it is reachable by buying, so it must
-    // not print a Contact-us note either.
+  it("does not read the row's cells from the matrix: a plan row that says true is still Contact us", () => {
+    // The premise that no plan grants it is the catalogue's (entitlements-v18-staff-ceiling.test.ts holds it against the live rows);
+    // what this row owes is that it never prints a tick for a feature a plan does not sell, whatever a stray row says.
     const data: MatrixData = {
       "api.write": {
-        community: { bool_value: false, int_value: null },
-        // Now Pro grants it too — reachable without Enterprise.
-        event_pass: { bool_value: false, int_value: null },
+        community: { bool_value: true, int_value: null },
         pro: { bool_value: true, int_value: null },
-        enterprise: { bool_value: true, int_value: null },
       },
     };
     const row = buildPricingSections(data)
       .flatMap((s) => s.rows)
       .find((r) => r.labelKey === "pricing.matrix.api.write")!;
-    expect(row.noteKey).toBeUndefined();
+    for (const plan of PRICING_PLAN_KEYS) expect(row.cells[plan], plan).toBe("pricing.matrix.contactUs");
   });
 
-  it("does not tag a row nobody grants at all — enterprise denies it too", () => {
-    const data: MatrixData = {
-      "api.write": {
-        community: { bool_value: false, int_value: null },
-        pro: { bool_value: false, int_value: null },
-        enterprise: { bool_value: false, int_value: null },
-      },
-    };
-    const row = buildPricingSections(data)
-      .flatMap((s) => s.rows)
-      .find((r) => r.labelKey === "pricing.matrix.api.write")!;
-    expect(row.noteKey).toBeUndefined();
-  });
-
-  it("is exactly one row of the whole table — not a blanket treatment", () => {
+  it("is exactly the staff-granted rows of the whole table — not a blanket treatment", () => {
     const rows = buildPricingSections(DATA).flatMap((s) => s.rows);
-    const noted = rows.filter((r) => r.noteKey === "pricing.matrix.enterpriseOnly.note");
-    expect(noted.map((r) => r.labelKey)).toEqual(["pricing.matrix.api.write"]);
+    const noted = rows.filter((r) => r.noteKey === "pricing.matrix.staffGranted.note");
+    expect(noted.map((r) => r.labelKey)).toEqual(staffFeatures.map((f) => `pricing.matrix.${f}`));
+    // Nothing else prints it: a Pro-gated key's row keeps reading its cells.
+    const other = rows.filter((r) => r.noteKey !== "pricing.matrix.staffGranted.note");
+    expect(other.length, "the rest of the table was not read").toBeGreaterThan(20);
+    for (const r of other) {
+      for (const plan of PRICING_PLAN_KEYS) expect(r.cells[plan], `${r.labelKey} / ${plan}`).not.toBe("pricing.matrix.contactUs");
+    }
   });
 
   it("leaves the orgs.max_owned and fees rows' own notes untouched", () => {
@@ -689,6 +682,14 @@ describe("enterprise-only rows get a routing note, derived from the matrix (W3 f
     expect(rows.find((r) => r.labelKey === "pricing.matrix.fees")?.noteKey).toBe(
       "pricing.matrix.fees.note",
     );
+  });
+
+  it("a row with no tick in any shown column keeps its place when columns are hidden", () => {
+    // `sectionsForColumns` hides a row whose only ticks sit in a hidden column; a Contact-us row has no tick anywhere, so it stays.
+    const all = buildPricingSections(DATA);
+    const columns = PRICING_PLAN_KEYS.filter((p) => p !== "event_pass");
+    const shown = sectionsForColumns(all, columns).flatMap((s) => s.rows);
+    expect(shown.some((r) => r.labelKey === "pricing.matrix.api.write")).toBe(true);
   });
 });
 

@@ -621,8 +621,7 @@ export async function paidRiderOrgsForGrant(
 
 /**
  * The one-time trial grant (SPEC-2 §5.4): `ai.credits.trial`, read from the
- * matrix — pro (15 since V395; it was 20) and enterprise (still 20, set per
- * deal) only. Community and event_pass carry no row for this key, so they
+ * matrix — pro (15 since V395; it was 20) only. Community and event_pass carry no row for this key, so they
  * simply grant nothing, and no figure is written into this file. **Once per
  * org**, guarded by the
  * org's billing-group `subscriptions.trial_used_at` — the same "has this org

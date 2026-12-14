@@ -3915,7 +3915,6 @@
   "onlineChess.size.note.back.other": "{count} credits back",
   "onlineChess.size.plan.community": "Community",
   "onlineChess.size.plan.pro": "Pro",
-  "onlineChess.size.plan.enterprise": "Enterprise",
   "onlineChess.size.plan.unknown": "your plan",
   "onlineChess.size.help": "The most players who can enter. This becomes the registration limit.",
   "onlineChess.price.cost.one": "Online Chess: {count} credit",

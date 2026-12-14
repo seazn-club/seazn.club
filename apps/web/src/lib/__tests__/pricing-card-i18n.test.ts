@@ -749,7 +749,7 @@ describe("pricing-cards.ts and the dictionaries agree", () => {
   it("pricing-cards.ts carries no literal that is not a key or a row identifier", () => {
     const file = "src/lib/pricing-cards.ts";
     const dict = marketing("en");
-    const PLAN_KEY = /^(community|event_pass|event_pass_l|pro|enterprise)$/;
+    const PLAN_KEY = /^(community|event_pass|event_pass_l|pro)$/;
     const FEATURE_KEY = /^[a-z][a-z0-9_]*(\.[a-z][a-z0-9_]*)+$/;
     /** The two literals in the module that are neither, each with its reason.
      *  A stale entry is a fault below — an allowlist nobody prunes is how a

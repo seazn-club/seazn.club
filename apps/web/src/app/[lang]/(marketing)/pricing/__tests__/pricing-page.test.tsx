@@ -69,6 +69,8 @@ import {
 } from "@/lib/currency";
 import { PRICING_RAIL_SPORTS, pricingRailKey, PRICING_RAIL_FOOTER_KEY } from "@/lib/pricing-rail";
 import { PRICING_PLAN_KEYS, buildPricingSections, type PricingRow } from "@/lib/pricing-matrix";
+import { ENTITLEMENT_DOMAINS } from "@/lib/entitlement-domains";
+import { featurePlan } from "@/lib/feature-copy";
 import { v577Row } from "@/lib/__tests__/_v577-plan-rows";
 import { PASS_WINDOW_DAYS } from "@/lib/event-pass-window";
 import enMarketing from "@/dictionaries/en/marketing.json";
@@ -455,8 +457,6 @@ describe("/pricing's comparison table has no column for a rung nobody can buy", 
         `${label} L`,
       );
     }
-    // `enterprise` is the Contact-us strip, never a priced column (design §4).
-    expect(rendered).not.toContain("enterprise");
   });
 
   it("is a REAL table at desktop — visible with no click needed", async () => {
@@ -666,7 +666,7 @@ describe("/pricing's table and its 320 accordion agree, row for row", () => {
   // W3 fix round 2 (items 3 + 6): a row's noteKey used to render only in the
   // ≥768 table — the 320 accordion built its own `<dt>` with no note at all,
   // which would have made the fees row's additive-fee disclosure and the
-  // enterprise-only routing note both INVISIBLE on a phone. `rule 22`-shaped:
+  // staff-granted routing note both INVISIBLE on a phone. `rule 22`-shaped:
   // a class-scan cannot see this, only a render can.
   it("renders a row's note on the phone accordion too, not just the ≥768 table", async () => {
     const { markup } = await render();
@@ -703,7 +703,7 @@ describe("/pricing's table and its 320 accordion agree, row for row", () => {
  * that exists in `en` and is simply MISSING from `es` (parity-green if the key
  * were absent everywhere, and invisible to a per-file read) shows up here as
  * English on a Spanish page. That is the leak this catches. This also covers
- * every key R14 added (the rail, the stub, the fee pills, the enterprise
+ * every key R14 added (the rail, the stub, the fee pills, the Contact-us
  * heading) — nothing about that set is special-cased below.
  */
 describe("the plan cards speak the visitor's language", () => {
@@ -1162,8 +1162,8 @@ describe("/pricing's rows that explain themselves: a dotted label and a bubble (
   const decode = (s: string) => s.replace(/&#x27;|&#39;/g, "'").replace(/&amp;/g, "&").replace(/&quot;/g, '"');
   const strip = (html: string) => decode(html.replace(/<[^>]*>/g, ""));
 
-  /** V577's own rows for the two new keys, as the table loads them, plus the enterprise cell that makes "Write API access" a routed row.
-   *  Nothing here is typed: a figure is the migration's, so a change to the plan table moves the page's expectation with it. */
+  /** V577's own rows for the two new keys, as the table loads them. Nothing here is typed: a figure is the migration's, so a change to
+   *  the plan table moves the page's expectation with it. */
   const D7_ROWS: typeof h.rows = [
     ...LIVE,
     ...PRICING_PLAN_KEYS.flatMap((plan) =>
@@ -1172,7 +1172,6 @@ describe("/pricing's rows that explain themselves: a dotted label and a bubble (
         return { plan_key: plan, feature_key: feature, bool_value: row.bool_value, int_value: row.int_value };
       }),
     ),
-    { plan_key: "enterprise", feature_key: "api.write", bool_value: true, int_value: null },
   ];
   const matrixOf = (rows: typeof h.rows) => {
     const data: import("@/lib/pricing-matrix").MatrixData = {};
@@ -1343,6 +1342,50 @@ describe("/pricing's rows that explain themselves: a dotted label and a bubble (
         }
       }
       expect(checked, "anti-vacuity: four locales, two rows").toBe(8);
+    });
+  });
+
+  // Plan limits PR 5 (design §5): a feature no self-serve plan sells, that our team switches on for one organisation, prints "Contact us" under
+  // every plan, in the table and in each plan of the phone accordion, in every language. Which rows those are is `featurePlan`'s declaration
+  // (the same list the upgrade gate and the plan badge read), asked of every feature the table renders; the wording is the rulebook below.
+  describe("the staff-granted rows say Contact us, in every language", () => {
+    // Design §5 ("help says contact us"): the one phrase each language says it with. Typed once, here, as the rulebook; the page's own
+    // dictionary is what is compared against it.
+    const CONTACT_US: Record<string, RegExp> = {
+      en: /^Contact us$/,
+      es: /^Cont[aá]ctanos$/,
+      fr: /^Contactez-nous$/,
+      nl: /^Neem contact op$/,
+    };
+    const staffFeatures = ENTITLEMENT_DOMAINS.flatMap((d) => d.features).filter((f) => featurePlan(f) === "staff");
+
+    it("every staff-granted row prints Contact us under every plan, never a tick (checked is printed)", async () => {
+      expect(staffFeatures.length, "anti-vacuity: the table renders at least one staff-granted feature").toBeGreaterThan(0);
+      let checked = 0;
+      for (const locale of Object.keys(CONTACT_US)) {
+        const word = decode(DICT[locale]!["pricing.matrix.contactUs"]!);
+        expect(word, `${locale}: the dictionary says Contact us in its own language`).toMatch(CONTACT_US[locale]!);
+        if (locale !== "en") expect(word, `${locale}: translated`).not.toBe(decode(DICT.en!["pricing.matrix.contactUs"]!));
+        const { markup } = await render(LIVE, locale);
+        for (const feature of staffFeatures) {
+          const label = decode(DICT[locale]![`pricing.matrix.${feature}`]!);
+          // The table: the row starting with the feature's label, one cell per plan column.
+          const tr = dataRowsOf(tableOf(markup)).find((row) => strip(/<td[^>]*>([\s\S]*?)<\/td>/.exec(row)![1]!).trim().startsWith(label));
+          expect(tr, `${locale}/${feature}: a row in the table`).toBeDefined();
+          const cells = [...tr!.matchAll(/<td[^>]*>([\s\S]*?)<\/td>/g)].slice(1).map((m) => strip(m[1]!).trim());
+          expect(cells, `${locale}/${feature}: Contact us under every plan`).toEqual(PRICING_PLAN_KEYS.map(() => word));
+          checked++;
+          // The phone accordion: the same words under each plan's disclosure.
+          for (const plan of PRICING_PLAN_KEYS) {
+            const row = accordionRows(planDetails(markup, plan)).get(`pricing.matrix.${feature}`);
+            expect(row, `${locale}/${feature}/${plan}: a row in the accordion`).toBeDefined();
+            expect(strip(/<dd[^>]*>([\s\S]*?)<\/dd>/.exec(row!)![1]!).trim(), `${locale}/${feature}/${plan}`).toBe(word);
+          }
+          checked++;
+        }
+      }
+      console.log(`staff-granted rows checked=${checked} (features ${staffFeatures.length}, locales ${Object.keys(CONTACT_US).length}, renders 2)`);
+      expect(checked, "four languages, the table and the accordion, per feature").toBe(staffFeatures.length * Object.keys(CONTACT_US).length * 2);
     });
   });
 

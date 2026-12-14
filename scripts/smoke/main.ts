@@ -1539,7 +1539,7 @@ async function smokePlanMatrix(): Promise<void> {
   );
 
   // === PERSONA 3 — a Pro org with a staff override (PR 5 retired the rung above Pro) ====
-  // WAS enterprise. No plan holds api.write or dashboard.branding any more; staff switch them on for one organisation with an
+  // No plan holds api.write or dashboard.branding; staff switch them on for one organisation with an
   // `org_entitlement_overrides` row (the row /admin/entitlements writes). The persona keeps its JOB, the organisation that has something Pro
   // alone does not, as exactly that: a Pro org and ONE override, for the one key the checks below need (api.write). officials.auto and
   // exports.branded are Pro's own, so they take no override.
@@ -1584,15 +1584,15 @@ async function smokePlanMatrix(): Promise<void> {
       seed: i + 1,
     })),
   );
-  const entStage = v1data<{ id: string }>(
+  const staffStage = v1data<{ id: string }>(
     await v1(staff, `/api/v1/divisions/${staffDiv.id}/stages`, "POST", {
       seq: 1,
       kind: "league",
       name: "League",
     }),
   );
-  const entFixtures = v1data<{ fixtures: { id: string }[] }>(
-    await v1(staff, `/api/v1/stages/${entStage.id}/generate`, "POST"),
+  const staffFixtures = v1data<{ fixtures: { id: string }[] }>(
+    await v1(staff, `/api/v1/stages/${staffStage.id}/generate`, "POST"),
   ).fixtures;
   await v1(staff, `/api/v1/divisions/${staffDiv.id}/start`, "POST");
   await v1(staff, "/api/v1/officials", "POST", {
@@ -1639,7 +1639,7 @@ async function smokePlanMatrix(): Promise<void> {
       name: "Court 1",
     }),
   );
-  const capIds = entFixtures.slice(0, 4).map((f) => f.id);
+  const capIds = staffFixtures.slice(0, 4).map((f) => f.id);
   for (const [i, id] of capIds.entries()) {
     await v1(staff, `/api/v1/fixtures/${id}`, "PATCH", {
       scheduled_at: localSaturday[i],
@@ -1647,7 +1647,7 @@ async function smokePlanMatrix(): Promise<void> {
     });
   }
   // Park every other fixture far away so it cannot compete for the capped ref.
-  for (const [i, f] of entFixtures.slice(4).entries()) {
+  for (const [i, f] of staffFixtures.slice(4).entries()) {
     await v1(staff, `/api/v1/fixtures/${f.id}`, "PATCH", {
       scheduled_at: `2026-09-${String(i + 1).padStart(2, "0")}T18:00:00.000Z`,
       court_id: capCourt.id,

@@ -32,7 +32,7 @@ The Danger zone tells you before you click. On a division with results it shows 
 
 When your plan's limit refuses a new division, the new-division builder says "Adding another division needs a bigger plan" and adds that divisions with recorded results count toward your limit even after they are archived.
 
-The limit for divisions in one competition is {{plan:divisions.per_competition.max:community}} on Community and {{plan:divisions.per_competition.max:pro}} on Pro, with no limit on Enterprise.
+The limit for divisions in one competition is {{plan:divisions.per_competition.max:community}} on Community and {{plan:divisions.per_competition.max:pro}} on Pro.
 
 > **Example**
 > A Community competition already has {{plan:divisions.per_competition.max:community}} divisions. You archive one that was never started, and you can create a new one straight away. You archive one that played matches, and creating a new one is still refused.

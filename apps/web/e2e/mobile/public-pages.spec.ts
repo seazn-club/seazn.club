@@ -910,11 +910,11 @@ test("contact page: no topic, no form; pressing a card opens it; an empty messag
   await expectNoHorizontalScroll(page);
 });
 
-test("contact page: the pricing Enterprise link lands on /contact?topic=more-orgs with that card pressed and the form open", async ({ page }) => {
+test("contact page: the pricing Contact us link lands on /contact?topic=more-orgs with that card pressed and the form open", async ({ page }) => {
   await page.goto("/pricing", { waitUntil: "load" });
   await dismissCookieBanner(page);
   const link = page.locator('a[href="/contact?topic=more-orgs"]');
-  await expect(link, "the Enterprise band links the contact page, topic more-orgs").toHaveCount(1);
+  await expect(link, "the Contact us band links the contact page, topic more-orgs").toHaveCount(1);
   await link.click();
   await expect(page).toHaveURL(/\/contact\?topic=more-orgs$/);
   await expect(page.getByTestId("contact-topic-more-orgs")).toHaveAttribute("aria-pressed", "true");

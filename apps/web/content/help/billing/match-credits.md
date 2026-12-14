@@ -30,7 +30,6 @@ Open **Settings** and choose **Credits**. The page has two sides, switched at th
 | --- | --- |
 | Community | {{plan:streaming.credits.monthly:community}} |
 | Pro | {{plan:streaming.credits.monthly:pro}} |
-| Enterprise | {{plan:streaming.credits.monthly:enterprise}} |
 
 Free credits that are not used by the end of the month expire. The history shows them as **Unused free credits expired**.
 

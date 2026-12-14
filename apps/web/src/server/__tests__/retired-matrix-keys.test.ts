@@ -133,7 +133,7 @@ describe.skipIf(!HAS_DB)("retired entitlement keys and plans stay retired", () =
       }
     }
     // Anti-vacuity: the five billing tests that still insert a temporary plan are found, one insert each at least (two more went with
-    // the Enterprise retirement: a key that is neither Community nor Pro resolves as Community, so a temporary plan no longer grants
+    // the retirement of the plan above Pro: a key that is neither Community nor Pro resolves as Community, so a temporary plan no longer grants
     // zero credits or covers a pass).
     expect(inserts, "no insert into plans was found").toBeGreaterThanOrEqual(5);
     expect(keysWritten.length).toBe(inserts);

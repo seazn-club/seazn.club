@@ -2043,7 +2043,7 @@ describe.skipIf(!HAS_DB)("plan-card copy quotes the numbers the matrix enforces"
     expect(md).toContain(`Community allows ${community}.`);
     expect(md, "the withdrawn figure").not.toMatch(/\b10 active competitions\b/);
     expect(await capFor("competitions.max_active", "pro"), "Pro is unlimited (null row)").toBeNull();
-    expect(md, "the unlimited words sit beside Pro's null row").toMatch(/\bPro\b[^.\n]*\bno limit\./);
+    expect(md, "the unlimited words sit beside Pro's null row").toContain("Pro sets no limit.");
 
     // Fix round 1 (review m2): the second limit, on PUBLISHED public and link-only competitions. Same figure on both pages
     // that state it; a draft is not counted (the meter's status set is published and live, `PUBLIC_DASHBOARD_STATUSES`).
@@ -2118,7 +2118,7 @@ describe.skipIf(!HAS_DB)("plan-card copy quotes the numbers the matrix enforces"
     const rate = auth.match(/KEY_RATE\s*=\s*\{\s*free:\s*(\d+),\s*pro:\s*(\d+)/);
     expect(rate, "KEY_RATE declaration found in auth.ts").not.toBeNull();
     const [, free, pro] = rate!;
-    expect(md).toContain(`${pro} calls on Pro and ${free} on `);
+    expect(md).toContain(`limit per minute: ${pro} calls on Pro. `);
     expect(Number(pro), "Pro's limit differs from the baseline, so the sentence can tell them apart").not.toBe(Number(free));
   });
 
@@ -2201,14 +2201,24 @@ describe.skipIf(!HAS_DB)("plan-card copy quotes the numbers the matrix enforces"
       }
     });
 
-    it("quotes the live monthly credit allowances", async () => {
-      // The same three numbers the /pricing cards render live. Here they are
-      // hand-written prose, in a table-shaped sentence, four plans deep.
+    it("quotes the live monthly credit allowances, as the whole ROW of the limits table", async () => {
+      // The same numbers the /pricing cards render live. Asserted as the whole row, Community's cell then Pro's, so a figure
+      // moved to the wrong column or a column added without its cell reds, which a bare number found anywhere in the file would not.
       const md = article();
-      for (const plan of ["community", "pro"]) {
-        const credits = await capFor("ai.credits.monthly", plan);
-        quotesCap(md, credits, `${plan} credits`);
+      let checked = 0;
+      for (const [label, feature] of [
+        ["AI credits a month", "ai.credits.monthly"],
+        ["Free Seazn credits a month", "streaming.credits.monthly"],
+      ] as const) {
+        const community = await capFor(feature, "community");
+        const pro = await capFor(feature, "pro");
+        expect(community, `${feature}: the two columns differ, or a swapped pair reads as clean`).not.toBe(pro);
+        const row = md.split("\n").find((l) => l.startsWith(`| ${label} |`));
+        expect(row, `no "${label}" row in the limits table`).toBeTruthy();
+        expect(row, `${label} row`).toBe(`| ${label} | ${community} | ${pro} |`);
+        checked += 1;
       }
+      expect(checked, "rows checked").toBe(2);
     });
 
     it("quotes the live platform fee in its table ROW, for every plan", async () => {

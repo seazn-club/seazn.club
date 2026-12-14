@@ -694,7 +694,7 @@
   "registrationPaid.cartMixedTitle": "Algunas inscripciones están pendientes de aprobación",
   "registrationPaid.cartMixedBody": "Tu pago está recibido. Las inscripciones marcadas como pendientes de aprobación aún necesitan el visto bueno del organizador; te escribiremos en cuanto lo dé.",
   "registrationPaid.textTotal": "Total pagado: {amount}",
-  "contactTopic.more-orgs": "Más organizaciones / Enterprise",
+  "contactTopic.more-orgs": "Más organizaciones",
   "contactTopic.billing": "Facturación",
   "contactTopic.help": "Ayuda con Seazn",
   "contactTopic.other": "Otro",

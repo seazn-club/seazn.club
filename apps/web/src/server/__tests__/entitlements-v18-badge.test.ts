@@ -8,7 +8,7 @@
 // as happily with the meaning flipped.
 //
 // This overturns design §2's own note on that cell, "D7, never moves". It has
-// moved, deliberately: badge removal left Pro (V396) and, with the Enterprise plan
+// moved, deliberately: badge removal left Pro (V396) and, with the plan above Pro
 // gone, left every plan. Do not restore Pro's true on the strength of that
 // note — it is the older decision.
 //

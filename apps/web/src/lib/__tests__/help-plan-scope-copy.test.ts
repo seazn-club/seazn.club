@@ -10,8 +10,8 @@
 //     own Career card (me.ts, no gate) and the organisation's cross-competition rollup (`stats.player.career`).
 //   sharing/embeds.md  named the plan once, in a long opening paragraph, and not where the steps are, and said "the Event
 //     Pass" without saying a pass covers ONE competition (`embeds.enabled` is resolved per competition).
-//   billing/event-pass.md + billing/buy-an-event-pass.md  said "On Pro and Enterprise, the pass is not offered". Since V577 a Pro
-//     organisation IS offered a pass for one competition, because the pass beats Pro on a limit (`passBeatsPlan`); Enterprise is not.
+//   billing/event-pass.md + billing/buy-an-event-pass.md  said the pass is not offered to a plan above the pass. Since V577 a Pro
+//     organisation IS offered a pass for one competition, because the pass beats Pro on a limit (`passBeatsPlan`).
 //
 // SHAPE. A plan gate is a boolean cell, and `{{plan:…}}` renders integers only (server/help-tokens.ts: a boolean cell
 // THROWS), so these gates are named by plan and pinned to `plan_entitlements` by the DB half below — the same pattern as
@@ -22,7 +22,7 @@
 // half reports pending without DATABASE_URL, which is correct and is not a pass.
 import { afterAll, describe, expect, it } from "vitest";
 import { sql } from "@/lib/db";
-import { ALL_PLAN_KEYS, PASS_KEYS, isRetiredPassKey } from "@/lib/currency";
+import { ALL_PLAN_KEYS, PASS_KEYS, isLegacyPlanKey, isRetiredPassKey } from "@/lib/currency";
 import { markdownSection, plainProse, sentences, stripFrontmatter } from "@/lib/copy-truth";
 import { featureReason } from "@/lib/feature-copy";
 import { PASS_FEATURES } from "@/lib/pass-features";
@@ -322,13 +322,13 @@ describe("sharing/embeds.md states the plan an embed needs, where the steps are,
     it("embeds.enabled: the plans the page lists are exactly the plans that carry it, and Community is refused", async () => {
       const rows = await boolRows("embeds.enabled");
       expect(rows.length, "no embeds.enabled rows: the pin would pass vacuously").toBeGreaterThanOrEqual(ALL_PLAN_KEYS.length);
-      // The page's own list ("It is on Pro, Enterprise and the Event Pass, and it keeps itself up to date."), as printed.
+      // The page's own list ("It is on Pro and the Event Pass, and it keeps itself up to date."), as printed.
       const list = /\bIt is on (.+?),? and it keeps/.exec(plainProse(stripFrontmatter(page)))?.[1];
       expect(list, "the 'It is on …' plan list is gone from the opening paragraph").toBeDefined();
       const listed = list!.split(/,\s*|\s+and\s+/).map((n) => n.replace(/^the\s+/i, "").trim()).sort();
-      // The retired larger rung keeps its entitlement rows until the contract migration; it is no longer a plan a reader can buy,
-      // so the page does not list it and it is not a plan this list is compared against.
-      const carrying = [...new Set(rows.filter((r) => r.bool_value === true && !isRetiredPassKey(r.plan_key)).map((r) => printedAs(r.plan_key)))].sort();
+      // The retired larger rung and the legacy plan row keep their entitlement rows until the contract migration; neither is a plan a
+      // reader can buy, so the page does not list them and they are not plans this list is compared against.
+      const carrying = [...new Set(rows.filter((r) => r.bool_value === true && !isRetiredPassKey(r.plan_key) && !isLegacyPlanKey(r.plan_key)).map((r) => printedAs(r.plan_key)))].sort();
       expect(carrying.length, "plans that carry embeds (anti-vacuity)").toBeGreaterThanOrEqual(2);
       expect(listed, "the page's plan list disagrees with plan_entitlements").toEqual(carrying);
       const refused = rows.filter((r) => r.bool_value !== true).map((r) => r.plan_key);
@@ -367,8 +367,7 @@ describe("the Event Pass pages say a Pro organisation can be offered a pass for 
     expect(proParagraph!.replace(/\{\{[^}]*\}\}/g, ""), "a figure is typed into the Pro paragraph").not.toMatch(/\d/);
   });
 
-  it("says Enterprise is the plan a pass is not offered to, and Pro is offered one only where the pass raises something", () => {
-    expect(proParagraph!).toMatch(/On Enterprise, the pass is not offered/);
+  it("says Pro is offered a pass only where the pass raises something", () => {
     expect(proParagraph!).toMatch(/when it raises something Pro caps/);
   });
 
@@ -393,7 +392,7 @@ describe("the Event Pass pages say a Pro organisation can be offered a pass for 
   });
 
   it("no help page still says Pro is never offered a pass (a sweep of the whole tree, counted)", () => {
-    const stale = /\bOn Pro and Enterprise\b[^.\n]*\bnot offered\b|\bPro\b[^.\n]*\bnever offered\b|\bPro and Enterprise\b[^.\n]*\bthe upgrade page says\b/i;
+    const stale = /\bPro\b[^.\n]*\bnever offered\b/i;
     let pages = 0;
     const found: string[] = [];
     for (const article of allHelpArticles().values()) {
@@ -404,12 +403,11 @@ describe("the Event Pass pages say a Pro organisation can be offered a pass for 
     expect(found).toEqual([]);
   });
 
-  it("the buy page sends a Pro reader to the section above, and names only Enterprise as the plan whose page says it already has everything", () => {
+  it("the buy page sends a Pro reader to the section above, which says a pass is offered only while it raises something Pro caps", () => {
     const bullet = BUY.split("\n").find((l) => l.startsWith("- **Your plan already covers it.**"));
     expect(bullet, "the 'Your plan already covers it' bullet is gone").toBeDefined();
-    expect(bullet!).toMatch(/On Enterprise, the upgrade page says/);
+    expect(bullet!).toMatch(/On Pro, the page offers a pass only while the pass raises something Pro caps/);
     expect(bullet!).toContain("(/help/billing/event-pass#where-you-see-it)");
-    expect(bullet!, "the bullet puts Pro back among the plans a pass is never offered to").not.toMatch(/On Pro and Enterprise/);
   });
 
   describe.skipIf(!HAS_DB)("against the live matrix", () => {

@@ -133,7 +133,7 @@ describe("/contact", () => {
       checked++;
     }
     expect(checked).toBe(4);
-    expect((await islandProps({ topic: "enterprise" })).initialTopic).toBeNull();
+    expect((await islandProps({ topic: "sales" })).initialTopic).toBeNull();
   });
 
   it("signed in: name, email and organisation inputs carry the session's values (value=\"…\"), the active org from the cookie", async () => {
@@ -181,7 +181,7 @@ describe("/contact", () => {
   // Fix round 1 (ruling 3): before any topic is picked there is no form, and the line used to live only in the form.
   it("with no topic picked the page still carries \"Prefer email?\" and the mailto, once (and with no ?topic= at all)", async () => {
     let checked = 0;
-    for (const search of [{}, { topic: "enterprise" }] as Search[]) {
+    for (const search of [{}, { topic: "sales" }] as Search[]) {
       const h = await html(search);
       expect(h, JSON.stringify(search)).toContain("Prefer email?");
       expect(h.split('href="mailto:support@seazn.club"').length - 1, JSON.stringify(search)).toBe(1);

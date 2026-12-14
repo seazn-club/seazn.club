@@ -694,7 +694,7 @@
   "registrationPaid.cartMixedTitle": "Sommige inschrijvingen wachten op goedkeuring",
   "registrationPaid.cartMixedBody": "Je betaling is binnen. De inschrijvingen die als wachtend op goedkeuring zijn aangemerkt, hebben nog het akkoord van de organisator nodig; we sturen je een e-mail zodra dat er is.",
   "registrationPaid.textTotal": "Totaal betaald: {amount}",
-  "contactTopic.more-orgs": "Meer organisaties / Enterprise",
+  "contactTopic.more-orgs": "Meer organisaties",
   "contactTopic.billing": "Facturering",
   "contactTopic.help": "Hulp met Seazn",
   "contactTopic.other": "Overig",

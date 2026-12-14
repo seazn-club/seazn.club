@@ -4,13 +4,16 @@
 // them through here, grouped by ENTITLEMENT_DOMAINS so /pricing and
 // /admin/entitlements tell the same story.
 import { ENTITLEMENT_DOMAINS } from "@/lib/entitlement-domains";
+import { featurePlan } from "@/lib/feature-copy";
 import { FEE_BPS_KEY, formatFeePercent, isFeeBps } from "@/lib/fee-rate";
 import {
   ALL_PLAN_KEYS,
+  isLegacyPlanKey,
   isRetiredPassKey,
   PASS_KEYS,
   RETIRED_PASS_KEYS,
   type AnyPlanKey,
+  type LegacyPlanKey,
   type RetiredPassKey,
 } from "@/lib/currency";
 
@@ -36,22 +39,20 @@ export type MatrixData = Record<string, Record<string, MatrixCell>>;
  * that class of gap a type error instead.
  *
  * Entitlements v18: derived from `lib/currency.ts`'s `ALL_PLAN_KEYS` — every
- * plan in the database — filtered down to the PURCHASABLE columns.
- * `enterprise` is never a `/pricing` column (design §4: it's the Contact-us
- * strip below the table, not a priced offer); `lib/entitlement-admin.ts`'s
- * `ADMIN_PLAN_KEYS` derives from the same list unfiltered, so a plan added to
+ * plan in the database — filtered down to the PURCHASABLE columns. A legacy
+ * row (`LEGACY_PLAN_KEYS`, no plan any more) is never a column; `lib/entitlement-admin.ts`'s
+ * `ADMIN_PLAN_KEYS` derives from the same list, so a plan added to
  * one can't be forgotten on the other.
  *
  * Nor is the retired larger pass rung (`RETIRED_PASS_KEYS` in lib/currency.ts).
- * Same reason as `enterprise`, one step further: this table exists to help a
- * reader CHOOSE between the offers, and a column for an offer with no checkout
- * behind it is a choice that cannot be taken.
+ * This table exists to help a reader CHOOSE between the offers, and a column
+ * for an offer with no checkout behind it is a choice that cannot be taken.
  *
- * `/admin/entitlements` keeps every plan, the retired rung included: staff need
- * to see what the resolver enforces, not what the shop sells.
+ * `/admin/entitlements` keeps the retired rung: staff need to see what the
+ * resolver enforces, not what the shop sells.
  */
 export const PRICING_PLAN_KEYS = ALL_PLAN_KEYS.filter(
-  (k): k is Exclude<AnyPlanKey, "enterprise" | RetiredPassKey> => k !== "enterprise" && !isRetiredPassKey(k),
+  (k): k is Exclude<AnyPlanKey, LegacyPlanKey | RetiredPassKey> => !isLegacyPlanKey(k) && !isRetiredPassKey(k),
 );
 
 export type PricingPlanKey = (typeof PRICING_PLAN_KEYS)[number];
@@ -283,20 +284,19 @@ function aiCreditsRow(data: MatrixData): PricingRow {
   };
 }
 
+/** The dictionary key a staff-granted row's cell prints as: "Contact us". The page translates a `pricing.matrix.`-prefixed cell. */
+const CONTACT_US_CELL = "pricing.matrix.contactUs";
+
 /**
- * Whether a feature is reachable by NO purchasable plan and IS granted on
- * enterprise — the self-serve-unreachable class (design §4: today just
- * `api.write`). DERIVED from the matrix, never a hardcoded key list: a key
- * that becomes enterprise-only later gets the routing note automatically,
- * and one that stops being enterprise-only loses it the same way.
+ * A staff-granted row: a feature no self-serve plan sells, that our team switches on for one organisation (design §5; `featurePlan` in
+ * lib/feature-copy.ts is the one list, and the upgrade gate and the plan badge read it too). Today that is `api.write`; the badge removal
+ * is on the list but has no row in this table. Its row prints "Contact us" under every column rather than a bare dash, which would read as
+ * a flat "no" with nowhere to go, or a tick, which would promise a plan sells it.
  *
- * Only meaningful for a boolean row — `cellFormatter`'s caller below gates
- * this on `fmt === boolCell`, so an int row (a cap, not a yes/no) can never
- * pick it up even if `enterprise` happened to carry a truthy int value.
+ * Only a boolean row can be one (`buildRow` gates it on `fmt === boolCell`): an int row is a cap, never a yes/no a team switches on.
  */
-function isEnterpriseOnlyFeature(data: MatrixData, feature: string): boolean {
-  if (data[feature]?.enterprise?.bool_value !== true) return false;
-  return PRICING_PLAN_KEYS.every((plan) => cellAt(data, feature, plan)?.bool_value !== true);
+function isStaffGrantedFeature(feature: string): boolean {
+  return featurePlan(feature) === "staff";
 }
 
 /**
@@ -326,12 +326,16 @@ function buildRow(data: MatrixData, feature: string, locale?: string): PricingRo
   if (feature === "streaming.credits.monthly") return streamCreditsRow(data);
   if (feature === "ai.credits.monthly") return aiCreditsRow(data);
   const fmt = cellFormatter(feature);
-  // The routing note (W3 fix round 2, item 3): of 56 rows, exactly one today
-  // has every purchasable cell dashed with nowhere for the reader to go —
-  // reusing the same noteKey mechanism `orgsRow` and `feesRow` already use,
-  // never a second rendering path.
-  const noteKey =
-    ROW_NOTE.get(feature) ?? (fmt === boolCell && isEnterpriseOnlyFeature(data, feature) ? "pricing.matrix.enterpriseOnly.note" : undefined);
+  // A staff-granted row (design §5) says "Contact us" and routes with a note, through the same noteKey mechanism `orgsRow` and `feesRow`
+  // already use, never a second rendering path.
+  if (fmt === boolCell && isStaffGrantedFeature(feature)) {
+    return {
+      labelKey: `pricing.matrix.${feature}`,
+      noteKey: "pricing.matrix.staffGranted.note",
+      cells: cellsFor(() => CONTACT_US_CELL),
+    };
+  }
+  const noteKey = ROW_NOTE.get(feature);
   return {
     labelKey: `pricing.matrix.${feature}`,
     ...(noteKey ? { noteKey } : {}),

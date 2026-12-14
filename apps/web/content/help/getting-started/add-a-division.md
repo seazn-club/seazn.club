@@ -49,7 +49,7 @@ A division needs room on your plan:
 | Divisions in one competition | {{plan:divisions.per_competition.max:community}} | {{plan:divisions.per_competition.max:event_pass}} | {{plan:divisions.per_competition.max:pro}} |
 | Teams or players per division | {{plan:entrants.per_division.max:community}} | {{plan:entrants.per_division.max:event_pass}} | {{plan:entrants.per_division.max:pro}} |
 
-Enterprise sets no limit on either. An [Event Pass](/help/billing/event-pass) lifts one competition.
+An [Event Pass](/help/billing/event-pass) lifts one competition.
 
 When the competition is full, the builder lets you reach **Review**. A panel there says "Adding another division needs a bigger plan." and **Create division** does not create it. On a competition that is **completed** or **archived**, a division is refused with "This competition is finished, so no new divisions can be added to it." Archiving a division gives its place back only if nothing was scored in it: see [archive and delete](/help/divisions/archive).
 

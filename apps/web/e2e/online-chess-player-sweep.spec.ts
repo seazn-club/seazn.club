@@ -76,13 +76,13 @@ const WORD_SRC: Record<Locale, Record<Exclude<Concept, "price">, string>> = {
   es: {
     credit: "créditos?",
     plan: "planes|plan",
-    upgrade: "mejora|mejoras|mejorar|actualiz(?:a|ar)\\s+(?:tu\\s+|el\\s+|a\\s+|al\\s+)?(?:plan|Pro|Enterprise)|pasa(?:r)?\\s+a\\s+(?:Pro|Enterprise)",
+    upgrade: "mejora|mejoras|mejorar|actualiz(?:a|ar)\\s+(?:tu\\s+|el\\s+|a\\s+|al\\s+)?(?:plan|Pro)|pasa(?:r)?\\s+a\\s+Pro",
     size: "tamaños?",
   },
   fr: {
     credit: "crédits?",
-    plan: "offres?|plans?|votre forfait|forfaits?\\s+(?:Community|Pro|Enterprise|Entreprise)",
-    upgrade: "pass(?:er|ez)\\s+à\\s+(?:Pro|Enterprise|Entreprise)|pass(?:er|ez)\\s+à\\s+(?:un|une|l')\\s?(?:forfait|offre)\\s+supérieure?|mise à niveau|upgrade",
+    plan: "offres?|plans?|votre forfait|forfaits?\\s+(?:Community|Pro)",
+    upgrade: "pass(?:er|ez)\\s+à\\s+Pro|pass(?:er|ez)\\s+à\\s+(?:un|une|l')\\s?(?:forfait|offre)\\s+supérieure?|mise à niveau|upgrade",
     size: "tailles?",
   },
   nl: { credit: "credits?", plan: "abonnementen|abonnement|plannen|plan", upgrade: "upgraden|upgrade|upgrades", size: "(?:dit|het|een|dat|ander|groter|kleiner|volgend)\\s+formaat|schaken-formaat|formaat\\s+(?:wijzigen|van)|formaten|grootte|opschalen" },

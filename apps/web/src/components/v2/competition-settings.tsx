@@ -604,7 +604,7 @@ export function CompetitionSettings({
                   </>
                 ) : (
                   // `dashboard.theme` (V397), the key the server strips the colour by — never `dashboard.branding`,
-                  // which is the badge removal and enterprise-only.
+                  // which is the badge removal and staff-granted.
                   <p data-feature="dashboard.theme" className="flex flex-wrap items-center gap-2 text-sm text-slate-500">
                     <PlanBadge feature="dashboard.theme" />
                     <span>

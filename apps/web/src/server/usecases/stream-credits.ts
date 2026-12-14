@@ -37,7 +37,7 @@ import { sql, type Tx } from "@/lib/db";
 import { HttpError } from "@/lib/errors";
 import { utcMonthStart } from "@/lib/credits";
 import { orgPlanKey } from "@/lib/entitlements";
-import { isPassKey, isRetiredPassKey, type PassKey } from "@/lib/currency";
+import type { PassKey } from "@/lib/currency";
 import { InsufficientCredits, credit, debit, neverLiveRefundCapped, restartIsFree, withinReuseWindow } from "@/server/relay/domain/credits";
 import { markReversal, netPackSpendSince, revokedForIntent } from "@/server/usecases/online-package/reversals";
 import type { FailReason } from "@/server/relay/domain/session";
@@ -902,22 +902,12 @@ export async function streamMonthlyRateByPlan(planKeys: readonly string[]): Prom
  *  org is granted community's rate, not its stale row's. Plans are group-scoped; the org's own id is
  *  what the resolver takes.
  *
- *  NEVER a pass key (addendum P): V426's rows for event_pass / event_pass_l are ONE-OFF amounts granted when a pass is
- *  bought (`grantPassStreamCredits`), and reading one here would grant it again every month. The resolver reads the
- *  org's SUBSCRIPTION, and no writer puts a pass key there — a pass is a competition_passes row, and a staff comp writes
- *  'pro' — so a pass key here is a corrupt subscription row. It grants nothing monthly and is REPORTED, rather than
- *  refused: this read sits on the go-live path (usecases/stream-sessions/apply.ts `apply`), and going live must never hinge on the
- *  month's bookkeeping (M6). */
-export async function streamMonthlyRate(orgId: string, opts: { quiet?: boolean } = {}): Promise<number> {
+ *  Never a pass key (addendum P): V426's rows for event_pass / event_pass_l are ONE-OFF amounts granted when a pass is
+ *  bought (`grantPassStreamCredits`), and reading one here would grant it again every month. The resolver cannot hand one
+ *  back: a pass is a competition_passes row, never a subscription's plan, and a key it does not know as a plan resolves to
+ *  Community (`knownPlanKey`), so what is read here is always a subscription plan's own monthly row. */
+export async function streamMonthlyRate(orgId: string): Promise<number> {
   const plan = await orgPlanKey(orgId);
-  // The retired larger rung is a pass key here too: its V426 row stays until the contract migration and is as one-off as the sold rung's.
-  if (isPassKey(plan) || isRetiredPassKey(plan)) {
-    // `quiet`: the Settings rail's display projection asks too, on every render; the writer paths report, it must not.
-    if (opts.quiet) return 0;
-    log.error({ orgId, plan }, "stream credits: the org's subscription resolves to an Event Pass key; no monthly grant");
-    captureError(new Error(`subscription plan_key is the pass key ${plan}`), { orgId, route: "relay.credits.monthly_rate_pass_plan" });
-    return 0;
-  }
   return (await streamMonthlyRateByPlan([plan])).get(plan) ?? 0;
 }
 

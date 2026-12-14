@@ -16,7 +16,7 @@ The public dashboard is your competition's home for everyone who is not running 
 - **Match pages.** The score and its detail, with the sponsors block.
 - **Share and Present.** **Share on WhatsApp** sits under the title on a division page, with **Present ▸**. See [presentation mode](/help/sharing/presentation-mode).
 
-Your organisation page, your news feed and your match pages end with **Powered by Seazn Club · Run your own free →**. An embed ends with **Run your own free →** only, and the **Present** board has no footer. Enterprise removes the line from the first three, and the embed keeps its link. See [growing your club](/help/sharing/grow-your-club).
+Your organisation page, your news feed and your match pages end with **Powered by Seazn Club · Run your own free →**. An embed ends with **Run your own free →** only, and the **Present** board has no footer. No plan removes the line. Our team can switch that on for one organisation, and the embed keeps its link either way. See [growing your club](/help/sharing/grow-your-club).
 
 ## Find your team
 
@@ -40,7 +40,7 @@ The **Matches** tab leaves a match out of **Upcoming** while a side is still unk
 
 Your **Logo** shows on your public pages on every plan. Upload it in **Settings**, then **Organisation**: a PNG, JPG or WebP file, up to 2 MB.
 
-**Brand color** colours your public pages, the slideshow (its TV link too) and the **Present** board. You choose one of 10 colours, or **Default**, in the same place. A competition can override it with its own **Brand color** in the competition's settings. On Community the field reads **Brand color requires an upgrade** and the pages stay in the standard colours. Brand colour is on Pro and Enterprise. See [plans at a glance](/help/billing/plans).
+**Brand color** colours your public pages, the slideshow (its TV link too) and the **Present** board. You choose one of 10 colours, or **Default**, in the same place. A competition can override it with its own **Brand color** in the competition's settings. On Community the field reads **Brand color requires an upgrade** and the pages stay in the standard colours. Brand colour is on Pro. See [plans at a glance](/help/billing/plans).
 
 An embed carries only the competition's own colour, not your organisation's. See [embeds](/help/sharing/embeds).
 

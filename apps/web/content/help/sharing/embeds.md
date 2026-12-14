@@ -5,7 +5,7 @@ order: 4
 related: sharing/visibility, sharing/dashboard, billing/plans
 ---
 
-An embed puts a live widget from one division on your own website: the standings, the schedule or the bracket. It works on any site that accepts HTML, such as WordPress or Squarespace. It is on Pro, Enterprise and the Event Pass, and it keeps itself up to date.
+An embed puts a live widget from one division on your own website: the standings, the schedule or the bracket. It works on any site that accepts HTML, such as WordPress or Squarespace. It is on Pro and the Event Pass, and it keeps itself up to date.
 
 ![The Sharing and embed panel with tabs for Standings, Schedule and Bracket, a code snippet and a Copy snippet button.](/help/sharing/embed-panel.webp "Sharing and embed, in a division's settings.")
 

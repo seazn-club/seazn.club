@@ -1,6 +1,6 @@
 // Plan limits PR 5, E1b: `api.write` and badge removal are STAFF-GRANTED, and the Seazn mark stays on every surface.
 //
-// There is no Enterprise plan to hold `dashboard.branding` or `api.write` any more. No self-serve plan grants either key (community,
+// No plan holds `dashboard.branding` or `api.write`. No self-serve plan grants either key (community,
 // pro and the Event Pass all refuse them), so the one way to hold one is a staff `org_entitlement_overrides` row for ONE organisation. Three
 // things follow, and this file proves each through the real producer, never a hand-built document:
 //

@@ -42,7 +42,7 @@ Pro keeps working until that date, and then your organisation moves to Community
 
 ## Downgrade to Community straight away
 
-If your Pro or Enterprise plan was set up by our team rather than bought through checkout, **Plan & Billing** shows **Downgrade to Community** instead of **Cancel subscription**. It asks **Downgrade to Community?** and warns that Pro features stop straight away. Choose **Downgrade** to confirm. The change is immediate. See [downgrading to Community](/help/billing/downgrade).
+If your Pro plan was set up by our team rather than bought through checkout, **Plan & Billing** shows **Downgrade to Community** instead of **Cancel subscription**. It asks **Downgrade to Community?** and warns that Pro features stop straight away. Choose **Downgrade** to confirm. The change is immediate. See [downgrading to Community](/help/billing/downgrade).
 
 ## When a payment fails
 

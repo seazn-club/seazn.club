@@ -9,7 +9,7 @@ import type { PlanKey } from "@/lib/types";
  *  strings around cancel/resume said "Pro" to a Pro Plus subscriber.
  *
  *  `plans.name` in the database carries the same fact (today identical:
- *  "Community" / "Pro" / "Enterprise") — but THIS map is the one every
+ *  "Community" / "Pro") — but THIS map is the one every
  *  display call site actually reads, because each already has just the bare
  *  `plan_key` string (a subscription row, an admin diff, cancel/resume copy)
  *  and a DB round trip purely for a label is what this file exists to avoid.
@@ -40,11 +40,11 @@ const LABELS: Record<PlanKey, string> = {
  * copy obligation, not just bookkeeping.
  */
 export const RETIRED_PLAN_KEYS: readonly { key: string; retiredBy: string }[] = [
-  { key: "pro_plus", retiredBy: "V393 (entitlements v18) — replaced by enterprise" },
+  { key: "pro_plus", retiredBy: "V393 (entitlements v18)" },
   { key: "business", retiredBy: "V290 — folded into pro_plus, itself retired by V393" },
 ];
 
-/** `enterprise` → "Enterprise". An unknown (historical, or pre-map) key is
+/** `pro` → "Pro". An unknown (historical, or pre-map) key is
  *  title-cased rather than shown raw, so a plan key not in `PlanKey` — e.g.
  *  a retired `pro_plus` row a stale client still has cached — is still
  *  legible instead of printing its raw snake_case form. */

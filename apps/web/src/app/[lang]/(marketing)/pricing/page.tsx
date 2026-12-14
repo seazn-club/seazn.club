@@ -85,7 +85,7 @@ const CELL_TONE: Record<PricingPlanKey, string> = {
 
 // "proPlus" removed (entitlements v18 — the plan is retired, and its
 // {plus}/{plusAnnual}-interpolated answer went with it). The page already
-// carries a Contact-us strip under the table (`pricing.enterprise.*`) for
+// carries a Contact-us strip under the table (`pricing.contact.*`) for
 // the above-Pro conversation; a proper FAQ entry for it is W3's redesign,
 // not restored here as a stopgap.
 // W3 fix round 2 (item 6): `platformFee` is a DEDICATED entry — the existing
@@ -364,7 +364,7 @@ export default async function PricingPage({
           </div>
 
           {/* ══ The counter (R14): a real ticket, then the two subscribe-or-
-              not offers, then the enterprise strip — all on one night band,
+              not offers, then the Contact-us strip — all on one night band,
               matching the marquee above. ══ */}
           <section className="bg-[linear-gradient(180deg,var(--mk-night),var(--mk-night-2))] px-4 pb-16 pt-12 sm:pt-14">
             <div className="mx-auto max-w-6xl">
@@ -590,22 +590,22 @@ export default async function PricingPage({
                 />
               </div>
 
-              {/* ══ Enterprise — a hairline band, not a priced column ══════ */}
+              {/* ══ Contact us — a hairline band, not a priced column ══════ */}
               <div className="mt-10 rounded-2xl border border-[#3b2a6e] bg-[#1d1145] px-6 py-7 sm:px-8">
                 <div className="flex flex-col gap-5 lg:flex-row lg:items-center lg:justify-between">
                   <div className="min-w-0">
                     <h2 className="mk-display text-2xl font-bold text-cream">
-                      {t(d, "pricing.enterprise.heading")}
+                      {t(d, "pricing.contact.heading")}
                     </h2>
                     <p className="mt-2 max-w-[60ch] text-sm leading-relaxed text-[#bdb4e2]">
-                      {t(d, "pricing.enterprise.text")}
+                      {t(d, "pricing.contact.text")}
                     </p>
                   </div>
                   <a
                     href={contactHref("more-orgs")}
                     className="mk-display block shrink-0 rounded-lg border-2 border-lime-400 px-6 py-3.5 text-center text-[15px] font-semibold tracking-[0.1em] text-lime-400 transition hover:bg-lime-400 hover:text-night lg:w-auto lg:py-3"
                   >
-                    {t(d, "pricing.enterprise.link")}
+                    {t(d, "pricing.contact.link")}
                   </a>
                 </div>
               </div>

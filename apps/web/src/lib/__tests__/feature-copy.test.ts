@@ -66,7 +66,7 @@ describe("feature-copy V290", () => {
     // These two were briefly in that set, on the rule "every int key whose
     // Pro value is the ceiling" (design §4 states it that way and is WRONG).
     // If Pro is already unlimited, Pro is the cheapest plan that unlocks the
-    // key. Sending them to enterprise showed a Community organiser hitting
+    // key. Sending them to Contact us showed a Community organiser hitting
     // the 3-competition cap a Contact-us mailto with the priced "Go Pro" link
     // suppressed — no self-serve way out of the highest-volume Free→Pro gate
     // in the product. They must offer a PRICE.
@@ -93,7 +93,7 @@ describe("feature-copy V290", () => {
     // next step up for the bool feature-flag itself.
     expect(featurePlan("scheduling.ai")).toBe("pro");
     // V426 (Streaming R1 Task 14b): every plan streams, so neither streaming key is above self-serve any more. They
-    // were in the Contact-us set from V402 until then; a paywall for either must never say Contact-us / Enterprise.
+    // were in the Contact-us set from V402 until then; a paywall for either must never say Contact-us.
     expect(featurePlan("streaming.overlay")).toBe("pro");
     expect(featurePlan("streaming.relay")).toBe("pro");
   });
@@ -499,39 +499,20 @@ describe.skipIf(!process.env.DATABASE_URL)("every paywall reason names the plan 
       ).join(" | "),
     ).toContain("scorers.max: attributes a plan, but plan_entitlements has no such feature");
 
-    // THE ENTERPRISE DIRECTION, which is the inverse claim and needs its own
-    // probes: naming the Contact-us tier asserts that PRO does NOT have it.
-    // `officials.auto` is the live case — V393 brought it down to Pro, so
-    // selling it as enterprise-only would send a paying subscriber to a sales
-    // conversation for something already on their bill.
+    // The two staff-granted sentences (plan limits PR 5) name NO plan at all: not Pro (a Pro attribution is false for a key pro
+    // refuses), not "free on every plan". A sentence that claims nothing cannot be wrong, so the rule judges neither: the only fault
+    // they may carry is that nothing was examined, which is the right answer for these two.
+    const staffFaults = freeClaimFaults(
+      [
+        { key: "api.write", text: FEATURE_REASONS["api.write"]! },
+        { key: "dashboard.branding", text: FEATURE_REASONS["dashboard.branding"]! },
+      ],
+      live,
+    );
     expect(
-      freeClaimFaults(
-        [{ key: "officials.auto", text: "Auto officials assignment is an Enterprise feature." }],
-        live,
-      ).join(" | "),
-    ).toContain("officials.auto: calls it an Enterprise feature, but pro grants it");
-    // …and an enterprise claim for a key enterprise does not grant. Nothing in
-    // the shipped map does this, so the probe is written rather than reverted.
-    expect(
-      freeClaimFaults(
-        [{ key: "api.write", text: "Write access is an Enterprise feature." }],
-        { ...live, "api.write": { ...live["api.write"], enterprise: { bool: false, int: null } } },
-      ).join(" | "),
-    ).toContain("api.write: calls it an Enterprise feature, but enterprise does not grant it");
-    // …and the two staff-granted sentences (plan limits PR 5) name NO plan at all: not Pro (a Pro attribution is false for a key pro
-    // refuses), not Enterprise, not "free on every plan". A sentence that claims nothing cannot be wrong, so the rule judges neither and
-    // reports only that it examined nothing — which is the right answer for these two and the only fault they may carry.
-    expect(
-      freeClaimFaults(
-        [
-          { key: "api.write", text: FEATURE_REASONS["api.write"]! },
-          { key: "dashboard.branding", text: FEATURE_REASONS["dashboard.branding"]! },
-        ],
-        live,
-      ),
-    ).toEqual([
-      "no reason attributed a plan — the attribution vocabulary has gone stale and this rule examined nothing",
-    ]);
+      staffFaults.filter((f) => !f.startsWith("no reason attributed a plan")),
+      "the staff sentences carry no fault other than 'examined nothing'",
+    ).toEqual([]);
 
     // Anti-vacuity, both ends. A sentence that attributes no plan is not
     // judged — but a whole map of them means the vocabulary has gone stale.

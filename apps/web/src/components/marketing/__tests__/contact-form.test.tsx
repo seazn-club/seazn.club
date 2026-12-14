@@ -114,7 +114,7 @@ describe("the topic cards", () => {
     const m = mount({ initialTopic: "more-orgs" });
     expect(m.pressed()).toEqual(["more-orgs"]);
     expect(m.byTestId("contact-form")).toBeDefined();
-    expect(pageText(m)).toContain("Message about More organisations / Enterprise");
+    expect(pageText(m)).toContain("Message about More organisations");
     m.press("billing");
     expect(m.pressed()).toEqual(["billing"]);
     expect(pageText(m)).toContain("Message about Billing");

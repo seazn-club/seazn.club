@@ -21,7 +21,7 @@ const LOCALES = readdirSync(DICT_ROOT)
 const dict = (locale: string) => JSON.parse(readFileSync(join(DICT_ROOT, locale, "ui.json"), "utf8")) as Record<string, string | undefined>;
 
 // Plan names as they appear in any locale's copy: the paid tier, the free tier, the one-off pass.
-const PLAN_WORD = /\b(Pro|Community|Event Pass|Business|Enterprise)\b|\bpaid plans?\b/i;
+const PLAN_WORD = /\b(Pro|Community|Event Pass|Business)\b|\bpaid plans?\b/i;
 
 describe("format template help lines are plan-neutral", () => {
   const gated = Object.keys(templateLocksFor({ doubleElim: false, advanced: false }));

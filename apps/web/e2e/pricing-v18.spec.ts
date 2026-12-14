@@ -237,17 +237,16 @@ test.describe("pricing v18 — the box office redesign (R14)", () => {
     ).toBeVisible();
   });
 
-  // W3 fix round 2, item 3: "Write API access" is the one row where every
-  // purchasable-plan cell is dashed — it now routes to the Enterprise
-  // conversation instead of reading as a flat "no".
-  test("the enterprise-only 'Write API access' row carries a routing note, at desktop and 320", async ({
+  // W3 fix round 2, item 3: "Write API access" is the one row no purchasable plan grants — it says Contact us under every plan
+  // (plan limits PR 5: our team switches it on for one organisation) instead of reading as a flat "no".
+  test("the staff-granted 'Write API access' row says Contact us, at desktop and 320", async ({
     page,
   }) => {
     await page.goto("/pricing");
     const desktopRow = page
       .locator("[data-pricing-matrix] tbody tr")
       .filter({ hasText: "Write API access" });
-    await expect(desktopRow).toContainText("On request");
+    await expect(desktopRow).toContainText("Contact us");
 
     await page.setViewportSize({ width: 320, height: 900 });
     await page.reload();
@@ -256,7 +255,7 @@ test.describe("pricing v18 — the box office redesign (R14)", () => {
     );
     const firstDetails = page.locator("[data-pricing-accordion-plan]").first();
     await firstDetails.locator("summary").click();
-    await expect(accordionRow.first()).toContainText("On request");
+    await expect(accordionRow.first()).toContainText("Contact us");
   });
 
   // plan-limits C7 (point 3): the right-hand end of Pro's longest cell ("Format maximum") read pale. The table's wrapper carries

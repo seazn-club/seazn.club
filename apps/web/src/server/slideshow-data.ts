@@ -395,7 +395,7 @@ export type Slide =
  * console read model doesn't empty branding the way the public views do.
  *
  * The theme key is NOT `dashboard.branding`. That key is badge removal alone
- * (enterprise only, V396); reading it here is what took Pro's brand colour off
+ * (staff-granted since V396); reading it here is what took Pro's brand colour off
  * its own noticeboard and left the "pro slideshow carries the org accent theme"
  * smoke check red. `entitlements-v18-theme.test.ts` drives this function.
  */

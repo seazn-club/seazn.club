@@ -113,16 +113,15 @@ export async function getAddOnsTab(orgId: string): Promise<AddOnsTabView> {
     //
     // `orgCap === null` DOES NOT MEAN ONE THING, and code reading it elsewhere
     // must not assume it does. `purchasedCapacity` (lib/billing-group.ts)
-    // answers null from two causes that are both live today:
+    // answers null from two causes:
     //
     //   1. a staff `org_entitlement_overrides` row whose `int_value` is null,
     //      on ANY plan including `pro` — a comped group that is still billed
-    //      monthly for the riders it holds; and
-    //   2. the PLAN's own catalog row being unlimited — `enterprise`, whose
-    //      `plan_entitlements` row for `orgs.max_owned` has had a NULL
-    //      `int_value` since V393 (entitlements v18). The comment that used to
-    //      sit here claimed no plan grants unlimited `orgs.max_owned`; that has
-    //      been false since that migration.
+    //      monthly for the riders it holds (live today); and
+    //   2. the PLAN's own catalog row being unlimited — a NULL `int_value` on
+    //      the plan's `orgs.max_owned` row. No plan has one now (Community and
+    //      Pro both cap it), but the read still answers null for it, so the
+    //      arm stays for the day a catalogue row goes unlimited.
     //
     // (It also answers null when the basis has no resolving org at all — a
     // group whose every organisation is soft-deleted. A rendered settings page
@@ -131,7 +130,7 @@ export async function getAddOnsTab(orgId: string): Promise<AddOnsTabView> {
     // Collapsing the two has cost real defects in both directions: reading it
     // as "the plan is unlimited" alone hid the places of a comped Pro group
     // still billed for them, and reading it as "a staff override" alone painted
-    // an enterprise group the Community upsell (W8 F1 and its review). A UI arm
+    // an unlimited-by-plan group the Community upsell (W8 F1 and its review). A UI arm
     // that means "no ceiling" must pair it with `!addonAvailable`; see
     // add-ons/page.tsx.
     //

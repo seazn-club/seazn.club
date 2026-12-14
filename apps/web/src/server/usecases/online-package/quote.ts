@@ -262,7 +262,7 @@ export async function onlinePackageQuote(auth: AuthCtx, divisionId: string, size
     select org_id, competition_id from divisions where id = ${divisionId}`;
   if (!division || division.org_id !== auth.orgId.toLowerCase()) throw new HttpError(404, "division not found");
   const planCap = await getLimit(division.org_id, "entrants.per_division.max", division.competition_id);
-  const rate = await streamMonthlyRate(division.org_id, { quiet: true });
+  const rate = await streamMonthlyRate(division.org_id);
   const creditsPer16 = await readOnlineRate(division.org_id, division.competition_id);
   return sql.begin("read only", async (tx) =>
     quoteLocked(tx, { orgId: division.org_id, divisionId, size, cameras, rate, creditsPer16 }, await readPackageFacts(tx, divisionId, planCap)),

@@ -233,6 +233,7 @@ export const APPROVED_PLANS_PASS: ApprovedParagraph[] = [
 // lines and says the comparison lists every row: `PASS_COMPARE_ROWS.map` is unfiltered, only the pass COLUMNS are), 'one pass, one competition' ("a second cannot be
 // added to it": true with the pass on or off sale) and the example (Autumn Open "holds" the pass).
 export const APPROVED_EVENT_PASS_INVENTORY: string[] = [
+  // RE-APPROVED 2026-12-14 (plan-limits PR 5 E3b, Enterprise removed from every surface): the Pro offer paragraph (surface 39) no longer ends with the two sentences about a plan above Pro; the pass is offered on Pro exactly as the paragraph says before them (lib/pass-vs-plan.ts).
   // Owner-approved 2026-12-13 (plan-limits D8): the sentence "An Event Pass is built for one big event: more divisions and bigger draws than Pro, for {{pass:window}}."
   // (surface 7), the same line the pricing page prints beside the ticket. Read against the plan table: the pass holds more divisions and more teams or players per
   // division than Pro (pass-comparison.test.ts asserts it on the live catalogue), and the window is the same token the opening paragraph uses.
@@ -286,7 +287,7 @@ export const APPROVED_EVENT_PASS_INVENTORY: string[] = [
   "a0aa3d50e6ac79e4",
   "267ed8149cbec988",
   "0f47d78e0a57fb52",
-  "093c16c51b470171",
+  "28ed793635b3a7ba",
   "5ca9255bef66b31f",
   "45a84a443dd08718",
   "f0524d4cbc061210",
@@ -312,6 +313,7 @@ export const APPROVED_EVENT_PASS_INVENTORY: string[] = [
 // in their own {{#onsale event_pass}} block, so the page stops offering a pass while it is off sale (lib/on-sale.ts). Nothing else on the page moved.
 // APPROVED 2026-12-13 by owner (plan-limits PR 4 D2 fix 1, M6): one paragraph added after 'When you reach a limit': how many courts stream at once, through the plan tokens (Community, Pro, Event Pass), and that an OBS stream does not count. Read in full; nothing else on the page moved.
 export const APPROVED_PLANS_INVENTORY: string[] = [
+  // RE-APPROVED 2026-12-14 (plan-limits PR 5 E3b, Enterprise removed from every surface): the description (surface 2), the limits table (one column fewer: Community and Pro, every figure still a plan token), and the closing section (now 'When Pro is not enough': two things no plan sells, switched on by our team, read against lib/feature-copy.ts STAFF_GRANTED_FEATURES), and the fee table's last row removed.
   // RE-APPROVED 2026-12-13 (plan-limits D8, owner decision: Community 16, Pro 64, Event Pass 128), four surfaces, each read against plan_entitlements' entrants.per_division.max:
   // the limits table's entrants row, the pass's opening, Pro's opening and Enterprise's "no limits" sentence now say "teams or players per division" (a place is one team, pair or
   // player); every figure is still a plan token, and Enterprise keeps its typed "No limit".
@@ -321,7 +323,7 @@ export const APPROVED_PLANS_INVENTORY: string[] = [
   // REGENERATED 2026-12-08 (plan-limits C2b): the pass's length is read from lib/event-pass-window.ts through the `{{pass:...}}` help tokens, no longer from a
   // lifecycle or an end date. Every changed surface was read against `pass_ends_at` (V582), `starts_pass_clock`, `liveUnpassedCompetition` and the C2 gate table.
   "bc2337dbe88e419f",
-  "d1f7dbec95cf89a8",
+  "88512b93d4dbd387",
   "c6896e734d6f2567",
   "c5ef9bdb9a56ac07",
   "a1330a9ad92e694e",
@@ -331,16 +333,16 @@ export const APPROVED_PLANS_INVENTORY: string[] = [
   "30b74e6a4b004fc6",
   "a64ebcd3955a998f",
   "0a643f38160e341c",
-  "ec1d53a0ec462394",
-  "7bc95c0f047118eb",
-  "b217a47301620eaf",
-  "8bfb40fcd8ffe0f8",
-  "36401e883f7dc234",
-  "6f9ac73dcaa3d891",
-  "898f66f1950b3f2d",
-  "bd2d0324288ca7d0",
-  "b367086d899ca871",
-  "32166ce84ee65764",
+  "81b84055a5d70271",
+  "a20501ea0d945ea6",
+  "63157ec501d6eb09",
+  "d3a62a5c553b9fd0",
+  "7100b700a99107b4",
+  "885e32db7b02f497",
+  "61dfc6b7516447ab",
+  "dbd852c47d3e7828",
+  "10408b5aff5e5b86",
+  "3ab04ac744228dfb",
   "d49dd18965653f8d",
   "b3d6a35eb89bf4aa",
   "24b56aca3896efce",
@@ -362,8 +364,8 @@ export const APPROVED_PLANS_INVENTORY: string[] = [
   "27d809e44bcd0c50",
   "de40e564e0c514b0",
   "85507f8c30071ee8",
-  "1335362aa1c1d4ae",
-  "dd27df0879d298dc",
+  "833fd3615cb630fd",
+  "f0dda4ecba797590",
   "64292216a6fb9bd2",
   "781ff1aa18a168a6",
   "f8caf2ade16bbe59",
@@ -373,7 +375,6 @@ export const APPROVED_PLANS_INVENTORY: string[] = [
   "f7674113571934df",
   "a2273408e56ca0ec",
   "9f02f03d3e03b9a1",
-  "fa82fffd8931ee91",
   "efce02dd02f3bce1",
   "58b0bca6b1880bc2",
 ];
@@ -546,12 +547,13 @@ export const APPROVED_PLANS_INVENTORY: string[] = [
  * filed as #338.)
  */
 export const APPROVED_ADD_ONS_INVENTORY: string[] = [
+  // RE-APPROVED 2026-12-14 (plan-limits PR 5 E3b, Enterprise removed from every surface): the 'one subscription already covers several organisations' sentence (surface 6) and the 'no limit on organisations' bullet (surface 27, the page's unlimited notice is reached only through a staff NULL override: add-ons/page.tsx).
   "95758731e8170665",
   "94b108e21eafe2f6",
   "e3cae01efe43902a",
   "7da5167db77052d9",
   "d5f73bda47875d4e",
-  "6925f39c940c0bb0",
+  "210c42d9fa0f46bd",
   "d2de9c95c4881d21",
   "03c8991969e0e055",
   "3012d686ceadee92",
@@ -572,7 +574,7 @@ export const APPROVED_ADD_ONS_INVENTORY: string[] = [
   "2bb15ac68cfd737a",
   "ab99e25b32818367",
   "121521cf75fbfacb",
-  "14d38e2315c09ee7",
+  "24a9f5cc37dbded8",
   "43f5dd1ed53b3332",
   "e2582369e969a0ad",
   "902edb76c61603ca",
@@ -640,6 +642,7 @@ export const APPROVED_ADD_ONS_INVENTORY: string[] = [
 // RE-APPROVED 2026-12-10 (plan-limits C5), one surface: the FAQ 'Does an Event Pass count toward the subscription?' is gone with the credit it described
 // (a pass no longer counts toward Pro). Read against api/billing/checkout/route.ts and billing-events/subscriptions.ts.
 export const APPROVED_GROUPS_INVENTORY: string[] = [
+  // RE-APPROVED 2026-12-14 (plan-limits PR 5 E3b, Enterprise removed from every surface): the 'Pro has room for' sentence (surface 9) and the fee table's last row removed.
   "70406cfe0fe3385a",
   "fcb8972949352205",
   "82ad58f71300bb0b",
@@ -648,14 +651,13 @@ export const APPROVED_GROUPS_INVENTORY: string[] = [
   "8b45f9ef48475913",
   "960ffcbe3004ff7a",
   "005cddaa95e0d04e",
-  "c680848eb586a272",
+  "9449a508df1599fc",
   "32ab7fcccdf14c08",
   "9e428b3ee9865afa",
   "f78e9f343b9dc2e8",
   "d2190ce79f9684a3",
   "27c6b59daf2c3d91",
   "9f02f03d3e03b9a1",
-  "fa82fffd8931ee91",
   "bd07c455c52c10a9",
   "ddc8366bdf93737f",
   "c79b2af04f0b802c",
@@ -700,6 +702,7 @@ export const APPROVED_GROUPS_INVENTORY: string[] = [
  * and the org caps are `{{plan:orgs.max_owned:<plan>}}` tokens now.
  */
 export const APPROVED_CREATE_ORG_INVENTORY: string[] = [
+  // RE-APPROVED 2026-12-14 (plan-limits PR 5 E3b, Enterprise removed from every surface): the last surface, the organisation-limits sentence, no longer says Enterprise has no limit; the Community and Pro figures are still plan tokens.
   "5a9aee8c75f74828",
   "d3dcc5ae5e5144b2",
   "01c8b9f70653ba9b",
@@ -729,7 +732,7 @@ export const APPROVED_CREATE_ORG_INVENTORY: string[] = [
   "f9ceb5454551da29",
   "7ad2690b11e9dbdf",
   "9b651647cd419ff3",
-  "2226ff777ce773b3"
+  "132a54193ffec46d"
 ];
 
 /** Every user-visible surface of `content/help/billing/buy-an-event-pass.md`,
@@ -751,6 +754,7 @@ export const APPROVED_CREATE_ORG_INVENTORY: string[] = [
 // at the foot of the page under the archive-not-delete sentence. Its words are unchanged; it is now inside the buying section's own on-sale block, so it
 // has no block of its own. Read against the page.
 export const APPROVED_BUY_PASS_INVENTORY: string[] = [
+  // RE-APPROVED 2026-12-14 (plan-limits PR 5 E3b, Enterprise removed from every surface): the 'Your plan already covers it' bullet (surface 18) names Pro only; the upgrade page's own line for a plan that already covers everything is not reachable from a plan a customer can hold (lib/pass-vs-plan.ts).
   // REGENERATED 2026-12-08 (plan-limits C2b): the pass's length is read from lib/event-pass-window.ts through the `{{pass:...}}` help tokens, no longer from a
   // lifecycle or an end date. Every changed surface was read against `pass_ends_at` (V582), `starts_pass_clock`, `liveUnpassedCompetition` and the C2 gate table.
   "c73139ddc9789671",
@@ -770,7 +774,7 @@ export const APPROVED_BUY_PASS_INVENTORY: string[] = [
   "99472764b41be9b0",
   "ddb02a507c342d14",
   "141f98762fb2f282",
-  "cd204f5233ee7db6",
+  "bc75fb3ed3edaef2",
   "a75386d8147ad724",
   "83a8e47b6c695587",
   "95247b4cc6e5b740",

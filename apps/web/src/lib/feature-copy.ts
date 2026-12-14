@@ -160,7 +160,7 @@ export const FEATURE_REASONS: Record<string, string> = {
   // V396 made badge removal something no self-serve plan holds, so this must not say "Pro" — a
   // Pro subscriber reading it would be told to buy what they already have.
   // `featurePlan` sends the gate to Contact-us via STAFF_GRANTED_FEATURES below
-  // (plan limits PR 5: there is no Enterprise plan any more; our team switches it on for one organisation).
+  // (plan limits PR 5: no plan grants it; our team switches it on for one organisation).
   //
   // It also must not still say "colours work on every plan": V397 split the
   // accent colour onto its own key and priced it at Pro, so that half of the
@@ -333,9 +333,8 @@ export function publicDashboardsReason(limit: number | null): string {
 // that used to be a graded quota here — V302: 5/10/20/50 — was retired in
 // v17 Phase 2 Task 5, V322: the credit wallet meters runs on every tier now.)
 //
-// Plan limits PR 5 (Enterprise removed). Entitlements v18 (V393) had retired `pro_plus` and moved its
-// above-Pro conversations onto a non-public, Contact-us-only `enterprise` plan; that plan is gone, and what
-// it alone granted is now switched on for ONE organisation by our team, as a staff `org_entitlement_overrides`
+// Plan limits PR 5. Entitlements v18 (V393) had moved the above-Pro conversations onto a non-public,
+// Contact-us-only plan; that plan is gone, and what it alone granted is now switched on for ONE organisation by our team, as a staff `org_entitlement_overrides`
 // row (written from /admin, with its `staff_audit_log` line). The set below is those keys.
 // `STAFF_GRANTED_FEATURES` holds TWO keys, and the reason it holds exactly these is worth stating, because the
 // first version of this list held three and broke the product's main conversion path.
@@ -383,7 +382,7 @@ export function publicDashboardsReason(limit: number | null): string {
 //
 // V402 (Stream Overlay W1, 2026-09-09) added `streaming.overlay` and
 // `streaming.relay` here while no plan granted them. V426 (Streaming R1 Task
-// 14b, owner 2026-09-29: "no enterprise, even community can do livestreaming")
+// 14b, owner 2026-09-29: "even community can do livestreaming")
 // grants both on EVERY plan, so by the rule above they left this set — the
 // re-examination the V402 note asked the GA migration for. A streaming gate is
 // now reachable only through a staff `org_entitlement_overrides` row set to

@@ -72,7 +72,7 @@ export function hasLiveSubscription(
  * own one-org cap does the limiting) or a group with a LIVE Stripe subscription
  * (every org it takes is billed through the plan item). A paid plan with NO live
  * subscription — the ride-out a `detachOrgFromGroup` mints, a staff comp, a
- * staff trial grant, Enterprise included (owner, 2026-11-22) — has no seat
+ * staff trial grant (owner, 2026-11-22) — has no seat
  * billing, so a ride-out bill takes no organisations: it is CLOSED to attach.
  *
  * No exceptions, and no reopening. In particular

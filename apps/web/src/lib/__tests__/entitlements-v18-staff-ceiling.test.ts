@@ -14,7 +14,7 @@
 // Community organiser hitting the 3-competition cap was shown a contact badge
 // with no price. Found by review, not by this file.
 //
-// The rule asserted here instead (plan limits PR 5: Enterprise is gone, the above-Pro answer is "staff"):
+// The rule asserted here instead (plan limits PR 5: no plan sits above Pro, the above-Pro answer is "staff"):
 //   staff  ⟺  no self-serve plan grants it at all
 // A finite Pro cap is still an unlock (Free 3 → Pro unlimited is exactly the
 // upgrade the gate should sell), so every int key is "pro". Only a key that

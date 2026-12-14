@@ -351,10 +351,10 @@ describe("UpgradeGate — pass held (D1: never re-sell a pass the org holds)", (
   });
 
   it("offers Contact-us, not a price, for a key above Pro", () => {
-    // A pass holder can hit an ENTERPRISE gate inside the competition they
+    // A pass holder can hit a staff-granted gate inside the competition they
     // paid for — write API keys (entitlements v18: officials.auto moved to
     // plain Pro, so api.write is the above-Pro example now). The card
-    // carries an ENTERPRISE badge, so a priced "Go Pro" button underneath it
+    // carries the staff badge, so a priced "Go Pro" button underneath it
     // would send them to buy the wrong (nonexistent) thing — it must be the
     // Contact-us link instead: the contact page, topic "other" (every key but
     // the organisation cap).
@@ -955,7 +955,7 @@ describe("the staff badge speaks the reader's language (E1b review m3)", () => {
 });
 
 // Billing-groups fixes Task 6b (owner 2026-11-22): the contact arm goes to the contact page with its topic chosen, never a mailto.
-// Controller ruling: the organisation cap is "more-orgs" (the page opens on "More organisations / Enterprise" with its helper),
+// Controller ruling: the organisation cap is "more-orgs" (the page opens on "More organisations" with its helper),
 // every other key "other". Anchored on `href="/contact?topic=`, never a bare substring.
 describe("the contact arm's destination (Task 6b)", () => {
   it("a Pro org at the organisation cap is sent to /contact?topic=more-orgs, never a mailto", () => {

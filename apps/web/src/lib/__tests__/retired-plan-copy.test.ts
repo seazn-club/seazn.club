@@ -116,7 +116,7 @@ const CORPUS = [...dictionaryValues(), ...tipValues(), ...helpValues()];
 // W3 (2026-09-04) is that repricing: V398 re-cut the fee ladder for the
 // additive model and every SKU moved onto charm points, so all five sentences
 // were rewritten against final numbers in one change — the fee ladders now end
-// "1% on Enterprise" (the row V393 moved, at the rate it kept), and groups.md's
+// the rate the plan above Pro kept (the row V393 moved), and groups.md's
 // worked example is rebuilt on Pro's own five-organisation cap at the new
 // prices. Nothing is left to permit.
 //
@@ -224,7 +224,7 @@ describe("no shipped string names a plan nobody can buy", () => {
       { locale: "en", key: "b", value: "Public cards need Pro or an Event Pass on that competition." },
       { locale: "en", key: "c", value: "Community holds 1 and Pro holds 5. Beyond five, talk to us." },
       { locale: "en", key: "d", value: "Your Pro access continues until the end of the period." },
-      { locale: "en", key: "e", value: "Enterprise adds unlimited scale and a write API." },
+      { locale: "en", key: "e", value: "Pro adds unlimited competitions and bigger draws." },
       { locale: "en", key: "f", value: "The Event Pass L rung covers 512 entrants." },
       { locale: "fr", key: "g", value: "Pro est à 12 $/mois. Stripe facture ses frais à part." },
       { locale: "nl", key: "h", value: "Add-ons zijn beschikbaar bij Pro. Upgrade om verder te gaan." },
@@ -283,7 +283,7 @@ describe("no shipped string names a plan nobody can buy", () => {
   // …and one fewer reds too, which is what stops the list rotting — and is
   // precisely what W3 had to answer for when it repaired all five real ones.
   it("reds on an exemption whose string has been repaired", () => {
-    const repaired = [{ ...DEFERRED, value: DEFERRED.value.replace(/Pro Plus/g, "Enterprise") }];
+    const repaired = [{ ...DEFERRED, value: DEFERRED.value.replace(/Pro Plus/g, "Pro") }];
     const stale = staleRetiredPlanExemptions(
       repaired,
       LIVE_PLAN_NAMES,

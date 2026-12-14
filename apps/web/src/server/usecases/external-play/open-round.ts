@@ -386,10 +386,10 @@ export async function openRound(
   // as usual. Read outside the transaction (the links are read through the pool, as `loadSide` reads them).
   const heldBoards = await lichessHeldBoards(boards);
   // Online Chess credits §7.6: the money facts the package gate needs and the transaction cannot read (lib/db.ts forbids a pooled
-  // read inside one) - the plan's entrant cap and the plan's monthly rate. `quiet` unless this press pays: a quote-only gate is a read.
+  // read inside one) - the plan's entrant cap and the plan's monthly rate.
   const money = {
     planCap: await getLimit(st.orgId, "entrants.per_division.max", st.competitionId),
-    rate: await streamMonthlyRate(st.orgId, { quiet: a.pay === undefined }),
+    rate: await streamMonthlyRate(st.orgId),
     creditsPer16: await readOnlineRate(st.orgId, st.competitionId),
   };
 

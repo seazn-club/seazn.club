@@ -36,7 +36,7 @@ export interface OnlinePackageView {
 
 export async function onlinePackageView(a: { orgId: string; competitionId: string; divisionId: string }): Promise<OnlinePackageView> {
   const planCap = await getLimit(a.orgId, "entrants.per_division.max", a.competitionId);
-  const rate = await streamMonthlyRate(a.orgId, { quiet: true });
+  const rate = await streamMonthlyRate(a.orgId);
   // The strip draws prices from it, so an unreadable rate is the strip's refusal (the page renders without the select, logged).
   const creditsPer16 = await readOnlineRate(a.orgId, a.competitionId);
   if (creditsPer16 === null) throw new OnlinePriceUnreadError();

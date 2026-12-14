@@ -31,7 +31,6 @@ Each calendar month your organisation gets a grant of AI credits:
 | --- | --- |
 | Community | {{plan:ai.credits.monthly:community}} |
 | Pro | {{plan:ai.credits.monthly:pro}} for each organisation the subscription pays for |
-| Enterprise | {{plan:ai.credits.monthly:enterprise}} |
 
 The grant does not roll over. A new grant arrives at the start of each calendar month, counted in UTC, and any grant credits left from the month before are removed then.
 

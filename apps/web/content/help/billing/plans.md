@@ -1,6 +1,6 @@
 ---
 title: Plans at a glance
-description: Community is free. An Event Pass lifts one competition for a set time. Pro lifts every competition in your organisation. Enterprise is for federations and platforms.
+description: Community is free. An Event Pass lifts one competition for a set time. Pro lifts every competition in your organisation.
 order: 1
 related: billing/change-plan, billing/event-pass, billing/downgrade, billing/groups
 ---
@@ -19,16 +19,16 @@ Open **Settings** and choose **Plan & Billing**.
 
 ## The limits
 
-| | Community | Pro | Enterprise |
-| --- | --- | --- | --- |
-| Active competitions | {{plan:competitions.max_active:community}} | No limit | No limit |
-| Divisions in a competition | {{plan:divisions.per_competition.max:community}} | {{plan:divisions.per_competition.max:pro}} | No limit |
-| Teams or players per division | {{plan:entrants.per_division.max:community}} | {{plan:entrants.per_division.max:pro}} | No limit |
-| Team members | {{plan:members.max:community}} | {{plan:members.max:pro}} | No limit |
-| Public dashboards | {{plan:dashboard.public.max:community}} | {{plan:dashboard.public.max:pro}} | No limit |
-| Organisations on one bill | {{plan:orgs.max_owned:community}} | {{plan:orgs.max_owned:pro}} | No limit |
-| AI credits a month | {{plan:ai.credits.monthly:community}} | {{plan:ai.credits.monthly:pro}} | {{plan:ai.credits.monthly:enterprise}} |
-| Free Seazn credits a month | {{plan:streaming.credits.monthly:community}} | {{plan:streaming.credits.monthly:pro}} | {{plan:streaming.credits.monthly:enterprise}} |
+| | Community | Pro |
+| --- | --- | --- |
+| Active competitions | {{plan:competitions.max_active:community}} | No limit |
+| Divisions in a competition | {{plan:divisions.per_competition.max:community}} | {{plan:divisions.per_competition.max:pro}} |
+| Teams or players per division | {{plan:entrants.per_division.max:community}} | {{plan:entrants.per_division.max:pro}} |
+| Team members | {{plan:members.max:community}} | {{plan:members.max:pro}} |
+| Public dashboards | {{plan:dashboard.public.max:community}} | {{plan:dashboard.public.max:pro}} |
+| Organisations on one bill | {{plan:orgs.max_owned:community}} | {{plan:orgs.max_owned:pro}} |
+| AI credits a month | {{plan:ai.credits.monthly:community}} | {{plan:ai.credits.monthly:pro}} |
+| Free Seazn credits a month | {{plan:streaming.credits.monthly:community}} | {{plan:streaming.credits.monthly:pro}} |
 
 A competition stops counting as active once you mark it completed or archive it. A competition covered by an [Event Pass](/help/billing/event-pass) does not count either, until the pass ends. If one of its divisions is still under way then, it stays out of the count for up to {{pass:underway}} longer.
 
@@ -64,9 +64,9 @@ Pro lifts every competition in your organisation to {{plan:divisions.per_competi
 
 An organisation that has not had a trial starts Pro with a 14-day free trial. See [start, switch or cancel Pro](/help/billing/change-plan).
 
-## Enterprise for federations and platforms
+## When Pro is not enough
 
-Enterprise is everything in Pro with no limits on size, including unlimited teams or players per division and unlimited team members, plus an API key that can write, and no "Powered by Seazn Club" badge on your public pages. It is not sold on the pricing page. The page has a **Talk to us** link below the plans instead.
+Two things no plan sells are switched on by our team for one organisation: an API key that can write, and no "Powered by Seazn Club" line on your public pages. The [pricing page](/pricing) has a **Talk to us** link below the plans for these, and for anything else Pro does not cover. You can also [contact us](/contact?topic=other) directly.
 
 ## Several organisations on one bill
 
@@ -83,7 +83,6 @@ Taking entry fees is free on every plan. What your plan changes is the fee we ke
 | Event Pass | {{plan:registration.fee_bps:event_pass}}% |
 {{/onsale}}
 | Pro | {{plan:registration.fee_bps:pro}}% |
-| Enterprise | {{plan:registration.fee_bps:enterprise}}% |
 
 {{#onsale event_pass}}
 The Event Pass row is for the competition a pass covers.

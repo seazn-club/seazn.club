@@ -37,7 +37,7 @@ describe("topics and the path", () => {
 
   it("parseContactTopic: unknown, empty, array and undefined -> null", () => {
     let checked = 0;
-    for (const raw of ["enterprise", "", ["billing", "help"], undefined, "Billing", " billing"] as const) {
+    for (const raw of ["sales", "", ["billing", "help"], undefined, "Billing", " billing"] as const) {
       expect(parseContactTopic(raw as string | string[] | undefined), JSON.stringify(raw)).toBeNull();
       checked++;
     }
@@ -97,7 +97,7 @@ describe("the request schema", () => {
   });
 
   it("refuses an unknown topic and a missing name", () => {
-    expect(contactRequestSchema.safeParse({ ...VALID, topic: "enterprise" }).success).toBe(false);
+    expect(contactRequestSchema.safeParse({ ...VALID, topic: "sales" }).success).toBe(false);
     expect(contactRequestSchema.safeParse({ ...VALID, name: "  " }).success).toBe(false);
   });
 

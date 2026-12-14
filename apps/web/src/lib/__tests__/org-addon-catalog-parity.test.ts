@@ -30,8 +30,8 @@ describe("extra-organisation add-on catalog (v17 gap #293)", () => {
     // Entitlements v18 T4 deleted `extra_org_pro_plus` from the seed along with
     // the plan itself, so only Pro sells a rider. Pinned as an exact list
     // rather than a length: a rider appearing for a plan that cannot be bought
-    // self-serve (Community has no subscription to ride, Enterprise is sold by
-    // hand), or a second rider for the same cadence, is the failure this names.
+    // self-serve (Community has no subscription to ride, and a bigger
+    // arrangement is made by hand), or a second rider for the same cadence, is the failure this names.
     expect(ORG_ADDONS.map((e) => [e.planKey, e.interval]).sort()).toEqual([
       ["pro", "month"],
       ["pro", "year"],

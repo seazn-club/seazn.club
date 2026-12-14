@@ -145,7 +145,7 @@ export default async function SettingsPage({
   //
   // The colour key is `dashboard.theme`, NOT `dashboard.branding`. It was
   // `dashboard.branding` until V397 (entitlements v18 W2 T17) — the same key
-  // that removes the seazn badge, which V396 had just made enterprise-only. A
+  // that removes the seazn badge, which V396 had just taken off every self-serve plan. A
   // Pro org therefore lost this picker and the colour it renders in one step.
   // Reading the badge key here again would deny every Pro subscriber; the
   // matching assertion lives in brand-gate-split.test.ts.
@@ -328,7 +328,7 @@ export default async function SettingsPage({
                           locked: true,
                           // D23: the logo is free, this control is Pro. It names `dashboard.theme` (V397) — badging
                           // it `dashboard.branding` would print "Contact us" for a self-serve Pro upgrade, because
-                          // featurePlan() routes that key to enterprise.
+                          // featurePlan() routes that key to the staff gate.
                           notice: (
                             <p className="flex flex-wrap items-center gap-2 text-sm text-slate-500" data-feature="dashboard.theme">
                               <PlanBadge feature="dashboard.theme" />

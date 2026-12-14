@@ -102,9 +102,9 @@ export const ENTITLEMENT_DOMAINS: { slug: string; features: string[] }[] = [
   // re-pointed rather than duplicated: nothing else read the old key.
   //
   // The badge row does not simply move across, for the same reason
-  // `support.priority` left below: V396 made badge removal ENTERPRISE-only,
-  // enterprise is not a `/pricing` column (design §4 — it is the Contact-us
-  // strip under the table), so the row would render a tick-free line in all
+  // `support.priority` left below: V396 made badge removal staff-granted, and
+  // no `/pricing` column holds it (design §4 — it is a Contact-us
+  // conversation), so the row would render a tick-free line in all
   // four columns. Worse than telling no story: it would have told a Pro
   // subscriber their colours are not included, which is what it did between
   // V396 and V397. Badge removal is a Contact-us conversation now.

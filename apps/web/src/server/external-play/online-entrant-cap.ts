@@ -7,7 +7,7 @@ import "server-only";
 //   - a plan cap BELOW the online cap is the one that binds, and a bigger plan or pass does lift it: the plan's own 402 answers, with its
 //     upgrade copy, as it always did. Since the owner's decision of 2026-12-13 that is EVERY plan that holds a figure: Community's 16, Pro's
 //     64 and an Event Pass's 128 (places per division; Pro's 256 and the pass's 128 of the earlier ladder are gone);
-//   - a plan cap AT OR ABOVE the online cap (or none: null = unlimited, today Enterprise alone) is not what stops the division, and no plan
+//   - a plan cap AT OR ABOVE the online cap (or none: null = unlimited, today a staff override alone) is not what stops the division, and no plan
 //     lifts the online cap: ONLINE_DIVISION_FULL answers - a 422 with its own code, never the plan-limit 402, never upgrade wording.
 // The tie goes to the online cap (a plan that held exactly 256: none does today): there an upgrade would change nothing.
 //
