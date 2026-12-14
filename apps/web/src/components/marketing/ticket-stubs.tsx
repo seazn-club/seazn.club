@@ -85,8 +85,8 @@ export function TicketStubs({
                 suffix={periodOf(tier)}
               />
             ) : proDiscount && tier.tier === proName ? (
-              // No "/mo" beside the sale price: "$7.49/mo" would read as a recurring price, and it is the first payment only. The line
-              // under the price says what is paid first and what follows.
+              // No "/mo" beside the sale price: "$7.49/mo" would read as a recurring price, and it is only what the sale's first payments cost (the first N months,
+              // or a yearly payer's first year). The line under the price says what is paid first and what follows.
               <DiscountedPrice
                 fullMinor={proPrice("monthly", currency)}
                 percent={proDiscount.percent}

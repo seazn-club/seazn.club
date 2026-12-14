@@ -6,7 +6,6 @@ import { describe, expect, it } from "vitest";
 import { proAfterTrialLine, proFirstPaymentLine, proPriceLabel } from "@/lib/discount-pro-copy";
 import { SUPPORTED_CURRENCIES, formatMinor, proPrice } from "@/lib/currency";
 import { shownPrice } from "@/lib/discount-price";
-import { proDiscountEligible, proSalePercent } from "@/lib/discount-eligibility";
 import { DISCOUNT_MONTHS_MAX, DISCOUNT_MONTHS_MIN } from "@/lib/discount-products";
 import { PRO_FIRST_PAYMENT_AT_50 } from "@/lib/__tests__/_pro-sale-literals";
 import enUi from "@/dictionaries/en/ui.json";
@@ -171,37 +170,5 @@ describe("proPriceLabel (the one-line label the upgrade gates use)", () => {
   it("on sale for several months: the plural sentence; with no sale the months change nothing (the list label)", () => {
     expect(proPriceLabel({ dict: en, currency: "usd", percent: 50, months: 3 })).toBe("$7.49 for your first 3 monthly payments, then $14.99/mo");
     expect(proPriceLabel({ dict: en, currency: "usd", percent: null, months: 3 })).toBe("$14.99/mo");
-  });
-});
-
-describe("proSalePercent: the sale a viewer is SHOWN is the sale the checkout would carry", () => {
-  const SALE = { percent: 50 };
-  const GROUPS: [string, { trial_used_at: string | null; stripe_subscription_id: string | null } | null, number | null][] = [
-    ["never had Pro", { trial_used_at: null, stripe_subscription_id: null }, 50],
-    ["no group row", null, 50],
-    ["trialled", { trial_used_at: "2026-11-01T00:00:00Z", stripe_subscription_id: null }, null],
-    ["lapsed (subscription id only)", { trial_used_at: null, stripe_subscription_id: "sub_old" }, null],
-    ["trialled and subscribed", { trial_used_at: "2026-11-01T00:00:00Z", stripe_subscription_id: "sub_old" }, null],
-  ];
-
-  it.each(GROUPS)("sale on, %s: %j shows %j", (_name, group, shown) => {
-    expect(proSalePercent(SALE, group)).toBe(shown);
-  });
-
-  it("no sale (off, absent, or an unreadable setting): nothing is shown to anyone, eligible or not", () => {
-    for (const sale of [null, undefined]) {
-      for (const [, group] of GROUPS) expect(proSalePercent(sale, group)).toBeNull();
-    }
-  });
-
-  it("agrees with the checkout's predicate for every group shape: a sale is shown exactly when proDiscountEligible says the checkout carries it", () => {
-    let checked = 0;
-    for (const [name, group] of GROUPS) {
-      expect(proSalePercent(SALE, group) !== null, name).toBe(proDiscountEligible(group));
-      checked++;
-    }
-    expect(checked).toBe(GROUPS.length);
-    // and what is shown is the shown-price function's input, so the figure printed is the one shownPrice computes
-    expect(shownPrice(1499, proSalePercent(SALE, GROUPS[0]![1])).payMinor).toBe(749);
   });
 });

@@ -49,7 +49,7 @@ export interface ProPriceCardSale {
   annualLine: string;
   /** `discount.newSubscribers`. */
   qualifier: string;
-  /** `discount.afterTrial`: the card offers the 14-day trial, and the discount lands on the first payment after it. */
+  /** `discount.afterTrial`: the card offers the 14-day trial, and the discount starts with the invoice after it. */
   afterTrial: string;
 }
 

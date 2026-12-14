@@ -40,15 +40,14 @@ interface Opts {
   lockReason?: PassLockReason | null;
   sellableRungs?: readonly PassKey[];
   discountPercent?: number | null;
-  proSalePercent?: number | null;
-  proSaleMonths?: number | null;
+  proSale?: { percent: number; months: number } | null;
   dict?: Dict;
   lang?: "en" | "es" | "fr" | "nl";
 }
 
 /** The gate under the competition provider, as the layout mounts it. `discountPercent` left out means the layout did not pass it. */
 function render(node: ReactNode, opts: Opts = {}) {
-  const { passKey = null, paidPlan = false, currency = "usd", lockReason = null, sellableRungs, discountPercent, proSalePercent, proSaleMonths, dict, lang = "en" } = opts;
+  const { passKey = null, paidPlan = false, currency = "usd", lockReason = null, sellableRungs, discountPercent, proSale, dict, lang = "en" } = opts;
   const provider = (
     <CompetitionPassProvider
       passKey={passKey}
@@ -57,8 +56,7 @@ function render(node: ReactNode, opts: Opts = {}) {
       lockReason={lockReason}
       {...(sellableRungs === undefined ? {} : { sellableRungs })}
       {...(discountPercent === undefined ? {} : { discountPercent })}
-      {...(proSalePercent === undefined ? {} : { proSalePercent })}
-      {...(proSaleMonths === undefined ? {} : { proSaleMonths })}
+      {...(proSale === undefined ? {} : { proSale })}
     >
       {node}
     </CompetitionPassProvider>
@@ -173,23 +171,24 @@ describe("UpgradeGate - the pass's 'from' price under the Event Pass sale", () =
     const passOnly = norm(render(<UpgradeGate feature={LIFTABLE} viewerPlan="community" />, { discountPercent: 50 }));
     expect(passOnly).toContain(offerText(SALE_USD));
     expect(passOnly, "Pro's line is its list price").toContain("Go Pro — $14.99/mo");
-    const proOnly = norm(render(<UpgradeGate feature={LIFTABLE} viewerPlan="community" />, { proSalePercent: 50 }));
+    const proOnly = norm(render(<UpgradeGate feature={LIFTABLE} viewerPlan="community" />, { proSale: { percent: 50, months: 1 } }));
     expect(proOnly, "the pass price is its list price").toContain(offerText(AT_50_USD.list));
     expect(proOnly).not.toContain("(50% off)");
-    const both = norm(render(<UpgradeGate feature={LIFTABLE} viewerPlan="community" />, { discountPercent: 40, proSalePercent: 50 }));
+    const both = norm(render(<UpgradeGate feature={LIFTABLE} viewerPlan="community" />, { discountPercent: 40, proSale: { percent: 50, months: 1 } }));
     expect(both).toContain(offerText("$17.99 (40% off)"));
     expect(both).toContain("Go Pro — $7.49 for your first month, then $14.99/mo");
   });
 
-  // The Pro sale's length (Task 3): the gate's Go Pro button and its trial note name the months the layout carried; with no months (a mount
-  // that predates the field) they read as the one-month sale.
+  // The Pro sale's length (Task 3): the gate's Go Pro button and its trial note name the months the layout carried. The provider takes
+  // percent and months as ONE value, and one that arrives with no valid months is no sale (never a guessed one-month sale).
   it("a three-month Pro sale: the Go Pro line names the count and the note under it names the yearly and the monthly case", () => {
     pathname = "/o/riverside/c/summer-league/d/new";
-    const html = norm(render(<UpgradeGate feature={LIFTABLE} viewerPlan="community" />, { proSalePercent: 50, proSaleMonths: 3 }));
+    const html = norm(render(<UpgradeGate feature={LIFTABLE} viewerPlan="community" />, { proSale: { percent: 50, months: 3 } }));
     expect(html).toContain("Go Pro — $7.49 for your first 3 monthly payments, then $14.99/mo");
     expect(html).toContain("The discount applies after your trial: to your first year if you pay yearly, or to your first 3 monthly payments.");
-    const legacy = norm(render(<UpgradeGate feature={LIFTABLE} viewerPlan="community" />, { proSalePercent: 50 }));
-    expect(legacy, "no months carried: the one-month sentence").toContain("Go Pro — $7.49 for your first month, then $14.99/mo");
+    const noMonths = norm(render(<UpgradeGate feature={LIFTABLE} viewerPlan="community" />, { proSale: { percent: 50 } as unknown as { percent: number; months: number } }));
+    expect(noMonths, "a percent with no months quotes the list price, never 'first month'").toContain("Go Pro — $14.99/mo");
+    expect(noMonths).not.toContain("data-pro-sale-trial");
   });
 
   it("a card that offers no pass shows nothing new: a held, ended or closed pass and a paid plan are byte-identical with and without the sale", () => {

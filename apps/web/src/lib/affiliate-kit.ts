@@ -105,8 +105,9 @@ export interface KitPrices {
  * The prices the kit quotes, in the viewer's currency, from the pricing source. The Event Pass is a one-off purchase, so during a sale the
  * kit quotes the sale price (`shownPrice`, the one function every buyer screen draws its sale price from; `passSalePercent` null is the
  * list price, which is also what a failed read of the sale switches draws, like /pricing). Pro stays at the list price in every state
- * (owner, 2026-12-14): its sale takes money off the FIRST payment only, and an affiliate is paid on every renewal at the full price, so the
- * tickets, the earnings example and the posts must not quote the first-payment figure as if it were every month's.
+ * (owner, 2026-12-14): its sale takes money off only the first N monthly payments (or a yearly payer's first year), and an affiliate is paid on
+ * every renewal at the full price, so the tickets, the earnings example and the posts must not quote the sale figure as if it were every
+ * month's.
  *
  * The pass is the cheapest rung on offer (the same rung /pricing quotes), and absent while the on-sale registry has it switched off. The
  * commission figures and the earnings example are worked out from these same numbers, so they are a share of what is quoted.

@@ -43,7 +43,7 @@ vi.mock("@/lib/discount-read", async (importOriginal) => {
 import { sql } from "@/lib/db";
 import { setDiscount } from "@/lib/discount-settings";
 import { invalidateSlugCache } from "@/server/slug-resolve";
-import { CompetitionPassProvider, useProSaleMonths, useProSalePercent } from "@/components/competition-pass-provider";
+import { CompetitionPassProvider, useProSale } from "@/components/competition-pass-provider";
 import { UpgradeGate } from "@/components/upgrade-gate";
 import { PRO_FIRST_PAYMENT_AT_50 } from "@/lib/__tests__/_pro-sale-literals";
 import CompetitionLayout from "../layout";
@@ -56,10 +56,10 @@ let releaseLock: () => Promise<void>;
 const orgs: { orgId: string; subscriptionId: string }[] = [];
 
 function Probe() {
-  return <span id="p">{`sale:${useProSalePercent()}`}</span>;
+  return <span id="p">{`sale:${useProSale()?.percent ?? null}`}</span>;
 }
 function MonthsProbe() {
-  return <span id="m">{`months:${useProSaleMonths()}`}</span>;
+  return <span id="m">{`months:${useProSale()?.months ?? null}`}</span>;
 }
 
 /** An org with a real group row: `trial` and `sub` are the two columns the rule reads; `plan` the group's plan. */

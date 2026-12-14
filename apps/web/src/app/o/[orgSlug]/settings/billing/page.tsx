@@ -684,8 +684,8 @@ export default async function BillingPage({
               <div className="rounded-xl border-2 border-purple-500 bg-purple-50 p-4">
                 <p className="mb-1 font-semibold text-purple-700">Pro</p>
                 {/* On sale the struck list price is darkened (`[&_s]`): this tile is purple-50, where the component's slate-500 is 4.42:1.
-                    And the headline drops its "/mo": "$7.49/mo" would read as a recurring price, when it is the FIRST payment only. The
-                    sentence under it says what is paid first and what follows. */}
+                    And the headline drops its "/mo": "$7.49/mo" would read as a recurring price, when it is what the sale's first payments cost
+                    (the first month, the first N months, or a yearly payer's first year). The sentence under it says what is paid first and what follows. */}
                 <p className={`text-2xl font-bold text-slate-800${proPercent !== null ? " [&_s]:text-slate-600" : ""}`}>
                   <DiscountedPrice
                     fullMinor={proPrice("monthly", currency)}

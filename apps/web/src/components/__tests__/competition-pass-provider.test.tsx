@@ -19,8 +19,7 @@ import {
   usePassLockReason,
   usePassRung,
   useLimitStep,
-  useProSaleMonths,
-  useProSalePercent,
+  useProSale,
   usePassDiscountPercent,
   CompetitionPassRowScope,
 } from "@/components/competition-pass-provider";
@@ -532,42 +531,32 @@ describe("useLimitStep", () => {
   });
 });
 
-// The Pro sale's percent (discount switch, Task 4): carried from the layout to every gate beneath it, absent by default so an org-level page
-// (no provider) and a layout that leaves it out read the list price, exactly as before the switch existed.
-describe("useProSalePercent", () => {
+// The Pro sale (percent AND length in months, ONE value so a mount cannot quote the percent and forget the length): carried from the layout to
+// every gate beneath it. Absent by default, so an org-level page (no provider) and a layout that leaves it out read the list price, exactly as
+// before the switch existed; a value with no valid months reads as no sale.
+describe("useProSale", () => {
   function SaleProbe() {
-    return <span>{`sale:${useProSalePercent()}`}</span>;
+    const sale = useProSale();
+    return <span>{sale === null ? "sale:null" : `sale:${sale.percent}/${sale.months}`}</span>;
   }
   it("is null with no provider, and null where the provider is mounted without it", () => {
     expect(renderToStaticMarkup(<SaleProbe />)).toContain("sale:null");
     expect(renderToStaticMarkup(<CompetitionPassProvider passKey={null}><SaleProbe /></CompetitionPassProvider>)).toContain("sale:null");
   });
-  it("carries the percent the layout judged, for any stored percent (5, 50, 90), and an explicit null stays null", () => {
+  it("carries the percent and the length the layout judged, for any stored percent (5, 50, 90) and length (1, 3, 12), and an explicit null stays null", () => {
     let checked = 0;
-    for (const percent of [5, 50, 90]) {
-      expect(renderToStaticMarkup(<CompetitionPassProvider passKey={null} proSalePercent={percent}><SaleProbe /></CompetitionPassProvider>)).toContain(`sale:${percent}`);
+    for (const [percent, months] of [[5, 1], [50, 3], [90, 12]] as const) {
+      expect(renderToStaticMarkup(<CompetitionPassProvider passKey={null} proSale={{ percent, months }}><SaleProbe /></CompetitionPassProvider>)).toContain(`sale:${percent}/${months}`);
       checked++;
     }
-    expect(renderToStaticMarkup(<CompetitionPassProvider passKey={null} proSalePercent={null}><SaleProbe /></CompetitionPassProvider>)).toContain("sale:null");
+    expect(renderToStaticMarkup(<CompetitionPassProvider passKey={null} proSale={null}><SaleProbe /></CompetitionPassProvider>)).toContain("sale:null");
     expect(checked).toBe(3);
   });
-});
-
-// The Pro sale's length (Task 3): carried beside the percent, null by default so a provider mounted without it reads as no length (the gate
-// then falls back to the one-month sentence a legacy setting has).
-describe("useProSaleMonths", () => {
-  function MonthsProbe() {
-    return <span>{`months:${useProSaleMonths()}`}</span>;
-  }
-  it("is null with no provider and where the provider is mounted without it; carries the length the layout read, 1 to 12", () => {
-    expect(renderToStaticMarkup(<MonthsProbe />)).toContain("months:null");
-    expect(renderToStaticMarkup(<CompetitionPassProvider passKey={null}><MonthsProbe /></CompetitionPassProvider>)).toContain("months:null");
-    let checked = 0;
-    for (const months of [1, 3, 12]) {
-      expect(renderToStaticMarkup(<CompetitionPassProvider passKey={null} proSalePercent={50} proSaleMonths={months}><MonthsProbe /></CompetitionPassProvider>)).toContain(`months:${months}`);
-      checked++;
+  it("a percent that arrives with no valid months is read as NO sale, never as a guessed one-month sale", () => {
+    for (const bad of [undefined, 0, 13, 1.5]) {
+      const sale = { percent: 50, months: bad } as unknown as { percent: number; months: number };
+      expect(renderToStaticMarkup(<CompetitionPassProvider passKey={null} proSale={sale}><SaleProbe /></CompetitionPassProvider>), String(bad)).toContain("sale:null");
     }
-    expect(checked).toBe(3);
   });
 });
 
@@ -592,10 +581,10 @@ describe("usePassDiscountPercent", () => {
   });
   it("is its own fact: the Pro sale's percent never reads as the pass's, nor the reverse", () => {
     function Both() {
-      return <span>{`pass:${usePassDiscountPercent()} pro:${useProSalePercent()}`}</span>;
+      return <span>{`pass:${usePassDiscountPercent()} pro:${useProSale()?.percent ?? null}`}</span>;
     }
-    expect(renderToStaticMarkup(<CompetitionPassProvider passKey={null} discountPercent={20} proSalePercent={30}><Both /></CompetitionPassProvider>)).toContain("pass:20 pro:30");
-    expect(renderToStaticMarkup(<CompetitionPassProvider passKey={null} proSalePercent={30}><Both /></CompetitionPassProvider>)).toContain("pass:null pro:30");
+    expect(renderToStaticMarkup(<CompetitionPassProvider passKey={null} discountPercent={20} proSale={{ percent: 30, months: 1 }}><Both /></CompetitionPassProvider>)).toContain("pass:20 pro:30");
+    expect(renderToStaticMarkup(<CompetitionPassProvider passKey={null} proSale={{ percent: 30, months: 1 }}><Both /></CompetitionPassProvider>)).toContain("pass:null pro:30");
     expect(renderToStaticMarkup(<CompetitionPassProvider passKey={null} discountPercent={20}><Both /></CompetitionPassProvider>)).toContain("pass:20 pro:null");
   });
   it("survives a page's row scope: restating the pass's row for a subtree does not drop the layout's sale", () => {

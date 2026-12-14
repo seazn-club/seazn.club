@@ -27,6 +27,7 @@ import type { PassLockReason } from "@/lib/entitlements";
 // formatted in the browser and the server's text and the browser's cannot differ.
 import type { PassLine } from "@/lib/event-pass-dates";
 import { onSale } from "@/lib/on-sale";
+import { isDiscountMonths } from "@/lib/discount-products";
 import { limitStep, type LimitStep, type ViewerPlan } from "@/lib/viewer-plan";
 
 interface PassContext {
@@ -87,16 +88,13 @@ interface PassContext {
    */
   passAbovePro: boolean;
   /**
-   * The Pro sale's percent for THIS organisation's billing group, or null (discount switch, Task 4): the switch is on AND the group has
-   * never had Pro, which the layout judges with the checkout's own predicate (`proSalePercent`). Null for every other reader, and where the
-   * layout leaves it out, so a gate's Pro line reads exactly as it did before the switch existed.
+   * The Pro sale for THIS organisation's billing group, or null (discount switch, Task 4): the switch is on AND the group has never had
+   * Pro, which the layout judges with the checkout's own predicate (`proSaleTerms`). It is ONE value, the percent and the sale's length in
+   * months together, so a mount cannot quote the percent and forget the length (tsc refuses it); a value that arrives with no valid months
+   * anyway (a cast, a stale test double) is read as NO sale rather than as a guessed one-month sale. Null for every other reader, and where
+   * the layout leaves it out, so a gate's Pro line reads exactly as it did before the switch existed.
    */
-  proSalePercent: number | null;
-  /**
-   * How many months the Pro sale lasts (1 to 12), read with `proSalePercent` and null exactly when it is: the gate's sentences name the
-   * count ("your first 3 monthly payments"). Null where the layout leaves it out, which reads as the one-month sale a legacy setting has.
-   */
-  proSaleMonths: number | null;
+  proSale: { percent: number; months: number } | null;
   /**
    * The Event Pass sale's percent, or null (discount switch, Task 3c): the `event_pass` switch is on. The pass checkout applies the sale to
    * every buyer, so unlike the Pro sale there is no per-organisation test, and the layout reads it only where a pass is for sale here at
@@ -115,8 +113,7 @@ const CompetitionPassContext = createContext<PassContext>({
   passLine: null,
   viewerPlan: "unknown",
   passAbovePro: false,
-  proSalePercent: null,
-  proSaleMonths: null,
+  proSale: null,
   discountPercent: null,
 });
 
@@ -181,9 +178,7 @@ export function CompetitionPassProvider({
   // False for the reason `paidPlan` defaults to false: the safe default is today's behaviour (the plan stays on offer).
   passAbovePro = false,
   // Null for the same reason: no sale is today's behaviour (the list price).
-  proSalePercent = null,
-  // Null for the same reason: no sale is today's behaviour (the list price).
-  proSaleMonths = null,
+  proSale = null,
   // Null for the same reason: no sale is today's behaviour (the list price).
   discountPercent = null,
   children,
@@ -196,16 +191,15 @@ export function CompetitionPassProvider({
   passLine?: PassLine | null;
   viewerPlan?: ViewerPlan;
   passAbovePro?: boolean;
-  proSalePercent?: number | null;
-  proSaleMonths?: number | null;
+  proSale?: { percent: number; months: number } | null;
   discountPercent?: number | null;
   children: ReactNode;
 }) {
   const value = useMemo(
     // `unknown` for an omission, for the reason `lockReason` defaults to null: it says nothing, rather than the wrong thing. Said here and not
     // as a destructure default, which `viewer-plan-coverage.test.ts` reads as a call site answering "unknown".
-    () => ({ passKey, paidPlan, currency, lockReason, sellableRungs, passLine, viewerPlan: viewerPlan ?? ("unknown" as ViewerPlan), passAbovePro, proSalePercent, proSaleMonths, discountPercent }),
-    [passKey, paidPlan, currency, lockReason, sellableRungs, passLine, viewerPlan, passAbovePro, proSalePercent, proSaleMonths, discountPercent],
+    () => ({ passKey, paidPlan, currency, lockReason, sellableRungs, passLine, viewerPlan: viewerPlan ?? ("unknown" as ViewerPlan), passAbovePro, proSale: proSale && isDiscountMonths(proSale.months) ? proSale : null, discountPercent }),
+    [passKey, paidPlan, currency, lockReason, sellableRungs, passLine, viewerPlan, passAbovePro, proSale, discountPercent],
   );
   return (
     <CompetitionPassContext.Provider value={value}>{children}</CompetitionPassContext.Provider>
@@ -358,14 +352,9 @@ export function usePassAbovePro(): boolean {
   return useContext(CompetitionPassContext).passAbovePro;
 }
 
-/** The Pro sale's percent for this organisation's billing group, or null (no sale, a group that has had Pro, or no competition in scope). */
-export function useProSalePercent(): number | null {
-  return useContext(CompetitionPassContext).proSalePercent;
-}
-
-/** The Pro sale's length in months, or null where there is no sale (read it with `useProSalePercent`). */
-export function useProSaleMonths(): number | null {
-  return useContext(CompetitionPassContext).proSaleMonths;
+/** The Pro sale (percent and length in months) for this organisation's billing group, or null (no sale, a group that has had Pro, or no competition in scope). */
+export function useProSale(): { percent: number; months: number } | null {
+  return useContext(CompetitionPassContext).proSale;
 }
 
 /** The Event Pass sale's percent for the competition in view, or null (no sale, or no competition in scope). */

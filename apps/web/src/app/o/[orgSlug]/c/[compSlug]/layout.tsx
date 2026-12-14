@@ -75,7 +75,7 @@ export default async function CompetitionLayout({
   params: Promise<{ orgSlug: string; compSlug: string }>;
 }) {
   const { orgSlug, compSlug } = await params;
-  const { passKey, paidPlan, sellableRungs, currency, lockReason, passLine, viewerPlan, passAbovePro, proSalePercent: salePercent, proSaleMonths: saleMonths, discountPercent } = await passState(orgSlug, compSlug);
+  const { passKey, paidPlan, sellableRungs, currency, lockReason, passLine, viewerPlan, passAbovePro, proSale, discountPercent } = await passState(orgSlug, compSlug);
   return (
     <CompetitionPassProvider
       passKey={passKey}
@@ -86,8 +86,7 @@ export default async function CompetitionLayout({
       passLine={passLine}
       viewerPlan={viewerPlan}
       passAbovePro={passAbovePro}
-      proSalePercent={salePercent}
-      proSaleMonths={saleMonths}
+      proSale={proSale}
       discountPercent={discountPercent}
     >
       {children}
@@ -159,8 +158,7 @@ async function passState(
     currency: Currency;
     viewerPlan: ViewerPlan;
     passAbovePro: boolean;
-    proSalePercent: number | null;
-    proSaleMonths: number | null;
+    proSale: { percent: number; months: number } | null;
     discountPercent: number | null;
   }
 > {
@@ -175,8 +173,7 @@ async function passState(
     passLine: null,
     viewerPlan: "unknown" as ViewerPlan,
     passAbovePro: false,
-    proSalePercent: null,
-    proSaleMonths: null,
+    proSale: null,
     discountPercent: null,
   };
   const org = await orgBySlug(orgSlug);
@@ -230,8 +227,6 @@ async function passState(
       log.warn({ err, orgId: org.id, competitionId: comp.id }, "the plan table for the held pass could not be read; the gate sends the reader to us");
     }
   }
-  // The Pro sale's percent and length, read together so one cannot arrive without the other.
-  const proSale = paid || !member ? null : await proSaleFor(org.id);
   return {
     ...scope,
     paidPlan: covered,
@@ -239,8 +234,8 @@ async function passState(
     currency,
     viewerPlan: viewerPlanFrom(planKey),
     passAbovePro,
-    proSalePercent: proSale?.percent ?? null,
-    proSaleMonths: proSale?.months ?? null,
+    // The Pro sale's percent and length, ONE value so one cannot arrive without the other.
+    proSale: paid || !member ? null : await proSaleFor(org.id),
     // The Event Pass sale (Task 3c), read only where a pass is for sale here: the pass checkout applies it to every buyer, so there is no
     // group rule to judge, and a competition that holds a pass, is past the line, or has nothing left to sell reads nothing and quotes none.
     discountPercent: sellableRungs.length > 0 ? await passSalePercent() : null,

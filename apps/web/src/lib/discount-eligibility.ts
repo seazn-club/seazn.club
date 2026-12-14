@@ -30,20 +30,13 @@ export function proDiscountEligible(group: ProDiscountGroup | null | undefined):
 }
 
 /**
- * The Pro sale percent a VIEWER should be shown, or `null` for "show the list price": the sale is on AND this group would get it at
- * checkout. `sale` is `activeDiscounts().pro` (null when the switch is off, absent, or the setting could not be read).
+ * What a VIEWER should be shown about the Pro sale: its percent AND its length in months, or `null` for "show the list price": the sale is
+ * on AND this group would get it at checkout. `sale` is `activeDiscounts().pro` (null when the switch is off, absent, or the setting could
+ * not be read).
  *
- * The shown price and the coupon the checkout carries are decided by the same `proDiscountEligible`, so a signed-in returning customer
- * is neither quoted a price they will not get nor, the other way, charged less than they were quoted.
- */
-export function proSalePercent(sale: { percent: number } | null | undefined, group: ProDiscountGroup | null | undefined): number | null {
-  return sale && proDiscountEligible(group) ? sale.percent : null;
-}
-
-/**
- * What a VIEWER should be shown about the Pro sale: its percent AND its length in months, or `null` for "show the list price". The same
- * judgement as `proSalePercent` (the sale is on AND this group would get it at checkout), returning the months beside the percent so a
- * surface cannot quote the percent and forget the length. `sale` is `activeDiscounts().pro`.
+ * The shown price and the coupon the checkout carries are decided by the same `proDiscountEligible`, so a signed-in returning customer is
+ * neither quoted a price they will not get nor, the other way, charged less than they were quoted. The months travel with the percent so a
+ * surface cannot quote the percent and forget the length.
  */
 export function proSaleTerms(
   sale: { percent: number; months: number } | null | undefined,

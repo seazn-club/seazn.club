@@ -133,10 +133,9 @@ describe("help: every page that sells a product on the switch says a sale applie
       // A group that has had Pro, even only a free trial, pays the usual price (proDiscountEligible: no trial stamp AND no subscription id).
       expect(text, `${page} a trial counts as having had Pro`).toMatch(/even only a free trial/i);
       expect(text, `${page} the returning group pays the usual price`).toMatch(/usual price/i);
-      // The sale's length (plan-billing-redesign PR 6, Task 3): staff set it, so the page says the discount may run for several months and
-      // that a yearly payer's first year is covered, and it names no number (no digit appears on a sale paragraph).
-      expect(text, `${page} the sale may last several months`).toMatch(/first few months when the sale says so/i);
-      expect(text, `${page} a yearly payer's first year`).toMatch(/yearly payer's whole first year/i);
+      // The sale's length (plan-billing-redesign PR 6, Task 3): staff set it, so the page says the discount covers the payments the sale names
+      // (not just "the first payment"), and it names no number (no digit appears on a sale paragraph).
+      expect(text, `${page} the discount covers the payments the sale names`).toMatch(/covers the payments the sale names/i);
     }
     // A group that has had Pro may still SEE the sale on /pricing (shown to every visitor, labelled for new subscribers) and its checkout keeps the box.
     for (const page of ["billing/change-plan.md", "billing/plans.md"]) {
@@ -154,8 +153,13 @@ describe("help: every page that sells a product on the switch says a sale applie
     expect(monthsLine, "the dictionary has the longer-sale line").toBeTruthy();
     expect(monthsLine, "the longer-sale line names the first year for a yearly payer").toMatch(/first year if you pay yearly/);
     expect(monthsLine, "and the monthly payments").toMatch(/monthly payments/);
-    expect(readFileSync(join(HELP, "billing/change-plan.md"), "utf8"), "change-plan describes the longer-sale line").toMatch(
-      /first year if you pay yearly, or to your first few monthly payments/,
+    const changePlan = readFileSync(join(HELP, "billing/change-plan.md"), "utf8");
+    expect(changePlan, "change-plan describes the longer-sale line").toMatch(/your first N monthly payments, or your first year if you pay yearly/);
+    expect(changePlan, "and says the monthly button names how many").toMatch(/the monthly button says how many/);
+    // plans.md names the three cases the sale can cover, in its own paragraph.
+    const plansText = saleBlocks("billing/plans.md").filter((b) => /\bPro\b/.test(b)).join("\n\n");
+    expect(plansText, "plans names the first payment, the first few monthly payments and a yearly payer's first year").toMatch(
+      /the first payment, the first few monthly payments, or a yearly payer's whole first year/,
     );
   });
 
