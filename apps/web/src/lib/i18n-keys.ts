@@ -10123,6 +10123,7 @@ export type DictionaryKey =
   | "score.shareText"
   | "score.startMatch"
   | "score.status.abandoned"
+  | "score.status.bye"
   | "score.status.cancelled"
   | "score.status.decided"
   | "score.status.finalized"

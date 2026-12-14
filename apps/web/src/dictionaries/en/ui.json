@@ -4247,6 +4247,7 @@
   "score.status.finalized": "finalized",
   "score.status.abandoned": "abandoned",
   "score.status.forfeited": "forfeited",
+  "score.status.bye": "bye",
   "score.status.cancelled": "cancelled",
   "score.status.needs_decision": "Needs a decision",
   "device.seqConflict": "Score moved on another device — refreshed, please re-check.",

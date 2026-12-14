@@ -4193,6 +4193,7 @@
   "score.status.finalized": "finalizado",
   "score.status.abandoned": "abandonado",
   "score.status.forfeited": "por incomparecencia",
+  "score.status.bye": "descanso",
   "score.status.cancelled": "cancelado",
   "score.status.needs_decision": "Requiere una decisión",
   "device.seqConflict": "El marcador cambió en otro dispositivo — actualizado, vuelve a comprobarlo.",

@@ -4193,6 +4193,7 @@
   "score.status.finalized": "afgerond",
   "score.status.abandoned": "gestaakt",
   "score.status.forfeited": "opgegeven",
+  "score.status.bye": "bye",
   "score.status.cancelled": "geannuleerd",
   "score.status.needs_decision": "Beslissing nodig",
   "device.seqConflict": "Score is gewijzigd op een ander apparaat — vernieuwd, controleer het opnieuw.",

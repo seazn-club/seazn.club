@@ -9,6 +9,10 @@ import { unseatedForfeitLoser } from "./forfeit-tag";
 export const BYE_WORD_KEYS = ["schedule.outcome.byeAdvance", "schedule.outcome.byeRound"] as const;
 export type ByeWordKey = (typeof BYE_WORD_KEYS)[number];
 
+/** The one word a status chip reads for a bye line, whose stored status is otherwise a result's (`forfeited`). The sentence
+ *  beside it says why, by the stage kind. Organiser dictionary only, so it is not one of `BYE_WORD_KEYS`. */
+export const BYE_CHIP_KEY = "score.status.bye";
+
 export function byeWordKey(stageKind: string | null | undefined): ByeWordKey {
   return stageKind != null && BRACKET_STAGE_KINDS.has(stageKind) ? "schedule.outcome.byeAdvance" : "schedule.outcome.byeRound";
 }

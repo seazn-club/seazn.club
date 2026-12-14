@@ -288,3 +288,36 @@ describe("#78: the console's decided line for a bye", () => {
     expect(decidedLine("forfeited", { kind: "award", winner: AWAY.id, loser: HOME.id, reason: "walkover" }, [], "knockout")).toContain(AWAY.name);
   });
 });
+
+// A bye line is stored `forfeited` once its award lands, and the header's status chip said so (P1 G3 #78 worded every
+// other surface). The chip reads the same test of a bye as the rest (`byeSitter`, lib/bye-words.ts).
+describe("the console's status chip on a bye line", () => {
+  const BYE_LABEL = { key: "bracket.slot.bye", params: {} };
+  const chip = (status: string, outcome: unknown, away: SideInfo | null, awayLabel: typeof BYE_LABEL | null) => {
+    const html = renderToStaticMarkup(
+      <FixtureConsole
+        fixture={{ id: "f1", status, scheduled_at: null, venue_name: null, court_name: null, round_no: 1, away_slot_label: awayLabel }}
+        sport={sport}
+        home={HOME}
+        away={away}
+        initialState={{ status, last_seq: 0, summary: null, state: null, outcome }}
+        initialEvents={[]}
+        canEdit
+        canOrganise
+        stageKind="knockout"
+        recorderNames={{}}
+        audit={null}
+        viewerPlan="community"
+      />,
+    );
+    return /<span class="badge normal-case [^"]*">([^<]*)<\/span>/.exec(html)?.[1] ?? null;
+  };
+
+  it("says bye, awarded or still waiting on its award; a walkover between two sides keeps its status word", () => {
+    expect(chip("forfeited", { kind: "award", winner: HOME.id, reason: "bye" }, null, BYE_LABEL)).toBe(word("score.status.bye"));
+    expect(chip("scheduled", null, null, BYE_LABEL)).toBe(word("score.status.bye"));
+    expect(chip("forfeited", { kind: "award", winner: HOME.id, loser: AWAY.id, reason: "walkover" }, AWAY, null)).toBe(
+      word("score.status.forfeited"),
+    );
+  });
+});

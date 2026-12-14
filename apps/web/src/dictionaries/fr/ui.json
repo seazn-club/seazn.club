@@ -4247,6 +4247,7 @@
   "score.status.finalized": "finalisé",
   "score.status.abandoned": "abandonné",
   "score.status.forfeited": "forfait",
+  "score.status.bye": "exemption",
   "score.status.cancelled": "annulé",
   "score.status.needs_decision": "Décision requise",
   "device.seqConflict": "Le score a évolué sur un autre appareil — actualisé, veuillez revérifier.",
