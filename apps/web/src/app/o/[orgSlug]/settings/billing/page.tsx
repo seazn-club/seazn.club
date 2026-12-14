@@ -638,7 +638,7 @@ export default async function BillingPage({
           orgSlug={orgSlug}
           // "From": the offer names no rung, so it must quote the ladder's
           // floor rather than one rung's price as the price (v17 #294).
-          price={formatMinor(lowestPassRung(currency).amountMinor, currency)}
+          price={formatMinor(lowestPassRung(currency).amountMinor, currency)} // price-site: list KNOWN GAP 3c the pass offer quotes the ladder floor at list while the pass checkout charges the sale
           dict={dict}
           locale={locale}
         />
@@ -673,16 +673,32 @@ export default async function BillingPage({
               </div>
               <div className="rounded-xl border-2 border-purple-500 bg-purple-50 p-4">
                 <p className="mb-1 font-semibold text-purple-700">Pro</p>
-                {/* On sale the struck list price is darkened (`[&_s]`): this tile is purple-50, where the component's slate-500 is 4.42:1. */}
+                {/* On sale the struck list price is darkened (`[&_s]`): this tile is purple-50, where the component's slate-500 is 4.42:1.
+                    And the headline drops its "/mo": "$7.49/mo" would read as a recurring price, when it is the FIRST payment only. The
+                    sentence under it says what is paid first and what follows. */}
                 <p className={`text-2xl font-bold text-slate-800${proPercent !== null ? " [&_s]:text-slate-600" : ""}`}>
                   <DiscountedPrice
                     fullMinor={proPrice("monthly", currency)}
                     percent={proPercent}
                     currency={currency}
                     dict={dict}
-                    suffix={<span className="text-base font-normal text-slate-500">{t(dict, "billing.perMo")}</span>}
+                    suffix={
+                      proPercent === null ? <span className="text-base font-normal text-slate-500">{t(dict, "billing.perMo")}</span> : undefined
+                    }
                   />
                 </p>
+                {proPercent !== null && (
+                  <p data-pro-sale-line className="mt-1 text-sm font-medium text-slate-700">
+                    {proFirstPaymentLine({ dict, interval: "monthly", currency, percent: proPercent })}
+                  </p>
+                )}
+                {/* Eligible implies the trial is still available (both read `trial_used_at`), but the line is asked of the trial itself: it says
+                    the discount lands on the first payment AFTER the trial, so it is only true where a trial comes first. */}
+                {proPercent !== null && trialAvailable && (
+                  <p data-testid="pro-sale-trial" className="text-xs text-slate-600">
+                    {t(dict, "discount.afterTrial")}
+                  </p>
+                )}
                 <ul className="mt-3 space-y-1 text-slate-700">
                   {figureRow(upgradeRows?.pro.f1)}
                   {figureRow(upgradeRows?.pro.f2)}
@@ -718,19 +734,12 @@ export default async function BillingPage({
                   proPercent !== null
                     ? proFirstPaymentLine({ dict, interval: "monthly", currency, percent: proPercent })
                     : t(dict, "billing.orMonthly", {
-                        price: formatMinor(proPrice("monthly", currency), currency),
+                        price: formatMinor(proPrice("monthly", currency), currency), // price-site: list the no-sale branch of the proPercent ternary above, so list is what is charged
                       })
                 }
                 ghost
               />
             </div>
-            {/* Eligible implies the trial is still available (both read `trial_used_at`), but the line is asked of the trial itself:
-                it says the discount lands on the first payment AFTER the trial, so it is only true where a trial comes first. */}
-            {proPercent !== null && trialAvailable && (
-              <p data-testid="pro-sale-trial" className="mt-2 text-xs text-slate-500">
-                {t(dict, "discount.afterTrial")}
-              </p>
-            )}
             <p className="mt-2 text-xs text-emerald-600">
               {t(dict, "billing.annualSaves")}
             </p>

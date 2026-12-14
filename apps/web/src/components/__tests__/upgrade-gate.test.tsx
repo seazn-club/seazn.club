@@ -1072,6 +1072,7 @@ describe("UpgradeGate - the Pro line under the Pro sale (option A)", () => {
       expect(explicit, name).toBe(base);
       expect(norm(base), name).toContain("Go Pro — $14.99/mo");
       expect(norm(base), `${name}: no sale wording`).not.toContain("first month");
+      expect(base, `${name}: no after-trial qualifier`).not.toContain("data-pro-sale-trial");
       checked++;
     }
     expect(checked).toBe(CARDS.length);
@@ -1099,14 +1100,44 @@ describe("UpgradeGate - the Pro line under the Pro sale (option A)", () => {
     expect(plain, "no price on it, so no sale wording").not.toContain("first month");
   });
 
-  it("the sale changes ONLY the Pro price text: the rest of each card is byte-identical", () => {
+  // The qualifier: a group that is eligible for the sale is always given the trial (both read `trial_used_at`), and the discount lands on the
+  // first payment AFTER it. The card says so beside the Pro button, from the dictionary (`discount.afterTrial`), never typed here.
+  const TRIAL_NOTE = /<p data-pro-sale-trial[^>]*>[^<]*<\/p>/g;
+  const AFTER_TRIAL_EN = (uiEn as Record<string, string>)["discount.afterTrial"]!;
+
+  it("ON: every priced card carries the after-trial qualifier exactly once, in the dictionary's words; OFF carries none", () => {
+    inCompetition();
+    let checked = 0;
+    for (const [name, opts] of CARDS) {
+      const on = norm(render(<Gate feature={LIFTABLE} />, { ...opts, proSalePercent: 50 }));
+      expect(on.match(TRIAL_NOTE), `${name}: one qualifier`).toHaveLength(1);
+      expect(on, name).toContain(AFTER_TRIAL_EN);
+      const off = render(<Gate feature={LIFTABLE} />, { ...opts, provider: true });
+      expect(off, `${name}: none without a sale`).not.toContain("data-pro-sale-trial");
+      expect(norm(off), `${name}: nor its words`).not.toContain(AFTER_TRIAL_EN);
+      checked++;
+    }
+    expect(checked).toBe(CARDS.length);
+  });
+
+  it("the qualifier follows the Pro button's own presence: a Pro viewer the pass beats sees no Go Pro and no qualifier; the pill and Contact cards neither", () => {
+    pathname = "/o/riverside/c/summer-league/d/main";
+    const beaten = render(<Gate feature="entrants.per_division.max" viewerPlan="pro" />, { proSalePercent: 50 });
+    expect(beaten, "premise: this card sells the pass").toContain("data-pass-cta");
+    expect(beaten).not.toMatch(/Go Pro/);
+    expect(beaten).not.toContain("data-pro-sale-trial");
+    expect(render(<Gate feature={LIFTABLE} compact />, { proSalePercent: 50 })).not.toContain("data-pro-sale-trial");
+    expect(render(<Gate feature="api.write" />, { proSalePercent: 50 })).not.toContain("data-pro-sale-trial");
+  });
+
+  it("the sale changes ONLY the Pro price text and adds the qualifier: the rest of each card is byte-identical", () => {
     inCompetition();
     let checked = 0;
     for (const [name, opts] of CARDS) {
       const off = render(<Gate feature={LIFTABLE} />, { ...opts, provider: true });
       const on = render(<Gate feature={LIFTABLE} />, { ...opts, proSalePercent: 50 });
       expect(on, name).not.toBe(off);
-      expect(norm(on).replace(SALE, "$14.99/mo"), name).toBe(norm(off));
+      expect(norm(on).replace(TRIAL_NOTE, "").replace(SALE, "$14.99/mo"), name).toBe(norm(off));
       checked++;
     }
     expect(checked).toBe(4);
@@ -1156,6 +1187,7 @@ describe("UpgradeGate - the Pro line under the Pro sale (option A)", () => {
       const line = (dict as Record<string, string>)["discount.proFirstMonth"]!.replace("{first}", "$7.49").replace("{then}", "$14.99");
       expect(html, lang).toContain(`Go Pro — ${line}`);
       expect(html, `${lang}: no raw key`).not.toMatch(/discount\.[a-zA-Z]+/);
+      expect(html, `${lang}: the qualifier in that language`).toContain((dict as Record<string, string>)["discount.afterTrial"]!);
       seen.add(line);
     }
     expect(seen.size).toBe(4);

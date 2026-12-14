@@ -1,7 +1,8 @@
 import Link from "next/link";
 import { ticketTiers } from "@/lib/pricing-cards";
-import type { Currency } from "@/lib/currency";
+import { proPrice, type Currency } from "@/lib/currency";
 import { lowestPassRung } from "@/lib/pass-ladder";
+import { proFirstPaymentLine } from "@/lib/discount-pro-copy";
 import { t } from "@/lib/i18n-runtime";
 import type { Dict } from "@/lib/i18n-constants";
 import type { MatrixData } from "@/lib/pricing-matrix";
@@ -19,6 +20,7 @@ export function TicketStubs({
   matrix,
   locale,
   discount = null,
+  proDiscount = null,
 }: {
   currency: Currency;
   dict: Dict;
@@ -30,10 +32,14 @@ export function TicketStubs({
    *  stub then prints exactly what it printed before the switch existed. `ticketTiers` still returns LIST prices; only the pass
    *  stub's price line is drawn differently, from the same rung it quotes. */
   discount?: { percent: number; dict: Dict } | null;
+  /** The Pro sale (discount switch, Task 4), in the same shape. The home page is public, so every visitor is shown it and the stub says who it
+   *  is for ("for new subscribers"); the checkout gives it only to a group that has never had Pro. Null (the default) is no sale. */
+  proDiscount?: { percent: number; dict: Dict } | null;
 }) {
   // The pass stub is the one `ticketTiers` names `pricing.pass.name`; it is absent when the pass is off sale, and a sale then has
   // nothing to draw on.
   const passName = t(dict, "pricing.pass.name");
+  const proName = t(dict, "pricing.table.pro");
   const periodOf = (tier: { period?: string }) =>
     tier.period ? <span className="text-base font-medium text-[#b7aede]">{tier.period}</span> : null;
   return (
@@ -77,6 +83,16 @@ export function TicketStubs({
                 tone="dark"
                 suffix={periodOf(tier)}
               />
+            ) : proDiscount && tier.tier === proName ? (
+              // No "/mo" beside the sale price: "$7.49/mo" would read as a recurring price, and it is the first payment only. The line
+              // under the price says what is paid first and what follows.
+              <DiscountedPrice
+                fullMinor={proPrice("monthly", currency)}
+                percent={proDiscount.percent}
+                currency={currency}
+                dict={proDiscount.dict}
+                tone="dark"
+              />
             ) : (
               <>
                 {tier.price}
@@ -84,6 +100,17 @@ export function TicketStubs({
               </>
             )}
           </p>
+          {proDiscount && tier.tier === proName && (
+            <p data-pro-sale className="mb-2 text-xs leading-relaxed text-[#cfc6ec]">
+              <span data-pro-sale-audience className="block font-semibold text-[var(--mk-lime)]">
+                {t(proDiscount.dict, "discount.newSubscribers")}
+              </span>
+              <span data-pro-sale-line>
+                {proFirstPaymentLine({ dict: proDiscount.dict, interval: "monthly", currency, percent: proDiscount.percent })}
+              </span>{" "}
+              <span data-pro-sale-trial>{t(proDiscount.dict, "discount.afterTrial")}</span>
+            </p>
+          )}
           <ul className="w-40 space-y-1 text-xs leading-relaxed text-[#cfc6ec]">
             {tier.bullets.map((b) => (
               <li key={b}>

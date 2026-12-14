@@ -36,6 +36,6 @@ export function proFirstPaymentLine(args: { dict: Dict; interval: ProInterval; c
  */
 export function proPriceLabel(args: { dict: Dict; currency: Currency; percent: number | null; locale?: string }): string {
   const { dict, currency, percent, locale } = args;
-  if (percent === null) return `${formatMinor(proPrice("monthly", currency), currency, locale)}/mo`;
+  if (percent === null) return `${formatMinor(proPrice("monthly", currency), currency, locale)}/mo`; // price-site: list the no-sale branch, so list is what is charged
   return proFirstPaymentLine({ dict, interval: "monthly", currency, percent, locale });
 }

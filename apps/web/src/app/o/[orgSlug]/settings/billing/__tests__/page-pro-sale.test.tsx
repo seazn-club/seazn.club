@@ -223,13 +223,38 @@ describe("the billing page's Pro offer: the switch off, and the shapes that neve
 });
 
 describe("the billing page's Pro offer: a group that has never had Pro, sale ON", () => {
-  it("the tile shows the struck list price, the first-month price and the chip, with the per-month qualifier kept", async () => {
+  it("the tile shows the struck list price, the first-month price and the chip", async () => {
     proOn(50);
     const tile = proTile(await render());
     expect(textOf(tile, 'data-testid="price-was"')).toBe("$14.99");
     expect(textOf(tile, 'data-testid="price-now"')).toBe("$7.49");
     expect(textOf(tile, 'data-testid="discount-chip"')).toBe("50% off");
-    expect(tile).toContain("/mo");
+  });
+
+  // "$7.49/mo" under the headline read as a recurring price, and it is the first payment only. On sale the headline drops its "/mo", and the
+  // two lines directly under it say what is paid first, what follows, and that the discount lands after the trial.
+  const HEADLINE = /<p class="text-2xl font-bold text-slate-800 \[&_s\]:text-slate-600">([\s\S]*?)<\/p>/;
+
+  it("the headline carries no '/mo' on sale; the first-payment sentence and the after-trial line follow it directly, in that order", async () => {
+    proOn(50);
+    const tile = proTile(await render());
+    const headline = HEADLINE.exec(tile);
+    expect(headline, "premise: the sale headline is found").not.toBeNull();
+    expect(headline![1]!.replace(/<[^>]*>/g, ""), "the struck price, the sale price and the chip, never a per-month suffix").not.toContain("/mo");
+    const after = tile.slice(headline!.index + headline![0].length);
+    expect(after.startsWith('<p data-pro-sale-line="true" class="mt-1 text-sm font-medium text-slate-700">$7.49 for your first month, then $14.99/mo</p>')).toBe(true);
+    expect(after).toMatch(
+      /^<p data-pro-sale-line="true"[^>]*>[^<]*<\/p><p data-testid="pro-sale-trial" class="text-xs text-slate-600">The discount applies to your first payment, after your trial\.<\/p>/,
+    );
+  });
+
+  it("a returning group has no sale headline, so no sentence under it: the OFF headline keeps its '/mo' and the sentence is absent", async () => {
+    proOn(50);
+    h.group = { trial_used_at: "2026-11-02T10:00:00Z", stripe_subscription_id: "sub_old", status: "canceled" };
+    const tile = proTile(await render());
+    expect(tile).toContain('<p class="text-2xl font-bold text-slate-800">$14.99<span class="text-base font-normal text-slate-500">/mo</span></p>');
+    expect(tile).not.toContain("data-pro-sale-line");
+    expect(tile).not.toContain("pro-sale-trial");
   });
 
   it("the two buttons carry the first payment, then the full price (the sentences the owner asked for), and the trial wording stays", async () => {

@@ -195,14 +195,14 @@ export default async function PricingPage({
   // headline price quotes, so the two figures on this card are about the same
   // product.
   const offeredRung = lowestPricedRung(
-    PASS_KEYS.map((key) => ({ key, amountMinor: passPrice(currency, key) })),
+    PASS_KEYS.map((key) => ({ key, amountMinor: passPrice(currency, key) })), // price-site: list only picks the cheapest rung, no amount is printed from this call
   );
   const passCredits = streamCredits(offeredRung.key);
   const passCreditsLine = passCredits != null ? plural(d, "pricing.streams.passGrant", passCredits, lang) : null;
   const proCreditsLine =
     proCredits != null ? plural(d, "pricing.streams.perMonth", proCredits, lang) : null;
 
-  const passMinor = passPrice(currency, "event_pass");
+  const passMinor = passPrice(currency, "event_pass"); // price-site: list feeds passLabel, the FAQ sentence that quotes the list price on purpose
   // The LIST price, which is what the FAQ quotes (like the help tokens, a sentence about the pass names its price, not today's
   // sale). The ticket's own price line draws the sale through `<DiscountedPrice>` below.
   const passLabel = formatMinor(passMinor, currency);
@@ -262,7 +262,7 @@ export default async function PricingPage({
   // the session or the plan read is unavailable.
   const passBiggerThanPro = passOutgrowsProIn(matrix, offeredRung.key);
   const passCta = await passColumnCta().catch(() => "signup" as const);
-  const proMonthly = formatMinor(proPrice("monthly", currency), currency);
+  const proMonthly = formatMinor(proPrice("monthly", currency), currency); // price-site: sale the list figure ProPriceCard strikes beside the sale (sale={proSale} below)
   // The Pro sale (discount switch, Task 4). This page is public, so there is no group to judge: every visitor is shown the sale, and the
   // card says who it is for ("for new subscribers"). The signed-in surfaces (billing, the upgrade page, the paywalls) show it only to a group
   // the checkout would give it to. A failed read is `null` above: the card stays at its list price.
@@ -303,7 +303,7 @@ export default async function PricingPage({
   const faqVars = {
     pass: passLabel,
     pro: proMonthly,
-    proAnnual: formatMinor(proPrice("annual", currency), currency),
+    proAnnual: formatMinor(proPrice("annual", currency), currency), // price-site: list the FAQ quotes the list price on purpose, like the help tokens
     // Read by `pricing.faq.platformFee.a` and `pricing.faq.fees.a` (A2b took the typed rates out of the latter), and only
     // rendered when `platformFeeReadable` is true (see the FAQ_KEYS filter below) — the
     // `?? 0` here is unreachable in practice, never a rendered "0%".
@@ -603,7 +603,7 @@ export default async function PricingPage({
                 {/* Pro — annual toggle default-on */}
                 <ProPriceCard
                   monthly={proMonthly}
-                  annualPerMonth={formatMinor(Math.round(proPrice("annual", currency) / 12), currency)}
+                  annualPerMonth={formatMinor(Math.round(proPrice("annual", currency) / 12), currency)} // price-site: sale the list figure ProPriceCard strikes beside the sale (sale={proSale} below)
                   features={cardBullets(d, PRO_CARD_BULLETS, matrix, lang)}
                   creditsLine={proCreditsLine ?? undefined}
                   feeLine={feePill("pro") ?? undefined}
@@ -621,7 +621,7 @@ export default async function PricingPage({
                     tier: t(d, "pricing.table.pro"),
                     perMonth: t(d, "pricing.pro.per"),
                     annualBilled: t(d, "pricing.pro.annualBilled", {
-                      total: formatMinor(proPrice("annual", currency), currency),
+                      total: formatMinor(proPrice("annual", currency), currency), // price-site: sale printed by ProPriceCard only when no sale is on (the sale lines replace it)
                     }),
                     annualSaving: t(d, "pricing.pro.annualSaving"),
                     monthlyNote: t(d, "pricing.pro.monthlyNote"),

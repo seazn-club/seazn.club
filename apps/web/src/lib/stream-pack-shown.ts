@@ -34,7 +34,7 @@ export interface ShownStreamPack {
  * as `shownPrice` does: a guessed price on a buy sheet is worse than an error, and the only source of a percent is the stored setting.
  */
 export function shownStreamPack(pack: StreamCreditPack, currency: string, percent: number | null): ShownStreamPack | undefined {
-  const fullMinor = streamPackAmountMinor(pack, currency);
+  const fullMinor = streamPackAmountMinor(pack, currency); // price-site: sale the list amount goes straight into shownPrice below
   if (fullMinor === undefined) return undefined;
   const shown = shownPrice(fullMinor, percent);
   return { fullMinor, payMinor: shown.payMinor, perMatchMinor: Math.round(shown.payMinor / pack.credits), percent: shown.percent };
