@@ -133,7 +133,10 @@ export function swissRoundsEditPreview(args: {
   let added: SwissRoundsEditPreview["added"] = null;
   if (drawn && to > from) {
     const held = new Set(fixtures.map((f) => f.round_no));
-    const minted = Array.from({ length: to - from }, (_, i) => from + 1 + i).filter((r) => !held.has(r));
+    // The dialog previews every keystroke, so a long typed number must not build a list that long: one past the maximum is
+    // already refused.
+    const upTo = Math.min(to, max + 1);
+    const minted = Array.from({ length: upTo - from }, (_, i) => from + 1 + i).filter((r) => !held.has(r));
     const field = control.addRound.field;
     if (minted.length > 0 && field !== null && field >= 2) {
       added = { from: minted[0]!, to: minted[minted.length - 1]!, matchesPerRound: swissBoardsForField(field).boards };

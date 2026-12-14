@@ -11726,6 +11726,7 @@ export type DictionaryKey =
   | "stage.more.finishSwiss.reopened"
   | "stage.more.finishSwiss.undecided"
   | "stage.rounds.chip"
+  | "stage.rounds.dialog.automatic"
   | "stage.rounds.dialog.fewer"
   | "stage.rounds.dialog.intro"
   | "stage.rounds.dialog.label"

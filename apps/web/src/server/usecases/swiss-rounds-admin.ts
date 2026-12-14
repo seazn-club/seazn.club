@@ -662,7 +662,10 @@ export async function finishSwissNow(auth: AuthCtx, stageId: string): Promise<Fi
       await tx`delete from fixtures where id in ${tx(ids)}`;
     }
     if (k !== state.rounds) {
-      await tx`update stages set config = config || ${tx.json({ rounds: k } as never)} where id = ${stageId}`;
+      // An automatic stage (P1 G3) is fixed at the count it finished after, as a saved or added round fixes it: a later
+      // Rebuild must not go back to the field's default. Undefined is dropped by the JSON, leaving a fixed stage as it was.
+      const autoPatch = stage.config.roundsAuto === true ? false : undefined;
+      await tx`update stages set config = config || ${tx.json({ rounds: k, roundsAuto: autoPatch } as never)} where id = ${stageId}`;
       await appendRoundsChanged(tx, stage.division_id, { stage_id: stageId, from: state.rounds, to: k, via: "finish" }, auth.userId);
     }
     if (!(await tableStageCompletable(tx, stageId))) {

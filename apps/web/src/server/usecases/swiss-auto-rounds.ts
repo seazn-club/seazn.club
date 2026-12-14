@@ -48,16 +48,19 @@ export async function swissStageEntrants(tx: Db, stage: SwissFieldStage): Promis
   return isRootSwissStage(stage) ? active : null;
 }
 
+const roundsForField = (entrants: ActiveEntrant[] | null): number =>
+  swissRoundsDefault(entrants?.filter((e) => inSwissRoundField(e.swiss_first_round, 1)).length);
+
 /** The count an undrawn automatic stage will draw: the default for its round-1 field, or the first band while a fed Swiss
- *  has no field. */
+ *  has no field. The online quote and the rounds dialog need a number even then. */
 export async function autoSwissRounds(db: Db, stage: SwissFieldStage): Promise<number> {
-  const entrants = await swissStageEntrants(db, stage);
-  return swissRoundsDefault(entrants?.filter((e) => inSwissRoundField(e.swiss_first_round, 1)).length);
+  return roundsForField(await swissStageEntrants(db, stage));
 }
 
 /**
  * For stage rows a screen is about to read: the `swiss_rounds` of each automatic, undrawn Swiss becomes the count its draw
- * will store, and the `rounds_auto` marker its query selected is dropped. A row without the marker costs no query.
+ * will store - null for a fed Swiss with no qualifiers yet, which has none to state (the desk says "Automatic") - and the
+ * `rounds_auto` marker its query selected is dropped. A row without the marker costs no query.
  */
 export async function resolveAutoSwissRounds<R extends { swiss_rounds?: number | null; rounds_auto?: boolean | null }>(
   db: Db,
@@ -72,6 +75,8 @@ export async function resolveAutoSwissRounds<R extends { swiss_rounds?: number |
   const byId = new Map(stages.map((s) => [s.id, s]));
   for (const row of automatic) {
     const stage = byId.get(idOf(row));
-    if (stage) row.swiss_rounds = await autoSwissRounds(db, stage);
+    if (!stage) continue;
+    const entrants = await swissStageEntrants(db, stage);
+    row.swiss_rounds = entrants === null ? null : roundsForField(entrants);
   }
 }

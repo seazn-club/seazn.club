@@ -43,6 +43,9 @@ export interface FormatKnobValues {
   /** T15 F10 (review m-7): the americano or mexicano stage the division already has, as its settings card stores it. Re-applying the SAME mode
    *  sends its courts and rounds back; absent (the builder), or another mode picked, the plan and the template decide. */
   americano?: StoredAmericano | null;
+  /** P1 G3 (#76): the Swiss rounds still follow the field - the stored stage is automatic and no number has been typed.
+   *  Sent as `roundsAuto`; absent, `swissRounds` is the organiser's fixed count. */
+  swissRoundsAuto?: boolean;
 }
 export interface StoredAmericano {
   mode: "americano" | "mexicano";
@@ -206,6 +209,8 @@ export function formatStagesFor(template: string, knobs: FormatKnobValues, entra
   return drafts.map((d) => {
     if (d.kind === "knockout") return { ...d, config: { ...d.config, thirdPlace: thirdPlaceFlagOf(mode) } };
     if (d.kind === "double_elim") return { ...d, config: { ...d.config, bracketReset: knobs.bracketReset } };
+    // `replaceStages` does not carry the flag across: a draft without it turns the stored placeholder into a fixed count.
+    if (d.kind === "swiss" && knobs.swissRoundsAuto) return { ...d, config: { ...d.config, roundsAuto: true } };
     // App PR B Task 10 fix round 1 (I-3; T7's C1): an americano or mexicano is drawn on the courts the plan picked (as many as its players
     // fill), never the template's fixed 2 - so 32 players on 8 picked courts draw 8 courts a round. With no plan (no courts or fewer than
     // four players counted) the template's own count stands; the settings card's Courts stepper changes it until the draw.
@@ -483,13 +488,15 @@ export function currentStandingsCarryFromStages(stages: { progression: StageDraf
 }
 
 /** The picker's opening state for a division that already has stages: the format they are (`detectTemplate`; null for a
- *  custom graph or none) and its knobs as stored. `swissRounds` is null where no Swiss stage stores rounds, so the box
- *  follows the field's default until typed in. */
+ *  custom graph or none) and its knobs as stored. `swissRounds` is null where no Swiss stage stores rounds, and where its
+ *  count is automatic (`swissRoundsAuto`; the stored number is then a placeholder), so the box follows the field's default
+ *  until typed in. */
 export function formatChoiceFromStages(stages: SavedStage[]): {
   template: string | null;
   qualified: number;
   poolCount: number;
   swissRounds: number | null;
+  swissRoundsAuto: boolean;
   legs: number;
   standingsCarry: StandingsCarry;
   thirdPlace: ThirdPlaceMode;
@@ -497,7 +504,9 @@ export function formatChoiceFromStages(stages: SavedStage[]): {
   americano: StoredAmericano | null;
 } {
   const configOf = (kinds: readonly string[]) => stages.find((st) => kinds.includes(st.kind))?.config ?? null;
-  const rounds = (configOf(["swiss"]) as { rounds?: unknown } | null)?.rounds;
+  const swiss = configOf(["swiss"]) as { rounds?: unknown; roundsAuto?: unknown } | null;
+  const rounds = swiss?.rounds;
+  const swissRoundsAuto = swiss?.roundsAuto === true;
   const legs = (configOf(["league", "group"]) as { legs?: unknown } | null)?.legs;
   const pools = (configOf(["group"]) as { pools?: { count?: unknown } } | null)?.pools?.count;
   const doubleElim = stages.find((st) => st.kind === "double_elim");
@@ -506,7 +515,8 @@ export function formatChoiceFromStages(stages: SavedStage[]): {
     template: stages.length === 0 ? null : detectTemplate(stages.map((st) => ({ ...st, config: st.config ?? null }))),
     qualified: currentQualifiedFromStages(stages),
     poolCount: typeof pools === "number" ? pools : 2,
-    swissRounds: typeof rounds === "number" ? rounds : null,
+    swissRounds: typeof rounds === "number" && !swissRoundsAuto ? rounds : null,
+    swissRoundsAuto,
     legs: typeof legs === "number" ? legs : 1,
     standingsCarry: currentStandingsCarryFromStages(stages),
     // One choice for the format: Play-off when any knockout stage stores it.

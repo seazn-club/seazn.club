@@ -399,7 +399,13 @@ export function SwissRoundsDialog({ stageId, control, fixtures, onSave, onAddRou
             </button>
           </div>
         </div>
-        {!inRange && !locked && (
+        {control.automatic && !locked && (
+          <p data-testid="stage-rounds-automatic" className="text-xs leading-snug text-slate-500">
+            {msg("stage.rounds.dialog.automatic")}
+          </p>
+        )}
+        {/* One alert: a number above the maximum is named by the refusal below instead. */}
+        {!inRange && !refused && !locked && (
           <p data-testid="stage-rounds-range" role="alert" className="rounded-md bg-red-50 px-3 py-2 text-sm text-red-700">
             {msg("stage.rounds.dialog.range", { min: preview.min, max: preview.max })}
           </p>
@@ -413,7 +419,7 @@ export function SwissRoundsDialog({ stageId, control, fixtures, onSave, onAddRou
           </div>
         )}
         {refused && (
-          <p data-testid="stage-rounds-above-max" className="rounded-md bg-red-50 px-3 py-2 text-sm text-red-700">
+          <p data-testid="stage-rounds-above-max" role="alert" className="rounded-md bg-red-50 px-3 py-2 text-sm text-red-700">
             {msg(swissRefusalKey("SWISS_ROUNDS_ABOVE_MAX"))}
           </p>
         )}

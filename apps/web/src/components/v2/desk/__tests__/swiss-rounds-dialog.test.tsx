@@ -181,21 +181,24 @@ describe.each(LOCALES)("SwissRoundsDialog (X-SW-17, owner pick B) [%s]", (locale
   const type = (d: ReturnType<typeof open>, text: string) =>
     (propsOf(d.get("stage-rounds-value")).onChange as (e: { target: { value: string } }) => void)({ target: { value: text } });
 
-  it("typed empty, 0 and max+1 keep Save disabled and name the range; the max saves", async () => {
+  const alerts = (d: ReturnType<typeof open>) =>
+    d.island.tree().filter((e) => propsOf(e).role === "alert").map((e) => [propsOf(e)["data-testid"], textOf(e)]);
+
+  it("typed empty, 0 and a non-number keep Save disabled and name the range; the max saves", async () => {
     const max = HARD_MAX(6);
     let refused = 0;
-    for (const typed of ["", "0", String(max + 1), "2.5", "-1"]) {
+    for (const typed of ["", "0", "2.5", "-1"]) {
       const d = open({ control: control({ field: 6 }) });
       type(d, typed);
       expect(d.disabled("stage-rounds-save"), `typed ${JSON.stringify(typed)}`).toBe(true);
-      expect(textOf(d.get("stage-rounds-range")), `typed ${JSON.stringify(typed)}`).toBe(
-        fill(D["stage.rounds.dialog.range"]!, { min: 1, max }),
-      );
+      expect(alerts(d), `typed ${JSON.stringify(typed)}`).toEqual([
+        ["stage-rounds-range", fill(D["stage.rounds.dialog.range"]!, { min: 1, max })],
+      ]);
       expect(d.find("stage-rounds-warn"), "nothing is said about a number that was not typed").toBeUndefined();
       expect(d.find("stage-rounds-preview")).toBeUndefined();
       refused += 1;
     }
-    expect(refused, "anti-vacuity").toBe(5);
+    expect(refused, "anti-vacuity").toBe(4);
     const d = open({ control: control({ field: 6, rounds: 3 }) });
     type(d, String(max));
     expect(d.find("stage-rounds-range")).toBeUndefined();
@@ -203,6 +206,29 @@ describe.each(LOCALES)("SwissRoundsDialog (X-SW-17, owner pick B) [%s]", (locale
     d.press("stage-rounds-save");
     await flush();
     expect(d.calls.save).toEqual([max]);
+  });
+
+  it("a typed count above the field's maximum shows one alert, however long it is, and draws no runaway list", () => {
+    let checked = 0;
+    for (const typed of [String(HARD_MAX(6) + 1), "40", "9999999999"]) {
+      const d = open({ control: control({ field: 6, rounds: 3 }), fixtures: shells(6, 3) });
+      type(d, typed);
+      expect(d.disabled("stage-rounds-save"), `typed ${typed}`).toBe(true);
+      expect(alerts(d), `typed ${typed}`).toEqual([["stage-rounds-above-max", D["swiss.refusal.SWISS_ROUNDS_ABOVE_MAX"]]]);
+      expect(d.find("stage-rounds-preview"), `typed ${typed}`).toBeUndefined();
+      checked += 1;
+    }
+    expect(checked, "anti-vacuity").toBe(3);
+  });
+
+  it("an automatic count says it is automatic until round 1 is drawn; a fixed or locked one does not", () => {
+    const auto = open({ control: control({ field: 8, rounds: 3, automatic: true }) });
+    expect(textOf(auto.get("stage-rounds-automatic"))).toBe(D["stage.rounds.dialog.automatic"]);
+    expect(D["stage.rounds.dialog.automatic"], "the copy exists").toBeTruthy();
+    const fixed = open({ control: control({ field: 8, rounds: 3 }) });
+    expect(fixed.find("stage-rounds-automatic")).toBeUndefined();
+    const locked = open({ control: control({ field: 8, rounds: 3, automatic: true, started: true }) });
+    expect(locked.find("stage-rounds-automatic")).toBeUndefined();
   });
 
   it("a typed count below a paired round is out of range too: the floor is the latest paired round", () => {

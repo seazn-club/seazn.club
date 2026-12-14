@@ -312,6 +312,52 @@ describe("the Format dialog: the picker over the division's own format", () => {
   });
 });
 
+// P1 G3 (#76): a Swiss whose rounds are automatic stores a placeholder (5) the draw replaces. Re-applying the format must
+// not turn that placeholder into a fixed count.
+describe("P1 G3: the Format dialog keeps an automatic Swiss automatic until a number is typed", () => {
+  const automatic = () => stagesOf("swiss", { swissRounds: 5 }).map((st) => ({ ...st, config: { ...st.config, roundsAuto: true } }));
+  // X-SW-16, eight entrants: band 3, safe maximum 4 - so 3, never the placeholder's 5.
+  const ENTRANTS = 8;
+  const DEFAULT = 3;
+  const save = async (stages: DivisionFormatStage[], typed: string | null) => {
+    apiV1Mock.mockReset();
+    apiV1Mock.mockResolvedValueOnce(NOTHING).mockResolvedValueOnce([]);
+    const { h } = mountDialog({ stages, entrants: ENTRANTS });
+    const opened = Number(propsOf(boundInput(h, "swissRounds")!).value);
+    if (typed !== null) type(h, "swissRounds", typed);
+    click(h, "division-format-save");
+    await flush();
+    const sent = calls();
+    expect(sent.length, "the dry run and the write").toBe(2);
+    expect(sent[1]!.json).toEqual(sent[0]!.json);
+    return { opened, config: sent[1]!.json![0]!.config! };
+  };
+
+  it("opens at the field's count, and an unchanged Save sends the flag, not a fixed 5", async () => {
+    const { opened, config } = await save(automatic(), null);
+    expect(opened).toBe(DEFAULT);
+    expect(config).toMatchObject({ rounds: DEFAULT, roundsAuto: true });
+  });
+
+  it("a typed number is fixed, even when it is the number the box already showed", async () => {
+    let checked = 0;
+    for (const typed of ["4", String(DEFAULT)]) {
+      const { config } = await save(automatic(), typed);
+      expect(config.rounds, `typed ${typed}`).toBe(Number(typed));
+      expect(config, `typed ${typed}`).not.toHaveProperty("roundsAuto");
+      checked++;
+    }
+    expect(checked, "anti-vacuity").toBe(2);
+  });
+
+  it("a Swiss with a fixed count is sent as it is, and gains no flag", async () => {
+    const { opened, config } = await save(stagesOf("swiss", { swissRounds: 7 }), null);
+    expect(opened).toBe(7);
+    expect(config.rounds).toBe(7);
+    expect(config).not.toHaveProperty("roundsAuto");
+  });
+});
+
 // T15 F10 (review m-7): Save on the format the division already has must not undo what its settings card stores.
 describe("T15 F10 m-7 re-applying an americano or mexicano keeps the card's courts and rounds", () => {
   const stored = (mode: "americano" | "mexicano", over: Record<string, unknown>) => stagesOf(mode).map((s) => ({ ...s, config: { ...s.config, ...over } }));

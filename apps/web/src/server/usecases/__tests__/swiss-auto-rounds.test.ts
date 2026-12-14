@@ -14,6 +14,7 @@ vi.mock("next/cache", () => ({
 }));
 
 import { sql } from "@/lib/db";
+import { formatChoiceFromStages, formatStagesFor } from "@/lib/division-builder/format-choice";
 import { swissRoundsDefault } from "@/lib/swiss-rounds";
 import type { AuthCtx } from "@/server/api-v1/auth";
 import { embedDivisionData } from "@/server/embed-data";
@@ -26,8 +27,9 @@ import { countedRounds } from "../online-package/read";
 import { onlinePackageQuote } from "../online-package/quote";
 import { startDivision } from "../schedule";
 import { listStageQualificationMeta } from "../stage-qualification";
-import { createStages, generateStageFixtures, rebuildStageFixtures } from "../stages";
-import { addSwissRound, listSwissRoundControls, patchSwissStage } from "../swiss-rounds-admin";
+import { createStages, generateStageFixtures, listStages, rebuildStageFixtures, replaceStages } from "../stages";
+import { scoreEvent } from "../scoring";
+import { addSwissRound, finishSwissNow, listSwissRoundControls, patchSwissStage } from "../swiss-rounds-admin";
 import { seedOrg } from "./_seed";
 
 const HAS_DB = !!process.env.DATABASE_URL;
@@ -268,10 +270,65 @@ describe.runIf(HAS_DB)("P1 G3 (#76): no surface shows 5 before the draw", () => 
       },
     ] as never);
     const swissId = stages[1]!.id;
+    const rig: Rig = { auth, competitionId: comp.id, divisionId: division.id, stageId: swissId };
     expect(await countedRounds(sql, division.id), "no qualifiers yet").toBe(swissRoundsDefault(undefined));
+    // The desk says "Automatic" for it, so the screens state no number either; the quote and the dialog need one.
+    expect(await surfaces(rig)).toEqual({
+      online_quote: swissRoundsDefault(undefined),
+      counted: swissRoundsDefault(undefined),
+      console_meta: null,
+      public_page: null,
+      embed: null,
+      desk_control: swissRoundsDefault(undefined),
+    });
+    expect((await listSwissRoundControls(auth, division.id))[swissId]!.automatic).toBe(true);
     const ids = await sql<{ id: string }[]>`select id from entrants where division_id = ${division.id} order by seed limit 8`;
     await sql`update stages set config = config || ${sql.json({ qualified: ids.map((r) => r.id) })} where id = ${swissId}`;
     expect(swissRoundsDefault(8), "premise: the two answers differ from the whole roster's").not.toBe(swissRoundsDefault(12));
     expect(await countedRounds(sql, division.id), "the qualifiers, not the whole roster").toBe(swissRoundsDefault(8));
+    expect(await surfaces(rig), "with qualifiers every surface states their count").toEqual(allAre(swissRoundsDefault(8)));
+  });
+});
+
+describe.runIf(HAS_DB)("P1 G3 (#76): the other writers of a Swiss stage's config", () => {
+  it("the Format dialog's unchanged Save, as the dialog builds it, keeps the stage automatic through the replace", async () => {
+    const rig = await swissRig(8);
+    const rows = await listStages(rig.auth, rig.divisionId);
+    const stored_ = formatChoiceFromStages(rows as never);
+    expect(stored_.template, "premise: the dialog reads the stage as the Swiss format").toBe("swiss");
+    expect(stored_.swissRounds, "the placeholder is not a picked number").toBeNull();
+    const drafts = formatStagesFor(
+      "swiss",
+      { ...stored_, swissRounds: swissRoundsDefault(8) },
+      8,
+      undefined,
+      "so_far",
+    );
+    await replaceStages(rig.auth, rig.divisionId, drafts.map((d, i) => ({ ...d, seq: i + 1 })) as never);
+    const [next] = await listStages(rig.auth, rig.divisionId);
+    expect(next!.id, "premise: the stage was replaced").not.toBe(rig.stageId);
+    expect(await stored(next!.id)).toEqual({ rounds: swissRoundsDefault(8), roundsAuto: true });
+    await addEntrants(rig.auth, rig.divisionId, 9, 24);
+    await generateStageFixtures(rig.auth, next!.id);
+    expect(swissRoundsDefault(32), "premise: the field's count moved after the Save").not.toBe(swissRoundsDefault(8));
+    expect(await stored(next!.id)).toEqual({ rounds: swissRoundsDefault(32), roundsAuto: true });
+  });
+
+  it("Finish the Swiss now fixes the count it finished after", async () => {
+    const rig = await swissRig(8);
+    await startDivision(rig.auth, rig.divisionId);
+    if ((await drawn(rig.stageId)).lines === 0) await generateStageFixtures(rig.auth, rig.stageId); // the shells
+    await generateStageFixtures(rig.auth, rig.stageId); // Pair round 1
+    const boards = await sql<{ id: string; home_entrant_id: string }[]>`
+      select id, home_entrant_id from fixtures
+      where stage_id = ${rig.stageId} and round_no = 1 and home_entrant_id is not null and away_entrant_id is not null`;
+    expect(boards.length, "premise: round 1 has boards to play").toBe(4);
+    expect(await stored(rig.stageId), "premise: drawn, still flagged").toEqual({ rounds: swissRoundsDefault(8), roundsAuto: true });
+    for (const f of boards) {
+      await scoreEvent(rig.auth, f.id, { expected_seq: 0, type: "core.start", payload: {} });
+      await scoreEvent(rig.auth, f.id, { expected_seq: 1, type: "boardgame.result", payload: { winner: f.home_entrant_id, method: "resign" } });
+    }
+    await finishSwissNow(rig.auth, rig.stageId);
+    expect(await stored(rig.stageId)).toEqual({ rounds: 1, roundsAuto: false });
   });
 });
