@@ -481,23 +481,32 @@ describe("Create", () => {
       return { gates };
     }
 
-    it("is absent while the stages request is pending, and after it succeeds", async () => {
-      const { gates } = stagesHeld();
-      const h = mount(sportsFor("badminton"));
-      walkToReview(h, "Open");
-      expect(byTestId(h, WARNING), "the empty case: nothing created, no warning").toBeUndefined();
-      pressCreate(h);
-      await flush();
-      // Anti-vacuity: the division is made and the stages request is out, so `created` is set - the old guard's trigger.
-      expect(posts(/\/divisions$/).length).toBe(1);
-      expect(posts(/\/stages$/).length, "the stages request is in flight").toBe(1);
-      expect(gates.length, "and held").toBe(1);
-      expect(pushMock).not.toHaveBeenCalled();
-      expect(byTestId(h, WARNING), "pending: no warning").toBeUndefined();
-      gates[0]!();
-      await flush();
-      expect(pushMock).toHaveBeenCalledWith("/o/org/c/comp/d/open?tab=fixtures");
-      expect(byTestId(h, WARNING), "succeeded: no warning").toBeUndefined();
+    // Badminton and chess ("boardgame" in the engine; the sport the owner saw it on): the flag lives in one handler with one stages
+    // call site and no sport branch, so two sports prove the handler, not a sport table.
+    it("is absent while the stages request is pending, and after it succeeds (badminton and chess)", async () => {
+      let checked = 0;
+      for (const sport of ["badminton", "boardgame"]) {
+        apiV1Mock.mockReset();
+        pushMock.mockReset();
+        const { gates } = stagesHeld();
+        const h = mount(sportsFor(sport));
+        walkToReview(h, "Open");
+        expect(byTestId(h, WARNING), `${sport}: the empty case: nothing created, no warning`).toBeUndefined();
+        pressCreate(h);
+        await flush();
+        // Anti-vacuity: the division is made and the stages request is out, so `created` is set - the old guard's trigger.
+        expect(posts(/\/divisions$/).length, sport).toBe(1);
+        expect(posts(/\/stages$/).length, `${sport}: the stages request is in flight`).toBe(1);
+        expect(gates.length, `${sport}: and held`).toBe(1);
+        expect(pushMock, sport).not.toHaveBeenCalled();
+        expect(byTestId(h, WARNING), `${sport}: pending: no warning`).toBeUndefined();
+        gates[0]!();
+        await flush();
+        expect(pushMock, sport).toHaveBeenCalledWith("/o/org/c/comp/d/open?tab=fixtures");
+        expect(byTestId(h, WARNING), `${sport}: succeeded: no warning`).toBeUndefined();
+        checked++;
+      }
+      expect(checked, "both sports ran").toBe(2);
     });
 
     it("is shown after a stages-phase failure, and gone again while the retry is in flight", async () => {
@@ -523,6 +532,29 @@ describe("Create", () => {
       await flush();
       expect(pushMock).toHaveBeenCalledWith("/o/org/c/comp/d/open?tab=fixtures");
       expect(byTestId(h, WARNING), "retry succeeded: no warning").toBeUndefined();
+    });
+
+    // PAYMENT_REQUIRED has its own arm in the catch (the paywall, not the error line), and a stages request refused for a plan
+    // limit is a stages failure like any other: the division exists and has no stages.
+    it("is shown after a stages request refused for the plan (PAYMENT_REQUIRED), the paywall's arm included", async () => {
+      apiV1Mock.mockImplementation(async (url: string) => {
+        if (String(url).endsWith("/stages")) throw new ApiV1Error("Upgrade required", 402, "PAYMENT_REQUIRED", { feature_key: "formats.double_elim" });
+        return String(url).endsWith("/divisions") ? { id: "d1", slug: "open" } : {};
+      });
+      const h = mount(sportsFor("badminton"));
+      walkToReview(h, "Open");
+      pressCreate(h);
+      await flush();
+      expect(posts(/\/stages$/).length, "the stages request was refused").toBe(1);
+      expect(currentStep(h), "the paywall lands on Format").toBe("format");
+      expect(stepError(h), "the paywall arm, not the error line").toBeNull();
+      expect(h.tree().some((e) => propsOf(e).feature === "formats.double_elim"), "the upgrade gate for the refused key").toBe(true);
+      next(h);
+      next(h);
+      expect(currentStep(h)).toBe("review");
+      expect(byTestId(h, WARNING), "the division exists and has no stages: the note is drawn").toBeDefined();
+      expect(textOf(byTestId(h, WARNING)!), "and names the division").toContain("Open");
+      expect(pushMock).not.toHaveBeenCalled();
     });
 
     it("comes back when the retry is refused too (a second failure is a failure again)", async () => {

@@ -581,9 +581,10 @@ test("an organiser makes a division in four steps, edits it from Review, and the
   // the request is in flight.
   const gates: Array<() => void> = [];
   await page.route(stagesRoute, async (route) => {
-    stagesCalls.push(route.request().method());
+    // This call's own ordinal, taken before the gate: read after it, `stagesCalls.length` would count a later request.
+    const n = stagesCalls.push(route.request().method());
     await new Promise<void>((release) => gates.push(release));
-    if (stagesCalls.length > 1) return route.continue();
+    if (n > 1) return route.continue();
     await route.fetch();
     return route.abort("failed");
   });
