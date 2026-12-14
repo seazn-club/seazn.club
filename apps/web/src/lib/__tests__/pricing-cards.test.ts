@@ -2112,14 +2112,13 @@ describe.skipIf(!HAS_DB)("plan-card copy quotes the numbers the matrix enforces"
     expect(await flag("api.write", "pro"), "Pro cannot write").toBe(false);
     expect(md).toContain("On Pro, **Read** is the choice you can use.");
 
-    // Fix round 1 (review m6): the per-key rate limit, read from the constant the route enforces. Every plan but Pro gets
-    // the baseline. Source declarations, not a figure typed here.
+    // Fix round 1 (review m6): the per-key rate limit, read from the constant the route enforces. The article names Pro's figure only
+    // (a key needs Pro, so there is no other plan's to name). Source declaration, not a figure typed here.
     const auth = readFileSync("src/server/api-v1/auth.ts", "utf8");
     const rate = auth.match(/KEY_RATE\s*=\s*\{\s*free:\s*(\d+),\s*pro:\s*(\d+)/);
     expect(rate, "KEY_RATE declaration found in auth.ts").not.toBeNull();
-    const [, free, pro] = rate!;
+    const [, , pro] = rate!;
     expect(md).toContain(`limit per minute: ${pro} calls on Pro. `);
-    expect(Number(pro), "Pro's limit differs from the baseline, so the sentence can tell them apart").not.toBe(Number(free));
   });
 
   // `content/help/billing/plans.md` was the ONE help article with no test

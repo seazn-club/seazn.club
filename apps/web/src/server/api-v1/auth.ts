@@ -182,6 +182,11 @@ async function apiKeyAuth(req: Request, token: string, orgId: string | null): Pr
       `This key is limited to '${key.scopes.join("', '")}' — this endpoint needs the '${match.scope}' scope. Create a key with the right scope in org settings.`,
     );
   }
+  // `api.write` on EVERY keyed write, not only when the key was minted (usecases/api-keys.ts): no plan holds it, staff grant it
+  // to one organisation, and a key minted under the grant must stop writing when staff withdraw it (402, key `api.write`) and
+  // write again on a re-grant. Reads on the same key are unaffected. The route's scope decides, so a legacy `write` row and a
+  // `score` key hitting a score route are both covered. Same cached read as `api.access` above: no extra query per request.
+  if (match.scope !== "read") await requireFeature(key.org_id, "api.write");
   if (key.competition_id) {
     if (!match.pin || !match.resourceId) {
       throw new HttpError(

@@ -16,6 +16,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";
 import { readFileSync } from "node:fs";
+import path from "node:path";
 
 const h = vi.hoisted(() => ({
   currency: "usd" as "usd" | "eur" | "gbp" | "inr",
@@ -1386,6 +1387,56 @@ describe("/pricing's rows that explain themselves: a dotted label and a bubble (
       }
       console.log(`staff-granted rows checked=${checked} (features ${staffFeatures.length}, locales ${Object.keys(CONTACT_US).length}, renders 2)`);
       expect(checked, "four languages, the table and the accordion, per feature").toBe(staffFeatures.length * Object.keys(CONTACT_US).length * 2);
+    });
+
+    // Plan limits PR 5, final fix wave (review m3): "Contact us" there is a way in, not a dead word. The target is the one billing/plans.md
+    // gives for this very request ("[contact us](/contact?topic=other)"), and the one the upgrade gate uses for a staff-granted feature:
+    // read out of the help page below, never typed beside the code under test.
+    const helpPlans = readFileSync(path.join(process.cwd(), "content/help/billing/plans.md"), "utf8");
+    const TOPIC_OTHER = /\(\/contact\?topic=other\)/.exec(helpPlans) ? "/contact?topic=other" : null;
+    const anchorsTo = (fragment: string, href: string): string[] =>
+      [...fragment.matchAll(/<a\b[^>]*\bhref="([^"]*)"[^>]*>([\s\S]*?)<\/a>/g)].filter((m) => m[1] === href).map((m) => strip(m[2]!).trim());
+
+    it("every staff-granted row's Contact us is a link to the contact page's 'other' topic, in the table and in each plan's accordion", async () => {
+      expect(TOPIC_OTHER, "premise: the help page names the 'other' topic for this request").not.toBeNull();
+      let checked = 0;
+      for (const locale of Object.keys(CONTACT_US)) {
+        const word = decode(DICT[locale]!["pricing.matrix.contactUs"]!);
+        const { markup } = await render(LIVE, locale);
+        for (const feature of staffFeatures) {
+          const label = decode(DICT[locale]![`pricing.matrix.${feature}`]!);
+          const tr = dataRowsOf(tableOf(markup)).find((row) => strip(/<td[^>]*>([\s\S]*?)<\/td>/.exec(row)![1]!).trim().startsWith(label))!;
+          const cells = [...tr.matchAll(/<td[^>]*>([\s\S]*?)<\/td>/g)].slice(1).map((m) => m[1]!);
+          expect(cells.length, `${locale}/${feature}: a cell per plan`).toBe(PRICING_PLAN_KEYS.length);
+          for (const cell of cells) {
+            expect(anchorsTo(cell, TOPIC_OTHER!), `${locale}/${feature}: the cell is one link, to the 'other' topic, saying Contact us`).toEqual([word]);
+            checked++;
+          }
+          for (const plan of PRICING_PLAN_KEYS) {
+            const row = accordionRows(planDetails(markup, plan)).get(`pricing.matrix.${feature}`)!;
+            expect(anchorsTo(/<dd[^>]*>([\s\S]*?)<\/dd>/.exec(row)![1]!, TOPIC_OTHER!), `${locale}/${feature}/${plan}: accordion`).toEqual([word]);
+            checked++;
+          }
+        }
+      }
+      console.log(`staff-granted Contact us links checked=${checked}`);
+      expect(checked, "four languages x features x (a cell per plan in the table + a row per plan in the accordion)").toBe(
+        Object.keys(CONTACT_US).length * staffFeatures.length * PRICING_PLAN_KEYS.length * 2,
+      );
+    });
+
+    it("the 'Bigger than a season?' band opens the same 'other' topic (billing/plans.md says the band is for the write API and the badge), in every language", async () => {
+      expect(TOPIC_OTHER, "premise: the help page names the 'other' topic for this request").not.toBeNull();
+      let checked = 0;
+      for (const locale of Object.keys(CONTACT_US)) {
+        const { markup } = await render(LIVE, locale);
+        const link = decode(DICT[locale]!["pricing.contact.link"]!);
+        expect(anchorsTo(markup, TOPIC_OTHER!), `${locale}: the band's link, among the page's links to the 'other' topic`).toContain(link);
+        // And not the "more organisations" card, which is about a different request.
+        expect(anchorsTo(markup, "/contact?topic=more-orgs"), `${locale}: no link on the page opens 'more-orgs'`).toEqual([]);
+        checked++;
+      }
+      expect(checked).toBe(Object.keys(CONTACT_US).length);
     });
   });
 

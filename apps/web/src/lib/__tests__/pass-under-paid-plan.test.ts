@@ -17,7 +17,7 @@
 //     below the pass, is `pass-vs-plan.test.ts`'s pure `betterInt` sweep, because no plan the product holds charges less than the pass)
 //
 // A fourth direction, "the pass says false and the plan's true survives", has no key to stand on in the catalogue now: no feature is true on
-// Pro and false on a pass rung. A case for it would need a made-up `plan_entitlements` row in a table every parallel worker reads.
+// Community or Pro and false on a pass rung. A case for it would need a made-up `plan_entitlements` row in a table every parallel worker reads.
 //
 // Real Postgres required; skipped without DATABASE_URL.
 import { afterAll, beforeEach, describe, expect, it } from "vitest";
@@ -26,6 +26,7 @@ import { sql } from "@/lib/db";
 import { planFiniteInt } from "./_plan-catalogue";
 import { getLimit, hasFeature, invalidateOrgEntitlements } from "@/lib/entitlements";
 import { PASS_KEYS, RETIRED_PASS_KEYS } from "@/lib/currency";
+import { PLAN_KEYS } from "@/lib/types";
 
 const HAS_DB = !!process.env.DATABASE_URL;
 const uniq = () => randomUUID().slice(0, 8);
@@ -90,20 +91,27 @@ describe.skipIf(!HAS_DB)("an Event Pass under a paid plan (#327/#337)", () => {
   });
 
   // The witness of the fourth direction, which has no case of its own (header): the resolver lets a pass's `false` leave the plan's `true`
-  // standing (`entitlements.ts`, the pass overlay). That is only unobservable while the catalogue holds no key that is true on Pro and false
-  // on a pass rung. The day a migration creates one, this reds, and the case "the pass says false, Pro's true survives" is owed here.
-  it("premise: no feature is true on Pro and false on a pass rung, so a pass's `false` has nothing to revoke", async () => {
+  // standing (`entitlements.ts`, the pass overlay). That is only unobservable while the catalogue holds no key that is true on a plan and
+  // false on a pass rung. The plans are EVERY plan an organisation can hold (`PLAN_KEYS`): Community plus a pass is the common purchase,
+  // so a key true on Community and false on a pass rung would make the overlay observable just as one on Pro would. The day a migration
+  // creates one, this reds, and the case "the pass says false, the plan's true survives" is owed here.
+  it("premise: no feature is true on any plan and false on a pass rung, so a pass's `false` has nothing to revoke", async () => {
     const passRungs = [...PASS_KEYS, ...RETIRED_PASS_KEYS];
-    const rows = await sql<{ feature_key: string; pass_key: string; pro_true: boolean; pass_value: boolean | null }[]>`
-      select pro.feature_key, pass.plan_key as pass_key, (pro.bool_value is true) as pro_true, pass.bool_value as pass_value
-        from plan_entitlements pro
-        join plan_entitlements pass on pass.feature_key = pro.feature_key and pass.plan_key in ${sql(passRungs)}
-       where pro.plan_key = 'pro' and pro.bool_value is not null and pass.bool_value is not null`;
-    // Anti-vacuity: the join found boolean keys stated on both sides, or "none is Pro-true and pass-false" is about nothing.
-    expect(rows.length, "boolean keys stated on both Pro and a pass rung").toBeGreaterThan(0);
-    expect(rows.some((r) => r.pro_true), "at least one is true on Pro").toBe(true);
-    const revoking = rows.filter((r) => r.pro_true && r.pass_value === false).map((r) => `${r.feature_key}/${r.pass_key}`);
-    expect(revoking, "features true on Pro and false on a pass rung").toEqual([]);
+    expect(PLAN_KEYS.length, "anti-vacuity: the plans an organisation can hold").toBeGreaterThan(1);
+    const rows = await sql<{ plan_key: string; feature_key: string; pass_key: string; plan_true: boolean; pass_value: boolean | null }[]>`
+      select base.plan_key, base.feature_key, pass.plan_key as pass_key, (base.bool_value is true) as plan_true, pass.bool_value as pass_value
+        from plan_entitlements base
+        join plan_entitlements pass on pass.feature_key = base.feature_key and pass.plan_key in ${sql(passRungs)}
+       where base.plan_key in ${sql([...PLAN_KEYS])} and base.bool_value is not null and pass.bool_value is not null`;
+    // Anti-vacuity, per plan: the join found boolean keys stated on both sides for EACH plan, and one is true on it, or "none is
+    // plan-true and pass-false" is about nothing for that plan (a premise that checked Pro alone left Community unwitnessed).
+    for (const plan of PLAN_KEYS) {
+      const own = rows.filter((r) => r.plan_key === plan);
+      expect(own.length, `${plan}: boolean keys stated on both the plan and a pass rung`).toBeGreaterThan(0);
+      expect(own.some((r) => r.plan_true), `${plan}: at least one is true on the plan`).toBe(true);
+    }
+    const revoking = rows.filter((r) => r.plan_true && r.pass_value === false).map((r) => `${r.plan_key}/${r.feature_key}/${r.pass_key}`);
+    expect(revoking, "features true on a plan and false on a pass rung").toEqual([]);
   });
 
   it("keeps the pass's HIGHER ceiling when the org upgrades to Pro", async () => {

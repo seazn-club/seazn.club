@@ -233,7 +233,7 @@ export const APPROVED_PLANS_PASS: ApprovedParagraph[] = [
 // lines and says the comparison lists every row: `PASS_COMPARE_ROWS.map` is unfiltered, only the pass COLUMNS are), 'one pass, one competition' ("a second cannot be
 // added to it": true with the pass on or off sale) and the example (Autumn Open "holds" the pass).
 export const APPROVED_EVENT_PASS_INVENTORY: string[] = [
-  // RE-APPROVED 2026-12-14 (plan-limits PR 5 E3b, Enterprise removed from every surface): the Pro offer paragraph (surface 39) no longer ends with the two sentences about a plan above Pro; the pass is offered on Pro exactly as the paragraph says before them (lib/pass-vs-plan.ts).
+  // Re-approved by the implementer for the Enterprise removal, 2026-12-14 (plan-limits PR 5 E3b; owner read pending), Enterprise removed from every surface: the Pro offer paragraph (surface 39) no longer ends with the two sentences about a plan above Pro; the pass is offered on Pro exactly as the paragraph says before them (lib/pass-vs-plan.ts).
   // Owner-approved 2026-12-13 (plan-limits D8): the sentence "An Event Pass is built for one big event: more divisions and bigger draws than Pro, for {{pass:window}}."
   // (surface 7), the same line the pricing page prints beside the ticket. Read against the plan table: the pass holds more divisions and more teams or players per
   // division than Pro (pass-comparison.test.ts asserts it on the live catalogue), and the window is the same token the opening paragraph uses.
@@ -313,7 +313,7 @@ export const APPROVED_EVENT_PASS_INVENTORY: string[] = [
 // in their own {{#onsale event_pass}} block, so the page stops offering a pass while it is off sale (lib/on-sale.ts). Nothing else on the page moved.
 // APPROVED 2026-12-13 by owner (plan-limits PR 4 D2 fix 1, M6): one paragraph added after 'When you reach a limit': how many courts stream at once, through the plan tokens (Community, Pro, Event Pass), and that an OBS stream does not count. Read in full; nothing else on the page moved.
 export const APPROVED_PLANS_INVENTORY: string[] = [
-  // RE-APPROVED 2026-12-14 (plan-limits PR 5 E3b, Enterprise removed from every surface): the description (surface 2), the limits table (one column fewer: Community and Pro, every figure still a plan token), and the closing section (now 'When Pro is not enough': two things no plan sells, switched on by our team, read against lib/feature-copy.ts STAFF_GRANTED_FEATURES), and the fee table's last row removed.
+  // Re-approved by the implementer for the Enterprise removal, 2026-12-14 (plan-limits PR 5 E3b; owner read pending), Enterprise removed from every surface: the description (surface 2), the limits table (one column fewer: Community and Pro, every figure still a plan token), and the closing section (now 'When Pro is not enough': two things no plan sells, switched on by our team, read against lib/feature-copy.ts STAFF_GRANTED_FEATURES), and the fee table's last row removed.
   // RE-APPROVED 2026-12-13 (plan-limits D8, owner decision: Community 16, Pro 64, Event Pass 128), four surfaces, each read against plan_entitlements' entrants.per_division.max:
   // the limits table's entrants row, the pass's opening, Pro's opening and Enterprise's "no limits" sentence now say "teams or players per division" (a place is one team, pair or
   // player); every figure is still a plan token, and Enterprise keeps its typed "No limit".
@@ -547,7 +547,7 @@ export const APPROVED_PLANS_INVENTORY: string[] = [
  * filed as #338.)
  */
 export const APPROVED_ADD_ONS_INVENTORY: string[] = [
-  // RE-APPROVED 2026-12-14 (plan-limits PR 5 E3b, Enterprise removed from every surface): the 'one subscription already covers several organisations' sentence (surface 6) and the 'no limit on organisations' bullet (surface 27, the page's unlimited notice is reached only through a staff NULL override: add-ons/page.tsx).
+  // Re-approved by the implementer for the Enterprise removal, 2026-12-14 (plan-limits PR 5 E3b; owner read pending), Enterprise removed from every surface: the 'one subscription already covers several organisations' sentence (surface 6) and the 'no limit on organisations' bullet (surface 27, the page's unlimited notice is reached only through a staff NULL override: add-ons/page.tsx).
   "95758731e8170665",
   "94b108e21eafe2f6",
   "e3cae01efe43902a",
@@ -642,7 +642,7 @@ export const APPROVED_ADD_ONS_INVENTORY: string[] = [
 // RE-APPROVED 2026-12-10 (plan-limits C5), one surface: the FAQ 'Does an Event Pass count toward the subscription?' is gone with the credit it described
 // (a pass no longer counts toward Pro). Read against api/billing/checkout/route.ts and billing-events/subscriptions.ts.
 export const APPROVED_GROUPS_INVENTORY: string[] = [
-  // RE-APPROVED 2026-12-14 (plan-limits PR 5 E3b, Enterprise removed from every surface): the 'Pro has room for' sentence (surface 9) and the fee table's last row removed.
+  // Re-approved by the implementer for the Enterprise removal, 2026-12-14 (plan-limits PR 5 E3b; owner read pending), Enterprise removed from every surface: the 'Pro has room for' sentence (surface 9) and the fee table's last row removed.
   "70406cfe0fe3385a",
   "fcb8972949352205",
   "82ad58f71300bb0b",
@@ -702,7 +702,7 @@ export const APPROVED_GROUPS_INVENTORY: string[] = [
  * and the org caps are `{{plan:orgs.max_owned:<plan>}}` tokens now.
  */
 export const APPROVED_CREATE_ORG_INVENTORY: string[] = [
-  // RE-APPROVED 2026-12-14 (plan-limits PR 5 E3b, Enterprise removed from every surface): the last surface, the organisation-limits sentence, no longer says Enterprise has no limit; the Community and Pro figures are still plan tokens.
+  // Re-approved by the implementer for the Enterprise removal, 2026-12-14 (plan-limits PR 5 E3b; owner read pending), Enterprise removed from every surface: the last surface, the organisation-limits sentence, no longer says Enterprise has no limit; the Community and Pro figures are still plan tokens.
   "5a9aee8c75f74828",
   "d3dcc5ae5e5144b2",
   "01c8b9f70653ba9b",
@@ -754,7 +754,7 @@ export const APPROVED_CREATE_ORG_INVENTORY: string[] = [
 // at the foot of the page under the archive-not-delete sentence. Its words are unchanged; it is now inside the buying section's own on-sale block, so it
 // has no block of its own. Read against the page.
 export const APPROVED_BUY_PASS_INVENTORY: string[] = [
-  // RE-APPROVED 2026-12-14 (plan-limits PR 5 E3b, Enterprise removed from every surface): the 'Your plan already covers it' bullet (surface 18) names Pro only; the upgrade page's own line for a plan that already covers everything is not reachable from a plan a customer can hold (lib/pass-vs-plan.ts).
+  // Re-approved by the implementer for the Enterprise removal, 2026-12-14 (plan-limits PR 5 E3b; owner read pending), Enterprise removed from every surface: the 'Your plan already covers it' bullet (surface 18) names Pro only; the upgrade page's own line for a plan that already covers everything is not reachable from a plan a customer can hold (lib/pass-vs-plan.ts).
   // REGENERATED 2026-12-08 (plan-limits C2b): the pass's length is read from lib/event-pass-window.ts through the `{{pass:...}}` help tokens, no longer from a
   // lifecycle or an end date. Every changed surface was read against `pass_ends_at` (V582), `starts_pass_clock`, `liveUnpassedCompetition` and the C2 gate table.
   "c73139ddc9789671",

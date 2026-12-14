@@ -285,7 +285,7 @@ function aiCreditsRow(data: MatrixData): PricingRow {
 }
 
 /** The dictionary key a staff-granted row's cell prints as: "Contact us". The page translates a `pricing.matrix.`-prefixed cell. */
-const CONTACT_US_CELL = "pricing.matrix.contactUs";
+export const CONTACT_US_CELL = "pricing.matrix.contactUs";
 
 /**
  * A staff-granted row: a feature no self-serve plan sells, that our team switches on for one organisation (design §5; `featurePlan` in

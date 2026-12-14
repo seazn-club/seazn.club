@@ -7,6 +7,7 @@ import { MarketingShell } from "@/components/marketing/marketing-shell";
 import { TrackOnMount } from "@/components/analytics-track-mount";
 import { EVENTS } from "@/lib/analytics-events";
 import {
+  CONTACT_US_CELL,
   buildPricingSections,
   sectionsForColumns,
   PRICING_PLAN_KEYS,
@@ -297,6 +298,17 @@ export default async function PricingPage({
   // "passedEvent" prose cell is a real dict key (see lib/pricing-matrix).
   const cellText = (value: string): string =>
     value.startsWith("pricing.matrix.") ? t(d, value) : value;
+
+  // A staff-granted row's "Contact us" is a way in, not a dead word: it opens the contact page on "Something else", the topic the upgrade
+  // gate and the help page send the same request to (`billing/plans`). Every other cell is its own text.
+  const cellNode = (value: string) =>
+    value === CONTACT_US_CELL ? (
+      <a href={contactHref("other")} className="underline decoration-dotted underline-offset-4 hover:text-purple-900">
+        {cellText(value)}
+      </a>
+    ) : (
+      cellText(value)
+    );
 
   // The pass card's CTA — one Link, reused both on the stub (always) and at
   // the ticket's foot on phone (the phone-only repeat action, md:hidden). No
@@ -602,7 +614,7 @@ export default async function PricingPage({
                     </p>
                   </div>
                   <a
-                    href={contactHref("more-orgs")}
+                    href={contactHref("other")}
                     className="mk-display block shrink-0 rounded-lg border-2 border-lime-400 px-6 py-3.5 text-center text-[15px] font-semibold tracking-[0.1em] text-lime-400 transition hover:bg-lime-400 hover:text-night lg:w-auto lg:py-3"
                   >
                     {t(d, "pricing.contact.link")}
@@ -696,7 +708,7 @@ export default async function PricingPage({
                                   key={plan}
                                   className={`whitespace-nowrap text-center ${CELL_TONE[plan]} ${i === planColumns.length - 1 ? LAST_COLUMN_CLEAR_OF_FADE : ""}`}
                                 >
-                                  {cellText(r.cells[plan])}
+                                  {cellNode(r.cells[plan])}
                                 </td>
                               ))}
                             </tr>
@@ -739,7 +751,7 @@ export default async function PricingPage({
                                 >
                                   <dt className="min-w-0 text-slate-600">{rowLabel(r)}</dt>
                                   <dd className={`shrink-0 font-medium ${CELL_TONE[plan]}`}>
-                                    {cellText(r.cells[plan])}
+                                    {cellNode(r.cells[plan])}
                                   </dd>
                                 </div>
                               ))}
