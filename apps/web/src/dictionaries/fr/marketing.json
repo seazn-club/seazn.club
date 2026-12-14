@@ -155,7 +155,7 @@
   "pricing.matrix.sponsors.tiers": "Niveaux de sponsors",
   "pricing.matrix.sponsors.monetize": "Monétisation des sponsors",
   "pricing.matrix.formats.core": "Ligue, poules, élimination directe et système suisse",
-  "pricing.matrix.formats.core.note": "Comprend Ligue, Ligue + Finales, Poules + élimination directe, Poules seules, Groupe + escalier, Système suisse, Élimination directe suisse, Élimination directe, Élimination directe + Plate et Qualifications + Tableau principal.",
+  "pricing.matrix.formats.core.note": "Comprend Ligue, Ligue + Finales, Poules + élimination directe, Poules seules, Poules → Super groupes → Élimination directe, Groupe + escalier, Système suisse, Élimination directe suisse, Élimination directe, Élimination directe + Plate et Qualifications + Tableau principal.",
   "pricing.matrix.formats.double_elim": "Double élimination et playoffs (style IPL, playoff suisse)",
   "pricing.matrix.formats.advanced": "Americano, Mexicano et échelles",
   "pricing.matrix.standings.own_rules": "Vos propres points et critères de départage",

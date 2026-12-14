@@ -155,7 +155,7 @@
   "pricing.matrix.sponsors.tiers": "Niveles de patrocinadores",
   "pricing.matrix.sponsors.monetize": "Monetización de patrocinadores",
   "pricing.matrix.formats.core": "Liga, grupos, eliminatoria y suizo",
-  "pricing.matrix.formats.core.note": "Incluye Liga, Liga + Finales, Grupos + eliminatoria, Solo grupos, Grupo + escalera, Suizo, Eliminatoria suiza, Eliminatoria, Eliminatoria + Plate y Clasificación + Cuadro principal.",
+  "pricing.matrix.formats.core.note": "Incluye Liga, Liga + Finales, Grupos + eliminatoria, Solo grupos, Grupos → Supergrupos → Eliminatoria, Grupo + escalera, Suizo, Eliminatoria suiza, Eliminatoria, Eliminatoria + Plate y Clasificación + Cuadro principal.",
   "pricing.matrix.formats.double_elim": "Doble eliminación y playoffs (estilo IPL, playoff suizo)",
   "pricing.matrix.formats.advanced": "Americano, Mexicano y escaleras",
   "pricing.matrix.standings.own_rules": "Tus propios puntos y desempates",
