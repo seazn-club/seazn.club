@@ -57,6 +57,8 @@ If a run fails before it gives you anything to use, you are not charged: the cre
 
 Packs are priced in your billing currency. Your first purchase of any kind fixes that currency for the organisation.
 
+A sale on [Seazn credit packs](/help/billing/match-credits#buy-a-pack) does not cover AI credit packs. They stay at their usual price.
+
 ## Shared across a billing group
 
 When one subscription pays for several organisations, they share one AI wallet. Each of them sees the same balance on its own Credits page, with the note **Shared across 2 organisations in this billing group.** (the number is however many share it). Any of them can spend from it, and the run history names the organisation behind each run.
