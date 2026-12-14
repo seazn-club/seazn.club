@@ -82,7 +82,7 @@ describe.skipIf(!HAS_DB)("the displayed card fee reads registration.fee_bps", ()
 
   it("the comparison table's fee cell reads 2.5% on the pass column and 3% on Pro", async () => {
     const { bps } = await feeRows();
-    const sections = buildPricingSections(await loadPricingMatrix());
+    const sections = buildPricingSections(await loadPricingMatrix(), { locale: "en", dict: EN, currency: "usd" });
     const row = sections.flatMap((s) => s.rows).find((r) => r.labelKey === "pricing.matrix.fees");
     expect(row, "the fees row exists").toBeDefined();
     expect(row!.cells.event_pass).toBe(`✓ ${bps.event_pass! / 100}%`);

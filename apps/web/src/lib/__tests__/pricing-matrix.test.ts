@@ -12,7 +12,7 @@
 // that cannot be taken.
 import { afterAll, describe, expect, it } from "vitest";
 import {
-  buildPricingSections,
+  buildPricingSections as buildSections,
   PRICING_PLAN_KEYS,
   PRICING_COLUMN_LABEL_KEY,
   sectionsForColumns,
@@ -25,6 +25,18 @@ import { ALL_PLAN_KEYS, PASS_KEYS, RETIRED_PASS_KEYS } from "@/lib/currency";
 import { ENTITLEMENT_DOMAINS } from "@/lib/entitlement-domains";
 import { sql } from "@/lib/db";
 import { v577Matrix, v577Row } from "./_v577-plan-rows";
+import type { Dict, Locale } from "@/lib/i18n-constants";
+import enMarketing from "@/dictionaries/en/marketing.json";
+import esMarketing from "@/dictionaries/es/marketing.json";
+import frMarketing from "@/dictionaries/fr/marketing.json";
+import nlMarketing from "@/dictionaries/nl/marketing.json";
+
+// The builder says words for a few rows (what a stream costs, what a credit is worth), so it is asked in a language and a currency. This
+// file is about the PIVOT, not those words (`pricing-matrix-stream-rows.test.ts` owns them): every call here asks in English, USD, unless
+// a test names a locale (the fees row's percent is the one that reads it).
+const MARKETING: Record<string, Dict> = { en: enMarketing, es: esMarketing, fr: frMarketing, nl: nlMarketing } as unknown as Record<string, Dict>;
+const buildPricingSections = (data: MatrixData, locale: string = "en") =>
+  buildSections(data, { locale: locale as Locale, dict: MARKETING[locale]!, currency: "usd" });
 
 const HAS_DB = !!process.env.DATABASE_URL;
 
@@ -306,9 +318,15 @@ describe("buildPricingSections — the /pricing pivot", () => {
     // maximum" and prints as words, so competitions.max_active is the only row left that renders an infinity at all. Without
     // this assertion the case would keep its name while proving nothing about unlimited rendering.
     expect(cells("pricing.matrix.competitions.max_active").pro).toBe("∞");
-    const rendered = JSON.stringify(sections);
-    expect(rendered).not.toMatch(/unlimited/i);
-    expect(rendered).toContain("∞");
+    // The rule is about a CAP printing as a word (a number cell, an infinity). One row says "Unlimited" on purpose and in a sentence, by the
+    // owner's word of 2026-12-14: "Unlimited streams to your own channel (YouTube, Facebook, Twitch)", on the pass. It is the ONLY row
+    // that may, counted here, so a second cell that learns the word is a red and not a quiet widening of the exception.
+    const OWN_CHANNEL = "pricing.matrix.streaming.own_channel_free";
+    const rows = sections.flatMap((sec) => sec.rows);
+    expect(rows.filter((r) => /unlimited/i.test(JSON.stringify(r))).map((r) => r.labelKey), "the one row that says the word").toEqual([OWN_CHANNEL]);
+    const rest = JSON.stringify(sections.map((sec) => ({ ...sec, rows: sec.rows.filter((r) => r.labelKey !== OWN_CHANNEL) })));
+    expect(rest).not.toMatch(/unlimited/i);
+    expect(rest).toContain("∞");
   });
 
   it("renders the divisions ladder and the entrants ladder as numbers (16, 64, 128), and a NULL entrants cell as 'Format maximum'", () => {
@@ -1038,16 +1056,18 @@ describe("buildPricingSections: the streaming section's two plan-limit rows (D7)
     }
   });
 
-  it("ticks 'Free on an Event Pass' for the plans V577 grants it to, and dashes the rest: the pass column only", () => {
-    const expected = Object.fromEntries(PRICING_PLAN_KEYS.map((p) => [p, v577Row(p, OWN).bool_value === true ? "✓" : "—"]));
+  it("says what a stream to your own channel costs on each plan: the sentence on the plan V577 grants it to, the cost of a match on the rest", () => {
+    // The wording and the per-locale cases are `pricing-matrix-stream-rows.test.ts`'s; this is the pivot: WHICH plan's cell says which.
+    const unlimited = enMarketing["pricing.matrix.streaming.own_channel_free.unlimited"];
+    const expected = Object.fromEntries(PRICING_PLAN_KEYS.map((p) => [p, v577Row(p, OWN).bool_value === true ? unlimited : "1 Seazn credit per match"]));
     expect(rowOf(DATA, OWN_LABEL).cells).toEqual(expected);
-    // The differential: the three columns do not all say the same, so a row that ticked (or dashed) every column cannot pass.
-    expect(Object.values(expected).filter((c) => c === "✓")).toEqual(["✓"]);
-    expect(expected.event_pass, "the pass is the one ticked column").toBe("✓");
-    // The cell is READ: flipping the pass off and Community on flips both columns.
+    // The differential: the three columns do not all say the same, so a row that said one thing everywhere cannot pass.
+    expect(Object.values(expected).filter((c) => c === unlimited), "one plan is granted it").toHaveLength(1);
+    expect(expected.event_pass, "the pass is that plan").toBe(unlimited);
+    // The cell is READ: flipping the pass off and Community on swaps the two columns.
     const flipped = { ...DATA, [OWN]: { ...DATA[OWN], event_pass: cell(null, false), community: cell(null, true) } };
-    expect(rowOf(flipped, OWN_LABEL).cells).toMatchObject({ community: "✓", event_pass: "—", pro: "—" });
-    // An unloaded table never ticks it.
+    expect(rowOf(flipped, OWN_LABEL).cells).toMatchObject({ community: unlimited, event_pass: "1 Seazn credit per match", pro: "1 Seazn credit per match" });
+    // An unloaded table says nothing about it.
     expect(rowOf({} as MatrixData, OWN_LABEL).cells).toEqual({ community: "—", event_pass: "—", pro: "—" });
   });
 
@@ -1099,21 +1119,20 @@ describe("sectionsForColumns: a row whose only tick is in a column that is not s
     expect(labels(sectionsForColumns(sections, ALL))).toHaveLength(total);
   });
 
-  it("drops 'Free on an Event Pass' and nothing else when the pass column is not shown", () => {
-    // Premise, from V577's own rows: the pass is the one plan that row ticks, so it is the case this rule exists for.
-    expect(v577Row("event_pass", "streaming.own_channel_free").bool_value).toBe(true);
-    expect(v577Row("community", "streaming.own_channel_free").bool_value).toBe(false);
-    expect(v577Row("pro", "streaming.own_channel_free").bool_value).toBe(false);
-
+  it("keeps the own-channel row when the pass column is not shown: it has no tick, and its Community and Pro cells still say what a stream costs", () => {
+    // Task 7b reworded the row from a tick under the pass into a sentence in every column, so the rule that hides a pass-only TICK has nothing
+    // of this row to hide. The rule itself is held by the synthetic rows below (`passOnly`), and by the real table: no row of the live
+    // fixture is ticked in the pass column alone any more, which is the premise that makes "nothing dropped" the right answer here.
+    expect(v577Row("event_pass", "streaming.own_channel_free").bool_value, "premise: the pass still holds it").toBe(true);
     const sections = buildPricingSections(DATA);
     const before = labels(sections);
     const after = labels(sectionsForColumns(sections, NO_PASS));
+    expect(before.length, "anti-vacuity: a real table").toBeGreaterThan(40);
     expect(before).toContain(OWN_LABEL);
-    expect(after).not.toContain(OWN_LABEL);
-    expect(before.filter((l) => !after.includes(l)), "exactly one row left").toEqual([OWN_LABEL]);
-    expect(after.filter((l) => !before.includes(l)), "and none appeared").toEqual([]);
-    // The sections keep their order, and only the streaming one shrank.
-    expect(sectionsForColumns(sections, NO_PASS).map((s) => s.labelKey)).toEqual(sections.map((s) => s.labelKey));
+    expect(after).toContain(OWN_LABEL);
+    const cellsLeft = sectionsForColumns(sections, NO_PASS).flatMap((s) => s.rows).find((r) => r.labelKey === OWN_LABEL)!.cells;
+    expect([cellsLeft.community, cellsLeft.pro], "what is left of the row").toEqual(["1 Seazn credit per match", "1 Seazn credit per match"]);
+    expect(after, "and no other row left either").toEqual(before);
   });
 
   it("keeps a row with a number in it (no tick anywhere): the courts row stays, whatever the columns", () => {

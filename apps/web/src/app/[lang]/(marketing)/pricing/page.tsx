@@ -17,6 +17,7 @@ import {
 } from "@/lib/pricing-matrix";
 import { FEE_BPS_KEY, feeNumber, isFeeBps } from "@/lib/fee-rate";
 import { lowestPricedRung } from "@/lib/pass-ladder";
+import { creditWorthMinor } from "@/lib/stream-credit-worth";
 import { PRICING_RAIL_SPORTS, pricingRailKey, PRICING_RAIL_FOOTER_KEY } from "@/lib/pricing-rail";
 import {
   FREE_CARD_BULLETS,
@@ -79,6 +80,12 @@ export const dynamic = "force-dynamic";
  *  more than the fade's 24) of padding, so its text rests clear of the fade whether the table scrolls or not. Pinned by
  *  the "keeps its last column clear of the scroll fade" describe in `__tests__/pricing-page.test.tsx`. */
 const LAST_COLUMN_CLEAR_OF_FADE = "pr-8";
+
+/** A row whose cells are SENTENCES (`PricingRow.wide`, lib/pricing-matrix.ts): the table's cell may wrap, with a floor so it never narrows to one
+ *  word a line, and the phone accordion stacks the value under its label (a 65-character value beside a label leaves the label 80px). */
+const WIDE_CELL = "min-w-[10rem] whitespace-normal";
+const WIDE_ROW = "flex flex-col items-start gap-0.5 py-1.5";
+const PLAIN_ROW = "flex items-center justify-between gap-3 py-1.5";
 
 const CELL_TONE: Record<PricingPlanKey, string> = {
   community: "text-slate-500",
@@ -188,8 +195,18 @@ export default async function PricingPage({
   };
   const communityCredits = streamCredits("community");
   const proCredits = streamCredits("pro");
-  const communityCreditsLine =
-    communityCredits != null ? plural(d, "pricing.streams.perMonth", communityCredits, lang) : null;
+  // Owner-approved 2026-12-14: each included credit line says what those credits are worth ("20 Seazn credits / month, worth $29.99"):
+  // the count at the cheapest per-credit price of a pack on sale, at LIST price (`lib/stream-credit-worth.ts`, the same function the
+  // comparison table's rows read). A currency the packs carry no price for, or no pack on sale, has no worth, and the line is then the
+  // plain count, never "worth $0".
+  const monthlyCreditsLine = (count: number | null): string | null => {
+    if (count === null) return null;
+    const worth = creditWorthMinor(count, currency);
+    return worth === null
+      ? plural(d, "pricing.streams.perMonth", count, lang)
+      : plural(d, "pricing.streams.perMonthWorth", count, lang, { price: formatMinor(worth, currency) });
+  };
+  const communityCreditsLine = monthlyCreditsLine(communityCredits);
   // W2 T5 (design R9): the top-up is sized by rung. It names the grant of the
   // rung actually being offered — the cheapest one on sale, the same rung the
   // headline price quotes, so the two figures on this card are about the same
@@ -198,9 +215,14 @@ export default async function PricingPage({
     PASS_KEYS.map((key) => ({ key, amountMinor: passPrice(currency, key) })), // price-site: list only picks the cheapest rung, no amount is printed from this call
   );
   const passCredits = streamCredits(offeredRung.key);
-  const passCreditsLine = passCredits != null ? plural(d, "pricing.streams.passGrant", passCredits, lang) : null;
-  const proCreditsLine =
-    proCredits != null ? plural(d, "pricing.streams.perMonth", proCredits, lang) : null;
+  const passWorth = passCredits === null ? null : creditWorthMinor(passCredits, currency);
+  const passCreditsLine =
+    passCredits === null
+      ? null
+      : passWorth === null
+        ? plural(d, "pricing.streams.passGrant", passCredits, lang)
+        : plural(d, "pricing.streams.passGrantWorth", passCredits, lang, { price: formatMinor(passWorth, currency) });
+  const proCreditsLine = monthlyCreditsLine(proCredits);
 
   const passMinor = passPrice(currency, "event_pass"); // price-site: list feeds passLabel, the FAQ sentence that quotes the list price on purpose
   // The LIST price, which is what the FAQ quotes (like the help tokens, a sentence about the pass names its price, not today's
@@ -212,9 +234,10 @@ export default async function PricingPage({
   // choice that cannot be taken.
   const passOnSale = onSale("event_pass");
   const planColumns = PRICING_PLAN_KEYS.filter((plan) => plan !== "event_pass" || passOnSale);
-  // A row only the pass ticks ("Free on an Event Pass") would print dashes under every column left, which reads as "not free": it leaves with
-  // its column (lib/pricing-matrix `sectionsForColumns`).
-  const sections = sectionsForColumns(buildPricingSections(matrix, lang), planColumns);
+  // A row only the pass ticks would print dashes under every column left, which reads as "not free": it leaves with its column
+  // (lib/pricing-matrix `sectionsForColumns`). The own-channel row is not one of those any more: it says something in every column (the pass's
+  // "Unlimited streams", the cost of a match on the others), so it stays, minus the pass's column and the sentence that promised it.
+  const sections = sectionsForColumns(buildPricingSections(matrix, { locale: lang, dict: d, currency }), planColumns);
   // The add-ons strip's credits line quotes the cheapest AI pack ON SALE, and is dropped when none is.
   const lowestCreditPrice = lowestOnSaleCreditPackAmount(currency);
 
@@ -332,6 +355,17 @@ export default async function PricingPage({
   // "passedEvent" prose cell is a real dict key (see lib/pricing-matrix).
   const cellText = (value: string): string =>
     value.startsWith("pricing.matrix.") ? t(d, value) : value;
+
+  // A cell's second line ("worth $7.50", "up to 8 courts at once"), in the table and the phone accordion alike. It inherits the column's
+  // colour and is smaller and lighter than the value above it, so the figure stays what the eye lands on.
+  const cellDetail = (r: PricingRow, plan: PricingPlanKey) => {
+    const detail = r.details?.[plan];
+    return detail ? (
+      <span className={`block text-xs font-normal ${r.wide ? "" : "text-right"}`} data-pricing-cell-detail>
+        {detail}
+      </span>
+    ) : null;
+  };
 
   // The pass card's CTA — one Link, reused both on the stub (always) and at
   // the ticket's foot on phone (the phone-only repeat action, md:hidden). No
@@ -738,9 +772,10 @@ export default async function PricingPage({
                               {planColumns.map((plan, i) => (
                                 <td
                                   key={plan}
-                                  className={`whitespace-nowrap text-center ${CELL_TONE[plan]} ${i === planColumns.length - 1 ? LAST_COLUMN_CLEAR_OF_FADE : ""}`}
+                                  className={`${r.wide ? WIDE_CELL : "whitespace-nowrap"} text-center ${CELL_TONE[plan]} ${i === planColumns.length - 1 ? LAST_COLUMN_CLEAR_OF_FADE : ""}`}
                                 >
                                   {cellText(r.cells[plan])}
+                                  {cellDetail(r, plan)}
                                 </td>
                               ))}
                             </tr>
@@ -778,12 +813,13 @@ export default async function PricingPage({
                               {section.rows.map((r) => (
                                 <div
                                   key={r.labelKey}
-                                  className="flex items-center justify-between gap-3 py-1.5"
+                                  className={r.wide ? WIDE_ROW : PLAIN_ROW}
                                   data-pricing-accordion-row={r.labelKey}
                                 >
                                   <dt className="min-w-0 text-slate-600">{rowLabel(r)}</dt>
-                                  <dd className={`shrink-0 font-medium ${CELL_TONE[plan]}`}>
+                                  <dd className={`${r.wide ? "min-w-0" : "shrink-0"} font-medium ${CELL_TONE[plan]}`}>
                                     {cellText(r.cells[plan])}
+                                    {cellDetail(r, plan)}
                                   </dd>
                                 </div>
                               ))}

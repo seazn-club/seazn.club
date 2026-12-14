@@ -97,6 +97,8 @@ import {
   formatMinor,
   passPrice,
 } from "@/lib/currency";
+import { STREAM_CREDIT_PACKS, streamPackAmountMinor } from "@/lib/stream-credit-packs";
+import { streamCost } from "@/server/relay/domain/stream-cost";
 import { PRICING_RAIL_SPORTS, pricingRailKey, PRICING_RAIL_FOOTER_KEY } from "@/lib/pricing-rail";
 import { PRICING_PLAN_KEYS, buildPricingSections, type PricingRow } from "@/lib/pricing-matrix";
 import { v577Row } from "@/lib/__tests__/_v577-plan-rows";
@@ -118,12 +120,17 @@ import {
   cardBullets,
 } from "@/lib/pricing-cards";
 import type { MatrixData } from "@/lib/pricing-matrix";
-import type { Dict } from "@/lib/i18n-constants";
+import type { Dict, Locale } from "@/lib/i18n-constants";
 
 /** The pass's usd price AS THE PAGE RENDERS IT — derived, never typed. W3
  *  repriced onto charm points ("$15" became "$11.99"), and a typed
  *  string would have turned a legitimate reprice into a page regression. */
 const M_PRICE = formatMinor(passPrice("usd", "event_pass"), "usd");
+
+/** What `n` Seazn credits are worth in `currency` as the page prints it: `n` times the cheapest per-credit pack price, rounded half up, worked
+ *  here from the pack table (floats and `Math.round`) and not through the function the page calls. */
+const WORTH = (n: number, currency: "usd" | "eur" | "gbp" | "inr" = "usd"): string =>
+  formatMinor(Math.round(n * Math.min(...STREAM_CREDIT_PACKS.map((p) => streamPackAmountMinor(p, currency)! / p.credits))), currency);
 
 /**
  * The keys this page's Event Pass ticket renders from: the two V341 makes the
@@ -336,11 +343,11 @@ describe("/pricing's Event Pass ticket sells only the rung that is on sale", () 
     const communityCredits = cellOf("community", "streaming.credits.monthly");
     const proCredits = cellOf("pro", "streaming.credits.monthly");
     const hiddenCredits = cellOf("event_pass_l", "streaming.credits.monthly");
-    expect(stub).toContain(`+${passCredits} Seazn credits, one-time. They expire when the pass ends.`);
+    expect(stub).toContain(`+${passCredits} Seazn credits, worth ${WORTH(passCredits)}, one-time. They expire when the pass ends.`);
     expect(text).not.toMatch(/AI credits, one-time|AI credits \/ month/);
     // Each plan's own monthly figure, singular or plural by its count.
-    expect(text).toContain(`${communityCredits} Seazn credits / month`);
-    expect(text).toContain(`${proCredits} Seazn credits / month`);
+    expect(text).toContain(`${communityCredits} Seazn credits / month, worth ${WORTH(communityCredits)}`);
+    expect(text).toContain(`${proCredits} Seazn credits / month, worth ${WORTH(proCredits)}`);
     expect(text).not.toContain(`+${hiddenCredits} Seazn credits`);
 
     // The negative half, about the CAPS, not just the ladder markup: the
@@ -1040,11 +1047,12 @@ describe("/pricing reads every figure from its source", () => {
   });
 
   it("one credit of a pass is named in the singular, on the ticket and in the Event Pass answer, in every locale", async () => {
+    const W = WORTH(1);
     const TICKET: Record<string, string> = {
-      en: "+1 Seazn credit, one-time. It expires when the pass ends.",
-      es: "+1 crédito Seazn, una sola vez. Caduca cuando termina el pase.",
-      fr: "+1 crédit Seazn, une seule fois. Il expire à la fin du pass.",
-      nl: "+1 Seazn-credit, eenmalig. Hij vervalt als de pass afloopt.",
+      en: `+1 Seazn credit, worth ${W}, one-time. It expires when the pass ends.`,
+      es: `+1 crédito Seazn, con un valor de ${W}, una sola vez. Caduca cuando termina el pase.`,
+      fr: `+1 crédit Seazn, d'une valeur de ${W}, une seule fois. Il expire à la fin du pass.`,
+      nl: `+1 Seazn-credit, ter waarde van ${W}, eenmalig. Hij vervalt als de pass afloopt.`,
     };
     let checked = 0;
     for (const locale of ["en", "es", "fr", "nl"]) {
@@ -1222,7 +1230,7 @@ describe("/pricing's rows that explain themselves: a dotted label and a bubble (
     return decode(DICT[locale]![noteKey]!).replace("{length}", length);
   };
   const rowsWithNote = (rows: typeof h.rows, locale = "en"): (PricingRow & { noteKey: string })[] =>
-    buildPricingSections(matrixOf(rows), locale)
+    buildPricingSections(matrixOf(rows), { locale: locale as Locale, dict: DICT[locale] as Dict, currency: "usd" })
       .flatMap((sec) => sec.rows)
       .filter((r): r is PricingRow & { noteKey: string } => r.noteKey !== undefined);
 
@@ -1285,7 +1293,7 @@ describe("/pricing's rows that explain themselves: a dotted label and a bubble (
     // The phone accordion: every plan lists the same rows, so each noted row is a button under each plan, and no other row is.
     const plans = [...markup.matchAll(/data-pricing-accordion-plan="([^"]+)"/g)].map((m) => m[1]!);
     expect(plans, "the accordion's plans").toEqual([...PRICING_PLAN_KEYS]);
-    const sections = buildPricingSections(matrixOf(D7_ROWS), "en").flatMap((s) => s.rows);
+    const sections = buildPricingSections(matrixOf(D7_ROWS), { locale: "en", dict: enMarketing as unknown as Dict, currency: "usd" }).flatMap((s) => s.rows);
     for (const plan of plans) {
       const byRow = accordionRows(planDetails(markup, plan));
       expect(byRow.size, `${plan}: every row is listed`).toBe(sections.length);
@@ -1324,30 +1332,71 @@ describe("/pricing's rows that explain themselves: a dotted label and a bubble (
       return [...tr.matchAll(/<td[^>]*>([\s\S]*?)<\/td>/g)].slice(1).map((m) => strip(m[1]!).trim());
     };
 
-    it("'Free on an Event Pass' is ticked for the pass column only, where V577 says so; 'Courts streaming at once' prints V577's figure for each plan", async () => {
+    /** The two parts of a data cell: its value, and the second line (`data-pricing-cell-detail`) when it has one. */
+    const partsOf = (html: string): { value: string; detail: string | null } => ({
+      value: strip(html.replace(/<span[^>]*data-pricing-cell-detail[^>]*>[\s\S]*?<\/span>/, "")).trim(),
+      detail: ((d) => (d === undefined ? null : decode(d)))(/data-pricing-cell-detail[^>]*>([^<]*)</.exec(html)?.[1]),
+    });
+    const tableCellsOfRow = (table: string, label: string) => {
+      const tr = dataRowsOf(table).find((row) => strip(/<td[^>]*>([\s\S]*?)<\/td>/.exec(row)![1]!).startsWith(label));
+      if (!tr) throw new Error(`no table row starts with "${label}"`);
+      return [...tr.matchAll(/<td[^>]*>([\s\S]*?)<\/td>/g)].slice(1).map((m) => partsOf(m[1]!));
+    };
+    /** What a plan's column must say for the own-channel row, from V577's rows and the engine's cost table: the owner's sentence and the courts
+     *  under it on a plan that holds the flag, the cost of a match (the engine's own number) on the rest. */
+    const ownExpected = (plan: string) =>
+      v577Row(plan, OWN).bool_value === true
+        ? { value: "Unlimited streams to your own channel (YouTube, Facebook, Twitch)", detail: `up to ${v577Row(plan, COURTS).int_value} courts at once` }
+        : { value: `${streamCost("own_channel", { ownChannelFree: false }).credits} Seazn credit per match`, detail: null };
+
+    it("'Streaming to your own channel' says the owner's sentence and the pass's courts on the pass and the cost of a match on the others; 'Courts streaming at once' prints V577's figure for each plan", async () => {
       const { markup } = await render(D7_ROWS);
       const table = tableOf(markup);
       const columns = [...table.matchAll(/data-pricing-column="([^"]+)"/g)].map((m) => m[1]!);
       expect(columns, "premise: the columns are the plans").toEqual([...PRICING_PLAN_KEYS]);
-      const own = columns.map((plan) => (v577Row(plan, OWN).bool_value === true ? "✓" : "—"));
+      const own = columns.map(ownExpected);
       const courts = columns.map((plan) => String(v577Row(plan, COURTS).int_value));
-      expect(cellsOfRow(table, labelOf("en", OWN))).toEqual(own);
+      expect(tableCellsOfRow(table, labelOf("en", OWN))).toEqual(own);
       expect(cellsOfRow(table, labelOf("en", COURTS))).toEqual(courts);
       // Differentials: the three columns differ in each row, so a row that said one thing everywhere cannot pass.
-      expect(own.filter((c) => c === "✓"), "only one column is ticked").toHaveLength(1);
+      expect(own.filter((c) => c.detail !== null), "only one column is free").toHaveLength(1);
+      expect(new Set(own.map((c) => c.value)).size, "two different sentences").toBe(2);
       expect(new Set(courts).size, "three different figures").toBe(columns.length);
       // The phone accordion says the same under each plan.
       for (const [i, plan] of columns.entries()) {
         const rows = accordionRows(planDetails(markup, plan));
-        const value = (feature: string) => strip(/<dd[^>]*>([\s\S]*?)<\/dd>/.exec(rows.get(`pricing.matrix.${feature}`)!)![1]!).trim();
-        expect(value(OWN), `${plan}: own channel`).toBe(own[i]);
-        expect(value(COURTS), `${plan}: courts`).toBe(courts[i]);
+        const ddOf = (feature: string) => /<dd[^>]*>([\s\S]*?)<\/dd>/.exec(rows.get(`pricing.matrix.${feature}`)!)![1]!;
+        expect(partsOf(ddOf(OWN)), `${plan}: own channel`).toEqual(own[i]);
+        expect(strip(ddOf(COURTS)).trim(), `${plan}: courts`).toBe(courts[i]);
+      }
+    });
+
+    it("lays the sentence row out as sentences: the table's cells wrap and the phone accordion stacks the value under its label (and no other row does)", async () => {
+      const { markup } = await render(D7_ROWS);
+      const cellClass = (html: string) => /<td class="([^"]*)"/.exec(html)![1]!;
+      const own = dataRowsOf(tableOf(markup)).find((tr) => strip(/<td[^>]*>([\s\S]*?)<\/td>/.exec(tr)![1]!).startsWith(labelOf("en", OWN)))!;
+      const ownCells = [...own.matchAll(/<td[^>]*>[\s\S]*?<\/td>/g)].slice(1).map((m) => cellClass(m[0]));
+      expect(ownCells, "a cell per plan").toHaveLength(PRICING_PLAN_KEYS.length);
+      for (const c of ownCells) {
+        expect(c).toContain("whitespace-normal");
+        expect(c).not.toContain("whitespace-nowrap");
+      }
+      // Every OTHER row keeps its cells on one line, as before: the wrap is the sentence row's alone.
+      const others = dataRowsOf(tableOf(markup)).filter((tr) => tr !== own);
+      expect(others.length, "anti-vacuity: a table of other rows").toBeGreaterThan(40);
+      for (const tr of others) for (const m of tr.matchAll(/<td class="([^"]*)"/g)) if (m[1]!.includes("text-center")) expect(m[1]).toContain("whitespace-nowrap");
+      for (const plan of PRICING_PLAN_KEYS) {
+        const classOf = (key: string) => new RegExp(`class="([^"]*)"[^>]*data-pricing-accordion-row="${key.replace(/[.]/g, "\\.")}"`).exec(planDetails(markup, plan))![1]!;
+        expect(classOf(`pricing.matrix.${OWN}`), `${plan}: stacked`).toContain("flex-col");
+        expect(classOf(`pricing.matrix.${COURTS}`), `${plan}: a plain row stays side by side`).toContain("justify-between");
       }
     });
 
     it("says what the owner approved, in English, and the OBS sentence is the help paragraph's own", () => {
-      expect(enMarketing[`pricing.matrix.${OWN}` as keyof typeof enMarketing]).toBe("Free on an Event Pass");
-      expect(enMarketing[`pricing.matrix.${OWN}.note` as keyof typeof enMarketing]).toBe("Streaming to your own channel, like YouTube.");
+      expect(enMarketing[`pricing.matrix.${OWN}` as keyof typeof enMarketing]).toBe("Streaming to your own channel");
+      expect(enMarketing[`pricing.matrix.${OWN}.note` as keyof typeof enMarketing]).toBe(
+        "Your own channel, like YouTube. Seazn video still costs a Seazn credit per match on every plan, even with an Event Pass.",
+      );
       expect(enMarketing[`pricing.matrix.${COURTS}` as keyof typeof enMarketing]).toBe("Courts streaming at once");
       const courtsNote = enMarketing[`pricing.matrix.${COURTS}.note` as keyof typeof enMarketing];
       expect(courtsNote).toBe(
@@ -1382,8 +1431,9 @@ describe("/pricing's rows that explain themselves: a dotted label and a bubble (
     });
   });
 
-  // D7 review (owner, 2026-12-13): while the pass is off sale its column leaves the table, and "Free on an Event Pass" would be left with two
-  // dashes, which reads as "not free". Such a row leaves with the column.
+  // D7 review (owner, 2026-12-13): while the pass is off sale its column leaves the table. The row used to leave with it ("Free on an Event Pass"
+  // would have been two dashes, which reads as "not free"); Task 7b made it a sentence in every column, so what is left under Community and Pro
+  // is the cost of a match, which is still true and still useful. What must NOT survive is the word "Unlimited": the offer behind it is not on sale.
   describe("while the Event Pass is off sale", () => {
     afterEach(() => {
       sale.event_pass = true;
@@ -1393,8 +1443,9 @@ describe("/pricing's rows that explain themselves: a dotted label and a bubble (
     const labelCells = (table: string) => dataRowsOf(table).map((tr) => strip(/<td[^>]*>([\s\S]*?)<\/td>/.exec(tr)![1]!).trim());
     const columnsOf = (table: string) => [...table.matchAll(/data-pricing-column="([^"]+)"/g)].map((m) => m[1]!);
     const countOf = (markup: string, needle: string) => markup.split(needle).length - 1;
+    const UNLIMITED = "Unlimited streams to your own channel";
 
-    it("drops the one row only the pass ticks, in the table and under every plan, and no other row (the on-sale page is the baseline)", async () => {
+    it("takes the pass's column and its 'Unlimited' off the page, keeps the own-channel row for the plans left, and drops no other row (the on-sale page is the baseline)", async () => {
       const on = await render(D7_ROWS);
       sale.event_pass = false;
       const off = await render(D7_ROWS);
@@ -1405,39 +1456,43 @@ describe("/pricing's rows that explain themselves: a dotted label and a bubble (
       expect(columnsOf(onTable), "on sale: the pass is a column").toContain("event_pass");
       expect(columnsOf(offTable), "off sale: it is not").not.toContain("event_pass");
 
-      // The table: exactly one row went, and it is the pass's own.
+      // The word is on the page while the pass is sold and nowhere (table, accordion, ticket, FAQ) once it is not: no promise of an unsold offer.
+      expect(on.plain, "on sale: the sentence is on the page").toContain(UNLIMITED);
+      expect(off.plain, "off sale: no 'Unlimited streams'").not.toContain(UNLIMITED);
+      expect(off.plain, "...nor the courts line that rode with it").not.toMatch(/up to \d+ courts at once/);
+
+      // The table: the same rows, the own-channel one included, and none appeared.
       const onRows = labelCells(onTable);
       const offRows = labelCells(offTable);
-      const gone = onRows.filter((r) => !offRows.includes(r));
-      console.log(`rows on sale=${onRows.length} off sale=${offRows.length} dropped=${gone.length}`);
+      console.log(`rows on sale=${onRows.length} off sale=${offRows.length}`);
       expect(onRows.length, "anti-vacuity: a real table").toBeGreaterThan(40);
-      expect(gone, "exactly one row left").toHaveLength(1);
-      expect(gone[0]!.startsWith(decode(DICT.en![OWN_KEY]!)), "and it is 'Free on an Event Pass'").toBe(true);
-      expect(offRows.filter((r) => !onRows.includes(r)), "and no row appeared").toEqual([]);
-      expect(offRows.length).toBe(onRows.length - 1);
+      expect(offRows, "the same rows").toEqual(onRows);
+      const own = dataRowsOf(offTable).find((tr) => strip(/<td[^>]*>([\s\S]*?)<\/td>/.exec(tr)![1]!).trim().startsWith(decode(DICT.en![OWN_KEY]!)))!;
+      expect([...own.matchAll(/<td/g)].length, "label + the two plans left").toBe(3);
+      expect(strip(own), "what is left says what a match costs").toContain("1 Seazn credit per match");
       // Its neighbour, the courts row, stays, with one figure per plan still shown (Community and Pro).
       const courtsLabel = decode(DICT.en![`pricing.matrix.${COURTS}`]!);
       const courtsRow = dataRowsOf(offTable).find((tr) => strip(/<td[^>]*>([\s\S]*?)<\/td>/.exec(tr)![1]!).trim().startsWith(courtsLabel));
       expect(courtsRow, "the courts row is still there").toBeDefined();
       expect([...courtsRow!.matchAll(/<td/g)].length, "label + the two plans left").toBe(3);
 
-      // The phone accordion: no pass details, and in the plans that remain the row is gone too (it was listed under all three before).
+      // The phone accordion: no pass details, and the row is listed under the two plans that remain.
       expect(countOf(on.markup, `data-pricing-accordion-row="${OWN_KEY}"`), "on sale: listed under every plan").toBe(PRICING_PLAN_KEYS.length);
-      expect(countOf(off.markup, `data-pricing-accordion-row="${OWN_KEY}"`), "off sale: listed under none").toBe(0);
+      expect(countOf(off.markup, `data-pricing-accordion-row="${OWN_KEY}"`), "off sale: listed under the two left").toBe(PRICING_PLAN_KEYS.length - 1);
       expect(countOf(off.markup, 'data-pricing-accordion-plan="event_pass"')).toBe(0);
-      // Nothing else of the section left with it: each remaining plan lists one row fewer than before.
       for (const plan of PRICING_PLAN_KEYS.filter((p) => p !== "event_pass")) {
-        expect(accordionRows(planDetails(off.markup, plan)).size, `${plan}: one row fewer`).toBe(accordionRows(planDetails(on.markup, plan)).size - 1);
+        expect(accordionRows(planDetails(off.markup, plan)).size, `${plan}: the same rows as before`).toBe(accordionRows(planDetails(on.markup, plan)).size);
       }
     });
 
-    it("puts the row back when the pass is on sale again (the switch, not a stale module state)", async () => {
+    it("puts the pass's column and sentence back when the pass is on sale again (the switch, not a stale module state)", async () => {
       sale.event_pass = false;
       await render(D7_ROWS);
       sale.event_pass = true;
-      const { markup } = await render(D7_ROWS);
+      const { markup, plain } = await render(D7_ROWS);
       expect(tableOf(markup)).toContain(decode(DICT.en![OWN_KEY]!));
       expect(columnsOf(tableOf(markup))).toContain("event_pass");
+      expect(plain).toContain(UNLIMITED);
     });
   });
 });
