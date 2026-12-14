@@ -6,6 +6,7 @@ import {
 } from "@/server/usecases/entitlement-freeze";
 import { getLimit, hasFeature } from "@/lib/entitlements";
 import { LEGACY_FEE_PERCENT_KEY } from "@/lib/fee-rate";
+import { knownPlanKey } from "@/lib/plan-keys";
 import { handler } from "@/lib/http";
 import { ORG_ROLES } from "@/lib/types";
 
@@ -37,7 +38,9 @@ export async function GET(
       join organizations o on o.subscription_id = s.id
       where o.id = ${orgId}`;
 
-    const planKey = sub?.plan_key ?? "community";
+    // The plan the org RESOLVES to, not the raw row: a subscription row naming a key the product does not know (a pass rung, a retired
+    // plan) is Community everywhere a value is resolved, so its key list and the key reported must be Community's too.
+    const planKey = knownPlanKey(sub?.plan_key);
     const status = sub?.status ?? "active";
 
     // The panel must promise exactly what enforcement delivers, so this route

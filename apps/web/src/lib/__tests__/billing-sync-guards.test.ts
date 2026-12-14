@@ -18,7 +18,7 @@ import { afterAll, describe, expect, it, vi } from "vitest";
 import { randomUUID } from "node:crypto";
 import type Stripe from "stripe";
 import { sql } from "@/lib/db";
-import { syncSubscription } from "@/lib/billing";
+import { planKeyForPrice, syncSubscription } from "@/lib/billing";
 import { orgPlanKey } from "@/lib/entitlements";
 import { handleSubscriptionChanged } from "@/server/usecases/billing-events/subscriptions";
 import { processStripeEvent } from "@/server/usecases/billing-events";
@@ -240,6 +240,59 @@ describe.skipIf(!HAS_DB)("syncSubscription — unknown-price guard (P1-5)", () =
       expect(s.plan_key, `${before}: the key on the row`).toBe("community");
       expect(s.status, `${before}: status is still synced`).toBe("active");
       expect(await orgPlanKey(orgId), `${before}: the resolved plan`).toBe("community");
+    }
+  });
+});
+
+// PR 5 (E1a review M1). A price on a `plans` row whose key is no plan the product knows lands the group Community, and it used to do so
+// in silence: the sibling guard logs an absent price, and this one, which downgrades a possibly PAYING org, said nothing. It names the
+// price id and the raw key now, once per lookup. The absent-price guard is the other half of the pair: it keeps its own line, returns null
+// and keeps the org's plan (the P1-5 tests above), and a known price logs nothing at all.
+describe.skipIf(!HAS_DB)("a price on a plan the product does not know is logged loudly (E1a review M1)", () => {
+  const loudLines = (spy: { mock: { calls: unknown[][] } }, needle: string) =>
+    spy.mock.calls.filter((c) => c.some((a) => String(a).includes(needle)));
+
+  it("the lookup logs the price id AND the raw key once, resolves Community, and the webhook path reaches the same line", async () => {
+    const spy = vi.spyOn(console, "error").mockImplementation(() => {});
+    try {
+      const { key, priceId } = await seedPlanWithPrice();
+      expect(await planKeyForPrice(priceId), "the plan the price buys").toBe("community");
+      const lines = loudLines(spy, priceId);
+      expect(lines, "one line, for the price").toHaveLength(1);
+      expect(lines[0]!.map(String).join(" "), "it names the raw key the row carries").toContain(key);
+
+      // The production reader: a paying org's webhook for that price lands the group Community, and the line fires for it too.
+      spy.mockClear();
+      const subId = "sub_" + uniq();
+      const orgId = await seedOrg({ plan: "pro", subId });
+      await handleSubscriptionChanged(stripeSub({ id: subId, priceId }));
+      expect(loudLines(spy, priceId), "the webhook path logs the same line").toHaveLength(1);
+      expect((await readSub(orgId)).plan_key).toBe("community");
+    } finally {
+      spy.mockRestore();
+    }
+  });
+
+  it("the positive pair: a price on a plan the product knows logs nothing, and an absent price is null with its own line only on the sync path", async () => {
+    const spy = vi.spyOn(console, "error").mockImplementation(() => {});
+    try {
+      const proPrice = `price_pro_${uniq()}`;
+      knownPrices.rows.set(proPrice, "pro");
+      expect(await planKeyForPrice(proPrice)).toBe("pro");
+      const absent = `price_absent_${uniq()}`;
+      expect(await planKeyForPrice(absent), "an absent price is null, not Community").toBeNull();
+      expect(spy, "neither lookup logs by itself").not.toHaveBeenCalled();
+
+      // The absent price through the sync: the org keeps its plan (P1-5, unchanged) and the line is the sibling's, not this one's.
+      const subId = "sub_" + uniq();
+      const orgId = await seedOrg({ plan: "pro", subId });
+      await syncSubscription(orgId, stripeSub({ id: subId, priceId: absent }));
+      expect((await readSub(orgId)).plan_key, "P1-5: the plan is kept").toBe("pro");
+      const lines = loudLines(spy, absent);
+      expect(lines, "exactly one line for the absent price").toHaveLength(1);
+      expect(String(lines[0]![0]), "and it is the unknown-price line").toContain("unknown price");
+    } finally {
+      spy.mockRestore();
     }
   });
 });

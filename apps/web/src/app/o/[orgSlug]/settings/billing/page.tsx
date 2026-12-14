@@ -152,10 +152,9 @@ export default async function BillingPage({
 
   const planKey = sub?.plan_key ?? "community";
   const status = sub?.status ?? "active";
-  // Entitlements v18 (V393): `pro_plus` is retired, so "paid" is simply
-  // "not Community" — it also covers a comped `enterprise` org, which is
-  // just as paid as one on Pro and must not see the upgrade section either.
-  const isPaid = planKey !== "community";
+  // "Paid" is the one definition (`isPaidPlan`: a plan the product knows, and not Community). A row naming a key the product does not
+  // know (a pass rung, a retired plan) resolves Community everywhere else, so it must not read as paid here and hide the upgrade section.
+  const isPaid = isPaidPlan(planKey);
   // One trial per org (V277): the upgrade CTA must not promise a trial the
   // checkout won't grant.
   const trialAvailable = !sub?.trial_used_at;

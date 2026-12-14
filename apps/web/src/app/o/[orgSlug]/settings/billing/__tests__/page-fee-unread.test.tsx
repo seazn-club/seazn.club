@@ -18,6 +18,8 @@ const h = vi.hoisted(() => ({
   // plan key -> the stored rate; a missing key or a non-number is a row the reader refuses.
   rates: {} as Record<string, number | "unread" | "boom">,
   planKey: "community",
+  // The key on the subscription ROW when it differs from the resolver's answer (a stray key the product does not know).
+  rowPlanKey: undefined as string | undefined,
   panelFee: undefined as unknown,
   panelMounted: 0,
   // F2: the figure rows' source (`loadPricingMatrix`). `null` makes the read throw, the soft-fail path.
@@ -41,7 +43,7 @@ vi.mock("@/lib/db", () => ({
         {
           id: "sub-1",
           org_id: "org-1",
-          plan_key: h.planKey,
+          plan_key: h.rowPlanKey ?? h.planKey,
           status: "active",
           trial_used_at: null,
           trial_end: null,
@@ -72,7 +74,8 @@ vi.mock("@/server/usecases/credits-tab", () => ({ getCreditsTab: async () => ({ 
 vi.mock("@/server/usecases/entitlement-freeze", () => ({ countActiveCompetitions: async () => 0, countPublicDashboards: async () => 0 }));
 vi.mock("@/lib/entitlements", () => ({
   getLimit: async () => null,
-  isPaidPlan: (k: string) => k !== "community",
+  // The one definition: Pro is paid; Community and every key the product does not know are not.
+  isPaidPlan: (k: string) => k === "pro",
   isPlanLapsed: () => false,
   orgPlanKey: async () => h.planKey,
 }));
@@ -141,6 +144,7 @@ const render = async (): Promise<string> => {
 beforeEach(() => {
   h.rates = { community: 500, pro: 300 };
   h.planKey = "community";
+  h.rowPlanKey = undefined;
   h.panelFee = undefined;
   h.panelMounted = 0;
   h.matrix = {};
@@ -184,6 +188,24 @@ describe("the billing page's quoted card rates (A2b fix round 1, M1)", () => {
     expect(html, "no placeholder leaks").not.toMatch(/\{fee\}/);
     expect(h.panelMounted).toBe(1);
     expect(h.panelFee).toBeNull();
+  });
+
+  // PR 5 (E1a review M3). The page's `isPaid` was "the row's key is not community", so a row naming a key the product does not know (a pass
+  // rung that landed on a subscription, a retired plan) read as PAID: the upgrade section vanished and a Downgrade offer stood in for it.
+  // That key resolves Community everywhere else, so the page offers the upgrade, as it does for Community itself.
+  it("a subscription row naming a plan the product does not know reads as Community: the upgrade section is there, and a Pro row has none", async () => {
+    h.planKey = "community";
+    h.rowPlanKey = "event_pass";
+    const stray = await render();
+    expect(stray, "the upgrade section renders for a stray key").toContain('id="upgrade"');
+    // The positive pair: a real Pro org's page has no upgrade section (so the assertion above is not a page that always renders it).
+    h.planKey = "pro";
+    h.rowPlanKey = undefined;
+    const pro = await render();
+    expect(pro, "a Pro row: no upgrade section").not.toContain('id="upgrade"');
+    // And Community itself, the control the stray key must read as.
+    h.planKey = "community";
+    expect(await render()).toContain('id="upgrade"');
   });
 
   it("only the unreadable-rate refusal is swallowed: any other failure reading a rate still fails the page", async () => {

@@ -14,7 +14,7 @@ import {
 import { requireSubscriptionIdForOrg, subscriptionIdForOrg } from "@/lib/billing-group";
 import { LIVE_SUBSCRIPTION_STATUSES, hasLiveSubscription } from "@/lib/subscription-status";
 import { grantTrialForRow } from "@/lib/credits";
-import { knownPlanKey } from "@/lib/plan-keys";
+import { knownPlanKey, knownPlanKeyForPrice } from "@/lib/plan-keys";
 import { PASS_KEYS, isPassKey, isRetiredPassKey, type PassKey } from "@/lib/currency";
 import stripePlans from "@/config/stripe-plans.json";
 import { grantPassPurchaseCredits } from "@/lib/pass-purchase-grants";
@@ -697,7 +697,7 @@ export async function planKeyForPrice(priceId: string): Promise<string | null> {
     select key from plans
     where stripe_price_id_monthly = ${priceId}
        or stripe_price_id_annual  = ${priceId}`;
-  return row ? knownPlanKey(row.key) : null;
+  return row ? knownPlanKeyForPrice(row.key, priceId) : null;
 }
 
 /**

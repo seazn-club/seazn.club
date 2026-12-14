@@ -79,3 +79,27 @@ describe.skipIf(!HAS_DB)("the org entitlements read carries the charged fee rate
     expect(checked).toBeGreaterThan(0);
   });
 });
+
+// PR 5 (E1a review M3). The route listed the keys of the RAW `subscriptions.plan_key`. A row naming a key the product does not know (a pass
+// rung that was written onto a subscription, a retired plan) listed THAT plan's keys, so the panel showed the pass rung's shorter menu while
+// every value, resolved through `knownPlanKey`, was Community's. The list is now the resolved plan's, and the reported key is too.
+describe.skipIf(!HAS_DB)("the org entitlements read lists the plan the org RESOLVES to (E1a review M3)", () => {
+  it("an org whose subscription row names a pass rung reads as Community: Community's keys and plan_key, not the rung's", async () => {
+    const [{ n: communityKeys }] = await sql<{ n: number }[]>`select count(*)::int as n from plan_entitlements where plan_key = 'community'`;
+    const [{ n: rungKeys }] = await sql<{ n: number }[]>`select count(*)::int as n from plan_entitlements where plan_key = 'event_pass'`;
+    // The differential: with equal menus the raw read and the resolved one would agree and this test would witness nothing.
+    expect(rungKeys, "premise: the rung's menu differs from Community's").not.toBe(communityKeys);
+
+    const orgId = await orgOn("community");
+    await setOrgPlan(orgId, "event_pass");
+    const rows = await sql<{ feature_key: string }[]>`select feature_key from plan_entitlements where plan_key = 'community'`;
+    const expected = rows.map((r) => r.feature_key).filter((k) => k !== LEGACY_FEE_PERCENT_KEY).sort();
+    expect(expected.length, "anti-vacuity: Community's row has keys").toBeGreaterThan(10);
+
+    for (const call of [1, 2]) {
+      const read1 = await read(orgId);
+      expect(read1.plan_key, `call ${call}: the reported key is the resolved plan`).toBe("community");
+      expect(Object.keys(read1.entitlements).sort(), `call ${call}: Community's keys`).toEqual(expected);
+    }
+  });
+});

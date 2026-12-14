@@ -13,3 +13,15 @@ import { PLAN_KEYS, type PlanKey } from "@/lib/types";
 export function knownPlanKey(raw: unknown): PlanKey {
   return typeof raw === "string" && (PLAN_KEYS as readonly string[]).includes(raw) ? (raw as PlanKey) : "community";
 }
+
+/**
+ * `knownPlanKey` for the key of a `plans` row found behind a Stripe price, and LOUD about it: a price that maps to a plan the product does
+ * not know lands the group Community, which downgrades a possibly paying customer, so a drift we never see is a drift nobody fixes. The
+ * line names the price id and the raw key, the two things a human needs to find the row (the sibling guard in `syncSubscriptionForGroup`
+ * logs a price on NO row; this one is a price on a row with the wrong key).
+ */
+export function knownPlanKeyForPrice(rawKey: string, priceId: string): PlanKey {
+  const plan = knownPlanKey(rawKey);
+  if (plan !== rawKey) console.error("planKeyForPrice: a price on a plan the product does not know lands Community", priceId, rawKey);
+  return plan;
+}
