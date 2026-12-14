@@ -19,7 +19,8 @@ const field = (n: number): ActiveEntrant[] => Array.from({ length: n }, (_, i) =
 function drawn(stage: FormatStage, n: number): number {
   const cfg = (stage.config ?? {}) as Record<string, unknown>;
   if (stage.kind === "swiss") {
-    const rounds = typeof cfg.rounds === "number" ? cfg.rounds : swissRoundsDefault(n);
+    // P1 G3 (#76): an automatic count is the field's default, whatever placeholder is stored beside it.
+    const rounds = cfg.roundsAuto === true || typeof cfg.rounds !== "number" ? swissRoundsDefault(n) : cfg.rounds;
     return rounds * Math.ceil(n / 2);
   }
   return generate(stage.kind, cfg, field(n), new Map()).length;
@@ -35,6 +36,7 @@ const GROWING: [string, FormatStage][] = [
   ["swiss at the field's default rounds", { kind: "swiss", config: {} }],
   ["swiss of 7 rounds", { kind: "swiss", config: { rounds: 7 } }],
   ["swiss of 15 rounds", { kind: "swiss", config: { rounds: 15 } }],
+  ["swiss with an automatic count", { kind: "swiss", config: { rounds: 5, roundsAuto: true } }],
   ["knockout", { kind: "knockout", config: {} }],
   ["knockout with a third-place match", { kind: "knockout", config: { thirdPlace: true } }],
   ["double elimination", { kind: "double_elim", config: {} }],

@@ -178,7 +178,7 @@ describe.skipIf(!HAS_DB)("createFromTemplate (D1a, P4)", () => {
     expect(any, "the sweep reached the any-sport template").toBe(1);
   });
 
-  it("wc32's group stage snapshots config.pools.count from its `groups` sugar; swiss11's config.rounds passes through", async () => {
+  it("wc32's group stage snapshots config.pools.count from its `groups` sugar; swiss11 stores an automatic round count", async () => {
     await seedTemplateSportCatalog();
     const { auth } = await seedOrg("pro");
     const wc32 = await createFromTemplate(auth, {
@@ -199,9 +199,11 @@ describe.skipIf(!HAS_DB)("createFromTemplate (D1a, P4)", () => {
       visibility: "private",
     });
     const swissStageId = swiss.divisions[0]!.stages[0]!.id;
-    const [swissStage] = await sql<{ config: { rounds?: number } }[]>`
+    const [swissStage] = await sql<{ config: { rounds?: number; roundsAuto?: boolean } }[]>`
       select config from stages where id = ${swissStageId}`;
-    expect(swissStage!.config.rounds).toBe(11);
+    // P1 G3 (#76), catalog version 2: the count follows the field at the first draw; 5 is only the placeholder it holds until then.
+    expect(getTemplate("swiss11")!.version).toBe(2);
+    expect({ rounds: swissStage!.config.rounds, roundsAuto: swissStage!.config.roundsAuto }).toEqual({ rounds: 5, roundsAuto: true });
   });
 
   it("BG-SW-1 the template door stores chess: true on a boardgame Swiss (swiss11), and nothing on a tennis Swiss", async () => {

@@ -292,6 +292,9 @@ export const StageConfig = z
     // is refused by NAME too (`CreateStage`'s check below, 422 AMERICANO_ROUNDS_INVALID); a Swiss keeps the plain floor.
     rounds: z.number().int().min(FORMAT_BOUNDS.swissRounds.min).optional()
       .meta({ description: "Swiss: the rounds (at least 1). Americano: the rotation's rounds, a whole number from 1 to 60 - any other is refused 422 AMERICANO_ROUNDS_INVALID `{min, max}`." }),
+    // P1 G3 (#76): set by the "Swiss" template. While the stage has no match, `rounds` is a placeholder: the first draw stores
+    // the default for its field and keeps the flag (an Undo back to no matches recomputes); saving a number ends it.
+    roundsAuto: z.boolean().optional().meta({ description: "Swiss: the round count follows the number of players. While the stage has no matches, `rounds` is a placeholder and the first draw stores the default for the field; changing the count with `PATCH /stages/{id}` stores `false`." }),
     chess: z.boolean().optional(),
     // W3 T18 (RB3-7(c), signed 252; X-SW-18): a requested half-point or zero-point bye is DEFERRED — no path, and the one
     // key a client would reach for refuses by name (`http.ts` answers 400 SWISS_REQUESTED_BYES_DEFERRED with the guidance).

@@ -123,14 +123,14 @@ describe.each(LOCALES)("SwissRoundsDialog (X-SW-17, owner pick B) [%s]", (locale
   it("5 → 3 on a field of 6: before Save it names rounds 4 to 5 and their 6 unplayed matches; Save sends 3 once and closes", async () => {
     const d = open({ control: control({ field: 6, rounds: 5 }), fixtures: shells(6, 5) });
     // Opens on the stored count, nothing to save, no preview.
-    expect(textOf(d.get("stage-rounds-value"))).toBe("5");
+    expect(propsOf(d.get("stage-rounds-value")).value).toBe("5");
     expect(d.disabled("stage-rounds-save"), "the same count is nothing to save").toBe(true);
     expect(d.find("stage-rounds-preview")).toBeUndefined();
     expect(textOf(d.get("stage-rounds-guidance"))).toBe(fill(D["swiss.rounds.guidance.other"]!, { n: 6, count: 3, hardMax: 5 }));
 
     d.press("stage-rounds-fewer");
     d.press("stage-rounds-fewer");
-    expect(textOf(d.get("stage-rounds-value"))).toBe("3");
+    expect(propsOf(d.get("stage-rounds-value")).value).toBe("3");
     expect(textOf(d.get("stage-rounds-removed"))).toBe(fill(D["stage.rounds.preview.removeMany.other"]!, { from: 4, to: 5, count: 6 }));
     expect(d.find("stage-rounds-added")).toBeUndefined();
     expect(textOf(d.get("stage-rounds-preview")), "and that Undo can't bring them back").toContain(D["swiss.refusal.SWISS_ROUNDS_CHANGE_NOT_UNDOABLE"]);
@@ -147,7 +147,7 @@ describe.each(LOCALES)("SwissRoundsDialog (X-SW-17, owner pick B) [%s]", (locale
     const up = open({ control: control({ field: 6, rounds: 4 }), fixtures: shells(6, 4) });
     expect(up.disabled("stage-rounds-more")).toBe(false);
     up.press("stage-rounds-more");
-    expect(textOf(up.get("stage-rounds-value"))).toBe(String(HARD_MAX(6)));
+    expect(propsOf(up.get("stage-rounds-value")).value).toBe(String(HARD_MAX(6)));
     expect(up.disabled("stage-rounds-more"), "the hard max is the ceiling").toBe(true);
     expect(textOf(up.get("stage-rounds-added"))).toBe(fill(D["stage.rounds.preview.addOne.other"]!, { round: 5, count: 3 }));
     expect(textOf(up.get("stage-rounds-warn")), "above the safe max ⌊6/2⌋ = 3: the T11 warning").toBe(
@@ -158,7 +158,7 @@ describe.each(LOCALES)("SwissRoundsDialog (X-SW-17, owner pick B) [%s]", (locale
     const down = open({ control: control({ field: 6, rounds: 3 }), fixtures: seatRound(seatRound(shells(6, 3), 1), 2) });
     expect(down.find("stage-rounds-min"), "not at the floor yet").toBeUndefined();
     down.press("stage-rounds-fewer");
-    expect(textOf(down.get("stage-rounds-value"))).toBe("2");
+    expect(propsOf(down.get("stage-rounds-value")).value).toBe("2");
     expect(down.disabled("stage-rounds-fewer"), "the paired round is the floor").toBe(true);
     expect(textOf(down.get("stage-rounds-min"))).toBe(D["swiss.refusal.SWISS_ROUNDS_BELOW_SEATED"]);
     expect(down.disabled("stage-rounds-save"), "2 still goes through").toBe(false);
@@ -175,6 +175,71 @@ describe.each(LOCALES)("SwissRoundsDialog (X-SW-17, owner pick B) [%s]", (locale
     expect(d.find("stage-rounds-above-max")).toBeUndefined();
     expect(d.disabled("stage-rounds-save")).toBe(false);
     expect(textOf(d.get("stage-rounds-removed"))).toBe(fill(D["stage.rounds.preview.removeMany.other"]!, { from: 4, to: 5, count: 6 }));
+  });
+
+  // P1 G3 (#76): the count is a number box as well as a stepper. `type` writes what a person typed into it.
+  const type = (d: ReturnType<typeof open>, text: string) =>
+    (propsOf(d.get("stage-rounds-value")).onChange as (e: { target: { value: string } }) => void)({ target: { value: text } });
+
+  it("typed empty, 0 and max+1 keep Save disabled and name the range; the max saves", async () => {
+    const max = HARD_MAX(6);
+    let refused = 0;
+    for (const typed of ["", "0", String(max + 1), "2.5", "-1"]) {
+      const d = open({ control: control({ field: 6 }) });
+      type(d, typed);
+      expect(d.disabled("stage-rounds-save"), `typed ${JSON.stringify(typed)}`).toBe(true);
+      expect(textOf(d.get("stage-rounds-range")), `typed ${JSON.stringify(typed)}`).toBe(
+        fill(D["stage.rounds.dialog.range"]!, { min: 1, max }),
+      );
+      expect(d.find("stage-rounds-warn"), "nothing is said about a number that was not typed").toBeUndefined();
+      expect(d.find("stage-rounds-preview")).toBeUndefined();
+      refused += 1;
+    }
+    expect(refused, "anti-vacuity").toBe(5);
+    const d = open({ control: control({ field: 6, rounds: 3 }) });
+    type(d, String(max));
+    expect(d.find("stage-rounds-range")).toBeUndefined();
+    expect(d.disabled("stage-rounds-save"), "the max is in range").toBe(false);
+    d.press("stage-rounds-save");
+    await flush();
+    expect(d.calls.save).toEqual([max]);
+  });
+
+  it("a typed count below a paired round is out of range too: the floor is the latest paired round", () => {
+    const d = open({ control: control({ field: 6 }), fixtures: seatRound(shells(6, 5), 3) });
+    type(d, "2");
+    expect(d.disabled("stage-rounds-save")).toBe(true);
+    expect(textOf(d.get("stage-rounds-range"))).toBe(fill(D["stage.rounds.dialog.range"]!, { min: 3, max: HARD_MAX(6) }));
+    type(d, "3");
+    expect(d.find("stage-rounds-range")).toBeUndefined();
+    expect(d.disabled("stage-rounds-save")).toBe(false);
+  });
+
+  it("an automatic stage opens at the field's number with Save on: saving it is how the number is fixed", async () => {
+    const d = open({ control: control({ field: 8, rounds: 3, automatic: true }) });
+    expect(propsOf(d.get("stage-rounds-value")).value).toBe("3");
+    expect(d.disabled("stage-rounds-save"), "nothing typed, still savable").toBe(false);
+    d.press("stage-rounds-save");
+    await flush();
+    expect(d.calls.save).toEqual([3]);
+    const fixed = open({ control: control({ field: 8, rounds: 3 }) });
+    expect(fixed.disabled("stage-rounds-save"), "without the automatic flag an unchanged count is not saved").toBe(true);
+  });
+
+  it("the chip says Automatic, never a number, while the count is automatic", () => {
+    const rail = (c: SwissRoundControl): SwissRoundsRail => ({
+      control: c,
+      fixtures: [],
+      onSave: async () => null,
+      onAddRound: async () => null,
+      onFinish: async () => null,
+    });
+    const chipText = (c: SwissRoundControl) =>
+      renderToStaticMarkup(<SwissRoundsChip stageId="s1" busy={null} rail={rail(c)} onOpen={() => {}} />);
+    const auto = chipText(control({ field: 8, rounds: 3, automatic: true }));
+    expect(auto).toContain(fill(D["stage.rounds.chip"]!, { n: D["swiss.rounds.automatic"]! }));
+    expect(auto).not.toContain(">" + fill(D["stage.rounds.chip"]!, { n: 3 }) + "<");
+    expect(chipText(control({ field: 8, rounds: 3 }))).toContain(fill(D["stage.rounds.chip"]!, { n: 3 }));
   });
 
   it("the empty case: nothing drawn yet — the change is only stored, and the dialog says Generate makes the rounds", () => {

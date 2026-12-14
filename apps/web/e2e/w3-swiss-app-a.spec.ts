@@ -1215,9 +1215,16 @@ test.describe("X-SW-17 edit rounds, then add a round after play", () => {
       await expect(dialog.getByTestId("stage-rounds-more"), "5 is the hard max for 6").toBeDisabled();
       await dialog.getByTestId("stage-rounds-fewer").click();
       await dialog.getByTestId("stage-rounds-fewer").click();
-      await expect(dialog.getByTestId("stage-rounds-value")).toHaveText("3");
+      await expect(dialog.getByTestId("stage-rounds-value")).toHaveValue("3");
       await expect(dialog.getByTestId("stage-rounds-removed")).toHaveText(fill("stage.rounds.preview.removeMany.other", { from: 4, to: 5, count: 6 }));
       expect(await roundsIn(), "nothing written before Save").toEqual([1, 2, 3, 4, 5]);
+      // P1 G3 (#76): the count is a box too. Empty is not 0: Save waits and the range is named; then the typed 3 is what saves.
+      const box = dialog.getByTestId("stage-rounds-value");
+      await box.fill("");
+      await expect(dialog.getByTestId("stage-rounds-save")).toBeDisabled();
+      await expect(dialog.getByTestId("stage-rounds-range")).toHaveText(fill("stage.rounds.dialog.range", { min: 1, max: 5 }));
+      await box.fill("3");
+      await expect(dialog.getByTestId("stage-rounds-range")).toHaveCount(0);
       const saved = page.waitForResponse((res) => res.url().endsWith(`/api/v1/stages/${r.stageId}`) && res.request().method() === "PATCH");
       await dialog.getByTestId("stage-rounds-save").click();
       expect((await saved).status(), "Save writes once").toBe(200);

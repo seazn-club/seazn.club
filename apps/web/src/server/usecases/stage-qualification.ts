@@ -28,6 +28,7 @@ import "server-only";
 import type { PointsRule } from "@seazn/engine/competition";
 import { withTenant } from "@/lib/db";
 import { stageTableRulesDocs } from "@/server/engine-db/table-rules";
+import { resolveAutoSwissRounds } from "@/server/usecases/swiss-auto-rounds";
 import type { AuthCtx } from "@/server/api-v1/auth";
 import type { QualStage } from "@/server/public-site/division-qualification";
 
@@ -41,15 +42,19 @@ export async function listStageQualificationMeta(
   stageIds: readonly string[],
 ): Promise<Map<string, StageQualMetaRow>> {
   if (stageIds.length === 0) return new Map();
-  const { rows, tableRules } = await withTenant(auth.orgId, async (tx) => ({
-    rows: await tx<({ stage_id: string } & StageQualMetaRow)[]>`
-      select s.id as stage_id, q.*
+  const { rows, tableRules } = await withTenant(auth.orgId, async (tx) => {
+    const rows = await tx<({ stage_id: string; rounds_auto?: boolean | null } & StageQualMetaRow)[]>`
+      select s.id as stage_id, q.*,
+             -- P1 G3 (#76): an automatic Swiss with no match drawn (resolved below, then dropped).
+             (s.kind = 'swiss' and s.config -> 'roundsAuto' = 'true'::jsonb
+              and not exists (select 1 from fixtures f where f.stage_id = s.id)) as rounds_auto
       from stages s
       cross join lateral stage_qualification_meta(s.id) q
-      where s.id = any(${[...stageIds]}::uuid[])`,
+      where s.id = any(${[...stageIds]}::uuid[])`;
+    await resolveAutoSwissRounds(tx, rows, (r) => r.stage_id);
     // only the stages RLS let through above (an id of another org's stage matches no row there, so none is read here)
-    tableRules: await stageTableRulesDocs(tx, stageIds),
-  }));
+    return { rows, tableRules: await stageTableRulesDocs(tx, stageIds) };
+  });
   return new Map(rows.map(({ stage_id, ...meta }) => [stage_id, { ...meta, table_rules: tableRules[stage_id] ?? null }]));
 }
 

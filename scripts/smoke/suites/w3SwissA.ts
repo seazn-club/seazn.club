@@ -41,7 +41,8 @@ import { swissDrawSeed, swissRoundOneOrder } from "../../../apps/web/src/lib/swi
  * the one write that needs DATABASE_URL is T6's stamp of `entrants.swiss_first_round` — a round-2 start set BEFORE Start,
  * which no route writes (Task 9's writer stamps only an arrival after Start) — and without it that check fails rather
  * than skips. Every check is counted, and a run that checked nothing fails.
- * P1 G3 (#75): one Generate with `pairRoundOne` creates every round AND seats round 1.
+ * P1 G3 (#75): one Generate with `pairRoundOne` creates every round AND seats round 1. P1 G3 (#76): the "Swiss" template's
+ * automatic round count is read off the field at the draw (8 entrants: 3 rounds).
  * SMOKE_ONLY=w3SwissA runs it alone (SELECTABLE_SUITES).
  */
 export async function w3SwissASuite(): Promise<void> {
@@ -61,8 +62,9 @@ export async function w3SwissASuite(): Promise<void> {
   // moves the Swiss cut after the knockout began leaves every bracket seat, and the swiss-cut route names who is out and
   // who is in — null before the correction) + T18: 1 (a stage config naming requestedByes is refused 400
   // SWISS_REQUESTED_BYES_DEFERRED with the guidance on create, replace and PATCH, and the stages read back unchanged)
-  // + P1 G3 #75: 1 (one Generate with pairRoundOne creates every round's matches and seats round 1 only).
-  const EXPECTED_CHECKS = 24;
+  // + P1 G3 #75: 1 (one Generate with pairRoundOne creates every round's matches and seats round 1 only) + #76: 1 (the
+  // Swiss template's 8-entrant division draws with 3 rounds, rulebook §3.1's recommendation, not the placeholder 5).
+  const EXPECTED_CHECKS = 25;
   let checked = 0;
   const w3Check = (label: string, cond: boolean) => {
     checked++;
@@ -1135,6 +1137,31 @@ export async function w3SwissASuite(): Promise<void> {
     w3Check(
       "w3a P1 G3 #75: one Generate with pairRoundOne creates three rounds of three boards and seats round 1 only" +
         (ok ? "" : ` — status ${drawn.status}, created ${created}, rows ${rows.length}, seated ${seatedIn(1)}/${seatedIn(2)}/${seatedIn(3)}`),
+      ok,
+    );
+  }
+
+  // P1 G3 (#76) — the "Swiss" template: the round count is automatic until the draw, then follows the field.
+  {
+    const made = v1data<{ divisions: { id: string; stages: { id: string }[] }[] } | undefined>(
+      await v1(owner, "/api/v1/competitions/from-template", "POST", {
+        template_key: "swiss11", name: `W3a Swiss template ${tag}`, ends_on: "2030-12-31",
+      }),
+    );
+    const divId = made?.divisions[0]?.id;
+    const stageId = made?.divisions[0]?.stages[0]?.id;
+    await v1(owner, `/api/v1/divisions/${divId}/entrants`, "POST",
+      Array.from({ length: 8 }, (_, i) => ({ kind: "individual", display_name: `Tpl ${i + 1} ${tag}`, seed: i + 1 })));
+    const drawn = await v1(owner, `/api/v1/stages/${stageId}/generate`, "POST", { pairRoundOne: true });
+    const rows = (v1data<Fx[] | undefined>(await v1(owner, `/api/v1/divisions/${divId}/fixtures`)) ?? []).filter((f) => f.stage_id === stageId);
+    const stored = (v1data<{ id: string; config: { rounds?: number; roundsAuto?: boolean } }[] | undefined>(
+      await v1(owner, `/api/v1/divisions/${divId}/stages`),
+    ) ?? []).find((s) => s.id === stageId)?.config;
+    const maxRound = rows.reduce((m, f) => Math.max(m, f.round_no), 0);
+    const ok = drawn.status === 200 && stored?.rounds === 3 && stored.roundsAuto === true && rows.length === 12 && maxRound === 3;
+    w3Check(
+      "w3a P1 G3 #76: the Swiss template's 8-entrant division draws 3 rounds of 4 boards, the count taken from the field" +
+        (ok ? "" : ` — status ${drawn.status}, stored ${JSON.stringify(stored)}, rows ${rows.length}, rounds ${maxRound}`),
       ok,
     );
   }

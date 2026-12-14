@@ -18963,6 +18963,10 @@
                             "minimum": 1,
                             "maximum": 9007199254740991
                           },
+                          "roundsAuto": {
+                            "description": "Swiss: the round count follows the number of players. While the stage has no matches, `rounds` is a placeholder and the first draw stores the default for the field; changing the count with `PATCH /stages/{id}` stores `false`.",
+                            "type": "boolean"
+                          },
                           "chess": {
                             "type": "boolean"
                           },
@@ -19475,6 +19479,10 @@
                               "type": "integer",
                               "minimum": 1,
                               "maximum": 9007199254740991
+                            },
+                            "roundsAuto": {
+                              "description": "Swiss: the round count follows the number of players. While the stage has no matches, `rounds` is a placeholder and the first draw stores the default for the field; changing the count with `PATCH /stages/{id}` stores `false`.",
+                              "type": "boolean"
                             },
                             "chess": {
                               "type": "boolean"
@@ -20525,6 +20533,10 @@
                             "minimum": 1,
                             "maximum": 9007199254740991
                           },
+                          "roundsAuto": {
+                            "description": "Swiss: the round count follows the number of players. While the stage has no matches, `rounds` is a placeholder and the first draw stores the default for the field; changing the count with `PATCH /stages/{id}` stores `false`.",
+                            "type": "boolean"
+                          },
                           "chess": {
                             "type": "boolean"
                           },
@@ -21037,6 +21049,10 @@
                               "type": "integer",
                               "minimum": 1,
                               "maximum": 9007199254740991
+                            },
+                            "roundsAuto": {
+                              "description": "Swiss: the round count follows the number of players. While the stage has no matches, `rounds` is a placeholder and the first draw stores the default for the field; changing the count with `PATCH /stages/{id}` stores `false`.",
+                              "type": "boolean"
                             },
                             "chess": {
                               "type": "boolean"

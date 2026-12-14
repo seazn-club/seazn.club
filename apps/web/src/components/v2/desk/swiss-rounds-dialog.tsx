@@ -99,7 +99,8 @@ export function SwissRoundsChip({
 }) {
   const msg = useMsg();
   const [editing, setEditing] = useState(false);
-  const label = msg("stage.rounds.chip", { n: rail.control.rounds });
+  // P1 G3 (#76): an automatic count is a number nobody chose - the chip says so instead.
+  const label = msg("stage.rounds.chip", { n: rail.control.automatic ? msg("swiss.rounds.automatic") : rail.control.rounds });
   const dialog =
     editing &&
     typeof document !== "undefined" &&
@@ -298,19 +299,26 @@ export function SwissRoundsDialog({ stageId, control, fixtures, onSave, onAddRou
   const msg = useMsg();
   const plural = useMsgPlural();
   const from = control.rounds;
-  const [value, setValue] = useState(from);
+  // P1 G3 (#76): the count is typed or stepped. The box keeps what was typed; only a whole number is a count (empty is not 0).
+  const [text, setText] = useState(String(from));
+  const value = /^\d+$/.test(text.trim()) ? Number(text) : null;
+  const setValue = (next: number) => setText(String(next));
   const [saving, setSaving] = useState(false);
   const [refusal, setRefusal] = useState<SwissRoundsRefusal | null>(null);
 
-  const preview = swissRoundsEditPreview({ fixtures, from, to: value, control });
-  const changed = value !== from;
-  const refused = preview.judgement?.verdict === "refuse";
+  // A count below 1 (or none) previews nothing: the judgement refuses such a number outright.
+  const judged = value !== null && value >= 1 ? value : null;
+  const preview = swissRoundsEditPreview({ fixtures, from, to: judged ?? from, control });
+  const inRange = value !== null && value >= preview.min && value <= preview.max;
+  // An automatic count is saved as it stands too: that is how the organiser fixes the number shown.
+  const changed = value !== from || control.automatic === true;
+  const refused = judged !== null && preview.judgement?.verdict === "refuse";
   const guidance = control.field === null ? null : swissRoundsGuidanceLine(control.field, plural);
-  const warn = preview.judgement ? swissRoundsWarnNotice(preview.judgement, plural) : null;
+  const warn = judged !== null && preview.judgement ? swissRoundsWarnNotice(preview.judgement, plural) : null;
   // T12 Fix round 1 (review m4): once the server says the count is fixed (or the refreshed read does), nothing here can
   // change it — the stepper and Save go inactive and the preview of a change that will not happen goes.
   const locked = control.started || refusal?.code === "SWISS_ROUNDS_LOCKED";
-  const canSave = changed && !refused && !locked && value >= preview.min && !saving;
+  const canSave = changed && inRange && !refused && !locked && !saving;
   const labelId = `stage-rounds-label-${stageId}`;
 
   const run = async (write: () => Promise<SwissRoundsRefusal | null>) => {
@@ -359,31 +367,43 @@ export function SwissRoundsDialog({ stageId, control, fixtures, onSave, onAddRou
               type="button"
               aria-label={msg("stage.rounds.dialog.fewer")}
               data-testid="stage-rounds-fewer"
-              disabled={saving || locked || value <= preview.min}
-              onClick={() => setValue((v) => v - 1)}
+              disabled={saving || locked || value === null || value <= preview.min}
+              onClick={() => setValue((value ?? from) - 1)}
               className={stepClass}
             >
               <span aria-hidden="true">−</span>
             </button>
-            <output
-              aria-live="polite"
+            <input
+              type="number"
+              inputMode="numeric"
+              min={preview.min}
+              max={preview.max}
+              step={1}
+              value={text}
+              disabled={saving || locked}
+              onChange={(e) => setText(e.target.value)}
+              aria-labelledby={labelId}
+              aria-invalid={!inRange}
               data-testid="stage-rounds-value"
-              className="grid h-11 min-w-12 place-items-center border-x border-purple-100 px-2 text-lg font-semibold tabular-nums text-slate-900"
-            >
-              {value}
-            </output>
+              className="h-11 w-16 border-x border-purple-100 bg-white px-1 text-center text-lg font-semibold tabular-nums text-slate-900 [appearance:textfield] disabled:text-slate-500 [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none"
+            />
             <button
               type="button"
               aria-label={msg("stage.rounds.dialog.more")}
               data-testid="stage-rounds-more"
-              disabled={saving || locked || value >= preview.max}
-              onClick={() => setValue((v) => v + 1)}
+              disabled={saving || locked || value === null || value >= preview.max}
+              onClick={() => setValue((value ?? from) + 1)}
               className={stepClass}
             >
               <span aria-hidden="true">+</span>
             </button>
           </div>
         </div>
+        {!inRange && !locked && (
+          <p data-testid="stage-rounds-range" role="alert" className="rounded-md bg-red-50 px-3 py-2 text-sm text-red-700">
+            {msg("stage.rounds.dialog.range", { min: preview.min, max: preview.max })}
+          </p>
+        )}
         {(guidance || (value === preview.min && preview.min > 1)) && (
           <div className="space-y-1 text-xs leading-snug text-slate-500">
             {guidance && <p data-testid="stage-rounds-guidance">{guidance}</p>}
@@ -402,7 +422,7 @@ export function SwissRoundsDialog({ stageId, control, fixtures, onSave, onAddRou
             {warn}
           </p>
         )}
-        {changed && !refused && !locked && (
+        {changed && inRange && !refused && !locked && (
           <div
             data-testid="stage-rounds-preview"
             className="space-y-1 rounded-lg border border-purple-200 bg-purple-50 px-3 py-2 text-sm text-slate-800"
@@ -454,7 +474,9 @@ export function SwissRoundsDialog({ stageId, control, fixtures, onSave, onAddRou
           <button
             type="button"
             disabled={!canSave}
-            onClick={() => void run(() => onSave(stageId, value))}
+            onClick={() => {
+              if (value !== null) void run(() => onSave(stageId, value));
+            }}
             data-testid="stage-rounds-save"
             className="btn btn-primary min-h-11 px-4 text-sm"
           >

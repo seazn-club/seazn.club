@@ -62,8 +62,10 @@ export function swissMoreItemsOf(control: Pick<SwissRoundControl, "started" | "a
 export interface SwissRoundControl {
   /** A board of the stage has started (`swissBoardStartedSql`): the count and the chess colours are fixed. */
   started: boolean;
-  /** The stored round count. */
+  /** The round count in force: the stored one, or the field's default on an automatic stage with no match drawn. */
   rounds: number;
+  /** P1 G3 (#76): the count still follows the field (`roundsAuto`, no match drawn) - the rail says "Automatic". */
+  automatic?: boolean;
   /** The stored chess-colours switch (`config.chess === true`). */
   chess: boolean;
   /** The field the next Pair seats — the one the PATCH judges a count against (null: no field known yet). */

@@ -11,6 +11,7 @@ import { hasActiveAbandonSql } from "@/server/engine-db/recorded-abandon";
 import { stageTableRulesDocs } from "@/server/engine-db/table-rules";
 import { hasFeature } from "@/lib/entitlements";
 import { resolveSponsors, type ResolvedSponsor } from "@/server/usecases/sponsors";
+import { resolveAutoSwissRounds } from "@/server/usecases/swiss-auto-rounds";
 import { maskPublicEntrantNames, withCourtVenueNames } from "@/server/public-site/data";
 import type {
   PublicCompetition,
@@ -102,7 +103,10 @@ export async function embedDivisionData(divisionId: string): Promise<EmbedResolu
              has_rank_overrides, qualify_best_nth, qualified,
              -- W5 app PR B Task 1 (K8; X-SF-4): the stage's recorded byes, for the schedule widget's "Sits out" line - the same
              -- read as the division page's (public-site/data.ts), and public: the byes are on the public fixtures list already.
-             (select x.config->'round_byes' from stages x where x.id = public_stages_v.id) as round_byes
+             (select x.config->'round_byes' from stages x where x.id = public_stages_v.id) as round_byes,
+             -- P1 G3 (#76): an automatic Swiss with no match drawn - its swiss_rounds is the template's placeholder, resolved below.
+             (select x.kind = 'swiss' and x.config -> 'roundsAuto' = 'true'::jsonb and not exists (select 1 from fixtures f where f.stage_id = x.id)
+                from stages x where x.id = public_stages_v.id) as rounds_auto
       from public_stages_v where division_id = ${divisionId} order by seq`,
     sql<{ id: string; stage_id: string; key: string; name: string }[]>`
       select p.id, p.stage_id, p.key, p.name
@@ -175,6 +179,7 @@ export async function embedDivisionData(divisionId: string): Promise<EmbedResolu
   ]);
 
   // W2d Task 9: every stage's table rules from the one loader, as the division page's document carries them.
+  await resolveAutoSwissRounds(sql, stages as (PublicStage & { rounds_auto?: boolean | null })[], (st) => st.id);
   const tableRules = await stageTableRulesDocs(sql, stages.map((st) => st.id));
   for (const st of stages) st.table_rules = tableRules[st.id] ?? null;
   // W5 T13 (RB5-P7): the public page reports an organiser's rank pins only on a stage that has a table.
