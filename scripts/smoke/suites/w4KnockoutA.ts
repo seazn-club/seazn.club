@@ -501,7 +501,7 @@ export async function w4KnockoutASuite(): Promise<void> {
     const line = /data-testid="stage-byes-line"[^>]*>([^<]*)</.exec(page.body)?.[1] ?? "";
     const ok =
       generated.status === 200 && page.status === 200 &&
-      names.slice(0, 3).every((n) => line.includes(n)) && !line.includes(names[3]!) && line.includes("(the top seeds)");
+      names.slice(0, 3).every((n) => line.includes(n)) && !line.includes(names[3]) && line.includes("(the top seeds)");
     w4Check(
       "w4a P1 G3 #81: a five-entrant knockout's Fixtures page names the three top seeds as having byes, and why" +
         (ok ? "" : ` — generate ${generated.status}, page ${page.status}, line "${line}"`),
