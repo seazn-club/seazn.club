@@ -26,10 +26,10 @@ vi.mock("@/lib/platform-settings", () => ({
   platformFeeDefault: async () => 10,
   setPlatformFeeDefault: async () => {},
 }));
-type Stored = { percent: number; on: boolean; couponId: string; changedAt: string; changedBy: string };
+type Stored = { percent: number; on: boolean; couponId: string; changedAt: string; changedBy: string; months?: number };
 const server = vi.hoisted(() => ({
   store: {} as Record<string, Stored | null>,
-  calls: [] as { product: string; on: boolean; percent?: number; actorId: string }[],
+  calls: [] as { product: string; on: boolean; percent?: number; months?: number; actorId: string }[],
   failNext: null as string | null,
 }));
 vi.mock("@/lib/discount-settings", async () => {
@@ -37,7 +37,7 @@ vi.mock("@/lib/discount-settings", async () => {
   const { HttpError: Err } = await import("@/lib/errors");
   return {
     readDiscounts: async () => Object.fromEntries(products.map((p) => [p, server.store[p] ?? null])),
-    setDiscount: async (args: { product: string; on: boolean; percent?: number; actorId: string }) => {
+    setDiscount: async (args: { product: string; on: boolean; percent?: number; months?: number; actorId: string }) => {
       if (server.failNext) {
         const message = server.failNext;
         server.failNext = null;
@@ -46,7 +46,14 @@ vi.mock("@/lib/discount-settings", async () => {
       server.calls.push(args);
       const before = server.store[args.product] ?? null;
       server.store[args.product] = args.on
-        ? { percent: args.percent as number, on: true, couponId: `coupon_${server.calls.length}`, changedAt: "2026-12-14T10:00:00.000Z", changedBy: args.actorId }
+        ? {
+            percent: args.percent as number,
+            on: true,
+            couponId: `coupon_${server.calls.length}`,
+            changedAt: "2026-12-14T10:00:00.000Z",
+            changedBy: args.actorId,
+            ...(args.months === undefined ? {} : { months: args.months }),
+          }
         : { ...(before as Stored), on: false, changedAt: "2026-12-14T11:00:00.000Z", changedBy: args.actorId };
     },
   };
@@ -58,7 +65,7 @@ import { propsOf, renderIsland, textOf } from "@/components/__tests__/_hook-harn
 
 const fetchCalls: { url: string; body: unknown }[] = [];
 
-const neverOn = { on: false, percent: null, changedAt: null, actorEmail: null, history: [] };
+const neverOn = { on: false, percent: null, months: null, changedAt: null, actorEmail: null, history: [] };
 const allOff = (): DiscountCards => ({ stream_credit_packs: { ...neverOn }, pro: { ...neverOn }, event_pass: { ...neverOn } });
 
 type Island = ReturnType<typeof renderIsland<{ initial: DiscountCards; canWrite: boolean }>>;
@@ -69,6 +76,10 @@ const byLabel = (h: Island, label: string): ReactElement => {
 };
 const percentBox = (h: Island, p: DiscountProduct) => byLabel(h, `Discount percent: ${DISCOUNT_PRODUCT_LABEL[p]}`);
 const toggle = (h: Island, p: DiscountProduct) => byLabel(h, `Discount on: ${DISCOUNT_PRODUCT_LABEL[p]}`);
+const monthsLabel = (p: DiscountProduct) => `Discount months: ${DISCOUNT_PRODUCT_LABEL[p]}`;
+const monthsBoxes = (h: Island, p: DiscountProduct) => h.tree().filter((el) => propsOf(el)["aria-label"] === monthsLabel(p));
+const typeMonths = (h: Island, p: DiscountProduct, value: string) =>
+  (propsOf(byLabel(h, monthsLabel(p))).onChange as (e: { target: { value: string } }) => void)({ target: { value } });
 const applyButtons = (h: Island) => h.tree().filter((el) => el.type === "button" && textOf(propsOf(el).children as never).trim() === "Apply");
 const type = (h: Island, p: DiscountProduct, value: string) =>
   (propsOf(percentBox(h, p)).onChange as (e: { target: { value: string } }) => void)({ target: { value } });
@@ -160,16 +171,36 @@ describe("Discounts section on /admin/settings", () => {
     expect(server.store[packs] ?? null, "and nothing was stored").toBeNull();
     expect(refreshMock, "a failed write still re-reads the server's rows (three writes refreshed, the refused confirm did not)").toHaveBeenCalledTimes(4);
 
+    // Pro alone has a Months box (1-12, opening at 1); the confirm and the card's state name the months; the PUT carries them.
+    const pro: DiscountProduct = "pro";
+    let monthsChecked = 0;
+    for (const p of DISCOUNT_PRODUCTS) {
+      expect(monthsBoxes(h, p), `${p}: a Months box only on Pro`).toHaveLength(p === pro ? 1 : 0);
+      monthsChecked++;
+    }
+    expect(monthsChecked, "premise: three products on the page").toBe(3);
+    expect([propsOf(byLabel(h, monthsLabel(pro))).min, propsOf(byLabel(h, monthsLabel(pro))).max]).toEqual([1, 12]);
+    expect(propsOf(byLabel(h, monthsLabel(pro))).value, "opens at one month").toBe("1");
+    type(h, pro, "35");
+    typeMonths(h, pro, "3");
+    await click(toggle(h, pro));
+    const proConfirm = (confirmMock.mock.calls.at(-1)?.[0] as { body: string }).body;
+    expect(proConfirm).toBe("New Pro subscribers (groups that never had Pro) get 35% off for the first 3 months, until you switch it off.");
+    expect(fetchCalls.at(-1)?.body).toEqual({ discount: { product: pro, on: true, percent: 35, months: 3 } });
+    expect(server.calls.at(-1)).toEqual({ product: pro, on: true, percent: 35, months: 3, actorId: "staff-1" });
+    expect(h.text(), "the card's state names the months").toContain("On: 35% off for the first 3 months");
+
     // A support user: every control disabled, no Apply, and the page says why.
     const initial = allOff();
-    initial.pro = { on: true, percent: 25, changedAt: "2026-12-14T09:00:00.000Z", actorEmail: "boss@example.com", history: [] };
+    initial.pro = { on: true, percent: 25, months: 2, changedAt: "2026-12-14T09:00:00.000Z", actorEmail: "boss@example.com", history: [] };
     const ro = renderIsland(AdminDiscountSettings, { initial, canWrite: false });
     for (const p of DISCOUNT_PRODUCTS) {
       expect(propsOf(percentBox(ro, p)).disabled, `${p} percent box`).toBe(true);
       expect(propsOf(toggle(ro, p)).disabled, `${p} switch`).toBe(true);
     }
     expect(applyButtons(ro), "no Apply for a user who cannot write").toHaveLength(0);
-    expect(ro.text()).toContain("On: 25% off");
+    expect(propsOf(byLabel(ro, monthsLabel(pro))).disabled, "pro months box").toBe(true);
+    expect(ro.text()).toContain("On: 25% off for the first 2 months");
     expect(ro.text()).toContain("by boss@example.com");
     expect(ro.text()).toContain("Read-only");
   });

@@ -8,7 +8,7 @@ import { HttpError } from "@/lib/errors";
 import { cacheDel } from "@/lib/cache";
 import { logStaffAction } from "@/lib/admin";
 import { createDiscountCoupon } from "@/lib/discount-coupon";
-import { DISCOUNT_PRODUCTS, type DiscountProduct } from "@/lib/discount-products";
+import { DISCOUNT_MONTHS_DEFAULT, DISCOUNT_PRODUCTS, type DiscountProduct } from "@/lib/discount-products";
 import { cacheKey, decodeDiscount, settingKey, type DiscountSetting } from "@/lib/discount-read";
 
 export { __discountsCacheKeyForTests, activeDiscounts, decodeDiscount, readDiscounts, type DiscountSetting } from "@/lib/discount-read";
@@ -32,6 +32,9 @@ const DISCOUNT_AUDIT_ACTION = "discount_set";
  *    already off rewrites nothing; off with nothing stored is a 409.
  *  - The percent is validated where the coupon is made (`createDiscountCoupon`), before any Stripe call; an off ignores
  *    whatever percent it is handed.
+ *  - `months` is Pro's alone (the sale's length, 1 to 12). Switching Pro ON without one stores `DISCOUNT_MONTHS_DEFAULT`; a
+ *    changed length is a new coupon like a changed percent; switching OFF keeps the last `months` like it keeps `percent`. It is
+ *    validated where the coupon is made too, and given for another product it is a 422 before any Stripe call or write.
  *
  * Two writers on one product serialise on a transaction advisory lock keyed on the product, so each reads (and reports
  * as `before`) the row it actually replaces. A `select ... for update` would not do that: it locks nothing when the row
@@ -42,16 +45,23 @@ export async function setDiscount(args: {
   product: DiscountProduct;
   on: boolean;
   percent?: number;
+  months?: number;
   actorId: string;
 }): Promise<{ before: DiscountSetting | null; after: DiscountSetting }> {
-  const { product, on, percent, actorId } = args;
+  const { product, on, percent, months, actorId } = args;
   // The key is built from `product`, so a value outside the list would write an arbitrary platform_settings row.
   if (!(DISCOUNT_PRODUCTS as readonly string[]).includes(product)) {
     throw new HttpError(422, `Unknown discount product: ${String(product)}`);
   }
+  // Months belong to Pro. Refused here, on an off as well, so a stray `months` never reaches a pack's or the pass's row.
+  if (months !== undefined && product !== "pro") {
+    throw new HttpError(422, `Only the Pro sale has a length in months; ${product} is a single payment`);
+  }
   const key = settingKey(product);
+  // Pro on with no months is the one-month default, stored so the row says what the coupon was minted with.
+  const proMonths = product === "pro" ? (months ?? DISCOUNT_MONTHS_DEFAULT) : undefined;
   // `?? NaN`: an absent percent on an ON is refused by createDiscountCoupon's own band check, like any other bad one.
-  const couponId = on ? await createDiscountCoupon(product, percent ?? Number.NaN) : null;
+  const couponId = on ? await createDiscountCoupon(product, percent ?? Number.NaN, proMonths) : null;
 
   const result = await sql.begin(async (tx) => {
     await tx`select pg_advisory_xact_lock(hashtext(${"discount:" + product}))`;
@@ -59,7 +69,14 @@ export async function setDiscount(args: {
     const before = decodeDiscount(row?.value);
     let after: DiscountSetting;
     if (on) {
-      after = { percent: percent as number, on: true, couponId: couponId as string, changedAt: new Date().toISOString(), changedBy: actorId };
+      after = {
+        percent: percent as number,
+        on: true,
+        couponId: couponId as string,
+        changedAt: new Date().toISOString(),
+        changedBy: actorId,
+        ...(proMonths === undefined ? {} : { months: proMonths }),
+      };
     } else {
       if (!before) throw new HttpError(409, `The ${product} discount is already off: there is nothing to turn off`);
       if (!before.on) return { before, after: before, wrote: false };
@@ -77,6 +94,10 @@ export async function setDiscount(args: {
       newPercent: after.percent,
       oldOn: before?.on ?? false,
       couponId: after.couponId,
+      // Pro's length, old and new (a legacy row with none reads as the default). The packs and the pass have none, so no key.
+      ...(product === "pro"
+        ? { oldMonths: before ? (before.months ?? DISCOUNT_MONTHS_DEFAULT) : null, newMonths: after.months ?? DISCOUNT_MONTHS_DEFAULT }
+        : {}),
     }, tx);
     return { before, after, wrote: true };
   });

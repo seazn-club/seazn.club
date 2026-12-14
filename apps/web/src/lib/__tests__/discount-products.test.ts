@@ -2,10 +2,14 @@
 import { describe, expect, it } from "vitest";
 import stripePlans from "@/config/stripe-plans.json";
 import {
+  DISCOUNT_MONTHS_DEFAULT,
+  DISCOUNT_MONTHS_MAX,
+  DISCOUNT_MONTHS_MIN,
   DISCOUNT_PERCENT_MAX,
   DISCOUNT_PERCENT_MIN,
   DISCOUNT_PRODUCTS,
   DISCOUNT_PRODUCT_LABEL,
+  isDiscountMonths,
   isDiscountPercent,
 } from "@/lib/discount-products";
 
@@ -55,5 +59,17 @@ describe("isDiscountPercent", () => {
     const refused: unknown[] = [undefined, true, false, [], {}, Infinity, -5, 5.0000001];
     expect(refused).toHaveLength(8);
     for (const x of refused) expect(isDiscountPercent(x), `${JSON.stringify(x)} is not a valid percent`).toBe(false);
+  });
+});
+
+// Sale months (billing redesign PR 6, Task 2): the length of the Pro sale, in months, set by staff.
+describe("isDiscountMonths", () => {
+  it("states the band as 1 to 12, default 1", () => {
+    expect([DISCOUNT_MONTHS_MIN, DISCOUNT_MONTHS_MAX, DISCOUNT_MONTHS_DEFAULT]).toEqual([1, 12, 1]);
+  });
+
+  it("accepts a whole number of months inside the band and refuses one outside it", () => {
+    expect(isDiscountMonths(3)).toBe(true);
+    expect(isDiscountMonths(13)).toBe(false);
   });
 });

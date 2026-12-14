@@ -12,7 +12,13 @@ import "server-only";
 import { sql } from "@/lib/db";
 import { cacheGet, cacheSet } from "@/lib/cache";
 import { discountsCacheKey } from "@/lib/discount-cache-key";
-import { DISCOUNT_PRODUCTS, isDiscountPercent, type DiscountProduct } from "@/lib/discount-products";
+import {
+  DISCOUNT_MONTHS_DEFAULT,
+  DISCOUNT_PRODUCTS,
+  isDiscountMonths,
+  isDiscountPercent,
+  type DiscountProduct,
+} from "@/lib/discount-products";
 
 export interface DiscountSetting {
   /** A whole number from 5 to 90. Kept when the switch goes off, so the card can offer the last sale again. */
@@ -24,6 +30,12 @@ export interface DiscountSetting {
   changedAt: string;
   /** The staff user id behind the last change. */
   changedBy: string;
+  /**
+   * How many months the Pro sale lasts (1 to 12): the STAFF SETTING behind the Pro coupon's `duration_in_months`, not a fact read
+   * off a Stripe subscription (that is `DiscountSummary.months` in lib/billing-manage.ts). Absent on a legacy `discount.pro` row
+   * (written before the field existed, read as `DISCOUNT_MONTHS_DEFAULT`) and always absent on the packs and the pass.
+   */
+  months?: number;
 }
 
 const TTL_SECONDS = 300;
@@ -61,7 +73,17 @@ export function decodeDiscount(value: unknown): DiscountSetting | null {
   if (typeof v.on !== "boolean") return null;
   if (typeof v.couponId !== "string" || v.couponId === "") return null;
   if (typeof v.changedAt !== "string" || typeof v.changedBy !== "string") return null;
-  return { percent: v.percent, on: v.on, couponId: v.couponId, changedAt: v.changedAt, changedBy: v.changedBy };
+  // `months` may be absent (a legacy or non-Pro row), but a PRESENT one that is not a valid length is not a row `setDiscount`
+  // wrote: the whole row reads as OFF, the same fail-closed rule as every other field.
+  if (v.months !== undefined && !isDiscountMonths(v.months)) return null;
+  return {
+    percent: v.percent,
+    on: v.on,
+    couponId: v.couponId,
+    changedAt: v.changedAt,
+    changedBy: v.changedBy,
+    ...(v.months === undefined ? {} : { months: v.months }),
+  };
 }
 
 function decodeAll(source: (product: DiscountProduct) => unknown): Record<DiscountProduct, DiscountSetting | null> {
@@ -87,13 +109,26 @@ export async function readDiscounts(): Promise<Record<DiscountProduct, DiscountS
   return all;
 }
 
-/** What checkout applies: only the products that are ON, as `{ percent, couponId }`. */
-export async function activeDiscounts(): Promise<Record<DiscountProduct, { percent: number; couponId: string } | null>> {
+/** What checkout applies, per product. Pro also carries the sale's length in months; the packs and the pass are single payments. */
+export interface ActiveDiscounts {
+  pro: { percent: number; couponId: string; months: number } | null;
+  stream_credit_packs: { percent: number; couponId: string } | null;
+  event_pass: { percent: number; couponId: string } | null;
+}
+
+/**
+ * What checkout applies: only the products that are ON, as `{ percent, couponId }`, and Pro with its `months` (a legacy row with
+ * none reads as `DISCOUNT_MONTHS_DEFAULT`, so a sale switched on before months existed keeps selling its one month).
+ */
+export async function activeDiscounts(): Promise<ActiveDiscounts> {
   const all = await readDiscounts();
-  return Object.fromEntries(
-    DISCOUNT_PRODUCTS.map((p) => {
-      const s = all[p];
-      return [p, s?.on ? { percent: s.percent, couponId: s.couponId } : null];
-    }),
-  ) as Record<DiscountProduct, { percent: number; couponId: string } | null>;
+  const on = (p: DiscountProduct) => (all[p]?.on ? all[p] : null);
+  const pro = on("pro");
+  const packs = on("stream_credit_packs");
+  const pass = on("event_pass");
+  return {
+    pro: pro ? { percent: pro.percent, couponId: pro.couponId, months: pro.months ?? DISCOUNT_MONTHS_DEFAULT } : null,
+    stream_credit_packs: packs ? { percent: packs.percent, couponId: packs.couponId } : null,
+    event_pass: pass ? { percent: pass.percent, couponId: pass.couponId } : null,
+  };
 }

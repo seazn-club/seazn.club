@@ -3,7 +3,7 @@ import { platformFeeDefault } from "@/lib/platform-settings";
 import { requireStaff } from "@/lib/admin";
 import { AdminPlatformSettings } from "@/components/admin-platform-settings";
 import { AdminDiscountSettings, type DiscountCards } from "@/components/admin-discount-settings";
-import { DISCOUNT_PRODUCTS } from "@/lib/discount-products";
+import { DISCOUNT_MONTHS_DEFAULT, DISCOUNT_PRODUCTS } from "@/lib/discount-products";
 import { readDiscounts, recentDiscountChanges } from "@/lib/discount-settings";
 
 export const dynamic = "force-dynamic";
@@ -30,6 +30,8 @@ export default async function AdminSettingsPage() {
       {
         on: discounts[p]?.on ?? false,
         percent: discounts[p]?.percent ?? null,
+        // Pro alone has a length. A stored Pro sale with no `months` (written before the field existed) is a one-month sale.
+        months: p === "pro" && discounts[p] ? (discounts[p].months ?? DISCOUNT_MONTHS_DEFAULT) : null,
         changedAt: discounts[p]?.changedAt ?? null,
         actorEmail: history[i][0]?.actorEmail ?? null,
         history: history[i],

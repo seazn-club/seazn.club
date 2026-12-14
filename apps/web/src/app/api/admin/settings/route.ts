@@ -15,7 +15,8 @@ export async function GET() {
 }
 
 // One body, two arms, each strict: a fee write OR one discount change, never both and never a stray key. The percent
-// is only typed here (a number); its band, and whether an `on: false` needs one, are `setDiscount`'s to decide.
+// and the months are only typed here (numbers); their bands, whether an `on: false` needs a percent, and that months are
+// Pro's alone, are `setDiscount`'s to decide.
 const feeArm = z.object({
   platform_fee_percent: z.number().min(0).max(100),
 }).strict();
@@ -25,6 +26,7 @@ const discountArm = z.object({
     product: z.enum(DISCOUNT_PRODUCTS),
     on: z.boolean(),
     percent: z.number().optional(),
+    months: z.number().optional(),
   }).strict(),
 }).strict();
 
@@ -32,7 +34,7 @@ const putSchema = z.union([feeArm, discountArm]);
 
 /**
  * PUT /api/admin/settings (superadmin) — either update the platform fee default (`{ platform_fee_percent }`) or switch a
- * product's sale (`{ discount: { product, on, percent? } }`). A body that names `discount` and does not fit the second
+ * product's sale (`{ discount: { product, on, percent?, months? } }`, months for Pro only). A body that names `discount` and does not fit the second
  * arm is a 422; every other bad body keeps the 400 the fee arm always answered.
  */
 export async function PUT(req: Request) {
@@ -42,7 +44,7 @@ export async function PUT(req: Request) {
     const parsed = putSchema.safeParse(body);
     if (!parsed.success) {
       if (typeof body === "object" && body !== null && "discount" in body) {
-        throw new HttpError(422, "Invalid discount change: send { discount: { product, on, percent? } } on its own");
+        throw new HttpError(422, "Invalid discount change: send { discount: { product, on, percent?, months? } } on its own");
       }
       throw parsed.error;
     }
@@ -56,11 +58,11 @@ export async function PUT(req: Request) {
       return { platform_fee_percent: await platformFeeDefault() };
     }
 
-    const { product, on, percent } = parsed.data.discount;
+    const { product, on, percent, months } = parsed.data.discount;
     // `setDiscount` writes the `discount_set` staff-log row itself, on the same transaction as the change: a Stripe
     // refusal or a failed log write leaves neither the setting nor a log row, and an off on an already-off product (a
     // change that wrote nothing) logs nothing.
-    await setDiscount({ product, on, percent, actorId: staff.id });
+    await setDiscount({ product, on, percent, months, actorId: staff.id });
     return { discounts: await readDiscounts() };
   });
 }

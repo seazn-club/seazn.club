@@ -245,6 +245,18 @@ describe.skipIf(!HAS_DB)("/api/admin/settings with the database", () => {
     expect(rows.map((r) => (r.detail as { newPercent: number }).newPercent)).toEqual([40, 40, 50]);
   });
 
+  it("Pro on with months 3: the PUT carries months through to the stored row, the coupon and the staff log", async () => {
+    const res = await put({ discount: { product: "pro", on: true, percent: 35, months: 3 } });
+    expect(res.status).toBe(200);
+    const stored = ((await json(res)).data?.discounts as Record<string, Record<string, unknown> | null>).pro;
+    expect(stored).toMatchObject({ on: true, percent: 35, months: 3, couponId: "co_fake_1" });
+    expect(fakeDiscountStripe.createParams()[0]).toMatchObject({ duration: "repeating", duration_in_months: 3 });
+    expect((await activeDiscounts()).pro).toEqual({ percent: 35, couponId: "co_fake_1", months: 3 });
+    expect(logStaffActionMock.mock.calls.map((c) => c.slice(0, 5))).toEqual([
+      [actor, "discount_set", "platform", "discount.pro", { product: "pro", on: true, oldPercent: null, newPercent: 35, oldOn: false, couponId: "co_fake_1", oldMonths: null, newMonths: 3 }],
+    ]);
+  });
+
   it("a Stripe failure is a 502, leaves the setting as it was, and logs nothing", async () => {
     await put({ discount: { product: "pro", on: true, percent: 30 } });
     logStaffActionMock.mockClear();
@@ -254,7 +266,7 @@ describe.skipIf(!HAS_DB)("/api/admin/settings with the database", () => {
     expect(res.status).toBe(502);
     expect((await json(res)).ok).toBe(false);
     expect(logStaffActionMock).not.toHaveBeenCalled();
-    expect((await activeDiscounts()).pro).toEqual({ percent: 30, couponId: "co_fake_1" });
+    expect((await activeDiscounts()).pro).toEqual({ percent: 30, couponId: "co_fake_1", months: 1 });
     expect(await myChanges("pro")).toHaveLength(1);
   });
 
@@ -274,7 +286,7 @@ describe.skipIf(!HAS_DB)("/api/admin/settings with the database", () => {
     failLog = "before";
     const off = await put({ discount: { product: "pro", on: false } });
     expect(off.status).toBe(500);
-    expect((await activeDiscounts()).pro).toEqual({ percent: 30, couponId: "co_fake_2" });
+    expect((await activeDiscounts()).pro).toEqual({ percent: 30, couponId: "co_fake_2", months: 1 });
     expect(await myChanges("pro")).toHaveLength(1);
   });
 
