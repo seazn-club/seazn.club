@@ -14,6 +14,7 @@ import Link from "@/components/ui/console-link";
 import { useRouter } from "next/navigation";
 import { apiV1, ApiV1Error } from "@/lib/client-v1";
 import { settingsSaveErrorText } from "@/lib/config-issue-copy";
+import { divisionNameTaken } from "@/components/v2/division-name-taken";
 import { fileToWebp, putLogo } from "@/lib/division-logo-upload";
 import { divisionAccent, monogram } from "@/lib/division-hue";
 import { ONLINE_CHESS_DISABLED_CODE, onlinePlayShown } from "@/lib/online-chess";
@@ -161,6 +162,8 @@ export function DivisionSettings({
   const msg = useMsg();
   const router = useRouter();
   const [name, setName] = useState(division.name);
+  // The live division that already holds the typed name, said under the field until it is typed over.
+  const [nameTaken, setNameTaken] = useState<{ name: string; slug: string } | null>(null);
   const [logoUrl, setLogoUrl] = useState(division.logo_url);
   const cfg = (division.config ?? {}) as { onlinePlay?: string };
   // T6 camera policy. The control shows the EFFECTIVE value (own, else the
@@ -232,6 +235,7 @@ export function DivisionSettings({
   async function run(fn: () => Promise<void>, done: string) {
     setBusy(true);
     setError(null);
+    setNameTaken(null);
     setPaywallFeature(null);
     setNotice(null);
     try {
@@ -241,6 +245,8 @@ export function DivisionSettings({
     } catch (err) {
       if (err instanceof ApiV1Error && err.code === "PAYMENT_REQUIRED") {
         setPaywallFeature(String(err.extra.feature_key ?? ""));
+      } else if (err instanceof ApiV1Error && err.code === "DIVISION_NAME_TAKEN") {
+        setNameTaken({ name: String(err.extra.name ?? name.trim()), slug: String(err.extra.slug) });
       } else if (err instanceof ApiV1Error && err.code === "POLICY_LOCKED") {
         // Server English otherwise (no server-side i18n): localise the code.
         setError(msg("divset.err.cameraPolicyLocked"));
@@ -386,15 +392,24 @@ export function DivisionSettings({
   return (
     <div className="max-w-2xl space-y-3" data-testid="division-settings">
       <SettingsGroup title={msg("divset.general")} defaultOpen summary={division.name}>
-        <label className="block text-xs text-slate-500">
-          {msg("divset.name")}
-          <input
-            disabled={!canEdit}
-            value={name}
-            onChange={(e) => setName(e.target.value)}
-            className="input mt-1 w-full"
-          />
-        </label>
+        <div>
+          <label className="block text-xs text-slate-500">
+            {msg("divset.name")}
+            <input
+              disabled={!canEdit}
+              value={name}
+              onChange={(e) => {
+                setName(e.target.value);
+                setNameTaken(null);
+              }}
+              aria-invalid={nameTaken !== null || undefined}
+              aria-describedby={nameTaken !== null ? "division-settings-name-taken" : undefined}
+              className="input mt-1 w-full"
+            />
+          </label>
+          {nameTaken !== null &&
+            divisionNameTaken({ msg, name: nameTaken.name, href: `${divisionPathPrefix}${nameTaken.slug}?tab=fixtures`, testId: "division-settings-name-taken" })}
+        </div>
         {canEdit && (
           <button
             type="button"

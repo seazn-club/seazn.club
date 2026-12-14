@@ -78,6 +78,8 @@ test("deleting a setup division lifts the free-plan divisions gate", async ({ pa
   await page.getByRole("button", { name: /Danger zone/ }).click({ timeout: 20_000 });
   await page.getByRole("button", { name: /Delete division/ }).click({ timeout: 20_000 });
   const dialog = page.getByRole("dialog");
+  // P1 group 2: when it was made, to the second, so two divisions of one name can be told apart before one is deleted.
+  await expect(dialog).toContainText(new RegExp(uiEn["danger.createdAt"]!.replace("{when}", ".*\\d{2}:\\d{2}:\\d{2}")));
   await expect(dialog.getByText(/Destroyed:/)).toBeVisible();
   await expect(dialog.getByText(/Kept:/)).toBeVisible();
   // The confirm button stays disabled until the exact name is typed.

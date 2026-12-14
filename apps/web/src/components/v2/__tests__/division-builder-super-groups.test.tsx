@@ -102,8 +102,8 @@ describe("Groups → Super groups → Knockout in the builder", () => {
     walkToReview(h);
     pressCreate(h);
     for (let i = 0; i < 6; i++) await new Promise((resolve) => setTimeout(resolve, 0));
-    const call = apiV1Mock.mock.calls.find((c) => String(c[0]).endsWith("/stages"))!;
-    const sent = (call[1] as { json: { kind: string; seq: number; config: { pools?: { count: number } }; progression: { timing: string } | null }[] }).json;
+    const call = apiV1Mock.mock.calls.find((c) => String(c[0]).endsWith("/divisions"))!;
+    const sent = (call[1] as { json: { stages: { kind: string; seq: number; config: { pools?: { count: number } }; progression: { timing: string } | null }[] } }).json.stages;
     const [first, second] = superGroups.divisions[0]!.stages;
     expect(sent.map((s) => s.kind)).toEqual(superGroups.divisions[0]!.stages.map((s) => s.kind));
     expect(sent.map((s) => s.seq)).toEqual([1, 2, 3]);
@@ -127,8 +127,8 @@ describe("Groups → Super groups → Knockout: the Pools box", () => {
     walkToReview(h);
     pressCreate(h);
     for (let i = 0; i < 6; i++) await new Promise((resolve) => setTimeout(resolve, 0));
-    const call = apiV1Mock.mock.calls.find((c) => String(c[0]).endsWith("/stages"))!;
-    const sent = (call[1] as { json: { config: { pools?: { count: number } } }[] }).json;
+    const call = apiV1Mock.mock.calls.find((c) => String(c[0]).endsWith("/divisions"))!;
+    const sent = (call[1] as { json: { stages: { config: { pools?: { count: number } } }[] } }).json.stages;
     expect(sent[0]!.config.pools?.count).toBe(5);
   });
 });

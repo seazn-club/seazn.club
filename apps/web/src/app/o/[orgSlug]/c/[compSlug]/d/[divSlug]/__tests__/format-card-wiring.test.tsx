@@ -80,6 +80,7 @@ vi.mock("@/server/usecases/divisions", () => ({
     logo_storage_path: null,
     competition_id: "comp-1",
     camera_policy: null,
+    created_at: "2026-12-14T09:30:15.000Z",
   })),
   listVariantOptions: vi.fn(async () => []),
 }));

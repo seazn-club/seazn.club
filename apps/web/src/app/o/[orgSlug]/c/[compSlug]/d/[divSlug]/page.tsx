@@ -1637,6 +1637,7 @@ export default async function DivisionPage({
               <DivisionDangerZone
                 divisionId={id}
                 divisionName={division.name}
+                createdAt={new Date(division.created_at).toISOString()}
                 orgSlug={orgSlug}
                 compSlug={compSlug}
                 // Whether archiving keeps this division's quota slot spent

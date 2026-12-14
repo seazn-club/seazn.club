@@ -47,20 +47,15 @@ import { openFormatDialog } from "../helpers/rules-strip";
  * builder submits through, unchanged by C9 — so "the payload is unchanged"
  * means the same stages any earlier builder sent for the same knobs.
  *
- * ## A lost answer (C9 fix round 1, I1)
+ * ## A lost answer (P1 group 2)
  *
- * The first stages request reaches the server, which makes the stages, and its
- * answer is then lost (Playwright fetches it and aborts it to the page): the
- * organiser sees a refusal on Format, the steps already saved with the division
- * read-only and saying so, and Create again REPLACES the stages. The database
- * then holds one division with the values typed before the refusal and the
- * format's stages once - a second append would have doubled them.
- *
- * Each stages request is held on a gate, so the "created, but its stages were
- * not added" note is read WHILE a request is in flight: absent through the first
- * request (the division exists, nothing has failed), present after the refusal,
- * absent again through the retry. The note is a statement about a failure, not
- * about the division existing (discount switch, Task 9).
+ * Create is ONE request: the division and its format are written together. Its
+ * first answer is lost (Playwright fetches it and aborts it to the page): the
+ * organiser sees our words on Review, and Create again is refused on the name,
+ * under the name field, with a link to the division the first try made. The
+ * database then holds one division with the values typed, and the format's
+ * stages once. A second division of the competition cannot be renamed onto
+ * that name in Settings.
  *
  * ## Chess
  *
@@ -355,7 +350,7 @@ async function landed(page: Page): Promise<string> {
 }
 
 test("an organiser makes a division in four steps, edits it from Review, and the record holds every field", async ({ page, request }, testInfo) => {
-  test.setTimeout(budget(5, 120, 8));
+  test.setTimeout(budget(6, 130, 8));
   const G = mod("generic");
   const model = effectiveEntrantModel(G.entrantModel ?? null, null);
   // A kind that is NOT the sport's default, so the stored kind is the CLICKED one (n3 narrows an untouched one too: the
@@ -587,84 +582,44 @@ test("an organiser makes a division in four steps, edits it from Review, and the
   await expect(reviewRow(page, "format")).toContainText(plural("divBuilder.review.pools", 2));
   await expect(reviewRow(page, "format")).not.toContainText(plural("divBuilder.review.pools", 3));
 
-  // ---- Create, on a bad connection (I1): the first stages request lands on the server, and its answer is lost.
-  const stagesCalls: string[] = [];
-  const stagesRoute = "**/api/v1/divisions/*/stages";
-  // Each stages request waits on its own gate (pushed in the same tick as the call is counted), so a state can be read while
-  // the request is in flight.
-  const gates: Array<() => void> = [];
-  await page.route(stagesRoute, async (route) => {
-    // This call's own ordinal, taken before the gate: read after it, `stagesCalls.length` would count a later request.
-    const n = stagesCalls.push(route.request().method());
-    await new Promise<void>((release) => gates.push(release));
-    if (n > 1) return route.continue();
+  // ---- Create, on a bad connection (P1 group 2): the one request reaches the server, which makes the division and its
+  // format, and its answer is then lost.
+  const stagesWrites: string[] = [];
+  page.on("request", (r) => {
+    if (r.method() !== "GET" && /\/api\/v1\/divisions\/[^/]+\/stages$/.test(new URL(r.url()).pathname)) stagesWrites.push(r.method());
+  });
+  let createPosts = 0;
+  const divisionsRoute = `**/api/v1/competitions/${compId}/divisions`;
+  await page.route(divisionsRoute, async (route) => {
+    if (route.request().method() !== "POST" || ++createPosts > 1) return route.continue();
     await route.fetch();
     return route.abort("failed");
   });
-  const createdNoStages = page.getByTestId("division-builder-created-no-stages");
   const create = page.getByTestId("division-builder-create");
   await expect(create).toBeEnabled();
-  await expect(createdNoStages, "nothing is created yet: no note").toHaveCount(0);
   await create.click();
-  // Held: the division was made and its stages request is out, but nothing has failed, so nothing says it did.
-  await expect.poll(() => gates.length, "the first stages request is held").toBe(1);
-  await expect(createdNoStages, "stages request in flight: no note").toHaveCount(0);
-  gates[0]!();
-  // The refusal lands on Format, the step whose stages were refused.
-  await onStep(page, "format");
-  await expect(page.getByTestId("division-builder-error")).toBeVisible();
-  // FU5: the request never got an answer, so the error is the browser's bare fetch TypeError - not a server answer. It reads
-  // as the reader's own words ("Couldn't reach Seazn..."), never Chrome's "Failed to fetch" / Safari's "Load failed" /
-  // Firefox's "NetworkError when attempting to fetch resource.". The positive (our copy is up) pairs the negative.
+  // No answer, so nothing places it on a step: Review, where Create is. FU5: the reader's own words, never the browser's
+  // "Failed to fetch" / "Load failed" / "NetworkError...". The positive (our copy is up) pairs the negative.
   await expect(page.getByTestId("division-builder-error")).toContainText(L["save.err.unreachable"]!);
+  await onStep(page, "review");
   await expect(page.locator("body")).not.toContainText(/Failed to fetch|Load failed|NetworkError when attempting to fetch/);
-  await page.screenshot({ path: testInfo.outputPath("stages-refused-1280.png"), fullPage: true });
-  // Who plays and Division rules were saved with the division: read-only now, and said so by name.
-  await stepButton(page, "who").click();
-  await onStep(page, "who");
-  await expect(page.getByTestId("division-builder-who").getByTestId("division-builder-saved-note")).toContainText(name);
-  await expect(page.getByTestId("division-builder-name")).toBeDisabled();
-  // n5 (C9 review 2): the saved step LOOKS read-only too - dimmed, in a real browser's computed style.
-  await expect(page.getByTestId("division-builder-who-fields")).toHaveCSS("opacity", "0.7");
-  await stepButton(page, "rules").click();
-  await onStep(page, "rules");
-  await expect(page.getByTestId("division-builder-rules").getByTestId("division-builder-saved-note")).toContainText(name);
-  await expect(win).toBeDisabled();
-  await expect(page.getByTestId("division-builder-rules-fields")).toHaveCSS("opacity", "0.7");
-  await page.screenshot({ path: testInfo.outputPath("stages-refused-rules-1280.png"), fullPage: true });
-  await stepButton(page, "review").click();
-  await onStep(page, "review");
-  // After the refusal the note is drawn, and names the division.
-  await expect(createdNoStages, "after the stages refusal: the note").toBeVisible();
-  await expect(createdNoStages).toContainText(name);
-  for (const id of ["who", "rules", "points", "tiebreaks"]) {
-    await expect(page.getByTestId(`division-builder-saved-${id}`), `${id} saved with the division`).toHaveText(L["divBuilder.review.saved"]!);
-  }
-  // n5: the saved state at the phone and tablet widths too (Review's Saved pills, then the dimmed Who plays).
-  for (const width of [320, 768] as const) {
-    await page.setViewportSize({ width, height: width < 768 ? 720 : 900 });
-    await expectNoHorizontalScroll(page);
-    await page.screenshot({ path: testInfo.outputPath(`stages-refused-review-${width}.png`), fullPage: true });
-  }
-  await stepButton(page, "who").click();
-  await onStep(page, "who");
-  for (const width of [320, 768] as const) {
-    await page.setViewportSize({ width, height: width < 768 ? 720 : 900 });
-    await expectNoHorizontalScroll(page);
-    await page.screenshot({ path: testInfo.outputPath(`stages-refused-who-${width}.png`), fullPage: true });
-  }
-  await page.setViewportSize({ width: 1280, height: 900 });
-  await stepButton(page, "review").click();
-  await onStep(page, "review");
-  // ---- Create again: the stages are REPLACED, and it lands on the new division's Fixtures tab.
+  await page.screenshot({ path: testInfo.outputPath("create-lost-answer-1280.png"), fullPage: true });
+  // Create again: the name is taken - said under the name field, with the way to the division the first try made.
   await create.click();
-  // The retry is held: the old refusal no longer speaks for a request that has not answered.
-  await expect.poll(() => gates.length, "the retry's stages request is held").toBe(2);
-  await expect(createdNoStages, "retry in flight: no note").toHaveCount(0);
-  gates[1]!();
+  await onStep(page, "who");
+  const taken = page.getByTestId("division-builder-name-taken");
+  await expect(taken).toContainText(fill("division.name.taken", { name }));
+  await expect(page.getByTestId("division-builder-name")).toHaveAttribute("aria-invalid", "true");
+  for (const width of [320, 768, 1280] as const) {
+    await page.setViewportSize({ width, height: width < 768 ? 720 : 900 });
+    await expectNoHorizontalScroll(page);
+    await page.screenshot({ path: testInfo.outputPath(`name-taken-${width}.png`), fullPage: true });
+  }
+  await page.getByTestId("division-builder-name-taken-link").click();
   const slug = await landed(page);
-  await page.unroute(stagesRoute);
-  expect(stagesCalls, "the retry replaces the stages the lost answer made").toEqual(["POST", "PUT"]);
+  await page.unroute(divisionsRoute);
+  expect(createPosts, "the create, then the refused second").toBe(2);
+  expect(stagesWrites, "the stages travel inside the create, never on their own").toEqual([]);
   await expect(page.getByTestId("division-rules-strip")).toBeVisible({ timeout: NAV_MS });
   await page.screenshot({ path: testInfo.outputPath("landing-fixtures-1280.png"), fullPage: true });
 
@@ -706,7 +661,7 @@ test("an organiser makes a division in four steps, edits it from Review, and the
   expect(unchecked, "a column read back with no expected value").toEqual([]);
   expect(fieldsRead, "fields read back").toBeGreaterThanOrEqual(Object.keys(division).length - 2);
   const want = buildTemplateStages("groups_ko", { qualified: 4, swissRounds: 3, poolCount: 2, legs: 2 });
-  expect(stages.length, "the stages the format builds, once: the retry replaced the lost answer's").toBe(want.length);
+  expect(stages.length, "the stages the format builds, once").toBe(want.length);
   let stagesChecked = 0;
   for (const [i, w] of want.entries()) {
     expect(stages[i], `stage ${i + 1}`).toMatchObject({ seq: i + 1, kind: w.kind, name: w.name, config: w.config, progression: w.progression });
@@ -718,6 +673,21 @@ test("an organiser makes a division in four steps, edits it from Review, and the
   expect(want[1]?.progression, "premise: groups_ko's knockout has a progression to carry into").toBeTruthy();
   expect((stages[1]?.progression as { carry?: unknown } | null)?.carry, "stage 2's progression.carry").toBe("points");
   expect((stages[0]?.progression as { carry?: unknown } | null)?.carry, "stage 1 carries nothing").toBeUndefined();
+
+  // ---- Settings (P1 group 2): another division of the competition cannot take that name, however it is cased or spaced.
+  const other = await apiJson<{ id: string }>(request, `/api/v1/competitions/${compId}/divisions`, "POST", { name: `Other ${TAG}`, sport_key: "generic", variant_key: variant });
+  expect(other.status, `second division: ${JSON.stringify(other.error)}`).toBe(201);
+  await page.goto(await divisionPath(request, other.data!.id, "?tab=settings"));
+  const settings = page.getByTestId("division-settings");
+  const nameField = settings.getByLabel(L["divset.name"]!, { exact: true });
+  await waitForHydration(nameField);
+  await nameField.fill(`  ${name.toUpperCase()} `);
+  await settings.getByRole("button", { name: L["divset.saveName"]!, exact: true }).click();
+  await expect(page.getByTestId("division-settings-name-taken")).toContainText(fill("division.name.taken", { name }));
+  await expect(page.getByTestId("division-settings-name-taken-link")).toHaveAttribute("href", new RegExp(`/d/${slug}\\?tab=fixtures$`));
+  await page.screenshot({ path: testInfo.outputPath("settings-name-taken-1280.png"), fullPage: true });
+  await nameField.fill(`Other ${TAG} two`);
+  await expect(page.getByTestId("division-settings-name-taken"), "typing clears it").toBeHidden();
 });
 
 /** The eight controls Lichess plays, read from the catalogue's source (server-only, so not importable here). */

@@ -1,5 +1,5 @@
 // Shared state and helpers (pass/fail counters, check, sessions, the HTTP/DB helpers, tag): see the header of that file.
-import { type Session, raw, call, check, tag, v1, v1data } from "../harness.ts";
+import { type Session, raw, call, check, html, tag, v1, v1data } from "../harness.ts";
 
 /**
  * Growth-wave coverage the earlier suites miss (kept per feedback: every
@@ -166,6 +166,14 @@ export async function divisionLifecycleSuite(admin: Session, proOrgId: string): 
   check(
     "atomic: the stages were written with the division",
     v1data<{ kind: string }[]>(wholeStages).map((s) => s.kind).join() === "league",
+  );
+  // #36: the page streams behind the division's loading.tsx (200 from the first byte), so assert its Fixtures content came.
+  const proOrg = ((await call(admin, "/api/orgs")) as { id: string; slug: string }[]).find((o) => o.id === proOrgId)!;
+  const proSlug = v1data<{ slug: string }>(await v1(admin, `/api/v1/competitions/${proCompId}`)).slug;
+  const freshPage = await html(admin, `/o/${proOrg.slug}/c/${proSlug}/d/${v1data<{ slug: string }>(whole).slug}?tab=fixtures`);
+  check(
+    "atomic: the fresh division's page answers 200 with its Fixtures content",
+    freshPage.status === 200 && freshPage.body.includes('data-testid="division-rules-strip"'),
   );
   const before = await names();
   const noRounds = await v1(admin, `/api/v1/competitions/${proCompId}/divisions`, "POST", {

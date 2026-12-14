@@ -88,8 +88,8 @@ const SPORTS: SportOption[] = [
   { key: "generic", name: "Generic", variants: [{ key: "score", name: "Score", system: true }] },
 ];
 
-function paymentRequired(featureKey: string) {
-  return new ApiV1Error("Upgrade required", 402, "PAYMENT_REQUIRED", { feature_key: featureKey });
+function paymentRequired(featureKey: string, part?: "format") {
+  return new ApiV1Error("Upgrade required", 402, "PAYMENT_REQUIRED", { feature_key: featureKey, ...(part ? { part } : {}) });
 }
 
 function mount() {
@@ -152,12 +152,9 @@ async function submitFromWizard(h: ReturnType<typeof mount>, formatLabel: string
 describe("division-builder's Pro gate names the actual gated format (hand-built stages, not a template)", () => {
   it("names the Page playoff format for the Group + Playoffs (IPL style) card, never double-elimination", async () => {
     apiV1Mock.mockReset();
-    // First call: create the division (succeeds). Second call: create its
-    // stages — this is the one that 402s on formats.double_elim, exactly as
-    // createStages (usecases/stages/stage-graph.ts) does for a real page_playoff stage.
-    apiV1Mock
-      .mockResolvedValueOnce({ id: "d1", slug: "open" })
-      .mockRejectedValueOnce(paymentRequired("formats.double_elim"));
+    // The one create request (division and stages) 402s on formats.double_elim, tagged as the format's, exactly as the
+    // server answers a real page_playoff stage.
+    apiV1Mock.mockRejectedValueOnce(paymentRequired("formats.double_elim", "format"));
 
     const h = mount();
     await submitFromWizard(h, "Group + Playoffs (IPL style)");
@@ -170,9 +167,7 @@ describe("division-builder's Pro gate names the actual gated format (hand-built 
 
   it("keeps the double-elimination wording, byte-for-byte, for the Double elimination card itself", async () => {
     apiV1Mock.mockReset();
-    apiV1Mock
-      .mockResolvedValueOnce({ id: "d1", slug: "open" })
-      .mockRejectedValueOnce(paymentRequired("formats.double_elim"));
+    apiV1Mock.mockRejectedValueOnce(paymentRequired("formats.double_elim", "format"));
 
     const h = mount();
     await submitFromWizard(h, "Double elimination");
@@ -183,9 +178,7 @@ describe("division-builder's Pro gate names the actual gated format (hand-built 
 
   it("still renders the plain gate, with no reason override, for a 402 on an unrelated feature key", async () => {
     apiV1Mock.mockReset();
-    apiV1Mock
-      .mockResolvedValueOnce({ id: "d1", slug: "open" })
-      .mockRejectedValueOnce(paymentRequired("divisions.per_competition.max"));
+    apiV1Mock.mockRejectedValueOnce(paymentRequired("divisions.per_competition.max"));
 
     const h = mount();
     await submitFromWizard(h, "Group + Playoffs (IPL style)");

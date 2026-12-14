@@ -195,7 +195,7 @@ describe.skipIf(!HAS_DB)("the dialogs, rendered from the read (fix round 2): wha
     en[`danger.onlineRefund.${f}`]!.split("{count}")[0]!, en[`danger.archiveOnline.${f}`]!.split("{count}")[0]!,
   ])];
   const zone = (o: Org, divisionId: string, packageRefund: DivisionPackageRefund | null) =>
-    renderIsland(DivisionDangerZone, { divisionId, divisionName: "Open", orgSlug: o.orgId, compSlug: "c", packageRefund });
+    renderIsland(DivisionDangerZone, { divisionId, divisionName: "Open", orgSlug: o.orgId, compSlug: "c", createdAt: "2026-12-14T09:30:15.000Z", packageRefund });
   type Zone = ReturnType<typeof zone>;
   const body = (z: Zone, confirmKey: "danger.deleteConfirm" | "danger.archiveConfirm"): string => {
     const dialog = z.tree().find((el: ReactElement) => propsOf(el).confirmLabel === en[confirmKey]);

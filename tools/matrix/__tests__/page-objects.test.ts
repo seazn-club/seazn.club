@@ -21,7 +21,7 @@ import {
   entrantNameMatcher, exactPath, hydrationState, navBudget, reload, selectorValue, shotLabel, stepBudget, visit,
   type HydrationTarget, type PageCtx, type ReloadPage, type VisitPage,
 } from "../lib/browser/pages/ctx.ts";
-import { BUILDER_STEP_COUNT, BuiltOtherThanAsked, StagesForAnotherDivision, assertBuiltAsAsked, awaitDivisionAndStages, createDivisionUi } from "../lib/browser/pages/division-builder.ts";
+import { BUILDER_STEP_COUNT, BuilderWroteNoStages, BuiltOtherThanAsked, assertBuiltAsAsked, createDivisionUi, readBuiltStages } from "../lib/browser/pages/division-builder.ts";
 import { EntrantNotAsTyped, addEntrantsUi, assertEntrantAsTyped } from "../lib/browser/pages/entrants.ts";
 import { ConsoleChoiceNotOffered, FORFEIT_DIALOG_TESTID, FORFEIT_GUIDANCE_NO_NEXT_MATCH_TESTID, FORFEIT_NEITHER_TESTID, ForfeitNeedsBothSides, abandonUi, eventsPath, forfeitBudgets, forfeitSteps, forfeitUi, postForfeit, voidLastUi } from "../lib/browser/pages/fixture-console.ts";
 import { START_UNACKNOWLEDGED, isUnacknowledgedStart } from "../lib/browser/pages/launch.ts";
@@ -790,79 +790,23 @@ describe("the launch and the builder", () => {
   });
 });
 
-// division-builder.tsx:423-444: Create POSTs the division, then (only after its
-// answer) the stages under the new division's id. Both answers are the
-// product's; the stages wait must exist before the click, like the first.
-describe("awaitDivisionAndStages: the builder's two answers", () => {
-  interface FakeResponse { request(): { method(): string }; url(): string; status(): number; json(): Promise<unknown> }
-  const BASE = "http://localhost:3999";
-  const resp = (method: string, path: string, status: number, body: unknown): FakeResponse => ({
-    request: () => ({ method: () => method }), url: () => `${BASE}${path}`, status: () => status, json: () => Promise.resolve(body),
-  });
-  function fakePage() {
-    type W = { pred: (r: FakeResponse) => boolean; resolve: (r: FakeResponse) => void; timer: ReturnType<typeof setTimeout> };
-    const waiters: W[] = [];
-    return {
-      page: {
-        waitForResponse(pred: (r: FakeResponse) => boolean, o: { timeout: number }): Promise<FakeResponse> {
-          return new Promise((resolveW, reject) => {
-            const w: W = { pred, resolve: resolveW, timer: setTimeout(() => { waiters.splice(waiters.indexOf(w), 1); const e = new Error("Timeout"); e.name = "TimeoutError"; reject(e); }, o.timeout) };
-            waiters.push(w);
-          });
-        },
-      } as unknown as Parameters<typeof awaitDivisionAndStages>[0],
-      waiting: () => waiters.length,
-      emit(r: FakeResponse) { for (const w of [...waiters]) if (w.pred(r)) { clearTimeout(w.timer); waiters.splice(waiters.indexOf(w), 1); w.resolve(r); } },
-    };
-  }
-  const tick = () => new Promise((r) => setTimeout(r, 0));
-  const DIV = { id: "div-1", slug: "open", sport_key: "generic", variant_key: "score" };
+// Create is one request (P1 group 2): its answer is the division, so the stages it wrote are read back.
+describe("readBuiltStages: the format the one create wrote", () => {
   const STAGES = [{ id: "st-1", seq: 1, kind: "league" }];
+  const pageAnswering = (status: number, body: unknown) => {
+    const asked: string[] = [];
+    const page = { request: { get: async (path: string) => { asked.push(path); return { status: () => status, json: () => Promise.resolve(body) }; } } };
+    return { asked, page: page as unknown as Parameters<typeof readBuiltStages>[0] };
+  };
 
-  it("both answers, in the product's order: the division, then its stages", async () => {
-    const f = fakePage();
-    const out = awaitDivisionAndStages(f.page, "comp-1", async () => {
-      // Both waits exist before the click lands.
-      expect(f.waiting()).toBe(2);
-      f.emit(resp("POST", "/api/v1/competitions/comp-1/divisions", 201, { ok: true, data: DIV }));
-      await tick();
-      f.emit(resp("POST", "/api/v1/divisions/div-1/stages", 201, { ok: true, data: STAGES }));
-    }, 1000);
-    await expect(out).resolves.toEqual({ division: DIV, stages: STAGES });
+  it("reads the new division's stages through the product's envelope", async () => {
+    const f = pageAnswering(200, { ok: true, data: STAGES });
+    await expect(readBuiltStages(f.page, "div-1")).resolves.toEqual(STAGES);
+    expect(f.asked).toEqual(["/api/v1/divisions/div-1/stages"]);
   });
 
-  it("a division the product refused is that RefusedCall, and nothing waits on for stages that will never be posted", async () => {
-    const f = fakePage();
-    const out = awaitDivisionAndStages(f.page, "comp-1", async () => {
-      f.emit(resp("POST", "/api/v1/competitions/comp-1/divisions", 402, { ok: false, error: { code: "PAYMENT_REQUIRED", message: "no", feature_key: "divisions.max" } }));
-    }, 50);
-    await expect(out).rejects.toMatchObject({ name: "RefusedCall", code: "PAYMENT_REQUIRED", featureKey: "divisions.max" });
-  });
-
-  it("stages the product refused are that RefusedCall (the division exists, the builder landed nowhere)", async () => {
-    const f = fakePage();
-    const out = awaitDivisionAndStages(f.page, "comp-1", async () => {
-      f.emit(resp("POST", "/api/v1/competitions/comp-1/divisions", 201, { ok: true, data: DIV }));
-      await tick();
-      f.emit(resp("POST", "/api/v1/divisions/div-1/stages", 422, { ok: false, error: { code: "SWISS_ROUNDS_REQUIRED", message: "rounds" } }));
-    }, 1000);
-    await expect(out).rejects.toMatchObject({ name: "RefusedCall", code: "SWISS_ROUNDS_REQUIRED" });
-  });
-
-  it("stages posted under ANOTHER division's id are refused by name, not returned as this one's", async () => {
-    const f = fakePage();
-    const out = awaitDivisionAndStages(f.page, "comp-1", async () => {
-      f.emit(resp("POST", "/api/v1/competitions/comp-1/divisions", 201, { ok: true, data: DIV }));
-      await tick();
-      f.emit(resp("POST", "/api/v1/divisions/div-OTHER/stages", 201, { ok: true, data: STAGES }));
-    }, 1000);
-    await expect(out).rejects.toThrow(StagesForAnotherDivision);
-  });
-
-  it("a click that posts nothing is NoProductResponse('no-response'), not a hang", async () => {
-    const f = fakePage();
-    await expect(awaitDivisionAndStages(f.page, "comp-1", async () => undefined, 30)).rejects.toMatchObject({ name: "NoProductResponse", reason: "no-response" });
-    expect(NoProductResponse).toBeDefined();
+  it("a division with no stages is refused by name: the format never reached the create", async () => {
+    await expect(readBuiltStages(pageAnswering(200, { ok: true, data: [] }).page, "div-1")).rejects.toThrow(BuilderWroteNoStages);
   });
 });
 
@@ -908,15 +852,16 @@ describe("createDivisionUi: the organiser's picks are pictured before Create", (
         built++;
         const division = { id: `div-${built}`, slug: `open-${built}`, sport_key: "badminton", variant_key: "bwf" };
         emit(resp("/api/v1/competitions/comp-1/divisions", division));
-        await new Promise((r) => setTimeout(r, 0));
-        emit(resp(`/api/v1/divisions/div-${built}/stages`, [{ id: `st-${built}`, seq: 1, kind: "league" }]));
         url = `${BASE}${paths.division("org", "comp", division.slug)}`;
       },
     });
     const page = {
       goto: async (u: string) => { log.push(`goto ${new URL(u).pathname}`); url = u; nexts = 0; },
       url: () => url,
-      request: { post: async () => ({ ok: () => true, status: () => 200 }) },
+      request: {
+        post: async () => ({ ok: () => true, status: () => 200 }),
+        get: async (path: string) => ({ status: () => 200, json: async () => ({ ok: true, data: [{ id: path.replace("/api/v1/divisions/div-", "st-").replace("/stages", ""), seq: 1, kind: "league" }] }) }),
+      },
       getByTestId: (id: string) => loc(`testid:${id}`),
       getByText: (t: string) => loc(`text:${t}`),
       getByRole: (role: string, n: { name: string }) => loc(`${role}:${n.name}`),
@@ -973,6 +918,7 @@ describe("createDivisionUi: the organiser's picks are pictured before Create", (
     const b = builderPage();
     const first = await createDivisionUi(b.ctx, "comp", "comp-1", INPUT);
     expect(first.division.slug).toBe("open-1");
+    expect(first.stages.map((s) => s.id), "the stages read back are this division's").toEqual(["st-1"]);
     expect(b.log).toEqual(walk(""));
     // The sequence: a second division in the same case is pictured under its own numbered labels.
     b.log.length = 0;

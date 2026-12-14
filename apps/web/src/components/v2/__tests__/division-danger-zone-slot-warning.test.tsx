@@ -30,6 +30,7 @@ const BASE = {
   divisionName: "Open",
   orgSlug: "org",
   compSlug: "comp",
+  createdAt: "2026-12-14T09:30:15.000Z",
 };
 
 function mount(slotHeldOnArchive?: boolean) {
@@ -137,5 +138,18 @@ describe("the archive dialog says the same thing as the warning above it", () =>
 
     expect(h.text()).not.toContain(uiEn["danger.archiveBodySlotHeld"]);
     expect(h.text()).toContain(uiEn["danger.archiveBody"]);
+  });
+});
+
+// P1 group 2: two divisions that share a name are told apart by when each was made, to the second.
+describe("the delete dialog says when this division was created", () => {
+  it("shows the date and time, with seconds", () => {
+    const h = mount(false);
+    const dialog = h.tree().find((el) => propsOf(el).confirmLabel === uiEn["danger.deleteConfirm"]);
+    if (!dialog) throw new Error("delete confirm dialog not found");
+    // Outside a browser the viewer's zone is UTC and outside a provider the locale is English.
+    const when = new Intl.DateTimeFormat("en-GB", { dateStyle: "medium", timeStyle: "medium", timeZone: "UTC" }).format(new Date(BASE.createdAt));
+    expect(when, "premise: the seconds are in it").toContain("09:30:15");
+    expect(textOf(propsOf(dialog).children as ReactNode)).toContain(uiEn["danger.createdAt"].replace("{when}", when));
   });
 });

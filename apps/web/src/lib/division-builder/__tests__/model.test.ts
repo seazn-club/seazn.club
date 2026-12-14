@@ -148,18 +148,22 @@ describe("steps", () => {
   });
 
   it("a server refusal lands on the step that holds its field", () => {
-    expect(stepForCreateError("stages", { code: "SWISS_ROUNDS_REQUIRED" })).toBe("format");
-    expect(stepForCreateError("stages", {})).toBe("format");
-    expect(stepForCreateError("division", { code: "CONFIG_INVALID" })).toBe("rules");
-    expect(stepForCreateError("division", { code: "INVALID_TIME_CONTROL" })).toBe("rules");
-    expect(stepForCreateError("division", { code: "ONLINE_CHESS_DISABLED" })).toBe("rules");
-    expect(stepForCreateError("division", { code: "CHESS_INDIVIDUAL_ONLY" })).toBe("who");
-    expect(stepForCreateError("division", { code: "VALIDATION_FAILED", extra: { issues: [{ path: ["name"] }] } })).toBe("who");
-    expect(stepForCreateError("division", { code: "VALIDATION_FAILED", extra: { issues: [{ path: ["age_max"] }] } })).toBe("who");
-    expect(stepForCreateError("division", { code: "VALIDATION_FAILED", extra: { issues: [{ path: ["tiebreakers", 0] }] } })).toBe("rules");
+    // P1 group 2: one request writes the division and its format, so the refusal itself says which it is about.
+    expect(stepForCreateError({ code: "DIVISION_NAME_TAKEN", extra: { name: "Open" } })).toBe("who");
+    expect(stepForCreateError({ code: "STAGE_SWISS_ROUNDS_REQUIRED", extra: { part: "format" } })).toBe("format");
+    expect(stepForCreateError({ code: "PAYMENT_REQUIRED", extra: { part: "format" } })).toBe("format");
+    // A body-shape refusal of the stages carries no `part`: the issue path says it (the wording promises only that).
+    expect(stepForCreateError({ code: "VALIDATION", extra: { issues: [{ path: ["stages", 0, "kind"] }] } })).toBe("format");
+    expect(stepForCreateError({ code: "CONFIG_INVALID" })).toBe("rules");
+    expect(stepForCreateError({ code: "INVALID_TIME_CONTROL" })).toBe("rules");
+    expect(stepForCreateError({ code: "ONLINE_CHESS_DISABLED" })).toBe("rules");
+    expect(stepForCreateError({ code: "CHESS_INDIVIDUAL_ONLY" })).toBe("who");
+    expect(stepForCreateError({ code: "VALIDATION", extra: { issues: [{ path: ["name"] }] } })).toBe("who");
+    expect(stepForCreateError({ code: "VALIDATION", extra: { issues: [{ path: ["age_max"] }] } })).toBe("who");
+    expect(stepForCreateError({ code: "VALIDATION", extra: { issues: [{ path: ["tiebreakers", 0] }] } })).toBe("rules");
     // Nothing to place it by (a quota, a finished competition): Review, where Create is.
-    expect(stepForCreateError("division", { code: "PAYMENT_REQUIRED" })).toBe("review");
-    expect(stepForCreateError("division", {})).toBe("review");
+    expect(stepForCreateError({ code: "PAYMENT_REQUIRED" })).toBe("review");
+    expect(stepForCreateError({})).toBe("review");
   });
 });
 

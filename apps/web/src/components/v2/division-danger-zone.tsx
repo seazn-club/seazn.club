@@ -16,11 +16,15 @@ import { useRouter } from "next/navigation";
 import { apiV1, ApiV1Error } from "@/lib/client-v1";
 import { ConfirmDialog } from "@/components/v2/confirm-dialog";
 import { routes } from "@/lib/routes";
-import { useMsg, useMsgPlural } from "@/components/i18n/dict-provider";
+import { useLocaleOrDefault, useMsg, useMsgPlural } from "@/components/i18n/dict-provider";
+import { useViewerTz } from "@/components/client-time";
+import { fmtPublicDateTime } from "@/lib/format";
 
 interface Props {
   divisionId: string;
   divisionName: string;
+  /** When the division was made (ISO), said in the delete dialog: two that share a name are told apart by it. */
+  createdAt: string;
   orgSlug: string;
   compSlug: string;
   /**
@@ -59,6 +63,7 @@ interface Props {
 export function DivisionDangerZone({
   divisionId,
   divisionName,
+  createdAt,
   orgSlug,
   compSlug,
   slotHeldOnArchive = false,
@@ -66,6 +71,8 @@ export function DivisionDangerZone({
 }: Props) {
   const msg = useMsg();
   const plural = useMsgPlural();
+  const locale = useLocaleOrDefault();
+  const tz = useViewerTz();
   // A frozen package has no figure: it is never refunded, and the dialogs say exactly that.
   const frozen = packageRefund?.frozen === true;
   const refund = packageRefund !== null && packageRefund.frozen !== true ? packageRefund : null;
@@ -167,6 +174,9 @@ export function DivisionDangerZone({
         onConfirm={() => void doDelete()}
         onCancel={() => setDialog("none")}
       >
+        <p className="text-slate-500">
+          {msg("danger.createdAt", { when: fmtPublicDateTime(locale, tz, createdAt, { dateStyle: "medium", timeStyle: "medium" }) })}
+        </p>
         <p>
           <strong>{msg("danger.destroyedLabel")}</strong> {msg("danger.destroyedText")}
         </p>

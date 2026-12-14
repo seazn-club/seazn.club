@@ -42,7 +42,7 @@ vi.mock("@/lib/client-v1", async () => {
 });
 const api = vi.mocked(apiV1);
 
-const BASE = { divisionId: "d1", divisionName: "Open", orgSlug: "org", compSlug: "comp" };
+const BASE = { divisionId: "d1", divisionName: "Open", orgSlug: "org", compSlug: "comp", createdAt: "2026-12-14T09:30:15.000Z" };
 type Refund = { back: number; forfeited: number; onDelete: boolean } | { frozen: true } | null | undefined;
 
 const mount = (packageRefund: Refund) => renderIsland(DivisionDangerZone, { ...BASE, packageRefund });
