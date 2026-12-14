@@ -1143,13 +1143,19 @@ export function StagesPanel({ divisionId, competitionId, orgSlug, compSlug, divS
         await apiV1(`/api/v1/stages/${stageId}`, { method: "DELETE" });
         setNotice(msg("schedule.notice.stageDeleted"));
       } else if (action === "generate") {
+        const kind = stages.find((s) => s.id === stageId)?.kind;
         const out = await apiV1<GenerateNoticeWire>(`/api/v1/stages/${stageId}/generate`, {
           method: "POST",
           // `{}` stays the body for every ordinary press — the server still
-          // accepts it and applies its own default.
-          json: opts?.pairing ? { pairing: opts.pairing } : {},
+          // accepts it and applies its own default. P1 G3 (#75): a Swiss press
+          // also asks for round 1, so "Draw round 1" is one press; the server
+          // ignores it once the stage has matches.
+          json: {
+            ...(opts?.pairing ? { pairing: opts.pairing } : {}),
+            ...(kind === "swiss" ? { pairRoundOne: true } : {}),
+          },
         });
-        setNotice(generateNoticeText(out, msg, msgPlural, locale));
+        setNotice(generateNoticeText(out, msg, msgPlural, locale, kind));
         // W3 T11 review m1: a caution, not a success — the amber channel.
         setWarning(generateWarningText(out, msgPlural));
         // W3 app-B T7 (X-SW-10): and the look-ahead's caution, in its own line. Pair next is pressed inside the phone's
@@ -1840,6 +1846,7 @@ export function StagesPanel({ divisionId, competitionId, orgSlug, compSlug, divS
           // corrected result or roster) — said only while that is true: a running root Swiss (the ONE predicate behind
           // the late-add rail) whose Unpair button is on offer on this same card.
           changeByUnpair: isRunningRootSwiss(stage) && canUnpairSwiss,
+          awaitingQualifiers: stage.progression != null && !Array.isArray(stage.config.qualified),
         });
         // Batch-4 m2: the same line beside Unpair when no Pair next menu carries it (every round seated).
         const unpairChangeHint = swissUnpairChangeHint({

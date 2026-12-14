@@ -92,8 +92,11 @@ export const GenerateResult = z.object({
 });
 
 /** POST /stages/{id}/generate body. `pairing` = a ROUND-1-ONLY Swiss override
- *  (spec 2026-09-22); never stored. Absent body ≡ {}. */
-export const GenerateStageInput = z.object({ pairing: z.enum(["fold", "rank_adjacent"]).optional() }).strict();
+ *  (spec 2026-09-22); never stored. `pairRoundOne` (P1 G3 #75): a Swiss stage with
+ *  no matches also pairs round 1 in the same press. Absent body ≡ {}. */
+export const GenerateStageInput = z
+  .object({ pairing: z.enum(["fold", "rank_adjacent"]).optional(), pairRoundOne: z.boolean().optional() })
+  .strict();
 export type GenerateStageInput = z.infer<typeof GenerateStageInput>;
 
 /** F3 Task 5 (5b) — POST /stages/{id}/rebuild's response: GenerateResult plus

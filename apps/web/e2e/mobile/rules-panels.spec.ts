@@ -88,7 +88,8 @@ test("swiss pairing split button: the toggle and the round-1 options hold the 44
   const railScope = page.getByTestId(folded ? "stage-rail-sheet" : "stage-rail");
 
   const toggle = page.getByTestId("stage-pairing-toggle");
-  await expect(page.getByTestId("stage-generate")).toHaveText("Pair next round");
+  // P1 G3 (#75): round 1 is the one waiting, so the button says it draws it.
+  await expect(page.getByTestId("stage-generate")).toHaveText("Draw round 1");
   await assertTapFloor(toggle, "pairing toggle");
   // The toggle is a glyph with no text to widen it — the floor is both axes.
   expect((await toggle.boundingBox())!.width, "pairing toggle width").toBeGreaterThanOrEqual(44);

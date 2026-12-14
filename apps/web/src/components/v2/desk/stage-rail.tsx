@@ -617,8 +617,9 @@ export function StageRail({
                   {busy === stage.id
                     ? msg("schedule.working")
                     : stage.kind === "swiss"
-                      ? fixtureCount === 0
-                        ? msg("schedule.generate")
+                      ? // P1 G3 (#75): the first press creates the matches AND pairs round 1, whether they exist yet or not.
+                        fixtureCount === 0 || (swissHasUnseated && swissPairingMenu?.round === 1)
+                        ? msg("schedule.drawRound1")
                         : swissHasUnseated
                           ? msg("schedule.pairNext")
                           : msg("schedule.generate")

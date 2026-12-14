@@ -236,13 +236,30 @@ async function generateStageFixturesWrite(
   let sealedSetup: SealedSetupCounts | undefined;
   const write = await withTenant(
     auth.orgId,
-    (tx) => generateStageFixturesTx(tx, auth, stageId, { ...opts, sealedSetup }),
+    async (tx) => {
+      const pass = (o: GenerateOptions) => generateStageFixturesTx(tx, auth, stageId, { ...o, sealedSetup });
+      if (!(opts.pairRoundOne && (await isUndrawnSwiss(tx, stageId)))) return pass(opts);
+      // P1 G3 (#75): "Draw round 1". The first pass creates every round's matches (which takes no pairing mode), the second
+      // pairs round 1. One transaction, two history entries, so Undo still steps back twice. The answer counts what was
+      // created (first pass) and carries the paired lines and their warnings (second).
+      const drawn = await pass({ ...opts, pairing: undefined });
+      const paired = await pass(opts);
+      return { ...paired, outcome: { ...paired.outcome, created: drawn.outcome.created, existing: drawn.outcome.existing } };
+    },
     readsSealedSetup
       ? { privilegedPrelude: async (tx) => { sealedSetup = await sealedStageSetupCounts(tx, auth.orgId, stageId); } }
       : {},
   );
   await afterGenerateCommit(auth, stageId, write);
   return write;
+}
+
+/** A Swiss stage with no matches yet - the one shape `pairRoundOne` acts on. */
+async function isUndrawnSwiss(tx: Tx, stageId: string): Promise<boolean> {
+  const [row] = await tx<{ undrawn: boolean }[]>`
+    select s.kind = 'swiss' and not exists (select 1 from fixtures f where f.stage_id = s.id) as undrawn
+      from stages s where s.id = ${stageId}`;
+  return row?.undrawn === true;
 }
 
 /** m5: whether the rows a Swiss pass seated (`seatedIds`) include a bye - one side seated, the other none. No seated ids (any other

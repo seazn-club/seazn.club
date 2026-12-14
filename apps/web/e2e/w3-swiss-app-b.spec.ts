@@ -110,7 +110,9 @@ async function pairOnDesk(page: Page, request: APIRequestContext, divisionId: st
   await page.setViewportSize({ width: 1280, height: 900 });
   await page.goto(await divisionPath(request, divisionId, "?tab=fixtures"));
   const answered = page.waitForResponse((r) => r.url().endsWith(`/api/v1/stages/${stageId}/generate`) && r.request().method() === "POST");
-  await page.getByTestId("stage-generate").filter({ hasText: uiEn["schedule.pairNext"]! }).click({ timeout: 20_000 });
+  // P1 G3 (#75): while round 1 waits the button reads "Draw round 1".
+  const label = round === 1 ? uiEn["schedule.drawRound1"]! : uiEn["schedule.pairNext"]!;
+  await page.getByTestId("stage-generate").filter({ hasText: label }).click({ timeout: 20_000 });
   const res = await answered;
   const body = (await res.json()) as { data?: { created?: number; swiss_next_round?: string; swiss_paired_round?: number }; error?: unknown };
   expect(res.status(), `Pair round ${round} on the desk: ${JSON.stringify(body.error)}`).toBe(200);

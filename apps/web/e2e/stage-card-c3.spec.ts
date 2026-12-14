@@ -315,8 +315,8 @@ test("a Swiss stage mid-round: Pair next leads, Complete waits (disabled, with i
   await openSheet();
   const pairNext = card.getByTestId("stage-generate");
   const complete = card.getByTestId("stage-complete");
-  // Round 1 waiting (shells only): Pair next leads; Complete is there, disabled, and says why (all four matches are open).
-  await expect(pairNext, "Pair next leads").toHaveText(/pair next round/i);
+  // Round 1 waiting (shells only): Draw round 1 leads; Complete is there, disabled, and says why (all four matches are open).
+  await expect(pairNext, "Draw round 1 leads").toHaveText(/draw round 1/i);
   await expect(pairNext).toHaveClass(/btn-primary/);
   await expect(complete, "Complete is present").toBeVisible();
   await expect(complete).toBeDisabled();

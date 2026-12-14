@@ -1103,7 +1103,7 @@ describe("the buttons follow the stage's state (item 8) - through the real panel
     const swiss = stageRow({ kind: "swiss", name: "Swiss", config: { rounds: 3 } });
     const fixtures = [
       fixture(A, 1, { status: "decided", outcome: DECIDED }),
-      { ...fixture(A, 2), home_entrant_id: null as unknown as string, away_entrant_id: null, ext_key: "r2-1" } as never,
+      { ...fixture(A, 2), round_no: 2, home_entrant_id: null as unknown as string, away_entrant_id: null, ext_key: "r2-1" } as never,
     ];
     const html = panel({ stages: [swiss], fixtures, stageTableRules: {} });
     expect(html).toContain(">Pair next round</button>");

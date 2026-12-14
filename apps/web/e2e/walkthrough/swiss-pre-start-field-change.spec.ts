@@ -30,7 +30,9 @@
 // REACH, over the API: the competition, the division, the Swiss stage and its
 // round budget, the starting field, and the venue whose courts the organiser
 // picks from.
-// THE TEST, in the browser: Generate, the time-and-court pin on a LATER round's
+// Since P1 G3 (#75) the desk's "Draw round 1" creates the matches AND pairs them, so the layout state this file is about -
+// every round's matches, nobody seated - is made over the API (a Generate with no `pairRoundOne`, as Start makes it).
+// THE TEST, in the browser: the time-and-court pin on a LATER round's
 // TBD shell, every enrolment and every deletion (typed into the add form,
 // pressed on the row, confirmed in the dialog), Pair next, and the read-back of
 // what rounds 2 and 3 now look like on the organiser's own screen.
@@ -387,10 +389,10 @@ test("an even field grows odd before Start, and every later round is re-laid out
 
   const generate = page.getByTestId("stage-generate");
   await expect(generate, "the stage rail offers no Generate at all").toBeVisible({ timeout: STEP_MS });
-  await expect(generate, "a Swiss stage with no fixtures must offer Generate, not Pair").toHaveText(
-    UI["schedule.generate"]!,
+  await expect(generate, "a Swiss stage with no fixtures must offer Draw round 1").toHaveText(
+    UI["schedule.drawRound1"]!,
   );
-  await generate.click();
+  expect((await apiJson(request, `/api/v1/stages/${stageId}/generate`, "POST")).status, "create the matches").toBe(200);
   const mintedPerRound = expectedRoundKeys(1, START_FIELD).length;
   await expect
     .poll(shellCount, { timeout: GENERATE_MS })
@@ -439,8 +441,8 @@ test("an even field grows odd before Start, and every later round is re-laid out
 
   // ─────────────────────────────────────────────────────────── Pair next round
   await visit(page, fixturesUrl);
-  await expect(generate, "with shells minted and nothing seated, the rail must offer Pair next").toHaveText(
-    UI["schedule.pairNext"]!,
+  await expect(generate, "with shells minted and nothing seated, the rail must still offer Draw round 1").toHaveText(
+    UI["schedule.drawRound1"]!,
   );
   await generate.click();
   await expect.poll(() => roundSeated(1), { timeout: GENERATE_MS }).toBe(true);
@@ -564,7 +566,7 @@ test("an odd field shrinks even before Start, and the surplus board and its bye 
 
   const generate = page.getByTestId("stage-generate");
   await expect(generate).toBeVisible({ timeout: STEP_MS });
-  await generate.click();
+  expect((await apiJson(request, `/api/v1/stages/${stageId}/generate`, "POST")).status, "create the matches").toBe(200);
   const mintedPerRound = expectedRoundKeys(1, START_FIELD).length;
   await expect.poll(shellCount, { timeout: GENERATE_MS }).toBe(ROUNDS * mintedPerRound);
   for (const round of [1, 2, 3]) {
@@ -603,7 +605,7 @@ test("an odd field shrinks even before Start, and the surplus board and its bye 
   expect(active.length, "the field is not the size the organiser's own taps left it").toBe(END_FIELD);
 
   await visit(page, fixturesUrl);
-  await expect(generate).toHaveText(UI["schedule.pairNext"]!);
+  await expect(generate).toHaveText(UI["schedule.drawRound1"]!);
   await generate.click();
   await expect.poll(() => roundSeated(1), { timeout: GENERATE_MS }).toBe(true);
 

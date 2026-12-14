@@ -175,9 +175,18 @@ describe("swissPairingMenuFor — when the menu exists, and what it carries", ()
     entrantSeeds: seeded(10),
   };
 
-  // Empty case FIRST.
-  it("no fixtures (first Generate mints the shells) ⇒ no menu", () => {
-    expect(swissPairingMenuFor({ ...base, fixtures: [] })).toBeNull();
+  // Empty case FIRST. P1 G3 (#75): "Draw round 1" creates the matches and pairs round 1 in one press, so an empty stage is
+  // already a round-1 state and offers the pairing order.
+  it("no fixtures ⇒ the round-1 menu, choosable, over the whole field", () => {
+    expect(swissPairingMenuFor({ ...base, fixtures: [] })).toMatchObject({ round: 1, choosable: true, fieldSize: 10, changeHint: false });
+  });
+
+  it("no fixtures on a stage still waiting for its qualifiers ⇒ no menu: it has no field to order", () => {
+    expect(swissPairingMenuFor({ ...base, fixtures: [], awaitingQualifiers: true })).toBeNull();
+  });
+
+  it("awaiting qualifiers changes nothing once the stage holds matches", () => {
+    expect(swissPairingMenuFor({ ...base, fixtures: shells(3, 10), awaitingQualifiers: true })).toMatchObject({ round: 1 });
   });
 
   it("a non-swiss stage ⇒ no menu, even with unseated rows", () => {

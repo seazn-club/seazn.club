@@ -130,9 +130,11 @@ export function swissFieldDrawn(
 }
 
 /**
- * The menu for one stage, or `null` when there is none: not Swiss, no shells
- * yet (the first Generate mints them — the server refuses a pick there), or
- * R3 — no round waiting to be paired.
+ * The menu for one stage, or `null` when there is none: not Swiss, a stage with
+ * no matches that is still waiting for its qualifiers (no field to order), or
+ * R3 — no round waiting to be paired. A stage with no matches IS a round-1
+ * state (P1 G3 #75: "Draw round 1" creates the matches and pairs round 1 in one
+ * press), so its pairing order is offered before they exist.
  */
 export function swissPairingMenuFor(args: {
   kind: string;
@@ -151,9 +153,13 @@ export function swissPairingMenuFor(args: {
    *  (`canUnpairSwiss`, stages-panel.tsx). The menu adds the round: round 1 is choosable, so it never carries the line.
    *  Absent: no line. */
   changeByUnpair?: boolean;
+  /** P1 G3: the stage draws from an earlier one and its qualifiers are not stored yet. Read only while it has no matches. */
+  awaitingQualifiers?: boolean;
 }): SwissPairingMenu | null {
-  if (args.kind !== "swiss" || args.fixtures.length === 0) return null;
-  const round = nextUnseatedSwissRound(args.fixtures);
+  if (args.kind !== "swiss") return null;
+  const undrawn = args.fixtures.length === 0;
+  if (undrawn && args.awaitingQualifiers === true) return null;
+  const round = undrawn ? 1 : nextUnseatedSwissRound(args.fixtures);
   if (round === null) return null;
   const stored = storedSwissPairing(args.config);
   const field =

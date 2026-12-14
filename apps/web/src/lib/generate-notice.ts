@@ -4,6 +4,8 @@
 import type { MessageKey } from "@/lib/messages";
 import { tooFewGroupEntrantsText } from "@/lib/group-precondition";
 import { swissRoundsWarnNotice, type SwissRoundsNotice } from "@/lib/swiss-rounds";
+import { countsAsMatch, type MatchLineRow } from "@/lib/run-sheet-groups";
+import { latestSeatedSwissRound } from "@/lib/swiss-shell";
 
 type Msg = (key: MessageKey, vars?: Record<string, string | number>) => string;
 type MsgPlural = (key: string, count: number, vars?: Record<string, string | number>) => string;
@@ -22,6 +24,8 @@ export interface SwissReshapeWire {
 export type GenerateNoticeWire = {
   created: number;
   existing: number;
+  /** The stage's matches as the press left them (`GenerateResult.fixtures`): what "ready" is counted from. */
+  fixtures?: readonly (MatchLineRow & { round_no: number; ext_key: string | null })[];
   reshaped?: SwissReshapeWire;
   swiss_rounds?: SwissRoundsNotice;
   /** W3 app-B T7 (X-SW-10): the look-ahead's verdict on the round after the one just seated, with that round. Read by
@@ -54,13 +58,12 @@ export type GenerateNoticeWire = {
  * The green notice after a Generate — what was minted or paired, then (Swiss) what reshaped. The round-count warning
  * (W3 T11, X-SW-16) is NOT part of it: it is a caution, so it goes in the panel's amber channel (`generateWarningText`,
  * review m1). The panel's one composition, exported so the render test and the island read the same lines.
+ * `kind` is the pressed stage's: a Swiss names the round it paired.
  */
-export function generateNoticeText(out: GenerateNoticeWire, msg: Msg, msgPlural: MsgPlural, locale: string): string {
+export function generateNoticeText(out: GenerateNoticeWire, msg: Msg, msgPlural: MsgPlural, locale: string, kind?: string): string {
   return [
     reconcileNotice(out.reconcile, msg, msgPlural) ??
-      (out.created > 0
-        ? msg("schedule.notice.generated", { created: out.created, existing: out.existing })
-        : msg("schedule.notice.nothingNew")),
+      (out.created > 0 ? readyNotice(out.fixtures ?? [], msgPlural, kind) : msg("schedule.notice.nothingNew")),
     // Swiss pre-Start: this press may also have resized rounds nobody
     // paired, deleting boards along with the times and courts pinned on
     // them. Silent before this; `reshapeNotice` returns null when
@@ -69,6 +72,16 @@ export function generateNoticeText(out: GenerateNoticeWire, msg: Msg, msgPlural:
   ]
     .filter((line): line is string => line !== null)
     .join(" ");
+}
+
+/**
+ * P1 G3 (#79): what a Generate that made something leaves ready, counted as the run sheet counts matches (`countsAsMatch`:
+ * a bye is no match). A Swiss with a seated round names the latest one; every other press says how many matches the stage holds.
+ */
+function readyNotice(fixtures: NonNullable<GenerateNoticeWire["fixtures"]>, msgPlural: MsgPlural, kind?: string): string {
+  const round = kind === "swiss" ? latestSeatedSwissRound(fixtures) : null;
+  if (round === null) return msgPlural("schedule.notice.ready", fixtures.filter(countsAsMatch).length);
+  return msgPlural("schedule.notice.roundReady", fixtures.filter((f) => f.round_no === round && countsAsMatch(f)).length, { round });
 }
 
 /**

@@ -315,7 +315,7 @@ for (const width of WIDTHS) {
     const card = swissCard(page);
     const toggle = card.getByTestId("stage-pairing-toggle");
     const generate = card.getByTestId("stage-generate");
-    await expect(generate).toHaveText(say(EN, "schedule.pairNext"));
+    await expect(generate).toHaveText(say(EN, "schedule.drawRound1"));
     await expect(toggle).toHaveAttribute("aria-label", say(EN, "schedule.pairing.toggle"));
     await expect(toggle).toHaveAttribute("aria-expanded", "false");
     // The split button is the Swiss stage's alone: the knockout card below it
@@ -387,7 +387,7 @@ test("round 1 in French: every line of the menu is the reader's language, none o
   const rail = await openRail(page, 320);
   const card = swissCard(page);
   const toggle = card.getByTestId("stage-pairing-toggle");
-  await expect(card.getByTestId("stage-generate")).toHaveText(say(FR, "schedule.pairNext"));
+  await expect(card.getByTestId("stage-generate")).toHaveText(say(FR, "schedule.drawRound1"));
   await expect(toggle).toHaveAttribute("aria-label", say(FR, "schedule.pairing.toggle"));
   await toggle.click();
   const menu = card.getByTestId("stage-pairing-menu");
@@ -427,16 +427,16 @@ test("Pair next, tapped: a plain press pairs top-vs-bottom; Unpair; Neighbours p
   const adjacent = roundOne("rank_adjacent");
   expect(fold, "fold and Neighbours agree for this field — nothing below could tell them apart").not.toEqual(adjacent);
 
-  // 1. No pick: the press sends `{}`, and the SERVER's round-1 default seats
+  // 1. No pick: the press sends no mode (only P1 G3's "pair round 1 too"), and the SERVER's round-1 default seats
   //    top-vs-bottom on a stage stored as Neighbours.
   await generate.click();
   await expect.poll(() => roundPairs(page, 1), { timeout: GENERATE_MS }).toEqual(fold);
-  expect(bodies).toEqual(["{}"]);
+  expect(bodies).toEqual(['{"pairRoundOne":true}']);
 
   // 2. Unpair, tapped.
   await unpair.click();
   await expect.poll(async () => (await roundPairs(page, 1)).length, { timeout: GENERATE_MS }).toBe(0);
-  await expect(generate).toHaveText(say(EN, "schedule.pairNext"));
+  await expect(generate).toHaveText(say(EN, "schedule.drawRound1"));
 
   // 3. ▾ → Neighbours → Pair next: `{pairing}` on the wire, neighbours in the DB.
   await openMenuFor(card, 1);
@@ -445,7 +445,7 @@ test("Pair next, tapped: a plain press pairs top-vs-bottom; Unpair; Neighbours p
   await expect(neighbours).toHaveAttribute("aria-checked", "true");
   await generate.click();
   await expect.poll(() => roundPairs(page, 1), { timeout: GENERATE_MS }).toEqual(adjacent);
-  expect(bodies).toEqual(["{}", '{"pairing":"rank_adjacent"}']);
+  expect(bodies).toEqual(['{"pairRoundOne":true}', '{"pairing":"rank_adjacent","pairRoundOne":true}']);
   // The press that landed closed the menu.
   await expect(card.getByTestId("stage-pairing-menu")).toHaveCount(0);
 
@@ -455,7 +455,7 @@ test("Pair next, tapped: a plain press pairs top-vs-bottom; Unpair; Neighbours p
   await expect.poll(async () => (await roundPairs(page, 1)).length, { timeout: GENERATE_MS }).toBe(0);
   // The DB is ahead of the page: Pair next re-enables when the Unpair POST
   // returns, before the refresh moves the rail back to round 1, and a press
-  // that beats the refresh sends `{}` whether or not the pick was kept. So
+  // that beats the refresh sends no mode whether or not the pick was kept. So
   // the reset is read off the page itself: once the rail is back on round 1
   // (`openMenuFor` waits for the menu to name it), Top vs bottom must be the
   // checked radio again. A kept pick shows Neighbours checked here.
@@ -471,7 +471,7 @@ test("Pair next, tapped: a plain press pairs top-vs-bottom; Unpair; Neighbours p
   await expect(toggle).toHaveAttribute("aria-expanded", "false");
   await generate.click();
   await expect.poll(() => roundPairs(page, 1), { timeout: GENERATE_MS }).toEqual(fold);
-  expect(bodies).toEqual(["{}", '{"pairing":"rank_adjacent"}', "{}"]);
+  expect(bodies).toEqual(['{"pairRoundOne":true}', '{"pairing":"rank_adjacent","pairRoundOne":true}', '{"pairRoundOne":true}']);
 
   // REACH, not test: round 1 is played. The lower seed wins every board, by a
   // margin that shrinks as its seed grows, so the table after one round is not
@@ -590,7 +590,7 @@ test("Pair next, tapped for round 2: the stage's own Neighbours mode pairs off t
   await expect.poll(() => roundPairs(page, 2), { timeout: GENERATE_MS }).toEqual(expected("rank_adjacent"));
   // Nothing to pick in round 2, so nothing is sent: the stage's stored mode
   // decides, not a pick left over from round 1.
-  expect(bodies).toEqual(["{}"]);
+  expect(bodies).toEqual(['{"pairRoundOne":true}']);
 
   // THE TERMINAL STATE, on the live page: round 3 waits, and its menu is
   // read-only too.

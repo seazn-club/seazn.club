@@ -342,7 +342,7 @@ test.describe("The stage card, walked", () => {
     await openRail(card);
     const pairNext = card.getByTestId("stage-generate");
     const complete = card.getByTestId("stage-complete");
-    await expect(pairNext, "Pair next leads").toHaveText(uiEn["schedule.pairNext"]!);
+    await expect(pairNext, "Draw round 1 leads").toHaveText(uiEn["schedule.drawRound1"]!);
     await expect(pairNext).toHaveClass(/btn-primary/);
     await expect(complete, "Complete waits").toHaveAttribute("aria-disabled", "true");
     await expect(card.getByTestId("stage-unpair"), "nothing is paired: nothing to unpair").toHaveCount(0);

@@ -397,6 +397,9 @@ export interface GenerateOptions {
    *  `fixtures_generated` ledger row records it. Refused (422) on any other
    *  stage kind, round, or press. */
   pairing?: SwissPairingMode;
+  /** P1 G3 (#75), Swiss only: a stage with no matches creates them AND pairs round 1 (with `pairing`) in one transaction.
+   *  A no-op on a stage that has matches and on every other kind. Start and completion leave it unset. */
+  pairRoundOne?: boolean;
   /** W4 B2 fix round 2 (item 2): Start's own reconcile of a root knockout drawn before its roster moved — seats change in
    *  place, and a redraw is refused (KO_START_NEEDS_UPDATE_DRAW) instead of run. Never sent by a client: `startDivision`
    *  sets it. */

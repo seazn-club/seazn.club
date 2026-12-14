@@ -7,7 +7,7 @@ import { generateStageFixtures } from "@/server/usecases/stages";
 type Ctx = { params: Promise<{ id: string }> };
 
 /** Generate fixtures for a stage — idempotent, returns the diff (doc 08 §3).
- *  Optional body `{ pairing }`: a round-1-only Swiss pairing override. */
+ *  Optional body `{ pairing, pairRoundOne }`: a round-1-only Swiss pairing override, and "create the matches and pair round 1". */
 export async function POST(req: Request, { params }: Ctx) {
   return v1(async () => {
     const { id } = await params;
@@ -22,6 +22,9 @@ export async function POST(req: Request, { params }: Ctx) {
       }
     }
     const body = GenerateStageInput.parse(raw);
-    return generateStageFixtures(auth, id, body.pairing ? { pairing: body.pairing } : {});
+    return generateStageFixtures(auth, id, {
+      ...(body.pairing ? { pairing: body.pairing } : {}),
+      ...(body.pairRoundOne ? { pairRoundOne: true } : {}),
+    });
   });
 }

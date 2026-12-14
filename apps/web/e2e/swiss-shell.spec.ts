@@ -87,7 +87,8 @@ test("swiss shells: schedule TBD, Pair, score, Unpair, re-Pair", async ({ page, 
     .toBe(pinnedAt);
 
   const pairNext = page.getByTestId("stage-generate");
-  await expect(pairNext).toHaveText(/pair next round/i);
+  // P1 G3 (#75): while round 1 waits the button says so; from round 2 on it is "Pair next round".
+  await expect(pairNext).toHaveText(/draw round 1/i);
   await pairNext.click();
   await expect.poll(() => roundSeated(1), { timeout: 20_000 }).toBe(true);
 
@@ -390,7 +391,7 @@ test("swiss shells: a pre-Start delete leaves Pair next working, and no half-sea
   await expect(page.getByTestId("stage-unpair")).toHaveCount(0);
 
   const pairNext = page.getByTestId("stage-generate");
-  await expect(pairNext).toHaveText(/pair next round/i);
+  await expect(pairNext).toHaveText(/draw round 1/i);
   await pairNext.click();
 
   // Five players: two boards and the bye the new odd parity needs.
@@ -447,9 +448,52 @@ test("swiss shells: Unpair renders on an already-stranded round and rescues it",
     .toBe(true);
 
   const pairNext = page.getByTestId("stage-generate");
-  await expect(pairNext).toHaveText(/pair next round/i);
+  await expect(pairNext).toHaveText(/draw round 1/i);
   await pairNext.click();
   await expect
     .poll(async () => (await roundOne()).map((f) => f.ext_key).sort(), { timeout: POLL_MS })
     .toEqual(["sw-r1-b1", "sw-r1-b2", "sw-r1-bye"]);
+});
+
+// P1 G3 (#75, #79): a Swiss with no matches yet is drawn in ONE press — every round's matches are created, round 1 is
+// paired, the rows carry names, and the line says what is ready.
+test("swiss shells: one press shows names in round 1", async ({ page, request }) => {
+  const comp = await apiJson<{ id: string }>(request, "/api/v1/competitions", "POST", {
+    ends_on: "2030-12-31",
+    name: `Swiss one press ${TAG}`,
+    visibility: "private",
+  });
+  const div = await apiJson<{ id: string }>(request, `/api/v1/competitions/${comp.data!.id}/divisions`, "POST", {
+    name: `Swiss one press ${TAG}`,
+    sport_key: "generic",
+    variant_key: "score",
+    config: { points: { w: 3, d: 1, l: 0 }, progressScore: false },
+  });
+  const divisionId = div.data!.id;
+  const stage = await apiJson<{ id: string }>(request, `/api/v1/divisions/${divisionId}/stages`, "POST", {
+    seq: 1,
+    kind: "swiss",
+    name: "Swiss",
+    config: { rounds: 3 },
+  });
+  const names = ["Press One", "Press Two", "Press Three", "Press Four"];
+  await addEntrantsViaApi(request, divisionId, names);
+
+  await page.goto(await divisionPath(request, divisionId, "?tab=fixtures"));
+  const draw = page.getByTestId("stage-generate");
+  await expect(draw).toHaveText(/draw round 1/i);
+  await draw.click();
+
+  await expect(page.getByText("Round 1 is ready: 2 matches.", { exact: true })).toBeVisible({ timeout: 20_000 });
+  type Fx = { stage_id: string; fixture_no: number; round_no: number; home_entrant_id: string | null; away_entrant_id: string | null };
+  const all = (await apiJson<Fx[]>(request, `/api/v1/divisions/${divisionId}/fixtures`)).data!;
+  const mine = all.filter((f) => f.stage_id === stage.data!.id);
+  expect(mine, "3 rounds of 2 boards").toHaveLength(6);
+  const first = mine.filter((f) => f.round_no === 1);
+  expect(first).toHaveLength(2);
+  expect(first.every((f) => f.home_entrant_id !== null && f.away_entrant_id !== null)).toBe(true);
+  // Every player is on a round-1 row the organiser can read.
+  const rows = first.map((f) => page.locator(`[data-fixture-no="${f.fixture_no}"]`));
+  const text = (await Promise.all(rows.map((r) => r.innerText()))).join(" ");
+  for (const name of names) expect(text).toContain(name);
 });

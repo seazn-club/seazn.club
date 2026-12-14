@@ -128,7 +128,7 @@ type Case = {
 };
 
 const CASES: Case[] = [
-  { label: "Generate lands", action: "generate", answer: async () => ({ created: 6, existing: 0 }), landed: true, line: { testid: null, text: "Generated 6 fixture(s)" } },
+  { label: "Generate lands", action: "generate", answer: async () => ({ created: 6, existing: 0, fixtures: leagueFixtures }), landed: true, line: { testid: null, text: "6 matches are ready." } },
   { label: "Complete lands", action: "complete", answer: async () => ({ completed: true }), landed: true, line: { testid: null, text: EN["schedule.notice.completed"]! } },
   {
     label: "Complete on an already complete stage (the no-op)",

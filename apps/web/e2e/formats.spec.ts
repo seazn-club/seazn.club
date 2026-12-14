@@ -376,7 +376,8 @@ test("swiss_knockout template: Top 3 builds a one-bye bracket the division page 
   const SWISS_ROUNDS = 3;
   for (let round = 1; round <= SWISS_ROUNDS; round++) {
     await page.goto(await divisionPath(page.request, divisionId, "?tab=fixtures"));
-    await page.getByRole("button", { name: /pair next round/i }).first().click();
+    // P1 G3 (#75): the same control reads "Draw round 1" while round 1 waits.
+    await page.getByRole("button", { name: round === 1 ? /draw round 1/i : /pair next round/i }).first().click();
     await expect
       .poll(
         async () =>

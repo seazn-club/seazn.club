@@ -232,7 +232,8 @@ test.describe("X-RB-1 pre-Start reshape keeps pinned boards", () => {
 
     await page.goto(await divisionPath(request, divisionId, "?tab=fixtures"));
     const pairNext = page.getByTestId("stage-generate");
-    await expect(pairNext).toHaveText(/pair next round/i, { timeout: 20_000 });
+    // P1 G3 (#75): round 1 is the one waiting, so the button says it draws it.
+    await expect(pairNext).toHaveText(/draw round 1/i, { timeout: 20_000 });
     await pairNext.click();
     await expect
       .poll(async () => round2(await stageFixtures(request, divisionId, stageId)).map((f) => `${f.seq_in_round}:${f.ext_key}`), {
