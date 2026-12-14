@@ -306,8 +306,9 @@ test.describe("The stage card, walked", () => {
     await openRail(card);
     const tool = card.getByTestId("stage-tool-bracket");
     await expect(tool, "a single-elimination stage offers its bracket").toHaveText(uiEn["bracket.title"]!);
-    await expect(tool).toHaveAttribute("aria-expanded", "false");
-    await expect(card.getByTestId("bracket-panel"), "closed by default").toHaveCount(0);
+    // P1 G3 #81: open without a press.
+    await expect(tool).toHaveAttribute("aria-expanded", "true");
+    await expect(card.getByTestId("bracket-panel"), "open by default").toBeVisible();
     let opens = 0;
     for (let pass = 0; pass < 2; pass++) {
       await openStagePanel(card, "bracket");

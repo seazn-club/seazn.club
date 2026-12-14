@@ -213,7 +213,7 @@ test("a progression-seeded bye reads as a bye on the run sheet and in the bracke
   await expect(byeRow).not.toContainText(UI_EN["bracket.tbd"] ?? "TBD");
 
   // ── The bracket panel ────────────────────────────────────────────────────
-  // Match Day E1 item 3: the tree opens inside the knockout stage's card from its Bracket button (closed by default), no longer above it.
+  // Match Day E1 item 3: the tree sits inside the knockout stage's card, under its Bracket button (open by default, P1 G3 #81), no longer above it.
   const bracket = await openBracket(page);
   await expect(bracket).toBeVisible();
   const bracketText = (await bracket.innerText()).replace(/\s+/g, " ");

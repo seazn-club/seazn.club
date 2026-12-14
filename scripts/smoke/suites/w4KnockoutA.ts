@@ -1,5 +1,5 @@
 // Shared state and helpers (pass/fail counters, check, sessions, the HTTP helpers, tag): see the header of that file.
-import { type Session, appendScoreEvent, check, counts, insertEntitlementOverride, newSession, setPlan, signIn, tag, v1, v1data } from "../harness.ts";
+import { type Session, appendScoreEvent, call, check, counts, html, insertEntitlementOverride, newSession, setPlan, signIn, tag, v1, v1data } from "../harness.ts";
 import { buildTemplateStages } from "../../../apps/web/src/lib/format-templates.ts";
 import { swissDrawSeed, swissRoundOneOrder } from "../../../apps/web/src/lib/swiss-draw.ts";
 import { w4KnockoutAB5PagePlayoffWalkover, w4KnockoutAB5StandaloneRefusal } from "./w4KnockoutA-b5.ts";
@@ -99,7 +99,8 @@ export async function w4KnockoutASuite(): Promise<void> {
   // eight → four; a league into a stepladder ranks every qualifier; a league into a page playoff seats Q1, E, Q2, Final).
   // The lanes folded at merge-lanes-1, counted by `laneChecks`: T18 6, T21 6, T23 4, T16 2, T17 1, and B6a's T19 3 (2 + its
   // own count) — 22.
-  const EXPECTED_CHECKS = 15 + 3 + 22;
+  // P1 G3 #81: 1 (a five-entrant knockout's Fixtures page names its byes).
+  const EXPECTED_CHECKS = 15 + 3 + 22 + 1;
   let checked = 0;
   const w4Check = (label: string, cond: boolean) => {
     checked++;
@@ -417,7 +418,7 @@ export async function w4KnockoutASuite(): Promise<void> {
   }
 
   // The draw and reconcile checks (T7, T8) share their own competition, so the first one's division count is never a cap.
-  const drawComp = v1data<{ id: string } | undefined>(
+  const drawComp = v1data<{ id: string; slug: string } | undefined>(
     await v1(owner, "/api/v1/competitions", "POST", { ends_on: "2030-12-31", name: `W4 Knockout A draw ${tag}`, visibility: "private" }),
   );
   /** A badminton division on the draw competition, `n` players registered ONE POST each (registration order is then the
@@ -477,6 +478,33 @@ export async function w4KnockoutASuite(): Promise<void> {
     w4Check(
       "w4a X-SD-7: six unseeded players are drawn with the stage's seed — the byes to the draw's top two — and Undo + Generate seats the same bracket" +
         (ok ? "" : ` — players ${ko.registered.length}, generate ${gen1.status}, lines ${first.length}, byes ${byeHoldersOf(first).join(",")} vs ${wantByes}, pairs ${realPairs} vs ${wantPairs}, undo ${undo.status} ${JSON.stringify(undo.json).slice(0, 160)}, left ${emptied}, generate ${gen2.status}, same ${seatsOf(second) === seatsOf(first)}`),
+      ok,
+    );
+  }
+
+  // P1 G3 #81: five seeded players in a bracket of eight — three byes, to the top seeds. The organiser's Fixtures page says
+  // who has them and why, under the knockout's card. Anchored on the rendered element: the dictionary in the page's flight
+  // payload holds the same sentence.
+  {
+    const orgs = (await call(owner, "/api/orgs")) as { id: string; slug: string }[];
+    const orgSlug = orgs.find((o) => o.id === orgId)?.slug ?? "";
+    const div = v1data<{ id: string; slug: string } | undefined>(
+      await v1(owner, `/api/v1/competitions/${drawComp?.id}/divisions`, "POST", { name: "Byes", sport_key: "badminton", variant_key: "bwf", config: {} }),
+    );
+    const names = Array.from({ length: 5 }, (_, i) => `Byes P${i + 1} ${tag}`);
+    await v1(owner, `/api/v1/divisions/${div?.id}/entrants`, "POST", names.map((display_name, i) => ({ kind: "individual", display_name, seed: i + 1 })));
+    const stageId = v1data<{ id: string } | undefined>(
+      await v1(owner, `/api/v1/divisions/${div?.id}/stages`, "POST", { seq: 1, kind: "knockout", name: "Byes", config: {} }),
+    )?.id;
+    const generated = await v1(owner, `/api/v1/stages/${stageId}/generate`, "POST");
+    const page = await html(owner, `/o/${orgSlug}/c/${drawComp?.slug}/d/${div?.slug}?tab=fixtures`);
+    const line = /data-testid="stage-byes-line"[^>]*>([^<]*)</.exec(page.body)?.[1] ?? "";
+    const ok =
+      generated.status === 200 && page.status === 200 &&
+      names.slice(0, 3).every((n) => line.includes(n)) && !line.includes(names[3]!) && line.includes("(the top seeds)");
+    w4Check(
+      "w4a P1 G3 #81: a five-entrant knockout's Fixtures page names the three top seeds as having byes, and why" +
+        (ok ? "" : ` — generate ${generated.status}, page ${page.status}, line "${line}"`),
       ok,
     );
   }

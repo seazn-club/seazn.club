@@ -586,21 +586,18 @@ async function seedKnockoutDivision(request: Parameters<typeof apiJson>[0], kind
   return { divisionId: div.data!.id, stageId: stage.data!.id };
 }
 
-test("E1: a single-elimination knockout card has a Bracket button; the tree is closed by default, opens inside the card, and scrolls sideways there", async ({ page, request }) => {
+test("E1: a single-elimination knockout card has a Bracket button; the tree is open by default inside the card, scrolls sideways there, and closes on a press", async ({ page, request }) => {
   test.setTimeout(150_000);
   const { divisionId, stageId } = await seedKnockoutDivision(request, "knockout", 8);
   const card = await openCard(page, request, divisionId, stageId);
 
   const tool = card.getByTestId("stage-tool-bracket");
   await expect(tool, "the knockout card has a Bracket button").toBeAttached();
-  await expect(tool).toHaveAttribute("aria-expanded", "false");
+  // P1 G3 #81: open without a press.
+  await expect(tool).toHaveAttribute("aria-expanded", "true");
   await expect(tool).toHaveAttribute("aria-controls", `stage-panel-${stageId}-bracket`);
-  // Closed by default - and nothing draws the tree anywhere else on the page (the page-level mount is retired for this kind).
-  await expect(page.getByTestId("bracket-panel"), "closed: no tree anywhere on the page").toHaveCount(0);
-
-  await openStagePanel(card, "bracket");
   const tree = card.getByTestId("bracket-panel");
-  await expect(tree, "the tree opened inside the card").toBeVisible();
+  await expect(tree, "the tree is open inside the card").toBeVisible();
   await expect(page.getByTestId("bracket-panel"), "and it is the only tree on the page").toHaveCount(1);
   await expect(tree.locator('a[href*="/f/"]').first(), "the tree draws the stage's matches").toBeVisible();
   // The tree sits BELOW the header and inside the same card as the fixtures it draws.
@@ -612,12 +609,15 @@ test("E1: a single-elimination knockout card has a Bracket button; the tree is c
   expect(await scroller.evaluate((el) => getComputedStyle(el).overflowX), "the tree scrolls horizontally inside the card").toBe("auto");
   await expectNoHorizontalScroll(page);
 
-  // Toggling the same control closes it again (the sequence, not one tap), and a reload starts closed.
+  // The same control closes it and opens it again (the sequence, not one tap), and a reload starts open.
   await closeStagePanel(card, "bracket");
   await expect(page.getByTestId("bracket-panel")).toHaveCount(0);
+  await openStagePanel(card, "bracket");
+  await expect(tree).toBeVisible();
+  await closeStagePanel(card, "bracket");
   await page.reload({ waitUntil: "load" });
-  await expect(stageCardOf(page, stageId).getByTestId("stage-tool-bracket")).toHaveAttribute("aria-expanded", "false");
-  await expect(page.getByTestId("bracket-panel"), "a reload closes it").toHaveCount(0);
+  await expect(stageCardOf(page, stageId).getByTestId("stage-tool-bracket")).toHaveAttribute("aria-expanded", "true");
+  await expect(page.getByTestId("bracket-panel"), "a reload opens it again").toHaveCount(1);
 });
 
 test("E1: a double-elimination stage's Bracket button is a LINK to its two-lane tree, which stays on the page", async ({ page, request }) => {

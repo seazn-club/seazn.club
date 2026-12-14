@@ -147,7 +147,7 @@ test.describe("Bracket button: card placement (a knockout)", () => {
 
     // Generate: the real button on the card. The same Bracket button is now the live toggle.
     await card.getByTestId("stage-generate").click();
-    await expect(tool, "after Generate the button is the toggle").toHaveAttribute("aria-expanded", "false", { timeout: NAV_MS });
+    await expect(tool, "after Generate the button is the toggle, its tree open without a press").toHaveAttribute("aria-expanded", "true", { timeout: NAV_MS });
     await expect(tool).not.toHaveAttribute("aria-disabled", /.*/);
     await expect(card.getByTestId("stage-tool-bracket-hint"), "the bubble went with the greying").toHaveCount(0);
     await openStagePanel(card, "bracket");

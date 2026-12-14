@@ -2637,7 +2637,7 @@ test("at 1280 the tree and the draw list under it name the same feeder for the s
 
   const sheet = page.getByTestId("run-sheet");
   await expect(sheet, "the draw list never rendered").toBeVisible({ timeout: 20_000 });
-  // Match Day E1 item 3: the tree opens inside the Cup's card from its Bracket button (closed by default).
+  // Match Day E1 item 3: the tree sits inside the Cup's card, under its Bracket button (open by default, P1 G3 #81).
   const tree = await openBracket(page, koId);
   await expect(tree, "the bracket tree never rendered").toBeVisible({ timeout: 20_000 });
 

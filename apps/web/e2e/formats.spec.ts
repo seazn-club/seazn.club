@@ -413,7 +413,7 @@ test("swiss_knockout template: Top 3 builds a one-bye bracket the division page 
 
   // ── the shape, IN THE BROWSER ──
   await page.goto(await divisionPath(page.request, divisionId, "?tab=fixtures"));
-  // Match Day E1 item 3: the tree opens inside the Knockout stage's card from its Bracket button (closed by default).
+  // Match Day E1 item 3: the tree sits inside the Knockout stage's card, under its Bracket button (open by default, P1 G3 #81).
   const bracket = await openBracket(page, koId);
   await expect(bracket.getByText("Cy", { exact: true }).first()).toBeVisible({ timeout: 20_000 });
   await expect(bracket.getByText("Bo", { exact: true }).first()).toBeVisible();

@@ -107,6 +107,8 @@ import { FinalPlacesCard } from "@/components/final-places-card";
 import type { FinalPlacesView } from "@/lib/final-places-view";
 import { WithReasonTip } from "@/components/v2/desk/reason-tip";
 import { bracketAccess, bracketPlacement } from "@/lib/bracket-view";
+import { BYE_REASON_KEYS, byeReason, roundOneByeHolders } from "@/lib/bye-reason";
+import { isReconcilingBracketKind } from "@/lib/reconciling-bracket-kinds";
 import { inheritedOrder as inheritedOrderOf, stagePooled, takesBestNthFrom, tiebreaksDiffer } from "@/components/v2/stage-rules/stage-tiebreaks-model";
 import type { StageTableRules } from "@/server/api-v1/schemas";
 import { isStagePreset, resolvedStageCfg, stageFormatSaveFragment } from "@/components/v2/stage-rules/stage-row-model";
@@ -991,9 +993,13 @@ export function StagesPanel({ divisionId, competitionId, orgSlug, compSlug, divS
   // Owned here, like `addingTo` and `openRailFor`, so the header's buttons (stateless inline JSX: the test harness never walks a
   // nested component's render) and the panels they open share it. Several can be open at once.
   const [openPanels, setOpenPanels] = useState<ReadonlySet<string>>(
-    () => new Set(stages.flatMap((st) => (initialOpenPanels ?? []).map((panel) => `${st.id}:${panel}`))),
+    () => new Set(stages.flatMap((st) => (initialOpenPanels ?? []).filter((panel) => panel !== "bracket").map((panel) => `${st.id}:${panel}`))),
   );
-  const panelOpen = (stageId: string, panel: StagePanelKey): boolean => openPanels.has(`${stageId}:${panel}`);
+  // P1 G3 #81 (owner 14 Dec): a knockout's tree is open until it is closed by hand, so what is held is the stages CLOSED - a bracket
+  // drawn after a press is open too. It is not in `openPanels`, which keeps a card from starting folded: a finished knockout still does.
+  const [closedBrackets, setClosedBrackets] = useState<ReadonlySet<string>>(() => new Set());
+  const panelOpen = (stageId: string, panel: StagePanelKey): boolean =>
+    panel === "bracket" ? !closedBrackets.has(stageId) : openPanels.has(`${stageId}:${panel}`);
   // Match Day PB1: which completed cards the person has folded / opened by hand, by stage id - their tap over the card's default
   // (`stageCardCollapse`). Kept for the page visit and nothing longer: no storage, a reload starts every card from its default again.
   const [stageToggled, setStageToggled] = useState<ReadonlyMap<string, boolean>>(() => new Map());
@@ -1002,13 +1008,15 @@ export function StagesPanel({ divisionId, competitionId, orgSlug, compSlug, divS
   // person's fold, so it is never hidden behind a choice made before it existed. Both are written during render, never in an effect.
   const [stageLatch, setStageLatch] = useState<ReadonlyMap<string, boolean>>(() => new Map());
   const [attentionWas, setAttentionWas] = useState<ReadonlySet<string>>(() => new Set(attentionStageIds ?? []));
-  const togglePanel = (stageId: string, panel: StagePanelKey) =>
-    setOpenPanels((prev) => {
+  const togglePanel = (stageId: string, panel: StagePanelKey) => {
+    const flip = (key: string) => (prev: ReadonlySet<string>) => {
       const next = new Set(prev);
-      const key = `${stageId}:${panel}`;
       if (!next.delete(key)) next.add(key);
       return next;
-    });
+    };
+    if (panel === "bracket") setClosedBrackets(flip(stageId));
+    else setOpenPanels(flip(`${stageId}:${panel}`));
+  };
   const closePanel = (stageId: string, panel: RulesPanel) => {
     setOpenPanels((prev) => {
       const next = new Set(prev);
@@ -1720,6 +1728,12 @@ export function StagesPanel({ divisionId, competitionId, orgSlug, compSlug, divS
         // card (the page used to draw it above the cards for every viewer). `bracketPlacement` is the one predicate for who draws what:
         // a double-elimination layout or a stepladder is not a card's to draw and keeps its place on the page.
         const bracketInCard = bracketPlacement(stage.kind, stageFixtures) === "card";
+        // P1 G3 #81: who sat out the first round, and why - for the kinds whose draw gives byes (a knockout, a double elimination).
+        // An API stage that names its own bye recipients (`config.byes`) is left unsaid: no line here words that choice.
+        const byeHolders =
+          isReconcilingBracketKind(stage.kind) && !Array.isArray(stage.config.byes) ? roundOneByeHolders(stageFixtures, entrantSeeds ?? {}) : [];
+        const fedField = (stage.progression !== null && stage.progression !== undefined) || Array.isArray(stage.config.qualified);
+        const byesWhy = entrantSeeds === undefined ? null : byeReason({ holders: byeHolders, seeds: entrantSeeds, fed: fedField });
         // SCF fix round 1 (owner 2026-11-03: "every knockout stage card gets a Bracket button"): EVERY bracket-kind card carries the button,
         // and `bracketAccess` says what it does - open the tree in the card (`toggle`), jump to the page's tree (`link`, the double
         // elimination layout and the stepladder, whose trees stay on the page), or sit greyed with its reason until there is something to
@@ -2580,8 +2594,8 @@ export function StagesPanel({ divisionId, competitionId, orgSlug, compSlug, divS
                   />
                 )}
 
-                {/* Match Day E1 item 3 (owner 2026-11-01): the bracket tree, INSIDE the knockout stage's card, closed until the header's
-                    Bracket button (or the phone sheet's row) opens it. The existing panel, unchanged: it keeps its own horizontal
+                {/* Match Day E1 item 3 (owner 2026-11-01): the bracket tree, INSIDE the knockout stage's card, open until the header's
+                    Bracket button (or the phone sheet's row) closes it (P1 G3 #81). The existing panel, unchanged: it keeps its own horizontal
                     scroller, and `min-w-0` here is what lets that scroller shrink to the card instead of widening the page. The
                     `fixtures` it draws from are this stage's; `divisionFixtures` is the whole division's, for the feeder labels. */}
                 {/* Final places (Option A, review I-3): a knockout's card sits in the stage's body, ABOVE the Bracket panel and not inside it - the same
@@ -2591,6 +2605,14 @@ export function StagesPanel({ divisionId, competitionId, orgSlug, compSlug, divS
                     <FinalPlacesCard view={finalPlaces[stage.id]!} />
                   </div>
                 ) : null}
+
+                {byesWhy === null ? null : (
+                  <p data-testid="stage-byes-line" className="min-w-0 border-b border-slate-100 px-4 py-2 text-xs wrap-break-word text-slate-600">
+                    {msg(BYE_REASON_KEYS[byesWhy], {
+                      names: new Intl.ListFormat(locale, { style: "long", type: "conjunction" }).format(byeHolders.map((id) => entrantNames[id] ?? "")),
+                    })}
+                  </p>
+                )}
 
                 {bracketInCard && panelOpen(stage.id, "bracket") && (
                   <div id={`stage-panel-${stage.id}-bracket`} data-testid="stage-bracket" className="min-w-0 border-b border-slate-100 px-4 py-3">

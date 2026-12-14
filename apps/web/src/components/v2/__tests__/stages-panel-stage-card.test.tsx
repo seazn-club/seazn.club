@@ -23,6 +23,7 @@ import type { Dict, Locale } from "@/lib/i18n-constants";
 import { unitLabelKey } from "@/lib/stage-card/summaries";
 import { bracketAccess } from "@/lib/bracket-view";
 import { BRACKET_STAGE_KINDS } from "@/lib/run-sheet-groups";
+import { generate, generatedAward } from "@/server/usecases/stages/generators";
 import { generateDoubleElim, generatePagePlayoff, generateSingleElim, generateStepladder, type GeneratedBracket } from "@seazn/engine/scheduling";
 import { tableRulesOf } from "../stage-rules/__tests__/_table-rules-fixture";
 import { innerOf, subtreeOf } from "./_markup";
@@ -225,17 +226,29 @@ const bracketPanelProps = (stageKind: string, rows: ReturnType<typeof bracketRow
 describe("E1 item 3: the bracket opens from the knockout stage's card", () => {
   const rows = bracketRows(BR, generateSingleElim({ entrants: T4 }));
 
-  it("a single-elimination knockout card has a Bracket button in its header, closed, and the tree is not drawn until it opens", () => {
+  it("a single-elimination knockout card has a Bracket button in its header, and the tree is open without a press (P1 G3 #81)", () => {
     expect(rows.length, "premise: the generator produced a bracket").toBeGreaterThan(0);
     for (const canEdit of [true, false]) {
       const html = panel(bracketPanelProps("knockout", rows, { canEdit }));
       const at = html.indexOf('data-testid="stage-tool-bracket"');
       expect(at, `canEdit=${canEdit}: the header button`).toBeGreaterThan(-1);
       expect(text(html.slice(at, html.indexOf("</button>", at))), "named by the existing bracket title, in the en words").toContain(UI["bracket.title"]);
-      expect(tag(html, "stage-tool-bracket"), "a disclosure, closed").toMatch(/aria-expanded="false"/);
-      expect(count(html, "stage-bracket"), "closed: no tree container").toBe(0);
-      expect(count(html, "bracket-panel"), "closed: no tree").toBe(0);
+      expect(tag(html, "stage-tool-bracket"), "a disclosure, open").toMatch(/aria-expanded="true"/);
+      expect(count(html, "stage-bracket"), "the tree container").toBe(1);
+      expect(count(html, "bracket-panel"), "the tree").toBe(1);
     }
+  });
+
+  it("a bracket is open without a press and closes on one (P1 G3 #81)", () => {
+    const island = renderIsland(StagesPanel, panelProps(bracketPanelProps("knockout", rows)) as unknown as ComponentProps<typeof StagesPanel>);
+    const ofId = (id: string) => island.tree().filter((e) => propsOf(e)["data-testid"] === id);
+    const press = () => (propsOf(ofId("stage-tool-bracket")[0]!).onClick as () => void)();
+    const shown = () => [propsOf(ofId("stage-tool-bracket")[0]!)["aria-expanded"], ofId("stage-bracket").length];
+    expect(shown(), "without a press").toEqual([true, 1]);
+    press();
+    expect(shown(), "closed on one").toEqual([false, 0]);
+    press();
+    expect(shown(), "and open again").toEqual([true, 1]);
   });
 
   it("open, the tree is drawn INSIDE the card (the real BracketPanel), after the header and before the rows, and the button reads open", () => {
@@ -454,7 +467,7 @@ describe("E1 item 3: the bracket opens from the knockout stage's card", () => {
     const toggle = handlers("knockout", rows);
     expect(toggle, "premise: the live button is in the tree").not.toBeNull();
     expect(typeof toggle!.onClick, "the live button toggles its panel").toBe("function");
-    expect(toggle!["aria-expanded"]).toBe(false);
+    expect(toggle!["aria-expanded"]).toBe(true);
     // A greyed control sits inside `WithReasonTip`, whose element child the walk does not enter: reach it through the wrapper's props.
     const island = renderIsland(StagesPanel, panelProps(bracketPanelProps("knockout", [])) as unknown as ComponentProps<typeof StagesPanel>);
     const wrapper = island.tree().find((e) => propsOf(e).reasonTestId === "stage-tool-bracket-hint");
@@ -1208,5 +1221,62 @@ describe("the phone: the three buttons are the TOP rows of the one 'Stage tools'
     const header = tag(html, "stage-tools")!;
     expect(header, "no max-md:hidden: a phone viewer still reaches the panels").not.toMatch(/max-md:hidden/);
     for (const id of ["format", "points", "tiebreaks"]) expect(count(html, `stage-tool-${id}`), id).toBe(1);
+  });
+});
+
+// P1 G3 #81 (owner 14 Dec): under the knockout's tree, one line says who had a first-round bye and why. The rows are what the server
+// stores: its own `generate`, each bye line carrying `generatedAward`. The words are read from the en dictionary.
+describe("P1 G3 #81: a bracket card names its first-round byes", () => {
+  const stored = (kind: string, n: number, seeded = true) =>
+    generate(kind, {}, Array.from({ length: n }, (_, i) => ({ id: `T${i + 1}`, seed: seeded ? i + 1 : null, swiss_first_round: null })), new Map()).map((g, i) => ({
+      ...fixture(BR, i + 1),
+      round_no: g.roundNo,
+      seq_in_round: g.seqInRound,
+      lane: g.lane ?? null,
+      home_entrant_id: g.home,
+      away_entrant_id: g.away,
+      outcome: g.award === undefined ? null : generatedAward(g.award, g.home, g.away),
+    }));
+  const T5 = ["T1", "T2", "T3", "T4", "T5"];
+  const card = (kind: string, rows: ReturnType<typeof stored>, over: Record<string, unknown> = {}, locale: Locale = "en", dict: Dict = enUi as Dict) =>
+    panel(
+      {
+        stages: [stageRow({ id: BR, kind, name: "Knockout" })],
+        fixtures: rows,
+        entrantNames: names(T5),
+        entrantSeeds: Object.fromEntries(T5.map((id, i) => [id, i + 1])),
+        stageTableRules: {},
+        ...over,
+      },
+      locale,
+      dict,
+    );
+  const line = (html: string): string | null => {
+    const open = tag(html, "stage-byes-line");
+    return open === null ? null : text(html.slice(html.indexOf(open) + open.length, html.indexOf("</p>", html.indexOf(open)))).trim();
+  };
+
+  it("five seeded entrants: the three top seeds, by name, in every locale (knockout and double elimination)", () => {
+    let checked = 0;
+    for (const [loc, dict] of DICTS) {
+      for (const kind of ["knockout", "double_elim"]) {
+        const list = new Intl.ListFormat(loc, { style: "long", type: "conjunction" }).format(["Team T1", "Team T2", "Team T3"]);
+        const want = (dict as Record<string, string>)["knockout.byes.seeds"]!.replace("{names}", list);
+        expect(line(card(kind, stored(kind, 5), {}, loc, dict)), `${loc} ${kind}`).toBe(want);
+        checked++;
+      }
+    }
+    expect(checked).toBe(8);
+  });
+
+  it("a fed knockout says they are the best-placed qualifiers", () => {
+    const html = card("knockout", stored("knockout", 5), { stages: [{ ...stageRow({ id: BR, kind: "knockout", name: "Knockout" }), progression: { timing: "setup" } }] });
+    expect(line(html)).toBe(UI["knockout.byes.qualifiers"]!.replace("{names}", "Team T1, Team T2, and Team T3"));
+  });
+
+  it("no line: a full bracket has no byes", () => {
+    const html = card("knockout", stored("knockout", 4));
+    expect(count(html, "stage-bracket"), "premise: the bracket card rendered").toBe(1);
+    expect(line(html)).toBeNull();
   });
 });

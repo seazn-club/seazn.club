@@ -10,7 +10,9 @@ A knockout stage draws as a bracket: the early rounds on the outside, converging
 
 ## On the console
 
-Open the division's **Fixtures** tab and choose **Bracket** on the stage card. On a phone it is in the **Stage tools** menu. The tree opens above the match list. The list below it has a heading for each round: **Quarter-finals**, **Semi-finals** and **Final**.
+Open the division's **Fixtures** tab. A knockout's bracket is already open on its stage card, above the match list. **Bracket** on the card closes it and opens it again; on a phone it is in the **Stage tools** menu. The match list has a heading for each round: **Quarter-finals**, **Semi-finals** and **Final**.
+
+When a knockout or double elimination has byes in round 1, a line on the stage card names who has them and why: they are the top seeds, the best-placed qualifiers, drawn at random, or the top seeds first with the rest drawn.
 
 On a phone the tree is wider than the screen, so you swipe it sideways.
 
@@ -39,7 +41,7 @@ League and group stages have no tree. The **Standings** tab shows a **Results gr
 
 ## Final places
 
-Above the bracket, on the console and on the public page, a **Final places** card names each place as soon as it is settled. An entrant's place is settled the moment they are knocked out, so the card is not there when the stage starts and fills in as it plays. On the console a knockout's card sits in the stage's card, above the bracket, so you read the places without opening the Bracket button.
+Above the bracket, on the console and on the public page, a **Final places** card names each place as soon as it is settled. An entrant's place is settled the moment they are knocked out, so the card is not there when the stage starts and fills in as it plays. On the console a knockout's card sits in the stage's card, above the bracket, so you can read the places with the bracket closed.
 
 The card is on a bracket that does not feed a later stage. A qualifying knockout, whose players go on to another stage, has no card: its places are not the division's final places. A **Plate** stage, a consolation bracket fed only by players who lost in an earlier stage (everyone who lost their first match, or the losers of a round you name), has a card titled **Plate places**. The main draw of a Knockout + Plate keeps its **Final places** card.
 
