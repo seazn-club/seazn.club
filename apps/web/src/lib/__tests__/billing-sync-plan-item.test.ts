@@ -16,33 +16,33 @@
 // two-item fixture underneath assertions that have nothing to do with it.
 //
 // Real Postgres required; skipped without DATABASE_URL. Seeds are run-unique.
-import { afterAll, describe, expect, it } from "vitest";
+import { afterAll, describe, expect, it, vi } from "vitest";
 import { randomUUID } from "node:crypto";
 import type Stripe from "stripe";
 import { sql } from "@/lib/db";
 import { syncSubscriptionForGroup } from "@/lib/billing";
 import { ORG_ADDON_FEATURE_KEY } from "@/lib/org-addons";
 import { setOrgPlan } from "./_billing-group";
+import { knownPrices } from "./_known-prices";
+
+// A price on the Pro plan, without writing one onto the global `plans` row (see _known-prices.ts).
+vi.mock("@/lib/db", async (importOriginal) => (await import("./_known-prices")).withKnownPrices(await importOriginal<typeof import("@/lib/db")>()));
 
 const HAS_DB = !!process.env.DATABASE_URL;
 const uniq = () => randomUUID().slice(0, 8);
-const tempPlanKeys: string[] = [];
 
 /** The two period ends measured on the live test-mode subscription that this
  *  issue was reproduced against: an ANNUAL plan item and a MONTHLY rider. */
 const PLAN_PERIOD_END = Math.floor(Date.UTC(2027, 6, 27) / 1000); // annual plan
 const ADDON_PERIOD_END = Math.floor(Date.UTC(2026, 7, 27) / 1000); // monthly rider
 
-/** A temp plan with a known Stripe price, so the same fixture also pins the
- *  price→plan_key resolution (billing.ts's other `items.data[0]` read): if that
- *  one picks the add-on, the price is unknown and the plan key never lands. */
-async function seedPlanWithPrice(): Promise<{ key: string; priceId: string }> {
-  const key = `tmp_plan_${uniq()}`;
+/** A price on the Pro plan, so the same fixture also pins the price→plan_key
+ *  resolution (billing.ts's other `items.data[0]` read): if that one picks the
+ *  add-on, the price is unknown and the plan key never lands. */
+function priceOnPro(): string {
   const priceId = `price_known_${uniq()}`;
-  await sql`insert into plans (key, name, stripe_price_id_annual)
-            values (${key}, ${"Temp " + key}, ${priceId})`;
-  tempPlanKeys.push(key);
-  return { key, priceId };
+  knownPrices.rows.set(priceId, "pro");
+  return priceId;
 }
 
 async function seedOrg(): Promise<string> {
@@ -88,18 +88,6 @@ function twoItemSub(planPriceId: string): Stripe.Subscription {
 
 afterAll(async () => {
   if (!HAS_DB) return;
-  if (tempPlanKeys.length) {
-    // Same teardown order as billing-sync-trial-credits.test.ts: orgs let go of
-    // the group (organizations_subscription_fk) before the subscriptions row
-    // referencing the temp plan can go, before plan_entitlements/plans.
-    await sql`
-      update organizations set subscription_id = null
-       where subscription_id in (select id from subscriptions
-                                  where plan_key = any(${tempPlanKeys}))`;
-    await sql`delete from subscriptions where plan_key = any(${tempPlanKeys})`;
-    await sql`delete from plan_entitlements where plan_key = any(${tempPlanKeys})`;
-    await sql`delete from plans where key = any(${tempPlanKeys})`;
-  }
   const globalForDb = globalThis as { _sql?: { end(): Promise<void> } };
   const client = globalForDb._sql;
   globalForDb._sql = undefined;
@@ -108,9 +96,10 @@ afterAll(async () => {
 
 describe.skipIf(!HAS_DB)("syncSubscriptionForGroup with an add-on item present (#329)", () => {
   it("stamps current_period_end from the PLAN item, not from whichever item is first", async () => {
-    const { key, priceId } = await seedPlanWithPrice();
+    const priceId = priceOnPro();
     const orgId = await seedOrg();
-    const groupId = await setOrgPlan(orgId, "pro", "active");
+    // On Community, so a plan_key of "pro" below can only have come from the price.
+    const groupId = await setOrgPlan(orgId, "community", "active");
 
     await syncSubscriptionForGroup(groupId, twoItemSub(priceId));
 
@@ -129,6 +118,6 @@ describe.skipIf(!HAS_DB)("syncSubscriptionForGroup with an add-on item present (
     );
     // Same read, other consumer: the price we resolve the plan from is the
     // plan item's, so the group actually lands on the purchased plan.
-    expect(row?.plan_key).toBe(key);
+    expect(row?.plan_key).toBe("pro");
   });
 });

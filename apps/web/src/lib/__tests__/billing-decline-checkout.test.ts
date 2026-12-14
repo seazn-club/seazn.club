@@ -27,23 +27,24 @@ import { sql } from "@/lib/db";
 import { reconcileCheckout } from "@/lib/billing";
 import { orgPlanKey } from "@/lib/entitlements";
 import { setOrgPlan } from "./_billing-group";
+import { knownPrices } from "./_known-prices";
+
+// A price on the Pro plan, without writing one onto the global `plans` row (see _known-prices.ts).
+vi.mock("@/lib/db", async (importOriginal) => (await import("./_known-prices")).withKnownPrices(await importOriginal<typeof import("@/lib/db")>()));
 
 const HAS_DB = !!process.env.DATABASE_URL;
 const uniq = () => randomUUID().slice(0, 8);
-const tempPlanKeys: string[] = [];
 
-/** Fresh org on community, plus a temp paid plan whose price the reconcile maps. */
+/** Fresh org on community, plus a price on the Pro plan that the reconcile maps. */
 async function seedOrg(): Promise<{ orgId: string; planKey: string; priceId: string }> {
   const suffix = uniq();
   const [{ id: orgId }] = await sql<{ id: string }[]>`
     insert into organizations (name, slug)
     values (${"Decline Org " + suffix}, ${"decline-org-" + suffix}) returning id`;
   await setOrgPlan(orgId, "community");
-  const planKey = `tmp_plan_${suffix}`;
+  const planKey = "pro";
   const priceId = `price_decline_${suffix}`;
-  await sql`insert into plans (key, name, stripe_price_id_monthly)
-            values (${planKey}, ${"Temp " + planKey}, ${priceId})`;
-  tempPlanKeys.push(planKey);
+  knownPrices.rows.set(priceId, planKey);
   return { orgId, planKey, priceId };
 }
 
@@ -76,14 +77,6 @@ beforeEach(() => stripeMock.retrieve.mockReset());
 
 afterAll(async () => {
   if (!HAS_DB) return;
-  if (tempPlanKeys.length) {
-    await sql`
-      update organizations set subscription_id = null
-       where subscription_id in (select id from subscriptions
-                                  where plan_key = any(${tempPlanKeys}))`;
-    await sql`delete from subscriptions where plan_key = any(${tempPlanKeys})`;
-    await sql`delete from plans where key = any(${tempPlanKeys})`;
-  }
   const globalForDb = globalThis as { _sql?: { end(): Promise<void> } };
   const client = globalForDb._sql;
   globalForDb._sql = undefined;

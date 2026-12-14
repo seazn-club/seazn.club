@@ -215,9 +215,7 @@ export const deleteAccountSchema = z.object({
 
 /**
  * The plan keys a self-serve `POST /api/billing/checkout` may name. Narrower
- * than `PlanKey` below: `enterprise` is never self-serve (design §4 — comped
- * only, through `admin-plan.ts` or a bespoke Stripe subscription mapped by
- * `planKeyForPrice`) and `community` is never something checkout buys, only a
+ * than `PlanKey` below: `community` is never something checkout buys, only a
  * state you leave.
  *
  * This backed THREE `z.enum` sites that used to hand-type the list
@@ -238,12 +236,10 @@ export const checkoutSchema = z.object({
 
 // ---- billing types -----------------------------------------------------------
 
-// Entitlements v18 (V393): `pro_plus` is retired. Its rows moved to a new,
-// non-public `enterprise` plan reached only through Contact-us / staff comp —
-// never a wider self-serve Pro — so `PlanKey` gains `enterprise`, not a
-// bigger `pro_plus`. It stays deliberately wider than what checkout can buy;
-// see `PURCHASABLE_PLAN_KEYS` above for that narrower set.
-export const PLAN_KEYS = ["community", "pro", "enterprise"] as const;
+// The plans the product KNOWS: Community and Pro. A `subscriptions.plan_key` naming anything else (a pass rung, a retired plan, a
+// stray row) is not a plan an organisation can hold and resolves Community: `knownPlanKey` (lib/plan-keys.ts) is the one place a raw
+// key becomes one of these. Wider than what checkout can buy; see `PURCHASABLE_PLAN_KEYS` above for that narrower set.
+export const PLAN_KEYS = ["community", "pro"] as const;
 export const SUBSCRIPTION_STATUSES = [
   "trialing",
   "active",

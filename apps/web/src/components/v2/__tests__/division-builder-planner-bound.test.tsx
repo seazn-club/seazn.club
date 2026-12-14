@@ -156,13 +156,6 @@ describe.skipIf(!HAS_DB)("the planner follows the plan's limit (D8b)", () => {
     expect(clampLine(h), "back to a format that holds it").toBeNull();
   });
 
-  it("a plan above Pro is sent to a conversation, never to a plan", async () => {
-    const cap = await planFiniteInt(sql, "pro", KEY);
-    const h = mount("enterprise", capOf(cap, "enterprise"));
-    pickTemplate(h, "knockout");
-    type(h, String(cap + 1));
-    expect(clampLine(h)).toBe(`${sentence("divBuilder.plan.clamp.plan", { cap: grouped(cap) })} ${sentence("limitStep.contact")}`);
-  });
 });
 
 describe("the planner where the plan's limit is not known (D8b)", () => {

@@ -90,16 +90,15 @@ describe("OnlineSizeSelect: the four sizes on sale, each with its included round
   });
 
   // Plan limits PR 4, D8 fix 1 (review I3): Pro holds 64, so "not on Pro" at 128 and 256 named no way on. The note names the next step
-  // (`limitStep`): Pro with a pass on sale the Event Pass; a held pass bigger than Pro, or a plan above Pro, only that the size is above the
+  // (`limitStep`): Pro with a pass on sale the Event Pass; a held pass bigger than Pro only that the size is above the
   // limit. The rows are the owner's rule; the sizes past a cap of 64 come from the ladder.
-  it("a size past the limit names the next step: Pro the Event Pass, a held pass or Enterprise only the limit, never 'not on Pro'", () => {
+  it("a size past the limit names the next step: Pro the Event Pass, a held pass only the limit, never 'not on Pro'", () => {
     const pass = EN["onlineChess.size.note.pass"]!;
     const limit = EN["onlineChess.size.note.limit"]!;
     const cases: { name: string; props: Partial<OnlineSizeSelectProps>; layout?: Partial<ComponentProps<typeof CompetitionPassProvider>>; want: string }[] = [
       { name: "Pro, pass on sale (nothing mounted: the whole ladder is)", props: { viewerPlan: "pro" }, want: pass },
       { name: "Pro, the layout offers a rung", props: { viewerPlan: "pro" }, layout: { viewerPlan: "pro" }, want: pass },
       { name: "Pro, nothing left to sell (the layout says paid_plan)", props: { viewerPlan: "pro" }, layout: { viewerPlan: "pro", paidPlan: true, sellableRungs: [] }, want: limit },
-      { name: "Enterprise", props: { viewerPlan: "enterprise" }, want: limit },
       { name: "Community holding a pass bigger than Pro", props: { viewerPlan: "community" }, layout: { passKey: "event_pass", passAbovePro: true }, want: limit },
     ];
     let checked = 0;

@@ -275,21 +275,18 @@ describe.skipIf(!HAS_DB)("courts streaming at once — the limit, per organisati
     }
   });
 
-  it("an organisation whose plan has no row for the limit (getLimit's 0) is refused every start, never streamed without a limit", async () => {
-    // The catalogue still holds a plan with no courts row: the legacy `enterprise` plan (PR 5 removes it). Its organisation reads 0.
-    const [plan] = await sql<{ key: string; rows: number }[]>`
-      select p.key, (select count(*)::int from plan_entitlements e where e.plan_key = p.key and e.feature_key = ${KEY}) as rows
-        from plans p where p.key = 'enterprise'`;
-    expect(plan, "premise: a plan with no courts row exists in the catalogue").toEqual({ key: "enterprise", rows: 0 });
+  it("an organisation whose limit is zero is refused every start, never streamed without a limit", async () => {
+    // A limit of 0 is a refusal, not "no limit": the figure the gate reads is the number, and 0 admits nothing. Reached through a staff
+    // grant of zero courts, since every plan the product knows carries a courts row (an unknown plan key resolves Community, which
+    // does), so "a plan with no row" can no longer be built from a subscription.
+    const community = await catalogueLimit("community");
+    expect(community, "premise: Community's own figure is above zero, so the 0 below is the grant and not the plan").toBeGreaterThan(0);
     const auth = await communityAuth();
-    const [{ id: payer }] = await sql<{ id: string }[]>`
-      insert into users (email, display_name) values (${`courts-payer-${randomUUID()}@test.local`}, 'Payer') returning id`;
-    const [{ id: sub }] = await sql<{ id: string }[]>`
-      insert into subscriptions (owner_user_id, plan_key, status) values (${payer}, 'enterprise', 'active') returning id`;
-    await sql`update organizations set subscription_id = ${sub} where id = ${auth.orgId}`;
+    await sql`insert into org_entitlement_overrides (org_id, feature_key, bool_value, int_value, reason)
+              values (${auth.orgId}, ${KEY}, null, 0, 'courts at once: none')`;
     await invalidateOrgEntitlements(auth.orgId);
     const r = await orgRig(auth, 1);
-    expect(await getLimit(auth.orgId, KEY, r.competitionId), "premise: no row reads as 0").toBe(0);
+    expect(await getLimit(auth.orgId, KEY, r.competitionId), "premise: the grant reads 0").toBe(0);
     expect(await refusalOf(start(r, 0))).toMatchObject(courtsRefusal(0));
     expect(await sessionsOn(r.fixtures[0]!)).toBe(0);
   });

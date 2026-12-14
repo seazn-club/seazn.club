@@ -25,11 +25,10 @@ vi.mock("@/lib/db", () => ({
       db.lookups += 1;
       return Promise.resolve(db.owner ? [{ competition_id: db.owner }] : []);
     }
-    if (/\bfrom subscriptions\b/.test(text)) return Promise.resolve([{ plan_key: "pro" }]);
     return Promise.resolve([]); // the fire-and-forget last_used_at update
   },
 }));
-vi.mock("@/lib/entitlements", () => ({ requireFeature: async () => undefined }));
+vi.mock("@/lib/entitlements", () => ({ requireFeature: async () => undefined, orgPlanKey: async () => "pro" }));
 vi.mock("@/lib/cache", () => ({ cacheEnabled: () => false, incrWindow: async () => null }));
 vi.mock("@/lib/auth", () => ({ getOrgRole: vi.fn(), requireUser: vi.fn(), resolveActiveOrg: vi.fn() }));
 

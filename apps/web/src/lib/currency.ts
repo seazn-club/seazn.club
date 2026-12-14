@@ -159,9 +159,18 @@ export function isRetiredPassKey(value: unknown): value is RetiredPassKey {
   return typeof value === "string" && (RETIRED_PASS_KEYS as readonly string[]).includes(value);
 }
 
-/** Union of every `plans.key` value: the subscription plans, the pass rung, and the retired rung whose rows remain
+/**
+ * A plan that is no longer a plan but whose `plans` and `plan_entitlements` rows stay until the contract migration (G1), because
+ * the app version running before a deploy still reads them. No subscription holds it (the PR 5 migration refuses to run over one)
+ * and `knownPlanKey` reads it as Community, so it is not a `PlanKey`. Listed only so `AnyPlanKey` stays the exact set of `plans.key`
+ * rows, which the admin entitlements table and the catalogue guards are built on.
+ */
+export const LEGACY_PLAN_KEYS = ["enterprise"] as const;
+export type LegacyPlanKey = (typeof LEGACY_PLAN_KEYS)[number];
+
+/** Union of every `plans.key` value: the subscription plans, the pass rung, and the retired keys whose rows remain
  *  (`ALL_PLAN_KEYS` below is the ordered list; this is just the type). */
-export type AnyPlanKey = PlanKey | PassKey | RetiredPassKey;
+export type AnyPlanKey = PlanKey | PassKey | RetiredPassKey | LegacyPlanKey;
 
 /**
  * Every `plans.key` row in the database, in ONE canonical price-ascending

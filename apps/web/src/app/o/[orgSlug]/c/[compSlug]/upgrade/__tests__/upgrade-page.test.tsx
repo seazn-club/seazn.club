@@ -689,10 +689,10 @@ describe("already on a paid plan", () => {
     // divisions can sit UNDER Pro's — so an offer here sells a customer strictly
     // less than they hold.
     //
-    // Asserted on PRO PLUS since #327: a plan that covers the pass whatever the
-    // pass's figures are. Pro is a plan the pass can exceed, and pinning this on
-    // Pro would have meant pinning the dead end #327 removed.
-    h.planKey = "pro_plus";
+    // Asserted on PRO in the fixture where the pass sits UNDER Pro (64 entrants against Pro's 256), so no rung beats it. Pro is a plan
+    // the pass CAN exceed (#327, the test further down moves one figure and the offer returns); the product has no plan that covers a
+    // pass whatever its figures are since plan limits PR 5, so this is the fixture that makes the state, not a second tier.
+    h.planKey = "pro";
     const html = await render();
     expect(html).not.toContain("data-pass-buy");
     expect(html).not.toContain("data-pass-cta");
@@ -701,9 +701,9 @@ describe("already on a paid plan", () => {
   });
 
   it("compares against the plan the org actually has", async () => {
-    h.planKey = "pro_plus";
+    h.planKey = "pro";
     const html = await render();
-    expect(html).toContain("Pro Plus");
+    expect(html).toContain('data-compare-col="pro"');
     // No pass column either: a pass column beside their plan is the quiet
     // version of the same sale.
     //
@@ -721,7 +721,7 @@ describe("already on a paid plan", () => {
     // Event Pass adds" sentence that PlanPanel renders elsewhere on this page.
     const head = html.slice(html.indexOf("<thead"), html.indexOf("</thead>"));
     expect(head).not.toContain("Event Pass");
-    expect(head).toContain("Pro Plus");
+    expect(head).toContain('data-compare-col="pro"');
   });
 
   it("keeps a pass the org bought before it upgraded", async () => {
@@ -735,10 +735,10 @@ describe("already on a paid plan", () => {
   });
 
   it("still says the pass is moot where the plan really is a superset", async () => {
-    // Pro Plus caps nothing the pass lifts, so the panel — and its sentence —
+    // In this fixture Pro caps nothing the pass lifts, so the panel — and its sentence —
     // survive #327 unchanged. This is the case that keeps "paid orgs may now buy
     // passes" from being the reading of that change.
-    h.planKey = "pro_plus";
+    h.planKey = "pro";
     const html = await render();
     expect(html).toContain("already includes every Event Pass feature");
     // …and says it about FEATURES only. Pro is not a superset of the pass any

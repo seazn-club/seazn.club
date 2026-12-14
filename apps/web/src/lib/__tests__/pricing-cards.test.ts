@@ -2132,7 +2132,7 @@ describe.skipIf(!HAS_DB)("plan-card copy quotes the numbers the matrix enforces"
     // Review N2: the page says Enterprise gets the BASELINE. That is a claim about the plan mapping, which the two constants
     // above do not carry: only the ternary decides who gets which. Pinned as text so a change that hands Enterprise (or any
     // other plan) the Pro figure reds this test instead of leaving the page wrong.
-    expect(auth, "only Pro gets the higher per-key limit").toContain('sub?.plan_key === "pro" ? KEY_RATE.pro : KEY_RATE.free');
+    expect(auth, "only Pro gets the higher per-key limit").toContain('(await orgPlanKey(key.org_id)) === "pro" ? KEY_RATE.pro : KEY_RATE.free');
   });
 
   // `content/help/billing/plans.md` was the ONE help article with no test

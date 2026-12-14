@@ -102,7 +102,7 @@ describe("the line for an online chess division is held to the online maximum", 
 describe("Community is named only for Community's own figure, on a Community viewer", () => {
   // Community's figure here is a stand-in the function is handed; the page reads the real one from the catalogue.
   const FIGURE = 32;
-  const viewers: ViewerPlan[] = ["community", "pro", "enterprise", "unknown"];
+  const viewers: ViewerPlan[] = ["community", "pro", "unknown"];
 
   it("a Community viewer whose limit IS Community's figure: named", () => {
     expect(entrantCapFor(FIGURE, "community", FIGURE)).toEqual({ cap: FIGURE, community: true, proFigure: null });
@@ -124,7 +124,7 @@ describe("Community is named only for Community's own figure, on a Community vie
       expect(entrantCapFor(FIGURE, viewer, FIGURE), viewer).toEqual({ cap: FIGURE, community: false, proFigure: null });
       checked++;
     }
-    expect(checked).toBe(3);
+    expect(checked).toBe(2);
   });
 
   it("a Community viewer whose limit is a staff limit that EQUALS Community's figure: not named (the number alone cannot tell the owners apart)", () => {

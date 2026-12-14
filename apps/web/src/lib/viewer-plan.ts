@@ -1,3 +1,5 @@
+import { knownPlanKey } from "@/lib/plan-keys";
+
 /**
  * What plan the VIEWER's organization already holds, as a paywall needs to
  * know it (entitlements v18 W3-B).
@@ -33,10 +35,10 @@
  * one from an org that needs it. `viewer-plan-coverage.test.ts` asserts the
  * production count is zero, so re-introducing one is a deliberate act.
  */
-export type ViewerPlan = "community" | "pro" | "enterprise" | "unknown";
+export type ViewerPlan = "community" | "pro" | "unknown";
 
 /**
- * Fold a resolved `plan_key` into the three classes a paywall reasons about.
+ * Fold a resolved `plan_key` into the classes a paywall reasons about: Community and Pro, the two plans the product knows.
  *
  * Takes the RESOLVED key — `lib/entitlements.ts`'s `orgPlanKey()`, degradations
  * and all — never a raw `subscriptions.plan_key`. A lapsed trial, an expired
@@ -44,18 +46,12 @@ export type ViewerPlan = "community" | "pro" | "enterprise" | "unknown";
  * such an org must be sold Pro: reading the raw row would classify it as paying
  * and withdraw the upsell it actually needs.
  *
- * Everything that is not community and not a name we know is `enterprise`
- * rather than `unknown`, and the direction is deliberate. Both suppress the
- * priced CTA — `enterprise` because nothing above it is self-serve, `unknown`
- * because we do not know — but only `unknown` claims ignorance, and a plan key
- * we can see is not ignorance. A plan added to the catalogue without a line
- * here is therefore treated as the top tier, which withholds a sale until
- * someone looks, rather than quoting Pro to an org that may already exceed it.
+ * A key the product does not know is Community (`knownPlanKey`): the organisation is sold Pro, as every Community one is. It is
+ * never read as a plan above Pro, which would withhold the sale from an organisation that holds nothing. The return is `PlanKey`
+ * itself, so a plan added to `PLAN_KEYS` is a compile error here until this union says what a paywall does with it.
  */
 export function viewerPlanFrom(planKey: string): ViewerPlan {
-  if (planKey === "community") return "community";
-  if (planKey === "pro") return "pro";
-  return "enterprise";
+  return knownPlanKey(planKey);
 }
 
 /**
@@ -79,7 +75,7 @@ export function viewerPlanFrom(planKey: string): ViewerPlan {
  * still gets the right answer rather than none.
  */
 export function planAlreadyHeld(viewerPlan: ViewerPlan, passGateState: string): boolean {
-  return passGateState === "paid_plan" || viewerPlan === "pro" || viewerPlan === "enterprise";
+  return passGateState === "paid_plan" || viewerPlan === "pro";
 }
 
 /**
@@ -89,7 +85,7 @@ export function planAlreadyHeld(viewerPlan: ViewerPlan, passGateState: string): 
  *  - `pass`: an organisation that already holds Pro and can still buy a pass here. The pass is bigger than Pro on divisions and teams or
  *    players per division, so "raise your plan" is no step: the Event Pass is.
  *  - `contact`: nothing self-serve is left. A pass already held (it is the most we sell: Pro holds less than it on these keys), a Pro
- *    organisation with a pass held or none on sale, a plan above Pro.
+ *    organisation with a pass held or none on sale.
  *
  * `heldPassAbovePro` is the layout's answer to "is the pass this competition holds bigger than Pro on the divisions and the teams or players
  * per division" (`passOutgrowsProIn`). `passOffered` is "a rung is on sale and still beats the plan" (`usePassSellableRungs` non-empty and the pass on sale): the answer the
@@ -102,7 +98,7 @@ export function limitStep(i: { viewerPlan: ViewerPlan; passGateState: string; pa
   // (a catalogue that moves Pro past it) the plan is the step again, as it is for any other key.
   if (i.passGateState === "held") return i.heldPassAbovePro ? "contact" : "upgrade";
   if (!planAlreadyHeld(i.viewerPlan, i.passGateState)) return "upgrade";
-  // Only Pro is below the pass on these keys; a plan above Pro has nothing the pass could add.
+  // Only Pro is below the pass on these keys, and a Pro organisation is the only plan holder that reaches this line.
   return i.viewerPlan === "pro" && i.passGateState === "none" && i.passOffered ? "pass" : "contact";
 }
 

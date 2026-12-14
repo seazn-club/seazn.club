@@ -118,13 +118,12 @@ describe("the limit lines", () => {
     expect(html.match(/data-feature="entrants\.per_division\.max"/g), "one gate, no second offer").toHaveLength(1);
   });
 
-  it("the offer is the pass alone: nothing for a Pro organisation with no pass left to sell, a held pass, a plan above Pro, or the near band", () => {
+  it("the offer is the pass alone: nothing for a Pro organisation with no pass left to sell, a held pass, or the near band", () => {
     const at = { limit: { kind: "specialAt", cap: 64, waiting: 0 }, waiting: { kind: "none" } } as const;
     const near = { limit: { kind: "specialNear", held: 52, cap: 64 }, waiting: { kind: "none" } } as const;
     const cases: [string, Notice, Parameters<typeof render>[1]][] = [
       ["Pro, nothing left to sell (paid_plan)", at, { viewerPlan: "pro", layout: { viewerPlan: "pro", paidPlan: true, sellableRungs: [] } }],
       ["a pass held, bigger than Pro", at, { viewerPlan: "community", layout: { viewerPlan: "community", passKey: "event_pass", passAbovePro: true } }],
-      ["Enterprise", at, { viewerPlan: "enterprise", layout: { viewerPlan: "enterprise", paidPlan: true, sellableRungs: [] } }],
       ["Pro, near its limit (a line, not an offer)", near, { viewerPlan: "pro", layout: { viewerPlan: "pro" } }],
       ["Community at a special limit (no pass offer from the plan side)", at, { viewerPlan: "community", layout: { viewerPlan: "community" } }],
     ];
@@ -133,7 +132,7 @@ describe("the limit lines", () => {
       expect(html, `${name}: still says the limit`).toContain("plan-cap-limit");
       expect(html, `${name}: no offer`).not.toContain("plan-cap-offer");
     }
-    expect(cases.length, "anti-vacuity: every shape was drawn").toBe(5);
+    expect(cases.length, "anti-vacuity: every shape was drawn").toBe(4);
   });
 
   it("a field past the format's maximum is the red tone: Start will refuse it", () => {
@@ -153,7 +152,7 @@ describe("the limit lines", () => {
 describe("room again, people still waiting", () => {
   it("its own info strip, nothing offered, on every plan - and it stands alone when no limit line is drawn", () => {
     const notice: Notice = { limit: { kind: "none" }, waiting: { kind: "room", waiting: 3 } };
-    for (const viewerPlan of ["community", "pro", "enterprise", "unknown"] as const) {
+    for (const viewerPlan of ["community", "pro", "unknown"] as const) {
       const html = render(notice, { viewerPlan });
       expect(tag(html, "plan-cap-room"), viewerPlan).toContain('data-tone="info"');
       // No link given: the sentence and what to do about it, as plain words.

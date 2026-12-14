@@ -709,14 +709,6 @@ describe("UpgradeGate — paid plan (D1: any paid plan → Pro path only)", () =
     expect(html).toContain("See plans &amp; upgrade");
   });
 
-  it("treats an enterprise viewer as already holding the plan", () => {
-    // Enterprise is above Pro, so "Go Pro" is a downgrade pitch. It reaches
-    // the same card by the same route rather than a third branch.
-    pathname = "/o/riverside/settings/billing";
-    const html = render(<Gate feature={LIFTABLE} viewerPlan="enterprise" />);
-    expect(html).toContain("data-beyond-plan");
-  });
-
   it("degrades 'unknown' to the pre-prop behaviour, and NOT to silence", () => {
     // app/directory, app/clubs/[id] and app/import render paywalls with no
     // organization in server scope, so "unknown" is what they can honestly
@@ -861,7 +853,7 @@ describe("UpgradeGate — reason override", () => {
 // inside a competition and at org level: the pill is what the Phone tab renders, the card is what a future caller would.
 describe("UpgradeGate — the streaming gates never name Enterprise (V426)", () => {
   it("renders no 'Enterprise' for streaming.overlay or streaming.relay, on any viewer plan, compact or card", () => {
-    const plans: ViewerPlan[] = ["community", "pro", "enterprise"];
+    const plans: ViewerPlan[] = ["community", "pro"];
     let checked = 0;
     for (const feature of ["streaming.overlay", "streaming.relay"]) {
       for (const viewerPlan of plans) {
@@ -878,7 +870,7 @@ describe("UpgradeGate — the streaming gates never name Enterprise (V426)", () 
         }
       }
     }
-    expect(checked).toBe(2 * 3 * 2 * 2);
+    expect(checked).toBe(2 * 2 * 2 * 2);
   });
 
   it("the positive control: api.write — still above every self-serve plan — DOES wear the Enterprise badge", () => {

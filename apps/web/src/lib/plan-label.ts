@@ -22,7 +22,6 @@ import type { PlanKey } from "@/lib/types";
 const LABELS: Record<PlanKey, string> = {
   community: "Community",
   pro: "Pro",
-  enterprise: "Enterprise",
 };
 
 /**

@@ -58,9 +58,6 @@ const STATES: State[] = [
   { name: "pro, pass held", viewer: "pro", passKey: PASS, paidPlan: true, lockReason: null, sellable: [], passAbovePro: true, step: "contact" },
   { name: "pro, pass held, not bigger than Pro", viewer: "pro", passKey: PASS, paidPlan: true, lockReason: null, sellable: [], passAbovePro: false, step: "contact" },
   { name: "pro, pass ended", viewer: "pro", passKey: PASS, paidPlan: true, lockReason: "expired", sellable: [], passAbovePro: true, step: "contact" },
-  // Enterprise: nothing beats it.
-  { name: "enterprise, nothing for sale", viewer: "enterprise", passKey: null, paidPlan: true, lockReason: null, sellable: [], passAbovePro: false, step: "contact" },
-  { name: "enterprise, pass held", viewer: "enterprise", passKey: PASS, paidPlan: true, lockReason: null, sellable: [], passAbovePro: true, step: "contact" },
 ];
 
 /** The refusal's reader, written into the markup so the test reads it back the way a page would show it. */
@@ -111,7 +108,7 @@ describe("UpgradeGate and limitStep read one provider state and agree (D8b, M-b)
   it("premise: the two limits limitStep is for, and every step is reached by some state", () => {
     expect(KEYS.sort()).toEqual(["divisions.per_competition.max", "entrants.per_division.max"]);
     expect(new Set(STATES.map((s) => s.step))).toEqual(new Set(["upgrade", "pass", "contact"]));
-    for (const plan of ["community", "pro", "enterprise"] as const) expect(STATES.some((s) => s.viewer === plan), plan).toBe(true);
+    for (const plan of ["community", "pro"] as const) expect(STATES.some((s) => s.viewer === plan), plan).toBe(true);
   });
 
   it("agree with each other and with the owner's rule, in every state and for both limits", () => {
