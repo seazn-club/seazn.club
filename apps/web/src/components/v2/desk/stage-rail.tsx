@@ -84,6 +84,7 @@
 import { useEffect, useRef, useState } from "react";
 import { useMsg, useMsgPlural } from "@/components/i18n/dict-provider";
 import { stageActions } from "@/lib/stage-card/summaries";
+import type { AdvanceOffer } from "@/lib/advance-stage";
 import { americanoErrorText } from "@/lib/americano-error";
 import { WithReasonTip } from "./reason-tip";
 import { SWISS_PAIRINGS, type SwissPairingMode } from "@/lib/swiss-pairing";
@@ -145,7 +146,7 @@ export interface StageRailProps {
    *  lost to a failed press, and the retry quietly paired the default. */
   onAct: (
     stageId: string,
-    action: "generate" | "complete" | "delete" | "unpair" | "draw_next",
+    action: "generate" | "complete" | "advance" | "delete" | "unpair" | "draw_next",
     opts?: { pairing?: SwissPairingMode },
   ) => Promise<boolean>;
   /** W7a Task 11 (RB7-M5, M6; owner pick 1 "A", ruling 330): a MEXICANO stage's door - `mexicanoDoor(fixtures)` over the stage's fixtures
@@ -209,6 +210,10 @@ export interface StageRailProps {
    *  the write is allowed (`pointsAdjustmentOffered`, lib/points-adjustment-offer.ts: a started, not-complete league, group or
    *  Swiss table), so present ⇒ offered. A stage that offers it gets More even with no late add (a fed table, a fed Swiss). */
   onAdjustPoints?: () => void;
+  /** P1 group 3 (#1, #2): the next stage waits on this one (`advanceOffer`, lib/advance-stage.ts). "Start the knockout" /
+   *  "Start the Super groups" then stands where Complete stage would, and stays on a completed stage until the draw is
+   *  confirmed. Absent: every other stage, unchanged. */
+  advance?: AdvanceOffer;
 }
 
 /**
@@ -234,6 +239,7 @@ export function stageRailActions(p: {
   swissRounds?: Pick<SwissRoundsRail, "control">;
   updateDraw?: boolean;
   mexicano?: Pick<NonNullable<StageRailProps["mexicano"]>, "drawable" | "openCourts">;
+  advance?: AdvanceOffer;
 }) {
   const { primary, secondary } = stageActions({
     status: p.stage.status,
@@ -246,15 +252,18 @@ export function stageRailActions(p: {
     canUnpair: p.stage.kind === "swiss" && p.canUnpairSwiss,
     updateDraw: p.updateDraw ?? false,
     ...(p.mexicano === undefined ? {} : { mexicano: { drawable: p.mexicano.drawable, openCourts: p.mexicano.openCourts } }),
+    ...(p.advance === undefined ? {} : { advance: p.advance }),
   });
   const showGenerate = primary?.action === "generate" || primary?.action === "pair_next";
   const completeButton = [primary, ...secondary].find((b) => b?.action === "complete");
+  const advanceButton = [primary, ...secondary].find((b) => b?.action === "advance");
   const hasActions =
     (p.stage.status !== "complete" &&
       (showGenerate || primary?.action === "draw_next" || (p.stage.kind === "swiss" && p.canUnpairSwiss) || completeButton !== undefined)) ||
+    advanceButton !== undefined ||
     p.deletable ||
     (p.swissRounds !== undefined && !p.swissRounds.control.started);
-  return { primary, secondary, showGenerate, completeButton, hasActions };
+  return { primary, secondary, showGenerate, completeButton, advanceButton, hasActions };
 }
 
 export function StageRail({
@@ -281,6 +290,7 @@ export function StageRail({
   updateDraw = false,
   onAdjustPoints,
   mexicano,
+  advance,
 }: StageRailProps) {
   const msg = useMsg();
   const msgPlural = useMsgPlural();
@@ -374,7 +384,7 @@ export function StageRail({
   // Complete is present but DISABLED while any match is open, with the reason beside it. Pair next, Unpair and Add match keep
   // their own gates above and below (their decisions are the same as `stageActions`' own). The same answer is what the PANEL asks
   // (`stageRailActions`) to know whether the settings buttons beside this group get their divider.
-  const { primary, showGenerate, completeButton } = stageRailActions({
+  const { primary, showGenerate, completeButton, advanceButton } = stageRailActions({
     stage,
     counts,
     fixtureCount,
@@ -385,7 +395,9 @@ export function StageRail({
     swissRounds,
     updateDraw,
     mexicano,
+    advance,
   });
+  const advanceHintId = `stage-advance-hint-${stage.id}`;
   const completeHintId = `stage-complete-hint-${stage.id}`;
   const drawHintId = `stage-draw-next-hint-${stage.id}`;
   // The door's reason, in the reader's language off the SAME sentence the server's refusal says (MEXICANO_ROUND_OPEN: the round and the
@@ -742,6 +754,50 @@ export function StageRail({
                 })()}
             </>
           )}
+          {advanceButton &&
+            advance &&
+            (() => {
+              const start = (
+                // `aria-disabled`, as Complete's: it stays in the tab order so the reason is reachable; the press does nothing
+                // while it waits. Outside the status block above: a completed stage keeps it until the draw is confirmed.
+                <button
+                  type="button"
+                  disabled={busy !== null}
+                  aria-disabled={!advanceButton.enabled || undefined}
+                  aria-describedby={advanceButton.enabled ? undefined : advanceHintId}
+                  onClick={() => {
+                    if (!advanceButton.enabled) return;
+                    void onAct(stage.id, "advance");
+                  }}
+                  data-testid="stage-advance"
+                  className={`btn min-h-11 px-3 py-1.5 text-xs aria-disabled:cursor-help aria-disabled:opacity-50 max-md:grow ${
+                    primary?.action === "advance" ? "btn-primary" : "btn-ghost"
+                  }`}
+                >
+                  {busy === stage.id
+                    ? msg("schedule.working")
+                    : advance.target === "knockout"
+                      ? msg("schedule.startKnockout")
+                      : msg("schedule.startNextGroups", { stage: advance.nextStageName })}
+                </button>
+              );
+              if (advanceButton.enabled) return start;
+              return (
+                <WithReasonTip
+                  id={advanceHintId}
+                  reason={
+                    advance.unfinished > 0
+                      ? msgPlural("stageCard.gamesToFinish", advance.unfinished)
+                      : advance.waitingOn !== null
+                        ? msg("stageCard.waitingOn", { stage: advance.waitingOn })
+                        : msgPlural("stageCard.completeHint", matchCount)
+                  }
+                  reasonTestId="stage-advance-hint"
+                >
+                  {start}
+                </WithReasonTip>
+              );
+            })()}
           {deletable && (
             <button
               type="button"

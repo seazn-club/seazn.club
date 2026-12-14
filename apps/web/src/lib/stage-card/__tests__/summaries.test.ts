@@ -694,6 +694,54 @@ describe("stageActions", () => {
     });
   });
 
+  // P1 group 3 (#1, #2): a stage whose next one waits on it offers "Start the knockout" / "Start the Super groups" where
+  // Complete stood, and keeps the button once complete while the draw is unconfirmed.
+  describe("Start the next stage (advance takes Complete's place)", () => {
+    const finish = { state: "finish", unfinished: 0, waitingOn: null } as const;
+    const open = { state: "open", unfinished: 0, waitingOn: null } as const;
+
+    it("leads once every match is played, enabled, and Complete is not offered beside it", () => {
+      const got = of({ played: 6, advance: finish });
+      expect(got).toEqual({ primary: on("advance"), secondary: [on("add_match")] });
+      expect(named(got)).not.toContain("complete");
+    });
+
+    it("is present and disabled while a match is open, by the Complete gate or by the games count", () => {
+      expect(of({ inPlay: 1, advance: { ...finish, unfinished: 1 } }).secondary).toContainEqual(off("advance"));
+      // The counts say open even where no game is left to name: the server's Complete gate still refuses.
+      expect(of({ unplayed: 1, advance: finish }).secondary).toContainEqual(off("advance"));
+      // And the other half alone: a game still to finish holds it even where the counts read nothing open.
+      const named1 = of({ played: 6, advance: { ...finish, unfinished: 1 } });
+      expect(named1.secondary).toContainEqual(off("advance"));
+      expect(named1.primary?.action).not.toBe("advance");
+    });
+
+    it("another source still open does not disable it before completion: the press completes this one", () => {
+      expect(of({ played: 6, advance: { ...finish, waitingOn: "Group B" } }).primary).toEqual(on("advance"));
+    });
+
+    it("a completed stage keeps it, alone, until the draw is confirmed", () => {
+      expect(of({ status: "complete", played: 6, advance: open })).toEqual({ primary: on("advance"), secondary: [] });
+      expect(of({ status: "complete", played: 6, advance: { ...open, waitingOn: "Group B" } })).toEqual({
+        primary: off("advance"),
+        secondary: [],
+      });
+      expect(of({ status: "complete", played: 6 }), "no offer: the old answer").toEqual({ primary: null, secondary: [] });
+    });
+
+    it("a Swiss with a round still to pair leads with Pair next and holds the start back", () => {
+      const got = of({ played: 4, unplayed: 2, pairNext: true, advance: { ...finish, unfinished: 2 } });
+      expect(got.primary).toEqual(on("pair_next"));
+      expect(got.secondary).toContainEqual(off("advance"));
+      expect(named(got)).not.toContain("complete");
+    });
+
+    it("never offered before the stage starts, or on a stage with no matches", () => {
+      expect(named(of({ status: "pending", unplayed: 3, advance: { ...finish, unfinished: 3 } }))).not.toContain("advance");
+      expect(named(of({ status: "active", hasFixtures: false, advance: finish }))).not.toContain("advance");
+    });
+  });
+
   it("refuses a status it does not know and counts that are no counts (a guard, not a comment)", () => {
     expect(() => of({ status: "archived" })).toThrow(/status/i);
     expect(() => of({ played: -1 })).toThrow(/count/i);

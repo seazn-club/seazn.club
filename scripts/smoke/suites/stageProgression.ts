@@ -1,5 +1,5 @@
 // Shared state and helpers (pass/fail counters, check, sessions, the HTTP/DB helpers, tag): see the header of that file.
-import { newSession, check, signIn, tag, v1, v1data } from "../harness.ts";
+import { call, newSession, check, html, signIn, tag, v1, v1data } from "../harness.ts";
 
 /**
  * D4a/P5 stage progression (own fresh free session — not an entitlement
@@ -274,7 +274,7 @@ export async function stageProgressionSuite(): Promise<void> {
 async function oneStepStartSmoke(): Promise<void> {
   const owner = newSession();
   await signIn(owner, `delivered+dtx_p1start_${tag}@resend.dev`);
-  const made = v1data<{ divisions: { id: string }[] }>(
+  const made = v1data<{ competitionId: string; divisions: { id: string }[] }>(
     await v1(owner, "/api/v1/competitions/from-template", "POST", {
       template_key: "super-groups",
       name: `DTX One Step ${tag}`,
@@ -332,13 +332,34 @@ async function oneStepStartSmoke(): Promise<void> {
   check("one step start: the template division starts", started.status < 300);
   check("one step start: nothing is written for the Super groups before the groups finish", (await rows(superGroups.id)).length === 0);
   check("one step start: every group match scores", await decideAll(groups.id));
+  // The Fixtures page before anyone completes anything: the groups card offers the next step in Complete's place. Anchored on
+  // `="`, which React writes only for a rendered attribute.
+  const [org] = (await call(owner, "/api/orgs")) as { slug: string }[];
+  const comp = v1data<{ slug: string }>(await v1(owner, `/api/v1/competitions/${made.competitionId}`));
+  const div = v1data<{ slug: string }>(await v1(owner, `/api/v1/divisions/${divId}`));
+  const fixturesPage = await html(owner, `/o/${org.slug}/c/${comp.slug}/d/${div.slug}?tab=fixtures`);
+  check(
+    "one step start: the Fixtures page offers the Super groups on the groups card, in Complete stage's place",
+    fixturesPage.status === 200 &&
+      fixturesPage.body.includes('data-testid="stage-advance"') &&
+      !fixturesPage.body.includes('data-testid="stage-complete"'),
+  );
   check(
     "one step start: completing the groups writes the Super groups' waiting matches and a draft",
     await completeAndDraft(groups.id, superGroups.id),
   );
 
-  const proposal = v1data<{ id: string }>(await v1(owner, `/api/v1/stages/${superGroups.id}/seed-proposal`, "POST"));
-  await v1(owner, `/api/v1/stages/${superGroups.id}/seed-proposal/confirm`, "POST", { proposalId: proposal.id });
+  const proposal = v1data<{ id: string; computed: { ties: { slots: string[]; entrantIds: string[] }[] } }>(
+    await v1(owner, `/api/v1/stages/${superGroups.id}/seed-proposal`, "POST"),
+  );
+  // Every match is 2-0, so entrants across groups finish level: a flagged tie is settled in the order offered.
+  const confirmed = await v1(owner, `/api/v1/stages/${superGroups.id}/seed-proposal/confirm`, "POST", {
+    proposalId: proposal.id,
+    ...(proposal.computed.ties.length > 0
+      ? { tiePicks: proposal.computed.ties.map((t) => ({ slots: t.slots, order: t.entrantIds })) }
+      : {}),
+  });
+  check("one step start: the Super groups draw confirms", confirmed.status === 200);
   check("one step start: every Super groups match scores", await decideAll(superGroups.id));
   check(
     "one step start: completing the Super groups writes the knockout's waiting matches and a draft",

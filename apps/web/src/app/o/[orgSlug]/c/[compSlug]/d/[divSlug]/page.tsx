@@ -84,6 +84,7 @@ import { lineupCatalogFor } from "@/server/usecases/lineup-catalog";
 import { effectiveEntrantModel, type TableStageKind, type TiebreakerKey } from "@seazn/engine/sport";
 import type { ProgressionSpec } from "@seazn/engine/competition";
 import { confirmedDrawReopens as confirmedDrawReopensFor, seedingSourceReady } from "@/lib/seeding-source-ready";
+import { proposalStatusByStage } from "@/lib/advance-stage";
 import { plateCardStatesFor } from "@/server/usecases/plate-field";
 import { sql, withTenant } from "@/lib/db";
 import { DivisionDangerZone } from "@/components/v2/division-danger-zone";
@@ -409,6 +410,8 @@ export default async function DivisionPage({
     editable && seedingStages.length > 0
       ? await Promise.all(seedingStages.map((s) => getSeedProposal(auth, s.id)))
       : [];
+  // P1 group 3: the fixtures tab's "Start the knockout" button reads the same proposals.
+  const proposalStatus = proposalStatusByStage(seedingStages, seedProposals);
   // W4 T8 (X-PL-5, X-PL-2): a plate (a stage taking `firstLosses`) has no lines until round two decides its field, so its card is
   // told where the field stands - waiting `done` of `total`, ready, or too small - from the main draw's own first-loss field.
   const plateCardStates = editable
@@ -1347,6 +1350,7 @@ export default async function DivisionPage({
               // Match Day PB1 x W3 T17: a COMPLETED stage's card starts as one line, and the cut-drift warning lives on a completed
               // Swiss (W4 T14: or knockout) - so the cards that carry it are listed here and start open. Each list reads the SAME
               // predicate the card draws its notice from, so the two cannot disagree.
+              proposalStatus={proposalStatus}
               attentionStageIds={[...swissCutDriftStageIds(stages, editable, swissCutDrift), ...knockoutCutDriftStageIds(stages, editable, knockoutCutDrift), ...tableCutDriftStageIds(stages, editable, tableCutDrift)]}
               matchDayHref={matchDayHref}
               rulesStrip={{

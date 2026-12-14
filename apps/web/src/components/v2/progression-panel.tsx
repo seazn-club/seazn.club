@@ -350,7 +350,7 @@ export function ProgressionPanel({
 
   if (!proposal && plate?.state === "waiting") {
     return (
-      <section className="card mb-6 p-4" data-progression-state="plate-waiting">
+      <section id={`progression-${stageId}`} className="card mb-6 p-4" data-progression-state="plate-waiting">
         <h3 className="text-sm font-semibold text-slate-800">{stageName}</h3>
         <p className="mt-2 text-sm text-slate-500">{msg("plate.drawsAfterRound2", { done: plate.done, total: plate.total })}</p>
       </section>
@@ -358,7 +358,7 @@ export function ProgressionPanel({
   }
   if (!proposal && plate?.state === "refused") {
     return (
-      <section className="card mb-6 border-red-200 p-4" data-progression-state="plate-refused">
+      <section id={`progression-${stageId}`} className="card mb-6 border-red-200 p-4" data-progression-state="plate-refused">
         <h3 className="text-sm font-semibold text-slate-800">{stageName}</h3>
         <p className="mt-2 text-sm text-red-700" role="alert">
           {seedingErrorMessage(locale, "SEEDING_FIRSTLOSSES_DE_SOURCE", msg("plate.tooSmall"))}
@@ -368,7 +368,7 @@ export function ProgressionPanel({
   }
   if (!proposal && plate?.state === "too_small") {
     return (
-      <section className="card mb-6 p-4" data-progression-state="plate-too-small">
+      <section id={`progression-${stageId}`} className="card mb-6 p-4" data-progression-state="plate-too-small">
         <h3 className="text-sm font-semibold text-slate-800">{stageName}</h3>
         <p className="mt-2 text-sm text-slate-500">{msg("plate.tooSmall")}</p>
       </section>
@@ -378,7 +378,7 @@ export function ProgressionPanel({
   if (!proposal) {
     if (!sourceReady && plate?.state !== "ready") return null;
     return (
-      <section className="card mb-6 p-4" data-progression-state="empty">
+      <section id={`progression-${stageId}`} className="card mb-6 p-4" data-progression-state="empty">
         <h3 className="text-sm font-semibold text-slate-800">{stageName}</h3>
         <p className="mt-2 text-sm text-slate-500">{msg("progression.noProposalYet")}</p>
         {error && (
@@ -400,7 +400,7 @@ export function ProgressionPanel({
 
   if (proposal.status === "stale") {
     return (
-      <section className="card mb-6 border-amber-200 bg-amber-50 p-4" data-progression-state="stale">
+      <section id={`progression-${stageId}`} className="card mb-6 border-amber-200 bg-amber-50 p-4" data-progression-state="stale">
         <h3 className="text-sm font-semibold text-slate-800">{stageName}</h3>
         <p className="mt-2 text-sm text-amber-800">{msg("progression.staleBanner")}</p>
         {error && (
@@ -422,7 +422,7 @@ export function ProgressionPanel({
 
   if (proposal.status === "confirmed") {
     return (
-      <section className="card mb-6 border-emerald-200 bg-emerald-50 p-4" data-progression-state="confirmed">
+      <section id={`progression-${stageId}`} className="card mb-6 border-emerald-200 bg-emerald-50 p-4" data-progression-state="confirmed">
         <h3 className="text-sm font-semibold text-slate-800">{stageName}</h3>
         <p className="mt-2 text-sm text-emerald-800">{msg("progression.alreadyConfirmed")}</p>
       </section>
@@ -442,7 +442,7 @@ export function ProgressionPanel({
   // and the Recompute the draft branch has never carried.
   if (proposal.computed.qualifiers.length === 0) {
     return (
-      <section className="card mb-6 p-4" data-progression-state="draft-empty">
+      <section id={`progression-${stageId}`} className="card mb-6 p-4" data-progression-state="draft-empty">
         <h3 className="text-sm font-semibold text-slate-800">{stageName}</h3>
         <p className="mt-2 text-sm text-slate-500">{msg("progression.noQualifiersLeft")}</p>
         {error && (
@@ -465,7 +465,7 @@ export function ProgressionPanel({
   const ready = allTiesResolved(proposal.computed.ties, editsBySlot);
 
   return (
-    <section className="card mb-6 overflow-hidden" data-progression-state="draft">
+    <section id={`progression-${stageId}`} className="card mb-6 overflow-hidden" data-progression-state="draft">
       <header className="border-b border-slate-100 px-4 py-3">
         <h3 className="text-sm font-semibold text-slate-800">{stageName}</h3>
         <p className="text-xs text-slate-500">{msg("progression.heading")}</p>

@@ -346,3 +346,29 @@ describe("ProgressionPanel - the plate's card", () => {
     }
   });
 });
+
+// P1 group 3 (#2): the fixtures tab's "Start the knockout" scrolls to `#progression-<stageId>`, so every card the panel can
+// draw carries it.
+describe("ProgressionPanel - every card is addressable", () => {
+  it("each state's root carries id=progression-<stageId>", () => {
+    const states: [string, Partial<ProgressionPanelProps>][] = [
+      ["plate-waiting", { sourceReady: false, plate: { state: "waiting", done: 1, total: 4 } }],
+      ["plate-refused", { sourceReady: false, plate: { state: "refused" } }],
+      ["plate-too-small", { sourceReady: false, plate: { state: "too_small" } }],
+      ["empty", {}],
+      ["stale", { proposal: { ...DRAFT, status: "stale" } }],
+      ["confirmed", { proposal: { ...DRAFT, status: "confirmed" } }],
+      ["draft-empty", { proposal: { ...DRAFT, computed: { ...DRAFT.computed, qualifiers: [], ties: [] } } }],
+      ["draft", { proposal: DRAFT }],
+    ];
+    let checked = 0;
+    for (const [state, over] of states) {
+      const html = renderToStaticMarkup(<ProgressionPanel {...baseProps(over)} />);
+      const root = /^<section[^>]*>/.exec(html)?.[0] ?? "";
+      expect(root, `${state}: premise, the state drawn`).toContain(`data-progression-state="${state}"`);
+      expect(root, state).toContain('id="progression-ko1"');
+      checked++;
+    }
+    expect(checked, "anti-vacuity: every state").toBe(8);
+  });
+});
