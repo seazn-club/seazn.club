@@ -1563,20 +1563,20 @@ async function smokePlanMatrix(): Promise<void> {
 
   // officials.auto: Pro's own since V393 (jul3Suite asserts the Pro side directly), so no override is needed. What this keeps is the propose
   // path working end to end on this org.
-  const entComp = v1data<{ id: string }>(
+  const staffComp = v1data<{ id: string }>(
     await v1(staff, "/api/v1/competitions", "POST", { ends_on: "2030-12-31",
       name: `Matrix Staff ${tag}`,
     }),
   );
-  const entDiv = v1data<{ id: string }>(
-    await v1(staff, `/api/v1/competitions/${entComp.id}/divisions`, "POST", {
+  const staffDiv = v1data<{ id: string }>(
+    await v1(staff, `/api/v1/competitions/${staffComp.id}/divisions`, "POST", {
       name: "Open",
       ...genericDiv,
     }),
   );
   await v1(
     staff,
-    `/api/v1/divisions/${entDiv.id}/entrants`,
+    `/api/v1/divisions/${staffDiv.id}/entrants`,
     "POST",
     ["A", "B", "C", "D"].map((n, i) => ({
       kind: "individual",
@@ -1585,7 +1585,7 @@ async function smokePlanMatrix(): Promise<void> {
     })),
   );
   const entStage = v1data<{ id: string }>(
-    await v1(staff, `/api/v1/divisions/${entDiv.id}/stages`, "POST", {
+    await v1(staff, `/api/v1/divisions/${staffDiv.id}/stages`, "POST", {
       seq: 1,
       kind: "league",
       name: "League",
@@ -1594,18 +1594,18 @@ async function smokePlanMatrix(): Promise<void> {
   const entFixtures = v1data<{ fixtures: { id: string }[] }>(
     await v1(staff, `/api/v1/stages/${entStage.id}/generate`, "POST"),
   ).fixtures;
-  await v1(staff, `/api/v1/divisions/${entDiv.id}/start`, "POST");
+  await v1(staff, `/api/v1/divisions/${staffDiv.id}/start`, "POST");
   await v1(staff, "/api/v1/officials", "POST", {
     display_name: `Matrix Ref ${tag}`,
     role_keys: ["referee"],
   });
-  const entAuto = await v1(staff, `/api/v1/divisions/${entDiv.id}/officials/auto`, "POST", {
+  const staffAuto = await v1(staff, `/api/v1/divisions/${staffDiv.id}/officials/auto`, "POST", {
     policy: { roles: ["referee"] },
   });
   check(
     "matrix/staff: officials.auto is allowed (200, assignments proposed)",
-    entAuto.status === 200 &&
-      Array.isArray(v1data<{ assignments: unknown[] }>(entAuto).assignments),
+    staffAuto.status === 200 &&
+      Array.isArray(v1data<{ assignments: unknown[] }>(staffAuto).assignments),
   );
 
   // #448 — maxPerDay is capped on the ORG's calendar day, not the UTC day. Put
@@ -1663,7 +1663,7 @@ async function smokePlanMatrix(): Promise<void> {
       max_per_day: 2,
     }),
   );
-  const capAuto = await v1(staff, `/api/v1/divisions/${entDiv.id}/officials/auto`, "POST", {
+  const capAuto = await v1(staff, `/api/v1/divisions/${staffDiv.id}/officials/auto`, "POST", {
     policy: { roles: ["judge"] },
     rng_seed: "tz448",
   });
@@ -1769,7 +1769,7 @@ async function smokePlanMatrix(): Promise<void> {
   // competition-scoped and must never leak to the org — see the note above).
   await seedFeedAndAssert(comm, commOrg, cComp.id, "community", false);
   await seedFeedAndAssert(pro, proOrg, proComp.id, "pro", true);
-  await seedFeedAndAssert(staff, staffOrg, entComp.id, "staff", true);
+  await seedFeedAndAssert(staff, staffOrg, staffComp.id, "staff", true);
   await seedFeedAndAssert(passer, passOrg, passedComp.id, "pass", false);
 }
 

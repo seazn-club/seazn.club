@@ -17,8 +17,9 @@
 // Real Postgres required; skipped without DATABASE_URL.
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { randomUUID } from "node:crypto";
-import { sql } from "@/lib/db";
-import { balance, grantBalance, grantMonthlyForAllWallets, utcMonthStart } from "@/lib/credits";
+import { sql, statementCount } from "@/lib/db";
+import { balance, grantBalance, grantMonthlyForAllWallets, paidRiderOrgsForGrant, utcMonthStart } from "@/lib/credits";
+import { orgPlanKey } from "@/lib/entitlements";
 import { setOrgPlan } from "./_billing-group";
 
 /** `ai.credits.monthly` per plan, READ from the live matrix rather than typed
@@ -445,6 +446,46 @@ describe.skipIf(!HAS_DB)("grantMonthlyForAllWallets (billing-grant cron)", () =>
     expect(second.wallets).toBe(first.wallets); // still considered — no key was ever written
     expect(second.granted).toBe(0);
     expect(await balance(subId)).toBe(0);
+  });
+
+  it("#390: the grant amount is read ONCE for the whole sweep, so the cost is a per-wallet slope plus a fixed two statements", async () => {
+    // What the batched `ai.credits.monthly` read buys: the sweep (1) + ONE read covering every distinct plan key (1), however many wallets
+    // there are; everything else is per wallet. A read hoisted back into the per-wallet loop adds one statement per wallet and grows the
+    // fixed part with N. The zero-grant population (a paid wallet with `quantity_paid = 0`: `delta <= 0` returns before any transaction)
+    // is the pure per-row overhead, and the one that pays it every day.
+    //
+    // The per-wallet cost is MEASURED, not typed: the two primitives the sweep calls once per wallet (`orgPlanKey`, the rider count), run
+    // on a wallet the sweep never sees. `orgPlanKey` stays one query per row on purpose (a seven-arm resolver; a second copy in the cron
+    // could grant a different amount than every other entitlement read).
+    const wallet = async () => {
+      const orgId = await seedOrg();
+      const subId = await setOrgPlan(orgId, "pro");
+      await sql`update subscriptions set quantity_paid = 0 where id = ${subId}`;
+      return { orgId, subId };
+    };
+    const probe = await wallet();
+    // Run once cold and measure the second: the first call pays one-off costs (lazy import, first resolve) that no later wallet repeats.
+    await orgPlanKey(probe.orgId);
+    await paidRiderOrgsForGrant(probe.subId, "pro", 1);
+    const probeFrom = statementCount();
+    await orgPlanKey(probe.orgId);
+    await paidRiderOrgsForGrant(probe.subId, "pro", 1);
+    const perWallet = statementCount() - probeFrom;
+    expect(perWallet, "premise: a wallet costs at least its plan resolve").toBeGreaterThanOrEqual(1);
+
+    const used: number[] = [];
+    for (const n of [2, 4]) {
+      const wallets = await Promise.all(Array.from({ length: n }, wallet));
+      const from = statementCount();
+      const res = await grantMonthlyForAllWallets({ walletIds: wallets.map((w) => w.subId) });
+      const cost = statementCount() - from;
+      expect(res.wallets, `N=${n}: every wallet considered`).toBe(n);
+      expect(res.granted, `N=${n}: a zero-grant population`).toBe(0);
+      expect(res.failed).toBe(0);
+      expect(cost - n * perWallet, `N=${n}: the fixed part is the sweep and one batched read`).toBeLessThanOrEqual(2);
+      used.push(cost);
+    }
+    expect(used[1]! - used[0]!, "doubling the wallets adds the per-wallet cost and nothing else").toBeLessThanOrEqual(2 * perWallet);
   });
 
   it("#390: grants two different plans their own rate in ONE sweep", async () => {

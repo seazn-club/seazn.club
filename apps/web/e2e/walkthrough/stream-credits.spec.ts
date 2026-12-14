@@ -42,7 +42,7 @@ import { grantRigPackCredits, seedOverlayFixture, setRigPlan, type OverlayRig } 
 import { STREAM_CREDIT_PACKS } from "../../src/lib/stream-credit-packs";
 // The sold and the retired pass rungs, from the e2e price kit: it restates both lists for the import-attribute reason below and
 // `e2e-price-kit-parity.test.ts` pins each, member for member, against `lib/currency.ts`.
-import { PASS_RUNGS as PASS_KEYS, RETIRED_PASS_RUNGS } from "../price-kit";
+import { LEGACY_PLANS, PASS_RUNGS as PASS_KEYS, RETIRED_PASS_RUNGS } from "../price-kit";
 import {
   CREDITS_SLOT_KEY,
   FAKE_CONNECT_MS,
@@ -63,16 +63,6 @@ const PASS_LOOKUP_KEYS: Record<string, string | undefined> = Object.fromEntries(
   ).passes?.map((p) => [p.key, p.price?.lookup_key]) ?? [],
 );
 
-/** The subscription plans a monthly rate can be declared for: the free plan (it has no Stripe seed) and every plan the seed sells.
- *  A `plans` row the product no longer sells keeps its V426 row until the contract migration and is not one of them. */
-const SUBSCRIPTION_PLAN_KEYS: string[] = [
-  "community",
-  ...((
-    JSON.parse(readFileSync(fileURLToPath(new URL("../../src/config/stripe-plans.json", import.meta.url)), "utf8")) as {
-      plans?: { key: string }[];
-    }
-  ).plans?.map((p) => p.key) ?? []),
-];
 
 // ---------------------------------------------------------------------------------------------------------------------
 // Budget — derived, never a flat literal (AGENTS.md class 20). Each test states its own counts as its FIRST act.
@@ -508,7 +498,10 @@ test("B1 · the sweep's plan table is EVERY subscription plan V426 declares a mo
   const passes = declared.filter((k) => sold.includes(k));
   // The retired larger rung keeps its V426 row until the contract migration: a one-off pass row, never a subscription plan.
   const retired = declared.filter((k) => retiredRungs.includes(k));
-  const subscription = declared.filter((k) => !sold.includes(k) && !retiredRungs.includes(k) && SUBSCRIPTION_PLAN_KEYS.includes(k));
+  // The `plans` rows the product no longer has keep their V426 row until the contract migration: excluded BY NAME, so a plan added to the
+  // catalogue is a subscription plan here and must be swept, not silently skipped.
+  const legacy = LEGACY_PLANS as readonly string[];
+  const subscription = declared.filter((k) => !sold.includes(k) && !retiredRungs.includes(k) && !legacy.includes(k));
   // Anti-vacuity: an empty catalogue answers "equal" to an empty table.
   expect(subscription.length, "V426 declares no subscription plan rate at all").toBeGreaterThan(0);
   expect(subscription.sort(), "B1_PLANS must name every subscription plan with a monthly rate").toEqual(

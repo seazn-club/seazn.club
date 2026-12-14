@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { test, expect, type APIRequestContext, type Page } from "@playwright/test";
 import { seedSettingsOrg, releaseSettingsOrg, type SeededOrg } from "../settings-support";
-import { orgGroupIdSql, setOrgSubscriptionSql } from "../helpers";
+import { invalidateOrgEntitlements, orgGroupIdSql, setEntitlementOverrideSql, setOrgSubscriptionSql } from "../helpers";
 import { ORG_ADDON_RIDER_PLANS } from "../price-kit";
 import { routes } from "../../src/lib/routes";
 
@@ -111,27 +111,6 @@ async function withDb<T>(fn: (sql: import("postgres").Sql) => Promise<T>): Promi
   } finally {
     await sql.end({ timeout: 5 });
   }
-}
-
-/**
- * The plan key whose `orgs.max_owned` is NULL — unlimited (W8 F1).
- *
- * READ from `plan_entitlements` rather than typed, so a matrix change moves
- * this test with it instead of leaving it asserting yesterday's plan name
- * (AGENTS.md failure class 19). Throws when nothing is unlimited: the branch
- * under test would then be unreachable, and a test that quietly passed on an
- * unreachable branch is worse than a red one.
- */
-async function unlimitedOrgCapPlan(): Promise<string> {
-  return withDb(async (sql) => {
-    const rows = await sql<{ plan_key: string }[]>`
-      select plan_key from plan_entitlements
-       where feature_key = 'orgs.max_owned' and int_value is null
-       order by plan_key`;
-    const plan = rows[0]?.plan_key;
-    if (!plan) throw new Error("no plan grants an unlimited orgs.max_owned");
-    return plan;
-  });
 }
 
 /**
@@ -380,8 +359,8 @@ test("a community group is told to upgrade, offered no control, and refused 401 
  * W8 F1. An UNLIMITED cap is not a Community cap, and the ladder used to
  * conflate them.
  *
- * An org whose `orgs.max_owned` is NULL (a staff override: no plan sets it) ALSO has no rider SKU in `stripe-plans.json` — nothing to
- * add to a group that already has no ceiling — so `getAddOnsTab` answers
+ * An org whose `orgs.max_owned` is NULL (a staff override on a Community group: no plan sets it) has no rider SKU in `stripe-plans.json`
+ * for its plan — nothing to add to a group that already has no ceiling — so `getAddOnsTab` answers
  * `orgCap: null` AND `addonAvailable: false`. Both arms of that pair used to
  * land on the same first branch as Community, so the page told an unlimited
  * customer to "Upgrade to buy past the Community limit" one line under a
@@ -391,10 +370,9 @@ test("a community group is told to upgrade, offered no control, and refused 401 
  * cannot see is the rest of the stack: the plan matrix, `getAddOnsTab` (mocked
  * there), the dictionary reaching a real page, and the copy landing on a real
  * screen. This case drives all of that against a live database and a built
- * server, and reads the unlimited plan key out of `plan_entitlements` rather
- * than typing it.
+ * server: a Community group with a staff `orgs.max_owned` override of unlimited, the only way the cap is NULL now.
  */
-test("a group whose plan has no organisation limit is told it has nothing to add, not to upgrade", async ({
+test("a group with no organisation limit (a staff grant of unlimited) is told it has nothing to add, not to upgrade", async ({
   page,
   request,
 }: {
@@ -403,7 +381,7 @@ test("a group whose plan has no organisation limit is told it has nothing to add
 }) => {
   test.setTimeout(budget(1, 0));
 
-  const plan = await unlimitedOrgCapPlan();
+  const plan = "community";
   // Anti-vacuity, derived from the seed rather than typed: if that plan ever
   // gained a rider SKU it would stop failing `addonAvailable`, and this case
   // would no longer be standing on the branch it is named for.
@@ -414,7 +392,7 @@ test("a group whose plan has no organisation limit is told it has nothing to add
 
   const unlimited = await seedStray(request, { plan: "community", label: "W8-addons-unlimited" });
   try {
-    // Staff-set plan: SQL is the only writer there is. Live subscription too,
+    // Staff-set unlimited cap: an override row is the only writer there is. Live subscription too,
     // so the branch under test must win ahead of BOTH the community notice and
     // the no-subscription one.
     await setOrgSubscriptionSql(unlimited.orgId, {
@@ -422,6 +400,8 @@ test("a group whose plan has no organisation limit is told it has nothing to add
       status: "active",
       stripe_subscription_id: `sub_e2e_addons_unl_${unlimited.orgId.slice(0, 8)}`,
     });
+    await setEntitlementOverrideSql(unlimited.orgId, "orgs.max_owned", null);
+    await invalidateOrgEntitlements(request, unlimited.orgId);
 
     await page.goto(routes.addOns(unlimited.slug));
 

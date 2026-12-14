@@ -1,6 +1,7 @@
 import { describe, it, expect } from "vitest";
 import {
   ALL_PLAN_KEYS,
+  LEGACY_PLAN_KEYS,
   PASS_KEYS,
   RETIRED_PASS_KEYS,
   SUPPORTED_CURRENCIES,
@@ -14,6 +15,7 @@ import { ORG_ADDONS, orgAddonPriceMinor } from "@/lib/org-addons";
 import { ORG_ADDON_PLAN_KEYS } from "@/lib/org-addon-plans";
 import {
   CREDIT_PACK_KEYS,
+  LEGACY_PLANS,
   ORG_ADDON_RIDER_PLANS,
   PASS_RUNGS,
   RETIRED_PASS_RUNGS,
@@ -121,6 +123,8 @@ describe("e2e/price-kit mirrors lib/currency", () => {
   it("mirrors the sold and retired rung lists exactly, in order", () => {
     expect([...PASS_RUNGS]).toEqual([...PASS_KEYS]);
     expect([...RETIRED_PASS_RUNGS]).toEqual([...RETIRED_PASS_KEYS]);
+    expect([...LEGACY_PLANS]).toEqual([...LEGACY_PLAN_KEYS]);
+    expect(LEGACY_PLANS.length, "anti-vacuity: a legacy plan row is declared").toBeGreaterThan(0);
     // Anti-vacuity: something really is sold, and something really is retired, or both assertions above are about empty arrays.
     expect(PASS_RUNGS.length).toBeGreaterThan(0);
     expect(RETIRED_PASS_RUNGS.length).toBeGreaterThan(0);

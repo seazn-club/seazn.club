@@ -85,7 +85,7 @@ describe.skipIf(!HAS_DB)("retired entitlement keys and plans stay retired", () =
   // rather than a silent divergence. This is what catches a retired plan
   // coming back under a name nobody thought to add to RETIRED_PLAN_KEYS.
   //
-  // Every row but a test's TEMPORARY one (PR #1283 review G1): six billing tests insert `tmp_*` rows in parallel on the same
+  // Every row but a test's TEMPORARY one (PR #1283 review G1): the billing tests insert `tmp_*` rows in parallel on the same
   // database, and this sweep used to red on whichever was live. Only that prefix is excluded - not a filter on the declared
   // keys, which would make the reverse direction vacuous - and the case below holds every inserting test to the prefix.
   it("the live plans table is exactly the plan keys the code knows about", async () => {

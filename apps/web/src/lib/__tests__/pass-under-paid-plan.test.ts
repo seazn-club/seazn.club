@@ -25,6 +25,7 @@ import { randomUUID } from "node:crypto";
 import { sql } from "@/lib/db";
 import { planFiniteInt } from "./_plan-catalogue";
 import { getLimit, hasFeature, invalidateOrgEntitlements } from "@/lib/entitlements";
+import { PASS_KEYS, RETIRED_PASS_KEYS } from "@/lib/currency";
 
 const HAS_DB = !!process.env.DATABASE_URL;
 const uniq = () => randomUUID().slice(0, 8);
@@ -86,6 +87,23 @@ describe.skipIf(!HAS_DB)("an Event Pass under a paid plan (#327/#337)", () => {
   beforeEach(async () => {
     orgId = await seedOrg();
     compId = await seedCompetition(orgId);
+  });
+
+  // The witness of the fourth direction, which has no case of its own (header): the resolver lets a pass's `false` leave the plan's `true`
+  // standing (`entitlements.ts`, the pass overlay). That is only unobservable while the catalogue holds no key that is true on Pro and false
+  // on a pass rung. The day a migration creates one, this reds, and the case "the pass says false, Pro's true survives" is owed here.
+  it("premise: no feature is true on Pro and false on a pass rung, so a pass's `false` has nothing to revoke", async () => {
+    const passRungs = [...PASS_KEYS, ...RETIRED_PASS_KEYS];
+    const rows = await sql<{ feature_key: string; pass_key: string; pro_true: boolean; pass_value: boolean | null }[]>`
+      select pro.feature_key, pass.plan_key as pass_key, (pro.bool_value is true) as pro_true, pass.bool_value as pass_value
+        from plan_entitlements pro
+        join plan_entitlements pass on pass.feature_key = pro.feature_key and pass.plan_key in ${sql(passRungs)}
+       where pro.plan_key = 'pro' and pro.bool_value is not null and pass.bool_value is not null`;
+    // Anti-vacuity: the join found boolean keys stated on both sides, or "none is Pro-true and pass-false" is about nothing.
+    expect(rows.length, "boolean keys stated on both Pro and a pass rung").toBeGreaterThan(0);
+    expect(rows.some((r) => r.pro_true), "at least one is true on Pro").toBe(true);
+    const revoking = rows.filter((r) => r.pro_true && r.pass_value === false).map((r) => `${r.feature_key}/${r.pass_key}`);
+    expect(revoking, "features true on Pro and false on a pass rung").toEqual([]);
   });
 
   it("keeps the pass's HIGHER ceiling when the org upgrades to Pro", async () => {

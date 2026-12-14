@@ -35,13 +35,14 @@
 //   k21 the rollover runs AFTER the breakdown the consume reads   → the same test (it draws pack)
 //   k22 a failed rollover fails the consume (no savepoint catch)  → "M6: a rollover that fails inside the consume"
 //   k23 … is swallowed without a report                            → the same test
-//   p9 streamMonthlyRate reads a pass key as a monthly rate      → "addendum P: a PASS key on the subscription is never read"
+//   p9 streamMonthlyRate reads a pass key as a monthly rate      → "addendum P: a PASS key on the subscription is Community, never a monthly pass rate"
 import { randomUUID } from "node:crypto";
 import { describe, expect, it, vi } from "vitest";
 import { sql, statementCount } from "@/lib/db";
 import { setOrgPlan } from "@/lib/__tests__/_billing-group";
 import { streamRig } from "@/server/relay/__tests__/_session-rig";
-import { PASS_KEYS, RETIRED_PASS_KEYS } from "@/lib/currency";
+import { LEGACY_PLAN_KEYS, PASS_KEYS, RETIRED_PASS_KEYS } from "@/lib/currency";
+import { PLAN_KEYS } from "@/lib/types";
 
 // Every key V426 declares a ONE-OFF pass amount for: the rung that is sold and the retired larger one (its row stays until the contract migration).
 const ONE_OFF_PASS_KEYS: readonly string[] = [...PASS_KEYS, ...RETIRED_PASS_KEYS];
@@ -142,7 +143,14 @@ describe.skipIf(!HAS_DB)("monthly stream credits — the grant", () => {
     // row and then skipped here — the monthly path refusing to read them is "addendum P: a PASS key … (p9)" below.
     // The declared catalogue, each key proven a `plans` row - never the raw table, which the billing tests' temporary rows
     // reach (_plan-catalogue.ts).
-    const plans = (await declaredPlanKeys(sql)).map((key) => ({ key }));
+    // The `plans` rows the product no longer has (`LEGACY_PLAN_KEYS`, deleted by the contract migration) are left out BY NAME, and the rest
+    // must be exactly the subscription plans plus the pass keys: a plan added to the catalogue and to neither list reds here, not
+    // silently unswept.
+    const declared = await declaredPlanKeys(sql);
+    const plans = declared.filter((k) => !(LEGACY_PLAN_KEYS as readonly string[]).includes(k)).map((key) => ({ key }));
+    expect(plans.map((p) => p.key).sort(), "every declared plan is a subscription plan, a pass key or a legacy row").toEqual(
+      [...PLAN_KEYS, ...ONE_OFF_PASS_KEYS].sort(),
+    );
     const rates = await ratesByPlan();
     let checked = 0;
     let passKeys = 0;
@@ -366,27 +374,32 @@ describe.skipIf(!HAS_DB)("monthly stream credits — the grant", () => {
     expect(await rowCount(r.orgId)).toBe(before);
   });
 
-  it("addendum P: a PASS key on the subscription is never read as a monthly rate — nothing granted, and it is REPORTED (p9)", async () => {
-    // "Cannot happen" as a guard: no writer puts a pass key on subscriptions.plan_key, and V426's pass rows are one-off
-    // amounts (grantPassStreamCredits). Read as a monthly rate they would be granted again every month.
-    // The retired larger rung is swept too: its row is a one-off amount like the sold rung's, and an org subscription holding it (a corrupt row, or
-    // one the old app wrote) must read the same way, never as a 5-credit monthly plan.
+  it("addendum P: a PASS key on the subscription is Community, never a monthly pass rate — Community's grant once, not the pass's one-off amount (p9)", async () => {
+    // A pass key on `subscriptions.plan_key` is a corrupt row (no writer puts one there; a pass is a competition_passes row). The
+    // resolver reads any key that is neither Community nor Pro as Community (lib/plan-keys.ts), so the org gets Community's monthly
+    // rate. V426's pass rows are one-off amounts (grantPassStreamCredits): read as a monthly rate they would be granted again every
+    // month. The two readings give different answers only where a pass key's row differs from Community's, so at least one must.
+    // The retired larger rung is swept too: its row is a one-off amount like the sold rung's.
+    const community = await rateOf("community");
     let checked = 0;
+    let differing = 0;
     for (const passKey of ONE_OFF_PASS_KEYS) {
       const passRate = await rateOf(passKey);
       expect(passRate, `${passKey}: premise — a rate that would be granted if read`).toBeGreaterThan(0);
       const r = await rig(passKey);
       sentry.captureError.mockClear();
-      expect(await streamMonthlyRate(r.orgId), passKey).toBe(0);
-      expect(await ensureMonthlyStreamGrant(r.orgId, JAN), passKey).toBe(0);
-      expect(await rowCount(r.orgId), passKey).toBe(0);
-      const reports = sentry.captureError.mock.calls.filter(([, ctx]) => ctx?.route === "relay.credits.monthly_rate_pass_plan");
-      expect(reports.length, passKey).toBeGreaterThanOrEqual(2);
-      expect(reports.every(([, ctx]) => ctx?.orgId === r.orgId), passKey).toBe(true);
+      expect(await streamMonthlyRate(r.orgId), passKey).toBe(community);
+      expect(await ensureMonthlyStreamGrant(r.orgId, JAN), passKey).toBe(community);
+      expect(await creditBreakdown(sql, r.orgId), passKey).toEqual({ monthly: community, pass: 0, pack: 0, total: community });
+      expect(await ensureMonthlyStreamGrant(r.orgId, JAN), `${passKey}: a second ensure in the same period`).toBe(0);
+      expect(await rowCount(r.orgId), `${passKey}: one grant row`).toBe(1);
+      expect(sentry.captureError, `${passKey}: Community is a normal answer, nothing to report`).not.toHaveBeenCalled();
+      if (passRate !== community) differing++;
       checked++;
     }
     expect(checked).toBe(ONE_OFF_PASS_KEYS.length);
     expect(checked).toBeGreaterThan(1);
+    expect(differing, "premise: some pass key's one-off amount differs from Community's rate, or the two readings are indistinguishable").toBeGreaterThan(0);
   });
 });
 

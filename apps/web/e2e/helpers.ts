@@ -785,11 +785,12 @@ export async function setOrgPlanBySql(
 
 /** Lift an org-level entitlement via override (v3/08 admin tool analogue).
  *  auth.setup.ts uses it to keep the shared Pro user's 5-org e2e budget now
- *  that the v3 pro cap is 3 — the creation check honours overrides. */
+ *  that the v3 pro cap is 3 — the creation check honours overrides.
+ *  `null` is a staff grant of UNLIMITED (an override row with a null `int_value`). */
 export async function setEntitlementOverrideSql(
   orgId: string,
   featureKey: string,
-  intValue: number,
+  intValue: number | null,
 ): Promise<void> {
   await withDb(async (sql) => {
     await sql`
