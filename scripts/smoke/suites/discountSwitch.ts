@@ -44,10 +44,16 @@ export async function discountSwitchSuite(): Promise<void> {
   // only place the price shown and the price Stripe charges can part); the premise below asserts that against Stripe's own subtotal
   // instead of assuming it. The expected discount is computed from that subtotal, never typed.
   const PERCENT = 50;
-  // The second percent is one NOTHING ELSE in the sandbox uses (the band's top less one), so the coupon-minted witness below cannot be
-  // fooled by another run: it is the body the customer, the support member and the malformed requests send and are refused, and then
-  // the body a superadmin sends and is accepted (the positive pair of every refusal).
-  const NEXT_PERCENT = DISCOUNT_PERCENT_MAX - 1;
+  // The second percent is derived from this run's `tag` (a base-36 timestamp), over the band less PERCENT, so two runs that share the sandbox
+  // (another PR's, a cancelled run's) use different ones. It is the body the customer, the support member and the malformed requests send and
+  // are refused, and then the body a superadmin sends and is accepted (the positive pair of every refusal), and the coupon-minted witness
+  // below recognises a coupon at this percent as one a refused write minted. A fixed percent was shared by every run, so one run's accepted
+  // write could read as another's refused one. "Differ" is a probability, not a guarantee: the band holds one value fewer than 86, so two
+  // runs collide about one time in 85, which is why the witness also counts only coupons CREATED since this run began.
+  const bandLessPercent = Array.from({ length: DISCOUNT_PERCENT_MAX - DISCOUNT_PERCENT_MIN + 1 }, (_, i) => DISCOUNT_PERCENT_MIN + i).filter((p) => p !== PERCENT);
+  // FNV-1a over the tag's characters: consecutive millisecond tags land on unrelated percents, where `parseInt(tag, 36) % n` would walk by one.
+  const tagHash = [...tag].reduce((h, c) => Math.imul(h ^ c.charCodeAt(0), 16777619) >>> 0, 2166136261);
+  const NEXT_PERCENT = bandLessPercent[tagHash % bandLessPercent.length];
   count("discount switch: premise: both sale percents are inside the band the code enforces", isDiscountPercent(PERCENT) && isDiscountPercent(NEXT_PERCENT) && PERCENT !== NEXT_PERCENT);
   // A coupon that APPEARS at any of these, for this product, while the refusals run, was minted by a write that should have been refused.
   const REFUSED_PERCENTS = [DISCOUNT_PERCENT_MIN - 1, DISCOUNT_PERCENT_MAX + 1, PERCENT + 0.5, NEXT_PERCENT];
@@ -76,13 +82,9 @@ export async function discountSwitchSuite(): Promise<void> {
     await setStaff(staffEmail, "superadmin");
     await db`update users set is_staff = true, staff_role = 'support' where email = ${supportEmail}`;
 
-    // The Stripe client when this run has a test-mode key, and the coupon ids Stripe holds BEFORE the refusals below. The sandbox is SHARED:
-    // another PR's run, or a cancelled run that never reached its `finally`, can leave a coupon at this very percent, so the witness
-    // asserts only what APPEARED while the refusal block ran (a delta over that block), never what merely exists.
-    const stripeKey = process.env.STRIPE_SECRET_KEY;
-    const stripe = stripeKey && (stripeKey.startsWith("sk_test") || stripeKey.startsWith("rk_test")) ? await smokeStripe() : null;
-    const couponIds = async (): Promise<Set<string>> => new Set((await stripe!.coupons.list({ limit: 100 })).data.map((c) => c.id));
-    const couponsBefore = stripe ? await couponIds() : null;
+    // Seconds since the epoch, taken before the first refusal: the Stripe arm below counts only coupons created after it (less a little clock
+    // skew between this machine and Stripe), so a coupon another run or an old cancelled one left at a refused percent is not this run's.
+    const runStartedAt = Math.floor(Date.now() / 1000) - 30;
 
     // --- KEYLESS ---------------------------------------------------------------------------------------------------------------
     const rowsBefore = await rowCount();
@@ -108,16 +110,6 @@ export async function discountSwitchSuite(): Promise<void> {
       "discount switch: a refusal wrote nothing (no row, no staff-log row)",
       (await rowCount()) === rowsBefore && (await auditCount()) === auditBefore,
     );
-    // The delta over ONLY the refusal block above: coupons that appeared in it at a percent a refused write carried. A coupon it finds is
-    // still cleaned up, so a red run leaves nothing behind.
-    if (stripe && couponsBefore) {
-      const appeared = (await stripe.coupons.list({ limit: 100 })).data.filter((c) => !couponsBefore.has(c.id) && isRefusedCoupon(c));
-      mintedCoupons.push(...appeared.map((c) => c.id));
-      stripeCount(
-        "discount switch: every refusal above (customer, support, out of band, fraction, string, stray key) happened BEFORE Stripe: no coupon appeared in Stripe while they ran",
-        appeared.length === 0,
-      );
-    }
     // An OFF with nothing stored: a product that has no row, if any (a shared dev database may hold them all).
     const stored409 = await db<{ key: string }[]>`select key from platform_settings where key like 'discount.%'`;
     const bare = DISCOUNT_PRODUCTS.find((p) => !stored409.some((r) => r.key === `discount.${p}`));
@@ -128,10 +120,33 @@ export async function discountSwitchSuite(): Promise<void> {
     }
 
     // --- STRIPE ----------------------------------------------------------------------------------------------------------------
-    if (!stripe) {
-      skip("discount switch: Stripe arm skipped (no test-mode STRIPE_SECRET_KEY)");
-      return;
-    }
+    // The Stripe client and the first coupon listing are made HERE, after every keyless check above has run, so a key Stripe refuses (revoked,
+    // another account's) or a Stripe that cannot be reached skips only this arm and never the eleven checks that need no Stripe at all.
+    const armed = await (async () => {
+      const key = process.env.STRIPE_SECRET_KEY;
+      if (!key || !(key.startsWith("sk_test") || key.startsWith("rk_test"))) {
+        skip("discount switch: Stripe arm skipped (no test-mode STRIPE_SECRET_KEY)");
+        return null;
+      }
+      try {
+        const client = await smokeStripe();
+        return { stripe: client, coupons: (await client.coupons.list({ limit: 100 })).data };
+      } catch (err) {
+        skip(`discount switch: Stripe arm skipped (Stripe refused the key or could not be reached: ${err instanceof Error ? err.message : String(err)})`);
+        return null;
+      }
+    })();
+    if (!armed) return;
+    const { stripe } = armed;
+    // Coupons created since this run began at a percent a refused write carried: minted by a write that should have been refused. The refusals
+    // above ran before any accepted write of this run, so at this point there must be none. A coupon it finds is still cleaned up, so a red
+    // run leaves nothing behind.
+    const appeared = armed.coupons.filter((c) => c.created >= runStartedAt && isRefusedCoupon(c));
+    mintedCoupons.push(...appeared.map((c) => c.id));
+    stripeCount(
+      "discount switch: every refusal above (customer, support, out of band, fraction, string, stray key) happened BEFORE Stripe: no coupon at a refused percent was created in Stripe while they ran",
+      appeared.length === 0,
+    );
     const comp = await v1(buyer, "/api/v1/competitions", "POST", { ends_on: "2030-12-31", name: `Discount Cup ${tag}`, visibility: "unlisted" });
     const compId = (comp.json.data as { id?: string } | undefined)?.id;
     count("discount switch: the buyer's competition exists", comp.status === 201 && !!compId);
