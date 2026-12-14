@@ -174,9 +174,9 @@ export async function divisionLifecycleSuite(admin: Session, proOrgId: string): 
     stages: [{ seq: 1, kind: "swiss", name: "Swiss" }],
   });
   check(
-    "atomic: a Swiss without rounds is refused (422 SWISS_ROUNDS_REQUIRED, part format)",
+    "atomic: a Swiss without rounds is refused (422 STAGE_SWISS_ROUNDS_REQUIRED, part format)",
     noRounds.status === 422 &&
-      noRounds.json.error?.code === "SWISS_ROUNDS_REQUIRED" &&
+      noRounds.json.error?.code === "STAGE_SWISS_ROUNDS_REQUIRED" &&
       (noRounds.json.error as { part?: string }).part === "format",
   );
   check("atomic: and no division is left behind", (await names()).join() === before.join());

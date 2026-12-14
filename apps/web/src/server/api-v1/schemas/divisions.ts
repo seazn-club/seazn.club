@@ -170,7 +170,8 @@ export const CreateDivision = z
     online_size: OnlineSizeS.optional(),
     /** The division's format, written with the division in one transaction (P1 group 2): the stages
      *  `POST /divisions/{id}/stages` takes, judged by the same checks and plan gates. A refusal writes no division. A
-     *  refusal the format earned carries `part: "format"`. */
+     *  plan gate or format rule the server raises on the format carries `part: "format"`; a refusal of the body's shape
+     *  names `stages` in its `issues[].path` instead, and an engine refusal carries neither. */
     stages: z.array(CreateStage).min(1).max(20).optional(),
   })
   .superRefine(checkAgeBand)
