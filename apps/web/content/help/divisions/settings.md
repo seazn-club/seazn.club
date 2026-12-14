@@ -9,7 +9,7 @@ Every division has a **Settings** tab beside Entrants, Fixtures, Standings and S
 
 ![A division's Settings tab: General, a note pointing to Division rules, Required court tags, News auto-drafts, Public page, Sharing and embed, and the Danger zone](/help/divisions/settings-tab.webp "The Settings tab of a division that has not started")
 
-- **General.** Rename the division with **Save name**. Upload a **Card logo** with **Upload image**. Without one, the card wears a monogram.
+- **General.** Rename the division with **Save name**. A name another division of the competition already has is refused, with **Open it** to go to that division. Upload a **Card logo** with **Upload image**. Without one, the card wears a monogram.
 - **Required court tags.** Court tags the division requires. It reads "Any court" until you set some.
 - **News auto-drafts.** A section that reads Off until you change it. See [news](/help/sharing/news).
 - **Public page.** Holds options for the division's public page, such as whether seed numbers show.

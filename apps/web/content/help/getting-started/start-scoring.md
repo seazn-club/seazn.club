@@ -11,7 +11,7 @@ When your fixtures look right, you start the division and score its matches. Sco
 
 **Start tournament** appears at the top of the division once it has matches. A ladder has no fixture list, so it shows there straight away. Press it. A dialog asks "Start this tournament?" and lists what changes; for a ladder it says "A ladder has no fixture list: matches come from challenges. The format can still be changed until scoring starts." It says the timetable goes live to players, and what is still open: who can still join, whether the format can still change, and which match rules stay editable. Press **Start tournament** again to confirm, or **Cancel**. The badge changes from **Draft** to **Live**.
 
-If the competition is still a draft, the dialog adds "Still a draft — not listed on your page or in search until you publish." and a link to its settings. See [create a competition](/help/getting-started/create-a-competition). Starting does not publish it. [A division's life](/help/divisions/lifecycle) shows what Start locks.
+If the competition is a **Public** draft, the dialog adds "Still a draft. Listed once you publish." and a **Publish in settings** link. See [create a competition](/help/getting-started/create-a-competition). Starting does not publish it. [A division's life](/help/divisions/lifecycle) shows what Start locks.
 
 ## Open a match and score it
 
