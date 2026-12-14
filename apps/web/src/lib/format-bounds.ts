@@ -33,6 +33,10 @@ export type FormatBoundKey = keyof typeof FORMAT_BOUNDS;
  *  own knob stops lower (`FORMAT_BOUNDS.pools`); this is the API's and Start's ceiling. Past it: RR_TOO_MANY_POOLS. */
 export const POOL_COUNT_MAX = 26;
 
+/** The groups of Groups → Super groups → Knockout's first stage (the Pools box for that format). Two super groups take the top 2 of
+ *  each, so never under three; the field sizes them at about four each, so the box runs to every group stage's ceiling. */
+export const SUPER_GROUPS_BOUNDS = { min: 3, max: POOL_COUNT_MAX } as const;
+
 /** True when `value` is a whole number inside the field's bounds. A stored value outside them is shown as it is, with
  *  an explanation — never clamped silently (Match Day D1). */
 export function withinFormatBounds(field: FormatBoundKey, value: number): boolean {

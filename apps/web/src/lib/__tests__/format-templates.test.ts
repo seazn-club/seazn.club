@@ -983,7 +983,7 @@ describe("groups_super_ko: Groups → Super groups → Knockout", () => {
   });
 
   it("the Format dialog keeps the group count the division already has, whoever has signed up so far", () => {
-    const kept = formatStagesFor("groups_super_ko", { ...KNOBS, storedGroups: 6 }, 10, 2, "so_far");
+    const kept = formatStagesFor("groups_super_ko", { ...KNOBS, superGroups: 6 }, 10, 2, "so_far");
     expect(kept[0]!.config.pools).toEqual({ count: 6 });
     expect(kept[1]!.config.pools, "the super groups are always two").toEqual({ count: supers!.groups });
   });

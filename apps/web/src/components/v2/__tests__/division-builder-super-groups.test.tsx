@@ -112,6 +112,27 @@ describe("Groups → Super groups → Knockout in the builder", () => {
   });
 });
 
+// Review I1: the planned field is a guess, so the organiser can say how many groups.
+describe("Groups → Super groups → Knockout: the Pools box", () => {
+  it("opens at one group per about four of the planned field, and the typed count is what Create sends", async () => {
+    const h = mount();
+    setName(h, "Open");
+    goToStep(h, "format");
+    typeEntrants(h, "24");
+    pickTemplate(h, "groups_super_ko");
+    const box = () => h.tree().find((e) => e.type === "input" && propsOf(e)["data-format-bound"] === "pools")!;
+    expect(propsOf(box()).value).toBe(24 / superGroups.divisions[0]!.stages[0]!.poolSize!);
+    expect(propsOf(box()).min).toBe(3);
+    (propsOf(box()).onChange as (e: unknown) => void)({ target: { value: "5" } });
+    walkToReview(h);
+    pressCreate(h);
+    for (let i = 0; i < 6; i++) await new Promise((resolve) => setTimeout(resolve, 0));
+    const call = apiV1Mock.mock.calls.find((c) => String(c[0]).endsWith("/stages"))!;
+    const sent = (call[1] as { json: { config: { pools?: { count: number } } }[] }).json;
+    expect(sent[0]!.config.pools?.count).toBe(5);
+  });
+});
+
 describe("#341: an Americano's Review", () => {
   it("has no Points or Tie-breaks row, and says it ranks by personal points once", () => {
     const h = mount();

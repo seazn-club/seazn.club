@@ -23,7 +23,7 @@ import { FORMAT_BOUNDS } from "@/lib/format-bounds";
 import { STAGE_TEMPLATES, type StageDraft, type StandingsCarry } from "@/lib/format-templates";
 import { pairFormatRefusalKey } from "@/lib/pair-format-rule";
 import type { PairRotationGate } from "@/lib/division-builder/model";
-import { capLineText, formatMaxGateText, thirdPlaceOffer, type FormatKnobsShown, type FormatPickerView } from "@/lib/division-builder/format-choice";
+import { capLineText, formatMaxGateText, poolsBox, thirdPlaceOffer, type FormatKnobsShown, type FormatPickerView } from "@/lib/division-builder/format-choice";
 import { crossPoolDrawCanRefuse } from "@/lib/cross-pool-draw-risk";
 import { templateRefusedOnline } from "@/lib/online-format-refusal";
 import type { ThirdPlaceMode } from "@/lib/third-place";
@@ -65,6 +65,10 @@ export interface FormatKnobsState {
   setSwissRoundsPicked: Dispatch<SetStateAction<number | null>>;
   poolCount: number;
   setPoolCount: Dispatch<SetStateAction<number>>;
+  /** Groups → Super groups → Knockout's own count (`poolsBox`): null until typed (the dialog: until then the stored one), so the
+   *  box follows the field. */
+  superGroupsPicked: number | null;
+  setSuperGroupsPicked: Dispatch<SetStateAction<number | null>>;
   legs: number;
   setLegs: Dispatch<SetStateAction<number>>;
   standingsCarry: StandingsCarry;
@@ -85,6 +89,7 @@ export interface FormatKnobsInit {
   qualified?: number;
   swissRounds?: number | null;
   poolCount?: number;
+  superGroups?: number | null;
   legs?: number;
   standingsCarry?: StandingsCarry;
   thirdPlace?: ThirdPlaceMode;
@@ -98,6 +103,7 @@ export function useFormatKnobs(init: FormatKnobsInit = {}): FormatKnobsState {
   const [qualified, setQualified] = useState(init.qualified ?? 4);
   const [swissRoundsPicked, setSwissRoundsPicked] = useState<number | null>(init.swissRounds ?? null);
   const [poolCount, setPoolCount] = useState(init.poolCount ?? 2);
+  const [superGroupsPicked, setSuperGroupsPicked] = useState<number | null>(init.superGroups ?? null);
   const [legs, setLegs] = useState(init.legs ?? 1);
   const [standingsCarry, setStandingsCarry] = useState<StandingsCarry>(init.standingsCarry ?? "none");
   const [thirdPlace, setThirdPlace] = useState<ThirdPlaceMode>(init.thirdPlace ?? "shared");
@@ -112,6 +118,8 @@ export function useFormatKnobs(init: FormatKnobsInit = {}): FormatKnobsState {
     setSwissRoundsPicked,
     poolCount,
     setPoolCount,
+    superGroupsPicked,
+    setSuperGroupsPicked,
     legs,
     setLegs,
     standingsCarry,
@@ -154,7 +162,8 @@ export function formatPickerFields({
   view: FormatPickerView;
   /** The picked format's drafts (`formatStagesFor`): the plan gate's wording reads their kinds. */
   stages: StageDraft[];
-  /** The field the Swiss rounds guidance is counted for: the builder's plan, the division's entrants. */
+  /** The field the Swiss rounds guidance is counted for, and the Pools box of Groups → Super groups → Knockout is sized from: the
+   *  builder's plan, the division's entrants. */
   guidanceEntrants: number;
   /** B4 M-5: the count the Play-off offer is judged on, where it differs from the guidance count (the Format dialog of a division
    *  with fewer than two entrants guides on the opening plan, but offers the Play-off for the real, smaller field). */
@@ -174,6 +183,7 @@ export function formatPickerFields({
     new Intl.NumberFormat(locale, { style: "unit", unit: "hour", unitDisplay: "short", maximumFractionDigits: 1 }).format(Math.round((minutes / 60) * 10) / 10);
   const { ranked, pickerOrder, suggested, folded, foldedCount, estimate, estimateMins, templateLock, carryLocked } = view;
   const { showAll, setShowAll } = knobs;
+  const pools = poolsBox(template, { poolCount: knobs.poolCount, superGroups: knobs.superGroupsPicked }, guidanceEntrants);
 
   return (
     <>
@@ -313,10 +323,14 @@ export function formatPickerFields({
             <input
               type="number"
               data-format-bound="pools"
-              min={FORMAT_BOUNDS.pools.min}
-              max={FORMAT_BOUNDS.pools.max}
-              value={knobs.poolCount}
-              onChange={(e) => knobs.setPoolCount(Number(e.target.value))}
+              min={pools.min}
+              max={pools.max}
+              value={pools.value}
+              onChange={(e) => {
+                const typed = Number(e.target.value);
+                if (template === "groups_super_ko") knobs.setSuperGroupsPicked(typed);
+                else knobs.setPoolCount(typed);
+              }}
               className="input min-h-11"
             />
           </label>

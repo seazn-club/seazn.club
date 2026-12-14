@@ -1310,6 +1310,7 @@ test("Groups → Super groups → Knockout: twelve entrants build three stages a
   await page.getByTestId("division-builder-plan-entrants").fill("12");
   await format.click();
   await expect(format.locator("input")).toBeChecked();
+  await expect(page.getByLabel(L["wizard.pools"]!, { exact: true }), "the group count is on screen, sized from the plan").toHaveValue("3");
   await next(page);
   await onStep(page, "rules");
   await page.getByTestId("division-builder-rules").getByTestId("division-settings-variant").selectOption("score");

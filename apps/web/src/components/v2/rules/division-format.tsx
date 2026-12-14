@@ -163,7 +163,9 @@ export function DivisionFormatDialog({
   // offered) opens on the builder's opening format instead, as a new division would.
   const [stored] = useState(() => formatChoiceFromStages(stages));
   const current = stored.template !== null && offer.includes(stored.template) ? stored.template : null;
-  const knobs = useFormatKnobs({ ...stored, template: current });
+  // P1 G3: a Groups → Super groups → Knockout the division already has opens at its own group count, whoever has signed up since;
+  // the Pools box is where it is changed.
+  const knobs = useFormatKnobs({ ...stored, template: current, superGroups: stored.template === "groups_super_ko" ? stored.poolCount : null });
   const pairRefusal = { needsScore: pairNeedsScore };
   const pairGateOf = (key: string) => pairRotationGate(key, entrantKinds, pairRefusal);
   const template = knobs.templatePicked ?? openingTemplate(offer, matchMinutes, entrantKinds, Object.keys(templateLocks), pairRefusal);
@@ -178,9 +180,7 @@ export function DivisionFormatDialog({
   };
   const swissRounds = knobs.swissRoundsPicked ?? swissRoundsDefault(plan.entrants);
   const shown = formatKnobsShown(template);
-  // P1 G3: a Groups → Super groups → Knockout the division already has keeps its group count, whoever has signed up since.
-  const storedGroups = stored.template === "groups_super_ko" ? stored.poolCount : null;
-  const values = { qualified: knobs.qualified, swissRounds, poolCount: knobs.poolCount, legs: knobs.legs, standingsCarry: knobs.standingsCarry, thirdPlace: knobs.thirdPlace, bracketReset: knobs.bracketReset, americano: stored.americano, swissRoundsAuto: stored.swissRoundsAuto && knobs.swissRoundsPicked === null, storedGroups };
+  const values = { qualified: knobs.qualified, swissRounds, poolCount: knobs.poolCount, legs: knobs.legs, standingsCarry: knobs.standingsCarry, thirdPlace: knobs.thirdPlace, bracketReset: knobs.bracketReset, americano: stored.americano, swissRoundsAuto: stored.swissRoundsAuto && knobs.swissRoundsPicked === null, superGroups: knobs.superGroupsPicked };
   // App PR B Task 10 fix round 1 (I-3): an americano picked here is drawn on the division's courts (fix round 2: all of them, up to eight, whoever has signed up so far). T15 F10 (m-7): the one
   // the division already has keeps its settings card's courts and rounds (`stored.americano`).
   const drafts = formatStagesFor(template, values, counted ? entrants : 0, plan.venues, "so_far");

@@ -27,7 +27,7 @@ import { DivisionFormatDialog, type DivisionFormatStage } from "@/components/v2/
 import type { FormatChangePreview } from "@/lib/format-change";
 import { LegsChoice, legsChoices } from "@/components/v2/legs-choice";
 import { AddStageForm } from "@/components/v2/stages-panel";
-import { FORMAT_BOUNDS, type FormatBoundKey, withinFormatBounds } from "@/lib/format-bounds";
+import { FORMAT_BOUNDS, type FormatBoundKey, withinFormatBounds, SUPER_GROUPS_BOUNDS } from "@/lib/format-bounds";
 import { STAGE_TEMPLATES, buildTemplateStages, templatesForSport } from "@/lib/format-templates";
 import { CreateStage, StageConfig } from "@/server/api-v1/schemas";
 import uiEn from "@/dictionaries/en/ui.json";
@@ -150,6 +150,7 @@ function sweep(h: Island, pick: (h: Island, key: string) => void) {
   let checked = 0;
   const seen = new Set<string>();
   const mismatches: string[] = [];
+  let superGroupBoxes = 0;
   for (const { key: template } of templatesForSport(SPORT, engineEntrantKinds(SPORT))) {
     pick(h, template);
     for (const el of h.tree().filter((e) => typeof propsOf(e)["data-format-bound"] === "string")) {
@@ -160,7 +161,10 @@ function sweep(h: Island, pick: (h: Island, key: string) => void) {
         mismatches.push(`${template}: "${field}" is not a FORMAT_BOUNDS field`);
         continue;
       }
-      const want = FORMAT_BOUNDS[field as FormatBoundKey];
+      // Review I1: Groups → Super groups → Knockout's Pools box has bounds of its own, declared beside the others.
+      const ownPools = template === "groups_super_ko" && field === "pools";
+      if (ownPools) superGroupBoxes++;
+      const want = ownPools ? SUPER_GROUPS_BOUNDS : FORMAT_BOUNDS[field as FormatBoundKey];
       const got = offered(el);
       if (got.min !== want.min || got.max !== want.max) {
         mismatches.push(`${template} ${field}: offers ${got.min}-${got.max}, FORMAT_BOUNDS says ${want.min}-${want.max}`);
@@ -169,7 +173,7 @@ function sweep(h: Island, pick: (h: Island, key: string) => void) {
       }
     }
   }
-  return { checked, seen: [...seen].sort(), mismatches };
+  return { checked, seen: [...seen].sort(), mismatches, superGroupBoxes };
 }
 
 describe("FORMAT_BOUNDS — the owner's legs ruling", () => {
@@ -221,18 +225,20 @@ describe("FORMAT_BOUNDS — the owner's legs ruling", () => {
 
 describe("both forms offer exactly FORMAT_BOUNDS", () => {
   it("the division builder's Format step: every bounded field of every template", () => {
-    const { checked, seen, mismatches } = sweep(mountBuilder(), pickBuilderTemplate);
+    const { checked, seen, mismatches, superGroupBoxes } = sweep(mountBuilder(), pickBuilderTemplate);
     console.info(`[format-bounds] builder: ${checked} bounded fields checked over ${templatesForSport(SPORT, engineEntrantKinds(SPORT)).length} templates`);
     expect(mismatches).toEqual([]);
     expect(seen, "the builder reaches every bounded field").toEqual(BOUND_KEYS);
+    expect(superGroupBoxes, "and the super groups Pools box").toBe(1);
     expect(checked).toBeGreaterThan(0);
   });
 
   it("the Format dialog on the Division rules card: every bounded field of every template", () => {
-    const { checked, seen, mismatches } = sweep(mountDialog(), pickBuilderTemplate);
+    const { checked, seen, mismatches, superGroupBoxes } = sweep(mountDialog(), pickBuilderTemplate);
     console.info(`[format-bounds] format dialog: ${checked} bounded fields checked over ${templatesForSport(SPORT, engineEntrantKinds(SPORT)).length} templates`);
     expect(mismatches).toEqual([]);
     expect(seen, "the dialog reaches every bounded field").toEqual(BOUND_KEYS);
+    expect(superGroupBoxes, "and the super groups Pools box").toBe(1);
     expect(checked).toBeGreaterThan(0);
   });
 });

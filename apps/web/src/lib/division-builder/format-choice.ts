@@ -4,7 +4,7 @@
 // order, the knobs each format shows, the stages it builds and the bounds a knob is judged by cannot drift apart.
 //
 // Pure: the picker's state lives in the screen (`useFormatKnobs`), the derivations here.
-import { FORMAT_BOUNDS, type FormatBoundKey, withinFormatBounds } from "@/lib/format-bounds";
+import { FORMAT_BOUNDS, type FormatBoundKey, SUPER_GROUPS_BOUNDS } from "@/lib/format-bounds";
 import { AMERICANO_MAX_COURTS, americanoCourtsFor } from "@/lib/americano-setup-refusals";
 import { stageGraphSizeGate, type SizeRefusal } from "@/lib/format-size-gates";
 import { formatMaxEntrants, formatMaxGate, type FormatMaxGate } from "@/lib/format-max-entrants";
@@ -18,6 +18,7 @@ import {
   buildTemplateStages,
   clampKnob,
   detectTemplate,
+  superGroupsPools,
   templateHasProgression,
   type StageDraft,
   type StandingsCarry,
@@ -47,9 +48,9 @@ export interface FormatKnobValues {
   /** P1 G3 (#76): the Swiss rounds still follow the field - the stored stage is automatic and no number has been typed.
    *  Sent as `roundsAuto`; absent, `swissRounds` is the organiser's fixed count. */
   swissRoundsAuto?: boolean;
-  /** P1 G3: the group count the division's Groups → Super groups → Knockout already has (the Format dialog), so a re-Apply keeps it
-   *  whoever has signed up since. Absent, the field sizes the groups. */
-  storedGroups?: number | null;
+  /** P1 G3: Groups → Super groups → Knockout's group count, as typed in the Pools box or as the division has it (the Format
+   *  dialog). Absent, the field sizes the groups (`poolsBox`). */
+  superGroups?: number | null;
 }
 export interface StoredAmericano {
   mode: "americano" | "mexicano";
@@ -78,7 +79,7 @@ export interface FormatKnobsShown {
 export function formatKnobsShown(template: string): FormatKnobsShown {
   return {
     secondStage: template === "league_ko" || template === "groups_ko" || template === "group_stepladder" || template === "swiss_knockout",
-    pools: template === "groups_ko" || template === "group_only",
+    pools: template === "groups_ko" || template === "group_only" || template === "groups_super_ko",
     rounds: template === "swiss" || template === "swiss_playoff" || template === "swiss_knockout",
     legs: template === "league" || template === "league_ko" || template === "groups_ko" || template === "group_only" || template === "groups_super_ko" || template === "group_stepladder",
     carry: templateHasProgression(template),
@@ -122,6 +123,14 @@ export function thirdPlaceOffer(template: string, knobs: Pick<FormatKnobValues, 
   return { offered: smallest === null || thirdPlaceOffered(smallest), entrants: smallest };
 }
 
+/** The Pools box of a format: the figure it shows and its bounds. Groups → Super groups → Knockout opens at one group per about
+ *  four of the field and holds what is typed there; every other format shows the pool knob. */
+export function poolsBox(template: string, knobs: Pick<FormatKnobValues, "poolCount" | "superGroups">, entrants?: number): { value: number; min: number; max: number } {
+  return template === "groups_super_ko"
+    ? { value: knobs.superGroups ?? superGroupsPools(entrants), ...SUPER_GROUPS_BOUNDS }
+    : { value: knobs.poolCount, ...FORMAT_BOUNDS.pools };
+}
+
 /** What a format knob refused: the knob, the label the picker shows it under and its bounds, plus - for the pools knob that fits its
  *  bounds but not the field (W5 T12, X-BD-1) - the pool-size verdict. `poolSize` is absent on a plain out-of-bounds number. */
 export interface FormatBoundIssue {
@@ -147,19 +156,20 @@ export interface FormatBoundIssue {
  *  largest cut that works. The pools knob is judged first, and only a pool count that fits the field is a shape to cut from. */
 export function formatBoundIssue(
   template: string,
-  knobs: Pick<FormatKnobValues, "qualified" | "swissRounds" | "poolCount">,
+  knobs: Pick<FormatKnobValues, "qualified" | "swissRounds" | "poolCount" | "superGroups">,
   entrants?: number,
 ): FormatBoundIssue | null {
   const shown = formatKnobsShown(template);
-  const asked: [FormatBoundKey, number, MessageKey][] = [];
-  if (shown.pools) asked.push(["pools", knobs.poolCount, "wizard.pools"]);
-  if (shown.rounds) asked.push(["swissRounds", knobs.swissRounds, "wizard.rounds"]);
-  if (shown.secondStage) asked.push(["qualify", knobs.qualified, "wizard.qualify"]);
-  for (const [field, value, label] of asked) {
-    if (!withinFormatBounds(field, value)) return { field, label, ...FORMAT_BOUNDS[field] };
+  const box = poolsBox(template, knobs, entrants);
+  const asked: [FormatBoundKey, number, MessageKey, { min: number; max: number }][] = [];
+  if (shown.pools) asked.push(["pools", box.value, "wizard.pools", { min: box.min, max: box.max }]);
+  if (shown.rounds) asked.push(["swissRounds", knobs.swissRounds, "wizard.rounds", FORMAT_BOUNDS.swissRounds]);
+  if (shown.secondStage) asked.push(["qualify", knobs.qualified, "wizard.qualify", FORMAT_BOUNDS.qualify]);
+  for (const [field, value, label, bounds] of asked) {
+    if (!Number.isInteger(value) || value < bounds.min || value > bounds.max) return { field, label, ...bounds };
     if (field === "pools" && entrants !== undefined) {
       const issue = poolSizeIssue(entrants, value);
-      if (issue !== null) return { field, label, ...FORMAT_BOUNDS[field], poolSize: { entrants, pools: value, size: issue.size, suggested: issue.suggested } };
+      if (issue !== null) return { field, label, ...bounds, poolSize: { entrants, pools: value, size: issue.size, suggested: issue.suggested } };
     }
     if (field === "qualify" && entrants !== undefined) {
       const pools = shown.pools ? knobs.poolCount : 1;
@@ -184,7 +194,8 @@ export function formatBoundText(issue: FormatBoundIssue, msg: (key: MessageKey, 
   const p = issue.poolSize;
   if (p === undefined) return msg("wizard.err.formatBound", { field, min: issue.min, max: issue.max });
   const vars = { field, entrants: p.entrants, pools: p.pools, required: p.pools * MIN_POOL_SIZE };
-  return p.suggested !== null && p.suggested >= FORMAT_BOUNDS.pools.min
+  // A count under this box's own minimum is no suggestion.
+  return p.suggested !== null && p.suggested >= issue.min
     ? msg("wizard.err.poolSize", { ...vars, suggested: p.suggested })
     : msg("wizard.err.poolSizeNone", vars);
 }
@@ -209,7 +220,7 @@ export function formatStagesFor(template: string, knobs: FormatKnobValues, entra
       poolCount: clampKnob(knobs.poolCount, FORMAT_BOUNDS.pools.min, FORMAT_BOUNDS.pools.max),
       legs: knobs.legs,
       entrants,
-      storedGroups: knobs.storedGroups,
+      superGroups: knobs.superGroups == null ? undefined : clampKnob(knobs.superGroups, SUPER_GROUPS_BOUNDS.min, SUPER_GROUPS_BOUNDS.max),
     }),
     knobs.standingsCarry,
   );

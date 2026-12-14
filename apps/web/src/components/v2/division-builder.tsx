@@ -64,7 +64,7 @@ import type { DivisionCategoryValue } from "@/components/registration-hub-row-de
 import { divisionEndBounds, divisionStartBounds, endDateIsBackwards, type CompetitionWindow } from "@/lib/date-order";
 // FMT5: the format picker (cards, Show more, plan locks, knobs) is shared with the Division rules card's Format dialog.
 import { formatPickerFields, TILE_ICON_LIVE, TILE_ICON_MOTION, TILE_ICON_PICKED, paywallReasonForStages, useFormatKnobs } from "@/components/v2/format-picker";
-import { formatBoundIssue, formatBoundText, formatKnobsShown, formatMaxGateText, formatPickerView, formatStagesFor, type EntrantCap } from "@/lib/division-builder/format-choice";
+import { formatBoundIssue, formatBoundText, formatKnobsShown, formatMaxGateText, formatPickerView, formatStagesFor, poolsBox, type EntrantCap } from "@/lib/division-builder/format-choice";
 import { plannerBound, plannerClampText } from "@/lib/division-builder/planner-bound";
 import { formatMaxEntrants } from "@/lib/format-max-entrants";
 import { useLimitStep } from "@/components/competition-pass-provider";
@@ -413,6 +413,7 @@ export function DivisionBuilder({
     qualified,
     swissRoundsPicked,
     poolCount,
+    superGroupsPicked,
     legs,
     standingsCarry,
     thirdPlace,
@@ -468,7 +469,7 @@ export function DivisionBuilder({
   const typedEntrants = planNumber(planEntrants, { min: PLAN_ENTRANTS_MIN, max: Number.POSITIVE_INFINITY, whole: true });
   const typedStages = formatStagesFor(
     template,
-    { qualified, swissRounds: swissRoundsPicked ?? swissRoundsDefault(typedEntrants), poolCount, legs, standingsCarry, thirdPlace, bracketReset },
+    { qualified, swissRounds: swissRoundsPicked ?? swissRoundsDefault(typedEntrants), poolCount, superGroups: superGroupsPicked, legs, standingsCarry, thirdPlace, bracketReset },
     typedEntrants,
     planNumber(planVenues, PLAN_BOUNDS.venues),
   );
@@ -564,11 +565,13 @@ export function DivisionBuilder({
   // so a knob is judged and sent exactly when it is on screen. Declared above buildStages, which runs during render.
   const knobsShown = formatKnobsShown(template);
   const { secondStage: hasSecondStage, pools: showPools, rounds: showRounds, legs: showLegs } = knobsShown;
+  // What the Pools box shows, for the Review row (`poolsBox`).
+  const poolsShown = poolsBox(template, { poolCount, superGroups: superGroupsPicked }, planEntrantCount).value;
 
   /** The first VISIBLE format knob outside FORMAT_BOUNDS, as a sentence naming it, or null (fix round 1, M1). */
   function formatBoundProblem(): string | null {
     // W5 T12 (X-BD-1): the plan's field is judged too, so a pool count it cannot fill is refused here, with the count that works.
-    const issue = formatBoundIssue(template, { qualified, swissRounds, poolCount }, planEntrantCount);
+    const issue = formatBoundIssue(template, { qualified, swissRounds, poolCount, superGroups: superGroupsPicked }, planEntrantCount);
     return issue === null ? null : formatBoundText(issue, msg);
   }
 
@@ -589,7 +592,7 @@ export function DivisionBuilder({
    *  bounds; the Top N read only where it is on screen). */
   function buildStages(): StageDraft[] {
     // App PR B Task 10 fix round 1 (I-3): the plan's courts ride into an americano's draft (`courtCount`), so Generate draws on them.
-    return formatStagesFor(template, { qualified, swissRounds, poolCount, legs, standingsCarry, thirdPlace, bracketReset }, planEntrantCount, planNumber(planVenues, PLAN_BOUNDS.venues));
+    return formatStagesFor(template, { qualified, swissRounds, poolCount, superGroups: superGroupsPicked, legs, standingsCarry, thirdPlace, bracketReset }, planEntrantCount, planNumber(planVenues, PLAN_BOUNDS.venues));
   }
 
   // What the division will be created with (the variant's preset under the rules typed on Division rules): the points
@@ -745,13 +748,13 @@ export function DivisionBuilder({
   // Any change to the format or its knobs invalidates a shown example: one drawn for other knobs is CLEARED during
   // render (not from an effect), which also drops an answer still in flight when a knob moved (see
   // division-builder-example-knobs.test.tsx). A clear, not a hidden value: changing the knobs back does not resurrect it.
-  const knobs = JSON.stringify([template, qualified, swissRounds, poolCount, legs, standingsCarry]);
+  const knobs = JSON.stringify([template, qualified, swissRounds, poolCount, superGroupsPicked, legs, standingsCarry]);
   if (shownPreview && shownPreview.knobs !== knobs) setPreview(null);
   const preview = shownPreview?.phases ?? null;
 
   // Match Day E1 item 8 (D1): the same render-phase clear for a format refusal, from the error slot and the example's,
   // and only if the slot still holds THAT sentence.
-  const boundKnobs = JSON.stringify([template, qualified, swissRounds, poolCount, plan.entrants]);
+  const boundKnobs = JSON.stringify([template, qualified, swissRounds, poolCount, superGroupsPicked, plan.entrants]);
   if (formatRefusal !== null && formatRefusal.knobs !== boundKnobs) {
     setFormatRefusal(null);
     if (error?.text === formatRefusal.text) setError(null);
@@ -941,7 +944,7 @@ export function DivisionBuilder({
       label: msg("wizard.tab.format"),
       value: [
         templateLabel(template),
-        showPools ? msgPlural("divBuilder.review.pools", poolCount, { count: poolCount }) : null,
+        showPools ? msgPlural("divBuilder.review.pools", poolsShown, { count: poolsShown }) : null,
         showRounds ? msgPlural("divBuilder.card.rounds", swissRounds, { count: swissRounds }) : null,
         hasSecondStage ? msg("divBuilder.review.top", { count: qualified }) : null,
         showLegs ? msg(legs === 2 ? "wizard.legsHomeAway" : "wizard.legsSingle") : null,

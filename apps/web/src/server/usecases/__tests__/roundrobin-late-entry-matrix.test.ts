@@ -71,7 +71,7 @@ const KNOBS = { qualified: 4, swissRounds: 3, poolCount: 2, legs: 1 };
 const POOL_COUNT = KNOBS.poolCount;
 /** P1 G3: Groups -> Super groups -> Knockout sizes its groups from the field; here it keeps the rig's two, as a division's stored
  *  count does in the Format dialog, so its table is Groups + Knockout's. */
-const knobsFor = (template: string) => (template === "groups_super_ko" ? { ...KNOBS, storedGroups: POOL_COUNT } : KNOBS);
+const knobsFor = (template: string) => (template === "groups_super_ko" ? { ...KNOBS, superGroups: POOL_COUNT } : KNOBS);
 
 /** Every template whose FIRST stage is a league or group, off the templates' own graphs. */
 const ENTRY_TEMPLATES = STAGE_TEMPLATES.filter((t) => {

@@ -414,7 +414,7 @@ describe("T15 fix round 2: an americano picked in the Format dialog stores the d
 // whoever has signed up since.
 describe("P1 G3: a stored super groups division keeps its group count on Save", () => {
   it("six groups stay six with 14 signed up, and Save sends the three stages", async () => {
-    const stages: DivisionFormatStage[] = buildTemplateStages("groups_super_ko", { qualified: 4, swissRounds: 5, poolCount: 2, legs: 1, storedGroups: 6 }).map((d) => ({
+    const stages: DivisionFormatStage[] = buildTemplateStages("groups_super_ko", { qualified: 4, swissRounds: 5, poolCount: 2, legs: 1, superGroups: 6 }).map((d) => ({
       name: d.name,
       kind: d.kind,
       config: d.config,
@@ -428,6 +428,23 @@ describe("P1 G3: a stored super groups division keeps its group count on Save", 
     const sent = calls()[1]!.json as { kind: string; config: { pools?: { count: number } } }[];
     expect(sent.map((x) => x.kind)).toEqual(["group", "group", "knockout"]);
     expect(sent[0]!.config.pools).toEqual({ count: 6 });
+  });
+
+  // Review I1: the count can be changed here - the draw refuses a count the sign-ups cannot fill, and this is its control.
+  it("shows the stored count in the Pools box, and Save sends the count typed there", async () => {
+    const stages: DivisionFormatStage[] = buildTemplateStages("groups_super_ko", { qualified: 4, swissRounds: 5, poolCount: 2, legs: 1, superGroups: 6 }).map((d) => ({
+      name: d.name,
+      kind: d.kind,
+      config: d.config,
+      progression: d.progression,
+    }));
+    apiV1Mock.mockResolvedValueOnce(NOTHING).mockResolvedValueOnce([]);
+    const { h } = mountDialog({ stages, entrants: 11 });
+    expect(propsOf(boundInput(h, "pools")!).value).toBe(6);
+    (propsOf(boundInput(h, "pools")!).onChange as (e: unknown) => void)({ target: { value: "5" } });
+    click(h, "division-format-save");
+    await flush();
+    expect((calls()[1]!.json as { config: { pools?: { count: number } } }[])[0]!.config.pools).toEqual({ count: 5 });
   });
 });
 

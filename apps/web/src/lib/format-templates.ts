@@ -43,7 +43,7 @@ import type { TakeRule } from "@seazn/engine/competition";
 // A relative `.ts` import, never `@/`: tools/matrix loads this file under plain node (catalogue.ts), and the rule file
 // imports nothing, so node can follow it (tools/matrix/__tests__/boundary.test.ts pins both).
 import { entrantKindsRefuseStageKind, sportRefusesStageKind } from "./chess-individual-only-rule.ts";
-import { POOL_COUNT_MAX } from "./format-bounds.ts";
+import { SUPER_GROUPS_BOUNDS } from "./format-bounds.ts";
 
 export type StandingsCarry = "none" | "points" | "full";
 
@@ -68,8 +68,8 @@ export interface TemplateKnobs {
   legs: number;
   /** groups_super_ko only: the field its groups are sized from (`superGroupsPools`). Absent, the catalog template's own four. */
   entrants?: number;
-  /** groups_super_ko only: the group count a division already has (the Format dialog), which stands over the field's. */
-  storedGroups?: number | null;
+  /** groups_super_ko only: the group count typed in the Pools box, or the one the division has, which stands over the field's. */
+  superGroups?: number | null;
 }
 
 /** Groups → Super groups → Knockout needs three groups of about four: the fewest entrants it is offered for. */
@@ -79,7 +79,7 @@ export const GROUPS_SUPER_KO_MIN_ENTRANTS = 12;
  *  or nobody signed up yet) is the catalog template's own four (16 entrants). */
 export function superGroupsPools(entrants: number | undefined): number {
   if (entrants === undefined || entrants < 2) return 4;
-  return Math.min(POOL_COUNT_MAX, Math.max(3, Math.round(entrants / 4)));
+  return Math.min(SUPER_GROUPS_BOUNDS.max, Math.max(SUPER_GROUPS_BOUNDS.min, Math.round(entrants / 4)));
 }
 
 /** The builder's split of a qualifier count over pools: `q = pools * n + r` - the top `n` of EVERY pool, then `r` more from the next
@@ -201,10 +201,10 @@ export const STAGE_TEMPLATES: {
   {
     // P1 G3: groups of about four, the top 2 of each into two super groups, the top 2 of each super group into semi-finals and a
     // final - server/templates/catalog/super-groups.json's shape, for any sport (t20-super8 is the same shape with four groups). The
-    // group count follows the field, so the Pools knob is not read.
+    // group count follows the field until the organiser types one (`superGroups`); `poolCount` is the other formats' knob.
     key: "groups_super_ko",
-    build: ({ entrants, storedGroups }) => [
-      { kind: "group", name: "Group stage", config: { legs: 1, pools: { count: storedGroups ?? superGroupsPools(entrants) } }, progression: null },
+    build: ({ entrants, superGroups }) => [
+      { kind: "group", name: "Group stage", config: { legs: 1, pools: { count: superGroups ?? superGroupsPools(entrants) } }, progression: null },
       { kind: "group", name: "Super groups", config: { legs: 1, pools: { count: 2 } }, progression: {
         sources: [{ stage: "previous", take: [{ kind: "topNPerGroup", n: 2 }] }],
         placement: "snake",
