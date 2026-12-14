@@ -59,6 +59,7 @@ const STATUSES = ["draft", "published", "live", "completed", "archived"];
 const DRAFT_UNLISTED_HINT_ID = "compset-draft-unlisted-hint";
 const OPEN_STAGES_WARNING_ID = "compset-open-stages-warning";
 const SAVE_MESSAGE_ID = "compset-save-message";
+const DATE_TOO_FAR_ID = "compset-date-too-far";
 /** The violet every public page falls back to without a brand colour (BrandColorPicker's own default). */
 const DEFAULT_BRAND = "#7c3aed";
 
@@ -229,6 +230,18 @@ export function CompetitionSettings({
   // already STORED past the limit gets no ceiling, or that check would block saving anything else.
   const dateCeiling = (stored: string) => (stored > maxDate ? undefined : maxDate);
   const dateTooFarText = (max: string) => msg("comp.validation.dateTooFar", { date: maxDateLabel(locale, max) });
+  // Only a changed date is held to the five-year limit, as the server holds it: a competition already past it must still
+  // save its name. Said as the date is typed, with Save off (the create form's way): the inputs carry `max`, so a submit
+  // would be stopped by the browser's own bubble, in its own language, before `save` could say it.
+  const dateBlock = dateTooFar(
+    {
+      starts_on: form.starts_on === baseline.starts_on ? null : form.starts_on,
+      ends_on: form.ends_on === baseline.ends_on ? null : form.ends_on,
+    },
+    maxDate,
+  )
+    ? dateTooFarText(maxDate)
+    : null;
   const showSuggestion = !readOnly && suggestedStatus && suggestedStatus !== form.status;
   const draftUnlisted = publishWouldList(form);
   // W4 T21 (AN-1, X-CH-8; owner pick R24 4A): completing WARNS, never refuses. The warning follows the form — it shows
@@ -309,14 +322,9 @@ export function CompetitionSettings({
       setError(msg("comp.wizard.endsOn.required"));
       return;
     }
-    // Only a changed date is held to the five-year limit, as the server holds it: a competition already past it must
-    // still save its name.
-    const changed = {
-      starts_on: form.starts_on === baseline.starts_on ? null : form.starts_on,
-      ends_on: form.ends_on === baseline.ends_on ? null : form.ends_on,
-    };
-    if (dateTooFar(changed, maxDate)) {
-      setError(dateTooFarText(maxDate));
+    // Save is off while this holds; asked again for a submit that did not come from the button.
+    if (dateBlock) {
+      setError(dateBlock);
       return;
     }
     if (form.starts_on && form.ends_on < form.starts_on) {
@@ -395,7 +403,13 @@ export function CompetitionSettings({
   const notices = (
     <>
       {paywallFeature && <UpgradeGate feature={paywallFeature} viewerPlan={viewerPlan} />}
-      {error && <p className="rounded-md bg-red-50 px-3 py-2 text-sm text-red-600">{error}</p>}
+      {dateBlock ? (
+        <p id={DATE_TOO_FAR_ID} role="alert" data-testid="compset-date-too-far" className="rounded-md bg-red-50 px-3 py-2 text-sm text-red-600">
+          {dateBlock}
+        </p>
+      ) : (
+        error && <p className="rounded-md bg-red-50 px-3 py-2 text-sm text-red-600">{error}</p>
+      )}
     </>
   );
   const footer = canEdit ? (
@@ -404,6 +418,7 @@ export function CompetitionSettings({
       messageId={SAVE_MESSAGE_ID}
       canDiscard={dirty.length > 0}
       busy={busy}
+      blockedBy={dateBlock ? DATE_TOO_FAR_ID : undefined}
       onDiscard={() => {
         setFormState(baseline);
         setError(null);
@@ -606,7 +621,7 @@ export function CompetitionSettings({
               )}
             </>
           }
-          notices={paywallFeature || error ? notices : undefined}
+          notices={paywallFeature || error || dateBlock ? notices : undefined}
           footer={footer}
         />
       ) : (
@@ -691,7 +706,7 @@ export function CompetitionSettings({
               </div>
             </>
           }
-          notices={paywallFeature || error ? notices : undefined}
+          notices={paywallFeature || error || dateBlock ? notices : undefined}
           footer={footer}
         />
       )}

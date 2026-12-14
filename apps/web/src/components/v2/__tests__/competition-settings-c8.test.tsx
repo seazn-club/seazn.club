@@ -320,6 +320,48 @@ describe("CompetitionSettings — no date past five years (#35)", () => {
     expect(api).not.toHaveBeenCalled();
     expect(textOf(island.tree())).toContain("Pick a date no later than 14 Dec 2031.");
   });
+
+  // Browser validation of #1404 (M5): the date inputs carry `max`, so pressing Save with a date past it was stopped by the
+  // browser's own bubble, in the browser's language, before the form's sentence could show. The sentence now shows as the
+  // date is typed and Save is off, as the create form does.
+  const sentence = (island: Island) => island.tree().find((el) => propsOf(el)["data-testid"] === "compset-date-too-far");
+  const saveButton = (island: Island) =>
+    island.tree().find((el) => el.type === "button" && propsOf(el).type === "submit" && textOf(el) === say("compset.save"))!;
+
+  it("a date typed past it: the translated sentence shows at once and Save is off, on either tab; the limit itself saves", () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date("2026-12-14T10:00:00Z"));
+    const island = mount();
+    expect(sentence(island), "premise: nothing is said for the stored dates").toBeUndefined();
+    expect(propsOf(saveButton(island)).disabled, "premise: Save is on").toBe(false);
+
+    dateInput(island, "compset.ends").onChange("2031-12-15");
+    expect(textOf(sentence(island)!)).toBe("Pick a date no later than 14 Dec 2031.");
+    expect(propsOf(saveButton(island)).disabled).toBe(true);
+    expect(String(propsOf(saveButton(island))["aria-describedby"]).split(" "), "Save says why it is off").toContain(
+      propsOf(sentence(island)!).id,
+    );
+
+    (propsOf(tabNamed(island.tree(), "compset.tab.branding")!).onClick as () => void)();
+    expect(textOf(sentence(island)!), "the other tab saves the same form").toBe("Pick a date no later than 14 Dec 2031.");
+    expect(propsOf(saveButton(island)).disabled).toBe(true);
+    (propsOf(tabNamed(island.tree(), "compset.tab.general")!).onClick as () => void)();
+
+    dateInput(island, "compset.ends").onChange("2031-12-14");
+    expect(sentence(island)).toBeUndefined();
+    expect(propsOf(saveButton(island)).disabled).toBe(false);
+    vi.useRealTimers();
+  });
+
+  it("a stored date already past it says nothing and leaves Save on", () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date("2026-12-14T10:00:00Z"));
+    const island = mount({ endsOn: "2099-06-30" });
+    typeName(island, "Harbour Vale Winter Open II");
+    expect(sentence(island)).toBeUndefined();
+    expect(propsOf(saveButton(island)).disabled).toBe(false);
+    vi.useRealTimers();
+  });
 });
 
 describe("CompetitionSettings C8 — the youth interstitial (v3/11 gap 8)", () => {

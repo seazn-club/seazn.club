@@ -61,6 +61,7 @@ export function SaveBar({
   messageId,
   canDiscard,
   busy,
+  blockedBy,
   onDiscard,
   discardLabel,
   saveLabel,
@@ -72,6 +73,8 @@ export function SaveBar({
   messageId: string;
   canDiscard: boolean;
   busy: boolean;
+  /** The id of the sentence saying why Save is off (a value the form refuses to send); absent, Save is on. */
+  blockedBy?: string;
   onDiscard: () => void;
   discardLabel: string;
   saveLabel: string;
@@ -91,7 +94,12 @@ export function SaveBar({
         <button type="button" onClick={onDiscard} disabled={!canDiscard || busy} className="btn btn-ghost min-h-11">
           {discardLabel}
         </button>
-        <button type="submit" disabled={busy} aria-describedby={messageId} className="btn btn-primary min-h-11">
+        <button
+          type="submit"
+          disabled={busy || blockedBy !== undefined}
+          aria-describedby={blockedBy === undefined ? messageId : `${messageId} ${blockedBy}`}
+          className="btn btn-primary min-h-11"
+        >
           {busy ? savingLabel : saveLabel}
         </button>
       </div>
