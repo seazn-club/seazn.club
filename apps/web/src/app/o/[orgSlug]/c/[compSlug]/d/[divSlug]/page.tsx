@@ -93,6 +93,7 @@ import { DivisionDangerZone } from "@/components/v2/division-danger-zone";
 import { EmbedSnippet } from "@/components/v2/embed-snippet";
 import { DivisionSettings } from "@/components/v2/division-settings";
 import { DivisionPageSkeleton } from "@/components/v2/division-page-skeleton";
+import { ScrollToHash } from "@/components/v2/scroll-to-hash";
 import type { DivisionFormatProps } from "@/components/v2/rules/division-format";
 import { competitionCameraPolicy } from "@/server/external-play/camera-policy";
 import { divisionPlaysOnline } from "@/server/external-play/online-play";
@@ -1685,6 +1686,8 @@ async function DivisionBody({
             }
           />
         )}
+        {/* After the skeleton: a link's `#…` target is only now on the page (scroll-to-hash.tsx). */}
+        <ScrollToHash />
       </main>
     </>
   );

@@ -104,6 +104,7 @@ vi.mock("@/server/usecases/stream-sessions", () => ({
 }));
 
 import DivisionPage from "./_division-page";
+import { ScrollToHash } from "@/components/v2/scroll-to-hash";
 import Link from "@/components/ui/console-link";
 import { DeskOpenMenu, type DeskOpenItem } from "@/components/v2/desk/desk-open-menu";
 import { routes } from "@/lib/routes";
@@ -330,5 +331,25 @@ describe("division page — Slideshow, View Public Page and QR fold into one Ope
     const menus = openMenus(await renderPage());
     expect(menus.length).toBe(1);
     expect(itemsOf(menus[0]!).map((i) => i.id)).toEqual(want);
+  });
+});
+
+// The body sits behind the page's Suspense skeleton, so a link's `#…` target (the desk's `#table-waiting`, `#add-entrant`)
+// is not there when the browser or Next's router looks for it: the body mounts `ScrollToHash`, which looks again.
+describe("division page — the body scrolls to the address's fragment once it is on the page", () => {
+  beforeEach(() => {
+    pageAuth.requireDivisionPage.mockReset().mockResolvedValue(PAGE);
+    stagesSpies.listStages.mockReset().mockResolvedValue([]);
+    stagesSpies.getSeedProposal.mockReset();
+    stagesSpies.getStageRosterDrift.mockReset().mockResolvedValue({ ghosts: [], unplaced: [] });
+    competitionsSpy.getCompetition.mockReset().mockResolvedValue(publicCompetition);
+  });
+
+  it.each(["fixtures", "entrants"])("on the %s tab", async (tab) => {
+    const tree = await DivisionPage({
+      params: Promise.resolve({ orgSlug: "org", compSlug: "comp", divSlug: "div" }),
+      searchParams: Promise.resolve({ tab }),
+    });
+    expect(findAll(tree, ScrollToHash)).toHaveLength(1);
   });
 });

@@ -9,7 +9,7 @@ export function DivisionPageSkeleton() {
   const msg = useMsg();
   return (
     <main className="mx-auto max-w-6xl px-4 py-8">
-      <div role="status">
+      <div role="status" data-testid="division-page-skeleton">
         <span className="sr-only">{msg("div.detail.loading")}</span>
         <div aria-hidden="true" className="animate-pulse space-y-6 motion-reduce:animate-none">
           <div className="h-8 w-56 max-w-full rounded-md bg-slate-200" />

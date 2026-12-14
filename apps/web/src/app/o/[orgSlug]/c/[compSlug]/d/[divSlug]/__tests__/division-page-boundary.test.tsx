@@ -24,6 +24,8 @@ describe("the division page's loading boundary", () => {
     const html = renderToStaticMarkup((shell.props as { fallback: ReactElement }).fallback);
     expect(html).toContain('role="status"');
     expect(html).toContain(en["div.detail.loading"]);
+    // The browser tests wait for this to leave before they measure (`waitForDivisionBody`, e2e/helpers.ts).
+    expect(html).toContain('data-testid="division-page-skeleton"');
 
     // A refusal is the page's own, thrown before anything can be sent.
     pageAuth.requireDivisionPage.mockRejectedValue(new Error("NEXT_NOT_FOUND"));
