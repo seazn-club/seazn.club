@@ -227,6 +227,15 @@ describe.skipIf(!HAS_DB)("the competition layout's Pro sale", () => {
     expect(renderToStaticMarkup(el)).toContain("sale:null");
   });
 
+  // The layout is kept while a visitor moves between the pages below it, so what it renders is only the FIRST paint: the provider asks the
+  // sale-percents route on every navigation, and it can only do so for an organisation it was told about. The effect itself is a client fetch
+  // (asserted in the browser); this is the seam that arms it, read off the element the PRODUCTION layout returns.
+  it("hands the provider the organisation's slug, which is what arms the per-navigation read", async () => {
+    const rig = await seed();
+    const el = (await layoutOf(rig, <Probe />)) as React.ReactElement<{ orgSlug?: string }>;
+    expect(el.props.orgSlug).toBe(rig.orgSlug);
+  });
+
   it("anti-vacuity: the provider is the one that carries it (a bare provider without the prop reads null on the same page)", () => {
     expect(renderToStaticMarkup(<CompetitionPassProvider passKey={null}><Probe /></CompetitionPassProvider>)).toContain("sale:null");
   });

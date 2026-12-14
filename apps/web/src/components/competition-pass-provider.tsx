@@ -20,14 +20,15 @@
 // NOTE: pass presence is about the ROW EXISTING, never about payment.
 // `competition_passes.stripe_payment_intent` is nullable — a staff-granted pass
 // carries no intent and is fully active. Nothing downstream may filter on it.
-import { createContext, useContext, useMemo, type ReactNode } from "react";
+import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
+import { usePathname } from "next/navigation";
 import { PASS_KEYS, type Currency, type PassKey } from "@/lib/currency";
 import type { PassLockReason } from "@/lib/entitlements";
 // Type-only: the line is finished on the server (lib/event-pass-dates.ts) and this client file only carries it, so no date is ever
 // formatted in the browser and the server's text and the browser's cannot differ.
 import type { PassLine } from "@/lib/event-pass-dates";
 import { onSale } from "@/lib/on-sale";
-import { isDiscountMonths } from "@/lib/discount-products";
+import { isDiscountMonths, isDiscountPercent } from "@/lib/discount-products";
 import { limitStep, type LimitStep, type ViewerPlan } from "@/lib/viewer-plan";
 
 interface PassContext {
@@ -92,16 +93,87 @@ interface PassContext {
    * Pro, which the layout judges with the checkout's own predicate (`proSaleTerms`). It is ONE value, the percent and the sale's length in
    * months together, so a mount cannot quote the percent and forget the length (tsc refuses it); a value that arrives with no valid months
    * anyway (a cast, a stale test double) is read as NO sale rather than as a guessed one-month sale. Null for every other reader, and where
-   * the layout leaves it out, so a gate's Pro line reads exactly as it did before the switch existed.
+   * the layout leaves it out, so a gate's Pro line reads exactly as it did before the switch existed. The layout's value is the FIRST PAINT: with an
+   * `orgSlug` the provider replaces it by what `GET /api/billing/sale-percents` answers (`mergeSale`), because the layout outlives navigations.
    */
   proSale: { percent: number; months: number } | null;
   /**
    * The Event Pass sale's percent, or null (discount switch, Task 3c): the `event_pass` switch is on. The pass checkout applies the sale to
    * every buyer, so unlike the Pro sale there is no per-organisation test, and the layout reads it only where a pass is for sale here at
    * all. Carried so a gate can quote the buyer's price in its "from" line instead of a list price the checkout will not charge. Null where
-   * the layout leaves it out, so a gate reads exactly as it did before the switch existed.
+   * the layout leaves it out, so a gate reads exactly as it did before the switch existed. Like the Pro sale, the layout's value is the first
+   * paint; the fetched percent may change it or switch it off, but never turns a layout's null (nothing to sell HERE) into a quote.
    */
   discountPercent: number | null;
+}
+
+/**
+ * The two sale facts the paywalls quote, as ONE value so the layout's rendering and the route's answer are compared like with like: the Pro
+ * sale (percent and length together, or null) and the Event Pass sale's percent (or null).
+ */
+export interface SaleTerms {
+  proSale: { percent: number; months: number } | null;
+  passPercent: number | null;
+}
+
+/**
+ * What the paywalls show: the layout's `ssr` terms (the first paint), improved by `fetched`, the answer of `GET /api/billing/sale-percents`
+ * (null while it has not answered, or when it failed: the layout's values stand, which is the offline first paint).
+ *
+ * The layout is built once and kept while a visitor moves between the pages below it, so what it rendered can be older than the visit. The
+ * two facts are merged by different rules, on purpose:
+ *   - PRO: the fetched value wins when there is one, including a fetched `null`. A layout that kept an old 35% is corrected by "no sale
+ *     now", and a sale switched on since is picked up.
+ *   - PASS: a per-competition `null` wins over the fetch. The layout renders a pass percent only where THIS competition has a pass to sell,
+ *     and the organisation-level answer must never turn "nothing to sell here" into a quote. The fetched percent applies only where the
+ *     layout had one, so it can change it or switch it off, never invent one.
+ */
+export function mergeSale(ssr: SaleTerms, fetched: SaleTerms | null): SaleTerms {
+  if (fetched === null) return ssr;
+  return { proSale: fetched.proSale, passPercent: ssr.passPercent === null ? null : fetched.passPercent };
+}
+
+/**
+ * The route's answer as `SaleTerms`, or null when it is not a well-formed answer (an error body, nothing, the wrong shape): a failed fetch,
+ * so the layout's values stand. A Pro percent with no valid length is NO Pro sale rather than a guessed one-month sale, as at the layout.
+ */
+export function parseSalePercents(body: unknown): SaleTerms | null {
+  if (typeof body !== "object" || body === null) return null;
+  const { ok, data } = body as { ok?: unknown; data?: unknown };
+  if (ok !== true || typeof data !== "object" || data === null) return null;
+  const { pro_percent, pro_months, pass_percent } = data as Record<string, unknown>;
+  for (const v of [pro_percent, pro_months, pass_percent]) if (v !== null && typeof v !== "number") return null;
+  return {
+    proSale: isDiscountPercent(pro_percent) && isDiscountMonths(pro_months) ? { percent: pro_percent, months: pro_months } : null,
+    passPercent: isDiscountPercent(pass_percent) ? pass_percent : null,
+  };
+}
+
+const sameTerms = (a: SaleTerms | null, b: SaleTerms): boolean =>
+  a !== null && a.passPercent === b.passPercent && a.proSale?.percent === b.proSale?.percent && a.proSale?.months === b.proSale?.months;
+
+/**
+ * Asks the route for the sale terms on mount and again whenever the pathname changes (the layout persists across those navigations, so
+ * this is what makes a sale switched off since read as off). Renders nothing. A request that is superseded is aborted, and a failed one is
+ * ignored: the terms already held (the layout's, or the last answer) stand.
+ *
+ * Its own component, mounted only where an `orgSlug` is given, so a provider mounted without one (a test, an org-level page) needs no
+ * router and makes no request.
+ */
+function SalePercentsFetcher({ orgSlug, onTerms }: { orgSlug: string; onTerms: (terms: SaleTerms) => void }) {
+  const pathname = usePathname();
+  useEffect(() => {
+    const ctl = new AbortController();
+    void fetch(`/api/billing/sale-percents?org=${encodeURIComponent(orgSlug)}`, { cache: "no-store", signal: ctl.signal })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((body: unknown) => {
+        const terms = parseSalePercents(body);
+        if (terms !== null && !ctl.signal.aborted) onTerms(terms);
+      })
+      .catch(() => {});
+    return () => ctl.abort();
+  }, [orgSlug, pathname, onTerms]);
+  return null;
 }
 
 const CompetitionPassContext = createContext<PassContext>({
@@ -181,6 +253,7 @@ export function CompetitionPassProvider({
   proSale = null,
   // Null for the same reason: no sale is today's behaviour (the list price).
   discountPercent = null,
+  orgSlug,
   children,
 }: {
   passKey: PassKey | null;
@@ -193,16 +266,35 @@ export function CompetitionPassProvider({
   passAbovePro?: boolean;
   proSale?: { percent: number; months: number } | null;
   discountPercent?: number | null;
+  /**
+   * The organisation's slug (billing redesign PR 6, Task 5). Given, the provider asks `GET /api/billing/sale-percents?org=<slug>` on mount and
+   * on every navigation and shows the answer over `proSale` / `discountPercent` (see `mergeSale`): the layout is kept across those
+   * navigations, so what it rendered can be older than the visit. Omitted, nothing is fetched and the layout's values stand, which is what a
+   * mount with no organisation in scope (a test double) wants.
+   */
+  orgSlug?: string;
   children: ReactNode;
 }) {
+  // The layout's own values are the first paint; a value that arrives with no valid months is NO sale (see `proSale` above).
+  const ssr = useMemo<SaleTerms>(
+    () => ({ proSale: proSale && isDiscountMonths(proSale.months) ? proSale : null, passPercent: discountPercent }),
+    [proSale, discountPercent],
+  );
+  const [fetched, setFetched] = useState<SaleTerms | null>(null);
+  // An answer identical to the one held is dropped, so a navigation that changed nothing re-renders no gate.
+  const onTerms = useCallback((terms: SaleTerms) => setFetched((held) => (sameTerms(held, terms) ? held : terms)), []);
+  const sale = useMemo(() => mergeSale(ssr, fetched), [ssr, fetched]);
   const value = useMemo(
     // `unknown` for an omission, for the reason `lockReason` defaults to null: it says nothing, rather than the wrong thing. Said here and not
     // as a destructure default, which `viewer-plan-coverage.test.ts` reads as a call site answering "unknown".
-    () => ({ passKey, paidPlan, currency, lockReason, sellableRungs, passLine, viewerPlan: viewerPlan ?? ("unknown" as ViewerPlan), passAbovePro, proSale: proSale && isDiscountMonths(proSale.months) ? proSale : null, discountPercent }),
-    [passKey, paidPlan, currency, lockReason, sellableRungs, passLine, viewerPlan, passAbovePro, proSale, discountPercent],
+    () => ({ passKey, paidPlan, currency, lockReason, sellableRungs, passLine, viewerPlan: viewerPlan ?? ("unknown" as ViewerPlan), passAbovePro, proSale: sale.proSale, discountPercent: sale.passPercent }),
+    [passKey, paidPlan, currency, lockReason, sellableRungs, passLine, viewerPlan, passAbovePro, sale],
   );
   return (
-    <CompetitionPassContext.Provider value={value}>{children}</CompetitionPassContext.Provider>
+    <CompetitionPassContext.Provider value={value}>
+      {orgSlug ? <SalePercentsFetcher orgSlug={orgSlug} onTerms={onTerms} /> : null}
+      {children}
+    </CompetitionPassContext.Provider>
   );
 }
 

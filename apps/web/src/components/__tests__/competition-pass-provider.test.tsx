@@ -22,6 +22,9 @@ import {
   useProSale,
   usePassDiscountPercent,
   CompetitionPassRowScope,
+  mergeSale,
+  parseSalePercents,
+  type SaleTerms,
 } from "@/components/competition-pass-provider";
 import { onSale } from "@/lib/on-sale";
 import { PASS_KEYS } from "@/lib/currency";
@@ -597,5 +600,74 @@ describe("usePassDiscountPercent", () => {
         </CompetitionPassProvider>,
       ),
     ).toContain("pass-sale:50");
+  });
+});
+
+// The sale terms a competition page shows are read PER REQUEST (billing redesign PR 6, Task 5). The layout is built once and kept while a visitor
+// moves between the pages below it, so the percent it carried can be older than the visit: the provider asks `GET /api/billing/sale-percents` on
+// mount and on every navigation and merges the answer over what the layout rendered. The merge is pure, so it is asserted here; the effect that
+// fetches (a click and a client fetch, which vitest here cannot run) is asserted in the browser by the stale-percent e2e.
+describe("mergeSale", () => {
+  const ssr: SaleTerms = { proSale: { percent: 35, months: 1 }, passPercent: 20 };
+
+  it("a fetch that has not answered (or failed) keeps the layout's values: the offline first paint", () => {
+    expect(mergeSale(ssr, null)).toEqual(ssr);
+  });
+
+  it("fetched Pro terms replace the layout's, the percent and the length together", () => {
+    expect(mergeSale(ssr, { proSale: { percent: 50, months: 3 }, passPercent: 20 }).proSale).toEqual({ percent: 50, months: 3 });
+  });
+
+  it("the layout kept an old Pro percent: the fetch says there is no sale now, so the merged Pro sale is null", () => {
+    expect(mergeSale(ssr, { proSale: null, passPercent: 20 }).proSale).toBeNull();
+  });
+
+  it("a Pro sale switched on after the layout rendered reaches it: the layout said none, the fetch says 50", () => {
+    expect(mergeSale({ proSale: null, passPercent: null }, { proSale: { percent: 50, months: 1 }, passPercent: null }).proSale).toEqual({ percent: 50, months: 1 });
+  });
+
+  it("the pass percent follows the fetch where the layout had one to sell: a changed percent, and a switched-off sale", () => {
+    expect(mergeSale(ssr, { proSale: null, passPercent: 40 }).passPercent).toBe(40);
+    expect(mergeSale(ssr, { proSale: null, passPercent: null }).passPercent).toBeNull();
+  });
+
+  it("a competition the layout found NOTHING to sell stays null although the organisation's fetch says 35 (the pass quote is per competition)", () => {
+    expect(mergeSale({ proSale: null, passPercent: null }, { proSale: null, passPercent: 35 }).passPercent).toBeNull();
+  });
+});
+
+describe("parseSalePercents", () => {
+  const body = (data: unknown) => ({ ok: true, data });
+
+  it("reads the route's answer into the same shape the layout hands the provider", () => {
+    expect(parseSalePercents(body({ pro_percent: 50, pro_months: 3, pass_percent: 35 }))).toEqual({ proSale: { percent: 50, months: 3 }, passPercent: 35 });
+    expect(parseSalePercents(body({ pro_percent: null, pro_months: null, pass_percent: null }))).toEqual({ proSale: null, passPercent: null });
+  });
+
+  it("a Pro percent with no valid length is NO Pro sale, never a guessed one-month sale", () => {
+    expect(parseSalePercents(body({ pro_percent: 50, pro_months: null, pass_percent: 35 }))).toEqual({ proSale: null, passPercent: 35 });
+  });
+
+  it("an answer that is not the route's (an error body, nothing, the wrong shape) is a failed fetch: null, so the layout's values stand", () => {
+    let checked = 0;
+    for (const bad of [{ ok: false, error: "Not authenticated" }, null, undefined, "x", { ok: true }, body(null), body({ pro_percent: "50", pro_months: 1, pass_percent: null })]) {
+      expect(parseSalePercents(bad), JSON.stringify(bad)).toBeNull();
+      checked++;
+    }
+    expect(checked).toBe(7);
+  });
+});
+
+describe("CompetitionPassProvider with an orgSlug", () => {
+  it("first paint is what the layout rendered: the fetch only improves it after mount", () => {
+    function Both() {
+      return <span>{`pro:${useProSale()?.percent ?? null} pass:${usePassDiscountPercent()}`}</span>;
+    }
+    const html = renderToStaticMarkup(
+      <CompetitionPassProvider passKey={null} orgSlug="riverside" proSale={{ percent: 35, months: 2 }} discountPercent={20}>
+        <Both />
+      </CompetitionPassProvider>,
+    );
+    expect(html).toContain("pro:35 pass:20");
   });
 });
