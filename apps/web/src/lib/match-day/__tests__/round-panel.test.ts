@@ -14,7 +14,7 @@ import { OPEN_ROUND_SKIP_REASONS, type OpenRoundView } from "@/lib/open-round";
 import type { MatchDayOnlineRound } from "../types";
 import { NEEDS_REASONS, type NeedsReason } from "@/server/external-play/types";
 import { arbiterRound, board, done, held, live, openWindow, pairedRound, round, withState, NOW } from "@/components/v2/match-day/__tests__/_online-fixtures";
-import { linkHolds, nextRoundOf, pairNextRound } from "../online";
+import { linkHolds, nextRoundOf, pairNextOffer } from "../online";
 
 const MIN = 60_000;
 const iso = (ms: number) => new Date(ms).toISOString();
@@ -68,41 +68,41 @@ describe("nextRoundOf - the round the panel offers to open after this one: the s
   });
 });
 
-describe("pairNextRound - MD-R15: Pair next round is offered only on a round whose every board is over, in a Swiss stage whose next round waits to be paired", () => {
+describe("pairNextOffer - MD-R15/#208: Pair next round stands on an opened round of a Swiss stage whose next round waits to be paired, and counts the boards still to finish", () => {
   const swiss = (r: ReturnType<typeof over>, pair_next_round: number | null) => ({ ...r, pair_next_round });
 
-  it("EMPTY CASE FIRST: a round with no board on screen is not over (the empty set answers yes to 'every board is over')", () => {
+  it("EMPTY CASE FIRST: a round with no board on screen offers nothing (the empty set answers yes to 'every board is over')", () => {
     const none = round("s1:1", "playing", arbiterRound([], { ownBoards: 2 }), { pair_next_round: 2 });
     expect(none.round!.boards).toHaveLength(0);
-    expect(pairNextRound(none)).toBeNull();
+    expect(pairNextOffer(none)).toBeNull();
   });
 
-  it("an opened round, all boards decided, whose stage pairs round + 1 next: the round it would pair", () => {
-    expect(pairNextRound(swiss(over("s1:1"), 2))).toBe(2);
-    expect(pairNextRound(swiss(over("s1:4"), 5))).toBe(5);
+  it("an opened round, all boards decided, whose stage pairs round + 1 next: that round, nothing left to finish", () => {
+    expect(pairNextOffer(swiss(over("s1:1"), 2))).toEqual({ round: 2, unfinished: 0 });
+    expect(pairNextOffer(swiss(over("s1:4"), 5))).toEqual({ round: 5, unfinished: 0 });
   });
 
-  it("not over: any board checking in, playing, or held keeps it away (a held board is not decided)", () => {
+  it("a board checking in, playing, or held is counted: the offer stands with 1 still to finish", () => {
     let checked = 0;
     for (const unfinished of [board(), live(), held(0)]) {
       const r = round("s1:1", "playing", arbiterRound([done("1-0"), unfinished]), { pair_next_round: 2 });
-      expect(pairNextRound(r), unfinished.state.kind).toBeNull();
+      expect(pairNextOffer(r), unfinished.state.kind).toEqual({ round: 2, unfinished: 1 });
       checked += 1;
     }
     expect(checked).toBe(3);
   });
 
-  it("every state that is over counts: a score, no result, and a cancelled board", () => {
+  it("every state that is over counts as finished: a score, no result, and a cancelled board", () => {
     let checked = 0;
     for (const state of [{ kind: "result", score: "1-0", noResult: false }, { kind: "result", score: null, noResult: true }, { kind: "cancelled" }] as const) {
       const r = round("s1:1", "playing", arbiterRound([withState(state), done()]), { pair_next_round: 2 });
-      expect(pairNextRound(r), state.kind).toBe(2);
+      expect(pairNextOffer(r), state.kind).toEqual({ round: 2, unfinished: 0 });
       checked += 1;
     }
     expect(checked).toBe(3);
   });
 
-  it("a board over that is OWED an invite (a re-armed No result) is waiting, not finished: no Pair next", () => {
+  it("a board over that is OWED an invite (a re-armed No result) is waiting, not finished: it is counted", () => {
     const rearmed = done(null, { fixtureId: "rearm" });
     const view: OpenRoundView = {
       stageId: "s1",
@@ -124,18 +124,18 @@ describe("pairNextRound - MD-R15: Pair next round is offered only on a round who
       earlierInPlay: [],
     };
     const r = round("s1:1", "playing", arbiterRound([rearmed, done()]), { pair_next_round: 2, view });
-    expect(pairNextRound(r)).toBeNull();
+    expect(pairNextOffer(r)).toEqual({ round: 2, unfinished: 1 });
   });
 
   it("only the stage's NEXT round: a stage that pairs round + 2 (round + 1 is already paired) offers nothing here; null and absent say none", () => {
-    expect(pairNextRound(swiss(over("s1:1"), 3))).toBeNull();
-    expect(pairNextRound(swiss(over("s1:3"), 2))).toBeNull();
-    expect(pairNextRound(swiss(over("s1:1"), null))).toBeNull();
-    expect(pairNextRound(over("s1:1"))).toBeNull();
+    expect(pairNextOffer(swiss(over("s1:1"), 3))).toBeNull();
+    expect(pairNextOffer(swiss(over("s1:3"), 2))).toBeNull();
+    expect(pairNextOffer(swiss(over("s1:1"), null))).toBeNull();
+    expect(pairNextOffer(over("s1:1"))).toBeNull();
   });
 
-  it("a round that is not opened has nothing to be over, whatever its stage says", () => {
-    expect(pairNextRound({ ...pairedRound("s1:1"), pair_next_round: 2 })).toBeNull();
+  it("a round that is not opened has nothing to count, whatever its stage says", () => {
+    expect(pairNextOffer({ ...pairedRound("s1:1"), pair_next_round: 2 })).toBeNull();
   });
 });
 

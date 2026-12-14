@@ -2760,6 +2760,8 @@
   "schedule.error.tooFewSeededQualifiers": "Impossible de générer les matchs pour l'instant — {groups} groupes nécessitent au moins {required} qualifiés au total (actuellement {have}) ; {stranded} ne recevraient jamais de match. Ajoutez des qualifiés ou réduisez d'abord le nombre de groupes.",
   "schedule.error.tooFewQualifiers": "Impossible de générer les matchs pour l'instant — les règles de qualification de cette phase ne produisent pas assez de qualifiés pour générer le moindre match ({stranded} sur {qualifiers} ne recevraient jamais de match). Augmentez le nombre de qualifiés dans les règles de qualification ou vérifiez d'abord les résultats de la phase source.",
   "schedule.error.previousStageIncomplete": "{source} n'est pas encore terminée — les matchs de {stage} seront générés dès que {source} sera terminée.",
+  "schedule.error.swissUnfinished": "Terminez ces matchs avant de tirer le tour suivant :",
+  "schedule.error.swissUnfinishedAny": "Terminez le tour en cours avant de tirer le suivant.",
   "schedule.error.swissAbandonedRef": "tour {round} table {board}",
   "schedule.error.swissAbandonedOne": "Le tour suivant ne peut pas encore être tiré : {boards} a été arrêté sans résultat. Ouvrez ce match et réglez-le d'abord.",
   "schedule.error.swissAbandonedMany": "Le tour suivant ne peut pas encore être tiré : {boards} ont été arrêtés sans résultat. Ouvrez ces matchs et réglez-les d'abord.",

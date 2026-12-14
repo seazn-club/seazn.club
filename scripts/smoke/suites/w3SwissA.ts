@@ -64,8 +64,8 @@ export async function w3SwissASuite(): Promise<void> {
   // SWISS_REQUESTED_BYES_DEFERRED with the guidance on create, replace and PATCH, and the stages read back unchanged)
   // + P1 G3 #75: 1 (one Generate with pairRoundOne creates every round's matches and seats round 1 only) + #76: 1 (the
   // Swiss template's 8-entrant division draws with 3 rounds, rulebook §3.1's recommendation, not the placeholder 5) + #77: 1
-  // (an odd field's card counts its boards, never its byes).
-  const EXPECTED_CHECKS = 26;
+  // (an odd field's card counts its boards, never its byes) + #275: 1 (an early Pair next names the boards still to finish).
+  const EXPECTED_CHECKS = 27;
   let checked = 0;
   const w3Check = (label: string, cond: boolean) => {
     checked++;
@@ -722,6 +722,18 @@ export async function w3SwissASuite(): Promise<void> {
       const { res, row } = await addLate(sw.divId, "LateC");
       const after = (await sw.rows()).filter((f) => f.round_no === 1);
       const frozen = mid.length > 0 && mid.every((f) => sameRow(f, after.find((x) => x.id === f.id))) && after.length === mid.length;
+      // P1 G3 (#275): both boards of round 1 are still to finish (one in play), so an early Pair next is refused and names them.
+      const early = await v1(owner, `/api/v1/stages/${sw.stageId}/generate`, "POST");
+      const refusal: { code?: string; reason?: string; boards?: unknown } | undefined = early.json.error;
+      const stillOpen = [...r1].sort((a, b) => a.seq_in_round - b.seq_in_round).map((b) => ({ fixtureId: b.id, round: 1, board: b.seq_in_round }));
+      const earlyOk =
+        sw.ready && r1.length === 2 && early.status === 422 && refusal?.code === "STAGE_NOT_READY" &&
+        refusal.reason === "swiss_round_unfinished" && JSON.stringify(refusal.boards) === JSON.stringify(stillOpen);
+      w3Check(
+        "w3a #275: an early Pair next is refused swiss_round_unfinished, naming the 2 boards of round 1 still to finish" +
+          (earlyOk ? "" : ` — ${sw.setup}, ${early.status} ${JSON.stringify(early.json).slice(0, 240)}, expected ${JSON.stringify(stillOpen)}`),
+        earlyOk,
+      );
       const forfeits: number[] = [];
       for (const b of r1) forfeits.push((await appendScoreEvent(owner, b.id, "core.forfeit", { by: b.away_entrant_id, reason: "walkover" })).status);
       const pair2 = await v1(owner, `/api/v1/stages/${sw.stageId}/generate`, "POST");

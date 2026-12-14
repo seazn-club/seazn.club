@@ -158,6 +158,9 @@ export interface StageRailProps {
   swissHasUnseated: boolean;
   /** Swiss-only: latest seated round has no played results — shows Unpair. */
   canUnpairSwiss: boolean;
+  /** Swiss-only, #208: the games of the last paired round still to finish (`swissUndecidedBoards`). Pair next waits and
+   *  says how many while above 0. Absent ⇒ 0. */
+  pairUnfinished?: number;
   /** Swiss only, and only while a round waits to be paired; null otherwise
    *  (`swissPairingMenuFor`, lib/swiss-pairing-menu.ts). Non-null renders the
    *  ▾ half of the Pair next split button. */
@@ -235,6 +238,7 @@ export function stageRailActions(p: {
   adhoc: boolean;
   swissHasUnseated: boolean;
   canUnpairSwiss: boolean;
+  pairUnfinished?: number;
   deletable: boolean;
   swissRounds?: Pick<SwissRoundsRail, "control">;
   updateDraw?: boolean;
@@ -251,6 +255,7 @@ export function stageRailActions(p: {
     pairNext: p.stage.kind === "swiss" && p.swissHasUnseated,
     canUnpair: p.stage.kind === "swiss" && p.canUnpairSwiss,
     updateDraw: p.updateDraw ?? false,
+    pairUnfinished: p.pairUnfinished ?? 0,
     ...(p.mexicano === undefined ? {} : { mexicano: { drawable: p.mexicano.drawable, openCourts: p.mexicano.openCourts } }),
     ...(p.advance === undefined ? {} : { advance: p.advance }),
   });
@@ -284,6 +289,7 @@ export function StageRail({
   toolsSlot,
   swissHasUnseated,
   canUnpairSwiss,
+  pairUnfinished = 0,
   swissPairingMenu,
   lateEntry,
   swissRounds,
@@ -391,12 +397,16 @@ export function StageRail({
     adhoc,
     swissHasUnseated,
     canUnpairSwiss,
+    pairUnfinished,
     deletable,
     swissRounds,
     updateDraw,
     mexicano,
     advance,
   });
+  // #208: Pair next waits for the round - `aria-disabled` (as Complete), so it stays reachable and says why.
+  const pairWaits = primary?.action === "pair_next" && !primary.enabled;
+  const pairHintId = `stage-pair-hint-${stage.id}`;
   const advanceHintId = `stage-advance-hint-${stage.id}`;
   const completeHintId = `stage-complete-hint-${stage.id}`;
   const drawHintId = `stage-draw-next-hint-${stage.id}`;
@@ -564,69 +574,83 @@ export function StageRail({
               // hangs from the button; below `md` a plain column, so the panel is the next row of the sheet, as it always was.
               <div ref={pairingRoot} data-testid="stage-pairing-root" className="flex min-w-0 flex-col gap-2 md:relative">
               <div className="flex items-stretch">
-                <button
-                  type="button"
-                  disabled={busy !== null}
-                  onClick={() => {
-                    // P6/D4b task B, scope item 2 — REVERSED (fix round 3,
-                    // Critical 1, whole-branch review): this click used to
-                    // be gated behind a "you'll lose N fixtures" confirm
-                    // dialog whenever stageFixtures.length > 0. That
-                    // premise was never checked against the code and is
-                    // false — generateStageFixtures (usecases/stages/generate.ts) is
-                    // ADDITIVE ONLY. It builds `byKey` from the stage's
-                    // existing fixtures and inserts only the generated
-                    // rows missing from it (usecases/stages/); any
-                    // existing fixture that no longer matches the current
-                    // rules is left in place, untouched, not discarded.
-                    // The repo's only `delete from fixtures` are
-                    // history.ts's checkpoint restore and a demo seed —
-                    // neither is this code path. So the dialog blocked a
-                    // routine, safe action (an organiser adding a late
-                    // entrant, then clicking Generate again) behind a
-                    // false data-loss warning.
-                    //
-                    // Deliberately NOT replaced with a truthful-but-vague
-                    // "this won't remove stale fixtures" disclaimer either:
-                    // there is no client-side way to tell whether any
-                    // existing fixture actually IS stale (that diff is
-                    // engine-only, server-side, out of this task's scope —
-                    // same reason the old dialog computed a client-side
-                    // "blast radius" instead of the real diff in the first
-                    // place). A disclaimer with no computed fact behind it
-                    // would just be new boilerplate to click through on
-                    // every regenerate, forever, in place of one that
-                    // named specific (if wrong) numbers. Regeneration is
-                    // simply a normal, unguarded action now, same as the
-                    // common first-generate case always was.
-                    const pressed = onAct(stage.id, "generate", swissPairingOverride(pairingPick, swissPairingMenu));
-                    // Selection resets after every press that LANDS (spec;
-                    // review M2): the pick was for that press only and is never
-                    // stored on the stage. A press that fails keeps it, menu
-                    // and all, so the retry sends what the organiser last saw
-                    // instead of quietly falling back to the default.
-                    void pressed.then((landed) => {
-                      if (landed) setPairingState(null);
-                    });
-                  }}
-                  data-testid="stage-generate"
-                  className={`btn min-h-11 grow px-3 py-1.5 text-xs ${
-                    pairingIsNext || primary?.action === "generate" ? "btn-primary" : "btn-ghost"
-                  }${swissPairingMenu ? " rounded-r-none" : ""}`}
-                >
-                  {busy === stage.id
-                    ? msg("schedule.working")
-                    : stage.kind === "swiss"
-                      ? // P1 G3 (#75): the first press creates the matches AND pairs round 1, whether they exist yet or not.
-                        fixtureCount === 0 || (swissHasUnseated && swissPairingMenu?.round === 1)
-                        ? msg("schedule.drawRound1")
-                        : swissHasUnseated
-                          ? msg("schedule.pairNext")
-                          : msg("schedule.generate")
-                      : updateDraw && fixtureCount > 0
-                        ? msg("schedule.updateDraw")
-                        : msg("schedule.generate")}
-                </button>
+                {(() => {
+                  const pair = (
+                    <button
+                      type="button"
+                      disabled={busy !== null}
+                      aria-disabled={pairWaits || undefined}
+                      aria-describedby={pairWaits ? pairHintId : undefined}
+                      onClick={() => {
+                        if (pairWaits) return;
+                        // P6/D4b task B, scope item 2 — REVERSED (fix round 3,
+                        // Critical 1, whole-branch review): this click used to
+                        // be gated behind a "you'll lose N fixtures" confirm
+                        // dialog whenever stageFixtures.length > 0. That
+                        // premise was never checked against the code and is
+                        // false — generateStageFixtures (usecases/stages/generate.ts) is
+                        // ADDITIVE ONLY. It builds `byKey` from the stage's
+                        // existing fixtures and inserts only the generated
+                        // rows missing from it (usecases/stages/); any
+                        // existing fixture that no longer matches the current
+                        // rules is left in place, untouched, not discarded.
+                        // The repo's only `delete from fixtures` are
+                        // history.ts's checkpoint restore and a demo seed —
+                        // neither is this code path. So the dialog blocked a
+                        // routine, safe action (an organiser adding a late
+                        // entrant, then clicking Generate again) behind a
+                        // false data-loss warning.
+                        //
+                        // Deliberately NOT replaced with a truthful-but-vague
+                        // "this won't remove stale fixtures" disclaimer either:
+                        // there is no client-side way to tell whether any
+                        // existing fixture actually IS stale (that diff is
+                        // engine-only, server-side, out of this task's scope —
+                        // same reason the old dialog computed a client-side
+                        // "blast radius" instead of the real diff in the first
+                        // place). A disclaimer with no computed fact behind it
+                        // would just be new boilerplate to click through on
+                        // every regenerate, forever, in place of one that
+                        // named specific (if wrong) numbers. Regeneration is
+                        // simply a normal, unguarded action now, same as the
+                        // common first-generate case always was.
+                        const pressed = onAct(stage.id, "generate", swissPairingOverride(pairingPick, swissPairingMenu));
+                        // Selection resets after every press that LANDS (spec;
+                        // review M2): the pick was for that press only and is never
+                        // stored on the stage. A press that fails keeps it, menu
+                        // and all, so the retry sends what the organiser last saw
+                        // instead of quietly falling back to the default.
+                        void pressed.then((landed) => {
+                          if (landed) setPairingState(null);
+                        });
+                      }}
+                      data-testid="stage-generate"
+                      className={`btn min-h-11 grow px-3 py-1.5 text-xs aria-disabled:cursor-help aria-disabled:opacity-50 ${
+                        pairingIsNext || primary?.action === "generate" ? "btn-primary" : "btn-ghost"
+                      }${swissPairingMenu ? " rounded-r-none" : ""}`}
+                    >
+                      {busy === stage.id
+                        ? msg("schedule.working")
+                        : stage.kind === "swiss"
+                          ? // P1 G3 (#75): the first press creates the matches AND pairs round 1, whether they exist yet or not.
+                            fixtureCount === 0 || (swissHasUnseated && swissPairingMenu?.round === 1)
+                            ? msg("schedule.drawRound1")
+                            : swissHasUnseated
+                              ? msg("schedule.pairNext")
+                              : msg("schedule.generate")
+                          : updateDraw && fixtureCount > 0
+                            ? msg("schedule.updateDraw")
+                            : msg("schedule.generate")}
+                    </button>
+                  );
+                  return pairWaits ? (
+                    <WithReasonTip id={pairHintId} reason={msgPlural("stageCard.gamesToFinish", pairUnfinished)} reasonTestId="stage-pair-hint">
+                      {pair}
+                    </WithReasonTip>
+                  ) : (
+                    pair
+                  );
+                })()}
                 {swissPairingMenu && (
                   <button
                     ref={pairingToggleRef}

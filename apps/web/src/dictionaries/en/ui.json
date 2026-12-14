@@ -2760,6 +2760,8 @@
   "schedule.error.tooFewSeededQualifiers": "Can't generate matches yet — {groups} groups need at least {required} qualifiers in total (have {have}); {stranded} would never receive a match. Increase the qualifiers or reduce the group count first.",
   "schedule.error.tooFewQualifiers": "Can't generate matches yet — the seeding rules for this stage don't produce enough qualifiers to generate any matches ({stranded} of {qualifiers} would never receive one). Increase the qualifiers in the seeding rules or check the source stage's results first.",
   "schedule.error.previousStageIncomplete": "{source} hasn't finished — the fixtures for {stage} are drawn once {source} completes.",
+  "schedule.error.swissUnfinished": "Finish these matches before the next round can be drawn:",
+  "schedule.error.swissUnfinishedAny": "Finish the current round before the next one can be drawn.",
   "schedule.error.swissAbandonedRef": "round {round} board {board}",
   "schedule.error.swissAbandonedOne": "The next round can't be drawn yet: {boards} was abandoned without a result. Open that match and settle it first.",
   "schedule.error.swissAbandonedMany": "The next round can't be drawn yet: {boards} were abandoned without a result. Open those matches and settle them first.",

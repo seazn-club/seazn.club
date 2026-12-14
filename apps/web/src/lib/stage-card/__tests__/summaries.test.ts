@@ -568,6 +568,11 @@ describe("stageActions", () => {
       expect(got.primary).toEqual(on("pair_next"));
       expect(got.secondary).toContainEqual(on("unpair"));
     });
+
+    it("#208: Pair next leads but waits while games of the last paired round are still to finish, and opens at 0", () => {
+      expect(of({ status: "active", unplayed: 4, pairNext: true, pairUnfinished: 2 }).primary).toEqual(off("pair_next"));
+      expect(of({ status: "active", unplayed: 4, pairNext: true, pairUnfinished: 0 }).primary).toEqual(on("pair_next"));
+    });
   });
 
   // M1: "started" is stated here as a RULE, not copied from the code. Spec §12 item 8 hides Generate once the stage has

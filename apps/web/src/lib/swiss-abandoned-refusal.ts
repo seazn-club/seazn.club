@@ -19,7 +19,11 @@ export interface AbandonedBoard {
  *  an empty list, or any entry that is not `{fixtureId: string, round: positive int, board: positive int}`. */
 export function abandonedBoardsOf(data: unknown): AbandonedBoard[] | null {
   if (typeof data !== "object" || data === null) return null;
-  const list = (data as { abandoned?: unknown }).abandoned;
+  return boardsIn((data as { abandoned?: unknown }).abandoned);
+}
+
+/** A list of named boards, or null when it is not a non-empty list of `{fixtureId, round, board}` entries. */
+export function boardsIn(list: unknown): AbandonedBoard[] | null {
   if (!Array.isArray(list) || list.length === 0) return null;
   const out: AbandonedBoard[] = [];
   for (const b of list) {

@@ -97,16 +97,20 @@ export function nextRoundOf(rounds: readonly MatchDayOnlineRound[], r: Pick<Matc
   return rounds.find((x) => x.stage_id === r.stage_id && x.round_no === r.round_no + 1 && onlineRoundPhase(x, null) === "before") ?? null;
 }
 
-/** MD-R15: the round "Pair next round" would seat from this row's panel, or null when the panel offers none. Offered when this round is
- *  opened and OVER (every board decided and none owed its invite again: `roundIsOver`, so a round with no board on screen is never over),
- *  and its stage is a Swiss whose next round to pair is exactly this one's + 1 (`pair_next_round`: a stage that already pairs round + 2
- *  has round + 1 paired, which is `nextRoundOf`'s "ready to open", and never both). The press itself is the stage rail's own
- *  (`POST /stages/{id}/generate`): nothing here decides whether the SERVER would pair - it answers its own refusals, which the panel says. */
-export function pairNextRound(r: Pick<MatchDayOnlineRound, "round" | "view" | "round_no" | "pair_next_round">): number | null {
+/** MD-R15, #208: the round "Pair next round" would seat from this row's panel, and how many of this round's boards are
+ *  still to finish (the panel's own count, `playingTally`: a board owed its invite again is not finished). Null when the
+ *  panel offers none: the round is not opened, has no board on screen (the empty set answers yes to "every board is
+ *  over"), or its stage is not a Swiss whose next round to pair is exactly this one's + 1 (`pair_next_round`: a stage
+ *  that already pairs round + 2 has round + 1 paired, which is `nextRoundOf`'s "ready to open", and never both). The press
+ *  itself is the stage rail's own (`POST /stages/{id}/generate`): the SERVER still decides, and the panel says its refusal. */
+export function pairNextOffer(
+  r: Pick<MatchDayOnlineRound, "round" | "view" | "round_no" | "pair_next_round">,
+): { round: number; unfinished: number } | null {
   if (r.round === null) return null;
   const next = r.pair_next_round ?? null;
   if (next === null || next !== r.round_no + 1) return null;
-  return roundIsOver(r.round, boardsOwedAnInvite(r.view)) ? next : null;
+  const tally = playingTally(r.round.boards, boardsOwedAnInvite(r.view));
+  return tally.total === 0 ? null : { round: next, unfinished: tally.total - tally.finished };
 }
 
 /** The two reasons `fixture_external_play.needs_reason` carries for a board held for a Lichess LINK (server/usecases/external-play/

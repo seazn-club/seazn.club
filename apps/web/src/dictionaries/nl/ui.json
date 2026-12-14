@@ -2760,6 +2760,8 @@
   "schedule.error.tooFewSeededQualifiers": "Kan nog geen wedstrijden genereren — {groups} groepen hebben in totaal minstens {required} gekwalificeerden nodig (nu {have}); {stranded} zouden nooit een wedstrijd krijgen. Voeg meer gekwalificeerden toe of verklein eerst het aantal groepen.",
   "schedule.error.tooFewQualifiers": "Kan nog geen wedstrijden genereren — de plaatsingsregels voor deze fase leveren niet genoeg gekwalificeerden op om ook maar één wedstrijd te genereren ({stranded} van {qualifiers} zouden er nooit een krijgen). Verhoog het aantal gekwalificeerden in de plaatsingsregels of controleer eerst de resultaten van de bronfase.",
   "schedule.error.previousStageIncomplete": "{source} is nog niet afgerond — de wedstrijden van {stage} worden gegenereerd zodra {source} is afgerond.",
+  "schedule.error.swissUnfinished": "Rond deze wedstrijden af voordat de volgende ronde kan worden geloot:",
+  "schedule.error.swissUnfinishedAny": "Rond de huidige ronde af voordat de volgende kan worden geloot.",
   "schedule.error.swissAbandonedRef": "ronde {round} bord {board}",
   "schedule.error.swissAbandonedOne": "De volgende ronde kan nog niet worden geloot: {boards} is gestaakt zonder uitslag. Open die wedstrijd en regel hem eerst.",
   "schedule.error.swissAbandonedMany": "De volgende ronde kan nog niet worden geloot: {boards} zijn gestaakt zonder uitslag. Open die wedstrijden en regel ze eerst.",

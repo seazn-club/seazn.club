@@ -3,6 +3,7 @@ import "server-only";
 // and round-one draw order, and `swissGen` (shells, Pair next, byes).
 
 import { SWISS_ABANDONED_BOARDS_REASON } from "@/lib/swiss-abandoned-refusal";
+import { SWISS_UNFINISHED_BOARDS_REASON } from "@/lib/swiss-unfinished-refusal";
 import { applyRoundOneColourLot, swissColourLot, swissDrawSeed, swissDrawnFieldOrder, swissRoundOneOrder } from "@/lib/swiss-draw";
 import { HttpError } from "@/lib/errors";
 import { isChessSport } from "@/lib/chess-individual-only";
@@ -23,7 +24,7 @@ import { maxRoundPoints } from "@/server/engine-db/swiss-max-round-points";
 // arithmetic — see parseExtKey's own comment).
 import { rankedStageStandings, stageTablePoints, stageTablePointsBefore } from "@/server/engine-db/competition";
 import { forfeitPlayedFacts, playedFor } from "@/server/engine-db/forfeit-played";
-import { isSwissBoardSeated, isSwissByeShellExtKey, latestSeatedSwissRound, nextUnseatedSwissRound, planSwissShells } from "@/lib/swiss-shell";
+import { isSwissBoardSeated, isSwissByeShellExtKey, latestSeatedSwissRound, nextUnseatedSwissRound, planSwissShells, swissUndecidedBoards } from "@/lib/swiss-shell";
 import { inSwissRoundField } from "@/lib/swiss-late-entry";
 import { type SwissPairingMode, storedSwissPairing, effectiveSwissPairing, SWISS_PAIRING_ROUND_ONE_ONLY_CODE, SWISS_PAIRING_ROUND_ONE_ONLY_MESSAGE } from "@/lib/swiss-pairing";
 import { byeAward, isOneSidedAwardBye } from "@/lib/fixture-bye";
@@ -643,32 +644,24 @@ export async function swissGen(
   }
 
   if (target > 1) {
-    const seatedPrev = existing.filter(
-      (f) =>
-        f.round_no === target - 1 &&
-        isSwissBoardSeated({
-          home_entrant_id: f.home_entrant_id,
-          away_entrant_id: f.away_entrant_id,
-          outcome: f.outcome,
-        }),
-    );
-    const undecided = seatedPrev.filter((f) => !DECIDED.has(f.status));
+    const undecided = swissUndecidedBoards(existing);
     if (undecided.length > 0) {
       // W2c P-7 / X-AB-5: an abandoned board holds the round until the organiser settles it (it is deliberately NOT in
-      // DECIDED), and the refusal names it so the organiser knows which board to settle.
-      const abandoned = undecided
-        .filter((f) => f.status === "abandoned")
-        .sort((x, y) => x.seq_in_round - y.seq_in_round)
-        .map((f) => ({ fixtureId: f.id, round: f.round_no, board: f.seq_in_round }));
+      // DECIDED), and the refusal names it so the organiser knows which board to settle. Otherwise (#275) it names
+      // every board still to finish.
+      const wire = (b: (typeof undecided)[number]) => ({ fixtureId: b.id, round: b.round, board: b.board });
+      const abandonedIds = new Set(existing.filter((f) => f.status === "abandoned").map((f) => f.id));
+      const abandoned = undecided.filter((b) => abandonedIds.has(b.id)).map(wire);
       const named = abandoned.map((b) => `round ${b.round} board ${b.board}`).join(", ");
       throw new EngineError(
         "STAGE_NOT_READY",
         abandoned.length === 0
           ? "current swiss round has undecided fixtures"
           : `current swiss round has undecided fixtures - settle the abandoned ${abandoned.length === 1 ? "board" : "boards"} first: ${named}`,
-        // `reason` rides with the boards so the wire (api-v1/http.ts) and the desk (generatePreconditionMessage) can
-        // name them in the reader's language; a refusal with no abandoned board keeps the bare shape.
-        { stageId, ...(abandoned.length === 0 ? {} : { reason: SWISS_ABANDONED_BOARDS_REASON, abandoned }) },
+        // `reason` rides with the boards so the wire (api-v1/http.ts) and the desk can name them in the reader's language.
+        abandoned.length === 0
+          ? { stageId, reason: SWISS_UNFINISHED_BOARDS_REASON, boards: undecided.map(wire) }
+          : { stageId, reason: SWISS_ABANDONED_BOARDS_REASON, abandoned },
       );
     }
   }

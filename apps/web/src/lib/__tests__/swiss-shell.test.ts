@@ -4,6 +4,7 @@ import {
   planSwissShells,
   isSwissBoardSeated,
   nextUnseatedSwissRound,
+  swissUndecidedBoards,
   latestSeatedSwissRound,
   latestSwissRoundWithAnySeat,
   swissRoundHasPlayedResult,
@@ -684,5 +685,43 @@ describe("mintSwissBoardExtKeys — the one board-key mint", () => {
   it("a negative or fractional count is refused by name, never a silent empty mint", () => {
     expect(() => mintSwissBoardExtKeys(1, [], -1)).toThrow(/count/);
     expect(() => mintSwissBoardExtKeys(1, [], 1.5)).toThrow(/count/);
+  });
+});
+
+// #208/#275: the boards that hold the next Swiss round - the one rule the rail's disabled "Pair next round", its count and
+// the server's refusal all read.
+describe("swissUndecidedBoards", () => {
+  const board = (id: string, round_no: number, seq_in_round: number, status: string, over: Record<string, unknown> = {}) => ({
+    id,
+    round_no,
+    seq_in_round,
+    status,
+    home_entrant_id: "a" as string | null,
+    away_entrant_id: "b" as string | null,
+    outcome: null as unknown,
+    ext_key: id as string | null,
+    ...over,
+  });
+  const empty = (id: string, round_no: number) => board(id, round_no, 1, "scheduled", { home_entrant_id: null, away_entrant_id: null });
+
+  it("the count is the seated, undecided boards of the current round only; later empty rounds and byes are not counted", () => {
+    const rows = [
+      board("r1-b1", 1, 1, "decided"),
+      board("r1-b2", 1, 2, "decided"),
+      board("r2-b2", 2, 2, "in_play"),
+      board("r2-b1", 2, 1, "scheduled"),
+      board("r2-b3", 2, 3, "finalized"),
+      board("r2-bye", 2, 4, "forfeited", { away_entrant_id: null, outcome: { kind: "award", winner: "a" } }),
+      empty("r3-b1", 3),
+      empty("r4-b1", 4),
+    ];
+    expect(swissUndecidedBoards(rows)).toEqual([
+      { id: "r2-b1", round: 2, board: 1 },
+      { id: "r2-b2", round: 2, board: 2 },
+    ]);
+  });
+
+  it("nothing is counted before round 1 is paired", () => {
+    expect(swissUndecidedBoards([empty("r1-b1", 1), empty("r2-b1", 2)])).toEqual([]);
   });
 });

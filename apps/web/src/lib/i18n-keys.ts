@@ -9857,6 +9857,8 @@ export type DictionaryKey =
   | "schedule.error.swissAbandonedMany"
   | "schedule.error.swissAbandonedOne"
   | "schedule.error.swissAbandonedRef"
+  | "schedule.error.swissUnfinished"
+  | "schedule.error.swissUnfinishedAny"
   | "schedule.error.tooFewEntrants"
   | "schedule.error.tooFewGroupEntrants"
   | "schedule.error.tooFewGroupEntrantsAdd"

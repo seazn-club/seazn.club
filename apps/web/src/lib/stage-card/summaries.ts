@@ -260,6 +260,9 @@ export interface StageActionInput {
   /** P1 group 3 (#1, #2): the stage's next one waits on it (`advanceOffer`, lib/advance-stage.ts) - "Start the knockout" /
    *  "Start the Super groups" then stands where Complete would. Absent: today's answer. */
   readonly advance?: Pick<AdvanceOffer, "state" | "unfinished" | "waitingOn">;
+  /** #208: the boards of the last paired Swiss round still to finish (`swissUndecidedBoards`, lib/swiss-shell.ts). Pair
+   *  next waits while it is above 0. Absent: nothing to wait for. */
+  readonly pairUnfinished?: number;
 }
 
 /** The stage's lifecycle (`stages.status`: pending -> active when its fixtures are generated -> complete). */
@@ -273,7 +276,8 @@ const isCount = (n: unknown): n is number => typeof n === "number" && Number.isI
  *
  * - **Pair next round** (`pair_next`) leads whenever a Swiss round waits to be paired and the stage has fixtures (the rail's
  *   label gate: `fixtureCount > 0 && swissHasUnseated`). It is the Swiss form of Generate, so Generate is not also offered;
- *   Complete is then never the lead (the rail's 2026-09-20 defect: Complete led over Pair next).
+ *   Complete is then never the lead (the rail's 2026-09-20 defect: Complete led over Pair next). It is disabled while a
+ *   match of the last paired round is still to finish (#208, `pairUnfinished`).
  * - **Generate** leads a stage that has not started and has no round to pair, and is offered on no other: once the stage has
  *   started - it left `pending`, or a match is already played or being scored (contradictory input counts as started, so
  *   Generate, which builds fixtures, is never offered over a result) - it is gone. One exception (W4 B2 fix round 1, item 6):
@@ -300,7 +304,7 @@ const isCount = (n: unknown): n is number => typeof n === "number" && Number.isI
  */
 export function stageActions(s: StageActionInput): { primary: StageButton | null; secondary: StageButton[] } {
   if (!STAGE_STATUSES.has(s.status)) throw new Error(`stageActions: unknown stage status "${s.status}"`);
-  for (const [name, n] of [["played", s.played], ["inPlay", s.inPlay], ["unplayed", s.unplayed]] as const) {
+  for (const [name, n] of [["played", s.played], ["inPlay", s.inPlay], ["unplayed", s.unplayed], ["pairUnfinished", s.pairUnfinished ?? 0]] as const) {
     if (!isCount(n)) throw new Error(`stageActions: ${name} is not a count (${String(n)})`);
   }
   const advance = s.advance;
@@ -327,7 +331,7 @@ export function stageActions(s: StageActionInput): { primary: StageButton | null
       : { action: "advance", enabled: nothingOpen && advance.unfinished === 0 };
 
   let primary: StageButton | null = null;
-  if (pairing) primary = on("pair_next");
+  if (pairing) primary = { action: "pair_next", enabled: (s.pairUnfinished ?? 0) === 0 };
   else if (!started || (s.updateDraw && s.hasFixtures && s.inPlay === 0)) primary = on("generate");
   else if (s.hasFixtures && finish.enabled) primary = finish;
 

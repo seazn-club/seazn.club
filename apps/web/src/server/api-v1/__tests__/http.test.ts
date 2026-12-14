@@ -278,6 +278,24 @@ describe("v1 envelope", () => {
     });
   });
 
+  // P1 group 3 (#275): the round still being played - its reason and boards reach the wire, and nothing else from .data.
+  it("STAGE_NOT_READY reason=swiss_round_unfinished forwards the boards still to finish in order", async () => {
+    const boards = [
+      { fixtureId: "f-1", round: 1, board: 1 },
+      { fixtureId: "f-2", round: 1, board: 2 },
+    ];
+    const res = await v1(async () => {
+      throw new EngineError("STAGE_NOT_READY", "current swiss round has undecided fixtures", { stageId: "s1", reason: "swiss_round_unfinished", boards });
+    });
+    expect(res.status).toBe(422);
+    expect((await body(res)).error).toEqual({
+      code: "STAGE_NOT_READY",
+      message: "current swiss round has undecided fixtures",
+      reason: "swiss_round_unfinished",
+      boards,
+    });
+  });
+
   it("I2 empty/negative cases: no reason, no boards, or a malformed board forwards code + message only", async () => {
     const good = { fixtureId: "f-3", round: 1, board: 3 };
     const cases: [string, unknown][] = [

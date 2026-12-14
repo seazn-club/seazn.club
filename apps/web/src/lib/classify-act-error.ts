@@ -15,6 +15,7 @@ import { ruleRefusalText } from "@/lib/rule-errors";
 import { onlinePackageRefusalText } from "@/lib/online-package-refusal";
 import { seedingErrorMessage } from "@/lib/seeding-error";
 import { SWISS_ABANDONED_BOARDS_REASON, abandonedBoardsOf } from "@/lib/swiss-abandoned-refusal";
+import { SWISS_UNFINISHED_BOARDS_REASON } from "@/lib/swiss-unfinished-refusal";
 import { ABANDONED_MATCHES_REASON, heldMatchesOf } from "@/lib/abandoned-matches-refusal";
 import { tooFewGroupEntrantsText, tooFewSeededQualifiersText } from "@/lib/group-precondition";
 import type { Locale } from "@/lib/i18n-constants";
@@ -188,6 +189,9 @@ export function generatePreconditionMessage(
     const named = boards.map((b) => msg("schedule.error.swissAbandonedRef", { round: b.round, board: b.board })).join(", ");
     return msg(boards.length === 1 ? "schedule.error.swissAbandonedOne" : "schedule.error.swissAbandonedMany", { boards: named });
   }
+  // P1 group 3 (#275): games still to finish. The desk lists the boards as links itself (stages-panel.tsx); this is what
+  // is said when they do not parse - a translated sentence, never the server's.
+  if (err.extra.reason === SWISS_UNFINISHED_BOARDS_REASON) return msg("schedule.error.swissUnfinishedAny");
   // W2c X-AB-5 (fix round 2, N2): Complete stage is refused while a table stage holds a match for the organiser's settle.
   // Named by its players where this board can (it renders every match of the division), else by round and number - in
   // the reader's language, never the wire sentence. A shape that does not parse keeps the code's own copy (null).

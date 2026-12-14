@@ -1850,3 +1850,27 @@ test.describe("X-SW-18 requested half/zero byes have no path and refuse with gui
     }
   });
 });
+
+// #208 (P1 group 3): "Pair next round" waits for the round - greyed with how many games are left, live after the last result.
+test.describe("#208 Pair next waits for the round", () => {
+  test("disabled with the reason while a game is left, enabled after the last result", async ({ page, request }) => {
+    test.setTimeout(180_000);
+    const sport = LATE_SPORTS.find((s) => s.key === "boardgame")!;
+    const r = await startedSwiss(request, sport, 4, 2, "Wait");
+    const boards = await r.boards(1);
+    expect(boards.length, "premise: round 1 has two boards").toBe(2);
+    await sport.win(request, boards[0]!, boards[0]!.home_entrant_id!);
+
+    await page.goto(await divisionPath(request, r.divisionId, "?tab=fixtures"));
+    const pairNext = page.getByTestId("stage-generate");
+    await expect(pairNext).toHaveText(uiEn["schedule.pairNext"]!, { timeout: 20_000 });
+    await expect(pairNext).toHaveAttribute("aria-disabled", "true");
+    await expect(page.getByTestId("stage-pair-hint")).toHaveText(fill("stageCard.gamesToFinish.one", { count: 1 }));
+
+    await sport.win(request, boards[1]!, boards[1]!.home_entrant_id!);
+    await page.reload({ waitUntil: "load" });
+    await expect(pairNext).toHaveText(uiEn["schedule.pairNext"]!, { timeout: 20_000 });
+    await expect(pairNext, "the last result is in").not.toHaveAttribute("aria-disabled", "true");
+    await expect(page.getByTestId("stage-pair-hint")).toHaveCount(0);
+  });
+});

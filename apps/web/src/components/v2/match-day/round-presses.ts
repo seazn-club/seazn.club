@@ -105,7 +105,7 @@ export const pairNextPath = (stageId: string): string => `/api/v1/stages/${encod
 export function pairNextRunner(deps: { dispatch: (a: PairNextAction) => void; post: Post; refresh: () => void }) {
   let inflight = false;
   return {
-    /** `round`: the round the press is expected to seat (the panel's `pairNextRound`); the answer's own `swiss_paired_round` wins when it names one. */
+    /** `round`: the round the press is expected to seat (the panel's `pairNextOffer`); the answer's own `swiss_paired_round` wins when it names one. */
     pair: async (stageId: string, round: number): Promise<boolean> => {
       if (inflight) return false;
       inflight = true;

@@ -136,7 +136,9 @@ import {
   latestSwissRoundWithAnySeat,
   nextUnseatedSwissRound,
   swissRoundHasPlayedResult,
+  swissUndecidedBoards,
 } from "@/lib/swiss-shell";
+import { SWISS_UNFINISHED_BOARDS_REASON, unfinishedBoardsOf, type UnfinishedBoard } from "@/lib/swiss-unfinished-refusal";
 // The Swiss shape legend (owner-approved 2026-09-22, option B) — the one line
 // under a swiss stage's title. Pure derivation + copy assembly live there; see
 // that module's header for why the match count is taken from the FIELD and
@@ -796,6 +798,9 @@ export function StagesPanel({ divisionId, competitionId, orgSlug, compSlug, divS
   // locale; `plan` is the Finish it confirms (null: not offered). Cleared by any later act() / Swiss write, exactly as the
   // red line is.
   const [pairingRefusal, setPairingRefusal] = useState<{ stageId: string; notice: NoPairingNotice; plan: SwissFinishPlan | null } | null>(null);
+  // #275: a Pair next refused because games of the round are still to finish - the boards, listed as links to their
+  // matches. Cleared with `pairingRefusal`.
+  const [unfinishedBoards, setUnfinishedBoards] = useState<UnfinishedBoard[] | null>(null);
   const [paywallFeature, setPaywallFeature] = useState<string | null>(null);
   // #207/#294: a stage action stays busy until the screen has the new rows. `inFlight` is the request; `router.refresh()`
   // answers at once, so it runs in a transition (`refreshBusy`) and `refreshing` holds the stage until the new page renders.
@@ -1059,6 +1064,7 @@ export function StagesPanel({ divisionId, competitionId, orgSlug, compSlug, divS
     setWarning(null);
     setNextRound(null);
     setPairingRefusal(null);
+    setUnfinishedBoards(null);
     setInFlight(stageId);
     try {
       setNotice(await write());
@@ -1145,6 +1151,7 @@ export function StagesPanel({ divisionId, competitionId, orgSlug, compSlug, divS
     setWarning(null);
     setNextRound(null);
     setPairingRefusal(null);
+    setUnfinishedBoards(null);
     setGameExists(false);
     setSharedOffer(null);
     setInFlight(stageId);
@@ -1224,6 +1231,11 @@ export function StagesPanel({ divisionId, competitionId, orgSlug, compSlug, divS
     } catch (err) {
       // Unreadable details (a stale server) read null: the generic Swiss branch below says the generic sentence.
       const noPairing = err instanceof ApiV1Error && err.code === "SWISS_NO_LEGAL_PAIRING" ? noPairingDetailsOf(err.extra) : null;
+      // Boards that do not parse read null: the classifier below says the generic translated sentence.
+      const unfinished =
+        err instanceof ApiV1Error && err.code === "STAGE_NOT_READY" && err.extra.reason === SWISS_UNFINISHED_BOARDS_REASON
+          ? unfinishedBoardsOf(err.extra)
+          : null;
       if (err instanceof ApiV1Error && err.code === "PAYMENT_REQUIRED") {
         setPaywallFeature(String(err.extra.feature_key ?? ""));
       } else if (action === "advance") {
@@ -1248,6 +1260,12 @@ export function StagesPanel({ divisionId, competitionId, orgSlug, compSlug, divS
           const plan = noPairingFinishPlan(noPairing, stageRounds);
           setPairingRefusal({ stageId, notice: noPairingNotice(plan ? noPairing : { ...noPairing, canFinish: false }), plan });
           setOpenRailFor(null);
+        } else if (unfinished !== null) {
+          // #275: the button should have been waiting, so this page is stale - re-read it, and list what is left. The
+          // phone's Stage-tools sheet closes, as below, so the list is what shows.
+          setUnfinishedBoards(unfinished);
+          setOpenRailFor(null);
+          router.refresh();
         } else if (err instanceof ApiV1Error && err.code === "KO_THIRD_PLACE_TOO_FEW") {
           const text = msg("thirdPlace.tooFewCount", { count: Number(err.extra.entrants ?? 0) });
           setError(text);
@@ -1315,6 +1333,7 @@ export function StagesPanel({ divisionId, competitionId, orgSlug, compSlug, divS
     // Final review m1: a refusal notice (and its live Finish) describes the stage this Rebuild replaces — cleared, as act and
     // swissStageWrite clear it.
     setPairingRefusal(null);
+    setUnfinishedBoards(null);
     setGameExists(false);
     setInFlight(stageId);
     try {
@@ -1507,6 +1526,33 @@ export function StagesPanel({ divisionId, competitionId, orgSlug, compSlug, divS
               </button>
             </div>
           )}
+        </div>
+      )}
+      {unfinishedBoards && (
+        <div
+          role="status"
+          data-outcome-line
+          data-testid="schedule-pairing-unfinished"
+          className="flex flex-col gap-2 rounded-md bg-amber-50 px-3 py-2 text-sm text-amber-800"
+        >
+          <p>{msg("schedule.error.swissUnfinished")}</p>
+          <ul className="flex flex-col">
+            {unfinishedBoards.map((b) => {
+              const fixture = fixtures.find((f) => f.id === b.fixtureId);
+              const ref = msg("schedule.error.heldMatchRef", { round: b.round, board: b.board });
+              return (
+                <li key={b.fixtureId}>
+                  {fixture ? (
+                    <Link href={routes.fixture(orgSlug, compSlug, divSlug, fixture.fixture_no)} className="inline-flex min-h-11 items-center underline">
+                      {ref}
+                    </Link>
+                  ) : (
+                    ref
+                  )}
+                </li>
+              );
+            })}
+          </ul>
         </div>
       )}
       {gameExists && (
@@ -1830,6 +1876,8 @@ export function StagesPanel({ divisionId, competitionId, orgSlug, compSlug, divS
         const swissShellFixtures = stageFixtures.map((f) => ({ ...f, ext_key: f.ext_key ?? null }));
         const swissHasUnseated =
           stage.kind === "swiss" && nextUnseatedSwissRound(swissShellFixtures) !== null;
+        // #208: the games of the last paired round still to finish - Pair next waits for them.
+        const pairUnfinished = stage.kind === "swiss" ? swissUndecidedBoards(swissShellFixtures).length : 0;
         // PARTLY seated counts (2026-09-22). This asked `latestSeatedSwissRound`
         // for a WHOLLY seated round, so an organiser who deleted an entrant
         // before Start — leaving one board with a single null slot — lost the
@@ -1998,6 +2046,7 @@ export function StagesPanel({ divisionId, competitionId, orgSlug, compSlug, divS
             adhoc: ADHOC_STAGE_KINDS.has(stage.kind),
             swissHasUnseated,
             canUnpairSwiss,
+            pairUnfinished,
             deletable,
             swissRounds: swissRoundsRail,
             updateDraw,
@@ -2041,6 +2090,7 @@ export function StagesPanel({ divisionId, competitionId, orgSlug, compSlug, divS
             adhoc={ADHOC_STAGE_KINDS.has(stage.kind)}
             swissHasUnseated={swissHasUnseated}
             canUnpairSwiss={canUnpairSwiss}
+            pairUnfinished={pairUnfinished}
             swissPairingMenu={swissPairingMenu}
             // W3 T10/T12/T13 + batch-4 (merge with Match Day #1103): the late-add More, the Rounds chip and the fed-Swiss More ride
             // the rail, so they sit in the header's actions group from `md` and in the Stage tools sheet below it - one DOM, each

@@ -26,7 +26,7 @@ import type { ArbiterBoard, ArbiterRound } from "@/lib/arbiter-view";
 import { extendEdgesOf, watchedWindows } from "@/lib/checkin-extend";
 import { apiV1 } from "@/lib/client-v1";
 import { INVITE_WORD_KEYS, seatWords, type SeatInviteWord } from "@/lib/invite-status";
-import { linkHolds, mayPress, onlineRoundPhase, pairNextRound, roundRowWord, type LinkHold, type Reader } from "@/lib/match-day/online";
+import { linkHolds, mayPress, onlineRoundPhase, pairNextOffer, roundRowWord, type LinkHold, type Reader } from "@/lib/match-day/online";
 import { onlineRoundMeta, onlineRoundTitle, roundWordLines } from "@/lib/match-day/online-copy";
 import type { MatchDayOnlineRound } from "@/lib/match-day/types";
 import type { MessageKey } from "@/lib/messages";
@@ -34,6 +34,8 @@ import { BILLING_FROZEN_CODE, OPEN_ROUND_SKIP_KEYS, type OpenRoundView } from "@
 import { boardsOwedAnInvite, checkinClock, checkinTally, openWindowBoards, playingTally } from "@/lib/round-column";
 import { isSwissRefusalCode } from "@/lib/swiss-refusals";
 import { swissRefusalText } from "@/lib/swiss-refusal-text";
+import { SWISS_UNFINISHED_BOARDS_REASON, unfinishedBoardsOf } from "@/lib/swiss-unfinished-refusal";
+import Link from "@/components/ui/console-link";
 import { nextRoundText } from "@/lib/swiss-next-round";
 import { BUTTON_QUIET, CLOCK_FACE, MUTED, SOFT } from "../arbiter-flag-cards";
 import {
@@ -878,7 +880,7 @@ export function RoundFocus(p: RoundFocusProps) {
 
   const copy = extendCopyOf(msg, plural, venueAt);
   const holds = linkHolds(round, nowMs);
-  const pairTarget = pairNextRound(round);
+  const pairOffer = pairNextOffer(round);
   const requestBusy = roundExt.busy || boardExt.busy !== null;
 
   const roundExtend =
@@ -907,7 +909,11 @@ export function RoundFocus(p: RoundFocusProps) {
   const readyLine = next === null || pairedReady ? null : <ReadyLine next={next} canPress={canPress} onOpenRound={p.onOpenRound} />;
   const pairBlock = (
     <PairNextBlock
-      target={pairTarget}
+      offer={pairOffer}
+      boardHref={(fixtureId) => {
+        const fixtureNo = rr?.boards.find((b) => b.fixtureId === fixtureId)?.fixtureNo ?? null;
+        return fixtureNo === null ? null : routes.fixture(ctx.orgSlug, ctx.compSlug, round.division_slug, fixtureNo);
+      }}
       stageId={round.stage_id}
       canPress={canPress}
       state={pair}
@@ -1127,18 +1133,23 @@ function ReadyLine({ next, canPress, onOpenRound }: { next: MatchDayOnlineRound;
   );
 }
 
-/** MD-R15: "Pair next round", on a round whose every board is over, in a Swiss stage whose next round waits to be paired. The press is the stage
- *  rail's own (`POST /stages/{id}/generate`); the answer stays under it even after the press has gone (the round it paired is the stage's
- *  next, so a refreshed row no longer offers it). A refusal says what the server said, in the reader's language. */
+/** MD-R15, #208: "Pair next round", on the round before a Swiss stage's next one to pair. It waits, saying how many games are
+ *  left, until every board is over. The press is the stage rail's own (`POST /stages/{id}/generate`); the answer stays under
+ *  it even after the press has gone (the round it paired is the stage's next, so a refreshed row no longer offers it). A
+ *  refusal says what the server said, in the reader's language; one for games still to finish links each board to its match
+ *  (#275). */
 function PairNextBlock({
-  target,
+  offer,
+  boardHref,
   stageId,
   canPress,
   state,
   onPair,
   go,
 }: {
-  target: number | null;
+  offer: { round: number; unfinished: number } | null;
+  /** The match page of one of this round's boards; null for a board this panel does not list. */
+  boardHref(fixtureId: string): string | null;
   stageId: string;
   canPress: boolean;
   state: PairNextState;
@@ -1149,9 +1160,13 @@ function PairNextBlock({
 }) {
   const msg = useMsg();
   const plural = useMsgPlural();
-  const offered = canPress && target !== null;
+  const offered = canPress && offer !== null;
   if (!offered && state.notice === null) return null;
+  const waits = offer !== null && offer.unfinished > 0;
+  const hintId = `md-pair-hint-${stageId}`;
   const n = state.notice;
+  const unfinishedRefused = n !== null && n.kind === "failed" && n.code === "STAGE_NOT_READY" && n.extra.reason === SWISS_UNFINISHED_BOARDS_REASON;
+  const unfinished = unfinishedRefused ? unfinishedBoardsOf(n.extra) : null;
   const text =
     n === null
       ? null
@@ -1164,21 +1179,35 @@ function PairNextBlock({
               ? msg("matchDay.round.pairPlanLimit")
               : isSwissRefusalCode(n.code)
                 ? swissRefusalText(n.code, n.extra, msg, plural)
-                : msg("matchDay.round.pairFailed"),
+                : !unfinishedRefused
+                  ? msg("matchDay.round.pairFailed")
+                  : unfinished === null
+                    ? msg("schedule.error.swissUnfinishedAny")
+                    : msg("schedule.error.swissUnfinished"),
           ];
   return (
     <section aria-label={msg("schedule.pairNext")} data-testid="md-round-pair" data-stage-id={stageId} className={`flex min-w-0 flex-col gap-2 ${CARD_BOX}`}>
       {offered && (
         <>
-          <p className={`m-0 text-sm leading-[1.5] ${SOFT}`}>{msg("matchDay.round.pairHint", { round: target })}</p>
+          {waits ? (
+            <p id={hintId} data-testid="stage-pair-hint" className={`m-0 text-sm leading-[1.5] ${SOFT}`}>
+              {plural("stageCard.gamesToFinish", offer.unfinished)}
+            </p>
+          ) : (
+            <p className={`m-0 text-sm leading-[1.5] ${SOFT}`}>{msg("matchDay.round.pairHint", { round: offer.round })}</p>
+          )}
           <button
             type="button"
             data-testid="md-round-pair-next"
-            data-primary="true"
+            data-primary={waits ? "false" : "true"}
             disabled={state.busy}
             aria-busy={state.busy || undefined}
-            onClick={() => onPair(target)}
-            className={BUTTON_PRIMARY}
+            aria-disabled={waits || undefined}
+            aria-describedby={waits ? hintId : undefined}
+            onClick={() => {
+              if (!waits) onPair(offer.round);
+            }}
+            className={waits ? `${BUTTON_QUIET} w-full aria-disabled:cursor-not-allowed aria-disabled:opacity-60 sm:w-auto` : BUTTON_PRIMARY}
           >
             {msg("schedule.pairNext")}
           </button>
@@ -1191,6 +1220,25 @@ function PairNextBlock({
               {line}
             </p>
           ))}
+          {unfinished !== null && (
+            <ul className="m-0 flex list-none flex-col p-0">
+              {unfinished.map((b) => {
+                const href = boardHref(b.fixtureId);
+                const ref = msg("schedule.error.heldMatchRef", { round: b.round, board: b.board });
+                return (
+                  <li key={b.fixtureId}>
+                    {href === null ? (
+                      ref
+                    ) : (
+                      <Link href={href} className="inline-flex min-h-11 items-center underline">
+                        {ref}
+                      </Link>
+                    )}
+                  </li>
+                );
+              })}
+            </ul>
+          )}
         </div>
       )}
       {go !== null && (
