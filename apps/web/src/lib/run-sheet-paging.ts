@@ -37,8 +37,6 @@ export interface FoldedRunSheetRound {
   round: number;
   /** Every row of the round, byes included (`stageFixtures.length`'s share). */
   rows: number;
-  /** Rows that are no bye (`stageNonByeCount`'s share). */
-  nonBye: number;
   /** The round bar's "N of M done" (`roundDone`): M counts `countsAsMatch` rows, N their `stageCounts` played bucket. */
   done: number;
   total: number;
@@ -87,7 +85,6 @@ export function foldedRoundOf(stageId: string, round: number, rows: readonly Pag
     stageId,
     round,
     rows: rows.length,
-    nonBye: realRows.length,
     done: stageCounts(counted, held).played,
     total: counted.length,
     counts: stageCounts(rows, held),
@@ -144,7 +141,6 @@ export function foldedTally(folded: readonly FoldedRunSheetRound[], stageId: str
   return {
     rounds: mine,
     rows: sum((r) => r.rows),
-    nonBye: sum((r) => r.nonBye),
     done: sum((r) => r.done),
     unscheduled: sum((r) => r.unscheduled),
     begun: sum((r) => r.begun),

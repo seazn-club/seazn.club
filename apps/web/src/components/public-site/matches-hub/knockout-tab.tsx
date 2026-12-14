@@ -41,7 +41,7 @@ import { EntityLogo } from "@/components/ui/entity-logo";
 import type { Dict as PublicDict, Locale } from "@/lib/i18n-constants";
 import { t } from "@/lib/i18n-runtime";
 import { isNotFinished, NOT_FINISHED_KEY } from "@/lib/live-staleness";
-import { finalUnplayed } from "@/lib/matches-hub";
+import { finalUnplayed, isByeCard } from "@/lib/matches-hub";
 import type {
   CompetitionHubDocT,
   HubMatchT,
@@ -414,11 +414,14 @@ function roundBadge(
       </span>
     );
   }
+  // P1 G3 #77: a bye card is drawn but is no match, so it is in neither number; a round of byes alone has no badge.
+  const counted = fixtures.filter((match) => match === undefined || !isByeCard(match));
+  if (counted.length === 0) return null;
   // #240: a match not finished is still open, whatever bucket files it.
-  const done = fixtures.filter((match) => match?.bucket === "completed" && !isNotFinished(match)).length;
+  const done = counted.filter((match) => match?.bucket === "completed" && !isNotFinished(match)).length;
   // One string, not `{done}/{total}`: React separates adjacent text children
   // with comment nodes in server markup.
-  return <span className="ml-2 text-xs opacity-80">{`${done}/${round.fixtureIds.length}`}</span>;
+  return <span className="ml-2 text-xs opacity-80">{`${done}/${counted.length}`}</span>;
 }
 
 const CROWN = (
