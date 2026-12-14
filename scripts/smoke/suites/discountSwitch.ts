@@ -1,5 +1,6 @@
 // Shared state and helpers (pass/fail counters, check, sessions, the HTTP/DB helpers, tag): see the header of that file.
-import { check, newSession, raw, signIn, skip, smokeDb, smokeStripe, tag, setStaff, v1 } from "../harness.ts";
+import { BASE, check, newSession, raw, signIn, skip, smokeDb, smokeStripe, tag, setStaff, v1 } from "../harness.ts";
+import { stripeArmTarget } from "../stripe-target.ts";
 // A zero-import app module (the band and the product list), importable under `node --experimental-strip-types`; the band is read from
 // the code that enforces it, so a re-cut moves this suite with it.
 import { DISCOUNT_PERCENT_MAX, DISCOUNT_PERCENT_MIN, DISCOUNT_PRODUCTS, isDiscountPercent, type DiscountProduct } from "../../../apps/web/src/lib/discount-products.ts";
@@ -12,8 +13,9 @@ import { DISCOUNT_PERCENT_MAX, DISCOUNT_PERCENT_MIN, DISCOUNT_PRODUCTS, isDiscou
  * band, a fraction, an ON with no percent, an unknown product and a stray key are each refused 422; and a refusal writes NOTHING (the
  * count of `discount.*` rows and of `discount_set` staff-log rows is the same after as before). An OFF with nothing stored is a 409.
  *
- * STRIPE (only with a test-mode STRIPE_SECRET_KEY and the Event Pass price synced in that sandbox; skips cleanly otherwise, counted as a
- * SKIP and never as a pass): a community buyer with one competition opens the pass checkout, and the session is read back from STRIPE.
+ * STRIPE (only with a test-mode STRIPE_SECRET_KEY, the Event Pass price synced in that sandbox, AND a target server started on this machine
+ * (`stripeArmTarget`: the accepted write mints the coupon with the SERVER's key, which the runner's key says nothing about); skips cleanly
+ * otherwise, counted as a SKIP and never as a pass): a community buyer with one competition opens the pass checkout, and the session is read back from STRIPE.
  *   OFF  the promotion-code box is on and no coupon is attached;
  *   ON   the coupon the staff write minted is attached (`discounts`), there is NO promotion-code box, and Stripe's own total is its own
  *        subtotal less the percent, rounded half-up, which is the figure every buyer surface prints (the independent authority here is
@@ -74,6 +76,10 @@ export async function discountSwitchSuite(): Promise<void> {
     (await db<{ n: number }[]>`select count(*)::int as n from staff_audit_log where action = 'discount_set' and target_id = ${key}`)[0].n;
   const stored = async () => (await db<{ value: { on?: boolean; percent?: number; couponId?: string } }[]>`select value from platform_settings where key = ${key}`)[0]?.value;
   const put = (s: typeof staff, discount: unknown) => raw(s, "/api/admin/settings", "PUT", { discount });
+  // Whether this run ever sent the accepted ON write. The cleanup below switches the sale OFF only if it did: a run that skipped its Stripe arm
+  // (a target that is not on this machine, no sandbox key) sent the server nothing that needs undoing, and an unconditional OFF would switch off a
+  // sale somebody else turned on.
+  let sentAcceptedOn = false;
 
   try {
     await signIn(staff, staffEmail);
@@ -123,6 +129,13 @@ export async function discountSwitchSuite(): Promise<void> {
     // The Stripe client and the first coupon listing are made HERE, after every keyless check above has run, so a key Stripe refuses (revoked,
     // another account's) or a Stripe that cannot be reached skips only this arm and never the eleven checks that need no Stripe at all.
     const armed = await (async () => {
+      // The target first: the accepted write below is made by the SERVER with its own key, so the runner's test-mode key proves nothing about what
+      // it would mint (m6). A server that is not on this machine is not vouched for, and no accepted write is sent to it.
+      const target = stripeArmTarget(BASE);
+      if (!target.ok) {
+        skip(`discount switch: Stripe arm skipped (${target.why})`);
+        return null;
+      }
       const key = process.env.STRIPE_SECRET_KEY;
       if (!key || !(key.startsWith("sk_test") || key.startsWith("rk_test"))) {
         skip("discount switch: Stripe arm skipped (no test-mode STRIPE_SECRET_KEY)");
@@ -173,6 +186,7 @@ export async function discountSwitchSuite(): Promise<void> {
     );
 
     // ON through the real route.
+    sentAcceptedOn = true;
     const onRes = await put(staff, on(PERCENT));
     stripeCount("discount switch: staff switch the Event Pass on at the typed percent (200)", onRes.status === 200);
     const row = await stored();
@@ -259,7 +273,7 @@ export async function discountSwitchSuite(): Promise<void> {
     );
   } finally {
     // Put the sale OFF through the route (it drops the cache), then restore the row as found, and delete the coupons it minted.
-    await put(staff, { product, on: false }).catch(() => undefined);
+    if (sentAcceptedOn) await put(staff, { product, on: false }).catch(() => undefined);
     if (priorRow.length === 0) await db`delete from platform_settings where key = ${key}`;
     else await db`update platform_settings set value = ${db.json(priorRow[0].value as Parameters<typeof db.json>[0])} where key = ${key}`;
     if (mintedCoupons.length > 0 && process.env.STRIPE_SECRET_KEY) {
