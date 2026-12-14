@@ -56,6 +56,7 @@ function baseProps(overrides: Partial<ProgressionPanelProps> = {}): ProgressionP
     stageNames: STAGE_NAMES,
     departedEntrantIds: [],
     confirmedDrawReopens: false,
+    restorable: true,
     locale: "en",
     canEdit: true,
     ...overrides,
@@ -357,7 +358,8 @@ describe("ProgressionPanel — a set-up refusal from the match writer", () => {
     let checked = 0;
     for (const [extra, sentence] of [
       [shortfall, filled],
-      [{}, en["schedule.error.advanceFailed"]!],
+      // No reason: permanent, so the setup-fault sentence (review round 3), with the way out `restorable` allows.
+      [{}, en["schedule.error.seedingFailed"]!.replace("{reason}", en["schedule.error.completedSeedingSetupFault"]!)],
     ] as const) {
       net.handler = async () => {
         throw new ApiV1Error("raw server english about qualifiers", 422, "STAGE_NOT_READY", extra);
@@ -590,5 +592,29 @@ describe("ProgressionPanel — recompute clears stale local edits (review findin
     // survive into the payload — before the fix it did, and the server
     // would reject it (SEEDING_EDIT_UNKNOWN_SLOT / SEEDING_SLOT_FOREIGN_FIXTURE).
     expect((confirmCall!.json as { edits: unknown[] }).edits).toEqual([]);
+  });
+});
+
+// Review round 3: the panel's own Compute names delete-and-add only when the page says Add stage can put this stage back.
+describe("ProgressionPanel — a setup fault on Compute", () => {
+  it("says the way out the page's `restorable` allows", async () => {
+    const { ApiV1Error } = await import("@/lib/client-v1");
+    let checked = 0;
+    for (const [restorable, sentence] of [
+      [true, enUi["schedule.error.completedSeedingSetupFault"]],
+      [false, enUi["schedule.error.completedSeedingSetupFaultSupport"]],
+    ] as const) {
+      net.handler = async () => {
+        throw new ApiV1Error("raw server english", 422, "CONFIG_INVALID");
+      };
+      const island = renderIsland(ProgressionPanel, baseProps({ restorable }));
+      await (propsOf(findButtonByText(island.tree(), enUi["progression.computeCta"])!).onClick as () => Promise<void> | void)();
+      await new Promise((r) => setTimeout(r, 0));
+      const said = island.text();
+      expect(said, String(restorable)).toContain(sentence);
+      expect(said, String(restorable)).not.toContain("raw server english");
+      checked++;
+    }
+    expect(checked).toBe(2);
   });
 });

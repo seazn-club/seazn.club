@@ -4,6 +4,7 @@ import "server-only";
 
 import { withTenant } from "@/lib/db";
 import { HttpError } from "@/lib/errors";
+import { addStageCanRestore } from "@/lib/add-stage-kinds";
 import { PROPOSAL_STALE_REDRAWN, PROPOSAL_STALE_SUPERSEDED } from "@/lib/seeding-error";
 import { type ComparisonBasis, type ProgressionSpec, type SourceShape, type SourceTables } from "@seazn/engine/competition";
 import { resolveStoredProgression } from "../stored-progression";
@@ -108,9 +109,16 @@ function wireQualifier(q: ResolvedSeat, resolved: readonly { id: string }[], des
   };
 }
 
-/** The refusal for matches that no longer hold a seat for every qualifier: drawn for other rules, so only a Rebuild redraws them. */
-const slotsMismatch = (stageId: string): HttpError =>
-  new HttpError(422, "this stage's matches don't match its current seeding rules — delete the stage and add it again", "SEEDING_SLOTS_MISMATCH", { stageId });
+/** The refusal for matches that no longer hold a seat for every qualifier: drawn for other rules. `restorable` says whether this stage
+ *  and every later one could be deleted and added again (lib/add-stage-kinds.ts); Rebuild is refused on every stage with seeding rules. */
+async function slotsMismatch(tx: Tx, stageId: string): Promise<HttpError> {
+  const rows = await tx<{ kind: string }[]>`
+    select s.kind from stages s join stages here on here.division_id = s.division_id and s.seq >= here.seq
+     where here.id = ${stageId}`;
+  const restorable = addStageCanRestore(rows.map((r) => r.kind));
+  const remedy = restorable ? "delete the stage, and any stage after it, and add it again" : "undo the step that drew them, or contact support";
+  return new HttpError(422, `this stage's matches don't match its current seeding rules — ${remedy}`, "SEEDING_SLOTS_MISMATCH", { stageId, restorable });
+}
 
 /**
  * Compute (or recompute) a DRAFT seed proposal for a `timing: "setup"`
@@ -231,7 +239,7 @@ export async function computeSeedProposal(
     await persistCrossGroupDraws(tx, resolved, newLotsDraws);
 
     const slotBySeed = await destinationSlotsBySeed(tx, stageId);
-    if (slotBySeed.size === 0) throw slotsMismatch(stageId);
+    if (slotBySeed.size === 0) throw await slotsMismatch(tx, stageId);
     // P6 (F3 review item 1, RESOLVED) — was keyed by bare descriptorKey,
     // colliding across two sources that emit the same descriptor (trivially:
     // two rankRange sources, or two group_rank sources sharing a pool letter
@@ -267,7 +275,7 @@ export async function computeSeedProposal(
     // the seeding rules, and filtering first would let a departed
     // qualifier's missing slot pass unnoticed (and, if every qualifier had
     // departed, would hand `some()` an empty array to answer `false` to).
-    if (resolvedQualifiers.some((q) => q.destinationSlot === "")) throw slotsMismatch(stageId);
+    if (resolvedQualifiers.some((q) => q.destinationSlot === "")) throw await slotsMismatch(tx, stageId);
     // A qualifier who has left the field is never OFFERED. Progression
     // resolves over the standings tables, which deliberately still carry her
     // (see departedEntrantIds) — so without this an organiser is shown, and
@@ -477,11 +485,10 @@ async function redrawAnsweredTies(
   const slotsBySeed = await destinationSlotsBySeed(tx, stage.id);
   // A seat is its descriptor (keyed as `atKey` above); the picked slate only stripped the answered entrants from its basis.
   const basisOf = new Map(slate.map((q) => [seedProposalKey(q.sourceIndex, q.descriptor), q.basis] as const));
-  return out.qualifiers.map((q) => {
-    const slot = slotsBySeed.get(q.seed)?.[0];
-    if (slot === undefined) throw slotsMismatch(stage.id);
-    return wireQualifier({ ...q, basis: basisOf.get(seedProposalKey(q.sourceIndex, q.descriptor)) }, src.resolved, slot);
-  });
+  if (out.qualifiers.some((q) => slotsBySeed.get(q.seed)?.[0] === undefined)) throw await slotsMismatch(tx, stage.id);
+  return out.qualifiers.map((q) =>
+    wireQualifier({ ...q, basis: basisOf.get(seedProposalKey(q.sourceIndex, q.descriptor)) }, src.resolved, slotsBySeed.get(q.seed)![0]!),
+  );
 }
 
 export interface ConfirmSeedProposalOut {

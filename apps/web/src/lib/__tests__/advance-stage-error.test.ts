@@ -42,7 +42,7 @@ describe("a seeding refusal is said with its numbers", () => {
         const err = new ApiV1Error("SERVER ENGLISH", 422, code, extra);
         const want = expected(locale, code, extra);
         expect(want, `premise: ${locale} ${code} is fully filled`).not.toMatch(/\{\w+\}/);
-        expect(advanceErrorText(err, msg, msgPlural, locale), `${locale} ${code} through the button`).toBe(want);
+        expect(advanceErrorText(err, msg, msgPlural, locale, false), `${locale} ${code} through the button`).toBe(want);
         expect(classifyActError(err, msg, locale).text, `${locale} ${code} through the classifier`).toBe(want);
         checked += 1;
       }

@@ -2708,6 +2708,8 @@
   "schedule.error.completedSeedingFailed": "Fase afgerond, maar de plaatsing voor de volgende fase kon niet worden voorbereid: {reason}",
   "schedule.error.completedSeedingUnknown": "herlaad de pagina en druk opnieuw op de knop",
   "schedule.error.completedSeedingSetupFault": "het format of de plaatsingsregels kunnen niet worden ingevuld met deze uitslagen. Verwijder die fase, en de fases erna, en gebruik daarna Fase toevoegen",
+  "schedule.error.completedSeedingSetupFaultSupport": "het format of de plaatsingsregels kunnen niet worden ingevuld met deze uitslagen. Neem contact op met support",
+  "schedule.error.seedingFailed": "De plaatsing voor de volgende fase kon niet worden voorbereid: {reason}",
   "schedule.error.advanceFailed": "Dat is niet gelukt. Herlaad de pagina en druk opnieuw op de knop.",
   "schedule.notice.nothingToSchedule": "Niets in te plannen — geen vrije plekken of niets ongepland.",
   "schedule.notice.placed": "{n} wedstrijd(en) geplaatst.",

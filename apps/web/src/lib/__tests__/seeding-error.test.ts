@@ -207,7 +207,8 @@ describe("SEEDING_SLOTS_MISMATCH names a remedy the desk has", () => {
       const addStage = ui["schedule.addStageBtn"]!;
       const rebuild = ui["progression.rosterDrift.rebuildCta"]!;
       expect(addStage && rebuild, `premise: ${locale} labels both buttons`).toBeTruthy();
-      const said = seedingErrorMessage(locale, "SEEDING_SLOTS_MISMATCH", "fallback");
+      // Said where Add stage can put the stage back; the other sentence is stage-restore-remedy.test.ts's.
+      const said = seedingErrorMessage(locale, "SEEDING_SLOTS_MISMATCH", "fallback", { restorable: true } as never);
       expect(said, locale).toContain(addStage);
       expect(said, `${locale}: Rebuild is refused on these stages`).not.toContain(rebuild);
       checked++;

@@ -2708,6 +2708,8 @@
   "schedule.error.completedSeedingFailed": "Phase terminée, mais la qualification de la phase suivante n'a pas pu être préparée : {reason}",
   "schedule.error.completedSeedingUnknown": "rechargez la page et appuyez à nouveau sur le bouton",
   "schedule.error.completedSeedingSetupFault": "son format ou ses règles de qualification ne peuvent pas être appliqués à ces résultats. Supprimez cette phase, et les suivantes, puis utilisez Ajouter une phase",
+  "schedule.error.completedSeedingSetupFaultSupport": "son format ou ses règles de qualification ne peuvent pas être appliqués à ces résultats. Contactez l'assistance",
+  "schedule.error.seedingFailed": "La qualification de la phase suivante n'a pas pu être préparée : {reason}",
   "schedule.error.advanceFailed": "Cela n'a pas fonctionné. Rechargez la page et appuyez à nouveau sur le bouton.",
   "schedule.notice.nothingToSchedule": "Rien à planifier — aucun créneau libre ou rien à programmer.",
   "schedule.notice.placed": "{n} match(s) placé(s).",

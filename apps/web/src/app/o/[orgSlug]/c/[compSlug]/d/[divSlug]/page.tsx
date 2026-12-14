@@ -4,6 +4,7 @@ export const dynamic = "force-dynamic";
 import Link from "@/components/ui/console-link";
 import { UserPlus } from "lucide-react";
 import { StatusChip, divisionChipState } from "@/components/ui/status-chip";
+import { addStageCanRestore } from "@/lib/add-stage-kinds";
 import { routes, searchOf } from "@/lib/routes";
 import { resolveLocale } from "@/lib/resolve-locale";
 import { getDictionary, plural, t } from "@/lib/i18n";
@@ -1260,6 +1261,7 @@ export default async function DivisionPage({
                 stageNames={stageNames}
                 departedEntrantIds={departedEntrantIds}
                 confirmedDrawReopens={confirmedDrawReopens[i] ?? false}
+                restorable={addStageCanRestore(stages.filter((s) => s.seq >= st.seq).map((s) => s.kind))}
                 plate={plateCardStates[i] ?? null}
                 locale={locale}
                 canEdit={editable}

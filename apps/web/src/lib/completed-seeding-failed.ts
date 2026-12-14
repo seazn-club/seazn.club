@@ -16,7 +16,13 @@ export const STAGE_COMPLETED_SEEDING_FAILED = "STAGE_COMPLETED_SEEDING_FAILED";
 
 /** The engine's codes for rules or a format that can never be drawn from these results (a STAGE_NOT_READY with no reason among
  *  them: the source is complete by now, so there is nothing to wait for). "Reload and press again" never cures one. */
-const SETUP_FAULTS: ReadonlySet<string> = new Set(["STAGE_NOT_READY", "CONFIG_INVALID", "QUALIFICATION_INVALID"]);
+export const SETUP_FAULTS: ReadonlySet<string> = new Set(["STAGE_NOT_READY", "CONFIG_INVALID", "QUALIFICATION_INVALID"]);
+
+/** What a setup fault says, after "… couldn't be prepared: ". `restorable`: Add stage can put the stage (and any after it) back, so
+ *  deleting is a way out; otherwise nothing on the desk is. */
+export function setupFaultText(restorable: boolean, msg: (key: MessageKey) => string): string {
+  return msg(restorable ? "schedule.error.completedSeedingSetupFault" : "schedule.error.completedSeedingSetupFaultSupport");
+}
 
 /** The "completed, but" sentence for a STAGE_COMPLETED_SEEDING_FAILED refusal, in the reader's language - or null for any other error. */
 export function completedSeedingFailedText(
@@ -37,7 +43,7 @@ export function completedSeedingFailedText(
       : cause === "STAGE_NOT_READY" && err.extra?.reason === "seeded_pool_too_few_qualifiers"
         ? tooFewSeededQualifiersText(err.extra, msg)
         : typeof cause === "string" && SETUP_FAULTS.has(cause)
-          ? msg("schedule.error.completedSeedingSetupFault")
+          ? setupFaultText(err.extra?.restorable === true, msg)
           : typeof cause === "string"
             ? seedingErrorMessage(locale, cause, unknown, err.extra as Record<string, string | number> | undefined)
             : unknown;

@@ -324,3 +324,28 @@ describe("division fixtures tab: sourceReady mirrors resolveProgressionSource's 
     expect((panels[0]!.props as { sourceReady: boolean }).sourceReady).toBe(true);
   });
 });
+
+// Review round 3: each panel is told whether its stage, and every later one, could be deleted and added again.
+describe("division fixtures tab: restorable counts the stage and everything after it", () => {
+  const stage = (id: string, seq: number, kind: string) => ({ id, name: id, kind, config: {}, progression: SETUP_PROGRESSION, division_id: "div-1", seq, status: "setup" });
+
+  beforeEach(() => {
+    pageAuth.requireDivisionPage.mockReset().mockResolvedValue(PAGE);
+    stagesSpies.getSeedProposal.mockReset().mockResolvedValue(null);
+  });
+
+  const restorableByStage = async () =>
+    Object.fromEntries(
+      findAll(await renderFixturesTab(), ProgressionPanel).map((p) => {
+        const props = p.props as { stageId: string; restorable: boolean };
+        return [props.stageId, props.restorable];
+      }),
+    );
+
+  it("a knockout alone: yes; a knockout with a group after it: no, for both", async () => {
+    stagesSpies.listStages.mockResolvedValue([stage("ko", 1, "knockout")]);
+    expect(await restorableByStage()).toEqual({ ko: true });
+    stagesSpies.listStages.mockResolvedValue([stage("ko", 1, "knockout"), stage("grp", 2, "group")]);
+    expect(await restorableByStage()).toEqual({ ko: false, grp: false });
+  });
+});

@@ -160,6 +160,7 @@ import { ROOT_KNOCKOUT_KINDS, isRunningRootSwiss } from "@/lib/open-entry-stages
 // this file's own former copies are deleted below.
 import { buildRunSheet, isBye, latchedOpen, matchesBegun, roundDone, type RunSheetFixture, type RunSheetOnlinePlay } from "@/lib/run-sheet-groups";
 import { advanceOffer, nextStageBySeq, runAdvance, type AdvanceOffer } from "@/lib/advance-stage";
+import { ADD_STAGE_KINDS } from "@/lib/add-stage-kinds";
 import { advanceErrorText } from "@/lib/advance-stage-error";
 import type { ForfeitEntrantStatuses } from "@/lib/forfeit-tag";
 import { RUN_SHEET_FILTER_LABEL, RunSheet, RunSheetFilterBar, runSheetHasRows, type RunSheetFilter } from "@/components/v2/desk/run-sheet";
@@ -1209,7 +1210,7 @@ export function StagesPanel({ divisionId, competitionId, orgSlug, compSlug, divS
       if (err instanceof ApiV1Error && err.code === "PAYMENT_REQUIRED") {
         setPaywallFeature(String(err.extra.feature_key ?? ""));
       } else if (action === "advance") {
-        const text = advanceErrorText(err, msg, msgPlural, locale);
+        const text = advanceErrorText(err, msg, msgPlural, locale, opts?.advance?.restorable ?? false);
         if (classifyActError(err, msg, locale).tone === "warning") setWarning(text);
         else setError(text);
         setOpenRailFor(null);
@@ -2719,7 +2720,7 @@ function adjustRefusalText(err: unknown, msg: (key: MessageKey, vars?: Record<st
 // the previous stage's final table; if that stage is already complete the
 // server seeds + generates on the spot. Kind labels come from the dictionary (W6 T14d: they were English in every locale -
 // `stageKindLabel`, the one place a kind becomes words).
-const ADD_KINDS = [{ key: "knockout" }, { key: "stepladder" }, { key: "double_elim" }] as const;
+const ADD_KINDS = ADD_STAGE_KINDS.map((key) => ({ key }));
 
 /** The follow-up stage's progression rule — pure, so the POST body shape is
  *  unit-testable without the interactive hook-harness (same reasoning as

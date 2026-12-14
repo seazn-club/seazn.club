@@ -4,6 +4,7 @@
   "seeding.SEEDING_MAP_SOURCE_AMBIGUOUS": "This stage's seeding map points to a qualifier that exists in more than one place. Fix the seeding rules and try again.",
   "seeding.SEEDING_RULES_MISSING": "This stage has no seeding rules, or its generated fixtures no longer match them. Add seeding rules, or regenerate this stage's fixtures.",
   "seeding.SEEDING_SLOTS_MISMATCH": "The matches already drawn don't fit the seeding rules. Delete the stage that holds them, and any stage after it, then use Add stage.",
+  "seeding.SEEDING_SLOTS_MISMATCH.undo": "The matches already drawn don't fit the seeding rules. Press Schedule, open History and use Undo until those matches are gone, then work out the draw again. If that doesn't work, contact support.",
   "seeding.SEEDING_SOURCE_INCOMPLETE": "The source stage isn't finished yet. Complete it before computing this proposal.",
   "seeding.SEEDING_BESTNTH_UNEQUAL_POOLS": "These groups have played different numbers of games, so their standings can't be compared yet.",
   "seeding.SEEDING_ALREADY_CONFIRMED": "This stage's slots are already filled from a confirmed proposal.",

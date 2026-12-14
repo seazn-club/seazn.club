@@ -17,6 +17,7 @@ const OFFER: AdvanceOffer = {
   nextStageId: "s2",
   nextStageName: "Knockout",
   target: "knockout",
+  restorable: true,
   unfinished: 0,
   waitingOn: null,
   state: "finish",

@@ -2,6 +2,7 @@
 // and #2): whether a source stage's card offers it, and what one press does. Pure and client-safe; the panel owns the requests
 // (literal URLs) and says the outcome.
 import type { ProgressionSpec } from "@seazn/engine/competition";
+import { addStageCanRestore } from "./add-stage-kinds";
 import { resolveSeedingSourceStage } from "./seeding-source-ready";
 
 /** The stage kinds a press can start the next stage from: a table of results, never a bracket (which advances by itself). */
@@ -22,6 +23,8 @@ export type AdvanceOffer = {
   nextStageId: string;
   nextStageName: string;
   target: "knockout" | "group";
+  /** Can the next stage, and any after it, be deleted and added again? Decides what a refused press may tell the organiser to do. */
+  restorable: boolean;
   /** Source matches still to finish (in play or unplayed; byes are not matches). */
   unfinished: number;
   /** Name of another source of the next stage that is still open. */
@@ -73,6 +76,7 @@ export function advanceOffer(i: {
     nextStageId: next.id,
     nextStageName: next.name,
     target,
+    restorable: addStageCanRestore(i.stages.filter((s) => s.seq >= next.seq).map((s) => s.kind)),
     unfinished: i.unfinished,
     waitingOn: open?.name ?? null,
     state: i.stage.status === "complete" ? "open" : "finish",

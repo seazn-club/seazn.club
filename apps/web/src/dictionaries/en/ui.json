@@ -2708,6 +2708,8 @@
   "schedule.error.completedSeedingFailed": "Stage completed — but the next stage's seeding couldn't be prepared: {reason}",
   "schedule.error.completedSeedingUnknown": "reload the page and press the button again",
   "schedule.error.completedSeedingSetupFault": "its format or seeding rules can't be filled from these results. Delete that stage, and any stage after it, then use Add stage",
+  "schedule.error.completedSeedingSetupFaultSupport": "its format or seeding rules can't be filled from these results. Contact support",
+  "schedule.error.seedingFailed": "The next stage's seeding couldn't be prepared: {reason}",
   "schedule.error.advanceFailed": "That didn't work. Reload the page and press the button again.",
   "schedule.notice.nothingToSchedule": "Nothing to schedule — no free slots or nothing unscheduled.",
   "schedule.notice.placed": "Placed {n} fixture(s).",

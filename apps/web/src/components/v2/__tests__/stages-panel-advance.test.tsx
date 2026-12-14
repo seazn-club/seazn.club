@@ -148,6 +148,7 @@ describe("StagesPanel — the offer it hands the rail", () => {
       nextStageId: "ko",
       nextStageName: "Finals",
       target: "knockout",
+      restorable: true,
       unfinished: 1,
       waitingOn: null,
       state: "finish",
@@ -241,6 +242,26 @@ describe("StagesPanel — one press", () => {
     await m.press();
     expect(m.calls).toEqual(["/api/v1/stages/g/complete"]);
     expect(textOf(m.island.tree())).toContain(EN["stageCard.waitingOn"]!.replace("{stage}", "Group A day"));
+  });
+
+  // Review round 3: a permanent setup fault over a finished source, and the way out it may name is the card's own `restorable`.
+  it("a setup fault names delete-and-add only when Add stage can put the next stage back", async () => {
+    let checked = 0;
+    for (const [nextKind, sentence] of [
+      ["knockout", EN["schedule.error.completedSeedingSetupFault"]!],
+      ["page_playoff", EN["schedule.error.completedSeedingSetupFaultSupport"]!],
+    ] as const) {
+      const m = await mount(
+        { stages: [sourceStage("complete"), { ...knockout(), kind: nextKind }] },
+        async () => {
+          throw new ApiV1Error("raw server english", 422, "CONFIG_INVALID");
+        },
+      );
+      expect(await m.press(), nextKind).toBe(false);
+      expect(outcome(m, "schedule-error"), nextKind).toContain(sentence);
+      checked++;
+    }
+    expect(checked).toBe(2);
   });
 
   it("a refused press says a sentence in the reader's language, never the server's text, and re-reads the board", async () => {

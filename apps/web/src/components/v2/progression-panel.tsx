@@ -217,6 +217,9 @@ export interface ProgressionPanelProps {
    *  lib/seeding-source-ready.ts: the server's own gate). Required, not defaulted: Confirm's warning promises a recompute
    *  only on a yes, and a caller that forgets it should fail to compile rather than quietly go back to promising. */
   confirmedDrawReopens: boolean;
+  /** Can this stage, and any after it, be deleted and added again (lib/add-stage-kinds.ts)? A refusal names that only on a yes.
+   *  Required for the same reason as `confirmedDrawReopens`. */
+  restorable: boolean;
   /** W4 T8: where a plate's field stands (`lib/plate-card-state.ts`); null for every other stage. A plate has no lines day one, so
    *  its card says "draws after round 2 - n of m first matches decided" while the field is open, and "not enough first-match
    *  losers" when it completed by name; once the field is known the card is the ordinary proposal one. */
@@ -235,6 +238,7 @@ export function ProgressionPanel({
   stageNames,
   departedEntrantIds,
   confirmedDrawReopens,
+  restorable,
   plate = null,
   locale,
   canEdit,
@@ -254,7 +258,7 @@ export function ProgressionPanel({
   /** Said as the start button says it (`advanceErrorText`): a named code in the reader's language with its numbers, one generic
    *  sentence for the rest, never the server's English. Compute runs the match writer, so it meets the writer's refusals too. */
   function reportError(err: unknown) {
-    setError(err instanceof ApiV1Error ? advanceErrorText(err, msg, msgPlural, locale) : msg("progression.genericError"));
+    setError(err instanceof ApiV1Error ? advanceErrorText(err, msg, msgPlural, locale, restorable) : msg("progression.genericError"));
   }
 
   async function recompute() {

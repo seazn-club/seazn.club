@@ -4,6 +4,7 @@
   "seeding.SEEDING_MAP_SOURCE_AMBIGUOUS": "La correspondance des positions de cette phase pointe vers un qualifié qui existe à plusieurs endroits. Corrigez les règles de qualification et réessayez.",
   "seeding.SEEDING_RULES_MISSING": "Cette phase n'a pas de règles de qualification, ou ses matchs générés ne correspondent plus. Ajoutez des règles de qualification ou régénérez les matchs de cette phase.",
   "seeding.SEEDING_SLOTS_MISMATCH": "Les matchs déjà créés ne correspondent pas aux règles de qualification. Supprimez la phase qui les contient, et les suivantes, puis utilisez Ajouter une phase.",
+  "seeding.SEEDING_SLOTS_MISMATCH.undo": "Les matchs déjà créés ne correspondent pas aux règles de qualification. Appuyez sur Planifier, ouvrez History et utilisez Annuler jusqu'à ce que ces matchs disparaissent, puis recalculez la proposition. Si cela ne marche pas, contactez l'assistance.",
   "seeding.SEEDING_SOURCE_INCOMPLETE": "La phase source n'est pas encore terminée. Terminez-la avant de calculer cette proposition.",
   "seeding.SEEDING_BESTNTH_UNEQUAL_POOLS": "Ces groupes n'ont pas joué le même nombre de matchs, leurs classements ne peuvent donc pas encore être comparés.",
   "seeding.SEEDING_ALREADY_CONFIRMED": "Les positions de cette phase sont déjà occupées par une proposition confirmée.",

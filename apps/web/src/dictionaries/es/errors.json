@@ -4,6 +4,7 @@
   "seeding.SEEDING_MAP_SOURCE_AMBIGUOUS": "El mapa de posiciones de esta fase apunta a un clasificado que existe en más de un lugar. Corrige las reglas de clasificación e inténtalo de nuevo.",
   "seeding.SEEDING_RULES_MISSING": "Esta fase no tiene reglas de clasificación, o sus partidos generados ya no coinciden con ellas. Añade reglas de clasificación o vuelve a generar los partidos de esta fase.",
   "seeding.SEEDING_SLOTS_MISMATCH": "Los partidos ya creados no encajan con las reglas de clasificación. Elimina la fase que los contiene, y las que vengan después, y usa Añadir fase.",
+  "seeding.SEEDING_SLOTS_MISMATCH.undo": "Los partidos ya creados no encajan con las reglas de clasificación. Pulsa Programar, abre History y usa Deshacer hasta que esos partidos desaparezcan; después vuelve a calcular la propuesta. Si no funciona, escribe a soporte.",
   "seeding.SEEDING_SOURCE_INCOMPLETE": "La fase de origen todavía no ha terminado. Complétala antes de calcular esta propuesta.",
   "seeding.SEEDING_BESTNTH_UNEQUAL_POOLS": "Estos grupos han jugado un número distinto de partidos, así que sus clasificaciones todavía no se pueden comparar.",
   "seeding.SEEDING_ALREADY_CONFIRMED": "Las posiciones de esta fase ya están cubiertas por una propuesta confirmada.",

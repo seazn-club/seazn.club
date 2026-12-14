@@ -20,6 +20,7 @@ import { fireStageRevalidate } from "./helpers";
 import { seedNextStage, type SeededStage } from "./carry-over";
 import { generateStageFixturesUnpublished } from "./generate";
 import { computeSeedProposal } from "./seed-proposal";
+import { addStageCanRestore } from "@/lib/add-stage-kinds";
 import { markDependentSeedProposalsStale } from "./seed-stale";
 import { TABLE_CUT_DRIFT_KINDS } from "@/lib/table-cut-drift";
 import { isFirstLossProgression, maybeProposePlate } from "../plate-field";
@@ -213,13 +214,14 @@ async function progressCompletedStage(
   current: { division_id: string; seq: number },
   result: CompleteResult,
 ): Promise<CompleteStageResult> {
-  const next = await withTenant(auth.orgId, async (tx) => {
-    const [row] = await tx<{ id: string; progression: Record<string, unknown> | null }[]>`
-      select id, progression from stages
+  // Every later stage: the first is the one to draw, and their kinds say whether a refusal of that draw may name delete-and-add-again.
+  const later = await withTenant(auth.orgId, (tx) =>
+    tx<{ id: string; kind: string; progression: Record<string, unknown> | null }[]>`
+      select id, kind, progression from stages
       where division_id = ${current.division_id} and seq > ${current.seq}
-      order by seq limit 1`;
-    return row ?? null;
-  });
+      order by seq`,
+  );
+  const next = later[0] ?? null;
   const nextProgression = next?.progression as (ProgressionSpec & { timing: "setup" | "on_complete" }) | null | undefined;
 
   await fireStageRevalidate(auth.orgId, stageId);
@@ -270,7 +272,8 @@ async function progressCompletedStage(
     // misconfiguration, not a "wait for it" case, and must propagate — same
     // as QUALIFICATION_INVALID does.
     try {
-      const proposal = await computeSeedProposal(auth, next!.id);
+      // Keeps a live draft of the same slate: a second press that saw the stage complete may have taken the division lock first.
+      const proposal = await computeSeedProposal(auth, next!.id, { refreshSameSlate: true });
       return { ...result, seed_proposal: { id: proposal.id, status: proposal.status } };
     } catch (err) {
       // F3 ultrareview finding 4 — this stage's completion committed in its
@@ -300,7 +303,7 @@ async function progressCompletedStage(
           409,
           err instanceof Error ? err.message : String(err),
           "STAGE_COMPLETED_SEEDING_FAILED",
-          { ...cause, stageId, nextStageId: next!.id },
+          { ...cause, stageId, nextStageId: next!.id, restorable: addStageCanRestore(later.map((s) => s.kind)) },
         );
       }
       if (!(err instanceof HttpError && err.code === "SEEDING_SOURCE_INCOMPLETE")) throw err;

@@ -63,6 +63,8 @@ describe("advanceOffer", () => {
                 nextStageId: "b",
                 nextStageName: "Next",
                 target: wantTarget,
+                // What Add stage offers, so what a deleted next stage could be put back as.
+                restorable: ["knockout", "stepladder", "double_elim"].includes(nextKind),
                 unfinished: 0,
                 waitingOn: null,
                 state: "finish",
@@ -161,6 +163,7 @@ const OFFER: AdvanceOffer = {
   nextStageId: "n1",
   nextStageName: "Knockout",
   target: "knockout",
+  restorable: true,
   unfinished: 0,
   waitingOn: null,
   state: "finish",
@@ -253,9 +256,10 @@ describe("advanceErrorText", () => {
     { label: "a plain Error", err: () => new Error(RAW), want: (ui) => ui["schedule.error.advanceFailed"] as string },
     { label: "a thrown string", err: () => RAW, want: (ui) => ui["schedule.error.advanceFailed"] as string },
     {
+      // Review round 3: permanent on a finished source, so never "reload and press again".
       label: "STAGE_NOT_READY for no named reason",
       err: () => new ApiV1Error(RAW, 409, "STAGE_NOT_READY"),
-      want: (ui) => ui["schedule.error.advanceFailed"] as string,
+      want: (ui) => t(ui, "schedule.error.seedingFailed", { reason: ui["schedule.error.completedSeedingSetupFaultSupport"] as string }),
     },
     {
       label: "a frozen timetable",
@@ -264,7 +268,7 @@ describe("advanceErrorText", () => {
     },
     {
       label: "a seeding code keeps its own sentence",
-      err: () => new ApiV1Error(RAW, 422, "SEEDING_SLOTS_MISMATCH"),
+      err: () => new ApiV1Error(RAW, 422, "SEEDING_SLOTS_MISMATCH", { restorable: true }),
       want: (_ui, errors) => errors["seeding.SEEDING_SLOTS_MISMATCH"] as string,
     },
     {
@@ -284,7 +288,7 @@ describe("advanceErrorText", () => {
       for (const c of cases) {
         const want = c.want(ui, errors);
         expect(want, `${locale}/${c.label}: premise - the dictionary has the sentence`).toEqual(expect.any(String));
-        const got = advanceErrorText(c.err(), msg, msgPlural, locale);
+        const got = advanceErrorText(c.err(), msg, msgPlural, locale, false);
         expect(got, `${locale}/${c.label}`).toBe(want);
         expect(got, `${locale}/${c.label}: never the raw text`).not.toContain("raw server english");
         checked++;

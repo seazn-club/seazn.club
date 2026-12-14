@@ -2708,6 +2708,8 @@
   "schedule.error.completedSeedingFailed": "Fase completada, pero no se pudo preparar la clasificación de la siguiente fase: {reason}",
   "schedule.error.completedSeedingUnknown": "recarga la página y vuelve a pulsar el botón",
   "schedule.error.completedSeedingSetupFault": "su formato o sus reglas de clasificación no se pueden cumplir con estos resultados. Elimina esa fase, y las que vengan después, y usa Añadir fase",
+  "schedule.error.completedSeedingSetupFaultSupport": "su formato o sus reglas de clasificación no se pueden cumplir con estos resultados. Escribe a soporte",
+  "schedule.error.seedingFailed": "No se pudo preparar la clasificación de la siguiente fase: {reason}",
   "schedule.error.advanceFailed": "No ha funcionado. Recarga la página y vuelve a pulsar el botón.",
   "schedule.notice.nothingToSchedule": "Nada que programar: no hay huecos libres o no queda nada sin programar.",
   "schedule.notice.placed": "Se colocaron {n} enfrentamiento(s).",

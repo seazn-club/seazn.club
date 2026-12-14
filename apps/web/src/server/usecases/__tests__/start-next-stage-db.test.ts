@@ -43,6 +43,21 @@ vi.mock("@/server/api-v1/auth", async (importOriginal) => ({
   requireResourceAuth: async () => routeAuth.current,
 }));
 
+// The one interleaving no timing can force: what runs between a completion committing and its own compute. Null everywhere else.
+const computeRace = vi.hoisted(() => ({ before: null as null | (() => Promise<void>) }));
+vi.mock("../stages/seed-proposal", async (importOriginal) => {
+  const real = await importOriginal<typeof import("../stages/seed-proposal")>();
+  return {
+    ...real,
+    computeSeedProposal: async (...args: Parameters<typeof real.computeSeedProposal>) => {
+      const before = computeRace.before;
+      computeRace.before = null;
+      await before?.();
+      return real.computeSeedProposal(...args);
+    },
+  };
+});
+
 const HAS_DB = !!process.env.DATABASE_URL;
 const GENERIC = { sportKey: "generic", variantKey: "score", entrantKind: "individual" as const };
 
@@ -299,7 +314,7 @@ const liveProposals = (stageId: string) =>
 
 /** What the button's card offers for a source stage with every match played. */
 const offerFor = (koId: string, state: AdvanceOffer["state"]): AdvanceOffer => ({
-  nextStageId: koId, nextStageName: "Finals", target: "knockout", unfinished: 0, waitingOn: null, state,
+  nextStageId: koId, nextStageName: "Finals", target: "knockout", restorable: true, unfinished: 0, waitingOn: null, state,
 });
 
 /** POST /stages/{id}/seed-proposal through the real route. `body` undefined: no body at all (an API caller). */
@@ -345,6 +360,21 @@ describe.skipIf(!HAS_DB)("a second press of the start button (review I4)", () =>
     expect(await Promise.all([press(r), press(r)])).toEqual(["drawn", "drawn"]);
     expect(await matchesOf(r.koId)).toHaveLength(3);
     expect((await liveProposals(r.koId)).filter((p) => p.status === "draft")).toHaveLength(1);
+  });
+
+  it("a completion whose own compute lands after another press keeps the draft that press wrote", async () => {
+    const r = await leagueToKnockout(4, 4);
+    await decideBySeed(r.auth, r.leagueId);
+    let other = "";
+    computeRace.before = async () => {
+      // The second press: the stage already reads complete, so it asks for the draft, and it takes the division lock first.
+      other = await postProposal(r.auth, r.koId, { keep_same_slate: true });
+    };
+    const out = await completeStage(r.auth, r.leagueId);
+    expect(other, "premise: the other press wrote a draft first").not.toBe("");
+    expect(out.seed_proposal?.id).toBe(other);
+    expect(await liveProposals(r.koId), "nothing was staled").toEqual([{ id: other, status: "draft" }]);
+    expect((await confirmSeedProposal(r.auth, r.koId, { proposalId: other })).filled).toBe(4);
   });
 
   it("a stale tab's press keeps the draft another organiser is reading; the organiser's Recompute still replaces it", async () => {
@@ -510,5 +540,48 @@ describe.skipIf(!HAS_DB)("removing the waiting matches withdraws the draft that 
     expect(await matchesOf(other!.id), "premise: Undo took the other stage's matches").toHaveLength(0);
     expect(await statuses(r.koId)).toEqual(["draft"]);
     expect(await matchesOf(r.koId)).toHaveLength(3);
+  });
+});
+
+// Review round 3: "delete the stage" is a way out only where Add stage can put it back, so the server says which it is.
+describe.skipIf(!HAS_DB)("a mismatch refusal says whether the stage could be added again (review round 3)", () => {
+  it("a knockout: yes, on the direct door and inside the completion", async () => {
+    const r = await leagueToKnockout(4, 2);
+    await generateStageFixtures(r.auth, r.koId);
+    await decideBySeed(r.auth, r.leagueId);
+    await sql`update stages set progression = jsonb_set(progression, '{sources,0,take,0,to}', '4') where id = ${r.koId}`;
+    const wrapped = await refusal(completeStage(r.auth, r.leagueId));
+    expect(wrapped?.extra).toMatchObject({ cause: "SEEDING_SLOTS_MISMATCH", restorable: true });
+    const direct = await refusal(computeSeedProposal(r.auth, r.koId));
+    expect([direct?.code, direct?.extra?.restorable]).toEqual(["SEEDING_SLOTS_MISMATCH", true]);
+  });
+
+  it("Super groups: no, and the Undo its sentence names gets the organiser to a draft", async () => {
+    const r = await templateRig("super-groups");
+    const [first, second] = r.stages;
+    expect(second!.kind).toBe("group");
+    await generateStageFixtures(r.auth, second!.id);
+    const drawnBefore = (await matchesOf(second!.id)).length;
+    expect(drawnBefore, "premise: the second tier holds its waiting matches").toBeGreaterThan(0);
+    await decideBySeed(r.auth, first!.id);
+    const [{ n }] = await sql<{ n: number }[]>`
+      select (progression->'sources'->0->'take'->0->>'n')::int as n from stages where id = ${second!.id}`;
+    expect(n, "premise: a top-n-per-group take").toBeGreaterThan(0);
+    await sql`update stages set progression = jsonb_set(progression, '{sources,0,take,0,n}', ${sql.json((n + 1) as never)}) where id = ${second!.id}`;
+
+    const wrapped = await refusal(completeStage(r.auth, first!.id));
+    expect(wrapped?.extra).toMatchObject({ cause: "SEEDING_SLOTS_MISMATCH", restorable: false });
+    const direct = await refusal(computeSeedProposal(r.auth, second!.id));
+    expect([direct?.code, direct?.extra?.restorable]).toEqual(["SEEDING_SLOTS_MISMATCH", false]);
+
+    // What the sentence says: Undo until those matches are gone, then work out the draw again.
+    let steps = 0;
+    while ((await matchesOf(second!.id)).length > 0 && steps < 5) {
+      await undoDivision(r.auth, r.divisionId);
+      steps++;
+    }
+    expect(await matchesOf(second!.id), `matches gone after ${steps} Undo`).toHaveLength(0);
+    expect((await computeSeedProposal(r.auth, second!.id)).status).toBe("draft");
+    expect((await matchesOf(second!.id)).length, "drawn for the rules as they stand now").toBeGreaterThan(drawnBefore);
   });
 });

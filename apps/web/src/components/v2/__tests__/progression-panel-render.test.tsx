@@ -37,6 +37,7 @@ function baseProps(overrides: Partial<ProgressionPanelProps> = {}): ProgressionP
     stageNames: STAGE_NAMES,
     departedEntrantIds: [],
     confirmedDrawReopens: false,
+    restorable: true,
     locale: "en",
     canEdit: true,
     ...overrides,
