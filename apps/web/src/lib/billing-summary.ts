@@ -62,7 +62,8 @@ export function summaryAction(s: SummaryActionInput): SummaryActionId | null {
     // Past due with nothing open to retry: Your plan hides the interval switch and Cancel while a payment is failing, so "Change plan"
     // would land on nothing. The way out is the card, and its section exists only when the Stripe read answered.
     if (s.status === "past_due") return s.hasOverview ? "updateCard" : null;
-    if (!s.hasCard) return "addCard";
+    // "Add a card" anchors the payment section, which is drawn only when the Stripe read answered, exactly as "Update card" does.
+    if (!s.hasCard) return s.hasOverview ? "addCard" : null;
     return "changePlan";
   }
   // Paid with no live Stripe subscription (a staff comp, or a departed organisation's dead id): there is no card subscription to add a

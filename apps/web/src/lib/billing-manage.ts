@@ -41,6 +41,9 @@ export interface IntervalPreview {
   newPeriodEnd: string | null;
   /** The recurring amount at the new interval (SET price point, sub currency). */
   renewalAmountMinor: number | null;
+  /** The percent of the subscription's discount that the invoice this preview quotes carries (the amount charged today, or the first charge
+   *  after a trial); null when that invoice carries none, and for an amount coupon (there is no percent to say). */
+  discountPercent: number | null;
   /** Echo back to POST /api/billing/interval so actual == previewed. */
   prorationDate: number;
 }
@@ -401,6 +404,18 @@ export function upcomingFrom(invoice: {
  */
 export function discountUnspent(discount: DiscountSummary | null, upcoming: UpcomingInvoice | null): boolean {
   return discount !== null && upcoming !== null && upcoming.discountMinor > 0;
+}
+
+/**
+ * The percent the confirm panel of an interval switch says is inside its figure: the subscription's discount, when the preview invoice
+ * Stripe returned really carries it. The same predicate as the billing page's discount line (`discountUnspent`), asked of the previewed
+ * invoice instead of the upcoming one, so the two can never disagree about whether a discount is still to come.
+ */
+export function previewDiscountPercent(
+  discount: DiscountSummary | null,
+  invoice: Parameters<typeof upcomingFrom>[0],
+): number | null {
+  return discountUnspent(discount, upcomingFrom(invoice)) ? (discount?.percentOff ?? null) : null;
 }
 
 const DISCOUNT_SYMBOL: Record<string, string> = { usd: "$", eur: "€", gbp: "£", inr: "₹" };

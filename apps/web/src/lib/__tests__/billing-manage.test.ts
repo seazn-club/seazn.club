@@ -9,6 +9,7 @@ import {
   buildApplyPromoParams,
   discountSummary,
   discountUnspent,
+  previewDiscountPercent,
   upcomingFrom,
   taxIdRows,
   buildSetupIntentParams,
@@ -541,6 +542,30 @@ describe("discountUnspent", () => {
     expect(discountUnspent(discount, spent)).toBe(false);
     expect(discountUnspent(null, unspent)).toBe(false);
     expect(discountUnspent(discount, null)).toBe(false);
+  });
+});
+
+describe("previewDiscountPercent (the interval switch's confirm panel)", () => {
+  // The same fixtures as `discountUnspent` above: a 35 percent sale on a 128.99 list invoice reads 83.84, with 45.15 off.
+  const percent = discountSummary([
+    { id: "di_5", source: { type: "coupon", coupon: { id: "co_5", name: "Pro sale", percent_off: 35, duration: "once" } }, promotion_code: null },
+  ]);
+  const amount = discountSummary([
+    { id: "di_6", source: { type: "coupon", coupon: { id: "co_6", name: "Five off", amount_off: 500, currency: "usd", duration: "once" } }, promotion_code: null },
+  ]);
+  const carries = { total: 8384, subtotal: 12899, currency: "usd", total_discount_amounts: [{ amount: 4515 }] };
+  const plain = { total: 12899, subtotal: 12899, currency: "usd", total_discount_amounts: [] };
+
+  it("reads the coupon's percent when the previewed invoice really carries the discount", () => {
+    expect(percent?.percentOff).toBe(35);
+    expect(previewDiscountPercent(percent, carries)).toBe(35);
+  });
+
+  it("is null when the previewed invoice carries no discount, when nothing is attached, and for an amount coupon (no percent to say)", () => {
+    expect(previewDiscountPercent(percent, plain)).toBeNull();
+    expect(previewDiscountPercent(null, carries)).toBeNull();
+    expect(amount?.amountOffMinor).toBe(500);
+    expect(previewDiscountPercent(amount, carries)).toBeNull();
   });
 });
 

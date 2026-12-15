@@ -35,6 +35,7 @@ import {
   invoiceRows,
   needsRenewalResync,
   paymentMethodRows,
+  previewDiscountPercent,
   summarizeIntervalPreview,
   taxIdRows,
   upcomingFrom,
@@ -712,6 +713,9 @@ interface IntervalContext {
    *  below is keyed by (planKey, interval) and reads it. */
   planKey: string;
   trialEnd: string | null;
+  /** The subscription's own discount (the Pro sale, or a promotion code), read with the subscription: the confirm panel says its percent
+   *  when the previewed invoice carries it. */
+  discount: DiscountSummary | null;
 }
 
 /**
@@ -752,7 +756,11 @@ async function resolvePriceChange(
   if (!priceId)
     throw new HttpError(503, "Billing is not yet configured. Please contact support.");
 
-  const stripeSub = await getStripe().subscriptions.retrieve(sub.stripe_subscription_id);
+  // The discount is expanded for the confirm panel's "Includes your N% first-payment discount" (dahlia moved discount.coupon under
+  // discount.source, as in getBillingOverview).
+  const stripeSub = await getStripe().subscriptions.retrieve(sub.stripe_subscription_id, {
+    expand: ["discounts.source.coupon", "discounts.promotion_code"],
+  });
   // The PLAN item — the caller puts `itemId` straight into a price SWAP, so
   // `data[0]` picking an add-on rider would move the RIDER onto the plan price
   // and leave the plan itself untouched (#329). Unresolvable is a 500 for the
@@ -815,6 +823,7 @@ async function resolvePriceChange(
     currency: sub.currency ?? stripeSub.currency ?? "usd",
     planKey,
     trialEnd: sub.trial_end,
+    discount: discountSummary(stripeSub.discounts),
   };
 }
 
@@ -848,7 +857,7 @@ async function resolveIntervalChange(
  * rather than throwing — a failed quote hides one line of the dialog; it must
  * not break the whole preview.
  */
-async function renewalAmountMinorFor(ctx: IntervalContext): Promise<number | null> {
+async function renewalQuoteFor(ctx: IntervalContext): Promise<{ amountMinor: number; discountPercent: number | null } | null> {
   try {
     const invoice = await getStripe().invoices.createPreview({
       customer: ctx.customerId,
@@ -858,7 +867,8 @@ async function renewalAmountMinorFor(ctx: IntervalContext): Promise<number | nul
       subscription_details: { items: intervalChangeItems(ctx) },
       preview_mode: "recurring",
     });
-    return invoice.total;
+    // The percent is asked of THIS invoice: while the group is trialing, it is the first charge after the trial.
+    return { amountMinor: invoice.total, discountPercent: previewDiscountPercent(ctx.discount, invoice) };
   } catch {
     return null;
   }
@@ -870,7 +880,8 @@ export async function previewIntervalChange(
 ): Promise<IntervalPreview> {
   const ctx = await resolveIntervalChange(orgId, target);
   const prorationDate = Math.floor(Date.now() / 1000);
-  const renewalAmountMinor = await renewalAmountMinorFor(ctx);
+  const renewal = await renewalQuoteFor(ctx);
+  const renewalAmountMinor = renewal?.amountMinor ?? null;
 
   // Trialing: nothing has been paid, nothing is due today — the first charge
   // is the plain new price at trial end. No PRORATION call needed (the
@@ -889,6 +900,7 @@ export async function previewIntervalChange(
       currency: ctx.currency,
       newPeriodEnd: ctx.trialEnd,
       renewalAmountMinor,
+      discountPercent: renewal?.discountPercent ?? null,
       prorationDate,
     };
   }
@@ -912,6 +924,7 @@ export async function previewIntervalChange(
     currency: s.currency,
     newPeriodEnd: s.newPeriodEnd,
     renewalAmountMinor,
+    discountPercent: previewDiscountPercent(ctx.discount, invoice),
     prorationDate,
   };
 }

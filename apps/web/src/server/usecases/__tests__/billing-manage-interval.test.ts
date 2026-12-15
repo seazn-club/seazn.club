@@ -287,6 +287,58 @@ describe("previewIntervalChange price-id selection", () => {
   });
 });
 
+// The first-payment discount in the confirm panel (plan-billing-redesign PR 6, Task 9, F4). The panel's line reads `discountPercent`, so the
+// REAL producer is driven here: a subscription carrying a 35 percent sale coupon (the measured shape of lib/__tests__/billing-manage.test.ts),
+// and a previewed invoice that does, or does not, carry the discount (a 128.99 list invoice reads 83.84, with 45.15 off).
+describe("previewIntervalChange carries the sale's percent when the previewed invoice carries the discount", () => {
+  const SALE = [
+    { id: "di_5", source: { type: "coupon", coupon: { id: "co_5", name: "Pro sale", percent_off: 35, duration: "once" } }, promotion_code: null },
+  ];
+  const withSale = (over: Record<string, unknown> = {}) => {
+    stripeMock.retrieveSubscription.mockResolvedValue({
+      status: "active",
+      currency: "usd",
+      discounts: SALE,
+      items: { data: [{ id: "si_1", quantity: 1, price: { id: "price_pro_m" } }] },
+      ...over,
+    });
+  };
+  const invoice = (total: number, discount: number) => ({
+    total,
+    subtotal: 12_899,
+    currency: "usd",
+    total_discount_amounts: discount > 0 ? [{ amount: discount }] : [],
+    lines: { data: [{ amount: 12_899, period: { end: 1_800_000_000 }, pricing: { price_details: { price: "price_pro_y" } } }] },
+  });
+
+  it("asks Stripe for the subscription with its discount expanded, and says 35 when the proration invoice carries it", async () => {
+    db.sub = sub({ plan_key: "pro" });
+    withSale();
+    stripeMock.createPreview.mockImplementation(() => Promise.resolve(invoice(8_384, 4_515)));
+    const preview = await previewIntervalChange(ORG_ID, "annual");
+    expect(stripeMock.retrieveSubscription).toHaveBeenCalledWith("sub_1", { expand: ["discounts.source.coupon", "discounts.promotion_code"] });
+    expect(preview.discountPercent).toBe(35);
+    expect(preview.dueTodayMinor).toBe(8_384);
+  });
+
+  it("says nothing when the previewed invoice carries no discount, even though one is attached", async () => {
+    db.sub = sub({ plan_key: "pro" });
+    withSale();
+    stripeMock.createPreview.mockImplementation(() => Promise.resolve(invoice(12_899, 0)));
+    expect((await previewIntervalChange(ORG_ID, "annual")).discountPercent).toBeNull();
+  });
+
+  it("a trialing group: the first charge after the trial is the recurring quote, and it names the discount it carries", async () => {
+    db.sub = sub({ plan_key: "pro", status: "trialing", trial_end: "2026-12-28T00:00:00.000Z" });
+    withSale({ status: "trialing" });
+    stripeMock.createPreview.mockImplementation(() => Promise.resolve(invoice(8_384, 4_515)));
+    const preview = await previewIntervalChange(ORG_ID, "annual");
+    expect(preview.trialing).toBe(true);
+    expect(preview.renewalAmountMinor).toBe(8_384);
+    expect(preview.discountPercent).toBe(35);
+  });
+});
+
 describe("applyIntervalChange", () => {
   it("invalidates cached entitlements after syncSubscription — the price changes here", async () => {
     db.sub = sub({ plan_key: "pro" });

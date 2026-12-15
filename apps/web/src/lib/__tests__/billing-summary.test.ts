@@ -36,12 +36,14 @@ describe("summaryAction: one action per state (addendum 2.2)", () => {
     // Past due with nothing open to retry: fix the card (the payment section), but only when that section is on the page.
     ["past due, no open invoice: Update card", { ...base, status: "past_due" }, "updateCard"],
     ["past due, no open invoice, no Stripe read: no action", { ...base, status: "past_due", hasOverview: false }, null],
+    // "Add a card" anchors #payment-methods, which is drawn only when the Stripe read answered: no read, no anchor.
+    ["no card and no Stripe read: no action (the payment section is not drawn)", { ...base, status: "trialing", hasCard: false, hasOverview: false }, null],
     ["Community: Start free trial", { ...base, isPaid: false, viewer: "community", trialAvailable: true, hasStripeSubscription: false, hasCard: false }, "startTrial"],
     ["a covered guest owner: none", { ...base, viewer: "covered" }, null],
   ];
 
   it("returns the addendum's action for each state, and every case returns exactly one id", () => {
-    expect(STATES.length, "anti-vacuity: the cases ran").toBe(11);
+    expect(STATES.length, "anti-vacuity: the cases ran").toBe(12);
     for (const [name, input, expected] of STATES) {
       const got = summaryAction(input);
       expect(got, name).toBe(expected);
