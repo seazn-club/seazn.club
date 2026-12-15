@@ -45,7 +45,7 @@ import { computeAiDiff, ghostToneFor, type AiConsoleFixture } from "./board/ai-d
 import { ConflictsBadge, ConflictsPanel } from "./board/conflicts-panel";
 import { MovePanel } from "./board/move-panel";
 import { AdvancedToolsPanel } from "./board/advanced-tools-panel";
-import { advancedToolsLayout } from "./board/advanced-tools";
+import { advancedToolsLayout, latestRoundWaiting } from "./board/advanced-tools";
 import { ScheduleGateDialog, type GateAction } from "./board/schedule-gate-dialog";
 import { ScheduleResultStrip } from "./board/result-strip";
 import { SettingsPanel } from "./board/settings-panel";
@@ -793,7 +793,8 @@ export function ScheduleBoard({
   );
   // What stays in the open and what sits behind the Advanced control: a stage
   // with nothing scheduled keeps a stand-alone Auto-schedule (the first-time
-  // organiser's way in); the whole-day shift is the division board's only.
+  // organiser's way in), and so does a stage paired round by round while its
+  // newest round is unscheduled; the whole-day shift is the division board's only.
   // `single` alone is not "the division board": a competition with ONE division
   // also has `single` set on its competition board. Only the competition page
   // passes `competition`, so that prop is what tells the two boards apart.
@@ -802,6 +803,7 @@ export function ScheduleBoard({
     scheduledInStage: activeStage
       ? board.filter((f) => f.stage_id === activeStage.id && f.scheduled_at !== null).length
       : 0,
+    latestRoundWaiting: activeStage ? latestRoundWaiting(board, activeStage) : false,
   });
   /** The params of whichever run last populated `actions.lastRun`, so the
    *  infeasible escape hatch can repeat the SAME request with
