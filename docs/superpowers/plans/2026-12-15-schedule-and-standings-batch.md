@@ -1,0 +1,176 @@
+# Schedule and Standings Batch Implementation Plan
+
+> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
+
+**Goal:** Finish the board redesign, the locked-match message, and the 19 walkthrough items of groups G7 and G8 on one branch.
+
+**Architecture:** Display and wiring changes over existing use cases. One scheduling path, one court resolver, one time zone resolver, one standings view; no second copy of any of them. No engine change.
+
+**Tech Stack:** Next.js app in `apps/web` (read `apps/web/AGENTS.md`), TypeScript, zod, vitest (node, no DOM), Playwright (CI only), `@seazn/engine` 12.1.0.
+
+**Spec:** `docs/superpowers/specs/2026-12-15-schedule-and-standings-batch-design.md`. Tasks 1 to 11 are written in `docs/superpowers/plans/2026-12-06-schedule-board-redesign.md` and are not repeated here.
+
+## Global Constraints
+
+The 2026-12-06 plan's Global Constraints apply, with these newer rules in force over it:
+
+- One branch, `feat/schedule-and-standings`; one pull request at the end. The three-PR split, its branch names and its per-PR gates are void.
+- Happy-path tests only for new work, few of them. Mutation steps and edge sweeps in Tasks 1 to 11 are skipped. Existing tests must still pass.
+- Per task: one `implementer-sonnet` and one `reviewer-sonnet`, effort high. Final whole-branch review: `reviewer` (Opus).
+- Line numbers come from a7c70eb075 or older. Re-pin before editing.
+- Strings in en, es, fr and nl. Help, blog and marketing follow in this branch (docs-follow-product skill).
+- Tasks run one after another in one worktree: they share the dictionaries and the board file.
+
+## Corrections to Tasks 1 to 11
+
+- **Task 1:** the stand-alone Auto-schedule button is replaced by Task 12's form. Keep `standaloneAuto`; Task 12 reads it.
+- **Task 8:** `lib/match-length.ts` already exists and holds sport defaults. Create `lib/stage-match-length.ts` instead, same interface.
+- **Task 8, added step:** a division with no saved settings row gets `defaultMatchMinutes(sportKey, variantKey)` from `lib/match-length.ts` as its `matchMinutes`, in `loadSettings` (`server/usecases/schedule/settings.ts`). Test: a 5-a-side division with no row loads 40; a saved 25 loads 25.
+- **Task 10:** re-measure the file list; main has moved.
+
+## Review Focus
+
+1. An organisation with one venue and no picked courts must schedule exactly as today. Pinned in Task 12.
+2. A match in play now, on a court shared with another competition, must still show as in use. Pinned in Task 15.
+3. An organiser whose browser is in another zone than the event sees event times everywhere. Pinned in Task 16.
+4. A search in a long list finds a row that is not drawn yet. Pinned in Task 22.
+5. An old `?tab=health` link still opens Health. Pinned in Task 13.
+
+## Order
+
+| Batch | Tasks | Covers |
+|---|---|---|
+| 1. Board toolbar | 1, 2, 3, 3b, 3c, 4 | Redesign: Advanced, warnings, QR sheets, AI three steps, grey cards, header |
+| 2. Simple start | 12, 13, 14 | #96, #98, #206, #94, #97, #100 |
+| 3. Match day and time zone | 15, 16 | #93, #95 |
+| 4. Standings | 17, 18, 19, 20, 21 | #122, #286, #287, #285, #288, #311, #283, #346, #254 |
+| 5. Long lists | 22 | #278, #279 |
+| 6. Exact times | 5, 6, 7 | Redesign: row size, any minute |
+| 7. Match length | 8, 9, 10, 11 | Redesign: length per stage; sport default |
+| 8. Locked matches, finish | 23, 24 | Locked matches; docs, full e2e, Opus review, pull request |
+
+---
+
+### Task 12: Simple schedule form and court choice (#96, #206)
+
+**Files:** create `components/v2/board/quick-schedule.tsx`; modify `components/v2/schedule-board.tsx` (mount, Auto-schedule dialog), dictionaries. Test: `components/v2/board/__tests__/quick-schedule.test.tsx`; the e2e spec that covers Auto-schedule.
+
+**Interfaces:**
+- Consumes: `advancedToolsLayout(...).standaloneAuto` (Task 1), the settings save and the `autoSchedule` action the board already calls, `CourtMultiPicker`.
+- Produces: `needsCourtChoice(i: { pickedCourtIds: readonly string[]; venueCount: number }): boolean` (true when none are picked and `venueCount > 1`); `QuickSchedule(props: { startAt: string | null; matchMinutes: number; pickedCourtIds: readonly string[]; venueCount: number; onRun: (v: { startAt: string; matchMinutes: number; courts: string[] }) => void })`, testid `board-quick-schedule`.
+
+- [ ] Failing tests: none picked and 2 venues is `true`; none picked and 1 venue is `false`; one picked and 2 venues is `false`. Markup shows the three fields and one button.
+- [ ] Implement. `onRun` saves the settings, then runs the existing Auto-schedule. The Auto-schedule dialog lists the court names it will use and opens the court choice when `needsCourtChoice`.
+- [ ] e2e: new division, fill the form, press the button, matches appear only on the chosen court.
+- [ ] Commit `feat(board): schedule from one short form, on the courts you pick`.
+
+### Task 13: Tabs, terms, publish label (#96, #100, #97)
+
+**Files:** `app/o/[orgSlug]/c/[compSlug]/d/[divSlug]/schedule/page.tsx` (tabs, ~63 and ~293), `components/v2/schedule-board.tsx` (labels, publish ~1624), `components/v2/board/unreleased-banner.tsx` (~189), dictionaries, help pages. Test: one page-tab test beside the existing ones; the e2e specs that click these tabs.
+
+**Interfaces:** Produces `PRIMARY_TABS = ["board", "settings", "courts"]` and `MORE_TABS = ["health", "constraints", "officials", "history"]`.
+
+- [ ] Failing test: the two lists together equal the existing tab set; a `MORE_TABS` tab that is open shows as current on "More".
+- [ ] Implement with translated names. New labels per the spec's "Terms". The publish button reads "Publish schedule to players"; its dialog says: "Players and visitors see these times on the public page, and calendar feeds update. No email or message is sent."
+- [ ] e2e: open `?tab=health` directly; publish through the dialog.
+- [ ] Commit `feat(board): fewer tabs, plainer words, publish says who sees it`.
+
+### Task 14: Add a court from the board; open on the event day (#98, #94)
+
+**Files:** `components/v2/board/board-grid.tsx` (court header), `components/v2/shared/court-multi-picker.tsx` (~274), `components/v2/schedule-board.tsx` (day choice ~982), dictionaries. Test: a pure test for the day choice; the court e2e spec.
+
+**Interfaces:** Produces `openingDay(i: { proposalDay: string | null; firstMatchDay: string | null; divisionStart: string | null; competitionStart: string | null; today: string }): string`, first non-null in that order.
+
+- [ ] Failing test: each of the five inputs wins when those before it are null.
+- [ ] Implement. "+ Add court" reuses the Directory's court form and its create action (find it; do not write a second form), then adds the new court to the division's picked courts. Editors only.
+- [ ] e2e: add a court from the board; its column appears.
+- [ ] Commit `feat(board): add a court in place, open on the event day`.
+
+### Task 15: Match Day shows this event's courts (#93)
+
+**Files:** `server/usecases/match-day.ts` (court set ~502 to 554, holders ~564), `server/usecases/court-candidates.ts` (only if a flag is needed), dictionaries. Test: the existing match-day DB test file.
+
+- [ ] Failing DB tests: a division with no picked courts and one match today on court A lists A only; a match in play elsewhere with its last score event 25 hours ago does not hold its court; one with an event 5 minutes ago does.
+- [ ] Implement. Activity is the newest `score_events` row of the match, else its start event. Do not change the match itself. Check who else calls the holders read (starting a match on a held court, for one) and apply the same 24 hours there, or report why not.
+- [ ] Commit `fix(match-day): only this event's courts, stale matches free theirs`.
+
+### Task 16: One time zone for the event (#95)
+
+**Files:** the organisation creation form and its use case (find by the create route), `components/v2/history-panel.tsx` (~373, ~562), `components/v2/division-builder.tsx` (~263), the division schedule page (prompt), dictionaries. Test: beside the organisation create use case; a pure test for the builder's start time.
+
+- [ ] Failing tests: creating an organisation with `Europe/London` stores it; an invalid zone is refused; the builder turns 09:00 typed for a `Europe/Madrid` event into 08:00 UTC in January.
+- [ ] Implement with `resolveVenueTz`, `isoFromZonedDateTime` and the existing zone picker. The prompt shows only to people who may edit organisation settings, only while the organisation has no zone.
+- [ ] Commit `feat(time): ask for the event's time zone once, use it on every screen`.
+
+### Task 17: Player names and honest ties (#122, #286, #287)
+
+**Files:** `components/public-site/standings-table.tsx` (~153 to 170, ~251), `server/public-site/standings-view.ts` (~541, ~738), `lib/matches-hub.ts` (~274), `server/public-site/competition-hub.ts` (~1158), the organiser standings mount, dictionaries. Test: the existing standings-view and hub tests.
+
+**Interfaces:** Produces `tieSummary(names: readonly string[], points: number): { shown: string[]; others: number }`, with at most 3 shown.
+
+- [ ] Failing tests: a chess table is headed "Player" and its hub tab reads "Players"; a football table is unchanged; 16 rows marked `tieUnbroken` on 1 point all read "=1" and the next reads 17; 179 tied names give a count, not a list.
+- [ ] Implement. Decide "individual" from the division's entrant kind, not the sport key. Display only: the ranks used for seeding and qualification are not touched. A division hub mixing teams and individuals reads "Entrants".
+- [ ] Commit `feat(standings): players are players, ties read as ties`.
+
+### Task 18: Late entrants and withdrawn rows (#285, #288, #311)
+
+**Files:** `server/engine-db/competition/stage-inputs.ts` (~303 to 344), `server/engine-db/competition/standings.ts` (~330 to 367), `lib/table-withdrawal.ts`, `server/public-site/standings-view.ts`, `components/public-site/standings-table.tsx`, dictionaries. Test: the existing standings DB tests.
+
+- [ ] Failing DB tests: import 2 players during round 1 of a Swiss and both have a row with 0 points and `joinsRound` 2; once paired, the label is gone; a withdrawn Swiss player on 1 point is below every active player; the league order is unchanged.
+- [ ] Implement in the view, not in what pairing reads: the pairing input and the stored standings keep their order. Grey withdrawn rows at 4.5:1 contrast.
+- [ ] Commit `feat(standings): late players are listed, withdrawn players go last`.
+
+### Task 19: "Not paired this round" folds (#283)
+
+**Files:** `components/v2/stages-panel.tsx` (~2561), dictionaries. Test: beside the panel's existing tests.
+
+- [ ] Failing test: 200 names give the count and a closed list; 3 names are shown as today.
+- [ ] Implement with a native `<details>`, folded above 10 names.
+- [ ] Commit `feat(swiss): fold the list of players not paired`.
+
+### Task 20: Final places on the Standings tab (#346)
+
+**Files:** `app/o/[orgSlug]/c/[compSlug]/d/[divSlug]/page.tsx` (~571, ~667, ~1440). Test: the e2e spec that finishes a knockout.
+
+- [ ] Read `finalPlacesOfDivision` for the Standings tab too and show the card the Fixtures tab uses. The "No table stages" line stays only when there is neither a table nor a place. Before the final it says "Places appear as matches finish."
+- [ ] e2e: finish a 4-entrant knockout; the Standings tab names the winner.
+- [ ] Commit `feat(standings): knockout final places on the Standings tab`.
+
+### Task 21: The withdraw dialog says what will happen (#254)
+
+**Files:** `components/v2/entrants-panel.tsx` (withdraw dialog ~1020), `server/usecases/withdrawal.ts` (~562), dictionaries. Test: the existing withdrawal DB tests.
+
+**Interfaces:** Produces `withdrawalPreview(...): Promise<{ played: number; total: number; effect: "voided" | "walkovers"; matches: number }>`, computed by the same engine call the withdrawal makes.
+
+- [ ] Tell index1 before starting: this dialog is in the file it plans to change (its G5; also G9 #215 and #255).
+- [ ] Failing DB tests: 2 of 4 played gives `walkovers`, 2; 1 of 4 gives `voided`, 4. The preview equals what the withdrawal then does.
+- [ ] Implement; the dialog shows one sentence for this entrant.
+- [ ] Commit `feat(entrants): withdrawing shows its effect first`.
+
+### Task 22: Search and paging in long lists (#278, #279)
+
+**Files:** `components/public-site/standings-table.tsx`, `lib/run-sheet-paging.ts` (~20), `components/v2/desk/run-sheet.tsx` (~1153), the division page (~296, board-game exception), dictionaries. Test: the existing run-sheet paging tests; one new pure test.
+
+**Interfaces:** Produces `visibleRows<T>(rows: readonly T[], i: { query: string; nameOf: (r: T) => string; limit: number }): { rows: T[]; total: number }` in `lib/visible-rows.ts`. The query is applied before the limit.
+
+- [ ] Not the Entrants tab: index1 owns it (D9). Offer it `visibleRows`.
+- [ ] Failing tests: 200 rows, limit 50, a query matching row 180 returns that row; an empty query returns 50 of 200.
+- [ ] Implement: standings search and "Show more" above 50 rows; chess fixtures grouped by round; a round filter beside the chips. Read first why board games are excluded from round paging, and report it.
+- [ ] e2e: in a long division, search a name low in the table.
+- [ ] Commit `feat(lists): search and page long standings and fixtures`.
+
+### Task 23: Say which locked match is in the way
+
+**Files:** `server/usecases/schedule/auto.ts`, the left-out message on the board, dictionaries. Test: the existing auto-schedule DB tests.
+
+- [ ] Reproduce: a league whose last-round match is locked early; run Auto-schedule with the solver unreachable and with it running. Record how many matches are left out in each. If neither leaves any out, stop, report, and skip the rest of this task.
+- [ ] Failing test: the left-out result carries the locked match's id, and the message names it and its time.
+- [ ] Implement in the app only. Write down the engine cause for a separate engine task.
+- [ ] Commit `feat(schedule): name the locked match that blocks the rest`.
+
+### Task 24: Finish
+
+- [ ] Docs sweep: help, blog, marketing. "Publish to players in one click" in marketing stays true only if Task 13's dialog is worded as planned.
+- [ ] Rebase on main. Scoped vitest rerun. Screenshots at 1280, 768 and 320 of every changed screen, for the owner's sign-off.
+- [ ] One full e2e run on the branch. `reviewer` (Opus) on the whole branch; fix; re-run what changed.
+- [ ] Open the pull request with the Task 10 table, a line per walkthrough item, and "Found, not fixed". Merge on the owner's word.
