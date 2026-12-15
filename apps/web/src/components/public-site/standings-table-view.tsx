@@ -620,7 +620,7 @@ export function StandingsTableView({
                             It also earns its keep in the 162px preview column:
                             a colour block is read before a two-letter
                             monogram. */}
-                        <EntityLogo src={r.badgeUrl} name={r.name} colour={r.colour} size={20} />
+                        <EntityLogo src={r.badgeUrl} name={r.name} colour={r.colour} colourStep={r.colourStep} size={20} />
                         {/* `truncate` needs `min-w-0` on the whole ancestor
                             chain, not just this span. An Out row reads muted,
                             as its marker does (spec §5). Below `md` (P4 option

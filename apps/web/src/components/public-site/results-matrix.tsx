@@ -23,6 +23,9 @@ interface Props {
    *  DISQUALIFIED entrant reads as a plain walkover, never "withdrew". Absent, the words follow the outcome alone. */
   entrantStatuses?: Readonly<Record<string, string>>;
   entrantLogos?: Record<string, string | null>;
+  /** Palette steps for the division's NAMESAKES (`colourSteps`, P1 g5) - the public division page passes them; the organiser's
+   *  page does not (it numbers its duplicates instead). Only the axis' entries travel into the grid's data. */
+  entrantColourSteps?: Record<string, number>;
   /** Fixtures of ONE pool/stage scope; pairings outside entrantIds are ignored. */
   fixtures: PublicFixture[];
   fixtureHref: (fixtureId: string) => string;
@@ -41,6 +44,7 @@ export function resultsGridData({
   entrantNames,
   entrantStatuses,
   entrantLogos,
+  entrantColourSteps,
   fixtures,
   fixtureHref,
   dict,
@@ -75,6 +79,7 @@ export function resultsGridData({
     entrantIds,
     names: Object.fromEntries(entrantIds.map((id) => [id, nameOf(id)])),
     logos: entrantLogos ? Object.fromEntries(entrantIds.map((id) => [id, entrantLogos[id] ?? null])) : null,
+    ...(entrantColourSteps ? { colourSteps: Object.fromEntries(entrantIds.filter((id) => entrantColourSteps[id]).map((id) => [id, entrantColourSteps[id]!])) } : {}),
     cells,
     corner: t(dict, "division.resultsGrid.corner"),
     live: t(dict, "matchesHub.live"),

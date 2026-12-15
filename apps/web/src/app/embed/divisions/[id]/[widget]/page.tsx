@@ -12,6 +12,7 @@ import { resolveEntrantBadge } from "@/lib/entrant-badge";
 import { publicThemeStyle } from "@/lib/public-theme";
 import type { MetricSpecLike } from "@/lib/public-site";
 import { StandingsTable } from "@/components/public-site/standings-table";
+import { colourSteps } from "@/components/ui/namesake-colours";
 import { loadRrLateJoins, rowFactsFor } from "@/server/public-site/table-row-facts";
 import { loadTableWithdrawals } from "@/server/public-site/table-withdrawals";
 import { withdrawalNotesFor } from "@/lib/table-withdrawal-note";
@@ -79,6 +80,8 @@ export default async function EmbedWidgetPage({ params }: Props) {
     // retired module build — structural columns only
   }
   const entrantNames = Object.fromEntries(entrants.map((e) => [e.id, e.display_name]));
+  // P1 g5: namesakes of this division wear different tiles in the table (colour only; see the public division page).
+  const entrantColourSteps = Object.fromEntries(colourSteps(entrants.map((e) => ({ id: e.id, name: e.display_name }))));
   // Same marking as the public division page: an embedded table is a public
   // standings surface too, and an unmarked departed row here would reproduce
   // the defect inside every host site that iframes it. Reachable since V412 —
@@ -254,6 +257,7 @@ export default async function EmbedWidgetPage({ params }: Props) {
               cascade={cascade}
               entrantNames={entrantNames}
               entrantLogos={entrantLogos}
+              entrantColourSteps={entrantColourSteps}
               entrantStatuses={entrantStatuses}
               caption={poolCaption(dict, stage.name, snap.pool_id, poolKey)}
               dict={dict}

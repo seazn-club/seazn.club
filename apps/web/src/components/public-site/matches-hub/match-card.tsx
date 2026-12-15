@@ -194,6 +194,7 @@ export function MatchCard({
             src={side.badgeUrl}
             name={side.name}
             colour={side.colour}
+            colourStep={side.colourStep}
             size={crestSize}
           />
         ) : bye ? (
@@ -329,7 +330,7 @@ export function MatchCard({
         {sitter !== null ? (
           <div data-testid="mh-match-bye" className="flex items-center gap-2">
             {sitter.entrantId !== "" ? (
-              <EntityLogo src={sitter.badgeUrl} name={sitter.name} colour={sitter.colour} size={crestSize} />
+              <EntityLogo src={sitter.badgeUrl} name={sitter.name} colour={sitter.colour} colourStep={sitter.colourStep} size={crestSize} />
             ) : (
               <PendingCrest size={crestSize} />
             )}

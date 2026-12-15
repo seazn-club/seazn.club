@@ -507,6 +507,7 @@ function Innings({
             src={innings.side.badgeUrl}
             name={innings.side.name}
             colour={innings.side.colour}
+            colourStep={innings.side.colourStep}
             size={24}
           />
           <span className="min-w-0">

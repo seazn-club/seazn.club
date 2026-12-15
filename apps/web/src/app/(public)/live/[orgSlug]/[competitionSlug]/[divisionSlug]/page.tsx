@@ -29,6 +29,7 @@ import { pagedScheduleData, publicScheduleContext } from "@/server/public-site/s
 import { PagedSchedule } from "@/components/public-site/paged-schedule";
 import { pagesByRound } from "@/lib/round-paging";
 import { StandingsTable } from "@/components/public-site/standings-table";
+import { colourSteps } from "@/components/ui/namesake-colours";
 import { loadRrLateJoins, rowFactsFor } from "@/server/public-site/table-row-facts";
 import { loadTableWithdrawals } from "@/server/public-site/table-withdrawals";
 import { withdrawalNotesFor } from "@/lib/table-withdrawal-note";
@@ -128,6 +129,11 @@ export default async function DivisionHomePage({ params }: Props) {
   }
 
   const entrantNames = Object.fromEntries(entrants.map((e) => [e.id, e.display_name]));
+  // P1 g5: two entrants of this division with the same name wear different tiles in the table and the results grid below (colour
+  // only; a spectator page never numbers a duplicate). Over the whole division's list, so the rank is the division's. No `colour`
+  // is passed in: this page paints no entrant's own colour (neither surface is handed one), so every tile on it without a badge
+  // is palette-painted and every namesake is in play.
+  const entrantColourSteps = Object.fromEntries(colourSteps(entrants.map((e) => ({ id: e.id, name: e.display_name }))));
   // A departed entrant keeps the row she earned in the standings — the
   // withdrawal (or the disqualification) settles the matches she had left and
   // leaves the ones she played — so the table carries her and MARKS her.
@@ -346,6 +352,7 @@ export default async function DivisionHomePage({ params }: Props) {
                     cascade={tableOrderOf(stage.table_rules)}
                     entrantNames={entrantNames}
                     entrantLogos={entrantLogos}
+                    entrantColourSteps={entrantColourSteps}
                     entrantStatuses={entrantStatuses}
                     caption={poolCaption(dict, stage.name, snap.pool_id, poolKey)}
                     dict={dict}
@@ -367,6 +374,7 @@ export default async function DivisionHomePage({ params }: Props) {
                         entrantNames,
                         entrantStatuses,
                         entrantLogos,
+                        entrantColourSteps,
                         fixtures: poolFixtures,
                         fixtureHref: (id) => `${basePath}/fixtures/${id}`,
                         dict,

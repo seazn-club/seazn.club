@@ -3775,3 +3775,103 @@ describe("loadCompetitionHub - T47: the camera on a card", () => {
     );
   });
 });
+
+// P1 g5 — NAMESAKES. Two entrants of one division who share a name were two identical tiles on the public fixtures list
+// ("Ana Silva vs Ana Silva"), and in the table and the Teams tab. The hub builds every one of those surfaces from the
+// division's ONE entrant list, so the namesake pass runs there, once per division, and the document carries each
+// namesake's `colourStep` on the side, the table row and the team card. `colour` (the entrant's OWN) is never written.
+describe("loadCompetitionHub — P1 g5: namesakes wear different tiles", () => {
+  const person = (id: string, name: string, over: Partial<PublicEntrant> = {}): PublicEntrant => ({
+    id,
+    division_id: "div-1",
+    kind: "individual",
+    display_name: name,
+    seed: null,
+    status: "confirmed",
+    members: [],
+    team_display: null,
+    badge_url: null,
+    ...over,
+  });
+  // ids deliberately NOT in name order, so the rank is the id's, not the list's.
+  const ANA_LATE = person("n9", "Ana Silva");
+  const ANA_FIRST = person("n1", "Ana Silva");
+  const BEN = person("n5", "Ben Jones");
+  const NAMESAKE_FIXTURES = [
+    F({ id: "fx-ana", status: "scheduled", home_entrant_id: "n9", away_entrant_id: "n1", round_no: 6, scheduled_at: "2026-09-06T10:00:00.000Z" }),
+    F({ id: "fx-ben", status: "scheduled", home_entrant_id: "n5", away_entrant_id: "n1", round_no: 7, scheduled_at: "2026-09-07T10:00:00.000Z" }),
+  ];
+  const snapshot: PublicStandings = {
+    ...SNAPSHOT,
+    rows: ["n9", "n1", "n5"].map((entrantId, i) => ({
+      entrantId, played: 0, won: 0, drawn: 0, lost: 0, points: 0, metrics: { gf: 0, ga: 0 }, rank: i + 1,
+    })),
+  };
+
+  it("the namesake match carries two DIFFERENT tiles (first by id keeps its name's colour); every unique name is untouched", async () => {
+    getPublicDivisionMock.mockResolvedValue(
+      divisionDetail({ entrants: [ANA_LATE, ANA_FIRST, BEN], fixtures: NAMESAKE_FIXTURES, standings: [snapshot] }),
+    );
+    const doc = (await loadCompetitionHub("riverside", "autumn-cup", NOW))!;
+    expect(CompetitionHubDoc.safeParse(doc).success).toBe(true);
+
+    const sides = (id: string) => doc.matches.find((m) => m.fixtureId === id)!.header.sides;
+    const [home, away] = sides("fx-ana");
+    expect([home.name, away.name]).toEqual(["Ana Silva", "Ana Silva"]);
+    // n1 sorts first -> no step (today's colour); n9 steps once.
+    expect(away.colourStep).toBeUndefined();
+    expect(home.colourStep).toBe(1);
+    // Another match of the SAME first namesake against a unique name: the same answer for her everywhere.
+    const [ben, ana] = sides("fx-ben");
+    expect(ben.colourStep).toBeUndefined();
+    expect(ana.colourStep).toBeUndefined();
+    // The entrant's OWN colour is never written: the stream overlay reads it as a kit colour.
+    expect([home.colour, away.colour, ben.colour]).toEqual([null, null, null]);
+
+    // The table and the Teams tab say the same thing about the same entrants.
+    const rows = Object.fromEntries(doc.tables[0]!.rows.map((r) => [r.entrantId, r.colourStep]));
+    expect(rows).toEqual({ n9: 1, n1: undefined, n5: undefined });
+    const cards = Object.fromEntries(doc.teams.map((c) => [c.entrantId, c.colourStep]));
+    expect(cards).toEqual({ n9: 1, n1: undefined, n5: undefined });
+  });
+
+  it("an entrant's own club colour wins and takes no rank; a division with no namesakes carries no step anywhere", async () => {
+    const navy = person("n9", "Ana Silva", {
+      kind: "team",
+      team_display: { club_id: null, club_name: null, logo_path: null, colors: { home_primary: "#123456" } },
+    });
+    getPublicDivisionMock.mockResolvedValue(
+      divisionDetail({ entrants: [navy, ANA_FIRST, BEN], fixtures: NAMESAKE_FIXTURES, standings: [snapshot] }),
+    );
+    const withNavy = (await loadCompetitionHub("riverside", "autumn-cup", NOW))!;
+    const [home, away] = withNavy.matches.find((m) => m.fixtureId === "fx-ana")!.header.sides;
+    expect(home.colour).toBe("#123456");
+    expect([home.colourStep, away.colourStep]).toEqual([undefined, undefined]);
+
+    // The unmodified three-entrant scene has no two names alike: nothing may carry a step.
+    getPublicDivisionMock.mockResolvedValue(divisionDetail());
+    const plain = (await loadCompetitionHub("riverside", "autumn-cup", NOW))!;
+    const carriers = [
+      ...plain.matches.flatMap((m) => m.header.sides),
+      ...plain.tables.flatMap((t) => t.rows),
+      ...plain.teams,
+    ];
+    // Anti-vacuity: the walk reached sides, rows and cards.
+    expect(carriers.length).toBeGreaterThanOrEqual(8);
+    expect(carriers.filter((c) => c.colourStep !== undefined)).toEqual([]);
+  });
+
+  it("two divisions' same-named entrants are NOT namesakes of each other: the pass is per division", async () => {
+    const reserves: PublicDivision = { ...DIV, id: "div-2", slug: "reserves", name: "Reserves" };
+    getPublicCompetitionMock.mockResolvedValue({ org: ORG, competition: COMP, divisions: [DIV, reserves], liveNow: [] });
+    getPublicDivisionMock.mockImplementation(async (_o: string, _c: string, slug: string) =>
+      slug === "reserves"
+        ? divisionDetail({ division: reserves, entrants: [{ ...person("r1", "Ana Silva"), division_id: "div-2" }], fixtures: [], standings: [] })
+        : divisionDetail({ entrants: [ANA_FIRST, BEN], fixtures: [], standings: [] }),
+    );
+    const doc = (await loadCompetitionHub("riverside", "autumn-cup", NOW))!;
+    const anas = doc.teams.filter((c) => c.name === "Ana Silva");
+    expect(anas.length).toBe(2); // premise: both Anas are on the hub
+    expect(anas.map((c) => c.colourStep)).toEqual([undefined, undefined]);
+  });
+});

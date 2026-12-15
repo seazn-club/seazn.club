@@ -262,7 +262,7 @@ export function SetsTab({ doc, dict }: SetsTabProps): ReactNode {
                       data-testid={`mc-sets-badge-${rowIndex}`}
                       style={(() => {
                         const paint =
-                          monogramInk(side.colour) ?? monogramInk(autoColour(side.name));
+                          monogramInk(side.colour) ?? monogramInk(autoColour(side.name, side.colourStep));
                         return paint === null
                           ? undefined
                           : { backgroundColor: paint.bg, color: paint.ink };

@@ -27,6 +27,9 @@ export interface ResultsGridData {
   names: Record<string, string>;
   /** The axis' badges, or null where the surface shows initials. */
   logos: Record<string, string | null> | null;
+  /** Palette steps for the axis' NAMESAKES (`colourSteps`, P1 g5): entrant id -> steps, only for those that need one. Absent = every
+   *  tile is its name's own colour (the organiser's grid, and a division without namesakes). */
+  colourSteps?: Record<string, number>;
   /** `home:away` -> its lines, for the pairings that hold one; a pairing absent here is an empty cell. */
   cells: Record<string, ResultsGridLine[]>;
   /** The corner cell and the live dot's accessible name, in the page's language. */
@@ -43,7 +46,7 @@ const initials = (name: string) =>
     .toUpperCase();
 
 export function ResultsGrid({ data, caption }: { data: ResultsGridData; caption?: string }) {
-  const { entrantIds, names, logos, cells } = data;
+  const { entrantIds, names, logos, cells, colourSteps } = data;
   const nameOf = (id: string) => names[id] ?? "?";
   return (
     <div className="overflow-x-auto rounded-xl border border-zinc-200/80 bg-surface shadow-sm" data-results-matrix>
@@ -58,7 +61,7 @@ export function ResultsGrid({ data, caption }: { data: ResultsGridData; caption?
               <th key={id} scope="col" title={nameOf(id)} className="px-2 py-2 text-center font-medium">
                 {logos ? (
                   <span className="inline-flex items-center justify-center">
-                    <EntityLogo src={logos[id] ?? null} name={nameOf(id)} size={20} />
+                    <EntityLogo src={logos[id] ?? null} name={nameOf(id)} colourStep={colourSteps?.[id]} size={20} />
                   </span>
                 ) : (
                   initials(nameOf(id))
@@ -72,7 +75,7 @@ export function ResultsGrid({ data, caption }: { data: ResultsGridData; caption?
             <tr key={rowId} className="border-b border-zinc-100 last:border-0">
               <th scope="row" className="max-w-44 truncate px-3 py-2 text-left font-medium text-ink">
                 <span className="flex items-center gap-2">
-                  {logos ? <EntityLogo src={logos[rowId] ?? null} name={nameOf(rowId)} size={20} /> : null}
+                  {logos ? <EntityLogo src={logos[rowId] ?? null} name={nameOf(rowId)} colourStep={colourSteps?.[rowId]} size={20} /> : null}
                   <span className="truncate">{nameOf(rowId)}</span>
                 </span>
               </th>

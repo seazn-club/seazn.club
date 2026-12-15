@@ -21,6 +21,7 @@ import { resolveFixtureCfg, type FixtureCfgSource } from "@/server/engine-db/fix
 import { resolveVenueTz } from "@/lib/tz";
 import { disambiguatedShorts } from "@/lib/public-site";
 import { resolveEntrantBadge } from "@/lib/entrant-badge";
+import { colourSteps } from "@/components/ui/namesake-colours";
 import { resolvePersonDisplayName, anyOptedOut, isEntrantNameMasked } from "@/lib/name-display";
 import { resolveSlotLabel, type SlotLabelLookup } from "@/lib/slot-label";
 import { getDictionary, toLocale } from "@/lib/i18n";
@@ -296,8 +297,9 @@ async function readUnseatedForfeitLoser(
  *  `slot(label)` — the feeder's round for a side waiting on a match
  *  (`feeder-slot-label.ts`), else the board's `resolveSlotLabel` text. A
  *  bye/TBD slot has no real entrant kind to disambiguate by, so it is treated
- *  as a team for the abbreviation rule, same as before this fix. */
-function buildSides(
+ *  as a team for the abbreviation rule, same as before this fix. Exported so a
+ *  test can drive it over hand-built entrant rows without a database. */
+export function buildSides(
   fixture: Pick<PublicFixture, "home_entrant_id" | "away_entrant_id" | "home_slot_label" | "away_slot_label">,
   { rows, maskedNames, maskedFlags }: SidesRead,
   slot: (label: SlotLabel | null, seat: "home" | "away") => string,
@@ -349,12 +351,20 @@ function buildSides(
   // R11 fix round, C9 — resolved TOGETHER, not independently: a collision
   // can only be seen — and broken — by comparing both sides at once.
   const [homeShort, awayShort] = disambiguatedShorts(home, away);
+  // P1 g5 — NAMESAKES: two sides who read as the same name wear different tiles (colour only, never a number on a public
+  // page). This page reads just the fixture's two entrants, so it ranks them as a PAIR by id — the hub's rule over the whole
+  // division, which agrees with it for the usual two namesakes. Only a seated side takes part: a slot sentence or the "?" of
+  // a lost entrant is no entrant. `colour` stays the entrant's own (the stream overlay reads it as a kit colour).
+  const steps = colourSteps(
+    [home, away].filter((s) => s.seated).map((s) => ({ id: s.entrantId, name: s.name, colour: s.colour })),
+  );
 
   const wire = (s: SidePre, short: string): SideT => ({
     entrantId: s.entrantId,
     name: s.name,
     short,
     colour: s.colour,
+    ...(steps.has(s.entrantId) ? { colourStep: steps.get(s.entrantId) } : {}),
     badgeUrl: s.badgeUrl,
     masked: s.masked,
     ...(s.departed === undefined ? {} : { departed: s.departed }),

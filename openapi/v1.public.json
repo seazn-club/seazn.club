@@ -55959,6 +55959,11 @@
                                               "withdrawn",
                                               "disqualified"
                                             ]
+                                          },
+                                          "colourStep": {
+                                            "type": "integer",
+                                            "minimum": 1,
+                                            "maximum": 9007199254740991
                                           }
                                         },
                                         "required": [
@@ -56012,6 +56017,11 @@
                                               "withdrawn",
                                               "disqualified"
                                             ]
+                                          },
+                                          "colourStep": {
+                                            "type": "integer",
+                                            "minimum": 1,
+                                            "maximum": 9007199254740991
                                           }
                                         },
                                         "required": [
@@ -56580,6 +56590,11 @@
                                           "type": "null"
                                         }
                                       ]
+                                    },
+                                    "colourStep": {
+                                      "type": "integer",
+                                      "minimum": 1,
+                                      "maximum": 9007199254740991
                                     },
                                     "cells": {
                                       "type": "array",
@@ -57288,6 +57303,11 @@
                                     "type": "null"
                                   }
                                 ]
+                              },
+                              "colourStep": {
+                                "type": "integer",
+                                "minimum": 1,
+                                "maximum": 9007199254740991
                               },
                               "seed": {
                                 "anyOf": [
@@ -59216,6 +59236,11 @@
                                             "withdrawn",
                                             "disqualified"
                                           ]
+                                        },
+                                        "colourStep": {
+                                          "type": "integer",
+                                          "minimum": 1,
+                                          "maximum": 9007199254740991
                                         }
                                       },
                                       "required": [
@@ -59269,6 +59294,11 @@
                                             "withdrawn",
                                             "disqualified"
                                           ]
+                                        },
+                                        "colourStep": {
+                                          "type": "integer",
+                                          "minimum": 1,
+                                          "maximum": 9007199254740991
                                         }
                                       },
                                       "required": [
@@ -59680,6 +59710,11 @@
                                                   "withdrawn",
                                                   "disqualified"
                                                 ]
+                                              },
+                                              "colourStep": {
+                                                "type": "integer",
+                                                "minimum": 1,
+                                                "maximum": 9007199254740991
                                               }
                                             },
                                             "required": [
@@ -60630,6 +60665,11 @@
                                                   "withdrawn",
                                                   "disqualified"
                                                 ]
+                                              },
+                                              "colourStep": {
+                                                "type": "integer",
+                                                "minimum": 1,
+                                                "maximum": 9007199254740991
                                               }
                                             },
                                             "required": [

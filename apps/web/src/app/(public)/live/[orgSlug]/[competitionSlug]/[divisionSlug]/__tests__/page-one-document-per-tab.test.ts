@@ -47,8 +47,10 @@ const fixture = (id: string, round: number, seq: number, home: string | null, aw
     status, scheduled_at: T, court_label: null, winner_entrant_id: status === "decided" ? home : null, summary: null,
     home_slot_label: null, away_slot_label: null,
   }) as unknown as PublicFixture;
+// `display_name` is the entrant's name on `PublicEntrant`; this double used to carry only `name`, which nothing read until the page
+// began telling namesakes apart (P1 g5) from the same list.
 const entrant = (id: string, name: string, seed: number) =>
-  ({ id, name, seed, kind: "team", status: "active", club_name: null, members: [], badge_url: null }) as unknown;
+  ({ id, name, display_name: name, seed, kind: "team", status: "active", club_name: null, members: [], badge_url: null }) as unknown;
 
 const scene = () => ({
   org: { id: "o1", slug: "test-org", name: "Test Org", default_locale: "en" },
