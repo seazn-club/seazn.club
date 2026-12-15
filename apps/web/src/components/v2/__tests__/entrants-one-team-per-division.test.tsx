@@ -137,15 +137,42 @@ describe("the new-entrant picker: one person, one team per division", () => {
     expect(chips(f.island.tree()).filter((el) => propsOf(el).disabled === true)).toHaveLength(0);
   });
 
-  it("a person on another team is left out of the suggestions, for every kind", () => {
+  it("a person on another team is left out of the suggestions, for every kind that picks", () => {
     active.locale = "en";
     let checked = 0;
-    for (const kind of ["individual", "pair", "team"] as const) {
+    for (const kind of ["individual", "team"] as const) {
       const f = picker(kind, [RED]);
       expect(chips(f.island.tree()).map((el) => propsOf(el)["data-person"]), kind).toEqual(["p-bo"]);
       checked++;
     }
-    expect(checked).toBe(3);
+    expect(checked).toBe(2);
+  });
+
+  // G5 #63: a pair has no chips - its two people are typed names. The same rule meets it there: the directory's own
+  // completion leaves the held person out, and a held name that is typed anyway says who holds them and keeps Add off.
+  it("a pair's typed name: the completion leaves a held person out, and a held name is refused by name in every locale", () => {
+    let checked = 0;
+    for (const locale of LOCALES) {
+      active.locale = locale;
+      const f = picker("pair", [RED]);
+      const offered = f.island
+        .tree()
+        .filter((el) => el.type === "option")
+        .map((el) => propsOf(el).value);
+      expect(offered, `${locale}: only Bo is offered`).toEqual(["Bo Free"]);
+      const box = (n: 1 | 2) => f.island.tree().find((el) => propsOf(el)["data-testid"] === `entrants-add-pair-${n}`)!;
+      (propsOf(box(1)).onChange as (e: unknown) => void)({ target: { value: "ada SHARED" } });
+      const held = f.island.tree().find((el) => propsOf(el)["data-testid"] === "entrants-add-pair-held");
+      expect(textOf([held!]), locale).toBe(say(locale, "entrants.err.personOnOtherTeam", { name: "Ada Shared", team: "Red" }));
+      const add = f.island.tree().find((el) => propsOf(el)["data-testid"] === "entrants-add-submit")!;
+      expect(propsOf(add).disabled, `${locale}: Add stays off`).toBe(true);
+      // The positive pair: Bo, held by nobody, clears it.
+      (propsOf(box(1)).onChange as (e: unknown) => void)({ target: { value: "bo free" } });
+      expect(f.island.tree().find((el) => propsOf(el)["data-testid"] === "entrants-add-pair-held"), `${locale}: not held`).toBeUndefined();
+      expect(propsOf(f.island.tree().find((el) => propsOf(el)["data-testid"] === "entrants-add-submit")!).disabled, `${locale}: Add is on`).toBe(false);
+      checked++;
+    }
+    expect(checked).toBe(LOCALES.length);
   });
 
   it("a search finds them, disabled and labelled On <team> in every locale; a tap picks nobody", () => {
@@ -172,7 +199,7 @@ describe("the new-entrant picker: one person, one team per division", () => {
 
   it("New player typing the name of a held person says who holds them and picks nobody", async () => {
     active.locale = "fr";
-    const f = picker("pair", [RED]);
+    const f = picker("team", [RED]);
     const note = await f.newPlayer("ada shared");
     expect(note).toEqual({ tone: "error", text: say("fr", "entrants.err.personOnOtherTeam", { name: "Ada Shared", team: "Red" }) });
     expect(f.selected()).toEqual([]);

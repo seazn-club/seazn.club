@@ -3,6 +3,9 @@
 // path, and the organiser stays in the form. Every entrant kind, every format. Owner 2026-12-08: a "+ New player" button
 // opens a panel holding the Players page's own form (`PersonForm`, pinned in person-form.test.tsx).
 //
+// G5 #63: a PAIR no longer picks from Players - it takes two typed names (entrants-panel-add-form-keys.test.tsx) - so the
+// two-seat cases below run on a team capped at two (`TWO`), the other kind with seats that fill.
+//
 // Driven through the form's real handlers (the button's onClick, the panel's `onCreate` / `onClose`) with the API
 // mocked at `apiV1`. Expected copy is read from the en dictionary; expected names come from the test's own inputs.
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -42,6 +45,8 @@ const EN = en as unknown as Record<string, string>;
 const person = (id: string, full_name: string) => ({ id, full_name, dob: null, gender: null });
 const created = (id: string, full_name: string): Answer => () => person(id, full_name);
 
+/** A team capped at two: the two-seat picker a pair used to be. */
+const TWO = 2;
 const modelOf = (kind: EntrantKind, maxTeamMembers: number | null = null): EffectiveEntrantModel => ({
   kinds: [kind],
   defaultKind: kind,
@@ -169,7 +174,7 @@ describe("New player on the add-entrant form: the button and its panel (owner 20
   });
 
   it("when the create filled the last seat the button is off, so focus goes to the note instead", async () => {
-    const f = mount("pair", [person("p1", "Ana López")]);
+    const f = mount("team", [person("p1", "Ana López")], TWO);
     f.tapChip("Ana López");
     const button = { focus: vi.fn(), disabled: true };
     const noteBox = { focus: vi.fn() };
@@ -185,9 +190,9 @@ describe("New player on the add-entrant form: the button and its panel (owner 20
 });
 
 describe("New player on the add-entrant form: Create", () => {
-  it("creates through POST /api/v1/persons, selects them, shuts the panel, for every kind", async () => {
+  it("creates through POST /api/v1/persons, selects them, shuts the panel, for every kind that picks", async () => {
     let checked = 0;
-    for (const kind of ["individual", "pair", "team"] as const) {
+    for (const kind of ["individual", "team"] as const) {
       const f = mount(kind);
       api.answers.push(created("p9", "Zoe Ng"));
       await f.create("  Zoe Ng  ");
@@ -198,7 +203,7 @@ describe("New player on the add-entrant form: Create", () => {
       expect(f.note(), kind).toEqual(done("entrants.add.newPlayer.created", { name: "Zoe Ng" }));
       checked++;
     }
-    expect(checked).toBe(3);
+    expect(checked).toBe(2);
   });
 
   it("sends the date of birth, gender and consent the panel collected, untouched", async () => {
@@ -241,8 +246,8 @@ describe("New player on the add-entrant form: Create", () => {
     expect(f.selected()).toEqual(["Zoe Ng"]);
   });
 
-  it("two New players back to back fill a pair; the button is then off with the seats full", async () => {
-    const f = mount("pair");
+  it("two New players back to back fill a two-seat team; the button is then off with the seats full", async () => {
+    const f = mount("team", undefined, TWO);
     api.answers.push(created("p9", "Zoe Ng"));
     await f.create("Zoe Ng");
     expect(openButton(f).disabled, "one seat left").toBe(false);
@@ -254,7 +259,7 @@ describe("New player on the add-entrant form: Create", () => {
   });
 
   it("a stale submit from a panel opened before the seats filled mints no third person", async () => {
-    const f = mount("pair");
+    const f = mount("team", undefined, TWO);
     f.open();
     const stale = () => f.panelProps().onCreate(bare("Xia Wu"), null);
     f.tapChip("Ana López");
@@ -289,7 +294,7 @@ describe("New player on the add-entrant form: Create", () => {
   });
 
   it("a duplicate of someone already picked keeps them picked (never toggles them off)", async () => {
-    const f = mount("pair");
+    const f = mount("team", undefined, TWO);
     f.tapChip("Ana López");
     await f.create("ana lópez");
     expect(f.selected()).toEqual(["Ana López"]);
@@ -297,7 +302,7 @@ describe("New player on the add-entrant form: Create", () => {
   });
 
   it("a person created moments ago is a duplicate too: the same name twice mints ONE person", async () => {
-    const f = mount("pair");
+    const f = mount("team", undefined, TWO);
     api.answers.push(created("p9", "Zoe Ng"));
     await f.create("Zoe Ng");
     await f.create("zoe ng");

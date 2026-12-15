@@ -2,17 +2,18 @@
 
 // Entrant & roster management (PROMPT-15 task 1): persons picker, CSV import,
 // position/role assignment from the module catalog, withdraw/seed.
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useId, useMemo, useRef, useState, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
 import { entrantKindCap } from "@seazn/engine/sport";
 import type { EffectiveEntrantModel, EntrantKind } from "@seazn/engine/sport";
 import { apiV1, ApiV1Error } from "@/lib/client-v1";
 import { resolveEntrantBadge } from "@/lib/entrant-badge";
+import { inTheField } from "@/lib/entrant-field";
 import { ENTRANT_NAME_MAX, rosterDerivedName } from "@/lib/entrant-roster-name";
 import { asDuplicateName, duplicateNameFrom, isDuplicateName, type DuplicateName } from "@/lib/entrant-name-key";
 import { DuplicateNameWarning } from "@/components/v2/duplicate-name-warning";
 import { nameFieldCommit, nameFieldEnterCommits } from "@/lib/inline-name-edit";
-import { cleanPersonName, findPersonByName } from "@/lib/person-name";
+import { cleanPersonName, findPersonByName, PERSON_NAME_MAX } from "@/lib/person-name";
 import { NewPlayerDialog, type NewPlayerNote } from "@/components/v2/new-player-dialog";
 import { uploadPersonPhoto, type PersonDraft } from "@/components/v2/person-form";
 import { UpgradeGate } from "@/components/upgrade-gate";
@@ -627,6 +628,8 @@ export function EntrantsPanel({
   }
 
   const eligibilityBadgeList = eligibilityBadges(eligibility, msg);
+  // G5 #62: the field a seed is a place in - who is still competing, not the withdrawn rows the table keeps.
+  const fieldSize = entrants.filter(inTheField).length;
 
   return (
     <div className="space-y-6">
@@ -683,6 +686,8 @@ export function EntrantsPanel({
             onPersonCreated={(person) =>
               setPersons((prev) => (prev.some((p) => p.id === person.id) ? prev : [...prev, person]))
             }
+            onPersonsMinted={retryPersons}
+            fieldSize={fieldSize}
             teams={teams}
             enteredTeamIds={enteredTeamIds}
             heldBy={heldBy}
@@ -990,6 +995,7 @@ export function EntrantsPanel({
                 eligibility={eligibility}
                 suspensions={suspensions[e.id]}
                 otherTeamsFor={otherTeamsFor}
+                fieldSize={fieldSize}
                 deletable={divisionStatus === "setup"}
                 onRename={(display_name, allowDuplicate) => saveName(e.id, display_name, allowDuplicate)}
                 onPatch={async (patch) => {
@@ -1145,6 +1151,8 @@ function AddEntrantForm({
   personsFailed,
   onRetryPersons,
   onPersonCreated,
+  onPersonsMinted,
+  fieldSize,
   teams,
   enteredTeamIds,
   heldBy,
@@ -1164,6 +1172,10 @@ function AddEntrantForm({
   onRetryPersons?: () => void;
   /** A New player was created in Players (owner ruling 2026-11-01): the panel's list learns them. */
   onPersonCreated?: (person: Person) => void;
+  /** An add created new players with the entrant (a pair's typed names): the panel re-reads Players. */
+  onPersonsMinted?: () => void;
+  /** G5 #62: how many entrants are in the field now, so the Seed box can say how high a seed goes. */
+  fieldSize?: number;
   teams: TeamOption[];
   enteredTeamIds: Set<string>;
   /** The entrants of this division already holding a person (UI5 item 3: one team per division). */
@@ -1233,6 +1245,8 @@ function AddEntrantForm({
           personsFailed={personsFailed}
           onRetryPersons={onRetryPersons}
           onPersonCreated={onPersonCreated}
+          onPersonsMinted={onPersonsMinted}
+          fieldSize={fieldSize}
           heldBy={heldBy}
           entrantModel={entrantModel}
           busy={busy}
@@ -1497,6 +1511,8 @@ export function NewEntrantFields({
   personsFailed = false,
   onRetryPersons,
   onPersonCreated,
+  onPersonsMinted,
+  fieldSize,
   heldBy = NO_ONE_HELD,
   entrantModel,
   busy,
@@ -1514,6 +1530,11 @@ export function NewEntrantFields({
   personsFailed?: boolean;
   onRetryPersons?: () => void;
   onPersonCreated?: (person: Person) => void;
+  /** An add created new players together with the entrant (a pair's typed names): the panel re-reads Players, so the
+   *  next typed name finds them instead of minting a second person. */
+  onPersonsMinted?: () => void;
+  /** G5 #62: the entrants in the field now. The Seed box's `max` is this plus the entrant being added; absent, no max. */
+  fieldSize?: number;
   entrantModel: EffectiveEntrantModel;
   busy: boolean;
   onSubmit: (payload: Record<string, unknown>) => Promise<unknown>;
@@ -1529,6 +1550,9 @@ export function NewEntrantFields({
   const [nameTouched, setNameTouched] = useState(false);
   const [seed, setSeed] = useState("");
   const [memberIds, setMemberIds] = useState<string[]>([]);
+  // G5 #63: a pair is two TYPED names, not two picks. Each box is resolved against Players when the entrant is added.
+  const [pairNames, setPairNames] = useState<[string, string]>(["", ""]);
+  const pairListId = useId();
   const [filter, setFilter] = useState("");
   // New player (owner ruling 2026-11-01): people created from this form. Kept here as well as handed up, so the pick
   // and the derived name see them in the same render the create lands in, whatever the parent does with the callback.
@@ -1564,6 +1588,7 @@ export function NewEntrantFields({
 
   const isIndividual = kind === "individual";
   const isTeam = kind === "team";
+  const isPair = kind === "pair";
   const cap = entrantKindCap(kind, entrantModel);
   const atCap = memberIds.length >= cap;
   const singleKind = entrantModel.kinds.length === 1;
@@ -1575,6 +1600,11 @@ export function NewEntrantFields({
     if (!q) return persons.filter((p) => heldBy(p.id).length === 0).slice(0, 8);
     return persons.filter((p) => p.full_name.toLowerCase().includes(q)).slice(0, 8);
   }, [persons, filter, heldBy]);
+  // The directory's names for a pair's two boxes (the browser's own completion): nobody who is on another team of the division.
+  const pairOptions = useMemo(
+    () => (isPair ? persons.filter((p) => heldBy(p.id).length === 0).map((p) => ({ id: p.id, name: p.full_name })) : []),
+    [isPair, persons, heldBy],
+  );
   // A picked person always has a chip, even past the first eight (a New player lands at the end of Players).
   const shown = useMemo(() => {
     const extra = memberIds
@@ -1584,18 +1614,38 @@ export function NewEntrantFields({
   }, [filtered, memberIds, persons]);
   const seatsFull = atCap && !isIndividual;
 
-  // Derived name from the picked people: individual → that person, pair →
-  // "A & B". Teams always name themselves manually.
-  const derivedName = useMemo(() => {
+  // G5 #63: what each pair box says. A name Players holds (whole name, any case) is THAT person; anything else is a new
+  // person, created with the entrant in the server's one transaction, so a refused add leaves no player behind. The
+  // server does not match inline people against the organisation, so this match is the only dedupe there is - which is
+  // why Add waits for Players to load (`pairWaitsForPlayers`).
+  const pairSeats = pairNames.map((typed) => {
+    const clean = cleanPersonName(typed);
+    if (!clean) return null;
+    const existing = findPersonByName(persons, clean);
+    return { clean, existing, holder: existing ? heldBy(existing.id)[0] : undefined };
+  });
+  const pairMembers = pairSeats
+    .filter((seat): seat is NonNullable<typeof seat> => seat !== null)
+    .map((seat) =>
+      seat.existing
+        ? { person_id: seat.existing.id, is_captain: false, roles: [] as string[] }
+        : { new_person: { full_name: seat.clean }, is_captain: false, roles: [] as string[] },
+    );
+  const pairHeld = pairSeats.find((seat) => seat?.holder !== undefined) ?? null;
+  const pairSameName = pairSeats[0] !== null && pairSeats[1] !== null && pairSeats[0].clean.toLowerCase() === pairSeats[1].clean.toLowerCase();
+  const pairWaitsForPlayers = isPair && pairMembers.length > 0 && !personsReady;
+
+  // Derived name from the people: individual → the person picked, pair →
+  // "A & B" from the two typed names. Teams always name themselves manually.
+  const pickedName = useMemo(() => {
     const picked = memberIds
       .map((id) => persons.find((p) => p.id === id)?.full_name)
       .filter((n): n is string => Boolean(n));
-    if (isIndividual) return picked[0] ?? "";
-    // The shared create-time join: a later roster edit recognises (and
-    // follows) only a name built by it — see lib/entrant-roster-name.ts.
-    if (kind === "pair") return rosterDerivedName(picked);
-    return "";
-  }, [isIndividual, kind, memberIds, persons]);
+    return isIndividual ? (picked[0] ?? "") : "";
+  }, [isIndividual, memberIds, persons]);
+  // The shared create-time join: a later roster edit recognises (and
+  // follows) only a name built by it — see lib/entrant-roster-name.ts.
+  const derivedName = isPair ? rosterDerivedName(pairSeats.map((seat) => seat?.existing?.full_name ?? seat?.clean)) : pickedName;
 
   // The name shown in / submitted from the editable field. Teams and a
   // hand-edited individual/pair keep the typed value; untouched ones
@@ -1614,7 +1664,7 @@ export function NewEntrantFields({
     americanoLateJoin === null || americanoLateJoin === "mexicano" || !seatsOnePerson ? null : americanoLateJoinNotice(americanoLateJoin, submitName, msg as never);
   const lateJoinPickHint = americanoLateJoin !== null && !seatsOnePerson;
   // Owner 2026-12-08: an americano or mexicano seats people, so a typed name alone is not addable there.
-  const needsPlayer = rotatesPlayers && memberIds.length === 0;
+  const needsPlayer = rotatesPlayers && (isPair ? pairMembers.length : memberIds.length) === 0;
 
   function pickKind(next: string) {
     setKind(next);
@@ -1696,12 +1746,26 @@ export function NewEntrantFields({
     kind,
     display_name: submitName,
     seed: seed ? Number(seed) : null,
-    members: memberIds.map((id) => ({ person_id: id, is_captain: false, roles: [] })),
+    members: isPair ? pairMembers : memberIds.map((id) => ({ person_id: id, is_captain: false, roles: [] })),
   });
   const asked = taken !== null && taken.request === JSON.stringify(request()) ? taken : null;
 
+  // ONE predicate for the Add button and the Enter key (G5 #61), so the two can never disagree: Enter adds exactly when the
+  // button could be pressed. A pair also waits for Players (its typed names are matched against them), for a name that is on
+  // another team of the division, and for two different names.
+  const canAdd = !busy && submitName.trim() !== "" && !needsPlayer && !pairWaitsForPlayers && pairHeld === null && !pairSameName;
+
   function submit() {
     return send(false);
+  }
+
+  /** Enter in the Name, Seed and pair-name boxes adds the entrant, as the button does. The form has no submit button on
+   *  purpose (Enter in the player search must not add), so nothing else turns Enter into an add. An input method choosing
+   *  a candidate (`nameFieldEnterCommits`) is not an Enter. */
+  function addOnEnter(e: React.KeyboardEvent<HTMLInputElement>) {
+    if (!nameFieldEnterCommits(e.key, e.nativeEvent.isComposing, e.nativeEvent.keyCode)) return;
+    e.preventDefault();
+    if (canAdd) void submit();
   }
 
   async function send(allowDuplicate: boolean) {
@@ -1721,11 +1785,16 @@ export function NewEntrantFields({
       }
       setTaken(null);
       // `undefined` is every way an add does not land (refused, cancelled): nothing to confirm.
-      if (res !== undefined) setAddedName(added);
+      if (res !== undefined) {
+        setAddedName(added);
+        // The entrant landed together with the players the pair's typed names created: Players has changed under us.
+        if (body.members.some((m) => "new_person" in m)) onPersonsMinted?.();
+      }
       setName("");
       setNameTouched(false);
       setSeed("");
       setMemberIds([]);
+      setPairNames(["", ""]);
       setNewNote(null);
     } finally {
       submitInFlight.current = false;
@@ -1771,6 +1840,68 @@ export function NewEntrantFields({
         </fieldset>
       )}
 
+      {/* G5 #63: a pair is two typed names, above the entrant's own name (which they fill in). A name Players holds is that
+          person; any other creates the player. No chips, no search: the boxes are the whole pick. */}
+      {isPair && (
+        <fieldset className="min-w-0 space-y-1.5 [min-inline-size:0]" data-testid="entrants-add-pair">
+          <legend className="label">{msg("entrants.add.pairPlayers")}</legend>
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+            {([0, 1] as const).map((i) => (
+              <label key={i} className="block min-w-0">
+                <span className="label">{msg(i === 0 ? "entrants.add.pairPlayer1" : "entrants.add.pairPlayer2")}</span>
+                <input
+                  value={pairNames[i]}
+                  onChange={(e) => {
+                    const next = e.target.value;
+                    setPairNames((prev) => (i === 0 ? [next, prev[1]] : [prev[0], next]));
+                  }}
+                  onKeyDown={addOnEnter}
+                  list={pairListId}
+                  autoComplete="off"
+                  maxLength={PERSON_NAME_MAX}
+                  className="input w-full"
+                  placeholder={msg("entrants.add.pairPlayerPlaceholder")}
+                  data-testid={`entrants-add-pair-${i + 1}`}
+                />
+              </label>
+            ))}
+          </div>
+          {/* The directory's names, offered as the browser's own completion: picking one is the same as typing it. */}
+          <datalist id={pairListId}>
+            {pairOptions.map((o) => (
+              <option key={o.id} value={o.name} />
+            ))}
+          </datalist>
+          <p className="min-w-0 break-words text-xs text-slate-500" data-testid="entrants-add-pair-hint">
+            {msg("entrants.add.pairNameHint")}
+          </p>
+          {pairHeld?.existing && pairHeld.holder && (
+            <p role="status" data-testid="entrants-add-pair-held" className="min-w-0 break-words text-xs text-red-600">
+              {heldSentence(msg, pairHeld.existing.full_name, pairHeld.holder)}
+            </p>
+          )}
+          {pairSameName && (
+            <p role="status" data-testid="entrants-add-pair-same" className="min-w-0 break-words text-xs text-red-600">
+              {msg("entrants.add.pairSameName")}
+            </p>
+          )}
+          {personsFailed && (
+            <div
+              role="alert"
+              data-testid="entrants-add-pair-load-failed"
+              className="flex min-w-0 flex-wrap items-center gap-x-2 text-xs text-red-600"
+            >
+              <span className="min-w-0">{msg("entrants.add.pairLoadFailed")}</span>
+              {onRetryPersons && (
+                <button type="button" onClick={onRetryPersons} className="btn btn-ghost min-h-11 px-3 py-1 text-xs">
+                  {msg("entrants.add.newPlayer.retry")}
+                </button>
+              )}
+            </div>
+          )}
+        </fieldset>
+      )}
+
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
         <label className="block min-w-0">
           <span className="label">{msg("entrants.add.name")}</span>
@@ -1780,6 +1911,8 @@ export function NewEntrantFields({
               setName(e.target.value);
               setNameTouched(true);
             }}
+            onKeyDown={addOnEnter}
+            data-testid="entrants-add-name"
             className="input w-full"
             placeholder={msg(
               isTeam
@@ -1795,108 +1928,110 @@ export function NewEntrantFields({
           <input
             type="number"
             min={1}
+            // G5 #62: the range a seed can take is 1 to the field size (the entrants in it, plus this one). Not clamped, not
+            // blocked: typing past it is still allowed, the box just no longer reports an empty range.
+            max={fieldSize === undefined ? undefined : fieldSize + 1}
             value={seed}
             onChange={(e) => setSeed(e.target.value)}
+            onKeyDown={addOnEnter}
             className="input w-full"
           />
         </label>
       </div>
 
-      <div className="min-w-0">
-        <span className="label">
-          {kind === "individual"
-            ? msg("entrants.add.player")
-            : kind === "pair"
-              ? msg("entrants.add.pairPlayers")
-              : msg("entrants.add.members")}
-        </span>
-        <input
-          value={filter}
-          onChange={(e) => setFilter(e.target.value)}
-          className="input w-full"
-          placeholder={msg("entrants.add.searchPlayers")}
-        />
-        <div className="mt-2 flex flex-wrap gap-1.5">
-          {shown.map((p) => {
-            const selected = memberIds.includes(p.id);
-            const holder = heldBy(p.id)[0];
-            // Pair/team seats are finite: once full, unpicked people are
-            // disabled. Individual always allows a replacing pick.
-            const blocked = !selected && atCap && !isIndividual;
-            return (
-              <button
-                key={p.id}
-                type="button"
-                data-person={p.id}
-                disabled={blocked || holder !== undefined}
-                aria-pressed={selected}
-                onClick={() => togglePick(p.id)}
-                className={`max-w-full truncate rounded-full border px-2.5 py-0.5 text-xs transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-purple-300 ${
-                  selected
-                    ? "border-purple-500 bg-purple-50 text-purple-700"
-                    : holder
-                      ? "cursor-not-allowed border-dashed border-slate-300 bg-slate-50 text-slate-500"
-                      : blocked
-                        ? "cursor-not-allowed border-slate-200 text-slate-300"
-                        : "border-slate-200 text-slate-500 hover:border-purple-200"
-                }`}
-              >
-                {p.full_name}
-                {holder && heldByNote(msg, holder)}
-              </button>
-            );
-          })}
-          {persons.length === 0 && !personsFailed && (
-            <span className="text-xs text-slate-400">{msg("entrants.add.noPlayers")}</span>
-          )}
-        </div>
-        {memberIds.length > 0 && (
-          <p className="mt-1 text-xs text-slate-400">{msgPlural("entrants.add.selected", memberIds.length)}</p>
-        )}
-        {/* The button sits at the far right of its row (owner, 2026-12-08), and what it says stays under it. */}
-        <div className="mt-3 flex min-w-0 flex-col items-end border-t border-slate-100 pt-3 text-right" data-testid="new-player">
-          <button
-            ref={openButton}
-            type="button"
-            data-testid="new-player-open"
-            aria-haspopup="dialog"
-            onClick={openPanel}
-            disabled={seatsFull || !personsReady}
-            className="btn btn-ghost min-h-11"
-          >
-            {`+ ${msg("entrants.add.newPlayer.label")}`}
-          </button>
-          {personsFailed && (
-            <div
-              role="alert"
-              data-testid="new-player-load-failed"
-              className="mt-1 flex min-w-0 flex-wrap items-center justify-end gap-x-2 text-xs text-red-600"
-            >
-              <span className="min-w-0">{msg("entrants.add.newPlayer.loadFailed")}</span>
-              {onRetryPersons && (
+      {!isPair && (
+        <div className="min-w-0">
+          <span className="label">
+            {isIndividual ? msg("entrants.add.player") : msg("entrants.add.members")}
+          </span>
+          <input
+            value={filter}
+            onChange={(e) => setFilter(e.target.value)}
+            className="input w-full"
+            placeholder={msg("entrants.add.searchPlayers")}
+          />
+          <div className="mt-2 flex flex-wrap gap-1.5">
+            {shown.map((p) => {
+              const selected = memberIds.includes(p.id);
+              const holder = heldBy(p.id)[0];
+              // Pair/team seats are finite: once full, unpicked people are
+              // disabled. Individual always allows a replacing pick.
+              const blocked = !selected && atCap && !isIndividual;
+              return (
                 <button
+                  key={p.id}
                   type="button"
-                  data-testid="new-player-retry"
-                  onClick={onRetryPersons}
-                  className="btn btn-ghost min-h-11 px-3 py-1 text-xs"
+                  data-person={p.id}
+                  disabled={blocked || holder !== undefined}
+                  aria-pressed={selected}
+                  onClick={() => togglePick(p.id)}
+                  className={`max-w-full truncate rounded-full border px-2.5 py-0.5 text-xs transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-purple-300 ${
+                    selected
+                      ? "border-purple-500 bg-purple-50 text-purple-700"
+                      : holder
+                        ? "cursor-not-allowed border-dashed border-slate-300 bg-slate-50 text-slate-500"
+                        : blocked
+                          ? "cursor-not-allowed border-slate-200 text-slate-300"
+                          : "border-slate-200 text-slate-500 hover:border-purple-200"
+                  }`}
                 >
-                  {msg("entrants.add.newPlayer.retry")}
+                  {p.full_name}
+                  {holder && heldByNote(msg, holder)}
                 </button>
-              )}
-            </div>
+              );
+            })}
+            {personsReady && persons.length === 0 && !personsFailed && (
+              <span className="text-xs text-slate-400">{msg("entrants.add.noPlayers")}</span>
+            )}
+          </div>
+          {memberIds.length > 0 && (
+            <p className="mt-1 text-xs text-slate-400">{msgPlural("entrants.add.selected", memberIds.length)}</p>
           )}
-          <p
-            ref={noteLine}
-            tabIndex={-1}
-            role="status"
-            data-testid={panelOpen ? undefined : "new-player-note"}
-            data-tone={panelOpen ? undefined : newNote?.tone}
-            className={`mt-1 text-xs empty:hidden ${newNote?.tone === "error" ? "text-red-600" : "text-emerald-600"}`}
-          >
-            {panelOpen ? null : newNote?.text}
-          </p>
+          {/* The button sits at the far right of its row (owner, 2026-12-08), and what it says stays under it. */}
+          <div className="mt-3 flex min-w-0 flex-col items-end border-t border-slate-100 pt-3 text-right" data-testid="new-player">
+            <button
+              ref={openButton}
+              type="button"
+              data-testid="new-player-open"
+              aria-haspopup="dialog"
+              onClick={openPanel}
+              disabled={seatsFull || !personsReady}
+              className="btn btn-ghost min-h-11"
+            >
+              {`+ ${msg("entrants.add.newPlayer.label")}`}
+            </button>
+            {personsFailed && (
+              <div
+                role="alert"
+                data-testid="new-player-load-failed"
+                className="mt-1 flex min-w-0 flex-wrap items-center justify-end gap-x-2 text-xs text-red-600"
+              >
+                <span className="min-w-0">{msg("entrants.add.newPlayer.loadFailed")}</span>
+                {onRetryPersons && (
+                  <button
+                    type="button"
+                    data-testid="new-player-retry"
+                    onClick={onRetryPersons}
+                    className="btn btn-ghost min-h-11 px-3 py-1 text-xs"
+                  >
+                    {msg("entrants.add.newPlayer.retry")}
+                  </button>
+                )}
+              </div>
+            )}
+            <p
+              ref={noteLine}
+              tabIndex={-1}
+              role="status"
+              data-testid={panelOpen ? undefined : "new-player-note"}
+              data-tone={panelOpen ? undefined : newNote?.tone}
+              className={`mt-1 text-xs empty:hidden ${newNote?.tone === "error" ? "text-red-600" : "text-emerald-600"}`}
+            >
+              {panelOpen ? null : newNote?.text}
+            </p>
+          </div>
         </div>
-      </div>
+      )}
       {panelOpen && <NewPlayerDialog busy={creating} note={newNote} onCreate={createNewPlayer} onClose={closePanel} />}
 
       {lateJoinNotice !== null && (
@@ -1922,7 +2057,7 @@ export function NewEntrantFields({
       <button
         type="button"
         onClick={submit}
-        disabled={busy || !submitName.trim() || needsPlayer}
+        disabled={!canAdd}
         data-testid="entrants-add-submit"
         className="btn btn-primary w-full sm:w-auto"
       >
@@ -2251,6 +2386,7 @@ export function EntrantTableRow({
   eligibility,
   suspensions,
   otherTeamsFor,
+  fieldSize,
   deletable,
   onRename,
   onPatch,
@@ -2272,6 +2408,8 @@ export function EntrantTableRow({
   eligibility: EntrantsPanelEligibility;
   suspensions?: { personName: string; remaining: number }[];
   otherTeamsFor: (personId: string, exceptEntrantId: string) => DivisionRosterRow[];
+  /** G5 #62: the entrants in the field, so the seed box can say how high a seed goes. Absent, the box has no max. */
+  fieldSize?: number;
   /** Hard-delete offered only pre-setup (server enforces the same gate —
    *  `deleteEntrant`, entrants.ts). Once the division has started, Withdraw
    *  is the only removal path. */
@@ -2355,6 +2493,9 @@ export function EntrantTableRow({
             <input
               type="number"
               min={1}
+              // A seed is a place in the field, so it goes no higher than the field is large. Never below 1: a row whose
+              // whole field has withdrawn would otherwise read "min 1, max 0" again.
+              max={fieldSize === undefined ? undefined : Math.max(1, fieldSize)}
               defaultValue={entrant.seed ?? ""}
               onBlur={(e) => {
                 const v = e.target.value ? Number(e.target.value) : null;
