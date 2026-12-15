@@ -470,7 +470,7 @@ describe.skipIf(!HAS_DB)("V363/V364 registration schema", () => {
   it("indexes the reads that matter (group siblings, entry players, person lookup)", async () => {
     const rows = await sql<Row[]>`
       select indexname from pg_indexes
-      where tablename in ('registrations','registration_groups','registration_players')`;
+      where schemaname = current_schema() and tablename in ('registrations','registration_groups','registration_players')`;
     const names = new Set(rows.map((r) => String(r.indexname)));
     for (const idx of [
       "registrations_group_position_uq",
