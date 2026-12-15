@@ -4,8 +4,9 @@
 // add (the line is its footer, so it goes with it): see the component.
 //
 // `id="billing-group"` is on the ROOT, which is where the old Add-ons address lands and where the console's "Add organisation" scrolls to. The
-// root is empty while the panel (a client island that reads the listing in an effect) draws nothing, and `empty:hidden` takes it out of the
-// column then, so a solo payer's column has no hole where the section would have been.
+// root is EMPTY at load: the panel (a client island that reads the listing in an effect) draws nothing on the server. `display: none` would
+// take the anchor out of layout, so a `#billing-group` address could not scroll to it. An empty root keeps a zero-height box instead
+// (`empty:h-0`), and `empty:-mt-6` cancels the column's gap above it, so a solo payer's column still has no hole where the section would be.
 import { BillingGroupPanel } from "@/components/billing-group-panel";
 import { BillingOrgsLine } from "@/components/billing-orgs-line";
 import { OperatorConsole } from "@/components/operator-console";
@@ -42,7 +43,7 @@ export function WhosOnBillSection({
   locale,
 }: WhosOnBillSectionProps) {
   return (
-    <section id="billing-group" className="flex min-w-0 flex-col gap-6 empty:hidden">
+    <section id="billing-group" className="flex min-w-0 flex-col gap-6 empty:-mt-6 empty:h-0">
       <BillingGroupPanel
         subscriptionId={subscriptionId}
         currentUserId={userId}

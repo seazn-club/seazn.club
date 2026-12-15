@@ -125,6 +125,9 @@ describe("what a payer reads at the head of the panel, on each row and in its ti
     const li = island.tree().find((el) => el.type === "li" && textOf(el).includes(NAME));
     expect(li, "the long name's row").toBeDefined();
     expect(classes(li!), "stacked while the list is under 24rem, one line from there").toEqual(expect.arrayContaining(["flex-col", "@sm:flex-row", "min-w-0"]));
+    const list = island.tree().find((el) => el.type === "ul" && textOf(el).includes(NAME));
+    expect(list, "the list the rows sit in").toBeDefined();
+    expect(classes(list!), "the list is the container the rows' @sm: classes read").toContain("@container");
     const name = island.tree().find((el) => el.type === "span" && classes(el).includes("break-words"));
     expect(name, "the name's own span").toBeDefined();
     expect(textOf(name!), "carries the whole name, not a cut one").toBe(NAME);

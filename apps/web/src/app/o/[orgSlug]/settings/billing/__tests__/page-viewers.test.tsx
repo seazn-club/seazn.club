@@ -34,6 +34,8 @@ const h = vi.hoisted(() => ({
   /** The competitions the page's pass-candidate query answers. */
   candidates: [] as { id: string; name: string; slug: string }[],
   groups: [] as unknown[],
+  /** The group panel is a client island that reads its listing in an effect, so on the server (and at load) it draws nothing. */
+  panelEmpty: false,
 }));
 
 vi.mock("next/navigation", () => ({
@@ -130,7 +132,7 @@ vi.mock("../../_components/settings-nav", () => ({
   navContext: async () => null,
 }));
 vi.mock("@/components/billing-group-panel", () => ({
-  BillingGroupPanel: () => <div data-testid="group-panel" />,
+  BillingGroupPanel: () => (h.panelEmpty ? null : <div data-testid="group-panel" />),
 }));
 
 import BillingPage from "../page";
@@ -334,6 +336,19 @@ describe("the layout: the sections sit in two columns from md, in one DOM whose 
     expect([...dom].sort((a, b) => a - b)).toEqual(dom);
     expect(html.indexOf('data-testid="billing-summary"'), "the summary is above the columns").toBeLessThan(html.indexOf('data-testid="billing-columns"'));
     checked.layout = (checked.layout ?? 0) + 3 + 2 + dom.length + 1;
+  });
+
+  it("the #billing-group anchor keeps a zero-height box while the panel draws nothing, so an address with that hash can scroll to it", async () => {
+    h.panelEmpty = true;
+    const html = await render();
+    h.panelEmpty = false;
+    const root = html.match(/<section id="billing-group"[^>]*class="([^"]*)"[^>]*>(.*?)<\/section>/s);
+    expect(root, "the section root is on the page for a payer").not.toBeNull();
+    expect(root![2], "and holds nothing at load").toBe("");
+    const cls = root![1]!.split(/\s+/);
+    expect(cls, "kept in layout at no height, its gap above cancelled").toEqual(expect.arrayContaining(["empty:h-0", "empty:-mt-6"]));
+    expect(cls, "display: none would make the anchor unreachable").not.toContain("empty:hidden");
+    checked.layout = (checked.layout ?? 0) + 3;
   });
 
   it("a covered viewer with no past invoice and no purchase has an empty right column that renders nothing (and hides)", async () => {
