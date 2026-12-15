@@ -1,6 +1,6 @@
 // Shared state and helpers (pass/fail counters, check, sessions, the HTTP/DB helpers, tag): see the header of that file.
 import {
-  type Session, BASE, newSession, raw, call, check, signIn, tag, smokeDb, setPlan, insertEntitlementOverride,
+  type Session, BASE, newSession, raw, call, check, skip, signIn, tag, smokeDb, setPlan, insertEntitlementOverride,
   removeEntitlementOverride, setStaff, smokeStripe,
 } from "../harness.ts";
 import { stripeArmGate } from "../stripe-target.ts";
@@ -374,14 +374,15 @@ export async function extraOrgPlacesStaffSuite(): Promise<void> {
     // --- STRIPE --------------------------------------------------------------------------------------------------------------
     const gate = stripeArmGate(BASE, process.env.STRIPE_SECRET_KEY);
     if (!gate.ok) {
-      count(`places: Stripe arm skipped (${gate.why})`, true);
+      // A SKIP, never a pass (stripe-target.ts): a Stripe arm that did not run proved nothing, and `count(…, true)` would report it as proven.
+      skip(`places: Stripe arm skipped (${gate.why})`);
       return;
     }
     const stripe = await smokeStripe();
     const [planPrice] = (await stripe.prices.list({ lookup_keys: ["seazn_pro_monthly"], active: true, limit: 1 })).data;
     const [riderPrice] = (await stripe.prices.list({ lookup_keys: ["seazn_extra_org_pro_monthly"], active: true, limit: 1 })).data;
     if (!planPrice || !riderPrice) {
-      count("places: Stripe arm skipped (the Pro catalog is not synced in this sandbox)", true);
+      skip("places: Stripe arm skipped (the Pro catalog is not synced in this sandbox)");
       return;
     }
     const customer = await stripe.customers.create({ email: payerEmail, name: `Places smoke ${tag}` });
@@ -460,7 +461,8 @@ export async function extraOrgPlacesStaffSuite(): Promise<void> {
     // The staff user stays a staff ACTOR in the audit log (cleanup keeps such users); it must not stay a superadmin.
     await setStaff(`delivered+places_staff_${tag}@resend.dev`, null).catch(() => undefined);
     await db`update users set is_staff = false, staff_role = null where email = ${`delivered+places_support_${tag}@resend.dev`}`;
-    check(`places: anti-vacuity — ${checks} checks ran`, checks >= 6);
+    // The five keyless checks always run, so a skipped Stripe arm (which is not a check) still leaves five.
+    check(`places: anti-vacuity — ${checks} checks ran`, checks >= 5);
     await db.end();
   }
 }
