@@ -1,6 +1,6 @@
 // The dashboard card menu's Event Pass offer, rendered (v17 gap #353).
 //
-// The menu offered "Event Pass — from $29" on EVERY un-passed competition an
+// The menu offered "Event Pass — $29" on EVERY un-passed competition an
 // editor could see, including ones that were finished or archived. The checkout
 // route refuses those with a 410 — but a live button that leads to a refusal is
 // still a promise the product cannot keep.
@@ -298,7 +298,7 @@ describe("the seal on a held card names a rung that is sold", () => {
   });
 });
 
-// The menu item's label is the pass's "from" price (discount switch, Task 3c): while the Event Pass sale is on the pass checkout charges the
+// The menu item's label is the pass's price (discount switch, Task 3c): while the Event Pass sale is on the pass checkout charges the
 // sale, so the label quotes the buyer's price with the dictionary's "N% off" (a menu label is a string: the struck-through component cannot go
 // in it). The page's own read is driven end to end: the REAL page, the REAL `passSalePercent` over a doubled setting read.
 describe("the card menu's pass label under the Event Pass sale", () => {

@@ -281,8 +281,7 @@ export default async function BillingPage({
   const upgradeMatrix: MatrixData | null = upgradeFees ? planMatrix : null;
   const upgradeRows = upgradeMatrix ? { community: communityPlanRows(upgradeMatrix), pro: proPlanRows(upgradeMatrix) } : null;
 
-  // The one rung the page quotes ("From": the offer names no rung, so it quotes the ladder's floor rather than one rung's price as the
-  // price, v17 #294). Its key picks the pass's column of the plan table; its amount is only ever printed through `inlineSalePrice`, in the
+  // The one rung the page quotes (the offer names no rung, so it quotes the ladder's floor, the one rung sold today, as the pass's price, with no "from"). Its key picks the pass's column of the plan table; its amount is only ever printed through `inlineSalePrice`, in the
   // same statement as the rung is read, so the price a reader is quoted is the buyer's price with its "N% off" while the sale is on.
   const passRung = ((rung) => ({
     key: rung.key,
@@ -512,8 +511,8 @@ export default async function BillingPage({
 
             {/* Event Pass (PR 6 Task 11): the passes this organisation bought (local rows, so not gated on `overview`, and kept by a covered
                 owner, read-only), then, for an owner who may buy one, the Community ticket or the Pro pitch above the competitions a pass could
-                be bought for. Draws nothing at all when there is none of either. The price is "From": the offer names no rung, so it quotes
-                the ladder's floor. While the Event Pass sale is on it is the buyer's price with its "N% off": the pass checkout charges the
+                be bought for. Draws nothing at all when there is none of either. The price carries no "from": the offer names no rung, so it quotes
+                the ladder's floor, the one rung sold today. While the Event Pass sale is on it is the buyer's price with its "N% off": the pass checkout charges the
                 sale, and the sentences have a `{price}` slot, so it is the plain-text form (`inlineSalePrice`), not the struck-through
                 component. */}
             <EventPassSection

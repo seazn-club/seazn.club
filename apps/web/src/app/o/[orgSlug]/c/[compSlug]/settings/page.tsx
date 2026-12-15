@@ -155,8 +155,8 @@ export default async function CompetitionSettingsPage({
           wrapperClassName="mb-4"
           href={routes.competitionUpgrade(orgSlug, compSlug)}
           buyLabel={t(dict, "pass.entry.buy", {
-            // The ladder's FLOOR, derived — the copy says "from" and this
-            // link leads to the page where the rung is actually chosen. While the Event Pass sale is on it is the buyer's price with its
+            // The ladder's FLOOR, derived — the one rung sold today, so the
+            // price is the pass's, with no "from". The link leads to the page that confirms the rung. While the Event Pass sale is on it is the buyer's price with its
             // "N% off" (a link label is a string, so `inlineSalePrice`, not the struck-through component).
             price: inlineSalePrice({ fullMinor: lowestPassRung(currency).amountMinor, percent: passSale, currency, dict }),
           })}

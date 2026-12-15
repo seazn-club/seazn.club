@@ -5,7 +5,7 @@ order: 4.5
 related: scheduling/match-day-stream, billing/credits, billing/plans
 ---
 
-A **Seazn credit** pays for two things, on every plan: streaming a match live from a phone, and running a division of [Online Chess](/help/sports/chess). Without a credit, a match shows **You need a Seazn credit to go live.**
+A **Seazn credit** pays for two things, on every plan: streaming a match live from an Android phone, and running a division of [Online Chess](/help/sports/chess). Without a credit, a match shows **You need a Seazn credit to go live.**
 
 One kind of stream is free: see [Streaming on an Event Pass](#streaming-on-an-event-pass).
 

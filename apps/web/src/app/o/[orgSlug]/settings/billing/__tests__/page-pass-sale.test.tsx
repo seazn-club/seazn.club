@@ -1,6 +1,6 @@
 // The billing page's Event Pass offer under the Event Pass sale (discount switch spec 2026-12-13, Task 3c).
 //
-// "Event Pass" on the billing page is `<BillingPassOffer>`: a card under the usage meter that names the pass's "from" price twice (the note and
+// "Event Pass" on the billing page is `<BillingPassOffer>`: a card under the usage meter that names the pass's price twice (the note and
 // the per-competition link). The price crosses to it as a finished string, so the page decides what it says: while the `event_pass` switch is on
 // the pass checkout charges the sale, so the string is the buyer's price with the dictionary's "N% off" (a string slot cannot hold the
 // struck-through component). Driven for real through react-dom/server with the harness of page-pro-sale.test.tsx: every module the page talks to is

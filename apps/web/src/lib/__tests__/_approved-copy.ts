@@ -336,7 +336,8 @@ export const APPROVED_PLANS_INVENTORY: string[] = [
   "bc2337dbe88e419f",
   "88512b93d4dbd387",
   "c6896e734d6f2567",
-  "c5ef9bdb9a56ac07",
+  // Re-digested by the implementer 2026-12-15 (pl-p1 #25 follow-up; owner read pending): surface 4, the opening paragraph, now says live streaming 'from an Android phone' (was 'from a phone'), because the camera app that streams from a phone is Android-only. Read against the marketing streaming copy; no figure, limit or plan claim moved. Remote scoring 'from any phone' is unchanged: it is a web link.
+  "465c70e8d1d04f44",
   "a1330a9ad92e694e",
   "fffb7fb8767c562c",
   "811f08f8c505f9dc",

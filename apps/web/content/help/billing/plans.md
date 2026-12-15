@@ -5,7 +5,7 @@ order: 1
 related: billing/change-plan, billing/event-pass, billing/downgrade, billing/groups
 ---
 
-Every plan runs the same product. Scoring, scheduling, remote scoring from any phone, Match Day, the TV slideshow and court screens, and live streaming from a phone work on all of them, Community included. A plan sets your limits and adds features on top. Prices are on the [pricing page](/pricing), in your currency.
+Every plan runs the same product. Scoring, scheduling, remote scoring from any phone, Match Day, the TV slideshow and court screens, and live streaming from an Android phone work on all of them, Community included. A plan sets your limits and adds features on top. Prices are on the [pricing page](/pricing), in your currency.
 
 ## See your plan
 

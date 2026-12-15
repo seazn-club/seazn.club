@@ -40,8 +40,8 @@ import type { PassLockReason } from "@/lib/entitlements";
 import uiEn from "@/dictionaries/en/ui.json";
 
 const HREF = "/o/riverside/c/summer-league/upgrade";
-// "from" since v17 #294: two rungs are live and $29 is the ladder's FLOOR, not
-// the price. The label the page builds is `pass.entry.buy`.
+// The label the page builds is `pass.entry.buy`: the ladder's floor, quoted as
+// the pass's price with no "from" (the one rung sold today).
 const BUY = "Event Pass — $29 one-time";
 // Built the way the pages build it, so a dictionary change reaches this file
 // rather than a literal here going quietly stale.
