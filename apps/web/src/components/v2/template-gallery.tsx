@@ -398,9 +398,9 @@ export function TemplateCard({
     <button
       type="button"
       onClick={onSelect}
+      data-testid={`template-card-${template.key}`}
       disabled={blocked}
       aria-describedby={blockedBy}
-      data-testid={`template-card-${template.key}`}
       data-blocked={blocked ? "" : undefined}
       className={`card flex flex-col items-start gap-2 p-5 text-left transition ${
         blocked ? "cursor-not-allowed border-dashed bg-slate-50 opacity-70" : "hover:border-purple-300 hover:shadow-md"

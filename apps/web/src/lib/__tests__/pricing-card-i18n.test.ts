@@ -776,10 +776,10 @@ describe("pricing-cards.ts and the dictionaries agree", () => {
     expect(
       literals.filter((h) => h.text in dict).length,
       "found no dictionary keys in pricing-cards.ts",
-      // 24 bullets + the two format-maximum variants (`ifNull`) + the three tier names, the "from" qualifier, "Free", and
-      // the two stub price suffixes. A COUNT, not a floor: a bullet quietly
-      // dropped from a card reds here as well as in the approved-wording gate.
-    ).toBe(33);
+      // 24 bullets + the two format-maximum variants (`ifNull`) + the three tier names, "Free", and the two stub price
+      // suffixes (the "from" qualifier went with pl-p1 I1: the pass price carries no "from"). A COUNT, not a floor: a bullet
+      // quietly dropped from a card reds here as well as in the approved-wording gate.
+    ).toBe(32);
     const seenText = new Set(literals.map((h) => h.text));
     expect(
       Object.keys(CODE_IDENTIFIERS).filter((k) => !seenText.has(k)),

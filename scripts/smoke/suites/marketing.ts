@@ -95,7 +95,7 @@ export async function marketingSuite(): Promise<void> {
   const playHref = 'href="https://play.google.com/store/apps/details?id=com.seazn.capture"';
   const badgesIn = (page: string) => page.split('data-testid="play-badge"').length - 1;
   for (const [path, page, headline] of [
-    ["/", html, "Your phone is the camera and the scorer"],
+    ["/", html, "Your Android phone is the camera and the scorer"],
     ["/product/streaming", streamingHtml, "Put the camera in your pocket"],
     ["/product/match-day", matchDayHtml, "One phone follows the court"],
     ["/product/remote-scoring", remoteHtml, "Score from the app too"],
