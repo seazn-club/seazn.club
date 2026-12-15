@@ -16,7 +16,7 @@ import { asDuplicateName, duplicateNameFrom, isDuplicateName, type DuplicateName
 import { DuplicateNameWarning } from "@/components/v2/duplicate-name-warning";
 import { nameFieldCommit, nameFieldEnterCommits } from "@/lib/inline-name-edit";
 import { cleanPersonName, findPersonByName } from "@/lib/person-name";
-import { PAIR_CHIP_PAGE, PAIR_SEATS, pairChipList } from "@/lib/pair-chip-list";
+import { PAIR_SEATS, pairChipList } from "@/lib/pair-chip-list";
 import { NewPlayerDialog, type NewPlayerNote } from "@/components/v2/new-player-dialog";
 import { uploadPersonPhoto, type PersonDraft } from "@/components/v2/person-form";
 import { UpgradeGate } from "@/components/upgrade-gate";
@@ -175,6 +175,8 @@ interface Person {
   full_name: string;
   dob: string | null;
   gender: string | null;
+  /** When the person was added (`GET /persons` returns it): the pair picker's "recently added" order. */
+  created_at: string;
 }
 interface DivisionRosterRow {
   person_id: string;
@@ -1618,7 +1620,6 @@ export function NewEntrantFields({
   // G5 pair form (option B): a pair is two CHIPS from Players; a player made in the New player panel is seated like a chip.
   const [pairSeats, setPairSeats] = useState<PairSeat[]>([]);
   const [pairQuery, setPairQuery] = useState("");
-  const [pairLimit, setPairLimit] = useState(PAIR_CHIP_PAGE);
   const [filter, setFilter] = useState("");
   // New player (owner ruling 2026-11-01): people created from this form. Kept here as well as handed up, so the pick
   // and the derived name see them in the same render the create lands in, whatever the parent does with the callback.
@@ -1681,14 +1682,15 @@ export function NewEntrantFields({
   const pairHeld = pairSeats.map((seat) => ({ seat, holder: heldBy(seat.id)[0] })).find((x) => x.holder !== undefined) ?? null;
   const pairSameName = pairSeats.length === PAIR_SEATS && pairSeats[0]!.name.toLowerCase() === pairSeats[1]!.name.toLowerCase();
   const pairFull = pairSeats.length >= PAIR_SEATS;
-  // The chips: eight to start, the search filters as you type, "show more" adds a page. Seated players leave the list (they
-  // are in a seat); a player another entrant holds is listed after the free ones, greyed.
+  // The chips: the three players added most recently, newest first; typing searches ALL players and lists up to five matches
+  // (lib/pair-chip-list.ts). Seated players leave the list (they are in a seat); a player another entrant holds is listed
+  // after the free ones, greyed.
   const pairList = useMemo(
     () =>
       isPair
-        ? pairChipList(persons, new Set(pairSeats.map((seat) => seat.id)), (id) => heldBy(id).length > 0, pairQuery, pairLimit)
+        ? pairChipList(persons, new Set(pairSeats.map((seat) => seat.id)), (id) => heldBy(id).length > 0, pairQuery)
         : { chips: [] as Person[], total: 0 },
-    [isPair, persons, pairSeats, heldBy, pairQuery, pairLimit],
+    [isPair, persons, pairSeats, heldBy, pairQuery],
   );
 
   // Derived name from the people: individual → the person picked, pair →
@@ -1869,7 +1871,6 @@ export function NewEntrantFields({
       setMemberIds([]);
       setPairSeats([]);
       setPairQuery("");
-      setPairLimit(PAIR_CHIP_PAGE);
       setNewNote(null);
     } finally {
       submitInFlight.current = false;
@@ -1916,8 +1917,9 @@ export function NewEntrantFields({
       )}
 
       {/* G5 pair form (option B): a pair is two chips from Players, above the entrant's own name (which they fill in). Two
-          seats, a search, eight chips and "show more", and "+ New player" opening the same New player panel the other kinds
-          use, with the search text as the name. No datalist. */}
+          seats, a search box (its placeholder says how many players there are), the three most recently added players as
+          chips (a search lists up to five matches from all of them), and "+ New player" opening the same New player panel
+          the other kinds use, with the search text as the name. No datalist. */}
       {isPair && (
         <fieldset className="min-w-0 space-y-2 [min-inline-size:0]" data-testid="entrants-add-pair">
           <legend className="label">{msg("entrants.add.pairPlayers")}</legend>
@@ -1956,13 +1958,10 @@ export function NewEntrantFields({
           </ul>
           <input
             value={pairQuery}
-            onChange={(e) => {
-              setPairQuery(e.target.value);
-              setPairLimit(PAIR_CHIP_PAGE);
-            }}
+            onChange={(e) => setPairQuery(e.target.value)}
             className="input w-full"
             aria-label={msg("entrants.add.searchPlayers")}
-            placeholder={msg("entrants.add.searchPlayers")}
+            placeholder={persons.length > 0 ? msgPlural("entrants.add.pairSearch", persons.length) : msg("entrants.add.searchPlayers")}
             data-testid="entrants-add-pair-search"
           />
           <div className="flex min-w-0 flex-wrap gap-1.5" data-testid="entrants-add-pair-chips">
@@ -2000,16 +1999,6 @@ export function NewEntrantFields({
               </span>
             )}
           </div>
-          {pairList.total > pairList.chips.length && (
-            <button
-              type="button"
-              data-testid="entrants-add-pair-more"
-              onClick={() => setPairLimit((n) => n + PAIR_CHIP_PAGE)}
-              className="btn btn-ghost min-h-11 text-xs"
-            >
-              {msg("entrants.add.pairShowMore", { count: Math.min(PAIR_CHIP_PAGE, pairList.total - pairList.chips.length) })}
-            </button>
-          )}
           <div className="min-w-0 border-t border-slate-100 pt-2" data-testid="entrants-add-pair-new">
             <div className="flex justify-end">
               <button

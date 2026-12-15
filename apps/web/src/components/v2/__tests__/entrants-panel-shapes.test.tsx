@@ -25,9 +25,9 @@ vi.mock("@/components/ui/confirm-provider", () => ({
 }));
 
 const PERSONS = [
-  { id: "p1", full_name: "Alice", dob: null, gender: null },
-  { id: "p2", full_name: "Bob", dob: null, gender: null },
-  { id: "p3", full_name: "Carol", dob: null, gender: null },
+  { id: "p1", full_name: "Alice", dob: null, gender: null, created_at: "2026-12-01T10:00:00.000Z" },
+  { id: "p2", full_name: "Bob", dob: null, gender: null, created_at: "2026-12-01T10:00:00.000Z" },
+  { id: "p3", full_name: "Carol", dob: null, gender: null, created_at: "2026-12-01T10:00:00.000Z" },
 ];
 
 function member(id: string, name: string, extra: { dob?: string | null; gender?: string | null } = {}) {

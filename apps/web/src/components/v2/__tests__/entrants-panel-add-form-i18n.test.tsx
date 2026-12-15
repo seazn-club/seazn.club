@@ -63,10 +63,10 @@ const panel = (locale: Locale, kinds: EffectiveEntrantModel["kinds"]) =>
   );
 
 /** The form alone, as `NewEntrantFields` draws it for one kind once Players has (or has not) loaded and holds nobody. */
-const fields = (locale: Locale, kind: EffectiveEntrantModel["kinds"][number], personsReady: boolean) =>
+const fields = (locale: Locale, kind: EffectiveEntrantModel["kinds"][number], personsReady: boolean, persons: Parameters<typeof NewEntrantFields>[0]["persons"] = []) =>
   renderToStaticMarkup(
     <DictProvider locale={locale} dict={DICTS[locale] as unknown as Dict}>
-      <NewEntrantFields persons={[]} personsReady={personsReady} entrantModel={model([kind])} busy={false} onSubmit={async () => undefined} />
+      <NewEntrantFields persons={persons} personsReady={personsReady} entrantModel={model([kind])} busy={false} onSubmit={async () => undefined} />
     </DictProvider>,
   );
 
@@ -131,6 +131,23 @@ describe("the add-entrant form speaks the reader's language (W3 T10)", () => {
     expect(checked).toBe(KEYS.length * LOCALES.length);
   });
 
+  it("G5 pair form (option B, chosen): the search box's placeholder counts the players in every locale, singular and plural", () => {
+    const some = (n: number) => Array.from({ length: n }, (_, i) => ({ id: `p-${i}`, full_name: `Player ${i}`, dob: null, gender: null, created_at: "2026-12-01T10:00:00.000Z" }));
+    let checked = 0;
+    for (const locale of LOCALES) {
+      const sixteen = fields(locale, "pair", true, some(16));
+      expect(sixteen, `${locale}: sixteen`).toContain(`placeholder="${esc(DICTS[locale]["entrants.add.pairSearch.other"]!.replace("{count}", "16"))}"`);
+      const one = fields(locale, "pair", true, some(1));
+      expect(one, `${locale}: one`).toContain(`placeholder="${esc(DICTS[locale]["entrants.add.pairSearch.one"]!.replace("{count}", "1"))}"`);
+      // Nobody to count: the plain label, never "0 players".
+      expect(fields(locale, "pair", true), `${locale}: none`).toContain(`placeholder="${esc(DICTS[locale]["entrants.add.searchPlayers"]!)}"`);
+      // No locale ships the English sentence.
+      if (locale !== "en") expect(sixteen, `${locale}: English left in`).not.toContain("Search 16 players");
+      checked += 3;
+    }
+    expect(checked).toBe(3 * LOCALES.length);
+  });
+
   it("a team division's form names its members picker and its team placeholder", () => {
     let checked = 0;
     for (const locale of LOCALES) {
@@ -167,7 +184,8 @@ describe("the add-entrant form speaks the reader's language (W3 T10)", () => {
       "entrants.add.pairNameHint",
       "entrants.add.pairLoadFailed",
       "entrants.add.pairRemove",
-      "entrants.add.pairShowMore",
+      "entrants.add.pairSearch.one",
+      "entrants.add.pairSearch.other",
       "entrants.add.pairNoMatch",
       "entrants.add.noTeams",
       "entrants.add.copyRoster",

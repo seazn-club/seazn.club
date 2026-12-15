@@ -11,7 +11,9 @@
 //     and seats nobody; a name Players already holds seats that player instead of creating a twin;
 //   - the entrant's name follows the two players until it is edited by hand, and a hand-edited name is never overwritten;
 //   - a player another entrant of the division holds is greyed, says who holds them, and a tap picks nobody;
-//   - the list is bounded: eight chips, a search above them, "show more"; two seats at most.
+//   - the list is the THREE most recently added players (newest first, by `created_at`) and a search that reaches everyone:
+//     typing lists up to five matches from ALL players, clearing it returns the three, the search box says how many players
+//     there are, free players come before held ones, and a pair takes two players at most.
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { ReactElement } from "react";
 import { propsOf, renderIsland, textOf } from "@/components/__tests__/_hook-harness";
@@ -45,7 +47,15 @@ const { ApiV1Error } = await import("@/lib/client-v1");
 
 const EN = en as unknown as Record<string, string>;
 const PAIR_MODEL: EffectiveEntrantModel = { kinds: ["pair"], defaultKind: "pair", squadNumbers: false, captain: false, maxTeamMembers: null };
-const person = (id: string, full_name: string) => ({ id, full_name, dob: null, gender: null });
+/** What `GET /persons` returns for a person that the pair picker reads: `created_at` is the order of "recently added". */
+const STAMP = "2026-12-01T10:00:00.000Z";
+const person = (id: string, full_name: string, created_at = STAMP) => ({ id, full_name, dob: null, gender: null, created_at });
+/** A moment on day `n` of December 2026 (day 1 is the oldest). */
+const day = (n: number) => `2026-12-${String(n).padStart(2, "0")}T10:00:00.000Z`;
+// Sixteen players whose dates are a permutation of days 1..16 that follows neither the names nor the ids nor the array order:
+// "Player 10" is the newest (day 16), then "Player 03" (15), "Player 12" (14), "Player 05" (13), "Player 14" (12)...
+const SIXTEEN = Array.from({ length: 16 }, (_, i) => person(`p-${String(i + 1).padStart(2, "0")}`, `Player ${String(i + 1).padStart(2, "0")}`, day(((i * 7) % 16) + 1)));
+
 /** The server's `person_id` is a uuid, so the directory people the chips pick, and the one the panel creates, carry one. */
 const CY_ID = "7c9e6679-7425-40de-944b-e07fc1f90ae7";
 const DEE_ID = "0b9d3d9e-6b36-4b5a-9e1a-3d2f2f3a4b11";
@@ -340,22 +350,93 @@ describe("a pair picks its two players as chips (G5 pair form, option B)", () =>
     expect(f.seatText(1)).toContain("Cy Dee");
   });
 
-  it("the list is bounded (eight chips, a search, show more) and a pair takes two players at most", () => {
-    const many = Array.from({ length: 20 }, (_, i) => person(`p-${String(i + 1).padStart(2, "0")}`, `Player ${String(i + 1).padStart(2, "0")}`));
-    const f = mount({ persons: many });
-    expect(f.chips(), "eight chips to start").toHaveLength(8);
-    expect(f.byTestId("entrants-add-pair-more"), "and a way to see more").toBeDefined();
-    f.tap(f.byTestId("entrants-add-pair-more"));
-    expect(f.chips(), "one more page: sixteen").toHaveLength(16);
-    f.typeInto("entrants-add-pair-search", "player 1");
-    expect(f.chips().map((el) => propsOf(el)["data-person"]), "the search filters as you type (and starts over at eight)").toEqual([
-      "p-10", "p-11", "p-12", "p-13", "p-14", "p-15", "p-16", "p-17",
-    ]);
-    f.typeInto("entrants-add-pair-search", "");
-    f.tap(f.chip("p-01"));
-    f.tap(f.chip("p-02"));
-    expect(propsOf(f.chip("p-03")!).disabled, "two seats are full: the others are greyed").toBe(true);
+  it("two seats are all a pair has: with both taken the other chips are greyed and a tap seats nobody", () => {
+    const f = mount({ persons: SIXTEEN });
+    f.tap(f.chip("p-10"));
     f.tap(f.chip("p-03"));
-    expect(f.seatText(2)).not.toContain("Player 03");
+    const rest = f.chips();
+    expect(rest, "premise: three chips remain, the next newest").toHaveLength(3);
+    for (const el of rest) expect(propsOf(el).disabled, "two seats are full: the others are greyed").toBe(true);
+    f.tap(rest[0]);
+    expect(f.seatText(1) + f.seatText(2)).not.toContain(textOf([rest[0]!]));
+  });
+});
+
+describe("the pair picker lists the three most recently added players, and a search for everyone else (G5 option B, chosen)", () => {
+  const ids = (f: ReturnType<typeof mount>) => f.chips().map((el) => propsOf(el)["data-person"]);
+
+  it("with sixteen players it lists three, the newest first, whatever the names, ids and array order say", () => {
+    const f = mount({ persons: SIXTEEN });
+    expect(SIXTEEN, "premise: sixteen players").toHaveLength(16);
+    expect(ids(f)).toEqual(["p-10", "p-03", "p-12"]);
+    // The same sixteen people with their dates reversed: the answer follows the dates (the oldest become the three).
+    const flipped = SIXTEEN.map((p, i) => ({ ...p, created_at: day(17 - (((i * 7) % 16) + 1)) }));
+    expect(ids(mount({ persons: flipped })), "the same people, their dates reversed: now the three that were the oldest").toEqual(["p-01", "p-08", "p-15"]);
+  });
+
+  it("a name typed finds players beyond the three: up to five matches from ALL of them, newest first; clearing returns the three", () => {
+    const f = mount({ persons: SIXTEEN });
+    f.typeInto("entrants-add-pair-search", "player 05");
+    expect(ids(f), "Player 05 is day 13: not one of the three recent, yet the search reaches it").toEqual(["p-05"]);
+    f.typeInto("entrants-add-pair-search", "PLAYER 1");
+    expect(ids(f), "seven match (Player 10..16): the five newest").toEqual(["p-10", "p-12", "p-14", "p-16", "p-11"]);
+    f.typeInto("entrants-add-pair-search", "");
+    expect(ids(f), "cleared: the three recent again").toEqual(["p-10", "p-03", "p-12"]);
+    f.typeInto("entrants-add-pair-search", "zzz");
+    expect(ids(f)).toEqual([]);
+    expect(textOf([f.byTestId("entrants-add-pair-no-match")!]), "nobody matches: said").toBe(EN["entrants.add.pairNoMatch"]);
+  });
+
+  it("the search box says how many players there are, and nothing else says so", async () => {
+    const f = mount({ persons: SIXTEEN });
+    const search = propsOf(f.byTestId("entrants-add-pair-search")!);
+    expect(search.placeholder).toBe(EN["entrants.add.pairSearch.other"]!.replace("{count}", "16"));
+    expect(search.placeholder).toBe("Search 16 players…");
+    expect(search["aria-label"], "the accessible name stays the plain label, not a changing count").toBe(EN["entrants.add.searchPlayers"]);
+    // One player: the singular. Nobody yet (or Players still loading): the plain "Search players…", not "Search 0 players…".
+    expect(propsOf(mount({ persons: [person(CY_ID, "Cy Dee")] }).byTestId("entrants-add-pair-search")!).placeholder).toBe(EN["entrants.add.pairSearch.one"]!.replace("{count}", "1"));
+    expect(propsOf(mount({ persons: [] }).byTestId("entrants-add-pair-search")!).placeholder).toBe(EN["entrants.add.searchPlayers"]);
+    // The count follows the directory: a player made in the panel is one more.
+    const g = mount({ persons: SIXTEEN });
+    api.answers.push(created(EVE_ID, "Eve Stone"));
+    await g.create("Eve Stone");
+    expect(propsOf(g.byTestId("entrants-add-pair-search")!).placeholder).toBe("Search 17 players…");
+  });
+
+  it("a held player is greyed and listed after the free ones: it takes a recent chip only when fewer than three are free", () => {
+    // The two newest (Player 10, Player 03) are held: the three newest FREE players are listed instead, newest first.
+    const held = new Set(["p-10", "p-03"]);
+    const f = mount({ persons: SIXTEEN, heldBy: (id: string) => (held.has(id) ? [{ person_id: id, entrant_id: `e-${id}`, entrant_name: "Red", entrant_kind: "team" }] : []) });
+    expect(ids(f)).toEqual(["p-12", "p-05", "p-14"]);
+    for (const el of f.chips()) expect(propsOf(el).disabled, "free players are pickable").toBe(false);
+    // Three people, one held: two free (newest first), then the held one, greyed with its reason.
+    const g = mount({ persons: [person(CY_ID, "Cy Dee", day(1)), person(DEE_ID, "Dee Fox", day(3)), person(AL_ID, "Al Ray", day(2))], heldBy: heldBy(DEE_ID, "Red") });
+    expect(ids(g), "Dee is the newest but held: last").toEqual([AL_ID, CY_ID, DEE_ID]);
+    expect(propsOf(g.chip(DEE_ID)!).disabled).toBe(true);
+    expect(textOf([g.chip(DEE_ID)!])).toContain(EN["entrants.add.onOtherTeam"]!.replace("{team}", "Red"));
+    // A held player the search finds is listed too (greyed): the organiser asked for them by name.
+    f.typeInto("entrants-add-pair-search", "player 10");
+    expect(ids(f)).toEqual(["p-10"]);
+    expect(propsOf(f.chip("p-10")!).disabled).toBe(true);
+  });
+
+  it("a player made in the New player panel is a player like any other: take them out of the seat and they are the newest chip", async () => {
+    const f = mount({ persons: SIXTEEN });
+    api.answers.push(() => person(EVE_ID, "Eve Stone", day(20)));
+    await f.create("Eve Stone");
+    expect(f.seatText(1), "premise: seated by the create").toContain("Eve Stone");
+    expect(ids(f), "seated, so not a chip").toEqual(["p-10", "p-03", "p-12"]);
+    f.tap(f.byTestId("entrants-add-pair-remove-1"));
+    expect(ids(f), "taken out: the newest of all, so the first chip").toEqual([EVE_ID, "p-10", "p-03"]);
+    f.typeInto("entrants-add-pair-search", "eve");
+    expect(ids(f), "and the search finds them").toEqual([EVE_ID]);
+  });
+
+  it("a seated player leaves the list and the next newest takes the chip", () => {
+    const f = mount({ persons: SIXTEEN });
+    f.tap(f.chip("p-10"));
+    expect(ids(f)).toEqual(["p-03", "p-12", "p-05"]);
+    f.tap(f.chip("p-03"));
+    expect(ids(f)).toEqual(["p-12", "p-05", "p-14"]);
   });
 });
