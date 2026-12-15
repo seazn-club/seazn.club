@@ -9,6 +9,7 @@ import net from "node:net";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import postgres from "postgres";
 import { v1 } from "../http";
+import { buildOpenApiDocument } from "../openapi";
 import { apiV1, ApiV1Error, TRANSIENT_RETRY_WAITS_MS } from "@/lib/client-v1";
 
 const sentry = vi.hoisted(() => ({ captureException: vi.fn() }));
@@ -90,6 +91,33 @@ describe("a transient answer, read by the client that retries it", () => {
     expect((failure as ApiV1Error).status).toBe(503);
     expect(waits, "one wait per retry, each the declared step").toEqual([...TRANSIENT_RETRY_WAITS_MS]);
     expect(waits, "anti-vacuity: three waits were recorded").toHaveLength(3);
+  });
+});
+
+// G4 final review m7: every v1 route can now answer this 503, and the events POST (a public API-key contract) is the write a caller may
+// send again, so the spec says so. The code and header asserted are the ones `v1()` really sent, not words typed into the test.
+describe("the 503 is in the published contract", () => {
+  it("the spec names the code v1() answers with, and lists 503 on the events POST (and on the published spec too)", async () => {
+    const res = await v1(async () => {
+      throw driverError;
+    });
+    const sent = (await res.json()) as { error: { code: string } };
+    expect(res.status, "premise: a transient answer").toBe(503);
+
+    let checked = 0;
+    for (const published of [false, true]) {
+      const doc = buildOpenApiDocument({ published }) as {
+        info: { description: string };
+        paths: Record<string, Record<string, { responses: Record<string, unknown> }>>;
+      };
+      expect(doc.info.description, `published=${published}: the envelope sentence names the code`).toContain(sent.error.code);
+      expect(doc.info.description, `published=${published}: and the header`).toContain("Retry-After");
+      const events = doc.paths["/api/v1/fixtures/{id}/events"]?.post;
+      expect(events, `published=${published}: the events POST is in the spec`).toBeDefined();
+      expect(Object.keys(events!.responses), `published=${published}: the events POST lists 503`).toContain("503");
+      checked += 1;
+    }
+    expect(checked, "anti-vacuity: both documents were read").toBe(2);
   });
 });
 
