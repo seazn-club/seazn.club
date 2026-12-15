@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { test, expect, type APIRequestContext } from "@playwright/test";
-import { TAG, apiJson, divisionPath, expectNoHorizontalScroll, openBoardAdvanced, seedVenueWithCourts } from "./helpers";
+import { TAG, apiJson, divisionPath, expectNoHorizontalScroll, openBoardAdvanced, scoreFixture, seedVenueWithCourts } from "./helpers";
 
 // Review 4 of #857 (Major), end to end over the real rail: the board read
 // (`listDivisionFixturesForBoard`) flags a match that holds a result while its
@@ -34,6 +34,8 @@ interface HeldBoard {
   /** Round 1, first court: never touched. */
   free: string;
   fixtureCount: number;
+  /** Every match with its round and court seat, for a test that needs one in another state. */
+  seats: { id: string; round: number; court: number }[];
 }
 
 /**
@@ -133,7 +135,13 @@ async function seedHeldBoard(request: APIRequestContext): Promise<HeldBoard> {
   expect(voided.status, JSON.stringify(voided.error)).toBe(201);
   expect(voided.data!.status).toBe("scheduled");
 
-  return { divisionId, held, free: pick(1), fixtureCount: fixtures.length };
+  return {
+    divisionId,
+    held,
+    free: pick(1),
+    fixtureCount: fixtures.length,
+    seats: fixtures.map((f) => ({ id: f.id, ...seat.get(f.id)! })),
+  };
 }
 
 async function scheduledAt(request: APIRequestContext, fixtureId: string): Promise<string> {
@@ -203,5 +211,98 @@ for (const width of [1280, 320]) {
     if (width < 768) await page.evaluate(() => window.scrollTo(0, 0));
     else await held.scrollIntoViewIfNeeded();
     await page.screenshot({ path: testInfo.outputPath(`board-${width}-kept.png`), fullPage: width < 768 });
+  });
+}
+
+// Schedule board Task 3c (owner, 2026-12-15: "gray out the decided matches"): the same division as above, one match played
+// to a result through the scoring route, one in play, one upcoming. The finished card is grey and still says who won, the
+// live card keeps its division colour and carries the live mark, the upcoming card is as it was. Read in a browser: the
+// painted colours, and the contrast of every word on the finished card against the colour it really sits on.
+for (const width of [1280, 320]) {
+  test(`a finished match is grey on the board, a live one keeps its colour (${width}px)`, async ({ page, request }) => {
+    test.setTimeout(120_000);
+    await page.setViewportSize({ width, height: width >= 768 ? 900 : 720 });
+    const seed = await seedHeldBoard(request);
+    const seatAt = (round: number, court: number) => seed.seats.find((s) => s.round === round && s.court === court)!.id;
+    const decided = seatAt(1, 1);
+    const live = seatAt(3, 0);
+    await scoreFixture(request, decided, 2, 1);
+    const state = await apiJson<{ last_seq: number }>(request, `/api/v1/fixtures/${live}/state`);
+    const started = await apiJson(request, `/api/v1/fixtures/${live}/events`, "POST", {
+      expected_seq: state.data!.last_seq,
+      type: "core.start",
+      payload: {},
+    });
+    expect(started.status, JSON.stringify(started.error)).toBe(201);
+
+    // A phone opens on Agenda; a desktop on the Board. Both draw the same card, so each width reads the one it opens on.
+    await page.goto(await divisionPath(page.request, seed.divisionId, "/schedule?tab=board"));
+    const card = (id: string) => page.locator(`[data-fixture-id="${id}"]`).first();
+    await expect(card(decided)).toBeVisible({ timeout: 20_000 });
+
+    const paint = (id: string) =>
+      card(id).evaluate((el) => {
+        const cs = getComputedStyle(el);
+        return { bg: cs.backgroundColor, stripe: cs.borderLeftColor, opacity: cs.opacity, look: el.getAttribute("data-look") };
+      });
+    const [grey, running, upcoming] = [await paint(decided), await paint(live), await paint(seed.free)];
+    expect([grey.look, running.look, upcoming.look]).toEqual(["finished", "live", "plain"]);
+    expect(grey.bg, "a finished card is not painted in the division's colour").not.toBe(upcoming.bg);
+    expect(grey.stripe, "nor is its left stripe").not.toBe(upcoming.stripe);
+    expect(grey.opacity, "grey replaces the fade").toBe("1");
+    expect(running.bg, "a live card keeps the division colour").toBe(upcoming.bg);
+    expect(running.stripe).toBe(upcoming.stripe);
+    expect(running.opacity, "at full strength, not faded").toBe("1");
+    await expect(card(decided)).toHaveAttribute("draggable", "false");
+    await expect(card(live).getByTestId("board-live-mark")).toBeVisible();
+    await expect(card(seed.free).getByTestId("board-live-mark")).toHaveCount(0);
+
+    // The winner (2-1: the first-named entrant) reads darker than the loser, and every word on the card clears 4.5:1.
+    const words = await card(decided).evaluate((el) => {
+      const ctx = document.createElement("canvas").getContext("2d")!;
+      const rgba = (css: string): [number, number, number, number] => {
+        ctx.clearRect(0, 0, 1, 1);
+        ctx.fillStyle = "#000";
+        ctx.fillStyle = css;
+        ctx.fillRect(0, 0, 1, 1);
+        const d = ctx.getImageData(0, 0, 1, 1).data;
+        return [d[0]!, d[1]!, d[2]!, d[3]! / 255];
+      };
+      const lum = ([r, g, b]: number[]) => {
+        const f = (v: number) => ((v /= 255) <= 0.03928 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4));
+        return 0.2126 * f(r!) + 0.7152 * f(g!) + 0.0722 * f(b!);
+      };
+      const backdrop = (node: Element): [number, number, number, number] => {
+        for (let n: Element | null = node; n; n = n.parentElement) {
+          const c = rgba(getComputedStyle(n).backgroundColor);
+          if (c[3] > 0) return c;
+          if (n === el) break;
+        }
+        return [255, 255, 255, 1];
+      };
+      const out: { text: string; ratio: number; weight: number }[] = [];
+      for (const n of [el, ...Array.from(el.querySelectorAll("*"))]) {
+        const own = Array.from(n.childNodes).filter((c) => c.nodeType === 3).map((c) => c.textContent!.trim()).join(" ").trim();
+        if (own === "") continue;
+        const cs = getComputedStyle(n);
+        const fg = rgba(cs.color);
+        const bg = backdrop(n);
+        const [a, b] = [lum(fg), lum(bg)];
+        out.push({ text: own, ratio: (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05), weight: Number(cs.fontWeight) });
+      }
+      return out;
+    });
+    console.log(`finished card words (${width}px): ${words.map((w) => `${w.text} ${w.ratio.toFixed(2)}`).join(" | ")}`);
+    expect(words.length, "anti-vacuity: the card's names, round code and status word were read").toBeGreaterThanOrEqual(4);
+    expect(Math.min(...words.map((w) => w.ratio))).toBeGreaterThanOrEqual(4.5);
+    // The two names are the two spans of the title; the first-named side scored 2-1, so it is the darker, heavier one.
+    const sides = await card(decided).locator("span.truncate > span").evaluateAll((els) =>
+      els.map((e) => ({ weight: Number(getComputedStyle(e).fontWeight), color: getComputedStyle(e).color })),
+    );
+    expect(sides, "the title holds the two names").toHaveLength(2);
+    expect(sides[0]!.weight, "the winner's name is the heavier one").toBeGreaterThanOrEqual(600);
+    expect(sides[1]!.weight).toBeLessThan(600);
+    expect(sides[0]!.color, "and the darker one").not.toBe(sides[1]!.color);
+    await expectNoHorizontalScroll(page);
   });
 }

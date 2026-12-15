@@ -6,13 +6,49 @@
 // touch and keyboard alike.
 import { divisionAccent, divisionHue, divisionShortCode, divisionTint } from "@/lib/division-hue";
 import type { FeedLabelPair } from "@/lib/schedule-board";
-import { CONFLICT_LABEL, boardMovable, cardTitle, type BoardConflict, type BoardFixture } from "./types";
+import { CONFLICT_LABEL, boardMovable, cardSides, cardTitle, type BoardConflict, type BoardFixture } from "./types";
+import { cardLook, winnerSide } from "./card-look";
 import { formatBoardConflictDetail, roundOrderText } from "./conflict-detail-format";
 import { plainRoundCode, type BoardRoundCode } from "./round-codes";
 import { RoundCodeChip } from "./round-code-chip";
 import { useMsg } from "@/components/i18n/dict-provider";
 import type { MessageKey } from "@/lib/messages";
 import { AlertTriangle, Lock, Pin } from "lucide-react";
+
+/** The live mark: the house live look (`PHASE_CLASS.in_play` in desk/phase-pill.tsx, the pulsing lime dot of `StatusChip`)
+ *  beside the status word. Shared with the week list so the two cards cannot disagree. */
+export function LiveMark({ label }: { label: string }) {
+  return (
+    <span data-testid="board-live-mark" className="inline-flex items-center gap-1 rounded-full bg-[#170b3b] px-1.5 font-semibold text-lime-400">
+      <span aria-hidden className="chip-pulse-dot h-1.5 w-1.5 rounded-full bg-lime-400" />
+      {label}
+    </span>
+  );
+}
+
+/** A finished card's two names, the winner's the darker one (design spec section 7). Anything else, or a result that names
+ *  nobody, is the plain one-string title. */
+export function CardNames({
+  fixture,
+  title,
+  sides,
+  finished,
+}: {
+  fixture: BoardFixture;
+  title: string;
+  sides: { home: string; vs: string; away: string };
+  finished: boolean;
+}) {
+  const winner = finished ? winnerSide(fixture) : null;
+  if (winner === null) return <>{title}</>;
+  const won = "font-semibold text-slate-800";
+  return (
+    <>
+      <span className={winner === "home" ? won : undefined}>{sides.home}</span> {sides.vs}{" "}
+      <span className={winner === "away" ? won : undefined}>{sides.away}</span>
+    </>
+  );
+}
 
 export function FixtureBlock({
   fixture,
@@ -65,6 +101,11 @@ export function FixtureBlock({
   // (useMsg(), two lines up) is a real, locale-aware lookup right here.
   // FixtureBlock is the board card in every density (grid/agenda/tray/lanes).
   const title = cardTitle(fixture, entrantNames, feedLabels, msg);
+  const sides = cardSides(fixture, entrantNames, feedLabels, msg);
+  // Task 3c: a finished match is grey (no division colour, no fade); a live one keeps its colour at full strength and carries
+  // the live mark. Only a card that is neither (a held start, a read-only viewer's scheduled card) keeps today's fade.
+  const look = cardLook(fixture.status);
+  const finished = look === "finished";
   const statusLabel = (s: string) => {
     const key = `schedule.fstatus.${s}` as MessageKey;
     const label = msg(key);
@@ -94,16 +135,21 @@ export function FixtureBlock({
   return (
     <div
       data-fixture-id={fixture.id}
+      data-look={look}
       draggable={movable}
       onDragStart={(e) => e.dataTransfer.setData("text/fixture", fixture.id)}
-      className={`group relative mb-0.5 rounded border border-slate-200 px-1.5 py-1 text-[11px] leading-tight ${
-        picked ? "ring-2 ring-purple-500" : ""
-      } ${movable ? "cursor-grab" : "opacity-80"}`}
-      style={{
-        borderLeftWidth: 6,
-        borderLeftColor: divisionAccent(fixture.division_id),
-        backgroundColor: divisionTint(fixture.division_id),
-      }}
+      className={`group relative mb-0.5 rounded border px-1.5 py-1 text-[11px] leading-tight ${
+        finished ? "border-slate-300 border-l-slate-300 bg-slate-100 text-slate-600" : "border-slate-200"
+      } ${picked ? "ring-2 ring-purple-500" : ""} ${movable ? "cursor-grab" : look === "plain" ? "opacity-80" : ""}`}
+      style={
+        finished
+          ? { borderLeftWidth: 6 }
+          : {
+              borderLeftWidth: 6,
+              borderLeftColor: divisionAccent(fixture.division_id),
+              backgroundColor: divisionTint(fixture.division_id),
+            }
+      }
     >
       {/* Conflict severity is now a badge, not the card's own background —
           the background is the division's, and the two stopped sharing a
@@ -148,7 +194,7 @@ export function FixtureBlock({
             title={fixture.held ? msg("schedule.error.played") : undefined}
             className="min-w-0 flex-1 truncate text-left font-medium text-slate-600"
           >
-            {title}
+            <CardNames fixture={fixture} title={title} sides={sides} finished={finished} />
           </span>
         )}
         {movable && (
@@ -167,13 +213,13 @@ export function FixtureBlock({
           </button>
         )}
       </div>
-      <div className="flex flex-wrap items-center gap-1 text-[10px] text-slate-500">
+      <div className={`flex flex-wrap items-center gap-1 text-[10px] ${finished ? "text-slate-600" : "text-slate-500"}`}>
         {showDivision && (
           <span
             title={divisionName}
             data-division-chip={divisionShortCode(divisionName)}
-            className="rounded px-1 font-semibold text-white"
-            style={{ backgroundColor: chipBg }}
+            className={`rounded px-1 font-semibold text-white ${finished ? "bg-slate-600" : ""}`}
+            style={finished ? undefined : { backgroundColor: chipBg }}
           >
             {divisionShortCode(divisionName)}
           </span>
@@ -184,8 +230,15 @@ export function FixtureBlock({
           code={roundCode ? roundCode.code : plainRoundCode(fixture)}
           knockout={roundCode !== undefined}
           title={roundCode?.label}
+          onGrey={finished}
         />
-        {fixture.status !== "scheduled" && <span className="text-sky-600">{statusLabel(fixture.status)}</span>}
+        {look === "live" ? (
+          <LiveMark label={statusLabel(fixture.status)} />
+        ) : (
+          fixture.status !== "scheduled" && (
+            <span className={finished ? "text-slate-600" : "text-sky-600"}>{statusLabel(fixture.status)}</span>
+          )
+        )}
         {conflictGroups.map((group) => {
           const head = group[0]!;
           const groupBlocking = group.some((c) => c.blocking);

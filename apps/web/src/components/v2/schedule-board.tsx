@@ -36,6 +36,8 @@ import { BoardLanes } from "./board/board-lanes";
 import { BoardLegend, BoardRoundLegend } from "./board/board-legend";
 import { BoardTray } from "./board/board-tray";
 import { boardRoundCodes, withRoundCodeRefs, type BoardRoundCode } from "./board/round-codes";
+import { cardLook } from "./board/card-look";
+import { CardNames, LiveMark } from "./board/fixture-block";
 import { AiConsole, useAiSchedulingEnabled, type AiBriefContext } from "./board/ai-console";
 import { AiCompetitionConsole, type JointDivision } from "./board/ai-competition-console";
 import { AiRepairBanner } from "./board/ai-repair-banner";
@@ -56,6 +58,7 @@ import type { Venue } from "@/components/v2/shared/court-multi-picker";
 import {
   boardMovable,
   inBoardTray,
+  cardSides,
   cardTitle,
   courtDisplayName,
   DENSITY_STORAGE_KEY,
@@ -2345,21 +2348,26 @@ export function WeekView({
                 )}
                 {dayFx.map((f) => {
                   const movable = canEdit && boardMovable(f);
+                  // Task 3c: a finished match is grey and says who won; a live one carries the live mark.
+                  const look = cardLook(f.status);
+                  const finished = look === "finished";
+                  const note = finished ? "text-slate-600" : "text-slate-500";
                   return (
                     <li
                       key={f.id}
                       draggable={movable}
                       onDragStart={(e) => e.dataTransfer.setData("text/fixture", f.id)}
-                      className={`rounded-lg border border-slate-200 bg-white px-2 py-1.5 text-xs shadow-sm ${
-                        movable ? "cursor-grab hover:border-purple-300" : "opacity-70"
-                      }`}
+                      className={`rounded-lg border px-2 py-1.5 text-xs shadow-sm ${
+                        finished ? "border-slate-300 bg-slate-100" : "border-slate-200 bg-white"
+                      } ${movable ? "cursor-grab hover:border-purple-300" : look === "plain" ? "opacity-70" : ""}`}
                       style={{
                         borderLeftWidth: 3,
                         borderLeftColor: `hsl(${0} 0% 80%)`,
                       }}
                       data-fixture-id={f.id}
+                      data-look={look}
                     >
-                      <div className="flex items-center justify-between text-[10px] text-slate-500">
+                      <div className={`flex items-center justify-between text-[10px] ${note}`}>
                         <span>{timeLabel(f.scheduled_at as string)}</span>
                         {/* P9 pass 4c item 1: court_label is frozen legacy (null
                             for anything scheduled since the cutover) — resolve
@@ -2368,16 +2376,32 @@ export function WeekView({
                             venue-qualified via courtNames when ambiguous. */}
                         <span>{courtDisplayName(f, courtNames)}</span>
                       </div>
-                      <p title={cardTitle(f, entrantNames, feedLabels, msg)} className="truncate font-medium text-slate-700">
-                        {cardTitle(f, entrantNames, feedLabels, msg)}
+                      <p
+                        title={cardTitle(f, entrantNames, feedLabels, msg)}
+                        className={`truncate font-medium ${finished ? "text-slate-600" : "text-slate-700"}`}
+                      >
+                        <CardNames
+                          fixture={f}
+                          title={cardTitle(f, entrantNames, feedLabels, msg)}
+                          sides={cardSides(f, entrantNames, feedLabels, msg)}
+                          finished={finished}
+                        />
                       </p>
                       {multi && (
-                        <p className="truncate text-[10px] text-slate-500">
+                        <p className={`truncate text-[10px] ${note}`}>
                           {divisionNames[f.division_id]}
                         </p>
                       )}
-                      {f.status !== "scheduled" && (
-                        <span className="text-[10px] text-sky-600">{fstatusLabel(msg, f.status)}</span>
+                      {look === "live" ? (
+                        <span className="text-[10px]">
+                          <LiveMark label={fstatusLabel(msg, f.status)} />
+                        </span>
+                      ) : (
+                        f.status !== "scheduled" && (
+                          <span className={`text-[10px] ${finished ? "text-slate-600" : "text-sky-600"}`}>
+                            {fstatusLabel(msg, f.status)}
+                          </span>
+                        )
                       )}
                     </li>
                   );

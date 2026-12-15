@@ -270,7 +270,8 @@ export function courtDisplayName(
   return f.court_name ?? f.court_label ?? null;
 }
 
-export function cardTitle(
+/** The card's two sides and the dictionary's word between them. */
+export function cardSides(
   f: BoardFixture,
   names: Record<string, string>,
   feeds: Record<string, FeedLabelPair>,
@@ -289,7 +290,7 @@ export function cardTitle(
   // does; consoleFixtures() below is a plain exported function with no hook
   // context, so it stays on the default).
   lookup: SlotLabelLookup = msg,
-): string {
+): { home: string; vs: string; away: string } {
   // R116-4 (owner ruling 116): an empty seat a walkover was won over is HER side — named, as any walkover names the
   // side that did not play, never its feeder ("Winner of R1·1") or its bye label.
   const homeId = f.home_entrant_id ?? unseatedForfeitLoser(f, "home");
@@ -304,7 +305,20 @@ export function cardTitle(
     ? mark("away", names[awayId] ?? "?")
     : resolveSlotLabel(feeds[f.id]?.away ?? f.away_slot_label ?? null, lookup, "schedule.tbd");
   // Design audit 4.2: the dictionary's join, never a typed English " vs ".
-  return `${home} ${lookup("schedule.vs")} ${away}`;
+  return { home, vs: lookup("schedule.vs"), away };
+}
+
+/** The card's one title string, "Home vs Away" (the card's tooltip, its picked-card announcement, the week list). A finished
+ *  card's name spans read the sides apart through `cardSides`; this is those same three parts joined, never a second
+ *  composition. */
+export function cardTitle(
+  f: BoardFixture,
+  names: Record<string, string>,
+  feeds: Record<string, FeedLabelPair>,
+  lookup: SlotLabelLookup = msg,
+): string {
+  const { home, vs, away } = cardSides(f, names, feeds, lookup);
+  return `${home} ${vs} ${away}`;
 }
 
 /** One proposal block painted over the grid while an AI proposal is on screen
