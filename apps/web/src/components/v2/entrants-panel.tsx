@@ -355,9 +355,9 @@ export function EntrantsPanel({
   // picker. Empty for orgs that never imported — the form then shows only the
   // "new entrant" mode, exactly as before.
   const [teams, setTeams] = useState<TeamOption[]>([]);
-  // Division-wide (person → entrant) map. UI5 item 3: one person, one team per division - the pickers leave a held person
-  // out of the suggestions (a search shows them disabled, "On <team>"), and a roster that still holds one cannot save. The
-  // server refuses the same rows (`divisionRoster` and the write share one predicate).
+  // Division-wide (person → entrant) map. UI5 item 3: one person, one team per division - the pickers list a held person
+  // greyed ("On <team>"), after the free ones, and never seat them, and a roster that still holds one cannot save. The server
+  // refuses the same rows (`divisionRoster` and the write share one predicate).
   const [rosterIndex, setRosterIndex] = useState<DivisionRosterRow[]>([]);
   // Bumped after every mutation to force a roster-map refetch.
   const [rosterBump, setRosterBump] = useState(0);
@@ -1736,16 +1736,23 @@ export function NewEntrantFields({
   // Owner 2026-12-08: an americano or mexicano seats people, so a typed name alone is not addable there.
   const needsPlayer = rotatesPlayers && (isPair ? pairSeats.length : memberIds.length) === 0;
 
+  /** A kind switch carries the players seated, as many as the new kind takes, in the order picked: an individual's pick is a pair's
+   *  first player, a squad's first two are a pair, a pair's two start a squad, and anything shrinks to an individual's first. Nothing
+   *  is kept aside for a later switch back - what did not fit is a chip again. */
   function pickKind(next: string) {
+    const carried = seatList.slice(0, entrantKindCap(next, entrantModel));
     setKind(next);
-    // Trim any picks beyond the new kind's cap (team→pair keeps the first two).
-    setMemberIds((prev) => prev.slice(0, entrantKindCap(next, entrantModel)));
+    setPairSeats(next === "pair" ? carried : []);
+    setMemberIds(next === "pair" ? [] : carried.map((seat) => seat.id));
   }
 
   /** A tap on a chip seats the player: a pair's next free seat, the next place in a squad, an individual's one seat (`cap` is 1). A
    *  held player is never seated, nor one past the cap, nor the same one twice, whatever reached here (a stale handler, a typed name). */
   function seatPlayer(p: Person) {
     if (heldBy(p.id).length > 0) return;
+    // The search did its job: left behind it would say "No player matches" right under a successful pick, and "+ New player" would
+    // open prefilled with the name just seated.
+    setSeatQuery("");
     if (isPair) {
       setPairSeats((prev) => (prev.length >= PAIR_SEATS || prev.some((seat) => seat.id === p.id) ? prev : [...prev, { id: p.id, name: p.full_name }]));
     } else {
@@ -1839,7 +1846,7 @@ export function NewEntrantFields({
     return send(false);
   }
 
-  /** Enter in the Name, Seed and pair-name boxes adds the entrant, as the button does. The form has no submit button on
+  /** Enter in the Name and Seed boxes adds the entrant, as the button does. The form has no submit button on
    *  purpose (Enter in the player search must not add), so nothing else turns Enter into an add. An input method choosing
    *  a candidate (`nameFieldEnterCommits`) is not an Enter. */
   function addOnEnter(e: React.KeyboardEvent<HTMLInputElement>) {
@@ -1908,7 +1915,7 @@ export function NewEntrantFields({
                 data-testid={ids.remove(i + 1)}
                 aria-label={msg("entrants.add.pairRemove", { name: seat.name })}
                 onClick={() => unseatPlayer(seat.id)}
-                className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-lg leading-none text-purple-600 transition hover:bg-purple-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-purple-300"
+                className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-lg leading-none text-purple-600 max-md:h-11 max-md:w-11 transition hover:bg-purple-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-purple-300"
               >
                 <span aria-hidden="true">&times;</span>
               </button>
@@ -1949,9 +1956,8 @@ export function NewEntrantFields({
               type="button"
               data-person={p.id}
               disabled={blocked || holder !== undefined}
-              aria-pressed={false}
               onClick={() => seatPlayer(p)}
-              className={`max-w-full truncate rounded-full border px-3 py-1.5 text-xs transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-purple-300 ${
+              className={`max-w-full truncate rounded-full border px-3 py-1.5 text-xs transition max-md:min-h-11 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-purple-300 ${
                 holder
                   ? "cursor-not-allowed border-dashed border-slate-300 bg-slate-50 text-slate-500"
                   : blocked
