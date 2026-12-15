@@ -6954,6 +6954,7 @@
   "scorepad.v2.moduleUnavailable": "Scoren is tijdelijk niet beschikbaar voor deze wedstrijd ({reason}).",
   "scorepad.queue.pending": "{count} in wachtrij",
   "scorepad.queue.offline": "Offline — acties worden opgeslagen en verzonden zodra je weer online bent.",
+  "scorepad.queue.slow": "Opslaan duurt lang — we proberen opnieuw…",
   "scorepad.queue.synced": "Alles gesynchroniseerd",
   "scorepad.queue.resyncing": "Synchroniseren…",
   "scorepad.queue.throttled": "Bijwerken — te veel taps tegelijk",

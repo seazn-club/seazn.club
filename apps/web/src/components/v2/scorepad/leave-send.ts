@@ -48,7 +48,7 @@ export function createLeaveSends(): LeaveSends {
           const answer = await early;
           // A success, or no answer at all, is this write's answer. A refusal or a conflict was given to a write sent out of turn: ask
           // again, in turn.
-          return answer.kind === "ok" || answer.kind === "network-error" ? answer : transport.appendEvent(fixtureId, body);
+          return answer.kind === "ok" || answer.kind === "network-error" || answer.kind === "server-error" ? answer : transport.appendEvent(fixtureId, body);
         },
       };
     },

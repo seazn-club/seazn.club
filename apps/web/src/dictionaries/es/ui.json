@@ -6954,6 +6954,7 @@
   "scorepad.v2.moduleUnavailable": "La anotación no está disponible temporalmente para este partido ({reason}).",
   "scorepad.queue.pending": "{count} en cola",
   "scorepad.queue.offline": "Sin conexión — las acciones se guardan y se enviarán al recuperar la conexión.",
+  "scorepad.queue.slow": "Guardar está tardando — reintentando…",
   "scorepad.queue.synced": "Todo sincronizado",
   "scorepad.queue.resyncing": "Sincronizando…",
   "scorepad.queue.throttled": "Poniéndose al día: demasiados toques a la vez",

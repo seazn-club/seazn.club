@@ -10288,6 +10288,7 @@ export type DictionaryKey =
   | "scorepad.queue.offline"
   | "scorepad.queue.pending"
   | "scorepad.queue.resyncing"
+  | "scorepad.queue.slow"
   | "scorepad.queue.synced"
   | "scorepad.queue.throttled"
   | "scorepad.refusal.alreadyDecidedDevice"

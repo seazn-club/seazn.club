@@ -6965,6 +6965,46 @@ describe("usePadPipeline — leaving the page with a tap still held (P0, 2026-12
     expect(await pad.current.dropHeldSubmission(held.heldId), "and still takeable back").toBe(true);
   });
 
+  // G4 #269: the queue was sent on mount, on `online`, on a new tap and on its own retry timer - and not when the scorer came BACK to a
+  // pad that had been behind another tab or a locked screen, while a retry could still be a minute away. Coming back is a DRAIN
+  // trigger and nothing more: it is not a leave, it never closes a hold.
+  it("coming back to the page (focus, or the tab turning visible) sends a stalled queue at once; the tab turning hidden sends nothing", async () => {
+    const down: AppendCallResult = { kind: "network-error", message: "down" };
+    const f = fakeTransport({ appendResults: [down, success(1), down, success(2)] });
+    const pad = mountPipeline(baseParams({ transport: f.transport, queueDbName: "return-drain" }));
+    await vi.advanceTimersByTimeAsync(0);
+    const page = doc as unknown as { visibilityState: string };
+
+    await pad.current.submit("generic.score", { by: "H", points: 1 });
+    expect(f.appendCalls, "rig: sent once and stalled, the retry timer 5 s away").toHaveLength(1);
+    page.visibilityState = "hidden";
+    doc.dispatch("visibilitychange");
+    await quarter();
+    expect(f.appendCalls, "a tab turning hidden is no reason to send").toHaveLength(1);
+    win.dispatch("focus");
+    await quarter();
+    expect(f.appendCalls, "focus: sent at once").toHaveLength(2);
+    expect(pad.current.queueDepth).toBe(0);
+
+    await pad.current.submit("generic.score", { by: "A", points: 1 });
+    expect(f.appendCalls, "rig: the second tap stalled too").toHaveLength(3);
+    page.visibilityState = "visible";
+    doc.dispatch("visibilitychange");
+    await quarter();
+    expect(f.appendCalls, "visible: sent at once").toHaveLength(4);
+    expect(pad.current.queueDepth).toBe(0);
+  });
+
+  it("coming back to the page drains the queue but never closes a hold", async () => {
+    const { f, held, pad } = await heldPad();
+    (doc as unknown as { visibilityState: string }).visibilityState = "visible";
+    win.dispatch("focus");
+    doc.dispatch("visibilitychange");
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(f.appendCalls, "still held").toHaveLength(0);
+    expect(await pad.current.dropHeldSubmission(held.heldId), "and still takeable back").toBe(true);
+  });
+
   it("take-back while the scorer stays on the page still removes it: a later leave sends nothing", async () => {
     const { f, held, pad, dbName } = await heldPad();
     expect(await pad.current.dropHeldSubmission(held.heldId)).toBe(true);
@@ -7063,5 +7103,48 @@ describe("usePadPipeline — leaving the page with a tap still held (P0, 2026-12
       expect(pad.current.queueDepth, "rig: the tap waits").toBe(1);
       expect(win.count("beforeunload")).toBe(1);
     });
+  });
+});
+
+// G4 #266/#269 (pad half). A server that answers 5xx (or a write that never answers) is not "Offline": the laptop is online and the
+// tap is safe. The pad says so in its own words ("Saving is slow - retrying"), and tries again on a pace made for a server that is
+// coming back (2, 4, 8, then every 15 s) - not the 5, 10, 20, 40, 60 s of a venue with no signal, which left a recovered server unused
+// for up to a minute.
+describe("usePadPipeline — the server answers 5xx (G4)", () => {
+  beforeEach(() => {
+    vi.useFakeTimers();
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it("says slow, not offline; retries at 2, 4, 8, 15 and 15 s under one key; and clears the moment the server takes the tap", async () => {
+    const down: AppendCallResult = { kind: "server-error", message: "deploying" };
+    const f = fakeTransport({ appendResults: [down, down, down, down, down, success(1)] });
+    const pad = mountPipeline(baseParams({ transport: f.transport, queueDbName: "server-pace" }));
+    await vi.advanceTimersByTimeAsync(0);
+
+    await pad.current.submit("generic.score", { by: "H", points: 1 });
+    expect(f.appendCalls, "the tap's own first send").toHaveLength(1);
+    expect(pad.current.slow, "the server failed: Saving is slow").toBe(true);
+    expect(pad.current.offline, "and the network did not").toBe(false);
+    expect(pad.current.queueDepth, "the tap is kept").toBe(1);
+
+    const waits = [2_000, 4_000, 8_000, 15_000, 15_000];
+    let sends = 1;
+    let checked = 0;
+    for (const wait of waits) {
+      await vi.advanceTimersByTimeAsync(wait - 1);
+      expect(f.appendCalls, `${wait} ms is not up yet`).toHaveLength(sends);
+      await vi.advanceTimersByTimeAsync(1);
+      sends += 1;
+      expect(f.appendCalls, `retried after ${wait} ms`).toHaveLength(sends);
+      checked += 1;
+      if (sends <= 5) expect([pad.current.slow, pad.current.offline], `still the server's fault after ${wait} ms`).toEqual([true, false]);
+    }
+    expect(checked, "anti-vacuity: every step of the schedule was checked").toBe(waits.length);
+    expect(pad.current.queueDepth, "taken at last").toBe(0);
+    expect(pad.current.slow, "and the chip clears").toBe(false);
+    expect(new Set(f.appendCalls.map((c) => c.body.idempotency_key)).size, "one tap, one key: the server can answer a landed one from its ledger").toBe(1);
   });
 });

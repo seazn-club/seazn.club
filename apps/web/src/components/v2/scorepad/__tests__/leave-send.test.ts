@@ -8,6 +8,7 @@ import type { PendingEvent } from "../types";
 const FIXTURE = "fx-1";
 const ok: AppendCallResult = { kind: "ok", data: { seq: 1, state_summary: null, outcome: null, status: "in_play" } };
 const down: AppendCallResult = { kind: "network-error", message: "page gone" };
+const slow: AppendCallResult = { kind: "server-error", message: "deploying" };
 const refused: AppendCallResult = { kind: "rejected", code: "INVALID_EVENT", message: "no" };
 const conflict: AppendCallResult = { kind: "conflict", currentSeq: 0, message: "behind" };
 const throttled: AppendCallResult = { kind: "throttled", message: "slow down", retryAfterMs: null };
@@ -82,6 +83,7 @@ describe("createLeaveSends — the held writes, asked for as the page goes", () 
   it.each([
     ["a success", ok],
     ["no answer", down],
+    ["a 5xx (G4: the server answered, and failed)", slow],
   ])("%s is the write's answer: the drain that follows takes it and asks nothing", async (_name, answer) => {
     const store = await queueOf(entry("held", true));
     const { transport, asked } = transportOf([answer]);
