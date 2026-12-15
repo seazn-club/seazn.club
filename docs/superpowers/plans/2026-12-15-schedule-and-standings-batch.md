@@ -37,7 +37,7 @@ The 2026-12-06 plan's Global Constraints apply, with these newer rules in force 
 ### Added to Task 4 (owner, 2026-12-15)
 
 - **Print choices fold on phones.** Below `md`, Day, Division, Court and Print sit behind one "Print scorer sheets" button on both schedule pages, closed on load; from `md` they stay as they are. One DOM, no second copy. The refusal and the "left out" line show inside the opened part. Update `walkthrough/scorer-sheets-print-control.spec.ts` and `scorer-sheets-print-scan.spec.ts` to open it at phone widths.
-- **"N fixtures need repair / Fix with AI" moves inside Advanced** (`board/ai-repair-banner.tsx`, mounted at `schedule-board.tsx` ~1856), above the tool buttons. It does not open the panel by itself. Its conditions do not change. The "nudge shown" event fires when the organiser can see it, so when the panel is open. `e2e/ai-architect.spec.ts` opens Advanced first.
+- **"N fixtures need repair / Fix with AI" moves inside Advanced** (`board/ai-repair-banner.tsx`, mounted at `schedule-board.tsx` ~1856), above the tool buttons. It does not open the panel by itself. The Advanced button shows no count (owner, 2026-12-15). Its conditions do not change. The "nudge shown" event fires when the organiser can see it, so when the panel is open. `e2e/ai-architect.spec.ts` opens Advanced first.
 - **Help** says a whole-day move leaves locked matches where they are.
 
 ## Review Focus
