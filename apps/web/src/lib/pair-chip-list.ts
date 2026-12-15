@@ -1,5 +1,6 @@
-// The add form's PAIR picker lists Players as chips (G5 pair form, option B, chosen by the owner 2026-12-15): the THREE most
-// recently added players as quick picks, and a search that reaches everyone. Dependency-free, so it is client-safe.
+// The add form's PAIR and TEAM pickers list Players as chips (G5 pair form, option B, chosen by the owner 2026-12-15; the team form
+// took the same model the same day): the THREE most recently added players as quick picks, and a search that reaches everyone. One
+// rule for both kinds, so the names say "pair" for the form it was written for. Dependency-free, so it is client-safe.
 
 /** Quick-pick chips shown with no search: the people added most recently. */
 export const PAIR_RECENT = 3;
@@ -34,7 +35,7 @@ function newestFirst(a: PairChipPerson, b: PairChipPerson): number {
 }
 
 /**
- * The chips the pair picker lists: people not already seated. No search: the `PAIR_RECENT` people added most recently.
+ * The chips the pair and team pickers list: people not already seated. No search: the `PAIR_RECENT` people added most recently.
  * A search (any part of the name, any case) looks across ALL of them and lists up to `PAIR_MATCHES`. Either way, those
  * another entrant of the division does NOT hold come first (the people an organiser can pick), the greyed ones follow, and
  * each group is newest first. `total` is how many matched before the cut.

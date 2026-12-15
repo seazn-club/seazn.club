@@ -4,7 +4,9 @@
 // opens a panel holding the Players page's own form (`PersonForm`, pinned in person-form.test.tsx).
 //
 // G5 #63: a PAIR no longer picks from Players - it takes two typed names (entrants-panel-add-form-keys.test.tsx) - so the
-// two-seat cases below run on a team capped at two (`TWO`), the other kind with seats that fill.
+// two-seat cases below run on a team capped at two (`TWO`), the other kind with seats that fill. (A pair picks chips again, and a
+// team picks them as seats, G5 option B: the team's seats are read by `selected` below; their own cases are in
+// entrants-panel-team-chips.test.tsx.)
 //
 // Driven through the form's real handlers (the button's onClick, the panel's `onCreate` / `onClose`) with the API
 // mocked at `apiV1`. Expected copy is read from the en dictionary; expected names come from the test's own inputs.
@@ -79,11 +81,17 @@ function drive<I extends Island>(island: I) {
     return panelProps().onCreate({ ...bare(name), ...over }, photo);
   };
   const close = () => panelProps().onClose();
-  const selected = () =>
-    island
+  // Who is picked: an individual's pressed chip, or a team's seat chips (G5 team form: a picked player leaves the list for a seat).
+  const selected = () => [
+    ...island
       .tree()
       .filter((el) => el.type === "button" && propsOf(el)["aria-pressed"] === true)
-      .map((el) => textOf([el]));
+      .map((el) => textOf([el])),
+    ...island
+      .tree()
+      .filter((el) => /^entrants-add-team-seat-\d+$/.test(String(propsOf(el)["data-testid"])) && propsOf(el)["data-filled"] === "true")
+      .map((el) => textOf([el]).replace(/×/g, "").trim()),
+  ];
   /** The one note: inside the panel while it is open, under the button once it is shut. */
   const note = () => {
     const p = panel();
