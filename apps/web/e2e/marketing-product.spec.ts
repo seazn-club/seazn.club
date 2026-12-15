@@ -2,13 +2,18 @@
 // without a DOM, so the taps, the fold, the menus, real overflow and the no-script page are all proven here.
 import { expect, test, type Page } from "@playwright/test";
 import AxeBuilder from "@axe-core/playwright";
+import { BoardgameScoring, DECISIVE_METHODS, DRAWN_METHODS } from "@seazn/engine/sports/boardgame";
 import { expectNoHorizontalScroll } from "./helpers";
+import EN from "../src/dictionaries/en/marketing.json" with { type: "json" };
+import { CHECKIN_EXTEND_MAX, CHECKIN_EXTEND_STEP_MINUTES } from "../src/lib/checkin-extend";
+import { DEMO_METHODS } from "../src/lib/marketing/chess-demo-model";
+import { SPORT_PAGES } from "../src/lib/marketing/sport-pages";
 
 test.use({ storageState: { cookies: [], origins: [] } });
 
 const RALLY_PAGES = ["/sports/badminton", "/sports/table-tennis", "/sports/volleyball"] as const;
 const GOAL_PAGES = ["/sports/football", "/sports/hockey", "/sports/ice-hockey"] as const;
-const PAGES = ["/product/streaming", "/product/remote-scoring", "/product/format", "/product/scheduling", "/product/sponsoring", "/product/match-day", "/product/registration", "/sports/cricket", ...RALLY_PAGES, ...GOAL_PAGES, "/sports/tennis"] as const;
+const PAGES = ["/product/streaming", "/product/remote-scoring", "/product/format", "/product/scheduling", "/product/sponsoring", "/product/match-day", "/product/registration", "/sports/cricket", ...RALLY_PAGES, ...GOAL_PAGES, "/sports/tennis", "/sports/chess"] as const;
 /** How many pad keys each sport family's demo offers, by page: every one must be a real tap target. */
 const PAD_KEYS: Record<string, [selector: string, count: number]> = {
   ...Object.fromEntries(RALLY_PAGES.map((p) => [p, ['[data-testid^="rally-point-"]', 2]])),
@@ -20,10 +25,19 @@ const PAD_KEYS: Record<string, [selector: string, count: number]> = {
   "/product/match-day": ['[data-testid="md-demo"] [data-act]', 3],
   // Registration opens with two ways to enter, one unpaid entry that can pay and five paid ones that can withdraw.
   "/product/registration": ['[data-testid="reg-demo"] [data-act]', 8],
+  // /sports/chess has no entry here on purpose: its demo is two panels and only the open one is in the DOM, so the
+  // tap-target check measures it through chessControlHeights(), which switches the mode between two measurements.
 };
 const WIDTHS = [320, 768, 1280] as const;
 
 const score = (page: Page, id: "chase-score" | "chase-mc-score" | "chase-stream-score") => page.getByTestId(id);
+
+/** Answer the cookie banner on the page that is already open (see `visit`). */
+async function answerBanner(page: Page) {
+  const banner = page.getByTestId("cookie-consent");
+  await banner.getByRole("button", { name: "Reject" }).click();
+  await expect(banner).toBeHidden();
+}
 
 /**
  * Open a page as a first-time visitor and answer the cookie banner. The banner is fixed bottom-left, which is exactly
@@ -32,9 +46,54 @@ const score = (page: Page, id: "chase-score" | "chase-mc-score" | "chase-stream-
  */
 async function visit(page: Page, path: string) {
   await page.goto(path);
-  const banner = page.getByTestId("cookie-consent");
-  await banner.getByRole("button", { name: "Reject" }).click();
-  await expect(banner).toBeHidden();
+  await answerBanner(page);
+}
+
+// --- the chess demo: what the page is expected to show, from the engine's and the app's own declarations ----------
+const fill = (s: string, vars: Record<string, string | number>) => s.replace(/\{(\w+)\}/g, (m, k: string) => (k in vars ? String(vars[k]) : m));
+/** One of the demo's English labels (`sport.chess.demo.<key>`), so a copy edit moves the test with the page. */
+function chessLabel(key: string, vars: Record<string, string | number> = {}): string {
+  const raw = (EN as Record<string, string>)[`sport.chess.demo.${key}`];
+  if (!raw) throw new Error(`no English label sport.chess.demo.${key}`);
+  return fill(raw, vars);
+}
+/** Minutes after midnight as a 24-hour clock face, the way the Match Day panel draws a check-in deadline. */
+const clockFace = (m: number) => `${String(Math.floor(m / 60)).padStart(2, "0")}:${String(m % 60).padStart(2, "0")}`;
+/** The engine's board-game scoring, in ITS half-points (a win is 2, a draw 1): a chess score prints them halved. */
+const CHESS_POINTS = BoardgameScoring.parse({});
+const printedScore = (halfPoints: number) => {
+  expect([0, 1, 2], `the engine's half-points ${halfPoints} are ones a chess score can print as 0, ½ or 1`).toContain(halfPoints);
+  return halfPoints === 1 ? "½" : String(halfPoints / 2);
+};
+/** What each side's score reads for each result, white first: 1 and 0, ½ and ½, 0 and 1. */
+const CHESS_RESULTS = [
+  { result: "white", white: CHESS_POINTS.win, black: CHESS_POINTS.loss },
+  { result: "draw", white: CHESS_POINTS.draw, black: CHESS_POINTS.draw },
+  { result: "black", white: CHESS_POINTS.loss, black: CHESS_POINTS.win },
+] as const;
+/** The endings the pad offers: the demo's chips that the engine really has on that side of the result. */
+const WIN_ENDINGS = DEMO_METHODS.win.filter((id) => (DECISIVE_METHODS as readonly string[]).includes(id));
+const DRAW_ENDINGS = DEMO_METHODS.draw.filter((id) => (DRAWN_METHODS as readonly string[]).includes(id));
+/** The demo's controls in each mode: the two mode buttons and board 1's +5 min; the three result keys, the win's endings and Take back. */
+const CHESS_ONLINE_CONTROLS = 3;
+const CHESS_OTB_CONTROLS = CHESS_RESULTS.length + WIN_ENDINGS.length + 1;
+
+/**
+ * Every control of the chess demo, measured in both modes. The page opens on Online Chess (its switch and board 1's
+ * +5 min); Over the board is reached through its own switch, and Take back only enables once a result is on the pad,
+ * so a win is recorded first, which also brings that result's ending chips in.
+ */
+async function chessControlHeights(page: Page): Promise<number[]> {
+  await answerBanner(page);
+  const heights = (sel: string) => page.locator(sel).evaluateAll((els) => els.map((e) => Math.round(e.getBoundingClientRect().height)));
+  const online = await heights('[data-testid^="chess-mode-"], [data-testid="chess-extend-1"]');
+  expect(online.length, "Online Chess: the two mode buttons and board 1's +5 min").toBe(CHESS_ONLINE_CONTROLS);
+  await page.getByTestId("chess-mode-otb").click();
+  await page.getByTestId("chess-result-white").click();
+  await expect(page.getByTestId("chess-undo")).toBeEnabled();
+  const otb = await heights('[data-testid^="chess-result-"], [data-testid^="chess-method-"], [data-testid="chess-undo"]');
+  expect(otb.length, "Over the board: three result keys, the win's endings and Take back").toBe(CHESS_OTB_CONTROLS);
+  return [...online, ...otb];
 }
 
 /** Tap a pad key the way a finger would: only if the key is what is actually on top at its centre. */
@@ -231,6 +290,135 @@ test.describe("product pages: the working demo", () => {
     const final = await page.getByTestId("tennis-stream-score").innerText();
     await page.getByTestId("tennis-point-b").click();
     await expect(page.getByTestId("tennis-stream-score")).toHaveText(final);
+  });
+
+  test("chess: +5 min moves board 1's check-in deadline and says so, three presses at most, and the spent extensions survive a visit to Over the board", async ({ page }) => {
+    await visit(page, "/sports/chess");
+    const demo = page.getByTestId("chess-demo");
+    const closes = page.getByTestId("chess-closes-1");
+    const answer = page.getByTestId("chess-answer");
+    const step = CHECKIN_EXTEND_STEP_MINUTES;
+    // The opening deadline is read off the page and only the movement is asserted, so no clock value is typed here.
+    const opening = /(\d{2}):(\d{2})/.exec(await closes.innerText());
+    expect(opening, "board 1 opens on an HH:MM check-in deadline").not.toBeNull();
+    const openMinutes = Number(opening![1]) * 60 + Number(opening![2]);
+    await expect(demo).toHaveAttribute("data-mode", "online");
+    await expect(answer).toBeEmpty();
+    // Board 2 is in play: nothing to extend, and the page has its two boards (so "no button" below is not "no boards").
+    await expect(page.getByTestId("chess-board-2")).toHaveAttribute("data-state", "play");
+    await expect(page.getByTestId("chess-extend-2")).toHaveCount(0);
+
+    let presses = 0;
+    for (let press = 1; press <= CHECKIN_EXTEND_MAX; press++) {
+      const button = page.getByTestId("chess-extend-1");
+      // The button says how many presses are left, counting down from the cap.
+      await expect(button).toHaveText(chessLabel("extend", { minutes: step, left: CHECKIN_EXTEND_MAX - press + 1 }));
+      await button.click();
+      presses++;
+      await expect(answer).toHaveText(chessLabel("answer", { minutes: step, board: 1 }));
+      await expect(closes).toHaveText(chessLabel("closes", { time: clockFace(openMinutes + press * step) }));
+    }
+    expect(presses, "presses made").toBe(CHECKIN_EXTEND_MAX);
+    // The cap reached: the button is gone and a line says so in its place.
+    await expect(page.getByTestId("chess-extend-1")).toHaveCount(0);
+    await expect(page.getByTestId("chess-extend-none-1")).toHaveText(chessLabel("extendNone"));
+
+    // A trip to Over the board and back finds the extensions still spent, the deadline where it was left.
+    await page.getByTestId("chess-mode-otb").click();
+    await expect(demo).toHaveAttribute("data-mode", "otb");
+    await expect(page.getByTestId("chess-panel-online")).toHaveCount(0);
+    await expect(page.getByTestId("chess-mode-otb")).toHaveAttribute("aria-pressed", "true");
+    await expect(page.getByTestId("chess-mode-online")).toHaveAttribute("aria-pressed", "false");
+    await page.getByTestId("chess-result-draw").click();
+    for (const side of ["white", "black"] as const) await expect(page.getByTestId(`chess-score-${side}`)).toHaveText(printedScore(CHESS_POINTS.draw));
+    await page.getByTestId("chess-undo").click();
+    for (const side of ["white", "black"] as const) await expect(page.getByTestId(`chess-score-${side}`)).toHaveText("–");
+    await expect(page.getByTestId("chess-status")).toHaveText(chessLabel("hint"));
+    await page.getByTestId("chess-mode-online").click();
+    await expect(demo).toHaveAttribute("data-mode", "online");
+    await expect(page.getByTestId("chess-extend-1")).toHaveCount(0);
+    await expect(page.getByTestId("chess-extend-none-1")).toBeVisible();
+    await expect(closes).toHaveText(chessLabel("closes", { time: clockFace(openMinutes + CHECKIN_EXTEND_MAX * step) }));
+    await expect(answer).toHaveText(chessLabel("answer", { minutes: step, board: 1 }));
+  });
+
+  test("chess: over the board, a result prints the engine's points on both sides and offers only the endings that fit it; Take back restores the opening pad", async ({ page }) => {
+    await visit(page, "/sports/chess");
+    // The expected endings come from the engine's declarations narrowed to the demo's chips (see WIN_ENDINGS); neither
+    // side may be empty, and no id may sit on both sides, or the checks below could not tell a wrong set from a right one.
+    expect(WIN_ENDINGS.length, "endings the pad offers for a win").toBeGreaterThan(0);
+    expect(DRAW_ENDINGS.length, "endings the pad offers for a draw").toBeGreaterThan(0);
+    expect(WIN_ENDINGS.filter((id) => (DRAW_ENDINGS as readonly string[]).includes(id)), "an ending on both sides of the result").toEqual([]);
+    await page.getByTestId("chess-mode-otb").click();
+
+    const score = (side: "white" | "black") => page.getByTestId(`chess-score-${side}`);
+    const status = page.getByTestId("chess-status");
+    const chips = () =>
+      page.locator('[data-testid^="chess-method-"]').evaluateAll((els) => els.map((e) => (e.getAttribute("data-testid") ?? "").replace("chess-method-", "")).sort());
+    const label = { white: chessLabel("resultWhite"), draw: chessLabel("resultDraw"), black: chessLabel("resultBlack") };
+
+    // The opening pad: no result, no ending question, nothing to take back.
+    await expect(score("white")).toHaveText("–");
+    await expect(score("black")).toHaveText("–");
+    await expect(status).toHaveText(chessLabel("hint"));
+    await expect(page.getByTestId("chess-how")).toHaveCount(0);
+    await expect(page.getByTestId("chess-undo")).toBeDisabled();
+
+    // A win, a draw, a win the other way: each prints its own scores and only its own endings, and the ending picked
+    // for one result is gone when the next is tapped.
+    let checked = 0;
+    for (const r of CHESS_RESULTS) {
+      const endings = r.result === "draw" ? DRAW_ENDINGS : WIN_ENDINGS;
+      await page.getByTestId(`chess-result-${r.result}`).click();
+      await expect(page.getByTestId(`chess-result-${r.result}`)).toHaveAttribute("aria-pressed", "true");
+      await expect(score("white")).toHaveText(printedScore(r.white));
+      await expect(score("black")).toHaveText(printedScore(r.black));
+      await expect(status).toHaveText(label[r.result]);
+      await expect.poll(chips, { message: `endings after ${r.result}` }).toEqual([...endings].sort());
+      await expect(page.locator('[data-testid^="chess-method-"][aria-pressed="true"]')).toHaveCount(0);
+      const ending = endings[0]!;
+      await page.getByTestId(`chess-method-${ending}`).click();
+      await expect(page.getByTestId(`chess-method-${ending}`)).toHaveAttribute("aria-pressed", "true");
+      await expect(status).toContainText(label[r.result]);
+      await expect(status).toContainText(chessLabel(`method.${ending}`));
+      checked++;
+    }
+    expect(checked, "results played").toBe(CHESS_RESULTS.length);
+    // The three results really print three different pairs: the differential the loop above leans on.
+    expect(new Set(CHESS_RESULTS.map((r) => `${printedScore(r.white)}-${printedScore(r.black)}`)).size).toBe(CHESS_RESULTS.length);
+
+    // Each mode keeps its own state: away to Online Chess and back, the black win and its ending are as they were left.
+    await page.getByTestId("chess-mode-online").click();
+    await page.getByTestId("chess-mode-otb").click();
+    await expect(score("white")).toHaveText(printedScore(CHESS_POINTS.loss));
+    await expect(score("black")).toHaveText(printedScore(CHESS_POINTS.win));
+
+    // Take back: the opening pad again, ending question and all.
+    await page.getByTestId("chess-undo").click();
+    await expect(score("white")).toHaveText("–");
+    await expect(score("black")).toHaveText("–");
+    await expect(status).toHaveText(chessLabel("hint"));
+    await expect(page.getByTestId("chess-how")).toHaveCount(0);
+    await expect(page.getByTestId("chess-undo")).toBeDisabled();
+    await expect(page.locator('[data-testid^="chess-result-"][aria-pressed="true"]')).toHaveCount(0);
+  });
+
+  test("chess: the ticket's stub is a link to the Online Chess band, and following it lands there", async ({ page }) => {
+    await visit(page, "/sports/chess");
+    // One anchor, and it is the Online Chess band: a second id="online" would send the stub to whichever came first.
+    await expect(page.locator("#online")).toHaveCount(1);
+    await expect(page.locator("#online")).toHaveAttribute("data-section", "online");
+    const stub = page.locator('[data-section="ticket"] a[href="#online"]');
+    await expect(stub).toHaveCount(1);
+    const topBefore = await page.locator("#online").evaluate((el) => Math.round(el.getBoundingClientRect().top));
+    await stub.click();
+    await expect(page).toHaveURL(/\/sports\/chess#online$/);
+    // The band is on the screen now, and it was not before (the stub sits below it, past the road).
+    await expect
+      .poll(() => page.locator("#online").evaluate((el) => { const r = el.getBoundingClientRect(); return r.top < window.innerHeight && r.bottom > 0; }), { message: "the Online Chess band is in view" })
+      .toBe(true);
+    expect(await page.evaluate(() => window.scrollY), "the page scrolled to the band").toBeGreaterThan(0);
+    expect(topBefore, "the band started below the first screen").toBeGreaterThan(await page.evaluate(() => window.innerHeight));
   });
 
   test("registration: an entry paid by card fills the list and moves the money; a full division waits and pays nothing", async ({ page }) => {
@@ -905,11 +1093,13 @@ test.describe("product pages: layout", () => {
           ? await page.locator('[data-testid^="format-"][data-testid$="-less"], [data-testid^="format-"][data-testid$="-more"], [data-testid^="format-minutes-"]').evaluateAll((els) => els.map((e) => Math.round(e.getBoundingClientRect().height)))
           : path === "/product/scheduling"
             ? await page.getByTestId("day-demo").getByRole("button").evaluateAll((els) => els.map((e) => Math.round(e.getBoundingClientRect().height)))
-            : PAD_KEYS[path]
-              ? await page.locator(PAD_KEYS[path]![0]).evaluateAll((els) => els.map((e) => Math.round(e.getBoundingClientRect().height)))
-              : sizes;
-        // Scheduling: six board cells, three matches waiting, three actions. The other sports: their family's pad keys.
-        const expected = path === "/product/format" ? 11 : path === "/product/scheduling" ? 12 : (PAD_KEYS[path]?.[1] ?? 8);
+            : path === "/sports/chess"
+              ? await chessControlHeights(page)
+              : PAD_KEYS[path]
+                ? await page.locator(PAD_KEYS[path]![0]).evaluateAll((els) => els.map((e) => Math.round(e.getBoundingClientRect().height)))
+                : sizes;
+        // Scheduling: six board cells, three matches waiting, three actions. Chess: both of its demo's modes. The other sports: their family's pad keys.
+        const expected = path === "/product/format" ? 11 : path === "/product/scheduling" ? 12 : path === "/sports/chess" ? CHESS_ONLINE_CONTROLS + CHESS_OTB_CONTROLS : (PAD_KEYS[path]?.[1] ?? 8);
         expect(controls.length).toBe(expected);
         for (const h of controls) expect(h).toBeGreaterThanOrEqual(44);
       });
@@ -918,6 +1108,9 @@ test.describe("product pages: layout", () => {
 
   for (const lang of ["fr", "nl", "es"] as const) {
     test(`${lang} at 320: the longer copy still fits`, async ({ page }) => {
+      // One test walks every page, so its clock grows with the list: ~2.4 s a page measured locally (17 pages, ~41 s of
+      // the config's flat 60 s). Budget it from the list, never a flat number, so the next page cannot red it by length.
+      test.setTimeout(Math.max(60_000, PAGES.length * 6_000));
       await page.setViewportSize({ width: 320, height: 800 });
       let checked = 0;
       for (const path of PAGES) {
@@ -949,6 +1142,7 @@ test.describe("product pages: layout", () => {
       ["/sports/hockey", 7, []],
       ["/sports/ice-hockey", 7, []],
       ["/sports/tennis", 7, []],
+      ["/sports/chess", 9, []],
       ["/product/remote-scoring", 8, ["signal-phone-score", "signal-server-score"]],
       ["/product/format", 6, []],
       ["/product/scheduling", 7, []],
@@ -961,6 +1155,18 @@ test.describe("product pages: layout", () => {
       for (const id of scores) await expect(page.getByTestId(id)).toHaveText(id === "chase-stream-score" ? "27-2" : "27/2");
       await expect(page.locator("[data-section]")).toHaveCount(sections);
       await expect(page.locator(".mkp h2")).toHaveCount(sections - 2);
+      if (path === "/sports/chess") {
+        // The chess page's nine sections in their house order, nothing after the closing; and its demo, with no script,
+        // is the opening state of Online Chess: board 1 waiting on check-in with +5 min on offer, board 2 in play.
+        const order = await page.locator("[data-section]").evaluateAll((els) => els.map((e) => e.getAttribute("data-section")));
+        expect(order).toEqual(["hero", "demo", "road", "online", "otb", "ticket", "club", "questions", "closing"]);
+        await expect(page.getByTestId("chess-demo")).toHaveAttribute("data-mode", "online");
+        await expect(page.getByTestId("chess-mode-online")).toHaveAttribute("aria-pressed", "true");
+        await expect(page.getByTestId("chess-extend-1")).toHaveText(chessLabel("extend", { minutes: CHECKIN_EXTEND_STEP_MINUTES, left: CHECKIN_EXTEND_MAX }));
+        await expect(page.getByTestId("chess-closes-1")).toBeVisible();
+        await expect(page.getByTestId("chess-board-2")).toHaveAttribute("data-state", "play");
+        await expect(page.getByTestId("chess-extend-2")).toHaveCount(0);
+      }
       // The questions are readable without script: the first is open, the rest are native disclosures.
       await expect(page.locator(".mkp-faq details").first()).toHaveAttribute("open", "");
     }
@@ -976,7 +1182,11 @@ test.describe("product pages: layout", () => {
 
   test("/sports: a card per sport at every width, nothing wider than the screen, and a card opens its sport's page", async ({ page, request }) => {
     for (const lang of ["", "/fr"]) expect((await request.get(`${lang}/sports`)).status(), `${lang}/sports`).toBe(200);
-    const slugs = ["cricket", ...[...RALLY_PAGES, ...GOAL_PAGES, "/sports/tennis"].map((p) => p.replace("/sports/", ""))];
+    // The sports this spec covers, typed here and not read off the index's own registry (the cards are drawn from
+    // SPORT_PAGES, so a count taken from it could never disagree); the registry is the cross-check instead.
+    const slugs = PAGES.filter((p) => p.startsWith("/sports/")).map((p) => p.replace("/sports/", ""));
+    expect([...slugs].sort(), "every sport page the registry lists is covered by this spec, and no more").toEqual([...SPORT_PAGES].sort());
+    expect(slugs, "chess is one of the sport pages the index lists").toContain("chess");
     // The cookie banner is answered once: the answer outlives a reload, so a second `visit` would wait for a
     // banner that never comes back.
     await visit(page, "/sports");
@@ -993,6 +1203,11 @@ test.describe("product pages: layout", () => {
     await page.getByTestId("sport-card-football").click();
     await expect(page).toHaveURL(/\/sports\/football$/);
     await expect(page.getByTestId("goal-demo")).toBeVisible();
+    // The newest card opens its own page too, on the demo's opening state.
+    await page.goto("/sports");
+    await page.getByTestId("sport-card-chess").click();
+    await expect(page).toHaveURL(/\/sports\/chess$/);
+    await expect(page.getByTestId("chess-demo")).toHaveAttribute("data-mode", "online");
   });
 
   for (const path of [...PAGES, "/sports"]) {
