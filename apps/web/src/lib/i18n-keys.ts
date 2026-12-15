@@ -908,6 +908,7 @@ export type DictionaryKey =
   | "billing.group.suspended"
   | "billing.group.title"
   | "billing.group.transfer.acceptConfirm"
+  | "billing.group.transfer.acceptedDone"
   | "billing.group.transfer.confirmAction"
   | "billing.group.transfer.confirmBody"
   | "billing.group.transfer.confirmBodyImmediate"

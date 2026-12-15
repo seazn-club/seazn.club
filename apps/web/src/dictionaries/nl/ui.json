@@ -1598,6 +1598,7 @@
   "billing.group.transfer.summary.orgOne": "{n} organisatie",
   "billing.group.transfer.summary.orgOther": "{n} organisaties",
   "billing.group.transfer.acceptConfirm": "Kaart bevestigen en overnemen",
+  "billing.group.transfer.acceptedDone": "Je betaalt nu deze factuur. Vanaf nu wordt je kaart gebruikt.",
   "billing.group.transfer.withdraw": "Intrekken",
   "billing.status.trialing": "proefperiode",
   "billing.status.active": "actief",

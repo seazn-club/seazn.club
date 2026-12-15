@@ -1598,6 +1598,7 @@
   "billing.group.transfer.summary.orgOne": "{n} organisation",
   "billing.group.transfer.summary.orgOther": "{n} organisations",
   "billing.group.transfer.acceptConfirm": "Confirm card and take over",
+  "billing.group.transfer.acceptedDone": "You now pay for this bill. It uses your card from now on.",
   "billing.group.transfer.withdraw": "Withdraw",
   "billing.status.trialing": "trialing",
   "billing.status.active": "active",

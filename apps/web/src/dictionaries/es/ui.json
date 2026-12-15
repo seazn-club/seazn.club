@@ -1598,6 +1598,7 @@
   "billing.group.transfer.summary.orgOne": "{n} organización",
   "billing.group.transfer.summary.orgOther": "{n} organizaciones",
   "billing.group.transfer.acceptConfirm": "Confirmar tarjeta y asumir",
+  "billing.group.transfer.acceptedDone": "Ahora pagas esta factura. A partir de ahora se usa tu tarjeta.",
   "billing.group.transfer.withdraw": "Retirar",
   "billing.status.trialing": "en prueba",
   "billing.status.active": "activo",
