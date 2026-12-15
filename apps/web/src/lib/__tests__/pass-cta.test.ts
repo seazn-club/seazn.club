@@ -1,37 +1,21 @@
-// The /pricing Event Pass column's call-to-action (task 19, spec D3).
+// The /pricing Event Pass column's call-to-action (task 19, spec D3; reshaped by plan-billing-redesign PR 6 Task 12, owner ruling B 2026-12-14).
 //
-// The column used to send EVERY reader to /login?tab=signup. For a signed-in
-// organiser that is a dead end — they already have an account, and the page
-// that sells the pass (routes.competitionUpgrade) needs a competition, which a
-// marketing page does not have. So a signed-in community reader is handed to
-// the console, where the competition list offers the pass per competition.
+// The column used to send EVERY reader to /login?tab=signup. For a signed-in organiser that is a dead end: they already have an account, and the
+// page that sells the pass (routes.competitionUpgrade) needs a competition, which a marketing page does not have. So a signed-in reader is
+// handed to the console, where the competition list offers the pass per competition.
 //
-// The third variant is the one that must never regress: a paying customer is
-// not offered the pass at all on this column. Pro's matrix holds everything the
-// pass lifts bar two limits (the owner's decision of 2026-12-13: places per
-// division, the pass 128 against Pro's 64, and divisions per competition, 15
-// against 10), so a general invitation would mostly sell them less than they
-// hold. Where Pro IS at one of those two, the refusal itself offers the pass
-// (`limitStep`); this column does not.
+// That includes a reader on a paid plan. The column used to tell them the pass "would sit dormant", which is false: a pass overlays any plan and
+// takes the better value per axis (lib/entitlements.ts). They take the same hand-off; what differs is the words on the page (the pitch and
+// "Add a pass"), which the page's own test covers, not the route.
 import { describe, expect, it } from "vitest";
 import { passCtaVariant } from "@/lib/pass-cta";
 
 describe("passCtaVariant", () => {
   it("sends an anonymous visitor to signup, exactly as before", () => {
-    expect(passCtaVariant({ signedIn: false, paidPlan: false })).toBe("signup");
+    expect(passCtaVariant({ signedIn: false })).toBe("signup");
   });
 
-  it("ignores the plan flag when signed out", () => {
-    // There is no org to have a plan; a stray true must not change the column.
-    expect(passCtaVariant({ signedIn: true, paidPlan: false })).toBe("console");
-    expect(passCtaVariant({ signedIn: false, paidPlan: true })).toBe("signup");
-  });
-
-  it("hands a signed-in community org to the console", () => {
-    expect(passCtaVariant({ signedIn: true, paidPlan: false })).toBe("console");
-  });
-
-  it("never offers the pass to an org already on a paid plan", () => {
-    expect(passCtaVariant({ signedIn: true, paidPlan: true })).toBe("included");
+  it("hands every signed-in reader to the console, whatever their plan", () => {
+    expect(passCtaVariant({ signedIn: true })).toBe("console");
   });
 });

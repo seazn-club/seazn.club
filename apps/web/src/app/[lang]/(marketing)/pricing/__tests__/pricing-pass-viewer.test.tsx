@@ -1,0 +1,170 @@
+// /pricing's Event Pass ticket for each READER (plan-billing-redesign PR 6 Task 12; owner ruling B, 2026-12-14; controller ruling R5).
+//
+// The ticket used to tell a signed-in Pro reader that a pass "would sit dormant". That is false: a pass overlays any plan and takes the better
+// value per axis (lib/entitlements.ts). A paid reader now gets the PITCH instead (the same sentence Plan & Billing prints, built by
+// `lib/billing-pass-pitch.ts` from the plan table, never a second copy), and a button "Add a pass · {price}" that takes them to the console,
+// where each competition offers its pass. A Community reader keeps "Pick a competition"; a signed-out one keeps the signup link.
+//
+// Rendered through react-dom/server (vitest runs `environment: "node"`), with the viewer behind `@/lib/auth` and `orgPlanKey` as a mutable
+// fixture; the dictionaries, the plan table's pivot and the pitch builders are REAL. Every expected word is read out of a dictionary and every
+// figure out of the fixture table below, never from the code under test. Sport: not applicable (a marketing page).
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { renderToStaticMarkup } from "react-dom/server";
+
+const h = vi.hoisted(() => ({
+  /** The signed-in reader's resolved plan, or null for a signed-out visitor. */
+  viewer: null as null | { planKey: "community" | "pro" },
+  rows: [] as { plan_key: string; feature_key: string; bool_value: boolean | null; int_value: number | null }[],
+  discounts: { stream_credit_packs: null, pro: null, event_pass: null } as Record<
+    "stream_credit_packs" | "pro" | "event_pass",
+    { percent: number; couponId: string; months?: number } | null
+  >,
+}));
+
+vi.mock("@/lib/discount-read", () => ({ activeDiscounts: async () => h.discounts }));
+vi.mock("@/lib/db", () => ({ sql: () => Promise.resolve(h.rows) }));
+vi.mock("@/lib/currency-server", () => ({ preferredCurrency: async () => "usd" }));
+vi.mock("@/lib/auth", () => ({
+  getCurrentUser: async () => (h.viewer ? { id: "user-1" } : null),
+  getUserOrgs: async () => (h.viewer ? [{ id: "org-1", slug: "riverside" }] : []),
+  getActiveOrgId: async () => (h.viewer ? "org-1" : null),
+}));
+// `isPaidPlan` stays the real one: the page asks the resolver's own verdict about the plan this returns.
+vi.mock("@/lib/entitlements", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/entitlements")>()),
+  orgPlanKey: async () => h.viewer?.planKey ?? "community",
+}));
+vi.mock("@/components/marketing/marketing-shell", () => ({
+  MarketingShell: ({ children }: { children: React.ReactNode }) => <div>{children}</div>,
+}));
+vi.mock("@/components/analytics-track-mount", () => ({ TrackOnMount: () => null }));
+vi.mock("next/navigation", () => ({
+  useRouter: () => ({ refresh: () => {}, push: () => {} }),
+  usePathname: () => "/en/pricing",
+  useSearchParams: () => new URLSearchParams(),
+}));
+
+import PricingPage from "../page";
+import enMarketing from "@/dictionaries/en/marketing.json";
+import enUi from "@/dictionaries/en/ui.json";
+import esMarketing from "@/dictionaries/es/marketing.json";
+import esUi from "@/dictionaries/es/ui.json";
+import { PASS_FLOOR_SALE_AT_50 } from "@/lib/__tests__/_pass-sale-literals";
+import { t } from "@/lib/i18n-runtime";
+import type { Dict } from "@/lib/i18n-constants";
+
+type Row = (typeof h.rows)[number];
+const row = (plan_key: string, feature_key: string, int_value: number | null, bool_value: boolean | null = null): Row => ({
+  plan_key,
+  feature_key,
+  bool_value,
+  int_value,
+});
+
+/** The plan table the page renders from: the pass beats Pro on size (15 divisions of 128 against 10 of 64) and on the card fee (2.5% against
+ *  3%, and a LOWER fee is the better one). Courts and own-channel cells are left out, so those two phrases are not in the sentence. */
+const TABLE: Row[] = [
+  row("community", "divisions.per_competition.max", 4),
+  row("event_pass", "divisions.per_competition.max", 15),
+  row("pro", "divisions.per_competition.max", 10),
+  row("community", "entrants.per_division.max", 16),
+  row("event_pass", "entrants.per_division.max", 128),
+  row("pro", "entrants.per_division.max", 64),
+  row("community", "registration.fee_bps", 500),
+  row("event_pass", "registration.fee_bps", 250),
+  row("pro", "registration.fee_bps", 300),
+];
+const cellOf = (plan: string, feature: string, rows: Row[] = TABLE): number => {
+  const found = rows.find((r) => r.plan_key === plan && r.feature_key === feature);
+  if (found?.int_value == null) throw new Error(`fixture has no numeric ${plan}/${feature} cell`);
+  return found.int_value;
+};
+/** The same table with the pass's cells set to Pro's: it beats Pro nowhere. */
+const PASS_BEATS_NOTHING: Row[] = TABLE.map((r) =>
+  r.plan_key === "event_pass" ? { ...r, int_value: cellOf("pro", r.feature_key) } : r,
+);
+
+const render = async (rows: Row[], lang = "en"): Promise<string> => {
+  h.rows = rows;
+  return renderToStaticMarkup(await PricingPage({ params: Promise.resolve({ lang }) }));
+};
+/** The one element carrying `attr`, as `[opening tag, inner text]`. */
+const anchorOf = (markup: string, attr: string): { href: string | null; text: string } | null => {
+  const m = new RegExp(`<a\\b[^>]*${attr}[^>]*>([\\s\\S]*?)</a>`).exec(markup);
+  if (!m) return null;
+  return { href: /href="([^"]*)"/.exec(m[0])?.[1] ?? null, text: m[1]!.replace(/<[^>]*>/g, "").replace(/&#x27;|&#39;/g, "'") };
+};
+const pitchOf = (markup: string): string | null => {
+  const m = /<p\b[^>]*data-pass-pitch[^>]*>([\s\S]*?)<\/p>/.exec(markup);
+  return m ? m[1]!.replace(/<[^>]*>/g, "").replace(/&#x27;|&#39;/g, "'").replace(/\s+/g, " ").trim() : null;
+};
+
+/** The sentence a Pro reader is pitched on TABLE, worked from the dictionary's own templates and the fixture's figures: the size, then the fee. */
+const PITCH_EN = (() => {
+  const size = t(enUi as unknown as Dict, "billing.pitch.size", { divisions: cellOf("event_pass", "divisions.per_competition.max"), entrants: cellOf("event_pass", "entrants.per_division.max") });
+  const fee = t(enUi as unknown as Dict, "billing.pitch.fee", { fee: String(cellOf("event_pass", "registration.fee_bps") / 100) });
+  return t(enUi as unknown as Dict, "billing.pitch.lead", { list: `${size} and ${fee}` });
+})();
+
+afterEach(() => {
+  h.viewer = null;
+  h.discounts = { stream_credit_packs: null, pro: null, event_pass: null };
+});
+
+describe("/pricing's Event Pass ticket for a signed-in Pro reader", () => {
+  it("pitches the pass with the sentence Plan & Billing prints, and offers 'Add a pass' with the pass's price, to the console", async () => {
+    h.viewer = { planKey: "pro" };
+    const markup = await render(TABLE);
+    expect(pitchOf(markup), "the pitch is on the ticket").toBe(PITCH_EN);
+    const cta = anchorOf(markup, 'data-pass-column-cta="console"');
+    expect(cta, "the column's button is there").not.toBeNull();
+    expect(cta!.text).toBe(t(enUi as unknown as Dict, "billing.pitch.cta", { price: PASS_FLOOR_SALE_AT_50.usd.list }));
+    expect(cta!.href, "the hand-off to the console, where each competition offers its pass").toBe("/dashboard");
+    expect(anchorOf(markup, 'data-pass-cta-repeat="console"')?.text, "the phone-only repeat says the same").toBe(cta!.text);
+  });
+
+  it("on the Event Pass sale the button's price is the buyer's price with its chip words, from the same helper as the ticket", async () => {
+    h.viewer = { planKey: "pro" };
+    h.discounts = { stream_credit_packs: null, pro: null, event_pass: { percent: 50, couponId: "coupon_pass" } };
+    const cta = anchorOf(await render(TABLE), 'data-pass-column-cta="console"')!;
+    const chip = t(enUi as unknown as Dict, "discount.chip", { percent: 50 });
+    expect(cta.text).toBe(t(enUi as unknown as Dict, "billing.pitch.cta", { price: `${PASS_FLOOR_SALE_AT_50.usd.pay} (${chip})` }));
+  });
+
+  it("says it in the reader's language: the Spanish page carries the Spanish pitch and button, from the Spanish dictionary", async () => {
+    h.viewer = { planKey: "pro" };
+    const markup = await render(TABLE, "es");
+    const size = t(esUi as unknown as Dict, "billing.pitch.size", { divisions: cellOf("event_pass", "divisions.per_competition.max"), entrants: cellOf("event_pass", "entrants.per_division.max") });
+    const [lead] = (esUi as Record<string, string>)["billing.pitch.lead"]!.split("{list}");
+    expect(pitchOf(markup)!.startsWith(lead!.trim()), "the Spanish pitch opens with its own lead").toBe(true);
+    expect(pitchOf(markup)).toContain(size);
+    expect(anchorOf(markup, 'data-pass-column-cta="console"')!.text).toBe(t(esUi as unknown as Dict, "billing.pitch.cta", { price: PASS_FLOOR_SALE_AT_50.usd.list }));
+    expect(enUi["billing.pitch.cta"], "four languages, not one copied").not.toBe(esUi["billing.pitch.cta"]);
+  });
+
+  it("the pass beats Pro nowhere: no pitch and no 'Add a pass', because a pass that adds nothing is not sold", async () => {
+    h.viewer = { planKey: "pro" };
+    const markup = await render(PASS_BEATS_NOTHING);
+    expect(markup, "premise: the ticket is on the page").toContain("data-pass-stub");
+    expect(pitchOf(markup)).toBeNull();
+    expect(anchorOf(markup, "data-pass-column-cta")).toBeNull();
+  });
+});
+
+describe("/pricing's Event Pass ticket for the other readers", () => {
+  it("a signed-in Community reader keeps 'Pick a competition' and the console hand-off, and is not pitched", async () => {
+    h.viewer = { planKey: "community" };
+    const markup = await render(TABLE);
+    const cta = anchorOf(markup, 'data-pass-column-cta="console"')!;
+    expect(cta.text).toBe(enMarketing["pricing.pass.ctaSignedIn"]);
+    expect(cta.href).toBe("/dashboard");
+    expect(pitchOf(markup)).toBeNull();
+  });
+
+  it("a signed-out visitor keeps the signup link", async () => {
+    const cta = anchorOf(await render(TABLE), 'data-pass-column-cta="signup"')!;
+    expect(cta.text).toBe(enMarketing["pricing.pass.cta"]);
+    expect(cta.href).toBe("/login?tab=signup");
+    expect(esMarketing["pricing.pass.cta"]).not.toBe(enMarketing["pricing.pass.cta"]);
+  });
+});

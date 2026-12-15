@@ -324,9 +324,14 @@ describe("/pricing's line on what the Event Pass is for (owner-approved 12-13)",
 
 describe("/pricing's band of what every plan includes, above the comparison table (owner pick 2026-12-14, layout A; wording ruled 2026-12-14)", () => {
   const DICTS: Record<string, Record<string, string>> = { en: enMarketing, es: esMarketing, fr: frMarketing, nl: nlMarketing };
-  // The owner's order is Match Day, remote scoring, streaming. These are KEY names, not copy: every word the assertions compare is read out of
-  // each locale's dictionary.
-  const ITEM_KEYS = ["pricing.includedBand.matchDay", "pricing.includedBand.remoteScoring", "pricing.includedBand.streaming"] as const;
+  // The owner's order is Match Day, remote scoring, live scores on the public pages (added 2026-12-14, beside remote scoring), streaming. These
+  // are KEY names, not copy: every word the assertions compare is read out of each locale's dictionary.
+  const ITEM_KEYS = [
+    "pricing.includedBand.matchDay",
+    "pricing.includedBand.remoteScoring",
+    "pricing.includedBand.liveScores",
+    "pricing.includedBand.streaming",
+  ] as const;
   const EYEBROW_KEY = "pricing.includedBand.eyebrow" as const;
   const NOTE_KEY = "pricing.includedBand.note" as const;
 
@@ -336,7 +341,7 @@ describe("/pricing's band of what every plan includes, above the comparison tabl
     [...band.matchAll(/<li[^>]*>([\s\S]*?)<\/li>/g)].map((m) => textOfMarkup(m[1]!.replace(/<span[^>]*aria-hidden[^>]*>[\s\S]*?<\/span>/g, "")).trim());
   const paragraphsOf = (band: string): string[] => [...band.matchAll(/<p[^>]*>([\s\S]*?)<\/p>/g)].map((m) => textOfMarkup(m[1]!).trim());
 
-  it("reads the eyebrow, the three items in the owner's order and the small line, every word from the dictionary", async () => {
+  it("reads the eyebrow, the four items in the owner's order and the small line, every word from the dictionary", async () => {
     const { markup } = await render();
     const band = bandOf(markup);
     for (const key of [EYEBROW_KEY, ...ITEM_KEYS, NOTE_KEY]) {
@@ -344,15 +349,15 @@ describe("/pricing's band of what every plan includes, above the comparison tabl
     }
     expect(paragraphsOf(band), "the eyebrow above the items, the small line under them").toEqual([enMarketing[EYEBROW_KEY], enMarketing[NOTE_KEY]]);
     expect(itemsOf(band)).toEqual(ITEM_KEYS.map((key) => enMarketing[key]));
-    expect(ITEM_KEYS.length, "anti-vacuity: three items").toBe(3);
+    expect(ITEM_KEYS.length, "anti-vacuity: four items").toBe(4);
   });
 
-  it("is a real list: one <ul> of three <li>, each tick aria-hidden, the list named by the eyebrow", async () => {
+  it("is a real list: one <ul> of four <li>, each tick aria-hidden, the list named by the eyebrow", async () => {
     const band = bandOf((await render()).markup);
     expect(band.match(/<ul[\s>]/g), "one list").toHaveLength(1);
-    expect(band.match(/<li[\s>]/g), "three items").toHaveLength(3);
+    expect(band.match(/<li[\s>]/g), "four items").toHaveLength(4);
     const ticks = [...band.matchAll(/<li[^>]*>\s*<span[^>]*>([^<]*)<\/span>/g)];
-    expect(ticks, "a tick in front of every item").toHaveLength(3);
+    expect(ticks, "a tick in front of every item").toHaveLength(4);
     for (const m of ticks) {
       expect(m[0], "the tick is hidden from assistive tech").toMatch(/aria-hidden="true"/);
       expect(m[1]).toBe("✓");
@@ -377,14 +382,65 @@ describe("/pricing's band of what every plan includes, above the comparison tabl
     for (const [lang, dict] of Object.entries(DICTS)) {
       const band = bandOf((await render(LIVE, lang)).markup);
       expect(paragraphsOf(band), `${lang}: eyebrow and small line`).toEqual([dict[EYEBROW_KEY], dict[NOTE_KEY]]);
-      expect(itemsOf(band), `${lang}: the three items`).toEqual(ITEM_KEYS.map((key) => dict[key]));
+      expect(itemsOf(band), `${lang}: the four items`).toEqual(ITEM_KEYS.map((key) => dict[key]));
       expect(band, `${lang}: no key printed in place of a missing string`).not.toContain("pricing.includedBand");
       checked++;
     }
     expect(checked, "anti-vacuity: four locales").toBe(4);
-    for (const key of [EYEBROW_KEY, NOTE_KEY, "pricing.includedBand.remoteScoring", "pricing.includedBand.streaming"] as const) {
+    for (const key of [EYEBROW_KEY, NOTE_KEY, "pricing.includedBand.remoteScoring", "pricing.includedBand.liveScores", "pricing.includedBand.streaming"] as const) {
       expect(new Set(Object.values(DICTS).map((d) => d[key])).size, `${key}: four different sentences, not one copied`).toBe(4);
     }
+  });
+});
+
+// Owner 2026-12-14 ("add both"): the Scoring section of the comparison table carries "Match audit trail: a signed download of every point".
+// Its three marks are the plan table's own cells for `scoring.audit_export` (Community denied, the pass and Pro granted), so the fixture below is
+// the shape of that table and every mark the page prints is read back out of it.
+describe("/pricing's match audit trail row (owner 12-14)", () => {
+  const AUDIT_ROWS: typeof h.rows = [
+    { plan_key: "community", feature_key: "scoring.audit_export", bool_value: false, int_value: null },
+    { plan_key: "event_pass", feature_key: "scoring.audit_export", bool_value: true, int_value: null },
+    { plan_key: "pro", feature_key: "scoring.audit_export", bool_value: true, int_value: null },
+  ];
+  const DICTS: Record<string, Record<string, string>> = { en: enMarketing, es: esMarketing, fr: frMarketing, nl: nlMarketing };
+  const LABEL = "pricing.matrix.scoring.audit_export";
+  /** The cells of every row under one section heading of the table, as text: `[label, ...one cell per plan column]`. */
+  const rowsUnder = (markup: string, heading: string): string[][] => {
+    const table = markup.slice(markup.indexOf("data-pricing-matrix"), markup.indexOf("</table>"));
+    const trs = [...table.matchAll(/<tr>([\s\S]*?)<\/tr>/g)].map((m) => m[1]!);
+    const isHeading = (tr: string) => /colSpan|colspan/.test(tr);
+    const at = trs.findIndex((tr) => isHeading(tr) && textOfMarkup(tr).trim() === heading);
+    if (at < 0) throw new Error(`no section headed "${heading}"`);
+    const rows: string[][] = [];
+    for (const tr of trs.slice(at + 1)) {
+      if (isHeading(tr)) break;
+      rows.push([...tr.matchAll(/<td[^>]*>([\s\S]*?)<\/td>/g)].map((m) => textOfMarkup(m[1]!).trim()));
+    }
+    return rows;
+  };
+
+  it("sits in the Scoring section with the plan table's marks: not on Community, on the Event Pass and on Pro", async () => {
+    const { markup } = await render([...LIVE, ...AUDIT_ROWS]);
+    const rows = rowsUnder(markup, enMarketing["pricing.matrix.section.scoring"]);
+    expect(rows.length, "the Scoring section has rows").toBeGreaterThan(0);
+    const audit = rows.find((r) => r[0] === enMarketing[LABEL]);
+    expect(audit, "the audit trail row is under Scoring").toBeDefined();
+    // One cell per column, in the table's own column order, each read from the fixture's cell for that plan.
+    const mark = (plan: string) => (AUDIT_ROWS.find((r) => r.plan_key === plan)?.bool_value === true ? "\u2713" : "\u2014");
+    expect(audit!.slice(1)).toEqual(PRICING_PLAN_KEYS.map(mark));
+    expect(new Set(audit!.slice(1)).size, "the row says two different things (a tick and a dash)").toBe(2);
+  });
+
+  it("is worded in all four locales", async () => {
+    let checked = 0;
+    for (const [lang, dict] of Object.entries(DICTS)) {
+      const { markup } = await render([...LIVE, ...AUDIT_ROWS], lang);
+      const rows = rowsUnder(markup, dict["pricing.matrix.section.scoring"]!);
+      expect(rows.some((r) => r[0] === dict[LABEL]), `${lang}: the row is there in its own words`).toBe(true);
+      checked++;
+    }
+    expect(checked, "anti-vacuity: four locales").toBe(4);
+    expect(new Set(Object.values(DICTS).map((d) => d[LABEL])).size, "four different labels, not one copied").toBe(4);
   });
 });
 
@@ -1971,6 +2027,12 @@ describe("/pricing's Pro card under the Pro discount switch (option A)", () => {
     expect(textOfFirst(card, 'data-testid="price-now"')).toBe("$64.49");
     expect(textOfFirst(card, 'data-testid="discount-chip"')).toBe("50% off");
     expect(textOfFirst(card, "data-pro-sale-line")).toBe("$64.49 for your first year, then $128.99/yr");
+    // Every price carries its period: the yearly headline says /yr (the dictionary's own word), the monthly one /month (the monthly test below).
+    const headline = textOfMarkup(/<p class="mb-1 text-4xl[\s\S]*?<\/p>/.exec(card)![0]).replace(/ /g, "");
+    expect(headline, "the sale price is followed by its /yr").toContain(`$64.49${enUi["billing.perYr"]}`);
+    // The yearly sale does not replace the saving claim: "$128.99 billed yearly, more than two months free" stays beside the sale line.
+    expect(textOfFirst(card, "data-pro-annual-saving")).toBe(enMarketing["pricing.pro.annualSaving"]);
+    expect(textOfMarkup(card)).toContain(`${enMarketing["pricing.pro.annualBilled"].replace("{total}", "$128.99")} \u2014 ${enMarketing["pricing.pro.annualSaving"]}`);
     expect(textOfFirst(card, "data-pro-sale-audience")).toBe("for new subscribers");
     expect(textOfFirst(card, "data-pro-sale-trial")).toBe("The discount applies to your first payment, after your trial.");
   });
@@ -2012,6 +2074,8 @@ describe("/pricing's Pro card under the Pro discount switch (option A)", () => {
         const [was, now] = PRO_WAS_NOW_AT_50[c][interval];
         expect(textOfFirst(node, 'data-testid="price-was"'), `${c} ${interval} was`).toBe(was);
         expect(textOfFirst(node, 'data-testid="price-now"'), `${c} ${interval} now`).toBe(now);
+        // Every price carries its period: a monthly headline says /month, a yearly one /yr.
+        expect(textOfMarkup(node).replace(/ /g, ""), `${c} ${interval} period`).toContain(`${now}${interval === "monthly" ? enMarketing["pricing.pro.per"] : enUi["billing.perYr"]}`);
         checked++;
       }
     }

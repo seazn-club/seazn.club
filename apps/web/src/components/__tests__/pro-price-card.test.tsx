@@ -56,12 +56,16 @@ describe("<ProPriceCard> on sale", () => {
     expect(on, "the list per-month figure is gone from the headline").not.toContain("$10.75");
   });
 
-  it("the billing note is the first-payment sentence, and the yearly saving claim is not repeated beside a sale", () => {
+  it("the yearly billing note is the first-payment sentence AND, beside it, the 'billed yearly, more than two months free' line", () => {
     const on = render({ sale: SALE });
-    const note = /<p[^>]*data-pro-billing-note[^>]*>([\s\S]*?)<\/p>/.exec(on)![1]!.replace(/<[^>]*>/g, "");
-    expect(note).toBe("ANNUAL-LINE");
-    expect(on).not.toContain("data-pro-annual-saving");
-    expect(on).not.toContain(LABELS.annualBilled);
+    const note = /<p[^>]*data-pro-billing-note[^>]*>([\s\S]*?)<\/p>/.exec(on)![1]!;
+    const textOf = (attr: string) => new RegExp(`<span[^>]*${attr}[^>]*>([\\s\\S]*?)</span>`).exec(note)![1]!.replace(/<[^>]*>/g, "");
+    expect(textOf("data-pro-sale-line")).toBe("ANNUAL-LINE");
+    expect(textOf("data-pro-annual-saving")).toBe(LABELS.annualSaving);
+    expect(note.replace(/<[^>]*>/g, ""), "the line reads: the total billed yearly, a dash, the saving").toContain(
+      `${LABELS.annualBilled} — ${LABELS.annualSaving}`,
+    );
+    expect(note.indexOf("data-pro-sale-line"), "the sale line leads").toBeLessThan(note.indexOf("data-pro-annual-saving"));
   });
 
   it("says WHO the sale is for and when it lands: the audience pill and the after-trial line, both from `sale`", () => {

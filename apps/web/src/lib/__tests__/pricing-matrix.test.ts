@@ -173,6 +173,14 @@ const DATA: MatrixData = {
     event_pass_l: cell(null, true),
     pro: cell(null, true),
   },
+  // The signed match audit trail download: every plan but Community has it (V393 gave both pass rungs their own row). Printed as a Scoring row
+  // since 2026-12-14 (owner: "add both"), so its cells are fixture cells like every other row's.
+  "scoring.audit_export": {
+    community: cell(null, false),
+    event_pass: cell(null, true),
+    event_pass_l: cell(null, true),
+    pro: cell(null, true),
+  },
   // V393 granted the public player card on COMMUNITY; V396 (W2 T15, owner
   // ruling 2026-09-03) took it back — it is one of the three share loops that
   // went paid — so it is once again the headline thing an Event Pass lifts.
@@ -617,6 +625,24 @@ describe("buildPricingSections — the /pricing pivot", () => {
       event_pass: "✓",
       pro: "✓",
     });
+  });
+
+  // Owner 2026-12-14 ("add both"): the signed audit trail download is a row of the Scoring section, its marks read from the plan table
+  // (Community denied, the pass and Pro granted) the way every other row's are, and never typed into the builder.
+  it("prints the match audit trail as a Scoring row whose marks are the plan table's cells", () => {
+    const scoring = sections.find((s) => s.labelKey === "pricing.matrix.section.scoring")!;
+    expect(scoring.rows.map((r) => r.labelKey)).toContain("pricing.matrix.scoring.audit_export");
+    let checked = 0;
+    for (const plan of PRICING_PLAN_KEYS) {
+      const granted = DATA["scoring.audit_export"]![plan]!.bool_value === true;
+      expect(cells("pricing.matrix.scoring.audit_export")[plan], plan).toBe(granted ? "✓" : "—");
+      checked += 1;
+    }
+    expect(checked, "one cell per plan column").toBe(PRICING_PLAN_KEYS.length);
+    // A catalogue edit moves the row: grant Community the download and its mark becomes a tick.
+    const edited = buildPricingSections({ ...DATA, "scoring.audit_export": { ...DATA["scoring.audit_export"]!, community: cell(null, true) } });
+    const editedRow = edited.flatMap((s) => s.rows).find((r) => r.labelKey === "pricing.matrix.scoring.audit_export")!;
+    expect(editedRow.cells.community).toBe("✓");
   });
 
   // W3-A: the sibling of the case above. `stats.player` (the RECORD) is now

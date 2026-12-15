@@ -63,7 +63,9 @@ export const ENTITLEMENT_DOMAINS: { slug: string; features: string[] }[] = [
     // leverage half split off it — the cross-division career rollup,
     // Pro + pass — placed immediately after so the pair reads as one split
     // rather than two unrelated rows.
-    "scoring.device_links", "cricket.dls", "stats.player", "stats.player.career",
+    // `scoring.audit_export` joined on 2026-12-14 (owner: "add both"): the signed match audit trail download, which Community lacks and the pass
+    // and Pro have. It sat in no section (so /admin showed it under "other" and /pricing not at all); it is one row in both now.
+    "scoring.device_links", "scoring.audit_export", "cricket.dls", "stats.player", "stats.player.career",
     // The public player card that carries those stats. Grouped with the player
     // data rather than with `brand` so a reader comparing plans finds both
     // player rows together; the `dashboard.` prefix is not a domain signal

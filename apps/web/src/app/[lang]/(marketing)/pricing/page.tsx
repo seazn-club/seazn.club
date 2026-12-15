@@ -45,7 +45,9 @@ import { preferredCurrency } from "@/lib/currency-server";
 import { getActiveOrgId, getCurrentUser, getUserOrgs } from "@/lib/auth";
 import { pickActiveOrg } from "@/lib/active-org";
 import { isPaidPlan, orgPlanKey } from "@/lib/entitlements";
-import { passCtaVariant } from "@/lib/pass-cta";
+import { passCtaVariant, type PassCtaVariant } from "@/lib/pass-cta";
+import { passPitchAxes, pitchLead } from "@/lib/billing-pass-pitch";
+import { inlineSalePrice } from "@/lib/discount-inline-price";
 import { onSale } from "@/lib/on-sale";
 import { activeDiscounts } from "@/lib/discount-read";
 import { DiscountedPrice } from "@/components/discount-price";
@@ -126,10 +128,17 @@ const FAQ_KEYS = [
  *  rates read (`platformFeeReadable`): a missing one hides the entry rather than printing a placeholder or a guessed number. */
 const FEE_FAQ_KEYS: ReadonlySet<string> = new Set(["fees", "platformFee", "eventPass", "groups"]);
 
-/** What no plan withholds, in the owner's order: the three ticked items of the "Included on every plan" band above the comparison table
- *  (owner's pick 2026-12-14, layout A). Scoring.device_links, streaming.relay and streaming.overlay are true on every plan row; Match Day
- *  has no gate at all (`dictionary-copy-truth` pins the wording). "Included", never "free": a stream still uses a Seazn credit. */
-const INCLUDED_BAND_ITEM_KEYS = ["pricing.includedBand.matchDay", "pricing.includedBand.remoteScoring", "pricing.includedBand.streaming"] as const;
+/** What no plan withholds, in the owner's order: the ticked items of the "Included on every plan" band above the comparison table
+ *  (owner's pick 2026-12-14, layout A; live scores added the same day, beside remote scoring). Scoring.device_links, streaming.relay and
+ *  streaming.overlay are true on every plan row; Match Day has no gate at all, and the public pages show live scores on every plan (the
+ *  plan only decides how soon: the `realtime` row) (`dictionary-copy-truth` pins the wording). "Included", never "free": a stream still
+ *  uses a Seazn credit. */
+const INCLUDED_BAND_ITEM_KEYS = [
+  "pricing.includedBand.matchDay",
+  "pricing.includedBand.remoteScoring",
+  "pricing.includedBand.liveScores",
+  "pricing.includedBand.streaming",
+] as const;
 
 // `pricing.meta.description` quotes USD amounts deliberately, unlike the page
 // body, which honours the currency switcher. Metadata is what a crawler reads,
@@ -153,6 +162,13 @@ export async function generateMetadata({
   });
 }
 
+/** Who is reading the Event Pass column: where its button goes, and, for a reader on a paid plan, the plan the pass is pitched against. */
+interface PassColumnViewer {
+  cta: PassCtaVariant;
+  /** The resolved plan of a signed-in reader whose plan is paid; null for a signed-out visitor and for a Community reader. */
+  paidPlanKey: string | null;
+}
+
 /**
  * Resolve the viewer's Event Pass call-to-action.
  *
@@ -160,14 +176,17 @@ export async function generateMetadata({
  * own derivation — so "what we sell here" cannot drift from "what we grant".
  * A user with no org yet reads as community: they are one signup step from one.
  */
-async function passColumnCta(): Promise<ReturnType<typeof passCtaVariant>> {
+async function passColumnViewer(): Promise<PassColumnViewer> {
   const user = await getCurrentUser();
-  if (!user) return passCtaVariant({ signedIn: false, paidPlan: false });
+  if (!user) return { cta: passCtaVariant({ signedIn: false }), paidPlanKey: null };
   const orgs = await getUserOrgs(user.id);
   // No path segment to read on a marketing page — the cookie is all there is.
   const active = pickActiveOrg(orgs, { cookieOrgId: await getActiveOrgId() });
-  const paidPlan = active ? isPaidPlan(await orgPlanKey(active.id)) : false;
-  return passCtaVariant({ signedIn: true, paidPlan });
+  const effectivePlanKey = active ? await orgPlanKey(active.id) : null;
+  return {
+    cta: passCtaVariant({ signedIn: true }),
+    paidPlanKey: effectivePlanKey !== null && isPaidPlan(effectivePlanKey) ? effectivePlanKey : null,
+  };
 }
 
 export default async function PricingPage({
@@ -242,7 +261,7 @@ export default async function PricingPage({
       ? t(d, "pricing.matrix.streaming.own_channel_free.unlimited")
       : null;
 
-  const passMinor = passPrice(currency, "event_pass"); // price-site: list feeds passLabel, the FAQ sentence that quotes the list price on purpose
+  const passMinor = passPrice(currency, "event_pass"); // price-site: list feeds passLabel, the FAQ sentence that quotes the list price on purpose; the ticket and its "Add a pass" button take it through the sale helpers
   // The LIST price, which is what the FAQ quotes (like the help tokens, a sentence about the pass names its price, not today's
   // sale). The ticket's own price line draws the sale through `<DiscountedPrice>` below.
   const passLabel = formatMinor(passMinor, currency);
@@ -309,7 +328,14 @@ export default async function PricingPage({
   // Fail soft to the anonymous column — a marketing page must render even if
   // the session or the plan read is unavailable.
   const passBiggerThanPro = passOutgrowsProIn(matrix, offeredRung.key);
-  const passCta = await passColumnCta().catch(() => "signup" as const);
+  const passViewer = await passColumnViewer().catch((): PassColumnViewer => ({ cta: "signup", paidPlanKey: null }));
+  const passCta = passViewer.cta;
+  // A reader on a paid plan is not told the pass would sit dormant (it overlays any plan, the better value per axis): they are pitched the
+  // axes where the pass beats THEIR plan, in the sentence Plan & Billing prints (`billing.pitch.*` of the `ui` dictionary: one set of keys,
+  // no marketing twin), and offered "Add a pass". Where the pass beats their plan nowhere there is nothing to pitch and no button, as there
+  // is no offer on Plan & Billing either.
+  const passAxes = passViewer.paidPlanKey === null ? [] : passPitchAxes(matrix, offeredRung.key, passViewer.paidPlanKey);
+  const passPitch = passAxes.length > 0 ? pitchLead(ui, lang, passAxes) : null;
   const proMonthly = formatMinor(proPrice("monthly", currency), currency); // price-site: sale the list figure ProPriceCard strikes beside the sale (sale={proSale} below)
   // The Pro sale (discount switch, Task 4). This page is public, so there is no group to judge: every visitor is shown the sale, and the
   // card says who it is for ("for new subscribers"). The signed-in surfaces (billing, the upgrade page, the paywalls) show it only to a group
@@ -328,7 +354,16 @@ export default async function PricingPage({
               suffix={<span className="text-lg font-normal text-slate-600">{t(d, "pricing.pro.per")}</span>}
             />
           ),
-          annualPrice: <DiscountedPrice fullMinor={proPrice("annual", currency)} percent={proTerms.percent} currency={currency} dict={ui} />,
+          // The yearly headline says /yr (the `ui` dictionary's own word, `billing.perYr`), as the monthly one says /month: every price carries its period.
+          annualPrice: (
+            <DiscountedPrice
+              fullMinor={proPrice("annual", currency)}
+              percent={proTerms.percent}
+              currency={currency}
+              dict={ui}
+              suffix={<span className="text-lg font-normal text-slate-600">{t(ui, "billing.perYr")}</span>}
+            />
+          ),
           monthlyLine: proFirstPaymentLine({ dict: ui, interval: "monthly", currency, percent: proTerms.percent, months: proTerms.months }),
           annualLine: proFirstPaymentLine({ dict: ui, interval: "annual", currency, percent: proTerms.percent, months: proTerms.months }),
           qualifier: t(ui, "discount.newSubscribers"),
@@ -406,11 +441,18 @@ export default async function PricingPage({
     ) : null;
   };
 
-  // The pass card's CTA — one Link, reused both on the stub (always) and at
-  // the ticket's foot on phone (the phone-only repeat action, md:hidden). No
-  // repeat for `included`: there is no buy action to repeat for a paying org.
-  const passCtaLabel =
-    passCta === "console" ? t(d, "pricing.pass.ctaSignedIn") : t(d, "pricing.pass.cta");
+  // The pass card's CTA — one Link, reused both on the stub and at the ticket's foot on phone (the phone-only repeat action, md:hidden).
+  // Signed out: the signup path. Signed in: the console, whose competition list offers the pass per competition. The words differ by plan: a
+  // Community reader is told to "Pick a competition", a paid reader is offered "Add a pass · {price}" (`billing.pitch.cta`, the label Plan & Billing
+  // uses; the price is the one the ticket prints, on sale through the same helper). A paid reader the pass would add nothing for has no button.
+  const passCtaLabel: string | null =
+    passCta === "signup"
+      ? t(d, "pricing.pass.cta")
+      : passViewer.paidPlanKey === null
+        ? t(d, "pricing.pass.ctaSignedIn")
+        : passPitch === null
+          ? null
+          : t(ui, "billing.pitch.cta", { price: inlineSalePrice({ fullMinor: passMinor, percent: passDiscount, currency, dict: ui }) });
   const passCtaHref = passCta === "console" ? "/dashboard" : "/login?tab=signup";
 
   return (
@@ -494,10 +536,16 @@ export default async function PricingPage({
                     </p>
                     {/* Owner-approved 2026-12-13: what the pass is FOR, said beside the ticket. Shown only while the plan table backs it
                         (`passOutgrowsPro`), and its "for 30 days" is the same window the note above prints. */}
-                    {passBiggerThanPro && (
-                      <p className="mt-2 max-w-[48ch] text-[0.9375rem] font-medium leading-snug text-night" data-pass-vs-pro>
-                        {t(d, "pricing.pass.vsPro", { window: passSpanFor(d, lang, PASS_SPAN.window, MARKETING_SPAN_KEY) })}
+                    {passPitch !== null ? (
+                      <p className="mt-2 max-w-[48ch] text-[0.9375rem] font-medium leading-snug text-night" data-pass-pitch>
+                        {passPitch}
                       </p>
+                    ) : (
+                      passBiggerThanPro && (
+                        <p className="mt-2 max-w-[48ch] text-[0.9375rem] font-medium leading-snug text-night" data-pass-vs-pro>
+                          {t(d, "pricing.pass.vsPro", { window: passSpanFor(d, lang, PASS_SPAN.window, MARKETING_SPAN_KEY) })}
+                        </p>
+                      )
                     )}
                   </div>
 
@@ -570,18 +618,9 @@ export default async function PricingPage({
 
                     </div>
 
-                    {/* Three readers, three honest endings (task 19, spec D3).
-                        `included` is not a disabled button: a paying customer
-                        is not being refused, the offer simply does not apply —
-                        Pro already exceeds every key the pass lifts. */}
-                    {passCta === "included" ? (
-                      <p
-                        data-pass-column-cta="included"
-                        className="mt-5 rounded-lg bg-white/10 px-4 py-3 text-center text-sm font-medium text-lime-300"
-                      >
-                        {t(d, "pricing.pass.included")}
-                      </p>
-                    ) : (
+                    {/* Three readers, three honest endings (task 19, spec D3; Task 12): sign up, pick a competition, or add a pass. A paid
+                        reader the pass would add nothing for has no button at all, which is the honest ending for them. */}
+                    {passCtaLabel !== null && (
                       <Link
                         href={passCtaHref}
                         data-pass-column-cta={passCta}
@@ -617,9 +656,8 @@ export default async function PricingPage({
                     {/* The mobile ticket is a screen and a half tall; the buy
                         action repeats where the thumb already is. Pointless
                         at desktop, where the stub button never leaves the
-                        screen — hence md:hidden. No repeat for `included`,
-                        which has no buy action to repeat. */}
-                    {passCta !== "included" && (
+                        screen — hence md:hidden. No button, no repeat. */}
+                    {passCtaLabel !== null && (
                       <Link
                         href={passCtaHref}
                         data-pass-cta-repeat={passCta}
@@ -699,7 +737,7 @@ export default async function PricingPage({
                     tier: t(d, "pricing.table.pro"),
                     perMonth: t(d, "pricing.pro.per"),
                     annualBilled: t(d, "pricing.pro.annualBilled", {
-                      total: formatMinor(proPrice("annual", currency), currency), // price-site: sale printed by ProPriceCard only when no sale is on (the sale lines replace it)
+                      total: formatMinor(proPrice("annual", currency), currency), // price-site: list the yearly total the "two months free" claim is measured against; it stays beside the sale line, which says what the first year costs
                     }),
                     annualSaving: t(d, "pricing.pro.annualSaving"),
                     monthlyNote: t(d, "pricing.pro.monthlyNote"),

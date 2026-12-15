@@ -1098,6 +1098,8 @@ describe.skipIf(!HAS_DB)("the four-locale dictionaries say what the resolver enf
     // `pricing.includedBand.eyebrow/matchDay/remoteScoring/streaming/note` (-1 + 5 = +4 keys x 4 locales; first named `freeBand`).
     // 500 -> 504: billing redesign PR 6 Task 11 fix round 1 pinned `billing.passOffer.noteUncapped`, the offer card's sentence for a plan with no
     // limit on active competitions (1 key x 4 locales; `billing.passOffer.note` kept its pin and its full sentence for a capped plan).
+    // 504 -> 504: billing redesign PR 6 Task 12 deleted `pricing.pass.included` (the false "a pass would sit dormant" note, -1 key) and pinned
+    // `pricing.includedBand.liveScores`, the band's fourth line (+1 key); x 4 locales.
     expect(APPROVED_DICTIONARY_COPY.length * DICTIONARY_LOCALES.length).toBe(504);
     // Every entry must say what it claims and what decides it — a pin with no
     // `why` is a snapshot, and a snapshot teaches the next editor to re-record
@@ -1191,16 +1193,6 @@ describe.skipIf(!HAS_DB)("the four-locale dictionaries say what the resolver enf
       why: "answers are classified individually by FAQ_PASS_SCOPED / FAQ_EXEMPT above, and the claim-bearing ones are pinned there; questions make no claim",
     },
     {
-      // MINOR, fix round 2. "Your plan already includes everything here" was
-      // exempted by a rule whose stated reason is "they identify a card, they do
-      // not describe what it grants" — it plainly described what a plan grants,
-      // and it was FALSE against Event Pass L (unlimited entrants against pro's
-      // 256, #337). Rewritten to the resolver-backed reason and pinned.
-      match: /^pricing\.pass\.included$/,
-      pinned: true,
-      why: "explains why a paid org is not offered a pass. It asserted Pro superset-of-pass, which #337 records as untrue for the L rung; it now states the V338 dormancy rule instead",
-    },
-    {
       // FIX ROUND 2. This key is a whole SENTENCE quoting the extra-organisation
       // rate, not a label — and the "row labels" rule below formally certified
       // it exempt while it still said "half", bare, in all four locales. Its
@@ -1231,9 +1223,9 @@ describe.skipIf(!HAS_DB)("the four-locale dictionaries say what the resolver enf
     {
       // Owner 2026-11-16 ("update the pricing page … matchday, live streaming, court bounded live streaming, remote
       // scoring"): the line above the comparison table naming what no plan withholds. Since 2026-12-14 (owner's pick, layout A) it is the
-      // "Included on every plan" band: an eyebrow, three ticked items and a small line, one key each (`pricing.includedBand.*`). The eyebrow
+      // "Included on every plan" band: an eyebrow, four ticked items and a small line, one key each (`pricing.includedBand.*`). The eyebrow
       // first read "Free on every plan"; the owner ruled that false (a stream costs a credit) and the note now says so.
-      match: /^pricing\.includedBand\.(eyebrow|matchDay|remoteScoring|streaming|note)$/,
+      match: /^pricing\.includedBand\.(eyebrow|matchDay|remoteScoring|liveScores|streaming|note)$/,
       pinned: true,
       why: "a capability claim about EVERY plan: Match Day, remote scoring and phone streaming are withheld by no plan, and every plan comes with Seazn credits that a stream uses (one per match or per court). scoring.device_links, streaming.relay and streaming.overlay are true on every plan row; Match Day has no gate at all; pricing-included-band-truth.test.ts reads the credit grants and the per-stream cost",
     },
