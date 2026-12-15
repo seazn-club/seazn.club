@@ -205,25 +205,52 @@ describe("chess sport page copy: the camera claim is as narrow as the privacy pa
 
 describe("chess sport page copy: the games are played on Seazn and validated on Lichess", () => {
   // Owner ruling (2026-12-15, option B): Online Chess runs on Seazn's board and each game is validated on Lichess. Players
-  // link a Lichess account, but no chess string may say the game is played on Lichess.
-  const PLAYED_ON_LICHESS =
-    /played (on|at) Lichess|plays? (on|at) Lichess|jugad[oa]s? en Lichess|(se )?juegan? en Lichess|jou[ée]s? sur Lichess|(se )?jou(e|ent) sur Lichess|gespeeld op Lichess|spelen op Lichess/i;
+  // link a Lichess account, but no chess string may put the game, or the play, ON Lichess.
+  //
+  // The guard is structural, not a list of verbs: strip the sanctioned forms, then ban ANY preposition + Lichess that is
+  // left ("played on", "plays your games on", "run on", "jouées sur", "jouez sur", "speelt op", "se juegan en" ...).
   const VALIDATED_ON_LICHESS: Record<Locale, RegExp> = {
     en: /validated on Lichess/i,
     es: /valid(ad[oa]s?|a|an) en Lichess/i,
     fr: /valid[ée]e?s? sur Lichess/i,
     nl: /gevalideerd op Lichess|op Lichess (wordt )?gevalideerd/i,
   };
+  // The sanctioned forms, stripped before the ban: the 'validated' phrasings, and the division setting's literal label
+  // (chess.md: "set Online Chess to Lichess"), which names a menu value, not where play happens.
+  const SANCTIONED: Record<Locale, RegExp> = {
+    en: /validated on Lichess/gi,
+    es: /valid(?:ad[oa]s?|a|an) en Lichess|Ajedrez en línea en Lichess/gi,
+    fr: /valid[ée]e?s? sur Lichess|Échecs en ligne sur Lichess/gi,
+    nl: /gevalideerde? op Lichess|op Lichess (?:wordt )?gevalideerd|Online schaken op Lichess/gi,
+  };
+  const PREPOSITION_LICHESS = /(?<![\p{L}])(?:on|at|en|sur|op)\s+Lichess/iu;
+  /** Keys allowed to name Lichess with a preposition anyway. Empty on purpose: the account-linking strings read "link a Lichess
+   *  account" / "cuenta de Lichess" / "compte Lichess" / "Lichess-account", and the meta title lists "Lichess" as a keyword,
+   *  none of which has the preposition. Add a key here BY NAME, with its reason, only if a real mention trips the ban. */
+  const ALLOWED_KEYS: string[] = [];
 
-  it("no chess string, in any locale, says a game is played on Lichess (counted)", () => {
+  /** Every `sport.chess.*` and chess nav string in one locale that still puts a preposition in front of Lichess. */
+  function playedOnLichessFaults(l: Locale, d: Record<string, string>): { faults: string[]; checked: number } {
+    const faults: string[] = [];
     let checked = 0;
-    for (const l of LOCALES) {
-      for (const k of [...Object.keys(dict[l]).filter((x) => x.startsWith("sport.chess.")), ...NAV_KEYS]) {
-        expect(dict[l][k], `${l} ${k}`).not.toMatch(PLAYED_ON_LICHESS);
-        checked++;
-      }
+    for (const k of [...Object.keys(d).filter((x) => x.startsWith("sport.chess.")), ...NAV_KEYS]) {
+      if (!(k in d) || ALLOWED_KEYS.includes(k)) continue;
+      checked++;
+      if (PREPOSITION_LICHESS.test(d[k]!.replace(SANCTIONED[l], " "))) faults.push(`${l} ${k}: ${d[k]}`);
     }
-    counted("strings scanned for played-on-Lichess", checked);
+    return { faults, checked };
+  }
+
+  it("no chess string, in any locale, puts a game or its play on Lichess (counted)", () => {
+    let checked = 0;
+    const faults: string[] = [];
+    for (const l of LOCALES) {
+      const r = playedOnLichessFaults(l, dict[l]);
+      checked += r.checked;
+      faults.push(...r.faults);
+    }
+    expect(faults.length, `${faults.length} strings still say on/at/en/sur/op Lichess: ${faults.map((f) => f.split(": ")[0]).join(", ")}`).toBe(0);
+    counted("strings scanned for preposition + Lichess", checked);
   });
 
   it("the headline strings and the Online section say validated on Lichess in every locale (the positive pair; counted)", () => {

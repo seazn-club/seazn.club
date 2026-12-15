@@ -47,7 +47,7 @@ export async function generateMetadata({ params }: { params: Promise<{ lang: str
  * is the chase and its body is its own (it carries the app's phone screens and the offline section). Every other sport
  * shares one page body and brings a demo from its family: rally (badminton, table tennis, volleyball), goal (football,
  * hockey, ice hockey) or tennis. Each has its own rules from the engine, its own words and its own pictures. Chess is
- * the other body of its own: the sport runs two ways (Online Chess on Lichess, and over the board), so the page has a
+ * the other body of its own: the sport runs two ways (Online Chess on Seazn, validated on Lichess, and over the board), so the page has a
  * band for each and the ticket's stub points at the online one (spec 2026-12-15-chess-sport-page-design.md §5).
  *
  * The H1 is the short line; the search words (cricket tournament, scoring, tables) sit in the lede and the <title>.
