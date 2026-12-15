@@ -8,14 +8,14 @@ related: scheduling/ai-instructions, scheduling/ai-dates, scheduling/ai-review, 
 
 **AI Schedule** turns a sentence such as "Finish by 6pm and play at most 4 matches a day" into a proposed timetable. It only proposes. Nothing changes on the board until you apply it, and one tap undoes the apply. It is available on every plan. What it spends is your organisation's AI credits, covered in [what a run costs](/help/scheduling/ai-credits).
 
-![The AI Schedule console for a six-player league, with the four steps along the top, the instruction box, three example sentences and the Before you run checklist.](/help/scheduling/ai-console.webp "The AI Schedule console before a run: the steps along the top, the instruction box, and the Before you run checklist.")
+![The AI Schedule console for a six-player league, with the three steps along the top, the instruction box, three example sentences and the Before you run checklist.](/help/scheduling/ai-console.webp "The AI Schedule console before a run: the steps along the top, the instruction box, and the Before you run checklist.")
 
 ## Open the console
 
 1. Open **Schedule**, then the **Board** tab.
 2. Select **✦ AI Schedule**. Its hint reads **Plan, refine or repair the schedule with AI**.
 
-Four steps run along the top: **Brief**, **Schedule**, **Officials** and **Apply**. Officials is optional. See [AI Officials](/help/scheduling/ai-officials).
+Three steps run along the top: **Brief**, **Schedule** and **Apply**. You ask in the brief, read the proposal on the Schedule step, and apply it if you are happy. The console plans times and courts only; it does not assign officials, which you do on the Officials tab. See [AI Officials](/help/scheduling/ai-officials).
 
 ## Write the brief
 

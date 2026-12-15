@@ -1,13 +1,14 @@
 "use client";
 
-// AI schedule console (v4 Task 11): the docked four-step wizard over the two-
-// phase AI architect. Chrome mirrors the unscheduled tray / conflicts panel —
+// AI schedule console (v4 Task 11): the docked three-step wizard (ask, response,
+// apply) over the AI architect. Chrome mirrors the unscheduled tray / conflicts panel —
 // a right-docked panel on desktop, a bottom sheet on mobile — so it sits inside
 // the board's existing vocabulary. The one flourish that marks this surface as
 // "AI" is a restrained indigo→violet wash behind a sparkle; everything else is
 // the board's slate/purple system. The reducer (ai-console-state) owns the
 // state machine and gating; this component renders it and runs Phase A. Tasks
-// 12–16 flesh out the schedule / officials / apply step bodies.
+// 12–16 flesh out the schedule / apply step bodies. The officials step below is
+// switched off (`AI_OFFICIALS_STEP`).
 import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from "react";
 import { usePathname } from "next/navigation";
 import posthog from "posthog-js";
@@ -56,6 +57,7 @@ import type { AiConsoleFixture } from "./ai-diff";
 import {
   aiConsoleReducer,
   aiErrorKey,
+  aiSteps,
   aiUndoErrorKey,
   aiUndoErrorText,
   applyErrorKey,
@@ -322,8 +324,6 @@ export function useAiSchedulingEnabled(): boolean {
   }, []);
   return !disabled;
 }
-
-const STEPS: AiStep[] = ["brief", "schedule", "officials", "apply"];
 
 /** The officials policy the console runs Phase B with when the division has no
  *  saved one (none is persisted today — see the `officialsPolicy` prop). Mirrors
@@ -1070,7 +1070,8 @@ export function AiConsole({
 }
 
 // ------------------------------------------------------------------ stepper
-function Stepper({
+/** Exported for the render tests: what the organiser sees along the top. */
+export function Stepper({
   state,
   onGoto,
   msg,
@@ -1088,9 +1089,10 @@ function Stepper({
   // Downstream steps are only reachable once a proposal exists (reducer-gated);
   // reflect that in the affordance so a disabled dot never lies.
   const reachable = (step: AiStep) => step === "brief" || state.schedulePlan !== null;
+  const steps = aiSteps();
   return (
     <ol className="flex items-center" aria-label={msg("board.ai.stepperAria")}>
-      {STEPS.map((step, i) => {
+      {steps.map((step, i) => {
         const current = state.step === step;
         const done = !current && stepDone(state, step);
         const canGo = reachable(step) && !current;
@@ -1125,7 +1127,7 @@ function Stepper({
                 {labels[step]}
               </span>
             </button>
-            {i < STEPS.length - 1 && (
+            {i < steps.length - 1 && (
               <span
                 aria-hidden
                 className={`mx-1 h-px flex-1 self-start mt-3.5 ${done ? "bg-teal-300" : "bg-slate-200"}`}
@@ -1526,15 +1528,9 @@ export function ScheduleStep({
       <div className="flex flex-wrap gap-2 pt-1">
         <button
           type="button"
-          onClick={() => dispatch({ type: "GOTO_STEP", step: "officials" })}
-          className="btn btn-primary px-3 py-1.5 text-xs"
-        >
-          {msg("board.ai.next.officials")}
-        </button>
-        <button
-          type="button"
+          data-next-step="apply"
           onClick={() => dispatch({ type: "GOTO_STEP", step: "apply" })}
-          className="btn btn-ghost px-3 py-1.5 text-xs"
+          className="btn btn-primary px-3 py-1.5 text-xs"
         >
           {msg("board.ai.next.apply")}
         </button>
@@ -1637,8 +1633,8 @@ export function OfficialsStep({
 
 // -------------------------------------------------------------- apply step
 // The chained accept (Task 15): a "what applies" recap, the checked-by-default
-// rule-suggestions checklist, then the three commit paths — apply schedule +
-// officials, apply schedule only, or discard. The orchestration + outcome live
+// rule-suggestions checklist, then apply or discard (apply schedule only; with an
+// officials draft in hand, also apply schedule + officials). The orchestration + outcome live
 // in the parent (doApply / applyAiPlans); this step renders the pre-apply, the
 // stale-board recovery (re-run as refine), the error, and the applied states.
 /** How many blocking fixtures the refusal lists before folding the rest into a
@@ -1757,12 +1753,15 @@ export function ApplyStep({
           <span aria-hidden className="h-2 w-2 rounded-full bg-teal-500" />
           {msg("board.ai.apply.willSchedule", { n: scheduleCount })}
         </p>
-        <p className="flex items-center gap-1.5 text-xs text-slate-700">
-          <span aria-hidden className={`h-2 w-2 rounded-full ${officialsCount > 0 ? "bg-teal-500" : "bg-slate-300"}`} />
-          {officialsCount > 0
-            ? msg("board.ai.apply.willOfficials", { n: officialsCount })
-            : msg("board.ai.apply.noOfficials")}
-        </p>
+        {/* Only a draft from the (switched-off) officials step can put a line
+            here, so a run that is just ask, response, apply never mentions
+            officials. */}
+        {officialsCount > 0 && (
+          <p className="flex items-center gap-1.5 text-xs text-slate-700">
+            <span aria-hidden className="h-2 w-2 rounded-full bg-teal-500" />
+            {msg("board.ai.apply.willOfficials", { n: officialsCount })}
+          </p>
+        )}
         <p className="pt-0.5 text-[11px] text-slate-500">{msg("board.ai.apply.hint")}</p>
       </div>
 
@@ -1847,7 +1846,7 @@ export function ApplyStep({
         <button
           type="button"
           disabled={applying || scheduleCount === 0}
-          onClick={() => onApply(true, [...ticked])}
+          onClick={() => onApply(officialsCount > 0, [...ticked])}
           className="ai-run inline-flex items-center justify-center gap-2 rounded-lg bg-gradient-to-br from-violet-600 to-indigo-600 px-4 py-2 text-sm font-semibold text-white shadow-sm transition hover:brightness-110 disabled:cursor-not-allowed disabled:opacity-50"
         >
           {applying ? (
@@ -1858,18 +1857,20 @@ export function ApplyStep({
           ) : (
             <>
               <span aria-hidden>✦</span>
-              {msg("board.ai.apply.both")}
+              {officialsCount > 0 ? msg("board.ai.apply.both") : msg("board.ai.apply.schedule")}
             </>
           )}
         </button>
-        <button
-          type="button"
-          disabled={applying || scheduleCount === 0}
-          onClick={() => onApply(false, [...ticked])}
-          className="btn btn-ghost px-3 py-1.5 text-xs disabled:opacity-50"
-        >
-          {msg("board.ai.apply.scheduleOnly")}
-        </button>
+        {officialsCount > 0 && (
+          <button
+            type="button"
+            disabled={applying || scheduleCount === 0}
+            onClick={() => onApply(false, [...ticked])}
+            className="btn btn-ghost px-3 py-1.5 text-xs disabled:opacity-50"
+          >
+            {msg("board.ai.apply.scheduleOnly")}
+          </button>
+        )}
         <button
           type="button"
           disabled={applying}
@@ -1883,7 +1884,8 @@ export function ApplyStep({
   );
 }
 
-// The applied success state: a teal confirmation with the officials outcome, then
+// The applied success state: a teal confirmation (with the officials outcome when
+// officials were part of the apply), then
 // the save-point banner whose Undo restores the before-ai checkpoint in one tap.
 function AppliedState({
   outcome,
@@ -1896,12 +1898,14 @@ function AppliedState({
   undoing: boolean;
   msg: ReturnType<typeof useMsg>;
 }) {
-  const officialsNote: MessageKey =
+  // Said only when officials were part of the apply; a plain schedule apply
+  // has nothing to add.
+  const officialsNote: MessageKey | null =
     outcome?.officials === "applied"
       ? "board.ai.apply.officialsApplied"
       : outcome?.officials === "error"
         ? "board.ai.apply.officialsError"
-        : "board.ai.apply.officialsSkipped";
+        : null;
   return (
     <div className="space-y-3">
       <div className="rounded-lg border border-teal-200 bg-teal-50 px-3 py-2.5">
@@ -1909,7 +1913,7 @@ function AppliedState({
           <span aria-hidden>✓</span>
           {msg("board.ai.applied")}
         </p>
-        <p className="mt-0.5 text-xs text-teal-700">{msg(officialsNote)}</p>
+        {officialsNote && <p className="mt-0.5 text-xs text-teal-700">{msg(officialsNote)}</p>}
       </div>
       {outcome?.checkpointId && (
         <div className="flex items-center gap-2 rounded-lg border border-slate-200 bg-slate-50/70 px-3 py-2">

@@ -1,11 +1,13 @@
 // AI schedule console — pure state machine (v4 Task 11, design/v4/00-03).
 //
-// The console is a four-step wizard over the two-phase AI architect: write a
-// brief, review the engine-verified schedule proposal, optionally assign
-// officials, then apply. This module is deliberately React-free so the gating
-// (you can't reach officials without a schedule plan; apply is reachable
-// straight from schedule; an error never discards the proposal you're looking
-// at) is unit-testable in isolation. Tasks 12–16 consume these types verbatim.
+// The console is a three-step wizard over the AI architect: write a brief (ask),
+// read the engine-verified schedule proposal (response), then apply it. The
+// officials step (Phase B) still exists in the reducer but is switched off for
+// organisers, see `AI_OFFICIALS_STEP`. This module is deliberately React-free so
+// the gating (you can't reach officials without a schedule plan; apply is
+// reachable straight from schedule; an error never discards the proposal you're
+// looking at) is unit-testable in isolation. Tasks 12–16 consume these types
+// verbatim.
 import type {
   AiPlanResponse,
   AiOfficialsPlanResponse,
@@ -17,6 +19,20 @@ import { isUndoRefusalCode, undoRefusalKey, undoRefusalText } from "@/lib/undo-r
 import type { ApplyOutcome } from "./ai-apply";
 
 export type AiStep = "brief" | "schedule" | "officials" | "apply";
+
+/**
+ * Owner, 2026-12-06: AI scheduling is ask, response, apply, with no officials
+ * step "for now". Off means the stepper lists three steps and nothing the
+ * organiser can press leads to the officials step. The reducer still accepts
+ * `"officials"`, and its component, its use case and their tests stay, so
+ * turning this back on is one edit here.
+ */
+export const AI_OFFICIALS_STEP = false;
+
+/** The steps the stepper lists, in order. */
+export function aiSteps(): AiStep[] {
+  return AI_OFFICIALS_STEP ? ["brief", "schedule", "officials", "apply"] : ["brief", "schedule", "apply"];
+}
 export type AiRunState =
   | "idle"
   | "running"

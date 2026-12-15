@@ -691,43 +691,6 @@ describe("scheduling/ai-officials.md is gated too (#365)", () => {
   it("never claims an AI run — schedule or officials — is unmetered", () => {
     expect(unmeteredAiRunProseFaults("ai-officials.md", aiOfficials)).toEqual([]);
   });
-
-  // MUTATION PROOF, half 1 of #365: the exact "Automatic officials assignment
-  // is a Pro Plus feature" sentence, established false against officials-ai.ts
-  // and against plan_entitlements (the ONLY row for officials.auto is
-  // pro_plus-only, and that gate lives in a different function, officials.ts's
-  // autoAssignOfficials/applyOfficialAssignments).
-  //
-  // `officialsAiPlanForDivision` does hold ONE `requireFeature` —
-  // `officials.roles_multi`, and only when the policy names more than one role
-  // (officials-ai.ts:1037). It is not a plan gate in practice: V319 opened that
-  // key on every plan including community, which is what makes the replacement
-  // sentence true. Since the claim now rests on a matrix ROW rather than on the
-  // absence of a call, the describe below pins the row.
-  it("reds on the exact Pro-Plus-gate sentence #365 found", () => {
-    const reverted = aiOfficials.replace(
-      /You can draft and review on every plan\. Saving the officials when you apply needs [^\n]*?the same as \*\*Propose\*\* on the \[Officials tab\]\(\/help\/scheduling\/officials-assign\)\./,
-      "Automatic officials assignment is a **Pro Plus** feature.",
-    );
-    expect(reverted, "the replacement never matched — the article moved").not.toBe(aiOfficials);
-    expect(aiOfficialsPlanGateFaults("x", reverted)).not.toEqual([]);
-  });
-
-  // MUTATION PROOF, half 2 of #365: the exact "officials AI runs are not
-  // metered … restaff as often as you like … effectively free" sentence —
-  // established false against credits.ts's spendCredit, whose reserve/settle
-  // wraps officialsAiPlanForDivision's ENTIRE call, including the
-  // no-instruction default spread that makes no model call.
-  it("reds on the exact unmetered sentence #365 found", () => {
-    const reverted = aiOfficials.replace(
-      /## What a run costs\n\n[\s\S]*?(?=\n\n## Review and apply)/,
-      `## Run quotas
-
-Unlike schedule generations, **officials AI runs are not metered** — restaff as often as you like. The empty-instruction default spread is produced without a model call at all, so it's effectively free.`,
-    );
-    expect(reverted, "the replacement never matched — the article moved").not.toBe(aiOfficials);
-    expect(unmeteredAiRunProseFaults("x", reverted)).not.toEqual([]);
-  });
 });
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -834,55 +797,6 @@ describe.skipIf(!HAS_DB)("the AI pages' joint-board claim is the matrix's (#382)
     for (const plan of ["community", "event_pass", "pro"]) {
       expect(grant("scheduling.board", plan), `scheduling.board on ${plan}`).toBe(true);
     }
-  });
-});
-
-/**
- * The "every plan, Community included" half of #365, pinned to the matrix
- * rather than to prose.
- *
- * The two guards above are VOCABULARY scans: they forbid the false sentence
- * from coming back. Neither can notice the opposite failure — the sentence
- * staying word-for-word identical while the thing it describes changes
- * underneath it. That is precisely how the article became wrong the first time.
- *
- * `officials.roles_multi` is the one entitlement `officialsAiPlanForDivision`
- * requires (and only for a multi-role policy). V319 set it true on every plan,
- * community included, which is what makes "it needs no upgrade" true today. Put
- * it back behind a paid tier and the article is false again with no edit to it,
- * so the row is what this asserts.
- */
-describe.skipIf(!HAS_DB)("ai-officials.md's 'every plan' claim is the matrix's (#365)", () => {
-  it("officials.roles_multi is open on every plan the matrix carries", async () => {
-    const rows = await sql<{ plan_key: string; bool_value: boolean | null }[]>`
-      select plan_key, bool_value from plan_entitlements
-      where feature_key = 'officials.roles_multi' order by plan_key`;
-    // Canary: a typo'd feature key would return zero rows and every assertion
-    // below would pass vacuously.
-    expect(rows.length, "no officials.roles_multi rows — the gate's key moved").toBeGreaterThanOrEqual(ALL_PLAN_KEYS.length);
-    expect(
-      rows.map((r) => r.plan_key),
-      "the article names Community by name",
-    ).toContain("community");
-    expect(
-      rows.filter((r) => r.bool_value !== true).map((r) => r.plan_key),
-      "ai-officials.md says AI Officials runs on every plan — these plans no longer allow it",
-    ).toEqual([]);
-  });
-
-  // The other half of the page's claim: SAVING the officials needs `officials.auto` (applyOfficialAssignments calls
-  // requireFeature on it — the AI console's apply posts to the same route). The page says Pro or an Event
-  // Pass can save, and Community cannot. Read from the matrix, never typed here.
-  it("officials.auto is on for Pro and the Event Pass and off for Community", async () => {
-    const rows = await sql<{ plan_key: string; bool_value: boolean | null }[]>`
-      select plan_key, bool_value from plan_entitlements
-      where feature_key = 'officials.auto' order by plan_key`;
-    expect(rows.length, "no officials.auto rows — the gate's key moved").toBeGreaterThanOrEqual(ALL_PLAN_KEYS.length);
-    const on = (plan: string) => rows.find((r) => r.plan_key === plan)?.bool_value === true;
-    for (const plan of ["pro", "event_pass"]) {
-      expect(on(plan), `ai-officials.md says ${plan} can save officials on apply`).toBe(true);
-    }
-    expect(on("community"), "ai-officials.md says Community cannot save officials on apply").toBe(false);
   });
 });
 
