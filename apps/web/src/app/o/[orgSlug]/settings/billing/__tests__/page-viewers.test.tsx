@@ -345,6 +345,7 @@ describe("the layout: the sections sit in two columns from md, in one DOM whose 
     expect(grid, "the grid wrapper is on the page").not.toBe("");
     expect(grid).toContain("md:grid-cols-2");
     expect(grid, "a lone column takes the whole width").toContain("md:has-[&gt;[data-testid=billing-col-right]:empty]:grid-cols-1");
+    expect(grid, "while the upgrade card is drawn the page is one column, so Event Pass sits under it").toContain("md:has-[#upgrade]:grid-cols-1");
     const left = column(html, "left");
     const right = column(html, "right");
     const order = (s: string, ids: string[]) => ids.map((id) => s.indexOf(`id="${id}"`));
