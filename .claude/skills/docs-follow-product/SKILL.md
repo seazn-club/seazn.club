@@ -1,6 +1,6 @@
 ---
 name: docs-follow-product
-description: Use when a change alters engine rules or an engine bump, scoring or pairing logic, UI copy, a label, route or testid, or a plan limit, before opening the PR. Brings the help, blog and marketing pages in line with the product in the same PR.
+description: Use when a change alters engine rules or an engine bump, scoring or pairing logic, UI copy, a label, route or testid, moves or retires a screen, or a plan limit, before opening the PR. Brings the help, blog and marketing pages in line with the product in the same PR.
 ---
 
 # Help, blog and marketing follow the product
@@ -37,6 +37,14 @@ cd apps/web && DATABASE_URL= npx vitest run --reporter=json --outputFile="${TMPD
 ```bash
 cd apps/web && npx vitest run --reporter=json --outputFile="${TMPDIR:-/tmp}/help-sweeps.json" src/lib/__tests__/help- src/server/__tests__/help- src/app/help/__tests__ src/server/__tests__/blog-help-links
 ```
+
+### A screen that moves or is retired
+
+Do B for its name, then:
+
+1. Rewrite every sentence that tells a reader how to get there, not only the ones that use the old name: "open Schedule from the division header" is false once Schedule is a tab. Search help, blog, marketing and the in-app guides (`apps/web/src/dictionaries/en`) for the old way in. Criterion: following each sentence on the running product lands on the screen.
+2. Delete what nothing uses any more: the component, its dictionary keys in all 4 locales, its pictures, its test helpers.
+3. Point existing tests at the new way in. Write no test that the old page, button or word is gone (owner, 2026-11-30 and 2026-12-15); test the replacement.
 
 ## C. Plan limit change
 

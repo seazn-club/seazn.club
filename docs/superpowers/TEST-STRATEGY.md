@@ -96,6 +96,11 @@ These cost nothing to adopt and are owed from now on.
     its seed, BEFORE the fix**. `fast-check` is already a dependency of both
     `apps/web` and `packages/engine` — no setup is owed.
 
+11. **Removed things get no test** (owner, 2026-11-30, repeated 2026-12-15).
+    When a page, button, word or feature is removed or moved, delete its tests
+    or point them at the replacement, and test the replacement. Never add a test
+    that asserts the old thing is absent, and never ask for one in review.
+
 ## The reviewer's four questions
 
 **Every review answers these in writing, for every change**, or the review is
