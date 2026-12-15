@@ -3,8 +3,9 @@
 //
 //   #61 Enter in the Name box adds, exactly as the button does (and adds nothing while the button is off);
 //   #62 the Seed box carries a numeric `max` (the field size + 1), so its accessible range is not "min 1 max 0";
-//   #63 a pair takes two typed names: a name the directory holds is that person, any other becomes a new person created
-//       with the entrant in one request, and the entrant's name is "A & B";
+//   #63 a pair takes two players as chips (option B; #63's typed boxes are superseded on this branch): a directory chip is
+//       that person, a "+ New player" becomes a new person created with the entrant in one request, and the entrant's
+//       name is "A & B";
 //   #64 "No players yet" is said only once the directory HAS loaded and is empty, never during the load.
 import { describe, expect, it, vi } from "vitest";
 import type { ReactElement } from "react";
@@ -59,18 +60,23 @@ function mount(kind: EntrantKind, over: Record<string, unknown> = {}) {
 }
 
 describe("the add-entrant form's keys, seed range, pair names and empty directory (G5 T1)", () => {
-  it("a pair is two typed names and Enter adds; the seed has a max; No players yet waits for the load", async () => {
+  it("a pair is two chips or inline new players and Enter adds; the seed has a max; No players yet waits for the load", async () => {
     // --- Phase 1: nothing typed, Enter adds nothing (the key and the button share one predicate). -------------------
     const empty = mount("pair");
     expect(propsOf(empty.byTestId("entrants-add-submit")!).disabled, "premise: the Add button is off on an empty form").toBe(true);
     await empty.pressEnter(empty.nameBox());
     expect(empty.sent, "Enter on an empty form sends nothing").toEqual([]);
 
-    // --- Phase 2: two names the directory has never heard of, Enter in the NAME box. ------------------------------
+    // --- Phase 2: two NEW players named inline, Enter in the NAME box. -------------------------------------------
     const f = mount("pair");
-    f.type("entrants-add-pair-1", "Alice");
-    f.type("entrants-add-pair-2", "Bob");
-    expect(propsOf(f.nameBox()).value, "the entrant's name is derived from the two boxes").toBe("Alice & Bob");
+    const newPlayer = (m: ReturnType<typeof mount>, name: string) => {
+      (propsOf(m.byTestId("entrants-add-pair-new-open")!).onClick as () => void)();
+      m.type("entrants-add-pair-new-name", name);
+      (propsOf(m.byTestId("entrants-add-pair-new-add")!).onClick as () => void)();
+    };
+    newPlayer(f, "Alice");
+    newPlayer(f, "Bob");
+    expect(propsOf(f.nameBox()).value, "the entrant's name is derived from the two seats").toBe("Alice & Bob");
     expect(propsOf(f.byTestId("entrants-add-submit")!).disabled, "the button is on, so Enter may add").toBe(false);
     await f.pressEnter(f.nameBox());
     expect(f.sent, "one add, and exactly one").toHaveLength(1);
@@ -87,13 +93,13 @@ describe("the add-entrant form's keys, seed range, pair names and empty director
     const parsed = CreateEntrant.safeParse(body);
     expect(parsed.success, `the server's CreateEntrant accepts the body: ${parsed.success ? "" : parsed.error.message}`).toBe(true);
     expect(f.onPersonsMinted, "new people were minted, so the panel re-reads the directory").toHaveBeenCalledTimes(1);
-    expect(propsOf(f.input("entrants-add-pair-1")).value, "the boxes are emptied after an add").toBe("");
-    expect(propsOf(f.input("entrants-add-pair-2")).value).toBe("");
+    expect(propsOf(f.byTestId("entrants-add-pair-seat-1")!)["data-filled"], "the seats are emptied after an add").toBe("false");
+    expect(propsOf(f.byTestId("entrants-add-pair-seat-2")!)["data-filled"]).toBe("false");
 
-    // --- Phase 3: a name the directory holds is that person (no second one is created); Enter in the SEED box adds. --
+    // --- Phase 3: a directory chip is that person (no second one is created); Enter in the SEED box adds. -----------
     const known = mount("pair", { persons: [person(CY_ID, "Cy Dee")] });
-    known.type("entrants-add-pair-1", "  cy dee ");
-    known.type("entrants-add-pair-2", "Eve");
+    (propsOf(known.island.tree().find((el) => propsOf(el)["data-person"] === CY_ID)!).onClick as () => void)();
+    newPlayer(known, "Eve");
     (propsOf(known.seedBox()).onChange as (e: unknown) => void)({ target: { value: "3" } });
     await known.pressEnter(known.seedBox());
     expect(known.sent).toHaveLength(1);

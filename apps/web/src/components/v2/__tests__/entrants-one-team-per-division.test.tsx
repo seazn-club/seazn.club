@@ -148,28 +148,32 @@ describe("the new-entrant picker: one person, one team per division", () => {
     expect(checked).toBe(2);
   });
 
-  // G5 #63: a pair has no chips - its two people are typed names. The same rule meets it there: the directory's own
-  // completion leaves the held person out, and a held name that is typed anyway says who holds them and keeps Add off.
-  it("a pair's typed name: the completion leaves a held person out, and a held name is refused by name in every locale", () => {
+  // G5 pair form (option B): a pair picks chips again. The held person is LISTED, greyed and labelled "On <team>" (the pair's list
+  // keeps them visible after the free ones), a tap seats nobody, and typing their name into "+ New player" is refused by name.
+  it("a pair's chips: a held person is greyed and labelled, a tap seats nobody, and a held name typed inline is refused, in every locale", () => {
     let checked = 0;
     for (const locale of LOCALES) {
       active.locale = locale;
       const f = picker("pair", [RED]);
-      const offered = f.island
-        .tree()
-        .filter((el) => el.type === "option")
-        .map((el) => propsOf(el).value);
-      expect(offered, `${locale}: only Bo is offered`).toEqual(["Bo Free"]);
-      const box = (n: 1 | 2) => f.island.tree().find((el) => propsOf(el)["data-testid"] === `entrants-add-pair-${n}`)!;
-      (propsOf(box(1)).onChange as (e: unknown) => void)({ target: { value: "ada SHARED" } });
-      const held = f.island.tree().find((el) => propsOf(el)["data-testid"] === "entrants-add-pair-held");
-      expect(textOf([held!]), locale).toBe(say(locale, "entrants.err.personOnOtherTeam", { name: "Ada Shared", team: "Red" }));
-      const add = f.island.tree().find((el) => propsOf(el)["data-testid"] === "entrants-add-submit")!;
-      expect(propsOf(add).disabled, `${locale}: Add stays off`).toBe(true);
-      // The positive pair: Bo, held by nobody, clears it.
-      (propsOf(box(1)).onChange as (e: unknown) => void)({ target: { value: "bo free" } });
-      expect(f.island.tree().find((el) => propsOf(el)["data-testid"] === "entrants-add-pair-held"), `${locale}: not held`).toBeUndefined();
-      expect(propsOf(f.island.tree().find((el) => propsOf(el)["data-testid"] === "entrants-add-submit")!).disabled, `${locale}: Add is on`).toBe(false);
+      const tree = () => f.island.tree();
+      const chipIds = tree().filter((el) => el.type === "button" && propsOf(el)["data-person"] !== undefined).map((el) => propsOf(el)["data-person"]);
+      expect(chipIds, `${locale}: Bo (free) first, Ada (held) after`).toEqual(["p-bo", "p-ada"]);
+      const ada = chipOf(tree(), "p-ada")!;
+      expect(propsOf(ada).disabled, `${locale}: greyed`).toBe(true);
+      expect(textOf([ada]), locale).toContain(say(locale, "entrants.add.onOtherTeam", { team: "Red" }));
+      (propsOf(ada).onClick as () => void)();
+      const seat1 = () => propsOf(tree().find((el) => propsOf(el)["data-testid"] === "entrants-add-pair-seat-1")!)["data-filled"];
+      expect(seat1(), `${locale}: a tap seats nobody`).toBe("false");
+      // "+ New player" typing the held name.
+      (propsOf(tree().find((el) => propsOf(el)["data-testid"] === "entrants-add-pair-new-open")!).onClick as () => void)();
+      (propsOf(tree().find((el) => propsOf(el)["data-testid"] === "entrants-add-pair-new-name")!).onChange as (e: unknown) => void)({ target: { value: "ada SHARED" } });
+      (propsOf(tree().find((el) => propsOf(el)["data-testid"] === "entrants-add-pair-new-add")!).onClick as () => void)();
+      const note = tree().find((el) => propsOf(el)["data-testid"] === "entrants-add-pair-new-note");
+      expect(textOf([note!]), locale).toBe(say(locale, "entrants.err.personOnOtherTeam", { name: "Ada Shared", team: "Red" }));
+      expect(seat1(), `${locale}: and seats nobody`).toBe("false");
+      // The positive pair: Bo, held by nobody, seats.
+      (propsOf(chipOf(tree(), "p-bo")!).onClick as () => void)();
+      expect(seat1(), `${locale}: Bo seats`).toBe("true");
       checked++;
     }
     expect(checked).toBe(LOCALES.length);

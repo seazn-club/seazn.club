@@ -2,7 +2,7 @@
 
 // Entrant & roster management (PROMPT-15 task 1): persons picker, CSV import,
 // position/role assignment from the module catalog, withdraw/seed.
-import { useCallback, useEffect, useId, useMemo, useRef, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
 import { entrantKindCap } from "@seazn/engine/sport";
 import type { EffectiveEntrantModel, EntrantKind } from "@seazn/engine/sport";
@@ -16,6 +16,7 @@ import { asDuplicateName, duplicateNameFrom, isDuplicateName, type DuplicateName
 import { DuplicateNameWarning } from "@/components/v2/duplicate-name-warning";
 import { nameFieldCommit, nameFieldEnterCommits } from "@/lib/inline-name-edit";
 import { cleanPersonName, findPersonByName, PERSON_NAME_MAX } from "@/lib/person-name";
+import { PAIR_CHIP_PAGE, PAIR_SEATS, pairChipList } from "@/lib/pair-chip-list";
 import { NewPlayerDialog, type NewPlayerNote } from "@/components/v2/new-player-dialog";
 import { uploadPersonPhoto, type PersonDraft } from "@/components/v2/person-form";
 import { UpgradeGate } from "@/components/upgrade-gate";
@@ -1533,6 +1534,12 @@ export function ExistingTeamFields({
  *  follows the division's effective entrant model: it offers only the allowed
  *  kinds, and individual/pair entrants derive their display name from the
  *  picked people instead of a free-text box. Exported for the markup test. */
+/** One of a pair's two seats: a player from Players (`id`), or a new one (`id` null) created together with the entrant. */
+interface PairSeat {
+  id: string | null;
+  name: string;
+}
+
 /** Nobody held: the picker's default when no roster map is handed in. */
 const NO_ONE_HELD = (): DivisionRosterRow[] => [];
 
@@ -1617,9 +1624,14 @@ export function NewEntrantFields({
   const [nameTouched, setNameTouched] = useState(false);
   const [seed, setSeed] = useState("");
   const [memberIds, setMemberIds] = useState<string[]>([]);
-  // G5 #63: a pair is two TYPED names, not two picks. Each box is resolved against Players when the entrant is added.
-  const [pairNames, setPairNames] = useState<[string, string]>(["", ""]);
-  const pairListId = useId();
+  // G5 pair form (option B): a pair is two CHIPS from Players, or a new player named inline. `id` null = a player created
+  // with the entrant (server `new_person`), so a refused add leaves nobody behind.
+  const [pairSeats, setPairSeats] = useState<PairSeat[]>([]);
+  const [pairQuery, setPairQuery] = useState("");
+  const [pairLimit, setPairLimit] = useState(PAIR_CHIP_PAGE);
+  const [pairNewOpen, setPairNewOpen] = useState(false);
+  const [pairNewName, setPairNewName] = useState("");
+  const [pairNewNote, setPairNewNote] = useState<NewPlayerNote | null>(null);
   const [filter, setFilter] = useState("");
   // New player (owner ruling 2026-11-01): people created from this form. Kept here as well as handed up, so the pick
   // and the derived name see them in the same render the create lands in, whatever the parent does with the callback.
@@ -1667,11 +1679,6 @@ export function NewEntrantFields({
     if (!q) return persons.filter((p) => heldBy(p.id).length === 0).slice(0, 8);
     return persons.filter((p) => p.full_name.toLowerCase().includes(q)).slice(0, 8);
   }, [persons, filter, heldBy]);
-  // The directory's names for a pair's two boxes (the browser's own completion): nobody who is on another team of the division.
-  const pairOptions = useMemo(
-    () => (isPair ? persons.filter((p) => heldBy(p.id).length === 0).map((p) => ({ id: p.id, name: p.full_name })) : []),
-    [isPair, persons, heldBy],
-  );
   // A picked person always has a chip, even past the first eight (a New player lands at the end of Players).
   const shown = useMemo(() => {
     const extra = memberIds
@@ -1681,29 +1688,28 @@ export function NewEntrantFields({
   }, [filtered, memberIds, persons]);
   const seatsFull = atCap && !isIndividual;
 
-  // G5 #63: what each pair box says. A name Players holds (whole name, any case) is THAT person; anything else is a new
-  // person, created with the entrant in the server's one transaction, so a refused add leaves no player behind. The
-  // server does not match inline people against the organisation, so this match is the only dedupe there is - which is
-  // why Add waits for Players to load (`pairWaitsForPlayers`).
-  const pairSeats = pairNames.map((typed) => {
-    const clean = cleanPersonName(typed);
-    if (!clean) return null;
-    const existing = findPersonByName(persons, clean);
-    return { clean, existing, holder: existing ? heldBy(existing.id)[0] : undefined };
-  });
-  const pairMembers = pairSeats
-    .filter((seat): seat is NonNullable<typeof seat> => seat !== null)
-    .map((seat) =>
-      seat.existing
-        ? { person_id: seat.existing.id, is_captain: false, roles: [] as string[] }
-        : { new_person: { full_name: seat.clean }, is_captain: false, roles: [] as string[] },
-    );
-  const pairHeld = pairSeats.find((seat) => seat?.holder !== undefined) ?? null;
-  const pairSameName = pairSeats[0] !== null && pairSeats[1] !== null && pairSeats[0].clean.toLowerCase() === pairSeats[1].clean.toLowerCase();
-  const pairWaitsForPlayers = isPair && pairMembers.length > 0 && !personsReady;
+  // G5 pair form (option B): the pair's seats. A seated player another entrant of the division now holds keeps Add off,
+  // by name (the roster can change under an open form); a seat with no id is a new player.
+  const pairMembers = pairSeats.map((seat) =>
+    seat.id === null
+      ? { new_person: { full_name: seat.name }, is_captain: false, roles: [] as string[] }
+      : { person_id: seat.id, is_captain: false, roles: [] as string[] },
+  );
+  const pairHeld = pairSeats.map((seat) => ({ seat, holder: seat.id === null ? undefined : heldBy(seat.id)[0] })).find((x) => x.holder !== undefined) ?? null;
+  const pairSameName = pairSeats.length === PAIR_SEATS && pairSeats[0]!.name.toLowerCase() === pairSeats[1]!.name.toLowerCase();
+  const pairFull = pairSeats.length >= PAIR_SEATS;
+  // The chips: eight to start, the search filters as you type, "show more" adds a page. Seated players leave the list (they
+  // are in a seat); a player another entrant holds is listed after the free ones, greyed.
+  const pairList = useMemo(
+    () =>
+      isPair
+        ? pairChipList(persons, new Set(pairSeats.flatMap((seat) => (seat.id === null ? [] : [seat.id]))), (id) => heldBy(id).length > 0, pairQuery, pairLimit)
+        : { chips: [] as Person[], total: 0 },
+    [isPair, persons, pairSeats, heldBy, pairQuery, pairLimit],
+  );
 
   // Derived name from the people: individual → the person picked, pair →
-  // "A & B" from the two typed names. Teams always name themselves manually.
+  // "A & B" from the two seated players. Teams always name themselves manually.
   const pickedName = useMemo(() => {
     const picked = memberIds
       .map((id) => persons.find((p) => p.id === id)?.full_name)
@@ -1712,7 +1718,7 @@ export function NewEntrantFields({
   }, [isIndividual, memberIds, persons]);
   // The shared create-time join: a later roster edit recognises (and
   // follows) only a name built by it — see lib/entrant-roster-name.ts.
-  const derivedName = isPair ? rosterDerivedName(pairSeats.map((seat) => seat?.existing?.full_name ?? seat?.clean)) : pickedName;
+  const derivedName = isPair ? rosterDerivedName(pairSeats.map((seat) => seat.name)) : pickedName;
 
   // The name shown in / submitted from the editable field. Teams and a
   // hand-edited individual/pair keep the typed value; untouched ones
@@ -1731,7 +1737,7 @@ export function NewEntrantFields({
     americanoLateJoin === null || americanoLateJoin === "mexicano" || !seatsOnePerson ? null : americanoLateJoinNotice(americanoLateJoin, submitName, msg as never);
   const lateJoinPickHint = americanoLateJoin !== null && !seatsOnePerson;
   // Owner 2026-12-08: an americano or mexicano seats people, so a typed name alone is not addable there.
-  const needsPlayer = rotatesPlayers && (isPair ? pairMembers.length : memberIds.length) === 0;
+  const needsPlayer = rotatesPlayers && (isPair ? pairSeats.length : memberIds.length) === 0;
 
   function pickKind(next: string) {
     setKind(next);
@@ -1748,6 +1754,46 @@ export function NewEntrantFields({
       if (prev.length >= cap) return prev; // pair/team cap reached — ignore
       return [...prev, id];
     });
+  }
+
+  /** A tap on a pair's chip seats the player; a held player is never seated, whatever reached here (a stale handler, a typed name). */
+  function seatPairPlayer(p: Person) {
+    if (heldBy(p.id).length > 0) return;
+    setPairSeats((prev) => (prev.length >= PAIR_SEATS || prev.some((seat) => seat.id === p.id) ? prev : [...prev, { id: p.id, name: p.full_name }]));
+  }
+
+  function unseatPairPlayer(index: number) {
+    setPairSeats((prev) => prev.filter((_, i) => i !== index));
+  }
+
+  function openPairNew() {
+    setPairNewNote(null);
+    setPairNewOpen((open) => !open);
+  }
+
+  /** "+ New player" on a pair: the typed name is the player Players already holds under it (seated, unless another entrant
+   *  holds them), or a new player created together with the entrant. Players cannot hold two of one name: Add is refused. */
+  function addPairNewPlayer() {
+    if (pairFull || !personsReady) return;
+    const fullName = cleanPersonName(pairNewName);
+    if (!fullName) {
+      setPairNewNote({ tone: "error", text: msg("entrants.add.newPlayer.empty") });
+      return;
+    }
+    const existing = findPersonByName(persons, fullName);
+    const holder = existing ? heldBy(existing.id)[0] : undefined;
+    if (existing && holder) {
+      setPairNewNote({ tone: "error", text: heldSentence(msg, existing.full_name, holder) });
+      return;
+    }
+    if (pairSeats.some((seat) => seat.name.toLowerCase() === (existing?.full_name ?? fullName).toLowerCase())) {
+      setPairNewNote({ tone: "error", text: msg("entrants.add.pairSameName") });
+      return;
+    }
+    setPairSeats((prev) => [...prev, existing ? { id: existing.id, name: existing.full_name } : { id: null, name: fullName }]);
+    setPairNewNote(existing ? { tone: "done", text: msg("entrants.add.newPlayer.existing") } : null);
+    setPairNewName("");
+    setPairNewOpen(false);
   }
 
   function openPanel() {
@@ -1818,9 +1864,9 @@ export function NewEntrantFields({
   const asked = taken !== null && taken.request === JSON.stringify(request()) ? taken : null;
 
   // ONE predicate for the Add button and the Enter key (G5 #61), so the two can never disagree: Enter adds exactly when the
-  // button could be pressed. A pair also waits for Players (its typed names are matched against them), for a name that is on
-  // another team of the division, and for two different names.
-  const canAdd = !busy && submitName.trim() !== "" && !needsPlayer && !pairWaitsForPlayers && pairHeld === null && !pairSameName;
+  // button could be pressed. A pair also waits for a player that is on another team of the division to come off, and for two
+  // different names.
+  const canAdd = !busy && submitName.trim() !== "" && !needsPlayer && pairHeld === null && !pairSameName;
 
   function submit() {
     return send(false);
@@ -1854,14 +1900,19 @@ export function NewEntrantFields({
       // `undefined` is every way an add does not land (refused, cancelled): nothing to confirm.
       if (res !== undefined) {
         setAddedName(added);
-        // The entrant landed together with the players the pair's typed names created: Players has changed under us.
+        // The entrant landed together with the players the pair's inline New player created: Players has changed under us.
         if (body.members.some((m) => "new_person" in m)) onPersonsMinted?.();
       }
       setName("");
       setNameTouched(false);
       setSeed("");
       setMemberIds([]);
-      setPairNames(["", ""]);
+      setPairSeats([]);
+      setPairQuery("");
+      setPairLimit(PAIR_CHIP_PAGE);
+      setPairNewOpen(false);
+      setPairNewName("");
+      setPairNewNote(null);
       setNewNote(null);
     } finally {
       submitInFlight.current = false;
@@ -1907,44 +1958,153 @@ export function NewEntrantFields({
         </fieldset>
       )}
 
-      {/* G5 #63: a pair is two typed names, above the entrant's own name (which they fill in). A name Players holds is that
-          person; any other creates the player. No chips, no search: the boxes are the whole pick. */}
+      {/* G5 pair form (option B): a pair is two chips from Players, above the entrant's own name (which they fill in). Two
+          seats, a search, eight chips and "show more", and "+ New player" opening one inline name field. Everything is inline:
+          no popup, no datalist. */}
       {isPair && (
-        <fieldset className="min-w-0 space-y-1.5 [min-inline-size:0]" data-testid="entrants-add-pair">
+        <fieldset className="min-w-0 space-y-2 [min-inline-size:0]" data-testid="entrants-add-pair">
           <legend className="label">{msg("entrants.add.pairPlayers")}</legend>
-          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-1">
-            {([0, 1] as const).map((i) => (
-              <label key={i} className="block min-w-0">
-                <span className="label">{msg(i === 0 ? "entrants.add.pairPlayer1" : "entrants.add.pairPlayer2")}</span>
+          <ul className="grid min-w-0 grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-1" aria-label={msg("entrants.add.pairPlayers")}>
+            {([0, 1] as const).map((i) => {
+              const seat = pairSeats[i];
+              return seat ? (
+                <li
+                  key={i}
+                  data-testid={`entrants-add-pair-seat-${i + 1}`}
+                  data-filled="true"
+                  className="flex min-w-0 items-center gap-1 rounded-full border border-purple-500 bg-purple-50 py-0.5 pl-3 pr-0.5 text-sm text-purple-700"
+                >
+                  <span className="min-w-0 flex-1 truncate">{seat.name}</span>
+                  {seat.id === null && <span className="shrink-0 text-xs text-purple-500">{msg("entrants.add.pairNewTag")}</span>}
+                  <button
+                    type="button"
+                    data-testid={`entrants-add-pair-remove-${i + 1}`}
+                    aria-label={msg("entrants.add.pairRemove", { name: seat.name })}
+                    onClick={() => unseatPairPlayer(i)}
+                    className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-lg leading-none text-purple-600 transition hover:bg-purple-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-purple-300"
+                  >
+                    <span aria-hidden="true">&times;</span>
+                  </button>
+                </li>
+              ) : (
+                <li
+                  key={i}
+                  data-testid={`entrants-add-pair-seat-${i + 1}`}
+                  data-filled="false"
+                  className="flex min-h-10 min-w-0 items-center rounded-full border border-dashed border-slate-300 px-3 text-sm text-slate-400"
+                >
+                  <span className="min-w-0 truncate">{msg(i === 0 ? "entrants.add.pairPlayer1" : "entrants.add.pairPlayer2")}</span>
+                </li>
+              );
+            })}
+          </ul>
+          <input
+            value={pairQuery}
+            onChange={(e) => {
+              setPairQuery(e.target.value);
+              setPairLimit(PAIR_CHIP_PAGE);
+            }}
+            className="input w-full"
+            aria-label={msg("entrants.add.searchPlayers")}
+            placeholder={msg("entrants.add.searchPlayers")}
+            data-testid="entrants-add-pair-search"
+          />
+          <div className="flex min-w-0 flex-wrap gap-1.5" data-testid="entrants-add-pair-chips">
+            {pairList.chips.map((p) => {
+              const holder = heldBy(p.id)[0];
+              // Two seats are all a pair has: once both are taken, the rest are greyed until one is removed.
+              const blocked = pairFull;
+              return (
+                <button
+                  key={p.id}
+                  type="button"
+                  data-person={p.id}
+                  disabled={blocked || holder !== undefined}
+                  aria-pressed={false}
+                  onClick={() => seatPairPlayer(p)}
+                  className={`max-w-full truncate rounded-full border px-3 py-1.5 text-xs transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-purple-300 ${
+                    holder
+                      ? "cursor-not-allowed border-dashed border-slate-300 bg-slate-50 text-slate-500"
+                      : blocked
+                        ? "cursor-not-allowed border-slate-200 text-slate-300"
+                        : "border-slate-200 text-slate-600 hover:border-purple-300 hover:bg-purple-50"
+                  }`}
+                >
+                  {p.full_name}
+                  {holder && heldByNote(msg, holder)}
+                </button>
+              );
+            })}
+            {personsReady && persons.length === 0 && !personsFailed && (
+              <span className="text-xs text-slate-400">{msg("entrants.add.noPlayers")}</span>
+            )}
+            {pairQuery.trim() !== "" && pairList.total === 0 && (
+              <span className="text-xs text-slate-400" data-testid="entrants-add-pair-no-match">
+                {msg("entrants.add.pairNoMatch")}
+              </span>
+            )}
+          </div>
+          {pairList.total > pairList.chips.length && (
+            <button
+              type="button"
+              data-testid="entrants-add-pair-more"
+              onClick={() => setPairLimit((n) => n + PAIR_CHIP_PAGE)}
+              className="btn btn-ghost min-h-11 text-xs"
+            >
+              {msg("entrants.add.pairShowMore", { count: Math.min(PAIR_CHIP_PAGE, pairList.total - pairList.chips.length) })}
+            </button>
+          )}
+          <div className="min-w-0 border-t border-slate-100 pt-2" data-testid="entrants-add-pair-new">
+            <div className="flex justify-end">
+              <button
+                type="button"
+                data-testid="entrants-add-pair-new-open"
+                aria-expanded={pairNewOpen}
+                onClick={openPairNew}
+                disabled={pairFull || !personsReady}
+                className="btn btn-ghost min-h-11"
+              >
+                {`+ ${msg("entrants.add.newPlayer.label")}`}
+              </button>
+            </div>
+            {pairNewOpen && (
+              <div className="mt-1 flex min-w-0 flex-wrap items-center gap-2">
                 <input
-                  value={pairNames[i]}
-                  onChange={(e) => {
-                    const next = e.target.value;
-                    setPairNames((prev) => (i === 0 ? [next, prev[1]] : [prev[0], next]));
+                  value={pairNewName}
+                  onChange={(e) => setPairNewName(e.target.value)}
+                  onKeyDown={(e) => {
+                    // Enter adds this player to the pair, never the entrant; an input method choosing a candidate is not an Enter.
+                    if (!nameFieldEnterCommits(e.key, e.nativeEvent.isComposing, e.nativeEvent.keyCode)) return;
+                    e.preventDefault();
+                    addPairNewPlayer();
                   }}
-                  onKeyDown={addOnEnter}
-                  list={pairListId}
                   autoComplete="off"
                   maxLength={PERSON_NAME_MAX}
-                  className="input w-full"
+                  className="input min-w-0 flex-1 basis-40"
+                  aria-label={msg("entrants.add.newPlayer.label")}
                   placeholder={msg("entrants.add.pairPlayerPlaceholder")}
-                  data-testid={`entrants-add-pair-${i + 1}`}
+                  data-testid="entrants-add-pair-new-name"
                 />
-              </label>
-            ))}
+                <button type="button" data-testid="entrants-add-pair-new-add" onClick={addPairNewPlayer} className="btn btn-primary min-h-11">
+                  {msg("entrants.add.pairNewAdd")}
+                </button>
+              </div>
+            )}
+            <p
+              role="status"
+              data-testid="entrants-add-pair-new-note"
+              data-tone={pairNewNote?.tone}
+              className={`mt-1 min-w-0 break-words text-xs empty:hidden ${pairNewNote?.tone === "error" ? "text-red-600" : "text-emerald-600"}`}
+            >
+              {pairNewNote?.text}
+            </p>
           </div>
-          {/* The directory's names, offered as the browser's own completion: picking one is the same as typing it. */}
-          <datalist id={pairListId}>
-            {pairOptions.map((o) => (
-              <option key={o.id} value={o.name} />
-            ))}
-          </datalist>
           <p className="min-w-0 break-words text-xs text-slate-500" data-testid="entrants-add-pair-hint">
             {msg("entrants.add.pairNameHint")}
           </p>
-          {pairHeld?.existing && pairHeld.holder && (
+          {pairHeld?.holder && (
             <p role="status" data-testid="entrants-add-pair-held" className="min-w-0 break-words text-xs text-red-600">
-              {heldSentence(msg, pairHeld.existing.full_name, pairHeld.holder)}
+              {heldSentence(msg, pairHeld.seat.name, pairHeld.holder)}
             </p>
           )}
           {pairSameName && (

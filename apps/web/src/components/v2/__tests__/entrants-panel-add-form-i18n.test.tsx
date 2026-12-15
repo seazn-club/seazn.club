@@ -118,8 +118,8 @@ describe("the add-entrant form speaks the reader's language (W3 T10)", () => {
     expect(checked).toBe(LOCALES.length);
   });
 
-  it("G5 #63: a pair's form names its two player boxes, their hint and their placeholder, in every locale", () => {
-    const KEYS = ["entrants.add.pairPlayers", "entrants.add.pairPlayer1", "entrants.add.pairPlayer2", "entrants.add.pairPlayerPlaceholder", "entrants.add.pairNameHint"];
+  it("G5 pair form (option B): a pair's form names its player seats, the search and the hint, in every locale", () => {
+    const KEYS = ["entrants.add.pairPlayers", "entrants.add.pairPlayer1", "entrants.add.pairPlayer2", "entrants.add.searchPlayers", "entrants.add.pairNameHint"];
     let checked = 0;
     for (const locale of LOCALES) {
       const html = fields(locale, "pair", true);
@@ -166,6 +166,12 @@ describe("the add-entrant form speaks the reader's language (W3 T10)", () => {
       "entrants.add.noPlayers",
       "entrants.add.pairNameHint",
       "entrants.add.pairPlayerPlaceholder",
+      "entrants.add.pairLoadFailed",
+      "entrants.add.pairRemove",
+      "entrants.add.pairShowMore",
+      "entrants.add.pairNewAdd",
+      "entrants.add.pairNewTag",
+      "entrants.add.pairNoMatch",
       "entrants.add.noTeams",
       "entrants.add.copyRoster",
       "entrants.add.enrolledDropped.other",

@@ -424,20 +424,19 @@ describe("NewEntrantFields — the americano late-join notice", () => {
 
   it("fix round 2 (m5): the notice only with ONE person picked; a name alone, a pair or a team gets the pick hint and the plain add", () => {
     const plan = { firstRound: 5, lastRound: 7 };
-    // G5 #63: a pair has no picker any more - its two people are TYPED names, so its case drives the two name boxes.
-    const cases: [label: string, model: EffectiveEntrantModel, pick: string[], notice: boolean, typed?: [string, string]][] = [
+    // G5 pair form (option B): a pair picks its two players as chips again, so its case taps two chips.
+    const cases: [label: string, model: EffectiveEntrantModel, pick: string[], notice: boolean][] = [
       ["individual, Alice picked (positive control)", em, ["p1"], true],
       ["individual, a name typed with no person", em, [], false],
-      ["pair, two names typed", { ...em, kinds: ["pair"], defaultKind: "pair" }, [], false, ["Alice", "Bob"]],
+      ["pair, two players picked", { ...em, kinds: ["pair"], defaultKind: "pair" }, ["p1", "p2"], false],
       ["team, one picked", { ...em, kinds: ["team"], defaultKind: "team", maxTeamMembers: 4 }, ["p1"], true],
       ["team, two picked", { ...em, kinds: ["team"], defaultKind: "team", maxTeamMembers: 4 }, ["p1", "p2"], false],
     ];
     let checked = 0;
-    for (const [label, model, pick, notice, typed] of cases) {
+    for (const [label, model, pick, notice] of cases) {
       const island = renderIsland(NewEntrantFields, { persons: PERSONS, busy: false, onSubmit: async () => undefined, entrantModel: model, americanoLateJoin: plan } as never);
       for (const id of pick) (propsOf(island.tree().find((el) => el.type === "button" && propsOf(el)["data-person"] === id)!).onClick as () => void)();
       const byId = (id: string) => island.tree().find((el) => propsOf(el)["data-testid"] === id);
-      typed?.forEach((value, i) => (propsOf(byId(`entrants-add-pair-${i + 1}`)!).onChange as (e: unknown) => void)({ target: { value } }));
       expect(byId("entrants-americano-late-note") !== undefined, `${label}: the notice`).toBe(notice);
       expect(byId("entrants-americano-late-pick") !== undefined, `${label}: the hint`).toBe(!notice);
       if (!notice) expect(textOf(byId("entrants-americano-late-pick")!), label).toBe(testMsg("entrants.americanoLate.pickPerson"));
