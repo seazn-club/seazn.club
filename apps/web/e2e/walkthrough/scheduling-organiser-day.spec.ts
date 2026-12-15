@@ -10,6 +10,7 @@ import {
   divisionPath,
   expectNoHorizontalScroll,
   openBoardAdvanced,
+  pickCourt,
   screenshotAtWidths,
   seedVenueWithCourts,
 } from "../helpers";
@@ -336,9 +337,7 @@ test("the organiser sets up, schedules, saves, clears, restores, freezes and pub
   // Required courts, on their own Courts tab (moved off Settings 2026-09-17
   // — settings-panel.tsx's `showCourts` prop), then the clock on Settings.
   await goTab(page, base, "courts");
-  for (const id of courtIds) {
-    await page.getByTestId("court-option").and(page.locator(`[data-court-id="${id}"]`)).check();
-  }
+  for (const id of courtIds) await pickCourt(page, id);
   await page.getByRole("button", { name: en["boardset.save"]! }).click();
   await expect
     .poll(async () => [...((await readConfig(request, divisionId)).courts ?? [])].sort())

@@ -36,6 +36,7 @@ import { venueNounOf, venueWords } from "@/lib/venue";
 // below. `venues` is fetched server-side (`listVenues`) and threaded down —
 // see the component's own header for why it isn't fetched client-side here.
 import { CourtMultiPicker, flattenCourts } from "@/components/v2/shared/court-multi-picker";
+import { useCourtPickerCopy } from "@/components/v2/shared/court-picker-copy";
 // P9: BOARD-side Venue — no calendar (see court-multi-picker.tsx).
 import type { Venue } from "@/components/v2/shared/court-multi-picker";
 // D2 capacity pre-check (design doc bench-product-value/designs/2026-08-13-
@@ -272,10 +273,9 @@ export function CourtsPanel({
   const [courts, setCourts] = useState<string[]>([...config.courts]);
   const [saving, setSaving] = useState(false);
   // The sport's playing-area noun in the reader's language, from the dictionary (`venueCap` is the English label the
-  // schedule page hands down; `venueNounOf` maps it back onto the closed noun set). `removeVenue` ("Remove {venue} {n}")
-  // reads the singular, lowercase, as one court's own name; `venuesLabel` is a heading ("{venue}" alone), so the
-  // CAPITALISED plural ("Pitches", "Velden"); `venuesDesc` reads the lowercase plural mid-sentence.
-  const words = venueWords(msg, venueNounOf(venueCap));
+  // schedule page hands down; `venueNounOf` maps it back onto the closed noun set). The picker's own words come from
+  // `useCourtPickerCopy`, which reads the same noun.
+  const pickerCopy = useCourtPickerCopy(venueNounOf(venueCap), { count: courts.length });
 
   async function save() {
     setSaving(true);
@@ -296,26 +296,14 @@ export function CourtsPanel({
 
   return (
     <section className="card space-y-6 p-5">
-      {/* No separate heading here — `CourtMultiPicker` already renders
-          `label`/`description` itself (court-multi-picker.tsx:290-291); a
-          second copy above it duplicated the same two lines on screen. */}
+      {/* No separate heading here: the picker draws its own two ("in use" and "Pick ..."). */}
       <div className="sm:max-w-[calc(50%-0.5rem)]">
         <CourtMultiPicker
           venues={venues}
           value={courts}
           onChange={setCourts}
           disabled={!canEdit}
-          label={msg("boardset.venuesLabel", { venue: words.pluralCap })}
-          description={msg("boardset.venuesDesc", { venue: words.plural })}
-          emptyTitle={msg("courtPicker.emptyTitle")}
-          emptyBody={msg("courtPicker.emptyBody")}
-          directoryLinkLabel={msg("courtPicker.directoryLink")}
-          selectedLabel={msg("courtPicker.selected", { n: courts.length })}
-          noneSelectedLabel={msg("courtPicker.noneSelected")}
-          unknownCourtLabel={msg("courtPicker.unknownCourt")}
-          moveUpLabel={msg("venues.court.moveUp")}
-          moveDownLabel={msg("venues.court.moveDown")}
-          removeLabelFor={(n) => msg("boardset.removeVenue", { venue: words.singular, n })}
+          {...pickerCopy}
         />
       </div>
 
@@ -449,6 +437,7 @@ export function SettingsPanel({
   // — this stays live on any OTHER caller (the competition board's inline
   // mount, division-builder wizard) that still wants courts on this same card.
   const [courts, setCourts] = useState<string[]>([...config.courts]);
+  const pickerCopy = useCourtPickerCopy(venueNounOf(venueCap), { count: courts.length });
   const [saving, setSaving] = useState(false);
   const [hoursError, setHoursError] = useState<string | null>(null);
   // Prefill only when the stored windows are a uniform daily pattern —
@@ -793,17 +782,7 @@ export function SettingsPanel({
             value={courts}
             onChange={setCourts}
             disabled={!canEdit}
-            label={msg("boardset.venuesLabel", { venue: words.pluralCap })}
-            description={msg("boardset.venuesDesc", { venue: words.plural })}
-            emptyTitle={msg("courtPicker.emptyTitle")}
-            emptyBody={msg("courtPicker.emptyBody")}
-            directoryLinkLabel={msg("courtPicker.directoryLink")}
-            selectedLabel={msg("courtPicker.selected", { n: courts.length })}
-            noneSelectedLabel={msg("courtPicker.noneSelected")}
-            unknownCourtLabel={msg("courtPicker.unknownCourt")}
-            moveUpLabel={msg("venues.court.moveUp")}
-            moveDownLabel={msg("venues.court.moveDown")}
-            removeLabelFor={(n) => msg("boardset.removeVenue", { venue: words.singular, n })}
+            {...pickerCopy}
           />
         </div>
       )}

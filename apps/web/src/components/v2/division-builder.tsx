@@ -43,6 +43,7 @@ import { pickVariant } from "@/lib/preferred-variant";
 import { FormatExplainerPanel } from "@/components/v2/format-explainer-panel";
 import { DateTimeField } from "@/components/v2/shared/datetime-field";
 import { CourtMultiPicker } from "@/components/v2/shared/court-multi-picker";
+import { useCourtPickerCopy } from "@/components/v2/shared/court-picker-copy";
 // P9: BOARD-side Venue — no calendar (see court-multi-picker.tsx).
 import type { Venue } from "@/components/v2/shared/court-multi-picker";
 import { useMsg, useMsgPlural, useLocale } from "@/components/i18n/dict-provider";
@@ -634,6 +635,9 @@ export function DivisionBuilder({
   const matchMinutes = (!matchMinutesTouched ? timeControlMatchMinutes(timeControlKey) : undefined) ?? sportMatchMinutes;
   const venue = venueNoun(sportKey); // "pitch" / "table" / "court" / "board" / "rink"
   const venueText = venueWords(msg, venue); // the same noun in the reader's language (dictionary, not the English label)
+  // The plan's limit on parallel courts (a free organisation picks one); the picker enforces it, "Pick all" included.
+  const courtLimit = constraintsAllowed ? undefined : 1;
+  const pickerCopy = useCourtPickerCopy(venue, { count: courts.length, max: courtLimit });
   const offered = formatOffer;
   const planMinutes = matchMinutes >= 1 ? matchMinutes : 30;
   const plan = {
@@ -1580,18 +1584,8 @@ export function DivisionBuilder({
                 venues={venues}
                 value={courts}
                 onChange={setCourts}
-                maxSelected={constraintsAllowed ? undefined : 1}
-                label={msg("boardset.venuesLabel", { venue: venueText.pluralCap })}
-                description={msg("boardset.venuesDesc", { venue: venueText.plural })}
-                emptyTitle={msg("courtPicker.emptyTitle")}
-                emptyBody={msg("courtPicker.emptyBody")}
-                directoryLinkLabel={msg("courtPicker.directoryLink")}
-                selectedLabel={msg("courtPicker.selected", { n: courts.length })}
-                noneSelectedLabel={msg("courtPicker.noneSelected")}
-                unknownCourtLabel={msg("courtPicker.unknownCourt")}
-                moveUpLabel={msg("venues.court.moveUp")}
-                moveDownLabel={msg("venues.court.moveDown")}
-                removeLabelFor={(n) => msg("boardset.removeVenue", { venue: venueText.singular, n })}
+                maxSelected={courtLimit}
+                {...pickerCopy}
               />
               {!constraintsAllowed && (
                 <div className="mt-2 space-y-1">

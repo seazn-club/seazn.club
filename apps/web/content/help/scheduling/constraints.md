@@ -22,7 +22,15 @@ On the **Settings** tab you set:
 
 Set **Play from** and **Play until** before you run **Auto-schedule**. With no play hours, the optimiser can start the day at midnight rather than at your start time. In a six-player league with play hours of 09:00 to 12:00, the first match landed at 09:00.
 
-On the **Courts** tab you pick the courts this schedule can use.
+On the **Courts** tab you pick the courts this schedule can use. Your sport may call them pitches, tables, boards or rinks.
+
+![The Courts tab. Courts in use (4) lists four numbered courts, each with its venue under its name: Court 1 and Court 2 at Main venue, Pitch 1 and Pitch 2 at Southend Sports Ground. Below it, Pick courts has a search box and four venue rows. Main venue is open and shows its nine courts, two of them picked.](/help/scheduling/courts-tab.webp "The Courts tab: the courts in use on top, then a search box and a row for each venue.")
+
+**Courts in use** lists every picked court once, numbered, with its venue under its name. Auto-schedule fills the courts in that order. Press **✕** on a court to take it out. **Change order** swaps the **✕** on each court for two arrows that move it earlier or later; press **Done** when the order is right.
+
+Under **Pick courts**, type in the search box to find a venue or a court by name. A venue's name brings in all its courts. A court's name brings in just the matching courts. Each venue is a row that says how many of its courts are picked, for example **2 of 9 picked**. Press the row to open its courts. A lone venue opens by itself, and a search opens the venues it matches. Press a court to pick it and press it again to take it out. **Pick all 9** picks the whole venue, and then reads **Remove all**. When the search narrows the list, they act on the courts that are shown.
+
+If two venues each have a court with the same name, the venue under the name tells them apart. A court that has been archived but is still picked stays in **Courts in use**, so you can take it out. Press **Save settings** to keep your picks.
 
 ## Rest between matches
 

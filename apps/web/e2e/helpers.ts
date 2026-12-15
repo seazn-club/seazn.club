@@ -2302,6 +2302,27 @@ export async function seedVenueWithCourts(
   return { venueId, courts };
 }
 
+/**
+ * Pick one court on the court picker (Courts tab, Settings tab, division builder). A venue is a closed row until it is
+ * opened (a lone venue and a search open themselves), and a closed row's court buttons are `hidden`, so this opens the
+ * row that holds the court first. Waits for hydration instead of retrying: a re-click on a row or a court undoes the
+ * click that landed.
+ */
+export async function pickCourt(page: Page, courtId: string): Promise<void> {
+  // Imported here, not at the top: directory-kit.ts imports this file.
+  const { waitForHydration } = await import("./directory-kit");
+  await waitForHydration(page.getByTestId("court-picker"));
+  const option = page.locator(`[data-testid="court-option"][data-court-id="${courtId}"]`);
+  await expect(option).toBeAttached();
+  if (!(await option.isVisible())) {
+    const bodyId = await option.evaluate((el) => el.closest("[id]")!.id);
+    await page.locator(`[aria-controls="${bodyId}"]`).click();
+    await expect(option).toBeVisible();
+  }
+  if ((await option.getAttribute("aria-pressed")) !== "true") await option.click();
+  await expect(option).toHaveAttribute("aria-pressed", "true");
+}
+
 /* ------------------------------------------------------------------ *
  * Slug-chain paths for a resource a test only holds the id of.
  *

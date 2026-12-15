@@ -17,6 +17,7 @@ import {
   type CourtMultiPickerProps,
   courtGroups,
   courtOptionsFor,
+  filterVenues,
   flattenCourts,
   reorderSelection,
   resolveCourtNames,
@@ -53,16 +54,24 @@ function makeVenue(overrides: Partial<Venue> = {}): Venue {
 
 const baseProps: Omit<CourtMultiPickerProps, "venues" | "value" | "onChange"> = {
   label: "Courts",
-  description: "Pick the courts this schedule can use.",
+  description: "Auto-schedule fills the courts in this order.",
   emptyTitle: "No courts yet",
   emptyBody: "Add a venue and a court, then come back.",
   directoryLinkLabel: "Go to Directory",
-  selectedLabel: "Selected",
-  noneSelectedLabel: "No courts selected yet.",
+  selectedLabel: "Courts in use",
+  noneSelectedLabel: "No courts picked yet.",
+  pickLabel: "Pick courts",
+  searchLabel: "Search by venue or court",
   unknownCourtLabel: "Unknown court",
-  moveUpLabel: "Move up",
-  moveDownLabel: "Move down",
-  removeLabelFor: (n) => `Remove court ${n}`,
+  changeOrderLabel: "Change order",
+  orderDoneLabel: "Done",
+  venueCountLabel: (picked, total) => (picked > 0 ? `${picked} of ${total} picked` : `${total} courts`),
+  pickAllLabel: (n) => `Pick all ${n}`,
+  removeAllLabel: "Remove all",
+  noMatchLabel: (q) => `Nothing matches "${q}".`,
+  removeLabelFor: (court) => `Remove ${court}`,
+  moveEarlierLabelFor: (court) => `Move ${court} earlier`,
+  moveLaterLabelFor: (court) => `Move ${court} later`,
 };
 
 describe("toggleCourtSelection", () => {
@@ -182,6 +191,47 @@ describe("courtGroups", () => {
   });
 });
 
+// The venue search above the picker's list (owner, 2026-12-15, option A). The data is the four venues the owner's staging
+// organisation holds, so the cases are the ones he will type.
+describe("filterVenues — the picker's search", () => {
+  const names = (
+    ...courts: string[]
+  ): Court[] => courts.map((name, i) => makeCourt({ id: `c-${name}`, name, sort: i }));
+  const venues = [
+    makeVenue({ id: "v-hall", name: "Device Test Hall", courts: names("Court 1", "Court 2") }),
+    makeVenue({
+      id: "v-main",
+      name: "Main venue",
+      courts: names("Court 1", "Court 2", "Court 3", "Court 4", "Pitch 1", "Rink 1", "Rink 2", "Rink 3", "Rink 4"),
+    }),
+    makeVenue({ id: "v-leisure", name: "Southend Leisure Center", courts: names("Tennis Court 1", "Tennis Court 2") }),
+    makeVenue({ id: "v-ground", name: "Southend Sports Ground", courts: names("Pitch 1", "Pitch 2", "Pitch 3") }),
+  ];
+  const groups = courtGroups(venues);
+  const shape = (found: ReturnType<typeof filterVenues>) =>
+    found.map((g) => `${g.venue.name}: ${g.courts.map((c) => c.name).join(", ")}`);
+
+  it("an empty search keeps every venue and every court", () => {
+    expect(groups).toHaveLength(4);
+    expect(filterVenues(groups, "")).toEqual(groups);
+    expect(filterVenues(groups, "   ")).toEqual(groups);
+  });
+
+  it('"tennis" keeps the one venue that has tennis courts, with just those courts', () => {
+    expect(shape(filterVenues(groups, "tennis"))).toEqual(["Southend Leisure Center: Tennis Court 1, Tennis Court 2"]);
+  });
+
+  it('"main" keeps Main venue with all its courts, whatever the case', () => {
+    const expected = ["Main venue: Court 1, Court 2, Court 3, Court 4, Pitch 1, Rink 1, Rink 2, Rink 3, Rink 4"];
+    expect(shape(filterVenues(groups, "main"))).toEqual(expected);
+    expect(shape(filterVenues(groups, "MAIN"))).toEqual(expected);
+  });
+
+  it("a court name that two venues share keeps both venues, each with its own matching court", () => {
+    expect(shape(filterVenues(groups, "pitch 1"))).toEqual(["Main venue: Pitch 1", "Southend Sports Ground: Pitch 1"]);
+  });
+});
+
 describe("flattenCourts", () => {
   it("concatenates every group's courts in courtGroups order", () => {
     const venues = [
@@ -280,7 +330,7 @@ describe("resolveCourtNames (P9 pass 4d — item 2)", () => {
   it("resolves an archived court's name for display while keeping it OUT of the selectable option list", () => {
     // The second half is what stops the first from being a blanket
     // widening: only the NAME map grows to cover archived courts — the
-    // checkbox options an organiser can newly pick must not.
+    // court buttons an organiser can newly pick must not.
     const venues = [
       makeVenue({
         id: "v-1",
@@ -297,7 +347,7 @@ describe("resolveCourtNames (P9 pass 4d — item 2)", () => {
       <CourtMultiPicker {...baseProps} venues={venues} value={[]} onChange={() => {}} />,
     );
     expect(html).not.toContain("Retired Court");
-    expect(html.match(/<input[^>]*type="checkbox"[^>]*>/g) ?? []).toHaveLength(1);
+    expect(html.match(/<button[^>]*data-testid="court-option"[^>]*>/g) ?? []).toHaveLength(1);
   });
 });
 
@@ -306,7 +356,7 @@ describe("CourtMultiPicker — render", () => {
     const html = renderToStaticMarkup(<CourtMultiPicker {...baseProps} venues={[]} value={[]} onChange={() => {}} />);
     expect(html).toContain('href="/directory?tab=venues"');
     expect(html).toContain("No courts yet");
-    expect(html).not.toContain('type="checkbox"');
+    expect(html).not.toContain('data-testid="court-option"');
   });
 
   it("hides an archived court from the option list while keeping its active sibling", () => {
@@ -373,7 +423,7 @@ describe("CourtMultiPicker — render", () => {
   it("venue-qualifies the selected-order strip when two selected courts share a bare name across venues (review finding #13)", () => {
     // Two courts literally named "Court 1" in different venues are legal
     // data (courts' uniqueness is per-venue — see the resolveCourtNames
-    // suite above). The venue-grouped checkbox list below can lean on its
+    // suite above). The venue-grouped court list below can lean on its
     // venue heading, but this flat, unheaded order strip has no such
     // heading — it must qualify the text itself or the two are
     // indistinguishable.
@@ -401,7 +451,7 @@ describe("CourtMultiPicker — render", () => {
     // label, so that a 320px viewport truncates the two independently — a
     // single "Court 1 (North Sports Centre)" span clips to "Court 1 (North…"
     // and two venues sharing a prefix become identical text again. Scoped to
-    // the <ol> deliberately: both venue names also appear as the checkbox
+    // the <ol> deliberately: both venue names also appear as the venue-row
     // list's group headings, so an unscoped `toContain` would pass even with
     // the strip's qualification removed entirely.
     const strip = /<ol[^>]*>([\s\S]*?)<\/ol>/.exec(html)?.[1] ?? "";
@@ -420,17 +470,18 @@ describe("CourtMultiPicker — render", () => {
     expect(html).toContain("Unknown court");
   });
 
-  it("disables an unchecked court once maxSelected is reached, but leaves the checked one enabled", () => {
+  it("disables an unpicked court once maxSelected is reached, but leaves the picked one enabled", () => {
     const venues = [
       makeVenue({ courts: [makeCourt({ id: "c-1", name: "Alpha" }), makeCourt({ id: "c-2", name: "Beta" })] }),
     ];
     const html = renderToStaticMarkup(
       <CourtMultiPicker {...baseProps} venues={venues} value={["c-1"]} onChange={() => {}} maxSelected={1} />,
     );
-    const inputs = html.match(/<input[^>]*type="checkbox"[^>]*>/g) ?? [];
-    expect(inputs).toHaveLength(2);
-    expect(inputs[0]).not.toContain("disabled");
-    expect(inputs[1]).toContain("disabled");
+    const options = html.match(/<button[^>]*data-testid="court-option"[^>]*>/g) ?? [];
+    expect(options).toHaveLength(2);
+    // The attribute, not the substring: every button's class list carries the `disabled:` variants.
+    expect(options[0]).not.toMatch(/ disabled=""/);
+    expect(options[1]).toMatch(/ disabled=""/);
   });
 
   it("renders each court's tags beside its name", () => {
