@@ -233,6 +233,7 @@ export const APPROVED_PLANS_PASS: ApprovedParagraph[] = [
 // lines and says the comparison lists every row: `PASS_COMPARE_ROWS.map` is unfiltered, only the pass COLUMNS are), 'one pass, one competition' ("a second cannot be
 // added to it": true with the pass on or off sale) and the example (Autumn Open "holds" the pass).
 export const APPROVED_EVENT_PASS_INVENTORY: string[] = [
+  // Re-approved by the implementer 2026-12-15 (plan-billing-redesign PR 6, Task 11; owner read pending): one paragraph added at the end of the Pro offer block (surface 40, one surface more than before; surface 39 is the Pro offer paragraph unchanged, its closing `{{/onsale}}` now sits after the new paragraph): on Plan & Billing, under Event Pass, an owner on Pro is shown the same offer, a line naming only what the pass raises for the plan and an Add a pass button for each competition that can take one. Read against app/o/[orgSlug]/settings/billing/page.tsx (`passOfferable`, `passAxes`, `passKind`) and lib/billing-pass-pitch.ts: the pitch lists only the axes where the pass beats the resolved plan, and a paid plan the pass adds nothing to is offered nothing.
   // Re-approved by the implementer for the Enterprise removal, 2026-12-14 (plan-limits PR 5 E3b; owner read pending), Enterprise removed from every surface: the Pro offer paragraph (surface 39) no longer ends with the two sentences about a plan above Pro; the pass is offered on Pro exactly as the paragraph says before them (lib/pass-vs-plan.ts).
   // Owner-approved 2026-12-13 (plan-limits D8): the sentence "An Event Pass is built for one big event: more divisions and bigger draws than Pro, for {{pass:window}}."
   // (surface 7), the same line the pricing page prints beside the ticket. Read against the plan table: the pass holds more divisions and more teams or players per
@@ -289,7 +290,8 @@ export const APPROVED_EVENT_PASS_INVENTORY: string[] = [
   "a0aa3d50e6ac79e4",
   "267ed8149cbec988",
   "0f47d78e0a57fb52",
-  "28ed793635b3a7ba",
+  "3750a69929a8fb55",
+  "9fcdee2f6539aa4b",
   "5ca9255bef66b31f",
   "45a84a443dd08718",
   "f0524d4cbc061210",
@@ -777,6 +779,7 @@ export const APPROVED_CREATE_ORG_INVENTORY: string[] = [
 // at the foot of the page under the archive-not-delete sentence. Its words are unchanged; it is now inside the buying section's own on-sale block, so it
 // has no block of its own. Read against the page.
 export const APPROVED_BUY_PASS_INVENTORY: string[] = [
+  // Re-approved by the implementer 2026-12-15 (plan-billing-redesign PR 6, Task 11; owner read pending): the "Buy it" steps (surface 7) name the button on Plan & Billing as "Add a pass" (it read "Upgrade — from"): each competition the offer lists links to its own upgrade page with that label (components/billing-pass-offer.tsx, dictionary key billing.pitch.cta). Nothing else in the steps moved.
   // Re-approved by the implementer for the Enterprise removal, 2026-12-14 (plan-limits PR 5 E3b; owner read pending), Enterprise removed from every surface: the 'Your plan already covers it' bullet (surface 18) names Pro only; the upgrade page's own line for a plan that already covers everything is not reachable from a plan a customer can hold (lib/pass-vs-plan.ts).
   // REGENERATED 2026-12-08 (plan-limits C2b): the pass's length is read from lib/event-pass-window.ts through the `{{pass:...}}` help tokens, no longer from a
   // lifecycle or an end date. Every changed surface was read against `pass_ends_at` (V582), `starts_pass_clock`, `liveUnpassedCompetition` and the C2 gate table.
@@ -786,7 +789,7 @@ export const APPROVED_BUY_PASS_INVENTORY: string[] = [
   "1fae9072aac938de",
   "da2c0e6e1cdb899a",
   "96ef6868cf0aa234",
-  "9a140822010acac6",
+  "4a8e5f0ba504e40f",
   "0a6600ce9f63560a",
   "244042365e1e3e62",
   "b7a74fc45ac93040",

@@ -92,8 +92,9 @@ describe("Event Pass entry points", () => {
     expect(src).toContain("routes.competitionUpgrade(orgSlug, c.slug)");
   });
 
-  it("the billing page mounts the pass offer, which owns the per-competition links", () => {
-    expect(read(...BILLING_PAGE)).toContain("BillingPassOffer");
+  it("the billing page mounts the pass section, whose offer owns the per-competition links", () => {
+    expect(read(...BILLING_PAGE)).toContain("BillingPassSection");
+    expect(read("components", "billing-pass-section.tsx")).toContain("BillingPassOffer");
     expect(read("components", "billing-pass-offer.tsx")).toContain(
       "routes.competitionUpgrade(orgSlug, row.slug)",
     );

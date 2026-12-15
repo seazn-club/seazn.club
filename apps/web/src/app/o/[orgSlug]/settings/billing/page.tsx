@@ -16,8 +16,9 @@ import {
   ResumeSubscriptionButton,
   RetryPaymentButton,
 } from "@/components/billing-manage";
-import { BillingPassPurchases } from "@/components/billing-pass-purchases";
-import { BillingPassOffer, type PassCandidate } from "@/components/billing-pass-offer";
+import { BillingPassSection, type PassOffer } from "@/components/billing-pass-section";
+import type { PassCandidate } from "@/components/billing-pass-offer";
+import { passPitchAxes, passTicketLines } from "@/lib/billing-pass-pitch";
 import {
   getBillingOverview,
   getFormerPayerInvoices,
@@ -284,24 +285,34 @@ export default async function BillingPage({
   // columns, so what is quoted here is what the checkout carries: the percent AND the sale's length in months, which every sentence below
   // names. A failed read is "no sale": the offer renders at the list price.
   const proSale = upgradeFees ? proSaleTerms((await activeDiscounts().catch(() => null))?.pro, sub) : null;
-  const upgradeMatrix: MatrixData | null = upgradeFees ? await loadPricingMatrix().catch(() => null) : null;
+  // Event Pass offer (task 19, entry point 2 of 4; the section is PR 6 Task 11) — see <BillingPassSection>.
+  //
+  // WHO is offered one: the org's OWNER who is not a guest in another organisation's group, with the pass ON SALE (A3). A covered
+  // organisation keeps its past purchases (`passes` above, read-only: they are the org's own local rows) and loses only the offer.
+  //
+  // The plan test is the RESOLVER's (`effectivePlanKey`), not the `isPaid` above. They disagree, in the direction that matters: a past_due
+  // subscription 14 days into dunning, and a staff comp past its end date, both still carry `plan_key = 'pro'` on the row (so `isPaid` is
+  // true) while `orgPlanKey` degrades them to community, and for those orgs the pass genuinely lifts entitlements: they are shown the
+  // ticket. A paid org is pitched a pass only on the axes where it beats its plan (`passPitchAxes`), never one that is strictly less than
+  // what it holds. `isPaidPlan(effectivePlanKey)` is the one definition of "already paid for more than this"; nothing here re-invents it.
+  const passOfferable = isOwner && !isGuestOwner && onSale("event_pass");
+  const passOnPaidPlan = isPaidPlan(effectivePlanKey);
+  // The plan table, read ONCE for both of its readers on this page: the upgrade comparison's figure rows and the pass's ticket and pitch.
+  const planMatrix: MatrixData | null = upgradeFees || passOfferable ? await loadPricingMatrix().catch(() => null) : null;
+  const upgradeMatrix: MatrixData | null = upgradeFees ? planMatrix : null;
   const upgradeRows = upgradeMatrix ? { community: communityPlanRows(upgradeMatrix), pro: proPlanRows(upgradeMatrix) } : null;
   const figureRow = (row: PlanRow | null | undefined) => (row ? <li>✓ {t(dict, row.key, row.vars)}</li> : null);
 
-  // Event Pass offer (task 19, entry point 2 of 4) — see <BillingPassOffer>.
-  //
-  // The plan test here is the RESOLVER's, not the `isPaid` above it. They
-  // disagree, in the direction that matters: a past_due subscription 14 days
-  // into dunning, and a staff comp past its end date, both still carry
-  // `plan_key = 'pro'` on the row (so `isPaid` is true) while `orgPlanKey`
-  // degrades them to community — and for those orgs the $29 pass genuinely
-  // lifts entitlements and must still be offered. `isPaidPlan(orgPlanKey())` is
-  // the one definition of "already paid for more than this"; nothing here
-  // re-invents it.
-  //
-  // ...and the pass is ON SALE (A3): off sale the candidate query below is skipped. That is a saving, not the gate — <BillingPassOffer>
-  // checks the switch itself and renders nothing, the same empty answer an org with no competitions already gets.
-  const passOfferable = isOwner && !isPaidPlan(effectivePlanKey) && onSale("event_pass");
+  // The one rung the page quotes ("From": the offer names no rung, so it quotes the ladder's floor rather than one rung's price as the
+  // price, v17 #294). Its key picks the pass's column of the plan table; its amount is only ever printed through `inlineSalePrice`, in the
+  // same statement as the rung is read, so the price a reader is quoted is the buyer's price with its "N% off" while the sale is on.
+  const passRung = ((rung) => ({
+    key: rung.key,
+    quote: (percent: number | null) => inlineSalePrice({ fullMinor: rung.amountMinor, percent, currency, dict }),
+  }))(lowestPassRung(currency));
+  const passAxes = passOfferable && passOnPaidPlan && planMatrix ? passPitchAxes(planMatrix, passRung.key, effectivePlanKey) : [];
+  // Community is told what a pass is (the ticket); a paid plan is pitched the axes where the pass beats it, and has no offer when it has none.
+  const passKind = !passOfferable ? null : !passOnPaidPlan ? "ticket" : passAxes.length > 0 ? "pitch" : null;
   // Competitions the pass would actually do something for: active, and not
   // already passed. `not exists` is presence-only — a staff-granted pass has a
   // null `stripe_payment_intent` and is fully active, so filtering on payment
@@ -310,7 +321,7 @@ export default async function BillingPage({
   // The active statuses are the whole of it: the checkout refuses a completed or
   // an archived competition (v17 gap #353) and nothing else, whatever the end
   // date says.
-  const passCandidates = passOfferable
+  const passCandidates = passKind !== null
     ? await sql<PassCandidate[]>`
         select c.id, c.name, c.slug
         from competitions c
@@ -323,6 +334,13 @@ export default async function BillingPage({
     : [];
   // The Event Pass sale (discount switch, Task 3c), read only where the offer is drawn: it renders nothing without a candidate competition.
   const passSale = passCandidates.length > 0 ? await passSalePercent() : null;
+  const passPriceText = passRung.quote(passSale);
+  const passOffer: PassOffer | null =
+    passKind === "ticket"
+      ? { kind: "ticket", ticket: passTicketLines(planMatrix ?? {}, passRung.key), rows: passCandidates, price: passPriceText }
+      : passKind === "pitch"
+        ? { kind: "pitch", axes: passAxes, rows: passCandidates, price: passPriceText }
+        : null;
 
   // The summary card (Task 7). `viewer` is who is looking: the payer of a paid plan, the payer of a free one (Community), or anyone who
   // does not pay (a guest owner inside another organisation's group, or a plain member), who is billed for nothing and offered no control.
@@ -605,17 +623,6 @@ export default async function BillingPage({
           </section>
         )}
 
-        {/* Event Pass purchases — which competition each one-time charge was
-            for. Not gated on `overview`: these are local rows (renders itself
-            away when the org holds no pass). */}
-        <BillingPassPurchases
-          rows={passes}
-          orgSlug={orgSlug}
-          locale={locale}
-          dict={dict}
-          invoicesListed={!!overview && overview.invoices.length > 0}
-        />
-
         {/* Invoices — Stripe-hosted view/PDF links; we never render documents. */}
         {isPayer && overview && (
           <InvoiceList
@@ -650,16 +657,16 @@ export default async function BillingPage({
           <BillingUsageBars rows={usage} dict={dict} manageCreditsHref={routes.creditsStream(orgSlug)} />
         </section>
 
-        {/* Event Pass — directly under the meter it moves: a passed
-            competition stops counting against competitions.max_active. */}
-        <BillingPassOffer
-          rows={passCandidates}
+        {/* Event Pass (PR 6 Task 11): the passes this organisation bought (local rows, so not gated on `overview`, and kept by a covered owner,
+            read-only), then, for an owner who may buy one, the Community ticket or the Pro pitch above the competitions a pass could be
+            bought for. Draws nothing at all when there is none of either. The price is "From": the offer names no rung, so it quotes the
+            ladder's floor. While the Event Pass sale is on it is the buyer's price with its "N% off": the pass checkout charges the sale,
+            and the sentences have a `{price}` slot, so it is the plain-text form (`inlineSalePrice`), not the struck-through component. */}
+        <BillingPassSection
+          purchases={passes}
+          offer={passOffer}
           orgSlug={orgSlug}
-          // "From": the offer names no rung, so it must quote the ladder's
-          // floor rather than one rung's price as the price (v17 #294). While the Event Pass sale is on it is the buyer's price with its
-          // "N% off": the pass checkout charges the sale, and the offer's note and link are sentences with a `{price}` slot, so it is the
-          // plain-text form (`inlineSalePrice`), not the struck-through component.
-          price={inlineSalePrice({ fullMinor: lowestPassRung(currency).amountMinor, percent: passSale, currency, dict })}
+          invoicesListed={!!overview && overview.invoices.length > 0}
           dict={dict}
           locale={locale}
         />

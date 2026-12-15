@@ -118,8 +118,7 @@ vi.mock("@/components/billing-manage", () => ({
   ResumeSubscriptionButton: stub(),
   RetryPaymentButton: stub(),
 }));
-vi.mock("@/components/billing-pass-purchases", () => ({ BillingPassPurchases: stub() }));
-vi.mock("@/components/billing-pass-offer", () => ({ BillingPassOffer: stub() }));
+vi.mock("@/components/billing-pass-section", () => ({ BillingPassSection: stub() }));
 vi.mock("@/components/billing-invoice-list", () => ({ InvoiceList: stub() }));
 vi.mock("@/components/analytics-track-mount", () => ({ TrackOnMount: stub() }));
 vi.mock("@/components/powered-by-stripe", () => ({ PoweredByStripe: stub() }));
@@ -329,12 +328,12 @@ describe("the billing page's plan figure rows (F2)", () => {
     expect(html, "Community's own cap row still prints").toContain("✓ 7 active competitions");
   });
 
-  it("does not read the matrix for an org that is already on a paid plan (no upgrade panel to fill)", async () => {
+  it("reads the matrix ONCE for an owner on a paid plan, for the Event Pass pitch, and fills no upgrade panel with it", async () => {
     h.planKey = "pro";
     h.matrix = matrixOf({ entrants: 777 });
     const html = await text();
     expect(html).not.toContain("✓ 7 active competitions");
-    expect(h.matrixReads, "no read for a panel nobody sees").toBe(0);
+    expect(h.matrixReads, "one read, shared by the pass section; no second read for a panel nobody sees").toBe(1);
   });
 });
 

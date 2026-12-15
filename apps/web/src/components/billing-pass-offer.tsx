@@ -1,3 +1,4 @@
+import type { ReactNode } from "react";
 import Link from "@/components/ui/console-link";
 import { routes } from "@/lib/routes";
 import { t, type Dict, type Locale } from "@/lib/i18n";
@@ -10,14 +11,24 @@ export interface PassCandidate {
   slug: string;
 }
 
+/** Does the offer card draw at all: a competition to buy for, and the pass on sale. The ONE answer, so the section that wraps the card
+ *  (which must not draw an empty frame of its own) cannot disagree with the card about it. */
+export function passOfferDrawn(rows: readonly PassCandidate[]): boolean {
+  return rows.length > 0 && onSale("event_pass");
+}
+
 /**
  * Event Pass offer on the billing page (task 19, spec D3 — entry point 2 of 4).
  *
- * It sits directly beneath the usage meter on purpose. That meter is where an
+ * It answers the usage meter: that meter is where an
  * org learns it is at `competitions.max_active`, and a pass is the one thing
  * that moves the number: `assertActiveQuota` (and the meter's own `not exists`)
  * both exclude a passed competition from the count. The offer therefore answers
- * the question the row above it just raised.
+ * the question the meter raises.
+ *
+ * `lead` is what the section says BEFORE the competitions (PR 6 Task 11): the Community ticket or the Pro pitch, both built by
+ * `BillingPassSection`. The card owns the two things that are the same for both: the sentence about price and window, and the one
+ * link per competition. A caller with no lead (an older mount) draws the card exactly as before.
  *
  * Named competitions, not a generic "buy a pass" button, because the pass is
  * bought FOR a competition — `routes.competitionUpgrade` needs one. Without
@@ -25,8 +36,8 @@ export interface PassCandidate {
  * to hunt for the same page.
  *
  * The caller owns the two gates that matter and neither is re-derived here:
- *  - community only (`isPaidPlan(orgPlanKey())`) — a paid org must never be
- *    invited to spend $29 on strictly less than it holds;
+ *  - the plan: a paid org is offered a pass only on the axes where the pass beats its plan (`passPitchAxes`), never "to spend $29
+ *    on strictly less than it holds";
  *  - `rows` excludes competitions that already hold a pass, so nothing here can
  *    re-sell one. Held passes have their own section above
  *    (<BillingPassPurchases>), which is where a pass already bought is listed,
@@ -40,6 +51,7 @@ export function BillingPassOffer({
   rows,
   orgSlug,
   price,
+  lead,
   dict,
   locale,
 }: {
@@ -47,12 +59,14 @@ export function BillingPassOffer({
   orgSlug: string;
   /** Formatted one-time price, e.g. "$29" — priced in the org's currency. */
   price: string;
+  /** The ticket or the pitch, drawn between the sentence and the competitions. Optional: the card is complete without it. */
+  lead?: ReactNode;
   dict: Dict;
   locale: Locale;
 }) {
   // Off sale (A3) is the same empty answer as no candidates: the section, its card and its margin are not rendered. The page also
   // skips the candidate query then; this check is the one that makes the offer itself honest wherever it is mounted.
-  if (rows.length === 0 || !onSale("event_pass")) return null;
+  if (!passOfferDrawn(rows)) return null;
 
   return (
     <section data-pass-offer className="card mb-6 p-5">
@@ -62,6 +76,8 @@ export function BillingPassOffer({
       <p className="mt-1 text-sm text-slate-600">
         {t(dict, "billing.passOffer.note", { price, window: passWindowSpan(dict, locale) })}
       </p>
+
+      {lead}
 
       <ul className="mt-4 divide-y divide-slate-100">
         {rows.map((row) => (
@@ -80,7 +96,7 @@ export function BillingPassOffer({
               // it wraps inside the row.
               className="ml-auto max-w-full text-xs font-semibold text-purple-600 hover:underline"
             >
-              {t(dict, "billing.passOffer.cta", { price })} →
+              {t(dict, "billing.pitch.cta", { price })}
             </Link>
           </li>
         ))}

@@ -113,8 +113,7 @@ vi.mock("@/components/billing-manage", () => ({
   ResumeSubscriptionButton: marker("resume"),
   RetryPaymentButton: marker("retry"),
 }));
-vi.mock("@/components/billing-pass-purchases", () => ({ BillingPassPurchases: stub() }));
-vi.mock("@/components/billing-pass-offer", () => ({ BillingPassOffer: stub() }));
+vi.mock("@/components/billing-pass-section", () => ({ BillingPassSection: stub() }));
 vi.mock("@/components/billing-invoice-list", () => ({ InvoiceList: stub() }));
 vi.mock("@/components/analytics-track-mount", () => ({ TrackOnMount: stub() }));
 vi.mock("@/components/powered-by-stripe", () => ({ PoweredByStripe: stub() }));

@@ -60,6 +60,23 @@ describe("BillingPassOffer", () => {
   });
 });
 
+describe("BillingPassOffer: the lead and the button label (PR 6 Task 11)", () => {
+  const withLead = renderToStaticMarkup(
+    <BillingPassOffer rows={ROWS} orgSlug="riverside" price="$29" dict={enUi} locale="en" lead={<p data-test-lead>the ticket or the pitch</p>} />,
+  );
+
+  it("draws the lead after the price sentence and before the competitions", () => {
+    const at = (needle: string) => withLead.indexOf(needle);
+    expect(at("data-test-lead")).toBeGreaterThan(at("From $29 once"));
+    expect(at("data-test-lead")).toBeLessThan(at("Summer League"));
+  });
+
+  it("labels each competition's link with the pitch button, 'Add a pass · {price}'", () => {
+    const labels = [...withLead.replace(/<!-- -->/g, "").matchAll(/<a [^>]*href="\/o\/riverside\/c\/[^"]*\/upgrade"[^>]*>([^<]*)<\/a>/g)].map((m) => m[1]);
+    expect(labels).toEqual(["Add a pass · $29", "Add a pass · $29"]);
+  });
+});
+
 describe("BillingPassOffer: the sentence says how long the pass lasts (plan C2b)", () => {
   // The owner's approved sentence (2026-12-08, section 4), figure from lib/event-pass-window.ts: nothing in the dictionary is a number.
   const text = (html: string) => html.replace(/<!-- -->/g, "").replace(/<[^>]+>/g, " ").replace(/\s+/g, " ");

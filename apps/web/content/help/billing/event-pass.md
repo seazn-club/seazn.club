@@ -66,6 +66,8 @@ On Pro, a competition with a pass gets whichever number is higher, the pass's or
 
 {{#onsale event_pass}}
 On Pro, the pass is offered for one competition when it raises something Pro caps: the divisions a competition can hold ({{plan:divisions.per_competition.max:event_pass}} with a pass, {{plan:divisions.per_competition.max:pro}} on Pro), the teams or players per division ({{plan:entrants.per_division.max:event_pass}} with a pass, {{plan:entrants.per_division.max:pro}} on Pro) and the platform fee on card entries ({{plan:registration.fee_bps:event_pass}}% with a pass, {{plan:registration.fee_bps:pro}}% on Pro). The upgrade page then says **Your Pro plan already covers this competition, apart from the limits it caps — the Event Pass below raises those.** Its comparison still lists every row, with your plan's column beside the pass's, and under it the page says **Where your plan is already higher, your plan's number applies — buying a pass never lowers a limit you have.**
+
+On **Plan & Billing**, under **Event Pass**, an owner on Pro is shown the same offer: a line naming only what the pass raises for your plan, and an **Add a pass** button for each competition that can take one.
 {{/onsale}}
 
 ## One pass, one competition
