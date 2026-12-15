@@ -160,6 +160,11 @@ What is true today: no screen offers a division zone any more, and new divisions
 - [ ] One e2e: land with no zone, press "Use ...", open the board and the printed sheet, see the same time.
 - [ ] Commit `feat(time): one time zone, the organisation's`.
 
+**Overlap with index1 (checked 2026-12-15 against its local branch `fix/p1-g4-g5`, not merged).** It rebuilds most of `entrants-panel.tsx` (add form, list beside the form, count line, a Remove button for an entrant who has never played) and leaves the withdraw dialog's code, `withdrawal.ts`, `stage-inputs.ts`, `standings.ts` and `table-withdrawal.ts` alone. It adds a small optional `colourStep` (avatar colours for people with the same name) to `standings-table.tsx`, `standings-table-view.tsx`, `standings-view.ts` and `competition-hub.ts`, and a few lines to the division page. So:
+- Tasks 17 to 20 go ahead now. Keep edits in those four files small, and keep `colourStep` when the branches meet.
+- Task 21, and the entrants list in Task 22, wait until that branch is on main and this one is rebased onto it. Message index1 before editing `entrants-panel.tsx`. If it is still not merged when everything else is done, ask the owner.
+- Task 21's words must fit beside the new Remove button: Remove is for someone who has never played, Withdraw for everyone else.
+
 ### Task 17: Player names and honest ties (#122, #286, #287)
 
 **Files:** `components/public-site/standings-table.tsx` (~153 to 170, ~251), `server/public-site/standings-view.ts` (~541, ~738), `lib/matches-hub.ts` (~274), `server/public-site/competition-hub.ts` (~1158), the organiser standings mount, dictionaries. Test: the existing standings-view and hub tests.
