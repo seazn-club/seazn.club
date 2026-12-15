@@ -1808,6 +1808,8 @@
   "billing.summary.chargeDiscount": "Comprend {percent} % de réduction",
   "billing.summary.trialEnds": "L'essai se termine le {date}",
   "billing.summary.trialThen": "L'essai se termine le {date} · puis {amount}",
+  "billing.summary.trialThenNoCard": "L'essai se termine le {date} · puis {amount} si vous ajoutez une carte",
+  "billing.summary.trialThenSaleNoCard": "L'essai se termine le {date} · puis {sale} si vous ajoutez une carte",
   "billing.summary.none": "Aucun",
   "billing.summary.noSubscription": "Aucun abonnement par carte derrière ce forfait",
   "billing.summary.changePlan": "Changer de forfait",

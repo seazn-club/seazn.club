@@ -1808,6 +1808,8 @@
   "billing.summary.chargeDiscount": "Includes {percent}% off",
   "billing.summary.trialEnds": "Trial ends {date}",
   "billing.summary.trialThen": "Trial ends {date} · then {amount}",
+  "billing.summary.trialThenNoCard": "Trial ends {date} · then {amount} if you add a card",
+  "billing.summary.trialThenSaleNoCard": "Trial ends {date} · then {sale} if you add a card",
   "billing.summary.none": "None",
   "billing.summary.noSubscription": "No card subscription behind this plan",
   "billing.summary.changePlan": "Change plan",

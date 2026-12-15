@@ -1808,6 +1808,8 @@
   "billing.summary.chargeDiscount": "Inclusief {percent}% korting",
   "billing.summary.trialEnds": "Proefperiode eindigt op {date}",
   "billing.summary.trialThen": "Proefperiode eindigt op {date} · daarna {amount}",
+  "billing.summary.trialThenNoCard": "Proefperiode eindigt op {date} · daarna {amount} als je een kaart toevoegt",
+  "billing.summary.trialThenSaleNoCard": "Proefperiode eindigt op {date} · daarna {sale} als je een kaart toevoegt",
   "billing.summary.none": "Geen",
   "billing.summary.noSubscription": "Geen kaartabonnement achter dit abonnement",
   "billing.summary.changePlan": "Abonnement wijzigen",

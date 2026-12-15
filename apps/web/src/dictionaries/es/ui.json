@@ -1808,6 +1808,8 @@
   "billing.summary.chargeDiscount": "Incluye {percent}% de descuento",
   "billing.summary.trialEnds": "La prueba termina el {date}",
   "billing.summary.trialThen": "La prueba termina el {date} · después {amount}",
+  "billing.summary.trialThenNoCard": "La prueba termina el {date} · después {amount} si añades una tarjeta",
+  "billing.summary.trialThenSaleNoCard": "La prueba termina el {date} · después {sale} si añades una tarjeta",
   "billing.summary.none": "Ninguno",
   "billing.summary.noSubscription": "Este plan no tiene una suscripción con tarjeta detrás",
   "billing.summary.changePlan": "Cambiar de plan",

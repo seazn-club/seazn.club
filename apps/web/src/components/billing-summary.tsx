@@ -1,9 +1,9 @@
 import type { ReactNode } from "react";
-import { asCurrency, formatMinor } from "@/lib/currency";
+import { asCurrency, formatMinor, proPrice } from "@/lib/currency";
 import { planLabel } from "@/lib/plan-label";
 import { plural, t, type Dict, type Locale } from "@/lib/i18n";
 import type { SummaryModel } from "@/lib/billing-summary";
-import { proFirstPaymentSentence } from "@/lib/discount-pro-copy";
+import { proFirstPaymentLine, proFirstPaymentSentence } from "@/lib/discount-pro-copy";
 
 /**
  * The summary card at the top of Plan & Billing (plan-billing-redesign PR 6, Task 7; addendum 2026-12-14 section 2.2).
@@ -128,8 +128,26 @@ export function BillingSummary({
       main = t(dict, "billing.proUntil", { plan, date });
     } else if (next.kind === "trial") {
       const cur = next.currency ?? model.currency;
-      if (next.amountMinor === null) main = t(dict, "billing.summary.trialEnds", { date });
-      else if (
+      if (next.amountMinor === null) {
+        // No Stripe preview (a trial with no card has no upcoming invoice): the plan's own catalogue price for its interval, said as what it
+        // will cost IF a card is added, with the sale the subscription holds. `model.afterTrial` is null wherever that would be a guess.
+        const after = model.afterTrial;
+        if (!after) main = t(dict, "billing.summary.trialEnds", { date });
+        else {
+          const afterCur = asCurrency(after.currency);
+          const afterPer = t(dict, after.interval === "annual" ? "billing.perYr" : "billing.perMo");
+          main = after.sale
+            ? t(dict, "billing.summary.trialThenSaleNoCard", {
+                date,
+                sale: proFirstPaymentLine({ dict, interval: after.interval, currency: afterCur, percent: after.sale.percent, months: after.sale.months, locale }),
+              })
+            : t(dict, "billing.summary.trialThenNoCard", {
+                date,
+                // price-site: list the no-sale branch of the after.sale ternary above, so list is what is charged
+                amount: money(proPrice(after.interval, afterCur), afterCur, afterPer),
+              });
+        }
+      } else if (
         next.discountPercent !== null &&
         next.discountMonths !== null &&
         next.exTaxMinor !== null &&
