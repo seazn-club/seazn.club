@@ -1,12 +1,12 @@
 ---
 title: Stream a court
-seoTitle: Auto-stream court matches to YouTube from a phone
-description: Link one phone to a court on Match Day, and every match you switch on streams to your YouTube channel with nobody touching the phone.
+seoTitle: Auto-stream court matches to YouTube from an Android phone
+description: Link one Android phone to a court on Match Day, and every match you switch on streams to your YouTube channel with nobody touching the phone.
 order: 10.5
 related: scheduling/match-day, scheduling/match-day-scorers, scoring/device-links
 ---
 
-One phone on a tripod can stream every match on a court, one YouTube video per match. You set it up once for the day, on **Match Day**.
+One Android phone on a tripod can stream every match on a court, one YouTube video per match. You set it up once for the day, on **Match Day**.
 
 ## Link the court
 
@@ -22,7 +22,7 @@ Once the court is linked, its row and its panel read **No phone yet**, then the 
 
 ## Scan it on the phone
 
-In the Seazn Club Mobile App, open **Live Stream** and scan the court's QR. The court's state then changes between **No phone yet**, **Phone waiting**, **Live** and **Phone offline**.
+In the Seazn Club Mobile App on the Android phone, open **Live Stream** and scan the court's QR. The court's state then changes between **No phone yet**, **Phone waiting**, **Live** and **Phone offline**.
 
 ## Switch matches on
 
@@ -32,7 +32,7 @@ When the scorer starts a match whose switch is on, the phone starts that match's
 
 Each video uses a Seazn credit, the same as going live from the match's own page, with one exception. With an Event Pass: unlimited streams to your own channel (YouTube). When a video needs a credit and you have none, the match shows **You need a Seazn credit to go live.** A court linked to Seazn Hosted still spends one credit a video, and the court's **Where to stream** list says **Uses 1 Seazn credit per match.** under any destination that uses a credit. See [Seazn credits](/help/billing/match-credits).
 
-Whoever goes first wins. A match can also stream from its own phone, with a stream code of its own. If that phone is already paired to the match, the match shows **This match is paired to its own phone** and its switch stays off until that phone lets go: it is unpaired, or it has been quiet for a minute or two. If you switch the match on first, its own stream code cannot be paired while the switch is on and the court is linked. The code stays valid, and it pairs again once you switch the match off. A match that only has a code nobody has paired does not stop you.
+Whoever goes first wins. A match can also stream from its own Android phone, with a stream code of its own. If that phone is already paired to the match, the match shows **This match is paired to its own phone** and its switch stays off until that phone lets go: it is unpaired, or it has been quiet for a minute or two. If you switch the match on first, its own stream code cannot be paired while the switch is on and the court is linked. The code stays valid, and it pairs again once you switch the match off. A match that only has a code nobody has paired does not stop you.
 
 > **Example**
 > Court 1 has a league match playing and two more waiting under **Up next here**. You select **Stream this court** and pick **Harbour Club channel**. The court reads **No phone yet**, **Harbour Club channel** and **Works until 23:59 today**. The three **Stream** switches are all off. Turn on the ones you want the phone to stream.
@@ -53,4 +53,4 @@ When every court your plan allows is streaming, the next match does not start. T
 
 Select **Stop streaming** with the court's name. The page asks first: **Unlink Court 1? Its phone stops following matches. A match on air finishes first.** After you confirm, the QR stops working.
 
-See [live streaming with the score on screen](/product/streaming) for an overview of phone streaming and scoreboard overlays.
+See [live streaming with the score on screen](/product/streaming) for an overview of streaming from an Android phone and scoreboard overlays.
