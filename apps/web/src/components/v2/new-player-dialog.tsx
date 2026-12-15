@@ -15,11 +15,14 @@ export interface NewPlayerNote {
 export function NewPlayerDialog({
   busy,
   note,
+  initialName,
   onCreate,
   onClose,
 }: {
   busy: boolean;
   note: NewPlayerNote | null;
+  /** The Full name the form opens with (the pair picker's search text); absent, a blank box. */
+  initialName?: string;
   onCreate: (payload: PersonDraft, photo: File | null) => unknown;
   /** Cancel, the close button, Escape and a tap outside. */
   onClose: () => void;
@@ -39,6 +42,7 @@ export function NewPlayerDialog({
           onSubmit={onCreate}
           onCancel={onClose}
           autoFocusName
+          initialName={initialName}
           testIdPrefix="new-player"
           submitLabel={msg("entrants.add.newPlayer.create")}
           busyLabel={msg("entrants.add.newPlayer.creating")}

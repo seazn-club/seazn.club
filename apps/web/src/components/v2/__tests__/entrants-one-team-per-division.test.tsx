@@ -149,8 +149,8 @@ describe("the new-entrant picker: one person, one team per division", () => {
   });
 
   // G5 pair form (option B): a pair picks chips again. The held person is LISTED, greyed and labelled "On <team>" (the pair's list
-  // keeps them visible after the free ones), a tap seats nobody, and typing their name into "+ New player" is refused by name.
-  it("a pair's chips: a held person is greyed and labelled, a tap seats nobody, and a held name typed inline is refused, in every locale", () => {
+  // keeps them visible after the free ones), a tap seats nobody, and typing their name into "+ New player" is refused by name in the panel.
+  it("a pair's chips: a held person is greyed and labelled, a tap seats nobody, and a held name typed into New player is refused in the panel, in every locale", async () => {
     let checked = 0;
     for (const locale of LOCALES) {
       active.locale = locale;
@@ -164,13 +164,13 @@ describe("the new-entrant picker: one person, one team per division", () => {
       (propsOf(ada).onClick as () => void)();
       const seat1 = () => propsOf(tree().find((el) => propsOf(el)["data-testid"] === "entrants-add-pair-seat-1")!)["data-filled"];
       expect(seat1(), `${locale}: a tap seats nobody`).toBe("false");
-      // "+ New player" typing the held name.
+      // "+ New player" (the panel) typing the held name.
       (propsOf(tree().find((el) => propsOf(el)["data-testid"] === "entrants-add-pair-new-open")!).onClick as () => void)();
-      (propsOf(tree().find((el) => propsOf(el)["data-testid"] === "entrants-add-pair-new-name")!).onChange as (e: unknown) => void)({ target: { value: "ada SHARED" } });
-      (propsOf(tree().find((el) => propsOf(el)["data-testid"] === "entrants-add-pair-new-add")!).onClick as () => void)();
-      const note = tree().find((el) => propsOf(el)["data-testid"] === "entrants-add-pair-new-note");
-      expect(textOf([note!]), locale).toBe(say(locale, "entrants.err.personOnOtherTeam", { name: "Ada Shared", team: "Red" }));
+      const panel = () => propsOf(tree().find((el) => el.type === NewPlayerDialog)!) as unknown as Parameters<typeof NewPlayerDialog>[0];
+      await panel().onCreate({ full_name: "ada SHARED", dob: null, gender: null, consent: { public_name: false, public_photo: false } }, null);
+      expect(panel().note, locale).toEqual({ tone: "error", text: say(locale, "entrants.err.personOnOtherTeam", { name: "Ada Shared", team: "Red" }) });
       expect(seat1(), `${locale}: and seats nobody`).toBe("false");
+      (propsOf(tree().find((el) => el.type === NewPlayerDialog)!).onClose as () => void)();
       // The positive pair: Bo, held by nobody, seats.
       (propsOf(chipOf(tree(), "p-bo")!).onClick as () => void)();
       expect(seat1(), `${locale}: Bo seats`).toBe("true");

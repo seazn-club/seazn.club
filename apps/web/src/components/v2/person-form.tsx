@@ -36,6 +36,7 @@ export function PersonForm({
   layout,
   resetOnSubmit = false,
   autoFocusName = false,
+  initialName = "",
   testIdPrefix,
   onCancel,
   cancelLabel,
@@ -49,12 +50,14 @@ export function PersonForm({
   /** Clear every field as the submit leaves. Off where a refusal must find the typed values still there. */
   resetOnSubmit?: boolean;
   autoFocusName?: boolean;
+  /** The Full name box opens with this (the pair picker's search text); read once, as the form opens. */
+  initialName?: string;
   testIdPrefix?: string;
   onCancel?: () => void;
   cancelLabel?: string;
 }) {
   const msg = useMsg();
-  const [name, setName] = useState("");
+  const [name, setName] = useState(initialName);
   const [dob, setDob] = useState("");
   const [gender, setGender] = useState("");
   const [publicName, setPublicName] = useState(false);

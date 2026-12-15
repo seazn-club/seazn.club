@@ -52,6 +52,17 @@ describe("PersonForm: the one add-a-person form", () => {
     expect(propsOf(f.submitButton()).disabled, "nothing typed").toBe(true);
   });
 
+  it("opens with a name handed in (the pair picker's search text), the rest blank, and submits it as typed", () => {
+    const f = form({ initialName: "Test" });
+    expect(f.values(), "the name is there, nothing else is").toEqual(["Test", "", "", false, false]);
+    expect(propsOf(f.submitButton()).disabled, "a name is present, so Create is on").toBe(false);
+    f.submit();
+    expect(f.onSubmit).toHaveBeenCalledWith(
+      { full_name: "Test", dob: null, gender: null, consent: { public_name: false, public_photo: false } },
+      null,
+    );
+  });
+
   it("a name alone submits the defaults: no dob, no gender, nothing public", () => {
     const f = form();
     f.change(f.name(), { value: "Zoe Ng" });
@@ -140,6 +151,12 @@ describe("NewPlayerDialog: the panel round the form", () => {
       EN["entrants.add.newPlayer.cancel"],
     ]);
     expect(person.resetOnSubmit, "a refused name stays in the box").toBeFalsy();
+  });
+
+  it("hands the name it opens with to the form, and nothing when it is given none", () => {
+    const named = renderIsland(NewPlayerDialog, { busy: false, note: null, onCreate: vi.fn(), onClose: vi.fn(), initialName: "Test" } as never);
+    expect(propsOf(named.tree().find((el) => el.type === PersonForm)!).initialName).toBe("Test");
+    expect(propsOf(mount().island.tree().find((el) => el.type === PersonForm)!).initialName, "the other kinds open blank").toBeUndefined();
   });
 
   it("says the note it is handed", () => {
