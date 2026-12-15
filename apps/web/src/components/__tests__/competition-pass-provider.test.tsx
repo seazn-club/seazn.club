@@ -614,6 +614,14 @@ describe("mergeSale", () => {
     expect(mergeSale(ssr, null, true)).toEqual(ssr);
   });
 
+  it("an answer that says what the layout said returns the layout's own object, so the context value does not change mid-hydration", () => {
+    // A new object here is a new context value on the first fetch, which client-renders a still-hydrating Suspense boundary and leaves its
+    // streamed server copy in the page (the e2e saw two stage cards with one id at 768).
+    expect(mergeSale(ssr, { proSale: { percent: 35, months: 1 }, passPercent: 20 }, true)).toBe(ssr);
+    const none: SaleTerms = { proSale: null, passPercent: null };
+    expect(mergeSale(none, { proSale: null, passPercent: 35 }, false)).toBe(none);
+  });
+
   it("fetched Pro terms replace the layout's, the percent and the length together", () => {
     expect(mergeSale(ssr, { proSale: { percent: 50, months: 3 }, passPercent: 20 }, true).proSale).toEqual({ percent: 50, months: 3 });
   });

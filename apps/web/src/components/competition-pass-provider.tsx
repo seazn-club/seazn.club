@@ -20,7 +20,7 @@
 // NOTE: pass presence is about the ROW EXISTING, never about payment.
 // `competition_passes.stripe_payment_intent` is nullable — a staff-granted pass
 // carries no intent and is fully active. Nothing downstream may filter on it.
-import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
+import { createContext, startTransition, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
 import { usePathname } from "next/navigation";
 import { PASS_KEYS, type Currency, type PassKey } from "@/lib/currency";
 import type { PassLockReason } from "@/lib/entitlements";
@@ -132,7 +132,12 @@ export interface SaleTerms {
  */
 export function mergeSale(ssr: SaleTerms, fetched: SaleTerms | null, passSellable: boolean): SaleTerms {
   if (fetched === null) return ssr;
-  return { proSale: fetched.proSale, passPercent: passSellable ? fetched.passPercent : null };
+  const merged = { proSale: fetched.proSale, passPercent: passSellable ? fetched.passPercent : null };
+  // An answer that says what the layout already said returns the layout's OWN object, so the context value keeps its identity and nothing
+  // below re-renders. The first answer lands while the page below may still be hydrating; a new context value then forces React to
+  // client-render a Suspense boundary that has not hydrated yet, and the streamed server copy of it is left in the page as a hidden
+  // duplicate (two stage cards with one id).
+  return sameTerms(ssr, merged) ? ssr : merged;
 }
 
 /**
@@ -284,7 +289,11 @@ export function CompetitionPassProvider({
   );
   const [fetched, setFetched] = useState<SaleTerms | null>(null);
   // An answer identical to the one held is dropped, so a navigation that changed nothing re-renders no gate.
-  const onTerms = useCallback((terms: SaleTerms) => setFetched((held) => (sameTerms(held, terms) ? held : terms)), []);
+  // A transition, so an answer that does change the terms waits for hydration rather than forcing an unhydrated boundary to client-render.
+  const onTerms = useCallback(
+    (terms: SaleTerms) => startTransition(() => setFetched((held) => (sameTerms(held, terms) ? held : terms))),
+    [],
+  );
   const passSellable = sellableRungs.length > 0;
   const sale = useMemo(() => mergeSale(ssr, fetched, passSellable), [ssr, fetched, passSellable]);
   const value = useMemo(
