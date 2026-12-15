@@ -5433,6 +5433,8 @@
   "officials.rate.viewReport": "{name}'s report",
   "disc.panel.fromReport": "From match report",
   "disc.panel.viewReport": "View report",
+  "net.savingSlow": "Saving is slow — retrying…",
+  "net.savingFailed": "We couldn't save that. Check your connection and try again.",
   "news.tab": "News",
   "news.intro": "Publish results and updates to your public news feed. Free on every plan.",
   "news.new": "New post",

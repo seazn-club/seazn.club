@@ -5489,6 +5489,8 @@ export type DictionaryKey =
   | "nav.startFree"
   | "nav.streaming"
   | "nav.useCases"
+  | "net.savingFailed"
+  | "net.savingSlow"
   | "news.actionFailed"
   | "news.archive"
   | "news.archived"

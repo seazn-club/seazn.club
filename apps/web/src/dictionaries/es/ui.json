@@ -5433,6 +5433,8 @@
   "officials.rate.viewReport": "Informe de {name}",
   "disc.panel.fromReport": "De un informe del partido",
   "disc.panel.viewReport": "Ver informe",
+  "net.savingSlow": "Guardar está tardando: reintentando…",
+  "net.savingFailed": "No pudimos guardarlo. Revisa tu conexión e inténtalo de nuevo.",
   "news.tab": "Noticias",
   "news.intro": "Publica resultados y novedades en tu feed público. Gratis en todos los planes.",
   "news.new": "Nueva entrada",

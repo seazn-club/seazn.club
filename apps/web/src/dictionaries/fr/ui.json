@@ -5433,6 +5433,8 @@
   "officials.rate.viewReport": "Rapport de {name}",
   "disc.panel.fromReport": "Issu d'un rapport de match",
   "disc.panel.viewReport": "Voir le rapport",
+  "net.savingSlow": "L'enregistrement est lent : nouvelle tentative…",
+  "net.savingFailed": "Nous n'avons pas pu l'enregistrer. Vérifiez votre connexion et réessayez.",
   "news.tab": "Actualités",
   "news.intro": "Publiez résultats et actualités sur votre fil public. Gratuit sur toutes les formules.",
   "news.new": "Nouvel article",
