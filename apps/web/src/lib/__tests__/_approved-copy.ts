@@ -233,7 +233,7 @@ export const APPROVED_PLANS_PASS: ApprovedParagraph[] = [
 // lines and says the comparison lists every row: `PASS_COMPARE_ROWS.map` is unfiltered, only the pass COLUMNS are), 'one pass, one competition' ("a second cannot be
 // added to it": true with the pass on or off sale) and the example (Autumn Open "holds" the pass).
 export const APPROVED_EVENT_PASS_INVENTORY: string[] = [
-  // Re-digested by the implementer 2026-12-15 (pl-p1 #21; owner read pending): surface 33, the Where-you-see-it bullet for the overview button, now says
+  // Re-digested by the implementer 2026-12-15 (pl-p1 #21; owner approved 2026-12-15): surface 33, the Where-you-see-it bullet for the overview button, now says
   // 'the Event Pass button, with the price', because the button no longer prints "from" (one pass rung: the dictionary's pass.entry.buy is 'Event Pass — {price}').
   // Read against dictionaries/en/ui.json and lib/pass-cta.ts; no figure or claim moved, only the button's label.
   // Re-approved by the implementer 2026-12-15 (plan-billing-redesign PR 6, Task 11; owner-approved 2026-12-15): one paragraph added at the end of the Pro offer block (surface 40, one surface more than before; surface 39 is the Pro offer paragraph unchanged, its closing `{{/onsale}}` now sits after the new paragraph): on Plan & Billing, under Event Pass, an owner on Pro is shown the same offer, a line naming only what the pass raises for the plan and an Add a pass button for each competition that can take one. Read against app/o/[orgSlug]/settings/billing/page.tsx (`passOfferable`, `passAxes`, `passKind`) and lib/billing-pass-pitch.ts: the pitch lists only the axes where the pass beats the resolved plan, and a paid plan the pass adds nothing to is offered nothing.
@@ -336,7 +336,7 @@ export const APPROVED_PLANS_INVENTORY: string[] = [
   "bc2337dbe88e419f",
   "88512b93d4dbd387",
   "c6896e734d6f2567",
-  // Re-digested by the implementer 2026-12-15 (pl-p1 #25 follow-up; owner read pending): surface 4, the opening paragraph, now says live streaming 'from an Android phone' (was 'from a phone'), because the camera app that streams from a phone is Android-only. Read against the marketing streaming copy; no figure, limit or plan claim moved. Remote scoring 'from any phone' is unchanged: it is a web link.
+  // Re-digested by the implementer 2026-12-15 (pl-p1 #25 follow-up; owner approved 2026-12-15): surface 4, the opening paragraph, now says live streaming 'from an Android phone' (was 'from a phone'), because the camera app that streams from a phone is Android-only. Read against the marketing streaming copy; no figure, limit or plan claim moved. Remote scoring 'from any phone' is unchanged: it is a web link.
   "465c70e8d1d04f44",
   "a1330a9ad92e694e",
   "fffb7fb8767c562c",
@@ -786,7 +786,7 @@ export const APPROVED_CREATE_ORG_INVENTORY: string[] = [
 // at the foot of the page under the archive-not-delete sentence. Its words are unchanged; it is now inside the buying section's own on-sale block, so it
 // has no block of its own. Read against the page.
 export const APPROVED_BUY_PASS_INVENTORY: string[] = [
-  // Re-digested by the implementer 2026-12-15 (pl-p1 #21; owner read pending): surface 6, step 1 of buying, now says 'choose the Event Pass button, which shows the
+  // Re-digested by the implementer 2026-12-15 (pl-p1 #21; owner approved 2026-12-15): surface 6, step 1 of buying, now says 'choose the Event Pass button, which shows the
   // price' (the button no longer prints "from": one pass rung, pass.entry.buy is 'Event Pass — {price}'). Only the button's label moved.
   // Re-approved by the implementer 2026-12-15 (plan-billing-redesign PR 6, Task 11; owner-approved 2026-12-15): the "Buy it" steps (surface 7) name the button on Plan & Billing as "Add a pass" (it read "Upgrade — from"): each competition the offer lists links to its own upgrade page with that label (components/billing-pass-offer.tsx, dictionary key billing.pitch.cta). Nothing else in the steps moved.
   // Re-approved by the implementer for the Enterprise removal, 2026-12-14 (plan-limits PR 5 E3b; owner read pending), Enterprise removed from every surface: the 'Your plan already covers it' bullet (surface 18) names Pro only; the upgrade page's own line for a plan that already covers everything is not reachable from a plan a customer can hold (lib/pass-vs-plan.ts).
