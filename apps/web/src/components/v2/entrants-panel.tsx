@@ -1589,7 +1589,7 @@ function seatedIds(kind: EntrantKind) {
     noMatch: `${root}-no-match`,
     held: `${root}-held`,
     selected: `${root}-selected`,
-    seat: (n: number) => `${root}-seat-${n}`,
+    seatBox: (n: number) => `${root}-seat-${n}`,
     remove: (n: number) => `${root}-remove-${n}`,
     newBox: pair ? `${root}-new` : "new-player",
     newOpen: pair ? `${root}-new-open` : "new-player-open",
@@ -1904,7 +1904,7 @@ export function NewEntrantFields({
           return seat ? (
             <li
               key={seat.id}
-              data-testid={ids.seat(i + 1)}
+              data-testid={ids.seatBox(i + 1)}
               data-filled="true"
               data-person={seat.id}
               className="flex min-w-0 max-w-full items-center gap-1 rounded-full border border-purple-500 bg-purple-50 py-0.5 pl-3 pr-0.5 text-sm text-purple-700"
@@ -1923,7 +1923,7 @@ export function NewEntrantFields({
           ) : (
             <li
               key={`empty-${i}`}
-              data-testid={ids.seat(i + 1)}
+              data-testid={ids.seatBox(i + 1)}
               data-filled="false"
               className="flex min-h-10 min-w-0 items-center rounded-full border border-dashed border-slate-300 px-3 text-sm text-slate-400"
             >
