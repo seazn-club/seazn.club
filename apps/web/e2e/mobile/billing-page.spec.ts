@@ -171,16 +171,19 @@ async function anchorsOnPage(page: Page): Promise<string[]> {
   }, [...ANCHORS]);
 }
 
-/** Two columns from `md`, one below it, by the boxes and by the grid's own computed tracks. Returns how many assertions it made. */
+/** Two columns from `md`, one below it, by the boxes and by the grid's own computed tracks; ONE column at every width while the upgrade
+ *  card (`#upgrade`) is drawn, so Community and Pro get the full width and Event Pass sits under them. Returns how many assertions it made. */
 async function expectColumns(page: Page, what: string): Promise<number> {
   const width = widthOf(page);
+  const upgrade = (await page.locator("#upgrade").count()) > 0;
+  const side = width >= MD && !upgrade;
   const tracks = await page.getByTestId("billing-columns").evaluate((el) => getComputedStyle(el).gridTemplateColumns.split(" ").length);
-  expect(tracks, `${what}: the columns grid has ${width >= MD ? "two tracks" : "one track"} at ${width}px`).toBe(width >= MD ? 2 : 1);
+  expect(tracks, `${what}: the columns grid has ${side ? "two tracks" : "one track"} at ${width}px${upgrade ? " (upgrade card drawn)" : ""}`).toBe(side ? 2 : 1);
   const left = await page.getByTestId("billing-col-left").boundingBox();
   const right = await page.getByTestId("billing-col-right").boundingBox();
   expect(left, `${what}: the left column has a box`).not.toBeNull();
   expect(right, `${what}: the right column is not empty, so it has a box (Event Pass is a local row)`).not.toBeNull();
-  if (width >= MD) {
+  if (side) {
     expect(right!.x, `${what}: the right column sits beside the left`).toBeGreaterThanOrEqual(left!.x + left!.width - 1);
     expect(Math.abs(right!.y - left!.y), `${what}: the columns start on one line`).toBeLessThanOrEqual(2);
   } else {
