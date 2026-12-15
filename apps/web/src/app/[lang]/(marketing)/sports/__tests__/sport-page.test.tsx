@@ -125,9 +125,9 @@ describe("/sports/chess", () => {
     const srcs = [...html.matchAll(/<img\b[^>]*\ssrc="([^"]+)"/g)].map((m) => m[1]!);
     expect(srcs.length).toBeGreaterThanOrEqual(6);
     for (const src of srcs) expect(src.startsWith("/marketing/product/chess-"), src).toBe(true);
-    // The road, the online band (one figure), the over-the-board band (two) and the proof block: the exact set.
+    // The road, the online band (two figures), the over-the-board band (two) and the proof block: the exact set.
     expect(srcs.map((s) => s.split("/").pop()!.replace(/\.webp.*$/, "")).sort()).toEqual(
-      ["chess-hub-m", "chess-round-d", "chess-pad-m", "chess-room-m", "chess-pad-m", "chess-pairing-m", "chess-hub-d"].sort(),
+      ["chess-hub-m", "chess-round-m", "chess-pad-m", "chess-room-m", "chess-board-m", "chess-pad-m", "chess-pairing-m", "chess-hub-d"].sort(),
     );
     expect(sectionOrder(html)).not.toContain("phones");
   });
@@ -141,7 +141,7 @@ describe("/sports/chess", () => {
       expect(text, lang).toContain(plain(DICTS[lang]!["sport.chess.online.title"]!));
       expect(text, lang).not.toMatch(/256|[$£€]\s?\d|arbiter|league|ladder/i);
       expect(online.split("<li>").length - 1, lang).toBe(4);
-      expect(online.split("<figure").length - 1, lang).toBe(1);
+      expect(online.split("<figure").length - 1, lang).toBe(2);
       checked++;
     }
     expect(checked).toBe(4);

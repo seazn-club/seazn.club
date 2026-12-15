@@ -11456,6 +11456,7 @@ export type DictionaryKey =
   | "sport.chess.online.4.h"
   | "sport.chess.online.4.p"
   | "sport.chess.online.fig1"
+  | "sport.chess.online.fig2"
   | "sport.chess.online.lede"
   | "sport.chess.online.title"
   | "sport.chess.otb.1.h"

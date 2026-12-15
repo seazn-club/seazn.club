@@ -66,10 +66,11 @@ export const PRODUCT_IMAGES = {
   matchdayDeskD: { src: "/marketing/product/matchday-desk-d.webp", width: 1400, height: 840, kind: "web" },
   chessHubM: { src: "/marketing/product/chess-hub-m.webp", width: 780, height: 1386, kind: "phone" },
   chessHubD: { src: "/marketing/product/chess-hub-d.webp", width: 1400, height: 840, kind: "web" },
-  chessRoundD: { src: "/marketing/product/chess-round-d.webp", width: 1400, height: 840, kind: "web" },
+  chessRoundM: { src: "/marketing/product/chess-round-m.webp", width: 780, height: 1386, kind: "phone" },
   chessPadM: { src: "/marketing/product/chess-pad-m.webp", width: 780, height: 1386, kind: "phone" },
   chessPairingM: { src: "/marketing/product/chess-pairing-m.webp", width: 780, height: 1386, kind: "phone" },
   chessRoomM: { src: "/marketing/product/chess-room-m.webp", width: 780, height: 1386, kind: "phone" },
+  chessBoardM: { src: "/marketing/product/chess-board-m.webp", width: 780, height: 1386, kind: "phone" },
 } as const satisfies Record<string, ProductImage>;
 
 export type ProductImageKey = keyof typeof PRODUCT_IMAGES;

@@ -64,7 +64,7 @@ export default async function SportPage({ params }: { params: Promise<{ lang: st
   const appSentence = app.charAt(0).toUpperCase() + app.slice(1);
 
   if (key === "chess") {
-    const img = (name: "HubM" | "HubD" | "RoundD" | "PadM" | "PairingM" | "RoomM") => `chess${name}` as ProductImageKey;
+    const img = (name: "HubM" | "HubD" | "RoundM" | "PadM" | "PairingM" | "RoomM" | "BoardM") => `chess${name}` as ProductImageKey;
     return (
       <MarketingShell variant="night-scroll" lang={lang}>
         <ProductPage
@@ -90,7 +90,7 @@ export default async function SportPage({ params }: { params: Promise<{ lang: st
             <Road
               title={s("road.title")}
               lede={s("road.lede")}
-              steps={([["1", "HubM"], ["2", "RoundD"], ["3", "PadM"]] as const).map(([n, image]) => ({
+              steps={([["1", "HubM"], ["2", "RoundM"], ["3", "PadM"]] as const).map(([n, image]) => ({
                 heading: s(`road.${n}.h`),
                 who: s(`road.${n}.who`),
                 body: s(`road.${n}.p`),
@@ -106,7 +106,10 @@ export default async function SportPage({ params }: { params: Promise<{ lang: st
             title={s("online.title")}
             lede={s("online.lede")}
             steps={(["1", "2", "3", "4"] as const).map((n) => ({ heading: s(`online.${n}.h`), body: s(`online.${n}.p`) }))}
-            figures={[{ image: img("RoomM"), caption: s("online.fig1") }]}
+            figures={[
+              { image: img("RoomM"), caption: s("online.fig1") },
+              { image: img("BoardM"), caption: s("online.fig2") },
+            ]}
           />
 
           <SplitBand

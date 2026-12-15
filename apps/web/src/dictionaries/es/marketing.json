@@ -1577,6 +1577,7 @@
   "sport.chess.online.4.h": "Registro y partida",
   "sport.chess.online.4.p": "Los jugadores se registran y juegan en Seazn, y cada partida se valida en Lichess. Con la cámara de juego limpio opcional, el organizador puede verla en vivo y el vídeo no se graba. ¿Un tablero tarda en llenarse? Añade cinco minutos desde Día de partidos, hasta tres veces, y cada una queda anotada.",
   "sport.chess.online.fig1": "La sala de partida de un jugador durante el registro, con la prueba de la cámara de juego limpio.",
+  "sport.chess.online.fig2": "Una partida en línea terminada, en la página pública del partido: el tablero, la última jugada y el resultado.",
   "sport.chess.otb.title": "Sobre el tablero",
   "sport.chess.otb.lede": "Anota desde el móvil, junto al tablero. Elige Clásica, Rápida o Blitz al crear la división.",
   "sport.chess.otb.1.h": "Sienta el tablero",

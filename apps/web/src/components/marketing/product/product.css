@@ -542,9 +542,9 @@
 @media (min-width:640px){.mkp-chess-boards{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media (prefers-reduced-motion:reduce){.mkp-chess *{transition:none;animation:none}}
 /* the chess page's pictures on a phone: two columns left each phone about 120px wide, too small to read, so one picture a row.
-   Both section names (online, otb) belong to the chess page alone; the Road is chess's by its wrapper. */
-.mkp-off[data-section=online] .mkp-off-p{grid-template-columns:minmax(0,1fr);max-width:300px;justify-self:center}
+   Both section names (online, otb) belong to the chess page alone, and each carries two pictures; the Road is chess's by its wrapper. */
 @media (max-width:599px){
+ .mkp-off[data-section=online] .mkp-off-p,
  .mkp-off[data-section=otb] .mkp-off-p{grid-template-columns:minmax(0,1fr);max-width:300px;justify-self:center}
  .mkp-chess-road .mkp-stop .mkp-media{grid-column:1/-1}
 }

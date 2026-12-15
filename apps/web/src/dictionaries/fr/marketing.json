@@ -1577,6 +1577,7 @@
   "sport.chess.online.4.h": "Enregistrement et partie",
   "sport.chess.online.4.p": "Les joueurs s'enregistrent et jouent sur Seazn, et chaque partie est validée sur Lichess. Avec la caméra fair-play facultative, l'organisateur peut regarder en direct, et la vidéo n'est pas enregistrée. Un échiquier tarde à se remplir ? Ajoutez cinq minutes depuis Jour de match, jusqu'à trois fois, chacune est consignée.",
   "sport.chess.online.fig1": "La salle de partie d'un joueur à l'enregistrement, avec le test de la caméra fair-play.",
+  "sport.chess.online.fig2": "Une partie en ligne terminée, sur sa page publique : l'échiquier, le dernier coup et le résultat.",
   "sport.chess.otb.title": "Sur l'échiquier",
   "sport.chess.otb.lede": "Marquez depuis un téléphone, à l'échiquier. Choisissez Classique, Rapide ou Blitz en créant la division.",
   "sport.chess.otb.1.h": "Installez l'échiquier",

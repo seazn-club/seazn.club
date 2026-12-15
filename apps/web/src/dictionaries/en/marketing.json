@@ -1577,6 +1577,7 @@
   "sport.chess.online.4.h": "Check in and play",
   "sport.chess.online.4.p": "Players check in and play on Seazn, and each game is validated on Lichess. With the optional Fair-play camera the organiser can watch live, and the video is not recorded. A board slow to fill? Add five minutes from Match Day, up to three times, each one logged.",
   "sport.chess.online.fig1": "A player's match room at check-in, with the Fair-play camera test.",
+  "sport.chess.online.fig2": "A finished online game on its public match page: the board, the last move and the result.",
   "sport.chess.otb.title": "Over the board",
   "sport.chess.otb.lede": "Score on a phone, at the board. Pick Classical, Rapid or Blitz when you create the division.",
   "sport.chess.otb.1.h": "Seat the board",

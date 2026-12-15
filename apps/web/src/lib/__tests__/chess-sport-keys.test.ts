@@ -29,8 +29,9 @@ const NAV_KEYS = ["nav.sport.chess", "nav.desc.sport.chess"] as const;
 const chessKeys = (l: Locale) => Object.keys(dict[l]).filter((k) => k.startsWith("sport.chess."));
 
 /**
- * The key list the plan's Task 4 produces (its Interfaces line), not read back from the dictionary. `online.fig2` is
- * absent on purpose: the camera capture was omitted, so the Online section has one figure.
+ * The key list the plan's Task 4 produces (its Interfaces line), not read back from the dictionary. The Online section
+ * has two figures: the match room at check-in (`online.fig1`) and a finished game's public match page (`online.fig2`).
+ * The camera capture stays omitted, so neither is a camera view.
  */
 const REQUIRED: string[] = [
   ...["meta.title", "meta.description", "crumb", "h1", "lede", "try", "start", "closing"],
@@ -44,6 +45,7 @@ const REQUIRED: string[] = [
   "online.lede",
   ...[1, 2, 3, 4].flatMap((n) => ["h", "p"].map((f) => `online.${n}.${f}`)),
   "online.fig1",
+  "online.fig2",
   "otb.title",
   "otb.lede",
   ...[1, 2, 3].flatMap((n) => ["h", "p"].map((f) => `otb.${n}.${f}`)),

@@ -165,7 +165,8 @@ competition (see §8); never ship a placeholder or illustration.
 |---|---|---|---|
 | `chessHubM` | `chess-hub-m.webp` | 780×1386 phone | Public hub chess competition on a phone: rounds/pairings or standings, real chess names and scores. |
 | `chessHubD` | `chess-hub-d.webp` | 1400×840 web | Public hub chess competition on desktop (the public proof picture; use the hub, not a division page). Also used in the DemoClub block. |
-| `chessRoundD` | `chess-round-d.webp` | 1400×840 web | Match Day round panel with online chess boards: round state, check-in waiting list, `+5 min`, camera flag/required, board rows. This is the arbiter surface. |
+| `chessRoundM` | `chess-round-m.webp` | 780×1386 phone | Match Day's online chess round panel on a phone (390px viewport): round at check-in, "2 of 4 players checked in", `+5 min`, the waiting list. Replaces the desktop `chessRoundD` capture, unreadable at 320. |
+| `chessBoardM` | `chess-board-m.webp` | 780×1386 phone | A finished online game on its public match page (owner-chosen staging page, read-only capture): result banner, final position, the board with its pieces. Second figure of the Online section (`online.fig2`). |
 | `chessPadM` | `chess-pad-m.webp` | 780×1386 phone | Chess result pad on a phone in a Blitz match: colours tracked, "Tap to record the winner", Draw tile, Take back. Also the Sports index card picture (`padOf("chess")`), so it must exist or the index test breaks. |
 | `chessPairingM` | `chess-pairing-m.webp` | 780×1386 phone | Pairing card tile asking for board number with − / + and Confirm. |
 | `chessRoomM` | `chess-room-m.webp` | 780×1386 phone | Player's Online Chess match room at check-in, with the Fair-play camera tile/status. |
