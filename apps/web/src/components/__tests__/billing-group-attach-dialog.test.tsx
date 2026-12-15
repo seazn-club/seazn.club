@@ -344,11 +344,19 @@ describe("the dialog a payer reads", () => {
     );
   });
 
-  it("any other refusal still shows the server's reason (the positive pair)", async () => {
+  it("a refusal with no code the panel knows reads the panel's own localised sentence, never the server's English (F6)", async () => {
     dialog.answer = true;
-    const { island } = await moveJoiner(target(), {
-      attach: { status: 409, body: { ok: false, error: "This billing group has an unpaid invoice." } },
-    });
-    await vi.waitFor(() => expect(island.text()).toContain("This billing group has an unpaid invoice."));
+    // The server's sentence goes to the console, which is where this test also reads it from.
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    try {
+      const { island } = await moveJoiner(target(), {
+        attach: { status: 409, body: { ok: false, error: "This billing group has an unpaid invoice." } },
+      });
+      await vi.waitFor(() => expect(island.text()).toContain(t(en, "billing.group.error")));
+      expect(island.text()).not.toContain("This billing group has an unpaid invoice.");
+      expect(JSON.stringify(warn.mock.calls)).toContain("This billing group has an unpaid invoice.");
+    } finally {
+      warn.mockRestore();
+    }
   });
 });

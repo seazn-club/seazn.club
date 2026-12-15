@@ -23,6 +23,7 @@ import { useConfirm } from "@/components/ui/confirm-provider";
 import { useLocaleOrDefault, useMsg, useMsgPlural } from "@/components/i18n/dict-provider";
 import { asCurrency, formatMinor } from "@/lib/currency";
 import { feeNumber } from "@/lib/fee-rate";
+import { billingErrorKey, readBillingRefusal } from "@/lib/billing-error";
 // The decisions live in a pure module so they can be tested — see
 // lib/billing-group-view.ts, which owns the WHY.
 //
@@ -38,7 +39,6 @@ import { feeNumber } from "@/lib/fee-rate";
 import {
   attachConfirmBody,
   attachNeedsPreview,
-  attachRefusalKey,
   groupView,
   orgFacts,
   transferConfirmKey,
@@ -146,17 +146,21 @@ function DetachModeChoice({
   );
 }
 
+/** A POST to a billing-group route. The server's own sentence is not on the result: it is logged (`readBillingRefusal`), and the screen
+ *  shows the dictionary's sentence chosen from the status and code (`billingErrorKey`). */
 async function api(
   path: string,
   body: unknown,
-): Promise<{ ok: boolean; error?: string; code?: string }> {
+): Promise<{ ok: boolean; status: number | null; code?: string }> {
   const res = await fetch(path, {
     method: "POST",
     headers: { "content-type": "application/json" },
     body: JSON.stringify(body),
   });
   const json = (await res.json().catch(() => ({}))) as { ok?: boolean; error?: string; code?: string };
-  return { ok: res.ok && json.ok !== false, error: json.error, code: json.code };
+  const ok = res.ok && json.ok !== false;
+  if (ok) return { ok, status: typeof res.status === "number" ? res.status : null };
+  return { ok, ...readBillingRefusal(path, res, json) };
 }
 
 /** The panel's two reads, as data — no state. */
@@ -289,7 +293,7 @@ export function BillingGroupPanel({
       subscription_id: subscriptionId,
       new_owner_user_id: to.id,
     });
-    if (!res.ok) setError(res.error ?? msg("billing.group.error"));
+    if (!res.ok) setError(msg(billingErrorKey(res, "billing.group.error")));
     await load();
     setBusy(false);
   }
@@ -300,7 +304,7 @@ export function BillingGroupPanel({
     const res = await api("/api/billing/group/transfer/revoke", {
       setup_intent_id: setupIntentId,
     });
-    if (!res.ok) setError(res.error ?? msg("billing.group.error"));
+    if (!res.ok) setError(msg(billingErrorKey(res, "billing.group.error")));
     await load();
     setBusy(false);
   }
@@ -375,11 +379,9 @@ export function BillingGroupPanel({
     });
     // A refusal with a code the payer reads in their own language (a declined
     // yearly charge; a raise taken with the organisation not added; a price
-    // that expired); any other shows the server's reason.
-    if (!res.ok) {
-      const key = attachRefusalKey(res.code);
-      setError(key ? msg(key) : (res.error ?? msg("billing.group.error")));
-    }
+    // that expired) gets that sentence; any other gets the panel's own "that
+    // did not work" (`billingErrorKey` reads the same code table).
+    if (!res.ok) setError(msg(billingErrorKey(res, "billing.group.error")));
     await load();
     setBusy(false);
   }
@@ -465,7 +467,7 @@ export function BillingGroupPanel({
       org_id: org.id,
       mode: kind === "choice" ? mode : "release",
     });
-    if (!res.ok) setError(res.error ?? msg("billing.group.error"));
+    if (!res.ok) setError(msg(billingErrorKey(res, "billing.group.error")));
     await load();
     setBusy(false);
   }

@@ -4,6 +4,7 @@ import { useState } from "react";
 import { EmbeddedCheckoutProvider, EmbeddedCheckout } from "@stripe/react-stripe-js";
 import { track, EVENTS } from "@/lib/analytics";
 import { fetchCheckoutClientSecret } from "@/lib/billing-checkout-client";
+import { billingErrorKey, readBillingRefusal } from "@/lib/billing-error";
 import { stripePromise } from "@/lib/stripe-browser";
 import { orgScopeHeaders } from "@/lib/org-scope";
 import { useConfirm } from "@/components/ui/confirm-provider";
@@ -38,6 +39,7 @@ export function UpgradeButton({
    *  retired (entitlements v18); the only purchasable plan left is Pro. */
   plan?: PurchasablePlanKey;
 }) {
+  const msg = useMsg();
   const [clientSecret, setClientSecret] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -51,7 +53,10 @@ export function UpgradeButton({
     if (result.ok) {
       setClientSecret(result.clientSecret);
     } else {
-      setError(result.error);
+      // The route's own sentence is English and, on an unexpected 500, a raw error message: it is logged, and the buyer reads the
+      // dictionary's "unavailable, try again" (the Event Pass checkout's own fallback) unless the status or code says more.
+      const refusal = readBillingRefusal("/api/billing/checkout", result, result);
+      setError(msg(billingErrorKey(refusal, "upgrade.buyError.generic")));
     }
   }
 
@@ -113,11 +118,11 @@ export function DowngradeButton() {
       },
       body: "{}",
     });
-    const data = await res.json();
+    const data = await res.json().catch(() => ({}));
     if (data.ok) {
       window.location.reload();
     } else {
-      setError(data.error ?? msg("billing.downgrade.genericError"));
+      setError(msg(billingErrorKey(readBillingRefusal("/api/billing/downgrade", res, data), "billing.downgrade.genericError")));
       setLoading(false);
     }
   }

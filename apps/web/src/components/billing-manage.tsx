@@ -16,6 +16,7 @@ import { asCurrency, formatMinor } from "@/lib/currency";
 import { planLabel } from "@/lib/plan-label";
 import { orgScopeHeaders } from "@/lib/org-scope";
 import { billingDate } from "@/lib/billing-date";
+import { billingErrorKey, readBillingRefusal, type BillingRefusal } from "@/lib/billing-error";
 import {
   TAX_ID_TYPES,
   type IntervalPreview,
@@ -30,7 +31,13 @@ import {
  * router.refresh() so the server components re-read Stripe.
  */
 
-async function post(path: string, body?: unknown) {
+/** What `post` hands back: the answered body, or, for any refusal, only what a screen needs to CHOOSE a sentence (`billingErrorKey`).
+ *  The server's own sentence is not on a refusal: it is logged (`readBillingRefusal`) and never rendered (Task 15). */
+type PostResult =
+  | { ok: true; status: number | null; data?: { client_secret?: string; requires_action?: boolean } }
+  | ({ ok: false } & BillingRefusal);
+
+async function post(path: string, body?: unknown): Promise<PostResult> {
   const res = await fetch(path, {
     method: "POST",
     headers: {
@@ -44,7 +51,10 @@ async function post(path: string, body?: unknown) {
     },
     body: JSON.stringify(body ?? {}),
   });
-  return res.json();
+  // A body that is not JSON (a gateway's 502 page) is a refusal like any other, not a throw out of the click handler.
+  const json = await res.json().catch(() => ({}));
+  if (json?.ok === true) return { ...json, status: typeof res.status === "number" ? res.status : null };
+  return { ok: false, ...readBillingRefusal(path, res, json) };
 }
 
 function fmtDate(iso: string | null, locale: string) {
@@ -69,6 +79,7 @@ export function PaymentMethodsManager({
   methods: PaymentMethodRow[];
   autoOpen?: boolean;
 }) {
+  const msg = useMsg();
   const router = useRouter();
   const [adding, setAdding] = useState(autoOpen && methods.length === 0);
   const [busy, setBusy] = useState<string | null>(null);
@@ -78,7 +89,7 @@ export function PaymentMethodsManager({
     setBusy(id);
     setError(null);
     const data = await post(path, body);
-    if (!data.ok) setError(data.error ?? "Something went wrong");
+    if (!data.ok) setError(msg(billingErrorKey(data, "billing.error.generic")));
     setBusy(null);
     router.refresh();
   }
@@ -178,22 +189,24 @@ export function CardsUnavailableNotice() {
 
 /** Fetches a SetupIntent, then mounts PaymentElement with its client_secret. */
 function AddCardForm({ onClose }: { onClose: () => void }) {
+  const msg = useMsg();
   const [clientSecret, setClientSecret] = useState<string | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  // What went wrong, not the sentence: the effect runs once, and the sentence is chosen at render from the live dictionary.
+  const [failure, setFailure] = useState<BillingRefusal | null>(null);
 
   useEffect(() => {
     let alive = true;
     post("/api/billing/setup-intent").then((data) => {
       if (!alive) return;
       if (data.ok && data.data?.client_secret) setClientSecret(data.data.client_secret);
-      else setError(data.error ?? "Could not start card setup");
+      else setFailure(data);
     });
     return () => {
       alive = false;
     };
   }, []);
 
-  if (error) return <p className="mt-3 text-xs text-red-500">{error}</p>;
+  if (failure) return <p className="mt-3 text-xs text-red-500">{msg(billingErrorKey(failure, "billing.error.cardSetup"))}</p>;
   if (!clientSecret) return <p className="mt-3 text-sm text-slate-500">Loading secure card form…</p>;
 
   return (
@@ -232,7 +245,7 @@ function AddCardInner({ onClose }: { onClose: () => void }) {
       setup_intent_id: result.setupIntent.id,
     });
     if (!data.ok) {
-      setError(data.error ?? "Card saved but could not be set as default");
+      setError(msg(billingErrorKey(data, "billing.error.cardDefault")));
       setSaving(false);
       return;
     }
@@ -415,10 +428,11 @@ export function PlanIntervalSwitcher({ current }: { current: "monthly" | "annual
   async function loadPreview() {
     setPhase("previewing");
     setError(null);
-    const res = await fetch(`/api/billing/interval/preview?interval=${target}`);
-    const data = await res.json();
+    const path = `/api/billing/interval/preview?interval=${target}`;
+    const res = await fetch(path);
+    const data = await res.json().catch(() => ({}));
     if (data.ok) setPreview(data.data);
-    else setError(data.error ?? msg("billing.error.preview"));
+    else setError(msg(billingErrorKey(readBillingRefusal(path, res, data), "billing.error.preview")));
     setPhase("idle");
   }
 
@@ -431,7 +445,7 @@ export function PlanIntervalSwitcher({ current }: { current: "monthly" | "annual
       proration_date: preview.prorationDate,
     });
     if (!data.ok) {
-      setError(data.error ?? msg("billing.error.change"));
+      setError(msg(billingErrorKey(data, "billing.error.change")));
       setPhase("idle");
       setPreview(null);
       return;
@@ -524,6 +538,7 @@ export function CancelSubscriptionButton({
    *  asked to cancel "Pro". */
   planKey: string;
 }) {
+  const msg = useMsg();
   const confirm = useConfirm();
   const router = useRouter();
   const locale = useLocaleOrDefault();
@@ -570,7 +585,7 @@ export function CancelSubscriptionButton({
     const data = await post("/api/billing/cancel", {
       reason: reasonRef.current || undefined,
     });
-    if (!data.ok) setError(data.error ?? "Something went wrong");
+    if (!data.ok) setError(msg(billingErrorKey(data, "billing.error.generic")));
     setLoading(false);
     router.refresh();
   }
@@ -591,6 +606,7 @@ export function CancelSubscriptionButton({
 }
 
 export function ResumeSubscriptionButton({ planKey }: { planKey: string }) {
+  const msg = useMsg();
   const router = useRouter();
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -599,7 +615,7 @@ export function ResumeSubscriptionButton({ planKey }: { planKey: string }) {
     setLoading(true);
     setError(null);
     const data = await post("/api/billing/cancel", { resume: true });
-    if (!data.ok) setError(data.error ?? "Something went wrong");
+    if (!data.ok) setError(msg(billingErrorKey(data, "billing.error.generic")));
     setLoading(false);
     router.refresh();
   }
@@ -620,6 +636,7 @@ export function ResumeSubscriptionButton({ planKey }: { planKey: string }) {
 /** Dunning recovery: pay the open invoice with the fixed card, in-page SCA if
  *  the bank asks for it. */
 export function RetryPaymentButton() {
+  const msg = useMsg();
   const router = useRouter();
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -629,7 +646,7 @@ export function RetryPaymentButton() {
     setError(null);
     const data = await post("/api/billing/retry-invoice");
     if (!data.ok) {
-      setError(data.error ?? "Payment failed");
+      setError(msg(billingErrorKey(data, "billing.error.payment")));
       setLoading(false);
       return;
     }
@@ -744,6 +761,7 @@ function AddressForm({
   onDone: () => void;
   onCancel: () => void;
 }) {
+  const msg = useMsg();
   const elements = useElements();
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -771,7 +789,7 @@ function AddressForm({
       },
     });
     if (!data.ok) {
-      setError(data.error ?? "Could not save the address");
+      setError(msg(billingErrorKey(data, "billing.error.address")));
       setSaving(false);
       return;
     }
@@ -813,6 +831,7 @@ function AddressForm({
 }
 
 function TaxIdManager({ taxIds }: { taxIds: TaxIdRow[] }) {
+  const msg = useMsg();
   const router = useRouter();
   const [type, setType] = useState<string>("gb_vat");
   const [value, setValue] = useState("");
@@ -825,7 +844,7 @@ function TaxIdManager({ taxIds }: { taxIds: TaxIdRow[] }) {
     setError(null);
     const data = await post("/api/billing/tax-id", { type, value });
     if (!data.ok) {
-      setError(data.error ?? "Could not add the tax ID");
+      setError(msg(billingErrorKey(data, "billing.error.taxAdd")));
       setBusy(false);
       return;
     }
@@ -838,7 +857,7 @@ function TaxIdManager({ taxIds }: { taxIds: TaxIdRow[] }) {
     setBusy(true);
     setError(null);
     const data = await post("/api/billing/tax-id/remove", { tax_id: id });
-    if (!data.ok) setError(data.error ?? "Could not remove the tax ID");
+    if (!data.ok) setError(msg(billingErrorKey(data, "billing.error.taxRemove")));
     setBusy(false);
     router.refresh();
   }
@@ -935,7 +954,7 @@ export function PromoCodeLink() {
     setError(null);
     const data = await post("/api/billing/promo", { code });
     if (!data.ok) {
-      setError(data.error ?? msg("billing.promo.error"));
+      setError(msg(billingErrorKey(data, "billing.promo.error")));
       setBusy(false);
       return;
     }
