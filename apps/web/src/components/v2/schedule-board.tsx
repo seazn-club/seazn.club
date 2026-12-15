@@ -9,7 +9,7 @@
 // the pin/undo affordances predate v3 and stay.
 import { ThirdPlaceUseShared } from "@/components/v2/third-place-use-shared";
 import { UpdateDrawAction } from "@/components/v2/update-draw-action";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 import { AutoIssueNote } from "@/components/v2/board/auto-issue-note";
 import { useDirectoryHref } from "@/components/use-org-paths";
 import { autoIssueText } from "@/lib/auto-schedule-issue";
@@ -45,7 +45,7 @@ import { computeAiDiff, ghostToneFor, type AiConsoleFixture } from "./board/ai-d
 import { ConflictsBadge, ConflictsPanel } from "./board/conflicts-panel";
 import { MovePanel } from "./board/move-panel";
 import { AdvancedToolsPanel } from "./board/advanced-tools-panel";
-import { advancedToolsLayout, latestRoundWaiting } from "./board/advanced-tools";
+import { advancedToolsLayout, dayMoveCount, handTimedAtRisk, latestRoundWaiting } from "./board/advanced-tools";
 import { ScheduleGateDialog, type GateAction } from "./board/schedule-gate-dialog";
 import { ScheduleResultStrip } from "./board/result-strip";
 import { SettingsPanel } from "./board/settings-panel";
@@ -774,9 +774,16 @@ export function ScheduleBoard({
         divisionId: string;
         locked: number;
         moving: number;
+        /** Hand-timed matches of the stage that are not locked: the dialog says so when there are any. */
+        handTimed: number;
       }
+    // The whole-day shift confirms too (Advanced tools, 2026-12-06): `count` is what `bulkMove` will really move.
+    | { kind: "shift"; day: string; minutes: -15 | 15; count: number }
     | null
   >(null);
+  // The three solver actions share one dialog; the shift has its own, below it.
+  const solverPending = pendingAction?.kind === "shift" ? null : pendingAction;
+  const shiftPending = pendingAction?.kind === "shift" ? pendingAction : null;
   const actionCounts = useCallback(
     (stageId: string, kind: "build" | "reflow" | "polish") => {
       const inStage = board.filter((f) => f.stage_id === stageId);
@@ -787,7 +794,7 @@ export function ScheduleBoard({
         kind === "polish"
           ? inStage.filter((f) => !f.schedule_locked && f.scheduled_at !== null).length
           : inStage.length - locked;
-      return { locked, moving };
+      return { locked, moving, handTimed: handTimedAtRisk(inStage, stageId) };
     },
     [board],
   );
@@ -805,6 +812,20 @@ export function ScheduleBoard({
       : 0,
     latestRoundWaiting: activeStage ? latestRoundWaiting(board, activeStage) : false,
   });
+  // When the stand-alone Auto-schedule goes into the panel (a first run placed a match), the button that had focus is
+  // unmounted and focus falls to the page. Hand it to the Advanced toggle, which is where the button now lives; only when
+  // focus really was lost, so a run started elsewhere never pulls focus off whatever the organiser is typing in.
+  const advancedToggleRef = useRef<HTMLButtonElement>(null);
+  const wasStandaloneAuto = useRef(advanced.standaloneAuto);
+  useEffect(() => {
+    const toggle = advancedToggleRef.current;
+    if (wasStandaloneAuto.current && !advanced.standaloneAuto && toggle && document.activeElement === document.body) {
+      toggle.focus();
+    }
+    wasStandaloneAuto.current = advanced.standaloneAuto;
+  }, [advanced.standaloneAuto]);
+  // The id of "Whole day", which names the two shift buttons as one group.
+  const wholeDayLabelId = useId();
   /** The params of whichever run last populated `actions.lastRun`, so the
    *  infeasible escape hatch can repeat the SAME request with
    *  `ignore_locks: true` rather than silently switching solver. Reading it is
@@ -1290,6 +1311,9 @@ export function ScheduleBoard({
       : dayEndDefault;
   const slots = daySlots(gridFrom, gridTo, slotMinutes);
 
+  // What the whole-day shift will move on the day shown: `bulkMove` reads the full board, so this does too.
+  const shiftCount = dayMoveCount(actions.board, day);
+
   // Auto-schedule's button, defined once: it renders either stand-alone beside
   // the Advanced toggle (an empty stage) or first in the panel's joined group.
   // #465: every action carries a stable id. Not tidiness — `board.autoSchedule`
@@ -1480,7 +1504,7 @@ export function ScheduleBoard({
             any of them can rearrange times that were set by hand. The testids
             below are unchanged — an e2e that clicks one opens the panel first. */}
         {((canEdit && activeStage) || aiAvailable || (canEdit && advanced.bulkDayTools && density === "board" && view === "day")) && (
-          <AdvancedToolsPanel label={msg("board.advanced.toggle")} warning={msg("board.advanced.warning")}>
+          <AdvancedToolsPanel label={msg("board.advanced.toggle")} warning={msg("board.advanced.warning")} toggleRef={advancedToggleRef}>
             {canEdit && activeStage && (
               /* The three solver actions, joined into one control and ordered by
                  how much of the board each disturbs: rebuild everything, then
@@ -1588,25 +1612,29 @@ export function ScheduleBoard({
                 has no whole-day row at all). Day view, editors. */}
             {canEdit && advanced.bulkDayTools && density === "board" && view === "day" && (
               <div className="flex basis-full items-center gap-2 text-xs text-slate-600">
-                <span className="font-medium">{msg("board.advanced.wholeDay")}</span>
-                <button
-                  type="button"
-                  data-testid="board-shift-back"
-                  disabled={actions.busy}
-                  onClick={() => void actions.shiftDay(day, -15)}
-                  className="btn btn-ghost min-h-11 px-3 py-1.5 text-xs"
-                >
-                  −15m
-                </button>
-                <button
-                  type="button"
-                  data-testid="board-shift-forward"
-                  disabled={actions.busy}
-                  onClick={() => void actions.shiftDay(day, 15)}
-                  className="btn btn-ghost min-h-11 px-3 py-1.5 text-xs"
-                >
-                  +15m
-                </button>
+                <span id={wholeDayLabelId} className="font-medium">{msg("board.advanced.wholeDay")}</span>
+                {/* The label names the two buttons as one group. Each asks first, saying how many matches move;
+                    a day with none disables both rather than opening an empty dialog. */}
+                <div role="group" aria-labelledby={wholeDayLabelId} className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    data-testid="board-shift-back"
+                    disabled={actions.busy || shiftCount === 0}
+                    onClick={() => setPendingAction({ kind: "shift", day, minutes: -15, count: shiftCount })}
+                    className="btn btn-ghost min-h-11 px-3 py-1.5 text-xs"
+                  >
+                    −15m
+                  </button>
+                  <button
+                    type="button"
+                    data-testid="board-shift-forward"
+                    disabled={actions.busy || shiftCount === 0}
+                    onClick={() => setPendingAction({ kind: "shift", day, minutes: 15, count: shiftCount })}
+                    className="btn btn-ghost min-h-11 px-3 py-1.5 text-xs"
+                  >
+                    +15m
+                  </button>
+                </div>
               </div>
             )}
           </AdvancedToolsPanel>
@@ -2034,16 +2062,16 @@ export function ScheduleBoard({
           run's mobile view is the SAME dialog, `ConfirmDialog` already
           renders as a bottom sheet under `sm`. */}
       <ConfirmDialog
-        open={pendingAction !== null}
+        open={solverPending !== null}
         testId={
-          pendingAction
+          solverPending
             ? ({ build: "schedule-rebuild", reflow: "schedule-reflow-confirm", polish: "schedule-polish-confirm" } as const)[
-                pendingAction.kind
+                solverPending.kind
               ]
             : undefined
         }
         title={
-          pendingAction
+          solverPending
             ? msg(
                 (
                   {
@@ -2051,7 +2079,7 @@ export function ScheduleBoard({
                     reflow: "board.reflowConfirm.title",
                     polish: "board.polishConfirm.title",
                   } as const
-                )[pendingAction.kind],
+                )[solverPending.kind],
               )
             : ""
         }
@@ -2061,7 +2089,7 @@ export function ScheduleBoard({
         cancelLabel={msg("board.cancel")}
         busy={actions.busy}
         onConfirm={() => {
-          const p = pendingAction;
+          const p = solverPending;
           setPendingAction(null);
           if (!p) return;
           if (p.kind === "build") void runAuto(p.stageId, p.divisionId, false);
@@ -2070,7 +2098,7 @@ export function ScheduleBoard({
         }}
         onCancel={() => setPendingAction(null)}
       >
-        {pendingAction && (
+        {solverPending && (
           <>
             {/* Same copy as the button's own hover title — the grey line
                 repeats it for whoever never hovers (touch, keyboard nav). */}
@@ -2082,7 +2110,7 @@ export function ScheduleBoard({
                     reflow: "board.reflowTitle",
                     polish: "board.polishTitle",
                   } as const
-                )[pendingAction.kind],
+                )[solverPending.kind],
               )}
             </p>
             <p>
@@ -2093,12 +2121,40 @@ export function ScheduleBoard({
                     reflow: "board.reflowConfirm.moving",
                     polish: "board.polishConfirm.moving",
                   } as const
-                )[pendingAction.kind],
-                pendingAction.moving,
+                )[solverPending.kind],
+                solverPending.moving,
               )}
             </p>
-            {pendingAction.locked > 0 && <p>{plural("board.lockedStaysConfirm", pendingAction.locked)}</p>}
+            {solverPending.locked > 0 && <p>{plural("board.lockedStaysConfirm", solverPending.locked)}</p>}
+            {solverPending.handTimed > 0 && <p>{plural("board.confirm.handTimed", solverPending.handTimed)}</p>}
           </>
+        )}
+      </ConfirmDialog>
+
+      {/* The whole-day shift's confirm: it names the day and how many matches move (`dayMoveCount`, the number `bulkMove`
+          really sends), and Cancel leaves every match where it is. */}
+      <ConfirmDialog
+        open={shiftPending !== null}
+        testId="board-shift"
+        title={msg("board.confirm.shiftTitle")}
+        confirmLabel={msg("board.autoConfirm.confirm")}
+        confirmVariant="primary"
+        cancelLabel={msg("board.cancel")}
+        busy={actions.busy}
+        onConfirm={() => {
+          const p = shiftPending;
+          setPendingAction(null);
+          if (p) void actions.shiftDay(p.day, p.minutes);
+        }}
+        onCancel={() => setPendingAction(null)}
+      >
+        {shiftPending && (
+          <p>
+            {plural(shiftPending.minutes < 0 ? "board.confirm.shiftEarlier" : "board.confirm.shiftLater", shiftPending.count, {
+              day: dayLabel(shiftPending.day, locale),
+              minutes: Math.abs(shiftPending.minutes),
+            })}
+          </p>
         )}
       </ConfirmDialog>
 

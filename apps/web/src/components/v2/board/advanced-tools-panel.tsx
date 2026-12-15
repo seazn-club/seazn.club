@@ -11,7 +11,7 @@
 // It renders as two flex items of the action bar's wrapping row: the toggle sits
 // beside the stage selector, the body takes its own full-width line at the end of
 // the row (`order-last basis-full`), so the lifecycle cluster stays on line one.
-import { useId, useState, type ReactNode } from "react";
+import { useId, useState, type ReactNode, type Ref } from "react";
 
 function advancedToolsPanelBody({
   id,
@@ -45,16 +45,20 @@ export function AdvancedToolsPanel({
   label,
   warning,
   children,
+  toggleRef,
 }: {
   label: string;
   warning: string;
   children: ReactNode;
+  /** The toggle button, for a board that must hand focus to it (a tool that was in the open has moved inside). */
+  toggleRef?: Ref<HTMLButtonElement>;
 }) {
   const [open, setOpen] = useState(false);
   const bodyId = useId();
   return (
     <>
       <button
+        ref={toggleRef}
         type="button"
         data-testid="board-advanced-toggle"
         aria-expanded={open}

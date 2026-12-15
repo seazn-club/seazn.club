@@ -2,7 +2,7 @@
 // many hand-timed matches a bulk tool could still move. Expected values are the
 // numbers in each fixture, never read back out of the functions.
 import { describe, expect, it } from "vitest";
-import { advancedToolsLayout, handTimedAtRisk, latestRoundWaiting } from "../advanced-tools";
+import { advancedToolsLayout, dayMoveCount, handTimedAtRisk, latestRoundWaiting } from "../advanced-tools";
 
 describe("advancedToolsLayout", () => {
   it("keeps Auto-schedule in the open only while the stage has nothing scheduled", () => {
@@ -52,5 +52,24 @@ describe("handTimedAtRisk", () => {
       f({ stage_id: "s2" }), // another stage
     ];
     expect(handTimedAtRisk(fixtures, "s1")).toBe(1);
+  });
+});
+
+describe("dayMoveCount", () => {
+  // 10:00 UTC on both days: the same local day in every zone from UTC-10 to UTC+13.
+  const f = (o: object) => ({ scheduled_at: "2027-01-09T10:00:00Z", status: "scheduled", ...o });
+
+  it("counts what the whole-day shift will really move on that day", () => {
+    const fixtures = [
+      f({}),
+      f({ scheduled_at: "2027-01-09T10:20:00Z" }),
+      f({ scheduled_at: "2027-01-09T10:40:00Z" }),
+      f({ status: "in_progress" }), // not a scheduled match: refused, so not counted
+      f({ held: true }), // holds a result: the shift passes over it
+      f({ scheduled_at: "2027-01-10T10:00:00Z" }), // another day
+      f({ scheduled_at: null }), // not on the board
+    ];
+    expect(dayMoveCount(fixtures, "2027-01-09")).toBe(3);
+    expect(dayMoveCount(fixtures, "2027-01-11")).toBe(0);
   });
 });

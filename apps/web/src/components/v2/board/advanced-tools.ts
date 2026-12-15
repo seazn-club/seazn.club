@@ -4,8 +4,9 @@
 // whole-day shift) sit behind one closed "Advanced" control. Two questions are
 // answered here so the toolbar only has to ask them: what stays in the open, and
 // how many times an organiser set by hand a bulk run could still move.
+import { dayKey } from "@/lib/schedule-board";
 import { roundBarrierFor } from "@/lib/round-barrier";
-import type { BoardFixture } from "./types";
+import { boardMovable, type BoardFixture } from "./types";
 
 /**
  * Which tools the toolbar shows outside the disclosure and inside it.
@@ -70,5 +71,21 @@ export function handTimedAtRisk(
       f.scheduled_at !== null &&
       f.schedule_source === HAND_TIMED &&
       !f.schedule_locked,
+  ).length;
+}
+
+/**
+ * How many matches the whole-day shift will actually move on `day` (a `dayKey`):
+ * exactly the ones `bulkMove` (`use-board-actions.ts`) sends a request for. It
+ * skips a card with no start, one on another day, and every card the board may
+ * not move (`boardMovable`: not `scheduled`, a held result, a bye line), so the
+ * number the organiser confirms is the number that moves.
+ */
+export function dayMoveCount(
+  fixtures: readonly Pick<BoardFixture, "scheduled_at" | "status" | "held" | "bye_line">[],
+  day: string,
+): number {
+  return fixtures.filter(
+    (f) => f.scheduled_at !== null && dayKey(f.scheduled_at) === day && boardMovable(f),
   ).length;
 }

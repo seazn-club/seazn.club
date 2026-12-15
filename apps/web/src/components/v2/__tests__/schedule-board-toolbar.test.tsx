@@ -13,6 +13,7 @@
 // own production `onClick`.
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { ReactElement, ReactNode } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
 import { propsOf, renderIsland, walk } from "@/components/__tests__/_hook-harness";
 import type { BoardDivision, BoardFixture, BoardStage } from "../board/types";
 import { StagePicker, StagePickerMarkup, type StagePickerProps } from "../board/stage-picker";
@@ -527,6 +528,31 @@ describe("the bulk tools sit behind the Advanced control", () => {
     expect(allWithProp(tree, "data-testid", "schedule-auto")).toHaveLength(1);
     expect(inside).toContain("schedule-reflow");
     expect(inside).toContain("schedule-polish");
+  });
+
+  // What a confirm dialog says: its body, rendered to text. The body is plain paragraphs, so no provider is needed.
+  const bodyText = (dialog: ReactElement) => renderToStaticMarkup(<>{propsOf(dialog).children as ReactNode}</>);
+
+  it("the whole-day shift asks first with the day's match count, and a solver dialog warns about a hand-timed match", async () => {
+    // FIXTURES holds one scheduled, unlocked, hand-timed match, on the day the board opens on.
+    const island = renderIsland(ScheduleBoard, divisionBoardProps());
+    const patches = () => net.calls.filter((c) => c.method === "PATCH");
+
+    await (propsOf(withProp(island.tree(), "data-testid", "board-shift-forward")).onClick as () => void)();
+    const shiftDialog = withProp(island.tree(), "testId", "board-shift");
+    expect(propsOf(shiftDialog).open).toBe(true);
+    expect(bodyText(shiftDialog)).toContain("1 match on");
+    expect(bodyText(shiftDialog)).toContain("15 minutes later.");
+    expect(patches(), "asking moves nothing").toHaveLength(0);
+
+    await (propsOf(shiftDialog).onConfirm as () => void)();
+    await flush();
+    expect(patches().map((c) => c.url)).toStrictEqual(["/api/v1/fixtures/f1"]);
+
+    await (propsOf(withProp(island.tree(), "data-testid", "schedule-reflow")).onClick as () => void)();
+    expect(bodyText(withProp(island.tree(), "testId", "schedule-reflow-confirm"))).toContain(
+      "1 match you timed by hand is not locked and may move.",
+    );
   });
 
   it("competition board: the bulk tools are inside", () => {

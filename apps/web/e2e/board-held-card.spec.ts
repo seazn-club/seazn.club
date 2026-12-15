@@ -182,6 +182,11 @@ for (const width of [1280, 320]) {
     // The whole-day shift sits inside the board's Advanced panel (division board only).
     await openBoardAdvanced(page);
     await page.getByRole("button", { name: "+15m", exact: true }).click();
+    // The shift asks first and names how many matches move: every card of the day but the held one.
+    await expect(page.getByTestId("board-shift")).toContainText(
+      new RegExp(`All ${seed.fixtureCount - 1} matches on .* will start 15 minutes later\\.`),
+    );
+    await page.getByTestId("board-shift-confirm").click();
 
     await expect(page.getByText(KEPT_ONE, { exact: true })).toBeVisible({ timeout: 20_000 });
     // Every other card was sent, the held one never was.
