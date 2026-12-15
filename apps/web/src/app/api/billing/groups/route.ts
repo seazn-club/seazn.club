@@ -17,6 +17,10 @@ import { listPayerGroups } from "@/server/usecases/billing-groups-list";
  * for tells you nothing about their other organisations, and this response
  * names them.
  *
+ * Each organisation in a group carries `owners`: EVERY member whose role is owner, oldest first (`id` and `name`). That is the list the
+ * hand-over dialog offers as recipients, so an owner set on an organisation's Team tab is offered as well as its first owner.
+ * `owner_user_id` / `owner_name` on the organisation stay its OLDEST owner (the heir, as detachOrgFromGroup picks one), not a recipient list.
+ *
  * `seats_paid` is `quantity_paid`, and it can legitimately exceed the org count:
  * a slot that has been paid for and freed stays yours until renewal, which is
  * what makes re-adding an organisation cost nothing. The UI needs the two

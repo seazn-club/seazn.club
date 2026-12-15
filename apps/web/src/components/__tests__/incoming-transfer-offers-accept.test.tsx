@@ -27,13 +27,15 @@ const OFFER = {
   summary: null,
 };
 
-/** The offers list the mount read sees, then the (now empty) one the re-read after the accept sees. */
-function stubOffers(): void {
+/** The offers list the mount read sees, then the (now empty) one the re-read after the accept sees. With `rereadNeverReturns`, the re-read is
+ *  still in flight (a slow or dropped connection), so `incoming` keeps the accepted offer in it for as long as the test looks. */
+function stubOffers(rereadNeverReturns = false): void {
   let reads = 0;
   vi.stubGlobal(
     "fetch",
     vi.fn(() => {
       reads += 1;
+      if (reads > 1 && rereadNeverReturns) return new Promise(() => undefined);
       return Promise.resolve({ ok: true, json: () => Promise.resolve({ ok: true, data: reads === 1 ? [OFFER] : [] }) });
     }),
   );
@@ -67,6 +69,28 @@ describe("taking a bill over", () => {
     // ... and the card that held the offer is replaced by the success line, not left empty.
     const done = t(en, "billing.group.transfer.acceptedDone");
     await vi.waitFor(() => expect(island.text()).toContain(done));
+    expect(island.text()).not.toContain(t(en, "billing.group.transfer.incomingAccept"));
+  });
+
+  // Review minor 1: the success line hung on the re-read coming back empty, so the accepted offer's Take over button showed again until the
+  // re-read returned, and for good if it failed. The accept has happened server-side either way; the card says so off the accept alone.
+  it("says so from the accept alone: the accepted offer's Take over button never comes back, even while the re-read has not returned", async () => {
+    stubOffers(true);
+    const island = renderIsland(IncomingTransferOffers, {});
+    await vi.waitFor(() => expect(island.text()).toContain(t(en, "billing.group.transfer.incomingTitle")));
+    const take = island
+      .tree()
+      .find((el) => el.type === "button" && textOf(el).includes(t(en, "billing.group.transfer.incomingAccept")));
+    (take!.props as { onClick: () => void }).onClick();
+    const form = walk(island.tree()).find((el) => el.type === TransferOfferAcceptStub);
+    (form!.props as { onDone: () => void }).onDone();
+
+    const done = t(en, "billing.group.transfer.acceptedDone");
+    await vi.waitFor(() => expect(island.text()).toContain(done));
+    // The re-read is still in flight, so `incoming` still holds the offer. Look again: still the success line, still no Take over.
+    await vi.waitFor(() => expect(nav.refresh).toHaveBeenCalledTimes(1));
+    await Promise.resolve();
+    expect(island.text()).toContain(done);
     expect(island.text()).not.toContain(t(en, "billing.group.transfer.incomingAccept"));
   });
 });

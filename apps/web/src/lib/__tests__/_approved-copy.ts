@@ -1050,7 +1050,7 @@ export const APPROVED_HANDOVER_INVENTORY: string[] = [
   "db32c00dc0971cc9",
   "8497be6ae06f83ce",
   "b12df74b5302f19f",
-  "0ca33696e3a1c53a",
+  "4cecf072e50f7d16", // step list edited 2026-12-15 (billing naive-walk review minor 6): step 4 adds the take-over refresh and that a Team-tab owner can receive the bill; read against components/incoming-transfer-offers.tsx and lib/billing-group-view.ts (recipients from every owner).
   "e73b618d45a18711",
   "bc292ccfa768fc8b",
   "4113703f47f708d3",

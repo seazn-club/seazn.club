@@ -100,8 +100,10 @@ export function IncomingTransferOffers() {
   }, []);
 
   // The accept has finished server-side by the time this shows (the route answers once the group has moved), so the success line is true
-  // as printed. It takes the offer's place, keeping the testid the card had.
-  if (tookOver && incoming.length === 0) {
+  // as printed. It takes the offer's place, keeping the testid the card had. It hangs on the accept alone, never on the re-read coming back
+  // empty: until that read returns (and for good if it fails) `incoming` still holds the accepted offer, and its Take over button must not
+  // come back for a bill that has already moved.
+  if (tookOver) {
     return (
       <section
         data-testid="incoming-transfer-offers"

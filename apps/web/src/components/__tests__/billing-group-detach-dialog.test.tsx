@@ -377,6 +377,17 @@ describe("the dialog on a trial: nothing has been paid (naive walk N5)", () => {
     expect(text).not.toContain(t(en, "billing.group.detach.mode.rideOut.bodyTrial", { org: ORG, date: "Dec 29, 2026" }));
   });
 
+  // Review minor 4: a trialing row with no trial_end (Stripe cannot produce one) fell back to "the period you have already paid for". It is still
+  // a trial, so the ride-out says the trial, without a date it does not have.
+  it("trialing with no end date: the trial wording without a date, never 'already paid'", async () => {
+    const { opts } = await removeNorthside(group({ status: "trialing", trial_end: null }));
+    const text = bodyText(opts.body);
+    expect(text).toContain(t(en, "billing.group.detach.mode.rideOut.bodyTrialNoDate", { org: ORG }));
+    expect(text).toContain(t(en, "billing.group.detach.mode.release.bodyTrial", { org: ORG }));
+    expect(text).not.toContain(t(en, "billing.group.detach.mode.rideOut.body", { org: ORG }));
+    expect(text).not.toMatch(/already paid|paid seat|paid for|you have paid|\{date\}|undefined/);
+  });
+
   it("every language says the trial's end date in its own words", async () => {
     let checked = 0;
     for (const locale of ["en", "es", "fr", "nl"] as const) {

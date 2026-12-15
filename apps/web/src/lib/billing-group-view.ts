@@ -497,21 +497,22 @@ export function transferExplainerKey(hasLive: boolean): MessageKey {
  * On a bill that is PAYING they speak of "the period you have already paid for" and "the paid seat". On a TRIAL nothing has been paid, so those
  * sentences were false there (naive walk N5): the ride-out runs to the trial's end (the server comps to the period end, which a trial's is) and
  * the release leaves the trial running for the rest of the bill. `status` decides, never the date's presence (a converted subscription keeps
- * its old `trial_end`), and the trial wording needs the date it names: a trialing row with no date (a state Stripe cannot produce, since a
- * trialing subscription always has a trial end) keeps the paid-period wording rather than printing a blank date.
+ * its old `trial_end`). A trialing row with no date (a state Stripe cannot produce, since a trialing subscription always has a trial end) is
+ * still a trial, so its ride-out says the trial without a date (`bodyTrialNoDate`) rather than falling back to "already paid" or printing a
+ * blank date.
  *
- * `trialEnd` is the ISO date the ride-out sentence's `{date}` is formatted from, or null for the paid-period wording.
+ * `trialEnd` is the ISO date the ride-out sentence's `{date}` is formatted from, or null when the wording names no date.
  */
 export function detachModeCopy(group: Pick<ViewGroup, "status" | "trial_end">): {
   rideOut: MessageKey;
   release: MessageKey;
   trialEnd: string | null;
 } {
-  if (group.status === "trialing" && group.trial_end) {
+  if (group.status === "trialing") {
     return {
-      rideOut: "billing.group.detach.mode.rideOut.bodyTrial",
+      rideOut: group.trial_end ? "billing.group.detach.mode.rideOut.bodyTrial" : "billing.group.detach.mode.rideOut.bodyTrialNoDate",
       release: "billing.group.detach.mode.release.bodyTrial",
-      trialEnd: group.trial_end,
+      trialEnd: group.trial_end ?? null,
     };
   }
   return {
