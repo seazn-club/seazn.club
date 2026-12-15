@@ -136,7 +136,7 @@ export default async function OrgHomePage({
   const passLock = new Map(
     passRows.map((r) => [r.competition_id, passLockReason(r.status, r.pass_live)] as const),
   );
-  // The card menu's "Event Pass — from {price}" quotes the ladder FLOOR: the
+  // The card menu's "Event Pass — {price}" quotes the ladder FLOOR (the one rung sold today, so the price is the pass's, with no "from"): the
   // menu item offers no choice of rung, and the choice itself lives on the
   // upgrade page it links to (v17 #294). While the Event Pass sale is on it is the buyer's price with its "N% off": the pass checkout
   // charges the sale, and a menu label is a string, so the plain-text form (`inlineSalePrice`) stands in for the struck-through component.

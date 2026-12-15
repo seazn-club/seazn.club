@@ -55,7 +55,7 @@ The pass's lower platform fee applies to entries paid by card while the pass app
 {{#onsale event_pass}}
 On Community, the pass is offered:
 
-- on the competition's overview, as **Event Pass — from** with the price
+- on the competition's overview, as the **Event Pass** button, with the price
 - on the competition's settings page
 - on **Plan & Billing**, under **Event Pass**, with a button for each competition that can take one
 

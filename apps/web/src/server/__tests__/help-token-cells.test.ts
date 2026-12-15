@@ -170,7 +170,7 @@ describe.skipIf(!HAS_DB)("every plan token in the help content has an integer ce
       // The text each block carries is the page's own wording (a how-to-buy heading, the price sentence, the list of buy places).
       const OFFERS: [slug: string, needle: string][] = [
         ["billing/buy-an-event-pass", "Buy it"],
-        ["billing/event-pass", "Event Pass — from"],
+        ["billing/event-pass", "button, with the price"],
         ["billing/event-pass", "you pay in your billing currency"],
       ];
       for (const [slug, needle] of OFFERS) {
