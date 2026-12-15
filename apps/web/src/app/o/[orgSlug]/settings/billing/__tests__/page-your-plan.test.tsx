@@ -131,7 +131,7 @@ const overview = (over: Record<string, unknown> = {}) => ({
   billingAddress: null,
   taxIds: [],
   discount: null,
-  upcoming: { amountMinor: 2248, listMinor: 2248, discountMinor: 0, currency: "usd" },
+  upcoming: { amountMinor: 2248, listMinor: 2248, recurringMinor: 2248, exTaxMinor: 2248, taxMinor: 0, discountMinor: 0, currency: "usd" },
   ...over,
 });
 
@@ -142,8 +142,8 @@ import enUi from "@/dictionaries/en/ui.json";
 const coupon = (c: Record<string, unknown>) =>
   discountSummary([{ id: "di_1", source: { type: "coupon", coupon: { id: "co_1", name: "Pro sale", ...c } }, promotion_code: null }]);
 /** The same Stripe numbers as lib/__tests__/billing-manage.test.ts: a 35 percent sale on a 128.99 list invoice reads 83.84, with 45.15 off. */
-const CARRIES = { amountMinor: 8384, listMinor: 12899, discountMinor: 4515, currency: "usd" };
-const SPENT = { amountMinor: 12899, listMinor: 12899, discountMinor: 0, currency: "usd" };
+const CARRIES = { amountMinor: 8384, listMinor: 12899, recurringMinor: 12899, exTaxMinor: 8384, taxMinor: 0, discountMinor: 4515, currency: "usd" };
+const SPENT = { amountMinor: 12899, listMinor: 12899, recurringMinor: 12899, exTaxMinor: 12899, taxMinor: 0, discountMinor: 0, currency: "usd" };
 const yourPlan = (html: string): string => html.slice(html.indexOf('id="your-plan"'), html.indexOf('id="billing-group"') > 0 ? html.indexOf('id="billing-group"') : undefined);
 
 beforeEach(() => {
@@ -168,11 +168,21 @@ describe("Your plan: the discount line and the promo link are one decision, from
     expect(controls(plan), "a discount to come: no promo link").not.toContain("promo");
   });
 
-  it("a SPENT discount (still attached, but the next invoice no longer carries it): no line, and the promo link is back", async () => {
+  it("a SPENT discount (still attached, but the next invoice no longer carries it): no line, and no promo link either, since a code would replace it", async () => {
     h.overview = overview({ discount: coupon({ percent_off: 35, duration: "once" }), upcoming: SPENT });
     const plan = yourPlan(await render());
     expect(plan).not.toContain('data-testid="discount-line"');
-    expect(controls(plan).filter((c) => c === "promo")).toHaveLength(1);
+    expect(controls(plan)).not.toContain("promo");
+  });
+
+  // I3 (final review): a payer who cancels has no upcoming invoice, so "is the discount still to come" cannot be answered and the old gate let the
+  // promo link back in over the 35 percent sale; a code then REPLACED it. The gate is the discount itself.
+  it("a cancelling payer who still carries the sale discount is not offered a promo code", async () => {
+    h.cancelAtPeriodEnd = true;
+    h.overview = overview({ discount: coupon({ percent_off: 35, duration: "once" }), upcoming: null });
+    const plan = yourPlan(await render());
+    expect(plan, "the plan card is drawn (Stripe answered), so a promo link COULD have been").toContain(t(enUi, "billing.yourPlan"));
+    expect(controls(plan)).not.toContain("promo");
   });
 
   it("no discount at all: the promo link, once, and no line; with Stripe unable to say what is next, nothing is announced", async () => {
@@ -201,6 +211,16 @@ describe("Your plan: the discount line and the promo link are one decision, from
     const plan = yourPlan(await render());
     const price = /data-testid="your-plan-price"[^>]*>[\s\S]*?<b[^>]*>([^<]*)<\/b>/.exec(plan);
     expect(price?.[1]).toBe(`$22.48${enUi["billing.perMo"]}`);
+  });
+
+  // I1 + I2 (final review): the price line is what the plan recurs at, not the subtotal with a proration in it, and a taxed invoice says "plus tax".
+  it("the price line is the recurring amount, not the invoice subtotal with a pending proration, and says plus tax on a taxed invoice", async () => {
+    h.overview = overview({
+      upcoming: { amountMinor: 4497, listMinor: 3748, recurringMinor: 2998, exTaxMinor: 3748, taxMinor: 749, discountMinor: 0, currency: "usd" },
+    });
+    const plan = yourPlan(await render());
+    const price = /data-testid="your-plan-price"[^>]*>[\s\S]*?<b[^>]*>([^<]*)<\/b>/.exec(plan);
+    expect(price?.[1]).toBe(`$29.98${enUi["billing.perMo"]} ${enUi["billing.summary.plusTax"]}`);
   });
 
   it("with no Stripe read (no customer yet): Cancel is still there, and there is no promo link and no line", async () => {

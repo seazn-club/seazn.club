@@ -373,8 +373,29 @@ describe("refusals that name their own sentence", () => {
     });
   });
 
+  // I3 (final review): a code REPLACES the subscription's discounts, so one over a live sale would silently drop the sale. The server refuses, whatever
+  // the page offered.
+  it("a promo code over a discount already on the subscription is refused 409 promo_discount_active, and nothing is looked up or changed", async () => {
+    db.sub = sub({ plan_key: "pro" });
+    stripeMock.retrieveSubscription.mockResolvedValue({ discounts: [{ id: "di_sale" }] });
+    await expect(applyPromoCode(ORG_ID, "TENOFF")).rejects.toMatchObject({ status: 409, code: "promo_discount_active" });
+    expect(stripeMock.listPromotionCodes).not.toHaveBeenCalled();
+    expect(stripeMock.updateSubscription).not.toHaveBeenCalled();
+  });
+
+  it("a promo code on a subscription with no discount is applied as the subscription's discount", async () => {
+    db.sub = sub({ plan_key: "pro" });
+    stripeMock.retrieveSubscription.mockResolvedValue({ discounts: [] });
+    stripeMock.listPromotionCodes.mockResolvedValue({ data: [{ id: "promo_ten" }] });
+    stripeMock.updateSubscription.mockResolvedValue({ discounts: [] });
+    await applyPromoCode(ORG_ID, "TENOFF");
+    expect(stripeMock.updateSubscription).toHaveBeenCalledTimes(1);
+    expect(stripeMock.updateSubscription.mock.calls[0]![1]).toMatchObject({ discounts: [{ promotion_code: "promo_ten" }] });
+  });
+
   it("a promo code Stripe does not know is 400 promo_invalid", async () => {
     db.sub = sub({ plan_key: "pro" });
+    stripeMock.retrieveSubscription.mockResolvedValue({ discounts: [] });
     stripeMock.listPromotionCodes.mockResolvedValue({ data: [] });
     await expect(applyPromoCode(ORG_ID, "NOPE")).rejects.toMatchObject({ status: 400, code: "promo_invalid" });
     expect(stripeMock.listPromotionCodes).toHaveBeenCalledTimes(1);

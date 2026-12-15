@@ -17,7 +17,6 @@ import {
 import { BillingUsageBars } from "@/components/billing-usage-bars";
 import { BillingDiscountLine } from "@/components/billing-discount-line";
 import { Tip } from "@/components/ui/tip";
-import { discountUnspent } from "@/lib/billing-manage";
 import type { SummaryModel, SummaryViewer } from "@/lib/billing-summary";
 import type { UsageRow } from "@/lib/billing-usage";
 import type { communityPlanRows, proPlanRows, PlanRow } from "@/lib/billing-plan-rows";
@@ -250,6 +249,7 @@ export function YourPlanSection({
                 <b className="whitespace-nowrap font-semibold tabular-nums text-slate-800">
                   {formatMinor(summary.youPay.amountMinor, asCurrency(summary.youPay.currency), locale)}
                   {t(dict, summary.youPay.per === "yr" ? "billing.perYr" : "billing.perMo")}
+                  {summary.youPay.plusTax && ` ${t(dict, "billing.summary.plusTax")}`}
                 </b>
               </div>
             )}
@@ -271,9 +271,10 @@ export function YourPlanSection({
               {showResume && <ResumeSubscriptionButton planKey={planKey} />}
               {showCancel && <CancelSubscriptionButton periodEnd={periodEndIso} planKey={planKey} />}
             </div>
-            {/* The promo code is a quiet link at the foot, and is offered only while no discount is still to come (one shows the line
-                above instead). The same predicate decides both, so the line and the link are never on the page together. */}
-            {overview && !discountUnspent(overview.discount, overview.upcoming) && <PromoCodeLink />}
+            {/* The promo code is a quiet link at the foot, and is offered only while NO discount is attached: a code REPLACES whatever the
+                subscription carries, so it must not be offered over a sale (a cancelling payer has no upcoming invoice, yet still carries the
+                sale). The server refuses the same case (`applyPromoCode`, `promo_discount_active`), so the link and the refusal agree. */}
+            {overview && !overview.discount && <PromoCodeLink />}
             {/* The Pro -> Pro Plus upsell (PlanKeySwitcher) and the Plus
                 priority-support mailto that used to sit here are gone with
                 the plan (entitlements v18, V393) — Pro is the ceiling of

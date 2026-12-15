@@ -354,8 +354,9 @@ export default async function BillingPage({
     creditMinor: overview?.creditMinor ?? 0,
     currency: overview?.currency ?? currency,
     orgs: orgsFacts,
-    // Only a guest owner is told who pays (their display name; never an email or an instrument).
-    coveredBy: isGuestOwner ? { payerName: payer?.payer_name ?? null } : null,
+    // Every viewer who does not pay is told the organisation is billed by someone else (a plain member reads "You pay: Nothing" otherwise); only
+    // a guest owner is told WHO (their display name; never an email or an instrument).
+    coveredBy: !isPayer ? { payerName: isGuestOwner ? (payer?.payer_name ?? null) : null } : null,
   });
   // The ONE real control `summaryAction` names: each exists once on the page (Your plan keeps only the ones the summary is not carrying).
   const summaryActionNode = (() => {
@@ -448,7 +449,7 @@ export default async function BillingPage({
           dict={dict}
           locale={locale}
           action={summaryActionNode}
-          tip={isGuestOwner ? <Tip id="billing.billed-by" className="ml-1 align-middle" /> : undefined}
+          tip={!isPayer ? <Tip id="billing.billed-by" className="ml-1 align-middle" /> : undefined}
         />
 
         {/* The four sections, in two columns from `md` and in ONE DOM: the order below is the phone order, and on a wide screen the columns fill

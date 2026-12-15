@@ -64,6 +64,8 @@ export function BillingSummary({
   tip?: ReactNode;
 }) {
   const money = (minor: number, currency: string, suffix = "") => `${formatMinor(minor, asCurrency(currency), locale)}${suffix}`;
+  // "plus tax" on a figure that is before the tax the invoice adds (final review I2): the next charge's own total is the one figure that carries it.
+  const plusTax = t(dict, "billing.summary.plusTax");
   const per = model.cadence === "annual" ? t(dict, "billing.perYr") : model.cadence === "monthly" ? t(dict, "billing.perMo") : "";
   const plan = planLabel(model.planKey);
 
@@ -79,30 +81,33 @@ export function BillingSummary({
 
   const facts: Fact[] = [];
 
-  // You pay
+  // You pay. A covered viewer whose payer is not named (a member) is told the organisation is billed by someone else, in the note below, instead
+  // of "You pay: Nothing", which reads as "this organisation pays nothing".
   const pay = model.youPay;
-  facts.push({
-    id: "billing-summary-pay",
-    label: t(dict, "billing.summary.youPay"),
-    main:
-      pay.kind === "amount"
-        ? money(pay.amountMinor, pay.currency, t(dict, pay.per === "yr" ? "billing.perYr" : "billing.perMo"))
-        : pay.kind === "trial"
-          ? t(dict, "billing.summary.nothingToday")
-          : pay.kind === "ended"
-            ? t(dict, "billing.summary.nothingMore")
-            : pay.kind === "nothing"
-              ? t(dict, "billing.summary.nothing")
-              : "—",
-    sub:
-      pay.kind === "trial" && pay.untilIso
-        ? t(dict, "billing.summary.freeUntil", { date: fmtDate(pay.untilIso, locale) })
-        : pay.kind === "ended" && pay.untilIso
-          ? t(dict, "billing.summary.paidThrough", { date: fmtDate(pay.untilIso, locale) })
-          : pay.kind === "nothing" && model.viewer === "community"
-            ? t(dict, "billing.summary.communityFree")
-            : undefined,
-  });
+  if (model.viewer !== "covered" || model.covered?.payerName) {
+    facts.push({
+      id: "billing-summary-pay",
+      label: t(dict, "billing.summary.youPay"),
+      main:
+        pay.kind === "amount"
+          ? `${money(pay.amountMinor, pay.currency, t(dict, pay.per === "yr" ? "billing.perYr" : "billing.perMo"))}${pay.plusTax ? ` ${plusTax}` : ""}`
+          : pay.kind === "trial"
+            ? t(dict, "billing.summary.nothingToday")
+            : pay.kind === "ended"
+              ? t(dict, "billing.summary.nothingMore")
+              : pay.kind === "nothing"
+                ? t(dict, "billing.summary.nothing")
+                : "—",
+      sub:
+        pay.kind === "trial" && pay.untilIso
+          ? t(dict, "billing.summary.freeUntil", { date: fmtDate(pay.untilIso, locale) })
+          : pay.kind === "ended" && pay.untilIso
+            ? t(dict, "billing.summary.paidThrough", { date: fmtDate(pay.untilIso, locale) })
+            : pay.kind === "nothing" && model.viewer === "community"
+              ? t(dict, "billing.summary.communityFree")
+              : undefined,
+    });
+  }
 
   // Paid by (a guest owner is told who pays; nobody else is)
   if (model.covered?.payerName) {
@@ -122,27 +127,37 @@ export function BillingSummary({
     if (next.kind === "ending") {
       main = t(dict, "billing.proUntil", { plan, date });
     } else if (next.kind === "trial") {
-      if (next.amountMinor === null || next.listMinor === null) main = t(dict, "billing.summary.trialEnds", { date });
-      else if (next.discountPercent !== null && next.discountMonths !== null && model.cadence !== null && model.cadence !== "free") {
+      const cur = next.currency ?? model.currency;
+      if (next.amountMinor === null) main = t(dict, "billing.summary.trialEnds", { date });
+      else if (
+        next.discountPercent !== null &&
+        next.discountMonths !== null &&
+        next.exTaxMinor !== null &&
+        next.recurringMinor !== null &&
+        model.cadence !== null &&
+        model.cadence !== "free"
+      ) {
         // The sale's own sentence (lib/discount-pro-copy.ts decides "first month" / "first N monthly payments" / "first year"), over Stripe's
         // upcoming-invoice figures rather than the one-seat catalogue price: a group of several organisations is invoiced for all of them.
+        // Both figures are BEFORE tax (the total would put VAT in the first and none in the "then"), and a taxed invoice says so once.
         main = t(dict, "billing.summary.trialThenSale", {
           date,
-          sale: proFirstPaymentSentence({
-            dict,
-            interval: model.cadence,
-            months: next.discountMonths,
-            first: money(next.amountMinor, model.currency),
-            then: money(next.listMinor, model.currency),
-          }),
+          sale:
+            proFirstPaymentSentence({
+              dict,
+              interval: model.cadence,
+              months: next.discountMonths,
+              first: money(next.exTaxMinor, cur),
+              then: money(next.recurringMinor, cur),
+            }) + (next.plusTax ? ` ${plusTax}` : ""),
         });
-      } else main = t(dict, "billing.summary.trialThen", { date, amount: money(next.amountMinor, model.currency, per) });
+      } else main = t(dict, "billing.summary.trialThen", { date, amount: money(next.amountMinor, cur, per) });
       if (next.discountPercent !== null) sub = t(dict, "billing.summary.chargeDiscount", { percent: next.discountPercent });
     } else if (next.kind === "charge") {
       main =
         next.amountMinor === null
           ? t(dict, "billing.renews", { date })
-          : t(dict, "billing.summary.chargeOn", { amount: money(next.amountMinor, model.currency), date });
+          : t(dict, "billing.summary.chargeOn", { amount: money(next.amountMinor, next.currency ?? model.currency), date });
       if (next.amountMinor !== null && next.discountPercent !== null) {
         sub = t(dict, "billing.summary.chargeDiscount", { percent: next.discountPercent });
       }
@@ -249,17 +264,19 @@ export function BillingSummary({
         </div>
       )}
 
-      <dl className={`mt-4 grid min-w-0 grid-cols-1 gap-4 border-t border-slate-100 pt-4 xs:grid-cols-2 ${columns}`}>
-        {facts.map((f) => (
-          <div key={f.id} data-testid={f.id} className={`min-w-0${f.wide ? " xs:col-span-2 md:col-span-1" : ""}`}>
-            <dt className="text-xs text-slate-500">{f.label}</dt>
-            <dd className="min-w-0 text-sm text-slate-600 [overflow-wrap:anywhere]">
-              <b className="block min-w-0 font-semibold text-slate-800">{f.main}</b>
-              {f.sub && <span className="block text-xs text-slate-500">{f.sub}</span>}
-            </dd>
-          </div>
-        ))}
-      </dl>
+      {facts.length > 0 && (
+        <dl className={`mt-4 grid min-w-0 grid-cols-1 gap-4 border-t border-slate-100 pt-4 xs:grid-cols-2 ${columns}`}>
+          {facts.map((f) => (
+            <div key={f.id} data-testid={f.id} className={`min-w-0${f.wide ? " xs:col-span-2 md:col-span-1" : ""}`}>
+              <dt className="text-xs text-slate-500">{f.label}</dt>
+              <dd className="min-w-0 text-sm text-slate-600 [overflow-wrap:anywhere]">
+                <b className="block min-w-0 font-semibold text-slate-800">{f.main}</b>
+                {f.sub && <span className="block text-xs text-slate-500">{f.sub}</span>}
+              </dd>
+            </div>
+          ))}
+        </dl>
+      )}
 
       {/* The credit is NOT netted off the next payment's amount; it applies when the invoice is paid, and this line says so. */}
       {model.creditMinor > 0 && (

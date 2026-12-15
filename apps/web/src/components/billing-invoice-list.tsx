@@ -96,7 +96,7 @@ export function InvoiceList({
       {folded.length > 0 && (
         <details data-testid="invoices-all" className="border-t border-slate-100">
           <summary className="min-h-[44px] cursor-pointer list-none py-2.5 text-xs font-semibold text-purple-600 hover:underline [&::-webkit-details-marker]:hidden">
-            {t(dict, "billing.invoices.all", { n: invoices.length })}
+            {t(dict, "billing.invoices.earlier", { n: folded.length })}
           </summary>
           <ul className="divide-y divide-slate-100 border-t border-slate-100">
             {folded.map((inv) => (

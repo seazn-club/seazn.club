@@ -138,7 +138,7 @@ const overview = (over: Record<string, unknown> = {}) => ({
   billingAddress: null,
   taxIds: [],
   discount: null,
-  upcoming: { amountMinor: 2248, listMinor: 2248, discountMinor: 0, currency: "usd" },
+  upcoming: { amountMinor: 2248, listMinor: 2248, recurringMinor: 2248, exTaxMinor: 2248, taxMinor: 0, discountMinor: 0, currency: "usd" },
   ...over,
 });
 

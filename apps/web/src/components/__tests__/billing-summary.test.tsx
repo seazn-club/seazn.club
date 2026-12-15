@@ -31,10 +31,21 @@ const plain = (html: string) =>
     .trim();
 
 const CARD = { id: "pm_1", brand: "visa", last4: "4242", expMonth: 8, expYear: 2028, isDefault: true, copyIds: ["pm_1"] };
-const PLAIN = upcomingFrom({ total: 2248, subtotal: 2248, currency: "usd", total_discount_amounts: [] });
-const SALE = upcomingFrom({ total: 8384, subtotal: 12899, currency: "usd", total_discount_amounts: [{ amount: 4515 }] });
+// An upcoming invoice's lines as Stripe returns them: one subscription line at the list price.
+const lines = (amount: number) => ({ data: [{ amount, parent: { type: "subscription_item_details", subscription_item_details: { proration: false } } }], has_more: false });
+const PLAIN = upcomingFrom({ total: 2248, subtotal: 2248, currency: "usd", total_discount_amounts: [], lines: lines(2248) });
+const SALE = upcomingFrom({ total: 8384, subtotal: 12899, currency: "usd", total_discount_amounts: [{ amount: 4515 }], lines: lines(12899) });
 // The same measured rule on the monthly list invoice (14.99: 35 percent is 5.25 off, so 9.74).
-const SALE_MONTHLY = upcomingFrom({ total: 974, subtotal: 1499, currency: "usd", total_discount_amounts: [{ amount: 525 }] });
+const SALE_MONTHLY = upcomingFrom({ total: 974, subtotal: 1499, currency: "usd", total_discount_amounts: [{ amount: 525 }], lines: lines(1499) });
+// A UK payer on the same monthly sale: VAT at 20 percent on 9.74 is 1.95, so the invoice total is 11.69 while the sale's own figures are before tax.
+const SALE_MONTHLY_TAXED = upcomingFrom({
+  total: 1169,
+  subtotal: 1499,
+  currency: "gbp",
+  total_discount_amounts: [{ amount: 525 }],
+  total_taxes: [{ amount: 195, tax_behavior: "exclusive" }],
+  lines: lines(1499),
+});
 const coupon = (duration: "once" | "repeating", months?: number) =>
   discountSummary([
     { id: "di_x", source: { type: "coupon", coupon: { id: "co_x", name: "Pro sale", percent_off: 35, duration, duration_in_months: months } }, promotion_code: null },
@@ -135,6 +146,30 @@ describe("<BillingSummary>: the four facts and the one action", () => {
     for (const [name, over, sentence] of cases) expect(plain(render(over)), name).toContain(`Trial ends Dec 28, 2026 · ${sentence}`);
   });
 
+  // I2 (final review): the first payment and the "then" figure of one sentence are on one basis, before tax, and the sentence says so once. The
+  // invoice total (with the VAT) is for Next charge alone, where it is what will be charged.
+  it("a taxed trial: the sale sentence's two figures are both before tax and say plus tax; You pay says it too", () => {
+    const trial = { status: "trialing" as const, trialEndIso: "2026-12-28T10:00:00.000Z", trialDaysLeft: 14, interval: "monthly" as const, discount: coupon("once"), orgs: null };
+    const text = plain(render({ ...trial, upcoming: SALE_MONTHLY_TAXED, currency: "gbp" }));
+    expect(text).toContain(`Trial ends Dec 28, 2026 · then £9.74 for your first month, then £14.99/mo ${t(EN, "billing.summary.plusTax")}`);
+    expect(text, "the invoice total with its VAT is not a figure of the sentence").not.toContain("£11.69");
+    const active = plain(render({ upcoming: SALE_MONTHLY_TAXED, currency: "gbp" }));
+    expect(active).toContain(`You pay £14.99/mo ${t(EN, "billing.summary.plusTax")}`);
+    expect(active, "Next charge is the true total, VAT included").toContain("Next charge £11.69 on Dec 28, 2026");
+  });
+
+  it("an untaxed invoice says no plus tax anywhere", () => {
+    expect(plain(render({}))).not.toContain(t(EN, "billing.summary.plusTax"));
+  });
+
+  // m1 (final review): the figures are the invoice's, so the symbol is the invoice's currency even when the subscription row says another.
+  it("Next charge prints in the invoice's currency, not the row's", () => {
+    const gbp = upcomingFrom({ total: 1499, subtotal: 1499, currency: "gbp", lines: lines(1499) });
+    const text = plain(render({ upcoming: gbp, currency: "usd" }));
+    expect(text).toContain("Next charge £14.99 on Dec 28, 2026");
+    expect(text).toContain("You pay £14.99/mo");
+  });
+
   it("a cancelling plan says what ends and when, not a charge", () => {
     const text = plain(render({ cancelAtPeriodEnd: true, upcoming: null, interval: "annual", periodEndIso: "2027-12-07T10:00:00.000Z" }));
     expect(text).toContain("Pro until Dec 7, 2027 — then Community");
@@ -192,6 +227,19 @@ describe("<BillingSummary>: Community and the covered viewer", () => {
     expect(html).toMatch(/<dl class="[^"]*\bmin-w-0\b[^"]*">/);
     expect(html).toContain('<div data-testid="billing-summary-paid-by" class="min-w-0">');
     expect(html).toMatch(/<dd class="min-w-0 [^"]*"><b class="block min-w-0 [^"]*"><span class="block min-w-0 truncate">/);
+  });
+});
+
+describe("<BillingSummary>: a covered member", () => {
+  // m9 (final review): a plain member of a covered organisation read "You pay: Nothing", which says "this organisation pays nothing". They are
+  // told the organisation is billed by someone else instead (the guest owner's note, unnamed: nobody but the guest owner is told who pays).
+  it("is told the organisation is billed by someone else, with no 'You pay' fact and no name", () => {
+    const html = render({ viewer: "covered", coveredBy: { payerName: null }, cards: [], upcoming: null, interval: null, orgs: null });
+    const text = plain(html);
+    expect(text).toContain(t(EN, "billing.billedBy.unnamed"));
+    expect(html).not.toContain("billing-summary-pay");
+    expect(text).not.toContain("You pay");
+    expect(html, "no empty fact grid").not.toContain("<dl");
   });
 });
 

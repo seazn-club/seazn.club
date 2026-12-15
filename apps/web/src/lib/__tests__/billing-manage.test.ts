@@ -503,6 +503,10 @@ describe("discountSummary", () => {
 });
 
 describe("upcomingFrom", () => {
+  // A subscription line and a proration line, shaped like a dahlia upcoming invoice's `lines.data[]`.
+  const sub = (amount: number) => ({ amount, parent: { type: "subscription_item_details", subscription_item_details: { proration: false } } });
+  const proration = (amount: number) => ({ amount, parent: { type: "subscription_item_details", subscription_item_details: { proration: true } } });
+
   it("reads the next charge, the list price and the discount off Stripe's upcoming invoice", () => {
     expect(
       upcomingFrom({
@@ -510,8 +514,17 @@ describe("upcomingFrom", () => {
         subtotal: 12899,
         currency: "usd",
         total_discount_amounts: [{ amount: 4515 }],
+        lines: { data: [sub(12899)], has_more: false },
       }),
-    ).toEqual({ amountMinor: 8384, listMinor: 12899, discountMinor: 4515, currency: "usd" });
+    ).toEqual({
+      amountMinor: 8384,
+      listMinor: 12899,
+      recurringMinor: 12899,
+      exTaxMinor: 8384,
+      taxMinor: 0,
+      discountMinor: 4515,
+      currency: "usd",
+    });
   });
 
   it("sums every discount entry, and reads a missing or null list as no discount", () => {
@@ -521,6 +534,46 @@ describe("upcomingFrom", () => {
     ).toBe(3000);
     expect(upcomingFrom({ total: 10000, subtotal: 10000, currency: "eur" }).discountMinor).toBe(0);
     expect(upcomingFrom({ total: 10000, subtotal: 10000, currency: "eur", total_discount_amounts: null }).discountMinor).toBe(0);
+  });
+
+  // I1 (final review): a mid-month add on a monthly bill leaves a proration on the NEXT invoice, so its subtotal is not what the plan recurs
+  // at. 2 x 14.99 recurs at 29.98; the invoice subtotal reads 37.48 with a 7.50 proration in it.
+  it("the recurring amount is the subscription's own lines, never a proration riding on the invoice", () => {
+    const got = upcomingFrom({
+      total: 3748,
+      subtotal: 3748,
+      currency: "usd",
+      lines: { data: [proration(750), sub(1499), sub(1499)], has_more: false },
+    });
+    expect(got.listMinor, "the invoice's subtotal still includes the proration").toBe(3748);
+    expect(got.recurringMinor).toBe(2998);
+  });
+
+  it("the recurring amount is unknown (null), not guessed, when the line list is capped, absent or holds no subscription line", () => {
+    const capped = upcomingFrom({ total: 3748, subtotal: 3748, currency: "usd", lines: { data: [sub(1499)], has_more: true } });
+    expect(capped.recurringMinor).toBeNull();
+    expect(upcomingFrom({ total: 1499, subtotal: 1499, currency: "usd" }).recurringMinor).toBeNull();
+    expect(upcomingFrom({ total: 750, subtotal: 750, currency: "usd", lines: { data: [proration(750)], has_more: false } }).recurringMinor).toBeNull();
+  });
+
+  // I2 (final review): the invoice total carries exclusive tax, the subtotal and the recurring lines do not. The tax is Stripe's own
+  // `total_taxes`, and only an EXCLUSIVE entry is added on top of a list figure.
+  it("carries the exclusive tax Stripe added, and the total without it", () => {
+    const got = upcomingFrom({
+      total: 1799,
+      subtotal: 1499,
+      currency: "gbp",
+      total_taxes: [{ amount: 300, tax_behavior: "exclusive" }],
+      lines: { data: [sub(1499)], has_more: false },
+    });
+    expect(got.amountMinor).toBe(1799);
+    expect(got.taxMinor).toBe(300);
+    expect(got.exTaxMinor).toBe(1499);
+  });
+
+  it("an inclusive tax is already inside every figure, so it is no \"plus tax\"; a null tax list is no tax", () => {
+    expect(upcomingFrom({ total: 1499, subtotal: 1499, currency: "gbp", total_taxes: [{ amount: 250, tax_behavior: "inclusive" }] }).taxMinor).toBe(0);
+    expect(upcomingFrom({ total: 1499, subtotal: 1499, currency: "gbp", total_taxes: null }).taxMinor).toBe(0);
   });
 });
 

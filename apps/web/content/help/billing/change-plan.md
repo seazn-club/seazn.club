@@ -56,7 +56,7 @@ If the payment is still not made 14 days after the plan became past due, your or
 
 When you pay by card, the payer manages everything on **Plan & Billing**: **Payment methods**, the **Billing address**, tax IDs and **Invoices**.
 
-**Invoices** shows your latest three. Press **All invoices** to open the rest of the list.
+**Invoices** shows your latest three. Press **Earlier invoices** to open the rest of the list.
 
 **Payment methods** lists each card once, even when Stripe holds more than one copy of it. The card marked **default** is the card charged for renewals and for **Retry payment**. To change it, choose **Make default** on another card. The default card has no **Remove** button. Removing any other card takes it off the account for good.
 

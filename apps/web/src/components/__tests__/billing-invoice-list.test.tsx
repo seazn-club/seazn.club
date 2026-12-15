@@ -76,8 +76,9 @@ describe("InvoiceList initialCount (the payer's list shows the latest three and 
     expect(html).toContain('<details data-testid="invoices-all"');
     expect(numbers(visible), "the first three stay visible, in order").toEqual([1, 2, 3]);
     expect(numbers(folded), "the other two are inside the expander").toEqual([4, 5]);
-    // The label is the key's own text, with the count of every invoice (what the expander opens to).
-    expect(plain(folded)).toContain(t(dict, "billing.invoices.all", { n: five.length }));
+    // The label is the key's own text, with the count of the rows the expander opens to: the page fetches only the latest 24, so it never
+    // claims to be "all" of anything (final review m6).
+    expect(plain(folded)).toContain(t(dict, "billing.invoices.earlier", { n: 2 }));
     expect(numbers(visible).length + numbers(folded).length, "anti-vacuity: all five rows are drawn").toBe(five.length);
   });
 

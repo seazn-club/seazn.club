@@ -20,6 +20,10 @@ import { orgScopeHeaders } from "@/lib/org-scope";
 /** The promo route's refusal for a code Stripe does not know or that is spent (server/usecases/billing-manage.ts `applyPromoCode`). */
 export const PROMO_INVALID = "promo_invalid";
 
+/** The promo route's refusal when a discount is already on the subscription: a code REPLACES it, so applying one over a live sale would drop the
+ *  sale (`applyPromoCode`). */
+export const PROMO_DISCOUNT_ACTIVE = "promo_discount_active";
+
 /** The interval switch's refusal when the pinned proration moment no longer fits the period (`applyIntervalChange`). Not the attach
  *  flow's `preview_expired`: that one tells the payer about adding an organisation, which this is not. */
 export const INTERVAL_PREVIEW_EXPIRED = "interval_preview_expired";
@@ -27,6 +31,7 @@ export const INTERVAL_PREVIEW_EXPIRED = "interval_preview_expired";
 /** Refusal codes that name one billing sentence of their own. (The attach refusals live in `attachRefusalKey`.) */
 const CODE_KEYS: Readonly<Record<string, MessageKey>> = {
   [PROMO_INVALID]: "billing.promo.invalid",
+  [PROMO_DISCOUNT_ACTIVE]: "billing.promo.discountActive",
   [INTERVAL_PREVIEW_EXPIRED]: "billing.error.previewExpired",
 };
 

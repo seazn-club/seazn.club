@@ -5,7 +5,9 @@
 //      checkout button, or an anchor link) and hands it to the card; nothing here knows how a control looks.
 //   2. `nextCharge`: what is the next charge, amount first? Every figure is Stripe's upcoming invoice (`BillingOverview.upcoming`); nothing is
 //      computed from a price or a coupon on our side. `amountMinor` is the invoice TOTAL with the account credit NOT netted, so the card
-//      never says the card is charged: it says what the next invoice is.
+//      never says the card is charged: it says what the next invoice is. It is also the only figure with tax in it: a sentence that sets
+//      two figures side by side (the sale's "first payment, then ...") uses `exTaxMinor` and `recurringMinor`, both before tax, and says
+//      "plus tax" when `plusTax` (final review I2).
 //   3. `summaryModel`: everything the card prints, composed from the two above plus the plan, the card and the organisation numbers.
 //
 // No Stripe, DB or React imports: every branch is unit-tested (lib/__tests__/billing-summary.test.ts).
@@ -90,16 +92,44 @@ export interface NextChargeInput {
 
 export interface NextCharge {
   kind: NextChargeKind;
-  /** The next invoice's total in minor units; null when Stripe could not be asked, and for an ending or absent charge. */
+  /** The next invoice's total in minor units, WITH exclusive tax: the true charge. Null when Stripe could not be asked, and for an ending or
+   *  absent charge. */
   amountMinor: number | null;
-  /** The next invoice's list amount (before the discount); null when `amountMinor` is. */
-  listMinor: number | null;
+  /** The same total without the exclusive tax: the first-payment figure of a sale sentence, on the basis of `recurringMinor`. */
+  exTaxMinor: number | null;
+  /** What the plan recurs at (before any discount, before tax, prorations left out); null when Stripe could not vouch for it. */
+  recurringMinor: number | null;
+  /** The invoice carries exclusive tax, so `exTaxMinor` and `recurringMinor` are "plus tax" figures. */
+  plusTax: boolean;
+  /** The invoice's own currency: every figure above is in it, whatever the subscription row's currency column says. */
+  currency: string | null;
   discountPercent: number | null;
   discountMonths: number | null;
   dateIso: string | null;
 }
 
-const NO_FIGURES = { amountMinor: null, listMinor: null, discountPercent: null, discountMonths: null } as const;
+const NO_FIGURES = {
+  amountMinor: null,
+  exTaxMinor: null,
+  recurringMinor: null,
+  plusTax: false,
+  currency: null,
+  discountPercent: null,
+  discountMonths: null,
+} as const;
+
+/** The invoice-derived figures of a next charge, shared by the trial and the plain charge. */
+function figures(s: NextChargeInput, upcoming: UpcomingInvoice) {
+  return {
+    amountMinor: upcoming.amountMinor,
+    exTaxMinor: upcoming.exTaxMinor,
+    recurringMinor: upcoming.recurringMinor,
+    plusTax: upcoming.taxMinor > 0,
+    currency: upcoming.currency,
+    discountPercent: s.discountPercent,
+    discountMonths: s.discountMonths,
+  };
+}
 
 /**
  * What the next charge reads. A lapsed plan, a cancelled or suspended row has none; a subscription set to cancel names the date it ends;
@@ -113,30 +143,17 @@ export function nextCharge(s: NextChargeInput): NextCharge {
   if (s.status === "trialing") {
     if (!s.trialEndIso) return none;
     if (!s.upcoming) return { kind: "trial", ...NO_FIGURES, dateIso: s.trialEndIso };
-    return {
-      kind: "trial",
-      amountMinor: s.upcoming.amountMinor,
-      listMinor: s.upcoming.listMinor,
-      discountPercent: s.discountPercent,
-      discountMonths: s.discountMonths,
-      dateIso: s.trialEndIso,
-    };
+    return { kind: "trial", ...figures(s, s.upcoming), dateIso: s.trialEndIso };
   }
   if (!s.periodEndIso) return none;
   if (!s.upcoming) return { kind: "charge", ...NO_FIGURES, dateIso: s.periodEndIso };
-  return {
-    kind: "charge",
-    amountMinor: s.upcoming.amountMinor,
-    listMinor: s.upcoming.listMinor,
-    discountPercent: s.discountPercent,
-    discountMonths: s.discountMonths,
-    dateIso: s.periodEndIso,
-  };
+  return { kind: "charge", ...figures(s, s.upcoming), dateIso: s.periodEndIso };
 }
 
-/** What the viewer pays for the plan: the recurring list amount, or why it is nothing. */
+/** What the viewer pays for the plan: the recurring amount per period (before any discount and before tax, prorations left out), or why it is
+ *  nothing. `plusTax` says the invoice adds tax on top of it. */
 export type YouPay =
-  | { kind: "amount"; amountMinor: number; currency: string; per: "mo" | "yr" }
+  | { kind: "amount"; amountMinor: number; currency: string; per: "mo" | "yr"; plusTax: boolean }
   | { kind: "nothing" }
   | { kind: "trial"; untilIso: string | null }
   | { kind: "ended"; untilIso: string | null }
@@ -220,9 +237,16 @@ function youPayFact(i: SummaryInput): YouPay {
   if (i.viewer !== "payer" || !i.isPaid || i.planLapsed || !i.hasStripeSubscription) return { kind: "nothing" };
   if (i.status === "trialing") return { kind: "trial", untilIso: i.trialEndIso };
   if (i.cancelAtPeriodEnd) return { kind: "ended", untilIso: i.periodEndIso };
-  // The recurring figure is the invoice's list amount (before the first-payments sale), per the plan's own interval.
-  if (!i.upcoming || !i.interval) return { kind: "unknown" };
-  return { kind: "amount", amountMinor: i.upcoming.listMinor, currency: i.upcoming.currency, per: i.interval === "annual" ? "yr" : "mo" };
+  // The recurring figure is what the plan's own lines recur at, per its interval: not the invoice subtotal, which also carries any proration
+  // pending on it (a second organisation added mid-month would read 37.48 for a 29.98 plan). Unknown when Stripe's lines cannot vouch for it.
+  if (!i.upcoming || !i.interval || i.upcoming.recurringMinor === null) return { kind: "unknown" };
+  return {
+    kind: "amount",
+    amountMinor: i.upcoming.recurringMinor,
+    currency: i.upcoming.currency,
+    per: i.interval === "annual" ? "yr" : "mo",
+    plusTax: i.upcoming.taxMinor > 0,
+  };
 }
 
 /** Everything the summary card prints, from the facts the page already read. */

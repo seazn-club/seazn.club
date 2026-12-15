@@ -290,11 +290,13 @@ export function ProrationSummary({
   const charged = preview.dueTodayMinor > 0;
   const hasTax = preview.taxMinor > 0;
   // Stripe's preview carries the account's discount: say it is inside the figure above, so a smaller number than the list price does not
-  // look like a mistake. "First-payment" only for a discount that covers one payment, the rule the billing page's discount line follows.
+  // look like a mistake. "First-payment" only for a discount that covers one payment (the rule the billing page's discount line follows) AND
+  // only while the group is still trialing: that is the one moment this invoice IS the first payment. A one-month sale still carries a switch
+  // on day 20, past the first payment on day 14, and that invoice is the second (final review m2), so it reads the plain "your N% discount".
   const discountLine =
     preview.discountPercent === null ? null : (
       <p data-testid="proration-discount" className="mt-2 text-sm text-emerald-700">
-        {msg(preview.discountFirstPaymentOnly ? "billing.proration.includesDiscountFirst" : "billing.proration.includesDiscount", {
+        {msg(preview.discountFirstPaymentOnly && preview.trialing ? "billing.proration.includesDiscountFirst" : "billing.proration.includesDiscount", {
           percent: preview.discountPercent,
         })}
       </p>

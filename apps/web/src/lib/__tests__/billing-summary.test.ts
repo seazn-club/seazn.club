@@ -8,6 +8,11 @@ import { describe, expect, it } from "vitest";
 import { discountSummary, upcomingFrom } from "@/lib/billing-manage";
 import { nextCharge, summaryAction, summaryModel, type SummaryActionId } from "@/lib/billing-summary";
 
+// An upcoming invoice's lines as Stripe returns them: a subscription item's own line, and a proration riding on the same invoice.
+const subLine = (amount: number) => ({ amount, parent: { type: "subscription_item_details", subscription_item_details: { proration: false } } });
+const prorationLine = (amount: number) => ({ amount, parent: { type: "subscription_item_details", subscription_item_details: { proration: true } } });
+const linesOf = (...data: ReturnType<typeof subLine>[]) => ({ data, has_more: false });
+
 const base = {
   viewer: "payer" as const,
   isPaid: true,
@@ -57,9 +62,12 @@ describe("summaryAction: one action per state (addendum 2.2)", () => {
   });
 });
 
+// What a next charge carries when Stripe was not asked, or has nothing to say: no figure, no tax, no currency.
+const NONE = { amountMinor: null, exTaxMinor: null, recurringMinor: null, plusTax: false, currency: null, discountPercent: null, discountMonths: null };
+
 describe("nextCharge: amount first, built from Stripe's own upcoming invoice", () => {
-  const unspent = upcomingFrom({ total: 8384, subtotal: 12899, currency: "usd", total_discount_amounts: [{ amount: 4515 }] });
-  const plain = upcomingFrom({ total: 2248, subtotal: 2248, currency: "usd", total_discount_amounts: [] });
+  const unspent = upcomingFrom({ total: 8384, subtotal: 12899, currency: "usd", total_discount_amounts: [{ amount: 4515 }], lines: linesOf(subLine(12899)) });
+  const plain = upcomingFrom({ total: 2248, subtotal: 2248, currency: "usd", total_discount_amounts: [], lines: linesOf(subLine(2248)) });
   const input = {
     status: "active",
     planLapsed: false,
@@ -72,22 +80,61 @@ describe("nextCharge: amount first, built from Stripe's own upcoming invoice", (
   };
 
   it("an active subscription: the invoice total and the period's end", () => {
-    expect(nextCharge(input)).toEqual({ kind: "charge", amountMinor: 2248, listMinor: 2248, discountPercent: null, discountMonths: null, dateIso: "2026-12-28T10:00:00.000Z" });
+    expect(nextCharge(input)).toEqual({
+      kind: "charge",
+      amountMinor: 2248,
+      exTaxMinor: 2248,
+      recurringMinor: 2248,
+      plusTax: false,
+      currency: "usd",
+      discountPercent: null,
+      discountMonths: null,
+      dateIso: "2026-12-28T10:00:00.000Z",
+    });
+  });
+
+  // m1 (final review): the invoice's figures are in the INVOICE's currency, whatever the subscription row's currency column says.
+  it("names the invoice's own currency, so a row with another currency cannot put the wrong symbol on the figure", () => {
+    const gbp = upcomingFrom({ total: 1499, subtotal: 1499, currency: "gbp", lines: linesOf(subLine(1499)) });
+    expect(nextCharge({ ...input, upcoming: gbp }).currency).toBe("gbp");
+  });
+
+  // I2 (final review): a UK payer's invoice adds VAT to the total. The first payment and the recurring figure of a sentence are both
+  // before tax, and the model says so; the total stays the true charge.
+  it("a taxed invoice: the total keeps its tax, the sale figures do not, and the model says 'plus tax'", () => {
+    const taxed = upcomingFrom({
+      total: 1169 + 234,
+      subtotal: 1499,
+      currency: "gbp",
+      total_discount_amounts: [{ amount: 525 }],
+      total_taxes: [{ amount: 234, tax_behavior: "exclusive" }],
+      lines: linesOf(subLine(1499)),
+    });
+    expect(
+      nextCharge({ ...input, status: "trialing", trialEndIso: "2026-12-28T10:00:00.000Z", upcoming: taxed, discountPercent: 35, discountMonths: 1 }),
+    ).toMatchObject({ kind: "trial", amountMinor: 1403, exTaxMinor: 1169, recurringMinor: 1499, plusTax: true });
   });
 
   it("a trial: the end date, then the discounted first payment and the list price that follows", () => {
     expect(
       nextCharge({ ...input, status: "trialing", trialEndIso: "2026-12-28T10:00:00.000Z", upcoming: unspent, discountPercent: 35, discountMonths: 1 }),
-    ).toEqual({ kind: "trial", amountMinor: 8384, listMinor: 12899, discountPercent: 35, discountMonths: 1, dateIso: "2026-12-28T10:00:00.000Z" });
+    ).toEqual({
+      kind: "trial",
+      amountMinor: 8384,
+      exTaxMinor: 8384,
+      recurringMinor: 12899,
+      plusTax: false,
+      currency: "usd",
+      discountPercent: 35,
+      discountMonths: 1,
+      dateIso: "2026-12-28T10:00:00.000Z",
+    });
   });
 
   it("a trial with no upcoming invoice falls back to the date alone", () => {
     expect(nextCharge({ ...input, status: "trialing", trialEndIso: "2026-12-28T10:00:00.000Z", upcoming: null, discountPercent: 35 })).toEqual({
       kind: "trial",
-      amountMinor: null,
-      listMinor: null,
-      discountPercent: null,
-      discountMonths: null,
+      ...NONE,
       dateIso: "2026-12-28T10:00:00.000Z",
     });
   });
@@ -95,16 +142,13 @@ describe("nextCharge: amount first, built from Stripe's own upcoming invoice", (
   it("a subscription set to cancel names its last day, with no amount", () => {
     expect(nextCharge({ ...input, cancelAtPeriodEnd: true, upcoming: null })).toEqual({
       kind: "ending",
-      amountMinor: null,
-      listMinor: null,
-      discountPercent: null,
-      discountMonths: null,
+      ...NONE,
       dateIso: "2026-12-28T10:00:00.000Z",
     });
   });
 
   it("an active subscription whose upcoming invoice could not be read falls back to the renewal date alone", () => {
-    expect(nextCharge({ ...input, upcoming: null })).toEqual({ kind: "charge", amountMinor: null, listMinor: null, discountPercent: null, discountMonths: null, dateIso: "2026-12-28T10:00:00.000Z" });
+    expect(nextCharge({ ...input, upcoming: null })).toEqual({ kind: "charge", ...NONE, dateIso: "2026-12-28T10:00:00.000Z" });
   });
 
   it("a lapsed plan has no next charge", () => {
@@ -135,7 +179,7 @@ describe("summaryModel: the facts the card prints", () => {
     mirrorHasCard: true,
     hasOpenInvoice: false,
     hasOverview: true,
-    upcoming: upcomingFrom({ total: 2248, subtotal: 2248, currency: "usd", total_discount_amounts: [] }),
+    upcoming: upcomingFrom({ total: 2248, subtotal: 2248, currency: "usd", total_discount_amounts: [], lines: linesOf(subLine(2248)) }),
     discount: null,
     creditMinor: 0,
     currency: "usd",
@@ -145,11 +189,45 @@ describe("summaryModel: the facts the card prints", () => {
 
   it("an active monthly payer: what they pay, the next charge, the card, and the one action", () => {
     const m = summaryModel(model);
-    expect(m.youPay).toEqual({ kind: "amount", amountMinor: 2248, currency: "usd", per: "mo" });
-    expect(m.next).toEqual({ kind: "charge", amountMinor: 2248, listMinor: 2248, discountPercent: null, discountMonths: null, dateIso: "2026-12-28T10:00:00.000Z" });
+    expect(m.youPay).toEqual({ kind: "amount", amountMinor: 2248, currency: "usd", per: "mo", plusTax: false });
+    expect(m.next).toMatchObject({ kind: "charge", amountMinor: 2248, recurringMinor: 2248, plusTax: false, discountPercent: null, dateIso: "2026-12-28T10:00:00.000Z" });
     expect(m.card).toEqual({ kind: "card", brand: "visa", last4: "4242", expMonth: 8, expYear: 2028 });
     expect(m.action).toBe("changePlan");
     expect(m.orgs, "hidden until the group listing's helper fills it").toBeNull();
+  });
+
+  // I1 (final review): a monthly payer at 14.99 adds a second organisation on day 15. The next invoice carries 7.50 of proration, so its
+  // subtotal reads 37.48; the plan recurs at 29.98, and that is what "You pay" must say.
+  it("You pay is what the plan recurs at, never the invoice subtotal with a pending proration in it", () => {
+    const upcoming = upcomingFrom({
+      total: 3748,
+      subtotal: 3748,
+      currency: "usd",
+      lines: { data: [prorationLine(750), subLine(1499), subLine(1499)], has_more: false },
+    });
+    const m = summaryModel({ ...model, upcoming });
+    expect(upcoming.listMinor, "the premise: the invoice subtotal is the larger figure").toBe(3748);
+    expect(m.youPay).toEqual({ kind: "amount", amountMinor: 2998, currency: "usd", per: "mo", plusTax: false });
+    expect(m.next.amountMinor, "Next charge stays the true invoice total").toBe(3748);
+  });
+
+  it("You pay is unknown, not the subtotal, when Stripe's lines cannot vouch for the recurring amount", () => {
+    const capped = upcomingFrom({ total: 3748, subtotal: 3748, currency: "usd", lines: { data: [subLine(1499)], has_more: true } });
+    expect(summaryModel({ ...model, upcoming: capped }).youPay).toEqual({ kind: "unknown" });
+  });
+
+  // I2 (final review): VAT is on the invoice total only. "You pay" is before tax and says so.
+  it("a taxed payer: You pay is the list figure, flagged plus tax, beside a Next charge that carries the tax", () => {
+    const upcoming = upcomingFrom({
+      total: 1799,
+      subtotal: 1499,
+      currency: "gbp",
+      total_taxes: [{ amount: 300, tax_behavior: "exclusive" }],
+      lines: linesOf(subLine(1499)),
+    });
+    const m = summaryModel({ ...model, upcoming });
+    expect(m.youPay).toEqual({ kind: "amount", amountMinor: 1499, currency: "gbp", per: "mo", plusTax: true });
+    expect(m.next).toMatchObject({ amountMinor: 1799, plusTax: true, currency: "gbp" });
   });
 
   it("a trial with no card and an unspent discount: nothing today, the discount percent in the next line, and Add a card", () => {
@@ -161,11 +239,11 @@ describe("summaryModel: the facts the card prints", () => {
       cards: [],
       mirrorHasCard: false,
       discount,
-      upcoming: upcomingFrom({ total: 8384, subtotal: 12899, currency: "usd", total_discount_amounts: [{ amount: 4515 }] }),
+      upcoming: upcomingFrom({ total: 8384, subtotal: 12899, currency: "usd", total_discount_amounts: [{ amount: 4515 }], lines: linesOf(subLine(12899)) }),
     });
     expect(m.youPay.kind).toBe("trial");
     // A "once" coupon covers one payment: the sale's length reaches the card as 1 month (the monthly sentence; a yearly plan reads "first year").
-    expect(m.next).toMatchObject({ kind: "trial", amountMinor: 8384, listMinor: 12899, discountPercent: 35, discountMonths: 1 });
+    expect(m.next).toMatchObject({ kind: "trial", amountMinor: 8384, recurringMinor: 12899, discountPercent: 35, discountMonths: 1 });
     expect(m.card).toEqual({ kind: "none", addBeforeIso: "2026-12-28T10:00:00.000Z" });
     expect(m.action).toBe("addCard");
   });

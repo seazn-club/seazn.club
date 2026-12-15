@@ -4,7 +4,7 @@ import { headers } from "next/headers";
 import { getStripe } from "@/lib/stripe";
 import { sql } from "@/lib/db";
 import { HttpError } from "@/lib/errors";
-import { INTERVAL_PREVIEW_EXPIRED, PROMO_INVALID } from "@/lib/billing-error";
+import { INTERVAL_PREVIEW_EXPIRED, PROMO_DISCOUNT_ACTIVE, PROMO_INVALID } from "@/lib/billing-error";
 import { getActiveOrgId, requireUser } from "@/lib/auth";
 import { ORG_SCOPE_HEADER } from "@/lib/org-scope";
 import { orgBySlug } from "@/server/slug-resolve";
@@ -1109,6 +1109,14 @@ export async function applyPromoCode(
   if (!sub.stripe_subscription_id)
     throw new HttpError(400, "This organization has no Stripe subscription.");
   const stripe = getStripe();
+
+  // A code REPLACES the subscription's discounts (`buildApplyPromoParams` sets the whole list), so one applied over a live discount, the
+  // Pro sale above all, would silently drop it. The page does not offer the link while a discount is attached; this is the server's own
+  // answer to a request that bypasses the page, or one raced by a discount arriving after the page was drawn.
+  const live = await stripe.subscriptions.retrieve(sub.stripe_subscription_id);
+  if ((live.discounts ?? []).length > 0) {
+    throw new HttpError(409, "A discount is already on this plan.", PROMO_DISCOUNT_ACTIVE);
+  }
 
   const found = await stripe.promotionCodes.list({ code, active: true, limit: 1 });
   const promo = found.data[0];

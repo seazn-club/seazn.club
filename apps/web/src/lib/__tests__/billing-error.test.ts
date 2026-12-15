@@ -39,6 +39,8 @@ describe("billingErrorKey", () => {
     // The wire codes are the contract with the usecases (server/usecases/billing-manage.ts), pinned there by literal as well.
     expect(billingErrorKey({ status: 400, code: "promo_invalid" }, "billing.promo.error")).toBe("billing.promo.invalid");
     expect(billingErrorKey({ status: 400, code: "interval_preview_expired" }, "billing.error.change")).toBe("billing.error.previewExpired");
+    // A code refused because a discount is already on the plan (final review I3) says so, not the generic "could not apply".
+    expect(billingErrorKey({ status: 409, code: "promo_discount_active" }, "billing.promo.error")).toBe("billing.promo.discountActive");
     // The attach flow's own expiry code keeps the attach sentence: the two expiries are different truths.
     expect(billingErrorKey({ status: 409, code: "preview_expired" }, "billing.group.error")).toBe("billing.group.attach.previewExpired");
   });
@@ -48,13 +50,14 @@ describe("billingErrorKey", () => {
     const keys = [
       billingErrorKey({ status: 400, code: "promo_invalid" }, fallback),
       billingErrorKey({ status: 400, code: "interval_preview_expired" }, fallback),
+      billingErrorKey({ status: 409, code: "promo_discount_active" }, fallback),
       billingErrorKey({ status: 409, code: CARD_DECLINED }, fallback),
       billingErrorKey({ status: 401 }, fallback),
       billingErrorKey({ status: 403 }, fallback),
       billingErrorKey({ status: 502 }, fallback),
       billingErrorKey({ status: null }, fallback),
     ];
-    expect(keys).toHaveLength(7);
+    expect(keys).toHaveLength(8);
     for (const key of keys) {
       for (const [locale, dict] of Object.entries({ en: uiEn, es: uiEs, fr: uiFr, nl: uiNl }) as [string, Record<string, string>][]) {
         expect(dict[key], `${locale} ${key}`).toBeTypeOf("string");

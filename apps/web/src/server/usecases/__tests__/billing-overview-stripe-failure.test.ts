@@ -155,6 +155,13 @@ describe.skipIf(!HAS_DB)("getBillingOverview: the upcoming invoice", () => {
     subtotal: 12899,
     currency: "usd",
     total_discount_amounts: [{ amount: 4515 }],
+    // A subscription's own line, as a dahlia preview shapes it: the overview carries what the plan RECURS at from the lines (final review I1).
+    lines: {
+      data: [
+        { amount: 12899, parent: { type: "subscription_item_details", subscription_item_details: { proration: false } } },
+      ],
+      has_more: false,
+    },
   };
 
   /** A healthy live read for a customer that has one card, a name and an invoice, so "unchanged" has something to be unchanged. */
@@ -195,6 +202,9 @@ describe.skipIf(!HAS_DB)("getBillingOverview: the upcoming invoice", () => {
     expect(overview!.upcoming).toEqual({
       amountMinor: UPCOMING.total,
       listMinor: UPCOMING.subtotal,
+      recurringMinor: UPCOMING.lines.data[0]!.amount,
+      exTaxMinor: UPCOMING.total,
+      taxMinor: 0,
       discountMinor: UPCOMING.total_discount_amounts[0]!.amount,
       currency: UPCOMING.currency,
     });

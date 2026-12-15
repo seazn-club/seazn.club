@@ -165,7 +165,7 @@ const overview = (invoices: unknown[]) => ({
   billingAddress: null,
   taxIds: [],
   discount: null,
-  upcoming: { amountMinor: 2248, listMinor: 2248, discountMinor: 0, currency: "usd" },
+  upcoming: { amountMinor: 2248, listMinor: 2248, recurringMinor: 2248, exTaxMinor: 2248, taxMinor: 0, discountMinor: 0, currency: "usd" },
 });
 /** A Pro bill of two organisations the viewer pays for. */
 const bill = () => ({
@@ -301,6 +301,17 @@ describe("each viewer meets the controls their state has, and none it does not",
         `>${t(dict, "billing.invoices")}<`,
       ],
     );
+  });
+
+  // m9 (final review): a plain member of a covered organisation read "You pay: Nothing". The page tells them the organisation is billed by someone
+  // else, and still never names who (only a guest owner is told that).
+  it("a plain member of a covered organisation is told it is billed by someone else, without the payer's name and without 'You pay'", async () => {
+    h.payerUserId = "u-other";
+    h.role = "member";
+    h.overview = null;
+    h.groups = [];
+    const html = await render();
+    expectSet("covered member", html, [t(dict, "billing.billedBy.unnamed")], ['data-testid="billing-summary-pay"', "Priya Nair", t(dict, "billing.billedBy.named", { payer: "Priya Nair" })]);
   });
 
   it("a payer who is not a member of the organisation keeps the page and loses the rail (showNav is false)", async () => {

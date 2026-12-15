@@ -120,8 +120,19 @@ describe("ProrationSummary: the first-payment discount and the language of the p
   it("says the first-payment discount is inside the charged amount when Stripe's preview carries it, and says nothing without it", () => {
     const line = t(enUi, "billing.proration.includesDiscountFirst", { percent: 35 });
     expect(line).toContain("35");
-    expect(render(sale)).toContain(line);
-    expect(render({ ...sale, discountPercent: null, discountFirstPaymentOnly: false }), "the same preview without a discount").not.toContain(line);
+    expect(render({ ...sale, trialing: true })).toContain(line);
+    expect(render({ ...sale, trialing: true, discountPercent: null, discountFirstPaymentOnly: false }), "the same preview without a discount").not.toContain(line);
+  });
+
+  // m2 (final review): a one-month sale still covers a switch on day 20, after the first payment on day 14. That invoice is the SECOND payment, so
+  // it must not say "first-payment"; the discount is real and the plain sentence says so.
+  it("a one-month discount on a switch AFTER the trial is the plain discount line, not the first-payment one", () => {
+    const first = t(enUi, "billing.proration.includesDiscountFirst", { percent: 35 });
+    const plainLine = t(enUi, "billing.proration.includesDiscount", { percent: 35 });
+    const html = render({ ...sale, trialing: false });
+    expect(sale.discountFirstPaymentOnly, "the premise: the coupon covers one payment").toBe(true);
+    expect(html).toContain(plainLine);
+    expect(html).not.toContain(first);
   });
 
   it("calls a discount that lasts longer by its percent only: a forever or repeating promo is not a first-payment discount", () => {

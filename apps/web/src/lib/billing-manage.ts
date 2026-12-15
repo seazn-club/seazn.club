@@ -373,15 +373,40 @@ export interface DiscountSummary {
 /**
  * The next charge on a subscription, read from Stripe's own upcoming invoice: the one source of every "next charge" figure on the
  * billing page. Nothing here is computed from a price or a coupon on our side.
+ *
+ * Three bases live on one invoice and a sentence must never mix them (final review I1, I2):
+ *  - `amountMinor`, the invoice TOTAL: what will be charged, after discounts and WITH exclusive tax. Only "Next charge" prints it.
+ *  - `exTaxMinor`, the same total WITHOUT the exclusive tax: the first-payment figure of a sale sentence.
+ *  - `recurringMinor`, what the plan recurs at before any discount and before tax: "You pay" and the sale sentence's "then".
+ * When `taxMinor` is above 0 every figure that is not the total is "plus tax".
  */
 export interface UpcomingInvoice {
   /** What will be charged: the invoice `total`, after discounts and with tax. Minor units. */
   amountMinor: number;
-  /** The invoice `subtotal`: before any invoice-level discount and before exclusive tax. Minor units. */
+  /** The invoice `subtotal`: before any invoice-level discount and before exclusive tax, and INCLUDING any proration pending on it. Minor units. */
   listMinor: number;
+  /** What the plan recurs at per period: the sum of the invoice's own subscription lines, prorations left out, before any discount and before
+   *  tax. Null when Stripe's line list cannot vouch for it (absent, capped at its page, or no subscription line in it): the card then says
+   *  nothing rather than a guess. Minor units. */
+  recurringMinor: number | null;
+  /** The invoice total without the exclusive tax Stripe added to it. Equal to `amountMinor` when no tax is added. Minor units. */
+  exTaxMinor: number;
+  /** The exclusive tax on the invoice (`total_taxes`); 0 when none is added, and for an inclusive tax, which is already inside every figure. */
+  taxMinor: number;
   /** The sum of the invoice's `total_discount_amounts`. Minor units; 0 when no discount applies to this invoice. */
   discountMinor: number;
   currency: string;
+}
+
+/** A line of an upcoming invoice, as far as `upcomingFrom` reads it: its amount before discounts, and where it came from. */
+interface UpcomingLine {
+  amount: number;
+  parent?: { type?: string; subscription_item_details?: { proration?: boolean } | null } | null;
+}
+
+/** A line is recurring when it is a subscription item's own and not a proration (a one-off invoice item is neither). */
+function isRecurringLine(l: UpcomingLine): boolean {
+  return l.parent?.type === "subscription_item_details" && l.parent.subscription_item_details?.proration === false;
 }
 
 /** The fields of a Stripe invoice (an upcoming-invoice preview) that `upcomingFrom` reads. */
@@ -390,10 +415,17 @@ export function upcomingFrom(invoice: {
   subtotal: number;
   currency: string;
   total_discount_amounts?: Array<{ amount: number }> | null;
+  total_taxes?: Array<{ amount: number; tax_behavior?: string }> | null;
+  lines?: { data: UpcomingLine[]; has_more?: boolean } | null;
 }): UpcomingInvoice {
+  const recurring = invoice.lines && !invoice.lines.has_more ? invoice.lines.data.filter(isRecurringLine) : [];
+  const taxMinor = (invoice.total_taxes ?? []).reduce((sum, x) => (x.tax_behavior === "exclusive" ? sum + x.amount : sum), 0);
   return {
     amountMinor: invoice.total,
     listMinor: invoice.subtotal,
+    recurringMinor: recurring.length > 0 ? recurring.reduce((sum, l) => sum + l.amount, 0) : null,
+    exTaxMinor: invoice.total - taxMinor,
+    taxMinor,
     discountMinor: (invoice.total_discount_amounts ?? []).reduce((sum, d) => sum + d.amount, 0),
     currency: invoice.currency,
   };
