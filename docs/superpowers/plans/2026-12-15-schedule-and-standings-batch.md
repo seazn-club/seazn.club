@@ -19,7 +19,7 @@ The 2026-12-06 plan's Global Constraints apply, with these newer rules in force 
 - One branch, `feat/schedule-and-standings`; one pull request at the end. The three-PR split, its branch names and its per-PR gates are void.
 - Very few new tests (owner, 2026-12-15: "Don't do too much test cases writing"): one or two happy-path tests per task, for the behaviour a user would notice. The test lists in every task here and in Tasks 1 to 11 are a menu, not a quota. No mutation steps, no edge sweeps. Existing tests must still pass.
 - Locally, run only the test files that cover the changed files, never a whole folder or suite (owner, same message). CI runs the rest.
-- Review per batch, not per task (owner, same message): `implementer-sonnet` builds the tasks, then one `reviewer-sonnet` reads the whole batch's diff. Final whole-branch review: `reviewer` (Opus).
+- Review per task AND per batch (owner, 2026-12-15: "do the batch review as well", then "review task wise as well"): one `implementer-sonnet` and one `reviewer-sonnet` per task, then one `reviewer-sonnet` over the whole batch's diff. Final whole-branch review: `reviewer` (Opus).
 - Line numbers come from a7c70eb075 or older. Re-pin before editing.
 - Strings in en, es, fr and nl. Help, blog and marketing follow in this branch (docs-follow-product skill).
 - Tasks run one after another in one worktree: they share the dictionaries and the board file.
