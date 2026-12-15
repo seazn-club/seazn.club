@@ -113,6 +113,7 @@ function refuse(code: CallRefusalCode, message: string, details?: Record<string,
 
 import { LIVE_CALL_ALIASES, liveCallSql } from "./match-day-live-call-sql";
 export { LIVE_CALL_ALIASES, liveCallSql };
+import { liveStaleSql } from "@/server/engine-db/live-stale-sql";
 
 /**
  * True when the division `divisionIdColumn` names is not archived (`divisions.archived_at`) and neither is its competition
@@ -129,6 +130,22 @@ export function notArchivedSql(tx: Tx | postgres.Sql, divisionIdColumn: postgres
   return tx`exists (
     select 1 from divisions held_d join competitions held_c on held_c.id = held_d.competition_id
      where held_d.id = ${divisionIdColumn} and held_d.archived_at is null and held_c.status <> 'archived')`;
+}
+
+/**
+ * True unless the match `fixtureIdColumn` names is in play and has had no scoring for 24 hours (#93, #240): the one stale-live
+ * rule the public pages and the hall TV read (`liveStaleSql`, which this asks, never its own 24 hours). Such a match is left as
+ * it is, not ended and not changed, and it holds no COURT: whoever forgot to end it must not keep the court from the next match.
+ * It still holds its PLAYERS (`heldMatches` without `holdingCourt`): a person is in one match at a time whatever its age, and
+ * the blockers list names it, last scored when, so the organiser can finish it. A called match, which is not in play, is never
+ * idle. Added to the in-play arm of every read of "who holds a court": the board's holders (match-day.ts `readBoard`), a call's
+ * court check (`assertCallable`), the list of what holds a court (`courtBlockers`), and the court phone's scoring match
+ * (court-stream-codes.ts `holds_court`), so a court reads free, or held, the same on each. The subquery's aliases are its own.
+ */
+export function notIdleSql(tx: Tx | postgres.Sql, fixtureIdColumn: postgres.Fragment) {
+  return tx`not exists (
+    select 1 from fixtures idle_f left join match_states idle_m on idle_m.fixture_id = idle_f.id
+     where idle_f.id = ${fixtureIdColumn} and ${liveStaleSql(tx, "idle_f", "idle_m")})`;
 }
 
 /**
@@ -402,7 +419,7 @@ async function assertCallable(tx: Tx, f: CallTarget, courtId: string, courtNames
         select f.id, f.division_id, 0 as rank
           from fixtures f
          where f.court_id = ${courtId} and f.status = ${IN_PLAY} and f.id <> ${f.id}
-           and ${notArchivedSql(tx, tx`f.division_id`)}
+           and ${notArchivedSql(tx, tx`f.division_id`)} and ${notIdleSql(tx, tx`f.id`)}
         union all
         select g.id, g.division_id, 1 as rank
           from fixture_calls fc join fixtures g on g.id = fc.fixture_id
@@ -443,11 +460,14 @@ export interface HeldMatch {
   rank: number;
 }
 
-export async function heldMatches(tx: Tx): Promise<HeldMatch[]> {
+/** `holdingCourt`: what holds a COURT, which leaves out a match in play with no scoring for 24 hours (`notIdleSql`). The default
+ *  is what holds a PERSON, which does not: an idle match keeps its players until it is finished. */
+export async function heldMatches(tx: Tx, opts: { holdingCourt?: boolean } = {}): Promise<HeldMatch[]> {
+  const notIdle = opts.holdingCourt === true ? tx`and ${notIdleSql(tx, tx`g.id`)}` : tx``;
   return tx<HeldMatch[]>`
     select g.id, g.home_entrant_id, g.away_entrant_id, g.court_id, 0 as rank
       from fixtures g
-     where g.status = ${IN_PLAY} and ${notArchivedSql(tx, tx`g.division_id`)}
+     where g.status = ${IN_PLAY} and ${notArchivedSql(tx, tx`g.division_id`)} ${notIdle}
     union all
     select g.id, g.home_entrant_id, g.away_entrant_id, fc.court_id, 1 as rank
       from fixture_calls fc join fixtures g on g.id = fc.fixture_id

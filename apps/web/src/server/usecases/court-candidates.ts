@@ -145,6 +145,37 @@ export async function resolveCandidateCourts(
 }
 
 /**
+ * Match Day's court list, from a competition's divisions alone (#93; spec 2026-12-15 section C): the courts this EVENT uses, not
+ * every court the scheduler would be free to use. A division's PICKED courts (`courts`, its `schedule_settings.config.courts`),
+ * narrowed by archived and required tags exactly as `resolveCandidateCourts` narrows them: a division that picked none adds
+ * none, so an organisation of nine courts whose event picked two lists two. The courts of the competition's own matches today
+ * are the caller's to add, the other half of the union (match-day.ts "Which courts").
+ *
+ * Only when the event has said nothing at all, no division picks a court and `matchesOnCourts` is false (no match of the day
+ * sits on one yet), is there nothing to list, and a Match Day with no court cannot call a match onto one. Then every division
+ * stands for its scheduling set, "no courts picked means every court" (`resolveCandidateCourts`): the whole organisation's
+ * courts, narrowed by tags, as before. Auto-schedule and a call never read this: they keep that rule whatever is picked.
+ *
+ * Returns each court with the id of the first division (in the order given) that lists it. Match Day and the streaming desk's
+ * court list both read this one function, so the two cannot disagree about the event's courts.
+ */
+export async function eventCandidateCourts(
+  tx: Tx,
+  divisions: readonly { id: string; courts: readonly string[]; requiredTags: readonly string[] }[],
+  matchesOnCourts: boolean,
+): Promise<Map<string, string>> {
+  const picking = divisions.filter((d) => d.courts.length > 0);
+  const asked = picking.length > 0 || matchesOnCourts ? picking : divisions;
+  const out = new Map<string, string>();
+  for (const d of asked) {
+    for (const courtId of (await resolveCandidateCourts(tx, d.id, d.courts, d.requiredTags)).ids) {
+      if (!out.has(courtId)) out.set(courtId, d.id);
+    }
+  }
+  return out;
+}
+
+/**
  * P9.5 (D5b.5): the court calendars `usableWindows` resolves, for the courts a
  * run actually has in play.
  *

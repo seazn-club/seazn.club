@@ -173,12 +173,13 @@ export async function candidateBlockers(
 
 /** Every match holding each of the courts `courtIds` (in play on it, or called onto it with the call holding), by court
  *  id, in `byOldestActivity` order, naming nobody (`people` empty: a court waits for no one). A court nothing holds is
- *  absent. */
+ *  absent. A match in play with no scoring for 24 hours holds no court (`heldMatches`' `holdingCourt`), so it is no more in
+ *  this list than the board's court state says it is: the two read the same rule. */
 export async function courtBlockers(tx: Tx, courtIds: string[]): Promise<Map<string, MatchDayBlocker[]>> {
   const out = new Map<string, MatchDayBlocker[]>();
   if (courtIds.length === 0) return out;
   const asked = new Set(courtIds);
-  const held = (await heldMatches(tx)).filter((h) => h.court_id !== null && asked.has(h.court_id));
+  const held = (await heldMatches(tx, { holdingCourt: true })).filter((h) => h.court_id !== null && asked.has(h.court_id));
   const { rows } = await readRows(tx, held);
   for (const h of held) {
     const row = rows.get(h.id);

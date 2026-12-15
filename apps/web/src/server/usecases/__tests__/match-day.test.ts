@@ -404,6 +404,45 @@ describe.skipIf(!HAS_DB)("getMatchDay", () => {
     expect(await getMatchDay(day.auth, day.comp.id, at(0))).toEqual(view);
   });
 
+  it("#93 — an event that picked no courts lists the courts its matches are on today, not every court of the organisation; with nothing on a court yet it lists them all", async () => {
+    const day = await seedDay();
+    const c4 = await addCourt(day, "hallB", "Court 4", 1);
+    const club = await otherCompetition(day, "Club Night", { courts: [] }); // picks none: the scheduler's "every court"
+    const ids = async () => (await getMatchDay(day.auth, club.id, at(0))).courts.map((c) => c.court_id);
+    // Nothing known about this event's courts yet: every court of the organisation, as before (Venue order, then court order).
+    expect(await ids()).toEqual([day.courts.c1, day.courts.c2, day.courts.c3, c4]);
+    // One match today, on Court 2: that is the event's court, and the only one.
+    const f = club.fixtures[0]!;
+    await place(day, f.id, 60, day.courts.c2);
+    const view = await getMatchDay(day.auth, club.id, at(0));
+    expect(view.courts.map((c) => c.court_id)).toEqual([day.courts.c2]);
+    expect(queueOf(courtOf(view, day.courts.c2))).toEqual([[f.id, 60, 60]]);
+  });
+
+  it("#93 — a match in play with no scoring for 24 hours holds no court: the board reads it free and a call onto it is taken; one scored minutes ago holds it", async () => {
+    const day = await seedDay();
+    const { p1, p2 } = pairs(day);
+    const club = await otherCompetition(day, "Club Night", { courts: [day.courts.c1] });
+    const left = club.fixtures[0]!;
+    await place(day, left.id, 0, day.courts.c1);
+    await setStatus(left.id, "in_play");
+    // Its last score: the state row's own clock (`match_states.updated_at`), the one the public pages and the hall TV read.
+    const lastScored = (ago: string) => sql`
+      insert into match_states (fixture_id, last_seq, state, summary, updated_at)
+      values (${left.id}, 1, '{}'::jsonb, ${sql.json({ headline: "1 - 0" })}, now() - ${ago}::interval)
+      on conflict (fixture_id) do update set updated_at = excluded.updated_at`;
+    const next = between(day.comp, p1, p2);
+
+    await lastScored("5 minutes");
+    expect(courtOf(await getMatchDay(day.auth, day.comp.id, at(10)), day.courts.c1)).toMatchObject({ state: "in_use_elsewhere", in_use_by: club.name });
+    await expect(callFixtureToCourt(day.auth, next.id, day.courts.c1, at(10))).rejects.toMatchObject({ code: "COURT_BUSY" });
+
+    await lastScored("25 hours");
+    expect(courtOf(await getMatchDay(day.auth, day.comp.id, at(10)), day.courts.c1)).toMatchObject({ state: "free", in_use_by: null, current: null });
+    await callFixtureToCourt(day.auth, next.id, day.courts.c1, at(10));
+    expect(courtOf(await getMatchDay(day.auth, day.comp.id, at(10)), day.courts.c1)).toMatchObject({ state: "called", current: { id: next.id } });
+  });
+
   it("E2-3 — a court's closure is the scheduler's own reading of court_hours and court_exceptions: a break to come, closed now, reopened, closed for the day — and none for a court with no calendar", async () => {
     const day = await seedDay();
     const { p1, p2 } = pairs(day);
@@ -1824,6 +1863,9 @@ describe.skipIf(!HAS_DB)("R2 — Find a court opens a court the division can use
   it("I2 (fix round 1) — Find a court prefers a free court that is OPEN now; a court shut by its hours is the fallback, only when no other free court can take the match", async () => {
     const day = await seedDay();
     const { competitionId, a, b, open } = await splitDay(day);
+    // The event uses Court 3 today (a Mixed match is on it), so Match Day lists it: Open picked no court, and a division that picks
+    // none adds none (#93) - the board holds what the divisions picked and what the day's matches are on.
+    await place(day, b.fixtures[1]!.id, 120, day.courts.c3);
     const courtOf = async (divisionId: string) => (await findCourtForDivision(day.auth, competitionId, divisionId, at(20)))?.court_id;
     // Declared: Doubles plays on Court 1 only, Mixed on Court 2 only, Open on all three (list order Court 1, 2, 3) - the R2 test's split.
     const all = async () => ({ a: await courtOf(a.divisionId), b: await courtOf(b.divisionId), open: await courtOf(open.divisionId) });

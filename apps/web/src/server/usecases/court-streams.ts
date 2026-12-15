@@ -36,7 +36,7 @@ import { frozenCompetitionIds } from "./entitlement-freeze";
 import { courtsAtOnceHeld } from "./stream-sessions/courts";
 import { hasValidKek } from "@/server/relay/crypto";
 import { insertCourtStreamCode, openStreamCodeTok, wipeStreamCodeTok } from "@/server/relay/secret-columns";
-import { resolveCandidateCourts } from "./court-candidates";
+import { eventCandidateCourts } from "./court-candidates";
 import { competitionZone, dayBounds } from "./match-day-codes";
 import { loadSettings } from "./schedule/settings";
 import {
@@ -188,23 +188,23 @@ export async function linkCourtStream(
   return shown;
 }
 
-/** The competition's candidate courts (every live division's, the scheduler's own resolver) and the courts carrying one of
- *  its fixtures today — Match Day's court list (match-day.ts "Which courts"). */
+/** The courts every live division of the competition picked (`eventCandidateCourts`, the one rule) and the courts carrying one of
+ *  its fixtures today — Match Day's court list (match-day.ts "Which courts", #93), which picks no more courts than Match Day. */
 async function competitionCourtIds(auth: AuthCtx, competitionId: string, tz: string, now: Date): Promise<string[]> {
   const { opensAt, expiresAt } = dayBounds(dayKeyInTz(now.getTime(), tz), tz);
   return withTenant(auth.orgId, async (tx) => {
-    const ids = new Set<string>();
     const divisions = await tx<{ id: string; required_court_tags: string[] | null }[]>`
       select id, required_court_tags from divisions where competition_id = ${competitionId} and archived_at is null`;
+    const picked = [];
     for (const d of divisions) {
       const settings = await loadSettings(tx, d.id);
-      const c = await resolveCandidateCourts(tx, d.id, settings.config.courts, d.required_court_tags ?? []);
-      for (const id of c.ids) ids.add(id);
+      picked.push({ id: d.id, courts: settings.config.courts, requiredTags: d.required_court_tags ?? [] });
     }
     const today = await tx<{ court_id: string }[]>`
       select distinct f.court_id from fixtures f join divisions d on d.id = f.division_id
        where d.competition_id = ${competitionId} and f.court_id is not null
          and f.scheduled_at >= ${opensAt} and f.scheduled_at < ${expiresAt}`;
+    const ids = new Set((await eventCandidateCourts(tx, picked, today.length > 0)).keys());
     for (const r of today) ids.add(r.court_id);
     return [...ids];
   });
