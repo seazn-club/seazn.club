@@ -103,14 +103,18 @@ export function TicketStubs({
             )}
           </p>
           {proDiscount && tier.tier === proName && (
-            <p data-pro-sale className="mb-2 text-xs leading-relaxed text-[#cfc6ec]">
+            // `w-40` like the bullet list below it: the ticket's rotated "ADMIT ONE" and its tear line sit in the right-hand 58px, and a
+            // wider paragraph ran underneath them. The two sentences are separate blocks (as on the /pricing card), not one run-on line.
+            <p data-pro-sale className="mb-2 w-40 text-xs leading-relaxed text-[#cfc6ec]">
               <span data-pro-sale-audience className="block font-semibold text-[var(--mk-lime)]">
                 {t(proDiscount.dict, "discount.newSubscribers")}
               </span>
-              <span data-pro-sale-line>
+              <span data-pro-sale-line className="block">
                 {proFirstPaymentLine({ dict: proDiscount.dict, interval: "monthly", currency, percent: proDiscount.percent, months: proDiscount.months })}
-              </span>{" "}
-              <span data-pro-sale-trial>{proAfterTrialLine({ dict: proDiscount.dict, months: proDiscount.months })}</span>
+              </span>
+              <span data-pro-sale-trial className="mt-1 block">
+                {proAfterTrialLine({ dict: proDiscount.dict, months: proDiscount.months })}
+              </span>
             </p>
           )}
           <ul className="w-40 space-y-1 text-xs leading-relaxed text-[#cfc6ec]">

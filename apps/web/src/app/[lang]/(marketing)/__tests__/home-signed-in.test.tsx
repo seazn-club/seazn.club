@@ -243,6 +243,12 @@ describe("marketing home — the Pro stub under the discount switch", () => {
     expect(part(block!, "data-pro-sale-line")).toBe(SENTENCE);
     expect(part(block!, "data-pro-sale-trial")).toBe(enUi["discount.afterTrial"]);
     expect(html.match(/data-pro-sale="true"/g), "one block, on the Pro stub only").toHaveLength(1);
+    // The block keeps the bullet list's width (`w-40`: the ticket's tear line and ADMIT ONE sit to its right), and the two sentences are
+    // separate blocks rather than one run-on line.
+    expect(/<p data-pro-sale="true" class="[^"]*\bw-40\b/.test(html), "the sale paragraph is as narrow as the bullet list").toBe(true);
+    for (const attr of ["data-pro-sale-line", "data-pro-sale-trial"]) {
+      expect(new RegExp(`${attr}="true" class="[^"]*\\bblock\\b`).test(block!), `${attr} is its own block`).toBe(true);
+    }
   });
 
   it("a three-month sale: the Pro stub's sentence names the count and its trial line names the yearly and the monthly case", async () => {
