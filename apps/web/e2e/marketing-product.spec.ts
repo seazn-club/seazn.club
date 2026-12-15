@@ -32,11 +32,20 @@ const WIDTHS = [320, 768, 1280] as const;
 
 const score = (page: Page, id: "chase-score" | "chase-mc-score" | "chase-stream-score") => page.getByTestId(id);
 
-/** Answer the cookie banner on the page that is already open (see `visit`). */
+/**
+ * Answer the cookie banner on the page that is already open (see `visit`). Reject is the banner's button that is not
+ * Accept (`cookie-accept`), so this works on a prefixed page, where the label is in that language.
+ */
 async function answerBanner(page: Page) {
   const banner = page.getByTestId("cookie-consent");
-  await banner.getByRole("button", { name: "Reject" }).click();
+  await banner.locator('button:not([data-testid="cookie-accept"])').click();
   await expect(banner).toBeHidden();
+}
+
+/** The serious and critical accessibility violations on the page as it stands now, one line each. */
+async function seriousViolations(page: Page): Promise<string[]> {
+  const results = await new AxeBuilder({ page }).analyze();
+  return results.violations.filter((v) => v.impact === "serious" || v.impact === "critical").map((v) => `${v.id}: ${v.nodes.length} — ${v.nodes[0]?.target}`);
 }
 
 /**
@@ -367,6 +376,7 @@ test.describe("product pages: the working demo", () => {
     // A win, a draw, a win the other way: each prints its own scores and only its own endings, and the ending picked
     // for one result is gone when the next is tapped.
     let checked = 0;
+    let lastEnding = "";
     for (const r of CHESS_RESULTS) {
       const endings = r.result === "draw" ? DRAW_ENDINGS : WIN_ENDINGS;
       await page.getByTestId(`chess-result-${r.result}`).click();
@@ -381,9 +391,11 @@ test.describe("product pages: the working demo", () => {
       await expect(page.getByTestId(`chess-method-${ending}`)).toHaveAttribute("aria-pressed", "true");
       await expect(status).toContainText(label[r.result]);
       await expect(status).toContainText(chessLabel(`method.${ending}`));
+      lastEnding = ending;
       checked++;
     }
     expect(checked, "results played").toBe(CHESS_RESULTS.length);
+    expect(lastEnding, "an ending was picked on the last result").not.toBe("");
     // The three results really print three different pairs: the differential the loop above leans on.
     expect(new Set(CHESS_RESULTS.map((r) => `${printedScore(r.white)}-${printedScore(r.black)}`)).size).toBe(CHESS_RESULTS.length);
 
@@ -392,6 +404,8 @@ test.describe("product pages: the working demo", () => {
     await page.getByTestId("chess-mode-otb").click();
     await expect(score("white")).toHaveText(printedScore(CHESS_POINTS.loss));
     await expect(score("black")).toHaveText(printedScore(CHESS_POINTS.win));
+    await expect(page.getByTestId(`chess-method-${lastEnding}`)).toHaveAttribute("aria-pressed", "true");
+    await expect(status).toContainText(chessLabel(`method.${lastEnding}`));
 
     // Take back: the opening pad again, ending question and all.
     await page.getByTestId("chess-undo").click();
@@ -1098,6 +1112,9 @@ test.describe("product pages: layout", () => {
               : PAD_KEYS[path]
                 ? await page.locator(PAD_KEYS[path]![0]).evaluateAll((els) => els.map((e) => Math.round(e.getBoundingClientRect().height)))
                 : sizes;
+        // Chess leaves its demo on Over the board with a win on the pad (ending chips and Take back in): the page's widest
+        // state, so it is measured for sideways overflow here too, not only in the opening Online state above.
+        if (path === "/sports/chess") await expectNoHorizontalScroll(page);
         // Scheduling: six board cells, three matches waiting, three actions. Chess: both of its demo's modes. The other sports: their family's pad keys.
         const expected = path === "/product/format" ? 11 : path === "/product/scheduling" ? 12 : path === "/sports/chess" ? CHESS_ONLINE_CONTROLS + CHESS_OTB_CONTROLS : (PAD_KEYS[path]?.[1] ?? 8);
         expect(controls.length).toBe(expected);
@@ -1108,8 +1125,8 @@ test.describe("product pages: layout", () => {
 
   for (const lang of ["fr", "nl", "es"] as const) {
     test(`${lang} at 320: the longer copy still fits`, async ({ page }) => {
-      // One test walks every page, so its clock grows with the list: ~2.4 s a page measured locally (17 pages, ~41 s of
-      // the config's flat 60 s). Budget it from the list, never a flat number, so the next page cannot red it by length.
+      // One test walks every page, so its clock grows with the list: ~2.4 s a page measured locally, ~41 s in all against
+      // the config's flat 60 s. Budget it from the list, never a flat number, so the next page cannot red it by length.
       test.setTimeout(Math.max(60_000, PAGES.length * 6_000));
       await page.setViewportSize({ width: 320, height: 800 });
       let checked = 0;
@@ -1118,6 +1135,16 @@ test.describe("product pages: layout", () => {
         await expect(page.locator("html")).toHaveAttribute("lang", lang);
         await walkPage(page);
         await expectNoHorizontalScroll(page);
+        if (path === "/sports/chess") {
+          // The demo's Over the board panel is only in the DOM once opened: put a win on the pad so its result keys, the
+          // win's ending chips and Take back are in the scans below, and scan the page's widest state for overflow too.
+          await answerBanner(page);
+          await page.getByTestId("chess-mode-otb").click();
+          await page.getByTestId("chess-result-white").click();
+          await expect(page.getByTestId("chess-undo")).toBeEnabled();
+          await expect(page.locator('[data-testid^="chess-method-"]')).toHaveCount(WIN_ENDINGS.length);
+          await expectNoHorizontalScroll(page);
+        }
         // No button label is clipped by its own box.
         const clipped = await page.locator(".mkp a.mkp-btn, .mkp button").evaluateAll((els) =>
           els.filter((e) => e.scrollWidth > e.clientWidth + 1).map((e) => e.textContent),
@@ -1182,8 +1209,8 @@ test.describe("product pages: layout", () => {
 
   test("/sports: a card per sport at every width, nothing wider than the screen, and a card opens its sport's page", async ({ page, request }) => {
     for (const lang of ["", "/fr"]) expect((await request.get(`${lang}/sports`)).status(), `${lang}/sports`).toBe(200);
-    // The sports this spec covers, typed here and not read off the index's own registry (the cards are drawn from
-    // SPORT_PAGES, so a count taken from it could never disagree); the registry is the cross-check instead.
+    // The sports this spec covers, filtered from its own PAGES list and not read off the index's registry (the cards are
+    // drawn from SPORT_PAGES, so a count taken from it could never disagree); the registry is the cross-check instead.
     const slugs = PAGES.filter((p) => p.startsWith("/sports/")).map((p) => p.replace("/sports/", ""));
     expect([...slugs].sort(), "every sport page the registry lists is covered by this spec, and no more").toEqual([...SPORT_PAGES].sort());
     expect(slugs, "chess is one of the sport pages the index lists").toContain("chess");
@@ -1213,11 +1240,20 @@ test.describe("product pages: layout", () => {
   for (const path of [...PAGES, "/sports"]) {
     test(`${path}: no serious accessibility violation`, async ({ page }) => {
       await page.goto(path);
-      const results = await new AxeBuilder({ page }).analyze();
-      const bad = results.violations.filter((v) => v.impact === "serious" || v.impact === "critical");
-      expect(bad.map((v) => `${v.id}: ${v.nodes.length} — ${v.nodes[0]?.target}`)).toEqual([]);
+      expect(await seriousViolations(page)).toEqual([]);
     });
   }
+
+  test("/sports/chess: no serious accessibility violation with a win on the Over the board pad", async ({ page }) => {
+    // The axe run above sees the opening Online panel only; the pad, its ending chips and Take back are in the DOM only
+    // once Over the board is open and a result is recorded.
+    await visit(page, "/sports/chess");
+    await page.getByTestId("chess-mode-otb").click();
+    await page.getByTestId("chess-result-white").click();
+    await expect(page.getByTestId("chess-undo")).toBeEnabled();
+    await expect(page.locator('[data-testid^="chess-method-"]')).toHaveCount(WIN_ENDINGS.length);
+    expect(await seriousViolations(page)).toEqual([]);
+  });
 });
 
 test.describe("marketing nav: Product and Sports", () => {
