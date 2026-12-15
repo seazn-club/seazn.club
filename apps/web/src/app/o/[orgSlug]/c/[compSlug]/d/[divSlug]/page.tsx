@@ -55,6 +55,7 @@ import { finalPlacesOfDivision } from "@/server/usecases/final-places";
 import { msgFor } from "@/lib/messages-i18n";
 import { bracketPlacement } from "@/lib/bracket-view";
 import { readMintedPairIds, readSessionPairIds } from "@/server/usecases/americano-session-pairs";
+import { removableEntrantIds } from "@/server/usecases/entrant-removal";
 import { listEntrants, listLichessLinkGaps, DEPARTED_STATUSES } from "@/server/usecases/entrants";
 import { summariseLinkGaps } from "@/lib/online-link-gaps";
 import { log } from "@/server/logger";
@@ -819,6 +820,10 @@ async function DivisionBody({
   // T15 fix round 3 (D-1): the pairs the draw made to seat its players are not entries, so this tab (and only this tab) leaves them out.
   const sessionPairs: ReadonlySet<string> =
     tab === "entrants" && stages.some((s) => s.kind === "americano") ? await readSessionPairIds(auth, id) : new Set<string>();
+  // G5 #59: after Start, who the delete would still accept (a never-played league, group or Swiss entrant) - the write's own read, so the
+  // tab offers "Remove (added by mistake)" only where the server says yes. Before Start the plain Delete stands in; a viewer never sees it.
+  const removableIds: readonly string[] =
+    tab === "entrants" && editable && division.status !== "setup" ? [...(await removableEntrantIds(auth, id))] : [];
   // T20: the controls that START online chess (turning it on, the camera policy) render only while the club is
   // offered it (the PostHog flag `online-chess`). Asked only where one of them can render: a chess division's settings
   // here, and (above) the fixtures tab's entry into the panel of a division that plays online.
@@ -1220,6 +1225,7 @@ async function DivisionBody({
               rosterLocked={entrantListLocked(division.status, stages)}
               viewerPlan={viewerPlan}
               divisionStatus={division.status}
+              removableIds={removableIds}
               swissLateEntry={swissLateEntry}
               knockoutLateEntry={knockoutLateEntry}
               knockoutLateKind={knockoutLateKind}

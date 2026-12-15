@@ -221,6 +221,10 @@ interface Props {
    *  hard-delete action, which the server only allows pre-`setup` exit
    *  (entrants.ts's `deleteEntrant`). Withdraw remains available always. */
   divisionStatus: string;
+  /** G5 #59 (owner D1): after Start, the ids of the entrants the server would still delete outright - a league, group or Swiss entrant that no
+   *  recorded match holds (`removableEntrantIds`, the delete's own read). Each such row's opened card offers "Remove (added by mistake)"; absent or
+   *  empty offers nothing. Never worked out here: the screen offers only what the server says it accepts. */
+  removableIds?: readonly string[];
   /** W3 T10 — set when the division has started and holds a running ROOT Swiss (`divisionTakesSwissLateEntry`): an
    *  entrant added here joins it late, so the form says so, and the add's answer (`late_entry`, T9) is read back
    *  as the late-entry notice. `openOnlineRounds` are the (stage, round) keys already opened for online play
@@ -296,6 +300,7 @@ export function EntrantsPanel({
   capNotice = null,
   capFigures = null,
   divisionStatus,
+  removableIds,
   swissLateEntry,
   knockoutLateEntry = false,
   knockoutLateKind,
@@ -859,6 +864,7 @@ export function EntrantsPanel({
                     fieldSize={fieldSize}
                     ordinal={ordinals.get(e.id) ?? null}
                     deletable={divisionStatus === "setup"}
+                    removable={removableIds?.includes(e.id) === true}
                     onRename={(display_name, allowDuplicate) => saveName(e.id, display_name, allowDuplicate)}
                     onPatch={async (patch) => {
                       setDepartureNotice([]);
@@ -929,6 +935,18 @@ export function EntrantsPanel({
                         title: msg("confirm.deleteEntrant.title", { name: entrantLabel(msg, e.display_name, ordinals.get(e.id)) }),
                         body: msg("confirm.deleteEntrant.body"),
                         confirmLabel: msg("confirm.deleteEntrant.label"),
+                        tone: "danger",
+                      });
+                      if (!ok) return;
+                      await run(() => apiV1(`/api/v1/entrants/${e.id}`, { method: "DELETE" }));
+                    }}
+                    onRemove={async () => {
+                      // G5 #59: a started division's delete, offered only to an entrant the server says no match holds. The confirm says what goes
+                      // with them; a refusal (ENTRANT_HAS_PLAYED, a race with a first score) comes back through `fail`, said in the organiser's language.
+                      const ok = await confirmDialog({
+                        title: msg("confirm.removeEntrant.title", { name: entrantLabel(msg, e.display_name, ordinals.get(e.id)) }),
+                        body: msg("confirm.removeEntrant.body"),
+                        confirmLabel: msg("confirm.removeEntrant.label"),
                         tone: "danger",
                       });
                       if (!ok) return;
@@ -2446,6 +2464,7 @@ export function EntrantTableRow({
   fieldSize,
   ordinal = null,
   deletable,
+  removable = false,
   onRename,
   onPatch,
   onWithdraw,
@@ -2453,6 +2472,7 @@ export function EntrantTableRow({
   onBadge,
   onSyncSquad,
   onDelete,
+  onRemove,
 }: {
   entrant: EntrantRow;
   logoUrl: string | null;
@@ -2474,6 +2494,9 @@ export function EntrantTableRow({
    *  `deleteEntrant`, entrants.ts). Once the division has started, Withdraw
    *  is the only removal path. */
   deletable: boolean;
+  /** G5 #59: the server says this started division's delete would accept this entrant (`removableIds`). Offered in the opened card, not the action
+   *  cell: a third inline button pushed the actions under the scroll fade at 768 once already (ruling 261). */
+  removable?: boolean;
   /** The Name field's save: its own request, never the panel-wide busy. */
   onRename: (next: string, allowDuplicate?: boolean) => Promise<DuplicateName | void>;
   /** Resolves to the entrant the server answered with (its `members` are what a saved roster re-seeds the editor from), or
@@ -2489,6 +2512,8 @@ export function EntrantTableRow({
   onSyncSquad?: () => Promise<{ members: Member[] } | undefined>;
   /** Hard delete (confirm handled upstream) — see `deletable`. */
   onDelete: () => void;
+  /** Delete of a started division's never-played entrant (confirm handled upstream) — see `removable`. */
+  onRemove?: () => void;
 }) {
   const msg = useMsg();
   const [open, setOpen] = useState(false);
@@ -2689,6 +2714,18 @@ export function EntrantTableRow({
                   data-testid="entrant-row-sync-squad"
                 >
                   {msg("entrants.row.syncSquad")}
+                </button>
+              )}
+              {canEdit && removable && onRemove && (
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={onRemove}
+                  className="btn btn-danger min-h-[44px] text-xs"
+                  title={msg("entrants.row.removeHint")}
+                  data-testid="entrant-row-remove"
+                >
+                  {msg("entrants.row.remove")}
                 </button>
               )}
             </div>

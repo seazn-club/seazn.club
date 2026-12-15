@@ -14265,7 +14265,7 @@
         ]
       },
       "delete": {
-        "summary": "Delete an entrant while its division is still setup (204); started → 409 ENTRANT_DIVISION_STARTED (withdraw instead). A pair an americano or mexicano draw made to seat two players is 422 AMERICANO_SESSION_PAIR while a court seats it",
+        "summary": "Delete an entrant (204): always while its division is still setup. After Start only an entrant of a division whose every stage is a root league, group or Swiss, and that no recorded match holds - none of its league or group lines has started (a result, recorded evidence, an online game or a Match Day call that still holds), and no board of a Swiss round it sits in has either; its lines go with it, a Swiss round it sat in goes back to unpaired, and the stored tables are refolded. An entrant held by play (a withdrawal on its ledger included) is 409 ENTRANT_HAS_PLAYED (details.withdraw); any other started format - a ladder, an americano or mexicano, a knockout, a double elimination, a stage fed by another, or no stage at all - is 409 ENTRANT_DIVISION_STARTED (withdraw instead). A pair an americano or mexicano draw made to seat two players is 422 AMERICANO_SESSION_PAIR while a court seats it",
         "tags": [
           "entrants"
         ],

@@ -29,6 +29,17 @@ Every award is recorded with the reason "withdrew". On the **Standings** tab the
 
 **Disqualify** works like **Withdraw**. It runs the same steps on their fixtures, as listed above, and then marks the entrant **Disqualified** instead of **Withdrawn**. Awards it gives are still recorded with the reason "withdrew". A disqualified row also has **Reinstate**.
 
+## Added by mistake
+
+**Withdraw** and **Disqualify** keep the entrant in the division. If you added someone by mistake, **Remove (added by mistake)** takes them out altogether. Open the entrant's row on the **Entrants** tab and the button is in the opened card. It only appears when the app can remove them cleanly.
+
+- **Which formats.** A league, a group or a Swiss. A ladder, an americano or mexicano, a knockout, and any division with a stage that is fed by another, offer only **Withdraw** and **Disqualify**.
+- **Which entrants.** Only one who has played nothing: no match of theirs has a score, a walkover or any other recorded data, and no withdrawal is on their record. An entrant you withdrew and then reinstated counts as having played, and so do the opponents on the fixtures that withdrawal voided. In a Swiss, nobody in a round can be removed once any board of that round has been played, because removing them would clear that round's pairings. Use **Withdraw** for them.
+- **What happens.** The entrant leaves the list, the standings and the public pages, together with the fixtures drawn for them. Every other fixture stays as it was. In a Swiss, the round they sat in goes back to unpaired, and you pair it again with **Pair next round**.
+- **No undo.** A removed entrant cannot be reinstated. If they simply left, use **Withdraw**.
+
+If the entrant turns out to have played, the app refuses and says to withdraw them instead.
+
 ## When a qualifier withdraws
 
 - **Before the next stage takes its places from a table.** The next-ranked entrant takes the place. When you ask for a seed proposal after the withdrawal, it lists the next-ranked entrant in the gap.

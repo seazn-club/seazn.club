@@ -43,7 +43,7 @@ One name per line is enough: a file with no header row imports each line as a na
 
 - **Rename** an entrant by opening its row and editing **Name**. It saves when you leave the box. A name another entrant holds asks **Rename anyway** first.
 - **Withdraw** takes an entrant out of the competition and repairs the fixtures. See [withdrawals](/help/entrants/withdrawals).
-- **Delete** removes an entrant. It is offered while the division is a draft. Once you press **Start tournament**, the row offers **Withdraw** and **Disqualify** instead.
+- **Delete** removes an entrant. It is offered while the division is a draft. Once you press **Start tournament**, the row offers **Withdraw** and **Disqualify** instead. In a league, a group or a Swiss, the opened row also offers **Remove (added by mistake)** for an entrant who has played nothing. See [withdrawals](/help/entrants/withdrawals).
 
 > **Example**
 > You import a file with Asha Rao, Ben Okafor and Chloe Martin. Then you type Dev Patel with seed 4 and press **Add entrant**. The table shows four rows, each **Registered**. A knockout needs at least four entrants, so you can now generate fixtures.
