@@ -117,18 +117,18 @@ describe("what a payer reads at the head of the panel, on each row and in its ti
     expect(closed).not.toContain("room for");
   });
 
-  it("gives a long organisation name the whole row below md, with the action under it, and keeps min-w-0 on the chain", async () => {
+  it("gives a long organisation name the whole row while the list is narrow, with the action under it, and keeps min-w-0 on the chain", async () => {
     // 43 characters: the realistic worst case. Beside the button a phone left "Full ..." of it.
     const NAME = "Northside Featherstonehaugh Athletic Junior";
     expect(NAME.length).toBe(43);
     const island = await panelTree([group({ orgs: [{ ...group().orgs[0]!, name: NAME }, group().orgs[1]!] })]);
     const li = island.tree().find((el) => el.type === "li" && textOf(el).includes(NAME));
     expect(li, "the long name's row").toBeDefined();
-    expect(classes(li!), "stacked below md, one line from md").toEqual(expect.arrayContaining(["flex-col", "md:flex-row", "min-w-0"]));
+    expect(classes(li!), "stacked while the list is under 24rem, one line from there").toEqual(expect.arrayContaining(["flex-col", "@sm:flex-row", "min-w-0"]));
     const name = island.tree().find((el) => el.type === "span" && classes(el).includes("break-words"));
     expect(name, "the name's own span").toBeDefined();
     expect(textOf(name!), "carries the whole name, not a cut one").toBe(NAME);
-    expect(classes(name!), "wraps below md, truncates from md, and can shrink").toEqual(expect.arrayContaining(["min-w-0", "break-words", "md:truncate"]));
+    expect(classes(name!), "wraps while narrow, truncates from 24rem, and can shrink").toEqual(expect.arrayContaining(["min-w-0", "break-words", "@sm:truncate"]));
     expect(classes(name!), "never truncates on a phone").not.toContain("truncate");
     const remove = island.tree().find((el) => el.type === "button" && textOf(el).includes("Remove from this bill"));
     expect(classes(remove!), "a phone-sized tap target").toContain("max-md:min-h-11");

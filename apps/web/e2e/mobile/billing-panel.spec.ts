@@ -46,8 +46,9 @@ test("past-due group's remove dialog offers only Community, at this width", asyn
     const panel = page.getByTestId("billing-group-panel");
     await expect(panel).toBeVisible({ timeout: 20_000 });
 
-    // Which organisation is about to be removed must be readable: below md the long name takes the whole row, wrapping rather than cutting,
-    // with the action under it (beside the button a phone left "Northside Fea…" or less); from md it is one line, as it always was.
+    // Which organisation is about to be removed must be readable: while the list is narrower than 24rem (every phone, and the half-width column the
+    // page has from md to about 1280) the long name takes the whole row, wrapping rather than cutting, with the action under it (beside the button
+    // a phone left "Northside Fea…" or less); from 24rem it is one line, as it always was. The list's own width decides, not the screen's.
     const row = panel.locator("li").filter({ hasText: name });
     const label = row.locator("span.break-words");
     const removeBtn = row.getByRole("button", { name: "Remove from this bill" });
@@ -56,13 +57,13 @@ test("past-due group's remove dialog offers only Community, at this width", asyn
     const btnBox = (await removeBtn.boundingBox())!;
     const rowBox = (await row.boundingBox())!;
     const measured = await label.evaluate((el) => ({ clipped: el.scrollWidth > el.clientWidth + 1, whiteSpace: getComputedStyle(el).whiteSpace }));
-    if ((page.viewportSize()?.width ?? 0) < 768) {
+    if (rowBox.width < 384) {
       expect(measured.clipped, "the whole name is readable, not cut").toBe(false);
-      expect(measured.whiteSpace, "the name wraps on a phone").toBe("normal");
+      expect(measured.whiteSpace, "the name wraps while the list is narrow").toBe("normal");
       expect(btnBox.y, "the action sits under the name").toBeGreaterThanOrEqual(nameBox.y + nameBox.height - 1);
       expect(nameBox.x + nameBox.width, "the name stays inside its row").toBeLessThanOrEqual(rowBox.x + rowBox.width + 1);
     } else {
-      expect(btnBox.y, "from md the action is beside the name on one line").toBeLessThan(nameBox.y + nameBox.height);
+      expect(btnBox.y, "from 24rem the action is beside the name on one line").toBeLessThan(nameBox.y + nameBox.height);
     }
     await expectNoHorizontalScroll(page);
 

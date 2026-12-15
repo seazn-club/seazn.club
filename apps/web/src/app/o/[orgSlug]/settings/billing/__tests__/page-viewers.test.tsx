@@ -319,6 +319,7 @@ describe("the layout: the sections sit in two columns from md, in one DOM whose 
     const grid = html.match(/<div[^>]*data-testid="billing-columns"[^>]*>/)?.[0] ?? "";
     expect(grid, "the grid wrapper is on the page").not.toBe("");
     expect(grid).toContain("md:grid-cols-2");
+    expect(grid, "a lone column takes the whole width").toContain("md:has-[&gt;[data-testid=billing-col-right]:empty]:grid-cols-1");
     const left = column(html, "left");
     const right = column(html, "right");
     const order = (s: string, ids: string[]) => ids.map((id) => s.indexOf(`id="${id}"`));

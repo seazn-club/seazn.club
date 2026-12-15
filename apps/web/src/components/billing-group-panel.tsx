@@ -515,16 +515,17 @@ export function BillingGroupPanel({
         )
       )}
 
-      <ul className="divide-y divide-slate-100 border-y border-slate-100">
+      <ul className="@container divide-y divide-slate-100 border-y border-slate-100">
         {group.orgs.map((o) => (
-          // Below `md` the name takes the whole row and the action sits under it: beside the button a phone left a name 4 characters wide
-          // ("Full ..."), so you could not tell which organisation you were about to remove. The name wraps there (`break-words`) instead of
-          // truncating, and every box on the chain is `min-w-0` so a 43-character name cannot push the page sideways. From `md` the row is
-          // the single line it always was, the name truncating.
-          <li key={o.id} className="flex min-w-0 flex-col items-start gap-1 py-3 md:flex-row md:items-center md:justify-between md:gap-3">
-            <span className="flex min-w-0 max-w-full items-start gap-2 md:items-center">
-              <Building2 className="mt-0.5 h-4 w-4 shrink-0 text-slate-400 md:mt-0" aria-hidden />
-              <span className="min-w-0 break-words text-sm text-slate-800 md:truncate">{o.name}</span>
+          // While the list is narrower than 24rem (a phone, and the half-width column the page has from `md` up to about 1280) the name takes
+          // the whole row and the action sits under it: beside the button the name was left 4 characters wide ("Full ..."), or one, so you
+          // could not tell which organisation you were about to remove. The name wraps there (`break-words`) instead of truncating, and every
+          // box on the chain is `min-w-0` so a 43-character name cannot push the page sideways. From 24rem the row is the single line it always
+          // was, the name truncating. A container query, not a viewport one: the list's own width is what decides, and it is not the screen's.
+          <li key={o.id} className="flex min-w-0 flex-col items-start gap-1 py-3 @sm:flex-row @sm:items-center @sm:justify-between @sm:gap-3">
+            <span className="flex min-w-0 max-w-full items-start gap-2 @sm:items-center">
+              <Building2 className="mt-0.5 h-4 w-4 shrink-0 text-slate-400 @sm:mt-0" aria-hidden />
+              <span className="min-w-0 break-words text-sm text-slate-800 @sm:truncate">{o.name}</span>
               {o.status === "suspended" && (
                 // Suspension is moderation, not billing: the slot is still paid
                 // for. Saying so here stops "why am I being charged for it".

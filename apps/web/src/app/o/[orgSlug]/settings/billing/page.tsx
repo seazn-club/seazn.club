@@ -454,9 +454,9 @@ export default async function BillingPage({
         {/* The four sections, in two columns from `md` and in ONE DOM: the order below is the phone order, and on a wide screen the columns fill
             top to bottom (left: Your plan then Who's on this bill; right: Payment and invoices then Event Pass), so the heights stay balanced
             instead of leaving a hole beside a short section. A column or a section with nothing to show renders nothing (`empty:hidden` takes an
-            empty wrapper out of the flow), so no viewer is left with a gap. Each section is a file under `_sections/`, takes what this page has
+            empty wrapper out of the flow), so no viewer is left with a gap; and when the right column is the empty one the left takes the whole width (`has-[...:empty]`) rather than sit in half of it. Each section is a file under `_sections/`, takes what this page has
             already read, and carries its own anchor on its root (`#your-plan`, `#billing-group`, `#payment-invoices`, `#event-pass`). */}
-        <div data-testid="billing-columns" className="grid gap-6 md:grid-cols-2 md:items-start">
+        <div data-testid="billing-columns" className="grid gap-6 md:grid-cols-2 md:items-start md:has-[>[data-testid=billing-col-right]:empty]:grid-cols-1">
           <div data-testid="billing-col-left" className="flex min-w-0 flex-col gap-6 empty:hidden">
             <YourPlanSection
               orgSlug={orgSlug}
