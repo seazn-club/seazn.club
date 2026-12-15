@@ -121,6 +121,19 @@ Build before Task 14: both change the same screen. Owner picked A. Reference pic
 - [ ] One e2e: from Fixtures press Schedule, open Courts, go back to Fixtures; print through the pop-up.
 - [ ] Commit `feat(division): the schedule is a tab`.
 
+### Task 13c: The three buttons get icons and one help button (owner, 2026-12-15, option A)
+
+Mockup (layout only): http://127.0.0.1:8768/2026-12-15_schedule-button-icons_ico15a01/index.html section A.
+
+**Files:** `components/v2/schedule-board.tsx` (`lockControl`, `printControl`, the Publish button, the `schedule.locking` tip), `components/v2/print-scorer-sheets.tsx`, the competition schedule page, a new `components/v2/board/schedule-actions-help.tsx`, dictionaries (4), help. Test: the existing print-control page test and e2e specs, pointed at the new place; one e2e step that opens the help.
+
+- [ ] In the row from `md`: a lock icon and "Lock", a paper plane and "Publish", a QR icon and "QR sheets". Icons from `lucide-react`, decorative. The full name stays the accessible name and the `title`. Inside Advanced on a phone, Lock and Print keep their full names, with the icon. Publish is the short one at every width.
+- [ ] Locked: the button is amber and says "Locked"; its accessible name says it unlocks. It stays in the row on a phone (c77519be6f).
+- [ ] One question-mark button after the three explains each in a line: "Lock the whole schedule: Nobody can change times or courts until you unlock it." / "Publish schedule to players: Players see these times on the public page. No email is sent." / "Print scoring QR sheets: Choose a day and a court, then download a sheet. Scorers scan the code to score a match." It lists only the buttons this person has here. The information button beside Advanced goes; what it says about locking a single match moves into the same help.
+- [ ] The competition's schedule page: Print moves out of the title row into this row, through the board's `printSheets`, the division page's way.
+- [ ] 44px targets; the help stays inside the screen at 320; no test for what was removed.
+- [ ] Commit `feat(schedule): icons and one help button on the schedule row`.
+
 ### Task 14: Add a court in the picker; the board's opening day (#98, #94)
 
 Cut down by the owner on 2026-12-15, because Task 13b puts Courts one press from the board. No "+ Add court" on the board itself.
