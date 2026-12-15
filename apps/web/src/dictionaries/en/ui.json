@@ -1568,6 +1568,8 @@
   "billing.group.detach.mode.rideOut.body": "{org} keeps this plan until the period you have already paid for runs out, then drops to Community. The paid seat leaves with it, so adding another organisation now costs a new seat.",
   "billing.group.detach.mode.release.label": "Free up the seat now",
   "billing.group.detach.mode.release.body": "{org} drops to Community immediately and loses this plan now. You keep the seat you have paid for and can move another organisation onto this bill free until it renews.",
+  "billing.group.detach.mode.rideOut.bodyTrial": "{org} keeps this plan until your trial ends on {date}, then drops to Community. Nothing has been charged for it.",
+  "billing.group.detach.mode.release.bodyTrial": "{org} drops to Community immediately and loses this plan now. Nothing has been charged for it, and the trial carries on for the rest of this bill.",
   "billing.group.detach.confirmAction": "Take it off this bill",
   "billing.group.transfer.title": "Hand this bill to someone else",
   "billing.group.transfer.explainer": "They add their own card before anything moves. Your card stays on the bill until theirs is confirmed.",

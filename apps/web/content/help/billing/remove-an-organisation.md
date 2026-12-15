@@ -27,6 +27,8 @@ On a paid bill the dialog asks, for example, "How should Oakridge Hockey leave t
 - **Keep its plan until the period ends.** The organisation keeps the plan until the period you have already paid for runs out, then drops to Community. The paid seat leaves with it, so adding another organisation now costs a new seat. While the organisation keeps the plan, its own bill takes no other organisation.
 - **Free up the seat now.** The organisation drops to Community straight away. Outside a free trial, you keep the seat you paid for, and the panel says, for example, "Paid slots free until renewal: 1. Moving an organisation into one costs nothing." Another organisation can move into that seat at no extra charge until the bill renews. During a free trial there is no paid seat to keep.
 
+On a free trial nothing has been paid, so the dialog words both choices for the trial. For example, "Oakridge Hockey keeps this plan until your trial ends on Dec 29, 2026, then drops to Community. Nothing has been charged for it." Freeing up the seat says the organisation drops to Community now and the trial carries on for the rest of the bill.
+
 One seat cannot do both.
 
 On a paid bill, in two cases the dialog offers no choice, and the organisation moves to Community straight away:

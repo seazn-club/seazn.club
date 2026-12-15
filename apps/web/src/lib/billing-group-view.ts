@@ -70,6 +70,10 @@ export interface ViewGroup {
    *  The panel leads with a notice then, and quotes no room and no "this plan covers N" sentence built on that figure. Optional: a fixture
    *  that does not say reads as a healthy bill. */
   cap_reduced?: boolean;
+  /** The subscription's trial end (ISO), as the listing sends it. Read only for the remove dialog's trial wording (`detachModeCopy`); it stays
+   *  on the row after a trial converts, so it never says "on a trial" by itself: `status` does. Optional: a fixture that does not say reads as
+   *  no date. */
+  trial_end?: string | null;
   orgs: ViewGroupOrg[];
 }
 
@@ -485,4 +489,34 @@ export function transferExplainerKey(hasLive: boolean): MessageKey {
   return hasLive
     ? "billing.group.transfer.explainer"
     : "billing.group.transfer.explainerImmediate";
+}
+
+/**
+ * The two sentences under the remove dialog's choice (keep its plan to the period end, or free the seat now).
+ *
+ * On a bill that is PAYING they speak of "the period you have already paid for" and "the paid seat". On a TRIAL nothing has been paid, so those
+ * sentences were false there (naive walk N5): the ride-out runs to the trial's end (the server comps to the period end, which a trial's is) and
+ * the release leaves the trial running for the rest of the bill. `status` decides, never the date's presence (a converted subscription keeps
+ * its old `trial_end`), and the trial wording needs the date it names: a trialing row with no date (a state Stripe cannot produce, since a
+ * trialing subscription always has a trial end) keeps the paid-period wording rather than printing a blank date.
+ *
+ * `trialEnd` is the ISO date the ride-out sentence's `{date}` is formatted from, or null for the paid-period wording.
+ */
+export function detachModeCopy(group: Pick<ViewGroup, "status" | "trial_end">): {
+  rideOut: MessageKey;
+  release: MessageKey;
+  trialEnd: string | null;
+} {
+  if (group.status === "trialing" && group.trial_end) {
+    return {
+      rideOut: "billing.group.detach.mode.rideOut.bodyTrial",
+      release: "billing.group.detach.mode.release.bodyTrial",
+      trialEnd: group.trial_end,
+    };
+  }
+  return {
+    rideOut: "billing.group.detach.mode.rideOut.body",
+    release: "billing.group.detach.mode.release.body",
+    trialEnd: null,
+  };
 }

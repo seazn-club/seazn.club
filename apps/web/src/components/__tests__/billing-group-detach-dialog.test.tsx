@@ -345,6 +345,58 @@ describe("the dialog a payer reads", () => {
   });
 });
 
+// Naive walk N5: removing an organisation DURING A TRIAL said "the period you have already paid for" and "the paid seat", when nothing has been
+// paid. A trialing bill's ride-out ends with the trial (the server comps to the period end, which a trial's is), so the dialog says the trial and
+// its end date, in every language, and the paid-period wording stays for a bill that is actually paying.
+describe("the dialog on a trial: nothing has been paid (naive walk N5)", () => {
+  const TRIAL_END = "2026-12-29T12:00:00.000Z";
+
+  it("trialing: the ride-out names the trial and its end date, the release says the trial carries on, and neither says anything is paid", async () => {
+    const { opts } = await removeNorthside(group({ status: "trialing", trial_end: TRIAL_END }));
+    const text = bodyText(opts.body);
+    // 29 December 2026, worked by hand as the English short date the billing page prints (billing-date.ts).
+    expect(text).toContain("Dec 29, 2026");
+    expect(text).toContain(t(en, "billing.group.detach.mode.rideOut.bodyTrial", { org: ORG, date: "Dec 29, 2026" }));
+    expect(text).toContain(t(en, "billing.group.detach.mode.release.bodyTrial", { org: ORG }));
+    // The paid-period sentences are gone, and so is every word of them that claims a payment.
+    expect(text).not.toContain(t(en, "billing.group.detach.mode.rideOut.body", { org: ORG }));
+    expect(text).not.toContain(t(en, "billing.group.detach.mode.release.body", { org: ORG }));
+    expect(text).not.toMatch(/already paid|paid seat|paid for|you have paid/);
+    // The choice itself is unchanged: both labels, two radios.
+    expect(text).toContain(rideOutLabel());
+    expect(text).toContain(releaseLabel());
+    expect(bodyElements(opts.body).filter((el) => el.type === "input")).toHaveLength(2);
+  });
+
+  it("active (the positive pair): the paid-period wording stays and the trial wording is absent", async () => {
+    const { opts } = await removeNorthside(group({ status: "active", trial_end: TRIAL_END }));
+    const text = bodyText(opts.body);
+    expect(text).toContain(t(en, "billing.group.detach.mode.rideOut.body", { org: ORG }));
+    expect(text).toContain(t(en, "billing.group.detach.mode.release.body", { org: ORG }));
+    // A converted subscription keeps its old trial_end on the row: it is the STATUS that says "on a trial", never the date's presence.
+    expect(text).not.toContain(t(en, "billing.group.detach.mode.rideOut.bodyTrial", { org: ORG, date: "Dec 29, 2026" }));
+  });
+
+  it("every language says the trial's end date in its own words", async () => {
+    let checked = 0;
+    for (const locale of ["en", "es", "fr", "nl"] as const) {
+      lang.locale = locale;
+      dialog.opened = [];
+      const dict = (await getDictionary(locale, "ui")) as Record<string, string>;
+      // The date as that language writes it, formatted here with Intl directly (UTC, day + short month + year, as every billing date is).
+      const date = new Date(TRIAL_END).toLocaleDateString(locale, { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" });
+      const { opts } = await removeNorthside(group({ status: "trialing", trial_end: TRIAL_END }));
+      const text = bodyText(opts.body);
+      expect(text, `${locale}: ride-out`).toContain(t(dict, "billing.group.detach.mode.rideOut.bodyTrial", { org: ORG, date }));
+      expect(text, `${locale}: release`).toContain(t(dict, "billing.group.detach.mode.release.bodyTrial", { org: ORG }));
+      expect(text, `${locale}: no paid-period sentence`).not.toContain(t(dict, "billing.group.detach.mode.rideOut.body", { org: ORG }));
+      expect(text, `${locale}: no placeholder leaks`).not.toMatch(/\{date\}|\{org\}|undefined|NaN/);
+      checked++;
+    }
+    expect(checked, "anti-vacuity: four languages").toBe(4);
+  });
+});
+
 describe("what the dialog submits (R7: the client half of the seam)", () => {
   const detachBody = (posted: Posted[]) => {
     const calls = posted.filter((p) => p.url === "/api/billing/group/detach");

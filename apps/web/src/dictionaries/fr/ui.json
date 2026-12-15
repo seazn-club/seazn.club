@@ -1568,6 +1568,8 @@
   "billing.group.detach.mode.rideOut.body": "{org} conserve cette formule jusqu’à la fin de la période déjà payée, puis passe à Community. La place payée part avec elle, donc ajouter une autre organisation maintenant coûte une nouvelle place.",
   "billing.group.detach.mode.release.label": "Libérer la place maintenant",
   "billing.group.detach.mode.release.body": "{org} passe à Community immédiatement et perd cette formule dès maintenant. Vous gardez la place déjà payée et pouvez déplacer une autre organisation sur cette facture gratuitement jusqu’au renouvellement.",
+  "billing.group.detach.mode.rideOut.bodyTrial": "{org} conserve cette formule jusqu’à la fin de votre essai le {date}, puis passe à Community. Rien n’a été prélevé pour elle.",
+  "billing.group.detach.mode.release.bodyTrial": "{org} passe à Community immédiatement et perd cette formule dès maintenant. Rien n’a été prélevé pour elle, et l’essai continue pour le reste de cette facture.",
   "billing.group.detach.confirmAction": "La retirer de cette facture",
   "billing.group.transfer.title": "Confier cette facture à quelqu’un d’autre",
   "billing.group.transfer.explainer": "Cette personne ajoute sa propre carte avant tout changement. Votre carte reste sur la facture jusqu’à la confirmation de la sienne.",

@@ -1568,6 +1568,8 @@
   "billing.group.detach.mode.rideOut.body": "{org} conserva este plan hasta que termine el periodo que ya has pagado y luego pasa a Community. La plaza pagada se va con ella, así que añadir otra organización ahora cuesta una plaza nueva.",
   "billing.group.detach.mode.release.label": "Liberar la plaza ahora",
   "billing.group.detach.mode.release.body": "{org} pasa a Community de inmediato y pierde este plan ahora. Conservas la plaza que has pagado y puedes mover otra organización a esta factura gratis hasta que se renueve.",
+  "billing.group.detach.mode.rideOut.bodyTrial": "{org} conserva este plan hasta que termine tu prueba el {date} y luego pasa a Community. No se ha cobrado nada por ella.",
+  "billing.group.detach.mode.release.bodyTrial": "{org} pasa a Community de inmediato y pierde este plan ahora. No se ha cobrado nada por ella, y la prueba sigue para el resto de esta factura.",
   "billing.group.detach.confirmAction": "Quitarla de esta factura",
   "billing.group.transfer.title": "Pasar esta factura a otra persona",
   "billing.group.transfer.explainer": "Añadirá su propia tarjeta antes de que cambie nada. Tu tarjeta sigue en la factura hasta que se confirme la suya.",

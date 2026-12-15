@@ -1005,6 +1005,8 @@ export const APPROVED_REMOVE_ORG_INVENTORY: string[] = [
   "51e88cc89c9554ac",
   "cb751305a11ec3b9",
   "eaac665ba083385f",
+  // Added 2026-12-15 (billing naive-walk N5): on a free trial the remove dialog words both choices for the trial and its end date (`billing.group.detach.mode.rideOut.bodyTrial` / `.release.bodyTrial`, chosen by `detachModeCopy` in lib/billing-group-view.ts on status "trialing" with a trial_end), because nothing has been paid. Read against that function and the two dictionary sentences; the example quotes the English ride-out sentence with its date as the billing page prints it.
+  "046270040fd4e8d0",
   "25c8e89bc23c1797",
   "d80b56f645b71db2",
   "027728bde88c43b9",
