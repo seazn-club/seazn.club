@@ -1233,6 +1233,8 @@ async function DivisionBody({
                   />
                 ) : null
               }
+              // G5 #60: the count line's room - the figures the strip above was built from, handed on whole (no second read, no plan figure typed here).
+              capFigures={capFacts ? { doorCap: capFacts.doorCap, held: capFacts.held } : null}
               americanoLateJoin={americanoLateJoin}
               // Owner 2026-12-08: an americano or mexicano (one stage kind) seats people. Only the stages know the format.
               rotatesPlayers={stages.some((s) => s.kind === "americano")}

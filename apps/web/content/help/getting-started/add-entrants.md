@@ -7,15 +7,17 @@ related: getting-started/generate-fixtures, entrants/kinds, entrants/withdrawals
 
 Entrants are who competes: the players, pairs or teams in a division. Open the division and choose its **Entrants** tab. A new division says **No entrants registered yet.**
 
+The tab opens on the list of who is in, headed by a count such as **5 entrants**. When the division has a limit on entrants, the count also says how many more fit, for example **5 entrants · room for 3 more**. Withdrawn and disqualified entrants are not counted, and a division with no limit, or one that has started, shows the count alone. The **Add entrant** card sits beside the list on a wide screen. On a phone or tablet it is below the list, and the **Add entrant** link above the list takes you straight to it.
+
 ![The Add entrant card on the Entrants tab: Name and Seed boxes, a Player search, the + New player button, the Add entrant button, Import CSV and Sample CSV.](/help/getting-started/entrants-tab.webp "The Add entrant card of a division for individuals")
 
 ## Type them in
 
-The **Add entrant** form shows the entrant kind at the top, for example **Individual**. Type the **Name**, give a **Seed** if you want one, and press **Add entrant**, or press **Enter** in the **Name** or **Seed** box (an Americano or Mexicano also needs a player picked). **Enter** adds only when the button could be pressed. The entrant joins the table below with the status **Registered**. Add the next one the same way.
+The **Add entrant** form shows the entrant kind at the top, for example **Individual**. Type the **Name**, give a **Seed** if you want one, and press **Add entrant**, or press **Enter** in the **Name** or **Seed** box (an Americano or Mexicano also needs a player picked). **Enter** adds only when the button could be pressed. The entrant joins the list with the status **Registered**. Add the next one the same way.
 
 The **Seed** is a number, and it is optional. It is a place in the field, so the box goes from 1 to one more than the entrants already in (a row's own seed box, from 1 to the number of entrants). You can also fill in a row's seed box later. In a knockout or a double elimination, seeded players take their places first, and the rest are drawn. The stage card shows the draw's number as **Random draw**, and the same players with the same number always give the same draw. If players join or leave, building the bracket again draws the new field with the same number. Signing up early gives no better place.
 
-There is no field for several names at once: add one name per press. If an entrant in the division already has the name, however it is capitalised or spaced, the form asks first: **Dev Patel is already in this division. Add anyway?** Choose **Add anyway** when they are two different entrants, or **Cancel**. An entrant who has been withdrawn or disqualified does not count.
+There is no field for several names at once: add one name per press. If an entrant in the division already has the name, however it is capitalised or spaced, the form asks first: **Dev Patel is already in this division. Add anyway?** Choose **Add anyway** when they are two different entrants, or **Cancel**. An entrant who has been withdrawn or disqualified does not count. Once two entrants share a name, the list tells them apart by number, for example **Dev Patel (1 of 2)** and **Dev Patel (2 of 2)**, and the **Delete** and **Disqualify** confirmations name them the same way. The number is only shown, never saved into the name: open the row and its **Name** is still plain **Dev Patel**.
 
 ## Pick a player or a team you already have
 

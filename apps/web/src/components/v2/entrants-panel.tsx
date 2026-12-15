@@ -9,6 +9,7 @@ import type { EffectiveEntrantModel, EntrantKind } from "@seazn/engine/sport";
 import { apiV1, ApiV1Error } from "@/lib/client-v1";
 import { resolveEntrantBadge } from "@/lib/entrant-badge";
 import { inTheField } from "@/lib/entrant-field";
+import { duplicateOrdinals, entrantCountLine, type DuplicateOrdinal, type EntrantRoomFigures } from "@/lib/entrant-count-line";
 import { planCsvImport, type CsvRow } from "@/lib/entrants-csv-plan";
 import { ENTRANT_NAME_MAX, rosterDerivedName } from "@/lib/entrant-roster-name";
 import { asDuplicateName, duplicateNameFrom, isDuplicateName, type DuplicateName } from "@/lib/entrant-name-key";
@@ -118,6 +119,16 @@ function labelKeyFor(map: Record<string, MessageKey>, value: string): MessageKey
   return (map as Partial<Record<string, MessageKey>>)[value];
 }
 
+/** G5 #216: an entrant as the organiser's table and dialogs name it - "Gold Stars (2 of 2)" when another entrant still in the field holds
+ *  the same name (`duplicateOrdinals`), the plain name otherwise. For SAYING a name only: the Name field and every write keep the stored one. */
+function entrantLabel(
+  msg: (key: MessageKey, vars?: Record<string, string | number>) => string,
+  name: string,
+  ordinal: DuplicateOrdinal | null | undefined,
+): string {
+  return ordinal ? msg("entrants.row.duplicateOrdinal", { name, n: ordinal.n, total: ordinal.total }) : name;
+}
+
 interface PositionGroup {
   key: string;
   name: string;
@@ -203,6 +214,9 @@ interface Props {
   /** The organiser's entrant-limit strip (plan limits PR 2, B4), built by the page from the notice it read: close to the limit, at it,
    *  who is waiting. A slot, not a read: this panel computes nothing about plans. Organiser screens only (it renders for `canEdit`). */
   capNotice?: ReactNode;
+  /** G5 #60: the figures behind the count line's "room for N more" - the door's cap and the places held, as the page read them for the strip
+   *  above (`planCapNoticesFor`). Absent or null (nothing could be read, or a viewer): the line says how many are in and no more. */
+  capFigures?: EntrantRoomFigures | null;
   /** The division's own status column (`divisions.status`) — gates the
    *  hard-delete action, which the server only allows pre-`setup` exit
    *  (entrants.ts's `deleteEntrant`). Withdraw remains available always. */
@@ -280,6 +294,7 @@ export function EntrantsPanel({
   rosterLocked = false,
   viewerPlan,
   capNotice = null,
+  capFigures = null,
   divisionStatus,
   swissLateEntry,
   knockoutLateEntry = false,
@@ -357,6 +372,12 @@ export function EntrantsPanel({
     setPersonsLoad("loading");
     fetchPersons();
   }, [fetchPersons]);
+  // G5 #171: the refusal banner is above the list and the Add card, so an add that fails far below it (the card is under the list on a
+  // phone) must not be lost out of sight: the banner brings itself into view when it appears. A STABLE callback ref, so it fires when the
+  // banner mounts and not on every render while it stays - a panel refresh must not pull the page back to a message already read.
+  const showError = useCallback((el: HTMLElement | null) => {
+    el?.scrollIntoView({ block: "nearest" });
+  }, []);
 
   useEffect(() => {
     fetchPersons();
@@ -633,6 +654,11 @@ export function EntrantsPanel({
   const eligibilityBadgeList = eligibilityBadges(eligibility, msg);
   // G5 #62: the field a seed is a place in - who is still competing, not the withdrawn rows the table keeps.
   const fieldSize = entrants.filter(inTheField).length;
+  // G5 #60: the count line above the list; #216: where each entrant stands among those of its own name (the whole list, not the club
+  // filter's view, so a number does not change when a filter is picked).
+  const count = entrantCountLine(entrants, capFigures);
+  const ordinals = duplicateOrdinals(entrants);
+  const showAdd = canEdit && !rosterLocked;
 
   return (
     <div className="space-y-6">
@@ -654,185 +680,10 @@ export function EntrantsPanel({
           {msg("entrants.locked.note")}
         </p>
       )}
-      {canEdit && !rosterLocked && (
-        // W3 T10 — `#add-entrant` is where the Swiss stage rail's "Add late player" lands (the form itself, reused).
-        <section id="add-entrant" className="min-w-0 scroll-mt-20 space-y-3">
-          {swissLateEntry && (
-            <p
-              data-testid="entrants-swiss-late-note"
-              className="rounded-lg border border-purple-200 bg-purple-50 px-3 py-2 text-sm text-purple-800"
-            >
-              {msg("entrants.swissLate.note")}
-            </p>
-          )}
-          {knockoutLateEntry && (
-            <p
-              data-testid="entrants-knockout-late-note"
-              className="rounded-lg border border-purple-200 bg-purple-50 px-3 py-2 text-sm text-purple-800"
-            >
-              {msg(knockoutLateNoteKey(knockoutLateKind))}
-            </p>
-          )}
-          {tableLateEntry && (
-            <p
-              data-testid="entrants-table-late-note"
-              className="rounded-lg border border-purple-200 bg-purple-50 px-3 py-2 text-sm text-purple-800"
-            >
-              {msg(tableLateEntry.kind === "group" ? "entrants.tableLate.noteGroup" : "entrants.tableLate.noteLeague")}
-            </p>
-          )}
-          <AddEntrantForm
-            persons={persons}
-            personsReady={personsLoad === "ready"}
-            personsFailed={personsLoad === "failed"}
-            onRetryPersons={retryPersons}
-            onPersonCreated={(person) =>
-              setPersons((prev) => (prev.some((p) => p.id === person.id) ? prev : [...prev, person]))
-            }
-            onPersonsMinted={retryPersons}
-            fieldSize={fieldSize}
-            teams={teams}
-            enteredTeamIds={enteredTeamIds}
-            heldBy={heldBy}
-            entrantModel={entrantModel}
-            busy={busy}
-            americanoLateJoin={americanoLateJoin}
-            rotatesPlayers={rotatesPlayers}
-            poolField={
-              pooledLateEntry ? (
-                <div data-testid="entrants-late-pool-field" className="space-y-1">
-                  <TableLatePoolSelect
-                    id="entrants-late-pool"
-                    testId="entrants-late-pool"
-                    pools={latePools}
-                    value={latePoolValue}
-                    onChange={setLatePool}
-                    disabled={busy}
-                  />
-                  <p className="text-xs text-slate-500">{msg("entrants.tableLate.poolHint")}</p>
-                </div>
-              ) : null
-            }
-            onSubmit={(payload) =>
-              addEntrants((override) =>
-                apiV1<{ roster_keys_dropped?: number }>(
-                  `/api/v1/divisions/${divisionId}/entrants`,
-                  {
-                    method: "POST",
-                    // W5 T23 (X-CU-11): the Group field rides the one add as `late_entry_pool` (the server refuses a letter that is no
-                    // pool of the stage by name). A CSV batch sends none: each of its rows joins the smallest pool at that moment.
-                    // Fix round 1 m1: only a pool the organiser PICKED is named; left at the default the server's own `choosePool`
-                    // decides at the add (the field's read may be stale by then — another late player may have joined).
-                    json: withOverride(pooledLateEntry && latePool !== null && latePoolValue === latePool ? { ...payload, late_entry_pool: latePool } : payload, override),
-                  },
-                ).catch(asDuplicateName),
-              )
-            }
-            importControls={
-              <CsvImport
-                busy={busy}
-                personsReady={personsLoad === "ready"}
-                personsFailed={personsLoad === "failed"}
-                onRetryPersons={retryPersons}
-                onImport={async (rows) => {
-                  // G5 #328 #329: the file is PLANNED before anything is written. It used to create each unknown player with its
-                  // own POST before the entrants request, so any refusal left those players behind and a second import of the
-                  // same file met "already on another team" for the whole batch. Now `planCsvImport` leaves out the names the
-                  // division already holds (or the file repeats), a name Players holds is that person and every other name rides
-                  // INLINE as `new_person`: the server creates the players in the entrants' own transaction, so a refusal writes
-                  // nothing, and the eligibility-override retry below re-sends the same body with nothing minted twice.
-                  //
-                  // RS011 review fix 5: this bulk path goes through `runGated` (via `addEntrants`) like the other roster writes, so
-                  // an ELIGIBILITY_VIOLATION opens the override dialog. `withOverride` is applied to EVERY entrant of the batch on a
-                  // confirmed retry: the 422 names only the FIRST offender (createEntrants throws inside its per-input loop), so
-                  // "the organiser just confirmed this batch is fine" is the only safe reading.
-                  //
-                  // A directory that has not loaded would make every name look new, so the button is off until it has and this
-                  // refuses the same way (a guard, not a comment).
-                  if (personsLoad !== "ready") return;
-                  setCsvNote(null);
-                  const plan = planCsvImport(rows, entrants.filter(inTheField), persons);
-                  // A file that needs a kind this division does not take is stopped here, in the organiser's words, rather than
-                  // meeting the server's English after the fact. Nothing has been written yet.
-                  if (!entrantModel.kinds.includes(plan.kind)) {
-                    setCsvDuplicates([]);
-                    setPaywallFeature(null);
-                    const word = (k: EntrantKind) => msg(ENTRANT_KIND_LABEL[k]).toLocaleLowerCase(locale);
-                    // Through `fail`, so a recovery button an earlier, different refusal left (Add a round, a bigger size) goes.
-                    fail(
-                      new Error(
-                        msg("entrants.import.noKind", {
-                          wanted: word(plan.kind),
-                          allowed: new Intl.ListFormat(locale, { style: "long", type: "disjunction" }).format(entrantModel.kinds.map(word)),
-                        }),
-                      ),
-                    );
-                    return;
-                  }
-                  // Nothing left to add (every name is already in): no request - the schema refuses an empty batch anyway.
-                  if (plan.entrants.length === 0) {
-                    setError(null);
-                    setCsvDuplicates([]);
-                    setCsvNote({ added: 0, skipped: plan.skipped });
-                    return;
-                  }
-
-                  // BUG 6: a CSV batch is never refused for a repeated name - it says which names repeat, after.
-                  const added = await addEntrants((override) =>
-                    apiV1<{ display_name: string; duplicate_name?: boolean }[]>(`/api/v1/divisions/${divisionId}/entrants`, {
-                      method: "POST",
-                      json: plan.entrants.map((e) => withOverride({ ...e, allow_duplicate: true }, override)),
-                    }),
-                  );
-                  setCsvDuplicates((added ?? []).filter((r) => r.duplicate_name).map((r) => r.display_name));
-                  if (added === undefined) return;
-                  setCsvNote({ added: added.length, skipped: plan.skipped });
-                  // The inline players now exist: re-read Players so the picker, and the next file, know them.
-                  retryPersons();
-                }}
-              />
-            }
-          />
-          {csvDuplicates.length > 0 && (
-            <p role="status" data-testid="entrants-duplicate-note" className="min-w-0 break-words rounded-md bg-amber-50 px-3 py-2 text-sm text-amber-900">
-              {msg("entrants.duplicate.csvNote", { names: csvDuplicates.join(", ") })}
-            </p>
-          )}
-          {/* G5 #328: what the last import did, and which names it left out - an always-mounted live region, so it is announced. */}
-          <div role="status" data-testid="entrants-import-note" className="min-w-0 space-y-1.5 empty:hidden">
-            {csvNote !== null && csvNote.added > 0 && (
-              <p data-testid="entrants-import-done" className="min-w-0 break-words rounded-md bg-emerald-50 px-3 py-2 text-sm text-emerald-700">
-                {msgPlural("entrants.import.done", csvNote.added)}
-              </p>
-            )}
-            {csvNote !== null && csvNote.skipped.length > 0 && (
-              <p data-testid="entrants-import-skipped" className="min-w-0 break-words rounded-md bg-amber-50 px-3 py-2 text-sm text-amber-900">
-                {msgPlural("entrants.import.alreadyIn", csvNote.skipped.length, { names: csvNote.skipped.join(", ") })}
-              </p>
-            )}
-          </div>
-          {/* W3 T10 — what the last add did to the running Swiss. A live region that is always mounted, so the lines
-              are announced when they arrive; emerald for what is done, amber for what the organiser still owes. */}
-          <div role="status" data-testid="entrants-late-entry-notice" className="space-y-1.5 empty:hidden">
-            {lateNotice.map((line, i) => (
-              <p
-                key={i}
-                data-testid="entrants-late-entry-line"
-                data-tone={line.tone}
-                className={`rounded-md px-3 py-2 text-sm ${
-                  line.tone === "todo" ? "bg-amber-50 text-amber-900" : "bg-emerald-50 text-emerald-700"
-                }`}
-              >
-                {lateEntryNoticeText(line, { t: msg, plural: msgPlural })}
-              </p>
-            ))}
-          </div>
-        </section>
-      )}
 
       {paywallFeature && <UpgradeGate feature={paywallFeature} viewerPlan={viewerPlan} />}
       {error && (
-        <p data-testid="entrants-error" className="rounded-md bg-red-50 px-3 py-2 text-sm text-red-600">
+        <p ref={showError} data-testid="entrants-error" className="rounded-md bg-red-50 px-3 py-2 text-sm text-red-600">
           {error}
         </p>
       )}
@@ -918,169 +769,377 @@ export function EntrantsPanel({
         </div>
       )}
 
-      {clubs.length > 0 && (
-        <label className="flex items-center gap-2 text-sm text-slate-600">
-          <span>Club</span>
-          <select
-            className="input max-w-xs"
-            value={clubFilter}
-            onChange={(e) => {
-              setClubFilter(e.target.value);
-              if (!e.target.value) setClubEntrantIds(null);
-            }}
-            aria-label="Filter entrants by club"
-            data-testid="entrants-club-filter"
-          >
-            <option value="">All clubs</option>
-            {clubs.map((c) => (
-              <option key={c.id} value={c.id}>{c.name}</option>
-            ))}
-          </select>
-        </label>
-      )}
-
-      <section className="card scroll-x scroll-x-fade">
-        <table className="table">
-          <thead>
-            <tr>
-              <th className="px-4 py-2 text-left">{msg("entrants.table.entrant")}</th>
-              <th className="px-4 py-2 text-left">{msg("entrants.table.kind")}</th>
-              <th className="px-4 py-2 text-left">{msg("entrants.table.seed")}</th>
-              {/* The column is translated; the VALUES under it are still the
-                  raw `entrants.status` enum, in English, for every locale.
-                  Deliberate and owner-scoped-out (2026-09-22): mapping the enum
-                  is a separate job from swapping a string. */}
-              <th className="px-4 py-2 text-left">{msg("entrants.table.status")}</th>
-              {canEdit && <th className="px-4 py-2 text-right">{msg("entrants.table.actions")}</th>}
-            </tr>
-          </thead>
-          <tbody>
-            {visibleEntrants.length === 0 && (
-              <tr>
-                <td
-                  colSpan={canEdit ? 5 : 4}
-                  className="px-4 py-6 text-center text-sm text-slate-400"
-                  data-testid="entrants-table-empty"
-                >
-                  {clubFilter ? msg("entrants.table.emptyForClub") : msg("entrants.table.empty")}
-                </td>
-              </tr>
+      {/* G5 #171: the LIST first. Below `lg` this is one column and the page order is the layout - the count and who is already in, then
+          the Add card - so a duplicate can be seen before it is added; from `lg` the Add card sits beside the list. The banner row above
+          is shared by both columns, so a refusal from either is not lost under a tall form. */}
+      <div className={showAdd ? "grid min-w-0 grid-cols-[minmax(0,1fr)] gap-6 lg:grid-cols-[minmax(0,1fr)_20rem] lg:items-start" : "space-y-6"}>
+        <div data-testid="entrants-list" className="min-w-0 space-y-4 lg:col-start-1 lg:row-start-1">
+          {/* G5 #60: "5 entrants · room for 27 more". The room is the door's own figure (`capFigures`, read once by the page for the limit
+              strip), so a division with no cap says how many are in and nothing more. The jump is for the single-column order, where the
+              Add card is below the list; from `lg` the card is beside it. */}
+          <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1">
+            <p data-testid="entrants-count" className="min-w-0 text-sm font-medium text-slate-700">
+              {count.room === null
+                ? msgPlural("entrants.count.line", count.live)
+                : `${msgPlural("entrants.count.line", count.live)} · ${msgPlural("entrants.count.room", count.room)}`}
+            </p>
+            {showAdd && (
+              <a
+                href="#add-entrant"
+                data-testid="entrants-jump-add"
+                className="inline-flex min-h-11 items-center text-sm font-semibold text-purple-700 underline lg:hidden"
+              >
+                {msg("entrants.add.title")}
+                <span aria-hidden="true" className="ml-1">↓</span>
+              </a>
             )}
-            {visibleEntrants.map((e) => (
-              <EntrantTableRow
-                key={e.id}
-                entrant={e}
-                logoUrl={logoUrls?.[e.id] ?? null}
-                canEdit={canEdit}
-                busy={busy}
-                persons={persons}
-                positionGroups={positionGroups}
-                roles={roles}
-                entrantModel={entrantModel}
-                eligibility={eligibility}
-                suspensions={suspensions[e.id]}
-                otherTeamsFor={otherTeamsFor}
-                fieldSize={fieldSize}
-                deletable={divisionStatus === "setup"}
-                onRename={(display_name, allowDuplicate) => saveName(e.id, display_name, allowDuplicate)}
-                onPatch={async (patch) => {
-                  setDepartureNotice([]);
-                  const res = await runGated((override) =>
-                    apiV1(`/api/v1/entrants/${e.id}`, {
-                      method: "PATCH",
-                      json: withOverride(patch, override),
-                    }),
-                  );
-                  // W4 T19 (K13): a REINSTATE into a started knockout answers how the player rejoins it — waiting for the
-                  // organiser's Add to bracket, or back on the list with their place played on. Said, never a silent flip.
-                  if (res !== undefined && patch.status === "registered") sayReinstated(e.id, res);
-                  return res;
+          </div>
+          {clubs.length > 0 && (
+            <label className="flex items-center gap-2 text-sm text-slate-600">
+              <span>Club</span>
+              <select
+                className="input max-w-xs"
+                value={clubFilter}
+                onChange={(e) => {
+                  setClubFilter(e.target.value);
+                  if (!e.target.value) setClubEntrantIds(null);
                 }}
-                onWithdraw={async () => {
-                  // Withdrawal mid-tournament does fixture surgery (spec 05
-                  // §5) — spell out the policy before firing.
-                  const ok = await confirmDialog({
-                    title: msg("confirm.withdrawEntrant.title", { name: e.display_name }),
-                    body: msg("confirm.withdrawEntrant.body"),
-                    confirmLabel: msg("confirm.withdrawEntrant.label"),
-                    tone: "danger",
-                  });
-                  if (!ok) return;
-                  setDepartureNotice([]);
-                  const report = await run(() =>
-                    apiV1(`/api/v1/entrants/${e.id}/withdraw`, { method: "POST", json: {} }),
-                  );
-                  // W4 T13 review #4: a qualifier's seat taken by a lucky loser is named, not left for the organiser to find.
-                  if (report !== undefined) setDepartureNotice(luckyLoserNotice(report as { lucky_loser?: never }, e.display_name, namesById));
-                }}
-                onDisqualify={async () => {
-                  // Ruling 258 (RB3-17 / X-SW-23): a disqualification cascades like a withdrawal, but it is a
-                  // DIFFERENT door - `PATCH /entrants/{id}` with `status: "disqualified"` (`patchEntrant`), not
-                  // `POST .../withdraw`. Ruling 259: no reason or notes field. Before Start the server does the bare
-                  // status flip, so there is no started-ness branch here.
-                  // W5 T8b (X-WDT-10, ruling 289): the confirmation names THIS entrant's consequence before the write — her
-                  // remaining matches, her played count under the 50 percent rule, and the undo — read from the cascade's own
-                  // decision (`GET .../withdrawal-preview`). Ruling 260's general body stands in only when it cannot be read.
-                  let consequence: ConsequenceState;
-                  try {
-                    const preview = await apiV1<WithdrawalPreview>(`/api/v1/entrants/${e.id}/withdrawal-preview?as=disqualified`);
-                    consequence = { kind: "ready", preview };
-                  } catch {
-                    consequence = { kind: "failed" };
-                  }
-                  const ok = await confirmDialog({
-                    title: msg("confirm.disqualifyEntrant.title", { name: e.display_name }),
-                    body: disqualifyConfirmBody(consequence, msg as (k: string, v?: Record<string, string | number>) => string, locale),
-                    confirmLabel: msg("confirm.disqualifyEntrant.label"),
-                    tone: "danger",
-                  });
-                  if (!ok) return;
-                  setDepartureNotice([]);
-                  const patched = await run(() =>
-                    apiV1(`/api/v1/entrants/${e.id}`, { method: "PATCH", json: { status: "disqualified" } }),
-                  );
-                  // The disqualification's cascade runs the withdrawal's own lucky-loser step (T13): the same line.
-                  if (patched !== undefined) {
-                    setDepartureNotice(luckyLoserNotice((patched as { cascade?: { lucky_loser?: never } }).cascade, e.display_name, namesById));
-                  }
-                }}
-                onBadge={(file) => void run(() => badgeRequest(e.id, file))}
-                onDelete={async () => {
-                  // Only offered pre-setup (deletable prop) — nothing downstream
-                  // to unwind yet, so no fixture-surgery warning like Withdraw's.
-                  const ok = await confirmDialog({
-                    title: msg("confirm.deleteEntrant.title", { name: e.display_name }),
-                    body: msg("confirm.deleteEntrant.body"),
-                    confirmLabel: msg("confirm.deleteEntrant.label"),
-                    tone: "danger",
-                  });
-                  if (!ok) return;
-                  await run(() => apiV1(`/api/v1/entrants/${e.id}`, { method: "DELETE" }));
-                }}
-                onSyncSquad={
-                  e.team_id
-                    ? async () => {
-                        // Replaces the whole entry roster — spell that out.
-                        const ok = await confirmDialog({
-                          title: msg("confirm.syncSquad.title", { name: e.display_name }),
-                          body: msg("confirm.syncSquad.body"),
-                          confirmLabel: msg("confirm.syncSquad.label"),
-                        });
-                        if (!ok) return undefined;
-                        return runGated((override) =>
-                          apiV1<{ members: Member[] }>(
-                            `/api/v1/entrants/${e.id}/roster/sync`,
-                            { method: "POST", json: withOverride({}, override) },
-                          ),
-                        );
+                aria-label="Filter entrants by club"
+                data-testid="entrants-club-filter"
+              >
+                <option value="">All clubs</option>
+                {clubs.map((c) => (
+                  <option key={c.id} value={c.id}>{c.name}</option>
+                ))}
+              </select>
+            </label>
+          )}
+
+          <section className="card scroll-x scroll-x-fade">
+            <table className="table">
+              <thead>
+                <tr>
+                  <th className="px-4 py-2 text-left">{msg("entrants.table.entrant")}</th>
+                  <th className="px-4 py-2 text-left">{msg("entrants.table.kind")}</th>
+                  <th className="px-4 py-2 text-left">{msg("entrants.table.seed")}</th>
+                  {/* The column is translated; the VALUES under it are still the
+                      raw `entrants.status` enum, in English, for every locale.
+                      Deliberate and owner-scoped-out (2026-09-22): mapping the enum
+                      is a separate job from swapping a string. */}
+                  <th className="px-4 py-2 text-left">{msg("entrants.table.status")}</th>
+                  {canEdit && <th className="px-4 py-2 text-right">{msg("entrants.table.actions")}</th>}
+                </tr>
+              </thead>
+              <tbody>
+                {visibleEntrants.length === 0 && (
+                  <tr>
+                    <td
+                      colSpan={canEdit ? 5 : 4}
+                      className="px-4 py-6 text-center text-sm text-slate-400"
+                      data-testid="entrants-table-empty"
+                    >
+                      {clubFilter ? msg("entrants.table.emptyForClub") : msg("entrants.table.empty")}
+                    </td>
+                  </tr>
+                )}
+                {visibleEntrants.map((e) => (
+                  <EntrantTableRow
+                    key={e.id}
+                    entrant={e}
+                    logoUrl={logoUrls?.[e.id] ?? null}
+                    canEdit={canEdit}
+                    busy={busy}
+                    persons={persons}
+                    positionGroups={positionGroups}
+                    roles={roles}
+                    entrantModel={entrantModel}
+                    eligibility={eligibility}
+                    suspensions={suspensions[e.id]}
+                    otherTeamsFor={otherTeamsFor}
+                    fieldSize={fieldSize}
+                    ordinal={ordinals.get(e.id) ?? null}
+                    deletable={divisionStatus === "setup"}
+                    onRename={(display_name, allowDuplicate) => saveName(e.id, display_name, allowDuplicate)}
+                    onPatch={async (patch) => {
+                      setDepartureNotice([]);
+                      const res = await runGated((override) =>
+                        apiV1(`/api/v1/entrants/${e.id}`, {
+                          method: "PATCH",
+                          json: withOverride(patch, override),
+                        }),
+                      );
+                      // W4 T19 (K13): a REINSTATE into a started knockout answers how the player rejoins it — waiting for the
+                      // organiser's Add to bracket, or back on the list with their place played on. Said, never a silent flip.
+                      if (res !== undefined && patch.status === "registered") sayReinstated(e.id, res);
+                      return res;
+                    }}
+                    onWithdraw={async () => {
+                      // Withdrawal mid-tournament does fixture surgery (spec 05
+                      // §5) — spell out the policy before firing.
+                      const ok = await confirmDialog({
+                        title: msg("confirm.withdrawEntrant.title", { name: e.display_name }),
+                        body: msg("confirm.withdrawEntrant.body"),
+                        confirmLabel: msg("confirm.withdrawEntrant.label"),
+                        tone: "danger",
+                      });
+                      if (!ok) return;
+                      setDepartureNotice([]);
+                      const report = await run(() =>
+                        apiV1(`/api/v1/entrants/${e.id}/withdraw`, { method: "POST", json: {} }),
+                      );
+                      // W4 T13 review #4: a qualifier's seat taken by a lucky loser is named, not left for the organiser to find.
+                      if (report !== undefined) setDepartureNotice(luckyLoserNotice(report as { lucky_loser?: never }, e.display_name, namesById));
+                    }}
+                    onDisqualify={async () => {
+                      // Ruling 258 (RB3-17 / X-SW-23): a disqualification cascades like a withdrawal, but it is a
+                      // DIFFERENT door - `PATCH /entrants/{id}` with `status: "disqualified"` (`patchEntrant`), not
+                      // `POST .../withdraw`. Ruling 259: no reason or notes field. Before Start the server does the bare
+                      // status flip, so there is no started-ness branch here.
+                      // W5 T8b (X-WDT-10, ruling 289): the confirmation names THIS entrant's consequence before the write — her
+                      // remaining matches, her played count under the 50 percent rule, and the undo — read from the cascade's own
+                      // decision (`GET .../withdrawal-preview`). Ruling 260's general body stands in only when it cannot be read.
+                      let consequence: ConsequenceState;
+                      try {
+                        const preview = await apiV1<WithdrawalPreview>(`/api/v1/entrants/${e.id}/withdrawal-preview?as=disqualified`);
+                        consequence = { kind: "ready", preview };
+                      } catch {
+                        consequence = { kind: "failed" };
                       }
-                    : undefined
-                }
-              />
-            ))}
-          </tbody>
-        </table>
-      </section>
+                      const ok = await confirmDialog({
+                        title: msg("confirm.disqualifyEntrant.title", { name: entrantLabel(msg, e.display_name, ordinals.get(e.id)) }),
+                        body: disqualifyConfirmBody(consequence, msg as (k: string, v?: Record<string, string | number>) => string, locale),
+                        confirmLabel: msg("confirm.disqualifyEntrant.label"),
+                        tone: "danger",
+                      });
+                      if (!ok) return;
+                      setDepartureNotice([]);
+                      const patched = await run(() =>
+                        apiV1(`/api/v1/entrants/${e.id}`, { method: "PATCH", json: { status: "disqualified" } }),
+                      );
+                      // The disqualification's cascade runs the withdrawal's own lucky-loser step (T13): the same line.
+                      if (patched !== undefined) {
+                        setDepartureNotice(luckyLoserNotice((patched as { cascade?: { lucky_loser?: never } }).cascade, e.display_name, namesById));
+                      }
+                    }}
+                    onBadge={(file) => void run(() => badgeRequest(e.id, file))}
+                    onDelete={async () => {
+                      // Only offered pre-setup (deletable prop) — nothing downstream
+                      // to unwind yet, so no fixture-surgery warning like Withdraw's.
+                      const ok = await confirmDialog({
+                        title: msg("confirm.deleteEntrant.title", { name: entrantLabel(msg, e.display_name, ordinals.get(e.id)) }),
+                        body: msg("confirm.deleteEntrant.body"),
+                        confirmLabel: msg("confirm.deleteEntrant.label"),
+                        tone: "danger",
+                      });
+                      if (!ok) return;
+                      await run(() => apiV1(`/api/v1/entrants/${e.id}`, { method: "DELETE" }));
+                    }}
+                    onSyncSquad={
+                      e.team_id
+                        ? async () => {
+                            // Replaces the whole entry roster — spell that out.
+                            const ok = await confirmDialog({
+                              title: msg("confirm.syncSquad.title", { name: e.display_name }),
+                              body: msg("confirm.syncSquad.body"),
+                              confirmLabel: msg("confirm.syncSquad.label"),
+                            });
+                            if (!ok) return undefined;
+                            return runGated((override) =>
+                              apiV1<{ members: Member[] }>(
+                                `/api/v1/entrants/${e.id}/roster/sync`,
+                                { method: "POST", json: withOverride({}, override) },
+                              ),
+                            );
+                          }
+                        : undefined
+                    }
+                  />
+                ))}
+              </tbody>
+            </table>
+          </section>
+        </div>
+        {showAdd && (
+          // W3 T10 — `#add-entrant` is where the Swiss stage rail's "Add late player" lands (the form itself, reused).
+          <section
+            id="add-entrant"
+            // From `lg` the Add card is the right-hand column; where the screen is tall enough for the whole card it stays in view while the
+            // list scrolls (a card taller than the screen would hide its lower half, so below that height it just scrolls with the page).
+            className="min-w-0 scroll-mt-20 space-y-3 lg:col-start-2 lg:row-start-1 lg:top-20 lg:[@media(min-height:56rem)]:sticky"
+          >
+            {swissLateEntry && (
+              <p
+                data-testid="entrants-swiss-late-note"
+                className="rounded-lg border border-purple-200 bg-purple-50 px-3 py-2 text-sm text-purple-800"
+              >
+                {msg("entrants.swissLate.note")}
+              </p>
+            )}
+            {knockoutLateEntry && (
+              <p
+                data-testid="entrants-knockout-late-note"
+                className="rounded-lg border border-purple-200 bg-purple-50 px-3 py-2 text-sm text-purple-800"
+              >
+                {msg(knockoutLateNoteKey(knockoutLateKind))}
+              </p>
+            )}
+            {tableLateEntry && (
+              <p
+                data-testid="entrants-table-late-note"
+                className="rounded-lg border border-purple-200 bg-purple-50 px-3 py-2 text-sm text-purple-800"
+              >
+                {msg(tableLateEntry.kind === "group" ? "entrants.tableLate.noteGroup" : "entrants.tableLate.noteLeague")}
+              </p>
+            )}
+            <AddEntrantForm
+              persons={persons}
+              personsReady={personsLoad === "ready"}
+              personsFailed={personsLoad === "failed"}
+              onRetryPersons={retryPersons}
+              onPersonCreated={(person) =>
+                setPersons((prev) => (prev.some((p) => p.id === person.id) ? prev : [...prev, person]))
+              }
+              onPersonsMinted={retryPersons}
+              fieldSize={fieldSize}
+              teams={teams}
+              enteredTeamIds={enteredTeamIds}
+              heldBy={heldBy}
+              entrantModel={entrantModel}
+              busy={busy}
+              americanoLateJoin={americanoLateJoin}
+              rotatesPlayers={rotatesPlayers}
+              poolField={
+                pooledLateEntry ? (
+                  <div data-testid="entrants-late-pool-field" className="space-y-1">
+                    <TableLatePoolSelect
+                      id="entrants-late-pool"
+                      testId="entrants-late-pool"
+                      pools={latePools}
+                      value={latePoolValue}
+                      onChange={setLatePool}
+                      disabled={busy}
+                    />
+                    <p className="text-xs text-slate-500">{msg("entrants.tableLate.poolHint")}</p>
+                  </div>
+                ) : null
+              }
+              onSubmit={(payload) =>
+                addEntrants((override) =>
+                  apiV1<{ roster_keys_dropped?: number }>(
+                    `/api/v1/divisions/${divisionId}/entrants`,
+                    {
+                      method: "POST",
+                      // W5 T23 (X-CU-11): the Group field rides the one add as `late_entry_pool` (the server refuses a letter that is no
+                      // pool of the stage by name). A CSV batch sends none: each of its rows joins the smallest pool at that moment.
+                      // Fix round 1 m1: only a pool the organiser PICKED is named; left at the default the server's own `choosePool`
+                      // decides at the add (the field's read may be stale by then — another late player may have joined).
+                      json: withOverride(pooledLateEntry && latePool !== null && latePoolValue === latePool ? { ...payload, late_entry_pool: latePool } : payload, override),
+                    },
+                  ).catch(asDuplicateName),
+                )
+              }
+              importControls={
+                <CsvImport
+                  busy={busy}
+                  personsReady={personsLoad === "ready"}
+                  personsFailed={personsLoad === "failed"}
+                  onRetryPersons={retryPersons}
+                  onImport={async (rows) => {
+                    // G5 #328 #329: the file is PLANNED before anything is written. It used to create each unknown player with its
+                    // own POST before the entrants request, so any refusal left those players behind and a second import of the
+                    // same file met "already on another team" for the whole batch. Now `planCsvImport` leaves out the names the
+                    // division already holds (or the file repeats), a name Players holds is that person and every other name rides
+                    // INLINE as `new_person`: the server creates the players in the entrants' own transaction, so a refusal writes
+                    // nothing, and the eligibility-override retry below re-sends the same body with nothing minted twice.
+                    //
+                    // RS011 review fix 5: this bulk path goes through `runGated` (via `addEntrants`) like the other roster writes, so
+                    // an ELIGIBILITY_VIOLATION opens the override dialog. `withOverride` is applied to EVERY entrant of the batch on a
+                    // confirmed retry: the 422 names only the FIRST offender (createEntrants throws inside its per-input loop), so
+                    // "the organiser just confirmed this batch is fine" is the only safe reading.
+                    //
+                    // A directory that has not loaded would make every name look new, so the button is off until it has and this
+                    // refuses the same way (a guard, not a comment).
+                    if (personsLoad !== "ready") return;
+                    setCsvNote(null);
+                    const plan = planCsvImport(rows, entrants.filter(inTheField), persons);
+                    // A file that needs a kind this division does not take is stopped here, in the organiser's words, rather than
+                    // meeting the server's English after the fact. Nothing has been written yet.
+                    if (!entrantModel.kinds.includes(plan.kind)) {
+                      setCsvDuplicates([]);
+                      setPaywallFeature(null);
+                      const word = (k: EntrantKind) => msg(ENTRANT_KIND_LABEL[k]).toLocaleLowerCase(locale);
+                      // Through `fail`, so a recovery button an earlier, different refusal left (Add a round, a bigger size) goes.
+                      fail(
+                        new Error(
+                          msg("entrants.import.noKind", {
+                            wanted: word(plan.kind),
+                            allowed: new Intl.ListFormat(locale, { style: "long", type: "disjunction" }).format(entrantModel.kinds.map(word)),
+                          }),
+                        ),
+                      );
+                      return;
+                    }
+                    // Nothing left to add (every name is already in): no request - the schema refuses an empty batch anyway.
+                    if (plan.entrants.length === 0) {
+                      setError(null);
+                      setCsvDuplicates([]);
+                      setCsvNote({ added: 0, skipped: plan.skipped });
+                      return;
+                    }
+
+                    // BUG 6: a CSV batch is never refused for a repeated name - it says which names repeat, after.
+                    const added = await addEntrants((override) =>
+                      apiV1<{ display_name: string; duplicate_name?: boolean }[]>(`/api/v1/divisions/${divisionId}/entrants`, {
+                        method: "POST",
+                        json: plan.entrants.map((e) => withOverride({ ...e, allow_duplicate: true }, override)),
+                      }),
+                    );
+                    setCsvDuplicates((added ?? []).filter((r) => r.duplicate_name).map((r) => r.display_name));
+                    if (added === undefined) return;
+                    setCsvNote({ added: added.length, skipped: plan.skipped });
+                    // The inline players now exist: re-read Players so the picker, and the next file, know them.
+                    retryPersons();
+                  }}
+                />
+              }
+            />
+            {csvDuplicates.length > 0 && (
+              <p role="status" data-testid="entrants-duplicate-note" className="min-w-0 break-words rounded-md bg-amber-50 px-3 py-2 text-sm text-amber-900">
+                {msg("entrants.duplicate.csvNote", { names: csvDuplicates.join(", ") })}
+              </p>
+            )}
+            {/* G5 #328: what the last import did, and which names it left out - an always-mounted live region, so it is announced. */}
+            <div role="status" data-testid="entrants-import-note" className="min-w-0 space-y-1.5 empty:hidden">
+              {csvNote !== null && csvNote.added > 0 && (
+                <p data-testid="entrants-import-done" className="min-w-0 break-words rounded-md bg-emerald-50 px-3 py-2 text-sm text-emerald-700">
+                  {msgPlural("entrants.import.done", csvNote.added)}
+                </p>
+              )}
+              {csvNote !== null && csvNote.skipped.length > 0 && (
+                <p data-testid="entrants-import-skipped" className="min-w-0 break-words rounded-md bg-amber-50 px-3 py-2 text-sm text-amber-900">
+                  {msgPlural("entrants.import.alreadyIn", csvNote.skipped.length, { names: csvNote.skipped.join(", ") })}
+                </p>
+              )}
+            </div>
+            {/* W3 T10 — what the last add did to the running Swiss. A live region that is always mounted, so the lines
+                are announced when they arrive; emerald for what is done, amber for what the organiser still owes. */}
+            <div role="status" data-testid="entrants-late-entry-notice" className="space-y-1.5 empty:hidden">
+              {lateNotice.map((line, i) => (
+                <p
+                  key={i}
+                  data-testid="entrants-late-entry-line"
+                  data-tone={line.tone}
+                  className={`min-w-0 break-words rounded-md px-3 py-2 text-sm ${
+                    line.tone === "todo" ? "bg-amber-50 text-amber-900" : "bg-emerald-50 text-emerald-700"
+                  }`}
+                >
+                  {lateEntryNoticeText(line, { t: msg, plural: msgPlural })}
+                </p>
+              ))}
+            </div>
+          </section>
+        )}
+      </div>
 
       <EligibilityOverrideDialog
         open={eligibilityGate !== null}
@@ -1830,7 +1889,7 @@ export function NewEntrantFields({
       {isPair && (
         <fieldset className="min-w-0 space-y-1.5 [min-inline-size:0]" data-testid="entrants-add-pair">
           <legend className="label">{msg("entrants.add.pairPlayers")}</legend>
-          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-1">
             {([0, 1] as const).map((i) => (
               <label key={i} className="block min-w-0">
                 <span className="label">{msg(i === 0 ? "entrants.add.pairPlayer1" : "entrants.add.pairPlayer2")}</span>
@@ -1887,7 +1946,7 @@ export function NewEntrantFields({
         </fieldset>
       )}
 
-      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-1">
         <label className="block min-w-0">
           <span className="label">{msg("entrants.add.name")}</span>
           <input
@@ -2044,7 +2103,7 @@ export function NewEntrantFields({
         onClick={submit}
         disabled={!canAdd}
         data-testid="entrants-add-submit"
-        className="btn btn-primary w-full sm:w-auto"
+        className="btn btn-primary w-full sm:w-auto lg:w-full"
       >
         {busy ? msg("entrants.add.saving") : lateJoinNotice?.redraws ? msg("entrants.americanoLate.submit") : msg("entrants.add.submit")}
       </button>
@@ -2142,7 +2201,9 @@ function CsvImport({
   }
 
   return (
-    <div className="flex flex-wrap items-center gap-3">
+    // `min-w-0` and a full-width error line: from `lg` this sits in a 20rem column (G5 #171), where the button, the sample link and a
+    // sentence of refusal must wrap rather than push the card wider than its column.
+    <div className="flex min-w-0 flex-wrap items-center gap-3">
       <input
         ref={fileRef}
         type="file"
@@ -2165,7 +2226,7 @@ function CsvImport({
       >
         {msg("entrants.import.sample")}
       </a>
-      {error && <span className="text-xs text-red-600">{error}</span>}
+      {error && <span className="min-w-0 basis-full break-words text-xs text-red-600">{error}</span>}
       {personsFailed && (
         <div
           role="alert"
@@ -2383,6 +2444,7 @@ export function EntrantTableRow({
   suspensions,
   otherTeamsFor,
   fieldSize,
+  ordinal = null,
   deletable,
   onRename,
   onPatch,
@@ -2406,6 +2468,8 @@ export function EntrantTableRow({
   otherTeamsFor: (personId: string, exceptEntrantId: string) => DivisionRosterRow[];
   /** G5 #62: the entrants in the field, so the seed box can say how high a seed goes. Absent, the box has no max. */
   fieldSize?: number;
+  /** G5 #216: this entrant's place among the entrants still in the field that hold its name ("2 of 2"); null when its name is its own. */
+  ordinal?: DuplicateOrdinal | null;
   /** Hard-delete offered only pre-setup (server enforces the same gate —
    *  `deleteEntrant`, entrants.ts). Once the division has started, Withdraw
    *  is the only removal path. */
@@ -2450,6 +2514,8 @@ export function EntrantTableRow({
   const withdrawn = entrant.status === "withdrawn" || entrant.status === "disqualified";
   const kindKey = labelKeyFor(ENTRANT_KIND_LABEL, entrant.kind);
   const statusKey = labelKeyFor(ENTRANT_STATUS_LABEL, entrant.status);
+  // Said, never stored: the Name field below keeps `entrant.display_name`.
+  const shownName = entrantLabel(msg, entrant.display_name, ordinal);
 
   return (
     <>
@@ -2468,7 +2534,7 @@ export function EntrantTableRow({
                 <img src={src} alt="" className="h-5 w-5 shrink-0 rounded object-cover" />
               ) : null;
             })()}
-            {entrant.display_name}
+            {shownName}
             <span className="ml-1.5 text-xs text-slate-400">{open ? "▾" : "▸"}</span>
           </button>
           {suspensions && suspensions.length > 0 && (
@@ -2504,7 +2570,7 @@ export function EntrantTableRow({
               // label, so an English one left every non-English screen-reader
               // user with an unnamed number box. `mobile.spec.ts` used to
               // select on this string; it is on the testid now.
-              aria-label={msg("entrants.row.seedLabel", { name: entrant.display_name })}
+              aria-label={msg("entrants.row.seedLabel", { name: shownName })}
               data-testid="entrant-row-seed"
             />
           ) : (
