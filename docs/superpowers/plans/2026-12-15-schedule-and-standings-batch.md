@@ -150,7 +150,7 @@ Owner, 2026-12-15: a division has no zone of its own, it inherits the organisati
 
 **Files:** `lib/tz.ts` and every reader of `schedule_settings.tz` (public-site data, player matches, match centre, `venue-tz.ts`, `schedule/settings.ts`, the match-day files, competition desk, YouTube description), `components/org-timezone.tsx`, the organisation landing page `app/o/[orgSlug]/page.tsx`, the Schedule tab, `components/v2/history-panel.tsx`, `components/v2/division-builder.tsx`, the scorer sheet, dictionaries, help.
 
-What is true today: no screen offers a division zone any more, but the column is still written and still wins over the organisation's zone on the public pages and parts of Match Day. Its default is 'UTC', so a division saved before the organisation set its zone can stay on UTC.
+What is true today: no screen offers a division zone any more, and new divisions store none (V305). A zone stored before V305, or sent through the API or a template, still wins over the organisation's on the board, the public pages and parts of Match Day, while the printed sheet uses the organisation's.
 
 - [ ] Failing tests: a division stored with 'UTC' in an organisation on `Europe/Madrid` reads Madrid on the public page and on the board; the builder turns 09:00 typed for a Madrid organisation into 08:00 UTC in January.
 - [ ] The zone is the organisation's, else UTC, for every reader. `resolveVenueTz` loses its division argument, so the compiler finds them all. Stop writing the column; leave it in the database (dropping it is a later migration). The API: keep accepting `tz`, ignore it, and say so in the OpenAPI text.
