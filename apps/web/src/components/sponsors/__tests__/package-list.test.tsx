@@ -101,7 +101,8 @@ const fetchMock = vi.fn(async (url: string, init?: RequestInit) => {
   const method = init?.method ?? "GET";
   calls.push({ url, method, body: typeof init?.body === "string" ? (JSON.parse(init.body) as Record<string, unknown>) : null });
   const r = answer(url, method);
-  return { ok: r.status >= 200 && r.status < 300, status: r.status, json: async () => r.body } as unknown as Response;
+  // `headers`: apiV1 reads a refusal's Retry-After (G4 T3), so a fixture without them throws a TypeError, not an ApiV1Error.
+  return { ok: r.status >= 200 && r.status < 300, status: r.status, headers: new Headers(), json: async () => r.body } as unknown as Response;
 });
 
 beforeEach(() => {

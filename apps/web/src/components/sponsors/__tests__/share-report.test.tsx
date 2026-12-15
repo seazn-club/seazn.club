@@ -59,7 +59,8 @@ beforeEach(() => {
   vi.stubGlobal("navigator", { clipboard });
   clipboard.writeText.mockResolvedValue(undefined);
 });
-const answer = (status: number, body: unknown) => ({ ok: status < 400, status, json: async () => body });
+// `headers`: apiV1 reads a refusal's Retry-After (G4 T3), so a fixture without them throws a TypeError, not an ApiV1Error.
+const answer = (status: number, body: unknown) => ({ ok: status < 400, status, headers: new Headers(), json: async () => body });
 const created = (token: string, id = "new") => answer(201, { ok: true, data: { id, url: `/r/sponsor/${token}` } });
 
 function mount(over: Partial<ShareReportProps> = {}) {
