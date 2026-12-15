@@ -2743,7 +2743,7 @@
   "format.template.qualifying_main.label": "Clasificación + Cuadro principal",
   "format.template.qualifying_main.help": "Una eliminatoria más pequeña decide quién avanza al cuadro principal.",
   "templates.slam128.name": "Grand Slam — cuadro de 128",
-  "templates.slam128.desc": "Un cuadro de eliminación directa pensado para un campo grande de individuales — cinco rondas coronan a un campeón.",
+  "templates.slam128.desc": "Un cuadro de eliminación directa pensado para un campo grande de individuales — siete rondas coronan a un campeón.",
   "templates.slam128.div.main": "Cuadro principal",
   "templates.swiss11.name": "Suizo",
   "templates.swiss11.desc": "Nadie queda eliminado. En cada ronda se emparejan jugadores con puntuaciones iguales hasta que la tabla decide la clasificación, y el número de rondas depende del número de jugadores.",

@@ -2743,7 +2743,7 @@
   "format.template.qualifying_main.label": "Qualifying + Main draw",
   "format.template.qualifying_main.help": "A smaller knockout decides who advances into the main knockout draw.",
   "templates.slam128.name": "Grand Slam — 128 draw",
-  "templates.slam128.desc": "A single knockout bracket built for a big singles field — five rounds crown a champion.",
+  "templates.slam128.desc": "A single knockout bracket built for a big singles field — seven rounds crown a champion.",
   "templates.slam128.div.main": "Main Draw",
   "templates.swiss11.name": "Swiss",
   "templates.swiss11.desc": "Nobody is eliminated. Each round pairs players on equal scores until the table settles the ranking, and the number of rounds follows the number of players.",

@@ -2743,7 +2743,7 @@
   "format.template.qualifying_main.label": "Kwalificatie + Hoofdschema",
   "format.template.qualifying_main.help": "Een kleiner knock-outschema bepaalt wie doorgaat naar het hoofdschema.",
   "templates.slam128.name": "Grand Slam — 128 schema",
-  "templates.slam128.desc": "Eén knock-outschema voor een groot enkelspelveld — vijf rondes leveren een kampioen op.",
+  "templates.slam128.desc": "Eén knock-outschema voor een groot enkelspelveld — zeven rondes leveren een kampioen op.",
   "templates.slam128.div.main": "Hoofdschema",
   "templates.swiss11.name": "Zwitsers",
   "templates.swiss11.desc": "Niemand valt af. Elke ronde koppelt spelers met gelijke scores tot de tabel de rangschikking bepaalt, en het aantal ronden hangt af van het aantal spelers.",
