@@ -53,6 +53,8 @@ describe("/sports", () => {
     const pics = [...html.matchAll(/<img src="\/marketing\/product\/([a-z0-9-]+)\.webp/g)].map((m) => m[1]!);
     expect(pics).toHaveLength(SPORT_PAGES.length);
     expect(new Set(pics).size).toBe(SPORT_PAGES.length);
+    // Chess's card is its result pad on a phone, like every other sport's: cards follow SPORT_PAGES order.
+    expect(pics[SPORT_PAGES.indexOf("chess")]).toBe("chess-pad-m");
     expect(sectionOrder(html)).toEqual(["hero", "sports", "questions", "closing"]);
     expect(html).toContain('href="#sports"');
     expect(html).toContain('id="sports"');

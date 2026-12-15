@@ -95,6 +95,110 @@ describe("/sports/cricket", () => {
   });
 });
 
+// Chess: the page with two halves (Online Chess on Lichess, and over the board), its own body and its own demo island.
+describe("/sports/chess", () => {
+  const CHESS = /(chess|ajedrez|échecs|schaak).*(tournament|tournoi|torneo|toernooi)|(tournament|tournoi|torneo|toernooi).*(chess|ajedrez|échecs|schaak)/i;
+
+  it.each(LOCALES.map((l) => [l]))("%s: one h1, the search words in the title and the lede, no leaked key or placeholder", async (lang) => {
+    const html = await renderPage(Page, { lang, sport: "chess" });
+    const d = DICTS[lang]!;
+    expect(html.split("<h1")).toHaveLength(2);
+    expect(h1Of(html)).toBe(plain(d["sport.chess.h1"]!));
+    const meta = await generateMetadata({ params: Promise.resolve({ lang, sport: "chess" }) });
+    expect(JSON.stringify(meta.title)).toContain(d["sport.chess.meta.title"]!);
+    expect(d["sport.chess.meta.title"]!).toMatch(CHESS);
+    expect(d["sport.chess.lede"]!).toMatch(CHESS);
+    const text = textOf(html);
+    expect(text).toContain(d["sport.chess.lede"]!);
+    expect(text).not.toMatch(/(sport|product)\.[a-z]+\.[a-zA-Z0-9.]+\b(?<!\.webp)/);
+    expect(text).not.toMatch(/\{[a-zA-Z]+\}/);
+  });
+
+  it("sections come in the chess order, with nothing after the closing call", async () => {
+    const html = await renderPage(Page, { lang: "en", sport: "chess" });
+    expect(sectionOrder(html)).toEqual(["hero", "demo", "road", "online", "otb", "ticket", "club", "questions", "closing"]);
+    expect(html.slice(html.indexOf('data-section="closing"'))).not.toMatch(/<nav|mkp-more|mkp-chips/);
+  });
+
+  it("every picture is a chess one, drawn at least six times, and chess has no phone-app screens", async () => {
+    const html = await renderPage(Page, { lang: "en", sport: "chess" });
+    const srcs = [...html.matchAll(/<img\b[^>]*\ssrc="([^"]+)"/g)].map((m) => m[1]!);
+    expect(srcs.length).toBeGreaterThanOrEqual(6);
+    for (const src of srcs) expect(src.startsWith("/marketing/product/chess-"), src).toBe(true);
+    // The road, the online band (one figure), the over-the-board band (two) and the proof block: the exact set.
+    expect(srcs.map((s) => s.split("/").pop()!.replace(/\.webp.*$/, "")).sort()).toEqual(
+      ["chess-hub-m", "chess-round-d", "chess-pad-m", "chess-room-m", "chess-pad-m", "chess-pairing-m", "chess-hub-d"].sort(),
+    );
+    expect(sectionOrder(html)).not.toContain("phones");
+  });
+
+  it("the online band is Online Chess and nothing the product does not promise, in every locale", async () => {
+    let checked = 0;
+    for (const lang of LOCALES) {
+      const html = await renderPage(Page, { lang, sport: "chess" });
+      const online = html.slice(html.indexOf('data-section="online"'), html.indexOf('data-section="otb"'));
+      const text = textOf(online);
+      expect(text, lang).toContain(plain(DICTS[lang]!["sport.chess.online.title"]!));
+      expect(text, lang).not.toMatch(/256|[$£€]\s?\d|arbiter|league|ladder/i);
+      expect(online.split("<li>").length - 1, lang).toBe(4);
+      expect(online.split("<figure").length - 1, lang).toBe(1);
+      checked++;
+    }
+    expect(checked).toBe(4);
+  });
+
+  it("the over-the-board band has three steps and two figures", async () => {
+    const html = await renderPage(Page, { lang: "en", sport: "chess" });
+    const otb = html.slice(html.indexOf('data-section="otb"'), html.indexOf('data-section="ticket"'));
+    expect(otb.split("<li>").length - 1).toBe(3);
+    expect(otb.split("<figure").length - 1).toBe(2);
+  });
+
+  it("the ticket's stub lands on the online band: the link and its target both exist", async () => {
+    const html = await renderPage(Page, { lang: "en", sport: "chess" });
+    const ticket = html.slice(html.indexOf('data-section="ticket"'), html.indexOf('data-section="club"'));
+    expect(ticket).toContain('href="#online"');
+    expect(html.split('id="online"').length - 1).toBe(1);
+    expect(html.slice(html.indexOf('id="online"') - 20, html.indexOf('id="online"') + 120)).toContain('data-section="online"');
+    // Four rows, in the brief's order, and the stub quotes no price.
+    expect([...ticket.matchAll(/<li>([^<]*)<b>/g)].map((m) => m[1]!.trim())).toEqual(
+      (["scoring", "tables", "formats", "extras"] as const).map((k) => DICTS.en![`sport.chess.ticket.${k}`]),
+    );
+    expect(textOf(ticket)).not.toMatch(/[$£€]\s?\d/);
+  });
+
+  it("the proof block has no button until Seazn Demo Club exists", async () => {
+    const html = await renderPage(Page, { lang: "en", sport: "chess" });
+    const club = html.slice(html.indexOf('data-section="club"'), html.indexOf('data-section="questions"'));
+    expect(club).not.toMatch(/<a\b/);
+    expect(textOf(club)).toContain(en["sport.chess.club.text"]);
+  });
+
+  it("the demo mounts inside the hero's demo band, under the page's .mkp, opening on Online Chess", async () => {
+    const html = await renderPage(Page, { lang: "en", sport: "chess" });
+    const at = html.indexOf('data-testid="chess-demo"');
+    expect(at).toBeGreaterThan(html.indexOf('data-section="demo"'));
+    expect(at).toBeLessThan(html.indexOf('data-section="road"'));
+    expect(html.indexOf('<main class="mkp"')).toBeGreaterThan(-1);
+    expect(html.indexOf('<main class="mkp"')).toBeLessThan(at);
+    expect(html).toContain('data-mode="online"');
+    // The demo band's note names the over-the-board pair, and the other sports' demos are absent.
+    expect(textOf(html)).toContain(en["sport.chess.demo.note"]!.replace("{a}", "Meena A").replace("{b}", "Ravi A"));
+    for (const other of ["chase-demo", "rally-demo", "goal-demo", "tennis-demo"]) expect(html, other).not.toContain(`data-testid="${other}"`);
+    // The hero's two calls to action: the demo, and sign-up. The demo adds none of its own.
+    expect(html).toContain('href="#try"');
+    expect(html).toContain('href="/login?tab=signup"');
+  });
+
+  it("chess is the last sport page, listed in the nav and accepted by the guard", () => {
+    expect(SPORT_PAGES[SPORT_PAGES.length - 1]).toBe("chess");
+    expect(SPORT_PAGES.filter((s) => s === "chess")).toHaveLength(1);
+    expect(navHrefs()).toContain("/sports/chess");
+    expect(isSportPage("chess")).toBe(true);
+    expect(isSportPage("Chess")).toBe(false);
+  });
+});
+
 // The rally sports (badminton, table tennis, volleyball): same page shape, their own demo, pictures and words.
 const RALLY_PAGES = [
   ["badminton", "badminton", /b[aá]dminton/i],

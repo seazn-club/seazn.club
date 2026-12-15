@@ -194,15 +194,18 @@ export function SplitBand({
   steps,
   figures,
   section = "split",
+  id,
 }: {
   title: string;
   lede: string;
   steps: { heading: string; body: string }[];
   figures: { image: ProductImageKey; caption: string }[];
   section?: string;
+  /** A band something else links to (the chess ticket's stub lands on `#online`): the anchor target. */
+  id?: string;
 }) {
   return (
-    <section className="mkp-sec mkp-off" data-section={section}>
+    <section className="mkp-sec mkp-off" id={id} data-section={section}>
       <div className="mkp-wrap">
         <div>
           <h2 className="mkp-d">{title}</h2>

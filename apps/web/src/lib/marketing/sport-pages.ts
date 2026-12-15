@@ -3,7 +3,7 @@
  * APPEND and never reorder (a concurrent branch inserting into a sorted list is the ugliest merge there is). Any other
  * slug is a 404.
  */
-export const SPORT_PAGES = ["cricket", "badminton", "table-tennis", "volleyball", "football", "tennis", "hockey", "ice-hockey"] as const;
+export const SPORT_PAGES = ["cricket", "badminton", "table-tennis", "volleyball", "football", "tennis", "hockey", "ice-hockey", "chess"] as const;
 export type SportPageKey = (typeof SPORT_PAGES)[number];
 
 export function isSportPage(s: string): s is SportPageKey {
