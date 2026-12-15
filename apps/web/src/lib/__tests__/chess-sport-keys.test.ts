@@ -203,6 +203,41 @@ describe("chess sport page copy: the camera claim is as narrow as the privacy pa
   });
 });
 
+describe("chess sport page copy: the games are played on Seazn and validated on Lichess", () => {
+  // Owner ruling (2026-12-15, option B): Online Chess runs on Seazn's board and each game is validated on Lichess. Players
+  // link a Lichess account, but no chess string may say the game is played on Lichess.
+  const PLAYED_ON_LICHESS =
+    /played (on|at) Lichess|plays? (on|at) Lichess|jugad[oa]s? en Lichess|(se )?juegan? en Lichess|jou[ée]s? sur Lichess|(se )?jou(e|ent) sur Lichess|gespeeld op Lichess|spelen op Lichess/i;
+  const VALIDATED_ON_LICHESS: Record<Locale, RegExp> = {
+    en: /validated on Lichess/i,
+    es: /valid(ad[oa]s?|a|an) en Lichess/i,
+    fr: /valid[ée]e?s? sur Lichess/i,
+    nl: /gevalideerd op Lichess|op Lichess (wordt )?gevalideerd/i,
+  };
+
+  it("no chess string, in any locale, says a game is played on Lichess (counted)", () => {
+    let checked = 0;
+    for (const l of LOCALES) {
+      for (const k of [...Object.keys(dict[l]).filter((x) => x.startsWith("sport.chess.")), ...NAV_KEYS]) {
+        expect(dict[l][k], `${l} ${k}`).not.toMatch(PLAYED_ON_LICHESS);
+        checked++;
+      }
+    }
+    counted("strings scanned for played-on-Lichess", checked);
+  });
+
+  it("the headline strings and the Online section say validated on Lichess in every locale (the positive pair; counted)", () => {
+    let checked = 0;
+    for (const l of LOCALES) {
+      for (const k of ["sport.chess.lede", "sport.chess.meta.description", "nav.desc.sport.chess", "sport.chess.online.title", "sport.chess.online.lede", "sport.chess.online.4.p", "sport.chess.faq.1.a", "sport.chess.ticket.stubBottom"]) {
+        expect(dict[l][k], `${l} ${k}`).toMatch(VALIDATED_ON_LICHESS[l]);
+        checked++;
+      }
+    }
+    counted("validated-on-Lichess strings", checked);
+  });
+});
+
 describe("chess sport page copy: the page's anti-goals (spec §2)", () => {
   it("no chess string, in any locale, names the 256 cap, a price, or the old arbiter page (counted)", () => {
     const BANNED = /256|[$£€]\s?\d|arbiter|\/arbiter/i;
