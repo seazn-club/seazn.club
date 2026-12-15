@@ -18,7 +18,7 @@ import { readFileSync } from "node:fs";
 import type { ReactElement, ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import type { EventEnvelope } from "@seazn/engine/core";
-import { FixtureConsole } from "@/components/v2/fixture-console";
+import { FixtureConsole, READBACK_RETRY_MS } from "@/components/v2/fixture-console";
 import type { EventIn, SideInfo, SportInfo } from "@/components/v2/fixture-console";
 import { ScorePad } from "@/components/v2/scorepad/registry";
 import { ActivityPanel } from "@/components/v2/scorepad/v3/activity";
@@ -453,24 +453,29 @@ describe("FixtureConsole — a resync whose 200 carried no usable body", () => {
     expect(island.tree().find((e) => e.type === ScorePad), "…and decided: the pad is off the page").toBeUndefined();
   });
 
-  it("send(): a write that lands but whose resync comes back bodiless says so in the operator's language", async () => {
-    // The path live on `main`. The POST succeeds; the resync after it does
-    // not. `send()` catches — and because the guard's error carries no message
-    // of its own, shows the localized fallback, not a developer string.
+  it("send(): a write that lands but whose resync comes back bodiless is SAVED — never 'Failed' — and a quiet note says the page could not refresh", async () => {
+    // The path live on `main`. The POST succeeds; the resync after it does not. G4 #267: that used to land in `send()`'s
+    // catch and paint the localized `score.failed` over a write that had LANDED (the owner nearly recorded a walkover
+    // twice). Now the read-back is tried once more, and when that is bodiless too the write is still ok: no red error line,
+    // a status note instead. The guard this file exists for still holds — the bodiless pair is never written into `live`.
     const island = renderIsland(FixtureConsole, baseProps());
     api.malformed = "state";
 
     (propsOf(findUndoLast(island.tree())).onClick as () => void)();
-    await vi.advanceTimersByTimeAsync(1000);
+    await vi.advanceTimersByTimeAsync(READBACK_RETRY_MS + 1000);
 
     expect(api.calls.some((c) => c.options?.method === "POST"), "the write went out").toBe(true);
+    expect(api.calls.filter((c) => c.options?.method === "POST"), "…once: a failed read-back never sends it again").toHaveLength(1);
+    expect(api.calls.filter((c) => c.url.endsWith("/state")), "…and the read-back was tried a second time").toHaveLength(2);
     expect(() => island.rerender(baseProps()), "the console crashed after a bodiless send-resync").not.toThrow();
     const errorLine = island
       .tree()
       .find((e) => e.type === "p" && String(propsOf(e).className ?? "").includes("bg-red-50"));
-    expect(errorLine, "send() must surface the failure").toBeDefined();
-    expect(textOf(propsOf(errorLine!).children as ReactNode)).toBe(EN_UI["score.failed"]);
-    expect(propsOf(findUndoLast(island.tree())).disabled, "busy cleared by send()'s finally").toBe(false);
+    expect(errorLine, "a write that landed is not an error").toBeUndefined();
+    const note = island.tree().find((e) => propsOf(e)["data-testid"] === "score-saved-not-refreshed");
+    expect(note, "the quiet note").toBeDefined();
+    expect(textOf(propsOf(note!).children as ReactNode)).toBe(EN_UI["score.savedNotRefreshed"]);
+    expect(propsOf(findUndoLast(island.tree())).disabled, "busy cleared by post()'s finally").toBe(false);
   });
 });
 
