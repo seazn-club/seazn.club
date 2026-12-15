@@ -120,6 +120,7 @@ export function AutoScheduleCourtChoice({
       <p>{msg("board.autoSummary.chooseWhy", { venues: words.plural })}</p>
       <CourtMultiPicker
         testId="auto-schedule-court-picker"
+        hideEmptySelection
         venues={venues}
         value={value}
         onChange={onChange}

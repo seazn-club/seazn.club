@@ -797,6 +797,8 @@ export function ScheduleBoard({
   // Auto-schedule's court choice (batch Task 12): the courts picked inside the confirmation while the division has none
   // and the organisation has several venues, and the state of saving them. Reset every time the confirmation opens.
   const [autoCourts, setAutoCourts] = useState<string[]>([]);
+  // When the confirmation was opened: what "has the start passed" is measured against.
+  const [autoOpenedAt, setAutoOpenedAt] = useState(0);
   const [autoSave, setAutoSave] = useState<{ saving: boolean; error: string | null }>({ saving: false, error: null });
   const shiftPending = pendingAction?.kind === "shift" ? pendingAction : null;
   const actionCounts = useCallback(
@@ -1108,25 +1110,31 @@ export function ScheduleBoard({
   // NOT the board's `settings` (the first division's, with everyone's courts joined): each division's own row comes from
   // `competition.divisionSettings`. The division board has no `competition`, and its `settings` IS the division's.
   const venueCount = useMemo(() => courtGroups(venues).length, [venues]);
+  const usableCourtIds = useMemo(() => new Set(courtGroups(venues).flatMap((g) => g.courts.map((c) => c.id))), [venues]);
   const autoCourtLimit = constraintsAllowed ? undefined : 1;
   const autoSummaryOf = (divisionId: string) => {
     const own = competition?.divisionSettings[divisionId];
-    const pickedCourtIds = own?.courts ?? cfg.courts;
+    const stored = own?.courts ?? cfg.courts;
+    // The server leaves an archived court (or venue) out of the run, so it is not listed as used.
+    const usable = stored.filter((id) => usableCourtIds.has(id));
+    const needsChoice = needsCourtChoice({ pickedCourtIds: usable, venueCount });
+    const startAt = own ? (own.startAt ?? null) : (cfg.startAt ?? null);
     return {
-      pickedCourtIds,
-      courtNames: pickedCourtIds.map((id) => courtNamesById[id] ?? msg("courtPicker.unknownCourt")),
-      startAt: own ? (own.startAt ?? null) : (cfg.startAt ?? null),
+      // Every stored court archived, and no choice to offer: name them rather than claim "all courts".
+      courtNames: (usable.length > 0 ? usable : stored).map((id) => courtNamesById[id] ?? msg("courtPicker.unknownCourt")),
+      // A start that has passed is not used: the server begins at the next free time from now (`autoStartFloor`).
+      startAt: startAt !== null && Date.parse(startAt) < autoOpenedAt ? null : startAt,
       tz: own?.tz ?? settings.tz,
       matchMinutes: own?.matchMinutes ?? cfg.matchMinutes,
-      needsChoice: needsCourtChoice({ pickedCourtIds, venueCount }),
+      needsChoice,
       settingsHref: divisionTabHref(pathname, divisions.find((d) => d.id === divisionId)?.slug, "settings"),
       courtsHref: divisionTabHref(pathname, divisions.find((d) => d.id === divisionId)?.slug, "courts"),
     };
   };
   const autoSummary = solverPending?.kind === "build" ? autoSummaryOf(solverPending.divisionId) : null;
   // Confirming a choice saves the courts, THEN runs. A save that fails runs nothing and says so inside the dialog, which
-  // stays open. A run that fails after the save leaves the courts saved, and says that too: the reason is already on the
-  // board (`autoRun`'s own error or the note beside the button), this line is the part only this code knows.
+  // stays open. A run that fails after the save leaves the courts saved, and says that too, in front of the reason the
+  // run gave: a cooldown or a stale board puts its reason in this same notice line.
   const saveCourtsThenRun = async (p: { stageId: string; divisionId: string }, courtIds: string[]) => {
     const venuesWord = venueWords(msg, venueNounOf(venueCap)).plural;
     setAutoSave({ saving: true, error: null });
@@ -1151,7 +1159,8 @@ export function ScheduleBoard({
     const applied = await runAuto(p.stageId, p.divisionId, false);
     if (applied === false) {
       router.refresh();
-      actions.setNotice(msg("board.autoSummary.savedNotRun", { venues: venuesWord }));
+      const saved = msg("board.autoSummary.savedNotRun", { venues: venuesWord });
+      actions.setNotice((reason) => (reason === null ? saved : `${saved} ${reason}`));
     }
   };
 
@@ -1373,6 +1382,7 @@ export function ScheduleBoard({
       onClick={() => {
         // A fresh question every time: nothing carried over from the last time it was opened.
         setAutoCourts([]);
+        setAutoOpenedAt(Date.now());
         setAutoSave({ saving: false, error: null });
         setPendingAction({
           kind: "build",
@@ -2137,7 +2147,7 @@ export function ScheduleBoard({
         // Auto-schedule asks for courts first when there is a real choice to make: it waits for one.
         confirmDisabled={autoSummary?.needsChoice === true && autoCourts.length === 0}
         // The court picker can run past a phone's screen; the body scrolls and the buttons stay in reach.
-        scrollBody
+        scrollBody={autoSummary !== null}
         onConfirm={() => {
           const p = solverPending;
           if (!p) return;

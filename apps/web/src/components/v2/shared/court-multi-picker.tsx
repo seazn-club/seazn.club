@@ -260,6 +260,9 @@ export interface CourtMultiPickerProps {
   /** The root's test id. Two pickers on one page (the Auto-schedule confirmation opens over a board that may hold the
    *  settings card's picker) need two names; omitted, it is the one every existing caller and spec reads. */
   testId?: string;
+  /** Leave the "in use" part out until something is picked, for a caller that has already said nothing is. In a phone's
+   *  dialog it would push the venues out of sight. */
+  hideEmptySelection?: boolean;
 }
 
 /** Every control is at least 44px each way (owner, 2026-12-15): a one-word button ("Done") is narrower than that on its own. */
@@ -292,6 +295,7 @@ export function CourtMultiPicker({
   moveEarlierLabelFor,
   moveLaterLabelFor,
   testId = "court-picker",
+  hideEmptySelection = false,
 }: CourtMultiPickerProps) {
   const directoryVenuesHref = useDirectoryHref("venues");
   const bodyIdBase = useId();
@@ -335,7 +339,7 @@ export function CourtMultiPicker({
   // disambiguate, so the venue is never recovered by slicing the label.
   const rowsById = new Map(allCourtRows(venues).map((r) => [r.id, r] as const));
   const atCap = maxSelected !== undefined && value.length >= maxSelected;
-  const canReorder = !disabled && value.length > 1;
+  const canReorder = value.length > 1;
   // Nothing left to order (a court was removed, the list was cleared from outside): leave the mode, or the chips come back
   // in arrow mode the next time there are two. Adjusted during render, not in an effect, so no frame shows the stale mode.
   if (reordering && !canReorder) setReordering(false);
@@ -398,87 +402,91 @@ export function CourtMultiPicker({
       {/* Courts in use — the order is the information (the array position the solver reads), so a numbered chip per
           court, not checkbox state. Reorder is two buttons per chip behind "Change order", not drag: it has to work with
           a thumb at 320px, and with the keyboard. */}
-      <div className="flex items-center justify-between gap-3">
-        <h3 className="text-sm font-semibold text-slate-900">{selectedLabel}</h3>
-        {canReorder && (
-          <button
-            type="button"
-            data-testid="court-change-order"
-            data-focus="change-order"
-            onClick={() => setReordering(!isReordering)}
-            className={`${TARGET} shrink-0 px-1 text-sm font-semibold text-purple-700 hover:underline`}
-          >
-            {isReordering ? orderDoneLabel : changeOrderLabel}
-          </button>
-        )}
-      </div>
-      {description && <p className="text-sm text-slate-600">{description}</p>}
-      {value.length === 0 ? (
-        <p className="text-sm text-slate-600">{noneSelectedLabel}</p>
-      ) : (
-        // `list-none` (and Tailwind's reset) drops the list from the accessibility tree in Safari, so the role says it back.
-        <ol role="list" className="flex list-none flex-wrap gap-2">
-          {value.map((id, i) => {
-            const row = rowsById.get(id);
-            const courtLabel = nameById[id] ?? unknownCourtLabel;
-            return (
-              <li
-                key={id}
-                data-testid="court-chip"
-                data-court-id={id}
-                className={`${TARGET} inline-flex max-w-full items-center gap-2 rounded-xl border border-purple-300 bg-purple-50 py-1 ps-3 pe-1 text-sm text-slate-800`}
+      {!(hideEmptySelection && value.length === 0) && (
+        <>
+          <div className="flex items-center justify-between gap-3">
+            <h3 className="text-sm font-semibold text-slate-900">{selectedLabel}</h3>
+            {canReorder && !disabled && (
+              <button
+                type="button"
+                data-testid="court-change-order"
+                data-focus="change-order"
+                onClick={() => setReordering(!isReordering)}
+                className={`${TARGET} shrink-0 px-1 text-sm font-semibold text-purple-700 hover:underline`}
               >
-                <span aria-hidden className="w-4 shrink-0 text-center font-semibold tabular-nums text-purple-700">
-                  {i + 1}
-                </span>
-                <span className="min-w-0 [overflow-wrap:anywhere]">
-                  <span className="block">{row?.name ?? unknownCourtLabel}</span>
-                  {row !== undefined && (
-                    <span className="block text-[11px] leading-tight text-slate-600">{row.venue_name}</span>
-                  )}
-                </span>
-                {!disabled &&
-                  (isReordering ? (
-                    <span className="flex shrink-0 items-center">
-                      <button
-                        type="button"
-                        data-testid="court-earlier"
-                        data-focus={`earlier:${id}`}
-                        disabled={i === 0}
-                        onClick={() => move(i, -1)}
-                        aria-label={moveEarlierLabelFor(courtLabel)}
-                        className="inline-flex size-11 items-center justify-center rounded-lg text-slate-700 hover:bg-purple-100 disabled:opacity-30"
-                      >
-                        {"←"}
-                      </button>
-                      <button
-                        type="button"
-                        data-testid="court-later"
-                        data-focus={`later:${id}`}
-                        disabled={i === value.length - 1}
-                        onClick={() => move(i, 1)}
-                        aria-label={moveLaterLabelFor(courtLabel)}
-                        className="inline-flex size-11 items-center justify-center rounded-lg text-slate-700 hover:bg-purple-100 disabled:opacity-30"
-                      >
-                        {"→"}
-                      </button>
+                {isReordering ? orderDoneLabel : changeOrderLabel}
+              </button>
+            )}
+          </div>
+          {description && <p className="text-sm text-slate-600">{description}</p>}
+          {value.length === 0 ? (
+            <p className="text-sm text-slate-600">{noneSelectedLabel}</p>
+          ) : (
+            // `list-none` (and Tailwind's reset) drops the list from the accessibility tree in Safari, so the role says it back.
+            <ol role="list" className="flex list-none flex-wrap gap-2">
+              {value.map((id, i) => {
+                const row = rowsById.get(id);
+                const courtLabel = nameById[id] ?? unknownCourtLabel;
+                return (
+                  <li
+                    key={id}
+                    data-testid="court-chip"
+                    data-court-id={id}
+                    className={`${TARGET} inline-flex max-w-full items-center gap-2 rounded-xl border border-purple-300 bg-purple-50 py-1 ps-3 pe-1 text-sm text-slate-800`}
+                  >
+                    <span aria-hidden className="w-4 shrink-0 text-center font-semibold tabular-nums text-purple-700">
+                      {i + 1}
                     </span>
-                  ) : (
-                    <button
-                      type="button"
-                      data-testid="court-remove"
-                      data-focus={`remove:${id}`}
-                      onClick={() => remove(id)}
-                      aria-label={removeLabelFor(courtLabel)}
-                      className="inline-flex size-11 shrink-0 items-center justify-center rounded-lg text-slate-700 hover:bg-purple-100"
-                    >
-                      {"✕"}
-                    </button>
-                  ))}
-              </li>
-            );
-          })}
-        </ol>
+                    <span className="min-w-0 [overflow-wrap:anywhere]">
+                      <span className="block">{row?.name ?? unknownCourtLabel}</span>
+                      {row !== undefined && (
+                        <span className="block text-[11px] leading-tight text-slate-600">{row.venue_name}</span>
+                      )}
+                    </span>
+                    {!disabled &&
+                      (isReordering ? (
+                        <span className="flex shrink-0 items-center">
+                          <button
+                            type="button"
+                            data-testid="court-earlier"
+                            data-focus={`earlier:${id}`}
+                            disabled={i === 0}
+                            onClick={() => move(i, -1)}
+                            aria-label={moveEarlierLabelFor(courtLabel)}
+                            className="inline-flex size-11 items-center justify-center rounded-lg text-slate-700 hover:bg-purple-100 disabled:opacity-30"
+                          >
+                            {"←"}
+                          </button>
+                          <button
+                            type="button"
+                            data-testid="court-later"
+                            data-focus={`later:${id}`}
+                            disabled={i === value.length - 1}
+                            onClick={() => move(i, 1)}
+                            aria-label={moveLaterLabelFor(courtLabel)}
+                            className="inline-flex size-11 items-center justify-center rounded-lg text-slate-700 hover:bg-purple-100 disabled:opacity-30"
+                          >
+                            {"→"}
+                          </button>
+                        </span>
+                      ) : (
+                        <button
+                          type="button"
+                          data-testid="court-remove"
+                          data-focus={`remove:${id}`}
+                          onClick={() => remove(id)}
+                          aria-label={removeLabelFor(courtLabel)}
+                          className="inline-flex size-11 shrink-0 items-center justify-center rounded-lg text-slate-700 hover:bg-purple-100"
+                        >
+                          {"✕"}
+                        </button>
+                      ))}
+                  </li>
+                );
+              })}
+            </ol>
+          )}
+        </>
       )}
 
       {/* Pick courts — one search box and a closed row per venue. Skipped when there is no venue to pick from (every

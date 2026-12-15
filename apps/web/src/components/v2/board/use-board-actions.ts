@@ -7,7 +7,7 @@ import { tooFewGroupEntrantsText } from "@/lib/group-precondition";
 import { tooFewOfferFrom } from "@/components/v2/third-place-use-shared";
 import { updateDrawOfferFrom } from "@/components/v2/update-draw-action";
 import { NO_MATCHING_COURT_CODE, courtRefusalIssue, type AutoIssue } from "@/lib/auto-schedule-issue";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type Dispatch, type SetStateAction } from "react";
 import { useRouter } from "next/navigation";
 import { apiV1, ApiV1Error } from "@/lib/client-v1";
 import { acquireDivisionRealtime, type DivisionRealtimeSession } from "@/lib/division-realtime-auth";
@@ -122,7 +122,8 @@ export interface BoardActions {
    *  starts half a second later is indistinguishable from a dead one. */
   revalidate: () => Promise<void>;
   setError: (e: string | null) => void;
-  setNotice: (n: string | null) => void;
+  /** A value, or a function of the line already there, for a caller that adds to it instead of replacing it. */
+  setNotice: Dispatch<SetStateAction<string | null>>;
   moveCard: (fixtureId: string, atIso: string | null, court: string | null) => Promise<boolean>;
   togglePin: (f: BoardFixture) => Promise<void>;
   /**
