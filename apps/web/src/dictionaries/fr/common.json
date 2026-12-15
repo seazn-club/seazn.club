@@ -7,5 +7,5 @@
   "dialog.cancel": "Annuler",
   "dialog.typedInstruction": "Saisissez {name} pour confirmer",
   "nav.loading": "Chargement de la page",
-  "net.savingSlow": "L'enregistrement est lent : nouvelle tentative…"
+  "net.savingSlow": "L'enregistrement est lent — nouvelle tentative…"
 }

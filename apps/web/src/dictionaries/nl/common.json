@@ -7,5 +7,5 @@
   "dialog.cancel": "Annuleren",
   "dialog.typedInstruction": "Typ {name} om te bevestigen",
   "nav.loading": "Pagina laden",
-  "net.savingSlow": "Opslaan duurt lang: we proberen opnieuw…"
+  "net.savingSlow": "Opslaan duurt lang — we proberen opnieuw…"
 }

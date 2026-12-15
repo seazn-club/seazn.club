@@ -5435,7 +5435,7 @@
   "officials.rate.viewReport": "Rapport van {name}",
   "disc.panel.fromReport": "Uit een wedstrijdrapport",
   "disc.panel.viewReport": "Rapport bekijken",
-  "net.savingFailed": "Opslaan is niet gelukt. Controleer je verbinding en probeer het opnieuw.",
+  "net.savingFailed": "Opslaan is nu niet gelukt. Probeer het zo meteen opnieuw.",
   "news.tab": "Nieuws",
   "news.intro": "Publiceer uitslagen en updates op je openbare nieuwsfeed. Gratis op elk plan.",
   "news.new": "Nieuw bericht",

@@ -7,5 +7,5 @@
   "dialog.cancel": "Cancelar",
   "dialog.typedInstruction": "Escribe {name} para confirmar",
   "nav.loading": "Cargando la página",
-  "net.savingSlow": "Guardar está tardando: reintentando…"
+  "net.savingSlow": "Guardar está tardando — reintentando…"
 }

@@ -432,8 +432,10 @@ async function v1Inner<T>(
   }
 }
 
-/** G4 T3 (#266): the `Retry-After` a transient database failure answers with, in seconds. */
-export const TRANSIENT_RETRY_AFTER_SECONDS = 2;
+/** G4 T3 (#266): the `Retry-After` a transient database failure answers with, in seconds. It is the LONGEST step of the client's own
+ *  schedule (`TRANSIENT_RETRY_WAITS_MS`, lib/client-v1.ts: 1 / 2 / 4 s), because the client takes the smaller of a step and this hint:
+ *  any smaller value turns the last waits into the hint (a 2 here made the owner's 1 / 2 / 4 s a 1 / 2 / 2 s). A test ties the two. */
+export const TRANSIENT_RETRY_AFTER_SECONDS = 4;
 
 /** G4 T3 (#266): the driver or socket codes of a failure that clears by itself, each pinned against postgres.js 3.4
  *  (`src/connection.js`, `src/index.js`): the connection timed out / closed / was destroyed / ended, or the socket was reset or

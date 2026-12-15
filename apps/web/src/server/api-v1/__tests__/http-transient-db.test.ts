@@ -6,9 +6,10 @@
 // The error below is the driver's OWN: postgres.js raised against a local server that drops the socket on connect.
 // A hand-built `{ code: "ECONNRESET" }` would prove only the fixture.
 import net from "node:net";
-import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import postgres from "postgres";
 import { v1 } from "../http";
+import { apiV1, ApiV1Error, TRANSIENT_RETRY_WAITS_MS } from "@/lib/client-v1";
 
 const sentry = vi.hoisted(() => ({ captureException: vi.fn() }));
 vi.mock("@sentry/nextjs", () => sentry);
@@ -45,7 +46,8 @@ describe("v1 catch-all: a transient driver error", () => {
     const json = (await res.json()) as { ok: boolean; error: { code: string; message: string }; requestId: string };
 
     expect(res.status).toBe(503);
-    expect(res.headers.get("Retry-After")).toBe("2");
+    // The longest step of the client's own schedule, not a number typed here: see TRANSIENT_RETRY_AFTER_SECONDS.
+    expect(res.headers.get("Retry-After")).toBe(String(Math.max(...TRANSIENT_RETRY_WAITS_MS) / 1000));
     expect(json.ok).toBe(false);
     expect(json.error.code).toBe("TEMPORARILY_UNAVAILABLE");
     expect(json.error.message).toBe("Server busy");
@@ -53,3 +55,41 @@ describe("v1 catch-all: a transient driver error", () => {
     expect(sentry.captureException, "a blip is still logged and sent to Sentry").toHaveBeenCalledWith(driverError);
   });
 });
+
+// G4 final review m1: the server's Retry-After shortens a client wait that is longer than it (`Math.min`), so a hint SMALLER than the last
+// step turned the owner's 1 / 2 / 4 s into 1 / 2 / 2 s. The seam is the real answer of `v1()` read by the real `apiV1`: nothing here is a
+// header typed into a fixture. The expected waits are the client's own declared schedule.
+describe("a transient answer, read by the client that retries it", () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+    vi.unstubAllGlobals();
+  });
+
+  it("v1()'s own 503 leaves the client's 1 / 2 / 4 s waits as they are (the server's hint does not shorten a step)", async () => {
+    vi.stubGlobal("window", new EventTarget());
+    vi.stubGlobal("fetch", async () =>
+      v1(async () => {
+        throw driverError;
+      }),
+    );
+    // Record every wait the client sets and run it at once, so the test does not sit through seven seconds.
+    const waits: number[] = [];
+    const realSetTimeout = globalThis.setTimeout;
+    vi.spyOn(globalThis, "setTimeout").mockImplementation(((fn: () => void, ms?: number) => {
+      waits.push(ms ?? 0);
+      return realSetTimeout(fn, 0);
+    }) as unknown as typeof setTimeout);
+
+    const failure = await apiV1("http://seazn.test/api/v1/fixtures/f1/events", {
+      method: "POST",
+      json: { type: "point", idempotency_key: "key-m1" },
+      retryTransient: true,
+    }).catch((e: unknown) => e);
+
+    expect(failure, "the blip outlasts the retries: the typed 503 comes back").toBeInstanceOf(ApiV1Error);
+    expect((failure as ApiV1Error).status).toBe(503);
+    expect(waits, "one wait per retry, each the declared step").toEqual([...TRANSIENT_RETRY_WAITS_MS]);
+    expect(waits, "anti-vacuity: three waits were recorded").toHaveLength(3);
+  });
+});
+
