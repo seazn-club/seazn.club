@@ -59,6 +59,7 @@ import { formatMinor } from "@/lib/currency";
 import { OWNER_PASS_PRICES } from "@/lib/__tests__/_owner-prices";
 import { PRO_WAS_NOW_AT_50, PRO_FIRST_PAYMENT_AT_50 } from "@/lib/__tests__/_pro-sale-literals";
 import enUi from "@/dictionaries/en/ui.json";
+import enMarketing from "@/dictionaries/en/marketing.json";
 import esUi from "@/dictionaries/es/ui.json";
 import frUi from "@/dictionaries/fr/ui.json";
 import nlUi from "@/dictionaries/nl/ui.json";
@@ -194,8 +195,8 @@ describe("marketing home — the Event Pass stub under the discount switch", () 
 });
 
 // The Pro stub (discount switch, Task 4). The home page is public, so there is no group to judge: every visitor is shown the sale, and the
-// stub says who it is for ("for new subscribers"); checkout gives it only to a group that has never had Pro. The headline drops its "/mo"
-// ("$7.49/mo" reads as a recurring price, and it is the first payment only) and the line under it says what is paid first and what follows.
+// stub says who it is for ("for new subscribers"); checkout gives it only to a group that has never had Pro. The headline keeps its period
+// (every price carries one, as the /pricing card's does) and the line under it says what is paid first and what follows.
 describe("marketing home — the Pro stub under the discount switch", () => {
   const priceLines = (html: string): string[] =>
     [...html.matchAll(/<p class="mk-display my-1 text-4xl[^>]*>[\s\S]*?<\/p>/g)].map((m) => m[0]);
@@ -229,7 +230,7 @@ describe("marketing home — the Pro stub under the discount switch", () => {
     expect(textIn(pro, "price-was")).toBe(WAS);
     expect(textIn(pro, "price-now")).toBe(NOW);
     expect(textIn(pro, "discount-chip")).toBe("50% off");
-    expect(plain(pro.replace(/<[^>]*>/g, "")), "no per-month suffix beside a first-payment price").not.toContain("/mo");
+    expect(plain(pro.replace(/<[^>]*>/g, "")), "the sale price carries the stub's own period, the one its list price prints").toContain(`${NOW}${enMarketing["home.stub.perMonth"]}`);
     for (const other of [lines[0]!, lines[1]!]) {
       expect(other).not.toContain("discount-chip");
       expect(other).not.toContain("price-was");

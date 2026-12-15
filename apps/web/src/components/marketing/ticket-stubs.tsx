@@ -85,14 +85,15 @@ export function TicketStubs({
                 suffix={periodOf(tier)}
               />
             ) : proDiscount && tier.tier === proName ? (
-              // No "/mo" beside the sale price: "$7.49/mo" would read as a recurring price, and it is only what the sale's first payments cost (the first N months,
-              // or a yearly payer's first year). The line under the price says what is paid first and what follows.
+              // The sale price keeps the stub's own period (`periodOf`, the one the list price prints), as the /pricing Pro card's does: every price
+              // carries its period. The line under it says what is paid first and what follows (the first N months, or a yearly payer's first year).
               <DiscountedPrice
                 fullMinor={proPrice("monthly", currency)}
                 percent={proDiscount.percent}
                 currency={currency}
                 dict={proDiscount.dict}
                 tone="dark"
+                suffix={periodOf(tier)}
               />
             ) : (
               <>
