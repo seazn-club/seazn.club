@@ -2376,6 +2376,9 @@ export function PadHostV3(props: PadHostV3Props) {
   // or a More entry the skin stopped answering - closes in the same render rather than showing the spec it had.
   const openSpec = openSheetSpec(openSheet, sheets, (eventType) => props.skin.moreSheet?.(eventType, view) ?? null);
   if (openSheet !== null && openSheet.kind !== "action" && openSpec === null) setOpenSheet(null);
+  // Kept here, beside `openSpec`, not down by its effect: a method call on a value derived from `sheets` AFTER the `useMemo`s that list `sheets`
+  // reads as a mutation of it, and React Compiler then refuses to preserve those memos (react-hooks/preserve-manual-memoization).
+  const sanctionSheetOpen = openSpec !== null && openSpec.event.endsWith(".sanction");
   // R3 (defect 3): resolved BEFORE the tiles for the same reason `sheets` is —
   // the band filter must resolve a `{swap: id}` tile's declared event type,
   // and it can only do that against the slot table. Moving this line back
@@ -2685,7 +2688,6 @@ export function PadHostV3(props: PadHostV3Props) {
     },
     [previewsDq, props.transport, props.fixtureId],
   );
-  const sanctionSheetOpen = openSpec !== null && openSpec.event.endsWith(".sanction");
   const sidesOfState = (pipeline.state as { entrants?: { home?: unknown; away?: unknown } } | null)?.entrants;
   const homeEntrant = typeof sidesOfState?.home === "string" ? sidesOfState.home : null;
   const awayEntrant = typeof sidesOfState?.away === "string" ? sidesOfState.away : null;

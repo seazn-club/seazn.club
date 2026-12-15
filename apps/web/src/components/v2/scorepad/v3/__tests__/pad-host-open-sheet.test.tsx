@@ -11,7 +11,7 @@ import type { SideInfo } from "@/components/v2/fixture-console";
 import { messages, type MessageKey } from "@/lib/messages";
 import { t as tRuntime } from "@/lib/i18n-runtime";
 import { resolveModuleClient } from "../../module-client";
-import { indexedDbQueueStore, type QueueStore } from "../../queue-store";
+import type { QueueStore } from "../../queue-store";
 import { lineupPairFrom } from "../../registry";
 import { deviceLinkTransport } from "../../transport";
 import { PadHostV3, type PadHostV3Props } from "../pad-host";
