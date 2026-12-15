@@ -10,6 +10,8 @@
 
 **Spec:** `docs/superpowers/specs/2026-12-15-schedule-and-standings-batch-design.md`. Tasks 1 to 11 are written in `docs/superpowers/plans/2026-12-06-schedule-board-redesign.md` and are not repeated here.
 
+**Approved:** owner, 2026-12-15. Decisions D1 to D10 in the spec are settled; do not reopen them.
+
 ## Global Constraints
 
 The 2026-12-06 plan's Global Constraints apply, with these newer rules in force over it:

@@ -1,7 +1,7 @@
 # Schedule and standings batch: design
 
 Date: 2026-12-15. Branch: `feat/schedule-and-standings` (one branch, one pull request; owner, 2026-12-15).
-Status: for the owner's review. Section "Decisions" holds the open choices, each with a recommendation.
+Status: approved by the owner, 2026-12-15 ("approved and apply rec"). Every recommendation in "Decisions" is now a ruling.
 
 Joins four sources:
 
@@ -26,7 +26,7 @@ Every "today" below was read in the code at a7c70eb075. None of it was checked b
 - Sending schedules to players by email or message. Publishing sends nothing today.
 - Any change inside `@seazn/engine`, which is a separate repository with its own release.
 
-## Decisions (recommendation first; nothing here is the owner's ruling yet)
+## Decisions (owner, 2026-12-15: the Recommendation column is the ruling, D1 to D10)
 
 | # | Question | Recommendation | The other way |
 |---|---|---|---|
