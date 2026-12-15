@@ -32,7 +32,7 @@ Every "today" below was read in the code at a7c70eb075. None of it was checked b
 |---|---|---|---|
 | D1 | #206: no courts picked means every court in the organisation (owner ruling, P9 pass 3b). Chess landed on tennis courts. | Keep the ruling on the server. Auto-schedule asks for courts first when none are picked and the organisation has more than one venue. | Refuse to schedule until courts are picked, always |
 | D2 | #93: which courts Match Day shows, and when an old match stops holding one | Show picked courts plus courts this competition's matches are on today. A match with no scoring for 24 hours no longer holds a court. | Leave the list; only add a "Release court" button |
-| D3 | #95: where the time zone is asked | When an organisation is created, filled in from the browser and shown for checking. Existing organisations with none get one prompt on the schedule page. | Ask on every competition |
+| D3 | #95: where the time zone is asked, and whose it is | Replaced by the owner on 2026-12-15: the organisation's zone only, a division inherits it. Asked by a note on the landing page and the Schedule tab while none is set. | Ask while creating an organisation; a zone per division |
 | D4 | #96: what "simple mode" is | ~~A short form shown while nothing is scheduled.~~ Dropped by the owner the same day: the confirmation shows the settings instead. Tabs drop from seven to three plus "More". | A separate simple/advanced switch |
 | D5 | #100: what Publish says | Button "Publish schedule to players". Its dialog says who can see it and that no email or message is sent. | Build notifications (a new feature) |
 | D6 | #286: tied players | Show "=1" for rows the engine marks as split only by lots. Order on screen is unchanged. Seeding into a later stage still uses the engine's order. | Leave 1 to 16 |
@@ -66,7 +66,7 @@ The court list is the union of picked courts and the courts of this competition'
 
 ### D. Time zone (#95, D3)
 
-The stored zone and its order of precedence stay: division, then organisation, then UTC. Added: the question at organisation creation, the one-time prompt, History shown in the event's zone, and the division builder reading its typed start in the event's zone instead of the browser's.
+Organisation, then UTC. A division has no zone of its own (owner, 2026-12-15). Added: the note while the organisation has none, History shown in the organisation's zone, and the division builder reading its typed start in that zone instead of the browser's.
 
 ### E. Match length
 

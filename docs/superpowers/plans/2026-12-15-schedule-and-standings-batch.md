@@ -144,14 +144,21 @@ Cut down by the owner on 2026-12-15, because Task 13b puts Courts one press from
 - [ ] Implement. Activity is the newest `score_events` row of the match, else its start event. Do not change the match itself. Check who else calls the holders read (starting a match on a held court, for one) and apply the same 24 hours there, or report why not.
 - [ ] Commit `fix(match-day): only this event's courts, stale matches free theirs`.
 
-### Task 16: One time zone for the event (#95)
+### Task 16: One time zone, the organisation's (#95)
 
-**Files:** the organisation creation form and its use case (find by the create route), `components/v2/history-panel.tsx` (~373, ~562), `components/v2/division-builder.tsx` (~263), the division schedule page (prompt), dictionaries. Test: beside the organisation create use case; a pure test for the builder's start time.
+Owner, 2026-12-15: a division has no zone of its own, it inherits the organisation's. The zone is asked by a note after landing, not while creating an organisation. This replaces D3.
 
-- [ ] Failing tests: creating an organisation with `Europe/London` stores it; an invalid zone is refused; the builder turns 09:00 typed for a `Europe/Madrid` event into 08:00 UTC in January.
-- [ ] Implement with `resolveVenueTz`, `isoFromZonedDateTime` and the existing zone picker. The prompt shows only to people who may edit organisation settings, only while the organisation has no zone.
-- [ ] The printed scorer sheet and the board show the same time for the same match. Today they do not when the organisation has no zone: the sheet prints UTC, the board the viewer's clock (seen 2026-12-15, 09:00 against 10:00).
-- [ ] Commit `feat(time): ask for the event's time zone once, use it on every screen`.
+**Files:** `lib/tz.ts` and every reader of `schedule_settings.tz` (public-site data, player matches, match centre, `venue-tz.ts`, `schedule/settings.ts`, the match-day files, competition desk, YouTube description), `components/org-timezone.tsx`, the organisation landing page `app/o/[orgSlug]/page.tsx`, the Schedule tab, `components/v2/history-panel.tsx`, `components/v2/division-builder.tsx`, the scorer sheet, dictionaries, help.
+
+What is true today: no screen offers a division zone any more, but the column is still written and still wins over the organisation's zone on the public pages and parts of Match Day. Its default is 'UTC', so a division saved before the organisation set its zone can stay on UTC.
+
+- [ ] Failing tests: a division stored with 'UTC' in an organisation on `Europe/Madrid` reads Madrid on the public page and on the board; the builder turns 09:00 typed for a Madrid organisation into 08:00 UTC in January.
+- [ ] The zone is the organisation's, else UTC, for every reader. `resolveVenueTz` loses its division argument, so the compiler finds them all. Stop writing the column; leave it in the database (dropping it is a later migration). The API: keep accepting `tz`, ignore it, and say so in the OpenAPI text.
+- [ ] Builder, History, board, public pages, printed sheet: the same time for the same match, read in the organisation's zone, never the viewer's.
+- [ ] While the organisation has no zone, people who may edit its settings see one note on the organisation's landing page and on the Schedule tab: match times are in UTC until a zone is set, with "Use <browser's zone>" and "Choose another". It goes once set. One component, used twice. No question while creating an organisation.
+- [ ] If matches already have times, the note says those shown times will move, with an example from a real match (09:00 becomes 10:00), before it is confirmed. The stored moments do not change.
+- [ ] One e2e: land with no zone, press "Use ...", open the board and the printed sheet, see the same time.
+- [ ] Commit `feat(time): one time zone, the organisation's`.
 
 ### Task 17: Player names and honest ties (#122, #286, #287)
 
