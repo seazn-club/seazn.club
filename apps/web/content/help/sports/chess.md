@@ -113,3 +113,5 @@ When players are level, the division's **Standings** tab lists the order under "
 ## Recording level
 
 A new chess match opens at **Key moments**, the finest level chess has. See [choosing a detail level](/help/scoring/fidelity).
+
+Try the interactive result pad on [chess tournaments](/sports/chess).
