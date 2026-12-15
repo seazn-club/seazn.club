@@ -57,18 +57,20 @@ The 2026-12-06 plan's Global Constraints apply, with these newer rules in force 
 
 ---
 
-### Task 12: Simple schedule form and court choice (#96, #206)
+### Task 12: Auto-schedule says what it will use (#96, #206)
 
-**Files:** create `components/v2/board/quick-schedule.tsx`; modify `components/v2/schedule-board.tsx` (mount, Auto-schedule dialog), dictionaries. Test: `components/v2/board/__tests__/quick-schedule.test.tsx`; the e2e spec that covers Auto-schedule.
+Owner, 2026-12-15: no short form on the board. The division builder's Schedule section and the board's Settings tab already hold start, match length and courts.
+
+**Files:** create `components/v2/board/auto-schedule-summary.tsx`; modify `components/v2/schedule-board.tsx` (the Auto-schedule confirmation only), dictionaries, the help page on auto-scheduling. Test: `components/v2/board/__tests__/auto-schedule-summary.test.tsx`; the e2e spec that covers Auto-schedule.
 
 **Interfaces:**
-- Consumes: the board's fixtures (the form shows only while the division has nothing scheduled), the settings save and the `autoSchedule` action the board already calls, `CourtMultiPicker`.
-- Produces: `needsCourtChoice(i: { pickedCourtIds: readonly string[]; venueCount: number }): boolean` (true when none are picked and `venueCount > 1`); `QuickSchedule(props: { startAt: string | null; matchMinutes: number; pickedCourtIds: readonly string[]; venueCount: number; onRun: (v: { startAt: string; matchMinutes: number; courts: string[] }) => void })`, testid `board-quick-schedule`.
+- Consumes: the board's schedule settings, the settings save the board already calls, `CourtMultiPicker`.
+- Produces: `needsCourtChoice(i: { pickedCourtIds: readonly string[]; venueCount: number }): boolean` (true when none are picked and `venueCount > 1`); `AutoScheduleSummary(props: { startAt: string | null; matchMinutes: number; courtNames: readonly string[] })`, testid `auto-schedule-summary`.
 
-- [ ] Failing tests: none picked and 2 venues is `true`; none picked and 1 venue is `false`; one picked and 2 venues is `false`. Markup shows the three fields and one button.
-- [ ] Implement. `onRun` saves the settings, then runs the existing Auto-schedule. The Auto-schedule dialog lists the court names it will use and opens the court choice when `needsCourtChoice`.
-- [ ] e2e: new division, fill the form, press the button, matches appear only on the chosen court.
-- [ ] Commit `feat(board): schedule from one short form, on the courts you pick`.
+- [ ] One failing test: none picked and 2 venues needs a choice; none picked and 1 venue does not.
+- [ ] Implement. The confirmation lists start (event time zone), match length and court names, with a link to the Settings tab. When `needsCourtChoice`, it shows the court picker and its confirm button waits for a choice; confirming saves the courts, then runs. With one venue and none picked it says "All courts" and runs as today.
+- [ ] e2e: two venues, none picked: pick one court in the confirmation, run, matches land only on that court.
+- [ ] Commit `feat(board): Auto-schedule shows its start, length and courts before it runs`.
 
 ### Task 13: Tabs, terms, publish label (#96, #100, #97)
 

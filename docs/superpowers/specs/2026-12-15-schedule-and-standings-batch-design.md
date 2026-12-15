@@ -14,7 +14,7 @@ Every "today" below was read in the code at a7c70eb075. None of it was checked b
 
 ## Goals
 
-- A first-time organiser can place a schedule from one short form, without learning the board's terms.
+- An organiser sees what Auto-schedule will use before it runs, and cannot run it by accident.
 - A match only ever lands on a court the organiser meant.
 - Every time on every organiser screen is in the event's time zone.
 - The standings table is true for chess and for long fields: honest ties, late players present, withdrawn players last.
@@ -33,7 +33,7 @@ Every "today" below was read in the code at a7c70eb075. None of it was checked b
 | D1 | #206: no courts picked means every court in the organisation (owner ruling, P9 pass 3b). Chess landed on tennis courts. | Keep the ruling on the server. Auto-schedule asks for courts first when none are picked and the organisation has more than one venue. | Refuse to schedule until courts are picked, always |
 | D2 | #93: which courts Match Day shows, and when an old match stops holding one | Show picked courts plus courts this competition's matches are on today. A match with no scoring for 24 hours no longer holds a court. | Leave the list; only add a "Release court" button |
 | D3 | #95: where the time zone is asked | When an organisation is created, filled in from the browser and shown for checking. Existing organisations with none get one prompt on the schedule page. | Ask on every competition |
-| D4 | #96: what "simple mode" is | A short form shown while nothing is scheduled: start, match length, courts, go. Tabs drop from seven to three plus "More". | A separate simple/advanced switch |
+| D4 | #96: what "simple mode" is | ~~A short form shown while nothing is scheduled.~~ Dropped by the owner the same day: the confirmation shows the settings instead. Tabs drop from seven to three plus "More". | A separate simple/advanced switch |
 | D5 | #100: what Publish says | Button "Publish schedule to players". Its dialog says who can see it and that no email or message is sent. | Build notifications (a new feature) |
 | D6 | #286: tied players | Show "=1" for rows the engine marks as split only by lots. Order on screen is unchanged. Seeding into a later stage still uses the engine's order. | Leave 1 to 16 |
 | D7 | #254: walkovers at exactly half played | Keep the 50% rule. The withdraw dialog states the effect before you confirm: played 2 of 4, so 2 matches become walkovers. | Let the organiser choose; needs an engine release first |
@@ -49,10 +49,10 @@ Sections 1 to 7 of the redesign, unchanged.
 
 ### B. Simple start, courts and publish
 
-- **Simple form (#96).** On a division board with nothing scheduled: start date and time, match length (filled from the division), courts, one "Schedule matches" button. It saves the division's settings and runs the existing Auto-schedule, so there is one scheduling path. The Auto-schedule button itself is always inside Advanced (owner, 2026-12-15); this form is the only way to schedule without opening it, and only while there is nothing to move. Once anything is scheduled the form is gone and the board stands alone.
+- **No form on the board (#96).** Owner, 2026-12-15, replacing D4's short form: the division builder's Schedule section and the Settings tab already hold start, match length and courts, so a third copy is not built. Auto-schedule is always inside Advanced. Its confirmation shows the start, match length and courts it will use.
 - **Tabs (#96).** Board, Settings, Courts, then "More" holding Health, Constraints, Officials, History. Every `?tab=` address keeps working. Tab names are translated; five of them print an English id today.
 - **Terms (#96).** "Re-flow unlocked" becomes "Re-plan unlocked matches"; "Freeze schedule" becomes "Lock the whole schedule". "Improve times" stays. Test ids do not change.
-- **Court picking (#206, D1).** The form needs at least one court when the organisation has more than one venue. The Auto-schedule dialog names the courts it will use.
+- **Court picking (#206, D1).** When none are picked and the organisation has more than one venue, the Auto-schedule confirmation asks for courts before it runs.
 - **Add a court (#98).** "+ Add court" at the end of the board's court header and in the court picker. It opens the existing court form; the new court is picked for this division.
 - **Opening day (#94).** First day with a match, then the division's start date, then the competition's start date, then today. Today the competition's date is skipped in day view.
 - **Publish (#100, D5).** New label and dialog. Hidden and shown exactly when it is now.
