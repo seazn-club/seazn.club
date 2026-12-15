@@ -14,9 +14,8 @@ import { useConfirm } from "@/components/ui/confirm-provider";
 import { useLocaleOrDefault, useMsg } from "@/components/i18n/dict-provider";
 import { asCurrency, formatMinor } from "@/lib/currency";
 import { planLabel } from "@/lib/plan-label";
-import { orgScopeHeaders } from "@/lib/org-scope";
 import { billingDate } from "@/lib/billing-date";
-import { billingErrorKey, readBillingRefusal, type BillingRefusal } from "@/lib/billing-error";
+import { billingErrorKey, billingFetch, postBilling as post, readBillingRefusal, type BillingRefusal } from "@/lib/billing-error";
 import {
   TAX_ID_TYPES,
   type IntervalPreview,
@@ -30,32 +29,6 @@ import {
  * everything else is our UI hitting the /api/billing/* manage routes, then
  * router.refresh() so the server components re-read Stripe.
  */
-
-/** What `post` hands back: the answered body, or, for any refusal, only what a screen needs to CHOOSE a sentence (`billingErrorKey`).
- *  The server's own sentence is not on a refusal: it is logged (`readBillingRefusal`) and never rendered (Task 15). */
-type PostResult =
-  | { ok: true; status: number | null; data?: { client_secret?: string; requires_action?: boolean } }
-  | ({ ok: false } & BillingRefusal);
-
-async function post(path: string, body?: unknown): Promise<PostResult> {
-  const res = await fetch(path, {
-    method: "POST",
-    headers: {
-      "Content-Type": "application/json",
-      // WHICH organisation this write is for, from the console URL on
-      // screen rather than the `seazn_org` cookie the route would otherwise
-      // read — that cookie lags a navigation by one client effect, so a save
-      // made inside the window landed on the PREVIOUS billing group (v17 gap
-      // #334).
-      ...orgScopeHeaders(),
-    },
-    body: JSON.stringify(body ?? {}),
-  });
-  // A body that is not JSON (a gateway's 502 page) is a refusal like any other, not a throw out of the click handler.
-  const json = await res.json().catch(() => ({}));
-  if (json?.ok === true) return { ...json, status: typeof res.status === "number" ? res.status : null };
-  return { ok: false, ...readBillingRefusal(path, res, json) };
-}
 
 function fmtDate(iso: string | null, locale: string) {
   return iso ? billingDate(iso, locale) : null;
@@ -429,10 +402,10 @@ export function PlanIntervalSwitcher({ current }: { current: "monthly" | "annual
     setPhase("previewing");
     setError(null);
     const path = `/api/billing/interval/preview?interval=${target}`;
-    const res = await fetch(path);
-    const data = await res.json().catch(() => ({}));
-    if (data.ok) setPreview(data.data);
-    else setError(msg(billingErrorKey(readBillingRefusal(path, res, data), "billing.error.preview")));
+    const { res, body } = await billingFetch(path);
+    const data = body as { ok?: boolean; data?: IntervalPreview };
+    if (data.ok && data.data) setPreview(data.data);
+    else setError(msg(billingErrorKey(readBillingRefusal(path, res, body), "billing.error.preview")));
     setPhase("idle");
   }
 

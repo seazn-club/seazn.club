@@ -57,6 +57,7 @@ const stripeMock = vi.hoisted(() => ({
   updateSubscription: vi.fn(),
   // The rider's target price is resolved by lookup key (lib/org-addons).
   listPrices: vi.fn<(args: { lookup_keys: string[] }) => Promise<{ data: { id: string }[] }>>(),
+  listPromotionCodes: vi.fn(),
 }));
 vi.mock("@/lib/stripe", () => ({
   getStripe: () => ({
@@ -66,6 +67,7 @@ vi.mock("@/lib/stripe", () => ({
     },
     invoices: { createPreview: stripeMock.createPreview },
     prices: { list: stripeMock.listPrices },
+    promotionCodes: { list: stripeMock.listPromotionCodes },
   }),
 }));
 
@@ -93,7 +95,7 @@ vi.mock("@/lib/entitlements", () => ({
 
 vi.mock("@/lib/posthog-server", () => ({ captureServer: vi.fn() }));
 
-import { applyIntervalChange, previewIntervalChange } from "../billing-manage";
+import { applyIntervalChange, applyPromoCode, previewIntervalChange } from "../billing-manage";
 
 const ORG_ID = "org_1";
 
@@ -349,6 +351,33 @@ describe("previewIntervalChange carries the sale's percent when the previewed in
     expect(preview.renewalAmountMinor).toBe(8_384);
     expect(preview.discountPercent).toBe(35);
     expect(preview.discountFirstPaymentOnly).toBe(true);
+  });
+});
+
+// What the client reads to choose a sentence (lib/billing-error.ts `billingErrorKey`): the refusal's machine code, by literal, since the
+// wire string is the contract and a rename of the constant must not move this test with it.
+describe("refusals that name their own sentence", () => {
+  it("an interval switch whose pinned proration no longer fits is 400 interval_preview_expired", async () => {
+    db.sub = sub({ plan_key: "pro" });
+    stripeMock.retrieveSubscription.mockResolvedValue({
+      status: "active",
+      currency: "usd",
+      items: { data: [{ id: "si_1", quantity: 1, price: { id: "price_pro_m" } }] },
+    });
+    stripeMock.updateSubscription.mockRejectedValue(
+      Object.assign(new Error("proration_date is outside the current period"), { type: "StripeInvalidRequestError" }),
+    );
+    await expect(applyIntervalChange(ORG_ID, "annual", 1_770_000_000)).rejects.toMatchObject({
+      status: 400,
+      code: "interval_preview_expired",
+    });
+  });
+
+  it("a promo code Stripe does not know is 400 promo_invalid", async () => {
+    db.sub = sub({ plan_key: "pro" });
+    stripeMock.listPromotionCodes.mockResolvedValue({ data: [] });
+    await expect(applyPromoCode(ORG_ID, "NOPE")).rejects.toMatchObject({ status: 400, code: "promo_invalid" });
+    expect(stripeMock.listPromotionCodes).toHaveBeenCalledTimes(1);
   });
 });
 

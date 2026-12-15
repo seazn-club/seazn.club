@@ -10,7 +10,7 @@ import { useState, type FormEvent } from "react";
 import { Elements, PaymentElement, useElements, useStripe } from "@stripe/react-stripe-js";
 import { stripePromise, stripeAppearance } from "@/lib/stripe-browser";
 import { useMsg } from "@/components/i18n/dict-provider";
-import { billingErrorKey, readBillingRefusal } from "@/lib/billing-error";
+import { billingErrorKey, billingFetch, readBillingRefusal } from "@/lib/billing-error";
 
 function AcceptForm({ setupIntentId, onDone }: { setupIntentId: string; onDone: () => void }) {
   const stripe = useStripe();
@@ -32,13 +32,12 @@ function AcceptForm({ setupIntentId, onDone }: { setupIntentId: string; onDone: 
       setBusy(false);
       return;
     }
-    const res = await fetch("/api/billing/group/transfer/accept", {
+    const { res, body: json } = await billingFetch("/api/billing/group/transfer/accept", {
       method: "POST",
       headers: { "content-type": "application/json" },
       body: JSON.stringify({ setup_intent_id: setupIntentId }),
     });
-    const json = (await res.json().catch(() => ({}))) as { ok?: boolean; error?: string; code?: string };
-    if (!res.ok || json.ok === false) {
+    if (res === null || !res.ok || (json as { ok?: boolean }).ok === false) {
       setError(msg(billingErrorKey(readBillingRefusal("/api/billing/group/transfer/accept", res, json), "billing.group.error")));
       setBusy(false);
       return;

@@ -4,6 +4,7 @@ import { headers } from "next/headers";
 import { getStripe } from "@/lib/stripe";
 import { sql } from "@/lib/db";
 import { HttpError } from "@/lib/errors";
+import { INTERVAL_PREVIEW_EXPIRED, PROMO_INVALID } from "@/lib/billing-error";
 import { getActiveOrgId, requireUser } from "@/lib/auth";
 import { ORG_SCOPE_HEADER } from "@/lib/org-scope";
 import { orgBySlug } from "@/server/slug-resolve";
@@ -953,7 +954,7 @@ export async function applyIntervalChange(
     // A pinned proration_date outside the current period means a renewal (or
     // another change) raced the preview — the numbers we showed are stale.
     if ((err as Stripe.errors.StripeError)?.type === "StripeInvalidRequestError")
-      throw new HttpError(400, "The preview expired — please review the change again.");
+      throw new HttpError(400, "The preview expired — please review the change again.", INTERVAL_PREVIEW_EXPIRED);
     throw err;
   }
 
@@ -1111,7 +1112,7 @@ export async function applyPromoCode(
 
   const found = await stripe.promotionCodes.list({ code, active: true, limit: 1 });
   const promo = found.data[0];
-  if (!promo) throw new HttpError(400, "That code isn’t valid or has expired.");
+  if (!promo) throw new HttpError(400, "That code isn’t valid or has expired.", PROMO_INVALID);
 
   try {
     const updated = await stripe.subscriptions.update(sub.stripe_subscription_id, {

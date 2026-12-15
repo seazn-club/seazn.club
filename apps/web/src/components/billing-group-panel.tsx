@@ -23,7 +23,7 @@ import { useConfirm } from "@/components/ui/confirm-provider";
 import { useLocaleOrDefault, useMsg, useMsgPlural } from "@/components/i18n/dict-provider";
 import { asCurrency, formatMinor } from "@/lib/currency";
 import { feeNumber } from "@/lib/fee-rate";
-import { billingErrorKey, readBillingRefusal } from "@/lib/billing-error";
+import { billingErrorKey, billingFetch, readBillingRefusal } from "@/lib/billing-error";
 // The decisions live in a pure module so they can be tested — see
 // lib/billing-group-view.ts, which owns the WHY.
 //
@@ -152,13 +152,13 @@ async function api(
   path: string,
   body: unknown,
 ): Promise<{ ok: boolean; status: number | null; code?: string }> {
-  const res = await fetch(path, {
+  // A request that got no answer (offline) is a refusal with no status: the caller shows its fallback and resets `busy`.
+  const { res, body: json } = await billingFetch(path, {
     method: "POST",
     headers: { "content-type": "application/json" },
     body: JSON.stringify(body),
   });
-  const json = (await res.json().catch(() => ({}))) as { ok?: boolean; error?: string; code?: string };
-  const ok = res.ok && json.ok !== false;
+  const ok = res !== null && res.ok && (json as { ok?: boolean }).ok !== false;
   if (ok) return { ok, status: typeof res.status === "number" ? res.status : null };
   return { ok, ...readBillingRefusal(path, res, json) };
 }

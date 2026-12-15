@@ -2,7 +2,7 @@
 // the promo box). The screen shows a sentence CHOSEN from the status and the machine code, in the reader's language; the server's
 // sentence is only logged. Pure and happy path: the click-and-fetch states a user reaches are Task 16's e2e, because vitest here has no DOM.
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { billingErrorKey, readBillingRefusal } from "../billing-error";
+import { billingErrorKey, postBilling, readBillingRefusal } from "../billing-error";
 import { passCheckoutErrorKey } from "../pass-ladder";
 import { CARD_DECLINED } from "../subscription-items";
 import uiEn from "@/dictionaries/en/ui.json";
@@ -43,9 +43,19 @@ describe("billingErrorKey", () => {
     expect(billingErrorKey({ status: 409, code: CARD_DECLINED }, "billing.group.error")).toBe("billing.cardDeclined");
   });
 
+  it("an invalid promo code and an expired interval preview each read their own sentence, whatever the status", () => {
+    // The wire codes are the contract with the usecases (server/usecases/billing-manage.ts), pinned there by literal as well.
+    expect(billingErrorKey({ status: 400, code: "promo_invalid" }, "billing.promo.error")).toBe("billing.promo.invalid");
+    expect(billingErrorKey({ status: 400, code: "interval_preview_expired" }, "billing.error.change")).toBe("billing.error.previewExpired");
+    // The attach flow's own expiry code keeps the attach sentence: the two expiries are different truths.
+    expect(billingErrorKey({ status: 409, code: "preview_expired" }, "billing.group.error")).toBe("billing.group.attach.previewExpired");
+  });
+
   it("every key it can return exists in all four dictionaries", () => {
     const fallback = "billing.error.generic";
     const keys = [
+      billingErrorKey({ status: 400, code: "promo_invalid" }, fallback),
+      billingErrorKey({ status: 400, code: "interval_preview_expired" }, fallback),
       billingErrorKey({ status: 409, code: "not_on_sale" }, fallback),
       billingErrorKey({ status: 409, code: CARD_DECLINED }, fallback),
       billingErrorKey({ status: 401 }, fallback),
@@ -53,7 +63,7 @@ describe("billingErrorKey", () => {
       billingErrorKey({ status: 502 }, fallback),
       billingErrorKey({ status: null }, fallback),
     ];
-    expect(keys).toHaveLength(6);
+    expect(keys).toHaveLength(8);
     for (const key of keys) {
       for (const [locale, dict] of Object.entries({ en: uiEn, es: uiEs, fr: uiFr, nl: uiNl }) as [string, Record<string, string>][]) {
         expect(dict[key], `${locale} ${key}`).toBeTypeOf("string");
@@ -76,5 +86,32 @@ describe("readBillingRefusal", () => {
   it("a response with no readable status (a hand-rolled double) is null, not undefined", () => {
     vi.spyOn(console, "warn").mockImplementation(() => undefined);
     expect(readBillingRefusal("/api/billing/promo", {}, {}).status).toBeNull();
+  });
+});
+
+describe("postBilling", () => {
+  const json = (body: unknown, status: number) => ({ status, ok: status < 400, json: () => Promise.resolve(body) }) as unknown as Response;
+
+  it("a rejected fetch (offline) is a refusal with no status, not a throw out of the click handler", async () => {
+    vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    const out = await postBilling("/api/billing/promo", { code: "X" }, () => Promise.reject(new TypeError("Failed to fetch")));
+    expect(out).toEqual({ ok: false, status: null });
+    expect(billingErrorKey(out as { status: null }, "billing.promo.error")).toBe("billing.promo.error");
+  });
+
+  it("a gateway page that is not JSON is a refusal with its status", async () => {
+    vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    const html = { status: 502, ok: false, json: () => Promise.reject(new SyntaxError("Unexpected token <")) } as unknown as Response;
+    expect(await postBilling("/api/billing/promo", {}, () => Promise.resolve(html))).toEqual({ ok: false, status: 502 });
+  });
+
+  it("an answered { ok: true } body comes back as it was, with the status; a refusal keeps only its status and code", async () => {
+    vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    const ok = await postBilling("/api/billing/interval", {}, () => Promise.resolve(json({ ok: true, data: { requires_action: true, client_secret: "cs_1" } }, 200)));
+    expect(ok).toEqual({ ok: true, status: 200, data: { requires_action: true, client_secret: "cs_1" } });
+    const refused = await postBilling("/api/billing/promo", {}, () =>
+      Promise.resolve(json({ ok: false, error: RAW, code: "promo_invalid" }, 400)),
+    );
+    expect(refused).toEqual({ ok: false, status: 400, code: "promo_invalid" });
   });
 });

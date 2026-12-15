@@ -4,7 +4,7 @@ import { useState } from "react";
 import { EmbeddedCheckoutProvider, EmbeddedCheckout } from "@stripe/react-stripe-js";
 import { track, EVENTS } from "@/lib/analytics";
 import { fetchCheckoutClientSecret } from "@/lib/billing-checkout-client";
-import { billingErrorKey, readBillingRefusal } from "@/lib/billing-error";
+import { billingErrorKey, billingFetch, readBillingRefusal } from "@/lib/billing-error";
 import { stripePromise } from "@/lib/stripe-browser";
 import { orgScopeHeaders } from "@/lib/org-scope";
 import { useConfirm } from "@/components/ui/confirm-provider";
@@ -105,7 +105,7 @@ export function DowngradeButton() {
     if (!ok) return;
     setLoading(true);
     setError(null);
-    const res = await fetch("/api/billing/downgrade", {
+    const { res, body: data } = await billingFetch("/api/billing/downgrade", {
       method: "POST",
       headers: {
         "Content-Type": "application/json",
@@ -118,8 +118,7 @@ export function DowngradeButton() {
       },
       body: "{}",
     });
-    const data = await res.json().catch(() => ({}));
-    if (data.ok) {
+    if ((data as { ok?: unknown }).ok) {
       window.location.reload();
     } else {
       setError(msg(billingErrorKey(readBillingRefusal("/api/billing/downgrade", res, data), "billing.downgrade.genericError")));
