@@ -15,7 +15,7 @@ import { requireSubscriptionIdForOrg, subscriptionIdForOrg } from "@/lib/billing
 import { LIVE_SUBSCRIPTION_STATUSES, hasLiveSubscription } from "@/lib/subscription-status";
 import { grantTrialForRow } from "@/lib/credits";
 import { knownPlanKey, knownPlanKeyForPrice } from "@/lib/plan-keys";
-import { PASS_KEYS, isPassKey, isRetiredPassKey, type PassKey } from "@/lib/currency";
+import { PASS_KEYS, isPassKey, type PassKey } from "@/lib/currency";
 import stripePlans from "@/config/stripe-plans.json";
 import { grantPassPurchaseCredits } from "@/lib/pass-purchase-grants";
 import { planItem } from "@/lib/subscription-items";
@@ -1085,10 +1085,9 @@ function logReconcileFailure(
  *    make every subscription checkout try to record a competition pass.
  *  - `pass_key` PRESENT but not a rung we sell → the one rung. Every real session
  *    has carried `event_pass` since v3/07, so this is a robustness net (metadata
- *    drift, a typo in a future rung), and it is also what a session opened for
- *    the RETIRED larger rung before the deploy resolves to: dropping a paid
- *    session on the floor is strictly worse than filing it under the rung that
- *    is sold, which leaves the buyer entitled and the money traceable.
+ *    drift, a typo in a future rung): dropping a paid session on the floor is
+ *    strictly worse than filing it under the rung that is sold, which leaves the
+ *    buyer entitled and the money traceable.
  *
  * That fallback is CHECKED rather than trusted, and the distinction matters
  * because the two policies read as contradictory otherwise (v17 gap #326 review
@@ -1096,10 +1095,6 @@ function logReconcileFailure(
  *
  *   · an unrecognised rung on a session actually built on **the pass's price**
  *     still mints as the pass — the robustness net works exactly as described;
- *   · a session that names the retired larger rung and is built on ITS price is
- *     accepted too, and minted as the one rung, which lifts a competition at
- *     least as far on every key (the C1 sweep pins it): the buyer gets at least
- *     what they paid for, never a refusal;
  *   · an unrecognised rung on a session built on **anything else** is refused,
  *     recorded and alerted: filing a charge under a rung it did not pay for is
  *     not "leaving the buyer entitled". The refusal is recoverable by a human
@@ -1225,16 +1220,6 @@ export async function passSessionRungMatchesPrice(
     return refusePassMint(session, passKey, orgId, "line_items", expectedPriceId, actualPriceId);
   }
   if (actualPriceId === expectedPriceId) return true;
-  // A session opened for the RETIRED larger rung before the deploy names it and is built on ITS price, which the database still
-  // holds (the `plans` row stays until the contract migration). It is minted as the one rung, which lifts at least as far on every
-  // key, so the price it was built on is as good as the one rung's own. Only the rung the metadata NAMES is looked up: a session
-  // that names the live rung and carries the retired price is still refused below.
-  const claimed = session.metadata?.pass_key;
-  if (isRetiredPassKey(claimed)) {
-    const [retired] = await sql<{ price_id: string | null }[]>`
-      select stripe_price_id_onetime as price_id from plans where key = ${claimed}`;
-    if (retired?.price_id && retired.price_id === actualPriceId) return true;
-  }
   // The price id moved but the rung's durable identity did not — a `stripe:sync`
   // replacement, not a desync. See the doc comment.
   if (only.price?.lookup_key && only.price.lookup_key === PASS_LOOKUP_KEYS[passKey]) {

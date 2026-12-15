@@ -26,8 +26,8 @@ describe("groupForAdmin", () => {
   // plan key needed three edits and any one of them missed left operators
   // unable to see or edit that plan's matrix. `ADMIN_PLAN_KEYS` is now the one
   // list, and every plan in it must carry a column heading.
-  it("pivots every plan in ADMIN_PLAN_KEYS, including the L rung", () => {
-    expect([...ADMIN_PLAN_KEYS]).toContain("event_pass_l");
+  it("pivots every plan in ADMIN_PLAN_KEYS", () => {
+    expect(ADMIN_PLAN_KEYS.length, "anti-vacuity: there are plans to pivot").toBeGreaterThan(0);
     const membersMax = groupForAdmin(rows)
       .find((s) => s.slug === "scale")!
       .features.find((f) => f.feature_key === "members.max")!;

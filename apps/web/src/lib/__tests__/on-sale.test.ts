@@ -3,7 +3,7 @@
 // (app/api/billing/__tests__/on-sale-doors.test.ts) and the Seazn-hosted gate prove the switches are consulted.
 //
 // The expected sellables come from the sources that DECLARE them, never from a list typed here:
-//   - Event Pass rungs sold: PASS_KEYS (lib/currency.ts; the retired larger rung is in RETIRED_PASS_KEYS and has no switch);
+//   - Event Pass rungs sold: PASS_KEYS (lib/currency.ts);
 //   - AI credit packs: `packs[].key` in config/stripe-plans.json;
 //   - Seazn credit packs: STREAM_CREDIT_PACKS (lib/stream-credit-packs.ts), id `stream_pack_<size>`;
 //   - Seazn-hosted is a feature, not a Stripe product, so it is the one declared non-catalogue switch.

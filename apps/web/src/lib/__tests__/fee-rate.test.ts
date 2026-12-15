@@ -3,7 +3,7 @@
 // 10 000))`, today's rounding at registrations/helpers.ts `applicationFeeCents`), never read back from the module under test.
 // Another sport: N/A, the fee is per entry and has no sport input.
 import { describe, expect, it } from "vitest";
-import { applicationFeeMinor, bpsToLegacyPercent, feeNumber, formatFeePercent, isFeeBps, percentToBps, staffFeeRateLabel } from "@/lib/fee-rate";
+import { applicationFeeMinor, feeNumber, formatFeePercent, isFeeBps, staffFeeRateLabel } from "@/lib/fee-rate";
 
 describe("applicationFeeMinor: the platform's cut of one card charge, in minor units", () => {
   // [fee in minor units, rate in bps, the cut] — each worked by hand in its comment.
@@ -30,7 +30,7 @@ describe("applicationFeeMinor: the platform's cut of one card charge, in minor u
     // The integer-percent column could only say 2 or 3 for the pass; the old formula at 2% (applicationFeeCents(1999, 2) =
     // round(39.98)) is 40. The bps rate must land between, at 50.
     expect(applicationFeeMinor(1999, 250)).toBe(50);
-    expect(applicationFeeMinor(1999, percentToBps(2))).toBe(40);
+    expect(applicationFeeMinor(1999, 200)).toBe(40); // 1999 × 200 / 10 000 = 39.98 → 40
   });
 
   it("never takes more than the fee itself, whatever the rate says", () => {
@@ -106,25 +106,6 @@ describe("formatFeePercent: the rate as a person reads it, in their locale", () 
   it("drops the decimals of a whole percent", () => {
     expect(formatFeePercent(300, "en")).toBe("3%");
     expect(formatFeePercent(500, "nl")).toBe("5%");
-  });
-});
-
-describe("percentToBps and bpsToLegacyPercent: the two directions between the columns", () => {
-  it("reads a legacy percent as hundreds of basis points", () => {
-    expect(percentToBps(2)).toBe(200);
-    expect(percentToBps(5)).toBe(500);
-    expect(percentToBps(2.5)).toBe(250);
-  });
-
-  it("writes the legacy percent ROUNDED DOWN, so a rollback to the old app never charges more than the bps rate", () => {
-    // [bps, the integer percent the dual-write stores]
-    const CASES: [number, number][] = [[250, 2], [300, 3], [500, 5], [299, 2], [100, 1]];
-    for (const [bps, pct] of CASES) expect(bpsToLegacyPercent(bps), `${bps} bps`).toBe(pct);
-  });
-
-  it("refuses a value that is not a whole, non-negative number of bps, and a percent that is not finite", () => {
-    for (const bps of [2.5, -100, Number.NaN]) expect(() => bpsToLegacyPercent(bps), String(bps)).toThrow(RangeError);
-    for (const pct of [-1, Number.NaN, Number.POSITIVE_INFINITY]) expect(() => percentToBps(pct), String(pct)).toThrow(RangeError);
   });
 });
 

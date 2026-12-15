@@ -66,7 +66,7 @@ vi.mock("@/lib/sentry", () => ({ captureError: sentry.captureError }));
 
 import { sql } from "@/lib/db";
 import { reconcilePassCheckout, recordPassPurchase } from "@/lib/billing";
-import { PASS_KEYS, type PassKey, type RetiredPassKey } from "@/lib/currency";
+import { PASS_KEYS, type PassKey } from "@/lib/currency";
 import { processStripeEvent } from "@/server/usecases/billing-events";
 import {
   creditBalance,
@@ -126,7 +126,7 @@ async function passSession(
   orgId: string,
   compId: string,
   // The retired larger rung is a legitimate claim in a session opened before the change.
-  passKey: PassKey | RetiredPassKey,
+  passKey: PassKey,
   over?: { payment_intent?: string | null; payment_status?: string },
 ): Promise<Stripe.Checkout.Session> {
   return {
@@ -210,18 +210,6 @@ describe.skipIf(!HAS_DB)("an Event Pass grants its match credits once, when boug
     // Per-rung, not flat: a grant that always read one rung's number would pass
     // every per-org assertion above if the two amounts were equal.
     expect(new Set(granted.values()).size).toBe(PASS_KEYS.length);
-  });
-
-  it("a session opened for the retired larger rung grants the one pass's match credits, once", async () => {
-    const { orgId, compId } = await seedPassBuyer();
-    const amount = await amountOf("event_pass");
-    const session = await passSession(orgId, compId, "event_pass_l");
-    await processStripeEvent(completed(session));
-
-    expect((await passRow(compId))?.pass_key, "premise: the pass was recorded as the one pass").toBe("event_pass");
-    expect(await rows(orgId)).toEqual([
-      { reason: "grant", bucket: "pass", delta: amount, idempotency_key: `stream-pass:${session.payment_intent}` },
-    ]);
   });
 
   it("a replay on either path adds nothing — webhook, then reconcile-on-return, then the webhook again", async () => {

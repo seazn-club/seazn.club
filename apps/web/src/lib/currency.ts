@@ -143,59 +143,27 @@ export function isPassKey(value: unknown): value is PassKey {
   return typeof value === "string" && (PASS_KEYS as readonly string[]).includes(value);
 }
 
-/**
- * A rung that is no longer sold but still exists in the database: the larger Event Pass. Its `plans` and `plan_entitlements` rows
- * stay until the contract migration (G1), because the app version running before a deploy still reads them and a pass that app
- * writes in the deploy window still resolves from them. Nothing sells it, no new row names it (the one-rung migration repoints the held ones), and
- * a checkout opened for it before the deploy is fulfilled as the one rung (lib/billing.ts `passSessionRungMatchesPrice`).
- *
- * Kept as its own list rather than as a member of `PASS_KEYS`, so a `Record<PassKey, ...>` is a map of what is sold and a stored
- * key that is not in it falls through to `event_pass` instead of to a label for a product nobody can buy.
- */
-export const RETIRED_PASS_KEYS = ["event_pass_l"] as const;
-export type RetiredPassKey = (typeof RETIRED_PASS_KEYS)[number];
-
-export function isRetiredPassKey(value: unknown): value is RetiredPassKey {
-  return typeof value === "string" && (RETIRED_PASS_KEYS as readonly string[]).includes(value);
-}
-
-/**
- * A plan that is no longer a plan but whose `plans` and `plan_entitlements` rows stay until the contract migration (G1), because
- * the app version running before a deploy still reads them. No subscription holds it (the PR 5 migration refuses to run over one)
- * and `knownPlanKey` reads it as Community, so it is not a `PlanKey`. Listed only so `AnyPlanKey` stays the exact set of `plans.key`
- * rows, which the admin entitlements table and the catalogue guards are built on.
- */
-export const LEGACY_PLAN_KEYS = ["enterprise"] as const;
-export type LegacyPlanKey = (typeof LEGACY_PLAN_KEYS)[number];
-
-export function isLegacyPlanKey(value: unknown): value is LegacyPlanKey {
-  return typeof value === "string" && (LEGACY_PLAN_KEYS as readonly string[]).includes(value);
-}
-
-/** Union of every `plans.key` value: the subscription plans, the pass rung, and the retired keys whose rows remain
+/** Union of every `plans.key` value: the subscription plans and the pass rung
  *  (`ALL_PLAN_KEYS` below is the ordered list; this is just the type). */
-export type AnyPlanKey = PlanKey | PassKey | RetiredPassKey | LegacyPlanKey;
+export type AnyPlanKey = PlanKey | PassKey;
 
 /**
  * Every `plans.key` row in the database, in ONE canonical price-ascending
  * column order — the union `PRICING_PLAN_KEYS` (`lib/pricing-matrix.ts`, the
  * purchasable columns) and `ADMIN_PLAN_KEYS` (`lib/entitlement-admin.ts`,
- * every plan staff can edit, the retired rung included) both derive from by filtering/aliasing this,
- * rather than each hand-typing its own copy.
+ * every plan staff can edit) both derive from this, rather than each hand-typing its own copy.
  *
  * A `Record<AnyPlanKey, true>` object literal, not a hand-typed array,
- * decides membership: TypeScript refuses to compile this file if `PlanKey`,
- * `PassKey` or `RetiredPassKey` ever gains a member missing here, or if a key
- * here isn't one of them. `Object.keys` then reads the column ORDER straight
+ * decides membership: TypeScript refuses to compile this file if `PlanKey`
+ * or `PassKey` ever gains a member missing here, or if a key here isn't
+ * one of them. `Object.keys` then reads the column ORDER straight
  * back out — plain string keys preserve insertion order, so the object's
  * field order above is the only place that order is chosen.
  */
 const ALL_PLAN_KEYS_ORDER: Record<AnyPlanKey, true> = {
   community: true,
   event_pass: true,
-  event_pass_l: true,
   pro: true,
-  enterprise: true,
 };
 export const ALL_PLAN_KEYS: readonly AnyPlanKey[] = Object.keys(
   ALL_PLAN_KEYS_ORDER,

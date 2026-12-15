@@ -36,7 +36,7 @@ const UI_EN = JSON.parse(
 // import event-pass.spec.ts and helpers.ts already make. Keyed off the real
 // unions so a third rung or a fifth currency is a compile error here rather
 // than a price this kit quietly cannot quote.
-import type { Currency, LegacyPlanKey, PassKey, RetiredPassKey } from "../src/lib/currency";
+import type { Currency, PassKey } from "../src/lib/currency";
 
 /** The currency the suite runs in: Playwright's default locale is en-US, and
  *  `currencyFromAcceptLanguage` maps that to usd. Pinned in the parity test. */
@@ -75,21 +75,17 @@ export function money(
 }
 
 /**
- * WHICH RUNGS ARE SOLD, and which are retired — restated for the same reason every price in this file is, and guarded the same way.
+ * WHICH RUNGS ARE SOLD — restated for the same reason every price in this file is, and guarded the same way.
  *
- * `PASS_KEYS` and `RETIRED_PASS_KEYS` in `src/lib/currency.ts` are the authority. A VALUE import of them from a spec drags
+ * `PASS_KEYS` in `src/lib/currency.ts` is the authority. A VALUE import of it from a spec drags
  * `stripe-plans.json` in through the app's own bare JSON import, Node's ESM loader refuses it, and the importing spec collects ZERO
  * TESTS — the exact failure this file's header describes.
  *
- * `satisfies` makes a rung that is not a rung a compile error; `e2e-price-kit-parity.test.ts` compares both lists to the production
- * ones, member for member and in order, so a rung going on or off sale reds there rather than leaving the e2e suite asserting last
+ * `satisfies` makes a rung that is not a rung a compile error; `e2e-price-kit-parity.test.ts` compares the list to the production one,
+ * member for member and in order, so a rung going on or off sale reds there rather than leaving the e2e suite asserting last
  * month's shop.
  */
 export const PASS_RUNGS = ["event_pass"] as const satisfies readonly PassKey[];
-export const RETIRED_PASS_RUNGS = ["event_pass_l"] as const satisfies readonly RetiredPassKey[];
-/** The `plans` rows the product no longer has, kept until the contract migration deletes them: `LEGACY_PLAN_KEYS` in `src/lib/currency.ts`, mirrored
- *  for the same import reason and pinned by the same parity test. A spec that sweeps `plans` or `plan_entitlements` leaves them out BY NAME. */
-export const LEGACY_PLANS = ["enterprise"] as const satisfies readonly LegacyPlanKey[];
 
 /**
  * The HELD marker a buyer reads once a pass is active — "Event Pass active".

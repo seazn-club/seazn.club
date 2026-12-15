@@ -423,7 +423,7 @@ describe("registration hub — ?tab= switching", () => {
     expect(h.divisionOptionsQueries).toBe(1);
   });
 
-  it("does not resolve fee_percent on the Registrants tab either — same wasted-read guard (W3c)", async () => {
+  it("does not resolve the fee rate on the Registrants tab either — same wasted-read guard (W3c)", async () => {
     await Page({ params, searchParams: Promise.resolve({ tab: "registrants" }) });
     expect(effectiveFeeBpsForMock).not.toHaveBeenCalled();
   });

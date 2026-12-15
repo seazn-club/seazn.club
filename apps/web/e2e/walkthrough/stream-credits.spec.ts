@@ -42,7 +42,7 @@ import { grantRigPackCredits, seedOverlayFixture, setRigPlan, type OverlayRig } 
 import { STREAM_CREDIT_PACKS } from "../../src/lib/stream-credit-packs";
 // The sold and the retired pass rungs, from the e2e price kit: it restates both lists for the import-attribute reason below and
 // `e2e-price-kit-parity.test.ts` pins each, member for member, against `lib/currency.ts`.
-import { LEGACY_PLANS, PASS_RUNGS as PASS_KEYS, RETIRED_PASS_RUNGS } from "../price-kit";
+import { PASS_RUNGS as PASS_KEYS } from "../price-kit";
 import {
   CREDITS_SLOT_KEY,
   FAKE_CONNECT_MS,
@@ -494,26 +494,21 @@ test("B1 · the sweep's plan table is EVERY subscription plan V426 declares a mo
   );
   const declared = rows.map((r) => r.plan_key);
   const sold = PASS_KEYS as readonly string[];
-  const retiredRungs = RETIRED_PASS_RUNGS as readonly string[];
   const passes = declared.filter((k) => sold.includes(k));
-  // The retired larger rung keeps its V426 row until the contract migration: a one-off pass row, never a subscription plan.
-  const retired = declared.filter((k) => retiredRungs.includes(k));
-  // The `plans` rows the product no longer has keep their V426 row until the contract migration: excluded BY NAME, so a plan added to the
-  // catalogue is a subscription plan here and must be swept, not silently skipped.
-  const legacy = LEGACY_PLANS as readonly string[];
-  const subscription = declared.filter((k) => !sold.includes(k) && !retiredRungs.includes(k) && !legacy.includes(k));
+  // Everything that is not a pass rung is a subscription plan, so a plan added to the catalogue must be swept here, not silently skipped.
+  const subscription = declared.filter((k) => !sold.includes(k));
   // Anti-vacuity: an empty catalogue answers "equal" to an empty table.
   expect(subscription.length, "V426 declares no subscription plan rate at all").toBeGreaterThan(0);
   expect(subscription.sort(), "B1_PLANS must name every subscription plan with a monthly rate").toEqual(
     B1_PLANS.map((p) => p.plan).sort(),
   );
   expect(passes.sort(), "B5 reads a declared amount for EVERY pass rung").toEqual([...PASS_KEYS].sort());
-  // The split is exhaustive: every declared key that is pass-shaped is a sold rung or a retired one, so a pass rung added to the catalogue
-  // and to neither list reds here instead of being swept as a subscription plan (or dropped).
+  // The split is exhaustive: every declared key that is pass-shaped is a sold rung, so a pass rung added to the catalogue and not to
+  // `PASS_KEYS` reds here instead of being swept as a subscription plan (or dropped).
   expect(
     declared.filter((k) => k.startsWith("event_pass")).sort(),
-    `every event_pass* row is a sold rung (${passes.length}) or a retired one (${retired.length}); ${subscription.length} subscription plans remain`,
-  ).toEqual([...passes, ...retired].sort());
+    `every event_pass* row is a sold rung (${passes.length}); ${subscription.length} subscription plans remain`,
+  ).toEqual([...passes].sort());
   expect(PASS_KEYS.length, "premise: at least one pass rung is sold").toBeGreaterThan(0);
 });
 

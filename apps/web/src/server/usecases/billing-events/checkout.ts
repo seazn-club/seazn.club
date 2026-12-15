@@ -1,7 +1,6 @@
 import "server-only";
 // Stripe event processing: checkout.session.completed (see ./index.ts).
 import type Stripe from "stripe";
-import { sql } from "@/lib/db";
 import { log } from "@/server/logger";
 import {
   linkStripeCustomerForGroup,
@@ -20,9 +19,8 @@ import { recordPackPurchase, walletIdFor } from "@/lib/credits";
 // that the two are distinct rather than duplicated. The PURCHASE grant lives in
 // stream-credits-checkout.ts, shared with reconcile-on-return (Task 14 G1).
 import { fulfilStreamCreditsCheckout } from "@/server/usecases/stream-credits-checkout";
-import { getSizePack } from "@/lib/size-packs";
 import { handleRegistrationCheckoutCompleted } from "@/server/usecases/registrations";
-import { alertCreditPackGrantFailed, alertSizePackGrantFailed } from "./staff-alerts";
+import { alertCreditPackGrantFailed } from "./staff-alerts";
 import { checkoutGroupId } from "./group-resolution";
 import { reportOneOffSale } from "./one-off-sales";
 
@@ -43,31 +41,6 @@ export async function handleCheckoutCompleted(session: Stripe.Checkout.Session) 
     return;
   }
 
-  // Size-pack one-time purchase (v17 SPEC-2 §3, Phase 3 Task 3b) — lifts ONE
-  // competition's entrant cap by writing an org_addons row. This is the SINGLE
-  // writer of that row; idempotent on the payment_intent id (the V324 partial
-  // unique index on stripe_item_id). Handled before the generic org_id gate
-  // below because it keys on its own target_org_id metadata, not org_id.
-  if (session.metadata?.kind === "size_pack") {
-    // SETTLED, not merely "paid". A size-pack session opened before the
-    // sale was removed carries `allow_promotion_codes: true`, so a code covering
-    // the whole price is reachable, and Stripe completes that session as
-    // `no_payment_required` — never `paid`. Gating on `paid` alone let the
-    // buyer redeem a valid code and granted nothing: no org_addons row, no
-    // log, no alert. Written as two comparisons, not a shared `isSettled`
-    // helper: the same gate is duplicated in the credit_pack limb below and
-    // in registrations/, and a concurrent branch is editing one of these
-    // limbs — folding them onto one predicate would turn that merge into
-    // "one side refactored, the other edited". The duplication is a choice.
-    if (
-      session.payment_status === "paid" ||
-      session.payment_status === "no_payment_required"
-    ) {
-      await grantSizePackAddon(session);
-    }
-    return;
-  }
-
   const orgId = session.metadata?.org_id;
   if (!orgId) return;
 
@@ -77,12 +50,16 @@ export async function handleCheckoutCompleted(session: Stripe.Checkout.Session) 
   // scoped, so there is nowhere in-app to reconcile from); this webhook is the
   // only writer, made safe to replay by recordPackPurchase's idempotency key.
   if (session.metadata?.kind === "credit_pack") {
-    // SETTLED, not merely "paid" — same reason as the size_pack limb above:
-    // `buildCreditPackCheckoutParams` sets `allow_promotion_codes: true`
-    // (lib/credit-packs.ts), and a 100% code completes the session as
-    // `no_payment_required`, which is settled rather than unpaid. Deliberately
-    // duplicated inline rather than lifted into a shared predicate, for the
-    // merge reason spelled out on the size_pack limb.
+    // SETTLED, not merely "paid". `buildCreditPackCheckoutParams` sets
+    // `allow_promotion_codes: true` (lib/credit-packs.ts), so a code covering the
+    // whole price is reachable, and Stripe completes that session as
+    // `no_payment_required` — never `paid`. Gating on `paid` alone let the buyer
+    // redeem a valid code and granted nothing: no wallet row, no log, no alert.
+    // Written as two comparisons, not a shared `isSettled` helper: the same gate is
+    // duplicated in the Event Pass limb below and in registrations/, and a
+    // concurrent branch may be editing one of these limbs — folding them onto one
+    // predicate would turn that merge into "one side refactored, the other
+    // edited". The duplication is a choice.
     if (
       session.payment_status === "paid" ||
       session.payment_status === "no_payment_required"
@@ -192,16 +169,16 @@ export async function handleCheckoutCompleted(session: Stripe.Checkout.Session) 
   const passKey = passKeyForSession(session);
   if (passKey) {
     const competitionId = session.metadata?.competition_id;
-    // SETTLED, not merely "paid" — third instance of the same widening, after
-    // the size_pack and credit_pack limbs above. `buildPassCheckoutParams` sets
+    // SETTLED, not merely "paid" — the same widening as the credit_pack limb
+    // above. `buildPassCheckoutParams` sets
     // `allow_promotion_codes: true` (lib/billing.ts), so a code covering the
     // whole price is reachable and Stripe settles that session as
     // `no_payment_required`. Nothing downstream catches it: the rung guard
     // below compares PRICE IDS, and a discount does not move the price id, so
     // it returns true and the buyer is left with no pass, no log and no alert.
     // Two comparisons, inline, deliberately duplicated rather than folded into
-    // a shared predicate with the limbs above or with the twin of this gate in
-    // `reconcilePassCheckout` — see the size_pack limb for why.
+    // a shared predicate with the limb above or with the twin of this gate in
+    // `reconcilePassCheckout` — see the credit_pack limb for why.
     if (
       competitionId &&
       (session.payment_status === "paid" ||
@@ -306,77 +283,4 @@ export async function handleCheckoutCompleted(session: Stripe.Checkout.Session) 
   }
 
   // Subscription details arrive via subscription.created; nothing more to do here.
-}
-
-/**
- * Grant a paid size-pack purchase (v17 Phase 3 Task 3b): write ONE org_addons
- * row lifting the target competition's entrant cap. The SINGLE writer of that
- * row.
- *
- * Snapshot-first (T1 lesson): the grant reads feature_key + delta_each from the
- * session metadata SNAPSHOT stamped at checkout creation, so a later catalog
- * edit can never change an already-bought pack. The live size_pack_catalog is
- * only a LOGGED last-resort fallback (staff-alerted on drift) — never a silent
- * wrong/zero grant.
- *
- * Idempotent: a one-time pack has no subscription item, so stripe_item_id holds
- * the PAYMENT_INTENT id (the Stripe object that created the row); the V324
- * partial unique index makes a redelivered webhook a no-op via
- * `on conflict (stripe_item_id) where stripe_item_id is not null do nothing` —
- * the WHERE predicate matches the partial index. A replay must not double-lift.
- */
-async function grantSizePackAddon(session: Stripe.Checkout.Session): Promise<void> {
-  const md = session.metadata ?? {};
-  const targetOrgId = md.target_org_id;
-  const targetCompetitionId = md.target_competition_id;
-  const sizePackKey = md.size_pack_key;
-  if (!targetOrgId || !targetCompetitionId) {
-    log.error(
-      { sessionId: session.id },
-      "billing: size_pack session missing target_org_id/target_competition_id — cannot resolve which cap to lift; skipping",
-    );
-    return;
-  }
-
-  // Snapshot-first: trust what was stamped at checkout creation.
-  const snapDelta = md.delta_each ? Number(md.delta_each) : NaN;
-  let featureKey = md.feature_key || "";
-  let deltaEach = Number.isFinite(snapDelta) && snapDelta > 0 ? snapDelta : NaN;
-  if (!featureKey || !Number.isFinite(deltaEach)) {
-    const cat = sizePackKey ? await getSizePack(sizePackKey) : null;
-    if (cat) {
-      featureKey = featureKey || cat.feature_key;
-      deltaEach = Number.isFinite(deltaEach) ? deltaEach : cat.delta_each;
-      log.error(
-        { sessionId: session.id, featureKey: md.feature_key, deltaEach: md.delta_each, sizePackKey },
-        "billing: size_pack session had no usable snapshot — fell back to catalog lookup by size_pack_key",
-      );
-    }
-  }
-  if (!featureKey || !Number.isFinite(deltaEach) || deltaEach <= 0) {
-    // Paid but ungranted — surface it, never a silent no-op (mirrors credit packs).
-    log.error(
-      { sessionId: session.id, targetOrgId, sizePackKey },
-      "billing: size_pack session paid but ungranted — no usable snapshot and no resolvable size_pack_key",
-    );
-    await alertSizePackGrantFailed({
-      sessionId: session.id,
-      targetOrgId,
-      competitionId: targetCompetitionId,
-      sizePackKey,
-      reason: "no snapshot and no resolvable size_pack_key",
-    });
-    return;
-  }
-
-  const stripeItemId =
-    typeof session.payment_intent === "string" ? session.payment_intent : session.id;
-  const walletId = await walletIdFor(targetOrgId);
-  await sql`
-    insert into org_addons
-      (wallet_id, target_org_id, target_competition_id, feature_key, delta_each, qty,
-       stripe_item_id, status)
-    values (${walletId}, ${targetOrgId}, ${targetCompetitionId}, ${featureKey},
-            ${deltaEach}, 1, ${stripeItemId}, 'active')
-    on conflict (stripe_item_id) where stripe_item_id is not null do nothing`;
 }

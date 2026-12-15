@@ -522,7 +522,7 @@ describe.skipIf(!HAS_DB)("stripe-plans ladder — credit packs against the plan 
 //
 // Added after the W2 pass-4 review (2026-09-04) found the V398 guard NULL-blind, and MOVED to basis points by Task A2b
 // (V577): `registration.fee_bps` is the key a card charge reads, so it is the key this ladder guards. The legacy
-// `registration.fee_percent` rows stay until the contract migration drops them; guarding them would pin a dead key.
+// `registration.fee_percent` rows were deleted by the contract migration (V590).
 //
 // V398's own migration guard closed with a `do $$` block written as `(plan_key, int_value) not in (...)`, and SQL's
 // three-valued logic makes it blind twice over: a row whose `int_value` is NULL compares UNKNOWN and is never selected, and a
@@ -625,9 +625,9 @@ describe("the platform fee ladder — the rules themselves", () => {
   // whether the guard can SEE the faults it is written for. These are the
   // mutants, as cases.
   const LIVE: LadderShape = {
-    plans: ["community", "pro", "event_pass", "event_pass_l"],
+    plans: ["community", "pro", "event_pass"],
     free: "community",
-    rungs: ["event_pass", "event_pass_l"],
+    rungs: ["event_pass"],
   };
   const rates = (over: Record<string, number | null> = {}): FeeRates =>
     new Map<string, number | null>(
@@ -635,7 +635,6 @@ describe("the platform fee ladder — the rules themselves", () => {
         community: 500,
         pro: 300,
         event_pass: 250,
-        event_pass_l: 250,
         ...over,
       }),
     );
@@ -687,7 +686,7 @@ describe("the platform fee ladder — the rules themselves", () => {
     // The retired rule's inverse, so the retirement is a tested decision and not a missing check: the live shape (pass 250
     // against Pro 300) is clean, and so is a pass cheaper still.
     expect(feeLadderFaults(rates(), LIVE)).toEqual([]);
-    expect(feeLadderFaults(rates({ event_pass: 120, event_pass_l: 120 }), LIVE)).toEqual([]);
+    expect(feeLadderFaults(rates({ event_pass: 120 }), LIVE)).toEqual([]);
   });
 });
 

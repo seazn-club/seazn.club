@@ -41,11 +41,11 @@ import { describe, expect, it, vi } from "vitest";
 import { sql, statementCount } from "@/lib/db";
 import { setOrgPlan } from "@/lib/__tests__/_billing-group";
 import { streamRig } from "@/server/relay/__tests__/_session-rig";
-import { LEGACY_PLAN_KEYS, PASS_KEYS, RETIRED_PASS_KEYS } from "@/lib/currency";
+import { PASS_KEYS } from "@/lib/currency";
 import { PLAN_KEYS } from "@/lib/types";
 
-// Every key V426 declares a ONE-OFF pass amount for: the rung that is sold and the retired larger one (its row stays until the contract migration).
-const ONE_OFF_PASS_KEYS: readonly string[] = [...PASS_KEYS, ...RETIRED_PASS_KEYS];
+// Every key V426 declares a ONE-OFF pass amount for: the rung that is sold.
+const ONE_OFF_PASS_KEYS: readonly string[] = [...PASS_KEYS];
 import { declaredPlanKeys } from "@/lib/__tests__/_plan-catalogue";
 import { CREDIT_REUSE_HOURS } from "@/server/relay/config";
 import {
@@ -138,17 +138,16 @@ describe("the monthly period and its key (pure)", () => {
 
 describe.skipIf(!HAS_DB)("monthly stream credits — the grant", () => {
   it("every SUBSCRIPTION plan's grant equals ITS V426 row, read from the DB (a sweep over the plans table)", async () => {
-    // Every plan has a V426 row (the catalogue half of the sweep). The pass keys' rows (the sold rung and the retired one) are ONE-OFF amounts granted
+    // Every plan has a V426 row (the catalogue half of the sweep). The pass keys' rows (the sold rung) are ONE-OFF amounts granted
     // when a pass is bought (addendum P, lib/__tests__/billing-pass-stream-credits.test.ts), so they are swept for the
     // row and then skipped here — the monthly path refusing to read them is "addendum P: a PASS key … (p9)" below.
     // The declared catalogue, each key proven a `plans` row - never the raw table, which the billing tests' temporary rows
     // reach (_plan-catalogue.ts).
-    // The `plans` rows the product no longer has (`LEGACY_PLAN_KEYS`, deleted by the contract migration) are left out BY NAME, and the rest
-    // must be exactly the subscription plans plus the pass keys: a plan added to the catalogue and to neither list reds here, not
-    // silently unswept.
+    // Every declared plan must be exactly a subscription plan or a pass key: a plan added to the catalogue and to neither list reds here,
+    // not silently unswept.
     const declared = await declaredPlanKeys(sql);
-    const plans = declared.filter((k) => !(LEGACY_PLAN_KEYS as readonly string[]).includes(k)).map((key) => ({ key }));
-    expect(plans.map((p) => p.key).sort(), "every declared plan is a subscription plan, a pass key or a legacy row").toEqual(
+    const plans = declared.map((key) => ({ key }));
+    expect(plans.map((p) => p.key).sort(), "every declared plan is a subscription plan or a pass key").toEqual(
       [...PLAN_KEYS, ...ONE_OFF_PASS_KEYS].sort(),
     );
     const rates = await ratesByPlan();
@@ -168,7 +167,7 @@ describe.skipIf(!HAS_DB)("monthly stream credits — the grant", () => {
       checked++;
     }
     expect(checked, "no plan was checked").toBeGreaterThan(0);
-    expect(passKeys, "the sold and the retired pass keys are in the plans table").toBe(ONE_OFF_PASS_KEYS.length);
+    expect(passKeys, "the sold pass key is in the plans table").toBe(ONE_OFF_PASS_KEYS.length);
     expect(checked).toBe(plans.length - ONE_OFF_PASS_KEYS.length);
   });
 
@@ -379,7 +378,6 @@ describe.skipIf(!HAS_DB)("monthly stream credits — the grant", () => {
     // resolver reads any key that is neither Community nor Pro as Community (lib/plan-keys.ts), so the org gets Community's monthly
     // rate. V426's pass rows are one-off amounts (grantPassStreamCredits): read as a monthly rate they would be granted again every
     // month. The two readings give different answers only where a pass key's row differs from Community's, so at least one must.
-    // The retired larger rung is swept too: its row is a one-off amount like the sold rung's.
     const community = await rateOf("community");
     let checked = 0;
     let differing = 0;
@@ -398,7 +396,7 @@ describe.skipIf(!HAS_DB)("monthly stream credits — the grant", () => {
       checked++;
     }
     expect(checked).toBe(ONE_OFF_PASS_KEYS.length);
-    expect(checked).toBeGreaterThan(1);
+    expect(checked).toBeGreaterThan(0);
     expect(differing, "premise: some pass key's one-off amount differs from Community's rate, or the two readings are indistinguishable").toBeGreaterThan(0);
   });
 });

@@ -6,18 +6,7 @@
 import { ENTITLEMENT_DOMAINS } from "@/lib/entitlement-domains";
 import { featurePlan } from "@/lib/feature-copy";
 import { FEE_BPS_KEY, formatFeePercent, isFeeBps } from "@/lib/fee-rate";
-import {
-  ALL_PLAN_KEYS,
-  formatMinor,
-  isLegacyPlanKey,
-  isRetiredPassKey,
-  PASS_KEYS,
-  RETIRED_PASS_KEYS,
-  type AnyPlanKey,
-  type Currency,
-  type LegacyPlanKey,
-  type RetiredPassKey,
-} from "@/lib/currency";
+import { ALL_PLAN_KEYS, formatMinor, PASS_KEYS, type Currency } from "@/lib/currency";
 import type { Dict, Locale } from "@/lib/i18n-constants";
 import { plural, t } from "@/lib/i18n-runtime";
 import { creditWorthMinor } from "@/lib/stream-credit-worth";
@@ -45,21 +34,14 @@ export type MatrixData = Record<string, Record<string, MatrixCell>>;
  * that class of gap a type error instead.
  *
  * Entitlements v18: derived from `lib/currency.ts`'s `ALL_PLAN_KEYS` — every
- * plan in the database — filtered down to the PURCHASABLE columns. A legacy
- * row (`LEGACY_PLAN_KEYS`, no plan any more) is never a column; `lib/entitlement-admin.ts`'s
- * `ADMIN_PLAN_KEYS` derives from the same list, so a plan added to
- * one can't be forgotten on the other.
- *
- * Nor is the retired larger pass rung (`RETIRED_PASS_KEYS` in lib/currency.ts).
- * This table exists to help a reader CHOOSE between the offers, and a column
- * for an offer with no checkout behind it is a choice that cannot be taken.
- *
- * `/admin/entitlements` keeps the retired rung: staff need to see what the
- * resolver enforces, not what the shop sells.
+ * plan in the database, each of which is an offer a reader can take (the retired
+ * larger pass rung and the Enterprise plan have no row any more). This table
+ * exists to help a reader CHOOSE between the offers, and a column for an offer
+ * with no checkout behind it is a choice that cannot be taken.
+ * `lib/entitlement-admin.ts`'s `ADMIN_PLAN_KEYS` derives from the same list, so a
+ * plan added to one can't be forgotten on the other.
  */
-export const PRICING_PLAN_KEYS = ALL_PLAN_KEYS.filter(
-  (k): k is Exclude<AnyPlanKey, LegacyPlanKey | RetiredPassKey> => !isLegacyPlanKey(k) && !isRetiredPassKey(k),
-);
+export const PRICING_PLAN_KEYS = ALL_PLAN_KEYS;
 
 export type PricingPlanKey = (typeof PRICING_PLAN_KEYS)[number];
 
@@ -72,14 +54,8 @@ export const PRICING_COLUMN_LABEL_KEY: Record<PricingPlanKey, string> = {
 };
 
 /** The rungs of the Event Pass ladder — the columns that fall through to
- *  community, because a pass grants only what it explicitly lifts.
- *
- *  Derived from the sold rung AND the retired one: this set answers "does this
- *  column fall through to community", which is a fact about how the resolver
- *  treats a pass and is true of a rung whether or not it is on sale. The
- *  membership check below already only ever sees columns `PRICING_PLAN_KEYS`
- *  produced. */
-const PASS_PLANS: ReadonlySet<string> = new Set<string>([...PASS_KEYS, ...RETIRED_PASS_KEYS]);
+ *  community, because a pass grants only what it explicitly lifts. */
+const PASS_PLANS: ReadonlySet<string> = new Set<string>(PASS_KEYS);
 
 export interface PricingRow {
   labelKey: string;

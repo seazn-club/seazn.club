@@ -24,8 +24,7 @@ export async function PATCH(req: Request) {
     const staff = await requireSuperadmin();
     const body = Body.parse(await req.json());
     // The card fee cells (plan 2026-12-06 fix round 1 and Task A2b): the same guard the org override route holds. A 0 or a blanked
-    // `registration.fee_bps` cell would make every paid checkout on the plan refuse (`feeBpsFor`, fee_rate_unread), and an edit of
-    // the dead `registration.fee_percent` cell would look like a fee change and bill nothing.
+    // `registration.fee_bps` cell would make every paid checkout on the plan refuse (`feeBpsFor`, fee_rate_unread).
     const refusal = staffFeeRefusal(body.feature_key, body.int_value);
     if (refusal) throw new HttpError(400, refusal);
     const [row] = await sql<AdminEntRow[]>`

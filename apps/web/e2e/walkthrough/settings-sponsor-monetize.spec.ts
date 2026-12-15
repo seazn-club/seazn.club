@@ -782,7 +782,7 @@ test("paid: a real destination charge, delivered as a signed event, activates th
     amount: PRICE_CENTS,
     currency: packageCurrency,
     // Any positive fee proves the destination/fee pairing; nothing downstream
-    // asserts it matches the org's live fee_percent, which is a separate
+    // asserts it matches the org's live fee rate, which is a separate
     // concern (`scripts/smoke.ts:9151`'s payRealDestinationCharge says the
     // same about the analogous registration charge).
     application_fee_amount: Math.max(1, Math.round(PRICE_CENTS * 0.02)),

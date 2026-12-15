@@ -179,10 +179,6 @@ const req = (competitionId: string, body?: Record<string, unknown>) =>
     body: JSON.stringify({ competition_id: competitionId, ...body }),
   });
 
-// A plan that is NOT a pass rung, for the one test that needs a price some OTHER plan holds: the mint guard must accept the retired rung's
-// stored price and no other plan's.
-const OTHER_PLAN = "pro";
-
 afterAll(async () => {
   if (!HAS_DB) return;
   await sql`delete from email_outbox where kind = ${KIND} and lower(recipient) like ${`staff-${RUN}-%`}`;
@@ -204,16 +200,6 @@ beforeEach(() => {
  *  sibling pass-checkout suites write to the database, which is what `retrieveInSyncPassPrice` answers for. */
 const givePrice = async (priceId = "price_test_pass") => {
   planPrice.rows.set("event_pass", priceId);
-};
-
-/** Same for the retired larger rung (v17 #294). `null` models an environment where its price was never written. */
-const giveLPrice = async (priceId: string | null) => {
-  planPrice.rows.set("event_pass_l", priceId);
-};
-
-/** A one-time price id held by a plan that is NOT a pass rung (see OTHER_PLAN). */
-const giveOtherPlanPrice = async (priceId: string) => {
-  planPrice.rows.set(OTHER_PLAN, priceId);
 };
 
 describe.skipIf(!HAS_DB)("pass-checkout eligibility is computed from the plan's rows (v17 #327)", () => {
@@ -310,10 +296,7 @@ describe.skipIf(!HAS_DB)("pass-checkout buys the rung it was asked for, and refu
     )
     update organizations set subscription_id = (select id from _seed_sub) where id = ${orgId}`;
     authState.orgId = orgId;
-    // The pass priced, and the retired rung's row stubbed with a DISTINCT id — identical stubs would pass against a lookup that read
-    // the wrong row and prove nothing.
     await givePrice();
-    await giveLPrice("price_test_pass_l");
     return { orgId, compId };
   };
 
@@ -472,14 +455,6 @@ describe.skipIf(!HAS_DB)("Event Pass mint refuses a rung/price desync (v17 gap #
     return row ?? null;
   };
 
-  /** The pass priced, and the retired larger rung's row stubbed with a DISTINCT id — identical stubs would let a guard that
-   *  compares nothing look correct. A session built on the retired rung's price is the desync generator below, and the legacy
-   *  session of the tests that follow it. */
-  const priceBothRungs = async () => {
-    await givePrice(); // event_pass -> 'price_test_pass'
-    await giveLPrice("price_test_pass_l");
-  };
-
   // STAFF_ALERT_EMAIL is the first thing the staff-alert writer checks, so it
   // must be SET for the alert assertions to mean anything — to this test's own
   // address (CI sets none, and the database is shared) — and restored
@@ -500,7 +475,7 @@ describe.skipIf(!HAS_DB)("Event Pass mint refuses a rung/price desync (v17 gap #
     // refusal row — because "did not mint" and "minted quietly" are the two
     // outcomes the negative tests must be told apart from.
     const { orgId, compId } = await seedMintBuyer();
-    await priceBothRungs();
+    await givePrice(); // event_pass -> 'price_test_pass'
     withAlertAddress();
     const errors = vi.spyOn(console, "error").mockImplementation(() => {});
     try {
@@ -528,7 +503,7 @@ describe.skipIf(!HAS_DB)("Event Pass mint refuses a rung/price desync (v17 gap #
   // never typed here, so a repricing moves the test with the declaration instead of leaving it asserting yesterday's figure.
   it("credits the pass its catalogue grant", async () => {
     expect(GRANT.event_pass, "premise: the pass has a grant to credit").toBeGreaterThan(0);
-    await priceBothRungs();
+    await givePrice(); // event_pass -> 'price_test_pass'
 
     // The DELTA is read against the wallet's own opening balance: asserting a total would pass on a wallet that was already warm.
     const m = await seedMintBuyer();
@@ -542,149 +517,11 @@ describe.skipIf(!HAS_DB)("Event Pass mint refuses a rung/price desync (v17 gap #
     expect((await balance(mWallet)) - mBefore).toBe(GRANT.event_pass);
   });
 
-  // ── a session opened for the retired larger rung, before the change ────────
-  //
-  // The larger pass stopped being sold, but a Checkout Session opened for it before the deploy can be paid after it. Its metadata
-  // names `event_pass_l` and its price is that rung's own. It is fulfilled as the one pass (which lifts a competition at least as far
-  // on every key, swept in pass-sellability.test.ts), because refusing a paid session strands a customer who did nothing wrong.
-  // The guard still refuses anything it cannot tie to a price the product sold.
-  describe("a session opened for the retired larger rung", () => {
-    it("reconcile mints the one pass, quietly, when the session was built on that rung's own price", async () => {
-      const { orgId, compId } = await seedMintBuyer();
-      await priceBothRungs();
-      withAlertAddress();
-      const errors = vi.spyOn(console, "error").mockImplementation(() => {});
-      try {
-        const session = paidSession(orgId, compId, "event_pass_l", { lineItems: [lineItem("price_test_pass_l")] });
-        stripeMock.retrieve.mockResolvedValue(session);
-
-        expect(await reconcilePassCheckout(orgId, session.id)).toBe(true);
-        expect(await passKeyHeld(compId), "filed as the pass that is sold").toBe("event_pass");
-        expect(await balance(await walletIdFor(orgId)), "credited that pass's catalogue grant").toBe(GRANT.event_pass);
-        expect(await refusalFor(compId)).toBeNull();
-        expect(alertMock).not.toHaveBeenCalled();
-        expect(errors).not.toHaveBeenCalled();
-      } finally {
-        errors.mockRestore();
-        restoreAlertAddress();
-      }
-    });
-
-    it("the webhook mints the same session the same way, and a redelivery grants once", async () => {
-      const { orgId, compId } = await seedMintBuyer();
-      await priceBothRungs();
-      const wallet = await walletIdFor(orgId);
-      const session = paidSession(orgId, compId, "event_pass_l");
-      builtOn("price_test_pass_l");
-
-      await processStripeEvent(passEvent(session));
-      expect(await passKeyHeld(compId)).toBe("event_pass");
-      expect(await balance(wallet)).toBe(GRANT.event_pass);
-      expect(await refusalFor(compId)).toBeNull();
-      // Both directions: the same payment again adds nothing, and the sale is still there.
-      await processStripeEvent(passEvent(session));
-      expect(await balance(wallet)).toBe(GRANT.event_pass);
-      expect(await passKeyHeld(compId)).toBe("event_pass");
-    });
-
-    it("mints the pass when the old checkout stamped the larger rung on the pass's own price", async () => {
-      // The desync the old guard refused: the old route resolved the pass's price while stamping the larger rung. The buyer paid the
-      // pass's price and is given the pass, which is exactly what they paid for.
-      const { orgId, compId } = await seedMintBuyer();
-      await priceBothRungs();
-      const session = paidSession(orgId, compId, "event_pass_l", { lineItems: [lineItem("price_test_pass")] });
-      stripeMock.retrieve.mockResolvedValue(session);
-
-      expect(await reconcilePassCheckout(orgId, session.id)).toBe(true);
-      expect(await passKeyHeld(compId)).toBe("event_pass");
-      expect(await refusalFor(compId)).toBeNull();
-    });
-
-    it("still refuses it on a price that is neither rung's, and records what it saw", async () => {
-      const { orgId, compId } = await seedMintBuyer();
-      await priceBothRungs();
-      withAlertAddress();
-      const errors = vi.spyOn(console, "error").mockImplementation(() => {});
-      try {
-        const session = paidSession(orgId, compId, "event_pass_l", { lineItems: [lineItem("price_from_somewhere_else")] });
-        stripeMock.retrieve.mockResolvedValue(session);
-
-        expect(await reconcilePassCheckout(orgId, session.id)).toBe(false);
-        expect(await passKeyHeld(compId)).toBeNull();
-        expect(await balance(await walletIdFor(orgId))).toBe(0);
-        expect(await refusalFor(compId)).toMatchObject({
-          reason: "price_mismatch",
-          expected_price_id: "price_test_pass",
-          actual_price_id: "price_from_somewhere_else",
-        });
-      } finally {
-        errors.mockRestore();
-        restoreAlertAddress();
-      }
-    });
-
-    it("accepts the retired RUNG's stored price and no other plan's: a claim that is not the retired rung, on a price some other plan holds, is refused", async () => {
-      // The acceptance is keyed on the retired pass key the session NAMES. A looser guard, one that looked up whatever the claim says
-      // (or accepted any claim on the retired price), would let a session through that names no rung we ever sold. The claim here is
-      // a plan key that is no pass at all, and the price is the one that plan holds in `plans`, so only the claim's kind can refuse it.
-      const { orgId, compId } = await seedMintBuyer();
-      await priceBothRungs();
-      await giveOtherPlanPrice("price_test_other_plan");
-      withAlertAddress();
-      const errors = vi.spyOn(console, "error").mockImplementation(() => {});
-      try {
-        const session = paidSession(orgId, compId, OTHER_PLAN, { lineItems: [lineItem("price_test_other_plan")] });
-        stripeMock.retrieve.mockResolvedValue(session);
-
-        expect(await reconcilePassCheckout(orgId, session.id)).toBe(false);
-        expect(await passKeyHeld(compId)).toBeNull();
-        expect(await balance(await walletIdFor(orgId))).toBe(0);
-        expect(await refusalFor(compId)).toMatchObject({
-          reason: "price_mismatch",
-          expected_price_id: "price_test_pass",
-          actual_price_id: "price_test_other_plan",
-        });
-
-        // The positive pair, on the same price table: the retired rung's own claim on its own price still mints.
-        const legacy = await seedMintBuyer();
-        const ok = paidSession(legacy.orgId, legacy.compId, "event_pass_l", { lineItems: [lineItem("price_test_pass_l")] });
-        stripeMock.retrieve.mockResolvedValue(ok);
-        expect(await reconcilePassCheckout(legacy.orgId, ok.id)).toBe(true);
-        expect(await passKeyHeld(legacy.compId)).toBe("event_pass");
-      } finally {
-        errors.mockRestore();
-        restoreAlertAddress();
-      }
-    });
-
-    it("refuses it when the retired rung has no price on record to tie the session to", async () => {
-      // The empty case of the acceptance: with nothing written on the retired rung's row there is no price to compare, so the
-      // claim cannot be verified against anything and the session is refused for a human to resolve rather than guessed at.
-      const { orgId, compId } = await seedMintBuyer();
-      await priceBothRungs();
-      await giveLPrice(null);
-      withAlertAddress();
-      const errors = vi.spyOn(console, "error").mockImplementation(() => {});
-      try {
-        const session = paidSession(orgId, compId, "event_pass_l", { lineItems: [lineItem("price_test_pass_l")] });
-        stripeMock.retrieve.mockResolvedValue(session);
-
-        expect(await reconcilePassCheckout(orgId, session.id)).toBe(false);
-        expect(await passKeyHeld(compId)).toBeNull();
-        expect(await refusalFor(compId)).toMatchObject({ reason: "price_mismatch", actual_price_id: "price_test_pass_l" });
-      } finally {
-        errors.mockRestore();
-        restoreAlertAddress();
-        await giveLPrice("price_test_pass_l");
-      }
-    });
-  });
-
   // Idempotency in BOTH directions. `if (already) return` has shipped here
   // before as a guard that also swallowed a legitimate new arrival, so the
   // absence of a double grant is only half the claim worth making.
   it("replays grant once, while a genuine second purchase grants again", async () => {
-    await priceBothRungs();
+    await givePrice(); // event_pass -> 'price_test_pass'
     const { orgId, compId } = await seedMintBuyer();
     const wallet = await walletIdFor(orgId);
 
@@ -726,7 +563,7 @@ describe.skipIf(!HAS_DB)("Event Pass mint refuses a rung/price desync (v17 gap #
   // pins the money.)
   it("grants nothing at all when the session's rung and its price disagree", async () => {
     const { orgId, compId } = await seedMintBuyer();
-    await priceBothRungs();
+    await givePrice(); // event_pass -> 'price_test_pass'
     const wallet = await walletIdFor(orgId);
     const errors = vi.spyOn(console, "error").mockImplementation(() => {});
     try {
@@ -749,7 +586,7 @@ describe.skipIf(!HAS_DB)("Event Pass mint refuses a rung/price desync (v17 gap #
     // them. `listLineItems` is stubbed to a MISMATCH, so if the guard fetched
     // anyway this would refuse — the assertion is not a restatement of the spy.
     const { orgId, compId } = await seedMintBuyer();
-    await priceBothRungs();
+    await givePrice(); // event_pass -> 'price_test_pass'
     builtOn("price_wrong_entirely");
     const session = paidSession(orgId, compId, "event_pass", {
       lineItems: [lineItem("price_test_pass")],
@@ -766,7 +603,7 @@ describe.skipIf(!HAS_DB)("Event Pass mint refuses a rung/price desync (v17 gap #
     // The state the W5 review reproduced, transposed: the session carries the pass's metadata on a price that is not the pass's
     // (here the retired rung's). Minting would file a charge under a product it was not for.
     const { orgId, compId } = await seedMintBuyer();
-    await priceBothRungs();
+    await givePrice(); // event_pass -> 'price_test_pass'
     withAlertAddress();
     const logged = vi.spyOn(log, "error");
     const errors = vi.spyOn(console, "error").mockImplementation(() => {});
@@ -823,7 +660,7 @@ describe.skipIf(!HAS_DB)("Event Pass mint refuses a rung/price desync (v17 gap #
     // `competition_passes`, a refusal writes no such row, so one desync could
     // charge one customer once per attempt for ever.
     const { orgId, compId } = await seedMintBuyer();
-    await priceBothRungs();
+    await givePrice(); // event_pass -> 'price_test_pass'
     authState.orgId = orgId;
     const errors = vi.spyOn(console, "error").mockImplementation(() => {});
     try {
@@ -876,7 +713,7 @@ describe.skipIf(!HAS_DB)("Event Pass mint refuses a rung/price desync (v17 gap #
       ["two", [lineItem("price_test_pass"), lineItem("price_test_pass_extra")]],
     ] as const) {
       const { orgId, compId } = await seedMintBuyer();
-      await priceBothRungs();
+      await givePrice(); // event_pass -> 'price_test_pass'
       withAlertAddress();
       const errors = vi.spyOn(console, "error").mockImplementation(() => {});
       try {
@@ -915,7 +752,7 @@ describe.skipIf(!HAS_DB)("Event Pass mint refuses a rung/price desync (v17 gap #
     // `seazn_event_pass` onto the replacement, so the lookup key is the rung's
     // durable identity.
     const { orgId, compId } = await seedMintBuyer();
-    await priceBothRungs();
+    await givePrice(); // event_pass -> 'price_test_pass'
     withAlertAddress();
     try {
       const session = paidSession(orgId, compId, "event_pass", {
@@ -937,7 +774,7 @@ describe.skipIf(!HAS_DB)("Event Pass mint refuses a rung/price desync (v17 gap #
     // on "has a lookup_key". Without this, a session built on the retired rung's replacement
     // price under the pass's metadata would sail through.
     const { orgId, compId } = await seedMintBuyer();
-    await priceBothRungs();
+    await givePrice(); // event_pass -> 'price_test_pass'
     withAlertAddress();
     const errors = vi.spyOn(console, "error").mockImplementation(() => {});
     try {
@@ -957,10 +794,9 @@ describe.skipIf(!HAS_DB)("Event Pass mint refuses a rung/price desync (v17 gap #
   it("keeps passKeyForSession's M fallback where it is TRUE, and refuses where it is not", async () => {
     // The two halves of one policy, which read as contradictory until both are
     // pinned (review finding 3). An unrecognised `pass_key` still falls back to
-    // the pass — and that fallback now has to survive the guard. (A key that names the RETIRED larger rung is a third case, covered in
-    // its own describe above: its own price is accepted.)
+    // the pass — and that fallback now has to survive the guard.
     const good = await seedMintBuyer();
-    await priceBothRungs();
+    await givePrice(); // event_pass -> 'price_test_pass'
     withAlertAddress();
     const errors = vi.spyOn(console, "error").mockImplementation(() => {});
     try {
@@ -994,7 +830,7 @@ describe.skipIf(!HAS_DB)("Event Pass mint refuses a rung/price desync (v17 gap #
     // usually lands first, but the webhook is the path that runs when the buyer
     // closes the tab. Its session comes off an EVENT payload with no expansion,
     // so it exercises the fetching fallback rather than `session.line_items`.
-    await priceBothRungs();
+    await givePrice(); // event_pass -> 'price_test_pass'
     withAlertAddress();
     const errors = vi.spyOn(console, "error").mockImplementation(() => {});
     try {
@@ -1064,7 +900,7 @@ describe.skipIf(!HAS_DB)("Event Pass mint refuses a rung/price desync (v17 gap #
     // test is that whole sequence, because "it self-corrects" is a claim about
     // behaviour and belongs in a test rather than in a comment.
     const { orgId, compId } = await seedMintBuyer();
-    await priceBothRungs();
+    await givePrice(); // event_pass -> 'price_test_pass'
     withAlertAddress();
     const errors = vi.spyOn(console, "error").mockImplementation(() => {});
     try {
@@ -1105,7 +941,7 @@ describe.skipIf(!HAS_DB)("Event Pass mint refuses a rung/price desync (v17 gap #
     // do the comparison. An "already minted, skip the Stripe call" fast path in
     // front of the guard is exactly the plausible future optimisation that would
     // silently kill it, and it would leave the reconcile-side test green.
-    await priceBothRungs();
+    await givePrice(); // event_pass -> 'price_test_pass'
     withAlertAddress();
     const errors = vi.spyOn(console, "error").mockImplementation(() => {});
     try {
@@ -1148,7 +984,7 @@ describe.skipIf(!HAS_DB)("Event Pass mint refuses a rung/price desync (v17 gap #
     // contract, and would stay green if someone moved the check after
     // `sessions.create` — passing for the shape while the behaviour was broken.
     const { orgId, compId } = await seedMintBuyer();
-    await priceBothRungs();
+    await givePrice(); // event_pass -> 'price_test_pass'
     authState.orgId = orgId;
 
     // Baseline first: this competition is genuinely sellable, so the refusal
@@ -1172,7 +1008,7 @@ describe.skipIf(!HAS_DB)("Event Pass mint refuses a rung/price desync (v17 gap #
     // wrong — which is an invitation to refresh. One incident must page staff
     // once, or the channel stops being read.
     const { orgId, compId } = await seedMintBuyer();
-    await priceBothRungs();
+    await givePrice(); // event_pass -> 'price_test_pass'
     withAlertAddress();
     const logged = vi.spyOn(log, "error");
     const errors = vi.spyOn(console, "error").mockImplementation(() => {});
@@ -1213,7 +1049,7 @@ describe.skipIf(!HAS_DB)("Event Pass mint refuses a rung/price desync (v17 gap #
     // row, the outbox's once-key (the session) is the only dedupe left: every
     // call reaches the alert, and one row is queued.
     const { orgId } = await seedMintBuyer();
-    await priceBothRungs();
+    await givePrice(); // event_pass -> 'price_test_pass'
     withAlertAddress();
     const logged = vi.spyOn(log, "error");
     const errors = vi.spyOn(console, "error").mockImplementation(() => {});
@@ -1290,7 +1126,7 @@ describe.skipIf(!HAS_DB)("Event Pass mint refuses a rung/price desync (v17 gap #
     // The webhook's refusal (the fetching path): one row, keyed by the Checkout
     // Session, its subject the sender's inline English typed from its source.
     const { orgId, compId } = await seedMintBuyer();
-    await priceBothRungs();
+    await givePrice(); // event_pass -> 'price_test_pass'
     withAlertAddress();
     const logged = vi.spyOn(log, "error");
     const errors = vi.spyOn(console, "error").mockImplementation(() => {});
@@ -1328,7 +1164,7 @@ describe.skipIf(!HAS_DB)("Event Pass mint refuses a rung/price desync (v17 gap #
     // whose refusal row could NOT be written (a malformed competition id), so
     // it alerts regardless — and still queues nothing new.
     const { orgId, compId } = await seedMintBuyer();
-    await priceBothRungs();
+    await givePrice(); // event_pass -> 'price_test_pass'
     withAlertAddress();
     const logged = vi.spyOn(log, "error");
     const errors = vi.spyOn(console, "error").mockImplementation(() => {});

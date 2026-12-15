@@ -2,15 +2,16 @@
 //
 // One place knows that 250 means 2.5%. The platform's cut of a card entry used to be an integer percent
 // (`registration.fee_percent`, and the lock columns `competitions.fee_percent` / `registration_groups.fee_percent`), which
-// cannot say 2.5. V577 §3 adds `registration.fee_bps` and the `fee_bps` lock columns beside them; the app reads bps and writes
-// both (the percent ROUNDED DOWN, `bpsToLegacyPercent`, so an app rolled back to the percent reader never charges more).
+// cannot say 2.5. V577 §3 added `registration.fee_bps` and the `fee_bps` lock columns beside them; the contract migration (plan-limits
+// batch G) dropped the percent rows and columns, so the app reads and writes basis points alone.
 //
 // Pure and client-safe: no imports. The resolver that decides WHICH rate applies lives in
 // server/usecases/registrations/helpers.ts (`feeBpsFor`, `effectiveFeeBpsFor`).
 
 /** The plan and override key a card charge reads (V577 §3). */
 export const FEE_BPS_KEY = "registration.fee_bps";
-/** The integer-percent key the old app read. Since V577 §3 no charge reads it; batch G drops it. */
+/** The integer-percent key the old app read. No charge reads it and no row carries it (batch G dropped them); it is kept so a staff
+ *  write or a help token naming it is refused with a pointer to `registration.fee_bps` (`staffFeeRefusal`, `resolveHelpTokens`). */
 export const LEGACY_FEE_PERCENT_KEY = "registration.fee_percent";
 
 /** Basis points in one whole: 10 000 bps = 100%. */
@@ -19,9 +20,9 @@ const BPS_PER_WHOLE = 10_000;
 export const MAX_FEE_BPS = BPS_PER_WHOLE;
 /** Basis points in one percent. */
 const BPS_PER_PERCENT = 100;
-/** The lowest card fee staff may write, plan cell or org override (owner ruling 2026-12-06, until batch G): 1%. Below it the
- *  legacy percent the dual-write keeps beside the rate (`bpsToLegacyPercent`) rounds down to 0, which the old app reads as
- *  "not locked". */
+/** The lowest card fee staff may write, plan cell or org override: 1% (owner ruling 2026-12-06). It was set so the percent the
+ *  dual-write kept beside the rate never rounded down to 0; the dual-write is gone (batch G) and the floor is unchanged, so a
+ *  change to it is a product ruling, not a clean-up. */
 export const MIN_STAFF_FEE_BPS = BPS_PER_PERCENT;
 
 /** Why a staff write of the card fee (a plan cell or an org override) must be refused, or null when it may be written. The ONE
@@ -37,7 +38,7 @@ export function staffFeeBpsRefusal(intValue: number | null | undefined): string 
 
 /** Why a staff write of `featureKey` (a plan cell or an org override) must be refused, or null when the key is not a card-fee key or
  *  the write is fine. The ONE guard both staff doors call: the dead percent key is refused outright (no charge reads it since V577
- *  §3, so a "1%" deal written there would look like a fee change and bill at the plan's rate; the old app's rows stay until batch G),
+ *  §3, so a "1%" deal written there would look like a fee change and bill at the plan's rate),
  *  and the rate key is held to `staffFeeBpsRefusal`'s band. */
 export function staffFeeRefusal(featureKey: string, intValue: number | null | undefined): string | null {
   if (featureKey === LEGACY_FEE_PERCENT_KEY) {
@@ -92,16 +93,3 @@ export function staffFeeRateLabel(bps: number | null | undefined): string {
   return isFeeBps(bps) ? formatFeePercent(bps, "en") : "unreadable, card checkout refuses (fee_rate_unread)";
 }
 
-/** A legacy percent read as basis points: 2 → 200. The reader for a checkout session the old app minted, whose metadata
- *  carries only `fee_percent` (I4a). */
-export function percentToBps(percent: number): number {
-  if (!Number.isFinite(percent) || percent < 0) throw new RangeError(`percent must be finite and non-negative (got ${percent})`);
-  return Math.round(percent * BPS_PER_PERCENT);
-}
-
-/** The integer percent the dual-write stores beside a bps rate: ROUNDED DOWN (250 → 2), so an app rolled back to the
- *  percent columns charges at most the rate the customer was quoted. */
-export function bpsToLegacyPercent(bps: number): number {
-  wholeNonNegative("bps", bps);
-  return Math.floor(bps / BPS_PER_PERCENT);
-}

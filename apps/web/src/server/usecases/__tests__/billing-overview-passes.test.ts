@@ -30,7 +30,7 @@ vi.mock("@/lib/stripe", () => ({
 
 import { sql } from "@/lib/db";
 import { getPassPurchases } from "../billing-manage";
-import type { PassKey, RetiredPassKey } from "@/lib/currency";
+import type { PassKey } from "@/lib/currency";
 import { PASS_SAFETY_STOP_DAYS, PASS_WINDOW_DAYS } from "@/lib/event-pass-window";
 
 const HAS_DB = !!process.env.DATABASE_URL;
@@ -64,7 +64,7 @@ async function grantPass(
   orgId: string,
   intent: string | null,
   purchasedAt: string,
-  passKey: PassKey | RetiredPassKey,
+  passKey: PassKey,
 ): Promise<void> {
   await sql`
     insert into competition_passes (competition_id, org_id, stripe_payment_intent, purchased_at, pass_key)
@@ -124,29 +124,25 @@ describe.skipIf(!HAS_DB)("getPassPurchases", () => {
     expect(rows[1].purchasedIso).toBe("2026-03-01T10:00:00.000Z");
   });
 
-  it("carries the RUNG that was bought on every row, and reads a row naming the retired larger rung as the one rung", async () => {
+  it("carries the RUNG that was bought on every row", async () => {
     // v17 #294. The billing list carries the rung on each row. `amountMinor` cannot stand in: it is null for a staff grant and null
     // again whenever the Stripe read fails — precisely the rows where nothing else identifies the purchase.
-    //
-    // The larger rung's `plans` row stays until the contract migration (the foreign key on `competition_passes.pass_key` allows
-    // it), so a row that names it CAN exist: one the old app wrote between the migration and the deploy. The reader answers with
-    // the rung that is sold (`isPassKey`) rather than hand the page a key the dictionary no longer has a name for.
     const orgId = await seedOrg();
-    const current = await seedComp(orgId, "small-open");
-    const legacy = await seedComp(orgId, "big-open");
-    await grantPass(current.id, orgId, `pi_${uniq()}`, "2026-03-01T10:00:00Z", "event_pass");
-    await grantPass(legacy.id, orgId, `pi_${uniq()}`, "2026-09-01T10:00:00Z", "event_pass_l");
+    const first = await seedComp(orgId, "small-open");
+    const second = await seedComp(orgId, "big-open");
+    await grantPass(first.id, orgId, `pi_${uniq()}`, "2026-03-01T10:00:00Z", "event_pass");
+    await grantPass(second.id, orgId, `pi_${uniq()}`, "2026-09-01T10:00:00Z", "event_pass");
     stripeMock.list.mockResolvedValue(invoiceFor(2900));
 
     const rows = await getPassPurchases(orgId);
     const byId = Object.fromEntries(rows.map((r) => [r.competitionId, r.passKey]));
 
-    // Anti-vacuity: both rows came back, and the stored key really is the retired one.
+    // Anti-vacuity: both rows came back, and the stored key is the one that is read back.
     expect(rows).toHaveLength(2);
-    const [stored] = await sql<{ pass_key: string }[]>`select pass_key from competition_passes where competition_id = ${legacy.id}`;
-    expect(stored?.pass_key).toBe("event_pass_l");
-    expect(byId[legacy.id], "the retired rung reads as the one that is sold").toBe("event_pass");
-    expect(byId[current.id]).toBe("event_pass");
+    const [stored] = await sql<{ pass_key: string }[]>`select pass_key from competition_passes where competition_id = ${second.id}`;
+    expect(stored?.pass_key).toBe("event_pass");
+    expect(byId[first.id]).toBe("event_pass");
+    expect(byId[second.id]).toBe("event_pass");
   });
 
   it("takes the amount and the hosted invoice link from the pass's own invoice", async () => {

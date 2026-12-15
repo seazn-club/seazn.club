@@ -333,7 +333,6 @@ describe("#10/#13b — notifyPromoted (pure function, offline branch — no DB)"
       dispute_id: null,
       offline_marked_paid_at: null,
       offline_marked_paid_by: null,
-      fee_percent: null,
       fee_bps: null,
       privacy_consent_at: now,
       privacy_consent_version: "1",

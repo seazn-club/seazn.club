@@ -93,7 +93,6 @@ vi.mock("next/navigation", () => ({
 import PricingPage from "../page";
 import {
   PASS_KEYS,
-  RETIRED_PASS_KEYS,
   SUPPORTED_CURRENCIES,
   formatMinor,
   passPrice,
@@ -149,34 +148,29 @@ const WORTH = (n: number, currency: "usd" | "eur" | "gbp" | "inr" = "usd"): stri
  *
  * NOT a mirror of the live matrix. The figures are the SHAPE of the owner's decision of 2026-12-13: every sold plan states a
  * teams-or-players figure (Community 16, Pro 64, the pass 128), the pass beats Pro on divisions (15 against 10) and on places per
- * division, and `event_pass_l`'s rows (still in the database until the contract migration) differ from the pass's on purpose so a
- * stub that quoted the retired rung would show. The live figures are pinned against `plan_entitlements` by
+ * division. The live figures are pinned against `plan_entitlements` by
  * lib/__tests__/pricing-cards.test.ts and lib/__tests__/pricing-crossover.test.ts, which is where that job belongs. Every
  * assertion in this file that quotes a figure reads it back out of THIS table (`cellOf`), so a number lives in one place.
  */
 const LIVE = [
   { plan_key: "community", feature_key: "divisions.per_competition.max", bool_value: null, int_value: 4 },
   { plan_key: "event_pass", feature_key: "divisions.per_competition.max", bool_value: null, int_value: 15 },
-  { plan_key: "event_pass_l", feature_key: "divisions.per_competition.max", bool_value: null, int_value: 20 },
   { plan_key: "community", feature_key: "entrants.per_division.max", bool_value: null, int_value: 16 },
   // Owner decision 2026-12-13: the pass 128, Pro 64, Community 16. (A null int_value on a PRESENT row would be no plan ceiling: the format's
   // own maximum applies - the cases below that move a cell to null drive that wording.)
   { plan_key: "event_pass", feature_key: "entrants.per_division.max", bool_value: null, int_value: 128 },
-  { plan_key: "event_pass_l", feature_key: "entrants.per_division.max", bool_value: null, int_value: 512 },
   // The fee ladder the fee pills and the comparator are derived from, in BASIS POINTS (the key a charge reads): community 5%,
   // pass 2.5%, pro 3%. The pass's decimal is the case an integer-percent column could not say.
   { plan_key: "community", feature_key: "registration.fee_bps", bool_value: null, int_value: 500 },
   { plan_key: "event_pass", feature_key: "registration.fee_bps", bool_value: null, int_value: 250 },
-  { plan_key: "event_pass_l", feature_key: "registration.fee_bps", bool_value: null, int_value: 250 },
   { plan_key: "pro", feature_key: "registration.fee_bps", bool_value: null, int_value: 300 },
   { plan_key: "community", feature_key: "competitions.max_active", bool_value: null, int_value: 2 },
   { plan_key: "pro", feature_key: "competitions.max_active", bool_value: null, int_value: null },
   { plan_key: "pro", feature_key: "divisions.per_competition.max", bool_value: null, int_value: 10 },
   { plan_key: "pro", feature_key: "entrants.per_division.max", bool_value: null, int_value: 64 },
-  // The streaming-credit chips. The L rung's figure differs from M's on purpose: the stub must quote M's.
+  // The streaming-credit chips.
   { plan_key: "community", feature_key: "streaming.credits.monthly", bool_value: null, int_value: 5 },
   { plan_key: "event_pass", feature_key: "streaming.credits.monthly", bool_value: null, int_value: 10 },
-  { plan_key: "event_pass_l", feature_key: "streaming.credits.monthly", bool_value: null, int_value: 8 },
   { plan_key: "pro", feature_key: "streaming.credits.monthly", bool_value: null, int_value: 20 },
   // The AI credits: a monthly count on a subscription, and the pass's own row, the one-off amount its purchase grants (the Event Pass
   // answer in the FAQ quotes it). 10 is the V577 figure; the cases below move it to one nobody else on the page uses.
@@ -453,7 +447,7 @@ const AI_TOP_UP: Record<string, (n: number) => string> = {
 };
 
 describe("/pricing's Event Pass ticket sells only the rung that is on sale", () => {
-  it("the stub quotes the pass's price, caps and one-time credits — never the retired rung's", async () => {
+  it("the stub quotes the pass's price, caps and one-time credits", async () => {
     const { markup, text, plain } = await render(NULL_PASS);
     const stub = textOfMarkup(elementOf(markup, 'data-pass-stub="true"'));
     expect(markup, "the stub itself").toContain("data-pass-stub");
@@ -474,23 +468,11 @@ describe("/pricing's Event Pass ticket sells only the rung that is on sale", () 
     const passCredits = cellOf("event_pass", "streaming.credits.monthly");
     const communityCredits = cellOf("community", "streaming.credits.monthly");
     const proCredits = cellOf("pro", "streaming.credits.monthly");
-    const hiddenCredits = cellOf("event_pass_l", "streaming.credits.monthly");
     expect(stub).toContain(`+${passCredits} Seazn credits, worth ${WORTH(passCredits)}, one-time. They expire when the pass ends.`);
     expect(text).not.toMatch(/AI credits, one-time|AI credits \/ month/);
     // Each plan's own monthly figure, singular or plural by its count.
     expect(text).toContain(`${communityCredits} Seazn credits / month, worth ${WORTH(communityCredits)}`);
     expect(text).toContain(`${proCredits} Seazn credits / month, worth ${WORTH(proCredits)}`);
-    expect(text).not.toContain(`+${hiddenCredits} Seazn credits`);
-
-    // The negative half, about the CAPS, not just the ladder markup: the
-    // retired rung's rows are still in the table above and must not reach the page.
-    for (const hidden of RETIRED_PASS_KEYS) expect(markup, hidden).not.toContain(`"${hidden}"`);
-    expect(text, "the retired rung's caps are not quoted").not.toContain(
-      `${cellOf("event_pass_l", "divisions.per_competition.max")} divisions × ${cellOf("event_pass_l", "entrants.per_division.max")}`,
-    );
-    // Anti-vacuity: a retired rung exists to be kept out, and its figures really DIFFER from the pass's.
-    expect(RETIRED_PASS_KEYS.length).toBeGreaterThan(0);
-    expect(passCredits, "the differential: the pass's one-off credits are not the retired rung's").not.toBe(hiddenCredits);
   });
 
   it("says 'the format's maximum' for a NULL entrants cell, and prints the number once the cell has one", async () => {
@@ -521,17 +503,6 @@ describe("/pricing's Event Pass ticket sells only the rung that is on sale", () 
     );
     expect(plain, "the stub still sells").toContain(M_PRICE);
     expect(stub, "the stub still sells").toContain(M_PRICE);
-  });
-
-  it("keeps selling when the HIDDEN rung's matrix rows are missing entirely", async () => {
-    // The dormancy half: the stub must not consult a rung it does not
-    // render. It reads `event_pass` alone, so `event_pass_l`'s rows going
-    // missing must be invisible to it.
-    const { markup, plain } = await render(NULL_PASS.filter((r) => r.plan_key !== "event_pass_l"));
-    expect(plain).toContain(M_PRICE);
-    expect(textOfMarkup(elementOf(markup, 'data-pass-stub="true"'))).toContain(
-      enMarketing["pricing.pass.stub.capsFormatMax"].replace("{divisions}", String(cellOf("event_pass", "divisions.per_competition.max"))),
-    );
   });
 
   it("never claims a multiplier anywhere on the page", async () => {
@@ -608,12 +579,12 @@ describe("/pricing names the pass plainly — no rung suffix on a selling surfac
   });
 });
 
-describe("/pricing's comparison table has no column for a rung nobody can buy", () => {
+describe("/pricing's comparison table lists the plans that are sold", () => {
   const columns = (markup: string): string[] =>
     [...markup.matchAll(/data-pricing-column="([^"]+)"/g)].map((m) => m[1]!);
 
-  it("enumerates the column set and finds no hidden rung in it", async () => {
-    const { markup, text } = await render();
+  it("enumerates the column set: the free plan, the rung on sale, and Pro", async () => {
+    const { markup } = await render();
     const rendered = columns(markup);
     // The positive: the table is really there, with the free plan, the rung on
     // sale, and Pro. A negative-only assertion passes on a table that lost its
@@ -622,14 +593,7 @@ describe("/pricing's comparison table has no column for a rung nobody can buy", 
     expect(rendered).toContain("community");
     expect(rendered).toContain("pro");
     for (const sellable of PASS_KEYS) expect(rendered).toContain(sellable);
-    // …and the negative.
-    for (const hidden of RETIRED_PASS_KEYS) {
-      expect(rendered, `${hidden} has no column`).not.toContain(hidden);
-      const label = (enMarketing as Record<string, string>)["pricing.table.pass"]!;
-      expect(text, "no heading names the hidden rung").not.toContain(
-        `${label} L`,
-      );
-    }
+    expect(rendered.length, "anti-vacuity: the table has columns").toBeGreaterThan(0);
   });
 
   it("is a REAL table at desktop — visible with no click needed", async () => {
@@ -1368,12 +1332,6 @@ describe("retired plans and rungs never reach the rendered page", () => {
     }
   });
 
-  it("never renders the retired event_pass_l key as a rendered attribute", async () => {
-    const { markup } = await render();
-    expect(markup).not.toMatch(/data-pricing-column="event_pass_l"/);
-    expect(markup).not.toMatch(/data-pricing-accordion-plan="event_pass_l"/);
-    expect(markup).not.toMatch(/data-pass-stub-slot="event_pass_l"/);
-  });
 });
 
 // ── plan-limits C7 (point 3): the right-hand end of Pro's longest cell read pale. The comparison table's wrapper carries `scroll-x-fade`, a

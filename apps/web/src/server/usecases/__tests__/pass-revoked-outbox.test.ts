@@ -32,7 +32,7 @@ vi.mock("@/server/usecases/org-owner", async (io) => {
 
 import type Stripe from "stripe";
 import { sql } from "@/lib/db";
-import type { PassKey, RetiredPassKey } from "@/lib/currency";
+import type { PassKey } from "@/lib/currency";
 import { enqueueEmailOnce, recipientLocale } from "@/server/email-outbox";
 import { orgOwnerRecipient } from "@/server/usecases/org-owner";
 import { idempotencyKey } from "@/server/email-outbox/constants";
@@ -73,7 +73,7 @@ const newIds = () => {
 };
 
 /** An org whose competition holds an Event Pass bought with `intent`; the owner (by membership) is not `created_by`. Tracked for cleanup. */
-async function passOrg(o: { intent: string; passKey?: PassKey | RetiredPassKey; ownerLocale: string | null; defaultLocale: "en" | "es" | "fr" | "nl" }) {
+async function passOrg(o: { intent: string; passKey?: PassKey; ownerLocale: string | null; defaultLocale: "en" | "es" | "fr" | "nl" }) {
   const s = await seedPassOrg(o);
   made.orgIds.push(s.orgId);
   made.userIds.push(s.ownerId, s.trapId);
@@ -237,10 +237,10 @@ describe.skipIf(!HAS_DB)("a refunded Event Pass tells the org owner through the 
     expect(enqueueCalls(chargeId)).toHaveLength(0);
   });
 
-  it("a pass the old app recorded under the retired larger rung names the one rung (and an owner with no language is told in the org's default)", async () => {
+  it("an owner with no language is told in the org's default", async () => {
     const { intent, chargeId } = newIds();
     // D4: the owner's account has no language, so the org default's (es).
-    const o = await passOrg({ intent, passKey: "event_pass_l", ownerLocale: null, defaultLocale: "es" });
+    const o = await passOrg({ intent, passKey: "event_pass", ownerLocale: null, defaultLocale: "es" });
 
     await processStripeEvent(refundEvent(chargeId, intent));
 
@@ -248,7 +248,7 @@ describe.skipIf(!HAS_DB)("a refunded Event Pass tells the org owner through the 
     expect(rows).toHaveLength(1);
     expect(rows[0]!.recipient_user_id).toBe(o.ownerId);
     expect(subjectFor("es", "m"), "premise: es differs from en").not.toBe(subjectFor("en", "m"));
-    // The key the row stores is retired and has no wording of its own: the notice names the rung that is sold, in the owner's language.
+    // The notice names the rung that was bought, in the org's default language.
     expect(rows[0]!.subject).toBe(subjectFor("es", "m"));
   });
 });

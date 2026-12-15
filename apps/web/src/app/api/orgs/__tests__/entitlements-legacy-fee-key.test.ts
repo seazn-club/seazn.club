@@ -1,7 +1,5 @@
-// Batch A gate M1. `GET /api/orgs/{id}/entitlements` lists every key on the org's plan row. V577 §3 added `registration.fee_bps` (the key a
-// charge reads) BESIDE the old `registration.fee_percent`, which stays in `plan_entitlements` until batch G drops it and which no charge
-// reads any more. The response must carry the rate that is charged and not the dead one: a panel or an integration reading the percent
-// would quote a rate nothing bills (the same reason the staff doors refuse a write to it, `staffFeeKeyRefusal`).
+// `GET /api/orgs/{id}/entitlements` lists every key on the org's plan row. The response must carry `registration.fee_bps`, the rate a
+// charge reads, with the plan's own value (V577 §3; the old `registration.fee_percent` row was deleted by the contract migration, V590).
 //
 // Real Postgres required; skipped without DATABASE_URL. Auth is stubbed as in public-dashboard-usage-meter.test.ts; the route's own
 // SQL and resolver run for real.
@@ -17,7 +15,7 @@ vi.mock("@/lib/auth", async (importOriginal) => ({
 }));
 
 import { GET as entitlementsGET } from "@/app/api/orgs/[id]/entitlements/route";
-import { FEE_BPS_KEY, LEGACY_FEE_PERCENT_KEY } from "@/lib/fee-rate";
+import { FEE_BPS_KEY } from "@/lib/fee-rate";
 import { sql } from "@/lib/db";
 import { PLAN_KEYS } from "@/lib/types";
 import { setOrgPlan } from "@/lib/__tests__/_billing-group";
@@ -48,27 +46,19 @@ async function read(orgId: string) {
   return body.data;
 }
 
-describe.skipIf(!HAS_DB)("the org entitlements read carries the charged fee rate and not the legacy percent (batch A gate M1)", () => {
-  it("every plan an org can hold: fee_bps is listed with the plan's own rate, fee_percent is not, and every other key on the row still is", async () => {
+describe.skipIf(!HAS_DB)("the org entitlements read carries the charged fee rate", () => {
+  it("every plan an org can hold: fee_bps is listed with the plan's own rate, and the listed keys are exactly the plan row's", async () => {
     let checked = 0;
     for (const plan of PLAN_KEYS) {
-      // Premise: the legacy row IS still on the plan row (it stays until batch G), so an absence below is the route's doing and not an
-      // already-empty table. Without this the test would pass on a catalogue that had simply lost the row.
-      const [legacy] = await sql<{ n: number }[]>`
-        select count(*)::int as n from plan_entitlements where plan_key = ${plan} and feature_key = ${LEGACY_FEE_PERCENT_KEY}`;
-      expect(legacy!.n, `premise: ${plan} still has a ${LEGACY_FEE_PERCENT_KEY} row`).toBe(1);
-
       const orgId = await orgOn(plan);
       const read1 = await read(orgId);
       expect(read1.plan_key).toBe(plan);
-      expect(Object.keys(read1.entitlements), `${plan}: the dead percent key is not listed`).not.toContain(LEGACY_FEE_PERCENT_KEY);
       expect(read1.entitlements[FEE_BPS_KEY], `${plan}: the charged rate is listed`).toEqual({ limit: await planFiniteInt(sql, plan, FEE_BPS_KEY) });
 
-      // The filter removes that ONE key: the listed keys are exactly the plan row's keys minus the legacy one.
       const rows = await sql<{ feature_key: string }[]>`select feature_key from plan_entitlements where plan_key = ${plan}`;
-      const expected = rows.map((r) => r.feature_key).filter((k) => k !== LEGACY_FEE_PERCENT_KEY).sort();
+      const expected = rows.map((r) => r.feature_key).sort();
       expect(expected.length, `${plan}: anti-vacuity, the plan row has keys`).toBeGreaterThan(10);
-      expect(Object.keys(read1.entitlements).sort(), `${plan}: nothing else was dropped`).toEqual(expected);
+      expect(Object.keys(read1.entitlements).sort(), `${plan}: every key on the row is listed`).toEqual(expected);
 
       // A second call answers the same.
       expect(Object.keys((await read(orgId)).entitlements).sort()).toEqual(expected);
@@ -93,7 +83,7 @@ describe.skipIf(!HAS_DB)("the org entitlements read lists the plan the org RESOL
     const orgId = await orgOn("community");
     await setOrgPlan(orgId, "event_pass");
     const rows = await sql<{ feature_key: string }[]>`select feature_key from plan_entitlements where plan_key = 'community'`;
-    const expected = rows.map((r) => r.feature_key).filter((k) => k !== LEGACY_FEE_PERCENT_KEY).sort();
+    const expected = rows.map((r) => r.feature_key).sort();
     expect(expected.length, "anti-vacuity: Community's row has keys").toBeGreaterThan(10);
 
     for (const call of [1, 2]) {

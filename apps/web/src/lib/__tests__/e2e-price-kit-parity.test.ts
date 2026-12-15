@@ -1,9 +1,7 @@
 import { describe, it, expect } from "vitest";
 import {
   ALL_PLAN_KEYS,
-  LEGACY_PLAN_KEYS,
   PASS_KEYS,
-  RETIRED_PASS_KEYS,
   SUPPORTED_CURRENCIES,
   creditPackOptions,
   formatMinor,
@@ -17,10 +15,8 @@ import { STREAM_CREDIT_PACKS, streamPackAmountMinor } from "@/lib/stream-credit-
 import { ORG_ADDON_PLAN_KEYS } from "@/lib/org-addon-plans";
 import {
   CREDIT_PACK_KEYS,
-  LEGACY_PLANS,
   ORG_ADDON_RIDER_PLANS,
   PASS_RUNGS,
-  RETIRED_PASS_RUNGS,
   creditPackLabel,
   creditPackMinor,
   money,
@@ -125,16 +121,10 @@ describe("e2e/price-kit mirrors lib/currency", () => {
   //
   // ORDER matters as well as membership: the e2e ladder assertion compares the rendered control set to `PASS_RUNGS` element for
   // element, and a reordered mirror would make that comparison fail against a correct page.
-  it("mirrors the sold and retired rung lists exactly, in order", () => {
+  it("mirrors the sold rung list exactly, in order", () => {
     expect([...PASS_RUNGS]).toEqual([...PASS_KEYS]);
-    expect([...RETIRED_PASS_RUNGS]).toEqual([...RETIRED_PASS_KEYS]);
-    expect([...LEGACY_PLANS]).toEqual([...LEGACY_PLAN_KEYS]);
-    expect(LEGACY_PLANS.length, "anti-vacuity: a legacy plan row is declared").toBeGreaterThan(0);
-    // Anti-vacuity: something really is sold, and something really is retired, or both assertions above are about empty arrays.
+    // Anti-vacuity: something really is sold, or the assertion above is about an empty array.
     expect(PASS_RUNGS.length).toBeGreaterThan(0);
-    expect(RETIRED_PASS_RUNGS.length).toBeGreaterThan(0);
-    // A rung cannot be both: a retired key that is also sold would be refused at the API and offered on the page.
-    for (const retired of RETIRED_PASS_RUNGS) expect(PASS_RUNGS as readonly string[]).not.toContain(retired);
   });
 
   // The extra-organisation rider (v17 gap #293). Mirrored here for TWO reasons

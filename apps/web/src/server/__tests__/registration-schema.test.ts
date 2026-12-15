@@ -62,7 +62,7 @@ describe.skipIf(!HAS_DB)("V363/V364 registration schema", () => {
       "ref_code", "access_token_hash", "locale", "amount_cents", "currency",
       "payment_method", "checkout_session_id", "payment_intent_id", "expires_at",
       "reminded_at", "refunded_cents", "refunded_at", "disputed_at", "dispute_id",
-      "offline_marked_paid_at", "offline_marked_paid_by", "fee_percent",
+      "offline_marked_paid_at", "offline_marked_paid_by", "fee_bps",
       "privacy_consent_at", "privacy_consent_version", "created_at", "updated_at",
     ]) {
       expect(byName.has(c), `registration_groups.${c} missing`).toBe(true);

@@ -19,7 +19,7 @@ import {
   passCheckoutErrorKey,
   passLadderOptions,
 } from "../pass-ladder";
-import { PASS_KEYS, RETIRED_PASS_KEYS, SUPPORTED_CURRENCIES, passPrice, type PassKey } from "@/lib/currency";
+import { PASS_KEYS, SUPPORTED_CURRENCIES, passPrice, type PassKey } from "@/lib/currency";
 import uiEn from "@/dictionaries/en/ui.json";
 import uiEs from "@/dictionaries/es/ui.json";
 import uiFr from "@/dictionaries/fr/ui.json";
@@ -62,12 +62,7 @@ describe("passLadderOptions", () => {
       entrants: 128,
       divisions: 10,
     });
-    // …and the negative, stated against the retired list rather than a literal.
-    for (const retired of RETIRED_PASS_KEYS) {
-      expect(options.map((o) => o.key), `${retired} is not sold`).not.toContain(retired);
-    }
-    // Anti-vacuity for that loop: something IS retired, and the ladder is non-empty.
-    expect(RETIRED_PASS_KEYS.length).toBeGreaterThan(0);
+    // Anti-vacuity: the ladder is non-empty.
     expect(options.length).toBe(PASS_KEYS.length);
     expect(options.length).toBeGreaterThan(0);
   });
@@ -128,11 +123,9 @@ describe("lowestPassRung", () => {
     expect(checked, "anti-vacuity: every currency was checked").toBe(SUPPORTED_CURRENCIES.length);
   });
 
-  it("never quotes a retired rung, and always a rung that is sold", () => {
-    // The load-bearing direction: a "from" figure for a rung the checkout refuses is a worse version of the mis-sale the "from"
-    // wording exists to prevent. Both arms, so a floor that read nothing would not satisfy the second.
+  it("always quotes a rung that is sold", () => {
+    // A "from" figure for a rung the checkout refuses is a worse version of the mis-sale the "from" wording exists to prevent.
     for (const c of SUPPORTED_CURRENCIES) {
-      expect(RETIRED_PASS_KEYS as readonly string[], c).not.toContain(lowestPassRung(c).key);
       expect(PASS_KEYS as readonly string[], c).toContain(lowestPassRung(c).key);
     }
   });

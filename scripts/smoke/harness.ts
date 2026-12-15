@@ -422,8 +422,6 @@ export async function setConnect(
  */
 export const PASS_RUNGS = ["event_pass"] as const;
 export type PassRung = (typeof PASS_RUNGS)[number];
-/** The rung that is no longer sold. Its `plans` row stays until the contract migration, so the ladder check counts it. */
-export const RETIRED_PASS_RUNGS = ["event_pass_l"] as const;
 
 /**
  * Insert an Event Pass row directly (v3/07 §3) — smoke targets a disposable DB
@@ -550,8 +548,7 @@ export async function postSignedStripeWebhook(type: string, object: unknown, id?
  *  stamps (usecases/registrations/checkout.ts's payment_intent_data / session metadata) and
  *  handleRegistrationCheckoutCompleted reads: `metadata.registration_ids`
  *  names which entries to confirm, `metadata.fee_bps` is the rate the
- *  paid transition stamps onto the competition (`fee_percent`, rounded down,
- *  rides beside it for the old app; V577 §3), and `payment_status: "paid"`
+ *  paid transition stamps onto the competition (V577 §3), and `payment_status: "paid"`
  *  is what makes the handler run fulfilment at all. Mirrors postPaidPassWebhook
  *  above, one section up. */
 export async function postPaidRegistrationWebhook(args: {
@@ -559,7 +556,6 @@ export async function postPaidRegistrationWebhook(args: {
   registrationIds: string[];
   orgId: string;
   currency: string;
-  feePercent: number;
   feeBps: number;
   paymentIntent: string;
 }): Promise<number> {
@@ -578,7 +574,6 @@ export async function postPaidRegistrationWebhook(args: {
       registration_ids: args.registrationIds.join(","),
       org_id: args.orgId,
       fee_bps: String(args.feeBps),
-      fee_percent: String(args.feePercent),
     },
   });
 }
@@ -742,7 +737,6 @@ export async function seedRealRegistrationCart(
   regId: string;
   groupId: string;
   currency: string;
-  feePercent: number;
   feeBps: number;
   sessionId: string;
   accessToken: string;
@@ -845,16 +839,14 @@ export async function seedRealRegistrationCart(
 
   const readDb = smokeDb();
   let sessionId: string;
-  let feePercent: number;
   let feeBps: number;
   try {
-    const [group] = await readDb<{ checkout_session_id: string | null; fee_percent: number | null; fee_bps: number | null }[]>`
-      select checkout_session_id, fee_percent, fee_bps from registration_groups where id = ${out.group_id}`;
+    const [group] = await readDb<{ checkout_session_id: string | null; fee_bps: number | null }[]>`
+      select checkout_session_id, fee_bps from registration_groups where id = ${out.group_id}`;
     if (!group?.checkout_session_id) {
       throw new Error(`seedRealRegistrationCart(${label}): no checkout_session_id recorded after submit`);
     }
     sessionId = group.checkout_session_id;
-    feePercent = group.fee_percent ?? 0;
     feeBps = group.fee_bps ?? 0;
   } finally {
     await readDb.end();
@@ -866,7 +858,6 @@ export async function seedRealRegistrationCart(
     regId: out.entries[0].registration_id,
     groupId: out.group_id,
     currency: out.currency,
-    feePercent,
     feeBps,
     sessionId,
     accessToken: out.access_token,

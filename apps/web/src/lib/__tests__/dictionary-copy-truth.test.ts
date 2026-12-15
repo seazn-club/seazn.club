@@ -35,7 +35,6 @@ import { sql } from "@/lib/db";
 import { passGrantsByRung } from "./_plan-catalogue";
 import { FEATURE_REASONS } from "@/lib/feature-copy";
 import {
-  RETIRED_PASS_KEYS,
   PASS_KEYS,
   passPrice,
   proPrice,
@@ -2630,13 +2629,13 @@ describe.skipIf(!HAS_DB)("the four-locale dictionaries match plan_entitlements",
     },
   };
 
-  /** The sold rung's and the retired rung's live caps, from the table the resolver enforces. */
+  /** The sold rung's live caps, from the table the resolver enforces. */
   const rungCaps = async (): Promise<
     Record<string, { entrants: number | null; divisions: number | null }>
   > => {
     const rows = await sql<{ plan_key: string; feature_key: string; int_value: number | null }[]>`
       select plan_key, feature_key, int_value from plan_entitlements
-      where plan_key = any(${["event_pass", "event_pass_l"]})
+      where plan_key = any(${["event_pass"]})
         and feature_key = any(${["entrants.per_division.max", "divisions.per_competition.max"]})`;
     const out: Record<string, { entrants: number | null; divisions: number | null }> = {};
     for (const row of rows) {
@@ -2657,12 +2656,6 @@ describe.skipIf(!HAS_DB)("the four-locale dictionaries match plan_entitlements",
       expect(caps[plan], `${plan} has caps rows`).toBeDefined();
       expect(typeof caps[plan]?.divisions, `${plan} division cap`).toBe("number");
       expect(["number", "object"], `${plan} entrant cap is a number or NULL`).toContain(typeof caps[plan]?.entrants);
-    }
-    // The retired rung keeps its rows until the contract migration, and the negative half below reads them: it needs caps to read, and
-    // a division cap that differs from the sold rung's, or the negative half could not tell the two apart.
-    for (const plan of RETIRED_PASS_KEYS) {
-      expect(caps[plan], `${plan} has caps rows (kept until the contract migration)`).toBeDefined();
-      expect(caps[plan]!.divisions, `${plan} division cap differs from the sold rung's`).not.toBe(caps.event_pass!.divisions);
     }
     let fragments = 0;
 
@@ -2700,33 +2693,13 @@ describe.skipIf(!HAS_DB)("the four-locale dictionaries match plan_entitlements",
         `${locale} describes a capped rung as uncapped (${copyTruth.describeClaim(words.uncapped)})`,
       ).not.toMatch(words.uncapped);
 
-      // The NEGATIVE half, which stops narrowing the loop from being a way to stop looking: a withdrawn rung's caps left in the
-      // answer or in either fragment would advertise, in figures, a size the checkout will not sell.
-      for (const plan of RETIRED_PASS_KEYS) {
-        for (const [n, noun] of [
-          [caps[plan]!.entrants, words.entrants],
-          [caps[plan]!.entrants, words.formerEntrants],
-          [caps[plan]!.divisions, words.divisions],
-        ] as const) {
-          if (n === null) continue;
-          for (const [where, text] of [
-            ["answer", answer!],
-            ["caps", numeric!],
-            ["capsFormatMax", formatMax!],
-          ] as const) {
-            expect(text, `${locale} ${where} still quotes ${plan}'s ${n} ${noun}, and ${plan} is off sale`).not.toMatch(
-              claim(String.raw`\b` + n + String.raw`\s+` + noun + String.raw`\b`),
-            );
-          }
-        }
-      }
       fragments += 3;
     }
-    // Anti-vacuity: four locales x three strings, something genuinely withdrawn, and the sold rung's entrants cell is a NUMBER (the
+    // Anti-vacuity: four locales x three strings, and the sold rung's entrants cell is a NUMBER (the
     // owner's 128, 2026-12-13), so the numeric fragment is the one a visitor reads today. The format-maximum fragment is still held to
     // its words above: a cell a staff edit sets to NULL falls back to it.
     expect(fragments, "four locales x answer, caps, capsFormatMax").toBe(DICTIONARY_LOCALES.length * 3);
-    expect(RETIRED_PASS_KEYS.length).toBeGreaterThan(0);
+    expect(PASS_KEYS.length).toBeGreaterThan(0);
     for (const plan of PASS_KEYS) expect(typeof caps[plan]!.entrants, `${plan} entrants (owner decision 2026-12-13)`).toBe("number");
   });
 

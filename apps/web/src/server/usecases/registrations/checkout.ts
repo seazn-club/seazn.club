@@ -10,7 +10,7 @@ import { routes } from "@/lib/routes";
 import { log } from "@/server/logger";
 import { timed, type StageTimer } from "@/server/timing";
 import type { RegistrationWithGroupRow, DivisionCtx, KnownCart } from "./types";
-import { applicationFeeMinor, bpsToLegacyPercent } from "@/lib/fee-rate";
+import { applicationFeeMinor } from "@/lib/fee-rate";
 import { effectiveFeeBpsFor } from "./helpers";
 import { regGroupCols, loadSettings, divisionCtx, regByToken } from "./lookups";
 
@@ -306,10 +306,8 @@ async function mintRegistrationCheckout(
   // exact rate this payer was billed — never a re-resolved one that a
   // mid-competition plan change could have moved. In basis points (V577 §3); an
   // unreadable rate throws `fee_rate_unread` here, before any Stripe session
-  // exists. `feePercent` is the legacy integer the old app's readers take,
-  // rounded down so it never charges more than `feeBps`.
+  // exists.
   const feeBps = await timed(opts.timer, "mint_reads", () => effectiveFeeBpsFor(ctx.competition_id, ctx.org_id));
-  const feePercent = bpsToLegacyPercent(feeBps);
   const idsJoined = registrationIds.join(",");
   // Stripe refuses a session whose total converts to less than its minimum
   // charge in the PLATFORM's currency (~30p on this GB platform). That is an
@@ -328,8 +326,6 @@ async function mintRegistrationCheckout(
     // fee_bps, which a later re-mint (resume, reminder) overwrites.
     // Without it, paying a stale still-open session after a plan change
     // would lock the competition at a rate no entrant was ever charged.
-    // fee_percent rides beside it for the old app's reader (V577 §3): a
-    // rollback completes this session at the rounded-down percent.
     //
     // Re-keyed to the GROUP (owner ruling 2): kind:"registration_group",
     // an explicit registration_ids list (comma-joined — Stripe metadata
@@ -338,7 +334,7 @@ async function mintRegistrationCheckout(
     // registration_id. Wave 3b's webhook rework reads this to flip exactly
     // the listed entries.
     //
-    // destination_account rides the session the same way fee_percent does
+    // destination_account rides the session the same way fee_bps does
     // (payment-integrity fix): the Connect account THIS charge's
     // transfer_data.destination is frozen to, right now, at mint time. If
     // the org reconnects a DIFFERENT account before this still-open session
@@ -352,7 +348,6 @@ async function mintRegistrationCheckout(
       registration_ids: idsJoined,
       org_id: ctx.org_id,
       fee_bps: String(feeBps),
-      fee_percent: String(feePercent),
       destination_account: destination,
     },
     line_items: registrationLineItems(entries, ctx.comp_name),
@@ -366,8 +361,7 @@ async function mintRegistrationCheckout(
   }))));
   if (!session.url) throw new HttpError(502, "Stripe did not return a checkout URL");
   // checkout_session_id and the fee rate live on the cart (V364) — one row to
-  // stamp regardless of how many entries this session covers. Both rate columns
-  // (V577 §3): bps for the new app, the rounded-down percent for the old.
+  // stamp regardless of how many entries this session covers.
   //
   // Ordering fix: stamped BEFORE expiring the prior session below (used to
   // run the other way round). If this update throws (DB failover, statement
@@ -397,7 +391,7 @@ async function mintRegistrationCheckout(
   const stampGroup = async (db: typeof sql | Tx) => {
     const [row] = await db<{ id: string }[]>`
       update registration_groups
-      set checkout_session_id = ${session.id}, fee_bps = ${feeBps}, fee_percent = ${feePercent}, updated_at = now()
+      set checkout_session_id = ${session.id}, fee_bps = ${feeBps}, updated_at = now()
       where id = ${groupId}
         and checkout_session_id is not distinct from ${firstEntry.checkout_session_id}
       returning id`;

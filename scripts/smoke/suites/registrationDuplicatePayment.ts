@@ -109,7 +109,6 @@ export async function registrationDuplicatePaymentSuite(): Promise<void> {
       registrationIds: [seeded.regId],
       orgId: seeded.orgId,
       currency: seeded.currency,
-      feePercent: seeded.feePercent,
       feeBps: seeded.feeBps,
       paymentIntent: paymentIntentA,
     });
@@ -144,7 +143,6 @@ export async function registrationDuplicatePaymentSuite(): Promise<void> {
       registrationIds: [seeded.regId],
       orgId: seeded.orgId,
       currency: seeded.currency,
-      feePercent: seeded.feePercent,
       feeBps: seeded.feeBps,
       paymentIntent: paymentIntentB,
     });

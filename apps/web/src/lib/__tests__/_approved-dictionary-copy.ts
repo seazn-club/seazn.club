@@ -487,7 +487,7 @@ export const APPROVED_DICTIONARY_COPY: ApprovedValue[] = [
   {
     file: "marketing",
     key: "pricing.card.feePill",
-    why: "the platform-fee pill on the Free and Pro cards (R14). The NUMBER is interpolated live from registration.fee_percent (community 5, pro 2 — V398), so the pin guards the two words around it: dropping \"platform\" would read as the REGISTRANT'S fee rather than the org's platform cut, which is the exact distinction pricing.matrix.fees / feeCell already draws in the comparison table.",
+    why: "the platform-fee pill on the Free and Pro cards (R14). The NUMBER is interpolated live from registration.fee_bps (community 5, pro 2 — V398), so the pin guards the two words around it: dropping \"platform\" would read as the REGISTRANT'S fee rather than the org's platform cut, which is the exact distinction pricing.matrix.fees / feeCell already draws in the comparison table.",
     text: {
       en: "{fee}% fee on card entry fees",
       es: "{fee}% de comisión en inscripciones con tarjeta",
@@ -913,7 +913,7 @@ export const APPROVED_DICTIONARY_COPY: ApprovedValue[] = [
   {
     file: "marketing",
     key: "pricing.faq.platformFee.a",
-    why: "the platform-fee entry: names the three live rates (registration.fee_percent on community/event_pass/pro, V398: 5/4/2) and states plainly that our cut sits ON TOP of Stripe's own processing fees rather than replacing them. Rendered only when all three rates are readable (app/[lang]/(marketing)/pricing/page.tsx's platformFeeReadable) — an unreadable rate suppresses the whole entry rather than printing an unfilled placeholder. Names no specific Stripe rate, which is Stripe's to change.",
+    why: "the platform-fee entry: names the three live rates (registration.fee_bps on community/event_pass/pro, V398: 5/4/2) and states plainly that our cut sits ON TOP of Stripe's own processing fees rather than replacing them. Rendered only when all three rates are readable (app/[lang]/(marketing)/pricing/page.tsx's platformFeeReadable) — an unreadable rate suppresses the whole entry rather than printing an unfilled placeholder. Names no specific Stripe rate, which is Stripe's to change.",
     text: {
       en: "It's {communityFee}% on Community, {passFee}% with an Event Pass, {proFee}% on Pro — charged on your paid entry fees. It's additive, not instead of Stripe: your club's connected Stripe account still pays Stripe's own processing fees on every charge, on top of our cut. Connect your club's Stripe account and payouts go straight to the club.",
       es: "Es del {communityFee}% en Community, {passFee}% con un Event Pass, {proFee}% en Pro — se cobra sobre tus cuotas de inscripción pagadas. Es una comisión adicional, no sustituye a la de Stripe: la cuenta de Stripe conectada de tu club sigue pagando sus propias comisiones de procesamiento en cada cobro, además de la nuestra. Conecta la cuenta de Stripe de tu club y los pagos van directos al club.",
@@ -1131,7 +1131,7 @@ export const APPROVED_DICTIONARY_COPY: ApprovedValue[] = [
   {
     file: "marketing",
     key: "pricing.community.f4",
-    why: "that Community can take online registrations AND card entry fees, at a rate. registration.fee_percent on 'community' is interpolated (live 5); registration.paid and registration.enabled are the boolean rows behind the claim, pinned by CARD_SURFACES in lib/__tests__/pricing-cards.test.ts. V310: charging entry fees is free on every plan and only the platform cut differs, so this must not read as though payment were a paid unlock.",
+    why: "that Community can take online registrations AND card entry fees, at a rate. registration.fee_bps on 'community' is interpolated (live 5); registration.paid and registration.enabled are the boolean rows behind the claim, pinned by CARD_SURFACES in lib/__tests__/pricing-cards.test.ts. V310: charging entry fees is free on every plan and only the platform cut differs, so this must not read as though payment were a paid unlock.",
     text: {
       en: "Online registration & entry fees ({fee}% fee on card payments)",
       es: "Inscripción en línea; comisión de plataforma del {fee}% sobre las cuotas pagadas con tarjeta",
@@ -1241,7 +1241,7 @@ export const APPROVED_DICTIONARY_COPY: ApprovedValue[] = [
   {
     file: "marketing",
     key: "pricing.pass.f4",
-    why: "the pass's platform fee, AS A SAVING. Both rates are interpolated — registration.fee_percent on 'event_pass' and on 'community' (live 4 against 5, V398's additive ladder 5/4/2/1). Two rows on purpose: quoting only the pass's own rate would survive Community's moving and stop being a saving at all, and this is the bullet a buyer does the arithmetic with.",
+    why: "the pass's platform fee, AS A SAVING. Both rates are interpolated — registration.fee_bps on 'event_pass' and on 'community' (live 4 against 5, V398's additive ladder 5/4/2/1). Two rows on purpose: quoting only the pass's own rate would survive Community's moving and stop being a saving at all, and this is the bullet a buyer does the arithmetic with.",
     text: {
       en: "{fee}% platform fee on entry fees taken by card, not {communityFee}%",
       es: "Comisión de plataforma del {fee}% sobre las cuotas de inscripción pagadas con tarjeta, no del {communityFee}%",
@@ -1318,7 +1318,7 @@ export const APPROVED_DICTIONARY_COPY: ApprovedValue[] = [
   {
     file: "marketing",
     key: "pricing.pro.f3",
-    why: "Pro's platform fee. registration.fee_percent on 'pro' (live 2), interpolated. Stated as a rate on entry fees rather than as an unlock — taking entry fees is free on every plan since V310.",
+    why: "Pro's platform fee. registration.fee_bps on 'pro' (live 2), interpolated. Stated as a rate on entry fees rather than as an unlock — taking entry fees is free on every plan since V310.",
     text: {
       en: "{fee}% platform fee on entry fees taken by card",
       es: "Comisión de plataforma del {fee}% sobre las cuotas de inscripción pagadas con tarjeta",

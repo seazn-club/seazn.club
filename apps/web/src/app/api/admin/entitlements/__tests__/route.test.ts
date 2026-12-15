@@ -101,20 +101,7 @@ describe("PATCH /api/admin/entitlements", () => {
 
   // v17 #294: the enum is built from ADMIN_PLAN_KEYS, the same list the admin
   // page renders columns from — so an operator can never be shown a cell whose
-  // save the route refuses. Before this, an L cell rendered nowhere; had the
-  // page been widened alone, every L edit would have 400'd.
-  it("accepts an edit to the L rung's matrix", async () => {
-    const res = await patch({
-      plan_key: "event_pass_l",
-      feature_key: "divisions.per_competition.max",
-      int_value: 20,
-    });
-    expect(res.status).toBe(200);
-    expect(sqlMock).toHaveBeenCalledTimes(1);
-    expect(sqlMock.mock.calls[0][1]).toBe("event_pass_l");
-    expect(cacheDelPatternMock).toHaveBeenCalledWith("ent:*");
-  });
-
+  // save the route refuses.
   it("every plan the admin page renders a column for is editable", async () => {
     for (const plan of ADMIN_PLAN_KEYS) {
       sqlMock.mockClear();

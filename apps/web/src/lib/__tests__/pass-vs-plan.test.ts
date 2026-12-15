@@ -18,11 +18,9 @@ describe("betterInt", () => {
     expect(betterInt("entrants.per_division.max", 256, null)).toBeNull();
   });
 
-  // Both keys: `registration.fee_bps` is the one a charge reads (V577), and the legacy `registration.fee_percent` stays in the
-  // set until the contract migration drops it. Each row is [key, the higher rate, the lower rate], in that key's own unit.
+  // `registration.fee_bps` is the one a charge reads (V577). Each row is [key, the higher rate, the lower rate], in that key's own unit.
   const RATE_KEYS: [string, number, number][] = [
     ["registration.fee_bps", 300, 250],
-    ["registration.fee_percent", 5, 2],
   ];
 
   it("takes the SMALLER number on a fee rate, in either order", () => {
@@ -32,7 +30,7 @@ describe("betterInt", () => {
       expect(betterInt(key, high, low), `${key}: plan higher`).toBe(low);
       expect(betterInt(key, low, high), `${key}: pass higher`).toBe(low);
     }
-    expect(RATE_KEYS.length, "anti-vacuity: both keys checked").toBe(2);
+    expect(RATE_KEYS.length, "anti-vacuity: a key was checked").toBe(1);
   });
 
   it("treats null as NO ANSWER on a fee rate, not as unlimited", () => {

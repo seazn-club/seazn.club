@@ -649,8 +649,7 @@ describe.skipIf(!HAS_DB)("Event Pass claws back its credits on refund/dispute", 
 // The landmine this closes: recordPassPurchase omitted pass_key from its INSERT entirely and V271 declares the column `not null
 // default 'event_pass'`, so a purchase of another rung was stored as the default with no FK error, no exception and no failing test.
 //
-// One rung is sold now. A session OPENED for the retired larger rung before the change names `event_pass_l`; it is recorded as the
-// one pass, on both paths, and credits that pass's grant: the buyer holds a pass that lifts at least as far on every key.
+// One rung is sold.
 describe.skipIf(!HAS_DB)("Event Pass rung (v17 #294) — recorded as the session names it", () => {
   /** The rung recorded against `compId`. */
   const recordedRung = async (compId: string): Promise<string | undefined> => {
@@ -672,35 +671,6 @@ describe.skipIf(!HAS_DB)("Event Pass rung (v17 #294) — recorded as the session
     });
     expect(res.recorded).toBe(true);
     expect(await recordedRung(compId)).toBe("event_pass");
-  });
-
-  it("the webhook records a session opened for the retired larger rung as the one pass, with that pass's grant", async () => {
-    const { orgId, compId } = await seedPassBuyer();
-    const walletId = await walletIdFor(orgId);
-    await processStripeEvent(
-      passEvent(
-        passSession(orgId, compId, {
-          passKey: "event_pass_l",
-          payment_intent: "pi_l_hook_" + uniq(),
-        }),
-      ),
-    );
-    expect(await recordedRung(compId)).toBe("event_pass");
-    expect(await balance(walletId)).toBe(GRANT.event_pass);
-  });
-
-  it("reconcile-on-return records a session opened for the retired larger rung as the one pass, with that pass's grant", async () => {
-    const { orgId, compId } = await seedPassBuyer();
-    const walletId = await walletIdFor(orgId);
-    stripeMock.retrieve.mockResolvedValue(
-      passSession(orgId, compId, {
-        passKey: "event_pass_l",
-        payment_intent: "pi_l_recon_" + uniq(),
-      }),
-    );
-    expect(await reconcilePassCheckout(orgId, "cs_l_recon")).toBe(true);
-    expect(await recordedRung(compId)).toBe("event_pass");
-    expect(await balance(walletId)).toBe(GRANT.event_pass);
   });
 
   // Defensive net, not a migration path: every real session has carried

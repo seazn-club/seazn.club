@@ -31,7 +31,7 @@ afterAll(async () => {
 /**
  * The keys the pass lifts that must NOT be offered a paywall.
  *
- * `registration.fee_percent` (Free's rate → the pass's; 5% → 3% since V526) is
+ * `registration.fee_bps` (Free's rate → the pass's, in basis points: 5% against 2.5%) is
  * a deduction RATE, not a gate: it is
  * read with `getLimit` at server/usecases/registrations/ and folded into the
  * payout, so it never throws PaymentRequiredError and no <UpgradeGate> can ever
@@ -51,8 +51,6 @@ afterAll(async () => {
  * <UpgradeGate> surface).
  */
 const NOT_A_GATE = new Set([
-  "registration.fee_percent",
-  // V577 §3: the same deduction rate in basis points (the pass's 2.5% against Free's 5%), read by `feeBpsFor` the same way.
   "registration.fee_bps",
   "streaming.credits.monthly",
   "ai.credits.monthly",
