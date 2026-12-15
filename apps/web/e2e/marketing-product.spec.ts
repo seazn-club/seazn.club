@@ -99,6 +99,85 @@ const CHESS_BEATS = Object.keys(CHESS_BEAT_CONTROLS).map(Number);
 /** Controls measured across the walk: per beat, the step buttons, that beat's own, and the link to the over-the-board section. */
 const CHESS_CONTROL_COUNT = CHESS_BEATS.reduce((n, b) => n + STEPS.length + CHESS_BEAT_CONTROLS[b]!.length + 1, 0);
 
+// --- the demo's game beat draws the PRODUCT's board (chessground); these read what it has drawn -------------------------------
+const CG_ROLE: Record<string, string> = { k: "king", q: "queen", r: "rook", b: "bishop", n: "knight", p: "pawn" };
+/** Where every piece stands in a FEN, as "e4 white pawn", sorted: what the board must show for that position. */
+function fenPieces(fen: string): string[] {
+  const out: string[] = [];
+  for (const [r, rank] of fen.split(" ")[0]!.split("/").entries()) {
+    let file = 0;
+    for (const ch of rank) {
+      if (/\d/.test(ch)) {
+        file += Number(ch);
+        continue;
+      }
+      out.push(`${"abcdefgh"[file]}${8 - r} ${ch === ch.toUpperCase() ? "white" : "black"} ${CG_ROLE[ch.toLowerCase()]}`);
+      file++;
+    }
+  }
+  return out.sort();
+}
+/** The board as the browser has it: every piece and highlighted square named by where chessground placed it (White at the bottom). */
+async function drawnBoard(page: Page) {
+  return page.locator('[data-testid="chess-board"] cg-board').evaluate((board) => {
+    const size = board.getBoundingClientRect().width / 8;
+    const square = (el: Element) => {
+      const m = /translate\((-?[\d.]+)px,\s*(-?[\d.]+)px\)/.exec((el as HTMLElement).style.transform);
+      return m ? `${"abcdefgh"[Math.round(Number(m[1]) / size)]}${8 - Math.round(Number(m[2]) / size)}` : "?";
+    };
+    const pieces = [...board.querySelectorAll("piece:not(.fading)")].map((el) => {
+      const kinds = [...el.classList];
+      const color = kinds.find((k) => k === "white" || k === "black");
+      const role = kinds.find((k) => ["king", "queen", "rook", "bishop", "knight", "pawn"].includes(k));
+      return `${square(el)} ${color} ${role}`;
+    });
+    const named = (css: string) => [...board.querySelectorAll(css)].map(square).sort();
+    return { pieces: pieces.sort(), last: named("square.last-move"), check: named("square.check") };
+  });
+}
+/** The board is on the page and shows the position after `n` plies: every piece where the game record puts it, the last move lit, the king in check marked. */
+async function expectBoardAt(page: Page, n: number) {
+  const fen = OPERA_GAME.fens[n]!;
+  const move = n === 0 ? null : OPERA_GAME.plies[n - 1]!;
+  const pieces = fenPieces(fen);
+  const mover = fen.split(" ")[1] === "w" ? "white" : "black";
+  const king = pieces.find((p) => p.endsWith(`${mover} king`))!.slice(0, 2);
+  await expect
+    .poll(() => drawnBoard(page), { message: `the board after ply ${n}` })
+    .toEqual({ pieces, last: move ? [move.from, move.to].sort() : [], check: move && /[+#]$/.test(move.san) ? [king] : [] });
+  await expect(page.getByTestId("room-board-surface")).toHaveAttribute("data-fen", fen);
+}
+/** The product's board has loaded (its chunk is lazy). */
+const boardLoaded = (page: Page) => expect(page.locator('[data-testid="chess-board"] cg-board')).toBeVisible();
+
+/** On a phone the stepper is the numbers alone: each name is visually hidden (a 1px clip, not display:none) yet still in the button's accessible name. */
+async function expectStepperNumbersOnly(page: Page, where: string) {
+  const labels = page.locator(".mkp-chess-steps button span");
+  await expect(labels, `${where}: one name per step`).toHaveCount(STEPS.length);
+  const names: string[] = [];
+  for (const [i, n] of STEPS.entries()) {
+    const label = labels.nth(i);
+    await expect(label, `${where}: step ${n}'s name is still in the page`).toBeAttached();
+    const box = await label.evaluate((e) => {
+      const r = e.getBoundingClientRect();
+      return { w: Math.round(r.width), h: Math.round(r.height) };
+    });
+    expect(box.w <= 1 && box.h <= 1, `${where}: step ${n}'s name is visually hidden (${box.w}x${box.h})`).toBe(true);
+    const number = page.getByTestId(`chess-step-${n}`).locator("i");
+    await expect(number, `${where}: step ${n}'s number shows`).toBeVisible();
+    const name = (await label.textContent())!.trim();
+    names.push(name);
+    // The accessible name carries the number and the name, so a screen reader still hears "2 Play".
+    await expect(page.getByRole("button", { name: `${n} ${name}` }), `${where}: step ${n} is a button called "${n} ${name}"`).toHaveCount(1);
+    const tap = await page.getByTestId(`chess-step-${n}`).evaluate((e) => {
+      const r = e.getBoundingClientRect();
+      return { w: Math.round(r.width), h: Math.round(r.height) };
+    });
+    expect(Math.min(tap.w, tap.h), `${where}: step ${n} is a tap target`).toBeGreaterThanOrEqual(44);
+  }
+  expect(names.length, `${where}: names read`).toBe(STEPS.length);
+}
+
 /**
  * Walk the chess demo through its four beats the way a visitor does (check Arjun in, then Next, Next, Next), calling `at` once
  * the beat is on screen. The demo opens on beat 1, so `at(1)` runs before any tap.
@@ -111,6 +190,8 @@ async function chessWalk(page: Page, at: (beat: number) => Promise<void>) {
   for (const beat of CHESS_BEATS.slice(1)) {
     await page.getByTestId("chess-next").click();
     await expect(demo).toHaveAttribute("data-step", String(beat));
+    // The game beat's board is a lazy chunk: measure the beat with the board in it, not its reserved box.
+    if (beat === 2) await boardLoaded(page);
     await at(beat);
   }
 }
@@ -374,7 +455,9 @@ test.describe("product pages: the working demo", () => {
     await expect(closes).toHaveText(chessLabel("closes", { time: clockFace(openMinutes + CHECKIN_EXTEND_MAX * step) }));
   });
 
-  test("chess: the game: Back, Forward and the slider walk the Opera Game, and the board is the position after each move", async ({ page }) => {
+  test("chess: the game is on the product's own board, and Back, Forward and the slider walk the Opera Game over it", async ({ page }) => {
+    // Every ply is checked against the board: a Forward and a poll for each of 33 moves, so the clock is derived from the count.
+    test.setTimeout(Math.max(60_000, OPERA_GAME.plies.length * 3_000));
     await visit(page, "/sports/chess");
     await page.getByTestId("chess-checkin-black").click();
     await page.getByTestId("chess-next").click();
@@ -385,50 +468,92 @@ test.describe("product pages: the working demo", () => {
     const seek = page.getByTestId("chess-seek");
     const back = page.getByTestId("chess-back");
     const forward = page.getByTestId("chess-forward");
-    const pieces = page.locator('[data-testid="chess-board"] [data-piece]');
-    const lit = page.locator('[data-testid="chess-board"] [data-last]');
 
-    // The start: a whole board, nothing lit, Back has nowhere to go.
+    // The start: the product's board (the room's board, view-only), a whole position, nothing lit, Back has nowhere to go.
+    await boardLoaded(page);
     await expect(board).toBeVisible();
-    await expect(page.locator('[data-testid="chess-board"] [data-square]')).toHaveCount(64);
-    await expect(pieces).toHaveCount(32);
-    await expect(lit).toHaveCount(0);
+    await expect(page.getByTestId("room-board-surface")).toHaveAttribute("data-view-only", "true");
+    await expectBoardAt(page, 0);
     await expect(ply).toHaveText(chessLabel("start"));
     await expect(back).toHaveAttribute("aria-disabled", "true");
-    await expect(page.locator('[data-testid="chess-board"] [data-square="e1"]')).toHaveAttribute("data-piece", "K");
-    await expect(page.locator('[data-testid="chess-board"] [data-square="e2"]')).toHaveAttribute("data-piece", "P");
+    // It looks like the product's board: its theme is applied (tan squares are a conic gradient), the pieces carry chessground's own sprites.
+    await expect(page.locator('[data-testid="chess-board"] cg-board')).toHaveCSS("background-image", /conic-gradient/);
+    await expect(page.locator('[data-testid="chess-board"] cg-board piece').first()).toHaveCSS("background-image", /url\(/);
+    // View-only: a drag of the e-pawn does nothing, and a tap on it selects nothing.
+    const e2 = await page.locator('[data-testid="chess-board"] cg-board piece.white.pawn').evaluateAll((els) => els.map((el) => el.getBoundingClientRect()).sort((a, b) => a.left - b.left)[4]!);
+    await page.mouse.move(e2.x + e2.width / 2, e2.y + e2.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(e2.x + e2.width / 2, e2.y - e2.height * 1.5, { steps: 6 });
+    await page.mouse.up();
+    await expectBoardAt(page, 0);
+    await expect(page.locator('[data-testid="chess-board"] cg-board square.selected')).toHaveCount(0);
 
-    // One Forward is 1.e4: the pawn is on e4, e2 is empty, those two squares are lit, the move list marks it, and the board says so.
+    // One Forward is 1.e4: the board shows it, the move list marks it, and the board's name says so.
     await forward.click();
     await expect(ply).toHaveText(chessLabel("after", { move: moveText(1, OPERA_GAME.plies[0]!.san) }));
-    await expect(page.locator('[data-testid="chess-board"] [data-square="e4"]')).toHaveAttribute("data-piece", "P");
-    await expect(page.locator('[data-testid="chess-board"] [data-square="e2"]')).not.toHaveAttribute("data-piece", /.+/);
-    await expect(lit).toHaveCount(2);
+    await expectBoardAt(page, 1);
     await expect(page.locator('[data-testid="chess-moves"] [aria-current="true"]')).toHaveAttribute("data-ply", "1");
     await expect(board).toHaveAttribute("aria-label", new RegExp(chessLabel("after", { move: "1\\. e4" })));
     await expect(back).toHaveAttribute("aria-disabled", "false");
 
-    // The slider reaches the end: the mate. Black's king on e8, White's rook on d8, Forward spent, 4.dxe5 and 4...Bxf3 in the count.
-    await seek.fill(String(total));
+    // Every ply in turn, one Forward each: the board is the position after it, with its last move lit and a check marked.
+    let seen = 1;
+    for (let n = 2; n <= total; n++) {
+      await forward.click();
+      await expectBoardAt(page, n);
+      seen++;
+    }
+    expect(seen, "plies checked against the board").toBe(total);
+
+    // The mate: the slider is at the end, Black's king (e8) in check, Forward spent.
+    await expect(seek).toHaveValue(String(total));
     await expect(ply).toHaveText(chessLabel("after", { move: moveText(total, OPERA_GAME.plies[total - 1]!.san) }));
-    await expect(page.locator('[data-testid="chess-board"] [data-square="e8"]')).toHaveAttribute("data-piece", "k");
-    await expect(page.locator('[data-testid="chess-board"] [data-square="d8"]')).toHaveAttribute("data-piece", "R");
     await expect(forward).toHaveAttribute("aria-disabled", "true");
+    expect((await drawnBoard(page)).check, "the mated king is marked").toEqual(["e8"]);
     // A press past the last move changes nothing (the button is aria-disabled, so the tap is forced through like a finger's).
     await forward.click({ force: true });
     await expect(seek).toHaveValue(String(total));
-    await expect(pieces).toHaveCount(OPERA_GAME.placements[total]!.replace(/[^a-zA-Z]/g, "").length);
-    expect(await pieces.count(), "pieces fall off the board over the game").toBeLessThan(32);
+    await expectBoardAt(page, total);
 
-    // Back steps one move at a time, and the keyboard moves the slider like a finger does.
+    // The slider jumps the board to any move, Back steps one at a time, and the keyboard moves the slider like a finger does.
+    await seek.fill("17");
+    await expectBoardAt(page, 17);
+    await seek.fill(String(total));
+    await expectBoardAt(page, total);
     await back.click();
     await expect(seek).toHaveValue(String(total - 1));
+    await expectBoardAt(page, total - 1);
     await seek.focus();
     await page.keyboard.press("ArrowLeft");
     await expect(seek).toHaveValue(String(total - 2));
     await page.keyboard.press("Home");
     await expect(ply).toHaveText(chessLabel("start"));
-    await expect(pieces).toHaveCount(32);
+    await expectBoardAt(page, 0);
+  });
+
+  test("chess: the board's box is square before its chunk arrives, and does not move when the board lands", async ({ page }) => {
+    await visit(page, "/sports/chess");
+    // Hold every script back once the page is up, so the game beat's board shows its reserved box before chessground's chunk lands.
+    let hold = false;
+    await page.route(/\/_next\/static\/.*\.js/, async (route) => {
+      if (hold) await new Promise((r) => setTimeout(r, 1_500));
+      await route.continue();
+    });
+    await page.getByTestId("chess-checkin-black").click();
+    hold = true;
+    await page.getByTestId("chess-next").click();
+    const box = page.getByTestId("chess-board");
+    await expect(box).toBeVisible();
+    const before = await box.boundingBox();
+    const drawnAtFirst = await page.locator('[data-testid="chess-board"] cg-board').count();
+    await boardLoaded(page);
+    const after = await box.boundingBox();
+    expect(before && after, "the board's box was measured both times").toBeTruthy();
+    expect(Math.abs(before!.width - before!.height), "square before the board arrives").toBeLessThanOrEqual(1);
+    expect(Math.abs(after!.width - before!.width), "same width before and after").toBeLessThanOrEqual(1);
+    expect(Math.abs(after!.height - before!.height), "same height before and after").toBeLessThanOrEqual(1);
+    // The held request is what makes this a test of the loading moment: the board had not been drawn yet.
+    expect(drawnAtFirst, "the board was still loading at the first measurement").toBe(0);
   });
 
   test("chess: the whole journey: the moves are checked, the result lands in the standings with nobody tapping it, and Replay starts again", async ({ page }) => {
@@ -492,6 +617,37 @@ test.describe("product pages: the working demo", () => {
     await expect(page.getByTestId("chess-ply")).toHaveText(chessLabel("start"));
   });
 
+  test("chess: the stepper is numbers only on a phone and numbers with names from 480 up, and its states read apart", async ({ page }) => {
+    await visit(page, "/sports/chess");
+    const labels = page.locator(".mkp-chess-steps button span");
+    const PHONES = [320, 360, 390, 430, 479];
+    const WIDER = [480, 768, 1280];
+    let checked = 0;
+    for (const width of [...PHONES, ...WIDER]) {
+      await page.setViewportSize({ width, height: 900 });
+      if (PHONES.includes(width)) await expectStepperNumbersOnly(page, `${width}px`);
+      else {
+        for (const [i, n] of STEPS.entries()) await expect(labels.nth(i), `${width}px: step ${n}'s name shows`).toBeVisible();
+      }
+      await expectNoHorizontalScroll(page);
+      checked++;
+    }
+    expect(checked, "widths checked").toBe(PHONES.length + WIDER.length);
+
+    // The three states of a step button look different at a phone width: current, done (seen, can be tapped back to), not yet.
+    await page.setViewportSize({ width: 320, height: 900 });
+    await page.getByTestId("chess-checkin-black").click();
+    await page.getByTestId("chess-next").click();
+    await expect(page.getByTestId("chess-demo")).toHaveAttribute("data-step", "2");
+    const look = (n: number) =>
+      page.getByTestId(`chess-step-${n}`).evaluate((e) => {
+        const c = getComputedStyle(e);
+        return `${c.backgroundColor}|${c.borderTopColor}|${c.opacity}`;
+      });
+    const [done, current, notYet] = [await look(1), await look(2), await look(3)];
+    expect(new Set([done, current, notYet]).size, `done ${done}, current ${current}, not yet ${notYet}`).toBe(3);
+  });
+
   test("chess: the line under the card goes to the over-the-board section, and following it lands there", async ({ page }) => {
     await visit(page, "/sports/chess");
     // One anchor, and it is the over-the-board band.
@@ -507,6 +663,11 @@ test.describe("product pages: the working demo", () => {
       .poll(() => page.locator("#otb").evaluate((el) => { const r = el.getBoundingClientRect(); return r.top < window.innerHeight && r.bottom > 0; }), { message: "the over-the-board band is in view" })
       .toBe(true);
     expect(topBefore, "the band started below the first screen").toBeGreaterThan(await page.evaluate(() => window.innerHeight));
+    // It lands clear of the 64px top bar (the band's scroll margin), not under it.
+    await expect
+      .poll(() => page.locator("#otb").evaluate((el) => Math.round(el.getBoundingClientRect().top)), { message: "the band settles 64px below the top of the screen" })
+      .toBeGreaterThanOrEqual(63);
+    expect(await page.locator("#otb").evaluate((el) => Math.round(el.getBoundingClientRect().top))).toBeLessThanOrEqual(66);
   });
 
   test("chess: the ticket's stub is a link to the Online Chess band, and following it lands there", async ({ page }) => {
@@ -1239,6 +1400,8 @@ test.describe("product pages: layout", () => {
           await chessWalk(page, async (beat) => {
             await expectNoHorizontalScroll(page);
             expect(await clippedNow(), `${lang}${path} beat ${beat}`).toEqual([]);
+            // A phone shows the step NUMBERS only, so no name can break or clip: the names stay in the button for a screen reader.
+            await expectStepperNumbersOnly(page, `${lang}${path} beat ${beat}`);
             beats++;
           });
           expect(beats, "beats walked").toBe(STEPS.length);

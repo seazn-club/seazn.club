@@ -1,16 +1,17 @@
 "use client";
 
+import dynamic from "next/dynamic";
 import { useEffect, useId, useReducer, useRef, type CSSProperties } from "react";
 import type { ChessDemoLabels } from "./chess-demo-labels";
 import { CHECKIN_EXTEND_STEP_MINUTES } from "@/lib/checkin-extend";
 import {
   BOARD,
+  RESULT_METHOD,
   SIDES,
   STEPS,
   bothIn,
   canExtend,
   canNext,
-  cells,
   lastMover,
   moveNumber,
   movePairs,
@@ -27,6 +28,12 @@ import {
 } from "@/lib/marketing/chess-demo-model";
 import type { DemoGame } from "@/lib/marketing/chess-demo-game";
 import type { ChessRules } from "@/lib/marketing/chess-rules";
+import type { RoomT } from "@/components/public-site/match-room/room-copy";
+
+// The product's own board, the one the spectators' watch page draws (chessground, cburnett pieces, the room's tan squares):
+// client-only and lazy, exactly as watch-board.tsx mounts it. chessground is GPL-3.0 and may be imported ONLY by
+// match-room/board-loader.ts (licence-isolation.test.ts), so this reaches it through the room's Board and nothing else.
+const Board = dynamic(() => import("@/components/public-site/match-room/board"), { ssr: false });
 
 /**
  * The working demo on the chess sport page: one board's journey in Online Chess, in four beats behind a stepper. Check-in
@@ -40,8 +47,9 @@ import type { ChessRules } from "@/lib/marketing/chess-rules";
  *
  * `rules` are the engine's points, read on the server (chess-rules.ts) and passed in as plain data, so the engine stays
  * out of the browser. They are the engine's HALF-POINTS (a win is 2, a draw 1): the table prints them halved. `game` is the
- * Opera Game with its positions already computed on the server (chess-demo-game.ts), so chess.js stays out of the browser
- * too: the board is drawn from placement strings alone.
+ * Opera Game with its positions already computed on the server (chess-demo-game.ts), so this file carries no chess library:
+ * the board is the product's own, handed one full FEN and the last move's squares per ply. Its code (and the chess.js it
+ * reads check from) loads lazily, in its own chunk, when the game beat first shows.
  */
 
 const fill = (s: string, vars: Record<string, string | number>) => s.replace(/\{(\w+)\}/g, (m, k: string) => (k in vars ? String(vars[k]) : m));
@@ -55,11 +63,13 @@ export function halfPoints(p: number): string {
   return whole > 0 ? `${whole}½` : "½";
 }
 
-/** White is drawn in outline and Black filled, so the two sides read apart on a light square and on a dark one in the same
- *  ink. The filled pawn takes a text-presentation selector: on its own some systems draw it as a colour emoji. */
-const GLYPH: Record<string, string> = {
-  K: "♔", Q: "♕", R: "♖", B: "♗", N: "♘", P: "♙",
-  k: "♚", q: "♛", r: "♜", b: "♝", n: "♞", p: "♟︎",
+const noop = () => {};
+
+/** The board's translator. A view-only board never opens its promotion picker, the one place the board reads its translator
+ *  (chessground binds no events, so no move is ever made on it), so nothing here is ever asked. Were that to change, this
+ *  refuses by name rather than print a raw key on a public page. */
+export const NEVER_ASKED: RoomT = (key) => {
+  throw new Error(`chess demo board: asked to translate "${key}", but a view-only board never opens its promotion picker`);
 };
 
 export function ChessDemo({
@@ -90,7 +100,6 @@ export function ChessDemo({
     focusNext.current = null;
   });
 
-  const last = s.ply > 0 ? game.plies[s.ply - 1]! : null;
   const winner: Side = lastMover(total);
   const stepName = l[`step${s.step}` as const];
   const primaryIsReplay = s.step === STEPS[STEPS.length - 1];
@@ -111,8 +120,8 @@ export function ChessDemo({
               disabled={n > s.step}
               onClick={() => act({ type: "jump", step: n })}
             >
-              <i aria-hidden="true">{n}</i>
-              <span>{l[`step${n}` as const]}</span>
+              {/* The number is part of the button's name ("2 Play"). On a phone the name is hidden to the eye and left to a screen reader. */}
+              <i>{n}</i> <span>{l[`step${n}` as const]}</span>
             </button>
           </li>
         ))}
@@ -135,7 +144,7 @@ export function ChessDemo({
             }}
           />
         ) : s.step === 2 ? (
-          <Play l={l} s={s} players={players} game={game} lastFrom={last?.from} lastTo={last?.to} onSeek={(ply) => act({ type: "seek", ply })} />
+          <Play l={l} s={s} players={players} game={game} onSeek={(ply) => act({ type: "seek", ply })} />
         ) : s.step === 3 ? (
           <Validated l={l} game={game} />
         ) : (
@@ -259,21 +268,18 @@ function Play({
   s,
   players,
   game,
-  lastFrom,
-  lastTo,
   onSeek,
 }: {
   l: ChessDemoLabels;
   s: Demo;
   players: DemoPlayers;
   game: DemoGame;
-  lastFrom: string | undefined;
-  lastTo: string | undefined;
   onSeek: (ply: number) => void;
 }) {
   const total = game.plies.length;
-  const placement = game.placements[s.ply]!;
-  const squares = cells(placement);
+  const fen = game.fens[s.ply]!;
+  const placement = fen.split(" ")[0]!;
+  const last = s.ply > 0 ? game.plies[s.ply - 1]! : null;
   const state = s.ply === 0 ? l.start : fill(l.after, { move: moveText(s.ply, game.plies[s.ply - 1]!.san) });
   const listed = (side: Side) =>
     piecesOf(placement)
@@ -291,20 +297,10 @@ function Play({
             <Dot side="black" />
             <span>{players.black}</span>
           </p>
+          {/* chessground draws its own DOM, so the name and the position's description live on this wrapper, rebuilt per ply.
+              The box is square from the first paint, so the page does not jump when the board's chunk arrives. */}
           <div className="mkp-chess-board" role="img" aria-label={label} data-testid="chess-board" data-ply={s.ply}>
-            {squares.map((c) => (
-              <span
-                key={c.square}
-                className="mkp-chess-sq"
-                data-square={c.square}
-                data-dark={c.dark ? "" : undefined}
-                data-last={c.square === lastFrom || c.square === lastTo ? "" : undefined}
-                data-to={c.square === lastTo ? "" : undefined}
-                data-piece={c.piece ?? undefined}
-              >
-                {c.piece ? GLYPH[c.piece] : null}
-              </span>
-            ))}
+            <Board fen={fen} orientation="white" lastMove={last ? [last.from, last.to] : null} movable={false} viewOnly syncKey={0} onMove={noop} label={label} t={NEVER_ASKED} />
           </div>
           <p className="mkp-chess-who">
             <Dot side="white" />
@@ -398,7 +394,7 @@ function Result({
       <div className="mkp-chess-fin">
         <div className="mkp-chess-res" data-testid="chess-result">
           <b>{fill(l.won, { name: players[winner] })}</b>
-          <span>{fill(l.ending, { method: l["method.checkmate"], n: moveNumber(total) })}</span>
+          <span>{fill(l.ending, { method: l[`method.${RESULT_METHOD}`], n: moveNumber(total) })}</span>
         </div>
         <div className="mkp-chess-tw">
           <table className="mkp-chess-table" data-testid="chess-standings">

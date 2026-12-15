@@ -4,14 +4,40 @@
 // list, so the suite does not wait on the dictionaries; the locale test reads the four real ones.
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";
-import { ChessDemo, halfPoints } from "../chess-demo";
+import { ChessDemo, NEVER_ASKED, halfPoints } from "../chess-demo";
 import { CHESS_DEMO_LABEL_KEYS, chessDemoLabels } from "../chess-demo-labels";
 import { CHESS_RULES } from "@/lib/marketing/chess-rules";
 import { OPERA_GAME } from "@/lib/marketing/chess-demo-game";
 import { RESULT_METHOD, STEPS, moveText, openingDemo, reduce, type Action, type Demo, type DemoPlayers } from "@/lib/marketing/chess-demo-model";
 import { CHECKIN_EXTEND_MAX, CHECKIN_EXTEND_STEP_MINUTES } from "@/lib/checkin-extend";
+
+// The product's own board (chessground) is client-only and reached through next/dynamic, so a node render paints nothing in its
+// place. This stub stands where it stands and prints the props the island hands it, so the suite can read what the island
+// PASSES: the FEN and last move for the ply on show, and the view-only flags. What the board then draws is chessground's, and
+// is proven in the browser (the e2e walkthrough).
+vi.mock("next/dynamic", async () => {
+  const React = await import("react");
+  return {
+    default: () =>
+      function StubBoard(props: Record<string, unknown>) {
+        const last = props.lastMove as [string, string] | null;
+        return React.createElement("div", {
+          "data-testid": "stub-board",
+          "data-fen": props.fen,
+          "data-last": last ? last.join("") : "none",
+          "data-orientation": props.orientation,
+          "data-movable": String(props.movable),
+          "data-view-only": String(props.viewOnly),
+          "data-sync-key": String(props.syncKey),
+          "data-label": props.label,
+          "data-t": typeof props.t,
+          "data-on-move": typeof props.onMove,
+        });
+      },
+  };
+});
 
 // A fixture, not copy: the strings only need their {placeholders} to be where the island fills them.
 const TEMPLATES: Record<string, string> = {
@@ -50,6 +76,8 @@ const innerOf = (h: string, id: string) => h.match(new RegExp(`<([a-z]+)[^>]*dat
 /** Minutes after midnight as the clock face the demo draws. Written out here, not read back from the island. */
 const clock = (m: number) => `${String(Math.floor(m / 60)).padStart(2, "0")}:${String(m % 60).padStart(2, "0")}`;
 const count = (h: string, re: RegExp) => (h.match(re) ?? []).length;
+/** One attribute's value from an opening tag, or null. */
+const attrOf = (tag: string, name: string) => tag.match(new RegExp(`\\s${name}="([^"]*)"`))?.[1] ?? null;
 
 describe("ChessDemo server render: the stepper (every beat)", () => {
   it("has four step buttons, only the active one aria-current, none after it enabled (the 4 beats checked)", () => {
@@ -72,7 +100,13 @@ describe("ChessDemo server render: the stepper (every beat)", () => {
 
   it("names each step with its own label, and keeps the status line as a polite live region", () => {
     const html = draw(at(2));
-    for (const n of STEPS) expect(innerOf(html, `chess-step-${n}`)).toContain(`label:step${n}`);
+    for (const n of STEPS) {
+      // The number is read with the name ("2 label:step2"), not hidden from a screen reader: on a phone only the name is clipped away.
+      const inner = innerOf(html, `chess-step-${n}`);
+      expect(inner).toContain(`label:step${n}`);
+      expect(inner).toMatch(new RegExp(`<i>${n}</i> <span>label:step${n}</span>`));
+      expect(inner).not.toContain("aria-hidden");
+    }
     expect(tagOf(html, "chess-status")).toContain('aria-live="polite"');
     expect(innerOf(html, "chess-status")).toBe("Step 2: label:step2");
   });
@@ -141,17 +175,53 @@ describe("ChessDemo server render: beat 1, check-in (the opening state)", () => 
 describe("ChessDemo server render: beat 2, the game on Seazn's board", () => {
   const html = draw(at(2));
 
-  it("draws the start: 64 squares, 32 pieces, the position described to a screen reader, Back disabled and Forward not", () => {
-    const board = tagOf(html, "chess-board");
-    expect(board).toContain('role="img"');
-    expect(board).toMatch(/aria-label="Board \[label:start\] \[label:white: [^"]*label:piece\.k e1[^"]*\] \[label:black: [^"]*label:piece\.k e8[^"]*\]"/);
-    expect(count(html, /data-square="[a-h][1-8]"/g)).toBe(64);
-    expect(count(html, /data-piece="[KQRBNPkqrbnp]"/g)).toBe(32);
-    expect(tagOf(html, "chess-back")).toContain('aria-disabled="true"');
-    expect(tagOf(html, "chess-forward")).toContain('aria-disabled="false"');
-    expect(tagOf(html, "chess-seek")).toMatch(new RegExp(`min="0"[^>]*max="${TOTAL}"[^>]*value="0"`));
-    expect(innerOf(html, "chess-ply")).toBe("label:start");
-    expect(tagOf(html, "chess-forward")).toMatch(/^<button[^>]*type="button"/);
+  it("draws the start on the product's board: the starting FEN, no last move, View-only, the position described to a screen reader", () => {
+    const wrapper = tagOf(html, "chess-board");
+    expect(wrapper).toContain('role="img"');
+    expect(wrapper).toMatch(/aria-label="Board \[label:start\] \[label:white: [^"]*label:piece\.k e1[^"]*\] \[label:black: [^"]*label:piece\.k e8[^"]*\]"/);
+    const board = tagOf(html, "stub-board");
+    expect(board, "the island mounts the board").not.toBe("");
+    expect(attrOf(board, "data-fen")).toBe(OPERA_GAME.fens[0]);
+    expect(attrOf(board, "data-last")).toBe("none");
+    expect(attrOf(board, "data-orientation")).toBe("white");
+    // The same string the wrapper carries is the board's own name.
+    expect(attrOf(board, "data-label")).toBe(attrOf(wrapper, "aria-label"));
+    expect(html, "the island draws no board of its own").not.toMatch(/data-square=|data-piece=/);
+  });
+
+  it("hands the board a view-only configuration: nothing movable, never re-synced, a move handler that does nothing, a translator that is never asked", () => {
+    const board = tagOf(html, "stub-board");
+    expect(attrOf(board, "data-view-only")).toBe("true");
+    expect(attrOf(board, "data-movable")).toBe("false");
+    expect(attrOf(board, "data-sync-key")).toBe("0");
+    expect(attrOf(board, "data-on-move")).toBe("function");
+    expect(attrOf(board, "data-t")).toBe("function");
+    // View-only never opens the promotion picker, the only place the board reads its translator: asked, it refuses by name.
+    expect(() => NEVER_ASKED("externalPlay.room.promote.title")).toThrow(/externalPlay\.room\.promote\.title/);
+  });
+
+  it("every ply hands the board the position and the last move of THAT ply, taken from the game: 34 positions checked", () => {
+    let checked = 0;
+    for (let n = 0; n <= TOTAL; n++) {
+      const page = draw(at(2, n));
+      const board = tagOf(page, "stub-board");
+      expect(attrOf(board, "data-fen"), `the FEN at ply ${n}`).toBe(OPERA_GAME.fens[n]);
+      const move = n === 0 ? null : OPERA_GAME.plies[n - 1]!;
+      expect(attrOf(board, "data-last"), `the last move at ply ${n}`).toBe(move ? `${move.from}${move.to}` : "none");
+      // The accessible name rides with the position: the same wrapper, rebuilt for the ply.
+      expect(attrOf(tagOf(page, "chess-board"), "data-ply"), `the wrapper at ply ${n}`).toBe(String(n));
+      checked++;
+    }
+    expect(checked).toBe(TOTAL + 1);
+  });
+
+  it("the beats that are not the game mount no board", () => {
+    let checked = 0;
+    for (const step of [1, 3, 4] as const) {
+      expect(tagOf(draw(at(step)), "stub-board"), `beat ${step}`).toBe("");
+      checked++;
+    }
+    expect(checked).toBe(3);
   });
 
   it("lists every move, two to a row, with no move marked as current at the start (17 rows, 33 plies)", () => {
@@ -170,15 +240,19 @@ describe("ChessDemo server render: beat 2, the game on Seazn's board", () => {
     expect(count(mid, /aria-current="true"/g)).toBe(1);
     expect(innerOf(mid, "chess-ply")).toBe(`After ${moveText(ply, move.san)}`);
     expect(tagOf(mid, "chess-board")).toContain(`After ${moveText(ply, move.san)}`);
-    const lit = [...mid.matchAll(/data-square="([a-h][1-8])"[^>]*data-last=""/g)].map((m) => m[1]).sort();
-    expect(lit).toEqual([move.from, move.to].sort());
+    expect(attrOf(tagOf(mid, "stub-board"), "data-last")).toBe(`${move.from}${move.to}`);
     expect(tagOf(mid, "chess-back")).toContain('aria-disabled="false"');
-    // The position really moved: 4.dxe5 (ply 7) and 4...Bxf3 (ply 8) each take a piece, so 32 pieces become 31, then 30.
-    expect([0, 7, 8].map((n) => count(draw(at(2, n)), /data-piece="/g))).toEqual([32, 31, 30]);
+    // The position really moved: every capture in the score sheet takes a piece off the board the island passes along.
+    const piecesAt = (n: number) => attrOf(tagOf(draw(at(2, n)), "stub-board"), "data-fen")!.split(" ")[0]!.replace(/[^a-zA-Z]/g, "").length;
+    const takenBy = (n: number) => OPERA_GAME.plies.slice(0, n).filter((p) => p.san.includes("x")).length;
+    expect(takenBy(8), "the game has captures by ply 8").toBeGreaterThan(0);
+    expect([0, 7, 8].map(piecesAt)).toEqual([0, 7, 8].map((n) => 32 - takenBy(n)));
   });
 
-  it("at the last move Forward is disabled and the final position has Black's king on e8 in the description", () => {
+  it("at the last move Forward is disabled, the board gets the mate position, and the description has Black's king on e8", () => {
     const end = draw(at(2, TOTAL));
+    expect(attrOf(tagOf(end, "stub-board"), "data-fen")).toBe(OPERA_GAME.fens.at(-1));
+    expect(attrOf(tagOf(end, "stub-board"), "data-last")).toBe("d1d8");
     expect(tagOf(end, "chess-forward")).toContain('aria-disabled="true"');
     expect(tagOf(end, "chess-back")).toContain('aria-disabled="false"');
     expect(tagOf(end, "chess-board")).toMatch(/label:black: [^"]*label:piece\.k e8/);
@@ -337,6 +411,12 @@ describe("the island stays light", () => {
       expect(i.from, file).not.toMatch(/^@seazn\/engine|^chess\.js/);
       if (/chess-rules|chess-demo-game/.test(i.from)) expect(i.type, `${file} imports ${i.from} as a value`).toBe(true);
     }
+  });
+
+  it("the product's board is reached by one lazy, client-only import (chessground itself stays behind the licence loader: licence-isolation.test.ts scans this file too)", () => {
+    const src = readFileSync(join(__dirname, "..", "chess-demo.tsx"), "utf8");
+    expect(src).toContain('dynamic(() => import("@/components/public-site/match-room/board"), { ssr: false })');
+    expect(importsOf("chess-demo.tsx").filter((i) => /match-room\/board/.test(i.from)), "no static import of the board").toEqual([]);
   });
 
   it("the island does import the two server modules' types (so the scan above is looking at something)", () => {

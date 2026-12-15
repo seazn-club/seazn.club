@@ -13,7 +13,8 @@ const PUBLISHED = (
 ).split(" ");
 // The known final position: Black's king on e8 mated by the rook on d8 (Black to move, no moves).
 const FINAL_FEN = "1n1Rkb1r/p4ppp/4q3/4p1B1/4P3/8/PPP2PPP/2K5 b k - 1 17";
-const START_PLACEMENT = "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR";
+// The standard starting position, as the rules of chess declare it.
+const START_FEN = "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1";
 
 const placementOf = (fen: string) => fen.split(" ")[0]!;
 const squaresOf = (placement: string) =>
@@ -34,14 +35,27 @@ describe("the demo game", () => {
   });
 
   it("has one position for the start and one for every ply, and the first is the starting position", () => {
-    expect(OPERA_GAME.placements).toHaveLength(OPERA_GAME.plies.length + 1);
-    expect(OPERA_GAME.placements[0]).toBe(START_PLACEMENT);
+    expect(OPERA_GAME.fens).toHaveLength(OPERA_GAME.plies.length + 1);
+    expect(OPERA_GAME.fens[0]).toBe(START_FEN);
+  });
+
+  it("every position is a FULL FEN (the product's board derives check from it): six fields, the side to move alternating from White (34 checked)", () => {
+    let checked = 0;
+    for (const [i, fen] of OPERA_GAME.fens.entries()) {
+      const fields = fen.split(" ");
+      expect(fields, `position ${i} has six FEN fields`).toHaveLength(6);
+      expect(fields[1], `position ${i}: side to move`).toBe(i % 2 === 0 ? "w" : "b");
+      // chess.js refuses a FEN it cannot load.
+      expect(() => new Chess(fen), `position ${i} loads`).not.toThrow();
+      checked++;
+    }
+    expect(checked).toBe(34);
   });
 
   it("every ply is legal and every position is the one an independent replay reaches (34 positions checked)", () => {
     const chess = new Chess();
     let checked = 0;
-    expect(OPERA_GAME.placements[0]).toBe(placementOf(chess.fen()));
+    expect(OPERA_GAME.fens[0]).toBe(chess.fen());
     checked++;
     for (const [i, san] of PUBLISHED.entries()) {
       // chess.js throws on an illegal move: reaching the next line is the legality proof.
@@ -49,7 +63,7 @@ describe("the demo game", () => {
       const ply = OPERA_GAME.plies[i]!;
       expect(ply.from, `ply ${i + 1} from`).toBe(m.from);
       expect(ply.to, `ply ${i + 1} to`).toBe(m.to);
-      expect(OPERA_GAME.placements[i + 1], `position after ply ${i + 1} (${san})`).toBe(placementOf(chess.fen()));
+      expect(OPERA_GAME.fens[i + 1], `position after ply ${i + 1} (${san})`).toBe(chess.fen());
       checked++;
     }
     expect(checked).toBe(34);
@@ -60,7 +74,7 @@ describe("the demo game", () => {
     for (const san of PUBLISHED) chess.move(san);
     expect(chess.fen()).toBe(FINAL_FEN);
     expect(chess.isCheckmate()).toBe(true);
-    expect(OPERA_GAME.placements.at(-1)).toBe(placementOf(FINAL_FEN));
+    expect(OPERA_GAME.fens.at(-1)).toBe(FINAL_FEN);
     expect(OPERA_GAME.plies.at(-1)!.san).toBe("Rd8#");
     // Only the last ply ends the game: a mate anywhere earlier would make the list illegal.
     expect(OPERA_GAME.plies.filter((p) => p.san.endsWith("#"))).toHaveLength(1);
@@ -69,7 +83,7 @@ describe("the demo game", () => {
   it("each ply's last-move squares are consistent with its position: from is empty, to holds the mover (33 plies)", () => {
     let checked = 0;
     for (const [i, ply] of OPERA_GAME.plies.entries()) {
-      const squares = squaresOf(OPERA_GAME.placements[i + 1]!);
+      const squares = squaresOf(placementOf(OPERA_GAME.fens[i + 1]!));
       const at = (sq: string) => squares[(8 - Number(sq[1])) * 8 + (sq.charCodeAt(0) - 97)];
       expect(at(ply.from), `ply ${i + 1}: ${ply.from} is empty after ${ply.san}`).toBeNull();
       const mover = at(ply.to);
@@ -83,11 +97,35 @@ describe("the demo game", () => {
 
   it("captures show: the position after 4.dxe5 has one black pawn fewer than the position before it", () => {
     const count = (placement: string, piece: string) => [...placement].filter((c) => c === piece).length;
-    const before = OPERA_GAME.placements[6]!; // after 3...Bg4
-    const after = OPERA_GAME.placements[7]!; // after 4.dxe5
+    const before = placementOf(OPERA_GAME.fens[6]!); // after 3...Bg4
+    const after = placementOf(OPERA_GAME.fens[7]!); // after 4.dxe5
     expect(OPERA_GAME.plies[6]!.san).toBe("dxe5");
     expect(count(after, "p")).toBe(count(before, "p") - 1);
     expect(count(after, "P")).toBe(count(before, "P"));
+  });
+
+  it("the last move is the rook's d1 to d8, and its position has Black's king on e8 in check: what the board will light (33 plies)", () => {
+    const last = OPERA_GAME.plies.at(-1)!;
+    expect([last.from, last.to]).toEqual(["d1", "d8"]);
+    const mated = new Chess(OPERA_GAME.fens.at(-1)!);
+    expect(mated.isCheck()).toBe(true);
+    expect(mated.turn()).toBe("b");
+    const king = mated.board().flat().find((sq) => sq?.type === "k" && sq.color === "b");
+    expect(king?.square).toBe("e8");
+    // Board.tsx reads the highlight from the FEN alone: a position is in check exactly when the move into it is written with + or #.
+    let checked = 0;
+    for (const [i, ply] of OPERA_GAME.plies.entries()) {
+      expect(new Chess(OPERA_GAME.fens[i + 1]!).isCheck(), `ply ${i + 1} (${ply.san})`).toBe(/[+#]$/.test(ply.san));
+      checked++;
+    }
+    expect(checked).toBe(33);
+    expect(OPERA_GAME.plies.filter((p) => p.san.endsWith("+")).length, "the game has checks before the mate").toBeGreaterThan(0);
+  });
+
+  it("castling's last move is the king's squares: 12.O-O-O is e1 to c1", () => {
+    const castle = OPERA_GAME.plies[22]!;
+    expect(castle.san).toBe("O-O-O");
+    expect([castle.from, castle.to]).toEqual(["e1", "c1"]);
   });
 
   it("buildDemoGame refuses a move list with an illegal move, naming it", () => {

@@ -41,6 +41,8 @@ const advanceTo = (step: number) => {
   while (s.step < step) s = run(s, { type: "next" });
   return s;
 };
+/** The piece placement (the first field) of each of the game's 34 positions. */
+const PLACEMENTS = OPERA_GAME.fens.map((fen) => fen.split(" ")[0]!);
 const PLAYERS: DemoPlayers = { white: "Neha Patel", black: "Arjun Nair", others: ["Isha Rao", "Rohan Das"] };
 
 describe("chess rules come from the engine", () => {
@@ -215,7 +217,7 @@ describe("the journey: the board", () => {
   it("cells() lays every position out as 64 squares, a8 first, with 32 pieces at the start and none lost-and-found (34 positions)", () => {
     let checked = 0;
     let previous = 32;
-    for (const placement of OPERA_GAME.placements) {
+    for (const placement of PLACEMENTS) {
       const grid = cells(placement);
       expect(grid).toHaveLength(64);
       expect(grid[0]!.square).toBe("a8");
@@ -227,19 +229,11 @@ describe("the journey: the board", () => {
       checked++;
     }
     expect(checked).toBe(34);
-    expect(cells(OPERA_GAME.placements[0]!).filter((c) => c.piece !== null)).toHaveLength(32);
-  });
-
-  it("a1 is a dark square and a8 a light one, whatever is on them", () => {
-    const grid = cells(OPERA_GAME.placements[0]!);
-    expect(grid.find((c) => c.square === "a1")!.dark).toBe(true);
-    expect(grid.find((c) => c.square === "a8")!.dark).toBe(false);
-    expect(grid.find((c) => c.square === "h1")!.dark).toBe(false);
-    expect(grid.filter((c) => c.dark)).toHaveLength(32);
+    expect(cells(PLACEMENTS[0]!).filter((c) => c.piece !== null)).toHaveLength(32);
   });
 
   it("piecesOf() reads the mate position: Black's king on e8, White's rook on d8 and king on c1", () => {
-    const end = piecesOf(OPERA_GAME.placements.at(-1)!);
+    const end = piecesOf(PLACEMENTS.at(-1)!);
     expect(end.find((p) => p.side === "black" && p.piece === "k")!.square).toBe("e8");
     expect(end.find((p) => p.side === "white" && p.piece === "k")!.square).toBe("c1");
     expect(end.filter((p) => p.side === "white" && p.piece === "r").map((p) => p.square)).toEqual(["d8"]);

@@ -23,8 +23,8 @@ export type Step = (typeof STEPS)[number];
 /** The demo follows one board. */
 export const BOARD = 1;
 
-/** How the demo's game ends. It must be one the engine has on the decisive side (the test pins it), so the result card
- *  cannot name a method the pad does not know. The game ends in mate: the last mover wins. */
+/** How the demo's game ends. It must be one the engine has on the decisive side (the test pins it), and the result card
+ *  names it by this id, so it cannot show a method the pad does not know. The game ends in mate: the last mover wins. */
 export const RESULT_METHOD = "checkmate" as const;
 
 /** 18:05, a static opening value so the demo and its tests are deterministic. */
@@ -155,9 +155,9 @@ export function standings(outcome: Outcome, p: ChessRules["points"], players: De
 }
 
 export type Piece = "k" | "q" | "r" | "b" | "n" | "p";
-export type Cell = { square: string; /** FEN letter: upper case is White's. */ piece: string | null; dark: boolean };
+export type Cell = { square: string; /** FEN letter: upper case is White's. */ piece: string | null };
 
-/** The 64 squares of a piece placement in drawing order, a8 first, White at the bottom. */
+/** The 64 squares of a piece placement (the first field of a FEN) in reading order, a8 first. */
 export function cells(placement: string): Cell[] {
   const out: Cell[] = [];
   const ranks = placement.split("/");
@@ -168,7 +168,7 @@ export function cells(placement: string): Cell[] {
       const gap = /[1-8]/.test(ch) ? Number(ch) : 0;
       const n = gap || 1;
       for (let k = 0; k < n; k++, c++) {
-        out.push({ square: `${"abcdefgh"[c]}${8 - r}`, piece: gap ? null : ch, dark: (r + c) % 2 === 1 });
+        out.push({ square: `${"abcdefgh"[c]}${8 - r}`, piece: gap ? null : ch });
       }
     }
     if (c !== 8) throw new Error(`chess demo: rank ${8 - r} of "${placement}" is not 8 squares`);
