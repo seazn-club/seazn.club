@@ -110,6 +110,7 @@ Owner, 2026-12-15: no short form on the board. The division builder's Schedule s
 **Interfaces:** Produces `openingDay(i: { proposalDay: string | null; firstMatchDay: string | null; divisionStart: string | null; competitionStart: string | null; today: string }): string`, first non-null in that order.
 
 - [ ] Failing test: each of the five inputs wins when those before it are null.
+- [ ] In the court picker, "+ Add court" sits after the court buttons inside an opened venue. `courtGroups` leaves out a venue with no courts today, so the picker must list those venues too ("No courts yet"), or the first court of a new venue cannot be added there. Other users of `courtGroups` keep their behaviour.
 - [ ] Implement. "+ Add court" reuses the Directory's court form and its create action (find it; do not write a second form), then adds the new court to the division's picked courts. Editors only.
 - [ ] e2e: add a court from the board; its column appears.
 - [ ] Commit `feat(board): add a court in place, open on the event day`.
