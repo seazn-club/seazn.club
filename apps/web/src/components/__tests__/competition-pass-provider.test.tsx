@@ -19,9 +19,12 @@ import {
   usePassLockReason,
   usePassRung,
   useLimitStep,
-  useProSalePercent,
+  useProSale,
   usePassDiscountPercent,
   CompetitionPassRowScope,
+  mergeSale,
+  parseSalePercents,
+  type SaleTerms,
 } from "@/components/competition-pass-provider";
 import { onSale } from "@/lib/on-sale";
 import { PASS_KEYS } from "@/lib/currency";
@@ -531,24 +534,32 @@ describe("useLimitStep", () => {
   });
 });
 
-// The Pro sale's percent (discount switch, Task 4): carried from the layout to every gate beneath it, absent by default so an org-level page
-// (no provider) and a layout that leaves it out read the list price, exactly as before the switch existed.
-describe("useProSalePercent", () => {
+// The Pro sale (percent AND length in months, ONE value so a mount cannot quote the percent and forget the length): carried from the layout to
+// every gate beneath it. Absent by default, so an org-level page (no provider) and a layout that leaves it out read the list price, exactly as
+// before the switch existed; a value with no valid months reads as no sale.
+describe("useProSale", () => {
   function SaleProbe() {
-    return <span>{`sale:${useProSalePercent()}`}</span>;
+    const sale = useProSale();
+    return <span>{sale === null ? "sale:null" : `sale:${sale.percent}/${sale.months}`}</span>;
   }
   it("is null with no provider, and null where the provider is mounted without it", () => {
     expect(renderToStaticMarkup(<SaleProbe />)).toContain("sale:null");
     expect(renderToStaticMarkup(<CompetitionPassProvider passKey={null}><SaleProbe /></CompetitionPassProvider>)).toContain("sale:null");
   });
-  it("carries the percent the layout judged, for any stored percent (5, 50, 90), and an explicit null stays null", () => {
+  it("carries the percent and the length the layout judged, for any stored percent (5, 50, 90) and length (1, 3, 12), and an explicit null stays null", () => {
     let checked = 0;
-    for (const percent of [5, 50, 90]) {
-      expect(renderToStaticMarkup(<CompetitionPassProvider passKey={null} proSalePercent={percent}><SaleProbe /></CompetitionPassProvider>)).toContain(`sale:${percent}`);
+    for (const [percent, months] of [[5, 1], [50, 3], [90, 12]] as const) {
+      expect(renderToStaticMarkup(<CompetitionPassProvider passKey={null} proSale={{ percent, months }}><SaleProbe /></CompetitionPassProvider>)).toContain(`sale:${percent}/${months}`);
       checked++;
     }
-    expect(renderToStaticMarkup(<CompetitionPassProvider passKey={null} proSalePercent={null}><SaleProbe /></CompetitionPassProvider>)).toContain("sale:null");
+    expect(renderToStaticMarkup(<CompetitionPassProvider passKey={null} proSale={null}><SaleProbe /></CompetitionPassProvider>)).toContain("sale:null");
     expect(checked).toBe(3);
+  });
+  it("a percent that arrives with no valid months is read as NO sale, never as a guessed one-month sale", () => {
+    for (const bad of [undefined, 0, 13, 1.5]) {
+      const sale = { percent: 50, months: bad } as unknown as { percent: number; months: number };
+      expect(renderToStaticMarkup(<CompetitionPassProvider passKey={null} proSale={sale}><SaleProbe /></CompetitionPassProvider>), String(bad)).toContain("sale:null");
+    }
   });
 });
 
@@ -573,10 +584,10 @@ describe("usePassDiscountPercent", () => {
   });
   it("is its own fact: the Pro sale's percent never reads as the pass's, nor the reverse", () => {
     function Both() {
-      return <span>{`pass:${usePassDiscountPercent()} pro:${useProSalePercent()}`}</span>;
+      return <span>{`pass:${usePassDiscountPercent()} pro:${useProSale()?.percent ?? null}`}</span>;
     }
-    expect(renderToStaticMarkup(<CompetitionPassProvider passKey={null} discountPercent={20} proSalePercent={30}><Both /></CompetitionPassProvider>)).toContain("pass:20 pro:30");
-    expect(renderToStaticMarkup(<CompetitionPassProvider passKey={null} proSalePercent={30}><Both /></CompetitionPassProvider>)).toContain("pass:null pro:30");
+    expect(renderToStaticMarkup(<CompetitionPassProvider passKey={null} discountPercent={20} proSale={{ percent: 30, months: 1 }}><Both /></CompetitionPassProvider>)).toContain("pass:20 pro:30");
+    expect(renderToStaticMarkup(<CompetitionPassProvider passKey={null} proSale={{ percent: 30, months: 1 }}><Both /></CompetitionPassProvider>)).toContain("pass:null pro:30");
     expect(renderToStaticMarkup(<CompetitionPassProvider passKey={null} discountPercent={20}><Both /></CompetitionPassProvider>)).toContain("pass:20 pro:null");
   });
   it("survives a page's row scope: restating the pass's row for a subtree does not drop the layout's sale", () => {
@@ -589,5 +600,86 @@ describe("usePassDiscountPercent", () => {
         </CompetitionPassProvider>,
       ),
     ).toContain("pass-sale:50");
+  });
+});
+
+// The sale terms a competition page shows are read PER REQUEST (billing redesign PR 6, Task 5). The layout is built once and kept while a visitor
+// moves between the pages below it, so the percent it carried can be older than the visit: the provider asks `GET /api/billing/sale-percents` on
+// mount and on every navigation and merges the answer over what the layout rendered. The merge is pure, so it is asserted here; the effect that
+// fetches (a click and a client fetch, which vitest here cannot run) is asserted in the browser by the stale-percent e2e.
+describe("mergeSale", () => {
+  const ssr: SaleTerms = { proSale: { percent: 35, months: 1 }, passPercent: 20 };
+
+  it("a fetch that has not answered (or failed) keeps the layout's values: the offline first paint", () => {
+    expect(mergeSale(ssr, null, true)).toEqual(ssr);
+  });
+
+  it("an answer that says what the layout said returns the layout's own object, so the context value does not change mid-hydration", () => {
+    // A new object here is a new context value on the first fetch, which client-renders a still-hydrating Suspense boundary and leaves its
+    // streamed server copy in the page (the e2e saw two stage cards with one id at 768).
+    expect(mergeSale(ssr, { proSale: { percent: 35, months: 1 }, passPercent: 20 }, true)).toBe(ssr);
+    const none: SaleTerms = { proSale: null, passPercent: null };
+    expect(mergeSale(none, { proSale: null, passPercent: 35 }, false)).toBe(none);
+  });
+
+  it("fetched Pro terms replace the layout's, the percent and the length together", () => {
+    expect(mergeSale(ssr, { proSale: { percent: 50, months: 3 }, passPercent: 20 }, true).proSale).toEqual({ percent: 50, months: 3 });
+  });
+
+  it("the layout kept an old Pro percent: the fetch says there is no sale now, so the merged Pro sale is null", () => {
+    expect(mergeSale(ssr, { proSale: null, passPercent: 20 }, true).proSale).toBeNull();
+  });
+
+  it("a Pro sale switched on after the layout rendered reaches it: the layout said none, the fetch says 50", () => {
+    expect(mergeSale({ proSale: null, passPercent: null }, { proSale: { percent: 50, months: 1 }, passPercent: null }, true).proSale).toEqual({ percent: 50, months: 1 });
+  });
+
+  it("the pass percent follows the fetch where the layout had one to sell: a changed percent, and a switched-off sale", () => {
+    expect(mergeSale(ssr, { proSale: null, passPercent: 40 }, true).passPercent).toBe(40);
+    expect(mergeSale(ssr, { proSale: null, passPercent: null }, true).passPercent).toBeNull();
+  });
+
+  it("a pass sale switched on after the layout rendered reaches a competition that IS sellable: the layout said none, the fetch says 20", () => {
+    expect(mergeSale({ proSale: null, passPercent: null }, { proSale: null, passPercent: 20 }, true).passPercent).toBe(20);
+  });
+
+  it("a competition with NOTHING to sell stays null although the organisation's fetch says 35 (the pass quote is per competition)", () => {
+    expect(mergeSale({ proSale: null, passPercent: null }, { proSale: null, passPercent: 35 }, false).passPercent).toBeNull();
+  });
+});
+
+describe("parseSalePercents", () => {
+  const body = (data: unknown) => ({ ok: true, data });
+
+  it("reads the route's answer into the same shape the layout hands the provider", () => {
+    expect(parseSalePercents(body({ pro_percent: 50, pro_months: 3, pass_percent: 35 }))).toEqual({ proSale: { percent: 50, months: 3 }, passPercent: 35 });
+    expect(parseSalePercents(body({ pro_percent: null, pro_months: null, pass_percent: null }))).toEqual({ proSale: null, passPercent: null });
+  });
+
+  it("a Pro percent with no valid length is NO Pro sale, never a guessed one-month sale", () => {
+    expect(parseSalePercents(body({ pro_percent: 50, pro_months: null, pass_percent: 35 }))).toEqual({ proSale: null, passPercent: 35 });
+  });
+
+  it("an answer that is not the route's (an error body, nothing, the wrong shape) is a failed fetch: null, so the layout's values stand", () => {
+    let checked = 0;
+    for (const bad of [{ ok: false, error: "Not authenticated" }, null, undefined, "x", { ok: true }, body(null), body({ pro_percent: "50", pro_months: 1, pass_percent: null })]) {
+      expect(parseSalePercents(bad), JSON.stringify(bad)).toBeNull();
+      checked++;
+    }
+    expect(checked).toBe(7);
+  });
+});
+
+describe("CompetitionPassProvider with an orgSlug", () => {
+  it("first paint is what the layout rendered: the fetch only improves it after mount", () => {
+    function Both() {
+      return <span>{`pro:${useProSale()?.percent ?? null} pass:${usePassDiscountPercent()}`}</span>;
+    }
+    const html = renderToStaticMarkup(
+      <CompetitionPassProvider passKey={null} orgSlug="riverside" proSale={{ percent: 35, months: 2 }} discountPercent={20}>
+        <Both />
+      </CompetitionPassProvider>,
+    );
+    expect(html).toContain("pro:35 pass:20");
   });
 });

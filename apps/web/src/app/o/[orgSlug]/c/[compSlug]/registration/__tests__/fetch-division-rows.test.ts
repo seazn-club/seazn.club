@@ -4,7 +4,7 @@
 // cannot prove the SQL itself is valid or that the LEFT JOIN / coalesce /
 // SPOT_HOLDERS subquery behave as claimed against a real database. That is
 // what this file is for — real Postgres required, skipped without
-// DATABASE_URL (repo convention, e.g. add-ons-tab.test.ts).
+// DATABASE_URL (repo convention, e.g. billing-groups.test.ts).
 import { describe, expect, it } from "vitest";
 import { fetchDivisionRows, fetchOrgCurrency, fetchOrgCardUnsupportedCurrency } from "../data";
 import {

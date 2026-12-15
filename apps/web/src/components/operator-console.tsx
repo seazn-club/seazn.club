@@ -55,7 +55,7 @@ export function OperatorConsole({
   const [editing, setEditing] = useState<Member | null>(null);
 
   return (
-    <section data-operator-console className="card mb-6 p-5">
+    <section data-operator-console className="card min-w-0 p-5">
       <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
         <div>
           <h2 className="text-xs font-semibold uppercase tracking-wide text-purple-600">
@@ -79,24 +79,21 @@ export function OperatorConsole({
         />
       </div>
 
-      {/* Members table lives in a scroll-x container so the page never
-          h-scrolls at 375px; the four columns keep a sensible min width.
-          tabIndex/role/aria make the scroll region keyboard-reachable (axe). */}
-      <div
-        className="scroll-x scroll-x-fade -mx-1 px-1"
-        tabIndex={0}
-        role="region"
-        aria-label={t(dict, "billing.operator.col.org")}
-      >
-        <table className="w-full min-w-[32rem] text-left text-sm">
-          <thead>
+      {/* The members table sits in the half-width column of the billing page, where a table with a minimum width clipped its right-hand
+          cells. The wrapper is the container the layout reads: below 32rem of ITS width every row is a block, the organisation on a line of
+          its own and the cap and the burn under it, each with the column's name (the header row is hidden then); from 32rem it is the three
+          column table, fixed so the organisation column takes what is left and truncates. Nothing can run past the card either way, so it is
+          not a scroll region. The markup stays a table, one `tbody tr` per member, which the walkthrough reads. */}
+      <div className="@container min-w-0">
+        <table className="block w-full text-left text-sm @lg:table @lg:table-fixed">
+          <thead className="hidden @lg:table-header-group">
             <tr className="border-b border-purple-100 text-xs uppercase tracking-wide text-slate-400">
               <th className="py-2 pr-3 font-medium">{t(dict, "billing.operator.col.org")}</th>
-              <th className="py-2 pr-3 font-medium">{t(dict, "billing.operator.col.cap")}</th>
-              <th className="py-2 font-medium">{t(dict, "billing.operator.col.used")}</th>
+              <th className="w-36 py-2 pr-3 font-medium">{t(dict, "billing.operator.col.cap")}</th>
+              <th className="w-44 py-2 font-medium">{t(dict, "billing.operator.col.used")}</th>
             </tr>
           </thead>
-          <tbody>
+          <tbody className="block @lg:table-row-group">
             {members.map((m) => {
               const unlimited = m.monthlyCap === null;
               const pct =
@@ -104,14 +101,18 @@ export function OperatorConsole({
                   ? null
                   : Math.min((m.spentThisPeriod / m.monthlyCap) * 100, 100);
               return (
-                <tr key={m.orgId} className="border-b border-purple-50 last:border-0">
-                  <td className="py-3 pr-3">
-                    <span className="flex min-w-0 items-center gap-2">
-                      <Building2 className="h-4 w-4 shrink-0 text-slate-400" aria-hidden />
-                      <span className="truncate text-slate-800">{m.orgName}</span>
+                <tr
+                  key={m.orgId}
+                  className="grid grid-cols-[auto_minmax(0,1fr)] items-start gap-x-3 gap-y-1 border-b border-purple-50 py-3 last:border-0 @lg:table-row @lg:py-0"
+                >
+                  <td className="col-span-2 min-w-0 @lg:table-cell @lg:py-3 @lg:pr-3">
+                    <span className="flex min-w-0 items-start gap-2 @lg:items-center">
+                      <Building2 className="mt-0.5 h-4 w-4 shrink-0 text-slate-400 @lg:mt-0" aria-hidden />
+                      <span className="min-w-0 break-words text-slate-800 @lg:truncate">{m.orgName}</span>
                     </span>
                   </td>
-                  <td className="whitespace-nowrap py-3 pr-3">
+                  <td className="whitespace-nowrap @lg:table-cell @lg:py-3 @lg:pr-3">
+                    <span className="block px-2 text-xs text-slate-400 @lg:hidden">{t(dict, "billing.operator.col.cap")}</span>
                     <button
                       type="button"
                       data-testid="allocation-cap"
@@ -124,8 +125,9 @@ export function OperatorConsole({
                       <span className="text-xs text-purple-600">{t(dict, "billing.operator.edit")}</span>
                     </button>
                   </td>
-                  <td className="py-3">
-                    <div className="flex items-center gap-2 tabular-nums text-slate-700">
+                  <td className="min-w-0 @lg:table-cell @lg:py-3">
+                    <span className="block text-xs text-slate-400 @lg:hidden">{t(dict, "billing.operator.col.used")}</span>
+                    <div className="flex flex-wrap items-center gap-x-2 tabular-nums text-slate-700">
                       <span className="font-medium">{m.spentThisPeriod}</span>
                       <span className="text-xs text-slate-400">
                         {unlimited

@@ -13,6 +13,7 @@ import {
   setOrgSubscriptionSql,
   splitOrgIntoOwnGroupSql,
 } from "./helpers";
+import { en } from "./discount-kit";
 
 // The billing-group panel (spec 2026-07-21 billing-groups §Operations) — what
 // a payer actually SEES on a bill that covers several organisations.
@@ -129,6 +130,29 @@ test.describe.serial("billing groups", () => {
     await expect(panel.getByText(`Group B ${TAG}`)).toBeVisible();
   });
 
+  // Task 10 (plan & billing redesign): ONE helper (`orgFacts`) feeds the summary's "N of M organisations" and the panel's own count, so the
+  // two cannot disagree. This is the page-level proof: the number the panel prints for the bill and the room it quotes are the number and
+  // the cap the summary prints, read off the same loaded page, on a bill of two.
+  test("the summary's N of M is the panel's count and its room", async ({ page }) => {
+    await baseline();
+    await activate(page, orgA);
+    await page.goto("/settings/billing");
+    const panel = panelOf(page);
+    await expect(panel).toBeVisible({ timeout: 20_000 });
+    const head = (await panel.getByTestId("billing-group-head").innerText()).replace(/\s+/g, " ").trim();
+    const roomLead = en("billing.group.capacity", { max: "\u0000" }).split("\u0000")[0]!;
+    const room = new RegExp(roomLead.replace(/[.*+?^$()|[\]\\{}]/g, "\\$&") + "(\\d+)").exec(head);
+    expect(room, `premise: the open bill quotes its room in "${head}"`).not.toBeNull();
+    const onBill = Number(/^(\d+)/.exec(head)![1]);
+    const max = Number(room![1]);
+    expect(onBill, "premise: the baseline bill holds A and B").toBe(2);
+    expect(max, "premise: the room is more than the count, so the summary prints the 'of' form").toBeGreaterThan(onBill);
+    await expect(
+      page.getByTestId("billing-summary-orgs"),
+      "the summary counts the same organisations against the same room",
+    ).toContainText(en("billing.summary.orgsOf", { count: onBill, max }));
+  });
+
   test("the two counts stay two numbers when a paid slot is free", async ({ page }) => {
     // THE case this panel exists for. Four seats paid, two organisations on
     // the bill: a single "2 of 4" would price the next move as a purchase when
@@ -140,7 +164,7 @@ test.describe.serial("billing groups", () => {
     await page.goto("/settings/billing");
     const panel = panelOf(page);
     await expect(panel).toBeVisible({ timeout: 20_000 });
-    await expect(panel.getByText("On this bill: 2 · Seats paid for: 4")).toBeVisible();
+    await expect(panel.getByTestId("billing-group-head")).toHaveText(/^2 organisations\b/);
     // And the freed slots are named, with their number, not merely implied.
     await expect(panel.getByText(/Paid slots free until renewal: 2\b/)).toBeVisible();
     await expect(panel.getByText(/costs nothing/)).toBeVisible();
@@ -152,7 +176,7 @@ test.describe.serial("billing groups", () => {
     await page.goto("/settings/billing");
     const panel = panelOf(page);
     await expect(panel).toBeVisible({ timeout: 20_000 });
-    await expect(panel.getByText("On this bill: 2 · Seats paid for: 2")).toBeVisible();
+    await expect(panel.getByTestId("billing-group-head")).toHaveText(/^2 organisations\b/);
     await expect(panel.getByText(/Paid slots free until renewal/)).toHaveCount(0);
   });
 
@@ -494,7 +518,7 @@ test.describe.serial("billing groups", () => {
     await page.goto("/settings/billing");
     const panel = panelOf(page);
     await expect(panel).toBeVisible({ timeout: 20_000 });
-    await expect(panel.getByText("On this bill: 2 · Seats paid for: 0")).toBeVisible();
+    await expect(panel.getByTestId("billing-group-head")).toHaveText(/^2 organisations\b/);
     // Zero seats against two live orgs is a group Stripe has never confirmed —
     // it must not read as two free slots.
     await expect(panel.getByText(/Paid slots free until renewal/)).toHaveCount(0);

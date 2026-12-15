@@ -3,7 +3,7 @@ import { platformFeeDefault } from "@/lib/platform-settings";
 import { requireStaff } from "@/lib/admin";
 import { AdminPlatformSettings } from "@/components/admin-platform-settings";
 import { AdminDiscountSettings, type DiscountCards } from "@/components/admin-discount-settings";
-import { DISCOUNT_PRODUCTS } from "@/lib/discount-products";
+import { DISCOUNT_MONTHS_DEFAULT, DISCOUNT_PRODUCTS } from "@/lib/discount-products";
 import { readDiscounts, recentDiscountChanges } from "@/lib/discount-settings";
 
 export const dynamic = "force-dynamic";
@@ -30,6 +30,11 @@ export default async function AdminSettingsPage() {
       {
         on: discounts[p]?.on ?? false,
         percent: discounts[p]?.percent ?? null,
+        // Pro alone has a length. A stored Pro sale with no `months` (written before the field existed) is a one-month sale.
+        months: p === "pro" && discounts[p] ? (discounts[p].months ?? DISCOUNT_MONTHS_DEFAULT) : null,
+        // A sale that is ON but whose Stripe coupon was found deleted (`couponMissingAt`): buyers see no sale and checkout charges list
+        // price, so the card says so. An OFF row keeps the marker but has nothing to act on, so it shows no line.
+        couponMissing: Boolean(discounts[p]?.on && discounts[p]?.couponMissingAt),
         changedAt: discounts[p]?.changedAt ?? null,
         actorEmail: history[i][0]?.actorEmail ?? null,
         history: history[i],

@@ -28,7 +28,7 @@ beforeEach(() => {
 
 describe("discountCouponParams", () => {
   it("an Event Pass coupon is one-use, scoped to the pass product, tagged with the product and the environment", () => {
-    expect(discountCouponParams("event_pass", 50, ["prod_pass"])).toEqual({
+    expect(discountCouponParams("event_pass", 50, ["prod_pass"], 1)).toEqual({
       percent_off: 50,
       duration: "once",
       applies_to: { products: ["prod_pass"] },
@@ -37,10 +37,11 @@ describe("discountCouponParams", () => {
     });
   });
 
-  it("Pro repeats for exactly one month; the packs and the pass are once", () => {
-    expect(discountCouponParams("pro", 50, ["prod_pro"])).toMatchObject({ duration: "repeating", duration_in_months: 1 });
+  it("Pro repeats for the months it is given; the packs and the pass are once, whatever the months", () => {
+    expect(discountCouponParams("pro", 50, ["prod_pro"], 1)).toMatchObject({ duration: "repeating", duration_in_months: 1 });
+    expect(discountCouponParams("pro", 35, ["prod_pro"], 3)).toMatchObject({ duration: "repeating", duration_in_months: 3 });
     for (const product of ["stream_credit_packs", "event_pass"] as const) {
-      const params = discountCouponParams(product, 50, ["prod_x"]);
+      const params = discountCouponParams(product, 50, ["prod_x"], 1);
       expect(params.duration, product).toBe("once");
       expect("duration_in_months" in params, `${product} carries no month count`).toBe(false);
     }
@@ -49,7 +50,7 @@ describe("discountCouponParams", () => {
   it("names the sale after the percent and the product label, for every product", () => {
     expect(DISCOUNT_PRODUCTS).toHaveLength(3);
     for (const product of DISCOUNT_PRODUCTS) {
-      const params = discountCouponParams(product, 35, ["prod_x"]);
+      const params = discountCouponParams(product, 35, ["prod_x"], 1);
       expect(params.name).toBe(`Seazn sale 35%: ${DISCOUNT_PRODUCT_LABEL[product]}`);
       expect(params.percent_off).toBe(35);
       expect(params.metadata).toMatchObject({ seazn_discount: product });
@@ -116,6 +117,14 @@ describe("createDiscountCoupon", () => {
     const [params] = fakeDiscountStripe.createParams();
     expect(params.applies_to).toEqual({ products: [fakeProductFor(PRO_KEYS[0])] });
     expect(params).toMatchObject({ duration: "repeating", duration_in_months: 1, percent_off: 25 });
+  });
+
+  it("Pro's coupon repeats for the months it is minted with, one month when none is given", async () => {
+    await createDiscountCoupon("pro", 35, 3);
+    await createDiscountCoupon("pro", 35);
+    const [three, dflt] = fakeDiscountStripe.createParams();
+    expect(three).toMatchObject({ duration: "repeating", duration_in_months: 3, percent_off: 35 });
+    expect(dflt).toMatchObject({ duration: "repeating", duration_in_months: 1 });
   });
 
   it("mints one coupon per call, each with its own id and no update or delete of an earlier one", async () => {

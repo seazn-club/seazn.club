@@ -16,7 +16,7 @@ import { STREAM_CREDIT_PACKS, streamPackAmountMinor, type StreamCreditPack } fro
 import { TAG, mintLoginPathBySql, withDb } from "./helpers";
 import { money, passMinor, proMinor, salePayMinor } from "./price-kit";
 
-export type UiLocale = "en" | "fr" | "es";
+export type UiLocale = "en" | "fr" | "es" | "nl";
 const DICTS = new Map<string, Record<string, string>>();
 const dictOf = (locale: UiLocale, file: "ui" | "marketing" = "ui"): Record<string, string> => {
   const at = `${locale}/${file}`;

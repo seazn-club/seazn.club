@@ -41,6 +41,11 @@ export interface IntervalPreview {
   newPeriodEnd: string | null;
   /** The recurring amount at the new interval (SET price point, sub currency). */
   renewalAmountMinor: number | null;
+  /** The percent of the subscription's discount that the invoice this preview quotes carries (the amount charged today, or the first charge
+   *  after a trial); null when that invoice carries none, and for an amount coupon (there is no percent to say). */
+  discountPercent: number | null;
+  /** True when that discount covers ONE payment (`discountFirstPaymentOnly`), so the panel may say "first-payment"; meaningful only with a percent. */
+  discountFirstPaymentOnly: boolean;
   /** Echo back to POST /api/billing/interval so actual == previewed. */
   prorationDate: number;
 }
@@ -351,8 +356,115 @@ export interface DiscountSummary {
   id: string;
   /** Coupon name plus the customer-facing code when one was used. */
   label: string;
-  /** e.g. "10% off forever", "£5 off for 3 months". */
+  /** e.g. "10% off forever", "£5 off for 3 months". English-only prose: the billing page renders from the fields below, which it can localise. */
   description: string;
+  /** The coupon's percentage, or null for an amount coupon. */
+  percentOff: number | null;
+  /** The coupon's amount in minor units of `currency`, or null for a percentage coupon. */
+  amountOffMinor: number | null;
+  /** The currency of an amount coupon; null for a percentage coupon. */
+  currency: string | null;
+  /** How long the coupon applies; null when Stripe did not say. */
+  duration: "once" | "repeating" | "forever" | null;
+  /** The month count of a `repeating` coupon; null otherwise. */
+  months: number | null;
+}
+
+/**
+ * The next charge on a subscription, read from Stripe's own upcoming invoice: the one source of every "next charge" figure on the
+ * billing page. Nothing here is computed from a price or a coupon on our side.
+ *
+ * Three bases live on one invoice and a sentence must never mix them (final review I1, I2):
+ *  - `amountMinor`, the invoice TOTAL: what will be charged, after discounts and WITH exclusive tax. Only "Next charge" prints it.
+ *  - `exTaxMinor`, the same total WITHOUT the exclusive tax: the first-payment figure of a sale sentence.
+ *  - `recurringMinor`, what the plan recurs at before any discount and before tax: "You pay" and the sale sentence's "then".
+ * When `taxMinor` is above 0 every figure that is not the total is "plus tax".
+ */
+export interface UpcomingInvoice {
+  /** What will be charged: the invoice `total`, after discounts and with tax. Minor units. */
+  amountMinor: number;
+  /** What the plan recurs at per period: the sum of the invoice's own subscription lines, prorations left out, before any discount and before
+   *  tax. Null when Stripe's line list cannot vouch for it (absent, capped at its page, or no subscription line in it): the card then says
+   *  nothing rather than a guess. Minor units. */
+  recurringMinor: number | null;
+  /** The invoice total without the exclusive tax Stripe added to it. Equal to `amountMinor` when no tax is added. Minor units. */
+  exTaxMinor: number;
+  /** The exclusive tax on the invoice (`total_taxes`); 0 when none is added, and for an inclusive tax, which is already inside every figure. */
+  taxMinor: number;
+  /** The sum of the invoice's `total_discount_amounts`. Minor units; 0 when no discount applies to this invoice. */
+  discountMinor: number;
+  currency: string;
+}
+
+/** A line of an upcoming invoice, as far as `upcomingFrom` reads it: its amount before discounts, and where it came from. */
+interface UpcomingLine {
+  amount: number;
+  parent?: { type?: string; subscription_item_details?: { proration?: boolean } | null } | null;
+}
+
+/** A line is recurring when it is a subscription item's own and not a proration (a one-off invoice item is neither). */
+function isRecurringLine(l: UpcomingLine): boolean {
+  return l.parent?.type === "subscription_item_details" && l.parent.subscription_item_details?.proration === false;
+}
+
+/** The fields of a Stripe invoice (an upcoming-invoice preview) that `upcomingFrom` reads. */
+export function upcomingFrom(invoice: {
+  total: number;
+  subtotal: number;
+  currency: string;
+  total_discount_amounts?: Array<{ amount: number }> | null;
+  total_taxes?: Array<{ amount: number; tax_behavior?: string }> | null;
+  lines?: { data: UpcomingLine[]; has_more?: boolean } | null;
+}): UpcomingInvoice {
+  const recurring = invoice.lines && !invoice.lines.has_more ? invoice.lines.data.filter(isRecurringLine) : [];
+  const taxMinor = (invoice.total_taxes ?? []).reduce((sum, x) => (x.tax_behavior === "exclusive" ? sum + x.amount : sum), 0);
+  return {
+    amountMinor: invoice.total,
+    recurringMinor: recurring.length > 0 ? recurring.reduce((sum, l) => sum + l.amount, 0) : null,
+    exTaxMinor: invoice.total - taxMinor,
+    taxMinor,
+    discountMinor: (invoice.total_discount_amounts ?? []).reduce((sum, d) => sum + d.amount, 0),
+    currency: invoice.currency,
+  };
+}
+
+/**
+ * Whether the subscription's discount is still to come: a discount is attached AND the next invoice still carries it. A discount
+ * already spent on an earlier invoice no longer reduces the next one, and an unknown next invoice (Stripe could not be asked)
+ * announces nothing. This is the one predicate the summary and "Your plan" both read.
+ */
+export function discountUnspent(discount: DiscountSummary | null, upcoming: UpcomingInvoice | null): boolean {
+  return discount !== null && upcoming !== null && upcoming.discountMinor > 0;
+}
+
+/**
+ * Whether a discount covers ONE payment: `once`, or a `repeating` coupon of a single month. The one wording rule: the billing page's discount
+ * line and the interval switch's confirm panel both say "first payment" for exactly these, and a longer or open-ended coupon is named by its
+ * percent alone.
+ */
+export function discountFirstPaymentOnly(discount: DiscountSummary): boolean {
+  return discount.duration === "once" || (discount.duration === "repeating" && discount.months === 1);
+}
+
+/**
+ * The percent the confirm panel of an interval switch says is inside its figure: the subscription's discount, when the preview invoice
+ * Stripe returned really carries it. The same predicate as the billing page's discount line (`discountUnspent`), asked of the previewed
+ * invoice instead of the upcoming one, so the two can never disagree about whether a discount is still to come.
+ */
+export function previewDiscountPercent(
+  discount: DiscountSummary | null,
+  invoice: Parameters<typeof upcomingFrom>[0],
+): number | null {
+  return discountUnspent(discount, upcomingFrom(invoice)) ? (discount?.percentOff ?? null) : null;
+}
+
+/** What the confirm panel reads of a previewed invoice: the percent inside its figure, and whether that discount is the first payment's alone. */
+export function previewDiscountFields(
+  discount: DiscountSummary | null,
+  invoice: Parameters<typeof upcomingFrom>[0],
+): { discountPercent: number | null; discountFirstPaymentOnly: boolean } {
+  const discountPercent = previewDiscountPercent(discount, invoice);
+  return { discountPercent, discountFirstPaymentOnly: discount !== null && discountPercent !== null && discountFirstPaymentOnly(discount) };
 }
 
 const DISCOUNT_SYMBOL: Record<string, string> = { usd: "$", eur: "€", gbp: "£", inr: "₹" };
@@ -408,7 +520,16 @@ export function discountSummary(
         : c.duration === "repeating" && c.duration_in_months
           ? `for ${c.duration_in_months} month${c.duration_in_months === 1 ? "" : "s"}`
           : "";
-  return { id: d.id, label, description: [off, duration].filter(Boolean).join(" ") };
+  return {
+    id: d.id,
+    label,
+    description: [off, duration].filter(Boolean).join(" "),
+    percentOff: typeof c.percent_off === "number" ? c.percent_off : null,
+    amountOffMinor: typeof c.amount_off === "number" ? c.amount_off : null,
+    currency: c.currency ?? null,
+    duration: c.duration === "once" || c.duration === "repeating" || c.duration === "forever" ? c.duration : null,
+    months: typeof c.duration_in_months === "number" ? c.duration_in_months : null,
+  };
 }
 
 /** subscriptions.update params applying a validated promotion code. */

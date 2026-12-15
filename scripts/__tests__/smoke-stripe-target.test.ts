@@ -50,7 +50,7 @@ vi.mock("../smoke/harness.ts", () => {
   };
 });
 
-import { stripeArmTarget } from "../smoke/stripe-target.ts";
+import { stripeArmGate, stripeArmTarget } from "../smoke/stripe-target.ts";
 import { discountSwitchSuite } from "../smoke/suites/discountSwitch.ts";
 
 const LOCAL = ["http://localhost:3000", "http://127.0.0.1:3001", "http://[::1]:3002", "http://localhost"];
@@ -83,6 +83,13 @@ describe("stripeArmTarget: only a server started on this machine may take the St
     expect(checked).toBe(REMOTE.length + 2);
     const remote = stripeArmTarget("https://seazn.club");
     expect(!remote.ok && remote.why, "the reason names the host the run would have hit").toContain("seazn.club");
+  });
+});
+
+describe("stripeArmGate: the one gate every smoke Stripe arm shares (loopback target AND a test-mode key)", () => {
+  it("lets a server started on this machine take the arm when the runner holds a test-mode key", () => {
+    // Fake literal, never the environment's own key.
+    expect(stripeArmGate("http://localhost:3000", "sk_test_x")).toEqual({ ok: true });
   });
 });
 

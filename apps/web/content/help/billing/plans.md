@@ -11,11 +11,11 @@ Every plan runs the same product. Scoring, scheduling, remote scoring from any p
 
 Open **Settings** and choose **Plan & Billing**.
 
-- **Current plan** names your plan and its status.
-- **Usage** counts your active competitions, public dashboards and team members against your plan's limits. ∞ means there is no limit.
+- The card at the top names your plan and its status, and shows what **You pay**. For the person who pays, it also shows the **Next charge** with its date, the **Card** on file and how many organisations are **On this bill**, and offers the one action your plan needs next, such as **Change plan** or **Add a card**.
+- **Usage** has five bars: active competitions, public dashboards, team members, teams and clubs, each against your plan's limit. A bar shows how many you use of the limit, or "no limit" when your plan has none, and turns amber when it is nearly full. **Manage credits** under the bars opens your credits.
 - On Community, the person who pays for the organisation also sees **Upgrade to Pro**, with the two plans side by side.
 
-![The Upgrade to Pro section on Plan & Billing: a Community card with ticks for what it includes and crosses for branded exports, theme colour and live scores updating instantly, a Pro card listing what it adds, and the Start free trial button.](/help/billing/plans-upgrade.webp "What a Community organisation's payer sees on Plan & Billing.")
+![The Upgrade to Pro section on Plan & Billing: a Community card with ticks for what it includes and crosses for branded exports, theme colour and live scores updating instantly, and a Pro card with a Yearly and a Monthly price tile, each with its own Start free trial button, above the list of what Pro adds.](/help/billing/plans-upgrade.webp "What a Community organisation's payer sees on Plan & Billing.")
 
 ## The limits
 
@@ -26,6 +26,8 @@ Open **Settings** and choose **Plan & Billing**.
 | Teams or players per division | {{plan:entrants.per_division.max:community}} | {{plan:entrants.per_division.max:pro}} |
 | Team members | {{plan:members.max:community}} | {{plan:members.max:pro}} |
 | Public dashboards | {{plan:dashboard.public.max:community}} | {{plan:dashboard.public.max:pro}} |
+| Teams | {{plan:teams.max:community}} | {{plan:teams.max:pro}} |
+| Clubs | {{plan:clubs.max:community}} | {{plan:clubs.max:pro}} |
 | Organisations on one bill | {{plan:orgs.max_owned:community}} | {{plan:orgs.max_owned:pro}} |
 | AI credits a month | {{plan:ai.credits.monthly:community}} | {{plan:ai.credits.monthly:pro}} |
 | Free Seazn credits a month | {{plan:streaming.credits.monthly:community}} | {{plan:streaming.credits.monthly:pro}} |
@@ -76,7 +78,7 @@ One subscription can pay for several organisations, with one card and one invoic
 
 A sale takes a percentage off one product for a while. It applies on its own at checkout: there is no code to enter, the price shown on the buy screens is the price you pay, and a checkout that carries the sale has no promotion-code box. The prices in these guides are list prices.
 
-A sale on Pro is for a billing group that has never had Pro. A group that has had Pro before, even only a free trial, may still see the sale on the pricing page, but it pays the usual price and its checkout keeps the box. The discount comes off the first payment, which is the invoice at the end of the free trial, and every renewal after it is at the full price. See [start, switch or cancel Pro](/help/billing/change-plan).
+A sale on Pro is for a billing group that has never had Pro. A group that has had Pro before, even only a free trial, may still see the sale on the pricing page, but it pays the usual price and its checkout keeps the box. The discount starts with the invoice at the end of the free trial and covers the payments the sale names: the first payment, the first few monthly payments, or a yearly payer's whole first year. Every renewal after that is at the full price. See [start, switch or cancel Pro](/help/billing/change-plan).
 
 A sale on Seazn credit packs is for every buyer, and the discount comes off the pack's total. See [Seazn credits](/help/billing/match-credits#buy-a-pack).
 
@@ -102,5 +104,5 @@ Stripe's own card processing fee is separate. Once a competition takes its first
 
 {{#onsale event_pass}}
 > **Example**
-> Riverside Racquets is on Community and runs Autumn Open and Club Championship. **Usage** shows **Active competitions 2 / {{plan:competitions.max_active:community}}**. They buy an Event Pass for Autumn Open, and the count drops to 1, because a competition with a pass does not count while the pass lasts. They can now create more competitions until **Usage** is back at the limit. Creating one more after that is refused until they finish or archive one. When the pass ends, Autumn Open counts again. If one of its divisions is still under way then, it stays out of the count for up to {{pass:underway}} longer.
+> Riverside Racquets is on Community and runs Autumn Open and Club Championship. **Usage** shows **Active competitions 2 of {{plan:competitions.max_active:community}}**. They buy an Event Pass for Autumn Open, and the count drops to 1, because a competition with a pass does not count while the pass lasts. They can now create more competitions until **Usage** is back at the limit. Creating one more after that is refused until they finish or archive one. When the pass ends, Autumn Open counts again. If one of its divisions is still under way then, it stays out of the count for up to {{pass:underway}} longer.
 {{/onsale}}

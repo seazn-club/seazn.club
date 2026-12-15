@@ -4,6 +4,7 @@ import { headers } from "next/headers";
 import { getStripe } from "@/lib/stripe";
 import { sql } from "@/lib/db";
 import { HttpError } from "@/lib/errors";
+import { INTERVAL_PREVIEW_EXPIRED, PROMO_DISCOUNT_ACTIVE, PROMO_INVALID } from "@/lib/billing-error";
 import { getActiveOrgId, requireUser } from "@/lib/auth";
 import { ORG_SCOPE_HEADER } from "@/lib/org-scope";
 import { orgBySlug } from "@/server/slug-resolve";
@@ -13,6 +14,7 @@ import {
   syncPaymentMethodFlag,
   syncPaymentMethodFlagFromCards,
   syncSubscription,
+  hasLiveSubscription,
 } from "@/lib/billing";
 import { invalidateEntitlementsForOrgGroup } from "@/lib/entitlements";
 import { resolveVenueTz } from "@/lib/tz";
@@ -34,8 +36,10 @@ import {
   invoiceRows,
   needsRenewalResync,
   paymentMethodRows,
+  previewDiscountFields,
   summarizeIntervalPreview,
   taxIdRows,
+  upcomingFrom,
   type BillingAddressInput,
   type BillingInterval,
   type DiscountSummary,
@@ -45,6 +49,7 @@ import {
   type PaymentMethodRow,
   type TaxIdRow,
   type TaxIdType,
+  type UpcomingInvoice,
 } from "@/lib/billing-manage";
 export type { BillingInterval, IntervalPreview };
 import {
@@ -258,6 +263,30 @@ export interface BillingOverview {
   } | null;
   taxIds: TaxIdRow[];
   discount: DiscountSummary | null;
+  /** Stripe's own upcoming invoice for the subscription: every "next charge" figure on the page comes from it. Null when there is no
+   *  Stripe subscription, and when Stripe could not be asked (the rest of the overview is still real). */
+  upcoming: UpcomingInvoice | null;
+}
+
+/**
+ * Stripe's upcoming invoice for one subscription. Asked as `{ customer, subscription }`, which is Stripe's contract for "the next
+ * invoice of this subscription" (`subscription_details` would describe a change to it instead). A failed read costs the upcoming
+ * invoice only. It is an async function on purpose: a client that throws before it returns a promise is a failed read too.
+ */
+async function readUpcoming(
+  stripe: Stripe,
+  a: { orgId: string; customerId: string; subscriptionId: string | null },
+): Promise<UpcomingInvoice | null> {
+  if (!a.subscriptionId) return null;
+  try {
+    return upcomingFrom(await stripe.invoices.createPreview({ customer: a.customerId, subscription: a.subscriptionId }));
+  } catch (err) {
+    // A subscription with nothing left to bill (one set to cancel at period end) has no upcoming invoice: that is an answer, not a fault.
+    if ((err as Stripe.errors.StripeError | undefined)?.code !== "invoice_upcoming_none") {
+      log.warn({ err, orgId: a.orgId }, "getBillingOverview: could not read the upcoming invoice, the page shows the rest");
+    }
+    return null;
+  }
 }
 
 /**
@@ -281,7 +310,7 @@ export async function getBillingOverview(orgId: string): Promise<BillingOverview
     }
 
     const customerId = sub.stripe_customer_id;
-    const [customer, pms, invoices, stripeSub, taxIds, segments] = await Promise.all([
+    const [customer, pms, invoices, stripeSub, taxIds, segments, upcoming] = await Promise.all([
       stripe.customers.retrieve(customerId),
       // A failed card read costs the card section only: it must not take the plan, the invoices and the billing details down with it.
       stripe.customers.listPaymentMethods(customerId, { type: "card", limit: 100 }).catch((err) => {
@@ -297,6 +326,8 @@ export async function getBillingOverview(orgId: string): Promise<BillingOverview
         : Promise.resolve(null),
       stripe.customers.listTaxIds(customerId, { limit: 10 }),
       segmentsForGroup(sub.id),
+      // Only a LIVE subscription has a next invoice: a cancelled row keeps its dead id for good (hasLiveSubscription is the page's own test).
+      readUpcoming(stripe, { orgId, customerId, subscriptionId: hasLiveSubscription(sub) ? sub.stripe_subscription_id : null }),
     ]);
 
     if (customer.deleted) return null;
@@ -367,6 +398,7 @@ export async function getBillingOverview(orgId: string): Promise<BillingOverview
       billingAddress: customer.address ?? null,
       taxIds: taxIdRows(taxIds.data),
       discount: discountSummary(stripeSub?.discounts),
+      upcoming,
     };
   } catch (err) {
     log.error({ err, orgId }, "getBillingOverview: Stripe fetch failed, rendering as no-customer");
@@ -682,6 +714,9 @@ interface IntervalContext {
    *  below is keyed by (planKey, interval) and reads it. */
   planKey: string;
   trialEnd: string | null;
+  /** The subscription's own discount (the Pro sale, or a promotion code), read with the subscription: the confirm panel says its percent
+   *  when the previewed invoice carries it. */
+  discount: DiscountSummary | null;
 }
 
 /**
@@ -722,7 +757,11 @@ async function resolvePriceChange(
   if (!priceId)
     throw new HttpError(503, "Billing is not yet configured. Please contact support.");
 
-  const stripeSub = await getStripe().subscriptions.retrieve(sub.stripe_subscription_id);
+  // The discount is expanded for the confirm panel's "Includes your N% first-payment discount" (dahlia moved discount.coupon under
+  // discount.source, as in getBillingOverview).
+  const stripeSub = await getStripe().subscriptions.retrieve(sub.stripe_subscription_id, {
+    expand: ["discounts.source.coupon", "discounts.promotion_code"],
+  });
   // The PLAN item — the caller puts `itemId` straight into a price SWAP, so
   // `data[0]` picking an add-on rider would move the RIDER onto the plan price
   // and leave the plan itself untouched (#329). Unresolvable is a 500 for the
@@ -785,6 +824,7 @@ async function resolvePriceChange(
     currency: sub.currency ?? stripeSub.currency ?? "usd",
     planKey,
     trialEnd: sub.trial_end,
+    discount: discountSummary(stripeSub.discounts),
   };
 }
 
@@ -818,7 +858,7 @@ async function resolveIntervalChange(
  * rather than throwing — a failed quote hides one line of the dialog; it must
  * not break the whole preview.
  */
-async function renewalAmountMinorFor(ctx: IntervalContext): Promise<number | null> {
+async function renewalQuoteFor(ctx: IntervalContext): Promise<({ amountMinor: number } & ReturnType<typeof previewDiscountFields>) | null> {
   try {
     const invoice = await getStripe().invoices.createPreview({
       customer: ctx.customerId,
@@ -828,7 +868,8 @@ async function renewalAmountMinorFor(ctx: IntervalContext): Promise<number | nul
       subscription_details: { items: intervalChangeItems(ctx) },
       preview_mode: "recurring",
     });
-    return invoice.total;
+    // The percent is asked of THIS invoice: while the group is trialing, it is the first charge after the trial.
+    return { amountMinor: invoice.total, ...previewDiscountFields(ctx.discount, invoice) };
   } catch {
     return null;
   }
@@ -840,7 +881,8 @@ export async function previewIntervalChange(
 ): Promise<IntervalPreview> {
   const ctx = await resolveIntervalChange(orgId, target);
   const prorationDate = Math.floor(Date.now() / 1000);
-  const renewalAmountMinor = await renewalAmountMinorFor(ctx);
+  const renewal = await renewalQuoteFor(ctx);
+  const renewalAmountMinor = renewal?.amountMinor ?? null;
 
   // Trialing: nothing has been paid, nothing is due today — the first charge
   // is the plain new price at trial end. No PRORATION call needed (the
@@ -859,6 +901,8 @@ export async function previewIntervalChange(
       currency: ctx.currency,
       newPeriodEnd: ctx.trialEnd,
       renewalAmountMinor,
+      discountPercent: renewal?.discountPercent ?? null,
+      discountFirstPaymentOnly: renewal?.discountFirstPaymentOnly ?? false,
       prorationDate,
     };
   }
@@ -882,6 +926,7 @@ export async function previewIntervalChange(
     currency: s.currency,
     newPeriodEnd: s.newPeriodEnd,
     renewalAmountMinor,
+    ...previewDiscountFields(ctx.discount, invoice),
     prorationDate,
   };
 }
@@ -909,7 +954,7 @@ export async function applyIntervalChange(
     // A pinned proration_date outside the current period means a renewal (or
     // another change) raced the preview — the numbers we showed are stale.
     if ((err as Stripe.errors.StripeError)?.type === "StripeInvalidRequestError")
-      throw new HttpError(400, "The preview expired — please review the change again.");
+      throw new HttpError(400, "The preview expired — please review the change again.", INTERVAL_PREVIEW_EXPIRED);
     throw err;
   }
 
@@ -1065,9 +1110,17 @@ export async function applyPromoCode(
     throw new HttpError(400, "This organization has no Stripe subscription.");
   const stripe = getStripe();
 
+  // A code REPLACES the subscription's discounts (`buildApplyPromoParams` sets the whole list), so one applied over a live discount, the
+  // Pro sale above all, would silently drop it. The page does not offer the link while a discount is attached; this is the server's own
+  // answer to a request that bypasses the page, or one raced by a discount arriving after the page was drawn.
+  const live = await stripe.subscriptions.retrieve(sub.stripe_subscription_id);
+  if ((live.discounts ?? []).length > 0) {
+    throw new HttpError(409, "A discount is already on this plan.", PROMO_DISCOUNT_ACTIVE);
+  }
+
   const found = await stripe.promotionCodes.list({ code, active: true, limit: 1 });
   const promo = found.data[0];
-  if (!promo) throw new HttpError(400, "That code isn’t valid or has expired.");
+  if (!promo) throw new HttpError(400, "That code isn’t valid or has expired.", PROMO_INVALID);
 
   try {
     const updated = await stripe.subscriptions.update(sub.stripe_subscription_id, {

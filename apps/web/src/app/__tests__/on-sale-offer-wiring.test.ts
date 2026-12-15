@@ -89,7 +89,10 @@ describe("an offer never draws from the catalogue directly", () => {
 describe("the pages that carry a pass or Seazn offer inline ask the switch", () => {
   const PINS: { file: string; needle: RegExp; why: string }[] = [
     { file: "app/o/[orgSlug]/page.tsx", needle: /onSale\("event_pass"\)/, why: "the competition card menu's 'Event Pass — from' entry" },
-    { file: "app/o/[orgSlug]/settings/billing/page.tsx", needle: /onSale\("event_pass"\)/, why: "the billing page's pass offer query" },
+    // The billing page's offer is gated by `canBuyPass` (PR 6 Task 11), which owns the `onSale("event_pass")` ask for it and for /pricing's
+    // Pro pitch; the page itself no longer names the switch, so the pin is the pair: the page asks the predicate, the predicate asks the switch.
+    { file: "app/o/[orgSlug]/settings/billing/page.tsx", needle: /\bcanBuyPass\(/, why: "the billing page's pass offer asks the shared predicate" },
+    { file: "lib/pass-offerable.ts", needle: /onSale\("event_pass"\)/, why: "the predicate behind the billing page's pass offer and /pricing's Pro pitch" },
     { file: "app/o/[orgSlug]/c/[compSlug]/upgrade/page.tsx", needle: /passOnSale:\s*onSale\("event_pass"\)/, why: "the /upgrade page's state input" },
     { file: "app/[lang]/(marketing)/pricing/page.tsx", needle: /onSale\("event_pass"\)/, why: "the pricing ticket and column" },
     { file: "lib/pricing-cards.ts", needle: /onSale\("event_pass"\)/, why: "the home finale's pass stub" },

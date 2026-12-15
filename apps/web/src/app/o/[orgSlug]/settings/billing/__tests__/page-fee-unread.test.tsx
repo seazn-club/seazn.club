@@ -59,7 +59,6 @@ vi.mock("@/lib/db", () => ({
 }));
 vi.mock("@/lib/billing", () => ({
   reconcileCheckout: async () => undefined,
-  billingCtaLabel: () => "",
   hasLiveSubscription: () => false,
 }));
 vi.mock("@/server/page-auth", () => ({
@@ -70,8 +69,15 @@ vi.mock("@/server/usecases/billing-manage", () => ({
   getFormerPayerInvoices: async () => [],
   getPassPurchases: async () => [],
 }));
+// The payer's group listing (Task 10): empty here, so the page reads a solo organisation; page-whos-on-bill.test.tsx drives real groups.
+vi.mock("@/server/usecases/billing-groups-list", () => ({ listPayerGroups: async () => [] }));
 vi.mock("@/server/usecases/credits-tab", () => ({ getCreditsTab: async () => ({ grantResetsInDays: 3 }) }));
-vi.mock("@/server/usecases/entitlement-freeze", () => ({ countActiveCompetitions: async () => 0, countPublicDashboards: async () => 0 }));
+vi.mock("@/server/usecases/entitlement-freeze", () => ({
+  countActiveCompetitions: async () => 0,
+  countPublicDashboards: async () => 0,
+  countClubsAndTeams: async () => ({ clubs: 0, teams: 0 }),
+  countMembers: async () => 1,
+}));
 vi.mock("@/lib/entitlements", () => ({
   getLimit: async () => null,
   // The one definition: Pro is paid; Community and every key the product does not know are not.
@@ -108,12 +114,11 @@ vi.mock("@/components/billing-manage", () => ({
   CancelSubscriptionButton: stub(),
   PaymentMethodsManager: stub(),
   PlanIntervalSwitcher: stub(),
-  PromoCodeBox: stub(),
+  PromoCodeLink: stub(),
   ResumeSubscriptionButton: stub(),
   RetryPaymentButton: stub(),
 }));
-vi.mock("@/components/billing-pass-purchases", () => ({ BillingPassPurchases: stub() }));
-vi.mock("@/components/billing-pass-offer", () => ({ BillingPassOffer: stub() }));
+vi.mock("@/components/billing-pass-section", () => ({ BillingPassSection: stub() }));
 vi.mock("@/components/billing-invoice-list", () => ({ InvoiceList: stub() }));
 vi.mock("@/components/analytics-track-mount", () => ({ TrackOnMount: stub() }));
 vi.mock("@/components/powered-by-stripe", () => ({ PoweredByStripe: stub() }));
@@ -194,14 +199,14 @@ describe("the billing page's quoted card rates (A2b fix round 1, M1)", () => {
   // rung that landed on a subscription, a retired plan) read as PAID: the upgrade section vanished and a Downgrade offer stood in for it.
   // That key resolves Community everywhere else, so the page offers the upgrade, as it does for Community itself.
   it("a subscription row naming a plan the product does not know reads as Community: the upgrade section is there, and a Pro row has none", async () => {
-    // The name the "Current plan" card prints: the first big label inside it.
+    // The name the summary card prints (the card that carries `data-tour="billing-plan"`): the first big label inside it.
     const planName = (html: string) => /data-tour="billing-plan"[\s\S]*?<span class="text-xl font-bold text-slate-800">([^<]*)</.exec(html)?.[1];
     h.planKey = "community";
     h.rowPlanKey = "event_pass";
     const stray = await render();
     expect(stray, "the upgrade section renders for a stray key").toContain('id="upgrade"');
     // E1b review m5: and the card names the plan the product resolves it to, not the row's raw key in any casing.
-    expect(planName(stray), "the card reads Community for a stray key").toBe("Community");
+    expect(planName(stray), "the summary reads Community for a stray key").toBe("Community");
     expect(stray, "the raw key is printed nowhere on the page").not.toMatch(/event[ _]pass/i);
     // The positive pair: a real Pro org's page has no upgrade section (so the assertion above is not a page that always renders it).
     h.planKey = "pro";
@@ -323,25 +328,25 @@ describe("the billing page's plan figure rows (F2)", () => {
     expect(html, "Community's own cap row still prints").toContain("✓ 7 active competitions");
   });
 
-  it("does not read the matrix for an org that is already on a paid plan (no upgrade panel to fill)", async () => {
+  it("reads the matrix ONCE for an owner on a paid plan, for the Event Pass pitch, and fills no upgrade panel with it", async () => {
     h.planKey = "pro";
     h.matrix = matrixOf({ entrants: 777 });
     const html = await text();
     expect(html).not.toContain("✓ 7 active competitions");
-    expect(h.matrixReads, "no read for a panel nobody sees").toBe(0);
+    expect(h.matrixReads, "one read, shared by the pass section; no second read for a panel nobody sees").toBe(1);
   });
 });
 
-// S2 (plan-limits PR 1 gate fix): the current-plan card's plan and its one action (Downgrade to Community, Add a card) shared a row that
-// did not wrap, so on a phone the action ran past the card and the page scrolled sideways. The width is a browser's to measure
+// S2 (plan-limits PR 1 gate fix, moved with the plan into the summary card in plan-billing-redesign Task 7): the plan and its one action
+// (Downgrade to Community, Add a card) share a row that must wrap, so on a phone the action ran past the card and the page scrolled sideways. The width is a browser's to measure
 // (e2e/mobile/billing-panel.spec.ts, every state and language); this pins the two classes that measurement hangs on: the row wraps, and
 // the plan's side may shrink so its note wraps inside the box it is given. Another sport: N/A.
-describe("the current-plan card's plan and action row wraps (S2)", () => {
+describe("the summary card's plan and action row wraps (S2)", () => {
   it.each(["community", "pro"])("%s: the row that holds the plan and its action wraps, and the plan's side can shrink", async (plan) => {
     h.planKey = plan;
     const html = await render();
     const at = html.indexOf('data-tour="billing-plan"');
-    expect(at, "anti-vacuity: the plan card is on the page").toBeGreaterThan(-1);
+    expect(at, "anti-vacuity: the summary card is on the page").toBeGreaterThan(-1);
     expect(html.slice(at)).toMatch(/<div class="flex flex-wrap items-center justify-between gap-x-4 gap-y-3"><div class="min-w-0">/);
   });
 });

@@ -24,7 +24,7 @@ const { getCurrentUser, redirect } = vi.hoisted(() => ({
 const sale = vi.hoisted(() => ({
   discounts: { stream_credit_packs: null, pro: null, event_pass: null } as Record<
     "stream_credit_packs" | "pro" | "event_pass",
-    { percent: number; couponId: string } | null
+    { percent: number; couponId: string; months?: number } | null
   >,
   fail: false,
 }));
@@ -59,6 +59,7 @@ import { formatMinor } from "@/lib/currency";
 import { OWNER_PASS_PRICES } from "@/lib/__tests__/_owner-prices";
 import { PRO_WAS_NOW_AT_50, PRO_FIRST_PAYMENT_AT_50 } from "@/lib/__tests__/_pro-sale-literals";
 import enUi from "@/dictionaries/en/ui.json";
+import enMarketing from "@/dictionaries/en/marketing.json";
 import esUi from "@/dictionaries/es/ui.json";
 import frUi from "@/dictionaries/fr/ui.json";
 import nlUi from "@/dictionaries/nl/ui.json";
@@ -169,7 +170,7 @@ describe("marketing home — the Event Pass stub under the discount switch", () 
     getCurrentUser.mockResolvedValue(null);
     sale.discounts = {
       stream_credit_packs: { percent: 50, couponId: "coupon_packs" },
-      pro: { percent: 50, couponId: "coupon_pro" },
+      pro: { percent: 50, couponId: "coupon_pro", months: 1 },
       event_pass: null,
     };
     const html = await render();
@@ -194,8 +195,8 @@ describe("marketing home — the Event Pass stub under the discount switch", () 
 });
 
 // The Pro stub (discount switch, Task 4). The home page is public, so there is no group to judge: every visitor is shown the sale, and the
-// stub says who it is for ("for new subscribers"); checkout gives it only to a group that has never had Pro. The headline drops its "/mo"
-// ("$7.49/mo" reads as a recurring price, and it is the first payment only) and the line under it says what is paid first and what follows.
+// stub says who it is for ("for new subscribers"); checkout gives it only to a group that has never had Pro. The headline keeps its period
+// (every price carries one, as the /pricing card's does) and the line under it says what is paid first and what follows.
 describe("marketing home — the Pro stub under the discount switch", () => {
   const priceLines = (html: string): string[] =>
     [...html.matchAll(/<p class="mk-display my-1 text-4xl[^>]*>[\s\S]*?<\/p>/g)].map((m) => m[0]);
@@ -212,8 +213,8 @@ describe("marketing home — the Pro stub under the discount switch", () => {
     if (!m) throw new Error(`no ${attr} in ${block}`);
     return plain(m[1]!);
   };
-  const proOn = (percent = 50) => {
-    sale.discounts = { stream_credit_packs: null, pro: { percent, couponId: "coupon_pro" }, event_pass: null };
+  const proOn = (percent = 50, months = 1) => {
+    sale.discounts = { stream_credit_packs: null, pro: { percent, couponId: "coupon_pro", months }, event_pass: null };
   };
   const UI: Record<string, Record<string, string>> = { en: enUi, es: esUi, fr: frUi, nl: nlUi } as Record<string, Record<string, string>>;
   const [WAS, NOW] = PRO_WAS_NOW_AT_50.usd.monthly;
@@ -229,7 +230,7 @@ describe("marketing home — the Pro stub under the discount switch", () => {
     expect(textIn(pro, "price-was")).toBe(WAS);
     expect(textIn(pro, "price-now")).toBe(NOW);
     expect(textIn(pro, "discount-chip")).toBe("50% off");
-    expect(plain(pro.replace(/<[^>]*>/g, "")), "no per-month suffix beside a first-payment price").not.toContain("/mo");
+    expect(plain(pro.replace(/<[^>]*>/g, "")), "the sale price carries the stub's own period, the one its list price prints").toContain(`${NOW}${enMarketing["home.stub.perMonth"]}`);
     for (const other of [lines[0]!, lines[1]!]) {
       expect(other).not.toContain("discount-chip");
       expect(other).not.toContain("price-was");
@@ -242,6 +243,23 @@ describe("marketing home — the Pro stub under the discount switch", () => {
     expect(part(block!, "data-pro-sale-line")).toBe(SENTENCE);
     expect(part(block!, "data-pro-sale-trial")).toBe(enUi["discount.afterTrial"]);
     expect(html.match(/data-pro-sale="true"/g), "one block, on the Pro stub only").toHaveLength(1);
+    // The block keeps the bullet list's width (`w-40`: the ticket's tear line and ADMIT ONE sit to its right), and the two sentences are
+    // separate blocks rather than one run-on line.
+    expect(/<p data-pro-sale="true" class="[^"]*\bw-40\b/.test(html), "the sale paragraph is as narrow as the bullet list").toBe(true);
+    for (const attr of ["data-pro-sale-line", "data-pro-sale-trial"]) {
+      expect(new RegExp(`${attr}="true" class="[^"]*\\bblock\\b`).test(block!), `${attr} is its own block`).toBe(true);
+    }
+  });
+
+  it("a three-month sale: the Pro stub's sentence names the count and its trial line names the yearly and the monthly case", async () => {
+    getCurrentUser.mockResolvedValue(null);
+    proOn(50, 3);
+    const block = saleBlock(await render());
+    expect(block, "the sale block under the Pro price").not.toBeNull();
+    expect(part(block!, "data-pro-sale-line")).toBe("$7.49 for your first 3 monthly payments, then $14.99/mo");
+    expect(part(block!, "data-pro-sale-trial")).toBe(
+      "The discount applies after your trial: to your first year if you pay yearly, or to your first 3 monthly payments.",
+    );
   });
 
   it("OFF: the Pro stub is today's '$14.99/mo' with no chip, no strike and no sale block anywhere on the page", async () => {
@@ -277,7 +295,7 @@ describe("marketing home — the Pro stub under the discount switch", () => {
     expect(priceLines(passOnly)[1]).toContain("discount-chip");
     sale.discounts = {
       stream_credit_packs: null,
-      pro: { percent: 50, couponId: "coupon_pro" },
+      pro: { percent: 50, couponId: "coupon_pro", months: 1 },
       event_pass: { percent: 50, couponId: "coupon_test" },
     };
     const both = await render();

@@ -112,14 +112,18 @@ const across = (file: "marketing" | "ui", key: string): LocalisedValue[] =>
 // at page.tsx:430 as `t(dict, held ? "upgrade.active.body" : "upgrade.intro")`);
 // `billing.passOffer.note` is the offer card in Settings → Billing
 // (`components/billing-pass-offer.tsx:56`). Five keys, twenty values, one
-// falsehood.
+// falsehood. (`billing.passOffer.noteUncapped` is that card's sentence for a plan
+// with no limit on active competitions, Pro: the duration claim alone.)
 //
 // `billing.passOffer.note` also makes a SECOND claim — that a passed
 // competition stops counting against the active-competition limit. Verified
 // TRUE against the resolver before touching the sentence and kept verbatim:
 // `usecases/competitions.ts:88` and `usecases/entitlement-freeze.ts:69` both
 // count with `not exists (select 1 from competition_passes …)`. Fixing a false
-// clause is not a licence to quietly drop a true one.
+// clause is not a licence to quietly drop a true one. TRUE only where there is a
+// limit to be outside of: Pro's `competitions.max_active` is NULL, so the card
+// says the clause only to a plan whose own cell is a number (Community) and
+// prints `noteUncapped` otherwise.
 /**
  * THE KEY AXIS IS AN INVENTORY, PINNED. Fix round 1 added
  * `pricing.faq.upgraded.a`, which sat on the SAME PAGE saying "passes never
@@ -135,6 +139,7 @@ const PASS_BOUND_KEYS = [
   ["ui", "upgrade.intro"],
   ["ui", "upgrade.active.body"],
   ["ui", "billing.passOffer.note"],
+  ["ui", "billing.passOffer.noteUncapped"],
 ] as const;
 
 // THE `pass.entry.ended.*` KEYS ARE PINNED, BUT DELIBERATELY NOT HERE — and
@@ -246,13 +251,14 @@ const PRO_CARD_BODY = across("ui", "upgrade.proCard.body");
 /**
  * ── THE PANEL'S ROW SET, DERIVED FROM THE PAGE (fix round 4) ────────────────
  *
- * Read out of `settings/billing/page.tsx` rather than typed here, so a NEW row
+ * Read out of `settings/billing/_sections/your-plan.tsx` (the page's section that renders them) rather than typed here, so a NEW row
  * is covered the day it is written. A hand-written list was the gap: adding
  * `<li>✓ {t(dict,"billing.community.f8")}</li>` claiming "Unlimited AI schedule
  * credits", with the key in all four dictionaries, scored ZERO faults — the same
  * completeness hole the cards had two rounds ago, on a surface I had just built.
  */
-const BILLING_PAGE = readFileSync("src/app/o/[orgSlug]/settings/billing/page.tsx", "utf8");
+// The upgrade comparison moved from `page.tsx` into the Your plan section when the page was split (PR 6 Task 14): the rows render there.
+const BILLING_PAGE = readFileSync("src/app/o/[orgSlug]/settings/billing/_sections/your-plan.tsx", "utf8");
 // F2 (plan-limits): the five FIGURE rows (competitions, divisions, entrants, dashboards) moved their keys out of the page into
 // `lib/billing-plan-rows.ts`, which builds each from `plan_entitlements`; the page renders whatever it returns. So the row set is
 // the keys either file names (a row has a second shape for the other state of one cell: `.formatMax` for a NULL entrants cap, `.capped` for a
@@ -1091,7 +1097,11 @@ describe.skipIf(!HAS_DB)("the four-locale dictionaries say what the resolver enf
     // `pricing.addons.onlineChess` (1 key x 4 locales).
     // 484 -> 500: the free-on-every-plan band (owner's pick, 2026-12-14, layout A) replaced the one grey line `pricing.everyPlan` with five keys,
     // `pricing.includedBand.eyebrow/matchDay/remoteScoring/streaming/note` (-1 + 5 = +4 keys x 4 locales; first named `freeBand`).
-    expect(APPROVED_DICTIONARY_COPY.length * DICTIONARY_LOCALES.length).toBe(500);
+    // 500 -> 504: billing redesign PR 6 Task 11 fix round 1 pinned `billing.passOffer.noteUncapped`, the offer card's sentence for a plan with no
+    // limit on active competitions (1 key x 4 locales; `billing.passOffer.note` kept its pin and its full sentence for a capped plan).
+    // 504 -> 504: billing redesign PR 6 Task 12 deleted `pricing.pass.included` (the false "a pass would sit dormant" note, -1 key) and pinned
+    // `pricing.includedBand.liveScores`, the band's fourth line (+1 key); x 4 locales.
+    expect(APPROVED_DICTIONARY_COPY.length * DICTIONARY_LOCALES.length).toBe(504);
     // Every entry must say what it claims and what decides it — a pin with no
     // `why` is a snapshot, and a snapshot teaches the next editor to re-record
     // rather than to re-check.
@@ -1184,16 +1194,6 @@ describe.skipIf(!HAS_DB)("the four-locale dictionaries say what the resolver enf
       why: "answers are classified individually by FAQ_PASS_SCOPED / FAQ_EXEMPT above, and the claim-bearing ones are pinned there; questions make no claim",
     },
     {
-      // MINOR, fix round 2. "Your plan already includes everything here" was
-      // exempted by a rule whose stated reason is "they identify a card, they do
-      // not describe what it grants" — it plainly described what a plan grants,
-      // and it was FALSE against Event Pass L (unlimited entrants against pro's
-      // 256, #337). Rewritten to the resolver-backed reason and pinned.
-      match: /^pricing\.pass\.included$/,
-      pinned: true,
-      why: "explains why a paid org is not offered a pass. It asserted Pro superset-of-pass, which #337 records as untrue for the L rung; it now states the V338 dormancy rule instead",
-    },
-    {
       // FIX ROUND 2. This key is a whole SENTENCE quoting the extra-organisation
       // rate, not a label — and the "row labels" rule below formally certified
       // it exempt while it still said "half", bare, in all four locales. Its
@@ -1224,9 +1224,9 @@ describe.skipIf(!HAS_DB)("the four-locale dictionaries say what the resolver enf
     {
       // Owner 2026-11-16 ("update the pricing page … matchday, live streaming, court bounded live streaming, remote
       // scoring"): the line above the comparison table naming what no plan withholds. Since 2026-12-14 (owner's pick, layout A) it is the
-      // "Included on every plan" band: an eyebrow, three ticked items and a small line, one key each (`pricing.includedBand.*`). The eyebrow
+      // "Included on every plan" band: an eyebrow, four ticked items and a small line, one key each (`pricing.includedBand.*`). The eyebrow
       // first read "Free on every plan"; the owner ruled that false (a stream costs a credit) and the note now says so.
-      match: /^pricing\.includedBand\.(eyebrow|matchDay|remoteScoring|streaming|note)$/,
+      match: /^pricing\.includedBand\.(eyebrow|matchDay|remoteScoring|liveScores|streaming|note)$/,
       pinned: true,
       why: "a capability claim about EVERY plan: Match Day, remote scoring and phone streaming are withheld by no plan, and every plan comes with Seazn credits that a stream uses (one per match or per court). scoring.device_links, streaming.relay and streaming.overlay are true on every plan row; Match Day has no gate at all; pricing-included-band-truth.test.ts reads the credit grants and the per-stream cost",
     },
@@ -1672,7 +1672,7 @@ describe.skipIf(!HAS_DB)("the four-locale dictionaries say what the resolver enf
    * ── THE SAME FIVE CLAIMS, ON THE OTHER SURFACE (fix round 2) ───────────────
    *
    * `billing.plus.f1-f5` in ui.json is the IN-APP Pro Plus upgrade panel
-   * (app/o/[orgSlug]/settings/billing/page.tsx renders them as a ✓ list beside
+   * (app/o/[orgSlug]/settings/billing/_sections/your-plan.tsx renders them as a ✓ list beside
    * Pro), and `pricing-cards.ts` has always described the two as "the same five
    * selling points". They were not: this wave corrected `pricing.plus.f3` on
    * /pricing while `billing.plus.f3` went on saying "AI-assisted scheduling" in

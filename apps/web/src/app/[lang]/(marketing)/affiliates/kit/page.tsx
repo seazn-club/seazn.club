@@ -33,7 +33,8 @@ import { revshareEnabled } from "@/lib/revshare-shared";
 //
 // MONEY IS NEVER TYPED. Prices come from the pricing seed through lib/currency (the readers /pricing uses), in the viewer's currency, and show
 // the Event Pass's sale price while a sale is on (`shownPrice`, the function every buyer screen draws a sale from; Pro stays at list, its sale
-// being a first-payment discount), with a line that says so while a pass sale is on;
+// being a first-payment discount), with a line that says so while a pass sale is on; the copy-paste posts quote the pass at its list price
+// (`passListMinor`), because a pasted post outlives the sale;
 // the share, the length and the payout terms from AFFILIATE_TERMS; the Event Pass is shown only while the on-sale registry sells it.
 // The page reads the currency cookie, so it renders per request.
 export const dynamic = "force-dynamic";
@@ -81,7 +82,9 @@ export default async function AffiliateKitPage({ params }: { params: Promise<{ l
   const token = t(d, "affiliateKit.token");
   // How long a pass runs from its first match, in this language's plural: the pricing page's own reading of the engine's window.
   const passWindow = passSpanFor(d, lang, PASS_SPAN.window, MARKETING_SPAN_KEY);
-  const kit = buildAudiences(d, { pro: proMonthly, pass: prices.passMinor === null ? null : money(prices.passMinor), window: passWindow, token });
+  // The copy-paste posts (and the pitch beside them) quote the pass at its LIST price: a post is pasted into an email and read after a sale has
+  // ended, so it never carries the sale price the rack shows. Off sale the pass is named nowhere (null), as before.
+  const kit = buildAudiences(d, { pro: proMonthly, pass: prices.passListMinor === null ? null : money(prices.passListMinor), window: passWindow, token });
 
   const chipLabels = Object.fromEntries(AUDIENCES.map((a) => [a, kit[a].title])) as Record<(typeof AUDIENCES)[number], string>;
   const pitches = Object.fromEntries(

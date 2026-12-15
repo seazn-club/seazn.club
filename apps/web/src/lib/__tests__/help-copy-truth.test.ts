@@ -3368,10 +3368,11 @@ describe("the add-ons article's behaviour claims are pinned to the code", () => 
     expect(addOns).toMatch(
       /\*\*Two additions cost nothing\*\*, on either cycle\. A place put back in a billing period that already paid for it comes back free\. A new place that covers an organisation already on the bill is charged together with a credit on your plan for that organisation, and the two cancel out\./,
     );
-    // No screen sells a place, so the Community notice the article quotes does not say "buy" (follow-up m2).
+    // No screen sells a place, so the closed-bill sentence the article quotes does not say "buy" (follow-up m2). It is the panel's own
+    // (`billing.group.closed`), which the Add-ons page's Community notice used to be here before the tab was folded into Plan & Billing.
     const ui = JSON.parse(readFileSync("src/dictionaries/en/ui.json", "utf8")) as Record<string, string>;
-    expect(ui["addOns.communityNotice"]).not.toMatch(/\bbuy\b/i);
-    expect(addOns).toContain(`the page says **${ui["addOns.communityNotice"]}**`);
+    expect(ui["billing.group.closed"]).not.toMatch(/\bbuy\b/i);
+    expect(addOns).toContain(`the panel says **${ui["billing.group.closed"]}**`);
     expect(addOns).toMatch(/Extra organisation places are added by our team\. There is no way to buy one on screen\./);
     expect(addOns, "the contact link is the product's own").toContain(`(${contactHref("more-orgs")})`);
     // The removed self-serve steps cannot come back.

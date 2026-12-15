@@ -145,7 +145,7 @@ function render(
         lockReason={lockReason}
         passLine={line}
         passAbovePro={passAbovePro}
-        proSalePercent={proSalePercent}
+        proSale={proSalePercent === null ? null : { percent: proSalePercent, months: 1 }}
       >
         {node}
       </CompetitionPassProvider>
@@ -1245,7 +1245,7 @@ describe("UpgradeGate - the Pro line under the Pro sale (option A)", () => {
       const html = norm(
         renderToStaticMarkup(
           <DictProvider dict={dict as Dict} locale={lang}>
-            <CompetitionPassProvider passKey={null} proSalePercent={50}>
+            <CompetitionPassProvider passKey={null} proSale={{ percent: 50, months: 1 }}>
               <Gate feature={LIFTABLE} />
             </CompetitionPassProvider>
           </DictProvider>,

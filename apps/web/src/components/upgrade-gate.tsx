@@ -12,7 +12,7 @@ import {
   usePassLockReason,
   usePassRung,
   usePassSellableRungs,
-  useProSalePercent,
+  useProSale,
   usePassDiscountPercent,
 } from "@/components/competition-pass-provider";
 import { PASS_ABOVE_PRO_KEYS } from "@/lib/pass-comparison";
@@ -21,7 +21,7 @@ import { lowestPassRung, lowestPricedRung, passActiveLabel } from "@/lib/pass-la
 import { passLineText, passWindowSpan } from "@/lib/event-pass-dates";
 import { PASS_FEATURES } from "@/lib/pass-features";
 import { onSale } from "@/lib/on-sale";
-import { proPriceLabel } from "@/lib/discount-pro-copy";
+import { proAfterTrialLine, proPriceLabel } from "@/lib/discount-pro-copy";
 import { inlineSalePrice } from "@/lib/discount-inline-price";
 import { planAlreadyHeld, type ViewerPlan } from "@/lib/viewer-plan";
 import { routes } from "@/lib/routes";
@@ -183,8 +183,9 @@ function PlanCtaButton({ plan, note }: { plan: PlanCta; note?: string }) {
       Go {plan.name} — {plan.price}
     </Link>
   );
-  // The Pro sale's qualifier (discount switch, Task 4): the discount lands on the first payment AFTER the trial, which an eligible group is
-  // always given (both read `trial_used_at`). Absent without a sale, so the card is then exactly what it was.
+  // The Pro sale's qualifier (discount switch, Task 4): the discount starts with the invoice AFTER the trial and covers the payments the sale
+  // names (the first month, the first N months, or a yearly payer's first year), and an eligible group is always given the trial (both read
+  // `trial_used_at`). Absent without a sale, so the card is then exactly what it was.
   return note ? (
     <>
       {button}
@@ -252,10 +253,12 @@ export function UpgradeGate({
   const locale = useLocaleOrDefault();
   const sellable = usePassSellableRungs();
   const passAbovePro = usePassAbovePro();
-  // The Pro line every card below quotes: today's "<price>/mo", or the first-month sentence while the Pro sale is on for this group.
-  const proSale = useProSalePercent();
-  const proLabel = proPriceLabel({ dict, currency, percent: proSale });
-  const saleNote = proSale !== null ? t(dict, "discount.afterTrial") : undefined;
+  // The Pro line every card below quotes: today's "<price>/mo", or the sentence naming the sale's payments while the Pro sale is on for this
+  // group. The provider carries percent and months as ONE value (no sale when months is missing), so the `?? 1` below is read only when the
+  // percent is null, where the label is the list price and ignores the months.
+  const proSale = useProSale();
+  const proLabel = proPriceLabel({ dict, currency, percent: proSale?.percent ?? null, months: proSale?.months ?? 1 });
+  const saleNote = proSale !== null ? proAfterTrialLine({ dict, months: proSale.months }) : undefined;
   // The Event Pass sale, for the pass's "from" price below: the checkout charges the sale, so the line quotes it (null: today's list price).
   const passSale = usePassDiscountPercent();
   const passOwned = gate === "held";

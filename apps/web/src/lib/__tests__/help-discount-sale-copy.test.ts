@@ -12,7 +12,7 @@
 //    has had Pro carries no sale (`proDiscountEligible`), so it keeps the box: help says "a checkout that carries the sale", not "the checkout".
 //  - "a group that has never had Pro" is pinned to `proDiscountEligible`, the one predicate the shown price and the coupon both read.
 //  - the screen's own sentence, "The discount applies to your first payment, after your trial.", is read from the `ui` dictionary,
-//    not typed here, so a reworded screen moves this test with it.
+//    not typed here, so a reworded screen moves this test with it. The longer-sale line (`discount.afterTrialMonths`) is read the same way.
 //  - NO figure is typed on a sale paragraph or in a sale section: no digit at all, so no percentage and no price. A price TOKEN prints a LIST
 //    price, and the paragraph that prints one says so.
 //
@@ -133,6 +133,9 @@ describe("help: every page that sells a product on the switch says a sale applie
       // A group that has had Pro, even only a free trial, pays the usual price (proDiscountEligible: no trial stamp AND no subscription id).
       expect(text, `${page} a trial counts as having had Pro`).toMatch(/even only a free trial/i);
       expect(text, `${page} the returning group pays the usual price`).toMatch(/usual price/i);
+      // The sale's length (plan-billing-redesign PR 6, Task 3): staff set it, so the page says the discount covers the payments the sale names
+      // (not just "the first payment"), and it names no number (no digit appears on a sale paragraph).
+      expect(text, `${page} the discount covers the payments the sale names`).toMatch(/covers the payments the sale names/i);
     }
     // A group that has had Pro may still SEE the sale on /pricing (shown to every visitor, labelled for new subscribers) and its checkout keeps the box.
     for (const page of ["billing/change-plan.md", "billing/plans.md"]) {
@@ -144,6 +147,20 @@ describe("help: every page that sells a product on the switch says a sale applie
     const trialLine = UI["discount.afterTrial"];
     expect(trialLine, "the dictionary line exists").toBeTruthy();
     expect(readFileSync(join(HELP, "billing/change-plan.md"), "utf8")).toContain(`**${trialLine}**`);
+    // The page also says what the line becomes for a longer sale: the screen's own words (the dictionary's `afterTrialMonths`) name the
+    // yearly case and the monthly payments, and the help describes exactly those two things.
+    const monthsLine = UI["discount.afterTrialMonths"];
+    expect(monthsLine, "the dictionary has the longer-sale line").toBeTruthy();
+    expect(monthsLine, "the longer-sale line names the first year for a yearly payer").toMatch(/first year if you pay yearly/);
+    expect(monthsLine, "and the monthly payments").toMatch(/monthly payments/);
+    const changePlan = readFileSync(join(HELP, "billing/change-plan.md"), "utf8");
+    expect(changePlan, "change-plan describes the longer-sale line").toMatch(/your first N monthly payments, or your first year if you pay yearly/);
+    expect(changePlan, "and says the monthly tile names how many").toMatch(/the monthly tile says how many/);
+    // plans.md names the three cases the sale can cover, in its own paragraph.
+    const plansText = saleBlocks("billing/plans.md").filter((b) => /\bPro\b/.test(b)).join("\n\n");
+    expect(plansText, "plans names the first payment, the first few monthly payments and a yearly payer's first year").toMatch(
+      /the first payment, the first few monthly payments, or a yearly payer's whole first year/,
+    );
   });
 
   it("every sentence about an Event Pass sale sits inside the on-sale switch, and none outside it", () => {

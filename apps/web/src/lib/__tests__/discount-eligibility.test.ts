@@ -5,7 +5,7 @@
 // "had Pro"). The two fields catch different returning customers, so each has its own case, and a group with no row at all
 // (the first-ever checkout) is eligible. Sport: not applicable. Pure function, no database.
 import { describe, expect, it } from "vitest";
-import { proDiscountEligible } from "@/lib/discount-eligibility";
+import { proDiscountEligible, proSaleTerms } from "@/lib/discount-eligibility";
 
 const STAMP = "2026-11-02T10:00:00.000Z";
 
@@ -53,5 +53,33 @@ describe("proDiscountEligible", () => {
     const g: Group = { trial_used_at: null, stripe_subscription_id: null };
     expect(proDiscountEligible(g)).toBe(proDiscountEligible(g));
     expect(proDiscountEligible({ stripe_subscription_id: null, trial_used_at: null })).toBe(true);
+  });
+});
+
+// The terms a viewer is shown: the sale's percent AND its length, judged by the same predicate as the checkout (Task 3).
+describe("proSaleTerms", () => {
+  const SALE = { percent: 35, months: 3 };
+
+  it("a group that has never had Pro is shown the sale's percent and its months", () => {
+    expect(proSaleTerms(SALE, { trial_used_at: null, stripe_subscription_id: null })).toEqual({ percent: 35, months: 3 });
+    expect(proSaleTerms(SALE, null), "no group row yet (the first-ever checkout)").toEqual({ percent: 35, months: 3 });
+  });
+
+  it("a group that has had Pro is shown nothing, and so is a viewer when no sale is on", () => {
+    expect(proSaleTerms(SALE, { trial_used_at: STAMP, stripe_subscription_id: null })).toBeNull();
+    expect(proSaleTerms(SALE, { trial_used_at: null, stripe_subscription_id: "sub_old" })).toBeNull();
+    expect(proSaleTerms(null, { trial_used_at: null, stripe_subscription_id: null })).toBeNull();
+    expect(proSaleTerms(undefined, null)).toBeNull();
+  });
+
+  it("agrees with the checkout's predicate: shown exactly when proDiscountEligible says the coupon is carried", () => {
+    const groups: (Group | null)[] = [
+      { trial_used_at: null, stripe_subscription_id: null },
+      { trial_used_at: STAMP, stripe_subscription_id: null },
+      { trial_used_at: null, stripe_subscription_id: "sub_old" },
+      null,
+    ];
+    for (const group of groups) expect(proSaleTerms(SALE, group) !== null, JSON.stringify(group)).toBe(proDiscountEligible(group));
+    expect(groups.length, "groups checked").toBe(4);
   });
 });

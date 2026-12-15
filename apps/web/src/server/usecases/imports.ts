@@ -37,6 +37,7 @@ import { openOrgSeatGate, type SeatGate } from "./online-seat-gate";
 import { fieldNames, holderOf } from "./entrant-name";
 import { DUPLICATE_ENTRANT_NAME } from "@/lib/entrant-name-key";
 import { assertImportEntrantRoom, importEntrantCaps } from "./entrant-plan-cap";
+import { countClubs, countTeams } from "./entitlement-freeze";
 import {
   loadEligibilityDivisions,
   loadEligibilityPersons,
@@ -663,13 +664,12 @@ export async function commitImport(
     // breach rejects the whole commit before a single row is written.
     const plannedClubs = plan.ops.filter((op) => op.kind === "club.create").length;
     const plannedTeams = plan.ops.filter((op) => op.kind === "team.create").length;
+    // The counts are `entitlement-freeze.ts`'s, the same two `createClub` / `createTeam` enforce with and the billing page meters with.
     if (plannedClubs > 0) {
-      const [{ n }] = await tx<{ n: number }[]>`select count(*)::int as n from clubs`;
-      assertWithinLimit(clubCap, "clubs.max", n + plannedClubs);
+      assertWithinLimit(clubCap, "clubs.max", (await countClubs(tx)) + plannedClubs);
     }
     if (plannedTeams > 0) {
-      const [{ n }] = await tx<{ n: number }[]>`select count(*)::int as n from teams`;
-      assertWithinLimit(teamCap, "teams.max", n + plannedTeams);
+      assertWithinLimit(teamCap, "teams.max", (await countTeams(tx)) + plannedTeams);
     }
     // Per TEAM, not per file: the cap is a squad size. A team created by this
     // same plan has no rows yet, so its existing count is 0 and only the

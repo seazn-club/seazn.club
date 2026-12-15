@@ -54,6 +54,10 @@ describe("decodeDiscount", () => {
     { name: "a valid off row (the kept percent and coupon)", value: { ...valid, on: false }, ok: true },
     { name: "the lowest percent, 5", value: { ...valid, percent: 5 }, ok: true },
     { name: "the highest percent, 90", value: { ...valid, percent: 90 }, ok: true },
+    { name: "a Pro row with months 3", value: { ...valid, months: 3 }, ok: true },
+    { name: "months 13 (past the band)", value: { ...valid, months: 13 }, ok: false },
+    { name: "a row marked couponMissingAt (the coupon was deleted in Stripe)", value: { ...valid, couponMissingAt: "2026-12-14T11:00:00.000Z" }, ok: true },
+    { name: "couponMissingAt that is not a string", value: { ...valid, couponMissingAt: 5 }, ok: false },
     { name: "jsonb null", value: null, ok: false },
     { name: "jsonb false", value: false, ok: false },
     { name: "an empty string", value: "", ok: false },
@@ -86,11 +90,17 @@ describe("decodeDiscount", () => {
       checked += 1;
     }
     expect(checked).toBe(rows.length);
-    expect(rows.filter((r) => r.ok).length).toBe(4);
+    expect(rows.filter((r) => r.ok).length).toBe(6);
   });
 
   it("returns a copy of the five fields, never the stored object with stray members", () => {
     expect(decodeDiscount({ ...valid, extra: "x" })).toEqual(valid);
+  });
+
+  it("a legacy row without months decodes as it is stored, with no months member added", () => {
+    const decoded = decodeDiscount(valid);
+    expect(decoded).toEqual(valid);
+    expect("months" in (decoded as object)).toBe(false);
   });
 });
 
@@ -188,7 +198,7 @@ describe.skipIf(!HAS_DB)("discount settings (database)", () => {
     expect(fakeDiscountStripe.create, "off creates no coupon").toHaveBeenCalledTimes(3);
     expect(fakeDiscountStripe.del).not.toHaveBeenCalled();
     expect(await rawRow("pro"), "the other products are untouched").toBe(proBefore);
-    expect((await activeDiscounts()).pro).toEqual({ percent: 30, couponId: "co_fake_2" });
+    expect((await activeDiscounts()).pro).toEqual({ percent: 30, couponId: "co_fake_2", months: 1 });
     expect((await activeDiscounts()).stream_credit_packs).toBeNull();
   });
 
@@ -244,6 +254,65 @@ describe.skipIf(!HAS_DB)("discount settings (database)", () => {
     expect(fakeDiscountStripe.list).not.toHaveBeenCalled();
     expect(fakeDiscountStripe.create).not.toHaveBeenCalled();
     expect(await rawRow("event_pass")).toBe("[]");
+  });
+
+  it("a legacy Pro row (stored before months existed) is on for one month", async () => {
+    // Review Focus 5: the row the live database already holds has no `months`; it must keep selling a one-month sale.
+    await sql`insert into platform_settings (key, value) values ('discount.pro', ${sql.json({ ...valid, couponId: "co_legacy" })})`;
+    expect((await readDiscounts()).pro).toEqual({ ...valid, couponId: "co_legacy" });
+    expect((await activeDiscounts()).pro).toEqual({ percent: 50, couponId: "co_legacy", months: 1 });
+  });
+
+  it("switching a sale whose coupon was deleted ON again writes a fresh row without the marker, and it is quoted again under the new coupon", async () => {
+    await sql`insert into platform_settings (key, value) values ('discount.event_pass', ${sql.json({ ...valid, couponId: "co_deleted", couponMissingAt: "2026-12-14T11:00:00.000Z" })})`;
+    expect((await activeDiscounts()).event_pass, "PREMISE: the marked sale reads as off").toBeNull();
+    const again = await setDiscount({ product: "event_pass", on: true, percent: 50, actorId: actor });
+    expect("couponMissingAt" in again.after).toBe(false);
+    expect(await rawRow("event_pass")).not.toContain("couponMissingAt");
+    expect((await activeDiscounts()).event_pass).toEqual({ percent: 50, couponId: "co_fake_1" });
+  });
+
+  it("Pro on for 3 months stores months and mints a repeating 3-month coupon; a new length is a new coupon; off keeps the months", async () => {
+    const first = await setDiscount({ product: "pro", on: true, percent: 35, months: 3, actorId: actor });
+    expect(first.after).toMatchObject({ percent: 35, on: true, months: 3, couponId: "co_fake_1" });
+    expect(fakeDiscountStripe.createParams()[0]).toMatchObject({ percent_off: 35, duration: "repeating", duration_in_months: 3 });
+    expect((await activeDiscounts()).pro).toEqual({ percent: 35, couponId: "co_fake_1", months: 3 });
+
+    // The same percent at a different length: Stripe coupons are immutable, so this is a second coupon.
+    const second = await setDiscount({ product: "pro", on: true, percent: 35, months: 4, actorId: actor });
+    expect(second.before).toMatchObject({ months: 3, couponId: "co_fake_1" });
+    expect(second.after).toMatchObject({ months: 4, couponId: "co_fake_2" });
+    expect(fakeDiscountStripe.create).toHaveBeenCalledTimes(2);
+    expect(fakeDiscountStripe.createParams()[1]).toMatchObject({ duration: "repeating", duration_in_months: 4 });
+
+    const off = await setDiscount({ product: "pro", on: false, actorId: actor });
+    expect(off.after).toMatchObject({ on: false, percent: 35, months: 4, couponId: "co_fake_2" });
+    expect(fakeDiscountStripe.create, "off mints nothing").toHaveBeenCalledTimes(2);
+    expect((await readDiscounts()).pro).toMatchObject({ on: false, months: 4 });
+  });
+
+  it("Pro on with no months stores the default, one month", async () => {
+    const res = await setDiscount({ product: "pro", on: true, percent: 30, actorId: actor });
+    expect(res.after.months).toBe(1);
+    expect(fakeDiscountStripe.createParams()[0]).toMatchObject({ duration: "repeating", duration_in_months: 1 });
+  });
+
+  it("months on another product is a 422 before any Stripe call, and writes nothing", async () => {
+    await expect(setDiscount({ product: "event_pass", on: true, percent: 50, months: 3, actorId: actor })).rejects.toMatchObject({ status: 422 });
+    expect(fakeDiscountStripe.list).not.toHaveBeenCalled();
+    expect(fakeDiscountStripe.create).not.toHaveBeenCalled();
+    expect(await rawRow("event_pass")).toBe("[]");
+  });
+
+  it("the staff log carries a Pro change's old and new months", async () => {
+    const [{ email }] = await sql<{ email: string }[]>`select email from users where id = ${actor}`;
+    await setDiscount({ product: "pro", on: true, percent: 35, months: 3, actorId: actor });
+    await setDiscount({ product: "pro", on: true, percent: 35, months: 4, actorId: actor });
+    const mine = (await recentDiscountChanges("pro", 50)).filter((r) => r.actorEmail === email).map((r) => r.detail);
+    expect(mine).toEqual([
+      { product: "pro", on: true, oldPercent: 35, newPercent: 35, oldOn: true, couponId: "co_fake_2", oldMonths: 3, newMonths: 4 },
+      { product: "pro", on: true, oldPercent: null, newPercent: 35, oldOn: false, couponId: "co_fake_1", oldMonths: null, newMonths: 3 },
+    ]);
   });
 
   it("refuses a product outside the list, so no stray platform_settings key can be written", async () => {

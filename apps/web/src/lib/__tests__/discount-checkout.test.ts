@@ -14,6 +14,10 @@ const sentry = vi.hoisted(() => ({ capture: vi.fn() }));
 vi.mock("@/lib/sentry", () => ({ captureError: sentry.capture }));
 const read = vi.hoisted(() => ({ active: vi.fn() }));
 vi.mock("@/lib/discount-read", () => ({ activeDiscounts: read.active }));
+// The durable dead-coupon mark (Task 4) is its own module and is driven for real, against a database, in discount-coupon-missing.test.ts. Here it is
+// the answer to "was this call the one that marked the row", which is what decides whether staff are alerted.
+const marker = vi.hoisted(() => ({ mark: vi.fn<(product: string, couponId: string) => Promise<boolean>>(async () => true) }));
+vi.mock("@/lib/discount-coupon-missing", () => ({ markSaleCouponMissing: marker.mark }));
 const logged = vi.hoisted(() => ({ error: vi.fn() }));
 vi.mock("@/server/logger", () => ({ log: { error: logged.error, warn: vi.fn(), info: vi.fn(), debug: vi.fn() } }));
 
@@ -188,6 +192,8 @@ describe("openWithSaleCoupon", () => {
   beforeEach(() => {
     sentry.capture.mockReset();
     logged.error.mockReset();
+    marker.mark.mockReset();
+    marker.mark.mockResolvedValue(true);
     forgetDeadSaleCouponsForTests();
   });
 
@@ -223,6 +229,36 @@ describe("openWithSaleCoupon", () => {
     expect(open.mock.calls[1]![0].allow_promotion_codes).toBe(true);
     expect(logged.error).toHaveBeenCalledTimes(1);
     expect(JSON.stringify(logged.error.mock.calls[0])).toContain("co_dead");
+    expect(sentry.capture).toHaveBeenCalledTimes(1);
+    expect(marker.mark, "the row is marked with the product and the id Stripe refused").toHaveBeenCalledExactlyOnceWith("event_pass", "co_dead");
+  });
+
+  it("a DEAD coupon another instance already marked: the sale still opens at the full price and the log line stays, but staff are NOT alerted a second time", async () => {
+    marker.mark.mockResolvedValue(false);
+    const open = vi.fn(async (p: Params) => {
+      if (p.discounts) throw noSuchCoupon("co_dead");
+      return session("cs_retry");
+    });
+    expect((await openWithSaleCoupon("event_pass", "co_dead", build, open)).id).toBe("cs_retry");
+    expect(open).toHaveBeenCalledTimes(2);
+    expect("discounts" in open.mock.calls[1]![0]).toBe(false);
+    expect(logged.error, "the per-process log line stays").toHaveBeenCalledTimes(1);
+    expect(sentry.capture).not.toHaveBeenCalled();
+    // And the id is remembered as dead here too: the next checkout is one call.
+    open.mockClear();
+    await openWithSaleCoupon("event_pass", "co_dead", build, open);
+    expect(open).toHaveBeenCalledTimes(1);
+    expect(marker.mark, "the mark is asked once per id per process").toHaveBeenCalledTimes(1);
+  });
+
+  it("a mark that cannot be written never blocks the sale: the session opens at the full price and staff are alerted (nobody else can have been)", async () => {
+    marker.mark.mockRejectedValue(new Error("the database is down"));
+    const open = vi.fn(async (p: Params) => {
+      if (p.discounts) throw noSuchCoupon("co_dead");
+      return session("cs_retry");
+    });
+    expect((await openWithSaleCoupon("event_pass", "co_dead", build, open)).id).toBe("cs_retry");
+    expect(open).toHaveBeenCalledTimes(2);
     expect(sentry.capture).toHaveBeenCalledTimes(1);
   });
 
@@ -321,6 +357,14 @@ describe("saleCouponId", () => {
     expect(await saleCouponId("stream_credit_packs")).toBeNull();
     expect(await saleCouponId("pro")).toBeNull();
     expect(logged.error).not.toHaveBeenCalled();
+  });
+
+  it("reads the setting UNCACHED, every time: the cache-aside entry can be re-poisoned by a read racing a switch-off, so checkout never trusts it", async () => {
+    read.active.mockResolvedValue(active({}));
+    await saleCouponId("event_pass");
+    await saleCouponId("pro");
+    expect(read.active).toHaveBeenCalledTimes(2);
+    for (const call of read.active.mock.calls) expect(call).toEqual([{ fresh: true }]);
   });
 
   it("a failed read never blocks the sale: null (full price, code box), logged and reported once per failed read", async () => {

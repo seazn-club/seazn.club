@@ -414,7 +414,8 @@ test("Pro: the billing page says the first payment, the checkout carries the cou
   const r = await ensureRig(page, request);
   await setOwnerStaffRoleSql(r.orgId, "superadmin");
   const billing = `/o/${r.orgSlug}/settings/billing`;
-  const monthlyButton = (percent: number): Locator => page.getByRole("button", { name: proFirstLine("monthly", percent), exact: true });
+  // The monthly tile's own buy button: the tile says the first payment, the button carries the trial / Go Pro wording (Task 9).
+  const monthlyButton = (): Locator => page.getByTestId("pro-tile-monthly").getByRole("button");
   try {
     await apiJson(page.request, "/api/orgs/active", "POST", { org_id: r.orgId });
     // OFF: no sale line on the Pro tile, and a Pro checkout (opened with the body the button sends) has the code box.
@@ -425,14 +426,14 @@ test("Pro: the billing page says the first payment, the checkout carries the cou
     expectNoSale(off, "Pro, sale off");
     expect(off.mode, "Pro is a subscription checkout").toBe("subscription");
 
-    // ON through the real section: the tile says what the FIRST payment is, and the button says it too.
+    // ON through the real section: each tile says what the FIRST payment is, and its button opens the checkout.
     const on = await adminSwitchOn(page, "pro", PRO_PERCENT);
     await page.goto(billing);
-    await expect(page.locator("[data-pro-sale-line]").first(), "the Pro tile's first-payment line").toHaveText(proFirstLine("monthly", PRO_PERCENT));
+    await expect(page.getByTestId("pro-tile-monthly-price"), "the monthly tile's first-payment line").toHaveText(proFirstLine("monthly", PRO_PERCENT));
     await expect(page.getByTestId("pro-sale-trial"), "the discount lands after the trial").toHaveText(en("discount.afterTrial"));
-    await expect(page.getByRole("button", { name: new RegExp(proFirstLine("annual", PRO_PERCENT).replace(/[.*+?^${}()|[\]\\]/g, "\\$&")) }), "the annual button says it").toBeVisible();
-    await waitForHydration(monthlyButton(PRO_PERCENT));
-    const s = await openedBy(page, "/api/billing/checkout", () => monthlyButton(PRO_PERCENT).click());
+    await expect(page.getByTestId("pro-tile-annual-price"), "the annual tile says it").toHaveText(proFirstLine("annual", PRO_PERCENT));
+    await waitForHydration(monthlyButton());
+    const s = await openedBy(page, "/api/billing/checkout", () => monthlyButton().click());
     expectSale(s, "Pro, sale on", on.couponId!);
     expect(s.mode, "Pro is a subscription checkout").toBe("subscription");
     expect(s.id, "a sale is a new session").not.toBe(off.id);

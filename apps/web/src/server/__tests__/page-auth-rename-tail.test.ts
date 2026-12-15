@@ -150,6 +150,8 @@ describe("every page under /o/{org} gives the chain its own path (review I3 swee
   const UNGATED: Record<string, string> = {
     // Forwards to Connect under the slug it was given, query intact; Connect's own gate then redirects a renamed org.
     "settings/payments": "a bare redirect to settings/connect, which carries the tail",
+    // The old Add-ons address: a permanent redirect to billing#billing-group, whose own gate settles the viewer.
+    "settings/add-ons": "a bare redirect to settings/billing#billing-group, which carries the tail",
   };
 
   it("names its own path as the tail, at its gate's level, and forwards its query when it reads one", () => {

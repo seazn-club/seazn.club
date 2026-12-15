@@ -57,6 +57,7 @@ const stripeMock = vi.hoisted(() => ({
   updateSubscription: vi.fn(),
   // The rider's target price is resolved by lookup key (lib/org-addons).
   listPrices: vi.fn<(args: { lookup_keys: string[] }) => Promise<{ data: { id: string }[] }>>(),
+  listPromotionCodes: vi.fn(),
 }));
 vi.mock("@/lib/stripe", () => ({
   getStripe: () => ({
@@ -66,6 +67,7 @@ vi.mock("@/lib/stripe", () => ({
     },
     invoices: { createPreview: stripeMock.createPreview },
     prices: { list: stripeMock.listPrices },
+    promotionCodes: { list: stripeMock.listPromotionCodes },
   }),
 }));
 
@@ -93,7 +95,7 @@ vi.mock("@/lib/entitlements", () => ({
 
 vi.mock("@/lib/posthog-server", () => ({ captureServer: vi.fn() }));
 
-import { applyIntervalChange, previewIntervalChange } from "../billing-manage";
+import { applyIntervalChange, applyPromoCode, previewIntervalChange } from "../billing-manage";
 
 const ORG_ID = "org_1";
 
@@ -284,6 +286,119 @@ describe("previewIntervalChange price-id selection", () => {
     // One line of the confirm dialog goes missing; "due today" still renders.
     expect(preview.renewalAmountMinor).toBeNull();
     expect(preview.dueTodayMinor).toBe(2500);
+  });
+});
+
+// The first-payment discount in the confirm panel (plan-billing-redesign PR 6, Task 9, F4). The panel's line reads `discountPercent`, so the
+// REAL producer is driven here: a subscription carrying a 35 percent sale coupon (the measured shape of lib/__tests__/billing-manage.test.ts),
+// and a previewed invoice that does, or does not, carry the discount (a 128.99 list invoice reads 83.84, with 45.15 off).
+describe("previewIntervalChange carries the sale's percent when the previewed invoice carries the discount", () => {
+  const SALE = [
+    { id: "di_5", source: { type: "coupon", coupon: { id: "co_5", name: "Pro sale", percent_off: 35, duration: "once" } }, promotion_code: null },
+  ];
+  const withSale = (over: Record<string, unknown> = {}) => {
+    stripeMock.retrieveSubscription.mockResolvedValue({
+      status: "active",
+      currency: "usd",
+      discounts: SALE,
+      items: { data: [{ id: "si_1", quantity: 1, price: { id: "price_pro_m" } }] },
+      ...over,
+    });
+  };
+  const invoice = (total: number, discount: number) => ({
+    total,
+    subtotal: 12_899,
+    currency: "usd",
+    total_discount_amounts: discount > 0 ? [{ amount: discount }] : [],
+    lines: { data: [{ amount: 12_899, period: { end: 1_800_000_000 }, pricing: { price_details: { price: "price_pro_y" } } }] },
+  });
+
+  it("asks Stripe for the subscription with its discount expanded, and says 35 when the proration invoice carries it", async () => {
+    db.sub = sub({ plan_key: "pro" });
+    withSale();
+    stripeMock.createPreview.mockImplementation(() => Promise.resolve(invoice(8_384, 4_515)));
+    const preview = await previewIntervalChange(ORG_ID, "annual");
+    expect(stripeMock.retrieveSubscription).toHaveBeenCalledWith("sub_1", { expand: ["discounts.source.coupon", "discounts.promotion_code"] });
+    expect(preview.discountPercent).toBe(35);
+    expect(preview.discountFirstPaymentOnly, "a once coupon is the first payment's").toBe(true);
+    expect(preview.dueTodayMinor).toBe(8_384);
+  });
+
+  it("a forever coupon is 35 percent but NOT a first-payment discount, so the panel cannot call it one", async () => {
+    db.sub = sub({ plan_key: "pro" });
+    withSale({
+      discounts: [{ id: "di_8", source: { type: "coupon", coupon: { id: "co_8", name: "Partner", percent_off: 35, duration: "forever" } }, promotion_code: null }],
+    });
+    stripeMock.createPreview.mockImplementation(() => Promise.resolve(invoice(8_384, 4_515)));
+    const preview = await previewIntervalChange(ORG_ID, "annual");
+    expect(preview.discountPercent).toBe(35);
+    expect(preview.discountFirstPaymentOnly).toBe(false);
+  });
+
+  it("says nothing when the previewed invoice carries no discount, even though one is attached", async () => {
+    db.sub = sub({ plan_key: "pro" });
+    withSale();
+    stripeMock.createPreview.mockImplementation(() => Promise.resolve(invoice(12_899, 0)));
+    expect((await previewIntervalChange(ORG_ID, "annual")).discountPercent).toBeNull();
+  });
+
+  it("a trialing group: the first charge after the trial is the recurring quote, and it names the discount it carries", async () => {
+    db.sub = sub({ plan_key: "pro", status: "trialing", trial_end: "2026-12-28T00:00:00.000Z" });
+    withSale({ status: "trialing" });
+    stripeMock.createPreview.mockImplementation(() => Promise.resolve(invoice(8_384, 4_515)));
+    const preview = await previewIntervalChange(ORG_ID, "annual");
+    expect(preview.trialing).toBe(true);
+    expect(preview.renewalAmountMinor).toBe(8_384);
+    expect(preview.discountPercent).toBe(35);
+    expect(preview.discountFirstPaymentOnly).toBe(true);
+  });
+});
+
+// What the client reads to choose a sentence (lib/billing-error.ts `billingErrorKey`): the refusal's machine code, by literal, since the
+// wire string is the contract and a rename of the constant must not move this test with it.
+describe("refusals that name their own sentence", () => {
+  it("an interval switch whose pinned proration no longer fits is 400 interval_preview_expired", async () => {
+    db.sub = sub({ plan_key: "pro" });
+    stripeMock.retrieveSubscription.mockResolvedValue({
+      status: "active",
+      currency: "usd",
+      items: { data: [{ id: "si_1", quantity: 1, price: { id: "price_pro_m" } }] },
+    });
+    stripeMock.updateSubscription.mockRejectedValue(
+      Object.assign(new Error("proration_date is outside the current period"), { type: "StripeInvalidRequestError" }),
+    );
+    await expect(applyIntervalChange(ORG_ID, "annual", 1_770_000_000)).rejects.toMatchObject({
+      status: 400,
+      code: "interval_preview_expired",
+    });
+  });
+
+  // I3 (final review): a code REPLACES the subscription's discounts, so one over a live sale would silently drop the sale. The server refuses, whatever
+  // the page offered.
+  it("a promo code over a discount already on the subscription is refused 409 promo_discount_active, and nothing is looked up or changed", async () => {
+    db.sub = sub({ plan_key: "pro" });
+    stripeMock.retrieveSubscription.mockResolvedValue({ discounts: [{ id: "di_sale" }] });
+    await expect(applyPromoCode(ORG_ID, "TENOFF")).rejects.toMatchObject({ status: 409, code: "promo_discount_active" });
+    expect(stripeMock.listPromotionCodes).not.toHaveBeenCalled();
+    expect(stripeMock.updateSubscription).not.toHaveBeenCalled();
+  });
+
+  it("a promo code on a subscription with no discount is applied as the subscription's discount", async () => {
+    db.sub = sub({ plan_key: "pro" });
+    stripeMock.retrieveSubscription.mockResolvedValue({ discounts: [] });
+    stripeMock.listPromotionCodes.mockResolvedValue({ data: [{ id: "promo_ten" }] });
+    stripeMock.updateSubscription.mockResolvedValue({ discounts: [] });
+    await applyPromoCode(ORG_ID, "TENOFF");
+    expect(stripeMock.updateSubscription).toHaveBeenCalledTimes(1);
+    expect(stripeMock.updateSubscription.mock.calls[0]![1]).toMatchObject({ discounts: [{ promotion_code: "promo_ten" }] });
+  });
+
+  it("a promo code Stripe does not know is 400 promo_invalid", async () => {
+    db.sub = sub({ plan_key: "pro" });
+    stripeMock.retrieveSubscription.mockResolvedValue({ discounts: [] });
+    stripeMock.listPromotionCodes.mockResolvedValue({ data: [] });
+    await expect(applyPromoCode(ORG_ID, "NOPE")).rejects.toMatchObject({ status: 400, code: "promo_invalid" });
+    expect(stripeMock.listPromotionCodes).toHaveBeenCalledTimes(1);
   });
 });
 

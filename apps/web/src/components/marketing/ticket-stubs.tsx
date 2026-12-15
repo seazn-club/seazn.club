@@ -2,7 +2,7 @@ import Link from "next/link";
 import { ticketTiers } from "@/lib/pricing-cards";
 import { proPrice, type Currency } from "@/lib/currency";
 import { lowestPassRung } from "@/lib/pass-ladder";
-import { proFirstPaymentLine } from "@/lib/discount-pro-copy";
+import { proAfterTrialLine, proFirstPaymentLine } from "@/lib/discount-pro-copy";
 import { t } from "@/lib/i18n-runtime";
 import type { Dict } from "@/lib/i18n-constants";
 import type { MatrixData } from "@/lib/pricing-matrix";
@@ -33,8 +33,9 @@ export function TicketStubs({
    *  stub's price line is drawn differently, from the same rung it quotes. */
   discount?: { percent: number; dict: Dict } | null;
   /** The Pro sale (discount switch, Task 4), in the same shape. The home page is public, so every visitor is shown it and the stub says who it
-   *  is for ("for new subscribers"); the checkout gives it only to a group that has never had Pro. Null (the default) is no sale. */
-  proDiscount?: { percent: number; dict: Dict } | null;
+   *  is for ("for new subscribers"); the checkout gives it only to a group that has never had Pro. `months` is the sale's length, which the
+   *  stub's sentences name. Null (the default) is no sale. */
+  proDiscount?: { percent: number; months: number; dict: Dict } | null;
 }) {
   // The pass stub is the one `ticketTiers` names `pricing.pass.name`; it is absent when the pass is off sale, and a sale then has
   // nothing to draw on.
@@ -84,14 +85,15 @@ export function TicketStubs({
                 suffix={periodOf(tier)}
               />
             ) : proDiscount && tier.tier === proName ? (
-              // No "/mo" beside the sale price: "$7.49/mo" would read as a recurring price, and it is the first payment only. The line
-              // under the price says what is paid first and what follows.
+              // The sale price keeps the stub's own period (`periodOf`, the one the list price prints), as the /pricing Pro card's does: every price
+              // carries its period. The line under it says what is paid first and what follows (the first N months, or a yearly payer's first year).
               <DiscountedPrice
                 fullMinor={proPrice("monthly", currency)}
                 percent={proDiscount.percent}
                 currency={currency}
                 dict={proDiscount.dict}
                 tone="dark"
+                suffix={periodOf(tier)}
               />
             ) : (
               <>
@@ -101,14 +103,18 @@ export function TicketStubs({
             )}
           </p>
           {proDiscount && tier.tier === proName && (
-            <p data-pro-sale className="mb-2 text-xs leading-relaxed text-[#cfc6ec]">
+            // `w-40` like the bullet list below it: the ticket's rotated "ADMIT ONE" and its tear line sit in the right-hand 58px, and a
+            // wider paragraph ran underneath them. The two sentences are separate blocks (as on the /pricing card), not one run-on line.
+            <p data-pro-sale className="mb-2 w-40 text-xs leading-relaxed text-[#cfc6ec]">
               <span data-pro-sale-audience className="block font-semibold text-[var(--mk-lime)]">
                 {t(proDiscount.dict, "discount.newSubscribers")}
               </span>
-              <span data-pro-sale-line>
-                {proFirstPaymentLine({ dict: proDiscount.dict, interval: "monthly", currency, percent: proDiscount.percent })}
-              </span>{" "}
-              <span data-pro-sale-trial>{t(proDiscount.dict, "discount.afterTrial")}</span>
+              <span data-pro-sale-line className="block">
+                {proFirstPaymentLine({ dict: proDiscount.dict, interval: "monthly", currency, percent: proDiscount.percent, months: proDiscount.months })}
+              </span>
+              <span data-pro-sale-trial className="mt-1 block">
+                {proAfterTrialLine({ dict: proDiscount.dict, months: proDiscount.months })}
+              </span>
             </p>
           )}
           <ul className="w-40 space-y-1 text-xs leading-relaxed text-[#cfc6ec]">

@@ -130,6 +130,7 @@ describe("Nav -> AccountMenu: what the bar hands the menu", () => {
       expect(l.menu, locale).toBe(c["nav.account.menu"]);
       expect(l.newOrg, locale).toBe(c["nav.account.newOrg"]);
       expect(l.orgSettings, locale).toBe(c["nav.account.orgSettings"]);
+      expect(l.planBilling, `${locale}: the item is named as the Settings tab it opens (the tab's own key)`).toBe(u["payments.planBilling"]);
       expect(l.playerHome, locale).toBe(c["nav.playerHome"]);
       expect(l.signOut, locale).toBe(c["nav.signOut"]);
       expect(l.organisation, locale).toBe(u["settings.nav.group.organisation"]);
@@ -179,6 +180,7 @@ describe("Nav -> AccountMenu -> the real panel (the props Nav passed, folded thr
     expect(html).toMatch(/aria-checked="true"[^>]*data-testid="account-menu-org-kettering"|data-testid="account-menu-org-kettering"[^>]*aria-checked="true"/);
     expect(html).toContain(`>${UI.en!["role.viewer"]}<`);
     expect(html).toContain('href="/o/kettering/settings"');
+    expect(html, "a viewer is offered Plan & Billing: the page admits every member").toContain('href="/o/kettering/settings/billing"');
     expect(html).toContain('data-testid="account-menu-player-home"');
     expect(html).toContain('src="https://cdn.example.test/kcc.png"');
   });
@@ -194,6 +196,7 @@ describe("Nav -> AccountMenu -> the real panel (the props Nav passed, folded thr
     const html = panelFrom(lastProps());
     expect(html).not.toContain("account-menu-org-");
     expect(html).not.toContain('data-testid="account-menu-settings"');
+    expect(html).not.toContain('data-testid="account-menu-billing"');
     expect(html).toContain('data-testid="account-menu-new-org"');
     expect(html).not.toContain('data-testid="account-menu-profile"');
     expect(html).toContain('data-testid="account-menu-signout"');

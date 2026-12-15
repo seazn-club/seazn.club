@@ -165,7 +165,7 @@ export async function requireOrgPage(
 
 /**
  * Session auth for the BILLING tabs under `/o/[orgSlug]/settings`
- * (Billing, Credits, Add-ons) — v17 gap #333.
+ * (Billing and Credits) — v17 gap #333.
  *
  * `requireOrgPage`'s rule is membership, and that is right for every organiser
  * surface: those pages are about the club. Billing is not about the club, it is

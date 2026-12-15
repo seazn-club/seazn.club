@@ -23,6 +23,7 @@ const stripeMock = vi.hoisted(() => ({
   listInvoices: vi.fn(),
   listTaxIds: vi.fn(),
   retrieveSubscription: vi.fn(),
+  createPreview: vi.fn(),
 }));
 vi.mock("@/lib/stripe", () => ({
   getStripe: () => ({
@@ -31,7 +32,7 @@ vi.mock("@/lib/stripe", () => ({
       listPaymentMethods: stripeMock.listPaymentMethods,
       listTaxIds: stripeMock.listTaxIds,
     },
-    invoices: { list: stripeMock.listInvoices },
+    invoices: { list: stripeMock.listInvoices, createPreview: stripeMock.createPreview },
     subscriptions: { retrieve: stripeMock.retrieveSubscription },
   }),
 }));
@@ -56,8 +57,8 @@ const HAS_DB = !!process.env.DATABASE_URL;
 const orgIds: string[] = [];
 const userIds: string[] = [];
 
-/** An org whose subscription row carries (or does not carry) a Stripe customer. */
-async function seedOrg(customerId: string | null): Promise<string> {
+/** An org whose subscription row carries (or does not carry) a Stripe customer, and optionally a Stripe subscription. */
+async function seedOrg(customerId: string | null, subscriptionId: string | null = null, status = "active"): Promise<string> {
   const suffix = randomUUID().slice(0, 8);
   const [{ id: ownerId }] = await sql<{ id: string }[]>`
     insert into users (email, display_name, email_verified)
@@ -71,7 +72,7 @@ async function seedOrg(customerId: string | null): Promise<string> {
     with s as (
       insert into subscriptions
         (owner_user_id, plan_key, status, stripe_customer_id, stripe_subscription_id)
-      values (${ownerId}, 'pro', 'active', ${customerId}, null)
+      values (${ownerId}, 'pro', ${status}, ${customerId}, ${subscriptionId})
       returning id
     )
     update organizations o set subscription_id = s.id from s where o.id = ${orgId}`;
@@ -143,5 +144,123 @@ describe.skipIf(!HAS_DB)("getBillingOverview: a Stripe outage is logged, not sil
     expect(await getBillingOverview(orgId)).toBeNull();
 
     expect(logMock.error).not.toHaveBeenCalled();
+  });
+});
+
+// The next invoice on the billing page (Plan & Billing redesign, Task 1). Stripe's own upcoming invoice is the only source of the "next
+// charge" figures: the overview carries it as `upcoming`, read for the subscription, and a failed read costs only that field.
+describe.skipIf(!HAS_DB)("getBillingOverview: the upcoming invoice", () => {
+  const UPCOMING = {
+    total: 8384,
+    subtotal: 12899,
+    currency: "usd",
+    total_discount_amounts: [{ amount: 4515 }],
+    // A subscription's own line, as a dahlia preview shapes it: the overview carries what the plan RECURS at from the lines (final review I1).
+    lines: {
+      data: [
+        { amount: 12899, parent: { type: "subscription_item_details", subscription_item_details: { proration: false } } },
+      ],
+      has_more: false,
+    },
+  };
+
+  /** A healthy live read for a customer that has one card, a name and an invoice, so "unchanged" has something to be unchanged. */
+  function stripeHealthy(customerId: string, subscriptionId: string) {
+    stripeAllOk(customerId);
+    stripeMock.retrieveCustomer.mockResolvedValue({
+      id: customerId,
+      deleted: false,
+      balance: 0,
+      name: "Bea Billing",
+      address: null,
+      invoice_settings: { default_payment_method: "pm_1" },
+    });
+    stripeMock.listPaymentMethods.mockResolvedValue({
+      data: [{ id: "pm_1", type: "card", card: { brand: "visa", last4: "4242", exp_month: 12, exp_year: 2030, fingerprint: "fp_1" } }],
+    });
+    stripeMock.listInvoices.mockResolvedValue({
+      data: [{ id: "in_1", number: "N-0001", created: 1_700_000_000, total: 12899, currency: "usd", status: "paid" }],
+    });
+    stripeMock.retrieveSubscription.mockResolvedValue({
+      id: subscriptionId,
+      status: "active",
+      discounts: [],
+      items: { data: [{ price: { id: "price_pro" } }] },
+    });
+  }
+
+  it("carries Stripe's upcoming invoice for the subscription, asked for by customer and subscription", async () => {
+    const customerId = `cus_up_${randomUUID().slice(0, 8)}`;
+    const subscriptionId = `sub_up_${randomUUID().slice(0, 8)}`;
+    const orgId = await seedOrg(customerId, subscriptionId);
+    stripeHealthy(customerId, subscriptionId);
+    stripeMock.createPreview.mockResolvedValue(UPCOMING);
+
+    const overview = await getBillingOverview(orgId);
+
+    expect(overview).not.toBeNull();
+    expect(overview!.upcoming).toEqual({
+      amountMinor: UPCOMING.total,
+      recurringMinor: UPCOMING.lines.data[0]!.amount,
+      exTaxMinor: UPCOMING.total,
+      taxMinor: 0,
+      discountMinor: UPCOMING.total_discount_amounts[0]!.amount,
+      currency: UPCOMING.currency,
+    });
+    // Stripe's contract for "the next invoice of this subscription" is the top-level `subscription`, not `subscription_details`.
+    expect(stripeMock.createPreview).toHaveBeenCalledTimes(1);
+    expect(stripeMock.createPreview).toHaveBeenCalledWith({ customer: customerId, subscription: subscriptionId });
+  });
+
+  it("loses only the upcoming invoice when the preview fails: the cards, invoices and billing details are unchanged", async () => {
+    const customerId = `cus_up_${randomUUID().slice(0, 8)}`;
+    const subscriptionId = `sub_up_${randomUUID().slice(0, 8)}`;
+    const orgId = await seedOrg(customerId, subscriptionId);
+    stripeHealthy(customerId, subscriptionId);
+    stripeMock.createPreview.mockResolvedValue(UPCOMING);
+    const healthy = await getBillingOverview(orgId);
+
+    stripeMock.createPreview.mockRejectedValue(new Error("Stripe preview is down"));
+    const degraded = await getBillingOverview(orgId);
+
+    // Anti-vacuity: the healthy read really carried a card, an invoice, a billing name and an upcoming invoice to lose.
+    expect(healthy!.paymentMethods).toHaveLength(1);
+    expect(healthy!.invoices).toHaveLength(1);
+    expect(healthy!.billingName).toBe("Bea Billing");
+    expect(healthy!.upcoming).toBeTruthy();
+
+    expect(degraded).not.toBeNull();
+    expect(degraded!.upcoming).toBeNull();
+    expect({ ...degraded!, upcoming: null }).toEqual({ ...healthy!, upcoming: null });
+    // The failure is logged against the org, as a warning: it is not the page-level outage.
+    expect(logMock.error).not.toHaveBeenCalled();
+    expect(logMock.warn).toHaveBeenCalledWith(expect.objectContaining({ orgId }), expect.stringContaining("upcoming invoice"));
+  });
+
+  it("asks nothing for a cancelled subscription that still carries its Stripe id", async () => {
+    // A departed payer's row keeps the dead id for good; asking Stripe about it is a doomed call and a warning on every visit.
+    const customerId = `cus_up_${randomUUID().slice(0, 8)}`;
+    const subscriptionId = `sub_up_${randomUUID().slice(0, 8)}`;
+    const orgId = await seedOrg(customerId, subscriptionId, "canceled");
+    stripeHealthy(customerId, subscriptionId);
+    stripeMock.createPreview.mockResolvedValue(UPCOMING);
+
+    const overview = await getBillingOverview(orgId);
+
+    expect(overview).not.toBeNull();
+    expect(overview!.upcoming).toBeNull();
+    expect(stripeMock.createPreview).not.toHaveBeenCalled();
+  });
+
+  it("asks nothing and carries no upcoming invoice for an organisation with no Stripe subscription", async () => {
+    const customerId = `cus_up_${randomUUID().slice(0, 8)}`;
+    const orgId = await seedOrg(customerId);
+    stripeAllOk(customerId);
+
+    const overview = await getBillingOverview(orgId);
+
+    expect(overview).not.toBeNull();
+    expect(overview!.upcoming).toBeNull();
+    expect(stripeMock.createPreview).not.toHaveBeenCalled();
   });
 });

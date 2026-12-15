@@ -26,11 +26,17 @@ const h = vi.hoisted(() => ({
   candidates: [{ id: "c-1", name: "Summer League", slug: "summer-league" }] as { id: string; name: string; slug: string }[],
   discounts: { stream_credit_packs: null, pro: null, event_pass: null } as Record<
     "stream_credit_packs" | "pro" | "event_pass",
-    { percent: number; couponId: string } | null
+    { percent: number; couponId: string; months?: number } | null
   >,
   discountsFail: false,
   /** How many times the page asked for the sale setting: the offer's own read is the only one it makes while the Pro tile is not drawn. */
   reads: 0,
+  /** Who pays for the group: the viewer (`u-1`), or another organisation's payer, which makes the viewer a covered guest owner. */
+  payerId: "u-1",
+  /** The plan table the page reads (`loadPricingMatrix`): empty unless a test gives the pass an advantage. */
+  matrix: {} as Record<string, Record<string, { bool_value: boolean | null; int_value: number | null }>>,
+  /** The organisation's own pass purchases (local rows). */
+  purchases: [] as { competitionId: string }[],
 }));
 
 vi.mock("next/navigation", () => ({
@@ -41,7 +47,7 @@ vi.mock("next/navigation", () => ({
 vi.mock("@/lib/db", () => ({
   sql: (strings: TemplateStringsArray) => {
     const q = strings.join("?");
-    if (q.includes("s.owner_user_id")) return Promise.resolve([{ owner_user_id: "u-1", payer_name: "Pat" }]);
+    if (q.includes("s.owner_user_id")) return Promise.resolve([{ owner_user_id: h.payerId, payer_name: "Pat" }]);
     if (q.includes("from subscriptions s")) {
       return Promise.resolve([
         {
@@ -64,7 +70,6 @@ vi.mock("@/lib/db", () => ({
 }));
 vi.mock("@/lib/billing", () => ({
   reconcileCheckout: async () => undefined,
-  billingCtaLabel: () => "",
   hasLiveSubscription: () => false,
 }));
 vi.mock("@/server/page-auth", () => ({
@@ -73,10 +78,17 @@ vi.mock("@/server/page-auth", () => ({
 vi.mock("@/server/usecases/billing-manage", () => ({
   getBillingOverview: async () => null,
   getFormerPayerInvoices: async () => [],
-  getPassPurchases: async () => [],
+  getPassPurchases: async () => h.purchases,
 }));
+// The payer's group listing (Task 10): empty here, so the page reads a solo organisation; page-whos-on-bill.test.tsx drives real groups.
+vi.mock("@/server/usecases/billing-groups-list", () => ({ listPayerGroups: async () => [] }));
 vi.mock("@/server/usecases/credits-tab", () => ({ getCreditsTab: async () => ({ grantResetsInDays: 3 }) }));
-vi.mock("@/server/usecases/entitlement-freeze", () => ({ countActiveCompetitions: async () => 0, countPublicDashboards: async () => 0 }));
+vi.mock("@/server/usecases/entitlement-freeze", () => ({
+  countActiveCompetitions: async () => 0,
+  countPublicDashboards: async () => 0,
+  countClubsAndTeams: async () => ({ clubs: 0, teams: 0 }),
+  countMembers: async () => 1,
+}));
 // `isPaidPlan` is the REAL one (an unknown plan key is Community there, not paid); the rest are the page's other reads, stubbed.
 vi.mock("@/lib/entitlements", async (importOriginal) => {
   const { isPaidPlan } = await importOriginal<typeof import("@/lib/entitlements")>();
@@ -88,7 +100,7 @@ vi.mock("@/lib/entitlements", async (importOriginal) => {
   };
 });
 vi.mock("@/lib/currency-server", () => ({ preferredCurrency: async () => h.currency }));
-vi.mock("@/lib/pricing-matrix-server", () => ({ loadPricingMatrix: async () => ({}) }));
+vi.mock("@/lib/pricing-matrix-server", () => ({ loadPricingMatrix: async () => h.matrix }));
 vi.mock("@/lib/resolve-locale", () => ({ resolveLocale: async () => h.locale }));
 vi.mock("@/server/usecases/operator-allocation", () => ({ allocationConsole: async () => null }));
 vi.mock("@/server/usecases/registrations", () => ({ planFeeBps: async (plan: string) => (plan === "pro" ? 300 : 500) }));
@@ -109,11 +121,14 @@ vi.mock("@/components/billing-manage", () => ({
   CancelSubscriptionButton: stub(),
   PaymentMethodsManager: stub(),
   PlanIntervalSwitcher: stub(),
-  PromoCodeBox: stub(),
+  PromoCodeLink: stub(),
   ResumeSubscriptionButton: stub(),
   RetryPaymentButton: stub(),
 }));
-vi.mock("@/components/billing-pass-purchases", () => ({ BillingPassPurchases: stub() }));
+// The purchases list is drawn by its own suite; here it only has to say whether the section handed it any rows.
+vi.mock("@/components/billing-pass-purchases", () => ({
+  BillingPassPurchases: ({ rows }: { rows: unknown[] }) => (rows.length > 0 ? <section data-pass-purchases /> : null),
+}));
 vi.mock("@/components/billing-invoice-list", () => ({ InvoiceList: stub() }));
 vi.mock("@/components/analytics-track-mount", () => ({ TrackOnMount: stub() }));
 vi.mock("@/components/powered-by-stripe", () => ({ PoweredByStripe: stub() }));
@@ -160,13 +175,16 @@ beforeEach(() => {
   passOff();
   h.discountsFail = false;
   h.reads = 0;
+  h.payerId = "u-1";
+  h.matrix = {};
+  h.purchases = [];
 });
 
 describe("the billing page's Event Pass offer under the Event Pass sale", () => {
   it("OFF: today's offer, from the list price in the note and in the link, with no chip words", async () => {
     const offer = offerOf(await render())!;
     expect(offer, "premise: the offer is drawn").toContain("data-pass-offer");
-    expect(linkOf(offer)).toBe(t(UI.en!, "billing.passOffer.cta", { price: "$29.99" }));
+    expect(linkOf(offer)).toBe(t(UI.en!, "billing.pitch.cta", { price: "$29.99" }));
     expect(noteOf(offer)).toContain("From $29.99 once");
     expect(offer).not.toContain("% off");
   });
@@ -174,7 +192,7 @@ describe("the billing page's Event Pass offer under the Event Pass sale", () => 
   it("ON at 50 percent: the note and the link both quote the buyer's price with the chip words, never the list price", async () => {
     passOn(50);
     const offer = offerOf(await render())!;
-    expect(linkOf(offer)).toBe(t(UI.en!, "billing.passOffer.cta", { price: "$14.99 (50% off)" }));
+    expect(linkOf(offer)).toBe(t(UI.en!, "billing.pitch.cta", { price: "$14.99 (50% off)" }));
     expect(noteOf(offer)).toContain("From $14.99 (50% off) once");
     expect(offer, "the list price is gone from the offer").not.toContain("$29.99");
   });
@@ -184,7 +202,7 @@ describe("the billing page's Event Pass offer under the Event Pass sale", () => 
     for (const row of PASS_FLOOR_SALE.filter((r) => r.currency === "usd")) {
       passOn(row.percent);
       const offer = offerOf(await render())!;
-      expect(linkOf(offer), `${row.percent}%: ${row.why}`).toBe(t(UI.en!, "billing.passOffer.cta", { price: `${row.pay} (${row.percent}% off)` }));
+      expect(linkOf(offer), `${row.percent}%: ${row.why}`).toBe(t(UI.en!, "billing.pitch.cta", { price: `${row.pay} (${row.percent}% off)` }));
       checked++;
     }
     expect(checked).toBe(4);
@@ -196,7 +214,7 @@ describe("the billing page's Event Pass offer under the Event Pass sale", () => 
     for (const currency of ["usd", "eur", "gbp", "inr"] as const) {
       h.currency = currency;
       const row = PASS_FLOOR_SALE_AT_50[currency];
-      expect(linkOf(offerOf(await render())!), `${currency}: ${row.why}`).toBe(t(UI.en!, "billing.passOffer.cta", { price: `${row.pay} (50% off)` }));
+      expect(linkOf(offerOf(await render())!), `${currency}: ${row.why}`).toBe(t(UI.en!, "billing.pitch.cta", { price: `${row.pay} (50% off)` }));
       checked++;
     }
     expect(checked).toBe(4);
@@ -204,13 +222,15 @@ describe("the billing page's Event Pass offer under the Event Pass sale", () => 
 
   it("every language says the chip in its own words, in the note and the link (four distinct links)", async () => {
     passOn(50);
+    // A Community plan that is capped: the note keeps its "stops counting against your limit" clause (a Pro viewer's does not, below).
+    h.matrix = { "competitions.max_active": { community: { bool_value: null, int_value: 3 } } };
     const seen = new Set<string>();
     for (const lang of ["en", "es", "fr", "nl"] as const) {
       h.locale = lang;
       const dict = UI[lang]!;
       const price = `$14.99 (${t(dict, "discount.chip", { percent: 50 })})`;
       const offer = offerOf(await render())!;
-      expect(linkOf(offer), lang).toBe(t(dict, "billing.passOffer.cta", { price }));
+      expect(linkOf(offer), lang).toBe(t(dict, "billing.pitch.cta", { price }));
       expect(noteOf(offer), lang).toBe(t(dict, "billing.passOffer.note", { price, window: WINDOW(lang) }));
       seen.add(linkOf(offer));
     }
@@ -218,9 +238,9 @@ describe("the billing page's Event Pass offer under the Event Pass sale", () => 
   });
 
   it("the sale is the Event Pass's own: a sale on Pro or on the Seazn packs leaves the offer at the list price", async () => {
-    h.discounts = { stream_credit_packs: { percent: 30, couponId: "co_p" }, pro: { percent: 30, couponId: "co_x" }, event_pass: null };
+    h.discounts = { stream_credit_packs: { percent: 30, couponId: "co_p" }, pro: { percent: 30, couponId: "co_x", months: 1 }, event_pass: null };
     const offer = offerOf(await render())!;
-    expect(linkOf(offer)).toBe(t(UI.en!, "billing.passOffer.cta", { price: "$29.99" }));
+    expect(linkOf(offer)).toBe(t(UI.en!, "billing.pitch.cta", { price: "$29.99" }));
     expect(offer).not.toContain("% off");
   });
 
@@ -228,7 +248,7 @@ describe("the billing page's Event Pass offer under the Event Pass sale", () => 
     passOn(50);
     h.discountsFail = true;
     const offer = offerOf(await render())!;
-    expect(linkOf(offer)).toBe(t(UI.en!, "billing.passOffer.cta", { price: "$29.99" }));
+    expect(linkOf(offer)).toBe(t(UI.en!, "billing.pitch.cta", { price: "$29.99" }));
   });
 
   it("no offer, no pass read: a paid plan, a viewer who is not the owner, and an organisation with no competition to pass draw none, and the pass sale is not read for them", async () => {
@@ -275,5 +295,61 @@ describe("the entitlements mock's isPaidPlan is the product's own", () => {
       ["community", false],
       ["no_such_plan", false],
     ]);
+  });
+});
+
+// The section's two viewers and the owner who is covered (PR 6 Task 11), driven through the real page and the real section. The plan table is a
+// fixture where the pass beats Pro on every axis the pitch names; every number the markup prints is the fixture's.
+describe("the billing page's Event Pass section (Task 11)", () => {
+  const cell = (int: number | null) => ({ bool_value: null, int_value: int });
+  const flag = (b: boolean) => ({ bool_value: b, int_value: null });
+  const PASS_BEATS_PRO = {
+    "divisions.per_competition.max": { event_pass: cell(18), pro: cell(11), community: cell(2) },
+    "entrants.per_division.max": { event_pass: cell(160), pro: cell(70), community: cell(16) },
+    "streaming.courts_at_once.max": { event_pass: cell(9), pro: cell(5), community: cell(1) },
+    "streaming.own_channel_free": { event_pass: flag(true), pro: flag(false), community: flag(false) },
+    "registration.fee_bps": { event_pass: cell(225), pro: cell(300), community: cell(500) },
+    "streaming.credits.monthly": { event_pass: cell(12), pro: cell(100), community: cell(3) },
+    // Community is capped; Pro is not (NULL): a pass lifts a competition out of a count only Community has.
+    "competitions.max_active": { community: cell(3), pro: cell(null) },
+  };
+  const text = (html: string) => html.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ");
+
+  it("a Community owner is shown the ticket, with the pass's own figures and no pitch sentence", async () => {
+    h.matrix = PASS_BEATS_PRO;
+    const html = await render();
+    expect(html).toContain('<section id="event-pass"');
+    expect(html).toContain('data-pass-lead="ticket"');
+    expect(text(html)).toContain("18 divisions × 160 teams or players");
+    expect(text(html)).toContain("+12 Seazn credits, one-time");
+    expect(html).not.toContain('data-pass-lead="pitch"');
+    // Community's cell is a number, so the note keeps the clause about the active-competition limit.
+    expect(text(html)).toContain(t(UI.en!, "billing.passOffer.note", { price: "$29.99", window: WINDOW("en") }));
+  });
+
+  it("a Pro owner is pitched the axes where the pass beats Pro, derived from the table, with the sale price on the button", async () => {
+    h.matrix = PASS_BEATS_PRO;
+    h.planKey = "pro";
+    passOn(50);
+    const html = await render();
+    expect(text(html)).toContain(
+      "Bigger event coming up? Add a pass to one competition: 18 divisions × 160 teams or players, 9 courts streaming at once, unlimited streams to your own channel (YouTube) and a 2.25% registration fee.",
+    );
+    expect(html).not.toContain('data-pass-lead="ticket"');
+    expect(text(html)).toContain("Add a pass · $14.99 (50% off)");
+    // Pro's cell is NULL (no limit): the note says the price and the window and does not promise to lift a limit Pro does not have.
+    const slots = { price: "$14.99 (50% off)", window: WINDOW("en") };
+    expect(text(html)).toContain(t(UI.en!, "billing.passOffer.noteUncapped", slots));
+    expect(text(html)).not.toContain(t(UI.en!, "billing.passOffer.note", slots));
+  });
+
+  it("a covered owner keeps the past purchases, read-only, and is offered no pass", async () => {
+    h.matrix = PASS_BEATS_PRO;
+    h.payerId = "u-someone-else";
+    h.purchases = [{ competitionId: "c-9" }];
+    const html = await render();
+    expect(html).toContain('<section id="event-pass"');
+    expect(html).toContain("data-pass-purchases");
+    expect(html).not.toContain("data-pass-offer");
   });
 });

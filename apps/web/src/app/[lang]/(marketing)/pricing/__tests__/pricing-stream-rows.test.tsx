@@ -16,7 +16,7 @@ const h = vi.hoisted(() => ({
   rows: [] as { plan_key: string; feature_key: string; bool_value: boolean | null; int_value: number | null }[],
   discounts: { stream_credit_packs: null, pro: null, event_pass: null } as Record<
     "stream_credit_packs" | "pro" | "event_pass",
-    { percent: number; couponId: string } | null
+    { percent: number; couponId: string; months?: number } | null
   >,
 }));
 
@@ -225,7 +225,7 @@ describe("/pricing says what streaming to your own channel costs on each plan, a
     h.discounts = {
       stream_credit_packs: { percent: 50, couponId: "coupon_packs" },
       event_pass: { percent: 50, couponId: "coupon_pass" },
-      pro: { percent: 50, couponId: "coupon_pro" },
+      pro: { percent: 50, couponId: "coupon_pro", months: 1 },
     };
     const on = await render("en");
     expect(on.markup, "premise: the sale changes the page (the struck prices)").not.toBe(off.markup);

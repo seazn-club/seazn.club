@@ -423,7 +423,7 @@ test.describe("the org settings billing upgrade grid", () => {
     // and `requireBillingPage` (server/page-auth.ts) has a silent `notFound()`
     // path — so a 404, a failed seed, or a blank render would ALSO leave
     // `#upgrade` absent and pass the check below for the wrong reason. The
-    // "Current plan" card (`data-tour="billing-plan"`) is mounted
+    // summary card (`data-tour="billing-plan"`) is mounted
     // unconditionally (no isPayer/guest branch above it in the page), and it
     // names the resolved plan, so it also confirms this is the PRO org's own
     // page, not merely a page.

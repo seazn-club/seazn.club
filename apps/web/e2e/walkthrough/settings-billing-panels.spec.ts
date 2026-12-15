@@ -3,16 +3,19 @@ import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { test, expect, type APIRequestContext, type Page } from "@playwright/test";
 import Stripe from "stripe";
-import { seedSettingsOrg, releaseSettingsOrg, type SeededOrg } from "../settings-support";
+import { seedSettingsOrg, seedCompetition, releaseSettingsOrg, type SeededOrg } from "../settings-support";
 import {
   aiCreditBalance,
   drainAiCredits,
+  expectNoHorizontalScroll,
+  grantCompetitionPassSql,
   joinOrgToGroupSql,
   orgGroupIdSql,
   setOrgSubscriptionSql,
   withDb,
 } from "../helpers";
 import { CREDIT_PACK_KEYS, creditPackLabel } from "../price-kit";
+import { competitionLink, creditsPointer, diffControls, esc, liveControls, tipButton, type OldControl } from "../billing-controls-kit";
 import { routes } from "../../src/lib/routes";
 
 /**
@@ -21,11 +24,16 @@ import { routes } from "../../src/lib/routes";
  * affordances, the operator console's per-member allocation editor, the promo
  * box, and the cancel-reason picker.
  *
- * WHAT THIS FILE DELIBERATELY DOES NOT DO: complete a purchase, mutate a real
- * subscription, or grant a credit through Stripe (W4 plan §1). Every org this
- * suite can seed carries at most a FIXTURE `stripe_subscription_id` and no
- * Stripe customer at all, so a completion here would not be a purchase — it
- * would be a 5xx on an object that does not exist. What is left is what design
+ * WHAT THIS FILE DELIBERATELY DOES NOT DO: complete a purchase or grant a
+ * credit through Stripe (W4 plan §1). Most of its tests stay Stripe-free: the
+ * org they seed carries at most a FIXTURE `stripe_subscription_id` and no
+ * Stripe customer at all, so a completion there would not be a purchase — it
+ * would be a 5xx on an object that does not exist. The EXCEPTIONS are the
+ * sandbox tests (the saved-cards test and the real-subscription ones near the
+ * promo test): they create real test-mode customers and subscriptions and DO
+ * change them (a default card moved or removed, a subscription set to end at
+ * the period's close), and delete every object they made in `finally`. What
+ * the Stripe-free tests leave is what design
  * §7 Class 1/2 asks for and what `apps/web` vitest (`environment: "node"`)
  * structurally cannot see: which control each panel offers, what it OPENS AT,
  * where its bounds are, and which of the real route's refusals fires.
@@ -38,7 +46,7 @@ import { routes } from "../../src/lib/routes";
  *     `SettingsTab`s — and `settings/page.tsx` falls an unrecognised `?tab=`
  *     back to "organization" SILENTLY, so `settingsUrl(slug, "credits")` would
  *     have driven the organisation panel while every locator below timed out.
- *     The same trap Task 1 hit on `connect` and Task 2 on `add-ons`.
+ *     The same trap Task 1 hit on `connect` (and on the Add-ons tab, since folded into billing).
  *
  *  1. The buy-credits control is `[data-buy-credits]`, not
  *     `getByTestId("buy-credits")`, and clicking it does NOT mount a Stripe
@@ -57,12 +65,15 @@ import { routes } from "../../src/lib/routes";
  *     the brief's recorded gap. The negative arm is then produced from it with
  *     `drainAiCredits`, so both arms are one org and one differential.
  *
- *  3. `PromoCodeBox` and `CancelSubscriptionButton` are NOT both reachable.
- *     Both need `isPayer && isPaid && hasStripeSubscription`; the promo box
- *     additionally needs `overview`, and `getBillingOverview` returns null the
- *     moment `stripe_customer_id` is null (before any Stripe call). So the
- *     promo box cannot be driven by this suite at all, and its route is proven
- *     at the route instead — which is where its refusals live anyway.
+ *  3. `PromoCodeLink` and `CancelSubscriptionButton` are NOT both reachable
+ *     from a Stripe-free org. Both need `isPayer && isPaid &&
+ *     hasStripeSubscription`; the promo box additionally needs `overview`, and
+ *     `getBillingOverview` returns null the moment `stripe_customer_id` is
+ *     null (before any Stripe call). So the Stripe-free tests cannot drive the
+ *     promo box, and its route is proven at the route instead — which is where
+ *     its refusals live anyway. The promo box IS reached, by the sandbox
+ *     payer's test ("a Pro payer on a real subscription"): a real customer
+ *     makes the overview answer, so that test opens the link and drives it.
  *
  *  4. `POST /api/billing/promo` takes `{ code }` / `{ remove: true }` (checked
  *     against `billing-manage.tsx`'s own `post(...)` calls) and WHICH group it
@@ -84,7 +95,7 @@ import { routes } from "../../src/lib/routes";
  * by copy — and the entitlements ladder rewrite is about to move copy on this
  * exact surface, which would break these anchors silently. Six hooks were added
  * with this file (`cancel-subscription`, `cancel-reason`, `promo-box` on all
- * three PromoCodeBox shapes, `allocation-cap`, `allocation-cap-input`,
+ * two PromoCodeLink shapes (the collapsed link and the open field), `allocation-cap`, `allocation-cap-input`,
  * `allocation-save`) and every positive assertion below anchors on them. Two
  * anchors are deliberately NOT testids: the cancel picker's option text, which
  * is derived from the component's own `CANCEL_REASONS` and so already moves
@@ -98,7 +109,7 @@ import { routes } from "../../src/lib/routes";
 test.describe.configure({ mode: "default" });
 
 /** Copy read from the dictionary the pages render from, never retyped — this
- *  folder's idiom (settings-add-ons-drive.spec.ts:62). */
+ *  folder's idiom. */
 const UI_EN: Record<string, string> = JSON.parse(
   readFileSync(fileURLToPath(new URL("../../src/dictionaries/en/ui.json", import.meta.url)), "utf8"),
 );
@@ -196,7 +207,7 @@ let org: SeededOrg;
  * `test.setTimeout` does not unwind the test function, so on a timeout the
  * `finally` never runs — and a leaked seed permanently spends one of the shared
  * Pro user's five owner slots for the rest of the leg. Drained in `afterAll`,
- * which DOES run. Pattern established by settings-add-ons-drive.spec.ts.
+ * which DOES run.
  */
 const strays: SeededOrg[] = [];
 
@@ -420,12 +431,15 @@ test("the credits CSV export appears only once the wallet has ledger history, an
       "a new org is bootstrapped a monthly grant (lib/auth.ts createOrgForUser) — with an empty wallet the positive arm below proves nothing",
     ).toBeGreaterThan(0);
 
-    // Reached the way a payer does: from the billing page's "Manage AI credits", which names the AI side — the Credits
-    // tab's bare URL opens Streaming (owner, 2026-11-11).
+    // Reached the way a payer does: from the billing page's "Manage credits", which names the Seazn credits side
+    // (owner, 2026-12-14; plan-billing-redesign PR 6, Task 8), then the Credits tab's own switch to the AI side.
     await page.goto(routes.billing(wallet.slug));
-    const manage = page.getByRole("link", { name: ui("billing.credits.link"), exact: true });
-    await expect(manage).toHaveAttribute("href", routes.creditsAi(wallet.slug), { timeout: READ_MS });
+    const manage = page.getByTestId("billing-usage-credits");
+    await expect(manage).toHaveText(ui("billing.credits.manage"), { timeout: READ_MS });
+    await expect(manage).toHaveAttribute("href", routes.creditsStream(wallet.slug));
     await manage.click();
+    await expect(page).toHaveURL((u) => `${u.pathname}${u.search}` === routes.creditsStream(wallet.slug));
+    await page.getByTestId("credits-kind-ai").click();
     await expect(page).toHaveURL((u) => `${u.pathname}${u.search}` === routes.creditsAi(wallet.slug));
     const credits = page.locator("[data-credits]");
     await expect(credits).toBeVisible({ timeout: READ_MS });
@@ -623,6 +637,294 @@ test("the cards panel lists a physical card once, badges the card that is charge
   }
 });
 
+// ── the redesigned Plan & Billing page on a REAL sandbox subscription (plan-billing-redesign PR 6, Task 16) ───────────────────────────
+//
+// Every other Stripe-free test in this file stops at a guard before Stripe is asked. These need Stripe to ANSWER: `#payment-invoices` (the
+// card, the billing details, the invoices), the interval switch and the promo link render only from a real read of a real customer. They
+// FAIL, never skip, without a sandbox key or without the Pro prices (`npm run stripe:sync`): a green walkthrough that quietly stopped
+// touching Stripe is the failure this file is built against.
+
+/** The Pro plan's Stripe prices, or a failure that says what to run. */
+async function proPrices(): Promise<{ monthly: string; annual: string }> {
+  const [row] = await withDb((sql) => sql<{ monthly: string | null; annual: string | null }[]>`
+    select stripe_price_id_monthly as monthly, stripe_price_id_annual as annual from plans where key = 'pro'`);
+  if (!row?.monthly || !row?.annual) throw new Error("plans.pro has no Stripe prices - run `npm run stripe:sync` against the sandbox first");
+  return { monthly: row.monthly, annual: row.annual };
+}
+
+interface SandboxPayer {
+  seeded: SeededOrg;
+  groupId: string;
+  customer: Stripe.Customer;
+  sub: Stripe.Subscription;
+  last4: string | null;
+}
+
+/**
+ * A seeded Pro organisation whose bill is a REAL sandbox subscription (the event-pass.spec.ts U14 / admin-extra-org-places recipe).
+ * `card: true` is an active monthly plan with a Visa on file (and so one paid invoice); `card: false` is a live TRIAL with no card at all,
+ * which Stripe allows when the trial says what happens at its end without one.
+ */
+async function sandboxPayer(stripe: Stripe, request: APIRequestContext, label: string, opts: { card: boolean }): Promise<SandboxPayer> {
+  const prices = await proPrices();
+  const seeded = await seedStray(request, { plan: "pro", label });
+  const groupId = await orgGroupIdSql(seeded.orgId);
+  const email = `delivered+${label.toLowerCase()}-${randomUUID().slice(0, 8)}@resend.dev`;
+  const customer = await stripe.customers.create({ name: `${label} walkthrough`, email, metadata: { e2e: "settings-billing-panels" } });
+  let last4: string | null = null;
+  if (opts.card) {
+    const pm = await stripe.paymentMethods.attach("pm_card_visa", { customer: customer.id });
+    await stripe.customers.update(customer.id, { invoice_settings: { default_payment_method: pm.id } });
+    last4 = pm.card?.last4 ?? null;
+  }
+  const sub = await stripe.subscriptions.create({
+    customer: customer.id,
+    items: [{ price: prices.monthly, quantity: 1 }],
+    currency: "usd",
+    metadata: { org_id: seeded.orgId, subscription_id: groupId },
+    ...(opts.card ? {} : { trial_period_days: 3, trial_settings: { end_behavior: { missing_payment_method: "cancel" as const } } }),
+  });
+  expect(sub.status, "premise: the sandbox subscription is live").toBe(opts.card ? "active" : "trialing");
+  const trialEnd = sub.trial_end ? new Date(sub.trial_end * 1000).toISOString() : null;
+  await withDb(async (sql) => {
+    await sql`
+      update subscriptions
+         set stripe_subscription_id = ${sub.id}, stripe_customer_id = ${customer.id}, status = ${sub.status}, plan_key = 'pro',
+             quantity_paid = 1, trial_end = ${trialEnd}, cancel_at_period_end = false
+       where id = ${groupId}`;
+  });
+  return { seeded, groupId, customer, sub, last4 };
+}
+
+/** Undo `sandboxPayer`: the fixture ids off the row (so nothing outlives the test), and the customer deleted, which cancels its subscription. */
+async function stopSandboxPayer(stripe: Stripe, request: APIRequestContext, p: SandboxPayer | null): Promise<void> {
+  if (!p) return;
+  await withDb(async (sql) => {
+    await sql`update subscriptions set stripe_subscription_id = null, stripe_customer_id = null, cancel_at_period_end = false, trial_end = null where id = ${p.groupId}`;
+  }).catch(() => undefined);
+  await stripe.customers.del(p.customer.id).catch(() => undefined);
+  await releaseSettingsOrg(request, p.seeded).catch(() => undefined);
+}
+
+const SECTION_ORDER = ["your-plan", "billing-group", "payment-invoices", "event-pass"] as const;
+const LEFT_SECTIONS = ["your-plan", "billing-group"] as const;
+const RIGHT_SECTIONS = ["payment-invoices", "event-pass"] as const;
+
+/** Whether a section's own box lies inside a column's box (1px of rounding allowed). */
+async function boxInside(page: Page, sectionId: string, columnTestId: "billing-col-left" | "billing-col-right"): Promise<boolean> {
+  return page.evaluate(([sid, tid]) => {
+    const el = document.getElementById(sid!);
+    const col = document.querySelector(`[data-testid="${tid}"]`);
+    if (!el || !col) return false;
+    const a = el.getBoundingClientRect();
+    const b = col.getBoundingClientRect();
+    return a.left >= b.left - 1 && a.right <= b.right + 1 && a.top >= b.top - 1 && a.bottom <= b.bottom + 1;
+  }, [sectionId, columnTestId]);
+}
+
+/** The four sections in DOM order, each inside ITS column, and the columns two tracks wide at desktop or one below `md`. Returns how many
+ *  things it checked (a zero would be a vacuous pass). */
+async function expectSectionsAndColumns(page: Page, width: number): Promise<number> {
+  await page.setViewportSize({ width, height: 900 });
+  const order = await page.evaluate((ids) => {
+    const present = ids.filter((id) => document.getElementById(id) !== null);
+    return present.sort((a, b) => (document.getElementById(a)!.compareDocumentPosition(document.getElementById(b)!) & Node.DOCUMENT_POSITION_FOLLOWING ? -1 : 1));
+  }, [...SECTION_ORDER]);
+  expect(order, `at ${width}px all four sections are on the page, in DOM order`).toEqual([...SECTION_ORDER]);
+  const desktop = width >= 768;
+  const tracks = await page.getByTestId("billing-columns").evaluate((el) => getComputedStyle(el).gridTemplateColumns.split(" ").length);
+  expect(tracks, `at ${width}px the columns grid has ${desktop ? "two tracks" : "one track"}`).toBe(desktop ? 2 : 1);
+  let checked = 2;
+  for (const id of LEFT_SECTIONS) {
+    expect(await boxInside(page, id, "billing-col-left"), `at ${width}px #${id} lies inside the LEFT column`).toBe(true);
+    expect(await boxInside(page, id, "billing-col-right"), `at ${width}px #${id} does not lie inside the right column`).toBe(false);
+    checked += 2;
+  }
+  for (const id of RIGHT_SECTIONS) {
+    expect(await boxInside(page, id, "billing-col-right"), `at ${width}px #${id} lies inside the RIGHT column`).toBe(true);
+    expect(await boxInside(page, id, "billing-col-left"), `at ${width}px #${id} does not lie inside the left column`).toBe(false);
+    checked += 2;
+  }
+  const left = (await page.getByTestId("billing-col-left").boundingBox())!;
+  const right = (await page.getByTestId("billing-col-right").boundingBox())!;
+  if (desktop) expect(right.x, `at ${width}px the right column sits beside the left`).toBeGreaterThanOrEqual(left.x + left.width - 1);
+  else expect(right.y, `at ${width}px the right column sits under the left`).toBeGreaterThanOrEqual(left.y + left.height - 1);
+  await expectNoHorizontalScroll(page);
+  return checked + 2;
+}
+
+/**
+ * The control set of the page this one replaced (origin/main d1e8f418ee, `git show` its page.tsx and billing-manage.tsx), for a Pro payer
+ * whose Stripe answers, minus the group panel. Each control must be on the new page exactly once, or sit in a NAMED exception.
+ * Exceptions (none is on this fixture's page, so none is diffed, and each is named so it is not silently lost):
+ *  - the promo box's "Remove" for an applied discount: Task 9 removed it; the discount is told by `BillingDiscountLine` and spent in Stripe.
+ *  - "Retry payment" (past due with an open invoice) and "Downgrade" (no live subscription): states this fixture is not in.
+ * The old page's ⓘ chip "One subscription, several organisations" sat in its Current plan heading; the new Your plan card draws for this
+ * viewer (it holds the interval switch, Cancel, the promo link), so the chip is KEPT, once, in the same place.
+ */
+const proPayerOldControls = (org: { slug: string }, comp: { slug: string; name: string }): OldControl[] => [
+  { id: "ⓘ One subscription, several organisations", old: tipButton("billing.groups"), fate: "kept" },
+  { id: "Switch to yearly billing", old: { role: "button", name: new RegExp(`^${esc(ui("billing.intervalChange.toYearly"))}$`) }, fate: "kept" },
+  { id: "Cancel subscription", old: { role: "button", name: /^Cancel subscription$/ }, fate: "kept" },
+  { id: "Have a promo code?", old: { role: "button", name: new RegExp(`^${esc(ui("billing.promo.link"))}$`) }, fate: "kept" },
+  { id: "Add another card", old: { role: "button", name: /^Add another card$/ }, fate: "kept" },
+  { id: "Add address", old: { role: "button", name: /^Add address$/ }, fate: "kept" },
+  { id: "Tax ID: Add", old: { role: "button", name: /^Add$/ }, fate: "kept" },
+  { id: "Powered by Stripe", old: { role: "link", name: /^Powered by Stripe$/, href: /^https:\/\/stripe\.com/ }, fate: "kept" },
+  { id: "invoice: View", old: { role: "link", name: new RegExp(`^${esc(ui("billing.view"))} ↗$`) }, fate: "kept" },
+  { id: "invoice: PDF", old: { role: "link", name: /^PDF$/ }, fate: "kept" },
+  competitionLink(org, comp),
+  creditsPointer(org.slug),
+];
+
+test("a Pro payer on a real subscription: four sections in their order and columns, every old control once, the promo link, and a refused preview or promo shows the localised sentence, never the server's", async ({
+  page,
+  request,
+}: {
+  page: Page;
+  request: APIRequestContext;
+}) => {
+  test.setTimeout(budget(8, 26) + 90_000);
+  const stripe = sandboxStripe();
+  let payer: SandboxPayer | null = null;
+  let passCompetitionId: string | null = null;
+  try {
+    payer = await sandboxPayer(stripe, request, "T16-forced", { card: true });
+    const seeded = payer.seeded;
+    // An Event Pass the organisation holds (a local row), so `#event-pass` is the fourth section on the page.
+    const comp = await seedCompetition(request, seeded.orgId, { name: `T16 pass cup ${randomUUID().slice(0, 6)}`, visibility: "private" });
+    passCompetitionId = comp.id;
+    await grantCompetitionPassSql(seeded.orgId, comp.id, "event_pass");
+
+    await page.setViewportSize({ width: 1280, height: 900 });
+    await page.goto(routes.billing(seeded.slug));
+    const summary = page.getByTestId("billing-summary");
+    await expect(summary).toBeVisible({ timeout: NAV_MS });
+    // The client island drew (it holds the section's height), and Stripe's answer drew the card rows.
+    await expect(page.getByTestId("billing-group-panel")).toBeVisible({ timeout: READ_MS });
+    await expect(page.getByTestId("card-row")).toHaveCount(1, { timeout: READ_MS });
+
+    // I1: all four anchors in DOM order, each inside ITS column, two tracks at desktop and one below md.
+    const laidOut = (await expectSectionsAndColumns(page, 1280)) + (await expectSectionsAndColumns(page, 600));
+    expect(laidOut, "anti-vacuity: both widths checked every section and both columns").toBe(2 * 12);
+    await page.setViewportSize({ width: 1280, height: 900 });
+    await expect(page.locator("#payment-invoices #payment-methods"), "the card section is inside Payment and invoices").toHaveCount(1);
+    await expect(summary.getByTestId("billing-summary-card")).toContainText(ui("billing.summary.cardEnding", { brand: "Visa", last4: payer.last4! }));
+    // A card on a live subscription: the summary's one action is the link down to Your plan, never a second Cancel.
+    await expect(summary.getByRole("link", { name: ui("billing.summary.changePlan") })).toHaveAttribute("href", "#your-plan");
+
+    // I3: the control set against the old page, with the Stripe-backed controls the CI rig cannot draw.
+    const checked = diffControls("Pro payer, active, one card", await liveControls(page), proPayerOldControls({ slug: seeded.slug }, comp));
+    expect(checked, "anti-vacuity: every old control was looked for").toBe(12);
+
+    // THE PROMO CODE is a quiet link (no input standing on the page); opening it reveals the input, and Never mind puts it back.
+    const promo = page.getByTestId("promo-box");
+    await expect(promo, "one promo control").toHaveCount(1);
+    await expect(promo, "closed, it is the link").toHaveText(ui("billing.promo.link"));
+    await expect(page.getByLabel(ui("billing.promo.placeholder")), "no input while the link is closed").toHaveCount(0);
+    await promo.click();
+    await expect(page.getByLabel(ui("billing.promo.placeholder")), "the link reveals the input").toBeVisible();
+    await page.getByRole("button", { name: ui("billing.promo.cancel") }).click();
+    await expect(page.getByLabel(ui("billing.promo.placeholder"))).toHaveCount(0);
+
+    // FORCED 502 on the promo route: the screen shows its own "Could not apply the code", never the server's sentence.
+    const RAW_PROMO = "No such coupon: 'x'";
+    let promoAsked = 0;
+    await page.route("**/api/billing/promo", async (route) => {
+      promoAsked += 1;
+      await route.fulfill({ status: 502, contentType: "application/json", body: JSON.stringify({ ok: false, error: RAW_PROMO }) });
+    });
+    await page.getByTestId("promo-box").click();
+    await page.getByLabel(ui("billing.promo.placeholder")).fill("x");
+    await page.getByRole("button", { name: ui("billing.promo.apply"), exact: true }).click();
+    await expect(page.getByText(ui("billing.promo.error")), "the localised sentence is shown").toBeVisible({ timeout: READ_MS });
+    await expect(page.getByText(RAW_PROMO), "the server's sentence is never rendered").toHaveCount(0);
+    expect(promoAsked, "anti-vacuity: the forced answer was the one the page got").toBe(1);
+    // POSITIVE PAIR: unforced, the same control and a code Stripe really does not know reaches the route's own refusal, and the page names it
+    // in ITS sentence, which is not the generic one above: the control prints what the refusal says, not one fixed line.
+    await page.unroute("**/api/billing/promo");
+    await page.getByLabel(ui("billing.promo.placeholder")).fill("NOSUCHCODE-T16");
+    await page.getByRole("button", { name: ui("billing.promo.apply"), exact: true }).click();
+    await expect(page.getByText(ui("billing.promo.invalid")), "a real refusal is named in its own localised sentence").toBeVisible({ timeout: READ_MS });
+    await expect(page.getByText(/No such (promotion|coupon)/i), "and Stripe's wording is still not on the page").toHaveCount(0);
+
+    // FORCED 502 on the interval switch's preview.
+    const RAW_PREVIEW = "Stripe exploded: invoices.createPreview 502";
+    let previewAsked = 0;
+    await page.route("**/api/billing/interval/preview*", async (route) => {
+      previewAsked += 1;
+      await route.fulfill({ status: 502, contentType: "application/json", body: JSON.stringify({ ok: false, error: RAW_PREVIEW }) });
+    });
+    await page.getByRole("button", { name: ui("billing.intervalChange.toYearly") }).click();
+    await expect(page.getByText(ui("billing.error.preview")), "the localised preview sentence is shown").toBeVisible({ timeout: READ_MS });
+    await expect(page.getByText(RAW_PREVIEW), "the server's sentence is never rendered").toHaveCount(0);
+    expect(previewAsked, "anti-vacuity: the forced answer was the one the page got").toBe(1);
+    // POSITIVE PAIR: unforced, the same click reaches the real sandbox preview and the page offers to confirm the switch.
+    await page.unroute("**/api/billing/interval/preview*");
+    await page.getByRole("button", { name: ui("billing.intervalChange.toYearly") }).click();
+    await expect(page.getByRole("button", { name: ui("billing.intervalChange.confirm") }), "a real preview offers the confirm").toBeVisible({ timeout: READ_MS });
+    await expect(page.getByText(ui("billing.error.preview"))).toHaveCount(0);
+
+    // I3, the cancelling arm: Resume. The subscription is set to end at the period's close, in Stripe and on the row; the interval switch and
+    // Cancel are not offered while it is ending, and the one way back is the summary's "Keep Pro", the SAME label the old Resume button had.
+    await stripe.subscriptions.update(payer.sub.id, { cancel_at_period_end: true });
+    await withDb((sql) => sql`update subscriptions set cancel_at_period_end = true where id = ${payer!.groupId}`);
+    await page.goto(routes.billing(seeded.slug));
+    await expect(summary).toBeVisible({ timeout: NAV_MS });
+    await expect(page.getByTestId("card-row")).toHaveCount(1, { timeout: READ_MS });
+    const endingOld: OldControl[] = [
+      { id: "Keep Pro (Resume)", old: { role: "button", name: /^Keep Pro$/ }, fate: "kept" },
+      ...proPayerOldControls({ slug: seeded.slug }, comp).filter((o) => !["Switch to yearly billing", "Cancel subscription"].includes(o.id)),
+    ];
+    const endingChecked = diffControls("Pro payer, ending", await liveControls(page), endingOld);
+    expect(endingChecked, "anti-vacuity: the ending arm looked for every control it owes").toBe(11);
+    await expect(page.getByRole("button", { name: /^Cancel subscription$/ }), "an ending subscription is not offered Cancel").toHaveCount(0);
+    await expect(page.getByRole("button", { name: ui("billing.intervalChange.toYearly") }), "nor the interval switch").toHaveCount(0);
+  } finally {
+    if (passCompetitionId) {
+      await withDb((sql) => sql`delete from competition_passes where competition_id = ${passCompetitionId}`).catch(() => undefined);
+    }
+    await stopSandboxPayer(stripe, request, payer);
+  }
+});
+
+// F7, the arm that needs Stripe: a REAL trial. billing-states.spec.ts walks the no-subscription shape (a staff grant: Downgrade, no card
+// section); a trial that is genuinely counting down always has a live subscription, and with no card on it the summary's one action is
+// "Add a card", an anchor to the payment section Stripe's answer draws.
+test("a real trial with no card counts its days down, says when a card is needed by, and offers Add a card to the payment section", async ({
+  page,
+  request,
+}: {
+  page: Page;
+  request: APIRequestContext;
+}) => {
+  test.setTimeout(budget(2, 10) + 60_000);
+  const stripe = sandboxStripe();
+  let payer: SandboxPayer | null = null;
+  try {
+    payer = await sandboxPayer(stripe, request, "T16-trial", { card: false });
+    const trialEnd = new Date(payer.sub.trial_end! * 1000);
+    await page.goto(routes.billing(payer.seeded.slug));
+    const summary = page.getByTestId("billing-summary");
+    await expect(summary).toBeVisible({ timeout: NAV_MS });
+    await expect(summary, "the trialing chip").toContainText(ui("billing.status.trialing"));
+    const countdown = new RegExp(esc(ui("billing.trialRemaining.other", { count: "COUNT" })).replace("COUNT", "\\d+"));
+    await expect(summary, "a countdown, in days").toContainText(countdown);
+    await expect(summary.getByTestId("billing-summary-card"), "when a card is needed by").toContainText(
+      ui("billing.summary.addBefore", { date: trialEnd.toLocaleDateString("en", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" }) }),
+    );
+    const add = summary.getByRole("link", { name: ui("billing.summary.addCard") });
+    await expect(add, "the summary's one action is Add a card").toHaveCount(1);
+    await expect(add).toHaveAttribute("href", "#payment-methods");
+    // The anchor has somewhere to land: Stripe's answer drew the payment section, with no card in it.
+    await expect(page.locator("#payment-methods"), "the payment section it anchors to is on the page").toHaveCount(1);
+    await expect(page.getByTestId("card-row"), "and it holds no card").toHaveCount(0);
+    await expect(summary.getByRole("button", { name: ui("billing.downgrade.button") }), "a real trial is not offered Downgrade").toHaveCount(0);
+  } finally {
+    await stopSandboxPayer(stripe, request, payer);
+  }
+});
+
 test("the promo route refuses three distinct ways before it can reach Stripe, and the box is absent while the Stripe read is", async ({
   page,
   request,
@@ -668,13 +970,13 @@ test("the promo route refuses three distinct ways before it can reach Stripe, an
 
   // The UI half, with its positive pair so an absence cannot come from a blank
   // page: the manage block IS rendered, and the promo box still is not —
-  // `PromoCodeBox` is gated on `overview`, and `getBillingOverview` returns null
+  // `PromoCodeLink` is gated on `overview`, and `getBillingOverview` returns null
   // the moment `stripe_customer_id` is null. Recorded, not filed as a defect: a
   // group that completed checkout has a customer and gets the box.
   //
   // HONEST LIMIT, stated rather than hidden: a `toHaveCount(0)` on a testid is
   // satisfied by that testid being DELETED, so this half cannot witness the
-  // hook's own removal. `promo-box` is on all three of PromoCodeBox's shapes
+  // hook's own removal. `promo-box` is on both of PromoCodeLink's shapes
   // precisely so the wave that can render one — a group with a live Stripe
   // customer — has a positive pair to write against it.
   await page.goto(routes.billing(org.slug));

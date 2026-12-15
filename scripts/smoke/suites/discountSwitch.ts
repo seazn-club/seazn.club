@@ -1,9 +1,16 @@
 // Shared state and helpers (pass/fail counters, check, sessions, the HTTP/DB helpers, tag): see the header of that file.
 import { BASE, check, newSession, raw, signIn, skip, smokeDb, smokeStripe, tag, setStaff, v1 } from "../harness.ts";
-import { stripeArmTarget } from "../stripe-target.ts";
+import { stripeArmGate } from "../stripe-target.ts";
 // A zero-import app module (the band and the product list), importable under `node --experimental-strip-types`; the band is read from
 // the code that enforces it, so a re-cut moves this suite with it.
-import { DISCOUNT_PERCENT_MAX, DISCOUNT_PERCENT_MIN, DISCOUNT_PRODUCTS, isDiscountPercent, type DiscountProduct } from "../../../apps/web/src/lib/discount-products.ts";
+import {
+  DISCOUNT_PERCENT_MAX,
+  DISCOUNT_PERCENT_MIN,
+  DISCOUNT_PRODUCTS,
+  isDiscountMonths,
+  isDiscountPercent,
+  type DiscountProduct,
+} from "../../../apps/web/src/lib/discount-products.ts";
 
 /**
  * The discount switch at the wire (discount switch PR, Task 8; spec 2026-12-13): staff put the Event Pass on sale through
@@ -14,7 +21,7 @@ import { DISCOUNT_PERCENT_MAX, DISCOUNT_PERCENT_MIN, DISCOUNT_PRODUCTS, isDiscou
  * count of `discount.*` rows and of `discount_set` staff-log rows is the same after as before). An OFF with nothing stored is a 409.
  *
  * STRIPE (only with a test-mode STRIPE_SECRET_KEY, the Event Pass price synced in that sandbox, AND a target server started on this machine
- * (`stripeArmTarget`: the accepted write mints the coupon with the SERVER's key, which the runner's key says nothing about); skips cleanly
+ * (`stripeArmGate`: the accepted write mints the coupon with the SERVER's key, which the runner's key says nothing about); skips cleanly
  * otherwise, counted as a SKIP and never as a pass): a community buyer with one competition opens the pass checkout, and the session is read back from STRIPE.
  *   OFF  the promotion-code box is on and no coupon is attached;
  *   ON   the coupon the staff write minted is attached (`discounts`), there is NO promotion-code box, and Stripe's own total is its own
@@ -24,6 +31,10 @@ import { DISCOUNT_PERCENT_MAX, DISCOUNT_PERCENT_MIN, DISCOUNT_PRODUCTS, isDiscou
  *   OFF again: the box is back and no coupon rides. A second OFF changes nothing and logs nothing.
  * Another product beside it: Pro, whose switch was never turned on, still opens its checkout with the box (when its catalogue is
  * synced), so a sale does not leak across products.
+ * PRO'S LENGTH (when that same catalogue is synced; a counted SKIP otherwise): staff switch `pro` ON with `months: 3` through the route, and
+ * STRIPE's coupon is `repeating` for 3 months (the expected count is the request body's, never read back from the coupon the code made); a
+ * second ON with `months: 5` at the same percent mints a DIFFERENT coupon, which is `repeating` for 5 months. The Pro row is put back as
+ * found and both coupons deleted, in `finally`.
  *
  * Its own staff, support and buyer sign-ins; nothing from SubsetCtx. The row the Event Pass sale writes is put back as found (or removed)
  * and the coupons it minted are deleted from the sandbox, in `finally`.
@@ -70,11 +81,17 @@ export async function discountSwitchSuite(): Promise<void> {
   const buyer = newSession();
   const mintedCoupons: string[] = [];
   const priorRow = await db<{ value: unknown }[]>`select value from platform_settings where key = ${key}`;
+  // Pro's row, for the length leg: put back as found, like the pass's, and switched OFF only if this run switched it on.
+  const proKey = "discount.pro";
+  const priorProRow = await db<{ value: unknown }[]>`select value from platform_settings where key = ${proKey}`;
+  let sentProOn = false;
 
   const rowCount = async () => (await db<{ n: number }[]>`select count(*)::int as n from platform_settings where key like 'discount.%'`)[0].n;
   const auditCount = async () =>
     (await db<{ n: number }[]>`select count(*)::int as n from staff_audit_log where action = 'discount_set' and target_id = ${key}`)[0].n;
   const stored = async () => (await db<{ value: { on?: boolean; percent?: number; couponId?: string } }[]>`select value from platform_settings where key = ${key}`)[0]?.value;
+  const storedPro = async () =>
+    (await db<{ value: { on?: boolean; percent?: number; months?: number; couponId?: string } }[]>`select value from platform_settings where key = ${proKey}`)[0]?.value;
   const put = (s: typeof staff, discount: unknown) => raw(s, "/api/admin/settings", "PUT", { discount });
   // Whether this run ever sent the accepted ON write. The cleanup below switches the sale OFF only if it did: a run that skipped its Stripe arm
   // (a target that is not on this machine, no sandbox key) sent the server nothing that needs undoing, and an unconditional OFF would switch off a
@@ -131,14 +148,9 @@ export async function discountSwitchSuite(): Promise<void> {
     const armed = await (async () => {
       // The target first: the accepted write below is made by the SERVER with its own key, so the runner's test-mode key proves nothing about what
       // it would mint (m6). A server that is not on this machine is not vouched for, and no accepted write is sent to it.
-      const target = stripeArmTarget(BASE);
-      if (!target.ok) {
-        skip(`discount switch: Stripe arm skipped (${target.why})`);
-        return null;
-      }
-      const key = process.env.STRIPE_SECRET_KEY;
-      if (!key || !(key.startsWith("sk_test") || key.startsWith("rk_test"))) {
-        skip("discount switch: Stripe arm skipped (no test-mode STRIPE_SECRET_KEY)");
+      const gate = stripeArmGate(BASE, process.env.STRIPE_SECRET_KEY);
+      if (!gate.ok) {
+        skip(`discount switch: Stripe arm skipped (${gate.why})`);
         return null;
       }
       try {
@@ -175,9 +187,59 @@ export async function discountSwitchSuite(): Promise<void> {
     const couponsOn = (s: { discounts?: { coupon: unknown }[] | null } | null) =>
       (s?.discounts ?? []).flatMap((d) => (typeof d.coupon === "string" ? [d.coupon] : d.coupon && typeof d.coupon === "object" ? [(d.coupon as { id: string }).id] : []));
 
+    // --- PRO'S LENGTH (sale months, plan-billing-redesign PR 6 Task 3) ------------------------------------------------------------
+    // Needs only the Pro catalogue, never the Event Pass price, so it runs from BOTH exits of the pass arm (a sandbox that has Pro synced but
+    // not the pass still proves it). The months the REQUEST carries are the expected values: the coupon Stripe holds must say the same,
+    // whatever the code that minted it believed. Two different lengths at one percent, so a coupon that ignored the months (or a second ON
+    // that reused the first coupon) is red. A catalogue that is not synced is a counted SKIP, never a pass.
+    const proMonthsLeg = async (proSynced: boolean, proStatus: number): Promise<void> => {
+      if (!proSynced) {
+        skip(`discount switch: Pro's sale length skipped (the Pro checkout answered ${proStatus}: the catalogue is probably not synced)`);
+        return;
+      }
+      const MONTHS_A: number = 3;
+      const MONTHS_B: number = 5;
+      count("discount switch: premise: both sale lengths are ones the code accepts and differ", isDiscountMonths(MONTHS_A) && isDiscountMonths(MONTHS_B) && MONTHS_A !== MONTHS_B);
+      const proOn = (months: number) => ({ product: "pro", on: true, percent: PERCENT, months });
+      sentProOn = true;
+      const a = await put(staff, proOn(MONTHS_A));
+      stripeCount(`discount switch: staff switch Pro on for ${MONTHS_A} months (200)`, a.status === 200);
+      const rowA = await storedPro();
+      if (rowA?.couponId) mintedCoupons.push(rowA.couponId);
+      stripeCount(
+        "discount switch: Pro's row stores the months the request carried, with a coupon",
+        rowA?.on === true && rowA.percent === PERCENT && rowA.months === MONTHS_A && typeof rowA.couponId === "string" && rowA.couponId !== "",
+      );
+      const couponA = rowA?.couponId ? await stripe.coupons.retrieve(rowA.couponId).catch(() => null) : null;
+      stripeCount(
+        `discount switch: STRIPE holds that coupon as repeating for ${MONTHS_A} months, at the typed percent, tagged for Pro`,
+        couponA?.duration === "repeating" &&
+          couponA.duration_in_months === MONTHS_A &&
+          couponA.percent_off === PERCENT &&
+          couponA.valid === true &&
+          couponA.metadata?.seazn_discount === "pro",
+      );
+      const b = await put(staff, proOn(MONTHS_B));
+      stripeCount(`discount switch: staff change the length to ${MONTHS_B} months at the same percent (200)`, b.status === 200);
+      const rowB = await storedPro();
+      if (rowB?.couponId) mintedCoupons.push(rowB.couponId);
+      stripeCount(
+        "discount switch: a changed length mints a NEW coupon (a coupon is immutable), never the first one reused",
+        rowB?.months === MONTHS_B && !!rowB.couponId && !!rowA?.couponId && rowB.couponId !== rowA.couponId,
+      );
+      const couponB = rowB?.couponId ? await stripe.coupons.retrieve(rowB.couponId).catch(() => null) : null;
+      stripeCount(
+        `discount switch: STRIPE holds the second coupon as repeating for ${MONTHS_B} months`,
+        couponB?.duration === "repeating" && couponB.duration_in_months === MONTHS_B && couponB.percent_off === PERCENT,
+      );
+    };
+
     const baseline = await openPass();
     if (baseline.status !== 200 || !baseline.session) {
       skip(`discount switch: Stripe arm skipped (the pass checkout answered ${baseline.status}: the Event Pass price is probably not synced in this sandbox)`);
+      // The Pro length leg does not need the pass: run it on its own catalogue.
+      const proAlone = await open("/api/billing/checkout", { plan_key: "pro", interval: "monthly" });
+      await proMonthsLeg(proAlone.status === 200 && !!proAlone.session, proAlone.status);
       return;
     }
     stripeCount(
@@ -221,6 +283,7 @@ export async function discountSwitchSuite(): Promise<void> {
 
     // ANOTHER PRODUCT: Pro's switch was never turned on.
     const pro = await open("/api/billing/checkout", { plan_key: "pro", interval: "monthly" });
+    const proSynced = pro.status === 200 && !!pro.session;
     if (pro.status === 200 && pro.session) {
       stripeCount(
         "discount switch: another product: Pro, never switched on, still opens WITH the box and no coupon while the pass is on sale",
@@ -271,11 +334,18 @@ export async function discountSwitchSuite(): Promise<void> {
       "discount switch: a second OFF changes nothing: 200, and no new staff-log row",
       again.status === 200 && (await auditCount()) === auditOn + 1,
     );
+
+    await proMonthsLeg(proSynced, pro.status);
   } finally {
     // Put the sale OFF through the route (it drops the cache), then restore the row as found, and delete the coupons it minted.
     if (sentAcceptedOn) await put(staff, { product, on: false }).catch(() => undefined);
+    if (sentProOn) await put(staff, { product: "pro", on: false }).catch(() => undefined);
     if (priorRow.length === 0) await db`delete from platform_settings where key = ${key}`;
     else await db`update platform_settings set value = ${db.json(priorRow[0].value as Parameters<typeof db.json>[0])} where key = ${key}`;
+    if (sentProOn) {
+      if (priorProRow.length === 0) await db`delete from platform_settings where key = ${proKey}`;
+      else await db`update platform_settings set value = ${db.json(priorProRow[0].value as Parameters<typeof db.json>[0])} where key = ${proKey}`;
+    }
     if (mintedCoupons.length > 0 && process.env.STRIPE_SECRET_KEY) {
       const stripe = await smokeStripe();
       for (const id of mintedCoupons) await stripe.coupons.del(id).catch(() => undefined);

@@ -73,6 +73,17 @@ describe("kitPrices", () => {
     expect(checked).toBe(4 * 4 * 3);
   });
 
+  it("during a pass sale the on-screen pass price is the sale one and the price a copied post quotes is the LIST one; off sale both are null", () => {
+    const list = passSeed().unit_amount; // the seed's own list price, read directly
+    const sold = kitPrices("usd", true, 50);
+    expect(sold.passListMinor, "the list price is the seed's, sale or not").toBe(list);
+    expect(sold.passMinor, "the on-screen price is the sale price").toBe(shownPrice(list, 50).payMinor);
+    expect(sold.passMinor!, "PREMISE: the sale lowers the price, or the two could not be told apart").toBeLessThan(sold.passListMinor!);
+    expect(kitPrices("usd", true).passListMinor, "no sale: the two are one price").toBe(kitPrices("usd", true).passMinor);
+    const off = kitPrices("usd", false, 50);
+    expect([off.passMinor, off.passListMinor], "off sale the kit names no pass at all").toEqual([null, null]);
+  });
+
   it("a pass that is off sale is null at any sale percent, and no sale is the list price (the default argument)", () => {
     expect(kitPrices("usd", false, 50).passMinor).toBeNull();
     expect(kitPrices("usd", true)).toEqual(kitPrices("usd", true, null));

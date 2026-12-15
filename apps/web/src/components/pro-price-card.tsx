@@ -49,7 +49,7 @@ export interface ProPriceCardSale {
   annualLine: string;
   /** `discount.newSubscribers`. */
   qualifier: string;
-  /** `discount.afterTrial`: the card offers the 14-day trial, and the discount lands on the first payment after it. */
+  /** `discount.afterTrial`: the card offers the 14-day trial, and the discount starts with the invoice after it. */
   afterTrial: string;
 }
 
@@ -131,9 +131,22 @@ export function ProPriceCard({
       </p>
       <p className="mb-3 text-sm text-slate-600" data-pro-billing-note>
         {sale ? (
-          <span data-pro-sale-line className="font-semibold text-purple-900">
-            {annual ? sale.annualLine : sale.monthlyLine}
-          </span>
+          <>
+            <span data-pro-sale-line className="font-semibold text-purple-900">
+              {annual ? sale.annualLine : sale.monthlyLine}
+            </span>
+            {/* The yearly sale does not take the saving claim away: the sale line says what the FIRST year costs, and this line is what
+                paying yearly is worth against paying monthly ("$128.99 billed yearly, more than two months free"). */}
+            {annual && (
+              <span className="mt-1 block">
+                {labels.annualBilled} —{" "}
+                {/* emerald-700, not -600: see the comment on the no-sale arm below (3.55:1 against this card's purple-50). */}
+                <span className="font-semibold text-emerald-700" data-pro-annual-saving>
+                  {labels.annualSaving}
+                </span>
+              </span>
+            )}
+          </>
         ) : annual ? (
           <>
             {labels.annualBilled} —{" "}

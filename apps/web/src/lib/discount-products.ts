@@ -31,6 +31,24 @@ export function isDiscountPercent(x: unknown): x is number {
   return typeof x === "number" && Number.isInteger(x) && x >= DISCOUNT_PERCENT_MIN && x <= DISCOUNT_PERCENT_MAX;
 }
 
+/** The shortest Pro sale: one month, which is also what a sale stored before `months` existed is read as. */
+export const DISCOUNT_MONTHS_MIN = 1;
+
+/** The longest. A year: past that a "sale" is a permanent price, and the buyer copy only words the first year. */
+export const DISCOUNT_MONTHS_MAX = 12;
+
+/** What a Pro sale lasts when staff do not say, and what a legacy `discount.pro` row (no `months`) reads as. */
+export const DISCOUNT_MONTHS_DEFAULT = 1;
+
+/**
+ * A length the Pro sale will store and mint a coupon for: a whole number of months from 1 to 12. Pro only: the packs and
+ * the pass are single payments and carry no months. A type guard on `unknown` for the same reason as `isDiscountPercent`:
+ * only a JSON number qualifies, never a numeric string, `null` or `""`.
+ */
+export function isDiscountMonths(x: unknown): x is number {
+  return typeof x === "number" && Number.isInteger(x) && x >= DISCOUNT_MONTHS_MIN && x <= DISCOUNT_MONTHS_MAX;
+}
+
 /** Staff-facing English (the admin stays English): what the card and the Stripe coupon name call each product. */
 export const DISCOUNT_PRODUCT_LABEL: Record<DiscountProduct, string> = {
   stream_credit_packs: "Seazn credit packs",

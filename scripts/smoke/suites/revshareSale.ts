@@ -1,5 +1,6 @@
 // Shared state and helpers (pass/fail counters, check, sessions, the HTTP/DB helpers, tag): see the header of that file.
-import { newSession, check, skip, signIn, tag, postSignedStripeWebhook, smokeDb, v1 } from "../harness.ts";
+import { BASE, newSession, check, skip, signIn, tag, postSignedStripeWebhook, smokeDb, v1 } from "../harness.ts";
+import { stripeArmGate } from "../stripe-target.ts";
 
 /**
  * Revshare affiliate sale reporting, server half.
@@ -18,8 +19,9 @@ import { newSession, check, skip, signIn, tag, postSignedStripeWebhook, smokeDb,
  * carries Stripe's own `amount_total` and `total_details.amount_discount`) for the same attributed group goes through the pass limb and
  * `reportOneOffSale`: 200, the ledger row processed, and the pass recorded (the limb ran to its end; the report is inert without a key, so what
  * smoke owns is that a sale-priced session does not break it; the amount reported is the amount PAID, `oneOffSaleAmountCents`, pinned
- * against the real handler by one-off-sale-seam.test.ts). Needs a TEST-mode `STRIPE_SECRET_KEY` (sk_test_* or rk_test_*) as well, because the pass
- * limb's mint guard reads the session's price from Stripe; a run without one, or with a live-looking key, counts the leg as a SKIP.
+ * against the real handler by one-off-sale-seam.test.ts). Needs a TEST-mode `STRIPE_SECRET_KEY` (sk_test_* or rk_test_*) and a target server started on this machine
+ * (`stripeArmGate`) as well, because the pass limb's mint guard reads the session's price from Stripe; a run without either, or with a live-looking
+ * key, counts the leg as a SKIP.
  *
  * Skips, loudly, in two cases:
  *  - no STRIPE_WEBHOOK_SECRET: cannot sign an event this server will accept
@@ -103,8 +105,9 @@ export async function revshareSaleSuite(): Promise<void> {
     // Only a TEST-mode key (the SANDBOX), secret or restricted (`sk_test_` / `rk_test_`, the same two `smokeStripe` accepts; this env's own
     // is a restricted one): the pass limb's mint guard reads the session's price from Stripe, and a live key would put this run's
     // synthetic session id in front of the live account. A live-looking or missing key skips the leg, counted, never passes it.
-    if (!/^[sr]k_test_/.test(process.env.STRIPE_SECRET_KEY ?? "")) {
-      skip("revshare sale: the pass-session leg is skipped (needs a test-mode STRIPE_SECRET_KEY, sk_test_* or rk_test_*: the pass limb's mint guard reads the session's price from Stripe)");
+    const gate = stripeArmGate(BASE, process.env.STRIPE_SECRET_KEY);
+    if (!gate.ok) {
+      skip(`revshare sale: the pass-session leg is skipped (the pass limb's mint guard reads the session's price from Stripe; ${gate.why})`);
     } else {
       const comp = await v1(s, "/api/v1/competitions", "POST", { ends_on: "2030-12-31", name: `Revshare Pass Cup ${tag}`, visibility: "unlisted" });
       const compId = (comp.json.data as { id?: string } | undefined)?.id;

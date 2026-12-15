@@ -43,6 +43,7 @@ const LABELS: AccountMenuLabels = {
   organisation: "Organisation",
   newOrg: "New organisation",
   orgSettings: "Organisation settings",
+  planBilling: "Plan & Billing",
   profile: "Account",
   playerHome: "Player home",
   signOut: "Sign out",
@@ -260,17 +261,37 @@ describe("AccountMenuPanel - the item set in each state", () => {
     expect(itemSet(html)).toEqual(["account-menu", "account-menu-new-org=/orgs/new", "account-menu-signout"]);
   });
 
-  it("one org, editor: who, the org ticked, + New organisation, Organisation settings, Account, Sign out", () => {
+  it("one org, editor: who, the org ticked, + New organisation, Organisation settings, Plan & Billing, Account, Sign out", () => {
     const html = renderToStaticMarkup(<AccountMenuPanel {...panelProps()} />);
     expect(itemSet(html)).toEqual([
       "account-menu",
       "account-menu-org-riverside",
       "account-menu-new-org=/orgs/new",
       "account-menu-settings=/o/riverside/settings",
+      "account-menu-billing=/o/riverside/settings/billing",
       "account-menu-profile=/o/riverside/settings?tab=account",
       "account-menu-signout",
     ]);
     expect(html).toMatch(/data-testid="account-menu-org-riverside"[^>]*aria-checked="true"|aria-checked="true"[^>]*data-testid="account-menu-org-riverside"/);
+  });
+
+  it("Plan & Billing: sits directly under Organisation settings with the label given, and a viewer's menu has it too (the page admits every member)", () => {
+    const html = renderToStaticMarkup(
+      <AccountMenuPanel {...panelProps({ model: accountMenuModel({ orgs: [KETTERING], activeOrgId: KETTERING.id, isPlayer: true }), labels: { ...LABELS, planBilling: "Forfait et facturation" } })} />,
+    );
+    expect(itemSet(html)).toEqual([
+      "account-menu",
+      "account-menu-org-kettering",
+      "account-menu-new-org=/orgs/new",
+      "account-menu-settings=/o/kettering/settings",
+      "account-menu-billing=/o/kettering/settings/billing",
+      "account-menu-profile=/o/kettering/settings?tab=account",
+      "account-menu-player-home=/me",
+      "account-menu-signout",
+    ]);
+    const item = html.match(/<a\b[^>]*data-testid="account-menu-billing"[^>]*>[\s\S]*?<\/a>/)?.[0] ?? "";
+    expect(item).toContain('role="menuitem"');
+    expect(item).toContain(">Forfait et facturation<");
   });
 
   it("viewer: the role hint is painted beside the org name, in the label given (not the raw role key)", () => {
@@ -334,8 +355,8 @@ describe("AccountMenuPanel - the item set in each state", () => {
     const html = renderToStaticMarkup(<AccountMenuPanel {...panelProps({ model: accountMenuModel({ orgs: [RIVERSIDE, KETTERING], activeOrgId: RIVERSIDE.id, isPlayer: true }) })} />);
     expect(html.match(/role="menu"/g)).toHaveLength(1);
     expect(html.match(/role="menuitemradio"/g)).toHaveLength(2);
-    // + New organisation, Organisation settings, Account, Player home, Sign out
-    expect(html.match(/role="menuitem"/g)).toHaveLength(5);
+    // + New organisation, Organisation settings, Plan & Billing, Account, Player home, Sign out
+    expect(html.match(/role="menuitem"/g)).toHaveLength(6);
     const menuAt = html.indexOf('role="menu"');
     expect(html.indexOf(">ashok@example.com<"), "the who block precedes the menu, outside it").toBeLessThan(menuAt);
     expect(html).toMatch(/<button\b[^>]*data-testid="account-menu-signout"|<button\b[^>]*role="menuitem"[^>]*data-testid="account-menu-signout"/);

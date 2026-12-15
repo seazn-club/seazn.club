@@ -30,6 +30,7 @@ vi.mock("@/lib/cache", () => ({
 }));
 
 import { sql } from "@/lib/db";
+import { listPayerGroups } from "@/server/usecases/billing-groups-list";
 import { GET } from "./route";
 
 const HAS_DB = !!process.env.DATABASE_URL;
@@ -78,6 +79,7 @@ type Body = {
     accepts_orgs: boolean;
     ride_out_available: boolean;
     next_attach_on_paid_place: boolean;
+    cap_reduced: boolean;
     orgs: {
       id: string;
       name: string;
@@ -115,6 +117,37 @@ describe.skipIf(!HAS_DB)("GET /api/billing/groups", () => {
     // Pro holds 5 (V314). The cap is what the UI needs to say "2 slots left"
     // without inventing the number itself.
     expect(mine!.max_orgs).toBe(5);
+  });
+
+  // The billing page's server-rendered organisation numbers (Who's on this bill, plan-billing-redesign PR 6 Task 10) read `listPayerGroups`
+  // directly, and this route answers with it: one listing, so the summary's count and the panel's cannot be two queries.
+  it("answers with exactly what the billing page's own listing reads", async () => {
+    const g = await seedGroup("pro", 2, { stripeSubId: `sub_listing_${uniq()}` });
+    caller.id = g.payerId;
+
+    const fromRoute = (await call()).data;
+    expect(fromRoute.length, "anti-vacuity: the payer has a group to list").toBeGreaterThan(0);
+    expect(JSON.parse(JSON.stringify(await listPayerGroups(g.payerId)))).toEqual(fromRoute);
+  });
+
+  // The Add-ons tab's `capReduced`, folded into the listing (plan-billing-redesign PR 6 Task 10): the resolver admits fewer organisations than
+  // the bill bought. Dunning past the 14-day grace degrades a Pro bill's reads to Community (a cap of one) while it still holds the plan's
+  // five, which is the reduction; the same bill inside its grace, and a healthy one, are not.
+  it("cap_reduced: true once dunning is past its grace, false on a healthy bill and inside the grace", async () => {
+    const healthy = await seedGroup("pro", 2, { stripeSubId: `sub_cr_ok_${uniq()}` });
+    const inGrace = await seedGroup("pro", 2, { stripeSubId: `sub_cr_gr_${uniq()}`, status: "past_due" });
+    const pastGrace = await seedGroup("pro", 2, { stripeSubId: `sub_cr_pg_${uniq()}`, status: "past_due" });
+    await sql`update subscriptions set status_changed_at = now() - interval '2 days' where id = ${inGrace.subId}`;
+    await sql`update subscriptions set status_changed_at = now() - interval '20 days' where id = ${pastGrace.subId}`;
+    const reduced = async (g: Seeded) => {
+      caller.id = g.payerId;
+      const row = (await call()).data.find((r) => r.id === g.subId);
+      expect(row, "the payer's own group is listed").toBeDefined();
+      return row!.cap_reduced;
+    };
+    expect(await reduced(pastGrace), "past the 14-day grace").toBe(true);
+    expect(await reduced(inGrace), "inside the grace").toBe(false);
+    expect(await reduced(healthy), "a healthy bill").toBe(false);
   });
 
   it("names each organisation's owner, which is the transfer picker's candidate list", async () => {

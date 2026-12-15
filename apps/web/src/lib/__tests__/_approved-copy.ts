@@ -233,6 +233,8 @@ export const APPROVED_PLANS_PASS: ApprovedParagraph[] = [
 // lines and says the comparison lists every row: `PASS_COMPARE_ROWS.map` is unfiltered, only the pass COLUMNS are), 'one pass, one competition' ("a second cannot be
 // added to it": true with the pass on or off sale) and the example (Autumn Open "holds" the pass).
 export const APPROVED_EVENT_PASS_INVENTORY: string[] = [
+  // Re-approved by the implementer 2026-12-15 (plan-billing-redesign PR 6, Task 11; owner-approved 2026-12-15): one paragraph added at the end of the Pro offer block (surface 40, one surface more than before; surface 39 is the Pro offer paragraph unchanged, its closing `{{/onsale}}` now sits after the new paragraph): on Plan & Billing, under Event Pass, an owner on Pro is shown the same offer, a line naming only what the pass raises for the plan and an Add a pass button for each competition that can take one. Read against app/o/[orgSlug]/settings/billing/page.tsx (`passOfferable`, `passAxes`, `passKind`) and lib/billing-pass-pitch.ts: the pitch lists only the axes where the pass beats the resolved plan, and a paid plan the pass adds nothing to is offered nothing.
+  // Fix round 1 of Task 11 (same date; owner-approved 2026-12-15) re-digests both surfaces: the Pro offer paragraph (surface 39) now lists every axis the derived pitch can name, the divisions, the teams or players, the courts streamed at once, streams to your own channel and the platform fee, with the plan tokens for each figure (courts and own channel were missing), and says nothing is offered where the pass raises none of them; the paragraph after it (surface 40) says the offer is shown to an owner whose organisation is on its own bill, and that an owner covered by someone else's bill is shown no offer and keeps the passes already bought listed. Read against lib/billing-pass-pitch.ts (`passPitchAxes`: size, courts, ownChannel, fee) and the billing page (`passOfferable = isOwner && !isGuestOwner`, R3: past purchases stay for a covered owner). The own-channel line follows owner ruling B: Pro keeps paying one credit per own-channel stream.
   // Re-approved by the implementer for the Enterprise removal, 2026-12-14 (plan-limits PR 5 E3b; owner read pending), Enterprise removed from every surface: the Pro offer paragraph (surface 39) no longer ends with the two sentences about a plan above Pro; the pass is offered on Pro exactly as the paragraph says before them (lib/pass-vs-plan.ts).
   // Owner-approved 2026-12-13 (plan-limits D8): the sentence "An Event Pass is built for one big event: more divisions and bigger draws than Pro, for {{pass:window}}."
   // (surface 7), the same line the pricing page prints beside the ticket. Read against the plan table: the pass holds more divisions and more teams or players per
@@ -289,7 +291,8 @@ export const APPROVED_EVENT_PASS_INVENTORY: string[] = [
   "a0aa3d50e6ac79e4",
   "267ed8149cbec988",
   "0f47d78e0a57fb52",
-  "28ed793635b3a7ba",
+  "d4f53de3ec6a09af",
+  "81b63f22032eff06",
   "5ca9255bef66b31f",
   "45a84a443dd08718",
   "f0524d4cbc061210",
@@ -314,6 +317,8 @@ export const APPROVED_EVENT_PASS_INVENTORY: string[] = [
 // RE-APPROVED 2026-12-07 (plan-limits F4 fix round 1): the Event Pass section, the pass row of the fee table, the sentence that explains that row and the Riverside example each sit
 // in their own {{#onsale event_pass}} block, so the page stops offering a pass while it is off sale (lib/on-sale.ts). Nothing else on the page moved.
 // APPROVED 2026-12-13 by owner (plan-limits PR 4 D2 fix 1, M6): one paragraph added after 'When you reach a limit': how many courts stream at once, through the plan tokens (Community, Pro, Event Pass), and that an OBS stream does not count. Read in full; nothing else on the page moved.
+// Re-approved by the implementer 2026-12-15 (plan-billing-redesign PR 6, Task 8; owner-approved 2026-12-15): the Usage bullet now names the five bars (competitions, dashboards, members, teams, clubs), "N of M" / "no limit", amber when nearly full, and the Manage credits link; the limits table gains Teams and Clubs rows (plan tokens teams.max, clubs.max, the same two the Usage bars read through getLimit); the Riverside example reads "2 of N" as the bar draws it. Read against components/billing-usage-bars.tsx and lib/billing-usage.ts.
+// Re-approved by the implementer 2026-12-15 (plan-billing-redesign PR 6, Task 17 docs sweep; owner-approved 2026-12-15): the "See your plan" bullet now describes the summary card at the top (plan and status, You pay, Next charge, Card, On this bill, and the one action) instead of the removed "Current plan" card, and the upgrade picture's alt text names the two price tiles (surfaces 7 and 10).
 export const APPROVED_PLANS_INVENTORY: string[] = [
   // APPROVED 2026-12-14 by owner (plan-limits PR 5 E3b): the closing section, now 'When Pro is not enough' (two things no plan sells, switched on by our team, read against lib/feature-copy.ts STAFF_GRANTED_FEATURES). Read in full.
   // Re-approved by the implementer for the Enterprise removal, 2026-12-14 (plan-limits PR 5 E3b; owner read pending), Enterprise removed from every surface: the description (surface 2), the limits table (one column fewer: Community and Pro, every figure still a plan token), and the fee table's last row removed.
@@ -331,10 +336,10 @@ export const APPROVED_PLANS_INVENTORY: string[] = [
   "c5ef9bdb9a56ac07",
   "a1330a9ad92e694e",
   "fffb7fb8767c562c",
-  "c4a523618fddf525",
-  "5abd5d7c49b2abf8",
+  "811f08f8c505f9dc",
+  "eeab9d246cbfed18",
   "30b74e6a4b004fc6",
-  "a64ebcd3955a998f",
+  "e8c5ad6b6af1b43f",
   "0a643f38160e341c",
   "81b84055a5d70271",
   "a20501ea0d945ea6",
@@ -343,6 +348,8 @@ export const APPROVED_PLANS_INVENTORY: string[] = [
   "7100b700a99107b4",
   "885e32db7b02f497",
   "61dfc6b7516447ab",
+  "2435debb0be9451f",
+  "861c87da6f9891d6",
   "dbd852c47d3e7828",
   "10408b5aff5e5b86",
   "3ab04ac744228dfb",
@@ -379,7 +386,8 @@ export const APPROVED_PLANS_INVENTORY: string[] = [
   // APPROVED 2026-12-14 by owner (discount switch, Task 7 fix round 1): the next two surfaces CHANGED in place. The general paragraph now says 'the price shown at checkout is the price you pay' and 'a checkout that carries the sale has no promotion-code box' (a Pro checkout for a group that has had Pro carries no sale, so it keeps the box); the Pro paragraph adds that such a group may still see the sale on the pricing page (shown to every visitor, pricing/page.tsx) but pays the usual price and its checkout keeps the box (api/billing/checkout/route.ts proDiscountEligible).
   // APPROVED 2026-12-14 by owner (discount switch, Task 7 fix round 2): the general paragraph (surface 47) CHANGED in place: 'the price shown on the buy screens is the price you pay' replaces 'the price shown at checkout', which is not true on Stripe's page for a Pro trial (it shows 0 due today).
   "4bd5b8bfc6fdcbc3",
-  "64e8883dde20e219",
+  // APPROVED 2026-12-14 by owner (billing redesign PR 6, Task 3 review follow-up; the reworded sentence approved exactly as sent): the Pro paragraph (surface 49) CHANGED in place. 'The discount starts with the invoice at the end of the free trial and covers the payments the sale names: the first payment, the first few monthly payments, or a yearly payer's whole first year' replaces 'comes off the first payment ... for the first month, or for the first few months when the sale says so' (the sale's length is staff-set, 1 to 12 months: lib/discount-products.ts, discount-coupon.ts). The sibling sentence in change-plan.md is not digest-pinned, was approved in the same ruling and is pinned by help-discount-sale-copy.test.ts. No figure is typed.
+  "5a78d73ffeca2c33",
   "0cf8c55a48de3c86",
   "6aa7487de1b7d501",
   "f8caf2ade16bbe59",
@@ -390,7 +398,7 @@ export const APPROVED_PLANS_INVENTORY: string[] = [
   "a2273408e56ca0ec",
   "9f02f03d3e03b9a1",
   "efce02dd02f3bce1",
-  "58b0bca6b1880bc2",
+  "c6e999a2c385aede",
 ];
 
 /**
@@ -421,10 +429,11 @@ export const APPROVED_PLANS_INVENTORY: string[] = [
  *  - (Re-approved 2026-11-23: the page rewritten
  *    for places our team arranges.) Every changed surface re-read against:
  *    no screen sells a place — `app/api/billing/extra-orgs/route.ts`
- *    (`requireSuperadmin`) and the Add-ons page (`app/o/[orgSlug]/settings/
- *    add-ons/page.tsx`: `addOns.extraOrgs.staffOnly` and the
- *    `contactHref("more-orgs")` link, the same for every viewer, so "Who sees
- *    what" now lists plans, not roles); a place costs the plan's tier-2 rate on
+ *    (`requireSuperadmin`) and the Add-ons page (since folded into Plan &
+ *    Billing, PR 6 Task 10: its `contactHref("more-orgs")` link is now
+ *    `components/billing-orgs-line.tsx`, drawn under the group panel's list on
+ *    `app/o/[orgSlug]/settings/billing/page.tsx`; `addOns.extraOrgs.staffOnly`
+ *    went with the page); a place costs the plan's tier-2 rate on
  *    the bill's own cadence — `config/stripe-plans.json` `org_addons`, one per
  *    interval, held to `tiers[up_to=inf]` by `extra-org-price-parity.test.ts`;
  *    the payer's email on every change — `staffSetExtraOrgPlaces` queues
@@ -561,15 +570,16 @@ export const APPROVED_PLANS_INVENTORY: string[] = [
  * filed as #338.)
  */
 export const APPROVED_ADD_ONS_INVENTORY: string[] = [
-  // APPROVED 2026-12-14 by owner (plan-limits PR 5 E3b): the 'no limit on organisations' bullet (surface 27, add-ons.md line 46; the page's unlimited notice is reached only through a staff NULL override: add-ons/page.tsx). Read in full.
+  // Re-approved by the implementer for the Add-ons tab's fold into Plan & Billing, 2026-12-15 (plan-billing-redesign PR 6, Task 10; owner-approved 2026-12-15): the intro (surface 4), the contact paragraph (surface 7) and the "Who sees what" section (surfaces 23 to 28, one surface more than before) now say that the places and the Contact link live in "Who's on this bill" on Plan & Billing and are seen by the person who pays (`app/o/[orgSlug]/settings/billing/page.tsx`: `isPayer && sub.id` mounts `BillingGroupPanel` with `BillingOrgsLine` as its footer; the panel hides for a solo organisation with nothing to add, `groupView.hidden`); no billing claim moved.
+  // APPROVED 2026-12-14 by owner (plan-limits PR 5 E3b): the 'no limit on organisations' bullet (surface 27, add-ons.md line 46; the unlimited sentence is reached only through a staff NULL override, and is now the `unlimited` arm of `orgFacts` in lib/billing-group-view.ts drawn by `components/billing-orgs-line.tsx`, since the Add-ons page (`add-ons/page.tsx`) was folded into Plan & Billing). Read in full.
   // Re-approved by the implementer for the Enterprise removal, 2026-12-14 (plan-limits PR 5 E3b; owner read pending), Enterprise removed from every surface: the 'one subscription already covers several organisations' sentence (surface 6).
   "95758731e8170665",
   "94b108e21eafe2f6",
   "e3cae01efe43902a",
-  "7da5167db77052d9",
+  "a3603b52d63810ae",
   "d5f73bda47875d4e",
   "210c42d9fa0f46bd",
-  "d2de9c95c4881d21",
+  "88b9da917b9a67d5",
   "03c8991969e0e055",
   "3012d686ceadee92",
   "c4e89769e58b81d5",
@@ -585,11 +595,12 @@ export const APPROVED_ADD_ONS_INVENTORY: string[] = [
   "f60b3b7a8d596e7e",
   "9cc3c79497662c18",
   "a4f8a535efd410b9",
-  "36616091e055b085",
-  "2bb15ac68cfd737a",
-  "ab99e25b32818367",
-  "121521cf75fbfacb",
-  "24a9f5cc37dbded8",
+  "32b653c8f1ee0204",
+  "7ea40b4b7e87614f",
+  "6f7a2ec6bc9d9862",
+  "d642326b63968b97",
+  "15121bcfcb96718b",
+  "0a3b725742168c73",
   "43f5dd1ed53b3332",
   "e2582369e969a0ad",
   "902edb76c61603ca",
@@ -656,14 +667,16 @@ export const APPROVED_ADD_ONS_INVENTORY: string[] = [
  */
 // RE-APPROVED 2026-12-10 (plan-limits C5), one surface: the FAQ 'Does an Event Pass count toward the subscription?' is gone with the credit it described
 // (a pass no longer counts toward Pro). Read against api/billing/checkout/route.ts and billing-events/subscriptions.ts.
+// Re-approved by the implementer 2026-12-15 (plan-billing-redesign PR 6, Task 17 docs sweep; owner-approved 2026-12-15): the groups-panel picture's alt text also names the places left, which the recaptured panel now shows (surface 6).
 export const APPROVED_GROUPS_INVENTORY: string[] = [
+  // Re-approved by the implementer for the Add-ons tab's fold into Plan & Billing, 2026-12-15 (plan-billing-redesign PR 6, Task 10; owner-approved 2026-12-15): the two surfaces that named the panel's old heading ("Organisations on this bill", now "Who's on this bill", `billing.group.title`) and the Add-ons page the payer could open ("Plan & Billing and Credits" now); no billing claim moved.
   // Re-approved by the implementer for the Enterprise removal, 2026-12-14 (plan-limits PR 5 E3b; owner read pending), Enterprise removed from every surface: the 'Pro has room for' sentence (surface 9) and the fee table's last row removed.
   "70406cfe0fe3385a",
   "fcb8972949352205",
   "82ad58f71300bb0b",
   "79ff0430b6bd8934",
-  "b26eebdc70d60598",
-  "8b45f9ef48475913",
+  "b4eb6c67893cc4fb",
+  "ff4b4d3ba3a7b3bf",
   "960ffcbe3004ff7a",
   "005cddaa95e0d04e",
   "9449a508df1599fc",
@@ -680,7 +693,7 @@ export const APPROVED_GROUPS_INVENTORY: string[] = [
   "15317f9c60cde9f8",
   "f5599c0a037f5c56",
   "63a4368110cb3fad",
-  "6870f62c36ba5d08",
+  "3160c0ca4b86cc3e",
   "4b35ab3a3bb36666",
   "5443214e8391453a",
   "2b57b36732a3e9fb",
@@ -769,6 +782,7 @@ export const APPROVED_CREATE_ORG_INVENTORY: string[] = [
 // at the foot of the page under the archive-not-delete sentence. Its words are unchanged; it is now inside the buying section's own on-sale block, so it
 // has no block of its own. Read against the page.
 export const APPROVED_BUY_PASS_INVENTORY: string[] = [
+  // Re-approved by the implementer 2026-12-15 (plan-billing-redesign PR 6, Task 11; owner-approved 2026-12-15): the "Buy it" steps (surface 7) name the button on Plan & Billing as "Add a pass" (it read "Upgrade — from"): each competition the offer lists links to its own upgrade page with that label (components/billing-pass-offer.tsx, dictionary key billing.pitch.cta). Nothing else in the steps moved.
   // Re-approved by the implementer for the Enterprise removal, 2026-12-14 (plan-limits PR 5 E3b; owner read pending), Enterprise removed from every surface: the 'Your plan already covers it' bullet (surface 18) names Pro only; the upgrade page's own line for a plan that already covers everything is not reachable from a plan a customer can hold (lib/pass-vs-plan.ts).
   // REGENERATED 2026-12-08 (plan-limits C2b): the pass's length is read from lib/event-pass-window.ts through the `{{pass:...}}` help tokens, no longer from a
   // lifecycle or an end date. Every changed surface was read against `pass_ends_at` (V582), `starts_pass_clock`, `liveUnpassedCompetition` and the C2 gate table.
@@ -778,7 +792,7 @@ export const APPROVED_BUY_PASS_INVENTORY: string[] = [
   "1fae9072aac938de",
   "da2c0e6e1cdb899a",
   "96ef6868cf0aa234",
-  "9a140822010acac6",
+  "4a8e5f0ba504e40f",
   "0a6600ce9f63560a",
   "244042365e1e3e62",
   "b7a74fc45ac93040",
@@ -922,6 +936,7 @@ export const APPROVED_PASS_ENDS_INVENTORY: string[] = [
  *  server's 409; the picture of the old Create form
  *  (add-organisation-create.webp) was dropped with its file, not re-taken. */
 export const APPROVED_ADD_ORG_INVENTORY: string[] = [
+  // Re-approved by the implementer for the Add-ons tab's fold into Plan & Billing, 2026-12-15 (plan-billing-redesign PR 6, Task 10; owner-approved 2026-12-15): the "The bill is full" bullet (surface 24) quotes `billing.group.atCapAddOn` as it reads now ("use Contact us below", no page named: the sentence renders on Plan & Billing itself, above the Contact link `BillingOrgsLine` draws), and points at that link or the contact page; nothing it says about money moved.
   // C3 (2026-12-08): the credits of its own Event Passes come with an organisation that joins. Read against server/usecases/event-pass/credits.ts (an ended pass's credits are in no balance) and billing-groups.ts.
   "cb8ef08a4b41fd66",
   "7686eb11001f7a8d",
@@ -946,7 +961,7 @@ export const APPROVED_ADD_ORG_INVENTORY: string[] = [
   "47a5285d7ace2641",
   "ef5d5525587d3c99",
   "fd44da19dd768735",
-  "215133edf91d2b29",
+  "43a119173f3a6753",
   "48efd88d4a7e4d21",
   "00999a97621990f3",
   "c4dee8005d8b8a5c",
@@ -975,6 +990,7 @@ export const APPROVED_ADD_ORG_INVENTORY: string[] = [
  *  - credits stay with the bill — `billing-groups.ts:1312-1319`.
  *  - who is emailed — `billing-groups.ts:2049-2082`. */
 export const APPROVED_REMOVE_ORG_INVENTORY: string[] = [
+  // Re-approved by the implementer for the panel's heading rename, 2026-12-15 (plan-billing-redesign PR 6, Task 10; owner-approved 2026-12-15): "Under Who's on this bill" (`billing.group.title`, was "Organisations on this bill"); the steps are unchanged.
   // C3 (2026-12-08): the credits of its own Event Passes go with an organisation that leaves. Read against server/usecases/event-pass/credits.ts (an ended pass's credits are in no balance) and billing-groups.ts.
   "c9c761eadb4f29fe",
   "8a4962e1233e38e5",
@@ -982,7 +998,7 @@ export const APPROVED_REMOVE_ORG_INVENTORY: string[] = [
   "447dafaa0242ddc6",
   "6c5778377cf1304b",
   "6595b2984fcdc8b4",
-  "751ccd110f7a2f95",
+  "dcf3d81636473152",
   "dd1916b92b00b115",
   "d58610ce9f1d3542",
   "e0e759d1e6793cb5",

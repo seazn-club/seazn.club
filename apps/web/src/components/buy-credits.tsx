@@ -5,6 +5,7 @@ import { EmbeddedCheckoutProvider, EmbeddedCheckout } from "@stripe/react-stripe
 import { Modal } from "@/components/modal";
 import { stripePromise } from "@/lib/stripe-browser";
 import { fetchCreditPackCheckoutClientSecret } from "@/lib/billing-checkout-client";
+import { billingErrorKey, readBillingRefusal } from "@/lib/billing-error";
 import { formatMinor, type Currency, type CreditPackOption } from "@/lib/currency";
 // Client-safe i18n: `@/lib/i18n` pulls in `server-only`, which breaks the build
 // when this "use client" modal is embedded in the board (A6). Import the pure
@@ -61,7 +62,11 @@ export function BuyCredits({
     const result = await fetchCreditPackCheckoutClientSecret(chosen.key);
     setLoading(false);
     if (result.ok) setClientSecret(result.clientSecret);
-    else setError(result.error);
+    else {
+      // The route's own sentence (English, or a raw error message on a 500) is logged, never shown.
+      const refusal = readBillingRefusal("/api/billing/credit-pack-checkout", result, result);
+      setError(t(dict, billingErrorKey(refusal, "upgrade.buyError.generic")));
+    }
   }
 
   return (

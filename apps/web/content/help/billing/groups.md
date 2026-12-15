@@ -7,9 +7,9 @@ related: billing/add-an-organisation, billing/remove-an-organisation, billing/ha
 
 A subscription is a **billing group**: one plan, one card and one invoice for every organisation on it. A county association, for example, can pay for its member clubs. The person who pays does not have to be a member of the organisations they pay for.
 
-The person who pays sees the bill under **Settings → Plan & Billing**, in **Organisations on this bill**. From there you [add an organisation](/help/billing/add-an-organisation), [take one off](/help/billing/remove-an-organisation) or [hand the bill to someone else](/help/billing/hand-over-a-bill).
+The person who pays sees the bill under **Settings → Plan & Billing**, in **Who's on this bill**. From there you [add an organisation](/help/billing/add-an-organisation), [take one off](/help/billing/remove-an-organisation) or [hand the bill to someone else](/help/billing/hand-over-a-bill).
 
-![The payer's panel on a bill: each organisation with Remove from this bill, and the hand-over card](/help/billing/groups-panel.webp "The payer's view of a bill, with each organisation on it carrying Remove from this bill")
+![The payer's panel on a bill: each organisation with Remove from this bill, the places left, and the hand-over card](/help/billing/groups-panel.webp "The payer's view of a bill, with each organisation on it carrying Remove from this bill")
 
 ## What it costs
 
@@ -41,7 +41,7 @@ Until the first card payment, the rate follows the plan. Free entries and entrie
 
 A bill has one payer, with one card and one invoice. The payer manages the plan, the card and cancellation for every organisation on it.
 
-The payer can open **Plan & Billing**, **Credits** and **Add-ons** on every organisation on the bill, even one they are not a member of. The rest of that organisation stays closed to them.
+The payer can open **Plan & Billing** and **Credits** on every organisation on the bill, even one they are not a member of. The rest of that organisation stays closed to them.
 
 The owner of an organisation on someone else's bill sees who pays on its **Plan & Billing** page, for example "This organisation is covered by Alex Morgan's subscription — they pay for it, and the plan above applies here in full." The page has no card or plan controls for them.
 

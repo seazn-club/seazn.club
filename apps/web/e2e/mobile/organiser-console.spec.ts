@@ -990,7 +990,8 @@ test("page smokes: settings save + invoice/plan card render", async ({ page }) =
   // Billing: the plan card is the invoice-adjacent surface every org has.
   await page.goto("/settings/billing");
   await expect(page.getByRole("heading", { name: /plan & billing/i })).toBeVisible();
-  await expect(page.getByText(/current plan/i).first()).toBeVisible();
+  // The summary card is on every viewer's page (Task 7), the former "Current plan" card's replacement.
+  await expect(page.getByTestId("billing-summary")).toBeVisible();
   await expectNoHorizontalScroll(page);
 });
 

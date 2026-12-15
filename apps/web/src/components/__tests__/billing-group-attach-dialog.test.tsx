@@ -37,6 +37,11 @@ vi.mock("@/components/ui/confirm-provider", () => ({
   },
 }));
 
+// The panel refreshes the PAGE after every action (the summary card's "N of M" and the places-left line are server-rendered from the same
+// listing), so the router is a seam: `useRouter()` throws outside the app router, and `nav.refresh` is what the tests below read.
+const nav = vi.hoisted(() => ({ refresh: vi.fn() }));
+vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: nav.refresh }) }));
+
 const { BillingGroupPanel } = await import("../billing-group-panel");
 
 const en = await getDictionary("en", "ui");
@@ -138,7 +143,7 @@ async function moveJoiner(g: ViewGroup, replies?: Parameters<typeof stubFetch>[1
     currentUserId: ME,
     communityFeeBps: 500,
   });
-  await vi.waitFor(() => expect(island.text()).toContain("On this bill"));
+  await vi.waitFor(() => expect(island.text()).toContain("Who's on this bill"));
   const move = island.tree().find((el) => el.type === "button" && textOf(el).includes(JOINER));
   expect(move, "the joiner's move button").toBeDefined();
   (move!.props as { onClick: () => void }).onClick();
@@ -155,6 +160,7 @@ const CHARGE_WORDS = /goes up by|invoice|charged|card/i;
 beforeEach(() => {
   dialog.answer = false;
   dialog.opened = [];
+  nav.refresh.mockClear();
 });
 afterEach(() => vi.unstubAllGlobals());
 
@@ -275,6 +281,21 @@ describe("the dialog a payer reads", () => {
     expect(island.text()).not.toContain("SERVER ENGLISH");
   });
 
+  it("after an attach the page is refreshed, so the summary card and the places-left line (server-rendered) follow the panel; a declined dialog changes nothing", async () => {
+    // Without the refresh the panel read "3 organisations" above a line that still said "3 places left".
+    dialog.answer = false;
+    const declined = await moveJoiner(target());
+    await Promise.resolve();
+    expect(declined.posted.some((p) => p.url.endsWith("/attach")), "declined: nothing is sent").toBe(false);
+    expect(nav.refresh, "declined: nothing changed, so nothing is refreshed").not.toHaveBeenCalled();
+
+    dialog.answer = true;
+    dialog.opened = [];
+    const moved = await moveJoiner(target());
+    await vi.waitFor(() => expect(moved.posted.some((p) => p.url.endsWith("/attach"))).toBe(true));
+    await vi.waitFor(() => expect(nav.refresh).toHaveBeenCalledTimes(1));
+  });
+
   it("the attach sends the moment the stated figure was priced at; with no figure, none", async () => {
     dialog.answer = true;
     const pinned = 1_790_000_321;
@@ -323,11 +344,19 @@ describe("the dialog a payer reads", () => {
     );
   });
 
-  it("any other refusal still shows the server's reason (the positive pair)", async () => {
+  it("a refusal with no code the panel knows reads the panel's own localised sentence, never the server's English (F6)", async () => {
     dialog.answer = true;
-    const { island } = await moveJoiner(target(), {
-      attach: { status: 409, body: { ok: false, error: "This billing group has an unpaid invoice." } },
-    });
-    await vi.waitFor(() => expect(island.text()).toContain("This billing group has an unpaid invoice."));
+    // The server's sentence goes to the console, which is where this test also reads it from.
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    try {
+      const { island } = await moveJoiner(target(), {
+        attach: { status: 409, body: { ok: false, error: "This billing group has an unpaid invoice." } },
+      });
+      await vi.waitFor(() => expect(island.text()).toContain(t(en, "billing.group.error")));
+      expect(island.text()).not.toContain("This billing group has an unpaid invoice.");
+      expect(JSON.stringify(warn.mock.calls)).toContain("This billing group has an unpaid invoice.");
+    } finally {
+      warn.mockRestore();
+    }
   });
 });

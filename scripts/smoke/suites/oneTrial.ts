@@ -104,17 +104,13 @@ export async function oneTrialSuite(): Promise<void> {
     (o) => o.id === freeOrg,
   )!.slug;
 
-  // A community org's upgrade card composes its CTA label as
-  // `${startTrial|goPro} — <price>/mo billed yearly`. Match the label as the
-  // BUTTON renders it (leading '>'), never the bare dict string: the /o
-  // DictProvider serializes the whole `ui` dict into the page's flight payload,
-  // so both trial copies — and `upgrade.proCard.cta` = "Go Pro — 14-day free
-  // trial" — sit in the body whatever the org's state. Inside that JSON the
-  // label is preceded by an escaped quote, so only the rendered <button> text
-  // matches here. (The retired "Go Pro Plus — …" could not collide either:
-  // '>Go Pro —' needs the dash next.)
-  const OFFERS_TRIAL = ">Start free trial —";
-  const OFFERS_NO_TRIAL = ">Go Pro —";
+  // A community org's billing page offers Pro through plain-label buttons: the summary's action and the Pro card's two tiles all read
+  // `startTrial` or `goPro` (the tile carries the price, the button only the verb). Match the label as the BUTTON renders it, between
+  // the tag's '>' and the closing '<', never the bare dict string: the /o DictProvider serializes the whole `ui` dict into the page's flight
+  // payload, so both trial copies — and `upgrade.proCard.cta` = "Go Pro — 14-day free trial" — sit in the body whatever the org's state.
+  // Inside that JSON a label is preceded by an escaped quote and followed by one, so only the rendered <button> text matches here.
+  const OFFERS_TRIAL = ">Start free trial<";
+  const OFFERS_NO_TRIAL = ">Go Pro<";
 
   const freshBilling = await html(free, `/o/${freeSlug}/settings/billing`);
   const freshSub = await readSub(freeOrg);

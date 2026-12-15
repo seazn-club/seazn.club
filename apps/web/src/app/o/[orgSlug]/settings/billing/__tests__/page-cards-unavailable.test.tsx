@@ -50,8 +50,8 @@ vi.mock("@/lib/db", () => ({
 }));
 vi.mock("@/lib/billing", () => ({
   reconcileCheckout: async () => undefined,
-  billingCtaLabel: () => "CTA-ADD-CARD",
-  hasLiveSubscription: () => false,
+  // A trialing subscription is a live one: "no card" on it is the Add a card case (a plan with no live subscription is Downgrade, whatever its card).
+  hasLiveSubscription: () => true,
 }));
 vi.mock("@/server/page-auth", () => ({
   requireBillingPage: async () => ({ org: { id: "org-1", slug: "riverside", role: "owner" }, user: { id: "u-1" }, viaPayer: false }),
@@ -61,8 +61,15 @@ vi.mock("@/server/usecases/billing-manage", () => ({
   getFormerPayerInvoices: async () => [],
   getPassPurchases: async () => [],
 }));
+// The payer's group listing (Task 10): empty here, so the page reads a solo organisation; page-whos-on-bill.test.tsx drives real groups.
+vi.mock("@/server/usecases/billing-groups-list", () => ({ listPayerGroups: async () => [] }));
 vi.mock("@/server/usecases/credits-tab", () => ({ getCreditsTab: async () => ({ grantResetsInDays: 3 }) }));
-vi.mock("@/server/usecases/entitlement-freeze", () => ({ countActiveCompetitions: async () => 0, countPublicDashboards: async () => 0 }));
+vi.mock("@/server/usecases/entitlement-freeze", () => ({
+  countActiveCompetitions: async () => 0,
+  countPublicDashboards: async () => 0,
+  countClubsAndTeams: async () => ({ clubs: 0, teams: 0 }),
+  countMembers: async () => 1,
+}));
 // `isPaidPlan` is the REAL one (an unknown plan key is Community there, not paid); the rest are the page's other reads, stubbed.
 vi.mock("@/lib/entitlements", async (importOriginal) => {
   const { isPaidPlan } = await importOriginal<typeof import("@/lib/entitlements")>();
@@ -98,12 +105,11 @@ vi.mock("@/components/billing-manage", () => ({
     <div data-stub="cards" data-count={p.methods.length} data-auto-open={String(!!p.autoOpen)} />
   ),
   PlanIntervalSwitcher: stub(),
-  PromoCodeBox: stub(),
+  PromoCodeLink: stub(),
   ResumeSubscriptionButton: stub(),
   RetryPaymentButton: stub(),
 }));
-vi.mock("@/components/billing-pass-purchases", () => ({ BillingPassPurchases: stub() }));
-vi.mock("@/components/billing-pass-offer", () => ({ BillingPassOffer: stub() }));
+vi.mock("@/components/billing-pass-section", () => ({ BillingPassSection: stub() }));
 vi.mock("@/components/billing-invoice-list", () => ({ InvoiceList: (p: { invoices: { id: string }[] }) => <div data-stub="invoices" data-ids={p.invoices.map((i) => i.id).join(",")} /> }));
 vi.mock("@/components/analytics-track-mount", () => ({ TrackOnMount: stub() }));
 vi.mock("@/components/powered-by-stripe", () => ({ PoweredByStripe: stub() }));
@@ -164,11 +170,13 @@ describe("the billing page when the saved cards could not be read", () => {
     expect(html, "and so do the invoices").toContain('data-ids="in_1"');
   });
 
-  it("the trial header does not claim a card is on file (the cards are unknown) and keeps the way to add one", async () => {
+  it("the summary does not claim a card is on file (the cards are unknown, the mirror says none) and keeps the way to add one", async () => {
     h.overview = overview({ cardsUnavailable: true });
     const html = await render();
     expect(html).not.toContain("Card on file");
-    expect(html, "the add-card link is the existing one, labelled from the mirror").toContain("CTA-ADD-CARD");
+    expect(html, "the card fact reads from the mirror").toContain("None on file");
+    // The one summary action is the add-card link to the payment section (Task 7: it replaced the old trial header's link).
+    expect(html).toMatch(/<div data-testid="billing-summary-cta"[^>]*><a href="#payment-methods"[^>]*>Add a card<\/a><\/div>/);
   });
 
   it("positive pair: with the cards read, the manager shows them and there is no notice", async () => {
@@ -176,7 +184,7 @@ describe("the billing page when the saved cards could not be read", () => {
     const html = await render();
     expect(html).toContain('data-stub="cards" data-count="1"');
     expect(html).not.toContain('data-stub="cards-unavailable"');
-    expect(html, "a card on file: the trial header says so").toContain("Card on file");
+    expect(html, "a card on file: the summary's card fact names it").toContain("Visa ending 4242");
   });
 
   it("empty: a customer with no cards that were READ gets the manager (open to add one on a trial), not the notice", async () => {

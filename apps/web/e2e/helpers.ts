@@ -1870,6 +1870,17 @@ export async function setGroupSeatsPaidSql(groupId: string, seats: number): Prom
   });
 }
 
+/** The seats a billing group has been billed for (`quantity_paid`): the read side of `setGroupSeatsPaidSql`. The panel no longer prints this
+ *  number (its head line says how many organisations are on the bill and the room it has), so a spec that proves "nothing was billed"
+ *  reads it here. */
+export async function groupSeatsPaidSql(groupId: string): Promise<number> {
+  return withDb(async (sql) => {
+    const rows = await sql<{ quantity_paid: number }[]>`select quantity_paid from subscriptions where id = ${groupId}`;
+    if (rows.length === 0) throw new Error(`no billing group ${groupId}`);
+    return rows[0]!.quantity_paid;
+  });
+}
+
 /**
  * Moderation state. V314 §2b moved suspension off `subscriptions.status` and
  * onto the ORG, precisely so suspending one org cannot stop billing for the

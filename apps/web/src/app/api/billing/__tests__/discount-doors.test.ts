@@ -2,7 +2,7 @@
 // `discounts: [{ coupon }]` and has NO `allow_promotion_codes` key; off, it is today's session. DB-backed, so the producer and the consumer
 // are one chain: the switch is turned on with the REAL `setDiscount` (which mints the coupon through a fake Stripe that answers
 // `co_test_<product>` and drops the real cache entry), and the door is the production route (pass-checkout, relay-checkout,
-// credit-pack-checkout), read with the REAL `activeDiscounts` through the setting's own cache. Only the identity seams (who is signed in)
+// credit-pack-checkout), read with the REAL `activeDiscounts` (uncached at checkout, billing redesign PR 6 Task 4). Only the identity seams (who is signed in)
 // and Stripe are doubled; Stripe is `_fake-stripe-checkout.ts` plus a coupon create and a dead-coupon refusal in the measured shape.
 //
 // Claims, each over the whole catalogue it covers (`checked` is printed and compared with the registry, zero fails):
@@ -10,7 +10,8 @@
 //   2. on: the pass door and every Seazn pack size carry the coupon and no code box; off again puts the code box back;
 //   3. the other products do not leak: with ONE switch on, the other doors are untouched, and with all three on the AI packs keep their box;
 //   4. the buyer cannot name a coupon: a body carrying `coupon` or `discounts` is a 400 that reaches no Stripe call;
-//   5. the setting is read at the click: a switch flipped with a warm cache is seen by the very next checkout;
+//   5. the setting is read at the click, and NOT from the cache: a switch flipped is seen by the very next checkout, and a stale ON entry
+//      planted in the cache after a switch-off (the cache-aside race a write's invalidation cannot close) is ignored;
 //   6. a coupon deleted in Stripe while its switch stays on does not break the sale: one retry without it, logged and reported
 //      once, and the next checkout for that coupon makes one Stripe call;
 //   7. a setting read that FAILS never blocks a sale: the door answers 200 at the full price with the code box, logged and reported.
@@ -30,7 +31,7 @@ const h = vi.hoisted(() => ({
   sent: [] as { params: Stripe.Checkout.SessionCreateParams; key: string | undefined }[],
   /** Coupon ids Stripe no longer has: a session naming one is refused as "No such coupon". */
   dead: new Set<string>(),
-  /** While set, the setting's cache read throws (a database or cache fault under `readDiscounts`). */
+  /** While set, the setting read checkout makes throws (a database fault under `readDiscountsFresh`). */
   failRead: false,
   capture: vi.fn(),
 }));
@@ -75,6 +76,18 @@ vi.mock("@/lib/stripe", async (importOriginal) => {
   };
   return { ...(await importOriginal<typeof import("@/lib/stripe")>()), getStripe: () => stripe };
 });
+// The setting read, with the one fault this suite injects: checkout reads the database, so the fault is in the read itself, at the module's
+// own boundary (`discount-checkout` calls this export). Everything else is the real module.
+vi.mock("@/lib/discount-read", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/lib/discount-read")>();
+  return {
+    ...actual,
+    activeDiscounts: (...args: Parameters<typeof actual.activeDiscounts>) => {
+      if (h.failRead) throw new Error("the sale setting store is down");
+      return actual.activeDiscounts(...args);
+    },
+  };
+});
 // The setting's own cache entry (and only that) in memory: the test env has no Redis, so against the real module every read would hit
 // Postgres and "the write drops the cache" would prove nothing. Every other key goes to the real module.
 vi.mock("@/lib/cache", async (importOriginal) => {
@@ -84,10 +97,7 @@ vi.mock("@/lib/cache", async (importOriginal) => {
   const mine = (key: string) => key.startsWith("platform:discounts:");
   return {
     ...actual,
-    cacheGet: async <T>(key: string): Promise<T | null> => {
-      if (mine(key) && h.failRead) throw new Error("the sale setting store is down");
-      return mine(key) ? fake.cacheGet<T>(key) : actual.cacheGet<T>(key);
-    },
+    cacheGet: async <T>(key: string): Promise<T | null> => (mine(key) ? fake.cacheGet<T>(key) : actual.cacheGet<T>(key)),
     cacheSet: async (key: string, value: unknown, ttl: number): Promise<void> => (mine(key) ? fake.cacheSet(key, value) : actual.cacheSet(key, value, ttl)),
     cacheDel: async (...keys: string[]): Promise<void> => {
       await fake.cacheDel(...keys.filter(mine));
@@ -112,7 +122,7 @@ import { sql } from "@/lib/db";
 import { CREDIT_PACKS } from "@/lib/credit-packs";
 import { STREAM_CREDIT_PACKS } from "@/lib/stream-credit-packs";
 import { DISCOUNT_PRODUCTS, type DiscountProduct } from "@/lib/discount-products";
-import { setDiscount } from "@/lib/discount-settings";
+import { __discountsCacheKeyForTests, setDiscount } from "@/lib/discount-settings";
 import { forgetDeadSaleCouponsForTests } from "@/lib/discount-checkout";
 import { lockDiscountRows, fakeDiscountCache } from "@/lib/__tests__/_discount-test-kit";
 import { seedOrg } from "@/server/usecases/__tests__/_rig";
@@ -369,19 +379,28 @@ describe.skipIf(!HAS_DB)("the sale switch at the checkout doors", () => {
     expect(couponOf(last(ok))).toEqual(["co_test_event_pass"]);
   });
 
-  it("the setting is read at the click: a switch flipped while the cache is warm is seen by the very next checkout", async () => {
+  it("the setting is read at the click, not from the cache: a switch flipped is seen by the very next checkout, and a stale ON entry planted after a switch-off is ignored", async () => {
     await turn("event_pass", true);
     const first = await passDoor()();
     expect(hasSaleCoupon(last(first), "event_pass")).toBe(true);
-    // The cache is in the path: the first read filled the entry and this one is served from it.
-    const warm = await passDoor()();
-    expect(hasSaleCoupon(last(warm), "event_pass")).toBe(true);
-    expect(fakeDiscountCache.log.some((e) => e.op === "get" && e.hit === true), "a warm read happened").toBe(true);
+    // Checkout never touches the cache entry: no get, no set (a `del` is the writer's drop, not a read).
+    expect(fakeDiscountCache.log.filter((e) => e.op !== "del"), "checkout does not read or write the setting's cache entry").toEqual([]);
     // Staff turn it off; no wait, no TTL: the next click is charged what the setting says now.
     await turn("event_pass", false);
-    const after = await passDoor()();
-    expect(hasCodeBox(last(after))).toBe(true);
+    expect(hasCodeBox(last(await passDoor()())), "off is seen at once").toBe(true);
+
+    // The race a write's invalidation cannot close: a read that began before the switch-off stores its stale ON value AFTER the write
+    // dropped the entry. Planted here as that stale entry, with the row OFF behind it.
+    fakeDiscountCache.seed(__discountsCacheKeyForTests(), {
+      event_pass: { percent: PERCENT, on: true, couponId: "co_test_event_pass", changedAt: "2026-12-14T10:00:00.000Z", changedBy: h.user.id },
+    });
+    const poisoned = await passDoor()();
+    expect(poisoned.status).toBe(200);
+    expect(hasCodeBox(last(poisoned)), "the stale ON entry does not put the sale on the checkout").toBe(true);
+    expect(last(poisoned).discounts).toBeUndefined();
+
     // And back on.
+    fakeDiscountCache.reset();
     await turn("event_pass", true);
     expect(hasSaleCoupon(last(await passDoor()()), "event_pass")).toBe(true);
   });
@@ -406,6 +425,9 @@ describe.skipIf(!HAS_DB)("the sale switch at the checkout doors", () => {
       expect(hasCodeBox(out.sent[1]!.params), product).toBe(true);
       expect(out.sent[0]!.key, product).not.toBe(out.sent[1]!.key);
       expect(h.capture, `${product}: reported`).toHaveBeenCalledTimes(1);
+      // The row now carries the durable mark (what stops every later instance alerting, and every page quoting the sale).
+      const [{ marked }] = await sql<{ marked: string | null }[]>`select value->>'couponMissingAt' as marked from platform_settings where key = ${`discount.${product}`}`;
+      expect(marked, `${product}: the row is marked couponMissingAt`).not.toBeNull();
       // The NEXT checkout: the id is known dead, so one Stripe call, already at the full price, and nothing reported again.
       const next = await door();
       expect(next.status, `${product} next`).toBe(200);

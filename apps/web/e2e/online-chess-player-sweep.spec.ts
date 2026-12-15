@@ -146,9 +146,9 @@ test.describe("the player sweep's word lists", () => {
     const planted: { locale: Locale; key: string; concept: Concept }[] = [
       { locale: "es", key: "billing.planChange.toPro", concept: "upgrade" },
       { locale: "es", key: "billing.upgradeToPro", concept: "upgrade" },
-      { locale: "fr", key: "addOns.communityNotice", concept: "upgrade" },
+      { locale: "fr", key: "billing.aiCredits.outOfCredits", concept: "upgrade" },
       { locale: "fr", key: "billing.upgradeToPro", concept: "upgrade" },
-      { locale: "fr", key: "addOns.unlimitedNotice", concept: "plan" },
+      { locale: "fr", key: "billing.checkoutComplete", concept: "plan" },
       { locale: "fr", key: "board.ai.error.upgrade", concept: "plan" },
       { locale: "fr", key: "onlineChess.receipt.refused.plan", concept: "plan" },
       // nl's "move up a size" line has no "formaat" in it: its size word is "opschalen" (without it the nl receipt has no size word at all).

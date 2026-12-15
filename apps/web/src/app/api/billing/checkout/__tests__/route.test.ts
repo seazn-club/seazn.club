@@ -49,9 +49,9 @@ vi.mock("@/lib/discount-read", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/lib/discount-read")>();
   return {
     ...actual,
-    activeDiscounts: async () => {
+    activeDiscounts: async (...args: Parameters<typeof actual.activeDiscounts>) => {
       if (h.failRead) throw new Error("the sale setting store is down");
-      return actual.activeDiscounts();
+      return actual.activeDiscounts(...args);
     },
   };
 });

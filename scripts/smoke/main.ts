@@ -979,7 +979,8 @@ export async function main() {
   // offered nothing. Own fresh group; keyless-safe.
   await suite("extraOrgAddon", () => extraOrgAddonSuite());
   // Staff set the extra organisation places (/api/admin/orgs/[id]/extra-org-places). Keyless refusals
-  // always; a real sandbox subscription only with a test-mode STRIPE_SECRET_KEY and the Pro catalog synced (skips cleanly otherwise).
+  // always; a real sandbox subscription only with a test-mode STRIPE_SECRET_KEY, a server started on this machine (stripeArmGate) and the Pro catalog
+  // synced (skips cleanly otherwise).
   await suite("extraOrgPlacesStaff", () => extraOrgPlacesStaffSuite());
   // A ride-out bill takes no new organisation (own user, no Stripe).
   await suite("billingGroupsAttach", () => billingGroupsAttachSuite());

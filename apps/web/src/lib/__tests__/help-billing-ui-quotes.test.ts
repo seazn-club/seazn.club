@@ -39,7 +39,6 @@ const BILLING_HELP = fileURLToPath(new URL("../../../content/help/billing/", imp
 /** The namespaces the billing surfaces render from: one entry per dictionary file, with the keys of it that count. */
 const UI_PREFIXES = [
   "billing.", // Plan & Billing, the bill panel, its dialogs, usage, invoices
-  "addOns.", // Settings → Add-ons
   "orgNew.", // Create an organisation: the Billing choice
   "upgrade.", // a competition's upgrade page (Event Pass)
   "pass.", // Event Pass chips and banners
@@ -56,6 +55,9 @@ const SURFACES: { file: string; counts: (key: string) => boolean }[] = [
   { file: "public.json", counts: (key) => key.startsWith("layout.") },
 ];
 
+/** The English `ui.json`, for a render that reads a SECOND value (a usage bar is its label and its "N of M"). */
+const EN_UI = JSON.parse(readFileSync(join(DICT_EN, "ui.json"), "utf8")) as Record<string, string>;
+
 /** Quotes that read as the screen draws a value. `render` turns the dictionary value into what the reader sees. */
 const RENDERED: { quote: string; key: string; render: (value: string) => string; where: string }[] = [
   {
@@ -65,10 +67,10 @@ const RENDERED: { quote: string; key: string; render: (value: string) => string;
     where: "the status badge is `.badge`, which globals.css sets to `capitalize`",
   },
   {
-    quote: "Active competitions 2 / 0",
+    quote: "Active competitions 2 of 0",
     key: "ui.json:billing.usage.competitions",
-    render: (value) => `${value} 2 / 0`,
-    where: "settings/billing/page.tsx UsageRow puts `current / limit` after the label (2 and a plan token in the example)",
+    render: (value) => `${value} ${EN_UI["billing.usage.of"]!.replace("{current}", "2").replace("{limit}", "0")}`,
+    where: "components/billing-usage-bars.tsx puts `billing.usage.of` (current of limit) after the label (2 and a plan token in the example)",
   },
 ];
 

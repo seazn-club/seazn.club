@@ -8,6 +8,7 @@ import { join } from "node:path";
 import {
   attachConfirmKey,
   groupView,
+  orgFacts,
   transferConfirmKey,
   transferExplainerKey,
   type ViewGroup,
@@ -27,6 +28,9 @@ import uiNl from "@/dictionaries/nl/ui.json";
  *  which is exactly how a translation gets it wrong (the flat dotted-key dicts
  *  make this a plain lookup). */
 const DICTS = { en: uiEn, es: uiEs, fr: uiFr, nl: uiNl };
+// The full-bill sentences are plural bases (the cap is quoted: "covers 1 organisation" / "covers 3 organisations"), so each is two keys.
+const AT_CAP_FORMS = ["billing.group.atCap.one", "billing.group.atCap.other"];
+const AT_CAP_ADD_ON_FORMS = ["billing.group.atCapAddOn.one", "billing.group.atCapAddOn.other"];
 
 const ME = "user-me";
 
@@ -70,6 +74,63 @@ function offer(over: Partial<ViewOffer> = {}): ViewOffer {
 function view(groups: ViewGroup[], offers: ViewOffer[] = [], subscriptionId = "grp-1") {
   return groupView({ groups, offers, subscriptionId, currentUserId: ME });
 }
+
+describe("orgFacts: the one authority for the organisation numbers", () => {
+  // The summary card ("3 of 5 organisations"), the line under the group panel ("2 places left. Need more than 5?") and the panel's own
+  // count all read this one function (plan-billing-redesign PR 6, Review Focus 3). The group is the fixture's: three organisations on a
+  // bill that holds five, so every expected figure below is that arithmetic and not a read of the function.
+  const THREE_OF_FIVE = group({
+    plan_key: "pro",
+    max_orgs: 5,
+    orgs: [org({ id: "a" }), org({ id: "b" }), org({ id: "c" })],
+  });
+
+  it("a finite cap above one gives who is on the bill, the places left and the need-more line", () => {
+    expect(orgFacts(THREE_OF_FIVE, "pro")).toEqual({
+      onBill: 3,
+      max: 5,
+      placesLeft: 2,
+      unlimited: false,
+      needMoreLine: "needMore",
+    });
+  });
+
+  it("a CLOSED bill states who is on it and no cap, no places left and no need-more line", () => {
+    // `max_orgs` of a closed bill is the count it already holds (the listing's own rule), never a plan limit. Quoting it read "3 of 3
+    // organisations" in the summary and "0 places left. Need more than 3?" under the list, for a bill that cannot take an organisation.
+    const closed = group({
+      plan_key: "pro",
+      accepts_orgs: false,
+      has_live_subscription: false,
+      max_orgs: 3,
+      orgs: [org({ id: "a" }), org({ id: "b" }), org({ id: "c" })],
+    });
+    expect(orgFacts(closed, "pro")).toEqual({ onBill: 3, max: null, placesLeft: null, unlimited: false, needMoreLine: "none" });
+    // The positive pair: the same group, open, is the finite shape (so the above is the flag's doing, not the fixture's).
+    expect(orgFacts({ ...closed, accepts_orgs: true, max_orgs: 5 }, "pro")).toMatchObject({ max: 5, placesLeft: 2, needMoreLine: "needMore" });
+    // And it stays full for the panel: a closed bill offers no move.
+    expect(view([closed])!.atCap).toBe(true);
+  });
+
+  it("the panel's own count and its full-bill state come from the same facts for the same group", () => {
+    const facts = orgFacts(THREE_OF_FIVE, "pro");
+    const v = view([THREE_OF_FIVE])!;
+    expect(v.onBill, "the panel counts the bill as the summary does").toBe(facts.onBill);
+    expect(v.atCap, "two places left is not full").toBe(false);
+
+    // The same group with two more organisations in it: the facts move, and the panel's full-bill state moves with them.
+    const full = group({
+      plan_key: "pro",
+      max_orgs: 5,
+      orgs: ["a", "b", "c", "d", "e"].map((id) => org({ id })),
+    });
+    const fullFacts = orgFacts(full, "pro");
+    expect(fullFacts.placesLeft).toBe(0);
+    const fullView = view([full])!;
+    expect(fullView.onBill).toBe(fullFacts.onBill);
+    expect(fullView.atCap, "no places left is full").toBe(true);
+  });
+});
 
 describe("the two counts", () => {
   // The single most important property of this panel. Seats paid and orgs on
@@ -252,7 +313,7 @@ describe("the cap's remedy", () => {
   const atCapOn = (over: Partial<ViewGroup>) =>
     view([group({ max_orgs: 1, orgs: [org()], ...over })])!;
 
-  it("points a rider-selling plan at the Add-ons tab, not at an upgrade", () => {
+  it("points a rider-selling plan at our team (the Contact link below the list), not at an upgrade", () => {
     // Pro alone since entitlements v18 retired Pro Plus; the list is still a
     // loop rather than one call, because the rule is "every plan that sells a
     // rider", not "Pro".
@@ -273,10 +334,10 @@ describe("the cap's remedy", () => {
   });
 
   // A Pro group with nothing for a recurring item to ride (comped, or a
-  // never-paid first invoice) would land on an Add-ons tab that can only answer
-  // with `addOns.noLiveSubscription`. Same withholding as the create-org
-  // picker's link, for the same reason: an offer that dead-ends one screen later
-  // is worse than no offer.
+  // never-paid first invoice) would be told our team can add places to a bill
+  // that has no subscription for a recurring item to ride. Same withholding as
+  // the create-org picker's link, for the same reason: an offer that dead-ends
+  // one screen later is worse than no offer.
   it("withholds the add-on remedy from a paid plan with no live subscription", () => {
     const v = atCapOn({ plan_key: "pro", has_live_subscription: false });
     expect(v.atCapKey).toBe("billing.group.atCap");
@@ -296,21 +357,24 @@ describe("the cap's remedy", () => {
 
 // Neither sentence may state a RATE. The plan's per-organisation tier and the
 // rider SKU agree monthly and diverge ~37% annually, so any figure here is
-// false for somebody — the Add-ons page, which knows the currency and reads the
-// SKU, is the only surface that quotes one. (extra-org-price-parity.test.ts
+// false for somebody — the staff screen that sets the places, which knows the
+// currency and reads the SKU, is the only surface that quotes one. (extra-org-price-parity.test.ts
 // keeps the registry of copy that DOES state the rate; this must stay off it.)
 describe("the cap copy quotes no price", () => {
   it("names the remedy and the cadence, and no rate", () => {
+    let checked = 0;
     for (const locale of ["en", "es", "fr", "nl"] as const) {
       const dict = DICTS[locale] as Record<string, string>;
-      for (const key of ["billing.group.atCap", "billing.group.atCapAddOn"]) {
+      for (const key of [...AT_CAP_FORMS, ...AT_CAP_ADD_ON_FORMS]) {
         const copy = dict[key]!;
         expect(copy, `${locale}/${key}`).toBeTruthy();
         expect(copy, `${locale}/${key} must not quote a figure`).not.toMatch(
           /[$£€]\s?\d|\d+\s?(?:%|USD|EUR|GBP)|half|mitad|moitié|helft/i,
         );
+        checked++;
       }
     }
+    expect(checked, "anti-vacuity: both plural forms of both sentences, in all four locales").toBe(4 * 4);
   });
 
   // The extra place bills on the SAME cycle as the plan —
@@ -318,7 +382,7 @@ describe("the cap copy quotes no price", () => {
   // which (the view has no interval), so it must state the rule, and a fixed
   // cadence is false for one of the two. Checked per cadence: neither copy may
   // name the OTHER one's period, so the old "billed monthly" reds the yearly
-  // case. The tip on the Add-ons page makes the same claim and is held to it.
+  // case. The extra-organisation tip makes the same claim and is held to it.
   it("names the plan's own cycle for the extra place, true on a monthly AND a yearly bill", () => {
     const SAME_CYCLE: Record<string, RegExp> = {
       en: /same billing cycle as your plan/,
@@ -333,7 +397,7 @@ describe("the cap copy quotes no price", () => {
     let checked = 0;
     for (const locale of ["en", "es", "fr", "nl"] as const) {
       const dict = DICTS[locale] as Record<string, string>;
-      for (const key of ["billing.group.atCapAddOn", "tips.billing.addons.extra-org.body"]) {
+      for (const key of [...AT_CAP_ADD_ON_FORMS, "tips.billing.addons.extra-org.body"]) {
         const copy = dict[key]!;
         expect(copy, `${locale}/${key} states the plan's cycle`).toMatch(SAME_CYCLE[locale]!);
         for (const cadence of ["month", "year"] as const) {
@@ -345,29 +409,24 @@ describe("the cap copy quotes no price", () => {
         }
       }
     }
-    expect(checked).toBe(4 * 2 * 2);
+    expect(checked).toBe(4 * 3 * 2);
   });
 
-  // Two e2e specs (billing-groups.spec.ts and billing-groups-journey.spec.ts)
-  // assert the FULL-bill line by this clause, on a Pro fixture that now renders
-  // the add-on variant. Both English strings therefore have to keep it, or a
-  // copy edit here reds a Playwright run nobody is watching at the time.
-  // A nav rename would otherwise turn this sentence into a wrong direction in
-  // one locale and nobody would notice: the copy names a destination, and the
-  // destination's label lives in two other keys. Pinned per locale, because
-  // that is where they can drift apart (es says "Configuración", not the
-  // "Ajustes" the org menu uses).
-  it("names the Add-ons tab exactly as each locale's nav labels it", () => {
+  // The bill-full line renders on Plan & Billing itself, directly above the "Need more than {max}? Contact us" line that the page
+  // draws under the list whenever this key is chosen. So the sentence names no page: it points at the link below it, by the
+  // label that link carries in the same locale (R4: the one place "Contact us" is the wording, not "Plan & Billing").
+  it("points at the Contact link below it, in the words that link carries in each locale", () => {
+    let checked = 0;
     for (const locale of ["en", "es", "fr", "nl"] as const) {
       const dict = DICTS[locale] as Record<string, string>;
-      const copy = dict["billing.group.atCapAddOn"]!;
-      expect(copy, `${locale} settings label`).toContain(dict["settings.nav.title"]!);
-      expect(copy, `${locale} add-ons label`).toContain(dict["settings.nav.addOns"]!);
-      // Both, in that order, as one destination rather than two mentions.
-      expect(copy, `${locale} path`).toContain(
-        `${dict["settings.nav.title"]} \u2192 ${dict["settings.nav.addOns"]}`,
-      );
+      const contact = dict["billing.group.contactUs"]!;
+      expect(contact, `${locale} has the Contact label`).toBeTruthy();
+      for (const key of AT_CAP_ADD_ON_FORMS) {
+        expect(dict[key], `${locale}/${key} names the Contact link`).toContain(contact);
+        checked++;
+      }
     }
+    expect(checked, "anti-vacuity: both plural forms of all four locales were read").toBe(4 * 2);
   });
 
   // Extra organisation places are staff-only:
@@ -385,7 +444,7 @@ describe("the cap copy quotes no price", () => {
     for (const locale of ["en", "es", "fr", "nl"] as const) {
       const dict = DICTS[locale] as Record<string, string>;
       for (const key of [
-        "billing.group.atCapAddOn",
+        ...AT_CAP_ADD_ON_FORMS,
         "tips.billing.addons.extra-org.title",
         "tips.billing.addons.extra-org.body",
       ]) {
@@ -394,15 +453,44 @@ describe("the cap copy quotes no price", () => {
         checked++;
       }
     }
-    expect(checked).toBe(4 * 3);
+    expect(checked).toBe(4 * 4);
   });
 
+  // Two e2e specs (billing-groups.spec.ts and billing-groups-journey.spec.ts)
+  // assert the FULL-bill line by this clause, on a Pro fixture that now renders
+  // the add-on variant. Both English strings therefore have to keep it, or a
+  // copy edit here reds a Playwright run nobody is watching at the time.
   it("keeps the clause the e2e specs match, in BOTH English variants", () => {
-    for (const key of ["billing.group.atCap", "billing.group.atCapAddOn"]) {
+    for (const key of ["billing.group.atCap.other", "billing.group.atCapAddOn.other"]) {
       expect((uiEn as Record<string, string>)[key], key).toContain(
         "organisations, and they are all in use",
       );
     }
+  });
+
+  // "This plan covers 1 organisations" is what the one sentence said to a plan whose cap is one (Community's). The cap-quoting sentences
+  // are plural bases now, chosen by the cap: every locale carries both forms, they differ, and both quote the cap.
+  it("reads right for a cap of one and a cap of two, in every locale", () => {
+    let checked = 0;
+    for (const locale of ["en", "es", "fr", "nl"] as const) {
+      const dict = DICTS[locale] as Record<string, string>;
+      for (const base of ["billing.group.atCap", "billing.group.atCapAddOn"]) {
+        const one = dict[`${base}.one`];
+        const other = dict[`${base}.other`];
+        expect(one, `${locale}/${base}.one`).toBeTruthy();
+        expect(other, `${locale}/${base}.other`).toBeTruthy();
+        expect(one, `${locale}/${base}: the singular form differs from the plural`).not.toBe(other);
+        expect(one, `${locale}/${base}.one quotes the cap`).toContain("{max}");
+        expect(other, `${locale}/${base}.other quotes the cap`).toContain("{max}");
+        checked += 2;
+      }
+    }
+    expect(checked).toBe(4 * 2 * 2);
+    // The English rulebook: one noun, no "all". The cap of two keeps its plural.
+    const en = DICTS.en as Record<string, string>;
+    expect(en["billing.group.atCap.one"]).toMatch(/covers \{max\} organisation,/);
+    expect(en["billing.group.atCapAddOn.one"]).toMatch(/covers \{max\} organisation,/);
+    expect(en["billing.group.atCap.other"]).toMatch(/covers \{max\} organisations,/);
   });
 });
 
@@ -790,7 +878,7 @@ describe("the panel renders the key this module chose", () => {
   it("passes atCapKey through instead of naming a message key itself", () => {
     const src = panel();
     expect(src).toContain("atCapKey");
-    expect(src).toMatch(/msg\(atCapKey,\s*\{\s*max:/);
+    expect(src).toMatch(/msgPlural\(atCapKey,\s*group\.max_orgs\s*\?\?\s*0,\s*\{\s*max:/);
     // The literal is what would make the split cosmetic: a hardcoded
     // "billing.group.atCap" renders the upgrade sentence to a Pro payer no
     // matter what groupView decided. Comments are exempt (the panel explains

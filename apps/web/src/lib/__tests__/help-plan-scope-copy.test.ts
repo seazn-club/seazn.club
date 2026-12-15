@@ -126,7 +126,12 @@ describe("directory/clubs-and-teams.md says its limits are the DIRECTORY's, not 
   it("teams.max counts the directory's `teams` table (createTeam), and entrants are not counted against it", () => {
     const create = functionBody(teamsSrc, "createTeam");
     expect(create, "createTeam moved: this pin is blind").not.toBeNull();
-    expect(create!, "createTeam no longer counts the teams table").toContain("select count(*)::int as n from teams");
+    // The count moved into the shared counter (Task 8, billing usage bars): createTeam enforces with `countTeams`, and that counter is
+    // the teams table's row count, the same one the billing page meters with.
+    expect(create!, "createTeam no longer counts through the shared teams counter").toContain("countTeams(tx)");
+    const counter = functionBody(webSource("server/usecases/entitlement-freeze.ts"), "countTeams");
+    expect(counter, "countTeams moved: this pin is blind").not.toBeNull();
+    expect(counter!, "countTeams no longer counts the teams table").toContain("select count(*)::int as n from teams");
     expect(create!, "createTeam no longer asserts teams.max").toContain('assertWithinLimit(teamCap, "teams.max"');
     const enrol = functionBody(entrantsSrc, "createEntrants");
     expect(enrol, "createEntrants moved: this pin is blind").not.toBeNull();

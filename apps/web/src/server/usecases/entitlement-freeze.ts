@@ -255,6 +255,53 @@ export async function countPublicDashboards(
   );
 }
 
+/**
+ * The one number a `select count(*)::int as n` answers. `count(*)` always answers exactly one row, so "no row" is an assumption, and an
+ * assumption is a guard: it refuses by name rather than reading zero, because a zero here is "this organisation has none" and enforcement
+ * would admit (the destructuring these counters replaced threw on the same input).
+ */
+function only(rows: { n: number }[], counter: string): number {
+  const row = rows[0];
+  if (!row) throw new Error(`${counter}: count(*) returned no row`);
+  return row.n;
+}
+
+/**
+ * How many clubs count against `clubs.max`, inside the caller's tenant transaction. THE count: `createClub` and the import commit enforce
+ * with it and the billing page's usage bar meters with it (`countClubsAndTeams`), so the meter and the cap are two faces of one fact and
+ * none of the three has a second `select count(*)` to drift from. The row-level policy scopes `clubs` to the tenant, so this counts the
+ * organisation's own clubs.
+ */
+export async function countClubs(t: Tx): Promise<number> {
+  return only(await t<{ n: number }[]>`select count(*)::int as n from clubs`, "countClubs");
+}
+
+/**
+ * How many teams count against `teams.max`: every team of the organisation, a standalone one (no club) as much as one under a club.
+ * Same contract as `countClubs`: the one count `createTeam` and the import commit enforce with and the billing page meters with.
+ */
+export async function countTeams(t: Tx): Promise<number> {
+  return only(await t<{ n: number }[]>`select count(*)::int as n from teams`, "countTeams");
+}
+
+/**
+ * How many seats count against `members.max`: every `org_members` row of the organisation, the owner included. THE count: `grantInvite`
+ * enforces with it (inside its own transaction, after it locks the organisation row) and the billing page's usage bar meters with it. It
+ * takes the organisation id because `org_members` is read by org id on every path that holds it, in or out of a tenant transaction (the
+ * page uses the pooled client, `grantInvite` a plain `sql.begin`). `frozenMemberIds` below is NOT this count: it needs each member's id,
+ * role and age to choose WHICH seats freeze, so it reads the rows, not their number.
+ */
+export async function countMembers(t: Tx | postgres.Sql, orgId: string): Promise<number> {
+  // A transaction handle is the same tagged-template callable as the pool; the union only needs one signature to call through.
+  const q = t as postgres.Sql;
+  return only(await q<{ n: number }[]>`select count(*)::int as n from org_members where org_id = ${orgId}`, "countMembers");
+}
+
+/** The billing page's two meters in one tenant transaction (the page holds an org id, the counters want a transaction). */
+export async function countClubsAndTeams(orgId: string): Promise<{ clubs: number; teams: number }> {
+  return withTenant(orgId, async (t) => ({ clubs: await countClubs(t), teams: await countTeams(t) }));
+}
+
 export interface FreezeCandidate {
   id: string;
   lastActiveAt: string | Date;
