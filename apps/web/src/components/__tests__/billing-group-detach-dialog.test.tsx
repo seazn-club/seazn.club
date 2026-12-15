@@ -112,8 +112,8 @@ const group = (over: Partial<ViewGroup> = {}): ViewGroup => ({
   ride_out_available: true,
   next_attach_on_paid_place: false,
   orgs: [
-    { id: "o1", name: "Riverside FC", slug: "riverside", status: "active", owner_user_id: ME, owner_name: "Me" },
-    { id: "o2", name: "Northside FC", slug: "northside", status: "active", owner_user_id: ME, owner_name: "Me" },
+    { id: "o1", name: "Riverside FC", slug: "riverside", status: "active", owner_user_id: ME, owner_name: "Me", owners: [{ id: ME, name: "Me" }] },
+    { id: "o2", name: "Northside FC", slug: "northside", status: "active", owner_user_id: ME, owner_name: "Me", owners: [{ id: ME, name: "Me" }] },
   ],
   ...over,
 });
@@ -342,6 +342,69 @@ describe("the dialog a payer reads", () => {
     expect(text).toContain(immediateSentence());
     expect(text).not.toContain(rideOutLabel());
     expect(text).not.toContain(pastDueSentence());
+  });
+});
+
+// Naive walk N5: removing an organisation DURING A TRIAL said "the period you have already paid for" and "the paid seat", when nothing has been
+// paid. A trialing bill's ride-out ends with the trial (the server comps to the period end, which a trial's is), so the dialog says the trial and
+// its end date, in every language, and the paid-period wording stays for a bill that is actually paying.
+describe("the dialog on a trial: nothing has been paid (naive walk N5)", () => {
+  const TRIAL_END = "2026-12-29T12:00:00.000Z";
+
+  it("trialing: the ride-out names the trial and its end date, the release says the trial carries on, and neither says anything is paid", async () => {
+    const { opts } = await removeNorthside(group({ status: "trialing", trial_end: TRIAL_END }));
+    const text = bodyText(opts.body);
+    // 29 December 2026, worked by hand as the English short date the billing page prints (billing-date.ts).
+    expect(text).toContain("Dec 29, 2026");
+    expect(text).toContain(t(en, "billing.group.detach.mode.rideOut.bodyTrial", { org: ORG, date: "Dec 29, 2026" }));
+    expect(text).toContain(t(en, "billing.group.detach.mode.release.bodyTrial", { org: ORG }));
+    // The paid-period sentences are gone, and so is every word of them that claims a payment.
+    expect(text).not.toContain(t(en, "billing.group.detach.mode.rideOut.body", { org: ORG }));
+    expect(text).not.toContain(t(en, "billing.group.detach.mode.release.body", { org: ORG }));
+    expect(text).not.toMatch(/already paid|paid seat|paid for|you have paid/);
+    // The choice itself is unchanged: both labels, two radios.
+    expect(text).toContain(rideOutLabel());
+    expect(text).toContain(releaseLabel());
+    expect(bodyElements(opts.body).filter((el) => el.type === "input")).toHaveLength(2);
+  });
+
+  it("active (the positive pair): the paid-period wording stays and the trial wording is absent", async () => {
+    const { opts } = await removeNorthside(group({ status: "active", trial_end: TRIAL_END }));
+    const text = bodyText(opts.body);
+    expect(text).toContain(t(en, "billing.group.detach.mode.rideOut.body", { org: ORG }));
+    expect(text).toContain(t(en, "billing.group.detach.mode.release.body", { org: ORG }));
+    // A converted subscription keeps its old trial_end on the row: it is the STATUS that says "on a trial", never the date's presence.
+    expect(text).not.toContain(t(en, "billing.group.detach.mode.rideOut.bodyTrial", { org: ORG, date: "Dec 29, 2026" }));
+  });
+
+  // Review minor 4: a trialing row with no trial_end (Stripe cannot produce one) fell back to "the period you have already paid for". It is still
+  // a trial, so the ride-out says the trial, without a date it does not have.
+  it("trialing with no end date: the trial wording without a date, never 'already paid'", async () => {
+    const { opts } = await removeNorthside(group({ status: "trialing", trial_end: null }));
+    const text = bodyText(opts.body);
+    expect(text).toContain(t(en, "billing.group.detach.mode.rideOut.bodyTrialNoDate", { org: ORG }));
+    expect(text).toContain(t(en, "billing.group.detach.mode.release.bodyTrial", { org: ORG }));
+    expect(text).not.toContain(t(en, "billing.group.detach.mode.rideOut.body", { org: ORG }));
+    expect(text).not.toMatch(/already paid|paid seat|paid for|you have paid|\{date\}|undefined/);
+  });
+
+  it("every language says the trial's end date in its own words", async () => {
+    let checked = 0;
+    for (const locale of ["en", "es", "fr", "nl"] as const) {
+      lang.locale = locale;
+      dialog.opened = [];
+      const dict = (await getDictionary(locale, "ui")) as Record<string, string>;
+      // The date as that language writes it, formatted here with Intl directly (UTC, day + short month + year, as every billing date is).
+      const date = new Date(TRIAL_END).toLocaleDateString(locale, { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" });
+      const { opts } = await removeNorthside(group({ status: "trialing", trial_end: TRIAL_END }));
+      const text = bodyText(opts.body);
+      expect(text, `${locale}: ride-out`).toContain(t(dict, "billing.group.detach.mode.rideOut.bodyTrial", { org: ORG, date }));
+      expect(text, `${locale}: release`).toContain(t(dict, "billing.group.detach.mode.release.bodyTrial", { org: ORG }));
+      expect(text, `${locale}: no paid-period sentence`).not.toContain(t(dict, "billing.group.detach.mode.rideOut.body", { org: ORG }));
+      expect(text, `${locale}: no placeholder leaks`).not.toMatch(/\{date\}|\{org\}|undefined|NaN/);
+      checked++;
+    }
+    expect(checked, "anti-vacuity: four languages").toBe(4);
   });
 });
 

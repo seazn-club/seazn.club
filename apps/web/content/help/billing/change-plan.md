@@ -21,6 +21,8 @@ While a sale on Pro is running and your billing group has never had Pro, the Pro
 
 While the trial runs, the card at the top of the page shows **Pro**, the days left, for example **10 days remaining in trial**, and the day the trial ends. With no card on file its **Card** line says **None on file** and its button is **Add a card**, which takes you to **Payment methods**. With a card on file the **Card** line names it. If the trial ends with no card on file, your organisation moves to Community. Nothing is deleted. See [downgrading to Community](/help/billing/downgrade).
 
+With no card on file, the **Next charge** line also says what Pro costs after the trial, ending "if you add a card". The figure is Pro's list price for your billing interval, and a sale on the subscription is shown as the first payment and then the usual price. When the bill has more than one organisation, the line gives only the day the trial ends.
+
 ## Switch between monthly and yearly
 
 When you pay by card for Pro, **Plan & Billing** offers **Switch to yearly billing** or **Switch to monthly billing**.

@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";
 import {
   IncomingTransferOffers,
@@ -10,6 +10,10 @@ import {
 import { DictProvider } from "@/components/i18n/dict-provider";
 import uiEn from "@/dictionaries/en/ui.json";
 import type { Dict } from "@/lib/i18n-constants";
+
+// The card re-reads the page after a take-over (`router.refresh()`), and `useRouter()` throws outside the app router. This file renders it
+// statically, so the router is a stub; the take-over wiring itself is driven in incoming-transfer-offers-accept.test.tsx.
+vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: () => {} }) }));
 
 // Same reasoning as create-org-form.test.tsx: this component's offer list
 // arrives in an effect and the vitest env here is `node` with no jsdom, so a

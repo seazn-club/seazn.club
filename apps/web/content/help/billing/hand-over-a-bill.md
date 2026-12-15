@@ -20,7 +20,7 @@ On a paid bill, the panel says "They add their own card before anything moves. Y
 1. Under **Hand this bill to someone else**, choose the person.
 2. Read the dialog, type **CONFIRM** and press **Offer the bill**.
 3. The person gets an email, "You've been offered a billing group on Seazn Club", with a link. Their own **Plan & Billing** page also shows **A bill offered to you**.
-4. They press **Take over this bill**, add their card and press **Confirm card and take over**.
+4. They press **Take over this bill**, add their card and press **Confirm card and take over**. The page then refreshes and confirms the take-over, and any owner of an organisation on the bill, including one set on its **Team** tab, can receive it.
 
 ![The Offer this bill to Sam Patel? dialog](/help/billing/hand-over-offer.webp "The offer: nothing changes until the person you choose adds their own card")
 

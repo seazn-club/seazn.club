@@ -9,6 +9,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { BillingSummary } from "@/components/billing-summary";
 import { discountSummary, upcomingFrom } from "@/lib/billing-manage";
 import { summaryModel, type SummaryInput } from "@/lib/billing-summary";
+import { formatMinor, proPrice } from "@/lib/currency";
 import { t } from "@/lib/i18n-runtime";
 import type { Dict } from "@/lib/i18n-constants";
 import enUi from "@/dictionaries/en/ui.json";
@@ -67,6 +68,7 @@ const ACTIVE: SummaryInput = {
   trialDaysLeft: null,
   periodEndIso: "2026-12-28T10:00:00.000Z",
   trialEndIso: null,
+  compedUntilIso: null,
   interval: "monthly",
   cards: [CARD],
   cardsUnavailable: false,
@@ -214,6 +216,58 @@ describe("<BillingSummary>: the four facts and the one action", () => {
     expect(text).toContain("You pay Nothing");
     expect(text).toContain(`Next charge None ${t(EN, "billing.summary.noSubscription")}`);
     expect(text).not.toContain("Renews");
+  });
+
+  // Naive walk N6: an organisation removed from a bill with its plan kept to the period end has no card subscription but a comp that ends.
+  it("a ride-out says when the plan stops: 'Pro until {date} — then Community', not None and not a missing card subscription", () => {
+    const text = plain(
+      render({ hasStripeSubscription: false, cards: [], mirrorHasCard: false, upcoming: null, interval: null, periodEndIso: null, compedUntilIso: "2026-12-29T10:00:00.000Z" }, <button>Downgrade to Community</button>),
+    );
+    expect(text).toContain(`Next charge ${t(EN, "billing.proUntil", { plan: "Pro", date: "Dec 29, 2026" })}`);
+    expect(text).toContain("Next charge Pro until Dec 29, 2026 — then Community");
+    expect(text).not.toContain(t(EN, "billing.summary.noSubscription"));
+    expect(text).not.toContain("Next charge None");
+    expect(text).toContain("You pay Nothing");
+  });
+
+  // Naive walk N2: a trial with no card said "Trial ends {date}" and never what it costs afterwards.
+  describe("a trial with no card: the price after it", () => {
+    const NO_CARD_TRIAL: Partial<SummaryInput> = {
+      status: "trialing",
+      trialEndIso: "2026-12-28T10:00:00.000Z",
+      trialDaysLeft: 14,
+      periodEndIso: "2026-12-28T10:00:00.000Z",
+      cards: [],
+      mirrorHasCard: false,
+      upcoming: null,
+      orgs: { onBill: 1, max: 5, placesLeft: 4, unlimited: false, needMoreLine: "none" },
+    };
+
+    it("names the plan's list price for its interval, and that it needs a card", () => {
+      const text = plain(render(NO_CARD_TRIAL, <a href="#payment-methods">Add a card</a>));
+      // The figure is the catalogue's own (stripe-plans.json, through proPrice), formatted the way the page formats every price.
+      const list = formatMinor(proPrice("monthly", "usd"), "usd", "en");
+      expect(proPrice("monthly", "usd"), "the premise: a real price").toBeGreaterThan(0);
+      expect(text).toContain(`Next charge Trial ends Dec 28, 2026 · then ${list}/mo if you add a card`);
+      expect(text, "the amber add-a-card line is still there").toContain("None on file Add one before Dec 28, 2026");
+    });
+
+    it("on a yearly plan it is the yearly price", () => {
+      const text = plain(render({ ...NO_CARD_TRIAL, interval: "annual" }));
+      expect(text).toContain(`then ${formatMinor(proPrice("annual", "usd"), "usd", "en")}/yr if you add a card`);
+    });
+
+    it("with a sale on the subscription it says the first payment and the return to the list price", () => {
+      const text = plain(render({ ...NO_CARD_TRIAL, discount: coupon("once") }));
+      // 35 percent off the 14.99 monthly list is 5.25 off: 9.74 (the same measured rule as SALE_MONTHLY above).
+      expect(text).toContain("Trial ends Dec 28, 2026 · then $9.74 for your first month, then $14.99/mo if you add a card");
+    });
+
+    it("with a card on file the sentence is Stripe's own and does not say 'if you add a card'", () => {
+      const text = plain(render({ ...NO_CARD_TRIAL, cards: [CARD], mirrorHasCard: true, upcoming: PLAIN }));
+      expect(text).toContain("Trial ends Dec 28, 2026 · then $22.48/mo");
+      expect(text).not.toContain("if you add a card");
+    });
   });
 
   it("with no action the CTA wrapper is not rendered", () => {

@@ -1005,7 +1005,11 @@ export const APPROVED_REMOVE_ORG_INVENTORY: string[] = [
   "51e88cc89c9554ac",
   "cb751305a11ec3b9",
   "eaac665ba083385f",
+  // Added 2026-12-15 (billing naive-walk N5): on a free trial the remove dialog words both choices for the trial and its end date (`billing.group.detach.mode.rideOut.bodyTrial` / `.release.bodyTrial`, chosen by `detachModeCopy` in lib/billing-group-view.ts on status "trialing" with a trial_end), because nothing has been paid. Read against that function and the two dictionary sentences; the example quotes the English ride-out sentence with its date as the billing page prints it.
+  "046270040fd4e8d0",
   "25c8e89bc23c1797",
+  // Added 2026-12-15 (billing naive-walk N6): an organisation taken off with Keep its plan has no card subscription but a comp end date, and its summary card names it with `billing.proUntil` ("{plan} until {date} — then Community") in place of a next charge (lib/billing-summary.ts `summaryModel`, the comped_until branch). Read against that branch and the dictionary sentence.
+  "a1232d592c142875",
   "d80b56f645b71db2",
   "027728bde88c43b9",
   "e478f8b06801b1dc",
@@ -1046,7 +1050,7 @@ export const APPROVED_HANDOVER_INVENTORY: string[] = [
   "db32c00dc0971cc9",
   "8497be6ae06f83ce",
   "b12df74b5302f19f",
-  "0ca33696e3a1c53a",
+  "4cecf072e50f7d16", // step list edited 2026-12-15 (billing naive-walk review minor 6): step 4 adds the take-over refresh and that a Team-tab owner can receive the bill; read against components/incoming-transfer-offers.tsx and lib/billing-group-view.ts (recipients from every owner).
   "e73b618d45a18711",
   "bc292ccfa768fc8b",
   "4113703f47f708d3",

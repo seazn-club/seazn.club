@@ -278,5 +278,8 @@ export interface Subscription {
    *  on org home never needs a live Stripe read. Written by
    *  syncPaymentMethodFlag() and syncSubscription(). */
   has_payment_method: boolean;
+  /** When a plan with no card subscription behind it stops (a ride-out, a staff comp with an end date): `select s.*` carries it, so a page that
+   *  reads the whole row has it; null for none. Optional: a fixture that does not say reads as no end date. */
+  comped_until?: string | null;
   updated_at: string;
 }

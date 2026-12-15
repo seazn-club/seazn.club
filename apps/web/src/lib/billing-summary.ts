@@ -13,7 +13,7 @@
 // No Stripe, DB or React imports: every branch is unit-tested (lib/__tests__/billing-summary.test.ts).
 import { discountUnspent, type BillingInterval, type DiscountSummary, type UpcomingInvoice } from "@/lib/billing-manage";
 import type { PaymentMethodRow } from "@/lib/billing-cards";
-import { isDiscountMonths } from "@/lib/discount-products";
+import { isDiscountMonths, isDiscountPercent } from "@/lib/discount-products";
 import type { OrgFacts } from "@/lib/billing-group-view";
 import type { PlanKey } from "@/lib/types";
 
@@ -159,6 +159,19 @@ export type YouPay =
   | { kind: "ended"; untilIso: string | null }
   | { kind: "unknown" };
 
+/**
+ * What a trial with NO card on file will cost once a card is added, for the one case Stripe cannot say: with no card the subscription cancels
+ * at the trial's end (`trial_settings.end_behavior.missing_payment_method = cancel`), so there is no upcoming invoice to preview
+ * (`invoice_upcoming_none`) and the next line had no amount. This is structure only; the component prints the plan's catalogue price for the
+ * interval (`proPrice`) and the sale sentence over it, so no figure is typed or computed in this module.
+ */
+export interface AfterTrial {
+  interval: BillingInterval;
+  currency: string;
+  /** The sale the subscription holds, sized as the sale sentence needs it (a stored percent, 1 to 12 payments); null when it holds none. */
+  sale: { percent: number; months: number } | null;
+}
+
 /** The card fact: the default card, a card known to exist but not readable, or none (with the day a trial needs one by). */
 export type SummaryCard =
   | { kind: "card"; brand: string; last4: string; expMonth: number; expYear: number }
@@ -181,6 +194,9 @@ export interface SummaryInput {
   trialDaysLeft: number | null;
   periodEndIso: string | null;
   trialEndIso: string | null;
+  /** `subscriptions.comped_until`: when a plan with NO card subscription behind it stops (an organisation taken off a bill with "keep its plan
+   *  until the period ends", or a staff comp with an end date); null for none. Read only while there is no live subscription. */
+  compedUntilIso: string | null;
   interval: BillingInterval | null;
   /** The saved cards, default first (empty when none or unreadable: `cardsUnavailable` tells those apart). */
   cards: PaymentMethodRow[];
@@ -223,6 +239,8 @@ export interface SummaryModel {
   paymentFailed: boolean;
   /** A paid plan with no card subscription behind it (a staff comp): the card says so instead of showing a next charge. */
   noSubscription: boolean;
+  /** Set only for a trial with no card and no Stripe preview, and only where a figure would not be a guess (see `afterTrialFact`). */
+  afterTrial: AfterTrial | null;
 }
 
 function cardFact(i: SummaryInput, hasCard: boolean): SummaryCard {
@@ -247,6 +265,25 @@ function youPayFact(i: SummaryInput): YouPay {
     per: i.interval === "annual" ? "yr" : "mo",
     plusTax: i.upcoming.taxMinor > 0,
   };
+}
+
+/**
+ * The after-trial price of a no-card trial, or null wherever stating one would be a guess rather than a fact:
+ *  - Stripe's own preview exists (`next` carries an amount) or a card is on file: the next line speaks from the invoice;
+ *  - the plan is not the one the catalogue price describes (Pro), or Stripe did not name the interval;
+ *  - the bill holds more than one organisation, or its size is unknown: a bigger bill is priced in tiers, and the catalogue price is for one;
+ *  - the subscription holds a sale this cannot size (an amount coupon, a forever one, a percent or length the sale sentences do not take).
+ * An absent figure leaves "Trial ends {date}" as it was; a wrong one would be worse.
+ */
+function afterTrialFact(i: SummaryInput, hasCard: boolean, next: NextCharge): AfterTrial | null {
+  if (next.kind !== "trial" || next.amountMinor !== null || hasCard) return null;
+  if (i.displayPlanKey !== "pro" || i.interval === null) return null;
+  if (!i.orgs || i.orgs.onBill > 1) return null;
+  if (!i.discount) return { interval: i.interval, currency: i.currency, sale: null };
+  const months = i.discount.duration === "once" ? 1 : i.discount.duration === "repeating" ? i.discount.months : null;
+  const percent = i.discount.percentOff;
+  if (percent === null || !isDiscountPercent(percent) || months === null || !isDiscountMonths(months)) return null;
+  return { interval: i.interval, currency: i.currency, sale: { percent, months } };
 }
 
 /** Everything the summary card prints, from the facts the page already read. */
@@ -280,7 +317,11 @@ export function summaryModel(i: SummaryInput): SummaryModel {
         discountPercent: unspent ? (i.discount?.percentOff ?? null) : null,
         discountMonths: unspent && months !== null && isDiscountMonths(months) ? months : null,
       })
-    : ({ kind: "none", ...NO_FIGURES, dateIso: null } as NextCharge);
+    : billed && i.isPaid && !i.planLapsed && i.compedUntilIso
+      // A paid plan with no card subscription but a comp that ends (a ride-out): it never renews, and the one thing the payer needs is the day
+      // it stops, said as a cancelled subscription says it ("Pro until {date}, then Community"). A comp with no end date has no such day.
+      ? ({ kind: "ending", ...NO_FIGURES, dateIso: i.compedUntilIso } as NextCharge)
+      : ({ kind: "none", ...NO_FIGURES, dateIso: null } as NextCharge);
   return {
     viewer: i.viewer,
     planKey: i.displayPlanKey,
@@ -305,5 +346,6 @@ export function summaryModel(i: SummaryInput): SummaryModel {
     covered: i.coveredBy,
     paymentFailed: billed && i.status === "past_due",
     noSubscription: billed && i.isPaid && !i.planLapsed && !i.hasStripeSubscription,
+    afterTrial: afterTrialFact(i, hasCard, next),
   };
 }

@@ -24,6 +24,7 @@ import { useLocaleOrDefault, useMsg, useMsgPlural } from "@/components/i18n/dict
 import { asCurrency, formatMinor } from "@/lib/currency";
 import { feeNumber } from "@/lib/fee-rate";
 import { billingErrorKey, billingFetch, readBillingRefusal } from "@/lib/billing-error";
+import { billingDate } from "@/lib/billing-date";
 // The decisions live in a pure module so they can be tested — see
 // lib/billing-group-view.ts, which owns the WHY.
 //
@@ -39,6 +40,7 @@ import { billingErrorKey, billingFetch, readBillingRefusal } from "@/lib/billing
 import {
   attachConfirmBody,
   attachNeedsPreview,
+  detachModeCopy,
   groupView,
   orgFacts,
   transferConfirmKey,
@@ -411,6 +413,8 @@ export function BillingGroupPanel({
     // whatever mode is sent, so there is nothing to choose.
     let mode: DetachMode = "ride_out";
     const kind = detachDialogKind(group.status, hasLive, group.ride_out_available);
+    // On a trial nothing has been paid, so the two choices are worded for the trial and its end date (see detachModeCopy).
+    const modeCopy = detachModeCopy(group);
     const effects = (
       <EffectsList
         items={[
@@ -446,11 +450,11 @@ export function BillingGroupPanel({
             <DetachModeChoice
               rideOut={{
                 label: msg("billing.group.detach.mode.rideOut.label", { org: org.name }),
-                body: msg("billing.group.detach.mode.rideOut.body", { org: org.name }),
+                body: msg(modeCopy.rideOut, { org: org.name, date: modeCopy.trialEnd ? billingDate(modeCopy.trialEnd, locale) : "" }),
               }}
               release={{
                 label: msg("billing.group.detach.mode.release.label", { org: org.name }),
-                body: msg("billing.group.detach.mode.release.body", { org: org.name }),
+                body: msg(modeCopy.release, { org: org.name }),
               }}
               onChange={(m) => {
                 mode = m;

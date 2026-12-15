@@ -173,6 +173,7 @@ describe("summaryModel: the facts the card prints", () => {
     trialDaysLeft: null,
     periodEndIso: "2026-12-28T10:00:00.000Z",
     trialEndIso: null,
+    compedUntilIso: null,
     interval: "monthly" as const,
     cards: [{ id: "pm_1", brand: "visa", last4: "4242", expMonth: 8, expYear: 2028, isDefault: true, copyIds: ["pm_1"] }],
     cardsUnavailable: false,
@@ -248,6 +249,51 @@ describe("summaryModel: the facts the card prints", () => {
     expect(m.action).toBe("addCard");
   });
 
+  // Naive walk N2: a trial with NO card on file never states what it costs afterwards, because Stripe has no upcoming invoice to preview for it
+  // (the subscription cancels at the trial's end, `invoice_upcoming_none`, proven on the sandbox 2026-12-15). The model then carries the plan's
+  // list price for the interval (the component prints it from the catalogue, never from this module), and the sale the subscription holds.
+  describe("a no-card trial (no Stripe preview): the price it will cost if a card is added", () => {
+    const noCardTrial = {
+      ...model,
+      status: "trialing",
+      trialEndIso: "2026-12-28T10:00:00.000Z",
+      trialDaysLeft: 14,
+      cards: [],
+      mirrorHasCard: false,
+      upcoming: null,
+      orgs: { onBill: 1, max: 5, placesLeft: 4, unlimited: false, needMoreLine: "none" as const },
+    };
+
+    it("carries the interval and currency, no sale, and still no invented amount on the next line", () => {
+      const m = summaryModel(noCardTrial);
+      expect(m.afterTrial).toEqual({ interval: "monthly", currency: "usd", sale: null });
+      expect(m.next).toMatchObject({ kind: "trial", amountMinor: null, dateIso: "2026-12-28T10:00:00.000Z" });
+      expect(m.card).toEqual({ kind: "none", addBeforeIso: "2026-12-28T10:00:00.000Z" });
+    });
+
+    it("carries the sale the subscription holds (percent and length), as the card-on-file trial sentence does", () => {
+      const sale = summaryModel({ ...noCardTrial, discount });
+      expect(sale.afterTrial).toEqual({ interval: "monthly", currency: "usd", sale: { percent: 35, months: 1 } });
+    });
+
+    it("says nothing where a figure would be a guess: a card is on file, a bigger bill, an unreadable bill, or a sale it cannot size", () => {
+      expect(summaryModel({ ...noCardTrial, mirrorHasCard: true }).afterTrial, "a card on file: Stripe's own preview speaks").toBeNull();
+      expect(summaryModel({ ...noCardTrial, orgs: { ...noCardTrial.orgs, onBill: 2 } }).afterTrial, "two organisations are billed more than one").toBeNull();
+      expect(summaryModel({ ...noCardTrial, orgs: null }).afterTrial, "an unreadable bill").toBeNull();
+      expect(summaryModel({ ...noCardTrial, interval: null }).afterTrial, "an interval Stripe did not name").toBeNull();
+      const forever = discountSummary([
+        { id: "di_f", source: { type: "coupon", coupon: { id: "co_f", name: "Forever", percent_off: 20, duration: "forever" } }, promotion_code: null },
+      ]);
+      expect(summaryModel({ ...noCardTrial, discount: forever }).afterTrial, "a sale with no stored length").toBeNull();
+      // A promo code outside the stored 5-90 percent range would make the sale sentence throw on a page render: no figure, no throw.
+      const free = discountSummary([
+        { id: "di_h", source: { type: "coupon", coupon: { id: "co_h", name: "Free", percent_off: 100, duration: "once" } }, promotion_code: null },
+      ]);
+      expect(summaryModel({ ...noCardTrial, discount: free }).afterTrial, "a percent the sale sentences do not take").toBeNull();
+      expect(summaryModel({ ...noCardTrial, status: "active", trialEndIso: null }).afterTrial, "not a trial").toBeNull();
+    });
+  });
+
   it("a spent discount is not announced in the next line", () => {
     const spent = upcomingFrom({ total: 12899, subtotal: 12899, currency: "usd", total_discount_amounts: [] });
     expect(summaryModel({ ...model, discount, upcoming: spent }).next.discountPercent).toBeNull();
@@ -259,6 +305,19 @@ describe("summaryModel: the facts the card prints", () => {
     expect(m.next.kind, "a comp never prints a renewal it does not have").toBe("none");
     expect(m.noSubscription).toBe(true);
     expect(m.action).toBe("downgrade");
+  });
+
+  // Naive walk N6: an organisation taken off a bill with "keep its plan until the period ends" is on its own row with no Stripe subscription and
+  // a comp end date. The card read "Next charge None · No card subscription behind this plan": true of the card, silent on the one thing the
+  // payer needs, the day the plan stops. That date is the next line, in the cancel-at-period-end shape ("Pro until {date}, then Community").
+  it("a ride-out (no live subscription, a comp that ends): the next line is the end date, not None", () => {
+    const m = summaryModel({ ...model, hasStripeSubscription: false, cards: [], mirrorHasCard: false, upcoming: null, interval: null, periodEndIso: null, compedUntilIso: "2026-12-29T10:00:00.000Z" });
+    expect(m.next).toMatchObject({ kind: "ending", amountMinor: null, dateIso: "2026-12-29T10:00:00.000Z" });
+    expect(m.youPay.kind, "still nothing to pay").toBe("nothing");
+    expect(m.action).toBe("downgrade");
+    // The positive pair: with a LIVE card subscription the comp date is not what the card is about, and the renewal stays the renewal.
+    const live = summaryModel({ ...model, compedUntilIso: "2026-12-29T10:00:00.000Z" });
+    expect(live.next).toMatchObject({ kind: "charge", dateIso: "2026-12-28T10:00:00.000Z" });
   });
 
   it("past due prints the failed-payment sentence whether or not an invoice is open to retry", () => {

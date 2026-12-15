@@ -17,7 +17,7 @@ vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: nav.refresh }) 
 const { BillingGroupPanel } = await import("../billing-group-panel");
 
 const ME = "user-me";
-const org = (id: string, name: string) => ({ id, name, slug: id, status: "active", owner_user_id: ME, owner_name: "Me" });
+const org = (id: string, name: string) => ({ id, name, slug: id, status: "active", owner_user_id: ME, owner_name: "Me", owners: [{ id: ME, name: "Me" }] });
 
 /** A Pro bill with two organisations: the panel draws, and each organisation has a Remove button (a way to cause a second read). */
 const proGroup: ViewGroup = {

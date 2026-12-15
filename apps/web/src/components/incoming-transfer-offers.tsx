@@ -14,6 +14,7 @@
 // versus the caller's own outgoing ones — lives in the pure `incomingOnly` and
 // is tested directly.
 import { useEffect, useState } from "react";
+import { useRouter } from "next/navigation";
 import { useLocale, useMsg } from "@/components/i18n/dict-provider";
 import { TransferOfferAccept } from "@/components/transfer-offer-accept";
 import { asCurrency, formatMinor } from "@/lib/currency";
@@ -74,9 +75,13 @@ async function fetchIncoming(): Promise<IncomingOffer[]> {
 
 export function IncomingTransferOffers() {
   const msg = useMsg();
+  const router = useRouter();
   const [incoming, setIncoming] = useState<IncomingOffer[]>([]);
   // The incoming offer whose card form is open (setup_intent_id), if any.
   const [acceptingId, setAcceptingId] = useState<string | null>(null);
+  // This visit took a bill over. The offer is gone from the list the moment it is accepted, which would leave the card empty (and the
+  // page, which is server-rendered, still naming the old payer); the card says so instead.
+  const [tookOver, setTookOver] = useState(false);
 
   /** Re-read after an accept (an event, so awaiting in place is fine). */
   async function load() {
@@ -93,6 +98,22 @@ export function IncomingTransferOffers() {
   useEffect(() => {
     void fetchIncoming().then(setIncoming);
   }, []);
+
+  // The accept has finished server-side by the time this shows (the route answers once the group has moved), so the success line is true
+  // as printed. It takes the offer's place, keeping the testid the card had. It hangs on the accept alone, never on the re-read coming back
+  // empty: until that read returns (and for good if it fails) `incoming` still holds the accepted offer, and its Take over button must not
+  // come back for a bill that has already moved.
+  if (tookOver) {
+    return (
+      <section
+        data-testid="incoming-transfer-offers"
+        role="status"
+        className="mb-6 rounded-2xl border border-green-200 bg-green-50 p-5 text-sm text-green-800"
+      >
+        {msg("billing.group.transfer.acceptedDone")}
+      </section>
+    );
+  }
 
   // Nothing to hand you: the recipient card only exists while a live offer does.
   if (incoming.length === 0) return null;
@@ -119,7 +140,11 @@ export function IncomingTransferOffers() {
               setupIntentId={o.setup_intent_id}
               onDone={() => {
                 setAcceptingId(null);
+                setTookOver(true);
                 void load();
+                // The page above is server-rendered ("Paid by <old payer>", the payer's own panel): re-read it so it shows the new payer
+                // without a reload. `refresh()` keeps this component's state, so the success line stays.
+                router.refresh();
               }}
             />
           ) : (
