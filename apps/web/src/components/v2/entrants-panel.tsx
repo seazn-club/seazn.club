@@ -379,7 +379,8 @@ export function EntrantsPanel({
   }, [fetchPersons]);
   // G5 #171: the refusal banner is above the list and the Add card, so an add that fails far below it (the card is under the list on a
   // phone) must not be lost out of sight: the banner brings itself into view when it appears. A STABLE callback ref, so it fires when the
-  // banner mounts and not on every render while it stays - a panel refresh must not pull the page back to a message already read.
+  // banner mounts and not on every render while it stays - a panel refresh must not pull the page back to a message already read. The
+  // banner's scroll margin is the sticky site header's height token plus clearance, or "nearest" parks it under the header.
   const showError = useCallback((el: HTMLElement | null) => {
     el?.scrollIntoView({ block: "nearest" });
   }, []);
@@ -688,7 +689,11 @@ export function EntrantsPanel({
 
       {paywallFeature && <UpgradeGate feature={paywallFeature} viewerPlan={viewerPlan} />}
       {error && (
-        <p ref={showError} data-testid="entrants-error" className="rounded-md bg-red-50 px-3 py-2 text-sm text-red-600">
+        <p
+          ref={showError}
+          data-testid="entrants-error"
+          className="scroll-mt-[calc(var(--app-header-h)+1rem)] rounded-md bg-red-50 px-3 py-2 text-sm text-red-600"
+        >
           {error}
         </p>
       )}

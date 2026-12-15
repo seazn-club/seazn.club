@@ -139,6 +139,43 @@ describe("the list comes first, the form second (#171)", () => {
   });
 });
 
+// Headless check at 1280, 768 and 320 (the G4 #273 class): the banner is scrolled into view (`block: "nearest"`), which parks its top edge at the
+// viewport's top - UNDER the sticky site header, so it sat fully covered (1280, 768) or lost its first line (320). A scroll margin of the
+// header's own height token plus clearance puts it below. The token is the app's (`--app-header-h`, globals.css), never a number typed here.
+describe("the refusal banner, scrolled into view, lands below the sticky site header (#171)", () => {
+  it("carries a scroll margin of the header's height token plus clearance, and that token and sticky header exist", async () => {
+    const { readFileSync } = await import("node:fs");
+    const { join } = await import("node:path");
+    const src = (rel: string) => readFileSync(join(process.cwd(), "src", rel), "utf8");
+    // The premise: a sticky header the scrolled element can slide under, and the token that sizes it.
+    expect(src("components/nav.tsx"), "the site header is sticky at the top").toMatch(/<header className="[^"]*\bsticky top-0\b/);
+    const token = /--app-header-h:\s*(\d+)px/.exec(src("app/globals.css"));
+    expect(token, "globals.css defines --app-header-h in px").not.toBeNull();
+    const headerPx = Number(token![1]);
+    expect(headerPx, "the token is a real height").toBeGreaterThan(0);
+    // The panel scrolls exactly ONE element into view (its refusal banner): a second one added later owes the same class.
+    expect(src("components/v2/entrants-panel.tsx").match(/\.scrollIntoView\(/g)?.length, "scrollIntoView call sites in the panel").toBe(1);
+
+    const panel = await mount();
+    const importControls = propsOf(panel.island.tree().find((el) => propsOf(el).importControls !== undefined)!).importControls as ReactElement;
+    await (propsOf(importControls).onImport as (rows: unknown[]) => Promise<void>)([{ name: "Ann", team: "Reds" }]);
+    await flush();
+    const banner = panel.byTestId("entrants-error");
+    expect(banner, "the banner is up").toBeDefined();
+    expect(typeof propsOf(banner!).ref, "and it is the element the panel scrolls into view").toBe("function");
+
+    const margin = String(propsOf(banner!).className ?? "")
+      .split(/\s+/u)
+      .map((c) => /^scroll-mt-\[calc\(var\(--app-header-h\)\+([\d.]+)rem\)\]$/u.exec(c))
+      .find((m) => m !== null);
+    expect(margin, "a scroll margin of the header token plus clearance").toBeTruthy();
+    const clearanceRem = Number(margin![1]);
+    expect(clearanceRem, "clearance beyond the header itself").toBeGreaterThan(0);
+    // The banner's top edge lands at header + clearance, so it is below the header's bottom (the token) at any root font size.
+    expect(headerPx + clearanceRem * 16, "below the header").toBeGreaterThan(headerPx);
+  });
+});
+
 describe("two entrants of one name are told apart (#216)", () => {
   it("each namesake still in the field carries its place; the withdrawn one and the others carry none", async () => {
     const panel = await mount();
