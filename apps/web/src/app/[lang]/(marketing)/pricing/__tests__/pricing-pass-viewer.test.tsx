@@ -92,6 +92,17 @@ const cellOf = (plan: string, feature: string, rows: Row[] = TABLE): number => {
   if (found?.int_value == null) throw new Error(`fixture has no numeric ${plan}/${feature} cell`);
   return found.int_value;
 };
+/** TABLE plus the two axes it leaves out: the pass streams 8 courts at once against Pro's 4, and waives the credit a stream to your own channel
+ *  costs (Pro's cell is not true). The pass then beats Pro on all four axes. */
+const ALL_AXES: Row[] = [
+  ...TABLE,
+  row("community", "streaming.courts_at_once.max", 1),
+  row("event_pass", "streaming.courts_at_once.max", 8),
+  row("pro", "streaming.courts_at_once.max", 4),
+  row("community", "streaming.own_channel_free", null, false),
+  row("event_pass", "streaming.own_channel_free", null, true),
+  row("pro", "streaming.own_channel_free", null, false),
+];
 /** The same table with the pass's cells set to Pro's: it beats Pro nowhere. */
 const PASS_BEATS_NOTHING: Row[] = TABLE.map((r) =>
   r.plan_key === "event_pass" ? { ...r, int_value: cellOf("pro", r.feature_key) } : r,
@@ -119,6 +130,19 @@ const PITCH_EN = (() => {
   return t(enUi as unknown as Dict, "billing.pitch.lead", { list: `${size} and ${fee}` });
 })();
 
+/** The comparison rows under the pitch, as `[axis, the row's words in reading order]`. */
+const rowsOf = (markup: string): [string, string][] =>
+  [...markup.matchAll(/<li\b[^>]*data-pass-pitch-row="([^"]*)"[^>]*>([\s\S]*?)<\/li>/g)].map((m) => [
+    m[1]!,
+    m[2]!.replace(/<[^>]*>/g, " ").replace(/&#x27;|&#39;/g, "'").replace(/\s+/g, " ").trim(),
+  ]);
+const ui = enUi as unknown as Dict;
+const pct = (bps: number) => t(ui, "billing.pitch.row.percent", { fee: String(bps / 100) });
+/** One row's words: label, the pass's figure with its caption, then Pro's figure with its caption. */
+const rowWords = (label: string, pass: string, plan: string) =>
+  `${label} ✓ ${pass} ${t(ui, "billing.pitch.row.withPass")} ${plan} ${t(ui, "billing.pitch.row.onPlan", { plan: "Pro" })}`;
+const size = (divisions: number, entrants: number) => t(ui, "billing.pitch.size", { divisions, entrants });
+
 afterEach(() => {
   h.viewer = null;
   h.discounts = { stream_credit_packs: null, pro: null, event_pass: null };
@@ -137,6 +161,39 @@ describe("/pricing's Event Pass ticket for a signed-in Pro reader", () => {
     expect(anchorOf(markup, 'data-pass-cta-repeat="console"')?.href, "and goes to the same place").toBe(cta!.href);
   });
 
+  it("lists one comparison row per axis the pass beats Pro on, each with the pass's figure and Pro's, read from the plan table", async () => {
+    h.viewer = { planKey: "pro" };
+    // Two axes beat Pro on TABLE: the size and the fee, in the sentence's order.
+    expect(rowsOf(await render(TABLE))).toEqual([
+      [
+        "size",
+        rowWords(
+          t(ui, "billing.pitch.row.size"),
+          size(cellOf("event_pass", "divisions.per_competition.max"), cellOf("event_pass", "entrants.per_division.max")),
+          size(cellOf("pro", "divisions.per_competition.max"), cellOf("pro", "entrants.per_division.max")),
+        ),
+      ],
+      ["fee", rowWords(t(ui, "billing.pitch.row.fee"), pct(cellOf("event_pass", "registration.fee_bps")), pct(cellOf("pro", "registration.fee_bps")))],
+    ]);
+    // All four on ALL_AXES: one row each, in the sentence's order, and the own-channel row's Pro side is the engine's one credit a stream.
+    const all = rowsOf(await render(ALL_AXES));
+    expect(all.map(([id]) => id)).toEqual(["size", "courts", "ownChannel", "fee"]);
+    expect(all[1]![1]).toBe(
+      rowWords(
+        t(ui, "billing.pitch.row.courts"),
+        String(cellOf("event_pass", "streaming.courts_at_once.max", ALL_AXES)),
+        String(cellOf("pro", "streaming.courts_at_once.max", ALL_AXES)),
+      ),
+    );
+    expect(all[2]![1]).toBe(
+      rowWords(
+        t(ui, "billing.pitch.row.ownChannel"),
+        t(ui, "billing.pitch.row.ownChannelPass"),
+        t(ui, "billing.pitch.row.ownChannelPlan.one", { count: 1 }),
+      ),
+    );
+  });
+
   it("the pitch replaces the seven bullets, which are written against Community's 5% and would misquote a Pro reader's 3%", async () => {
     const community = await render(TABLE); // signed out: the ticket every visitor sees, bullets included
     const bullets = (markup: string) => (markup.match(/<li class="flex gap-2.5">/g) ?? []).length;
@@ -145,6 +202,7 @@ describe("/pricing's Event Pass ticket for a signed-in Pro reader", () => {
     const pro = await render(TABLE);
     expect(pitchOf(pro), "premise: this reader is pitched").toBe(PITCH_EN);
     expect(bullets(pro)).toBe(0);
+    expect(rowsOf(community), "a visitor's ticket has no comparison rows").toEqual([]);
   });
 
   it("on the Event Pass sale the button's price is the buyer's price with its chip words, from the same helper as the ticket", async () => {

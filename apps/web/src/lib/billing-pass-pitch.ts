@@ -133,6 +133,53 @@ function axisPhrase(dict: Dict, locale: Locale, axis: PitchAxis): string {
   }
 }
 
+/** One line of the ticket's comparison list: the axis, what the pass gives on it, and what the viewer's own plan gives on it (null when the plan's
+ *  cell cannot be read: the line then names the pass's figure alone rather than a plan figure that is a guess). */
+export interface PitchRow {
+  id: PitchAxis["id"];
+  label: string;
+  pass: string;
+  plan: string | null;
+}
+
+/**
+ * The comparison list under the pitch sentence, one row per axis in `axes` (so one per axis the pass BEATS the plan on, in sentence order). Both
+ * figures are read from the same plan table the axes came from: the pass's from the axis itself, the plan's from `planKey`'s own cells. The
+ * own-channel row is the engine's cost rule (`streamCost`), not a cell: the pass waives the credit a stream to your own channel costs per match.
+ */
+export function pitchRows(dict: Dict, locale: Locale, matrix: MatrixData, planKey: string, axes: PitchAxis[]): PitchRow[] {
+  return axes.map((axis): PitchRow => {
+    switch (axis.id) {
+      case "size": {
+        const plan = passSize(matrix, planKey);
+        return { id: axis.id, label: t(dict, "billing.pitch.row.size"), pass: sizePhrase(dict, axis), plan: plan ? sizePhrase(dict, plan) : null };
+      }
+      case "courts": {
+        const plan = cellOf(matrix, COURTS, planKey)?.int_value;
+        return { id: axis.id, label: t(dict, "billing.pitch.row.courts"), pass: String(axis.n), plan: typeof plan === "number" ? String(plan) : null };
+      }
+      case "ownChannel": {
+        const credits = streamCost("own_channel", { ownChannelFree: false }).credits;
+        return {
+          id: axis.id,
+          label: t(dict, "billing.pitch.row.ownChannel"),
+          pass: t(dict, "billing.pitch.row.ownChannelPass"),
+          plan: plural(dict, "billing.pitch.row.ownChannelPlan", credits, locale),
+        };
+      }
+      case "fee": {
+        const plan = cellOf(matrix, FEE_BPS_KEY, planKey)?.int_value;
+        return {
+          id: axis.id,
+          label: t(dict, "billing.pitch.row.fee"),
+          pass: t(dict, "billing.pitch.row.percent", { fee: feeNumber(axis.bps, locale) }),
+          plan: isFeeBps(plan) ? t(dict, "billing.pitch.row.percent", { fee: feeNumber(plan, locale) }) : null,
+        };
+      }
+    }
+  });
+}
+
 /**
  * The pitch sentence: "Bigger event coming up? Add a pass to one competition: {the axes}." The list is joined by the language's own
  * conjunction (`Intl.ListFormat`), so English reads "A, B and C" and Spanish "A, B y C". Empty `axes` is the caller's mistake (there is no

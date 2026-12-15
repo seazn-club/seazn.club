@@ -48,7 +48,8 @@ import { isPaidPlan, orgPlanKey } from "@/lib/entitlements";
 import { passCtaVariant, type PassCtaVariant } from "@/lib/pass-cta";
 import { canBuyPass, isOrgPayer } from "@/lib/pass-offerable";
 import { routes } from "@/lib/routes";
-import { passPitchAxes, pitchLead } from "@/lib/billing-pass-pitch";
+import { passPitchAxes, pitchLead, pitchRows } from "@/lib/billing-pass-pitch";
+import { planLabel } from "@/lib/plan-label";
 import { inlineSalePrice } from "@/lib/discount-inline-price";
 import { onSale } from "@/lib/on-sale";
 import { activeDiscounts } from "@/lib/discount-read";
@@ -351,6 +352,10 @@ export default async function PricingPage({
   const passAxes =
     passViewer.paidPlanKey === null || !passViewer.canBuy ? [] : passPitchAxes(matrix, offeredRung.key, passViewer.paidPlanKey);
   const passPitch = passAxes.length > 0 ? pitchLead(ui, lang, passAxes) : null;
+  // The same axes again as a comparison under the sentence, one row each: what the pass gives and what THEIR plan gives, both from the plan table.
+  const passRows =
+    passPitch !== null && passViewer.paidPlanKey !== null ? pitchRows(ui, lang, matrix, passViewer.paidPlanKey, passAxes) : [];
+  const passPlanName = passViewer.paidPlanKey === null ? "" : planLabel(passViewer.paidPlanKey);
   const proMonthly = formatMinor(proPrice("monthly", currency), currency); // price-site: sale the list figure ProPriceCard strikes beside the sale (sale={proSale} below)
   // The Pro sale (discount switch, Task 4). This page is public, so there is no group to judge: every visitor is shown the sale, and the
   // card says who it is for ("for new subscribers"). The signed-in surfaces (billing, the upgrade page, the paywalls) show it only to a group
@@ -657,9 +662,37 @@ export default async function PricingPage({
                         BETWEEN the rows: seven one-line bullets were rendering
                         with 137px gaps where gap-y-3 asks for 10. The slack
                         now collects at the foot of the column instead. */}
-                    {/* A reader the pass is PITCHED to (a paid plan it beats, in the head above) gets no bullets: they are written against Community
-                        ("2.5% platform fee, not 5%"), which tells a Pro reader, who pays 3%, a figure that is not theirs. The pitch names their axes. */}
-                    {passPitch === null && (
+                    {/* A reader the pass is PITCHED to (a paid plan it beats, in the head above) gets a comparison instead of the bullets: those are
+                        written against Community ("2.5% platform fee, not 5%"), which tells a Pro reader, who pays 3%, a figure that is not theirs.
+                        One row per axis the pass beats THEIR plan on: the pass's figure, then their plan's. */}
+                    {passRows.length > 0 ? (
+                      <ul className="grid flex-1 content-start" data-pass-pitch-rows>
+                        {passRows.map((r) => (
+                          <li
+                            key={r.id}
+                            data-pass-pitch-row={r.id}
+                            className="grid min-w-0 gap-x-8 gap-y-1 border-t border-dashed border-[#cfc3ae] py-3.5 first:border-t-0 first:pt-0 sm:grid-cols-[10.5rem_minmax(0,1fr)]"
+                          >
+                            <span className="text-[0.9rem] leading-snug text-[#5a4b78]">{r.label}</span>
+                            <span className="min-w-0">
+                              <span className="block text-[1.0625rem] font-semibold leading-snug text-night">
+                                <span aria-hidden className="mr-2 text-[#3f6212]">
+                                  ✓
+                                </span>
+                                {r.pass}
+                                <span className="ml-2 whitespace-nowrap text-[0.85rem] font-normal text-[#5a4b78]">{t(ui, "billing.pitch.row.withPass")}</span>
+                              </span>
+                              {r.plan !== null && (
+                                <span className="mt-0.5 block pl-[1.4rem] text-[0.9rem] leading-snug text-[#5a4b78]">
+                                  {r.plan}
+                                  <span className="ml-2 whitespace-nowrap text-[0.85rem]">{t(ui, "billing.pitch.row.onPlan", { plan: passPlanName })}</span>
+                                </span>
+                              )}
+                            </span>
+                          </li>
+                        ))}
+                      </ul>
+                    ) : (
                       <ul className="grid flex-1 content-start gap-x-7 gap-y-3 text-[0.95rem] leading-snug text-[#463a60] sm:grid-cols-2 sm:gap-y-2.5 sm:text-[0.9rem] lg:grid-cols-3">
                         {cardBullets(d, PASS_CARD_BULLETS, matrix, lang).map((f) => (
                           <li key={f} className="flex gap-2.5">
