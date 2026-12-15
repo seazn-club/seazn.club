@@ -248,7 +248,11 @@ export function BillingGroupPanel({
   useEffect(() => {
     if (groups === null || scrolledToHash.current) return;
     scrolledToHash.current = true;
-    if (window.location.hash === "#billing-group") document.getElementById("billing-group")?.scrollIntoView({ block: "start" });
+    // `typeof window`: effects never run on a server, but the repo's node-env island harness runs them with no DOM (every panel test but the
+    // hash-scroll one stubs none), and a throw there is an unhandled rejection that fails the whole vitest run after the tests have passed.
+    if (typeof window !== "undefined" && window.location.hash === "#billing-group") {
+      document.getElementById("billing-group")?.scrollIntoView({ block: "start" });
+    }
   }, [groups]);
 
   if (groups === null) return null;
