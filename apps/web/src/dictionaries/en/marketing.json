@@ -1575,7 +1575,7 @@
   "sport.chess.online.3.h": "Open the round from Match Day",
   "sport.chess.online.3.p": "Once the round is paired, press Open round. A player who has not linked waits on their board; the other boards start.",
   "sport.chess.online.4.h": "Check in and play",
-  "sport.chess.online.4.p": "Players check in on their board, with the optional Fair-play camera: the organiser can watch it live, and nothing is recorded. A board slow to fill? Add five minutes from Match Day, up to three times, each one logged.",
+  "sport.chess.online.4.p": "Players check in on their board, with the optional Fair-play camera: the organiser can watch it live, and the video is not recorded. A board slow to fill? Add five minutes from Match Day, up to three times, each one logged.",
   "sport.chess.online.fig1": "A player's match room at check-in, with the Fair-play camera test.",
   "sport.chess.otb.title": "Over the board",
   "sport.chess.otb.lede": "Score on a phone, at the board. Pick Classical, Rapid or Blitz when you create the division.",

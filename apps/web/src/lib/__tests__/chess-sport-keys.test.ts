@@ -166,6 +166,43 @@ describe("chess sport page copy: translated, and the placeholders survive", () =
   });
 });
 
+describe("chess sport page copy: the camera claim is as narrow as the privacy page", () => {
+  // legal/privacy/page.tsx section 6: "We do not record the video." The same section says the camera on/off gaps ARE
+  // kept with the competition's records, so "nothing is recorded" would over-claim. The copy says the VIDEO is not recorded.
+  const privacy = readFileSync(fileURLToPath(new URL("../../app/legal/privacy/page.tsx", import.meta.url)), "utf8");
+  const VIDEO_NOT_RECORDED: Record<Locale, RegExp> = {
+    en: /video is not recorded/i,
+    es: /vídeo no se graba/i,
+    fr: /vidéo n'est pas enregistrée/i,
+    nl: /video wordt niet opgenomen/i,
+  };
+  const NOTHING_RECORDED: Record<Locale, RegExp> = {
+    en: /nothing (is |gets )?recorded/i,
+    es: /no se graba nada|nada se graba/i,
+    fr: /rien n'est enregistré|rien n'est conservé/i,
+    nl: /niets (wordt )?opgenomen|er wordt niets/i,
+  };
+
+  it("the privacy page says the video is not recorded, and that the on/off flags are kept (the premise)", () => {
+    expect(privacy).toMatch(/We do not record the video/);
+    expect(privacy).toMatch(/flag long gaps/);
+    expect(privacy).toMatch(/kept with the competition/);
+  });
+
+  it("the Online section says the video is not recorded in every locale, and no chess string says nothing is (counted)", () => {
+    let checked = 0;
+    for (const l of LOCALES) {
+      expect(dict[l]["sport.chess.online.4.p"], `${l} online.4.p`).toMatch(VIDEO_NOT_RECORDED[l]);
+      checked++;
+      for (const k of Object.keys(dict[l]).filter((x) => x.startsWith("sport.chess."))) {
+        expect(dict[l][k], `${l} ${k}`).not.toMatch(NOTHING_RECORDED[l]);
+        checked++;
+      }
+    }
+    counted("camera-claim checks", checked);
+  });
+});
+
 describe("chess sport page copy: the page's anti-goals (spec §2)", () => {
   it("no chess string, in any locale, names the 256 cap, a price, or the old arbiter page (counted)", () => {
     const BANNED = /256|[$£€]\s?\d|arbiter|\/arbiter/i;
