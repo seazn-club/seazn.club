@@ -355,7 +355,8 @@ export default async function BillingPage({
     currency: overview?.currency ?? currency,
     orgs: orgsFacts,
     // Every viewer who does not pay is told the organisation is billed by someone else (a plain member reads "You pay: Nothing" otherwise); only
-    // a guest owner is told WHO (their display name; never an email or an instrument).
+    // a guest owner is told WHO (their display name; never an email or an instrument). On a Community bill nobody pays, so the summary says
+    // that instead (it reads the plan, not this flag).
     coveredBy: !isPayer ? { payerName: isGuestOwner ? (payer?.payer_name ?? null) : null } : null,
   });
   // The ONE real control `summaryAction` names: each exists once on the page (Your plan keeps only the ones the summary is not carrying).

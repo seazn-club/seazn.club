@@ -1631,6 +1631,7 @@
   "billing.credit": "{amount} de crédito en la cuenta — se aplica automáticamente a tu próxima factura.",
   "billing.billedBy.named": "Esta organización está cubierta por la suscripción de {payer} — esa persona la paga, y el plan de arriba se aplica aquí por completo.",
   "billing.billedBy.unnamed": "Esta organización está cubierta por una suscripción compartida — la paga otra persona, y el plan de arriba se aplica aquí por completo.",
+  "billing.billedBy.community": "Esta organización está en una factura Community — nadie la paga, y el plan de arriba se aplica aquí por completo.",
   "billing.billedBy.note": "El plan, la tarjeta y las facturas corresponden a quien paga, porque una suscripción puede cubrir varias organizaciones. Habla con esa persona si hay que cambiar el plan.",
   "billing.paymentFailed": "Tu último pago falló. Comprueba que tu tarjeta esté al día.",
   "billing.paymentMethods": "Métodos de pago",

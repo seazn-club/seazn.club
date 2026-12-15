@@ -1631,6 +1631,7 @@
   "billing.credit": "{amount} accounttegoed — wordt automatisch toegepast op je volgende factuur.",
   "billing.billedBy.named": "Deze organisatie valt onder het abonnement van {payer} — die persoon betaalt ervoor, en het abonnement hierboven geldt hier volledig.",
   "billing.billedBy.unnamed": "Deze organisatie valt onder een gedeeld abonnement — iemand anders betaalt ervoor, en het abonnement hierboven geldt hier volledig.",
+  "billing.billedBy.community": "Deze organisatie staat op een Community-factuur — niemand betaalt ervoor, en het abonnement hierboven geldt hier volledig.",
   "billing.billedBy.note": "Het abonnement, de kaart en de facturen liggen bij degene die betaalt, want één abonnement kan meerdere organisaties dekken. Vraag het aan die persoon als het abonnement moet veranderen.",
   "billing.paymentFailed": "Je laatste betaling is mislukt. Controleer of je kaart nog klopt.",
   "billing.paymentMethods": "Betaalmethoden",

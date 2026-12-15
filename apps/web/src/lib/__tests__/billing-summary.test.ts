@@ -206,7 +206,7 @@ describe("summaryModel: the facts the card prints", () => {
       lines: { data: [prorationLine(750), subLine(1499), subLine(1499)], has_more: false },
     });
     const m = summaryModel({ ...model, upcoming });
-    expect(upcoming.listMinor, "the premise: the invoice subtotal is the larger figure").toBe(3748);
+    expect(upcoming.amountMinor, "the premise: the invoice total, proration and all, is the larger figure").toBe(3748);
     expect(m.youPay).toEqual({ kind: "amount", amountMinor: 2998, currency: "usd", per: "mo", plusTax: false });
     expect(m.next.amountMinor, "Next charge stays the true invoice total").toBe(3748);
   });

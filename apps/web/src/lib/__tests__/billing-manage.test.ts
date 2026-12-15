@@ -518,7 +518,6 @@ describe("upcomingFrom", () => {
       }),
     ).toEqual({
       amountMinor: 8384,
-      listMinor: 12899,
       recurringMinor: 12899,
       exTaxMinor: 8384,
       taxMinor: 0,
@@ -545,7 +544,6 @@ describe("upcomingFrom", () => {
       currency: "usd",
       lines: { data: [proration(750), sub(1499), sub(1499)], has_more: false },
     });
-    expect(got.listMinor, "the invoice's subtotal still includes the proration").toBe(3748);
     expect(got.recurringMinor).toBe(2998);
   });
 

@@ -165,7 +165,7 @@ const overview = (invoices: unknown[]) => ({
   billingAddress: null,
   taxIds: [],
   discount: null,
-  upcoming: { amountMinor: 2248, listMinor: 2248, recurringMinor: 2248, exTaxMinor: 2248, taxMinor: 0, discountMinor: 0, currency: "usd" },
+  upcoming: { amountMinor: 2248, recurringMinor: 2248, exTaxMinor: 2248, taxMinor: 0, discountMinor: 0, currency: "usd" },
 });
 /** A Pro bill of two organisations the viewer pays for. */
 const bill = () => ({
@@ -312,6 +312,18 @@ describe("each viewer meets the controls their state has, and none it does not",
     h.groups = [];
     const html = await render();
     expectSet("covered member", html, [t(dict, "billing.billedBy.unnamed")], ['data-testid="billing-summary-pay"', "Priya Nair", t(dict, "billing.billedBy.named", { payer: "Priya Nair" })]);
+  });
+
+  // The same member on a Community bill: nobody pays for a free plan, so the page must not say someone else does.
+  it("a plain member of an organisation on a Community bill is told nobody pays, not that someone else does", async () => {
+    h.planKey = "community";
+    h.payerUserId = "u-other";
+    h.role = "member";
+    h.overview = null;
+    h.groups = [];
+    const html = await render();
+    expectSet("community covered member", html, [t(dict, "billing.billedBy.community")], [t(dict, "billing.billedBy.unnamed"), t(dict, "billing.billedBy.note"), "Priya Nair"]);
+    expect(t(dict, "billing.billedBy.community"), "premise: the key is not the paid sentence").not.toBe(t(dict, "billing.billedBy.unnamed"));
   });
 
   it("a payer who is not a member of the organisation keeps the page and loses the rail (showNav is false)", async () => {

@@ -1631,6 +1631,7 @@
   "billing.credit": "{amount} account credit — applies automatically to your next invoice.",
   "billing.billedBy.named": "This organisation is covered by {payer}'s subscription — they pay for it, and the plan above applies here in full.",
   "billing.billedBy.unnamed": "This organisation is covered by a shared subscription — someone else pays for it, and the plan above applies here in full.",
+  "billing.billedBy.community": "This organisation is on a Community bill — nobody pays for it, and the plan above applies here in full.",
   "billing.billedBy.note": "The plan, the card and the invoices sit with whoever pays, because one subscription can cover several organisations. Ask them if the plan needs to change.",
   "billing.paymentFailed": "Your last payment failed. Check that your card is up to date.",
   "billing.paymentMethods": "Payment methods",

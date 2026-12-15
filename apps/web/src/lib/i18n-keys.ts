@@ -755,6 +755,7 @@ export type DictionaryKey =
   | "billing.banner.trialLeftShort.one"
   | "billing.banner.trialLeftShort.other"
   | "billing.banner.updatePayment"
+  | "billing.billedBy.community"
   | "billing.billedBy.named"
   | "billing.billedBy.note"
   | "billing.billedBy.unnamed"

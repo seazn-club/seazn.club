@@ -158,6 +158,27 @@ describe("<BillingSummary>: the four facts and the one action", () => {
     expect(active, "Next charge is the true total, VAT included").toContain("Next charge £11.69 on Dec 28, 2026");
   });
 
+  // Final re-review: Stripe's line list can be absent or capped, and then the list price is unknown. The invoice total is DISCOUNTED, so it must
+  // never stand in for the "then" figure: the sentence says when the trial ends and prints no amount.
+  it("a sale trial whose list price Stripe cannot vouch for prints no 'then' figure, and never the discounted total as one", () => {
+    const capped = upcomingFrom({
+      total: 8384,
+      subtotal: 12899,
+      currency: "usd",
+      total_discount_amounts: [{ amount: 4515 }],
+      lines: { data: lines(12899).data, has_more: true },
+    });
+    expect(capped.recurringMinor, "premise: the capped list leaves the list price unknown").toBeNull();
+    expect(capped.amountMinor, "premise: the invoice total is the discounted figure").toBe(8384);
+    const text = plain(
+      render({ status: "trialing", trialEndIso: "2026-12-28T10:00:00.000Z", trialDaysLeft: 14, interval: "annual", cards: [], mirrorHasCard: false, discount: SALE_COUPON, upcoming: capped, orgs: null }),
+    );
+    expect(text).toContain(`Next charge ${t(EN, "billing.summary.trialEnds", { date: "Dec 28, 2026" })}`);
+    expect(text, "no 'then' figure at all").not.toContain("then $");
+    expect(text, "the discounted total is not printed as a price").not.toContain("$83.84");
+    expect(text, "the discount note stays: it is true of the invoice").toContain("Includes 35% off");
+  });
+
   it("an untaxed invoice says no plus tax anywhere", () => {
     expect(plain(render({}))).not.toContain(t(EN, "billing.summary.plusTax"));
   });
@@ -240,6 +261,23 @@ describe("<BillingSummary>: a covered member", () => {
     expect(html).not.toContain("billing-summary-pay");
     expect(text).not.toContain("You pay");
     expect(html, "no empty fact grid").not.toContain("<dl");
+  });
+
+  // Final re-review: a Community bill has no payer, so "someone else pays for it" is false there. The sentence says nobody pays, with or without a
+  // name, and the payer-centred note ("the card and the invoices sit with whoever pays") is left off.
+  it("on a Community bill the sentence says nobody pays, named or not, while a paid bill keeps saying someone else does", () => {
+    const community = { viewer: "covered" as const, rowPlanKey: "community" as const, displayPlanKey: "community" as const, isPaid: false, hasStripeSubscription: false, cards: [], upcoming: null, interval: null, orgs: null };
+    const cases: [string, string | null][] = [["a member", null], ["a guest owner", "Priya Nair"]];
+    expect(cases.length, "anti-vacuity: both viewers ran").toBe(2);
+    for (const [who, payerName] of cases) {
+      const text = plain(render({ ...community, coveredBy: { payerName } }));
+      expect(text, who).toContain("This organisation is on a Community bill — nobody pays for it, and the plan above applies here in full.");
+      expect(text, `${who}: nobody is said to pay`).not.toMatch(/someone else pays|they pay for it/);
+      expect(text, `${who}: the note about whoever pays is off`).not.toContain(t(EN, "billing.billedBy.note"));
+    }
+    const paid = plain(render({ viewer: "covered", coveredBy: { payerName: null }, cards: [], upcoming: null, interval: null, orgs: null }));
+    expect(paid, "a paid bill (the ACTIVE fixture is Pro) still says someone else pays").toContain("someone else pays for it");
+    expect(paid).toContain(t(EN, "billing.billedBy.note"));
   });
 });
 

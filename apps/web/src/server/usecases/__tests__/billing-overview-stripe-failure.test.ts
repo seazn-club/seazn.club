@@ -201,7 +201,6 @@ describe.skipIf(!HAS_DB)("getBillingOverview: the upcoming invoice", () => {
     expect(overview).not.toBeNull();
     expect(overview!.upcoming).toEqual({
       amountMinor: UPCOMING.total,
-      listMinor: UPCOMING.subtotal,
       recurringMinor: UPCOMING.lines.data[0]!.amount,
       exTaxMinor: UPCOMING.total,
       taxMinor: 0,

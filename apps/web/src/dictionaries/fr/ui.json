@@ -1631,6 +1631,7 @@
   "billing.credit": "{amount} de crédit sur le compte — s'applique automatiquement à votre prochaine facture.",
   "billing.billedBy.named": "Cette organisation est couverte par l'abonnement de {payer} — cette personne le paie, et le forfait ci-dessus s'applique ici intégralement.",
   "billing.billedBy.unnamed": "Cette organisation est couverte par un abonnement partagé — quelqu'un d'autre le paie, et le forfait ci-dessus s'applique ici intégralement.",
+  "billing.billedBy.community": "Cette organisation est sur une facture Community — personne ne la paie, et le forfait ci-dessus s'applique ici intégralement.",
   "billing.billedBy.note": "Le forfait, la carte et les factures relèvent de la personne qui paie, car un abonnement peut couvrir plusieurs organisations. Adressez-vous à elle si le forfait doit changer.",
   "billing.paymentFailed": "Votre dernier paiement a échoué. Vérifiez que votre carte est à jour.",
   "billing.paymentMethods": "Moyens de paiement",

@@ -383,8 +383,6 @@ export interface DiscountSummary {
 export interface UpcomingInvoice {
   /** What will be charged: the invoice `total`, after discounts and with tax. Minor units. */
   amountMinor: number;
-  /** The invoice `subtotal`: before any invoice-level discount and before exclusive tax, and INCLUDING any proration pending on it. Minor units. */
-  listMinor: number;
   /** What the plan recurs at per period: the sum of the invoice's own subscription lines, prorations left out, before any discount and before
    *  tax. Null when Stripe's line list cannot vouch for it (absent, capped at its page, or no subscription line in it): the card then says
    *  nothing rather than a guess. Minor units. */
@@ -422,7 +420,6 @@ export function upcomingFrom(invoice: {
   const taxMinor = (invoice.total_taxes ?? []).reduce((sum, x) => (x.tax_behavior === "exclusive" ? sum + x.amount : sum), 0);
   return {
     amountMinor: invoice.total,
-    listMinor: invoice.subtotal,
     recurringMinor: recurring.length > 0 ? recurring.reduce((sum, l) => sum + l.amount, 0) : null,
     exTaxMinor: invoice.total - taxMinor,
     taxMinor,

@@ -84,6 +84,8 @@ const applyButtons = (h: Island) => h.tree().filter((el) => el.type === "button"
 const type = (h: Island, p: DiscountProduct, value: string) =>
   (propsOf(percentBox(h, p)).onChange as (e: { target: { value: string } }) => void)({ target: { value } });
 const click = (el: ReactElement) => (propsOf(el).onClick as () => Promise<void>)();
+// The staff line for the monthly-to-yearly switch inside a Pro sale (owner ruling 2026-12-15, option A: allowed by design, said to staff, not to buyers).
+const SWITCH_LINE = " A monthly subscriber who switches to yearly while the sale is running gets the sale discount on the whole yearly payment.";
 const sentence = (p: DiscountProduct, percent: number) => `Every new checkout for ${DISCOUNT_PRODUCT_LABEL[p]} gets ${percent}% off until you switch it off.`;
 
 beforeEach(() => {
@@ -186,7 +188,8 @@ describe("Discounts section on /admin/settings", () => {
     await click(toggle(h, pro));
     const proConfirm = (confirmMock.mock.calls.at(-1)?.[0] as { body: string }).body;
     expect(proConfirm).toBe(
-      "New Pro subscribers (groups that never had Pro) get 35% off for the first 3 months (annual buyers get their whole first year at the sale price), until you switch it off.",
+      "New Pro subscribers (groups that never had Pro) get 35% off for the first 3 months (annual buyers get their whole first year at the sale price), until you switch it off." +
+        SWITCH_LINE,
     );
     expect(fetchCalls.at(-1)?.body).toEqual({ discount: { product: pro, on: true, percent: 35, months: 3 } });
     expect(server.calls.at(-1)).toEqual({ product: pro, on: true, percent: 35, months: 3, actorId: "staff-1" });
@@ -200,11 +203,11 @@ describe("Discounts section on /admin/settings", () => {
     const monthsOnly = confirmMock.mock.calls.at(-1)?.[0] as { title: string; body: string };
     expect(monthsOnly.title).toBe("Change the Pro subscription sale to 5 months?");
     expect(monthsOnly.body).toContain("for the first 5 months");
-    // One month is the first payment and says nothing of a yearly buyer (a one-month sale is a single payment either way).
+    // One month is the first payment and has no yearly-first-year note; the monthly-to-yearly switch line (owner ruling 2026-12-15, option A) is on every Pro sale.
     typeMonths(h, pro, "1");
     await click(applyButtons(h)[0]);
     expect((confirmMock.mock.calls.at(-1)?.[0] as { body: string }).body).toBe(
-      "New Pro subscribers (groups that never had Pro) get 35% off their first payment, until you switch it off.",
+      "New Pro subscribers (groups that never had Pro) get 35% off their first payment, until you switch it off." + SWITCH_LINE,
     );
     expect(confirmMock.mock.calls.at(-1)?.[0] as { title: string }).toMatchObject({ title: "Change the Pro subscription sale to 1 month?" });
 

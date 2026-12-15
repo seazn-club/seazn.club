@@ -85,6 +85,13 @@ const monthsPhrase = (months: number): string => (months === 1 ? "their first pa
 const ANNUAL_NOTE = "annual buyers get their whole first year at the sale price";
 
 /**
+ * What a monthly subscriber who moves to yearly keeps while a Pro sale is running. The switch is an immediate invoice, the Pro coupon
+ * rides the subscription, so the whole yearly payment is discounted. Owner ruling 2026-12-15 (option A): allowed by design, so staff are
+ * told here; the buyer copy and the billing behaviour are unchanged.
+ */
+const SWITCH_NOTE = "A monthly subscriber who switches to yearly while the sale is running gets the sale discount on the whole yearly payment.";
+
+/**
  * What a sale does, in the confirm's words. Pro is NOT "every checkout": its coupon is applied for the first `months` months only,
  * and only for a billing group that has never had Pro (owner decision, 2026-12-13; months: owner 12-14); the packs and the pass
  * take it off every new checkout.
@@ -93,7 +100,7 @@ function saleSentence(product: DiscountProduct, percent: number, months: number)
   return product === "pro"
     ? `New Pro subscribers (groups that never had Pro) get ${percent}% off ${monthsPhrase(months)}${
         months === 1 ? "" : ` (${ANNUAL_NOTE})`
-      }, until you switch it off.`
+      }, until you switch it off. ${SWITCH_NOTE}`
     : `Every new checkout for ${DISCOUNT_PRODUCT_LABEL[product]} gets ${percent}% off until you switch it off.`;
 }
 

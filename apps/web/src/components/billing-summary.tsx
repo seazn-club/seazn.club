@@ -151,6 +151,10 @@ export function BillingSummary({
               then: money(next.recurringMinor, cur),
             }) + (next.plusTax ? ` ${plusTax}` : ""),
         });
+      } else if (next.discountPercent !== null) {
+        // A sale is on the invoice but the list price is not known (Stripe's line list absent or capped, so `recurringMinor` is null): the total
+        // is the DISCOUNTED figure, and printing it after "then" would call it the price. Say when the trial ends and name no amount.
+        main = t(dict, "billing.summary.trialEnds", { date });
       } else main = t(dict, "billing.summary.trialThen", { date, amount: money(next.amountMinor, cur, per) });
       if (next.discountPercent !== null) sub = t(dict, "billing.summary.chargeDiscount", { percent: next.discountPercent });
     } else if (next.kind === "charge") {
@@ -253,13 +257,20 @@ export function BillingSummary({
       </div>
 
       {/* Read-only treatment for an owner who does not pay: who pays, and that the plan applies here in full. Deliberately not framed as
-          a missing permission, because nothing is denied to them. Only the payer's display name is shown, never an email or an instrument. */}
+          a missing permission, because nothing is denied to them. Only the payer's display name is shown, never an email or an instrument.
+          A Community bill has no payer at all, so it says that instead, named or not, and drops the note about whoever pays. */}
       {model.covered && (
         <div className="mt-4 min-w-0 rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 text-sm text-slate-600">
-          {model.covered.payerName
-            ? t(dict, "billing.billedBy.named", { payer: model.covered.payerName })
-            : t(dict, "billing.billedBy.unnamed")}{" "}
-          {t(dict, "billing.billedBy.note")}
+          {model.planKey === "community" ? (
+            t(dict, "billing.billedBy.community")
+          ) : (
+            <>
+              {model.covered.payerName
+                ? t(dict, "billing.billedBy.named", { payer: model.covered.payerName })
+                : t(dict, "billing.billedBy.unnamed")}{" "}
+              {t(dict, "billing.billedBy.note")}
+            </>
+          )}
           {tip}
         </div>
       )}
