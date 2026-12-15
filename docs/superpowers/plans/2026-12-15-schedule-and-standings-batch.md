@@ -105,15 +105,20 @@ Owner, 2026-12-15: no short form on the board. The division builder's Schedule s
 
 ### Task 13b: Schedule is a tab of the division (owner, 2026-12-15)
 
-Build before Task 14: both change the same screen. WAITS for the owner's pick between A and B (mockups `~/seazn-artifacts/2026-12-15_schedule-in-division-mockups_sid15a01`). Recommended: A, with the schedule's own "Settings" renamed "Times".
+Build before Task 14: both change the same screen. Owner picked A. Reference pictures, made on the real pages: `~/seazn-artifacts/2026-12-15_schedule-tab-real-page_srp15a01`. The three-button row below replaces the row those pictures show.
 
-**Files:** the division page `app/o/[orgSlug]/c/[compSlug]/d/[divSlug]/page.tsx` (header group, tab strip), its `schedule/page.tsx`, the Schedule button in `LaunchActions`, `components/v2/board/schedule-tabs.tsx`, `components/v2/schedule-board.tsx`, dictionaries, help pages.
+**Files:** the division page `app/o/[orgSlug]/c/[compSlug]/d/[divSlug]/page.tsx` (header group, tab strip), its `schedule/page.tsx`, the Schedule button in `components/v2/launch-actions.tsx`, `components/v2/board/schedule-tabs.tsx`, `components/v2/schedule-board.tsx`, `print-scorer-sheets.tsx`, the competition schedule page (print control), dictionaries, help pages.
 
-- [ ] "Schedule" is a tab between Fixtures and Standings, for everyone who sees the Schedule button today. The button goes. Start tournament stays where it is.
-- [ ] The scheduling page keeps its address and every `?tab=`, and shows the division's header and tab strip with Schedule current. Share one header and strip, never a second copy; do not load the division page's heavy data for it.
-- [ ] On phones "Lock the whole schedule" sits inside Advanced (owner: yes).
+- [ ] "Schedule" is a tab between Fixtures and Standings, for everyone who sees the Schedule button today. The button goes.
+- [ ] The scheduling page keeps its address and every `?tab=`, and shows the division's header and tab strip with Schedule current. One shared header and strip, never a second copy; do not load the division page's heavy data for it. The header and strip sit at the same place on every tab (the schedule page is wider today).
+- [ ] Under the strip, a switch: Board, Times, Courts, More (Health, Constraints, Officials, History). When one of More's is open, the button shows its name. "Times" is the schedule's own Settings; every sentence that sends people to the schedule's Settings says Times.
+- [ ] The board's own view buttons read Grid, Agenda, By division.
+- [ ] One "Start tournament": the header's. The board's goes when the header shows one. The competition board keeps its own.
+- [ ] One row of three buttons on the right: "Lock the whole schedule", "Publish schedule to players", "Print scoring QR sheets". The small DIVISION label goes.
+- [ ] "Print scoring QR sheets" opens a pop-up with the day, the court (and the division, where it is offered today) and a Download button. No day or court control on the page itself. The competition schedule page uses the same button and pop-up.
+- [ ] On phones Lock and Print sit inside Advanced; Publish stays outside.
 - [ ] The strip shows that it scrolls when it does not fit (`scroll-x-fade`), and the current tab is in view. Check French and Spanish at 320.
-- [ ] One e2e: from Fixtures press Schedule, open Courts, go back to Fixtures.
+- [ ] One e2e: from Fixtures press Schedule, open Courts, go back to Fixtures; print through the pop-up.
 - [ ] Commit `feat(division): the schedule is a tab`.
 
 ### Task 14: Add a court from the board; open on the event day (#98, #94)
