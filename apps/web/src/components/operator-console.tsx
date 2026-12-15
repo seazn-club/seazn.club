@@ -55,7 +55,7 @@ export function OperatorConsole({
   const [editing, setEditing] = useState<Member | null>(null);
 
   return (
-    <section data-operator-console className="card mb-6 p-5">
+    <section data-operator-console className="card min-w-0 p-5">
       <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
         <div>
           <h2 className="text-xs font-semibold uppercase tracking-wide text-purple-600">

@@ -926,6 +926,7 @@ export type DictionaryKey =
   | "billing.intervalChange.toMonthly"
   | "billing.intervalChange.toYearly"
   | "billing.invoices"
+  | "billing.invoices.all"
   | "billing.lapsed.cta"
   | "billing.lapsed.expiredNote"
   | "billing.lapsed.expiredNoteGuest"

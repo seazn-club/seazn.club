@@ -93,7 +93,9 @@ describe("Event Pass entry points", () => {
   });
 
   it("the billing page mounts the pass section, whose offer owns the per-competition links", () => {
-    expect(read(...BILLING_PAGE)).toContain("BillingPassSection");
+    // The page mounts the section by its own name (`_sections/event-pass.tsx`, PR 6 Task 14), which is the pass section component.
+    expect(read(...BILLING_PAGE)).toContain("EventPassSection");
+    expect(read("app", "o", "[orgSlug]", "settings", "billing", "_sections", "event-pass.tsx")).toContain("BillingPassSection");
     expect(read("components", "billing-pass-section.tsx")).toContain("BillingPassOffer");
     expect(read("components", "billing-pass-offer.tsx")).toContain(
       "routes.competitionUpgrade(orgSlug, row.slug)",

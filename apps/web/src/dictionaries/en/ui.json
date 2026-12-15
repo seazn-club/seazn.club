@@ -1668,6 +1668,7 @@
   "billing.pitch.row.withPass": "with a pass",
   "billing.pitch.row.onPlan": "on {plan}",
   "billing.invoices": "Invoices",
+  "billing.invoices.all": "All invoices ({n})",
   "billing.pastInvoices.title": "Your past invoices",
   "billing.pastInvoices.note": "From when you paid for this group. Newer invoices belong to the current payer.",
   "billing.payNow": "Pay now",

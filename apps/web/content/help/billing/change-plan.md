@@ -17,7 +17,7 @@ The trial lasts 14 days. Each organisation gets one trial. If your organisation 
 
 No card is needed to start.
 
-While a sale on Pro is running and your billing group has never had Pro, the Pro card shows a tag such as **50% off** with **for new subscribers**, and each price tile shows what you pay first and then the usual price. A line under the tiles says **The discount applies to your first payment, after your trial.** When the sale lasts more than one month, the line names the payments it covers instead: your first N monthly payments, or your first year if you pay yearly, and the monthly tile says how many. The free trial does not change. The discount starts with the invoice at the end of the trial and covers the payments the sale names. Every renewal after that is at the full price. A checkout that carries the sale has no promotion-code box. A group that has had Pro before, even only a free trial, may still see the sale on the pricing page, but it pays the usual price and its checkout keeps the box.
+While a sale on Pro is running and your billing group has never had Pro, the Pro card shows a tag with the percentage off and **for new subscribers**, and each price tile shows what you pay first and then the usual price. A line under the tiles says **The discount applies to your first payment, after your trial.** When the sale lasts more than one month, the line names the payments it covers instead: your first N monthly payments, or your first year if you pay yearly, and the monthly tile says how many. The free trial does not change. The discount starts with the invoice at the end of the trial and covers the payments the sale names. Every renewal after that is at the full price. A checkout that carries the sale has no promotion-code box. A group that has had Pro before, even only a free trial, may still see the sale on the pricing page, but it pays the usual price and its checkout keeps the box.
 
 While the trial runs, the card at the top of the page shows **Pro**, the days left, for example **10 days remaining in trial**, and the day the trial ends. With no card on file its **Card** line says **None on file** and its button is **Add a card**, which takes you to **Payment methods**. With a card on file the **Card** line names it. If the trial ends with no card on file, your organisation moves to Community. Nothing is deleted. See [downgrading to Community](/help/billing/downgrade).
 
@@ -55,6 +55,8 @@ If the payment is still not made 14 days after the plan became past due, your or
 ## Cards, address and invoices
 
 When you pay by card, the payer manages everything on **Plan & Billing**: **Payment methods**, the **Billing address**, tax IDs and **Invoices**.
+
+**Invoices** shows your latest three. Press **All invoices** to open the rest of the list.
 
 **Payment methods** lists each card once, even when Stripe holds more than one copy of it. The card marked **default** is the card charged for renewals and for **Retry payment**. To change it, choose **Make default** on another card. The default card has no **Remove** button. Removing any other card takes it off the account for good.
 

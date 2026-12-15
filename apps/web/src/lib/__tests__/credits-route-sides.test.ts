@@ -54,8 +54,8 @@ const CLASSIFIED: Record<string, Partial<Record<Helper, { n: number; why: string
     credits: { n: 1, why: "the switch's Streaming item: the default side's canonical URL" },
     creditsAi: { n: 1, why: "the switch's AI item" },
   },
-  "app/o/[orgSlug]/settings/billing/page.tsx": {
-    creditsStream: { n: 1, why: "\"Manage credits\" on the billing page: the Seazn credits wallet (owner 2026-12-14); the AI side is one tap away on the tab's own switch" },
+  "app/o/[orgSlug]/settings/billing/_sections/your-plan.tsx": {
+    creditsStream: { n: 1, why: "\"Manage credits\" on the billing page (its Your plan section): the Seazn credits wallet (owner 2026-12-14); the AI side is one tap away on the tab's own switch" },
   },
   "app/api/billing/relay-checkout/route.ts": {
     creditsStream: { n: 1, why: "the match-credit checkout's return appends &checkout=…, so it needs a URL with a query" },
@@ -103,9 +103,9 @@ describe("Settings → Credits: which side each link opens", () => {
   });
 
   it("the billing page's Manage credits link names the Seazn credits side (S2)", () => {
-    const text = readFileSync(path.join(SRC, "app/o/[orgSlug]/settings/billing/page.tsx"), "utf8");
+    const text = readFileSync(path.join(SRC, "app/o/[orgSlug]/settings/billing/_sections/your-plan.tsx"), "utf8");
     const at = text.indexOf("manageCreditsHref=");
-    expect(at, "the page hands the usage bars the link's address").toBeGreaterThan(-1);
+    expect(at, "the Your plan section hands the usage bars the link's address").toBeGreaterThan(-1);
     // The prop's own expression: from its name to the end of the JSX element it sits in.
     const prop = text.slice(at, text.indexOf("/>", at));
     expect(prop).toContain("routes.creditsStream(orgSlug)");

@@ -211,14 +211,16 @@ describe("the billing page mounts the summary card with the real action for the 
     expect(html, "the failed-payment sentence prints either way").toContain("Your last payment failed.");
   });
 
-  it("Community: the lime Start free trial button is the summary's action, and Your plan is not on the page", async () => {
+  it("Community: the lime Start free trial button is the summary's action, and there is no plan card (the section's meters stay)", async () => {
     h.planKey = "community";
     h.live = false;
     h.overview = null;
     const html = await render();
     const { inCta } = split(html);
     expect(inCta).toEqual(["summary-upgrade"]);
-    expect(html).not.toContain('id="your-plan"');
+    // `#your-plan` is the section's root (the usage meters are for every viewer); the plan CARD is the one headed "Your plan".
+    expect(html).not.toContain(">Your plan<");
+    expect(html).toContain('id="your-plan"');
   });
 
   it("a guest owner (someone else pays): who pays, no control in the summary, and no plan card", async () => {
@@ -227,7 +229,8 @@ describe("the billing page mounts the summary card with the real action for the 
     const html = await render();
     expect(html).toContain("Priya Nair");
     expect(html).not.toContain('data-testid="billing-summary-cta"');
-    expect(html).not.toContain('id="your-plan"');
+    expect(html).not.toContain(">Your plan<");
+    expect(html).toContain('id="your-plan"');
     expect(controls(html), "no payer control reaches a viewer who does not pay").toEqual([]);
   });
 });

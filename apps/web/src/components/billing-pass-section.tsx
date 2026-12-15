@@ -79,7 +79,7 @@ export function BillingPassSection({ purchases, offer, orgSlug, invoicesListed, 
   if (purchases.length === 0 && !offerDrawn) return null;
 
   return (
-    <section id="event-pass" className="min-w-0">
+    <section id="event-pass" className="flex min-w-0 flex-col gap-6">
       <BillingPassPurchases rows={purchases} orgSlug={orgSlug} locale={locale} dict={dict} invoicesListed={invoicesListed} />
       {offer !== null && (
         <BillingPassOffer

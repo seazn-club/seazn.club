@@ -251,13 +251,14 @@ const PRO_CARD_BODY = across("ui", "upgrade.proCard.body");
 /**
  * ── THE PANEL'S ROW SET, DERIVED FROM THE PAGE (fix round 4) ────────────────
  *
- * Read out of `settings/billing/page.tsx` rather than typed here, so a NEW row
+ * Read out of `settings/billing/_sections/your-plan.tsx` (the page's section that renders them) rather than typed here, so a NEW row
  * is covered the day it is written. A hand-written list was the gap: adding
  * `<li>✓ {t(dict,"billing.community.f8")}</li>` claiming "Unlimited AI schedule
  * credits", with the key in all four dictionaries, scored ZERO faults — the same
  * completeness hole the cards had two rounds ago, on a surface I had just built.
  */
-const BILLING_PAGE = readFileSync("src/app/o/[orgSlug]/settings/billing/page.tsx", "utf8");
+// The upgrade comparison moved from `page.tsx` into the Your plan section when the page was split (PR 6 Task 14): the rows render there.
+const BILLING_PAGE = readFileSync("src/app/o/[orgSlug]/settings/billing/_sections/your-plan.tsx", "utf8");
 // F2 (plan-limits): the five FIGURE rows (competitions, divisions, entrants, dashboards) moved their keys out of the page into
 // `lib/billing-plan-rows.ts`, which builds each from `plan_entitlements`; the page renders whatever it returns. So the row set is
 // the keys either file names (a row has a second shape for the other state of one cell: `.formatMax` for a NULL entrants cap, `.capped` for a
@@ -1671,7 +1672,7 @@ describe.skipIf(!HAS_DB)("the four-locale dictionaries say what the resolver enf
    * ── THE SAME FIVE CLAIMS, ON THE OTHER SURFACE (fix round 2) ───────────────
    *
    * `billing.plus.f1-f5` in ui.json is the IN-APP Pro Plus upgrade panel
-   * (app/o/[orgSlug]/settings/billing/page.tsx renders them as a ✓ list beside
+   * (app/o/[orgSlug]/settings/billing/_sections/your-plan.tsx renders them as a ✓ list beside
    * Pro), and `pricing-cards.ts` has always described the two as "the same five
    * selling points". They were not: this wave corrected `pricing.plus.f3` on
    * /pricing while `billing.plus.f3` went on saying "AI-assisted scheduling" in

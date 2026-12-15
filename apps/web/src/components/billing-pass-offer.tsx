@@ -73,7 +73,7 @@ export function BillingPassOffer({
   if (!passOfferDrawn(rows)) return null;
 
   return (
-    <section data-pass-offer className="card mb-6 p-5">
+    <section data-pass-offer className="card min-w-0 p-5">
       <h2 className="text-xs font-semibold uppercase tracking-wide text-purple-600">
         {t(dict, "billing.passOffer.title")}
       </h2>

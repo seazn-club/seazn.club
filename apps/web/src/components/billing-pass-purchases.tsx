@@ -54,7 +54,7 @@ export function BillingPassPurchases({ rows, orgSlug, locale, dict, invoicesList
   if (rows.length === 0) return null;
 
   return (
-    <section data-pass-purchases className="card mb-6 p-5">
+    <section data-pass-purchases className="card min-w-0 p-5">
       <h2 className="text-xs font-semibold uppercase tracking-wide text-purple-600">
         {t(dict, "billing.passes.title")}
       </h2>

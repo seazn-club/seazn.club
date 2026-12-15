@@ -155,7 +155,7 @@ describe("help: every page that sells a product on the switch says a sale applie
     expect(monthsLine, "and the monthly payments").toMatch(/monthly payments/);
     const changePlan = readFileSync(join(HELP, "billing/change-plan.md"), "utf8");
     expect(changePlan, "change-plan describes the longer-sale line").toMatch(/your first N monthly payments, or your first year if you pay yearly/);
-    expect(changePlan, "and says the monthly button names how many").toMatch(/the monthly button says how many/);
+    expect(changePlan, "and says the monthly tile names how many").toMatch(/the monthly tile says how many/);
     // plans.md names the three cases the sale can cover, in its own paragraph.
     const plansText = saleBlocks("billing/plans.md").filter((b) => /\bPro\b/.test(b)).join("\n\n");
     expect(plansText, "plans names the first payment, the first few monthly payments and a yearly payer's first year").toMatch(

@@ -6,17 +6,8 @@ import { BillingBanner } from "@/components/billing-banner";
 import { BillingSummary } from "@/components/billing-summary";
 import { summaryModel, type SummaryViewer } from "@/lib/billing-summary";
 import { UpgradeButton, DowngradeButton } from "@/components/billing-actions";
-import {
-  BillingDetailsCard,
-  CancelSubscriptionButton,
-  CardsUnavailableNotice,
-  PaymentMethodsManager,
-  PlanIntervalSwitcher,
-  PromoCodeLink,
-  ResumeSubscriptionButton,
-  RetryPaymentButton,
-} from "@/components/billing-manage";
-import { BillingPassSection, type PassOffer } from "@/components/billing-pass-section";
+import { ResumeSubscriptionButton, RetryPaymentButton } from "@/components/billing-manage";
+import type { PassOffer } from "@/components/billing-pass-section";
 import type { PassCandidate } from "@/components/billing-pass-offer";
 import { passPitchAxes, passTicketLines, planCapsActiveCompetitions } from "@/lib/billing-pass-pitch";
 import {
@@ -24,7 +15,6 @@ import {
   getFormerPayerInvoices,
   getPassPurchases,
 } from "@/server/usecases/billing-manage";
-import { InvoiceList } from "@/components/billing-invoice-list";
 import { getCreditsTab } from "@/server/usecases/credits-tab";
 import {
   countActiveCompetitions,
@@ -33,51 +23,40 @@ import {
   countPublicDashboards,
 } from "@/server/usecases/entitlement-freeze";
 import { usageRows } from "@/lib/billing-usage";
-import { BillingUsageBars } from "@/components/billing-usage-bars";
-import { BillingDiscountLine } from "@/components/billing-discount-line";
-import { discountUnspent } from "@/lib/billing-manage";
 import { type Subscription } from "@/lib/types";
 import { getLimit, isPaidPlan, isPlanLapsed, orgPlanKey } from "@/lib/entitlements";
 import { knownPlanKey } from "@/lib/plan-keys";
 import { TrackOnMount } from "@/components/analytics-track-mount";
 import { EVENTS } from "@/lib/analytics-events";
-import { asCurrency, formatMinor, proPrice, onSaleCreditPackOptions } from "@/lib/currency";
+import { onSaleCreditPackOptions } from "@/lib/currency";
 import { lowestPassRung } from "@/lib/pass-ladder";
 import { inlineSalePrice } from "@/lib/discount-inline-price";
 import { passSalePercent } from "@/lib/pass-sale";
 import { canBuyPass } from "@/lib/pass-offerable";
 import { activeDiscounts } from "@/lib/discount-read";
 import { proSaleTerms } from "@/lib/discount-eligibility";
-import { proAfterTrialLine, proFirstPaymentLine } from "@/lib/discount-pro-copy";
 import { preferredCurrency } from "@/lib/currency-server";
 import { planLabel } from "@/lib/plan-label";
-import { PoweredByStripe } from "@/components/powered-by-stripe";
 import { Tip } from "@/components/ui/tip";
-import { BillingGroupPanel } from "@/components/billing-group-panel";
-import { BillingOrgsLine } from "@/components/billing-orgs-line";
 import { orgFacts } from "@/lib/billing-group-view";
 import { listPayerGroups } from "@/server/usecases/billing-groups-list";
 import { log } from "@/server/logger";
 import { planFeeBps } from "@/server/usecases/registrations";
 import { loadPricingMatrix } from "@/lib/pricing-matrix-server";
-import { communityPlanRows, proPlanRows, type PlanRow } from "@/lib/billing-plan-rows";
+import { communityPlanRows, proPlanRows } from "@/lib/billing-plan-rows";
 import type { MatrixData } from "@/lib/pricing-matrix";
 import { feeBpsOrNull } from "@/server/usecases/registrations/fee-unread";
 import { feeNumber } from "@/lib/fee-rate";
-import { OperatorConsole } from "@/components/operator-console";
 import { SettingsShell, navContext } from "../_components/settings-nav";
+import { YourPlanSection } from "./_sections/your-plan";
+import { WhosOnBillSection } from "./_sections/whos-on-bill";
+import { PaymentInvoicesSection } from "./_sections/payment-invoices";
+import { EventPassSection } from "./_sections/event-pass";
 import { allocationConsole } from "@/server/usecases/operator-allocation";
 import { IncomingTransferOffers } from "@/components/incoming-transfer-offers";
-import { routes, searchOf } from "@/lib/routes";
+import { searchOf } from "@/lib/routes";
 import { resolveLocale } from "@/lib/resolve-locale";
 import { getDictionary, t } from "@/lib/i18n";
-
-/** The Pro card's tile buttons' accessible names ("Start free trial, yearly"): the summary's action prints the same visible words, so each tile
- *  says which interval it buys. Literal keys, so the dictionary checks can see every one. */
-const TILE_BUTTON_NAME = {
-  annual: { trial: "billing.cta.startTrialYearly", pro: "billing.cta.goProYearly" },
-  monthly: { trial: "billing.cta.startTrialMonthly", pro: "billing.cta.goProMonthly" },
-} as const;
 
 function daysUntil(iso: string | null): number | null {
   if (!iso) return null;
@@ -301,7 +280,6 @@ export default async function BillingPage({
   const planMatrix: MatrixData | null = upgradeFees || passOfferable ? await loadPricingMatrix().catch(() => null) : null;
   const upgradeMatrix: MatrixData | null = upgradeFees ? planMatrix : null;
   const upgradeRows = upgradeMatrix ? { community: communityPlanRows(upgradeMatrix), pro: proPlanRows(upgradeMatrix) } : null;
-  const figureRow = (row: PlanRow | null | undefined) => (row ? <li>✓ {t(dict, row.key, row.vars)}</li> : null);
 
   // The one rung the page quotes ("From": the offer names no rung, so it quotes the ladder's floor rather than one rung's price as the
   // price, v17 #294). Its key picks the pass's column of the plan table; its amount is only ever printed through `inlineSalePrice`, in the
@@ -425,16 +403,6 @@ export default async function BillingPage({
         return null;
     }
   })();
-  // Which of Your plan's controls are on the page. The failed-payment retry normally lives in the summary; it stays here only when a
-  // cancelling subscription is also past due (the summary then carries Keep Pro, and Retry must not become unreachable).
-  const managesPlan = isPayer && isPaid && hasStripeSubscription;
-  const showRetryInPlan = status === "past_due" && !!overview?.hasOpenInvoice && summary.action !== "retryPayment";
-  const showDowngradeInPlan = isPayer && isPaid && !hasStripeSubscription && summary.action !== "downgrade";
-  const showSwitcher = !!overview?.interval && !cancelling && status !== "past_due";
-  const showCancel = !cancelling && status !== "past_due";
-  const showResume = cancelling && summary.action !== "keepPlan";
-  const planCardHasControls =
-    showDowngradeInPlan || (managesPlan && (showRetryInPlan || showSwitcher || showCancel || showResume || !!overview));
 
   return (
     <>
@@ -483,317 +451,78 @@ export default async function BillingPage({
           tip={isGuestOwner ? <Tip id="billing.billed-by" className="ml-1 align-middle" /> : undefined}
         />
 
-        {/* Your plan: what the summary does not carry. The price it is paying, the discount still to come, and the controls (the interval switch,
-            Cancel, the promo link, the failed-payment retry when the summary is not carrying it, Downgrade when the summary is not), each
-            ONCE on the page. A viewer with none of them has no card at all rather than an empty one. `id="your-plan"` is where the
-            summary's "Change plan" lands. */}
-        {planCardHasControls && (
-          <section id="your-plan" className="card mb-6 min-w-0 p-5">
-            <h2 className="mb-4 text-xs font-semibold uppercase tracking-wide text-purple-600">
-              {t(dict, "billing.yourPlan")}
-              {/* A subscription can cover several organisations, so "your plan"
-                  is a property of the GROUP, not of this org alone. The chip is
-                  what stops that reading as a per-org plan. */}
-              <Tip id="billing.groups" className="ml-1 align-middle" small />
-            </h2>
-
-            {/* Downgrade stays here only while the summary is not carrying it. NOT gated on !planLapsed: a departed/canceled org (dead
-                id) resolves community so planLapsed is true, yet it must still offer Downgrade to clean up. A lapsed TRIAL keeps a live
-                Stripe sub, so !hasStripeSubscription already hides Downgrade there. */}
-            {showDowngradeInPlan && <DowngradeButton />}
-
-            {/* In-app plan management (v3/11) — no Stripe portal. */}
-            {managesPlan && (
-              <div className="flex min-w-0 flex-col gap-4">
-                {/* The price line: what the plan costs per period, Stripe's own list amount (the summary's "You pay"), so the switch
-                    below is read against it. Absent when Stripe could not be asked, and while a trial or cancellation says something else. */}
-                {summary.youPay.kind === "amount" && (
-                  <div data-testid="your-plan-price" className="flex items-baseline justify-between gap-3 border-b border-slate-100 pb-3 text-sm">
-                    <span className="min-w-0 text-slate-600">{t(dict, "billing.summary.youPay")}</span>
-                    <b className="whitespace-nowrap font-semibold tabular-nums text-slate-800">
-                      {formatMinor(summary.youPay.amountMinor, asCurrency(summary.youPay.currency), locale)}
-                      {t(dict, summary.youPay.per === "yr" ? "billing.perYr" : "billing.perMo")}
-                    </b>
-                  </div>
-                )}
-                {/* The discount still to come, from Stripe's upcoming invoice; gone once an invoice has used it. It lands on the trial's
-                    end while the group trials, and on the period's end otherwise. */}
-                {overview && (
-                  <BillingDiscountLine
-                    discount={overview.discount}
-                    upcoming={overview.upcoming}
-                    dateIso={status === "trialing" ? (sub?.trial_end ?? null) : (sub?.current_period_end ?? null)}
-                    dict={dict}
-                    locale={locale}
-                  />
-                )}
-                {/* The failed-payment sentence is the summary's (it prints whenever the subscription is past due); only the button stays here. */}
-                {showRetryInPlan && <RetryPaymentButton />}
-                <div className="flex flex-wrap items-center gap-3">
-                  {showSwitcher && overview?.interval && <PlanIntervalSwitcher current={overview.interval} />}
-                  {showResume && <ResumeSubscriptionButton planKey={planKey} />}
-                  {showCancel && <CancelSubscriptionButton periodEnd={sub?.current_period_end ?? null} planKey={planKey} />}
-                </div>
-                {/* The promo code is a quiet link at the foot, and is offered only while no discount is still to come (one shows the line
-                    above instead). The same predicate decides both, so the line and the link are never on the page together. */}
-                {overview && !discountUnspent(overview.discount, overview.upcoming) && <PromoCodeLink />}
-                {/* The Pro -> Pro Plus upsell (PlanKeySwitcher) and the Plus
-                    priority-support mailto that used to sit here are gone with
-                    the plan (entitlements v18, V393) — Pro is the ceiling of
-                    self-serve now; the above-Pro conversation is Contact-us,
-                    owned by W3's ladder redesign, not restored here as a
-                    stopgap (owner ruling: W2 ships no design work on this
-                    page). */}
-              </div>
-            )}
-          </section>
-        )}
-
-        {/* Who's on this bill: the organisations this subscription covers, then the places-left line with its Contact link (what the Add-ons
-            tab used to say, folded in), then the operator console. Payer-only, and the panel hides itself for a solo organisation with
-            nothing to add (the line is its footer, so it goes with it) — see the component. Placed directly under the plan because the
-            plan card now describes the GROUP, and this is the list that makes that concrete. `#billing-group` is where the old Add-ons
-            address lands. */}
-        {isPayer && sub?.id && (
-          <div id="billing-group">
-            <BillingGroupPanel
-              subscriptionId={sub.id}
-              currentUserId={user.id}
-              communityFeeBps={communityFeeBps}
+        {/* The four sections, in two columns from `md` and in ONE DOM: the order below is the phone order, and on a wide screen the columns fill
+            top to bottom (left: Your plan then Who's on this bill; right: Payment and invoices then Event Pass), so the heights stay balanced
+            instead of leaving a hole beside a short section. A column or a section with nothing to show renders nothing (`empty:hidden` takes an
+            empty wrapper out of the flow), so no viewer is left with a gap. Each section is a file under `_sections/`, takes what this page has
+            already read, and carries its own anchor on its root (`#your-plan`, `#billing-group`, `#payment-invoices`, `#event-pass`). */}
+        <div data-testid="billing-columns" className="grid gap-6 md:grid-cols-2 md:items-start">
+          <div data-testid="billing-col-left" className="flex min-w-0 flex-col gap-6 empty:hidden">
+            <YourPlanSection
+              orgSlug={orgSlug}
+              dict={dict}
+              locale={locale}
+              viewer={viewer}
+              summary={summary}
               planKey={planKey}
-              footer={
-                // While adding is paused (`cap_reduced`) the panel leads with the notice and quotes no room, so the places-left line is not
-                // drawn either: its "N places left. Need more than N? Contact us" would be built on the resolver's degraded cap, the very
-                // figure the notice says not to trust.
-                orgsFacts && !thisGroup?.cap_reduced ? <BillingOrgsLine facts={orgsFacts} dict={dict} locale={locale} /> : undefined
-              }
+              status={status}
+              cancelling={cancelling}
+              hasStripeSubscription={hasStripeSubscription}
+              periodEndIso={sub?.current_period_end ?? null}
+              trialEndIso={sub?.trial_end ?? null}
+              overview={overview}
+              usage={usage}
+              upgrade={upgradeFees ? { fees: upgradeFees, rows: upgradeRows, proSale, trialAvailable, currency } : null}
             />
-          </div>
-        )}
 
-        {/* Operator console (SPEC-6 §B1/B2) — the Pro Plus multi-org command
-            center. Sits with the group panel (its "Add organisation" scrolls
-            there) and the credit wallet; shown only to the operator group's
-            payer. "Top up" reuses the A4 Buy Credits modal; the per-org editor
-            PUTs the cap via /api/billing/group/allocation. */}
-        {showOperator && operator && (
-          <OperatorConsole
-            poolBalance={operator.poolBalance}
-            members={operator.members}
-            resetsInDays={creditsView.grantResetsInDays}
-            addOrgHref="#billing-group"
-            packs={onSaleCreditPackOptions(currency)}
-            currency={currency}
-            dict={dict}
-            locale={locale}
-          />
-        )}
-
-        {/* Payment methods — card entry stays in Stripe's iframe (SAQ A). */}
-        {isPayer && overview && (
-          <section id="payment-methods" className="card mb-6 p-5">
-            <h2 className="mb-4 text-xs font-semibold uppercase tracking-wide text-purple-600">
-              {t(dict, "billing.paymentMethods")}
-            </h2>
-            {overview.cardsUnavailable ? (
-              <CardsUnavailableNotice />
-            ) : (
-              <PaymentMethodsManager
-                methods={overview.paymentMethods}
-                autoOpen={status === "trialing" && overview.paymentMethods.length === 0}
+            {/* Who's on this bill: the organisations this subscription covers, then the places-left line with its Contact link (what the
+                Add-ons tab used to say, folded in), then the operator console. Payer-only. Placed directly under the plan because the plan
+                card now describes the GROUP, and this is the list that makes that concrete. */}
+            {isPayer && sub?.id && (
+              <WhosOnBillSection
+                subscriptionId={sub.id}
+                userId={user.id}
+                communityFeeBps={communityFeeBps}
+                planKey={planKey}
+                facts={orgsFacts}
+                capReduced={!!thisGroup?.cap_reduced}
+                operator={
+                  showOperator && operator
+                    ? {
+                        poolBalance: operator.poolBalance,
+                        members: operator.members,
+                        resetsInDays: creditsView.grantResetsInDays,
+                        packs: onSaleCreditPackOptions(currency),
+                        currency,
+                      }
+                    : null
+                }
+                dict={dict}
+                locale={locale}
               />
             )}
-            {/* Official "Powered by Stripe" lockup on the card-entry surface —
-                Stripe's brand policy, linked to stripe.com. */}
-            <div className="mt-4 border-t border-slate-100 pt-3">
-              <PoweredByStripe variant="blurple" width={110} className="inline-block opacity-70 transition hover:opacity-100" />
-            </div>
-          </section>
-        )}
+          </div>
 
-        {/* Billing details — address drives automatic_tax; VAT/GST id prints
-            on invoices and flips EU B2B to reverse charge. */}
-        {isPayer && overview && (
-          <section className="card mb-6 p-5">
-            <h2 className="mb-4 text-xs font-semibold uppercase tracking-wide text-purple-600">
-              {t(dict, "billing.billingDetails")}
-            </h2>
-            <BillingDetailsCard
-              name={overview.billingName}
-              address={overview.billingAddress}
-              taxIds={overview.taxIds}
+          <div data-testid="billing-col-right" className="flex min-w-0 flex-col gap-6 empty:hidden">
+            {/* Payment and invoices: the payer's card, billing details and invoices; for a covered viewer ONLY "Your past invoices" (R7). */}
+            <PaymentInvoicesSection overview={overview} status={status} pastInvoices={pastInvoices} isPayer={isPayer} dict={dict} locale={locale} />
+
+            {/* Event Pass (PR 6 Task 11): the passes this organisation bought (local rows, so not gated on `overview`, and kept by a covered
+                owner, read-only), then, for an owner who may buy one, the Community ticket or the Pro pitch above the competitions a pass could
+                be bought for. Draws nothing at all when there is none of either. The price is "From": the offer names no rung, so it quotes
+                the ladder's floor. While the Event Pass sale is on it is the buyer's price with its "N% off": the pass checkout charges the
+                sale, and the sentences have a `{price}` slot, so it is the plain-text form (`inlineSalePrice`), not the struck-through
+                component. */}
+            <EventPassSection
+              purchases={passes}
+              offer={passOffer}
+              orgSlug={orgSlug}
+              invoicesListed={!!overview && overview.invoices.length > 0}
+              dict={dict}
+              locale={locale}
             />
-          </section>
-        )}
-
-        {/* Invoices — Stripe-hosted view/PDF links; we never render documents. */}
-        {isPayer && overview && (
-          <InvoiceList
-            invoices={overview.invoices}
-            heading={t(dict, "billing.invoices")}
-            dict={dict}
-            locale={locale}
-          />
-        )}
-
-        {/* A former payer's OWN invoices from when they paid for this group.
-            Scoped to their tenure(s) by getFormerPayerInvoices — never the
-            current payer's, whose name/address the PDFs would carry (#privacy).
-            Read-only, same look as the payer's list. */}
-        {!isPayer && (
-          <InvoiceList
-            invoices={pastInvoices}
-            heading={t(dict, "billing.pastInvoices.title")}
-            note={t(dict, "billing.pastInvoices.note")}
-            dict={dict}
-            locale={locale}
-          />
-        )}
-
-        {/* Usage: five meters (competitions, dashboards, members, teams, clubs) and ONE link to the credits wallet. It opens Seazn credits,
-            the side the Credits tab leads with; the AI side is one tap away on the tab's own switch. A meter is read-only information, so
-            it is drawn for every viewer, a covered guest owner included. */}
-        <section className="card mb-6 p-5">
-          <h2 className="mb-4 text-xs font-semibold uppercase tracking-wide text-purple-600">
-            {t(dict, "billing.usage")}
-          </h2>
-          <BillingUsageBars rows={usage} dict={dict} manageCreditsHref={routes.creditsStream(orgSlug)} />
-        </section>
-
-        {/* Event Pass (PR 6 Task 11): the passes this organisation bought (local rows, so not gated on `overview`, and kept by a covered owner,
-            read-only), then, for an owner who may buy one, the Community ticket or the Pro pitch above the competitions a pass could be
-            bought for. Draws nothing at all when there is none of either. The price is "From": the offer names no rung, so it quotes the
-            ladder's floor. While the Event Pass sale is on it is the buyer's price with its "N% off": the pass checkout charges the sale,
-            and the sentences have a `{price}` slot, so it is the plain-text form (`inlineSalePrice`), not the struck-through component. */}
-        <BillingPassSection
-          purchases={passes}
-          offer={passOffer}
-          orgSlug={orgSlug}
-          invoicesListed={!!overview && overview.invoices.length > 0}
-          dict={dict}
-          locale={locale}
-        />
-
-        {/* Upgrade / plan comparison. Shown on Community, and also when a paid
-            plan has LAPSED (raw pro, resolver → community) so a lapsed payer
-            has a way back — the summary's resubscribe CTA anchors here. */}
-        {upgradeFees && (
-          <section id="upgrade" className="card p-5">
-            <h2 className="mb-4 text-xs font-semibold uppercase tracking-wide text-purple-600">
-              {t(dict, "billing.upgradeToPro")}
-            </h2>
-            {/* Stacks under `xs` — two 160px columns don't fit a 375px phone. */}
-            <div className="mb-5 grid gap-3 text-sm xs:grid-cols-2">
-              <div className="rounded-xl border border-slate-200 p-4">
-                <p className="mb-1 font-semibold text-slate-700">Community</p>
-                <p className="text-2xl font-bold text-slate-800">
-                  {t(dict, "billing.plan.free")}
-                </p>
-                <ul className="mt-3 space-y-1 text-slate-500">
-                  {figureRow(upgradeRows?.community.f1)}
-                  {figureRow(upgradeRows?.community.f2)}
-                  {figureRow(upgradeRows?.community.f3)}
-                  {upgradeFees.community !== null && (
-                    <li>✓ {t(dict, "billing.community.f4", { fee: upgradeFees.community })}</li>
-                  )}
-                  <li className="text-slate-300">✗ {t(dict, "billing.community.f5")}</li>
-                  <li className="text-slate-300">✗ {t(dict, "billing.community.f6")}</li>
-                  <li className="text-slate-300">✗ {t(dict, "billing.community.f7")}</li>
-                </ul>
-              </div>
-              <div data-testid="pro-card" className="min-w-0 rounded-xl border-2 border-purple-500 bg-purple-50 p-4">
-                <div className="mb-3 flex flex-wrap items-center justify-between gap-x-3 gap-y-2">
-                  <p className="font-semibold text-purple-700">Pro</p>
-                  {/* The sale, said once on the card: its percent and who it is for. Lime on night, as the chip is everywhere else. */}
-                  {proSale !== null && (
-                    <span className="flex flex-wrap items-center gap-1.5">
-                      <span
-                        data-testid="discount-chip"
-                        className="inline-flex items-center whitespace-nowrap rounded-full bg-lime-400 px-2 py-1 text-[11px] font-bold leading-none text-night"
-                      >
-                        {t(dict, "discount.chip", { percent: proSale.percent })}
-                      </span>
-                      <span className="inline-flex items-center whitespace-nowrap rounded-full bg-white px-2 py-1 text-[11px] font-semibold leading-none text-purple-700 ring-1 ring-purple-200">
-                        {t(dict, "discount.newSubscribers")}
-                      </span>
-                    </span>
-                  )}
-                </div>
-                {/* Two price tiles, the yearly one first (annual leads, v3/07 §4). Each carries its price with /yr or /mo, and its own buy
-                    button (purple: only the summary's is lime). On sale a tile says the first payment and the return to the list price; with
-                    no sale it prints the list price. */}
-                <div className="grid min-w-0 gap-3">
-                  {(["annual", "monthly"] as const).map((interval) => (
-                    <div
-                      key={interval}
-                      data-testid={`pro-tile-${interval}`}
-                      className="flex min-w-0 flex-col gap-1.5 rounded-xl border border-purple-200 bg-white p-3"
-                    >
-                      <p className="text-xs font-semibold text-purple-700">
-                        {t(dict, interval === "annual" ? "billing.tile.yearly" : "billing.tile.monthly")}
-                      </p>
-                      {proSale !== null ? (
-                        <p data-testid={`pro-tile-${interval}-price`} data-pro-sale-line className="text-sm font-semibold text-slate-800 [overflow-wrap:anywhere]">
-                          {proFirstPaymentLine({ dict, interval, currency, percent: proSale.percent, months: proSale.months })}
-                        </p>
-                      ) : (
-                        <p data-testid={`pro-tile-${interval}-price`} className="text-2xl font-bold text-slate-800">
-                          {/* price-site: list the no-sale branch of the proSale ternary above, so list is what is charged */}
-                          {formatMinor(proPrice(interval, currency), currency)}
-                          <span className="text-base font-normal text-slate-500">{t(dict, interval === "annual" ? "billing.perYr" : "billing.perMo")}</span>
-                        </p>
-                      )}
-                      {interval === "annual" && (
-                        <>
-                          <p className="text-xs text-slate-600">
-                            {/* price-site: list the plan's own monthly equivalent of the yearly price, stated beside the sale on purpose */}
-                            {formatMinor(Math.round(proPrice("annual", currency) / 12), currency)}
-                            {t(dict, "billing.perMoBilledYearly")}
-                          </p>
-                          <p className="text-xs text-emerald-700">{t(dict, "billing.annualSaves")}</p>
-                        </>
-                      )}
-                      <div className="mt-auto pt-1">
-                        <UpgradeButton
-                          interval={interval}
-                          label={trialAvailable ? t(dict, "billing.cta.startTrial") : t(dict, "billing.cta.goPro")}
-                          ariaLabel={t(dict, TILE_BUTTON_NAME[interval][trialAvailable ? "trial" : "pro"])}
-                          ghost={interval === "monthly"}
-                        />
-                      </div>
-                    </div>
-                  ))}
-                </div>
-                <ul className="mt-3 space-y-1 text-slate-700">
-                  {figureRow(upgradeRows?.pro.f1)}
-                  {figureRow(upgradeRows?.pro.f2)}
-                  {upgradeFees.pro !== null && <li>✓ {t(dict, "billing.pro.f3", { fee: upgradeFees.pro })}</li>}
-                  <li>✓ {t(dict, "billing.pro.f4")}</li>
-                  <li>✓ {t(dict, "billing.pro.f5")}</li>
-                  <li>✓ {t(dict, "billing.pro.f6")}</li>
-                  <li>✓ {t(dict, "billing.pro.f7")}</li>
-                </ul>
-                <p className="mt-3 text-xs text-slate-600">
-                  {trialAvailable ? t(dict, "billing.trialCopy.available") : t(dict, "billing.trialCopy.used")}
-                </p>
-                {/* Eligible implies the trial is still available (both read `trial_used_at`), but the line is asked of the trial itself: it says
-                    the discount lands on the first payment AFTER the trial, so it is only true where a trial comes first. */}
-                {proSale !== null && trialAvailable && (
-                  <p data-testid="pro-sale-trial" className="mt-1 text-xs text-slate-600">
-                    {proAfterTrialLine({ dict, months: proSale.months })}
-                  </p>
-                )}
-              </div>
-              {/* The Pro Plus card that used to sit here is gone with the
-                  plan (entitlements v18, V393) — Pro is the top of this
-                  ladder now; W3 owns the redesigned Contact-us strip. */}
-            </div>
-            {/* The second "Pro Plus goes straight to checkout" button row
-                that used to sit here is gone with the plan (entitlements
-                v18, V393); Pro's two tiles above carry the only self-serve
-                checkout buttons now. */}
-          </section>
-        )}
+          </div>
+        </div>
       </SettingsShell>
     </>
   );

@@ -1668,6 +1668,7 @@
   "billing.pitch.row.withPass": "met een pass",
   "billing.pitch.row.onPlan": "met {plan}",
   "billing.invoices": "Facturen",
+  "billing.invoices.all": "Alle facturen ({n})",
   "billing.pastInvoices.title": "Je eerdere facturen",
   "billing.pastInvoices.note": "Uit de periode dat jij voor deze groep betaalde. Nieuwere facturen zijn van de huidige betaler.",
   "billing.payNow": "Nu betalen",
