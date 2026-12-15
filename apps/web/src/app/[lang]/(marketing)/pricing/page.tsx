@@ -42,7 +42,7 @@ import {
   proPrice,
   type Currency,
 } from "@/lib/currency";
-import { preferredCurrency } from "@/lib/currency-server";
+import { viewerCurrency } from "@/lib/viewer-currency";
 import { getActiveOrgId, getCurrentUser, getUserOrgs } from "@/lib/auth";
 import { pickActiveOrg } from "@/lib/active-org";
 import { isPaidPlan, orgPlanKey } from "@/lib/entitlements";
@@ -224,7 +224,8 @@ export default async function PricingPage({
   // reaches the browser.
   const [d, ui] = await Promise.all([getDictionary(lang, "marketing"), getDictionary(lang, "ui")]);
 
-  const currency: Currency = await preferredCurrency(null);
+  // The pass price is quoted in the currency the app quotes: the signed-in reader's active organisation's, else the visitor's own guess (#21).
+  const currency: Currency = await viewerCurrency(await getCurrentUser().catch(() => null));
   // The discount switch (spec 2026-12-13), read ONCE for the page. A read that fails is "no sale": a marketing page renders
   // from the list prices rather than not at all, and the buyer is then charged by the same read at checkout.
   const discounts = await activeDiscounts().catch(() => null);

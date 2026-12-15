@@ -16,6 +16,8 @@ import { renderToStaticMarkup } from "react-dom/server";
 const h = vi.hoisted(() => ({
   /** The signed-in reader's resolved plan, their role in the active org and whether they pay its bill; null for a signed-out visitor. */
   viewer: null as null | { planKey: "community" | "pro"; role?: string; isPayer?: boolean },
+  /** The currency the active organisation's subscription quotes (#21): what the app charges in, whatever the visitor's own guess. */
+  orgCurrency: "usd" as "usd" | "eur",
   rows: [] as { plan_key: string; feature_key: string; bool_value: boolean | null; int_value: number | null }[],
   /** The active organisation's competitions a pass could be bought for (the rows of `hasPassCandidate`'s query). */
   candidates: [{ one: 1 }] as { one: number }[],
@@ -41,7 +43,8 @@ vi.mock("@/lib/db", () => ({
     );
   },
 }));
-vi.mock("@/lib/currency-server", () => ({ preferredCurrency: async () => "usd" }));
+// The visitor's own guess is dollars; a named organisation quotes its subscription's currency, as `lib/currency-server.ts` does.
+vi.mock("@/lib/currency-server", () => ({ preferredCurrency: async (orgId: string | null) => (orgId === "org-1" ? h.orgCurrency : "usd") }));
 vi.mock("@/lib/auth", () => ({
   getCurrentUser: async () => (h.viewer ? { id: "user-1" } : null),
   getUserOrgs: async () => (h.viewer ? [{ id: "org-1", slug: "riverside", role: h.viewer.role ?? "owner" }] : []),
@@ -151,8 +154,25 @@ const size = (divisions: number, entrants: number) => t(ui, "billing.pitch.size"
 
 afterEach(() => {
   h.viewer = null;
+  h.orgCurrency = "usd";
   h.candidates = [{ one: 1 }];
   h.discounts = { stream_credit_packs: null, pro: null, event_pass: null };
+});
+
+// #21: the ticket's price is quoted in the currency the APP quotes, so a reader who pays in euros is not shown dollars on the page that sells them the pass.
+describe("/pricing prices the pass in the viewer's organisation's currency", () => {
+  it("a signed-in Pro reader whose organisation pays in euros is quoted euros, and a signed-out visitor the guess", async () => {
+    h.viewer = { planKey: "pro" };
+    h.orgCurrency = "eur";
+    const cta = anchorOf(await render(TABLE), 'data-pass-column-cta="console"');
+    expect(cta?.text, "the button names the euro price").toBe(t(enUi as unknown as Dict, "billing.pitch.cta", { price: PASS_FLOOR_SALE_AT_50.eur.list }));
+    expect(cta?.text, "and not the dollar one").not.toContain(PASS_FLOOR_SALE_AT_50.usd.list);
+    h.viewer = null;
+    const anonymous = anchorOf(await render(TABLE), 'data-pass-column-cta="signup"');
+    expect(anonymous, "premise: the signed-out ticket is drawn").not.toBeNull();
+    expect(await render(TABLE)).toContain(PASS_FLOOR_SALE_AT_50.usd.list);
+    expect(await render(TABLE), "the signed-out page quotes no euro price").not.toContain(PASS_FLOOR_SALE_AT_50.eur.list);
+  });
 });
 
 describe("/pricing's Event Pass ticket for a signed-in Pro reader", () => {
