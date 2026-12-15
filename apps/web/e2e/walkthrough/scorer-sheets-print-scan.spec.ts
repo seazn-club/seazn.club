@@ -548,8 +548,9 @@ test("golden: the day printed from the Schedule page — EVERY QR, decoded from 
   // The print control, where the journey starts (its own spec owns the rest).
   const control = page.getByTestId("print-sheets");
   await captureScreen(page, control, control, testInfo, "print-control");
-  expect(await controlSet(control), "the print control is the day select, then Print").toEqual([
+  expect(await controlSet(control), "the print control is the day and court selects, then Print").toEqual([
     expect.stringMatching(/^select:/),
+    `select:${say("sheets.allCourts")}`,
     `button:${say("sheets.print")}`,
   ]);
 
