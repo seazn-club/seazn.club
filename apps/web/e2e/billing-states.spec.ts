@@ -75,10 +75,15 @@ test.describe.serial("billing lifecycle states", () => {
   // F7 (plan & billing redesign, Task 7): a trial with no card has TWO different states and the old page drew one of them for both. A LIVE
   // trial counts its days down and says when a card is needed by; a LAPSED trial (past its one-day grace, so the resolver reads Community)
   // is told it ended and is offered the way back, with no countdown. Same org, same fixture row: only `trial_end` moves, so the two arms
-  // genuinely disagree. The rig has no Stripe, so neither arm has a card subscription to add a card to: the summary offers Downgrade (live)
-  // or "Subscribe to restore" (lapsed), never an "Add a card" link that would anchor to a payment section that is not drawn. The arm WITH a
-  // Stripe answer (where Add a card is offered) is walked in walkthrough/settings-billing-panels.spec.ts.
-  test("F7: a lapsed trial with no card is told it ended and offered the way back; a live one counts its days down and is not", async ({ page }) => {
+  // genuinely disagree.
+  //
+  // THIS IS THE NO-SUBSCRIPTION SHAPE, not a real trial. The fixture has a null `stripe_subscription_id` (what a staff grant or a departed
+  // organisation's dead id looks like), and a real trial that is still counting down always has a live Stripe subscription. So the action
+  // this rig asserts is `summaryAction`'s answer for a paid plan with NO card subscription, and only that: Downgrade while the plan is live,
+  // "Subscribe to restore" once it has lapsed, and never an "Add a card" (no card subscription to add one to, and no payment section to
+  // anchor to). The REAL trial, with a live subscription and no card, where the action is "Add a card", is walked against a Stripe sandbox
+  // in walkthrough/settings-billing-panels.spec.ts ("a real trial with no card").
+  test("F7 (the no-subscription shape): a lapsed trial with no card is told it ended and offered the way back; a live one counts its days down and is not", async ({ page }) => {
     await activate(page);
     await splitOrgIntoOwnGroupSql(orgId);
     const day = 24 * 60 * 60_000;

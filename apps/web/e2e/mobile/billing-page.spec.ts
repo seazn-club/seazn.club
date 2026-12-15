@@ -16,6 +16,7 @@
 //
 // Every sentence is read from en/ui.json (`en()`): a copy edit moves the assertion with it. The only typed strings are the old page's
 // labels in OLD_CONTROLS (history, no longer in the dictionary) and "Keep Pro", which the component builds in code, not from a key.
+import { randomUUID } from "node:crypto";
 import { test, expect, type Page } from "@playwright/test";
 import {
   TAG,
@@ -29,6 +30,17 @@ import {
   withDb,
 } from "../helpers";
 import { en, marketingLead } from "../discount-kit";
+import {
+  BILLED_BY_TIP,
+  GROUPS_TIP_DROPPED,
+  competitionLink,
+  creditsPointer,
+  diffControls,
+  downgrade,
+  esc,
+  liveControls,
+  type OldControl,
+} from "../billing-controls-kit";
 import { hitFloor, projectTag } from "./_shared";
 
 const DAY_MS = 86_400_000;
@@ -118,19 +130,31 @@ const COMMUNITY_ROW: GroupRow = {
 };
 const PRO_ACTIVE_ROW: GroupRow = { ...COMMUNITY_ROW, plan_key: "pro" };
 
-/** Hand the organisation to ANOTHER user's bill: the signed-in owner then owns it but does not pay (a covered guest owner). */
-async function coverByAnotherPayer(orgId: string): Promise<{ payerName: string }> {
+/** Hand the organisation to ANOTHER user's bill: the signed-in owner then owns it but does not pay (a covered guest owner).
+ *  The payer is minted per call (a random suffix): `users.email` is unique, and two tests of one project run on one worker, so a fixed
+ *  address would collide on the second insert. `undo` re-points the organisation at the bill it was on and deletes what this made. */
+async function coverByAnotherPayer(orgId: string): Promise<{ payerName: string; undo: () => Promise<void> }> {
   const payerName = `Bill16 Payer ${TAG}`;
-  await withDb(async (sql) => {
+  const email = `delivered+bill16-payer-${TAG}-${projectTag()}-${randomUUID().slice(0, 8)}@resend.dev`.toLowerCase();
+  const made = await withDb(async (sql) => {
+    const [org] = await sql<{ subscription_id: string }[]>`select subscription_id from organizations where id = ${orgId}`;
+    if (!org) throw new Error(`no organisation ${orgId}`);
     const [payer] = await sql<{ id: string }[]>`
-      insert into users (email, display_name, email_verified)
-      values (${`delivered+bill16-payer-${TAG}-${projectTag()}@resend.dev`}, ${payerName}, true) returning id`;
+      insert into users (email, display_name, email_verified) values (${email}, ${payerName}, true) returning id`;
     const [group] = await sql<{ id: string }[]>`
       insert into subscriptions (owner_user_id, plan_key, status, quantity_paid)
       values (${payer!.id}, 'pro', 'active', 1) returning id`;
     await sql`update organizations set subscription_id = ${group!.id} where id = ${orgId}`;
+    return { before: org.subscription_id, payerId: payer!.id, groupId: group!.id };
   });
-  return { payerName };
+  const undo = async (): Promise<void> => {
+    await withDb(async (sql) => {
+      await sql`update organizations set subscription_id = ${made.before} where id = ${orgId}`;
+      await sql`delete from subscriptions where id = ${made.groupId}`;
+      await sql`delete from users where id = ${made.payerId}`;
+    }).catch(() => undefined); // best effort: a leftover test user must never mask the test's own result
+  };
+  return { payerName, undo };
 }
 
 // ── what a page draws ─────────────────────────────────────────────────────────────────────────────────────────────────────
@@ -306,8 +330,11 @@ test("a covered guest owner sees who pays, no action, no card, and keeps the pas
   test.setTimeout(120_000);
   const rig = await makeRig(page, "covered");
   let checked = 0;
+  let undo: (() => Promise<void>) | null = null;
   try {
-    const { payerName } = await coverByAnotherPayer(rig.orgId);
+    const cover = await coverByAnotherPayer(rig.orgId);
+    undo = cover.undo;
+    const { payerName } = cover;
     await openBilling(page, rig.slug);
     const summary = page.getByTestId("billing-summary");
 
@@ -338,6 +365,7 @@ test("a covered guest owner sees who pays, no action, no card, and keeps the pas
     await expectNoHorizontalScroll(page);
     checked += 3;
   } finally {
+    await undo?.();
     await releaseSeededOrgSql(rig.orgId);
   }
   expect(checked, "anti-vacuity: the covered guest's checks ran").toBe(16);
@@ -345,47 +373,9 @@ test("a covered guest owner sees who pays, no action, no card, and keeps the pas
 
 // ── 2. the control-set diff (R8) ──────────────────────────────────────────────────────────────────────────────────────────
 
-/** One interactive control as the live page draws it, outside the group panel (that component moved verbatim and is covered by
- *  billing-groups.spec.ts; its per-row buttons repeat by design). */
-interface Ctl {
-  role: "button" | "link";
-  name: string;
-  href: string | null;
-}
-
-async function liveControls(page: Page): Promise<Ctl[]> {
-  return page.evaluate(() => {
-    const root = document.querySelector('[data-testid="billing-columns"]')!.parentElement!;
-    const panels = Array.from(root.querySelectorAll('[data-testid="billing-group-panel"]'));
-    const norm = (s: string): string => s.replace(/\s+/g, " ").trim();
-    const out: { role: "button" | "link"; name: string; href: string | null }[] = [];
-    for (const el of Array.from(root.querySelectorAll<HTMLElement>("a[href], button, [role=button]"))) {
-      if (panels.some((p) => p.contains(el))) continue;
-      if (el.getClientRects().length === 0) continue;
-      const isLink = el.tagName === "A";
-      out.push({ role: isLink ? "link" : "button", name: norm(el.getAttribute("aria-label") ?? el.textContent ?? ""), href: isLink ? el.getAttribute("href") : null });
-    }
-    return out;
-  });
-}
-
-interface Pred {
-  role: "button" | "link";
-  name?: RegExp;
-  href?: RegExp;
-}
-const matches = (c: Ctl, p: Pred): boolean => c.role === p.role && (!p.name || p.name.test(c.name)) && (!p.href || (c.href !== null && p.href.test(c.href)));
-const countOf = (all: Ctl[], p: Pred): number => all.filter((c) => matches(c, p)).length;
-const esc = (s: string): string => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-
-/**
- * A control the OLD page drew for a viewer. `kept`: the same control is on the page exactly once (R8: each control once). `moved`: the old
- * one is gone and `now` is on the page exactly once, with the reason a reviewer can check.
- */
-type OldControl =
-  | { id: string; old: Pred; fate: "kept" }
-  | { id: string; old: Pred; fate: "moved"; now: Pred; because: string };
-
+// The helpers (`liveControls`, `diffControls`, the old-control predicates) live in e2e/billing-controls-kit.ts so the walkthrough's payer
+// with a real Stripe subscription is diffed by the same code.
+//
 // The list below was read from the page as it stood at origin/main d1e8f418ee (the commit this programme branched from):
 //   git show d1e8f418ee:apps/web/src/app/o/[orgSlug]/settings/billing/page.tsx
 //   git show d1e8f418ee:apps/web/src/dictionaries/en/ui.json          (the old labels below that are no longer in the dictionary)
@@ -393,29 +383,18 @@ type OldControl =
 // the group panel. EXCEPTIONS, each named with the task that made it:
 //  - the AI-credits pointer card (`billing.credits.link`, "Manage AI credits", href ?kind=ai) is GONE. Task 8 folded it into the Usage card as
 //    ONE "Manage credits" link on the Seazn side (?kind=stream), the side the Credits tab leads with; the AI side is one tap away on the tab.
-//  - the Pro card's two buttons "Start free trial — {price}" and "or {price} monthly" (`billing.orMonthly`) are GONE. Task 14 gave each
+//  - the Pro card's two buttons "Start free trial - {price}" and "or {price} monthly" (`billing.orMonthly`) are GONE. Task 14 gave each
 //    interval a tile with its own button, named for its interval ("Start free trial, yearly" / ", monthly"), and Task 7 put the lime
 //    "Start free trial" in the summary as the state's one action (that one is NEW, so it is counted under `added`, not here).
 //  - Downgrade (a paid plan with no live Stripe subscription) was in the plan card; it is the summary's action now. Same label, still once.
-const OLD_CREDITS_POINTER: Pred = { role: "link", href: /\/settings\/credits\?kind=ai$/ };
-const creditsMovedTo = (slug: string): Pred => ({ role: "link", name: new RegExp(`^${esc(en("billing.credits.manage"))}$`), href: new RegExp(`^/o/${esc(slug)}/settings/credits\\?kind=stream$`) });
-const TASK8 = "Task 8: one Manage credits link inside the Usage card, opening the Seazn side";
-const downgrade: OldControl = { id: "Downgrade to Community", old: { role: "button", name: new RegExp(`^${esc(en("billing.downgrade.button"))}$`) }, fate: "kept" };
-const competitionLink = (rig: Rig): OldControl => ({
-  id: `link to ${rig.passed.name}`,
-  old: { role: "link", href: new RegExp(`^/o/${esc(rig.slug)}/c/${esc(rig.passed.slug)}$`) },
-  fate: "kept",
-});
-
+//  - the plan card's ⓘ "One subscription, several organisations" (`billing.groups`) is DROPPED for a viewer whose Your plan card is no longer
+//    drawn (it has no control to hold); the same chip heads Who's on this bill, asserted in the panel below. The covered note's ⓘ
+//    (`billing.billed-by`) is KEPT, now on the summary.
 const OLD_CONTROLS = {
-  "payer on Pro": (rig: Rig): OldControl[] => [
-    downgrade,
-    competitionLink(rig),
-    { id: "Manage AI credits", old: OLD_CREDITS_POINTER, fate: "moved", now: creditsMovedTo(rig.slug), because: TASK8 },
-  ],
+  "payer on Pro": (rig: Rig): OldControl[] => [downgrade, competitionLink(rig, rig.passed), creditsPointer(rig.slug), GROUPS_TIP_DROPPED],
   "owner on Community": (rig: Rig, open: Comp): OldControl[] => [
     {
-      id: "Start free trial — {price}",
+      id: "Start free trial - {price}",
       old: { role: "button", name: new RegExp(`^${esc(en("billing.cta.startTrial"))} — `) },
       fate: "moved",
       now: { role: "button", name: new RegExp(`^${esc(en("billing.cta.startTrialYearly"))}$`) },
@@ -428,44 +407,20 @@ const OLD_CONTROLS = {
       now: { role: "button", name: new RegExp(`^${esc(en("billing.cta.startTrialMonthly"))}$`) },
       because: "Task 14: the monthly tile's own button, named for its interval",
     },
-    competitionLink(rig),
+    competitionLink(rig, rig.passed),
     { id: `pass offer for ${open.name}`, old: { role: "link", href: new RegExp(`^/o/${esc(rig.slug)}/c/${esc(open.slug)}/upgrade$`) }, fate: "kept" },
-    { id: "Manage AI credits", old: OLD_CREDITS_POINTER, fate: "moved", now: creditsMovedTo(rig.slug), because: TASK8 },
+    creditsPointer(rig.slug),
+    GROUPS_TIP_DROPPED,
   ],
-  "covered guest owner": (rig: Rig): OldControl[] => [
-    competitionLink(rig),
-    { id: "Manage AI credits", old: OLD_CREDITS_POINTER, fate: "moved", now: creditsMovedTo(rig.slug), because: TASK8 },
-  ],
-  "payer who is not a member (viaPayer)": (rig: Rig): OldControl[] => [
-    downgrade,
-    { id: "Manage AI credits", old: OLD_CREDITS_POINTER, fate: "moved", now: creditsMovedTo(rig.slug), because: TASK8 },
-  ],
+  "covered guest owner": (rig: Rig): OldControl[] => [competitionLink(rig, rig.passed), creditsPointer(rig.slug), BILLED_BY_TIP, GROUPS_TIP_DROPPED],
+  "payer who is not a member (viaPayer)": (rig: Rig): OldControl[] => [downgrade, creditsPointer(rig.slug), GROUPS_TIP_DROPPED],
 } as const;
-
-/** Check one viewer's live controls against the old list. Returns how many old controls it checked. */
-function diffControls(viewer: string, live: Ctl[], old: OldControl[]): number {
-  expect(old.length, `${viewer}: the old list is not empty`).toBeGreaterThan(0);
-  expect(live.length, `${viewer}: the live page has controls`).toBeGreaterThan(0);
-  for (const o of old) {
-    if (o.fate === "kept") {
-      expect(countOf(live, o.old), `${viewer}: "${o.id}" is on the page exactly once`).toBe(1);
-    } else {
-      expect(countOf(live, o.old), `${viewer}: the old "${o.id}" is gone (${o.because})`).toBe(0);
-      expect(countOf(live, o.now), `${viewer}: "${o.id}" now lives in one place (${o.because})`).toBe(1);
-    }
-  }
-  // R8's other half: no control is drawn twice (the same role, name and target), so no action is offered in two places.
-  const seen = new Map<string, number>();
-  for (const c of live) seen.set(`${c.role}|${c.name}|${c.href ?? ""}`, (seen.get(`${c.role}|${c.name}|${c.href ?? ""}`) ?? 0) + 1);
-  const twice = [...seen].filter(([, n]) => n > 1).map(([k]) => k);
-  expect(twice, `${viewer}: no control appears twice outside the group panel`).toEqual([]);
-  return old.length;
-}
 
 test("no control the old page gave a viewer is lost or doubled: payer on Pro, owner on Community, covered guest owner, payer who is not a member", async ({ page }) => {
   test.setTimeout(240_000);
   const counts: Record<string, number> = {};
   const rigs: Rig[] = [];
+  let undoCover: (() => Promise<void>) | null = null;
   try {
     // payer on Pro: a paid plan with no live Stripe subscription (the rig has none), whose action is Downgrade
     const pro = await makeRig(page, "cs-pro");
@@ -486,7 +441,7 @@ test("no control the old page gave a viewer is lost or doubled: payer on Pro, ow
     // covered guest owner
     const covered = await makeRig(page, "cs-covered");
     rigs.push(covered);
-    await coverByAnotherPayer(covered.orgId);
+    undoCover = (await coverByAnotherPayer(covered.orgId)).undo;
     await openBilling(page, covered.slug);
     counts["covered guest owner"] = diffControls("covered guest owner", await liveControls(page), OLD_CONTROLS["covered guest owner"](covered));
 
@@ -505,9 +460,16 @@ test("no control the old page gave a viewer is lost or doubled: payer on Pro, ow
       await liveControls(page),
       OLD_CONTROLS["payer who is not a member (viaPayer)"](via),
     );
-    await expect(page.getByTestId("billing-group-panel"), "the payer's group panel is on the page").toBeVisible({ timeout: 20_000 });
+    const panel = page.getByTestId("billing-group-panel");
+    await expect(panel, "the payer's group panel is on the page").toBeVisible({ timeout: 20_000 });
+    // The dropped plan-card chip's other home: the same ⓘ still heads Who's on this bill (the panel is outside the diff above).
+    await expect(
+      panel.getByRole("button", { name: en("tips.about", { title: en("tips.billing.groups.title") }) }),
+      "the group tip still heads Who's on this bill",
+    ).toHaveCount(1);
     await expectNoHorizontalScroll(page);
   } finally {
+    await undoCover?.();
     for (const r of rigs) await releaseSeededOrgSql(r.orgId);
   }
   // Reported per viewer: how many old controls were found and checked (a zero would be a vacuous pass).
