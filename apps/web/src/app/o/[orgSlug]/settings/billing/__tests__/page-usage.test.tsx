@@ -107,7 +107,7 @@ vi.mock("@/components/billing-manage", () => ({
   CardsUnavailableNotice: stub(),
   PaymentMethodsManager: stub(),
   PlanIntervalSwitcher: marker("interval"),
-  PromoCodeBox: stub(),
+  PromoCodeLink: stub(),
   ResumeSubscriptionButton: marker("resume"),
   RetryPaymentButton: marker("retry"),
 }));

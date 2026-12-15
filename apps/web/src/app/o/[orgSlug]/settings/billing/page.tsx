@@ -12,7 +12,7 @@ import {
   CardsUnavailableNotice,
   PaymentMethodsManager,
   PlanIntervalSwitcher,
-  PromoCodeBox,
+  PromoCodeLink,
   ResumeSubscriptionButton,
   RetryPaymentButton,
 } from "@/components/billing-manage";
@@ -33,12 +33,14 @@ import {
 } from "@/server/usecases/entitlement-freeze";
 import { usageRows } from "@/lib/billing-usage";
 import { BillingUsageBars } from "@/components/billing-usage-bars";
+import { BillingDiscountLine } from "@/components/billing-discount-line";
+import { discountUnspent } from "@/lib/billing-manage";
 import { type Subscription } from "@/lib/types";
 import { getLimit, isPaidPlan, isPlanLapsed, orgPlanKey } from "@/lib/entitlements";
 import { knownPlanKey } from "@/lib/plan-keys";
 import { TrackOnMount } from "@/components/analytics-track-mount";
 import { EVENTS } from "@/lib/analytics-events";
-import { formatMinor, proPrice, onSaleCreditPackOptions } from "@/lib/currency";
+import { asCurrency, formatMinor, proPrice, onSaleCreditPackOptions } from "@/lib/currency";
 import { lowestPassRung } from "@/lib/pass-ladder";
 import { inlineSalePrice } from "@/lib/discount-inline-price";
 import { passSalePercent } from "@/lib/pass-sale";
@@ -46,7 +48,6 @@ import { onSale } from "@/lib/on-sale";
 import { activeDiscounts } from "@/lib/discount-read";
 import { proSaleTerms } from "@/lib/discount-eligibility";
 import { proAfterTrialLine, proFirstPaymentLine } from "@/lib/discount-pro-copy";
-import { DiscountedPrice } from "@/components/discount-price";
 import { preferredCurrency } from "@/lib/currency-server";
 import { planLabel } from "@/lib/plan-label";
 import { PoweredByStripe } from "@/components/powered-by-stripe";
@@ -255,7 +256,6 @@ export default async function BillingPage({
   // columns, so what is quoted here is what the checkout carries: the percent AND the sale's length in months, which every sentence below
   // names. A failed read is "no sale": the offer renders at the list price.
   const proSale = upgradeFees ? proSaleTerms((await activeDiscounts().catch(() => null))?.pro, sub) : null;
-  const proPercent = proSale?.percent ?? null;
   const upgradeMatrix: MatrixData | null = upgradeFees ? await loadPricingMatrix().catch(() => null) : null;
   const upgradeRows = upgradeMatrix ? { community: communityPlanRows(upgradeMatrix), pro: proPlanRows(upgradeMatrix) } : null;
   const figureRow = (row: PlanRow | null | undefined) => (row ? <li>✓ {t(dict, row.key, row.vars)}</li> : null);
@@ -434,14 +434,15 @@ export default async function BillingPage({
           tip={isGuestOwner ? <Tip id="billing.billed-by" className="ml-1 align-middle" /> : undefined}
         />
 
-        {/* Current plan: what the summary does not carry. Its controls (the interval switch, Cancel, the promo box, the failed-payment
-            retry when the summary is not carrying it, Downgrade when the summary is not) each exist ONCE on the page. A viewer with none
-            of them has no card at all rather than an empty one. `id="your-plan"` is where the summary's "Change plan" lands. */}
+        {/* Your plan: what the summary does not carry. The price it is paying, the discount still to come, and the controls (the interval switch,
+            Cancel, the promo link, the failed-payment retry when the summary is not carrying it, Downgrade when the summary is not), each
+            ONCE on the page. A viewer with none of them has no card at all rather than an empty one. `id="your-plan"` is where the
+            summary's "Change plan" lands. */}
         {planCardHasControls && (
-          <section id="your-plan" className="card mb-6 p-5">
+          <section id="your-plan" className="card mb-6 min-w-0 p-5">
             <h2 className="mb-4 text-xs font-semibold uppercase tracking-wide text-purple-600">
-              {t(dict, "billing.currentPlan")}
-              {/* A subscription can cover several organisations, so "current plan"
+              {t(dict, "billing.yourPlan")}
+              {/* A subscription can cover several organisations, so "your plan"
                   is a property of the GROUP, not of this org alone. The chip is
                   what stops that reading as a per-org plan. */}
               <Tip id="billing.groups" className="ml-1 align-middle" small />
@@ -454,7 +455,29 @@ export default async function BillingPage({
 
             {/* In-app plan management (v3/11) — no Stripe portal. */}
             {managesPlan && (
-              <div className="flex flex-col gap-3">
+              <div className="flex min-w-0 flex-col gap-4">
+                {/* The price line: what the plan costs per period, Stripe's own list amount (the summary's "You pay"), so the switch
+                    below is read against it. Absent when Stripe could not be asked, and while a trial or cancellation says something else. */}
+                {summary.youPay.kind === "amount" && (
+                  <div data-testid="your-plan-price" className="flex items-baseline justify-between gap-3 border-b border-slate-100 pb-3 text-sm">
+                    <span className="min-w-0 text-slate-600">{t(dict, "billing.summary.youPay")}</span>
+                    <b className="whitespace-nowrap font-semibold tabular-nums text-slate-800">
+                      {formatMinor(summary.youPay.amountMinor, asCurrency(summary.youPay.currency), locale)}
+                      {t(dict, summary.youPay.per === "yr" ? "billing.perYr" : "billing.perMo")}
+                    </b>
+                  </div>
+                )}
+                {/* The discount still to come, from Stripe's upcoming invoice; gone once an invoice has used it. It lands on the trial's
+                    end while the group trials, and on the period's end otherwise. */}
+                {overview && (
+                  <BillingDiscountLine
+                    discount={overview.discount}
+                    upcoming={overview.upcoming}
+                    dateIso={status === "trialing" ? (sub?.trial_end ?? null) : (sub?.current_period_end ?? null)}
+                    dict={dict}
+                    locale={locale}
+                  />
+                )}
                 {/* The failed-payment sentence is the summary's (it prints whenever the subscription is past due); only the button stays here. */}
                 {showRetryInPlan && <RetryPaymentButton />}
                 <div className="flex flex-wrap items-center gap-3">
@@ -462,7 +485,9 @@ export default async function BillingPage({
                   {showResume && <ResumeSubscriptionButton planKey={planKey} />}
                   {showCancel && <CancelSubscriptionButton periodEnd={sub?.current_period_end ?? null} planKey={planKey} />}
                 </div>
-                {overview && <PromoCodeBox discount={overview.discount} />}
+                {/* The promo code is a quiet link at the foot, and is offered only while no discount is still to come (one shows the line
+                    above instead). The same predicate decides both, so the line and the link are never on the page together. */}
+                {overview && !discountUnspent(overview.discount, overview.upcoming) && <PromoCodeLink />}
                 {/* The Pro -> Pro Plus upsell (PlanKeySwitcher) and the Plus
                     priority-support mailto that used to sit here are gone with
                     the plan (entitlements v18, V393) — Pro is the ceiling of
@@ -605,8 +630,7 @@ export default async function BillingPage({
 
         {/* Upgrade / plan comparison. Shown on Community, and also when a paid
             plan has LAPSED (raw pro, resolver → community) so a lapsed payer
-            has a way back — the "Current plan" card's resubscribe CTA
-            anchors here. */}
+            has a way back — the summary's resubscribe CTA anchors here. */}
         {upgradeFees && (
           <section id="upgrade" className="card p-5">
             <h2 className="mb-4 text-xs font-semibold uppercase tracking-wide text-purple-600">
@@ -631,34 +655,68 @@ export default async function BillingPage({
                   <li className="text-slate-300">✗ {t(dict, "billing.community.f7")}</li>
                 </ul>
               </div>
-              <div className="rounded-xl border-2 border-purple-500 bg-purple-50 p-4">
-                <p className="mb-1 font-semibold text-purple-700">Pro</p>
-                {/* On sale the struck list price is darkened (`[&_s]`): this tile is purple-50, where the component's slate-500 is 4.42:1.
-                    And the headline drops its "/mo": "$7.49/mo" would read as a recurring price, when it is what the sale's first payments cost
-                    (the first month, the first N months, or a yearly payer's first year). The sentence under it says what is paid first and what follows. */}
-                <p className={`text-2xl font-bold text-slate-800${proPercent !== null ? " [&_s]:text-slate-600" : ""}`}>
-                  <DiscountedPrice
-                    fullMinor={proPrice("monthly", currency)}
-                    percent={proPercent}
-                    currency={currency}
-                    dict={dict}
-                    suffix={
-                      proPercent === null ? <span className="text-base font-normal text-slate-500">{t(dict, "billing.perMo")}</span> : undefined
-                    }
-                  />
-                </p>
-                {proSale !== null && (
-                  <p data-pro-sale-line className="mt-1 text-sm font-medium text-slate-700">
-                    {proFirstPaymentLine({ dict, interval: "monthly", currency, percent: proSale.percent, months: proSale.months })}
-                  </p>
-                )}
-                {/* Eligible implies the trial is still available (both read `trial_used_at`), but the line is asked of the trial itself: it says
-                    the discount lands on the first payment AFTER the trial, so it is only true where a trial comes first. */}
-                {proSale !== null && trialAvailable && (
-                  <p data-testid="pro-sale-trial" className="text-xs text-slate-600">
-                    {proAfterTrialLine({ dict, months: proSale.months })}
-                  </p>
-                )}
+              <div data-testid="pro-card" className="min-w-0 rounded-xl border-2 border-purple-500 bg-purple-50 p-4">
+                <div className="mb-3 flex flex-wrap items-center justify-between gap-x-3 gap-y-2">
+                  <p className="font-semibold text-purple-700">Pro</p>
+                  {/* The sale, said once on the card: its percent and who it is for. Lime on night, as the chip is everywhere else. */}
+                  {proSale !== null && (
+                    <span className="flex flex-wrap items-center gap-1.5">
+                      <span
+                        data-testid="discount-chip"
+                        className="inline-flex items-center whitespace-nowrap rounded-full bg-lime-400 px-2 py-1 text-[11px] font-bold leading-none text-night"
+                      >
+                        {t(dict, "discount.chip", { percent: proSale.percent })}
+                      </span>
+                      <span className="inline-flex items-center whitespace-nowrap rounded-full bg-white px-2 py-1 text-[11px] font-semibold leading-none text-purple-700 ring-1 ring-purple-200">
+                        {t(dict, "discount.newSubscribers")}
+                      </span>
+                    </span>
+                  )}
+                </div>
+                {/* Two price tiles, the yearly one first (annual leads, v3/07 §4). Each carries its price with /yr or /mo, and its own buy
+                    button (purple: only the summary's is lime). On sale a tile says the first payment and the return to the list price; with
+                    no sale it prints the list price. */}
+                <div className="grid min-w-0 gap-3">
+                  {(["annual", "monthly"] as const).map((interval) => (
+                    <div
+                      key={interval}
+                      data-testid={`pro-tile-${interval}`}
+                      className="flex min-w-0 flex-col gap-1.5 rounded-xl border border-purple-200 bg-white p-3"
+                    >
+                      <p className="text-xs font-semibold text-purple-700">
+                        {t(dict, interval === "annual" ? "billing.tile.yearly" : "billing.tile.monthly")}
+                      </p>
+                      {proSale !== null ? (
+                        <p data-testid={`pro-tile-${interval}-price`} data-pro-sale-line className="text-sm font-semibold text-slate-800 [overflow-wrap:anywhere]">
+                          {proFirstPaymentLine({ dict, interval, currency, percent: proSale.percent, months: proSale.months })}
+                        </p>
+                      ) : (
+                        <p data-testid={`pro-tile-${interval}-price`} className="text-2xl font-bold text-slate-800">
+                          {/* price-site: list the no-sale branch of the proSale ternary above, so list is what is charged */}
+                          {formatMinor(proPrice(interval, currency), currency)}
+                          <span className="text-base font-normal text-slate-500">{t(dict, interval === "annual" ? "billing.perYr" : "billing.perMo")}</span>
+                        </p>
+                      )}
+                      {interval === "annual" && (
+                        <>
+                          <p className="text-xs text-slate-600">
+                            {/* price-site: list the plan's own monthly equivalent of the yearly price, stated beside the sale on purpose */}
+                            {formatMinor(Math.round(proPrice("annual", currency) / 12), currency)}
+                            {t(dict, "billing.perMoBilledYearly")}
+                          </p>
+                          <p className="text-xs text-emerald-700">{t(dict, "billing.annualSaves")}</p>
+                        </>
+                      )}
+                      <div className="mt-auto pt-1">
+                        <UpgradeButton
+                          interval={interval}
+                          label={trialAvailable ? t(dict, "billing.cta.startTrial") : t(dict, "billing.cta.goPro")}
+                          ghost={interval === "monthly"}
+                        />
+                      </div>
+                    </div>
+                  ))}
+                </div>
                 <ul className="mt-3 space-y-1 text-slate-700">
                   {figureRow(upgradeRows?.pro.f1)}
                   {figureRow(upgradeRows?.pro.f2)}
@@ -668,45 +726,25 @@ export default async function BillingPage({
                   <li>✓ {t(dict, "billing.pro.f6")}</li>
                   <li>✓ {t(dict, "billing.pro.f7")}</li>
                 </ul>
+                <p className="mt-3 text-xs text-slate-600">
+                  {trialAvailable ? t(dict, "billing.trialCopy.available") : t(dict, "billing.trialCopy.used")}
+                </p>
+                {/* Eligible implies the trial is still available (both read `trial_used_at`), but the line is asked of the trial itself: it says
+                    the discount lands on the first payment AFTER the trial, so it is only true where a trial comes first. */}
+                {proSale !== null && trialAvailable && (
+                  <p data-testid="pro-sale-trial" className="mt-1 text-xs text-slate-600">
+                    {proAfterTrialLine({ dict, months: proSale.months })}
+                  </p>
+                )}
               </div>
               {/* The Pro Plus card that used to sit here is gone with the
                   plan (entitlements v18, V393) — Pro is the top of this
                   ladder now; W3 owns the redesigned Contact-us strip. */}
             </div>
-            <p className="mb-4 text-xs text-slate-500">
-              {trialAvailable
-                ? t(dict, "billing.trialCopy.available")
-                : t(dict, "billing.trialCopy.used")}
-            </p>
-            {/* Annual leads (v3/07 §4): 12 for the price of 10, said plainly. */}
-            <div className="flex flex-wrap items-center gap-3">
-              <UpgradeButton
-                interval="annual"
-                label={`${trialAvailable ? t(dict, "billing.cta.startTrial") : t(dict, "billing.cta.goPro")} — ${
-                  proSale !== null
-                    ? proFirstPaymentLine({ dict, interval: "annual", currency, percent: proSale.percent, months: proSale.months })
-                    : `${formatMinor(Math.round(proPrice("annual", currency) / 12), currency)}${t(dict, "billing.perMoBilledYearly")}`
-                }`}
-              />
-              <UpgradeButton
-                interval="monthly"
-                label={
-                  proSale !== null
-                    ? proFirstPaymentLine({ dict, interval: "monthly", currency, percent: proSale.percent, months: proSale.months })
-                    : t(dict, "billing.orMonthly", {
-                        price: formatMinor(proPrice("monthly", currency), currency), // price-site: list the no-sale branch of the proSale ternary above, so list is what is charged
-                      })
-                }
-                ghost
-              />
-            </div>
-            <p className="mt-2 text-xs text-emerald-600">
-              {t(dict, "billing.annualSaves")}
-            </p>
             {/* The second "Pro Plus goes straight to checkout" button row
                 that used to sit here is gone with the plan (entitlements
-                v18, V393); Pro's two buttons above are the only self-serve
-                checkout now. */}
+                v18, V393); Pro's two tiles above carry the only self-serve
+                checkout buttons now. */}
           </section>
         )}
       </SettingsShell>

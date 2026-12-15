@@ -57,7 +57,7 @@ import { routes } from "../../src/lib/routes";
  *     the brief's recorded gap. The negative arm is then produced from it with
  *     `drainAiCredits`, so both arms are one org and one differential.
  *
- *  3. `PromoCodeBox` and `CancelSubscriptionButton` are NOT both reachable.
+ *  3. `PromoCodeLink` and `CancelSubscriptionButton` are NOT both reachable.
  *     Both need `isPayer && isPaid && hasStripeSubscription`; the promo box
  *     additionally needs `overview`, and `getBillingOverview` returns null the
  *     moment `stripe_customer_id` is null (before any Stripe call). So the
@@ -84,7 +84,7 @@ import { routes } from "../../src/lib/routes";
  * by copy — and the entitlements ladder rewrite is about to move copy on this
  * exact surface, which would break these anchors silently. Six hooks were added
  * with this file (`cancel-subscription`, `cancel-reason`, `promo-box` on all
- * three PromoCodeBox shapes, `allocation-cap`, `allocation-cap-input`,
+ * two PromoCodeLink shapes (the collapsed link and the open field), `allocation-cap`, `allocation-cap-input`,
  * `allocation-save`) and every positive assertion below anchors on them. Two
  * anchors are deliberately NOT testids: the cancel picker's option text, which
  * is derived from the component's own `CANCEL_REASONS` and so already moves
@@ -671,13 +671,13 @@ test("the promo route refuses three distinct ways before it can reach Stripe, an
 
   // The UI half, with its positive pair so an absence cannot come from a blank
   // page: the manage block IS rendered, and the promo box still is not —
-  // `PromoCodeBox` is gated on `overview`, and `getBillingOverview` returns null
+  // `PromoCodeLink` is gated on `overview`, and `getBillingOverview` returns null
   // the moment `stripe_customer_id` is null. Recorded, not filed as a defect: a
   // group that completed checkout has a customer and gets the box.
   //
   // HONEST LIMIT, stated rather than hidden: a `toHaveCount(0)` on a testid is
   // satisfied by that testid being DELETED, so this half cannot witness the
-  // hook's own removal. `promo-box` is on all three of PromoCodeBox's shapes
+  // hook's own removal. `promo-box` is on both of PromoCodeLink's shapes
   // precisely so the wave that can render one — a group with a live Stripe
   // customer — has a positive pair to write against it.
   await page.goto(routes.billing(org.slug));

@@ -103,7 +103,7 @@ vi.mock("@/components/billing-manage", () => ({
     <div data-stub="cards" data-count={p.methods.length} data-auto-open={String(!!p.autoOpen)} />
   ),
   PlanIntervalSwitcher: stub(),
-  PromoCodeBox: stub(),
+  PromoCodeLink: stub(),
   ResumeSubscriptionButton: stub(),
   RetryPaymentButton: stub(),
 }));

@@ -113,7 +113,7 @@ vi.mock("@/components/billing-manage", () => ({
   CancelSubscriptionButton: stub(),
   PaymentMethodsManager: stub(),
   PlanIntervalSwitcher: stub(),
-  PromoCodeBox: stub(),
+  PromoCodeLink: stub(),
   ResumeSubscriptionButton: stub(),
   RetryPaymentButton: stub(),
 }));

@@ -203,11 +203,10 @@ test.describe.serial("billing", () => {
     });
     await page.goto("/settings/billing");
 
-    // Anchored: the Pro Plus CTA is literally "Go Pro Plus — …", so an
-    // unanchored /Go Pro/ matches the wrong button, and the default
-    // getByRole name matcher is a case-insensitive SUBSTRING match.
-    const trialCta = page.getByRole("button", { name: /^Start free trial — / });
-    const goProCta = page.getByRole("button", { name: /^Go Pro — / });
+    // The Pro card's yearly tile carries the buy button (plain label; the tile says the price). Exact: the default getByRole name
+    // matcher is a case-insensitive SUBSTRING match, so "Go Pro" would also match "Go Pro Plus".
+    const trialCta = page.getByTestId("pro-tile-annual").getByRole("button", { name: "Start free trial", exact: true });
+    const goProCta = page.getByTestId("pro-tile-annual").getByRole("button", { name: "Go Pro", exact: true });
     await expect(trialCta).toBeVisible({ timeout: 20_000 });
     // Page-wide negative, deliberately NOT the anchored locator above: on a
     // single UpgradeButton the anchored count is fully determined by the

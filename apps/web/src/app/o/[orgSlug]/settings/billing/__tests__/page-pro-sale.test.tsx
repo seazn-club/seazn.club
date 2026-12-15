@@ -9,6 +9,10 @@
 // the page talks to is mocked EXCEPT the dictionary, the formatter and the discount modules. The Pro buttons are recorded (their label is
 // the claim) and render as plain buttons. Every figure is a literal from `_pro-sale-literals.ts` (Stripe's measured rule applied to the
 // seed's Pro prices by hand). Another sport: N/A, a plan price has no sport input.
+//
+// Plan-billing-redesign PR 6, Task 9: the Pro card is a sale pill and TWO price tiles (yearly, monthly), each with its own buy button. A tile
+// carries its price (on sale: the first-payment sentence); the buttons read "Start free trial" / "Go Pro", so what the buyer is told they
+// pay is asserted on the TILE (`tileLine`), and the buttons are asserted as the labels the checkout is opened with.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";
 import { PRO_FIRST_PAYMENT_AT_50, PRO_WAS_NOW_AT_50 } from "@/lib/__tests__/_pro-sale-literals";
@@ -35,7 +39,7 @@ const h = vi.hoisted(() => ({
   >,
   discountsFail: false,
   /** Every Pro checkout button the page rendered in the upgrade section: what it says is the claim. */
-  buttons: [] as { interval: string; label: string; ghost?: boolean }[],
+  buttons: [] as { interval: string; label: string; ghost?: boolean; lime?: boolean }[],
   /** The summary card's own lime button (Task 7): its label never carries a price, so it is kept apart from the offer's two. */
   summaryButtons: [] as { interval: string; label: string; lime?: boolean }[],
 }));
@@ -124,7 +128,7 @@ vi.mock("@/components/billing-manage", () => ({
   CancelSubscriptionButton: stub(),
   PaymentMethodsManager: stub(),
   PlanIntervalSwitcher: stub(),
-  PromoCodeBox: stub(),
+  PromoCodeLink: stub(),
   ResumeSubscriptionButton: stub(),
   RetryPaymentButton: stub(),
 }));
@@ -162,13 +166,14 @@ const proOff = () => {
   h.discounts = { stream_credit_packs: null, pro: null, event_pass: null };
 };
 const NEVER: Group = { trial_used_at: null, stripe_subscription_id: null };
-const buttonLabel = (interval: "annual" | "monthly") => h.buttons.find((b) => b.interval === interval)?.label;
-/** The Pro tile's price paragraph: the first `text-2xl` price after the Pro heading. */
+/** The Pro card: from its test id to the end of the upgrade section. */
 const proTile = (html: string): string => {
-  const at = html.indexOf('<p class="mb-1 font-semibold text-purple-700">Pro</p>');
-  if (at < 0) throw new Error("the Pro tile is not on the page");
-  return html.slice(at, html.indexOf("</ul>", at));
+  const at = html.indexOf('data-testid="pro-card"');
+  if (at < 0) throw new Error("the Pro card is not on the page");
+  return html.slice(at, html.indexOf("</section>", at));
 };
+/** What a Pro tile tells the buyer it costs: its price paragraph, tags stripped (the sale's first-payment sentence, or the list price with its suffix). */
+const tileLine = (html: string, interval: "annual" | "monthly"): string => textOf(html, `data-testid="pro-tile-${interval}-price"`);
 const textOf = (html: string, attr: string): string => {
   const m = new RegExp(`<(\\w+)[^>]*${attr}[^>]*>([\\s\\S]*?)</\\1>`).exec(html);
   if (!m) throw new Error(`nothing carries ${attr}`);
@@ -189,14 +194,20 @@ afterEach(() => {
 });
 
 describe("the billing page's Pro offer: the switch off, and the shapes that never see a sale", () => {
-  it("OFF: today's tile and today's two buttons, with no chip, no strike and no after-trial line", async () => {
+  it("OFF: two list-price tiles, each priced per period, and plain buy buttons; no chip, no strike and no after-trial line", async () => {
     const html = await render();
-    expect(proTile(html)).toContain('<p class="text-2xl font-bold text-slate-800">$14.99<span class="text-base font-normal text-slate-500">/mo</span></p>');
-    expect(buttonLabel("annual")).toBe("Start free trial — $10.75/mo billed yearly");
-    expect(buttonLabel("monthly")).toBe("or $14.99 monthly");
-    // The summary's own CTA is the lime button (Task 7), and it carries no price: the price lines live on the Pro tile.
+    expect(tileLine(html, "annual")).toBe("$128.99/yr");
+    expect(tileLine(html, "monthly")).toBe("$14.99/mo");
+    // The yearly tile keeps its monthly equivalent and the saving.
+    expect(proTile(html)).toContain(`$10.75${enUi["billing.perMoBilledYearly"]}`);
+    expect(proTile(html)).toContain(enUi["billing.annualSaves"]);
+    expect(h.buttons.map((b) => [b.interval, b.label, !!b.lime]), "one buy button per tile, purple (only the summary's is lime)").toEqual([
+      ["annual", "Start free trial", false],
+      ["monthly", "Start free trial", false],
+    ]);
+    // The summary's own CTA is the lime button (Task 7).
     expect(h.summaryButtons.map((b) => b.label), "the summary's one action for Community").toEqual(["Start free trial"]);
-    for (const probe of ['data-testid="discount-chip"', 'data-testid="price-was"', "<s ", "pro-sale-trial"]) {
+    for (const probe of ['data-testid="discount-chip"', 'data-testid="price-was"', "<s ", "pro-sale-trial", "data-pro-sale-line"]) {
       expect(html, probe).not.toContain(probe);
     }
   });
@@ -237,70 +248,69 @@ describe("the billing page's Pro offer: the switch off, and the shapes that neve
 });
 
 describe("the billing page's Pro offer: a group that has never had Pro, sale ON", () => {
-  it("the tile shows the struck list price, the first-month price and the chip", async () => {
-    proOn(50);
-    const tile = proTile(await render());
-    expect(textOf(tile, 'data-testid="price-was"')).toBe("$14.99");
-    expect(textOf(tile, 'data-testid="price-now"')).toBe("$7.49");
-    expect(textOf(tile, 'data-testid="discount-chip"')).toBe("50% off");
-  });
-
-  // "$7.49/mo" under the headline read as a recurring price, and it is the first payment only. On sale the headline drops its "/mo", and the
-  // two lines directly under it say what is paid first, what follows, and that the discount lands after the trial.
-  const HEADLINE = /<p class="text-2xl font-bold text-slate-800 \[&_s\]:text-slate-600">([\s\S]*?)<\/p>/;
-
-  it("the headline carries no '/mo' on sale; the first-payment sentence and the after-trial line follow it directly, in that order", async () => {
-    proOn(50);
-    const tile = proTile(await render());
-    const headline = HEADLINE.exec(tile);
-    expect(headline, "premise: the sale headline is found").not.toBeNull();
-    expect(headline![1]!.replace(/<[^>]*>/g, ""), "the struck price, the sale price and the chip, never a per-month suffix").not.toContain("/mo");
-    const after = tile.slice(headline!.index + headline![0].length);
-    expect(after.startsWith('<p data-pro-sale-line="true" class="mt-1 text-sm font-medium text-slate-700">$7.49 for your first month, then $14.99/mo</p>')).toBe(true);
-    expect(after).toMatch(
-      /^<p data-pro-sale-line="true"[^>]*>[^<]*<\/p><p data-testid="pro-sale-trial" class="text-xs text-slate-600">The discount applies to your first payment, after your trial\.<\/p>/,
-    );
-  });
-
-  it("a returning group has no sale headline, so no sentence under it: the OFF headline keeps its '/mo' and the sentence is absent", async () => {
-    proOn(50);
-    h.group = { trial_used_at: "2026-11-02T10:00:00Z", stripe_subscription_id: "sub_old", status: "canceled" };
-    const tile = proTile(await render());
-    expect(tile).toContain('<p class="text-2xl font-bold text-slate-800">$14.99<span class="text-base font-normal text-slate-500">/mo</span></p>');
-    expect(tile).not.toContain("data-pro-sale-line");
-    expect(tile).not.toContain("pro-sale-trial");
-  });
-
-  it("the two buttons carry the first payment, then the full price (the sentences the owner asked for), and the trial wording stays", async () => {
+  it("the card says the sale once (the chip and who it is for), and each tile says its first payment and the return to the list price", async () => {
     proOn(50);
     const html = await render();
-    expect(buttonLabel("annual")).toBe("Start free trial — $64.49 for your first year, then $128.99/yr");
-    expect(buttonLabel("monthly")).toBe("$7.49 for your first month, then $14.99/mo");
+    const card = proTile(html);
+    expect(textOf(card, 'data-testid="discount-chip"')).toBe("50% off");
+    expect(card).toContain(enUi["discount.newSubscribers"]);
+    expect(tileLine(html, "monthly")).toBe("$7.49 for your first month, then $14.99/mo");
+    expect(tileLine(html, "annual")).toBe("$64.49 for your first year, then $128.99/yr");
+  });
+
+  // "$7.49/mo" read as a recurring price, and it is the first payment only. On sale a tile carries the sentence that says what is paid first
+  // and what follows, and the card's after-trial line says when the discount lands.
+  it("on sale both tiles carry a sale line, and the after-trial line follows the tiles", async () => {
+    proOn(50);
+    const html = await render();
+    const card = proTile(html);
+    expect(card.match(/data-pro-sale-line/g)?.length, "one sale line per tile").toBe(2);
+    expect(card.indexOf("data-pro-sale-line")).toBeLessThan(card.indexOf("pro-sale-trial"));
+    expect(textOf(card, 'data-testid="pro-sale-trial"')).toBe("The discount applies to your first payment, after your trial.");
+  });
+
+  it("a returning group has no sale: its tiles keep the list prices with their suffixes, and carry no sale line", async () => {
+    proOn(50);
+    h.group = { trial_used_at: "2026-11-02T10:00:00Z", stripe_subscription_id: "sub_old", status: "canceled" };
+    const html = await render();
+    expect(tileLine(html, "monthly")).toBe("$14.99/mo");
+    expect(tileLine(html, "annual")).toBe("$128.99/yr");
+    expect(proTile(html)).not.toContain("data-pro-sale-line");
+    expect(proTile(html)).not.toContain("pro-sale-trial");
+  });
+
+  it("the tiles carry the first payment, then the full price (the sentences the owner asked for), the buttons keep the trial wording, and the trial copy stays", async () => {
+    proOn(50);
+    const html = await render();
+    expect(tileLine(html, "annual")).toBe("$64.49 for your first year, then $128.99/yr");
+    expect(tileLine(html, "monthly")).toBe("$7.49 for your first month, then $14.99/mo");
+    expect(h.buttons.map((b) => b.label)).toEqual(["Start free trial", "Start free trial"]);
     // The card still offers the trial, and says the discount lands after it.
     expect(textOf(html, 'data-testid="pro-sale-trial"')).toBe("The discount applies to your first payment, after your trial.");
     expect(html).toContain(enUi["billing.trialCopy.available"]);
   });
 
-  it("every currency x both intervals: the button sentences and the tile's was/now are the figures Stripe's rule gives", async () => {
+  it("every currency x both intervals: the tiles' sentences and the monthly was/now are the figures Stripe's rule gives", async () => {
     let checked = 0;
     for (const currency of ["usd", "eur", "gbp", "inr"] as const) {
       h.currency = currency;
       proOn(50);
       const html = await render();
-      const tile = proTile(html);
       for (const [c, interval, sentence] of PRO_FIRST_PAYMENT_AT_50.filter(([c]) => c === currency)) {
-        const label = buttonLabel(interval === "annual" ? "annual" : "monthly")!;
-        expect(label.endsWith(sentence), `${c} ${interval}: ${label}`).toBe(true);
+        const line = tileLine(html, interval === "annual" ? "annual" : "monthly");
+        expect(line, `${c} ${interval}: ${line}`).toBe(sentence);
         checked++;
       }
+      // The monthly tile's figures are the literal authority's: the sale price leads, the list price follows.
       const [was, now] = PRO_WAS_NOW_AT_50[currency].monthly;
-      expect(textOf(tile, 'data-testid="price-was"'), `${currency} tile was`).toBe(was);
-      expect(textOf(tile, 'data-testid="price-now"'), `${currency} tile now`).toBe(now);
+      const monthly = tileLine(html, "monthly");
+      expect(monthly.startsWith(now), `${currency} tile now: ${monthly}`).toBe(true);
+      expect(monthly.includes(was), `${currency} tile was: ${monthly}`).toBe(true);
     }
     expect(checked).toBe(8);
   });
 
-  it("every language: the chip and the sentences come from that language's dictionary (four distinct button labels)", async () => {
+  it("every language: the chip and the sentences come from that language's dictionary (four distinct tile sentences)", async () => {
     const seen = new Set<string>();
     for (const lang of ["en", "es", "fr", "nl"]) {
       h.locale = lang;
@@ -309,12 +319,12 @@ describe("the billing page's Pro offer: a group that has never had Pro, sale ON"
       const d = UI[lang]!;
       const year = d["discount.proFirstYear"]!.replace("{first}", "$64.49").replace("{then}", "$128.99");
       const month = d["discount.proFirstMonth"]!.replace("{first}", "$7.49").replace("{then}", "$14.99");
-      expect(buttonLabel("annual")!.endsWith(year), `${lang} annual: ${buttonLabel("annual")}`).toBe(true);
-      expect(buttonLabel("monthly"), `${lang} monthly`).toBe(month);
+      expect(tileLine(html, "annual"), `${lang} annual`).toBe(year);
+      expect(tileLine(html, "monthly"), `${lang} monthly`).toBe(month);
       expect(textOf(proTile(html), 'data-testid="discount-chip"'), `${lang} chip`).toBe(d["discount.chip"]!.replace("{percent}", "50"));
       expect(textOf(html, 'data-testid="pro-sale-trial"'), `${lang} after trial`).toBe(d["discount.afterTrial"]);
       expect(html, `${lang}: no raw key`).not.toMatch(/discount\.[a-zA-Z]+/);
-      seen.add(buttonLabel("monthly")!);
+      seen.add(tileLine(html, "monthly"));
     }
     expect(seen.size, "four languages, four sentences").toBe(4);
   });
@@ -330,17 +340,16 @@ describe("the billing page's Pro offer: a group that has never had Pro, sale ON"
     h.discountsFail = true;
     const failed = await render();
     expect(failed).toBe(before);
-    expect(buttonLabel("monthly")).toBe("or $14.99 monthly");
+    expect(tileLine(failed, "monthly")).toBe("$14.99/mo");
   });
 
-  // The sale's length (Task 3): staff set months, so the monthly tile and button say "your first 3 monthly payments", the yearly button still
-  // says "your first year", and the trial line names both. The words come from the dictionary's templates over the figures the table above pins.
-  it("a three-month sale: the tile and the monthly button name the count, the yearly button keeps its first year, the trial line names both", async () => {
+  // The sale's length (Task 3): staff set months, so the monthly tile says "your first 3 monthly payments", the yearly tile still says
+  // "your first year", and the trial line names both. The words come from the dictionary's templates over the figures the table above pins.
+  it("a three-month sale: the monthly tile names the count, the yearly tile keeps its first year, the trial line names both", async () => {
     proOn(50, 3);
     const html = await render();
-    expect(textOf(proTile(html), "data-pro-sale-line")).toBe("$7.49 for your first 3 monthly payments, then $14.99/mo");
-    expect(buttonLabel("monthly")).toBe("$7.49 for your first 3 monthly payments, then $14.99/mo");
-    expect(buttonLabel("annual")).toBe("Start free trial — $64.49 for your first year, then $128.99/yr");
+    expect(tileLine(html, "monthly")).toBe("$7.49 for your first 3 monthly payments, then $14.99/mo");
+    expect(tileLine(html, "annual")).toBe("$64.49 for your first year, then $128.99/yr");
     expect(textOf(html, 'data-testid="pro-sale-trial"')).toBe(
       "The discount applies after your trial: to your first year if you pay yearly, or to your first 3 monthly payments.",
     );
@@ -354,7 +363,7 @@ describe("the billing page's Pro offer: a group that has never had Pro, sale ON"
       const html = await render();
       const d = UI[lang]!;
       const month = d["discount.proFirstMonths"]!.replace("{first}", "$7.49").replace("{n}", "3").replace("{then}", "$14.99");
-      expect(buttonLabel("monthly"), `${lang} monthly`).toBe(month);
+      expect(tileLine(html, "monthly"), `${lang} monthly`).toBe(month);
       expect(textOf(html, 'data-testid="pro-sale-trial"'), `${lang} after trial`).toBe(d["discount.afterTrialMonths"]!.replace("{n}", "3"));
       expect(html, `${lang}: no raw key`).not.toMatch(/discount\.[a-zA-Z]+/);
       checked++;
@@ -370,16 +379,14 @@ describe("the billing page's Pro offer: a group that has never had Pro, sale ON"
     };
     const html = await render();
     expect(proTile(html)).not.toContain('data-testid="discount-chip"');
-    expect(buttonLabel("monthly")).toBe("or $14.99 monthly");
+    expect(tileLine(html, "monthly")).toBe("$14.99/mo");
   });
 
   it("the percent is the stored one: 5 and 90 draw their own first-month prices (1499: 5 percent pays 1424, 90 percent pays 150)", async () => {
     proOn(5);
-    await render();
-    expect(buttonLabel("monthly")).toBe("$14.24 for your first month, then $14.99/mo");
+    expect(tileLine(await render(), "monthly")).toBe("$14.24 for your first month, then $14.99/mo");
     proOn(90);
-    await render();
-    expect(buttonLabel("monthly")).toBe("$1.50 for your first month, then $14.99/mo");
+    expect(tileLine(await render(), "monthly")).toBe("$1.50 for your first month, then $14.99/mo");
   });
 });
 
