@@ -1052,7 +1052,7 @@
   "product.scheduling.road.lede": "Trois étapes, chacune montrée sur le vrai écran.",
   "product.scheduling.road.1.h": "Laissez-le remplir la journée",
   "product.scheduling.road.1.who": "Organisateur",
-  "product.scheduling.road.1.p": "Vos matchs attendent dans une liste. Une touche sur la planification automatique les place sur vos terrains et horaires.",
+  "product.scheduling.road.1.p": "Vos matchs attendent dans une liste. La planification automatique remplit tous les terrains d'un seul coup.",
   "product.scheduling.road.1.cap": "L'écran de planning avant tout placement.",
   "product.scheduling.road.2.h": "Quelque chose change",
   "product.scheduling.road.2.who": "Organisateur",
