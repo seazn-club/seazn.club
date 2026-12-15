@@ -4192,7 +4192,6 @@
   "entrants.add.newPlayer.existing": "Staat al bij Spelers, geselecteerd.",
   "entrants.add.newPlayer.empty": "Typ eerst de naam van de nieuwe speler.",
   "entrants.add.newPlayer.failed": "Kan de speler niet aanmaken. Probeer het opnieuw.",
-  "entrants.add.newPlayer.loadFailed": "Spelers konden niet worden geladen. Nieuwe speler wacht tot ze geladen zijn.",
   "entrants.add.newPlayer.retry": "Opnieuw proberen",
   "entrants.add.newPlayer.cancel": "Annuleren",
   "entrants.add.newPlayer.close": "Sluiten",

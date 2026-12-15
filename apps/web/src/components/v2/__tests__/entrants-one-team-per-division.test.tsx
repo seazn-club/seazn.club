@@ -116,22 +116,17 @@ function picker(kind: EntrantKind, held: Held[], directory = ADA_THEN_BO) {
     onSubmit: async () => undefined,
     heldBy: heldIn(held),
   } as never);
-  // An individual's search box is found by its placeholder; a team's (G5 team form) by its test id, its placeholder counts the players.
+  // The search box (G5 individual and team forms: one picker) is found by its test id; its placeholder counts the players.
   const search = (value: string) => {
-    const input =
-      kind === "team"
-        ? island.tree().find((el) => propsOf(el)["data-testid"] === "entrants-add-team-search")
-        : island.tree().find((el) => el.type === "input" && propsOf(el).placeholder === say(active.locale as Locale, "entrants.add.searchPlayers"));
+    const input = island.tree().find((el) => propsOf(el)["data-testid"] === `entrants-add-${kind}-search`);
     (propsOf(input!).onChange as (e: unknown) => void)({ target: { value } });
   };
-  // Who is picked, as ids: an individual's pressed chip, or the people sitting in a team's seats.
+  // Who is picked, as ids: the people sitting in the seats of an individual (one) or a team (its squad).
   const selected = () =>
-    kind === "team"
-      ? island
-          .tree()
-          .filter((el) => /^entrants-add-team-seat-\d+$/.test(String(propsOf(el)["data-testid"])))
-          .map((el) => directory.find((p) => textOf([el]).includes(p.full_name))?.id)
-      : chips(island.tree()).filter((el) => propsOf(el)["aria-pressed"] === true).map((el) => propsOf(el)["data-person"]);
+    island
+      .tree()
+      .filter((el) => new RegExp(`^entrants-add-${kind}-seat-\\d+$`).test(String(propsOf(el)["data-testid"])))
+      .map((el) => directory.find((p) => textOf([el]).includes(p.full_name))?.id);
   /** "+ New player", then the panel's form submitted with this name. */
   const newPlayer = async (full_name: string) => {
     const open = island.tree().find((el) => propsOf(el)["data-testid"] === "new-player-open")!;
@@ -151,12 +146,14 @@ describe("the new-entrant picker: one person, one team per division", () => {
     expect(chips(f.island.tree()).filter((el) => propsOf(el).disabled === true)).toHaveLength(0);
   });
 
-  // G5 team form: a team picks chips like a pair, so the held person is LISTED after the free ones, greyed and labelled "On <team>",
-  // where an individual's form still leaves them out of its suggestions until they are searched for.
-  it("a person on another team is left out of an individual's suggestions, and listed greyed after the free ones by a team", () => {
+  // G5 team and individual forms: both pick chips like a pair, so the held person is LISTED after the free ones, greyed and labelled
+  // "On <team>" (the individual's old list left them out of its suggestions until they were searched for).
+  it("a person on another team is listed greyed after the free ones, by an individual and a team alike", () => {
     active.locale = "en";
     const individual = picker("individual", [RED]);
-    expect(chips(individual.island.tree()).map((el) => propsOf(el)["data-person"]), "individual").toEqual(["p-bo"]);
+    expect(chips(individual.island.tree()).map((el) => propsOf(el)["data-person"]), "individual: Bo (free) first, Ada (held) after").toEqual(["p-bo", "p-ada"]);
+    expect(propsOf(chipOf(individual.island.tree(), "p-ada")!).disabled, "individual: Ada is greyed").toBe(true);
+    expect(propsOf(chipOf(individual.island.tree(), "p-bo")!).disabled, "individual: Bo is not").toBe(false);
     const team = picker("team", [RED]);
     expect(chips(team.island.tree()).map((el) => propsOf(el)["data-person"]), "team: Bo (free) first, Ada (held) after").toEqual(["p-bo", "p-ada"]);
     expect(propsOf(chipOf(team.island.tree(), "p-ada")!).disabled, "team: Ada is greyed").toBe(true);

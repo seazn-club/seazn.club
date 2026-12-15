@@ -148,6 +148,21 @@ describe("the add-entrant form speaks the reader's language (W3 T10)", () => {
     expect(checked).toBe(3 * LOCALES.length);
   });
 
+  it("G5 individual form (one picker for every kind): the Player legend and a search box that counts the players, in every locale", () => {
+    const some = (n: number) => Array.from({ length: n }, (_, i) => ({ id: `p-${i}`, full_name: `Player ${i}`, dob: null, gender: null, created_at: "2026-12-01T10:00:00.000Z" }));
+    let checked = 0;
+    for (const locale of LOCALES) {
+      const sixteen = fields(locale, "individual", true, some(16));
+      expect(sixteen, `${locale}: legend`).toContain(`<legend class="label">${esc(DICTS[locale]["entrants.add.player"]!)}</legend>`);
+      expect(sixteen, `${locale}: sixteen`).toContain(`placeholder="${esc(DICTS[locale]["entrants.add.pairSearch.other"]!.replace("{count}", "16"))}"`);
+      expect(fields(locale, "individual", true, some(1)), `${locale}: one`).toContain(`placeholder="${esc(DICTS[locale]["entrants.add.pairSearch.one"]!.replace("{count}", "1"))}"`);
+      expect(fields(locale, "individual", true), `${locale}: none`).toContain(`placeholder="${esc(DICTS[locale]["entrants.add.searchPlayers"]!)}"`);
+      if (locale !== "en") expect(sixteen, `${locale}: English left in`).not.toContain("Search 16 players");
+      checked += 4;
+    }
+    expect(checked).toBe(4 * LOCALES.length);
+  });
+
   it("a team division's form names its members picker and its team placeholder", () => {
     let checked = 0;
     for (const locale of LOCALES) {

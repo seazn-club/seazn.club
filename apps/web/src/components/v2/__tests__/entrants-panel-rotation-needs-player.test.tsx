@@ -54,12 +54,14 @@ function mount(extra: Record<string, unknown>, kind: EntrantKind = "individual")
     (propsOf(input).onChange as (e: unknown) => void)({ target: { value } });
   };
   const tapAna = () => (propsOf(island.tree().find((el) => propsOf(el)["data-person"] === "p1")!).onClick as () => void)();
+  // G5 individual form: a picked player sits in the seat (and leaves the chips); the seat's X takes them out again.
+  const untapAna = () => (propsOf(byId("entrants-add-individual-remove-1")!).onClick as () => void)();
   const addOff = () => propsOf(byId("entrants-add-submit")!).disabled as boolean;
   const hint = () => {
     const el = byId("entrants-add-needs-player");
     return el ? textOf([el]) : null;
   };
-  return { island, onSubmit, byId, typeName, tapAna, addOff, hint };
+  return { island, onSubmit, byId, typeName, tapAna, untapAna, addOff, hint };
 }
 
 describe("americano / mexicano: Add waits for a player", () => {
@@ -94,7 +96,7 @@ describe("americano / mexicano: Add waits for a player", () => {
     const f = mount({ rotatesPlayers: true });
     f.tapAna();
     expect([f.addOff(), f.hint()]).toEqual([false, null]);
-    f.tapAna();
+    f.untapAna();
     expect([f.addOff(), f.hint()]).toEqual([true, DICTS.en[HINT]]);
     f.tapAna();
     await (propsOf(f.byId("entrants-add-submit")!).onClick as () => Promise<void>)();

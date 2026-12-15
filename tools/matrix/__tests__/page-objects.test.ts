@@ -989,7 +989,7 @@ describe("addEntrantsUi: the New player panel where Add waits for a player", () 
       count: async () => 0,
       waitFor: async (w: { state: string }) => {
         if (d === `testid:${TESTID.newPlayerDialog.id}` && (w.state === "detached") === panel) throw timeout(`the panel is ${panel ? "open" : "shut"}`);
-        if (d.startsWith("[data-person=") && d !== `[data-person="${picked}"][aria-pressed="true"]`) throw timeout(`${d} is not picked`);
+        if (d.startsWith("[data-person=") && d !== `[data-person="${picked}"][data-filled="true"]`) throw timeout(`${d} is not picked`);
         if (d === `${submit}:disabled` && enabled()) throw timeout("Add is on");
       },
       fill: async (v: string) => {
@@ -1049,8 +1049,9 @@ describe("addEntrantsUi: the New player panel where Add waits for a player", () 
 
   it("the two rules the fake holds are the product's own: Add is off without a picked player in a rotating division, and that is a division with an americano stage", () => {
     const panelSrc = src(`${V2}/entrants-panel.tsx`);
-    expect(panelSrc).toContain("const needsPlayer = rotatesPlayers && memberIds.length === 0;");
-    expect(panelSrc).toContain("disabled={busy || !submitName.trim() || needsPlayer}");
+    expect(panelSrc).toContain("const needsPlayer = rotatesPlayers && (isPair ? pairSeats.length : memberIds.length) === 0;");
+    expect(panelSrc).toMatch(/const canAdd = [^\n]*!needsPlayer/);
+    expect(panelSrc).toContain("disabled={!canAdd}");
     expect(src(ORG_DIV_PAGE)).toContain('rotatesPlayers={stages.some((s) => s.kind === "americano")}');
     // The consent box opens unticked, and a stored `false` masks the public name.
     expect(src(`${V2}/person-form.tsx`)).toContain("const [publicName, setPublicName] = useState(false);");

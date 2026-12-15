@@ -11,7 +11,7 @@
 // Driven through the form's real handlers (the button's onClick, the panel's `onCreate` / `onClose`) with the API
 // mocked at `apiV1`. Expected copy is read from the en dictionary; expected names come from the test's own inputs.
 import { afterEach, describe, expect, it, vi } from "vitest";
-import type { ReactElement } from "react";
+import { Children, type ReactElement, type ReactNode } from "react";
 import { propsOf, renderIsland, textOf } from "@/components/__tests__/_hook-harness";
 import { NewEntrantFields } from "@/components/v2/entrants-panel";
 import { NewPlayerDialog } from "@/components/v2/new-player-dialog";
@@ -81,17 +81,13 @@ function drive<I extends Island>(island: I) {
     return panelProps().onCreate({ ...bare(name), ...over }, photo);
   };
   const close = () => panelProps().onClose();
-  // Who is picked: an individual's pressed chip, or a team's seat chips (G5 team form: a picked player leaves the list for a seat).
-  const selected = () => [
-    ...island
+  // Who is picked: the seat chips of an individual's one seat or a team's squad (G5 individual and team forms: a picked player
+  // leaves the list for a seat).
+  const selected = () =>
+    island
       .tree()
-      .filter((el) => el.type === "button" && propsOf(el)["aria-pressed"] === true)
-      .map((el) => textOf([el])),
-    ...island
-      .tree()
-      .filter((el) => /^entrants-add-team-seat-\d+$/.test(String(propsOf(el)["data-testid"])) && propsOf(el)["data-filled"] === "true")
-      .map((el) => textOf([el]).replace(/×/g, "").trim()),
-  ];
+      .filter((el) => /^entrants-add-(individual|team)-seat-\d+$/.test(String(propsOf(el)["data-testid"])) && propsOf(el)["data-filled"] === "true")
+      .map((el) => textOf([el]).replace(/×/g, "").trim());
   /** The one note: inside the panel while it is open, under the button once it is shut. */
   const note = () => {
     const p = panel();
@@ -149,9 +145,12 @@ describe("New player on the add-entrant form: the button and its panel (owner 20
   });
 
   it("the button sits at the far right of its row, with its note under it (owner 2026-12-08)", () => {
+    // G5 individual form: the shared picker's "New player" box, a row holding the button at the far end, then the note under it.
     const f = mount("individual");
-    const row = String(propsOf(f.must("new-player")).className).split(" ");
-    expect(row).toEqual(expect.arrayContaining(["flex", "flex-col", "items-end", "text-right"]));
+    const [row, note] = Children.toArray(propsOf(f.must("new-player")).children as ReactNode) as ReactElement[];
+    expect(String(propsOf(row!).className).split(" "), "the button's row is end-aligned").toEqual(expect.arrayContaining(["flex", "justify-end"]));
+    expect(propsOf(propsOf(row!).children as ReactElement)["data-testid"], "the button is in that row").toBe("new-player-open");
+    expect(propsOf(note!)["data-testid"], "and the note follows the row, under the button").toBe("new-player-note");
   });
 
   it("Cancel / Escape (the panel's onClose) leaves the entry form exactly as it was", () => {
@@ -245,12 +244,21 @@ describe("New player on the add-entrant form: Create", () => {
     expect(f.note()).toEqual({ tone: "error", text: EN["entrants.add.newPlayer.photoFailed"]!.replace("{name}", "Zoe Ng") });
   });
 
-  it("an individual's new person REPLACES an earlier pick, through the same pick path", async () => {
+  it("an individual has ONE seat (G5 individual form): with a player picked New player is off and creates nobody; take them out and a new person takes the seat", async () => {
     const f = mount("individual");
     f.tapChip("Ana López");
     expect(f.selected(), "premise").toEqual(["Ana López"]);
+    expect(openButton(f).disabled, "the one seat is full").toBe(true);
     api.answers.push(created("p9", "Zoe Ng"));
-    await f.create("Zoe Ng");
+    f.open();
+    await f.panelProps().onCreate(bare("Zoe Ng"), null);
+    expect(api.posts, "a stale submit creates nobody").toEqual([]);
+    expect(f.selected()).toEqual(["Ana López"]);
+    // The positive pair: the seat is freed, and the same create now lands.
+    (propsOf(f.must("entrants-add-individual-remove-1")).onClick as () => void)();
+    expect(openButton(f).disabled).toBe(false);
+    await f.panelProps().onCreate(bare("Zoe Ng"), null);
+    expect(api.posts).toEqual([bare("Zoe Ng")]);
     expect(f.selected()).toEqual(["Zoe Ng"]);
   });
 
@@ -415,7 +423,7 @@ describe("New player on the add-entrant form: Create", () => {
   it("when Players failed to load: says so with a Retry, keeps New player off, and never claims Players is empty", () => {
     const onRetryPersons = vi.fn();
     const f = mount("individual", [], null, { personsReady: false, personsFailed: true, onRetryPersons });
-    expect(textOf([f.must("new-player-load-failed")])).toContain(EN["entrants.add.newPlayer.loadFailed"]);
+    expect(textOf([f.must("new-player-load-failed")])).toContain(EN["entrants.add.pairLoadFailed"]);
     expect(openButton(f).disabled, "off while Players is unknown").toBe(true);
     expect(f.island.text(), "the picker does not say Players is empty").not.toContain(EN["entrants.add.noPlayers"]);
     const retry = f.must("new-player-retry");

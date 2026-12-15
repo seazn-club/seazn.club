@@ -4246,7 +4246,6 @@
   "entrants.add.newPlayer.existing": "Déjà dans Joueurs, sélectionné.",
   "entrants.add.newPlayer.empty": "Tapez d'abord le nom du nouveau joueur.",
   "entrants.add.newPlayer.failed": "Impossible de créer le joueur. Réessayez.",
-  "entrants.add.newPlayer.loadFailed": "Impossible de charger Joueurs. Nouveau joueur attend leur chargement.",
   "entrants.add.newPlayer.retry": "Réessayer",
   "entrants.add.newPlayer.cancel": "Annuler",
   "entrants.add.newPlayer.close": "Fermer",

@@ -206,8 +206,10 @@ export async function addLatePlayer(
     await createNewPlayer(form, name);
     expect((await createdPerson).status(), "New player creates the person").toBe(201);
     await expect(form.getByTestId("new-player-note")).toHaveText(fill("entrants.add.newPlayer.created", { name }));
-    // Picked through the form's own pick path: the chip is pressed and the entrant's Name follows the person.
-    await expect(form.getByRole("button", { name, exact: true })).toHaveAttribute("aria-pressed", "true");
+    // Picked through the form's own pick path: the person takes the individual's one seat and the entrant's Name follows them.
+    const seat = form.getByTestId("entrants-add-individual-seat-1");
+    await expect(seat).toHaveAttribute("data-filled", "true");
+    await expect(seat).toContainText(name);
     await expect(form.getByLabel(uiEn["entrants.add.name"]!, { exact: true })).toHaveValue(name);
   } else {
     await form.getByLabel(uiEn["entrants.add.name"]!, { exact: true }).fill(name);

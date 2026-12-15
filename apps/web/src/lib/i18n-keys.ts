@@ -3185,7 +3185,6 @@ export type DictionaryKey =
   | "entrants.add.newPlayer.existing"
   | "entrants.add.newPlayer.failed"
   | "entrants.add.newPlayer.label"
-  | "entrants.add.newPlayer.loadFailed"
   | "entrants.add.newPlayer.photoFailed"
   | "entrants.add.newPlayer.retry"
   | "entrants.add.noEarlierRoster"
