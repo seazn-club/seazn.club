@@ -21,7 +21,7 @@ The header counts what is on: for example **6 courts**, **1 playing**, **3 free*
 
 Free courts with nothing queued fold into a line such as **2 free courts**. Select a court to see its scoreboard and **Up next here**.
 
-The list holds the courts your divisions picked on the **Courts** tab of their schedule, and any court that has one of this competition's matches today. A division that picked no courts adds none. So with nine courts in your organisation and an event that uses two, Match Day lists two. Until a division has picked a court or a match is on one, Match Day lists every court, so you can still call a match onto one. Auto-schedule is not affected: with no courts picked it still uses every court.
+The list holds the courts your divisions picked on the **Courts** tab of their schedule, any court that has one of this competition's matches today or a match in play, and any court with a live court link, so you can still stop or unlink it. A division that picked no courts adds none. So with nine courts in your organisation and an event that uses two, Match Day lists two. Until a division has picked a court or a match is on one, Match Day lists every court, so you can still call a match onto one. A match left in play with no activity for 24 hours does not put a court on the list. Auto-schedule is not affected: with no courts picked it still uses every court.
 
 ## Call a match to a court
 
@@ -46,7 +46,7 @@ A match whose player is still in another match is greyed out and has no **Call t
 
 A player or a court is held by a match that is not finished: one in play, or one called to a court and still waiting to start. That match can be in any competition in your organisation, and it can be days or months old, because nothing ends it for you.
 
-There is one exception for courts. A match in play that has had no scoring for 24 hours no longer holds its court: the court reads **Free** and you can call a match onto it. The match itself is left as it is, and it keeps holding its players until it is finished or abandoned.
+There is one exception for courts. A match in play that has had no activity for 24 hours, such as a score, a correction or a start, no longer holds its court: the court reads **Free** and you can call a match onto it. The match itself is left as it is, and it keeps holding its players until it is finished or abandoned. It stays in the **Needs you** list as a result missing, with **Enter result**, so you can still open it and finish it.
 
 On a greyed match, owners and admins see how many matches are holding it, for example **In 2 unfinished matches · oldest 14 Jul**. The line ends with a date, **since 14 Jul** for one match and **oldest 14 Jul** for several. It reads **active today** instead when every one of them has had activity today.
 
@@ -59,7 +59,7 @@ A Viewer sees only the reason, for example **Birch Lane is on Court 1** or **Bir
 > **Example**
 > A team match from July was started and never given a result, and Birch Lane played in it. Every later match of Birch Lane's is greyed out and reads **In 1 unfinished match · since 14 Jul**. You select **Show**, then **Open**, and on the match's page you open **Match actions**, select **Abandon…** and give a reason. Back on Match Day you select the court again, and the match has its **Call to** button.
 
-To free the player, or a court that is held by a match scored in the last 24 hours, every match in the list has to be finished, settled or abandoned. Enter its result on its page, or open **Match actions** there and select **Abandon…**. For a match that was only called, **Undo call** on its own competition's Match Day releases it too, as long as the match has not been moved on the board since. Your browser's Back button returns you to Match Day, where you select the court again. A list you left open on Match Day follows along: each match leaves it once it is over.
+To free the player, or a court that is held by a match with activity in the last 24 hours, every match in the list has to be finished, settled or abandoned. Enter its result on its page, or open **Match actions** there and select **Abandon…**. For a match that was only called, **Undo call** on its own competition's Match Day releases it too, as long as the match has not been moved on the board since. Your browser's Back button returns you to Match Day, where you select the court again. A list you left open on Match Day follows along: each match leaves it once it is over.
 
 A match in an archived division or an archived competition holds no player and no court, and it cannot be called. So [archiving](/help/divisions/archive) a division or a competition also frees whatever its unfinished matches were holding. Restoring it brings those holds back, so a match left in play holds its players and court again.
 

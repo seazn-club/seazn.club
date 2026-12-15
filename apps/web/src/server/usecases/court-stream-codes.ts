@@ -70,7 +70,7 @@ type FactRow = {
  * "whoever goes first wins" (owner, 2026-12-04), the switch came first and that code cannot pair. `ready` is Match Day's rule:
  * both entrants known (match-day.ts `qualifies`, its entrant half). `kickoffAt` is read for the in-play ones only.
  * `holdsCourt` is the first arm of that admission on its own — the match is on the link's court and in no archived division or
- * competition, and not idle (in play with no scoring for 24 hours, `notIdleSql`: it holds no court on Match Day either) — so it
+ * competition, and not idle (in play with no activity for 24 hours, `notIdleSql`: it holds no court on Match Day either) — so it
  * is false only for the match R8 keeps under an open session after it left the court or was archived, and for an idle one:
  * the camera's, but nobody's to score (`courtFocus`'s `scoringFixtureId`, O10 as amended 2026-12-01).
  */
@@ -82,7 +82,7 @@ export async function courtFactsOf(exec: Tx | typeof sql, link: CourtLinkRef, no
              st.auto_start_blocked_at is not null as latched,
              (he.id is not null and ae.id is not null) as ready,
              -- On this court, not archived and not idle: the first arm of the admission below, so false only for R8's one stay,
-             -- and for a match in play with no scoring for 24 hours (#93: Match Day reads that court free, so the next match
+             -- and for a match in play with no activity for 24 hours (#93: Match Day reads that court free, so the next match
              -- called onto it is the one this court's phone scores). A match with no court at all is not on it (coalesce: null
              -- = x is null, and a null is not the false this must be).
              (coalesce(f.court_id = ${link.courtId}, false) and ${notArchivedSql(exec, exec`f.division_id`)}

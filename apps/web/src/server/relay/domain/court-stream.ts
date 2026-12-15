@@ -17,7 +17,7 @@ export type CourtMatchFacts = {
   // On this link's court, in a division and competition not archived: the arm of the admission that makes a match the court's
   // own. False only for the one stay R8 allows — a match moved off the court (or archived) under an open session of this link:
   // the camera keeps it, but it holds nothing on this court, so it is nobody's scoring match (O10, amended 2026-12-01) — and for
-  // a match in play with no scoring for 24 hours, which Match Day reads as holding no court (#93).
+  // a match in play with no activity for 24 hours, which Match Day reads as holding no court (#93).
   holdsCourt: boolean;
   scheduledAt: Date | null;
   roundNo: number | null; // fixtures.round_no

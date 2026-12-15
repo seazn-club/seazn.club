@@ -12,7 +12,6 @@ import { dayKeyInTz } from "@seazn/engine/scheduling";
 import { sql, withTenant, type Tx } from "@/lib/db";
 import { requireFeature } from "@/lib/entitlements";
 import { HttpError } from "@/lib/errors";
-import { resolveVenueTz } from "@/lib/tz";
 import type { CaptureQrV2 } from "@/lib/capture-qr";
 import { assertUuid, type AuthCtx } from "@/server/api-v1/auth";
 import { log } from "@/server/logger";
@@ -36,9 +35,8 @@ import { frozenCompetitionIds } from "./entitlement-freeze";
 import { courtsAtOnceHeld } from "./stream-sessions/courts";
 import { hasValidKek } from "@/server/relay/crypto";
 import { insertCourtStreamCode, openStreamCodeTok, wipeStreamCodeTok } from "@/server/relay/secret-columns";
-import { eventCandidateCourts } from "./court-candidates";
+import { competitionCourtIds } from "./match-day-courts";
 import { competitionZone, dayBounds } from "./match-day-codes";
-import { loadSettings } from "./schedule/settings";
 import {
   CODE_RETRIES, SLOT, drawCode, endSilentOwnPairings, fixtureOf, freshTok, isCodeCollision, lockFixtureCode, ownCodeCompetes, requireSessionEditor,
   sha256Hex,
@@ -188,35 +186,27 @@ export async function linkCourtStream(
   return shown;
 }
 
-/** The courts every live division of the competition picked (`eventCandidateCourts`, the one rule) and the courts carrying one of
- *  its fixtures today — Match Day's court list (match-day.ts "Which courts", #93), which picks no more courts than Match Day. */
-async function competitionCourtIds(auth: AuthCtx, competitionId: string, tz: string, now: Date): Promise<string[]> {
-  const { opensAt, expiresAt } = dayBounds(dayKeyInTz(now.getTime(), tz), tz);
-  return withTenant(auth.orgId, async (tx) => {
-    const divisions = await tx<{ id: string; required_court_tags: string[] | null }[]>`
-      select id, required_court_tags from divisions where competition_id = ${competitionId} and archived_at is null`;
-    const picked = [];
-    for (const d of divisions) {
-      const settings = await loadSettings(tx, d.id);
-      picked.push({ id: d.id, courts: settings.config.courts, requiredTags: d.required_court_tags ?? [] });
-    }
-    const today = await tx<{ court_id: string }[]>`
-      select distinct f.court_id from fixtures f join divisions d on d.id = f.division_id
-       where d.competition_id = ${competitionId} and f.court_id is not null
-         and f.scheduled_at >= ${opensAt} and f.scheduled_at < ${expiresAt}`;
-    const ids = new Set((await eventCandidateCourts(tx, picked, today.length > 0)).keys());
-    for (const r of today) ids.add(r.court_id);
-    return [...ids];
-  });
+/** The courts with a live link of this competition: not withdrawn and not yet over at `now` (the test `listCourtStreams` lists them by).
+ *  They stay on Match Day's court list while linked (match-day-courts.ts), so a link can still be stopped or unlinked. The link table is
+ *  sealed (V525: no grant to the tenant role), so this reads on the non-tenant client, scoped to the org in SQL, and is read BEFORE
+ *  any tenant transaction that needs it. */
+export async function liveCourtLinkIds(orgId: string, competitionId: string, now: Date): Promise<ReadonlySet<string>> {
+  const rows = await sql<{ court_id: string }[]>`
+    select distinct court_id from court_stream_links
+     where org_id = ${orgId} and competition_id = ${competitionId} and withdrawn_at is null and expires_at > ${now}`;
+  return new Set(rows.map((r) => r.court_id));
 }
 
 /** The competition's live court links (not withdrawn, not yet over) on its courts, each re-shown with its QR, in court order. */
 export async function listCourtStreams(auth: AuthCtx, competitionId: string, now: Date = new Date()): Promise<CourtStreamShown[]> {
   requireSessionEditor(auth);
-  const tz = resolveVenueTz(null, await orgTz(auth, competitionId));
+  await competitionZone(auth, competitionId); // the 404 for another org's competition
   // As the link is: without streaming.relay the list is 402, the answer the openapi documents (final review m-7). After the 404 above.
   await requireFeature(auth.orgId, "streaming.relay", competitionId);
-  const courtIds = await competitionCourtIds(auth, competitionId, tz, now);
+  // The competition's court ids are Match Day's own (`competitionCourtIds`, match-day-courts.ts: the board's reader), with every court of
+  // its live links among them, so a court Match Day lists is a court this list lists.
+  const linkedCourts = await liveCourtLinkIds(auth.orgId, competitionId, now);
+  const courtIds = await withTenant(auth.orgId, (tx) => competitionCourtIds(tx, competitionId, now, linkedCourts));
   if (courtIds.length === 0) return [];
   return sql.begin(async (tx) => {
     const rows = await linkSelect(
@@ -227,12 +217,6 @@ export async function listCourtStreams(auth: AuthCtx, competitionId: string, now
     for (const r of rows) shown.push(await shownOf(tx, r));
     return shown;
   });
-}
-
-async function orgTz(auth: AuthCtx, competitionId: string): Promise<string | null> {
-  await competitionZone(auth, competitionId); // the 404 for another org's competition
-  const [o] = await sql<{ timezone: string | null }[]>`select timezone from organizations where id = ${auth.orgId}`;
-  return o?.timezone ?? null;
 }
 
 /** The competition and org a link belongs to, for the withdraw route's door (404 when there is no such link). */

@@ -133,7 +133,7 @@ export function notArchivedSql(tx: Tx | postgres.Sql, divisionIdColumn: postgres
 }
 
 /**
- * True unless the match `fixtureIdColumn` names is in play and has had no scoring for 24 hours (#93, #240): the one stale-live
+ * True unless the match `fixtureIdColumn` names is in play and has had no activity for 24 hours (#93, #240): the one stale-live
  * rule the public pages and the hall TV read (`liveStaleSql`, which this asks, never its own 24 hours). Such a match is left as
  * it is, not ended and not changed, and it holds no COURT: whoever forgot to end it must not keep the court from the next match.
  * It still holds its PLAYERS (`heldMatches` without `holdingCourt`): a person is in one match at a time whatever its age, and
@@ -460,7 +460,7 @@ export interface HeldMatch {
   rank: number;
 }
 
-/** `holdingCourt`: what holds a COURT, which leaves out a match in play with no scoring for 24 hours (`notIdleSql`). The default
+/** `holdingCourt`: what holds a COURT, which leaves out a match in play with no activity for 24 hours (`notIdleSql`). The default
  *  is what holds a PERSON, which does not: an idle match keeps its players until it is finished. */
 export async function heldMatches(tx: Tx, opts: { holdingCourt?: boolean } = {}): Promise<HeldMatch[]> {
   const notIdle = opts.holdingCourt === true ? tx`and ${notIdleSql(tx, tx`g.id`)}` : tx``;
