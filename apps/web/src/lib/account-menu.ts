@@ -31,6 +31,10 @@ export interface AccountMenuModel {
   /** Organisation settings: the current org's Settings; null without an org (the "+ New organisation" row already goes to
    *  /orgs/new, a second row to the same place would be a duplicate). */
   settingsHref: string | null;
+  /** Plan & Billing: the current org's billing page, opened directly (owner 2026-12-14), under Organisation settings. Offered to every
+   *  member of the org, exactly as the page admits them (`requireBillingPage`) - a viewer is not refused, so no role filter lives here.
+   *  Null without an org, like `settingsHref`. */
+  billingHref: string | null;
   /** The personal Account tab (a Settings tab, so it needs an org to live under); null without one. */
   profileHref: string | null;
   /** Player home, for a claimed player only. */
@@ -70,6 +74,7 @@ export function accountMenuModel(input: {
     current,
     newOrgHref: NEW_ORG_HREF,
     settingsHref: current ? routes.orgSettings(current.slug) : null,
+    billingHref: current ? routes.billing(current.slug) : null,
     profileHref: current ? routes.orgSettings(current.slug, "account") : null,
     playerHomeHref: input.isPlayer ? routes.me() : null,
   };

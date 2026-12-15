@@ -108,6 +108,8 @@ export async function Nav({ orgSlug }: { orgSlug?: string } = {}) {
         organisation: t(ui, "settings.nav.group.organisation"),
         newOrg: t(dict, "nav.account.newOrg"),
         orgSettings: t(dict, "nav.account.orgSettings"),
+        // The Plan & Billing tab's own label (`payments.planBilling`, the key the settings rail uses), so the two cannot drift.
+        planBilling: t(ui, "payments.planBilling"),
         profile: t(ui, "settings.nav.account"),
         playerHome: t(dict, "nav.playerHome"),
         signOut: t(dict, "nav.signOut"),

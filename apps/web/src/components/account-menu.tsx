@@ -3,7 +3,7 @@
 // The gantry's account menu (owner picked Option A, 2026-11-11; mock of record: nav-account-menu-mocks section A, layout only -
 // built in the house night/cream/lime). ONE trigger at the right end of the bar - the avatar, and from `lg` the display name -
 // replaces the Settings icon, the name, Sign out and the Player home link. It opens who you are, every organisation (the current
-// one ticked; choosing another switches to it), Organisation settings / Account / Player home, and Sign out last.
+// one ticked; choosing another switches to it), Organisation settings / Plan & Billing / Account / Player home, and Sign out last.
 //
 // One DOM, branched: below `md` the panel is a bottom sheet over a scrim with 48px rows (a phone can switch org for the first
 // time - the org chip is hidden there); from `md` the same panel is a ~300px dropdown anchored under the trigger's right edge.
@@ -17,7 +17,7 @@ import Link from "next/link";
 import { useEffect, useId, useRef, useState, type CSSProperties, type KeyboardEvent, type Ref } from "react";
 import { createPortal } from "react-dom";
 import { usePathname } from "next/navigation";
-import { Check, ChevronDown, CircleUserRound, LogOut, Plus, Settings, UserRound } from "lucide-react";
+import { Check, ChevronDown, CircleUserRound, CreditCard, LogOut, Plus, Settings, UserRound } from "lucide-react";
 import { resetOnBfcacheRestore, accountMenuModel, initialsOf, type AccountMenuModel, type AccountMenuOrgInput } from "@/lib/account-menu";
 import { switchActiveOrg } from "@/lib/org-switch";
 import { useSignOut } from "@/components/logout-button";
@@ -30,6 +30,8 @@ export interface AccountMenuLabels {
   organisation: string;
   newOrg: string;
   orgSettings: string;
+  /** The Plan & Billing settings tab (the tab's own label, `payments.planBilling`). */
+  planBilling: string;
   /** The personal Account settings tab. */
   profile: string;
   playerHome: string;
@@ -184,6 +186,12 @@ export function AccountMenuPanel({
             <Link href={model.settingsHref} role="menuitem" data-testid="account-menu-settings" onClick={onClose} className={ITEM}>
               <Settings aria-hidden="true" className={ICON} strokeWidth={1.75} />
               {labels.orgSettings}
+            </Link>
+          ) : null}
+          {model.billingHref ? (
+            <Link href={model.billingHref} role="menuitem" data-testid="account-menu-billing" onClick={onClose} className={ITEM}>
+              <CreditCard aria-hidden="true" className={ICON} strokeWidth={1.75} />
+              {labels.planBilling}
             </Link>
           ) : null}
           {model.profileHref ? (
