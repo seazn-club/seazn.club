@@ -75,7 +75,11 @@ vi.mock("@/server/usecases/billing-manage", () => ({
   getPassPurchases: async () => [],
 }));
 vi.mock("@/server/usecases/credits-tab", () => ({ getCreditsTab: async () => ({ grantResetsInDays: 3 }) }));
-vi.mock("@/server/usecases/entitlement-freeze", () => ({ countActiveCompetitions: async () => 0, countPublicDashboards: async () => 0 }));
+vi.mock("@/server/usecases/entitlement-freeze", () => ({
+  countActiveCompetitions: async () => 0,
+  countPublicDashboards: async () => 0,
+  countClubsAndTeams: async () => ({ clubs: 0, teams: 0 }),
+}));
 // `isPaidPlan` is the REAL one (an unknown plan key is Community there, not paid); the rest are the page's other reads, stubbed.
 vi.mock("@/lib/entitlements", async (importOriginal) => {
   const { isPaidPlan } = await importOriginal<typeof import("@/lib/entitlements")>();

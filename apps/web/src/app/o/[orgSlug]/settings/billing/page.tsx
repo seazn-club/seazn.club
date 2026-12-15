@@ -27,8 +27,11 @@ import { InvoiceList } from "@/components/billing-invoice-list";
 import { getCreditsTab } from "@/server/usecases/credits-tab";
 import {
   countActiveCompetitions,
+  countClubsAndTeams,
   countPublicDashboards,
 } from "@/server/usecases/entitlement-freeze";
+import { usageRows } from "@/lib/billing-usage";
+import { BillingUsageBars } from "@/components/billing-usage-bars";
 import { type Subscription } from "@/lib/types";
 import { getLimit, isPaidPlan, isPlanLapsed, orgPlanKey } from "@/lib/entitlements";
 import { knownPlanKey } from "@/lib/plan-keys";
@@ -47,7 +50,6 @@ import { preferredCurrency } from "@/lib/currency-server";
 import { planLabel } from "@/lib/plan-label";
 import { PoweredByStripe } from "@/components/powered-by-stripe";
 import { Tip } from "@/components/ui/tip";
-import Link from "@/components/ui/console-link";
 import { BillingGroupPanel } from "@/components/billing-group-panel";
 import { planFeeBps } from "@/server/usecases/registrations";
 import { loadPricingMatrix } from "@/lib/pricing-matrix-server";
@@ -184,16 +186,29 @@ export default async function BillingPage({
   // beside it never grew a status or pass clause at all and went on metering
   // archived seasons. Agreeing copies are the defect, so there are none: see
   // `quotaCount`.
+  //
+  // Clubs and teams are the same story: `createClub` / `createTeam` enforce with `countClubs` / `countTeams` and this page meters with the
+  // same two (`countClubsAndTeams`), so the five bars below are five caps each read once, with the count each cap is enforced with.
   const competitionsActive = await countActiveCompetitions(orgId);
   const dashboardsPublic = await countPublicDashboards(orgId);
+  const { clubs: clubsCount, teams: teamsCount } = await countClubsAndTeams(orgId);
   const [counts] = await sql<{ members: number }[]>`
     select (select count(*)::int from org_members m
       where m.org_id = ${orgId}) as members`;
-  const [competitionsLimit, dashboardsLimit, membersLimit] = await Promise.all([
+  const [competitionsLimit, dashboardsLimit, membersLimit, teamsLimit, clubsLimit] = await Promise.all([
     getLimit(orgId, "competitions.max_active"),
     getLimit(orgId, "dashboard.public.max"),
     getLimit(orgId, "members.max"),
+    getLimit(orgId, "teams.max"),
+    getLimit(orgId, "clubs.max"),
   ]);
+  const usage = usageRows({
+    competitions: { current: competitionsActive, limit: competitionsLimit },
+    dashboards: { current: dashboardsPublic, limit: dashboardsLimit },
+    members: { current: counts?.members ?? 0, limit: membersLimit },
+    teams: { current: teamsCount, limit: teamsLimit },
+    clubs: { current: clubsCount, limit: clubsLimit },
+  });
 
   const trialDays = daysUntil(sub?.trial_end ?? null);
   const currency = await preferredCurrency(orgId);
@@ -564,42 +579,15 @@ export default async function BillingPage({
           />
         )}
 
-        {/* Usage */}
+        {/* Usage: five meters (competitions, dashboards, members, teams, clubs) and ONE link to the credits wallet. It opens Seazn credits,
+            the side the Credits tab leads with; the AI side is one tap away on the tab's own switch. A meter is read-only information, so
+            it is drawn for every viewer, a covered guest owner included. */}
         <section className="card mb-6 p-5">
           <h2 className="mb-4 text-xs font-semibold uppercase tracking-wide text-purple-600">
             {t(dict, "billing.usage")}
           </h2>
-          <div className="space-y-3">
-            <UsageRow
-              label={t(dict, "billing.usage.competitions")}
-              current={competitionsActive}
-              limit={competitionsLimit}
-            />
-            <UsageRow
-              label={t(dict, "billing.usage.dashboards")}
-              current={dashboardsPublic}
-              limit={dashboardsLimit}
-            />
-            <UsageRow
-              label={t(dict, "billing.usage.members")}
-              current={counts?.members ?? 0}
-              limit={membersLimit}
-            />
-          </div>
+          <BillingUsageBars rows={usage} dict={dict} manageCreditsHref={routes.creditsStream(orgSlug)} />
         </section>
-
-        {/* AI credits moved to their own Settings tab (/settings/credits). A
-            payer lands on billing, so leave a pointer to the wallet here. It
-            names the AI side: the tab's default side is Streaming. */}
-        <Link
-          href={routes.creditsAi(orgSlug)}
-          className="card mb-6 flex items-center justify-between gap-3 p-5 transition hover:border-purple-200 hover:bg-purple-50/40"
-        >
-          <span className="text-sm font-medium text-slate-700">
-            {t(dict, "billing.credits.link")}
-          </span>
-          <span aria-hidden className="text-lg text-purple-500">→</span>
-        </Link>
 
         {/* Event Pass — directly under the meter it moves: a passed
             competition stops counting against competitions.max_active. */}
@@ -723,43 +711,5 @@ export default async function BillingPage({
         )}
       </SettingsShell>
     </>
-  );
-}
-
-function UsageRow({
-  label,
-  current,
-  limit,
-  note,
-}: {
-  label: string;
-  current: number | null;
-  limit: number | null;
-  note?: string;
-}) {
-  const unlimited = limit === null;
-  const pct = unlimited || current === null ? null : Math.min((current / limit) * 100, 100);
-
-  return (
-    <div>
-      <div className="flex justify-between text-sm">
-        <span className="text-slate-600">
-          {label}
-          {note && <span className="ml-1 text-xs text-slate-500">({note})</span>}
-        </span>
-        <span className="font-medium text-slate-800">
-          {current !== null ? `${current} / ` : ""}
-          {unlimited ? "∞" : limit}
-        </span>
-      </div>
-      {pct !== null && (
-        <div className="mt-1 h-1.5 w-full rounded-full bg-slate-100">
-          <div
-            className={`h-1.5 rounded-full ${pct >= 90 ? "bg-amber-500" : "bg-purple-400"}`}
-            style={{ width: `${pct}%` }}
-          />
-        </div>
-      )}
-    </div>
   );
 }

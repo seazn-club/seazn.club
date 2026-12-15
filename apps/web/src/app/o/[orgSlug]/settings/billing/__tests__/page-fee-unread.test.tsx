@@ -70,7 +70,11 @@ vi.mock("@/server/usecases/billing-manage", () => ({
   getPassPurchases: async () => [],
 }));
 vi.mock("@/server/usecases/credits-tab", () => ({ getCreditsTab: async () => ({ grantResetsInDays: 3 }) }));
-vi.mock("@/server/usecases/entitlement-freeze", () => ({ countActiveCompetitions: async () => 0, countPublicDashboards: async () => 0 }));
+vi.mock("@/server/usecases/entitlement-freeze", () => ({
+  countActiveCompetitions: async () => 0,
+  countPublicDashboards: async () => 0,
+  countClubsAndTeams: async () => ({ clubs: 0, teams: 0 }),
+}));
 vi.mock("@/lib/entitlements", () => ({
   getLimit: async () => null,
   // The one definition: Pro is paid; Community and every key the product does not know are not.

@@ -11,6 +11,7 @@ import { HttpError } from "@/lib/errors";
 import { assertWithinLimit, getLimit, requireFeature } from "@/lib/entitlements";
 import { supabaseAdmin } from "@/lib/supabase-admin";
 import { resolveEntrantBadge } from "@/lib/entrant-badge";
+import { countTeams } from "@/server/usecases/entitlement-freeze";
 import type { z } from "zod";
 import type { EntrantMemberInput } from "@/server/api-v1/schemas";
 import type { AuthCtx } from "@/server/api-v1/auth";
@@ -92,8 +93,7 @@ export async function createTeam(
       const [club] = await tx`select 1 from clubs where id = ${input.club_id}`;
       if (!club) throw new HttpError(404, "club not found");
     }
-    const [{ n }] = await tx<{ n: number }[]>`select count(*)::int as n from teams`;
-    assertWithinLimit(teamCap, "teams.max", n + 1);
+    assertWithinLimit(teamCap, "teams.max", (await countTeams(tx)) + 1);
     const [team] = await tx<TeamRow[]>`
       insert into teams (org_id, name, short_name, club_id)
       values (${auth.orgId}, ${input.name}, ${input.short_name ?? null}, ${input.club_id ?? null})

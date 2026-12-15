@@ -12,7 +12,7 @@ Every plan runs the same product. Scoring, scheduling, remote scoring from any p
 Open **Settings** and choose **Plan & Billing**.
 
 - **Current plan** names your plan and its status.
-- **Usage** counts your active competitions, public dashboards and team members against your plan's limits. ∞ means there is no limit.
+- **Usage** has five bars: active competitions, public dashboards, team members, teams and clubs, each against your plan's limit. A bar shows how many you use of the limit, or "no limit" when your plan has none, and turns amber when it is nearly full. **Manage credits** under the bars opens your credits.
 - On Community, the person who pays for the organisation also sees **Upgrade to Pro**, with the two plans side by side.
 
 ![The Upgrade to Pro section on Plan & Billing: a Community card with ticks for what it includes and crosses for branded exports, theme colour and live scores updating instantly, a Pro card listing what it adds, and the Start free trial button.](/help/billing/plans-upgrade.webp "What a Community organisation's payer sees on Plan & Billing.")
@@ -26,6 +26,8 @@ Open **Settings** and choose **Plan & Billing**.
 | Teams or players per division | {{plan:entrants.per_division.max:community}} | {{plan:entrants.per_division.max:pro}} |
 | Team members | {{plan:members.max:community}} | {{plan:members.max:pro}} |
 | Public dashboards | {{plan:dashboard.public.max:community}} | {{plan:dashboard.public.max:pro}} |
+| Teams | {{plan:teams.max:community}} | {{plan:teams.max:pro}} |
+| Clubs | {{plan:clubs.max:community}} | {{plan:clubs.max:pro}} |
 | Organisations on one bill | {{plan:orgs.max_owned:community}} | {{plan:orgs.max_owned:pro}} |
 | AI credits a month | {{plan:ai.credits.monthly:community}} | {{plan:ai.credits.monthly:pro}} |
 | Free Seazn credits a month | {{plan:streaming.credits.monthly:community}} | {{plan:streaming.credits.monthly:pro}} |
@@ -102,5 +104,5 @@ Stripe's own card processing fee is separate. Once a competition takes its first
 
 {{#onsale event_pass}}
 > **Example**
-> Riverside Racquets is on Community and runs Autumn Open and Club Championship. **Usage** shows **Active competitions 2 / {{plan:competitions.max_active:community}}**. They buy an Event Pass for Autumn Open, and the count drops to 1, because a competition with a pass does not count while the pass lasts. They can now create more competitions until **Usage** is back at the limit. Creating one more after that is refused until they finish or archive one. When the pass ends, Autumn Open counts again. If one of its divisions is still under way then, it stays out of the count for up to {{pass:underway}} longer.
+> Riverside Racquets is on Community and runs Autumn Open and Club Championship. **Usage** shows **Active competitions 2 of {{plan:competitions.max_active:community}}**. They buy an Event Pass for Autumn Open, and the count drops to 1, because a competition with a pass does not count while the pass lasts. They can now create more competitions until **Usage** is back at the limit. Creating one more after that is refused until they finish or archive one. When the pass ends, Autumn Open counts again. If one of its divisions is still under way then, it stays out of the count for up to {{pass:underway}} longer.
 {{/onsale}}

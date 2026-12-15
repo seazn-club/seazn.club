@@ -60,7 +60,11 @@ vi.mock("@/server/usecases/billing-manage", () => ({
   getPassPurchases: async () => [],
 }));
 vi.mock("@/server/usecases/credits-tab", () => ({ getCreditsTab: async () => ({ grantResetsInDays: 3 }) }));
-vi.mock("@/server/usecases/entitlement-freeze", () => ({ countActiveCompetitions: async () => 0, countPublicDashboards: async () => 0 }));
+vi.mock("@/server/usecases/entitlement-freeze", () => ({
+  countActiveCompetitions: async () => 0,
+  countPublicDashboards: async () => 0,
+  countClubsAndTeams: async () => ({ clubs: 0, teams: 0 }),
+}));
 vi.mock("@/lib/entitlements", async (importOriginal) => {
   const { isPaidPlan } = await importOriginal<typeof import("@/lib/entitlements")>();
   return { getLimit: async () => null, isPaidPlan, isPlanLapsed: () => false, orgPlanKey: async () => h.planKey };

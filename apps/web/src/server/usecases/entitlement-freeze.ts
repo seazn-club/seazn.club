@@ -255,6 +255,30 @@ export async function countPublicDashboards(
   );
 }
 
+/**
+ * How many clubs count against `clubs.max`, inside the caller's tenant transaction. THE count: `createClub` enforces with it and the
+ * billing page's usage bar meters with it (`countClubsAndTeams`), so the meter and the cap are two faces of one fact and neither has a
+ * second `select count(*)` to drift from. The row-level policy scopes `clubs` to the tenant, so this counts the organisation's own clubs.
+ */
+export async function countClubs(t: Tx): Promise<number> {
+  const [row] = await t<{ n: number }[]>`select count(*)::int as n from clubs`;
+  return row?.n ?? 0;
+}
+
+/**
+ * How many teams count against `teams.max`: every team of the organisation, a standalone one (no club) as much as one under a club.
+ * Same contract as `countClubs`: the one count `createTeam` enforces with and the billing page meters with.
+ */
+export async function countTeams(t: Tx): Promise<number> {
+  const [row] = await t<{ n: number }[]>`select count(*)::int as n from teams`;
+  return row?.n ?? 0;
+}
+
+/** The billing page's two meters in one tenant transaction (the page holds an org id, the counters want a transaction). */
+export async function countClubsAndTeams(orgId: string): Promise<{ clubs: number; teams: number }> {
+  return withTenant(orgId, async (t) => ({ clubs: await countClubs(t), teams: await countTeams(t) }));
+}
+
 export interface FreezeCandidate {
   id: string;
   lastActiveAt: string | Date;

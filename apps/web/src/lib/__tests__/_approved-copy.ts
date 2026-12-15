@@ -314,6 +314,7 @@ export const APPROVED_EVENT_PASS_INVENTORY: string[] = [
 // RE-APPROVED 2026-12-07 (plan-limits F4 fix round 1): the Event Pass section, the pass row of the fee table, the sentence that explains that row and the Riverside example each sit
 // in their own {{#onsale event_pass}} block, so the page stops offering a pass while it is off sale (lib/on-sale.ts). Nothing else on the page moved.
 // APPROVED 2026-12-13 by owner (plan-limits PR 4 D2 fix 1, M6): one paragraph added after 'When you reach a limit': how many courts stream at once, through the plan tokens (Community, Pro, Event Pass), and that an OBS stream does not count. Read in full; nothing else on the page moved.
+// Re-approved by the implementer 2026-12-15 (plan-billing-redesign PR 6, Task 8; owner read pending): the Usage bullet now names the five bars (competitions, dashboards, members, teams, clubs), "N of M" / "no limit", amber when nearly full, and the Manage credits link; the limits table gains Teams and Clubs rows (plan tokens teams.max, clubs.max, the same two the Usage bars read through getLimit); the Riverside example reads "2 of N" as the bar draws it. Read against components/billing-usage-bars.tsx and lib/billing-usage.ts.
 export const APPROVED_PLANS_INVENTORY: string[] = [
   // APPROVED 2026-12-14 by owner (plan-limits PR 5 E3b): the closing section, now 'When Pro is not enough' (two things no plan sells, switched on by our team, read against lib/feature-copy.ts STAFF_GRANTED_FEATURES). Read in full.
   // Re-approved by the implementer for the Enterprise removal, 2026-12-14 (plan-limits PR 5 E3b; owner read pending), Enterprise removed from every surface: the description (surface 2), the limits table (one column fewer: Community and Pro, every figure still a plan token), and the fee table's last row removed.
@@ -332,7 +333,7 @@ export const APPROVED_PLANS_INVENTORY: string[] = [
   "a1330a9ad92e694e",
   "fffb7fb8767c562c",
   "c4a523618fddf525",
-  "5abd5d7c49b2abf8",
+  "eeab9d246cbfed18",
   "30b74e6a4b004fc6",
   "a64ebcd3955a998f",
   "0a643f38160e341c",
@@ -343,6 +344,8 @@ export const APPROVED_PLANS_INVENTORY: string[] = [
   "7100b700a99107b4",
   "885e32db7b02f497",
   "61dfc6b7516447ab",
+  "2435debb0be9451f",
+  "861c87da6f9891d6",
   "dbd852c47d3e7828",
   "10408b5aff5e5b86",
   "3ab04ac744228dfb",
@@ -391,7 +394,7 @@ export const APPROVED_PLANS_INVENTORY: string[] = [
   "a2273408e56ca0ec",
   "9f02f03d3e03b9a1",
   "efce02dd02f3bce1",
-  "58b0bca6b1880bc2",
+  "c6e999a2c385aede",
 ];
 
 /**

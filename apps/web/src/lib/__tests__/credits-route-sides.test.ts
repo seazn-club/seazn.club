@@ -1,17 +1,17 @@
 // Settings → Credits has two sides, and since 2026-11-11 the bare URL opens STREAMING (owner: streaming credits come first).
 // A link whose context is AI credits therefore has to name the AI side (`routes.creditsAi`) — the bare `routes.credits`
-// would now land an owner who clicked "Manage AI credits" on match credits.
+// would now land an owner who clicked an AI-credits link on match credits.
 //
 // Two things are pinned here:
 //   1. each route helper lands on the side its name promises, as the Credits PAGE's own parser (`creditsKindOf`) reads the
 //      URL — not as this file reads it;
 //   2. every production call site of the three helpers is classified below. A new call site fails until someone decides
-//      which side its context is; a classified one that moved helper fails too. The AI-labelled link on the billing page is
-//      additionally checked against its own label.
+//      which side its context is; a classified one that moved helper fails too. The billing page's one Manage credits link
+//      (Plan & Billing redesign, 2026-12-14: it opens Seazn credits, the side the Credits tab leads with) is additionally checked.
 //
 // Mutant table (each applied once by hand):
 //   S1 default side   `routes.credits` → `?kind=ai` / `creditsKindOf` default "ai"   → "each helper lands on the side its name promises"
-//   S2 billing link   the billing page's "Manage AI credits" back to `routes.credits` → "the billing page's AI-credits link names the AI side"
+//   S2 billing link   the billing page's "Manage credits" off `routes.creditsStream` → "the billing page's Manage credits link names the Seazn credits side"
 import { describe, expect, it } from "vitest";
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import path from "node:path";
@@ -55,7 +55,7 @@ const CLASSIFIED: Record<string, Partial<Record<Helper, { n: number; why: string
     creditsAi: { n: 1, why: "the switch's AI item" },
   },
   "app/o/[orgSlug]/settings/billing/page.tsx": {
-    creditsAi: { n: 1, why: "\"Manage AI credits\" on the billing page" },
+    creditsStream: { n: 1, why: "\"Manage credits\" on the billing page: the Seazn credits wallet (owner 2026-12-14); the AI side is one tap away on the tab's own switch" },
   },
   "app/api/billing/relay-checkout/route.ts": {
     creditsStream: { n: 1, why: "the match-credit checkout's return appends &checkout=…, so it needs a URL with a query" },
@@ -102,16 +102,18 @@ describe("Settings → Credits: which side each link opens", () => {
     expect(found, "an unclassified or moved call site: decide whether its context is AI credits (creditsAi) or streaming").toEqual(want);
   });
 
-  it("the billing page's AI-credits link names the AI side (S2)", () => {
+  it("the billing page's Manage credits link names the Seazn credits side (S2)", () => {
     const text = readFileSync(path.join(SRC, "app/o/[orgSlug]/settings/billing/page.tsx"), "utf8");
-    const at = text.indexOf('"billing.credits.link"');
-    expect(at, "the link's label is still on the page").toBeGreaterThan(-1);
-    // The <Link> that carries the label: from its opening tag to the label.
-    const open = text.lastIndexOf("<Link", at);
-    expect(open).toBeGreaterThan(-1);
-    const link = text.slice(open, at);
-    expect(link).toContain("routes.creditsAi(orgSlug)");
-    expect(link).not.toMatch(/routes\.credits\(/);
+    const at = text.indexOf("manageCreditsHref=");
+    expect(at, "the page hands the usage bars the link's address").toBeGreaterThan(-1);
+    // The prop's own expression: from its name to the end of the JSX element it sits in.
+    const prop = text.slice(at, text.indexOf("/>", at));
+    expect(prop).toContain("routes.creditsStream(orgSlug)");
+    expect(prop).not.toMatch(/routes\.credits\(|routes\.creditsAi\(/);
+    // ...and the component draws that address under the "Manage credits" label.
+    const bars = readFileSync(path.join(SRC, "components/billing-usage-bars.tsx"), "utf8");
+    expect(bars).toContain("href={manageCreditsHref}");
+    expect(bars).toContain('"billing.credits.manage"');
   });
 
   it("the help articles tell the page's story: it opens on the stream side (Seazn credits), listed first, and has no Invite & earn card (H1)", () => {

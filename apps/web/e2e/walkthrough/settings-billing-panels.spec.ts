@@ -420,12 +420,15 @@ test("the credits CSV export appears only once the wallet has ledger history, an
       "a new org is bootstrapped a monthly grant (lib/auth.ts createOrgForUser) — with an empty wallet the positive arm below proves nothing",
     ).toBeGreaterThan(0);
 
-    // Reached the way a payer does: from the billing page's "Manage AI credits", which names the AI side — the Credits
-    // tab's bare URL opens Streaming (owner, 2026-11-11).
+    // Reached the way a payer does: from the billing page's "Manage credits", which names the Seazn credits side
+    // (owner, 2026-12-14; plan-billing-redesign PR 6, Task 8), then the Credits tab's own switch to the AI side.
     await page.goto(routes.billing(wallet.slug));
-    const manage = page.getByRole("link", { name: ui("billing.credits.link"), exact: true });
-    await expect(manage).toHaveAttribute("href", routes.creditsAi(wallet.slug), { timeout: READ_MS });
+    const manage = page.getByTestId("billing-usage-credits");
+    await expect(manage).toHaveText(ui("billing.credits.manage"), { timeout: READ_MS });
+    await expect(manage).toHaveAttribute("href", routes.creditsStream(wallet.slug));
     await manage.click();
+    await expect(page).toHaveURL((u) => `${u.pathname}${u.search}` === routes.creditsStream(wallet.slug));
+    await page.getByTestId("credits-kind-ai").click();
     await expect(page).toHaveURL((u) => `${u.pathname}${u.search}` === routes.creditsAi(wallet.slug));
     const credits = page.locator("[data-credits]");
     await expect(credits).toBeVisible({ timeout: READ_MS });
