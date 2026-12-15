@@ -109,7 +109,6 @@ const consoleProps: Parameters<typeof AiConsole>[0] = {
     pinned: 0,
     entrants: [],
     activeEntrants: 0,
-    officialsWithBlackout: 0,
   },
   fixtures: [],
   scheduleFrozen: false,

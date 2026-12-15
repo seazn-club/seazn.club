@@ -130,7 +130,6 @@ const baseProps = (stages: BoardStage[] = TWO_STAGES): BoardProps =>
     currency: "usd",
     competitionStart: "2026-08-01",
     competitionEnd: "2026-08-02",
-    officialsWithBlackout: 0,
     competition: { id: "c1", divisionSettings: { d1: SETTINGS } },
   }) as unknown as BoardProps;
 

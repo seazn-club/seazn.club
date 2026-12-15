@@ -30,7 +30,7 @@ Then choose a run type:
 - **Refine** adjusts the current proposal. It is switched off until you have one: **Refine needs a proposal first — generate one, then adjust it.**
 - **Repair** fixes just the matches that need it. When some do, the board offers **Fix with AI** with a line such as **2 fixtures need repair**.
 
-Before you run, the **Before you run** checklist shows what the planner will work with: **Courts**, **Session windows**, **Blackouts**, **Constraints**, **Movable fixtures**, **Officials** and **Pinned**. A warning links you to where to fix it, for example **No windows set — the AI treats any time as fair game.** with a **Set up** link.
+Before you run, the **Before you run** checklist shows what the planner will work with: **Courts**, **Session windows**, **Blackouts**, **Constraints**, **Movable fixtures** and **Pinned**. A warning links you to where to fix it, for example **No windows set — the AI treats any time as fair game.** with a **Set up** link.
 
 ## The path to a timetable
 

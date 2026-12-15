@@ -107,13 +107,8 @@ export default async function DivisionSchedulePage({
   // the read straddles two orgs, which `withTenant` cannot express), so the
   // fewer tabs that trigger it, the fewer times that read runs at all.
   // `officialsMeta` below was already gated this way.
-  //
-  // Blackouts are the exception: the board's AI preflight line ("N with
-  // blackout dates", ai-preflight.tsx) is fed by ScheduleBoard's
-  // `officialsWithBlackout`, which is this list de-duplicated. Deferring it off
-  // the board would silently show 0 there, so it loads on board too.
   const wantsOfficials = tab === "officials";
-  const wantsBlackouts = tab === "officials" || tab === "board";
+  const wantsBlackouts = tab === "officials";
   const [
     competition,
     stages,
@@ -357,7 +352,6 @@ export default async function DivisionSchedulePage({
               venueCap={venueLabel(division.sport_key)}
               venues={boardVenues}
               showSettings={false}
-              officialsWithBlackout={new Set(blackouts.map((b) => b.official_id)).size}
               viewerPlan={viewerPlan}
             />
             </RungConfigProvider>

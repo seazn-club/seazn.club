@@ -97,7 +97,6 @@ const props = (venueCap: string) =>
     constraintsAllowed: true,
     competitionStart: "2026-08-01",
     competitionEnd: "2026-08-02",
-    officialsWithBlackout: 0,
     venueCap,
   }) as unknown as Parameters<typeof ScheduleBoard>[0];
 

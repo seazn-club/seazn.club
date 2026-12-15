@@ -3,10 +3,9 @@
 // The JOINT AI console (#350 §9) — the competition board's own dock.
 //
 // It is a sibling of `ai-console.tsx`, not a mode of it. The division console is
-// a four-step wizard over two phases (schedule, then officials); a joint run is
-// ONE phase over several divisions — officials stay per division by design
-// decision — so a shared component would have been a wizard with three of its
-// four steps switched off. What the two DO share is everything that touches
+// a three-step wizard (ask, response, apply); a joint run is ONE phase over
+// several divisions, so a shared component would have been a wizard with most
+// of its steps switched off. What the two DO share is everything that touches
 // money: `quoteFor`, the receipt, and the rung semantics, all imported.
 //
 // The design is the division console's chrome with one addition, because that is

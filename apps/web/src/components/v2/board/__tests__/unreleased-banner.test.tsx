@@ -525,7 +525,6 @@ const baseProps = (over: Partial<BoardProps> = {}): BoardProps =>
     currency: "usd",
     competitionStart: "2026-08-01",
     competitionEnd: "2026-08-02",
-    officialsWithBlackout: 0,
     competition: { id: "c1", divisionSettings: { d1: DIV_SETTINGS, d2: DIV_SETTINGS } },
     ...over,
   }) as unknown as BoardProps;

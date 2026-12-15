@@ -159,7 +159,6 @@ const briefArgs = (over: Partial<Parameters<typeof buildAiBrief>[0]> = {}) => ({
   boardFixtures: [fx({ id: "a" }), fx({ id: "b" })],
   activeEntrantCounts: { d1: 12, d2: 99 },
   entrantNames: { e1: "Bea", e2: "Ada" },
-  officialsWithBlackout: 0,
   ...over,
 });
 

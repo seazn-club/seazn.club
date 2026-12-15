@@ -9,6 +9,8 @@ A run ends with a proposal on the console, not on the board. You read it, then a
 
 ![The AI Schedule console after a run on a four-player league. Brief is ticked and Schedule is the current step of three. Below are the checking trace ending in CLEAN with 0 blocking, the six placed matches under Why it did that, and the Continue to apply and Refine buttons.](/help/scheduling/ai-review.webp "A finished run: the checking trace, the placed matches under Why it did that, and the Continue to apply button.")
 
+The picture is a run with nothing to review, shown without its Summary card, so it has no **To review** list.
+
 ## While it runs
 
 After you choose **Run with these rules**, the console says **Working on your schedule…** with a timer and **usually 1–5 minutes**. A 15-match league took about 75 seconds. A strip of four stages tracks the run: **Draft**, **Plan**, **Referee** and **Ready**.

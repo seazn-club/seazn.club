@@ -24,8 +24,15 @@ export type AiStep = "brief" | "schedule" | "officials" | "apply";
  * Owner, 2026-12-06: AI scheduling is ask, response, apply, with no officials
  * step "for now". Off means the stepper lists three steps and nothing the
  * organiser can press leads to the officials step. The reducer still accepts
- * `"officials"`, and its component, its use case and their tests stay, so
- * turning this back on is one edit here.
+ * `"officials"`, and its component, its use case and their tests stay.
+ *
+ * Turning it back on takes more than flipping this constant: the response step
+ * (`ScheduleStep` in ai-console.tsx) now has only a "Continue to apply" button
+ * and does not read it, so the "Assign officials" button and its
+ * `board.ai.next.officials` string (removed from all four dictionaries) have to
+ * come back, and the "Before you run" officials row (ai-preflight.tsx) is gone
+ * too. The apply step shows the officials lines and buttons by itself once an
+ * officials draft exists.
  */
 export const AI_OFFICIALS_STEP = false;
 
@@ -358,7 +365,7 @@ export function aiConsoleReducer(s: AiConsoleState, a: AiConsoleAction): AiConso
           : {};
       // Brief is always reachable (go back and re-brief). Every downstream step
       // needs a schedule plan to exist — including apply, which is reachable
-      // from schedule with officials skipped.
+      // straight from schedule.
       if (a.step === "brief") return { ...s, ...cleared, step: "brief" };
       if (!s.schedulePlan) return s; // gated no-op
       return { ...s, ...cleared, step: a.step };

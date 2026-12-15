@@ -100,8 +100,6 @@ export interface AiBriefContext {
   /** Entrants the SERVER prices on: this division's, `status not in
    *  ('withdrawn','disqualified')` (usecases/schedule-ai/). */
   activeEntrants: number;
-  /** Officials with at least one blackout date (M in "N officials, M with …"). */
-  officialsWithBlackout: number;
 }
 
 /** The fixture fields `inScope` reads — a structural subset of BoardFixture. */
@@ -464,11 +462,11 @@ export function AiConsole({
   // Phase B (officials) wishes — a separate list so switching steps never mixes
   // the two phases' chips.
   const [officialsWishes, setOfficialsWishes] = useState<OfficialsWish[]>([]);
-  // Fetched once on open (design/v4/03): officials roster size (pre-flight) and
-  // the last AI-sourced apply (recall strip). Neither bloats the board payload.
-  // Full roster (id + display name) — the pre-flight count, the officials-grid
-  // name resolution, and the "{official} only …" wish picker all read it. Kept
-  // out of the board's initial payload; fetched once on open (gap 15).
+  // Fetched once on open (design/v4/03): the officials roster and the last
+  // AI-sourced apply (recall strip). Neither bloats the board payload.
+  // Full roster (id + display name) — the (switched-off) officials step's grid
+  // name resolution and its "{official} only …" wish picker read it. Kept out
+  // of the board's initial payload; fetched once on open (gap 15).
   const [roster, setRoster] = useState<OfficialsRosterEntry[] | null>(null);
   const [lastRun, setLastRun] = useState<AiLastResult | null>(null);
   // The division's current full scheduling config (incl. constraints, which the
@@ -491,7 +489,6 @@ export function AiConsole({
       cancelled = true;
     };
   }, [divisionId]);
-  const rosterCount = roster?.length ?? null;
 
   // Apply step (Task 15): the in-flight flag drives the button spinner without
   // touching the run state (so `busy`'s plan-run gating stays independent); the
@@ -540,11 +537,8 @@ export function AiConsole({
     constraintsSet: brief.constraintsSet,
     movable: brief.movableFixtures.length,
     pinned: brief.pinned,
-    officials: rosterCount,
-    officialsBlackout: brief.officialsWithBlackout,
     settingsHref: `${pathname}?tab=settings`,
     courtsHref: `${pathname}?tab=courts`,
-    officialsHref: `${pathname}?tab=officials`,
   };
   // Instruction that produced the on-screen proposal — lets a refine turn send
   // the right `prior.instruction` when it round-trips the previous assignments.

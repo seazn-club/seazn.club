@@ -153,7 +153,6 @@ export function buildAiBrief(input: {
   boardFixtures: BoardFixture[];
   activeEntrantCounts: Record<string, number>;
   entrantNames: Record<string, string>;
-  officialsWithBlackout: number;
 }): AiBriefContext {
   const { cfg, divisions, boardFixtures, activeEntrantCounts } = input;
   const single = divisions.length === 1 ? (divisions[0] as BoardDivision) : null;
@@ -173,7 +172,6 @@ export function buildAiBrief(input: {
     entrants: Object.entries(input.entrantNames)
       .map(([id, name]) => ({ id, name }))
       .sort((a, b) => a.name.localeCompare(b.name)),
-    officialsWithBlackout: input.officialsWithBlackout,
   };
 }
 
@@ -467,10 +465,6 @@ interface Props {
   /** Render the inline settings card. The division schedule page turns this
    *  off and hosts the settings on its constraints tab instead. */
   showSettings?: boolean;
-  /** Officials with at least one blackout date (page-loaded official
-   *  availability), for the AI console pre-flight's "N officials, M with
-   *  blackout dates" row. Optional so non-schedule-page callers can omit it. */
-  officialsWithBlackout?: number;
   /**
    * The competition this board belongs to, and every division's own schedule
    * settings — ONE prop, deliberately, because the two are useless apart and
@@ -539,7 +533,6 @@ export function ScheduleBoard({
   venueCap = "Court",
   venues = [],
   showSettings = true,
-  officialsWithBlackout = 0,
   competition,
   viewerPlan,
   ...props
@@ -863,8 +856,6 @@ export function ScheduleBoard({
 
   // Live brief inputs for the AI console (pre-flight card + chip pickers +
   // the confirm card's price), derived from data the board already holds.
-  // Officials come from a fetch-on-open in the console; only their blackout
-  // count is threaded (page-loaded, no client route).
   const aiBrief = useMemo<AiBriefContext>(
     () =>
       buildAiBrief({
@@ -873,9 +864,8 @@ export function ScheduleBoard({
         boardFixtures: actions.board,
         activeEntrantCounts,
         entrantNames,
-        officialsWithBlackout,
       }),
-    [cfg, divisions, actions.board, entrantNames, activeEntrantCounts, officialsWithBlackout],
+    [cfg, divisions, actions.board, entrantNames, activeEntrantCounts],
   );
 
   // The fixtures a proposal is diffed and ghosted against: THE division's on a
