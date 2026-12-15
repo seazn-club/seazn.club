@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { test, expect, type APIRequestContext } from "@playwright/test";
-import { TAG, apiJson, divisionPath, expectNoHorizontalScroll, seedVenueWithCourts } from "./helpers";
+import { TAG, apiJson, divisionPath, expectNoHorizontalScroll, openBoardAdvanced, seedVenueWithCourts } from "./helpers";
 
 // Review 4 of #857 (Major), end to end over the real rail: the board read
 // (`listDivisionFixturesForBoard`) flags a match that holds a result while its
@@ -179,6 +179,8 @@ for (const width of [1280, 320]) {
         patched.push(r.url().split("/").pop()!);
       }
     });
+    // The whole-day shift sits inside the board's Advanced panel (division board only).
+    await openBoardAdvanced(page);
     await page.getByRole("button", { name: "+15m", exact: true }).click();
 
     await expect(page.getByText(KEPT_ONE, { exact: true })).toBeVisible({ timeout: 20_000 });

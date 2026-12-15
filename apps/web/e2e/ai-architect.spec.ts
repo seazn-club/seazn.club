@@ -11,6 +11,7 @@ import {
   getAiScheduleApply,
   getFixtureScheduleSources,
   divisionPath,
+  openBoardAdvanced,
   seedVenueWithCourts,
   upcomingUtcDay,
 } from "./helpers";
@@ -178,6 +179,8 @@ async function seedAiDivision(
 
 /** Open the docked console from the board's launch button. */
 async function openConsole(page: Page): Promise<void> {
+  // The launch button sits inside the board's Advanced panel.
+  await openBoardAdvanced(page);
   await page.getByRole("button", { name: "AI Schedule", exact: true }).click();
   await expect(page.getByRole("region", { name: "AI Schedule" })).toBeVisible();
 }
@@ -864,6 +867,7 @@ test("competition board: pick divisions → price the batch → run → review �
   const [bigDivision, smallDivision] = divisionIds as [string, string];
 
   await page.goto(`/o/${org.slug}/c/${compSlug}/schedule`);
+  await openBoardAdvanced(page);
   await page.getByRole("button", { name: "AI Schedule", exact: true }).click();
   const dock = page.getByRole("region", { name: "AI schedule for the whole competition" });
   await expect(dock).toBeVisible();

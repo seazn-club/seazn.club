@@ -109,7 +109,7 @@ export interface BoardActions {
    * timetable that no longer exists — drag one card after an auto pass and
    * "Scheduled 6/6 · Total length 1h 30m" is a statement about the board before
    * the drag. It used to be set and cleared inside `autoRun` alone, so it
-   * outlived `moveCard`, `togglePin`, `shiftDay`, `swapCourts` and `act`.
+   * outlived `moveCard`, `togglePin`, `shiftDay` and `act`.
    *
    * `togglePin` clears it too, even though a pin moves no card and invalidates
    * no number the strip prints. "Which writes invalidate which cell" is a
@@ -129,7 +129,7 @@ export interface BoardActions {
    * Propose + apply for one stage.
    *
    * `divisionId` (#pins-ui, owner ruling 2026-08-12) keys `seqRef` exactly as
-   * `togglePin`/`moveCard`/`shiftDay`/`swapCourts` already do via
+   * `togglePin`/`moveCard`/`shiftDay` already do via
    * `f.division_id` — `autoRun` has no fixture/division object to read one off,
    * only a bare `stageId`, so every caller threads it through explicitly. Get
    * it wrong (a stage id, or a sibling division's id) and the apply below
@@ -211,7 +211,6 @@ export interface BoardActions {
    *  one is made and after any write that could have changed the answer. */
   publishAllOutcome: PublishAllOutcome | null;
   shiftDay: (day: string, minutes: number) => Promise<void>;
-  swapCourts: (day: string, a: string, b: string) => Promise<void>;
   queueValidate: () => void;
 }
 
@@ -806,8 +805,8 @@ export function useBoardActions(
     [fail, plural, router],
   );
 
-  // Bulk tools (doc 12 §2): shift a day ±N minutes / swap two courts. These
-  // run as sequential single moves; the seq token rides along and self-heals.
+  // Bulk tool (doc 12 §2): shift a day ±N minutes. It runs as sequential
+  // single moves; the seq token rides along and self-heals.
   //
   // Review 4 of #857: a match that holds a result is never moved. A `held`
   // card is not sent at all, and one the server refuses as played anyway (a
@@ -867,20 +866,6 @@ export function useBoardActions(
               ).toISOString(),
             },
       ),
-    [bulkMove],
-  );
-
-  const swapCourts = useCallback(
-    (day: string, a: string, b: string) =>
-      bulkMove((f) => {
-        if (dayKey(f.scheduled_at as string) !== day) return null;
-        // P9 pass 4a: court_id — court_label is frozen legacy and null for
-        // anything scheduled since the cutover, so this could no longer
-        // match either side; `a`/`b` are court ids (BoardConfig.courts).
-        const target = f.court_id === a ? b : f.court_id === b ? a : null;
-        // PatchFixture (api-v1/schemas/fixtures.ts) is `.strict()` — court_label 400s.
-        return target ? { court_id: target } : null;
-      }),
     [bulkMove],
   );
 
@@ -982,7 +967,6 @@ export function useBoardActions(
     publishAll,
     publishAllOutcome,
     shiftDay,
-    swapCourts,
     queueValidate,
   };
 }

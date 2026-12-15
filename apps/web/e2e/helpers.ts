@@ -38,6 +38,22 @@ export async function waitForDivisionBody(page: Page): Promise<void> {
 }
 
 /**
+ * The schedule board's bulk tools (Re-flow, Improve times, AI schedule, the whole-day -15m / +15m, and Auto-schedule once the stage
+ * has a match on it) sit behind one closed "Advanced" control, shut on every page load. Call this before touching any of them;
+ * it is a no-op when the panel is already open, so it is safe before every click. It waits on `toBeAttached`, never
+ * `toBeVisible` (a folded control is exactly what visibility denies), and re-clicks until the panel is there: a click that lands
+ * before the board hydrates is swallowed, and the panel does not open.
+ */
+export async function openBoardAdvanced(page: Page): Promise<void> {
+  const toggle = page.getByTestId("board-advanced-toggle");
+  await expect(toggle, "the board's Advanced control").toBeAttached({ timeout: 30_000 });
+  await expect(async () => {
+    if ((await toggle.getAttribute("aria-expanded")) === "false") await toggle.click();
+    await expect(page.getByTestId("board-advanced-panel")).toBeAttached({ timeout: 1_000 });
+  }, "the Advanced panel opens").toPass({ timeout: 15_000 });
+}
+
+/**
  * v3/02 §4 viewport gate: the page-level rule is "no horizontal scroll,
  * ever" — anything wide must scroll inside its OWN container (pattern 4,
  * `.scroll-x` = `overflow-x-auto`; see globals.css:367 and the table note at

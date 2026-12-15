@@ -23,6 +23,7 @@ import {
   setFixtureStatusSql,
   setStageStatusSql,
   expectInViewUnderHeader,
+  openBoardAdvanced,
 } from "../helpers";
 import { HIT_TARGET_FLOOR_PX, dismissCookieBanner } from "../scorepad-a11y-kit";
 import { openConsolePanel } from "../helpers/console-panels";
@@ -1360,6 +1361,10 @@ test("z3 schedule actions + result strip hold at phone width", async ({ page, re
 
   await page.goto(await divisionPath(page.request, solverDivisionId, "/schedule?tab=board"), { waitUntil: "load" });
 
+  // The bulk tools sit behind the board's Advanced control, shut on every load: open it so the touch-target sweep
+  // below measures them, and measure the toggle itself.
+  await openBoardAdvanced(page);
+  const advancedToggle = page.getByTestId("board-advanced-toggle");
   // Ids, not labels (#465): "Auto-schedule {name}" interpolates the division
   // name and "Improve times" is not the word "Polish".
   const auto = page.getByTestId("schedule-auto");
@@ -1372,6 +1377,7 @@ test("z3 schedule actions + result strip hold at phone width", async ({ page, re
   const start = page.getByTestId("board-start-division");
   const aiSchedule = page.getByTestId("board-ai-schedule");
   for (const [name, button] of [
+    ["board-advanced-toggle", advancedToggle],
     ["schedule-auto", auto],
     ["schedule-reflow", reflow],
     ["schedule-polish", polish],

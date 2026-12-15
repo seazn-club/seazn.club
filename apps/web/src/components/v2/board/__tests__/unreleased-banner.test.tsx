@@ -743,7 +743,6 @@ describe("the report goes stale the moment the board changes under it", () => {
     ["autoRun", (a) => a.autoRun("s1", "d1", true)],
     ["act", (a) => a.act("/api/v1/divisions/d1/publish-schedule", "done")],
     ["shiftDay", (a) => a.shiftDay("2026-08-01", 15)],
-    ["swapCourts", (a) => a.swapCourts("2026-08-01", "Court 1", "Court 2")],
     // `publishAll`'s own preamble clears too, but it then REPLACES the report
     // rather than leaving it empty, so "becomes null" is the wrong assertion
     // for it — "becomes the new answer" is, and the acknowledgement test above

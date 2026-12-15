@@ -5,6 +5,7 @@ import {
   addEntrantsViaApi,
   createStageAndGenerate,
   divisionPath,
+  openBoardAdvanced,
   seedVenueWithCourts,
   upcomingUtcDay,
 } from "./helpers";
@@ -185,6 +186,8 @@ const CONFIRM_TESTID: Record<string, string> = {
 
 async function runSolver(page: Page, divisionId: string, testid: string): Promise<Locator> {
   await page.goto(await divisionPath(page.request, divisionId, "/schedule?tab=board"));
+  // The three solver actions sit behind the board's Advanced control (Auto-schedule only once a match is placed).
+  await openBoardAdvanced(page);
   const button = page.getByTestId(testid);
   await expect(button).toBeVisible({ timeout: 30_000 });
   const strip = page.getByTestId("schedule-result-strip");
@@ -438,6 +441,7 @@ test.describe("Auto-schedule confirm gate (#pins-ui)", () => {
     for (const id of fixtureIds) before.set(id, slotKey(await getFixture(request, id)));
 
     await page.goto(await divisionPath(page.request, divisionId, "/schedule?tab=board"));
+    await openBoardAdvanced(page);
     const autoButton = page.getByTestId("schedule-auto");
     await expect(autoButton).toBeVisible({ timeout: 30_000 });
 
@@ -465,6 +469,7 @@ test.describe("Auto-schedule confirm gate (#pins-ui)", () => {
     const { divisionId, lockedId, lockedBefore } = await seedLockedBoard(request, "GateContinue");
 
     await page.goto(await divisionPath(page.request, divisionId, "/schedule?tab=board"));
+    await openBoardAdvanced(page);
     const autoButton = page.getByTestId("schedule-auto");
     await expect(autoButton).toBeVisible({ timeout: 30_000 });
 
@@ -535,6 +540,7 @@ test("the toolbar renders one action set, aimed at the picked stage", async ({ p
   expect(secondGen.status, "second stage generated").toBeLessThan(300);
 
   await page.goto(await divisionPath(page.request, divisionId, "/schedule?tab=board"));
+  await openBoardAdvanced(page);
 
   // ONE of each action, whatever the stage count.
   for (const id of ["schedule-auto", "schedule-reflow", "schedule-polish"]) {

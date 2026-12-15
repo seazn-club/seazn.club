@@ -44,6 +44,8 @@ import type { AiScope } from "./board/ai-console-state";
 import { computeAiDiff, ghostToneFor, type AiConsoleFixture } from "./board/ai-diff";
 import { ConflictsBadge, ConflictsPanel } from "./board/conflicts-panel";
 import { MovePanel } from "./board/move-panel";
+import { AdvancedToolsPanel } from "./board/advanced-tools-panel";
+import { advancedToolsLayout } from "./board/advanced-tools";
 import { ScheduleGateDialog, type GateAction } from "./board/schedule-gate-dialog";
 import { ScheduleResultStrip } from "./board/result-strip";
 import { SettingsPanel } from "./board/settings-panel";
@@ -789,6 +791,18 @@ export function ScheduleBoard({
     },
     [board],
   );
+  // What stays in the open and what sits behind the Advanced control: a stage
+  // with nothing scheduled keeps a stand-alone Auto-schedule (the first-time
+  // organiser's way in); the whole-day shift is the division board's only.
+  // `single` alone is not "the division board": a competition with ONE division
+  // also has `single` set on its competition board. Only the competition page
+  // passes `competition`, so that prop is what tells the two boards apart.
+  const advanced = advancedToolsLayout({
+    single: single !== null && !competition,
+    scheduledInStage: activeStage
+      ? board.filter((f) => f.stage_id === activeStage.id && f.scheduled_at !== null).length
+      : 0,
+  });
   /** The params of whichever run last populated `actions.lastRun`, so the
    *  infeasible escape hatch can repeat the SAME request with
    *  `ignore_locks: true` rather than silently switching solver. Reading it is
@@ -1075,17 +1089,6 @@ export function ScheduleBoard({
   // second implementation of "is this name ambiguous".
   const courtNamesById = useMemo(() => resolveCourtNames(venues), [venues]);
 
-  // P9 pass 4c item 1: the swap button's own copy names two real courts —
-  // never the raw ids `courts[0]`/`courts[1]` themselves. The click handler
-  // still sends the raw ids (the server's swapCourts identity), only the
-  // button's title/label text is resolved.
-  const swapCourtNames = useMemo(() => {
-    if (courts.length < 2) return null;
-    const a = courts[0] as string;
-    const b = courts[1] as string;
-    return { a: courtNamesById[a] ?? a, b: courtNamesById[b] ?? b };
-  }, [courts, courtNamesById]);
-
   // ------------------------------------------- pick-then-place (gap 11)
   const [pickedId, setPickedId] = useState<string | null>(null);
   const [announce, setAnnounce] = useState("");
@@ -1285,6 +1288,33 @@ export function ScheduleBoard({
       : dayEndDefault;
   const slots = daySlots(gridFrom, gridTo, slotMinutes);
 
+  // Auto-schedule's button, defined once: it renders either stand-alone beside
+  // the Advanced toggle (an empty stage) or first in the panel's joined group.
+  // #465: every action carries a stable id. Not tidiness — `board.autoSchedule`
+  // is a translated label, and a text selector for it stops meaning the same
+  // thing in any locale but English.
+  const autoButton = activeStage ? (
+    <button
+      type="button"
+      data-testid="schedule-auto"
+      disabled={actions.busy}
+      onClick={() =>
+        setPendingAction({
+          kind: "build",
+          stageId: activeStage.id,
+          divisionId: activeStage.division_id,
+          ...actionCounts(activeStage.id, "build"),
+        })
+      }
+      className={`btn btn-primary relative min-h-11 px-3 py-1.5 text-xs focus-visible:z-10 ${
+        advanced.standaloneAuto ? "" : "rounded-r-none max-md:grow max-md:basis-0 max-md:max-w-max"
+      }`}
+      title={msg("board.autoScheduleTitle")}
+    >
+      {msg("board.autoSchedule")}
+    </button>
+  ) : null;
+
   // ------------------------------------------------------------- render
   return (
     <div className="space-y-4">
@@ -1435,133 +1465,158 @@ export function ScheduleBoard({
             {stages.length > 1 && (
               <div className="hidden h-8 w-px bg-purple-100 lg:block" aria-hidden />
             )}
-            {/* The three solver actions, joined into one control and ordered by
-                how much of the board each disturbs: rebuild everything, then
-                fix only what clashes, then tighten the times already there.
-                `min-h-11` on all three: `py-1.5 text-xs` alone renders a 28px
-                control, well under the 44px touch target, and these are the
-                primary actions of the surface, so the floor holds at every
-                width (#349). */}
-          {/* The group says out loud which stage it is pointed at. The
-              selector beside it carries the same fact visually; this is the
-              one an organiser gets by hovering the thing they are about to
-              click, and it is why the buttons themselves can stay short. */}
-          {/* Below md the group may WRAP: its longest words (Spanish:
-              "automáticamente", "desbloqueados") sum wider than a 320
-              column, and an unwrappable group ran 20px past the viewport
-              (e2e run 36127251596). Each button grows from a zero basis, so
-              a line breaks on min-content: one row whenever the words fit,
-              two only when they cannot, never a word split. `max-w-max` caps
-              each at its natural width, so a width where the row already fits
-              lays out as before. md and up is untouched. */}
-          <div
-            className="isolate inline-flex max-md:max-w-full max-md:flex-wrap"
-            // Gated on the DIVISION's stage count, not on how many can still
-            // run: the surface names its target whenever there is more than one
-            // stage to confuse it with, which is the rule the old interpolated
-            // label followed.
-            title={stages.length > 1 ? msg("board.actionTarget", { name: activeStage.name }) : undefined}
-          >
-              {/* #465: every action carries a stable id. Not tidiness —
-                  `board.autoSchedule` is a translated label, and a text
-                  selector for it stops meaning the same thing in any locale
-                  but English. */}
-              <button
-                type="button"
-                data-testid="schedule-auto"
-                disabled={actions.busy}
-                onClick={() =>
-                  setPendingAction({
-                    kind: "build",
-                    stageId: activeStage.id,
-                    divisionId: activeStage.division_id,
-                    ...actionCounts(activeStage.id, "build"),
-                  })
-                }
-                className="btn btn-primary relative min-h-11 rounded-r-none px-3 py-1.5 text-xs focus-visible:z-10 max-md:grow max-md:basis-0 max-md:max-w-max"
-                title={msg("board.autoScheduleTitle")}
-              >
-                {msg("board.autoSchedule")}
-              </button>
-              <button
-                type="button"
-                data-testid="schedule-reflow"
-                disabled={actions.busy}
-                onClick={() =>
-                  setPendingAction({
-                    kind: "reflow",
-                    stageId: activeStage.id,
-                    divisionId: activeStage.division_id,
-                    ...actionCounts(activeStage.id, "reflow"),
-                  })
-                }
-                className="btn btn-ghost relative -ml-px min-h-11 rounded-none px-3 py-1.5 text-xs hover:z-10 focus-visible:z-10 max-md:grow max-md:basis-0 max-md:max-w-max"
-                title={msg("board.reflowTitle")}
-              >
-                {msg("board.reflow")}
-              </button>
-              {/* POLISH — the tier solver over a board that is already legal.
-                  Beside its siblings rather than behind a menu: it is the same
-                  kind of action, and the three only differ by what they ask
-                  the solver for. The mode is passed EXPLICITLY because
-                  `only_unlocked` cannot express it — polish and re-flow both
-                  send `true` and run different solvers. */}
-              <button
-                type="button"
-                data-testid="schedule-polish"
-                disabled={actions.busy}
-                onClick={() =>
-                  setPendingAction({
-                    kind: "polish",
-                    stageId: activeStage.id,
-                    divisionId: activeStage.division_id,
-                    ...actionCounts(activeStage.id, "polish"),
-                  })
-                }
-                className="btn btn-ghost relative -ml-px min-h-11 rounded-l-none px-3 py-1.5 text-xs hover:z-10 focus-visible:z-10 max-md:grow max-md:basis-0 max-md:max-w-max"
-                title={msg("board.polishTitle")}
-              >
-                {msg("board.polish")}
-              </button>
-            </div>
-            {actions.autoIssue && (
-              <AutoIssueNote
-                said={autoIssueText(actions.autoIssue, msg, venueWords(msg, venueNounOf(venueCap)))}
-                courtsHref={courtsHref}
-                noteRef={autoIssueRef}
-              />
-            )}
+            {/* Auto-schedule stays in the open while the stage has nothing
+                scheduled (Advanced tools, 2026-12-06): there is nothing to
+                disturb yet, and it is the first-time organiser's way in. Once
+                a match is placed it moves into the Advanced panel. One element
+                per testid either way. */}
+            {advanced.standaloneAuto && autoButton}
           </>
+        )}
+        {/* The bulk scheduling tools sit behind one closed control, with a
+            standing warning once it is open (owner, 2026-12-06): one click on
+            any of them can rearrange times that were set by hand. The testids
+            below are unchanged — an e2e that clicks one opens the panel first. */}
+        {((canEdit && activeStage) || aiAvailable || (canEdit && advanced.bulkDayTools && density === "board" && view === "day")) && (
+          <AdvancedToolsPanel label={msg("board.advanced.toggle")} warning={msg("board.advanced.warning")}>
+            {canEdit && activeStage && (
+              /* The three solver actions, joined into one control and ordered by
+                 how much of the board each disturbs: rebuild everything, then
+                 fix only what clashes, then tighten the times already there.
+                 `min-h-11` on all three: `py-1.5 text-xs` alone renders a 28px
+                 control, well under the 44px touch target, and these are the
+                 primary actions of the surface, so the floor holds at every
+                 width (#349).
+
+                 The group says out loud which stage it is pointed at. The
+                 selector beside it carries the same fact visually; this is the
+                 one an organiser gets by hovering the thing they are about to
+                 click, and it is why the buttons themselves can stay short.
+
+                 Below md the group may WRAP: its longest words (Spanish:
+                 "automáticamente", "desbloqueados") sum wider than a 320
+                 column, and an unwrappable group ran 20px past the viewport
+                 (e2e run 36127251596). Each button grows from a zero basis, so
+                 a line breaks on min-content: one row whenever the words fit,
+                 two only when they cannot, never a word split. `max-w-max` caps
+                 each at its natural width, so a width where the row already fits
+                 lays out as before. md and up is untouched. */
+              <div
+                className="isolate inline-flex max-md:max-w-full max-md:flex-wrap"
+                // Gated on the DIVISION's stage count, not on how many can still
+                // run: the surface names its target whenever there is more than one
+                // stage to confuse it with, which is the rule the old interpolated
+                // label followed.
+                title={stages.length > 1 ? msg("board.actionTarget", { name: activeStage.name }) : undefined}
+              >
+                {!advanced.standaloneAuto && autoButton}
+                <button
+                  type="button"
+                  data-testid="schedule-reflow"
+                  disabled={actions.busy}
+                  onClick={() =>
+                    setPendingAction({
+                      kind: "reflow",
+                      stageId: activeStage.id,
+                      divisionId: activeStage.division_id,
+                      ...actionCounts(activeStage.id, "reflow"),
+                    })
+                  }
+                  className={`btn btn-ghost relative min-h-11 px-3 py-1.5 text-xs hover:z-10 focus-visible:z-10 max-md:grow max-md:basis-0 max-md:max-w-max ${
+                    advanced.standaloneAuto ? "rounded-r-none" : "-ml-px rounded-none"
+                  }`}
+                  title={msg("board.reflowTitle")}
+                >
+                  {msg("board.reflow")}
+                </button>
+                {/* POLISH — the tier solver over a board that is already legal.
+                    Beside its siblings rather than behind a menu: it is the same
+                    kind of action, and the three only differ by what they ask
+                    the solver for. The mode is passed EXPLICITLY because
+                    `only_unlocked` cannot express it — polish and re-flow both
+                    send `true` and run different solvers. */}
+                <button
+                  type="button"
+                  data-testid="schedule-polish"
+                  disabled={actions.busy}
+                  onClick={() =>
+                    setPendingAction({
+                      kind: "polish",
+                      stageId: activeStage.id,
+                      divisionId: activeStage.division_id,
+                      ...actionCounts(activeStage.id, "polish"),
+                    })
+                  }
+                  className="btn btn-ghost relative -ml-px min-h-11 rounded-l-none px-3 py-1.5 text-xs hover:z-10 focus-visible:z-10 max-md:grow max-md:basis-0 max-md:max-w-max"
+                  title={msg("board.polishTitle")}
+                >
+                  {msg("board.polish")}
+                </button>
+              </div>
+            )}
+            {/* AI schedule architect (v4) — the console dock's entry point. Free
+                orgs still see it; the paywall lives inside the dock. `min-h-11`
+                here and on freeze/publish/start below (#349 review): these four
+                never carried the 44px floor their auto/reflow/polish siblings
+                got, so they rendered a 28px control at every width, unlike the
+                siblings' sm-only regression. */}
+            {aiAvailable && (
+              <button
+                type="button"
+                data-testid="board-ai-schedule"
+                onClick={() => {
+                  setAiRepairScope(null);
+                  setAiOpen(true);
+                }}
+                title={msg("board.ai.buttonTitle")}
+                aria-haspopup="dialog"
+                aria-expanded={aiOpen}
+                className="btn min-h-11 inline-flex items-center gap-1.5 border border-violet-200 bg-gradient-to-br from-violet-50 to-indigo-50 px-3 py-1.5 text-xs font-semibold text-violet-700 hover:from-violet-100 hover:to-indigo-100"
+              >
+                <span aria-hidden>✦</span>
+                {msg("board.ai.button")}
+                {!aiAllowed && (
+                  <svg aria-hidden viewBox="0 0 16 16" fill="currentColor" className="h-3 w-3 shrink-0 text-violet-500">
+                    <path d="M8 1a3.5 3.5 0 0 0-3.5 3.5V6H4a1.5 1.5 0 0 0-1.5 1.5v5A1.5 1.5 0 0 0 4 14h8a1.5 1.5 0 0 0 1.5-1.5v-5A1.5 1.5 0 0 0 12 6h-.5V4.5A3.5 3.5 0 0 0 8 1Zm2 5H6V4.5a2 2 0 1 1 4 0V6Z" />
+                  </svg>
+                )}
+              </button>
+            )}
+            {/* Whole-day shift: the DIVISION board only (the competition board
+                has no whole-day row at all). Day view, editors. */}
+            {canEdit && advanced.bulkDayTools && density === "board" && view === "day" && (
+              <div className="flex basis-full items-center gap-2 text-xs text-slate-600">
+                <span className="font-medium">{msg("board.advanced.wholeDay")}</span>
+                <button
+                  type="button"
+                  data-testid="board-shift-back"
+                  disabled={actions.busy}
+                  onClick={() => void actions.shiftDay(day, -15)}
+                  className="btn btn-ghost min-h-11 px-3 py-1.5 text-xs"
+                >
+                  −15m
+                </button>
+                <button
+                  type="button"
+                  data-testid="board-shift-forward"
+                  disabled={actions.busy}
+                  onClick={() => void actions.shiftDay(day, 15)}
+                  className="btn btn-ghost min-h-11 px-3 py-1.5 text-xs"
+                >
+                  +15m
+                </button>
+              </div>
+            )}
+          </AdvancedToolsPanel>
         )}
         {/* Pin semantics live next to the buttons they modify (v3/03 §4). */}
         {canEdit && <Tip id="schedule.locking" />}
-        {/* AI schedule architect (v4) — the console dock's entry point. Free
-            orgs still see it; the paywall lives inside the dock. `min-h-11`
-            here and on freeze/publish/start below (#349 review): these four
-            never carried the 44px floor their auto/reflow/polish siblings
-            got, so they rendered a 28px control at every width, unlike the
-            siblings' sm-only regression. */}
-        {aiAvailable && (
-          <button
-            type="button"
-            data-testid="board-ai-schedule"
-            onClick={() => {
-              setAiRepairScope(null);
-              setAiOpen(true);
-            }}
-            title={msg("board.ai.buttonTitle")}
-            aria-haspopup="dialog"
-            aria-expanded={aiOpen}
-            className="btn min-h-11 inline-flex items-center gap-1.5 border border-violet-200 bg-gradient-to-br from-violet-50 to-indigo-50 px-3 py-1.5 text-xs font-semibold text-violet-700 hover:from-violet-100 hover:to-indigo-100"
-          >
-            <span aria-hidden>✦</span>
-            {msg("board.ai.button")}
-            {!aiAllowed && (
-              <svg aria-hidden viewBox="0 0 16 16" fill="currentColor" className="h-3 w-3 shrink-0 text-violet-500">
-                <path d="M8 1a3.5 3.5 0 0 0-3.5 3.5V6H4a1.5 1.5 0 0 0-1.5 1.5v5A1.5 1.5 0 0 0 4 14h8a1.5 1.5 0 0 0 1.5-1.5v-5A1.5 1.5 0 0 0 12 6h-.5V4.5A3.5 3.5 0 0 0 8 1Zm2 5H6V4.5a2 2 0 1 1 4 0V6Z" />
-              </svg>
-            )}
-          </button>
+        {canEdit && activeStage && actions.autoIssue && (
+          <AutoIssueNote
+            said={autoIssueText(actions.autoIssue, msg, venueWords(msg, venueNounOf(venueCap)))}
+            courtsHref={courtsHref}
+            noteRef={autoIssueRef}
+          />
         )}
         {/* Lifecycle actions travel as one cluster (#349 Verdict D): at
             tablet widths (md) the toolbar doesn't fit on one line, and the
@@ -1741,24 +1796,6 @@ export function ScheduleBoard({
           </>
         )}
 
-        {canEdit && density === "board" && view === "day" && (
-          <span className="ml-auto flex items-center gap-1 text-xs text-slate-500">
-            {msg("board.shiftDay")}
-            <button type="button" disabled={actions.busy} onClick={() => void actions.shiftDay(day, -15)} className="btn btn-ghost px-2 py-1 text-xs">−15m</button>
-            <button type="button" disabled={actions.busy} onClick={() => void actions.shiftDay(day, 15)} className="btn btn-ghost px-2 py-1 text-xs">+15m</button>
-            {courts.length >= 2 && swapCourtNames && (
-              <button
-                type="button"
-                disabled={actions.busy}
-                onClick={() => void actions.swapCourts(day, courts[0] as string, courts[1] as string)}
-                className="btn btn-ghost px-2 py-1 text-xs"
-                title={msg("board.swapTitle", swapCourtNames)}
-              >
-                {msg("board.swap", swapCourtNames)}
-              </button>
-            )}
-          </span>
-        )}
       </div>
 
       {/* Keyboard/precise move for the picked fixture (predates v3, stays). */}

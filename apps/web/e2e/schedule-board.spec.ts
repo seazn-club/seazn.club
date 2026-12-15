@@ -6,6 +6,7 @@ import {
   createStageAndGenerate,
   competitionPath,
   divisionPath,
+  openBoardAdvanced,
   seedVenueWithCourts,
   upcomingUtcDay,
 } from "./helpers";
@@ -727,6 +728,61 @@ test("single-division board: no legend, no division chip, Move panel still works
   await expect(dateInput).toBeVisible();
   const box = await dateInput.boundingBox();
   expect(box?.width ?? 0).toBeGreaterThan(80);
+});
+
+// The bulk scheduling tools sit behind one closed Advanced control (2026-12-06): shut on every
+// load, the first Auto-schedule of an empty stage stays in the open, and the whole-day shift is
+// the DIVISION board's tool only.
+test("the bulk tools sit behind Advanced: closed on load, Auto-schedule open on an empty stage, shift on the division board only", async ({
+  page,
+  request,
+}) => {
+  const comp = await apiJson<{ id: string }>(request, "/api/v1/competitions", "POST", {
+    ends_on: "2030-12-31",
+    name: `Advanced tools ${TAG}`,
+    visibility: "private",
+  });
+  const div = await apiJson<{ id: string }>(
+    request,
+    `/api/v1/competitions/${comp.data!.id}/divisions`,
+    "POST",
+    {
+      name: "Tools",
+      sport_key: "generic",
+      variant_key: "score",
+      config: { points: { w: 3, d: 1, l: 0 }, progressScore: false },
+    },
+  );
+  const divisionId = div.data!.id;
+  await addEntrantsViaApi(request, divisionId, ["Ash", "Birch", "Cedar", "Dune"]);
+  await createStageAndGenerate(request, divisionId);
+
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await page.goto(await divisionPath(page.request, divisionId, "/schedule?tab=board"));
+  const toggle = page.getByTestId("board-advanced-toggle");
+  await expect(toggle).toBeVisible({ timeout: 30_000 });
+
+  // Closed on load: nothing from the panel is in the page, but the empty stage's Auto-schedule is.
+  await expect(toggle).toHaveAttribute("aria-expanded", "false");
+  await expect(page.getByTestId("board-advanced-panel")).toHaveCount(0);
+  await expect(page.getByTestId("schedule-reflow")).toHaveCount(0);
+  await expect(page.getByTestId("schedule-auto")).toBeVisible();
+
+  // Opened: the standing warning, the other solver tools, and the whole-day shift.
+  await openBoardAdvanced(page);
+  await expect(toggle).toHaveAttribute("aria-expanded", "true");
+  await expect(page.getByTestId("board-advanced-panel")).toContainText("Times you set by hand can change unless the match is locked.");
+  await expect(page.getByTestId("schedule-reflow")).toBeVisible();
+  await expect(page.getByTestId("schedule-polish")).toBeVisible();
+  await expect(page.getByTestId("board-shift-forward")).toBeVisible();
+  await expect(page.getByTestId("schedule-auto")).toHaveCount(1);
+
+  // The competition board: the same panel, and no whole-day row in it.
+  await page.goto(await competitionPath(page.request, comp.data!.id, "/schedule"));
+  await openBoardAdvanced(page);
+  await expect(page.getByTestId("schedule-reflow")).toBeVisible({ timeout: 30_000 });
+  await expect(page.getByTestId("board-shift-forward")).toHaveCount(0);
+  await expect(page.getByTestId("board-shift-back")).toHaveCount(0);
 });
 
 // Regression: with zero divisions the competition schedule page fed the

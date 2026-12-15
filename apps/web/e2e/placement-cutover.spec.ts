@@ -1,5 +1,5 @@
 import { test, expect, type APIRequestContext, type Locator, type Page } from "@playwright/test";
-import { TAG, apiJson, addEntrantsViaApi, divisionPath, seedVenueWithCourts, upcomingUtcDay } from "./helpers";
+import { TAG, apiJson, addEntrantsViaApi, divisionPath, openBoardAdvanced, seedVenueWithCourts, upcomingUtcDay } from "./helpers";
 
 // Task 11 (placement cutover) — proves the ONE thing `auto-schedule.spec.ts`
 // structurally cannot: that clicking Auto-schedule in a real browser, against a
@@ -179,6 +179,8 @@ async function seedBoard(
  */
 async function runAutoSchedule(page: Page, divisionId: string): Promise<Locator> {
   await page.goto(await divisionPath(page.request, divisionId, "/schedule?tab=board"));
+  // Open first: once the run has placed matches, Auto-schedule lives inside Advanced.
+  await openBoardAdvanced(page);
   const button = page.getByTestId("schedule-auto");
   await expect(button).toBeVisible({ timeout: 30_000 });
   const strip = page.getByTestId("schedule-result-strip");

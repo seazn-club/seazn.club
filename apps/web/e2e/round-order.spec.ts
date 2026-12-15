@@ -1,5 +1,5 @@
 import { test, expect } from "@playwright/test";
-import { TAG, apiJson, addEntrantsViaApi, createStageAndGenerate, divisionPath, expectNoHorizontalScroll, setDateTime, seedVenueWithCourts, upcomingUtcDay } from "./helpers";
+import { TAG, apiJson, addEntrantsViaApi, createStageAndGenerate, divisionPath, expectNoHorizontalScroll, openBoardAdvanced, setDateTime, seedVenueWithCourts, upcomingUtcDay } from "./helpers";
 
 // C1 task 2 item 2 — owner-demanded browser e2e. The owner explicitly
 // rejected task 1's real-solver integration runs (schedule-reflow-*.test.ts,
@@ -105,6 +105,9 @@ test("Auto-schedule produces a board the organiser SEES in round order", async (
   await page.setViewportSize({ width: 375, height: 812 });
   await page.goto(await divisionPath(page.request, divisionId, "/schedule?tab=board"));
 
+  // Open Advanced first: once the run has placed matches, Auto-schedule lives inside it, and the
+  // `toBeEnabled` wait below must still find the button.
+  await openBoardAdvanced(page);
   const button = page.getByTestId("schedule-auto");
   await expect(button).toBeVisible({ timeout: 30_000 });
   const strip = page.getByTestId("schedule-result-strip");
@@ -210,6 +213,7 @@ test("dragging a card into a round-order violation against an untouched sibling 
   // the file's other test proves lands on screen, so the illegal drag below
   // is judged against an actually-rendered board, not a synthetic one typed
   // straight into the database.
+  await openBoardAdvanced(page);
   const button = page.getByTestId("schedule-auto");
   await expect(button).toBeVisible({ timeout: 30_000 });
   const strip = page.getByTestId("schedule-result-strip");

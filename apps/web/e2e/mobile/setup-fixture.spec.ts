@@ -17,6 +17,7 @@ import {
   seedRosteredFixture,
   seedVenueWithCourts,
   setBoolEntitlementOverrideSql,
+  openBoardAdvanced,
   overflowingIn,
   waitForDivisionBody,
   hostText,
@@ -1517,7 +1518,9 @@ test("P7/D1b: the t20-super8 template creates 3 stages, and Super 8 fixtures res
     ).toBeGreaterThanOrEqual(44);
   }
   // One action set, three stages — the duplication regression, asserted at
-  // every width rather than only at desktop.
+  // every width rather than only at desktop. Open Advanced first: the stage may already hold a match, which
+  // moves Auto-schedule inside it.
+  await openBoardAdvanced(page);
   await expect(page.getByTestId("schedule-auto")).toHaveCount(1);
   await expectNoHorizontalScroll(page);
 });

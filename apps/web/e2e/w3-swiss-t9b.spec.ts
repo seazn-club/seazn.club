@@ -1,5 +1,5 @@
 import { test, expect } from "@playwright/test";
-import { TAG, addEntrantsViaApi, apiJson, divisionPath, seedVenueWithCourts } from "./helpers";
+import { TAG, addEntrantsViaApi, apiJson, divisionPath, openBoardAdvanced, seedVenueWithCourts } from "./helpers";
 import { stageFixtures } from "./support/swiss-app-a-kit";
 
 // W3 Swiss app-B Task 9b (X-SW-31; owner rulings 255-256): a Swiss round is scheduled only after the previous round ENDS.
@@ -77,6 +77,8 @@ test.describe("W3 Swiss app-B T9b: Auto-schedule keeps round 2 after round 1's l
 
     // The organiser's click, on the real board: Auto-schedule, confirm, wait for the whole run (build, then apply).
     await page.goto(await divisionPath(request, divisionId, "/schedule?tab=board"));
+    // Open first: after the run Auto-schedule lives inside Advanced, and the `toBeEnabled` wait below must still find it.
+    await openBoardAdvanced(page);
     const button = page.getByTestId("schedule-auto");
     await expect(button).toBeVisible({ timeout: 30_000 });
     await button.click();
