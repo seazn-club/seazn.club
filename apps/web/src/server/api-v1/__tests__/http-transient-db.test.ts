@@ -19,7 +19,10 @@ let dropper: net.Server;
 let driverError: Error;
 
 beforeAll(async () => {
-  dropper = net.createServer((socket) => socket.destroy());
+  // The client's first bytes are READ, then the connection is reset (RST). A bare `socket.destroy()` on accept is a race: with nothing
+  // unread the close is a clean FIN, and postgres.js treats a close before ready as "reconnect" and loops (measured: 60 of 60 hung;
+  // CI hit this hook's 30 s timeout), while an RST rejects with the driver's own ECONNRESET (measured: 60 of 60).
+  dropper = net.createServer((socket) => socket.once("data", () => socket.resetAndDestroy()));
   await new Promise<void>((resolve) => dropper.listen(0, "127.0.0.1", resolve));
   const { port } = dropper.address() as net.AddressInfo;
   const sql = postgres(`postgres://nobody@127.0.0.1:${port}/none`, { max: 1, connect_timeout: 2, onnotice: () => {} });
