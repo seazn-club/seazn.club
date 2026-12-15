@@ -130,6 +130,11 @@ vi.mock("@/lib/currency-server", () => ({ preferredCurrency: vi.fn(async () => "
 // `withTenant` serves the feed-row read and the officials marks/reports block;
 // neither is what this test is about, so both get an empty tagged-template tx.
 const tx = () => Promise.resolve([]);
+// The print control's day and court lists (scorer sheets §4.4): not what this file tests.
+vi.mock("@/server/usecases/scorer-sheets", () => ({
+  listSheetDays: vi.fn(async () => []),
+  listSheetCourts: vi.fn(async () => []),
+}));
 vi.mock("@/lib/db", () => ({
   sql: () => Promise.resolve([]),
   withTenant: (_orgId: string, fn: (t: unknown) => unknown, opts?: TenantOpts) => tenantRunningPrelude(tx, fn, opts),

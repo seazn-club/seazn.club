@@ -63,6 +63,11 @@ vi.mock("@/lib/entitlements", () => ({
 vi.mock("@/lib/currency-server", () => ({ preferredCurrency: vi.fn(async () => "GBP") }));
 
 const tx = () => Promise.resolve([]);
+// The print control's day and court lists (scorer sheets §4.4): not what this file tests.
+vi.mock("@/server/usecases/scorer-sheets", () => ({
+  listSheetDays: vi.fn(async () => []),
+  listSheetCourts: vi.fn(async () => []),
+}));
 vi.mock("@/lib/db", () => ({
   sql: () => Promise.resolve([]),
   withTenant: (_orgId: string, fn: (t: unknown) => unknown, opts?: TenantOpts) => tenantRunningPrelude(tx, fn, opts),

@@ -160771,7 +160771,7 @@
     },
     "/api/v1/competitions/{id}/exports/scorer-sheets": {
       "post": {
-        "summary": "Printable scorer sheets PDF for one day (application/pdf attachment, `private, no-store`): per court, a 3×3 grid of cut-out cards, one QR per match, each its fixture's live device link (re-shown, never rotated). Session editors only; free on every plan. 422 NO_FIXTURES_ON_DAY when nothing prints; 500 SHEET_LINKS_INCOMPLETE when any card's link cannot be proven — never a partial sheet",
+        "summary": "Printable scorer sheets PDF for one day (application/pdf attachment, `private, no-store`): per court, a 3×3 grid of cut-out cards, one QR per match, each its fixture's live device link (re-shown, never rotated). Narrow it with `divisionId` and `courtId`: a one-court sheet leaves the matches with no court off, and says how many in the `X-Sheets-Courtless-Skipped` response header (absent at 0). Session editors only; free on every plan. 422 NO_FIXTURES_ON_DAY when nothing prints; 500 SHEET_LINKS_INCOMPLETE when any card's link cannot be proven — never a partial sheet",
         "tags": [
           "exports"
         ],
@@ -160810,6 +160810,11 @@
                     "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
                   },
                   "divisionId": {
+                    "type": "string",
+                    "format": "uuid",
+                    "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                  },
+                  "courtId": {
                     "type": "string",
                     "format": "uuid",
                     "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"

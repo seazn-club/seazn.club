@@ -216,6 +216,7 @@ export async function loadSheetCandidates(
         read.courtNames,
       ),
       court_sort: r.court_sort,
+      court_id: r.court_id,
       home,
       away,
       home_tbd: names.home,
@@ -228,30 +229,61 @@ export async function loadSheetCandidates(
   return day === undefined ? candidates : selectSheetFixtures(candidates, day);
 }
 
+/** The fixtures a sheet could print, spelled in SQL — one place for both lists
+ *  below: a printable status, a time, no seat that is EMPTY and stamped a bye,
+ *  and no Swiss bye shell (W3 T3, X-SW-29: `swissByeShellSql`, which never reads
+ *  null). `coalesce` keeps an unlabelled empty seat (a null key — a Swiss board
+ *  shell, say) from turning the whole `not (...)` null and dropping a row that
+ *  prints. `divisionId` narrows to one division of the competition. */
+function printableFixturesSql(tx: Tx, competitionId: string, divisionId?: string) {
+  return tx`
+    from fixtures f
+    join divisions d on d.id = f.division_id
+    where d.competition_id = ${competitionId}
+      ${divisionId === undefined ? tx`` : tx`and f.division_id = ${divisionId}`}
+      and f.status in ${tx([...PRINTABLE_STATUSES])}
+      and f.scheduled_at is not null
+      and not (f.home_entrant_id is null and coalesce(f.home_slot_label->>'key', '') = ${BYE_SLOT_KEY})
+      and not (f.away_entrant_id is null and coalesce(f.away_slot_label->>'key', '') = ${BYE_SLOT_KEY})
+      and not ${swissByeShellSql(tx, "f")}`;
+}
+
 /**
- * The org-clock days that have something to print, ascending. Read on every
- * schedule-page render, so it is ONE query that returns only the days: the
- * same exclusions as `isPrintable`, spelled in SQL — a printable status, a
- * time, no seat that is EMPTY and stamped a bye, and no Swiss bye shell
- * (W3 T3, X-SW-29: `swissByeShellSql`, which never reads null). `coalesce`
- * keeps an unlabelled empty seat (a null key — a Swiss board shell, say) from
- * turning the whole `not (...)` null and dropping a row that prints.
+ * The org-clock days that have something to print, ascending, for the whole
+ * competition or one of its divisions. Read on every schedule-page render, so
+ * it is ONE query that returns only the days: the same exclusions as
+ * `isPrintable`, spelled in SQL (`printableFixturesSql`).
  */
-export async function listSheetDays(auth: AuthCtx, competitionId: string): Promise<string[]> {
+export async function listSheetDays(auth: AuthCtx, competitionId: string, divisionId?: string): Promise<string[]> {
   return withTenant(auth.orgId, async (tx) => {
     const tz = await competitionClock(tx, competitionId);
     const rows = await tx<{ day: string }[]>`
       select distinct to_char(f.scheduled_at at time zone ${tz}, 'YYYY-MM-DD') as day
-      from fixtures f
-      join divisions d on d.id = f.division_id
-      where d.competition_id = ${competitionId}
-        and f.status in ${tx([...PRINTABLE_STATUSES])}
-        and f.scheduled_at is not null
-        and not (f.home_entrant_id is null and coalesce(f.home_slot_label->>'key', '') = ${BYE_SLOT_KEY})
-        and not (f.away_entrant_id is null and coalesce(f.away_slot_label->>'key', '') = ${BYE_SLOT_KEY})
-        and not ${swissByeShellSql(tx, "f")}
+      ${printableFixturesSql(tx, competitionId, divisionId)}
       order by day`;
     return rows.map((r) => r.day);
+  });
+}
+
+/**
+ * The courts a printable match sits on, for the whole competition or one of its
+ * divisions, named as the sheet and the board name them (`courtNamesById`, so
+ * venue-qualified where two venues share a name) and in its order: the court
+ * picker's options. A court nothing printable is on is not offered.
+ */
+export async function listSheetCourts(
+  auth: AuthCtx,
+  competitionId: string,
+  divisionId?: string,
+): Promise<{ id: string; name: string }[]> {
+  return withTenant(auth.orgId, async (tx) => {
+    const rows = await tx<{ court_id: string }[]>`
+      select distinct f.court_id
+      ${printableFixturesSql(tx, competitionId, divisionId)}
+      and f.court_id is not null`;
+    const used = new Set(rows.map((r) => r.court_id));
+    const names = await courtNamesById(tx);
+    return [...names].filter(([id]) => used.has(id)).map(([id, name]) => ({ id, name }));
   });
 }
 
@@ -302,6 +334,10 @@ export interface SheetSummary {
   courtCount: number;
   /** Cards with no court (the "Unassigned" pages). */
   courtlessCount: number;
+  /** Printable matches with no court that a one-court print left out (always 0 without `courtId`, which prints them). */
+  courtlessSkipped: number;
+  /** The court a one-court print is for, as the board names it; null without `courtId`. */
+  courtName: string | null;
 }
 
 /** The renderer's model plus the print's summary (the renderer ignores it). */
@@ -323,13 +359,18 @@ export async function buildScorerSheet(
   days: string | { from?: string; to?: string },
   origin: string,
   locale: Locale,
-  opts: { printedAt: string; divisionId?: string; groupBy?: "court" | "division" },
+  opts: { printedAt: string; divisionId?: string; courtId?: string; groupBy?: "court" | "division" },
 ): Promise<ScorerSheet> {
   const t: SlotLabelLookup = (k, v) => msgFor(locale, k, v);
   const all = await loadSheetCandidates(auth, competitionId, t, undefined, opts.divisionId);
   const byDivision = opts.groupBy === "division";
   const picked = typeof days === "string" ? selectSheetFixtures(all, days) : selectSheetFixtureRange(all, days);
-  const chosen = byDivision ? picked.sort(compareByDivision) : picked;
+  // One court: only its matches. The matches with no court are not its, so they
+  // stay off the page; they are counted so the organiser is told, not left to
+  // think the day had nothing else (`court_name`, the board's own test for "no court").
+  const courtless = picked.filter((c) => c.court_name === null).length;
+  const onCourt = opts.courtId === undefined ? picked : picked.filter((c) => c.court_id === opts.courtId);
+  const chosen = byDivision ? onCourt.sort(compareByDivision) : onCourt;
   const nothing = () => new HttpError(422, "No fixtures to print on that day", "NO_FIXTURES_ON_DAY");
   if (chosen.length === 0) throw nothing();
   const [comp] = await withTenant(auth.orgId, (tx) =>
@@ -425,6 +466,8 @@ export async function buildScorerSheet(
       fixtureCount: printed.length,
       courtCount: new Set(printed.flatMap((r) => (r.court_name === null ? [] : [r.court_name]))).size,
       courtlessCount: printed.filter((r) => r.court_name === null).length,
+      courtlessSkipped: opts.courtId === undefined ? 0 : courtless,
+      courtName: opts.courtId === undefined ? null : printed[0]!.court_name,
     },
   };
 }

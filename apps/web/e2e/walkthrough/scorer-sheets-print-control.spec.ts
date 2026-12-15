@@ -41,6 +41,7 @@ import {
   activeOrgIdFromRequest,
   apiJson,
   competitionPath,
+  divisionPath,
   expectNoHorizontalScroll,
   orgTimezoneSql,
   seedScoredDivision,
@@ -243,6 +244,14 @@ async function reachThreeDays(page: Page) {
   const seeded = await seedScoredDivision(page.request, [`Ada ${TAG}`, `Bo ${TAG}`, `Cy ${TAG}`, `Di ${TAG}`], {
     decide: false,
   });
+  // A second division, empty: the Division select needs a choice, and "Open" keeps every match.
+  const second = await apiJson(page.request, `/api/v1/competitions/${seeded.competitionId}/divisions`, "POST", {
+    name: "Second",
+    sport_key: "generic",
+    variant_key: "score",
+    config: { points: { w: 3, d: 1, l: 0 }, progressScore: false },
+  });
+  expect(second.status, `adding a second division: ${JSON.stringify(second.error)}`).toBe(201);
   const orgId = await activeOrgIdFromRequest(page.request);
   // resolveVenueTz(null, org.timezone): the org's zone, else UTC.
   const tz = (await orgTimezoneSql(orgId)) ?? "UTC";
@@ -287,7 +296,7 @@ async function reachThreeDays(page: Page) {
   expect(expectedDays.length, "precondition: three days on offer").toBe(3);
   expect(expectedDays[0], "precondition: the default is NOT the first option").not.toBe(today);
   const earlier = expectedDays[0]!;
-  return { seeded, today, earlier, expectedDays, todays: last[0]!.id, laterAt: moves[1]! };
+  return { seeded, tz, today, earlier, expectedDays, todays: last[0]!.id, laterAt: moves[1]! };
 }
 
 test.describe("an organiser on a plan with device links", () => {
@@ -406,9 +415,9 @@ test.describe("an organiser on a plan with device links", () => {
     page,
     context,
   }) => {
-    // Navs: seed (~12 API calls ≈ 3 navs), 1 page load, 1 re-date. Acts: ~12.
-    test.setTimeout(budgetFor(5, 12, 0));
-    const { seeded, today, todays, laterAt } = await reachThreeDays(page);
+    // Navs: seed (~12 API calls ≈ 3 navs), 2 page loads, 1 re-date. Acts: ~26.
+    test.setTimeout(budgetFor(7, 26, 0));
+    const { seeded, tz, today, earlier, todays, laterAt } = await reachThreeDays(page);
     await context.clearCookies({ name: "seazn_locale" });
     await setLocale(page, "fr");
     await page.setViewportSize({ width: 1280, height: 900 });
@@ -440,6 +449,48 @@ test.describe("an organiser on a plan with device links", () => {
     // 2. A reprint carries the same QR: a link is ensured, never rotated.
     expect(pdfLinkUris(await printToday())).toEqual(uris);
 
+    // 3a. One court of one division: a day with matches on both courts and one
+    //     match with no court. The request carries the division and the court,
+    //     the file is named for the court, only that court's matches print (their
+    //     count read from the API, not the page), and the page says how many it
+    //     left out.
+    const division = page.getByTestId("print-sheets-division");
+    const court = page.getByTestId("print-sheets-court");
+    await expect(division).toBeVisible();
+    await day.selectOption(earlier);
+    const onDay = (
+      await apiJson<{ id: string; scheduled_at: string | null; court_id: string | null; status: string }[]>(
+        page.request,
+        `/api/v1/divisions/${seeded.divisionId}/fixtures`,
+      )
+    ).data!.filter((f) => f.status === "scheduled" && f.scheduled_at !== null && localDate(new Date(f.scheduled_at), tz) === earlier);
+    const courtId = onDay[0]!.court_id!;
+    const withoutCourt = onDay.find((f) => f.court_id !== courtId)!;
+    expect(withoutCourt, "precondition: the day has a match on another court").toBeTruthy();
+    const cleared = await apiJson(page.request, `/api/v1/fixtures/${withoutCourt.id}`, "PATCH", { court_id: null });
+    expect(cleared.status, `clearing a court: ${JSON.stringify(cleared.error)}`).toBe(200);
+    const onCourt = onDay.filter((f) => f.court_id === courtId).length;
+    await division.selectOption(seeded.divisionId);
+    await court.selectOption(courtId);
+    // The file names what the select showed: its label, lower-cased, runs of anything else as one dash.
+    const slug = (label: string) => label.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
+    const courtLabel = slug(await court.locator("option:checked").innerText());
+    const divisionLabel = slug(await division.locator("option:checked").innerText());
+    const [sentCourt, courtDownload] = await Promise.all([
+      page.waitForRequest((r) => r.url().endsWith("/exports/scorer-sheets") && r.method() === "POST"),
+      page.waitForEvent("download", { timeout: STEP_MS }),
+      submit.click(),
+    ]);
+    expect(sentCourt.postDataJSON()).toEqual({ date: earlier, divisionId: seeded.divisionId, courtId });
+    expect(courtDownload.suggestedFilename()).toBe(
+      `scorer-sheets-division-${divisionLabel}-court-${courtLabel}-${earlier}.pdf`,
+    );
+    expect(pdfLinkUris(readFileSync((await courtDownload.path())!)), "one QR per match on that court").toHaveLength(onCourt);
+    await expect(page.getByTestId("print-sheets-note")).toHaveText(FR["sheets.courtlessSkipped.one"]!);
+    await court.selectOption("");
+    await division.selectOption("");
+    await day.selectOption(today);
+
     // 3. Today's one match moves off the day AFTER the page loaded: the list on
     //    screen still offers today, and the real route refuses it — its 422
     //    NO_FIXTURES_ON_DAY, read in French, never the route's English.
@@ -462,6 +513,27 @@ test.describe("an organiser on a plan with device links", () => {
     await expect(page.locator("main")).not.toContainText("No fixtures to print on that day");
     await expect(submit).toBeEnabled();
     expect(downloads).toBe(0);
+
+    // 4. The division's own board prints the same sheets for ITS division: no
+    //    Division list, the division sent all the same, and a court to pick. No
+    //    sideways scroll at 320 or 768.
+    await page.goto(await divisionPath(page.request, seeded.divisionId, "/schedule"));
+    await expect(control).toBeVisible({ timeout: STEP_MS });
+    await waitForHydration(control);
+    await expect(division).toHaveCount(0);
+    for (const width of [320, 768]) {
+      await page.setViewportSize({ width, height: 900 });
+      await expectNoHorizontalScroll(page);
+    }
+    await page.setViewportSize({ width: 1280, height: 900 });
+    await day.selectOption(earlier);
+    await court.selectOption(courtId);
+    const [sentOwn] = await Promise.all([
+      page.waitForRequest((r) => r.url().endsWith("/exports/scorer-sheets") && r.method() === "POST"),
+      page.waitForEvent("download", { timeout: STEP_MS }),
+      submit.click(),
+    ]);
+    expect(sentOwn.postDataJSON()).toEqual({ date: earlier, divisionId: seeded.divisionId, courtId });
   });
 });
 

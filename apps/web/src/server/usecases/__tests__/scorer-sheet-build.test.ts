@@ -27,7 +27,7 @@ vi.mock("../device-links", async (orig) => {
 });
 
 import { ensureDeviceLinks, hashDeviceLinkToken } from "../device-links";
-import { buildScorerSheet, loadSheetCandidates } from "../scorer-sheets";
+import { buildScorerSheet, listSheetCourts, listSheetDays, loadSheetCandidates } from "../scorer-sheets";
 
 const HAS_DB = !!process.env.DATABASE_URL;
 const ORIGIN = "http://localhost:3000";
@@ -103,6 +103,67 @@ describe.skipIf(!HAS_DB)("buildScorerSheet (scorer sheets §4.4)", () => {
     await expect(
       buildScorerSheet(auth, a.competition.id, DAY, ORIGIN, "en", { printedAt: PRINTED, divisionId: other.division.id }),
     ).rejects.toMatchObject({ status: 404 });
+  });
+
+  it("courtId prints one court (with divisionId, only that division's), counts the matches with no court it left out, and no courtId still prints them", async () => {
+    const { auth } = await seedOrg("pro");
+    const a = await seedStage(auth, "league", ["A", "B", "C", "D"]);
+    const second = await createDivision(auth, a.competition.id, {
+      name: "Second",
+      sport_key: "generic",
+      variant_key: "score",
+      config: GENERIC_CONFIG,
+    });
+    await createEntrants(
+      auth,
+      second.id,
+      ["E", "F", "G", "H"].map((n, i) => ({ kind: "individual" as const, display_name: n, seed: i + 1, members: [] })),
+    );
+    const [stage2] = await createStages(auth, second.id, { seq: 1, kind: "league", name: "league", config: {} });
+    await generateStageFixtures(auth, stage2!.id);
+    await startDivision(auth, second.id);
+    const hall = await createVenue(auth, { name: "Hall", sort: 0 });
+    const c1 = await createCourt(auth, hall.id, { name: "Court 1", sort: 0, tags: [] });
+    const c2 = await createCourt(auth, hall.id, { name: "Court 2", sort: 1, tags: [] });
+    const empty = await createCourt(auth, hall.id, { name: "Court 3", sort: 2, tags: [] });
+    const first = await fixturesOf(a.stage.id);
+    const other = await fixturesOf(stage2!.id);
+    // The test's own layout, per division: Court 1, Court 2, and no court.
+    const place = async (fx: typeof first, courts: (string | null)[]) => {
+      expect(fx).toHaveLength(courts.length); // premise: a four-entrant league is six matches
+      for (const [i, f] of fx.entries()) await sql`update fixtures set court_id = ${courts[i] ?? null} where id = ${f.id}`;
+    };
+    await place(first, [c1.id, c1.id, c1.id, c2.id, c2.id, null]);
+    await place(other, [c1.id, c1.id, c2.id, c2.id, null, null]);
+    await schedule([...first, ...other].map((f) => f.id));
+    const ids = (fx: typeof first) => fx.map((f) => f.id).sort();
+    const printedIds = (m: Awaited<ReturnType<typeof buildScorerSheet>>) => cards(m).map((r) => r.fixtureId).sort();
+    const opts = { printedAt: PRINTED };
+
+    const court1 = await buildScorerSheet(auth, a.competition.id, DAY, ORIGIN, "en", { ...opts, courtId: c1.id });
+    expect(printedIds(court1)).toEqual(ids([...first.slice(0, 3), ...other.slice(0, 2)]));
+    // Three matches (one in "Open", two in "Second") have no court: counted, not printed.
+    expect(court1.summary).toMatchObject({ fixtureCount: 5, courtCount: 1, courtlessCount: 0, courtlessSkipped: 3, courtName: "Court 1" });
+
+    const court1Open = await buildScorerSheet(auth, a.competition.id, DAY, ORIGIN, "en", { ...opts, courtId: c1.id, divisionId: a.division.id });
+    expect(printedIds(court1Open)).toEqual(ids(first.slice(0, 3)));
+    expect(court1Open.summary).toMatchObject({ fixtureCount: 3, courtlessSkipped: 1 }); // only "Open"'s own courtless match
+
+    // No courtId: every match prints, the courtless ones included, and nothing is "left out".
+    const all = await buildScorerSheet(auth, a.competition.id, DAY, ORIGIN, "en", opts);
+    expect(printedIds(all)).toEqual(ids([...first, ...other]));
+    expect(all.summary).toMatchObject({ fixtureCount: 12, courtlessCount: 3, courtlessSkipped: 0, courtName: null });
+
+    // A court with nothing on the day is the usual refusal.
+    await expect(buildScorerSheet(auth, a.competition.id, DAY, ORIGIN, "en", { ...opts, courtId: empty.id })).rejects.toMatchObject({
+      status: 422,
+      code: "NO_FIXTURES_ON_DAY",
+    });
+
+    // The control's lists: only courts a printable match is on, and a division's own days.
+    expect((await listSheetCourts(auth, a.competition.id)).map((c) => c.name)).toEqual(["Court 1", "Court 2"]);
+    expect((await listSheetCourts(auth, a.competition.id, a.division.id)).map((c) => c.id)).toEqual([c1.id, c2.id]);
+    expect(await listSheetDays(auth, a.competition.id, second.id)).toEqual([DAY]);
   });
 
   it("a date range groups a court's days together and stamps the day on each card", async () => {
@@ -244,7 +305,7 @@ describe.skipIf(!HAS_DB)("buildScorerSheet (scorer sheets §4.4)", () => {
     }
     await schedule(fx.map((f) => f.id));
     const m = await buildScorerSheet(auth, competition.id, DAY, ORIGIN, "en", { printedAt: PRINTED });
-    expect(m.summary).toEqual({ fixtureCount: 6, courtCount: 2, courtlessCount: 3 });
+    expect(m.summary).toEqual({ fixtureCount: 6, courtCount: 2, courtlessCount: 3, courtlessSkipped: 0, courtName: null });
     expect(m.summary.fixtureCount, "the summary counts the cards that were printed").toBe(cards(m).length);
   });
 
@@ -267,7 +328,7 @@ describe.skipIf(!HAS_DB)("buildScorerSheet (scorer sheets §4.4)", () => {
     await patchFixture(auth, fx[2]!.id, { court_id: eastCourt.id });
     await schedule(fx.map((f) => f.id));
     const m = await buildScorerSheet(auth, competition.id, DAY, ORIGIN, "en", { printedAt: PRINTED });
-    expect(m.summary).toEqual({ fixtureCount: 3, courtCount: 2, courtlessCount: 0 });
+    expect(m.summary).toEqual({ fixtureCount: 3, courtCount: 2, courtlessCount: 0, courtlessSkipped: 0, courtName: null });
     // The count agrees with what printed: one page group per court.
     expect(new Set(m.pages.map((p) => p.heading.court)).size).toBe(m.summary.courtCount);
   });

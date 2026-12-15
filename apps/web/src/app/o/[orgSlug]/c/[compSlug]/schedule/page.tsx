@@ -29,7 +29,7 @@ import { resolveRungConfig } from "@/lib/ai-rung";
 import { feedLabels, type FeedRow } from "@/lib/schedule-board";
 import { UpgradeGate } from "@/components/upgrade-gate";
 import { PrintScorerSheets } from "@/components/v2/print-scorer-sheets";
-import { listSheetDays } from "@/server/usecases/scorer-sheets";
+import { listSheetCourts, listSheetDays } from "@/server/usecases/scorer-sheets";
 import { defaultSheetDay, localDateOf } from "@/lib/scorer-sheets";
 import { resolveLocale } from "@/lib/resolve-locale";
 import { getDictionary, t } from "@/lib/i18n";
@@ -181,7 +181,9 @@ export default async function CompetitionSchedulePage({
   // (usecases/scorer-sheets.ts) — never this server's or the viewer's device.
   // The upgrade-gated branch above shows no board and gets no print control.
   const printable = canEdit && !billingFrozen;
-  const sheetDayList = printable ? await listSheetDays(auth, id) : ([] as string[]);
+  const [sheetDayList, sheetCourts] = printable
+    ? await Promise.all([listSheetDays(auth, id), listSheetCourts(auth, id)])
+    : [[] as string[], []];
   const defaultDay = defaultSheetDay(sheetDayList, localDateOf(new Date().toISOString(), orgTz));
 
   return (
@@ -200,6 +202,8 @@ export default async function CompetitionSchedulePage({
               action={`/api/v1/competitions/${id}/exports/scorer-sheets`}
               days={sheetDayList}
               defaultDay={defaultDay}
+              divisions={divisions.map((d) => ({ id: d.id, name: d.name }))}
+              courts={sheetCourts}
             />
           )}
         </div>

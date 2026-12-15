@@ -17,7 +17,7 @@ const PDF = Buffer.from("%PDF-1.3 scorer sheets");
 // scoring credential) would be caught by the no-token assertion below.
 const TOKEN = "dl_Q2hvb3NlIGEgcmVhbGx5IGxvbmcgcmFuZG9tIHRva2Vu_Ab-9";
 const MODEL = {
-  header: {},
+  header: { title: "Under 12" },
   pages: [{ heading: {}, rows: [{ fixtureId: "f1", url: `https://print.example/score/${TOKEN}` }] }],
   labels: {},
   summary: { fixtureCount: 7, courtCount: 2, courtlessCount: 1 },
@@ -104,6 +104,7 @@ describe("POST /competitions/{id}/exports/scorer-sheets", () => {
     const ok = await POST(req({ date: "2026-09-23", divisionId: division }), ctx);
     expect(ok.status).toBe(200);
     expect((h.build.mock.calls[0]![5] as { divisionId?: string }).divisionId).toBe(division);
+    expect(ok.headers.get("content-disposition")).toBe('attachment; filename="scorer-sheets-division-under-12-2026-09-23.pdf"');
     h.build.mockClear();
     const bad = await POST(req({ date: "2026-09-23", divisionId: "nope" }), ctx);
     expect(bad.status).toBe(400);

@@ -20,6 +20,7 @@ const base: Parameters<typeof PrintScorerSheets>[0] = {
   // Deliberately NOT the first option: a picker that opens at days[0] must
   // fail the "opens at" case rather than pass it by coincidence.
   defaultDay: "2026-09-24",
+  courts: [],
 };
 const flush = async () => {
   for (let i = 0; i < 5; i++) await new Promise((r) => setImmediate(r));

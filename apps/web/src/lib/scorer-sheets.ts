@@ -53,6 +53,8 @@ export interface SheetCandidate {
    *  the board prints the round), in the loader's language (owner ruling
    *  2026-09-24). */
   match_ref: string;
+  /** The court's id; null = no court (a free-text `court_label` has no id). */
+  court_id: string | null;
   venue_name: string | null;
   venue_sort: number | null;
   /** The board's court name (venue-qualified where two venues share one);

@@ -6,8 +6,12 @@
 // to a JSON body (the documents menu's rule, board/documents-menu.tsx).
 // Hidden (by the page) for viewers and billing-frozen competitions. No plan
 // gate: remote scoring, and so printing the links, is free on every plan.
+// Day, then (when there is a choice) Division and Court: the competition page
+// offers every division and court its matches use, the division page is fixed to
+// its own division. "All" is the first option and sends nothing, so the sheet is
+// what it was before these selects existed.
 import { useState } from "react";
-import { useLocaleOrDefault, useMsg } from "@/components/i18n/dict-provider";
+import { useLocaleOrDefault, useMsg, useMsgPlural } from "@/components/i18n/dict-provider";
 import { dayLabel } from "@/lib/day-label";
 import { downloadBlob } from "@/lib/download-blob";
 import type { MessageKey } from "@/lib/messages";
@@ -31,10 +35,28 @@ function refusalKey(status: number, code: string | undefined): MessageKey {
   return REFUSAL_BY_STATUS[status] ?? "sheets.error.generic";
 }
 
+/** The POST body for one print: `null` (and "All") is left out, never sent as `null`. */
+export function sheetRequestBody(i: { day: string; divisionId: string | null; courtId: string | null }): {
+  date: string;
+  divisionId?: string;
+  courtId?: string;
+} {
+  return {
+    date: i.day,
+    ...(i.divisionId ? { divisionId: i.divisionId } : {}),
+    ...(i.courtId ? { courtId: i.courtId } : {}),
+  };
+}
+
+type Named = { id: string; name: string };
+
 export function PrintScorerSheets({
   action,
   days,
   defaultDay,
+  divisions = [],
+  fixedDivisionId,
+  courts,
   download = downloadBlob,
 }: {
   /** `POST /api/v1/competitions/{id}/exports/scorer-sheets` (Task 8). */
@@ -44,30 +66,47 @@ export function PrintScorerSheets({
   /** Today on the org clock if it has fixtures, else the next day that does
    *  (`defaultSheetDay`). Computed by the page, never on this device. */
   defaultDay: string | null;
+  /** Every division of the competition (competition page). The select needs a choice, so it shows from two. */
+  divisions?: readonly Named[];
+  /** The division page's own division: the Division select is not shown and this is what is sent. */
+  fixedDivisionId?: string;
+  /** The courts a printable match sits on (`listSheetCourts`), named as the sheet names them. None = no Court select. */
+  courts: readonly Named[];
   download?: (blob: Blob, filename: string) => void;
 }) {
   const msg = useMsg();
+  const plural = useMsgPlural();
   const locale = useLocaleOrDefault();
   const [picked, setPicked] = useState(defaultDay ?? "");
+  const [pickedDivision, setPickedDivision] = useState("");
+  const [pickedCourt, setPickedCourt] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  /** Not a refusal: the print worked, and this says what it left out. */
+  const [note, setNote] = useState<string | null>(null);
   if (days.length === 0 || defaultDay === null) return null;
-  // The page re-renders the list when the board changes. A picked day that is
-  // no longer on it would leave the select SHOWING one day (the browser falls
-  // back to an option) while the POST sent another — so the pick only stands
-  // while it is still offered.
+  // The page re-renders the lists when the board changes. A picked day, division
+  // or court that is no longer on its list would leave the select SHOWING one
+  // option (the browser falls back to the first) while the POST sent another — so
+  // a pick only stands while it is still offered.
   const day = days.includes(picked) ? picked : defaultDay;
+  const showDivision = fixedDivisionId === undefined && divisions.length > 1;
+  const division = showDivision && divisions.some((d) => d.id === pickedDivision) ? pickedDivision : "";
+  const court = courts.some((c) => c.id === pickedCourt) ? pickedCourt : "";
 
   async function submit() {
     // `disabled` stops a second tap in the browser; this stops a second call.
     if (busy) return;
     setBusy(true);
     setError(null);
+    setNote(null);
     try {
       const res = await fetch(action, {
         method: "POST",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({ date: day }),
+        body: JSON.stringify(
+          sheetRequestBody({ day, divisionId: fixedDivisionId ?? (division || null), courtId: court || null }),
+        ),
       });
       if (!res.ok) {
         // The server's message is English prose; the organiser reads a
@@ -79,6 +118,9 @@ export function PrintScorerSheets({
       const name =
         /filename="([^"]+)"/.exec(res.headers.get("content-disposition") ?? "")?.[1] ?? "scorer-sheets.pdf";
       download(await res.blob(), name);
+      // A one-court sheet leaves the matches with no court off the page: say how many.
+      const left = Number(res.headers.get("x-sheets-courtless-skipped") ?? 0);
+      if (left > 0) setNote(plural("sheets.courtlessSkipped", left, { count: left }));
     } catch {
       setError(msg("sheets.error.generic"));
     } finally {
@@ -91,8 +133,11 @@ export function PrintScorerSheets({
   // sentence can neither widen the control nor move the title when it lands.
   return (
     <>
-      <div data-testid="print-sheets" className="flex min-w-0 max-w-full flex-wrap items-end gap-2">
-        <label className="flex min-w-0 flex-col text-xs font-medium text-slate-600">
+      <div
+        data-testid="print-sheets"
+        className="flex min-w-0 max-w-full flex-wrap items-end gap-2 md:max-w-[26rem] xl:max-w-none"
+      >
+        <label className="flex min-w-0 max-w-full flex-col text-xs font-medium text-slate-600">
           {msg("sheets.day")}
           <select
             data-testid="print-sheets-day"
@@ -110,6 +155,42 @@ export function PrintScorerSheets({
             ))}
           </select>
         </label>
+        {showDivision && (
+          <label className="flex min-w-0 max-w-full flex-col text-xs font-medium text-slate-600">
+            {msg("sheets.division")}
+            <select
+              data-testid="print-sheets-division"
+              value={division}
+              onChange={(e) => setPickedDivision(e.target.value)}
+              className="select mt-1 h-11 w-auto min-w-0 max-w-full py-0 text-sm md:max-w-[11rem]"
+            >
+              <option value="">{msg("sheets.allDivisions")}</option>
+              {divisions.map((d) => (
+                <option key={d.id} value={d.id}>
+                  {d.name}
+                </option>
+              ))}
+            </select>
+          </label>
+        )}
+        {courts.length > 0 && (
+          <label className="flex min-w-0 max-w-full flex-col text-xs font-medium text-slate-600">
+            {msg("sheets.court")}
+            <select
+              data-testid="print-sheets-court"
+              value={court}
+              onChange={(e) => setPickedCourt(e.target.value)}
+              className="select mt-1 h-11 w-auto min-w-0 max-w-full py-0 text-sm md:max-w-[11rem]"
+            >
+              <option value="">{msg("sheets.allCourts")}</option>
+              {courts.map((c) => (
+                <option key={c.id} value={c.id}>
+                  {c.name}
+                </option>
+              ))}
+            </select>
+          </label>
+        )}
         <button
           type="button"
           data-testid="print-sheets-submit"
@@ -129,6 +210,15 @@ export function PrintScorerSheets({
           className="w-0 min-w-full text-sm text-red-700 max-md:-mt-2 md:col-start-2"
         >
           {error}
+        </p>
+      )}
+      {note && !error && (
+        <p
+          data-testid="print-sheets-note"
+          role="status"
+          className="w-0 min-w-full text-sm text-slate-600 max-md:-mt-2 md:col-start-2"
+        >
+          {note}
         </p>
       )}
     </>

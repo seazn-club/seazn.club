@@ -15,6 +15,9 @@ import { listDivisionFixturesForBoard } from "@/server/usecases/fixtures";
 import { withoutVoidLines } from "@/lib/bye-line";
 import { listEntrants } from "@/server/usecases/entrants";
 import { getScheduleSettings } from "@/server/usecases/schedule";
+import { listSheetCourts, listSheetDays } from "@/server/usecases/scorer-sheets";
+import { PrintScorerSheets } from "@/components/v2/print-scorer-sheets";
+import { defaultSheetDay, localDateOf } from "@/lib/scorer-sheets";
 // P9 scope item 5: org venues+courts feed the court multi-picker (both the
 // board's inline settings card and the standalone settings tab) plus
 // MovePanel's court-id -> name lookup — see ScheduleBoard's own
@@ -260,21 +263,40 @@ export default async function DivisionSchedulePage({
   const billingFrozen = competition.frozen ?? false;
   const editable = canEdit && !billingFrozen && boardEditable;
 
+  // Scorer sheets §4.4, for THIS division: the competition page's rule (an
+  // editor on a competition that is not billing-frozen; printing mints scoring
+  // links), read only where the control shows — the Board tab — and narrowed to
+  // the division's own days and courts. "Today" is on the org clock.
+  const printable = canEdit && !billingFrozen && tab === "board";
+  const [sheetDayList, sheetCourts] = printable
+    ? await Promise.all([listSheetDays(auth, division.competition_id, id), listSheetCourts(auth, division.competition_id, id)])
+    : [[] as string[], []];
+  const defaultDay = defaultSheetDay(sheetDayList, localDateOf(new Date().toISOString(), orgTz));
+
   return (
     <>
       <main className="mx-auto max-w-7xl px-4 py-8">
-        <div className="mb-4">
-          <div className="mt-1 flex flex-wrap items-center gap-3">
-            <h1 className="page-title">
-              {msgFor(pageLocale, "schedule.divisionTitle", { name: division.name })}
-            </h1>
-            {/* Exports used to sit here as five loose buttons, duplicating a
-                Documents menu that already existed on the fixtures view. One
-                home now: the menu (documents-menu.tsx), which gained Rosters,
-                Standings and Participants in the move. The paywall goes with
-                them — with nothing left to gate, an "upgrade for exports"
-                prompt on this page pointed at a feature that isn't here. */}
-          </div>
+        {/* Phones stack the print control under the title; from md it sits
+            beside it (the competition page's header, schedule/page.tsx). */}
+        <div className="mb-4 flex min-w-0 flex-col items-start gap-3 md:grid md:grid-cols-[minmax(0,1fr)_auto] md:items-end md:gap-x-4 md:gap-y-1">
+          <h1 className="page-title mt-1 min-w-0 max-w-full">
+            {msgFor(pageLocale, "schedule.divisionTitle", { name: division.name })}
+          </h1>
+          {/* Exports used to sit here as five loose buttons, duplicating a
+              Documents menu that already existed on the fixtures view. One
+              home now: the menu (documents-menu.tsx), which gained Rosters,
+              Standings and Participants in the move. The paywall goes with
+              them — with nothing left to gate, an "upgrade for exports"
+              prompt on this page pointed at a feature that isn't here. */}
+          {printable && (
+            <PrintScorerSheets
+              action={`/api/v1/competitions/${division.competition_id}/exports/scorer-sheets`}
+              days={sheetDayList}
+              defaultDay={defaultDay}
+              fixedDivisionId={id}
+              courts={sheetCourts}
+            />
+          )}
         </div>
 
         {/* Tabs (Jul3): the board + each panel is its own view — the page was

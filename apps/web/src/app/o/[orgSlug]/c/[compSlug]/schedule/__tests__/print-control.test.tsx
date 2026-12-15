@@ -18,7 +18,10 @@ const state = vi.hoisted(() => ({
   frozen: false,
   orgTz: "Europe/London",
 }));
-const sheets = vi.hoisted(() => ({ listSheetDays: vi.fn(async (): Promise<string[]> => ["2026-09-23"]) }));
+const sheets = vi.hoisted(() => ({
+  listSheetDays: vi.fn(async (): Promise<string[]> => ["2026-09-23"]),
+  listSheetCourts: vi.fn(async (): Promise<{ id: string; name: string }[]> => []),
+}));
 const ent = vi.hoisted(() => ({
   hasFeature: vi.fn(async () => true),
   orgPlanKey: vi.fn(async () => "community"),

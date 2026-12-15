@@ -432,6 +432,8 @@ export const ScorerSheetsRequest = z
     dateTo: z.iso.date().optional(),
     /** Narrow the sheet to one division of the competition. Omitted = every division. */
     divisionId: z.uuid().optional(),
+    /** Narrow the sheet to one court. Omitted = every court, and the matches with no court too; with it, matches with no court are left out and counted (the `X-Sheets-Courtless-Skipped` header). */
+    courtId: z.uuid().optional(),
     /** Page runs: by court (default), or by division with the court printed on each card. */
     groupBy: z.enum(["court", "division"]).optional(),
   })
