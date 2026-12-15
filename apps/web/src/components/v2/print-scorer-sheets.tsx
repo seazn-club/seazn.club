@@ -7,14 +7,17 @@
 // Hidden (by the page) for viewers and billing-frozen competitions. No plan
 // gate: remote scoring, and so printing the links, is free on every plan.
 // Day, then (when there is a choice) Division and Court: the competition page
-// offers every division and court its matches use, the division page is fixed to
-// its own division. "All" is the first option and sends nothing, so the sheet is
-// what it was before these selects existed.
+// offers every division, the division page is fixed to its own division. The
+// Court list follows the Day and Division picked: only courts with a printable
+// match on that day in that division, so an ordinary pick never ends in "no
+// matches". "All" is the first option and sends nothing, so the sheet is what it
+// was before these selects existed.
 import { useState } from "react";
 import { useLocaleOrDefault, useMsg, useMsgPlural } from "@/components/i18n/dict-provider";
 import { dayLabel } from "@/lib/day-label";
 import { downloadBlob } from "@/lib/download-blob";
 import type { MessageKey } from "@/lib/messages";
+import type { SheetCourt } from "@/lib/scorer-sheets";
 
 /** A refusal's line, by what the organiser can do about it. Signed out and
  *  throttled reuse the scoring-link lines (device-link-copy.ts) — the
@@ -70,8 +73,8 @@ export function PrintScorerSheets({
   divisions?: readonly Named[];
   /** The division page's own division: the Division select is not shown and this is what is sent. */
   fixedDivisionId?: string;
-  /** The courts a printable match sits on (`listSheetCourts`), named as the sheet names them. None = no Court select. */
-  courts: readonly Named[];
+  /** The courts a printable match sits on (`listSheetCourts`), named as the sheet names them, each with the days and divisions it has matches on. None = no Court select. */
+  courts: readonly SheetCourt[];
   download?: (blob: Blob, filename: string) => void;
 }) {
   const msg = useMsg();
@@ -92,7 +95,15 @@ export function PrintScorerSheets({
   const day = days.includes(picked) ? picked : defaultDay;
   const showDivision = fixedDivisionId === undefined && divisions.length > 1;
   const division = showDivision && divisions.some((d) => d.id === pickedDivision) ? pickedDivision : "";
-  const court = courts.some((c) => c.id === pickedCourt) ? pickedCourt : "";
+  // The courts with a printable match on THIS day in THIS division (all of them when none is picked).
+  const scope = fixedDivisionId ?? division;
+  const offered = courts.filter((c) => c.on.some((p) => p.day === day && (scope === "" || p.divisionId === scope)));
+  const court = offered.some((c) => c.id === pickedCourt) ? pickedCourt : "";
+  // A pick changes what the last print said: its note (or refusal) no longer describes the screen.
+  const clearLines = () => {
+    setError(null);
+    setNote(null);
+  };
 
   async function submit() {
     // `disabled` stops a second tap in the browser; this stops a second call.
@@ -142,7 +153,10 @@ export function PrintScorerSheets({
           <select
             data-testid="print-sheets-day"
             value={day}
-            onChange={(e) => setPicked(e.target.value)}
+            onChange={(e) => {
+              setPicked(e.target.value);
+              clearLines();
+            }}
             className="select mt-1 h-11 w-auto min-w-0 py-0 text-sm"
           >
             {days.map((d) => (
@@ -161,7 +175,10 @@ export function PrintScorerSheets({
             <select
               data-testid="print-sheets-division"
               value={division}
-              onChange={(e) => setPickedDivision(e.target.value)}
+              onChange={(e) => {
+                setPickedDivision(e.target.value);
+                clearLines();
+              }}
               className="select mt-1 h-11 w-auto min-w-0 max-w-full py-0 text-sm md:max-w-[11rem]"
             >
               <option value="">{msg("sheets.allDivisions")}</option>
@@ -179,11 +196,14 @@ export function PrintScorerSheets({
             <select
               data-testid="print-sheets-court"
               value={court}
-              onChange={(e) => setPickedCourt(e.target.value)}
+              onChange={(e) => {
+                setPickedCourt(e.target.value);
+                clearLines();
+              }}
               className="select mt-1 h-11 w-auto min-w-0 max-w-full py-0 text-sm md:max-w-[11rem]"
             >
               <option value="">{msg("sheets.allCourts")}</option>
-              {courts.map((c) => (
+              {offered.map((c) => (
                 <option key={c.id} value={c.id}>
                   {c.name}
                 </option>

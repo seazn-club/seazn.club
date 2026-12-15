@@ -37,10 +37,12 @@ import {
   isPrintable,
   localDateOf,
   compareByDivision,
+  compareCourtOrder,
   paginateSheet,
   selectSheetFixtureRange,
   selectSheetFixtures,
   type SheetCandidate,
+  type SheetCourt,
   type SheetSide,
 } from "@/lib/scorer-sheets";
 import type { SheetModel } from "@/server/scorer-sheet-pdf";
@@ -268,22 +270,35 @@ export async function listSheetDays(auth: AuthCtx, competitionId: string, divisi
 /**
  * The courts a printable match sits on, for the whole competition or one of its
  * divisions, named as the sheet and the board name them (`courtNamesById`, so
- * venue-qualified where two venues share a name) and in its order: the court
- * picker's options. A court nothing printable is on is not offered.
+ * venue-qualified where two venues share a name) and in the printed pages'
+ * order (`compareCourtOrder`): the court picker's options. Each court carries
+ * the days (the org clock, as `listSheetDays` reads them) and divisions it has a
+ * printable match on, so the picker can offer only the courts with a match on
+ * the picked day and division. A court nothing printable is on is not listed.
  */
 export async function listSheetCourts(
   auth: AuthCtx,
   competitionId: string,
   divisionId?: string,
-): Promise<{ id: string; name: string }[]> {
+): Promise<SheetCourt[]> {
   return withTenant(auth.orgId, async (tx) => {
-    const rows = await tx<{ court_id: string }[]>`
-      select distinct f.court_id
+    const tz = await competitionClock(tx, competitionId);
+    const rows = await tx<{ court_id: string; division_id: string; day: string }[]>`
+      select distinct f.court_id, f.division_id, to_char(f.scheduled_at at time zone ${tz}, 'YYYY-MM-DD') as day
       ${printableFixturesSql(tx, competitionId, divisionId)}
-      and f.court_id is not null`;
-    const used = new Set(rows.map((r) => r.court_id));
+      and f.court_id is not null
+      order by day, f.division_id`;
+    const used = new Map<string, SheetCourt["on"]>();
+    for (const r of rows) used.set(r.court_id, [...(used.get(r.court_id) ?? []), { day: r.day, divisionId: r.division_id }]);
     const names = await courtNamesById(tx);
-    return [...names].filter(([id]) => used.has(id)).map(([id, name]) => ({ id, name }));
+    const keys = await tx<{ id: string; venue_sort: number; venue_name: string; court_sort: number }[]>`
+      select c.id, v.sort as venue_sort, v.name as venue_name, c.sort as court_sort
+      from courts c join venues v on v.id = c.venue_id`;
+    return keys
+      .filter((k) => used.has(k.id))
+      .map((k) => ({ ...k, court_name: names.get(k.id) ?? null }))
+      .sort(compareCourtOrder)
+      .map((k) => ({ id: k.id, name: k.court_name ?? k.id, on: used.get(k.id)! }));
   });
 }
 
@@ -334,7 +349,7 @@ export interface SheetSummary {
   courtCount: number;
   /** Cards with no court (the "Unassigned" pages). */
   courtlessCount: number;
-  /** Printable matches with no court that a one-court print left out (always 0 without `courtId`, which prints them). */
+  /** Printable matches with no court (`court_id` null) that a one-court print left out (always 0 without `courtId`, which prints them). */
   courtlessSkipped: number;
   /** The court a one-court print is for, as the board names it; null without `courtId`. */
   courtName: string | null;
@@ -365,10 +380,10 @@ export async function buildScorerSheet(
   const all = await loadSheetCandidates(auth, competitionId, t, undefined, opts.divisionId);
   const byDivision = opts.groupBy === "division";
   const picked = typeof days === "string" ? selectSheetFixtures(all, days) : selectSheetFixtureRange(all, days);
-  // One court: only its matches. The matches with no court are not its, so they
-  // stay off the page; they are counted so the organiser is told, not left to
-  // think the day had nothing else (`court_name`, the board's own test for "no court").
-  const courtless = picked.filter((c) => c.court_name === null).length;
+  // One court: only its matches. A match with no court (`court_id` null, even
+  // with an old free-text label) is not its, so it stays off the page; it is
+  // counted so the organiser is told, not left to think the day had nothing else.
+  const courtless = picked.filter((c) => c.court_id === null).length;
   const onCourt = opts.courtId === undefined ? picked : picked.filter((c) => c.court_id === opts.courtId);
   const chosen = byDivision ? onCourt.sort(compareByDivision) : onCourt;
   const nothing = () => new HttpError(422, "No fixtures to print on that day", "NO_FIXTURES_ON_DAY");

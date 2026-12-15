@@ -23,7 +23,7 @@ On the competition's **Schedule** page, choose the **Day** next to the page titl
 Pick from the lists beside **Day** before you press **Print scorer sheets**:
 
 - **Division** prints one division's matches. The list shows on the competition's Schedule page once there are two or more divisions. The default is **All divisions**.
-- **Court** prints one court's pile, so each court's umpire gets a sheet of their own. The list offers the courts that have a match to print. The default is **All courts**. The file name carries the court's name.
+- **Court** prints one court's pile, so each court's umpire gets a sheet of their own. The list follows the **Day** and **Division** you pick and offers only the courts that have a match to print then. The default is **All courts**. The file name carries the court's name.
 - Use both together and you get the matches that fit both.
 
 A match with no court belongs to no court's pile. A one-court sheet leaves those matches off and tells you how many, for example "3 matches with no court were left out." Choose **All courts** to print them too, under **No court assigned**.

@@ -252,6 +252,7 @@ async function reachThreeDays(page: Page) {
     config: { points: { w: 3, d: 1, l: 0 }, progressScore: false },
   });
   expect(second.status, `adding a second division: ${JSON.stringify(second.error)}`).toBe(201);
+  const secondDivisionId = (second.data as { id: string }).id;
   const orgId = await activeOrgIdFromRequest(page.request);
   // resolveVenueTz(null, org.timezone): the org's zone, else UTC.
   const tz = (await orgTimezoneSql(orgId)) ?? "UTC";
@@ -296,7 +297,7 @@ async function reachThreeDays(page: Page) {
   expect(expectedDays.length, "precondition: three days on offer").toBe(3);
   expect(expectedDays[0], "precondition: the default is NOT the first option").not.toBe(today);
   const earlier = expectedDays[0]!;
-  return { seeded, tz, today, earlier, expectedDays, todays: last[0]!.id, laterAt: moves[1]! };
+  return { seeded, secondDivisionId, tz, today, earlier, expectedDays, todays: last[0]!.id, laterAt: moves[1]! };
 }
 
 test.describe("an organiser on a plan with device links", () => {
@@ -417,7 +418,7 @@ test.describe("an organiser on a plan with device links", () => {
   }) => {
     // Navs: seed (~12 API calls ≈ 3 navs), 2 page loads, 1 re-date. Acts: ~26.
     test.setTimeout(budgetFor(7, 26, 0));
-    const { seeded, tz, today, earlier, todays, laterAt } = await reachThreeDays(page);
+    const { seeded, secondDivisionId, tz, today, earlier, todays, laterAt } = await reachThreeDays(page);
     await context.clearCookies({ name: "seazn_locale" });
     await setLocale(page, "fr");
     await page.setViewportSize({ width: 1280, height: 900 });
@@ -458,19 +459,36 @@ test.describe("an organiser on a plan with device links", () => {
     const court = page.getByTestId("print-sheets-court");
     await expect(division).toBeVisible();
     await day.selectOption(earlier);
-    const onDay = (
+    const everyFixture = (
       await apiJson<{ id: string; scheduled_at: string | null; court_id: string | null; status: string }[]>(
         page.request,
         `/api/v1/divisions/${seeded.divisionId}/fixtures`,
       )
-    ).data!.filter((f) => f.status === "scheduled" && f.scheduled_at !== null && localDate(new Date(f.scheduled_at), tz) === earlier);
+    ).data!;
+    const onDay = everyFixture.filter(
+      (f) => f.status === "scheduled" && f.scheduled_at !== null && localDate(new Date(f.scheduled_at), tz) === earlier,
+    );
     const courtId = onDay[0]!.court_id!;
     const withoutCourt = onDay.find((f) => f.court_id !== courtId)!;
     expect(withoutCourt, "precondition: the day has a match on another court").toBeTruthy();
     const cleared = await apiJson(page.request, `/api/v1/fixtures/${withoutCourt.id}`, "PATCH", { court_id: null });
     expect(cleared.status, `clearing a court: ${JSON.stringify(cleared.error)}`).toBe(200);
     const onCourt = onDay.filter((f) => f.court_id === courtId).length;
+    // The Court list follows the Day and Division picked: only courts with a match on that day in that division.
+    const courtOptions = () => court.locator("option").evaluateAll((os) => os.map((o) => (o as HTMLOptionElement).value));
+    const sorted = (xs: string[]) => [...xs].sort();
     await division.selectOption(seeded.divisionId);
+    await expect
+      .poll(async () => sorted(await courtOptions()))
+      .toEqual(sorted(["", ...new Set(onDay.map((f) => f.court_id!))]));
+    await day.selectOption(today); // today holds one match, on one court
+    await expect
+      .poll(async () => sorted(await courtOptions()))
+      .toEqual(sorted(["", everyFixture.find((f) => f.id === todays)!.court_id!]));
+    await division.selectOption(secondDivisionId); // a division with no matches offers no court
+    await expect.poll(courtOptions).toEqual([""]);
+    await division.selectOption(seeded.divisionId);
+    await day.selectOption(earlier);
     await court.selectOption(courtId);
     // The file names what the select showed: its label, lower-cased, runs of anything else as one dash.
     const slug = (label: string) => label.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
