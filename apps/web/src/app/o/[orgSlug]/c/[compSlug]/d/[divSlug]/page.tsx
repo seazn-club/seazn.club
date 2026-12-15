@@ -3,14 +3,10 @@ export const dynamic = "force-dynamic";
 // (per stage: generate/complete/schedule), standings with the cascade trace.
 import { Suspense } from "react";
 import Link from "@/components/ui/console-link";
-import { UserPlus } from "lucide-react";
-import { StatusChip, divisionChipState } from "@/components/ui/status-chip";
 import { addStageCanRestore } from "@/lib/add-stage-kinds";
 import { routes, searchOf } from "@/lib/routes";
 import { resolveLocale } from "@/lib/resolve-locale";
-import { getDictionary, plural, t } from "@/lib/i18n";
-import { sportLabel } from "@/lib/scoring-vocab";
-import { variantWord } from "@/lib/variant-label-keys";
+import { getDictionary, t } from "@/lib/i18n";
 import { pointsLineDict, rulesLineDict } from "@/lib/rules-line";
 import { requireDivisionPage } from "@/server/page-auth";
 import { divisionPackageRefund, getDivision, listVariantOptions, type DivisionPackageRefund } from "@/server/usecases/divisions";
@@ -21,7 +17,6 @@ import {
   listStages,
   listStagesWithTableRules,
   getStandings,
-  getSeedProposal,
   getStageRosterDrift,
 } from "@/server/usecases/stages";
 import { listPinnedStagePoints, listStageQualificationMeta, type StageQualMetaRow } from "@/server/usecases/stage-qualification";
@@ -32,7 +27,6 @@ import { listSwissRoundControls } from "@/server/usecases/swiss-rounds-admin";
 import { getSwissCutDrift } from "@/server/usecases/swiss-cut-drift";
 import { listCrossPoolDraws, listKnockoutWaiting, listResetLockedStageIds, listStageDrawSeeds, listStartedKnockoutStageIds, listThirdPlaceDropped } from "@/server/usecases/knockout-desk";
 import { listTableWaiting, readTableLatePools } from "@/server/usecases/table-desk";
-import { readAmericanoFieldSize } from "@/server/usecases/americano";
 import { readAmericanoLateJoin } from "@/server/usecases/americano-roster";
 import { swissCutDriftStageIds } from "@/lib/swiss-cut-drift";
 import { listNamedPools } from "@/server/usecases/stage-table-snapshot";
@@ -66,7 +60,6 @@ import { getScheduleSettings } from "@/server/usecases/schedule";
 // already makes for CourtMultiPicker (default includeArchived: false; the
 // picker excludes archived courts either way via `courtGroups`).
 import { listVenues } from "@/server/usecases/venues";
-import { GettingStartedPanel } from "@/components/v2/getting-started-panel";
 import { omit } from "@/lib/omit";
 import { openStreamStates } from "@/server/usecases/stream-sessions";
 import { resolveVenueTz } from "@/lib/tz";
@@ -75,7 +68,6 @@ import { defaultMatchMinutes, listFixturesAwaitingSettle } from "@/server/usecas
 import { competitionFixturesToday, findCourtForDivision } from "@/server/usecases/match-day";
 import { findCourtHref } from "@/lib/match-day/view";
 import { needsYouHome } from "@/components/v2/desk/needs-you";
-import { DeskOpenMenu, type DeskOpenItem } from "@/components/v2/desk/desk-open-menu";
 import { comparePools } from "@/lib/pool-order";
 import { poolNaming, poolCaption, poolLabelsInOrder } from "@/lib/pool-label";
 import { hasFeature, orgPlanKey } from "@/lib/entitlements";
@@ -130,7 +122,7 @@ import { preferredCurrency } from "@/lib/currency-server";
 import { streamPackSalePercent } from "@/lib/stream-pack-sale";
 import type { OnlinePackageStrip } from "@/components/v2/rules/division-rules-strip";
 import { ProgressionPanel } from "@/components/v2/progression-panel";
-import { LaunchActions } from "@/components/v2/launch-actions";
+import { divisionChrome } from "@/components/v2/division-chrome";
 import { StandingsTable } from "@/components/public-site/standings-table";
 import { resultsGridData } from "@/components/public-site/results-matrix";
 import { ResultsGridDisclosure } from "@/components/public-site/results-grid";
@@ -142,13 +134,9 @@ import { RulesEditor } from "@/components/discipline/rules-editor";
 import { DisciplinePanel } from "@/components/discipline/discipline-panel";
 import {
   activeSuspensionsByEntrant,
-  countBansToReview,
   divisionSquad,
-  getDisciplineRules,
   listSuspensions,
 } from "@/server/usecases/discipline";
-import { PaymentRequiredError } from "@/lib/errors";
-import { isChessSport } from "@/lib/chess-individual-only";
 import type { StandingsRow } from "@seazn/engine/competition";
 import type { MetricSpecLike } from "@/lib/public-site";
 import { localizedTieBreakLabel } from "@/lib/tiebreak-label";
@@ -163,12 +151,9 @@ import { adjustmentNotesFor } from "@/lib/points-adjustment-note";
 import { loadPointsAdjustments } from "@/server/public-site/points-adjustments";
 import { formatPublicInstant } from "@/lib/public-date-locale";
 import { reconcileStreamCreditsCheckout } from "@/server/usecases/stream-credits-checkout";
+import { EDIT_TABS, setupSeedingStages, stagesAwaitingConfirm, type Tab } from "@/lib/division-console-tabs";
+import { entrantModelOf, launchFieldSize, liveCourtCount, readBansToReview, readDisciplineOffer, readSeedProposals } from "@/server/division-chrome";
 
-const TABS = ["entrants", "fixtures", "standings", "stats"] as const;
-// v8: editors get a Settings tab (general/format/sharing/danger).
-// SPEC-1: card-sport divisions also get a Discipline tab (rules + queue).
-const EDIT_TABS = [...TABS, "discipline", "settings"] as const;
-type Tab = (typeof EDIT_TABS)[number];
 const TABLE_KINDS = new Set(["league", "group", "swiss"]);
 
 // `oc`, `checkout`, `session_id` and `size` are the return from buying Seazn credits on this division (the relay-checkout route's
@@ -237,24 +222,8 @@ async function DivisionBody({
   const requested: Tab | null = (EDIT_TABS as readonly string[]).includes(rawTab ?? "")
     ? (rawTab as Tab)
     : null;
-  // SPEC-1: is discipline offered here? getDisciplineRules returns null when the
-  // sport has no card model (tab hidden), throws 402 when the sport HAS a model
-  // but the org isn't entitled (tab shown with the PlusReveal), or a doc when
-  // entitled. Editors only — the config surface lives with the organiser.
-  let disciplineRules: Awaited<ReturnType<typeof getDisciplineRules>> = null;
-  let disciplineAvailable = false;
-  let disciplineGated = false;
-  if (canEdit) {
-    try {
-      disciplineRules = await getDisciplineRules(auth, id);
-      disciplineAvailable = disciplineRules !== null;
-    } catch (err) {
-      if (err instanceof PaymentRequiredError) {
-        disciplineAvailable = true;
-        disciplineGated = true;
-      } else throw err;
-    }
-  }
+  // SPEC-1: is discipline offered here? (`readDisciplineOffer`, shared with the schedule route's header.)
+  const { rules: disciplineRules, available: disciplineAvailable, gated: disciplineGated } = await readDisciplineOffer(auth, id, canEdit);
   const disciplineEntitled = disciplineAvailable && !disciplineGated;
   const tab: Tab =
     (requested === "settings" && !canEdit) || (requested === "discipline" && !disciplineAvailable)
@@ -326,10 +295,7 @@ async function DivisionBody({
   // Chess is individual-only (owner ruling 2026-10-26): a division saved before the ruling may still carry a widened
   // `config.entrants`, so the stored override is NOT read for chess - the panels offer individual entry only. The
   // stored value itself is untouched (the kinds block names it and offers Reset).
-  const entrantModel = effectiveEntrantModel(
-    sportModule.entrantModel ?? null,
-    isChessSport(division.sport_key) ? null : division.config,
-  );
+  const entrantModel = entrantModelOf(sportModule, division);
   // R7 B2 — per-config catalog (see the fixture console page). The roster
   // editor's default-position picker offers this division's groups.
   const lineupCatalog = lineupCatalogFor(sportModule, division.config);
@@ -380,8 +346,7 @@ async function DivisionBody({
   const activeEntrantIds = entrants.filter((e) => !DEPARTED_STATUSES.has(e.status)).map((e) => e.id);
   // T15 F8 (RB7-E14): an americano's or mexicano's field is its PERSONS, which an entrant row does not carry (a name-only entrant seats
   // nobody, one person may stand behind two), so Start's button reads the count its refusal reads. Only while Start is offered.
-  const firstStageKind = [...stages].sort((a, b) => (a.seq ?? 0) - (b.seq ?? 0))[0]?.kind;
-  const americanoField = firstStageKind === "americano" && divisionScoringClosed(division.status) ? await readAmericanoFieldSize(auth, id) : null;
+  const launchField = await launchFieldSize(auth, division, stages, entrants);
   // W5 B4 (stress S4): fixture id -> its number, once, for the results grid's links (a per-cell `fixtures.find` was O(n² x lines)).
   const fixtureNoById = new Map(fixtures.map((f) => [f.id, f.fixture_no]));
   // Swiss round-1 pairing, review ruling R1: the menu's hint prints seed
@@ -405,9 +370,7 @@ async function DivisionBody({
   // organiser-only, so it's fetched only on the fixtures tab for an
   // editable (canEdit, not frozen) division — same conditional-fetch shape
   // as entrantLogos/headlines just above/below.
-  const seedingStages = stages.filter(
-    (s) => (s.progression as { timing?: string } | null)?.timing === "setup",
-  );
+  const seedingStages = setupSeedingStages(stages);
   // Hide the panel entirely (not just show it "empty") until every source
   // stage it draws standings from has actually completed — otherwise the
   // organiser sees a Recompute button whose only possible outcome is a
@@ -436,10 +399,7 @@ async function DivisionBody({
   // entrants or standings when the group stage finishes, which is exactly when
   // the proposal appears. Cost is one indexed read per setup-timing stage, and
   // there is at most a handful per division.
-  const seedProposals =
-    editable && seedingStages.length > 0
-      ? await Promise.all(seedingStages.map((s) => getSeedProposal(auth, s.id)))
-      : [];
+  const { proposals: seedProposals } = await readSeedProposals(auth, stages, editable);
   // P1 group 3: the fixtures tab's "Start the knockout" button reads the same proposals.
   const proposalStatus = proposalStatusByStage(seedingStages, seedProposals);
   // W4 T8 (X-PL-5, X-PL-2): a plate (a stage taking `firstLosses`) has no lines until round two decides its field, so its card is
@@ -450,10 +410,7 @@ async function DivisionBody({
   // "draft" = computed, waiting for the organiser to confirm it. "stale" = a
   // source's standings moved underneath it and it needs recomputing. Both are
   // waiting on a human; "confirmed" is done and never nags.
-  const drawsToConfirm = seedingStages.filter((_, i) => {
-    const status = seedProposals[i]?.status;
-    return status === "draft" || status === "stale";
-  });
+  const drawsToConfirm = stagesAwaitingConfirm(seedingStages, seedProposals);
   const pendingSeedProposals = drawsToConfirm.length;
   // F3 Task 5 (5a) — the roster-drift banner StagesPanel renders per stage.
   // Only the ROOT stage (no progression source) draws fixtures directly from
@@ -635,7 +592,7 @@ async function DivisionBody({
   // the sport has no discipline model or the pass-scoped gate (`getDisciplineRules`' `requireFeature`) refused it — so
   // a viewer, an unentitled org or a tab-less sport never reaches the count. A stored-row count, no fold: read after
   // the Discipline tab's own fold above, so on that tab the dot and the list cannot disagree.
-  const bansToReview = disciplineRules !== null ? await countBansToReview(auth, id) : 0;
+  const bansToReview = await readBansToReview(auth, id, disciplineRules);
 
   // The standings table and results grid take their words from the PUBLIC
   // dictionary (the same helpers as the hub's table), in this viewer's
@@ -960,219 +917,34 @@ async function DivisionBody({
     ? entryLine(entryStatus(openViews, attentionCount(needsOrganiserExternalPlay, flaggedExternalPlay.boards), new Date().getTime()))
     : null;
 
-  // Match Day C5b: the header's "Open" menu - the three tools that were buttons, with the labels, hrefs, new tabs, arrows and
-  // accessible names they had, gated as they were (Slideshow always; the public page and the QR poster only on a non-private
-  // competition; nothing on `canEdit`). The competition page builds the same menu from the competition's own routes.
-  //   G9: View Public Page goes straight to this division's public view - the HUB with the division selected, not the standalone
-  //   division page (owner ruling 2026-09-17; that page is slated for a 308 into the hub). Both spellings are the hub's own:
-  //   "matches" is one of `deriveHubTabs`' ids (`lib/matches-hub.ts`), and `?division=` is what `readDivisionParam` reads and
-  //   `competition-landing.tsx` seeds into the Matches tab. Its accessible name is the DIVISION's (`aria.viewPublic`).
-  //   v3/10 #3: the QR is the division-scoped poster PDF for the venue wall.
-  // No Match Day item: this header never linked Match Day (its "Find a court" link lives in the run sheet), and C5b adds none.
-  const openItems: DeskOpenItem[] = [
-    {
-      id: "slideshow",
-      label: t(dict, "action.slideshow"),
-      ariaLabel: t(dict, "aria.slideshowNewTab"),
-      href: routes.slideshowDivision(id),
-      newTab: true,
-      arrow: true,
-    },
-    ...(competition.visibility !== "private"
-      ? [
-          {
-            id: "public" as const,
-            label: t(dict, "action.viewPublic"),
-            ariaLabel: t(dict, "aria.viewPublic"),
-            href: `${routes.publicHub(orgSlug, competition.slug)}?tab=matches&division=${divSlug}`,
-            newTab: true,
-            arrow: true,
-            plainAnchor: true,
-          },
-          {
-            id: "qr" as const,
-            label: t(dict, "action.qr"),
-            ariaLabel: t(dict, "aria.qrPoster"),
-            href: `${routes.publicPosterPdf(orgSlug, competition.slug)}?division=${divSlug}`,
-            newTab: true,
-            arrow: true,
-            plainAnchor: true,
-          },
-        ]
-      : []),
-  ];
-
   return (
     <>
       <main className="mx-auto max-w-6xl px-4 py-8">
-        <div className="mb-6">
-          <div className="relative mt-1 flex flex-wrap items-center gap-3">
-            <h1 className="page-title">
-              {division.name}
-            </h1>
-            {/* The sport and variant as WORDS in the viewer's locale. This chip printed the stored keys and `.chip`'s
-                `capitalize` made "boardgame" read "Boardgame" (owner staging test 2026-10-19). The keys themselves
-                stay the identity everywhere else; only what is shown changes. */}
-            <span className="chip" data-testid="division-variant-chip">
-              {`${sportLabel(division.sport_key, (k) => t(dict, k))} · ${variantWord(division.sport_key, division.variant_key, (k) => t(dict, k))}`}
-            </span>
-            <StatusChip state={divisionChipState(division.status)} locale={locale} />
-            {billingFrozen && <StatusChip state="frozen" locale={locale} />}
-            <div className="flex-1" />
-            {/* The four buttons (Start tournament, Schedule, Open, Registration) are one group from md (owner-approved board redesign
-                mock, section 7): on the title's row, right-aligned, all as tall as each other. If a long division name leaves no room
-                the whole group wraps to the row below, still right-aligned (`md:ms-auto md:justify-end`), never split. Below md the
-                wrapper is `contents` (it makes no box, so `relative` there anchors nothing and the title row stays the phone sheet's
-                anchor): Open and Registration stay on the title row and Start / Schedule take the row under it
-                (`max-md:order-last max-md:basis-full`): four buttons do not fit beside a title at 320. One DOM, no second copy. */}
-            <div className="relative max-md:contents md:ms-auto md:flex md:min-w-0 md:flex-wrap md:items-center md:justify-end md:gap-3">
-              <div className="flex min-w-0 items-center max-md:order-last max-md:basis-full">
-                <LaunchActions
-                  divisionId={id}
-                  orgSlug={orgSlug}
-                  compSlug={compSlug}
-                  divSlug={divSlug}
-                  status={division.status}
-                  canEdit={editable}
-                  // Starting publishes the schedule, so it can be refused on
-                  // conflicts; these two let the refusal sheet name the matches it
-                  // is about. Both are already loaded above for the tabs.
-                  // W5 follow-ups B1 (perf P1): the list only while Start is offered
-                  // (`divisionScoringClosed`). Once started, the sheet cannot open, and
-                  // the whole list was ~5 MB of flight on every tab at the caps.
-                  fixtures={divisionScoringClosed(division.status) ? fixtures : []}
-                  fixturesExist={fixtures.length > 0}
-                  entrantNames={entrantNames}
-                  // Whether starting really closes the entrant list — open-format
-                  // stages (ladder/americano) and a root Swiss keep it open, so the
-                  // confirmation must not claim otherwise. Already loaded above.
-                  stages={stages}
-                  // Whether starting also moves the PARENT competition published
-                  // → live. `startDivision` guards that on the competition's
-                  // current status, so the confirmation needs it to know whether
-                  // the line is true. `competition` is already loaded above and
-                  // `status` is in its COLS — no extra query.
-                  competitionStatus={competition.status}
-                  // With the status, whether it is a PUBLIC draft — unlisted until
-                  // published — so the confirmation can say so. Same row, no query.
-                  competitionVisibility={competition.visibility}
-                  viewerPlan={viewerPlan}
-                  // W5 B4 (F8): the field, so Start can say before the click that the format cannot start it. Already derived above.
-                  // App PR B Task 7 (RB7-E14), T15 F8: an americano's field is its players, counted by the server (`americanoField`).
-                  activeEntrants={americanoField ?? activeEntrantIds.length}
-                />
-              </div>
-              {/* Match Day C5b (owner approved 2026-11-01): Slideshow, View Public Page and the QR poster were three buttons
-                  here - icon-only under `sm` (v3/02 pattern 5), unlabelled tiles on a phone. They are ONE "Open" menu now, the
-                  competition page's own component, in the place Slideshow sat (see `openItems` above). Unlike the competition
-                  page this header has no phone fold, so it is NOT hidden below `md`: one menu at every width, each destination
-                  once. Below `md` the panel opens as a full-width sheet under this row (`max-md:static` here, the row is
-                  `relative`) rather than under the trigger, whose x depends on how the title and chips wrap. */}
-              <DeskOpenMenu
-                className="max-md:static"
-                panelClassName="max-md:inset-x-0 max-md:w-auto max-md:max-w-none"
-                label={t(dict, "desk.tools.open")}
-                items={openItems}
-              />
-              {/* Division-level registration nav link removed (RS001
-                  demolition); RS004 built the competition-level Registration
-                  hub as its replacement but deliberately left this page's own
-                  link into it for later ("the filter lands with the real
-                  Registrants table" — design §5). RS005 R2 is that later:
-                  straight into the hub's Registrants tab, this division
-                  pre-filtered via `division_id` (routes.ts).
-                  Reuses the competition page's own "Registration" nav
-                  label/aria (action.registration/aria.registration) and icon
-                  (UserPlus) — same destination, same concept, one fewer
-                  dictionary key.
-                  NOT gated on competition.visibility, unlike View Public/QR
-                  in the Open menu above: this is an ORGANISER surface behind /o/, not the
-                  public register link the deleted surface used to gate — a
-                  private competition still has registrants to manage.
-                  requireDivisionPage already routes through
-                  requireCompetitionPage, which 404s a scorer and admits
-                  everyone else who can reach this page at all, so (matching
-                  the competition page's RegistrationHubNavEntry comment on
-                  why IT skips a canEdit gate) no further gate is owed here
-                  either. */}
-              <Link
-                href={routes.competitionRegistration(orgSlug, compSlug, "registrants", id)}
-                aria-label={t(dict, "aria.registration")}
-                className="btn btn-ghost gap-1.5 max-md:min-h-11"
-              >
-                <UserPlus className="h-4 w-4" strokeWidth={1.75} />
-                <span className="hidden sm:inline">{t(dict, "action.registration")}</span>
-              </Link>
-            </div>
-          </div>
-        </div>
-
-        {/* /start "Sent stepper" (owner-approved 2026-11-14, mock sss14a section 4): where the funnel claim lands, the organiser
-            of a competition a /start draft built sees the five steps carried on from the Sent screen, until a match is scheduled.
-            Organisers who can act only (`editable`: a viewer or a billing-frozen club has no step to take). The panel reads its own
-            state and renders nothing outside those competitions. Courts: the club's live ones, for step 5's hint. */}
-        {editable ? (
-          <GettingStartedPanel
-            auth={auth}
-            competition={competition}
-            orgSlug={orgSlug}
-            compSlug={compSlug}
-            divSlug={divSlug}
-            courts={venues
-              .filter((v) => v.archived_at === null)
-              .reduce((n, v) => n + v.courts.filter((c) => c.archived_at === null).length, 0)}
-            entrantKind={entrantModel.defaultKind}
-            dict={dict}
-            locale={locale}
-          />
-        ) : null}
-
-        {/* v3/02 §3.3: tabs scroll horizontally with an edge fade — never wrap. */}
-        <nav className="scroll-x scroll-x-fade mb-6 flex gap-1 whitespace-nowrap border-b border-slate-200">
-          {(canEdit ? EDIT_TABS.filter((tk) => tk !== "discipline" || disciplineAvailable) : TABS).map(
-            (tabKey) => (
-              <Link
-                key={tabKey}
-                href={routes.division(orgSlug, compSlug, divSlug, tabKey)}
-                className={`border-b-2 px-4 py-2 text-sm font-medium transition ${
-                  tab === tabKey
-                    ? "border-purple-600 text-purple-700"
-                    : "border-transparent text-slate-500 hover:text-slate-800"
-                }`}
-              >
-                {tabKey === "discipline" ? t(dict, "disc.tab") : t(dict, `div.detail.tab.${tabKey}`)}
-                {/* F3 Task 5c (ruling 14): a seed proposal is waiting on the
-                    organiser. The dot rides INSIDE the tab label so it adds no
-                    layout width of its own — this strip is `.scroll-x` and its
-                    active tab can already scroll out of view, so anything that
-                    widens a tab makes that worse at 320px. Screen readers get
-                    the count as words; sighted users get the dot plus the
-                    title. */}
-                {/* Discipline (3A): the same dot, the same reasons — inside the label, no width of its own. */}
-                {tabKey === "discipline" && bansToReview > 0 && (
-                  <span
-                    className="ml-1.5 inline-block h-2 w-2 rounded-full bg-amber-500 align-middle"
-                    data-pending-suspensions={bansToReview}
-                    title={t(dict, "disc.tab.pendingHint")}
-                  >
-                    <span className="sr-only">{plural(dict, "disc.tab.pending", bansToReview, locale)}</span>
-                  </span>
-                )}
-                {tabKey === "fixtures" && pendingSeedProposals > 0 && (
-                  <span
-                    className="ml-1.5 inline-block h-2 w-2 rounded-full bg-amber-500 align-middle"
-                    data-pending-seed-proposals={pendingSeedProposals}
-                    title={t(dict, "progression.pendingProposal.hint")}
-                  >
-                    <span className="sr-only">
-                      {t(dict, "progression.pendingProposal.badge")}
-                    </span>
-                  </span>
-                )}
-              </Link>
-            ),
-          )}
-        </nav>
+        {divisionChrome({
+          current: tab,
+          orgSlug,
+          compSlug,
+          divSlug,
+          locale,
+          dict,
+          auth,
+          canEdit,
+          editable,
+          billingFrozen,
+          division,
+          competition,
+          stages,
+          fixtures,
+          fixturesExist: fixtures.length > 0,
+          entrantNames,
+          activeEntrants: launchField,
+          viewerPlan,
+          courts: liveCourtCount(venues),
+          entrantKind: entrantModel.defaultKind,
+          disciplineAvailable,
+          bansToReview,
+          pendingSeedProposals,
+        })}
 
         {tab === "entrants" && (
           <div className="space-y-6">

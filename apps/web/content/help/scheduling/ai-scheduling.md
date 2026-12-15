@@ -12,7 +12,7 @@ related: scheduling/ai-instructions, scheduling/ai-dates, scheduling/ai-review, 
 
 ## Open the console
 
-1. Open **Schedule**, then the **Board** tab.
+1. Open the division's **Schedule** tab. It opens on **Board**.
 2. Select **Advanced**, in the bar above the board. It is shut each time the board opens.
 3. Select **✦ AI Schedule**. Its hint reads **Plan, refine or repair the schedule with AI**.
 

@@ -9,11 +9,11 @@ Constraints are the rules the scheduler plays by. You set them once per division
 
 ![The Constraints tab of a division's schedule. It shows the two rule boxes, Minimum rest, Max matches per day, Field fairness and Blackout windows.](/help/scheduling/constraints-panel.webp "The Constraints tab: the rule boxes and fields sit at the top, with Blackout windows, Bulk time shift and the Wait-time report below.")
 
-The rules live on three tabs of **Schedule**: **Settings**, **Courts** and **Constraints**. **Constraints** sits under **More**.
+The rules live on three views of the division's **Schedule** tab: **Times**, **Courts** and **Constraints**. **Constraints** sits under **More**.
 
 ## Hours, courts and match length
 
-On the **Settings** tab you set:
+On the **Times** tab you set:
 
 - **Start date & time** and **End date**. The scheduler begins on the start date, and the end date bounds the days it may use.
 - **Play from** and **Play until**. Matches only land between these times each day. Leave them blank and any time of day is allowed.
@@ -36,7 +36,7 @@ If two venues each have a court with the same name, the venue under the name tel
 
 Rest is the one rule with more than one home. The scheduler takes the **largest** of these:
 
-- **Minimum rest per entrant** on the Settings tab.
+- **Minimum rest per entrant** on the Times tab.
 - **Minimum rest** on the Constraints tab.
 - **At least one break between a team's matches**, the box on the Constraints tab. It is not a number. A whole match has to fit in the gap, so it works out as the match length plus the gap between matches.
 

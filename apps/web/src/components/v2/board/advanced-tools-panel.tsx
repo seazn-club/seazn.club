@@ -11,32 +11,42 @@
 // It renders as two flex items of the action bar's wrapping row: the toggle sits
 // beside the stage selector, the body takes its own full-width line at the end of
 // the row (`order-last basis-full`), so the lifecycle cluster stays on line one.
+//
+// The body has up to two parts. The AMBER one carries the standing warning and the tools it is true of: the ones that move many
+// matches. The PLAIN one (phones only, `plain`) holds Lock and Print, which move nothing: a phone has no room for them beside
+// Publish, so they sit here, but outside the box that says "these tools move many matches", so that sentence stays true. With
+// no moving tool on the board (`warned` false) the amber box is not drawn at all, rather than warning about tools that are absent.
 import { useId, useState, type ReactNode } from "react";
 
 function advancedToolsPanelBody({
   id,
   warning,
+  warned,
   children,
+  plain,
 }: {
   id: string;
   warning: string;
+  warned: boolean;
   children: ReactNode;
+  plain: ReactNode;
 }) {
   return (
-    <div
-      id={id}
-      data-testid="board-advanced-panel"
-      className="order-last flex min-w-0 basis-full flex-col gap-3 rounded-xl border border-amber-200 bg-amber-50 px-3.5 py-3"
-    >
-      {/* The standing warning, read before any button below it. The amber notice
-          style `board-freeze` already uses when a division is frozen. */}
-      <p className="flex items-start gap-2 text-xs text-amber-900">
-        <svg aria-hidden viewBox="0 0 16 16" fill="currentColor" className="mt-px h-3.5 w-3.5 shrink-0 text-amber-700">
-          <path d="M8 1a3.5 3.5 0 0 0-3.5 3.5V6H4a1.5 1.5 0 0 0-1.5 1.5v5A1.5 1.5 0 0 0 4 14h8a1.5 1.5 0 0 0 1.5-1.5v-5A1.5 1.5 0 0 0 12 6h-.5V4.5A3.5 3.5 0 0 0 8 1Zm2 5H6V4.5a2 2 0 1 1 4 0V6Z" />
-        </svg>
-        <span>{warning}</span>
-      </p>
-      <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-2">{children}</div>
+    <div id={id} data-testid="board-advanced-panel" className="order-last flex min-w-0 basis-full flex-col gap-3">
+      {warned && (
+        <div className="flex min-w-0 flex-col gap-3 rounded-xl border border-amber-200 bg-amber-50 px-3.5 py-3">
+          {/* The standing warning, read before any button below it. The amber notice
+              style `board-freeze` already uses when a division is frozen. */}
+          <p className="flex items-start gap-2 text-xs text-amber-900">
+            <svg aria-hidden viewBox="0 0 16 16" fill="currentColor" className="mt-px h-3.5 w-3.5 shrink-0 text-amber-700">
+              <path d="M8 1a3.5 3.5 0 0 0-3.5 3.5V6H4a1.5 1.5 0 0 0-1.5 1.5v5A1.5 1.5 0 0 0 4 14h8a1.5 1.5 0 0 0 1.5-1.5v-5A1.5 1.5 0 0 0 12 6h-.5V4.5A3.5 3.5 0 0 0 8 1Zm2 5H6V4.5a2 2 0 1 1 4 0V6Z" />
+            </svg>
+            <span>{warning}</span>
+          </p>
+          <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-2">{children}</div>
+        </div>
+      )}
+      {plain ? <div className="flex min-w-0 flex-wrap items-center gap-2 rounded-xl border border-slate-200 bg-white px-3.5 py-3">{plain}</div> : null}
     </div>
   );
 }
@@ -45,11 +55,18 @@ export function AdvancedToolsPanel({
   label,
   warning,
   children,
+  warned = true,
+  plain = null,
   forceOpen = false,
 }: {
   label: string;
   warning: string;
+  /** The tools the warning is true of: those that move many matches. */
   children: ReactNode;
+  /** False when the board has no tool that moves matches (a phone user who may only print): the warning and its box are left out. */
+  warned?: boolean;
+  /** Controls that move nothing (Lock, Print on a phone), shown below the warned box and outside it. */
+  plain?: ReactNode;
   /** Opens the body when it turns true: a failed run's note lives inside and must be seen. The toggle still closes it. */
   forceOpen?: boolean;
 }) {
@@ -84,7 +101,7 @@ export function AdvancedToolsPanel({
           <path d="m4 6 4 4 4-4" />
         </svg>
       </button>
-      {open && advancedToolsPanelBody({ id: bodyId, warning, children })}
+      {open && advancedToolsPanelBody({ id: bodyId, warning, warned, children, plain })}
     </>
   );
 }

@@ -19,7 +19,7 @@ The competition's own schedule board can plan several divisions at once. Divisio
 
 A division with nothing left to place reads **Nothing to place** and is left out of the run. A division whose schedule is locked reads **Locked** and cannot be picked.
 
-You need at least two. The picker says **Pick at least two divisions. To schedule one on its own, open its own schedule page.**
+You need at least two. The picker says **Pick at least two divisions. To schedule one on its own, open its own Schedule tab.**
 
 ## Courts are matched by court, not by name
 
@@ -31,7 +31,7 @@ When the divisions use different timezones, the console says so and tells you wh
 
 Applying writes every division together. If the board cannot be written, the console says how many matches would double-book a court, and nothing is written. If a player would be in two matches at once, apply refuses the clash and names the divisions.
 
-Undo is one action for the whole competition. After an apply, the console says **A restore point was saved for each division — undo in one tap.** Press **Undo** and each division the AI wrote to is rewound in the same request. If any division is left on the AI schedule, the console names them and offers **Try those again**, and each division keeps its own restore point on its own schedule page.
+Undo is one action for the whole competition. After an apply, the console says **A restore point was saved for each division — undo in one tap.** Press **Undo** and each division the AI wrote to is rewound in the same request. If any division is left on the AI schedule, the console names them and offers **Try those again**, and each division keeps its own restore point on its own Schedule tab.
 
 ## Limits
 

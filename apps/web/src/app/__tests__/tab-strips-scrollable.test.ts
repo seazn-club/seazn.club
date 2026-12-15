@@ -12,10 +12,7 @@ import { join } from "node:path";
 // measure with, and the failure mode is a missing class rather than a
 // computed width.
 const ROOT = join(process.cwd(), "src/app");
-const PAGES_WITH_TAB_STRIPS = [
-  "o/[orgSlug]/c/[compSlug]/d/[divSlug]/page.tsx",
-  "o/[orgSlug]/directory/page.tsx",
-];
+const PAGES_WITH_TAB_STRIPS = ["o/[orgSlug]/directory/page.tsx"];
 
 describe("console tab strips survive a narrow viewport", () => {
   for (const rel of PAGES_WITH_TAB_STRIPS) {
@@ -31,7 +28,19 @@ describe("console tab strips survive a narrow viewport", () => {
     });
   }
 
-  // The division schedule page's strip moved into `ScheduleTabs` when its last four tabs folded into a "More" menu (#96). The
+  // The division's own strip (entrants, fixtures, schedule, standings, ...) is drawn by `divisionChrome`, which BOTH the division page and its
+  // schedule tab call; it wraps its links in the strip that scrolls, and fades the edge to show there is more.
+  it("the division's tab strip scrolls its tabs rather than clipping them, and fades its edge", () => {
+    const src = readFileSync(join(ROOT, "../components/v2/division-chrome.tsx"), "utf8");
+    const strip = src.match(/<ScrollActiveTabIntoView[^>]*className="([^"]*)"/)?.[1];
+    expect(strip, "no scrolling tab strip found — did it move?").toBeDefined();
+    expect(strip).toContain("scroll-x");
+    expect(strip).toContain("whitespace-nowrap");
+    // The fade is on the box around the scroller: inside a scrolled box its overlay rides along with the content.
+    expect(src.match(/<nav className="([^"]*)"/)?.[1]).toContain("scroll-x-fade");
+  });
+
+  // The schedule's own switch lives in `ScheduleTabs`, under that strip, when its last four tabs folded into a "More" menu (#96). The
   // menu sits OUTSIDE the scrolling strip (a drop-down inside an overflow box is clipped to it), so the strip is the scroller now.
   it("the division schedule page's tab strip scrolls its tabs rather than clipping them", () => {
     const src = readFileSync(join(ROOT, "../components/v2/board/schedule-tabs.tsx"), "utf8");

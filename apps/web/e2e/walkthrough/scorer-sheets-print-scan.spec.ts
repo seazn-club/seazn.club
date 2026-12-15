@@ -50,7 +50,7 @@ import {
   expectNoHorizontalScroll,
   fixturePath,
   loginUi,
-  openPrintFold,
+  openPrintDialog,
   orgTimezoneSql,
   scoreFixture,
   seedScoredDivision,
@@ -190,19 +190,21 @@ function dayOf(fixtures: readonly Fx[], tz: string): { day: string; onDay: Fx[] 
   return { day, onDay: timed.filter((f) => localDate(new Date(f.scheduled_at!), tz) === day) };
 }
 
-/** The organiser prints: the competition's Schedule page, the day picked in
- *  the control, "Print scorer sheets", and the browser's download. */
+/** The organiser prints: the competition's Schedule page, "Print scoring QR sheets", the day picked in the pop-up it opens,
+ *  "Download", and the browser's download. */
 async function printDay(page: Page, schedulePath: string, day: string): Promise<Buffer> {
   await page.setViewportSize({ width: 1280, height: 900 });
   await page.goto(schedulePath);
-  const control = page.getByTestId("print-sheets");
-  await expect(control, "the organiser has the print control").toBeVisible({ timeout: STEP_MS });
-  await waitForHydration(control);
+  const trigger = page.getByTestId("print-sheets-open");
+  await expect(trigger, "the organiser has the print control").toBeVisible({ timeout: STEP_MS });
+  await expect(trigger).toHaveText(say("sheets.print"));
+  await waitForHydration(trigger);
+  await openPrintDialog(page);
   const select = page.getByTestId("print-sheets-day");
   await select.selectOption(day);
   await expect(select).toHaveValue(day);
-  const submit = page.getByTestId("print-sheets-submit");
-  await expect(submit).toHaveText(say("sheets.print"), { useInnerText: true });
+  const submit = page.getByTestId("print-sheets-confirm");
+  await expect(submit).toHaveText(say("sheets.download"), { useInnerText: true });
   const [download] = await Promise.all([page.waitForEvent("download", { timeout: STEP_MS }), submit.click()]);
   expect(download.suggestedFilename()).toBe(`scorer-sheets-${day}.pdf`);
   const pdf = readFileSync((await download.path())!);
@@ -478,7 +480,7 @@ async function captureScreen(
   testInfo: TestInfo,
   name: string,
   expected?: readonly string[],
-  /** Runs after each width is set and before the screen is read: the print control opens its phone fold here. */
+  /** Runs after each width is set and before the screen is read: the print pop-up is opened here. */
   beforeRead?: () => Promise<void>,
 ): Promise<string[]> {
   const perWidth: string[][] = [];
@@ -550,14 +552,15 @@ test("golden: the day printed from the Schedule page — EVERY QR, decoded from 
     budgetFor({ navs: 4 + 2 + cards.length + 3, acts: 15 + 5 * cards.length, sends: 1, captures: 3 }),
   );
   expectEveryQrDecodes(cards, pdf);
-  // The print control, where the journey starts (its own spec owns the rest).
+  // The print pop-up, where the journey starts (its own spec owns the rest).
   const control = page.getByTestId("print-sheets");
-  // Below md the choices are folded behind one button, closed on load: open it at each phone width first.
-  await captureScreen(page, control, control, testInfo, "print-control", undefined, () => openPrintFold(page));
-  expect(await controlSet(control), "the print control is the day and court selects, then Print").toEqual([
+  // The choices are in a pop-up, closed on load: open it at each width first.
+  await captureScreen(page, control, control, testInfo, "print-control", undefined, () => openPrintDialog(page));
+  expect(await controlSet(control), "the print pop-up is the day and court selects, then Close and Download").toEqual([
     expect.stringMatching(/^select:/),
     `select:${say("sheets.allCourts")}`,
-    `button:${say("sheets.print")}`,
+    `button:${say("sheets.close")}`,
+    `button:${say("sheets.download")}`,
   ]);
 
   // ---- 2. A reprint keeps every printed QR alive -----------------------------
@@ -1011,7 +1014,7 @@ test("regression: a member without edit rights sees the Schedule page but no pri
   // The positive pair first: the organiser's own page carries the control.
   await page.goto(schedulePath);
   await expectOnSchedule(page, "the organiser");
-  await expect(page.getByTestId("print-sheets"), "the organiser has the print control").toHaveCount(1);
+  await expect(page.getByTestId("print-sheets-open"), "the organiser has the print control").toHaveCount(1);
 
   // A viewer of this org, signed in on a context of their own (a bare
   // newContext would inherit the organiser's session).
@@ -1033,8 +1036,8 @@ test("regression: a member without edit rights sees the Schedule page but no pri
     // FIRST the marker that the Schedule page rendered FOR THIS VIEWER — a
     // redirect, the overview or an error page fails it — THEN the absence.
     await expectOnSchedule(viewer, "the viewer");
-    await expect(viewer.getByTestId("print-sheets"), "…with no print control").toHaveCount(0);
-    await expect(viewer.getByTestId("print-sheets-submit")).toHaveCount(0);
+    await expect(viewer.getByTestId("print-sheets-open"), "…with no print control").toHaveCount(0);
+    await expect(viewer.getByTestId("print-sheets-confirm")).toHaveCount(0);
     // Hiding is not the guard: the route refuses a viewer by itself.
     const refused = await apiJson(ctx.request, `/api/v1/competitions/${seeded.competitionId}/exports/scorer-sheets`, "POST", {
       date: day,

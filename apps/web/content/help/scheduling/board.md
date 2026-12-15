@@ -5,7 +5,7 @@ order: 1
 related: scheduling/locks, scheduling/undo, scheduling/constraints, scheduling/ai-scheduling
 ---
 
-The schedule board is where matches meet the clock. Open it from **Schedule**, on the **Board** tab. Each match is a card. **Board** puts courts across the top and time down the side, **Agenda** lists the matches by time, and **By division** is a third view. On a screen 640 px wide or narrower the board opens as **Agenda**, unless you have picked a view before.
+The schedule board is where matches meet the clock. Open the division and choose its **Schedule** tab, which sits between **Fixtures** and **Standings**. It opens on **Board**. Each match is a card. **Grid** puts courts across the top and time down the side, **Agenda** lists the matches by time, and **By division** is a third view. On a screen 640 px wide or narrower the board opens as **Agenda**, unless you have picked a view before.
 
 ![The schedule board for a six-player league on a phone-width screen: the Print scorer sheets button, a summary with four figures, the open Advanced panel with its three pass buttons, and the Agenda view listing matches by time.](/help/scheduling/board-agenda.webp "The board on a phone after Auto-schedule with play hours of 09:00 to 12:00: the summary, the Advanced panel with the three passes, and the Agenda view.")
 
@@ -22,7 +22,7 @@ The tools that move many matches at once sit behind **Advanced**, in the bar abo
 
 Three buttons sit side by side inside. Their hint reads **Rebuild → fix clashes → tighten times. Locked cards stay put.** Each asks you to confirm first.
 
-- **Auto-schedule** rebuilds the whole stage from scratch. With 15 matches waiting, the window reads **15 matches will be placed or moved.** Locked cards stay where they are, and the window says how many. Under that, a box headed **Auto-schedule will use** lists the division's start (in the event's time zone, with the zone named), its match length and its courts, so you see what the run will use before it runs. On a competition's board the box is for the division you are scheduling. Its two links, **Change in Settings** and **Change courts**, open that division's Settings and Courts tabs. With no start set it reads **Starts at the first free time from now**.
+- **Auto-schedule** rebuilds the whole stage from scratch. With 15 matches waiting, the window reads **15 matches will be placed or moved.** Locked cards stay where they are, and the window says how many. Under that, a box headed **Auto-schedule will use** lists the division's start (in the event's time zone, with the zone named), its match length and its courts, so you see what the run will use before it runs. On a competition's board the box is for the division you are scheduling. Its two links, **Change in Times** and **Change courts**, open that division's Times and Courts tabs. With no start set it reads **Starts at the first free time from now**.
 - **Re-plan unlocked matches** places the matches still in the tray around everything already on the board. Nothing already placed moves, so it cannot fix a clash between two placed matches.
 - **Improve times** tightens the existing board. Pinned and locked matches keep their times. See [pinned slots and locking the schedule](/help/scheduling/locks).
 
@@ -30,7 +30,7 @@ The panel also holds **✦ AI Schedule**, which [plans with AI](/help/scheduling
 
 With no courts picked, Auto-schedule uses every court your organisation has. When there is one venue, the box says **All courts** and the run goes ahead. When your organisation has more than one venue, the window shows the court picker in place of that line and **Continue** stays off until you pick at least one court, so a division is never spread over venues you did not mean. **Continue** then saves your choice to the division's settings and runs Auto-schedule. If the save fails, nothing runs and the window says so. If the courts save and the run then fails, the courts stay saved, and a message says so above the board.
 
-If a pass has nothing it can do, the reason appears beside the buttons, and the panel stays open so you see it. With no courts to use it reads **Auto-schedule has no courts to use. Add courts, or pick them in the schedule settings, then press Auto-schedule again.** and links to **Add courts** (your sport may call them pitches or tables). With no match waiting for a time it says so, and points to **Generate fixtures** (**Draw round 1** for a Swiss) on the **Fixtures** tab.
+If a pass has nothing it can do, the reason appears beside the buttons, and the panel stays open so you see it. With no courts to use it reads **Auto-schedule has no courts to use. Add courts, or pick them on the Courts tab, then press Auto-schedule again.** and links to **Add courts** (your sport may call them pitches or tables). With no match waiting for a time it says so, and points to **Generate fixtures** (**Draw round 1** for a Swiss) on the **Fixtures** tab.
 
 When a run finishes, a summary appears above the board and says which pass produced it. **Optimised. These are the numbers the solver settled on.** means the optimiser finished. **Scheduled quickly, without the optimiser. The board is valid.** means the quick pass produced it, and the line under the figures says what happened, for example **Time ran out — 2 of 7 targets improved before the solver stopped.** When the optimiser could not run, the summary says why: **Scheduled quickly — the optimiser was busy. Try again for a better board.**
 
@@ -43,7 +43,9 @@ Set your play hours first: [scheduling constraints](/help/scheduling/constraints
 
 ## The tabs of the schedule page
 
-**Board**, **Settings** and **Courts** are tabs along the top of the schedule page. **More** holds the four you open now and then: **Health**, **Constraints**, **Officials** and **History**. While one of those is open, **More** shows as the current tab. An old link to any of them still opens the same view.
+The division's own tabs run along the top of the page: **Entrants**, **Fixtures**, **Schedule**, **Standings** and **Stats**, and **Settings** for people who can edit. **Schedule** is the one this page is about, and the header above the tabs, with **Start tournament**, **Open** and **Registration**, stays the same on every tab.
+
+Under them, a switch picks the schedule's own view. **Board** is the board. **Times** holds the schedule's start and end dates, play hours, match length and rest between matches. **Courts** picks the courts the division may use. **More** holds the four you open now and then: **Health**, **Constraints**, **Officials** and **History**. While one of those is open, the **More** button shows its name, for example **Health**. An old link to any of them still opens the same view, and the schedule keeps its address.
 
 ## Several divisions at once
 
@@ -51,9 +53,13 @@ On the competition's own board (**Competition**, then **Schedule**), **Filter by
 
 Whenever more than one unfinished stage is on the board, a **Stage** chooser appears: two divisions with one stage each, or one division with a league and its finals. The three passes under **Advanced** run on the stage you pick. On the competition board its menu is named **Choose which stage to schedule**.
 
+## The three buttons
+
+At the right of the bar above a division's board sit three buttons: **Lock the whole schedule**, **Publish schedule to players** and **Print scoring QR sheets**. **Print scoring QR sheets** opens a window where you pick the day and the court and press **Download**: see [printing scorer sheets](/help/scoring/scorer-sheets). On a phone, **Lock the whole schedule** and **Print scoring QR sheets** sit inside **Advanced**, in a box of their own under the note, because neither moves a match. **Publish schedule to players** stays in the bar.
+
 ## Publish the schedule to players
 
-Until you publish, players and visitors see **Time TBD** on the public page, even though you see every time on the board. **Publish schedule to players** sits in the bar above the board, next to **Start tournament**. Select it and a window asks **Publish schedule to players?** It says **Players and visitors see these times on the public page, and calendar feeds update. No email or message is sent.** Select **Publish schedule to players** again to go ahead.
+Until you publish, players and visitors see **Time TBD** on the public page, even though you see every time on the board. **Publish schedule to players** sits at the right of the bar above the board, between **Lock the whole schedule** and **Print scoring QR sheets**. **Start tournament** is in the division's header, on every tab. Select **Publish schedule to players** and a window asks **Publish schedule to players?** It says **Players and visitors see these times on the public page, and calendar feeds update. No email or message is sent.** Select **Publish schedule to players** again to go ahead.
 
 If the board has warnings, a second window asks **Publish this schedule anyway?** A clash that cannot be played is refused: the window says **This schedule cannot go live yet** and lists what to fix first.
 
@@ -68,7 +74,7 @@ A few moves are refused outright. The board will not save a move that
 - puts a match on a court slot that is already taken;
 - puts one person in two matches at once;
 - starts a match before the match that feeds it has finished, plus the rest its players are owed;
-- places a match outside the days from the **Start date & time** to the **End date** on the Settings tab.
+- places a match outside the days from the **Start date & time** to the **End date** on the Times tab.
 
 > **Example**
 > In a four-player knockout with both semi-finals at 08:00, you place the final at 08:00. The board answers **Can't schedule here. This match feeds a later one, so it can't start until the earlier match has finished and its players have had their rest.** and names both semi-finals. Nothing is saved.

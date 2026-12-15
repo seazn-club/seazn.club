@@ -11,7 +11,7 @@ import {
 } from "./helpers";
 import { uiString } from "./spectator-w2-kit";
 
-// Batch Task 13 (#96, #100): the division schedule page shows Board, Settings and Courts, then "More" holding Health, Constraints,
+// Batch Task 13 (#96, #100): the division schedule page shows Board, Times and Courts, then "More" holding Health, Constraints,
 // Officials and History; and Publish asks who sees the times before it goes. One organiser's walk through both.
 //
 // A PRIVATE competition, as every sibling scheduling spec seeds: its dialog says only the organisation sees the times, which is
@@ -41,6 +41,8 @@ test("an old ?tab=health link lands with More as the current tab; another tab op
   // An address that worked before the tabs folded: Health, which now lives under More.
   await page.goto(await divisionPath(request, divisionId, "/schedule?tab=health"));
   await expect(more, "More is the current tab while Health is open").toHaveAttribute("aria-current", "page", { timeout: 30_000 });
+  // ...and it wears the open tab's name, so the switch says where you are.
+  await expect(more).toContainText(uiString("en", "schedule.tab.health"));
   await expect(page.getByTestId("schedule-tab-board")).not.toHaveAttribute("aria-current", "page");
 
   // Another tab inside More, reached the way a person reaches it: the menu, then its item.

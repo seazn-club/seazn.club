@@ -100,18 +100,31 @@ export async function publishFromBoard(page: Page): Promise<void> {
 }
 
 /**
- * Below `md` the schedule pages' print choices (Day, Division, Court, Print) sit behind one "Print scorer sheets" button, closed on
- * every load (owner, 2026-12-15); from `md` that button is hidden and the choices are always shown. Opens the fold when its button
- * is on screen, so it is safe to call at any width and before every use of the control. A tap that lands before the page hydrates
- * is dropped, so it retries until the button itself reports expanded, and never taps an already-open one (that would close it).
+ * Opens the "Print scoring QR sheets" pop-up, the way a person does, and waits until it is on screen: press the button; on the
+ * division's schedule at a phone width the button sits inside Advanced (Lock and Print move there below md), so open that first.
+ * Safe at every width and before every use of the pop-up: an already-open pop-up is left alone (a second tap would land on its
+ * backdrop and close it). A tap that lands before the page hydrates is dropped, so it retries until the pop-up is up.
  */
-export async function openPrintFold(page: Page): Promise<void> {
-  const toggle = page.getByTestId("print-sheets-toggle");
-  if (!(await toggle.isVisible())) return;
+export async function openPrintDialog(page: Page): Promise<void> {
+  const popup = page.getByTestId("print-sheets");
+  const button = page.getByTestId("print-sheets-open");
+  const advanced = page.getByTestId("board-advanced-toggle");
   await expect(async () => {
-    if ((await toggle.getAttribute("aria-expanded")) !== "true") await toggle.click({ timeout: 2_000 });
-    await expect(toggle).toHaveAttribute("aria-expanded", "true", { timeout: 1_000 });
-  }, "the print fold opens").toPass({ timeout: 15_000 });
+    if (await popup.isVisible()) return;
+    if (!(await button.isVisible()) && (await advanced.isVisible()) && (await advanced.getAttribute("aria-expanded")) === "false") {
+      await advanced.click({ timeout: 2_000 });
+    }
+    if (await button.isVisible()) await button.click({ timeout: 2_000 });
+    await expect(popup).toBeVisible({ timeout: 1_000 });
+  }, "the print pop-up opens").toPass({ timeout: 20_000 });
+}
+
+/** Closes the print pop-up with its Close button (Escape would do too; this is the control a person sees). */
+export async function closePrintDialog(page: Page): Promise<void> {
+  const popup = page.getByTestId("print-sheets");
+  if (!(await popup.isVisible())) return;
+  await page.getByTestId("print-sheets-cancel").click();
+  await expect(popup).toBeHidden();
 }
 
 /**

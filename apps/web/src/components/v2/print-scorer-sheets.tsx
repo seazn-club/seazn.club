@@ -1,24 +1,21 @@
 "use client";
-// Scorer sheets §4.4 — the organiser's print control (owner ruling Q5, option
-// A: an inline day select plus a Print button right of the schedule title,
-// stacking under it on phones). fetch, not a <form>: the response is a file,
-// and an error must stay on this page as localised copy rather than navigating
+// Scorer sheets §4.4 — the organiser's print control. One button, "Print scoring QR sheets", and a pop-up (the house dialog)
+// holding the choices and a Download button (owner, 2026-12-15: "if the QR sheet is clicked then a pop-up to choose and
+// download"). There is no day or court control on the page itself: the schedule board puts the button beside Lock and Publish, and
+// the competition's schedule page puts it beside the title.
+// fetch, not a <form>: the response is a file, and an error must stay on this page as localised copy rather than navigating
 // to a JSON body (the documents menu's rule, board/documents-menu.tsx).
-// Hidden (by the page) for viewers and billing-frozen competitions. No plan
-// gate: remote scoring, and so printing the links, is free on every plan.
-// Below md the choices fold behind one "Print scorer sheets" button, closed on
-// load (owner, 2026-12-15): four controls under a title is a lot of phone for a
-// thing done once a day. From md they are laid out exactly as before. One DOM:
-// the body is hidden by `max-md:hidden`, never a second copy, and a refusal or
-// "left out" line follows the body's fold.
-// Day, then (when there is a choice) Division and Court: the competition page
-// offers every division, the division page is fixed to its own division. The
-// Court list follows the Day and Division picked: only courts with a printable
-// match on that day in that division, so an ordinary pick never ends in "no
-// matches". "All" is the first option and sends nothing, so the sheet is what it
+// Hidden (by the page) for viewers and billing-frozen competitions. No plan gate: remote scoring, and so printing the links, is
+// free on every plan. With nothing printable (no match has a time) there is no button at all.
+// Day, then (when there is a choice) Division and Court: the competition page offers every division, the division page is fixed to
+// its own division. The Court list follows the Day and Division picked: only courts with a printable match on that day in that
+// division, so an ordinary pick never ends in "no matches". "All" is the first option and sends nothing, so the sheet is what it
 // was before these selects existed.
-import { useId, useState } from "react";
+// The pop-up stays open after a download, so one court's sheet and then the next can be fetched without reopening it; Close (or
+// Escape) is its way out. A refusal, or the "left out" line, shows inside it.
+import { useState } from "react";
 import { useLocaleOrDefault, useMsg, useMsgPlural } from "@/components/i18n/dict-provider";
+import { ConfirmDialog } from "@/components/v2/confirm-dialog";
 import { dayLabel } from "@/lib/day-label";
 import { downloadBlob } from "@/lib/download-blob";
 import type { MessageKey } from "@/lib/messages";
@@ -58,15 +55,16 @@ export function sheetRequestBody(i: { day: string; divisionId: string | null; co
 
 type Named = { id: string; name: string };
 
-export function PrintScorerSheets({
-  action,
-  days,
-  defaultDay,
-  divisions = [],
-  fixedDivisionId,
-  courts,
-  download = downloadBlob,
-}: {
+/** Is there anything to print? No day with a printable match, no button. The one rule: the button reads it, and so does a page that
+ *  decides whether to make room for it. */
+export function printOffered<P extends Pick<PrintSheetsProps, "days" | "defaultDay">>(
+  p: P | undefined,
+): p is P & { defaultDay: string } {
+  return p !== undefined && p.days.length > 0 && p.defaultDay !== null;
+}
+
+/** Everything the button needs from the page; the schedule board takes it as one prop and hands it to the button. */
+export interface PrintSheetsProps {
   /** `POST /api/v1/competitions/{id}/exports/scorer-sheets` (Task 8). */
   action: string;
   /** The org-clock days with something to print, ascending (`listSheetDays`). */
@@ -80,27 +78,41 @@ export function PrintScorerSheets({
   fixedDivisionId?: string;
   /** The courts a printable match sits on (`listSheetCourts`), named as the sheet names them, each with the days and divisions it has matches on. None = no Court select. */
   courts: readonly SheetCourt[];
+}
+
+export function PrintScorerSheets({
+  action,
+  days,
+  defaultDay,
+  divisions = [],
+  fixedDivisionId,
+  courts,
+  triggerClassName = "btn btn-ghost min-h-11",
+  download = downloadBlob,
+}: PrintSheetsProps & {
+  /** The button's look: the board's row sizes it like Lock and Publish beside it. */
+  triggerClassName?: string;
   download?: (blob: Blob, filename: string) => void;
 }) {
   const msg = useMsg();
   const plural = useMsgPlural();
   const locale = useLocaleOrDefault();
+  const [open, setOpen] = useState(false);
   const [picked, setPicked] = useState(defaultDay ?? "");
   const [pickedDivision, setPickedDivision] = useState("");
   const [pickedCourt, setPickedCourt] = useState("");
   const [busy, setBusy] = useState(false);
-  /** The phone fold. Closed on every load; from md the body is always shown. */
-  const [open, setOpen] = useState(false);
-  const bodyId = useId();
   const [error, setError] = useState<string | null>(null);
   /** Not a refusal: the print worked, and this says what it left out. */
   const [note, setNote] = useState<string | null>(null);
-  if (days.length === 0 || defaultDay === null) return null;
+  const offer = { days, defaultDay };
+  if (!printOffered(offer)) return null;
+  const firstDay = offer.defaultDay;
   // The page re-renders the lists when the board changes. A picked day, division
   // or court that is no longer on its list would leave the select SHOWING one
   // option (the browser falls back to the first) while the POST sent another — so
   // a pick only stands while it is still offered.
-  const day = days.includes(picked) ? picked : defaultDay;
+  const day = days.includes(picked) ? picked : firstDay;
   const showDivision = fixedDivisionId === undefined && divisions.length > 1;
   const division = showDivision && divisions.some((d) => d.id === pickedDivision) ? pickedDivision : "";
   // The courts with a printable match on THIS day in THIS division (all of them when none is picked).
@@ -147,141 +159,113 @@ export function PrintScorerSheets({
     }
   }
 
-  // Laid out by the page header's grid (schedule/page.tsx): the control row
-  // beside the title, and a refusal in the row BELOW it — so the sentence can
-  // neither widen the control nor move the title when it lands. The phone
-  // toggle is `md:hidden`, so from md it takes no cell in that grid.
-  const fold = open ? "" : "max-md:hidden";
+  // The selects stack, full width: a pop-up is a column, and at 320 two selects side by side would each be a sliver.
+  const label = "flex min-w-0 max-w-full flex-col gap-1 text-xs font-medium text-slate-600";
   return (
     <>
       <button
         type="button"
-        data-testid="print-sheets-toggle"
+        data-testid="print-sheets-open"
+        aria-haspopup="dialog"
         aria-expanded={open}
-        aria-controls={bodyId}
-        onClick={() => setOpen(!open)}
-        className={`btn btn-ghost min-h-11 md:hidden ${open ? "bg-purple-100" : ""}`}
+        onClick={() => {
+          clearLines();
+          setOpen(true);
+        }}
+        className={triggerClassName}
       >
         {msg("sheets.print")}
-        <svg
-          aria-hidden
-          viewBox="0 0 16 16"
-          fill="none"
-          stroke="currentColor"
-          strokeWidth="1.75"
-          strokeLinecap="round"
-          strokeLinejoin="round"
-          className={`ms-1 h-3 w-3 shrink-0 transition-transform ${open ? "rotate-180" : ""}`}
-        >
-          <path d="m4 6 4 4 4-4" />
-        </svg>
       </button>
-      <div
-        id={bodyId}
-        data-testid="print-sheets"
-        className={`flex min-w-0 max-w-full flex-wrap items-end gap-2 md:max-w-[26rem] xl:max-w-none ${fold}`}
+      <ConfirmDialog
+        open={open}
+        testId="print-sheets"
+        title={msg("sheets.print")}
+        confirmLabel={busy ? msg("sheets.preparing") : msg("sheets.download")}
+        confirmVariant="primary"
+        cancelLabel={msg("sheets.close")}
+        // "Download" is a whole phrase in French and Dutch: stacked, each button is the sheet's full width at 320.
+        stackActions
+        scrollBody
+        busy={busy}
+        onConfirm={() => void submit()}
+        onCancel={() => setOpen(false)}
       >
-        <label className="flex min-w-0 max-w-full flex-col text-xs font-medium text-slate-600">
-          {msg("sheets.day")}
-          <select
-            data-testid="print-sheets-day"
-            value={day}
-            onChange={(e) => {
-              setPicked(e.target.value);
-              clearLines();
-            }}
-            className="select mt-1 h-11 w-auto min-w-0 py-0 text-sm"
-          >
-            {days.map((d) => (
-              <option key={d} value={d}>
-                {/* Named exactly as the board's day tabs beside it name a day
-                    (lib/day-label.ts), in the page's locale — never the
-                    runtime's, which differs between server and browser. */}
-                {dayLabel(d, locale)}
-              </option>
-            ))}
-          </select>
-        </label>
-        {showDivision && (
-          <label className="flex min-w-0 max-w-full flex-col text-xs font-medium text-slate-600">
-            {msg("sheets.division")}
+        <div data-testid="print-sheets-choices" className="flex flex-col gap-3">
+          <label className={label}>
+            {msg("sheets.day")}
             <select
-              data-testid="print-sheets-division"
-              value={division}
+              data-testid="print-sheets-day"
+              value={day}
               onChange={(e) => {
-                setPickedDivision(e.target.value);
+                setPicked(e.target.value);
                 clearLines();
               }}
-              className="select mt-1 h-11 w-auto min-w-0 max-w-full py-0 text-sm md:max-w-[11rem]"
+              className="select h-11 w-full min-w-0 py-0 text-sm"
             >
-              <option value="">{msg("sheets.allDivisions")}</option>
-              {divisions.map((d) => (
-                <option key={d.id} value={d.id}>
-                  {d.name}
+              {days.map((d) => (
+                <option key={d} value={d}>
+                  {/* Named exactly as the board's day tabs beside it name a day
+                      (lib/day-label.ts), in the page's locale — never the
+                      runtime's, which differs between server and browser. */}
+                  {dayLabel(d, locale)}
                 </option>
               ))}
             </select>
           </label>
-        )}
-        {courts.length > 0 && (
-          <label className="flex min-w-0 max-w-full flex-col text-xs font-medium text-slate-600">
-            {msg("sheets.court")}
-            <select
-              data-testid="print-sheets-court"
-              value={court}
-              onChange={(e) => {
-                setPickedCourt(e.target.value);
-                clearLines();
-              }}
-              className="select mt-1 h-11 w-auto min-w-0 max-w-full py-0 text-sm md:max-w-[11rem]"
-            >
-              <option value="">{msg("sheets.allCourts")}</option>
-              {offered.map((c) => (
-                <option key={c.id} value={c.id}>
-                  {c.name}
-                </option>
-              ))}
-            </select>
-          </label>
-        )}
-        <button
-          type="button"
-          data-testid="print-sheets-submit"
-          onClick={() => void submit()}
-          disabled={busy}
-          className="btn btn-ghost h-11"
-        >
-          {busy ? (
-            msg("sheets.preparing")
-          ) : (
-            <>
-              {/* On a phone the button that opened this already says "Print scorer sheets". */}
-              <span className="md:hidden">{msg("sheets.printShort")}</span>
-              <span className="max-md:hidden">{msg("sheets.print")}</span>
-            </>
+          {showDivision && (
+            <label className={label}>
+              {msg("sheets.division")}
+              <select
+                data-testid="print-sheets-division"
+                value={division}
+                onChange={(e) => {
+                  setPickedDivision(e.target.value);
+                  clearLines();
+                }}
+                className="select h-11 w-full min-w-0 py-0 text-sm"
+              >
+                <option value="">{msg("sheets.allDivisions")}</option>
+                {divisions.map((d) => (
+                  <option key={d.id} value={d.id}>
+                    {d.name}
+                  </option>
+                ))}
+              </select>
+            </label>
           )}
-        </button>
-      </div>
-      {/* `w-0 min-w-full`: as wide as its cell and no wider, so the sentence
-          adds nothing to the column's intrinsic width. */}
-      {error && (
-        <p
-          data-testid="print-sheets-error"
-          role="alert"
-          className={`w-0 min-w-full text-sm text-red-700 max-md:-mt-2 md:col-start-2 ${fold}`}
-        >
-          {error}
-        </p>
-      )}
-      {note && !error && (
-        <p
-          data-testid="print-sheets-note"
-          role="status"
-          className={`w-0 min-w-full text-sm text-slate-600 max-md:-mt-2 md:col-start-2 ${fold}`}
-        >
-          {note}
-        </p>
-      )}
+          {courts.length > 0 && (
+            <label className={label}>
+              {msg("sheets.court")}
+              <select
+                data-testid="print-sheets-court"
+                value={court}
+                onChange={(e) => {
+                  setPickedCourt(e.target.value);
+                  clearLines();
+                }}
+                className="select h-11 w-full min-w-0 py-0 text-sm"
+              >
+                <option value="">{msg("sheets.allCourts")}</option>
+                {offered.map((c) => (
+                  <option key={c.id} value={c.id}>
+                    {c.name}
+                  </option>
+                ))}
+              </select>
+            </label>
+          )}
+        </div>
+        {error && (
+          <p data-testid="print-sheets-error" role="alert" className="text-sm text-red-700">
+            {error}
+          </p>
+        )}
+        {note && !error && (
+          <p data-testid="print-sheets-note" role="status" className="text-sm text-slate-600">
+            {note}
+          </p>
+        )}
+      </ConfirmDialog>
     </>
   );
 }

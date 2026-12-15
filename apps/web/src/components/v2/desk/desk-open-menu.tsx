@@ -55,6 +55,7 @@ const ICONS: Record<DeskOpenIcon, typeof Radio> = { matchday: Radio, slideshow: 
 
 export function DeskOpenMenu({
   label,
+  menuLabel = label,
   items,
   className = "",
   panelClassName = "",
@@ -64,6 +65,8 @@ export function DeskOpenMenu({
   align = "start",
 }: {
   label: string;
+  /** The menu's accessible name, when it is not the trigger's words (a trigger that wears the open item's name). */
+  menuLabel?: string;
   items: DeskOpenItem[];
   /** On the wrapper. The competition page adds `max-md:hidden`; the division page adds `max-md:static` (see `panelClassName`). */
   className?: string;
@@ -134,7 +137,7 @@ export function DeskOpenMenu({
       <div
         id={panelId}
         role="menu"
-        aria-label={label}
+        aria-label={menuLabel}
         hidden={!open}
         className={`absolute ${align === "end" ? "right-0" : "left-0"} top-full z-30 mt-1 w-max min-w-full max-w-[85vw] rounded-xl border border-purple-100 bg-white py-1 shadow-lg ${panelClassName}`}
       >

@@ -11,7 +11,7 @@ Every change to the schedule is a step in a history, like edits in a document. *
 
 ## Undo and redo
 
-Open **Schedule**, then **More**, then **History**.
+Open the division's **Schedule** tab, then **More**, then **History**.
 
 1. Select **Undo** to step back one change. Placing matches, moving one, clearing the schedule and shifting every kick-off time are all steps.
 2. Select **Redo** to step forward again.

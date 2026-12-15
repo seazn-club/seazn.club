@@ -23,7 +23,7 @@ A London organiser running an event in Malaga sets **Madrid**. Their own timezon
 Leave it unset and the box reads **Not set — schedules use UTC**.
 
 > **Example**
-> A division's **Start date & time** is stored as 08:00 UTC on 5 December. With the organisation's timezone set to Dubai, the division's **Settings** tab shows **Times shown in Asia/Dubai** and a start of 12:00. Change the organisation to Madrid and the same stored start reads 09:00. The stored instant never moves; only the clock it is shown on changes.
+> A division's **Start date & time** is stored as 08:00 UTC on 5 December. With the organisation's timezone set to Dubai, the division's schedule **Times** tab shows **Times shown in Asia/Dubai** and a start of 12:00. Change the organisation to Madrid and the same stored start reads 09:00. The stored instant never moves; only the clock it is shown on changes.
 
 Changing the timezone re-labels existing times and does not move any match. Set it before you publish a timetable, so nobody sees the old clock.
 

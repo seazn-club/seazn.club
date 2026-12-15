@@ -36,7 +36,7 @@ A filed report is final. If something needs changing, ask the organiser.
 ## What the organiser gets
 
 - **An email.** Every owner and admin of the organisation is emailed. Viewers are not.
-- **Where it shows.** Every report opens from **Schedule**, then **Officials**, where a link such as **Mark Ref's report** opens it. **View report** on the **Discipline** tab appears only on a suspension the report raised, so only where the sport has cards and the plan has enforced discipline, or the division already uses suspensions. Viewers do not see the **Discipline** tab.
+- **Where it shows.** Every report opens from **Schedule**, then **More**, then **Officials**, where a link such as **Mark Ref's report** opens it. **View report** on the **Discipline** tab appears only on a suspension the report raised, so only where the sport has cards and the plan has enforced discipline, or the division already uses suspensions. Viewers do not see the **Discipline** tab.
 - **A suggested ban.** A **Red card** or **Misconduct** incident that names a player creates a pending suspension, tagged **From match report**, when the club's plan has enforced discipline. Pro and an Event Pass have it. Community does not, except in a division that already has suspension rules switched on or a suspension recorded. The suspension does not need discipline rules to be switched on for the division. Nothing is banned until the organiser chooses **Confirm** or **Waive** on the **Discipline** tab.
 
 Reports are not shown on public pages.

@@ -4,7 +4,7 @@
   "seeding.SEEDING_MAP_SOURCE_AMBIGUOUS": "De plaatsingstabel van deze fase verwijst naar een geplaatste die op meer dan één plek bestaat. Corrigeer de plaatsingsregels en probeer het opnieuw.",
   "seeding.SEEDING_RULES_MISSING": "Deze fase heeft geen plaatsingsregels, of de gegenereerde wedstrijden komen er niet meer mee overeen. Voeg plaatsingsregels toe of genereer de wedstrijden van deze fase opnieuw.",
   "seeding.SEEDING_SLOTS_MISMATCH": "De al gemaakte wedstrijden passen niet bij de plaatsingsregels. Verwijder de fase die ze bevat, en de fases erna, en gebruik daarna Fase toevoegen.",
-  "seeding.SEEDING_SLOTS_MISMATCH.undo": "De al gemaakte wedstrijden passen niet bij de plaatsingsregels. Druk op Planning, open History en gebruik Ongedaan maken tot die wedstrijden weg zijn, en bereken daarna het voorstel opnieuw. Lukt dat niet, neem dan contact op met support.",
+  "seeding.SEEDING_SLOTS_MISMATCH.undo": "De al gemaakte wedstrijden passen niet bij de plaatsingsregels. Open het tabblad Schema, dan Meer en Geschiedenis, en gebruik Ongedaan maken tot die wedstrijden weg zijn, en bereken daarna het voorstel opnieuw. Lukt dat niet, neem dan contact op met support.",
   "seeding.SEEDING_SOURCE_INCOMPLETE": "De bronfase is nog niet afgerond. Rond die eerst af voordat je dit voorstel berekent.",
   "seeding.SEEDING_BESTNTH_UNEQUAL_POOLS": "Deze groepen hebben een verschillend aantal wedstrijden gespeeld, dus hun standen kunnen nog niet met elkaar worden vergeleken.",
   "seeding.SEEDING_ALREADY_CONFIRMED": "De posities van deze fase zijn al ingevuld vanuit een bevestigd voorstel.",

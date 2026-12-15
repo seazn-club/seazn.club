@@ -20,16 +20,20 @@ import { useEffect, useRef } from "react";
 export function ScrollActiveTabIntoView({
   children,
   className,
+  inline = "center",
 }: {
   children: React.ReactNode;
   className?: string;
+  /** Where the current tab lands. `nearest` scrolls only as far as it takes to show it, so the tabs before it stay in view as far
+   *  as they can: a strip whose earlier tab carries a dot (the division's Fixtures) must not slide that dot off the edge. */
+  inline?: ScrollLogicalPosition;
 }) {
   const ref = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     const active = ref.current?.querySelector('[aria-current="page"]');
-    active?.scrollIntoView({ block: "nearest", inline: "center" });
-  }, []);
+    active?.scrollIntoView({ block: "nearest", inline });
+  }, [inline]);
 
   return <div ref={ref} className={className}>{children}</div>;
 }

@@ -9,7 +9,7 @@ Every AI run plans inside a window of days. You can set the window in the divisi
 
 ## Where the window comes from
 
-The window starts from the division's **Start date & time** and **End date** on the **Settings** tab.
+The window starts from the division's **Start date & time** and **End date** on the schedule's **Times** tab.
 
 - With a start date and an end date, the window runs between them.
 - With a start date and no end date, it runs seven days from the start date.
@@ -38,4 +38,4 @@ A range written as day and month, such as "from 7 December until 9 December", di
 
 A match the proposal places outside the window counts as blocking. It shows in the **blocking** count, and the console says **Untick a blocker to set it aside for the tray — the rest can still apply.** See [reviewing a proposal](/help/scheduling/ai-review).
 
-Usually it means the end date is earlier than your competition really runs. Fix the dates in **Settings** rather than arguing with the proposal.
+Usually it means the end date is earlier than your competition really runs. Fix the dates on the schedule's **Times** tab rather than arguing with the proposal.

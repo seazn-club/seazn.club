@@ -149,7 +149,7 @@ export const KNOCKOUT_REFUSALS: Record<KnockoutRefusalCode, KnockoutRefusalRow> 
   // copy would name a remedy that fails; this one says unlock first (as knockout.lateEntry.unfreezeFirst does).
   KO_START_NEEDS_UPDATE_DRAW_FROZEN: {
     status: 409,
-    en: "The draw needs updating, and the schedule is locked: unlock it on the Schedule page, press Update draw, then Start.",
+    en: "The draw needs updating, and the schedule is locked: unlock it on the Schedule tab, press Update draw, then Start.",
     key: "knockout.refusal.KO_START_NEEDS_UPDATE_DRAW_FROZEN",
   },
   KO_LATE_ENTRY_FED_STAGE: {

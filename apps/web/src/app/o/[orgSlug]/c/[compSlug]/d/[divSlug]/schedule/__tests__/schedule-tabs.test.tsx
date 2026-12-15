@@ -1,4 +1,4 @@
-// Task 13 of the schedule and standings batch: the division schedule page shows Board, Settings and Courts, then "More" holding
+// Task 13 of the schedule and standings batch: the division schedule page shows Board, Times and Courts, then "More" holding
 // Health, Constraints, Officials and History. Every `?tab=` address that worked before still opens the same view, and while a
 // tab inside More is open, More says so.
 import { describe, expect, it } from "vitest";
@@ -10,7 +10,7 @@ const EXISTING_TABS = ["board", "health", "settings", "courts", "constraints", "
 
 const LABELS = {
   board: "Board",
-  settings: "Settings",
+  settings: "Times",
   courts: "Courts",
   health: "Health",
   constraints: "Constraints",
@@ -53,5 +53,13 @@ describe("division schedule tabs", () => {
     const onBoard = nav("board");
     expect(tagOf(onBoard, "schedule-tab-board")).toContain('aria-current="page"');
     expect(tagOf(onBoard, "schedule-more-menu-toggle")).not.toContain("aria-current");
+  });
+
+  it("makes the More button wear the name of the tab inside it that is open, and say More otherwise", () => {
+    const wording = (html: string) =>
+      html.match(/<button[^>]*data-testid="schedule-more-menu-toggle"[^>]*>(.*?)<\/button>/)?.[1]?.replace(/<[^>]+>/g, "").trim();
+    for (const id of MORE_TABS) expect(wording(nav(id)), `More while ${id} is open`).toBe(LABELS[id]);
+    expect(wording(nav("board"))).toBe(LABELS.more);
+    expect(wording(nav("settings"))).toBe(LABELS.more);
   });
 });

@@ -1,5 +1,8 @@
 export const dynamic = "force-dynamic";
-// Drag-and-drop schedule board for one division (doc 12 §2, PROMPT-17).
+// Drag-and-drop schedule board for one division (doc 12 §2, PROMPT-17). Since 2026-12-15 this is the division's Schedule TAB: the
+// division's own header and tab strip sit above it (`divisionChrome`, the one the division page draws too), and the address stays
+// what it always was, so a link in an email still opens it. It loads the header's few facts (`loadDivisionChrome`), never the
+// division page's run sheet, rules or standings reads.
 // Community used to render it view-only; V353 (#382) opened `scheduling.board`
 // and `scheduling.constraints` to every plan, so the gates below no longer fire
 // on any tier. They stay: an override or a future tier still moves through them.
@@ -15,7 +18,10 @@ import { withoutVoidLines } from "@/lib/bye-line";
 import { listEntrants } from "@/server/usecases/entrants";
 import { getScheduleSettings } from "@/server/usecases/schedule";
 import { listSheetCourts, listSheetDays } from "@/server/usecases/scorer-sheets";
-import { PrintScorerSheets } from "@/components/v2/print-scorer-sheets";
+import { divisionChrome } from "@/components/v2/division-chrome";
+import { loadDivisionChrome } from "@/server/division-chrome";
+import { startShownInHeader } from "@/lib/division-start";
+import { getDictionary } from "@/lib/i18n";
 import { defaultSheetDay, localDateOf } from "@/lib/scorer-sheets";
 // P9 scope item 5: org venues+courts feed the court multi-picker (both the
 // board's inline settings card and the standalone settings tab) plus
@@ -179,6 +185,7 @@ export default async function DivisionSchedulePage({
   // Resolved on EVERY tab now (it was officials-only): the page title below is a
   // dictionary string on all of them, and it was hardcoded English before.
   const pageLocale = await resolveLocale();
+  const dict = await getDictionary(pageLocale, "ui");
   const officialsMeta =
     tab === "officials"
       ? await withTenant(auth.orgId, async (tx) => {
@@ -250,6 +257,18 @@ export default async function DivisionSchedulePage({
   // Gating a schedule control on this one silently never fires.
   const billingFrozen = competition.frozen ?? false;
   const editable = canEdit && !billingFrozen && boardEditable;
+  // The header's own rule, the division page's: role and not billing-frozen, WITHOUT the paid board entitlement `editable` folds
+  // in. A club that may schedule but not edit the board sees the same Start and the same tabs here as on the division page.
+  const headerEditable = canEdit && !billingFrozen;
+  const chromeFacts = await loadDivisionChrome({
+    auth,
+    canEdit,
+    editable: headerEditable,
+    division,
+    stages,
+    entrants,
+    venues,
+  });
 
   // Scorer sheets §4.4, for THIS division: the competition page's rule (an
   // editor on a competition that is not billing-frozen; printing mints scoring
@@ -263,32 +282,35 @@ export default async function DivisionSchedulePage({
 
   return (
     <>
-      <main className="mx-auto max-w-7xl px-4 py-8">
-        {/* Phones stack the print control under the title; from md it sits
-            beside it (the competition page's header, schedule/page.tsx). */}
-        <div className="mb-4 flex min-w-0 flex-col items-start gap-3 md:grid md:grid-cols-[minmax(0,1fr)_auto] md:items-end md:gap-x-4 md:gap-y-1">
-          <h1 className="page-title mt-1 min-w-0 max-w-full">
-            {msgFor(pageLocale, "schedule.divisionTitle", { name: division.name })}
-          </h1>
-          {/* Exports used to sit here as five loose buttons, duplicating a
-              Documents menu that already existed on the fixtures view. One
-              home now: the menu (documents-menu.tsx), which gained Rosters,
-              Standings and Participants in the move. The paywall goes with
-              them — with nothing left to gate, an "upgrade for exports"
-              prompt on this page pointed at a feature that isn't here. */}
-          {printable && (
-            <PrintScorerSheets
-              action={`/api/v1/competitions/${division.competition_id}/exports/scorer-sheets`}
-              days={sheetDayList}
-              defaultDay={defaultDay}
-              fixedDivisionId={id}
-              courts={sheetCourts}
-            />
-          )}
-        </div>
+      <main className="mx-auto max-w-6xl px-4 py-8">
+        {divisionChrome({
+          current: "schedule",
+          orgSlug,
+          compSlug,
+          divSlug,
+          locale: pageLocale,
+          dict,
+          auth,
+          canEdit,
+          editable: headerEditable,
+          billingFrozen,
+          division,
+          competition,
+          stages,
+          fixtures,
+          fixturesExist: fixtures.length > 0,
+          entrantNames: Object.fromEntries(entrants.map((e) => [e.id, e.display_name])),
+          activeEntrants: chromeFacts.activeEntrants,
+          viewerPlan,
+          courts: chromeFacts.courts,
+          entrantKind: chromeFacts.entrantKind,
+          disciplineAvailable: chromeFacts.disciplineAvailable,
+          bansToReview: chromeFacts.bansToReview,
+          pendingSeedProposals: chromeFacts.pendingSeedProposals,
+        })}
 
-        {/* Tabs (Jul3): the board + each panel is its own view — the page was
-            one long scroll otherwise. Three tabs and a "More" menu (#96). */}
+        {/* Under the division's tab strip: the schedule's own switch. Board, Times and Courts, then "More" (Health, Constraints,
+            Officials, History) — and More wears the name of the one that is open (#96). */}
         <ScheduleTabs
           active={tab}
           baseHref={routes.divisionSchedule(orgSlug, compSlug, divSlug)}
@@ -347,6 +369,25 @@ export default async function DivisionSchedulePage({
               competitionVisibility={competition.visibility}
               showSettings={false}
               viewerPlan={viewerPlan}
+              // The header's Start is the division's one Start; the board draws none while the header shows it.
+              startInHeader={startShownInHeader({
+                canEdit: headerEditable,
+                status: division.status,
+                fixturesExist: fixtures.length > 0,
+                stages,
+              })}
+              // The print button's data. Its choices (day, court) live in the pop-up it opens, not on this page.
+              printSheets={
+                printable
+                  ? {
+                      action: `/api/v1/competitions/${division.competition_id}/exports/scorer-sheets`,
+                      days: sheetDayList,
+                      defaultDay,
+                      fixedDivisionId: id,
+                      courts: sheetCourts,
+                    }
+                  : undefined
+              }
             />
             </RungConfigProvider>
           </>

@@ -61,9 +61,9 @@ describe("the delete remedy is said only for stages Add stage can put back", () 
           expect(SUPPORT[locale].test(said), at).toBe(true);
         }
         if (restorable) continue;
-        // The way out that exists for a mismatch, named with the words on the screen: the division page's Schedule button, its
-        // History tab (which renders its own id in every language) and that panel's Undo.
-        for (const label of [UI[locale]["launch.schedule"], "History", UI[locale]["history.undo"]]) {
+        // The way out that exists for a mismatch, named with the words on the screen: the division's Schedule tab, its More menu
+        // and History inside it, and that panel's Undo.
+        for (const label of [UI[locale]["div.detail.tab.schedule"], UI[locale]["schedule.tab.more"], UI[locale]["schedule.tab.history"], UI[locale]["history.undo"]]) {
           expect(slots, `${kind} ${locale}`).toContain(label as string);
         }
         // Nothing gets past a format that cannot be filled, so no Undo is promised there.

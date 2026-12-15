@@ -47,6 +47,7 @@ import { computeAiDiff, ghostToneFor, type AiConsoleFixture } from "./board/ai-d
 import { ConflictsBadge, ConflictsPanel } from "./board/conflicts-panel";
 import { MovePanel } from "./board/move-panel";
 import { AdvancedToolsPanel } from "./board/advanced-tools-panel";
+import { PrintScorerSheets, printOffered, type PrintSheetsProps } from "@/components/v2/print-scorer-sheets";
 import { dayMoveCount, handTimedAtRisk } from "./board/advanced-tools";
 import { ScheduleGateDialog, type GateAction } from "./board/schedule-gate-dialog";
 import { ScheduleResultStrip } from "./board/result-strip";
@@ -513,6 +514,12 @@ interface Props {
     >;
   };
   viewerPlan: ViewerPlan;
+  /** The division header shows its own "Start tournament" (`startShownInHeader`), so this board does not draw a second one (owner,
+   *  2026-12-15: a division has one Start). The competition board never sets it and keeps its own. */
+  startInHeader?: boolean;
+  /** The print button's data. Omitted where printing is not offered (a viewer, a billing-frozen club) or on a board that does not
+   *  carry it. The button sits in the lifecycle row beside Lock and Publish; on a phone it moves inside Advanced. */
+  printSheets?: PrintSheetsProps;
   /** The competition's visibility (`private`, `unlisted` or `public`): what the publish dialog says about who sees the times.
    *  Omitted reads as shown to the public. */
   competitionVisibility?: string;
@@ -558,6 +565,8 @@ export function ScheduleBoard({
   showSettings = true,
   competition,
   viewerPlan,
+  startInHeader = false,
+  printSheets,
   ...props
 }: Props) {
   const msg = useMsg();
@@ -989,6 +998,9 @@ export function ScheduleBoard({
   // ever moves TO Agenda; a count dropping below 8 keeps what is shown.
   const savedDensity = useLocalStorageItem(DENSITY_STORAGE_KEY);
   const narrow = useMediaQuery("(max-width: 640px)");
+  // A phone is below Tailwind's `md`. `false` on the server and while hydrating, so the first render is the desktop one: Lock and
+  // Print are in the row, hidden below md by CSS (`max-md:hidden`), and only after hydration on a phone do they move inside Advanced.
+  const phone = useMediaQuery("(max-width: 767.98px)");
   const hydrated = useHydrated();
   const [pickedDensity, setPickedDensity] = useState<Density | null>(null);
   const [autoDensity, setAutoDensity] = useState<Density>("board");
@@ -1405,6 +1417,40 @@ export function ScheduleBoard({
     </button>
   ) : null;
 
+  // Lock the whole schedule (Jul3/03 §4), surfaced on the board itself — single-division boards only; the competition board locks per
+  // division on each division's own page. One function, so the lifecycle row and a phone's Advanced panel draw the SAME button, and
+  // only one of them is ever in the page. `inRow` carries `max-md:hidden`: before hydration the row is what is drawn, and on a phone
+  // it must not flash there.
+  const lockControl = (inRow: boolean) =>
+    canEdit && single ? (
+      <button
+        type="button"
+        data-testid="board-freeze"
+        disabled={actions.busy}
+        onClick={() => void toggleFreeze()}
+        title={single.schedule_locked ? msg("board.freezeTitle.unfreeze") : msg("board.freezeTitle.freeze")}
+        className={`btn min-h-11 px-3 py-1.5 text-xs${inRow ? " max-md:hidden" : ""} ${
+          single.schedule_locked ? "border border-amber-300 bg-amber-50 text-amber-800" : "btn-ghost"
+        }`}
+      >
+        {single.schedule_locked ? msg("board.frozenBtn") : msg("board.freezeBtn")}
+      </button>
+    ) : null;
+  // Print scoring QR sheets: a button that opens the choices in a pop-up (`print-scorer-sheets.tsx`). Same placement rule as Lock.
+  const printControl = (inRow: boolean) =>
+    printSheets ? (
+      <PrintScorerSheets
+        {...printSheets}
+        triggerClassName={`btn btn-ghost min-h-11 px-3 py-1.5 text-xs${inRow ? " max-md:hidden" : ""}`}
+      />
+    ) : null;
+  // What Advanced holds on a phone besides the tools that move matches: Lock and Print, which move nothing.
+  const phoneOnlyTools = phone && Boolean((canEdit && single) || printOffered(printSheets));
+  // The tools the Advanced warning is true of.
+  const movingTools = Boolean(
+    (canEdit && activeStage) || aiAvailable || (canEdit && bulkDayTools && density === "board" && view === "day"),
+  );
+
   // ------------------------------------------------------------- render
   return (
     <div className="space-y-4">
@@ -1561,9 +1607,23 @@ export function ScheduleBoard({
             standing warning once it is open (owner, 2026-12-06): one click on
             any of them can rearrange times that were set by hand. The testids
             below are unchanged — an e2e that clicks one opens the panel first. */}
-        {((canEdit && activeStage) || aiAvailable || (canEdit && bulkDayTools && density === "board" && view === "day")) && (
+        {(movingTools || phoneOnlyTools) && (
           // Held open while a failed run's note is up, so it is always seen (the note sits inside, by the button).
-          <AdvancedToolsPanel label={msg("board.advanced.toggle")} warning={msg("board.advanced.warning")} forceOpen={canEdit && activeStage !== null && Boolean(actions.autoIssue)}>
+          <AdvancedToolsPanel
+            label={msg("board.advanced.toggle")}
+            warning={msg("board.advanced.warning")}
+            // A phone user who may only print still reaches Advanced, but is not warned about tools that are not there.
+            warned={movingTools}
+            plain={
+              phone ? (
+                <>
+                  {lockControl(false)}
+                  {printControl(false)}
+                </>
+              ) : null
+            }
+            forceOpen={canEdit && activeStage !== null && Boolean(actions.autoIssue)}
+          >
             {/* Repair nudge (Task 16): the amber line sits inside the panel, above the
                 tools, so the toolbar stays calm; it neither opens the panel nor puts
                 a count on its button (owner, 2026-12-15). Its CTA opens the console in
@@ -1742,34 +1802,6 @@ export function ScheduleBoard({
             of an otherwise empty line). */}
         <div className="hidden h-8 w-px bg-purple-100 lg:block" aria-hidden />
         <div className="flex flex-wrap items-center gap-2 lg:ms-auto">
-          {/* The caption introduces freeze / publish / start, which only the
-              single-division board renders. On the comp board it captioned
-              nothing — the conflicts badge beside it hides at zero — and sat
-              alone at the right edge of the row. */}
-          {single && (
-            <span className="app-display hidden text-[10px] font-semibold text-slate-500 lg:inline">
-              {msg("board.divisionLabel")}
-            </span>
-          )}
-          {/* Whole-division freeze (Jul3/03 §4), surfaced on the board itself —
-              single-division boards only; the competition board freezes per
-              division on each division's own page. */}
-          {canEdit && single && (
-            <button
-              type="button"
-              data-testid="board-freeze"
-              disabled={actions.busy}
-              onClick={() => void toggleFreeze()}
-              title={single.schedule_locked ? msg("board.freezeTitle.unfreeze") : msg("board.freezeTitle.freeze")}
-              className={`btn min-h-11 px-3 py-1.5 text-xs ${
-                single.schedule_locked
-                  ? "border border-amber-300 bg-amber-50 text-amber-800"
-                  : "btn-ghost"
-              }`}
-            >
-              {single.schedule_locked ? msg("board.frozenBtn") : msg("board.freezeBtn")}
-            </button>
-          )}
           <ConflictsBadge
             count={visibleConflicts.length}
             open={panelOpen}
@@ -1778,33 +1810,39 @@ export function ScheduleBoard({
             checking={actions.checking}
             onRetry={() => void actions.revalidate()}
           />
+          {/* Three buttons, one row, right-aligned (owner, 2026-12-15): Lock the whole schedule, Publish schedule to players,
+              Print scoring QR sheets. Lock and Print are the ones a phone has no room for beside the rest: below md they sit
+              inside Advanced instead (`phoneOnlyTools`), each placed ONCE. */}
+          {!phone && lockControl(true)}
           {canEdit && single && single.status !== "active" && single.status !== "completed" && (
-            <>
-              <button
-                type="button"
-                data-testid="board-publish-schedule"
-                disabled={actions.busy}
-                onClick={() => setPublishAsk({ scope: "division" })}
-                className="btn btn-ghost min-h-11 px-3 py-1.5 text-xs"
-              >
-                {msg("board.publish")}
-              </button>
-              <button
-                type="button"
-                data-testid="board-start-division"
-                disabled={actions.busy}
-                onClick={() =>
-                  void runGated(
-                    "start",
-                    `/api/v1/divisions/${single.id}/start`,
-                    msg("board.startNotice"),
-                  )
-                }
-                className="btn btn-primary min-h-11 px-3 py-1.5 text-xs"
-              >
-                {msg("board.start")}
-              </button>
-            </>
+            <button
+              type="button"
+              data-testid="board-publish-schedule"
+              disabled={actions.busy}
+              onClick={() => setPublishAsk({ scope: "division" })}
+              className="btn btn-ghost min-h-11 px-3 py-1.5 text-xs"
+            >
+              {msg("board.publish")}
+            </button>
+          )}
+          {!phone && printControl(true)}
+          {/* The competition board of a one-division competition keeps its own Start; a division's header has the one Start. */}
+          {canEdit && single && !startInHeader && single.status !== "active" && single.status !== "completed" && (
+            <button
+              type="button"
+              data-testid="board-start-division"
+              disabled={actions.busy}
+              onClick={() =>
+                void runGated(
+                  "start",
+                  `/api/v1/divisions/${single.id}/start`,
+                  msg("board.startNotice"),
+                )
+              }
+              className="btn btn-primary min-h-11 px-3 py-1.5 text-xs"
+            >
+              {msg("board.start")}
+            </button>
           )}
         </div>
       </div>

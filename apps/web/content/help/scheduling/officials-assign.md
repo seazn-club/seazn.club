@@ -5,7 +5,7 @@ order: 6.5
 related: scheduling/officials, scheduling/officials-my-assignments, scheduling/official-marks, scheduling/ai-officials, scheduling/board
 ---
 
-You assign officials on a division's **Officials** tab, under **More** on the schedule page. Every official in your [organisation's pool](/help/scheduling/officials) is on offer to every division. Picking an official by hand is free on every plan.
+You assign officials on a division's **Officials** tab, under **More** on the division's **Schedule** tab. Every official in your [organisation's pool](/help/scheduling/officials) is on offer to every division. Picking an official by hand is free on every plan.
 
 ![The Officials tab of a division with the Auto-assign settings and a table of matches. Each row has the kick-off time, the assigned official with an accepted or declined mark, and a picker. Matches with no kick-off time show a dash.](/help/scheduling/officials-panel.webp "The Officials tab: the Auto-assign controls and one picker for each match.")
 

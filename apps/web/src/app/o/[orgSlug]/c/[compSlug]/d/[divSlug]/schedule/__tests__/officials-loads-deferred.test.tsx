@@ -136,6 +136,19 @@ vi.mock("@/lib/db", () => ({
   statementCount: () => 0,
 }));
 
+// The division header's own reads (discipline, seed proposals, Start's field): the header is shared with the division page, and not
+// what this file tests.
+vi.mock("@/server/division-chrome", () => ({
+  loadDivisionChrome: vi.fn(async () => ({
+    disciplineAvailable: false,
+    bansToReview: 0,
+    pendingSeedProposals: 0,
+    activeEntrants: 0,
+    courts: 0,
+    entrantKind: "individual",
+  })),
+}));
+
 import DivisionSchedulePage from "../page";
 import { ScheduleBoard } from "@/components/v2/schedule-board";
 import { OfficialsPanel } from "@/components/v2/officials-panel";

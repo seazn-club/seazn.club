@@ -53,6 +53,6 @@ Once a match in the stage has a result, **Rebuild fixtures** refuses and says "C
 
 ## Times and courts
 
-Generated matches have an order but no clock. Each one has a **Set time** button, and the division has a **Schedule** page with the [schedule board](/help/scheduling/board). Times use your organisation's timezone. Until you set one, the tab says **Times shown in UTC**. See [timezones](/help/scheduling/timezones).
+Generated matches have an order but no clock. Each one has a **Set time** button, and the division has a **Schedule** tab with the [schedule board](/help/scheduling/board). Times use your organisation's timezone. Until you set one, the tab says **Times shown in UTC**. See [timezones](/help/scheduling/timezones).
 
 Next: [start and score](/help/getting-started/start-scoring).

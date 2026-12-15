@@ -847,9 +847,11 @@ test("the organiser sets up, schedules, saves, clears, restores, freezes and pub
   ).toBe(true);
   await publishFromBoard(page);
   await expect.poll(async () => (await divisionRow(request, divisionId)).status).toBe("scheduled");
-  await page.getByTestId("board-start-division").click();
+  // The division's one Start is the header's, on the Schedule tab as on every other: its button, then its confirmation.
+  await page.getByTestId("launch-start-division").click();
+  await page.getByTestId("start-confirm").getByTestId("start-confirm-confirm").click();
   await expect.poll(async () => (await divisionRow(request, divisionId)).status).toBe("active");
-  await expect(page.getByTestId("board-start-division")).toHaveCount(0);
+  await expect(page.getByTestId("launch-start-division")).toHaveCount(0);
   expect(
     (await divisionRow(request, divisionId)).schedule_locked,
     "publishing and starting must not silently unfreeze the schedule",

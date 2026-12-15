@@ -61,7 +61,7 @@ describe("X-LE-10 knockout late-entry notice: one notice per case (R24 pick 2B)"
   });
 
   /** T26c I2: the frozen line's approved English, typed. */
-  const FROZEN_LINE = "The schedule is locked, so the new match needs a time and court once you unlock it on the Schedule page.";
+  const FROZEN_LINE = "The schedule is locked, so the new match needs a time and court once you unlock it on the Schedule tab.";
   const TABLE: { name: string; results: LateEntryResult[]; expected: Rendered[] }[] = [
     {
       name: "bye: the late player plays the holder of the bye",
@@ -144,7 +144,7 @@ describe("X-LE-10 knockout late-entry notice: one notice per case (R24 pick 2B)"
       results: [ko({ case: "refused", reason: "KO_LATE_ENTRY_SCHEDULE_FROZEN" })],
       expected: [
         {
-          text: "No slot is left, and the schedule is locked: unlock it on the Schedule page, then use Rebuild fixtures to add Oliver Grant.",
+          text: "No slot is left, and the schedule is locked: unlock it on the Schedule tab, then use Rebuild fixtures to add Oliver Grant.",
           tone: "todo",
         },
       ],

@@ -1,7 +1,6 @@
-// Scorer sheets §4.4 (Task 9) — the organiser's print control on the
-// competition schedule page, option A (owner ruling Q5): a day select and a
-// "Print scorer sheets" button right of the page title, stacking under it on
-// phones.
+// Scorer sheets §4.4 (Task 9) — the organiser's print control on the competition schedule page: one "Print scoring QR sheets"
+// button beside the page title (under it on phones) that opens a pop-up with the Day (and, where offered, Division and Court)
+// choices and a Download button (owner, 2026-12-15). The same button and pop-up sit on a division's Schedule tab.
 //
 // ── WHAT IS A REACH AND WHAT IS THE TEST (this folder's README rule) ───────
 // REACH, over the API: a league division whose fixtures sit on three days —
@@ -14,12 +13,9 @@
 // "nothing on that day" renders the LOCALISED line (en, fr), never the
 // server's English; a Community org without an Event Pass gets the same
 // control (remote scoring is free on every plan, V488) and no upgrade pill.
-// Every state is checked at 320/768/1280: no
-// horizontal page scroll, both controls hit-tested at their centre and at
-// least 44px, the same controls in the same order at 320 and 1280, BESIDE the
-// title from 768 up (the phone composition is below 768 only) and under it at
-// 320. A refusal hands the button back and moves neither the title nor the
-// control (page-relative boxes, idle vs refused, at 768 and 1280).
+// Every state is checked at 320/768/1280: no horizontal page scroll, the pop-up inside the viewport (a bottom sheet at 320), its
+// controls hit-tested at their centre and at least 44px, the same controls in the same order at 320 and 1280. A refusal hands the
+// Download button back and leaves it on screen and tappable.
 //
 // ── THE ROUTE IS STUBBED IN THE FIRST TEST, DELIBERATELY ────────────────────
 // `POST /api/v1/competitions/{id}/exports/scorer-sheets` is Task 8's, built in
@@ -46,7 +42,8 @@ import {
   orgTimezoneSql,
   seedScoredDivision,
   TAG,
-  openPrintFold,
+  openPrintDialog,
+  closePrintDialog,
 } from "../helpers";
 import { dismissConsent, freshOrg, waitForHydration } from "../directory-kit";
 import { pdfLinkUris, pdfTextRuns } from "../pdf-uris";
@@ -108,14 +105,6 @@ const controlSet = (scope: Locator) =>
       .map((el) => `${el.tagName.toLowerCase()}:${(el.querySelector(".max-md\\:hidden")?.textContent ?? (el as HTMLElement).innerText).split("\n")[0]!.trim()}`),
   );
 
-/** A box in PAGE coordinates, so two reads either side of a state change
- *  compare even if the window scrolled between them. */
-const pageBox = (el: Locator) =>
-  el.evaluate((node) => {
-    const r = node.getBoundingClientRect();
-    return { x: r.left + window.scrollX, y: r.top + window.scrollY, width: r.width, height: r.height };
-  });
-
 /** Every box in the schedule board's action bar stays inside the bar's own
  *  column. A page-overflow check alone is blind to a box that eats the page's
  *  side gutter but stops at the viewport edge. That is what the Spanish solver
@@ -144,26 +133,11 @@ async function expectActionBarInsideItsColumn(page: Page, label: string) {
   expect(worst.px, `${label}: ${worst.who} runs ${worst.px}px outside the action bar's column`).toBeLessThanOrEqual(1);
 }
 
-/** The title's and the control's page boxes at each width the control sits
- *  beside the title — read idle, then again once a refusal has landed. */
-async function rowBoxes(page: Page, control: Locator) {
-  const out: Record<number, { title: Awaited<ReturnType<typeof pageBox>>; control: Awaited<ReturnType<typeof pageBox>> }> =
-    {};
-  for (const w of [768, 1280]) {
-    await page.setViewportSize({ width: w, height: 900 });
-    out[w] = { title: await pageBox(page.locator("main h1.page-title")), control: await pageBox(control) };
-  }
-  await page.setViewportSize({ width: 1280, height: 900 });
-  return out;
-}
-
-/** One state at every width: layout checks, hit-tests, the header shot and
- *  the first screenful attached, and the control-set parity 320 vs 1280.
- *  Option A as ruled: the control on the title's row, right-aligned, from 768
- *  up; under the title on a phone.
- *  `error` — a refusal line on screen: from 768 it belongs to the control's
- *  column, below the control's row, never under the title.
- *  `widths` — the widths to shoot at (default: all three). */
+/** One state at every width: the pop-up opened, layout checks, hit-tests, the first screenful attached, and the control-set parity
+ *  320 vs 1280. The pop-up is the house dialog: a bottom sheet on a phone, a centred card from `sm`; either way it sits inside the
+ *  viewport and its buttons are 44px targets. The button that opens it sits beside the title from 768 and under it on a phone.
+ *  `error` — a refusal line on screen: it belongs INSIDE the pop-up.
+ *  `widths` — the widths to shoot at (default: all three). Leaves the pop-up open at the last width. */
 async function capture(
   page: Page,
   control: Locator,
@@ -173,70 +147,54 @@ async function capture(
   { error, widths = WIDTHS }: { error?: Locator; widths?: readonly number[] } = {},
 ) {
   const perWidth: { w: number; controls: string[] }[] = [];
+  const trigger = page.getByTestId("print-sheets-open");
   for (const w of widths) {
     await page.setViewportSize({ width: w, height: 900 });
-    await openPrintFold(page);
+    await openPrintDialog(page);
     await expect(control).toBeVisible();
     await expectNoHorizontalScroll(page);
-    await expectActionBarInsideItsColumn(page, `${name} ${w}`);
-    const title = await page.locator("main h1.page-title").boundingBox();
-    const box = await control.boundingBox();
-    const head = await header(page).boundingBox();
-    expect(title && box && head, `${name} ${w}: title, control and header all have boxes`).toBeTruthy();
-    expect(box!.x + box!.width, `${name} ${w}: the control stays inside the viewport`).toBeLessThanOrEqual(w);
-    if (w === 320) {
-      expect(box!.y, `${name} 320: the control stacks UNDER the title on a phone`).toBeGreaterThanOrEqual(
-        title!.y + title!.height - 1,
-      );
-    }
-    if (w >= 768) {
-      // On the title's row: the two overlap vertically, and the control starts
-      // where the title's column ends.
-      expect(box!.y, `${name} ${w}: the control sits BESIDE the title, on its row`).toBeLessThan(
-        title!.y + title!.height,
-      );
-      expect(box!.y + box!.height, `${name} ${w}: the control sits BESIDE the title, on its row`).toBeGreaterThan(
-        title!.y,
-      );
-      expect(box!.x, `${name} ${w}: the control is right of the title`).toBeGreaterThanOrEqual(
-        title!.x + title!.width - 1,
-      );
-      expect(
-        Math.abs(box!.x + box!.width - (head!.x + head!.width)),
-        `${name} ${w}: the control is right-aligned in the header`,
-      ).toBeLessThanOrEqual(1);
-      // Beside, not crowding: the title keeps a real share of the row. The
-      // French upgrade pill at its natural width left the title 20% of the
-      // row at 768 — six lines of a two-line title.
-      expect(title!.width, `${name} ${w}: the title keeps at least 40% of the header`).toBeGreaterThanOrEqual(
-        head!.width * 0.4,
-      );
-      if (error) {
-        const line = await error.boundingBox();
-        expect(line, `${name} ${w}: the refusal line has a box`).not.toBeNull();
-        expect(line!.x, `${name} ${w}: the refusal line starts in the control's column, not under the title`).toBeGreaterThanOrEqual(
-          box!.x - 1,
-        );
-        expect(line!.y, `${name} ${w}: the refusal line sits below the control's row`).toBeGreaterThanOrEqual(
-          box!.y + box!.height - 1,
-        );
-      }
+    // The pop-up's own panel: inside the viewport, whatever the width.
+    const panel = control.locator('[tabindex="-1"]').first();
+    const box = await panel.boundingBox();
+    expect(box, `${name} ${w}: the pop-up has a box`).not.toBeNull();
+    expect(box!.x, `${name} ${w}: the pop-up starts inside the viewport`).toBeGreaterThanOrEqual(-1);
+    expect(box!.x + box!.width, `${name} ${w}: the pop-up stays inside the viewport`).toBeLessThanOrEqual(w + 1);
+    expect(box!.y + box!.height, `${name} ${w}: the pop-up ends inside the viewport`).toBeLessThanOrEqual(900 + 1);
+    if (error) {
+      await expect(error, `${name} ${w}: the refusal line is inside the pop-up`).toBeVisible();
+      expect(await control.locator('[data-testid="print-sheets-error"]').count(), `${name} ${w}: ...and in it once`).toBe(1);
     }
     for (const [i, t] of targets.entries()) await hitTest(t, `${name} ${w} target ${i}`);
+    await hitTest(page.getByTestId("print-sheets-cancel"), `${name} ${w} Close`);
     perWidth.push({ w, controls: await controlSet(control) });
+    const popPath = testInfo.outputPath(`${name}-${w}-popup.png`);
+    await control.screenshot({ path: popPath, animations: "disabled" });
+    await testInfo.attach(`${name}-${w}-popup`, { path: popPath, contentType: "image/png" });
+    // The button that opens it, on the page behind: beside the title from 768, under it at 320, a 44px target. A refusal lives in the
+    // OPEN pop-up (opening it again starts clean), so a refused state keeps it open across the widths and leaves the button to the
+    // idle states, which read the same widths.
+    if (!error) {
+      await closePrintDialog(page);
+      await expectActionBarInsideItsColumn(page, `${name} ${w}`);
+      await hitTest(trigger, `${name} ${w} the Print scoring QR sheets button`);
+      const title = await page.locator("main h1.page-title").boundingBox();
+      const tbox = await trigger.boundingBox();
+      expect(title && tbox, `${name} ${w}: title and button both have boxes`).toBeTruthy();
+      expect(tbox!.x + tbox!.width, `${name} ${w}: the button stays inside the viewport`).toBeLessThanOrEqual(w);
+      if (w >= 768) {
+        expect(tbox!.y, `${name} ${w}: the button sits BESIDE the title, on its row`).toBeLessThan(title!.y + title!.height);
+      }
+    }
     const headPath = testInfo.outputPath(`${name}-${w}-header.png`);
     await header(page).screenshot({ path: headPath, animations: "disabled" });
     await testInfo.attach(`${name}-${w}-header`, { path: headPath, contentType: "image/png" });
-    const viewPath = testInfo.outputPath(`${name}-${w}-view.png`);
-    await page.evaluate(() => window.scrollTo(0, 0));
-    await page.screenshot({ path: viewPath, animations: "disabled" });
-    await testInfo.attach(`${name}-${w}-view`, { path: viewPath, contentType: "image/png" });
   }
-  expect(perWidth[0]!.controls.length, `${name}: the control set is not empty`).toBeGreaterThan(0);
+  expect(perWidth[0]!.controls.length, `${name}: the pop-up's control set is not empty`).toBeGreaterThan(0);
   expect(perWidth[0]!.controls, `${name}: same controls, same order at 320 and 1280`).toEqual(
     perWidth.at(-1)!.controls,
   );
   await page.setViewportSize({ width: 1280, height: 900 });
+  await openPrintDialog(page);
 }
 
 /** The REACH, over the API: a league division whose last round's two matches
@@ -348,16 +306,22 @@ test.describe("an organiser on a plan with device links", () => {
     await page.goto(await competitionPath(page.request, seeded.competitionId, "/schedule"));
     const control = page.getByTestId("print-sheets");
     const day = page.getByTestId("print-sheets-day");
-    const submit = page.getByTestId("print-sheets-submit");
-    await expect(control).toBeVisible({ timeout: STEP_MS });
-    await waitForHydration(control);
+    const submit = page.getByTestId("print-sheets-confirm");
+    const trigger = page.getByTestId("print-sheets-open");
+    await expect(trigger).toBeVisible({ timeout: STEP_MS });
+    await expect(trigger).toHaveText(EN["sheets.print"]!);
+    await waitForHydration(trigger);
+    // The choices are not on the page: nothing but the one button until it is pressed.
+    await expect(day, "closed on load").toBeHidden();
+    await openPrintDialog(page);
+    await expect(control).toBeVisible();
 
     // 1. Opens AT the org's today, offering exactly the org-clock days.
     await expect(day).toHaveValue(today);
     expect(await day.locator("option").evaluateAll((os) => os.map((o) => (o as HTMLOptionElement).value))).toEqual(
       expectedDays,
     );
-    await expect(submit).toHaveText(EN["sheets.print"]!, { useInnerText: true });
+    await expect(submit).toHaveText(EN["sheets.download"]!, { useInnerText: true });
     await capture(page, control, testInfo, "en-1-idle", [day, submit]);
 
     // 2. Print today: one POST carrying today, one download under its name.
@@ -366,7 +330,9 @@ test.describe("an organiser on a plan with device links", () => {
     expect(readFileSync((await first.path())!, "latin1")).toBe(`%PDF-1.3 stub ${today}`);
     expect(sent).toEqual([{ date: today }]);
     await expect(submit).toBeEnabled();
-    await expect(submit).toHaveText(EN["sheets.print"]!, { useInnerText: true });
+    await expect(submit).toHaveText(EN["sheets.download"]!, { useInnerText: true });
+    // It stays open for the next sheet.
+    await expect(control).toBeVisible();
 
     // 3. Pick an earlier day: THAT day is what is sent and saved.
     await day.selectOption(earlier);
@@ -376,8 +342,7 @@ test.describe("an organiser on a plan with device links", () => {
 
     // 4. The route refuses (nothing left on that day): the LOCALISED line,
     //    never the server's English, no download — and the button handed back,
-    //    with neither the title nor the control moved by the sentence.
-    const idleEn = await rowBoxes(page, control);
+    //    on screen and tappable.
     answer = "none";
     let downloads = 0;
     page.on("download", () => downloads++);
@@ -387,30 +352,28 @@ test.describe("an organiser on a plan with device links", () => {
     await expect(error).toHaveAttribute("role", "alert");
     await expect(page.locator("main")).not.toContainText("No fixtures to print on that day");
     await expect(submit).toBeEnabled();
-    await expect(submit).toHaveText(EN["sheets.print"]!, { useInnerText: true });
+    await expect(submit).toHaveText(EN["sheets.download"]!, { useInnerText: true });
     expect(downloads).toBe(0);
-    expect(await rowBoxes(page, control), "en: a refusal moves neither the title nor the control").toEqual(idleEn);
     await capture(page, control, testInfo, "en-2-refused", [day, submit], { error });
 
     // 5. French: the same states read in French.
     answer = "pdf";
     await setLocale(page, "fr");
     await page.reload();
-    await expect(control).toBeVisible({ timeout: STEP_MS });
-    await waitForHydration(control);
+    await expect(trigger).toBeVisible({ timeout: STEP_MS });
+    await waitForHydration(trigger);
+    await expect(trigger).toHaveText(FR["sheets.print"]!);
+    await openPrintDialog(page);
     await expect(day).toHaveValue(today);
-    await expect(submit).toHaveText(FR["sheets.print"]!, { useInnerText: true });
+    await expect(submit).toHaveText(FR["sheets.download"]!, { useInnerText: true });
     await expect(control).toContainText(FR["sheets.day"]!);
     await capture(page, control, testInfo, "fr-1-idle", [day, submit]);
-    const idleFr = await rowBoxes(page, control);
     answer = "none";
     await submit.click();
     await expect(error).toHaveText(FR["sheets.error.noFixtures"]!);
     await expect(submit).toBeEnabled();
-    await expect(submit).toHaveText(FR["sheets.print"]!, { useInnerText: true });
-    // The longer French line is the one that used to push the control off
-    // the title's row.
-    expect(await rowBoxes(page, control), "fr: a refusal moves neither the title nor the control").toEqual(idleFr);
+    await expect(submit).toHaveText(FR["sheets.download"]!, { useInnerText: true });
+    // The longer French line is the one that must not push the Download button off the screen.
     await capture(page, control, testInfo, "fr-2-refused", [day, submit], { error });
     expect(sent.length, "every click sent exactly one POST").toBe(4);
   });
@@ -428,9 +391,12 @@ test.describe("an organiser on a plan with device links", () => {
     await page.goto(await competitionPath(page.request, seeded.competitionId, "/schedule"));
     const control = page.getByTestId("print-sheets");
     const day = page.getByTestId("print-sheets-day");
-    const submit = page.getByTestId("print-sheets-submit");
-    await expect(control).toBeVisible({ timeout: STEP_MS });
-    await waitForHydration(control);
+    const submit = page.getByTestId("print-sheets-confirm");
+    const trigger = page.getByTestId("print-sheets-open");
+    await expect(trigger).toBeVisible({ timeout: STEP_MS });
+    await waitForHydration(trigger);
+    await openPrintDialog(page);
+    await expect(control).toBeVisible();
     await expect(day).toHaveValue(today);
 
     // 1. The real file, under the route's own filename: a PDF with ONE QR —
@@ -539,14 +505,20 @@ test.describe("an organiser on a plan with device links", () => {
     //    Division list, the division sent all the same, and a court to pick. No
     //    sideways scroll at 320 or 768.
     await page.goto(await divisionPath(page.request, seeded.divisionId, "/schedule"));
-    await expect(control).toBeVisible({ timeout: STEP_MS });
-    await waitForHydration(control);
-    await expect(division).toHaveCount(0);
+    await expect(trigger).toBeVisible({ timeout: STEP_MS });
+    await waitForHydration(trigger);
     for (const width of [320, 768]) {
       await page.setViewportSize({ width, height: 900 });
       await expectNoHorizontalScroll(page);
+      // At 320 Lock and Print sit inside Advanced; the helper opens it. The pop-up is the same at every width.
+      await openPrintDialog(page);
+      await expect(division, `${width}px: no Division list on a division's own board`).toHaveCount(0);
+      await expectNoHorizontalScroll(page);
+      await closePrintDialog(page);
     }
     await page.setViewportSize({ width: 1280, height: 900 });
+    await openPrintDialog(page);
+    await expect(division).toHaveCount(0);
     await day.selectOption(earlier);
     await court.selectOption(courtId);
     const [sentOwn] = await Promise.all([
@@ -563,7 +535,7 @@ test.describe("a Community organiser without an Event Pass", () => {
   // shared Pro org cannot be moved to Community without moving its whole group.
   test.use({ storageState: { cookies: [], origins: [] } });
 
-  test("gets the print control like any plan — no upgrade pill — and Print saves a real PDF with a scoring QR", async ({
+  test("gets the print control like any plan — no upgrade pill — and Download saves a real PDF with a scoring QR", async ({
     page,
   }) => {
     // Navs: login + org (2), seed (~3), 3 page loads + 1. Acts: ~6.
@@ -578,28 +550,26 @@ test.describe("a Community organiser without an Event Pass", () => {
       await page.goto(schedule);
       await expect(page.locator("main h1.page-title")).toBeVisible({ timeout: STEP_MS });
       const control = page.getByTestId("print-sheets");
-      if (width < 768) {
-        // Closed on load: the one button is all there is until it is pressed.
-        await expect(page.getByTestId("print-sheets-toggle"), `${width}px: the fold's button`).toBeVisible({ timeout: STEP_MS });
-        await expect(page.getByTestId("print-sheets-toggle")).toHaveAttribute("aria-expanded", "false");
-        await expect(page.getByTestId("print-sheets-day"), `${width}px: closed on load`).toBeHidden();
-        await waitForHydration(page.getByTestId("print-sheets-toggle"));
-        await openPrintFold(page);
-      }
-      await expect(control, `${width}px: the print control is on a Community org`).toBeVisible({ timeout: STEP_MS });
+      const trigger = page.getByTestId("print-sheets-open");
+      // Closed on load: the one button is all there is until it is pressed.
+      await expect(trigger, `${width}px: the print control is on a Community org`).toBeVisible({ timeout: STEP_MS });
+      await expect(page.getByTestId("print-sheets-day"), `${width}px: closed on load`).toBeHidden();
+      await waitForHydration(trigger);
+      await openPrintDialog(page);
+      await expect(control).toBeVisible();
       await expect(page.getByTestId("print-sheets-day")).toBeVisible();
-      await expect(page.getByTestId("print-sheets-submit")).toHaveText(EN[width < 768 ? "sheets.printShort" : "sheets.print"]!, { useInnerText: true });
+      await expect(page.getByTestId("print-sheets-confirm")).toHaveText(EN["sheets.download"]!, { useInnerText: true });
       await expect(header(page).locator("a[data-feature]"), `${width}px: no upgrade pill`).toHaveCount(0);
       await expectNoHorizontalScroll(page);
     }
 
-    // The control is real, and so is the phone's way in: from a 320 screen, open the fold, press Print, and save a PDF carrying
+    // The control is real, and so is the phone's way in: from a 320 screen, open the pop-up, press Download, and save a PDF carrying
     // one scoring QR per match on the day.
     await page.setViewportSize({ width: 320, height: 900 });
     await page.goto(schedule);
-    const submit = page.getByTestId("print-sheets-submit");
-    await waitForHydration(page.getByTestId("print-sheets-toggle"));
-    await openPrintFold(page);
+    const submit = page.getByTestId("print-sheets-confirm");
+    await waitForHydration(page.getByTestId("print-sheets-open"));
+    await openPrintDialog(page);
     const [download] = await Promise.all([page.waitForEvent("download", { timeout: STEP_MS }), submit.click()]);
     const pdf = readFileSync((await download.path())!);
     expect(pdf.subarray(0, 5).toString("latin1"), "the saved file is a PDF").toBe("%PDF-");

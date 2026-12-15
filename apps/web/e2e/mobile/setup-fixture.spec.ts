@@ -526,7 +526,7 @@ test("division tab rail overflows reachably, never clipped", async ({ page, requ
   await page.goto(await divisionPath(request, divisionId, "?tab=fixtures"));
   const { clipped, scrollable } = await overflowingIn(
     page,
-    "nav.scroll-x",
+    "main > nav > .scroll-x",
     "a",
     "the division tab rail is absent",
   );

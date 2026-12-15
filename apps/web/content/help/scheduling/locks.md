@@ -11,7 +11,7 @@ A pin keeps one match at its time and court while you rebuild the rest of the da
 
 ## Pin a match
 
-1. Open **Schedule**, then the **Board** tab.
+1. Open the division's **Schedule** tab. It opens on **Board**.
 2. Select the pin on the match card. Its label reads **Pin/lock this slot**.
 3. The card now reads **Locked — survives re-planning**. To release it, select the lock again. That control reads **Unlock (allow re-planning)**.
 
@@ -37,7 +37,7 @@ A match that already has a result or scoring cannot be pinned. The board says **
 
 Lock it from either place:
 
-- The **Lock the whole schedule** button on the board.
+- The **Lock the whole schedule** button on the board. On a phone it sits inside **Advanced**.
 - The **Lock the whole schedule** box on the **History** tab, which sits under **More**.
 
 The board button then reads **🔒 Locked — unlock**. Select it to open the schedule again. The board confirms each change with **Schedule locked — all edits are blocked until you unlock it.** or **Schedule unlocked — edits are open again.**
