@@ -116,7 +116,7 @@ describe("lowestPricedRung", () => {
 });
 
 describe("lowestPassRung", () => {
-  // Every surface that quotes ONE number for a ladder ("Event Pass — from <price>") has to quote the floor of the rungs that are sold.
+  // Every surface that quotes ONE number for a ladder ("Event Pass — <price>") has to quote the lowest of the rungs that are sold.
   it("is the cheapest rung that is sold, in every supported currency", () => {
     let checked = 0;
     const wrong = SUPPORTED_CURRENCIES.filter((c) => {

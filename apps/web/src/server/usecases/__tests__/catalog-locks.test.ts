@@ -49,6 +49,8 @@ describe("the create page's template locks (#319)", () => {
     expect(h.asked.length, "both gates were asked").toBe(2);
     expect(ids.size, "both questions carry the same competition id").toBe(1);
     expect([...ids][0], "an id, never undefined (pass scoping)").toMatch(/^[0-9a-f-]{36}$/);
+    await catalogLocksForOrg("org-1", TEMPLATE_CATALOG);
+    expect(new Set(h.asked.map((a) => a.competitionId)).size, "a second render asks about the same id, not a fresh one").toBe(1);
   });
 
   it("a plan with both formats says nothing on any card", async () => {

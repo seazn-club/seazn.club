@@ -166,6 +166,20 @@ describe("a plan with a division limit (#30)", () => {
     expect(html, "nothing archived holds a slot, so nothing to explain").not.toContain(t(en, "division.limit.archivedCount"));
   });
 
+  it("a finished competition at the limit keeps its quiet variant: the same quiet label, disabled, with the reason", async () => {
+    seed(4);
+    h.phases = Object.fromEntries(h.divisions.map((d) => [d.id, "finished"]));
+    h.slots = { used: 4, limit: 4, full: true, archivedHolders: 0 };
+    const html = await render();
+    const control = addControl(html);
+    expect(control, "premise: the finished phase draws the quiet variant").toContain('data-variant="quiet"');
+    expect(control).toMatch(/^<button[^>]*\sdisabled(=""|\s|>)/);
+    const at = html.indexOf('data-testid="desk-add-division"');
+    expect(html.slice(at, html.indexOf("</button>", at))).toContain(t(en, "action.addAnotherDivision"));
+    expect(has(html, "desk-add-division-limit")).toBe(true);
+    expect(addLinks(html)).toBe(0);
+  });
+
   it("a played archived division still holding a slot is named as the reason the list is shorter than the count", async () => {
     seed(3);
     h.slots = { used: 4, limit: 4, full: true, archivedHolders: 1 };

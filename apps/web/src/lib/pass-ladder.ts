@@ -78,7 +78,7 @@ export function lowestPricedRung<T extends PricedRung>(rungs: readonly T[]): T {
 
 /**
  * The rung a surface should quote when it shows ONE price for a product that
- * sells at two — "Event Pass — from $29 one-time".
+ * could sell at several rungs — "Event Pass — $29 one-time" (the pass has one rung today, so the lowest is the price).
  *
  * Five surfaces (the paywall, the billing-page offer, the dashboard card menu,
  * the competition header and competition settings) invite a purchase without

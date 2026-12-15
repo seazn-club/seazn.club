@@ -603,9 +603,22 @@ export default async function CompetitionPage({
                   offered at all (`chrome.addDivision` is "none"; the write answers 409 COMPETITION_ENDED). */}
               {/* #30: at the plan's division limit the create would be refused (402), so the action is off and the reason sits under this heading.
                   The write stays the authority: this only stops offering a door that is shut. */}
-              {chrome.addDivision !== "none" && addBlocked && (
-                <button type="button" disabled aria-describedby="desk-add-division-limit" data-testid="desk-add-division" data-variant={chrome.addDivision} className="btn btn-primary">
+              {chrome.addDivision === "primary" && addBlocked && (
+                <button type="button" disabled aria-describedby="desk-add-division-limit" data-testid="desk-add-division" data-variant="primary" className="btn btn-primary">
                   + {t(dict, "action.addDivision")}
+                </button>
+              )}
+              {/* The finished-phase quiet link stays quiet when it is shut: its own demoted styling and its own label, greyed out. */}
+              {chrome.addDivision === "quiet" && addBlocked && (
+                <button
+                  type="button"
+                  disabled
+                  aria-describedby="desk-add-division-limit"
+                  data-testid="desk-add-division"
+                  data-variant="quiet"
+                  className="inline-flex cursor-not-allowed items-center text-sm font-medium text-slate-400 max-md:min-h-11"
+                >
+                  {t(dict, "action.addAnotherDivision")}
                 </button>
               )}
               {chrome.addDivision === "primary" && !addBlocked && (

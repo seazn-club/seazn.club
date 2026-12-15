@@ -1,5 +1,4 @@
 import "server-only";
-import { randomUUID } from "node:crypto";
 import { STAGE_TEMPLATES, buildTemplateStages } from "@/lib/format-templates";
 import { hasFeature } from "@/lib/entitlements";
 import type { CompetitionTemplate } from "@/server/templates/schema";
@@ -84,20 +83,23 @@ export async function templateLocksForOrg(orgId: string, competitionId: string):
   return templateLocksFor({ doubleElim, advanced });
 }
 
+/** A well-formed id no competition has: what the create page asks the Event-Pass-scoped questions about, before any competition exists. */
+const NO_COMPETITION_YET = "00000000-0000-4000-8000-000000000319";
+
 /**
  * The locks the create-competition gallery shows an organisation (#319): template key -> the feature the template's stages need and this
  * organisation lacks, asked of the catalogue's OWN stages in order with the two gates `createFromTemplate` asks (the double-elimination gate
  * first, as it does), so a card says before it is picked what the create would answer with a 402 after the form.
  *
- * No competition exists on that page, so the question is asked of a fresh id, exactly as `createFromTemplate` asks it: an Event Pass is bought
- * FOR an existing competition and none can reference this id, so no pass is counted (correct, and wired the way the write wires it). The write
- * stays the authority; this only reflects it.
+ * No competition exists on that page, so the question is asked of `NO_COMPETITION_YET`, an id no competition can have, the way `createFromTemplate`
+ * asks it of the id it is about to insert: an Event Pass is bought FOR an existing competition and none can reference this id, so no pass is counted
+ * (correct, and wired the way the write wires it). It is ONE constant, not an id minted per render: the resolver caches by competition id, and a
+ * fresh one per page view wrote two cache entries nothing ever read again. The write stays the authority; this only reflects it.
  */
 export async function catalogLocksForOrg(orgId: string, templates: readonly CompetitionTemplate[]): Promise<Record<string, string>> {
-  const forNewCompetition = randomUUID();
   const [doubleElim, advanced] = await Promise.all([
-    hasFeature(orgId, "formats.double_elim", forNewCompetition),
-    hasFeature(orgId, "formats.advanced", forNewCompetition),
+    hasFeature(orgId, "formats.double_elim", NO_COMPETITION_YET),
+    hasFeature(orgId, "formats.advanced", NO_COMPETITION_YET),
   ]);
   const locks: Record<string, string> = {};
   for (const template of templates) {
