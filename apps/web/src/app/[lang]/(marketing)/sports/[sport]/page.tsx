@@ -18,6 +18,7 @@ import { TennisDemo } from "@/components/marketing/product/tennis-demo";
 import { tennisDemoLabels } from "@/components/marketing/product/tennis-demo-labels";
 import { GOAL_RULES, GOAL_SPORTS, type GoalSport } from "@/lib/marketing/goal-rules";
 import { TENNIS_RULES } from "@/lib/marketing/tennis-rules";
+import { OPERA_GAME } from "@/lib/marketing/chess-demo-game";
 import { CHESS_RULES } from "@/lib/marketing/chess-rules";
 import { withChessShareImage } from "@/lib/marketing/chess-share-image";
 import { DEMO_SIDES, SPORT_PAGES, isSportPage, sportKeyOf, type DemoSportKey } from "@/lib/marketing/sport-pages";
@@ -27,8 +28,9 @@ import { marketingMeta } from "@/lib/seo-meta";
 
 const SIGNUP = "/login?tab=signup";
 
-/** The two players of chess's over-the-board demo, named in the demo band's note and on its pad. */
-const CHESS_PLAYERS = { white: "Meena A", black: "Ravi A" } as const;
+/** The chess demo's players: the board it follows (the same two names as the finished-board picture further down the page)
+ *  and the other board of the round, whose two players are only a line each in the standings. All fictional. */
+const CHESS_PLAYERS = { white: "Neha Patel", black: "Arjun Nair", others: ["Isha Rao", "Rohan Das"] } as const;
 
 /** Only the listed sports are pages; the [lang] layout supplies the locales. Anything else is a 404 below. */
 export function generateStaticParams() {
@@ -86,7 +88,7 @@ export default async function SportPage({ params }: { params: Promise<{ lang: st
             secondary={{ label: s("start"), href: SIGNUP }}
           >
             <DemoBand id="try" title={s("demo.title")} note={s("demo.note", { a: CHESS_PLAYERS.white, b: CHESS_PLAYERS.black })}>
-              <ChessDemo labels={chessDemoLabels(d)} rules={CHESS_RULES} players={CHESS_PLAYERS} />
+              <ChessDemo labels={chessDemoLabels(d)} rules={CHESS_RULES} players={CHESS_PLAYERS} game={OPERA_GAME} />
             </DemoBand>
           </PageHero>
 
@@ -118,6 +120,7 @@ export default async function SportPage({ params }: { params: Promise<{ lang: st
 
           <SplitBand
             section="otb"
+            id="otb"
             title={s("otb.title")}
             lede={s("otb.lede")}
             steps={(["1", "2", "3"] as const).map((n) => ({ heading: s(`otb.${n}.h`), body: s(`otb.${n}.p`) }))}

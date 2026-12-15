@@ -81,7 +81,7 @@ describe("chess sport page copy: keys", () => {
     counted("key set members x locales", checked);
   });
 
-  it("the demo labels Task 3 reads are all present (every CHESS_DEMO_LABEL_KEYS entry, plus the page's own title and note)", () => {
+  it("the demo labels the island reads are all present (every CHESS_DEMO_LABEL_KEYS entry, plus the page's own title and note)", () => {
     let checked = 0;
     for (const l of LOCALES) {
       for (const k of [...CHESS_DEMO_LABEL_KEYS, "title", "note"]) {
@@ -89,7 +89,7 @@ describe("chess sport page copy: keys", () => {
         checked++;
       }
     }
-    expect(checked, "23 labels + title + note, in each of four locales").toBe((CHESS_DEMO_LABEL_KEYS.length + 2) * LOCALES.length);
+    expect(checked, "every label + title + note, in each of four locales").toBe((CHESS_DEMO_LABEL_KEYS.length + 2) * LOCALES.length);
     counted("demo keys x locales", checked);
   });
 });
@@ -124,10 +124,17 @@ describe("chess sport page copy: translated, and the placeholders survive", () =
 
   const PLACEHOLDERS: Record<string, string[]> = {
     "sport.chess.demo.note": ["a", "b"],
+    "sport.chess.demo.stepStatus": ["n", "name"],
     "sport.chess.demo.board": ["n"],
     "sport.chess.demo.closes": ["time"],
     "sport.chess.demo.extend": ["minutes", "left"],
     "sport.chess.demo.answer": ["minutes", "board"],
+    "sport.chess.demo.after": ["move"],
+    "sport.chess.demo.boardLabel": ["state", "white", "black"],
+    "sport.chess.demo.validatedLine": ["count"],
+    "sport.chess.demo.won": ["name"],
+    "sport.chess.demo.ending": ["method", "n"],
+    "sport.chess.demo.movedUp": ["n"],
   };
 
   it("each placeholder the page or the demo island fills is present in every locale, and no other appears anywhere (counted)", () => {
@@ -256,15 +263,29 @@ describe("chess sport page copy: the games are played on Seazn and validated on 
     counted("strings scanned for preposition + Lichess", checked);
   });
 
-  it("the headline strings and the Online section say validated on Lichess in every locale (the positive pair; counted)", () => {
+  it("the headline strings, the demo's two Lichess lines and the Online section say validated on Lichess in every locale (the positive pair; counted)", () => {
     let checked = 0;
     for (const l of LOCALES) {
-      for (const k of ["sport.chess.lede", "sport.chess.meta.description", "nav.desc.sport.chess", "sport.chess.online.title", "sport.chess.online.lede", "sport.chess.online.4.p", "sport.chess.faq.1.a", "sport.chess.ticket.stubBottom"]) {
+      for (const k of ["sport.chess.lede", "sport.chess.meta.description", "nav.desc.sport.chess", "sport.chess.online.title", "sport.chess.online.lede", "sport.chess.online.4.p", "sport.chess.faq.1.a", "sport.chess.ticket.stubBottom", "sport.chess.demo.validatedChip", "sport.chess.demo.validatedLine"]) {
         expect(dict[l][k], `${l} ${k}`).toMatch(VALIDATED_ON_LICHESS[l]);
         checked++;
       }
     }
     counted("validated-on-Lichess strings", checked);
+  });
+});
+
+describe("chess sport page copy: the demo says where the game is played", () => {
+  // The demo's second beat is the game played on Seazn's board, and its third the same moves validated on Lichess. The chip of
+  // the second names Seazn in every locale; the demo's note under the third is an illustration, not a claim of a live call.
+  it("the 'played' chip names Seazn's board, and the headline names no Lichess (counted)", () => {
+    let checked = 0;
+    for (const l of LOCALES) {
+      expect(dict[l]["sport.chess.demo.played"], `${l} demo.played`).toMatch(/Seazn/);
+      expect(dict[l]["sport.chess.demo.title"], `${l} demo.title`).not.toMatch(/Lichess/);
+      checked += 2;
+    }
+    counted("demo played-chip and title checks", checked);
   });
 });
 

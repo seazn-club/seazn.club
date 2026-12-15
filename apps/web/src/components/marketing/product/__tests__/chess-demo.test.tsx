@@ -1,6 +1,7 @@
-// The chess demo island's server render (chess-demo.tsx): what a visitor sees before script runs, or without it. Taps are
-// proven in the browser (the e2e walkthrough); this suite has no DOM. The labels are a fixture built from the island's own
-// key list, so the suite does not wait on the dictionaries (they gain `sport.chess.demo.*` in a later task).
+// The chess demo island's server render (chess-demo.tsx): what each of the four beats puts on the page. Taps are proven in the
+// browser (the e2e walkthrough); this suite has no DOM, so each beat is drawn by handing the island the state the model's own
+// reducer reaches (`initial`), the same path a visitor's taps take. The labels are a fixture built from the island's own key
+// list, so the suite does not wait on the dictionaries; the locale test reads the four real ones.
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
@@ -8,7 +9,8 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { ChessDemo, halfPoints } from "../chess-demo";
 import { CHESS_DEMO_LABEL_KEYS, chessDemoLabels } from "../chess-demo-labels";
 import { CHESS_RULES } from "@/lib/marketing/chess-rules";
-import { DEMO_METHODS, openingOnline, shown, type Result } from "@/lib/marketing/chess-demo-model";
+import { OPERA_GAME } from "@/lib/marketing/chess-demo-game";
+import { RESULT_METHOD, STEPS, moveText, openingDemo, reduce, type Action, type Demo, type DemoPlayers } from "@/lib/marketing/chess-demo-model";
 import { CHECKIN_EXTEND_MAX, CHECKIN_EXTEND_STEP_MINUTES } from "@/lib/checkin-extend";
 
 // A fixture, not copy: the strings only need their {placeholders} to be where the island fills them.
@@ -17,76 +19,244 @@ const TEMPLATES: Record<string, string> = {
   closes: "Check-in closes {time}",
   extend: "+{minutes} min ({left} left)",
   answer: "Added {minutes} minutes to board {board}",
+  stepStatus: "Step {n}: {name}",
+  after: "After {move}",
+  boardLabel: "Board [{state}] [{white}] [{black}]",
+  validatedLine: "Validated: {count} moves",
+  won: "{name} won",
+  ending: "{method}, move {n}",
+  movedUp: "Up {n}",
 };
 const dict = Object.fromEntries(CHESS_DEMO_LABEL_KEYS.map((k) => [`sport.chess.demo.${k}`, TEMPLATES[k] ?? `label:${k}`]));
 const labels = chessDemoLabels(dict);
-const PLAYERS = { white: "Ana Petrova", black: "Ben Okafor" };
+const PLAYERS: DemoPlayers = { white: "Ana Petrova", black: "Ben Okafor", others: ["Cleo Marsh", "Dev Rao"] };
+const TOTAL = OPERA_GAME.plies.length;
 
-const html = renderToStaticMarkup(<ChessDemo labels={labels} rules={CHESS_RULES} players={PLAYERS} />);
+/** The state the model reaches by the visitor's own taps. */
+const reach = (...actions: Action[]) => actions.reduce((s, a) => reduce(s, a, TOTAL), openingDemo());
+const IN = { type: "checkIn", side: "black" } as const;
+const at = (step: number, ply = 0): Demo => {
+  let s = reach(IN);
+  while (s.step < step) s = reduce(s, { type: "next" }, TOTAL);
+  return reduce(s, { type: "seek", ply }, TOTAL);
+};
+const draw = (initial?: Demo) => renderToStaticMarkup(<ChessDemo labels={labels} rules={CHESS_RULES} players={PLAYERS} game={OPERA_GAME} initial={initial} />);
+
 const textOf = (h: string) => h.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ");
 /** The opening tag of the element carrying a test id, or "" when there is none. */
 const tagOf = (h: string, id: string) => h.match(new RegExp(`<[a-z]+[^>]*data-testid="${id}"[^>]*>`))?.[0] ?? "";
+/** The inner HTML of the element carrying a test id (these elements do not nest their own tag). */
+const innerOf = (h: string, id: string) => h.match(new RegExp(`<([a-z]+)[^>]*data-testid="${id}"[^>]*>([\\s\\S]*?)</\\1>`))?.[2] ?? "";
 /** Minutes after midnight as the clock face the demo draws. Written out here, not read back from the island. */
 const clock = (m: number) => `${String(Math.floor(m / 60)).padStart(2, "0")}:${String(m % 60).padStart(2, "0")}`;
+const count = (h: string, re: RegExp) => (h.match(re) ?? []).length;
 
-describe("ChessDemo server render: the opening state", () => {
-  it("is the demo, in Online Chess mode, with the mode switch as two pressed-state buttons", () => {
-    expect(tagOf(html, "chess-demo")).not.toBe("");
-    expect(tagOf(html, "chess-mode-online")).toContain('aria-pressed="true"');
-    expect(tagOf(html, "chess-mode-otb")).toContain('aria-pressed="false"');
-    expect(tagOf(html, "chess-mode-online")).toMatch(/^<button[^>]*type="button"/);
-    expect(tagOf(html, "chess-mode-otb")).toMatch(/^<button[^>]*type="button"/);
+describe("ChessDemo server render: the stepper (every beat)", () => {
+  it("has four step buttons, only the active one aria-current, none after it enabled (the 4 beats checked)", () => {
+    let checked = 0;
+    for (const step of STEPS) {
+      const html = draw(at(step));
+      for (const n of STEPS) {
+        const tag = tagOf(html, `chess-step-${n}`);
+        expect(tag, `step ${n} on beat ${step}`).toMatch(/^<button[^>]*type="button"/);
+        expect(tag.includes('aria-current="step"'), `aria-current of step ${n} on beat ${step}`).toBe(n === step);
+        // Forward only through Next: a step ahead cannot be tapped. A step behind can.
+        expect(/\sdisabled(=|\s|>)/.test(tag), `disabled of step ${n} on beat ${step}`).toBe(n > step);
+        checked++;
+      }
+      expect(tagOf(html, `chess-beat-${step}`), `the card of beat ${step}`).not.toBe("");
+      for (const other of STEPS.filter((n) => n !== step)) expect(tagOf(html, `chess-beat-${other}`), `beat ${other} on beat ${step}`).toBe("");
+    }
+    expect(checked).toBe(16);
   });
 
-  it("shows Round 1: board 1 waiting with its closing time, +5 min with its presses left, and the camera chip; board 2 in play", () => {
-    const o = openingOnline();
-    const waiting = o.boards.find((b) => b.state === "waiting")!;
-    const playing = o.boards.find((b) => b.state === "play")!;
-    expect([waiting.id, playing.id]).toEqual([1, 2]);
-
-    expect(html).toContain("label:round");
-    expect(html).toContain(`Board ${waiting.id}`);
-    expect(html).toContain(`Board ${playing.id}`);
-    expect(html).toContain("label:waiting");
-    expect(html).toContain("label:play");
-    expect(html).toContain(`Check-in closes ${clock(waiting.closesAt)}`);
-
-    const extend = html.match(/<button[^>]*data-testid="chess-extend-1"[^>]*>([^<]*)<\/button>/);
-    expect(extend, "the +5 min button of board 1").not.toBeNull();
-    expect(extend![1]).toBe(`+${CHECKIN_EXTEND_STEP_MINUTES} min (${CHECKIN_EXTEND_MAX} left)`);
-    expect(tagOf(html, "chess-extend-2"), "a board in play has nothing to extend").toBe("");
-
-    expect(tagOf(html, "chess-camera-1")).not.toBe("");
-    expect(textOf(html)).toContain("label:camera");
+  it("names each step with its own label, and keeps the status line as a polite live region", () => {
+    const html = draw(at(2));
+    for (const n of STEPS) expect(innerOf(html, `chess-step-${n}`)).toContain(`label:step${n}`);
+    expect(tagOf(html, "chess-status")).toContain('aria-live="polite"');
+    expect(innerOf(html, "chess-status")).toBe("Step 2: label:step2");
   });
 
-  it("has the answer line as a polite live region, empty until a press happens", () => {
-    const tag = tagOf(html, "chess-answer");
-    expect(tag).toContain('aria-live="polite"');
-    expect(html).toMatch(/data-testid="chess-answer"[^>]*><\/[a-z]+>/);
-    expect(html).not.toContain("Added");
-  });
-
-  it("keeps the over-the-board pad out of the markup until it is chosen", () => {
-    for (const id of ["chess-result-white", "chess-result-draw", "chess-result-black", "chess-undo"]) expect(tagOf(html, id), id).toBe("");
-    expect(html).not.toContain("label:hint");
-  });
-
-  it("has no form, no link and no price: the hero's own two buttons are the only calls to action", () => {
-    expect(html).not.toMatch(/<form[\s>]/);
-    expect(html).not.toMatch(/<a[\s>]/);
-    expect(html).not.toContain("href=");
-    expect(textOf(html)).not.toMatch(/[$£€]\s?\d/);
-  });
-
-  it("every button is a real button, and none is a submit", () => {
-    const buttons = html.match(/<button[^>]*>/g) ?? [];
-    expect(buttons.length).toBeGreaterThanOrEqual(3);
-    for (const b of buttons) expect(b).toContain('type="button"');
+  it("has one link, the over-the-board pointer, no form and no price; every button is a real button", () => {
+    for (const step of STEPS) {
+      const html = draw(at(step));
+      expect([...html.matchAll(/<a\b[^>]*\shref="([^"]*)"/g)].map((m) => m[1]), `links on beat ${step}`).toEqual(["#otb"]);
+      expect(tagOf(html, "chess-otb-link")).not.toBe("");
+      expect(html).not.toMatch(/<form[\s>]/);
+      expect(textOf(html)).not.toMatch(/[$£€]\s?\d/);
+      const buttons = html.match(/<button[^>]*>/g) ?? [];
+      expect(buttons.length).toBeGreaterThanOrEqual(5);
+      for (const b of buttons) expect(b).toContain('type="button"');
+    }
   });
 });
 
-describe("the points the pad shows", () => {
+describe("ChessDemo server render: beat 1, check-in (the opening state)", () => {
+  const html = draw();
+
+  it("opens here: Board 1, White checked in, Black not here yet with a Check in button, and the camera chip", () => {
+    expect(tagOf(html, "chess-demo")).toContain('data-step="1"');
+    expect(textOf(html)).toContain("Board 1");
+    expect(innerOf(html, "chess-chip-white")).toBe("label:here");
+    expect(innerOf(html, "chess-chip-black")).toBe("label:missing");
+    expect(tagOf(html, "chess-checkin-white"), "White is already in").toBe("");
+    expect(innerOf(html, "chess-checkin-black")).toContain("label:checkIn");
+    expect(tagOf(html, "chess-camera")).not.toBe("");
+    expect(innerOf(html, "chess-camera")).toBe("label:camera");
+    expect(textOf(html)).toContain(PLAYERS.white);
+    expect(textOf(html)).toContain(PLAYERS.black);
+  });
+
+  it("shows the check-in deadline and +5 min with its presses left, both from the declared constants", () => {
+    const s = openingDemo();
+    expect(innerOf(html, "chess-closes")).toBe(`Check-in closes ${clock(s.closesAt)}`);
+    expect(innerOf(html, "chess-extend")).toBe(`+${CHECKIN_EXTEND_STEP_MINUTES} min (${CHECKIN_EXTEND_MAX} left)`);
+  });
+
+  it("has Next disabled with the reason beside it, and the answer line as a polite live region, empty until a press", () => {
+    expect(tagOf(html, "chess-next")).toMatch(/\sdisabled(=|\s|>)/);
+    expect(tagOf(html, "chess-next")).toMatch(/aria-describedby="[^"]+"/);
+    expect(innerOf(html, "chess-gate")).toBe("label:gate");
+    expect(tagOf(html, "chess-answer")).toContain('aria-live="polite"');
+    expect(innerOf(html, "chess-answer")).toBe("");
+  });
+
+  it("with Black checked in: Next is enabled, the gate, the Check in button and +5 min are gone", () => {
+    const both = draw(reach(IN));
+    expect(tagOf(both, "chess-next")).not.toMatch(/\sdisabled(=|\s|>)/);
+    for (const id of ["chess-gate", "chess-checkin-black", "chess-extend", "chess-extend-none"]) expect(tagOf(both, id), id).toBe("");
+    expect(innerOf(both, "chess-chip-black")).toBe("label:here");
+  });
+
+  it("after the cap the +5 min button is a sentence, and after one press the answer line says what was added", () => {
+    const one = draw(reach({ type: "extend" }));
+    expect(innerOf(one, "chess-answer")).toBe(`Added ${CHECKIN_EXTEND_STEP_MINUTES} minutes to board 1`);
+    expect(innerOf(one, "chess-extend")).toBe(`+${CHECKIN_EXTEND_STEP_MINUTES} min (${CHECKIN_EXTEND_MAX - 1} left)`);
+    const spent = draw(reach(...Array.from({ length: CHECKIN_EXTEND_MAX }, (): Action => ({ type: "extend" }))));
+    expect(tagOf(spent, "chess-extend")).toBe("");
+    expect(innerOf(spent, "chess-extend-none")).toBe("label:extendNone");
+  });
+});
+
+describe("ChessDemo server render: beat 2, the game on Seazn's board", () => {
+  const html = draw(at(2));
+
+  it("draws the start: 64 squares, 32 pieces, the position described to a screen reader, Back disabled and Forward not", () => {
+    const board = tagOf(html, "chess-board");
+    expect(board).toContain('role="img"');
+    expect(board).toMatch(/aria-label="Board \[label:start\] \[label:white: [^"]*label:piece\.k e1[^"]*\] \[label:black: [^"]*label:piece\.k e8[^"]*\]"/);
+    expect(count(html, /data-square="[a-h][1-8]"/g)).toBe(64);
+    expect(count(html, /data-piece="[KQRBNPkqrbnp]"/g)).toBe(32);
+    expect(tagOf(html, "chess-back")).toContain('aria-disabled="true"');
+    expect(tagOf(html, "chess-forward")).toContain('aria-disabled="false"');
+    expect(tagOf(html, "chess-seek")).toMatch(new RegExp(`min="0"[^>]*max="${TOTAL}"[^>]*value="0"`));
+    expect(innerOf(html, "chess-ply")).toBe("label:start");
+    expect(tagOf(html, "chess-forward")).toMatch(/^<button[^>]*type="button"/);
+  });
+
+  it("lists every move, two to a row, with no move marked as current at the start (17 rows, 33 plies)", () => {
+    const moves = innerOf(html, "chess-moves");
+    expect(count(moves, /<li>/g)).toBe(Math.ceil(TOTAL / 2));
+    expect(count(moves, /data-ply="/g)).toBe(TOTAL);
+    expect(count(moves, /aria-current/g)).toBe(0);
+    for (const p of OPERA_GAME.plies) expect(moves).toContain(`>${p.san}<`);
+  });
+
+  it("mid-game: the move just played is marked, the last-move squares are lit, and the position is the one after it", () => {
+    const ply = 9;
+    const mid = draw(at(2, ply));
+    const move = OPERA_GAME.plies[ply - 1]!;
+    expect(mid.match(/<span[^>]*data-ply="9"[^>]*>/)![0]).toContain('aria-current="true"');
+    expect(count(mid, /aria-current="true"/g)).toBe(1);
+    expect(innerOf(mid, "chess-ply")).toBe(`After ${moveText(ply, move.san)}`);
+    expect(tagOf(mid, "chess-board")).toContain(`After ${moveText(ply, move.san)}`);
+    const lit = [...mid.matchAll(/data-square="([a-h][1-8])"[^>]*data-last=""/g)].map((m) => m[1]).sort();
+    expect(lit).toEqual([move.from, move.to].sort());
+    expect(tagOf(mid, "chess-back")).toContain('aria-disabled="false"');
+    // The position really moved: 4.dxe5 (ply 7) and 4...Bxf3 (ply 8) each take a piece, so 32 pieces become 31, then 30.
+    expect([0, 7, 8].map((n) => count(draw(at(2, n)), /data-piece="/g))).toEqual([32, 31, 30]);
+  });
+
+  it("at the last move Forward is disabled and the final position has Black's king on e8 in the description", () => {
+    const end = draw(at(2, TOTAL));
+    expect(tagOf(end, "chess-forward")).toContain('aria-disabled="true"');
+    expect(tagOf(end, "chess-back")).toContain('aria-disabled="false"');
+    expect(tagOf(end, "chess-board")).toMatch(/label:black: [^"]*label:piece\.k e8/);
+    expect(tagOf(end, "chess-seek")).toContain(`value="${TOTAL}"`);
+  });
+
+  it("names the game as played on Seazn's board", () => {
+    expect(textOf(html)).toContain("label:played");
+    expect(textOf(html)).not.toContain("label:validatedChip");
+  });
+});
+
+describe("ChessDemo server render: beat 3, validated", () => {
+  const html = draw(at(3));
+
+  it("lists every move as checked, then the validated line with the move count, and says it is an illustration", () => {
+    expect(count(innerOf(html, "chess-checks"), /<li\b/g)).toBe(TOTAL);
+    expect(count(innerOf(html, "chess-checks"), /✓/g)).toBe(TOTAL);
+    expect(innerOf(html, "chess-validated")).toBe(`Validated: ${TOTAL} moves`);
+    expect(innerOf(html, "chess-illustration")).toBe("label:illustration");
+    expect(textOf(html)).toContain("label:movesChecked");
+  });
+
+  it("carries both chips: played on Seazn's board, validated on Lichess", () => {
+    expect(textOf(html)).toContain("label:played");
+    expect(innerOf(html, "chess-validated-chip")).toBe("label:validatedChip");
+  });
+
+  it("is still a flow step: no result yet, and no network-shaped markup (no form, no iframe, no script)", () => {
+    expect(tagOf(html, "chess-result")).toBe("");
+    expect(tagOf(html, "chess-standings")).toBe("");
+    expect(html).not.toMatch(/<(iframe|script|form|img)[\s>]/);
+  });
+});
+
+describe("ChessDemo server render: beat 4, the result", () => {
+  const html = draw(at(4));
+  const p = CHESS_RULES.points;
+
+  it("states the winner and how it ended: the mate, on the move the game's last ply belongs to", () => {
+    // White made the last ply of an odd-length game; the ending is the one the engine has for a decisive result.
+    expect(CHESS_RULES.methods.win).toContain(RESULT_METHOD);
+    expect(TOTAL % 2).toBe(1);
+    expect(innerOf(html, "chess-result")).toContain(`${PLAYERS.white} won`);
+    expect(innerOf(html, "chess-result")).toContain(`label:method.checkmate, move ${Math.ceil(TOTAL / 2)}`);
+  });
+
+  it("drops the winner into a four-row standings, ranked first with the engine's win printed as 1 and the loser 0", () => {
+    expect(count(html, /data-testid="chess-row-\d"/g)).toBe(4);
+    const row = (i: number) => ({ name: innerOf(html, `chess-row-${i}`), rank: innerOf(html, `chess-rank-${i}`), points: innerOf(html, `chess-points-${i}`) });
+    expect(row(0).name).toContain(PLAYERS.white);
+    expect(row(0).rank).toBe("1");
+    expect(row(0).points).toBe(halfPoints(p.win));
+    expect(row(0).points).toBe("1");
+    expect(row(3).name).toContain(PLAYERS.black);
+    expect(row(3).points).toBe(halfPoints(p.loss));
+    // The other board drew: both of its players are level, on a half.
+    expect([row(1).points, row(2).points]).toEqual([halfPoints(p.draw), halfPoints(p.draw)]);
+    expect(halfPoints(p.draw)).toBe("½");
+    expect(tagOf(html, "chess-row-0")).toContain('data-mine=""');
+    expect(tagOf(html, "chess-up-0"), "the winner moved up").not.toBe("");
+  });
+
+  it("says nobody typed it, and offers Replay in place of Next", () => {
+    expect(innerOf(html, "chess-nobody")).toBe("label:nobody");
+    expect(tagOf(html, "chess-replay")).not.toBe("");
+    expect(tagOf(html, "chess-next")).toBe("");
+    expect(tagOf(html, "chess-replay")).not.toMatch(/\sdisabled(=|\s|>)/);
+    expect(tagOf(html, "chess-board"), "the board is gone on the last beat").toBe("");
+  });
+
+  it("the result is on beat 4 alone (the 4 beats checked)", () => {
+    const shown = STEPS.map((step) => tagOf(draw(at(step)), "chess-result") !== "");
+    expect(shown).toEqual([false, false, false, true]);
+  });
+});
+
+describe("the points the table shows", () => {
   it("halves the engine's half-points: a win reads 1, a draw ½, a loss 0", () => {
     const p = CHESS_RULES.points;
     expect([halfPoints(p.win), halfPoints(p.draw), halfPoints(p.loss)]).toEqual(["1", "½", "0"]);
@@ -95,16 +265,33 @@ describe("the points the pad shows", () => {
   it("halves any count the same way, so a different scoring still reads right", () => {
     expect([0, 1, 2, 3, 4].map(halfPoints)).toEqual(["0", "½", "1", "1½", "2"]);
   });
+});
 
-  it("each result's two sides read 1-0, ½-½ and 0-1, from the model's own shown()", () => {
-    const want: Record<Result, [string, string]> = { white: ["1", "0"], draw: ["½", "½"], black: ["0", "1"] };
+describe("the four locales", () => {
+  const LOCALES = ["en", "es", "fr", "nl"] as const;
+  const real = Object.fromEntries(
+    LOCALES.map((l) => [l, JSON.parse(readFileSync(join(__dirname, "../../../../dictionaries", l, "marketing.json"), "utf8")) as Record<string, string>]),
+  );
+
+  it("each locale's demo reads its own headline, step names and buttons, with no placeholder left unfilled (4 locales x 4 beats)", () => {
+    const heads = new Set<string>();
+    const steps = new Set<string>();
     let checked = 0;
-    for (const r of Object.keys(want) as Result[]) {
-      const s = shown(r, CHESS_RULES.points)!;
-      expect([halfPoints(s.white), halfPoints(s.black)], r).toEqual(want[r]);
-      checked++;
+    for (const lang of LOCALES) {
+      const l = chessDemoLabels(real[lang]!);
+      heads.add(real[lang]!["sport.chess.demo.title"]!);
+      steps.add(l.step1);
+      for (const step of STEPS) {
+        const text = textOf(renderToStaticMarkup(<ChessDemo labels={l} rules={CHESS_RULES} players={PLAYERS} game={OPERA_GAME} initial={at(step, step === 2 ? 5 : 0)} />));
+        expect(text, `${lang} beat ${step}`).not.toMatch(/\{[a-zA-Z]+\}/);
+        expect(text, `${lang} beat ${step}`).not.toMatch(/sport\.chess\./);
+        expect(text, `${lang} beat ${step}`).toContain(l[`step${step}` as const]);
+        checked++;
+      }
     }
-    expect(checked).toBe(3);
+    expect(heads.size, "four different headlines").toBe(4);
+    expect(steps.size, "four different first-step names").toBe(4);
+    expect(checked).toBe(16);
   });
 });
 
@@ -116,18 +303,17 @@ describe("chessDemoLabels", () => {
     for (const k of CHESS_DEMO_LABEL_KEYS) expect(labels[k], k).toBe(dict[`sport.chess.demo.${k}`]);
   });
 
-  it("has an ending label for every method the demo offers", () => {
-    const ids = [...DEMO_METHODS.win, ...DEMO_METHODS.draw];
-    expect(ids.length).toBe(3);
-    for (const id of ids) expect(CHESS_DEMO_LABEL_KEYS as readonly string[], id).toContain(`method.${id}`);
+  it("has a name for every piece and an ending label for the way the demo's game ends", () => {
+    for (const piece of ["k", "q", "r", "b", "n", "p"]) expect(CHESS_DEMO_LABEL_KEYS as readonly string[], piece).toContain(`piece.${piece}`);
+    expect(CHESS_DEMO_LABEL_KEYS as readonly string[]).toContain(`method.${RESULT_METHOD}`);
   });
 
   it("every key in the list is one the island actually uses", () => {
     const src = readFileSync(join(__dirname, "..", "chess-demo.tsx"), "utf8");
     let used = 0;
     for (const k of CHESS_DEMO_LABEL_KEYS) {
-      // the ending labels are read as method.<id> from DEMO_METHODS, so they are looked up by their prefix
-      const spelled = k.startsWith("method.") ? "method." : k;
+      // the ending and piece labels, and the step names, are looked up by their prefix
+      const spelled = k.startsWith("method.") ? "method." : k.startsWith("piece.") ? "piece." : /^step\d$/.test(k) ? "step" : k;
       expect(src.includes(`l.${spelled}`) || src.includes(`l["${spelled}`) || src.includes(`l[\`${spelled}`), k).toBe(true);
       used++;
     }
@@ -136,19 +322,25 @@ describe("chessDemoLabels", () => {
 });
 
 describe("the island stays light", () => {
-  // The engine is hundreds of kilobytes; the page reads it on the server and hands the island plain data. A value import of
-  // chess-rules or any import of @seazn/engine would put it in the browser bundle. `import type` is erased and is fine.
+  // The engine is hundreds of kilobytes, and so is chess.js; the page reads both on the server and hands the island plain
+  // data. A value import of chess-rules or chess-demo-game, or any import of @seazn/engine or chess.js, would put them in the
+  // browser bundle. `import type` is erased and is fine.
   const importsOf = (file: string) => {
     const src = readFileSync(join(__dirname, "..", file), "utf8");
     return [...src.matchAll(/^import\s+(type\s+)?([\s\S]*?)\s+from\s+["']([^"']+)["'];?/gm)].map((m) => ({ type: !!m[1], from: m[3]! }));
   };
 
-  it.each(["chess-demo.tsx", "chess-demo-labels.ts"])("%s imports neither the engine nor chess-rules as a value", (file) => {
+  it.each(["chess-demo.tsx", "chess-demo-labels.ts"])("%s imports neither the engine nor chess.js, and the server modules only as types", (file) => {
     const imports = importsOf(file);
     expect(imports.length, `the scan found no imports in ${file}`).toBeGreaterThan(0);
     for (const i of imports) {
-      expect(i.from, file).not.toMatch(/^@seazn\/engine/);
-      if (/chess-rules/.test(i.from)) expect(i.type, `${file} imports chess-rules as a value`).toBe(true);
+      expect(i.from, file).not.toMatch(/^@seazn\/engine|^chess\.js/);
+      if (/chess-rules|chess-demo-game/.test(i.from)) expect(i.type, `${file} imports ${i.from} as a value`).toBe(true);
     }
+  });
+
+  it("the island does import the two server modules' types (so the scan above is looking at something)", () => {
+    const froms = importsOf("chess-demo.tsx").filter((i) => /chess-rules|chess-demo-game/.test(i.from));
+    expect(froms.length).toBe(2);
   });
 });

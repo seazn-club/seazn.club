@@ -95,7 +95,7 @@ describe("/sports/cricket", () => {
   });
 });
 
-// Chess: the page with two halves (Online Chess on Lichess, and over the board), its own body and its own demo island.
+// Chess: the page with two halves (Online Chess, played on Seazn and validated on Lichess, and over the board), its own body and its own demo island.
 describe("/sports/chess", () => {
   const CHESS = /(chess|ajedrez|échecs|schaak).*(tournament|tournoi|torneo|toernooi)|(tournament|tournoi|torneo|toernooi).*(chess|ajedrez|échecs|schaak)/i;
 
@@ -154,6 +154,15 @@ describe("/sports/chess", () => {
     expect(otb.split("<figure").length - 1).toBe(2);
   });
 
+  it("the demo's one link, under its card, lands on the over-the-board band: the link and its target both exist", async () => {
+    const html = await renderPage(Page, { lang: "en", sport: "chess" });
+    const demo = html.slice(html.indexOf('data-testid="chess-demo"'), html.indexOf('data-section="road"'));
+    expect([...demo.matchAll(/<a\b[^>]*\shref="([^"]*)"/g)].map((m) => m[1])).toEqual(["#otb"]);
+    expect(textOf(demo)).toContain(en["sport.chess.demo.contrast"]);
+    expect(html.split('id="otb"').length - 1).toBe(1);
+    expect(html.slice(html.indexOf('id="otb"') - 20, html.indexOf('id="otb"') + 120)).toContain('data-section="otb"');
+  });
+
   it("the ticket's stub lands on the online band: the link and its target both exist", async () => {
     const html = await renderPage(Page, { lang: "en", sport: "chess" });
     const ticket = html.slice(html.indexOf('data-section="ticket"'), html.indexOf('data-section="club"'));
@@ -174,18 +183,21 @@ describe("/sports/chess", () => {
     expect(textOf(club)).toContain(en["sport.chess.club.text"]);
   });
 
-  it("the demo mounts inside the hero's demo band, under the page's .mkp, opening on Online Chess", async () => {
+  it("the demo mounts inside the hero's demo band, under the page's .mkp, opening on the check-in step", async () => {
     const html = await renderPage(Page, { lang: "en", sport: "chess" });
     const at = html.indexOf('data-testid="chess-demo"');
     expect(at).toBeGreaterThan(html.indexOf('data-section="demo"'));
     expect(at).toBeLessThan(html.indexOf('data-section="road"'));
     expect(html.indexOf('<main class="mkp"')).toBeGreaterThan(-1);
     expect(html.indexOf('<main class="mkp"')).toBeLessThan(at);
-    expect(html).toContain('data-mode="online"');
-    // The demo band's note names the over-the-board pair, and the other sports' demos are absent.
-    expect(textOf(html)).toContain(en["sport.chess.demo.note"]!.replace("{a}", "Meena A").replace("{b}", "Ravi A"));
+    expect(html).toContain('data-step="1"');
+    expect(html).toContain('data-testid="chess-beat-1"');
+    // The demo band's title and note name the board it follows, and the other sports' demos are absent.
+    expect(textOf(html)).toContain(en["sport.chess.demo.title"]!);
+    expect(textOf(html)).toContain(en["sport.chess.demo.note"]!.replace("{a}", "Neha Patel").replace("{b}", "Arjun Nair"));
     for (const other of ["chase-demo", "rally-demo", "goal-demo", "tennis-demo"]) expect(html, other).not.toContain(`data-testid="${other}"`);
-    // The hero's two calls to action: the demo, and sign-up. The demo adds none of its own.
+    // The hero's two calls to action: the demo, and sign-up. The demo adds no call to action of its own (its one link is
+    // the over-the-board pointer, tested above).
     expect(html).toContain('href="#try"');
     expect(html).toContain('href="/login?tab=signup"');
   });
