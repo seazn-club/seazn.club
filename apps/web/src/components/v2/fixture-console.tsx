@@ -1160,7 +1160,9 @@ export function FixtureConsole({
 
   // G4 #273: the refusal banner is at the top of the console, and the Forfeit control that raised it can be screens below
   // (the ledger panel on a Swiss console): bring it into view the moment it appears. `?.` twice: no ref without a DOM
-  // (the node harness commits effects with none), and `scrollIntoView` is a DOM method.
+  // (the node harness commits effects with none), and `scrollIntoView` is a DOM method. `block: "nearest"` parks the banner's top
+  // edge at the viewport's top, which is UNDER the sticky site header (headless check at 320): the banner's `scroll-mt` is the
+  // header's own height token plus clearance, so its first line is read.
   useEffect(() => {
     if (forfeitRefusal !== null) refusalRef.current?.scrollIntoView?.({ block: "nearest" });
   }, [forfeitRefusal]);
@@ -1798,7 +1800,7 @@ export function FixtureConsole({
           ref={refusalRef}
           data-testid="forfeit-refusal"
           role="alert"
-          className="rounded-md bg-red-50 px-3 py-2 text-sm text-red-700 [overflow-wrap:anywhere]"
+          className="scroll-mt-[calc(var(--app-header-h)+1rem)] rounded-md bg-red-50 px-3 py-2 text-sm text-red-700 [overflow-wrap:anywhere]"
         >
           {forfeitRefusal}
         </p>

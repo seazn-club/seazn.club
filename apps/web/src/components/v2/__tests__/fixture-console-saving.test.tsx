@@ -183,6 +183,45 @@ describe("#273: a refused write shows its reason at the top of the console and r
   });
 });
 
+// G4 final review (headless check at 320): the banner is scrolled into view (`block: "nearest"`), which parks its top edge at the
+// viewport's top - UNDER the sticky site header, so its first line was hidden. A scroll margin the size of the header clears it.
+// The header's height is the app's own token (`--app-header-h`, globals.css), never a number typed here.
+describe("#273: the refusal banner, scrolled into view, lands below the sticky site header", () => {
+  it("carries a scroll margin of the header's height token plus clearance, and that token and sticky header exist", async () => {
+    const { readFileSync } = await import("node:fs");
+    const { join } = await import("node:path");
+    const src = (rel: string) => readFileSync(join(process.cwd(), "src", rel), "utf8");
+    // The premise: a sticky header that the scrolled element can slide under, and the token that sizes it.
+    expect(src("components/nav.tsx"), "the site header is sticky at the top").toMatch(/<header className="[^"]*\bsticky top-0\b/);
+    const token = /--app-header-h:\s*(\d+)px/.exec(src("app/globals.css"));
+    expect(token, "globals.css defines --app-header-h in px").not.toBeNull();
+    const headerPx = Number(token![1]);
+    expect(headerPx, "the token is a real height").toBeGreaterThan(0);
+
+    const decided = foldMatch(generic, CFG, LINEUPS, [START]);
+    vi.mocked(apiV1).mockImplementation(((url: string, init?: unknown) => {
+      if (isPost(url, init)) return Promise.reject(new ApiV1Error("Match already decided", 422, "ALREADY_DECIDED"));
+      if (url.includes("/events")) return Promise.resolve(rowsOf([START]));
+      return Promise.resolve({ status: "forfeited", last_seq: 1, summary: null, state: decided, outcome: WALKOVER_OUTCOME });
+    }) as typeof apiV1);
+    const { island, forfeit, dialog } = openForfeit();
+    const r = await forfeit(FORFEIT);
+    (propsOf(dialog()!).onRefused as (m: string) => void)(r.message!);
+    const [banner] = byTestid(island.tree(), "forfeit-refusal");
+    expect(banner, "the banner is up").toBeDefined();
+
+    const margin = String(propsOf(banner!).className ?? "")
+      .split(/\s+/u)
+      .map((c) => /^scroll-mt-\[calc\(var\(--app-header-h\)\+([\d.]+)rem\)\]$/u.exec(c))
+      .find((m) => m !== null);
+    expect(margin, "a scroll margin of the header token plus clearance").toBeTruthy();
+    const clearanceRem = Number(margin![1]);
+    expect(clearanceRem, "clearance beyond the header itself").toBeGreaterThan(0);
+    // The banner's top edge lands at header + clearance, so it is below the header's bottom (the token) at any root font size.
+    expect(headerPx + clearanceRem * 16, "below the header").toBeGreaterThan(headerPx);
+  });
+});
+
 describe("#271: Start seeds the pad with the console's own fresh ledger", () => {
   it("before Start the pad holds the page's bootstrap; once Start lands it holds the ledger the console just read", async () => {
     vi.mocked(apiV1).mockImplementation(((url: string, init?: unknown) => {
