@@ -825,7 +825,7 @@ describe("I4 nothing-ends-stuck", () => {
       expect(evaluateInvariant(I4, run([stage({ generates: [{ status, code, total: 0, created: 0 }], complete: done })])).verdict, `generate ${code}`).toBe("fail");
     }
   });
-  it("GENERIC_ERROR_CODES is exactly what api-v1's statusCode() emits (derived from http.ts, not typed)", () => {
+  it("GENERIC_ERROR_CODES holds every code api-v1's statusCode() emits (derived from http.ts, not typed); the next test pins the rest", () => {
     const src = readFileSync(resolve(REPO, "apps/web/src/server/api-v1/http.ts"), "utf8");
     const fns = [...src.matchAll(/\nfunction statusCode\(status: number\): string \{\n([\s\S]*?)\n\}\n/g)];
     expect(fns).toHaveLength(1);
@@ -833,7 +833,9 @@ describe("I4 nothing-ends-stuck", () => {
     const codes = [...body.matchAll(/"([A-Z_]+)"/g)].map((m) => m[1]!);
     expect(codes).toHaveLength((body.split('"').length - 1) / 2); // a literal the regex cannot read is not silently dropped
     expect(codes).toContain("INTERNAL");
-    expect([...GENERIC_ERROR_CODES].sort()).toEqual([...new Set(codes)].sort());
+    // Not `toEqual`: since G4 T3 http.ts's catch-all also answers 503 TEMPORARILY_UNAVAILABLE by a literal of its own, which
+    // statusCode() never stamps. EXACTNESS is the next test's - GENERIC_ERROR_CODES equals statusCode() ∪ the direct literals.
+    expect([...GENERIC_ERROR_CODES].sort()).toEqual(expect.arrayContaining([...new Set(codes)].sort()));
     for (const c of codes) expect(isNamedRefusal(422, c), c).toBe(false);
     expect(isNamedRefusal(422, "STAGE_NOT_READY")).toBe(true);
   });
