@@ -257,6 +257,9 @@ export interface CourtMultiPickerProps {
   removeLabelFor: (court: string) => string;
   moveEarlierLabelFor: (court: string) => string;
   moveLaterLabelFor: (court: string) => string;
+  /** The root's test id. Two pickers on one page (the Auto-schedule confirmation opens over a board that may hold the
+   *  settings card's picker) need two names; omitted, it is the one every existing caller and spec reads. */
+  testId?: string;
 }
 
 /** Every control is at least 44px each way (owner, 2026-12-15): a one-word button ("Done") is narrower than that on its own. */
@@ -288,6 +291,7 @@ export function CourtMultiPicker({
   removeLabelFor,
   moveEarlierLabelFor,
   moveLaterLabelFor,
+  testId = "court-picker",
 }: CourtMultiPickerProps) {
   const directoryVenuesHref = useDirectoryHref("venues");
   const bodyIdBase = useId();
@@ -390,7 +394,7 @@ export function CourtMultiPicker({
     limitLabel !== undefined && atCap && shown.some((g) => g.courts.some((c) => !value.includes(c.id)));
 
   return (
-    <div data-testid="court-picker" ref={rootRef} role="group" aria-label={label} className="min-w-0 space-y-3">
+    <div data-testid={testId} ref={rootRef} role="group" aria-label={label} className="min-w-0 space-y-3">
       {/* Courts in use — the order is the information (the array position the solver reads), so a numbered chip per
           court, not checkbox state. Reorder is two buttons per chip behind "Change order", not drag: it has to work with
           a thumb at 320px, and with the keyboard. */}

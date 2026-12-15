@@ -51,7 +51,13 @@ import { dayMoveCount, handTimedAtRisk } from "./board/advanced-tools";
 import { ScheduleGateDialog, type GateAction } from "./board/schedule-gate-dialog";
 import { ScheduleResultStrip } from "./board/result-strip";
 import { SettingsPanel } from "./board/settings-panel";
-import { resolveCourtNames } from "@/components/v2/shared/court-multi-picker";
+import { courtGroups, resolveCourtNames } from "@/components/v2/shared/court-multi-picker";
+import {
+  AutoScheduleCourtChoice,
+  AutoScheduleSummary,
+  divisionTabHref,
+  needsCourtChoice,
+} from "./board/auto-schedule-summary";
 // P9: BOARD-side Venue — identity and display, no calendar. See
 // court-multi-picker.tsx for why the board must not carry hours/exceptions.
 import type { Venue } from "@/components/v2/shared/court-multi-picker";
@@ -492,7 +498,16 @@ interface Props {
     id: string;
     divisionSettings: Record<
       string,
-      { courts: string[]; tz: string; crossPersonClash?: "warn" | "hard" }
+      {
+        courts: string[];
+        tz: string;
+        crossPersonClash?: "warn" | "hard";
+        /** The division's own start and match length: what Auto-schedule's confirmation says it will use. On this board
+         *  `settings.config` is the FIRST division's (with every division's courts joined), which is the wrong answer
+         *  for any other division the organiser aims the run at. */
+        startAt: string | null;
+        matchMinutes: number;
+      }
     >;
   };
   viewerPlan: ViewerPlan;
@@ -779,6 +794,10 @@ export function ScheduleBoard({
   >(null);
   // The three solver actions share one dialog; the shift has its own, below it.
   const solverPending = pendingAction?.kind === "shift" ? null : pendingAction;
+  // Auto-schedule's court choice (batch Task 12): the courts picked inside the confirmation while the division has none
+  // and the organisation has several venues, and the state of saving them. Reset every time the confirmation opens.
+  const [autoCourts, setAutoCourts] = useState<string[]>([]);
+  const [autoSave, setAutoSave] = useState<{ saving: boolean; error: string | null }>({ saving: false, error: null });
   const shiftPending = pendingAction?.kind === "shift" ? pendingAction : null;
   const actionCounts = useCallback(
     (stageId: string, kind: "build" | "reflow" | "polish") => {
@@ -1084,6 +1103,58 @@ export function ScheduleBoard({
   // second implementation of "is this name ambiguous".
   const courtNamesById = useMemo(() => resolveCourtNames(venues), [venues]);
 
+  // ------------------------------------------- Auto-schedule's summary (Task 12)
+  // What the confirmation says the run will use, read for the division being scheduled. On the competition board that is
+  // NOT the board's `settings` (the first division's, with everyone's courts joined): each division's own row comes from
+  // `competition.divisionSettings`. The division board has no `competition`, and its `settings` IS the division's.
+  const venueCount = useMemo(() => courtGroups(venues).length, [venues]);
+  const autoCourtLimit = constraintsAllowed ? undefined : 1;
+  const autoSummaryOf = (divisionId: string) => {
+    const own = competition?.divisionSettings[divisionId];
+    const pickedCourtIds = own?.courts ?? cfg.courts;
+    return {
+      pickedCourtIds,
+      courtNames: pickedCourtIds.map((id) => courtNamesById[id] ?? msg("courtPicker.unknownCourt")),
+      startAt: own ? (own.startAt ?? null) : (cfg.startAt ?? null),
+      tz: own?.tz ?? settings.tz,
+      matchMinutes: own?.matchMinutes ?? cfg.matchMinutes,
+      needsChoice: needsCourtChoice({ pickedCourtIds, venueCount }),
+      settingsHref: divisionTabHref(pathname, divisions.find((d) => d.id === divisionId)?.slug, "settings"),
+      courtsHref: divisionTabHref(pathname, divisions.find((d) => d.id === divisionId)?.slug, "courts"),
+    };
+  };
+  const autoSummary = solverPending?.kind === "build" ? autoSummaryOf(solverPending.divisionId) : null;
+  // Confirming a choice saves the courts, THEN runs. A save that fails runs nothing and says so inside the dialog, which
+  // stays open. A run that fails after the save leaves the courts saved, and says that too: the reason is already on the
+  // board (`autoRun`'s own error or the note beside the button), this line is the part only this code knows.
+  const saveCourtsThenRun = async (p: { stageId: string; divisionId: string }, courtIds: string[]) => {
+    const venuesWord = venueWords(msg, venueNounOf(venueCap)).plural;
+    setAutoSave({ saving: true, error: null });
+    try {
+      // The division's own config, read now: this board's `settings` can be another division's, and the PUT replaces the
+      // whole config, so spreading the wrong one would overwrite that division's start and match length.
+      const current = await apiV1<{ config: Record<string, unknown> }>(`/api/v1/divisions/${p.divisionId}/schedule-settings`);
+      await apiV1(`/api/v1/divisions/${p.divisionId}/schedule-settings`, {
+        method: "PUT",
+        json: { config: { ...current.config, courts: courtIds } },
+      });
+    } catch (err) {
+      const why = settingsErrorText(err, locale, "");
+      setAutoSave({
+        saving: false,
+        error: `${msg("board.autoSummary.saveFailed", { venues: venuesWord })}${why === "" ? "" : ` ${why}`}`,
+      });
+      return;
+    }
+    setAutoSave({ saving: false, error: null });
+    setPendingAction(null);
+    const applied = await runAuto(p.stageId, p.divisionId, false);
+    if (applied === false) {
+      router.refresh();
+      actions.setNotice(msg("board.autoSummary.savedNotRun", { venues: venuesWord }));
+    }
+  };
+
   // ------------------------------------------- pick-then-place (gap 11)
   const [pickedId, setPickedId] = useState<string | null>(null);
   const [announce, setAnnounce] = useState("");
@@ -1299,14 +1370,17 @@ export function ScheduleBoard({
       type="button"
       data-testid="schedule-auto"
       disabled={actions.busy}
-      onClick={() =>
+      onClick={() => {
+        // A fresh question every time: nothing carried over from the last time it was opened.
+        setAutoCourts([]);
+        setAutoSave({ saving: false, error: null });
         setPendingAction({
           kind: "build",
           stageId: activeStage.id,
           divisionId: activeStage.division_id,
           ...actionCounts(activeStage.id, "build"),
-        })
-      }
+        });
+      }}
       className="btn btn-primary relative min-h-11 rounded-r-none px-3 py-1.5 text-xs focus-visible:z-10 max-md:grow max-md:basis-0 max-md:max-w-max"
       title={msg("board.autoScheduleTitle")}
     >
@@ -2058,16 +2132,28 @@ export function ScheduleBoard({
         // Nothing here is destroyed (locked cards stay put), so it is the primary action, not a red one.
         confirmVariant="primary"
         cancelLabel={msg("board.cancel")}
-        busy={actions.busy}
+        // Saving the chosen courts is part of confirming, so the buttons wait for it like they wait for a run.
+        busy={actions.busy || autoSave.saving}
+        // Auto-schedule asks for courts first when there is a real choice to make: it waits for one.
+        confirmDisabled={autoSummary?.needsChoice === true && autoCourts.length === 0}
+        // The court picker can run past a phone's screen; the body scrolls and the buttons stay in reach.
+        scrollBody
         onConfirm={() => {
           const p = solverPending;
-          setPendingAction(null);
           if (!p) return;
+          if (p.kind === "build" && autoSummary?.needsChoice) {
+            void saveCourtsThenRun(p, autoCourts);
+            return;
+          }
+          setPendingAction(null);
           if (p.kind === "build") void runAuto(p.stageId, p.divisionId, false);
           else if (p.kind === "reflow") void runAuto(p.stageId, p.divisionId, true);
           else void runAuto(p.stageId, p.divisionId, true, "polish");
         }}
-        onCancel={() => setPendingAction(null)}
+        // Not while the courts are being written: closing then would hide whether they landed.
+        onCancel={() => {
+          if (!autoSave.saving) setPendingAction(null);
+        }}
       >
         {solverPending && (
           <>
@@ -2098,6 +2184,32 @@ export function ScheduleBoard({
             </p>
             {solverPending.locked > 0 && <p>{plural("board.lockedStaysConfirm", solverPending.locked)}</p>}
             {solverPending.handTimed > 0 && <p>{plural("board.confirm.handTimed", solverPending.handTimed)}</p>}
+            {/* Auto-schedule (build) alone says what it will use: Re-flow and Improve times run on a board that is
+                already laid out, and their dialogs are about what moves. */}
+            {autoSummary && (
+              <>
+                <AutoScheduleSummary
+                  startAt={autoSummary.startAt}
+                  tz={autoSummary.tz}
+                  matchMinutes={autoSummary.matchMinutes}
+                  courtNames={autoSummary.needsChoice ? null : autoSummary.courtNames}
+                  venueCap={venueCap}
+                  settingsHref={autoSummary.settingsHref}
+                  courtsHref={autoSummary.courtsHref}
+                />
+                {autoSummary.needsChoice && (
+                  <AutoScheduleCourtChoice
+                    venues={venues}
+                    value={autoCourts}
+                    onChange={setAutoCourts}
+                    venueCap={venueCap}
+                    maxSelected={autoCourtLimit}
+                    saving={autoSave.saving}
+                    error={autoSave.error}
+                  />
+                )}
+              </>
+            )}
           </>
         )}
       </ConfirmDialog>

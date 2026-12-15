@@ -507,7 +507,7 @@ type BoardProps = Parameters<typeof ScheduleBoard>[0];
 /** The joint console's per-division quote inputs — a DIFFERENT shape from the
  *  board's own `settings` prop, and the one `competition.divisionSettings`
  *  actually takes. */
-const DIV_SETTINGS = { courts: ["Court 1", "Court 2"], tz: "Europe/London" };
+const DIV_SETTINGS = { courts: ["Court 1", "Court 2"], tz: "Europe/London", startAt: null, matchMinutes: 60 };
 
 const baseProps = (over: Partial<BoardProps> = {}): BoardProps =>
   ({

@@ -163,6 +163,10 @@ export interface BoardActions {
    * second 409 (the retry itself lost the same race again) is not retried a
    * second time — it surfaces through `fail`'s ordinary SEQ_CONFLICT path,
    * same as any other stale write on this board.
+   *
+   * Resolves `true` when the proposal was applied, `false` when the run said why it did not (an error, a refusal beside
+   * the button, nothing to place). The reason is already on the board either way; the answer lets a caller that changed
+   * something BEFORE the run (the Auto-schedule confirmation saves courts first) say that the change stayed.
    */
   autoRun: (
     stageId: string,
@@ -170,7 +174,7 @@ export interface BoardActions {
     onlyUnlocked: boolean,
     mode?: AutoScheduleMode,
     ignoreLocks?: boolean,
-  ) => Promise<void>;
+  ) => Promise<boolean>;
   /**
    * Publish / start. Resolves to `null` when the action landed, and to the
    * gate's refusal when the server would not put this board in front of players
@@ -633,7 +637,7 @@ export function useBoardActions(
         };
 
         const out = await propose();
-        if (!out) return;
+        if (!out) return false;
 
         let proposed = out;
         let expectedSeq = seqRef.current[divisionId];
@@ -660,7 +664,7 @@ export function useBoardActions(
           expectedSeq =
             typeof err.extra.current_seq === "number" ? err.extra.current_seq : expectedSeq;
           const retryOut = await propose();
-          if (!retryOut) return;
+          if (!retryOut) return false;
           // A SECOND SEQ_CONFLICT here is NOT caught — it propagates to the
           // outer catch and surfaces through `fail`'s ordinary path. Exactly
           // one automatic retry, per owner ruling.
@@ -679,10 +683,12 @@ export function useBoardActions(
         );
         setError(leftOut(proposed));
         router.refresh();
+        return true;
       } catch (err) {
         // A court refusal is said beside the button, in the reader's words (BUG 8).
         if (err instanceof ApiV1Error && err.code === NO_MATCHING_COURT_CODE) setAutoIssue(courtRefusalIssue(err.extra));
         else fail(err);
+        return false;
       } finally {
         setBusy(false);
       }

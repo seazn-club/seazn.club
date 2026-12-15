@@ -145,13 +145,15 @@ const FIXTURES: BoardFixture[] = [
 const ACTIVE_ENTRANTS = { d1: 6, d2: 40, d3: 18 };
 
 const DIVISION_SETTINGS = {
-  d1: { courts: ["Court 1", "Court 2"], tz: "Europe/London", crossPersonClash: "warn" as const },
+  d1: { courts: ["Court 1", "Court 2"], tz: "Europe/London", crossPersonClash: "warn" as const, startAt: null, matchMinutes: 60 },
   d2: {
     courts: ["Court 1", "Court 2", "Court 3"],
     tz: "America/New_York",
     crossPersonClash: "hard" as const,
+    startAt: null,
+    matchMinutes: 60,
   },
-  d3: { courts: ["Court 9"], tz: "Australia/Sydney" },
+  d3: { courts: ["Court 9"], tz: "Australia/Sydney", startAt: null, matchMinutes: 60 },
 };
 
 const SETTINGS = {

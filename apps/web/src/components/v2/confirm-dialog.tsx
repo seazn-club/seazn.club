@@ -47,6 +47,10 @@ interface Props {
   /** Root hook. The two buttons derive `${testId}-confirm` / `${testId}-cancel`,
    *  so a spec never has to select on copy. */
   testId?: string;
+  /** OPT-IN: a body taller than the screen scrolls inside the dialog while the title and the two buttons stay put. The
+   *  panel itself never scrolls, so a body with a long picker in it (Auto-schedule's court choice) would otherwise run
+   *  off the top of a phone with its buttons out of reach. Omitted, the body is exactly what it was. */
+  scrollBody?: boolean;
 }
 
 export function ConfirmDialog({
@@ -63,6 +67,7 @@ export function ConfirmDialog({
   cancelLabel = "Cancel",
   stackActions = false,
   testId,
+  scrollBody = false,
 }: Props) {
   const [typed, setTyped] = useState("");
   const [lastOpen, setLastOpen] = useState(open);
@@ -158,7 +163,13 @@ export function ConfirmDialog({
       >
         <span className="sheet-handle" aria-hidden />
         <h2 className="text-base font-semibold text-slate-900">{title}</h2>
-        <div className="space-y-2 text-sm text-slate-600">{children}</div>
+        <div
+          className={`space-y-2 text-sm text-slate-600${
+            scrollBody ? " -mx-1 max-h-[calc(100dvh-15rem)] overflow-y-auto overscroll-contain px-1" : ""
+          }`}
+        >
+          {children}
+        </div>
         {typedName !== undefined && (
           <label className="block">
             <span className="label">

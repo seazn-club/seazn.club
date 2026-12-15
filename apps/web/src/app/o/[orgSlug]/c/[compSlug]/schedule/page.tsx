@@ -162,6 +162,10 @@ export default async function CompetitionSchedulePage({
         courts: s.config.courts,
         tz: s.tz,
         crossPersonClash: s.config.constraints?.crossPersonClash,
+        // Auto-schedule's confirmation says which start and match length THIS division will use; `settings` above is the
+        // first division's.
+        startAt: s.config.startAt ?? null,
+        matchMinutes: s.config.matchMinutes,
       },
     ]),
   );
