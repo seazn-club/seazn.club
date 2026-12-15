@@ -32,7 +32,8 @@ import {
 import { sql } from "@/lib/db";
 import { competitionIsEnded, isPaidPlan, orgPlanKey, passLockReason } from "@/lib/entitlements";
 import { passLiveSql } from "@/lib/event-pass-window";
-import { isPassKey } from "@/lib/currency";
+import { isPassKey, PASS_KEYS } from "@/lib/currency";
+import { sellablePassRungs } from "@/lib/pass-vs-plan";
 import { lowestPassRung } from "@/lib/pass-ladder";
 import { inlineSalePrice } from "@/lib/discount-inline-price";
 import { passSalePercent } from "@/lib/pass-sale";
@@ -88,15 +89,19 @@ export default async function OrgHomePage({
 
   // Event Pass state for the list (task 19, entry point 4 of 4).
   //
-  // Under a paid plan neither half applies and neither read happens: the pass
-  // must not be OFFERED (Pro's matrix is a strict superset — the $29 would buy
-  // strictly less), and a pass row that survives a later upgrade must not be
-  // ADVERTISED either, because the resolver stops consulting it the moment the
-  // plan is paid. That is exactly what `usePassGateState()` collapses to
-  // "paid_plan"; the same precedence, from the same predicate, on the server.
-  const paidPlan = isPaidPlan(await orgPlanKey(org.id));
+  // The pass is offered wherever a rung of the ladder still beats the org's plan (owner ruling 2026-12-15, #262): the same rule, from the
+  // same helper, as the competition layout (`sellablePassRungs`). On Community that is the whole ladder and no query runs; on a paid plan it
+  // is the rungs that beat it, so a Pro organiser whose pass is bigger than Pro on some axis is offered it and one whose pass beats Pro
+  // nowhere is not (a pass bought there would add nothing). The answer depends on the PLAN alone, so it is asked ONCE for the page, never
+  // once per card.
+  //
+  // When nothing is sellable neither half applies and neither read happens: the pass must not be OFFERED (it would buy nothing the plan
+  // lacks), and a pass row that survives is not ADVERTISED either, because the plan already covers everything it could lift.
+  const effectivePlanKey = await orgPlanKey(org.id);
+  const paidPlan = isPaidPlan(effectivePlanKey);
+  const passSellable = (await sellablePassRungs(PASS_KEYS, effectivePlanKey, paidPlan)).length > 0;
   const [passRows, currency, passSale] = await Promise.all([
-    paidPlan
+    !passSellable
       ? []
       : // Presence, never payment: a staff-granted pass has a null
         // `stripe_payment_intent` and is fully active.
@@ -115,9 +120,9 @@ export default async function OrgHomePage({
           join competitions c on c.id = cp.competition_id
           where cp.org_id = ${org.id}`,
     preferredCurrency(org.id),
-    // The Event Pass sale (discount switch, Task 3c), read only where the menu can offer the pass: an editor on an unpaid plan, while the pass
-    // is on sale. A viewer or a paid plan sees no item, so it reads nothing.
-    !paidPlan && canEdit && onSale("event_pass") ? passSalePercent() : null,
+    // The Event Pass sale (discount switch, Task 3c), read only where the menu can offer the pass: an editor, where a rung is sellable, while
+    // the pass is on sale. A viewer, or a plan the pass beats nowhere, sees no item, so it reads nothing.
+    passSellable && canEdit && onSale("event_pass") ? passSalePercent() : null,
   ]);
   // isPassKey, not a cast: the column is `not null default 'event_pass'` and a
   // row written by a future rung this build predates must still land on a real
@@ -193,15 +198,15 @@ export default async function OrgHomePage({
             { label: t(dict, "org.home.menu.schedule"), href: routes.competitionSchedule(orgSlug, c.slug) },
             { label: t(dict, "org.home.menu.settings"), href: routes.competitionSettings(orgSlug, c.slug) },
             { label: t(dict, "org.home.menu.slideshow"), href: routes.slideshowCompetition(c.id), external: true },
-            // The pass, where every other per-competition action lives. Absent once held (the chip says so) and absent on a
-            // paid plan (`passed` is empty and `paidPlan` suppresses the offer) — never re-sold, never a downgrade. Editors
-            // only: the buy itself is owner-only.
+            // The pass, where every other per-competition action lives. Absent once held (the chip says so) and absent where no rung
+            // beats the plan (`passSellable`, the layout's own rule: on Pro it is offered only where the pass is bigger) — never
+            // re-sold, never a downgrade. Editors only: the buy itself is owner-only.
             //
             // ...and absent once the COMPETITION is over (v17 gap #353): money for a pass with nothing left to lift, and the one
             // pass a competition may ever have (#248 Q4). `competitionIsEnded` is what the checkout refuses by; an end date in the
             // past refuses nothing there and hides nothing here.
             // ...and absent while the pass is off sale (A3): one switch, read here exactly as at the checkout door.
-            ...(!paidPlan && !heldRung && canEdit && onSale("event_pass") && !competitionIsEnded(c.status)
+            ...(passSellable && !heldRung && canEdit && onSale("event_pass") && !competitionIsEnded(c.status)
               ? [{ label: t(dict, "pass.menu.buy", { price: passLabel }), href: routes.competitionUpgrade(orgSlug, c.slug) }]
               : []),
           ]}

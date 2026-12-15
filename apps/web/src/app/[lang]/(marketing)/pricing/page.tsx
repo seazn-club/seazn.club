@@ -197,7 +197,7 @@ async function passColumnViewer(): Promise<PassColumnViewer> {
   // The same predicate Plan & Billing draws its pass offer from (lib/pass-offerable.ts): the org's owner, who pays its bill, with the pass on
   // sale. A reader it says no to (a member who is not the owner, a club inside someone else's group) is shown no pitch and no button.
   const canBuy = active !== null && canBuyPass({ role: active.role, isPayer: await isOrgPayer(active.id, user.id) });
-  // A paid reader's pass is bought on Plan & Billing: the console's competition list hides the pass under a paid plan, so `/dashboard` is a dead end for them.
+  // A paid reader's pass is bought on Plan & Billing: the console's competition list offers it under a paid plan only where a rung beats the plan, so `/dashboard` is no hand-off for them.
   // That section draws only with a competition to buy a pass for, so an owner with none is sent to create one (final review m3), not to a page with no pass.
   const hasCandidate = paidPlanKey !== null && canBuy && active !== null ? await hasPassCandidate(active.id) : true;
   return {
@@ -347,7 +347,7 @@ export default async function PricingPage({
 
   // Who is reading the Event Pass column? An anonymous visitor still gets the signup path; a signed-in Community reader is handed to the
   // console's competition list, where the pass is bought per competition; a signed-in reader on a paid plan is handed to their Plan & Billing
-  // pass section (`PassColumnViewer.href`: the console hides the pass under a paid plan). The nav on this very page already resolves the
+  // pass section (`PassColumnViewer.href`: the console offers a paid plan the pass only where a rung beats it). The nav on this very page already resolves the
   // viewer this way (MarketingNav → /dashboard). Fail soft to the anonymous column — a marketing page must render even if the session or the
   // plan read is unavailable.
   const passBiggerThanPro = passOutgrowsProIn(matrix, offeredRung.key);
