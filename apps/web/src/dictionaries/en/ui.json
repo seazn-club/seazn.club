@@ -1645,6 +1645,7 @@
   "billing.passes.endedOn": "ended {date}",
   "billing.passOffer.title": "Event Pass",
   "billing.passOffer.note": "From {price} once, upgrade a single competition for {window} from its first match — and a competition with a pass stops counting against your active-competition limit until the pass ends.",
+  "billing.passOffer.noteUncapped": "From {price} once, upgrade a single competition for {window} from its first match.",
   "billing.pitch.lead": "Bigger event coming up? Add a pass to one competition: {list}.",
   "billing.pitch.size": "{divisions} divisions × {entrants} teams or players",
   "billing.pitch.sizeFormatMax": "{divisions} divisions, entrants up to the format's maximum",

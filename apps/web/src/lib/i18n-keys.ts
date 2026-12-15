@@ -955,6 +955,7 @@ export type DictionaryKey =
   | "billing.operator.topUp"
   | "billing.operator.unlimited"
   | "billing.passOffer.note"
+  | "billing.passOffer.noteUncapped"
   | "billing.passOffer.title"
   | "billing.passes.endedOn"
   | "billing.passes.ends"

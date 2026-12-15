@@ -3,7 +3,7 @@
 // axes and numbers come from the fixture's own cells, and the one English sentence is the addendum's (design 2026-12-14, section 2.7).
 import { describe, expect, it } from "vitest";
 import type { MatrixCell, MatrixData } from "@/lib/pricing-matrix";
-import { passPitchAxes, passTicketLines, pitchLead, type PitchAxis } from "@/lib/billing-pass-pitch";
+import { passPitchAxes, passTicketLines, pitchLead, planCapsActiveCompetitions, type PitchAxis } from "@/lib/billing-pass-pitch";
 import type { Dict } from "@/lib/i18n-constants";
 import { t } from "@/lib/i18n-runtime";
 import enUi from "@/dictionaries/en/ui.json";
@@ -123,5 +123,16 @@ describe("pitchLead", () => {
     const m = matrixOf({ ...ALL_FOUR, entrants: [null, 64] });
     const axes = passPitchAxes(m, "event_pass", "pro");
     expect(pitchLead(dictOf("en"), "en", axes)).toContain("15 divisions, entrants up to the format's maximum");
+  });
+});
+
+describe("planCapsActiveCompetitions: does the plan's own cell put a number on active competitions", () => {
+  const table: MatrixData = { "competitions.max_active": { community: int(3), pro: int(null) } };
+
+  it("a number is capped, NULL is not, and a cell the table does not hold is not claimed", () => {
+    expect(planCapsActiveCompetitions(table, "community")).toBe(true);
+    expect(planCapsActiveCompetitions(table, "pro")).toBe(false);
+    expect(planCapsActiveCompetitions(table, "event_pass")).toBe(false);
+    expect(planCapsActiveCompetitions(null, "community")).toBe(false);
   });
 });

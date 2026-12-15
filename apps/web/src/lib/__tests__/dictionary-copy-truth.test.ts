@@ -112,14 +112,18 @@ const across = (file: "marketing" | "ui", key: string): LocalisedValue[] =>
 // at page.tsx:430 as `t(dict, held ? "upgrade.active.body" : "upgrade.intro")`);
 // `billing.passOffer.note` is the offer card in Settings → Billing
 // (`components/billing-pass-offer.tsx:56`). Five keys, twenty values, one
-// falsehood.
+// falsehood. (`billing.passOffer.noteUncapped` is that card's sentence for a plan
+// with no limit on active competitions, Pro: the duration claim alone.)
 //
 // `billing.passOffer.note` also makes a SECOND claim — that a passed
 // competition stops counting against the active-competition limit. Verified
 // TRUE against the resolver before touching the sentence and kept verbatim:
 // `usecases/competitions.ts:88` and `usecases/entitlement-freeze.ts:69` both
 // count with `not exists (select 1 from competition_passes …)`. Fixing a false
-// clause is not a licence to quietly drop a true one.
+// clause is not a licence to quietly drop a true one. TRUE only where there is a
+// limit to be outside of: Pro's `competitions.max_active` is NULL, so the card
+// says the clause only to a plan whose own cell is a number (Community) and
+// prints `noteUncapped` otherwise.
 /**
  * THE KEY AXIS IS AN INVENTORY, PINNED. Fix round 1 added
  * `pricing.faq.upgraded.a`, which sat on the SAME PAGE saying "passes never
@@ -135,6 +139,7 @@ const PASS_BOUND_KEYS = [
   ["ui", "upgrade.intro"],
   ["ui", "upgrade.active.body"],
   ["ui", "billing.passOffer.note"],
+  ["ui", "billing.passOffer.noteUncapped"],
 ] as const;
 
 // THE `pass.entry.ended.*` KEYS ARE PINNED, BUT DELIBERATELY NOT HERE — and
@@ -1091,7 +1096,9 @@ describe.skipIf(!HAS_DB)("the four-locale dictionaries say what the resolver enf
     // `pricing.addons.onlineChess` (1 key x 4 locales).
     // 484 -> 500: the free-on-every-plan band (owner's pick, 2026-12-14, layout A) replaced the one grey line `pricing.everyPlan` with five keys,
     // `pricing.includedBand.eyebrow/matchDay/remoteScoring/streaming/note` (-1 + 5 = +4 keys x 4 locales; first named `freeBand`).
-    expect(APPROVED_DICTIONARY_COPY.length * DICTIONARY_LOCALES.length).toBe(500);
+    // 500 -> 504: billing redesign PR 6 Task 11 fix round 1 pinned `billing.passOffer.noteUncapped`, the offer card's sentence for a plan with no
+    // limit on active competitions (1 key x 4 locales; `billing.passOffer.note` kept its pin and its full sentence for a capped plan).
+    expect(APPROVED_DICTIONARY_COPY.length * DICTIONARY_LOCALES.length).toBe(504);
     // Every entry must say what it claims and what decides it — a pin with no
     // `why` is a snapshot, and a snapshot teaches the next editor to re-record
     // rather than to re-check.

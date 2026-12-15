@@ -240,12 +240,23 @@ export const APPROVED_DICTIONARY_COPY: ApprovedValue[] = [
   {
     file: "ui",
     key: "billing.passOffer.note",
-    why: "the Settings -> Billing offer card (components/billing-pass-offer.tsx). Two claims: the pass's duration, and that a passed competition stops counting against competitions.max_active until the pass ends — the latter is enforced by `not exists (select 1 from competition_passes ...)` in usecases/competitions.ts and usecases/entitlement-freeze.ts (liveUnpassedCompetition; after the pass ends a competition with a division under way stays out for PASS_UNDER_WAY_DAYS more, which this one-line sentence does not describe: the help page does). Duration since plan-limits C2 (migration V582, lib/event-pass-window.ts): the pass ends at the earlier of PASS_WINDOW_DAYS from the competition's first match and PASS_SAFETY_STOP_DAYS from the purchase. The figures are slots ({window}, {stop}) filled in the language's own plural from those constants, never typed in the dictionary. Owner-approved sentence of 2026-12-08 (page 2026-12-08_event-pass-dates-options, section 4).",
+    why: "the Settings -> Billing offer card (components/billing-pass-offer.tsx). Two claims: the pass's duration, and that a passed competition stops counting against competitions.max_active until the pass ends — the latter is enforced by `not exists (select 1 from competition_passes ...)` in usecases/competitions.ts and usecases/entitlement-freeze.ts (liveUnpassedCompetition; after the pass ends a competition with a division under way stays out for PASS_UNDER_WAY_DAYS more, which this one-line sentence does not describe: the help page does). Duration since plan-limits C2 (migration V582, lib/event-pass-window.ts): the pass ends at the earlier of PASS_WINDOW_DAYS from the competition's first match and PASS_SAFETY_STOP_DAYS from the purchase. The figures are slots ({window}, {stop}) filled in the language's own plural from those constants, never typed in the dictionary. Owner-approved sentence of 2026-12-08 (page 2026-12-08_event-pass-dates-options, section 4). The card says this full sentence only to a viewer whose own plan cell competitions.max_active is a number (Community): Pro's is NULL, there is no limit to stop counting against, and Pro is shown billing.passOffer.noteUncapped instead (lib/billing-pass-pitch.ts planCapsActiveCompetitions).",
     text: {
       en: "From {price} once, upgrade a single competition for {window} from its first match — and a competition with a pass stops counting against your active-competition limit until the pass ends.",
       es: "Desde {price} una sola vez, mejora una única competición durante {window} desde su primer partido — y una competición con pase deja de contar para tu límite de competiciones activas hasta que termine el pase.",
       fr: "À partir de {price} en une fois, améliorez une seule compétition pendant {window} à compter de son premier match — et une compétition avec un pass cesse de compter dans votre limite de compétitions actives jusqu’à la fin du pass.",
       nl: "Vanaf {price} eenmalig upgrade je één competitie gedurende {window} vanaf de eerste wedstrijd — en een competitie met een pass telt niet meer mee voor je limiet van actieve competities tot de pass afloopt.",
+    },
+  },
+  {
+    file: "ui",
+    key: "billing.passOffer.noteUncapped",
+    why: "the Settings -> Billing offer card (components/billing-pass-offer.tsx) for a viewer whose plan has NO limit on active competitions (Pro: competitions.max_active is NULL), so it must not promise to lift one. It is billing.passOffer.note without the clause about the active-competition limit: only the duration claim stays, which is the same one: {window} is filled from PASS_WINDOW_DAYS (lib/event-pass-window.ts), never typed here (plan-limits C2, migration V582). Billing redesign PR 6 Task 11 fix round 1.",
+    text: {
+      en: "From {price} once, upgrade a single competition for {window} from its first match.",
+      es: "Desde {price} una sola vez, mejora una única competición durante {window} desde su primer partido.",
+      fr: "À partir de {price} en une fois, améliorez une seule compétition pendant {window} à compter de son premier match.",
+      nl: "Vanaf {price} eenmalig upgrade je één competitie gedurende {window} vanaf de eerste wedstrijd.",
     },
   },
   {

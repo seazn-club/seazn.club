@@ -4,7 +4,8 @@
 import { describe, expect, it } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";
 import { BillingPassSection, type PassOffer } from "@/components/billing-pass-section";
-import { passPitchAxes, passTicketLines } from "@/lib/billing-pass-pitch";
+import { passPitchAxes, passTicketLines, planCapsActiveCompetitions } from "@/lib/billing-pass-pitch";
+import { passWindowSpan } from "@/lib/event-pass-dates";
 import type { MatrixCell, MatrixData } from "@/lib/pricing-matrix";
 import type { PassPurchaseRow } from "@/server/usecases/billing-manage";
 import type { Dict } from "@/lib/i18n-constants";
@@ -23,6 +24,8 @@ const FIXTURE: MatrixData = {
   "streaming.own_channel_free": { event_pass: flag(true), pro: flag(false) },
   "registration.fee_bps": { event_pass: int(225), pro: int(300) },
   "streaming.credits.monthly": { event_pass: int(12), pro: int(100) },
+  // The cap a pass lifts a competition out of: a number on Community, NULL (no limit at all) on Pro.
+  "competitions.max_active": { community: int(3), pro: int(null) },
 };
 
 const dictOf = (locale: "en" | "es"): Dict => (locale === "en" ? (enUi as unknown as Dict) : ({ ...enUi, ...esUi } as unknown as Dict));
@@ -46,8 +49,21 @@ const PURCHASE: PassPurchaseRow = {
   tz: "UTC",
 };
 
-const ticket: PassOffer = { kind: "ticket", ticket: passTicketLines(FIXTURE, "event_pass"), rows: ROWS, price: "$29.99" };
-const pitch: PassOffer = { kind: "pitch", axes: passPitchAxes(FIXTURE, "event_pass", "pro"), rows: ROWS, price: "$29.99" };
+// Built the way the page builds them: the viewer's own plan cell decides `activeCapped`, never the plan's name.
+const ticket: PassOffer = {
+  kind: "ticket",
+  ticket: passTicketLines(FIXTURE, "event_pass"),
+  rows: ROWS,
+  price: "$29.99",
+  activeCapped: planCapsActiveCompetitions(FIXTURE, "community"),
+};
+const pitch: PassOffer = {
+  kind: "pitch",
+  axes: passPitchAxes(FIXTURE, "event_pass", "pro"),
+  rows: ROWS,
+  price: "$29.99",
+  activeCapped: planCapsActiveCompetitions(FIXTURE, "pro"),
+};
 
 const render = (props: { purchases?: PassPurchaseRow[]; offer: PassOffer | null; locale?: "en" | "es" }) => {
   const locale = props.locale ?? "en";
@@ -131,5 +147,27 @@ describe("BillingPassSection: purchases first, and a covered owner", () => {
   it("nothing to show draws nothing at all: no purchases, and an offer with no competition to buy for", () => {
     expect(render({ offer: null })).toBe("");
     expect(render({ offer: { ...pitch, rows: [] } })).toBe("");
+  });
+});
+
+describe("BillingPassSection: the active-competition clause follows the viewer's own cap", () => {
+  it("a capped plan cell prints the clause, a NULL cell prints only the price and the window", () => {
+    const capped = FIXTURE["competitions.max_active"]!.community!.int_value;
+    const uncapped = FIXTURE["competitions.max_active"]!.pro!.int_value;
+    expect(capped, "premise: Community is capped").not.toBeNull();
+    expect(uncapped, "premise: Pro is not").toBeNull();
+
+    const dict = dictOf("en");
+    const slots = { price: "$29.99", window: passWindowSpan(dict, "en") };
+    const withClause = t(dict, "billing.passOffer.note", slots);
+    const withoutClause = t(dict, "billing.passOffer.noteUncapped", slots);
+    expect(withClause, "premise: the two sentences differ").not.toBe(withoutClause);
+
+    const community = plain(render({ offer: ticket }));
+    expect(community).toContain(withClause);
+
+    const pro = plain(render({ offer: pitch }));
+    expect(pro).toContain(withoutClause);
+    expect(pro, "Pro is not told about a limit it does not have").not.toContain(withClause);
   });
 });

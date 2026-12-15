@@ -24,6 +24,7 @@ const ENTRANTS = "entrants.per_division.max";
 const COURTS = "streaming.courts_at_once.max";
 const OWN_CHANNEL = "streaming.own_channel_free";
 const STREAM_CREDITS = "streaming.credits.monthly";
+const MAX_ACTIVE = "competitions.max_active";
 
 /** One thing the pass gives that the plan does not, in the order the sentence reads. Each carries the PASS's own figure. */
 export type PitchAxis =
@@ -90,6 +91,16 @@ export function passPitchAxes(matrix: MatrixData, passKey: string, planKey: stri
   }
 
   return axes;
+}
+
+/**
+ * Does `planKey` put a number on active competitions? A pass lifts a competition out of that count (`assertActiveQuota` and the usage meter
+ * both skip a passed one), so "a passed competition stops counting against your limit" is true only where there is a limit to be outside of:
+ * the plan's own `competitions.max_active` cell holds a number. NULL is "no limit" (Pro), and a cell the table does not hold is not evidence
+ * of one, so the clause is not claimed. Read from the table the page already loaded, never from the plan's name.
+ */
+export function planCapsActiveCompetitions(matrix: MatrixData | null, planKey: string): boolean {
+  return typeof matrix?.[MAX_ACTIVE]?.[planKey]?.int_value === "number";
 }
 
 /** The ticket's facts, read from the pass's own cells. A cell it cannot read draws no line: no flag is never "unlimited", no row is no credits. */

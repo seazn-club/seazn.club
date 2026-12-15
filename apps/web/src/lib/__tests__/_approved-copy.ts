@@ -234,6 +234,7 @@ export const APPROVED_PLANS_PASS: ApprovedParagraph[] = [
 // added to it": true with the pass on or off sale) and the example (Autumn Open "holds" the pass).
 export const APPROVED_EVENT_PASS_INVENTORY: string[] = [
   // Re-approved by the implementer 2026-12-15 (plan-billing-redesign PR 6, Task 11; owner read pending): one paragraph added at the end of the Pro offer block (surface 40, one surface more than before; surface 39 is the Pro offer paragraph unchanged, its closing `{{/onsale}}` now sits after the new paragraph): on Plan & Billing, under Event Pass, an owner on Pro is shown the same offer, a line naming only what the pass raises for the plan and an Add a pass button for each competition that can take one. Read against app/o/[orgSlug]/settings/billing/page.tsx (`passOfferable`, `passAxes`, `passKind`) and lib/billing-pass-pitch.ts: the pitch lists only the axes where the pass beats the resolved plan, and a paid plan the pass adds nothing to is offered nothing.
+  // Fix round 1 of Task 11 (same date; owner read pending) re-digests both surfaces: the Pro offer paragraph (surface 39) now lists every axis the derived pitch can name, the divisions, the teams or players, the courts streamed at once, streams to your own channel and the platform fee, with the plan tokens for each figure (courts and own channel were missing), and says nothing is offered where the pass raises none of them; the paragraph after it (surface 40) says the offer is shown to an owner whose organisation is on its own bill, and that an owner covered by someone else's bill is shown no offer and keeps the passes already bought listed. Read against lib/billing-pass-pitch.ts (`passPitchAxes`: size, courts, ownChannel, fee) and the billing page (`passOfferable = isOwner && !isGuestOwner`, R3: past purchases stay for a covered owner). The own-channel line follows owner ruling B: Pro keeps paying one credit per own-channel stream.
   // Re-approved by the implementer for the Enterprise removal, 2026-12-14 (plan-limits PR 5 E3b; owner read pending), Enterprise removed from every surface: the Pro offer paragraph (surface 39) no longer ends with the two sentences about a plan above Pro; the pass is offered on Pro exactly as the paragraph says before them (lib/pass-vs-plan.ts).
   // Owner-approved 2026-12-13 (plan-limits D8): the sentence "An Event Pass is built for one big event: more divisions and bigger draws than Pro, for {{pass:window}}."
   // (surface 7), the same line the pricing page prints beside the ticket. Read against the plan table: the pass holds more divisions and more teams or players per
@@ -290,8 +291,8 @@ export const APPROVED_EVENT_PASS_INVENTORY: string[] = [
   "a0aa3d50e6ac79e4",
   "267ed8149cbec988",
   "0f47d78e0a57fb52",
-  "3750a69929a8fb55",
-  "9fcdee2f6539aa4b",
+  "d4f53de3ec6a09af",
+  "81b63f22032eff06",
   "5ca9255bef66b31f",
   "45a84a443dd08718",
   "f0524d4cbc061210",

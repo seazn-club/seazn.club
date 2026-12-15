@@ -10,9 +10,10 @@ import type { PassPurchaseRow } from "@/server/usecases/billing-manage";
  *  - `ticket`: a Community viewer, who is told what a pass is (its size, the own-channel line, the one-off credits).
  *  - `pitch`: a paid viewer, who is told only the axes where the pass beats their plan (`passPitchAxes`, at least one).
  * `rows` are the competitions a pass could be bought for (none already holds one) and `price` is the buyer's price as a finished string
- * (`inlineSalePrice`: the list price, or the sale price with its "N% off").
+ * (`inlineSalePrice`: the list price, or the sale price with its "N% off"). `activeCapped` is whether the viewer's own plan caps active
+ * competitions (`planCapsActiveCompetitions`): only then may the card say a passed competition stops counting against that limit.
  */
-export type PassOffer = { rows: PassCandidate[]; price: string } & (
+export type PassOffer = { rows: PassCandidate[]; price: string; activeCapped: boolean } & (
   | { kind: "ticket"; ticket: PassTicketLines }
   | { kind: "pitch"; axes: PitchAxis[] }
 );
@@ -85,6 +86,7 @@ export function BillingPassSection({ purchases, offer, orgSlug, invoicesListed, 
           rows={offer.rows}
           orgSlug={orgSlug}
           price={offer.price}
+          activeCapped={offer.activeCapped}
           dict={dict}
           locale={locale}
           lead={

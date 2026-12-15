@@ -18,7 +18,7 @@ import {
 } from "@/components/billing-manage";
 import { BillingPassSection, type PassOffer } from "@/components/billing-pass-section";
 import type { PassCandidate } from "@/components/billing-pass-offer";
-import { passPitchAxes, passTicketLines } from "@/lib/billing-pass-pitch";
+import { passPitchAxes, passTicketLines, planCapsActiveCompetitions } from "@/lib/billing-pass-pitch";
 import {
   getBillingOverview,
   getFormerPayerInvoices,
@@ -335,11 +335,14 @@ export default async function BillingPage({
   // The Event Pass sale (discount switch, Task 3c), read only where the offer is drawn: it renders nothing without a candidate competition.
   const passSale = passCandidates.length > 0 ? await passSalePercent() : null;
   const passPriceText = passRung.quote(passSale);
+  // Whether the viewer's own plan caps active competitions: read from the plan table's cell for the resolved plan, so the offer's sentence
+  // promises "stops counting against your limit" only to a plan that has one (Pro's cell is NULL).
+  const passActiveCapped = planCapsActiveCompetitions(planMatrix, effectivePlanKey);
   const passOffer: PassOffer | null =
     passKind === "ticket"
-      ? { kind: "ticket", ticket: passTicketLines(planMatrix ?? {}, passRung.key), rows: passCandidates, price: passPriceText }
+      ? { kind: "ticket", ticket: passTicketLines(planMatrix ?? {}, passRung.key), rows: passCandidates, price: passPriceText, activeCapped: passActiveCapped }
       : passKind === "pitch"
-        ? { kind: "pitch", axes: passAxes, rows: passCandidates, price: passPriceText }
+        ? { kind: "pitch", axes: passAxes, rows: passCandidates, price: passPriceText, activeCapped: passActiveCapped }
         : null;
 
   // The summary card (Task 7). `viewer` is who is looking: the payer of a paid plan, the payer of a free one (Community), or anyone who

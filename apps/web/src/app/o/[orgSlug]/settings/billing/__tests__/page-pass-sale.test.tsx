@@ -222,6 +222,8 @@ describe("the billing page's Event Pass offer under the Event Pass sale", () => 
 
   it("every language says the chip in its own words, in the note and the link (four distinct links)", async () => {
     passOn(50);
+    // A Community plan that is capped: the note keeps its "stops counting against your limit" clause (a Pro viewer's does not, below).
+    h.matrix = { "competitions.max_active": { community: { bool_value: null, int_value: 3 } } };
     const seen = new Set<string>();
     for (const lang of ["en", "es", "fr", "nl"] as const) {
       h.locale = lang;
@@ -308,6 +310,8 @@ describe("the billing page's Event Pass section (Task 11)", () => {
     "streaming.own_channel_free": { event_pass: flag(true), pro: flag(false), community: flag(false) },
     "registration.fee_bps": { event_pass: cell(225), pro: cell(300), community: cell(500) },
     "streaming.credits.monthly": { event_pass: cell(12), pro: cell(100), community: cell(3) },
+    // Community is capped; Pro is not (NULL): a pass lifts a competition out of a count only Community has.
+    "competitions.max_active": { community: cell(3), pro: cell(null) },
   };
   const text = (html: string) => html.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ");
 
@@ -319,6 +323,8 @@ describe("the billing page's Event Pass section (Task 11)", () => {
     expect(text(html)).toContain("18 divisions × 160 teams or players");
     expect(text(html)).toContain("+12 Seazn credits, one-time");
     expect(html).not.toContain('data-pass-lead="pitch"');
+    // Community's cell is a number, so the note keeps the clause about the active-competition limit.
+    expect(text(html)).toContain(t(UI.en!, "billing.passOffer.note", { price: "$29.99", window: WINDOW("en") }));
   });
 
   it("a Pro owner is pitched the axes where the pass beats Pro, derived from the table, with the sale price on the button", async () => {
@@ -331,6 +337,10 @@ describe("the billing page's Event Pass section (Task 11)", () => {
     );
     expect(html).not.toContain('data-pass-lead="ticket"');
     expect(text(html)).toContain("Add a pass · $14.99 (50% off)");
+    // Pro's cell is NULL (no limit): the note says the price and the window and does not promise to lift a limit Pro does not have.
+    const slots = { price: "$14.99 (50% off)", window: WINDOW("en") };
+    expect(text(html)).toContain(t(UI.en!, "billing.passOffer.noteUncapped", slots));
+    expect(text(html)).not.toContain(t(UI.en!, "billing.passOffer.note", slots));
   });
 
   it("a covered owner keeps the past purchases, read-only, and is offered no pass", async () => {

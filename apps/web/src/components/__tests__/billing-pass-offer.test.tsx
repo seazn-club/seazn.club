@@ -27,7 +27,7 @@ const ROWS = [
 
 const render = (rows: typeof ROWS) =>
   renderToStaticMarkup(
-    <BillingPassOffer rows={rows} orgSlug="riverside" price="$29" dict={enUi} locale="en" />,
+    <BillingPassOffer rows={rows} orgSlug="riverside" price="$29" activeCapped dict={enUi} locale="en" />,
   );
 
 describe("BillingPassOffer", () => {
@@ -62,7 +62,7 @@ describe("BillingPassOffer", () => {
 
 describe("BillingPassOffer: the lead and the button label (PR 6 Task 11)", () => {
   const withLead = renderToStaticMarkup(
-    <BillingPassOffer rows={ROWS} orgSlug="riverside" price="$29" dict={enUi} locale="en" lead={<p data-test-lead>the ticket or the pitch</p>} />,
+    <BillingPassOffer rows={ROWS} orgSlug="riverside" price="$29" activeCapped dict={enUi} locale="en" lead={<p data-test-lead>the ticket or the pitch</p>} />,
   );
 
   it("draws the lead after the price sentence and before the competitions", () => {
@@ -92,7 +92,7 @@ describe("BillingPassOffer: the sentence says how long the pass lasts (plan C2b)
     const dicts = { en: enUi, es: esUi, fr: frUi, nl: nlUi } as const;
     for (const locale of ["en", "es", "fr", "nl"] as const) {
       const dict = { ...enUi, ...dicts[locale] } as unknown as Dict;
-      const html = text(renderToStaticMarkup(<BillingPassOffer rows={ROWS} orgSlug="riverside" price="$29" dict={dict} locale={locale} />));
+      const html = text(renderToStaticMarkup(<BillingPassOffer rows={ROWS} orgSlug="riverside" price="$29" activeCapped dict={dict} locale={locale} />));
       expect(html, locale).toContain(`${PASS_WINDOW_DAYS} ${words[locale]}`);
       expect(html, locale).not.toMatch(/[{}]/);
       checked++;
@@ -115,7 +115,7 @@ describe("BillingPassOffer: a sale-length link label wraps inside the card inste
     for (const locale of ["en", "es", "fr", "nl"] as const) {
       const dict = { ...enUi, ...dicts[locale] } as unknown as Dict;
       const price = inlineSalePrice({ fullMinor: 2999, percent: 50, currency: "usd", dict });
-      const html = renderToStaticMarkup(<BillingPassOffer rows={ROWS} orgSlug="riverside" price={price} dict={dict} locale={locale} />);
+      const html = renderToStaticMarkup(<BillingPassOffer rows={ROWS} orgSlug="riverside" price={price} activeCapped dict={dict} locale={locale} />);
       const cls = classesOf(linkOf(html));
       expect(cls, `${locale}: the link carries its classes (the pattern found the link)`).toContain("text-xs");
       expect(cls, `${locale}: shrink-0 holds the link at its full text width`).not.toContain("shrink-0");

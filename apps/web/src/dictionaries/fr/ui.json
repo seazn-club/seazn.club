@@ -1645,6 +1645,7 @@
   "billing.passes.endedOn": "terminé le {date}",
   "billing.passOffer.title": "Event Pass",
   "billing.passOffer.note": "À partir de {price} en une fois, améliorez une seule compétition pendant {window} à compter de son premier match — et une compétition avec un pass cesse de compter dans votre limite de compétitions actives jusqu’à la fin du pass.",
+  "billing.passOffer.noteUncapped": "À partir de {price} en une fois, améliorez une seule compétition pendant {window} à compter de son premier match.",
   "billing.pitch.lead": "Un plus gros événement se prépare ? Ajoutez un pass à une compétition : {list}.",
   "billing.pitch.size": "{divisions} divisions × {entrants} équipes ou joueurs",
   "billing.pitch.sizeFormatMax": "{divisions} divisions, participants jusqu'au maximum du format",

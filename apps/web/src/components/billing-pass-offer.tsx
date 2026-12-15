@@ -51,6 +51,7 @@ export function BillingPassOffer({
   rows,
   orgSlug,
   price,
+  activeCapped,
   lead,
   dict,
   locale,
@@ -59,6 +60,9 @@ export function BillingPassOffer({
   orgSlug: string;
   /** Formatted one-time price, e.g. "$29" — priced in the org's currency. */
   price: string;
+  /** Does the viewer's own plan cap active competitions? The sentence adds "a passed competition stops counting against your limit" only
+   *  then: a plan with no limit (Pro) has nothing to stop counting against. Required, so every mount decides it. */
+  activeCapped: boolean;
   /** The ticket or the pitch, drawn between the sentence and the competitions. Optional: the card is complete without it. */
   lead?: ReactNode;
   dict: Dict;
@@ -74,7 +78,7 @@ export function BillingPassOffer({
         {t(dict, "billing.passOffer.title")}
       </h2>
       <p className="mt-1 text-sm text-slate-600">
-        {t(dict, "billing.passOffer.note", { price, window: passWindowSpan(dict, locale) })}
+        {t(dict, activeCapped ? "billing.passOffer.note" : "billing.passOffer.noteUncapped", { price, window: passWindowSpan(dict, locale) })}
       </p>
 
       {lead}
