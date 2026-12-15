@@ -217,7 +217,12 @@ export function paywallFromError(
   template: CompetitionTemplate,
 ): { feature: string; reason?: string } | null {
   if (!(err instanceof ApiV1Error) || err.code !== "PAYMENT_REQUIRED") return null;
-  const feature = String(err.extra.feature_key ?? "");
+  return paywallForFeature(String(err.extra.feature_key ?? ""), template);
+}
+
+/** The paywall a refused `feature` shows for `template`: the 402's own answer (`paywallFromError`), and the page's lock BEFORE the form (#319,
+ *  `templateLocks`), so the sheet says the same thing whether it learned it from the page or from the write. */
+export function paywallForFeature(feature: string, template: CompetitionTemplate): { feature: string; reason?: string } {
   if (feature !== "formats.double_elim") return { feature };
   const gatedStage = template.divisions
     .flatMap((division) => division.stages)
@@ -364,10 +369,16 @@ export function TemplateCard({
   onSelect,
   entrantCap = null,
   limitNextStep = "upgrade",
+  lock = null,
+  blockedBy,
 }: {
   template: CompetitionTemplate;
   msg: Msg;
   onSelect: () => void;
+  /** The feature the create of this template needs and the plan lacks (`catalogLocksForOrg`; null: none). Said on the card; the sheet opens on its paywall. */
+  lock?: string | null;
+  /** The id of the notice that says why NO create is possible now (the active-competition limit is reached): the card is off, and points at it. */
+  blockedBy?: string;
   /** The plan's places per division for this organisation (`getLimit`; null: no limit, or not read). A draw above it is said on the card. */
   entrantCap?: number | null;
   /** Where a limit the draw passes points the organiser (`useLimitStep`): the gallery reads it once for every card. */
@@ -382,12 +393,18 @@ export function TemplateCard({
   const structure = template.divisions.map((division) => templateStructureChain(msg, division)).join(" → ");
   // A field the template fixes (an any-sport template's is chosen in its sheet) that the plan cannot hold: said BEFORE the card is picked.
   const over = templateOverLimit(template.divisions.filter((division) => !isAnyDivision(division)), entrantCap);
+  const blocked = blockedBy !== undefined;
   return (
     <button
       type="button"
       onClick={onSelect}
       data-testid={`template-card-${template.key}`}
-      className="card flex flex-col items-start gap-2 p-5 text-left transition hover:border-purple-300 hover:shadow-md"
+      disabled={blocked}
+      aria-describedby={blockedBy}
+      data-blocked={blocked ? "" : undefined}
+      className={`card flex flex-col items-start gap-2 p-5 text-left transition ${
+        blocked ? "cursor-not-allowed border-dashed bg-slate-50 opacity-70" : "hover:border-purple-300 hover:shadow-md"
+      }`}
     >
       <span className="text-base font-semibold text-purple-900">{msg(template.i18n.nameKey)}</span>
       {/* `normal-case`: the house chip capitalises every word, which would title-case "Tous les sports". */}
@@ -406,9 +423,16 @@ export function TemplateCard({
           {msg("templates.gallery.overLimit", { cap: over.cap, draw: over.draw })} {msg(overLimitStepKey(limitNextStep))}
         </span>
       )}
-      <span className="text-xs font-medium text-purple-500 underline underline-offset-2">
-        {msg("templates.gallery.cta")}
-      </span>
+      {lock !== null && (
+        <span data-testid="template-card-locked" data-feature={lock} className="min-w-0 text-xs font-medium text-amber-800 [overflow-wrap:anywhere]">
+          {msg("templates.gallery.locked")}
+        </span>
+      )}
+      {!blocked && (
+        <span className="text-xs font-medium text-purple-500 underline underline-offset-2">
+          {msg("templates.gallery.cta")}
+        </span>
+      )}
     </button>
   );
 }
@@ -421,9 +445,13 @@ export function TemplateDetailSheet({
   viewerPlan,
   sports,
   entrantCap = null,
+  lock = null,
 }: {
   orgSlug: string;
   template: CompetitionTemplate;
+  /** The feature the create needs and the plan lacks (`catalogLocksForOrg`; null: none): the sheet opens on that paywall and keeps the
+   *  create off, rather than leave the refusal to the 402 after the form. The write still answers for itself. */
+  lock?: string | null;
   /** The plan's places per division (`getLimit`; null: none, or not read): said under the Structure when the draw is above it. */
   entrantCap?: number | null;
   /** The sports an any-sport template (X-BD-3) can be built on, with their variants and entrant models: the page reads them
@@ -443,7 +471,7 @@ export function TemplateDetailSheet({
   const [startsOn, setStartsOn] = useState("");
   const [endsOn, setEndsOn] = useState("");
   const [error, setError] = useState<string | null>(null);
-  const [paywall, setPaywall] = useState<{ feature: string; reason?: string } | null>(null);
+  const [paywall, setPaywall] = useState<{ feature: string; reason?: string } | null>(() => (lock !== null ? paywallForFeature(lock, template) : null));
   // Set when the public-dashboard cap turned this create private (T20). NOT an
   // error — the competition exists — so it replaces the form with a note and a
   // way onward, exactly as the blank wizard does, instead of redirecting into a
@@ -475,6 +503,7 @@ export function TemplateDetailSheet({
 
   async function submit(e: React.FormEvent) {
     e.preventDefault();
+    if (lock !== null) return; // The paywall above says why; the button is off, and an Enter in a field stops here.
     setError(null);
     setPaywall(null);
     // Same client-side guard as the blank wizard, and the same reason: the
@@ -605,7 +634,7 @@ export function TemplateDetailSheet({
           <button
             type="submit"
             form="template-detail-form"
-            disabled={busy || !name.trim() || tooFar || (anyDivision !== undefined && choice === null)}
+            disabled={busy || lock !== null || !name.trim() || tooFar || (anyDivision !== undefined && choice === null)}
             data-testid="template-detail-submit"
             className="btn btn-primary min-h-11"
           >
@@ -754,11 +783,18 @@ export function TemplateGallery({
   viewerPlan,
   sports,
   entrantCap = null,
+  createLimit = null,
+  templateLocks = {},
 }: {
   orgSlug: string;
   /** The plan's places per division for this organisation, from `getLimit` (null: no limit, or not read). Each card and the sheet say
    *  when a template's draw is above it. */
   entrantCap?: number | null;
+  /** Set when the organisation's active-competition limit is already reached (`activeQuotaState`): every create, template or blank, would
+   *  be refused with a 402, so the gallery says so up front and takes the cards off (#319). null: room left, no limit, or not read. */
+  createLimit?: { used: number; max: number } | null;
+  /** Template key -> the feature its create needs and the plan lacks (`catalogLocksForOrg`). Said on the card; the sheet opens on the paywall. */
+  templateLocks?: Readonly<Record<string, string>>;
   /** The org the blank form's description editor uploads images to. */
   orgId: string;
   /** The sport catalogue for an any-sport template's sheet (X-BD-3), as the new-division page reads it. */
@@ -794,10 +830,18 @@ export function TemplateGallery({
     );
 
   const selected = detailKey ? templates.find((t) => t.key === detailKey) ?? null : null;
+  // The reason no card can be picked while the active-competition limit is reached, and what the card points at (`aria-describedby`).
+  const blockedBy = createLimit !== null ? "template-create-blocked" : undefined;
 
   return (
     <div className="space-y-5" data-testid="template-gallery">
       <p className="text-sm text-slate-500">{msg("templates.gallery.subtitle")}</p>
+      {createLimit !== null && (
+        <div id={blockedBy} role="status" data-testid="template-create-blocked" className="min-w-0 space-y-3 rounded-lg border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900">
+          <p className="font-medium [overflow-wrap:anywhere]">{msg("templates.gallery.blocked", { used: createLimit.used, max: createLimit.max })}</p>
+          <UpgradeGate feature="competitions.max_active" viewerPlan={viewerPlan} />
+        </div>
+      )}
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
         {/* FIRST in the grid, ahead of the catalog: "build your own" is the
             path an organiser whose event is not one of the nine named formats
@@ -813,8 +857,10 @@ export function TemplateGallery({
         <button
           type="button"
           onClick={() => setMode("blank")}
+          disabled={blockedBy !== undefined}
+          aria-describedby={blockedBy}
           data-testid="template-start-blank"
-          className="card card-blank-start flex flex-col items-start gap-2 p-5 text-left transition"
+          className={`card card-blank-start flex flex-col items-start gap-2 p-5 text-left transition ${blockedBy !== undefined ? "cursor-not-allowed opacity-70" : ""}`}
         >
           <span className="text-base font-semibold text-slate-700">
             {msg("templates.gallery.startBlank.title")}
@@ -829,6 +875,8 @@ export function TemplateGallery({
             onSelect={() => setDetailKey(template.key)}
             entrantCap={entrantCap}
             limitNextStep={limitNextStep}
+            lock={templateLocks[template.key] ?? null}
+            blockedBy={blockedBy}
           />
         ))}
       </div>
@@ -841,6 +889,7 @@ export function TemplateGallery({
           publicDashboardUpgrade={publicDashboardUpgrade}
           viewerPlan={viewerPlan}
           entrantCap={entrantCap}
+          lock={templateLocks[selected.key] ?? null}
         />
       )}
     </div>

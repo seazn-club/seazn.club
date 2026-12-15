@@ -67,7 +67,7 @@ describe("BillingPassOffer: the lead and the button label (PR 6 Task 11)", () =>
 
   it("draws the lead after the price sentence and before the competitions", () => {
     const at = (needle: string) => withLead.indexOf(needle);
-    expect(at("data-test-lead")).toBeGreaterThan(at("From $29 once"));
+    expect(at("data-test-lead")).toBeGreaterThan(at("For $29 once"));
     expect(at("data-test-lead")).toBeLessThan(at("Summer League"));
   });
 
@@ -82,7 +82,7 @@ describe("BillingPassOffer: the sentence says how long the pass lasts (plan C2b)
   const text = (html: string) => html.replace(/<!-- -->/g, "").replace(/<[^>]+>/g, " ").replace(/\s+/g, " ");
   it("reads the approved English sentence with the window from the constants", () => {
     expect(text(render(ROWS))).toContain(
-      `From $29 once, upgrade a single competition for ${PASS_WINDOW_DAYS} days from its first match — and a competition with a pass stops counting against your active-competition limit until the pass ends.`,
+      `For $29 once, upgrade a single competition for ${PASS_WINDOW_DAYS} days from its first match — and a competition with a pass stops counting against your active-competition limit until the pass ends.`,
     );
   });
 

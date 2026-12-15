@@ -137,9 +137,19 @@ export async function listCompetitions(
 // this is the SAME pre-transaction check createCompetition itself runs below
 // — reused, not restated, so the two can never disagree about the boundary.
 export async function assertActiveQuota(auth: AuthCtx): Promise<void> {
-  const count = await countActiveCompetitions(auth.orgId);
-  const { ok } = await withinLimit(auth.orgId, "competitions.max_active", count + 1);
-  if (!ok) throw new PaymentRequiredError("competitions.max_active");
+  const { full } = await activeQuotaState(auth.orgId);
+  if (full) throw new PaymentRequiredError("competitions.max_active");
+}
+
+/**
+ * The question `assertActiveQuota` asks, as an ANSWER: how many active competitions the organisation has, its limit, and whether one more
+ * would be refused. The create page reads it before the organiser has typed anything (#319), and the refusal above reads the same function,
+ * so the page's "full" and the write's 402 cannot disagree. `limit` is null when the plan has none.
+ */
+export async function activeQuotaState(orgId: string): Promise<{ used: number; limit: number | null; full: boolean }> {
+  const used = await countActiveCompetitions(orgId);
+  const { ok, limit } = await withinLimit(orgId, "competitions.max_active", used + 1);
+  return { used, limit, full: !ok };
 }
 
 /**

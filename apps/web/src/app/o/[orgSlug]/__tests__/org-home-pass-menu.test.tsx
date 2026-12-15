@@ -1,6 +1,6 @@
 // The dashboard card menu's Event Pass offer, rendered (v17 gap #353).
 //
-// The menu offered "Event Pass — from $29" on EVERY un-passed competition an
+// The menu offered "Event Pass — $29" on EVERY un-passed competition an
 // editor could see, including ones that were finished or archived. The checkout
 // route refuses those with a 410 — but a live button that leads to a refusal is
 // still a promise the product cannot keep.
@@ -31,6 +31,10 @@ const h = vi.hoisted(() => ({
   // The held-pass rows the page's one query answers with. Empty for every case that is about the OFFER (a held pass suppresses it and
   // would make those pass for the wrong reason); the case at the foot sets one.
   passRows: [] as Array<{ competition_id: string; pass_key: string; status: string; pass_live: boolean }>,
+  // The plan table the page's REAL `sellablePassRungs` reads (`plan_entitlements`): the pass rung's rows and the plan's. Empty means a plan the
+  // pass beats nowhere. `entitlementReads` counts how often it was asked, so "once per page, never per card" is a number and not a comment.
+  entitlements: [] as Array<{ plan_key: string; feature_key: string; bool_value: boolean | null; int_value: number | null }>,
+  entitlementReads: 0,
   // The Event Pass sale (discount switch, Task 3c): what the setting read answers, how often it was asked, and whether it fails.
   salePercent: null as number | null,
   otherSales: false,
@@ -70,6 +74,11 @@ vi.mock("@/lib/db", () => ({
   sql: (strings: TemplateStringsArray | unknown[], ...vals: unknown[]) => {
     void vals;
     if (!Array.isArray(strings) || !("raw" in strings)) return { __fragment: strings };
+    // The plan table read (`rungsExceedingPlan`) is told apart by the table it names; every other tagged query is the held-pass read.
+    if ((strings as readonly string[]).join("?").includes("plan_entitlements")) {
+      h.entitlementReads++;
+      return Promise.resolve(h.entitlements);
+    }
     return Promise.resolve(h.passRows);
   },
 }));
@@ -148,6 +157,8 @@ const onPage = (html: string) => html.includes('data-menu-href="/o/riverside/c/s
 const offersPass = (html: string) => html.includes('data-menu-href="/o/riverside/c/summer-league/upgrade"');
 
 beforeEach(() => {
+  h.entitlements = [];
+  h.entitlementReads = 0;
   h.planKey = "community";
   h.canEdit = true;
   h.competitions = [comp()];
@@ -158,6 +169,64 @@ beforeEach(() => {
   h.failSaleRead = false;
   h.currency = "usd";
   h.locale = "en";
+});
+
+// #262 (owner ruling 2026-12-15): the pass is offered to Pro wherever a rung beats Pro, the rule the competition layout already uses
+// (`sellablePassRungs`). The page runs the REAL helper over a doubled plan table, so the item follows the table and not a flag.
+describe("the card menu offers the pass to a paid plan only where a rung beats it", () => {
+  // Inputs, not expectations: a pass that is bigger than Pro on one axis, and one that is not.
+  const BEATS_PRO = [
+    { plan_key: "event_pass", feature_key: "divisions.per_competition.max", bool_value: null, int_value: 64 },
+    { plan_key: "pro", feature_key: "divisions.per_competition.max", bool_value: null, int_value: 10 },
+  ];
+  const BEATS_NOTHING = [
+    { plan_key: "event_pass", feature_key: "divisions.per_competition.max", bool_value: null, int_value: 4 },
+    { plan_key: "pro", feature_key: "divisions.per_competition.max", bool_value: null, int_value: 10 },
+  ];
+
+  it("offers it on a Pro competition when the pass beats Pro", async () => {
+    h.planKey = "pro";
+    h.entitlements = BEATS_PRO;
+    expect(offersPass(await render())).toBe(true);
+  });
+
+  it("offers nothing on a Pro competition when the pass beats Pro nowhere (the positive pair above makes this absence mean something)", async () => {
+    h.planKey = "pro";
+    h.entitlements = BEATS_NOTHING;
+    const html = await render();
+    expect(onPage(html), "the card is there").toBe(true);
+    expect(offersPass(html)).toBe(false);
+    expect(h.entitlementReads, "the table was asked").toBe(1);
+  });
+
+  it("never re-sells a pass the competition already holds, and the seal is drawn", async () => {
+    h.planKey = "pro";
+    h.entitlements = BEATS_PRO;
+    h.passRows = [{ competition_id: "comp-1", pass_key: "event_pass", status: "live", pass_live: true }];
+    const html = await render();
+    expect(html).toContain('data-pass-held-rung="event_pass"');
+    expect(offersPass(html)).toBe(false);
+  });
+
+  it("asks the plan table ONCE per page, however many competitions are listed, and not at all on Community", async () => {
+    h.planKey = "pro";
+    h.entitlements = BEATS_PRO;
+    h.competitions = [comp(), comp({ id: "comp-2", slug: "winter-league", name: "Winter League" }), comp({ id: "comp-3", slug: "spring-cup", name: "Spring Cup" })];
+    const html = await render();
+    expect(html.match(/data-menu-href="\/o\/riverside\/c\/[a-z-]+\/upgrade"/g)?.length, "all three cards carry the offer").toBe(3);
+    expect(h.entitlementReads).toBe(1);
+    h.entitlementReads = 0;
+    h.planKey = "community";
+    await render();
+    expect(h.entitlementReads, "the whole ladder is sellable on Community: no query").toBe(0);
+  });
+
+  it("a viewer who cannot edit is offered nothing on Pro either", async () => {
+    h.planKey = "pro";
+    h.entitlements = BEATS_PRO;
+    h.canEdit = false;
+    expect(offersPass(await render())).toBe(false);
+  });
 });
 
 describe("the dashboard card menu offers the pass only while it could apply", () => {
@@ -229,7 +298,7 @@ describe("the seal on a held card names a rung that is sold", () => {
   });
 });
 
-// The menu item's label is the pass's "from" price (discount switch, Task 3c): while the Event Pass sale is on the pass checkout charges the
+// The menu item's label is the pass's price (discount switch, Task 3c): while the Event Pass sale is on the pass checkout charges the
 // sale, so the label quotes the buyer's price with the dictionary's "N% off" (a menu label is a string: the struck-through component cannot go
 // in it). The page's own read is driven end to end: the REAL page, the REAL `passSalePercent` over a doubled setting read.
 describe("the card menu's pass label under the Event Pass sale", () => {
@@ -300,7 +369,7 @@ describe("the card menu's pass label under the Event Pass sale", () => {
     expect(labelOf(html)).toBe(menuBuy("$29.99"));
   });
 
-  it("no offer, no read: a reader who cannot edit, and a paid plan, see no pass item and the setting is not read for it", async () => {
+  it("no offer, no read: a reader who cannot edit, and a paid plan the pass does not beat, see no pass item and the setting is not read for it", async () => {
     h.salePercent = 50;
     h.canEdit = false;
     let html = await render();

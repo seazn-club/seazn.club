@@ -70,11 +70,6 @@ export function TicketStubs({
             {tier.tier}
           </p>
           <p className="mk-display my-1 text-4xl font-bold tabular-nums text-[var(--mk-cream)]">
-            {tier.prefix ? (
-              <span className="mr-1 align-middle text-xs font-semibold uppercase tracking-[0.12em] text-[#b7aede]">
-                {tier.prefix}
-              </span>
-            ) : null}
             {discount && tier.tier === passName ? (
               <DiscountedPrice
                 fullMinor={lowestPassRung(currency).amountMinor}

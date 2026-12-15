@@ -6,6 +6,8 @@ import { CalendarRange, Radio, Settings } from "lucide-react";
 import { requireCompetitionPage } from "@/server/page-auth";
 import { getCompetition, openStagesOf } from "@/server/usecases/competitions";
 import { listDivisions } from "@/server/usecases/divisions";
+import { divisionSlotsState } from "@/server/usecases/division-slots";
+import { CompetitionUpgradeGate } from "@/components/competition-upgrade-gate";
 import { listDivisionCardStats, formatLabel } from "@/server/usecases/card-stats";
 import { CardMenu } from "@/components/ui/card-menu";
 import { resolveLogoUrl } from "@/server/public-site/data";
@@ -65,9 +67,15 @@ export default async function CompetitionPage({
   const id = page.competition.id;
   const locale = await resolveLocale();
   const dict = await getDictionary(locale, "ui");
-  const [competition, divisions, stats, desk, currency, [subRow], passRow] = await Promise.all([
+  const [competition, divisions, slots, stats, desk, currency, [subRow], passRow] = await Promise.all([
     getCompetition(auth, id),
     listDivisions(auth, id),
+    // #30: where the competition stands against its plan's division limit, for the header's "{count} of {max}" and for "Add division"
+    // when the limit is reached. The same count the create charges on; a failed read says nothing and the page is as it was.
+    divisionSlotsState(auth, id).catch((err: unknown) => {
+      log.error({ event: "division_slots_failed", competitionId: id, err }, "division_slots_failed");
+      return null;
+    }),
     listDivisionCardStats(auth, id),
     // Spec §Error handling: a summary failure never blanks the page.
     getCompetitionDesk(auth, id).catch((err: unknown) => {
@@ -117,6 +125,8 @@ export default async function CompetitionPage({
     canEdit,
     frozen: !!competition.frozen,
   });
+  // #30: the division limit is reached (the count the create charges on, one more would be refused). false when the read failed or the plan has none.
+  const addBlocked = slots?.full === true;
   // F5 fix: DivisionLedger's own "is this kick-off past?" check (its
   // nextLine) needs a fixed instant, never `Date.now()` read inside its own
   // render (react-hooks/purity). `desk.now` already IS that instant — every
@@ -346,7 +356,14 @@ export default async function CompetitionPage({
               {/* C4 fix (review round 3): was a bare `{n} divisions` — "1
                   divisions" on a fresh competition. `plural()` picks the
                   `.one`/`.other` dictionary form via Intl.PluralRules. */}
-              <span>{plural(dict, "desk.masthead.divisions", divisions.length, locale)}</span>
+              {/* #30: with a plan limit, "{count} of {max} divisions" (the count is the slots the limit is charged on, archived divisions that
+                  hold results included, so it can read above the list below, and the reason under the heading says why). The plural form
+                  follows the MAX ("1 of 4 divisions"), the count is passed as a variable. No limit: the text above, unchanged. */}
+              <span data-testid="desk-masthead-divisions">
+                {slots !== null && slots.limit !== null
+                  ? plural(dict, "desk.masthead.divisionsOf", slots.limit, locale, { count: slots.used, max: slots.limit })
+                  : plural(dict, "desk.masthead.divisions", divisions.length, locale)}
+              </span>
             </div>
           </div>
           {/* Header actions.
@@ -519,8 +536,8 @@ export default async function CompetitionPage({
               wrapperClassName="max-md:order-5"
               href={routes.competitionUpgrade(orgSlug, compSlug)}
               buyLabel={t(dict, "pass.entry.buy", {
-                // The ladder's FLOOR, derived — the copy says "from" and this
-                // link leads to the page where the rung is actually chosen. While the Event Pass sale is on it is the buyer's price with
+                // The ladder's FLOOR, derived — the one rung sold today, so the
+                // price is the pass's, with no "from". The link leads to the page that confirms the rung. While the Event Pass sale is on it is the buyer's price with
                 // its "N% off" (a link label is a string, so `inlineSalePrice`, not the struck-through component).
                 price: inlineSalePrice({ fullMinor: lowestPassRung(currency).amountMinor, percent: passSale, currency, dict }),
               })}
@@ -584,12 +601,32 @@ export default async function CompetitionPage({
               {/* Finished competition: a quiet link, not the primary button - adding a division reopens the competition (the
                   phase recomputes), so it stays possible, but it is no longer what the page is for. Completed / archived: not
                   offered at all (`chrome.addDivision` is "none"; the write answers 409 COMPETITION_ENDED). */}
-              {chrome.addDivision === "primary" && (
+              {/* #30: at the plan's division limit the create would be refused (402), so the action is off and the reason sits under this heading.
+                  The write stays the authority: this only stops offering a door that is shut. */}
+              {chrome.addDivision === "primary" && addBlocked && (
+                <button type="button" disabled aria-describedby="desk-add-division-limit" data-testid="desk-add-division" data-variant="primary" className="btn btn-primary">
+                  + {t(dict, "action.addDivision")}
+                </button>
+              )}
+              {/* The finished-phase quiet link stays quiet when it is shut: its own demoted styling and its own label, greyed out. */}
+              {chrome.addDivision === "quiet" && addBlocked && (
+                <button
+                  type="button"
+                  disabled
+                  aria-describedby="desk-add-division-limit"
+                  data-testid="desk-add-division"
+                  data-variant="quiet"
+                  className="inline-flex cursor-not-allowed items-center text-sm font-medium text-slate-400 max-md:min-h-11"
+                >
+                  {t(dict, "action.addAnotherDivision")}
+                </button>
+              )}
+              {chrome.addDivision === "primary" && !addBlocked && (
                 <Link href={routes.divisionNew(orgSlug, compSlug)} data-testid="desk-add-division" data-variant="primary" className="btn btn-primary">
                   + {t(dict, "action.addDivision")}
                 </Link>
               )}
-              {chrome.addDivision === "quiet" && (
+              {chrome.addDivision === "quiet" && !addBlocked && (
                 <Link
                   href={routes.divisionNew(orgSlug, compSlug)}
                   data-testid="desk-add-division"
@@ -600,10 +637,18 @@ export default async function CompetitionPage({
                 </Link>
               )}
             </div>
+            {chrome.addDivision !== "none" && addBlocked && slots !== null && slots.limit !== null && (
+              <div id="desk-add-division-limit" role="status" data-testid="desk-add-division-limit" className="mb-3 min-w-0 space-y-2 rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">
+                <p className="font-medium [overflow-wrap:anywhere]">{t(dict, "desk.addDivision.atLimit", { max: slots.limit })}</p>
+                {/* Archived divisions that hold results keep their slot (V354): said when one is, so a list shorter than the limit is not a mystery. */}
+                {slots.archivedHolders > 0 && <p className="text-xs [overflow-wrap:anywhere]">{t(dict, "division.limit.archivedCount")}</p>}
+                <CompetitionUpgradeGate feature="divisions.per_competition.max" compact />
+              </div>
+            )}
             {divisions.length === 0 ? (
               <div className="card p-6 text-center text-sm text-slate-500">
                 <p>{t(dict, "card.empty.divisions")}</p>
-                {chrome.addDivision !== "none" && (
+                {chrome.addDivision !== "none" && !addBlocked && (
                   <Link href={routes.divisionNew(orgSlug, compSlug)} className="btn btn-primary mt-4">
                     {t(dict, "card.empty.divisions.cta")}
                   </Link>

@@ -233,6 +233,9 @@ export const APPROVED_PLANS_PASS: ApprovedParagraph[] = [
 // lines and says the comparison lists every row: `PASS_COMPARE_ROWS.map` is unfiltered, only the pass COLUMNS are), 'one pass, one competition' ("a second cannot be
 // added to it": true with the pass on or off sale) and the example (Autumn Open "holds" the pass).
 export const APPROVED_EVENT_PASS_INVENTORY: string[] = [
+  // Re-digested by the implementer 2026-12-15 (pl-p1 #21; owner approved 2026-12-15): surface 33, the Where-you-see-it bullet for the overview button, now says
+  // 'the Event Pass button, with the price', because the button no longer prints "from" (one pass rung: the dictionary's pass.entry.buy is 'Event Pass — {price}').
+  // Read against dictionaries/en/ui.json and lib/pass-cta.ts; no figure or claim moved, only the button's label.
   // Re-approved by the implementer 2026-12-15 (plan-billing-redesign PR 6, Task 11; owner-approved 2026-12-15): one paragraph added at the end of the Pro offer block (surface 40, one surface more than before; surface 39 is the Pro offer paragraph unchanged, its closing `{{/onsale}}` now sits after the new paragraph): on Plan & Billing, under Event Pass, an owner on Pro is shown the same offer, a line naming only what the pass raises for the plan and an Add a pass button for each competition that can take one. Read against app/o/[orgSlug]/settings/billing/page.tsx (`passOfferable`, `passAxes`, `passKind`) and lib/billing-pass-pitch.ts: the pitch lists only the axes where the pass beats the resolved plan, and a paid plan the pass adds nothing to is offered nothing.
   // Fix round 1 of Task 11 (same date; owner-approved 2026-12-15) re-digests both surfaces: the Pro offer paragraph (surface 39) now lists every axis the derived pitch can name, the divisions, the teams or players, the courts streamed at once, streams to your own channel and the platform fee, with the plan tokens for each figure (courts and own channel were missing), and says nothing is offered where the pass raises none of them; the paragraph after it (surface 40) says the offer is shown to an owner whose organisation is on its own bill, and that an owner covered by someone else's bill is shown no offer and keeps the passes already bought listed. Read against lib/billing-pass-pitch.ts (`passPitchAxes`: size, courts, ownChannel, fee) and the billing page (`passOfferable = isOwner && !isGuestOwner`, R3: past purchases stay for a covered owner). The own-channel line follows owner ruling B: Pro keeps paying one credit per own-channel stream.
   // Re-approved by the implementer for the Enterprise removal, 2026-12-14 (plan-limits PR 5 E3b; owner read pending), Enterprise removed from every surface: the Pro offer paragraph (surface 39) no longer ends with the two sentences about a plan above Pro; the pass is offered on Pro exactly as the paragraph says before them (lib/pass-vs-plan.ts).
@@ -286,7 +289,7 @@ export const APPROVED_EVENT_PASS_INVENTORY: string[] = [
   "40fbc88927e20225",
   "73aa826ddff87619",
   "ac7b23bcac8cc768",
-  "04f19471d6641a4d",
+  "2d831d585759b84c",
   "2c71ecc7e7b6fd93",
   "a0aa3d50e6ac79e4",
   "267ed8149cbec988",
@@ -333,7 +336,8 @@ export const APPROVED_PLANS_INVENTORY: string[] = [
   "bc2337dbe88e419f",
   "88512b93d4dbd387",
   "c6896e734d6f2567",
-  "c5ef9bdb9a56ac07",
+  // Re-digested by the implementer 2026-12-15 (pl-p1 #25 follow-up; owner approved 2026-12-15): surface 4, the opening paragraph, now says live streaming 'from an Android phone' (was 'from a phone'), because the camera app that streams from a phone is Android-only. Read against the marketing streaming copy; no figure, limit or plan claim moved. Remote scoring 'from any phone' is unchanged: it is a web link.
+  "465c70e8d1d04f44",
   "a1330a9ad92e694e",
   "fffb7fb8767c562c",
   "811f08f8c505f9dc",
@@ -782,6 +786,8 @@ export const APPROVED_CREATE_ORG_INVENTORY: string[] = [
 // at the foot of the page under the archive-not-delete sentence. Its words are unchanged; it is now inside the buying section's own on-sale block, so it
 // has no block of its own. Read against the page.
 export const APPROVED_BUY_PASS_INVENTORY: string[] = [
+  // Re-digested by the implementer 2026-12-15 (pl-p1 #21; owner approved 2026-12-15): surface 6, step 1 of buying, now says 'choose the Event Pass button, which shows the
+  // price' (the button no longer prints "from": one pass rung, pass.entry.buy is 'Event Pass — {price}'). Only the button's label moved.
   // Re-approved by the implementer 2026-12-15 (plan-billing-redesign PR 6, Task 11; owner-approved 2026-12-15): the "Buy it" steps (surface 7) name the button on Plan & Billing as "Add a pass" (it read "Upgrade — from"): each competition the offer lists links to its own upgrade page with that label (components/billing-pass-offer.tsx, dictionary key billing.pitch.cta). Nothing else in the steps moved.
   // Re-approved by the implementer for the Enterprise removal, 2026-12-14 (plan-limits PR 5 E3b; owner read pending), Enterprise removed from every surface: the 'Your plan already covers it' bullet (surface 18) names Pro only; the upgrade page's own line for a plan that already covers everything is not reachable from a plan a customer can hold (lib/pass-vs-plan.ts).
   // REGENERATED 2026-12-08 (plan-limits C2b): the pass's length is read from lib/event-pass-window.ts through the `{{pass:...}}` help tokens, no longer from a
@@ -792,7 +798,7 @@ export const APPROVED_BUY_PASS_INVENTORY: string[] = [
   "1fae9072aac938de",
   "da2c0e6e1cdb899a",
   "96ef6868cf0aa234",
-  "4a8e5f0ba504e40f",
+  "089401a6d33dc26a",
   "0a6600ce9f63560a",
   "244042365e1e3e62",
   "b7a74fc45ac93040",

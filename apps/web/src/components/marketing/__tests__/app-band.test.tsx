@@ -30,7 +30,7 @@ vi.mock("next/navigation", async (importOriginal) => ({
 }));
 // The home page's own reads (session, prices, quick match): none of them decides anything about the band.
 vi.mock("@/lib/auth", () => ({ getCurrentUser: async () => null }));
-vi.mock("@/lib/currency-server", () => ({ preferredCurrency: async () => "usd" }));
+vi.mock("@/lib/currency-server", () => ({ preferredCurrency: async () => "usd", orgSubscriptionCurrency: async () => null }));
 vi.mock("@/lib/pricing-matrix-server", () => ({ loadPricingMatrix: async () => ({}) }));
 vi.mock("@/server/usecases/quick-match-recent", () => ({ readRecentQuickMatches: async () => [] }));
 vi.mock("@/server/usecases/quick-match-sports", () => ({ listQuickMatchSports: async () => [] }));
@@ -40,7 +40,7 @@ const LABEL = "Seazn Club Mobile App";
 
 // The owner's approved English (2026-11-25), typed from the task brief: the oracle, never read back from the product.
 const APPROVED = {
-  "home.app": ["Your phone is the camera and the scorer", LABEL, "Scan your organiser’s code to stream a match with the score on screen, or to score it."],
+  "home.app": ["Your Android phone is the camera and the scorer", LABEL, "Scan your organiser’s code to stream a match with the score on screen, or to score it."],
   "product.streaming.app": ["Put the camera in your pocket", LABEL, "Scan a match or court code, then hold Go live. No laptop, no capture card."],
   "product.matchday.app": ["One phone follows the court", LABEL, "Scan a court code once. It goes live when a match starts and stops when it ends."],
   "product.remote.app": ["Score from the app too", LABEL, "Scan your organiser’s scoring code and score every point, ball or goal. The browser pad still works."],

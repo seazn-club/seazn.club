@@ -1,6 +1,7 @@
 ---
-title: What do you need to live stream a club match from a phone?
-description: A phone, a tripod, power and a steady upload connection. A checklist for streaming a club match without a laptop or capture card.
+title: What do you need to live stream a club match from an Android phone?
+seoTitle: What you need to live stream a club match from an Android phone
+description: An Android phone, a tripod, power and a steady upload connection. A checklist for streaming a club match without a laptop or capture card.
 date: 2026-11-25
 author: Seazn
 topic: streaming

@@ -2,7 +2,7 @@
 //
 // An offer is a line of the page (a paragraph, a list item, a table row, a heading) that names a pass AND carries an offer word: buy,
 // purchase, get, grab, pay, order, sign up, checkout, "be bought", offered, a price or cost, "the pricing page", the one-time payment, or
-// the console's own offer labels. A page that
+// the console's own offer label. A page that
 // explains a pass someone ALREADY HOLDS (when it stops, what it adds, how it comes off a Pro invoice) is not an offer and stays; the
 // switch gates new sales only. The sweep renders EVERY help article through the real switch layer with the pass off and fails on any
 // such line, unless the line is only a phrase in EXPLAINS below (each gives its reason, and each must still be found, so
@@ -29,11 +29,11 @@ const registry = (passOn: boolean): Registry =>
 const PASS_WORD = /\bEvent Pass(?:es)?\b|\b(?:a|an|the|your|this|that|one|each|its|every|any|no) pass(?:es)?\b|\bpasses\b/i;
 /**
  * A line offers it: buy / purchase / get / grab / pay / order in any non-past form, "sign up", "checkout", "be bought", "offered", a price or
- * cost, the one-time payment, or the console's own offer labels. The detector is a word list: a phrasing outside it is not seen, and the
+ * cost, the one-time payment, or the console's own offer label. The detector is a word list: a phrasing outside it is not seen, and the
  * count of pages that carry an on-sale block (below) is what notices a page that stops hiding its offer.
  */
 const OFFER_WORD =
-  /\b(?:buy|buys|buying|purchase|purchases|purchasing|is bought|are bought|be bought|gets?|getting|grabs?|grabbing|pay|pays|paying|checkout|orders?|ordering|sign(?:s|ing)? up|offered|offers?|prices?|costs?|pricing page)\b|one-time payment|Event Pass — from|Upgrade — from|Buy the pass/i;
+  /\b(?:buy|buys|buying|purchase|purchases|purchasing|is bought|are bought|be bought|gets?|getting|grabs?|grabbing|pay|pays|paying|checkout|orders?|ordering|sign(?:s|ing)? up|offered|offers?|prices?|costs?|pricing page)\b|one-time payment|Buy the pass/i;
 
 /** The Markdown as a reader sees it, one entry per line: images and link targets gone, emphasis marks gone. */
 function unitsOf(markdown: string): string[] {
@@ -131,7 +131,7 @@ describe("with the Event Pass off sale, no help page offers it", () => {
     "buy", "buys", "buying", "purchase", "purchases", "purchasing", "is bought", "are bought", "be bought",
     "get", "gets", "getting", "grab", "grabs", "grabbing", "pay", "pays", "paying", "checkout",
     "order", "orders", "ordering", "sign up", "signs up", "signing up", "offered", "offer", "offers",
-    "price", "prices", "cost", "costs", "pricing page", "one-time payment", "Event Pass — from", "Upgrade — from", "Buy the pass",
+    "price", "prices", "cost", "costs", "pricing page", "one-time payment", "Buy the pass",
   ];
   it("every offer word the detector knows is found in a planted sentence about the pass, and its absence is not an offer", () => {
     for (const phrase of OFFER_PHRASES) {

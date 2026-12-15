@@ -49,13 +49,13 @@ function SportArt({ dict, lang }: ArtProps) {
         <div className="mkf-bug-r">
           <span className="mkf-srv" />
           <span className="mkf-nm">{A}</span>
-          <b>21</b>
+          <b>15</b>
           <b className="mkf-cur">11</b>
         </div>
         <div className="mkf-bug-r">
           <span className="mkf-srv mkf-off" />
           <span className="mkf-nm">{B}</span>
-          <b>18</b>
+          <b>12</b>
           <b className="mkf-cur">7</b>
         </div>
       </div>
@@ -214,13 +214,13 @@ function LiveArt({ dict }: ArtProps) {
         </div>
         <div className="mkf-pub-r">
           <span>{A}</span>
-          <b>21</b>
-          <b>19</b>
+          <b>15</b>
+          <b>11</b>
         </div>
         <div className="mkf-pub-r">
           <span>{B}</span>
-          <b>18</b>
-          <b>17</b>
+          <b>12</b>
+          <b>7</b>
         </div>
         <p className="mkf-cap">{t(dict, "home.flow.live.publicCap")}</p>
       </div>
@@ -275,7 +275,7 @@ function WinnerArt({ dict }: ArtProps) {
         <div>
           <small>{t(dict, "home.flow.winner.final")}</small>
           <b>{A}</b>
-          <span>{t(dict, "home.flow.winner.beat", { loser: B, score: "21-18, 21-16" })}</span>
+          <span>{t(dict, "home.flow.winner.beat", { loser: B, score: "15-12, 15-10" })}</span>
         </div>
       </div>
       <table className="mkf-tbl">

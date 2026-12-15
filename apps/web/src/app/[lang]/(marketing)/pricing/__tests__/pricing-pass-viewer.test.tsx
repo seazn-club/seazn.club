@@ -3,7 +3,7 @@
 // The ticket used to tell a signed-in Pro reader that a pass "would sit dormant". That is false: a pass overlays any plan and takes the better
 // value per axis (lib/entitlements.ts). A paid reader now gets the PITCH instead (the same sentence Plan & Billing prints, built by
 // `lib/billing-pass-pitch.ts` from the plan table, never a second copy), and a button "Add a pass · {price}" that takes them to their own Plan &
-// Billing pass section (the console hides the pass under a paid plan, so `/dashboard` would be a dead end). Only the reader Plan & Billing would
+// Billing pass section (the section that quotes the pitch and picks the competition the pass is bought for; `/dashboard` does neither). Only the reader Plan & Billing would
 // offer a pass to (`canBuyPass`: the org's owner, who pays its bill) sees either. A Community reader keeps "Pick a competition"; a signed-out one
 // keeps the signup link.
 //
@@ -16,6 +16,8 @@ import { renderToStaticMarkup } from "react-dom/server";
 const h = vi.hoisted(() => ({
   /** The signed-in reader's resolved plan, their role in the active org and whether they pay its bill; null for a signed-out visitor. */
   viewer: null as null | { planKey: "community" | "pro"; role?: string; isPayer?: boolean },
+  /** The currency the active organisation's subscription quotes (#21): what the app charges in, whatever the visitor's own guess. null: no subscription currency. */
+  orgCurrency: null as "usd" | "eur" | null,
   rows: [] as { plan_key: string; feature_key: string; bool_value: boolean | null; int_value: number | null }[],
   /** The active organisation's competitions a pass could be bought for (the rows of `hasPassCandidate`'s query). */
   candidates: [{ one: 1 }] as { one: number }[],
@@ -41,7 +43,11 @@ vi.mock("@/lib/db", () => ({
     );
   },
 }));
-vi.mock("@/lib/currency-server", () => ({ preferredCurrency: async () => "usd" }));
+// The visitor's own guess is dollars; a named organisation quotes its subscription's currency, as `lib/currency-server.ts` does.
+vi.mock("@/lib/currency-server", () => ({
+  orgSubscriptionCurrency: async (orgId: string) => (orgId === "org-1" ? h.orgCurrency : null),
+  preferredCurrency: async (orgId: string | null) => (orgId === "org-1" ? h.orgCurrency ?? "usd" : "usd"),
+}));
 vi.mock("@/lib/auth", () => ({
   getCurrentUser: async () => (h.viewer ? { id: "user-1" } : null),
   getUserOrgs: async () => (h.viewer ? [{ id: "org-1", slug: "riverside", role: h.viewer.role ?? "owner" }] : []),
@@ -151,8 +157,45 @@ const size = (divisions: number, entrants: number) => t(ui, "billing.pitch.size"
 
 afterEach(() => {
   h.viewer = null;
+  h.orgCurrency = null;
   h.candidates = [{ one: 1 }];
   h.discounts = { stream_credit_packs: null, pro: null, event_pass: null };
+});
+
+// #21: the ticket's price is quoted in the currency the APP quotes, so a reader who pays in euros is not shown dollars on the page that sells them the pass.
+describe("/pricing prices the pass in the viewer's organisation's currency", () => {
+  it("a signed-in Pro reader whose organisation pays in euros is quoted euros, and a signed-out visitor the guess", async () => {
+    h.viewer = { planKey: "pro" };
+    h.orgCurrency = "eur";
+    const cta = anchorOf(await render(TABLE), 'data-pass-column-cta="console"');
+    expect(cta?.text, "the button names the euro price").toBe(t(enUi as unknown as Dict, "billing.pitch.cta", { price: PASS_FLOOR_SALE_AT_50.eur.list }));
+    expect(cta?.text, "and not the dollar one").not.toContain(PASS_FLOOR_SALE_AT_50.usd.list);
+    h.viewer = null;
+    const anonymous = anchorOf(await render(TABLE), 'data-pass-column-cta="signup"');
+    expect(anonymous, "premise: the signed-out ticket is drawn").not.toBeNull();
+    expect(await render(TABLE)).toContain(PASS_FLOOR_SALE_AT_50.usd.list);
+    expect(await render(TABLE), "the signed-out page quotes no euro price").not.toContain(PASS_FLOOR_SALE_AT_50.eur.list);
+  });
+
+  // I2 (review): the switcher writes a cookie, and an organisation's subscription currency wins over it everywhere a price is charged, so it did
+  // nothing for a viewer whose organisation had one. That viewer gets a line naming the currency; every other visitor keeps the switcher.
+  it("a reader whose organisation's subscription fixed the currency gets the line instead of the switcher; anyone else keeps the switcher", async () => {
+    h.viewer = { planKey: "pro" };
+    h.orgCurrency = "eur";
+    const fixed = await render(TABLE);
+    expect(fixed).toContain('data-testid="pricing-currency-fixed"');
+    // The markup escapes the apostrophe in "organisation's".
+    expect(fixed).toContain(t(enMarketing as unknown as Dict, "pricing.currency.orgFixed", { currency: "EUR" }).replace(/'/g, "&#x27;"));
+    expect(fixed, "no switcher beside it").not.toContain("<select");
+    h.orgCurrency = null;
+    const free = await render(TABLE);
+    expect(free, "a signed-in reader with no subscription currency keeps the switcher").toContain("<select");
+    expect(free).not.toContain("pricing-currency-fixed");
+    h.viewer = null;
+    const anonymous = await render(TABLE);
+    expect(anonymous, "and so does a signed-out visitor").toContain("<select");
+    expect(anonymous).not.toContain("pricing-currency-fixed");
+  });
 });
 
 describe("/pricing's Event Pass ticket for a signed-in Pro reader", () => {
@@ -163,7 +206,7 @@ describe("/pricing's Event Pass ticket for a signed-in Pro reader", () => {
     const cta = anchorOf(markup, 'data-pass-column-cta="console"');
     expect(cta, "the column's button is there").not.toBeNull();
     expect(cta!.text).toBe(t(enUi as unknown as Dict, "billing.pitch.cta", { price: PASS_FLOOR_SALE_AT_50.usd.list }));
-    expect(cta!.href, "their own bill's pass section: the console hides the pass under a paid plan").toBe(`${routes.billing("riverside")}#event-pass`);
+    expect(cta!.href, "their own bill's pass section, where the pitch and the choice of competition live").toBe(`${routes.billing("riverside")}#event-pass`);
     expect(anchorOf(markup, 'data-pass-cta-repeat="console"')?.text, "the phone-only repeat says the same").toBe(cta!.text);
     expect(anchorOf(markup, 'data-pass-cta-repeat="console"')?.href, "and goes to the same place").toBe(cta!.href);
   });

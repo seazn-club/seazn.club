@@ -11,7 +11,7 @@ import { TicketStubs } from "@/components/marketing/ticket-stubs";
 import { QuickMatchCta } from "@/components/marketing/quick-match-cta";
 import { HeroEventLink } from "@/components/marketing/hero-event-link";
 import { RecentStrip } from "@/components/quick-match/recent-strip";
-import { preferredCurrency } from "@/lib/currency-server";
+import { viewerCurrency } from "@/lib/viewer-currency";
 import { loadPricingMatrix } from "@/lib/pricing-matrix-server";
 import { activeDiscounts } from "@/lib/discount-read";
 import { getDictionary, t } from "@/lib/i18n";
@@ -75,7 +75,8 @@ export default async function HomePage({ params }: { params: Promise<{ lang: str
   // `discounts` (discount switch, spec 2026-12-13): which products are on sale. A read that fails is "no sale", so the finale's
   // ticket falls back to its list price instead of taking the home page down; checkout reads the switch again at the click.
   const [currency, planMatrix, recentQuickMatches, quickMatchOffer, ui, discounts] = await Promise.all([
-    preferredCurrency(null).catch(() => "usd" as const),
+    // The pass price is quoted in the currency the app quotes: the signed-in visitor's active organisation's, else the visitor's own guess (#21).
+    viewerCurrency(user).then((v) => v.currency).catch(() => "usd" as const),
     loadPricingMatrix().catch(() => ({})),
     readRecentQuickMatches(),
     listQuickMatchSports().catch((err: unknown) => {

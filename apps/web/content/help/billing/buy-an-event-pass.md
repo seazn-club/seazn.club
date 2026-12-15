@@ -12,7 +12,7 @@ Only an **owner** of the organisation can buy a pass. An admin sees the offer, b
 
 ## Buy it
 
-1. Open the competition. On its overview, choose **Event Pass — from** and the price. You can also start from **Plan & Billing**, under **Event Pass**: each competition that can take a pass has an **Add a pass** button.
+1. Open the competition. On its overview, choose the **Event Pass** button, which shows the price. You can also start from **Plan & Billing**, under **Event Pass**: each competition that can take a pass has an **Add a pass** button.
 2. The upgrade page shows the pass for this competition, its limits and the comparison with your plan. Choose **Buy the pass**.
 3. Pay at the checkout.
 

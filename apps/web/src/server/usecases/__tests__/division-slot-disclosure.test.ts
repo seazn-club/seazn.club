@@ -23,6 +23,7 @@ import {
   archivedSlotHoldersInCompetition,
   archivedSlotsExplainRefusal,
   divisionConsumesSlotOnArchive,
+  divisionSlotsState,
 } from "@/server/usecases/division-slots";
 import { GENERIC_CONFIG, makeUser, seedOrg } from "./_seed";
 
@@ -380,5 +381,37 @@ describe.skipIf(!HAS_DB)("archivedSlotsExplainRefusal", () => {
 
     const back = await restoreDivision(auth, gone.id);
     expect(back.archived_at).toBeNull();
+  });
+});
+
+// #30: the competition header and its "Add division" read `divisionSlotsState`. It must predict the create exactly: the same count (a visible
+// division, and an archived one that was played), the same verdict. Two competitions at the same visible count and the same pinned quota; the
+// only difference is whether the archived division was played, so "full" and "a real 402" must agree in both.
+describe.skipIf(!HAS_DB)("divisionSlotsState", () => {
+  it("counts what the create charges on and says full exactly when the create would be refused", async () => {
+    const played = await seedCommunityCompetition();
+    const unplayed = await seedCommunityCompetition();
+    for (const [rig, play] of [
+      [played, true],
+      [unplayed, false],
+    ] as const) {
+      await createDivision(rig.auth, rig.competitionId, divisionInput("Keep"));
+      const gone = await createDivision(rig.auth, rig.competitionId, divisionInput("Gone"));
+      if (play) await recordDecidedFixture(gone.id);
+      await closeRegistration(gone.id);
+      await archiveDivision(rig.auth, gone.id);
+    }
+
+    // The played archived division still holds its slot: 1 visible + 1 held against the pinned cap of 2.
+    expect(await divisionSlotsState(played.auth, played.competitionId)).toEqual({ used: 2, limit: DIVISION_QUOTA, full: true, archivedHolders: 1 });
+    await expect(createDivision(played.auth, played.competitionId, divisionInput("Next"))).rejects.toMatchObject({
+      status: 402,
+      featureKey: "divisions.per_competition.max",
+    });
+
+    // The unplayed one freed it: 1 of 2, room for one more, and the create lands.
+    expect(await divisionSlotsState(unplayed.auth, unplayed.competitionId)).toEqual({ used: 1, limit: DIVISION_QUOTA, full: false, archivedHolders: 0 });
+    expect((await createDivision(unplayed.auth, unplayed.competitionId, divisionInput("Next"))).id).toBeTruthy();
+    expect((await divisionSlotsState(unplayed.auth, unplayed.competitionId)).full, "now at the cap").toBe(true);
   });
 });

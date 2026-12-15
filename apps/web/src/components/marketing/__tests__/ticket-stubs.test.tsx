@@ -62,7 +62,7 @@ describe("home ticket stubs, switch OFF", () => {
   it("the pass stub's price line is the literal markup printed before the switch existed", () => {
     const [, pass] = priceLines(stubs());
     expect(pass).toBe(
-      `<p class="mk-display my-1 text-4xl font-bold tabular-nums text-[var(--mk-cream)]"><span class="mr-1 align-middle text-xs font-semibold uppercase tracking-[0.12em] text-[#b7aede]">${str(enMarketing, "pricing.pass.from")}</span>${formatMinor(OWNER_PASS_PRICES.usd, "usd")}<span class="text-base font-medium text-[#b7aede]">${str(enMarketing, "home.stub.once")}</span></p>`,
+      `<p class="mk-display my-1 text-4xl font-bold tabular-nums text-[var(--mk-cream)]">${formatMinor(OWNER_PASS_PRICES.usd, "usd")}<span class="text-base font-medium text-[#b7aede]">${str(enMarketing, "home.stub.once")}</span></p>`,
     );
   });
 
@@ -83,12 +83,11 @@ describe("home ticket stubs, switch OFF", () => {
 });
 
 describe("home ticket stubs, Event Pass on sale", () => {
-  it("strikes the pass's list price, shows the sale price and chip, and keeps 'from' and 'once' around them", () => {
+  it("strikes the pass's list price, shows the sale price and chip, and keeps 'once' after them", () => {
     const [community, pass, pro] = priceLines(stubs({ percent: 50 }));
     expect(textIn(pass!, "price-was")).toBe(formatMinor(OWNER_PASS_PRICES.usd, "usd"));
     expect(textIn(pass!, "price-now")).toBe(formatMinor(OWNER_PASS_PRICES.usd - STRIPE_OFF_AT_50.usd, "usd"));
     expect(textIn(pass!, "discount-chip")).toBe("50% off");
-    expect(pass).toContain(`>${str(enMarketing, "pricing.pass.from")}</span>`);
     expect(pass).toContain(`${str(enMarketing, "home.stub.once")}</span>`);
     // The other two stubs are exactly what they were.
     const [offCommunity, , offPro] = priceLines(stubs());

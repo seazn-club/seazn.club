@@ -12,10 +12,13 @@
 // paid plan) once per request, and there must stay exactly one definition of
 // which upsell is honest here.
 //
-//   paid_plan → nothing. Pro's matrix is a strict superset of the pass's at
-//               every key the pass lifts, so an invitation to buy one here
-//               sells a DOWNGRADE. This is the defect fixed in the gate by
-//               f70b8e52; a new surface must not reintroduce it.
+//   paid_plan → nothing. The flag means "the plan already covers everything a
+//               pass could add to this competition" (the competition layout's
+//               `covered`: a paid plan AND no rung left to sell). A paid org whose
+//               plan a rung still beats is NOT here: it gets the offer below. An
+//               invitation to buy a pass over a plan that holds as much sells a
+//               DOWNGRADE. This is the defect fixed in the gate by f70b8e52; a
+//               new surface must not reintroduce it.
 //   ended     → the org bought this competition's pass and it has STOPPED
 //               applying: its window is over. Three things are true
 //               at once and the card has to hold all three: the pass is not
@@ -73,9 +76,9 @@ function usePassEntryNode({
 }: {
   /** routes.competitionUpgrade(orgSlug, compSlug). */
   href: string;
-  /** "Event Pass — from $29 one-time", priced on the server (currency is a
-   *  cookie) at the ladder's FLOOR — the choice of rung lives on the page this
-   *  links to. */
+  /** "Event Pass — $29 one-time" (`pass.entry.buy`), priced on the server
+   *  (currency is a cookie) at the ladder's lowest rung — the choice of rung,
+   *  if there is ever more than one, lives on the page this links to. */
   buyLabel: string;
   /**
    * The held signal for EVERY rung — `passActiveLabels(dict)`.

@@ -23,7 +23,7 @@ const BANDS = [
   {
     path: "/",
     key: "home.app",
-    title: "Your phone is the camera and the scorer",
+    title: "Your Android phone is the camera and the scorer",
     line: "Scan your organiser’s code to stream a match with the score on screen, or to score it.",
     before: '[data-testid="competition-flow"]',
     after: ':has(a[href$="/start"])',

@@ -24,7 +24,7 @@ vi.mock("@/config/on-sale.json", async (importOriginal) => {
   return { default: h.registry };
 });
 vi.mock("@/lib/db", () => ({ sql: () => Promise.resolve(h.rows) }));
-vi.mock("@/lib/currency-server", () => ({ preferredCurrency: async () => h.currency }));
+vi.mock("@/lib/currency-server", () => ({ preferredCurrency: async () => h.currency, orgSubscriptionCurrency: async () => null }));
 // The READ of the sale switches, at the seam the page imports it from (the real read and its decode are proven by lib/__tests__/discount-settings.test.ts).
 vi.mock("@/lib/discount-read", () => ({ activeDiscounts: async () => h.discounts }));
 vi.mock("@/lib/auth", () => ({

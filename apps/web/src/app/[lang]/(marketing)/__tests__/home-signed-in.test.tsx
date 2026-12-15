@@ -11,8 +11,13 @@ import { prerender } from "react-dom/static";
 // page open for both states — a returning redirect would fail them loudly
 // rather than quietly bouncing users again.
 // Hoisted: vi.mock factories run before module-level consts initialise.
-const { getCurrentUser, redirect } = vi.hoisted(() => ({
+const { getCurrentUser, redirect, getUserOrgs, getActiveOrgId, preferredCurrency } = vi.hoisted(() => ({
   getCurrentUser: vi.fn(),
+  getUserOrgs: vi.fn(async () => [] as { id: string; slug: string; role: string }[]),
+  getActiveOrgId: vi.fn(async () => null as string | null),
+  // The currency the app quotes: an org's subscription currency when one is named, else the visitor's own guess (cookie, Accept-Language).
+  // Doubled at the module the page imports it from, so the REAL page and the REAL `viewerCurrency` run over it.
+  preferredCurrency: vi.fn(async (orgId: string | null) => (orgId === "org-eur" ? "eur" : "usd")),
   redirect: vi.fn(() => {
     throw new Error("redirect() must not be called from the marketing home");
   }),
@@ -40,7 +45,12 @@ vi.mock("@/lib/discount-read", () => ({
 vi.mock("next/font/google", () => ({
   Barlow_Condensed: () => ({ variable: "--mk-font-display", className: "" }),
 }));
-vi.mock("@/lib/auth", () => ({ getCurrentUser }));
+vi.mock("@/lib/auth", () => ({ getCurrentUser, getUserOrgs, getActiveOrgId }));
+vi.mock("@/lib/currency-server", () => ({
+  preferredCurrency,
+  // The organisation's own subscription currency (#21): the euro organisation has one, every other has none.
+  orgSubscriptionCurrency: async (orgId: string) => (orgId === "org-eur" ? "eur" : null),
+}));
 // The footer mounts the LocaleSwitcher, a client island using router hooks;
 // stub them so this stays router-free (same approach as marketing-shell.test).
 vi.mock("next/navigation", async (importOriginal) => {
@@ -89,6 +99,8 @@ beforeEach(() => {
 afterEach(() => {
   sale.discounts = { stream_credit_packs: null, pro: null, event_pass: null };
   sale.fail = false;
+  getUserOrgs.mockResolvedValue([]);
+  getActiveOrgId.mockResolvedValue(null);
 });
 
 describe("marketing home — signed in", () => {
@@ -191,6 +203,31 @@ describe("marketing home — the Event Pass stub under the discount switch", () 
     expect(priceLines(html)[1]).toContain(formatMinor(OWNER_PASS_PRICES.usd, "usd"));
     expect(html).not.toContain('data-testid="discount-chip"');
     expect(html).toContain('href="/login?tab=signup"');
+  });
+});
+
+// #21: the pass price on the home page is quoted in the currency the APP quotes (an organisation's subscription currency), not in the visitor's
+// own guess. A signed-in visitor with an organisation is shown their org's currency; an anonymous visitor is shown the guess, exactly as before.
+describe("marketing home — the pass stub is priced in the viewer's organisation's currency", () => {
+  const passStub = (html: string): string => {
+    const lines = [...html.matchAll(/<p class="mk-display my-1 text-4xl[^>]*>[\s\S]*?<\/p>/g)].map((m) => m[0]);
+    expect(lines, "three stubs: community, pass, pro").toHaveLength(3);
+    return lines[1]!;
+  };
+
+  it("a signed-in visitor whose organisation pays in euros is quoted the euro pass price, and an anonymous one the guess", async () => {
+    getCurrentUser.mockResolvedValue({ id: "user-1" });
+    getUserOrgs.mockResolvedValue([{ id: "org-eur", slug: "riverside", role: "owner" }]);
+    getActiveOrgId.mockResolvedValue("org-eur");
+    expect(passStub(await render())).toContain(formatMinor(OWNER_PASS_PRICES.eur, "eur"));
+    getCurrentUser.mockResolvedValue(null);
+    expect(passStub(await render()), "the anonymous visitor keeps the guess").toContain(formatMinor(OWNER_PASS_PRICES.usd, "usd"));
+  });
+
+  it("a signed-in visitor with no organisation yet is quoted the guess, not an empty org's currency", async () => {
+    getCurrentUser.mockResolvedValue({ id: "user-1" });
+    getUserOrgs.mockResolvedValue([]);
+    expect(passStub(await render())).toContain(formatMinor(OWNER_PASS_PRICES.usd, "usd"));
   });
 });
 

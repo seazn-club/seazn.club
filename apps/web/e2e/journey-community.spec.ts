@@ -9,7 +9,6 @@ import {
   createStageAndGenerate,
   scoreRemainingFixtures,
   divisionPath,
-  startBlankCompetition,
 } from "./helpers";
 import { TV_VIEWPORT, onAir } from "./support/channel-kit";
 
@@ -266,25 +265,45 @@ test.describe.serial("community lifecycle", () => {
       fillIds.push(r.data!.id);
     }
     expect(ceiling?.status).toBe(402);
-
-    // …and the wizard shows the paywall instead of a dead error (the org is at
-    // the ceiling now).
-    await page.goto("/competitions/new");
-    // P4/D1a: the gallery is step 0 for every plan, including an org sitting at
-    // its competition ceiling — the paywall this test is about fires on SUBMIT,
-    // not on reaching the wizard, so the blank path still has to be chosen.
-    await startBlankCompetition(page);
-    await page.getByPlaceholder("Summer Championship 2026").fill(`Ceiling UI ${TAG}`);
-    // #376: the end date is mandatory now, and without it the wizard refuses to
-    // submit at all — which would leave this assertion waiting for a paywall
-    // that never renders, and would report a QUOTA regression when the real
-    // cause is an unfilled field. The point of the test is what the wizard does
-    // once it genuinely submits at the ceiling, so the form has to be valid.
-    await page.getByLabel(/^Ends on/i).fill("2030-12-31");
-    await page.getByRole("button", { name: /create/i }).click();
-    await expect(page.locator('[data-feature="competitions.max_active"]')).toBeVisible({
-      timeout: 20_000,
+    // The server's refusal is the authority, and it names the quota that bit
+    // (the message is `Plan upgrade required: <feature>`).
+    expect(ceiling?.error?.code).toBe("PAYMENT_REQUIRED");
+    expect(ceiling?.error?.message).toContain("competitions.max_active");
+    // …on the template path too: a create from a template is a create for the
+    // quota, and the server refuses it at the ceiling whatever the page shows.
+    const fromTemplate = await apiJson(request, "/api/v1/competitions/from-template", "POST", {
+      template_key: "super-groups",
+      name: `Ceiling template ${TAG}`,
+      ends_on: "2030-12-31",
+      visibility: "private",
+      sport_key: "generic",
+      variant_key: "score",
+      entrant_kind: "individual",
+      entrant_count: 12,
     });
+    expect(fromTemplate.status).toBe(402);
+    expect(fromTemplate.error?.code).toBe("PAYMENT_REQUIRED");
+    expect(fromTemplate.error?.message).toContain("competitions.max_active");
+
+    // …and the wizard says so UP FRONT (#319) instead of letting the organiser
+    // fill a form that is refused on submit: the limit notice (with its upgrade
+    // gate for the quota that bit) is shown, and "Start from blank" and every
+    // template card are disabled — there is no path to the form at the ceiling.
+    await page.goto("/competitions/new");
+    await expect(page.getByTestId("template-gallery")).toBeVisible({ timeout: 20_000 });
+    const notice = page.getByTestId("template-create-blocked");
+    await expect(notice).toBeVisible();
+    await expect(notice.locator('[data-feature="competitions.max_active"]')).toBeVisible({ timeout: 20_000 });
+    await expect(page.getByTestId("template-start-blank")).toBeDisabled();
+    // `button[...]` — the card's own sport chip and over-limit line share the testid prefix but are not buttons.
+    const cards = page.locator('button[data-testid^="template-card-"]');
+    const cardCount = await cards.count();
+    expect(cardCount, "the gallery lists the catalog's templates").toBeGreaterThan(0);
+    for (let i = 0; i < cardCount; i++) {
+      await expect(cards.nth(i), `template card ${i} is disabled at the ceiling`).toBeDisabled();
+    }
+    // Nothing opened: no blank form, no detail sheet.
+    await expect(page.getByPlaceholder("Summer Championship 2026")).toHaveCount(0);
 
     // Free the slots this test consumed so sibling specs on the shared community
     // org keep their quota.

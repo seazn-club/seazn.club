@@ -9,8 +9,10 @@
  * hands off to the console instead, where the competition list (entry point 4)
  * offers the pass per competition.
  *
- * A reader on a PAID plan is not handed to the console: its competition list hides the pass under a paid plan (`app/o/[orgSlug]/page.tsx`,
- * `competition-pass-entry.tsx`), so `/dashboard` is a dead end for them. They go to their own Plan & Billing pass section instead
+ * A reader on a PAID plan is not handed to the console: its competition list and `competition-pass-entry.tsx` offer the pass only where a rung
+ * beats their plan (`sellablePassRungs`, `lib/pass-vs-plan.ts`: one rule, asked by the competition layout and by `app/o/[orgSlug]/page.tsx`, owner
+ * ruling 2026-12-15), and offer it nowhere when none does, so `/dashboard` is a dead end for some of them and a competition-by-competition hunt for the
+ * rest. They go to their own Plan & Billing pass section instead
  * (`routes.billing(slug)#event-pass`, chosen in the pricing page, which holds the active organisation). The column used to turn such a reader
  * away with a note that the pass "would sit dormant", and that was false: a pass overlays any plan and the better value wins per axis
  * (`lib/entitlements.ts`), so Pro's matrix is a superset of the pass's everywhere EXCEPT where the pass is bigger (places per division,

@@ -240,14 +240,11 @@ describe("UpgradeGate - how long the pass lasts, on the offer card", () => {
 // page. It once quoted one rung's price flat, as though that were the price of the product — and it quoted it in hardcoded usd to
 // every reader on earth.
 describe("UpgradeGate — the pass price it quotes", () => {
-  it("quotes the ladder's floor as a 'from' price, not one rung as the price", () => {
+  it("quotes the one rung the ladder sells, as its price", () => {
     pathname = "/o/riverside/c/summer-league/d/new";
     const html = render(<Gate feature={LIFTABLE} />, { passKey: null, provider: true });
     const cta = html.slice(html.indexOf("data-pass-cta"));
     expect(cta).toContain(FLOOR_USD);
-    // The word matters as much as the number: without it the card states a
-    // single price for a product that sells at two, which is the mis-sale.
-    expect(cta).toMatch(/from/i);
   });
 
   it("prices in the currency the org is CHARGED in, not in hardcoded usd", () => {

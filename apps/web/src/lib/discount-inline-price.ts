@@ -2,7 +2,7 @@
 //
 // Pure and client-safe, like lib/discount-price.ts (it calls it). The struck-through price and the lime chip of option A are a COMPONENT
 // (`components/discount-price`), and a component cannot go where a string must: a card-menu label, a button label, a dictionary
-// sentence with a `{price}` slot ("Event Pass - from {price} one-time"). Those slots take this instead: the buyer's price from
+// sentence with a `{price}` slot ("Event Pass - {price} one-time"). Those slots take this instead: the buyer's price from
 // `shownPrice`, the same half-up arithmetic Stripe applies at checkout, followed by the dictionary's own "N% off" (`discount.chip`, the
 // words the chip prints) in brackets. The struck list price is left out on purpose: a string slot has no strike, and "was $29.99 now
 // $14.99" in a button is the longer way to say the same thing.

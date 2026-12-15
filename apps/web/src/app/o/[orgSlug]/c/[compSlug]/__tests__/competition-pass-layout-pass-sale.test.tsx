@@ -1,4 +1,4 @@
-// The competition layout's Event Pass sale (discount switch spec 2026-12-13, Task 3c): the percent the gates' pass "from" price quotes.
+// The competition layout's Event Pass sale (discount switch spec 2026-12-13, Task 3c): the percent the gates' pass price quotes.
 //
 // The layout reads the `event_pass` switch and hands the provider its percent wherever a pass is for sale here (a competition that holds no
 // pass and is not past the line). The seam is driven end to end, never a fixture on both ends: the switch is turned on with the REAL

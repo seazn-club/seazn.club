@@ -1,4 +1,4 @@
-// Competition settings' Event Pass entry under the Event Pass sale (discount switch spec 2026-12-13, Task 3c): "Event Pass - from {price} one-time".
+// Competition settings' Event Pass entry under the Event Pass sale (discount switch spec 2026-12-13, Task 3c): "Event Pass - {price} one-time".
 //
 // The same label as the competition header's, drawn by the settings page's own entry above the form. The page reads the sale ITSELF on each visit
 // through the REAL `passSalePercent`, over a doubled setting read at the page's own import path; the page, the helper and the entry are the real

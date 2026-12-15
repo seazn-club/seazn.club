@@ -1,4 +1,4 @@
-// The competition header's Event Pass entry under the Event Pass sale (discount switch spec 2026-12-13, Task 3c): "Event Pass - from {price} one-time".
+// The competition header's Event Pass entry under the Event Pass sale (discount switch spec 2026-12-13, Task 3c): "Event Pass - {price} one-time".
 //
 // The pass checkout applies the sale, so the entry's label quotes the buyer's price with the dictionary's "N% off" (a link label is a string: the
 // struck-through component cannot go in it). The page reads the sale ITSELF on each visit (the layout is built once and kept while a visitor moves
