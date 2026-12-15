@@ -376,6 +376,9 @@
 /* the Sports index: each phone is a link to its sport's page */
 .mkp-sportcard{display:block;min-width:0;color:inherit;border-radius:24px;scroll-margin-top:64px}
 .mkp-sportcard:hover b,.mkp-sportcard:focus-visible b{color:var(--mk-lime)}
+/* nine cards: three by three from 640px, so the last sport never sits alone on a row (four columns left Chess orphaned) */
+@media (min-width:640px){.mkp-sportgrid{grid-template-columns:repeat(3,minmax(0,1fr))}.mkp-sportgrid .mkp-sportcard{width:100%;max-width:300px;justify-self:center}}
+@media (min-width:900px){.mkp-sportgrid{gap:40px 32px}}
 #sports{scroll-margin-top:64px}
 #online{scroll-margin-top:64px}
 .mkp-off-steps{margin-top:22px;display:grid;gap:14px;counter-reset:o}
@@ -500,14 +503,14 @@
 @media (min-width:900px){.mkp-stage.mkp-reg{grid-template-columns:300px minmax(0,1.25fr) minmax(0,1fr)}.mkp-stage.mkp-reg .mkp-t-pad{grid-row:auto}}
 .mkp-off[data-section=entry] .mkp-off-p{grid-template-columns:minmax(0,1fr);max-width:340px;justify-self:center}
 /* the chess demo: a mode switch above one panel, each mode keeping its own state. Round panel (Online Chess) and result pad (over the board) */
-.mkp-chess{margin-top:16px;max-width:760px;display:grid;gap:14px}
+.mkp-chess{margin-top:16px;display:grid;gap:14px}
 .mkp-chess-modes{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:4px;padding:4px;border-radius:14px;background:var(--mk-night-3, #241659);max-width:440px}
 .mkp-chess-modes button{min-height:44px;border-radius:10px;padding:4px 10px;font-weight:600;font-size:15px;line-height:1.15;color:#d9d2f3;text-align:center}
 .mkp-chess-modes button[aria-pressed="true"]{background:var(--mk-lime);color:var(--mk-night);font-weight:700}
 .mkp-chess-panel{background:#f6f3ff;color:#1e1b2e;border-radius:18px;padding:14px;min-width:0}
 .mkp-chess-panel :where(button):focus-visible{outline-color:var(--mk-purple)}
 .mkp-chess-round{font-family:var(--mk-font-display, var(--font-geist-sans));font-weight:700;font-size:20px;text-transform:uppercase;letter-spacing:.02em}
-.mkp-chess-boards{display:grid;gap:10px;margin-top:10px}
+.mkp-chess-boards{display:grid;gap:10px;margin-top:10px;align-items:start}
 .mkp-chess-board{display:grid;gap:8px;justify-items:start;background:#fff;border:1px solid #e4e0ee;border-radius:14px;padding:12px;min-width:0}
 .mkp-chess-bh{display:flex;flex-wrap:wrap;align-items:center;gap:4px 10px;min-width:0}
 .mkp-chess-bh b{font-size:15.5px}
@@ -538,3 +541,10 @@
 .mkp-chess-foot button:disabled{opacity:.45;cursor:default}
 @media (min-width:640px){.mkp-chess-boards{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media (prefers-reduced-motion:reduce){.mkp-chess *{transition:none;animation:none}}
+/* the chess page's pictures on a phone: two columns left each phone about 120px wide, too small to read, so one picture a row.
+   Both section names (online, otb) belong to the chess page alone; the Road is chess's by its wrapper. */
+.mkp-off[data-section=online] .mkp-off-p{grid-template-columns:minmax(0,1fr);max-width:300px;justify-self:center}
+@media (max-width:599px){
+ .mkp-off[data-section=otb] .mkp-off-p{grid-template-columns:minmax(0,1fr);max-width:300px;justify-self:center}
+ .mkp-chess-road .mkp-stop .mkp-media{grid-column:1/-1}
+}

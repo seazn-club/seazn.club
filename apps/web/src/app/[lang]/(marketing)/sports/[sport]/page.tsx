@@ -86,17 +86,19 @@ export default async function SportPage({ params }: { params: Promise<{ lang: st
             </DemoBand>
           </PageHero>
 
-          <Road
-            title={s("road.title")}
-            lede={s("road.lede")}
-            steps={([["1", "HubM"], ["2", "RoundD"], ["3", "PadM"]] as const).map(([n, image]) => ({
-              heading: s(`road.${n}.h`),
-              who: s(`road.${n}.who`),
-              body: s(`road.${n}.p`),
-              image: img(image),
-              caption: s(`road.${n}.cap`),
-            }))}
-          />
+          <div className="mkp-chess-road">
+            <Road
+              title={s("road.title")}
+              lede={s("road.lede")}
+              steps={([["1", "HubM"], ["2", "RoundD"], ["3", "PadM"]] as const).map(([n, image]) => ({
+                heading: s(`road.${n}.h`),
+                who: s(`road.${n}.who`),
+                body: s(`road.${n}.p`),
+                image: img(image),
+                caption: s(`road.${n}.cap`),
+              }))}
+            />
+          </div>
 
           <SplitBand
             section="online"
