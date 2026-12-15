@@ -96,11 +96,13 @@ export const W2D_PIN_BEFORE: W2dPinBefore = JSON.parse(
 /** The scenario's one organization: every recorded row belongs to it. */
 export const W2D_PIN_ORG_ID = W2D_PIN_BEFORE.orgId;
 
-/** Columns the recording holds that a later migration DROPPED on purpose (V500 removed the referral programme). They are
- *  stripped from the recorded row, but only while the recorded value is null — a non-null value would be data the twin
- *  silently loses, so that throws instead. Every other recorded-but-gone column still throws in `insertableColumns`. */
+/** Columns the recording holds that a later migration DROPPED on purpose (V500 removed the referral programme; V591 removed the
+ *  percent fee column, which the recording holds as null on both competitions). They are stripped from the recorded row, but only
+ *  while the recorded value is null — a non-null value would be data the twin silently loses, so that throws instead. Every other
+ *  recorded-but-gone column still throws in `insertableColumns`. */
 const RETIRED_COLUMNS: Partial<Record<W2dPinTable, readonly string[]>> = {
   organizations: ["referral_code", "referred_by_org_id"],
+  competitions: ["fee_percent"],
 };
 
 function withoutRetired(table: W2dPinTable, row: Record<string, unknown>): Record<string, unknown> {
