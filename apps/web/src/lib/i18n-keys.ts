@@ -10444,6 +10444,7 @@ export type DictionaryKey =
   | "schedule.fstatus.finalized"
   | "schedule.fstatus.forfeited"
   | "schedule.fstatus.in_play"
+  | "schedule.fstatus.needs_decision"
   | "schedule.generate"
   | "schedule.groupTake.byes"
   | "schedule.groupTake.derived"

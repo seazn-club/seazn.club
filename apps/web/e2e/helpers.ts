@@ -54,6 +54,21 @@ export async function openBoardAdvanced(page: Page): Promise<void> {
 }
 
 /**
+ * Below `md` the schedule pages' print choices (Day, Division, Court, Print) sit behind one "Print scorer sheets" button, closed on
+ * every load (owner, 2026-12-15); from `md` that button is hidden and the choices are always shown. Opens the fold when its button
+ * is on screen, so it is safe to call at any width and before every use of the control. A tap that lands before the page hydrates
+ * is dropped, so it retries until the button itself reports expanded, and never taps an already-open one (that would close it).
+ */
+export async function openPrintFold(page: Page): Promise<void> {
+  const toggle = page.getByTestId("print-sheets-toggle");
+  if (!(await toggle.isVisible())) return;
+  await expect(async () => {
+    if ((await toggle.getAttribute("aria-expanded")) !== "true") await toggle.click({ timeout: 2_000 });
+    await expect(toggle).toHaveAttribute("aria-expanded", "true", { timeout: 1_000 });
+  }, "the print fold opens").toPass({ timeout: 15_000 });
+}
+
+/**
  * v3/02 §4 viewport gate: the page-level rule is "no horizontal scroll,
  * ever" — anything wide must scroll inside its OWN container (pattern 4,
  * `.scroll-x` = `overflow-x-auto`; see globals.css:367 and the table note at

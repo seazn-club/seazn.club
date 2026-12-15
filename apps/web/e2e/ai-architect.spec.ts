@@ -577,6 +577,8 @@ test("a move re-prices the open console before the server has even answered", as
   });
 
   await page.goto(await divisionPath(page.request, divisionId, "/schedule?tab=board"));
+  // The repair line lives inside the Advanced panel (owner, 2026-12-15): the panel opens by hand, never by itself.
+  await openBoardAdvanced(page);
   await page.getByRole("button", { name: /Fix with AI/i }).click();
   const dock = page.getByRole("region", { name: "AI Schedule" });
   await expect(dock.getByText("Scoped run")).toBeVisible();
@@ -1240,8 +1242,10 @@ test("blackout injected over a scheduled fixture surfaces the repair nudge", asy
   });
 
   await page.goto(await divisionPath(page.request, divisionId, "/schedule?tab=board"));
-  // The amber repair nudge appears from the client-derived disruption signal.
-  await expect(page.getByText(/need(?:s)? repair/i)).toBeVisible({ timeout: 20_000 });
+  // The amber repair nudge appears from the client-derived disruption signal, inside the Advanced panel (owner, 2026-12-15):
+  // the panel opens by hand, never by itself, and its button carries no count.
+  await openBoardAdvanced(page);
+  await expect(page.getByTestId("board-advanced-panel").getByText(/need(?:s)? repair/i)).toBeVisible({ timeout: 20_000 });
   await shot(page, "05-repair-banner");
 
   // Its CTA opens the console pre-armed in a scoped repair.

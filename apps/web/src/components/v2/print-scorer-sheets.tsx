@@ -6,13 +6,18 @@
 // to a JSON body (the documents menu's rule, board/documents-menu.tsx).
 // Hidden (by the page) for viewers and billing-frozen competitions. No plan
 // gate: remote scoring, and so printing the links, is free on every plan.
+// Below md the choices fold behind one "Print scorer sheets" button, closed on
+// load (owner, 2026-12-15): four controls under a title is a lot of phone for a
+// thing done once a day. From md they are laid out exactly as before. One DOM:
+// the body is hidden by `max-md:hidden`, never a second copy, and a refusal or
+// "left out" line follows the body's fold.
 // Day, then (when there is a choice) Division and Court: the competition page
 // offers every division, the division page is fixed to its own division. The
 // Court list follows the Day and Division picked: only courts with a printable
 // match on that day in that division, so an ordinary pick never ends in "no
 // matches". "All" is the first option and sends nothing, so the sheet is what it
 // was before these selects existed.
-import { useState } from "react";
+import { useId, useState } from "react";
 import { useLocaleOrDefault, useMsg, useMsgPlural } from "@/components/i18n/dict-provider";
 import { dayLabel } from "@/lib/day-label";
 import { downloadBlob } from "@/lib/download-blob";
@@ -84,6 +89,9 @@ export function PrintScorerSheets({
   const [pickedDivision, setPickedDivision] = useState("");
   const [pickedCourt, setPickedCourt] = useState("");
   const [busy, setBusy] = useState(false);
+  /** The phone fold. Closed on every load; from md the body is always shown. */
+  const [open, setOpen] = useState(false);
+  const bodyId = useId();
   const [error, setError] = useState<string | null>(null);
   /** Not a refusal: the print worked, and this says what it left out. */
   const [note, setNote] = useState<string | null>(null);
@@ -139,14 +147,39 @@ export function PrintScorerSheets({
     }
   }
 
-  // Two siblings, laid out by the page header's grid (schedule/page.tsx): the
-  // control row beside the title, and a refusal in the row BELOW it — so the
-  // sentence can neither widen the control nor move the title when it lands.
+  // Laid out by the page header's grid (schedule/page.tsx): the control row
+  // beside the title, and a refusal in the row BELOW it — so the sentence can
+  // neither widen the control nor move the title when it lands. The phone
+  // toggle is `md:hidden`, so from md it takes no cell in that grid.
+  const fold = open ? "" : "max-md:hidden";
   return (
     <>
+      <button
+        type="button"
+        data-testid="print-sheets-toggle"
+        aria-expanded={open}
+        aria-controls={bodyId}
+        onClick={() => setOpen(!open)}
+        className={`btn btn-ghost min-h-11 md:hidden ${open ? "bg-purple-100" : ""}`}
+      >
+        {msg("sheets.print")}
+        <svg
+          aria-hidden
+          viewBox="0 0 16 16"
+          fill="none"
+          stroke="currentColor"
+          strokeWidth="1.75"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+          className={`ms-1 h-3 w-3 shrink-0 transition-transform ${open ? "rotate-180" : ""}`}
+        >
+          <path d="m4 6 4 4 4-4" />
+        </svg>
+      </button>
       <div
+        id={bodyId}
         data-testid="print-sheets"
-        className="flex min-w-0 max-w-full flex-wrap items-end gap-2 md:max-w-[26rem] xl:max-w-none"
+        className={`flex min-w-0 max-w-full flex-wrap items-end gap-2 md:max-w-[26rem] xl:max-w-none ${fold}`}
       >
         <label className="flex min-w-0 max-w-full flex-col text-xs font-medium text-slate-600">
           {msg("sheets.day")}
@@ -227,7 +260,7 @@ export function PrintScorerSheets({
         <p
           data-testid="print-sheets-error"
           role="alert"
-          className="w-0 min-w-full text-sm text-red-700 max-md:-mt-2 md:col-start-2"
+          className={`w-0 min-w-full text-sm text-red-700 max-md:-mt-2 md:col-start-2 ${fold}`}
         >
           {error}
         </p>
@@ -236,7 +269,7 @@ export function PrintScorerSheets({
         <p
           data-testid="print-sheets-note"
           role="status"
-          className="w-0 min-w-full text-sm text-slate-600 max-md:-mt-2 md:col-start-2"
+          className={`w-0 min-w-full text-sm text-slate-600 max-md:-mt-2 md:col-start-2 ${fold}`}
         >
           {note}
         </p>

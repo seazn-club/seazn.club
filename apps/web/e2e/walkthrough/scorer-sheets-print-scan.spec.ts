@@ -50,6 +50,7 @@ import {
   expectNoHorizontalScroll,
   fixturePath,
   loginUi,
+  openPrintFold,
   orgTimezoneSql,
   scoreFixture,
   seedScoredDivision,
@@ -476,11 +477,14 @@ async function captureScreen(
   testInfo: TestInfo,
   name: string,
   expected?: readonly string[],
+  /** Runs after each width is set and before the screen is read: the print control opens its phone fold here. */
+  beforeRead?: () => Promise<void>,
 ): Promise<string[]> {
   const perWidth: string[][] = [];
   const paths: string[] = [];
   for (const w of WIDTHS) {
     await page.setViewportSize({ width: w, height: 900 });
+    await beforeRead?.();
     await expect(root, `${name} ${w}: the screen is up`).toBeVisible();
     await expectNoHorizontalScroll(page);
     const box = await root.boundingBox();
@@ -547,7 +551,8 @@ test("golden: the day printed from the Schedule page — EVERY QR, decoded from 
   expectEveryQrDecodes(cards, pdf);
   // The print control, where the journey starts (its own spec owns the rest).
   const control = page.getByTestId("print-sheets");
-  await captureScreen(page, control, control, testInfo, "print-control");
+  // Below md the choices are folded behind one button, closed on load: open it at each phone width first.
+  await captureScreen(page, control, control, testInfo, "print-control", undefined, () => openPrintFold(page));
   expect(await controlSet(control), "the print control is the day and court selects, then Print").toEqual([
     expect.stringMatching(/^select:/),
     `select:${say("sheets.allCourts")}`,

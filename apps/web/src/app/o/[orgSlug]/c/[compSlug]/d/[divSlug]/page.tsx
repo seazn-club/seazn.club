@@ -1019,85 +1019,91 @@ async function DivisionBody({
             <StatusChip state={divisionChipState(division.status)} locale={locale} />
             {billingFrozen && <StatusChip state="frozen" locale={locale} />}
             <div className="flex-1" />
-            {/* Match Day C5b (owner approved 2026-11-01): Slideshow, View Public Page and the QR poster were three buttons
-                here - icon-only under `sm` (v3/02 pattern 5), unlabelled tiles on a phone. They are ONE "Open" menu now, the
-                competition page's own component, in the place Slideshow sat (see `openItems` above). Unlike the competition
-                page this header has no phone fold, so it is NOT hidden below `md`: one menu at every width, each destination
-                once. Below `md` the panel opens as a full-width sheet under this row (`max-md:static` here, the row is
-                `relative`) rather than under the trigger, whose x depends on how the title and chips wrap. */}
-            <DeskOpenMenu
-              className="max-md:static"
-              panelClassName="max-md:inset-x-0 max-md:w-auto max-md:max-w-none"
-              label={t(dict, "desk.tools.open")}
-              items={openItems}
-            />
-            {/* Division-level registration nav link removed (RS001
-                demolition); RS004 built the competition-level Registration
-                hub as its replacement but deliberately left this page's own
-                link into it for later ("the filter lands with the real
-                Registrants table" — design §5). RS005 R2 is that later:
-                straight into the hub's Registrants tab, this division
-                pre-filtered via `division_id` (routes.ts).
-                Reuses the competition page's own "Registration" nav
-                label/aria (action.registration/aria.registration) and icon
-                (UserPlus) — same destination, same concept, one fewer
-                dictionary key.
-                NOT gated on competition.visibility, unlike View Public/QR
-                in the Open menu above: this is an ORGANISER surface behind /o/, not the
-                public register link the deleted surface used to gate — a
-                private competition still has registrants to manage.
-                requireDivisionPage already routes through
-                requireCompetitionPage, which 404s a scorer and admits
-                everyone else who can reach this page at all, so (matching
-                the competition page's RegistrationHubNavEntry comment on
-                why IT skips a canEdit gate) no further gate is owed here
-                either. */}
-            <Link
-              href={routes.competitionRegistration(orgSlug, compSlug, "registrants", id)}
-              aria-label={t(dict, "aria.registration")}
-              className="btn btn-ghost gap-1.5 max-md:min-h-11"
-            >
-              <UserPlus className="h-4 w-4" strokeWidth={1.75} />
-              <span className="hidden sm:inline">{t(dict, "action.registration")}</span>
-            </Link>
-          </div>
-          {/* v8: primary actions live on their own row under the title —
-              Start / Schedule / Invite wrap cleanly at 390px. */}
-          <div className="mt-3 flex flex-wrap items-center gap-2">
-            <LaunchActions
-              divisionId={id}
-              orgSlug={orgSlug}
-              compSlug={compSlug}
-              divSlug={divSlug}
-              status={division.status}
-              canEdit={editable}
-              // Starting publishes the schedule, so it can be refused on
-              // conflicts; these two let the refusal sheet name the matches it
-              // is about. Both are already loaded above for the tabs.
-              // W5 follow-ups B1 (perf P1): the list only while Start is offered
-              // (`divisionScoringClosed`). Once started, the sheet cannot open, and
-              // the whole list was ~5 MB of flight on every tab at the caps.
-              fixtures={divisionScoringClosed(division.status) ? fixtures : []}
-              fixturesExist={fixtures.length > 0}
-              entrantNames={entrantNames}
-              // Whether starting really closes the entrant list — open-format
-              // stages (ladder/americano) and a root Swiss keep it open, so the
-              // confirmation must not claim otherwise. Already loaded above.
-              stages={stages}
-              // Whether starting also moves the PARENT competition published
-              // → live. `startDivision` guards that on the competition's
-              // current status, so the confirmation needs it to know whether
-              // the line is true. `competition` is already loaded above and
-              // `status` is in its COLS — no extra query.
-              competitionStatus={competition.status}
-              // With the status, whether it is a PUBLIC draft — unlisted until
-              // published — so the confirmation can say so. Same row, no query.
-              competitionVisibility={competition.visibility}
-              viewerPlan={viewerPlan}
-              // W5 B4 (F8): the field, so Start can say before the click that the format cannot start it. Already derived above.
-              // App PR B Task 7 (RB7-E14), T15 F8: an americano's field is its players, counted by the server (`americanoField`).
-              activeEntrants={americanoField ?? activeEntrantIds.length}
-            />
+            {/* The four buttons (Start tournament, Schedule, Open, Registration) are one group from md (owner-approved board redesign
+                mock, section 7): on the title's row, right-aligned, all as tall as each other. If a long division name leaves no room
+                the whole group wraps to the row below, still right-aligned (`md:ms-auto md:justify-end`), never split. Below md the
+                wrapper is `contents` (it makes no box, so `relative` there anchors nothing and the title row stays the phone sheet's
+                anchor): Open and Registration stay on the title row and Start / Schedule take the row under it
+                (`max-md:order-last max-md:basis-full`): four buttons do not fit beside a title at 320. One DOM, no second copy. */}
+            <div className="relative max-md:contents md:ms-auto md:flex md:min-w-0 md:flex-wrap md:items-center md:justify-end md:gap-3">
+              <div className="flex min-w-0 items-center max-md:order-last max-md:basis-full">
+                <LaunchActions
+                  divisionId={id}
+                  orgSlug={orgSlug}
+                  compSlug={compSlug}
+                  divSlug={divSlug}
+                  status={division.status}
+                  canEdit={editable}
+                  // Starting publishes the schedule, so it can be refused on
+                  // conflicts; these two let the refusal sheet name the matches it
+                  // is about. Both are already loaded above for the tabs.
+                  // W5 follow-ups B1 (perf P1): the list only while Start is offered
+                  // (`divisionScoringClosed`). Once started, the sheet cannot open, and
+                  // the whole list was ~5 MB of flight on every tab at the caps.
+                  fixtures={divisionScoringClosed(division.status) ? fixtures : []}
+                  fixturesExist={fixtures.length > 0}
+                  entrantNames={entrantNames}
+                  // Whether starting really closes the entrant list — open-format
+                  // stages (ladder/americano) and a root Swiss keep it open, so the
+                  // confirmation must not claim otherwise. Already loaded above.
+                  stages={stages}
+                  // Whether starting also moves the PARENT competition published
+                  // → live. `startDivision` guards that on the competition's
+                  // current status, so the confirmation needs it to know whether
+                  // the line is true. `competition` is already loaded above and
+                  // `status` is in its COLS — no extra query.
+                  competitionStatus={competition.status}
+                  // With the status, whether it is a PUBLIC draft — unlisted until
+                  // published — so the confirmation can say so. Same row, no query.
+                  competitionVisibility={competition.visibility}
+                  viewerPlan={viewerPlan}
+                  // W5 B4 (F8): the field, so Start can say before the click that the format cannot start it. Already derived above.
+                  // App PR B Task 7 (RB7-E14), T15 F8: an americano's field is its players, counted by the server (`americanoField`).
+                  activeEntrants={americanoField ?? activeEntrantIds.length}
+                />
+              </div>
+              {/* Match Day C5b (owner approved 2026-11-01): Slideshow, View Public Page and the QR poster were three buttons
+                  here - icon-only under `sm` (v3/02 pattern 5), unlabelled tiles on a phone. They are ONE "Open" menu now, the
+                  competition page's own component, in the place Slideshow sat (see `openItems` above). Unlike the competition
+                  page this header has no phone fold, so it is NOT hidden below `md`: one menu at every width, each destination
+                  once. Below `md` the panel opens as a full-width sheet under this row (`max-md:static` here, the row is
+                  `relative`) rather than under the trigger, whose x depends on how the title and chips wrap. */}
+              <DeskOpenMenu
+                className="max-md:static"
+                panelClassName="max-md:inset-x-0 max-md:w-auto max-md:max-w-none"
+                label={t(dict, "desk.tools.open")}
+                items={openItems}
+              />
+              {/* Division-level registration nav link removed (RS001
+                  demolition); RS004 built the competition-level Registration
+                  hub as its replacement but deliberately left this page's own
+                  link into it for later ("the filter lands with the real
+                  Registrants table" — design §5). RS005 R2 is that later:
+                  straight into the hub's Registrants tab, this division
+                  pre-filtered via `division_id` (routes.ts).
+                  Reuses the competition page's own "Registration" nav
+                  label/aria (action.registration/aria.registration) and icon
+                  (UserPlus) — same destination, same concept, one fewer
+                  dictionary key.
+                  NOT gated on competition.visibility, unlike View Public/QR
+                  in the Open menu above: this is an ORGANISER surface behind /o/, not the
+                  public register link the deleted surface used to gate — a
+                  private competition still has registrants to manage.
+                  requireDivisionPage already routes through
+                  requireCompetitionPage, which 404s a scorer and admits
+                  everyone else who can reach this page at all, so (matching
+                  the competition page's RegistrationHubNavEntry comment on
+                  why IT skips a canEdit gate) no further gate is owed here
+                  either. */}
+              <Link
+                href={routes.competitionRegistration(orgSlug, compSlug, "registrants", id)}
+                aria-label={t(dict, "aria.registration")}
+                className="btn btn-ghost gap-1.5 max-md:min-h-11"
+              >
+                <UserPlus className="h-4 w-4" strokeWidth={1.75} />
+                <span className="hidden sm:inline">{t(dict, "action.registration")}</span>
+              </Link>
+            </div>
           </div>
         </div>
 

@@ -94,6 +94,24 @@ describe("PrintScorerSheets (scorer sheets §4.4)", () => {
     expect(await (download.mock.calls[0]![0] as Blob).text()).toBe("%PDF-");
   });
 
+  it("on a phone the choices sit behind one Print scorer sheets button: closed on load, the button opens them, and Print from there POSTs the day", async () => {
+    const fetchFn = vi.fn(async () => pdf());
+    vi.stubGlobal("fetch", fetchFn);
+    const island = renderIsland(PrintScorerSheets, { ...base, download: vi.fn() });
+    const toggle = () => byTestId(island.tree(), "print-sheets-toggle")!;
+    const folded = () => String(propsOf(byTestId(island.tree(), "print-sheets")!).className).includes("max-md:hidden");
+    // The words are the dictionary's, not typed here.
+    expect(island.text()).toContain(EN["sheets.print"]);
+    expect(propsOf(toggle())["aria-expanded"]).toBe(false);
+    expect(folded()).toBe(true);
+    (propsOf(toggle()).onClick as () => void)();
+    expect(propsOf(toggle())["aria-expanded"]).toBe(true);
+    expect(folded()).toBe(false);
+    click(island.tree());
+    await flush();
+    expect(sentBody(fetchFn)).toEqual({ date: "2026-09-24" });
+  });
+
   it("a response without a filename still saves, under the generic name", async () => {
     vi.stubGlobal("fetch", vi.fn(async () => new Response(new Blob(["%PDF-"]), { status: 200 })));
     const download = vi.fn();

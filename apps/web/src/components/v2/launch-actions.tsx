@@ -215,7 +215,9 @@ export function LaunchActions({
             setError(null);
             setConfirming(true);
           }}
-          className="btn btn-primary px-3 py-1.5 text-xs"
+          // Same height and text size as the header's Open and Registration (`btn btn-ghost max-md:min-h-11`, desk-open-menu.tsx):
+          // `.btn-primary` has no border and `.btn-ghost` has one, so the primary carries a transparent one to stand as tall.
+          className="btn btn-primary border border-transparent max-md:min-h-11"
           title={msg("launch.startTitle")}
         >
           {busy ? msg("launch.starting") : msg("launch.start")}
@@ -228,7 +230,7 @@ export function LaunchActions({
           {formatMaxGateText(ordered[0]?.kind, tooMany, msg, locale)}
         </span>
       )}
-      <Link href={routes.divisionSchedule(orgSlug, compSlug, divSlug)} className="btn btn-ghost px-3 py-1.5 text-xs">
+      <Link href={routes.divisionSchedule(orgSlug, compSlug, divSlug)} className="btn btn-ghost max-md:min-h-11">
         {msg("launch.schedule")}
       </Link>
       {paywall && <UpgradeGate feature={paywall} compact viewerPlan={viewerPlan} />}

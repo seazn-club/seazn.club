@@ -917,19 +917,20 @@ export function ScheduleBoard({
   // `disruptions.fixtureIds` is too. It also hides while the console is open.
   const showRepairBanner =
     aiAvailable && aiAllowed && !aiOpen && disruptions.fixtureIds.length > 0;
-  // "Shown" fires once per board load the first time the banner is visible; the
-  // ref lives on the board (which persists across console open/close) so toggling
-  // the console never re-fires it.
+  // "Shown" fires once per board load, the first time the organiser can SEE the
+  // banner: it lives inside the Advanced panel (owner, 2026-12-15), whose body is
+  // mounted only while open, so the banner calls this on mount. The ref lives on
+  // the board (which persists across the panel and the console opening and
+  // closing) so neither ever re-fires it.
   const repairShownRef = useRef(false);
-  useEffect(() => {
-    if (showRepairBanner && !repairShownRef.current) {
-      repairShownRef.current = true;
-      track(EVENTS.AI_REPAIR_NUDGE_SHOWN, {
-        division_id: single?.id,
-        count: disruptions.fixtureIds.length,
-      });
-    }
-  }, [showRepairBanner, single, disruptions.fixtureIds.length]);
+  const onRepairShown = useCallback(() => {
+    if (repairShownRef.current) return;
+    repairShownRef.current = true;
+    track(EVENTS.AI_REPAIR_NUDGE_SHOWN, {
+      division_id: single?.id,
+      count: disruptions.fixtureIds.length,
+    });
+  }, [single, disruptions.fixtureIds.length]);
   // The nudge's CTA: arm the scope, then open the console (batched → it mounts
   // already carrying prefillRepair). The click event fires inside the banner.
   const openRepair = useCallback(() => {
@@ -1471,6 +1472,20 @@ export function ScheduleBoard({
         {((canEdit && activeStage) || aiAvailable || (canEdit && bulkDayTools && density === "board" && view === "day")) && (
           // Held open while a failed run's note is up, so it is always seen (the note sits inside, by the button).
           <AdvancedToolsPanel label={msg("board.advanced.toggle")} warning={msg("board.advanced.warning")} forceOpen={canEdit && activeStage !== null && Boolean(actions.autoIssue)}>
+            {/* Repair nudge (Task 16): the amber line sits inside the panel, above the
+                tools, so the toolbar stays calm; it neither opens the panel nor puts
+                a count on its button (owner, 2026-12-15). Its CTA opens the console in
+                repair mode pre-scoped to the disruptions. */}
+            {showRepairBanner && single && (
+              <div className="basis-full">
+                <AiRepairBanner
+                  count={disruptions.fixtureIds.length}
+                  divisionId={single.id}
+                  onFix={openRepair}
+                  onShown={onRepairShown}
+                />
+              </div>
+            )}
             {canEdit && activeStage && (
               /* The three solver actions, joined into one control and ordered by
                  how much of the board each disturbs: rebuild everything, then
@@ -1841,16 +1856,6 @@ export function ScheduleBoard({
           entrantNames={entrantNames}
           feedLabels={feedLabels}
           fixtureTitles={fixtureTitles}
-        />
-      )}
-
-      {/* Repair nudge (Task 16) — amber banner above the grid; its CTA opens the
-          console in repair mode pre-scoped to the disruptions. */}
-      {showRepairBanner && single && (
-        <AiRepairBanner
-          count={disruptions.fixtureIds.length}
-          divisionId={single.id}
-          onFix={openRepair}
         />
       )}
 

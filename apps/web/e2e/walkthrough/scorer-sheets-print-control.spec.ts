@@ -46,6 +46,7 @@ import {
   orgTimezoneSql,
   seedScoredDivision,
   TAG,
+  openPrintFold,
 } from "../helpers";
 import { dismissConsent, freshOrg, waitForHydration } from "../directory-kit";
 import { pdfLinkUris, pdfTextRuns } from "../pdf-uris";
@@ -173,6 +174,7 @@ async function capture(
   const perWidth: { w: number; controls: string[] }[] = [];
   for (const w of widths) {
     await page.setViewportSize({ width: w, height: 900 });
+    await openPrintFold(page);
     await expect(control).toBeVisible();
     await expectNoHorizontalScroll(page);
     await expectActionBarInsideItsColumn(page, `${name} ${w}`);
@@ -575,6 +577,14 @@ test.describe("a Community organiser without an Event Pass", () => {
       await page.goto(schedule);
       await expect(page.locator("main h1.page-title")).toBeVisible({ timeout: STEP_MS });
       const control = page.getByTestId("print-sheets");
+      if (width < 768) {
+        // Closed on load: the one button is all there is until it is pressed.
+        await expect(page.getByTestId("print-sheets-toggle"), `${width}px: the fold's button`).toBeVisible({ timeout: STEP_MS });
+        await expect(page.getByTestId("print-sheets-toggle")).toHaveAttribute("aria-expanded", "false");
+        await expect(page.getByTestId("print-sheets-day"), `${width}px: closed on load`).toBeHidden();
+        await waitForHydration(page.getByTestId("print-sheets-toggle"));
+        await openPrintFold(page);
+      }
       await expect(control, `${width}px: the print control is on a Community org`).toBeVisible({ timeout: STEP_MS });
       await expect(page.getByTestId("print-sheets-day")).toBeVisible();
       await expect(page.getByTestId("print-sheets-submit")).toHaveText(EN["sheets.print"]!);
@@ -582,11 +592,13 @@ test.describe("a Community organiser without an Event Pass", () => {
       await expectNoHorizontalScroll(page);
     }
 
-    // The control is real: Print saves a PDF carrying one scoring QR per match on the day.
-    await page.setViewportSize({ width: 1280, height: 900 });
+    // The control is real, and so is the phone's way in: from a 320 screen, open the fold, press Print, and save a PDF carrying
+    // one scoring QR per match on the day.
+    await page.setViewportSize({ width: 320, height: 900 });
     await page.goto(schedule);
     const submit = page.getByTestId("print-sheets-submit");
-    await waitForHydration(page.getByTestId("print-sheets"));
+    await waitForHydration(page.getByTestId("print-sheets-toggle"));
+    await openPrintFold(page);
     const [download] = await Promise.all([page.waitForEvent("download", { timeout: STEP_MS }), submit.click()]);
     const pdf = readFileSync((await download.path())!);
     expect(pdf.subarray(0, 5).toString("latin1"), "the saved file is a PDF").toBe("%PDF-");
