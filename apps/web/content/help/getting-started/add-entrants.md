@@ -25,7 +25,11 @@ There is no field for several names at once: add one name per press. If an entra
 
 ## Load a spreadsheet
 
-Press **Import CSV** and choose a `.csv` file. The entrants appear in the table straight away. There is no preview step first, so check the table afterwards. A name that is already in the division does not stop the import: a note then lists the names that appear more than once, so you can check them.
+Press **Import CSV** and choose a `.csv` file. The button stays off until your players have loaded. The entrants appear in the table straight away, and a green line says how many were added. There is no preview step first, so check the table afterwards.
+
+Each name is matched to your organisation's players. A name your **Directory** already holds under **Players** (any capitalisation) is that player, and any other name creates the player, in the same step that adds the entrants. So a file that is refused creates no new players, and you can fix the problem and import the same file again.
+
+A name that is already in the division, however it is capitalised or spaced, is left out, and so is a name the file lists more than once. A line then lists them, for example **Left out 3 names: Asha Rao, Ben Okafor, Chloe Martin. They are already in this division, or the file lists them twice.** If every name is left out, nothing is sent. An entrant who has been withdrawn or disqualified does not count, so that name can be imported again. In a file with a `team` column, a player listed under two teams joins the first and is named in that line. A file with a `team` column adds teams, and one without it adds individuals. If the division does not take that kind, for example a team file for an individual division, nothing is imported and the page says which kinds the division takes.
 
 One name per line is enough: a file with no header row imports each line as a name. To fill more columns, start the file with a row that names them, such as `name,seed`. Only a first line that contains "name" counts as a header. A comma splits a line into columns, so a name written "Rao, Dev" is imported as "Rao". **Sample CSV** downloads a file that shows the columns the import reads: `name`, `dob`, `gender`, `seed`, `team` and `squad_number`. You can leave a cell empty.
 

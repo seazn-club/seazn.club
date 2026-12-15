@@ -240,8 +240,13 @@ describe("the panel turns the server's refusal into the question", () => {
     expect(net.writes.map((w) => w.json)).toEqual([{ display_name: "Gold Stars" }, { display_name: "Gold Stars", allow_duplicate: true }]);
   });
 
+  /** The import waits for Players (a name is matched against it): the CSV control's `personsReady` says it has. */
+  const playersLoaded = (panel: ReturnType<typeof mountPanel>) =>
+    vi.waitFor(() => expect(propsOf(panel.form().importControls as ReactElement).personsReady).toBe(true));
+
   it("the CSV box adds every row and then names the ones the division now holds twice", async () => {
     const panel = mountPanel();
+    await playersLoaded(panel);
     net.answers = [async () => [{ id: "e1", display_name: "Gold Stars", duplicate_name: true }, { id: "e2", display_name: "Blue Jays" }]];
     const controls = panel.form().importControls as ReactElement;
     await (propsOf(controls).onImport as (rows: unknown[]) => Promise<void>)([{ name: "Gold Stars" }, { name: "Blue Jays" }]);
@@ -254,6 +259,7 @@ describe("the panel turns the server's refusal into the question", () => {
 
   it("a CSV batch of fresh names says nothing", async () => {
     const panel = mountPanel();
+    await playersLoaded(panel);
     net.answers = [async () => [{ id: "e1", display_name: "Gold Stars" }]];
     const controls = panel.form().importControls as ReactElement;
     await (propsOf(controls).onImport as (rows: unknown[]) => Promise<void>)([{ name: "Gold Stars" }]);

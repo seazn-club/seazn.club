@@ -9,6 +9,7 @@ import type { EffectiveEntrantModel, EntrantKind } from "@seazn/engine/sport";
 import { apiV1, ApiV1Error } from "@/lib/client-v1";
 import { resolveEntrantBadge } from "@/lib/entrant-badge";
 import { inTheField } from "@/lib/entrant-field";
+import { planCsvImport, type CsvRow } from "@/lib/entrants-csv-plan";
 import { ENTRANT_NAME_MAX, rosterDerivedName } from "@/lib/entrant-roster-name";
 import { asDuplicateName, duplicateNameFrom, isDuplicateName, type DuplicateName } from "@/lib/entrant-name-key";
 import { DuplicateNameWarning } from "@/components/v2/duplicate-name-warning";
@@ -301,6 +302,8 @@ export function EntrantsPanel({
   // W3 T10 — the late-entry notice for the LAST add (replaced by the next one, cleared by a refusal).
   /** BUG 6: the names the last CSV batch left the division holding more than once. */
   const [csvDuplicates, setCsvDuplicates] = useState<string[]>([]);
+  /** G5 #328: what the last CSV import did, said under the form - how many it added and which names it left out. */
+  const [csvNote, setCsvNote] = useState<{ added: number; skipped: string[] } | null>(null);
   const [lateNotice, setLateNotice] = useState<LateEntryNoticeLine[]>([]);
   // W5 T23 (X-CU-11): the Group a late add joins — the organiser's pick, else the server's own default (the smallest pool).
   const [latePool, setLatePool] = useState<string | null>(null);
@@ -728,95 +731,64 @@ export function EntrantsPanel({
             importControls={
               <CsvImport
                 busy={busy}
+                personsReady={personsLoad === "ready"}
+                personsFailed={personsLoad === "failed"}
+                onRetryPersons={retryPersons}
                 onImport={async (rows) => {
-                  // RS011 review fix 5: this bulk path used to call plain
-                  // `run(...)`, not the `runGated(...)` wrapper its 3 sibling
-                  // roster-write call sites in this file use — the server gate
-                  // still fired, but a violation surfaced only as a generic red
-                  // error banner with no path to override except falling back
-                  // to one-at-a-time adds. `withOverride` is applied to EVERY
-                  // entrant in the batch on a confirmed retry — `eligibility_
-                  // override` is per-entrant (CreateEntrant's own shape,
-                  // bulk-create can override some rows and not others), but a
-                  // 422 from this array body only names the FIRST offending
-                  // entrant (createEntrants throws inside its per-input loop),
-                  // so there's no way to know from here which of the batch it
-                  // was; applying the confirmed override to the whole retried
-                  // batch is the safe interpretation of "the organiser just
-                  // confirmed this batch is fine."
+                  // G5 #328 #329: the file is PLANNED before anything is written. It used to create each unknown player with its
+                  // own POST before the entrants request, so any refusal left those players behind and a second import of the
+                  // same file met "already on another team" for the whole batch. Now `planCsvImport` leaves out the names the
+                  // division already holds (or the file repeats), a name Players holds is that person and every other name rides
+                  // INLINE as `new_person`: the server creates the players in the entrants' own transaction, so a refusal writes
+                  // nothing, and the eligibility-override retry below re-sends the same body with nothing minted twice.
                   //
-                  // RS011 round-2 review fix: person resolution (which CREATES
-                  // rows via POST /persons for any name not already in the
-                  // directory) must happen exactly ONCE, before `runGated`, not
-                  // inside the retried closure. `runGated` re-invokes the same
-                  // closure verbatim on an override-confirm retry; the original
-                  // shape ran `ensurePerson` again on retry against `persons`
-                  // (a state snapshot captured when this closure was created,
-                  // stale by the time of a second call), silently minting a
-                  // SECOND, orphaned person row per CSV name on every override
-                  // confirm. Resolving persons up front makes the retried
-                  // closure a pure resubmit of an already-built payload — no
-                  // side effects on retry, matching the other 3 `runGated`
-                  // call sites in this file.
-                  const byName = new Map(persons.map((p) => [p.full_name.toLowerCase(), p]));
-                  const ensurePerson = async (row: CsvRow): Promise<string> => {
-                    const existing = byName.get(row.name.toLowerCase());
-                    if (existing) return existing.id;
-                    const created = await apiV1<Person>("/api/v1/persons", {
-                      method: "POST",
-                      json: {
-                        full_name: row.name,
-                        dob: row.dob || null,
-                        gender: row.gender || null,
-                      },
-                    });
-                    byName.set(created.full_name.toLowerCase(), created);
-                    setPersons((prev) => [...prev, created]);
-                    return created.id;
-                  };
-
-                  const teamMode = rows.some((r) => r.team);
-                  let entrantsPayload: Record<string, unknown>[];
-                  if (teamMode) {
-                    const teams = new Map<string, CsvRow[]>();
-                    for (const row of rows) {
-                      const key = row.team || row.name;
-                      if (!teams.has(key)) teams.set(key, []);
-                      teams.get(key)!.push(row);
-                    }
-                    entrantsPayload = [];
-                    for (const [team, teamRows] of teams) {
-                      const members = [];
-                      for (const row of teamRows) {
-                        members.push({
-                          person_id: await ensurePerson(row),
-                          squad_number: row.squad_number ?? null,
-                          is_captain: false,
-                          roles: [],
-                        });
-                      }
-                      entrantsPayload.push({ kind: "team", display_name: team, members });
-                    }
-                  } else {
-                    entrantsPayload = [];
-                    for (const row of rows) {
-                      entrantsPayload.push({
-                        kind: "individual",
-                        display_name: row.name,
-                        seed: row.seed ?? null,
-                        members: [{ person_id: await ensurePerson(row), is_captain: false, roles: [] }],
-                      });
-                    }
+                  // RS011 review fix 5: this bulk path goes through `runGated` (via `addEntrants`) like the other roster writes, so
+                  // an ELIGIBILITY_VIOLATION opens the override dialog. `withOverride` is applied to EVERY entrant of the batch on a
+                  // confirmed retry: the 422 names only the FIRST offender (createEntrants throws inside its per-input loop), so
+                  // "the organiser just confirmed this batch is fine" is the only safe reading.
+                  //
+                  // A directory that has not loaded would make every name look new, so the button is off until it has and this
+                  // refuses the same way (a guard, not a comment).
+                  if (personsLoad !== "ready") return;
+                  setCsvNote(null);
+                  const plan = planCsvImport(rows, entrants.filter(inTheField), persons);
+                  // A file that needs a kind this division does not take is stopped here, in the organiser's words, rather than
+                  // meeting the server's English after the fact. Nothing has been written yet.
+                  if (!entrantModel.kinds.includes(plan.kind)) {
+                    setCsvDuplicates([]);
+                    setPaywallFeature(null);
+                    const word = (k: EntrantKind) => msg(ENTRANT_KIND_LABEL[k]).toLocaleLowerCase(locale);
+                    // Through `fail`, so a recovery button an earlier, different refusal left (Add a round, a bigger size) goes.
+                    fail(
+                      new Error(
+                        msg("entrants.import.noKind", {
+                          wanted: word(plan.kind),
+                          allowed: new Intl.ListFormat(locale, { style: "long", type: "disjunction" }).format(entrantModel.kinds.map(word)),
+                        }),
+                      ),
+                    );
+                    return;
+                  }
+                  // Nothing left to add (every name is already in): no request - the schema refuses an empty batch anyway.
+                  if (plan.entrants.length === 0) {
+                    setError(null);
+                    setCsvDuplicates([]);
+                    setCsvNote({ added: 0, skipped: plan.skipped });
+                    return;
                   }
 
                   // BUG 6: a CSV batch is never refused for a repeated name - it says which names repeat, after.
                   const added = await addEntrants((override) =>
                     apiV1<{ display_name: string; duplicate_name?: boolean }[]>(`/api/v1/divisions/${divisionId}/entrants`, {
                       method: "POST",
-                      json: entrantsPayload.map((e) => withOverride({ ...e, allow_duplicate: true }, override)),
+                      json: plan.entrants.map((e) => withOverride({ ...e, allow_duplicate: true }, override)),
                     }),
                   );
                   setCsvDuplicates((added ?? []).filter((r) => r.duplicate_name).map((r) => r.display_name));
+                  if (added === undefined) return;
+                  setCsvNote({ added: added.length, skipped: plan.skipped });
+                  // The inline players now exist: re-read Players so the picker, and the next file, know them.
+                  retryPersons();
                 }}
               />
             }
@@ -826,6 +798,19 @@ export function EntrantsPanel({
               {msg("entrants.duplicate.csvNote", { names: csvDuplicates.join(", ") })}
             </p>
           )}
+          {/* G5 #328: what the last import did, and which names it left out - an always-mounted live region, so it is announced. */}
+          <div role="status" data-testid="entrants-import-note" className="min-w-0 space-y-1.5 empty:hidden">
+            {csvNote !== null && csvNote.added > 0 && (
+              <p data-testid="entrants-import-done" className="min-w-0 break-words rounded-md bg-emerald-50 px-3 py-2 text-sm text-emerald-700">
+                {msgPlural("entrants.import.done", csvNote.added)}
+              </p>
+            )}
+            {csvNote !== null && csvNote.skipped.length > 0 && (
+              <p data-testid="entrants-import-skipped" className="min-w-0 break-words rounded-md bg-amber-50 px-3 py-2 text-sm text-amber-900">
+                {msgPlural("entrants.import.alreadyIn", csvNote.skipped.length, { names: csvNote.skipped.join(", ") })}
+              </p>
+            )}
+          </div>
           {/* W3 T10 — what the last add did to the running Swiss. A live region that is always mounted, so the lines
               are announced when they arrive; emerald for what is done, amber for what the organiser still owes. */}
           <div role="status" data-testid="entrants-late-entry-notice" className="space-y-1.5 empty:hidden">
@@ -2088,15 +2073,6 @@ export function NewEntrantFields({
 // CSV import
 // ---------------------------------------------------------------------------
 
-interface CsvRow {
-  name: string;
-  dob?: string;
-  gender?: string;
-  team?: string;
-  seed?: number;
-  squad_number?: number;
-}
-
 function parseCsv(text: string): CsvRow[] {
   const lines = text
     .split(/\r?\n/)
@@ -2135,9 +2111,17 @@ function parseCsv(text: string): CsvRow[] {
 
 function CsvImport({
   busy,
+  personsReady,
+  personsFailed,
+  onRetryPersons,
   onImport,
 }: {
   busy: boolean;
+  /** Players has loaded: a file is matched against it, so the button is off until then (else every name looks new). */
+  personsReady: boolean;
+  /** Players failed to load: the import says so and offers Retry. */
+  personsFailed: boolean;
+  onRetryPersons: () => void;
   onImport: (rows: CsvRow[]) => void;
 }) {
   const msg = useMsg();
@@ -2168,7 +2152,7 @@ function CsvImport({
       />
       <button
         type="button"
-        disabled={busy}
+        disabled={busy || !personsReady}
         onClick={() => fileRef.current?.click()}
         className="btn btn-ghost"
       >
@@ -2182,6 +2166,18 @@ function CsvImport({
         {msg("entrants.import.sample")}
       </a>
       {error && <span className="text-xs text-red-600">{error}</span>}
+      {personsFailed && (
+        <div
+          role="alert"
+          data-testid="entrants-import-load-failed"
+          className="flex min-w-0 basis-full flex-wrap items-center gap-x-2 text-xs text-red-600"
+        >
+          <span className="min-w-0">{msg("entrants.import.loadFailed")}</span>
+          <button type="button" onClick={onRetryPersons} className="btn btn-ghost min-h-11 px-3 py-1 text-xs">
+            {msg("entrants.add.newPlayer.retry")}
+          </button>
+        </div>
+      )}
     </div>
   );
 }
