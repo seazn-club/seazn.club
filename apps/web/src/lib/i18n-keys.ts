@@ -5461,6 +5461,7 @@ export type DictionaryKey =
   | "nav.formats"
   | "nav.help"
   | "nav.live"
+  | "nav.loading"
   | "nav.login"
   | "nav.openMenu"
   | "nav.orgLogoAlt"

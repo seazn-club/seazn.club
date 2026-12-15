@@ -9,6 +9,7 @@ import { CookieConsent } from "@/components/cookie-consent";
 import { ConfirmProvider } from "@/components/ui/confirm-provider";
 import { HtmlLang } from "@/components/i18n/html-lang";
 import { BackScrollReset } from "@/components/marketing/back-scroll-reset";
+import { NavProgress } from "@/components/nav-progress";
 import { PopStateGuardRoot } from "@/components/popstate-guard";
 import { RevshareCapture } from "@/components/revshare-capture";
 
@@ -80,6 +81,9 @@ export default function RootLayout({
         {/* Before Next's router hears a Back: a page with unsaved edits (the registration hub) can hold one that would
             leave it. Here, at the root, because only a listener added before the router's runs before it. */}
         <PopStateGuardRoot />
+        {/* A sign while a page is on its way (a top bar; a second click on the same pending link is swallowed) and while a save
+            rides out a server blip (a toast). Client-only and empty until one happens, so the layout stays static. */}
+        <NavProgress />
         <BackScrollReset />
         {/* Confirmation dialogs everywhere (v3/03 §3) — console and public
             trees both have destructive actions. */}
