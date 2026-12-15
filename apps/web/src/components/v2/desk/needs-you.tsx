@@ -443,6 +443,8 @@ export function NeedsYou({
       <Link
         href={it.alt.href}
         data-needs-you-alt
+        // The page takes the click and opens it in place: no URL change will end the navigation bar (nav-progress.tsx).
+        data-nav-bar={onAlt === undefined ? undefined : "off"}
         onClick={
           onAlt === undefined
             ? undefined
@@ -479,6 +481,7 @@ export function NeedsYou({
               <Link
                 href={it.action.href}
                 onClick={actionClick(it)}
+                data-nav-bar={inPlace(it) === null ? undefined : "off"}
                 className={`btn ${it.severity === "red" ? "btn-primary" : "btn-ghost"} mt-3 flex w-full items-center justify-center py-3 text-sm`}
               >
                 {it.action.label}
@@ -501,7 +504,7 @@ export function NeedsYou({
                 it,
                 "inline-flex min-h-11 shrink-0 items-center rounded-lg px-2 text-xs font-medium text-purple-700 underline-offset-2 hover:underline lg:min-h-0 lg:py-1.5",
               )}
-              <Link href={it.action.href} onClick={actionClick(it)} className={`btn ${it.severity === "red" ? "btn-primary" : "btn-ghost"} min-h-11 shrink-0 px-3 py-1.5 text-xs lg:min-h-0`}>
+              <Link href={it.action.href} onClick={actionClick(it)} data-nav-bar={inPlace(it) === null ? undefined : "off"} className={`btn ${it.severity === "red" ? "btn-primary" : "btn-ghost"} min-h-11 shrink-0 px-3 py-1.5 text-xs lg:min-h-0`}>
                 {it.action.label}
               </Link>
             </div>

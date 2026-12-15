@@ -170,15 +170,15 @@ describe("the per-board Needs-you rows", () => {
 
 // ---- the press ---------------------------------------------------------------------------------------------------------------
 
-type Anchor = { href: string; onClick?: (e: unknown) => void };
+type Anchor = { href: string; onClick?: (e: unknown) => void; navBar?: string };
 /** Every link of the rendered list whose href is `href`, with its click handler: the two copies of one row (phone and desktop). */
 function anchorsFor(node: ReactNode, href: string): Anchor[] {
   const found: Anchor[] = [];
   const walk = (n: ReactNode): void => {
     if (Array.isArray(n)) return void n.forEach(walk);
     if (!isValidElement(n)) return;
-    const el = n as ReactElement<{ href?: string; onClick?: (e: unknown) => void; children?: ReactNode }>;
-    if (el.props.href === href) found.push({ href, onClick: el.props.onClick });
+    const el = n as ReactElement<{ href?: string; onClick?: (e: unknown) => void; "data-nav-bar"?: string; children?: ReactNode }>;
+    if (el.props.href === href) found.push({ href, onClick: el.props.onClick, navBar: el.props["data-nav-bar"] });
     walk(el.props.children);
   };
   walk(node);
@@ -248,5 +248,29 @@ describe("NeedsYou: the per-board press, handled in place", () => {
     const links = anchorsFor(NeedsYou({ dict: en as unknown as Dict, items: [row.other], onOpenBoard, onOpenRound }), row.other.action.href);
     expect(links.length).toBeGreaterThan(0);
     for (const l of links) expect(l.onClick).toBeUndefined();
+  });
+
+  it("G4 #157: a link the page opens in place carries data-nav-bar=off (no URL change will end the navigation bar), and only such a link", () => {
+    const onOpenBoard = vi.fn();
+    const onOpenRound = vi.fn();
+    // Every in-place copy is marked: the board row's two, the round row's two.
+    const boardLinks = anchorsFor(NeedsYou({ dict: en as unknown as Dict, items: [row.board], onOpenBoard }), row.board.action.href);
+    const roundLinks = anchorsFor(NeedsYou({ dict: en as unknown as Dict, items: [row.round], onOpenBoard, onOpenRound }), row.round.action.href);
+    expect(boardLinks.length + roundLinks.length, "four in-place links checked").toBe(4);
+    for (const l of [...boardLinks, ...roundLinks]) {
+      expect(l.onClick, "it is an in-place link").toBeDefined();
+      expect(l.navBar).toBe("off");
+    }
+    // The positive pair: a link the page leaves to navigate is not marked, so its bar still shows.
+    const plain = [
+      ...anchorsFor(NeedsYou({ dict: en as unknown as Dict, items: [row.board, row.round] }), row.board.action.href),
+      ...anchorsFor(NeedsYou({ dict: en as unknown as Dict, items: [row.round], onOpenBoard }), row.round.action.href),
+      ...anchorsFor(NeedsYou({ dict: en as unknown as Dict, items: [row.other], onOpenBoard, onOpenRound }), row.other.action.href),
+    ];
+    expect(plain.length, "plain links checked").toBeGreaterThanOrEqual(3);
+    for (const l of plain) {
+      expect(l.onClick).toBeUndefined();
+      expect(l.navBar).toBeUndefined();
+    }
   });
 });

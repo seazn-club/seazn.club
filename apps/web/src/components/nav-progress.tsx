@@ -6,9 +6,14 @@
 //
 //  1. NAVIGATION. A click on a same-origin link starts a 2 px bar along the top of the window, and the bar ends when the URL
 //     moves (or after 10 s). A second click on the SAME pending page is swallowed (`preventDefault`), which is the owner's
-//     double click. There are 230+ links, so this is ONE listener on `document` rather than a pending state per link, and
+//     double click. There are 370+ links, so this is ONE listener on `document` rather than a pending state per link, and
 //     it is not a segment `loading.tsx`: a loading boundary streams before a gate runs, so a gate's 404 becomes a 200.
 //     Not covered, on purpose: `router.push` from a button (it has its own pending state to give) and form posts.
+//     It is decided in the CAPTURE phase, never after the page's handlers: a Next `<Link>` calls `preventDefault()` on every
+//     local click it takes (app-dir/link.js `linkClicked`), and React's listener is on `document` too, added before this
+//     one's, so a bubble listener reads `defaultPrevented === true` for every link there is and could never tell a taken
+//     click from a held one. Capture can: the one thing that holds a click (the registration hub's unsaved-changes guard)
+//     is a `window` capture listener, and `window` captures before `document`.
 //  2. SLOW SAVES. `apiV1(..., { retryTransient: true })` (lib/client-v1.ts) tells the page, through `SAVING_SLOW_EVENT`,
 //     while a write rides out a server blip; this shows one polite toast until the last such write settles.
 //
@@ -32,6 +37,9 @@ export interface AnchorLike {
   href: string;
   target?: string | null;
   download?: string | null;
+  /** `data-nav-bar="off"`: the page opens this link's target in place (a handler takes the click), so no URL change will
+   *  ever end a bar for it. */
+  navBar?: string | null;
 }
 
 /** What it needs of the click. A plain left click is the default. */
@@ -44,13 +52,14 @@ export interface ClickLike {
 }
 
 /** The page a click is taking the window to, as path + search (a hash is not sent to the server), or null when the click is
- *  not a navigation worth a sign: a modified or non-primary click (it opens a tab), another window or a download, another
+ *  not a navigation worth a sign: a link marked `data-nav-bar="off"`, a modified or non-primary click (it opens a tab), another window or a download, another
  *  origin, `/api/` (it answers a file or a redirect the browser may not navigate to, so a bar for it would hang), or the page
  *  the window is already on (this includes a hash-only link). `current` is the window's `location.href`. */
 export function navTargetOf(anchor: AnchorLike, current: string, click: ClickLike = {}): string | null {
   if ((click.button ?? 0) !== 0 || click.metaKey || click.ctrlKey || click.shiftKey || click.altKey) return null;
   if (anchor.target && anchor.target !== "_self") return null;
   if (anchor.download != null) return null;
+  if (anchor.navBar === "off") return null;
   let from: URL;
   let to: URL;
   try {
@@ -110,7 +119,7 @@ function anchorOf(event: Event): AnchorLike | null {
   if (!el || typeof el.closest !== "function") return null;
   const a = el.closest("a[href]") as { href: unknown; getAttribute: (name: string) => string | null } | null;
   if (!a || typeof a.href !== "string") return null;
-  return { href: a.href, target: a.getAttribute("target"), download: a.getAttribute("download") };
+  return { href: a.href, target: a.getAttribute("target"), download: a.getAttribute("download"), navBar: a.getAttribute("data-nav-bar") };
 }
 
 export function NavProgress() {
@@ -118,14 +127,13 @@ export function NavProgress() {
   const locale = useSyncExternalStore(neverNotifies, readActiveLocale, englishOnServer);
   const [slow, setSlow] = useState(false);
 
-  // The click pair. Capture runs first and sees the click before any handler: it is where a repeat is swallowed, and where
-  // the destination is worked out. Bubble runs after the page's own handlers (React's root listener is on `document`, added
-  // at hydration, before this effect's), so `defaultPrevented` there is final: a link the unsaved-changes guard held is not a
-  // navigation, and shows nothing.
+  // The click. Capture runs before any page handler, so it sees the click as the guard left it: `defaultPrevented` here is the
+  // unsaved-changes guard's hold (a `window` capture listener, run before this `document` one), and a held link is not a
+  // navigation, so it shows nothing and is not swallowed. A repeat of the pending page is swallowed here, before the Link's
+  // onClick can hand it to the router a second time (the Link leaves a prevented click alone).
   useEffect(() => {
-    let candidate: { event: Event; target: string } | null = null;
-    const onCapture = (event: Event) => {
-      candidate = null;
+    const onClick = (event: Event) => {
+      if (event.defaultPrevented) return;
       const anchor = anchorOf(event);
       if (!anchor) return;
       const target = navTargetOf(anchor, window.location.href, event as MouseEvent);
@@ -134,19 +142,11 @@ export function NavProgress() {
         event.preventDefault();
         return;
       }
-      candidate = { event, target };
+      setPending({ key: target, from: hereKey(), at: Date.now() });
     };
-    const onBubble = (event: Event) => {
-      const seen = candidate;
-      candidate = null;
-      if (!seen || seen.event !== event || event.defaultPrevented) return;
-      setPending({ key: seen.target, from: hereKey(), at: Date.now() });
-    };
-    document.addEventListener("click", onCapture, true);
-    document.addEventListener("click", onBubble);
+    document.addEventListener("click", onClick, true);
     return () => {
-      document.removeEventListener("click", onCapture, true);
-      document.removeEventListener("click", onBubble);
+      document.removeEventListener("click", onClick, true);
       setPending(null);
     };
   }, []);
