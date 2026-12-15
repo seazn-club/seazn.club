@@ -49,6 +49,8 @@ vi.mock("@/server/usecases/competitions", () => ({
   },
 }));
 vi.mock("@/server/usecases/divisions", () => ({ listDivisions: async () => h.divisions }));
+// #30: the page also reads the division-limit state; this file counts the page's logged failures, so that read is doubled, answering "no limit".
+vi.mock("@/server/usecases/division-slots", () => ({ divisionSlotsState: async () => ({ used: 0, limit: null, full: false, archivedHolders: 0 }) }));
 vi.mock("@/server/usecases/card-stats", () => ({ listDivisionCardStats: async () => new Map(), formatLabel: () => "Knockout", nextLine: () => null }));
 vi.mock("@/server/usecases/competition-desk", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/server/usecases/competition-desk")>()),

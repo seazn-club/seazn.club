@@ -1119,8 +1119,6 @@
   "desk.masthead.divisionsOf.one": "{count} de {max} división",
   "desk.masthead.divisionsOf.other": "{count} de {max} divisiones",
   "desk.addDivision.atLimit": "Límite de divisiones alcanzado: tu plan permite {max} por competición.",
-  "desk.addDivision.archived": "Las divisiones archivadas que tienen resultados también cuentan.",
-  "desk.addDivision.stepUpgrade": "Pro y el pase de evento admiten más.",
   "desk.tools.matchDay": "Día de partidos",
   "desk.tools.more": "Más",
   "desk.tools.open": "Abrir",

@@ -355,7 +355,10 @@ test("stale sale: a sale switched off after the competition layout rendered is n
       (window as unknown as { __staleSale?: number }).__staleSale = 1;
     });
     const intoNewDivision = async (): Promise<Locator> => {
-      await page.getByTestId("desk-add-division").first().click();
+      // The competition is at its division cap, so its "Add division" is a disabled button (#30) and there is no link to tap. The move stays SOFT
+      // (no reload, which is what this test is about) through the app router's own push, which Next exposes on `window.next.router`.
+      await expect(page.getByTestId("desk-add-division").first(), "premise: at the cap the add control is off").toBeDisabled();
+      await page.evaluate((to) => (window as unknown as { next: { router: { push: (href: string) => void } } }).next.router.push(to), `${home}/d/new`);
       await page.waitForURL((u) => u.pathname === `${home}/d/new`, { timeout: NAV_MS });
       return meetGate(page);
     };

@@ -106,3 +106,29 @@ export async function archivedSlotsExplainRefusal(
   const quota = await withinLimit(auth.orgId, DIVISION_QUOTA_KEY, visible + 1, competitionId);
   return quota.ok;
 }
+
+/**
+ * Where a competition stands against `divisions.per_competition.max`, as the page's header and "Add division" read it (#30): the slots
+ * spent, the plan's limit (null: none) and whether one more division would be refused.
+ *
+ * `used` is the SAME count `createDivision` charges on, not the visible list's length: a visible division, plus an archived one that holds
+ * results and has not had its slot waived (V354). The two halves come back separately (`archivedHolders`) because the page owes an explanation
+ * only when something invisible is holding a slot. The limit is read AFTER the count's transaction closes (`getLimit` queries the pooled `sql`;
+ * asking it inside `withTenant` is the self-deadlock lib/db.ts guards), and the verdict is `withinLimit(used + 1)`, the comparison the create
+ * and `archivedSlotsExplainRefusal` both make, so the page's "full" and the write's 402 cannot drift apart. The write stays the authority.
+ */
+export async function divisionSlotsState(
+  auth: AuthCtx,
+  competitionId: string,
+): Promise<{ used: number; limit: number | null; full: boolean; archivedHolders: number }> {
+  const { visible, archivedHolders } = await withTenant(auth.orgId, async (tx) => {
+    const [row] = await tx<{ visible: number; held: number }[]>`
+      select count(*) filter (where d.archived_at is null)::int as visible,
+             count(*) filter (where d.archived_at is not null and division_has_results(d.id) and d.slot_waived_at is null)::int as held
+      from divisions d where d.competition_id = ${competitionId}`;
+    return { visible: row?.visible ?? 0, archivedHolders: row?.held ?? 0 };
+  });
+  const used = visible + archivedHolders;
+  const { ok, limit } = await withinLimit(auth.orgId, DIVISION_QUOTA_KEY, used + 1, competitionId);
+  return { used, limit, full: !ok, archivedHolders };
+}

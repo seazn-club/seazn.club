@@ -451,6 +451,11 @@ export function useLimitStep(viewerPlan?: ViewerPlan): LimitStep {
   });
 }
 
+/** The org's plan as a paywall classes it (`viewerPlanFrom(orgPlanKey())`), resolved by the competition layout; "unknown" outside one. */
+export function useViewerPlan(): ViewerPlan {
+  return useContext(CompetitionPassContext).viewerPlan;
+}
+
 /** The pass this competition holds is bigger than Pro on the limits a pass is bought for (see `passAbovePro`); false outside a competition. */
 export function usePassAbovePro(): boolean {
   return useContext(CompetitionPassContext).passAbovePro;

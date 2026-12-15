@@ -1119,8 +1119,6 @@
   "desk.masthead.divisionsOf.one": "{count} of {max} division",
   "desk.masthead.divisionsOf.other": "{count} of {max} divisions",
   "desk.addDivision.atLimit": "Division limit reached: your plan allows {max} per competition.",
-  "desk.addDivision.archived": "Archived divisions that hold results still count.",
-  "desk.addDivision.stepUpgrade": "Pro and the Event Pass hold more.",
   "desk.tools.matchDay": "Match Day",
   "desk.tools.more": "More",
   "desk.tools.open": "Open",

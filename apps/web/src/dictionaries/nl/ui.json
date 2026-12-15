@@ -1119,8 +1119,6 @@
   "desk.masthead.divisionsOf.one": "{count} van {max} divisie",
   "desk.masthead.divisionsOf.other": "{count} van {max} divisies",
   "desk.addDivision.atLimit": "Divisielimiet bereikt: jouw abonnement biedt plaats aan {max} per competitie.",
-  "desk.addDivision.archived": "Gearchiveerde divisies met resultaten tellen ook mee.",
-  "desk.addDivision.stepUpgrade": "Pro en de Event Pass bieden meer plaats.",
   "desk.tools.matchDay": "Wedstrijddag",
   "desk.tools.more": "Meer",
   "desk.tools.open": "Openen",
