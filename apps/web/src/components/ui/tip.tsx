@@ -6,11 +6,12 @@
 // (PROMPT-35) — never a dead link. (The dismissible banner variant,
 // TipCallout, went with its last consumer: UI5 item 1, fix round 1 m6.)
 import Link from "next/link";
-import { useEffect, useRef, useState } from "react";
+import { useRef, useState } from "react";
 import { Info } from "lucide-react";
 import { TIPS, type TipId } from "@/config/tips";
 import { helpUrl } from "@/lib/help";
 import { useMsg } from "@/components/i18n/dict-provider";
+import { useDismiss } from "@/components/ui/use-dismiss";
 
 export function Tip({
   id,
@@ -34,21 +35,7 @@ export function Tip({
   const [open, setOpen] = useState(false);
   const rootRef = useRef<HTMLSpanElement>(null);
 
-  useEffect(() => {
-    if (!open) return;
-    const onDown = (e: PointerEvent) => {
-      if (!rootRef.current?.contains(e.target as Node)) setOpen(false);
-    };
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") setOpen(false);
-    };
-    document.addEventListener("pointerdown", onDown);
-    document.addEventListener("keydown", onKey);
-    return () => {
-      document.removeEventListener("pointerdown", onDown);
-      document.removeEventListener("keydown", onKey);
-    };
-  }, [open]);
+  useDismiss(open, () => setOpen(false), rootRef);
 
   return (
     <span ref={rootRef} className={`relative inline-flex ${className}`}>

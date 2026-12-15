@@ -124,6 +124,15 @@ describe("PrintScorerSheets (scorer sheets §4.4)", () => {
     expect(dialog(island.tree()).open).toBe(false);
   });
 
+  it("on the board's row the button says the short word, and the full name is still its accessible name, its tooltip and the pop-up's title", () => {
+    const island = renderIsland(PrintScorerSheets, { ...base, short: true });
+    const trigger = propsOf(byTestId(island.tree(), "print-sheets-open")!);
+    expect(island.text()).toContain(EN["sheets.printShort"]);
+    expect(trigger["aria-label"]).toBe(EN["sheets.print"]);
+    expect(trigger.title).toBe(EN["sheets.print"]);
+    expect(dialog(island.tree()).title).toBe(EN["sheets.print"]);
+  });
+
   it("a response without a filename still saves, under the generic name", async () => {
     vi.stubGlobal("fetch", vi.fn(async () => new Response(new Blob(["%PDF-"]), { status: 200 })));
     const download = vi.fn();

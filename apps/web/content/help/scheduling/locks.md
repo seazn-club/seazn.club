@@ -37,10 +37,10 @@ A match that already has a result or scoring cannot be pinned. The board says **
 
 Lock it from either place:
 
-- The **Lock the whole schedule** button on the board. On a phone it sits inside **Advanced**.
+- The **Lock** button on the board, a padlock beside **Publish** and **QR sheets**. Hold the pointer over it to see its full name, **Lock the whole schedule**. On a phone it sits inside **Advanced**, under its full name.
 - The **Lock the whole schedule** box on the **History** tab, which sits under **More**.
 
-The board button then reads **🔒 Locked — unlock**. Select it to open the schedule again. The board confirms each change with **Schedule locked — all edits are blocked until you unlock it.** or **Schedule unlocked — edits are open again.**
+The board button then turns amber and reads **Locked**, on a phone too. Select it to open the schedule again. The board confirms each change with **Schedule locked — all edits are blocked until you unlock it.** or **Schedule unlocked — edits are open again.**
 
 While the schedule is locked:
 

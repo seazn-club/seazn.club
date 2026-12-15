@@ -9,7 +9,7 @@ A **scorer sheet** puts one day's matches on paper as cut-out cards, sorted by c
 
 ## Print a day
 
-On the competition's **Schedule** page, press **Print scoring QR sheets** beside the page title. A window opens. Choose the **Day** and press **Download**. You get one PDF with that day's matches from every division, sorted by court. A division's own **Schedule** tab has the same button in the bar above the board, and prints only that division. On a phone, a division's button sits inside **Advanced**.
+On the competition's **Schedule** page, press **QR sheets** in the bar above the board (hold the pointer over it to see its full name, **Print scoring QR sheets**). A window opens. Choose the **Day** and press **Download**. You get one PDF with that day's matches from every division, sorted by court. A division's own **Schedule** tab has the same button in the same bar, and prints only that division. On a phone, the button sits inside **Advanced** on both pages and keeps its full name, **Print scoring QR sheets**.
 
 The window stays open after a download, so you can fetch the next court's sheet. Press **Close** when you are done. Any message about the print appears in the window.
 

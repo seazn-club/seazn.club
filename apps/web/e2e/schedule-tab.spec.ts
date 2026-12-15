@@ -91,6 +91,30 @@ test("the Schedule tab: in and out of it from Fixtures, Start from its header, a
   await scheduleLink.click();
   await expect(page.getByTestId("schedule-action-bar")).toBeVisible({ timeout: 30_000 });
   expect(await status(), "premise: not started yet").not.toBe("active");
+
+  // ---- The help button: one question mark after the three buttons says what each does, stays on the screen, and Escape closes it ----
+  const helpButton = page.getByTestId("schedule-actions-help");
+  const helpPanel = page.getByTestId("schedule-actions-help-panel");
+  await expect(async () => {
+    if (!(await helpPanel.isVisible())) await helpButton.click({ timeout: 2_000 });
+    await expect(helpPanel).toBeVisible({ timeout: 1_000 });
+  }, "the help opens").toPass({ timeout: 15_000 });
+  // This division has not started, so all four lines are on offer: Lock, Publish, QR sheets, and pinning a single match. The
+  // competition is private, so Publish says who does see the times instead of a public page.
+  for (const [line, key] of [
+    ["lock", "board.actionsHelp.lock"],
+    ["publish", "board.actionsHelp.publishPrivate"],
+    ["print", "board.actionsHelp.print"],
+    ["pin", "board.actionsHelp.pin.body"],
+  ] as const) {
+    await expect(page.getByTestId(`schedule-actions-help-${line}`)).toContainText(word(key));
+  }
+  const helpBox = (await helpPanel.boundingBox())!;
+  expect(helpBox.x, "the help starts on the screen").toBeGreaterThanOrEqual(0);
+  expect(helpBox.x + helpBox.width, "the help ends on the screen").toBeLessThanOrEqual(page.viewportSize()!.width);
+  await page.keyboard.press("Escape");
+  await expect(helpPanel).toBeHidden();
+
   await page.getByTestId("launch-start-division").click();
   await page.getByTestId("start-confirm").getByTestId("start-confirm-confirm").click();
   await expect.poll(status, { timeout: 30_000 }).toBe("active");

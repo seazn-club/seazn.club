@@ -190,14 +190,16 @@ function dayOf(fixtures: readonly Fx[], tz: string): { day: string; onDay: Fx[] 
   return { day, onDay: timed.filter((f) => localDate(new Date(f.scheduled_at!), tz) === day) };
 }
 
-/** The organiser prints: the competition's Schedule page, "Print scoring QR sheets", the day picked in the pop-up it opens,
- *  "Download", and the browser's download. */
+/** The organiser prints: the competition's Schedule page, the QR sheets button in the board's row, the day picked in the pop-up it
+ *  opens, "Download", and the browser's download. */
 async function printDay(page: Page, schedulePath: string, day: string): Promise<Buffer> {
   await page.setViewportSize({ width: 1280, height: 900 });
   await page.goto(schedulePath);
   const trigger = page.getByTestId("print-sheets-open");
   await expect(trigger, "the organiser has the print control").toBeVisible({ timeout: STEP_MS });
-  await expect(trigger).toHaveText(say("sheets.print"));
+  // On the board's row the button is a QR icon and the short word; the full name is its accessible name.
+  await expect(trigger).toHaveText(say("sheets.printShort"));
+  await expect(trigger).toHaveAccessibleName(say("sheets.print"));
   await waitForHydration(trigger);
   await openPrintDialog(page);
   const select = page.getByTestId("print-sheets-day");

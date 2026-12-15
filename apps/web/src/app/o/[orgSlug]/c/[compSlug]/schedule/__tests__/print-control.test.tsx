@@ -1,6 +1,7 @@
 // Scorer sheets §4.4 — the schedule page's `printable` guard and what it hands
-// the print control. Printing mints scoring links, so only an editor on a
-// competition that is not billing-frozen (D8) sees the control; the day list
+// the print control. The control sits in the board's button row, so the page hands it to the board as its `printSheets` prop (the
+// division page's way). Printing mints scoring links, so only an editor on a
+// competition that is not billing-frozen (D8) is handed it; the day list
 // is only read for them; remote scoring is free on every plan, so a Community
 // org (the plan this file renders as) gets the control too; and the default
 // day is "today" on the ORG clock, never the machine's.
@@ -69,7 +70,7 @@ vi.mock("@/lib/db", () => ({
 }));
 
 import CompetitionSchedulePage from "../page";
-import { PrintScorerSheets } from "@/components/v2/print-scorer-sheets";
+import type { PrintSheetsProps } from "@/components/v2/print-scorer-sheets";
 import { ScheduleBoard } from "@/components/v2/schedule-board";
 
 function find(node: ReactNode, type: unknown): ReactElement | null {
@@ -85,8 +86,10 @@ function find(node: ReactNode, type: unknown): ReactElement | null {
   return find((node.props as { children?: ReactNode }).children, type);
 }
 
-type PrintProps = Parameters<typeof PrintScorerSheets>[0];
-const printProps = (el: ReactElement | null) => el?.props as PrintProps;
+/** What the page hands the board for its print button (`undefined` when the viewer is not offered one). */
+const printSheetsOf = (tree: ReactNode): PrintSheetsProps | undefined =>
+  (find(tree, ScheduleBoard)?.props as { printSheets?: PrintSheetsProps } | undefined)?.printSheets;
+const printProps = (p: PrintSheetsProps | undefined) => p as PrintSheetsProps;
 
 const renderPage = () =>
   CompetitionSchedulePage({ params: Promise.resolve({ orgSlug: "org", compSlug: "comp" }) });
@@ -102,12 +105,14 @@ describe("schedule page — the scorer-sheets print control (§4.4)", () => {
   it("an editor on a live competition gets the print control, opening at the default day — on a Community org too", async () => {
     state.canEdit = true;
     state.frozen = false;
-    const el = find(await renderPage(), PrintScorerSheets);
-    expect(el).not.toBeNull();
-    expect(printProps(el).defaultDay).toBe("2026-09-23");
-    expect(printProps(el)).toMatchObject({
+    const printSheets = printSheetsOf(await renderPage());
+    expect(printSheets).toBeDefined();
+    expect(printProps(printSheets).defaultDay).toBe("2026-09-23");
+    expect(printProps(printSheets)).toMatchObject({
       action: "/api/v1/competitions/comp-1/exports/scorer-sheets",
       days: ["2026-09-23"],
+      // The competition page offers the division choice; a division's own page fixes it.
+      divisions: [{ id: "div-1", name: "Div One" }],
     });
     expect(sheets.listSheetDays).toHaveBeenCalledWith(expect.objectContaining({ orgId: "org-1" }), "comp-1");
   });
@@ -118,7 +123,7 @@ describe("schedule page — the scorer-sheets print control (§4.4)", () => {
     const tree = await renderPage();
     // Positive marker first: the page rendered its board for this viewer.
     expect(find(tree, ScheduleBoard)).not.toBeNull();
-    expect(find(tree, PrintScorerSheets)).toBeNull();
+    expect(printSheetsOf(tree)).toBeUndefined();
     expect(sheets.listSheetDays).not.toHaveBeenCalled();
   });
 
@@ -127,14 +132,14 @@ describe("schedule page — the scorer-sheets print control (§4.4)", () => {
     state.frozen = true;
     const tree = await renderPage();
     expect(find(tree, ScheduleBoard)).not.toBeNull();
-    expect(find(tree, PrintScorerSheets)).toBeNull();
+    expect(printSheetsOf(tree)).toBeUndefined();
     expect(sheets.listSheetDays).not.toHaveBeenCalled();
   });
 
   it("no printable day → the control is handed an empty list and no default (it renders nothing)", async () => {
     sheets.listSheetDays.mockImplementation(async () => []);
-    const el = find(await renderPage(), PrintScorerSheets);
-    expect(printProps(el)).toMatchObject({ days: [], defaultDay: null });
+    const printSheets = printSheetsOf(await renderPage());
+    expect(printProps(printSheets)).toMatchObject({ days: [], defaultDay: null });
   });
 
   describe("'today' is the ORG's day, never the machine's", () => {
@@ -145,10 +150,10 @@ describe("schedule page — the scorer-sheets print control (§4.4)", () => {
       vi.setSystemTime(new Date("2026-09-23T12:00:00Z"));
       state.orgTz = "Pacific/Kiritimati";
       sheets.listSheetDays.mockImplementation(async () => DAYS);
-      const el = find(await renderPage(), PrintScorerSheets);
+      const printSheets = printSheetsOf(await renderPage());
       // The UTC date, and any machine zone short of UTC+12, still says the 23rd.
       expect(new Date().toISOString().slice(0, 10)).toBe("2026-09-23");
-      expect(printProps(el).defaultDay).toBe("2026-09-24");
+      expect(printProps(printSheets).defaultDay).toBe("2026-09-24");
     });
 
     it("behind UTC: 05:00Z on the 24th is still the 23rd in Pago Pago (UTC-11)", async () => {
@@ -156,10 +161,10 @@ describe("schedule page — the scorer-sheets print control (§4.4)", () => {
       vi.setSystemTime(new Date("2026-09-24T05:00:00Z"));
       state.orgTz = "Pacific/Pago_Pago";
       sheets.listSheetDays.mockImplementation(async () => DAYS);
-      const el = find(await renderPage(), PrintScorerSheets);
+      const printSheets = printSheetsOf(await renderPage());
       // The UTC date, and any machine zone east of UTC-05, already says the 24th.
       expect(new Date().toISOString().slice(0, 10)).toBe("2026-09-24");
-      expect(printProps(el).defaultDay).toBe("2026-09-23");
+      expect(printProps(printSheets).defaultDay).toBe("2026-09-23");
     });
 
     it("a day with nothing to print is skipped: today (org clock) empty → the next day that has fixtures", async () => {
@@ -169,8 +174,8 @@ describe("schedule page — the scorer-sheets print control (§4.4)", () => {
       // The machine (UTC) says the 23rd, which HAS fixtures; the org says the
       // 24th, which has none — so the org answer is the 26th, the machine's the 23rd.
       sheets.listSheetDays.mockImplementation(async () => ["2026-09-23", "2026-09-26"]);
-      const el = find(await renderPage(), PrintScorerSheets);
-      expect(printProps(el).defaultDay).toBe("2026-09-26");
+      const printSheets = printSheetsOf(await renderPage());
+      expect(printProps(printSheets).defaultDay).toBe("2026-09-26");
     });
   });
 });

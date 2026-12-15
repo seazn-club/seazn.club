@@ -113,7 +113,7 @@ describe("scorer-sheets.md says what the sheet is and who can print it", () => {
     }
   });
 
-  it("quotes the print control as it is labelled: the Print scoring QR sheets button, then the pop-up's Day select and Download button", () => {
+  it("quotes the print control as it is labelled: the QR sheets button (full name Print scoring QR sheets), then the pop-up's Day select and Download button", () => {
     // Bold, as the article sets every control it names: a bare "Day" matches
     // any sentence about days.
     expect(en["sheets.day"]).toMatch(/\w/);
@@ -121,6 +121,10 @@ describe("scorer-sheets.md says what the sheet is and who can print it", () => {
     const press = withText(en["sheets.print"]);
     expect(press, `the article never names the ${en["sheets.print"]} button`).not.toHaveLength(0);
     expect(press.some((s) => /\bpress\b/i.test(s)), press.join(" | ")).toBe(true);
+    // On the board's row the button's own words are the short ones, so the article tells the reader to press those.
+    const pressShort = withText(en["sheets.printShort"]);
+    expect(pressShort, `the article never names the ${en["sheets.printShort"]} button`).not.toHaveLength(0);
+    expect(pressShort.some((s) => /\bpress\b/i.test(s)), pressShort.join(" | ")).toBe(true);
     // The pop-up's own button is what saves the file.
     const download = withText(en["sheets.download"]);
     expect(download, `the article never names the ${en["sheets.download"]} button`).not.toHaveLength(0);

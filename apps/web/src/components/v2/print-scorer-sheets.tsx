@@ -1,8 +1,10 @@
 "use client";
 // Scorer sheets §4.4 — the organiser's print control. One button, "Print scoring QR sheets", and a pop-up (the house dialog)
 // holding the choices and a Download button (owner, 2026-12-15: "if the QR sheet is clicked then a pop-up to choose and
-// download"). There is no day or court control on the page itself: the schedule board puts the button beside Lock and Publish, and
-// the competition's schedule page puts it beside the title.
+// download"). There is no day or court control on the page itself: the schedule board puts the button beside Lock and Publish, on the
+// division's schedule and the competition's alike (its `printSheets` prop). On the row from `md` the button is a QR icon and "QR
+// sheets" (`short`); the full name stays its accessible name and its tooltip, and the pop-up's title. Inside Advanced on a phone it keeps
+// its full name, with the icon.
 // fetch, not a <form>: the response is a file, and an error must stay on this page as localised copy rather than navigating
 // to a JSON body (the documents menu's rule, board/documents-menu.tsx).
 // Hidden (by the page) for viewers and billing-frozen competitions. No plan gate: remote scoring, and so printing the links, is
@@ -14,6 +16,7 @@
 // The pop-up stays open after a download, so one court's sheet and then the next can be fetched without reopening it; Close (or
 // Escape) is its way out. A refusal, or the "left out" line, shows inside it.
 import { useState } from "react";
+import { QrCode } from "lucide-react";
 import { useLocaleOrDefault, useMsg, useMsgPlural } from "@/components/i18n/dict-provider";
 import { ConfirmDialog } from "@/components/v2/confirm-dialog";
 import { dayLabel } from "@/lib/day-label";
@@ -88,10 +91,13 @@ export function PrintScorerSheets({
   fixedDivisionId,
   courts,
   triggerClassName = "btn btn-ghost min-h-11",
+  short = false,
   download = downloadBlob,
 }: PrintSheetsProps & {
   /** The button's look: the board's row sizes it like Lock and Publish beside it. */
   triggerClassName?: string;
+  /** The row's short word ("QR sheets") instead of the full name. The full name is then the accessible name and the tooltip. */
+  short?: boolean;
   download?: (blob: Blob, filename: string) => void;
 }) {
   const msg = useMsg();
@@ -172,9 +178,12 @@ export function PrintScorerSheets({
           clearLines();
           setOpen(true);
         }}
+        aria-label={short ? msg("sheets.print") : undefined}
+        title={short ? msg("sheets.print") : undefined}
         className={triggerClassName}
       >
-        {msg("sheets.print")}
+        <QrCode aria-hidden className="h-4 w-4 shrink-0" />
+        {short ? msg("sheets.printShort") : msg("sheets.print")}
       </button>
       <ConfirmDialog
         open={open}

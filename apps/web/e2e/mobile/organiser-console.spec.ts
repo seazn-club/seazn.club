@@ -1386,8 +1386,10 @@ test("z3 schedule actions + result strip hold at phone width", async ({ page, re
   const freeze = page.getByTestId("board-freeze");
   const publish = page.getByTestId("board-publish-schedule");
   const aiSchedule = page.getByTestId("board-ai-schedule");
+  const help = page.getByTestId("schedule-actions-help");
   for (const [name, button] of [
     ["board-advanced-toggle", advancedToggle],
+    ["schedule-actions-help", help],
     ["schedule-auto", auto],
     ["schedule-reflow", reflow],
     ["schedule-polish", polish],
@@ -1400,6 +1402,20 @@ test("z3 schedule actions + result strip hold at phone width", async ({ page, re
     expect(box, `${name} has no box`).not.toBeNull();
     expect(box!.height, `${name} touch target is ${box!.height}px`).toBeGreaterThanOrEqual(44);
   }
+
+  // The row's one help button opens a panel that stays on the screen at this width, wherever the button wrapped to.
+  const helpPanel = page.getByTestId("schedule-actions-help-panel");
+  await expect(async () => {
+    if (!(await helpPanel.isVisible())) await help.click({ timeout: 2_000 });
+    await expect(helpPanel).toBeVisible({ timeout: 1_000 });
+  }, "the help opens").toPass({ timeout: 15_000 });
+  const helpBox = await helpPanel.boundingBox();
+  const vpWidth = page.viewportSize()!.width;
+  expect(helpBox, "the help panel has a box").not.toBeNull();
+  expect(helpBox!.x, `the help starts on a ${vpWidth}px screen`).toBeGreaterThanOrEqual(0);
+  expect(helpBox!.x + helpBox!.width, `the help ends on a ${vpWidth}px screen`).toBeLessThanOrEqual(vpWidth);
+  await page.keyboard.press("Escape");
+  await expect(helpPanel).toBeHidden();
 
   await auto.click();
   await page.getByTestId("schedule-rebuild-confirm").click();

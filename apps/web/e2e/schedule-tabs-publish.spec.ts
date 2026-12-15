@@ -56,9 +56,11 @@ test("an old ?tab=health link lands with More as the current tab; another tab op
   await expect(page.getByTestId("schedule-tab-board")).toHaveAttribute("aria-current", "page");
   await expect(more).not.toHaveAttribute("aria-current", "page");
 
-  // Publish: the button's own words, then a dialog that says who sees the times and that nothing is sent.
+  // Publish: the button's own words (one short word, the full name as its accessible name), then a dialog that says who sees the
+  // times and that nothing is sent.
   const publish = page.getByTestId("board-publish-schedule");
-  await expect(publish).toHaveText(uiString("en", "board.publish"), { timeout: 30_000 });
+  await expect(publish).toHaveText(uiString("en", "board.publishShort"), { timeout: 30_000 });
+  await expect(publish).toHaveAccessibleName(uiString("en", "board.publish"));
   const dialog = await openPublishDialog(page);
   await expect(dialog.getByRole("heading", { name: uiString("en", "board.publishConfirm.title") })).toBeVisible();
   await expect(page.getByTestId("board-publish-body")).toHaveText(uiString("en", "board.publishConfirm.bodyPrivate"));

@@ -129,11 +129,6 @@ export const TIPS = {
     body: "Every registration gets a short reference like SZ-7F3K-Q2JX. Players use it to find, pay for or withdraw their entry — no account needed.",
     helpSlug: "registration/reference-numbers",
   },
-  "schedule.locking": {
-    title: "Pinned slots",
-    body: "Pin a match (the pin icon turns into a lock) and the auto passes — Auto-schedule, Re-plan unlocked matches, Clear slots — leave it exactly where it is. You can still drag or move a pinned match yourself, and it stays pinned at its new slot. To stop ALL edits, lock the whole schedule from the History panel instead.",
-    helpSlug: "scheduling/locks",
-  },
   "schedule.undo-watermark": {
     title: "Undo and save points",
     body: "Every schedule change is undoable, and a save point marks a known-good timetable you can restore. Match results are never touched by either.",

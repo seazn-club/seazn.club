@@ -18,7 +18,7 @@ import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { gridStepMinutes } from "@seazn/engine/scheduling/grid-step";
 import { UpgradeGate } from "@/components/upgrade-gate";
 import type { ViewerPlan } from "@/lib/viewer-plan";
-import { Tip } from "@/components/ui/tip";
+import { Lock, Send } from "lucide-react";
 import { ConfirmDialog } from "@/components/v2/confirm-dialog";
 import { apiV1 } from "@/lib/client-v1";
 import { StagePicker } from "./board/stage-picker";
@@ -47,6 +47,7 @@ import { computeAiDiff, ghostToneFor, type AiConsoleFixture } from "./board/ai-d
 import { ConflictsBadge, ConflictsPanel } from "./board/conflicts-panel";
 import { MovePanel } from "./board/move-panel";
 import { AdvancedToolsPanel } from "./board/advanced-tools-panel";
+import { ScheduleActionsHelp } from "./board/schedule-actions-help";
 import { PrintScorerSheets, printOffered, type PrintSheetsProps } from "@/components/v2/print-scorer-sheets";
 import { dayMoveCount, handTimedAtRisk } from "./board/advanced-tools";
 import { ScheduleGateDialog, type GateAction } from "./board/schedule-gate-dialog";
@@ -1422,30 +1423,43 @@ export function ScheduleBoard({
   // only one of them is ever in the page. `inRow` carries `max-md:hidden`: before hydration the row is what is drawn, and on a phone
   // it must not flash there. A LOCKED schedule keeps the button in the row at every width: it is the only mark that says why nothing
   // can be moved, so it may not hide inside a closed panel.
+  // Words (owner, 2026-12-15, option A): in the row a lock icon and "Lock" ("Locked", amber, once locked); inside Advanced on a phone the
+  // full name with the icon. The full name is always the tooltip and the accessible name; when locked it says the press unlocks.
   const locked = single?.schedule_locked ?? false;
-  const lockControl = (inRow: boolean) =>
-    canEdit && single ? (
+  const lockControl = (inRow: boolean) => {
+    if (!(canEdit && single)) return null;
+    const fullName = locked ? msg("board.frozenAria") : msg("board.freezeBtn");
+    return (
       <button
         type="button"
         data-testid="board-freeze"
         disabled={actions.busy}
         onClick={() => void toggleFreeze()}
-        title={single.schedule_locked ? msg("board.freezeTitle.unfreeze") : msg("board.freezeTitle.freeze")}
+        aria-label={fullName}
+        title={fullName}
         className={`btn min-h-11 px-3 py-1.5 text-xs${inRow && !locked ? " max-md:hidden" : ""} ${
-          single.schedule_locked ? "border border-amber-300 bg-amber-50 text-amber-800" : "btn-ghost"
+          locked ? "border border-amber-300 bg-amber-50 text-amber-800" : "btn-ghost"
         }`}
       >
-        {single.schedule_locked ? msg("board.frozenBtn") : msg("board.freezeBtn")}
+        <Lock aria-hidden className="h-4 w-4 shrink-0" />
+        {locked ? msg("board.frozenBtn") : inRow ? msg("board.lockShort") : msg("board.freezeBtn")}
       </button>
-    ) : null;
-  // Print scoring QR sheets: a button that opens the choices in a pop-up (`print-scorer-sheets.tsx`). Same placement rule as Lock.
+    );
+  };
+  // Print scoring QR sheets: a button that opens the choices in a pop-up (`print-scorer-sheets.tsx`). Same placement rule as Lock; the
+  // row's copy is the short one, a phone's Advanced copy keeps the full name.
   const printControl = (inRow: boolean) =>
     printSheets ? (
       <PrintScorerSheets
         {...printSheets}
+        short={inRow}
         triggerClassName={`btn btn-ghost min-h-11 px-3 py-1.5 text-xs${inRow ? " max-md:hidden" : ""}`}
       />
     ) : null;
+  // The Publish button's own conditions, read by the button and by the help beside it, so the help never names a button that is not there.
+  const publishShown = Boolean(
+    canEdit && single && single.status !== "active" && single.status !== "completed",
+  );
   // What Advanced holds on a phone besides the tools that move matches: Lock and Print, which move nothing.
   const phoneLock = phone && !locked && canEdit && Boolean(single);
   const phoneOnlyTools = phoneLock || (phone && printOffered(printSheets));
@@ -1781,8 +1795,6 @@ export function ScheduleBoard({
             )}
           </AdvancedToolsPanel>
         )}
-        {/* Pin semantics live next to the buttons they modify (v3/03 §4). */}
-        {canEdit && <Tip id="schedule.locking" />}
         {/* Lifecycle actions travel as one cluster (#349 Verdict D): at
             tablet widths (md) the toolbar doesn't fit on one line, and the
             flat list used to let "Freeze schedule" alone fit on row 1 —
@@ -1814,21 +1826,33 @@ export function ScheduleBoard({
             onRetry={() => void actions.revalidate()}
           />
           {/* Three buttons, one row, right-aligned (owner, 2026-12-15): Lock the whole schedule, Publish schedule to players,
-              Print scoring QR sheets. Lock and Print are the ones a phone has no room for beside the rest: below md they sit
-              inside Advanced instead (`phoneOnlyTools`), each placed ONCE. */}
+              Print scoring QR sheets — each an icon and one short word ("Lock", "Publish", "QR sheets") with the full name as its
+              accessible name, then one help button. Lock and Print are the ones a phone has no room for beside the rest: below md
+              they sit inside Advanced instead (`phoneOnlyTools`), each placed ONCE and with its full name. */}
           {!phoneLock && lockControl(true)}
-          {canEdit && single && single.status !== "active" && single.status !== "completed" && (
+          {publishShown && (
             <button
               type="button"
               data-testid="board-publish-schedule"
               disabled={actions.busy}
               onClick={() => setPublishAsk({ scope: "division" })}
+              aria-label={msg("board.publish")}
+              title={msg("board.publish")}
               className="btn btn-ghost min-h-11 px-3 py-1.5 text-xs"
             >
-              {msg("board.publish")}
+              <Send aria-hidden className="h-4 w-4 shrink-0" />
+              {msg("board.publishShort")}
             </button>
           )}
           {!phone && printControl(true)}
+          {/* One help button explains the buttons above it, only those this person has, and pinning a single match (it replaced the
+              information button beside Advanced). */}
+          <ScheduleActionsHelp
+            lock={Boolean(canEdit && single)}
+            publish={publishShown ? (props.competitionVisibility === "private" ? "private" : "public") : false}
+            print={printOffered(printSheets)}
+            pin={canEdit}
+          />
           {/* The competition board of a one-division competition keeps its own Start; a division's header has the one Start. */}
           {canEdit && single && !startInHeader && single.status !== "active" && single.status !== "completed" && (
             <button

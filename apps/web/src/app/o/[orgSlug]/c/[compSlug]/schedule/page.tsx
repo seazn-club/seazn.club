@@ -28,7 +28,6 @@ import { RungConfigProvider } from "@/components/v2/board/rung-config-provider";
 import { resolveRungConfig } from "@/lib/ai-rung";
 import { feedLabels, type FeedRow } from "@/lib/schedule-board";
 import { UpgradeGate } from "@/components/upgrade-gate";
-import { PrintScorerSheets } from "@/components/v2/print-scorer-sheets";
 import { listSheetCourts, listSheetDays } from "@/server/usecases/scorer-sheets";
 import { defaultSheetDay, localDateOf } from "@/lib/scorer-sheets";
 import { resolveLocale } from "@/lib/resolve-locale";
@@ -193,22 +192,9 @@ export default async function CompetitionSchedulePage({
   return (
     <>
       <main className="mx-auto max-w-7xl px-4 py-8">
-        {/* The print button sits beside the title from md, stacking under it on phones; its choices are in the pop-up it opens. A
-            grid, not a wrapping row: a long title (French, Dutch) wraps inside its own column and never pushes the button down. */}
-        <div className="mb-4 flex min-w-0 flex-col items-start gap-3 md:grid md:grid-cols-[minmax(0,1fr)_auto] md:items-end md:gap-x-4">
-          <h1 className="page-title mt-1 min-w-0 max-w-full">
-            {t(dict, "comp.schedule.title", { name: competition.name })}
-          </h1>
-          {printable && (
-            <PrintScorerSheets
-              action={`/api/v1/competitions/${id}/exports/scorer-sheets`}
-              days={sheetDayList}
-              defaultDay={defaultDay}
-              divisions={divisions.map((d) => ({ id: d.id, name: d.name }))}
-              courts={sheetCourts}
-            />
-          )}
-        </div>
+        <h1 className="page-title mt-1 mb-4 min-w-0 max-w-full">
+          {t(dict, "comp.schedule.title", { name: competition.name })}
+        </h1>
 
         {/* #385: the AI rung weights and token budgets, resolved HERE — this is
             a server component, and `resolveRungConfig` reads AI_RUNG_* through a
@@ -283,6 +269,19 @@ export default async function CompetitionSchedulePage({
           // Settings tab, reachable from Directory.
           showSettings={false}
           viewerPlan={viewerPlan}
+          // The print button's data: it sits in the board's button row (Lock, Publish, QR sheets), the division page's way. Its
+          // choices (day, division, court) live in the pop-up it opens, and the division choice is offered here.
+          printSheets={
+            printable
+              ? {
+                  action: `/api/v1/competitions/${id}/exports/scorer-sheets`,
+                  days: sheetDayList,
+                  defaultDay,
+                  divisions: divisions.map((d) => ({ id: d.id, name: d.name })),
+                  courts: sheetCourts,
+                }
+              : undefined
+          }
         />
         </RungConfigProvider>
       </main>
