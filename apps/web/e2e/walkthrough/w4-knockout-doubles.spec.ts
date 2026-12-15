@@ -10,7 +10,7 @@
 //
 // WHAT IS A REACH AND WHAT IS THE TEST (README rule). The competition, the seven pairs (and the people in them), and the scorer's
 // results are REACHES over the v1 API - the pad itself has its own walkthroughs. The builder form, Start, Add to bracket for a
-// pair (two new players typed into the form), the Plate's Confirm and the public page are DRIVEN IN THE BROWSER, and each claim
+// pair (two new players made in the form's "+ New player"), the Plate's Confirm and the public page are DRIVEN IN THE BROWSER, and each claim
 // is read back from the record (the stages the builder wrote, the entrant rows, the fixture seats, the stored places).
 //
 // EXPECTED VALUES are the rulebook's, worked by hand (rulebook-W4-knockout.md): eight pairs fill a bracket of eight, so round 1 is
@@ -22,6 +22,7 @@
 import { expect, request as pwRequest, test, type APIRequestContext } from "@playwright/test";
 import { TAG, activeOrg, apiJson, divisionPath, expectNoHorizontalScroll, pickBuilderSport, showAllFormats, stageCardOf } from "../helpers";
 import { dismissCookieBanner } from "../scorepad-a11y-kit";
+import { seatNewPlayer } from "../support/pair-picker";
 
 // ---- The budget, derived from the steps (AGENTS.md 20) ----------------------
 const STEP_MS = 20_000;
@@ -172,10 +173,10 @@ test("an organiser builds a doubles Knockout + Plate for seven pairs, adds a lat
   await expect(form.getByTestId("entrants-knockout-late-note")).toBeVisible({ timeout: STEP_MS });
   const lateA = `Dbl Late A ${TAG}`;
   const lateB = `Dbl Late B ${TAG}`;
-  // G5 #63: a pair is two typed names, each a new player here (the players are created with the entrant, in the one request).
-  await expect(form.getByTestId("entrants-add-pair"), "the form is a pair form: two name boxes").toBeVisible({ timeout: STEP_MS });
-  await form.getByTestId("entrants-add-pair-1").fill(lateA);
-  await form.getByTestId("entrants-add-pair-2").fill(lateB);
+  // G5 pair form (option B): a pair is two seats filled from chips; both players are new here, each made in "+ New player", which seats it.
+  await expect(form.getByTestId("entrants-add-pair"), "the form is a pair form: two seats and a search").toBeVisible({ timeout: STEP_MS });
+  await seatNewPlayer(form, lateA, 1);
+  await seatNewPlayer(form, lateB, 2);
   const lateName = `${lateA} & ${lateB}`;
   await expect(form.getByLabel("Name", { exact: true }), "a pair is named from its two people").toHaveValue(lateName);
   const answered = page.waitForResponse((r) => r.url().endsWith(`/api/v1/divisions/${divisionId}/entrants`) && r.request().method() === "POST");
@@ -186,7 +187,7 @@ test("an organiser builds a doubles Knockout + Plate for seven pairs, adds a lat
   const lateId = body.data.id;
   const lateRoster = await apiJson<{ members: { person_id: string }[] }>(request, `/api/v1/entrants/${lateId}`);
   expect(lateRoster.status, JSON.stringify(lateRoster.error)).toBe(200);
-  expect(new Set(lateRoster.data!.members.map((m) => m.person_id)).size, "the two typed names made two players on the pair").toBe(2);
+  expect(new Set(lateRoster.data!.members.map((m) => m.person_id)).size, "the two new players made two players on the pair").toBe(2);
   expect(body.data.late_entry, "the late pair takes the one bye and plays pair 1").toMatchObject({ format: "knockout", case: "bye", opponent_id: ids[0] });
   seedOf.set(lateId, 8); // the worst seed: it loses to whoever it meets
   nameOf.set(lateId, lateName);

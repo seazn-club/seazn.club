@@ -12,8 +12,8 @@
 //
 // WHY A WALKTHROUGH. `knockout-late-entry-wiring.test.tsx` and the strip's island test prove each control against props; the
 // e2e spec `w4-knockout-app-a-b6a.spec.ts` proves each rule on one screen. What none of them can see is the organiser's whole
-// round trip: that the rail's item lands on a form that already explains itself, that a pair typed as one name Players holds
-// and one new name is ONE entrant in the bracket, and that the strip is usable with a thumb at a phone width.
+// round trip: that the rail's item lands on a form that already explains itself, that a pair built from one player Players holds
+// and one new player is ONE entrant in the bracket, and that the strip is usable with a thumb at a phone width.
 //
 // WHAT IS A REACH AND WHAT IS THE TEST (this folder's README): the competition, the two divisions, their six entrants each, the
 // draw and Start, the registration and the person the pair is built from are REACHES over the API; every control the organiser
@@ -22,6 +22,7 @@ import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { expect, test, type APIRequestContext } from "@playwright/test";
 import { TAG, apiJson, competitionPath, divisionPath, expectNoHorizontalScroll, withDb } from "../helpers";
+import { seatExistingPlayer, seatNewPlayer } from "../support/pair-picker";
 import { showAllFixtures, stageFixtures, type Fx } from "../support/swiss-app-a-kit";
 import { dismissCookieBanner } from "../scorepad-a11y-kit";
 
@@ -90,10 +91,10 @@ test.describe("W4 late entry: an organiser adds a pair, then taps in a single ma
     const pairChip = form.getByRole("group", { name: say("entrants.add.kind") }).locator('[data-kind="pair"]');
     await pairChip.click();
     await expect(pairChip).toHaveAttribute("aria-pressed", "true");
-    // G5 #63: a pair is two typed names. personA is already in Players (that player is used); personB is new (the player is created
-    // with the entrant, in the one request).
-    await form.getByTestId("entrants-add-pair-1").fill(personA);
-    await form.getByTestId("entrants-add-pair-2").fill(personB);
+    // G5 pair form (option B): a pair is two seats filled from chips. personA is already in Players (found by name in the search, that
+    // player is used); personB is new (made in "+ New player", which seats it).
+    await seatExistingPlayer(form, personA, 1);
+    await seatNewPlayer(form, personB, 2);
     const nameField = form.getByLabel(say("entrants.add.name"), { exact: true });
     await expect.poll(async () => {
       const v = await nameField.inputValue();
@@ -114,7 +115,7 @@ test.describe("W4 late entry: an organiser adds a pair, then taps in a single ma
     // From the record: the name Players held is THAT person (no second one made), the new name made exactly one, and the pair is the two.
     const peopleNamed = (full: string) =>
       withDb(async (sql) => (await sql<{ id: string }[]>`select id from persons where full_name = ${full} and merged_into is null`).map((p) => p.id));
-    expect(await peopleNamed(personA), "the typed name matched the directory").toEqual([ann.data!.id]);
+    expect(await peopleNamed(personA), "the searched name seated the directory player").toEqual([ann.data!.id]);
     const bea = await peopleNamed(personB);
     expect(bea, "the new name made exactly one player").toHaveLength(1);
     const memberIds = await withDb(async (sql) =>

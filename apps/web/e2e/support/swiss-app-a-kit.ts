@@ -6,6 +6,7 @@ import { expect, type APIRequestContext, type Page } from "@playwright/test";
 import { TAG, apiJson, divisionPath } from "../helpers";
 import { fill, uiEn } from "../match-room-kit";
 import { createNewPlayer } from "./new-player";
+import { seatExistingPlayer, seatNewPlayer } from "./pair-picker";
 
 export type Fx = {
   id: string;
@@ -159,7 +160,7 @@ export async function addLatePlayer(
   /** Owner ruling 2026-11-01: a late arrival not yet in Players is created through the form's own New player. */
   opts: {
     viaNewPlayer?: boolean;
-    /** W3 T10c: a doubles PAIR — the Pair kind, two typed names: one already in Players (that player is used), one new (created with the entrant). */
+    /** W3 T10c: a doubles PAIR — the Pair kind, two players seated as chips: one already in Players (found by its name in the search, that player is used), one new (made in "+ New player"). */
     pair?: { existing: string; created: string };
   } = {},
 ) {
@@ -189,10 +190,10 @@ export async function addLatePlayer(
     const pairChip = form.getByRole("group", { name: uiEn["entrants.add.kind"]! }).locator('[data-kind="pair"]');
     await pairChip.click();
     await expect(pairChip).toHaveAttribute("aria-pressed", "true");
-    // G5 #63: a pair is two TYPED names (there is no picker and no New player in a pair form). A name Players holds is that player;
-    // any other name creates the player together with the entrant.
-    await form.getByTestId("entrants-add-pair-1").fill(existing);
-    await form.getByTestId("entrants-add-pair-2").fill(created);
+    // G5 pair form (option B): a pair is two seats filled from chips. A player Players holds is found by name in the search and tapped
+    // (that player is used, never a second one); a new player is made in "+ New player", which seats it.
+    await seatExistingPlayer(form, existing, 1);
+    await seatNewPlayer(form, created, 2);
     // The pair's Name follows its two players.
     await expect
       .poll(async () => {
