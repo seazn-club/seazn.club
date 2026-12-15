@@ -74,6 +74,7 @@ vi.mock("@/server/usecases/entitlement-freeze", () => ({
   countActiveCompetitions: async () => 0,
   countPublicDashboards: async () => 0,
   countClubsAndTeams: async () => ({ clubs: 0, teams: 0 }),
+  countMembers: async () => 1,
 }));
 vi.mock("@/lib/entitlements", () => ({
   getLimit: async () => null,

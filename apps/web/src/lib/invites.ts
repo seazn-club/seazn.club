@@ -61,12 +61,13 @@ export function inviteProblem(invite: InviteRow): string | null {
 export async function grantInvite(invite: InviteRow, userId: string): Promise<void> {
   const { getLimit } = await import("@/lib/entitlements");
   const { PaymentRequiredError } = await import("@/lib/errors");
+  // The seat count is `entitlement-freeze.ts`'s, the one the billing page's Team members bar meters with.
+  const { countMembers } = await import("@/server/usecases/entitlement-freeze");
   const quotaKey = "members.max";
   const limit = await getLimit(invite.org_id, quotaKey);
   await sql.begin(async (tx) => {
     await tx`select 1 from organizations where id = ${invite.org_id} for update`;
-    const [{ n }] = await tx<{ n: number }[]>`
-      select count(*)::int as n from org_members where org_id = ${invite.org_id}`;
+    const n = await countMembers(tx, invite.org_id);
     if (limit !== null && n + 1 > limit) throw new PaymentRequiredError(quotaKey);
     await tx`
       insert into org_members (org_id, user_id, role)

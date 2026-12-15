@@ -28,6 +28,7 @@ import { getCreditsTab } from "@/server/usecases/credits-tab";
 import {
   countActiveCompetitions,
   countClubsAndTeams,
+  countMembers,
   countPublicDashboards,
 } from "@/server/usecases/entitlement-freeze";
 import { usageRows } from "@/lib/billing-usage";
@@ -187,14 +188,13 @@ export default async function BillingPage({
   // archived seasons. Agreeing copies are the defect, so there are none: see
   // `quotaCount`.
   //
-  // Clubs and teams are the same story: `createClub` / `createTeam` enforce with `countClubs` / `countTeams` and this page meters with the
-  // same two (`countClubsAndTeams`), so the five bars below are five caps each read once, with the count each cap is enforced with.
+  // Clubs, teams and members are the same story: `createClub` / `createTeam` / the import commit enforce with `countClubs` / `countTeams`,
+  // an accepted invite with `countMembers`, and this page meters with the same three, so the five bars below are five caps each read once,
+  // with the count each cap is enforced with.
   const competitionsActive = await countActiveCompetitions(orgId);
   const dashboardsPublic = await countPublicDashboards(orgId);
   const { clubs: clubsCount, teams: teamsCount } = await countClubsAndTeams(orgId);
-  const [counts] = await sql<{ members: number }[]>`
-    select (select count(*)::int from org_members m
-      where m.org_id = ${orgId}) as members`;
+  const membersCount = await countMembers(sql, orgId);
   const [competitionsLimit, dashboardsLimit, membersLimit, teamsLimit, clubsLimit] = await Promise.all([
     getLimit(orgId, "competitions.max_active"),
     getLimit(orgId, "dashboard.public.max"),
@@ -205,7 +205,7 @@ export default async function BillingPage({
   const usage = usageRows({
     competitions: { current: competitionsActive, limit: competitionsLimit },
     dashboards: { current: dashboardsPublic, limit: dashboardsLimit },
-    members: { current: counts?.members ?? 0, limit: membersLimit },
+    members: { current: membersCount, limit: membersLimit },
     teams: { current: teamsCount, limit: teamsLimit },
     clubs: { current: clubsCount, limit: clubsLimit },
   });

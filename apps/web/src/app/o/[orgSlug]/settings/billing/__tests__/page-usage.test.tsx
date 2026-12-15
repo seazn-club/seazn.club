@@ -62,7 +62,6 @@ vi.mock("@/lib/db", () => ({
         },
       ]);
     }
-    if (q.includes("org_members")) return Promise.resolve([{ members: h.counts.members }]);
     return Promise.resolve([]);
   },
 }));
@@ -80,6 +79,7 @@ vi.mock("@/server/usecases/entitlement-freeze", () => ({
   countActiveCompetitions: async () => h.counts.competitions,
   countPublicDashboards: async () => h.counts.dashboards,
   countClubsAndTeams: async () => ({ clubs: h.counts.clubs, teams: h.counts.teams }),
+  countMembers: async () => h.counts.members,
 }));
 vi.mock("@/lib/entitlements", async (importOriginal) => {
   const { isPaidPlan } = await importOriginal<typeof import("@/lib/entitlements")>();
