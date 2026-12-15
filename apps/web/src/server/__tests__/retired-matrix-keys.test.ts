@@ -58,7 +58,7 @@ describe.skipIf(!HAS_DB)("retired entitlement keys and plans stay retired", () =
     const [row] = await sql<{ n: number }[]>`select count(*)::int as n from plan_entitlements`;
     expect(row!.n, "plan_entitlements is empty — every absence assertion below would pass vacuously").toBeGreaterThan(100);
     const [live] = await sql<{ n: number }[]>`
-      select count(*)::int as n from plan_entitlements where feature_key = 'registration.fee_percent'`;
+      select count(*)::int as n from plan_entitlements where feature_key = 'registration.fee_bps'`;
     expect(live!.n, "a known-live key is missing — the matrix is not seeded").toBeGreaterThan(0);
   });
 

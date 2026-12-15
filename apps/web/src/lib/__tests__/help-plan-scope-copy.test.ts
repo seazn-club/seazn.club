@@ -22,7 +22,7 @@
 // half reports pending without DATABASE_URL, which is correct and is not a pass.
 import { afterAll, describe, expect, it } from "vitest";
 import { sql } from "@/lib/db";
-import { ALL_PLAN_KEYS, PASS_KEYS, isLegacyPlanKey, isRetiredPassKey } from "@/lib/currency";
+import { ALL_PLAN_KEYS, PASS_KEYS } from "@/lib/currency";
 import { markdownSection, plainProse, sentences, stripFrontmatter } from "@/lib/copy-truth";
 import { featureReason } from "@/lib/feature-copy";
 import { PASS_FEATURES } from "@/lib/pass-features";
@@ -332,9 +332,7 @@ describe("sharing/embeds.md states the plan an embed needs, where the steps are,
       const list = /\bIt is on (.+?),? and it keeps/.exec(plainProse(stripFrontmatter(page)))?.[1];
       expect(list, "the 'It is on …' plan list is gone from the opening paragraph").toBeDefined();
       const listed = list!.split(/,\s*|\s+and\s+/).map((n) => n.replace(/^the\s+/i, "").trim()).sort();
-      // The retired larger rung and the legacy plan row keep their entitlement rows until the contract migration; neither is a plan a
-      // reader can buy, so the page does not list them and they are not plans this list is compared against.
-      const carrying = [...new Set(rows.filter((r) => r.bool_value === true && !isRetiredPassKey(r.plan_key) && !isLegacyPlanKey(r.plan_key)).map((r) => printedAs(r.plan_key)))].sort();
+      const carrying = [...new Set(rows.filter((r) => r.bool_value === true).map((r) => printedAs(r.plan_key)))].sort();
       expect(carrying.length, "plans that carry embeds (anti-vacuity)").toBeGreaterThanOrEqual(2);
       expect(listed, "the page's plan list disagrees with plan_entitlements").toEqual(carrying);
       const refused = rows.filter((r) => r.bool_value !== true).map((r) => r.plan_key);

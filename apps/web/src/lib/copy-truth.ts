@@ -1795,7 +1795,7 @@ export function unqualifiedFeeReversionFaults(label: string, markdown: string): 
  * CRITICAL 2, fix round 1 — a falsehood this task's own round-1 copy shipped.
  *
  * The locked rate is NOT a constant. `registrations/checkout-completion.ts` is the only writer of
- * `competitions.fee_bps` (and the legacy `fee_percent` beside it, V577 §3), its `where … and (fee_bps is null or fee_bps = 0)` makes it
+ * `competitions.fee_bps` (V577 §3), its `where … and (fee_bps is null or fee_bps = 0)` makes it
  * first-wins (a 0 is no lock), and `lockBps = chargedFeeBps ?? reg.fee_bps` records what
  * the first paid CARD entry was actually billed (offline entries carry no rate
  * and leave the competition unlocked). So a competition that took a paid entry

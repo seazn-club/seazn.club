@@ -103,7 +103,7 @@ async function withDb<T>(fn: (sql: import("postgres").Sql) => Promise<T>): Promi
   }
 }
 
-type PlanArg = "community" | "pro" | "event_pass" | "event_pass_l";
+type PlanArg = "community" | "pro" | "event_pass";
 
 interface Rig {
   orgId: string;
@@ -114,7 +114,7 @@ interface Rig {
 }
 
 /** A fresh org + owner on `plan`, with one open competition and one generic
- *  division. Pass rungs (`event_pass`/`event_pass_l`) seed the SUBSCRIPTION at
+ *  division. The pass rung (`event_pass`) seeds the SUBSCRIPTION at
  *  community and grant the pass on the competition — the resolver's pass arm
  *  only fires while the resolved plan is community (V393). Never touches
  *  AUTH_STATE's shared Pro org or its budget. */
@@ -123,7 +123,7 @@ async function seedOrgOnPlan(plan: PlanArg): Promise<Rig> {
   const ownerEmail = `delivered+eg-${plan}-${tag}@resend.dev`;
   const orgSlug = `eg-${plan}-org-${tag}`;
   const compSlug = `eg-${plan}-cup-${tag}`;
-  const subscriptionPlan = plan === "event_pass" || plan === "event_pass_l" ? "community" : plan;
+  const subscriptionPlan = plan === "event_pass" ? "community" : plan;
 
   const rig = await withDb(async (sql) => {
     const [{ id: userId }] = await sql<{ id: string }[]>`
@@ -160,7 +160,7 @@ async function seedOrgOnPlan(plan: PlanArg): Promise<Rig> {
     return { orgId, orgSlug, ownerEmail, competitionId, divisionId };
   });
 
-  if (plan === "event_pass" || plan === "event_pass_l") {
+  if (plan === "event_pass") {
     await grantCompetitionPassSql(rig.orgId, rig.competitionId, plan as PassKey);
   }
   return rig;
@@ -189,7 +189,7 @@ test.describe("save points roll a window rather than refusing", () => {
   // Enumerate the TABLE, not a sample: the pro rung moved 5 -> 10 under V393
   // right next to three plans that did not, and that is exactly the kind of
   // drift a single-sample test cannot see.
-  for (const plan of ["community", "pro", "event_pass", "event_pass_l"] as const) {
+  for (const plan of ["community", "pro", "event_pass"] as const) {
     test(`${plan}: the cap+1th save point evicts the oldest, and nothing 402s`, async ({ page }) => {
       const cap = await planCapSql(CHECKPOINTS, plan);
       // Anti-vacuity: a plan with no row, or a null (unlimited) cap, would skip the roll below and still read green. Every plan an

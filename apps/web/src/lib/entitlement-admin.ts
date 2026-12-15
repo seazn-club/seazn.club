@@ -1,5 +1,5 @@
 import { ADMIN_HIDDEN_FEATURES, ENTITLEMENT_DOMAINS } from "@/lib/entitlement-domains";
-import { ALL_PLAN_KEYS, isLegacyPlanKey, type AnyPlanKey, type LegacyPlanKey } from "@/lib/currency";
+import { ALL_PLAN_KEYS } from "@/lib/currency";
 
 export interface AdminEntRow {
   feature_key: string;
@@ -36,16 +36,11 @@ export interface AdminEntSection { slug: string; features: AdminEntFeature[] }
  * widened, page not). Importing this everywhere makes a new plan key one edit.
  *
  * Entitlements v18: derived from `lib/currency.ts`'s `ALL_PLAN_KEYS` — every
- * plan staff can edit, even one that is never sold (the retired pass rung). A
- * legacy row (`LEGACY_PLAN_KEYS`: no plan any more, no organisation resolves
- * to it) is not a column and the PATCH route refuses it. `lib/pricing-matrix.ts`'s
- * `PRICING_PLAN_KEYS` derives from the SAME list, filtered to the
- * purchasable columns — one union, so a plan added to it can't be forgotten
- * on either surface.
+ * plan in the database, which is every plan staff can edit. `lib/pricing-matrix.ts`'s
+ * `PRICING_PLAN_KEYS` derives from the SAME list — one union, so a plan added to it
+ * can't be forgotten on either surface.
  */
-export const ADMIN_PLAN_KEYS = ALL_PLAN_KEYS.filter(
-  (k): k is Exclude<AnyPlanKey, LegacyPlanKey> => !isLegacyPlanKey(k),
-);
+export const ADMIN_PLAN_KEYS = ALL_PLAN_KEYS;
 
 export type AdminPlanKey = (typeof ADMIN_PLAN_KEYS)[number];
 
@@ -55,7 +50,6 @@ export type AdminPlanKey = (typeof ADMIN_PLAN_KEYS)[number];
 export const ADMIN_PLAN_LABEL: Record<AdminPlanKey, string> = {
   community: "Community",
   event_pass: "Event Pass",
-  event_pass_l: "Event Pass L",
   pro: "Pro",
 };
 

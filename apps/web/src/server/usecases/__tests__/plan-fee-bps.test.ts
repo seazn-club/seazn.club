@@ -2,8 +2,7 @@
 // A2b). The past-due remove dialog prints Community's, and the billing page reads it through this function.
 //
 // Expected values come from plan_entitlements, read here by the test's own query, never from the function under test. The rows
-// read are `registration.fee_bps`, the key a card charge reads (V577 §3); the legacy `registration.fee_percent` rows still exist
-// beside them until batch G and hold different numbers (Pro 2 against 300 bps), so a reader still on the old key fails here.
+// read are `registration.fee_bps`, the key a card charge reads (V577 §3); the legacy `registration.fee_percent` rows were deleted by V590.
 // Another sport: N/A, the rate has no sport input. Real Postgres required; skipped without DATABASE_URL.
 import { afterAll, describe, expect, it } from "vitest";
 import { sql } from "@/lib/db";
@@ -34,25 +33,15 @@ describe.skipIf(!HAS_DB)("planFeeBps", () => {
     expect(await planFeeBps("community")).toBe(community!.int_value);
   });
 
-  it("every plan with a rate reads its OWN fee_bps row, not the legacy percent row beside it", async () => {
-    const legacy = new Map(
-      (
-        await sql<{ plan_key: string; int_value: number | null }[]>`
-          select plan_key, int_value from plan_entitlements where feature_key = 'registration.fee_percent'`
-      ).map((r) => [r.plan_key, r.int_value]),
-    );
+  it("every plan with a rate reads its OWN fee_bps row", async () => {
     let checked = 0;
-    let differsFromLegacy = 0;
     for (const r of await rows()) {
       if (r.int_value == null || r.int_value <= 0) continue;
       expect(await planFeeBps(r.plan_key as AnyPlanKey), r.plan_key).toBe(r.int_value);
       checked++;
-      if (r.int_value !== legacy.get(r.plan_key)) differsFromLegacy++;
     }
-    // Anti-vacuity: at least three plans carry a rate, and a reader still on the percent key (which would answer 5, 3, 2)
-    // would disagree with every one of them, so at least one row here tells the two keys apart.
+    // Anti-vacuity: at least three plans carry a rate.
     expect(checked).toBeGreaterThanOrEqual(3);
-    expect(differsFromLegacy).toBeGreaterThan(0);
   });
 
   it("a plan with no fee row refuses fee_rate_unread; it never falls to the admin platform default", async () => {

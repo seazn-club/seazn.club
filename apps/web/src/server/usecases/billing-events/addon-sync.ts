@@ -105,7 +105,7 @@ export async function syncSeatAddonsForSubscription(
  *
  * Sharing one function would mean either dropping the seat's target_org_id
  * guard-rail or growing a mode flag through the seat path for no gain; the
- * codebase already prefers siblings here (grantSizePackAddon sits beside the
+ * codebase already prefers siblings here (the one-time pack grants sit beside the
  * seat sync for the same reason).
  *
  * `feature_key`/`delta_each` are PINNED from the catalog

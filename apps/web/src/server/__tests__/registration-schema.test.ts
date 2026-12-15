@@ -54,7 +54,7 @@ describe.skipIf(!HAS_DB)("V363/V364 registration schema", () => {
   it("registration_groups carries the cart: contact, ref, token, payment envelope", async () => {
     const cols = await sql<{ column_name: string; is_nullable: string }[]>`
       select column_name, is_nullable from information_schema.columns
-      where table_name = 'registration_groups'`;
+      where table_schema = current_schema() and table_name = 'registration_groups'`;
     const byName = new Map(cols.map((c) => [c.column_name, c.is_nullable]));
 
     for (const c of [
@@ -62,7 +62,7 @@ describe.skipIf(!HAS_DB)("V363/V364 registration schema", () => {
       "ref_code", "access_token_hash", "locale", "amount_cents", "currency",
       "payment_method", "checkout_session_id", "payment_intent_id", "expires_at",
       "reminded_at", "refunded_cents", "refunded_at", "disputed_at", "dispute_id",
-      "offline_marked_paid_at", "offline_marked_paid_by", "fee_percent",
+      "offline_marked_paid_at", "offline_marked_paid_by", "fee_bps",
       "privacy_consent_at", "privacy_consent_version", "created_at", "updated_at",
     ]) {
       expect(byName.has(c), `registration_groups.${c} missing`).toBe(true);
@@ -80,7 +80,7 @@ describe.skipIf(!HAS_DB)("V363/V364 registration schema", () => {
   it("registration_players replaces the roster jsonb, guardian name included", async () => {
     const cols = await sql<{ column_name: string; is_nullable: string }[]>`
       select column_name, is_nullable from information_schema.columns
-      where table_name = 'registration_players'`;
+      where table_schema = current_schema() and table_name = 'registration_players'`;
     const byName = new Map(cols.map((c) => [c.column_name, c.is_nullable]));
 
     for (const c of [
@@ -126,7 +126,7 @@ describe.skipIf(!HAS_DB)("V363/V364 registration schema", () => {
 
   it("registrations keeps only per-entry state; the cart columns are gone", async () => {
     const cols = await sql<{ column_name: string }[]>`
-      select column_name from information_schema.columns where table_name = 'registrations'`;
+      select column_name from information_schema.columns where table_schema = current_schema() and table_name = 'registrations'`;
     const names = new Set(cols.map((c) => c.column_name));
 
     for (const c of ["group_id", "join_code", "free_agent", "status", "amount_cents", "display_name", "answers", "entrant_id"]) {
@@ -189,7 +189,7 @@ describe.skipIf(!HAS_DB)("V363/V364 registration schema", () => {
   it("registrations.refunded_cents (V368): entry-scoped, defaults 0, never negative", async () => {
     const cols = await sql<{ column_name: string; is_nullable: string; column_default: string | null }[]>`
       select column_name, is_nullable, column_default from information_schema.columns
-      where table_name = 'registrations' and column_name = 'refunded_cents'`;
+      where table_schema = current_schema() and table_name = 'registrations' and column_name = 'refunded_cents'`;
     expect(cols, "registrations.refunded_cents missing").toHaveLength(1);
     expect(cols[0]!.is_nullable, "refunded_cents should be NOT NULL").toBe("NO");
     expect(cols[0]!.column_default ?? "").toContain("0");
@@ -219,7 +219,7 @@ describe.skipIf(!HAS_DB)("V363/V364 registration schema", () => {
   it("registrations carries its own promotion deadline (V378)", async () => {
     const cols = await sql<{ column_name: string; is_nullable: string }[]>`
       select column_name, is_nullable from information_schema.columns
-      where table_name = 'registrations'
+      where table_schema = current_schema() and table_name = 'registrations'
         and column_name in ('promotion_expires_at', 'waitlisted_at')`;
     const byName = new Map(cols.map((c) => [c.column_name, c.is_nullable]));
     for (const c of ["promotion_expires_at", "waitlisted_at"]) {
@@ -470,7 +470,7 @@ describe.skipIf(!HAS_DB)("V363/V364 registration schema", () => {
   it("indexes the reads that matter (group siblings, entry players, person lookup)", async () => {
     const rows = await sql<Row[]>`
       select indexname from pg_indexes
-      where tablename in ('registrations','registration_groups','registration_players')`;
+      where schemaname = current_schema() and tablename in ('registrations','registration_groups','registration_players')`;
     const names = new Set(rows.map((r) => String(r.indexname)));
     for (const idx of [
       "registrations_group_position_uq",

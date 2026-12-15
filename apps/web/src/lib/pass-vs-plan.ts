@@ -32,12 +32,11 @@ import { PASS_GRANT_FEATURES } from "@/server/usecases/event-pass/credits";
  * money: under the cap rule a pass charging MORE than the org's plan would read
  * as "better" and, once the resolver overlays it, bill a Pro organiser the
  * pass's rate on every entry fee for their passed competition. A pass must never
- * make an org worse off, and on the fee "better" means smaller. Both keys are
- * listed: `registration.fee_bps` is the one charges read (V577 §3), and
- * `registration.fee_percent` stays until the contract migration drops it (G2).
+ * make an org worse off, and on the fee "better" means smaller. The key is
+ * `registration.fee_bps`, the one charges read (V577 §3).
  * No rate is written here; they live in `plan_entitlements`.
  */
-const LOWER_IS_BETTER = new Set(["registration.fee_percent", "registration.fee_bps"]);
+const LOWER_IS_BETTER = new Set(["registration.fee_bps"]);
 
 /**
  * The better of two `int_value`s for a feature, from the ORG's point of view.

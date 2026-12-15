@@ -1,7 +1,7 @@
 // Shared state and helpers (pass/fail counters, check, sessions, the HTTP/DB helpers, tag): see the header of that file.
 import {
   BASE, newSession, cookieHeader, call, check, signIn, tag, grantPass, smokeDb, html, type V1Res, v1, v1data, planFigure, planCap,
-  PASS_RUNGS, RETIRED_PASS_RUNGS, postSignedStripeWebhook, walletBalance, bustOrgEntitlements, ledger, timedFixture,
+  PASS_RUNGS, postSignedStripeWebhook, walletBalance, bustOrgEntitlements, ledger, timedFixture,
 } from "../harness.ts";
 // What one league can START, the engine's own declaration (the same import w5RoundRobinB makes of format-templates): a field one past it is
 // the field no plan limit can be the reason for refusing a first league stage.
@@ -69,12 +69,12 @@ export async function passGrantsSuite(): Promise<void> {
   const org = orgs.find((o) => o.id === orgId)!;
 
   // The rungs smoke seeds with (`PASS_RUNGS`, a hand-kept mirror: smoke cannot import the app's list) must still be the whole truth.
-  // `plans` keeps the retired larger rung's row until the contract migration, so the pass-shaped keys it carries are exactly the
-  // rungs on sale plus the retired ones; a rung added without this file learning of it leaves every assertion below incomplete.
+  // The pass-shaped keys `plans` carries are exactly the rungs on sale (the retired larger rung's row went with the contract
+  // migration); a rung added without this file learning of it leaves every assertion below incomplete.
   const passPlanKeys = await passPlanKeysInDb();
   check(
-    `pass grants/ladder: plans carries exactly the rungs smoke knows about (${[...PASS_RUNGS, ...RETIRED_PASS_RUNGS].join(", ")}): ${passPlanKeys.length} found`,
-    passPlanKeys.join(",") === [...PASS_RUNGS, ...RETIRED_PASS_RUNGS].sort().join(","),
+    `pass grants/ladder: plans carries exactly the rungs smoke knows about (${PASS_RUNGS.join(", ")}): ${passPlanKeys.length} found`,
+    passPlanKeys.join(",") === [...PASS_RUNGS].sort().join(","),
   );
 
   // Unlisted, not public: `dashboard.public.max` is 2 on community (V396 —
@@ -771,15 +771,15 @@ export async function passGrantsSuite(): Promise<void> {
   // === the money path — a paid session is filed as the one pass ===============
   // Driven through the app's REAL webhook route with a synthetic, correctly-signed `checkout.session.completed`, because that
   // handler is the only production writer of `competition_passes` and an embedded checkout cannot be completed headlessly. Two
-  // sessions on two competitions of this org: the pass that is sold, and a session that was OPENED for the retired larger rung
-  // before the change and completes after it (the buyer paid; they must hold the one pass and the credits it grants, and must not
+  // sessions on two competitions of this org: the pass that is sold, and a session whose `pass_key` names a rung that is not sold
+  // (the robustness net `passKeyForSession` keeps: the buyer paid; they must hold the one pass and the credits it grants, and must not
   // be refused). The credit top-up is asserted as the wallet's DELTA against the pass's own catalogue row, read from the table.
   // Each competition is bought out of the plan's live count before the next is created (the passless sibling already holds one).
   const canSignWebhooks = !!process.env.STRIPE_WEBHOOK_SECRET && !!process.env.STRIPE_SECRET_KEY;
   if (canSignWebhooks) {
     const catalogueCredits = await planCap("event_pass", "ai.credits.monthly");
     const paid: string[] = [];
-    for (const [label, claim] of [["the pass that is sold", "event_pass"], ["a session opened for the retired larger rung", "event_pass_l"]] as const) {
+    for (const [label, claim] of [["the pass that is sold", "event_pass"], ["a session naming a rung that is not sold", "no_such_rung"]] as const) {
       const comp = await mkComp(`Grants Paid ${claim}`);
       const intent = `pi_smoke_${tag}_${claim}`;
       const before = await walletBalance(orgId);

@@ -9,7 +9,6 @@ import { fireDivisionRevalidate } from "@/server/public-site/revalidate";
 import { FIRST_PAID_EARN, tryEarnGrant } from "@/lib/credits";
 import { audit } from "../audit";
 import type { RegistrationGroupRow, RegistrationWithGroupRow } from "./types";
-import { bpsToLegacyPercent, percentToBps } from "@/lib/fee-rate";
 import { hashRegistrationToken } from "./helpers";
 import { regGroupCols, loadSettings, divisionCtx, regByRef, tokenMatchesHash, GROUP_ID_RE } from "./lookups";
 import { inviteUnclaimedMembers } from "./people";
@@ -129,16 +128,10 @@ function metadataWhole(raw: string | undefined): number | null {
  * The card fee rate a checkout session was billed at, in basis points, from its metadata (V577 §3, plan 2026-12-06 I4a).
  *
  *  - `fee_bps`: a session this app minted.
- *  - else `fee_percent` × 100: a session the OLD app minted before the deploy, still open (or paid while the webhook was in
- *    flight) when the new app completes it. It carried only the integer percent; reading that "2" as 2 bps would lock a
- *    competition at 0.02%.
- *  - else null: a session minted before V312, when the rate did not ride the metadata; the cart's own rate is the fallback.
+ *  - else null: a session minted before the rate rode the metadata (V312); the cart's own rate is the fallback.
  */
 function sessionFeeBps(metadata: Stripe.Metadata | null | undefined): number | null {
-  const bps = metadataWhole(metadata?.fee_bps);
-  if (bps !== null) return bps;
-  const percent = metadataWhole(metadata?.fee_percent);
-  return percent === null ? null : percentToBps(percent);
+  return metadataWhole(metadata?.fee_bps);
 }
 
 /**
@@ -483,16 +476,14 @@ async function confirmPaidRegistration(
     // a 0-locked competition would charge the live rate forever without ever locking.
     // Offline entries carry no rate and leave the competition unlocked for the first
     // card payer.
-    // Both lock columns (V577 §3): bps, and the rounded-down percent the old app
-    // reads, so a rollback never charges a later entrant more than the lock.
-    // Only a real rate locks (fix round 1, M2): a 0 (an old session's
-    // `fee_percent: "0"`, a cart stamped 0) would be read as "not locked" by
-    // `effectiveFeeBpsFor` yet, being non-null, block every later lock forever.
-    // Left unlocked, the next paid entry at a real rate locks it.
+    // Only a real rate locks (fix round 1, M2): a 0 (a session billed at 0, a
+    // cart stamped 0) would be read as "not locked" by `effectiveFeeBpsFor` yet,
+    // being non-null, block every later lock forever. Left unlocked, the next
+    // paid entry at a real rate locks it.
     const lockBps = chargedFeeBps ?? reg.fee_bps;
     if (lockBps != null && lockBps > 0) {
       await tx`
-        update competitions set fee_bps = ${lockBps}, fee_percent = ${bpsToLegacyPercent(lockBps)}
+        update competitions set fee_bps = ${lockBps}
          where id = ${div.competition_id} and (fee_bps is null or fee_bps = 0)`;
     }
     // RULING B (RS002 W5 review): manual approval blocks the AUTOMATIC

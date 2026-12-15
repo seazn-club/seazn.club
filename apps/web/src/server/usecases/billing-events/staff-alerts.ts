@@ -38,7 +38,9 @@ export async function alertCreditPackGrantFailed(
 
 /**
  * Staff alert: a buyer paid for a size pack and no cap was lifted (phase 3 wave 5, kind `staff_size_pack_grant_failed`). Queued on the
- * email outbox through `queueStaffAlert`, once per Checkout Session (`checkout_session` / `session.id`), from `grantSizePackAddon`.
+ * email outbox through `queueStaffAlert`, once per Checkout Session (`checkout_session` / `session.id`). Its one producer, the size-pack
+ * fulfilment limb of `handleCheckoutCompleted`, went with the contract (plan-limits G2: no size pack is sold, none can be open); the kind
+ * stays in the outbox CHECK and its sweeps until a later delta retires it, so the helper stays with it.
  * Never throws (the writer's Q1 catch): the webhook ACKs either way, and a human must grant this manually.
  */
 export async function alertSizePackGrantFailed(opts: SizePackGrantFailedAlertEmail): Promise<string | null> {

@@ -151,7 +151,7 @@ describe("no shipped string names a plan nobody can buy", () => {
     // qualifier scan fire on almost nothing; an empty registry disables layer B
     // outright. Both are floored inside the guard too, and asserted here so the
     // failure names the cause rather than the symptom.
-    expect(LIVE_PLAN_NAMES).toEqual(["Community", "Event Pass", "Event Pass L", "Pro", "Enterprise"]);
+    expect(LIVE_PLAN_NAMES).toEqual(["Community", "Event Pass", "Pro"]);
     expect(RETIRED_PLAN_NAMES).toEqual(["Pro Plus", "Business"]);
   });
 

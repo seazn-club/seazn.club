@@ -47,7 +47,7 @@ vi.mock("@/lib/stripe", () => ({ getStripe: () => stripeMock.stripe }));
 import { sql } from "@/lib/db";
 import { staffDisputeAlertEmail } from "@/lib/email";
 import { hasFeature } from "@/lib/entitlements";
-import type { PassKey, RetiredPassKey } from "@/lib/currency";
+import type { PassKey } from "@/lib/currency";
 import { captureError } from "@/lib/sentry";
 import { log } from "@/server/logger";
 import { processStripeEvent } from "@/server/usecases/billing-events";
@@ -142,7 +142,7 @@ async function addonStatuses(walletId: string): Promise<Record<string, string>> 
 
 // A community org that bought an Event Pass for one competition. `passKey` is the key the row stores (v17 #294): the retired larger
 // rung is a legitimate stored key for a pass the old app recorded, and the staff alert has to name a product that exists.
-async function seedPassOrg(passKey: PassKey | RetiredPassKey = "event_pass"): Promise<{
+async function seedPassOrg(passKey: PassKey = "event_pass"): Promise<{
   orgId: string;
   compId: string;
   intent: string;
@@ -504,27 +504,6 @@ describe.skipIf(!HAS_DB)("platform-charge disputes — Event Pass", () => {
       disputeRow(did, "closed", disputeSubject(orgName, "staffDisputeAlert.kind.pass")),
     ]);
     expect(drops(), "the alert was queued, not dropped").toEqual({ logged: 0, issues: 0 });
-  });
-
-  // v17 #294: the alert carries the product, not just "a pass". A pass the old app recorded under the retired larger rung is
-  // alerted as the Event Pass that is sold: staff never read a label for a product the dictionary no longer names.
-  it("alerts a disputed pass recorded under the retired larger rung as the Event Pass", async () => {
-    const { intent, orgName } = await seedPassOrg("event_pass_l");
-    const did = "dp_" + uniq();
-    await processStripeEvent(passDisputeEvent("closed", intent, did, "lost"));
-    expect(staffAlert).toHaveBeenCalledTimes(1);
-    expect(staffAlert.mock.calls[0]![0]).toMatchObject({ kind: "event_pass" });
-    expect(await staffRows(KIND, "dispute", did)).toEqual([
-      disputeRow(did, "closed", disputeSubject(orgName, "staffDisputeAlert.kind.pass")),
-    ]);
-  });
-
-  it("revokes a disputed pass recorded under the retired larger rung exactly as it revokes the one that is sold", async () => {
-    const { intent } = await seedPassOrg("event_pass_l");
-    await processStripeEvent(passDisputeEvent("closed", intent, "dp_" + uniq(), "lost"));
-    const [row] = await sql`
-      select 1 from competition_passes where stripe_payment_intent = ${intent}`;
-    expect(row).toBeUndefined();
   });
 });
 

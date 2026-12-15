@@ -1948,10 +1948,10 @@ describe.skipIf(!HAS_DB)("card submit path (spec §3)", () => {
     expect(stripeMock.checkoutCreate.mock.calls[0][0].payment_intent_data.application_fee_amount).toBe(cutAt(500, proBps));
     await handleRegistrationCheckoutCompleted(fakeSession(first.registration.id, 500));
 
-    // Both lock columns (V577 §3): bps, and the percent rounded down for the old app.
-    const [locked] = await sql<{ fee_bps: number | null; fee_percent: number | null }[]>`
-      select fee_bps, fee_percent from competitions where id = ${competition.id}`;
-    expect(locked).toEqual({ fee_bps: proBps, fee_percent: Math.floor(proBps / 100) });
+    // The lock column (V577 §3): bps.
+    const [locked] = await sql<{ fee_bps: number | null }[]>`
+      select fee_bps from competitions where id = ${competition.id}`;
+    expect(locked).toEqual({ fee_bps: proBps });
 
     // The org drops to Community — exactly what a detach from a paid group
     // leaves behind once the comp lapses.
@@ -1968,9 +1968,8 @@ describe.skipIf(!HAS_DB)("card submit path (spec §3)", () => {
     // from the DB, not the returned row: createRegistrationCheckout stamps the
     // cart AFTER the row was seeded/read (V364: the rate lives on the cart).
     const secondGroup = await loadWithGroup(second.registration.id);
-    expect({ fee_bps: secondGroup.fee_bps, fee_percent: secondGroup.fee_percent }).toEqual({
+    expect({ fee_bps: secondGroup.fee_bps }).toEqual({
       fee_bps: proBps,
-      fee_percent: Math.floor(proBps / 100),
     });
   });
 
@@ -1979,9 +1978,9 @@ describe.skipIf(!HAS_DB)("card submit path (spec §3)", () => {
 
     // An unpaid entry does NOT lock the rate.
     await seedRegistration(competition.id, division.id, settings);
-    const [before] = await sql<{ fee_bps: number | null; fee_percent: number | null }[]>`
-      select fee_bps, fee_percent from competitions where id = ${competition.id}`;
-    expect(before).toEqual({ fee_bps: null, fee_percent: null });
+    const [before] = await sql<{ fee_bps: number | null }[]>`
+      select fee_bps from competitions where id = ${competition.id}`;
+    expect(before).toEqual({ fee_bps: null });
 
     // Organiser corrects the plan (Pro down to Community here) before anyone pays.
     const fixedBps = await feeBpsOf("community");
@@ -1996,9 +1995,9 @@ describe.skipIf(!HAS_DB)("card submit path (spec §3)", () => {
     // £5 at the corrected rate, not the old Pro one.
     expect(stripeMock.checkoutCreate.mock.calls[0][0].payment_intent_data.application_fee_amount).toBe(cutAt(500, fixedBps));
     await handleRegistrationCheckoutCompleted(fakeSession(paid.registration.id, 500));
-    const [after] = await sql<{ fee_bps: number | null; fee_percent: number | null }[]>`
-      select fee_bps, fee_percent from competitions where id = ${competition.id}`;
-    expect(after).toEqual({ fee_bps: fixedBps, fee_percent: Math.floor(fixedBps / 100) });
+    const [after] = await sql<{ fee_bps: number | null }[]>`
+      select fee_bps from competitions where id = ${competition.id}`;
+    expect(after).toEqual({ fee_bps: fixedBps });
   });
 
   it("locks the rate the PAID session was billed at, not a rate a re-mint overwrote", async () => {
@@ -2010,17 +2009,17 @@ describe.skipIf(!HAS_DB)("card submit path (spec §3)", () => {
     const { orgId, competition, division, settings } = await stripeRig();
     const proBps = await feeBpsOf("pro");
     const res = await seedRegistration(competition.id, division.id, settings);
-    // Simulate the plan drop + re-mint overwriting the cart's frozen rate, both
-    // columns as the new app writes them (V364: the rate lives on the cart).
+    // Simulate the plan drop + re-mint overwriting the cart's frozen rate
+    // (V364: the rate lives on the cart).
     await setOrgPlan(orgId, "community");
-    await sql`update registration_groups set fee_bps = 800, fee_percent = 8 where id = ${res.registration.group_id}`;
+    await sql`update registration_groups set fee_bps = 800 where id = ${res.registration.group_id}`;
 
-    // Pay the ORIGINAL session: its metadata carries the Pro rate, in bps and the legacy percent beside it.
-    await handleRegistrationCheckoutCompleted(fakeSession(res.registration.id, 500, Math.floor(proBps / 100), proBps));
+    // Pay the ORIGINAL session: its metadata carries the Pro rate, in bps.
+    await handleRegistrationCheckoutCompleted(fakeSession(res.registration.id, 500, proBps));
 
-    const [c] = await sql<{ fee_bps: number | null; fee_percent: number | null }[]>`
-      select fee_bps, fee_percent from competitions where id = ${competition.id}`;
-    expect(c).toEqual({ fee_bps: proBps, fee_percent: Math.floor(proBps / 100) });
+    const [c] = await sql<{ fee_bps: number | null }[]>`
+      select fee_bps from competitions where id = ${competition.id}`;
+    expect(c).toEqual({ fee_bps: proBps });
   });
 
   it("an offline paid entry does not lock the rate — no platform fee flowed", async () => {
@@ -2034,9 +2033,9 @@ describe.skipIf(!HAS_DB)("card submit path (spec §3)", () => {
     });
     const res = await seedRegistration(competition.id, division.id, settings);
     await markRegistrationPaidOffline(owner, res.registration.id);
-    const [c] = await sql<{ fee_bps: number | null; fee_percent: number | null }[]>`
-      select fee_bps, fee_percent from competitions where id = ${competition.id}`;
-    expect(c).toEqual({ fee_bps: null, fee_percent: null });
+    const [c] = await sql<{ fee_bps: number | null }[]>`
+      select fee_bps from competitions where id = ${competition.id}`;
+    expect(c).toEqual({ fee_bps: null });
   });
 
   // "a failed checkout mint keeps the registration (pay from status page)"
@@ -2045,7 +2044,7 @@ describe.skipIf(!HAS_DB)("card submit path (spec §3)", () => {
   // swallowing it the way submitRegistration used to. That's true, but it
   // doesn't remove the invariant: the registration and its cart must still
   // survive the failed attempt untouched (createRegistrationCheckout only
-  // writes checkout_session_id/fee_percent to registration_groups AFTER
+  // writes checkout_session_id/fee_bps to registration_groups AFTER
   // checkout.sessions.create resolves), so nothing is deleted or moved to a
   // terminal status. Assert around the throw instead of a swallowed return.
   // RS007 review fix: the thrown error is now `mintOrTranslate`'s sanitized
@@ -5731,7 +5730,7 @@ describe.skipIf(!HAS_DB)("mintGroupCheckout — group-scoped Stripe session (RS0
     expect(args.metadata.registration_id).toBeUndefined();
     expect(args.payment_intent_data.metadata.registration_id).toBeUndefined();
 
-    // checkout_session_id/fee_percent have always lived on the GROUP
+    // checkout_session_id/fee_bps have always lived on the GROUP
     // (V364) — the mint stamps the cart, not either entry.
     const group = await loadWithGroup(first.registration.id);
     expect(group.checkout_session_id).toMatch(/^cs_test_/);

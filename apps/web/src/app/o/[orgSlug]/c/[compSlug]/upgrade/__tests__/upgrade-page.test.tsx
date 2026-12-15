@@ -112,24 +112,18 @@ const h = vi.hoisted(() => ({
   matrix: [
     { plan_key: "community", feature_key: "divisions.per_competition.max", bool_value: null, int_value: 2 },
     { plan_key: "event_pass", feature_key: "divisions.per_competition.max", bool_value: null, int_value: 10 },
-    { plan_key: "event_pass_l", feature_key: "divisions.per_competition.max", bool_value: null, int_value: 20 },
     { plan_key: "pro", feature_key: "divisions.per_competition.max", bool_value: null, int_value: null },
     { plan_key: "community", feature_key: "entrants.per_division.max", bool_value: null, int_value: 32 },
     { plan_key: "event_pass", feature_key: "entrants.per_division.max", bool_value: null, int_value: 64 },
-    // null = unlimited. The retired larger rung's rows stay in the table (they stay in the database until the contract migration) so a page
-    // that read the wrong rung would show.
-    { plan_key: "event_pass_l", feature_key: "entrants.per_division.max", bool_value: null, int_value: null },
     { plan_key: "pro", feature_key: "entrants.per_division.max", bool_value: null, int_value: 256 },
     // Pro's competitions cap: NULL (no cap) is the one state in which "no limit on how many competitions" is true (F2).
     { plan_key: "pro", feature_key: "competitions.max_active", bool_value: null, int_value: null },
     // scheduling.ai.runs_per_division.max retired (v17 Phase 2 Task 5, V322).
     { plan_key: "community", feature_key: "registration.fee_bps", bool_value: null, int_value: 800 },
     { plan_key: "event_pass", feature_key: "registration.fee_bps", bool_value: null, int_value: 250 },
-    { plan_key: "event_pass_l", feature_key: "registration.fee_bps", bool_value: null, int_value: 250 },
     { plan_key: "pro", feature_key: "registration.fee_bps", bool_value: null, int_value: 200 },
     { plan_key: "community", feature_key: "realtime", bool_value: false, int_value: null },
     { plan_key: "event_pass", feature_key: "realtime", bool_value: true, int_value: null },
-    { plan_key: "event_pass_l", feature_key: "realtime", bool_value: true, int_value: null },
     { plan_key: "pro", feature_key: "realtime", bool_value: true, int_value: null },
   ],
 }));
@@ -276,7 +270,7 @@ vi.mock("@/components/ui/tip", () => ({
 import Page from "../page";
 // Pure module (no db, no server-only) — the real rung list, so the paid-plan
 // guard below covers every rung that exists rather than a copy of the list.
-import { PASS_KEYS, RETIRED_PASS_KEYS } from "@/lib/currency";
+import { PASS_KEYS } from "@/lib/currency";
 import { rungsExceedingPlan } from "@/lib/pass-vs-plan";
 import {
   heldRungName,
@@ -404,9 +398,6 @@ describe("not owned — the owner", () => {
       // prints — "M" is one character and matches half the page.
       expect(html).not.toContain("data-pass-rung-stamp=");
     }
-    // …and the retired rung is nowhere in the picker.
-    for (const retired of RETIRED_PASS_KEYS) expect(offered).not.toContain(retired);
-    expect(RETIRED_PASS_KEYS.length).toBeGreaterThan(0);
     expect(offered.length, "anti-vacuity: the picker rendered a rung").toBeGreaterThan(0);
   });
 
@@ -427,10 +418,6 @@ describe("not owned — the owner", () => {
     }
     // M's own figures from the fixture matrix: 10 divisions, 64 entrants.
     expect(html).toContain(">10<");
-    // …and no column for a rung nobody can buy. A comparison column IS an
-    // offer: it is where a reader checks the case for spending the money.
-    for (const retired of RETIRED_PASS_KEYS) expect(columns).not.toContain(retired);
-    expect(html).not.toContain("Event Pass L");
   });
 
   it("names the real limits rather than a hardcoded claim", async () => {
@@ -598,17 +585,6 @@ describe("owned", () => {
     expect(html).not.toContain("Event Pass M");
   });
 
-  it("shows a row the old app wrote for the retired larger rung as the one pass, never as a rung that is not sold", async () => {
-    // A pass row can still name the retired rung for a short while after the change (a purchase the old app recorded in the window
-    // between the migration and the deploy, before the migration repoints it). The page reads the name and the key of what is sold.
-    heldPass({ passKey: "event_pass_l" });
-    const html = await render();
-    expect(html).toContain("data-pass-active");
-    expect(html).toContain('data-pass-held-rung="event_pass"');
-    expect(html).not.toContain('data-pass-held-rung="event_pass_l"');
-    expect(html).toContain(heldRungName(uiEn, "event_pass"));
-    expect(html).not.toContain("Event Pass L");
-  });
 
   it.each([...PASS_KEYS])("stamps the held rung's KEY on the seal for %s", async (passKey) => {
     // `data-pass-held-rung` was a VALUELESS flag here while the dashboard seal

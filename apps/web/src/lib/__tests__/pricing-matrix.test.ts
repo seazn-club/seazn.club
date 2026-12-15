@@ -20,7 +20,7 @@ import {
   type PricingRow,
   type PricingSection,
 } from "@/lib/pricing-matrix";
-import { ALL_PLAN_KEYS, LEGACY_PLAN_KEYS, PASS_KEYS, RETIRED_PASS_KEYS } from "@/lib/currency";
+import { ALL_PLAN_KEYS, PASS_KEYS } from "@/lib/currency";
 import { ENTITLEMENT_DOMAINS } from "@/lib/entitlement-domains";
 import { featurePlan } from "@/lib/feature-copy";
 import { sql } from "@/lib/db";
@@ -86,8 +86,6 @@ const DATA: MatrixData = {
     community: cell(4),
     // Owner decision 2026-12-13 (plan-limits D8): Pro 10 (was 15), the pass 15 (was 25): still ABOVE Pro's (the pass beats Pro here).
     event_pass: cell(15),
-    // V341: L lifts the division headroom to 20 — dormant, left as the seed has it (and now above the pass's own 15).
-    event_pass_l: cell(20),
     pro: cell(10),
   },
   "entrants.per_division.max": {
@@ -95,8 +93,6 @@ const DATA: MatrixData = {
     // still print "Format maximum" and never ∞ (design 2026-11-21 §3.2): the cases below drive that branch through a fixture of their own.
     community: cell(16),
     event_pass: cell(128),
-    // V393: L's ∞ becomes a FINITE 512. Dormant, left as the seed has it.
-    event_pass_l: cell(512),
     pro: cell(64),
   },
   "schedule.checkpoints.max": {
@@ -104,7 +100,6 @@ const DATA: MatrixData = {
     // through to community. Pro rose 5 -> 10.
     community: cell(2),
     event_pass: cell(5),
-    event_pass_l: cell(5),
     pro: cell(10),
   },
   // V319 ungate (#253): manual officials are included on every plan.
@@ -112,7 +107,6 @@ const DATA: MatrixData = {
   "officials.roles_multi": {
     community: cell(null, true),
     event_pass: cell(null, true),
-    event_pass_l: cell(null, true),
     pro: cell(null, true),
   },
   // V393: AI officials are GRANTED on both pass rungs. They used to be the
@@ -122,13 +116,11 @@ const DATA: MatrixData = {
   "officials.auto": {
     community: cell(null, false),
     event_pass: cell(null, true),
-    event_pass_l: cell(null, true),
     pro: cell(null, true),
   },
   "officials.marks": {
     community: cell(null, true),
     event_pass: cell(null, true),
-    event_pass_l: cell(null, true),
     pro: cell(null, true),
   },
   // V310 (D18/D19/D20): charging entry fees is free for everyone; the pass and
@@ -136,7 +128,6 @@ const DATA: MatrixData = {
   "registration.paid": {
     community: cell(null, true),
     event_pass: cell(null, true),
-    event_pass_l: cell(null, true),
     pro: cell(null, true),
   },
   // V398 re-cut this ladder for the additive-fee model: community 8 -> 5, both
@@ -151,8 +142,6 @@ const DATA: MatrixData = {
   "registration.fee_bps": {
     community: cell(500),
     event_pass: cell(250),
-    // Flat across rungs by decision (#294): L buys size, not a cheaper cut.
-    event_pass_l: cell(250),
     pro: cell(300),
   },
   // W3-A (2026-09-06, V399): the per-division RECORD is free on every plan —
@@ -161,7 +150,6 @@ const DATA: MatrixData = {
   "stats.player": {
     community: cell(null, true),
     event_pass: cell(null, true),
-    event_pass_l: cell(null, true),
     pro: cell(null, true),
   },
   // W3-A: the NEW key for the split-off leverage half — the cross-division
@@ -170,7 +158,6 @@ const DATA: MatrixData = {
   "stats.player.career": {
     community: cell(null, false),
     event_pass: cell(null, true),
-    event_pass_l: cell(null, true),
     pro: cell(null, true),
   },
   // The signed match audit trail download: every plan but Community has it (V393 gave both pass rungs their own row). Printed as a Scoring row
@@ -178,7 +165,6 @@ const DATA: MatrixData = {
   "scoring.audit_export": {
     community: cell(null, false),
     event_pass: cell(null, true),
-    event_pass_l: cell(null, true),
     pro: cell(null, true),
   },
   // V393 granted the public player card on COMMUNITY; V396 (W2 T15, owner
@@ -187,7 +173,6 @@ const DATA: MatrixData = {
   "dashboard.player_profiles": {
     community: cell(null, false),
     event_pass: cell(null, true),
-    event_pass_l: cell(null, true),
     pro: cell(null, true),
   },
   // Register caps render as NUMBERS, ∞ for unlimited — never a bare ✓/—.
@@ -216,7 +201,6 @@ const DATA: MatrixData = {
   realtime: {
     community: cell(null, false),
     event_pass: cell(null, true),
-    event_pass_l: cell(null, true),
     pro: cell(null, true),
   },
   // W3 fix round 2, item 3: the one row where every purchasable-plan cell is
@@ -283,25 +267,12 @@ describe("buildPricingSections — the /pricing pivot", () => {
   // The columns are the PURCHASABLE offers, and nothing else. Enumerated
   // against the authority in lib/currency.ts rather than typed here, so this
   // asks the same question the page does instead of restating today's answer.
-  it("is every purchasable plan — no retired rung and no legacy row", () => {
+  it("is every plan the database holds", () => {
     // The positive half first: this table must not quietly lose a column.
-    expect([...PRICING_PLAN_KEYS]).toEqual(
-      ALL_PLAN_KEYS.filter(
-        (k) =>
-          !(LEGACY_PLAN_KEYS as readonly string[]).includes(k) && !(RETIRED_PASS_KEYS as readonly string[]).includes(k),
-      ),
-    );
+    expect([...PRICING_PLAN_KEYS]).toEqual([...ALL_PLAN_KEYS]);
     expect(PRICING_PLAN_KEYS).toContain("community");
     expect(PRICING_PLAN_KEYS).toContain("pro");
     for (const sold of PASS_KEYS) expect(PRICING_PLAN_KEYS).toContain(sold);
-    // …then the negative, which is what the change is for.
-    for (const retired of RETIRED_PASS_KEYS) {
-      expect(PRICING_PLAN_KEYS, `${retired} is not sold`).not.toContain(retired);
-    }
-    // Anti-vacuity: the retired rung is a REAL plan row (kept until the contract migration), so the exclusion above is a filter and
-    // not a statement about a key that never existed.
-    expect(RETIRED_PASS_KEYS.length).toBeGreaterThan(0);
-    for (const retired of RETIRED_PASS_KEYS) expect(ALL_PLAN_KEYS).toContain(retired);
   });
 
   // Every column needs a heading, and each must be its own — two plans sharing
@@ -467,7 +438,6 @@ describe("buildPricingSections — the /pricing pivot", () => {
     // assertion means anything.
     const KEY = "clubs.max";
     expect(DATA[KEY]!.event_pass, `${KEY} grew a pass row — pick another vehicle`).toBeUndefined();
-    expect(DATA[KEY]!.event_pass_l, `${KEY} grew an L row — pick another vehicle`).toBeUndefined();
     expect(DATA[KEY]!.community, `${KEY} must differ from pro, or "falls through" is unobservable`)
       .not.toEqual(DATA[KEY]!.pro);
 
@@ -779,19 +749,18 @@ describe.skipIf(!HAS_DB)("V310 packaging: logos + paid entry for everyone", () =
   // `fee_rate_unread` when getLimit returns null OR <= 0 (A2a: there is no fallback to the admin platform default any more).
   // Existence is asserted directly, on the row itself, whatever the numbers do next.
   //
-  // The ladder is in BASIS POINTS: `registration.fee_bps` is the key a charge reads (V577). The legacy percent rows stay until
-  // the contract migration drops them, and v577-fee-bps-migration.test.ts pins that they still say floor(bps / 100).
-  it("ladders registration.fee_bps 500/250/250/300 with an EXPLICIT community row", async () => {
+  // The ladder is in BASIS POINTS: `registration.fee_bps` is the key a charge reads (V577); the legacy percent rows were deleted
+  // by the contract migration (V590).
+  it("ladders registration.fee_bps 500/250/300 with an EXPLICIT community row", async () => {
     const get = await load("registration.fee_bps");
     expect(get("community"), "community needs a real row, not a fallback").toBeDefined();
     expect(get("community")?.int_value).toBe(500);
     expect(get("event_pass")?.int_value).toBe(250);
-    expect(get("event_pass_l")?.int_value).toBe(250);
     expect(get("pro")?.int_value).toBe(300);
     expect(get("community")!.int_value!).toBeGreaterThan(0);
     // The pass undercuts Community (it is a saving), and every rung's rate is a printable one.
     expect(get("event_pass")!.int_value!).toBeLessThan(get("community")!.int_value!);
-    for (const plan of ["community", "event_pass", "event_pass_l", "pro"]) {
+    for (const plan of ["community", "event_pass", "pro"]) {
       const bps = get(plan)?.int_value;
       expect(Number.isInteger(bps) && bps! > 0 && bps! <= 10_000, `${plan} is a rate a page may print (${bps} bps)`).toBe(true);
     }
@@ -805,7 +774,6 @@ describe.skipIf(!HAS_DB)("V310 packaging: logos + paid entry for everyone", () =
     const get = await load("dashboard.branding");
     expect(get("community")?.bool_value).toBe(false);
     expect(get("event_pass")?.bool_value).toBe(false);
-    expect(get("event_pass_l")?.bool_value).toBe(false);
     expect(get("pro")?.bool_value).toBe(false);
   });
 
@@ -856,8 +824,6 @@ describe.skipIf(!HAS_DB)("scale caps: the shape of the free, pass and Pro ladder
       pro: 64,
       event_pass: 128,
     });
-    // V393: the dormant L rung is a FINITE 512, never the old ∞.
-    expect(get("event_pass_l")?.int_value).toEqual(expect.any(Number));
   });
 
   it("keeps entrants.per_division.max in the pass-lifted set", async () => {
@@ -893,21 +859,12 @@ describe.skipIf(!HAS_DB)("scale caps: the shape of the free, pass and Pro ladder
   });
 });
 
-// V341 (v17 #294) — the L rung, now HIDDEN (owner decision 2026-09-05). This
-// describe used to prove /pricing rendered a column for it. It has been split
-// along the line the decision draws, because the two halves are different kinds
-// of claim and only one of them changed:
-//
-//   • the TABLE is a shipped selling surface, so it stops expecting L;
-//   • the MATRIX is the seed, so it keeps validating L exactly as before. The
-//     rung is dormant, not deleted, and a dormant rung whose numbers nobody
-//     checks any more is a rung that cannot be put back on sale safely.
-//
-// Built by replaying the exact read `pricing/page.tsx` performs, so a plan key
-// dropped from PRICING_PLAN_KEYS takes this test down with the page.
+// The pricing table is a shipped selling surface: it renders one column per plan the database holds (the larger rung was deleted by
+// the contract migration, V590), built by replaying the exact read `pricing/page.tsx` performs, so a plan key dropped from
+// PRICING_PLAN_KEYS takes this test down with the page.
 //
 // Real Postgres required; skipped without DATABASE_URL (CI sets it).
-describe.skipIf(!HAS_DB)("the hidden L rung: out of the table, intact in the matrix", () => {
+describe.skipIf(!HAS_DB)("the pricing table renders from the plans the database holds", () => {
   const liveRows = async () => {
     const rows = await sql<
       { plan_key: string; feature_key: string; bool_value: boolean | null; int_value: number | null }[]
@@ -924,8 +881,7 @@ describe.skipIf(!HAS_DB)("the hidden L rung: out of the table, intact in the mat
     return buildPricingSections(data).flatMap((s) => s.rows);
   };
 
-  it("does not even SELECT the hidden rung — no column can render without the row", async () => {
-    expect([...PRICING_PLAN_KEYS]).not.toContain("event_pass_l");
+  it("every rendered row carries exactly one cell per column", async () => {
     // Enumerated from the rendered rows, not inferred: every row's cell set is
     // the column set, so a stray column would show up here whatever the tuple
     // said.
@@ -938,7 +894,7 @@ describe.skipIf(!HAS_DB)("the hidden L rung: out of the table, intact in the mat
     }
   });
 
-  it("still renders M's own caps — the offer that IS on sale", async () => {
+  it("renders the pass's own caps", async () => {
     const rows = await liveRows();
     const cells = (k: string) => rows.find((r) => r.labelKey === k)!.cells;
     // The expected cells come from a direct read of the pass's own rows, not from the renderer.
@@ -951,54 +907,6 @@ describe.skipIf(!HAS_DB)("the hidden L rung: out of the table, intact in the mat
     expect(entrants, "the pass has an entrants row").toBeDefined();
     expect(entrants!.int_value, "premise: the pass's entrants cell is the owner's figure (2026-12-13), so the table says that number").toBe(128);
     expect(cells("pricing.matrix.entrants.per_division.max").event_pass).toBe(String(entrants!.int_value));
-  });
-
-  // THE DORMANCY GUARD, moved off the rendered table and onto the matrix.
-  //
-  // The two failure modes it has always caught, unchanged:
-  //   • L's rows fall back to M's values (the pre-#294 shape) -> the list comes
-  //     back EMPTY and the assertion prints the two keys it expected;
-  //   • L falls through to COMMUNITY on keys M lifts -> extra rows join the
-  //     list and it prints exactly which ones.
-  // Compared as a joined STRING because the JSON reporter elides array
-  // elements and would name neither side.
-  //
-  // Read straight from `plan_entitlements` now, because the rung has no
-  // rendered cells to compare. That is the point: hiding the rung must not
-  // stop anyone checking that its matrix is still coherent, or the day it goes
-  // back on sale it sells whatever the last unrelated migration left behind.
-  // V426 (owner ruling 2026-09-29, Streaming R1 Task 14b) adds a THIRD deliberate divergence:
-  // `streaming.credits.monthly` — the passes' one-off match credits. V577 (2026-12-06) re-figures M (25 divisions, the format's
-  // maximum for entrants, 10 stream credits) and gives it rows for `ai.credits.monthly`, `streaming.own_channel_free` and
-  // `streaming.courts_at_once.max`; the dormant L rung is left as it was, so the differing set is those six keys. C1 deletes
-  // L, and this case goes with it.
-  it("keeps L's matrix differing from M on exactly the keys V341, V426 and V577 override", async () => {
-    const rows = await sql<
-      { plan_key: string; feature_key: string; bool_value: boolean | null; int_value: number | null }[]
-    >`
-      select plan_key, feature_key, bool_value, int_value
-      from plan_entitlements where plan_key in ('event_pass', 'event_pass_l')`;
-    const by = (plan: string) =>
-      new Map(rows.filter((r) => r.plan_key === plan).map((r) => [r.feature_key, r]));
-    const m = by("event_pass");
-    const l = by("event_pass_l");
-    expect(m.size, "no M rows — the diff below proves nothing").toBeGreaterThan(5);
-    expect(l.size, "no L rows — the rung has lost its matrix").toBeGreaterThan(5);
-    const differing = [...new Set([...m.keys(), ...l.keys()])]
-      .filter((key) => {
-        const a = m.get(key);
-        const b = l.get(key);
-        return (
-          a?.bool_value !== b?.bool_value ||
-          a?.int_value !== b?.int_value ||
-          !a !== !b
-        );
-      })
-      .sort()
-      .join(", ");
-    expect(differing).toBe(
-      "ai.credits.monthly, divisions.per_competition.max, entrants.per_division.max, streaming.courts_at_once.max, streaming.credits.monthly, streaming.own_channel_free",
-    );
   });
 });
 

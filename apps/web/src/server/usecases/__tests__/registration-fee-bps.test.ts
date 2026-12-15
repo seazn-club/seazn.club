@@ -5,8 +5,8 @@
 //    `application_fee_amount`, stamps the rate on the session's metadata and on the cart;
 //  - the COMPLETION (`handleRegistrationCheckoutCompleted`), which locks the competition at the rate the PAID session carried.
 // Each test drives the real producer into the real consumer: the session a completion reads is built from the metadata the
-// mint actually sent to Stripe (`checkoutCreate`'s own arguments), never a fixture typed on both ends. The one exception is
-// test 6, whose session is the OLD app's shape on purpose.
+// mint actually sent to Stripe (`checkoutCreate`'s own arguments), never a fixture typed on both ends. (Test 6, which fed a
+// completion the OLD app's percent-only session, went with the percent metadata reader in the contract migration.)
 //
 // Expected rates are read from `plan_entitlements` (`planFiniteInt`), never typed and never taken from the resolver; the charge
 // is the rule the plan states, `round(fee × bps / 10 000)`, worked here from those rows.
@@ -65,12 +65,12 @@ import {
 import { SETTINGS_BASE, asOwner, fakeSession, loadWithGroup, makeUser, rig, seedOrg, seedRegistration } from "./_registration-fixtures";
 
 const HAS_DB = !!process.env.DATABASE_URL;
-/** An entry fee whose cut differs at every rate in play: 250 bps -> 50, 300 -> 60, 500 -> 100, the old 2% -> 40. */
+/** An entry fee whose cut differs at every rate in play: 200 bps -> 40, 250 -> 50, 300 -> 60, 500 -> 100. */
 const FEE = 1999;
 const FEE_KEY = "registration.fee_bps";
-/** The legacy key the old app read; since V577 §3 no charge reads it. */
+/** The legacy key the old app read; no charge reads it and its rows are gone (V590), so a staff write to it is still refused. */
 const LEGACY_KEY = "registration.fee_percent";
-/** Owner ruling 2026-12-06 (fix round 1, M4): the staff band for a card fee, until batch G drops the percent columns. */
+/** Owner ruling 2026-12-06 (fix round 1, M4): the staff band for a card fee. */
 const STAFF_BAND = { min: 100, max: 10_000 };
 /** The rule (plan Task A2a): the platform's cut of one charge. Worked here, never imported from the module under test. */
 const cut = (fee: number, bps: number) => Math.min(fee, Math.round((fee * bps) / 10_000));
@@ -137,8 +137,8 @@ function paidSession(m: Awaited<ReturnType<typeof mintFor>>): Stripe.Checkout.Se
 }
 
 async function lockOf(competitionId: string) {
-  const [c] = await sql<{ fee_bps: number | null; fee_percent: number | null }[]>`
-    select fee_bps, fee_percent from competitions where id = ${competitionId}`;
+  const [c] = await sql<{ fee_bps: number | null }[]>`
+    select fee_bps from competitions where id = ${competitionId}`;
   return c!;
 }
 
@@ -152,11 +152,11 @@ describe.skipIf(!HAS_DB)("card fee rates in basis points (Task A2a)", () => {
     const r = await cardRig("community", { pass: true });
     const m = await mintFor(r, "pass-payer@test.local");
     expect(m.args.payment_intent_data?.application_fee_amount).toBe(cut(FEE, passBps));
-    // The session carries both: the rate itself, and the percent the old app's reader would lock (rounded down).
-    expect(m.args.metadata).toMatchObject({ fee_bps: String(passBps), fee_percent: String(Math.floor(passBps / 100)) });
-    // The cart is stamped with the same pair (the completion's fallback for a session without metadata).
+    // The session carries the rate itself, in basis points.
+    expect(m.args.metadata).toMatchObject({ fee_bps: String(passBps) });
+    // The cart is stamped with the same rate (the completion's fallback for a session without metadata).
     const cart = await loadWithGroup(m.res.registration.id);
-    expect({ fee_bps: cart.fee_bps, fee_percent: cart.fee_percent }).toEqual({ fee_bps: passBps, fee_percent: Math.floor(passBps / 100) });
+    expect({ fee_bps: cart.fee_bps }).toEqual({ fee_bps: passBps });
   });
 
   it("3. a Pro org with a pass resolves 250, not 300: the lower rate wins on the fee, read from both rows", async () => {
@@ -175,18 +175,18 @@ describe.skipIf(!HAS_DB)("card fee rates in basis points (Task A2a)", () => {
     expect(withoutPass.args.payment_intent_data?.application_fee_amount).toBe(cut(FEE, proBps));
   });
 
-  it("4. the first paid entry locks fee_bps and writes fee_percent = floor(bps/100); a later plan change does not move it", async () => {
+  it("4. the first paid entry locks fee_bps; a later plan change does not move it", async () => {
     const passBps = await planFiniteInt(sql, "event_pass", FEE_KEY);
     const proBps = await planFiniteInt(sql, "pro", FEE_KEY);
     const communityBps = await planFiniteInt(sql, "community", FEE_KEY);
     expect(new Set([passBps, proBps, communityBps]).size, "premise: three different rates, so a moved lock is visible").toBe(3);
 
     const r = await cardRig("community", { pass: true });
-    expect(await lockOf(r.competition.id), "premise: nothing is locked before a paid entry").toEqual({ fee_bps: null, fee_percent: null });
+    expect(await lockOf(r.competition.id), "premise: nothing is locked before a paid entry").toEqual({ fee_bps: null });
 
     const first = await mintFor(r, "first@test.local");
     await handleRegistrationCheckoutCompleted(paidSession(first));
-    const locked = { fee_bps: passBps, fee_percent: Math.floor(passBps / 100) };
+    const locked = { fee_bps: passBps };
     expect(await lockOf(r.competition.id)).toEqual(locked);
 
     // Second call: the same webhook again changes nothing.
@@ -211,7 +211,7 @@ describe.skipIf(!HAS_DB)("card fee rates in basis points (Task A2a)", () => {
     // so). Their charge is what it was; the competition's lock does not move to it.
     const third = await mintFor(r, "third@test.local");
     const stale = paidSession(third);
-    stale.metadata = { ...stale.metadata, fee_bps: String(communityBps), fee_percent: String(Math.floor(communityBps / 100)) };
+    stale.metadata = { ...stale.metadata, fee_bps: String(communityBps) };
     await handleRegistrationCheckoutCompleted(stale);
     expect(await lockOf(r.competition.id)).toEqual(locked);
 
@@ -343,28 +343,6 @@ describe.skipIf(!HAS_DB)("card fee rates in basis points (Task A2a)", () => {
     expect(checked, "anti-vacuity: every refusal case ran").toBe(refusals.length + 2);
   });
 
-  it("6. a session minted by the old app (metadata fee_percent only) completes under the new app and locks percent × 100 bps (I4a)", async () => {
-    // The old app's percent, as its session metadata carried it: the cases are the rate itself, so they are the rulebook
-    // (2 = the old Pro rate, 5 = Community's). The cart is stamped at a THIRD rate first, as a later re-mint would leave it,
-    // so a reader that ignores the session (or reads its percent as bps) lands on a different number.
-    const CASES = [2, 5];
-    let checked = 0;
-    for (const legacyPercent of CASES) {
-      const r = await cardRig("community");
-      const res = await seedRegistration(r.competition.id, r.division.id, r.settings, { contactEmail: `legacy-${legacyPercent}@test.local` });
-      await sql`update registration_groups set fee_bps = 300, fee_percent = 3 where id = ${res.registration.group_id}`;
-      const session = fakeSession(res.registration.id, FEE, legacyPercent);
-      expect(session.metadata, "premise: the old app's session carries no fee_bps").not.toHaveProperty("fee_bps");
-      await handleRegistrationCheckoutCompleted(session);
-      expect(await lockOf(r.competition.id), `fee_percent "${legacyPercent}"`).toEqual({
-        fee_bps: legacyPercent * 100,
-        fee_percent: legacyPercent,
-      });
-      checked++;
-    }
-    expect(checked).toBe(CASES.length);
-  });
-
   it("8. the override route holds fee_bps to 100..10 000 (below, above, NULL and missing refused), accepts 250 which checkout then charges, and refuses the dead percent key (I4d, fix round 1)", async () => {
     const r = await cardRig("community");
     const communityBps = await planFiniteInt(sql, "community", FEE_KEY);
@@ -373,7 +351,7 @@ describe.skipIf(!HAS_DB)("card fee rates in basis points (Task A2a)", () => {
     const REFUSED: { name: string; body: Record<string, unknown> }[] = [
       { name: "0 bps", body: { int_value: 0 } },
       { name: "1 bps", body: { int_value: 1 } },
-      { name: `${STAFF_BAND.min - 1} bps (below the 1% floor until batch G)`, body: { int_value: STAFF_BAND.min - 1 } },
+      { name: `${STAFF_BAND.min - 1} bps (below the 1% floor)`, body: { int_value: STAFF_BAND.min - 1 } },
       { name: `${STAFF_BAND.max + 1} bps (above the whole fee)`, body: { int_value: STAFF_BAND.max + 1 } },
       { name: "a NULL rate", body: { int_value: null } },
       { name: "no rate at all", body: {} },
@@ -415,40 +393,35 @@ describe.skipIf(!HAS_DB)("card fee rates in basis points (Task A2a)", () => {
 
   it("9. a rate of 0 never locks and the next real rate does; an empty or garbage metadata rate is no answer (fix round 1, M2)", async () => {
     const communityBps = await planFiniteInt(sql, "community", FEE_KEY);
-    const communityLock = { fee_bps: communityBps, fee_percent: Math.floor(communityBps / 100) };
-    expect(communityBps, "premise: the cart's rate differs from the legacy 2% case below").not.toBe(200);
+    const communityLock = { fee_bps: communityBps };
     let checked = 0;
 
-    // (a) `fee_bps: ""` is no answer (`Number("")` is a finite 0): the legacy percent beside it is the session's rate.
+    // (a) `fee_bps: ""` is no answer (`Number("")` is a finite 0): the cart's own stamped rate locks.
     {
       const r = await cardRig("community");
       const s = paidSession(await mintFor(r, "empty-bps@test.local"));
-      s.metadata = { ...s.metadata, fee_bps: "", fee_percent: "2" };
+      s.metadata = { ...s.metadata, fee_bps: "" };
       await handleRegistrationCheckoutCompleted(s);
-      expect(await lockOf(r.competition.id), "(a)").toEqual({ fee_bps: 200, fee_percent: 2 });
+      expect(await lockOf(r.competition.id), "(a)").toEqual(communityLock);
       checked++;
     }
-    // (b) garbage in `fee_bps` and no percent: no answer from the session, so the cart's own stamped rate locks.
+    // (b) garbage in `fee_bps`: no answer from the session, so the cart's own stamped rate locks.
     {
       const r = await cardRig("community");
       const s = paidSession(await mintFor(r, "garbage-bps@test.local"));
-      const meta = { ...s.metadata };
-      delete meta.fee_percent;
-      s.metadata = { ...meta, fee_bps: "2.5x" };
+      s.metadata = { ...s.metadata, fee_bps: "2.5x" };
       await handleRegistrationCheckoutCompleted(s);
       expect(await lockOf(r.competition.id), "(b)").toEqual(communityLock);
       checked++;
     }
-    // (c) an old-app session that says `fee_percent: "0"`: a rate of 0 locks nothing, and the next real paid session locks its rate.
+    // (c) a session that says `fee_bps: "0"`: a rate of 0 locks nothing, and the next real paid session locks its rate.
     {
       const r = await cardRig("community");
-      const s = paidSession(await mintFor(r, "zero-percent@test.local"));
-      const meta = { ...s.metadata };
-      delete meta.fee_bps;
-      s.metadata = { ...meta, fee_percent: "0" };
+      const s = paidSession(await mintFor(r, "zero-bps@test.local"));
+      s.metadata = { ...s.metadata, fee_bps: "0" };
       await handleRegistrationCheckoutCompleted(s);
-      expect(await lockOf(r.competition.id), "(c) the 0 locked nothing").toEqual({ fee_bps: null, fee_percent: null });
-      await handleRegistrationCheckoutCompleted(paidSession(await mintFor(r, "zero-percent-next@test.local")));
+      expect(await lockOf(r.competition.id), "(c) the 0 locked nothing").toEqual({ fee_bps: null });
+      await handleRegistrationCheckoutCompleted(paidSession(await mintFor(r, "zero-bps-next@test.local")));
       expect(await lockOf(r.competition.id), "(c) the next real rate locks").toEqual(communityLock);
       checked++;
     }
@@ -456,20 +429,20 @@ describe.skipIf(!HAS_DB)("card fee rates in basis points (Task A2a)", () => {
     {
       const r = await cardRig("community");
       const res = await seedRegistration(r.competition.id, r.division.id, r.settings, { contactEmail: "zero-cart@test.local" });
-      await sql`update registration_groups set fee_bps = 0, fee_percent = 0 where id = ${res.registration.group_id}`;
+      await sql`update registration_groups set fee_bps = 0 where id = ${res.registration.group_id}`;
       await handleRegistrationCheckoutCompleted(fakeSession(res.registration.id, FEE));
-      expect(await lockOf(r.competition.id), "(d) the 0 locked nothing").toEqual({ fee_bps: null, fee_percent: null });
+      expect(await lockOf(r.competition.id), "(d) the 0 locked nothing").toEqual({ fee_bps: null });
       await handleRegistrationCheckoutCompleted(paidSession(await mintFor(r, "zero-cart-next@test.local")));
       expect(await lockOf(r.competition.id), "(d) the next real rate locks").toEqual(communityLock);
       checked++;
     }
-    // (e) a competition already carrying a 0 lock (the old app's 0%-default incident, carried into bps by V577's trigger) is
+    // (e) a competition already carrying a 0 lock (the old app's 0%-default incident, carried into bps by V577) is
     // NOT locked to the mint: it charges the live rate, never 0. And (Task A2b) the read and the write agree: the read treats 0
     // as unlocked, so the first paid entry LOCKS the live rate over the 0, instead of leaving a lock that never locks.
     {
       const r = await cardRig("community");
-      await sql`update competitions set fee_percent = 0 where id = ${r.competition.id}`;
-      expect(await lockOf(r.competition.id), "premise: the old app's 0 lock, carried").toEqual({ fee_bps: 0, fee_percent: 0 });
+      await sql`update competitions set fee_bps = 0 where id = ${r.competition.id}`;
+      expect(await lockOf(r.competition.id), "premise: the old app's 0 lock, carried").toEqual({ fee_bps: 0 });
       const m = await mintFor(r, "zero-lock@test.local");
       expect(m.args.payment_intent_data?.application_fee_amount, "(e)").toBe(cut(FEE, communityBps));
       // A SECOND entrant, minted at a DIFFERENT rate before the first has paid (nothing is locked yet, so a staff deal on the org
@@ -523,20 +496,24 @@ describe.skipIf(!HAS_DB)("card fee rates in basis points (Task A2a)", () => {
       await cacheDelPattern("ent:*");
     }
   });
-  it("11. the plan-cell route refuses a registration.fee_percent edit, naming registration.fee_bps, and the cell stays (Task A2b)", async () => {
-    // The percent rows stay in the table for the old app until batch G, but no charge reads them: a staff edit there would look
-    // like a fee change and bill nothing, the same trap the org override route already refuses.
+  it("11. the plan-cell route refuses a registration.fee_percent edit, naming registration.fee_bps, and no row appears (Task A2b)", async () => {
+    // The percent rows are gone (V590) and no charge reads that key: a staff write there would insert a dead cell that looks like
+    // a fee change and bills nothing, the same trap the org override route already refuses.
     const plan = "pro";
-    const before = await planInt(sql, plan, LEGACY_KEY);
-    expect(before, "premise: the percent row exists on the plan").not.toBeNull();
+    const rowCount = async () => {
+      const [{ n }] = await sql<{ n: number }[]>`
+        select count(*)::int as n from plan_entitlements where plan_key = ${plan} and feature_key = ${LEGACY_KEY}`;
+      return n;
+    };
+    expect(await rowCount(), "premise: the percent row is gone from the plan").toBe(0);
     let checked = 0;
     try {
-      for (const int_value of [before! + 1, before!, 0, null]) {
+      for (const int_value of [3, 1, 0, null]) {
         const res = await planCellWrite({ plan_key: plan, feature_key: LEGACY_KEY, int_value });
         expect(res.status, `int_value ${int_value}`).toBe(400);
         const body = JSON.stringify(await res.json());
         expect(body, `int_value ${int_value}: the refusal names the key to write instead`).toContain(FEE_KEY);
-        expect(await planInt(sql, plan, LEGACY_KEY), `int_value ${int_value}: the cell is unchanged`).toBe(before);
+        expect(await rowCount(), `int_value ${int_value}: no row was written`).toBe(0);
         checked++;
       }
       expect(checked, "anti-vacuity: every value was tried").toBe(4);
@@ -545,7 +522,7 @@ describe.skipIf(!HAS_DB)("card fee rates in basis points (Task A2a)", () => {
       const ok = await planCellWrite({ plan_key: plan, feature_key: "divisions.per_competition.max", int_value: other });
       expect(ok.status, await ok.clone().text()).toBe(200);
     } finally {
-      await sql`update plan_entitlements set int_value = ${before} where plan_key = ${plan} and feature_key = ${LEGACY_KEY}`;
+      await sql`delete from plan_entitlements where plan_key = ${plan} and feature_key = ${LEGACY_KEY}`;
       await cacheDelPattern("ent:*");
     }
   });

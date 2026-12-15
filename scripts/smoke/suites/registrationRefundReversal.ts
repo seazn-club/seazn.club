@@ -54,7 +54,6 @@ export async function registrationRefundReversalSuite(): Promise<void> {
       registrationIds: [seeded.regId],
       orgId: seeded.orgId,
       currency: seeded.currency,
-      feePercent: seeded.feePercent,
       feeBps: seeded.feeBps,
       paymentIntent: paymentIntentId,
     });

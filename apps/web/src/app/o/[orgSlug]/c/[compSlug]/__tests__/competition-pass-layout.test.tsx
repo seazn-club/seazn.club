@@ -53,7 +53,7 @@ vi.mock("@/lib/pricing-matrix-server", async (importOriginal) => {
 import { sql } from "@/lib/db";
 import { PASS_ENDING_SOON_DAYS, PASS_SAFETY_STOP_DAYS, PASS_WINDOW_DAYS } from "@/lib/event-pass-window";
 import { passLineText } from "@/lib/event-pass-dates";
-import { PASS_KEYS, RETIRED_PASS_KEYS } from "@/lib/currency";
+import { PASS_KEYS } from "@/lib/currency";
 import { passBeatsPlan, type EntitlementRow } from "@/lib/pass-vs-plan";
 
 /** The rungs the probe reported as sellable, as a LIST. The probe joins them
@@ -497,8 +497,6 @@ describe.skipIf(!HAS_DB)("competition layout provides Event Pass state", () => {
     // satisfied by it too, because the retired rung is not at the start of the
     // list. Both halves would have passed on the unfixed page.
     expect(sellableOf(html)).toEqual([...PASS_KEYS]);
-    for (const retired of RETIRED_PASS_KEYS) expect(sellableOf(html)).not.toContain(retired);
-    expect(RETIRED_PASS_KEYS.length, "anti-vacuity: there is a retired rung to keep out").toBeGreaterThan(0);
   });
 
   it("prefers 'paid_plan' over a closed competition with no pass", async () => {
@@ -546,18 +544,6 @@ describe.skipIf(!HAS_DB)("competition layout provides the rung and the currency"
       checked++;
     }
     expect(checked, "anti-vacuity: a rung was checked").toBeGreaterThan(0);
-  });
-
-  it("reports the one pass for a row that still names the retired larger rung", async () => {
-    // A row the old app wrote between the migration and the deploy can name the retired rung (the migration repoints rows that
-    // exist when it runs). The layout answers with the rung that is sold, so no island below it sees a key it cannot name.
-    const rig = await seed();
-    await sql`insert into competition_passes (competition_id, org_id, pass_key)
-              values (${rig.compId}, ${rig.orgId}, ${RETIRED_PASS_KEYS[0]})`;
-    const html = await renderLayout(rig.orgSlug, rig.compSlug);
-    expect(html).toContain("pass:true");
-    expect(html).toContain("rung:event_pass");
-    expect(html).not.toContain("rung:event_pass_l");
   });
 
   it("keeps reporting the rung under a paid plan", async () => {

@@ -15,7 +15,6 @@ import type { MatrixData } from "@/lib/pricing-matrix";
 import enMarketing from "@/dictionaries/en/marketing.json";
 import {
   PASS_KEYS,
-  RETIRED_PASS_KEYS,
   SUPPORTED_CURRENCIES,
   formatMinor,
   lowestCreditPackAmount,
@@ -1839,7 +1838,7 @@ describe.skipIf(!HAS_DB)("plan-card copy quotes the numbers the matrix enforces"
     // wired to {caps} and {pass}, and the phrase the page fills in is what the LIVE cells say, worked here from the
     // dictionary's own fragments and the rows by hand, never read back from the code under test.
     const live: MatrixData = {};
-    for (const rung of [...PASS_KEYS, ...RETIRED_PASS_KEYS]) {
+    for (const rung of PASS_KEYS) {
       for (const feature of ["divisions.per_competition.max", "entrants.per_division.max"]) {
         (live[feature] ??= {})[rung] = { bool_value: null, int_value: await capFor(feature, rung) };
       }
@@ -1880,14 +1879,6 @@ describe.skipIf(!HAS_DB)("plan-card copy quotes the numbers the matrix enforces"
     for (const locale of LOCALES) {
       expect(marketing(locale)["pricing.faq.eventPass.a"], locale).not.toContain("{passL}");
     }
-    // …and the clause for the withdrawn rung is not the one a visitor reads: its own cells differ from the sellable rung's.
-    for (const hidden of RETIRED_PASS_KEYS) {
-      const sellable = PASS_KEYS[0]!;
-      expect(live["divisions.per_competition.max"]![hidden]!.int_value, `${hidden} differs from ${sellable}`).not.toBe(
-        live["divisions.per_competition.max"]![sellable]!.int_value,
-      );
-    }
-    expect(RETIRED_PASS_KEYS.length).toBeGreaterThan(0);
   });
 
   // GAP B from T3's sweep: this tip said "64 entrants per division" while the live matrix said 128 (V319), and V577 then made the
@@ -1921,18 +1912,6 @@ describe.skipIf(!HAS_DB)("plan-card copy quotes the numbers the matrix enforces"
       expect(lead, `${rung}: entrants per division`).toMatch(entrantsUpTo(await capFor("entrants.per_division.max", rung)));
       expect(lead).toContain(
         `**${await capFor("divisions.per_competition.max", rung)} divisions**`,
-      );
-    }
-    // The flagship M-vs-L comparison table went with the L rung's sale
-    // (2026-09-05): this article is the loudest place the withdrawn size was
-    // described, and its 512-entrant row is the whole reason a reader would ask
-    // for it. So the negative is checked at the same strength as the positive.
-    for (const rung of RETIRED_PASS_KEYS) {
-      expect(article, `${rung}'s entrant cap`).not.toContain(
-        `${await capFor("entrants.per_division.max", rung)} entrants`,
-      );
-      expect(article, `${rung}'s division cap`).not.toContain(
-        `${await capFor("divisions.per_competition.max", rung)} divisions`,
       );
     }
     // V393 gave L a real 512-entrant cap where it had been null, and the
@@ -1987,30 +1966,6 @@ describe.skipIf(!HAS_DB)("plan-card copy quotes the numbers the matrix enforces"
       expect(cells, `${feature}: each column carries its own plan's cap`).toEqual(expected.map((cap) => cellWords(feature, cap)));
     }
 
-    // The withdrawn rung's ceilings are what a reader would come here to find, so they are exactly what must be
-    // gone (owner decision 2026-09-05). L's entrant cap was NULL and the old answer said so in words ("no limit at
-    // all"); V393 made it 512, and the words stayed wrong for a wave — so the uncapped phrasing is banned as well
-    // as the number. The NUMBER can only be asserted absent where it belongs to the hidden rung ALONE: L's
-    // division cap is 20 and so is Pro's, which the table legitimately quotes, so a shared figure is skipped and
-    // the rung's own NAME carries the assertion instead.
-    for (const rung of RETIRED_PASS_KEYS) {
-      for (const [feature, cells, what] of [
-        ["entrants.per_division.max", entrants, "entrant"],
-        ["divisions.per_competition.max", divisions, "division"],
-      ] as const) {
-        const cap = await capFor(feature, rung);
-        const shared = (
-          await Promise.all(["community", "pro", ...PASS_KEYS].map((p) => capFor(feature, p)))
-        ).includes(cap);
-        if (!shared) expect(cells.join(" "), `${rung}'s ${what} cap`).not.toMatch(wholeNumber(cap!));
-      }
-      // Unconditional, and it is what makes the skip above safe.
-      expect(md, `${rung} must not be named`).not.toMatch(/\*\*L\*\*/);
-    }
-    // Anti-vacuity: at least one hidden cap really was unique, so the loop above is not skipping every case.
-    expect(await capFor("entrants.per_division.max", "event_pass_l")).not.toBe(
-      await capFor("entrants.per_division.max", "pro"),
-    );
     expect(md.toLowerCase(), "no rung is uncapped").not.toContain("no limit at all");
 
     // THE defect this was written for: a ceiling handed to "an Event Pass" with no plan beside it states one
@@ -2149,21 +2104,9 @@ describe.skipIf(!HAS_DB)("plan-card copy quotes the numbers the matrix enforces"
           `**${await capFor("divisions.per_competition.max", rung)} divisions**`,
         );
       }
-      // The section is scoped to the pass, so a withdrawn rung's ceilings can
-      // only be there because the article is still selling it — Pro's own
-      // numbers live in the Pro section (owner decision 2026-09-05).
-      for (const rung of RETIRED_PASS_KEYS) {
-        expect(pass, `${rung}'s entrant cap`).not.toContain(
-          `${await capFor("entrants.per_division.max", rung)} entrants`,
-        );
-        expect(pass, `${rung}'s division cap`).not.toContain(
-          `${await capFor("divisions.per_competition.max", rung)} divisions`,
-        );
-      }
       // V393 gave L a real 512-entrant cap where it had been null; the word
       // must not come back for any rung.
       expect(pass.toLowerCase(), "no rung is uncapped").not.toContain("unlimited entrants");
-      expect(RETIRED_PASS_KEYS.length).toBeGreaterThan(0);
     });
 
     it("never describes the pass with Community's entrant cap — the bug that lived here", async () => {
@@ -2263,7 +2206,7 @@ describe.skipIf(!HAS_DB)("plan-card copy quotes the numbers the matrix enforces"
   it("scheduling.ai is granted on every plan, so it differentiates nothing", async () => {
     const granted = (await boolGrants(["scheduling.ai"]))["scheduling.ai"]!;
     expect(Object.keys(granted).sort()).toEqual([...ALL_PLAN_KEYS].sort());
-    expect(Object.keys(granted).length, "anti-vacuity: plan keys were checked").toBeGreaterThanOrEqual(4);
+    expect(Object.keys(granted).length, "anti-vacuity: plan keys were checked (Community, Event Pass, Pro)").toBeGreaterThanOrEqual(3);
     expect(Object.values(granted).every((v) => v === true)).toBe(true);
   });
 
@@ -2629,20 +2572,5 @@ describe.skipIf(!HAS_DB)("plan-card copy quotes the numbers the matrix enforces"
         new RegExp(`${wholeNumber(divisions!).source}\\s+divisions`),
       );
     }
-    // …and the withdrawn rung's ceiling is not still being sold. Its numbers
-    // are the whole reason someone would want it, so they are exactly what must
-    // not survive on the card.
-    for (const rung of RETIRED_PASS_KEYS) {
-      const divisions = await capFor("divisions.per_competition.max", rung);
-      const entrants = await capFor("entrants.per_division.max", rung);
-      expect(bullets, `${rung}'s division cap is off sale`).not.toMatch(
-        new RegExp(`${wholeNumber(divisions!).source}\\s+divisions`),
-      );
-      expect(bullets, `${rung}'s entrant cap is off sale`).not.toMatch(wholeNumber(entrants!));
-      // Anti-vacuity: the two rungs' caps really differ, so "does not quote L"
-      // is not satisfied by L and M holding the same number.
-      expect(divisions).not.toBe(await capFor("divisions.per_competition.max", "event_pass"));
-    }
-    expect(RETIRED_PASS_KEYS.length).toBeGreaterThan(0);
   });
 });

@@ -58,10 +58,11 @@ function designDocText(): string {
   return readFileSync(path, "utf8");
 }
 
-// Doc column order -> plan_entitlements.plan_key. The doc's fifth column belongs to a plan the product no longer has: it is parsed
-// (the column positions are the doc's) and asserted against nothing, so no check below reads that plan's rows.
+// Doc column order -> plan_entitlements.plan_key. The doc's fourth and fifth columns belong to plans the product no longer has (the
+// larger Event Pass and the retired plan; their rows were deleted by V590): they are parsed (the column positions are the doc's) and
+// asserted against nothing, so no check below reads those plans' rows.
 const DOC_COLUMNS = ["community", "pro", "event_pass", "event_pass_l", "retired"] as const;
-const COLUMN_PLAN_KEYS = ["community", "pro", "event_pass", "event_pass_l"] as const;
+const COLUMN_PLAN_KEYS = ["community", "pro", "event_pass"] as const;
 type PlanKey = (typeof DOC_COLUMNS)[number];
 
 type Cell =
@@ -167,7 +168,7 @@ describe.skipIf(!HAS_DB)("V393 entitlements v18 matrix — pinned against design
     expect(PARSED.length).toBeGreaterThanOrEqual(45);
   });
 
-  it("parsed rows for every one of the four plan columns a live plan or pass rung owns", () => {
+  it("parsed rows for every one of the plan columns a live plan or pass rung owns", () => {
     const live = PARSED.filter((r): r is Extract<MatrixRow, { deleted: false }> => !r.deleted);
     expect(live.length).toBeGreaterThan(0);
     for (const plan of COLUMN_PLAN_KEYS) {
@@ -194,7 +195,7 @@ describe.skipIf(!HAS_DB)("V393 entitlements v18 matrix — pinned against design
       byKey.get(row.feature_key)!.set(row.plan_key, row);
     }
 
-    const PASS_PLANS = new Set(["event_pass", "event_pass_l"]);
+    const PASS_PLANS = new Set(["event_pass"]);
     const failures: string[] = [];
     for (const { key, cells } of liveRows) {
       const communityRow = byKey.get(key)?.get("community");

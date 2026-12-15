@@ -818,7 +818,7 @@ describe.skipIf(!HAS_DB)("the AI pages' joint-board claim is the matrix's (#382)
       order by feature_key, plan_key`;
     // Canary: a typo'd key would return nothing and every assertion below would
     // pass vacuously.
-    expect(rows.length, "no scheduling rows — the keys moved").toBeGreaterThan(6);
+    expect(rows.length, "no scheduling rows — the keys moved").toBeGreaterThanOrEqual(2 * ALL_PLAN_KEYS.length);
     const grant = (feature: string, plan: string) =>
       rows.find((r) => r.feature_key === feature && r.plan_key === plan)?.bool_value === true;
 
@@ -827,11 +827,11 @@ describe.skipIf(!HAS_DB)("the AI pages' joint-board claim is the matrix's (#382)
     // competition's Event Pass" true and the guard's pass-exemption sensible.
     // V393 (entitlements v18 W2 T1) granted the key to community, so joint
     // planning is free on every plan and every plan gate on it is now false.
-    for (const plan of ["community", "event_pass", "event_pass_l", "pro"]) {
+    for (const plan of ["community", "event_pass", "pro"]) {
       expect(grant("scheduling.multi_division", plan), `multi_division on ${plan}`).toBe(true);
     }
     // Why the board itself may not be described as paid.
-    for (const plan of ["community", "event_pass", "event_pass_l", "pro"]) {
+    for (const plan of ["community", "event_pass", "pro"]) {
       expect(grant("scheduling.board", plan), `scheduling.board on ${plan}`).toBe(true);
     }
   });
@@ -859,7 +859,7 @@ describe.skipIf(!HAS_DB)("ai-officials.md's 'every plan' claim is the matrix's (
       where feature_key = 'officials.roles_multi' order by plan_key`;
     // Canary: a typo'd feature key would return zero rows and every assertion
     // below would pass vacuously.
-    expect(rows.length, "no officials.roles_multi rows — the gate's key moved").toBeGreaterThan(3);
+    expect(rows.length, "no officials.roles_multi rows — the gate's key moved").toBeGreaterThanOrEqual(ALL_PLAN_KEYS.length);
     expect(
       rows.map((r) => r.plan_key),
       "the article names Community by name",
@@ -877,9 +877,9 @@ describe.skipIf(!HAS_DB)("ai-officials.md's 'every plan' claim is the matrix's (
     const rows = await sql<{ plan_key: string; bool_value: boolean | null }[]>`
       select plan_key, bool_value from plan_entitlements
       where feature_key = 'officials.auto' order by plan_key`;
-    expect(rows.length, "no officials.auto rows — the gate's key moved").toBeGreaterThan(3);
+    expect(rows.length, "no officials.auto rows — the gate's key moved").toBeGreaterThanOrEqual(ALL_PLAN_KEYS.length);
     const on = (plan: string) => rows.find((r) => r.plan_key === plan)?.bool_value === true;
-    for (const plan of ["pro", "event_pass", "event_pass_l"]) {
+    for (const plan of ["pro", "event_pass"]) {
       expect(on(plan), `ai-officials.md says ${plan} can save officials on apply`).toBe(true);
     }
     expect(on("community"), "ai-officials.md says Community cannot save officials on apply").toBe(false);
@@ -1140,30 +1140,13 @@ describe.skipIf(!HAS_DB)("billing help articles quote the numbers the matrix enf
     }
   });
 
-  it("the Event Pass articles quote the live caps of the rungs on sale, and no others", async () => {
+  it("the Event Pass articles quote the live caps of the rung on sale", async () => {
     // Read RESOLVED: the pages carry tokens, and a reader sees the numbers.
     const matrix = await loadPricingMatrix();
     const m = {
       entrants: await capFor("entrants.per_division.max", "event_pass"),
       divisions: await capFor("divisions.per_competition.max", "event_pass"),
     };
-    const l = {
-      entrants: await capFor("entrants.per_division.max", "event_pass_l"),
-      divisions: await capFor("divisions.per_competition.max", "event_pass_l"),
-    };
-    // INVERTED by V393, which gave L a real 512-entrant cap where it had been
-    // null. The word was the claim for as long as the row was null; now the
-    // NUMBER is, and the word is the defect — asserted in both directions so a
-    // page cannot carry "512 entrants" and "unlimited entrants" together. Kept
-    // even though L is off sale: it is a claim about the SEED, and the rung is
-    // dormant rather than deleted.
-    expect(l.entrants, "L's entrant cap is a number since V393").not.toBeNull();
-    // Anti-vacuity for the negatives below: the two rungs' figures differ, so
-    // "the article does not quote L's numbers" cannot be satisfied by L and M
-    // sharing a cap.
-    expect(l.entrants).not.toBe(m.entrants);
-    expect(l.divisions).not.toBe(m.divisions);
-
     // How the pages say an entrants cap: "teams or players per division up to <N>", where a NULL cell reads as the format's maximum.
     const entrantsClaim = (cap: number | null) => `teams or players per division up to ${cap ?? FORMAT_MAX}`;
     // Both shapes of the claim are driven, so the NULL branch (no live cell is NULL since 2026-12-13) cannot go undriven.
@@ -1182,12 +1165,6 @@ describe.skipIf(!HAS_DB)("billing help articles quote the numbers the matrix enf
     ] as const) {
       expect(text, `${label}: M's entrant cap`).toContain(entrantsClaim(m.entrants));
       expect(text, `${label}: M's division cap`).toContain(`${m.divisions} divisions`);
-      // …and NOT the withdrawn rung's, which are the only reason a reader would
-      // want it. An article that still lists 512 entrants is still selling L,
-      // whatever the checkout does (owner decision 2026-09-05).
-      expect(text, `${label}: L's division cap is off sale`).not.toContain(`${l.divisions} divisions`);
-      expect(text, `${label}: L's entrant cap is off sale`).not.toContain(`${l.entrants} entrants`);
-      expect(text, `${label}: L's entrant claim is off sale`).not.toContain(entrantsClaim(l.entrants));
       expect(text, `${label}: no rung is described as uncapped`).not.toMatch(/\bunlimited\s+(?:entrants|teams or players)\b/i);
       // ...and the same claim again, for the shape the regex above CANNOT see.
       // A prose sentence puts the two words together; a TABLE puts the noun in
@@ -3975,7 +3952,7 @@ describe.skipIf(!HAS_DB)("billing help does not sell a format community already 
       where feature_key = 'formats.double_elim' order by plan_key`;
     // Canary: a renamed key returns nothing and every assertion below passes
     // by examining an empty set.
-    expect(rows.length, "no formats.double_elim rows — the key moved").toBeGreaterThan(3);
+    expect(rows.length, "no formats.double_elim rows — the key moved").toBeGreaterThanOrEqual(ALL_PLAN_KEYS.length);
     const community = rows.find((r) => r.plan_key === "community")?.bool_value;
 
     const articles = [

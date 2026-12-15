@@ -24,7 +24,7 @@ import { setOrgPlan } from "@/lib/__tests__/_billing-group";
 const HAS_DB = !!process.env.DATABASE_URL;
 
 /** Every plan key the matrix carries. */
-const PLANS = ["community", "pro", "event_pass", "event_pass_l"] as const;
+const PLANS = ["community", "pro", "event_pass"] as const;
 
 async function seedOrg(): Promise<string> {
   const suffix = randomUUID().slice(0, 8);
@@ -80,7 +80,7 @@ describe.skipIf(!HAS_DB)("scheduling entitlements after V353 (#382)", () => {
     // and overlays the PASS row on the plan row. A community org that bought a
     // pass must reach the board on that competition too — and, since V353 opens
     // the base plan, everywhere else as well.
-    for (const passKey of ["event_pass", "event_pass_l"]) {
+    for (const passKey of ["event_pass"]) {
       const { orgId, competitionId } = await seedOrgWithPass(passKey);
       expect(await hasFeature(orgId, "scheduling.board", competitionId), passKey).toBe(true);
       expect(await hasFeature(orgId, "scheduling.constraints", competitionId), passKey).toBe(true);
@@ -111,7 +111,7 @@ describe.skipIf(!HAS_DB)("scheduling entitlements after V353 (#382)", () => {
   // community grants it outright. `officials.auto` is the surviving key the
   // pass lifts and the community base denies, so it is the vehicle.
   it("an Event Pass lifts a key ON its competition and NOT org-wide", async () => {
-    for (const passKey of ["event_pass", "event_pass_l"]) {
+    for (const passKey of ["event_pass"]) {
       const { orgId, competitionId } = await seedOrgWithPass(passKey);
       expect(
         await hasFeature(orgId, "officials.auto", competitionId),

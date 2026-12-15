@@ -5,9 +5,8 @@
 // same call the pages make), never a fixture typed on both ends. Every expected number is worked from the `fee_bps` row by
 // arithmetic (`bps / 100`), never taken from `feeNumber` or from any reader under test.
 //
-// The two key families are told apart on purpose: the legacy percent rows still sit beside the bps rows until batch G, and hold
-// different numbers (Pro 2 against 300 bps; the pass 3 against 250). A reader still on the old key reds on the pass, which is the
-// only rate whose decimal an integer column could never say.
+// The pass's 2.5% is the one rate whose decimal an integer-percent column could never say; the legacy percent rows are gone (V590),
+// so a reader that still asked for one would find nothing and the cards would print no rate.
 //
 // Another sport: N/A, the rate has no sport input. Real Postgres required; skipped without DATABASE_URL.
 import { readFileSync } from "node:fs";
@@ -36,22 +35,18 @@ afterAll(async () => {
  *  as the rulebook the rows are held to; every other expectation is worked from the rows. */
 const RULEBOOK_BPS = { community: 500, event_pass: 250, pro: 300 } as const;
 
-async function feeRows(): Promise<{ bps: Record<string, number>; legacy: Record<string, number> }> {
-  const rows = await sql<{ plan_key: string; feature_key: string; int_value: number | null }[]>`
-    select plan_key, feature_key, int_value from plan_entitlements
-     where feature_key in ('registration.fee_bps', 'registration.fee_percent')`;
+async function feeRows(): Promise<{ bps: Record<string, number> }> {
+  const rows = await sql<{ plan_key: string; int_value: number | null }[]>`
+    select plan_key, int_value from plan_entitlements where feature_key = 'registration.fee_bps'`;
   const bps: Record<string, number> = {};
-  const legacy: Record<string, number> = {};
-  for (const r of rows) (r.feature_key === "registration.fee_bps" ? bps : legacy)[r.plan_key] = r.int_value!;
-  return { bps, legacy };
+  for (const r of rows) bps[r.plan_key] = r.int_value!;
+  return { bps };
 }
 
 describe.skipIf(!HAS_DB)("the displayed card fee reads registration.fee_bps", () => {
-  it("premise: the rows hold the rulebook rates, and the legacy percent rows disagree on the pass (so a reader on the old key is witnessed)", async () => {
-    const { bps, legacy } = await feeRows();
+  it("premise: the rows hold the rulebook rates", async () => {
+    const { bps } = await feeRows();
     expect({ community: bps.community, event_pass: bps.event_pass, pro: bps.pro }).toEqual(RULEBOOK_BPS);
-    expect(legacy.event_pass! * 100, "the old key cannot say 2.5").not.toBe(bps.event_pass);
-    expect(legacy.pro! * 100, "the old key is a different rate from the one charged").not.toBe(bps.pro);
   });
 
   it("the pricing cards quote 2.5% for the pass and 3% for Pro, and Community's 5% as the comparator, from the fee_bps rows", async () => {
@@ -115,7 +110,7 @@ describe.skipIf(!HAS_DB)("the displayed card fee reads registration.fee_bps", ()
 describe("the /admin org page prints the card rate from the bps key through the shared label", () => {
   const PAGE = readFileSync(new URL("../../app/admin/orgs/[id]/page.tsx", import.meta.url), "utf8");
 
-  it("reads registration.fee_bps via getLimit and renders staffFeeRateLabel, not the legacy percent reader", () => {
+  it("reads registration.fee_bps via getLimit and renders staffFeeRateLabel", () => {
     expect(PAGE).toContain("staffFeeRateLabel(await getLimit(id, FEE_BPS_KEY))");
     expect(PAGE).not.toMatch(/feePercentFor|fee_percent/);
     // The editable key staff are pointed at is the bps one, with its unit spelled out.

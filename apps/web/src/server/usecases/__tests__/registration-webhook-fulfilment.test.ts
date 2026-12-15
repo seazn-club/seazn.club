@@ -284,18 +284,18 @@ describe.skipIf(!HAS_DB)("registration webhook fulfilment (RS002/RS003 regressio
     ).resolves.toBeUndefined();
   });
 
-  it("[8] fee_percent absent from session metadata falls back to the group's own fee_percent when locking the competition rate", async () => {
+  it("[8] fee_bps absent from session metadata falls back to the group's own fee_bps when locking the competition rate", async () => {
     const { competition, division, settings } = await stripeRig();
     const res = await seedRegistration(competition.id, division.id, settings, { amountCents: 500 });
-    await sql`update registration_groups set fee_percent = 7 where id = ${res.registration.group_id}`;
+    await sql`update registration_groups set fee_bps = 700 where id = ${res.registration.group_id}`;
 
-    // fakeSession's third (feePercent) argument is omitted, so
-    // metadata.fee_percent is absent — exactly a session minted before V312.
+    // fakeSession's third (feeBps) argument is omitted, so
+    // metadata.fee_bps is absent — exactly a session minted before V312.
     await handleRegistrationCheckoutCompleted(fakeSession(res.registration.id, 500));
 
-    const [comp] = await sql<{ fee_percent: number | null }[]>`
-      select fee_percent from competitions where id = ${competition.id}`;
-    expect(comp!.fee_percent).toBe(7);
+    const [comp] = await sql<{ fee_bps: number | null }[]>`
+      select fee_bps from competitions where id = ${competition.id}`;
+    expect(comp!.fee_bps).toBe(700);
   });
 
   it("[9] a mid-loop failure aborts the whole event: the earlier entry stays confirmed, the later entry stays untouched, and billing_events.processed_at stays null so Stripe retries", async () => {

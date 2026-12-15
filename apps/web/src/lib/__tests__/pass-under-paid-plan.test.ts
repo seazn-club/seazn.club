@@ -2,7 +2,7 @@
 //
 // Until V344 the resolver stopped consulting the pass the moment the resolved
 // plan was paid, on the premise that Pro was a strict superset of any pass. The
-// L rung (#294) ended that: `entrants.per_division.max` is 256 on Pro and
+// larger rung (#294, since removed) ended that: `entrants.per_division.max` was 256 on Pro and
 // UNLIMITED on L. So an organiser who bought L for a competition and then
 // subscribed to Pro silently lost unlimited entrants on the competition they
 // had already paid to unlock — a PAID action that took something away.
@@ -25,7 +25,7 @@ import { randomUUID } from "node:crypto";
 import { sql } from "@/lib/db";
 import { planFiniteInt } from "./_plan-catalogue";
 import { getLimit, hasFeature, invalidateOrgEntitlements } from "@/lib/entitlements";
-import { PASS_KEYS, RETIRED_PASS_KEYS } from "@/lib/currency";
+import { PASS_KEYS } from "@/lib/currency";
 import { PLAN_KEYS } from "@/lib/types";
 
 const HAS_DB = !!process.env.DATABASE_URL;
@@ -96,7 +96,7 @@ describe.skipIf(!HAS_DB)("an Event Pass under a paid plan (#327/#337)", () => {
   // so a key true on Community and false on a pass rung would make the overlay observable just as one on Pro would. The day a migration
   // creates one, this reds, and the case "the pass says false, the plan's true survives" is owed here.
   it("premise: no feature is true on any plan and false on a pass rung, so a pass's `false` has nothing to revoke", async () => {
-    const passRungs = [...PASS_KEYS, ...RETIRED_PASS_KEYS];
+    const passRungs = [...PASS_KEYS];
     expect(PLAN_KEYS.length, "anti-vacuity: the plans an organisation can hold").toBeGreaterThan(1);
     const rows = await sql<{ plan_key: string; feature_key: string; pass_key: string; plan_true: boolean; pass_value: boolean | null }[]>`
       select base.plan_key, base.feature_key, pass.plan_key as pass_key, (base.bool_value is true) as plan_true, pass.bool_value as pass_value
@@ -145,7 +145,7 @@ describe.skipIf(!HAS_DB)("an Event Pass under a paid plan (#327/#337)", () => {
     // making them worse off. The pass undercuts both plans (2.5% against Pro's 3% and Community's 5%), so the pass-lower arm is
     // witnessed on both; the plan-lower arm has no plan to stand on any more and is `pass-vs-plan.test.ts`'s.
     const key = "registration.fee_bps";
-    const pass = await planFiniteInt(sql, "event_pass_l", key);
+    const pass = await planFiniteInt(sql, "event_pass", key);
     const pro = await planFiniteInt(sql, "pro", key);
     const community = await planFiniteInt(sql, "community", key);
     expect(pass, "premise: the pass undercuts Pro, so the pass-lower arm is witnessed").toBeLessThan(pro);
@@ -157,7 +157,7 @@ describe.skipIf(!HAS_DB)("an Event Pass under a paid plan (#327/#337)", () => {
       const passed = await seedCompetition(orgId);
       await setPlan(orgId, plan);
       expect(await getLimit(orgId, key, passed), `${plan}: no pass yet, the plan's own rate`).toBe(own);
-      await grantPass(orgId, passed, "event_pass_l");
+      await grantPass(orgId, passed, "event_pass");
       expect(await getLimit(orgId, key, passed), `${plan}: the pass lowers the plan's rate on its own competition`).toBe(pass);
       // …and only on that competition: the org-level read, and a competition without the pass, are the plan's own.
       expect(await getLimit(orgId, key), `${plan}: the org-level read is the plan's own`).toBe(own);
@@ -185,10 +185,10 @@ describe.skipIf(!HAS_DB)("an Event Pass under a paid plan (#327/#337)", () => {
     // Both resolvers have to agree, or the public views and the app disagree
     // about the same competition.
     await setPlan(orgId, "pro");
-    await grantPass(orgId, compId, "event_pass_l");
+    await grantPass(orgId, compId, "event_pass");
     const [row] = await sql<{ n: number }[]>`
       select count(*)::int as n from plan_entitlements
-       where plan_key = 'event_pass_l' and feature_key = 'realtime' and bool_value`;
+       where plan_key = 'event_pass' and feature_key = 'realtime' and bool_value`;
     // Canary: if the matrix ever stops granting this on the rung, the assertion
     // below would pass for the wrong reason.
     expect(row!.n).toBe(1);

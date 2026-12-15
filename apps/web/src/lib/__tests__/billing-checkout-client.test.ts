@@ -3,7 +3,7 @@
 // resolved secret — otherwise <EmbeddedCheckout> hangs on its loading spinner
 // forever, the "checkout is loading" bug.
 import { describe, expect, it, vi } from "vitest";
-import { PASS_KEYS, RETIRED_PASS_KEYS, type PassKey } from "@/lib/currency";
+import { PASS_KEYS, type PassKey } from "@/lib/currency";
 import {
   fetchCheckoutClientSecret,
   fetchCreditPackCheckoutClientSecret,
@@ -139,7 +139,7 @@ describe("fetchPassCheckoutClientSecret", () => {
     }
   });
 
-  // A rung this build knows but the SERVER does not (a stale browser tab still carrying the retired rung's key) is the route's zod
+  // A rung this build knows but the SERVER does not (a stale browser tab still carrying a key that is no longer sold) is the route's zod
   // `.strict()` 400 — a distinct outcome from the 503 above, and equally the server's words rather than ours. The key is cast: it is
   // no longer a `PassKey`, and a stale client is the one place that can still send it.
   it("surfaces the server's 400 for a pass_key the route rejects", async () => {
@@ -148,7 +148,7 @@ describe("fetchPassCheckoutClientSecret", () => {
     );
     const r = await fetchPassCheckoutClientSecret(
       "comp-1",
-      RETIRED_PASS_KEYS[0] as unknown as PassKey,
+      "event_pass_l" as unknown as PassKey,
       fetchFn as unknown as typeof fetch,
     );
     expect(r.ok).toBe(false);

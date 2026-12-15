@@ -269,7 +269,6 @@ export type SeedRegistrationResult = Awaited<ReturnType<typeof seedRegistration>
 export function fakeSession(
   regId: string | string[],
   amount: number,
-  feePercent?: number,
   feeBps?: number,
 ): Stripe.Checkout.Session {
   const ids = Array.isArray(regId) ? regId : [regId];
@@ -279,14 +278,11 @@ export function fakeSession(
     payment_status: "paid",
     amount_total: amount,
     // The session carries the rate it was billed at, exactly as
-    // createRegistrationCheckout stamps it (V312): `fee_bps` and the legacy
-    // `fee_percent` beside it from this app (V577 §3); `fee_percent` alone is
-    // a session the old app minted.
+    // createRegistrationCheckout stamps it (V312, V577 §3): `fee_bps`, in basis points.
     metadata: {
       kind: "registration_group",
       registration_group_id: "rg_group_test_" + ids[0].slice(0, 8),
       registration_ids: ids.join(","),
-      ...(feePercent === undefined ? {} : { fee_percent: String(feePercent) }),
       ...(feeBps === undefined ? {} : { fee_bps: String(feeBps) }),
     },
   } as unknown as Stripe.Checkout.Session;
