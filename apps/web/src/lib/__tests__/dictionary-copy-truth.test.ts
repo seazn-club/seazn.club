@@ -1101,7 +1101,10 @@ describe.skipIf(!HAS_DB)("the four-locale dictionaries say what the resolver enf
     // limit on active competitions (1 key x 4 locales; `billing.passOffer.note` kept its pin and its full sentence for a capped plan).
     // 504 -> 504: billing redesign PR 6 Task 12 deleted `pricing.pass.included` (the false "a pass would sit dormant" note, -1 key) and pinned
     // `pricing.includedBand.liveScores`, the band's fourth line (+1 key); x 4 locales.
-    expect(APPROVED_DICTIONARY_COPY.length * DICTIONARY_LOCALES.length).toBe(504);
+    // 504 -> 500: plan-limits pl-p1 I1 (owner ruling: no "from" before the pass price) deleted `pricing.pass.from`, the "from" prefix on the
+    // ticket price (-1 key x 4 locales). Nothing else left or entered the pinned set; the edits to `billing.passOffer.note(Uncapped)` and
+    // `pricing.includedBand.streaming` changed their TEXT and kept their pins.
+    expect(APPROVED_DICTIONARY_COPY.length * DICTIONARY_LOCALES.length).toBe(500);
     // Every entry must say what it claims and what decides it — a pin with no
     // `why` is a snapshot, and a snapshot teaches the next editor to re-record
     // rather than to re-check.
@@ -1291,6 +1294,15 @@ describe.skipIf(!HAS_DB)("the four-locale dictionaries say what the resolver enf
       match: /^pricing\.rail\./,
       pinned: false,
       why: "the sport-rail board (R14): ten sport names plus a foot line, none of which describe a plan's entitlements",
+    },
+    {
+      // pl-p1 I2: shown in place of the currency switcher when the org's
+      // subscription fixes the billing currency. The currency is interpolated
+      // (`{currency}`, never typed), and the line says which currency the page
+      // is priced in and why the reader cannot change it.
+      match: /^pricing\.currency\.orgFixed$/,
+      pinned: false,
+      why: "the muted line that replaces the currency switcher for an org whose subscription fixes the currency: it names the billing currency (interpolated) and makes no claim about a price, a rate, a limit or what a pass grants",
     },
   ];
 
