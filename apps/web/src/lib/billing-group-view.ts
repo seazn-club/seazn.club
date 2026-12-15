@@ -56,8 +56,20 @@ export interface ViewGroup {
    *  stand on a PAID extra-organisation place that is bought and unused, so the
    *  attach charges nothing. */
   next_attach_on_paid_place: boolean;
+  /** The listing's `cap_reduced` (`listPayerGroups`): the resolver admits fewer organisations than the bill bought (dunning past its grace,
+   *  a never-paid first invoice, an expired trial, a suspended organisation), so `max_orgs` is a degraded figure, not what the plan covers.
+   *  The panel leads with a notice then, and quotes no room and no "this plan covers N" sentence built on that figure. Optional: a fixture
+   *  that does not say reads as a healthy bill. */
+  cap_reduced?: boolean;
   orgs: ViewGroupOrg[];
 }
+
+/**
+ * The message a bill's add-organisation area reads when it takes no more. `closed` is a plain message; the other two are PLURAL bases
+ * (`.one` / `.other`, chosen by the cap with the house `plural` helper), because the sentence quotes the cap and "covers 1 organisations"
+ * is wrong for a plan whose cap is one (Community's).
+ */
+export type AtCapKey = "billing.group.closed" | "billing.group.atCap" | "billing.group.atCapAddOn";
 
 export interface ViewOffer {
   setup_intent_id: string;
@@ -166,7 +178,7 @@ export interface GroupView {
    * quotes it. The add-on sentence points at the "Contact us" link the billing
    * page draws directly under the list (BillingOrgsLine), never at another page.
    */
-  atCapKey: MessageKey;
+  atCapKey: AtCapKey;
   hasLive: boolean;
   /** Organisations in the payer's OTHER groups that can actually move onto this
    *  bill. Carries the group each came from. */

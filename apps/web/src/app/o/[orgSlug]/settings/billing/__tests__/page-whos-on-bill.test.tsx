@@ -129,9 +129,14 @@ vi.mock("../../_components/settings-nav", () => ({
   SettingsShell: ({ children }: { children?: unknown }) => <main>{children as never}</main>,
   navContext: async () => null,
 }));
-// The panel draws nothing here but the footer slot the page hands it (the line), which is where the page's own part of the section lives.
+// The panel draws nothing here but the footer slot the page hands it (the line) and the plan key it was given, which is where the page's own
+// part of the section lives.
 vi.mock("@/components/billing-group-panel", () => ({
-  BillingGroupPanel: ({ footer }: { footer?: unknown }) => <div data-testid="group-panel">{footer as never}</div>,
+  BillingGroupPanel: ({ footer, planKey }: { footer?: unknown; planKey?: string }) => (
+    <div data-testid="group-panel" data-plan-key={planKey}>
+      {footer as never}
+    </div>
+  ),
 }));
 
 import BillingPage from "../page";
@@ -234,16 +239,22 @@ describe("the billing page prints the organisation numbers from one group, in th
     }
   });
 
-  it("the dunning notice the Add-ons tab carried is in the section, in every locale, only while the cap is reduced", async () => {
+  it("while the cap is reduced the page draws no places-left line, and the panel gets the page's plan key", async () => {
     for (const locale of ["en", "es", "fr", "nl"] as const) {
       h.locale = locale;
       const dict = dictOf(locale);
-      h.groups = [{ ...bill(3, 5), cap_reduced: true }];
+      h.groups = [{ ...bill(3, 1), cap_reduced: true }];
       const reduced = await render();
-      expect(plain(between(reduced, 'data-testid="group-panel"', "</div></div>")), `${locale}: the notice is drawn with the line`).toContain(t(dict, "billing.group.capReduced"));
-      // The positive pair: the same bill with the cap intact says nothing of the kind.
+      expect(reduced, `${locale}: the premise: the panel is drawn`).toContain('data-testid="group-panel"');
+      expect(reduced, `${locale}: no places-left line on a paused bill`).not.toContain('data-testid="billing-orgs-line"');
+      expect(reduced, `${locale}: and no Contact link`).not.toContain(`href="${contactHref("more-orgs")}"`);
+      // The positive pair: the same bill with the cap intact draws the line (so the absence above is the flag's doing).
       h.groups = [{ ...bill(3, 5), cap_reduced: false }];
-      expect(await render(), `${locale}: no notice on a healthy bill`).not.toContain('data-testid="billing-cap-reduced"');
+      const healthy = await render();
+      expect(healthy, `${locale}: the line on a healthy bill`).toContain('data-testid="billing-orgs-line"');
+      expect(plain(between(healthy, 'data-testid="group-panel"', "</div></div>")), `${locale}: its places-left words`).toContain(plural(dict, "billing.group.placesLeft", 2, locale));
+      // The tip beside the heading and this line are decided from one plan key: the page's.
+      expect(healthy, `${locale}: the panel is handed the page's plan key`).toContain('data-plan-key="pro"');
     }
   });
 

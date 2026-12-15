@@ -179,6 +179,7 @@ export function BillingGroupPanel({
   subscriptionId,
   currentUserId,
   communityFeeBps,
+  planKey,
   footer,
 }: {
   subscriptionId: string;
@@ -188,6 +189,9 @@ export function BillingGroupPanel({
    *  remove dialog; never typed here, so a re-cut rate moves the sentence. Null when the row cannot be read: the dialog then
    *  says what happens without the rate (the `…NoFee` copy) and the panel, which hosts payment recovery, still renders. */
   communityFeeBps: number | null;
+  /** The bill's plan as the host page reads it (`knownPlanKey(sub.plan_key)`): the one plan key behind the page's organisation facts, so the
+   *  tip beside the heading and the Contact line in `footer` are decided from the same plan. Falls back to the listing's own `plan_key`. */
+  planKey?: string;
   /** Server-rendered content the host page draws at the foot of the add-an-organisation block: the places-left line with its Contact link
    *  (`BillingOrgsLine`, built from the same `orgFacts` the summary card reads). It sits in the panel, not beside it, so it appears and
    *  disappears with the panel (a solo organisation with nothing to add draws neither) and the full-bill sentence's "use Contact us
@@ -237,8 +241,12 @@ export function BillingGroupPanel({
   if (!view || view.hidden) return null;
 
   const group = groups.find((g) => g.id === subscriptionId)!;
-  // The same organisation facts the summary card and the line under this list read (lib/billing-group-view.ts `orgFacts`).
-  const facts = orgFacts(group, group.plan_key);
+  // The same organisation facts the summary card and the line under this list read (lib/billing-group-view.ts `orgFacts`), from the same
+  // plan key the page gives them.
+  const facts = orgFacts(group, planKey ?? group.plan_key);
+  // Adding organisations is paused (dunning past its grace and the like): `max_orgs` is then the resolver's degraded admission cap, which is
+  // not what the plan covers, so the panel leads with the notice and states no room and no "this plan covers N" sentence from it.
+  const reduced = group.cap_reduced === true;
   // During a trial nothing is billed and quantity_paid is frozen at its baseline
   // (see syncGroupQuantity), so `freeSlots` is 0 and the "paid slots free" line
   // never fires — but the truth a payer needs is different, not absent: adding an
@@ -473,14 +481,23 @@ export function BillingGroupPanel({
         {/* The tip the Add-ons tab carried ("Going past your plan's organisation limit"), kept with the list it is about now that the
             tab is gone. Only where the Contact line under the list asks for more: on a Community bill it would send a payer to our team
             for a place that plan cannot hold. */}
-        {facts.needMoreLine === "needMore" && <Tip id="billing.addons.extra-org" className="ml-1 align-middle" small />}
+        {facts.needMoreLine === "needMore" && !reduced && <Tip id="billing.addons.extra-org" className="ml-1 align-middle" small />}
       </h2>
 
-      {/* How many organisations are on the bill (the heading above already says "on this bill") and the room it has, in plain words. A closed bill (one that takes no organisation) has no
-          room to quote: its listed cap is only the count it holds. The paid-for seat is not printed here: see the header comment. */}
-      <p className="mb-4 text-sm text-slate-500 tabular-nums">
+      {/* The dunning notice leads, before any number: while adding is paused the figures below are the degraded ones, and the notice says
+          why (the Add-ons tab carried it as `capReduced`). */}
+      {reduced && (
+        <p data-testid="billing-cap-reduced" className="mb-3 mt-2 min-w-0 rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">
+          {msg("billing.group.capReduced")}
+        </p>
+      )}
+
+      {/* How many organisations are on the bill (the heading above already says "on this bill") and the room it has, in plain words. A closed
+          bill (one that takes no organisation) has no room to quote: its listed cap is only the count it holds, and a bill whose adding is
+          paused quotes none either: its cap is the degraded one. The paid-for seat is not printed here: see the header comment. */}
+      <p data-testid="billing-group-head" className="mb-4 text-sm text-slate-500 tabular-nums">
         {msgPlural("billing.summary.orgs", onBill)}
-        {group.accepts_orgs && group.max_orgs !== null && (
+        {group.accepts_orgs && !reduced && group.max_orgs !== null && (
           <> · {msg("billing.group.capacity", { max: String(group.max_orgs) })}</>
         )}
       </p>
@@ -535,61 +552,72 @@ export function BillingGroupPanel({
         ))}
       </ul>
 
-      <div className="mt-4">
-        <p className="mb-2 text-xs font-semibold uppercase tracking-wide text-slate-500">
-          {msg("billing.group.add")}
-          <Tip id="billing.extra-org" className="ml-1 align-middle" small />
-        </p>
-
-        {atCap ? (
-          <p className="text-sm text-slate-500">
-            {/* The remedy differs by plan (v17 gap #293): Pro asks our team for
-                an extra place (the Contact link the page draws under this list),
-                Community must upgrade first. Which sentence that is, is decided
-                in billing-group-view.ts, where it can be tested. */}
-            {msg(atCapKey, { max: String(group.max_orgs) })}
+      {/* While adding is paused and the bill is full, nothing sits under this heading (the notice above speaks, the cap sentence and the
+          places-left line are not drawn), so the heading goes with them rather than hang over an empty block. */}
+      {!(reduced && atCap && blocked.length === 0 && !footer) && (
+        <div className="mt-4">
+          <p className="mb-2 text-xs font-semibold uppercase tracking-wide text-slate-500">
+            {msg("billing.group.add")}
+            <Tip id="billing.extra-org" className="ml-1 align-middle" small />
           </p>
-        ) : candidates.length === 0 && blocked.length === 0 ? (
-          // Not an error and not a dead control: there is simply nothing of
-          // theirs to move, and the sentence says what would make one appear.
-          <p className="text-sm text-slate-500">{msg("billing.group.noCandidates")}</p>
-        ) : (
-          <ul className="flex flex-wrap gap-2">
-            {candidates.map((o) => (
-              <li key={o.id}>
-                <button
-                  type="button"
-                  onClick={() => void attach(o)}
-                  disabled={busy}
-                  className="btn btn-secondary text-sm"
+
+          {atCap ? (
+            // While adding is paused the cap quoted here is the degraded one ("covers 1 organisation" on a Pro bill of three), so the notice
+            // above speaks instead and this sentence is not drawn.
+            reduced ? null : (
+              <p className="text-sm text-slate-500">
+                {/* The remedy differs by plan (v17 gap #293): Pro asks our team for
+                    an extra place (the Contact link the page draws under this list),
+                    Community must upgrade first. Which sentence that is, is decided
+                    in billing-group-view.ts, where it can be tested. The cap-quoting ones are plural bases: "covers 1 organisation" reads
+                    right for a plan whose cap is one. */}
+                {atCapKey === "billing.group.closed"
+                  ? msg(atCapKey)
+                  : msgPlural(atCapKey, group.max_orgs ?? 0, { max: String(group.max_orgs) })}
+              </p>
+            )
+          ) : candidates.length === 0 && blocked.length === 0 ? (
+            // Not an error and not a dead control: there is simply nothing of
+            // theirs to move, and the sentence says what would make one appear.
+            <p className="text-sm text-slate-500">{msg("billing.group.noCandidates")}</p>
+          ) : (
+            <ul className="flex flex-wrap gap-2">
+              {candidates.map((o) => (
+                <li key={o.id}>
+                  <button
+                    type="button"
+                    onClick={() => void attach(o)}
+                    disabled={busy}
+                    className="btn btn-secondary text-sm"
+                  >
+                    <Plus className="mr-1 h-4 w-4" aria-hidden />
+                    {o.name}
+                  </button>
+                </li>
+              ))}
+            </ul>
+          )}
+
+          {/* Organisations that cannot move yet. Stated, not silently dropped:
+              the payer knows they own it and would go looking for why it is
+              missing, and the server's 409 would otherwise arrive only after
+              they had agreed to a charge. */}
+          {blocked.length > 0 && (
+            <ul className="mt-3 flex flex-col gap-2">
+              {blocked.map((o) => (
+                <li
+                  key={o.id}
+                  className="rounded-xl bg-slate-50 px-4 py-3 text-sm text-slate-600"
                 >
-                  <Plus className="mr-1 h-4 w-4" aria-hidden />
-                  {o.name}
-                </button>
-              </li>
-            ))}
-          </ul>
-        )}
+                  {msg("billing.group.blocked", { org: o.name })}
+                </li>
+              ))}
+            </ul>
+          )}
 
-        {/* Organisations that cannot move yet. Stated, not silently dropped:
-            the payer knows they own it and would go looking for why it is
-            missing, and the server's 409 would otherwise arrive only after
-            they had agreed to a charge. */}
-        {blocked.length > 0 && (
-          <ul className="mt-3 flex flex-col gap-2">
-            {blocked.map((o) => (
-              <li
-                key={o.id}
-                className="rounded-xl bg-slate-50 px-4 py-3 text-sm text-slate-600"
-              >
-                {msg("billing.group.blocked", { org: o.name })}
-              </li>
-            ))}
-          </ul>
-        )}
-
-        {footer && <div className="mt-3 min-w-0">{footer}</div>}
-      </div>
+          {footer && <div className="mt-3 min-w-0">{footer}</div>}
+        </div>
+      )}
 
       {/* An incoming offer — a bill someone wants to hand to YOU — is surfaced
           by <IncomingTransferOffers> on the billing page instead, mounted

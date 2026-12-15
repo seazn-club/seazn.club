@@ -539,19 +539,12 @@ export default async function BillingPage({
               subscriptionId={sub.id}
               currentUserId={user.id}
               communityFeeBps={communityFeeBps}
+              planKey={planKey}
               footer={
-                orgsFacts ? (
-                  <>
-                    {/* The Add-ons tab's dunning notice, folded in with it: adding an organisation is paused (the resolver admits fewer than the
-                        bill bought), which the places-left line below would otherwise contradict. */}
-                    {thisGroup?.cap_reduced && (
-                      <p data-testid="billing-cap-reduced" className="mb-3 min-w-0 rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">
-                        {t(dict, "billing.group.capReduced")}
-                      </p>
-                    )}
-                    <BillingOrgsLine facts={orgsFacts} dict={dict} locale={locale} />
-                  </>
-                ) : undefined
+                // While adding is paused (`cap_reduced`) the panel leads with the notice and quotes no room, so the places-left line is not
+                // drawn either: its "N places left. Need more than N? Contact us" would be built on the resolver's degraded cap, the very
+                // figure the notice says not to trust.
+                orgsFacts && !thisGroup?.cap_reduced ? <BillingOrgsLine facts={orgsFacts} dict={dict} locale={locale} /> : undefined
               }
             />
           </div>

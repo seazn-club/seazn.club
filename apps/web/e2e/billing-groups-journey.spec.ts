@@ -196,7 +196,7 @@ test.describe.serial("billing groups — visual workflow", () => {
       const panel = await openBilling(page, payerOrg);
       // The bill count rose from one to two, and both organisations are on it.
       // quantity_paid stays 1: the group is not live, so nothing was billed.
-      await expect(panel.getByText(/^2 organisations\b/)).toBeVisible();
+      await expect(panel.getByTestId("billing-group-head")).toHaveText(/^2 organisations\b/);
       expect(await groupSeatsPaidSql(groupId), "nothing was billed, so no seat was paid for").toBe(1);
       await expect(panel.getByText(`Riverside ${TAG}`)).toBeVisible();
       await expect(panel.getByText(`Eastside ${TAG}`)).toBeVisible();
@@ -236,7 +236,7 @@ test.describe.serial("billing groups — visual workflow", () => {
     await expect(after.getByText(`Northside ${TAG}`)).toBeVisible();
     // quantity_paid does NOT move on a non-live group — nothing was billed, so
     // nothing may claim to have been paid for.
-    await expect(after.getByText(/^2 organisations\b/)).toBeVisible();
+    await expect(after.getByTestId("billing-group-head")).toHaveText(/^2 organisations\b/);
     expect(await groupSeatsPaidSql(groupId), "seats paid did not move").toBe(1);
     await shot(after, "two-orgs-on-one-bill");
   });
@@ -372,7 +372,7 @@ test.describe.serial("billing groups — visual workflow", () => {
     // never merges the two counts into "1 of 3".
     await setGroupSeatsPaidSql(groupId, 3);
     const panel = await openBilling(page, payerOrg);
-    await expect(panel.getByText(/^1 organisation\b/)).toBeVisible();
+    await expect(panel.getByTestId("billing-group-head")).toHaveText(/^1 organisation\b/);
     await expect(panel.getByText(/Paid slots free until renewal: 2\b/)).toBeVisible();
     await shot(panel, "freed-slots");
   });
@@ -396,7 +396,7 @@ test.describe.serial("billing groups — visual workflow", () => {
 
     await confirmDialog(page, "Move it onto this bill");
     const after = panelOf(page);
-    await expect(after.getByText(/^2 organisations\b/)).toBeVisible();
+    await expect(after.getByTestId("billing-group-head")).toHaveText(/^2 organisations\b/);
     // Three seats paid, two organisations in them: one slot is still free.
     await expect(after.getByText(/Paid slots free until renewal: 1\b/)).toBeVisible();
     await shot(after, "re-attached-into-a-freed-slot");

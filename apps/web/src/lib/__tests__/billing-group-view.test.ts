@@ -28,6 +28,9 @@ import uiNl from "@/dictionaries/nl/ui.json";
  *  which is exactly how a translation gets it wrong (the flat dotted-key dicts
  *  make this a plain lookup). */
 const DICTS = { en: uiEn, es: uiEs, fr: uiFr, nl: uiNl };
+// The full-bill sentences are plural bases (the cap is quoted: "covers 1 organisation" / "covers 3 organisations"), so each is two keys.
+const AT_CAP_FORMS = ["billing.group.atCap.one", "billing.group.atCap.other"];
+const AT_CAP_ADD_ON_FORMS = ["billing.group.atCapAddOn.one", "billing.group.atCapAddOn.other"];
 
 const ME = "user-me";
 
@@ -359,16 +362,19 @@ describe("the cap's remedy", () => {
 // keeps the registry of copy that DOES state the rate; this must stay off it.)
 describe("the cap copy quotes no price", () => {
   it("names the remedy and the cadence, and no rate", () => {
+    let checked = 0;
     for (const locale of ["en", "es", "fr", "nl"] as const) {
       const dict = DICTS[locale] as Record<string, string>;
-      for (const key of ["billing.group.atCap", "billing.group.atCapAddOn"]) {
+      for (const key of [...AT_CAP_FORMS, ...AT_CAP_ADD_ON_FORMS]) {
         const copy = dict[key]!;
         expect(copy, `${locale}/${key}`).toBeTruthy();
         expect(copy, `${locale}/${key} must not quote a figure`).not.toMatch(
           /[$£€]\s?\d|\d+\s?(?:%|USD|EUR|GBP)|half|mitad|moitié|helft/i,
         );
+        checked++;
       }
     }
+    expect(checked, "anti-vacuity: both plural forms of both sentences, in all four locales").toBe(4 * 4);
   });
 
   // The extra place bills on the SAME cycle as the plan —
@@ -391,7 +397,7 @@ describe("the cap copy quotes no price", () => {
     let checked = 0;
     for (const locale of ["en", "es", "fr", "nl"] as const) {
       const dict = DICTS[locale] as Record<string, string>;
-      for (const key of ["billing.group.atCapAddOn", "tips.billing.addons.extra-org.body"]) {
+      for (const key of [...AT_CAP_ADD_ON_FORMS, "tips.billing.addons.extra-org.body"]) {
         const copy = dict[key]!;
         expect(copy, `${locale}/${key} states the plan's cycle`).toMatch(SAME_CYCLE[locale]!);
         for (const cadence of ["month", "year"] as const) {
@@ -403,7 +409,7 @@ describe("the cap copy quotes no price", () => {
         }
       }
     }
-    expect(checked).toBe(4 * 2 * 2);
+    expect(checked).toBe(4 * 3 * 2);
   });
 
   // The bill-full line renders on Plan & Billing itself, directly above the "Need more than {max}? Contact us" line that the page
@@ -413,13 +419,14 @@ describe("the cap copy quotes no price", () => {
     let checked = 0;
     for (const locale of ["en", "es", "fr", "nl"] as const) {
       const dict = DICTS[locale] as Record<string, string>;
-      const copy = dict["billing.group.atCapAddOn"]!;
       const contact = dict["billing.group.contactUs"]!;
       expect(contact, `${locale} has the Contact label`).toBeTruthy();
-      expect(copy, `${locale} names the Contact link`).toContain(contact);
-      checked++;
+      for (const key of AT_CAP_ADD_ON_FORMS) {
+        expect(dict[key], `${locale}/${key} names the Contact link`).toContain(contact);
+        checked++;
+      }
     }
-    expect(checked, "anti-vacuity: all four locales were read").toBe(4);
+    expect(checked, "anti-vacuity: both plural forms of all four locales were read").toBe(4 * 2);
   });
 
   // Extra organisation places are staff-only:
@@ -437,7 +444,7 @@ describe("the cap copy quotes no price", () => {
     for (const locale of ["en", "es", "fr", "nl"] as const) {
       const dict = DICTS[locale] as Record<string, string>;
       for (const key of [
-        "billing.group.atCapAddOn",
+        ...AT_CAP_ADD_ON_FORMS,
         "tips.billing.addons.extra-org.title",
         "tips.billing.addons.extra-org.body",
       ]) {
@@ -446,7 +453,7 @@ describe("the cap copy quotes no price", () => {
         checked++;
       }
     }
-    expect(checked).toBe(4 * 3);
+    expect(checked).toBe(4 * 4);
   });
 
   // Two e2e specs (billing-groups.spec.ts and billing-groups-journey.spec.ts)
@@ -454,11 +461,36 @@ describe("the cap copy quotes no price", () => {
   // the add-on variant. Both English strings therefore have to keep it, or a
   // copy edit here reds a Playwright run nobody is watching at the time.
   it("keeps the clause the e2e specs match, in BOTH English variants", () => {
-    for (const key of ["billing.group.atCap", "billing.group.atCapAddOn"]) {
+    for (const key of ["billing.group.atCap.other", "billing.group.atCapAddOn.other"]) {
       expect((uiEn as Record<string, string>)[key], key).toContain(
         "organisations, and they are all in use",
       );
     }
+  });
+
+  // "This plan covers 1 organisations" is what the one sentence said to a plan whose cap is one (Community's). The cap-quoting sentences
+  // are plural bases now, chosen by the cap: every locale carries both forms, they differ, and both quote the cap.
+  it("reads right for a cap of one and a cap of two, in every locale", () => {
+    let checked = 0;
+    for (const locale of ["en", "es", "fr", "nl"] as const) {
+      const dict = DICTS[locale] as Record<string, string>;
+      for (const base of ["billing.group.atCap", "billing.group.atCapAddOn"]) {
+        const one = dict[`${base}.one`];
+        const other = dict[`${base}.other`];
+        expect(one, `${locale}/${base}.one`).toBeTruthy();
+        expect(other, `${locale}/${base}.other`).toBeTruthy();
+        expect(one, `${locale}/${base}: the singular form differs from the plural`).not.toBe(other);
+        expect(one, `${locale}/${base}.one quotes the cap`).toContain("{max}");
+        expect(other, `${locale}/${base}.other quotes the cap`).toContain("{max}");
+        checked += 2;
+      }
+    }
+    expect(checked).toBe(4 * 2 * 2);
+    // The English rulebook: one noun, no "all". The cap of two keeps its plural.
+    const en = DICTS.en as Record<string, string>;
+    expect(en["billing.group.atCap.one"]).toMatch(/covers \{max\} organisation,/);
+    expect(en["billing.group.atCapAddOn.one"]).toMatch(/covers \{max\} organisation,/);
+    expect(en["billing.group.atCap.other"]).toMatch(/covers \{max\} organisations,/);
   });
 });
 
@@ -846,7 +878,7 @@ describe("the panel renders the key this module chose", () => {
   it("passes atCapKey through instead of naming a message key itself", () => {
     const src = panel();
     expect(src).toContain("atCapKey");
-    expect(src).toMatch(/msg\(atCapKey,\s*\{\s*max:/);
+    expect(src).toMatch(/msgPlural\(atCapKey,\s*group\.max_orgs\s*\?\?\s*0,\s*\{\s*max:/);
     // The literal is what would make the split cosmetic: a hardcoded
     // "billing.group.atCap" renders the upgrade sentence to a Pro payer no
     // matter what groupView decided. Comments are exempt (the panel explains

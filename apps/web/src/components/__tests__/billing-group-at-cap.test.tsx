@@ -79,12 +79,13 @@ function stubFetch(groups: ViewGroup[]) {
 
 /** Render and wait for the mount effect's fetch to land — the panel returns
  *  `null` until then, so an assertion taken synchronously would be vacuous. */
-async function panelText(groups: ViewGroup[]): Promise<string> {
+async function panelText(groups: ViewGroup[], extra: { planKey?: string } = {}): Promise<string> {
   stubFetch(groups);
   const island = renderIsland(BillingGroupPanel, {
     subscriptionId: "grp-1",
     currentUserId: ME,
     communityFeeBps: 500,
+    ...extra,
   });
   await vi.waitFor(() => expect(island.text()).toContain("Who's on this bill"));
   return island.text();
@@ -93,9 +94,9 @@ async function panelText(groups: ViewGroup[]): Promise<string> {
 afterEach(() => vi.unstubAllGlobals());
 
 /** The island's rendered elements, for the tests below that read classes and props rather than words. */
-async function panelTree(groups: ViewGroup[]) {
+async function panelTree(groups: ViewGroup[], extra: { planKey?: string } = {}) {
   stubFetch(groups);
-  const island = renderIsland(BillingGroupPanel, { subscriptionId: "grp-1", currentUserId: ME, communityFeeBps: 500 });
+  const island = renderIsland(BillingGroupPanel, { subscriptionId: "grp-1", currentUserId: ME, communityFeeBps: 500, ...extra });
   await vi.waitFor(() => expect(island.text()).toContain("Who's on this bill"));
   return island;
 }
@@ -170,9 +171,19 @@ describe("the sentence a payer reads when the bill is full", () => {
     const text = await panelText([
       group({ plan_key: "community", max_orgs: 1, has_live_subscription: false }),
     ]);
-    expect(text).toContain("This plan covers 1 organisations, and they are all in use.");
+    // One organisation reads in the singular ("covers 1 organisations" is what this said before).
+    expect(text).toContain("This plan covers 1 organisation, and it is in use.");
+    expect(text).not.toContain("1 organisations");
     expect(text).toContain("Upgrade to cover more");
     expect(text).not.toContain("Contact us below");
+  });
+
+  it("reads the singular on a Pro bill of one too, with the add-on remedy", async () => {
+    // Two organisations on a cap of one: the panel has the bill to draw (a solo bill with nothing to add hides itself), and no room left.
+    const text = await panelText([group({ plan_key: "pro", max_orgs: 1 })]);
+    expect(text).toContain("This plan covers 1 organisation, and it is in use.");
+    expect(text).toContain("Our team can add extra organisations to this bill: use Contact us below");
+    expect(text).not.toContain("1 organisations");
   });
 
   it("says neither sentence while the bill still has room", async () => {
@@ -186,10 +197,71 @@ describe("the sentence a payer reads when the bill is full", () => {
   });
 });
 
+// Adding is paused (the listing's `cap_reduced`: dunning past its grace and the like): the resolver admits fewer organisations than the bill
+// bought, so `max_orgs` is a degraded figure. The section leads with the notice, and quotes no room and no "this plan covers N" sentence from
+// that figure (the page draws no places-left line either).
+describe("a bill whose adding is paused", () => {
+  const three = ["o1", "o2", "o3"].map((id, i) => ({ ...group().orgs[0]!, id, name: `Club ${i + 1}` }));
+  const paused = (over: Partial<ViewGroup> = {}) => group({ plan_key: "pro", max_orgs: 1, quantity_paid: 3, orgs: three, cap_reduced: true, ...over });
+
+  it("leads with the notice, before the head line, and states no room and no cap sentence", async () => {
+    const text = await panelText([paused()]);
+    const notice = text.indexOf("Adding organisations is paused right now");
+    const head = text.search(/3 organisations/);
+    expect(notice, "the notice is drawn").toBeGreaterThan(-1);
+    expect(head, "the head line is drawn").toBeGreaterThan(-1);
+    expect(notice, "the notice leads the head line").toBeLessThan(head);
+    expect(text, "no room quoted from the degraded cap").not.toContain("room for");
+    expect(text).not.toContain("This plan covers");
+    expect(text).not.toContain("they are all in use");
+    expect(text).not.toContain("Contact us below");
+    expect(text).not.toContain("1 organisations");
+    expect(text, "the count is still the plain fact").toMatch(/3 organisations/);
+  });
+
+  it("is the same bill, healthy, that quotes the room and the sentence", async () => {
+    // The positive pair: the same three-organisation bill without the flag reads its room (so the absence above is the flag's doing).
+    const text = await panelText([paused({ cap_reduced: false, max_orgs: 3 })]);
+    expect(text).toMatch(/3 organisations\s+·\s+room for 3/);
+    expect(text).toContain("This plan covers 3 organisations, and they are all in use.");
+    expect(text).not.toContain("Adding organisations is paused right now");
+  });
+
+  it("hangs no empty 'Add an organisation' heading over the notice", async () => {
+    expect(await panelText([paused()]), "paused and full: the heading goes with its content").not.toContain("Add an organisation");
+    // The positive pair: the same full bill, healthy, keeps its heading (and the sentence under it).
+    expect(await panelText([paused({ cap_reduced: false, max_orgs: 3 })])).toMatch(/Add an organisation/i);
+  });
+
+  it("keeps the head line's testid for the e2e specs", async () => {
+    const island = await panelTree([paused()]);
+    const head = island.tree().find((el) => (el.props as { "data-testid"?: string })["data-testid"] === "billing-group-head");
+    expect(head, "the head line carries billing-group-head").toBeDefined();
+    expect(textOf(head!)).toBe("3 organisations");
+  });
+});
+
+// The tip beside the heading and the Contact line the page draws under the list are both decided from the page's plan key, not the listing's.
+describe("the tip beside the heading follows the page's plan key", () => {
+  const tipIds = async (g: ViewGroup, planKey?: string) =>
+    (await panelTree([g], { planKey })).tree().filter((el) => typeof el.type === "function" && (el.props as { id?: string }).id?.startsWith("billing.")).map((el) => (el.props as { id: string }).id);
+  const one = group({ max_orgs: 1, orgs: group().orgs.slice(0, 1) });
+
+  it("a single organisation asks for more only on a paid plan, by the page's key", async () => {
+    expect(await tipIds({ ...one, plan_key: "community" }, "pro"), "page says Pro").toContain("billing.addons.extra-org");
+    expect(await tipIds({ ...one, plan_key: "pro" }, "community"), "page says Community").not.toContain("billing.addons.extra-org");
+  });
+
+  it("no tip while adding is paused: the Contact line it explains is not drawn", async () => {
+    expect(await tipIds({ ...one, max_orgs: 5, plan_key: "pro" }, "pro"), "the premise: the same bill, healthy, shows it").toContain("billing.addons.extra-org");
+    expect(await tipIds({ ...one, max_orgs: 5, plan_key: "pro", cap_reduced: true }, "pro")).not.toContain("billing.addons.extra-org");
+  });
+});
+
 // A ride-out or comped bill (a paid plan with no Stripe
 // subscription) takes no new organisation; the server 409s every attach into
 // it. The panel must offer none, and must not tell a Pro ride-out holding one
-// organisation that "this plan covers 1 organisations ... Upgrade".
+// organisation that "this plan covers 1 organisation ... Upgrade".
 describe("a bill closed to attach", () => {
   // The ride-out as GET /api/billing/groups reports it: one org, max_orgs = its
   // own count, accepts_orgs false. A second group of the payer's holds an org
