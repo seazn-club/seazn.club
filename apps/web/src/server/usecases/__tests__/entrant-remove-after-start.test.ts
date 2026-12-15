@@ -24,8 +24,9 @@ import { createCompetition } from "../competitions";
 import { createDivision } from "../divisions";
 import { createEntrants, deleteEntrant, patchEntrant } from "../entrants";
 import { removableEntrantIds } from "../entrant-removal";
+import { callFixtureToCourt, undoCall } from "../match-day-call";
 import { startDivision } from "../schedule";
-import { createStages, generateStageFixtures } from "../stages";
+import { createStages, generateStageFixtures, lockSwissBoardAppends } from "../stages";
 import { withdrawEntrantCascade } from "../withdrawal";
 import { seedOrg } from "./_seed";
 
@@ -284,6 +285,180 @@ describe.runIf(HAS_DB)("G5 #59 remove after Start: a Swiss", () => {
     expect(await readIs(f, [])).toBe(6);
     const err = await refusal(deleteEntrant(f.auth, f.ids[5]!));
     expect([err.status, err.code]).toEqual([409, "ENTRANT_HAS_PLAYED"]);
+  });
+});
+
+/** A venue and a court in the org: the room a Match Day call puts a board in. */
+async function courtOf(orgId: string): Promise<string> {
+  const [venue] = await sql<{ id: string }[]>`insert into venues (org_id, name) values (${orgId}, ${"Hall " + randomUUID().slice(0, 4)}) returning id`;
+  const [court] = await sql<{ id: string }[]>`
+    insert into courts (venue_id, org_id, name, tags) values (${venue!.id}, ${orgId}, 'Court 1', ${sql.array([])}) returning id`;
+  return court!.id;
+}
+
+/** The bridge row an online round opens a board with: who was invited, no game behind it (`needs_organiser`, the state a board waits in). */
+async function openOnline(f: Field, fixtureId: string): Promise<void> {
+  await sql`
+    insert into fixture_external_play (fixture_id, org_id, scheduled_at_basis, status, needs_reason)
+    values (${fixtureId}, ${f.auth.orgId}, now(), 'needs_organiser', 'not_started')`;
+}
+
+/** Every entrant of the field refused by name, none removed, no row moved: returns how many it walked. */
+async function everyoneHeld(f: Field): Promise<number> {
+  const snapshot = await rowsOf(f.stageId);
+  let refused = 0;
+  for (const id of f.ids) {
+    const err = await refusal(deleteEntrant(f.auth, id));
+    expect([err.status, err.code], `entrant ${id}`).toEqual([409, "ENTRANT_HAS_PLAYED"]);
+    expect(await entrantExists(id), `entrant ${id} is still there`).toBe(true);
+    refused++;
+  }
+  expect(await rowsOf(f.stageId), "no line moved").toEqual(snapshot);
+  return refused;
+}
+
+describe.runIf(HAS_DB)("G5 #59 remove after Start: online games and Match Day calls hold a round the way a played board does (final review C1)", () => {
+  it("a Swiss board opened for online play holds its whole round: the unplayed boards and the bye holder too; with the game row gone the round is free again", async () => {
+    const f = await started("swiss", 5);
+    const round1 = (await rowsOf(f.stageId)).filter((r) => r.round_no === 1);
+    const board = round1.find((r) => r.ext_key === "sw-r1-b1")!;
+    expect(await readIs(f, f.ids), "premise: nothing recorded, everybody is removable").toBe(5);
+
+    await openOnline(f, board.id);
+
+    expect(await readIs(f, []), "the tab offers Remove to nobody").toBe(5);
+    expect(await everyoneHeld(f), "every one of the five was walked").toBe(5);
+
+    // The sequence: the invite row goes (a re-armed or voided board), and the round is a free one again.
+    await sql`delete from fixture_external_play where fixture_id = ${board.id}`;
+    expect(await readIs(f, f.ids)).toBe(5);
+    await deleteEntrant(f.auth, round1.find((r) => r.ext_key === "sw-r1-bye")!.home_entrant_id!);
+  });
+
+  it("a Swiss board a Match Day call holds holds its whole round; Undo call frees it", async () => {
+    const f = await started("swiss", 6);
+    const board = (await rowsOf(f.stageId)).find((r) => r.ext_key === "sw-r1-b2")!;
+    const court = await courtOf(f.auth.orgId);
+    await callFixtureToCourt(f.auth, board.id, court);
+    const [live] = await sql<{ n: number }[]>`select count(*)::int as n from fixture_calls where fixture_id = ${board.id}`;
+    expect(live!.n, "premise: the call row stands").toBe(1);
+
+    expect(await readIs(f, []), "the tab offers Remove to nobody").toBe(6);
+    expect(await everyoneHeld(f), "every one of the six was walked").toBe(6);
+
+    await undoCall(f.auth, board.id);
+    expect(await readIs(f, f.ids), "the call is gone: everybody is removable again").toBe(6);
+    await deleteEntrant(f.auth, f.ids[0]!);
+    expect(await entrantExists(f.ids[0]!)).toBe(false);
+  });
+
+  it("a league line with an online game or a live call holds its two players and nobody else", async () => {
+    const f = await started("league", 6);
+    const [p1, p2, p3, p4, p5, p6] = f.ids as [string, string, string, string, string, string];
+    const rows = await rowsOf(f.stageId);
+    await openOnline(f, lineOf(rows, p1, p2).id);
+    const court = await courtOf(f.auth.orgId);
+    await callFixtureToCourt(f.auth, lineOf(rows, p3, p4).id, court);
+    // P1-P2 and P3-P4 are held; P5 and P6 sit on neither line.
+    expect(await readIs(f, [p5, p6])).toBe(6);
+    let refused = 0;
+    for (const id of [p1, p2, p3, p4]) {
+      const err = await refusal(deleteEntrant(f.auth, id));
+      expect([err.status, err.code], `entrant ${id}`).toEqual([409, "ENTRANT_HAS_PLAYED"]);
+      refused++;
+    }
+    expect(refused).toBe(4);
+    await deleteEntrant(f.auth, p5);
+    expect(await entrantExists(p5)).toBe(false);
+  });
+});
+
+describe.runIf(HAS_DB)("G5 #59 remove after Start: a Swiss first event on another board while the gate waits is met by name (final review m2)", () => {
+  it("the gate takes every board of the round the entrant sits in, so a first event on a board that does not seat them is seen, and the answer is ENTRANT_HAS_PLAYED, never the unseat's English STAGE_NOT_READY", async () => {
+    const f = await started("swiss", 6);
+    const round1 = (await rowsOf(f.stageId)).filter((r) => r.round_no === 1);
+    const mine = round1.find((r) => r.ext_key === "sw-r1-b1")!;
+    const other = round1.find((r) => r.ext_key === "sw-r1-b2")!;
+    const victim = mine.home_entrant_id!;
+    expect([other.home_entrant_id, other.away_entrant_id], "premise: the other board does not seat the victim").not.toContain(victim);
+
+    // A scorer's first event on the OTHER board, in flight: it holds that board's append lock and has not committed.
+    let release!: () => void;
+    const released = new Promise<void>((r) => (release = r));
+    let held!: () => void;
+    const isHeld = new Promise<void>((r) => (held = r));
+    const scorer = sql.begin(async (tx) => {
+      await lockSwissBoardAppends(tx, [other.id]);
+      await tx`insert into score_events (fixture_id, org_id, seq, type, payload) values (${other.id}, ${f.auth.orgId}, 0, 'core.start', '{}')`;
+      held();
+      await released;
+    });
+    await isHeld;
+
+    let done = false;
+    const running = refusal(deleteEntrant(f.auth, victim)).finally(() => (done = true));
+    let waiting = false;
+    while (!done && !waiting) {
+      const [{ n }] = await sql<{ n: number }[]>`
+        select count(*)::int as n from pg_locks
+         where locktype = 'advisory' and not granted and objid = hashtext(${"fixture:" + other.id})::oid`;
+      waiting = n > 0;
+      if (!waiting) await new Promise((r) => setTimeout(r, 25));
+    }
+    release();
+    await scorer;
+    const err = await running;
+    expect(waiting, "the delete waited on the other board's append lock").toBe(true);
+    expect([err.status, err.code], "the named refusal, not the unseat's English one").toEqual([409, "ENTRANT_HAS_PLAYED"]);
+    expect(err.message).toBe(ROUND_ROBIN_REFUSALS.ENTRANT_HAS_PLAYED.en);
+    expect(await entrantExists(victim)).toBe(true);
+    expect((await rowsOf(f.stageId)).filter((r) => r.round_no === 1).every((r) => r.home_entrant_id !== null), "the round stands paired").toBe(true);
+  });
+});
+
+describe.runIf(HAS_DB)("G5 #59 remove after Start: only an ACTIVE division, only a row still in the field (final review m3)", () => {
+  it("a scheduled or a completed division offers nobody and refuses as before (ENTRANT_DIVISION_STARTED); active again, the same entrant is removable", async () => {
+    const f = await started("league", 4);
+    expect(await readIs(f, f.ids), "premise: active, nothing played").toBe(4);
+    let checked = 0;
+    for (const status of ["completed", "scheduled"] as const) {
+      await sql`update divisions set status = ${status} where id = ${f.divisionId}`;
+      expect(await removableEntrantIds(f.auth, f.divisionId), `${status}: nobody is offered Remove`).toEqual(new Set());
+      const err = await refusal(deleteEntrant(f.auth, f.ids[0]!));
+      expect([err.status, err.code], status).toEqual([409, "ENTRANT_DIVISION_STARTED"]);
+      expect(await entrantExists(f.ids[0]!), status).toBe(true);
+      checked++;
+    }
+    expect(checked, "both statuses were walked").toBe(2);
+    await sql`update divisions set status = 'active' where id = ${f.divisionId}`;
+    expect(await readIs(f, f.ids)).toBe(4);
+    await deleteEntrant(f.auth, f.ids[0]!);
+    expect(await entrantExists(f.ids[0]!)).toBe(false);
+  });
+
+  it("a withdrawn or disqualified row is not offered Remove and the delete refuses it (ENTRANT_DIVISION_STARTED); an entrant still in the field goes", async () => {
+    const f = await started("swiss", 6);
+    const round1 = (await rowsOf(f.stageId)).filter((r) => r.round_no === 1);
+    // Set on the row, the way the status column reads: no line, no event - the departed row the read used to offer Remove to.
+    const [gone, dq, stays] = [round1[0]!.home_entrant_id!, round1[1]!.home_entrant_id!, round1[2]!.home_entrant_id!];
+    await sql`update entrants set status = 'withdrawn' where id = ${gone}`;
+    await sql`update entrants set status = 'disqualified' where id = ${dq}`;
+    const events = await sql<{ n: number }[]>`
+      select count(*)::int as n from score_events se join fixtures fx on fx.id = se.fixture_id where fx.stage_id = ${f.stageId}`;
+    expect(events[0]!.n, "premise: nothing is recorded on the round").toBe(0);
+
+    const offered = await removableEntrantIds(f.auth, f.divisionId);
+    expect([...offered].sort(), "the four still in the field, not the two who left").toEqual(f.ids.filter((id) => id !== gone && id !== dq).sort());
+    let refused = 0;
+    for (const id of [gone, dq]) {
+      const err = await refusal(deleteEntrant(f.auth, id));
+      expect([err.status, err.code], `entrant ${id}`).toEqual([409, "ENTRANT_DIVISION_STARTED"]);
+      expect(await entrantExists(id)).toBe(true);
+      refused++;
+    }
+    expect(refused).toBe(2);
+    await deleteEntrant(f.auth, stays);
+    expect(await entrantExists(stays)).toBe(false);
   });
 });
 

@@ -666,7 +666,7 @@ export async function getEntrant(auth: AuthCtx, id: string): Promise<EntrantWith
 
 /** Hard delete — while the division is still `setup` (mirrors the
  *  division-delete guard, divisions/lifecycle.ts:126), and after Start only for
- *  an entrant of a league, group or Swiss that no recorded match holds (G5 #59,
+ *  an entrant still in the field of an active league, group or Swiss division that no recorded match holds (G5 #59,
  *  `refuseRemovalAfterStart`, entrant-removal.ts: the format and the "played"
  *  rule live there). Anything else that has started is
  *  409 ENTRANT_DIVISION_STARTED, and `withdrawEntrantCascade` (withdrawal.ts)
@@ -707,8 +707,8 @@ export async function deleteEntrant(auth: AuthCtx, id: string): Promise<void> {
     const [division] = await tx<{ status: string }[]>`
       select status from divisions where id = ${row.division_id}`;
     if (!division) throw new HttpError(404, "division not found");
-    // G5 #59: after Start only a league, group or Swiss entrant that no recorded match holds may go (owner D1); anything else
-    // keeps the old answer, 409 ENTRANT_DIVISION_STARTED - withdraw instead.
+    // G5 #59: after Start only a league, group or Swiss entrant that no recorded match holds may go (owner D1), in an active division
+    // and while still in the field; anything else keeps the old answer, 409 ENTRANT_DIVISION_STARTED - withdraw instead.
     if (division.status !== "setup") await refuseRemovalAfterStart(tx, row.division_id, id);
     await unseatSwissRoundsSeatingEntrant(tx, id);
     // Read BEFORE the delete: `on delete set null` leaves nothing to find the
