@@ -159,7 +159,7 @@ export async function addLatePlayer(
   /** Owner ruling 2026-11-01: a late arrival not yet in Players is created through the form's own New player. */
   opts: {
     viaNewPlayer?: boolean;
-    /** W3 T10c: a doubles PAIR — the Pair kind, one player picked from Players, the other created with New player. */
+    /** W3 T10c: a doubles PAIR — the Pair kind, two typed names: one already in Players (that player is used), one new (created with the entrant). */
     pair?: { existing: string; created: string };
   } = {},
 ) {
@@ -189,16 +189,10 @@ export async function addLatePlayer(
     const pairChip = form.getByRole("group", { name: uiEn["entrants.add.kind"]! }).locator('[data-kind="pair"]');
     await pairChip.click();
     await expect(pairChip).toHaveAttribute("aria-pressed", "true");
-    // Players is the org's whole list: search it, then pick the chip.
-    await form.getByPlaceholder(uiEn["entrants.add.searchPlayers"]!).fill(existing);
-    const picked = form.getByRole("button", { name: existing, exact: true });
-    await picked.click();
-    await expect(picked).toHaveAttribute("aria-pressed", "true");
-    const createdPerson = page.waitForResponse((r) => r.url().endsWith("/api/v1/persons") && r.request().method() === "POST");
-    await createNewPlayer(form, created);
-    expect((await createdPerson).status(), "New player creates the partner").toBe(201);
-    await expect(form.getByTestId("new-player-note")).toHaveText(fill("entrants.add.newPlayer.created", { name: created }));
-    await expect(form.getByRole("button", { name: created, exact: true })).toHaveAttribute("aria-pressed", "true");
+    // G5 #63: a pair is two TYPED names (there is no picker and no New player in a pair form). A name Players holds is that player;
+    // any other name creates the player together with the entrant.
+    await form.getByTestId("entrants-add-pair-1").fill(existing);
+    await form.getByTestId("entrants-add-pair-2").fill(created);
     // The pair's Name follows its two players.
     await expect
       .poll(async () => {
