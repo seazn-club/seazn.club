@@ -17,6 +17,7 @@ const base = {
   cancelAtPeriodEnd: false,
   hasCard: true,
   hasOpenInvoice: false,
+  hasOverview: true,
   trialAvailable: false,
 };
 
@@ -28,12 +29,19 @@ describe("summaryAction: one action per state (addendum 2.2)", () => {
     ["failed payment: Retry payment", { ...base, status: "past_due", hasOpenInvoice: true }, "retryPayment"],
     ["no card: Add a card", { ...base, status: "trialing", hasCard: false }, "addCard"],
     ["Pro with no card subscription: Downgrade", { ...base, hasStripeSubscription: false }, "downgrade"],
+    // A staff comp has no Stripe customer and no card (has_payment_method false): Downgrade, never a dead Add-a-card anchor.
+    ["a comp with NO card: Downgrade", { ...base, hasStripeSubscription: false, hasCard: false }, "downgrade"],
+    // A lapsed plan WITH a card is told to restore (its note says "Subscribe to restore it"), not to downgrade a plan it no longer has.
+    ["lapsed, no live subscription, a card on file: Subscribe to restore", { ...base, hasStripeSubscription: false, planLapsed: true, status: "canceled" }, "restore"],
+    // Past due with nothing open to retry: fix the card (the payment section), but only when that section is on the page.
+    ["past due, no open invoice: Update card", { ...base, status: "past_due" }, "updateCard"],
+    ["past due, no open invoice, no Stripe read: no action", { ...base, status: "past_due", hasOverview: false }, null],
     ["Community: Start free trial", { ...base, isPaid: false, viewer: "community", trialAvailable: true, hasStripeSubscription: false, hasCard: false }, "startTrial"],
     ["a covered guest owner: none", { ...base, viewer: "covered" }, null],
   ];
 
   it("returns the addendum's action for each state, and every case returns exactly one id", () => {
-    expect(STATES.length, "anti-vacuity: the cases ran").toBe(7);
+    expect(STATES.length, "anti-vacuity: the cases ran").toBe(11);
     for (const [name, input, expected] of STATES) {
       const got = summaryAction(input);
       expect(got, name).toBe(expected);
@@ -58,16 +66,17 @@ describe("nextCharge: amount first, built from Stripe's own upcoming invoice", (
     trialEndIso: null,
     upcoming: plain,
     discountPercent: null,
+    discountMonths: null,
   };
 
   it("an active subscription: the invoice total and the period's end", () => {
-    expect(nextCharge(input)).toEqual({ kind: "charge", amountMinor: 2248, listMinor: 2248, discountPercent: null, dateIso: "2026-12-28T10:00:00.000Z" });
+    expect(nextCharge(input)).toEqual({ kind: "charge", amountMinor: 2248, listMinor: 2248, discountPercent: null, discountMonths: null, dateIso: "2026-12-28T10:00:00.000Z" });
   });
 
   it("a trial: the end date, then the discounted first payment and the list price that follows", () => {
     expect(
-      nextCharge({ ...input, status: "trialing", trialEndIso: "2026-12-28T10:00:00.000Z", upcoming: unspent, discountPercent: 35 }),
-    ).toEqual({ kind: "trial", amountMinor: 8384, listMinor: 12899, discountPercent: 35, dateIso: "2026-12-28T10:00:00.000Z" });
+      nextCharge({ ...input, status: "trialing", trialEndIso: "2026-12-28T10:00:00.000Z", upcoming: unspent, discountPercent: 35, discountMonths: 1 }),
+    ).toEqual({ kind: "trial", amountMinor: 8384, listMinor: 12899, discountPercent: 35, discountMonths: 1, dateIso: "2026-12-28T10:00:00.000Z" });
   });
 
   it("a trial with no upcoming invoice falls back to the date alone", () => {
@@ -76,6 +85,7 @@ describe("nextCharge: amount first, built from Stripe's own upcoming invoice", (
       amountMinor: null,
       listMinor: null,
       discountPercent: null,
+      discountMonths: null,
       dateIso: "2026-12-28T10:00:00.000Z",
     });
   });
@@ -86,12 +96,13 @@ describe("nextCharge: amount first, built from Stripe's own upcoming invoice", (
       amountMinor: null,
       listMinor: null,
       discountPercent: null,
+      discountMonths: null,
       dateIso: "2026-12-28T10:00:00.000Z",
     });
   });
 
   it("an active subscription whose upcoming invoice could not be read falls back to the renewal date alone", () => {
-    expect(nextCharge({ ...input, upcoming: null })).toEqual({ kind: "charge", amountMinor: null, listMinor: null, discountPercent: null, dateIso: "2026-12-28T10:00:00.000Z" });
+    expect(nextCharge({ ...input, upcoming: null })).toEqual({ kind: "charge", amountMinor: null, listMinor: null, discountPercent: null, discountMonths: null, dateIso: "2026-12-28T10:00:00.000Z" });
   });
 
   it("a lapsed plan has no next charge", () => {
@@ -121,6 +132,7 @@ describe("summaryModel: the facts the card prints", () => {
     cardsUnavailable: false,
     mirrorHasCard: true,
     hasOpenInvoice: false,
+    hasOverview: true,
     upcoming: upcomingFrom({ total: 2248, subtotal: 2248, currency: "usd", total_discount_amounts: [] }),
     discount: null,
     creditMinor: 0,
@@ -132,7 +144,7 @@ describe("summaryModel: the facts the card prints", () => {
   it("an active monthly payer: what they pay, the next charge, the card, and the one action", () => {
     const m = summaryModel(model);
     expect(m.youPay).toEqual({ kind: "amount", amountMinor: 2248, currency: "usd", per: "mo" });
-    expect(m.next).toEqual({ kind: "charge", amountMinor: 2248, listMinor: 2248, discountPercent: null, dateIso: "2026-12-28T10:00:00.000Z" });
+    expect(m.next).toEqual({ kind: "charge", amountMinor: 2248, listMinor: 2248, discountPercent: null, discountMonths: null, dateIso: "2026-12-28T10:00:00.000Z" });
     expect(m.card).toEqual({ kind: "card", brand: "visa", last4: "4242", expMonth: 8, expYear: 2028 });
     expect(m.action).toBe("changePlan");
     expect(m.orgs, "hidden until the group listing's helper fills it").toBeNull();
@@ -150,7 +162,8 @@ describe("summaryModel: the facts the card prints", () => {
       upcoming: upcomingFrom({ total: 8384, subtotal: 12899, currency: "usd", total_discount_amounts: [{ amount: 4515 }] }),
     });
     expect(m.youPay.kind).toBe("trial");
-    expect(m.next).toMatchObject({ kind: "trial", amountMinor: 8384, listMinor: 12899, discountPercent: 35 });
+    // A "once" coupon covers one payment: the sale's length reaches the card as 1 month (the monthly sentence; a yearly plan reads "first year").
+    expect(m.next).toMatchObject({ kind: "trial", amountMinor: 8384, listMinor: 12899, discountPercent: 35, discountMonths: 1 });
     expect(m.card).toEqual({ kind: "none", addBeforeIso: "2026-12-28T10:00:00.000Z" });
     expect(m.action).toBe("addCard");
   });
@@ -158,6 +171,20 @@ describe("summaryModel: the facts the card prints", () => {
   it("a spent discount is not announced in the next line", () => {
     const spent = upcomingFrom({ total: 12899, subtotal: 12899, currency: "usd", total_discount_amounts: [] });
     expect(summaryModel({ ...model, discount, upcoming: spent }).next.discountPercent).toBeNull();
+  });
+
+  it("a staff comp (no live subscription, no card): nothing to pay, NO next charge, the no-card-subscription state, and Downgrade", () => {
+    const m = summaryModel({ ...model, hasStripeSubscription: false, cards: [], mirrorHasCard: false, upcoming: null, interval: null });
+    expect(m.youPay.kind).toBe("nothing");
+    expect(m.next.kind, "a comp never prints a renewal it does not have").toBe("none");
+    expect(m.noSubscription).toBe(true);
+    expect(m.action).toBe("downgrade");
+  });
+
+  it("past due prints the failed-payment sentence whether or not an invoice is open to retry", () => {
+    expect(summaryModel({ ...model, status: "past_due", hasOpenInvoice: true }).paymentFailed).toBe(true);
+    expect(summaryModel({ ...model, status: "past_due", hasOpenInvoice: false }).paymentFailed).toBe(true);
+    expect(summaryModel({ ...model }).paymentFailed, "and not while active").toBe(false);
   });
 
   it("a covered guest owner: who pays, no card, no money, no action", () => {

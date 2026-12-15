@@ -46,10 +46,25 @@ export function proFirstPaymentLine(args: {
   const { dict, interval, currency, percent, months, locale } = args;
   assertMonths(months);
   const shown = shownPrice(proPrice(interval, currency), percent);
-  const amounts = {
+  return proFirstPaymentSentence({
+    dict,
+    interval,
+    months,
     first: formatMinor(shown.payMinor, currency, locale),
     then: formatMinor(shown.fullMinor, currency, locale),
-  };
+  });
+}
+
+/**
+ * The same sentence over amounts the caller already holds, as text. `proFirstPaymentLine` builds them from the catalogue price (one seat);
+ * a surface that has Stripe's own upcoming invoice (the billing page's summary card, for a group of several organisations) passes THAT
+ * invoice's figures instead, and still gets the one place that decides which sentence a sale length reads as: "first month", "first N
+ * monthly payments", or "first year". `months` is a stored length (1 to 12): anything else throws, as in `proFirstPaymentLine`.
+ */
+export function proFirstPaymentSentence(args: { dict: Dict; interval: ProInterval; months: number; first: string; then: string }): string {
+  const { dict, interval, months, first, then } = args;
+  assertMonths(months);
+  const amounts = { first, then };
   if (interval === "annual") return t(dict, "discount.proFirstYear", amounts);
   return months === 1 ? t(dict, "discount.proFirstMonth", amounts) : t(dict, "discount.proFirstMonths", { ...amounts, n: months });
 }

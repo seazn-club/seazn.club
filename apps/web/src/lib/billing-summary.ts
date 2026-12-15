@@ -11,6 +11,7 @@
 // No Stripe, DB or React imports: every branch is unit-tested (lib/__tests__/billing-summary.test.ts).
 import { discountUnspent, type BillingInterval, type DiscountSummary, type UpcomingInvoice } from "@/lib/billing-manage";
 import type { PaymentMethodRow } from "@/lib/billing-cards";
+import { isDiscountMonths } from "@/lib/discount-products";
 import type { OrgFacts } from "@/lib/billing-group-view";
 import type { PlanKey } from "@/lib/types";
 
@@ -21,7 +22,16 @@ import type { PlanKey } from "@/lib/types";
  */
 export type SummaryViewer = "payer" | "community" | "covered";
 
-export type SummaryActionId = "changePlan" | "keepPlan" | "retryPayment" | "addCard" | "downgrade" | "restore" | "startTrial" | "goPro";
+export type SummaryActionId =
+  | "changePlan"
+  | "keepPlan"
+  | "retryPayment"
+  | "updateCard"
+  | "addCard"
+  | "downgrade"
+  | "restore"
+  | "startTrial"
+  | "goPro";
 
 export interface SummaryActionInput {
   viewer: SummaryViewer;
@@ -32,12 +42,15 @@ export interface SummaryActionInput {
   cancelAtPeriodEnd: boolean;
   hasCard: boolean;
   hasOpenInvoice: boolean;
+  /** Whether the live Stripe read answered. The payment section (`#payment-methods`) is drawn only then, so an anchor to it is offered only then. */
+  hasOverview: boolean;
   trialAvailable: boolean;
 }
 
 /**
- * The ONE action a state offers (addendum 2.2, controller ruling R2). The first match wins. Updating the card is not a summary action: it
- * lives in Payment and invoices (`#payment-methods`). Cancel subscription and Switch to yearly stay in Your plan.
+ * The ONE action a state offers (addendum 2.2, controller ruling R2). The first match wins. Cancel subscription and Switch to yearly stay
+ * in Your plan. The card is managed in Payment and invoices (`#payment-methods`); the summary links there only where that is the fix:
+ * no card on a live subscription (`addCard`), or a payment that failed with nothing open to retry (`updateCard`).
  */
 export function summaryAction(s: SummaryActionInput): SummaryActionId | null {
   if (s.viewer === "covered") return null;
@@ -46,12 +59,16 @@ export function summaryAction(s: SummaryActionInput): SummaryActionId | null {
   if (s.hasStripeSubscription) {
     if (s.cancelAtPeriodEnd) return "keepPlan";
     if (s.status === "past_due" && s.hasOpenInvoice) return "retryPayment";
+    // Past due with nothing open to retry: Your plan hides the interval switch and Cancel while a payment is failing, so "Change plan"
+    // would land on nothing. The way out is the card, and its section exists only when the Stripe read answered.
+    if (s.status === "past_due") return s.hasOverview ? "updateCard" : null;
     if (!s.hasCard) return "addCard";
     return "changePlan";
   }
-  // Paid with no live Stripe subscription (a staff comp, or a departed organisation's dead id): nothing to change or retry.
-  if (!s.hasCard) return s.planLapsed ? "restore" : "addCard";
-  return "downgrade";
+  // Paid with no live Stripe subscription (a staff comp, or a departed organisation's dead id): there is no card subscription to add a
+  // card to, so never "Add a card" (it would anchor to a payment section that is not on the page). A lapsed plan is restored; a live
+  // one is downgraded.
+  return s.planLapsed ? "restore" : "downgrade";
 }
 
 export type NextChargeKind = "charge" | "trial" | "ending" | "none";
@@ -65,6 +82,9 @@ export interface NextChargeInput {
   upcoming: UpcomingInvoice | null;
   /** The percent of the discount the next invoice still carries; null when none is attached or it is spent (see `discountUnspent`). */
   discountPercent: number | null;
+  /** How many monthly payments that discount covers (1 to 12, the sale's stored length); null when it is not a once/repeating coupon of that
+   *  length. A yearly plan reads it as "your first year" whatever the count (lib/discount-pro-copy.ts). */
+  discountMonths: number | null;
 }
 
 export interface NextCharge {
@@ -74,10 +94,11 @@ export interface NextCharge {
   /** The next invoice's list amount (before the discount); null when `amountMinor` is. */
   listMinor: number | null;
   discountPercent: number | null;
+  discountMonths: number | null;
   dateIso: string | null;
 }
 
-const NO_FIGURES = { amountMinor: null, listMinor: null, discountPercent: null } as const;
+const NO_FIGURES = { amountMinor: null, listMinor: null, discountPercent: null, discountMonths: null } as const;
 
 /**
  * What the next charge reads. A lapsed plan, a cancelled or suspended row has none; a subscription set to cancel names the date it ends;
@@ -96,6 +117,7 @@ export function nextCharge(s: NextChargeInput): NextCharge {
       amountMinor: s.upcoming.amountMinor,
       listMinor: s.upcoming.listMinor,
       discountPercent: s.discountPercent,
+      discountMonths: s.discountMonths,
       dateIso: s.trialEndIso,
     };
   }
@@ -106,6 +128,7 @@ export function nextCharge(s: NextChargeInput): NextCharge {
     amountMinor: s.upcoming.amountMinor,
     listMinor: s.upcoming.listMinor,
     discountPercent: s.discountPercent,
+    discountMonths: s.discountMonths,
     dateIso: s.periodEndIso,
   };
 }
@@ -147,6 +170,8 @@ export interface SummaryInput {
   /** `subscriptions.has_payment_method`: the mirror, which still knows when the live read of the cards failed. */
   mirrorHasCard: boolean;
   hasOpenInvoice: boolean;
+  /** Whether `getBillingOverview` answered (the payment section is on the page). */
+  hasOverview: boolean;
   upcoming: UpcomingInvoice | null;
   discount: DiscountSummary | null;
   creditMinor: number;
@@ -176,7 +201,7 @@ export interface SummaryModel {
   currency: string;
   action: SummaryActionId | null;
   covered: { payerName: string | null } | null;
-  /** True while the last payment failed and Retry payment is the action: the card prints the failed-payment sentence. */
+  /** True while the subscription is past due: the card prints the failed-payment sentence, whichever action it carries. */
   paymentFailed: boolean;
   /** A paid plan with no card subscription behind it (a staff comp): the card says so instead of showing a next charge. */
   noSubscription: boolean;
@@ -211,11 +236,15 @@ export function summaryModel(i: SummaryInput): SummaryModel {
     cancelAtPeriodEnd: i.cancelAtPeriodEnd,
     hasCard,
     hasOpenInvoice: i.hasOpenInvoice,
+    hasOverview: i.hasOverview,
     trialAvailable: i.trialAvailable,
   });
   const billed = i.viewer !== "covered";
-  // Community has no next charge, whatever its row's period columns say.
-  const next = billed && i.isPaid
+  // Community has no next charge, whatever its row's period columns say, and neither has a plan with no live Stripe subscription behind it
+  // (a staff comp keeps a period end but never renews: it must not print "Renews {date}" beside "You pay Nothing").
+  const unspent = discountUnspent(i.discount, i.upcoming);
+  const months = i.discount?.duration === "once" ? 1 : i.discount?.duration === "repeating" ? i.discount.months : null;
+  const next = billed && i.isPaid && i.hasStripeSubscription
     ? nextCharge({
         status: i.status,
         planLapsed: i.planLapsed,
@@ -223,7 +252,8 @@ export function summaryModel(i: SummaryInput): SummaryModel {
         periodEndIso: i.periodEndIso,
         trialEndIso: i.trialEndIso,
         upcoming: i.upcoming,
-        discountPercent: discountUnspent(i.discount, i.upcoming) ? (i.discount?.percentOff ?? null) : null,
+        discountPercent: unspent ? (i.discount?.percentOff ?? null) : null,
+        discountMonths: unspent && months !== null && isDiscountMonths(months) ? months : null,
       })
     : ({ kind: "none", ...NO_FIGURES, dateIso: null } as NextCharge);
   return {
@@ -248,7 +278,7 @@ export function summaryModel(i: SummaryInput): SummaryModel {
     currency: i.currency,
     action,
     covered: i.coveredBy,
-    paymentFailed: action === "retryPayment",
+    paymentFailed: billed && i.status === "past_due",
     noSubscription: billed && i.isPaid && !i.planLapsed && !i.hasStripeSubscription,
   };
 }

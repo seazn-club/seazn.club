@@ -33,6 +33,12 @@ const plain = (html: string) =>
 const CARD = { id: "pm_1", brand: "visa", last4: "4242", expMonth: 8, expYear: 2028, isDefault: true, copyIds: ["pm_1"] };
 const PLAIN = upcomingFrom({ total: 2248, subtotal: 2248, currency: "usd", total_discount_amounts: [] });
 const SALE = upcomingFrom({ total: 8384, subtotal: 12899, currency: "usd", total_discount_amounts: [{ amount: 4515 }] });
+// The same measured rule on the monthly list invoice (14.99: 35 percent is 5.25 off, so 9.74).
+const SALE_MONTHLY = upcomingFrom({ total: 974, subtotal: 1499, currency: "usd", total_discount_amounts: [{ amount: 525 }] });
+const coupon = (duration: "once" | "repeating", months?: number) =>
+  discountSummary([
+    { id: "di_x", source: { type: "coupon", coupon: { id: "co_x", name: "Pro sale", percent_off: 35, duration, duration_in_months: months } }, promotion_code: null },
+  ]);
 const SALE_COUPON = discountSummary([
   { id: "di_5", source: { type: "coupon", coupon: { id: "co_5", name: "Pro sale", percent_off: 35, duration: "once" } }, promotion_code: null },
 ]);
@@ -55,6 +61,7 @@ const ACTIVE: SummaryInput = {
   cardsUnavailable: false,
   mirrorHasCard: true,
   hasOpenInvoice: false,
+  hasOverview: true,
   upcoming: PLAIN,
   discount: null,
   creditMinor: 0,
@@ -74,7 +81,7 @@ describe("<BillingSummary>: the four facts and the one action", () => {
     expect(html, "the tour's anchor moved here").toContain('data-tour="billing-plan"');
     expect(html).toContain('<span class="text-xl font-bold text-slate-800">Pro</span>');
     expect(text).toContain("You pay $22.48/mo");
-    expect(text, "amount first, then the date").toContain("Next payment $22.48 on Dec 28, 2026");
+    expect(text, "amount first, then the date").toContain("Next charge $22.48 on Dec 28, 2026");
     expect(text).toContain("Card Visa ending 4242 Expires 08/28");
     expect(text).toContain(t(EN, "billing.summary.orgsOf", { count: 2, max: 5 }));
     for (const id of ["billing-summary-pay", "billing-summary-next", "billing-summary-card", "billing-summary-orgs", "billing-summary-cta"]) {
@@ -103,11 +110,29 @@ describe("<BillingSummary>: the four facts and the one action", () => {
         orgs: null,
       }),
     );
-    expect(text).toContain("Trial ends Dec 28, 2026 · then $83.84 (35% off your first payment), then $128.99/yr");
+    // A YEARLY plan reads "first year" (addendum section 5), through Task 3's helper, over Stripe's upcoming-invoice figures.
+    expect(text).toContain("Trial ends Dec 28, 2026 · then $83.84 for your first year, then $128.99/yr");
+    expect(text).toContain("Includes 35% off");
+    expect(text).not.toContain("first payment");
     expect(text).toContain("Nothing today Free until Dec 28, 2026");
     expect(text).toContain("None on file Add one before Dec 28, 2026");
     expect(text).toContain("14 days remaining in trial");
     expect(text, "the organisation fact stays hidden while the model has none").not.toContain("organisations");
+  });
+
+  it("the trial sentence reads the sale's length: a yearly plan names its first year, a monthly one its first month or first N payments", () => {
+    const trial = { status: "trialing", trialEndIso: "2026-12-28T10:00:00.000Z", trialDaysLeft: 14, cards: [], mirrorHasCard: false, orgs: null };
+    const cases: [string, Partial<SummaryInput>, string][] = [
+      ["yearly", { ...trial, interval: "annual", discount: coupon("once"), upcoming: SALE }, "then $83.84 for your first year, then $128.99/yr"],
+      ["monthly, one payment", { ...trial, interval: "monthly", discount: coupon("once"), upcoming: SALE_MONTHLY }, "then $9.74 for your first month, then $14.99/mo"],
+      [
+        "monthly, three payments",
+        { ...trial, interval: "monthly", discount: coupon("repeating", 3), upcoming: SALE_MONTHLY },
+        "then $9.74 for your first 3 monthly payments, then $14.99/mo",
+      ],
+    ];
+    expect(cases.length, "anti-vacuity: the cases ran").toBe(3);
+    for (const [name, over, sentence] of cases) expect(plain(render(over)), name).toContain(`Trial ends Dec 28, 2026 · ${sentence}`);
   });
 
   it("a cancelling plan says what ends and when, not a charge", () => {
@@ -120,6 +145,19 @@ describe("<BillingSummary>: the four facts and the one action", () => {
     const html = render({ status: "past_due", hasOpenInvoice: true }, <button>Retry payment</button>);
     expect(html).toContain('role="alert"');
     expect(plain(html)).toContain(t(EN, "billing.paymentFailed"));
+  });
+
+  it("a past-due plan with nothing open to retry still says the payment failed, and offers Update card", () => {
+    const html = render({ status: "past_due", hasOpenInvoice: false }, <a href="#payment-methods">Update card</a>);
+    expect(html).toContain('role="alert"');
+    expect(plain(html)).toContain(t(EN, "billing.paymentFailed"));
+  });
+
+  it("a staff comp has no next charge: nothing to pay, None, and the no-card-subscription sentence (never a renewal date)", () => {
+    const text = plain(render({ hasStripeSubscription: false, cards: [], mirrorHasCard: false, upcoming: null, interval: null }, <button>Downgrade to Community</button>));
+    expect(text).toContain("You pay Nothing");
+    expect(text).toContain(`Next charge None ${t(EN, "billing.summary.noSubscription")}`);
+    expect(text).not.toContain("Renews");
   });
 
   it("with no action the CTA wrapper is not rendered", () => {

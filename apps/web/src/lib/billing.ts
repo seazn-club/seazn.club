@@ -454,22 +454,6 @@ const STATUS_MAP: Record<string, string> = {
 };
 
 /**
- * Label for the primary billing CTA. A trialing Pro org usually has a Stripe
- * customer but no card yet (14-day no-card trial), so the primary ask is "add a
- * card"; once active — or once a trialing org HAS added one — it's ordinary
- * card management, both in-app (v3/11).
- *
- * `hasPaymentMethod` is required rather than defaulted: keying on status alone
- * is exactly the defect this fixes (user report 2026-07-20), and a default
- * would let a new call site reintroduce it silently.
- */
-export function billingCtaLabel(status: string, hasPaymentMethod: boolean): string {
-  return status === "trialing" && !hasPaymentMethod
-    ? "Add a card to keep Pro →"
-    : "Manage payment methods";
-}
-
-/**
  * THE ONLY WRITER of subscriptions.has_payment_method outside syncSubscription.
  *
  * Every path that can change whether an org has a card on file calls this —

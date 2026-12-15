@@ -50,7 +50,7 @@ If your Pro plan was set up by our team rather than bought through checkout, **P
 
 If a renewal payment fails, your status shows **Past Due** and your organisation stays on its plan. **Retry payment** charges the open invoice again. Update your card under **Payment methods** first if it has expired.
 
-If the payment is still not made 14 days after the plan became past due, your organisation moves to Community. The card at the top then shows **Community**, the status **Expired** and the line **Your Pro plan has lapsed. Subscribe to restore it.** **Upgrade to Pro**, lower on the page, is the way back.
+If the payment is still not made 14 days after the plan became past due, your organisation moves to Community. The card at the top then shows **Community**, the status **Expired** and the line **Your Pro plan has lapsed. Subscribe to restore it.** **Retry payment** pays the open invoice and brings your plan back. A lapsed plan with no card subscription behind it shows **Subscribe to restore Pro** there instead, and **Upgrade to Pro**, lower on the page, is the way back.
 
 ## Cards, address and invoices
 

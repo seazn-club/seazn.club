@@ -13,6 +13,8 @@ const h = vi.hoisted(() => ({
   planKey: "pro",
   status: "active",
   live: true,
+  /** `subscriptions.has_payment_method`: a staff comp has none. */
+  card: true,
   cancelAtPeriodEnd: false,
   /** Who looks: the payer of the group, or the owner of an organisation inside someone else's. */
   payerUserId: "u-1",
@@ -40,7 +42,7 @@ vi.mock("@/lib/db", () => ({
           cancel_at_period_end: h.cancelAtPeriodEnd,
           stripe_subscription_id: h.live ? "sub_live" : null,
           current_period_end: "2026-12-28T10:00:00.000Z",
-          has_payment_method: true,
+          has_payment_method: h.card,
         },
       ]);
     }
@@ -138,6 +140,7 @@ beforeEach(() => {
   h.planKey = "pro";
   h.status = "active";
   h.live = true;
+  h.card = true;
   h.cancelAtPeriodEnd = false;
   h.payerUserId = "u-1";
   h.overview = overview();
@@ -179,6 +182,27 @@ describe("the billing page mounts the summary card with the real action for the 
     const { inCta, elsewhere } = split(await render());
     expect(inCta).toEqual(["downgrade"]);
     expect(elsewhere).not.toContain("downgrade");
+  });
+
+  it("a staff comp with NO card: Downgrade in the summary (never a dead Add a card anchor), and no renewal is printed", async () => {
+    h.live = false;
+    h.card = false;
+    h.overview = null;
+    const html = await render();
+    const { inCta, elsewhere } = split(html);
+    expect(inCta).toEqual(["downgrade"]);
+    expect(elsewhere).not.toContain("downgrade");
+    expect(html, "no anchor to a payment section this page does not draw").not.toContain('href="#payment-methods"');
+    expect(html).not.toContain("Renews");
+  });
+
+  it("a past-due plan with nothing open to retry: Update card when the payment section is drawn, no action when it is not", async () => {
+    h.status = "past_due";
+    expect(await render()).toMatch(/<div data-testid="billing-summary-cta"[^>]*><a href="#payment-methods"[^>]*>Update card<\/a><\/div>/);
+    h.overview = null;
+    const html = await render();
+    expect(html).not.toContain('data-testid="billing-summary-cta"');
+    expect(html, "the failed-payment sentence prints either way").toContain("Your last payment failed.");
   });
 
   it("Community: the lime Start free trial button is the summary's action, and Your plan is not on the page", async () => {

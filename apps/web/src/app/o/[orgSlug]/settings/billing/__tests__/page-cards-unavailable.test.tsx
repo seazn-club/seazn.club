@@ -50,7 +50,8 @@ vi.mock("@/lib/db", () => ({
 }));
 vi.mock("@/lib/billing", () => ({
   reconcileCheckout: async () => undefined,
-  hasLiveSubscription: () => false,
+  // A trialing subscription is a live one: "no card" on it is the Add a card case (a plan with no live subscription is Downgrade, whatever its card).
+  hasLiveSubscription: () => true,
 }));
 vi.mock("@/server/page-auth", () => ({
   requireBillingPage: async () => ({ org: { id: "org-1", slug: "riverside", role: "owner" }, user: { id: "u-1" }, viaPayer: false }),

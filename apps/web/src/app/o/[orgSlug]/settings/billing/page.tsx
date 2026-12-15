@@ -305,6 +305,8 @@ export default async function BillingPage({
     // The MIRROR, not the list: the list is empty both when there is no card and when the Stripe read failed, and the mirror still knows.
     mirrorHasCard: sub?.has_payment_method ?? false,
     hasOpenInvoice: overview?.hasOpenInvoice ?? false,
+    // The payment section (`#payment-methods`) is drawn only when the Stripe read answered: an anchor to it is offered only then.
+    hasOverview: !!overview,
     upcoming: overview?.upcoming ?? null,
     discount: overview?.discount ?? null,
     creditMinor: overview?.creditMinor ?? 0,
@@ -326,6 +328,12 @@ export default async function BillingPage({
         return <ResumeSubscriptionButton planKey={planKey} />;
       case "retryPayment":
         return <RetryPaymentButton />;
+      case "updateCard":
+        return (
+          <a href="#payment-methods" className="btn btn-primary">
+            {t(dict, "billing.summary.updateCard")}
+          </a>
+        );
       case "addCard":
         return (
           <a href="#payment-methods" className="btn btn-primary">
@@ -432,14 +440,8 @@ export default async function BillingPage({
             {/* In-app plan management (v3/11) — no Stripe portal. */}
             {managesPlan && (
               <div className="flex flex-col gap-3">
-                {showRetryInPlan && (
-                  <div className="flex flex-wrap items-center gap-3 rounded-xl bg-amber-50 px-4 py-3">
-                    <p className="text-sm text-amber-800">
-                      {t(dict, "billing.paymentFailed")}
-                    </p>
-                    <RetryPaymentButton />
-                  </div>
-                )}
+                {/* The failed-payment sentence is the summary's (it prints whenever the subscription is past due); only the button stays here. */}
+                {showRetryInPlan && <RetryPaymentButton />}
                 <div className="flex flex-wrap items-center gap-3">
                   {showSwitcher && overview?.interval && <PlanIntervalSwitcher current={overview.interval} />}
                   {showResume && <ResumeSubscriptionButton planKey={planKey} />}

@@ -3,6 +3,7 @@ import { asCurrency, formatMinor } from "@/lib/currency";
 import { planLabel } from "@/lib/plan-label";
 import { plural, t, type Dict, type Locale } from "@/lib/i18n";
 import type { SummaryModel } from "@/lib/billing-summary";
+import { proFirstPaymentSentence } from "@/lib/discount-pro-copy";
 
 /**
  * The summary card at the top of Plan & Billing (plan-billing-redesign PR 6, Task 7; addendum 2026-12-14 section 2.2).
@@ -43,7 +44,7 @@ interface Fact {
   label: string;
   main: ReactNode;
   sub?: ReactNode;
-  /** The Next payment fact takes the whole row on a phone: its sentence is the longest. */
+  /** The Next charge fact takes the whole row on a phone: its sentence is the longest. */
   wide?: boolean;
 }
 
@@ -112,7 +113,7 @@ export function BillingSummary({
     });
   }
 
-  // Next payment
+  // Next charge
   const next = model.next;
   if (next.kind !== "none" || model.noSubscription) {
     const date = next.dateIso ? fmtDate(next.dateIso, locale) : "";
@@ -122,14 +123,21 @@ export function BillingSummary({
       main = t(dict, "billing.proUntil", { plan, date });
     } else if (next.kind === "trial") {
       if (next.amountMinor === null || next.listMinor === null) main = t(dict, "billing.summary.trialEnds", { date });
-      else if (next.discountPercent !== null) {
-        main = t(dict, "billing.summary.trialThenDiscount", {
+      else if (next.discountPercent !== null && next.discountMonths !== null && model.cadence !== null && model.cadence !== "free") {
+        // The sale's own sentence (lib/discount-pro-copy.ts decides "first month" / "first N monthly payments" / "first year"), over Stripe's
+        // upcoming-invoice figures rather than the one-seat catalogue price: a group of several organisations is invoiced for all of them.
+        main = t(dict, "billing.summary.trialThenSale", {
           date,
-          amount: money(next.amountMinor, model.currency),
-          percent: next.discountPercent,
-          list: money(next.listMinor, model.currency, per),
+          sale: proFirstPaymentSentence({
+            dict,
+            interval: model.cadence,
+            months: next.discountMonths,
+            first: money(next.amountMinor, model.currency),
+            then: money(next.listMinor, model.currency),
+          }),
         });
       } else main = t(dict, "billing.summary.trialThen", { date, amount: money(next.amountMinor, model.currency, per) });
+      if (next.discountPercent !== null) sub = t(dict, "billing.summary.chargeDiscount", { percent: next.discountPercent });
     } else if (next.kind === "charge") {
       main =
         next.amountMinor === null
@@ -142,7 +150,7 @@ export function BillingSummary({
       main = t(dict, "billing.summary.none");
       sub = t(dict, "billing.summary.noSubscription");
     }
-    facts.push({ id: "billing-summary-next", label: t(dict, "billing.summary.nextPayment"), main, sub, wide: true });
+    facts.push({ id: "billing-summary-next", label: t(dict, "billing.summary.nextCharge"), main, sub, wide: true });
   }
 
   // Card
