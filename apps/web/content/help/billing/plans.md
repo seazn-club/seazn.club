@@ -11,11 +11,11 @@ Every plan runs the same product. Scoring, scheduling, remote scoring from any p
 
 Open **Settings** and choose **Plan & Billing**.
 
-- **Current plan** names your plan and its status.
+- The card at the top names your plan and its status, and shows what **You pay**. For the person who pays, it also shows the **Next charge** with its date, the **Card** on file and how many organisations are **On this bill**, and offers the one action your plan needs next, such as **Change plan** or **Add a card**.
 - **Usage** has five bars: active competitions, public dashboards, team members, teams and clubs, each against your plan's limit. A bar shows how many you use of the limit, or "no limit" when your plan has none, and turns amber when it is nearly full. **Manage credits** under the bars opens your credits.
 - On Community, the person who pays for the organisation also sees **Upgrade to Pro**, with the two plans side by side.
 
-![The Upgrade to Pro section on Plan & Billing: a Community card with ticks for what it includes and crosses for branded exports, theme colour and live scores updating instantly, a Pro card listing what it adds, and the Start free trial button.](/help/billing/plans-upgrade.webp "What a Community organisation's payer sees on Plan & Billing.")
+![The Upgrade to Pro section on Plan & Billing: a Community card with ticks for what it includes and crosses for branded exports, theme colour and live scores updating instantly, and a Pro card with a Yearly and a Monthly price tile, each with its own Start free trial button, above the list of what Pro adds.](/help/billing/plans-upgrade.webp "What a Community organisation's payer sees on Plan & Billing.")
 
 ## The limits
 

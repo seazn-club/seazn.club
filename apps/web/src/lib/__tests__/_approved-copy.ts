@@ -318,6 +318,7 @@ export const APPROVED_EVENT_PASS_INVENTORY: string[] = [
 // in their own {{#onsale event_pass}} block, so the page stops offering a pass while it is off sale (lib/on-sale.ts). Nothing else on the page moved.
 // APPROVED 2026-12-13 by owner (plan-limits PR 4 D2 fix 1, M6): one paragraph added after 'When you reach a limit': how many courts stream at once, through the plan tokens (Community, Pro, Event Pass), and that an OBS stream does not count. Read in full; nothing else on the page moved.
 // Re-approved by the implementer 2026-12-15 (plan-billing-redesign PR 6, Task 8; owner read pending): the Usage bullet now names the five bars (competitions, dashboards, members, teams, clubs), "N of M" / "no limit", amber when nearly full, and the Manage credits link; the limits table gains Teams and Clubs rows (plan tokens teams.max, clubs.max, the same two the Usage bars read through getLimit); the Riverside example reads "2 of N" as the bar draws it. Read against components/billing-usage-bars.tsx and lib/billing-usage.ts.
+// Re-approved by the implementer 2026-12-15 (plan-billing-redesign PR 6, Task 17 docs sweep; owner read pending): the "See your plan" bullet now describes the summary card at the top (plan and status, You pay, Next charge, Card, On this bill, and the one action) instead of the removed "Current plan" card, and the upgrade picture's alt text names the two price tiles (surfaces 7 and 10).
 export const APPROVED_PLANS_INVENTORY: string[] = [
   // APPROVED 2026-12-14 by owner (plan-limits PR 5 E3b): the closing section, now 'When Pro is not enough' (two things no plan sells, switched on by our team, read against lib/feature-copy.ts STAFF_GRANTED_FEATURES). Read in full.
   // Re-approved by the implementer for the Enterprise removal, 2026-12-14 (plan-limits PR 5 E3b; owner read pending), Enterprise removed from every surface: the description (surface 2), the limits table (one column fewer: Community and Pro, every figure still a plan token), and the fee table's last row removed.
@@ -335,10 +336,10 @@ export const APPROVED_PLANS_INVENTORY: string[] = [
   "c5ef9bdb9a56ac07",
   "a1330a9ad92e694e",
   "fffb7fb8767c562c",
-  "c4a523618fddf525",
+  "811f08f8c505f9dc",
   "eeab9d246cbfed18",
   "30b74e6a4b004fc6",
-  "a64ebcd3955a998f",
+  "e8c5ad6b6af1b43f",
   "0a643f38160e341c",
   "81b84055a5d70271",
   "a20501ea0d945ea6",
@@ -666,6 +667,7 @@ export const APPROVED_ADD_ONS_INVENTORY: string[] = [
  */
 // RE-APPROVED 2026-12-10 (plan-limits C5), one surface: the FAQ 'Does an Event Pass count toward the subscription?' is gone with the credit it described
 // (a pass no longer counts toward Pro). Read against api/billing/checkout/route.ts and billing-events/subscriptions.ts.
+// Re-approved by the implementer 2026-12-15 (plan-billing-redesign PR 6, Task 17 docs sweep; owner read pending): the groups-panel picture's alt text also names the places left, which the recaptured panel now shows (surface 6).
 export const APPROVED_GROUPS_INVENTORY: string[] = [
   // Re-approved by the implementer for the Add-ons tab's fold into Plan & Billing, 2026-12-15 (plan-billing-redesign PR 6, Task 10; owner read pending): the two surfaces that named the panel's old heading ("Organisations on this bill", now "Who's on this bill", `billing.group.title`) and the Add-ons page the payer could open ("Plan & Billing and Credits" now); no billing claim moved.
   // Re-approved by the implementer for the Enterprise removal, 2026-12-14 (plan-limits PR 5 E3b; owner read pending), Enterprise removed from every surface: the 'Pro has room for' sentence (surface 9) and the fee table's last row removed.
@@ -674,7 +676,7 @@ export const APPROVED_GROUPS_INVENTORY: string[] = [
   "82ad58f71300bb0b",
   "79ff0430b6bd8934",
   "b4eb6c67893cc4fb",
-  "8b45f9ef48475913",
+  "ff4b4d3ba3a7b3bf",
   "960ffcbe3004ff7a",
   "005cddaa95e0d04e",
   "9449a508df1599fc",

@@ -9,7 +9,7 @@ A subscription is a **billing group**: one plan, one card and one invoice for ev
 
 The person who pays sees the bill under **Settings → Plan & Billing**, in **Who's on this bill**. From there you [add an organisation](/help/billing/add-an-organisation), [take one off](/help/billing/remove-an-organisation) or [hand the bill to someone else](/help/billing/hand-over-a-bill).
 
-![The payer's panel on a bill: each organisation with Remove from this bill, and the hand-over card](/help/billing/groups-panel.webp "The payer's view of a bill, with each organisation on it carrying Remove from this bill")
+![The payer's panel on a bill: each organisation with Remove from this bill, the places left, and the hand-over card](/help/billing/groups-panel.webp "The payer's view of a bill, with each organisation on it carrying Remove from this bill")
 
 ## What it costs
 
