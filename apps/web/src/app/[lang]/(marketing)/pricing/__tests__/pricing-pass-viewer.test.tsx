@@ -17,6 +17,8 @@ const h = vi.hoisted(() => ({
   /** The signed-in reader's resolved plan, their role in the active org and whether they pay its bill; null for a signed-out visitor. */
   viewer: null as null | { planKey: "community" | "pro"; role?: string; isPayer?: boolean },
   rows: [] as { plan_key: string; feature_key: string; bool_value: boolean | null; int_value: number | null }[],
+  /** The active organisation's competitions a pass could be bought for (the rows of `hasPassCandidate`'s query). */
+  candidates: [{ one: 1 }] as { one: number }[],
   discounts: { stream_credit_packs: null, pro: null, event_pass: null } as Record<
     "stream_credit_packs" | "pro" | "event_pass",
     { percent: number; couponId: string; months?: number } | null
@@ -24,16 +26,20 @@ const h = vi.hoisted(() => ({
 }));
 
 vi.mock("@/lib/discount-read", () => ({ activeDiscounts: async () => h.discounts }));
-// One `sql` for the plan table and for the payer lookup (`isOrgPayer`): told apart by the query's own text.
+// One `sql` for the plan table, the payer lookup (`isOrgPayer`) and the pass-candidate lookup (`hasPassCandidate`): told apart by the query's own text.
 vi.mock("@/lib/db", () => ({
-  sql: (strings: TemplateStringsArray) =>
-    Promise.resolve(
-      strings.join("?").includes("owner_user_id")
+  sql: (strings: TemplateStringsArray) => {
+    const q = strings.join("?");
+    return Promise.resolve(
+      q.includes("owner_user_id")
         ? h.viewer && h.viewer.isPayer !== false
           ? [{ owner_user_id: "user-1" }]
           : [{ owner_user_id: "someone-else" }]
-        : h.rows,
-    ),
+        : q.includes("competition_passes")
+          ? h.candidates
+          : h.rows,
+    );
+  },
 }));
 vi.mock("@/lib/currency-server", () => ({ preferredCurrency: async () => "usd" }));
 vi.mock("@/lib/auth", () => ({
@@ -145,6 +151,7 @@ const size = (divisions: number, entrants: number) => t(ui, "billing.pitch.size"
 
 afterEach(() => {
   h.viewer = null;
+  h.candidates = [{ one: 1 }];
   h.discounts = { stream_credit_packs: null, pro: null, event_pass: null };
 });
 
@@ -159,6 +166,18 @@ describe("/pricing's Event Pass ticket for a signed-in Pro reader", () => {
     expect(cta!.href, "their own bill's pass section: the console hides the pass under a paid plan").toBe(`${routes.billing("riverside")}#event-pass`);
     expect(anchorOf(markup, 'data-pass-cta-repeat="console"')?.text, "the phone-only repeat says the same").toBe(cta!.text);
     expect(anchorOf(markup, 'data-pass-cta-repeat="console"')?.href, "and goes to the same place").toBe(cta!.href);
+  });
+
+  // m3 (final review): the pass section on Plan & Billing draws only with a competition to buy for, so "Add a pass" for an owner with none landed on
+  // a page with no pass on it. That owner is sent to make the competition the pass is bought for.
+  it("a Pro owner with no competition a pass could be bought for is sent to create one, not to a pass section that is not drawn", async () => {
+    h.viewer = { planKey: "pro" };
+    h.candidates = [];
+    const markup = await render(TABLE);
+    const cta = anchorOf(markup, 'data-pass-column-cta="console"');
+    expect(cta, "the button is still offered").not.toBeNull();
+    expect(cta!.href).toBe(routes.competitionNew("riverside"));
+    expect(anchorOf(markup, 'data-pass-cta-repeat="console"')?.href, "and so is the phone repeat").toBe(routes.competitionNew("riverside"));
   });
 
   it("lists one comparison row per axis the pass beats Pro on, each with the pass's figure and Pro's, read from the plan table", async () => {
@@ -246,6 +265,22 @@ describe("/pricing's Event Pass ticket for a Pro reader Plan & Billing would not
     expect(pitchOf(markup)).toBeNull();
     expect(anchorOf(markup, "data-pass-column-cta")).toBeNull();
     expect(markup, "the visitor's ticket head: the pass-versus-Pro line").toContain("data-pass-vs-pro");
+  });
+});
+
+describe("/pricing's Event Pass ticket bullets for a Pro reader who cannot buy", () => {
+  // m4 (final review): the pass's fee bullet is written against Community ("2.5% ..., not 5%"). A Pro reader is shown the bullets when they are
+  // not pitched (a member who is not the owner), and that comparison is false for them: their own fee is 3%.
+  const communityFee = (bps: number) => t(enMarketing as unknown as Dict, "pricing.pass.f4", { fee: String(cellOf("event_pass", "registration.fee_bps") / 100), communityFee: String(bps / 100) });
+  const feeBullet = communityFee(cellOf("community", "registration.fee_bps"));
+
+  it("a visitor's ticket carries the fee bullet, and a Pro member who cannot buy is shown the other bullets without it", async () => {
+    const visitor = await render(TABLE);
+    expect(visitor, "premise: the visitor's ticket has the Community-framed fee bullet").toContain(feeBullet);
+    h.viewer = { planKey: "pro", role: "admin", isPayer: true };
+    const pro = await render(TABLE);
+    expect(pro, "the ticket's other bullets are still there").toContain(t(enMarketing as unknown as Dict, "pricing.pass.f3"));
+    expect(pro).not.toContain(feeBullet);
   });
 });
 

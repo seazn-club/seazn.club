@@ -101,6 +101,9 @@ export const FREE_CARD_BULLETS: readonly CardBullet[] = [
 // `exports` are true for Community (V310) and `dashboard.branding` — the org
 // theme colour — stays denied to the pass. The real grant is `exports.branded`.
 // The first four are also the home-page stub (ticketTiers slices them).
+/** The pass card's fee bullet, which compares the pass with COMMUNITY's rate: a surface drawing the card for a reader on a paid plan leaves it out. */
+export const PASS_FEE_BULLET_KEY = "pricing.pass.f4" as const;
+
 export const PASS_CARD_BULLETS: readonly CardBullet[] = [
   // v17 gap wave 7 (#298): "forever" was false. V328/V334 (`org_has_feature`)
   // bind the pass to the competition's OWN lifecycle — the pass arm drops out
@@ -129,7 +132,7 @@ export const PASS_CARD_BULLETS: readonly CardBullet[] = [
   // pound of entry fees THAN COMMUNITY. Quoting only the pass's own rate would
   // survive a change to community's and stop being a saving at all.
   {
-    key: "pricing.pass.f4",
+    key: PASS_FEE_BULLET_KEY,
     vars: {
       fee: [FEE_BPS_KEY, PASS_RUNG],
       communityFee: [FEE_BPS_KEY, "community"],

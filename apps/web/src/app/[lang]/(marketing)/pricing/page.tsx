@@ -26,6 +26,7 @@ import { PRICING_RAIL_SPORTS, pricingRailKey, PRICING_RAIL_FOOTER_KEY } from "@/
 import {
   FREE_CARD_BULLETS,
   PASS_CARD_BULLETS,
+  PASS_FEE_BULLET_KEY,
   PRO_CARD_BULLETS,
   capsPhrase,
   cardBullets,
@@ -46,7 +47,7 @@ import { getActiveOrgId, getCurrentUser, getUserOrgs } from "@/lib/auth";
 import { pickActiveOrg } from "@/lib/active-org";
 import { isPaidPlan, orgPlanKey } from "@/lib/entitlements";
 import { passCtaVariant, type PassCtaVariant } from "@/lib/pass-cta";
-import { canBuyPass, isOrgPayer } from "@/lib/pass-offerable";
+import { canBuyPass, hasPassCandidate, isOrgPayer } from "@/lib/pass-offerable";
 import { routes } from "@/lib/routes";
 import { passPitchAxes, pitchLead, pitchRows } from "@/lib/billing-pass-pitch";
 import { planLabel } from "@/lib/plan-label";
@@ -196,11 +197,18 @@ async function passColumnViewer(): Promise<PassColumnViewer> {
   // The same predicate Plan & Billing draws its pass offer from (lib/pass-offerable.ts): the org's owner, who pays its bill, with the pass on
   // sale. A reader it says no to (a member who is not the owner, a club inside someone else's group) is shown no pitch and no button.
   const canBuy = active !== null && canBuyPass({ role: active.role, isPayer: await isOrgPayer(active.id, user.id) });
+  // A paid reader's pass is bought on Plan & Billing: the console's competition list hides the pass under a paid plan, so `/dashboard` is a dead end for them.
+  // That section draws only with a competition to buy a pass for, so an owner with none is sent to create one (final review m3), not to a page with no pass.
+  const hasCandidate = paidPlanKey !== null && canBuy && active !== null ? await hasPassCandidate(active.id) : true;
   return {
     cta: passCtaVariant({ signedIn: true }),
     paidPlanKey,
-    // A paid reader's pass is bought on Plan & Billing: the console's competition list hides the pass under a paid plan, so `/dashboard` is a dead end for them.
-    href: paidPlanKey !== null && active !== null ? `${routes.billing(active.slug)}#event-pass` : "/dashboard",
+    href:
+      paidPlanKey !== null && active !== null
+        ? hasCandidate
+          ? `${routes.billing(active.slug)}#event-pass`
+          : routes.competitionNew(active.slug)
+        : "/dashboard",
     canBuy,
   };
 }
@@ -356,6 +364,9 @@ export default async function PricingPage({
   const passRows =
     passPitch !== null && passViewer.paidPlanKey !== null ? pitchRows(ui, lang, matrix, passViewer.paidPlanKey, passAxes) : [];
   const passPlanName = passViewer.paidPlanKey === null ? "" : planLabel(passViewer.paidPlanKey);
+  // The ticket's bullets are written against Community ("2.5% ..., not 5%"). A reader on a paid plan who is shown them (a member who cannot buy,
+  // so is not pitched) is not on Community, and that comparison is false for them: they get the bullets without the fee one (final review m4).
+  const passBullets = passViewer.paidPlanKey === null ? PASS_CARD_BULLETS : PASS_CARD_BULLETS.filter((b) => b.key !== PASS_FEE_BULLET_KEY);
   const proMonthly = formatMinor(proPrice("monthly", currency), currency); // price-site: sale the list figure ProPriceCard strikes beside the sale (sale={proSale} below)
   // The Pro sale (discount switch, Task 4). This page is public, so there is no group to judge: every visitor is shown the sale, and the
   // card says who it is for ("for new subscribers"). The signed-in surfaces (billing, the upgrade page, the paywalls) show it only to a group
@@ -694,7 +705,7 @@ export default async function PricingPage({
                       </ul>
                     ) : (
                       <ul className="grid flex-1 content-start gap-x-7 gap-y-3 text-[0.95rem] leading-snug text-[#463a60] sm:grid-cols-2 sm:gap-y-2.5 sm:text-[0.9rem] lg:grid-cols-3">
-                        {cardBullets(d, PASS_CARD_BULLETS, matrix, lang).map((f) => (
+                        {cardBullets(d, passBullets, matrix, lang).map((f) => (
                           <li key={f} className="flex gap-2.5">
                             <span aria-hidden className="mt-[3px] shrink-0 text-[#3f6212]">
                               ✓

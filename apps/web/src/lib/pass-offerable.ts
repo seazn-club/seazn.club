@@ -4,6 +4,7 @@
 // The org's OWNER who is also the organisation's PAYER (not a guest in another organisation's billing group), with the pass ON SALE (A3). A
 // covered organisation keeps its past purchases and loses only the offer; a non-owner member is never offered one. A guest owner is the owner
 // of an org whose bill someone else pays: `role === "owner"` and not the payer.
+import "server-only";
 import { sql } from "@/lib/db";
 import { onSale } from "@/lib/on-sale";
 
@@ -21,4 +22,22 @@ export async function isOrgPayer(orgId: string, userId: string): Promise<boolean
     join subscriptions s on s.id = o.subscription_id
     where o.id = ${orgId}`;
   return !!payer && payer.owner_user_id === userId;
+}
+
+/**
+ * Does the organisation have a competition a pass could be bought for? The same rows Plan & Billing's offer lists (`passCandidates` in
+ * app/o/[orgSlug]/settings/billing/page.tsx): active (draft, published or live), and none already holding a pass. That section draws only with
+ * one, so a button that points at it (/pricing's "Add a pass") must know first, or it lands on a page with no pass on it. Presence-only, like
+ * the page's own `not exists`: a staff-granted pass counts as held.
+ */
+export async function hasPassCandidate(orgId: string): Promise<boolean> {
+  const rows = await sql<{ one: number }[]>`
+    select 1 as one
+    from competitions c
+    where c.org_id = ${orgId}
+      and c.status in ('draft','published','live')
+      and not exists (
+        select 1 from competition_passes cp where cp.competition_id = c.id)
+    limit 1`;
+  return rows.length > 0;
 }
