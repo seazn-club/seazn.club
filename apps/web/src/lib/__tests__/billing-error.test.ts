@@ -3,7 +3,6 @@
 // sentence is only logged. Pure and happy path: the click-and-fetch states a user reaches are Task 16's e2e, because vitest here has no DOM.
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { billingErrorKey, postBilling, readBillingRefusal } from "../billing-error";
-import { passCheckoutErrorKey } from "../pass-ladder";
 import { CARD_DECLINED } from "../subscription-items";
 import uiEn from "@/dictionaries/en/ui.json";
 import uiEs from "@/dictionaries/es/ui.json";
@@ -15,16 +14,6 @@ const RAW = "No such coupon: 'x'";
 afterEach(() => vi.restoreAllMocks());
 
 describe("billingErrorKey", () => {
-  it("a 409 not_on_sale gives the sentence the caller opted in to, and never borrows the Event Pass wording for another sellable", () => {
-    const refused = { status: 409, code: "not_on_sale" };
-    // A pass site opts in with the pass ladder's own key; this proves the key IS the ladder's, so the opt-in cannot drift from it.
-    const passKey = "upgrade.buyError.notOnSale" as const;
-    expect(passKey).toBe(passCheckoutErrorKey(409, "not_on_sale"));
-    expect(billingErrorKey(refused, "billing.error.generic", passKey)).toBe(passKey);
-    // A surface that did not opt in (the credit-pack top-up) gets its own fallback.
-    expect(billingErrorKey(refused, "upgrade.buyError.generic")).toBe("upgrade.buyError.generic");
-  });
-
   it("a raw Stripe-shaped 502 gives the caller's own fallback, never the body's text (F6)", () => {
     vi.spyOn(console, "warn").mockImplementation(() => undefined);
     const refusal = readBillingRefusal("/api/billing/promo", { status: 502 }, { ok: false, error: RAW });
@@ -59,14 +48,13 @@ describe("billingErrorKey", () => {
     const keys = [
       billingErrorKey({ status: 400, code: "promo_invalid" }, fallback),
       billingErrorKey({ status: 400, code: "interval_preview_expired" }, fallback),
-      billingErrorKey({ status: 409, code: "not_on_sale" }, fallback, "upgrade.buyError.notOnSale"),
       billingErrorKey({ status: 409, code: CARD_DECLINED }, fallback),
       billingErrorKey({ status: 401 }, fallback),
       billingErrorKey({ status: 403 }, fallback),
       billingErrorKey({ status: 502 }, fallback),
       billingErrorKey({ status: null }, fallback),
     ];
-    expect(keys).toHaveLength(8);
+    expect(keys).toHaveLength(7);
     for (const key of keys) {
       for (const [locale, dict] of Object.entries({ en: uiEn, es: uiEs, fr: uiFr, nl: uiNl }) as [string, Record<string, string>][]) {
         expect(dict[key], `${locale} ${key}`).toBeTypeOf("string");
