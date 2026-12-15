@@ -332,6 +332,9 @@ export function CourtMultiPicker({
   const rowsById = new Map(allCourtRows(venues).map((r) => [r.id, r] as const));
   const atCap = maxSelected !== undefined && value.length >= maxSelected;
   const canReorder = !disabled && value.length > 1;
+  // Nothing left to order (a court was removed, the list was cleared from outside): leave the mode, or the chips come back
+  // in arrow mode the next time there are two. Adjusted during render, not in an effect, so no frame shows the stale mode.
+  if (reordering && !canReorder) setReordering(false);
   const isReordering = reordering && canReorder;
 
   // Review wave 2: the empty state is only correct when there is ALSO nothing
@@ -409,7 +412,8 @@ export function CourtMultiPicker({
       {value.length === 0 ? (
         <p className="text-sm text-slate-600">{noneSelectedLabel}</p>
       ) : (
-        <ol className="flex list-none flex-wrap gap-2">
+        // `list-none` (and Tailwind's reset) drops the list from the accessibility tree in Safari, so the role says it back.
+        <ol role="list" className="flex list-none flex-wrap gap-2">
           {value.map((id, i) => {
             const row = rowsById.get(id);
             const courtLabel = nameById[id] ?? unknownCourtLabel;
@@ -493,24 +497,24 @@ export function CourtMultiPicker({
             autoComplete="off"
             className={`input ${TARGET}`}
           />
+          {/* One live region for everything a keystroke or a click can add: the limit note and "Nothing matches". The
+              region is always in the DOM, so a line that appears inside it is announced. */}
           <div aria-live="polite">
             {limitShown && (
               <p data-testid="court-limit" className="text-sm text-slate-700">
                 {limitLabel}
               </p>
             )}
+            {shown.length === 0 && <p className="text-sm text-slate-600">{noMatchLabel(query.trim())}</p>}
           </div>
           {shown.length === 0 ? (
-            <div className="text-sm text-slate-600">
-              <p>{noMatchLabel(query.trim())}</p>
-              <Link
-                href={directoryVenuesHref}
-                prefetch={false}
-                className="inline-flex min-h-11 items-center font-medium text-purple-700 hover:underline"
-              >
-                {directoryLinkLabel} →
-              </Link>
-            </div>
+            <Link
+              href={directoryVenuesHref}
+              prefetch={false}
+              className="inline-flex min-h-11 items-center text-sm font-medium text-purple-700 hover:underline"
+            >
+              {directoryLinkLabel} →
+            </Link>
           ) : (
             <ul className="divide-y divide-slate-200 overflow-hidden rounded-xl border border-slate-200 bg-white">
               {shown.map(({ venue, courts }) => {
@@ -527,6 +531,7 @@ export function CourtMultiPicker({
                       type="button"
                       data-testid="court-venue"
                       data-venue-id={venue.id}
+                      data-focus={`venue:${venue.id}`}
                       aria-expanded={open}
                       aria-controls={bodyId}
                       onClick={() => toggleOpen(venue.id)}
@@ -548,14 +553,18 @@ export function CourtMultiPicker({
                       <button
                         type="button"
                         data-testid="court-pick-all"
+                        data-focus={`pickall:${venue.id}`}
                         disabled={disabled || (!allPicked && atCap)}
-                        onClick={() =>
+                        onClick={() => {
+                          // Stopping at the limit disables this very button, and a disabled button loses focus: hand it to the
+                          // venue's own row (always enabled) when this one cannot keep it.
+                          focusAfter.current = [`pickall:${venue.id}`, `venue:${venue.id}`];
                           onChange(
                             allPicked
                               ? value.filter((id) => !ids.includes(id))
                               : pickAllCourts(value, ids, maxSelected),
-                          )
-                        }
+                          );
+                        }}
                         className={`${TARGET} -ms-1 px-1 text-sm font-semibold text-purple-700 hover:underline disabled:opacity-50`}
                       >
                         {allPicked ? removeAllLabel : pickAllLabel(ids.length)}
