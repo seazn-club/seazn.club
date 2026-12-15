@@ -170,16 +170,40 @@ export function monogramInk(colour: string | null | undefined): { bg: string; in
  * FNV-1a over the normalised name: trimmed and lower-cased, so "Valley FC" and
  * "valley fc " are one entity rather than two colours. `Math.imul` keeps the
  * multiply in 32-bit, which is what makes this stable across engines.
+ *
+ * NAMESAKES (P1 g5). The same rule makes two entrants of ONE division with the
+ * same name ("Ana Silva" twice) the same colour, and on a fixtures list that
+ * was two identical blue "AS" tiles. The name still decides the colour — what
+ * a caller can add is `slotOffset`, the number of palette slots to move on from
+ * the name's own, so the namesakes of one name wear DIFFERENT slots. Nothing
+ * here knows who the namesakes are: `namesake-colours.ts` ranks them (by
+ * entrant id) from the division's own entrant list, and a producer carries each
+ * one's rank to `EntityLogo`'s `colourStep`. Offset 0, the default, is
+ * byte-for-byte today's colour, which is what keeps every unique name as it was.
  */
-const AUTO_PALETTE = [
+export const AUTO_PALETTE = [
   "#2563eb", "#d6336c", "#0f766e", "#c05621",
   "#6b46c1", "#b7791f", "#9b2c2c", "#2f855a",
   "#1e40af", "#a21caf", "#0e7490", "#b45309",
   "#4c1d95", "#7c2d12", "#166534", "#be123c",
 ] as const;
 
-export function autoColour(name: string): string {
-  const key = name.trim().toLowerCase();
+/** What makes two names "the same entity" to `autoColour`: trimmed and
+ *  lower-cased. Exported so the namesake rule groups by EXACTLY the key the
+ *  colour is derived from — one authority, never a second copy of the rule that
+ *  could drift from it. */
+export function autoColourKey(name: string): string {
+  return name.trim().toLowerCase();
+}
+
+export function autoColour(name: string, slotOffset = 0): string {
+  // A rank is a whole, non-negative number and nothing else. Refused loudly
+  // rather than wrapped: a negative or fractional offset would index off the
+  // palette, and `AUTO_PALETTE[i]!` below would paint `undefined`.
+  if (!Number.isInteger(slotOffset) || slotOffset < 0) {
+    throw new RangeError(`autoColour: slotOffset must be a whole number >= 0, got ${String(slotOffset)}`);
+  }
+  const key = autoColourKey(name);
   let h = 0x811c9dc5;
   for (let i = 0; i < key.length; i++) {
     h ^= key.charCodeAt(i);
@@ -205,8 +229,10 @@ export function autoColour(name: string): string {
   h = Math.imul(h, 0x2545f491);
   h ^= h >>> 15;
   // `>>> 0` before the modulo: `Math.imul` returns a SIGNED 32-bit int, and a
-  // negative remainder would index off the front of the array.
-  return AUTO_PALETTE[(h >>> 0) % AUTO_PALETTE.length]!;
+  // negative remainder would index off the front of the array. The offset
+  // WRAPS: a 17th namesake lands where the first did (the palette has sixteen
+  // entries), a limit `namesake-colours.ts` states rather than hides.
+  return AUTO_PALETTE[((h >>> 0) % AUTO_PALETTE.length + slotOffset) % AUTO_PALETTE.length]!;
 }
 
 export function EntityLogo({
@@ -214,6 +240,7 @@ export function EntityLogo({
   name,
   orgName,
   colour,
+  colourStep,
   size = 20,
   className = "",
 }: {
@@ -229,6 +256,14 @@ export function EntityLogo({
    * the chain is then exactly what it was before the arm was added.
    */
   colour?: string | null;
+  /**
+   * NAMESAKES (P1 g5): how many palette slots on from the NAME's own colour the
+   * derived tile is painted, when another entrant of the same division shares
+   * this one's name (`namesake-colours.ts` ranks them). Read by the LAST arm
+   * only — a badge, a colour of the entity's own and the org mark all still win —
+   * and absent/undefined is today's colour, byte for byte.
+   */
+  colourStep?: number;
   size?: 20 | 24 | 32 | 40;
   className?: string;
 }) {
@@ -272,7 +307,7 @@ export function EntityLogo({
   // falling through to a grey tile that identifies nothing. Last in the chain,
   // so a real colour and a real badge both still win — this never overrides
   // what an organiser chose, it only fills the case where nothing was chosen.
-  const auto = monogramInk(autoColour(name));
+  const auto = monogramInk(autoColour(name, colourStep));
   return (
     <span
       aria-hidden
