@@ -50,11 +50,15 @@ export function AdvancedToolsPanel({
   label: string;
   warning: string;
   children: ReactNode;
-  /** Keep the body shown whatever the toggle says: a failed run's note lives inside and must be seen. */
+  /** Opens the body when it turns true: a failed run's note lives inside and must be seen. The toggle still closes it. */
   forceOpen?: boolean;
 }) {
-  const [picked, setPicked] = useState(false);
-  const open = picked || forceOpen;
+  const [open, setOpen] = useState(forceOpen);
+  const [wasForced, setWasForced] = useState(forceOpen);
+  if (forceOpen !== wasForced) {
+    setWasForced(forceOpen);
+    if (forceOpen) setOpen(true);
+  }
   const bodyId = useId();
   return (
     <>
@@ -63,7 +67,7 @@ export function AdvancedToolsPanel({
         data-testid="board-advanced-toggle"
         aria-expanded={open}
         aria-controls={bodyId}
-        onClick={() => setPicked(!open)}
+        onClick={() => setOpen(!open)}
         className={`btn btn-ghost min-h-11 px-3 py-1.5 text-xs ${open ? "bg-purple-100" : ""}`}
       >
         {label}

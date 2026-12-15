@@ -1291,6 +1291,9 @@ export function ScheduleBoard({
 
   // What the whole-day shift will move on the day shown: `bulkMove` reads the full board, so this does too.
   const shiftCount = dayMoveCount(actions.board, day);
+  const lockedOnDay = actions.board.filter(
+    (f) => f.schedule_locked && f.scheduled_at !== null && dayKey(f.scheduled_at) === day && boardMovable(f),
+  ).length;
 
   // Auto-schedule's button, first in the Advanced panel's joined group, whatever the stage holds.
   // #465: every action carries a stable id. Not tidiness — `board.autoSchedule`
@@ -2118,12 +2121,15 @@ export function ScheduleBoard({
         onCancel={() => setPendingAction(null)}
       >
         {shiftPending && (
-          <p>
-            {plural(shiftPending.minutes < 0 ? "board.confirm.shiftEarlier" : "board.confirm.shiftLater", shiftPending.count, {
-              day: dayLabel(shiftPending.day, locale),
-              minutes: Math.abs(shiftPending.minutes),
-            })}
-          </p>
+          <>
+            <p>
+              {plural(shiftPending.minutes < 0 ? "board.confirm.shiftEarlier" : "board.confirm.shiftLater", shiftPending.count, {
+                day: dayLabel(shiftPending.day, locale),
+                minutes: Math.abs(shiftPending.minutes),
+              })}
+            </p>
+            {lockedOnDay > 0 && <p>{plural("board.lockedStaysConfirm", lockedOnDay)}</p>}
+          </>
         )}
       </ConfirmDialog>
 

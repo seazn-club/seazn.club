@@ -184,7 +184,7 @@ for (const width of [1280, 320]) {
     await page.getByRole("button", { name: "+15m", exact: true }).click();
     // The shift asks first and names how many matches move: every card of the day but the held one.
     await expect(page.getByTestId("board-shift")).toContainText(
-      new RegExp(`All ${seed.fixtureCount - 1} matches on .* will start 15 minutes later\\.`),
+      new RegExp(`${seed.fixtureCount - 1} matches on .* will start 15 minutes later\\.`),
     );
     await page.getByTestId("board-shift-confirm").click();
 

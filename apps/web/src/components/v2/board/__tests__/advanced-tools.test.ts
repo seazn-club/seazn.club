@@ -10,6 +10,7 @@ describe("handTimedAtRisk", () => {
     scheduled_at: "2027-01-09T09:20:00Z",
     schedule_source: "manual",
     schedule_locked: false,
+    status: "scheduled",
     ...o,
   });
 
@@ -20,6 +21,7 @@ describe("handTimedAtRisk", () => {
       f({ schedule_source: "auto" }), // placed by the solver: not hand-timed
       f({ scheduled_at: null }), // not on the board
       f({ stage_id: "s2" }), // another stage
+      f({ status: "decided" }), // finished: no tool moves it
     ];
     expect(handTimedAtRisk(fixtures, "s1")).toBe(1);
   });
@@ -27,7 +29,7 @@ describe("handTimedAtRisk", () => {
 
 describe("dayMoveCount", () => {
   // 10:00 UTC on both days: the same local day in every zone from UTC-10 to UTC+13.
-  const f = (o: object) => ({ scheduled_at: "2027-01-09T10:00:00Z", status: "scheduled", ...o });
+  const f = (o: object) => ({ scheduled_at: "2027-01-09T10:00:00Z", status: "scheduled", schedule_locked: false, ...o });
 
   it("counts what the whole-day shift will really move on that day", () => {
     const fixtures = [
@@ -36,6 +38,7 @@ describe("dayMoveCount", () => {
       f({ scheduled_at: "2027-01-09T10:40:00Z" }),
       f({ status: "in_progress" }), // not a scheduled match: refused, so not counted
       f({ held: true }), // holds a result: the shift passes over it
+      f({ schedule_locked: true }), // locked: keeps its time
       f({ scheduled_at: "2027-01-10T10:00:00Z" }), // another day
       f({ scheduled_at: null }), // not on the board
     ];

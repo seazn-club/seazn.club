@@ -858,7 +858,7 @@ export function useBoardActions(
   const shiftDay = useCallback(
     (day: string, minutes: number) =>
       bulkMove((f) =>
-        dayKey(f.scheduled_at as string) !== day
+        dayKey(f.scheduled_at as string) !== day || f.schedule_locked
           ? null
           : {
               scheduled_at: new Date(
