@@ -1,0 +1,254 @@
+// The billing page's summary card, as pure functions (plan-billing-redesign PR 6, Task 7; addendum 2026-12-14 section 2.2).
+//
+// Three questions, answered here and rendered by `components/billing-summary.tsx`:
+//   1. `summaryAction`: which ONE control does this state need? The page builds that real control (Resume, Retry, Downgrade, the lime
+//      checkout button, or an anchor link) and hands it to the card; nothing here knows how a control looks.
+//   2. `nextCharge`: what is the next charge, amount first? Every figure is Stripe's upcoming invoice (`BillingOverview.upcoming`); nothing is
+//      computed from a price or a coupon on our side. `amountMinor` is the invoice TOTAL with the account credit NOT netted, so the card
+//      never says the card is charged: it says what the next invoice is.
+//   3. `summaryModel`: everything the card prints, composed from the two above plus the plan, the card and the organisation numbers.
+//
+// No Stripe, DB or React imports: every branch is unit-tested (lib/__tests__/billing-summary.test.ts).
+import { discountUnspent, type BillingInterval, type DiscountSummary, type UpcomingInvoice } from "@/lib/billing-manage";
+import type { PaymentMethodRow } from "@/lib/billing-cards";
+import type { OrgFacts } from "@/lib/billing-group-view";
+import type { PlanKey } from "@/lib/types";
+
+/**
+ * Who is looking. `payer` pays for a paid plan; `community` is a payer whose plan is free; `covered` is anyone who does not pay for this
+ * organisation (a guest owner inside someone else's group, or a member): they see the plan and, for a guest owner, who pays, and no
+ * control, because every control on the card is the payer's.
+ */
+export type SummaryViewer = "payer" | "community" | "covered";
+
+export type SummaryActionId = "changePlan" | "keepPlan" | "retryPayment" | "addCard" | "downgrade" | "restore" | "startTrial" | "goPro";
+
+export interface SummaryActionInput {
+  viewer: SummaryViewer;
+  isPaid: boolean;
+  planLapsed: boolean;
+  status: string;
+  hasStripeSubscription: boolean;
+  cancelAtPeriodEnd: boolean;
+  hasCard: boolean;
+  hasOpenInvoice: boolean;
+  trialAvailable: boolean;
+}
+
+/**
+ * The ONE action a state offers (addendum 2.2, controller ruling R2). The first match wins. Updating the card is not a summary action: it
+ * lives in Payment and invoices (`#payment-methods`). Cancel subscription and Switch to yearly stay in Your plan.
+ */
+export function summaryAction(s: SummaryActionInput): SummaryActionId | null {
+  if (s.viewer === "covered") return null;
+  // Community (a payer whose plan is free): the trial while it is still on offer, Go Pro once it is spent.
+  if (s.viewer === "community" || !s.isPaid) return s.trialAvailable ? "startTrial" : "goPro";
+  if (s.hasStripeSubscription) {
+    if (s.cancelAtPeriodEnd) return "keepPlan";
+    if (s.status === "past_due" && s.hasOpenInvoice) return "retryPayment";
+    if (!s.hasCard) return "addCard";
+    return "changePlan";
+  }
+  // Paid with no live Stripe subscription (a staff comp, or a departed organisation's dead id): nothing to change or retry.
+  if (!s.hasCard) return s.planLapsed ? "restore" : "addCard";
+  return "downgrade";
+}
+
+export type NextChargeKind = "charge" | "trial" | "ending" | "none";
+
+export interface NextChargeInput {
+  status: string;
+  planLapsed: boolean;
+  cancelAtPeriodEnd: boolean;
+  periodEndIso: string | null;
+  trialEndIso: string | null;
+  upcoming: UpcomingInvoice | null;
+  /** The percent of the discount the next invoice still carries; null when none is attached or it is spent (see `discountUnspent`). */
+  discountPercent: number | null;
+}
+
+export interface NextCharge {
+  kind: NextChargeKind;
+  /** The next invoice's total in minor units; null when Stripe could not be asked, and for an ending or absent charge. */
+  amountMinor: number | null;
+  /** The next invoice's list amount (before the discount); null when `amountMinor` is. */
+  listMinor: number | null;
+  discountPercent: number | null;
+  dateIso: string | null;
+}
+
+const NO_FIGURES = { amountMinor: null, listMinor: null, discountPercent: null } as const;
+
+/**
+ * What the next charge reads. A lapsed plan, a cancelled or suspended row has none; a subscription set to cancel names the date it ends;
+ * a trial names the day it ends and, when Stripe's preview is known, the first payment after it; an active subscription names the next
+ * invoice's amount and the period's end. With no upcoming invoice the card falls back to the date alone (never a guessed amount).
+ */
+export function nextCharge(s: NextChargeInput): NextCharge {
+  const none: NextCharge = { kind: "none", ...NO_FIGURES, dateIso: null };
+  if (s.planLapsed || s.status === "canceled" || s.status === "suspended") return none;
+  if (s.cancelAtPeriodEnd && s.periodEndIso) return { kind: "ending", ...NO_FIGURES, dateIso: s.periodEndIso };
+  if (s.status === "trialing") {
+    if (!s.trialEndIso) return none;
+    if (!s.upcoming) return { kind: "trial", ...NO_FIGURES, dateIso: s.trialEndIso };
+    return {
+      kind: "trial",
+      amountMinor: s.upcoming.amountMinor,
+      listMinor: s.upcoming.listMinor,
+      discountPercent: s.discountPercent,
+      dateIso: s.trialEndIso,
+    };
+  }
+  if (!s.periodEndIso) return none;
+  if (!s.upcoming) return { kind: "charge", ...NO_FIGURES, dateIso: s.periodEndIso };
+  return {
+    kind: "charge",
+    amountMinor: s.upcoming.amountMinor,
+    listMinor: s.upcoming.listMinor,
+    discountPercent: s.discountPercent,
+    dateIso: s.periodEndIso,
+  };
+}
+
+/** What the viewer pays for the plan: the recurring list amount, or why it is nothing. */
+export type YouPay =
+  | { kind: "amount"; amountMinor: number; currency: string; per: "mo" | "yr" }
+  | { kind: "nothing" }
+  | { kind: "trial"; untilIso: string | null }
+  | { kind: "ended"; untilIso: string | null }
+  | { kind: "unknown" };
+
+/** The card fact: the default card, a card known to exist but not readable, or none (with the day a trial needs one by). */
+export type SummaryCard =
+  | { kind: "card"; brand: string; last4: string; expMonth: number; expYear: number }
+  | { kind: "onFile" }
+  | { kind: "none"; addBeforeIso: string | null };
+
+export interface SummaryInput {
+  viewer: SummaryViewer;
+  /** The plan the subscription row names (the lapsed notes name it). */
+  rowPlanKey: PlanKey;
+  /** The plan the card names: the resolver's when the plan has lapsed, the row's otherwise. */
+  displayPlanKey: PlanKey;
+  isPaid: boolean;
+  planLapsed: boolean;
+  status: string;
+  hasStripeSubscription: boolean;
+  cancelAtPeriodEnd: boolean;
+  trialAvailable: boolean;
+  /** Whole days to the trial's end, or null when there is none. Read by the page against the clock, so this module stays pure. */
+  trialDaysLeft: number | null;
+  periodEndIso: string | null;
+  trialEndIso: string | null;
+  interval: BillingInterval | null;
+  /** The saved cards, default first (empty when none or unreadable: `cardsUnavailable` tells those apart). */
+  cards: PaymentMethodRow[];
+  cardsUnavailable: boolean;
+  /** `subscriptions.has_payment_method`: the mirror, which still knows when the live read of the cards failed. */
+  mirrorHasCard: boolean;
+  hasOpenInvoice: boolean;
+  upcoming: UpcomingInvoice | null;
+  discount: DiscountSummary | null;
+  creditMinor: number;
+  currency: string;
+  /** Null until the "Who's on this bill" section's helper fills it; the card hides the fact while it is null. */
+  orgs: OrgFacts | null;
+  /** Set only for a guest owner: the payer's display name (null when it is unknown). Nobody else is told who pays. */
+  coveredBy: { payerName: string | null } | null;
+}
+
+export interface SummaryModel {
+  viewer: SummaryViewer;
+  planKey: PlanKey;
+  /** The status chip: `lapsed` when the plan has lapsed, the subscription's status otherwise. */
+  statusKey: string;
+  /** How the plan is billed; `free` for Community; null when Stripe did not say. */
+  cadence: BillingInterval | "free" | null;
+  trialDaysLeft: number | null;
+  /** Set while the plan has lapsed: which note to print and whether the viewer is the one who can resubscribe. */
+  lapsed: { kind: "trial" | "expired"; plan: PlanKey; dateIso: string | null; forPayer: boolean } | null;
+  youPay: YouPay;
+  next: NextCharge;
+  /** Null for a viewer who is not billed: they are not shown a card. */
+  card: SummaryCard | null;
+  orgs: OrgFacts | null;
+  creditMinor: number;
+  currency: string;
+  action: SummaryActionId | null;
+  covered: { payerName: string | null } | null;
+  /** True while the last payment failed and Retry payment is the action: the card prints the failed-payment sentence. */
+  paymentFailed: boolean;
+  /** A paid plan with no card subscription behind it (a staff comp): the card says so instead of showing a next charge. */
+  noSubscription: boolean;
+}
+
+function cardFact(i: SummaryInput, hasCard: boolean): SummaryCard {
+  const first = i.cards[0];
+  if (first) return { kind: "card", brand: first.brand, last4: first.last4, expMonth: first.expMonth, expYear: first.expYear };
+  // The list is empty both when there is no card and when it could not be read; the mirror still knows which.
+  if (hasCard) return { kind: "onFile" };
+  return { kind: "none", addBeforeIso: i.status === "trialing" && !i.planLapsed ? i.trialEndIso : null };
+}
+
+function youPayFact(i: SummaryInput): YouPay {
+  if (i.viewer !== "payer" || !i.isPaid || i.planLapsed || !i.hasStripeSubscription) return { kind: "nothing" };
+  if (i.status === "trialing") return { kind: "trial", untilIso: i.trialEndIso };
+  if (i.cancelAtPeriodEnd) return { kind: "ended", untilIso: i.periodEndIso };
+  // The recurring figure is the invoice's list amount (before the first-payments sale), per the plan's own interval.
+  if (!i.upcoming || !i.interval) return { kind: "unknown" };
+  return { kind: "amount", amountMinor: i.upcoming.listMinor, currency: i.upcoming.currency, per: i.interval === "annual" ? "yr" : "mo" };
+}
+
+/** Everything the summary card prints, from the facts the page already read. */
+export function summaryModel(i: SummaryInput): SummaryModel {
+  const hasCard = i.cardsUnavailable || i.cards.length === 0 ? i.mirrorHasCard : true;
+  const action = summaryAction({
+    viewer: i.viewer,
+    isPaid: i.isPaid,
+    planLapsed: i.planLapsed,
+    status: i.status,
+    hasStripeSubscription: i.hasStripeSubscription,
+    cancelAtPeriodEnd: i.cancelAtPeriodEnd,
+    hasCard,
+    hasOpenInvoice: i.hasOpenInvoice,
+    trialAvailable: i.trialAvailable,
+  });
+  const billed = i.viewer !== "covered";
+  // Community has no next charge, whatever its row's period columns say.
+  const next = billed && i.isPaid
+    ? nextCharge({
+        status: i.status,
+        planLapsed: i.planLapsed,
+        cancelAtPeriodEnd: i.cancelAtPeriodEnd,
+        periodEndIso: i.periodEndIso,
+        trialEndIso: i.trialEndIso,
+        upcoming: i.upcoming,
+        discountPercent: discountUnspent(i.discount, i.upcoming) ? (i.discount?.percentOff ?? null) : null,
+      })
+    : ({ kind: "none", ...NO_FIGURES, dateIso: null } as NextCharge);
+  return {
+    viewer: i.viewer,
+    planKey: i.displayPlanKey,
+    statusKey: i.planLapsed ? "lapsed" : i.status,
+    cadence: !i.isPaid || i.planLapsed ? "free" : i.interval,
+    trialDaysLeft: !i.planLapsed && i.status === "trialing" ? i.trialDaysLeft : null,
+    lapsed: i.planLapsed
+      ? {
+          kind: i.status === "trialing" && i.trialEndIso ? "trial" : "expired",
+          plan: i.rowPlanKey,
+          dateIso: i.trialEndIso,
+          forPayer: i.viewer !== "covered",
+        }
+      : null,
+    youPay: youPayFact(i),
+    next,
+    card: billed ? cardFact(i, hasCard) : null,
+    orgs: i.orgs,
+    creditMinor: billed ? i.creditMinor : 0,
+    currency: i.currency,
+    action,
+    covered: i.coveredBy,
+    paymentFailed: action === "retryPayment",
+    noSubscription: billed && i.isPaid && !i.planLapsed && !i.hasStripeSubscription,
+  };
+}

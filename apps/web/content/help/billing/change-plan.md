@@ -19,7 +19,7 @@ No card is needed to start.
 
 While a sale on Pro is running and your billing group has never had Pro, the buttons show what you pay first and then the usual price, and a line under the price says **The discount applies to your first payment, after your trial.** When the sale lasts more than one month, the line names the payments it covers instead: your first N monthly payments, or your first year if you pay yearly, and the monthly button says how many. The free trial does not change. The discount starts with the invoice at the end of the trial and covers the payments the sale names. Every renewal after that is at the full price. A checkout that carries the sale has no promotion-code box. A group that has had Pro before, even only a free trial, may still see the sale on the pricing page, but it pays the usual price and its checkout keeps the box.
 
-While the trial runs, **Current plan** shows **Pro** and the days left, for example **10 days remaining in trial**. With no card on file it also shows **Add a card to keep Pro →**. With a card on file it says **Card on file — Pro continues after the trial.** If the trial ends with no card on file, your organisation moves to Community. Nothing is deleted. See [downgrading to Community](/help/billing/downgrade).
+While the trial runs, the card at the top of the page shows **Pro**, the days left, for example **10 days remaining in trial**, and the day the trial ends. With no card on file its **Card** line says **None on file** and its button is **Add a card**, which takes you to **Payment methods**. With a card on file the **Card** line names it. If the trial ends with no card on file, your organisation moves to Community. Nothing is deleted. See [downgrading to Community](/help/billing/downgrade).
 
 ## Switch between monthly and yearly
 
@@ -50,7 +50,7 @@ If your Pro plan was set up by our team rather than bought through checkout, **P
 
 If a renewal payment fails, your status shows **Past Due** and your organisation stays on its plan. **Retry payment** charges the open invoice again. Update your card under **Payment methods** first if it has expired.
 
-If the payment is still not made 14 days after the plan became past due, your organisation moves to Community. **Current plan** then shows **Community**, the status **Expired**, the line **Your Pro plan has lapsed. Subscribe to restore it.** and the button **Subscribe to restore Pro**.
+If the payment is still not made 14 days after the plan became past due, your organisation moves to Community. The card at the top then shows **Community**, the status **Expired** and the line **Your Pro plan has lapsed. Subscribe to restore it.** **Upgrade to Pro**, lower on the page, is the way back.
 
 ## Cards, address and invoices
 

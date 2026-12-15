@@ -1,0 +1,181 @@
+// <BillingSummary>: the card at the top of Plan & Billing (plan-billing-redesign PR 6, Task 7).
+//
+// Rendered through react-dom/server (vitest runs `environment: "node"`, no DOM). The model comes from the REAL `summaryModel` fed with
+// fixtures shaped like Task 1's measured Stripe preview (a 35 percent sale on a 128.99 annual list invoice reads 83.84, 45.15 off), so the
+// producer and this consumer meet. Sentences are expected from the dictionary the component reads; the figures are the literals above.
+// Happy path only (owner 12-14). Another sport: N/A, a billing summary has no sport input.
+import { describe, expect, it } from "vitest";
+import { renderToStaticMarkup } from "react-dom/server";
+import { BillingSummary } from "@/components/billing-summary";
+import { discountSummary, upcomingFrom } from "@/lib/billing-manage";
+import { summaryModel, type SummaryInput } from "@/lib/billing-summary";
+import { t } from "@/lib/i18n-runtime";
+import type { Dict } from "@/lib/i18n-constants";
+import enUi from "@/dictionaries/en/ui.json";
+import esUi from "@/dictionaries/es/ui.json";
+import frUi from "@/dictionaries/fr/ui.json";
+import nlUi from "@/dictionaries/nl/ui.json";
+
+const UI = { en: enUi, es: esUi, fr: frUi, nl: nlUi } as unknown as Record<"en" | "es" | "fr" | "nl", Dict>;
+const dictOf = (l: keyof typeof UI): Dict => ({ ...(enUi as unknown as Dict), ...UI[l] }) as Dict;
+const EN = dictOf("en");
+
+/** The markup as a reader gets it: React splits text into spans, and the sentences are what a person reads. */
+const plain = (html: string) =>
+  html
+    .replace(/<!-- -->/g, "")
+    .replace(/<[^>]+>/g, " ")
+    .replace(/&#x27;|&#39;/g, "'")
+    .replace(/&amp;/g, "&")
+    .replace(/\s+/g, " ")
+    .trim();
+
+const CARD = { id: "pm_1", brand: "visa", last4: "4242", expMonth: 8, expYear: 2028, isDefault: true, copyIds: ["pm_1"] };
+const PLAIN = upcomingFrom({ total: 2248, subtotal: 2248, currency: "usd", total_discount_amounts: [] });
+const SALE = upcomingFrom({ total: 8384, subtotal: 12899, currency: "usd", total_discount_amounts: [{ amount: 4515 }] });
+const SALE_COUPON = discountSummary([
+  { id: "di_5", source: { type: "coupon", coupon: { id: "co_5", name: "Pro sale", percent_off: 35, duration: "once" } }, promotion_code: null },
+]);
+
+const ACTIVE: SummaryInput = {
+  viewer: "payer",
+  rowPlanKey: "pro",
+  displayPlanKey: "pro",
+  isPaid: true,
+  planLapsed: false,
+  status: "active",
+  hasStripeSubscription: true,
+  cancelAtPeriodEnd: false,
+  trialAvailable: false,
+  trialDaysLeft: null,
+  periodEndIso: "2026-12-28T10:00:00.000Z",
+  trialEndIso: null,
+  interval: "monthly",
+  cards: [CARD],
+  cardsUnavailable: false,
+  mirrorHasCard: true,
+  hasOpenInvoice: false,
+  upcoming: PLAIN,
+  discount: null,
+  creditMinor: 0,
+  currency: "usd",
+  orgs: { onBill: 2, max: 5, placesLeft: 3, unlimited: false, needMoreLine: "none" },
+  coveredBy: null,
+};
+
+const render = (over: Partial<SummaryInput>, action: React.ReactNode | null = null, locale: keyof typeof UI = "en") =>
+  renderToStaticMarkup(<BillingSummary model={summaryModel({ ...ACTIVE, ...over })} dict={dictOf(locale)} locale={locale} action={action} />);
+
+describe("<BillingSummary>: the four facts and the one action", () => {
+  it("an active monthly payer: plan, what they pay, the next payment with its amount, the card, and the organisations", () => {
+    const html = render({}, <button>Change plan</button>);
+    const text = plain(html);
+    expect(html).toContain('data-testid="billing-summary"');
+    expect(html, "the tour's anchor moved here").toContain('data-tour="billing-plan"');
+    expect(html).toContain('<span class="text-xl font-bold text-slate-800">Pro</span>');
+    expect(text).toContain("You pay $22.48/mo");
+    expect(text, "amount first, then the date").toContain("Next payment $22.48 on Dec 28, 2026");
+    expect(text).toContain("Card Visa ending 4242 Expires 08/28");
+    expect(text).toContain(t(EN, "billing.summary.orgsOf", { count: 2, max: 5 }));
+    for (const id of ["billing-summary-pay", "billing-summary-next", "billing-summary-card", "billing-summary-orgs", "billing-summary-cta"]) {
+      expect(html, id).toContain(`data-testid="${id}"`);
+    }
+    expect(html.match(/<button/g)?.length, "exactly one control in the card").toBe(1);
+  });
+
+  it("never says the card is charged: the invoice total is not netted against the credit", () => {
+    const text = plain(render({ creditMinor: 1000 }));
+    expect(text).not.toMatch(/charged to/i);
+    expect(text).toContain(t(EN, "billing.credit", { amount: "$10" }));
+  });
+
+  it("a trial with no card: the end date, the discounted first payment, the list price after it, and when to add a card", () => {
+    const text = plain(
+      render({
+        status: "trialing",
+        trialEndIso: "2026-12-28T10:00:00.000Z",
+        trialDaysLeft: 14,
+        interval: "annual",
+        cards: [],
+        mirrorHasCard: false,
+        discount: SALE_COUPON,
+        upcoming: SALE,
+        orgs: null,
+      }),
+    );
+    expect(text).toContain("Trial ends Dec 28, 2026 · then $83.84 (35% off your first payment), then $128.99/yr");
+    expect(text).toContain("Nothing today Free until Dec 28, 2026");
+    expect(text).toContain("None on file Add one before Dec 28, 2026");
+    expect(text).toContain("14 days remaining in trial");
+    expect(text, "the organisation fact stays hidden while the model has none").not.toContain("organisations");
+  });
+
+  it("a cancelling plan says what ends and when, not a charge", () => {
+    const text = plain(render({ cancelAtPeriodEnd: true, upcoming: null, interval: "annual", periodEndIso: "2027-12-07T10:00:00.000Z" }));
+    expect(text).toContain("Pro until Dec 7, 2027 — then Community");
+    expect(text).toContain("You pay Nothing more Paid through Dec 7, 2027");
+  });
+
+  it("a past-due plan prints the failed-payment sentence inside the card", () => {
+    const html = render({ status: "past_due", hasOpenInvoice: true }, <button>Retry payment</button>);
+    expect(html).toContain('role="alert"');
+    expect(plain(html)).toContain(t(EN, "billing.paymentFailed"));
+  });
+
+  it("with no action the CTA wrapper is not rendered", () => {
+    expect(render({}, null)).not.toContain("billing-summary-cta");
+  });
+});
+
+describe("<BillingSummary>: Community and the covered viewer", () => {
+  it("Community shows nothing to pay and no next payment, with the action the page hands in", () => {
+    const html = render(
+      { viewer: "community", rowPlanKey: "community", displayPlanKey: "community", isPaid: false, hasStripeSubscription: false, trialAvailable: true, cards: [], mirrorHasCard: false, upcoming: null, interval: null, periodEndIso: null, orgs: null },
+      <button>Start free trial</button>,
+    );
+    const text = plain(html);
+    expect(html).toContain('<span class="text-xl font-bold text-slate-800">Community</span>');
+    expect(text).toContain("You pay Nothing Community is free");
+    expect(html, "no next-payment fact on a free plan").not.toContain("billing-summary-next");
+    expect(plain(html.slice(html.indexOf("billing-summary-cta")))).toContain("Start free trial");
+  });
+
+  it("a covered guest owner sees who pays, no card, no money and no control; a 43-character name truncates on a min-w-0 chain", () => {
+    const payerName = "Priya Nair-Subramanian of the Riverside Club";
+    expect(payerName.length).toBeGreaterThanOrEqual(43);
+    const html = render({ viewer: "covered", coveredBy: { payerName }, cards: [], upcoming: null, interval: null, orgs: null });
+    const text = plain(html);
+    expect(text).toContain(t(EN, "billing.billedBy.named", { payer: payerName }));
+    expect(text).toContain(`Paid by ${payerName}`);
+    for (const absent of ["billing-summary-card", "billing-summary-next", "billing-summary-cta", "<button"]) {
+      expect(html, absent).not.toContain(absent);
+    }
+    // The whole chain from the grid to the truncating span carries min-w-0 (a missing link put 106px of sideways scroll on the page at 320).
+    expect(html).toMatch(/<dl class="[^"]*\bmin-w-0\b[^"]*">/);
+    expect(html).toContain('<div data-testid="billing-summary-paid-by" class="min-w-0">');
+    expect(html).toMatch(/<dd class="min-w-0 [^"]*"><b class="block min-w-0 [^"]*"><span class="block min-w-0 truncate">/);
+  });
+});
+
+describe("<BillingSummary>: every language", () => {
+  it("prints the trial sentence with no placeholder left over, in all four languages", () => {
+    const trial: Partial<SummaryInput> = {
+      status: "trialing",
+      trialEndIso: "2026-12-28T10:00:00.000Z",
+      trialDaysLeft: 14,
+      interval: "annual",
+      cards: [],
+      mirrorHasCard: false,
+      discount: SALE_COUPON,
+      upcoming: SALE,
+    };
+    let checked = 0;
+    for (const l of ["en", "es", "fr", "nl"] as const) {
+      const text = plain(render(trial, null, l));
+      expect(text, l).not.toMatch(/\{\w+\}/);
+      expect(text, l).toContain("83");
+      checked++;
+    }
+    expect(checked, "anti-vacuity: four languages rendered").toBe(4);
+  });
+});

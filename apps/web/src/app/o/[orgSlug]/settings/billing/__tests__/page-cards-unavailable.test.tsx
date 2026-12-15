@@ -50,7 +50,6 @@ vi.mock("@/lib/db", () => ({
 }));
 vi.mock("@/lib/billing", () => ({
   reconcileCheckout: async () => undefined,
-  billingCtaLabel: () => "CTA-ADD-CARD",
   hasLiveSubscription: () => false,
 }));
 vi.mock("@/server/page-auth", () => ({
@@ -164,11 +163,13 @@ describe("the billing page when the saved cards could not be read", () => {
     expect(html, "and so do the invoices").toContain('data-ids="in_1"');
   });
 
-  it("the trial header does not claim a card is on file (the cards are unknown) and keeps the way to add one", async () => {
+  it("the summary does not claim a card is on file (the cards are unknown, the mirror says none) and keeps the way to add one", async () => {
     h.overview = overview({ cardsUnavailable: true });
     const html = await render();
     expect(html).not.toContain("Card on file");
-    expect(html, "the add-card link is the existing one, labelled from the mirror").toContain("CTA-ADD-CARD");
+    expect(html, "the card fact reads from the mirror").toContain("None on file");
+    // The one summary action is the add-card link to the payment section (Task 7: it replaced the old trial header's link).
+    expect(html).toMatch(/<div data-testid="billing-summary-cta"[^>]*><a href="#payment-methods"[^>]*>Add a card<\/a><\/div>/);
   });
 
   it("positive pair: with the cards read, the manager shows them and there is no notice", async () => {
@@ -176,7 +177,7 @@ describe("the billing page when the saved cards could not be read", () => {
     const html = await render();
     expect(html).toContain('data-stub="cards" data-count="1"');
     expect(html).not.toContain('data-stub="cards-unavailable"');
-    expect(html, "a card on file: the trial header says so").toContain("Card on file");
+    expect(html, "a card on file: the summary's card fact names it").toContain("Visa ending 4242");
   });
 
   it("empty: a customer with no cards that were READ gets the manager (open to add one on a trial), not the notice", async () => {

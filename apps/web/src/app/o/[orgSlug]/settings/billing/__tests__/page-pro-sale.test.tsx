@@ -34,8 +34,10 @@ const h = vi.hoisted(() => ({
     { percent: number; couponId: string; months?: number } | null
   >,
   discountsFail: false,
-  /** Every Pro checkout button the page rendered: what it says is the claim. */
+  /** Every Pro checkout button the page rendered in the upgrade section: what it says is the claim. */
   buttons: [] as { interval: string; label: string; ghost?: boolean }[],
+  /** The summary card's own lime button (Task 7): its label never carries a price, so it is kept apart from the offer's two. */
+  summaryButtons: [] as { interval: string; label: string; lime?: boolean }[],
 }));
 
 vi.mock("next/navigation", () => ({
@@ -68,7 +70,6 @@ vi.mock("@/lib/db", () => ({
 }));
 vi.mock("@/lib/billing", () => ({
   reconcileCheckout: async () => undefined,
-  billingCtaLabel: () => "",
   hasLiveSubscription: () => false,
 }));
 vi.mock("@/server/page-auth", () => ({
@@ -107,8 +108,8 @@ vi.mock("@/lib/discount-read", () => ({
 const { stub } = vi.hoisted(() => ({ stub: () => () => null }));
 vi.mock("@/components/billing-banner", () => ({ BillingBanner: stub() }));
 vi.mock("@/components/billing-actions", () => ({
-  UpgradeButton: (p: { interval: string; label: string; ghost?: boolean }) => {
-    h.buttons.push(p);
+  UpgradeButton: (p: { interval: string; label: string; ghost?: boolean; lime?: boolean }) => {
+    (p.lime ? h.summaryButtons : h.buttons).push(p);
     return <button data-pro-button={p.interval}>{p.label}</button>;
   },
   DowngradeButton: stub(),
@@ -143,6 +144,7 @@ const UI: Record<string, Record<string, string>> = { en: enUi, es: esUi, fr: frU
 
 const render = async (): Promise<string> => {
   h.buttons.length = 0;
+  h.summaryButtons.length = 0;
   const tree = await BillingPage({ params: Promise.resolve({ orgSlug: "riverside" }), searchParams: Promise.resolve({}) });
   return renderToStaticMarkup(tree)
     .replace(/&amp;/g, "&")
@@ -178,6 +180,7 @@ beforeEach(() => {
 });
 afterEach(() => {
   h.buttons.length = 0;
+  h.summaryButtons.length = 0;
 });
 
 describe("the billing page's Pro offer: the switch off, and the shapes that never see a sale", () => {
@@ -186,6 +189,8 @@ describe("the billing page's Pro offer: the switch off, and the shapes that neve
     expect(proTile(html)).toContain('<p class="text-2xl font-bold text-slate-800">$14.99<span class="text-base font-normal text-slate-500">/mo</span></p>');
     expect(buttonLabel("annual")).toBe("Start free trial — $10.75/mo billed yearly");
     expect(buttonLabel("monthly")).toBe("or $14.99 monthly");
+    // The summary's own CTA is the lime button (Task 7), and it carries no price: the price lines live on the Pro tile.
+    expect(h.summaryButtons.map((b) => b.label), "the summary's one action for Community").toEqual(["Start free trial"]);
     for (const probe of ['data-testid="discount-chip"', 'data-testid="price-was"', "<s ", "pro-sale-trial"]) {
       expect(html, probe).not.toContain(probe);
     }

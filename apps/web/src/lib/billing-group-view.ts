@@ -74,6 +74,24 @@ export interface Recipient {
   via: string;
 }
 
+/**
+ * The organisation numbers the billing page's summary card prints ("2 of 5 organisations", "3 places left"). A TYPE only for now:
+ * the one function that fills it from the group listing, and that the group panel's own view reads too, is added with the page's
+ * "Who's on this bill" section. Until then the summary gets `null` and hides the fact.
+ */
+export interface OrgFacts {
+  /** Organisations on the bill. */
+  onBill: number;
+  /** The most the plan covers; null when it has no cap. */
+  max: number | null;
+  /** Places still free under `max`; null when there is no cap. */
+  placesLeft: number | null;
+  /** True when the bill has no cap on organisations. */
+  unlimited: boolean;
+  /** Whether the "need more places? Contact us" line applies. */
+  needMoreLine: "none" | "needMore";
+}
+
 export interface GroupView {
   /** Organisations currently on the bill. */
   onBill: number;

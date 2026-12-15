@@ -46,7 +46,7 @@ test.describe.serial("billing", () => {
     await expect(
       page.locator('[data-tour="billing-plan"]').getByText("Community", { exact: true }),
     ).toBeVisible({ timeout: 20_000 });
-    await expect(page.getByRole("button", { name: /start free trial/i })).toBeVisible();
+    await expect(page.getByTestId("billing-summary-cta").getByRole("button", { name: /start free trial/i })).toBeVisible();
     // Usage card reflects plan limits ("✓ 2 active competitions" also exists
     // in the plan-comparison card — exact match dodges it).
     await expect(page.getByText("Active competitions", { exact: true })).toBeVisible();
@@ -73,7 +73,7 @@ test.describe.serial("billing", () => {
     expect(probe.data?.client_secret).toBeTruthy();
 
     await page.goto("/settings/billing");
-    await page.getByRole("button", { name: /start free trial/i }).click();
+    await page.getByTestId("billing-summary-cta").getByRole("button", { name: /start free trial/i }).click();
     // Embedded checkout mounts an iframe once the client_secret resolves.
     await expect(page.locator('iframe[src*="stripe.com"]').first()).toBeVisible({
       timeout: 30_000,
@@ -90,7 +90,7 @@ test.describe.serial("billing", () => {
     await activate(page, orgA);
 
     await page.goto("/settings/billing");
-    await page.getByRole("button", { name: /start free trial/i }).click();
+    await page.getByTestId("billing-summary-cta").getByRole("button", { name: /start free trial/i }).click();
     const frame = page.frameLocator('iframe[src*="stripe.com"]').first();
 
     // 14-day no-card trial (payment_method_collection: if_required) — Stripe
@@ -169,7 +169,7 @@ test.describe.serial("billing", () => {
     await expect(
       page.locator('[data-tour="billing-plan"]').getByText("Community", { exact: true }),
     ).toBeVisible({ timeout: 30_000 });
-    await expect(page.getByRole("button", { name: /start free trial/i })).toBeVisible();
+    await expect(page.getByTestId("billing-summary-cta").getByRole("button", { name: /start free trial/i })).toBeVisible();
 
     // The least-recently-active competition (the first created) freezes:
     // writes 402 with the same feature key the paywall shows.

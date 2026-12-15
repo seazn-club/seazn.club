@@ -20,12 +20,16 @@ export function UpgradeButton({
   interval,
   label,
   ghost = false,
+  lime = false,
   plan = "pro",
 }: {
   interval: "monthly" | "annual";
   label: string;
   /** Secondary styling when the button is the non-default interval. */
   ghost?: boolean;
+  /** The brand lime button (lime background, night text, as the nav's "Sign in"): the billing summary's one action for a Community
+   *  organisation. Wins over `ghost`. */
+  lime?: boolean;
   /** Which paid plan to check out into — defaults to Pro. `pro_plus` is
    *  retired (entitlements v18); the only purchasable plan left is Pro. */
   plan?: PurchasablePlanKey;
@@ -66,7 +70,7 @@ export function UpgradeButton({
       <button
         onClick={start}
         disabled={loading}
-        className={`btn ${ghost ? "btn-ghost" : "btn-primary"} disabled:opacity-60`}
+        className={`btn ${lime ? "bg-lime-400 font-semibold text-night hover:bg-lime-300" : ghost ? "btn-ghost" : "btn-primary"} disabled:opacity-60`}
       >
         {loading ? "Loading checkout…" : label}
       </button>

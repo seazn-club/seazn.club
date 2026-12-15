@@ -1,8 +1,10 @@
 export const dynamic = "force-dynamic";
 import { sql } from "@/lib/db";
-import { reconcileCheckout, billingCtaLabel, hasLiveSubscription } from "@/lib/billing";
+import { reconcileCheckout, hasLiveSubscription } from "@/lib/billing";
 import { requireBillingPage } from "@/server/page-auth";
 import { BillingBanner } from "@/components/billing-banner";
+import { BillingSummary } from "@/components/billing-summary";
+import { summaryModel, type SummaryViewer } from "@/lib/billing-summary";
 import { UpgradeButton, DowngradeButton } from "@/components/billing-actions";
 import {
   BillingDetailsCard,
@@ -32,7 +34,7 @@ import { getLimit, isPaidPlan, isPlanLapsed, orgPlanKey } from "@/lib/entitlemen
 import { knownPlanKey } from "@/lib/plan-keys";
 import { TrackOnMount } from "@/components/analytics-track-mount";
 import { EVENTS } from "@/lib/analytics-events";
-import { asCurrency, formatMinor, proPrice, onSaleCreditPackOptions } from "@/lib/currency";
+import { formatMinor, proPrice, onSaleCreditPackOptions } from "@/lib/currency";
 import { lowestPassRung } from "@/lib/pass-ladder";
 import { inlineSalePrice } from "@/lib/discount-inline-price";
 import { passSalePercent } from "@/lib/pass-sale";
@@ -59,29 +61,12 @@ import { allocationConsole } from "@/server/usecases/operator-allocation";
 import { IncomingTransferOffers } from "@/components/incoming-transfer-offers";
 import { routes, searchOf } from "@/lib/routes";
 import { resolveLocale } from "@/lib/resolve-locale";
-import { getDictionary, t, plural, type Locale } from "@/lib/i18n";
-
-function fmt(iso: string | null, locale: Locale) {
-  if (!iso) return null;
-  return new Date(iso).toLocaleDateString(locale, {
-    day: "numeric",
-    month: "short",
-    year: "numeric",
-  });
-}
+import { getDictionary, t } from "@/lib/i18n";
 
 function daysUntil(iso: string | null): number | null {
   if (!iso) return null;
   return Math.ceil((new Date(iso).getTime() - Date.now()) / 86_400_000);
 }
-
-const STATUS_BADGE: Record<string, string> = {
-  trialing: "bg-purple-100 text-purple-700",
-  active: "bg-green-100 text-green-700",
-  past_due: "bg-amber-100 text-amber-700",
-  canceled: "bg-slate-100 text-slate-500",
-  suspended: "bg-red-100 text-red-700",
-};
 
 export default async function BillingPage({
   params,
@@ -296,6 +281,89 @@ export default async function BillingPage({
   // The Event Pass sale (discount switch, Task 3c), read only where the offer is drawn: it renders nothing without a candidate competition.
   const passSale = passCandidates.length > 0 ? await passSalePercent() : null;
 
+  // The summary card (Task 7). `viewer` is who is looking: the payer of a paid plan, the payer of a free one (Community), or anyone who
+  // does not pay (a guest owner inside another organisation's group, or a plain member), who is billed for nothing and offered no control.
+  // The organisation numbers are `null` until the "Who's on this bill" section's helper fills them (Task 10); the card hides the fact.
+  const cancelling = sub?.cancel_at_period_end ?? false;
+  const viewer: SummaryViewer = !isPayer ? "covered" : isPaid ? "payer" : "community";
+  const summary = summaryModel({
+    viewer,
+    rowPlanKey: planKey,
+    displayPlanKey,
+    isPaid,
+    planLapsed,
+    status,
+    hasStripeSubscription,
+    cancelAtPeriodEnd: cancelling,
+    trialAvailable,
+    trialDaysLeft: trialDays,
+    periodEndIso: sub?.current_period_end ?? null,
+    trialEndIso: sub?.trial_end ?? null,
+    interval: overview?.interval ?? null,
+    cards: overview?.paymentMethods ?? [],
+    cardsUnavailable: overview?.cardsUnavailable ?? false,
+    // The MIRROR, not the list: the list is empty both when there is no card and when the Stripe read failed, and the mirror still knows.
+    mirrorHasCard: sub?.has_payment_method ?? false,
+    hasOpenInvoice: overview?.hasOpenInvoice ?? false,
+    upcoming: overview?.upcoming ?? null,
+    discount: overview?.discount ?? null,
+    creditMinor: overview?.creditMinor ?? 0,
+    currency: overview?.currency ?? currency,
+    orgs: null,
+    // Only a guest owner is told who pays (their display name; never an email or an instrument).
+    coveredBy: isGuestOwner ? { payerName: payer?.payer_name ?? null } : null,
+  });
+  // The ONE real control `summaryAction` names: each exists once on the page (Your plan keeps only the ones the summary is not carrying).
+  const summaryActionNode = (() => {
+    switch (summary.action) {
+      case "changePlan":
+        return (
+          <a href="#your-plan" className="btn btn-ghost">
+            {t(dict, "billing.summary.changePlan")}
+          </a>
+        );
+      case "keepPlan":
+        return <ResumeSubscriptionButton planKey={planKey} />;
+      case "retryPayment":
+        return <RetryPaymentButton />;
+      case "addCard":
+        return (
+          <a href="#payment-methods" className="btn btn-primary">
+            {t(dict, "billing.summary.addCard")}
+          </a>
+        );
+      case "downgrade":
+        return <DowngradeButton />;
+      case "restore":
+        return (
+          <a href="#upgrade" className="btn btn-primary">
+            {t(dict, "billing.lapsed.cta", { plan: planLabel(planKey) })}
+          </a>
+        );
+      case "startTrial":
+      case "goPro":
+        return (
+          <UpgradeButton
+            interval="annual"
+            lime
+            label={t(dict, summary.action === "startTrial" ? "billing.cta.startTrial" : "billing.cta.goPro")}
+          />
+        );
+      default:
+        return null;
+    }
+  })();
+  // Which of Your plan's controls are on the page. The failed-payment retry normally lives in the summary; it stays here only when a
+  // cancelling subscription is also past due (the summary then carries Keep Pro, and Retry must not become unreachable).
+  const managesPlan = isPayer && isPaid && hasStripeSubscription;
+  const showRetryInPlan = status === "past_due" && !!overview?.hasOpenInvoice && summary.action !== "retryPayment";
+  const showDowngradeInPlan = isPayer && isPaid && !hasStripeSubscription && summary.action !== "downgrade";
+  const showSwitcher = !!overview?.interval && !cancelling && status !== "past_due";
+  const showCancel = !cancelling && status !== "past_due";
+  const showResume = cancelling && summary.action !== "keepPlan";
+  const planCardHasControls =
+    showDowngradeInPlan || (managesPlan && (showRetryInPlan || showSwitcher || showCancel || showResume || !!overview));
+
   return (
     <>
       <TrackOnMount
@@ -331,172 +399,64 @@ export default async function BillingPage({
             offer, and sits high so a recipient meets it first. */}
         <IncomingTransferOffers />
 
-        {/* Current plan */}
-        <section data-tour="billing-plan" className="card mb-6 p-5">
-          <h2 className="mb-4 text-xs font-semibold uppercase tracking-wide text-purple-600">
-            {t(dict, "billing.currentPlan")}
-            {/* A subscription can cover several organisations, so "current plan"
-                is a property of the GROUP, not of this org alone. The chip is
-                what stops that reading as a per-org plan. */}
-            <Tip id="billing.groups" className="ml-1 align-middle" small />
-          </h2>
-          {/* `flex-wrap`: the plan on the left and its one action on the right (Downgrade to Community, Add a card) share a line only
-              while they fit. On a phone the action drops under the plan instead of running past the card and pushing the page
-              sideways (a lapsed Pro: the plan's own note and "Subscribe to restore" button take the whole line). `min-w-0` lets
-              the note wrap inside the box it is given. */}
-          <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-3">
-            <div className="min-w-0">
-              <div className="flex items-center gap-2">
-                <span className="text-xl font-bold text-slate-800">
-                  {planLabel(displayPlanKey)}
-                </span>
-                {planLapsed ? (
-                  <span className="badge bg-amber-100 text-amber-800">
-                    {t(dict, "billing.status.lapsed")}
-                  </span>
-                ) : (
-                  <span className={`badge ${STATUS_BADGE[status] ?? "bg-slate-100 text-slate-500"}`}>
-                    {t(dict, `billing.status.${status}`)}
-                  </span>
+        {/* The summary card (plan-billing-redesign PR 6, Task 7): the plan, its status, what the payer pays, the next payment with its
+            amount, the card, and the ONE action this state needs. The plan name, status chip, trial and lapsed notes, the renewal line,
+            the account credit and the card's action buttons that used to sit in "Current plan" live here now. `data-tour="billing-plan"`
+            moved with them (it is the top of the page, and the six specs that scope to it keep their target). */}
+        <BillingSummary
+          model={summary}
+          dict={dict}
+          locale={locale}
+          action={summaryActionNode}
+          tip={isGuestOwner ? <Tip id="billing.billed-by" className="ml-1 align-middle" /> : undefined}
+        />
+
+        {/* Current plan: what the summary does not carry. Its controls (the interval switch, Cancel, the promo box, the failed-payment
+            retry when the summary is not carrying it, Downgrade when the summary is not) each exist ONCE on the page. A viewer with none
+            of them has no card at all rather than an empty one. `id="your-plan"` is where the summary's "Change plan" lands. */}
+        {planCardHasControls && (
+          <section id="your-plan" className="card mb-6 p-5">
+            <h2 className="mb-4 text-xs font-semibold uppercase tracking-wide text-purple-600">
+              {t(dict, "billing.currentPlan")}
+              {/* A subscription can cover several organisations, so "current plan"
+                  is a property of the GROUP, not of this org alone. The chip is
+                  what stops that reading as a per-org plan. */}
+              <Tip id="billing.groups" className="ml-1 align-middle" small />
+            </h2>
+
+            {/* Downgrade stays here only while the summary is not carrying it. NOT gated on !planLapsed: a departed/canceled org (dead
+                id) resolves community so planLapsed is true, yet it must still offer Downgrade to clean up. A lapsed TRIAL keeps a live
+                Stripe sub, so !hasStripeSubscription already hides Downgrade there. */}
+            {showDowngradeInPlan && <DowngradeButton />}
+
+            {/* In-app plan management (v3/11) — no Stripe portal. */}
+            {managesPlan && (
+              <div className="flex flex-col gap-3">
+                {showRetryInPlan && (
+                  <div className="flex flex-wrap items-center gap-3 rounded-xl bg-amber-50 px-4 py-3">
+                    <p className="text-sm text-amber-800">
+                      {t(dict, "billing.paymentFailed")}
+                    </p>
+                    <RetryPaymentButton />
+                  </div>
                 )}
-              </div>
-
-              {/* Live trial (or trial within the 1-day grace) — resolver still
-                  reads Pro, so this is the honest "N days left" / just-ended
-                  note. Suppressed once lapsed, where the block below takes over. */}
-              {!planLapsed && status === "trialing" && trialDays !== null && (
-                <p className="mt-1 text-sm text-purple-600">
-                  {trialDays > 0
-                    ? plural(dict, "billing.trialRemaining", trialDays, locale)
-                    : t(dict, "billing.trialEnded")}
-                </p>
-              )}
-
-              {/* Lapsed: the row still claims a paid plan the resolver has
-                  dropped to Community. Name what happened and, for the payer,
-                  the way back. A trial lapse carries a date; other lapses
-                  (comp expiry, exhausted dunning) do not. */}
-              {planLapsed && (
-                <div className="mt-2">
-                  <p className="text-sm text-amber-700">
-                    {status === "trialing" && sub?.trial_end
-                      ? t(dict, isPayer ? "billing.lapsed.trialNote" : "billing.lapsed.trialNoteGuest", {
-                          plan: planLabel(planKey),
-                          date: fmt(sub.trial_end, locale) ?? "",
-                        })
-                      : t(
-                          dict,
-                          isPayer ? "billing.lapsed.expiredNote" : "billing.lapsed.expiredNoteGuest",
-                          { plan: planLabel(planKey) },
-                        )}
-                  </p>
-                  {isPayer && (
-                    <a href="#upgrade" className="btn btn-primary mt-3 inline-flex">
-                      {t(dict, "billing.lapsed.cta", { plan: planLabel(planKey) })}
-                    </a>
-                  )}
+                <div className="flex flex-wrap items-center gap-3">
+                  {showSwitcher && overview?.interval && <PlanIntervalSwitcher current={overview.interval} />}
+                  {showResume && <ResumeSubscriptionButton planKey={planKey} />}
+                  {showCancel && <CancelSubscriptionButton periodEnd={sub?.current_period_end ?? null} planKey={planKey} />}
                 </div>
-              )}
-              {sub?.current_period_end && status === "active" && (
-                <p className="mt-1 text-sm text-slate-500">
-                  {sub.cancel_at_period_end
-                    ? t(dict, "billing.proUntil", {
-                        plan: planLabel(planKey),
-                        date: fmt(sub.current_period_end, locale) ?? "",
-                      })
-                    : `${t(dict, "billing.renews", { date: fmt(sub.current_period_end, locale) ?? "" })}${
-                        overview?.interval
-                          ? ` · ${overview.interval === "annual" ? t(dict, "billing.billedYearly") : t(dict, "billing.billedMonthly")}`
-                          : ""
-                      }`}
-                </p>
-              )}
-              {overview && overview.creditMinor > 0 && (
-                <p className="mt-1 text-sm text-emerald-600">
-                  {t(dict, "billing.credit", {
-                    amount: formatMinor(overview.creditMinor, asCurrency(overview.currency)),
-                  })}
-                </p>
-              )}
-            </div>
-
-            {isPayer &&
-              isPaid &&
-              !planLapsed &&
-              status === "trialing" &&
-              ((overview?.paymentMethods.length ?? 0) === 0 ? (
-                <a href="#payment-methods" className="btn btn-primary">
-                  {/* The MIRROR, not the list: this arm is also taken when the
-                      Stripe read failed (overview null, or its cards unread: the
-                      list is empty then), and the mirror still knows whether
-                      the org has a card. */}
-                  {billingCtaLabel(status, sub?.has_payment_method ?? false)}
-                </a>
-              ) : (
-                <p className="text-sm text-emerald-600">
-                  {t(dict, "billing.cardOnFile")}
-                </p>
-              ))}
-            {/* NOT gated on !planLapsed: a departed/canceled org (dead id) resolves
-                community so planLapsed is true, yet it must still offer Downgrade to
-                clean up. A lapsed TRIAL keeps a live Stripe sub, so !hasStripeSubscription
-                already hides Downgrade there — the planLapsed guard was redundant for
-                trials and wrongly hid it for canceled orgs (billing-states e2e). */}
-            {isPayer && isPaid && !hasStripeSubscription && <DowngradeButton />}
-          </div>
-
-          {/* Read-only treatment for an org owner who is not the payer: the
-              plan that applies to THIS org, and who to ask to change it.
-              Deliberately no invoices, cards, address, tax ids or credit —
-              those are the payer's, not this club's. Only the payer's display
-              name is shown; never their email or any Stripe instrument.
-              The copy says the org IS covered and who pays — deliberately not
-              framed as a missing permission, because nothing here is denied to
-              them; it simply belongs to another party. */}
-          {isGuestOwner && (
-            <div className="mt-4 rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 text-sm text-slate-600">
-              {payer?.payer_name
-                ? t(dict, "billing.billedBy.named", { payer: payer.payer_name })
-                : t(dict, "billing.billedBy.unnamed")}{" "}
-              {t(dict, "billing.billedBy.note")}
-              <Tip id="billing.billed-by" className="ml-1 align-middle" />
-            </div>
-          )}
-
-          {/* In-app plan management (v3/11) — no Stripe portal. */}
-          {isPayer && isPaid && hasStripeSubscription && (
-            <div className="mt-4 flex flex-col gap-3 border-t border-slate-100 pt-4">
-              {status === "past_due" && overview?.hasOpenInvoice && (
-                <div className="flex flex-wrap items-center gap-3 rounded-xl bg-amber-50 px-4 py-3">
-                  <p className="text-sm text-amber-800">
-                    {t(dict, "billing.paymentFailed")}
-                  </p>
-                  <RetryPaymentButton />
-                </div>
-              )}
-              <div className="flex flex-wrap items-center gap-3">
-                {overview?.interval && !sub?.cancel_at_period_end && status !== "past_due" && (
-                  <PlanIntervalSwitcher current={overview.interval} />
-                )}
-                {sub?.cancel_at_period_end ? (
-                  <ResumeSubscriptionButton planKey={planKey} />
-                ) : (
-                  status !== "past_due" && (
-                    <CancelSubscriptionButton periodEnd={sub?.current_period_end ?? null} planKey={planKey} />
-                  )
-                )}
+                {overview && <PromoCodeBox discount={overview.discount} />}
+                {/* The Pro -> Pro Plus upsell (PlanKeySwitcher) and the Plus
+                    priority-support mailto that used to sit here are gone with
+                    the plan (entitlements v18, V393) — Pro is the ceiling of
+                    self-serve now; the above-Pro conversation is Contact-us,
+                    owned by W3's ladder redesign, not restored here as a
+                    stopgap (owner ruling: W2 ships no design work on this
+                    page). */}
               </div>
-              {overview && <PromoCodeBox discount={overview.discount} />}
-              {/* The Pro -> Pro Plus upsell (PlanKeySwitcher) and the Plus
-                  priority-support mailto that used to sit here are gone with
-                  the plan (entitlements v18, V393) — Pro is the ceiling of
-                  self-serve now; the above-Pro conversation is Contact-us,
-                  owned by W3's ladder redesign, not restored here as a
-                  stopgap (owner ruling: W2 ships no design work on this
-                  page). */}
-            </div>
-          )}
-        </section>
+            )}
+          </section>
+        )}
 
         {/* The organisations this subscription covers. Payer-only, and it
             hides itself for a solo organisation with nothing to add — see the

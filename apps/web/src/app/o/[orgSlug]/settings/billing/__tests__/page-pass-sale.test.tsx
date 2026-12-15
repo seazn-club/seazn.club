@@ -64,7 +64,6 @@ vi.mock("@/lib/db", () => ({
 }));
 vi.mock("@/lib/billing", () => ({
   reconcileCheckout: async () => undefined,
-  billingCtaLabel: () => "",
   hasLiveSubscription: () => false,
 }));
 vi.mock("@/server/page-auth", () => ({
