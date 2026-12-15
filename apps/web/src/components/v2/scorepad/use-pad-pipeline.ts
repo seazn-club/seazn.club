@@ -1951,6 +1951,8 @@ export function usePadPipeline(params: UsePadPipelineParams): UsePadPipelineResu
           if (retryTimerRef.current !== null) clearTimeout(retryTimerRef.current);
           retryTimerRef.current = null;
           retryDelayRef.current = null;
+          // G4 final review m5: nothing queued, so nothing is slow (the stalled tap may have left another way than this pad's own ack).
+          setSlow(false);
           return true;
         }
         const next = queued[0]!;
@@ -2499,7 +2501,16 @@ export function usePadPipeline(params: UsePadPipelineParams): UsePadPipelineResu
     // G4 #269: coming back to the page - the window focused again, or the tab turning visible - is a DRAIN trigger like `online`: a queue
     // left stalled while the scorer was elsewhere goes out at once, not when its retry timer next fires. Only a drain: it is not a leave
     // (`visibilitychange` is deliberately not one, see `leave` below), so a hold is never closed by it - `runDrain` stops at a held entry.
-    const onReturn = () => void runDrain();
+    // G4 final review I1: and never a seq-race pass. A window `focus` fires on every alt-tab and every closed native dialog, none of them an
+    // intent to score, while each drain of an entry that already lost its race again (`conflictPasses` > 0, the durable count) spends one
+    // of CONFLICT_PASS_CEILING and the one past it dead-letters the score. That pass stays the scorer's (a tap, a reconnect, a reload),
+    // exactly as the retry timer's rule says. A queue stalled on anything else (a dead network, a slow server) is drained as ever.
+    const onReturn = () =>
+      void (async () => {
+        const queued = await peekInOrder(store).catch(() => null); // a queue that cannot be read has nothing a drain could send either
+        if (queued === null || queued.some((e) => (e.conflictPasses ?? 0) > 0)) return;
+        await runDrain();
+      })();
     const onVisible = () => {
       if (document.visibilityState === "visible") onReturn();
     };
