@@ -15,11 +15,14 @@ const RAW = "No such coupon: 'x'";
 afterEach(() => vi.restoreAllMocks());
 
 describe("billingErrorKey", () => {
-  it("a 409 not_on_sale gives the on-sale sentence the Event Pass door already uses", () => {
-    // Expected from the pass ladder's own declaration, not typed here.
-    expect(billingErrorKey({ status: 409, code: "not_on_sale" }, "billing.error.generic")).toBe(
-      passCheckoutErrorKey(409, "not_on_sale"),
-    );
+  it("a 409 not_on_sale gives the sentence the caller opted in to, and never borrows the Event Pass wording for another sellable", () => {
+    const refused = { status: 409, code: "not_on_sale" };
+    // A pass site opts in with the pass ladder's own key; this proves the key IS the ladder's, so the opt-in cannot drift from it.
+    const passKey = "upgrade.buyError.notOnSale" as const;
+    expect(passKey).toBe(passCheckoutErrorKey(409, "not_on_sale"));
+    expect(billingErrorKey(refused, "billing.error.generic", passKey)).toBe(passKey);
+    // A surface that did not opt in (the credit-pack top-up) gets its own fallback.
+    expect(billingErrorKey(refused, "upgrade.buyError.generic")).toBe("upgrade.buyError.generic");
   });
 
   it("a raw Stripe-shaped 502 gives the caller's own fallback, never the body's text (F6)", () => {
@@ -56,7 +59,7 @@ describe("billingErrorKey", () => {
     const keys = [
       billingErrorKey({ status: 400, code: "promo_invalid" }, fallback),
       billingErrorKey({ status: 400, code: "interval_preview_expired" }, fallback),
-      billingErrorKey({ status: 409, code: "not_on_sale" }, fallback),
+      billingErrorKey({ status: 409, code: "not_on_sale" }, fallback, "upgrade.buyError.notOnSale"),
       billingErrorKey({ status: 409, code: CARD_DECLINED }, fallback),
       billingErrorKey({ status: 401 }, fallback),
       billingErrorKey({ status: 403 }, fallback),

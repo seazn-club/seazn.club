@@ -39,8 +39,9 @@ export interface BillingRefusal {
 
 /**
  * The sentence for a refused billing request. In order, each the more specific truth than the next:
- *  - 409 `not_on_sale`: the thing is switched off (the same sentence the Event Pass door uses). Keyed on the CODE because a 409 alone
- *    means other things on other routes;
+ *  - 409 `not_on_sale`, ONLY when the caller opts in with `notOnSaleKey`: the sentence is about one sellable ("The Event Pass is not
+ *    on sale"), so a surface that sells something else (an AI credit pack) must not borrow it and gets its fallback instead. Keyed on
+ *    the CODE because a 409 alone means other things on other routes;
  *  - a code that names its own sentence: an invalid promo code, an expired interval preview, a declined card
  *    (`billing.cardDeclined`) and the other refusals the attach dialog already maps (`attachRefusalKey`, one table, so the two
  *    never disagree);
@@ -49,8 +50,8 @@ export interface BillingRefusal {
  *    `fallback`, the localised "Could not <the thing this control does>" sentence. Nothing is known beyond "it did not work", so that
  *    is all it says.
  */
-export function billingErrorKey(res: BillingRefusal, fallback: MessageKey): MessageKey {
-  if (res.status === 409 && res.code === "not_on_sale") return "upgrade.buyError.notOnSale";
+export function billingErrorKey(res: BillingRefusal, fallback: MessageKey, notOnSaleKey?: MessageKey): MessageKey {
+  if (notOnSaleKey && res.status === 409 && res.code === "not_on_sale") return notOnSaleKey;
   const code = res.code ?? undefined;
   if (code && Object.hasOwn(CODE_KEYS, code)) return CODE_KEYS[code] ?? fallback;
   const coded = attachRefusalKey(code);
