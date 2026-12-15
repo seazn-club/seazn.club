@@ -26,7 +26,7 @@ import { Fragment, createElement, isValidElement, type ReactElement, type ReactN
 import { renderIsland, textOf, walk } from "./_hook-harness";
 import type { ViewGroup } from "@/lib/billing-group-view";
 import type { ConfirmOptions } from "@/components/ui/confirm-provider";
-import { getDictionary, t } from "@/lib/i18n";
+import { getDictionary, plural, t } from "@/lib/i18n";
 import { LIVE_SUBSCRIPTION_STATUSES } from "@/lib/subscription-status";
 
 // The confirm dialog is the seam: the panel hands it a title and a body, and
@@ -53,17 +53,38 @@ vi.mock("@/components/i18n/dict-provider", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/components/i18n/dict-provider")>();
   const { readFileSync } = await import("node:fs");
   const { resolve } = await import("node:path");
-  const { t: tr } = await import("@/lib/i18n-runtime");
+  const { t: tr, plural: pl } = await import("@/lib/i18n-runtime");
   const cache: Record<string, (key: string, vars?: Record<string, string | number>) => string> = {};
+  const pluralCache: Record<string, (key: string, count: number, vars?: Record<string, string | number>) => string> = {};
+  const dictOf = (locale: string) =>
+    JSON.parse(readFileSync(resolve(import.meta.dirname, "../../dictionaries", locale, "ui.json"), "utf8")) as Record<string, string>;
   const msgFor = (locale: string) => {
     if (!cache[locale]) {
-      const dict = JSON.parse(readFileSync(resolve(import.meta.dirname, "../../dictionaries", locale, "ui.json"), "utf8")) as Record<string, string>;
+      const dict = dictOf(locale);
       cache[locale] = (key, vars) => tr(dict, key, vars);
     }
     return cache[locale]!;
   };
-  return { ...actual, useMsg: () => msgFor(lang.locale), useLocaleOrDefault: () => lang.locale };
+  // The head line ("2 organisations · room for 5") picks its noun by count, per locale.
+  const pluralFor = (locale: string) => {
+    if (!pluralCache[locale]) {
+      const dict = dictOf(locale);
+      pluralCache[locale] = (key, count, vars) => pl(dict, key, count, locale as "en", vars);
+    }
+    return pluralCache[locale]!;
+  };
+  return {
+    ...actual,
+    useMsg: () => msgFor(lang.locale),
+    useMsgPlural: () => pluralFor(lang.locale),
+    useLocaleOrDefault: () => lang.locale,
+  };
 });
+
+// The panel refreshes the PAGE after every action (the summary card's "N of M" and the places-left line are server-rendered from the same
+// listing), so the router is a seam: `useRouter()` throws outside the app router, and `nav.refresh` is what the test below reads.
+const nav = vi.hoisted(() => ({ refresh: vi.fn() }));
+vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: nav.refresh }) }));
 
 const { BillingGroupPanel, detachDialogKind } = await import("../billing-group-panel");
 
@@ -184,7 +205,7 @@ async function removeNorthside(g: ViewGroup, feeBps: number | null = FEE_BPS): P
   // The panel is read in the locale under test (English unless a test sets `lang.locale`): its counts line and its Remove buttons
   // are that locale's own words.
   const ui = lang.locale === "en" ? en : await getDictionary(lang.locale, "ui");
-  const counts = t(ui, "billing.group.counts", { orgs: "", seats: "" }).split(/\s*:/)[0]!;
+  const counts = plural(ui, "billing.summary.orgs", g.orgs.length, lang.locale);
   await vi.waitFor(() => expect(island.text()).toContain(counts));
   const removes = island
     .tree()
@@ -211,6 +232,7 @@ beforeEach(() => {
   dialog.answer = false;
   dialog.opened = [];
   dialog.onOpen = null;
+  nav.refresh.mockClear();
 });
 afterEach(() => vi.unstubAllGlobals());
 
@@ -329,6 +351,21 @@ describe("what the dialog submits (R7: the client half of the seam)", () => {
     expect(calls).toHaveLength(1);
     return calls[0]!.body;
   };
+
+  it("after a removal the page is refreshed, so the summary card and the places-left line (server-rendered) follow the panel; a declined dialog changes nothing", async () => {
+    // Without the refresh the panel read "1 organisation" above a line that still said "3 places left".
+    dialog.answer = false;
+    const declined = await removeNorthside(group({ status: "active" }));
+    await Promise.resolve();
+    expect(declined.posted.some((p) => p.url.includes("/detach")), "declined: nothing is sent").toBe(false);
+    expect(nav.refresh, "declined: nothing changed, so nothing is refreshed").not.toHaveBeenCalled();
+
+    dialog.answer = true;
+    dialog.opened = [];
+    const removed = await removeNorthside(group({ status: "active" }));
+    await vi.waitFor(() => expect(removed.posted.some((p) => p.url.includes("/detach"))).toBe(true));
+    await vi.waitFor(() => expect(nav.refresh).toHaveBeenCalledTimes(1));
+  });
 
   it("past_due submits release — the mode the copy describes", async () => {
     dialog.answer = true;

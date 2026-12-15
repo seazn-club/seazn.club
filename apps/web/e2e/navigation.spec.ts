@@ -136,20 +136,31 @@ test.describe("settings shell", () => {
   // The sidebar used to disappear the moment you left the tabbed index.
   test("the sidebar is present on the route-owning Settings pages", async ({ page }) => {
     // Only /settings/billing and /settings/connect have legacy redirects; the
-    // other two are org-scoped only, so reach them through the sidebar itself.
+    // other one is org-scoped only, so reach it through the sidebar itself.
     await page.goto("/settings?tab=organization");
     const orgSettings = new URL(page.url()).pathname.replace(/\/settings$/, "");
-    for (const path of [
-      "/settings/billing",
-      `${orgSettings}/settings/credits`,
-      `${orgSettings}/settings/add-ons`,
-    ]) {
+    for (const path of ["/settings/billing", `${orgSettings}/settings/credits`]) {
       await page.goto(path);
       await expect(
         page.getByRole("link", { name: "Preferences", exact: true }),
         `no sidebar on ${path}`,
       ).toBeVisible();
     }
+  });
+
+  // The Add-ons tab was folded into Plan & Billing (plan-billing-redesign PR 6, Task 10): its address is a permanent redirect to the
+  // "Who's on this bill" section, so an old bookmark, an email or a help link still lands where the places now live, with the sidebar.
+  test("the old /settings/add-ons address redirects to Plan & Billing, at Who's on this bill", async ({ page }) => {
+    await page.goto("/settings?tab=organization");
+    const orgSettings = new URL(page.url()).pathname.replace(/\/settings$/, "");
+    await page.goto(`${orgSettings}/settings/add-ons`);
+    // Lands on the billing page, at the section: a permanent redirect keeps the fragment.
+    await page.waitForURL((u) => u.pathname === `${orgSettings}/settings/billing` && u.hash === "#billing-group");
+    await expect(page.getByRole("heading", { name: "Plan & Billing", exact: true }), "it is the billing page").toBeVisible();
+    await expect(
+      page.getByRole("link", { name: "Preferences", exact: true }),
+      "with the settings sidebar",
+    ).toBeVisible();
   });
 
   test("old standalone /settings/account route is gone (404)", async ({ page }) => {

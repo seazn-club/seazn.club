@@ -45,7 +45,28 @@ test("past-due group's remove dialog offers only Community, at this width", asyn
     await page.goto("/settings/billing");
     const panel = page.getByTestId("billing-group-panel");
     await expect(panel).toBeVisible({ timeout: 20_000 });
-    await panel.locator("li").filter({ hasText: name }).getByRole("button", { name: "Remove from this bill" }).click();
+
+    // Which organisation is about to be removed must be readable: below md the long name takes the whole row, wrapping rather than cutting,
+    // with the action under it (beside the button a phone left "Northside Fea…" or less); from md it is one line, as it always was.
+    const row = panel.locator("li").filter({ hasText: name });
+    const label = row.locator("span.break-words");
+    const removeBtn = row.getByRole("button", { name: "Remove from this bill" });
+    await expect(label, "the name's own span").toHaveText(name);
+    const nameBox = (await label.boundingBox())!;
+    const btnBox = (await removeBtn.boundingBox())!;
+    const rowBox = (await row.boundingBox())!;
+    const measured = await label.evaluate((el) => ({ clipped: el.scrollWidth > el.clientWidth + 1, whiteSpace: getComputedStyle(el).whiteSpace }));
+    if ((page.viewportSize()?.width ?? 0) < 768) {
+      expect(measured.clipped, "the whole name is readable, not cut").toBe(false);
+      expect(measured.whiteSpace, "the name wraps on a phone").toBe("normal");
+      expect(btnBox.y, "the action sits under the name").toBeGreaterThanOrEqual(nameBox.y + nameBox.height - 1);
+      expect(nameBox.x + nameBox.width, "the name stays inside its row").toBeLessThanOrEqual(rowBox.x + rowBox.width + 1);
+    } else {
+      expect(btnBox.y, "from md the action is beside the name on one line").toBeLessThan(nameBox.y + nameBox.height);
+    }
+    await expectNoHorizontalScroll(page);
+
+    await removeBtn.click();
 
     const dialog = page.getByRole("alertdialog");
     await expect(dialog).toBeVisible();

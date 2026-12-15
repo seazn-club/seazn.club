@@ -68,5 +68,15 @@ describe("BillingOrgsLine", () => {
       expect(links.map((m) => m[1])).toEqual([contactHref("more-orgs")]);
       expect(links[0]![2]).toBe(t(dict, "billing.group.contactUs"));
     });
+
+    it(`${locale}: a closed bill says how many organisations are on it and asks for nothing`, () => {
+      // A bill with no card subscription takes no organisation, so no places figure and no "Need more than N?" (nor a Contact link): its
+      // listed cap is only the count it holds.
+      const dict = dictOf(locale);
+      const closed = orgFacts({ ...GROUP, accepts_orgs: false, has_live_subscription: false, max_orgs: 3 }, "pro");
+      const html = renderToStaticMarkup(<BillingOrgsLine facts={closed} dict={dict} locale={locale} />);
+      expect(plain(html)).toBe(plural(dict, "billing.group.orgsOnBill", 3, locale));
+      expect(html, "no Contact link").not.toContain("<a ");
+    });
   }
 });

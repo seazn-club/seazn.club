@@ -11,7 +11,7 @@
 // the sentence appears at all in the branch the payer reaches — the panel could
 // choose the right key and render it inside a branch nobody hits.
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { renderIsland } from "./_hook-harness";
+import { renderIsland, textOf } from "./_hook-harness";
 import type { ViewGroup } from "@/lib/billing-group-view";
 
 // `useConfirm` THROWS outside its provider by design ("useConfirm needs
@@ -23,6 +23,11 @@ import type { ViewGroup } from "@/lib/billing-group-view";
 vi.mock("@/components/ui/confirm-provider", () => ({
   useConfirm: () => vi.fn(async () => false),
 }));
+
+// The panel refreshes the PAGE after every action (the summary card's "N of M" and the places-left line are server-rendered from the same
+// listing), so the router is a seam: `useRouter()` throws outside the app router, and `nav.refresh` is what the tests below read.
+const nav = vi.hoisted(() => ({ refresh: vi.fn() }));
+vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: nav.refresh }) }));
 
 const { BillingGroupPanel } = await import("../billing-group-panel");
 
@@ -81,11 +86,64 @@ async function panelText(groups: ViewGroup[]): Promise<string> {
     currentUserId: ME,
     communityFeeBps: 500,
   });
-  await vi.waitFor(() => expect(island.text()).toContain("On this bill"));
+  await vi.waitFor(() => expect(island.text()).toContain("Who's on this bill"));
   return island.text();
 }
 
 afterEach(() => vi.unstubAllGlobals());
+
+/** The island's rendered elements, for the tests below that read classes and props rather than words. */
+async function panelTree(groups: ViewGroup[]) {
+  stubFetch(groups);
+  const island = renderIsland(BillingGroupPanel, { subscriptionId: "grp-1", currentUserId: ME, communityFeeBps: 500 });
+  await vi.waitFor(() => expect(island.text()).toContain("Who's on this bill"));
+  return island;
+}
+const classes = (el: { props: unknown }) => String((el.props as { className?: string }).className ?? "").split(/\s+/);
+
+describe("what a payer reads at the head of the panel, on each row and in its tips", () => {
+  it("states the organisations on the bill and the room, in plain words, and prints no seat figure", async () => {
+    // Seats lag the organisations here (1 paid, 3 on the bill): the old line read "On this bill: 3 · Seats paid for: 1 · Room for 5".
+    const three = ["o1", "o2", "o3"].map((id, i) => ({ ...group().orgs[0]!, id, name: `Club ${i + 1}` }));
+    const text = await panelText([group({ quantity_paid: 1, max_orgs: 5, orgs: three })]);
+    // The line sits under the "Who's on this bill" heading, so it does not repeat "on this bill".
+    expect(text).toMatch(/3 organisations\s+·\s+room for 5/);
+    expect(text).not.toMatch(/seat/i);
+    // The noun follows the count, and a bill that takes no organisation quotes no room (its listed cap is only the count it holds).
+    expect(await panelText([group({ max_orgs: 5, orgs: three.slice(0, 1) })])).toMatch(/1 organisation\s+·\s+room for 5/);
+    const closed = await panelText([group({ accepts_orgs: false, has_live_subscription: false, max_orgs: 2 })]);
+    expect(closed).toContain("2 organisations");
+    expect(closed).not.toContain("room for");
+  });
+
+  it("gives a long organisation name the whole row below md, with the action under it, and keeps min-w-0 on the chain", async () => {
+    // 43 characters: the realistic worst case. Beside the button a phone left "Full ..." of it.
+    const NAME = "Northside Featherstonehaugh Athletic Junior";
+    expect(NAME.length).toBe(43);
+    const island = await panelTree([group({ orgs: [{ ...group().orgs[0]!, name: NAME }, group().orgs[1]!] })]);
+    const li = island.tree().find((el) => el.type === "li" && textOf(el).includes(NAME));
+    expect(li, "the long name's row").toBeDefined();
+    expect(classes(li!), "stacked below md, one line from md").toEqual(expect.arrayContaining(["flex-col", "md:flex-row", "min-w-0"]));
+    const name = island.tree().find((el) => el.type === "span" && classes(el).includes("break-words"));
+    expect(name, "the name's own span").toBeDefined();
+    expect(textOf(name!), "carries the whole name, not a cut one").toBe(NAME);
+    expect(classes(name!), "wraps below md, truncates from md, and can shrink").toEqual(expect.arrayContaining(["min-w-0", "break-words", "md:truncate"]));
+    expect(classes(name!), "never truncates on a phone").not.toContain("truncate");
+    const remove = island.tree().find((el) => el.type === "button" && textOf(el).includes("Remove from this bill"));
+    expect(classes(remove!), "a phone-sized tap target").toContain("max-md:min-h-11");
+  });
+
+  it("keeps the tip about going past the limit beside the heading where Contact us is offered, and not on Community", async () => {
+    const tipIds = async (g: ViewGroup) =>
+      (await panelTree([g])).tree().filter((el) => typeof el.type === "function" && (el.props as { id?: string }).id?.startsWith("billing.")).map((el) => (el.props as { id: string }).id);
+    const pro = await tipIds(group({ plan_key: "pro", max_orgs: 5 }));
+    expect(pro).toContain("billing.groups");
+    expect(pro).toContain("billing.addons.extra-org");
+    const community = await tipIds(group({ plan_key: "community", max_orgs: 1, has_live_subscription: false, orgs: group().orgs.slice(0, 1) }));
+    expect(community, "the premise: the heading's own tip rendered").toContain("billing.groups");
+    expect(community).not.toContain("billing.addons.extra-org");
+  });
+});
 
 describe("the sentence a payer reads when the bill is full", () => {
   it("sends a Pro payer to the Contact link below, with the cap interpolated", async () => {
@@ -156,7 +214,7 @@ describe("a bill closed to attach", () => {
     const stubbed = [rideOut, loose];
     stubFetch(stubbed);
     const island = renderIsland(BillingGroupPanel, { subscriptionId: "grp-1", currentUserId: ME, communityFeeBps: 500 });
-    await vi.waitFor(() => expect(island.text()).toContain("On this bill"));
+    await vi.waitFor(() => expect(island.text()).toContain("Who's on this bill"));
     const text = island.text();
     expect(text).toContain("This bill has no card subscription, so it can't take another organisation.");
     expect(text).not.toContain("Upgrade to cover more");
@@ -174,7 +232,7 @@ describe("a bill closed to attach", () => {
     // bill — so the absence above is the flag's doing.
     stubFetch([{ ...rideOut, accepts_orgs: true, has_live_subscription: true, max_orgs: 5 }, loose]);
     const island = renderIsland(BillingGroupPanel, { subscriptionId: "grp-1", currentUserId: ME, communityFeeBps: 500 });
-    await vi.waitFor(() => expect(island.text()).toContain("On this bill"));
+    await vi.waitFor(() => expect(island.text()).toContain("Who's on this bill"));
     const buttons = island
       .tree()
       .filter((el) => el.type === "button")

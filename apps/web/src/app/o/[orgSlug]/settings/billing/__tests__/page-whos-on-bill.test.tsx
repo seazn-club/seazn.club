@@ -27,8 +27,10 @@ const h = vi.hoisted(() => ({
   planKey: "pro",
   /** Who looks: the payer of the group, or the owner of an organisation inside someone else's. */
   payerUserId: "u-1",
-  /** What the group listing answers for the viewer. */
-  groups: [] as unknown[],
+  /** What the group listing answers for the viewer; an Error makes the listing itself fail. */
+  groups: [] as unknown[] | Error,
+  /** The page's `log.error` calls (the swallowed listing read is logged, never silent). */
+  logged: [] as unknown[][],
 }));
 
 vi.mock("next/navigation", () => ({
@@ -68,7 +70,13 @@ vi.mock("@/server/usecases/billing-manage", () => ({
   getFormerPayerInvoices: async () => [],
   getPassPurchases: async () => [],
 }));
-vi.mock("@/server/usecases/billing-groups-list", () => ({ listPayerGroups: async () => h.groups }));
+vi.mock("@/server/usecases/billing-groups-list", () => ({
+  listPayerGroups: async () => {
+    if (h.groups instanceof Error) throw h.groups;
+    return h.groups;
+  },
+}));
+vi.mock("@/server/logger", () => ({ log: { error: (...a: unknown[]) => void h.logged.push(a), warn: () => undefined, info: () => undefined } }));
 vi.mock("@/server/usecases/credits-tab", () => ({ getCreditsTab: async () => ({ grantResetsInDays: 3 }) }));
 vi.mock("@/server/usecases/entitlement-freeze", () => ({
   countActiveCompetitions: async () => 0,
@@ -171,6 +179,7 @@ beforeEach(() => {
   h.planKey = "pro";
   h.payerUserId = "u-1";
   h.groups = [];
+  h.logged = [];
 });
 
 describe("the billing page prints the organisation numbers from one group, in the summary and in the line under the panel", () => {
@@ -204,5 +213,46 @@ describe("the billing page prints the organisation numbers from one group, in th
     h.groups = [full];
     const html = await render();
     expect(between(html, 'data-testid="group-panel"', "</div>")).toContain(`href="${contactHref("more-orgs")}"`);
+  });
+
+  it("a CLOSED bill reads as a count, not as a cap: no \"3 of 3\" in the summary, no places left, no Contact link", async () => {
+    // The listing's `max_orgs` for a bill that takes no organisation is the count it holds. Printed as a cap it said "3 of 3 organisations"
+    // and "0 places left. Need more than 3?" for a bill that cannot take another whatever its plan.
+    for (const locale of ["en", "es", "fr", "nl"] as const) {
+      h.locale = locale;
+      const dict = dictOf(locale);
+      h.groups = [{ ...bill(3, 3), accepts_orgs: false, has_live_subscription: false }];
+      const html = await render();
+      const summary = plain(between(html, 'data-testid="billing-summary-orgs"', "</div>"));
+      expect(summary, `${locale}: the summary names the count`).toContain(plural(dict, "billing.summary.orgs", 3, locale));
+      expect(summary, `${locale}: and no cap`).not.toContain(t(dict, "billing.summary.orgsOf", { count: 3, max: 3 }));
+      const line = plain(between(html, 'data-testid="group-panel"', "</div>"));
+      expect(line, `${locale}: the line only counts`).toContain(plural(dict, "billing.group.orgsOnBill", 3, locale));
+      expect(line, `${locale}: no places figure`).not.toContain(plural(dict, "billing.group.placesLeft", 0, locale));
+      expect(line, `${locale}: no need-more question`).not.toContain(t(dict, "billing.group.needMore", { max: 3 }));
+      expect(html.split(`href="${contactHref("more-orgs")}"`).length - 1, `${locale}: no Contact link`).toBe(0);
+    }
+  });
+
+  it("the dunning notice the Add-ons tab carried is in the section, in every locale, only while the cap is reduced", async () => {
+    for (const locale of ["en", "es", "fr", "nl"] as const) {
+      h.locale = locale;
+      const dict = dictOf(locale);
+      h.groups = [{ ...bill(3, 5), cap_reduced: true }];
+      const reduced = await render();
+      expect(plain(between(reduced, 'data-testid="group-panel"', "</div></div>")), `${locale}: the notice is drawn with the line`).toContain(t(dict, "billing.group.capReduced"));
+      // The positive pair: the same bill with the cap intact says nothing of the kind.
+      h.groups = [{ ...bill(3, 5), cap_reduced: false }];
+      expect(await render(), `${locale}: no notice on a healthy bill`).not.toContain('data-testid="billing-cap-reduced"');
+    }
+  });
+
+  it("a listing that cannot be read draws no organisation figure, still renders the page, and is logged", async () => {
+    h.groups = new Error("listing failed");
+    const html = await render();
+    expect(html, "the page rendered").toContain('data-testid="billing-summary"');
+    expect(html, "no guessed organisation figure").not.toContain('data-testid="billing-summary-orgs"');
+    expect(h.logged, "the swallow is logged once, with the event name staff search for").toHaveLength(1);
+    expect(JSON.stringify(h.logged[0])).toContain("billing_payer_groups_failed");
   });
 });

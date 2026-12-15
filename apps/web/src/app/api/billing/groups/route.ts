@@ -41,6 +41,10 @@ import { listPayerGroups } from "@/server/usecases/billing-groups-list";
  * is and charges nothing. The attach dialog reads it to
  * say "no extra charge" — the same thing the remove dialog promised when it
  * freed the place — rather than re-deriving the rule.
+ *
+ * `cap_reduced` is true when the resolver's admission cap is below what the bill bought (dunning past grace, an unpaid first invoice,
+ * an expired trial, a suspended organisation): an organisation cannot be added right now. The billing page reads it for its notice; the
+ * panel ignores it.
  */
 export async function GET() {
   return handler(async () => {
@@ -50,4 +54,3 @@ export async function GET() {
     return listPayerGroups(user.id);
   });
 }
-export const dynamic = "force-dynamic";

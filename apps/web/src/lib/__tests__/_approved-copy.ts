@@ -425,10 +425,11 @@ export const APPROVED_PLANS_INVENTORY: string[] = [
  *  - (Re-approved 2026-11-23: the page rewritten
  *    for places our team arranges.) Every changed surface re-read against:
  *    no screen sells a place — `app/api/billing/extra-orgs/route.ts`
- *    (`requireSuperadmin`) and the Add-ons page (`app/o/[orgSlug]/settings/
- *    add-ons/page.tsx`: `addOns.extraOrgs.staffOnly` and the
- *    `contactHref("more-orgs")` link, the same for every viewer, so "Who sees
- *    what" now lists plans, not roles); a place costs the plan's tier-2 rate on
+ *    (`requireSuperadmin`) and the Add-ons page (since folded into Plan &
+ *    Billing, PR 6 Task 10: its `contactHref("more-orgs")` link is now
+ *    `components/billing-orgs-line.tsx`, drawn under the group panel's list on
+ *    `app/o/[orgSlug]/settings/billing/page.tsx`; `addOns.extraOrgs.staffOnly`
+ *    went with the page); a place costs the plan's tier-2 rate on
  *    the bill's own cadence — `config/stripe-plans.json` `org_addons`, one per
  *    interval, held to `tiers[up_to=inf]` by `extra-org-price-parity.test.ts`;
  *    the payer's email on every change — `staffSetExtraOrgPlaces` queues
@@ -566,7 +567,7 @@ export const APPROVED_PLANS_INVENTORY: string[] = [
  */
 export const APPROVED_ADD_ONS_INVENTORY: string[] = [
   // Re-approved by the implementer for the Add-ons tab's fold into Plan & Billing, 2026-12-15 (plan-billing-redesign PR 6, Task 10; owner read pending): the intro (surface 4), the contact paragraph (surface 7) and the "Who sees what" section (surfaces 23 to 28, one surface more than before) now say that the places and the Contact link live in "Who's on this bill" on Plan & Billing and are seen by the person who pays (`app/o/[orgSlug]/settings/billing/page.tsx`: `isPayer && sub.id` mounts `BillingGroupPanel` with `BillingOrgsLine` as its footer; the panel hides for a solo organisation with nothing to add, `groupView.hidden`); no billing claim moved.
-  // APPROVED 2026-12-14 by owner (plan-limits PR 5 E3b): the 'no limit on organisations' bullet (surface 27, add-ons.md line 46; the page's unlimited notice is reached only through a staff NULL override: add-ons/page.tsx). Read in full.
+  // APPROVED 2026-12-14 by owner (plan-limits PR 5 E3b): the 'no limit on organisations' bullet (surface 27, add-ons.md line 46; the unlimited sentence is reached only through a staff NULL override, and is now the `unlimited` arm of `orgFacts` in lib/billing-group-view.ts drawn by `components/billing-orgs-line.tsx`, since the Add-ons page (`add-ons/page.tsx`) was folded into Plan & Billing). Read in full.
   // Re-approved by the implementer for the Enterprise removal, 2026-12-14 (plan-limits PR 5 E3b; owner read pending), Enterprise removed from every surface: the 'one subscription already covers several organisations' sentence (surface 6).
   "95758731e8170665",
   "94b108e21eafe2f6",

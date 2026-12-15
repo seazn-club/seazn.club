@@ -56,6 +56,7 @@ import { BillingGroupPanel } from "@/components/billing-group-panel";
 import { BillingOrgsLine } from "@/components/billing-orgs-line";
 import { orgFacts } from "@/lib/billing-group-view";
 import { listPayerGroups } from "@/server/usecases/billing-groups-list";
+import { log } from "@/server/logger";
 import { planFeeBps } from "@/server/usecases/registrations";
 import { loadPricingMatrix } from "@/lib/pricing-matrix-server";
 import { communityPlanRows, proPlanRows, type PlanRow } from "@/lib/billing-plan-rows";
@@ -250,9 +251,18 @@ export default async function BillingPage({
   // "3 of 5 organisations", the line under the group panel and, through `groupView`, the panel's own count, so the three cannot disagree.
   // Payer-only, like the listing itself: the route names every organisation in every group the user pays for, which a guest owner has no
   // claim on, so a covered viewer gets no figure (the summary hides the fact). A listing that cannot be read draws no figure either: this
-  // page hosts payment recovery and must never 500 over a count, and a guessed "1 organisation" would be a wrong number.
-  const payerGroups = isPayer && sub?.id ? await listPayerGroups(user.id).catch(() => null) : null;
-  const orgsFacts = payerGroups ? orgFacts(payerGroups.find((g) => g.id === sub!.id) ?? null, planKey) : null;
+  // page hosts payment recovery and must never 500 over a count, and a guessed "1 organisation" would be a wrong number. The swallow is
+  // logged, never silent (the competition page's pattern): without it a listing that has been failing for every payer reads as a page
+  // that simply has no organisation numbers.
+  const payerGroups =
+    isPayer && sub?.id
+      ? await listPayerGroups(user.id).catch((err: unknown) => {
+          log.error({ event: "billing_payer_groups_failed", orgId, subscriptionId: sub.id, err }, "billing_payer_groups_failed");
+          return null;
+        })
+      : null;
+  const thisGroup = payerGroups?.find((g) => g.id === sub!.id) ?? null;
+  const orgsFacts = payerGroups ? orgFacts(thisGroup, planKey) : null;
 
   // The upgrade comparison below quotes both plans' card rates ("(5%)" / "(3%)"), read from the same rows a checkout charges
   // from (`registration.fee_bps`), never typed into the dictionary. Only fetched when that section renders. A plan whose rate cannot
@@ -529,7 +539,20 @@ export default async function BillingPage({
               subscriptionId={sub.id}
               currentUserId={user.id}
               communityFeeBps={communityFeeBps}
-              footer={orgsFacts ? <BillingOrgsLine facts={orgsFacts} dict={dict} locale={locale} /> : undefined}
+              footer={
+                orgsFacts ? (
+                  <>
+                    {/* The Add-ons tab's dunning notice, folded in with it: adding an organisation is paused (the resolver admits fewer than the
+                        bill bought), which the places-left line below would otherwise contradict. */}
+                    {thisGroup?.cap_reduced && (
+                      <p data-testid="billing-cap-reduced" className="mb-3 min-w-0 rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">
+                        {t(dict, "billing.group.capReduced")}
+                      </p>
+                    )}
+                    <BillingOrgsLine facts={orgsFacts} dict={dict} locale={locale} />
+                  </>
+                ) : undefined
+              }
             />
           </div>
         )}

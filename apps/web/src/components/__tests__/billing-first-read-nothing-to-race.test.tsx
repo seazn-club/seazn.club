@@ -22,6 +22,11 @@ vi.mock("@/components/ui/confirm-provider", () => ({
   useConfirm: () => vi.fn(async () => false),
 }));
 
+// The panel refreshes the PAGE after every action (the summary card's "N of M" and the places-left line are server-rendered from the same
+// listing), so the router is a seam: `useRouter()` throws outside the app router, and `nav.refresh` is what the tests below read.
+const nav = vi.hoisted(() => ({ refresh: vi.fn() }));
+vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: nav.refresh }) }));
+
 const { BillingGroupPanel } = await import("../billing-group-panel");
 const { IncomingTransferOffers } = await import("../incoming-transfer-offers");
 
@@ -97,7 +102,7 @@ describe("the first read has nothing to race — no control exists while it is i
     await net.land();
 
     // Landed: now there IS something to click (non-vacuity for the empty case above).
-    expect(island.text()).toContain("On this bill");
+    expect(island.text()).toContain("Who's on this bill");
     expect(controls(island.tree()).length).toBeGreaterThan(0);
     // ...and landing it did not trigger a further read.
     expect(net.fetchMock).toHaveBeenCalledTimes(2);

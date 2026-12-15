@@ -6,16 +6,21 @@
 // organisations on the bill, and seats already paid for — and they can differ,
 // because a slot that has been paid for and freed stays yours until renewal.
 // Showing one number ("4 of 5") would make a free re-add look like a purchase,
-// which is the opposite of what the customer was promised. So both are stated,
-// and the freed slot gets a line of its own when it exists.
+// which is the opposite of what the customer was promised. So the head line
+// says only what a payer can check at a glance (how many organisations are on
+// the bill, and the room it has), and the paid-for seat is said where it
+// matters: a freed slot gets a line of its own when it exists. (The head line
+// used to print "Seats paid for: 1" beside "On this bill: 5", two numbers that
+// read as a contradiction whenever the seats lag the organisations.)
 //
 // Payer-only: it is mounted from the billing page behind `isPayer`, and every
 // route it calls re-checks that server-side. Nothing here is a permission gate.
 import { useEffect, useState, type ReactNode } from "react";
+import { useRouter } from "next/navigation";
 import { Building2, Plus, X } from "lucide-react";
 import { Tip } from "@/components/ui/tip";
 import { useConfirm } from "@/components/ui/confirm-provider";
-import { useLocaleOrDefault, useMsg } from "@/components/i18n/dict-provider";
+import { useLocaleOrDefault, useMsg, useMsgPlural } from "@/components/i18n/dict-provider";
 import { asCurrency, formatMinor } from "@/lib/currency";
 import { feeNumber } from "@/lib/fee-rate";
 // The decisions live in a pure module so they can be tested — see
@@ -35,6 +40,7 @@ import {
   attachNeedsPreview,
   attachRefusalKey,
   groupView,
+  orgFacts,
   transferConfirmKey,
   transferExplainerKey,
   type AttachPreview,
@@ -189,8 +195,10 @@ export function BillingGroupPanel({
   footer?: ReactNode;
 }) {
   const msg = useMsg();
+  const msgPlural = useMsgPlural();
   const locale = useLocaleOrDefault();
   const confirm = useConfirm();
+  const router = useRouter();
   const [groups, setGroups] = useState<Group[] | null>(null);
   const [offers, setOffers] = useState<Offer[]>([]);
   const [busy, setBusy] = useState(false);
@@ -201,9 +209,15 @@ export function BillingGroupPanel({
     setOffers(loaded.offers);
   }
 
-  /** Re-read after an action (an event, so awaiting in place is fine). */
+  /** Re-read after an action (an event, so awaiting in place is fine). Then the PAGE is refreshed too: the summary card's "3 of 5" and the
+   *  places-left line under this list (the `footer`) are server-rendered from the same listing, so re-reading only this island's own state
+   *  left "4 organisations on this bill" above "2 places left" until the next navigation, and at the cap boundary a line that
+   *  contradicted the full-bill sentence. `refresh()` keeps this component's state and the scroll position, so the panel does not blink.
+   *  Done after every action's read, a refusal included: some refusals (a raise charged but the organisation not added) change what the
+   *  server holds. */
   async function load() {
     apply(await fetchGroupsAndOffers());
+    router.refresh();
   }
 
   // The first read: set from the request's own callback (never synchronously
@@ -223,6 +237,8 @@ export function BillingGroupPanel({
   if (!view || view.hidden) return null;
 
   const group = groups.find((g) => g.id === subscriptionId)!;
+  // The same organisation facts the summary card and the line under this list read (lib/billing-group-view.ts `orgFacts`).
+  const facts = orgFacts(group, group.plan_key);
   // During a trial nothing is billed and quantity_paid is frozen at its baseline
   // (see syncGroupQuantity), so `freeSlots` is 0 and the "paid slots free" line
   // never fires — but the truth a payer needs is different, not absent: adding an
@@ -236,7 +252,6 @@ export function BillingGroupPanel({
   const trialing = group.status === "trialing" && group.accepts_orgs;
   const {
     onBill,
-    seatsPaid,
     freeSlots,
     atCap,
     atCapKey,
@@ -455,12 +470,17 @@ export function BillingGroupPanel({
       <h2 className="mb-1 text-xs font-semibold uppercase tracking-wide text-purple-600">
         {msg("billing.group.title")}
         <Tip id="billing.groups" className="ml-1 align-middle" small />
+        {/* The tip the Add-ons tab carried ("Going past your plan's organisation limit"), kept with the list it is about now that the
+            tab is gone. Only where the Contact line under the list asks for more: on a Community bill it would send a payer to our team
+            for a place that plan cannot hold. */}
+        {facts.needMoreLine === "needMore" && <Tip id="billing.addons.extra-org" className="ml-1 align-middle" small />}
       </h2>
 
-      {/* The two counts, stated plainly and never merged. */}
+      {/* How many organisations are on the bill (the heading above already says "on this bill") and the room it has, in plain words. A closed bill (one that takes no organisation) has no
+          room to quote: its listed cap is only the count it holds. The paid-for seat is not printed here: see the header comment. */}
       <p className="mb-4 text-sm text-slate-500 tabular-nums">
-        {msg("billing.group.counts", { orgs: String(onBill), seats: String(seatsPaid) })}
-        {group.max_orgs !== null && (
+        {msgPlural("billing.summary.orgs", onBill)}
+        {group.accepts_orgs && group.max_orgs !== null && (
           <> · {msg("billing.group.capacity", { max: String(group.max_orgs) })}</>
         )}
       </p>
@@ -480,10 +500,14 @@ export function BillingGroupPanel({
 
       <ul className="divide-y divide-slate-100 border-y border-slate-100">
         {group.orgs.map((o) => (
-          <li key={o.id} className="flex items-center justify-between gap-3 py-3">
-            <span className="flex min-w-0 items-center gap-2">
-              <Building2 className="h-4 w-4 shrink-0 text-slate-400" aria-hidden />
-              <span className="truncate text-sm text-slate-800">{o.name}</span>
+          // Below `md` the name takes the whole row and the action sits under it: beside the button a phone left a name 4 characters wide
+          // ("Full ..."), so you could not tell which organisation you were about to remove. The name wraps there (`break-words`) instead of
+          // truncating, and every box on the chain is `min-w-0` so a 43-character name cannot push the page sideways. From `md` the row is
+          // the single line it always was, the name truncating.
+          <li key={o.id} className="flex min-w-0 flex-col items-start gap-1 py-3 md:flex-row md:items-center md:justify-between md:gap-3">
+            <span className="flex min-w-0 max-w-full items-start gap-2 md:items-center">
+              <Building2 className="mt-0.5 h-4 w-4 shrink-0 text-slate-400 md:mt-0" aria-hidden />
+              <span className="min-w-0 break-words text-sm text-slate-800 md:truncate">{o.name}</span>
               {o.status === "suspended" && (
                 // Suspension is moderation, not billing: the slot is still paid
                 // for. Saying so here stops "why am I being charged for it".
@@ -502,7 +526,7 @@ export function BillingGroupPanel({
               type="button"
               onClick={() => void detach(o)}
               disabled={busy}
-              className="inline-flex shrink-0 items-center gap-1 rounded-lg px-2 py-1 text-sm text-slate-500 transition hover:bg-slate-100 hover:text-slate-700 focus-visible:ring-2 focus-visible:ring-purple-300 disabled:cursor-not-allowed disabled:opacity-50"
+              className="inline-flex shrink-0 items-center gap-1 rounded-lg px-2 py-1 text-sm text-slate-500 transition max-md:min-h-11 hover:bg-slate-100 hover:text-slate-700 focus-visible:ring-2 focus-visible:ring-purple-300 disabled:cursor-not-allowed disabled:opacity-50"
             >
               <X className="h-4 w-4" aria-hidden />
               {msg("billing.group.remove")}

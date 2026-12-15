@@ -140,7 +140,7 @@ test.describe.serial("billing groups", () => {
     await page.goto("/settings/billing");
     const panel = panelOf(page);
     await expect(panel).toBeVisible({ timeout: 20_000 });
-    await expect(panel.getByText("On this bill: 2 · Seats paid for: 4")).toBeVisible();
+    await expect(panel.getByText(/^2 organisations\b/)).toBeVisible();
     // And the freed slots are named, with their number, not merely implied.
     await expect(panel.getByText(/Paid slots free until renewal: 2\b/)).toBeVisible();
     await expect(panel.getByText(/costs nothing/)).toBeVisible();
@@ -152,7 +152,7 @@ test.describe.serial("billing groups", () => {
     await page.goto("/settings/billing");
     const panel = panelOf(page);
     await expect(panel).toBeVisible({ timeout: 20_000 });
-    await expect(panel.getByText("On this bill: 2 · Seats paid for: 2")).toBeVisible();
+    await expect(panel.getByText(/^2 organisations\b/)).toBeVisible();
     await expect(panel.getByText(/Paid slots free until renewal/)).toHaveCount(0);
   });
 
@@ -494,7 +494,7 @@ test.describe.serial("billing groups", () => {
     await page.goto("/settings/billing");
     const panel = panelOf(page);
     await expect(panel).toBeVisible({ timeout: 20_000 });
-    await expect(panel.getByText("On this bill: 2 · Seats paid for: 0")).toBeVisible();
+    await expect(panel.getByText(/^2 organisations\b/)).toBeVisible();
     // Zero seats against two live orgs is a group Stripe has never confirmed —
     // it must not read as two free slots.
     await expect(panel.getByText(/Paid slots free until renewal/)).toHaveCount(0);

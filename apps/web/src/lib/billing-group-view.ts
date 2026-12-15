@@ -84,9 +84,10 @@ export interface Recipient {
 export interface OrgFacts {
   /** Organisations on the bill. */
   onBill: number;
-  /** The most the plan covers; null when it has no cap. */
+  /** The most the plan covers; null when it has no cap, and null for a CLOSED bill (one that takes no organisations: its listed "cap" is only
+   *  the count it already holds, which would read as a plan limit). */
   max: number | null;
-  /** Places still free under `max`; null when there is no cap. */
+  /** Places still free under `max`; null when there is no cap or the bill is closed. */
   placesLeft: number | null;
   /** True when the bill has no cap on organisations. */
   unlimited: boolean;
@@ -98,6 +99,9 @@ export interface OrgFacts {
  * The organisation numbers of one bill, from the group listing's row (`/api/billing/groups`, `listPayerGroups`).
  *
  * - A finite cap above one: who is on the bill, the cap, the places left (never below 0) and the need-more line.
+ * - A CLOSED bill (`accepts_orgs` false: no live subscription, a lapsed or never-paid one): who is on it and nothing else. The listing's
+ *   `max_orgs` for such a bill is the count it already holds, never a plan limit, so quoting it would print "3 of 3 organisations" and
+ *   "0 places left. Need more than 3?" for a bill that cannot take an organisation at all, whatever the plan.
  * - No cap on organisations: `unlimited`, no places figure and no need-more line.
  * - A solo organisation, no listing row for it, or Community's cap of one: one organisation on the bill, and the need-more line only on a
  *   paid plan (a Community bill is told to upgrade, not to contact us).
@@ -111,6 +115,9 @@ export function orgFacts(group: ViewGroup | null, planKey: string): OrgFacts {
     return { onBill: 1, max: null, placesLeft: null, unlimited: false, needMoreLine: paid ? "needMore" : "none" };
   }
   const onBill = group.orgs.length;
+  if (!group.accepts_orgs) {
+    return { onBill, max: null, placesLeft: null, unlimited: false, needMoreLine: "none" };
+  }
   const max = group.max_orgs;
   if (max === null) {
     return { onBill, max: null, placesLeft: null, unlimited: true, needMoreLine: "none" };

@@ -4,6 +4,7 @@ import {
   capacityBasis,
   groupOrgLimit,
   nextAttachOnPaidPlace,
+  purchasedCapacity,
   rideOutAvailable,
 } from "@/lib/billing-group";
 import { LIVE_SUBSCRIPTION_STATUSES, groupAcceptsOrgs } from "@/lib/subscription-status";
@@ -17,6 +18,14 @@ export type PayerGroup = ViewGroup & {
   current_period_end: string | null;
   cancel_at_period_end: boolean;
   trial_end: string | null;
+  /**
+   * The resolver's admission cap is BELOW what the bill holds: dunning past its grace, a never-paid first invoice, an expired trial, a
+   * suspended organisation. It means "an organisation cannot be added right now", never "you bought less than you thought". This is the
+   * Add-ons tab's `capReduced` (that page is gone; the billing page draws the notice in its section), read from the same two numbers:
+   * what the bill bought (`purchasedCapacity`) against what the resolver admits (`groupOrgLimit`). A boolean, not a second figure: two
+   * caps on one screen is the confusion the tab was shaped to avoid.
+   */
+  cap_reduced: boolean;
 };
 
 /**
@@ -100,17 +109,24 @@ export async function listPayerGroups(userId: string): Promise<PayerGroup[]> {
   // override-blind number. null means unlimited, or an empty group with no
   // member org to resolve a plan through.
   //
-  // A group closed to attach skips the resolver: its cap is the orgs it
-  // already holds (an empty closed row reads 0), never the plan's.
+  // A group closed to attach reports the orgs it already holds as its cap (an
+  // empty closed row reads 0), never the plan's.
   return Promise.all(
     rows.map(async ({ stripe_subscription_id, ...g }) => {
       const accepts_orgs = groupAcceptsOrgs({ ...g, stripe_subscription_id });
       // `orgs` holds the live organisations only, the count detach uses.
       const basis = await capacityBasis(g.id, g.plan_key, "orgs.max_owned");
+      // The resolver's admission cap: it is `max_orgs` for a bill that takes organisations, and it is what `cap_reduced` weighs against the
+      // purchased capacity for every bill (a closed one still reports a reduced cap, as the Add-ons tab did).
+      const admissionCap = await groupOrgLimit(g.id);
+      const purchased = purchasedCapacity(basis);
       return {
         ...g,
         accepts_orgs,
-        max_orgs: accepts_orgs ? await groupOrgLimit(g.id) : g.orgs.length,
+        max_orgs: accepts_orgs ? admissionCap : g.orgs.length,
+        // A null ADMISSION cap is unlimited: the resolver being more generous than the receipt is not a reduction. A null PURCHASED cap is
+        // unlimited too, and a finite admission cap below it is a reduction (a staff NULL override on a suspended group).
+        cap_reduced: admissionCap !== null && (purchased === null || admissionCap < purchased),
         ride_out_available: rideOutAvailable(g.status, g.orgs.length, basis),
         next_attach_on_paid_place: accepts_orgs && nextAttachOnPaidPlace(g.orgs.length, basis),
       };

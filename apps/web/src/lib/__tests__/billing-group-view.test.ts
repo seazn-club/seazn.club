@@ -92,6 +92,23 @@ describe("orgFacts: the one authority for the organisation numbers", () => {
     });
   });
 
+  it("a CLOSED bill states who is on it and no cap, no places left and no need-more line", () => {
+    // `max_orgs` of a closed bill is the count it already holds (the listing's own rule), never a plan limit. Quoting it read "3 of 3
+    // organisations" in the summary and "0 places left. Need more than 3?" under the list, for a bill that cannot take an organisation.
+    const closed = group({
+      plan_key: "pro",
+      accepts_orgs: false,
+      has_live_subscription: false,
+      max_orgs: 3,
+      orgs: [org({ id: "a" }), org({ id: "b" }), org({ id: "c" })],
+    });
+    expect(orgFacts(closed, "pro")).toEqual({ onBill: 3, max: null, placesLeft: null, unlimited: false, needMoreLine: "none" });
+    // The positive pair: the same group, open, is the finite shape (so the above is the flag's doing, not the fixture's).
+    expect(orgFacts({ ...closed, accepts_orgs: true, max_orgs: 5 }, "pro")).toMatchObject({ max: 5, placesLeft: 2, needMoreLine: "needMore" });
+    // And it stays full for the panel: a closed bill offers no move.
+    expect(view([closed])!.atCap).toBe(true);
+  });
+
   it("the panel's own count and its full-bill state come from the same facts for the same group", () => {
     const facts = orgFacts(THREE_OF_FIVE, "pro");
     const v = view([THREE_OF_FIVE])!;
