@@ -341,6 +341,7 @@ export default async function BillingPage({
     trialDaysLeft: trialDays,
     periodEndIso: sub?.current_period_end ?? null,
     trialEndIso: sub?.trial_end ?? null,
+    compedUntilIso: sub?.comped_until ?? null,
     interval: overview?.interval ?? null,
     cards: overview?.paymentMethods ?? [],
     cardsUnavailable: overview?.cardsUnavailable ?? false,

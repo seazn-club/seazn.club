@@ -1008,6 +1008,8 @@ export const APPROVED_REMOVE_ORG_INVENTORY: string[] = [
   // Added 2026-12-15 (billing naive-walk N5): on a free trial the remove dialog words both choices for the trial and its end date (`billing.group.detach.mode.rideOut.bodyTrial` / `.release.bodyTrial`, chosen by `detachModeCopy` in lib/billing-group-view.ts on status "trialing" with a trial_end), because nothing has been paid. Read against that function and the two dictionary sentences; the example quotes the English ride-out sentence with its date as the billing page prints it.
   "046270040fd4e8d0",
   "25c8e89bc23c1797",
+  // Added 2026-12-15 (billing naive-walk N6): an organisation taken off with Keep its plan has no card subscription but a comp end date, and its summary card names it with `billing.proUntil` ("{plan} until {date} — then Community") in place of a next charge (lib/billing-summary.ts `summaryModel`, the comped_until branch). Read against that branch and the dictionary sentence.
+  "a1232d592c142875",
   "d80b56f645b71db2",
   "027728bde88c43b9",
   "e478f8b06801b1dc",

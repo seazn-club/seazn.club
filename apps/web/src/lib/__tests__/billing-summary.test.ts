@@ -173,6 +173,7 @@ describe("summaryModel: the facts the card prints", () => {
     trialDaysLeft: null,
     periodEndIso: "2026-12-28T10:00:00.000Z",
     trialEndIso: null,
+    compedUntilIso: null,
     interval: "monthly" as const,
     cards: [{ id: "pm_1", brand: "visa", last4: "4242", expMonth: 8, expYear: 2028, isDefault: true, copyIds: ["pm_1"] }],
     cardsUnavailable: false,
@@ -259,6 +260,19 @@ describe("summaryModel: the facts the card prints", () => {
     expect(m.next.kind, "a comp never prints a renewal it does not have").toBe("none");
     expect(m.noSubscription).toBe(true);
     expect(m.action).toBe("downgrade");
+  });
+
+  // Naive walk N6: an organisation taken off a bill with "keep its plan until the period ends" is on its own row with no Stripe subscription and
+  // a comp end date. The card read "Next charge None · No card subscription behind this plan": true of the card, silent on the one thing the
+  // payer needs, the day the plan stops. That date is the next line, in the cancel-at-period-end shape ("Pro until {date}, then Community").
+  it("a ride-out (no live subscription, a comp that ends): the next line is the end date, not None", () => {
+    const m = summaryModel({ ...model, hasStripeSubscription: false, cards: [], mirrorHasCard: false, upcoming: null, interval: null, periodEndIso: null, compedUntilIso: "2026-12-29T10:00:00.000Z" });
+    expect(m.next).toMatchObject({ kind: "ending", amountMinor: null, dateIso: "2026-12-29T10:00:00.000Z" });
+    expect(m.youPay.kind, "still nothing to pay").toBe("nothing");
+    expect(m.action).toBe("downgrade");
+    // The positive pair: with a LIVE card subscription the comp date is not what the card is about, and the renewal stays the renewal.
+    const live = summaryModel({ ...model, compedUntilIso: "2026-12-29T10:00:00.000Z" });
+    expect(live.next).toMatchObject({ kind: "charge", dateIso: "2026-12-28T10:00:00.000Z" });
   });
 
   it("past due prints the failed-payment sentence whether or not an invoice is open to retry", () => {

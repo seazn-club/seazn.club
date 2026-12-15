@@ -181,6 +181,9 @@ export interface SummaryInput {
   trialDaysLeft: number | null;
   periodEndIso: string | null;
   trialEndIso: string | null;
+  /** `subscriptions.comped_until`: when a plan with NO card subscription behind it stops (an organisation taken off a bill with "keep its plan
+   *  until the period ends", or a staff comp with an end date); null for none. Read only while there is no live subscription. */
+  compedUntilIso: string | null;
   interval: BillingInterval | null;
   /** The saved cards, default first (empty when none or unreadable: `cardsUnavailable` tells those apart). */
   cards: PaymentMethodRow[];
@@ -280,7 +283,11 @@ export function summaryModel(i: SummaryInput): SummaryModel {
         discountPercent: unspent ? (i.discount?.percentOff ?? null) : null,
         discountMonths: unspent && months !== null && isDiscountMonths(months) ? months : null,
       })
-    : ({ kind: "none", ...NO_FIGURES, dateIso: null } as NextCharge);
+    : billed && i.isPaid && !i.planLapsed && i.compedUntilIso
+      // A paid plan with no card subscription but a comp that ends (a ride-out): it never renews, and the one thing the payer needs is the day
+      // it stops, said as a cancelled subscription says it ("Pro until {date}, then Community"). A comp with no end date has no such day.
+      ? ({ kind: "ending", ...NO_FIGURES, dateIso: i.compedUntilIso } as NextCharge)
+      : ({ kind: "none", ...NO_FIGURES, dateIso: null } as NextCharge);
   return {
     viewer: i.viewer,
     planKey: i.displayPlanKey,

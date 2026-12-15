@@ -31,6 +31,8 @@ On a free trial nothing has been paid, so the dialog words both choices for the 
 
 One seat cannot do both.
 
+After **Keep its plan**, the organisation's own **Plan & Billing** page shows when its plan stops in place of a next charge, for example "Pro until Dec 29, 2026 — then Community".
+
 On a paid bill, in two cases the dialog offers no choice, and the organisation moves to Community straight away:
 
 - **The bill has an unpaid invoice.** The dialog says, for example, "Oakridge Hockey has an unpaid invoice on this bill, so it moves to Community now. New competitions there use Community's {{plan:registration.fee_bps:community}}% fee."

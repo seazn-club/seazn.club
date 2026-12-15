@@ -67,6 +67,7 @@ const ACTIVE: SummaryInput = {
   trialDaysLeft: null,
   periodEndIso: "2026-12-28T10:00:00.000Z",
   trialEndIso: null,
+  compedUntilIso: null,
   interval: "monthly",
   cards: [CARD],
   cardsUnavailable: false,
@@ -214,6 +215,18 @@ describe("<BillingSummary>: the four facts and the one action", () => {
     expect(text).toContain("You pay Nothing");
     expect(text).toContain(`Next charge None ${t(EN, "billing.summary.noSubscription")}`);
     expect(text).not.toContain("Renews");
+  });
+
+  // Naive walk N6: an organisation removed from a bill with its plan kept to the period end has no card subscription but a comp that ends.
+  it("a ride-out says when the plan stops: 'Pro until {date} — then Community', not None and not a missing card subscription", () => {
+    const text = plain(
+      render({ hasStripeSubscription: false, cards: [], mirrorHasCard: false, upcoming: null, interval: null, periodEndIso: null, compedUntilIso: "2026-12-29T10:00:00.000Z" }, <button>Downgrade to Community</button>),
+    );
+    expect(text).toContain(`Next charge ${t(EN, "billing.proUntil", { plan: "Pro", date: "Dec 29, 2026" })}`);
+    expect(text).toContain("Next charge Pro until Dec 29, 2026 — then Community");
+    expect(text).not.toContain(t(EN, "billing.summary.noSubscription"));
+    expect(text).not.toContain("Next charge None");
+    expect(text).toContain("You pay Nothing");
   });
 
   it("with no action the CTA wrapper is not rendered", () => {
