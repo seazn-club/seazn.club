@@ -10,6 +10,7 @@ import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import { CHESS_DEMO_LABEL_KEYS } from "@/components/marketing/product/chess-demo-labels";
+import { builtinModules } from "@seazn/engine/sports";
 
 const LOCALES = ["en", "es", "fr", "nl"] as const;
 type Locale = (typeof LOCALES)[number];
@@ -262,6 +263,89 @@ describe("chess sport page copy: the games are played on Seazn and validated on 
       }
     }
     counted("validated-on-Lichess strings", checked);
+  });
+});
+
+describe("chess sport page copy: the tie-break orders are the engine's (Swiss is not the league order)", () => {
+  // The engine declares two orders for chess: Swiss opens on the Buchholz family, a league is FIDE's round-robin order
+  // (direct encounter first, no Buchholz). The page names a format with every order it lists. Expected orders come from
+  // `defaultTiebreakers(kind)`, and the words from the product's own labels (`div.detail.tiebreak.rule.<rung>` in ui.json,
+  // per locale), so a change to either moves this test with it.
+  const chess = builtinModules.find((m) => m.key === "boardgame");
+  if (!chess) throw new Error("the engine's boardgame module (chess) is not in builtinModules");
+  const cfg = chess.configSchema.parse({});
+  const swiss = chess.defaultTiebreakers("swiss", cfg) as string[];
+  const league = chess.defaultTiebreakers("league", cfg) as string[];
+  const ui = Object.fromEntries(
+    LOCALES.map((l) => [l, JSON.parse(readFileSync(`${ROOT}${l}/ui.json`, "utf8")) as Record<string, string>]),
+  ) as Record<Locale, Record<string, string>>;
+  /** The product's label for a rung, in one locale. */
+  const label = (l: Locale, rung: string): string => {
+    const v = ui[l][`div.detail.tiebreak.rule.${rung}`];
+    if (typeof v !== "string") throw new Error(`no ${l} label for tie-break rung "${rung}"`);
+    return v;
+  };
+  // The primary key ("points") opens every order and is the standings score, not a tie-break: it is left out of the matching.
+  const rungsAfterPrimary = (order: string[]) => order.slice(1);
+  const WORD: Record<Locale, { swiss: RegExp; league: RegExp }> = {
+    en: { swiss: /swiss/i, league: /league/i },
+    es: { swiss: /suiz[oa]s?/i, league: /\bliga\b/i },
+    fr: { swiss: /suisse/i, league: /\bligue\b/i },
+    nl: { swiss: /zwitsers/i, league: /competitie/i },
+  };
+  const escapeRe = (x: string) => x.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+
+  /** The rungs a sentence names, in the order it names them ("Buchholz Cut-1" is matched before "Buchholz"). */
+  function rungsNamed(l: Locale, sentence: string): string[] {
+    const all = [...new Set([...swiss, ...league])].slice().filter((r) => r !== swiss[0]);
+    const byLabelLength = all.map((r) => ({ r, text: label(l, r) })).sort((a, b) => b.text.length - a.text.length);
+    const re = new RegExp(byLabelLength.map((x) => escapeRe(x.text)).join("|"), "gi");
+    const lowerToRung = new Map(byLabelLength.map((x) => [x.text.toLowerCase(), x.r]));
+    return [...sentence.matchAll(re)].map((m) => lowerToRung.get(m[0].toLowerCase())!).filter((r, i, a) => a.indexOf(r) === i);
+  }
+  const increasing = (named: string[], order: string[]) => named.map((r) => order.indexOf(r)).every((ix, i, a) => ix >= 0 && (i === 0 || a[i - 1]! < ix));
+  const sentencesOf = (text: string) => text.split(/(?<=[.!?])\s+/);
+
+  it("premise: the engine's Swiss and league orders differ, Swiss opens on Buchholz Cut-1 and has Buchholz that a league lacks", () => {
+    expect(swiss[0], "both orders open on the primary").toBe(league[0]);
+    expect(swiss, "Swiss and league are different orders").not.toEqual(league);
+    const buchholz = swiss.filter((r) => r.startsWith("buchholz"));
+    expect(buchholz.length, "the Swiss order has a Buchholz family").toBeGreaterThan(0);
+    for (const r of buchholz) expect(league, `a league has no ${r}`).not.toContain(r);
+    counted("engine rungs", swiss.length + league.length);
+  });
+
+  it("every sentence that lists tie-breaks names its format, and lists them in that format's engine order (counted)", () => {
+    let sentencesWithRungs = 0;
+    for (const l of LOCALES) {
+      for (const k of ["sport.chess.ticket.body", "sport.chess.faq.5.a"]) {
+        for (const sentence of sentencesOf(dict[l][k]!)) {
+          const named = rungsNamed(l, sentence);
+          if (named.length < 2) continue;
+          sentencesWithRungs++;
+          const isSwiss = WORD[l].swiss.test(sentence);
+          const isLeague = WORD[l].league.test(sentence);
+          expect(isSwiss !== isLeague, `${l} ${k}: "${sentence}" lists tie-breaks and must name exactly one format`).toBe(true);
+          const order = isSwiss ? swiss : league;
+          expect(increasing(named, order), `${l} ${k}: "${sentence}" lists ${named.join(", ")}, the ${isSwiss ? "Swiss" : "league"} order is ${rungsAfterPrimary(order).join(", ")}`).toBe(true);
+        }
+      }
+    }
+    counted("sentences listing tie-breaks", sentencesWithRungs);
+  });
+
+  it("FAQ 5 gives the whole Swiss order and the whole league order, in every locale (the positive pair; counted)", () => {
+    let checked = 0;
+    for (const l of LOCALES) {
+      const sentences = sentencesOf(dict[l]["sport.chess.faq.5.a"]!);
+      for (const [name, order, word] of [["Swiss", swiss, WORD[l].swiss], ["league", league, WORD[l].league]] as const) {
+        const hit = sentences.find((x) => word.test(x) && rungsNamed(l, x).length >= 2);
+        expect(hit, `${l}: no FAQ 5 sentence lists the ${name} order`).toBeDefined();
+        expect(rungsNamed(l, hit!), `${l}: FAQ 5's ${name} sentence`).toEqual(rungsAfterPrimary(order));
+        checked++;
+      }
+    }
+    counted("FAQ 5 orders", checked);
   });
 });
 

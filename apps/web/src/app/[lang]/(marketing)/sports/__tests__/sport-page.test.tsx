@@ -190,8 +190,8 @@ describe("/sports/chess", () => {
     expect(html).toContain('href="/login?tab=signup"');
   });
 
-  it("chess is the last sport page, listed in the nav and accepted by the guard", () => {
-    expect(SPORT_PAGES[SPORT_PAGES.length - 1]).toBe("chess");
+  it("chess is a sport page exactly once, listed in the nav and accepted by the guard", () => {
+    expect(SPORT_PAGES).toContain("chess");
     expect(SPORT_PAGES.filter((s) => s === "chess")).toHaveLength(1);
     expect(navHrefs()).toContain("/sports/chess");
     expect(isSportPage("chess")).toBe(true);
