@@ -9,7 +9,7 @@ related: scheduling/ai-scheduling, scheduling/ai-review, scheduling/ai-credits, 
 
 ## Assign officials instead
 
-Assign officials on the division's **Officials** tab, by hand or with **Propose**. Every official in your [organisation's pool](/help/scheduling/officials) can be picked. See [assign officials to matches](/help/scheduling/officials-assign) for the steps.
+Assign officials on the division's **Officials** tab, under **More**, by hand or with **Propose**. Every official in your [organisation's pool](/help/scheduling/officials) can be picked. See [assign officials to matches](/help/scheduling/officials-assign) for the steps.
 
 ## Plan the times first
 

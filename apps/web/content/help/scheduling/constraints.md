@@ -9,7 +9,7 @@ Constraints are the rules the scheduler plays by. You set them once per division
 
 ![The Constraints tab of a division's schedule. It shows the two rule boxes, Minimum rest, Max matches per day, Field fairness and Blackout windows.](/help/scheduling/constraints-panel.webp "The Constraints tab: the rule boxes and fields sit at the top, with Blackout windows, Bulk time shift and the Wait-time report below.")
 
-The rules live on three tabs of **Schedule**: **Settings**, **Courts** and **Constraints**.
+The rules live on three tabs of **Schedule**: **Settings**, **Courts** and **Constraints**. **Constraints** sits under **More**.
 
 ## Hours, courts and match length
 
@@ -80,7 +80,7 @@ A blackout is a time when nothing can be scheduled, such as a lunch break or one
 
 ## Bulk time shift
 
-Type a number of minutes and select **Shift everything**. A window asks **Shift every fixture by 45 minutes?** and tells you that locked and decided matches stay put. Afterwards the screen says **Moved 15 matches.** Take it back with **Undo** on the History tab. See [undo and save points](/help/scheduling/undo).
+Type a number of minutes and select **Shift everything**. A window asks **Shift every fixture by 45 minutes?** and tells you that locked and decided matches stay put. Afterwards the screen says **Moved 15 matches.** Take it back with **Undo** on the History tab, under **More**. See [undo and save points](/help/scheduling/undo).
 
 ## Wait-time report
 

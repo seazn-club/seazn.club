@@ -11,6 +11,7 @@ import {
   expectNoHorizontalScroll,
   openBoardAdvanced,
   pickCourt,
+  publishFromBoard,
   screenshotAtWidths,
   seedVenueWithCourts,
 } from "../helpers";
@@ -844,7 +845,7 @@ test("the organiser sets up, schedules, saves, clears, restores, freezes and pub
     (await divisionRow(request, divisionId)).schedule_locked,
     "step 13's freeze must still be in force, or step 14 proves nothing about a frozen board",
   ).toBe(true);
-  await page.getByTestId("board-publish-schedule").click();
+  await publishFromBoard(page);
   await expect.poll(async () => (await divisionRow(request, divisionId)).status).toBe("scheduled");
   await page.getByTestId("board-start-division").click();
   await expect.poll(async () => (await divisionRow(request, divisionId)).status).toBe("active");

@@ -11,7 +11,7 @@ After a match is decided, you can give each official who covered it a mark from 
 
 ## Give a mark
 
-1. Open the division, then **Schedule**, then the **Officials** tab.
+1. Open the division, then **Schedule**, then **More**, then **Officials**.
 2. Find **Rate officials**. It lists the decided matches that had an accepted official, with the official's name and role.
 3. Tap a tile from **1** to **5**.
 

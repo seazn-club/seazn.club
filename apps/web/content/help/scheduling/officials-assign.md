@@ -5,13 +5,13 @@ order: 6.5
 related: scheduling/officials, scheduling/officials-my-assignments, scheduling/official-marks, scheduling/ai-officials, scheduling/board
 ---
 
-You assign officials on a division's **Officials** tab. Every official in your [organisation's pool](/help/scheduling/officials) is on offer to every division. Picking an official by hand is free on every plan.
+You assign officials on a division's **Officials** tab, under **More** on the schedule page. Every official in your [organisation's pool](/help/scheduling/officials) is on offer to every division. Picking an official by hand is free on every plan.
 
 ![The Officials tab of a division with the Auto-assign settings and a table of matches. Each row has the kick-off time, the assigned official with an accepted or declined mark, and a picker. Matches with no kick-off time show a dash.](/help/scheduling/officials-panel.webp "The Officials tab: the Auto-assign controls and one picker for each match.")
 
 ## Pick an official for a match
 
-1. Open the division, then **Schedule**, then the **Officials** tab.
+1. Open the division, then **Schedule**, then **More**, then **Officials**.
 2. Find the match in the table. It lists the **Fixture**, its **Kick-off** and the **Officials** already on it.
 3. Open the picker in the **Assign** column and choose a name.
 
@@ -58,4 +58,4 @@ Propose can place an official on a date they marked off. The **⚠** appears aft
 
 An official with an email address on record gets an email when you assign them new matches, by hand or with Apply. Its subject reads, for example, **New officiating assignment at Riverside Club**.
 
-They get a second email when you move one match to another time or court. Its subject reads **Match moved — your assignment at Riverside Club**. A call on Match Day, **Auto-schedule**, **Re-flow unlocked** and an applied AI schedule send no such email. Applying an assignment that did not change sends nothing.
+They get a second email when you move one match to another time or court. Its subject reads **Match moved — your assignment at Riverside Club**. A call on Match Day, **Auto-schedule**, **Re-plan unlocked matches** and an applied AI schedule send no such email. Applying an assignment that did not change sends nothing.

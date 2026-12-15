@@ -7,7 +7,7 @@ related: scheduling/locks, scheduling/undo, scheduling/constraints, scheduling/a
 
 The schedule board is where matches meet the clock. Open it from **Schedule**, on the **Board** tab. Each match is a card. **Board** puts courts across the top and time down the side, **Agenda** lists the matches by time, and **By division** is a third view. On a screen 640 px wide or narrower the board opens as **Agenda**, unless you have picked a view before.
 
-![The schedule board for a six-player league on a phone-width screen: the Print scorer sheets button, a summary with four figures, the open Advanced panel with its three pass buttons, and the Agenda view listing matches by time from 09:00.](/help/scheduling/board-agenda.webp "The board on a phone after Auto-schedule with play hours of 09:00 to 12:00: the summary, the Advanced panel with the three passes, and the Agenda view.")
+![The schedule board for a six-player league on a phone-width screen: the Print scorer sheets button, a summary with four figures, the open Advanced panel with its three pass buttons, and the Agenda view listing matches by time.](/help/scheduling/board-agenda.webp "The board on a phone after Auto-schedule with play hours of 09:00 to 12:00: the summary, the Advanced panel with the three passes, and the Agenda view.")
 
 ## Place a match by hand
 
@@ -23,8 +23,8 @@ The tools that move many matches at once sit behind **Advanced**, in the bar abo
 Three buttons sit side by side inside. Their hint reads **Rebuild → fix clashes → tighten times. Locked cards stay put.** Each asks you to confirm first.
 
 - **Auto-schedule** rebuilds the whole stage from scratch. With 15 matches waiting, the window reads **15 matches will be placed or moved.** Locked cards stay where they are, and the window says how many. Under that, a box headed **Auto-schedule will use** lists the division's start (in the event's time zone, with the zone named), its match length and its courts, so you see what the run will use before it runs. On a competition's board the box is for the division you are scheduling. Its two links, **Change in Settings** and **Change courts**, open that division's Settings and Courts tabs. With no start set it reads **Starts at the first free time from now**.
-- **Re-flow unlocked** places the matches still in the tray around everything already on the board. Nothing already placed moves, so it cannot fix a clash between two placed matches.
-- **Improve times** tightens the existing board. Pinned and locked matches keep their times. See [pinned slots and freezing](/help/scheduling/locks).
+- **Re-plan unlocked matches** places the matches still in the tray around everything already on the board. Nothing already placed moves, so it cannot fix a clash between two placed matches.
+- **Improve times** tightens the existing board. Pinned and locked matches keep their times. See [pinned slots and locking the schedule](/help/scheduling/locks).
 
 The panel also holds **✦ AI Schedule**, which [plans with AI](/help/scheduling/ai-scheduling). On a division's own board, in the **Board** view with one day showing, it holds **Whole day** as well: **−15m** and **+15m** move every match of the day you are looking at 15 minutes earlier or later. It asks first and says how many matches will move. A locked match stays where it is, so a whole-day move never shifts it.
 
@@ -41,11 +41,25 @@ The summary shows **Total length**, **Longest gap** (a team's longest wait betwe
 
 Set your play hours first: [scheduling constraints](/help/scheduling/constraints).
 
+## The tabs of the schedule page
+
+**Board**, **Settings** and **Courts** are tabs along the top of the schedule page. **More** holds the four you open now and then: **Health**, **Constraints**, **Officials** and **History**. While one of those is open, **More** shows as the current tab. An old link to any of them still opens the same view.
+
 ## Several divisions at once
 
 On the competition's own board (**Competition**, then **Schedule**), **Filter by division** shows a chip for each division. Pick one to see just that division.
 
 Whenever more than one unfinished stage is on the board, a **Stage** chooser appears: two divisions with one stage each, or one division with a league and its finals. The three passes under **Advanced** run on the stage you pick. On the competition board its menu is named **Choose which stage to schedule**.
+
+## Publish the schedule to players
+
+Until you publish, players and visitors see **Time TBD** on the public page, even though you see every time on the board. **Publish schedule to players** sits in the bar above the board, next to **Start tournament**. Select it and a window asks **Publish schedule to players?** It says **Players and visitors see these times on the public page, and calendar feeds update. No email or message is sent.** Select **Publish schedule to players** again to go ahead.
+
+If the board has warnings, a second window asks **Publish this schedule anyway?** A clash that cannot be played is refused: the window says **This schedule cannot go live yet** and lists what to fix first.
+
+A private competition has no public page. There the first window says **This competition is private, so only members of your organisation can see it. Players and visitors see these times only if you make it public. No email or message is sent.**
+
+On a competition's board, a banner counts the divisions that are not published yet and offers **Publish all to players**, which asks the same question for all of them. Once a division has started, its button is gone: starting a division publishes its schedule too.
 
 ## What the board refuses
 

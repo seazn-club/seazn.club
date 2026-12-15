@@ -201,7 +201,7 @@ async function planForCompetition(
     if (row.schedule_locked === true) {
       throw new HttpError(
         409,
-        `the schedule for division "${row.name}" is frozen — unfreeze it to plan with AI`,
+        `the schedule for division "${row.name}" is locked — unlock it to plan with AI`,
         "SCHEDULE_LOCKED",
       );
     }

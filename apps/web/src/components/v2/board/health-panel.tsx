@@ -191,22 +191,6 @@ function MetricCard({ metric, stageId }: { metric: HealthMetricWire; stageId: st
   );
 }
 
-/** The schedule page's tab strip is a SERVER component (Link elements, no
- *  hooks) — this is the one label on it that needs a real translation
- *  (the other five are still the raw hardcoded-English tab id via CSS
- *  `capitalize`, pre-existing and out of this session's scope). Calling
- *  `resolveLocale()`/`getDictionary()` server-side in the page itself was
- *  tried first and reds an existing page test: it calls the server
- *  component directly (no request scope), and `next/headers`' `cookies()`
- *  throws outside one. A tiny client leaf sidesteps that entirely — the
- *  page-test style here inspects the returned element tree without
- *  rendering it, so a nested client component's hooks are never invoked
- *  and the existing test stays green. */
-export function HealthTabLabel() {
-  const msg = useMsg();
-  return <>{msg("schedule.health.tabLabel")}</>;
-}
-
 export interface HealthPanelProps {
   stageId: string;
   /** Shown above the bars — "Group stage", "Playoff bracket", etc, so a

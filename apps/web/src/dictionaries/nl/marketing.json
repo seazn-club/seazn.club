@@ -721,7 +721,7 @@
   "home.flow.schedule.free": "Vrij",
   "home.flow.schedule.boardLabel": "Planbord: drie banen, drie tijdvakken, één botsing gemarkeerd",
   "home.flow.schedule.clash": "{player} speelt al op baan {n} om {time}.",
-  "home.flow.schedule.cap": "Publiceer voor spelers met één klik, of print het schema voor het prikbord.",
+  "home.flow.schedule.cap": "Publiceer het zodat spelers het zien, of print het schema voor het prikbord.",
   "home.flow.live.title": "Tel mee vanaf elke telefoon",
   "home.flow.live.body": "Vrijwilligers tellen vanaf hun eigen telefoon, zonder beheerderstoegang. Elk punt staat meteen op de publieke pagina en het clubhuisscherm.",
   "home.flow.live.padLabel": "Scorepad op de telefoon van een vrijwilliger",

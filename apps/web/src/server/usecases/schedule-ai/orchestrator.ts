@@ -273,7 +273,7 @@ async function planForDivision(
   if (gate.frozen) {
     throw new HttpError(
       409,
-      "the division schedule is frozen — unfreeze it to plan with AI",
+      "the division schedule is locked — unlock it to plan with AI",
       "SCHEDULE_LOCKED",
     );
   }

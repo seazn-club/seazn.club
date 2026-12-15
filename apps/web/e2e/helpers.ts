@@ -54,6 +54,52 @@ export async function openBoardAdvanced(page: Page): Promise<void> {
 }
 
 /**
+ * The division schedule page shows Board, Settings and Courts as tabs; Health, Constraints, Officials and History sit under "More"
+ * (#96). Opens a tab the way a person does: a link for the first three, the More menu and then its item for the other four, and
+ * waits for the page to land on it. Safe at every width (the menu is one menu at all of them), and it never taps the menu's
+ * trigger twice: a tap that lands before the page hydrates is dropped, so it retries until the menu reports expanded.
+ */
+export async function openScheduleTab(
+  page: Page,
+  tab: "board" | "settings" | "courts" | "health" | "constraints" | "officials" | "history",
+): Promise<void> {
+  if (tab === "board" || tab === "settings" || tab === "courts") {
+    await page.getByTestId(`schedule-tab-${tab}`).click();
+  } else {
+    const toggle = page.getByTestId("schedule-more-menu-toggle");
+    await expect(toggle, "the More menu").toBeVisible({ timeout: 30_000 });
+    await expect(async () => {
+      if ((await toggle.getAttribute("aria-expanded")) !== "true") await toggle.click({ timeout: 2_000 });
+      await expect(toggle).toHaveAttribute("aria-expanded", "true", { timeout: 1_000 });
+    }, "the More menu opens").toPass({ timeout: 15_000 });
+    await page.getByTestId(`schedule-more-item-${tab}`).click();
+  }
+  await expect(page, `the page is on ?tab=${tab}`).toHaveURL(new RegExp(`[?&]tab=${tab}(&|$)`), { timeout: 30_000 });
+}
+
+/**
+ * The board's "Publish schedule to players" button asks first (#100): a dialog says who sees the times and that nothing is sent.
+ * Presses the button and waits for that dialog, re-pressing until it is there (a tap before hydration is dropped). Returns the
+ * dialog so a caller can read what it says before answering.
+ */
+export async function openPublishDialog(page: Page): Promise<Locator> {
+  const button = page.getByTestId("board-publish-schedule");
+  const dialog = page.getByTestId("board-publish");
+  await expect(async () => {
+    if (!(await dialog.isVisible())) await button.click({ timeout: 2_000 });
+    await expect(dialog).toBeVisible({ timeout: 1_000 });
+  }, "the publish dialog opens").toPass({ timeout: 15_000 });
+  return dialog;
+}
+
+/** Opens the publish dialog and says yes. A board with warnings or conflicts is then refused and opens the gate dialog, which the
+ *  caller reads as before. */
+export async function publishFromBoard(page: Page): Promise<void> {
+  await openPublishDialog(page);
+  await page.getByTestId("board-publish-confirm").click();
+}
+
+/**
  * Below `md` the schedule pages' print choices (Day, Division, Court, Print) sit behind one "Print scorer sheets" button, closed on
  * every load (owner, 2026-12-15); from `md` that button is hidden and the choices are always shown. Opens the fold when its button
  * is on screen, so it is safe to call at any width and before every use of the control. A tap that lands before the page hydrates

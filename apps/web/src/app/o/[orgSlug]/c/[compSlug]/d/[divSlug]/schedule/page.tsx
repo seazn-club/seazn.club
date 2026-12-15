@@ -3,7 +3,6 @@ export const dynamic = "force-dynamic";
 // Community used to render it view-only; V353 (#382) opened `scheduling.board`
 // and `scheduling.constraints` to every plan, so the gates below no longer fire
 // on any tier. They stay: an override or a future tier still moves through them.
-import Link from "@/components/ui/console-link";
 import { venueLabel } from "@/lib/venue";
 import { resolveVenueTz } from "@/lib/tz";
 import { requireDivisionPage } from "@/server/page-auth";
@@ -31,11 +30,7 @@ import { withTenant } from "@/lib/db";
 import { ScheduleBoard } from "@/components/v2/schedule-board";
 import { RungConfigProvider } from "@/components/v2/board/rung-config-provider";
 import { resolveRungConfig } from "@/lib/ai-rung";
-import {
-  StandaloneScheduleSettings,
-  StandaloneCourtsSettings,
-  CourtsTabLabel,
-} from "@/components/v2/board/settings-panel";
+import { StandaloneScheduleSettings, StandaloneCourtsSettings } from "@/components/v2/board/settings-panel";
 import { HealthPanel } from "@/components/v2/board/health-panel";
 import { OfficialsPanel } from "@/components/v2/officials-panel";
 import { HistoryPanel } from "@/components/v2/history-panel";
@@ -50,7 +45,7 @@ import {
 } from "@/server/usecases/officials";
 import { feedLabels, type FeedRow } from "@/lib/schedule-board";
 import { UpgradeGate } from "@/components/upgrade-gate";
-import { HealthTabLabel } from "@/components/v2/board/health-panel";
+import { ScheduleTabs, parseScheduleTab } from "@/components/v2/board/schedule-tabs";
 import { resolveLocale } from "@/lib/resolve-locale";
 import { msgFor } from "@/lib/messages-i18n";
 import { resolveSlotLabel } from "@/lib/slot-label";
@@ -62,9 +57,6 @@ import { unseatedForfeitLoser, unseatedWithdrew } from "@/lib/forfeit-tag";
 // awaited on every tab (the page title is localised); the DATA loads below
 // (wantsOfficials/marksEnabled) keep #230 item 4's "don't pay for it on tabs
 // that never show it" discipline, which this file's deferred-load test guards.
-
-const TABS = ["board", "health", "settings", "courts", "constraints", "officials", "history"] as const;
-type Tab = (typeof TABS)[number];
 
 /** The "didn't load it" arm of a gated `Promise.all` slot. Explicitly typed
  *  because a bare `Promise.resolve([])` infers `never[]`, and the resulting
@@ -82,8 +74,9 @@ export default async function DivisionSchedulePage({
     params,
     searchParams,
   ]);
-  const rawTab = sp.tab;
-  const tab: Tab = (TABS as readonly string[]).includes(rawTab ?? "") ? (rawTab as Tab) : "board";
+  // Board, Settings and Courts are tabs; Health, Constraints, Officials and History sit under "More". All seven addresses
+  // work, so an old link or an email that points at one still lands there.
+  const tab = parseScheduleTab(sp.tab);
   const page = await requireDivisionPage(orgSlug, compSlug, divSlug, { tail: "/schedule", search: searchOf(sp) });
   const { auth, canEdit } = page;
   // The GOVERNING venue clock (#448), resolved exactly as `loadSettings` does
@@ -295,22 +288,22 @@ export default async function DivisionSchedulePage({
         </div>
 
         {/* Tabs (Jul3): the board + each panel is its own view — the page was
-            one long scroll otherwise. */}
-        <nav className="scroll-x scroll-x-fade mb-6 flex gap-1 whitespace-nowrap border-b border-slate-200">
-          {TABS.map((tabId) => (
-            <Link
-              key={tabId}
-              href={`${routes.divisionSchedule(orgSlug, compSlug, divSlug)}?tab=${tabId}`}
-              className={`border-b-2 px-4 py-2 text-sm font-medium capitalize transition ${
-                tab === tabId
-                  ? "border-purple-600 text-purple-700"
-                  : "border-transparent text-slate-500 hover:text-slate-800"
-              }`}
-            >
-              {tabId === "health" ? <HealthTabLabel /> : tabId === "courts" ? <CourtsTabLabel /> : tabId}
-            </Link>
-          ))}
-        </nav>
+            one long scroll otherwise. Three tabs and a "More" menu (#96). */}
+        <ScheduleTabs
+          active={tab}
+          baseHref={routes.divisionSchedule(orgSlug, compSlug, divSlug)}
+          labels={{
+            board: msgFor(pageLocale, "schedule.tab.board"),
+            settings: msgFor(pageLocale, "schedule.tab.settings"),
+            courts: msgFor(pageLocale, "schedule.tab.courts"),
+            health: msgFor(pageLocale, "schedule.tab.health"),
+            constraints: msgFor(pageLocale, "schedule.tab.constraints"),
+            officials: msgFor(pageLocale, "schedule.tab.officials"),
+            history: msgFor(pageLocale, "schedule.tab.history"),
+            more: msgFor(pageLocale, "schedule.tab.more"),
+            navAria: msgFor(pageLocale, "schedule.tab.navAria"),
+          }}
+        />
 
         {tab === "board" && (
           <>
@@ -351,6 +344,7 @@ export default async function DivisionSchedulePage({
               realtimeCompetitionId={division.competition_id}
               venueCap={venueLabel(division.sport_key)}
               venues={boardVenues}
+              competitionVisibility={competition.visibility}
               showSettings={false}
               viewerPlan={viewerPlan}
             />

@@ -211,6 +211,8 @@ export interface BoardActions {
   publishAll: (
     competitionId: string,
     acknowledgeWarnings?: boolean,
+    /** The competition's visibility. A private one has no public page, so its receipt says only the organisation sees it. */
+    visibility?: string,
   ) => Promise<PublishAllOutcome | null>;
   /** The last competition-wide publish's per-division report, or `null` before
    *  one is made and after any write that could have changed the answer. */
@@ -761,7 +763,7 @@ export function useBoardActions(
   }, [msg, router]);
 
   const publishAll = useCallback(
-    async (competitionId: string, acknowledgeWarnings = false): Promise<PublishAllOutcome | null> => {
+    async (competitionId: string, acknowledgeWarnings = false, visibility?: string): Promise<PublishAllOutcome | null> => {
       setError(null);
       setAutoIssue(null);
       setNotice(null);
@@ -797,7 +799,7 @@ export function useBoardActions(
           // Gated on the same `published > 0` as the refresh: a call that
           // moved nothing has nothing to confirm, and the banner survives to
           // explain why.
-          setNotice(plural("board.publishAll.notice", out.published));
+          setNotice(plural(visibility === "private" ? "board.publishAll.noticePrivate" : "board.publishAll.notice", out.published));
           router.refresh();
         }
         setPublishAllOutcome(out);

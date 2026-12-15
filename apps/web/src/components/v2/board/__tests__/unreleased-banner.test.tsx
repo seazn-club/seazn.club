@@ -88,6 +88,7 @@ vi.mock("@/lib/client-v1", async (importOriginal) => {
 import { ScheduleBoard } from "../../schedule-board";
 import { useBoardActions, type BoardActions } from "../use-board-actions";
 import { ScheduleGateDialog } from "../schedule-gate-dialog";
+import { PublishConfirmDialog } from "../publish-confirm-dialog";
 import {
   UnreleasedBanner,
   partitionPublishOutcome,
@@ -566,6 +567,14 @@ const gateProps = (tree: ReactElement[]) => {
   };
 };
 
+/** "Publish all" asks first (#100): press it, then say yes in the confirm dialog, which is what sends the request. */
+const pressPublishAll = (island: { tree: () => ReactElement[] }) => {
+  bannerProps(island.tree()).onPublishAll();
+  const ask = island.tree().find((node) => node.type === PublishConfirmDialog);
+  if (!ask) throw new Error("pressing Publish all opened no confirm dialog");
+  (propsOf(ask) as { onConfirm: () => void }).onConfirm();
+};
+
 const publishAllCalls = () => net.calls.filter((c) => c.url.endsWith("/schedule/publish"));
 
 beforeEach(() => {
@@ -608,7 +617,7 @@ describe("pressing Publish all", () => {
     net.publishAll.push({ published: 2, needs_acknowledgement: 0, blocked: 0, results: [PUBLISHED] });
     const island = renderIsland(ScheduleBoard, baseProps());
 
-    bannerProps(island.tree()).onPublishAll();
+    pressPublishAll(island);
     await flush();
 
     // One call for the whole competition — never one per division, which is the
@@ -631,7 +640,7 @@ describe("pressing Publish all", () => {
     net.publishAll.push(outcome);
     const island = renderIsland(ScheduleBoard, baseProps());
 
-    bannerProps(island.tree()).onPublishAll();
+    pressPublishAll(island);
     await flush();
 
     expect(bannerProps(island.tree()).outcome).toEqual(outcome);
@@ -643,7 +652,7 @@ describe("pressing Publish all", () => {
     net.publishAll.push({ published: 0, needs_acknowledgement: 0, blocked: 1, results: [BLOCKED] });
     const island = renderIsland(ScheduleBoard, baseProps());
 
-    bannerProps(island.tree()).onPublishAll();
+    pressPublishAll(island);
     await flush();
 
     expect(gateProps(island.tree()).gate).toBeNull();
@@ -674,7 +683,7 @@ describe("the organiser is told what happened even when the banner goes away", (
     net.publishAll.push(ALL_CLEAN);
     const island = renderIsland(ScheduleBoard, baseProps());
 
-    bannerProps(island.tree()).onPublishAll();
+    pressPublishAll(island);
     await flush();
 
     // The RSC comes back with nothing left in setup — the real consequence of
@@ -687,7 +696,7 @@ describe("the organiser is told what happened even when the banner goes away", (
     // …and the organiser is STILL told, in the board's own confirmation
     // channel, how many divisions went live and what that means.
     expect(island.text()).toContain(
-      "Published 2 divisions — their matches are now on the public dashboard and .ics feeds.",
+      "Published 2 divisions. Players and visitors now see their times on the public page.",
     );
   });
 
@@ -697,10 +706,10 @@ describe("the organiser is told what happened even when the banner goes away", (
     net.publishAll.push({ published: 0, needs_acknowledgement: 0, blocked: 1, results: [BLOCKED] });
     const island = renderIsland(ScheduleBoard, baseProps());
 
-    bannerProps(island.tree()).onPublishAll();
+    pressPublishAll(island);
     await flush();
 
-    expect(island.text()).not.toContain("are now on the public dashboard");
+    expect(island.text()).not.toContain("Players and visitors now see");
     expect(bannerOf(island.tree())).toBeDefined();
   });
 });
@@ -794,7 +803,7 @@ describe("one gate for the whole set", () => {
     net.publishAll.push(TWO_WARNED);
     const island = renderIsland(ScheduleBoard, baseProps());
 
-    bannerProps(island.tree()).onPublishAll();
+    pressPublishAll(island);
     await flush();
 
     const opened = gateProps(island.tree());
@@ -817,7 +826,7 @@ describe("one gate for the whole set", () => {
     });
     const island = renderIsland(ScheduleBoard, baseProps());
 
-    bannerProps(island.tree()).onPublishAll();
+    pressPublishAll(island);
     await flush();
     gateProps(island.tree()).onConfirm();
     await flush();
@@ -840,7 +849,7 @@ describe("one gate for the whole set", () => {
     net.publishAll.push(TWO_WARNED, TWO_WARNED);
     const island = renderIsland(ScheduleBoard, baseProps());
 
-    bannerProps(island.tree()).onPublishAll();
+    pressPublishAll(island);
     await flush();
     gateProps(island.tree()).onConfirm();
     await flush();

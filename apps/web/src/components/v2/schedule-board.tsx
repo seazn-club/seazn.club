@@ -81,7 +81,9 @@ import {
   UnreleasedBanner,
   partitionPublishOutcome,
   shouldShowUnreleasedBanner,
+  unreleasedDivisions,
 } from "./board/unreleased-banner";
+import { PublishConfirmDialog, type PublishAsk } from "./board/publish-confirm-dialog";
 
 export type { BoardConfig, BoardConflict, BoardDivision, BoardFixture, BoardStage } from "./board/types";
 
@@ -511,6 +513,9 @@ interface Props {
     >;
   };
   viewerPlan: ViewerPlan;
+  /** The competition's visibility (`private`, `unlisted` or `public`): what the publish dialog says about who sees the times.
+   *  Omitted reads as shown to the public. */
+  competitionVisibility?: string;
   /** The competition this board's divisions belong to — on EVERY board, division or competition. Its division door
    *  admits the board to its private `division:{id}` topics (realtime push nudges). Separate from `competition`,
    *  which only the competition schedule page passes and which turns the joint AI console on. */
@@ -1265,6 +1270,8 @@ export function ScheduleBoard({
     | (GateRefusal & { scope: "competition"; action: "publish"; divisionNames: string[] })
     | null
   >(null);
+  // The question before anything goes to players (#100): one dialog for the division's Publish and for "Publish all".
+  const [publishAsk, setPublishAsk] = useState<PublishAsk | null>(null);
   const runGated = useCallback(
     async (action: GateAction, path: string, done: string, acknowledge = false) => {
       const refused = await actions.act(path, done, acknowledge);
@@ -1287,7 +1294,7 @@ export function ScheduleBoard({
       // `shouldShowUnreleasedBanner` already refuses to render the control
       // without one; this is the type narrowing, not a second policy.
       if (!competitionId) return;
-      const out = await actions.publishAll(competitionId, acknowledge);
+      const out = await actions.publishAll(competitionId, acknowledge, props.competitionVisibility);
       if (!out) return;
       const { needsAck } = partitionPublishOutcome(out.results);
       // ONE gate for the whole set — never one dialog per division, which on a
@@ -1311,7 +1318,7 @@ export function ScheduleBoard({
           : null,
       );
     },
-    [actions, competition?.id],
+    [actions, competition?.id, props.competitionVisibility],
   );
 
   const [highlightId, setHighlightId] = useState<string | null>(null);
@@ -1777,13 +1784,7 @@ export function ScheduleBoard({
                 type="button"
                 data-testid="board-publish-schedule"
                 disabled={actions.busy}
-                onClick={() =>
-                  void runGated(
-                    "publish",
-                    `/api/v1/divisions/${single.id}/publish-schedule`,
-                    msg("board.publishNotice"),
-                  )
-                }
+                onClick={() => setPublishAsk({ scope: "division" })}
                 className="btn btn-ghost min-h-11 px-3 py-1.5 text-xs"
               >
                 {msg("board.publish")}
@@ -1936,7 +1937,9 @@ export function ScheduleBoard({
           divisions={divisions}
           outcome={actions.publishAllOutcome}
           busy={actions.busy}
-          onPublishAll={() => void runPublishAll()}
+          onPublishAll={() =>
+            setPublishAsk({ scope: "competition", count: unreleasedDivisions(divisions, actions.board).length })
+          }
           board={actions.board}
           entrantNames={entrantNames}
           feedLabels={feedLabels}
@@ -2084,6 +2087,27 @@ export function ScheduleBoard({
           fixtureTitles={fixtureTitles}
         />
       )}
+
+      {/* Before it goes: who sees these times, and that nothing is sent. A refusal after it (warnings, blocking conflicts)
+          opens the gate dialog below, as it always did. */}
+      <PublishConfirmDialog
+        ask={publishAsk}
+        visibility={props.competitionVisibility}
+        busy={actions.busy}
+        onConfirm={() => {
+          const ask = publishAsk;
+          setPublishAsk(null);
+          if (ask?.scope === "competition") void runPublishAll();
+          else if (ask && single) {
+            void runGated(
+              "publish",
+              `/api/v1/divisions/${single.id}/publish-schedule`,
+              msg(props.competitionVisibility === "private" ? "board.publishNoticePrivate" : "board.publishNotice"),
+            );
+          }
+        }}
+        onCancel={() => setPublishAsk(null)}
+      />
 
       {/* The way through the publish gate — and, for a blocking board, the
           honest statement that there is none. */}

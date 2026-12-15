@@ -50,4 +50,4 @@ Choose **Continue to apply**. The apply step says **Apply the proposal to the bo
 
 Choose **Apply schedule** or **Discard**. Applying places the matches and leaves your officials as they are. See [AI officials](/help/scheduling/ai-officials). After applying, the console says **Applied. The board is updated.** and **Restore point saved — undo the AI changes in one tap.** Choose **Undo** and it says **Reverted to before the AI changes.** In the league above, all 15 matches went back to the tray.
 
-The restore point is listed under **AI restore points** on the History tab, and the newest three are kept. See [undo and save points](/help/scheduling/undo).
+The restore point is listed under **AI restore points** on the History tab, under **More**, and the newest three are kept. See [undo and save points](/help/scheduling/undo).

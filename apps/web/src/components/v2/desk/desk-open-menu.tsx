@@ -34,7 +34,8 @@ import { ChevronDown, Globe, MonitorPlay, Printer, Radio, Tv } from "lucide-reac
 export type DeskOpenIcon = "matchday" | "slideshow" | "screens" | "public" | "qr";
 
 export interface DeskOpenItem {
-  id: DeskOpenIcon;
+  /** Keys the icon and the test id. Any other id has no icon (a plain-text menu, the schedule page's "More"). */
+  id: DeskOpenIcon | (string & {});
   /** The visible words (an existing `action.*` key, resolved by the server parent). */
   label: string;
   /** The accessible name — the same `aria.*…NewTab` the standalone button carried. Omitted when the visible words are the name. */
@@ -46,15 +47,21 @@ export interface DeskOpenItem {
   arrow?: boolean;
   /** A plain `<a>` rather than a router link: the QR poster is a PDF route handler, not a page. */
   plainAnchor?: boolean;
+  /** The item the page is on: `aria-current="page"` and a purple wash. Omitted, the item is what it always was. */
+  current?: boolean;
 }
 
-const ICONS = { matchday: Radio, slideshow: MonitorPlay, screens: Tv, public: Globe, qr: Printer } as const;
+const ICONS: Record<DeskOpenIcon, typeof Radio> = { matchday: Radio, slideshow: MonitorPlay, screens: Tv, public: Globe, qr: Printer };
 
 export function DeskOpenMenu({
   label,
   items,
   className = "",
   panelClassName = "",
+  testIdPrefix = "desk-open",
+  triggerClassName,
+  current = false,
+  align = "start",
 }: {
   label: string;
   items: DeskOpenItem[];
@@ -64,6 +71,17 @@ export function DeskOpenMenu({
    *  here (`max-md:inset-x-0 max-md:w-auto max-md:max-w-none`) and makes the wrapper `max-md:static`: the division page, whose
    *  trigger sits at an x that depends on how its title wraps, so no fixed anchor side is safe at 320. */
   panelClassName?: string;
+  /** Root, trigger and item test ids derive from this: `${prefix}-menu`, `${prefix}-menu-toggle`, `${prefix}-item-${id}`. The
+   *  default keeps the "Open" menu's own ids. A second menu on a page needs its own. */
+  testIdPrefix?: string;
+  /** Replaces the trigger's `btn btn-ghost` look (and its open wash). For a trigger that must read as a tab, not a button; it
+   *  carries its own 44px floor. Omitted, the trigger is what it always was. */
+  triggerClassName?: string;
+  /** The page is on one of this menu's items: the trigger says so with `aria-current="page"`. */
+  current?: boolean;
+  /** Which edge of the trigger the panel hangs from. `end` for a trigger near the right edge of a narrow screen, where a panel
+   *  that opens rightward would leave it. */
+  align?: "start" | "end";
 }) {
   const [open, setOpen] = useState(false);
   const panelId = useId();
@@ -92,16 +110,19 @@ export function DeskOpenMenu({
   if (items.length === 0) return null;
 
   return (
-    <div ref={rootRef} data-testid="desk-open-menu" className={`relative ${className}`}>
+    <div ref={rootRef} data-testid={`${testIdPrefix}-menu`} className={`relative ${className}`}>
       <button
         ref={triggerRef}
         type="button"
-        data-testid="desk-open-menu-toggle"
+        data-testid={`${testIdPrefix}-menu-toggle`}
         aria-haspopup="menu"
         aria-expanded={open}
         aria-controls={panelId}
+        aria-current={current ? "page" : undefined}
         onClick={() => setOpen((v) => !v)}
-        className={`btn btn-ghost gap-1.5 max-md:min-h-11 ${open ? "bg-purple-50 text-purple-700" : ""}`}
+        className={
+          triggerClassName ?? `btn btn-ghost gap-1.5 max-md:min-h-11 ${open ? "bg-purple-50 text-purple-700" : ""}`
+        }
       >
         <span>{label}</span>
         <ChevronDown
@@ -115,23 +136,25 @@ export function DeskOpenMenu({
         role="menu"
         aria-label={label}
         hidden={!open}
-        className={`absolute left-0 top-full z-30 mt-1 w-max min-w-full max-w-[85vw] rounded-xl border border-purple-100 bg-white py-1 shadow-lg ${panelClassName}`}
+        className={`absolute ${align === "end" ? "right-0" : "left-0"} top-full z-30 mt-1 w-max min-w-full max-w-[85vw] rounded-xl border border-purple-100 bg-white py-1 shadow-lg ${panelClassName}`}
       >
         {items.map((item) => {
-          const Icon = ICONS[item.id];
+          const Icon = (ICONS as Partial<Record<string, typeof Radio>>)[item.id];
           const props = {
             role: "menuitem",
             href: item.href,
             target: item.newTab ? "_blank" : undefined,
             "aria-label": item.ariaLabel,
-            "data-testid": `desk-open-item-${item.id}`,
+            "aria-current": item.current ? ("page" as const) : undefined,
+            "data-testid": `${testIdPrefix}-item-${item.id}`,
             onClick: () => setOpen(false),
-            className:
-              "flex min-h-11 items-center gap-2 px-3 text-sm text-slate-700 hover:bg-purple-50 hover:text-purple-800",
+            className: item.current
+              ? "flex min-h-11 items-center gap-2 bg-purple-50 px-3 text-sm font-semibold text-purple-800"
+              : "flex min-h-11 items-center gap-2 px-3 text-sm text-slate-700 hover:bg-purple-50 hover:text-purple-800",
           };
           const body = (
             <>
-              <Icon aria-hidden className="h-4 w-4 shrink-0" strokeWidth={1.75} />
+              {Icon && <Icon aria-hidden className="h-4 w-4 shrink-0" strokeWidth={1.75} />}
               <span className="whitespace-nowrap">{item.arrow ? `${item.label} ↗` : item.label}</span>
             </>
           );

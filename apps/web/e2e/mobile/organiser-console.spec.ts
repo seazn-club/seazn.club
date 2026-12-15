@@ -1076,7 +1076,18 @@ test("the publish gate's confirm sheet holds at phone width", async ({ page, req
   await page.goto(await divisionPath(page.request, gateDivisionId, "/schedule?tab=board"), { waitUntil: "load" });
   const publish = page.getByTestId("board-publish-schedule");
   await expect(publish).toBeVisible({ timeout: 30_000 });
-  await publish.click();
+  // The question before anything goes (#100): its sheet is thumbed too, so it meets the same floors as the gate sheet after it.
+  await expect(async () => {
+    if (!(await page.getByTestId("board-publish").isVisible())) await publish.click({ timeout: 2_000 });
+    await expect(page.getByTestId("board-publish")).toBeVisible({ timeout: 1_000 });
+  }, "the publish dialog opens").toPass({ timeout: 15_000 });
+  await expectNoHorizontalScroll(page);
+  for (const id of ["board-publish-confirm", "board-publish-cancel"]) {
+    const box = await page.getByTestId(id).boundingBox();
+    expect(box, `${id} has no box`).not.toBeNull();
+    expect(box!.height, `${id} touch target is ${box!.height}px`).toBeGreaterThanOrEqual(44);
+  }
+  await page.getByTestId("board-publish-confirm").click();
 
   const dialog = page.getByTestId("board-gate");
   await expect(dialog).toBeVisible({ timeout: 30_000 });

@@ -13,7 +13,6 @@ import { join } from "node:path";
 // computed width.
 const ROOT = join(process.cwd(), "src/app");
 const PAGES_WITH_TAB_STRIPS = [
-  "o/[orgSlug]/c/[compSlug]/d/[divSlug]/schedule/page.tsx",
   "o/[orgSlug]/c/[compSlug]/d/[divSlug]/page.tsx",
   "o/[orgSlug]/directory/page.tsx",
 ];
@@ -31,4 +30,14 @@ describe("console tab strips survive a narrow viewport", () => {
       expect(nav).toContain("whitespace-nowrap");
     });
   }
+
+  // The division schedule page's strip moved into `ScheduleTabs` when its last four tabs folded into a "More" menu (#96). The
+  // menu sits OUTSIDE the scrolling strip (a drop-down inside an overflow box is clipped to it), so the strip is the scroller now.
+  it("the division schedule page's tab strip scrolls its tabs rather than clipping them", () => {
+    const src = readFileSync(join(ROOT, "../components/v2/board/schedule-tabs.tsx"), "utf8");
+    const strip = src.match(/<ScrollActiveTabIntoView className="([^"]*)"/)?.[1];
+    expect(strip, "no scrolling tab strip found — did it move?").toBeDefined();
+    expect(strip).toContain("scroll-x");
+    expect(strip).toContain("whitespace-nowrap");
+  });
 });

@@ -17,7 +17,7 @@ The competition's own schedule board can plan several divisions at once. Divisio
 4. Select **Check what this means**, then run the plan from the card that opens. The proposal is reviewed one division at a time.
 5. Select **Apply to all divisions**, or **Change the brief** to start again.
 
-A division with nothing left to place reads **Nothing to place** and is left out of the run. A frozen division reads **Frozen** and cannot be picked.
+A division with nothing left to place reads **Nothing to place** and is left out of the run. A division whose schedule is locked reads **Locked** and cannot be picked.
 
 You need at least two. The picker says **Pick at least two divisions. To schedule one on its own, open its own schedule page.**
 

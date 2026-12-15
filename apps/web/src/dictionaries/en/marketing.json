@@ -721,7 +721,7 @@
   "home.flow.schedule.free": "Free",
   "home.flow.schedule.boardLabel": "Schedule board: three courts, three time slots, one clash flagged",
   "home.flow.schedule.clash": "{player} is already on Court {n} at {time}.",
-  "home.flow.schedule.cap": "Publish to players in one click, or print the sheet for the noticeboard.",
+  "home.flow.schedule.cap": "Publish it for players to see, or print the sheet for the noticeboard.",
   "home.flow.live.title": "Score from any phone",
   "home.flow.live.body": "Volunteers score from their own phones, with no admin access. Each point shows on the public page and the clubhouse screen as it is played.",
   "home.flow.live.padLabel": "Scoring pad on a volunteer's phone",

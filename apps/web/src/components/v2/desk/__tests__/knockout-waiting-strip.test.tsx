@@ -183,7 +183,7 @@ describe("X-LE-10 the waiting strip", () => {
     expect(calls.placed).toEqual([]);
     expect(router.refreshCount).toBe(0);
     expect(island.text()).toContain(
-      "No slot is left, and the schedule is frozen: unfreeze it on the Schedule page, then use Rebuild fixtures to add Oliver Grant.",
+      "No slot is left, and the schedule is locked: unlock it on the Schedule page, then use Rebuild fixtures to add Oliver Grant.",
     );
     expect(byTestId(island.tree(), "knockout-waiting-rebuild"), "no Rebuild while frozen").toHaveLength(0);
     expect(byTestId(island.tree(), "knockout-waiting-place"), "still waiting: the tap stays").toHaveLength(1);

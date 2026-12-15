@@ -234,15 +234,6 @@ export function StandaloneScheduleSettings(props: {
   );
 }
 
-/** Localized tab label for the Courts tab, same pattern as
- *  `HealthTabLabel` (health-panel.tsx) — a tiny client leaf so the page
- *  component (no request scope in its own test harness) never has to
- *  resolve a locale itself just to label one tab. */
-export function CourtsTabLabel() {
-  const msg = useMsg();
-  return <>{msg("schedule.courts.tabLabel")}</>;
-}
-
 /**
  * The court picker, on its own tab next to Constraints — split out of
  * {@link SettingsPanel} so picking which courts a division's auto-scheduler

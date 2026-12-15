@@ -355,6 +355,8 @@ test("Publish all gives the public a real kick-off time, and a blocked division 
 
   // --- the press ------------------------------------------------------------
   await page.getByTestId("board-publish-all").click();
+  // "Publish all" asks first (#100): who sees the times, and that nothing is sent.
+  await page.getByTestId("board-publish-confirm").click();
 
   const outcome = page.getByTestId("board-publish-all-outcome");
   await expect(outcome, "pressing Publish all reported nothing back").toBeVisible();
@@ -557,7 +559,10 @@ test("Publish all leaves a fixture-less division alone, and never reports it", a
         r.url().includes(`/api/v1/competitions/${comp.id}/schedule/publish`) &&
         r.request().method() === "POST",
     ),
-    page.getByTestId("board-publish-all").click(),
+    (async () => {
+      await page.getByTestId("board-publish-all").click();
+      await page.getByTestId("board-publish-confirm").click();
+    })(),
   ]);
   const report = ((await response.json()) as { data?: PublishAllReport }).data;
   expect(report, `publish-all answered ${response.status()} with no report`).toBeDefined();

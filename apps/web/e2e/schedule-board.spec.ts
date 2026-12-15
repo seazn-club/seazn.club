@@ -7,6 +7,7 @@ import {
   competitionPath,
   divisionPath,
   openBoardAdvanced,
+  publishFromBoard,
   seedVenueWithCourts,
   upcomingUtcDay,
 } from "./helpers";
@@ -600,7 +601,7 @@ test("the publish gate offers a way through for warnings, and none for a blocker
   });
 
   await page.goto(await competitionPath(page.request, comp.data!.id, "/schedule"));
-  await page.getByTestId("board-publish-schedule").click();
+  await publishFromBoard(page);
 
   // The refusal became a question, and it names what is being acknowledged.
   const dialog = page.getByTestId("board-gate");
@@ -655,7 +656,7 @@ test("the publish gate offers a way through for warnings, and none for a blocker
   expect(blockSettings.status).toBe(200);
 
   await page.reload();
-  await page.getByTestId("board-publish-schedule").click();
+  await publishFromBoard(page);
   await expect(dialog).toBeVisible();
   await expect(dialog.locator('p[data-kind="blocking"]')).toBeVisible();
   await expect(dialog.locator('[data-testid="board-gate-conflict"][data-code="warn.window"]').first()).toBeVisible();

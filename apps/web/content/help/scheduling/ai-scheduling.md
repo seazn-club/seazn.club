@@ -43,7 +43,7 @@ The dates a plan covers come from your division's settings or from your sentence
 
 ## What it leaves alone
 
-Pinned matches stay where they are, and a frozen schedule cannot be planned: **This schedule is frozen. Unfreeze it to plan with AI.** See [pinned slots and freezing](/help/scheduling/locks).
+Pinned matches stay where they are, and a locked schedule cannot be planned: **This schedule is locked. Unlock it to plan with AI.** See [pinned slots and locking the schedule](/help/scheduling/locks).
 
 ## What is sent
 
