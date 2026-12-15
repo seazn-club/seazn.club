@@ -203,10 +203,11 @@ test.describe.serial("billing", () => {
     });
     await page.goto("/settings/billing");
 
-    // The Pro card's yearly tile carries the buy button (plain label; the tile says the price). Exact: the default getByRole name
-    // matcher is a case-insensitive SUBSTRING match, so "Go Pro" would also match "Go Pro Plus".
-    const trialCta = page.getByTestId("pro-tile-annual").getByRole("button", { name: "Start free trial", exact: true });
-    const goProCta = page.getByTestId("pro-tile-annual").getByRole("button", { name: "Go Pro", exact: true });
+    // The Pro card's yearly tile carries the buy button: its visible text is plain ("Start free trial") and its accessible name says the interval
+    // ("Start free trial, yearly"), so it is told from the summary's CTA and the monthly tile. Exact, because the default getByRole name matcher
+    // is a case-insensitive SUBSTRING match.
+    const trialCta = page.getByTestId("pro-tile-annual").getByRole("button", { name: "Start free trial, yearly", exact: true });
+    const goProCta = page.getByTestId("pro-tile-annual").getByRole("button", { name: "Go Pro, yearly", exact: true });
     await expect(trialCta).toBeVisible({ timeout: 20_000 });
     // Page-wide negative, deliberately NOT the anchored locator above: on a
     // single UpgradeButton the anchored count is fully determined by the
@@ -243,7 +244,8 @@ test.describe.serial("billing", () => {
 
     // Same probe-and-skip pattern as "upgrade click mounts the embedded
     // Stripe checkout" above — this exercises the ANNUAL Pro price, since
-    // that's the only button whose label matches "Start free trial".
+    // the first "Start free trial" / "Go Pro" button on the page (the
+    // summary's action) checks out the yearly plan.
     const probe = await apiJson<{ client_secret?: string }>(
       page.request,
       "/api/billing/checkout",

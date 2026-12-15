@@ -67,6 +67,13 @@ import { routes, searchOf } from "@/lib/routes";
 import { resolveLocale } from "@/lib/resolve-locale";
 import { getDictionary, t } from "@/lib/i18n";
 
+/** The Pro card's tile buttons' accessible names ("Start free trial, yearly"): the summary's action prints the same visible words, so each tile
+ *  says which interval it buys. Literal keys, so the dictionary checks can see every one. */
+const TILE_BUTTON_NAME = {
+  annual: { trial: "billing.cta.startTrialYearly", pro: "billing.cta.goProYearly" },
+  monthly: { trial: "billing.cta.startTrialMonthly", pro: "billing.cta.goProMonthly" },
+} as const;
+
 function daysUntil(iso: string | null): number | null {
   if (!iso) return null;
   return Math.ceil((new Date(iso).getTime() - Date.now()) / 86_400_000);
@@ -711,6 +718,7 @@ export default async function BillingPage({
                         <UpgradeButton
                           interval={interval}
                           label={trialAvailable ? t(dict, "billing.cta.startTrial") : t(dict, "billing.cta.goPro")}
+                          ariaLabel={t(dict, TILE_BUTTON_NAME[interval][trialAvailable ? "trial" : "pro"])}
                           ghost={interval === "monthly"}
                         />
                       </div>

@@ -44,6 +44,8 @@ export interface IntervalPreview {
   /** The percent of the subscription's discount that the invoice this preview quotes carries (the amount charged today, or the first charge
    *  after a trial); null when that invoice carries none, and for an amount coupon (there is no percent to say). */
   discountPercent: number | null;
+  /** True when that discount covers ONE payment (`discountFirstPaymentOnly`), so the panel may say "first-payment"; meaningful only with a percent. */
+  discountFirstPaymentOnly: boolean;
   /** Echo back to POST /api/billing/interval so actual == previewed. */
   prorationDate: number;
 }
@@ -407,6 +409,15 @@ export function discountUnspent(discount: DiscountSummary | null, upcoming: Upco
 }
 
 /**
+ * Whether a discount covers ONE payment: `once`, or a `repeating` coupon of a single month. The one wording rule: the billing page's discount
+ * line and the interval switch's confirm panel both say "first payment" for exactly these, and a longer or open-ended coupon is named by its
+ * percent alone.
+ */
+export function discountFirstPaymentOnly(discount: DiscountSummary): boolean {
+  return discount.duration === "once" || (discount.duration === "repeating" && discount.months === 1);
+}
+
+/**
  * The percent the confirm panel of an interval switch says is inside its figure: the subscription's discount, when the preview invoice
  * Stripe returned really carries it. The same predicate as the billing page's discount line (`discountUnspent`), asked of the previewed
  * invoice instead of the upcoming one, so the two can never disagree about whether a discount is still to come.
@@ -416,6 +427,15 @@ export function previewDiscountPercent(
   invoice: Parameters<typeof upcomingFrom>[0],
 ): number | null {
   return discountUnspent(discount, upcomingFrom(invoice)) ? (discount?.percentOff ?? null) : null;
+}
+
+/** What the confirm panel reads of a previewed invoice: the percent inside its figure, and whether that discount is the first payment's alone. */
+export function previewDiscountFields(
+  discount: DiscountSummary | null,
+  invoice: Parameters<typeof upcomingFrom>[0],
+): { discountPercent: number | null; discountFirstPaymentOnly: boolean } {
+  const discountPercent = previewDiscountPercent(discount, invoice);
+  return { discountPercent, discountFirstPaymentOnly: discount !== null && discountPercent !== null && discountFirstPaymentOnly(discount) };
 }
 
 const DISCOUNT_SYMBOL: Record<string, string> = { usd: "$", eur: "€", gbp: "£", inr: "₹" };

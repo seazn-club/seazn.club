@@ -27,6 +27,7 @@ const base: IntervalPreview = {
   newPeriodEnd: "2027-07-22T00:00:00.000Z",
   renewalAmountMinor: 12_500,
   discountPercent: null,
+  discountFirstPaymentOnly: false,
   prorationDate: 0,
 };
 
@@ -114,17 +115,26 @@ describe("ProrationSummary", () => {
 
 describe("ProrationSummary: the first-payment discount and the language of the preview (Task 9, F4)", () => {
   // The sale's 35 percent on a Pro bill, the figures of lib/__tests__/billing-manage.test.ts (128.99 list, 83.84 after the discount).
-  const sale: IntervalPreview = { ...base, dueTodayMinor: 8_384, newPeriodMinor: 12_899, subtotalMinor: 8_384, discountPercent: 35 };
+  const sale: IntervalPreview = { ...base, dueTodayMinor: 8_384, newPeriodMinor: 12_899, subtotalMinor: 8_384, discountPercent: 35, discountFirstPaymentOnly: true };
 
   it("says the first-payment discount is inside the charged amount when Stripe's preview carries it, and says nothing without it", () => {
-    const line = t(enUi, "billing.proration.includesDiscount", { percent: 35 });
+    const line = t(enUi, "billing.proration.includesDiscountFirst", { percent: 35 });
     expect(line).toContain("35");
     expect(render(sale)).toContain(line);
-    expect(render({ ...sale, discountPercent: null }), "the same preview without a discount").not.toContain(line);
+    expect(render({ ...sale, discountPercent: null, discountFirstPaymentOnly: false }), "the same preview without a discount").not.toContain(line);
+  });
+
+  it("calls a discount that lasts longer by its percent only: a forever or repeating promo is not a first-payment discount", () => {
+    const first = t(enUi, "billing.proration.includesDiscountFirst", { percent: 35 });
+    const plainLine = t(enUi, "billing.proration.includesDiscount", { percent: 35 });
+    expect(plainLine, "the two sentences differ, or this test cannot tell them apart").not.toBe(first);
+    const html = render({ ...sale, discountFirstPaymentOnly: false });
+    expect(html).toContain(plainLine);
+    expect(html).not.toContain(first);
   });
 
   it("says it under the free trial's first charge as well, where that charge is the discounted one", () => {
-    const line = t(enUi, "billing.proration.includesDiscount", { percent: 35 });
+    const line = t(enUi, "billing.proration.includesDiscountFirst", { percent: 35 });
     expect(render({ ...sale, trialing: true })).toContain(line);
   });
 

@@ -1,6 +1,6 @@
 import { asCurrency, formatMinor } from "@/lib/currency";
 import { billingDate } from "@/lib/billing-date";
-import { discountUnspent, type DiscountSummary, type UpcomingInvoice } from "@/lib/billing-manage";
+import { discountFirstPaymentOnly, discountUnspent, type DiscountSummary, type UpcomingInvoice } from "@/lib/billing-manage";
 import { t, type Dict, type Locale } from "@/lib/i18n";
 
 /**
@@ -31,7 +31,7 @@ export function BillingDiscountLine({
 }) {
   if (!discount || !upcoming || !dateIso || !discountUnspent(discount, upcoming)) return null;
   const date = billingDate(dateIso, locale);
-  const firstPaymentOnly = discount.duration === "once" || (discount.duration === "repeating" && discount.months === 1);
+  const firstPaymentOnly = discountFirstPaymentOnly(discount);
   const text =
     discount.percentOff === null
       ? t(dict, "billing.discount.lineAmount", { amount: formatMinor(upcoming.discountMinor, asCurrency(upcoming.currency), locale), date })

@@ -39,9 +39,9 @@ const h = vi.hoisted(() => ({
   >,
   discountsFail: false,
   /** Every Pro checkout button the page rendered in the upgrade section: what it says is the claim. */
-  buttons: [] as { interval: string; label: string; ghost?: boolean; lime?: boolean }[],
+  buttons: [] as { interval: string; label: string; ariaLabel?: string; ghost?: boolean; lime?: boolean }[],
   /** The summary card's own lime button (Task 7): its label never carries a price, so it is kept apart from the offer's two. */
-  summaryButtons: [] as { interval: string; label: string; lime?: boolean }[],
+  summaryButtons: [] as { interval: string; label: string; ariaLabel?: string; lime?: boolean }[],
 }));
 
 vi.mock("next/navigation", () => ({
@@ -117,9 +117,9 @@ vi.mock("@/lib/discount-read", () => ({
 const { stub } = vi.hoisted(() => ({ stub: () => () => null }));
 vi.mock("@/components/billing-banner", () => ({ BillingBanner: stub() }));
 vi.mock("@/components/billing-actions", () => ({
-  UpgradeButton: (p: { interval: string; label: string; ghost?: boolean; lime?: boolean }) => {
+  UpgradeButton: (p: { interval: string; label: string; ariaLabel?: string; ghost?: boolean; lime?: boolean }) => {
     (p.lime ? h.summaryButtons : h.buttons).push(p);
-    return <button data-pro-button={p.interval}>{p.label}</button>;
+    return <button data-pro-button={p.interval} aria-label={p.ariaLabel}>{p.label}</button>;
   },
   DowngradeButton: stub(),
 }));
@@ -201,9 +201,9 @@ describe("the billing page's Pro offer: the switch off, and the shapes that neve
     // The yearly tile keeps its monthly equivalent and the saving.
     expect(proTile(html)).toContain(`$10.75${enUi["billing.perMoBilledYearly"]}`);
     expect(proTile(html)).toContain(enUi["billing.annualSaves"]);
-    expect(h.buttons.map((b) => [b.interval, b.label, !!b.lime]), "one buy button per tile, purple (only the summary's is lime)").toEqual([
-      ["annual", "Start free trial", false],
-      ["monthly", "Start free trial", false],
+    expect(h.buttons.map((b) => [b.interval, b.label, b.ariaLabel, !!b.lime]), "one buy button per tile, purple (only the summary's is lime), named by its tile").toEqual([
+      ["annual", "Start free trial", "Start free trial, yearly", false],
+      ["monthly", "Start free trial", "Start free trial, monthly", false],
     ]);
     // The summary's own CTA is the lime button (Task 7).
     expect(h.summaryButtons.map((b) => b.label), "the summary's one action for Community").toEqual(["Start free trial"]);
@@ -267,6 +267,30 @@ describe("the billing page's Pro offer: a group that has never had Pro, sale ON"
     expect(card.match(/data-pro-sale-line/g)?.length, "one sale line per tile").toBe(2);
     expect(card.indexOf("data-pro-sale-line")).toBeLessThan(card.indexOf("pro-sale-trial"));
     expect(textOf(card, 'data-testid="pro-sale-trial"')).toBe("The discount applies to your first payment, after your trial.");
+  });
+
+  // The summary's CTA and the two tiles all say "Start free trial" (or "Go Pro"): a screen reader listing buttons must hear three different ones.
+  // The tiles say which interval they buy in their accessible name, and the name still STARTS with the visible text (WCAG 2.5.3, label in name).
+  it("the three buy buttons have three distinct accessible names in every language, trial or returning, each tile's still opening with its visible text", async () => {
+    let checked = 0;
+    for (const lang of ["en", "es", "fr", "nl"]) {
+      for (const returning of [false, true]) {
+        h.locale = lang;
+        h.group = returning ? { trial_used_at: "2026-11-02T10:00:00Z", stripe_subscription_id: "sub_old", status: "canceled" } : { ...NEVER, status: "active" };
+        await render();
+        const all = [...h.summaryButtons, ...h.buttons];
+        const names = all.map((b) => b.ariaLabel ?? b.label);
+        expect(all.length, `${lang} ${returning ? "returning" : "trial"}: summary CTA plus two tiles`).toBe(3);
+        expect(new Set(names).size, `${lang} ${returning ? "returning" : "trial"}: ${names.join(" | ")}`).toBe(3);
+        for (const tile of h.buttons) expect(tile.ariaLabel!.startsWith(tile.label), `${lang}: "${tile.ariaLabel}" opens with "${tile.label}"`).toBe(true);
+        const d = UI[lang]!;
+        expect(h.buttons.map((b) => b.ariaLabel), `${lang}: from the dictionary`).toEqual(
+          returning ? [d["billing.cta.goProYearly"], d["billing.cta.goProMonthly"]] : [d["billing.cta.startTrialYearly"], d["billing.cta.startTrialMonthly"]],
+        );
+        checked++;
+      }
+    }
+    expect(checked, "four languages x trial and returning").toBe(8);
   });
 
   it("a returning group has no sale: its tiles keep the list prices with their suffixes, and carry no sale line", async () => {

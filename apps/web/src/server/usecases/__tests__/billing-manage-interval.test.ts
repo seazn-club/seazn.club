@@ -318,7 +318,19 @@ describe("previewIntervalChange carries the sale's percent when the previewed in
     const preview = await previewIntervalChange(ORG_ID, "annual");
     expect(stripeMock.retrieveSubscription).toHaveBeenCalledWith("sub_1", { expand: ["discounts.source.coupon", "discounts.promotion_code"] });
     expect(preview.discountPercent).toBe(35);
+    expect(preview.discountFirstPaymentOnly, "a once coupon is the first payment's").toBe(true);
     expect(preview.dueTodayMinor).toBe(8_384);
+  });
+
+  it("a forever coupon is 35 percent but NOT a first-payment discount, so the panel cannot call it one", async () => {
+    db.sub = sub({ plan_key: "pro" });
+    withSale({
+      discounts: [{ id: "di_8", source: { type: "coupon", coupon: { id: "co_8", name: "Partner", percent_off: 35, duration: "forever" } }, promotion_code: null }],
+    });
+    stripeMock.createPreview.mockImplementation(() => Promise.resolve(invoice(8_384, 4_515)));
+    const preview = await previewIntervalChange(ORG_ID, "annual");
+    expect(preview.discountPercent).toBe(35);
+    expect(preview.discountFirstPaymentOnly).toBe(false);
   });
 
   it("says nothing when the previewed invoice carries no discount, even though one is attached", async () => {
@@ -336,6 +348,7 @@ describe("previewIntervalChange carries the sale's percent when the previewed in
     expect(preview.trialing).toBe(true);
     expect(preview.renewalAmountMinor).toBe(8_384);
     expect(preview.discountPercent).toBe(35);
+    expect(preview.discountFirstPaymentOnly).toBe(true);
   });
 });
 

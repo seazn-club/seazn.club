@@ -19,12 +19,16 @@ import type { PurchasablePlanKey } from "@/lib/types";
 export function UpgradeButton({
   interval,
   label,
+  ariaLabel,
   ghost = false,
   lime = false,
   plan = "pro",
 }: {
   interval: "monthly" | "annual";
   label: string;
+  /** The accessible name, when the visible `label` alone does not tell this button from its neighbours (the Pro card's two tiles and the
+   *  summary's action all read "Start free trial"). It must open with the visible text (WCAG 2.5.3). Not used while the button says Loading. */
+  ariaLabel?: string;
   /** Secondary styling when the button is the non-default interval. */
   ghost?: boolean;
   /** The brand lime button (lime background, night text, as the nav's "Sign in"): the billing summary's one action for a Community
@@ -70,6 +74,7 @@ export function UpgradeButton({
       <button
         onClick={start}
         disabled={loading}
+        aria-label={loading ? undefined : ariaLabel}
         className={`btn ${lime ? "bg-lime-400 font-semibold text-night hover:bg-lime-300" : ghost ? "btn-ghost" : "btn-primary"} disabled:opacity-60`}
       >
         {loading ? "Loading checkout…" : label}

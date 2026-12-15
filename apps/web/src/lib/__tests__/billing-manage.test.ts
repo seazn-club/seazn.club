@@ -9,6 +9,8 @@ import {
   buildApplyPromoParams,
   discountSummary,
   discountUnspent,
+  discountFirstPaymentOnly,
+  previewDiscountFields,
   previewDiscountPercent,
   upcomingFrom,
   taxIdRows,
@@ -566,6 +568,27 @@ describe("previewDiscountPercent (the interval switch's confirm panel)", () => {
     expect(previewDiscountPercent(null, carries)).toBeNull();
     expect(amount?.amountOffMinor).toBe(500);
     expect(previewDiscountPercent(amount, carries)).toBeNull();
+  });
+});
+
+describe("discountFirstPaymentOnly and previewDiscountFields (one wording rule for the line and the switch panel)", () => {
+  const coupon = (c: Record<string, unknown>) =>
+    discountSummary([{ id: "di_7", source: { type: "coupon", coupon: { id: "co_7", name: "Sale", percent_off: 35, ...c } }, promotion_code: null }])!;
+  const carries = { total: 8384, subtotal: 12899, currency: "usd", total_discount_amounts: [{ amount: 4515 }] };
+  const plain = { total: 12899, subtotal: 12899, currency: "usd", total_discount_amounts: [] };
+
+  it("is one payment for once and for a one-month repeating coupon, and not for a longer repeating, a forever, or an unsaid duration", () => {
+    expect(discountFirstPaymentOnly(coupon({ duration: "once" }))).toBe(true);
+    expect(discountFirstPaymentOnly(coupon({ duration: "repeating", duration_in_months: 1 }))).toBe(true);
+    expect(discountFirstPaymentOnly(coupon({ duration: "repeating", duration_in_months: 3 }))).toBe(false);
+    expect(discountFirstPaymentOnly(coupon({ duration: "forever" }))).toBe(false);
+  });
+
+  it("hands the switch panel the percent AND whether it is a first-payment discount; a spent or absent discount is neither", () => {
+    expect(previewDiscountFields(coupon({ duration: "once" }), carries)).toEqual({ discountPercent: 35, discountFirstPaymentOnly: true });
+    expect(previewDiscountFields(coupon({ duration: "forever" }), carries)).toEqual({ discountPercent: 35, discountFirstPaymentOnly: false });
+    expect(previewDiscountFields(coupon({ duration: "once" }), plain)).toEqual({ discountPercent: null, discountFirstPaymentOnly: false });
+    expect(previewDiscountFields(null, carries)).toEqual({ discountPercent: null, discountFirstPaymentOnly: false });
   });
 });
 

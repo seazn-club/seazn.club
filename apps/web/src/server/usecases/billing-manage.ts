@@ -35,7 +35,7 @@ import {
   invoiceRows,
   needsRenewalResync,
   paymentMethodRows,
-  previewDiscountPercent,
+  previewDiscountFields,
   summarizeIntervalPreview,
   taxIdRows,
   upcomingFrom,
@@ -857,7 +857,7 @@ async function resolveIntervalChange(
  * rather than throwing — a failed quote hides one line of the dialog; it must
  * not break the whole preview.
  */
-async function renewalQuoteFor(ctx: IntervalContext): Promise<{ amountMinor: number; discountPercent: number | null } | null> {
+async function renewalQuoteFor(ctx: IntervalContext): Promise<({ amountMinor: number } & ReturnType<typeof previewDiscountFields>) | null> {
   try {
     const invoice = await getStripe().invoices.createPreview({
       customer: ctx.customerId,
@@ -868,7 +868,7 @@ async function renewalQuoteFor(ctx: IntervalContext): Promise<{ amountMinor: num
       preview_mode: "recurring",
     });
     // The percent is asked of THIS invoice: while the group is trialing, it is the first charge after the trial.
-    return { amountMinor: invoice.total, discountPercent: previewDiscountPercent(ctx.discount, invoice) };
+    return { amountMinor: invoice.total, ...previewDiscountFields(ctx.discount, invoice) };
   } catch {
     return null;
   }
@@ -901,6 +901,7 @@ export async function previewIntervalChange(
       newPeriodEnd: ctx.trialEnd,
       renewalAmountMinor,
       discountPercent: renewal?.discountPercent ?? null,
+      discountFirstPaymentOnly: renewal?.discountFirstPaymentOnly ?? false,
       prorationDate,
     };
   }
@@ -924,7 +925,7 @@ export async function previewIntervalChange(
     currency: s.currency,
     newPeriodEnd: s.newPeriodEnd,
     renewalAmountMinor,
-    discountPercent: previewDiscountPercent(ctx.discount, invoice),
+    ...previewDiscountFields(ctx.discount, invoice),
     prorationDate,
   };
 }

@@ -303,12 +303,14 @@ export function ProrationSummary({
   const renewDate = fmtDate(preview.newPeriodEnd, locale);
   const charged = preview.dueTodayMinor > 0;
   const hasTax = preview.taxMinor > 0;
-  // Stripe's preview carries the account's first-payment discount: say it is inside the figure above, so a smaller number than the list
-  // price does not look like a mistake.
+  // Stripe's preview carries the account's discount: say it is inside the figure above, so a smaller number than the list price does not
+  // look like a mistake. "First-payment" only for a discount that covers one payment, the rule the billing page's discount line follows.
   const discountLine =
     preview.discountPercent === null ? null : (
       <p data-testid="proration-discount" className="mt-2 text-sm text-emerald-700">
-        {msg("billing.proration.includesDiscount", { percent: preview.discountPercent })}
+        {msg(preview.discountFirstPaymentOnly ? "billing.proration.includesDiscountFirst" : "billing.proration.includesDiscount", {
+          percent: preview.discountPercent,
+        })}
       </p>
     );
 
