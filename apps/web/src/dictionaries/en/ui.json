@@ -5647,7 +5647,7 @@
   "board.ai.picker.nothingToPlace": "Nothing to place",
   "board.ai.picker.needTwo": "Pick at least two divisions. To schedule one on its own, open its own schedule page.",
   "board.ai.picker.selected": "{count} of {total} selected",
-  "board.ai.picker.frozen": "Locked",
+  "board.ai.picker.frozen": "Schedule locked",
   "board.ai.joint.subtitle": "Plan several divisions in one pass so they share courts without clashing.",
   "board.ai.joint.aria": "AI schedule for the whole competition",
   "board.ai.joint.instructionLabel": "What should the AI do?",

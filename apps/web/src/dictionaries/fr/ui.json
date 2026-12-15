@@ -5647,7 +5647,7 @@
   "board.ai.picker.nothingToPlace": "Rien à placer",
   "board.ai.picker.needTwo": "Choisissez au moins deux divisions. Pour n’en planifier qu’une, ouvrez sa propre page de calendrier.",
   "board.ai.picker.selected": "{count} sur {total} sélectionnées",
-  "board.ai.picker.frozen": "Verrouillée",
+  "board.ai.picker.frozen": "Planning verrouillé",
   "board.ai.joint.subtitle": "Planifiez plusieurs divisions d’un coup pour qu’elles partagent les terrains sans se chevaucher.",
   "board.ai.joint.aria": "Planning IA pour toute la compétition",
   "board.ai.joint.instructionLabel": "Que doit faire l’IA ?",

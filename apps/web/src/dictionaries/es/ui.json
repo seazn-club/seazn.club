@@ -5647,7 +5647,7 @@
   "board.ai.picker.nothingToPlace": "Nada por colocar",
   "board.ai.picker.needTwo": "Elige al menos dos divisiones. Para programar una sola, abre su propia página de calendario.",
   "board.ai.picker.selected": "{count} de {total} seleccionadas",
-  "board.ai.picker.frozen": "Bloqueada",
+  "board.ai.picker.frozen": "Calendario bloqueado",
   "board.ai.joint.subtitle": "Planifica varias divisiones a la vez para que compartan pistas sin solaparse.",
   "board.ai.joint.aria": "Horario con IA para toda la competición",
   "board.ai.joint.instructionLabel": "¿Qué debe hacer la IA?",

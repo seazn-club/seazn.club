@@ -103,6 +103,19 @@ Owner, 2026-12-15: no short form on the board. The division builder's Schedule s
 - [ ] e2e: open `?tab=health` directly; publish through the dialog.
 - [ ] Commit `feat(board): fewer tabs, plainer words, publish says who sees it`.
 
+### Task 13b: Schedule is a tab of the division (owner, 2026-12-15)
+
+Build before Task 14: both change the same screen. WAITS for the owner's pick between A and B (mockups `~/seazn-artifacts/2026-12-15_schedule-in-division-mockups_sid15a01`). Recommended: A, with the schedule's own "Settings" renamed "Times".
+
+**Files:** the division page `app/o/[orgSlug]/c/[compSlug]/d/[divSlug]/page.tsx` (header group, tab strip), its `schedule/page.tsx`, the Schedule button in `LaunchActions`, `components/v2/board/schedule-tabs.tsx`, `components/v2/schedule-board.tsx`, dictionaries, help pages.
+
+- [ ] "Schedule" is a tab between Fixtures and Standings, for everyone who sees the Schedule button today. The button goes. Start tournament stays where it is.
+- [ ] The scheduling page keeps its address and every `?tab=`, and shows the division's header and tab strip with Schedule current. Share one header and strip, never a second copy; do not load the division page's heavy data for it.
+- [ ] On phones "Lock the whole schedule" sits inside Advanced (owner: yes).
+- [ ] The strip shows that it scrolls when it does not fit (`scroll-x-fade`), and the current tab is in view. Check French and Spanish at 320.
+- [ ] One e2e: from Fixtures press Schedule, open Courts, go back to Fixtures.
+- [ ] Commit `feat(division): the schedule is a tab`.
+
 ### Task 14: Add a court from the board; open on the event day (#98, #94)
 
 **Files:** `components/v2/board/board-grid.tsx` (court header), `components/v2/shared/court-multi-picker.tsx` (~274), `components/v2/schedule-board.tsx` (day choice ~982), dictionaries. Test: a pure test for the day choice; the court e2e spec.
