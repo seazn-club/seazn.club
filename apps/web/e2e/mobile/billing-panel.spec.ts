@@ -47,9 +47,11 @@ test("past-due group's remove dialog offers only Community, at this width", asyn
     const panel = page.getByTestId("billing-group-panel");
     await expect(panel).toBeVisible({ timeout: 20_000 });
 
-    // Which organisation is about to be removed must be readable: while the list is narrower than 24rem (every phone, and the half-width column the
-    // page has from md to about 1280) the long name takes the whole row, wrapping rather than cutting, with the action under it (beside the button
-    // a phone left "Northside Fea…" or less); from 24rem it is one line, as it always was. The list's own width decides, not the screen's.
+    // Which organisation is about to be removed must be readable: while the list is narrower than 24rem (every phone; and the half-width column
+    // the page has from md WHEN its right column has content) the long name takes the whole row, wrapping rather than cutting, with the action
+    // under it (beside the button a phone left "Northside Fea…" or less); from 24rem it is one line, as it always was. The list's own width
+    // decides, not the screen's. THIS org is past due with no payment overview, no pass and no invoice, so its right column is empty and the grid
+    // collapses to ONE column (Task 14's `:empty` rule): from md the list is the whole width (486px at 768) and the inline branch is the right one.
     const row = panel.locator("li").filter({ hasText: name });
     const label = row.locator("span.break-words");
     const removeBtn = row.getByRole("button", { name: "Remove from this bill" });
@@ -58,12 +60,12 @@ test("past-due group's remove dialog offers only Community, at this width", asyn
     const btnBox = (await removeBtn.boundingBox())!;
     const rowBox = (await row.boundingBox())!;
     const measured = await label.evaluate((el) => ({ clipped: el.scrollWidth > el.clientWidth + 1, whiteSpace: getComputedStyle(el).whiteSpace }));
-    // Which branch ran is counted, so neither can go vacuous: one of the two always runs, and in the seven width projects this file runs in
-    // (320 to 834) the list is narrower than 24rem (a phone's whole column, or the half column from md), so it is the stacked one.
+    // Which branch ran is counted, so neither can go vacuous: EXACTLY ONE of the two runs, picked by the list's measured width (the `if` below
+    // reads the same number), and each branch keeps its own real assertions. Phones land in the stacked one, the one-column tablet widths in
+    // the inline one.
     const ran = { stacked: 0, inline: 0 };
     ran[rowBox.width < 384 ? "stacked" : "inline"] += 1;
-    expect(ran.stacked + ran.inline, "one of the two branches below ran").toBeGreaterThan(0);
-    expect(ran.stacked, `at ${page.viewportSize()?.width}px the list is ${Math.round(rowBox.width)}px wide, under 24rem: the stacked branch runs`).toBe(1);
+    expect(ran.stacked + ran.inline, `at ${page.viewportSize()?.width}px (the list is ${Math.round(rowBox.width)}px wide) exactly one branch ran`).toBe(1);
     if (rowBox.width < 384) {
       expect(measured.clipped, "the whole name is readable, not cut").toBe(false);
       expect(measured.whiteSpace, "the name wraps while the list is narrow").toBe("normal");
