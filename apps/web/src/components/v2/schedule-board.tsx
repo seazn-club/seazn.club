@@ -1285,8 +1285,9 @@ export function ScheduleBoard({
 
   // What the whole-day shift will move on the day shown: `bulkMove` reads the full board, so this does too.
   const shiftCount = dayMoveCount(actions.board, day);
+  // Of the day the open dialog names, not the day shown behind it.
   const lockedOnDay = actions.board.filter(
-    (f) => f.schedule_locked && f.scheduled_at !== null && dayKey(f.scheduled_at) === day && boardMovable(f),
+    (f) => f.schedule_locked && f.scheduled_at !== null && dayKey(f.scheduled_at) === shiftPending?.day && boardMovable(f),
   ).length;
 
   // Auto-schedule's button, first in the Advanced panel's joined group, whatever the stage holds.

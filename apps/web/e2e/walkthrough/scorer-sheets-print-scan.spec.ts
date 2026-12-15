@@ -202,7 +202,7 @@ async function printDay(page: Page, schedulePath: string, day: string): Promise<
   await select.selectOption(day);
   await expect(select).toHaveValue(day);
   const submit = page.getByTestId("print-sheets-submit");
-  await expect(submit).toHaveText(say("sheets.print"));
+  await expect(submit).toHaveText(say("sheets.print"), { useInnerText: true });
   const [download] = await Promise.all([page.waitForEvent("download", { timeout: STEP_MS }), submit.click()]);
   expect(download.suggestedFilename()).toBe(`scorer-sheets-${day}.pdf`);
   const pdf = readFileSync((await download.path())!);
@@ -448,6 +448,7 @@ async function hitTest(control: Locator, label: string) {
 /** The controls in `scope` that a person can see, by tag and first line of
  *  text, in DOM order — the membership-and-order diff (AGENTS phone
  *  composition), never box sizes. */
+// A button with a shorter phone label is the same control, so it goes by its full name at every width.
 const controlSet = (scope: Locator) =>
   scope.evaluate((root) =>
     [root, ...Array.from(root.querySelectorAll("*"))]
@@ -456,7 +457,7 @@ const controlSet = (scope: Locator) =>
         const r = el.getBoundingClientRect();
         return r.width > 0 && r.height > 0 && getComputedStyle(el).visibility !== "hidden";
       })
-      .map((el) => `${el.tagName.toLowerCase()}:${((el as HTMLElement).innerText || el.getAttribute("aria-label") || "").split("\n")[0]!.trim()}`),
+      .map((el) => `${el.tagName.toLowerCase()}:${((el.querySelector(".max-md\\:hidden")?.textContent ?? (el as HTMLElement).innerText) || el.getAttribute("aria-label") || "").split("\n")[0]!.trim()}`),
   );
 
 /**

@@ -1399,6 +1399,7 @@
   "sheets.courtlessSkipped.one": "1 wedstrijd zonder baan is weggelaten.",
   "sheets.courtlessSkipped.other": "{count} wedstrijden zonder baan zijn weggelaten.",
   "sheets.print": "Scoreformulieren afdrukken",
+  "sheets.printShort": "Afdrukken",
   "sheets.preparing": "Bezig…",
   "sheets.error.noFixtures": "Geen wedstrijden om af te drukken op die dag.",
   "sheets.error.generic": "De formulieren konden niet worden gemaakt. Probeer het opnieuw.",

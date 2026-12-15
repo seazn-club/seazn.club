@@ -11101,6 +11101,7 @@ export type DictionaryKey =
   | "sheets.pdf.noCourt"
   | "sheets.preparing"
   | "sheets.print"
+  | "sheets.printShort"
   | "showcase.consent"
   | "showcase.label"
   | "showcase.needsPublic"

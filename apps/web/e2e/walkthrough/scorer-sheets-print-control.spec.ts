@@ -100,11 +100,12 @@ async function hitTest(control: Locator, label: string) {
 /** The controls in `scope` (itself included), by tag and first line of text,
  *  in DOM order — the membership-and-order diff (AGENTS phone composition),
  *  not box sizes. */
+// A button with a shorter phone label is the same control, so it goes by its full name at every width.
 const controlSet = (scope: Locator) =>
   scope.evaluate((root) =>
     [root, ...Array.from(root.querySelectorAll("*"))]
       .filter((el) => el.matches("select, button, a"))
-      .map((el) => `${el.tagName.toLowerCase()}:${(el as HTMLElement).innerText.split("\n")[0]!.trim()}`),
+      .map((el) => `${el.tagName.toLowerCase()}:${(el.querySelector(".max-md\\:hidden")?.textContent ?? (el as HTMLElement).innerText).split("\n")[0]!.trim()}`),
   );
 
 /** A box in PAGE coordinates, so two reads either side of a state change
@@ -356,7 +357,7 @@ test.describe("an organiser on a plan with device links", () => {
     expect(await day.locator("option").evaluateAll((os) => os.map((o) => (o as HTMLOptionElement).value))).toEqual(
       expectedDays,
     );
-    await expect(submit).toHaveText(EN["sheets.print"]!);
+    await expect(submit).toHaveText(EN["sheets.print"]!, { useInnerText: true });
     await capture(page, control, testInfo, "en-1-idle", [day, submit]);
 
     // 2. Print today: one POST carrying today, one download under its name.
@@ -365,7 +366,7 @@ test.describe("an organiser on a plan with device links", () => {
     expect(readFileSync((await first.path())!, "latin1")).toBe(`%PDF-1.3 stub ${today}`);
     expect(sent).toEqual([{ date: today }]);
     await expect(submit).toBeEnabled();
-    await expect(submit).toHaveText(EN["sheets.print"]!);
+    await expect(submit).toHaveText(EN["sheets.print"]!, { useInnerText: true });
 
     // 3. Pick an earlier day: THAT day is what is sent and saved.
     await day.selectOption(earlier);
@@ -386,7 +387,7 @@ test.describe("an organiser on a plan with device links", () => {
     await expect(error).toHaveAttribute("role", "alert");
     await expect(page.locator("main")).not.toContainText("No fixtures to print on that day");
     await expect(submit).toBeEnabled();
-    await expect(submit).toHaveText(EN["sheets.print"]!);
+    await expect(submit).toHaveText(EN["sheets.print"]!, { useInnerText: true });
     expect(downloads).toBe(0);
     expect(await rowBoxes(page, control), "en: a refusal moves neither the title nor the control").toEqual(idleEn);
     await capture(page, control, testInfo, "en-2-refused", [day, submit], { error });
@@ -398,7 +399,7 @@ test.describe("an organiser on a plan with device links", () => {
     await expect(control).toBeVisible({ timeout: STEP_MS });
     await waitForHydration(control);
     await expect(day).toHaveValue(today);
-    await expect(submit).toHaveText(FR["sheets.print"]!);
+    await expect(submit).toHaveText(FR["sheets.print"]!, { useInnerText: true });
     await expect(control).toContainText(FR["sheets.day"]!);
     await capture(page, control, testInfo, "fr-1-idle", [day, submit]);
     const idleFr = await rowBoxes(page, control);
@@ -406,7 +407,7 @@ test.describe("an organiser on a plan with device links", () => {
     await submit.click();
     await expect(error).toHaveText(FR["sheets.error.noFixtures"]!);
     await expect(submit).toBeEnabled();
-    await expect(submit).toHaveText(FR["sheets.print"]!);
+    await expect(submit).toHaveText(FR["sheets.print"]!, { useInnerText: true });
     // The longer French line is the one that used to push the control off
     // the title's row.
     expect(await rowBoxes(page, control), "fr: a refusal moves neither the title nor the control").toEqual(idleFr);
@@ -587,7 +588,7 @@ test.describe("a Community organiser without an Event Pass", () => {
       }
       await expect(control, `${width}px: the print control is on a Community org`).toBeVisible({ timeout: STEP_MS });
       await expect(page.getByTestId("print-sheets-day")).toBeVisible();
-      await expect(page.getByTestId("print-sheets-submit")).toHaveText(EN["sheets.print"]!);
+      await expect(page.getByTestId("print-sheets-submit")).toHaveText(EN[width < 768 ? "sheets.printShort" : "sheets.print"]!, { useInnerText: true });
       await expect(header(page).locator("a[data-feature]"), `${width}px: no upgrade pill`).toHaveCount(0);
       await expectNoHorizontalScroll(page);
     }

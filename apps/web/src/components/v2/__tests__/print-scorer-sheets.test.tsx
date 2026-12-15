@@ -41,7 +41,7 @@ const sentBody = (fetchFn: ReturnType<typeof vi.fn>) =>
  *  not stuck on "Preparing…" with nothing in flight. */
 const expectIdle = (island: { tree: () => ReactElement[]; text: () => string }) => {
   expect(propsOf(byTestId(island.tree(), "print-sheets-submit")!).disabled).toBe(false);
-  expect(propsOf(byTestId(island.tree(), "print-sheets-submit")!).children).toBe(EN["sheets.print"]);
+  expect(island.text()).toContain(EN["sheets.printShort"]);
   expect(island.text()).not.toContain(EN["sheets.preparing"]);
 };
 

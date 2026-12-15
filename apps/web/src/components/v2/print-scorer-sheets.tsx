@@ -251,7 +251,15 @@ export function PrintScorerSheets({
           disabled={busy}
           className="btn btn-ghost h-11"
         >
-          {busy ? msg("sheets.preparing") : msg("sheets.print")}
+          {busy ? (
+            msg("sheets.preparing")
+          ) : (
+            <>
+              {/* On a phone the button that opened this already says "Print scorer sheets". */}
+              <span className="md:hidden">{msg("sheets.printShort")}</span>
+              <span className="max-md:hidden">{msg("sheets.print")}</span>
+            </>
+          )}
         </button>
       </div>
       {/* `w-0 min-w-full`: as wide as its cell and no wider, so the sentence

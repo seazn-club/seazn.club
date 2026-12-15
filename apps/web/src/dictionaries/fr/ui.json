@@ -1399,6 +1399,7 @@
   "sheets.courtlessSkipped.one": "1 match sans terrain a été laissé de côté.",
   "sheets.courtlessSkipped.other": "{count} matchs sans terrain ont été laissés de côté.",
   "sheets.print": "Imprimer les feuilles de score",
+  "sheets.printShort": "Imprimer",
   "sheets.preparing": "Préparation…",
   "sheets.error.noFixtures": "Aucun match à imprimer ce jour-là.",
   "sheets.error.generic": "Impossible de préparer les feuilles. Réessayez.",

@@ -1399,6 +1399,7 @@
   "sheets.courtlessSkipped.one": "Se dejó fuera 1 partido sin pista.",
   "sheets.courtlessSkipped.other": "Se dejaron fuera {count} partidos sin pista.",
   "sheets.print": "Imprimir hojas de puntuación",
+  "sheets.printShort": "Imprimir",
   "sheets.preparing": "Preparando…",
   "sheets.error.noFixtures": "No hay partidos que imprimir ese día.",
   "sheets.error.generic": "No se han podido preparar las hojas. Inténtalo de nuevo.",

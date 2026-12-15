@@ -55,6 +55,7 @@ import { buildReviewRows } from "./ai-review";
 import { AiOfficialsReview, type OfficialsRosterEntry } from "./ai-officials-review";
 import type { AiConsoleFixture } from "./ai-diff";
 import {
+  AI_OFFICIALS_STEP,
   aiConsoleReducer,
   aiErrorKey,
   aiSteps,
@@ -476,9 +477,11 @@ export function AiConsole({
   const [settings, setSettings] = useState<{ config: ScheduleConfig; tz: string } | null>(null);
   useEffect(() => {
     let cancelled = false;
-    apiV1<{ id: string; display_name: string; role_keys: string[] }[]>("/api/v1/officials")
-      .then((r) => !cancelled && setRoster(r.map((o) => ({ id: o.id, name: o.display_name }))))
-      .catch(() => !cancelled && setRoster([]));
+    if (AI_OFFICIALS_STEP) {
+      apiV1<{ id: string; display_name: string; role_keys: string[] }[]>("/api/v1/officials")
+        .then((r) => !cancelled && setRoster(r.map((o) => ({ id: o.id, name: o.display_name }))))
+        .catch(() => !cancelled && setRoster([]));
+    }
     apiV1<AiLastResult>(`/api/v1/divisions/${divisionId}/schedule/ai-last`)
       .then((r) => !cancelled && setLastRun(r))
       .catch(() => {});

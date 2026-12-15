@@ -1399,6 +1399,7 @@
   "sheets.courtlessSkipped.one": "1 match with no court was left out.",
   "sheets.courtlessSkipped.other": "{count} matches with no court were left out.",
   "sheets.print": "Print scorer sheets",
+  "sheets.printShort": "Print",
   "sheets.preparing": "Preparing…",
   "sheets.error.noFixtures": "No matches to print on that day.",
   "sheets.error.generic": "The sheets could not be prepared. Try again.",
