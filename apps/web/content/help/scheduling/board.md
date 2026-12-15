@@ -55,11 +55,11 @@ Whenever more than one unfinished stage is on the board, a **Stage** chooser app
 
 ## The three buttons
 
-At the right of the bar above a division's board sit three buttons: **Lock the whole schedule**, **Publish schedule to players** and **Print scoring QR sheets**. **Print scoring QR sheets** opens a window where you pick the day and the court and press **Download**: see [printing scorer sheets](/help/scoring/scorer-sheets). On a phone, **Lock the whole schedule** and **Print scoring QR sheets** sit inside **Advanced**, in a box of their own under the note, because neither moves a match. **Publish schedule to players** stays in the bar.
+At the right of the bar above a division's board sit three buttons: **Lock the whole schedule**, **Publish schedule to players** and **Print scoring QR sheets**. **Print scoring QR sheets** opens a window where you pick the day and the court and press **Download**: see [printing scorer sheets](/help/scoring/scorer-sheets). On a phone, **Lock the whole schedule** and **Print scoring QR sheets** sit inside **Advanced**, in a box of their own under the note, because neither moves a match. While the schedule is locked, the lock button stays in the bar. **Publish schedule to players** stays in the bar.
 
 ## Publish the schedule to players
 
-Until you publish, players and visitors see **Time TBD** on the public page, even though you see every time on the board. **Publish schedule to players** sits at the right of the bar above the board, between **Lock the whole schedule** and **Print scoring QR sheets**. **Start tournament** is in the division's header, on every tab. Select **Publish schedule to players** and a window asks **Publish schedule to players?** It says **Players and visitors see these times on the public page, and calendar feeds update. No email or message is sent.** Select **Publish schedule to players** again to go ahead.
+Until you publish, players and visitors see **Time TBD** on the public page, even though you see every time on the board. **Publish schedule to players** sits at the right of the bar above the board, between **Lock the whole schedule** and **Print scoring QR sheets**. Once the division has matches, **Start tournament** is in its header, on every tab, until you start it. Select **Publish schedule to players** and a window asks **Publish schedule to players?** It says **Players and visitors see these times on the public page, and calendar feeds update. No email or message is sent.** Select **Publish schedule to players** again to go ahead.
 
 If the board has warnings, a second window asks **Publish this schedule anyway?** A clash that cannot be played is refused: the window says **This schedule cannot go live yet** and lists what to fix first.
 

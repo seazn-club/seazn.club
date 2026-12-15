@@ -115,15 +115,15 @@ export interface DivisionChromeFacts {
  */
 export async function loadDivisionChrome(i: {
   auth: AuthCtx;
-  canEdit: boolean;
+  /** `readDisciplineOffer`'s answer, which the route reads beside its other reads. */
+  discipline: Awaited<ReturnType<typeof readDisciplineOffer>>;
   editable: boolean;
   division: { id: string; status: string; sport_key: string; module_version: string; config: unknown };
   stages: readonly { id: string; kind: string; seq?: number | null; progression: unknown }[];
   entrants: readonly { status: string }[];
   venues: Parameters<typeof liveCourtCount>[0];
 }): Promise<DivisionChromeFacts> {
-  const { auth, division } = i;
-  const discipline = await readDisciplineOffer(auth, division.id, i.canEdit);
+  const { auth, division, discipline } = i;
   const [bansToReview, seed, activeEntrants] = await Promise.all([
     readBansToReview(auth, division.id, discipline.rules),
     readSeedProposals(auth, i.stages, i.editable),

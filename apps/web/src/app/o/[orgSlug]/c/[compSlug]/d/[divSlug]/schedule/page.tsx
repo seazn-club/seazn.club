@@ -19,7 +19,7 @@ import { listEntrants } from "@/server/usecases/entrants";
 import { getScheduleSettings } from "@/server/usecases/schedule";
 import { listSheetCourts, listSheetDays } from "@/server/usecases/scorer-sheets";
 import { divisionChrome } from "@/components/v2/division-chrome";
-import { loadDivisionChrome } from "@/server/division-chrome";
+import { loadDivisionChrome, readDisciplineOffer } from "@/server/division-chrome";
 import { startShownInHeader } from "@/lib/division-start";
 import { getDictionary } from "@/lib/i18n";
 import { defaultSheetDay, localDateOf } from "@/lib/scorer-sheets";
@@ -123,6 +123,7 @@ export default async function DivisionSchedulePage({
     currency,
     venues,
     planKey,
+    discipline,
   ] = await Promise.all([
     getCompetition(auth, division.competition_id),
     listStages(auth, id),
@@ -148,6 +149,8 @@ export default async function DivisionSchedulePage({
     // court's NAME to render, and without it the board showed a bare uuid.
     listVenues(auth, { includeArchived: true }),
     orgPlanKey(auth.orgId),
+    // The header's Discipline tab (`loadDivisionChrome` below): it needs nothing this read produces, so it goes out with it.
+    readDisciplineOffer(auth, id, canEdit),
   ]);
   const viewerPlan = viewerPlanFrom(planKey);
 
@@ -262,7 +265,7 @@ export default async function DivisionSchedulePage({
   const headerEditable = canEdit && !billingFrozen;
   const chromeFacts = await loadDivisionChrome({
     auth,
-    canEdit,
+    discipline,
     editable: headerEditable,
     division,
     stages,

@@ -867,9 +867,7 @@ async function DivisionBody({
       hasFeature(auth.orgId, "standings.carry_over"),
       readMintedPairIds(auth, id),
     ]);
-    const clubCourts = venues
-      .filter((v) => v.archived_at === null)
-      .reduce((n, v) => n + v.courts.filter((c) => c.archived_at === null).length, 0);
+    const clubCourts = liveCourtCount(venues);
     formatCard = {
       divisionId: id,
       sportKey: division.sport_key,

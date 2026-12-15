@@ -139,6 +139,7 @@ vi.mock("@/lib/db", () => ({
 // The division header's own reads (discipline, seed proposals, Start's field): the header is shared with the division page, and not
 // what this file tests.
 vi.mock("@/server/division-chrome", () => ({
+  readDisciplineOffer: vi.fn(async () => ({ rules: null, available: false, gated: false })),
   loadDivisionChrome: vi.fn(async () => ({
     disciplineAvailable: false,
     bansToReview: 0,

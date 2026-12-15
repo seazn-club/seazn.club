@@ -1420,7 +1420,9 @@ export function ScheduleBoard({
   // Lock the whole schedule (Jul3/03 §4), surfaced on the board itself — single-division boards only; the competition board locks per
   // division on each division's own page. One function, so the lifecycle row and a phone's Advanced panel draw the SAME button, and
   // only one of them is ever in the page. `inRow` carries `max-md:hidden`: before hydration the row is what is drawn, and on a phone
-  // it must not flash there.
+  // it must not flash there. A LOCKED schedule keeps the button in the row at every width: it is the only mark that says why nothing
+  // can be moved, so it may not hide inside a closed panel.
+  const locked = single?.schedule_locked ?? false;
   const lockControl = (inRow: boolean) =>
     canEdit && single ? (
       <button
@@ -1429,7 +1431,7 @@ export function ScheduleBoard({
         disabled={actions.busy}
         onClick={() => void toggleFreeze()}
         title={single.schedule_locked ? msg("board.freezeTitle.unfreeze") : msg("board.freezeTitle.freeze")}
-        className={`btn min-h-11 px-3 py-1.5 text-xs${inRow ? " max-md:hidden" : ""} ${
+        className={`btn min-h-11 px-3 py-1.5 text-xs${inRow && !locked ? " max-md:hidden" : ""} ${
           single.schedule_locked ? "border border-amber-300 bg-amber-50 text-amber-800" : "btn-ghost"
         }`}
       >
@@ -1445,7 +1447,8 @@ export function ScheduleBoard({
       />
     ) : null;
   // What Advanced holds on a phone besides the tools that move matches: Lock and Print, which move nothing.
-  const phoneOnlyTools = phone && Boolean((canEdit && single) || printOffered(printSheets));
+  const phoneLock = phone && !locked && canEdit && Boolean(single);
+  const phoneOnlyTools = phoneLock || (phone && printOffered(printSheets));
   // The tools the Advanced warning is true of.
   const movingTools = Boolean(
     (canEdit && activeStage) || aiAvailable || (canEdit && bulkDayTools && density === "board" && view === "day"),
@@ -1615,9 +1618,9 @@ export function ScheduleBoard({
             // A phone user who may only print still reaches Advanced, but is not warned about tools that are not there.
             warned={movingTools}
             plain={
-              phone ? (
+              phoneOnlyTools ? (
                 <>
-                  {lockControl(false)}
+                  {phoneLock && lockControl(false)}
                   {printControl(false)}
                 </>
               ) : null
@@ -1813,7 +1816,7 @@ export function ScheduleBoard({
           {/* Three buttons, one row, right-aligned (owner, 2026-12-15): Lock the whole schedule, Publish schedule to players,
               Print scoring QR sheets. Lock and Print are the ones a phone has no room for beside the rest: below md they sit
               inside Advanced instead (`phoneOnlyTools`), each placed ONCE. */}
-          {!phone && lockControl(true)}
+          {!phoneLock && lockControl(true)}
           {canEdit && single && single.status !== "active" && single.status !== "completed" && (
             <button
               type="button"
