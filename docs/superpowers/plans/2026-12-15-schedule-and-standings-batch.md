@@ -34,6 +34,12 @@ The 2026-12-06 plan's Global Constraints apply, with these newer rules in force 
 - **Task 8, added step:** a division with no saved settings row gets `defaultMatchMinutes(sportKey, variantKey)` from `lib/match-length.ts` as its `matchMinutes`, in `loadSettings` (`server/usecases/schedule/settings.ts`). Test: a 5-a-side division with no row loads 40; a saved 25 loads 25.
 - **Task 10:** re-measure the file list; main has moved.
 
+### Added to Task 4 (owner, 2026-12-15)
+
+- **Print choices fold on phones.** Below `md`, Day, Division, Court and Print sit behind one "Print scorer sheets" button on both schedule pages, closed on load; from `md` they stay as they are. One DOM, no second copy. The refusal and the "left out" line show inside the opened part. Update `walkthrough/scorer-sheets-print-control.spec.ts` and `scorer-sheets-print-scan.spec.ts` to open it at phone widths.
+- **"N fixtures need repair / Fix with AI" moves inside Advanced** (`board/ai-repair-banner.tsx`, mounted at `schedule-board.tsx` ~1856), above the tool buttons. It does not open the panel by itself. Its conditions do not change. The "nudge shown" event fires when the organiser can see it, so when the panel is open. `e2e/ai-architect.spec.ts` opens Advanced first.
+- **Help** says a whole-day move leaves locked matches where they are.
+
 ## Review Focus
 
 1. An organisation with one venue and no picked courts must schedule exactly as today. Pinned in Task 12.
@@ -50,7 +56,7 @@ The 2026-12-06 plan's Global Constraints apply, with these newer rules in force 
 | 2. Simple start | 11b, 12, 13, 14 | Court picker redesign, #96, #98, #206, #94, #97, #100 |
 | 3. Match day and time zone | 15, 16 | #93, #95 |
 | 4. Standings | 17, 18, 19, 20, 21 | #122, #286, #287, #285, #288, #311, #283, #346, #254 |
-| 5. Long lists | 22 | #278, #279 |
+| 5. Long lists, pricing | 22, 22b | #278, #279, QR codes on the pricing page |
 | 6. Exact times | 5, 6, 7 | Redesign: row size, any minute |
 | 7. Match length | 8, 9, 10, 11 | Redesign: length per stage; sport default |
 | 8. Locked matches, finish | 23, 24 | Locked matches; docs, full e2e, Opus review, pull request |
@@ -122,6 +128,7 @@ Owner, 2026-12-15: no short form on the board. The division builder's Schedule s
 
 - [ ] Failing tests: creating an organisation with `Europe/London` stores it; an invalid zone is refused; the builder turns 09:00 typed for a `Europe/Madrid` event into 08:00 UTC in January.
 - [ ] Implement with `resolveVenueTz`, `isoFromZonedDateTime` and the existing zone picker. The prompt shows only to people who may edit organisation settings, only while the organisation has no zone.
+- [ ] The printed scorer sheet and the board show the same time for the same match. Today they do not when the organisation has no zone: the sheet prints UTC, the board the viewer's clock (seen 2026-12-15, 09:00 against 10:00).
 - [ ] Commit `feat(time): ask for the event's time zone once, use it on every screen`.
 
 ### Task 17: Player names and honest ties (#122, #286, #287)
@@ -180,6 +187,27 @@ Owner, 2026-12-15: no short form on the board. The division builder's Schedule s
 - [ ] Implement: standings search and "Show more" above 50 rows; chess fixtures grouped by round; a round filter beside the chips. Read first why board games are excluded from round paging, and report it.
 - [ ] e2e: in a long division, search a name low in the table.
 - [ ] Commit `feat(lists): search and page long standings and fixtures`.
+
+### Task 22b: The pricing page lists the QR codes
+
+Owner, 2026-12-15. Every QR works on every plan: checked in code and `plan_entitlements` the same day (`scoring.device_links`, `streaming.overlay` and `streaming.relay` are true on Community, the Event Pass and Pro; Match Day codes, scorer sheets, TV links and the poster ask no plan). Start only after PR 1408 (another session's pricing PR) has merged and this branch is rebased on it.
+
+**Files:** `lib/pricing-matrix.ts` (`EVERY_PLAN_ROWS` and one new section, "QR codes"; leave `ENTITLEMENT_DOMAINS` alone, /admin groups by it), marketing dictionaries. Test: `lib/__tests__/pricing-matrix.test.ts`.
+
+Rows, each ticked under every plan:
+| Row | Note behind the label |
+|---|---|
+| Remote scoring QR | Scan it and score that match from any phone. No account needed. |
+| Printed scorer sheets | One QR per match, for a day, a division or a court. |
+| Match Day QR | One QR for the day's matches, in the Seazn Club Mobile App. |
+| Streaming QR | Pair a phone to stream a match or a whole court. Each stream uses Seazn credits, except to your own channel on an Event Pass. |
+| TV screen QR | People by the court scan the screen to score. You can turn it off. |
+| Competition poster QR | Print it. It opens your public page. |
+
+- [ ] Failing test: the section has these rows, ticked for every plan the page sells.
+- [ ] Implement. Check each note against the product before translating it; take the credit wording from the streaming rows already on the page.
+- [ ] Screenshot /pricing at 1280, 768 and 320.
+- [ ] Commit `feat(pricing): list the QR codes every plan includes`.
 
 ### Task 23: Say which locked match is in the way
 
