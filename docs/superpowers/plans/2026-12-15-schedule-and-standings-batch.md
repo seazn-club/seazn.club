@@ -24,6 +24,7 @@ The 2026-12-06 plan's Global Constraints apply, with these newer rules in force 
 - Review per task AND per batch (owner, 2026-12-15: "do the batch review as well", then "review task wise as well"): one `implementer-sonnet` and one `reviewer-sonnet` per task, then one `reviewer-sonnet` over the whole batch's diff. Final whole-branch review: `reviewer` (Opus).
 - Line numbers come from a7c70eb075 or older. Re-pin before editing.
 - Strings in en, es, fr and nl. Help, blog and marketing follow in this branch (docs-follow-product skill).
+- One worktree (`seazn.club-worktrees/board-advanced-tools`) and one environment (`seazn-env` label `board`) for the whole batch (owner, 2026-12-15). After a code change, `rebuild --label board`; never a second label.
 - Tasks run one after another in one worktree: they share the dictionaries and the board file.
 
 ## Corrections to Tasks 1 to 11
