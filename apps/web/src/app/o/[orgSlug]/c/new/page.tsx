@@ -13,7 +13,8 @@ import { featurePlan } from "@/lib/feature-copy";
 import { planLabel } from "@/lib/plan-label";
 import { orgPlanKey } from "@/lib/entitlements";
 import { templateSportOptions } from "@/server/usecases/template-sports";
-import { publicSlotsLeft } from "@/server/usecases/competitions";
+import { activeQuotaState, publicSlotsLeft } from "@/server/usecases/competitions";
+import { catalogLocksForOrg } from "@/server/usecases/format-gates";
 import { readBuilderEntrantLimit } from "@/server/usecases/builder-entrant-limit";
 import { viewerPlanFrom } from "@/lib/viewer-plan";
 import {
@@ -73,6 +74,16 @@ export default async function NewCompetitionPage({
   // The plan's places per division, for the card and the sheet of a template drawn for more (D8). No competition exists yet, so this is the
   // organisation's own limit, from the plan table. Fails soft: no figure, no line.
   const entrantCap = (await readBuilderEntrantLimit(auth.orgId, null).catch(() => null))?.cap ?? null;
+  // #319: what the create would refuse, said BEFORE the form instead of as a 402 after it. Both answers come from the write's own questions
+  // (`assertActiveQuota` asks `activeQuotaState`; `createFromTemplate` asks the two format gates `catalogLocksForOrg` asks), so a card cannot
+  // promise what the create then refuses, and the refusal stays the authority. Each fails soft: a read that fails says nothing, which is the
+  // page as it was, and the create is still judged where it is made.
+  const [activeQuota, templateLocks] = await Promise.all([
+    activeQuotaState(auth.orgId).catch(() => null),
+    catalogLocksForOrg(auth.orgId, TEMPLATE_CATALOG).catch(() => ({}) as Record<string, string>),
+  ]);
+  // Full only when the plan HAS a limit and it is reached: no limit (null) can never be full.
+  const createLimit = activeQuota !== null && activeQuota.full && activeQuota.limit !== null ? { used: activeQuota.used, max: activeQuota.limit } : null;
 
   return (
     // The template gallery is a centred 4xl column. The blank form, and the two
@@ -99,6 +110,8 @@ export default async function NewCompetitionPage({
         templates={TEMPLATE_CATALOG}
         sports={sports}
         entrantCap={entrantCap}
+        createLimit={createLimit}
+        templateLocks={templateLocks}
         publicDashboardUpgrade={upgrade}
         publicSlots={publicSlots}
         viewerPlan={viewerPlan}

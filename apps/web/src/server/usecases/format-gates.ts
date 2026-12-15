@@ -1,6 +1,8 @@
 import "server-only";
+import { randomUUID } from "node:crypto";
 import { STAGE_TEMPLATES, buildTemplateStages } from "@/lib/format-templates";
 import { hasFeature } from "@/lib/entitlements";
+import type { CompetitionTemplate } from "@/server/templates/schema";
 // Shared stage-format entitlement gates (doc 10 §1, Jul3/08 §8) — the single
 // definition of "does this stage kind/config need formats.double_elim /
 // formats.advanced". Split out of usecases/stages/ because `withTenant`
@@ -80,4 +82,29 @@ export async function templateLocksForOrg(orgId: string, competitionId: string):
     hasFeature(orgId, "formats.advanced", competitionId),
   ]);
   return templateLocksFor({ doubleElim, advanced });
+}
+
+/**
+ * The locks the create-competition gallery shows an organisation (#319): template key -> the feature the template's stages need and this
+ * organisation lacks, asked of the catalogue's OWN stages in order with the two gates `createFromTemplate` asks (the double-elimination gate
+ * first, as it does), so a card says before it is picked what the create would answer with a 402 after the form.
+ *
+ * No competition exists on that page, so the question is asked of a fresh id, exactly as `createFromTemplate` asks it: an Event Pass is bought
+ * FOR an existing competition and none can reference this id, so no pass is counted (correct, and wired the way the write wires it). The write
+ * stays the authority; this only reflects it.
+ */
+export async function catalogLocksForOrg(orgId: string, templates: readonly CompetitionTemplate[]): Promise<Record<string, string>> {
+  const forNewCompetition = randomUUID();
+  const [doubleElim, advanced] = await Promise.all([
+    hasFeature(orgId, "formats.double_elim", forNewCompetition),
+    hasFeature(orgId, "formats.advanced", forNewCompetition),
+  ]);
+  const locks: Record<string, string> = {};
+  for (const template of templates) {
+    for (const stage of template.divisions.flatMap((division) => division.stages)) {
+      if (!doubleElim && stageNeedsDoubleElimGate(stage.kind)) locks[template.key] ??= "formats.double_elim";
+      if (!advanced && stageNeedsAdvancedFormatsGate({ kind: stage.kind, config: stage.config })) locks[template.key] ??= "formats.advanced";
+    }
+  }
+  return locks;
 }

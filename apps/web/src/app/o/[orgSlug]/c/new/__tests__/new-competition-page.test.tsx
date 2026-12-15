@@ -38,6 +38,12 @@ const h = vi.hoisted(() => ({
   sportsAsked: [] as string[],
   /** E1b review m4: a tier `featurePlan` is forced to answer with (null: its own answer). */
   tier: null as "pro" | "staff" | null,
+  /** #319: what `activeQuotaState` answers (its own suite holds it to the create's refusal), and the template locks `catalogLocksForOrg` answers. */
+  quota: { used: 2, limit: 10, full: false } as { used: number; limit: number | null; full: boolean },
+  quotaFail: false,
+  locks: {} as Record<string, string>,
+  locksFail: false,
+  locksAsked: [] as string[],
 }));
 
 vi.mock("@/lib/db", () => ({
@@ -51,6 +57,17 @@ vi.mock("@/server/usecases/competitions", () => ({
     h.slotsAsked.push(orgId);
     if (h.slotsFail) throw new Error("db down");
     return h.slots;
+  },
+  activeQuotaState: async () => {
+    if (h.quotaFail) throw new Error("db down");
+    return h.quota;
+  },
+}));
+vi.mock("@/server/usecases/format-gates", () => ({
+  catalogLocksForOrg: async (orgId: string) => {
+    h.locksAsked.push(orgId);
+    if (h.locksFail) throw new Error("db down");
+    return h.locks;
   },
 }));
 vi.mock("@/server/usecases/template-sports", () => ({
@@ -109,6 +126,11 @@ beforeEach(() => {
   h.sportsFail = false;
   h.sportsAsked = [];
   h.tier = null;
+  h.quota = { used: 2, limit: 10, full: false };
+  h.quotaFail = false;
+  h.locks = {};
+  h.locksFail = false;
+  h.locksAsked = [];
 });
 
 describe("the create page hands the gallery the org the description editor uploads to", () => {
@@ -159,6 +181,35 @@ describe("the create page supplies the sport catalogue for an any-sport template
     expect(props.sports).toEqual([]);
     expect(h.sportsAsked, "the read WAS attempted").toEqual(["org1"]);
     expect(props.orgId).toBe("org1");
+  });
+});
+
+// #319: a create the plan would refuse is said on the page BEFORE the form, not as a 402 after it. The page asks the write's own questions
+// (`activeQuotaState`, `catalogLocksForOrg`) for THIS org and hands the answers down; a literal `null` / `{}` would compile and render.
+describe("the create page says what the create would refuse (#319)", () => {
+  it("hands the gallery the template locks, asked of the signed-in org, and no limit while there is room", async () => {
+    h.locks = { "americano-night": "formats.advanced" };
+    const props = await galleryProps();
+    expect(props.templateLocks).toEqual({ "americano-night": "formats.advanced" });
+    expect(h.locksAsked, "asked once, about the signed-in org's id (not its slug)").toEqual(["org1"]);
+    expect(props.createLimit, "room left: nothing to say").toBeNull();
+  });
+
+  it("hands the gallery the figures when the active-competition limit is reached, and says nothing for a plan with no limit", async () => {
+    h.quota = { used: 10, limit: 10, full: true };
+    expect((await galleryProps()).createLimit).toEqual({ used: 10, max: 10 });
+    h.quota = { used: 400, limit: null, full: false };
+    expect((await galleryProps()).createLimit).toBeNull();
+  });
+
+  it("fails soft: reads that throw render the gallery as before, not an error page", async () => {
+    h.quotaFail = true;
+    h.locksFail = true;
+    const props = await galleryProps();
+    expect(props.createLimit).toBeNull();
+    expect(props.templateLocks).toEqual({});
+    expect(h.locksAsked, "the read WAS attempted").toEqual(["org1"]);
+    expect(props.orgId, "the page still rendered the gallery").toBe("org1");
   });
 });
 
