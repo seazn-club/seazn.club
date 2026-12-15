@@ -51,6 +51,7 @@ const group = (over: Partial<ViewGroup> = {}): ViewGroup => ({
       status: "active",
       owner_user_id: ME,
       owner_name: "Me",
+      owners: [{ id: ME, name: "Me" }],
     },
     {
       id: "o2",
@@ -59,6 +60,7 @@ const group = (over: Partial<ViewGroup> = {}): ViewGroup => ({
       status: "active",
       owner_user_id: ME,
       owner_name: "Me",
+      owners: [{ id: ME, name: "Me" }],
     },
   ],
   ...over,

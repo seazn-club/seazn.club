@@ -25,15 +25,24 @@ import { planSellsExtraOrg } from "@/lib/org-addon-plans";
 // Client-safe (a membership test on the declared plan list): the one definition of "a plan the product knows".
 import { knownPlanKey } from "@/lib/plan-keys";
 
+/** One owner member of an organisation: who can receive the bill. */
+export interface ViewGroupOwner {
+  id: string;
+  name: string | null;
+}
+
 export interface ViewGroupOrg {
   id: string;
   name: string;
   slug: string;
   status: string;
-  /** Null when the org has lost its owner member — it still bills and still
-   *  shows, it just cannot receive the group. */
+  /** The OLDEST owner member (the one `detachOrgFromGroup` makes heir). Null when the org has lost its owner member — it still bills and
+   *  still shows, it just cannot receive the group. NOT the list of people the bill can be handed to: that is `owners`. */
   owner_user_id: string | null;
   owner_name: string | null;
+  /** EVERY owner member of the organisation, oldest first (empty when it has lost them all). An organisation can have several: the Team
+   *  tab's role select makes an Owner as well as Transfer ownership does, and each of them is someone the bill can be handed to. */
+  owners: ViewGroupOwner[];
 }
 
 export interface ViewGroup {
@@ -255,8 +264,11 @@ export function groupView(args: {
 
   // The owners of the organisations already on the bill, minus the payer
   // themselves (a self-transfer 400s) and minus organisations whose owner
-  // member is gone. Deduped: one person owning three clubs in the group is one
-  // candidate, not three.
+  // members are gone. EVERY owner member counts, not only the oldest: the
+  // payer who made the club is usually its oldest owner, and a teammate they
+  // later made an Owner (Team tab or Transfer ownership alike) is the person
+  // they are looking for. Deduped: one person owning three clubs in the group
+  // is one candidate, not three.
   //
   // Someone OUTSIDE the group is reachable in two steps rather than not at all:
   // invite them into one of these organisations and hand them that
@@ -270,9 +282,11 @@ export function groupView(args: {
   // list on screen does the opposite.
   const byOwner = new Map<string, Recipient>();
   for (const o of group.orgs) {
-    if (!o.owner_user_id || o.owner_user_id === currentUserId) continue;
-    if (byOwner.has(o.owner_user_id)) continue;
-    byOwner.set(o.owner_user_id, { id: o.owner_user_id, name: o.owner_name, via: o.name });
+    for (const owner of o.owners) {
+      if (owner.id === currentUserId) continue;
+      if (byOwner.has(owner.id)) continue;
+      byOwner.set(owner.id, { id: owner.id, name: owner.name, via: o.name });
+    }
   }
   const recipients = [...byOwner.values()];
 

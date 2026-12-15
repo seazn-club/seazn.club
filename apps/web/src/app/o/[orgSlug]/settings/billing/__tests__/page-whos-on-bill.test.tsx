@@ -175,6 +175,7 @@ const bill = (n: number, max: number | null): ViewGroup => ({
     status: "active",
     owner_user_id: "u-1",
     owner_name: "Priya Nair",
+    owners: [{ id: "u-1", name: "Priya Nair" }],
   })),
 });
 

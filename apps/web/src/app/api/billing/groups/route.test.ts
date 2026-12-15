@@ -87,6 +87,7 @@ type Body = {
       status: string;
       owner_user_id: string | null;
       owner_name: string | null;
+      owners: { id: string; name: string | null }[];
     }[];
   }[];
 };
@@ -162,6 +163,37 @@ describe.skipIf(!HAS_DB)("GET /api/billing/groups", () => {
     expect(mine.orgs[0]!.owner_name).toBe("Payer");
   });
 
+  // Naive walk N9: the payer made a teammate an Owner from the Team tab (a second owner member, written by the role route) and "Hand this
+  // bill" offered nobody, because the listing named only the OLDEST owner of each organisation, who is the payer. Every owner member is a
+  // candidate, oldest first; a member who is not an owner, and a deleted user, are not.
+  it("lists EVERY owner member of an organisation, not only the oldest", async () => {
+    const g = await seedGroup("pro", 2);
+    const s = uniq();
+    const mk = async (name: string) =>
+      (await sql<{ id: string }[]>`
+        insert into users (email, display_name, email_verified)
+        values (${`groups-route-${name}-${s}@test.local`}, ${name}, true) returning id`)[0]!.id;
+    const alex = await mk("Alex");
+    const viewer = await mk("Vic");
+    const gone = await mk("Gone");
+    await sql`insert into org_members (org_id, user_id, role) values (${g.orgIds[0]}, ${alex}, 'owner')`;
+    await sql`insert into org_members (org_id, user_id, role) values (${g.orgIds[0]}, ${viewer}, 'viewer')`;
+    await sql`insert into org_members (org_id, user_id, role) values (${g.orgIds[0]}, ${gone}, 'owner')`;
+    await sql`update users set deleted_at = now() where id = ${gone}`;
+    caller.id = g.payerId;
+
+    const mine = (await call()).data.find((x) => x.id === g.subId)!;
+    const first = mine.orgs.find((o) => o.id === g.orgIds[0])!;
+    // The payer made the club, so they are the oldest owner and still the one the single-owner pair names.
+    expect(first.owner_user_id).toBe(g.payerId);
+    expect(first.owners).toEqual([
+      { id: g.payerId, name: "Payer" },
+      { id: alex, name: "Alex" },
+    ]);
+    // The other organisation has only its creator: the second owner is per organisation, not per bill.
+    expect(mine.orgs.find((o) => o.id === g.orgIds[1])!.owners).toEqual([{ id: g.payerId, name: "Payer" }]);
+  });
+
   it("leaves the owner null when an organisation has none, rather than dropping it", async () => {
     // An org whose owner member is gone still bills and still occupies a seat,
     // so it must stay in the list — it just cannot be a transfer candidate. An
@@ -173,6 +205,7 @@ describe.skipIf(!HAS_DB)("GET /api/billing/groups", () => {
     const mine = (await call()).data.find((x) => x.id === g.subId)!;
     expect(mine.orgs).toHaveLength(2);
     expect(mine.orgs.find((o) => o.id === g.orgIds[1])!.owner_user_id).toBeNull();
+    expect(mine.orgs.find((o) => o.id === g.orgIds[1])!.owners).toEqual([]);
   });
 
   it("does NOT list a group the caller merely belongs to", async () => {

@@ -178,7 +178,7 @@ const bill = () => ({
   accepts_orgs: true,
   ride_out_available: true,
   next_attach_on_paid_place: false,
-  orgs: [1, 2].map((i) => ({ id: `org-${i}`, name: `Club ${i}`, slug: `club-${i}`, status: "active", owner_user_id: "u-1", owner_name: "Priya Nair" })),
+  orgs: [1, 2].map((i) => ({ id: `org-${i}`, name: `Club ${i}`, slug: `club-${i}`, status: "active", owner_user_id: "u-1", owner_name: "Priya Nair", owners: [{ id: "u-1", name: "Priya Nair" }] })),
 });
 
 const has = (html: string, needle: string) => html.includes(needle);

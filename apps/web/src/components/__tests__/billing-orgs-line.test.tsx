@@ -35,6 +35,7 @@ const ORGS = ["a", "b", "c"].map((id) => ({
   status: "active",
   owner_user_id: "u-1",
   owner_name: "Priya Nair",
+  owners: [{ id: "u-1", name: "Priya Nair" }],
 }));
 const GROUP: ViewGroup = {
   id: "grp-1",

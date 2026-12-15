@@ -112,8 +112,8 @@ const group = (over: Partial<ViewGroup> = {}): ViewGroup => ({
   ride_out_available: true,
   next_attach_on_paid_place: false,
   orgs: [
-    { id: "o1", name: "Riverside FC", slug: "riverside", status: "active", owner_user_id: ME, owner_name: "Me" },
-    { id: "o2", name: "Northside FC", slug: "northside", status: "active", owner_user_id: ME, owner_name: "Me" },
+    { id: "o1", name: "Riverside FC", slug: "riverside", status: "active", owner_user_id: ME, owner_name: "Me", owners: [{ id: ME, name: "Me" }] },
+    { id: "o2", name: "Northside FC", slug: "northside", status: "active", owner_user_id: ME, owner_name: "Me", owners: [{ id: ME, name: "Me" }] },
   ],
   ...over,
 });

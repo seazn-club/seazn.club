@@ -35,13 +35,17 @@ const AT_CAP_ADD_ON_FORMS = ["billing.group.atCapAddOn.one", "billing.group.atCa
 const ME = "user-me";
 
 function org(over: Partial<ViewGroupOrg> = {}): ViewGroupOrg {
+  const owner_user_id = over.owner_user_id === undefined ? ME : over.owner_user_id;
+  const owner_name = over.owner_name === undefined ? "Me" : over.owner_name;
   return {
     id: over.id ?? "org-1",
     name: over.name ?? "Riverside FC",
     slug: over.slug ?? "riverside",
     status: over.status ?? "active",
-    owner_user_id: over.owner_user_id === undefined ? ME : over.owner_user_id,
-    owner_name: over.owner_name === undefined ? "Me" : over.owner_name,
+    owner_user_id,
+    owner_name,
+    // Unless a test names the owner members, the org has exactly the one `owner_user_id` names (none when that is null).
+    owners: over.owners ?? (owner_user_id === null ? [] : [{ id: owner_user_id, name: owner_name }]),
   };
 }
 
@@ -606,6 +610,29 @@ describe("who the bill can be handed to", () => {
       }),
     ])!;
     expect(v.recipients).toEqual([{ id: "u2", name: "Sam", via: "Northside" }]);
+  });
+
+  // THE REPORTED DEFECT (naive walk N9): the payer made a teammate an Owner from the Team tab and "Hand this bill" still offered
+  // nobody. The listing carried ONE owner per organisation (the oldest, who is the payer when they made the club), and the payer is
+  // skipped as a self-transfer. Every owner member of an organisation on the bill is a candidate, however they became one.
+  it("offers a second owner of an organisation, not only its oldest owner", () => {
+    const v = view([
+      group({
+        orgs: [
+          org({
+            id: "a",
+            name: "Riverside",
+            owner_user_id: ME,
+            owner_name: "Me",
+            owners: [
+              { id: ME, name: "Me" },
+              { id: "u2", name: "Alex" },
+            ],
+          }),
+        ],
+      }),
+    ])!;
+    expect(v.recipients).toEqual([{ id: "u2", name: "Alex", via: "Riverside" }]);
   });
 
   it("counts one person owning three clubs as ONE recipient", () => {

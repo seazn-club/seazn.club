@@ -55,6 +55,7 @@ export async function listPayerGroups(userId: string): Promise<PayerGroup[]> {
         status: string;
         owner_user_id: string | null;
         owner_name: string | null;
+        owners: { id: string; name: string | null }[];
       }[];
     }[]
   >`
@@ -78,12 +79,26 @@ export async function listPayerGroups(userId: string): Promise<PayerGroup[]> {
            coalesce(
              (select json_agg(json_build_object(
                         'id', o.id, 'name', o.name, 'slug', o.slug, 'status', o.status,
-                        -- The org's OWNER MEMBER, for the transfer picker. A
-                        -- payer can only hand the bill to someone who owns an
-                        -- organisation in it, so this is the candidate list.
+                        -- The org's OLDEST OWNER MEMBER. A payer can only hand
+                        -- the bill to someone who owns an organisation in it
+                        -- (the candidate list is the owners key below, not this).
                         -- Name only, never email: the payer funds these orgs,
                         -- which is not a reason to hand them contact details.
-                        'owner_user_id', owner.user_id, 'owner_name', owner.display_name)
+                        'owner_user_id', owner.user_id, 'owner_name', owner.display_name,
+                        -- EVERY owner member, oldest first: the Team tab's role
+                        -- select makes an Owner as well as Transfer ownership
+                        -- does, and each of them can receive the bill. The pair
+                        -- above is only the oldest (the heir), which for a club
+                        -- its payer created is the payer, who cannot be handed
+                        -- their own bill: with it alone a second owner never
+                        -- appeared as a candidate.
+                        'owners', coalesce((
+                          select json_agg(json_build_object('id', om.user_id, 'name', ou.display_name)
+                                          order by om.created_at, om.user_id)
+                            from org_members om
+                            join users ou on ou.id = om.user_id and ou.deleted_at is null
+                           where om.org_id = o.id and om.role = 'owner'),
+                          '[]'::json))
                       order by o.created_at)
                 from organizations o
                 left join lateral (
