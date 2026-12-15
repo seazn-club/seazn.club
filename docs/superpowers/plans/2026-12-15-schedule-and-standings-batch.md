@@ -29,7 +29,7 @@ The 2026-12-06 plan's Global Constraints apply, with these newer rules in force 
 
 ## Corrections to Tasks 1 to 11
 
-- **Task 1:** the stand-alone Auto-schedule button is replaced by Task 12's form. Keep `standaloneAuto`; Task 12 reads it.
+- **Task 1 (owner, 2026-12-15, after seeing it on screen: "should move auto schedule to advanced as well"):** Auto-schedule is ALWAYS inside Advanced, so it cannot be pressed by accident. There is no stand-alone button and no `standaloneAuto`.
 - **Task 8:** `lib/match-length.ts` already exists and holds sport defaults. Create `lib/stage-match-length.ts` instead, same interface.
 - **Task 8, added step:** a division with no saved settings row gets `defaultMatchMinutes(sportKey, variantKey)` from `lib/match-length.ts` as its `matchMinutes`, in `loadSettings` (`server/usecases/schedule/settings.ts`). Test: a 5-a-side division with no row loads 40; a saved 25 loads 25.
 - **Task 10:** re-measure the file list; main has moved.
@@ -62,7 +62,7 @@ The 2026-12-06 plan's Global Constraints apply, with these newer rules in force 
 **Files:** create `components/v2/board/quick-schedule.tsx`; modify `components/v2/schedule-board.tsx` (mount, Auto-schedule dialog), dictionaries. Test: `components/v2/board/__tests__/quick-schedule.test.tsx`; the e2e spec that covers Auto-schedule.
 
 **Interfaces:**
-- Consumes: `advancedToolsLayout(...).standaloneAuto` (Task 1), the settings save and the `autoSchedule` action the board already calls, `CourtMultiPicker`.
+- Consumes: the board's fixtures (the form shows only while the division has nothing scheduled), the settings save and the `autoSchedule` action the board already calls, `CourtMultiPicker`.
 - Produces: `needsCourtChoice(i: { pickedCourtIds: readonly string[]; venueCount: number }): boolean` (true when none are picked and `venueCount > 1`); `QuickSchedule(props: { startAt: string | null; matchMinutes: number; pickedCourtIds: readonly string[]; venueCount: number; onRun: (v: { startAt: string; matchMinutes: number; courts: string[] }) => void })`, testid `board-quick-schedule`.
 
 - [ ] Failing tests: none picked and 2 venues is `true`; none picked and 1 venue is `false`; one picked and 2 venues is `false`. Markup shows the three fields and one button.

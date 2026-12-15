@@ -49,7 +49,7 @@ Sections 1 to 7 of the redesign, unchanged.
 
 ### B. Simple start, courts and publish
 
-- **Simple form (#96).** On a division board with nothing scheduled: start date and time, match length (filled from the division), courts, one "Schedule matches" button. It saves the division's settings and runs the existing Auto-schedule, so there is one scheduling path. It replaces the stand-alone Auto-schedule button of Task 1 in that state. Once anything is scheduled the form is gone and the board stands alone.
+- **Simple form (#96).** On a division board with nothing scheduled: start date and time, match length (filled from the division), courts, one "Schedule matches" button. It saves the division's settings and runs the existing Auto-schedule, so there is one scheduling path. The Auto-schedule button itself is always inside Advanced (owner, 2026-12-15); this form is the only way to schedule without opening it, and only while there is nothing to move. Once anything is scheduled the form is gone and the board stands alone.
 - **Tabs (#96).** Board, Settings, Courts, then "More" holding Health, Constraints, Officials, History. Every `?tab=` address keeps working. Tab names are translated; five of them print an English id today.
 - **Terms (#96).** "Re-flow unlocked" becomes "Re-plan unlocked matches"; "Freeze schedule" becomes "Lock the whole schedule". "Improve times" stays. Test ids do not change.
 - **Court picking (#206, D1).** The form needs at least one court when the organisation has more than one venue. The Auto-schedule dialog names the courts it will use.
