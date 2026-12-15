@@ -15,7 +15,7 @@
 //
 // Payer-only: it is mounted from the billing page behind `isPayer`, and every
 // route it calls re-checks that server-side. Nothing here is a permission gate.
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
 import { Building2, Plus, X } from "lucide-react";
 import { Tip } from "@/components/ui/tip";
@@ -238,6 +238,18 @@ export function BillingGroupPanel({
   useEffect(() => {
     void fetchGroupsAndOffers().then(apply);
   }, []);
+
+  // The address `/settings/billing#billing-group` (the old Add-ons tab's, a 308 lands here) names the section this panel fills. At document
+  // load that root is an EMPTY zero-height box (the panel draws nothing until the read above lands), so the browser's one fragment scroll
+  // aims at a point the page then moves away from, and a visitor was left at the top. Once the first read has landed (the root now holds the
+  // panel, or nothing when this viewer's panel is hidden, and either way it is where the section is), scroll it to the top of the view.
+  // ONCE per mount, guarded by a ref: every later re-read (`load()` after an action, then `router.refresh()`) must not yank the payer back.
+  const scrolledToHash = useRef(false);
+  useEffect(() => {
+    if (groups === null || scrolledToHash.current) return;
+    scrolledToHash.current = true;
+    if (window.location.hash === "#billing-group") document.getElementById("billing-group")?.scrollIntoView({ block: "start" });
+  }, [groups]);
 
   if (groups === null) return null;
 
