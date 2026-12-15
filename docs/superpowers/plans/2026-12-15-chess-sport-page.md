@@ -40,7 +40,7 @@
 | Path | Responsibility |
 |---|---|
 | `apps/web/public/marketing/product/chess-*.webp` (6–7) | Real captures |
-| `apps/web/src/lib/marketing/product-images.ts` | Ledger entries `chessHubM`, `chessHubD`, `chessRoundD`, `chessPadM`, `chessPairingM`, `chessRoomM`, (`chessCameraD`) |
+| `apps/web/src/lib/marketing/product-images.ts` | Ledger entries `chessHubM`, `chessHubD`, `chessRoundM` (phone capture), `chessPadM`, `chessPairingM`, `chessRoomM`, `chessBoardM` |
 | `apps/web/src/lib/marketing/chess-rules.ts` | SERVER ONLY. Reads engine `boardgame` scoring + method declarations → plain `ChessRules` |
 | `apps/web/src/lib/marketing/chess-demo-model.ts` | Pure state model for the demo (no React) |
 | `apps/web/src/components/marketing/product/chess-demo.tsx` | The client island |
@@ -57,12 +57,12 @@
 ### Task 1: Real captures and the picture ledger
 
 **Files:**
-- Create: `apps/web/public/marketing/product/chess-{hub-m,hub-d,round-d,pad-m,pairing-m,room-m}.webp` and, only if safely capturable, `chess-camera-d.webp`
+- Create: `apps/web/public/marketing/product/chess-{hub-m,hub-d,round-m,pad-m,pairing-m,room-m,board-m}.webp` (`round-m` is the phone capture of Match Day's round panel, 780×1386; one phone figure, not a desktop one) and, only if safely capturable, `chess-camera-d.webp`
 - Modify: `apps/web/src/lib/marketing/product-images.ts`
 - Test: `apps/web/src/components/marketing/product/__tests__/parts.test.tsx` (existing; re-measures the ledger)
 
 **Interfaces:**
-- Produces: `PRODUCT_IMAGES` keys `chessHubM`, `chessHubD`, `chessRoundD`, `chessPadM`, `chessPairingM`, `chessRoomM` (+ `chessCameraD` only if captured), each `{ src, width, height, kind }` matching the file's measured size. Sizes per spec §7: phone ≈780×1386, web ≈1400×840 (record the MEASURED values).
+- Produces: `PRODUCT_IMAGES` keys `chessHubM`, `chessHubD`, `chessRoundM` (the phone capture), `chessPadM`, `chessPairingM`, `chessRoomM`, `chessBoardM` (no `chessCameraD`: not capturable), each `{ src, width, height, kind }` matching the file's measured size. Sizes per spec §7: phone ≈780×1386, web ≈1400×840 (record the MEASURED values).
 
 - [ ] **Step 1: Stand up the environment** via the `seazn-local-env` skill (`seazn-env up --server`); confirm `show data_directory` is yours. Build only through the skill's script.
 - [ ] **Step 2: Seed a local capture fixture** with existing seed/showcase tooling (do not create the production Demo Club): an over-the-board chess division with a startable Blitz fixture (Meena A vs Ravi A) and an online chess division with `ONLINE_CHESS_ALWAYS=1` and a round at check-in, one board waiting, camera required. Keep the fixture script out of the repo unless a showcase script already hosts it.
@@ -140,7 +140,7 @@
 
 **Interfaces:**
 - Consumes: Task 1 ledger keys, Task 2 `CHESS_RULES`, Task 3 `ChessDemo` / `chessDemoLabels`, Task 4 keys.
-- Produces: `"chess"` as the last element of `SPORT_PAGES`; `SPORT_LINKS` entry `{ key: "nav.sport.chess", href: "/sports/chess", desc: "nav.desc.sport.chess", icon: "boardgame" }` immediately before the `nav.sport.all` entry; the chess branch placed before the shared non-cricket branch, rendering sections in this order and `data-section` ids: `hero, demo, road, online, otb, ticket, club, questions, closing` (`SplitBand section="online"` and `"otb"`), `Road` images `chessHubM`, `chessRoundD`, `chessPadM`; Online figures `chessRoomM` (+ `chessCameraD` if it exists in the ledger); OTB figures `chessPadM`, `chessPairingM`; DemoClub image `chessHubD`, `href={DEMO_CLUB_HREF}`; Ticket stub `href: "#online"`; `generateMetadata` already reads `sport.${key}.meta.*`.
+- Produces: `"chess"` as the last element of `SPORT_PAGES`; `SPORT_LINKS` entry `{ key: "nav.sport.chess", href: "/sports/chess", desc: "nav.desc.sport.chess", icon: "boardgame" }` immediately before the `nav.sport.all` entry; the chess branch placed before the shared non-cricket branch, rendering sections in this order and `data-section` ids: `hero, demo, road, online, otb, ticket, club, questions, closing` (`SplitBand section="online"` and `"otb"`), `Road` images `chessHubM`, `chessRoundM` (the phone capture), `chessPadM`; Online figures `chessRoomM`, `chessBoardM` (no camera view); OTB figures `chessPadM`, `chessPairingM`; DemoClub image `chessHubD`, `href={DEMO_CLUB_HREF}`; Ticket stub `href: "#online"`; `generateMetadata` already reads `sport.${key}.meta.*`.
 
 - [ ] **Step 1: Write failing tests** in `sport-page.test.tsx` (new `describe("/sports/chess")`, mirroring the cricket block):
   - Per locale: one `<h1>`, h1 equals the dictionary's, `<title>` and lede match the chess+tournament SEARCH regex for that locale, no leaked keys (`/(sport|product)\.[a-z]+\.[a-zA-Z0-9.]+/`) or `{placeholders}`.
