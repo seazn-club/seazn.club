@@ -578,7 +578,7 @@
 .mkp-chess-table th:first-child,.mkp-chess-table td:first-child{width:3.2em}
 .mkp-chess-table th:last-child,.mkp-chess-table td:last-child{text-align:right;width:4.5em}
 .mkp-chess-table tr[data-mine]{background:color-mix(in srgb,var(--mk-lime) 40%,var(--mk-light-warm));font-weight:700}
-.mkp-chess-up{display:inline-block;margin-left:8px;font-size:12.5px;font-weight:800}
+.mkp-chess-up{display:inline-block;margin-left:6px;white-space:nowrap;font-size:12.5px;font-weight:800}
 .mkp-chess-nobody{font-size:15px;font-weight:600}
 /* the footer of the card, and the line under it */
 .mkp-chess-foot{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px 12px}
@@ -586,12 +586,19 @@
 .mkp-chess-foot>.mkp-chess-btn{margin-left:auto;min-width:132px}
 .mkp-chess-contrast{font-size:14.5px}
 .mkp-chess-contrast a{display:inline-flex;align-items:center;min-height:44px;color:var(--mk-cream);text-decoration:underline;text-decoration-color:var(--mk-lime);text-decoration-thickness:2px;text-underline-offset:4px}
-@media (max-width:479px){.mkp-chess-foot>.mkp-chess-btn{width:100%}.mkp-chess-card{padding:12px}.mkp-chess-steps button{font-size:11.5px;padding:6px 2px}.mkp-chess-head b{font-size:22px}}
+/* a phone: the board runs edge to edge of the card (35px squares at 320), the slider gets a row of its own, and the 33 checks pack four to a row */
+@media (max-width:479px){
+ .mkp-chess-foot>.mkp-chess-btn{width:100%}.mkp-chess-card{padding:12px}.mkp-chess-steps button{font-size:11.5px;padding:6px 2px}.mkp-chess-head b{font-size:22px}
+ .mkp-chess-board{margin-inline:-12px;width:calc(100% + 24px);border-radius:0;border-inline:0}
+ .mkp-chess-ctl{grid-template-columns:repeat(2,minmax(0,1fr))}.mkp-chess-ctl input[type=range]{grid-column:1/-1;order:-1}
+ .mkp-chess-checks{gap:5px}.mkp-chess-checks li{min-height:28px;padding:0 5px 0 8px;gap:4px;font-size:12.5px}.mkp-chess-checks i{width:15px;height:15px;font-size:10px}
+ .mkp-chess-table th,.mkp-chess-table td{padding-inline:8px}.mkp-chess-table th:first-child,.mkp-chess-table td:first-child{width:2.6em}.mkp-chess-table th:last-child,.mkp-chess-table td:last-child{width:3.6em}
+}
 @media (min-width:720px){
  .mkp-chess-game{grid-template-columns:minmax(0,420px) minmax(0,1fr);gap:22px;align-items:start}
  .mkp-chess-fin{grid-template-columns:minmax(0,1fr) minmax(0,1.3fr);align-items:start}
  .mkp-chess-players{grid-template-columns:repeat(2,minmax(0,1fr))}
- .mkp-chess-steps button{grid-auto-flow:column;gap:10px;justify-content:center}
+ .mkp-chess-steps button{grid-auto-flow:column;gap:10px;justify-content:center;align-items:center}
 }
 @media (prefers-reduced-motion:reduce){.mkp-chess *{transition:none;animation:none}}
 /* the chess page's pictures on a phone: two columns left each phone about 120px wide, too small to read, so one picture a row.
