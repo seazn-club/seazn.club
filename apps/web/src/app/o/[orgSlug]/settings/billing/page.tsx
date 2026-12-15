@@ -53,6 +53,9 @@ import { planLabel } from "@/lib/plan-label";
 import { PoweredByStripe } from "@/components/powered-by-stripe";
 import { Tip } from "@/components/ui/tip";
 import { BillingGroupPanel } from "@/components/billing-group-panel";
+import { BillingOrgsLine } from "@/components/billing-orgs-line";
+import { orgFacts } from "@/lib/billing-group-view";
+import { listPayerGroups } from "@/server/usecases/billing-groups-list";
 import { planFeeBps } from "@/server/usecases/registrations";
 import { loadPricingMatrix } from "@/lib/pricing-matrix-server";
 import { communityPlanRows, proPlanRows, type PlanRow } from "@/lib/billing-plan-rows";
@@ -243,6 +246,14 @@ export default async function BillingPage({
   // this page hosts payment recovery and must never 500 over a quoted rate (feeBpsOrNull logs the unreadable row for staff).
   const communityFeeBps = isPayer && sub?.id ? await feeBpsOrNull(() => planFeeBps("community")) : null;
 
+  // The organisation numbers (Task 10): ONE function, `orgFacts`, over the payer's group listing (the route's own query), feeds the summary's
+  // "3 of 5 organisations", the line under the group panel and, through `groupView`, the panel's own count, so the three cannot disagree.
+  // Payer-only, like the listing itself: the route names every organisation in every group the user pays for, which a guest owner has no
+  // claim on, so a covered viewer gets no figure (the summary hides the fact). A listing that cannot be read draws no figure either: this
+  // page hosts payment recovery and must never 500 over a count, and a guessed "1 organisation" would be a wrong number.
+  const payerGroups = isPayer && sub?.id ? await listPayerGroups(user.id).catch(() => null) : null;
+  const orgsFacts = payerGroups ? orgFacts(payerGroups.find((g) => g.id === sub!.id) ?? null, planKey) : null;
+
   // The upgrade comparison below quotes both plans' card rates ("(5%)" / "(3%)"), read from the same rows a checkout charges
   // from (`registration.fee_bps`), never typed into the dictionary. Only fetched when that section renders. A plan whose rate cannot
   // be read drops ITS line (null) and the rest of the grid still renders.
@@ -305,7 +316,7 @@ export default async function BillingPage({
 
   // The summary card (Task 7). `viewer` is who is looking: the payer of a paid plan, the payer of a free one (Community), or anyone who
   // does not pay (a guest owner inside another organisation's group, or a plain member), who is billed for nothing and offered no control.
-  // The organisation numbers are `null` until the "Who's on this bill" section's helper fills them (Task 10); the card hides the fact.
+  // The organisation numbers are `orgsFacts` above; a viewer who has none (a covered owner, an unreadable listing) gets no such fact.
   const cancelling = sub?.cancel_at_period_end ?? false;
   const viewer: SummaryViewer = !isPayer ? "covered" : isPaid ? "payer" : "community";
   const summary = summaryModel({
@@ -333,7 +344,7 @@ export default async function BillingPage({
     discount: overview?.discount ?? null,
     creditMinor: overview?.creditMinor ?? 0,
     currency: overview?.currency ?? currency,
-    orgs: null,
+    orgs: orgsFacts,
     // Only a guest owner is told who pays (their display name; never an email or an instrument).
     coveredBy: isGuestOwner ? { payerName: payer?.payer_name ?? null } : null,
   });
@@ -507,16 +518,18 @@ export default async function BillingPage({
           </section>
         )}
 
-        {/* The organisations this subscription covers. Payer-only, and it
-            hides itself for a solo organisation with nothing to add — see the
-            component. Placed directly under the plan because the plan card now
-            describes the GROUP, and this is the list that makes that concrete. */}
+        {/* Who's on this bill: the organisations this subscription covers, then the places-left line with its Contact link (what the Add-ons
+            tab used to say, folded in), then the operator console. Payer-only, and the panel hides itself for a solo organisation with
+            nothing to add (the line is its footer, so it goes with it) — see the component. Placed directly under the plan because the
+            plan card now describes the GROUP, and this is the list that makes that concrete. `#billing-group` is where the old Add-ons
+            address lands. */}
         {isPayer && sub?.id && (
           <div id="billing-group">
             <BillingGroupPanel
               subscriptionId={sub.id}
               currentUserId={user.id}
               communityFeeBps={communityFeeBps}
+              footer={orgsFacts ? <BillingOrgsLine facts={orgsFacts} dict={dict} locale={locale} /> : undefined}
             />
           </div>
         )}

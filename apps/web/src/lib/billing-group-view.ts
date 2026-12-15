@@ -22,6 +22,8 @@ import type { MessageKey } from "@/lib/messages";
 // because each side is individually correct. Client-safe (it reads the shared
 // stripe-plans.json seed), unlike `lib/org-addons.ts` which imports server-only.
 import { planSellsExtraOrg } from "@/lib/org-addon-plans";
+// Client-safe (a membership test on the declared plan list): the one definition of "a plan the product knows".
+import { knownPlanKey } from "@/lib/plan-keys";
 
 export interface ViewGroupOrg {
   id: string;
@@ -75,9 +77,9 @@ export interface Recipient {
 }
 
 /**
- * The organisation numbers the billing page's summary card prints ("2 of 5 organisations", "3 places left"). A TYPE only for now:
- * the one function that fills it from the group listing, and that the group panel's own view reads too, is added with the page's
- * "Who's on this bill" section. Until then the summary gets `null` and hides the fact.
+ * The organisation numbers the billing page prints in three places: the summary card ("3 of 5 organisations"), the line under the group
+ * panel ("2 places left. Need more than 5? Contact us") and the panel's own count. `orgFacts` is the one function that fills it, so the
+ * three cannot disagree.
  */
 export interface OrgFacts {
   /** Organisations on the bill. */
@@ -90,6 +92,36 @@ export interface OrgFacts {
   unlimited: boolean;
   /** Whether the "need more places? Contact us" line applies. */
   needMoreLine: "none" | "needMore";
+}
+
+/**
+ * The organisation numbers of one bill, from the group listing's row (`/api/billing/groups`, `listPayerGroups`).
+ *
+ * - A finite cap above one: who is on the bill, the cap, the places left (never below 0) and the need-more line.
+ * - No cap on organisations: `unlimited`, no places figure and no need-more line.
+ * - A solo organisation, no listing row for it, or Community's cap of one: one organisation on the bill, and the need-more line only on a
+ *   paid plan (a Community bill is told to upgrade, not to contact us).
+ *
+ * `onBill` is the row's own organisation count, so the panel (which counts the same row) and the summary agree to the unit. `planKey`
+ * is the bill's raw plan; a key the product does not know is Community here, as it is everywhere.
+ */
+export function orgFacts(group: ViewGroup | null, planKey: string): OrgFacts {
+  const paid = knownPlanKey(planKey) !== "community";
+  if (!group) {
+    return { onBill: 1, max: null, placesLeft: null, unlimited: false, needMoreLine: paid ? "needMore" : "none" };
+  }
+  const onBill = group.orgs.length;
+  const max = group.max_orgs;
+  if (max === null) {
+    return { onBill, max: null, placesLeft: null, unlimited: true, needMoreLine: "none" };
+  }
+  return {
+    onBill,
+    max,
+    placesLeft: Math.max(0, max - onBill),
+    unlimited: false,
+    needMoreLine: max > 1 || paid ? "needMore" : "none",
+  };
 }
 
 export interface GroupView {
@@ -122,8 +154,10 @@ export interface GroupView {
    *
    * Neither string states a RATE. The plan's per-organisation tier and the
    * rider SKU agree monthly and diverge annually (~37%), so any figure here
-   * would be wrong for annual groups; the Add-ons page, which knows the
-   * currency and reads the SKU, is the one place that quotes it.
+   * would be wrong for annual groups; the staff screen that sets a bill's
+   * places, which knows the currency and reads the SKU, is the one place that
+   * quotes it. The add-on sentence points at the "Contact us" link the billing
+   * page draws directly under the list (BillingOrgsLine), never at another page.
    */
   atCapKey: MessageKey;
   hasLive: boolean;
@@ -186,7 +220,10 @@ export function groupView(args: {
   const candidates = elsewhere.filter((o) => !o.from.has_live_subscription);
   const blocked = elsewhere.filter((o) => o.from.has_live_subscription);
 
-  const onBill = group.orgs.length;
+  // The organisation numbers come from `orgFacts`, the same function the summary card and the line under the panel read, so the three
+  // cannot disagree about how many organisations are on the bill or whether it is full.
+  const facts = orgFacts(group, group.plan_key);
+  const onBill = facts.onBill;
   const seatsPaid = group.quantity_paid;
   // A bill closed to attach (a ride-out, a staff comp) offers no move, whatever
   // its cap reads: every attach into it is a 409. Keyed
@@ -195,7 +232,7 @@ export function groupView(args: {
   // Seats paid ahead on a closed bill are not free slots: the freed-slot line
   // says moving an organisation in "costs nothing", and nothing can move in.
   const freeSlots = closed ? 0 : Math.max(0, seatsPaid - onBill);
-  const atCap = closed || (group.max_orgs !== null && onBill >= group.max_orgs);
+  const atCap = closed || facts.placesLeft === 0;
 
   // The owners of the organisations already on the bill, minus the payer
   // themselves (a self-transfer 400s) and minus organisations whose owner

@@ -565,15 +565,16 @@ export const APPROVED_PLANS_INVENTORY: string[] = [
  * filed as #338.)
  */
 export const APPROVED_ADD_ONS_INVENTORY: string[] = [
+  // Re-approved by the implementer for the Add-ons tab's fold into Plan & Billing, 2026-12-15 (plan-billing-redesign PR 6, Task 10; owner read pending): the intro (surface 4), the contact paragraph (surface 7) and the "Who sees what" section (surfaces 23 to 28, one surface more than before) now say that the places and the Contact link live in "Who's on this bill" on Plan & Billing and are seen by the person who pays (`app/o/[orgSlug]/settings/billing/page.tsx`: `isPayer && sub.id` mounts `BillingGroupPanel` with `BillingOrgsLine` as its footer; the panel hides for a solo organisation with nothing to add, `groupView.hidden`); no billing claim moved.
   // APPROVED 2026-12-14 by owner (plan-limits PR 5 E3b): the 'no limit on organisations' bullet (surface 27, add-ons.md line 46; the page's unlimited notice is reached only through a staff NULL override: add-ons/page.tsx). Read in full.
   // Re-approved by the implementer for the Enterprise removal, 2026-12-14 (plan-limits PR 5 E3b; owner read pending), Enterprise removed from every surface: the 'one subscription already covers several organisations' sentence (surface 6).
   "95758731e8170665",
   "94b108e21eafe2f6",
   "e3cae01efe43902a",
-  "7da5167db77052d9",
+  "a3603b52d63810ae",
   "d5f73bda47875d4e",
   "210c42d9fa0f46bd",
-  "d2de9c95c4881d21",
+  "88b9da917b9a67d5",
   "03c8991969e0e055",
   "3012d686ceadee92",
   "c4e89769e58b81d5",
@@ -589,11 +590,12 @@ export const APPROVED_ADD_ONS_INVENTORY: string[] = [
   "f60b3b7a8d596e7e",
   "9cc3c79497662c18",
   "a4f8a535efd410b9",
-  "36616091e055b085",
-  "2bb15ac68cfd737a",
-  "ab99e25b32818367",
-  "121521cf75fbfacb",
-  "24a9f5cc37dbded8",
+  "32b653c8f1ee0204",
+  "7ea40b4b7e87614f",
+  "6f7a2ec6bc9d9862",
+  "d642326b63968b97",
+  "15121bcfcb96718b",
+  "0a3b725742168c73",
   "43f5dd1ed53b3332",
   "e2582369e969a0ad",
   "902edb76c61603ca",
@@ -661,12 +663,13 @@ export const APPROVED_ADD_ONS_INVENTORY: string[] = [
 // RE-APPROVED 2026-12-10 (plan-limits C5), one surface: the FAQ 'Does an Event Pass count toward the subscription?' is gone with the credit it described
 // (a pass no longer counts toward Pro). Read against api/billing/checkout/route.ts and billing-events/subscriptions.ts.
 export const APPROVED_GROUPS_INVENTORY: string[] = [
+  // Re-approved by the implementer for the Add-ons tab's fold into Plan & Billing, 2026-12-15 (plan-billing-redesign PR 6, Task 10; owner read pending): the two surfaces that named the panel's old heading ("Organisations on this bill", now "Who's on this bill", `billing.group.title`) and the Add-ons page the payer could open ("Plan & Billing and Credits" now); no billing claim moved.
   // Re-approved by the implementer for the Enterprise removal, 2026-12-14 (plan-limits PR 5 E3b; owner read pending), Enterprise removed from every surface: the 'Pro has room for' sentence (surface 9) and the fee table's last row removed.
   "70406cfe0fe3385a",
   "fcb8972949352205",
   "82ad58f71300bb0b",
   "79ff0430b6bd8934",
-  "b26eebdc70d60598",
+  "b4eb6c67893cc4fb",
   "8b45f9ef48475913",
   "960ffcbe3004ff7a",
   "005cddaa95e0d04e",
@@ -684,7 +687,7 @@ export const APPROVED_GROUPS_INVENTORY: string[] = [
   "15317f9c60cde9f8",
   "f5599c0a037f5c56",
   "63a4368110cb3fad",
-  "6870f62c36ba5d08",
+  "3160c0ca4b86cc3e",
   "4b35ab3a3bb36666",
   "5443214e8391453a",
   "2b57b36732a3e9fb",
@@ -926,6 +929,7 @@ export const APPROVED_PASS_ENDS_INVENTORY: string[] = [
  *  server's 409; the picture of the old Create form
  *  (add-organisation-create.webp) was dropped with its file, not re-taken. */
 export const APPROVED_ADD_ORG_INVENTORY: string[] = [
+  // Re-approved by the implementer for the Add-ons tab's fold into Plan & Billing, 2026-12-15 (plan-billing-redesign PR 6, Task 10; owner read pending): the "The bill is full" bullet (surface 24) quotes `billing.group.atCapAddOn` as it reads now ("use Contact us below", no page named: the sentence renders on Plan & Billing itself, above the Contact link `BillingOrgsLine` draws), and points at that link or the contact page; nothing it says about money moved.
   // C3 (2026-12-08): the credits of its own Event Passes come with an organisation that joins. Read against server/usecases/event-pass/credits.ts (an ended pass's credits are in no balance) and billing-groups.ts.
   "cb8ef08a4b41fd66",
   "7686eb11001f7a8d",
@@ -950,7 +954,7 @@ export const APPROVED_ADD_ORG_INVENTORY: string[] = [
   "47a5285d7ace2641",
   "ef5d5525587d3c99",
   "fd44da19dd768735",
-  "215133edf91d2b29",
+  "43a119173f3a6753",
   "48efd88d4a7e4d21",
   "00999a97621990f3",
   "c4dee8005d8b8a5c",
@@ -979,6 +983,7 @@ export const APPROVED_ADD_ORG_INVENTORY: string[] = [
  *  - credits stay with the bill — `billing-groups.ts:1312-1319`.
  *  - who is emailed — `billing-groups.ts:2049-2082`. */
 export const APPROVED_REMOVE_ORG_INVENTORY: string[] = [
+  // Re-approved by the implementer for the panel's heading rename, 2026-12-15 (plan-billing-redesign PR 6, Task 10; owner read pending): "Under Who's on this bill" (`billing.group.title`, was "Organisations on this bill"); the steps are unchanged.
   // C3 (2026-12-08): the credits of its own Event Passes go with an organisation that leaves. Read against server/usecases/event-pass/credits.ts (an ended pass's credits are in no balance) and billing-groups.ts.
   "c9c761eadb4f29fe",
   "8a4962e1233e38e5",
@@ -986,7 +991,7 @@ export const APPROVED_REMOVE_ORG_INVENTORY: string[] = [
   "447dafaa0242ddc6",
   "6c5778377cf1304b",
   "6595b2984fcdc8b4",
-  "751ccd110f7a2f95",
+  "dcf3d81636473152",
   "dd1916b92b00b115",
   "d58610ce9f1d3542",
   "e0e759d1e6793cb5",

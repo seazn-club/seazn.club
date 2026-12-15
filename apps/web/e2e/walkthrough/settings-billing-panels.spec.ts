@@ -38,7 +38,7 @@ import { routes } from "../../src/lib/routes";
  *     `SettingsTab`s — and `settings/page.tsx` falls an unrecognised `?tab=`
  *     back to "organization" SILENTLY, so `settingsUrl(slug, "credits")` would
  *     have driven the organisation panel while every locator below timed out.
- *     The same trap Task 1 hit on `connect` and Task 2 on `add-ons`.
+ *     The same trap Task 1 hit on `connect` (and on the Add-ons tab, since folded into billing).
  *
  *  1. The buy-credits control is `[data-buy-credits]`, not
  *     `getByTestId("buy-credits")`, and clicking it does NOT mount a Stripe
@@ -98,7 +98,7 @@ import { routes } from "../../src/lib/routes";
 test.describe.configure({ mode: "default" });
 
 /** Copy read from the dictionary the pages render from, never retyped — this
- *  folder's idiom (settings-add-ons-drive.spec.ts:62). */
+ *  folder's idiom. */
 const UI_EN: Record<string, string> = JSON.parse(
   readFileSync(fileURLToPath(new URL("../../src/dictionaries/en/ui.json", import.meta.url)), "utf8"),
 );
@@ -196,7 +196,7 @@ let org: SeededOrg;
  * `test.setTimeout` does not unwind the test function, so on a timeout the
  * `finally` never runs — and a leaked seed permanently spends one of the shared
  * Pro user's five owner slots for the rest of the leg. Drained in `afterAll`,
- * which DOES run. Pattern established by settings-add-ons-drive.spec.ts.
+ * which DOES run.
  */
 const strays: SeededOrg[] = [];
 

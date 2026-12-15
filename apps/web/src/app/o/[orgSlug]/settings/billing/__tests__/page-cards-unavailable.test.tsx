@@ -61,6 +61,8 @@ vi.mock("@/server/usecases/billing-manage", () => ({
   getFormerPayerInvoices: async () => [],
   getPassPurchases: async () => [],
 }));
+// The payer's group listing (Task 10): empty here, so the page reads a solo organisation; page-whos-on-bill.test.tsx drives real groups.
+vi.mock("@/server/usecases/billing-groups-list", () => ({ listPayerGroups: async () => [] }));
 vi.mock("@/server/usecases/credits-tab", () => ({ getCreditsTab: async () => ({ grantResetsInDays: 3 }) }));
 vi.mock("@/server/usecases/entitlement-freeze", () => ({
   countActiveCompetitions: async () => 0,

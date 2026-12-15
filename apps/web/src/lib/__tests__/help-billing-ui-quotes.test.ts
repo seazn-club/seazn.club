@@ -39,7 +39,6 @@ const BILLING_HELP = fileURLToPath(new URL("../../../content/help/billing/", imp
 /** The namespaces the billing surfaces render from: one entry per dictionary file, with the keys of it that count. */
 const UI_PREFIXES = [
   "billing.", // Plan & Billing, the bill panel, its dialogs, usage, invoices
-  "addOns.", // Settings → Add-ons
   "orgNew.", // Create an organisation: the Billing choice
   "upgrade.", // a competition's upgrade page (Event Pass)
   "pass.", // Event Pass chips and banners

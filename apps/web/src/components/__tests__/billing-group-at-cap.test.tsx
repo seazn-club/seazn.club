@@ -88,12 +88,12 @@ async function panelText(groups: ViewGroup[]): Promise<string> {
 afterEach(() => vi.unstubAllGlobals());
 
 describe("the sentence a payer reads when the bill is full", () => {
-  it("sends a Pro payer to the Add-ons tab, with the cap interpolated", async () => {
+  it("sends a Pro payer to the Contact link below, with the cap interpolated", async () => {
     const text = await panelText([group({ plan_key: "pro" })]);
     expect(text).toContain("This plan covers 2 organisations, and they are all in use.");
-    // Extra organisation places are arranged by our team: the sentence names who adds them and where the bill's places are
-    // stated, and sells nothing.
-    expect(text).toContain("Our team can add extra organisations to this bill: see Settings → Add-ons");
+    // Extra organisation places are arranged by our team: the sentence names who adds them and points at the Contact link the billing page
+    // draws directly under the list (it lives on Plan & Billing itself, so it names no other page), and sells nothing.
+    expect(text).toContain("Our team can add extra organisations to this bill: use Contact us below");
     expect(text).not.toMatch(/\bbuy\b/i);
     // The cadence claim is the only money claim either sentence makes. It names
     // the plan's own cycle, because the extra place bills monthly on a monthly
@@ -114,7 +114,7 @@ describe("the sentence a payer reads when the bill is full", () => {
     ]);
     expect(text).toContain("This plan covers 1 organisations, and they are all in use.");
     expect(text).toContain("Upgrade to cover more");
-    expect(text).not.toContain("Settings → Add-ons");
+    expect(text).not.toContain("Contact us below");
   });
 
   it("says neither sentence while the bill still has room", async () => {

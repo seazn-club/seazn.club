@@ -63,11 +63,9 @@ export const routes = {
   creditsStream: (org: Slug) => `/o/${org}/settings/credits?kind=stream`,
   /** The Streaming side's history as CSV (the AI side's lives under /settings/billing/credits.csv). */
   creditsStreamCsv: (org: Slug) => `/o/${org}/settings/credits/stream.csv`,
-  /** Purchasable add-ons — extra organisations today (SPEC-6 §A5, v17 gap
-   *  #293). Plural so other rows can land here without a rename. `lib/feature-copy.ts`'s 402 offer names this
-   *  route in prose as "Settings → Add-ons" in all four locales: renaming the
-   *  path means rewriting that sentence too. */
-  addOns: (org: Slug) => `/o/${org}/settings/add-ons`,
+  /** Where the old Settings -> Add-ons address now lands: the billing page's "Who's on this bill" section (the tab was folded into Plan &
+   *  Billing; `/o/<org>/settings/add-ons` redirects here, hash included). */
+  addOns: (org: Slug) => `/o/${org}/settings/billing#billing-group`,
   /** Entry-fee collection: Stripe Connect + offline instructions (spec 2026-07-12).
    *  Renamed from /settings/payments (2026-07-18); the old path redirects. */
   connect: (org: Slug) => `/o/${org}/settings/connect`,

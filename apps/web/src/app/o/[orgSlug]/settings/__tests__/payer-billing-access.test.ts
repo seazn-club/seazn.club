@@ -6,8 +6,8 @@
 // `subscriptions.owner_user_id` ALONE and leaves memberships untouched, and an
 // org owner may remove the payer from the org at any time. Gated on membership
 // — which is what every organiser page under `/o/[orgSlug]` is, and rightly —
-// the payer keeps paying for a group whose Billing, Credits and Add-ons tabs
-// all 404 on them. Not even cancelling is reachable.
+// the payer keeps paying for a group whose Billing and Credits tabs (and the
+// Add-ons tab, which was folded into Billing) all 404 on them. Not even cancelling is reachable.
 //
 // The relaxation is ONE sentence wide and these tests bound it on every side:
 // a stranger is still refused, a scorer still bounces, and a member is admitted
@@ -179,15 +179,16 @@ describe.skipIf(!HAS_DB)("a group's payer can open the billing UI for the bill t
 /**
  * The wiring, which is half of what #333 asks for: "the Add-ons, Billing and
  * Credits tabs should reach it together — solving it for one leaves the same
- * dead end on the other two." A payer-aware gate that only one tab calls closes
- * nothing, and no behavioural test of a single page would notice.
+ * dead end on the others." (Add-ons has since been folded into Billing, which
+ * is where its payer-visible content is gated now.) A payer-aware gate that
+ * only one tab calls closes nothing, and no behavioural test of a single page
+ * would notice.
  */
-describe("all three billing tabs reach the same gate", () => {
+describe("both billing tabs reach the same gate", () => {
   const dir = path.resolve(__dirname, "..");
   const surfaces = [
     "billing/page.tsx",
     "credits/page.tsx",
-    "add-ons/page.tsx",
     // The Credits tab's own Export button. A payer who can open the tab and
     // then 404s on its download is the same dead end one door further in.
     "billing/credits.csv/route.ts",

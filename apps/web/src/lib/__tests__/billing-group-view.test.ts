@@ -8,6 +8,7 @@ import { join } from "node:path";
 import {
   attachConfirmKey,
   groupView,
+  orgFacts,
   transferConfirmKey,
   transferExplainerKey,
   type ViewGroup,
@@ -70,6 +71,46 @@ function offer(over: Partial<ViewOffer> = {}): ViewOffer {
 function view(groups: ViewGroup[], offers: ViewOffer[] = [], subscriptionId = "grp-1") {
   return groupView({ groups, offers, subscriptionId, currentUserId: ME });
 }
+
+describe("orgFacts: the one authority for the organisation numbers", () => {
+  // The summary card ("3 of 5 organisations"), the line under the group panel ("2 places left. Need more than 5?") and the panel's own
+  // count all read this one function (plan-billing-redesign PR 6, Review Focus 3). The group is the fixture's: three organisations on a
+  // bill that holds five, so every expected figure below is that arithmetic and not a read of the function.
+  const THREE_OF_FIVE = group({
+    plan_key: "pro",
+    max_orgs: 5,
+    orgs: [org({ id: "a" }), org({ id: "b" }), org({ id: "c" })],
+  });
+
+  it("a finite cap above one gives who is on the bill, the places left and the need-more line", () => {
+    expect(orgFacts(THREE_OF_FIVE, "pro")).toEqual({
+      onBill: 3,
+      max: 5,
+      placesLeft: 2,
+      unlimited: false,
+      needMoreLine: "needMore",
+    });
+  });
+
+  it("the panel's own count and its full-bill state come from the same facts for the same group", () => {
+    const facts = orgFacts(THREE_OF_FIVE, "pro");
+    const v = view([THREE_OF_FIVE])!;
+    expect(v.onBill, "the panel counts the bill as the summary does").toBe(facts.onBill);
+    expect(v.atCap, "two places left is not full").toBe(false);
+
+    // The same group with two more organisations in it: the facts move, and the panel's full-bill state moves with them.
+    const full = group({
+      plan_key: "pro",
+      max_orgs: 5,
+      orgs: ["a", "b", "c", "d", "e"].map((id) => org({ id })),
+    });
+    const fullFacts = orgFacts(full, "pro");
+    expect(fullFacts.placesLeft).toBe(0);
+    const fullView = view([full])!;
+    expect(fullView.onBill).toBe(fullFacts.onBill);
+    expect(fullView.atCap, "no places left is full").toBe(true);
+  });
+});
 
 describe("the two counts", () => {
   // The single most important property of this panel. Seats paid and orgs on
@@ -252,7 +293,7 @@ describe("the cap's remedy", () => {
   const atCapOn = (over: Partial<ViewGroup>) =>
     view([group({ max_orgs: 1, orgs: [org()], ...over })])!;
 
-  it("points a rider-selling plan at the Add-ons tab, not at an upgrade", () => {
+  it("points a rider-selling plan at our team (the Contact link below the list), not at an upgrade", () => {
     // Pro alone since entitlements v18 retired Pro Plus; the list is still a
     // loop rather than one call, because the rule is "every plan that sells a
     // rider", not "Pro".
@@ -273,10 +314,10 @@ describe("the cap's remedy", () => {
   });
 
   // A Pro group with nothing for a recurring item to ride (comped, or a
-  // never-paid first invoice) would land on an Add-ons tab that can only answer
-  // with `addOns.noLiveSubscription`. Same withholding as the create-org
-  // picker's link, for the same reason: an offer that dead-ends one screen later
-  // is worse than no offer.
+  // never-paid first invoice) would be told our team can add places to a bill
+  // that has no subscription for a recurring item to ride. Same withholding as
+  // the create-org picker's link, for the same reason: an offer that dead-ends
+  // one screen later is worse than no offer.
   it("withholds the add-on remedy from a paid plan with no live subscription", () => {
     const v = atCapOn({ plan_key: "pro", has_live_subscription: false });
     expect(v.atCapKey).toBe("billing.group.atCap");
@@ -296,8 +337,8 @@ describe("the cap's remedy", () => {
 
 // Neither sentence may state a RATE. The plan's per-organisation tier and the
 // rider SKU agree monthly and diverge ~37% annually, so any figure here is
-// false for somebody — the Add-ons page, which knows the currency and reads the
-// SKU, is the only surface that quotes one. (extra-org-price-parity.test.ts
+// false for somebody — the staff screen that sets the places, which knows the
+// currency and reads the SKU, is the only surface that quotes one. (extra-org-price-parity.test.ts
 // keeps the registry of copy that DOES state the rate; this must stay off it.)
 describe("the cap copy quotes no price", () => {
   it("names the remedy and the cadence, and no rate", () => {
@@ -318,7 +359,7 @@ describe("the cap copy quotes no price", () => {
   // which (the view has no interval), so it must state the rule, and a fixed
   // cadence is false for one of the two. Checked per cadence: neither copy may
   // name the OTHER one's period, so the old "billed monthly" reds the yearly
-  // case. The tip on the Add-ons page makes the same claim and is held to it.
+  // case. The extra-organisation tip makes the same claim and is held to it.
   it("names the plan's own cycle for the extra place, true on a monthly AND a yearly bill", () => {
     const SAME_CYCLE: Record<string, RegExp> = {
       en: /same billing cycle as your plan/,
@@ -348,26 +389,20 @@ describe("the cap copy quotes no price", () => {
     expect(checked).toBe(4 * 2 * 2);
   });
 
-  // Two e2e specs (billing-groups.spec.ts and billing-groups-journey.spec.ts)
-  // assert the FULL-bill line by this clause, on a Pro fixture that now renders
-  // the add-on variant. Both English strings therefore have to keep it, or a
-  // copy edit here reds a Playwright run nobody is watching at the time.
-  // A nav rename would otherwise turn this sentence into a wrong direction in
-  // one locale and nobody would notice: the copy names a destination, and the
-  // destination's label lives in two other keys. Pinned per locale, because
-  // that is where they can drift apart (es says "Configuración", not the
-  // "Ajustes" the org menu uses).
-  it("names the Add-ons tab exactly as each locale's nav labels it", () => {
+  // The bill-full line renders on Plan & Billing itself, directly above the "Need more than {max}? Contact us" line that the page
+  // draws under the list whenever this key is chosen. So the sentence names no page: it points at the link below it, by the
+  // label that link carries in the same locale (R4: the one place "Contact us" is the wording, not "Plan & Billing").
+  it("points at the Contact link below it, in the words that link carries in each locale", () => {
+    let checked = 0;
     for (const locale of ["en", "es", "fr", "nl"] as const) {
       const dict = DICTS[locale] as Record<string, string>;
       const copy = dict["billing.group.atCapAddOn"]!;
-      expect(copy, `${locale} settings label`).toContain(dict["settings.nav.title"]!);
-      expect(copy, `${locale} add-ons label`).toContain(dict["settings.nav.addOns"]!);
-      // Both, in that order, as one destination rather than two mentions.
-      expect(copy, `${locale} path`).toContain(
-        `${dict["settings.nav.title"]} \u2192 ${dict["settings.nav.addOns"]}`,
-      );
+      const contact = dict["billing.group.contactUs"]!;
+      expect(contact, `${locale} has the Contact label`).toBeTruthy();
+      expect(copy, `${locale} names the Contact link`).toContain(contact);
+      checked++;
     }
+    expect(checked, "anti-vacuity: all four locales were read").toBe(4);
   });
 
   // Extra organisation places are staff-only:
@@ -397,6 +432,10 @@ describe("the cap copy quotes no price", () => {
     expect(checked).toBe(4 * 3);
   });
 
+  // Two e2e specs (billing-groups.spec.ts and billing-groups-journey.spec.ts)
+  // assert the FULL-bill line by this clause, on a Pro fixture that now renders
+  // the add-on variant. Both English strings therefore have to keep it, or a
+  // copy edit here reds a Playwright run nobody is watching at the time.
   it("keeps the clause the e2e specs match, in BOTH English variants", () => {
     for (const key of ["billing.group.atCap", "billing.group.atCapAddOn"]) {
       expect((uiEn as Record<string, string>)[key], key).toContain(

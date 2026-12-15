@@ -241,7 +241,7 @@ export const MAX_EXTRA_ORGS = 50;
  * entitlement resolver (v17 gap #293, Task 6).
  *
  * Lifted out of the usage floor (server/usecases/extra-orgs.ts) so the floor's
- * refusal and the Add-ons tab compute from ONE read instead of two
+ * refusal and `purchasedCapacity` compute from ONE read instead of two
  * hand-written copies — `entitlements-duplicate-resolvers.test.ts` exists
  * because three places once re-implemented resolution in raw SQL and drifted.
  * It lives here rather than in the usecase because a usecase that reaches

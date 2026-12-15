@@ -16,7 +16,7 @@ It shows:
 - How many organisations share the wallet, and **Pool:**, the credits it holds right now.
 - **Top up**, to buy more credits for the pool.
 - A row for each organisation, with its **Monthly cap** and what it has **Used this month**.
-- **Add organisation**, which takes you to **Organisations on this bill**. See [add an organisation to your bill](/help/billing/add-an-organisation).
+- **Add organisation**, which takes you to **Who's on this bill**. See [add an organisation to your bill](/help/billing/add-an-organisation).
 
 ## Set a monthly cap
 

@@ -7,7 +7,7 @@
 // the destination the org-less bounce carried is the one thing it is handed.
 //
 // Rendered as a server component: an async function returning an element tree,
-// so it is awaited and walked (same shape as the Add-ons tab's page test).
+// so it is awaited and walked.
 import { describe, expect, it, vi, beforeEach } from "vitest";
 import { propsOf, walk } from "@/components/__tests__/_hook-harness";
 import { CreateOrgForm } from "@/components/create-org-form";

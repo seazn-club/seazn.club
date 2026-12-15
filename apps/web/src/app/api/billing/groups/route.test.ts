@@ -30,6 +30,7 @@ vi.mock("@/lib/cache", () => ({
 }));
 
 import { sql } from "@/lib/db";
+import { listPayerGroups } from "@/server/usecases/billing-groups-list";
 import { GET } from "./route";
 
 const HAS_DB = !!process.env.DATABASE_URL;
@@ -115,6 +116,17 @@ describe.skipIf(!HAS_DB)("GET /api/billing/groups", () => {
     // Pro holds 5 (V314). The cap is what the UI needs to say "2 slots left"
     // without inventing the number itself.
     expect(mine!.max_orgs).toBe(5);
+  });
+
+  // The billing page's server-rendered organisation numbers (Who's on this bill, plan-billing-redesign PR 6 Task 10) read `listPayerGroups`
+  // directly, and this route answers with it: one listing, so the summary's count and the panel's cannot be two queries.
+  it("answers with exactly what the billing page's own listing reads", async () => {
+    const g = await seedGroup("pro", 2, { stripeSubId: `sub_listing_${uniq()}` });
+    caller.id = g.payerId;
+
+    const fromRoute = (await call()).data;
+    expect(fromRoute.length, "anti-vacuity: the payer has a group to list").toBeGreaterThan(0);
+    expect(JSON.parse(JSON.stringify(await listPayerGroups(g.payerId)))).toEqual(fromRoute);
   });
 
   it("names each organisation's owner, which is the transfer picker's candidate list", async () => {

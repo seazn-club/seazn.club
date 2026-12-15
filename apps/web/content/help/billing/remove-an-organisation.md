@@ -12,7 +12,7 @@ The owner of an organisation on someone else's bill has no control for this on s
 ## Take an organisation off
 
 1. Open **Settings → Plan & Billing** on any organisation on the bill.
-2. Under **Organisations on this bill**, press **Remove from this bill** on the organisation's row.
+2. Under **Who's on this bill**, press **Remove from this bill** on the organisation's row.
 3. Choose what happens to its seat, if the dialog asks. See below.
 4. Type **CONFIRM** and press **Take it off this bill**.
 

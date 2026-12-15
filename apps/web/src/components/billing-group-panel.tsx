@@ -11,7 +11,7 @@
 //
 // Payer-only: it is mounted from the billing page behind `isPayer`, and every
 // route it calls re-checks that server-side. Nothing here is a permission gate.
-import { useEffect, useState } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { Building2, Plus, X } from "lucide-react";
 import { Tip } from "@/components/ui/tip";
 import { useConfirm } from "@/components/ui/confirm-provider";
@@ -173,6 +173,7 @@ export function BillingGroupPanel({
   subscriptionId,
   currentUserId,
   communityFeeBps,
+  footer,
 }: {
   subscriptionId: string;
   currentUserId: string;
@@ -181,6 +182,11 @@ export function BillingGroupPanel({
    *  remove dialog; never typed here, so a re-cut rate moves the sentence. Null when the row cannot be read: the dialog then
    *  says what happens without the rate (the `…NoFee` copy) and the panel, which hosts payment recovery, still renders. */
   communityFeeBps: number | null;
+  /** Server-rendered content the host page draws at the foot of the add-an-organisation block: the places-left line with its Contact link
+   *  (`BillingOrgsLine`, built from the same `orgFacts` the summary card reads). It sits in the panel, not beside it, so it appears and
+   *  disappears with the panel (a solo organisation with nothing to add draws neither) and the full-bill sentence's "use Contact us
+   *  below" points at a link that is directly below it. */
+  footer?: ReactNode;
 }) {
   const msg = useMsg();
   const locale = useLocaleOrDefault();
@@ -513,10 +519,10 @@ export function BillingGroupPanel({
 
         {atCap ? (
           <p className="text-sm text-slate-500">
-            {/* The remedy differs by plan (v17 gap #293): Pro and Pro Plus buy a
-                rider from the Add-ons tab, Community must upgrade first. Which
-                sentence that is, is decided in billing-group-view.ts, where it
-                can be tested. */}
+            {/* The remedy differs by plan (v17 gap #293): Pro asks our team for
+                an extra place (the Contact link the page draws under this list),
+                Community must upgrade first. Which sentence that is, is decided
+                in billing-group-view.ts, where it can be tested. */}
             {msg(atCapKey, { max: String(group.max_orgs) })}
           </p>
         ) : candidates.length === 0 && blocked.length === 0 ? (
@@ -557,6 +563,8 @@ export function BillingGroupPanel({
             ))}
           </ul>
         )}
+
+        {footer && <div className="mt-3 min-w-0">{footer}</div>}
       </div>
 
       {/* An incoming offer — a bill someone wants to hand to YOU — is surfaced

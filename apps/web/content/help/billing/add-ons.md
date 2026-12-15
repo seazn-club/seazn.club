@@ -5,13 +5,13 @@ order: 7
 related: billing/groups, billing/plans, billing/credits, billing/match-credits
 ---
 
-An add-on buys more of one thing without changing your plan. The **Add-ons** page in **Settings** shows the one a bill can hold: **extra organisation places**, which our team arranges. Credit packs are bought on the **Credits** page.
+An add-on buys more of one thing without changing your plan. **Who's on this bill**, on **Plan & Billing** in **Settings**, shows the one a bill can hold: **extra organisation places**, which our team arranges. Credit packs are bought on the **Credits** page.
 
 ## Extra organisations
 
 One subscription already covers several organisations: Pro covers {{plan:orgs.max_owned:pro}}. Each organisation after the first costs no more than half the base rate, up to that limit. When every place is full, an extra organisation raises the limit by one for the whole billing group, so you do not have to change plan. See [billing groups](/help/billing/groups) for how organisations share a bill.
 
-Extra organisation places are added by our team. There is no way to buy one on screen. To add one, [contact us](/contact?topic=more-orgs) and say how many organisations you run. On a Pro bill with a card subscription, the **Add-ons** page counts the organisations on the bill against its limit and says, for example, "Extra organisation places are arranged by our team. This bill has 0. Contact us to change them." Its **Contact us** link opens the same contact page.
+Extra organisation places are added by our team. There is no way to buy one on screen. To add one, [contact us](/contact?topic=more-orgs) and say how many organisations you run. **Who's on this bill** counts the places for you: under the list it says how many are left, with a **Contact us** link that opens the same contact page.
 
 ## What an extra place costs
 
@@ -38,12 +38,14 @@ When every place the plan covers is in use, the next organisation you add moves 
 
 ## Who sees what
 
-Everyone who can open **Add-ons** sees the same page: the person who pays, and every member of the organisation.
+Only the person who pays sees **Who's on this bill**. It sits under the plan on **Plan & Billing**, and it appears when the bill has more than one organisation or something else to show: an organisation you own that could move onto it, a paid place with nobody in it, or a handover in progress. A bill with one organisation and none of those does not show it.
 
-- **On Pro with a card subscription**, the page counts the organisations on the bill, says how many extra places it has, and links to the contact page.
-- **On Community**, the page says **Add-ons are available on Pro. Upgrade to go past the Community limit.**
-- **On Pro without a card subscription**, for example while a plan set up by our team is active, the page says **Extra organisations need an active paid subscription. Complete checkout on the Billing tab first.**
-- **With no limit on organisations**, which our team can set for one organisation, the page says **Your plan already covers unlimited organisations — there is nothing to add here.**
+Once it is shown, what it says depends on the bill:
+
+- **On Pro with a card subscription**, the list counts the organisations on the bill against its limit, and the line under it says how many places are left and links to the contact page.
+- **On Community**, a bill covers {{plan:orgs.max_owned:community}} organisation, so there are no places to add. To cover more, see [plans](/help/billing/plans).
+- **On Pro without a card subscription**, for example while a plan set up by our team is active, the panel says **This bill has no card subscription, so it can't take another organisation.** Extra places need a card subscription to ride on.
+- **With no limit on organisations**, which our team can set for one organisation, the line under the list says how many organisations are on the bill, and there is nothing to ask for.
 
 ## If you remove extra organisations
 

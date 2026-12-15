@@ -1,15 +1,15 @@
 // The Settings sidebar must be on EVERY Settings surface.
 //
-// Billing, Connect, Credits and Add-ons own their own routes (each has a
+// Billing, Connect and Credits own their own routes (each has a
 // Stripe reconcile-on-return round trip or its own gate) and for that reason
 // rendered as bare single-column pages: you clicked "Plan & Billing" in the
 // menu and the menu vanished, leaving a Back link as the only way out. The
 // tabbed index was the only page that had navigation.
 //
 // One exception survives, and it is not cosmetic: a PAYER who is not a member
-// of this org reaches Billing/Credits/Add-ons from their bill (v17 gap #333).
+// of this org reaches Billing/Credits from their bill (v17 gap #333).
 // Every link in the sidebar points at a member-gated route, so showing it to
-// them would be a menu of ten 404s. Both directions are asserted — a fix
+// them would be a menu of nine 404s. Both directions are asserted — a fix
 // that shows the nav to everyone would pass a "nav is present" test.
 //
 // The rail's header (desktop) carries the plan and the org's STREAMING credit balance (owner, 2026-11-11: streaming
@@ -133,9 +133,21 @@ describe("the Settings sidebar", () => {
     for (const tab of SETTINGS_TABS) {
       expect(out, `missing ?tab=${tab}`).toContain(`/o/riverside/settings?tab=${tab}`);
     }
-    for (const route of ["connect", "billing", "credits", "add-ons"]) {
+    for (const route of ["connect", "billing", "credits"]) {
       expect(out, `missing /${route}`).toContain(`/o/riverside/settings/${route}`);
     }
+  });
+
+  it("lists the money group as Connect, Plan & Billing, Credits, in that order", async () => {
+    const dict = await getDictionary("en", "ui");
+    const out = await html(
+      <SettingsShell orgSlug="riverside" active="billing" dict={dict}>
+        <p>panel</p>
+      </SettingsShell>,
+    );
+    const at = ["connect", "billing", "credits"].map((route) => out.indexOf(`href="/o/riverside/settings/${route}"`));
+    expect(at.every((i) => i > -1), "all three money links are in the rail").toBe(true);
+    expect([...at].sort((a, b) => a - b), "Connect, then Plan & Billing, then Credits").toEqual(at);
   });
 
   it("marks exactly one item current, and it is the one asked for", async () => {

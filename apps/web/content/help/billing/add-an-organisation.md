@@ -44,7 +44,7 @@ If a later invoice fails, the organisation stays on the bill and the usual rules
 
 - **The bill has an unpaid invoice.** Settle it first.
 - **The bill is set to cancel at the end of its period.** Resume the subscription first.
-- **The bill is full.** On Pro, the panel says "This plan covers {{plan:orgs.max_owned:pro}} organisations, and they are all in use. Our team can add extra organisations to this bill: see Settings → Add-ons. Each is charged on the same billing cycle as your plan." To ask for one, [contact us](/contact?topic=more-orgs). An organisation that joins through an extra place is charged once, for the place. See [add-ons](/help/billing/add-ons).
+- **The bill is full.** On Pro, the panel says "This plan covers {{plan:orgs.max_owned:pro}} organisations, and they are all in use. Our team can add extra organisations to this bill: use Contact us below. Each is charged on the same billing cycle as your plan." To ask for one, use the **Contact us** link under the list, or [contact us](/contact?topic=more-orgs) directly. An organisation that joins through an extra place is charged once, for the place. See [add-ons](/help/billing/add-ons).
 - **The bill has no card subscription.** A plan our team set up, a free trial our team granted and the plan an organisation keeps after **Keep its plan** take no new organisation. The panel says "This bill has no card subscription, so it can't take another organisation."
 - **The organisation pays for its own subscription.** Cancel it first, or wait for it to end.
 

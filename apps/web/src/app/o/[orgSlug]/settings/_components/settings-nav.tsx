@@ -1,7 +1,7 @@
 import Link from "@/components/ui/console-link";
 import {
   Building2, Users, CreditCard, UserCircle, KeyRound, Banknote,
-  Newspaper, Sparkles, PackagePlus, SlidersHorizontal,
+  Newspaper, Sparkles, SlidersHorizontal,
   type LucideIcon,
 } from "lucide-react";
 import { routes } from "@/lib/routes";
@@ -27,16 +27,16 @@ export const SETTINGS_TABS: readonly SettingsTab[] = [
 // /o/<slug>/sponsors). `settings?tab=sponsors` redirects there (page.tsx), so the old URL keeps working.
 
 /**
- * Everything the sidebar can mark active. The four route-owning pages
+ * Everything the sidebar can mark active. The three route-owning pages
  * (each owns a Stripe reconcile-on-return round trip, or its own gate) are
  * not `?tab=` panels, but they ARE Settings — before this component they
  * rendered with no sidebar at all, so landing on Billing dropped you out of
  * the navigation you arrived through.
  */
-export type SettingsNavKey = SettingsTab | "connect" | "billing" | "credits" | "add-ons";
+export type SettingsNavKey = SettingsTab | "connect" | "billing" | "credits";
 
 /**
- * Ten items is past the point where a flat list is scanned rather than
+ * Nine items is past the point where a flat list is scanned rather than
  * read. The groups are by STAKE, not by implementation: what the club is and
  * publishes, what it is charged and charges, and what belongs to the person
  * signed in. Nothing moves route — this is purely how the rail reads.
@@ -71,18 +71,17 @@ const ITEMS: readonly Item[] = [
   { key: "connect",      labelKey: "payments.title",            icon: Banknote,         group: "money", href: (o) => routes.connect(o) },
   { key: "billing",      labelKey: "payments.planBilling",      icon: CreditCard,       group: "money", href: (o) => routes.billing(o) },
   { key: "credits",      labelKey: "settings.nav.credits",      icon: Sparkles,         group: "money", href: (o) => routes.credits(o) },
-  { key: "add-ons",      labelKey: "settings.nav.addOns",       icon: PackagePlus,      group: "money", href: (o) => routes.addOns(o) },
 ] as const;
 
 /**
- * The Settings sidebar — one component for the tabbed index AND the four
+ * The Settings sidebar — one component for the tabbed index AND the three
  * route-owning pages, so the menu is present on every Settings surface.
  *
  * Desktop: a static left rail. Phones: a sticky horizontal strip pinned below
  * the gantry header (which is also sticky at top:0 — pinning both to 0 makes
  * them compete and this row loses, scrolling out of view entirely).
  *
- * `ScrollActiveTabIntoView` is not decoration: ten items never fit a 320px
+ * `ScrollActiveTabIntoView` is not decoration: nine items never fit a 320px
  * strip, so without it you land on Billing and cannot see which item is
  * selected. A no-horizontal-scroll gate cannot catch that — the strip is meant
  * to scroll. `className="contents"` keeps its wrapper out of the box tree, so
@@ -123,13 +122,13 @@ function NavLink({
 }
 
 /**
- * The Settings sidebar — one component for the tabbed index AND the four
+ * The Settings sidebar — one component for the tabbed index AND the three
  * route-owning pages, so the menu is present on every Settings surface.
  *
- * TWO renderings of the same ten links, because the two form factors want
+ * TWO renderings of the same nine links, because the two form factors want
  * genuinely different things and faking one from the other reads badly at both:
  *
- *   desktop  a vertical rail, grouped under three headers (ten flat rows is
+ *   desktop  a vertical rail, grouped under three headers (nine flat rows is
  *            a list you scan, not one you read), plus the org's plan and
  *            streaming-credit balance at the top so an owner sees them from every
  *            Settings page rather than only from Billing and Credits.
@@ -138,7 +137,7 @@ function NavLink({
  *            this row loses, scrolling out of view entirely). Headers have
  *            nowhere to go in a single row, so the strip stays flat.
  *
- * `ScrollActiveTabIntoView` is not decoration: ten items never fit a 320px
+ * `ScrollActiveTabIntoView` is not decoration: nine items never fit a 320px
  * strip, so without it you land on Billing and cannot see which item is
  * selected. A no-horizontal-scroll gate cannot catch that — the strip is meant
  * to scroll. `className="contents"` keeps its wrapper out of the box tree, so
@@ -274,9 +273,9 @@ export function SettingsShell({
   context?: NavContext | null;
   /**
    * `false` for a PAYER who is not a member of this org (v17 gap #333).
-   * Billing, Credits and Add-ons are reachable through the bill; every link in
+   * Billing and Credits are reachable through the bill; every link in
    * this sidebar points at a member-gated route, so showing it to a payer
-   * would be a menu of ten 404s. They fall back to the standalone column
+   * would be a menu of nine 404s. They fall back to the standalone column
    * these pages have always used.
    */
   showNav?: boolean;

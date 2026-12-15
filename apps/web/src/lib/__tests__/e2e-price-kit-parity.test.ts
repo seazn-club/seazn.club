@@ -161,9 +161,9 @@ describe("e2e/price-kit mirrors lib/currency", () => {
       }
       // The null branch, guarded rather than assumed. `orgAddonPriceMinor`
       // returns null — not 0 — for a plan with no rider SKU, and 0 would read
-      // to a customer as a free add-on. Community is the live case: the tab
-      // renders `addOns.communityNotice` instead of a stepper on the strength
-      // of exactly this answer.
+      // to a customer as a free add-on. Community is the live case: it sells
+      // no rider, and the full-bill sentence tells it to upgrade rather than
+      // to contact us, on the strength of exactly this answer.
       expect(orgAddonMinor("community", currency)).toBeNull();
       expect(orgAddonPriceMinor("community", currency, "month")).toBeNull();
       expect(orgAddonMinor("community", currency, "year")).toBeNull();
