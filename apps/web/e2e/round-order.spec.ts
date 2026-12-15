@@ -105,8 +105,7 @@ test("Auto-schedule produces a board the organiser SEES in round order", async (
   await page.setViewportSize({ width: 375, height: 812 });
   await page.goto(await divisionPath(page.request, divisionId, "/schedule?tab=board"));
 
-  // Open Advanced first: once the run has placed matches, Auto-schedule lives inside it, and the
-  // `toBeEnabled` wait below must still find the button.
+  // Auto-schedule sits inside Advanced, shut on every load: open it first.
   await openBoardAdvanced(page);
   const button = page.getByTestId("schedule-auto");
   await expect(button).toBeVisible({ timeout: 30_000 });

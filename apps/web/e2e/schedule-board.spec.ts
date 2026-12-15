@@ -731,8 +731,8 @@ test("single-division board: no legend, no division chip, Move panel still works
 });
 
 // The bulk scheduling tools sit behind one closed Advanced control (2026-12-06): shut on every
-// load, and the first Auto-schedule of an empty stage stays in the open.
-test("the bulk tools sit behind Advanced: closed on load, Auto-schedule open on an empty stage", async ({
+// load, Auto-schedule included.
+test("the bulk tools sit behind Advanced: closed on load, Auto-schedule inside", async ({
   page,
   request,
 }) => {
@@ -761,20 +761,19 @@ test("the bulk tools sit behind Advanced: closed on load, Auto-schedule open on 
   const toggle = page.getByTestId("board-advanced-toggle");
   await expect(toggle).toBeVisible({ timeout: 30_000 });
 
-  // Closed on load: nothing from the panel is in the page, but the empty stage's Auto-schedule is.
+  // Closed on load: nothing from the panel is in the page.
   await expect(toggle).toHaveAttribute("aria-expanded", "false");
   await expect(page.getByTestId("board-advanced-panel")).toHaveCount(0);
   await expect(page.getByTestId("schedule-reflow")).toHaveCount(0);
-  await expect(page.getByTestId("schedule-auto")).toBeVisible();
 
-  // Opened: the standing warning, the other solver tools, and the whole-day shift.
+  // Opened: the standing warning, the solver tools with Auto-schedule first, and the whole-day shift.
   await openBoardAdvanced(page);
   await expect(toggle).toHaveAttribute("aria-expanded", "true");
   await expect(page.getByTestId("board-advanced-panel")).toContainText("Times you set by hand can change unless the match is locked.");
   await expect(page.getByTestId("schedule-reflow")).toBeVisible();
+  await expect(page.getByTestId("schedule-auto")).toBeVisible();
   await expect(page.getByTestId("schedule-polish")).toBeVisible();
   await expect(page.getByTestId("board-shift-forward")).toBeVisible();
-  await expect(page.getByTestId("schedule-auto")).toHaveCount(1);
 
   // The competition board has the same panel.
   await page.goto(await competitionPath(page.request, comp.data!.id, "/schedule"));

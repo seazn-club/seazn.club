@@ -38,8 +38,8 @@ export async function waitForDivisionBody(page: Page): Promise<void> {
 }
 
 /**
- * The schedule board's bulk tools (Re-flow, Improve times, AI schedule, the whole-day -15m / +15m, and Auto-schedule once the stage
- * has a match on it) sit behind one closed "Advanced" control, shut on every page load. Call this before touching any of them;
+ * The schedule board's bulk tools (Auto-schedule, Re-flow, Improve times, AI schedule, the whole-day -15m / +15m)
+ * sit behind one closed "Advanced" control, shut on every page load. Call this before touching any of them;
  * it is a no-op when the panel is already open, so it is safe before every click. It waits on `toBeAttached`, never
  * `toBeVisible` (a folded control is exactly what visibility denies), and re-clicks until the panel is there: a click that lands
  * before the board hydrates is swallowed, and the panel does not open.

@@ -2,7 +2,7 @@ import { test, expect, type Page, type APIRequestContext } from "@playwright/tes
 import {
   TAG, apiJson, activeOrg, addEntrantsViaApi, competitionPath, scoreFixture, createStageAndGenerate,
   setFixtureStatusSql,
-  assignFixtureOfficialSql, setFixtureScheduledAtSql, seedBareRegistrationSql, backdateFixtureStartSql,
+  assignFixtureOfficialSql, setFixtureScheduledAtSql, seedBareRegistrationSql, backdateFixtureStartSql, openBoardAdvanced,
 } from "./helpers";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
@@ -336,6 +336,7 @@ const ROWS: Row[] = [
       return { compSlug: rig.comp.slug, divSlug: rig.div.slug };
     },
     land: async (page) => {
+      await openBoardAdvanced(page); // Auto-schedule sits inside Advanced, shut on every load
       await assertUsable(page, `button:has-text("${en["board.autoSchedule"]}")`, "auto-schedule");
     },
   },

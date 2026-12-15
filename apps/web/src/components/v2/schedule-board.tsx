@@ -45,7 +45,7 @@ import { computeAiDiff, ghostToneFor, type AiConsoleFixture } from "./board/ai-d
 import { ConflictsBadge, ConflictsPanel } from "./board/conflicts-panel";
 import { MovePanel } from "./board/move-panel";
 import { AdvancedToolsPanel } from "./board/advanced-tools-panel";
-import { advancedToolsLayout, dayMoveCount, handTimedAtRisk, latestRoundWaiting } from "./board/advanced-tools";
+import { dayMoveCount, handTimedAtRisk } from "./board/advanced-tools";
 import { ScheduleGateDialog, type GateAction } from "./board/schedule-gate-dialog";
 import { ScheduleResultStrip } from "./board/result-strip";
 import { SettingsPanel } from "./board/settings-panel";
@@ -798,32 +798,10 @@ export function ScheduleBoard({
     },
     [board],
   );
-  // What stays in the open and what sits behind the Advanced control: a stage
-  // with nothing scheduled keeps a stand-alone Auto-schedule (the first-time
-  // organiser's way in), and so does a stage paired round by round while its
-  // newest round is unscheduled; the whole-day shift is the division board's only.
-  // `single` alone is not "the division board": a competition with ONE division
-  // also has `single` set on its competition board. Only the competition page
-  // passes `competition`, so that prop is what tells the two boards apart.
-  const advanced = advancedToolsLayout({
-    single: single !== null && !competition,
-    scheduledInStage: activeStage
-      ? board.filter((f) => f.stage_id === activeStage.id && f.scheduled_at !== null).length
-      : 0,
-    latestRoundWaiting: activeStage ? latestRoundWaiting(board, activeStage) : false,
-  });
-  // When the stand-alone Auto-schedule goes into the panel (a first run placed a match), the button that had focus is
-  // unmounted and focus falls to the page. Hand it to the Advanced toggle, which is where the button now lives; only when
-  // focus really was lost, so a run started elsewhere never pulls focus off whatever the organiser is typing in.
-  const advancedToggleRef = useRef<HTMLButtonElement>(null);
-  const wasStandaloneAuto = useRef(advanced.standaloneAuto);
-  useEffect(() => {
-    const toggle = advancedToggleRef.current;
-    if (wasStandaloneAuto.current && !advanced.standaloneAuto && toggle && document.activeElement === document.body) {
-      toggle.focus();
-    }
-    wasStandaloneAuto.current = advanced.standaloneAuto;
-  }, [advanced.standaloneAuto]);
+  // The whole-day shift is the DIVISION board's only. `single` alone is not "the division board": a competition with
+  // ONE division also has `single` set on its competition board. Only the competition page passes `competition`, so that
+  // prop is what tells the two boards apart.
+  const bulkDayTools = single !== null && !competition;
   // The id of "Whole day", which names the two shift buttons as one group.
   const wholeDayLabelId = useId();
   /** The params of whichever run last populated `actions.lastRun`, so the
@@ -1314,8 +1292,7 @@ export function ScheduleBoard({
   // What the whole-day shift will move on the day shown: `bulkMove` reads the full board, so this does too.
   const shiftCount = dayMoveCount(actions.board, day);
 
-  // Auto-schedule's button, defined once: it renders either stand-alone beside
-  // the Advanced toggle (an empty stage) or first in the panel's joined group.
+  // Auto-schedule's button, first in the Advanced panel's joined group, whatever the stage holds.
   // #465: every action carries a stable id. Not tidiness — `board.autoSchedule`
   // is a translated label, and a text selector for it stops meaning the same
   // thing in any locale but English.
@@ -1332,9 +1309,7 @@ export function ScheduleBoard({
           ...actionCounts(activeStage.id, "build"),
         })
       }
-      className={`btn btn-primary relative min-h-11 px-3 py-1.5 text-xs focus-visible:z-10 ${
-        advanced.standaloneAuto ? "" : "rounded-r-none max-md:grow max-md:basis-0 max-md:max-w-max"
-      }`}
+      className="btn btn-primary relative min-h-11 rounded-r-none px-3 py-1.5 text-xs focus-visible:z-10 max-md:grow max-md:basis-0 max-md:max-w-max"
       title={msg("board.autoScheduleTitle")}
     >
       {msg("board.autoSchedule")}
@@ -1491,20 +1466,15 @@ export function ScheduleBoard({
             {stages.length > 1 && (
               <div className="hidden h-8 w-px bg-purple-100 lg:block" aria-hidden />
             )}
-            {/* Auto-schedule stays in the open while the stage has nothing
-                scheduled (Advanced tools, 2026-12-06): there is nothing to
-                disturb yet, and it is the first-time organiser's way in. Once
-                a match is placed it moves into the Advanced panel. One element
-                per testid either way. */}
-            {advanced.standaloneAuto && autoButton}
           </>
         )}
         {/* The bulk scheduling tools sit behind one closed control, with a
             standing warning once it is open (owner, 2026-12-06): one click on
             any of them can rearrange times that were set by hand. The testids
             below are unchanged — an e2e that clicks one opens the panel first. */}
-        {((canEdit && activeStage) || aiAvailable || (canEdit && advanced.bulkDayTools && density === "board" && view === "day")) && (
-          <AdvancedToolsPanel label={msg("board.advanced.toggle")} warning={msg("board.advanced.warning")} toggleRef={advancedToggleRef}>
+        {((canEdit && activeStage) || aiAvailable || (canEdit && bulkDayTools && density === "board" && view === "day")) && (
+          // Held open while a failed run's note is up, so it is always seen (the note sits inside, by the button).
+          <AdvancedToolsPanel label={msg("board.advanced.toggle")} warning={msg("board.advanced.warning")} forceOpen={canEdit && activeStage !== null && Boolean(actions.autoIssue)}>
             {canEdit && activeStage && (
               /* The three solver actions, joined into one control and ordered by
                  how much of the board each disturbs: rebuild everything, then
@@ -1535,7 +1505,7 @@ export function ScheduleBoard({
                 // label followed.
                 title={stages.length > 1 ? msg("board.actionTarget", { name: activeStage.name }) : undefined}
               >
-                {!advanced.standaloneAuto && autoButton}
+                {autoButton}
                 <button
                   type="button"
                   data-testid="schedule-reflow"
@@ -1548,9 +1518,7 @@ export function ScheduleBoard({
                       ...actionCounts(activeStage.id, "reflow"),
                     })
                   }
-                  className={`btn btn-ghost relative min-h-11 px-3 py-1.5 text-xs hover:z-10 focus-visible:z-10 max-md:grow max-md:basis-0 max-md:max-w-max ${
-                    advanced.standaloneAuto ? "rounded-r-none" : "-ml-px rounded-none"
-                  }`}
+                  className="btn btn-ghost relative -ml-px min-h-11 rounded-none px-3 py-1.5 text-xs hover:z-10 focus-visible:z-10 max-md:grow max-md:basis-0 max-md:max-w-max"
                   title={msg("board.reflowTitle")}
                 >
                   {msg("board.reflow")}
@@ -1608,9 +1576,17 @@ export function ScheduleBoard({
                 )}
               </button>
             )}
+            {/* The reason an auto run could not happen, by the buttons that ran it. The panel is held open while it shows. */}
+            {canEdit && activeStage && actions.autoIssue && (
+              <AutoIssueNote
+                said={autoIssueText(actions.autoIssue, msg, venueWords(msg, venueNounOf(venueCap)))}
+                courtsHref={courtsHref}
+                noteRef={autoIssueRef}
+              />
+            )}
             {/* Whole-day shift: the DIVISION board only (the competition board
                 has no whole-day row at all). Day view, editors. */}
-            {canEdit && advanced.bulkDayTools && density === "board" && view === "day" && (
+            {canEdit && bulkDayTools && density === "board" && view === "day" && (
               <div className="flex basis-full items-center gap-2 text-xs text-slate-600">
                 <span id={wholeDayLabelId} className="font-medium">{msg("board.advanced.wholeDay")}</span>
                 {/* The label names the two buttons as one group. Each asks first, saying how many matches move;
@@ -1641,13 +1617,6 @@ export function ScheduleBoard({
         )}
         {/* Pin semantics live next to the buttons they modify (v3/03 §4). */}
         {canEdit && <Tip id="schedule.locking" />}
-        {canEdit && activeStage && actions.autoIssue && (
-          <AutoIssueNote
-            said={autoIssueText(actions.autoIssue, msg, venueWords(msg, venueNounOf(venueCap)))}
-            courtsHref={courtsHref}
-            noteRef={autoIssueRef}
-          />
-        )}
         {/* Lifecycle actions travel as one cluster (#349 Verdict D): at
             tablet widths (md) the toolbar doesn't fit on one line, and the
             flat list used to let "Freeze schedule" alone fit on row 1 —

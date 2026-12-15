@@ -9,6 +9,7 @@ import {
   createStageAndGenerate,
   divisionPath,
   expectNoHorizontalScroll,
+  openBoardAdvanced,
   screenshotAtWidths,
   seedVenueWithCourts,
 } from "../helpers";
@@ -641,6 +642,7 @@ test("the organiser sets up, schedules, saves, clears, restores, freezes and pub
   // is NOT the solver's floor: a CP-SAT board legitimately places earlier than
   // it, so nothing here says otherwise.
   await goTab(page, base, "board");
+  await openBoardAdvanced(page); // Auto-schedule sits inside Advanced, shut on every load
   await page.getByTestId("schedule-auto").click();
   await page.getByTestId("schedule-rebuild-confirm").click();
   const strip = page.getByTestId("schedule-result-strip");

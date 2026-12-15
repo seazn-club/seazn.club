@@ -9,10 +9,6 @@ import type {
   RoundSequenceStages,
 } from "./types";
 import { loadSettings } from "./settings";
-import { roundBarrierFor } from "@/lib/round-barrier";
-
-// The one helper moved to a client-safe module so the board can read it; re-exported so this barrel is unchanged.
-export { roundBarrierFor };
 
 /** The stage kinds `stages/generators.ts` generates as a ROUND ROBIN (`generate()`'s
  *  league/group branch): 1-based rounds, one sequence per stage or per pool.
@@ -93,6 +89,23 @@ export async function roundRobinStageIds(
   const config =
     rows.some((r) => roundBarrierFor(r.kind) !== undefined) ? (settings ?? (await loadSettings(tx, divisionId))).config : undefined;
   return new Map(rows.map((r) => [r.id, roundFieldsFor(r.kind, config, divisionId)] as const));
+}
+
+/**
+ * X-SW-31, THE one helper: how a stage kind's round sequence is ordered. A Swiss
+ * stage's rounds are separated by an END barrier (round r+1 starts after round
+ * r's last board ends: each round seats every player once, so a later round
+ * cannot be paired, let alone played, before the earlier one is over). An
+ * americano stage (americano and mexicano) takes the same barrier (W7a app PR B,
+ * ruling "round order"): its players play round after round, and a mexicano
+ * round is drawn from the previous round's table; a
+ * league's or a group's rounds keep the C1 start floor (absent = "start"),
+ * because a round-robin's later boards are drawn up front and may overlap.
+ * Read by {@link roundFieldsFor} and nowhere else; a producer never branches on
+ * a stage kind itself.
+ */
+export function roundBarrierFor(stageKind: string): "end" | undefined {
+  return stageKind === "swiss" || stageKind === "americano" ? "end" : undefined;
 }
 
 /**

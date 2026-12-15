@@ -186,7 +186,7 @@ const CONFIRM_TESTID: Record<string, string> = {
 
 async function runSolver(page: Page, divisionId: string, testid: string): Promise<Locator> {
   await page.goto(await divisionPath(page.request, divisionId, "/schedule?tab=board"));
-  // The three solver actions sit behind the board's Advanced control (Auto-schedule only once a match is placed).
+  // The three solver actions sit behind the board's Advanced control.
   await openBoardAdvanced(page);
   const button = page.getByTestId(testid);
   await expect(button).toBeVisible({ timeout: 30_000 });

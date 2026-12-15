@@ -77,7 +77,7 @@ test.describe("W3 Swiss app-B T9b: Auto-schedule keeps round 2 after round 1's l
 
     // The organiser's click, on the real board: Auto-schedule, confirm, wait for the whole run (build, then apply).
     await page.goto(await divisionPath(request, divisionId, "/schedule?tab=board"));
-    // Open first: after the run Auto-schedule lives inside Advanced, and the `toBeEnabled` wait below must still find it.
+    // Auto-schedule sits inside Advanced, shut on every load: open it first.
     await openBoardAdvanced(page);
     const button = page.getByTestId("schedule-auto");
     await expect(button).toBeVisible({ timeout: 30_000 });

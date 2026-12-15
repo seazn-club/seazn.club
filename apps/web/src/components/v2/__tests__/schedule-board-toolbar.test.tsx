@@ -520,16 +520,6 @@ describe("the bulk tools sit behind the Advanced control", () => {
     expect(String(propsOf(panel).warning)).toContain("Times you set by hand can change unless the match is locked.");
   });
 
-  it("a stage with nothing scheduled keeps Auto-schedule outside, in the open", () => {
-    const tree = renderIsland(ScheduleBoard, { ...divisionBoardProps(), fixtures: [] } as BoardProps).tree();
-    const inside = testIdsIn(insideOf(panelOf(tree)));
-
-    expect(inside).not.toContain("schedule-auto");
-    expect(allWithProp(tree, "data-testid", "schedule-auto")).toHaveLength(1);
-    expect(inside).toContain("schedule-reflow");
-    expect(inside).toContain("schedule-polish");
-  });
-
   // What a confirm dialog says: its body, rendered to text. The body is plain paragraphs, so no provider is needed.
   const bodyText = (dialog: ReactElement) => renderToStaticMarkup(<>{propsOf(dialog).children as ReactNode}</>);
 

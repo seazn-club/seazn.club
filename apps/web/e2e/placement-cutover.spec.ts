@@ -179,7 +179,7 @@ async function seedBoard(
  */
 async function runAutoSchedule(page: Page, divisionId: string): Promise<Locator> {
   await page.goto(await divisionPath(page.request, divisionId, "/schedule?tab=board"));
-  // Open first: once the run has placed matches, Auto-schedule lives inside Advanced.
+  // Auto-schedule sits inside Advanced, shut on every load: open it first.
   await openBoardAdvanced(page);
   const button = page.getByTestId("schedule-auto");
   await expect(button).toBeVisible({ timeout: 30_000 });

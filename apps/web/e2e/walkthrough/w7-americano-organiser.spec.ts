@@ -28,7 +28,7 @@
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { expect, test } from "@playwright/test";
-import { TAG, activeOrg, apiJson, divisionPath, expectNoHorizontalScroll, openStagePanel, enclosingStageCard, seedVenueWithCourts } from "../helpers";
+import { TAG, activeOrg, apiJson, divisionPath, expectNoHorizontalScroll, openBoardAdvanced, openStagePanel, enclosingStageCard, seedVenueWithCourts } from "../helpers";
 import { dismissCookieBanner } from "../scorepad-a11y-kit";
 import { HOLD_MS } from "../../src/components/v2/scorepad/queue";
 import { fixturesOf, say, startedSession } from "../support/w7-americano-kit";
@@ -140,6 +140,7 @@ test("W7 an organiser runs an Americano Night of twelve: scores round 1 from the
   });
   expect(cfg.status, JSON.stringify(cfg.error)).toBeLessThan(300);
   await page.goto(`${await divisionPath(request, divisionId)}/schedule?tab=board`);
+  await openBoardAdvanced(page); // Auto-schedule sits inside Advanced, shut on every load
   await page.getByTestId("schedule-auto").click();
   await page.getByTestId("schedule-rebuild-confirm").click();
   await expect(page.getByTestId("schedule-result-strip")).toBeVisible({ timeout: 90_000 });

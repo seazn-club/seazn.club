@@ -11,7 +11,7 @@
 // It renders as two flex items of the action bar's wrapping row: the toggle sits
 // beside the stage selector, the body takes its own full-width line at the end of
 // the row (`order-last basis-full`), so the lifecycle cluster stays on line one.
-import { useId, useState, type ReactNode, type Ref } from "react";
+import { useId, useState, type ReactNode } from "react";
 
 function advancedToolsPanelBody({
   id,
@@ -45,25 +45,25 @@ export function AdvancedToolsPanel({
   label,
   warning,
   children,
-  toggleRef,
+  forceOpen = false,
 }: {
   label: string;
   warning: string;
   children: ReactNode;
-  /** The toggle button, for a board that must hand focus to it (a tool that was in the open has moved inside). */
-  toggleRef?: Ref<HTMLButtonElement>;
+  /** Keep the body shown whatever the toggle says: a failed run's note lives inside and must be seen. */
+  forceOpen?: boolean;
 }) {
-  const [open, setOpen] = useState(false);
+  const [picked, setPicked] = useState(false);
+  const open = picked || forceOpen;
   const bodyId = useId();
   return (
     <>
       <button
-        ref={toggleRef}
         type="button"
         data-testid="board-advanced-toggle"
         aria-expanded={open}
         aria-controls={bodyId}
-        onClick={() => setOpen((o) => !o)}
+        onClick={() => setPicked(!open)}
         className={`btn btn-ghost min-h-11 px-3 py-1.5 text-xs ${open ? "bg-purple-100" : ""}`}
       >
         {label}
