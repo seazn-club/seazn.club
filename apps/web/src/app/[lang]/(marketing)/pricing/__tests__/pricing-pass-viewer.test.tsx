@@ -2,8 +2,10 @@
 //
 // The ticket used to tell a signed-in Pro reader that a pass "would sit dormant". That is false: a pass overlays any plan and takes the better
 // value per axis (lib/entitlements.ts). A paid reader now gets the PITCH instead (the same sentence Plan & Billing prints, built by
-// `lib/billing-pass-pitch.ts` from the plan table, never a second copy), and a button "Add a pass · {price}" that takes them to the console,
-// where each competition offers its pass. A Community reader keeps "Pick a competition"; a signed-out one keeps the signup link.
+// `lib/billing-pass-pitch.ts` from the plan table, never a second copy), and a button "Add a pass · {price}" that takes them to their own Plan &
+// Billing pass section (the console hides the pass under a paid plan, so `/dashboard` would be a dead end). Only the reader Plan & Billing would
+// offer a pass to (`canBuyPass`: the org's owner, who pays its bill) sees either. A Community reader keeps "Pick a competition"; a signed-out one
+// keeps the signup link.
 //
 // Rendered through react-dom/server (vitest runs `environment: "node"`), with the viewer behind `@/lib/auth` and `orgPlanKey` as a mutable
 // fixture; the dictionaries, the plan table's pivot and the pitch builders are REAL. Every expected word is read out of a dictionary and every
@@ -12,8 +14,8 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";
 
 const h = vi.hoisted(() => ({
-  /** The signed-in reader's resolved plan, or null for a signed-out visitor. */
-  viewer: null as null | { planKey: "community" | "pro" },
+  /** The signed-in reader's resolved plan, their role in the active org and whether they pay its bill; null for a signed-out visitor. */
+  viewer: null as null | { planKey: "community" | "pro"; role?: string; isPayer?: boolean },
   rows: [] as { plan_key: string; feature_key: string; bool_value: boolean | null; int_value: number | null }[],
   discounts: { stream_credit_packs: null, pro: null, event_pass: null } as Record<
     "stream_credit_packs" | "pro" | "event_pass",
@@ -22,11 +24,21 @@ const h = vi.hoisted(() => ({
 }));
 
 vi.mock("@/lib/discount-read", () => ({ activeDiscounts: async () => h.discounts }));
-vi.mock("@/lib/db", () => ({ sql: () => Promise.resolve(h.rows) }));
+// One `sql` for the plan table and for the payer lookup (`isOrgPayer`): told apart by the query's own text.
+vi.mock("@/lib/db", () => ({
+  sql: (strings: TemplateStringsArray) =>
+    Promise.resolve(
+      strings.join("?").includes("owner_user_id")
+        ? h.viewer && h.viewer.isPayer !== false
+          ? [{ owner_user_id: "user-1" }]
+          : [{ owner_user_id: "someone-else" }]
+        : h.rows,
+    ),
+}));
 vi.mock("@/lib/currency-server", () => ({ preferredCurrency: async () => "usd" }));
 vi.mock("@/lib/auth", () => ({
   getCurrentUser: async () => (h.viewer ? { id: "user-1" } : null),
-  getUserOrgs: async () => (h.viewer ? [{ id: "org-1", slug: "riverside" }] : []),
+  getUserOrgs: async () => (h.viewer ? [{ id: "org-1", slug: "riverside", role: h.viewer.role ?? "owner" }] : []),
   getActiveOrgId: async () => (h.viewer ? "org-1" : null),
 }));
 // `isPaidPlan` stays the real one: the page asks the resolver's own verdict about the plan this returns.
@@ -51,6 +63,7 @@ import esMarketing from "@/dictionaries/es/marketing.json";
 import esUi from "@/dictionaries/es/ui.json";
 import { PASS_FLOOR_SALE_AT_50 } from "@/lib/__tests__/_pass-sale-literals";
 import { t } from "@/lib/i18n-runtime";
+import { routes } from "@/lib/routes";
 import type { Dict } from "@/lib/i18n-constants";
 
 type Row = (typeof h.rows)[number];
@@ -112,15 +125,26 @@ afterEach(() => {
 });
 
 describe("/pricing's Event Pass ticket for a signed-in Pro reader", () => {
-  it("pitches the pass with the sentence Plan & Billing prints, and offers 'Add a pass' with the pass's price, to the console", async () => {
+  it("pitches the pass with the sentence Plan & Billing prints, and offers 'Add a pass' with the pass's price, to their Plan & Billing pass section", async () => {
     h.viewer = { planKey: "pro" };
     const markup = await render(TABLE);
     expect(pitchOf(markup), "the pitch is on the ticket").toBe(PITCH_EN);
     const cta = anchorOf(markup, 'data-pass-column-cta="console"');
     expect(cta, "the column's button is there").not.toBeNull();
     expect(cta!.text).toBe(t(enUi as unknown as Dict, "billing.pitch.cta", { price: PASS_FLOOR_SALE_AT_50.usd.list }));
-    expect(cta!.href, "the hand-off to the console, where each competition offers its pass").toBe("/dashboard");
+    expect(cta!.href, "their own bill's pass section: the console hides the pass under a paid plan").toBe(`${routes.billing("riverside")}#event-pass`);
     expect(anchorOf(markup, 'data-pass-cta-repeat="console"')?.text, "the phone-only repeat says the same").toBe(cta!.text);
+    expect(anchorOf(markup, 'data-pass-cta-repeat="console"')?.href, "and goes to the same place").toBe(cta!.href);
+  });
+
+  it("the pitch replaces the seven bullets, which are written against Community's 5% and would misquote a Pro reader's 3%", async () => {
+    const community = await render(TABLE); // signed out: the ticket every visitor sees, bullets included
+    const bullets = (markup: string) => (markup.match(/<li class="flex gap-2.5">/g) ?? []).length;
+    expect(bullets(community), "premise: the ticket carries its bullets for a visitor").toBeGreaterThan(0);
+    h.viewer = { planKey: "pro" };
+    const pro = await render(TABLE);
+    expect(pitchOf(pro), "premise: this reader is pitched").toBe(PITCH_EN);
+    expect(bullets(pro)).toBe(0);
   });
 
   it("on the Event Pass sale the button's price is the buyer's price with its chip words, from the same helper as the ticket", async () => {
@@ -148,6 +172,22 @@ describe("/pricing's Event Pass ticket for a signed-in Pro reader", () => {
     expect(markup, "premise: the ticket is on the page").toContain("data-pass-stub");
     expect(pitchOf(markup)).toBeNull();
     expect(anchorOf(markup, "data-pass-column-cta")).toBeNull();
+  });
+});
+
+describe("/pricing's Event Pass ticket for a Pro reader Plan & Billing would not offer a pass to", () => {
+  // `canBuyPass` (lib/pass-offerable.ts) is the one predicate: the org's owner who pays its bill. Each case flips ONE of its two conditions.
+  const cases: { why: string; viewer: { planKey: "pro"; role: string; isPayer: boolean } }[] = [
+    { why: "a member who is not the owner", viewer: { planKey: "pro", role: "admin", isPayer: true } },
+    { why: "an owner whose bill another organisation's group pays (a covered club)", viewer: { planKey: "pro", role: "owner", isPayer: false } },
+  ];
+  it.each(cases)("$why: no pitch and no button, and the ticket head reads as it does for a visitor", async ({ viewer }) => {
+    h.viewer = viewer;
+    const markup = await render(TABLE);
+    expect(markup, "premise: the ticket is on the page").toContain("data-pass-stub");
+    expect(pitchOf(markup)).toBeNull();
+    expect(anchorOf(markup, "data-pass-column-cta")).toBeNull();
+    expect(markup, "the visitor's ticket head: the pass-versus-Pro line").toContain("data-pass-vs-pro");
   });
 });
 

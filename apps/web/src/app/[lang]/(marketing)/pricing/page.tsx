@@ -46,6 +46,8 @@ import { getActiveOrgId, getCurrentUser, getUserOrgs } from "@/lib/auth";
 import { pickActiveOrg } from "@/lib/active-org";
 import { isPaidPlan, orgPlanKey } from "@/lib/entitlements";
 import { passCtaVariant, type PassCtaVariant } from "@/lib/pass-cta";
+import { canBuyPass, isOrgPayer } from "@/lib/pass-offerable";
+import { routes } from "@/lib/routes";
 import { passPitchAxes, pitchLead } from "@/lib/billing-pass-pitch";
 import { inlineSalePrice } from "@/lib/discount-inline-price";
 import { onSale } from "@/lib/on-sale";
@@ -167,7 +169,13 @@ interface PassColumnViewer {
   cta: PassCtaVariant;
   /** The resolved plan of a signed-in reader whose plan is paid; null for a signed-out visitor and for a Community reader. */
   paidPlanKey: string | null;
+  /** Where the button goes: a paid reader's own Plan & Billing pass section, the console for any other signed-in reader (unused signed out). */
+  href: string;
+  /** Plan & Billing's own verdict (`canBuyPass`) on whether this reader may buy a pass for the active organisation. */
+  canBuy: boolean;
 }
+
+const SIGNED_OUT_VIEWER: PassColumnViewer = { cta: "signup", paidPlanKey: null, href: "/login?tab=signup", canBuy: false };
 
 /**
  * Resolve the viewer's Event Pass call-to-action.
@@ -178,14 +186,21 @@ interface PassColumnViewer {
  */
 async function passColumnViewer(): Promise<PassColumnViewer> {
   const user = await getCurrentUser();
-  if (!user) return { cta: passCtaVariant({ signedIn: false }), paidPlanKey: null };
+  if (!user) return { ...SIGNED_OUT_VIEWER, cta: passCtaVariant({ signedIn: false }) };
   const orgs = await getUserOrgs(user.id);
   // No path segment to read on a marketing page — the cookie is all there is.
   const active = pickActiveOrg(orgs, { cookieOrgId: await getActiveOrgId() });
   const effectivePlanKey = active ? await orgPlanKey(active.id) : null;
+  const paidPlanKey = effectivePlanKey !== null && isPaidPlan(effectivePlanKey) ? effectivePlanKey : null;
+  // The same predicate Plan & Billing draws its pass offer from (lib/pass-offerable.ts): the org's owner, who pays its bill, with the pass on
+  // sale. A reader it says no to (a member who is not the owner, a club inside someone else's group) is shown no pitch and no button.
+  const canBuy = active !== null && canBuyPass({ role: active.role, isPayer: await isOrgPayer(active.id, user.id) });
   return {
     cta: passCtaVariant({ signedIn: true }),
-    paidPlanKey: effectivePlanKey !== null && isPaidPlan(effectivePlanKey) ? effectivePlanKey : null,
+    paidPlanKey,
+    // A paid reader's pass is bought on Plan & Billing: the console's competition list hides the pass under a paid plan, so `/dashboard` is a dead end for them.
+    href: paidPlanKey !== null && active !== null ? `${routes.billing(active.slug)}#event-pass` : "/dashboard",
+    canBuy,
   };
 }
 
@@ -321,20 +336,20 @@ export default async function PricingPage({
     matrix["ai.credits.monthly"]?.[offeredRung.key]?.int_value,
   );
 
-  // Who is reading the Event Pass column? An anonymous visitor still gets the
-  // signup path; a signed-in organiser gets handed to their competition list,
-  // which is the only place a pass can actually be bought. The nav on this very
-  // page already resolves the viewer this way (MarketingNav → /dashboard).
-  // Fail soft to the anonymous column — a marketing page must render even if
-  // the session or the plan read is unavailable.
+  // Who is reading the Event Pass column? An anonymous visitor still gets the signup path; a signed-in Community reader is handed to the
+  // console's competition list, where the pass is bought per competition; a signed-in reader on a paid plan is handed to their Plan & Billing
+  // pass section (`PassColumnViewer.href`: the console hides the pass under a paid plan). The nav on this very page already resolves the
+  // viewer this way (MarketingNav → /dashboard). Fail soft to the anonymous column — a marketing page must render even if the session or the
+  // plan read is unavailable.
   const passBiggerThanPro = passOutgrowsProIn(matrix, offeredRung.key);
-  const passViewer = await passColumnViewer().catch((): PassColumnViewer => ({ cta: "signup", paidPlanKey: null }));
+  const passViewer = await passColumnViewer().catch((): PassColumnViewer => SIGNED_OUT_VIEWER);
   const passCta = passViewer.cta;
   // A reader on a paid plan is not told the pass would sit dormant (it overlays any plan, the better value per axis): they are pitched the
   // axes where the pass beats THEIR plan, in the sentence Plan & Billing prints (`billing.pitch.*` of the `ui` dictionary: one set of keys,
-  // no marketing twin), and offered "Add a pass". Where the pass beats their plan nowhere there is nothing to pitch and no button, as there
-  // is no offer on Plan & Billing either.
-  const passAxes = passViewer.paidPlanKey === null ? [] : passPitchAxes(matrix, offeredRung.key, passViewer.paidPlanKey);
+  // no marketing twin), and offered "Add a pass", but only when Plan & Billing would offer them one (`canBuy`). Where the pass beats their plan
+  // nowhere, or the reader cannot buy it, there is nothing to pitch and no button; the ticket head then reads as it does for any visitor.
+  const passAxes =
+    passViewer.paidPlanKey === null || !passViewer.canBuy ? [] : passPitchAxes(matrix, offeredRung.key, passViewer.paidPlanKey);
   const passPitch = passAxes.length > 0 ? pitchLead(ui, lang, passAxes) : null;
   const proMonthly = formatMinor(proPrice("monthly", currency), currency); // price-site: sale the list figure ProPriceCard strikes beside the sale (sale={proSale} below)
   // The Pro sale (discount switch, Task 4). This page is public, so there is no group to judge: every visitor is shown the sale, and the
@@ -453,7 +468,7 @@ export default async function PricingPage({
         : passPitch === null
           ? null
           : t(ui, "billing.pitch.cta", { price: inlineSalePrice({ fullMinor: passMinor, percent: passDiscount, currency, dict: ui }) });
-  const passCtaHref = passCta === "console" ? "/dashboard" : "/login?tab=signup";
+  const passCtaHref = passViewer.href;
 
   return (
     <>
@@ -642,16 +657,20 @@ export default async function PricingPage({
                         BETWEEN the rows: seven one-line bullets were rendering
                         with 137px gaps where gap-y-3 asks for 10. The slack
                         now collects at the foot of the column instead. */}
-                    <ul className="grid flex-1 content-start gap-x-7 gap-y-3 text-[0.95rem] leading-snug text-[#463a60] sm:grid-cols-2 sm:gap-y-2.5 sm:text-[0.9rem] lg:grid-cols-3">
-                      {cardBullets(d, PASS_CARD_BULLETS, matrix, lang).map((f) => (
-                        <li key={f} className="flex gap-2.5">
-                          <span aria-hidden className="mt-[3px] shrink-0 text-[#3f6212]">
-                            ✓
-                          </span>
-                          {f}
-                        </li>
-                      ))}
-                    </ul>
+                    {/* A reader the pass is PITCHED to (a paid plan it beats, in the head above) gets no bullets: they are written against Community
+                        ("2.5% platform fee, not 5%"), which tells a Pro reader, who pays 3%, a figure that is not theirs. The pitch names their axes. */}
+                    {passPitch === null && (
+                      <ul className="grid flex-1 content-start gap-x-7 gap-y-3 text-[0.95rem] leading-snug text-[#463a60] sm:grid-cols-2 sm:gap-y-2.5 sm:text-[0.9rem] lg:grid-cols-3">
+                        {cardBullets(d, PASS_CARD_BULLETS, matrix, lang).map((f) => (
+                          <li key={f} className="flex gap-2.5">
+                            <span aria-hidden className="mt-[3px] shrink-0 text-[#3f6212]">
+                              ✓
+                            </span>
+                            {f}
+                          </li>
+                        ))}
+                      </ul>
+                    )}
 
                     {/* The mobile ticket is a screen and a half tall; the buy
                         action repeats where the thumb already is. Pointless

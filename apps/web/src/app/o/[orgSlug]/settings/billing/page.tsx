@@ -45,7 +45,7 @@ import { asCurrency, formatMinor, proPrice, onSaleCreditPackOptions } from "@/li
 import { lowestPassRung } from "@/lib/pass-ladder";
 import { inlineSalePrice } from "@/lib/discount-inline-price";
 import { passSalePercent } from "@/lib/pass-sale";
-import { onSale } from "@/lib/on-sale";
+import { canBuyPass } from "@/lib/pass-offerable";
 import { activeDiscounts } from "@/lib/discount-read";
 import { proSaleTerms } from "@/lib/discount-eligibility";
 import { proAfterTrialLine, proFirstPaymentLine } from "@/lib/discount-pro-copy";
@@ -295,7 +295,7 @@ export default async function BillingPage({
   // true) while `orgPlanKey` degrades them to community, and for those orgs the pass genuinely lifts entitlements: they are shown the
   // ticket. A paid org is pitched a pass only on the axes where it beats its plan (`passPitchAxes`), never one that is strictly less than
   // what it holds. `isPaidPlan(effectivePlanKey)` is the one definition of "already paid for more than this"; nothing here re-invents it.
-  const passOfferable = isOwner && !isGuestOwner && onSale("event_pass");
+  const passOfferable = canBuyPass({ role: org.role, isPayer });
   const passOnPaidPlan = isPaidPlan(effectivePlanKey);
   // The plan table, read ONCE for both of its readers on this page: the upgrade comparison's figure rows and the pass's ticket and pitch.
   const planMatrix: MatrixData | null = upgradeFees || passOfferable ? await loadPricingMatrix().catch(() => null) : null;
