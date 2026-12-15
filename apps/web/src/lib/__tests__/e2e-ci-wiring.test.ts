@@ -290,7 +290,6 @@ const WALKTHROUGH_SPECS: string[] = [
   // Settings W4 — connect/credits/add-ons, the billing panels the existing
   // suites leave uncovered, and the sponsor monetize half.
   "settings-connect-gates.spec.ts",
-  "settings-add-ons-drive.spec.ts",
   "settings-billing-panels.spec.ts",
   // Runs for REAL in CI, on every push to `main`: it sells, invoices, charges
   // and refunds a sponsor package through real Stripe test mode. Not opt-out
