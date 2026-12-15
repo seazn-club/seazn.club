@@ -64,7 +64,7 @@ const sale = vi.hoisted(() => ({ event_pass: true, stream_pack_1: true, stream_p
 vi.mock("@/config/on-sale.json", () => ({ default: sale }));
 
 vi.mock("@/lib/db", () => ({ sql: () => Promise.resolve(h.rows) }));
-vi.mock("@/lib/currency-server", () => ({ preferredCurrency: async () => h.currency }));
+vi.mock("@/lib/currency-server", () => ({ preferredCurrency: async () => h.currency, orgSubscriptionCurrency: async () => null }));
 vi.mock("@/lib/auth", () => ({
   getCurrentUser: async () => null,
   getUserOrgs: async () => [],

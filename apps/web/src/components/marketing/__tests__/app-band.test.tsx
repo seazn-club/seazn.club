@@ -30,7 +30,7 @@ vi.mock("next/navigation", async (importOriginal) => ({
 }));
 // The home page's own reads (session, prices, quick match): none of them decides anything about the band.
 vi.mock("@/lib/auth", () => ({ getCurrentUser: async () => null }));
-vi.mock("@/lib/currency-server", () => ({ preferredCurrency: async () => "usd" }));
+vi.mock("@/lib/currency-server", () => ({ preferredCurrency: async () => "usd", orgSubscriptionCurrency: async () => null }));
 vi.mock("@/lib/pricing-matrix-server", () => ({ loadPricingMatrix: async () => ({}) }));
 vi.mock("@/server/usecases/quick-match-recent", () => ({ readRecentQuickMatches: async () => [] }));
 vi.mock("@/server/usecases/quick-match-sports", () => ({ listQuickMatchSports: async () => [] }));

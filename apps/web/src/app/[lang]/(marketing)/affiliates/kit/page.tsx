@@ -245,7 +245,7 @@ export default async function AffiliateKitPage({ params }: { params: Promise<{ l
                     <PlanTicket
                       testId="kit-rack-pass"
                       name={t(d, "pricing.pass.name")}
-                      price={`${t(d, "pricing.pass.from")} ${money(prices.passMinor)}`}
+                      price={money(prices.passMinor)}
                       priceNote={t(d, "affiliateKit.rack.pass.note", { upgrade: t(d, "pricing.pass.f1", { window: passWindow }) })}
                       keepLabel={t(d, "affiliateKit.rack.keep")}
                       keep={money(commissionMinor(prices.passMinor, percent))}

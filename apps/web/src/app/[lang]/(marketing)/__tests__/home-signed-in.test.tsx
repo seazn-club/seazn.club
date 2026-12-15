@@ -46,7 +46,11 @@ vi.mock("next/font/google", () => ({
   Barlow_Condensed: () => ({ variable: "--mk-font-display", className: "" }),
 }));
 vi.mock("@/lib/auth", () => ({ getCurrentUser, getUserOrgs, getActiveOrgId }));
-vi.mock("@/lib/currency-server", () => ({ preferredCurrency }));
+vi.mock("@/lib/currency-server", () => ({
+  preferredCurrency,
+  // The organisation's own subscription currency (#21): the euro organisation has one, every other has none.
+  orgSubscriptionCurrency: async (orgId: string) => (orgId === "org-eur" ? "eur" : null),
+}));
 // The footer mounts the LocaleSwitcher, a client island using router hooks;
 // stub them so this stays router-free (same approach as marketing-shell.test).
 vi.mock("next/navigation", async (importOriginal) => {

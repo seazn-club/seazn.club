@@ -316,11 +316,6 @@ export function capsPhrase(d: Dict, matrix: MatrixData, plan: string, keys: Caps
 export interface TicketTier {
   tier: string;
   price: string;
-  /** Small qualifier rendered BEFORE the price — "from" on a tier that is a
-   *  ladder rather than a single price (v17 #294: the Event Pass sells at two
-   *  rungs, so its cheapest is a floor, not the cost). Absent means the price
-   *  is the price. */
-  prefix?: string;
   period?: string;
   bullets: string[];
   glow?: boolean;
@@ -336,14 +331,13 @@ export interface TicketTier {
 export function ticketTiers(currency: Currency, d: Dict, matrix: MatrixData, locale?: string): TicketTier[] {
   const passTier: TicketTier = {
     tier: t(d, "pricing.pass.name"),
-    // The LOWEST rung, marked as a floor — the stub has no room to compare
-    // two, and "from" hands the reader to /pricing for the difference.
+    // The LOWEST rung. The pass has one rung today, so this is THE price and
+    // carries no "from"; with a second rung the stub would owe a qualifier again.
     //
     // DERIVED, not named. This read the literal "event_pass", which is honest
     // only while M is the cheapest rung — precisely the assumption
     // `lowestPassRung` exists to delete. A discount on L, or a rung added
     // underneath, now moves this number with it.
-    prefix: t(d, "pricing.pass.from"),
     price: formatMinor(lowestPassRung(currency).amountMinor, currency), // price-site: list the stub data is list; TicketStubs draws the Event Pass sale over it (ticket-stubs.tsx)
     period: t(d, "home.stub.once"),
     bullets: cardBullets(d, PASS_CARD_BULLETS, matrix, locale).slice(0, 4),

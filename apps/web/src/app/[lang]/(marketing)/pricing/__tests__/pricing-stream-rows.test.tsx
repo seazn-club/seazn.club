@@ -24,7 +24,7 @@ vi.mock("@/lib/discount-read", () => ({ activeDiscounts: async () => h.discounts
 const sale = vi.hoisted(() => ({ event_pass: true, stream_pack_1: true, stream_pack_5: true, stream_pack_20: true, credits_10: true, credits_25: true, credits_50: true, credits_100: true, seazn_hosted: true }));
 vi.mock("@/config/on-sale.json", () => ({ default: sale }));
 vi.mock("@/lib/db", () => ({ sql: () => Promise.resolve(h.rows) }));
-vi.mock("@/lib/currency-server", () => ({ preferredCurrency: async () => h.currency }));
+vi.mock("@/lib/currency-server", () => ({ preferredCurrency: async () => h.currency, orgSubscriptionCurrency: async () => null }));
 vi.mock("@/lib/auth", () => ({ getCurrentUser: async () => null, getUserOrgs: async () => [], getActiveOrgId: async () => null }));
 vi.mock("@/components/marketing/marketing-shell", () => ({ MarketingShell: ({ children }: { children: React.ReactNode }) => <div>{children}</div> }));
 vi.mock("@/components/analytics-track-mount", () => ({ TrackOnMount: () => null }));

@@ -225,7 +225,7 @@ export default async function PricingPage({
   const [d, ui] = await Promise.all([getDictionary(lang, "marketing"), getDictionary(lang, "ui")]);
 
   // The pass price is quoted in the currency the app quotes: the signed-in reader's active organisation's, else the visitor's own guess (#21).
-  const currency: Currency = await viewerCurrency(await getCurrentUser().catch(() => null));
+  const { currency, orgFixed }: { currency: Currency; orgFixed: boolean } = await viewerCurrency(await getCurrentUser().catch(() => null));
   // The discount switch (spec 2026-12-13), read ONCE for the page. A read that fails is "no sale": a marketing page renders
   // from the list prices rather than not at all, and the buyer is then charged by the same read at checkout.
   const discounts = await activeDiscounts().catch(() => null);
@@ -541,7 +541,15 @@ export default async function PricingPage({
               inside it. */}
           <div className="border-b border-purple-100 bg-white py-3">
             <div className="mx-auto flex max-w-6xl justify-center px-4">
-              <CurrencySwitcher current={currency} label={t(d, "pricing.currency.label")} />
+              {/* A signed-in reader whose organisation's subscription fixed the currency gets a line instead: the switcher would write a cookie
+                  the pass, the plans and the checkout all ignore for them (#21). */}
+              {orgFixed ? (
+                <p data-testid="pricing-currency-fixed" className="text-center text-sm text-slate-500">
+                  {t(d, "pricing.currency.orgFixed", { currency: currency.toUpperCase() })}
+                </p>
+              ) : (
+                <CurrencySwitcher current={currency} label={t(d, "pricing.currency.label")} />
+              )}
             </div>
           </div>
 

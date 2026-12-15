@@ -181,11 +181,11 @@ beforeEach(() => {
 });
 
 describe("the billing page's Event Pass offer under the Event Pass sale", () => {
-  it("OFF: today's offer, from the list price in the note and in the link, with no chip words", async () => {
+  it("OFF: today's offer, at the list price in the note and in the link, with no chip words", async () => {
     const offer = offerOf(await render())!;
     expect(offer, "premise: the offer is drawn").toContain("data-pass-offer");
     expect(linkOf(offer)).toBe(t(UI.en!, "billing.pitch.cta", { price: "$29.99" }));
-    expect(noteOf(offer)).toContain("From $29.99 once");
+    expect(noteOf(offer)).toContain("For $29.99 once");
     expect(offer).not.toContain("% off");
   });
 
@@ -193,7 +193,7 @@ describe("the billing page's Event Pass offer under the Event Pass sale", () => 
     passOn(50);
     const offer = offerOf(await render())!;
     expect(linkOf(offer)).toBe(t(UI.en!, "billing.pitch.cta", { price: "$14.99 (50% off)" }));
-    expect(noteOf(offer)).toContain("From $14.99 (50% off) once");
+    expect(noteOf(offer)).toContain("For $14.99 (50% off) once");
     expect(offer, "the list price is gone from the offer").not.toContain("$29.99");
   });
 

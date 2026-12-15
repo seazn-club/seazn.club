@@ -76,7 +76,7 @@ export default async function HomePage({ params }: { params: Promise<{ lang: str
   // ticket falls back to its list price instead of taking the home page down; checkout reads the switch again at the click.
   const [currency, planMatrix, recentQuickMatches, quickMatchOffer, ui, discounts] = await Promise.all([
     // The pass price is quoted in the currency the app quotes: the signed-in visitor's active organisation's, else the visitor's own guess (#21).
-    viewerCurrency(user).catch(() => "usd" as const),
+    viewerCurrency(user).then((v) => v.currency).catch(() => "usd" as const),
     loadPricingMatrix().catch(() => ({})),
     readRecentQuickMatches(),
     listQuickMatchSports().catch((err: unknown) => {

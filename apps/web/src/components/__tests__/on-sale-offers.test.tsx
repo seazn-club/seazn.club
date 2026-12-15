@@ -61,7 +61,7 @@ const entry = (
     <CompetitionPassProvider passKey={state.passKey ?? null} paidPlan={state.paidPlan ?? false} lockReason={state.lockReason ?? null}>
       <CompetitionPassEntry
         href={routes.competitionUpgrade("riverside", "summer-league")}
-        buyLabel="Event Pass — from $29 one-time"
+        buyLabel="Event Pass — $29 one-time"
         activeLabels={ACTIVE_LABELS}
         endedLabel={t(uiEn, "pass.entry.ended")}
         nextEditionHref={routes.competitionNew("riverside")}

@@ -168,17 +168,6 @@ describe("pricing cards", () => {
     expect(passInr!.price).not.toBe(passUsd!.price);
     expect(passInr!.price).toContain("₹");
   });
-  // v17 #294: the home stub still leads with M's price, because M is what the
-  // lowest rung costs — but with two rungs on sale that figure is a FLOOR, not
-  // the price. Unprefixed it reads as "an Event Pass costs $15", which is
-  // false for half the product. Community has no prefix: Free really is free.
-  it("marks the Event Pass price as a floor, and only that one", () => {
-    const [community, pass, pro] = ticketTiers("usd", EN, FIXTURE_MATRIX);
-    expect(pass!.prefix, "the pass is a ladder, so its price is a 'from'").toBeTruthy();
-    expect(community!.prefix).toBeUndefined();
-    expect(pro!.prefix).toBeUndefined();
-  });
-
   /**
    * FIX ROUND 2 — the add-on line quoted a HARDCODED "$10" in all four locales
    * while every other price on /pricing goes through `formatMinor(…, currency)`
