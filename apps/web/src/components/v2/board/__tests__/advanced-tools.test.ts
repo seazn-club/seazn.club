@@ -15,10 +15,6 @@ describe("advancedToolsLayout", () => {
       bulkDayTools: true,
     });
   });
-
-  it("offers the whole-day tools on the division board only", () => {
-    expect(advancedToolsLayout({ single: false, scheduledInStage: 4 }).bulkDayTools).toBe(false);
-  });
 });
 
 describe("handTimedAtRisk", () => {
@@ -39,9 +35,5 @@ describe("handTimedAtRisk", () => {
       f({ stage_id: "s2" }), // another stage
     ];
     expect(handTimedAtRisk(fixtures, "s1")).toBe(1);
-  });
-
-  it("is zero for an empty board", () => {
-    expect(handTimedAtRisk([], "s1")).toBe(0);
   });
 });

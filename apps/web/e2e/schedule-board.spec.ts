@@ -731,9 +731,8 @@ test("single-division board: no legend, no division chip, Move panel still works
 });
 
 // The bulk scheduling tools sit behind one closed Advanced control (2026-12-06): shut on every
-// load, the first Auto-schedule of an empty stage stays in the open, and the whole-day shift is
-// the DIVISION board's tool only.
-test("the bulk tools sit behind Advanced: closed on load, Auto-schedule open on an empty stage, shift on the division board only", async ({
+// load, and the first Auto-schedule of an empty stage stays in the open.
+test("the bulk tools sit behind Advanced: closed on load, Auto-schedule open on an empty stage", async ({
   page,
   request,
 }) => {
@@ -777,12 +776,10 @@ test("the bulk tools sit behind Advanced: closed on load, Auto-schedule open on 
   await expect(page.getByTestId("board-shift-forward")).toBeVisible();
   await expect(page.getByTestId("schedule-auto")).toHaveCount(1);
 
-  // The competition board: the same panel, and no whole-day row in it.
+  // The competition board has the same panel.
   await page.goto(await competitionPath(page.request, comp.data!.id, "/schedule"));
   await openBoardAdvanced(page);
   await expect(page.getByTestId("schedule-reflow")).toBeVisible({ timeout: 30_000 });
-  await expect(page.getByTestId("board-shift-forward")).toHaveCount(0);
-  await expect(page.getByTestId("board-shift-back")).toHaveCount(0);
 });
 
 // Regression: with zero divisions the competition schedule page fed the

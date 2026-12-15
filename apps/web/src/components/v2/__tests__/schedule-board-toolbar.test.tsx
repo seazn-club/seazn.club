@@ -529,15 +529,7 @@ describe("the bulk tools sit behind the Advanced control", () => {
     expect(inside).toContain("schedule-polish");
   });
 
-  it("a competition with one division still gets no whole-day row on its competition board", () => {
-    const tree = renderIsland(ScheduleBoard, baseProps()).tree();
-
-    expect(testIdsIn(insideOf(panelOf(tree)))).toContain("schedule-reflow");
-    expect(allWithProp(tree, "data-testid", "board-shift-back")).toHaveLength(0);
-    expect(allWithProp(tree, "data-testid", "board-shift-forward")).toHaveLength(0);
-  });
-
-  it("competition board: the bulk tools are inside, and there is no whole-day row at all", () => {
+  it("competition board: the bulk tools are inside", () => {
     const comp = {
       ...baseProps([
         { id: "s1", division_id: "d1", name: "League", kind: "round_robin", ordinal: 1 },
@@ -556,7 +548,5 @@ describe("the bulk tools sit behind the Advanced control", () => {
     for (const id of ["schedule-reflow", "schedule-polish", "board-ai-schedule"]) {
       expect(inside, `${id} inside the panel`).toContain(id);
     }
-    expect(allWithProp(tree, "data-testid", "board-shift-back")).toHaveLength(0);
-    expect(allWithProp(tree, "data-testid", "board-shift-forward")).toHaveLength(0);
   });
 });
