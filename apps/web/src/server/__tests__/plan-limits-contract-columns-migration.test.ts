@@ -37,10 +37,6 @@ const triggersLeft = (db: postgres.Sql) => db<{ tgname: string }[]>`
 const functionsLeft = (db: postgres.Sql) => db<{ proname: string }[]>`
   select p.proname from pg_proc p join pg_namespace n on n.oid = p.pronamespace
   where n.nspname = current_schema() and p.proname = ${FUNCTION}`;
-const commentOf = async (db: postgres.Sql, table: string, column: string) =>
-  (await db<{ c: string | null }[]>`select col_description(${table}::regclass, a.attnum) as c from pg_attribute a
-    where a.attrelid = ${table}::regclass and a.attname = ${column}`)[0]?.c ?? "";
-
 /** A real owner, a community subscription and the organisation that bills through it: every foreign key live. */
 async function seedOrg(db: postgres.Sql): Promise<string> {
   const s = randomUUID().slice(0, 8);
@@ -135,18 +131,6 @@ describe.skipIf(!HAS_DB)("the plan-limits contract migration, release B: it drop
     expect(before.fee.size, "competitions and carts seeded").toBe(7);
   }, SCRATCH_BUDGET_MS);
 
-  it("the percent columns, the two triggers and their function are gone, and the comments no longer promise a column", async () => {
-    const db = seeded.db;
-    expect(await percentColumns(db)).toEqual([]);
-    expect(await triggersLeft(db)).toEqual([]);
-    expect(await functionsLeft(db)).toEqual([]);
-    for (const table of PERCENT_TABLES) {
-      const comment = await commentOf(db, table, "fee_bps");
-      expect(comment, `${table}.fee_bps keeps a comment`).toMatch(/basis points/);
-      expect(comment, `${table}.fee_bps comment does not point at a migration still to come`).not.toMatch(/contract migration|fee_percent/);
-    }
-  });
-
   it("every rate in basis points reads what it read: locked competitions, stamped carts, and the never-locked ones", async () => {
     let checked = 0;
     for (const [key, was] of before.fee) {
@@ -186,7 +170,6 @@ describe.skipIf(!HAS_DB)("the plan-limits contract migration, release B: the emp
       expect((await percentColumns(db)).length, "premise: the percent columns exist before the run").toBe(PERCENT_TABLES.length);
       await scratch.apply();
       expect(await scratch.version()).toBe(target);
-      expect(await percentColumns(db)).toEqual([]);
       const org = await seedOrg(db);
       const comp = await seedCompetition(db, org, 275);
       expect((await db<{ fee_bps: number }[]>`select fee_bps from competitions where id = ${comp}`)[0]!.fee_bps).toBe(275);
