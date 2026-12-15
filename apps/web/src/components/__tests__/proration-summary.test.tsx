@@ -2,6 +2,11 @@ import { describe, expect, it } from "vitest";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { ProrationSummary } from "../billing-manage";
+import { DictProvider } from "@/components/i18n/dict-provider";
+import { formatMinor } from "@/lib/currency";
+import { t } from "@/lib/i18n-runtime";
+import enUi from "@/dictionaries/en/ui.json";
+import esUi from "@/dictionaries/es/ui.json";
 import type { IntervalPreview } from "@/lib/billing-manage";
 
 // This repo's vitest runs in `node` with no jsdom, so components are asserted
@@ -21,6 +26,7 @@ const base: IntervalPreview = {
   currency: "gbp",
   newPeriodEnd: "2027-07-22T00:00:00.000Z",
   renewalAmountMinor: 12_500,
+  discountPercent: null,
   prorationDate: 0,
 };
 
@@ -56,7 +62,7 @@ describe("ProrationSummary", () => {
     expect(html).toContain("£102.22");
     expect(html).toContain("Then renews at");
     expect(html).toContain("£125/yr");
-    expect(html).toContain("from 22 Jul 2027");
+    expect(html).toContain("from Jul 22, 2027");
   });
 
   it("hides the Subtotal and Tax rows when the customer is not taxed", () => {
@@ -103,5 +109,34 @@ describe("ProrationSummary", () => {
     expect(html).toContain("£125/yr");
     expect(html).not.toContain("New billing period");
     expect(html).not.toContain("Charged today");
+  });
+});
+
+describe("ProrationSummary: the first-payment discount and the language of the preview (Task 9, F4)", () => {
+  // The sale's 35 percent on a Pro bill, the figures of lib/__tests__/billing-manage.test.ts (128.99 list, 83.84 after the discount).
+  const sale: IntervalPreview = { ...base, dueTodayMinor: 8_384, newPeriodMinor: 12_899, subtotalMinor: 8_384, discountPercent: 35 };
+
+  it("says the first-payment discount is inside the charged amount when Stripe's preview carries it, and says nothing without it", () => {
+    const line = t(enUi, "billing.proration.includesDiscount", { percent: 35 });
+    expect(line).toContain("35");
+    expect(render(sale)).toContain(line);
+    expect(render({ ...sale, discountPercent: null }), "the same preview without a discount").not.toContain(line);
+  });
+
+  it("says it under the free trial's first charge as well, where that charge is the discounted one", () => {
+    const line = t(enUi, "billing.proration.includesDiscount", { percent: 35 });
+    expect(render({ ...sale, trialing: true })).toContain(line);
+  });
+
+  it("reads the renewal's per-period suffix and date from the active language, not from English", () => {
+    const html = renderToStaticMarkup(
+      <DictProvider dict={esUi as never} locale="es">
+        <ProrationSummary preview={sale} heading="x" actions={null} error={null} />
+      </DictProvider>,
+    );
+    const date = new Intl.DateTimeFormat("es", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" }).format(new Date(sale.newPeriodEnd!));
+    const amount = `${formatMinor(12_500, "gbp", "es")}${esUi["billing.perYr"]}`;
+    expect(esUi["billing.perYr"], "the suffix is the dictionary's, and differs from English").not.toBe(enUi["billing.perYr"]);
+    expect(html.replace(/&nbsp;|\u00a0/g, " ")).toContain(t(esUi, "billing.proration.renews", { amount, date }).replace(/\u00a0/g, " "));
   });
 });

@@ -11,13 +11,13 @@ import {
 } from "@stripe/react-stripe-js";
 import { stripeAppearance, stripePromise } from "@/lib/stripe-browser";
 import { useConfirm } from "@/components/ui/confirm-provider";
-import { useMsg } from "@/components/i18n/dict-provider";
+import { useLocaleOrDefault, useMsg } from "@/components/i18n/dict-provider";
 import { asCurrency, formatMinor } from "@/lib/currency";
 import { planLabel } from "@/lib/plan-label";
 import { orgScopeHeaders } from "@/lib/org-scope";
+import { billingDate } from "@/lib/billing-date";
 import {
   TAX_ID_TYPES,
-  type DiscountSummary,
   type IntervalPreview,
   type PaymentMethodRow,
   type TaxIdRow,
@@ -47,13 +47,8 @@ async function post(path: string, body?: unknown) {
   return res.json();
 }
 
-function fmtDate(iso: string | null) {
-  if (!iso) return null;
-  return new Date(iso).toLocaleDateString("en-GB", {
-    day: "numeric",
-    month: "short",
-    year: "numeric",
-  });
+function fmtDate(iso: string | null, locale: string) {
+  return iso ? billingDate(iso, locale) : null;
 }
 
 const BRAND_LABEL: Record<string, string> = {
@@ -272,12 +267,13 @@ function AddCardInner({ onClose }: { onClose: () => void }) {
 // Proration breakdown — shared by the interval switch and the plan switch
 // ---------------------------------------------------------------------------
 
-/** The steady-state renewal, e.g. "£125.00/yr", or null when Stripe couldn't
- *  quote it (that line is then hidden rather than guessed). */
-function renewalLabel(preview: IntervalPreview): string | null {
+/** The steady-state renewal, e.g. "£125/yr", or null when Stripe couldn't
+ *  quote it (that line is then hidden rather than guessed). The per-period suffix is the dictionary's (`billing.perYr` / `billing.perMo`),
+ *  never a literal, so a Spanish reader is told "/año". */
+function renewalLabel(preview: IntervalPreview, msg: ReturnType<typeof useMsg>, locale: string): string | null {
   if (preview.renewalAmountMinor === null) return null;
-  const per = preview.interval === "annual" ? "yr" : "mo";
-  return `${formatMinor(preview.renewalAmountMinor, asCurrency(preview.currency))}/${per}`;
+  const per = msg(preview.interval === "annual" ? "billing.perYr" : "billing.perMo");
+  return `${formatMinor(preview.renewalAmountMinor, asCurrency(preview.currency), locale)}${per}`;
 }
 
 /**
@@ -300,12 +296,21 @@ export function ProrationSummary({
   error: string | null;
 }) {
   const msg = useMsg();
+  const locale = useLocaleOrDefault();
   const cur = asCurrency(preview.currency);
-  const money = (minor: number) => formatMinor(minor, cur);
-  const renewal = renewalLabel(preview);
-  const renewDate = fmtDate(preview.newPeriodEnd);
+  const money = (minor: number) => formatMinor(minor, cur, locale);
+  const renewal = renewalLabel(preview, msg, locale);
+  const renewDate = fmtDate(preview.newPeriodEnd, locale);
   const charged = preview.dueTodayMinor > 0;
   const hasTax = preview.taxMinor > 0;
+  // Stripe's preview carries the account's first-payment discount: say it is inside the figure above, so a smaller number than the list
+  // price does not look like a mistake.
+  const discountLine =
+    preview.discountPercent === null ? null : (
+      <p data-testid="proration-discount" className="mt-2 text-sm text-emerald-700">
+        {msg("billing.proration.includesDiscount", { percent: preview.discountPercent })}
+      </p>
+    );
 
   // The trial line has no proration to itemize; pick the sentence that fits the
   // pieces Stripe could quote (amount and/or trial-end date may be absent).
@@ -323,7 +328,10 @@ export function ProrationSummary({
       <p className="font-semibold text-slate-800">{heading}</p>
 
       {preview.trialing ? (
-        <p className="mt-2 text-slate-700">{trialText}</p>
+        <>
+          <p className="mt-2 text-slate-700">{trialText}</p>
+          {discountLine}
+        </>
       ) : (
         <>
           <table className="mt-3 w-full text-slate-700">
@@ -369,6 +377,7 @@ export function ProrationSummary({
             </tfoot>
           </table>
 
+          {charged && discountLine}
           {!charged && preview.creditMinor > 0 && (
             <p className="mt-2 text-xs text-slate-600">{msg("billing.proration.creditNote")}</p>
           )}
@@ -407,7 +416,7 @@ export function PlanIntervalSwitcher({ current }: { current: "monthly" | "annual
     const res = await fetch(`/api/billing/interval/preview?interval=${target}`);
     const data = await res.json();
     if (data.ok) setPreview(data.data);
-    else setError(data.error ?? "Could not preview the change");
+    else setError(data.error ?? msg("billing.error.preview"));
     setPhase("idle");
   }
 
@@ -420,7 +429,7 @@ export function PlanIntervalSwitcher({ current }: { current: "monthly" | "annual
       proration_date: preview.prorationDate,
     });
     if (!data.ok) {
-      setError(data.error ?? "Could not change the plan");
+      setError(data.error ?? msg("billing.error.change"));
       setPhase("idle");
       setPreview(null);
       return;
@@ -429,7 +438,7 @@ export function PlanIntervalSwitcher({ current }: { current: "monthly" | "annual
       const stripe = await stripePromise;
       const sca = await stripe?.confirmCardPayment(data.data.client_secret);
       if (sca?.error) {
-        setError(sca.error.message ?? "Your bank declined the confirmation");
+        setError(sca.error.message ?? msg("billing.error.bank"));
         setPhase("idle");
         return;
       }
@@ -515,6 +524,7 @@ export function CancelSubscriptionButton({
 }) {
   const confirm = useConfirm();
   const router = useRouter();
+  const locale = useLocaleOrDefault();
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const reasonRef = useRef<string>("");
@@ -528,7 +538,7 @@ export function CancelSubscriptionButton({
         <div className="space-y-3">
           <p>
             {plan} stays active until{" "}
-            <span className="font-semibold">{fmtDate(periodEnd) ?? "the end of the period"}</span>,
+            <span className="font-semibold">{fmtDate(periodEnd, locale) ?? "the end of the period"}</span>,
             then the club moves to Community. Nothing is deleted.
           </p>
           <label className="block text-xs font-medium text-slate-600">
@@ -903,13 +913,15 @@ function TaxIdManager({ taxIds }: { taxIds: TaxIdRow[] }) {
 // ---------------------------------------------------------------------------
 
 /**
- * Every branch below carries `data-testid="promo-box"`. The box has THREE
- * shapes — an applied discount, a collapsed "Have a promo code?" link, and the
- * open code field — and a test asking whether the promo affordance reached the
- * page at all must not have to know which one it is in, nor anchor on copy the
- * entitlements ladder rewrite is about to move.
+ * The promo code, as a quiet text link at the foot of Your plan that opens the code field in place. It carries no discount display and no
+ * Remove button: an applied discount is told by the page's discount line (`BillingDiscountLine`), and the link is drawn only while there is
+ * no unspent discount to tell.
+ *
+ * Both shapes (the collapsed link and the open field) carry `data-testid="promo-box"`, so a test asking whether the promo affordance
+ * reached the page at all does not have to know which one it is in, nor anchor on copy.
  */
-export function PromoCodeBox({ discount }: { discount: DiscountSummary | null }) {
+export function PromoCodeLink() {
+  const msg = useMsg();
   const router = useRouter();
   const [code, setCode] = useState("");
   const [open, setOpen] = useState(false);
@@ -921,7 +933,7 @@ export function PromoCodeBox({ discount }: { discount: DiscountSummary | null })
     setError(null);
     const data = await post("/api/billing/promo", { code });
     if (!data.ok) {
-      setError(data.error ?? "Could not apply the code");
+      setError(data.error ?? msg("billing.promo.error"));
       setBusy(false);
       return;
     }
@@ -931,54 +943,32 @@ export function PromoCodeBox({ discount }: { discount: DiscountSummary | null })
     router.refresh();
   }
 
-  async function remove() {
-    setBusy(true);
-    setError(null);
-    const data = await post("/api/billing/promo", { remove: true });
-    if (!data.ok) setError(data.error ?? "Could not remove the discount");
-    setBusy(false);
-    router.refresh();
-  }
-
-  if (discount) {
-    return (
-      <div data-testid="promo-box" className="flex flex-wrap items-center gap-2 text-sm">
-        <span className="badge bg-emerald-100 text-emerald-700">{discount.label}</span>
-        <span className="text-slate-600">{discount.description} — applies to upcoming invoices.</span>
-        <button className="text-xs text-red-600 hover:underline" onClick={remove} disabled={busy}>
-          Remove
-        </button>
-        {error && <p className="w-full text-xs text-red-500">{error}</p>}
-      </div>
-    );
-  }
-
   if (!open) {
     return (
       <button
         data-testid="promo-box"
-        className="text-xs text-purple-600 hover:underline"
+        className="inline-flex min-h-8 items-center text-sm text-purple-600 underline-offset-2 hover:underline"
         onClick={() => setOpen(true)}
       >
-        Have a promo code?
+        {msg("billing.promo.link")}
       </button>
     );
   }
 
   return (
-    <div data-testid="promo-box" className="flex flex-wrap items-center gap-2">
+    <div data-testid="promo-box" className="flex min-w-0 flex-wrap items-center gap-2">
       <input
-        className="input w-44"
-        placeholder="Promo code"
+        className="input w-44 max-w-full"
+        placeholder={msg("billing.promo.placeholder")}
         value={code}
         onChange={(e) => setCode(e.target.value.toUpperCase())}
-        aria-label="Promotion code"
+        aria-label={msg("billing.promo.placeholder")}
       />
       <button className="btn btn-ghost" onClick={apply} disabled={busy || !code.trim()}>
-        {busy ? "Applying…" : "Apply"}
+        {busy ? msg("billing.promo.applying") : msg("billing.promo.apply")}
       </button>
       <button className="btn btn-ghost text-xs" onClick={() => setOpen(false)} disabled={busy}>
-        Never mind
+        {msg("billing.promo.cancel")}
       </button>
       {error && <p className="w-full text-xs text-red-500">{error}</p>}
     </div>
