@@ -7,6 +7,7 @@ import type { MetadataRoute } from "next";
 import { describe, expect, it } from "vitest";
 import robots, * as route from "../robots";
 import { AI_CRAWLERS, AI_SEARCH_CRAWLERS } from "@/lib/robots-policy";
+import { routes } from "@/lib/routes";
 
 type Rule = Extract<MetadataRoute.Robots["rules"], unknown[]>[number];
 
@@ -31,6 +32,12 @@ function robotsMatches(pattern: string, path: string): boolean {
     .map((s) => s.replace(/[.+?^${}()|[\]\\]/g, "\\$&"))
     .join(".*");
   return new RegExp(`^${body}${anchored ? "$" : ""}`).test(path);
+}
+
+/** May this rule's crawler fetch the path? Google's reading: the longest matching pattern wins, and an allow wins a tie. */
+function allowedFor(rule: Rule, path: string): boolean {
+  const longest = (patterns: string[]) => Math.max(-1, ...patterns.filter((p) => robotsMatches(p, path)).map((p) => p.length));
+  return longest(list(rule.allow)) >= longest(list(rule.disallow));
 }
 
 const PLAYERS = "/live/*/*/players/";
@@ -58,6 +65,81 @@ describe("robots.txt: the `*` rule", () => {
     expect(list(star().allow)).toContain("/");
     expect(list(star().disallow)).not.toContain("/");
     expect(robots().sitemap).toMatch(/\/sitemap\.xml$/);
+  });
+});
+
+// Bing's site scan flagged /login and the venue-TV kiosk screens ("H1 missing": they have no page heading and nothing to index) and
+// Cloudflare's own /cdn-cgi/l/email-protection (a 4xx for a crawler). /api/auth/google stays blocked, as it should (by /api/).
+describe("robots.txt: the sign-in screen, the kiosk screens and Cloudflare's endpoint", () => {
+  const AGENTS = ["*", ...AI_CRAWLERS, ...AI_SEARCH_CRAWLERS];
+  const org = "acme-club";
+  const comp = "summer-cup";
+  const div = "u16-boys";
+  const CLOSED = [
+    "/login",
+    "/login?tab=signup",
+    "/cdn-cgi/l/email-protection",
+    "/cdn-cgi/l/email-protection#7f1c1b",
+    routes.publicPresent(org, comp),
+    routes.publicPresent(org, comp, div),
+    `${routes.publicPresent(org, comp)}?code=1`,
+    `${routes.publicPresent(org, comp, div)}?code=1`,
+  ];
+  const OPEN = [
+    "/",
+    "/sports/chess",
+    "/pricing",
+    "/product/streaming",
+    "/legal/privacy",
+    routes.publicHub(org),
+    routes.publicHub(org, comp),
+    routes.publicHub(org, comp, div),
+    // A slug that begins with "present" is a page, not the kiosk: the rule is not a bare prefix.
+    routes.publicHub(org, comp, "presentation-cup"),
+    routes.publicHub(org, "presenters-open"),
+    // The kiosk screens' share images are not the screens.
+    `${routes.publicPresent(org, comp)}/opengraph-image`,
+    `${routes.publicPresent(org, comp, div)}/opengraph-image`,
+    routes.publicRegister(org, comp),
+    routes.publicFixture(org, comp, div, "0b5f2c1e-7d1a-4c55-9a51-2f8f1e3c9d10"),
+  ];
+
+  it("premise: the routes the paths stand for exist, and the helpers build the shapes the rules name", () => {
+    for (const page of ["src/app/login/page.tsx", "src/app/(public)/live/(kiosk)/[orgSlug]/[competitionSlug]/present/page.tsx", "src/app/(public)/live/(kiosk)/[orgSlug]/[competitionSlug]/[divisionSlug]/present/page.tsx"]) {
+      expect(existsSync(join(process.cwd(), page)), page).toBe(true);
+    }
+    expect(routes.publicPresent(org, comp)).toBe("/live/acme-club/summer-cup/present");
+    expect(routes.publicPresent(org, comp, div)).toBe("/live/acme-club/summer-cup/u16-boys/present");
+  });
+
+  it("every crawler we name, and the rest under `*`, is kept out of all of them (8 paths x 1 + AI crawlers)", () => {
+    let checked = 0;
+    for (const agent of AGENTS) {
+      const found = rulesFor(agent);
+      expect(found, agent).toHaveLength(1);
+      for (const path of CLOSED) {
+        expect(allowedFor(found[0]!, path), `${agent} on ${path}`).toBe(false);
+        checked++;
+      }
+    }
+    expect(checked).toBe(AGENTS.length * CLOSED.length);
+    expect(AGENTS.length).toBeGreaterThan(2);
+  });
+
+  it("the public site, the competition and division pages and their share images stay open to every crawler", () => {
+    let checked = 0;
+    for (const agent of AGENTS) {
+      for (const path of OPEN) {
+        expect(allowedFor(rulesFor(agent)[0]!, path), `${agent} on ${path}`).toBe(true);
+        checked++;
+      }
+    }
+    expect(checked).toBe(AGENTS.length * OPEN.length);
+  });
+
+  it("the Google sign-in start stays blocked, as before", () => {
+    expect(allowedFor(star(), "/api/auth/google")).toBe(false);
+    expect(allowedFor(star(), "/api/auth/google?next=%2Finvite%2Fabc")).toBe(false);
   });
 });
 

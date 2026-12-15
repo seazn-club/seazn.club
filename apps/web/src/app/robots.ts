@@ -25,6 +25,15 @@ export default function robots(): MetadataRoute.Robots {
           // path wildcard. An old /shared/… profile URL 308s here, and a crawler
           // checks the target against these rules.
           routes.publicPlayer("*", "*", ""),
+          // The sign-in screen: no heading and nothing to index (Bing's site scan flagged it). The Google start, /api/auth/google, is
+          // already closed by /api/, and its link is rel="nofollow" (auth-form.tsx).
+          "/login",
+          // Cloudflare's own endpoint (it decodes obfuscated e-mail addresses); it answers a crawler with a 4xx, and is not ours to serve.
+          "/cdn-cgi/",
+          // The venue-TV kiosk screens (routes.publicPresent): a board for a hall's TV with no page heading, competition-wide and per
+          // division. Ended with `$` or `?` and not a bare prefix: a slug can begin with "present" (a division called "Presentation Cup"),
+          // and its page stays crawlable. The screens' share-image routes below them are not closed either.
+          ...[routes.publicPresent("*", "*"), routes.publicPresent("*", "*", "*")].flatMap((p) => [`${p}$`, `${p}?`]),
   ];
   return {
     rules: [

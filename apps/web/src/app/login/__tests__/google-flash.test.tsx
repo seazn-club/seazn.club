@@ -97,6 +97,18 @@ describe("/login — the Google refusal notice", () => {
     }
   });
 
+  it("the Google link is rel=nofollow, plain and carrying a destination, so a crawler is not sent down it", async () => {
+    let checked = 0;
+    for (const params of [{}, { next: "/invite/abc123" }]) {
+      const html = await render(params);
+      const link = html.match(/<a\b[^>]*\shref="\/api\/auth\/google[^"]*"[^>]*>/)?.[0];
+      expect(link, `the Google link on ${JSON.stringify(params)}`).toBeTruthy();
+      expect(link).toContain('rel="nofollow"');
+      checked++;
+    }
+    expect(checked).toBe(2);
+  });
+
   it("shows nothing without the code, and nothing for a code it does not know", async () => {
     const quiet = await render({});
     expect(quiet).not.toContain('role="alert"');
