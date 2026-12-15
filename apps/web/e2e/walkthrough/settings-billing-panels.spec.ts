@@ -24,11 +24,16 @@ import { routes } from "../../src/lib/routes";
  * affordances, the operator console's per-member allocation editor, the promo
  * box, and the cancel-reason picker.
  *
- * WHAT THIS FILE DELIBERATELY DOES NOT DO: complete a purchase, mutate a real
- * subscription, or grant a credit through Stripe (W4 plan §1). Every org this
- * suite can seed carries at most a FIXTURE `stripe_subscription_id` and no
- * Stripe customer at all, so a completion here would not be a purchase — it
- * would be a 5xx on an object that does not exist. What is left is what design
+ * WHAT THIS FILE DELIBERATELY DOES NOT DO: complete a purchase or grant a
+ * credit through Stripe (W4 plan §1). Most of its tests stay Stripe-free: the
+ * org they seed carries at most a FIXTURE `stripe_subscription_id` and no
+ * Stripe customer at all, so a completion there would not be a purchase — it
+ * would be a 5xx on an object that does not exist. The EXCEPTIONS are the
+ * sandbox tests (the saved-cards test and the real-subscription ones near the
+ * promo test): they create real test-mode customers and subscriptions and DO
+ * change them (a default card moved or removed, a subscription set to end at
+ * the period's close), and delete every object they made in `finally`. What
+ * the Stripe-free tests leave is what design
  * §7 Class 1/2 asks for and what `apps/web` vitest (`environment: "node"`)
  * structurally cannot see: which control each panel offers, what it OPENS AT,
  * where its bounds are, and which of the real route's refusals fires.
@@ -60,12 +65,15 @@ import { routes } from "../../src/lib/routes";
  *     the brief's recorded gap. The negative arm is then produced from it with
  *     `drainAiCredits`, so both arms are one org and one differential.
  *
- *  3. `PromoCodeLink` and `CancelSubscriptionButton` are NOT both reachable.
- *     Both need `isPayer && isPaid && hasStripeSubscription`; the promo box
- *     additionally needs `overview`, and `getBillingOverview` returns null the
- *     moment `stripe_customer_id` is null (before any Stripe call). So the
- *     promo box cannot be driven by this suite at all, and its route is proven
- *     at the route instead — which is where its refusals live anyway.
+ *  3. `PromoCodeLink` and `CancelSubscriptionButton` are NOT both reachable
+ *     from a Stripe-free org. Both need `isPayer && isPaid &&
+ *     hasStripeSubscription`; the promo box additionally needs `overview`, and
+ *     `getBillingOverview` returns null the moment `stripe_customer_id` is
+ *     null (before any Stripe call). So the Stripe-free tests cannot drive the
+ *     promo box, and its route is proven at the route instead — which is where
+ *     its refusals live anyway. The promo box IS reached, by the sandbox
+ *     payer's test ("a Pro payer on a real subscription"): a real customer
+ *     makes the overview answer, so that test opens the link and drives it.
  *
  *  4. `POST /api/billing/promo` takes `{ code }` / `{ remove: true }` (checked
  *     against `billing-manage.tsx`'s own `post(...)` calls) and WHICH group it

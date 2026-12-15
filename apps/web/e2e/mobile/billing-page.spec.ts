@@ -383,7 +383,7 @@ test("a covered guest owner sees who pays, no action, no card, and keeps the pas
 // the group panel. EXCEPTIONS, each named with the task that made it:
 //  - the AI-credits pointer card (`billing.credits.link`, "Manage AI credits", href ?kind=ai) is GONE. Task 8 folded it into the Usage card as
 //    ONE "Manage credits" link on the Seazn side (?kind=stream), the side the Credits tab leads with; the AI side is one tap away on the tab.
-//  - the Pro card's two buttons "Start free trial - {price}" and "or {price} monthly" (`billing.orMonthly`) are GONE. Task 14 gave each
+//  - the Pro card's two buttons "Start free trial - {price}" and "or {price} monthly" (`billing.orMonthly`) are GONE. Task 9 gave each
 //    interval a tile with its own button, named for its interval ("Start free trial, yearly" / ", monthly"), and Task 7 put the lime
 //    "Start free trial" in the summary as the state's one action (that one is NEW, so it is counted under `added`, not here).
 //  - Downgrade (a paid plan with no live Stripe subscription) was in the plan card; it is the summary's action now. Same label, still once.
@@ -398,14 +398,14 @@ const OLD_CONTROLS = {
       old: { role: "button", name: new RegExp(`^${esc(en("billing.cta.startTrial"))} — `) },
       fate: "moved",
       now: { role: "button", name: new RegExp(`^${esc(en("billing.cta.startTrialYearly"))}$`) },
-      because: "Task 14: the yearly tile's own button, named for its interval",
+      because: "Task 9 (55e4939c3c, button names 3073df6e4f): the yearly tile's own button, named for its interval",
     },
     {
       id: "or {price} monthly",
       old: { role: "button", name: /^or .+ monthly$/ },
       fate: "moved",
       now: { role: "button", name: new RegExp(`^${esc(en("billing.cta.startTrialMonthly"))}$`) },
-      because: "Task 14: the monthly tile's own button, named for its interval",
+      because: "Task 9 (55e4939c3c, button names 3073df6e4f): the monthly tile's own button, named for its interval",
     },
     competitionLink(rig, rig.passed),
     { id: `pass offer for ${open.name}`, old: { role: "link", href: new RegExp(`^/o/${esc(rig.slug)}/c/${esc(open.slug)}/upgrade$`) }, fate: "kept" },

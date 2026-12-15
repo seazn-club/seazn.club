@@ -105,6 +105,6 @@ export const GROUPS_TIP_DROPPED: OldControl = {
   old: tipButton("billing.groups"),
   fate: "dropped",
   because:
-    "Tasks 7/10: the Your plan card is drawn only when it holds a control, and this viewer's one action is in the summary; the same chip still heads Who's on this bill",
+    "Tasks 7/10: the Your plan card is drawn only when it holds a control, and this viewer has none there (a covered guest has no action at all, any other viewer's one action sits in the summary); the same chip still heads Who's on this bill for a payer",
 };
 export const BILLED_BY_TIP: OldControl = { id: "ⓘ Why the plan is managed elsewhere (covered note)", old: tipButton("billing.billed-by"), fate: "kept" };
