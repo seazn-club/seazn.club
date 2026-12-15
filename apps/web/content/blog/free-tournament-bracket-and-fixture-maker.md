@@ -66,7 +66,7 @@ In Seazn, a newcomer can take a free bye with **Update draw** before the start. 
 
 A bracket is only half the job. You also need to know where and when each match happens.
 
-In Seazn you can place matches by hand or press **Auto-schedule**. The board will not put two matches on one court slot.
+In Seazn you can place matches by hand or press **Auto-schedule** under **Advanced**. The board will not put two matches on one court slot.
 
 ## What Seazn gives you for free
 

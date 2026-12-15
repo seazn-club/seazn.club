@@ -13,7 +13,8 @@ related: scheduling/ai-instructions, scheduling/ai-dates, scheduling/ai-review, 
 ## Open the console
 
 1. Open **Schedule**, then the **Board** tab.
-2. Select **✦ AI Schedule**. Its hint reads **Plan, refine or repair the schedule with AI**.
+2. Select **Advanced**, in the bar above the board. It is shut each time the board opens.
+3. Select **✦ AI Schedule**. Its hint reads **Plan, refine or repair the schedule with AI**.
 
 Three steps run along the top: **Brief**, **Schedule** and **Apply**. You ask in the brief, read the proposal on the Schedule step, and apply it if you are happy. The console plans times and courts only; it does not assign officials, which you do on the Officials tab. See [AI Officials](/help/scheduling/ai-officials).
 
@@ -28,7 +29,7 @@ Then choose a run type:
 
 - **Generate** builds a fresh timetable.
 - **Refine** adjusts the current proposal. It is switched off until you have one: **Refine needs a proposal first — generate one, then adjust it.**
-- **Repair** fixes just the matches that need it. When some do, the board offers **Fix with AI** with a line such as **2 fixtures need repair**.
+- **Repair** fixes just the matches that need it. When some do, open **Advanced**: a line such as **2 fixtures need repair** sits at the top of the panel, with a **Fix with AI** button.
 
 Before you run, the **Before you run** checklist shows what the planner will work with: **Courts**, **Session windows**, **Blackouts**, **Constraints**, **Movable fixtures** and **Pinned**. A warning links you to where to fix it, for example **No windows set — the AI treats any time as fair game.** with a **Set up** link.
 

@@ -11,6 +11,8 @@ A **scorer sheet** puts one day's matches on paper as cut-out cards, sorted by c
 
 On the competition's **Schedule** page, choose the **Day** next to the page title and press **Print scorer sheets**. You get one PDF with that day's matches from every division, sorted by court. A division's own schedule board has the same control and prints only that division.
 
+On a phone, the choices are folded behind one **Print scorer sheets** button under the page title. It is closed when the page opens. Select it to show **Day**, **Division**, **Court** and the print button, and any message about the print appears there too.
+
 - **Who can print:** owners and admins.
 - **Plans:** free on every plan.
 - **Which matches:** every match on that day that has a time and is still to play or in play. Matches with no time, byes and matches that are already over are left off.

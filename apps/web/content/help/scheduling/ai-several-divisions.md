@@ -11,7 +11,7 @@ The competition's own schedule board can plan several divisions at once. Divisio
 
 ## Plan together
 
-1. Open **Competition**, then **Schedule**, and select **✦ AI Schedule**.
+1. Open **Competition**, then **Schedule**, select **Advanced**, and then select **✦ AI Schedule**.
 2. Under **Divisions to schedule together**, pick the divisions. The list shows how many matches each one has to place, for example **15 fixtures to place**, and counts your picks as **2 of 2 selected**.
 3. Write one instruction for all of them in **What should the AI do?**
 4. Select **Check what this means**, then run the plan from the card that opens. The proposal is reviewed one division at a time.

@@ -1,13 +1,13 @@
 ---
 title: The schedule board
-description: Place matches on courts and times by hand, run Auto-schedule and its two follow-up passes, and see what the board refuses.
+description: Place matches on courts and times by hand, run Auto-schedule and its two follow-up passes from Advanced, move a whole day, and see what the board refuses.
 order: 1
 related: scheduling/locks, scheduling/undo, scheduling/constraints, scheduling/ai-scheduling
 ---
 
 The schedule board is where matches meet the clock. Open it from **Schedule**, on the **Board** tab. Each match is a card. **Board** puts courts across the top and time down the side, **Agenda** lists the matches by time, and **By division** is a third view. On a screen 640 px wide or narrower the board opens as **Agenda**, unless you have picked a view before.
 
-![The schedule board for a six-player league on a phone-width screen: a summary with four figures, the three pass buttons, and the Agenda view listing matches by time from 09:00.](/help/scheduling/board-agenda.webp "The board on a phone after Auto-schedule with play hours of 09:00 to 12:00: the summary, the three passes and the Agenda view.")
+![The schedule board for a six-player league on a phone-width screen: the Print scorer sheets button, a summary with four figures, the open Advanced panel with its three pass buttons, and the Agenda view listing matches by time from 09:00.](/help/scheduling/board-agenda.webp "The board on a phone after Auto-schedule with play hours of 09:00 to 12:00: the summary, the Advanced panel with the three passes, and the Agenda view.")
 
 ## Place a match by hand
 
@@ -18,13 +18,17 @@ A slot that already holds a match is switched off.
 
 ## Let the scheduler place the day
 
-Three buttons sit side by side. Their hint reads **Rebuild → fix clashes → tighten times. Locked cards stay put.** Each asks you to confirm first.
+The tools that move many matches at once sit behind **Advanced**, in the bar above the board. It is shut every time you open the board, so none of them can be pressed by accident. Select **Advanced** to open it. A note at the top reads **These tools move many matches at once. Times you set by hand can change unless the match is locked.**
+
+Three buttons sit side by side inside. Their hint reads **Rebuild → fix clashes → tighten times. Locked cards stay put.** Each asks you to confirm first.
 
 - **Auto-schedule** rebuilds the whole stage from scratch. With 15 matches waiting, the window reads **15 matches will be placed or moved.** Locked cards stay where they are, and the window says how many.
 - **Re-flow unlocked** places the matches still in the tray around everything already on the board. Nothing already placed moves, so it cannot fix a clash between two placed matches.
 - **Improve times** tightens the existing board. Pinned and locked matches keep their times. See [pinned slots and freezing](/help/scheduling/locks).
 
-If a pass has nothing it can do, the reason appears under the three buttons. With no courts to use it reads **Auto-schedule has no courts to use. Add courts, or pick them in the schedule settings, then press Auto-schedule again.** and links to **Add courts** (your sport may call them pitches or tables). With no match waiting for a time it says so, and points to **Generate fixtures** (**Draw round 1** for a Swiss) on the **Fixtures** tab.
+The panel also holds **✦ AI Schedule**, which [plans with AI](/help/scheduling/ai-scheduling). On a division's own board, in the **Board** view with one day showing, it holds **Whole day** as well: **−15m** and **+15m** move every match of the day you are looking at 15 minutes earlier or later. It asks first and says how many matches will move. A locked match stays where it is, so a whole-day move never shifts it.
+
+If a pass has nothing it can do, the reason appears beside the buttons, and the panel stays open so you see it. With no courts to use it reads **Auto-schedule has no courts to use. Add courts, or pick them in the schedule settings, then press Auto-schedule again.** and links to **Add courts** (your sport may call them pitches or tables). With no match waiting for a time it says so, and points to **Generate fixtures** (**Draw round 1** for a Swiss) on the **Fixtures** tab.
 
 When a run finishes, a summary appears above the board and says which pass produced it. **Optimised. These are the numbers the solver settled on.** means the optimiser finished. **Scheduled quickly, without the optimiser. The board is valid.** means the quick pass produced it, and the line under the figures says what happened, for example **Time ran out — 2 of 7 targets improved before the solver stopped.** When the optimiser could not run, the summary says why: **Scheduled quickly — the optimiser was busy. Try again for a better board.**
 
@@ -39,7 +43,7 @@ Set your play hours first: [scheduling constraints](/help/scheduling/constraints
 
 On the competition's own board (**Competition**, then **Schedule**), **Filter by division** shows a chip for each division. Pick one to see just that division.
 
-Whenever more than one unfinished stage is on the board, a **Stage** chooser appears: two divisions with one stage each, or one division with a league and its finals. The three passes run on the stage you pick. On the competition board its menu is named **Choose which stage to schedule**.
+Whenever more than one unfinished stage is on the board, a **Stage** chooser appears: two divisions with one stage each, or one division with a league and its finals. The three passes under **Advanced** run on the stage you pick. On the competition board its menu is named **Choose which stage to schedule**.
 
 ## What the board refuses
 

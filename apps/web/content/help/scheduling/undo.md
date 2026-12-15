@@ -29,7 +29,7 @@ Undo does not stop at a save point. With three save points on the list, one **Un
 Restore undoes each change made since the bookmark, one by one. The screen then says how many it undid, for example **Restored — undid 1 change.** If the board already matches, it says **Nothing to undo — the board is already at this save point.**
 
 > **Example**
-> You run **Auto-schedule** on a six-player league and save a point named before rain. You shift every match by 45 minutes. You select **Restore** and confirm. The screen says **Restored — undid 1 change.** and all 15 matches are back at their earlier times. Select **Restore** again and it says **Nothing to undo — the board is already at this save point.**
+> You run **Auto-schedule**, from **Advanced** on the board, on a six-player league and save a point named before rain. You shift every match by 45 minutes. You select **Restore** and confirm. The screen says **Restored — undid 1 change.** and all 15 matches are back at their earlier times. Select **Restore** again and it says **Nothing to undo — the board is already at this save point.**
 
 ### How many you can keep
 
