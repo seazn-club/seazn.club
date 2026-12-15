@@ -21,7 +21,7 @@ import { resolveFixtureCfg, type FixtureCfgSource } from "@/server/engine-db/fix
 import { resolveVenueTz } from "@/lib/tz";
 import { disambiguatedShorts } from "@/lib/public-site";
 import { resolveEntrantBadge } from "@/lib/entrant-badge";
-import { colourSteps } from "@/components/ui/namesake-colours";
+import { colourSteps, primaryColour } from "@/components/ui/namesake-colours";
 import { resolvePersonDisplayName, anyOptedOut, isEntrantNameMasked } from "@/lib/name-display";
 import { resolveSlotLabel, type SlotLabelLookup } from "@/lib/slot-label";
 import { getDictionary, toLocale } from "@/lib/i18n";
@@ -246,6 +246,43 @@ async function readSides(
   return { rows, maskedNames, maskedFlags };
 }
 
+/** The sides' read, plus the colour step of every namesake of the fixture's DIVISION (`readDivisionSides`). */
+interface DivisionSidesRead extends SidesRead {
+  /** P1 g5: `entrant id -> colour step` over the whole division, exactly what the hub and the division page rank. */
+  steps: ReadonlyMap<string, number>;
+}
+
+/**
+ * The two sides' read, ranked as the hub ranks them (P1 g5, re-review I1). A namesake's tile colour is its RANK among the division's
+ * entrants who share its name (`colourSteps`), so a match page that ranked only its two sides gave the later Ana her name's colour
+ * against Ben while the hub gave her step 1 - the other Ana's colour on her own match page and poster. So this reads the division's
+ * entrants (one statement; the fixture's two are among them) and masks them in one pass (one more, for their consents), then ranks
+ * exactly as `loadCompetitionHub` does: over the names as PUBLISHED (masking applied, departed entrants included) and leaving out an
+ * entrant with a colour of its own. The cost is the same two statements the two-id read made, over a longer list - never a read per
+ * entrant - and nothing at all when no entrant is seated (a bye against a bye has no tile to colour).
+ *
+ * `rows` is still only the fixture's own sides: `entrantStatuses` and the sides are built from them, not from the roster.
+ */
+export async function readDivisionSides(
+  sql: Sql,
+  fixture: Pick<PublicFixture, "division_id" | "home_entrant_id" | "away_entrant_id">,
+  division: { youth: boolean; playerNameDisplay: string | null },
+): Promise<DivisionSidesRead> {
+  const seated = new Set([fixture.home_entrant_id, fixture.away_entrant_id].filter((id): id is string => id !== null));
+  if (seated.size === 0) {
+    return { rows: [], maskedNames: new Map(), maskedFlags: new Map(), steps: new Map() };
+  }
+  const roster = await sql<SideRow[]>`
+    select id, kind, status, display_name, badge_url, team_display
+    from public_entrants_v where division_id = ${fixture.division_id}`;
+  const { names: maskedNames, flags: maskedFlags } =
+    roster.length > 0 ? await maskSideNames(sql, roster, division) : { names: new Map<string, string>(), flags: new Map<string, boolean>() };
+  const steps = colourSteps(
+    roster.map((r) => ({ id: r.id, name: maskedNames.get(r.id) ?? r.display_name, colour: primaryColour(r.team_display?.colors) })),
+  );
+  return { rows: roster.filter((r) => seated.has(r.id)), maskedNames, maskedFlags, steps };
+}
+
 /**
  * W2b Task 13 (X-DW-1) — the name of the side a double walkover's NEXT match was walked over to, or null. Read only for
  * a double walkover. The line must feed a next match (`feedsNextMatch`, D19 — the rule is that file's, not restated
@@ -301,7 +338,7 @@ async function readUnseatedForfeitLoser(
  *  test can drive it over hand-built entrant rows without a database. */
 export function buildSides(
   fixture: Pick<PublicFixture, "home_entrant_id" | "away_entrant_id" | "home_slot_label" | "away_slot_label">,
-  { rows, maskedNames, maskedFlags }: SidesRead,
+  { rows, maskedNames, maskedFlags, steps }: DivisionSidesRead,
   slot: (label: SlotLabel | null, seat: "home" | "away") => string,
   unseated: { readonly id: string; readonly seat: "home" | "away"; readonly read: SidesRead } | null,
 ): [SideT, SideT] {
@@ -351,14 +388,11 @@ export function buildSides(
   // R11 fix round, C9 — resolved TOGETHER, not independently: a collision
   // can only be seen — and broken — by comparing both sides at once.
   const [homeShort, awayShort] = disambiguatedShorts(home, away);
-  // P1 g5 — NAMESAKES: two sides who read as the same name wear different tiles (colour only, never a number on a public
-  // page). This page reads just the fixture's two entrants, so it ranks them as a PAIR by id — the hub's rule over the whole
-  // division, which agrees with it for the usual two namesakes. Only a seated side takes part: a slot sentence or the "?" of
-  // a lost entrant is no entrant. `colour` stays the entrant's own (the stream overlay reads it as a kit colour).
-  const steps = colourSteps(
-    [home, away].filter((s) => s.seated).map((s) => ({ id: s.entrantId, name: s.name, colour: s.colour })),
-  );
-
+  // P1 g5 — NAMESAKES: an entrant who shares a name with another of the division wears a different tile (colour only, never a
+  // number on a public page). The steps arrive ranked over the WHOLE division (`readDivisionSides`, the hub's own rule), so the
+  // entrant is the same colour here as on the hub, the division page and the poster that reads these sides. A seat with nobody in
+  // it, and the "?" of a lost entrant, are in no roster and so carry no step. `colour` stays the entrant's own (the stream overlay
+  // reads it as a kit colour).
   const wire = (s: SidePre, short: string): SideT => ({
     entrantId: s.entrantId,
     name: s.name,
@@ -524,7 +558,7 @@ export async function loadMatchCentre(
       player_name_display: ctx.division.playerNameDisplay,
     }),
     seatToName ? readFeeders() : null,
-    readSides(sql, fixture, { youth: ctx.division.youth, playerNameDisplay: ctx.division.playerNameDisplay }),
+    readDivisionSides(sql, fixture, { youth: ctx.division.youth, playerNameDisplay: ctx.division.playerNameDisplay }),
     askOnline ? readOnlineGame() : { onlineGameInPlay: false, onlineGameStarting: false },
   ]);
 

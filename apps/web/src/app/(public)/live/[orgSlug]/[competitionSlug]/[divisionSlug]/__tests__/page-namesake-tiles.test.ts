@@ -32,7 +32,7 @@ const SEATS = [
   { id: "b5", name: "Ben Jones" },
 ] as const;
 
-const entrant = (seat: (typeof SEATS)[number], seed: number): PublicEntrant =>
+const entrant = (seat: { id: string; name: string }, seed: number): PublicEntrant =>
   ({
     id: seat.id, division_id: "d1", kind: "individual", display_name: seat.name, seed,
     status: "confirmed", members: [], team_display: null, badge_url: null,
@@ -82,7 +82,48 @@ function elements(node: unknown, out: ReactElement[] = []): ReactElement[] {
 
 const tiles = (markup: string): string[] => [...markup.matchAll(/background:(#[0-9a-f]{6})/gi)].map((m) => m[1]!.toLowerCase());
 
+// Three namesake TEAMS of one name, ids n1 < n5 < n9 - the first holding club colours. The hub ranks the two that are
+// palette-painted (n5 -> 0, n9 -> 1) and leaves the club's out; this page must rank the same way, or the one table is coloured
+// differently on two pages (re-review m1).
+const clubTeam = (id: string, seed: number, colors: unknown): PublicEntrant =>
+  ({
+    ...entrant({ id, name: "Ana Silva" }, seed), kind: "team",
+    team_display: { club_id: null, club_name: null, logo_path: null, colors },
+  }) as unknown as PublicEntrant;
+const withEntrants = (entrants: PublicEntrant[]) => {
+  const base = divisionData();
+  return {
+    ...base,
+    entrants,
+    standings: [
+      {
+        ...base.standings[0]!,
+        rows: entrants.map((e, i) => ({
+          entrantId: e.id, played: 1, won: 1, drawn: 0, lost: 0, points: 2, metrics: { gf: 3, ga: 1, gd: 2 }, rank: i + 1,
+        })),
+      },
+    ],
+  };
+};
+
 describe("public division page — namesakes wear different tiles in the table and the results grid", () => {
+  it("a namesake with a club colour of its own takes no rank: the page ranks as the hub does (n5 keeps the name's colour, n9 steps once)", async () => {
+    getPublicDivision.mockResolvedValue(
+      withEntrants([clubTeam("n9", 1, null), clubTeam("n5", 2, null), clubTeam("n1", 3, { home_primary: "#123456" })]),
+    );
+    const all = elements(await renderEveryTab({ orgSlug: "test-org", competitionSlug: "test-comp", divisionSlug: "open" }));
+    const tables = all.filter((el) => el.type === StandingsTable);
+    expect(tables, "one StandingsTable for the one league stage").toHaveLength(1);
+    // Ranking WITH the club colour left in would give n1 -> 0, n5 -> 1, n9 -> 2, i.e. { n5: 1, n9: 2 }.
+    expect((tables[0]!.props as { entrantColourSteps?: unknown }).entrantColourSteps).toEqual({ n9: 1 });
+    // An unpaintable colour is no colour at all: it takes a rank like any palette-painted entrant.
+    getPublicDivision.mockResolvedValue(
+      withEntrants([clubTeam("n9", 1, null), clubTeam("n5", 2, null), clubTeam("n1", 3, { home_primary: "puce" })]),
+    );
+    const bad = elements(await renderEveryTab({ orgSlug: "test-org", competitionSlug: "test-comp", divisionSlug: "open" }));
+    expect((bad.filter((el) => el.type === StandingsTable)[0]!.props as { entrantColourSteps?: unknown }).entrantColourSteps).toEqual({ n5: 1, n9: 2 });
+  });
+
   it("the standings table is handed the steps: 'Ana Silva' twice, then 'Ben Jones' unchanged", async () => {
     getPublicDivision.mockResolvedValue(divisionData());
     const all = elements(await renderEveryTab({ orgSlug: "test-org", competitionSlug: "test-comp", divisionSlug: "open" }));

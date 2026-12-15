@@ -73,6 +73,26 @@ function elements(node: unknown, out: ReactElement[] = []): ReactElement[] {
 }
 
 describe("embed standings widget — namesakes wear different tiles", () => {
+  it("a namesake with a club colour of its own takes no rank, as on the hub and the division page (n5 keeps the name's colour, n9 steps once)", async () => {
+    const data = payload();
+    const club = (id: string, colors: unknown) =>
+      ({ ...data.entrants[0]!, id, kind: "team", team_display: { club_id: null, club_name: null, logo_path: null, colors } }) as unknown as PublicEntrant;
+    const entrants = [club("n9", null), club("n5", null), club("n1", { home_primary: "#123456" })];
+    embedDivisionData.mockResolvedValue({
+      ok: true,
+      data: {
+        ...data,
+        entrants,
+        standings: [{ ...data.standings[0]!, rows: entrants.map((e, i) => ({ ...data.standings[0]!.rows[0]!, entrantId: e.id, rank: i + 1 })) }],
+      },
+    });
+    const root = await EmbedWidgetPage({ params: Promise.resolve({ id: "d1", widget: "standings" }) });
+    const tables = elements(root).filter((el) => el.type === StandingsTable);
+    expect(tables, "one StandingsTable for the one league stage").toHaveLength(1);
+    // Ranking WITH the club colour left in would give n1 -> 0, n5 -> 1, n9 -> 2, i.e. { n5: 1, n9: 2 }.
+    expect((tables[0]!.props as { entrantColourSteps?: unknown }).entrantColourSteps).toEqual({ n9: 1 });
+  });
+
   it("its StandingsTable is handed the steps: n9 steps once, n1 and the unique name do not", async () => {
     embedDivisionData.mockResolvedValue({ ok: true, data: payload() });
     const root = await EmbedWidgetPage({ params: Promise.resolve({ id: "d1", widget: "standings" }) });

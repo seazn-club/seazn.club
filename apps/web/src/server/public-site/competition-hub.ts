@@ -38,7 +38,7 @@ import type { MessageKey } from "@/lib/messages";
 import { disambiguatedShorts, matchPhase, matchStrength } from "@/lib/public-site";
 import { courtSubLines, scoreLevels } from "@/lib/score/levels";
 import { resolveEntrantBadge } from "@/lib/entrant-badge";
-import { colourSteps } from "@/components/ui/namesake-colours";
+import { colourSteps, primaryColour } from "@/components/ui/namesake-colours";
 import { isEntrantNameMasked, playerLinkId, resolvePersonDisplayName } from "@/lib/name-display";
 import { renderProse } from "@/lib/prose";
 import { formatPublicInstant } from "@/lib/public-date-locale";
@@ -701,14 +701,6 @@ function wireTitle(t: BracketTitleRead): DivisionTitleWireT {
 }
 
 // ------------------------------------------------------------ the document
-
-/** `team_display_v.colors.home_primary` — never `.primary`, a key nothing
- *  writes (ruling 15, and `match-centre-load.ts` says the same). */
-function primaryColour(colors: unknown): string | null {
-  if (typeof colors !== "object" || colors === null) return null;
-  const primary = (colors as { home_primary?: unknown }).home_primary;
-  return typeof primary === "string" && primary !== "" ? primary : null;
-}
 
 function resolveModuleOrNull(sportKey: string, moduleVersion: string): AnySportModule | null {
   try {

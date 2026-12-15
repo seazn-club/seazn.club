@@ -278,6 +278,24 @@ describe("matchPosterModel — the tile paint, which is the whole of Option A", 
     expect(m.sides[0].bg).not.toBe(m.sides[1].bg);
   });
 
+  it("P1 g5: a namesake playing a DIFFERENT name still wears her division step (I1) - the poster reads the step, never the opponent", () => {
+    // The step is ranked over the whole division by the loader, so an Ana with step 1 against Ben carries it into the poster; if
+    // the poster derived her tile from the pair it would paint her the name's colour, which is the OTHER Ana's.
+    const m = matchPosterModel(
+      input({
+        header: header({
+          sides: [
+            { ...side({ name: "Ana Silva", short: "ANA", colour: null }), colourStep: 1 },
+            side({ name: "Ben Jones", short: "BEN", colour: null }),
+          ],
+        }),
+      }),
+    );
+    expect(m.sides[0].bg).toBe(monogramInk(autoColour("Ana Silva", 1))!.bg);
+    expect(m.sides[0].bg, "not the name's own colour").not.toBe(monogramInk(autoColour("Ana Silva"))!.bg);
+    expect(m.sides[1].bg).toBe(monogramInk(autoColour("Ben Jones"))!.bg);
+  });
+
   it("a colour an organiser CHOSE is never stepped, even when both sides chose the same one", () => {
     // The other half of the rule: a derived colour is nobody's identity and may
     // move; a chosen one is, and two clubs in the same navy is the fixture.

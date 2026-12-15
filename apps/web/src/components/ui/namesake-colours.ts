@@ -96,3 +96,15 @@ export function colourSteps(entrants: readonly (Named & { colour?: string | null
   }
   return steps;
 }
+
+/**
+ * An entrant's OWN colour as a producer of a namesake ranking reads it off `team_display_v.colors`: the club's `home_primary`
+ * (ruling 15: never `.primary`, a key nothing writes), or null when it has none. ONE reading for every producer - the hub, the
+ * division page, the embed and the match page - because the rank rule is "an entrant with a colour of its own takes no rank",
+ * and two readings of "has a colour" would rank the same entrants differently on two pages.
+ */
+export function primaryColour(colors: unknown): string | null {
+  if (typeof colors !== "object" || colors === null) return null;
+  const primary = (colors as { home_primary?: unknown }).home_primary;
+  return typeof primary === "string" && primary !== "" ? primary : null;
+}
