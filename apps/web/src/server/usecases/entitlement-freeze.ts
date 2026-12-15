@@ -321,8 +321,8 @@ export function selectFrozen(
   return new Set(sorted.slice(Math.max(limit, 0)).map((c) => c.id));
 }
 
-/** Most recently active first; ties on id, so the same inputs always rank the same way. The competition_frozen_at migration's backfill restates it in SQL
- *  (milliseconds, uuid order), and `competition-freeze-backfill.test.ts` holds the two together. */
+/** Most recently active first; ties on id, so the same inputs always rank the same way. The competition_frozen_at migration's one-off backfill
+ *  restated it in SQL (milliseconds, uuid order); that migration has run everywhere, so nothing replays it now. */
 function byActivity(a: FreezeCandidate, b: FreezeCandidate): number {
   const ta = new Date(a.lastActiveAt).getTime();
   const tb = new Date(b.lastActiveAt).getTime();
