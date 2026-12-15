@@ -121,17 +121,20 @@ Build before Task 14: both change the same screen. Owner picked A. Reference pic
 - [ ] One e2e: from Fixtures press Schedule, open Courts, go back to Fixtures; print through the pop-up.
 - [ ] Commit `feat(division): the schedule is a tab`.
 
-### Task 14: Add a court from the board; open on the event day (#98, #94)
+### Task 14: Add a court in the picker; the board's opening day (#98, #94)
 
-**Files:** `components/v2/board/board-grid.tsx` (court header), `components/v2/shared/court-multi-picker.tsx` (~274), `components/v2/schedule-board.tsx` (day choice ~982), dictionaries. Test: a pure test for the day choice; the court e2e spec.
+Cut down by the owner on 2026-12-15, because Task 13b puts Courts one press from the board. No "+ Add court" on the board itself.
 
-**Interfaces:** Produces `openingDay(i: { proposalDay: string | null; firstMatchDay: string | null; divisionStart: string | null; competitionStart: string | null; today: string }): string`, first non-null in that order.
+**Files:** `components/v2/shared/court-multi-picker.tsx` and its three callers, `components/v2/schedule-board.tsx` (`days`, `day`), dictionaries, help. Test: a pure test for the opening day; the court picker e2e spec.
 
-- [ ] Failing test: each of the five inputs wins when those before it are null.
-- [ ] In the court picker, "+ Add court" sits after the court buttons inside an opened venue. `courtGroups` leaves out a venue with no courts today, so the picker must list those venues too ("No courts yet"), or the first court of a new venue cannot be added there. Other users of `courtGroups` keep their behaviour.
-- [ ] Implement. "+ Add court" reuses the Directory's court form and its create action (find it; do not write a second form), then adds the new court to the division's picked courts. Editors only.
-- [ ] e2e: add a court from the board; its column appears.
-- [ ] Commit `feat(board): add a court in place, open on the event day`.
+**Interfaces:** Produces `openingDay(i: { matchDays: readonly string[]; divisionStart: string | null; competitionStart: string | null; today: string }): string`: today when today has a match, else the first match day, else the division's start, else the competition's start, else today.
+
+- [ ] Failing test for `openingDay`, one case per step of that order.
+- [ ] The board opens on that day. "Today" is read in the zone the board draws its days in. The present rules for keeping or leaving a day once the board is open do not change.
+- [ ] The picker lists a venue with no courts ("No courts yet"). Other users of `courtGroups` keep their behaviour: a venue with no courts still does not count in `needsCourtChoice`.
+- [ ] "+ Add court" sits after the court buttons inside an opened venue. It reuses the Directory's create action (`components/v2/venues-panel.tsx`), never a second one; the new court is picked at once. Only for people who may add courts in the Directory. The plan's court limits apply and say why.
+- [ ] e2e: add a court in the picker, save, its column shows on the board.
+- [ ] Commit `feat(courts): add a court in the picker, open the board on the right day`.
 
 ### Task 15: Match Day shows this event's courts (#93)
 
