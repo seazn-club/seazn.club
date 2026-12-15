@@ -168,11 +168,15 @@ test("Pro sale: the public pricing card and the home stub say 'for new subscribe
     await expect(card.getByTestId("price-was")).toHaveText(money(proMinor("annual")));
     await expect(card.getByTestId("price-now")).toHaveText(money(salePayMinor(proMinor("annual"), PRO_PERCENT)));
     await expect(card.getByTestId("discount-chip")).toHaveText(chipText(PRO_PERCENT));
+    // Task 12: every price carries its period. The yearly headline (the sale price's own box: `price-now` and the suffix beside it) says
+    // "/yr", the dictionary's own word, and the monthly one below does not.
+    await expect(card.getByTestId("price-now").locator("xpath=.."), "the yearly headline says /yr").toContainText(en("billing.perYr"));
     await expect(card.locator("[data-pro-sale-line]")).toHaveText(proFirstLine("annual", PRO_PERCENT));
     // ...and the toggle moves the line to the monthly one (a second state of the same card).
     await card.locator("[data-annual-toggle]").click();
     await expect(card.locator("[data-pro-sale-line]")).toHaveText(proFirstLine("monthly", PRO_PERCENT));
     await expect(card.getByTestId("price-now")).toHaveText(money(salePayMinor(proMinor("monthly"), PRO_PERCENT)));
+    await expect(card.getByTestId("price-now").locator("xpath=.."), "the monthly headline does not say /yr").not.toContainText(en("billing.perYr"));
     // ANOTHER PRODUCT: the pass's switch is off, so its ticket is plain beside Pro's sale.
     await expectNoSale(passStubOnPricing(page), "pricing pass ticket while only Pro is on sale");
 
@@ -294,6 +298,121 @@ test("UpgradeGate card and the pass buy page quote the sale; off, they quote the
     await page.goto(href!);
     await expect(page.locator("[data-pass-ticket]")).toContainText(passList());
     await expect(page.locator("[data-pass-ticket]")).not.toContainText(chipText(PASS_PERCENT));
+  } finally {
+    await ctx.close();
+    await clearDiscountsSql();
+  }
+});
+
+// STALE SALE (plan & billing redesign, Task 5). The competition layout renders the Pro sale ONCE, and a layout is kept while a visitor moves
+// between the pages below it, so what it drew can be older than the visit: a sale switched off since kept being quoted by the paywall, a price
+// the checkout no longer charges. The provider now asks `GET /api/billing/sale-percents?org=<slug>` on mount and on every navigation and shows
+// that answer over the layout's. Both halves are proven through the real producer and consumer: the real route (switched with `setDiscountSql`),
+// the real provider, and the gate card a community owner meets at the division cap.
+const GATE = '[data-pass-gate][data-feature="divisions.per_competition.max"]';
+
+/** Fill the community division cap through the API, so the next create meets the gate. Returns the cap it filled. */
+async function fillDivisionCap(page: Page, rig: FreeRig): Promise<number> {
+  const cap = await planCapSql("divisions.per_competition.max", "community");
+  if (typeof cap !== "number") throw new Error(`divisions.per_competition.max must be a finite cap for community, got ${String(cap)}`);
+  for (let n = 1; n <= cap; n++) {
+    const d = await apiJson(page.request, `/api/v1/competitions/${rig.compId}/divisions`, "POST", { name: `Division ${n}`, ...GENERIC });
+    expect(d.status, `division ${n} of ${cap} on a community competition`).toBe(201);
+  }
+  return cap;
+}
+
+/** On the new-division form: submit one more division and return the gate card the cap raises. */
+async function meetGate(page: Page): Promise<Locator> {
+  await page.getByPlaceholder("U16 Boys T20").fill("Gate Trigger");
+  await page.getByRole("button", { name: "Review", exact: true }).click();
+  await page.getByRole("button", { name: "Create division" }).click();
+  const gate = page.locator(GATE);
+  await expect(gate).toBeVisible({ timeout: 30_000 });
+  return gate;
+}
+
+test("stale sale: a sale switched off after the competition layout rendered is not quoted on the next page inside it", async ({ browser }) => {
+  const cap = await planCapSql("divisions.per_competition.max", "community");
+  if (typeof cap !== "number") throw new Error(`divisions.per_competition.max must be a finite cap for community, got ${String(cap)}`);
+  test.setTimeout(budget({ navs: 8, acts: cap + 10 }) + 30_000);
+  await clearDiscountsSql();
+  const { ctx, page, rig } = await owner(browser, "stale");
+  try {
+    await fillDivisionCap(page, rig);
+    const home = `/o/${rig.orgSlug}/c/${rig.compSlug}`;
+    const terms = async () =>
+      (await apiJson<{ pro_percent: number | null; pro_months: number | null; pass_percent: number | null }>(page.request, `/api/billing/sale-percents?org=${rig.orgSlug}`)).data;
+
+    // The route itself reads per request: ON, then OFF, with nothing cached between.
+    await setDiscountSql("pro", PRO_PERCENT, `${SEED_COUPON}_pro`);
+    expect((await terms())?.pro_percent, "the route quotes the Pro sale while it is on").toBe(PRO_PERCENT);
+
+    // First arrival is a HARD load of the competition's home, so the layout renders with the sale ON; every move after it is soft (a marker
+    // that lives only as long as this document proves no reload happened).
+    await page.goto(home);
+    await page.evaluate(() => {
+      (window as unknown as { __staleSale?: number }).__staleSale = 1;
+    });
+    const intoNewDivision = async (): Promise<Locator> => {
+      await page.getByTestId("desk-add-division").first().click();
+      await page.waitForURL((u) => u.pathname === `${home}/d/new`, { timeout: NAV_MS });
+      return meetGate(page);
+    };
+
+    let gate = await intoNewDivision();
+    await expect(gate.locator("[data-pro-sale-trial]"), "the sale is quoted while it is on").toHaveCount(1);
+
+    // Switched off behind the visitor's back, then a soft navigation inside the competition: back to its home, and on to the form again.
+    await clearDiscountsSql();
+    expect((await terms())?.pro_percent, "the route reads the switch again: no sale now").toBeNull();
+    await page.goBack();
+    await page.waitForURL((u) => u.pathname === home, { timeout: NAV_MS });
+    gate = await intoNewDivision();
+    await expect(gate.locator("[data-pro-sale-trial]"), "the sale is no longer quoted after it was switched off").toHaveCount(0);
+    await expect(gate.locator("[data-pass-cta]"), "the pass's own button is still there").toBeVisible();
+    expect(
+      await page.evaluate(() => (window as unknown as { __staleSale?: number }).__staleSale),
+      "anti-vacuity: every move was soft, the layout was never re-rendered by a reload",
+    ).toBe(1);
+  } finally {
+    await ctx.close();
+    await clearDiscountsSql();
+  }
+});
+
+test("stale sale: the answer the client fetches replaces the sale the server painted first", async ({ browser }) => {
+  const cap = await planCapSql("divisions.per_competition.max", "community");
+  if (typeof cap !== "number") throw new Error(`divisions.per_competition.max must be a finite cap for community, got ${String(cap)}`);
+  test.setTimeout(budget({ navs: 6, acts: cap + 10 }) + 30_000);
+  await clearDiscountsSql();
+  const { ctx, page, rig } = await owner(browser, "fetch");
+  try {
+    await fillDivisionCap(page, rig);
+    await setDiscountSql("pro", PRO_PERCENT, `${SEED_COUPON}_pro`);
+    const form = `/o/${rig.orgSlug}/c/${rig.compSlug}/d/new`;
+
+    // POSITIVE PAIR: with the real route and the sale on, the gate quotes it (the first paint and the answer agree).
+    await page.goto(form);
+    await expect(
+      (await meetGate(page)).locator("[data-pro-sale-trial]"),
+      "premise: the sale is on, so the gate quotes it",
+    ).toHaveCount(1);
+
+    // The server's first paint STILL says sale (the row is on), but the answer the client fetches says there is none: the fetched one wins.
+    let asked = 0;
+    await page.route("**/api/billing/sale-percents*", async (route) => {
+      asked += 1;
+      await route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify({ ok: true, data: { pro_percent: null, pro_months: null, pass_percent: null } }),
+      });
+    });
+    await page.goto(form);
+    const gate = await meetGate(page);
+    await expect(gate.locator("[data-pro-sale-trial]"), "the fetched answer (no sale) replaces the layout's percent").toHaveCount(0);
+    expect(asked, "anti-vacuity: the page asked the route, and was answered by the test").toBeGreaterThan(0);
   } finally {
     await ctx.close();
     await clearDiscountsSql();

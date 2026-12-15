@@ -626,6 +626,128 @@ test("the cards panel lists a physical card once, badges the card that is charge
   }
 });
 
+/**
+ * The redesigned Plan & Billing page on a REAL sandbox subscription (plan-billing-redesign PR 6, Task 16): the page as a Pro payer with a
+ * card and a live monthly plan sees it, and the two refusals the billing screens used to print raw (local-walk finding F6: Stripe's
+ * "No such coupon: 'x'" shown to a payer reading Spanish). Every other Stripe-free test in this file stops at a guard before Stripe is
+ * asked; this one needs Stripe to ANSWER, because `#payment-invoices`, the interval switch and the promo link render only from a real read.
+ *
+ * The refusals are FORCED with `page.route` on the two routes the controls call, so the sentence the server would send is the test's own
+ * and the assertion is on what the screen does with it: the dictionary's sentence (read from en/ui.json) is shown, the raw one is not. Each
+ * is paired with the unforced call on the same control, so a localised sentence cannot be there merely because the control always prints one.
+ *
+ * Run with the sandbox key in the spec's own environment, as the saved-cards test does. It FAILS, never skips, without one.
+ */
+test("a Pro payer on a real subscription: the sections sit in their order and columns, the promo code is behind a link, and a refused preview or promo shows the localised sentence, never the server's", async ({
+  page,
+  request,
+}: {
+  page: Page;
+  request: APIRequestContext;
+}) => {
+  test.setTimeout(budget(4, 14) + 60_000);
+  const stripe = sandboxStripe();
+  const [prices] = await withDb((sql) => sql<{ monthly: string | null; annual: string | null }[]>`
+    select stripe_price_id_monthly as monthly, stripe_price_id_annual as annual from plans where key = 'pro'`);
+  test.skip(!prices?.monthly || !prices?.annual, "plans.pro has no Stripe prices - run `npm run stripe:sync`");
+  const seeded = await seedStray(request, { plan: "pro", label: "T16-forced" });
+  const groupId = await orgGroupIdSql(seeded.orgId);
+  const email = `delivered+t16-forced-${randomUUID().slice(0, 8)}@resend.dev`;
+  const customer = await stripe.customers.create({ name: "T16 forced failures", email, metadata: { e2e: "settings-billing-panels" } });
+  try {
+    // A REAL active monthly subscription with a card on file (the event-pass.spec.ts U14 / admin-extra-org-places recipe).
+    const pm = await stripe.paymentMethods.attach("pm_card_visa", { customer: customer.id });
+    await stripe.customers.update(customer.id, { invoice_settings: { default_payment_method: pm.id } });
+    const sub = await stripe.subscriptions.create({
+      customer: customer.id,
+      items: [{ price: prices!.monthly!, quantity: 1 }],
+      currency: "usd",
+      metadata: { org_id: seeded.orgId, subscription_id: groupId },
+    });
+    expect(sub.status, "premise: the sandbox subscription is live").toBe("active");
+    await withDb((sql) => sql`
+      update subscriptions
+         set stripe_subscription_id = ${sub.id}, stripe_customer_id = ${customer.id}, status = 'active', plan_key = 'pro', quantity_paid = 1
+       where id = ${groupId}`);
+
+    await page.goto(routes.billing(seeded.slug));
+    const summary = page.getByTestId("billing-summary");
+    await expect(summary).toBeVisible({ timeout: NAV_MS });
+
+    // THE SECTIONS, in DOM order, with the payment section back now that Stripe answers; the card sits inside it, the page is in two columns
+    // at this (desktop) width, and the summary names the card that Stripe holds.
+    const order = await page.evaluate(() => {
+      const ids = ["your-plan", "billing-group", "payment-invoices", "event-pass"].filter((id) => document.getElementById(id) !== null);
+      return ids.sort((a, b) => (document.getElementById(a)!.compareDocumentPosition(document.getElementById(b)!) & Node.DOCUMENT_POSITION_FOLLOWING ? -1 : 1));
+    });
+    expect(order.slice(0, 3), "Your plan, Who's on this bill, Payment and invoices (Event Pass follows when there is one)").toEqual(["your-plan", "billing-group", "payment-invoices"]);
+    await expect(page.locator("#payment-invoices #payment-methods"), "the card section is inside Payment and invoices").toHaveCount(1);
+    const left = (await page.getByTestId("billing-col-left").boundingBox())!;
+    const right = (await page.getByTestId("billing-col-right").boundingBox())!;
+    expect(right.x, "two columns at desktop width: the right column sits beside the left").toBeGreaterThanOrEqual(left.x + left.width - 1);
+    await expect(summary.getByTestId("billing-summary-card")).toContainText(
+      ui("billing.summary.cardEnding", { brand: "Visa", last4: pm.card!.last4 }),
+    );
+    // A card on a live subscription: the summary's one action is the link down to Your plan, never a second Cancel.
+    await expect(summary.getByRole("link", { name: ui("billing.summary.changePlan") })).toHaveAttribute("href", "#your-plan");
+
+    // THE PROMO CODE is a quiet link (no input standing on the page); opening it reveals the input, and Never mind puts it back.
+    const promo = page.getByTestId("promo-box");
+    await expect(promo, "one promo control").toHaveCount(1);
+    await expect(promo, "closed, it is the link").toHaveText(ui("billing.promo.link"));
+    await expect(page.getByLabel(ui("billing.promo.placeholder")), "no input while the link is closed").toHaveCount(0);
+    await promo.click();
+    const code = page.getByLabel(ui("billing.promo.placeholder"));
+    await expect(code, "the link reveals the input").toBeVisible();
+    await page.getByRole("button", { name: ui("billing.promo.cancel") }).click();
+    await expect(page.getByLabel(ui("billing.promo.placeholder"))).toHaveCount(0);
+
+    // FORCED 502 on the promo route: the screen shows its own "Could not apply the code", never the server's sentence.
+    const RAW_PROMO = "No such coupon: 'x'";
+    let promoAsked = 0;
+    await page.route("**/api/billing/promo", async (route) => {
+      promoAsked += 1;
+      await route.fulfill({ status: 502, contentType: "application/json", body: JSON.stringify({ ok: false, error: RAW_PROMO }) });
+    });
+    await page.getByTestId("promo-box").click();
+    await page.getByLabel(ui("billing.promo.placeholder")).fill("x");
+    await page.getByRole("button", { name: ui("billing.promo.apply"), exact: true }).click();
+    await expect(page.getByText(ui("billing.promo.error")), "the localised sentence is shown").toBeVisible({ timeout: READ_MS });
+    await expect(page.getByText(RAW_PROMO), "the server's sentence is never rendered").toHaveCount(0);
+    expect(promoAsked, "anti-vacuity: the forced answer was the one the page got").toBe(1);
+    // POSITIVE PAIR: unforced, the same control and a code Stripe really does not know reaches the route's own refusal, and the page names it
+    // in ITS sentence ("That code isn't valid"), which is not the generic one above: the control prints what the refusal says, not one fixed line.
+    await page.unroute("**/api/billing/promo");
+    await page.getByLabel(ui("billing.promo.placeholder")).fill("NOSUCHCODE-T16");
+    await page.getByRole("button", { name: ui("billing.promo.apply"), exact: true }).click();
+    await expect(page.getByText(ui("billing.promo.invalid")), "a real refusal is named in its own localised sentence").toBeVisible({ timeout: READ_MS });
+    await expect(page.getByText(/No such (promotion|coupon)/i), "and Stripe's wording is still not on the page").toHaveCount(0);
+
+    // FORCED 502 on the interval switch's preview.
+    const RAW_PREVIEW = "Stripe exploded: invoices.createPreview 502";
+    let previewAsked = 0;
+    await page.route("**/api/billing/interval/preview*", async (route) => {
+      previewAsked += 1;
+      await route.fulfill({ status: 502, contentType: "application/json", body: JSON.stringify({ ok: false, error: RAW_PREVIEW }) });
+    });
+    await page.getByRole("button", { name: ui("billing.intervalChange.toYearly") }).click();
+    await expect(page.getByText(ui("billing.error.preview")), "the localised preview sentence is shown").toBeVisible({ timeout: READ_MS });
+    await expect(page.getByText(RAW_PREVIEW), "the server's sentence is never rendered").toHaveCount(0);
+    expect(previewAsked, "anti-vacuity: the forced answer was the one the page got").toBe(1);
+    // POSITIVE PAIR: unforced, the same click reaches the real sandbox preview and the page offers to confirm the switch.
+    await page.unroute("**/api/billing/interval/preview*");
+    await page.getByRole("button", { name: ui("billing.intervalChange.toYearly") }).click();
+    await expect(page.getByRole("button", { name: ui("billing.intervalChange.confirm") }), "a real preview offers the confirm").toBeVisible({ timeout: READ_MS });
+    await expect(page.getByText(ui("billing.error.preview"))).toHaveCount(0);
+  } finally {
+    await withDb(async (sql) => {
+      await sql`update subscriptions set stripe_subscription_id = null, stripe_customer_id = null where id = ${groupId}`;
+    }).catch(() => undefined);
+    // Deleting the customer cancels its subscription with it.
+    await stripe.customers.del(customer.id).catch(() => undefined);
+  }
+});
+
 test("the promo route refuses three distinct ways before it can reach Stripe, and the box is absent while the Stripe read is", async ({
   page,
   request,
