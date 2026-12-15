@@ -41,6 +41,7 @@ Every "today" below was read in the code at a7c70eb075. None of it was checked b
 | D9 | #278 and #279 on the Entrants tab | index1 builds that tab's search and paging, because it is already changing that list. This batch does standings and fixtures. | This batch does all three |
 | D10 | Locked matches | Reproduce first. On this branch, only name the locked match that blocks the others. The placement fix is in the engine and follows as its own release. | Hold this branch for the engine release |
 | D11 | Court picker | Venues that open in place, with one search box; heading "Pick courts". "Add court" is kept for creating a new court. | Venue list beside the chosen venue's courts |
+| D12 | Whole-day move | Locked matches stay where they are; the dialog says how many. The help pages say so too (Task 4). | Move every match of the day, locked ones included |
 
 ## Design
 
