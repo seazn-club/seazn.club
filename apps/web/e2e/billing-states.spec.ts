@@ -1,5 +1,6 @@
 import { test, expect, type Page } from "@playwright/test";
-import { TAG, apiJson, communityLimit, setOrgSubscriptionSql, setOwnerStaffSql } from "./helpers";
+import { TAG, apiJson, communityLimit, setOrgSubscriptionSql, setOwnerStaffSql, splitOrgIntoOwnGroupSql } from "./helpers";
+import { en } from "./discount-kit";
 
 // Subscription lifecycle states Stripe normally owns (trialing, past_due) —
 // forced via SQL so the app-wide billing banner and CTAs can be asserted
@@ -69,6 +70,80 @@ test.describe.serial("billing lifecycle states", () => {
 
     await page.goto("/settings/billing");
     await expect(page.getByText(/past.due/i).first()).toBeVisible({ timeout: 20_000 });
+  });
+
+  // F7 (plan & billing redesign, Task 7): a trial with no card has TWO different states and the old page drew one of them for both. A LIVE
+  // trial counts its days down and says when a card is needed by; a LAPSED trial (past its one-day grace, so the resolver reads Community)
+  // is told it ended and is offered the way back, with no countdown. Same org, same fixture row: only `trial_end` moves, so the two arms
+  // genuinely disagree. The rig has no Stripe, so neither arm has a card subscription to add a card to: the summary offers Downgrade (live)
+  // or "Subscribe to restore" (lapsed), never an "Add a card" link that would anchor to a payment section that is not drawn. The arm WITH a
+  // Stripe answer (where Add a card is offered) is walked in walkthrough/settings-billing-panels.spec.ts.
+  test("F7: a lapsed trial with no card is told it ended and offered the way back; a live one counts its days down and is not", async ({ page }) => {
+    await activate(page);
+    await splitOrgIntoOwnGroupSql(orgId);
+    const day = 24 * 60 * 60_000;
+    const liveEnd = new Date(Date.now() + 3 * day).toISOString();
+    const lapsedEnd = new Date(Date.now() - 3 * day).toISOString();
+    const dateOf = (iso: string) => new Date(iso).toLocaleDateString("en", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" });
+    // The sentences' fixed halves, from the dictionary: the part of each before its first slot.
+    const noteLead = en("billing.lapsed.trialNote", { plan: "Pro", date: "\u0000" }).split("\u0000")[0]!;
+    const countdownTail = en("billing.trialRemaining.other", { count: 0 }).replace("0", "").trim();
+    const addBeforeLead = en("billing.summary.addBefore", { date: "\u0000" }).split("\u0000")[0]!.trim();
+    const restore = en("billing.lapsed.cta", { plan: "Pro" });
+    const summary = page.getByTestId("billing-summary");
+    let checked = 0;
+
+    // LIVE trial, no card.
+    await setOrgSubscriptionSql(orgId, { plan_key: "pro", status: "trialing", trial_end: liveEnd, stripe_subscription_id: null });
+    await page.goto("/settings/billing");
+    await expect(summary).toBeVisible({ timeout: 20_000 });
+    await expect(summary, "live: the trialing chip").toContainText(en("billing.status.trialing"));
+    await expect(summary, "live: the countdown").toContainText(en("billing.trialRemaining.other", { count: 3 }));
+    await expect(summary.getByTestId("billing-summary-card"), "live: when a card is needed by").toContainText(en("billing.summary.addBefore", { date: dateOf(liveEnd) }));
+    await expect(summary, "live: no 'trial ended' note").not.toContainText(noteLead);
+    await expect(summary.getByRole("button", { name: en("billing.downgrade.button") }), "live: the action is Downgrade").toHaveCount(1);
+    await expect(summary.getByRole("link", { name: restore }), "live: nothing to restore").toHaveCount(0);
+    await expect(summary.getByRole("link", { name: en("billing.summary.addCard") }), "live, no Stripe: no Add a card to anchor").toHaveCount(0);
+    await expect(page.locator("#upgrade"), "live: the paid plan draws no upgrade card").toHaveCount(0);
+    checked += 8;
+
+    // LAPSED trial, no card.
+    await setOrgSubscriptionSql(orgId, { plan_key: "pro", status: "trialing", trial_end: lapsedEnd, stripe_subscription_id: null });
+    await page.goto("/settings/billing");
+    await expect(summary).toBeVisible({ timeout: 20_000 });
+    await expect(summary, "lapsed: the chip says Expired, not trialing").toContainText(en("billing.status.lapsed"));
+    await expect(summary, "lapsed: the note names the day it ended").toContainText(en("billing.lapsed.trialNote", { plan: "Pro", date: dateOf(lapsedEnd) }));
+    await expect(summary, "lapsed: no countdown").not.toContainText(countdownTail);
+    await expect(summary.getByTestId("billing-summary-card"), "lapsed: no 'add one before' deadline").not.toContainText(addBeforeLead);
+    const back = summary.getByRole("link", { name: restore });
+    await expect(back, "lapsed: the way back is the summary's action").toHaveCount(1);
+    await expect(back).toHaveAttribute("href", "#upgrade");
+    await expect(page.locator("#upgrade"), "lapsed: the way back lands on the upgrade card").toHaveCount(1);
+    await expect(summary.getByRole("link", { name: en("billing.summary.addCard") }), "lapsed: no Add a card").toHaveCount(0);
+    checked += 8;
+    expect(checked, "anti-vacuity: both arms ran every check").toBe(16);
+  });
+
+  // The Community summary's one action ("Start free trial") is the plan checkout's UpgradeButton. A 502 from the checkout route must never
+  // put the route's own sentence on the screen (it can be a raw upstream message, in English, for a reader of any language): the reader gets
+  // the dictionary's "Checkout is unavailable right now". The route is answered by the test (no Stripe call is made or needed).
+  test("a failed plan checkout shows the localised sentence, never the route's own words", async ({ page }) => {
+    await activate(page);
+    await splitOrgIntoOwnGroupSql(orgId);
+    await setOrgSubscriptionSql(orgId, { plan_key: "community", status: "active", trial_end: null, trial_used_at: null, stripe_subscription_id: null });
+    const RAW = "UPSTREAM-RAW: stripe exploded in english";
+    let answered = 0;
+    await page.route("**/api/billing/checkout", async (route) => {
+      answered += 1;
+      await route.fulfill({ status: 502, contentType: "application/json", body: JSON.stringify({ ok: false, error: RAW }) });
+    });
+    await page.goto("/settings/billing");
+    const start = page.getByTestId("billing-summary").getByRole("button", { name: en("billing.cta.startTrial") });
+    await expect(start).toBeVisible({ timeout: 20_000 });
+    await start.click();
+    await expect(page.getByTestId("billing-summary").getByText(en("upgrade.buyError.generic")), "the localised sentence is shown").toBeVisible();
+    await expect(page.getByText(RAW), "the route's raw sentence is never rendered").toHaveCount(0);
+    expect(answered, "anti-vacuity: the forced 502 was the answer the page got").toBe(1);
   });
 
   // The dead state: the staff "Extend trial" grant used to write status

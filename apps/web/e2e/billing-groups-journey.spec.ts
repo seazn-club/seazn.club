@@ -10,6 +10,7 @@ import {
   setGroupSeatsPaidSql,
   splitOrgIntoOwnGroupSql,
 } from "./helpers";
+import { en } from "./discount-kit";
 
 // The multi-org billing workflow, walked end to end and photographed at every
 // step (spec 2026-07-21 billing-groups).
@@ -167,6 +168,8 @@ test.describe.serial("billing groups — visual workflow", () => {
     const panel = await openBilling(page, payerOrg);
     await expect(panel.getByText("1 organisation · room for 50")).toBeVisible();
     await expect(panel.getByRole("button", { name: `Northside ${TAG}` })).toBeVisible();
+    // The summary above the sections counts the same bill: one of the fifty it has room for (Task 10, one helper behind both numbers).
+    await expect(page.getByTestId("billing-summary-orgs")).toContainText(en("billing.summary.orgsOf", { count: 1, max: 50 }));
     await shot(panel, "one-org-on-the-bill");
   });
 
@@ -228,6 +231,10 @@ test.describe.serial("billing groups — visual workflow", () => {
 
   test("04 — the attach actually happens", async ({ page }) => {
     const panel = await openBilling(page, payerOrg);
+    // A marker that only survives while this document does: the counts below must move WITHOUT a reload (the panel's own refresh).
+    await page.evaluate(() => {
+      (window as unknown as { __billingNoReload?: number }).__billingNoReload = 1;
+    });
     await panel.getByRole("button", { name: `Northside ${TAG}` }).click();
     await confirmDialog(page, "Move it onto this bill");
 
@@ -237,6 +244,14 @@ test.describe.serial("billing groups — visual workflow", () => {
     // quantity_paid does NOT move on a non-live group — nothing was billed, so
     // nothing may claim to have been paid for.
     await expect(after.getByTestId("billing-group-head")).toHaveText(/^2 organisations\b/);
+    // Add-then-count (Task 10): the summary's own count moved with the panel's, and the page was never reloaded.
+    await expect(page.getByTestId("billing-summary-orgs"), "the summary counts the added organisation").toContainText(
+      en("billing.summary.orgsOf", { count: 2, max: 50 }),
+    );
+    expect(
+      await page.evaluate(() => (window as unknown as { __billingNoReload?: number }).__billingNoReload),
+      "no reload: the marker set before the move is still on the window",
+    ).toBe(1);
     expect(await groupSeatsPaidSql(groupId), "seats paid did not move").toBe(1);
     await shot(after, "two-orgs-on-one-bill");
   });
