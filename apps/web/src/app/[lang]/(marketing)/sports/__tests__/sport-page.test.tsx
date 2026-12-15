@@ -199,6 +199,41 @@ describe("/sports/chess", () => {
   });
 });
 
+// The share image: chess alone has its own card (owner, 2026-12-15). Every other sport page keeps the site-wide card.
+describe("share image: chess has its own, no other sport page does", () => {
+  const imagesOf = (m: Awaited<ReturnType<typeof generateMetadata>>) => (m.openGraph as { images: { url: string; width: number; height: number; type: string; alt: string }[] }).images;
+
+  it.each(LOCALES.map((l) => [l]))("%s: og:image and twitter:image are the chess card, sized, typed and alt-texted with the page's own title", async (lang) => {
+    const meta = await generateMetadata({ params: Promise.resolve({ lang, sport: "chess" }) });
+    const og = imagesOf(meta);
+    expect(og).toHaveLength(1);
+    expect(og[0]).toEqual({ url: "/og/chess.png", width: 1200, height: 630, type: "image/png", alt: DICTS[lang]!["sport.chess.meta.title"] });
+    const tw = meta.twitter as { card: string; images: unknown[] };
+    expect(tw.card).toBe("summary_large_image");
+    expect(tw.images).toEqual(og);
+    // The rest of the share preview is untouched: same canonical, same title and description.
+    expect((meta.openGraph as { url: string }).url).toBe(`/${lang}/sports/chess`);
+    expect((meta.openGraph as { title: string }).title).toBe(DICTS[lang]!["sport.chess.meta.title"]);
+  });
+
+  it("every other sport page still points at the site-wide card, and sets no twitter card of its own", async () => {
+    let checked = 0;
+    for (const slug of SPORT_PAGES.filter((s) => s !== "chess")) {
+      const meta = await generateMetadata({ params: Promise.resolve({ lang: "en", sport: slug }) });
+      expect(imagesOf(meta).map((i) => i.url), slug).toEqual(["/opengraph-image"]);
+      expect(meta.twitter, slug).toBeUndefined();
+      checked++;
+    }
+    // Anti-vacuity: the sweep reached every non-chess sport (cricket among them), not an empty list.
+    expect(checked).toBe(SPORT_PAGES.length - 1);
+    expect(checked).toBeGreaterThan(5);
+  });
+
+  it("the chess card's URL is served by a route that exists, and is not under /sports/ (the proxy would rewrite it into a locale)", () => {
+    expect(fs.existsSync(path.resolve(import.meta.dirname, "../../../../og/chess.png/route.tsx"))).toBe(true);
+  });
+});
+
 // The rally sports (badminton, table tennis, volleyball): same page shape, their own demo, pictures and words.
 const RALLY_PAGES = [
   ["badminton", "badminton", /b[aá]dminton/i],

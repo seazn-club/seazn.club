@@ -19,6 +19,7 @@ import { tennisDemoLabels } from "@/components/marketing/product/tennis-demo-lab
 import { GOAL_RULES, GOAL_SPORTS, type GoalSport } from "@/lib/marketing/goal-rules";
 import { TENNIS_RULES } from "@/lib/marketing/tennis-rules";
 import { CHESS_RULES } from "@/lib/marketing/chess-rules";
+import { withChessShareImage } from "@/lib/marketing/chess-share-image";
 import { DEMO_SIDES, SPORT_PAGES, isSportPage, sportKeyOf, type DemoSportKey } from "@/lib/marketing/sport-pages";
 import { getDictionary, t } from "@/lib/i18n";
 import { hasLocale } from "@/lib/i18n-constants";
@@ -39,7 +40,10 @@ export async function generateMetadata({ params }: { params: Promise<{ lang: str
   if (!hasLocale(lang) || !isSportPage(sport)) return {};
   const d = await getDictionary(lang, "marketing");
   const key = sportKeyOf(sport);
-  return marketingMeta({ lang, path: `/sports/${sport}`, title: t(d, `sport.${key}.meta.title`), description: t(d, `sport.${key}.meta.description`) });
+  const title = t(d, `sport.${key}.meta.title`);
+  const meta = marketingMeta({ lang, path: `/sports/${sport}`, title, description: t(d, `sport.${key}.meta.description`) });
+  // Chess alone has its own share card; every other sport keeps the site-wide one (owner, 2026-12-15).
+  return key === "chess" ? withChessShareImage(meta, title) : meta;
 }
 
 /**
