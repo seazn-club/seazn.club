@@ -47,7 +47,7 @@ The 2026-12-06 plan's Global Constraints apply, with these newer rules in force 
 | Batch | Tasks | Covers |
 |---|---|---|
 | 1. Board toolbar | 1, 2, 3, 3b, 3c, 4 | Redesign: Advanced, warnings, QR sheets, AI three steps, grey cards, header |
-| 2. Simple start | 12, 13, 14 | #96, #98, #206, #94, #97, #100 |
+| 2. Simple start | 11b, 12, 13, 14 | Court picker redesign, #96, #98, #206, #94, #97, #100 |
 | 3. Match day and time zone | 15, 16 | #93, #95 |
 | 4. Standings | 17, 18, 19, 20, 21 | #122, #286, #287, #285, #288, #311, #283, #346, #254 |
 | 5. Long lists | 22 | #278, #279 |
@@ -56,6 +56,20 @@ The 2026-12-06 plan's Global Constraints apply, with these newer rules in force 
 | 8. Locked matches, finish | 23, 24 | Locked matches; docs, full e2e, Opus review, pull request |
 
 ---
+
+### Task 11b: Court picker redesign
+
+Owner, 2026-12-15: option A, "venues that open in place", heading "Pick courts". Runs FIRST in batch 2: Tasks 12 and 14 use this picker. Mockup (layout only): http://127.0.0.1:8768/2026-12-15_court-picker-mockups_crt15a01/index.html section A.
+
+**Files:** `components/v2/shared/court-multi-picker.tsx`, its callers `components/v2/board/settings-panel.tsx` and `components/v2/division-builder.tsx` (labels only), dictionaries, the help pages that describe picking courts. Test: `components/v2/shared/__tests__/court-multi-picker.test.tsx`; e2e `court-picker-venue-qualified.spec.ts`.
+
+**Interfaces:** the exported helpers and the component's selection props keep their names and meaning. Produces `filterVenues(groups, query)`: a venue-name match keeps all its courts, a court-name match keeps the matching courts; case is ignored.
+
+- [ ] Failing test: "tennis" keeps the one venue with tennis courts; "main" keeps Main venue with all its courts; an empty search keeps everything.
+- [ ] Implement. Top: "Courts in use (n)", each picked court once, as a numbered chip with its venue under the name and a remove button; "Change order" swaps remove for move-earlier and move-later buttons. Below: heading "Pick courts", one search box, one closed row per venue ("2 of 9 picked"), which opens to court toggle buttons and "Pick all". A single venue opens by default. Searching opens the venues that match.
+- [ ] Keep: picked order is the order Auto-schedule fills; the plan's limit on venues, "Pick all" included; archived courts that are picked stay visible and removable; the empty state's Directory link; 44px targets and no sideways scroll at 320.
+- [ ] e2e: search, open a venue, pick a court, save, reload, the court is still picked.
+- [ ] Commit `feat(courts): pick courts by venue, with search`.
 
 ### Task 12: Auto-schedule says what it will use (#96, #206)
 
