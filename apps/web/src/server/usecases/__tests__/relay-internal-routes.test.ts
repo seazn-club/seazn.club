@@ -11,7 +11,7 @@
 //
 // ONE SPORT, on purpose (TEST-STRATEGY rule 6): relay is sport-agnostic — nothing on these two routes reads the sport,
 // so every rig rides `_rig`'s `generic` division. The two MODES are what varies here, and both appear below.
-import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { randomBytes, randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
@@ -186,7 +186,16 @@ async function row(sid: string) {
   return r!;
 }
 
-afterEach(() => setRelayDriversForTest(null));
+// The facts the Machine GETs name the app at the REQUEST's host (`http://app.test`); vitest.config.ts pins a configured origin that would
+// win over it, so each case runs as an env-less server (`baseUrl(req)` falls back to the request's own host).
+beforeEach(() => {
+  vi.stubEnv("OAUTH_BASE_URL", "");
+  vi.stubEnv("NEXT_PUBLIC_BASE_URL", "");
+});
+afterEach(() => {
+  setRelayDriversForTest(null);
+  vi.unstubAllEnvs();
+});
 afterAll(async () => {
   if (!HAS_DB) return;
   const g = globalThis as { _sql?: { end(): Promise<void> } };

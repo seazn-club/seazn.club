@@ -104,6 +104,10 @@ const unavailable = async () => ({ ok: false, reason: "http", status: 503, error
 
 beforeEach(() => {
   stubOutboxEnv();
+  // The mail's link is expected on the REQUEST's host (`ORIGIN`); vitest.config.ts pins a configured origin that would win over it, so
+  // the case runs as an env-less server (`baseUrl(req)` falls back to the request's own host).
+  vi.stubEnv("OAUTH_BASE_URL", "");
+  vi.stubEnv("NEXT_PUBLIC_BASE_URL", "");
   vi.stubEnv("CRON_SECRET", CRON);
   deliverMock.mockReset().mockImplementation(ok);
   vi.mocked(enqueueEmailOnce).mockClear();

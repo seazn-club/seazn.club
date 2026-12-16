@@ -129,6 +129,10 @@ const later = async () => ({ ok: false, reason: "http", status: 503, errorName: 
 
 beforeEach(() => {
   stubOutboxEnv();
+  // The status link the submit prints is expected on the REQUEST's host (`ORIGIN`); vitest.config.ts pins a configured origin that
+  // would win over it, so the case runs as an env-less server (`baseUrl(req)` falls back to the request's own host).
+  vi.stubEnv("OAUTH_BASE_URL", "");
+  vi.stubEnv("NEXT_PUBLIC_BASE_URL", "");
   authState.userId = null;
   auditGate.failOnce = false;
   enqueueGate.failOnce = false;
