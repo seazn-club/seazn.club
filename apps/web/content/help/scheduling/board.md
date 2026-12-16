@@ -7,6 +7,8 @@ related: scheduling/locks, scheduling/undo, scheduling/constraints, scheduling/a
 
 The schedule board is where matches meet the clock. Open the division and choose its **Schedule** tab, which sits between **Fixtures** and **Standings**. It opens on **Board**. Each match is a card. **Grid** puts courts across the top and time down the side, **Agenda** lists the matches by time, and **By division** is a third view. On a screen 640 px wide or narrower the board opens as **Agenda**, unless you have picked a view before.
 
+In **Grid**, **Rows** sets how long one row is: **5**, **10**, **15** or **30** minutes. The board starts at 15 and remembers your choice on this device. A card is drawn at the minute its match really starts and for as long as it really lasts, so a match at 09:07 sits a little below the 09:00 line, not in a row of its own, and every card says its own start time. Two matches that overlap on one court sit side by side, so neither hides the other. A match that runs past midnight is drawn up to midnight on its own day.
+
 The board shows one day at a time, with a button for each day that has matches. It opens on today when today has matches, so on the day of the event you start on the matches being played. Otherwise it opens on the first day that has matches. A board with no matches yet opens on the day the division starts, then the day the competition starts, then today. **Previous day** and **Next day** step from there.
 
 ![The schedule board for a six-player league on a phone-width screen: the Print scorer sheets button, a summary with four figures, the open Advanced panel with its three pass buttons, and the Agenda view listing matches by time.](/help/scheduling/board-agenda.webp "The board on a phone after Auto-schedule with play hours of 09:00 to 12:00: the summary, the Advanced panel with the three passes, and the Agenda view.")
@@ -14,9 +16,11 @@ The board shows one day at a time, with a button for each day that has matches. 
 ## Place a match by hand
 
 1. Find the match in the tray. It is headed **Unscheduled (15)** when 15 matches are waiting.
-2. Pick the match, then pick a slot. Every free slot is a button, for example **Place picked match at 08:00 on Court 1**. You can also drag a card onto a slot.
+2. Pick the match, then pick a slot. Every free row is a button, for example **Place picked match at 08:00 on Court 1**. You can also drag a card onto a row.
 
-A slot that already holds a match is switched off.
+A match you place or drop on a row starts at that row's time, so the rows are the times you can reach this way: 5-minute rows reach 09:05, 09:10 and so on, 30-minute rows only the hour and the half hour. A row that a match already covers is switched off.
+
+
 
 ## Let the scheduler place the day
 

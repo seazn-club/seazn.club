@@ -64,6 +64,7 @@ export function FixtureBlock({
   onTogglePin,
   time,
   roundCode,
+  fill = false,
 }: {
   fixture: BoardFixture;
   divisionName: string;
@@ -89,6 +90,9 @@ export function FixtureBlock({
    *  `R{round_no}` chip. REQUIRED as a key (not `?:`) so every mount has to
    *  pass it — a mount that forgot would silently show `R{n}` everywhere. */
   roundCode: BoardRoundCode | undefined;
+  /** The card is drawn in a box sized by its real minutes (the grid's `minute-layout`): it fills that box instead of sizing itself,
+   *  and what does not fit in a short box (the second line) is cut rather than spilling onto the next match. */
+  fill?: boolean;
 }) {
   const msg = useMsg();
   // `boardMovable`, not the status alone (review 4 of #857): a `held` card —
@@ -138,7 +142,7 @@ export function FixtureBlock({
       data-look={look}
       draggable={movable}
       onDragStart={(e) => e.dataTransfer.setData("text/fixture", fixture.id)}
-      className={`group relative mb-0.5 rounded border px-1.5 py-1 text-[11px] leading-tight ${
+      className={`group relative ${fill ? "flex h-full min-h-0 flex-col" : "mb-0.5"} rounded border px-1.5 py-1 text-[11px] leading-tight ${
         finished ? "border-slate-300 border-l-slate-300 bg-slate-100 text-slate-600" : "border-slate-200"
       } ${picked ? "ring-2 ring-purple-500" : ""} ${movable ? "cursor-grab" : look === "plain" ? "opacity-80" : ""}`}
       style={
@@ -164,7 +168,7 @@ export function FixtureBlock({
           <AlertTriangle className="h-2.5 w-2.5" strokeWidth={2.5} />
         </span>
       )}
-      <div className="flex items-center gap-1">
+      <div className={`flex items-center gap-1 ${fill ? "shrink-0" : ""}`}>
         {/* A decided fixture is done — no scheduling handle. It comes back the
             moment the result is undone (status returns to 'scheduled'). */}
         {movable ? (
@@ -213,7 +217,7 @@ export function FixtureBlock({
           </button>
         )}
       </div>
-      <div className={`flex flex-wrap items-center gap-1 text-[10px] ${finished ? "text-slate-600" : "text-slate-500"}`}>
+      <div className={`flex flex-wrap items-center gap-1 text-[10px] ${fill ? "min-h-0 overflow-hidden" : ""} ${finished ? "text-slate-600" : "text-slate-500"}`}>
         {showDivision && (
           <span
             title={divisionName}

@@ -28,6 +28,7 @@ import {
 import { HIT_TARGET_FLOOR_PX, dismissCookieBanner } from "../scorepad-a11y-kit";
 import { openConsolePanel } from "../helpers/console-panels";
 import { projectViewport, projectTag, auditRoute } from "./_shared";
+import { DAY, instantAt, seedExactTimesBoard } from "../board-exact-times-kit";
 import { fundOnlinePayment, seedOnlineRound } from "../match-room-kit";
 import { deDivision, newCompetition, playOut, say } from "../support/w6-double-elim-kit";
 import { ONLINE_SIZES } from "../../src/lib/online-chess-package";
@@ -1294,6 +1295,32 @@ test("lineup editor role/pair-order selects hold at phone width", async ({ page,
   }
   expect(pairMeasured, "no visible pair-order select was measured").toBeGreaterThan(0);
 
+  await expectNoHorizontalScroll(page);
+});
+
+// Schedule board, exact times (batch Task 6): at 5-minute rows (96 to 168 rows a day) the board holds no sideways page scroll at any width,
+// a row for 09:05 is a drop target, and the row-size buttons clear the 44px phone floor. Phones open on Agenda, so Grid is chosen first.
+test("exact times: 5-minute rows hold at this width, with a drop target for 09:05 and 44px row-size buttons", async ({ page, request }) => {
+  test.setTimeout(180_000);
+  const seed = await seedExactTimesBoard(request);
+  await page.goto(await divisionPath(page.request, seed.divisionId, "/schedule?tab=board"), { waitUntil: "load" });
+  await page
+    .getByRole("group", { name: "Board density" })
+    .getByRole("button", { name: "Grid", exact: true })
+    .click();
+  const five = page.getByTestId("board-row-size").locator('[data-row="5"]');
+  await expect(five).toBeVisible({ timeout: 30_000 });
+  const box = (await five.boundingBox())!;
+  expect(box.height, `the 5-minute button is ${box.height}px tall`).toBeGreaterThanOrEqual(44);
+  expect(box.width, `the 5-minute button is ${box.width}px wide`).toBeGreaterThanOrEqual(44);
+  await five.click();
+  await expect(five).toHaveAttribute("aria-pressed", "true");
+  // The day's matches end by 11:50, so the board shows 08:00 to 16:00 (eight hours from its first row): 96 rows of 5 minutes. A board with
+  // no match at all draws 08:00 to 22:00, 168 rows. The card at 09:20 is on screen: the grid really drew at this size.
+  await expect(page.locator("[data-row-label]")).toHaveCount(96);
+  await expect(page.locator(`[data-fixture-id="${seed.m0920}"]`).first()).toBeAttached();
+  // A drop target (a row of a court column) exists for 09:05, in both columns.
+  await expect(page.locator(`[data-slot="${instantAt(DAY, "09:05", seed.tz)}"]`)).toHaveCount(2);
   await expectNoHorizontalScroll(page);
 });
 

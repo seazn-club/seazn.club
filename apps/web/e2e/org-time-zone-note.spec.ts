@@ -49,11 +49,13 @@ async function noteFitsAndShot(page: Page, name: string): Promise<void> {
   await page.setViewportSize({ width: 1280, height: 900 });
 }
 
-/** The time the board's grid prints on the row that holds one match. */
+/** The start time the board's grid prints on the card of one match (the card says the stored start, on the organisation's clock). */
 async function boardRowTime(page: Page, fixtureId: string): Promise<string> {
-  const row = page.locator(`tr:has([data-fixture-id="${fixtureId}"])`).first();
-  await expect(row, "the match is on the board's grid").toBeVisible({ timeout: 30_000 });
-  return (await row.locator("td").first().innerText()).trim();
+  const card = page.locator(`[data-fixture-id="${fixtureId}"]`).first();
+  await expect(card, "the match is on the board's grid").toBeVisible({ timeout: 30_000 });
+  const time = /\b(\d{2}:\d{2})\b/.exec(await card.innerText())?.[1];
+  expect(time, "the card prints its start time").toBeTruthy();
+  return time!;
 }
 
 /** Every text the printed scorer sheet for `date` holds. */

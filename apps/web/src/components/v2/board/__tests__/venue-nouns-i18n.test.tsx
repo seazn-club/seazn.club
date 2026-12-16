@@ -76,7 +76,7 @@ const gridProps = {
   tz: "UTC",
   day: "2026-08-10",
   slots: [Date.parse("2026-08-10T11:00:00.000Z")],
-  slotMinutes: 30,
+  rowMinutes: 30 as const,
   fixtures: [],
   entrantNames: {},
   divisionNames: {},

@@ -184,6 +184,13 @@ export function boardDayBounds(day: string, tz: string): { from: number; to: num
   return { from: zonedTimeToUtc(day, "08:00", tz), to: zonedTimeToUtc(day, "22:00", tz) };
 }
 
+/** The instant `day` ends on `tz`'s wall clock: the next midnight there. A day's own length is resolved from the two midnights, so a
+ *  23- or 25-hour clock-change day still ends where its calendar day does (not 24 hours after it began). The grid stops here: a
+ *  late match that runs past it is drawn only up to this line, and is not drawn again on the next day. */
+export function boardDayEnd(day: string, tz: string): number {
+  return zonedTimeToUtc(addYmdDays(day, 1), "00:00", tz);
+}
+
 /** Slot rows for a day grid: starts every `slotMinutes` from `fromMs` up to
  *  (and excluding) `toMs`.
  *

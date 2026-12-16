@@ -21,11 +21,11 @@ export function readRowMinutes(raw: string | null): RowMinutes {
 }
 
 /**
- * How tall one row is, in px. Finer rows are shorter but never under the 24px WCAG 2.5.8 target floor (a row is a real place target
- * once a match is picked), and a coarser row is taller so a 30-minute match still has room for its two lines.
+ * How tall one row is, in px. Finer rows are shorter but never under the 24px WCAG 2.5.8 target floor once the row's own border is taken off (a row is a real
+ * place target once a match is picked), and a coarser row is taller so a 30-minute match still has room for its two lines.
  */
 export function rowPxFor(rowMinutes: RowMinutes): number {
-  return { 5: 24, 10: 28, 15: 36, 30: 48 }[rowMinutes];
+  return { 5: 26, 10: 28, 15: 36, 30: 48 }[rowMinutes];
 }
 
 export interface CardBoxInput {
@@ -59,6 +59,13 @@ export function cardBox(i: CardBoxInput): { topPx: number; heightPx: number } | 
 export function snapToRow(ms: number, gridFromMs: number, rowMinutes: RowMinutes): number {
   const step = rowMinutes * MIN;
   return gridFromMs + Math.floor((ms - gridFromMs) / step) * step;
+}
+
+/** Which row a pointer is over, from its distance below the column's top. Always a real row (clamped to the first and last), so a drop
+ *  on the edge of the column never proposes a time that is not on the grid. -1 for a grid with no rows. */
+export function rowIndexAt(offsetPx: number, rowPx: number, rowCount: number): number {
+  if (rowCount <= 0 || !(rowPx > 0)) return -1;
+  return Math.min(rowCount - 1, Math.max(0, Math.floor(offsetPx / rowPx)));
 }
 
 export interface LaneItem {

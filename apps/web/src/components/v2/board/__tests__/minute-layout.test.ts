@@ -9,6 +9,7 @@ import {
   cardBox,
   overlapLanes,
   readRowMinutes,
+  rowIndexAt,
   snapToRow,
   type RowMinutes,
 } from "../minute-layout";
@@ -59,6 +60,17 @@ describe("snapToRow", () => {
     expect(snapToRow(at(9, 22), GRID_FROM, 30)).toBe(at(9));
     expect(snapToRow(at(9, 15), GRID_FROM, 15)).toBe(at(9, 15)); // already on a line
     expect(snapToRow(at(8, 50), GRID_FROM, 15)).toBe(at(8, 45)); // before the grid: still the line below it
+  });
+});
+
+describe("rowIndexAt", () => {
+  it("names the row under the pointer, and never one off the grid", () => {
+    expect(rowIndexAt(0, 36, 8)).toBe(0);
+    expect(rowIndexAt(35, 36, 8)).toBe(0);
+    expect(rowIndexAt(36, 36, 8)).toBe(1);
+    expect(rowIndexAt(-5, 36, 8)).toBe(0);
+    expect(rowIndexAt(9999, 36, 8)).toBe(7);
+    expect(rowIndexAt(10, 36, 0)).toBe(-1);
   });
 });
 

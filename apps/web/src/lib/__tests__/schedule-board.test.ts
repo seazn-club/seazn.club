@@ -10,7 +10,7 @@
 // is UTC+12/+13, so its calendar day differs from the fixtures' UTC instants —
 // a browser-zone expansion lands on different DAYS, not just different hours.
 import { describe, expect, it } from "vitest";
-import { boardDayBounds, dailyHoursToWindows, dayKey, daySlots, feedLabels, windowsToDailyHours, type FeedRow } from "@/lib/schedule-board";
+import { boardDayBounds, boardDayEnd, dailyHoursToWindows, dayKey, daySlots, feedLabels, windowsToDailyHours, type FeedRow } from "@/lib/schedule-board";
 import { timeLabel } from "@/lib/day-label";
 import { zonedDateInput, zonedTimeInput } from "@/lib/zoned-datetime";
 import { matchRef, resolveSlotLabel, type SlotLabelLookup } from "@/lib/slot-label";
@@ -440,5 +440,12 @@ describe("the board reads the organisation's zone", () => {
     const { from, to } = boardDayBounds("2027-03-28", MADRID);
     expect(new Date(from).toISOString()).toBe("2027-03-28T06:00:00.000Z");
     expect(new Date(to).toISOString()).toBe("2027-03-28T20:00:00.000Z");
+  });
+
+  it("a day ends at the next midnight on the wall, so a clock-change day is 23 hours long and an ordinary one 24", () => {
+    // Madrid, 2027-03-28 (clocks forward): midnight to midnight is 23 hours, 23:00 UTC the day before to 22:00 UTC.
+    expect(new Date(boardDayEnd("2027-03-28", MADRID)).toISOString()).toBe("2027-03-28T22:00:00.000Z");
+    // An ordinary winter day in Madrid (UTC+1): the day after ends at 23:00 UTC.
+    expect(new Date(boardDayEnd("2027-01-15", MADRID)).toISOString()).toBe("2027-01-15T23:00:00.000Z");
   });
 });

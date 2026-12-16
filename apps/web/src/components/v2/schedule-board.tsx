@@ -15,7 +15,6 @@ import { useDirectoryHref } from "@/components/use-org-paths";
 import { autoIssueText } from "@/lib/auto-schedule-issue";
 import { venueNounOf, venueWords } from "@/lib/venue";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
-import { gridStepMinutes } from "@seazn/engine/scheduling/grid-step";
 import { UpgradeGate } from "@/components/upgrade-gate";
 import type { ViewerPlan } from "@/lib/viewer-plan";
 import { Lock, Send } from "lucide-react";
@@ -27,13 +26,16 @@ import { track, EVENTS } from "@/lib/analytics";
 import { useHydrated, useLocalStorageItem, useMediaQuery, writeLocalStorageItem } from "@/lib/use-client-snapshot";
 import { useMsg, useLocale, usePlural } from "@/components/i18n/dict-provider";
 import type { MessageKey } from "@/lib/messages";
-import { boardDayBounds, dayKey, daySlots, type FeedLabelPair } from "@/lib/schedule-board";
+import { boardDayBounds, boardDayEnd, dayKey, daySlots, type FeedLabelPair } from "@/lib/schedule-board";
 import { addYmdDays, isoFromZonedParts, zonedTimeInput } from "@/lib/zoned-datetime";
 import { openingDay, startDayOf, useToday } from "@/components/v2/board/opening-day";
 import type { Currency } from "@/lib/currency";
 import { dayLabel, dayWeekday, dayDateShort, timeLabel } from "@/lib/day-label";
 import { BoardAgenda } from "./board/board-agenda";
 import { BoardGrid } from "./board/board-grid";
+import { RowSizeControl } from "./board/row-size-control";
+import { snapToRow } from "./board/minute-layout";
+import { useRowMinutes } from "./board/use-row-minutes";
 import { BoardLanes } from "./board/board-lanes";
 import { BoardLegend, BoardRoundLegend } from "./board/board-legend";
 import { BoardTray } from "./board/board-tray";
@@ -1026,6 +1028,8 @@ export function ScheduleBoard({
     // A density that cannot be REMEMBERED (Safari private mode) still switches.
     writeLocalStorageItem(DENSITY_STORAGE_KEY, d);
   }, []);
+  // The grid's row size (5, 10, 15 or 30 minutes), remembered on this device.
+  const [rowMinutes, pickRowMinutes] = useRowMinutes();
 
   // ------------------------------------------------------------ day tabs
   const competitionStartDay = useMemo(() => startDayOf(competitionStart, tz), [competitionStart, tz]);
@@ -1379,19 +1383,15 @@ export function ScheduleBoard({
   );
 
   // ------------------------------------------------------------ grid math
-  // THE SOLVER'S OWN STEP, imported rather than re-derived. This used to be
-  // `cfg.matchMinutes + cfg.gapMinutes`, which on a 30/10 board draws a
-  // 40-minute row over the 10-minute lattice `buildGrid` actually searches:
-  // matches placed at 09:10 and 09:20 both land in the 09:00 row and stack in
-  // one cell. See `grid-step.ts` — it is a leaf module precisely so the board
-  // can import it without pulling the solvers into this bundle.
-  const slotMinutes = gridStepMinutes(cfg.matchMinutes, cfg.gapMinutes);
-  // `cfg` is a stored JSONB blob, so a legacy row can be missing either field
-  // outright. `gridStepMinutes` absorbs that for the STEP; the occupancy math
-  // below needs the same guarantee, because one `NaN` there makes `gridTo` NaN,
-  // `daySlots` returns zero rows, and the organiser gets a blank grid over a
-  // fully scheduled board with no error anywhere.
-  const matchMinutes = Number.isFinite(cfg.matchMinutes) ? cfg.matchMinutes : slotMinutes;
+  // THE ROW SIZE IS THE ORGANISER'S, NOT THE SOLVER'S (exact times, Task 6). Rows are `rowMinutes` long (5, 10, 15 or 30) and a match is
+  // drawn at the minute it really starts for the minutes it really lasts, so a hand-set 09:07 sits 7 minutes into its row. This used to
+  // be `gridStepMinutes(match, gap)`, the solver's own lattice, which drew one row per solver slot and filed a 09:07 start into the 09:00
+  // row. The solver's step is still the solver's (`gridStepMinutes` is not read here).
+  //
+  // `cfg` is a stored JSONB blob, so a legacy row can be missing the length outright. The occupancy math below needs a real number: one
+  // `NaN` there makes `gridTo` NaN, `daySlots` returns zero rows, and the organiser gets a blank grid over a fully scheduled board with
+  // no error anywhere.
+  const matchMinutes = Number.isFinite(cfg.matchMinutes) && cfg.matchMinutes > 0 ? cfg.matchMinutes : rowMinutes;
   const dayFixtures = scheduled.filter((f) => dayKey(f.scheduled_at as string, tz) === day);
   // Ghosts on this day drive the grid layout while a proposal is on screen.
   const dayGhosts = ghosts ? ghosts.filter((g) => dayKey(new Date(g.at).toISOString(), tz) === day) : null;
@@ -1400,12 +1400,16 @@ export function ScheduleBoard({
   const times = dayGhosts
     ? dayGhosts.map((g) => g.at)
     : dayFixtures.map((f) => new Date(f.scheduled_at as string).getTime());
-  const gridFrom = times.length > 0 ? Math.min(...times, dayStartDefault) : dayStartDefault;
-  const gridTo =
+  // The first row starts on a row line measured from 08:00, so rows read :00, :15, :30 whatever minute the earliest match starts on.
+  const gridFrom = snapToRow(times.length > 0 ? Math.min(...times, dayStartDefault) : dayStartDefault, dayStartDefault, rowMinutes);
+  // Never past the day's own end: a match that runs over midnight is drawn up to it and no further (it is not drawn again on the next day).
+  const gridTo = Math.min(
     times.length > 0
       ? Math.max(...times.map((t) => t + matchMinutes * MIN), Math.min(dayEndDefault, gridFrom + 8 * 60 * MIN))
-      : dayEndDefault;
-  const slots = daySlots(gridFrom, gridTo, slotMinutes);
+      : dayEndDefault,
+    boardDayEnd(day, tz),
+  );
+  const slots = daySlots(gridFrom, gridTo, rowMinutes);
 
   // What the whole-day shift will move on the day shown: `bulkMove` reads the full board, so this does too.
   const shiftCount = dayMoveCount(actions.board, day, tz);
@@ -1930,6 +1934,8 @@ export function ScheduleBoard({
           ))}
         </div>
 
+        {density === "board" && view === "day" && <RowSizeControl value={rowMinutes} onChange={pickRowMinutes} />}
+
         {density === "board" && (
           <button
             type="button"
@@ -2054,7 +2060,7 @@ export function ScheduleBoard({
               day={day}
               tz={tz}
               slots={slots}
-              slotMinutes={slotMinutes}
+              rowMinutes={rowMinutes}
               courts={courts}
               courtNames={courtNamesById}
               fixtures={dayFixtures}
