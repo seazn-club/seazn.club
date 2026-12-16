@@ -557,9 +557,11 @@ export function tieNoteText(
   const tb = row.tieBreak;
   if (!tb) return null;
   // Task 17 (#287): at most three names, then a count - a tie of 180 rows does not name 179 of them to each.
-  const { shown, others } = tieSummary(tb.with.map(nameOf), row.points);
+  const { shown, others } = tieSummary(tb.with.map(nameOf));
   const withText = others > 0 ? `${shown.join(", ")} ${msg("table.tieBreak.more", { count: others })}` : shown.join(", ");
-  const lines = [msg("table.tieBreak", { with: withText, rule: tieBreakRule(tb.key, msg, row, table) })];
+  // A tie nothing split (`tieUnbroken`: the lot or the seed put the rows in a line) says the order was SET, not split - the sentence
+  // the organiser reads when she asks why a player is 2nd and the other 3rd on the same points.
+  const lines = [msg(row.tieUnbroken === true ? "table.tieNote.orderSet" : "table.tieBreak", { with: withText, rule: tieBreakRule(tb.key, msg, row, table) })];
   if (tb.note !== undefined) lines.push(msg(TIE_NOTE_KEYS[tb.note]));
   const drawn = tb.drawnAt === undefined ? null : dateOf(tb.drawnAt);
   if (drawn !== null) lines.push(msg("table.tieNote.drawnAt", { date: drawn }));
@@ -640,6 +642,9 @@ export interface TableViewInput {
   /** The stage's kind (`stages.kind`): "swiss" spells the Swiss ladders in the table's points format (`tableLayoutFor`). Absent
    *  or any other kind: the engine's text. */
   stageKind?: string;
+  /** The stage is complete (`stages.status === "complete"`): a tie the lots or the seeding settled reads the real places 1, 2, 3,
+   *  not "=1" (owner, 2026-12-16, amending spec D6). Absent: the stage is still being played. */
+  stageComplete?: boolean;
   /** W5 T8 (RB5-W7): THIS table's departure notes (`withdrawalNotesFor`), resolved here in the org's language like every
    *  other string the builder emits. Absent or empty: the view carries none. */
   withdrawalNotes?: readonly WithdrawalNote[];
@@ -726,7 +731,8 @@ export function buildTableView(input: TableViewInput): TableViewT {
     waiting: waitingIds.map(waitingRow),
   });
   // Task 17 (#286): a row still tied after every step shares its class's place ("=1"); the stored rank stays the engine's.
-  const joint = level ? new Map<string, number>() : jointPlaces(ranked);
+  // Once the stage is complete the places are the real ones and nothing is shared (`jointPlaces`).
+  const joint = level ? new Map<string, number>() : jointPlaces(ranked, input.stageComplete === true);
   const qual = level ? null : (input.qualification ?? null);
   // Task 17 (#122): the name column's word, from who is competing. A team table (and a caller that does not say) keeps the client's own.
   const noun = input.entrantKinds === undefined ? "team" : entrantNounOf(ranked.flatMap((r) => (input.entrantKinds![r.entrantId] === undefined ? [] : [input.entrantKinds![r.entrantId]!])));

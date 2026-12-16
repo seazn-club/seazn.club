@@ -9,6 +9,7 @@
 // Pure and import-light on purpose: client-safe, no `server-only`, no database.
 import type { StandingsRow } from "@seazn/engine/competition";
 import { DEPARTED_STATUS_KEYS } from "./departed-status-keys";
+import type { DictionaryKey } from "./i18n-keys";
 import type { HubTabId } from "./matches-hub";
 import { departedRankedLast } from "./table-withdrawal";
 
@@ -42,6 +43,31 @@ export function hubTabLabelKey(id: HubTabId, teamKinds: Iterable<string>): `land
   return noun === "player" ? "landing.tab.players" : noun === "pair" ? "landing.tab.pairs" : noun === "entrant" ? "landing.tab.entrants" : "landing.tab.teams";
 }
 
+/**
+ * The words of a "find a player" box, by the same noun (`entrantNounOf`) the table's name column and the hub's tab use: the hub's
+ * placeholder, the paged Schedule's label, and the line under a search that found nobody. A field of players is not searched for
+ * a team. Two of the paged Schedule's lines ("Every match for {team}", "{team} has no matches yet") carry a name and no noun, so
+ * they have no variant.
+ */
+export const FIND_ENTRANT_KEYS = {
+  team: "matchesHub.findTeam",
+  player: "matchesHub.findPlayer",
+  pair: "matchesHub.findPair",
+  entrant: "matchesHub.findEntrant",
+} as const satisfies Record<EntrantNoun, DictionaryKey>;
+export const SEARCH_LABEL_KEYS = {
+  team: "paging.search.label",
+  player: "paging.search.labelPlayer",
+  pair: "paging.search.labelPair",
+  entrant: "paging.search.labelEntrant",
+} as const satisfies Record<EntrantNoun, DictionaryKey>;
+export const SEARCH_NONE_KEYS = {
+  team: "paging.search.none",
+  player: "paging.search.nonePlayer",
+  pair: "paging.search.nonePair",
+  entrant: "paging.search.noneEntrant",
+} as const satisfies Record<EntrantNoun, DictionaryKey>;
+
 // ---------------------------------------------------------------- honest ties (#286, #287)
 
 /** The rows the engine marks as still tied after every step of the cascade (`tieUnbroken`, written together with a `tieBreak` that
@@ -54,24 +80,41 @@ interface TieRow {
 }
 
 /**
- * The shared place of every row that is STILL tied, by entrant id. The engine ranks every row (`rank` is its position), so sixteen
- * rows level on 1 point hold ranks 1 to 16 and a lot or the seed has only put them in a line; the table says what is true instead:
- * all sixteen are joint first, "=1", and the next row, whose stored rank is 17, reads 17.
+ * The shared place of every row that is STILL tied, by entrant id, WHILE ITS STAGE IS BEING PLAYED. The engine ranks every row
+ * (`rank` is its position), so sixteen rows level on 1 point hold ranks 1 to 16 and a lot or the seed has only put them in a
+ * line; until the stage is over the table says what is true instead: all sixteen are joint first, "=1", and the next row, whose
+ * stored rank is 17, reads 17.
+ *
+ * Once the stage is COMPLETE (`stages.status = 'complete'`, the one fact the product has for it - `stageComplete`) nothing is
+ * shared any more: the lots or the seeding put these rows in a line and the line is what went on (the champion, who qualified),
+ * so the map is empty and every row prints its real place 1, 2, 3 (owner, 2026-12-16, amending spec D6). The tie popup still says
+ * what set the order.
  *
  * A tie class is a row and the rows its `tieBreak.with` names. A name that is not in `rows` is not counted (a row taken out of
  * the list, a departed entrant), so a row left tied with nobody visible prints its own place. A row with no rank has no place to
- * share and is never in the map. The place is the lowest stored rank in the class: the engine writes a class in consecutive ranks,
- * so that is the first of them. Rows that are not tied are not in the map: absent means "prints its own rank".
+ * share and is never in the map. A row shares a place only with the rows of its class whose ranks run on from its own with no gap
+ * (the engine writes a class in consecutive ranks): an organiser's rank lock (`applyRankLocks`) moves a row to a rank of her own
+ * choosing and leaves its tie note on it, and that row prints the rank it was pinned to, not the class's first place. The place
+ * is the lowest rank of that unbroken run. Rows that are not tied are not in the map: absent means "prints its own rank".
  */
-export function jointPlaces(rows: readonly TieRow[]): Map<string, number> {
+export function jointPlaces(rows: readonly TieRow[], stageComplete = false): Map<string, number> {
+  const places = new Map<string, number>();
+  if (stageComplete) return places;
   const rankOf = new Map<string, number>();
   for (const r of rows) if (r.rank !== undefined) rankOf.set(r.entrantId, r.rank);
-  const places = new Map<string, number>();
   for (const r of rows) {
     if (r.tieUnbroken !== true || r.rank === undefined) continue;
-    const mates = (r.tieBreak?.with ?? []).filter((id) => id !== r.entrantId && rankOf.has(id));
-    if (mates.length === 0) continue;
-    places.set(r.entrantId, Math.min(r.rank, ...mates.map((id) => rankOf.get(id)!)));
+    const classRanks = new Set<number>([r.rank]);
+    for (const id of r.tieBreak?.with ?? []) {
+      const mate = rankOf.get(id);
+      if (id !== r.entrantId && mate !== undefined) classRanks.add(mate);
+    }
+    // the unbroken run of the class's ranks that holds this row's own
+    let first = r.rank;
+    while (classRanks.has(first - 1)) first -= 1;
+    let last = r.rank;
+    while (classRanks.has(last + 1)) last += 1;
+    if (last > first) places.set(r.entrantId, first);
   }
   return places;
 }
@@ -81,11 +124,9 @@ export const TIE_NAMES_SHOWN = 3;
 
 /**
  * The names a tie sentence lists and how many it leaves to a count: at most three names, then "and N more". A tie of 180 rows
- * named every one of them to every one of them. `points` is what the class is level on; the sentence carries it, this decides nothing
- * with it.
+ * named every one of them to every one of them.
  */
-// eslint-disable-next-line @typescript-eslint/no-unused-vars -- `points` is part of the call the sentence reads from; it picks no name
-export function tieSummary(names: readonly string[], _points: number): { shown: string[]; others: number } {
+export function tieSummary(names: readonly string[]): { shown: string[]; others: number } {
   return { shown: names.slice(0, TIE_NAMES_SHOWN), others: Math.max(0, names.length - TIE_NAMES_SHOWN) };
 }
 

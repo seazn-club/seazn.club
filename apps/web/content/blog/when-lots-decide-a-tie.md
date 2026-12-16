@@ -2,7 +2,7 @@
 title: When is a tie settled by drawing lots?
 description: Lots decide a tie only when every other check has failed. The draw is made once and kept, and some sports check the seeding before they reach it.
 date: 2026-11-23
-updated: 2026-12-10
+updated: 2026-12-16
 author: Seazn
 topic: tie-breaks
 sports: all
@@ -58,6 +58,6 @@ Seazn never re-rolls a draw on page refresh:
 
 ## Where you set it
 
-Open your division's **Fixtures** tab -> **Tie-breaks** on the stage card. **Drawing of lots** stays locked as **always last** (and football lets you insert **Seeding** via **+ Add step**). Public tables print *"Tied with ..., split on drawing of lots"* (plus the draw date) or *"split on seeding"*. Teams the draw had to separate share a place on the table: they all read **=1** (or **=2**, and so on) in the order the draw gave, and the next team reads its own place. Seeding into a later stage still uses that order.
+Open your division's **Fixtures** tab -> **Tie-breaks** on the stage card. **Drawing of lots** stays locked as **always last** (and football lets you insert **Seeding** via **+ Add step**). Public tables print *"Tied with ..., order set by drawing of lots"* (plus the draw date) or *"order set by seeding"*. While the stage is being played, the teams the draw had to separate share a place on the table: they all read **=1** (or **=2**, and so on) in the order the draw gave, and the next team reads its own place. Once the stage is complete the table shows the real places the draw gave, 1, 2, 3, so the final table matches the champion and who qualified, and the note still says what set the order. Seeding into a later stage uses that order.
 
-![The public standings table with a note under the first team: tied with Larks, split on drawing of lots, drawn by lots on a date](/help/blog/when-lots-decide-a-tie-1.webp "Beside a team split by the draw, the public table says who it was tied with, that the split was on drawing of lots, and when the lots were drawn. This picture is a separate run of the same case, so its draw can differ from the table's above.")
+![The public standings table with a note under the first team: tied with the second team, order set by drawing of lots, drawn by lots on a date](/help/blog/when-lots-decide-a-tie-1.webp "Beside a team the draw put first, the public table says who it was tied with, that the order was set by drawing of lots, and when the lots were drawn. This picture is a separate run of the same case, so its draw can differ from the table's above.")

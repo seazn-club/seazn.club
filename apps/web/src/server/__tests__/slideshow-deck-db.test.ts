@@ -319,6 +319,16 @@ describe("the cut line's two display rules are the public table's", () => {
     expect(cutLineOf(view(3), rows(4, false))).toBe(3);
     expect(cutLineOf(view(2), rows(4, false))).toBe(2);
   });
+
+  it("a Swiss slide draws a withdrawn player last, so the line follows its row: the places above it are counted in the drawn order", () => {
+    // stored: a, w (withdrawn), c, d with the line after c (3 places above it); drawn: a, c, d, w - the line is after c, 2 places above it
+    const swiss = rows(4, false);
+    const statuses = { e1: "withdrawn" };
+    expect(cutLineOf(view(3), swiss, { stageKind: "swiss", statuses })).toBe(2);
+    // a league keeps its stored order, and a Swiss with nobody gone is the stored order too
+    expect(cutLineOf(view(3), swiss, { stageKind: "league", statuses })).toBe(3);
+    expect(cutLineOf(view(3), swiss, { stageKind: "swiss", statuses: {} })).toBe(3);
+  });
 });
 
 describe.skipIf(!HAS_DB)("the table's cut is the public table's cut", () => {

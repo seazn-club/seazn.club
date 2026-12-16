@@ -34,6 +34,7 @@ import { HUB_RAIL_CLASS, hubChip } from "./hub-chip";
 import { writeDivisionParam, writeSearchParam } from "../use-tab-param";
 import { matchHasTeam, teamEntrantIds, teamOptions } from "@/lib/hub-team-filter";
 import { TeamSearch } from "./team-search";
+import { entrantNounOf } from "@/lib/standings-display";
 
 export interface MatchesTabProps {
   doc: CompetitionHubDocT;
@@ -397,7 +398,9 @@ export function MatchesTab({
         </div>
       ) : null}
 
-      {options.length > 0 ? <TeamSearch options={options} selected={team} onSelect={chooseTeam} dict={dict} /> : null}
+      {options.length > 0 ? (
+        <TeamSearch options={options} selected={team} onSelect={chooseTeam} dict={dict} noun={entrantNounOf(doc.teams.map((tm) => tm.kind ?? "team"))} />
+      ) : null}
 
       {shown.length === 0 && !pagedHasRows && !reading ? (
         team !== null ? (

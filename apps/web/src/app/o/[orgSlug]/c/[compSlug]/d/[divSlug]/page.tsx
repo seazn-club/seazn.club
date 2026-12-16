@@ -1280,6 +1280,7 @@ async function DivisionBody({
                         withdrawalNotes={withdrawalNotesFor(stage.id, (snap.rows as StandingsRow[]).map((r) => r.entrantId), tableWithdrawals, entrantStatuses, entrantNames, poolId)}
                         adjustmentNotes={adjustmentNotesFor(stage.id, (snap.rows as StandingsRow[]).map((r) => r.entrantId), pointsAdjustments, entrantNames)}
                         stageKind={stage.kind}
+                        stageComplete={stage.status === "complete"}
                         locale={locale}
                         tz={scheduleSettings.tz}
                       />

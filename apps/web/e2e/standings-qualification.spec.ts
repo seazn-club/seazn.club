@@ -956,7 +956,9 @@ test("pictures, pools page at 320: both pools, each with its line and legend, an
   await frame(blocks[0]!);
   const shot = test.info().outputPath("pools-320-closed.png");
   await page.screenshot({ path: shot, clip: await clipAround(page, blocks) });
-  const trigger = regions(page).first().getByRole("button", { name: /^Rank 1,/ });
+  // Pool 1's top two are level and the lot only put them in a line: both read =1 and both say "Rank 1" (the place the row shows,
+  // not the stored 1 and 2), so the first of them is the one opened.
+  const trigger = regions(page).first().getByRole("button", { name: /^Rank 1,/ }).first();
   const panel = await open(page, trigger);
   await page.screenshot({ path: test.info().outputPath("pools-320-open.png"), clip: await clipAround(page, [...blocks, panel]) });
   await expectNoHorizontalScroll(page);

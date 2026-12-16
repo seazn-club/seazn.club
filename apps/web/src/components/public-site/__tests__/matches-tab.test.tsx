@@ -615,6 +615,13 @@ describe("MatchesTab find your team (#239)", () => {
     expect(h).toMatch(/data-testid="mh-team-search"[^>]*value=""/);
   });
 
+  it("a field of players is searched as players, pairs as pairs (the hub tab's own noun), and a team field keeps its words", () => {
+    const placeholder = (kind: "team" | "individual" | "pair") =>
+      render({ ...teamDoc, teams: teamDoc.teams.map((tm) => ({ ...tm, kind })) }).match(/data-testid="mh-team-search"[^>]*placeholder="([^"]*)"/)?.[1]
+      ?? render({ ...teamDoc, teams: teamDoc.teams.map((tm) => ({ ...tm, kind })) }).match(/placeholder="([^"]*)"[^>]*data-testid="mh-team-search"/)?.[1];
+    expect(["team", "individual", "pair"].map((k) => placeholder(k as never))).toEqual(["Find your team…", "Find a player…", "Find a pair…"]);
+  });
+
   it("no teams in the document: no search box", () => {
     expect(render(doc)).not.toContain(`data-testid="mh-team-search"`);
     expect(render(teamDoc)).toContain(`data-testid="mh-team-search"`);

@@ -273,6 +273,7 @@ export default async function EmbedWidgetPage({ params }: Props) {
               withdrawalNotes={withdrawalNotesFor(stage.id, (snap.rows as StandingsRow[]).map((r) => r.entrantId), tableWithdrawals, entrantStatuses, entrantNames, snap.pool_id ?? null)}
               adjustmentNotes={adjustmentNotesFor(stage.id, (snap.rows as StandingsRow[]).map((r) => r.entrantId), pointsAdjustments, entrantNames)}
               stageKind={stage.kind}
+              stageComplete={stage.status === "complete"}
               locale={orgLocale}
               tz={tz}
             />

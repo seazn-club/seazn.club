@@ -475,8 +475,8 @@ export async function buildDivisionDocModel(
         });
       }
       case "standings": {
-        const snapshots = await tx<{ stage_id: string; stage_name: string; stage_kind: string; pool_id: string | null; rows: StandingsRow[] }[]>`
-          select ss.stage_id, s.name as stage_name, s.kind as stage_kind, ss.pool_id, ss.rows from standings_snapshots ss
+        const snapshots = await tx<{ stage_id: string; stage_name: string; stage_kind: string; stage_status: string; pool_id: string | null; rows: StandingsRow[] }[]>`
+          select ss.stage_id, s.name as stage_name, s.kind as stage_kind, s.status as stage_status, ss.pool_id, ss.rows from standings_snapshots ss
           join stages s on s.id = ss.stage_id
           where s.division_id = ${divisionId}
           order by s.seq desc`;
@@ -498,10 +498,11 @@ export async function buildDivisionDocModel(
           select id, key, name from pools where stage_id = ${snapshot.stage_id}`;
         const poolKey = poolNaming(pools.map((p) => ({ ...p, stage_id: snapshot.stage_id })));
         const stageTables = snapshots.filter((s) => s.stage_id === snapshot.stage_id).sort(byPoolOrder(pools));
-        const names = await tx<{ id: string; display_name: string; badge_url: string | null; kind: string }[]>`
-          select id, display_name, badge_url, kind from entrants where division_id = ${divisionId}`;
+        const names = await tx<{ id: string; display_name: string; badge_url: string | null; kind: string; status: string }[]>`
+          select id, display_name, badge_url, kind, status from entrants where division_id = ${divisionId}`;
         const nameById = new Map(names.map((n) => [n.id, n.display_name]));
         const kindById = Object.fromEntries(names.map((n) => [n.id, n.kind]));
+        const statusById = Object.fromEntries(names.map((n) => [n.id, n.status]));
         // PROMPT-60: crests reach the PDF too (entrant badge only here — the
         // team-logo fallback stays a web concern; keep the export cheap).
         const badgeById = new Map(
@@ -538,6 +539,8 @@ export async function buildDivisionDocModel(
             cascade,
             layout,
             stageKind: snapshot.stage_kind,
+            stageComplete: snapshot.stage_status === "complete",
+            entrantStatuses: statusById,
             nameOf: (id) => nameById.get(id) ?? id,
             entrantKinds: kindById,
             badgeOf: (id) => badgeById.get(id),

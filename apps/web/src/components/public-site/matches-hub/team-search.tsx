@@ -7,6 +7,7 @@ import { Search, X } from "lucide-react";
 import type { Dict as PublicDict } from "@/lib/i18n-constants";
 import { t } from "@/lib/i18n-runtime";
 import { teamSuggestions } from "@/lib/team-suggestions";
+import { FIND_ENTRANT_KEYS, SEARCH_NONE_KEYS, type EntrantNoun } from "@/lib/standings-display";
 import type { TeamOption } from "@/lib/hub-team-filter";
 
 export function TeamSearch({
@@ -14,12 +15,15 @@ export function TeamSearch({
   selected,
   onSelect,
   dict,
+  noun = "team",
 }: {
   options: readonly TeamOption[];
   selected: TeamOption | null;
   /** An entrant id picked from the list; null when the pick is let go. */
   onSelect: (entrantId: string | null) => void;
   dict: PublicDict;
+  /** Who is competing (`entrantNounOf` over the hub's entrants): the box asks for a player, a pair or an entrant as the tab above it does. */
+  noun?: EntrantNoun;
 }) {
   const [query, setQuery] = useState("");
   const value = selected ? selected.label : query;
@@ -35,7 +39,7 @@ export function TeamSearch({
   return (
     <div className="relative min-w-0 sm:max-w-sm">
       <label className="sr-only" htmlFor="mh-team-search">
-        {t(dict, "matchesHub.findTeam")}
+        {t(dict, FIND_ENTRANT_KEYS[noun])}
       </label>
       {/* The icon and the clear button sit on the input's 44px row, not on the list below it. */}
       <div className="relative min-w-0">
@@ -45,7 +49,7 @@ export function TeamSearch({
           data-testid="mh-team-search"
           type="search"
           autoComplete="off"
-          placeholder={t(dict, "matchesHub.findTeam")}
+          placeholder={t(dict, FIND_ENTRANT_KEYS[noun])}
           value={value}
           onChange={(e) => {
             setQuery(e.target.value);
@@ -84,7 +88,7 @@ export function TeamSearch({
           </ul>
         ) : (
           <p data-testid="mh-team-none" className="mt-1 text-sm text-ink-muted">
-            {t(dict, "paging.search.none", { query: query.trim() })}
+            {t(dict, SEARCH_NONE_KEYS[noun], { query: query.trim() })}
           </p>
         )
       ) : null}

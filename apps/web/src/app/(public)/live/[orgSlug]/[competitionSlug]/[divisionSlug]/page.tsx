@@ -64,6 +64,7 @@ import { sportLabel } from "@/lib/scoring-vocab";
 import { pickDictPrefixes } from "@/lib/i18n-subset";
 import { linkOnlyRobots } from "@/lib/competition-listing";
 import { routes } from "@/lib/routes";
+import { entrantNounOf } from "@/lib/standings-display";
 
 export const revalidate = 30;
 
@@ -371,6 +372,7 @@ export default async function DivisionHomePage({ params }: Props) {
                     withdrawalNotes={withdrawalNotesFor(stage.id, (snap.rows as StandingsRow[]).map((r) => r.entrantId), tableWithdrawals, entrantStatuses, entrantNames, snap.pool_id ?? null)}
                     adjustmentNotes={adjustmentNotesFor(stage.id, (snap.rows as StandingsRow[]).map((r) => r.entrantId), pointsAdjustments, entrantNames)}
                     stageKind={stage.kind}
+                    stageComplete={stage.status === "complete"}
                     locale={orgLocale}
                     tz={tz}
                   />
@@ -616,7 +618,7 @@ export default async function DivisionHomePage({ params }: Props) {
                 divisionPath={basePath}
                 tz={tz}
                 copy={scheduleCopy}
-                pagedCopy={pagedScheduleCopy(dict)}
+                pagedCopy={pagedScheduleCopy(dict, entrantNounOf(Object.values(entrantKinds)))}
                 locale={orgLocale}
                 stageKinds={stageKinds}
                 {...(watch ? { watchCopy: watch.copy } : {})}

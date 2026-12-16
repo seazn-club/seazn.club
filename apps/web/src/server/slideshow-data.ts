@@ -9,7 +9,7 @@ import { listEntrants } from "@/server/usecases/entrants";
 import { listEntrantLogoUrls } from "@/server/usecases/teams";
 import { hasFeature } from "@/lib/entitlements";
 import { anyOptedOut, resolvePersonDisplayName } from "@/lib/name-display";
-import { jointPlaces } from "@/lib/standings-display";
+import { arrangeStandings, hasLeft, jointPlaces } from "@/lib/standings-display";
 import { BRACKET_SLIDE_KINDS, bracketSlideLaysOut } from "@/lib/bracket-slide-kinds";
 import { isByeLine } from "@/lib/bye-line";
 import { isLiveFixture, isStaleFixture } from "@/lib/live-staleness";
@@ -198,6 +198,10 @@ function standingsSlideRows(
   /** The board's words for the tie-break headers' abbreviations (`t(dict, key)`): the page's own locale - the org's on the public
    *  board, the board's label locale on the organiser's. */
   msg: (key: TKey) => string,
+  /** What the slide needs of its stage to draw the table as the web table does (Task 17 and 18): a Swiss stage lists whoever has left below every
+   *  active player (`statuses`: entrant id to `entrants.status`), and a COMPLETE stage (`stages.status = 'complete'`) prints the real places 1, 2, 3
+   *  where the table was still saying "=1". */
+  stage: { kind: string; status?: string; statuses: Readonly<Record<string, string | undefined>> },
 ): { columns: StandingsSlideColumn[]; rows: StandingsSlideRow[]; level: boolean; placesOnly?: true; tiebreakColumns?: StandingsSlideTiebreakColumn[] } {
   const engineRows: StandingsRow[] = snapRows.map((r) => ({ ...r, metrics: r.metrics ?? {} }));
   // The public table's own selection over the same rows, under the stage's layout (`tableColumns`).
@@ -218,8 +222,11 @@ function standingsSlideRows(
   // declaration (`slideTiebreakColumns`), their cells the public table's (`cellText`), their headers the table's (`columnHeader`).
   const tiebreaks = slideTiebreakColumns(shown, shape.cascade, shape.swissOnly);
   // Task 17 (#286): a row still tied after every step prints its class's place ("=1"), as the public table does.
-  const joint = level ? new Map<string, number>() : jointPlaces(engineRows);
-  const rows = engineRows.map((r, i) => ({
+  // The web table's own arrangement (`arrangeStandings`) before its places: the stored order of a Swiss stage has the player who withdrew in her old
+  // place and inside her old tie.
+  const drawn = arrangeStandings(engineRows, { swiss: stage.kind === "swiss", departed: (id) => hasLeft(stage.statuses[id]) });
+  const joint = level ? new Map<string, number>() : jointPlaces(drawn, stage.status === "complete");
+  const rows = drawn.map((r, i) => ({
     rank: joint.has(r.entrantId) ? `=${joint.get(r.entrantId)}` : rankText({ ...r, rank: r.rank ?? i + 1 }, level),
     name: names[r.entrantId] ?? "—",
     results: results.map((c) => cellText(r, c, shape.layout)),
@@ -594,6 +601,7 @@ export async function readDivisionBoard(
         stageShape(sportModule, tableRules[stage.id], stage.kind),
         names,
         (key) => t(boardDict, key),
+        { kind: stage.kind, status: stage.status, statuses },
       );
       slides.push(...standingsSlides(divisionName, caption, table, tableKey(stage.id, poolId)));
       drawn.push({ stageId: stage.id, poolId, rows: snap.rows as StandingsRow[] });
@@ -759,7 +767,7 @@ export interface PublicSlideInput {
   };
   /** W2d Task 9: each stage carries its table rules (`PublicStage.table_rules`, the one loader's); its order picks the
    *  columns with the module's metrics. Absent or null: no order (no ratio column). */
-  stages: { id: string; kind: string; name: string; table_rules?: StageRulesInput | null }[];
+  stages: { id: string; kind: string; name: string; status?: string; table_rules?: StageRulesInput | null }[];
   /** A pool is labelled from its KEY (`lib/pool-label.ts`); the stored
    *  English `name` is deliberately not part of this input. */
   pools: { id: string; stage_id: string; key: string }[];
@@ -1042,7 +1050,11 @@ export async function buildPublicDivisionSlides(data: PublicSlideInput): Promise
     // snapshot is the placement table it writes when it completes (rank only, every count zero), which read here as an
     // all-zero "table" beside the bracket.
     if (!drawsTable(stage.kind)) continue;
-    const table = standingsSlideRows(snap.rows, stageShape(sportModule, stage.table_rules, stage.kind), names, (key) => t(publicDict, key));
+    const table = standingsSlideRows(snap.rows, stageShape(sportModule, stage.table_rules, stage.kind), names, (key) => t(publicDict, key), {
+      kind: stage.kind,
+      ...(stage.status !== undefined ? { status: stage.status } : {}),
+      statuses,
+    });
     // From the pool's KEY in the org's locale, never its stored English
     // name (`lib/pool-label.ts`).
     slides.push(...standingsSlides(data.division.name, poolCaption(publicDict, stage.name, snap.pool_id, poolNamed), table, tableKey(snap.stage_id, snap.pool_id)));

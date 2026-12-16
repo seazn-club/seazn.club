@@ -7,7 +7,7 @@
 // Pure on purpose: every page (the console division page, the public division page, the embed, the hub) hands over the
 // fixtures it already holds. `standings-view.ts` turns a row's facts into words (`rowMarkers`); the two table components
 // only render those words.
-import { isSwissBoardExtKey, isSwissByeShellExtKey } from "@/lib/swiss-shell";
+import { isSwissBoardExtKey, isSwissByeShellExtKey, latestSwissRoundWithAnySeat } from "@/lib/swiss-shell";
 import { inTheField } from "@/lib/entrant-field";
 import { swissAbsentRounds, type AbsentRoundsFixture } from "@/server/engine-db/swiss-absent-rounds";
 
@@ -132,9 +132,10 @@ export function swissWaitingFacts(
   if (stage.kind !== "swiss" || self === undefined || self.status === "complete" || rows.length === 0) return {};
   if (Math.min(...stages.map((s) => s.seq)) !== self.seq) return {};
   const seated = new Set(rows.map((r) => r.entrantId));
-  const mine = fixtures.filter((f) => f.stage_id === stage.id);
-  const latest = Math.max(0, ...mine.filter((f) => f.round_no !== null && (isSwissBoardExtKey(f.ext_key) || isSwissByeShellExtKey(f.ext_key)) && (f.home_entrant_id !== null || f.away_entrant_id !== null)).map((f) => f.round_no as number));
-  if (latest === 0) return {};
+  // The latest round any board of this Swiss seats: the product's one answer (`latestSwissRoundWithAnySeat`), over the stage's own boards and bye shells.
+  const boards = fixtures.filter((f) => f.stage_id === stage.id && f.round_no !== null && (isSwissBoardExtKey(f.ext_key) || isSwissByeShellExtKey(f.ext_key)));
+  const latest = latestSwissRoundWithAnySeat(boards.map((f) => ({ round_no: f.round_no as number, home_entrant_id: f.home_entrant_id, away_entrant_id: f.away_entrant_id, outcome: f.outcome, ext_key: f.ext_key ?? null })));
+  if (latest === null) return {};
   const rounds = declaredRounds(self);
   const joins = rounds !== null && latest + 1 > rounds ? null : latest + 1;
   const out: Record<string, SwissRowFacts> = {};

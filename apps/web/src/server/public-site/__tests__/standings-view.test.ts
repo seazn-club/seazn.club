@@ -680,8 +680,8 @@ describe("Task 17: honest ties and the entrant noun", () => {
 
   it("179 tied names give a count, not a list; a small tie still lists everyone", () => {
     const many = Array.from({ length: 179 }, (_, i) => `N${i}`);
-    expect(tieSummary(many, 0)).toEqual({ shown: ["N0", "N1", "N2"], others: 176 });
-    expect(tieSummary(["A", "B"], 1)).toEqual({ shown: ["A", "B"], others: 0 });
+    expect(tieSummary(many)).toEqual({ shown: ["N0", "N1", "N2"], others: 176 });
+    expect(tieSummary(["A", "B"])).toEqual({ shown: ["A", "B"], others: 0 });
     const ids = Array.from({ length: 180 }, (_, i) => `x${i}`);
     const rows = ids.map((id, i) => row(id, { rank: i + 1, tieUnbroken: true, tieBreak: { key: "lots", with: ids.filter((o) => o !== id) } }));
     const note = tieNoteText(rows[0]!, rows, msg, (id) => id, () => null)!;

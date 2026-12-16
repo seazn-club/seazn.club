@@ -19,7 +19,7 @@ import { DEPARTED_STATUS_KEYS } from "@/lib/departed-status-keys";
 import { createDivision } from "@/server/usecases/divisions";
 import { createEntrants } from "@/server/usecases/entrants";
 import { startDivision } from "@/server/usecases/schedule";
-import { createStages, generateStageFixtures } from "@/server/usecases/stages";
+import { completeStage, createStages, generateStageFixtures } from "@/server/usecases/stages";
 import { tvStandingsOf } from "@/server/tv/standings";
 import { ORG_TZ, at, between, iso, place, setStatus, type Day } from "@/server/usecases/__tests__/_match-day-seed";
 import { createQuickMatchTvLink, revokeTvLink, type TvLink } from "../links";
@@ -553,7 +553,22 @@ describe.skipIf(!HAS_DB)("getCourtView: the standings table when the court's day
     const nameOf = (id: string) => day.comp.pairs.find((p) => p.id === id)!.name;
     const byStoredRank = [...stored].sort((a, b) => (a.rank ?? 99) - (b.rank ?? 99));
     expect(view.standings!.rows.map((r) => r.name)).toEqual(byStoredRank.map((r) => nameOf(r.entrantId)));
-    expect(view.standings!.rows.map((r) => r.rank)).toEqual(byStoredRank.map((r) => String(r.rank)));
+    // Four sides level on every step, split only by the seed, in a stage still being played: all four are joint first (owner, 2026-12-16;
+    // a complete stage reads 1, 2, 3, 4 - `standings.test.ts`).
+    expect(view.standings!.rows.map((r) => r.rank)).toEqual(["=1", "=1", "=1", "=1"]);
+  });
+
+  it("the same four level sides once the stage is complete read the real places 1, 2, 3, 4 (the stage's own status, owner 2026-12-16)", async () => {
+    const day = await seedDay();
+    await playRoundRobin(day, day.comp, day.courts.c1, 0, WINS, true);
+    const [before] = await sql<{ status: string }[]>`select status from stages where id = ${day.comp.stageId}`;
+    expect(before!.status, "premise: the stage is still being played").not.toBe("complete");
+    const link = await courtLink(day, day.courts.c1);
+    expect((await getCourtView(link.code, at(60))).standings!.rows.map((r) => r.rank)).toEqual(["=1", "=1", "=1", "=1"]);
+    await completeStage(day.auth, day.comp.stageId);
+    const [after] = await sql<{ status: string }[]>`select status from stages where id = ${day.comp.stageId}`;
+    expect(after!.status, "premise: the stage is complete").toBe("complete");
+    expect((await getCourtView(link.code, at(60))).standings!.rows.map((r) => r.rank)).toEqual(["1", "2", "3", "4"]);
   });
 
   it("at most eight rows, the top eight by rank, of a table of ten (and the wire says how many there were)", async () => {

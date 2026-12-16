@@ -93,17 +93,19 @@ function byRank<T extends { rank?: number }>(rows: readonly T[]): T[] {
 }
 
 /** The lines of a stored table: best first (`byRank`), the top `limit` of them, each cell as the public table prints it. `names`
- *  is keyed by entrant (already masked); an entrant it does not name reads as an em dash, never as the id. Pure. */
+ *  is keyed by entrant (already masked); an entrant it does not name reads as an em dash, never as the id. `stageComplete`: the
+ *  stage is over (`stages.status = 'complete'`), so a tie the lots settled reads 1, 2, 3, not "=1". Pure. */
 export function standingLinesOf(
   rows: readonly SnapshotRow[],
   names: ReadonlyMap<string, string>,
   layout: DisplayLayout,
   limit: number = STANDINGS_ROWS,
+  stageComplete = false,
 ): StandingLine[] {
   const engineRows: StandingsRow[] = rows.map((r) => ({ ...r, metrics: r.metrics ?? {} }));
   const level = isLevelTable(engineRows);
   // Task 17 (#286): a row still tied after every step prints its class's place ("=1"), as the public table does; the stored place is the engine's.
-  const joint = level ? new Map<string, number>() : jointPlaces(engineRows);
+  const joint = level ? new Map<string, number>() : jointPlaces(engineRows, stageComplete);
   return byRank(engineRows)
     .slice(0, limit)
     .map((row) => ({
@@ -132,8 +134,10 @@ export async function tvStandingsOf(pick: TablePick | null): Promise<TvStandings
   const [division] = await sql<{ name: string; youth: boolean; player_name_display: string | null }[]>`
     select name, youth, player_name_display from divisions where id = ${pick.division_id}`;
   if (division === undefined) return null;
-  const [snapshot] = await sql<{ rows: SnapshotRow[] }[]>`
-    select rows from standings_snapshots where stage_id = ${stageId} and pool_id is not distinct from ${pick.pool_id}`;
+  const [snapshot] = await sql<{ rows: SnapshotRow[]; stage_status: string }[]>`
+    select ss.rows, s.status as stage_status
+      from standings_snapshots ss join stages s on s.id = ss.stage_id
+     where ss.stage_id = ${stageId} and ss.pool_id is not distinct from ${pick.pool_id}`;
   if (snapshot === undefined || !Array.isArray(snapshot.rows) || snapshot.rows.length === 0) return null;
 
   const rules = (await stageTableRulesDocs(sql, [stageId]))[stageId];
@@ -150,7 +154,7 @@ export async function tvStandingsOf(pick: TablePick | null): Promise<TvStandings
     entrants.filter((e) => shown.has(e.id)).map(({ id, kind, display_name }) => ({ id, kind, display_name })),
     { youth: division.youth, player_name_display: division.player_name_display },
   );
-  const lines = standingLinesOf(competing, new Map(masked.map((m) => [m.id, m.display_name])), layout);
+  const lines = standingLinesOf(competing, new Map(masked.map((m) => [m.id, m.display_name])), layout, STANDINGS_ROWS, snapshot.stage_status === "complete");
 
   // A pool is named only on a stage of several (`poolNaming`, X-BD-7): a one-pool stage's table is the stage's.
   let pool: string | null = null;

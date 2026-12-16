@@ -102,6 +102,9 @@ interface Props {
   /** The stage's kind (`stages.kind`): "swiss" spells the Swiss ladders (Buchholz, Cut-1, Sonneborn-Berger, Opp diff) in the
    *  table's own points format (`tableLayoutFor`); absent or any other kind prints the engine's text (owner Q2 is the Swiss table). */
   stageKind?: string;
+  /** The stage is complete (`stages.status === "complete"`): a tie the lots or the seeding settled reads the real places 1, 2, 3 and wears
+   *  the podium colours, not "=1" (owner, 2026-12-16, amending spec D6). Absent: the stage is still being played. */
+  stageComplete?: boolean;
   /** The locale and zone the page prints a date in (the lots note's "Drawn by lots on {date}"): the org's on the
    *  public page and the embed, the viewer's in the console. Absent: en, UTC. */
   locale?: string;
@@ -129,6 +132,7 @@ export function StandingsTable({
   rules,
   swissFacts,
   stageKind,
+  stageComplete = false,
   locale = "en",
   tz = "UTC",
   withdrawalNotes,
@@ -156,7 +160,8 @@ export function StandingsTable({
     waiting: [...waitingIds].map(waitingRow),
   });
   // Task 17 (#286): a row still tied after every step shares its class's place ("=1"); the stored rank stays the engine's.
-  const joint = level ? new Map<string, number>() : jointPlaces(ranked);
+  // Once the stage is complete the places are the real ones and nothing is shared (`jointPlaces`).
+  const joint = level ? new Map<string, number>() : jointPlaces(ranked, stageComplete);
   // Task 17 (#122): the name column's word, from who is competing; a caller that does not say keeps "Team".
   const noun =
     entrantKinds === undefined

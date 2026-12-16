@@ -35,7 +35,7 @@ Every "today" below was read in the code at a7c70eb075. None of it was checked b
 | D3 | #95: where the time zone is asked, and whose it is | Replaced by the owner on 2026-12-15: the organisation's zone only, a division inherits it. Asked by a note on the landing page and the Schedule tab while none is set. | Ask while creating an organisation; a zone per division |
 | D4 | #96: what "simple mode" is | ~~A short form shown while nothing is scheduled.~~ Dropped by the owner the same day: the confirmation shows the settings instead. Tabs drop from seven to three plus "More". | A separate simple/advanced switch |
 | D5 | #100: what Publish says | Button "Publish schedule to players". Its dialog says who can see it and that no email or message is sent. | Build notifications (a new feature) |
-| D6 | #286: tied players | Show "=1" for rows the engine marks as split only by lots. Order on screen is unchanged. Seeding into a later stage still uses the engine's order. | Leave 1 to 16 |
+| D6 | #286: tied players | Show "=1" for rows the engine marks as split only by lots. Order on screen is unchanged. Seeding into a later stage still uses the engine's order. **Amended by the owner, 2026-12-16:** "=1" shows only while a stage is still being played. Once the stage is COMPLETE (`stages.status = 'complete'`) every table shows the real places 1, 2, 3 that the lots or seeding gave, so the final table matches the champion and who qualified; the popup still says what set the order ("Tied with X, Y — order set by drawing of lots"). It holds on every surface that draws a shared place: organiser, public and embed tables, the hub (Table tab and Overview), TV, slideshow, print, CSV and PDF ("1 (shared)" while playing). A row an organiser pinned prints the rank it was pinned to. | Leave 1 to 16 |
 | D7 | #254: walkovers at exactly half played | Keep the 50% rule. The withdraw dialog states the effect before you confirm: played 2 of 4, so 2 matches become walkovers. | Let the organiser choose; needs an engine release first |
 | D8 | #311: a withdrawn team whose results were voided | Keep the row, last, greyed, labelled "Withdrawn". People look for it. | Remove the row |
 | D9 | #278 and #279 on the Entrants tab | index1 builds that tab's search and paging, because it is already changing that list. This batch does standings and fixtures. | This batch does all three |
@@ -76,7 +76,7 @@ Section 3 of the redesign, plus one gap: a division with no saved settings uses 
 
 - Heading "Player" and tab "Players" when the division's entrants are individuals (#122).
 - A late entrant in a Swiss has a row with 0 points and "Joins round N" (#285).
-- Ties split only by lots read "=1" (#286, D6). The tooltip names up to 3, then counts: "Tied with 179 others on 0 points" (#287).
+- Ties split only by lots read "=1" while the stage is played and the real places 1, 2, 3 once it is complete (#286, D6, amended 2026-12-16). The tooltip names up to 3, then counts: "Tied with 179 others on 0 points" (#287).
 - Withdrawn entrants are last and greyed in every table, Swiss included (#288, #311, D8).
 - "Not paired this round: 200", with the names folded (#283).
 - A knockout or double elimination division shows Final places in its Standings tab, from the code the Fixtures tab and the public page already use (#346).
