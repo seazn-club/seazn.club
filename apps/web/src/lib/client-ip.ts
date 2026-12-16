@@ -1,6 +1,6 @@
 // lib/client-ip.ts - the ONE client-IP reader the per-IP limiters key on (R4 final review S10 M1, S14 m10; re-review N1).
 // Every bucket keyed on a client's IP is only as strong as the header it trusts. On this deployment:
-//   - seazn.club and stg are served THROUGH Cloudflare to Fly (`server: cloudflare`, `cf-ray`, `via: 1.1 fly.io`). Fly's
+//   - The production and staging hosts are served THROUGH Cloudflare to Fly (`server: cloudflare`, `cf-ray`, `via: 1.1 fly.io`). Fly's
 //     proxy writes `Fly-Client-IP` (a client cannot set it), and behind Cloudflare that peer is a Cloudflare EDGE, shared by
 //     many visitors; the visitor is Cloudflare's `CF-Connecting-IP`.
 //   - the `*.fly.dev` origins answer directly, so a client can reach Fly without Cloudflare and write `CF-Connecting-IP` (and

@@ -4,6 +4,7 @@
 // the line-and-ball mark, the promise.
 import { ImageResponse } from "next/og";
 import { OG_SIZE } from "@/server/og/card";
+import { siteConfig } from "@/lib/site-config";
 
 export const alt = "Seazn Club — any sport, live in minutes";
 export const size = OG_SIZE;
@@ -79,7 +80,7 @@ export default function Image() {
         </div>
 
         <div style={{ display: "flex", fontSize: 26, color: "rgba(245,240,232,0.66)" }}>
-          Fixtures, live scoring and standings for every club — seazn.club
+          {`Fixtures, live scoring and standings for every club — ${siteConfig().host}`}
         </div>
       </div>
     ),

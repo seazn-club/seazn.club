@@ -19,6 +19,7 @@ import {
   type Scoreline,
 } from "@/lib/news-presentation";
 import type { PostKind } from "@/server/usecases/org-posts";
+import { siteConfig } from "@/lib/site-config";
 
 export const STORY_SIZE = { width: 1080, height: 1350 };
 export { OG_SIZE };
@@ -52,7 +53,7 @@ export interface PostCardModel {
   scoreline: Scoreline | null;
   title: string;
   /** Free tier only — the acquisition badge (`news.card.liveOn`, "Live on
-   *  seazn.club" in English), resolved by the route and passed as `badge`. */
+   *  <host>" in English), resolved by the route and passed as `badge`. */
   showBadge: boolean;
 }
 
@@ -254,7 +255,7 @@ export function PostShareCard({
         ) : (
           <div style={{ display: "flex" }}>{model.orgName}</div>
         )}
-        <div style={{ display: "flex", fontWeight: 700, color: theme.ink }}>seazn.club</div>
+        <div style={{ display: "flex", fontWeight: 700, color: theme.ink }}>{siteConfig().host}</div>
       </div>
     </div>
   );

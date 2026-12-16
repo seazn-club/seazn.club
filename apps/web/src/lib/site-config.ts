@@ -12,7 +12,7 @@
 // Client-safe and type-strip safe: the ONE import is a relative `.ts` (scripts/ import this file under
 // `node --experimental-strip-types`), and there are no enums or constructor parameter properties here. A test pins the import
 // list (site-config.test.ts); nothing pins the absence of enums or parameter properties, so keep them out by hand.
-import { parseSiteOrigin, siteOrigin } from "./site-origin.ts";
+import { mailDomainOf, parseSiteOrigin, siteOrigin } from "./site-origin.ts";
 
 export interface SiteConfig {
   /** The bare origin: `https://host[:port]`, no trailing slash. */
@@ -32,7 +32,7 @@ export interface SiteConfig {
 /** Pure: everything is read off the origin it is given. */
 export function deriveSiteConfig(origin: string): SiteConfig {
   const url = parseSiteOrigin(origin);
-  const emailDomain = url.hostname.replace(/^stg\./, "");
+  const emailDomain = mailDomainOf(url.hostname);
   return {
     origin: url.origin,
     host: url.host,

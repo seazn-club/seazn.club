@@ -7,6 +7,7 @@
 // unstyled document (bitten 2026-07-11).
 import "@scalar/api-reference-react/style.css";
 import dynamic from "next/dynamic";
+import { siteHost } from "@/lib/site-origin";
 
 const ApiReferenceReact = dynamic(
   () => import("@scalar/api-reference-react").then((m) => m.ApiReferenceReact),
@@ -21,7 +22,7 @@ export function ScalarReference() {
         withDefaultFonts: false,
         hideDarkModeToggle: true,
         customCss: `:root { --scalar-color-accent: #7c3aed; }`,
-        metaData: { title: "seazn.club API reference" },
+        metaData: { title: `${siteHost()} API reference` },
       }}
     />
   );

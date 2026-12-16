@@ -8,6 +8,7 @@ import { posterImageDataUrl } from "@/server/og/poster-image";
 import { toLocale } from "@/lib/i18n-constants";
 import { getDictionary, plural, t } from "@/lib/i18n";
 import { intlLocaleFor } from "@/lib/public-date-locale";
+import { siteConfig } from "@/lib/site-config";
 
 export const size = OG_SIZE;
 export const contentType = "image/png";
@@ -58,7 +59,7 @@ export default async function Image({ params }: Props) {
     (
       <CardFrame
         theme={theme}
-        orgName={data?.org.name ?? "seazn.club"}
+        orgName={data?.org.name ?? siteConfig().host}
         logo={logo}
         tagline={t(dict, "og.tagline")}
       >

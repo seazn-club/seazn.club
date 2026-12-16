@@ -8,8 +8,14 @@ import { renderToStaticMarkup } from "react-dom/server";
 // The page is static English like the rest of /legal: no dictionary. Its date is LEGAL_VERSION's (privacy-scheduling-note).
 vi.mock("@/components/marketing-nav", () => ({ MarketingNav: () => null }));
 vi.mock("@/components/marketing-footer", () => ({ MarketingFooter: () => null }));
+vi.mock("@/components/cookie-settings-button", () => ({ CookieSettingsButton: () => null }));
 
 import PrivacyPage from "../privacy/page";
+import CookiePolicyPage from "../cookie-policy/page";
+import DpaPage from "../dpa/page";
+import SubProcessorsPage from "../sub-processors/page";
+import TermsPage from "../terms/page";
+import { ALT_HOSTNAME, ALT_ORIGIN, stubOrigin } from "@/lib/__tests__/_site-fixtures";
 
 const html = renderToStaticMarkup(<PrivacyPage />);
 const text = (s: string) => s.replace(/<[^>]+>/g, " ").replace(/&#x27;|&apos;/g, "'").replace(/\s+/g, " ").trim();
@@ -26,5 +32,21 @@ describe("privacy - notice of changes (owner ruling R72)", () => {
     const changes = sections.filter(([title]) => title === "Changes");
     expect(changes.length, "exactly one Changes section").toBe(1);
     expect(changes[0]![1]).toBe("We will tell you by email or in the app before significant changes take effect.");
+  });
+});
+
+describe("the legal pages' mail addresses", () => {
+  it("every mailto on all five pages is on the configured domain", () => {
+    stubOrigin(ALT_ORIGIN);
+    const pages = [PrivacyPage, CookiePolicyPage, DpaPage, SubProcessorsPage, TermsPage];
+    let checked = 0;
+    for (const Page of pages) {
+      const hrefs = [...renderToStaticMarkup(<Page />).matchAll(/href="mailto:([^"]+)"/g)].map((m) => m[1]!);
+      expect(hrefs.length, `${Page.name} has a mailto`).toBeGreaterThan(0);
+      for (const address of hrefs) expect(address, Page.name).toMatch(new RegExp(`^(privacy|legal)@${ALT_HOSTNAME.replace(/\./g, "\\.")}$`));
+      checked += hrefs.length;
+    }
+    expect(checked, "addresses checked").toBeGreaterThanOrEqual(pages.length);
+    vi.unstubAllEnvs();
   });
 });

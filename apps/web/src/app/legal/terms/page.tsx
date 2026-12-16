@@ -3,12 +3,14 @@ import { MarketingNav } from "@/components/marketing-nav";
 import { MarketingFooter } from "@/components/marketing-footer";
 import Link from "next/link";
 import { YOUTUBE_TOS_URL } from "@/lib/youtube";
+import { siteConfig } from "@/lib/site-config";
 
 export const metadata: Metadata = {
   title: "Terms of Service — Seazn Club",
 };
 
 export default function TermsPage() {
+  const { legalEmail } = siteConfig();
   return (
     <>
       <MarketingNav />
@@ -105,7 +107,7 @@ export default function TermsPage() {
 
           <section>
             <h2 className="mb-2 text-lg font-semibold text-slate-800">14. Contact</h2>
-            <p><a href="mailto:legal@seazn.club" className="text-purple-600 underline">legal@seazn.club</a></p>
+            <p><a href={`mailto:${legalEmail}`} className="text-purple-600 underline">{legalEmail}</a></p>
           </section>
         </div>
       </main>

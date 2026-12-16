@@ -13,6 +13,7 @@ import { OG_SIZE } from "@/server/og/card";
 import { GameArt } from "@/games/_shared/game-art";
 import { CREAM_FAINT, GamesWordmark, HUB_TILES, LIME, hubTileSize, nightFrame } from "@/games/_shared/og-frame";
 import { liveGames } from "@/games/registry";
+import { siteConfig } from "@/lib/site-config";
 
 export const alt = "Seazn Games — free games in your browser. No install, no sign-up, no ads.";
 export const size = OG_SIZE;
@@ -38,7 +39,7 @@ export default function Image() {
       >
         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
           <GamesWordmark size={30} />
-          <div style={{ display: "flex", fontSize: 24, color: CREAM_FAINT }}>seazn.club/games</div>
+          <div style={{ display: "flex", fontSize: 24, color: CREAM_FAINT }}>{`${siteConfig().host}/games`}</div>
         </div>
 
         <div style={{ display: "flex", flexDirection: "column", gap: 10, fontWeight: 800, lineHeight: 1 }}>

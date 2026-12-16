@@ -27,6 +27,8 @@ import {
   deliver,
   type SendOptions,
 } from "../email";
+import { ALT_HOSTNAME, ALT_ORIGIN, stubOrigin } from "./_site-fixtures";
+import common from "@/dictionaries/en/common.json";
 
 const OLD_KEY = process.env.RESEND_API_KEY;
 const KEY = "re_test_key";
@@ -520,5 +522,16 @@ describe("regression — the gate then deliver, with today's logging, is what a 
     });
     expect(await gateThenDeliver(transactional)).toBe(false);
     expect(error).toHaveBeenCalledWith(`[email] send error to ${to}:`, expect.any(TypeError));
+  });
+});
+
+describe("deliver — the default sender", () => {
+  afterEach(() => vi.unstubAllEnvs());
+
+  it("with no EMAIL_FROM the sender is the brand at mail.<the configured domain>", async () => {
+    vi.stubEnv("EMAIL_FROM", "");
+    stubOrigin(ALT_ORIGIN);
+    await deliver(msg, KEY);
+    expect(lastCall().body.from).toBe(`${common["app.name"]} <noreply@mail.${ALT_HOSTNAME}>`);
   });
 });

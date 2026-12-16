@@ -45,7 +45,7 @@ usecases/foo/
   surface only.
 - Barrels are deliberate here. The capture repo bans them (path-based
   `eslint-plugin-boundaries`, Metro without tree-shaking) and moves code with
-  a codemod that rewrites importers instead. seazn.club has no such lint
+  a codemod that rewrites importers instead. This repo has no such lint
   rule, and the codemod route would touch 50-130 importers per big file,
   which collides with every open branch. Do not copy the capture convention
   here, or ours there.

@@ -6,6 +6,7 @@ import { formatBlogDate } from "@/lib/blog";
 import { blogOgTitleSize } from "@/lib/blog-seo";
 import { OG_SIZE } from "@/server/og/card";
 import { allBlogPosts, blogPost } from "@/server/blog-content";
+import { siteConfig } from "@/lib/site-config";
 
 export const alt = "Seazn Club Blog";
 export const size = OG_SIZE;
@@ -48,7 +49,7 @@ export default async function Image({ params }: Props) {
         <div style={{ display: "flex", fontSize: blogOgTitleSize(post.title), fontWeight: 800, lineHeight: 1.12 }}>{post.title}</div>
         <div style={{ display: "flex", justifyContent: "space-between", fontSize: 26, color: "rgba(245,240,232,0.78)" }}>
           <span>Seazn · {formatBlogDate(post.date)}</span>
-          <span>seazn.club/blog</span>
+          <span>{`${siteConfig().host}/blog`}</span>
         </div>
       </div>
     ),

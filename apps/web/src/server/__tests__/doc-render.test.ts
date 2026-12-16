@@ -34,6 +34,7 @@ vi.mock("pdfkit", () => {
 import { docModelToPdf } from "../doc-render";
 import { buildStandings, buildTimetable, type DocModel } from "@seazn/engine/exports";
 import { pointsText } from "@seazn/engine/competition";
+import { ALT_HOST, ALT_ORIGIN, stubOrigin } from "@/lib/__tests__/_site-fixtures";
 
 const model = (branding?: DocModel["branding"]): DocModel => ({
   kind: "timetable", title: "Summer League — Div 1",
@@ -162,6 +163,11 @@ describe("doc-render footer", () => {
   it("carries a 'Powered by seazn.club' attribution on branded (Pro) docs too", async () => {
     const r = await render(model({ orgName: "Riverside SC" }));
     expect(r.text.join(" ")).toContain("seazn.club");
+    // The host is read from the origin, not written out: under another origin the footer names that one.
+    stubOrigin(ALT_ORIGIN);
+    const moved = await render(model({ orgName: "Riverside SC" }));
+    vi.unstubAllEnvs();
+    expect(moved.text.join(" ")).toContain(`Powered by ${ALT_HOST}`);
   });
 });
 

@@ -25,6 +25,7 @@ const MAST_GAP = 3 * (72 / 25.4); // 3mm: org name ↔ logo, and org name ↔ wo
 const BALL_R = 4; // the brand's red ball, resting on the lime rule at the right margin
 
 import { publicStorageUrl } from "@/lib/supabase-storage";
+import { siteConfig } from "@/lib/site-config";
 
 /** How long a logo fetch may take and how big the logo may be. A club can type any logo URL, and the sponsor invoice's PDF
  *  (a public, token-gated route) fetches it on every download (T22 review m9): a slow or huge one must cost a bounded wait and
@@ -677,7 +678,7 @@ export async function docModelToPdf(model: DocModel): Promise<Buffer> {
     // also a QR that phones refuse to scan.
     const qrGutter = qrPng ? 34 : 0; // 28pt code + 6pt breathing room
     doc.font(FONT.body).fontSize(7).fillColor(PALETTE.mute).text(
-      "Powered by seazn.club",
+      `Powered by ${siteConfig().host}`,
       MARGIN, fy,
       { width: doc.page.width - MARGIN * 2 - qrGutter, align: "right", lineBreak: false },
     );

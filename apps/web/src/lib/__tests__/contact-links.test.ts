@@ -5,7 +5,7 @@
 //  2. the five places that used to open a mail client now link to /contact with the right topic and carry no `mailto:`
 //     at all. The contact page's own "Prefer email?" line is the one mailto that stays (contact-form.test.tsx pins it).
 // A third sweep: no source file spells `mailto:support@seazn.club` literally. The two that stay are built from a constant: the
-// contact page's "Prefer email?" (CONTACT_EMAIL) and the stream panel's in-context SUPPORT_EMAIL fallback, kept by the brief.
+// contact page's "Prefer email?" (CONTACT_EMAIL) and the stream panel's in-context support@ fallback (siteSupportEmail), kept by the brief.
 // The upgrade gate's per-key topic is behaviour-tested in upgrade-gate.test.tsx; this sweep only pins that no mailto is left.
 // Sport: not applicable.
 import { readdirSync, readFileSync, statSync } from "node:fs";

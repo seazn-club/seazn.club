@@ -3,6 +3,7 @@
 import { CirclePause } from "lucide-react";
 import { useMsg } from "@/components/i18n/dict-provider";
 import type { MessageKey } from "@/lib/messages";
+import { siteSupportEmail } from "@/lib/site-origin";
 import { STATE_PILL_KEYS, type PhoneTabState } from "@/lib/stream-session-view";
 
 const PILL: Record<PhoneTabState, string> = {
@@ -25,13 +26,13 @@ export type Msg = ReturnType<typeof useMsg>;
  *  it was switched off by staff (an override set to false), and an override outranks every plan. A priced upgrade here
  *  sold a plan that could not lift it. One state for every place the relay is refused: the entitled check, a create's
  *  plan_lacks_relay and the checkout's 402. The address is the house support inbox (help-menu.tsx). */
-const SUPPORT_EMAIL = "support@seazn.club";
 export function switchedOff(msg: Msg) {
+  const supportEmail = siteSupportEmail();
   return (
     <p data-testid="stream-switched-off" className="text-xs text-slate-600">
       {msg("stream.phone.switchedOff")}{" "}
-      <a href={`mailto:${SUPPORT_EMAIL}`} className="font-medium text-purple-700 underline">
-        {SUPPORT_EMAIL}
+      <a href={`mailto:${supportEmail}`} className="font-medium text-purple-700 underline">
+        {supportEmail}
       </a>
     </p>
   );

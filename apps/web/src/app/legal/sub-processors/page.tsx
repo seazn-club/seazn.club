@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { MarketingNav } from "@/components/marketing-nav";
 import { MarketingFooter } from "@/components/marketing-footer";
+import { siteConfig } from "@/lib/site-config";
 
 export const metadata: Metadata = {
   title: "Sub-processors — Seazn Club",
@@ -70,6 +71,7 @@ const SUB_PROCESSORS = [
 ];
 
 export default function SubProcessorsPage() {
+  const { privacyEmail } = siteConfig();
   return (
     <>
       <MarketingNav />
@@ -123,7 +125,7 @@ export default function SubProcessorsPage() {
 
         <p className="mt-8 text-sm text-slate-500">
           We will notify customers of additions or changes to this list with
-          reasonable prior notice. Questions: <a href="mailto:privacy@seazn.club" className="text-purple-600 underline">privacy@seazn.club</a>
+          reasonable prior notice. Questions: <a href={`mailto:${privacyEmail}`} className="text-purple-600 underline">{privacyEmail}</a>
         </p>
       </main>
       <MarketingFooter />

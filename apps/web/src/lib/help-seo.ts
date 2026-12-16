@@ -6,6 +6,7 @@ import { breadcrumbLd } from "@/components/seo/json-ld";
 import { publisher } from "@/lib/blog-seo";
 import { LLMS_ALTERNATE, OG_ALT } from "@/lib/seo-meta";
 import { siteOrigin } from "@/lib/site-origin";
+import { SITE_HOST } from "@/lib/site-config";
 
 /** Mirrors `app/help/layout.tsx`'s title template so `helpMetadata` keeps every document title within Google's budget. */
 export const HELP_TITLE_TEMPLATE = "%s — Seazn Club Help";
@@ -13,7 +14,7 @@ export const HELP_TITLE_MAX = 65;
 
 /** The help tree's own description (the layout's, and so the help home's). */
 export const HELP_DESCRIPTION =
-  "How to run tournaments and leagues on seazn.club — setup, registration, scheduling, scoring, sharing and billing, in plain words.";
+  `How to run tournaments and leagues on ${SITE_HOST} — setup, registration, scheduling, scoring, sharing and billing, in plain words.`;
 
 /** The format gallery's name and description (/help/formats): its page and /llms.txt both read them. */
 export const FORMAT_GALLERY_TITLE = "Format gallery";

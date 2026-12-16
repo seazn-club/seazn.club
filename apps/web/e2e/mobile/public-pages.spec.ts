@@ -873,7 +873,8 @@ test("contact page: no topic, no form; pressing a card opens it; an empty messag
   // Before any topic is picked the one "Prefer email?" line is already there, under the cards, at every width.
   await expect(page.getByTestId("contact-mailto")).toHaveCount(1);
   await expect(page.getByTestId("contact-mailto")).toBeVisible();
-  await expect(page.getByTestId("contact-mailto")).toHaveAttribute("href", "mailto:support@seazn.club");
+  // The inbox is `support@` on the server's own mail domain (CI sets no origin, so it is not the production one): pin the shape.
+  await expect(page.getByTestId("contact-mailto")).toHaveAttribute("href", /^mailto:support@[a-z0-9.-]+$/);
 
   await page.getByTestId("contact-topic-billing").click();
   await expect(page.getByTestId("contact-topic-billing")).toHaveAttribute("aria-pressed", "true");

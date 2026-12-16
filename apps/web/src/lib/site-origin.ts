@@ -61,6 +61,24 @@ export function siteOrigin(): string {
   return LOCAL_ORIGIN;
 }
 
+// The next three are for code that ships in the BROWSER bundle. It must not import site-config.ts, whose module constants parse
+// the origin the moment the file is imported; these read it only when called.
+
+/** `URL.host` of the configured origin: the hostname plus its port, if any. */
+export function siteHost(): string {
+  return new URL(siteOrigin()).host;
+}
+
+/** The domain the site's mail addresses live on: the hostname WITHOUT one leading `stg.` (staging mails from the apex's). */
+export function mailDomainOf(hostname: string): string {
+  return hostname.replace(/^stg\./, "");
+}
+
+/** `support@` on the configured origin's mail domain: the same address as site-config.ts's SUPPORT_EMAIL. */
+export function siteSupportEmail(): string {
+  return `support@${mailDomainOf(new URL(siteOrigin()).hostname)}`;
+}
+
 /** An origin is a BARE origin: `http(s)://host[:port]`, nothing else. Every builder appends `${siteOrigin()}/path`, so a path, a
  *  query, a fragment, credentials, an upper-case host or scheme, or a scheme with no `//` would pass a boot check and then print
  *  junk in every link. At most ONE trailing slash is tolerated (and stripped); the check is that the parsed URL's own `origin`

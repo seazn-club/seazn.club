@@ -1,9 +1,11 @@
 import type { Metadata } from "next";
 import { CodeBlock, ScopeChip } from "@/components/dev-code-block";
+import { siteOrigin } from "@/lib/site-origin";
 
 export const metadata: Metadata = { title: "Push live scores from your scoreboard" };
 
 export default function PushScoresGuide() {
+  const origin = siteOrigin();
   return (
     <article className="mx-auto max-w-3xl px-4 py-12">
       <h1 className="text-3xl font-bold tracking-tight text-slate-900">
@@ -19,7 +21,7 @@ export default function PushScoresGuide() {
         1 — Read the fixture state
       </h2>
       <CodeBlock>{`
-curl https://seazn.club/api/v1/fixtures/$FIXTURE_ID/state \\
+curl ${origin}/api/v1/fixtures/$FIXTURE_ID/state \\
   -H "Authorization: Bearer sc_your_key"
 
 # → { ok: true, data: { seq: 4, phase: "in_play", summary: {...} } }
@@ -32,7 +34,7 @@ curl https://seazn.club/api/v1/fixtures/$FIXTURE_ID/state \\
 
       <h2 className="mt-8 text-xl font-semibold text-slate-900">2 — Append an event</h2>
       <CodeBlock>{`
-curl -X POST https://seazn.club/api/v1/fixtures/$FIXTURE_ID/events \\
+curl -X POST ${origin}/api/v1/fixtures/$FIXTURE_ID/events \\
   -H "Authorization: Bearer sc_your_key" \\
   -H "Content-Type: application/json" \\
   -d '{ "expected_seq": 4,
@@ -58,7 +60,7 @@ curl -X POST https://seazn.club/api/v1/fixtures/$FIXTURE_ID/events \\
 async function append(fixtureId: string, event: object, seq: number) {
   for (let attempt = 0; attempt < 3; attempt++) {
     const res = await fetch(
-      \`https://seazn.club/api/v1/fixtures/\${fixtureId}/events\`,
+      \`${origin}/api/v1/fixtures/\${fixtureId}/events\`,
       {
         method: "POST",
         headers: {

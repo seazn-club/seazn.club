@@ -2,12 +2,14 @@ import type { Metadata } from "next";
 import { MarketingNav } from "@/components/marketing-nav";
 import { MarketingFooter } from "@/components/marketing-footer";
 import Link from "next/link";
+import { siteConfig } from "@/lib/site-config";
 
 export const metadata: Metadata = {
   title: "Data Processing Agreement — Seazn Club",
 };
 
 export default function DpaPage() {
+  const { legalEmail } = siteConfig();
   return (
     <>
       <MarketingNav />
@@ -72,7 +74,7 @@ export default function DpaPage() {
 
           <section>
             <h2 className="mb-2 text-lg font-semibold text-slate-800">8. Requesting a DPA</h2>
-            <p>If your organisation requires a signed DPA for compliance purposes, email <a href="mailto:legal@seazn.club" className="text-purple-600 underline">legal@seazn.club</a>.</p>
+            <p>If your organisation requires a signed DPA for compliance purposes, email <a href={`mailto:${legalEmail}`} className="text-purple-600 underline">{legalEmail}</a>.</p>
           </section>
         </div>
       </main>

@@ -1,7 +1,7 @@
 import "server-only";
 // Hall TV court screens (plan docs/superpowers/plans/2026-12-06-hall-tv-court-screens.md Task 1; spec
 // docs/superpowers/specs/2026-12-06-hall-tv-court-screens-and-slideshow-design.md §5.3, §5.5): the link service behind
-// `seazn.club/tv/{code}`. A link is one court of a competition, a competition's wall, a competition's slideshow, or a quick
+// `<host>/tv/{code}`. A link is one court of a competition, a competition's wall, a competition's slideshow, or a quick
 // match's one implicit court.
 //
 //  - The code is a LOOKUP KEY, not a credential: 8 base32 characters, no login, nothing it opens can score. Revoke and

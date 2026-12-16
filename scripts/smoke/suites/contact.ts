@@ -8,7 +8,7 @@ import { BASE, call, check, newSession, smokeDb, tag, type Session } from "../ha
  * card pressed and the form open in the server's markup, before any script; the bare page has no card pressed and no form.
  *
  * The POST, signed out and signed in: each stores ONE `contact_requests` row and queues TWO outbox rows about it, the message
- * to the inbox (support@seazn.club, reply-to = the sender) and the acknowledgement to the sender (no reply-to). Signed out the
+ * to the inbox (support@ on the server's mail domain, the page's own mailto; reply-to = the sender) and the acknowledgement to the sender (no reply-to). Signed out the
  * row names no account; signed in it names the session's account and an organisation that account belongs to (the route
  * reads both from the session, never the body).
  *
@@ -18,6 +18,8 @@ import { BASE, call, check, newSession, smokeDb, tag, type Session } from "../ha
 export async function contactSuite(admin: Session): Promise<void> {
   const db = smokeDb();
   const ids: string[] = [];
+  // The inbox is whatever `support@` this server's origin gives (CI sets none): read it off the page's one mailto below.
+  let inbox = "";
   const outEmail = `delivered+contact_out_${tag}@resend.dev`;
   const inEmail = `delivered+contact_in_${tag}@resend.dev`;
   const pressedCards = (html: string) =>
@@ -40,7 +42,8 @@ export async function contactSuite(admin: Session): Promise<void> {
   const mailPair = (rows: OutboxRow[], sender: string) =>
     rows.length === 2 &&
     rows[0].kind === "contact_request" &&
-    rows[0].recipient === "support@seazn.club" &&
+    inbox !== "" &&
+    rows[0].recipient === inbox &&
     rows[0].reply_to === sender &&
     rows[1].kind === "contact_request_ack" &&
     rows[1].recipient === sender &&
@@ -49,6 +52,7 @@ export async function contactSuite(admin: Session): Promise<void> {
   try {
     const chosen = await fetch(`${BASE}/contact?topic=billing`);
     const chosenHtml = await chosen.text();
+    inbox = /href="mailto:(support@[^"?]+)"/.exec(chosenHtml)?.[1] ?? "";
     check("contact: /contact?topic=billing 200", chosen.status === 200);
     check(
       "contact: the four cards render, the billing card arrives pressed and the form is open (server markup)",

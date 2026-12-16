@@ -55,7 +55,7 @@ export const CreateCompetition = z
      *  public one. */
     visibility: Visibility.default("public"),
     branding: z.record(z.string(), z.unknown()).default({}),
-    /** Doc 15 §1 "Showcase on seazn.club" — opt-in at create time; requires
+    /** Doc 15 §1 "Showcase on <the site>" — opt-in at create time; requires
      *  public visibility, same rule as PATCH. Omitted = false. */
     discoverable: z.boolean().optional(),
   })
@@ -87,7 +87,7 @@ export const PatchCompetition = z
     visibility: Visibility,
     branding: z.record(z.string(), z.unknown()),
     status: CompetitionStatus,
-    /** Doc 15 §1 "Showcase on seazn.club" — explicit opt-in, public only. */
+    /** Doc 15 §1 "Showcase on <the site>" — explicit opt-in, public only. */
     discoverable: z.boolean(),
     discovery: DiscoveryInfo,
   })
@@ -155,7 +155,7 @@ export const PublicQuotaDegraded = z.object({
   limit: z.number().int().nullable(),
   /** Same sentence the 402 carries — `publicDashboardsReason(limit)`. */
   reason: z.string(),
-  /** TRUE when the caller also asked to be listed on the seazn.club showcase
+  /** TRUE when the caller also asked to be listed on the site's showcase
    *  and that opt-in was dropped with the visibility.
    *
    *  Two substitutions happen on a degraded create and only one used to be

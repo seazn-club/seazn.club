@@ -444,7 +444,7 @@ export async function ensureActiveOrg(userId: string): Promise<string> {
  * PREFIX CHECKS ARE NOT ENOUGH, and the old `startsWith("/") && !startsWith("//")`
  * pair was an open redirect. A backslash is not a slash to `String.startsWith`
  * but IS one to the URL parser, which normalises `\` to `/` in the authority
- * position: `new URL("/\\evil.com", "https://seazn.club").href` is
+ * position: `new URL("/\\evil.com", <the site origin>).href` is
  * `https://evil.com/`. So `/\evil.com` and `/\/evil.com` both passed and both
  * resolved off-site. That mattered because the value reaches
  * `new URL(landing.redirect, baseUrl(req))` in the Google callback

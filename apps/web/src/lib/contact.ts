@@ -1,15 +1,16 @@
 // The contact page's shared facts (Task 6b, owner 2026-11-22): the ONE place its path and topic keys live, so a rename of the
-// page is one edit here. Client-safe: imports zod and the locale list only, never a server module. Read by the page, the form
+// page is one edit here. Client-safe: imports zod, the locale list and the origin reader only, never a server module. Read by the page, the form
 // island, POST /api/contact, the proxy's unprefixed-marketing rewrite and every "Contact us" link in the product.
 import { z } from "zod";
 import { LOCALES } from "@/lib/i18n-constants";
+import { siteSupportEmail } from "@/lib/site-origin";
 
 /** The page's path. Unprefixed, like /pricing: the proxy rewrites it to /<locale>/contact. */
 export const CONTACT_PATH = "/contact";
 
 /** The contact inbox (owner 2026-11-22: support@, never hello@). The server mails every message here (`CONTACT_INBOX`,
  *  server/usecases/contact.ts, is this value); the page's "Prefer email?" line is the one `mailto:` that names it. */
-export const CONTACT_EMAIL = "support@seazn.club";
+export const CONTACT_EMAIL = siteSupportEmail();
 
 /** What a visitor can write to us about, in the order the cards show them. Append; a removed key would 404 old links' preselect
  *  into "no topic" (harmless, but the links would read wrong). */

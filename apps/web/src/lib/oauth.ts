@@ -1,5 +1,6 @@
 import "server-only";
-import { configuredSiteOrigin } from "@/lib/site-origin";
+import { BRAND_NAME } from "@/lib/site-config";
+import { configuredSiteOrigin, siteOrigin } from "@/lib/site-origin";
 
 export const OAUTH_STATE_COOKIE = "seazn_oauth_state";
 /** Dedicated state cookie for Lichess link flow — must NOT share Google's
@@ -91,7 +92,7 @@ export const LICHESS_ACCOUNT_URL = "https://lichess.org/api/account";
  *  beside the Lichess URLs because two of those three already import this module and it imports nothing but
  *  `server-only`, so the Board API client takes no new weight by importing it. No personal email.
  *  lichess-user-agent.test.ts holds every `fetch(` in those files to it. */
-export const LICHESS_USER_AGENT = "Seazn Club (https://seazn.club)";
+export const LICHESS_USER_AGENT = `${BRAND_NAME} (${siteOrigin()})`;
 /** Design §3.1 (2026-10-09, amended 2026-10-10): our server submits both
  *  players' moves with their own tokens, so the grant must carry `board:play`
  *  (submit a move, resign, offer a draw, abort), `challenge:write` (White's

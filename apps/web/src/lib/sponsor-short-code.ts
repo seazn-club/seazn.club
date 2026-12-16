@@ -1,4 +1,4 @@
-// Sponsor short codes (R4 sponsors on stream, owner ruling R7): the stream lower third prints `seazn.club/s/<code>`,
+// Sponsor short codes (R4 sponsors on stream, owner ruling R7): the stream lower third prints `<host>/s/<code>`,
 // and a viewer types it from a broadcast. Client-safe: imports nothing.
 //
 // The alphabet is [0-9A-Z] without the characters a viewer misreads — 0/O and 1/I/L. Its ONE authority is this file:

@@ -2,12 +2,14 @@ import type { Metadata } from "next";
 import { MarketingNav } from "@/components/marketing-nav";
 import { MarketingFooter } from "@/components/marketing-footer";
 import { CookieSettingsButton } from "@/components/cookie-settings-button";
+import { siteConfig } from "@/lib/site-config";
 
 export const metadata: Metadata = {
   title: "Cookie Policy — Seazn Club",
 };
 
 export default function CookiePolicyPage() {
+  const { privacyEmail } = siteConfig();
   return (
     <>
       <MarketingNav />
@@ -93,7 +95,7 @@ export default function CookiePolicyPage() {
 
           <section>
             <h2 className="mb-2 text-lg font-semibold text-slate-800">Contact</h2>
-            <p>Questions about cookies: <a href="mailto:privacy@seazn.club" className="text-purple-600 underline">privacy@seazn.club</a></p>
+            <p>Questions about cookies: <a href={`mailto:${privacyEmail}`} className="text-purple-600 underline">{privacyEmail}</a></p>
           </section>
         </div>
       </main>

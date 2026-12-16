@@ -6,7 +6,7 @@
 // T4, R10): a lower third (silver) reads as one row — logo, then name over the short link; a banner (title and gold, and
 // every carousel showing) stacks them; a chip (partner) is the lower third's row, compact. House
 // theme: the scorebug's own board and ink, and its 8 px LED rail on the leading edge. What it prints is data, never copy
-// — the sponsor's name and, when the card carries a short code, `seazn.club/s/<code>` (owner ruling R7) — so it owes the
+// — the sponsor's name and, when the card carries a short code, `<host>/s/<code>` (owner ruling R7) — so it owes the
 // dictionaries nothing.
 //
 // THE CAROUSEL rotates the TICKED cards on the scenes `SPONSOR_CAROUSEL_SCENES` names (`overlay-scenes.ts`): title

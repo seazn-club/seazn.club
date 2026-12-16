@@ -5,6 +5,7 @@
 import { ImageResponse } from "next/og";
 import { MatchPoster, OG_SIZE, posterImageInit } from "@/server/og/match-poster";
 import { loadMatchPosterModel } from "@/server/og/match-poster-data";
+import { siteConfig } from "@/lib/site-config";
 
 export const size = OG_SIZE;
 export const contentType = "image/png";
@@ -42,7 +43,7 @@ export default async function Image({ params }: Props) {
             fontFamily: "sans-serif",
           }}
         >
-          seazn.club
+          {siteConfig().host}
         </div>
       ),
       size,

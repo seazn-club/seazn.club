@@ -2,7 +2,7 @@
 // can show sponsors real click numbers, per match and per source. ONE route, two shapes (owner ruling R7, controller
 // addendum 2026-10-31), told apart by shape in `resolveSponsorLink`:
 //   /s/<sponsorId>?f=<fixtureId>&src=match|site — the public boards (competition page `site`, match page `match`);
-//   /s/<CODE> — the short code the stream prints (`seazn.club/s/K7QX`, any case); the code is the whole tag (`stream`).
+//   /s/<CODE> — the short code the stream prints (`<host>/s/K7QX`, any case); the code is the whole tag (`stream`).
 // The target is only ever the sponsor's stored http(s) url, for an active sponsor; anything else is a 404.
 //
 // The click write is tail work: it must never delay or break the redirect, so it is deferred, and it is one statement

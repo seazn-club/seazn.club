@@ -9,6 +9,7 @@
 // Static: it reads nothing from the request, so it is rendered once at build time.
 import { ImageResponse } from "next/og";
 import { OG_SIZE } from "@/server/og/card";
+import { siteConfig } from "@/lib/site-config";
 
 export const dynamic = "force-static";
 
@@ -126,7 +127,7 @@ export function GET() {
           <Board />
         </div>
 
-        <div style={{ display: "flex", fontSize: 26, color: "rgba(245,240,232,0.66)" }}>seazn.club</div>
+        <div style={{ display: "flex", fontSize: 26, color: "rgba(245,240,232,0.66)" }}>{siteConfig().host}</div>
       </div>
     ),
     OG_SIZE,

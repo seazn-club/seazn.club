@@ -2,7 +2,7 @@
 // paths against public_discovery_v, the hard public-coupling, branding
 // gating, quality floor, and the no-person-data guarantee of the view.
 // Real Postgres required; skipped without DATABASE_URL.
-import { afterAll, describe, expect, it } from "vitest";
+import { afterAll, describe, expect, it, vi } from "vitest";
 import { randomUUID } from "node:crypto";
 import { sql } from "@/lib/db";
 import { HttpError, PaymentRequiredError } from "@/lib/errors";
@@ -13,6 +13,7 @@ import { createEntrants } from "../entrants";
 import { createStages, generateStageFixtures } from "../stages";
 import { startDivision } from "../schedule";
 import { discoveryList } from "../public";
+import { ALT_HOST, ALT_ORIGIN, stubOrigin } from "@/lib/__tests__/_site-fixtures";
 
 const HAS_DB = !!process.env.DATABASE_URL;
 
@@ -150,7 +151,8 @@ describe.skipIf(!HAS_DB)("public discovery (doc 15, PROMPT-19)", () => {
     expect(audit[0].type).toBe("discovery.opt_in");
     expect(audit[0].actor_id).toBe(ownerId);
 
-    // Same hard coupling as PATCH: non-public + discoverable → 422.
+    // Same hard coupling as PATCH: non-public + discoverable → 422, whose message names the configured host.
+    stubOrigin(ALT_ORIGIN);
     await expect(
       createCompetition(owner, {
         ends_on: "2030-12-31",
@@ -159,7 +161,8 @@ describe.skipIf(!HAS_DB)("public discovery (doc 15, PROMPT-19)", () => {
         discoverable: true,
         branding: {},
       }),
-    ).rejects.toMatchObject({ status: 422 });
+    ).rejects.toMatchObject({ status: 422, message: `Only public competitions can be showcased on ${ALT_HOST}` });
+    vi.unstubAllEnvs();
 
     // Default stays off (unlisted — the org's one public-dashboard slot is
     // taken by the showcased competition above).
