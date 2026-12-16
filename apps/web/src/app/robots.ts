@@ -25,6 +25,14 @@ export default function robots(): MetadataRoute.Robots {
           // path wildcard. An old /shared/… profile URL 308s here, and a crawler
           // checks the target against these rules.
           routes.publicPlayer("*", "*", ""),
+          // The sign-in screen: no heading and nothing to index (Bing's site scan flagged it). The Google start, /api/auth/google, is
+          // already closed by /api/, and its link is rel="nofollow" (auth-form.tsx).
+          "/login",
+          // Cloudflare's own endpoint (it decodes obfuscated e-mail addresses); it answers a crawler with a 4xx, and is not ours to serve.
+          "/cdn-cgi/",
+          // The venue-TV kiosk screens (/live/{org}/{competition}[/{division}]/present) are NOT closed here, on purpose: each page says
+          // `robots: { index: false }` and keeps a share card, and a Disallow would stop a crawler reading that noindex and a link
+          // unfurler fetching the page's og tags.
   ];
   return {
     rules: [

@@ -54,6 +54,16 @@ test.describe("social cards (SEO meta)", () => {
     await expectFullSocialCard(request, "/pricing");
   });
 
+  test("the chess page has its own card; another sport page keeps the root one", async ({ request }) => {
+    await expectFullSocialCard(request, "/en/sports/chess");
+    const imageOf = async (path: string) => {
+      const html = await (await request.get(path)).text();
+      return new URL(metaContent(html, "property", "og:image")!).pathname;
+    };
+    expect(await imageOf("/en/sports/chess")).toBe("/og/chess.png");
+    expect(await imageOf("/en/sports/tennis")).toBe("/opengraph-image");
+  });
+
   test("shared competition page emits a complete card even without a description", async ({
     page,
     request,

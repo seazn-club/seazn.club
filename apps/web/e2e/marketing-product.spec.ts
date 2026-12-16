@@ -2,13 +2,19 @@
 // without a DOM, so the taps, the fold, the menus, real overflow and the no-script page are all proven here.
 import { expect, test, type Page } from "@playwright/test";
 import AxeBuilder from "@axe-core/playwright";
+import { BoardgameScoring } from "@seazn/engine/sports/boardgame";
 import { expectNoHorizontalScroll } from "./helpers";
+import EN from "../src/dictionaries/en/marketing.json" with { type: "json" };
+import { CHECKIN_EXTEND_MAX, CHECKIN_EXTEND_STEP_MINUTES } from "../src/lib/checkin-extend";
+import { OPERA_GAME } from "../src/lib/marketing/chess-demo-game";
+import { STEPS, moveText } from "../src/lib/marketing/chess-demo-model";
+import { SPORT_PAGES } from "../src/lib/marketing/sport-pages";
 
 test.use({ storageState: { cookies: [], origins: [] } });
 
 const RALLY_PAGES = ["/sports/badminton", "/sports/table-tennis", "/sports/volleyball"] as const;
 const GOAL_PAGES = ["/sports/football", "/sports/hockey", "/sports/ice-hockey"] as const;
-const PAGES = ["/product/streaming", "/product/remote-scoring", "/product/format", "/product/scheduling", "/product/sponsoring", "/product/match-day", "/product/registration", "/sports/cricket", ...RALLY_PAGES, ...GOAL_PAGES, "/sports/tennis"] as const;
+const PAGES = ["/product/streaming", "/product/remote-scoring", "/product/format", "/product/scheduling", "/product/sponsoring", "/product/match-day", "/product/registration", "/sports/cricket", ...RALLY_PAGES, ...GOAL_PAGES, "/sports/tennis", "/sports/chess"] as const;
 /** How many pad keys each sport family's demo offers, by page: every one must be a real tap target. */
 const PAD_KEYS: Record<string, [selector: string, count: number]> = {
   ...Object.fromEntries(RALLY_PAGES.map((p) => [p, ['[data-testid^="rally-point-"]', 2]])),
@@ -20,10 +26,28 @@ const PAD_KEYS: Record<string, [selector: string, count: number]> = {
   "/product/match-day": ['[data-testid="md-demo"] [data-act]', 3],
   // Registration opens with two ways to enter, one unpaid entry that can pay and five paid ones that can withdraw.
   "/product/registration": ['[data-testid="reg-demo"] [data-act]', 8],
+  // /sports/chess has no entry here on purpose: its demo is four beats and only the open one is in the DOM, so the
+  // tap-target check measures it through chessControlHeights(), which walks the beats and measures each as it opens.
 };
 const WIDTHS = [320, 768, 1280] as const;
 
 const score = (page: Page, id: "chase-score" | "chase-mc-score" | "chase-stream-score") => page.getByTestId(id);
+
+/**
+ * Answer the cookie banner on the page that is already open (see `visit`). Reject is the banner's button that is not
+ * Accept (`cookie-accept`), so this works on a prefixed page, where the label is in that language.
+ */
+async function answerBanner(page: Page) {
+  const banner = page.getByTestId("cookie-consent");
+  await banner.locator('button:not([data-testid="cookie-accept"])').click();
+  await expect(banner).toBeHidden();
+}
+
+/** The serious and critical accessibility violations on the page as it stands now, one line each. */
+async function seriousViolations(page: Page): Promise<string[]> {
+  const results = await new AxeBuilder({ page }).analyze();
+  return results.violations.filter((v) => v.impact === "serious" || v.impact === "critical").map((v) => `${v.id}: ${v.nodes.length} — ${v.nodes[0]?.target}`);
+}
 
 /**
  * Open a page as a first-time visitor and answer the cookie banner. The banner is fixed bottom-left, which is exactly
@@ -32,9 +56,158 @@ const score = (page: Page, id: "chase-score" | "chase-mc-score" | "chase-stream-
  */
 async function visit(page: Page, path: string) {
   await page.goto(path);
-  const banner = page.getByTestId("cookie-consent");
-  await banner.getByRole("button", { name: "Reject" }).click();
-  await expect(banner).toBeHidden();
+  await answerBanner(page);
+}
+
+// --- the chess demo: what the page is expected to show, from the engine's and the app's own declarations ----------
+const fill = (s: string, vars: Record<string, string | number>) => s.replace(/\{(\w+)\}/g, (m, k: string) => (k in vars ? String(vars[k]) : m));
+/** One of the demo's English labels (`sport.chess.demo.<key>`), so a copy edit moves the test with the page. */
+function chessLabel(key: string, vars: Record<string, string | number> = {}): string {
+  const raw = (EN as Record<string, string>)[`sport.chess.demo.${key}`];
+  if (!raw) throw new Error(`no English label sport.chess.demo.${key}`);
+  return fill(raw, vars);
+}
+/** Minutes after midnight as a 24-hour clock face, the way the Match Day panel draws a check-in deadline. */
+const clockFace = (m: number) => `${String(Math.floor(m / 60)).padStart(2, "0")}:${String(m % 60).padStart(2, "0")}`;
+/** The engine's board-game scoring, in ITS half-points (a win is 2, a draw 1): a chess score prints them halved. */
+const CHESS_POINTS = BoardgameScoring.parse({});
+const printedScore = (halfPoints: number) => {
+  expect([0, 1, 2], `the engine's half-points ${halfPoints} are ones a chess score can print as 0, ½ or 1`).toContain(halfPoints);
+  return halfPoints === 1 ? "½" : String(halfPoints / 2);
+};
+/** The four players of the demo's round, as the page names them (page.tsx CHESS_PLAYERS): the board it follows, then the other board. */
+const CHESS_NAMES = { white: "Neha Patel", black: "Arjun Nair", others: ["Isha Rao", "Rohan Das"] } as const;
+/** The standings the demo's result lands in, worked out here from the engine's points: the other board drew, White won the demo's game
+ *  (it ended in mate on the odd, White, ply). Points high to low, ties keep seed order, ranks are competition ranks. */
+function expectedStandings() {
+  const seed = [
+    { name: CHESS_NAMES.others[0], points: CHESS_POINTS.draw },
+    { name: CHESS_NAMES.others[1], points: CHESS_POINTS.draw },
+    { name: CHESS_NAMES.white, points: CHESS_POINTS.win },
+    { name: CHESS_NAMES.black, points: CHESS_POINTS.loss },
+  ];
+  return [...seed].sort((a, b) => b.points - a.points).map((x) => ({ ...x, rank: 1 + seed.filter((y) => y.points > x.points).length }));
+}
+/** The controls each beat puts on the page, besides the four step buttons and the link under the card: every one is a tap target. */
+const CHESS_BEAT_CONTROLS: Record<number, string[]> = {
+  1: ["chess-checkin-black", "chess-extend", "chess-next"],
+  2: ["chess-back", "chess-forward", "chess-seek", "chess-next"],
+  3: ["chess-next"],
+  4: ["chess-replay"],
+};
+const CHESS_BEATS = Object.keys(CHESS_BEAT_CONTROLS).map(Number);
+/** Controls measured across the walk: per beat, the step buttons, that beat's own, and the link to the over-the-board section. */
+const CHESS_CONTROL_COUNT = CHESS_BEATS.reduce((n, b) => n + STEPS.length + CHESS_BEAT_CONTROLS[b]!.length + 1, 0);
+
+// --- the demo's game beat draws the PRODUCT's board (chessground); these read what it has drawn -------------------------------
+const CG_ROLE: Record<string, string> = { k: "king", q: "queen", r: "rook", b: "bishop", n: "knight", p: "pawn" };
+/** Where every piece stands in a FEN, as "e4 white pawn", sorted: what the board must show for that position. */
+function fenPieces(fen: string): string[] {
+  const out: string[] = [];
+  for (const [r, rank] of fen.split(" ")[0]!.split("/").entries()) {
+    let file = 0;
+    for (const ch of rank) {
+      if (/\d/.test(ch)) {
+        file += Number(ch);
+        continue;
+      }
+      out.push(`${"abcdefgh"[file]}${8 - r} ${ch === ch.toUpperCase() ? "white" : "black"} ${CG_ROLE[ch.toLowerCase()]}`);
+      file++;
+    }
+  }
+  return out.sort();
+}
+/** The board as the browser has it: every piece and highlighted square named by where chessground placed it (White at the bottom). */
+async function drawnBoard(page: Page) {
+  return page.locator('[data-testid="chess-board"] cg-board').evaluate((board) => {
+    const size = board.getBoundingClientRect().width / 8;
+    const square = (el: Element) => {
+      const m = /translate\((-?[\d.]+)px,\s*(-?[\d.]+)px\)/.exec((el as HTMLElement).style.transform);
+      return m ? `${"abcdefgh"[Math.round(Number(m[1]) / size)]}${8 - Math.round(Number(m[2]) / size)}` : "?";
+    };
+    const pieces = [...board.querySelectorAll("piece:not(.fading)")].map((el) => {
+      const kinds = [...el.classList];
+      const color = kinds.find((k) => k === "white" || k === "black");
+      const role = kinds.find((k) => ["king", "queen", "rook", "bishop", "knight", "pawn"].includes(k));
+      return `${square(el)} ${color} ${role}`;
+    });
+    const named = (css: string) => [...board.querySelectorAll(css)].map(square).sort();
+    return { pieces: pieces.sort(), last: named("square.last-move"), check: named("square.check") };
+  });
+}
+/** The board is on the page and shows the position after `n` plies: every piece where the game record puts it, the last move lit, the king in check marked. */
+async function expectBoardAt(page: Page, n: number) {
+  const fen = OPERA_GAME.fens[n]!;
+  const move = n === 0 ? null : OPERA_GAME.plies[n - 1]!;
+  const pieces = fenPieces(fen);
+  const mover = fen.split(" ")[1] === "w" ? "white" : "black";
+  const king = pieces.find((p) => p.endsWith(`${mover} king`))!.slice(0, 2);
+  await expect
+    .poll(() => drawnBoard(page), { message: `the board after ply ${n}` })
+    .toEqual({ pieces, last: move ? [move.from, move.to].sort() : [], check: move && /[+#]$/.test(move.san) ? [king] : [] });
+  await expect(page.getByTestId("room-board-surface")).toHaveAttribute("data-fen", fen);
+}
+/** The product's board has loaded (its chunk is lazy). */
+const boardLoaded = (page: Page) => expect(page.locator('[data-testid="chess-board"] cg-board')).toBeVisible();
+
+/** On a phone the stepper is the numbers alone: each name is visually hidden (a 1px clip, not display:none) yet still in the button's accessible name. */
+async function expectStepperNumbersOnly(page: Page, where: string) {
+  const labels = page.locator(".mkp-chess-steps button span");
+  await expect(labels, `${where}: one name per step`).toHaveCount(STEPS.length);
+  const names: string[] = [];
+  for (const [i, n] of STEPS.entries()) {
+    const label = labels.nth(i);
+    await expect(label, `${where}: step ${n}'s name is still in the page`).toBeAttached();
+    const box = await label.evaluate((e) => {
+      const r = e.getBoundingClientRect();
+      return { w: Math.round(r.width), h: Math.round(r.height) };
+    });
+    expect(box.w <= 1 && box.h <= 1, `${where}: step ${n}'s name is visually hidden (${box.w}x${box.h})`).toBe(true);
+    const number = page.getByTestId(`chess-step-${n}`).locator("i");
+    await expect(number, `${where}: step ${n}'s number shows`).toBeVisible();
+    const name = (await label.textContent())!.trim();
+    names.push(name);
+    // The accessible name carries the number and the name, so a screen reader still hears "2 Play".
+    await expect(page.getByRole("button", { name: `${n} ${name}` }), `${where}: step ${n} is a button called "${n} ${name}"`).toHaveCount(1);
+    const tap = await page.getByTestId(`chess-step-${n}`).evaluate((e) => {
+      const r = e.getBoundingClientRect();
+      return { w: Math.round(r.width), h: Math.round(r.height) };
+    });
+    expect(Math.min(tap.w, tap.h), `${where}: step ${n} is a tap target`).toBeGreaterThanOrEqual(44);
+  }
+  expect(names.length, `${where}: names read`).toBe(STEPS.length);
+}
+
+/**
+ * Walk the chess demo through its four beats the way a visitor does (check Arjun in, then Next, Next, Next), calling `at` once
+ * the beat is on screen. The demo opens on beat 1, so `at(1)` runs before any tap.
+ */
+async function chessWalk(page: Page, at: (beat: number) => Promise<void>) {
+  const demo = page.getByTestId("chess-demo");
+  await expect(demo).toHaveAttribute("data-step", "1");
+  await at(1);
+  await page.getByTestId("chess-checkin-black").click();
+  for (const beat of CHESS_BEATS.slice(1)) {
+    await page.getByTestId("chess-next").click();
+    await expect(demo).toHaveAttribute("data-step", String(beat));
+    // The game beat's board is a lazy chunk: measure the beat with the board in it, not its reserved box.
+    if (beat === 2) await boardLoaded(page);
+    await at(beat);
+  }
+}
+
+/** Every control of the chess demo, measured as the walk reaches it, and the page checked for sideways overflow at every beat. */
+async function chessControlHeights(page: Page): Promise<number[]> {
+  await answerBanner(page);
+  const all: number[] = [];
+  await chessWalk(page, async (beat) => {
+    const ids = [...STEPS.map((n) => `chess-step-${n}`), ...CHESS_BEAT_CONTROLS[beat]!, "chess-otb-link"];
+    const heights = await page.locator(ids.map((id) => `[data-testid="${id}"]`).join(", ")).evaluateAll((els) => els.map((e) => Math.round(e.getBoundingClientRect().height)));
+    expect(heights.length, `beat ${beat}: the step buttons, its own controls and the link`).toBe(ids.length);
+    await expectNoHorizontalScroll(page);
+    all.push(...heights);
+  });
+  return all;
 }
 
 /** Tap a pad key the way a finger would: only if the key is what is actually on top at its centre. */
@@ -231,6 +404,288 @@ test.describe("product pages: the working demo", () => {
     const final = await page.getByTestId("tennis-stream-score").innerText();
     await page.getByTestId("tennis-point-b").click();
     await expect(page.getByTestId("tennis-stream-score")).toHaveText(final);
+  });
+
+  test("chess: check-in: Next waits for Arjun, and +5 min moves the deadline and says so, three presses at most", async ({ page }) => {
+    await visit(page, "/sports/chess");
+    const demo = page.getByTestId("chess-demo");
+    const closes = page.getByTestId("chess-closes");
+    const answer = page.getByTestId("chess-answer");
+    const next = page.getByTestId("chess-next");
+    const step = CHECKIN_EXTEND_STEP_MINUTES;
+    // The opening deadline is read off the page and only the movement is asserted, so no clock value is typed here.
+    const opening = /(\d{2}):(\d{2})/.exec(await closes.innerText());
+    expect(opening, "board 1 opens on an HH:MM check-in deadline").not.toBeNull();
+    const openMinutes = Number(opening![1]) * 60 + Number(opening![2]);
+    await expect(demo).toHaveAttribute("data-step", "1");
+    await expect(page.getByTestId("chess-camera")).toHaveText(chessLabel("camera"));
+    await expect(answer).toBeEmpty();
+    // Neha is in, Arjun is not: his chip says so, Next waits and says why.
+    await expect(page.getByTestId("chess-chip-white")).toHaveText(chessLabel("here"));
+    await expect(page.getByTestId("chess-chip-black")).toHaveText(chessLabel("missing"));
+    await expect(next).toBeDisabled();
+    await expect(page.getByTestId("chess-gate")).toHaveText(chessLabel("gate"));
+
+    let presses = 0;
+    for (let press = 1; press <= CHECKIN_EXTEND_MAX; press++) {
+      const button = page.getByTestId("chess-extend");
+      // The button says how many presses are left, counting down from the cap.
+      await expect(button).toHaveText(chessLabel("extend", { minutes: step, left: CHECKIN_EXTEND_MAX - press + 1 }));
+      await button.click();
+      presses++;
+      await expect(answer).toHaveText(chessLabel("answer", { minutes: step, board: 1 }));
+      await expect(closes).toHaveText(chessLabel("closes", { time: clockFace(openMinutes + press * step) }));
+    }
+    expect(presses, "presses made").toBe(CHECKIN_EXTEND_MAX);
+    // The cap reached: the button is gone and a line says so in its place; the gate has not moved.
+    await expect(page.getByTestId("chess-extend")).toHaveCount(0);
+    await expect(page.getByTestId("chess-extend-none")).toHaveText(chessLabel("extendNone"));
+    await expect(next).toBeDisabled();
+    // Focus was handed on when the last +5 min went: to the check-in it was waiting on, not dropped onto the page.
+    await expect(page.getByTestId("chess-checkin-black")).toBeFocused();
+
+    // Arjun checks in: his chip changes, the gate and the button go, Next opens, and focus moves to it.
+    await page.getByTestId("chess-checkin-black").click();
+    await expect(page.getByTestId("chess-chip-black")).toHaveText(chessLabel("here"));
+    await expect(page.getByTestId("chess-checkin-black")).toHaveCount(0);
+    await expect(page.getByTestId("chess-gate")).toHaveCount(0);
+    await expect(page.getByTestId("chess-extend-none")).toHaveCount(0);
+    await expect(next).toBeEnabled();
+    await expect(next).toBeFocused();
+    await expect(closes).toHaveText(chessLabel("closes", { time: clockFace(openMinutes + CHECKIN_EXTEND_MAX * step) }));
+  });
+
+  test("chess: the game is on the product's own board, and Back, Forward and the slider walk the Opera Game over it", async ({ page }) => {
+    // Every ply is checked against the board: a Forward and a poll for each of 33 moves, so the clock is derived from the count.
+    test.setTimeout(Math.max(60_000, OPERA_GAME.plies.length * 3_000));
+    await visit(page, "/sports/chess");
+    await page.getByTestId("chess-checkin-black").click();
+    await page.getByTestId("chess-next").click();
+    await expect(page.getByTestId("chess-demo")).toHaveAttribute("data-step", "2");
+    const total = OPERA_GAME.plies.length;
+    const board = page.getByTestId("chess-board");
+    const ply = page.getByTestId("chess-ply");
+    const seek = page.getByTestId("chess-seek");
+    const back = page.getByTestId("chess-back");
+    const forward = page.getByTestId("chess-forward");
+
+    // The start: the product's board (the room's board, view-only), a whole position, nothing lit, Back has nowhere to go.
+    await boardLoaded(page);
+    await expect(board).toBeVisible();
+    await expect(page.getByTestId("room-board-surface")).toHaveAttribute("data-view-only", "true");
+    await expectBoardAt(page, 0);
+    await expect(ply).toHaveText(chessLabel("start"));
+    await expect(back).toHaveAttribute("aria-disabled", "true");
+    // It looks like the product's board: its theme is applied (tan squares are a conic gradient), the pieces carry chessground's own sprites.
+    await expect(page.locator('[data-testid="chess-board"] cg-board')).toHaveCSS("background-image", /conic-gradient/);
+    await expect(page.locator('[data-testid="chess-board"] cg-board piece').first()).toHaveCSS("background-image", /url\(/);
+    // View-only: a drag of the e-pawn does nothing, and a tap on it selects nothing.
+    const e2 = await page.locator('[data-testid="chess-board"] cg-board piece.white.pawn').evaluateAll((els) => els.map((el) => el.getBoundingClientRect()).sort((a, b) => a.left - b.left)[4]!);
+    await page.mouse.move(e2.x + e2.width / 2, e2.y + e2.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(e2.x + e2.width / 2, e2.y - e2.height * 1.5, { steps: 6 });
+    await page.mouse.up();
+    await expectBoardAt(page, 0);
+    await expect(page.locator('[data-testid="chess-board"] cg-board square.selected')).toHaveCount(0);
+
+    // One Forward is 1.e4: the board shows it, the move list marks it, and the board's name says so.
+    await forward.click();
+    await expect(ply).toHaveText(chessLabel("after", { move: moveText(1, OPERA_GAME.plies[0]!.san) }));
+    await expectBoardAt(page, 1);
+    await expect(page.locator('[data-testid="chess-moves"] [aria-current="true"]')).toHaveAttribute("data-ply", "1");
+    await expect(board).toHaveAttribute("aria-label", new RegExp(chessLabel("after", { move: "1\\. e4" })));
+    await expect(back).toHaveAttribute("aria-disabled", "false");
+
+    // Every ply in turn, one Forward each: the board is the position after it, with its last move lit and a check marked.
+    let seen = 1;
+    for (let n = 2; n <= total; n++) {
+      await forward.click();
+      await expectBoardAt(page, n);
+      seen++;
+    }
+    expect(seen, "plies checked against the board").toBe(total);
+
+    // The mate: the slider is at the end, Black's king (e8) in check, Forward spent.
+    await expect(seek).toHaveValue(String(total));
+    await expect(ply).toHaveText(chessLabel("after", { move: moveText(total, OPERA_GAME.plies[total - 1]!.san) }));
+    await expect(forward).toHaveAttribute("aria-disabled", "true");
+    expect((await drawnBoard(page)).check, "the mated king is marked").toEqual(["e8"]);
+    // A press past the last move changes nothing (the button is aria-disabled, so the tap is forced through like a finger's).
+    await forward.click({ force: true });
+    await expect(seek).toHaveValue(String(total));
+    await expectBoardAt(page, total);
+
+    // The slider jumps the board to any move, Back steps one at a time, and the keyboard moves the slider like a finger does.
+    await seek.fill("17");
+    await expectBoardAt(page, 17);
+    await seek.fill(String(total));
+    await expectBoardAt(page, total);
+    await back.click();
+    await expect(seek).toHaveValue(String(total - 1));
+    await expectBoardAt(page, total - 1);
+    await seek.focus();
+    await page.keyboard.press("ArrowLeft");
+    await expect(seek).toHaveValue(String(total - 2));
+    await page.keyboard.press("Home");
+    await expect(ply).toHaveText(chessLabel("start"));
+    await expectBoardAt(page, 0);
+  });
+
+  test("chess: the board's box is square before its chunk arrives, and does not move when the board lands", async ({ page }) => {
+    await visit(page, "/sports/chess");
+    // Hold every script back once the page is up, so the game beat's board shows its reserved box before chessground's chunk lands.
+    let hold = false;
+    await page.route(/\/_next\/static\/.*\.js/, async (route) => {
+      if (hold) await new Promise((r) => setTimeout(r, 1_500));
+      await route.continue();
+    });
+    await page.getByTestId("chess-checkin-black").click();
+    hold = true;
+    await page.getByTestId("chess-next").click();
+    const box = page.getByTestId("chess-board");
+    await expect(box).toBeVisible();
+    const before = await box.boundingBox();
+    const drawnAtFirst = await page.locator('[data-testid="chess-board"] cg-board').count();
+    await boardLoaded(page);
+    const after = await box.boundingBox();
+    expect(before && after, "the board's box was measured both times").toBeTruthy();
+    expect(Math.abs(before!.width - before!.height), "square before the board arrives").toBeLessThanOrEqual(1);
+    expect(Math.abs(after!.width - before!.width), "same width before and after").toBeLessThanOrEqual(1);
+    expect(Math.abs(after!.height - before!.height), "same height before and after").toBeLessThanOrEqual(1);
+    // The held request is what makes this a test of the loading moment: the board had not been drawn yet.
+    expect(drawnAtFirst, "the board was still loading at the first measurement").toBe(0);
+  });
+
+  test("chess: the whole journey: the moves are checked, the result lands in the standings with nobody tapping it, and Replay starts again", async ({ page }) => {
+    await visit(page, "/sports/chess");
+    const demo = page.getByTestId("chess-demo");
+    const total = OPERA_GAME.plies.length;
+    const step = (n: number) => page.getByTestId(`chess-step-${n}`);
+
+    // Forward only through Next: with Arjun missing the later steps cannot be tapped either.
+    for (const n of [2, 3, 4]) await expect(step(n)).toBeDisabled();
+    await expect(step(1)).toHaveAttribute("aria-current", "step");
+
+    await page.getByTestId("chess-checkin-black").click();
+    await page.getByTestId("chess-next").click();
+    await page.getByTestId("chess-next").click();
+    await expect(demo).toHaveAttribute("data-step", "3");
+
+    // Beat 3: every move checked, the line with the count, and the note that this is an illustration.
+    await expect(page.getByTestId("chess-checks").locator("li")).toHaveCount(total);
+    await expect(page.getByTestId("chess-validated")).toHaveText(chessLabel("validatedLine", { count: total }));
+    await expect(page.getByTestId("chess-validated-chip")).toHaveText(chessLabel("validatedChip"));
+    await expect(page.getByTestId("chess-illustration")).toHaveText(chessLabel("illustration"));
+    await expect(page.getByTestId("chess-result")).toHaveCount(0);
+    await expect(step(3)).toHaveAttribute("aria-current", "step");
+    await expect(step(1)).toHaveAttribute("data-done", "");
+
+    // A step already seen can be tapped back to; one ahead cannot.
+    await step(2).click();
+    await expect(demo).toHaveAttribute("data-step", "2");
+    await expect(step(3)).toBeDisabled();
+    await page.getByTestId("chess-next").click();
+    await page.getByTestId("chess-next").click();
+    await expect(demo).toHaveAttribute("data-step", "4");
+
+    // Beat 4: no tap recorded it. Neha Patel won by mate on the last move, and the table is the engine's points, ranked.
+    await expect(page.getByTestId("chess-result")).toContainText(chessLabel("won", { name: CHESS_NAMES.white }));
+    await expect(page.getByTestId("chess-result")).toContainText(chessLabel("ending", { method: chessLabel("method.checkmate"), n: Math.ceil(total / 2) }));
+    const rows = expectedStandings();
+    expect(rows.length, "rows expected").toBe(4);
+    expect(rows[0]!.name, "the winner leads").toBe(CHESS_NAMES.white);
+    for (const [i, r] of rows.entries()) {
+      await expect(page.getByTestId(`chess-row-${i}`)).toContainText(r.name);
+      await expect(page.getByTestId(`chess-rank-${i}`)).toHaveText(String(r.rank));
+      await expect(page.getByTestId(`chess-points-${i}`)).toHaveText(printedScore(r.points));
+    }
+    await expect(page.getByTestId("chess-row-0")).toHaveAttribute("data-mine", "");
+    await expect(page.getByTestId("chess-up-0")).toBeVisible();
+    await expect(page.getByTestId("chess-nobody")).toHaveText(chessLabel("nobody"));
+    await expect(page.getByTestId("chess-status")).toContainText(chessLabel("won", { name: CHESS_NAMES.white }));
+    await expect(page.getByTestId("chess-next")).toHaveCount(0);
+
+    // Replay: the whole walk again from check-in, Arjun not here yet, the extensions given back, the board at the start.
+    await page.getByTestId("chess-replay").click();
+    await expect(demo).toHaveAttribute("data-step", "1");
+    await expect(page.getByTestId("chess-chip-black")).toHaveText(chessLabel("missing"));
+    await expect(page.getByTestId("chess-extend")).toHaveText(chessLabel("extend", { minutes: CHECKIN_EXTEND_STEP_MINUTES, left: CHECKIN_EXTEND_MAX }));
+    await expect(page.getByTestId("chess-next")).toBeDisabled();
+    await expect(page.getByTestId("chess-checkin-black")).toBeFocused();
+    await page.getByTestId("chess-checkin-black").click();
+    await page.getByTestId("chess-next").click();
+    await expect(page.getByTestId("chess-ply")).toHaveText(chessLabel("start"));
+  });
+
+  test("chess: the stepper is numbers only on a phone and numbers with names from 480 up, and its states read apart", async ({ page }) => {
+    await visit(page, "/sports/chess");
+    const labels = page.locator(".mkp-chess-steps button span");
+    const PHONES = [320, 360, 390, 430, 479];
+    const WIDER = [480, 768, 1280];
+    let checked = 0;
+    for (const width of [...PHONES, ...WIDER]) {
+      await page.setViewportSize({ width, height: 900 });
+      if (PHONES.includes(width)) await expectStepperNumbersOnly(page, `${width}px`);
+      else {
+        for (const [i, n] of STEPS.entries()) await expect(labels.nth(i), `${width}px: step ${n}'s name shows`).toBeVisible();
+      }
+      await expectNoHorizontalScroll(page);
+      checked++;
+    }
+    expect(checked, "widths checked").toBe(PHONES.length + WIDER.length);
+
+    // The three states of a step button look different at a phone width: current, done (seen, can be tapped back to), not yet.
+    await page.setViewportSize({ width: 320, height: 900 });
+    await page.getByTestId("chess-checkin-black").click();
+    await page.getByTestId("chess-next").click();
+    await expect(page.getByTestId("chess-demo")).toHaveAttribute("data-step", "2");
+    const look = (n: number) =>
+      page.getByTestId(`chess-step-${n}`).evaluate((e) => {
+        const c = getComputedStyle(e);
+        return `${c.backgroundColor}|${c.borderTopColor}|${c.opacity}`;
+      });
+    const [done, current, notYet] = [await look(1), await look(2), await look(3)];
+    expect(new Set([done, current, notYet]).size, `done ${done}, current ${current}, not yet ${notYet}`).toBe(3);
+  });
+
+  test("chess: the line under the card goes to the over-the-board section, and following it lands there", async ({ page }) => {
+    await visit(page, "/sports/chess");
+    // One anchor, and it is the over-the-board band.
+    await expect(page.locator("#otb")).toHaveCount(1);
+    await expect(page.locator("#otb")).toHaveAttribute("data-section", "otb");
+    const link = page.getByTestId("chess-otb-link");
+    await expect(link).toHaveAttribute("href", "#otb");
+    await expect(link).toHaveText(chessLabel("contrast"));
+    const topBefore = await page.locator("#otb").evaluate((el) => Math.round(el.getBoundingClientRect().top));
+    await link.click();
+    await expect(page).toHaveURL(/\/sports\/chess#otb$/);
+    await expect
+      .poll(() => page.locator("#otb").evaluate((el) => { const r = el.getBoundingClientRect(); return r.top < window.innerHeight && r.bottom > 0; }), { message: "the over-the-board band is in view" })
+      .toBe(true);
+    expect(topBefore, "the band started below the first screen").toBeGreaterThan(await page.evaluate(() => window.innerHeight));
+    // It lands clear of the 64px top bar (the band's scroll margin), not under it.
+    await expect
+      .poll(() => page.locator("#otb").evaluate((el) => Math.round(el.getBoundingClientRect().top)), { message: "the band settles 64px below the top of the screen" })
+      .toBeGreaterThanOrEqual(63);
+    expect(await page.locator("#otb").evaluate((el) => Math.round(el.getBoundingClientRect().top))).toBeLessThanOrEqual(66);
+  });
+
+  test("chess: the ticket's stub is a link to the Online Chess band, and following it lands there", async ({ page }) => {
+    await visit(page, "/sports/chess");
+    // One anchor, and it is the Online Chess band: a second id="online" would send the stub to whichever came first.
+    await expect(page.locator("#online")).toHaveCount(1);
+    await expect(page.locator("#online")).toHaveAttribute("data-section", "online");
+    const stub = page.locator('[data-section="ticket"] a[href="#online"]');
+    await expect(stub).toHaveCount(1);
+    const topBefore = await page.locator("#online").evaluate((el) => Math.round(el.getBoundingClientRect().top));
+    await stub.click();
+    await expect(page).toHaveURL(/\/sports\/chess#online$/);
+    // The band is on the screen now, and it was not before (the stub sits below it, past the road).
+    await expect
+      .poll(() => page.locator("#online").evaluate((el) => { const r = el.getBoundingClientRect(); return r.top < window.innerHeight && r.bottom > 0; }), { message: "the Online Chess band is in view" })
+      .toBe(true);
+    expect(await page.evaluate(() => window.scrollY), "the page scrolled to the band").toBeGreaterThan(0);
+    expect(topBefore, "the band started below the first screen").toBeGreaterThan(await page.evaluate(() => window.innerHeight));
   });
 
   test("registration: an entry paid by card fills the list and moves the money; a full division waits and pays nothing", async ({ page }) => {
@@ -905,11 +1360,16 @@ test.describe("product pages: layout", () => {
           ? await page.locator('[data-testid^="format-"][data-testid$="-less"], [data-testid^="format-"][data-testid$="-more"], [data-testid^="format-minutes-"]').evaluateAll((els) => els.map((e) => Math.round(e.getBoundingClientRect().height)))
           : path === "/product/scheduling"
             ? await page.getByTestId("day-demo").getByRole("button").evaluateAll((els) => els.map((e) => Math.round(e.getBoundingClientRect().height)))
-            : PAD_KEYS[path]
-              ? await page.locator(PAD_KEYS[path]![0]).evaluateAll((els) => els.map((e) => Math.round(e.getBoundingClientRect().height)))
-              : sizes;
-        // Scheduling: six board cells, three matches waiting, three actions. The other sports: their family's pad keys.
-        const expected = path === "/product/format" ? 11 : path === "/product/scheduling" ? 12 : (PAD_KEYS[path]?.[1] ?? 8);
+            : path === "/sports/chess"
+              ? await chessControlHeights(page)
+              : PAD_KEYS[path]
+                ? await page.locator(PAD_KEYS[path]![0]).evaluateAll((els) => els.map((e) => Math.round(e.getBoundingClientRect().height)))
+                : sizes;
+        // Chess is walked through all four of its beats, and every beat was measured for sideways overflow as it opened
+        // (chessControlHeights), the result with its table being the widest. The page is measured again below the demo.
+        if (path === "/sports/chess") await expectNoHorizontalScroll(page);
+        // Scheduling: six board cells, three matches waiting, three actions. Chess: the step buttons, each beat's own controls and the link, over its four beats. The other sports: their family's pad keys.
+        const expected = path === "/product/format" ? 11 : path === "/product/scheduling" ? 12 : path === "/sports/chess" ? CHESS_CONTROL_COUNT : (PAD_KEYS[path]?.[1] ?? 8);
         expect(controls.length).toBe(expected);
         for (const h of controls) expect(h).toBeGreaterThanOrEqual(44);
       });
@@ -918,6 +1378,10 @@ test.describe("product pages: layout", () => {
 
   for (const lang of ["fr", "nl", "es"] as const) {
     test(`${lang} at 320: the longer copy still fits`, async ({ page }) => {
+      // One test walks every page, so its clock grows with the list: ~2.4 s a page measured locally, ~41 s in all against
+      // the config's flat 60 s. Budget it from the list, never a flat number, so the next page cannot red it by length.
+      // The chess page is walked through its beats as well: a few seconds a beat, counted from the demo's own step list.
+      test.setTimeout(Math.max(60_000, PAGES.length * 6_000 + STEPS.length * 3_000));
       await page.setViewportSize({ width: 320, height: 800 });
       let checked = 0;
       for (const path of PAGES) {
@@ -926,10 +1390,23 @@ test.describe("product pages: layout", () => {
         await walkPage(page);
         await expectNoHorizontalScroll(page);
         // No button label is clipped by its own box.
-        const clipped = await page.locator(".mkp a.mkp-btn, .mkp button").evaluateAll((els) =>
-          els.filter((e) => e.scrollWidth > e.clientWidth + 1).map((e) => e.textContent),
-        );
-        expect(clipped, `${lang}${path}`).toEqual([]);
+        const clippedNow = () =>
+          page.locator(".mkp a.mkp-btn, .mkp button").evaluateAll((els) => els.filter((e) => e.scrollWidth > e.clientWidth + 1).map((e) => e.textContent));
+        if (path === "/sports/chess") {
+          // The demo shows one beat at a time: walk all four, so the longer words of every beat (step names, chips, the
+          // result and its table) are in the scans, and scan each beat for overflow and clipped buttons.
+          await answerBanner(page);
+          let beats = 0;
+          await chessWalk(page, async (beat) => {
+            await expectNoHorizontalScroll(page);
+            expect(await clippedNow(), `${lang}${path} beat ${beat}`).toEqual([]);
+            // A phone shows the step NUMBERS only, so no name can break or clip: the names stay in the button for a screen reader.
+            await expectStepperNumbersOnly(page, `${lang}${path} beat ${beat}`);
+            beats++;
+          });
+          expect(beats, "beats walked").toBe(STEPS.length);
+        }
+        expect(await clippedNow(), `${lang}${path}`).toEqual([]);
         checked++;
       }
       expect(checked).toBe(PAGES.length);
@@ -949,6 +1426,7 @@ test.describe("product pages: layout", () => {
       ["/sports/hockey", 7, []],
       ["/sports/ice-hockey", 7, []],
       ["/sports/tennis", 7, []],
+      ["/sports/chess", 9, []],
       ["/product/remote-scoring", 8, ["signal-phone-score", "signal-server-score"]],
       ["/product/format", 6, []],
       ["/product/scheduling", 7, []],
@@ -961,6 +1439,18 @@ test.describe("product pages: layout", () => {
       for (const id of scores) await expect(page.getByTestId(id)).toHaveText(id === "chase-stream-score" ? "27-2" : "27/2");
       await expect(page.locator("[data-section]")).toHaveCount(sections);
       await expect(page.locator(".mkp h2")).toHaveCount(sections - 2);
+      if (path === "/sports/chess") {
+        // The chess page's nine sections in their house order, nothing after the closing; and its demo, with no script,
+        // is the opening beat: board 1 checking in, Arjun not here yet, +5 min on offer, Next waiting.
+        const order = await page.locator("[data-section]").evaluateAll((els) => els.map((e) => e.getAttribute("data-section")));
+        expect(order).toEqual(["hero", "demo", "road", "online", "otb", "ticket", "club", "questions", "closing"]);
+        await expect(page.getByTestId("chess-demo")).toHaveAttribute("data-step", "1");
+        await expect(page.getByTestId("chess-step-1")).toHaveAttribute("aria-current", "step");
+        await expect(page.getByTestId("chess-extend")).toHaveText(chessLabel("extend", { minutes: CHECKIN_EXTEND_STEP_MINUTES, left: CHECKIN_EXTEND_MAX }));
+        await expect(page.getByTestId("chess-closes")).toBeVisible();
+        await expect(page.getByTestId("chess-chip-black")).toHaveText(chessLabel("missing"));
+        await expect(page.getByTestId("chess-next")).toBeDisabled();
+      }
       // The questions are readable without script: the first is open, the rest are native disclosures.
       await expect(page.locator(".mkp-faq details").first()).toHaveAttribute("open", "");
     }
@@ -976,7 +1466,11 @@ test.describe("product pages: layout", () => {
 
   test("/sports: a card per sport at every width, nothing wider than the screen, and a card opens its sport's page", async ({ page, request }) => {
     for (const lang of ["", "/fr"]) expect((await request.get(`${lang}/sports`)).status(), `${lang}/sports`).toBe(200);
-    const slugs = ["cricket", ...[...RALLY_PAGES, ...GOAL_PAGES, "/sports/tennis"].map((p) => p.replace("/sports/", ""))];
+    // The sports this spec covers, filtered from its own PAGES list and not read off the index's registry (the cards are
+    // drawn from SPORT_PAGES, so a count taken from it could never disagree); the registry is the cross-check instead.
+    const slugs = PAGES.filter((p) => p.startsWith("/sports/")).map((p) => p.replace("/sports/", ""));
+    expect([...slugs].sort(), "every sport page the registry lists is covered by this spec, and no more").toEqual([...SPORT_PAGES].sort());
+    expect(slugs, "chess is one of the sport pages the index lists").toContain("chess");
     // The cookie banner is answered once: the answer outlives a reload, so a second `visit` would wait for a
     // banner that never comes back.
     await visit(page, "/sports");
@@ -993,16 +1487,34 @@ test.describe("product pages: layout", () => {
     await page.getByTestId("sport-card-football").click();
     await expect(page).toHaveURL(/\/sports\/football$/);
     await expect(page.getByTestId("goal-demo")).toBeVisible();
+    // The newest card opens its own page too, on the demo's opening state.
+    await page.goto("/sports");
+    await page.getByTestId("sport-card-chess").click();
+    await expect(page).toHaveURL(/\/sports\/chess$/);
+    await expect(page.getByTestId("chess-demo")).toHaveAttribute("data-step", "1");
   });
 
   for (const path of [...PAGES, "/sports"]) {
     test(`${path}: no serious accessibility violation`, async ({ page }) => {
       await page.goto(path);
-      const results = await new AxeBuilder({ page }).analyze();
-      const bad = results.violations.filter((v) => v.impact === "serious" || v.impact === "critical");
-      expect(bad.map((v) => `${v.id}: ${v.nodes.length} — ${v.nodes[0]?.target}`)).toEqual([]);
+      expect(await seriousViolations(page)).toEqual([]);
     });
   }
+
+  test("/sports/chess: no serious accessibility violation on any beat, the result with its table shown last", async ({ page }) => {
+    // The axe run above sees the opening beat only; the board, the checks and the standings are in the DOM only on their beat.
+    await visit(page, "/sports/chess");
+    const found: string[] = [];
+    let beats = 0;
+    await chessWalk(page, async (beat) => {
+      // The moves checked fade in one after another: scan once every one has finished, so a half-faded chip is not read as low contrast.
+      if (beat === 3) await page.waitForFunction(() => [...document.querySelectorAll(".mkp-chess-checks li")].every((e) => getComputedStyle(e).opacity === "1"));
+      found.push(...(await seriousViolations(page)).map((v) => `beat ${beat}: ${v}`));
+      beats++;
+    });
+    expect(beats, "beats scanned").toBe(STEPS.length);
+    expect(found).toEqual([]);
+  });
 });
 
 test.describe("marketing nav: Product and Sports", () => {

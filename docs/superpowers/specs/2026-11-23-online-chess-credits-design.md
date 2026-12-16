@@ -789,6 +789,8 @@ Not verified: which columns of `fixture_external_play` hold the check-in and gam
 
 ## 15. The Online Chess feature page
 
+> **Superseded (2026-12-15):** `/product/online-chess` was not built. Chess has its page at `/sports/chess` (spec `2026-12-15-chess-sport-page-design.md`), where Online Chess is one of its two bands.
+
 **Where it sits.** `/product/online-chess`, in the `[lang]/(marketing)/product/` family, beside the seven pages that exist (`lib/marketing/product-nav.ts:13-21`). It adds one entry to `PRODUCT_LINKS`, which feeds the header menu, the phone panel, the footer and the "more of the product" chips, and one line to the sitemap (`app/sitemap.ts:69-75`) at the same priority, 0.8, monthly. There is no chess entry in the Sports menu today, so this is the first chess page on the marketing site.
 
 **Built from real product screens.** Captured from a real division, in the house capture style, at phone and desktop:

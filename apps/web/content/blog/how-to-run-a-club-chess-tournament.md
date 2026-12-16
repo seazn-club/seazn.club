@@ -90,4 +90,6 @@ Check the table with a second pair of eyes. Thank your helpers, then share the f
 
 Note which rounds ran late. Next time you can set a more honest timetable.
 
+See how a chess tournament looks on Seazn on the [chess page](/sports/chess).
+
 **Next step:** [create your free account](/login?tab=signup) and set up the tournament before you send the invitation.

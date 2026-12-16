@@ -48,6 +48,14 @@ describe("marketing [lang] rewrite honors the resolved locale", () => {
     expect(checked).toBe(3);
   });
 
+  it("the chess share image lives at /og/chess.png because anything under /sports/ is rewritten into a locale", () => {
+    // The positive pair: a /sports/ path is claimed by the marketing rewrite, /og/chess.png is not.
+    expect(rewriteTarget(proxy(req("/sports/chess/card.png", { cookie: "seazn_locale=fr" })))).toBe("/fr/sports/chess/card.png");
+    const res = proxy(req("/og/chess.png", { cookie: "seazn_locale=fr" }));
+    expect(res.headers.get("x-middleware-rewrite")).toBeNull();
+    expect(res.status).toBe(200);
+  });
+
   it("cookie wins over Accept-Language", () => {
     expect(
       rewriteTarget(proxy(req("/", { cookie: "seazn_locale=fr", acceptLanguage: "es" }))),

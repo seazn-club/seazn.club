@@ -376,7 +376,12 @@
 /* the Sports index: each phone is a link to its sport's page */
 .mkp-sportcard{display:block;min-width:0;color:inherit;border-radius:24px;scroll-margin-top:64px}
 .mkp-sportcard:hover b,.mkp-sportcard:focus-visible b{color:var(--mk-lime)}
+/* nine cards: three by three from 640px, so the last sport never sits alone on a row (four columns left Chess orphaned) */
+@media (min-width:640px){.mkp-sportgrid{grid-template-columns:repeat(3,minmax(0,1fr))}.mkp-sportgrid .mkp-sportcard{width:100%;max-width:300px;justify-self:center}}
+@media (min-width:900px){.mkp-sportgrid{gap:40px 32px}}
 #sports{scroll-margin-top:64px}
+#online{scroll-margin-top:64px}
+#otb{scroll-margin-top:64px}
 .mkp-off-steps{margin-top:22px;display:grid;gap:14px;counter-reset:o}
 .mkp-off-steps li{counter-increment:o;padding-left:44px;position:relative;color:#5d5873;max-width:44ch}
 .mkp-off-steps li::before{content:counter(o);position:absolute;left:0;top:0;width:32px;height:32px;border-radius:50%;background:var(--mk-night);color:var(--mk-lime);font-family:var(--mk-font-display, var(--font-geist-sans));font-weight:700;font-size:19px;display:grid;place-items:center}
@@ -498,3 +503,119 @@
 @media (max-width:899px){.mkp-stage.mkp-reg .mkp-t-pad{order:0}}
 @media (min-width:900px){.mkp-stage.mkp-reg{grid-template-columns:300px minmax(0,1.25fr) minmax(0,1fr)}.mkp-stage.mkp-reg .mkp-t-pad{grid-row:auto}}
 .mkp-off[data-section=entry] .mkp-off-p{grid-template-columns:minmax(0,1fr);max-width:340px;justify-self:center}
+/* the chess demo: one board's journey in Online Chess. A stepper over one card that shows the active beat (check-in, the
+   game on Seazn's board, the moves checked, the result in the standings). House tokens only: every colour is a --mk-* var or
+   a mix of them. The board itself is the product's own (match-room/board.tsx and its theme), not drawn here. */
+.mkp-chess{margin-top:16px;display:grid;gap:12px;min-width:0;position:relative}
+.mkp-chess-sr{position:absolute;width:1px;height:1px;margin:-1px;padding:0;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap;border:0}
+.mkp-chess-steps{display:flex;gap:5px;min-width:0}
+.mkp-chess-steps li{flex:1 1 auto;min-width:0;display:flex}
+.mkp-chess-steps button{flex:1;min-width:0;min-height:58px;display:grid;justify-items:center;align-content:center;gap:3px;padding:6px 4px;border-radius:12px;border:1.5px solid color-mix(in srgb,var(--mk-cream) 26%,transparent);color:var(--mk-cream);font-size:12.5px;font-weight:600;line-height:1.15;text-align:center;overflow-wrap:anywhere}
+.mkp-chess-steps i{font-style:normal;width:22px;height:22px;border-radius:50%;display:grid;place-items:center;font-family:var(--mk-font-display, var(--font-geist-sans));font-size:15px;font-weight:700;background:color-mix(in srgb,var(--mk-cream) 18%,transparent)}
+.mkp-chess-steps button[data-done]{border-color:var(--mk-lime)}
+.mkp-chess-steps button[aria-current="step"]{background:var(--mk-lime);border-color:var(--mk-lime);color:var(--mk-night);font-weight:700}
+.mkp-chess-steps button[aria-current="step"] i{background:var(--mk-night);color:var(--mk-lime)}
+.mkp-chess-steps button:disabled{opacity:.6;cursor:default}
+.mkp-chess-card{background:var(--mk-light-violet);color:var(--mk-night);border-radius:18px;padding:14px;min-width:0;display:grid;gap:12px;align-content:start}
+.mkp-chess-card :where(button,input,a):focus-visible{outline:3px solid var(--mk-purple);outline-offset:2px}
+.mkp-chess-head{display:flex;flex-wrap:wrap;align-items:center;gap:6px 10px}
+.mkp-chess-head b{font-family:var(--mk-font-display, var(--font-geist-sans));font-weight:700;font-size:24px;line-height:1.05;margin-right:2px}
+.mkp-chess-chip{font-size:12.5px;font-weight:700;line-height:1.2;border-radius:999px;padding:4px 10px;color:var(--mk-night);background:color-mix(in srgb,var(--mk-orange) 30%,var(--mk-light-warm))}
+.mkp-chess-chip[data-tone="ok"]{background:color-mix(in srgb,var(--mk-lime) 58%,var(--mk-light-warm))}
+.mkp-chess-chip[data-tone="lilac"]{background:color-mix(in srgb,var(--mk-purple) 18%,var(--mk-light-warm))}
+.mkp-chess-btn{min-height:44px;min-width:44px;border-radius:10px;padding:0 16px;background:var(--mk-purple);color:var(--mk-light-warm);font-weight:700;font-size:15px;line-height:1.15}
+.mkp-chess-btn[data-ghost]{background:transparent;color:var(--mk-purple);border:1.5px solid var(--mk-purple)}
+.mkp-chess-btn:disabled,.mkp-chess-btn[aria-disabled="true"]{opacity:.5;cursor:default}
+.mkp-chess-dot{width:14px;height:14px;border-radius:50%;flex:none;border:1.5px solid var(--mk-night)}
+.mkp-chess-dot-white{background:var(--mk-light-warm)}.mkp-chess-dot-black{background:var(--mk-night)}
+/* beat 1: the two players and the check-in window */
+.mkp-chess-players{display:grid;gap:8px}
+.mkp-chess-pl{display:grid;grid-template-columns:auto minmax(0,1fr) auto;align-items:center;gap:6px 10px;background:var(--mk-light-warm);border:1px solid color-mix(in srgb,var(--mk-night) 14%,transparent);border-radius:14px;padding:10px 12px;min-width:0}
+.mkp-chess-pl>.mkp-chess-btn{grid-column:1/-1;justify-self:start}
+.mkp-chess-nm{display:grid;min-width:0}
+.mkp-chess-nm small{font-size:12.5px;color:color-mix(in srgb,var(--mk-night) 72%,var(--mk-light-warm))}
+.mkp-chess-nm b{font-size:16px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.mkp-chess-closes-row{display:flex;flex-wrap:wrap;align-items:center;gap:6px 14px}
+.mkp-chess-closes{font-size:15px;font-weight:600}
+.mkp-chess-none{font-size:13.5px;min-height:44px;display:inline-flex;align-items:center;color:color-mix(in srgb,var(--mk-night) 72%,var(--mk-light-warm))}
+.mkp-chess-answer{min-height:1.45em;font-size:14px;font-weight:600;color:color-mix(in srgb,var(--mk-lime) 35%,var(--mk-night))}
+/* beat 2: the board, Back / Forward, and the move list */
+.mkp-chess-game{display:grid;gap:12px;min-width:0}
+.mkp-chess-bwrap{display:grid;gap:6px;min-width:0;align-content:start}
+.mkp-chess-who{display:flex;align-items:center;gap:8px;font-size:14.5px;font-weight:600;min-width:0}
+.mkp-chess-who span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+/* the box is square before the board's chunk arrives (the product's board fills it, aspect-square), so nothing jumps; the tint
+   only shows in that first moment */
+.mkp-chess-board{width:100%;aspect-ratio:1/1;min-width:0;background:color-mix(in srgb,var(--mk-night) 8%,var(--mk-light-violet))}
+.mkp-chess-side{display:grid;gap:10px;min-width:0;align-content:start}
+.mkp-chess-readout{font-size:16px;font-weight:700;min-height:1.45em}
+.mkp-chess-ctl{display:grid;grid-template-columns:auto minmax(0,1fr) auto;align-items:center;gap:8px}
+.mkp-chess-ctl input[type=range]{width:100%;min-width:0;min-height:44px;margin:0;accent-color:var(--mk-purple)}
+.mkp-chess-moves{display:flex;flex-wrap:wrap;gap:4px 12px;font-size:14px;line-height:1.55}
+.mkp-chess-moves li{display:inline-flex;gap:5px;white-space:nowrap}
+.mkp-chess-n{color:color-mix(in srgb,var(--mk-night) 72%,var(--mk-light-violet))}
+.mkp-chess-moves [aria-current]{background:var(--mk-purple);color:var(--mk-light-warm);border-radius:5px;padding:0 5px;margin:0 -1px;font-weight:700}
+/* beat 3: every move checked */
+.mkp-chess-h{font-weight:700;font-size:15px}
+.mkp-chess-checks{display:flex;flex-wrap:wrap;gap:6px}
+.mkp-chess-checks li{display:inline-flex;align-items:center;gap:6px;min-height:32px;padding:0 8px 0 11px;border-radius:999px;background:var(--mk-light-warm);border:1px solid color-mix(in srgb,var(--mk-night) 14%,transparent);font-size:13.5px;font-weight:600;animation:mkp-chess-in .28s ease both;animation-delay:calc(var(--i) * 28ms)}
+.mkp-chess-checks i{width:18px;height:18px;border-radius:50%;display:grid;place-items:center;background:var(--mk-lime);color:var(--mk-night);font-style:normal;font-size:11px;font-weight:800;line-height:1}
+@keyframes mkp-chess-in{from{opacity:0}}
+.mkp-chess-ok{display:flex;align-items:center;gap:10px;font-size:17px;font-weight:700;line-height:1.3}
+.mkp-chess-ok::before{content:"✓";flex:none;width:26px;height:26px;border-radius:50%;display:grid;place-items:center;background:var(--mk-lime);color:var(--mk-night);font-size:15px;font-weight:800}
+.mkp-chess-note{font-size:13.5px;color:color-mix(in srgb,var(--mk-night) 72%,var(--mk-light-violet))}
+/* beat 4: the result, and the table it lands in */
+.mkp-chess-fin{display:grid;gap:12px;min-width:0}
+.mkp-chess-res{display:grid;gap:3px;align-content:center;background:var(--mk-night);color:var(--mk-cream);border-radius:14px;padding:16px}
+.mkp-chess-res b{font-family:var(--mk-font-display, var(--font-geist-sans));font-weight:700;font-size:30px;line-height:1.05;color:var(--mk-lime)}
+.mkp-chess-res span{font-size:15.5px}
+.mkp-chess-tw{background:var(--mk-light-warm);border:1px solid color-mix(in srgb,var(--mk-night) 14%,transparent);border-radius:14px;overflow:hidden;min-width:0}
+.mkp-chess-table{width:100%;border-collapse:collapse;font-size:15px}
+.mkp-chess-table caption{text-align:left;font-weight:700;padding:10px 12px 4px}
+.mkp-chess-table th{font-size:12.5px;font-weight:600;text-align:left;padding:4px 12px;color:color-mix(in srgb,var(--mk-night) 72%,var(--mk-light-warm))}
+.mkp-chess-table td{padding:9px 12px;border-top:1px solid color-mix(in srgb,var(--mk-night) 10%,transparent)}
+.mkp-chess-table th:first-child,.mkp-chess-table td:first-child{width:3.2em}
+.mkp-chess-table th:last-child,.mkp-chess-table td:last-child{text-align:right;width:4.5em}
+.mkp-chess-table tr[data-mine]{background:color-mix(in srgb,var(--mk-lime) 40%,var(--mk-light-warm));font-weight:700}
+.mkp-chess-up{display:inline-block;margin-left:6px;white-space:nowrap;font-size:12.5px;font-weight:800}
+.mkp-chess-nobody{font-size:15px;font-weight:600}
+/* the footer of the card, and the line under it */
+.mkp-chess-foot{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px 12px}
+.mkp-chess-gate{flex:1 1 200px;font-size:14px;color:color-mix(in srgb,var(--mk-night) 72%,var(--mk-light-violet))}
+.mkp-chess-foot>.mkp-chess-btn{margin-left:auto;min-width:132px}
+.mkp-chess-contrast{font-size:14.5px}
+.mkp-chess-contrast a{display:inline-flex;align-items:center;min-height:44px;color:var(--mk-cream);text-decoration:underline;text-decoration-color:var(--mk-lime);text-decoration-thickness:2px;text-underline-offset:4px}
+/* a phone: the board runs edge to edge of the card (35px squares at 320), the slider gets a row of its own, and the 33 checks pack four to a row */
+@media (max-width:479px){
+ .mkp-chess-foot>.mkp-chess-btn{width:100%}.mkp-chess-card{padding:12px}.mkp-chess-head b{font-size:22px}
+ /* the stepper is the four numbers alone: the names would not fit a 320px card, and the card's own heading says where the visitor is.
+    Each name is clipped to a pixel, not display:none, so a button is still "2 Play" to a screen reader. */
+ .mkp-chess-steps{gap:8px}.mkp-chess-steps li{flex:1 1 0}
+ .mkp-chess-steps button{min-height:48px;padding:0}
+ .mkp-chess-steps button span{position:absolute;width:1px;height:1px;margin:-1px;padding:0;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap;border:0}
+ .mkp-chess-steps i{width:32px;height:32px;font-size:18px}
+ .mkp-chess-board{margin-inline:-12px;width:calc(100% + 24px)}
+ .mkp-chess-nm b{white-space:normal}
+ .mkp-chess-checks{gap:5px}.mkp-chess-checks li{min-height:28px;padding:0 5px 0 8px;gap:4px;font-size:12.5px}.mkp-chess-checks i{width:15px;height:15px;font-size:10px}
+ .mkp-chess-table th,.mkp-chess-table td{padding-inline:8px}.mkp-chess-table th:first-child,.mkp-chess-table td:first-child{width:2.6em}.mkp-chess-table th:last-child,.mkp-chess-table td:last-child{width:3.6em}
+}
+/* Back and Forward share a row under the slider until the side column is wide enough for all three on one (the longest words, French
+   Reculer and Avancer, left the slider 40px at 768) */
+@media (max-width:899px){
+ .mkp-chess-ctl{grid-template-columns:repeat(2,minmax(0,1fr))}.mkp-chess-ctl input[type=range]{grid-column:1/-1;order:-1}
+}
+@media (min-width:720px){
+ /* 436px = eight 54px squares inside the board's 2px frame */
+ .mkp-chess-game{grid-template-columns:minmax(0,436px) minmax(0,1fr);gap:22px;align-items:start}
+ .mkp-chess-fin{grid-template-columns:minmax(0,1fr) minmax(0,1.3fr);align-items:start}
+ .mkp-chess-players{grid-template-columns:repeat(2,minmax(0,1fr))}
+ .mkp-chess-steps button{grid-auto-flow:column;gap:10px;justify-content:center;align-items:center}
+}
+@media (prefers-reduced-motion:reduce){.mkp-chess *{transition:none;animation:none}}
+/* the chess page's pictures on a phone: two columns left each phone about 120px wide, too small to read, so one picture a row.
+   Both section names (online, otb) belong to the chess page alone, and each carries two pictures; the Road is chess's by its wrapper. */
+@media (max-width:599px){
+ .mkp-off[data-section=online] .mkp-off-p,
+ .mkp-off[data-section=otb] .mkp-off-p{grid-template-columns:minmax(0,1fr);max-width:300px;justify-self:center}
+ .mkp-chess-road .mkp-stop .mkp-media{grid-column:1/-1}
+}
