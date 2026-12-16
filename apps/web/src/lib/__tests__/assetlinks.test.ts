@@ -1,11 +1,16 @@
 // `/.well-known/assetlinks.json` (spec 2026-11-25 §5.2). Staging trusts the stock React Native debug keystore, which
 // anyone can sign with, so the one thing that must never happen is that key (or the `.dev` package) on production. The
 // fingerprint and package names are typed here from the spec, never read from the module under test. No sport is read.
-import { afterEach, describe, expect, it, vi } from "vitest";
+// The production host is the server's own origin (`siteOrigin()`), so the cases run under ALT_ORIGIN, a host no environment
+// of ours uses: a module still holding a literal hostname answers [] there. One case runs under the deployment's own origin
+// (the vitest pin) to show today's two hosts answer exactly as before.
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { NextRequest } from "next/server";
 import { appPackageFor, assetLinksFor } from "@/lib/assetlinks";
 import { GET, dynamic } from "@/app/.well-known/assetlinks.json/route";
 import { proxy } from "@/proxy";
+import { LOCAL_ORIGIN } from "@/lib/site-origin";
+import { ALT_HOST, ALT_ORIGIN, GAMES_HOST, PINNED_HOSTNAME, PINNED_ORIGIN, STG_ORIGIN, stgOrigin, stubOrigin } from "./_site-fixtures";
 
 const DEBUG_SHA =
   "FA:C6:17:45:DC:09:03:78:6F:B9:ED:E6:2A:96:2B:39:9F:73:48:F0:BB:6F:89:9B:83:32:66:75:91:03:3B:9C";
@@ -33,19 +38,27 @@ const STAGING_LINKS = [
   },
 ];
 
-describe("assetLinksFor", () => {
+afterEach(() => {
+  vi.unstubAllEnvs();
+});
+
+describe("assetLinksFor, the server's origin is ALT_ORIGIN", () => {
+  beforeEach(() => {
+    stubOrigin(ALT_ORIGIN);
+  });
+
   it("production never lists the debug key or the dev package", () => {
-    const s = JSON.stringify(assetLinksFor("https://seazn.club"));
+    const s = JSON.stringify(assetLinksFor(ALT_ORIGIN));
     expect(s).not.toContain("FA:C6:17");
     expect(s).not.toContain("com.seazn.capture.dev");
   });
 
-  it("production lists exactly the Play app with exactly the three Play signing fingerprints", () => {
-    expect(assetLinksFor("https://seazn.club")).toEqual(PRODUCTION_LINKS);
+  it("the production host lists exactly the Play app with exactly the three Play signing fingerprints", () => {
+    expect(assetLinksFor(ALT_ORIGIN)).toEqual(PRODUCTION_LINKS);
   });
 
   it("every production fingerprint is 32 uppercase colon-separated bytes, none twice", () => {
-    const served = assetLinksFor("https://seazn.club").flatMap((link) => link.target.sha256_cert_fingerprints);
+    const served = assetLinksFor(ALT_ORIGIN).flatMap((link) => link.target.sha256_cert_fingerprints);
     let checked = 0;
     for (const fingerprint of served) {
       expect(fingerprint).toMatch(/^[0-9A-F]{2}(:[0-9A-F]{2}){31}$/);
@@ -56,30 +69,30 @@ describe("assetLinksFor", () => {
   });
 
   it("production is [] when the fingerprint list is empty", () => {
-    expect(assetLinksFor("https://seazn.club", [])).toEqual([]);
+    expect(assetLinksFor(ALT_ORIGIN, [])).toEqual([]);
     // The call after it is back on the real list.
-    expect(assetLinksFor("https://seazn.club")).toEqual(PRODUCTION_LINKS);
+    expect(assetLinksFor(ALT_ORIGIN)).toEqual(PRODUCTION_LINKS);
   });
 
-  it("staging lists exactly the dev twin", () => {
-    expect(assetLinksFor("https://stg.seazn.club")).toEqual(STAGING_LINKS);
+  it("the staging host lists exactly the dev twin with the debug key", () => {
+    expect(assetLinksFor(stgOrigin(ALT_ORIGIN))).toEqual(STAGING_LINKS);
     // The Play list changes production only.
-    expect(assetLinksFor("https://stg.seazn.club", FAKE_PLAY_SHAS)).toEqual(STAGING_LINKS);
-    expect(assetLinksFor("https://stg.seazn.club", [])).toEqual(STAGING_LINKS);
+    expect(assetLinksFor(stgOrigin(ALT_ORIGIN), FAKE_PLAY_SHAS)).toEqual(STAGING_LINKS);
+    expect(assetLinksFor(stgOrigin(ALT_ORIGIN), [])).toEqual(STAGING_LINKS);
   });
 
-  it("any other origin gets [], with the real Play list or an overriding one", () => {
+  it("a lookalike and an unrelated host answer [], with the real Play list or an overriding one", () => {
     const others = [
       "http://localhost:3000",
-      "https://seazn.club.evil.test",
+      `${ALT_ORIGIN}.evil.test`,
       "not a url",
       "",
-      "https://www.seazn.club",
-      "https://games.seazn.club",
-      "https://evilseazn.club",
-      "https://xstg.seazn.club",
-      "https://stg.seazn.club.evil.test",
-      "https://seazn.club@evil.test",
+      `https://www.${ALT_HOST}`,
+      `https://games.${ALT_HOST}`,
+      `https://evil${ALT_HOST}`,
+      `https://xstg.${ALT_HOST}`,
+      `https://stg.${ALT_HOST}.evil.test`,
+      `https://${ALT_HOST}@evil.test`,
     ];
     let checked = 0;
     for (const origin of others) {
@@ -91,10 +104,40 @@ describe("assetLinksFor", () => {
   });
 });
 
+describe("assetLinksFor, the server's origin is a staging host", () => {
+  it("the dev package is served for the staging host, and the debug key never appears for the production host", () => {
+    stubOrigin(stgOrigin(ALT_ORIGIN));
+    expect(assetLinksFor(stgOrigin(ALT_ORIGIN))).toEqual(STAGING_LINKS);
+    const production = assetLinksFor(ALT_ORIGIN);
+    expect(production).toEqual(PRODUCTION_LINKS);
+    expect(JSON.stringify(production)).not.toContain(DEBUG_SHA);
+  });
+});
+
+describe("assetLinksFor, the server's origin is loopback", () => {
+  it("answers [] for every host, its own included", () => {
+    stubOrigin(LOCAL_ORIGIN);
+    let checked = 0;
+    for (const origin of [LOCAL_ORIGIN, "https://stg.localhost", ALT_ORIGIN]) {
+      expect(assetLinksFor(origin), origin).toEqual([]);
+      checked++;
+    }
+    expect(checked).toBe(3);
+  });
+});
+
+describe("assetLinksFor, the deployment's own origin (the vitest pin)", () => {
+  it("the production and staging hosts answer exactly as they did with the hostnames typed in", () => {
+    expect(assetLinksFor(PINNED_ORIGIN)).toEqual(PRODUCTION_LINKS);
+    expect(assetLinksFor(STG_ORIGIN)).toEqual(STAGING_LINKS);
+  });
+});
+
 describe("appPackageFor", () => {
   it("is the dev twin on staging and the Play app everywhere else, look-alikes included — counted", () => {
-    expect(appPackageFor("https://stg.seazn.club")).toBe("com.seazn.capture.dev");
-    const others = ["https://seazn.club", "http://localhost:3000", "https://xstg.seazn.club", "https://stg.seazn.club.evil.test", "not a url", ""];
+    stubOrigin(ALT_ORIGIN);
+    expect(appPackageFor(stgOrigin(ALT_ORIGIN))).toBe("com.seazn.capture.dev");
+    const others = [ALT_ORIGIN, "http://localhost:3000", `https://xstg.${ALT_HOST}`, `https://stg.${ALT_HOST}.evil.test`, "not a url", ""];
     let checked = 0;
     for (const origin of others) {
       expect(appPackageFor(origin), origin).toBe("com.seazn.capture");
@@ -102,15 +145,20 @@ describe("appPackageFor", () => {
     }
     expect(checked).toBe(6);
   });
+
+  it("follows the server's origin: a staging origin names the dev twin, a loopback one the Play app", () => {
+    stubOrigin(stgOrigin(ALT_ORIGIN));
+    expect(appPackageFor(stgOrigin(ALT_ORIGIN))).toBe("com.seazn.capture.dev");
+    expect(appPackageFor(ALT_ORIGIN)).toBe("com.seazn.capture");
+    vi.unstubAllEnvs();
+    stubOrigin(LOCAL_ORIGIN);
+    expect(appPackageFor(LOCAL_ORIGIN)).toBe("com.seazn.capture");
+  });
 });
 
 describe("GET /.well-known/assetlinks.json", () => {
-  afterEach(() => {
-    vi.unstubAllEnvs();
-  });
-
   it("route answers 200 json with assetLinksFor(siteOrigin()), read on each request", async () => {
-    vi.stubEnv("OAUTH_BASE_URL", "https://stg.seazn.club");
+    stubOrigin(stgOrigin(ALT_ORIGIN));
     const staging = GET();
     expect(staging.status).toBe(200);
     expect(staging.headers.get("content-type")).toContain("application/json");
@@ -118,7 +166,7 @@ describe("GET /.well-known/assetlinks.json", () => {
     expect(await staging.json()).toEqual(STAGING_LINKS);
 
     // Second call, another origin: nothing is held over from the first.
-    vi.stubEnv("OAUTH_BASE_URL", "https://seazn.club");
+    stubOrigin(ALT_ORIGIN);
     const production = GET();
     expect(production.status).toBe(200);
     expect(production.headers.get("content-type")).toContain("application/json");
@@ -130,7 +178,7 @@ describe("GET /.well-known/assetlinks.json", () => {
   });
 
   it("the proxy, which runs on this path, neither redirects, rewrites nor refuses it", () => {
-    const hosts = ["seazn.club", "stg.seazn.club", "games.seazn.club"];
+    const hosts = [PINNED_HOSTNAME, new URL(STG_ORIGIN).hostname, GAMES_HOST];
     let checked = 0;
     for (const host of hosts) {
       const res = proxy(new NextRequest(`https://${host}/.well-known/assetlinks.json`, { headers: { host } }));
