@@ -204,5 +204,7 @@ export function withdrawalEffectLine(preview: WithdrawalPreview, t: TFn, plural:
   if (e === null) return null;
   if (e.effect === "none") return t(preview.started ? "withdrawal.consequence.noRemaining" : "withdrawal.consequence.notStarted", { name: preview.name });
   const vars = { name: preview.name, played: e.played, total: e.total };
-  return plural(e.effect === "voided" ? "withdrawal.effect.voided" : "withdrawal.effect.walkovers", e.matches, vars);
+  if (e.effect === "voided") return plural("withdrawal.effect.voided", e.matches, vars);
+  // Nothing played (a knockout or a Swiss before their first result): there are no results to say "stand".
+  return plural(e.played === 0 ? "withdrawal.effect.unplayed" : "withdrawal.effect.walkovers", e.matches, vars);
 }

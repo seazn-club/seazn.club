@@ -11,8 +11,7 @@ type Ctx = { params: Promise<{ id: string }> };
 export async function GET(req: Request, { params }: Ctx) {
   return v1(async () => {
     const { id } = await params;
-    // The permission of the withdrawal it previews (POST /entrants/{id}/withdraw asks "write"): no one reads a consequence they could not cause.
-    const auth = await requireResourceAuth(req, "entrant", id, "write");
+    const auth = await requireResourceAuth(req, "entrant", id, "read");
     const as = new URL(req.url).searchParams.get("as");
     if (as !== "withdrawn" && as !== "disqualified") throw new HttpError(422, "as must be withdrawn or disqualified");
     return previewWithdrawal(auth, id, as);

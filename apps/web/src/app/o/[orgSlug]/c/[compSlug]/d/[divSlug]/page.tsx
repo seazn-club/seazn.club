@@ -530,13 +530,15 @@ async function DivisionBody({
   // The Fixtures tab draws it above each bracket; the Standings tab (#346) draws the same views, from this ONE read, so the places are not asked for twice.
   // Where a bracket exists; a read that fails leaves the cards off and the page up.
   const finalPlacesViews: Record<string, FinalPlacesView> = {};
+  let finalPlacesFailed = false;
   if ((tab === "fixtures" || tab === "standings") && stages.some((s) => s.kind === "knockout" || s.kind === "double_elim")) {
-    const reads: Awaited<ReturnType<typeof finalPlacesOfDivision>> = await finalPlacesOfDivision(auth.orgId, id, "staff").catch((err: unknown) => {
+    const reads: Awaited<ReturnType<typeof finalPlacesOfDivision>> | null = await finalPlacesOfDivision(auth.orgId, id, "staff").catch((err: unknown) => {
       log.warn({ divisionId: id, err }, "final-places: the read failed; the cards are left off");
-      return {};
+      return null;
     });
+    finalPlacesFailed = reads === null;
     const copy = consoleFinalPlacesCopy((k, v) => msgFor(locale, k, v), locale);
-    for (const [stageId, read] of Object.entries(reads)) {
+    for (const [stageId, read] of Object.entries(reads ?? {})) {
       const view = finalPlacesView(read, (entrantId) => entrantNames[entrantId] ?? "—", copy);
       if (view !== null) finalPlacesViews[stageId] = view;
     }
@@ -1372,7 +1374,7 @@ async function DivisionBody({
                       data-testid="standings-places-wait"
                       className="rounded-xl border border-zinc-200/80 bg-surface px-4 py-3 text-sm text-ink-muted shadow-sm"
                     >
-                      {t(dict, "div.detail.standings.placesWait")}
+                      {t(dict, finalPlacesFailed ? "div.detail.standings.placesFailed" : "div.detail.standings.placesWait")}
                     </p>
                   )}
                 </section>

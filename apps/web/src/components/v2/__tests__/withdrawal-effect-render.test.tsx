@@ -50,6 +50,14 @@ describe("the Withdraw dialog's body (#254)", () => {
     expect(html({ kind: "ready", line }, true), "removable: the Remove hint").toContain(t("withdrawal.effect.useRemove"));
   });
 
+  it("someone who has not played yet is not told their results stand", () => {
+    const bracket: WithdrawalPreview = {
+      ...LEAGUE_2_OF_4,
+      stages: [{ ...LEAGUE_2_OF_4.stages[0]!, stage_kind: "knockout", mode: "bracket_walkover", played: 0, scheduled: 1, pending: [LEAGUE_2_OF_4.stages[0]!.pending[0]!], undo: "waits" }],
+    };
+    expect(withdrawalEffectLine(bracket, t, plural)).toBe("Asha Rao has not played yet. The match still to play becomes a walkover for their opponent.");
+  });
+
   it("loading and failed say so; a failed read and an answer too big for a sentence keep the general words", () => {
     expect(html({ kind: "loading" })).toContain(t("withdrawal.consequence.loading"));
     expect(html({ kind: "loading" })).not.toContain("withdraw-effect-line");

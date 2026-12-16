@@ -54,11 +54,13 @@ export function WithdrawalConsequence({ state: given, t, locale = "en" }: { stat
  *  the general per-format policy (ruling 260's body) stands in, so the confirmation is never less truthful than it was. */
 export function disqualifyConfirmBody(given: ConsequenceState, t: TFn, locale: string): ReactNode {
   const state = checked(given);
+  // A partial answer leaves a match out, so its list would read as complete when it is not: the general words, as the Withdraw dialog does.
+  const partial = state.kind === "ready" && state.preview.partial === true;
   return (
     <>
       <p>{t("confirm.disqualifyEntrant.lead")}</p>
-      <WithdrawalConsequence state={state} t={t} locale={locale} />
-      {state.kind === "failed" && <p>{t("confirm.withdrawEntrant.body")}</p>}
+      {!partial && <WithdrawalConsequence state={state} t={t} locale={locale} />}
+      {(state.kind === "failed" || partial) && <p>{t("confirm.withdrawEntrant.body")}</p>}
     </>
   );
 }
