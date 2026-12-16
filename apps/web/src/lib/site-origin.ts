@@ -61,12 +61,16 @@ export function siteOrigin(): string {
   return LOCAL_ORIGIN;
 }
 
-/** An origin must be absolute with an http(s) scheme: a bare host has no scheme and `ftp://x` is not a site. Kept apart from
- *  `siteOrigin()`, which stays cheap and never parses. */
+/** An origin is a BARE origin: `http(s)://host[:port]`, nothing else. Every builder appends `${siteOrigin()}/path`, so a path, a
+ *  query, a fragment, credentials, an upper-case host or scheme, or a scheme with no `//` would pass a boot check and then print
+ *  junk in every link. At most ONE trailing slash is tolerated (and stripped); the check is that the parsed URL's own `origin`
+ *  equals the text, which is what makes the rejected shapes fall out without a list. A bare host has no scheme and `ftp://x`
+ *  is not a site. Kept apart from `siteOrigin()`, which stays cheap and never parses. */
 export function parseSiteOrigin(origin: string): URL {
+  const bare = origin.replace(/\/$/, "");
   let url: URL;
   try {
-    url = new URL(origin);
+    url = new URL(bare);
   } catch {
     throw new SiteOriginNotConfiguredError(
       `The site origin ${JSON.stringify(origin)} is not an absolute URL: set OAUTH_BASE_URL (and NEXT_PUBLIC_BASE_URL) to e.g. https://example.com`,
@@ -75,6 +79,11 @@ export function parseSiteOrigin(origin: string): URL {
   if (url.protocol !== "http:" && url.protocol !== "https:") {
     throw new SiteOriginNotConfiguredError(
       `The site origin ${JSON.stringify(origin)} must start with http:// or https://: set OAUTH_BASE_URL (and NEXT_PUBLIC_BASE_URL) to e.g. https://example.com`,
+    );
+  }
+  if (url.origin !== bare) {
+    throw new SiteOriginNotConfiguredError(
+      `The site origin ${JSON.stringify(origin)} must be a bare lower-case origin (${JSON.stringify(url.origin)}): no path, query, fragment, credentials or upper case. Set OAUTH_BASE_URL (and NEXT_PUBLIC_BASE_URL) to e.g. https://example.com`,
     );
   }
   return url;

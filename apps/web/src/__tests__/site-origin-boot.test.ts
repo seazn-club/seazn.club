@@ -73,6 +73,17 @@ describe("register() (instrumentation.ts) refuses a production server with no or
     expect(order).toEqual(["sentry", "relay"]);
   });
 
+  it("with ENV_NAME prod and a configured but malformed OAUTH_BASE_URL (no scheme): rejects, naming the value, before the relay check", async () => {
+    bareProduction("prod");
+    vi.stubEnv("OAUTH_BASE_URL", "alt.example.test");
+    const { register, SiteOriginNotConfiguredError } = await load();
+    const rejection = register();
+    await expect(rejection).rejects.toBeInstanceOf(SiteOriginNotConfiguredError);
+    await expect(rejection).rejects.toThrow(/"alt\.example\.test"/);
+    expect(order).toEqual(["sentry"]);
+    expect(relayMock.relayDriverMode).not.toHaveBeenCalled();
+  });
+
   it("with ENV_NAME prod and OAUTH_BASE_URL set: resolves", async () => {
     bareProduction("prod");
     vi.stubEnv("OAUTH_BASE_URL", ALT_ORIGIN);

@@ -168,6 +168,73 @@ describe("siteOrigin", () => {
     expect(parseSiteOrigin("http://localhost:3000").host).toBe("localhost:3000");
   });
 
+  // Every builder appends `${siteOrigin()}/path`, so only a bare lower-case origin may pass the boot check (plan Review Focus 1).
+  it("parseSiteOrigin accepts only a bare lower-case http(s) origin: path, query, fragment, userinfo, upper case, `https:a.b` and a double slash are rejected; one trailing slash is accepted and stripped", () => {
+    const rejected = [
+      "https://a.b/x", // a path
+      "https://a.b/x?y=1", // a path and a query
+      "https://a.b?y=1", // a query
+      "https://a.b#f", // a fragment
+      "HTTPS://a.b", // upper-case scheme
+      "https://A.B", // upper-case host
+      "https://u:p@a.b", // credentials
+      "https:a.b", // scheme without the slashes
+      "https://a.b//", // more than one trailing slash
+    ];
+    let checkedRejected = 0;
+    for (const value of rejected) {
+      expect(() => parseSiteOrigin(value), JSON.stringify(value)).toThrow(SiteOriginNotConfiguredError);
+      checkedRejected++;
+    }
+    expect(checkedRejected).toBe(9);
+
+    const accepted: { value: string; origin: string }[] = [
+      { value: "https://a.b", origin: "https://a.b" },
+      { value: "https://a.b/", origin: "https://a.b" }, // one trailing slash, stripped
+      { value: "http://localhost:3000/", origin: "http://localhost:3000" },
+      { value: "https://stg.alt.example.test", origin: "https://stg.alt.example.test" },
+    ];
+    let checkedAccepted = 0;
+    for (const { value, origin } of accepted) {
+      expect(parseSiteOrigin(value).origin, JSON.stringify(value)).toBe(origin);
+      checkedAccepted++;
+    }
+    expect(checkedAccepted).toBe(4);
+  });
+
+  it("a configured but malformed origin: siteOrigin() returns it, assertSiteOriginConfigured() refuses it naming the value", () => {
+    const rows = [
+      { variable: "OAUTH_BASE_URL", value: "alt.example.test", envName: "prod" }, // no scheme
+      { variable: "NEXT_PUBLIC_BASE_URL", value: "alt.example.test", envName: "stg" },
+      { variable: "OAUTH_BASE_URL", value: "https://alt.example.test/x", envName: "prod" }, // a path
+      { variable: "OAUTH_BASE_URL", value: "HTTPS://ALT.EXAMPLE.TEST", envName: "prod" }, // upper case
+    ];
+    let checked = 0;
+    for (const row of rows) {
+      bareEnv("production");
+      vi.stubEnv("ENV_NAME", row.envName);
+      vi.stubEnv(row.variable, row.value);
+      expect(siteOrigin(), JSON.stringify(row)).toBe(row.value); // siteOrigin() stays cheap: it does not parse
+      let refused: unknown = null;
+      try {
+        assertSiteOriginConfigured();
+      } catch (e) {
+        refused = e;
+      }
+      expect(refused, JSON.stringify(row)).toBeInstanceOf(SiteOriginNotConfiguredError);
+      expect((refused as Error).message, JSON.stringify(row)).toContain(JSON.stringify(row.value));
+      checked++;
+    }
+    expect(checked).toBe(4);
+    // positive pair: the same two variables with a bare origin boot
+    for (const variable of ["OAUTH_BASE_URL", "NEXT_PUBLIC_BASE_URL"]) {
+      bareEnv("production");
+      vi.stubEnv("ENV_NAME", "prod");
+      vi.stubEnv(variable, ALT_ORIGIN);
+      expect(() => assertSiteOriginConfigured(), variable).not.toThrow();
+    }
+  });
+
   it("configuredSiteOrigin is null when both are empty", () => {
     expect(configuredSiteOrigin()).toBeNull();
     vi.stubEnv("NEXT_PUBLIC_BASE_URL", `${ALT_ORIGIN}//`);
