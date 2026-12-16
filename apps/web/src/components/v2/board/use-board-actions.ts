@@ -124,7 +124,9 @@ export interface BoardActions {
   setError: (e: string | null) => void;
   /** A value, or a function of the line already there, for a caller that adds to it instead of replacing it. */
   setNotice: Dispatch<SetStateAction<string | null>>;
-  moveCard: (fixtureId: string, atIso: string | null, court: string | null) => Promise<boolean>;
+  /** Move a card to a time and court. `opts.lock` also pins it (`schedule_locked: true` in the same PATCH): the move panel's Move does,
+   *  so the automatic tools leave a hand-set minute alone; a drag or a placed pick does not. */
+  moveCard: (fixtureId: string, atIso: string | null, court: string | null, opts?: { lock?: boolean }) => Promise<boolean>;
   togglePin: (f: BoardFixture) => Promise<void>;
   /**
    * Propose + apply for one stage.
@@ -475,7 +477,7 @@ export function useBoardActions(
   );
 
   const moveCard = useCallback(
-    async (fixtureId: string, atIso: string | null, court: string | null): Promise<boolean> => {
+    async (fixtureId: string, atIso: string | null, court: string | null, opts?: { lock?: boolean }): Promise<boolean> => {
       if (!canEdit) return false;
       setError(null);
       setAutoIssue(null);
@@ -489,7 +491,7 @@ export function useBoardActions(
         [fixtureId]: {
           scheduled_at: atIso,
           court_id: court,
-          schedule_locked: prev.schedule_locked,
+          schedule_locked: opts?.lock === true ? true : prev.schedule_locked,
         },
       }));
       try {
@@ -501,6 +503,7 @@ export function useBoardActions(
             // court_label from its shape when the cutover landed — sending the
             // old key 400s every drag instead of moving the fixture.
             court_id: court,
+            ...(opts?.lock === true ? { schedule_locked: true } : {}),
             expected_seq: seqRef.current[prev.division_id],
           },
         });

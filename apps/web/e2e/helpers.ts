@@ -3116,7 +3116,10 @@ export async function setDateTime(scope: Page | Locator, value: string): Promise
   // control's own date half is labelled "Start date & time" on several
   // surfaces — so a bare "Time" resolves to both halves (plus any radio whose
   // label happens to contain the word) and throws a strict-mode violation.
-  await scope.getByLabel("Time", { exact: true }).selectOption(time);
+  const timeControl = scope.getByLabel("Time", { exact: true });
+  // The schedule board's move panel takes any minute: its time half is a native time input, not the list of times.
+  if ((await timeControl.evaluate((el) => el.tagName)) === "INPUT") await timeControl.fill(time);
+  else await timeControl.selectOption(time);
 }
 
 // ---------------------------------------------------------------------------------------------------------------------

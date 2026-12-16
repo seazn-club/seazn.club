@@ -30,7 +30,7 @@
  * the same "controlled component with an escape hatch" trade every half-typed
  * form field like this one makes.
  */
-import { useState } from "react";
+import { useId, useState } from "react";
 import { useMsg } from "@/components/i18n/dict-provider";
 import { DateTimeField, type DateTimeFieldProps } from "./datetime-field";
 import { joinValue, splitValue } from "./time-options";
@@ -58,6 +58,8 @@ export interface DateTimeSplitFieldProps {
   /** See `DateTimeFieldProps.dataField`. Suffixed `_date` / `_time` across
    *  the two halves, never applied bare to either. */
   dataField?: string;
+  /** See `DateTimeFieldProps.freeMinutes`: the time half takes any minute, with `options` as suggestions. */
+  freeMinutes?: boolean;
 }
 
 export function DateTimeSplitField({
@@ -73,11 +75,14 @@ export function DateTimeSplitField({
   options,
   extraOptions,
   dataField,
+  freeMinutes,
 }: DateTimeSplitFieldProps) {
   // Seeded ONCE from the incoming value — see the file doc for why this is
   // never re-derived from `value` on a later render.
   const [halves, setHalves] = useState(() => splitValue(value));
   const msg = useMsg();
+  // The suggestions' `<datalist>` needs an id of its own: two free fields on a page must not share a list.
+  const listId = useId();
 
   const minHalves = min !== undefined && min !== "" ? splitValue(min) : null;
   // A bare "YYYY-MM-DD" `min` (no "T") splits to `{ date: min, time: "" }`
@@ -140,6 +145,8 @@ export function DateTimeSplitField({
     options,
     extraOptions,
     dataField: dataField === undefined ? undefined : `${dataField}_time`,
+    freeMinutes,
+    listId: freeMinutes ? listId : undefined,
   };
 
   return (

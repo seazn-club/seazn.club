@@ -72,6 +72,20 @@ export function steppedTimes(stepSeconds: number = TIME_STEP_SECONDS): string[] 
   return out;
 }
 
+/**
+ * Every time on a fixed step through the day, from midnight, with NO cap: 288 of them at a 5-minute step.
+ *
+ * `steppedTimes` stops at {@link MAX_OPTIONS} because a long `<select>` is unusable. The suggestions behind a free-minute time input
+ * (`DateTimeField freeMinutes`) are a `<datalist>` the browser filters as the person types, so a full day of rows is exactly right
+ * there, and a 5-minute grid must not lose its last 88 suggestions to a limit meant for a dropdown.
+ */
+export function dayTimesEvery(stepMinutes: number): string[] {
+  const step = Math.max(1, Math.round(stepMinutes));
+  const out: string[] = [];
+  for (let m = 0; m < MINUTES_PER_DAY; m += step) out.push(hhmmOfMinutes(m));
+  return out;
+}
+
 /** The 96 quarter hours, `00:00` … `23:45`. */
 export const quarterHours = (): string[] => steppedTimes(TIME_STEP_SECONDS);
 

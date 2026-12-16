@@ -92,3 +92,32 @@ test("the grid draws a match at its real minute, on the row size the organiser c
     .toBe(instantAt(DAY, "12:05", seed.tz));
   await expectNoHorizontalScroll(page);
 });
+
+test("the move panel takes any minute, moves the match there and locks it", async ({ page, request }) => {
+  test.setTimeout(240_000);
+  await page.setViewportSize({ width: 1280, height: 900 });
+  const seed = await seedExactTimesBoard(request);
+  const typed = instantAt(DAY, "12:07", seed.tz);
+
+  await page.goto(await divisionPath(page.request, seed.divisionId, "/schedule?tab=board"));
+  // Pick the 11:20 match on Court B; the move panel opens for it.
+  const card = page.locator(`[data-fixture-id="${seed.m1120}"]`).first();
+  await expect(card).toBeVisible({ timeout: 30_000 });
+  await card.getByRole("button", { pressed: false }).first().click();
+  const dialog = page.getByRole("dialog", { name: /^Move / });
+  await expect(dialog).toBeVisible();
+  await expect(dialog.getByText("Moving a match here locks it, so the automatic tools leave it alone.")).toBeVisible();
+
+  // 12:07 is a minute no row size reaches (the rows are 15 minutes), typed into the one free time field.
+  const time = dialog.getByLabel("Time", { exact: true });
+  await expect(time).toHaveAttribute("type", "time");
+  await time.fill("12:07");
+  await dialog.getByRole("button", { name: "Move", exact: true }).click();
+
+  await expect
+    .poll(async () => (await apiJson<{ scheduled_at: string; schedule_locked: boolean }>(request, `/api/v1/fixtures/${seed.m1120}`)).data, { timeout: 20_000 })
+    .toMatchObject({ scheduled_at: typed, schedule_locked: true });
+  // The card is drawn there, says 12:07, and carries the lock mark.
+  await expect(card).toContainText("12:07", { timeout: 20_000 });
+  await expect(card.getByRole("button", { name: /^Unlock/ })).toBeVisible();
+});

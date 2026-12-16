@@ -4405,7 +4405,7 @@
   "board.showAll": "Mostrar todo",
   "board.moveAria": "Mover {title}",
   "board.moveLabel": "Mover: {title}",
-  "board.moveHint": "— o elige una franja en el tablero",
+  "board.moveHint": "— o elige una franja en el tablero. Mover un partido aquí lo bloquea, así que las herramientas automáticas no lo tocan.",
   "board.when": "Cuándo",
   "board.unassigned": "Sin asignar",
   "board.move": "Mover",

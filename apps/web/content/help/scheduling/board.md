@@ -20,6 +20,9 @@ The board shows one day at a time, with a button for each day that has matches. 
 
 A match you place or drop on a row starts at that row's time, so the rows are the times you can reach this way: 5-minute rows reach 09:05, 09:10 and so on, 30-minute rows only the hour and the half hour. A row that a match already covers is switched off.
 
+### Start a match at any minute
+
+Pick a match and a bar headed **Move:** with its name opens above the board. Its time is a box that takes any minute. Type 09:07, or choose one of the suggestions, which follow the row size. Choose the court, then select **Move**. The match is stored at exactly that minute and drawn there, and it is **locked**: the bar says **Moving a match here locks it, so the automatic tools leave it alone.** Auto-schedule, **Re-plan unlocked matches** and **Improve times** keep a locked match at its minute until you unlock it (see [pinned slots and locking the schedule](/help/scheduling/locks)). Dragging a card, or placing a picked match on a row, does not lock it. **Move** waits until a day and a time are both filled in. On an iPhone or iPad the box takes any minute too, but it shows no suggestions.
 
 
 ## Let the scheduler place the day

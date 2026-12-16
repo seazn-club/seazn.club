@@ -168,7 +168,8 @@ describe("the move panel's label is the noun, not the English label it was hande
             entrantNames={{}}
             feedLabels={{}}
             venueCap={label(noun)}
-            boardConfig={{ config: config(["Court 1"]), orgTz: "UTC" }}
+            orgTz="UTC"
+            rowMinutes={15}
             onMove={() => {}}
             onRemove={() => {}}
             onClose={() => {}}

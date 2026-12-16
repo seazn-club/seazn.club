@@ -4459,7 +4459,7 @@
   "board.showAll": "Tout afficher",
   "board.moveAria": "Déplacer {title}",
   "board.moveLabel": "Déplacer : {title}",
-  "board.moveHint": "— ou choisissez un créneau sur le tableau",
+  "board.moveHint": "— ou choisissez un créneau sur le tableau. Déplacer un match ici le verrouille : les outils automatiques n'y touchent plus.",
   "board.when": "Quand",
   "board.unassigned": "Non attribué",
   "board.move": "Déplacer",

@@ -1235,10 +1235,10 @@ export function ScheduleBoard({
   );
 
   const place = useCallback(
-    async (atIso: string, court: string | null) => {
+    async (atIso: string, court: string | null, lock = false) => {
       if (!pickedFixture) return;
       const title = cardTitle(pickedFixture, entrantNames, feedLabels, msg);
-      const ok = await actions.moveCard(pickedFixture.id, atIso, court);
+      const ok = await actions.moveCard(pickedFixture.id, atIso, court, lock ? { lock: true } : undefined);
       if (ok) {
         setPickedId(null);
         setAnnounce(
@@ -1998,14 +1998,12 @@ export function ScheduleBoard({
           venueCap={venueCap}
           entrantNames={entrantNames}
           feedLabels={feedLabels}
-          // Without this the panel's time select silently falls back to a
-          // quarter-hour grid the board is not on — a 40/0 division's matches
-          // sit on 09:00/09:40/10:20, so "nudge this fixture" would move it
-          // off the grid every other match shares. `orgTz` (never `tz`, #448)
-          // is what the slot anchor is resolved on.
-          boardConfig={{ config: cfg, orgTz: settings.orgTz }}
-          onMove={(atIso, court) => {
-            void place(atIso ?? new Date().toISOString(), court);
+          // The panel speaks the venue's clock: `orgTz` (never `tz`, #448) seeds it and reads what is typed. Its time takes any minute;
+          // the grid's row size only decides the suggestions. Move locks the match (owner, 2026-12-15), so the automatic tools leave it.
+          orgTz={settings.orgTz}
+          rowMinutes={rowMinutes}
+          onMove={(atIso, court, lock) => {
+            void place(atIso, court, lock);
           }}
           onRemove={() => {
             void unplace();

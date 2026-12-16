@@ -4405,7 +4405,7 @@
   "board.showAll": "Alles tonen",
   "board.moveAria": "{title} verplaatsen",
   "board.moveLabel": "Verplaatsen: {title}",
-  "board.moveHint": "— of kies een slot op het bord",
+  "board.moveHint": "— of kies een slot op het bord. Een wedstrijd hier verplaatsen vergrendelt hem, zodat de automatische tools hem met rust laten.",
   "board.when": "Wanneer",
   "board.unassigned": "Niet toegewezen",
   "board.move": "Verplaatsen",

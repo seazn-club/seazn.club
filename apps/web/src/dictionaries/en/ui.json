@@ -4459,7 +4459,7 @@
   "board.showAll": "Show all",
   "board.moveAria": "Move {title}",
   "board.moveLabel": "Move: {title}",
-  "board.moveHint": "— or pick a slot on the board",
+  "board.moveHint": "— or pick a slot on the board. Moving a match here locks it, so the automatic tools leave it alone.",
   "board.when": "When",
   "board.unassigned": "Unassigned",
   "board.move": "Move",

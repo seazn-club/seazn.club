@@ -15,6 +15,8 @@ A pin keeps one match at its time and court while you rebuild the rest of the da
 2. Select the pin on the match card. Its label reads **Pin/lock this slot**.
 3. The card now reads **Locked — survives re-planning**. To release it, select the lock again. That control reads **Unlock (allow re-planning)**.
 
+A match you set to an exact minute with the **Move** bar is locked the same way, so the minute you typed survives the tools below. See [the schedule board](/help/scheduling/board).
+
 A pinned match stays put through the tools under **Advanced** (**Auto-schedule**, **Re-plan unlocked matches** and **Improve times**) and through **Clear schedule…**. Each confirm window tells you how many matches it leaves alone, and the summary above the board tells you again afterwards:
 
 - Before: **1 locked match stays exactly where it is.**
