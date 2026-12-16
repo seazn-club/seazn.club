@@ -1,7 +1,9 @@
 // site-config: the host, the mail addresses and the brand name, derived from the ONE site origin (siteOrigin()). Spec §4
 // (docs/superpowers/specs/2026-12-16-domain-and-brand-migration-seaznsports-design.md), plan R3 and R8.
-// Every expected value below is typed from ALT_HOST / ALT_HOSTNAME (_site-fixtures.ts), the spec's mail rules or the English
-// dictionary, never read back from site-config.ts.
+// The derivation and constants cases type their expected values from ALT_HOST / ALT_HOSTNAME (_site-fixtures.ts), the spec's
+// mail rules or the English dictionary. The one exception is "the module constants equal deriveSiteConfig(siteOrigin())": a
+// consistency check that the exported constants and deriveSiteConfig() agree under vitest.config's origin pin, so its expected
+// values are read back from deriveSiteConfig() by design.
 import { readFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";

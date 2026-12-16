@@ -1,5 +1,6 @@
 // Sponsor click tags (R4 sponsors on stream, spec 2026-10-27 §3.7; rulings R6, R7). CLIENT-SAFE: imports only the
-// short-code pattern, so the overlay card (a client component), the public boards and the redirect route all read it.
+// short-code pattern and `site-origin.ts` (which imports nothing), so the overlay card (a client component), the public
+// boards and the redirect route all read it.
 // The server's `recordClick` lives in `server/sponsors/clicks.ts`, never here — a server import from a client file
 // breaks the client build.
 //

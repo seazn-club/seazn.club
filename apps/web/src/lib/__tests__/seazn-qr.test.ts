@@ -45,8 +45,9 @@ const THEMES_PATH = resolve(import.meta.dirname, "../../../../../docs/superpower
 const HANDOVER_CAP_PATH = resolve(import.meta.dirname, "../../components/v2/seazn-qr-image.tsx");
 const CHECKIN_PATH = resolve(import.meta.dirname, "../../components/v2/checkin-qr.tsx");
 const SHEET_PDF_PATH = resolve(import.meta.dirname, "../../server/scorer-sheet-pdf.ts");
-/** The production origin (`lib/site-origin.ts`'s fallback): the LONGEST origin a real link carries today, so the
- *  symbol here is at least the version a real one is. */
+/** The production origin (fly.toml's `OAUTH_BASE_URL`, the origin `vitest.config.ts` pins the unit tests to; `lib/site-origin.ts`
+ *  has no production fallback of its own, only `LOCAL_ORIGIN` outside production): the LONGEST origin a real link carries
+ *  today, so the symbol here is at least the version a real one is. */
 const ORIGIN = "https://seazn.club";
 
 async function decode(svg: string, px: number): Promise<string | null> {

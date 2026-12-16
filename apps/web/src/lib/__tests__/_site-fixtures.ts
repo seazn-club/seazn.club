@@ -23,16 +23,6 @@ export function stgOrigin(origin: string): string {
   return `https://stg.${new URL(origin).host}`;
 }
 
-/** The `www.` origin of an origin: `https://www.` + its host. */
-export function wwwOrigin(origin: string): string {
-  return `https://www.${new URL(origin).host}`;
-}
-
-/** Escape a string for use inside a RegExp (a host's dots are not wildcards). */
-export function escapeRe(s: string): string {
-  return s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-}
-
 /** The origin the unit suite runs under: vitest.config.ts pins NEXT_PUBLIC_BASE_URL to fly.toml's origin. Read when this module is
  *  imported (before any test stubs the variable). A missing pin is a harness fault, named, not an empty string a test would pass on. */
 function pinnedOrigin(): string {
@@ -43,12 +33,8 @@ function pinnedOrigin(): string {
   return origin;
 }
 export const PINNED_ORIGIN = pinnedOrigin();
-/** The pinned origin's host (with a port, if it has one) and hostname (never a port): typed from spec §4, not from site-config.ts. */
-export const PINNED_HOST = new URL(PINNED_ORIGIN).host;
+/** The pinned origin's hostname (never a port): typed from spec §4, not from site-config.ts. */
 export const PINNED_HOSTNAME = new URL(PINNED_ORIGIN).hostname;
-/** The mail domain: the hostname with ONE leading `stg.` removed (staging mails from the apex's addresses). */
-export const PINNED_EMAIL_DOMAIN = PINNED_HOSTNAME.replace(/^stg\./, "");
-/** The staging and `www.` origins of the pinned host, and the Seazn Games host (`games.` + hostname). */
+/** The staging origin of the pinned host, and the Seazn Games host (`games.` + hostname). */
 export const STG_ORIGIN = stgOrigin(PINNED_ORIGIN);
-export const WWW_ORIGIN = wwwOrigin(PINNED_ORIGIN);
 export const GAMES_HOST = `games.${PINNED_HOSTNAME}`;

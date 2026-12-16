@@ -36,8 +36,8 @@ async function expectFullSocialCard(
 
   const image = metaContent(html, "property", "og:image");
   expect(image, `${path} must emit og:image`).toBeTruthy();
-  // The host comes from siteOrigin() (env-dependent: prod fallback locally,
-  // the real host on stg) — fetch the path against the server under test so
+  // The host comes from siteOrigin() (env-dependent: with no origin env set, as on a local or CI
+  // harness server, http://localhost:3000; the real host on stg) — fetch the path against the server under test so
   // the assertion is host-agnostic and only proves the image route exists.
   const { pathname, search } = new URL(image!, res.url());
   const img = await request.get(pathname + search);
