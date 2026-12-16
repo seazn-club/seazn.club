@@ -66,7 +66,7 @@ export function ScheduleTabs({
       aria-label={labels.navAria}
       className="mb-6 flex w-fit max-w-full items-stretch gap-1 rounded-xl border border-purple-200 bg-white p-1"
     >
-      <ScrollActiveTabIntoView className="scroll-x flex min-w-0 gap-1 whitespace-nowrap">
+      <ScrollActiveTabIntoView className="scroll-x flex min-w-0 gap-1 whitespace-nowrap max-md:gap-0">
         {PRIMARY_TABS.map((id) => (
           <Link
             key={id}
