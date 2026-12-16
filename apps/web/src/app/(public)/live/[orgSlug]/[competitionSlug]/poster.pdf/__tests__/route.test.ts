@@ -74,7 +74,9 @@ function decodePdfPageCount(pdf: Buffer): number {
  *  assertions (verified against that failure before landing this fix). */
 function decodePdfText(pdf: Buffer): string {
   const raw = pdf.toString("latin1");
-  const streamRe = /stream\r?\n([\s\S]*?)\r?\nendstream/g;
+  // pdfkit closes a stream with a bare `\nendstream`; a `\r?` before it would eat a compressed stream's own last byte whenever that
+  // byte is 0x0D (about 1 PDF in 500), the inflate would fail, and the whole page's text would be skipped.
+  const streamRe = /stream\r?\n([\s\S]*?)\nendstream/g;
   const decoder = new TextDecoder("windows-1252");
   const decodeHexRun = (segment: string): string => {
     const hexRe = /<([0-9A-Fa-f]+)>/g;

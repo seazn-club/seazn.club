@@ -273,7 +273,9 @@ function pdfLines(pdf: Buffer): string[] {
     return out;
   };
   const lines: string[] = [];
-  for (const m of raw.matchAll(/stream\r?\n([\s\S]*?)\r?\nendstream/g)) {
+  // pdfkit closes a stream with a bare `\nendstream`. A `\r?` before it would eat a compressed stream's own last byte whenever that
+  // byte is 0x0D (about 1 PDF in 500), the inflate would fail, and the whole page's text would be skipped as "an image".
+  for (const m of raw.matchAll(/stream\r?\n([\s\S]*?)\nendstream/g)) {
     let content: string;
     try {
       content = zlib.inflateSync(Buffer.from(m[1]!, "latin1")).toString("latin1");
