@@ -13,6 +13,7 @@ import {
   PHONE_SILENT_FLOOR_SECONDS, TUNABLE_NAMES, buildShaOf, liveRunnerIdentity, relayDriverMode, relayEnvironment, tunable,
 } from "../config";
 import { DEFAULT_DELAY_MS, resolveDelayMs } from "@/lib/overlay-delay";
+import { ALT_ORIGIN } from "@/lib/__tests__/_site-fixtures";
 
 // The stream tick's cadence, read off the cron Worker's OWN declarations (never typed here): the deployed triggers (wrangler.json), whether
 // the env's work gate is on (its `GATE` var), the cadence an env falls back to when the gate cannot answer (schedule.ts
@@ -265,6 +266,9 @@ describe("R5: the boot hook refuses a faking deployment", () => {
 
   it("nodejs runtime: fake on a named deployment REJECTS register(); every allowed configuration boots; the edge runtime never checks", async () => {
     const { register } = await import("../../../../instrumentation");
+    // The origin check runs first in register() (lib/site-origin.ts, spec §4) and would refuse the production rows below with no
+    // origin; this test is about the relay check, so it boots as a configured deployment.
+    vi.stubEnv("NEXT_PUBLIC_BASE_URL", ALT_ORIGIN);
     vi.stubEnv("NEXT_RUNTIME", "nodejs");
     vi.stubEnv("RELAY_DRIVERS", "fake");
     vi.stubEnv("ENV_NAME", "prod");

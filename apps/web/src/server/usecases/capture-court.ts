@@ -137,7 +137,7 @@ export async function courtCommon(
   // `null`, so the phone reads "waiting for a destination" rather than the archived label.
   const destinationName = link.target_label === null ? null : fitText(link.target_label, DEST_MAX);
   const subject = subjectOf(view.focus);
-  const origin = captureOrigin(deps);
+  const origin = captureOrigin();
   const keyScope = { kind: "court", courtCodeId: court.codeId } as const;
   const subjectCommon = subject === null ? null : await captureCommon({ orgId: court.orgId, fixtureId: subject, code, keyScope }, s, deps, now);
   const idleSource = scoreSourceOf(s.mode ?? STAGE_A_START_MODE);
@@ -355,7 +355,7 @@ export async function postCourtScoringLink(
   const { focus } = await courtFocusOf(court.link);
   const fixtureId = focus.scoringFixtureId;
   if (fixtureId === null) throw new CaptureRefusalError(409, "no_match", "this court has no match to score");
-  const origin = captureOrigin(deps);
+  const origin = captureOrigin();
   if (!HTTPS_ORIGIN.test(origin)) {
     log.error({ codeId: court.codeId, origin }, "capture court scoring link: the server's origin is not https; no link is served");
     throw new CaptureRefusalError(503, "unavailable", "scoring links need https, and this server's origin is not https (origin_not_https)");

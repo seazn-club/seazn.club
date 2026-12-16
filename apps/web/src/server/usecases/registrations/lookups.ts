@@ -3,6 +3,7 @@ import "server-only";
 import { timingSafeEqual } from "node:crypto";
 import { sql } from "@/lib/db";
 import { HttpError } from "@/lib/errors";
+import { siteOrigin } from "@/lib/site-origin";
 import { SPOT_HOLDERS } from "@/lib/registration-status";
 import { parseTypedReference } from "@/lib/ref-code";
 import { audit } from "../audit";
@@ -131,11 +132,7 @@ export function knownCtxOf(
  *  Exported for `registration-approval.ts` (RS002 W5) — `promoteFromWaitlist`
  *  is request-less too. */
 export function fallbackOrigin(): string {
-  return (
-    process.env.OAUTH_BASE_URL ||
-    process.env.NEXT_PUBLIC_BASE_URL ||
-    "http://localhost:3000"
-  ).replace(/\/$/, "");
+  return siteOrigin();
 }
 
 /** Exported for `registration-submit.ts` (RS002 W4) — the submit path's

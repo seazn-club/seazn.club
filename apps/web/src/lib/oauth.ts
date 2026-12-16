@@ -1,4 +1,5 @@
 import "server-only";
+import { configuredSiteOrigin } from "@/lib/site-origin";
 
 export const OAUTH_STATE_COOKIE = "seazn_oauth_state";
 /** Dedicated state cookie for Lichess link flow — must NOT share Google's
@@ -33,9 +34,8 @@ export function googleConfigured(): boolean {
  * is derived from the incoming request's origin.
  */
 export function baseUrl(req: Request): string {
-  const override =
-    process.env.OAUTH_BASE_URL || process.env.NEXT_PUBLIC_BASE_URL;
-  if (override) return override.replace(/\/$/, "");
+  const configured = configuredSiteOrigin();
+  if (configured !== null) return configured;
 
   // Behind a reverse proxy (Fly.io), req.url is the internal binding
   // (http://0.0.0.0:3000). Reconstruct from forwarded headers instead.

@@ -112,7 +112,7 @@ test.describe("signed out", () => {
 
   test("the page declares its feed, a canonical and an article card, and the byline says Seazn", async ({ page }) => {
     await visit(page, POST, 1280);
-    await expect(page.locator('link[rel="alternate"][type="application/rss+xml"]')).toHaveAttribute("href", "https://seazn.club/blog/rss.xml");
+    await expect(page.locator('link[rel="alternate"][type="application/rss+xml"]')).toHaveAttribute("href", /^https?:\/\/[^/]+\/blog\/rss\.xml$/);
     await expect(page.locator('link[rel="canonical"]')).toHaveAttribute("href", /\/blog\/how-standings-points-work$/);
     await expect(page.locator('meta[property="og:type"]')).toHaveAttribute("content", "article");
     await expect(page.locator('meta[property="article:author"]')).toHaveAttribute("content", "Seazn");

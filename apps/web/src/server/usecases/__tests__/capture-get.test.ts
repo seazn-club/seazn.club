@@ -29,6 +29,7 @@ import { readFirstInput } from "@/server/relay/secret-columns";
 import { fitText, getCode, holdWindowFor, postBeat } from "../capture-phone";
 import { reissueStreamCode, saveStreamSettings } from "../stream-codes";
 import { createSession } from "../stream-sessions";
+import { LOCAL_ORIGIN } from "@/lib/site-origin";
 import { captureRig, override, phoneId, type CaptureRig } from "./_capture-rig";
 
 const HAS_DB = !!process.env.DATABASE_URL;
@@ -51,7 +52,7 @@ beforeEach(baseEnv);
 afterAll(() => { for (const k of ENV_KEYS) setEnv(k, saved[k]); });
 afterEach(() => { vi.unstubAllEnvs(); });   // the W26 regression guard stubs a variable the descriptor no longer reads
 
-const ORIGIN = "http://app.test";   // the rig's deps.appUrl: the origin when neither base-url variable is set
+const ORIGIN = LOCAL_ORIGIN;   // the site origin when neither base-url variable is set (the rig's deps.appUrl is no longer read)
 
 async function fixtureRow(fixtureId: string) {
   const [f] = await sql<{ fixture_no: number; status: string; scheduled_at: Date | null; home_entrant_id: string | null; away_entrant_id: string | null }[]>`
@@ -456,7 +457,7 @@ describe.skipIf(!HAS_DB)("getCode — each field from its §6.4 source", () => {
     expect(checked, "anti-vacuity: both roads, both slot orders").toBe(4);
   });
 
-  it("origin: OAUTH_BASE_URL, else NEXT_PUBLIC_BASE_URL, else deps.appUrl — never the request's host", async () => {
+  it("origin: OAUTH_BASE_URL, else NEXT_PUBLIC_BASE_URL, else the local origin — never the request's host", async () => {
     const r = await captureRig();
     setEnv("NEXT_PUBLIC_BASE_URL", "https://public.example/");
     expect((await get(r, null)).heartbeatUrl).toBe(`https://public.example/api/v1/capture/codes/${r.code}/beats`);

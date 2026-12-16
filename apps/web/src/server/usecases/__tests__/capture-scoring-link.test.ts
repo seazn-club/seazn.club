@@ -383,10 +383,9 @@ describe.skipIf(!HAS_DB)("postScoringLink — the phone's Remote scoring link (�
     expect(checked).toBe(4);
   });
 
-  it("an origin that is not https (no OAUTH_BASE_URL or NEXT_PUBLIC_BASE_URL, an http app url) → 503 unavailable BEFORE any write; NEXT_PUBLIC_BASE_URL alone is used when set", async () => {
+  it("an origin that is not https (neither OAUTH_BASE_URL nor NEXT_PUBLIC_BASE_URL set, so siteOrigin() falls back to http://localhost:3000) → 503 unavailable BEFORE any write; NEXT_PUBLIC_BASE_URL alone is used when set", async () => {
     const { r, A } = await ready();
-    delete process.env.OAUTH_BASE_URL;
-    expect(r.deps.appUrl.startsWith("http://"), "premise: the rig's app url is http").toBe(true);
+    delete process.env.OAUTH_BASE_URL;   // baseEnv() already cleared NEXT_PUBLIC_BASE_URL: no variable is left, so the origin is the http local fallback
     const got = await refused(link(r, A));
     expect({ status: got.status, code: got.body.code }).toEqual({ status: 503, code: "unavailable" });
     // review N1: the message says what is wrong — scoring links need https — never "streaming is unavailable", and it

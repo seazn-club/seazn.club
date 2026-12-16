@@ -11,6 +11,7 @@ import type Stripe from "stripe";
 import { z } from "zod";
 import { sql, withTenant, type Tx } from "@/lib/db";
 import { HttpError } from "@/lib/errors";
+import { siteOrigin } from "@/lib/site-origin";
 import { sponsorRefusal } from "@/lib/sponsor-refusals";
 import { requireFeature } from "@/lib/entitlements";
 import { isPosterUrl, isRedirectableUrl, SPONSOR_URL_HTTP_ONLY } from "@/lib/sponsor-clicks";
@@ -1445,12 +1446,8 @@ export async function queueSponsorRefundReceipt(
  *  same override order as registrations' fallbackOrigin. NEXT_PUBLIC_APP_URL
  *  (the previous source) is not set in any environment, so receipts went out
  *  with relative "/live/…" links no mail client could open. */
-function sponsorEmailOrigin(): string {
-  return (
-    process.env.OAUTH_BASE_URL ||
-    process.env.NEXT_PUBLIC_BASE_URL ||
-    "http://localhost:3000"
-  ).replace(/\/$/, "");
+export function sponsorEmailOrigin(): string {
+  return siteOrigin();
 }
 
 /** Who a sponsorship dispute notice goes to: the org's current owner (the

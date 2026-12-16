@@ -60,7 +60,23 @@ const fileOnly = (k: string) => !preexisting.has(k) && k in process.env;
 //               adapter where the fake belongs. Unit tests run the fake. The one gated live probe
 //               (video/__tests__/bunny.live.test.ts, BUNNY_LIVE_PROBE=1) takes its values from the SHELL
 //               (`set -a; . ~/.config/seazn/bunny-poc.env; set +a`), which `fileOnly` below never touches.
+//
+//   OAUTH_BASE_URL / NEXT_PUBLIC_BASE_URL — the site origin (lib/site-origin.ts). .env.local is a developer's file and carries
+//               a dev origin (`http://localhost:3000`); unit tests run under the origin PRODUCTION runs under instead (the
+//               `test.env` pin below), so a link a unit test sees is the one a deployment would print. See SITE_ORIGIN_PIN.
 const wantsLiveBilling = process.env.BILLING_LIVE === "1";
+
+// R2 (docs/superpowers/plans/2026-12-16-domain-p1-one-origin.md): unit CI sets neither origin variable, and `siteOrigin()` has no
+// production default, so without a pin every test that expects the deployment's origin from an env-less builder would see
+// `http://localhost:3000`. Pin NEXT_PUBLIC_BASE_URL to the origin fly.toml declares (the first `OAUTH_BASE_URL = "..."` line,
+// read at config load), so the unit suite runs under production's own origin and the per-environment flip is a fly.toml edit only.
+// A test that wants "no origin configured" stubs both variables to "" (`vi.stubEnv`). A fly.toml with no such line fails here, loudly.
+const flyToml = fs.readFileSync(path.resolve(__dirname, "../../fly.toml"), "utf8");
+const pinned = /^\s*OAUTH_BASE_URL\s*=\s*"([^"]+)"/m.exec(flyToml);
+if (!pinned) {
+  throw new Error('vitest.config.ts: fly.toml has no `OAUTH_BASE_URL = "..."` line, so the unit tests have no site origin to run under.');
+}
+const SITE_ORIGIN_PIN = pinned[1]!;
 
 // Anything exported by hand survives this — it's only the file's values we drop.
 for (const key of [
@@ -87,6 +103,8 @@ for (const key of [
   "BUNNY_STREAM_CDN_HOST",
   "BUNNY_TOKEN_KEY",
   "REPLAY_DRIVER",
+  "OAUTH_BASE_URL",
+  "NEXT_PUBLIC_BASE_URL",
   ...(wantsLiveBilling ? [] : ["STRIPE_SECRET_KEY"]),
 ]) {
   if (fileOnly(key)) delete process.env[key];
@@ -179,7 +197,9 @@ export default defineConfig({
     // limit. The chess suites open rounds of dozens of seats against a replaced transport, so without this they would sleep for
     // real (minutes) and a large round would run into the call's own budget. It switches only the WAIT off, never in production
     // (attempt.ts pacingOn); dispatch-pacing.test.ts is the file that proves the pacing and turns it back on.
-    env: { ONLINE_CHESS_ALWAYS: "1", EMAIL_OUTBOX_DISPATCH_UNPACED: "1" },
+    //
+    // NEXT_PUBLIC_BASE_URL: the site origin the suite runs under, from fly.toml (SITE_ORIGIN_PIN above).
+    env: { ONLINE_CHESS_ALWAYS: "1", EMAIL_OUTBOX_DISPATCH_UNPACED: "1", NEXT_PUBLIC_BASE_URL: SITE_ORIGIN_PIN },
     // Warns once when DATABASE_URL is absent: the DB suites then SKIP and the
     // run still exits 0, which has already been misread as a pass. See the file.
     globalSetup: ["./vitest.globalSetup.ts"],

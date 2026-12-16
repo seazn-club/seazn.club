@@ -1,6 +1,7 @@
 import "server-only";
 import { sql } from "@/lib/db";
 import { getDictionary } from "@/lib/i18n";
+import { siteOrigin } from "@/lib/site-origin";
 import { type Locale } from "@/lib/i18n-constants";
 // Leaf module (imports nothing) — safe here even though ai-runs-admin.ts, the
 // other consumer of the unit noun, imports this file.
@@ -364,11 +365,7 @@ export async function officialInviteEmail(args: OfficialInviteArgs, locale: Loca
 /** The absolute origin links in mail point at. Exported for senders that
  *  build their own CTA URL with no request in hand (T19's round open). */
 export function appOrigin(): string {
-  return (
-    process.env.OAUTH_BASE_URL ||
-    process.env.NEXT_PUBLIC_BASE_URL ||
-    "http://localhost:3000"
-  ).replace(/\/$/, "");
+  return siteOrigin();
 }
 
 /** New officiating assignment(s) with accept/decline CTA to /me, RENDERED and not sent. `queueAssignedNotices` (officials.ts) queues
@@ -1591,11 +1588,7 @@ export interface TrialEndingEmailArgs {
  */
 export async function trialEndingEmail(args: TrialEndingEmailArgs, locale: Locale): Promise<EmailContent> {
   const { orgSlug, ...rest } = args;
-  const base = (
-    process.env.OAUTH_BASE_URL ||
-    process.env.NEXT_PUBLIC_BASE_URL ||
-    "http://localhost:3000"
-  ).replace(/\/$/, "");
+  const base = siteOrigin();
   const dict = await getDictionary(locale, "emails");
   return trialEndingTemplate(
     { ...rest, locale, billingUrl: orgSlug ? `${base}/o/${orgSlug}/settings/billing` : base },

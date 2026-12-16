@@ -182,6 +182,10 @@ beforeEach(() => {
   }));
   transport.deliver.mockReset().mockImplementation(async () => ({ ok: true, providerId: `re_rr_${randomUUID()}` }));
   stubOutboxEnv();
+  // The links these cases expect are on the REQUEST's host (`https://test.local`); vitest.config.ts pins a configured origin that
+  // would win over it, so the case runs as an env-less server (`baseUrl(req)` falls back to the request's own host).
+  vi.stubEnv("OAUTH_BASE_URL", "");
+  vi.stubEnv("NEXT_PUBLIC_BASE_URL", "");
   deferredState.hold = null;
   vi.mocked(deferred).mockClear();
   vi.mocked(notifySubmitted).mockClear();

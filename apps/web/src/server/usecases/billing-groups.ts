@@ -17,6 +17,7 @@ import { sql, type Tx } from "@/lib/db";
 import { deferred } from "@/lib/deferred";
 import { HttpError } from "@/lib/errors";
 import { getStripe } from "@/lib/stripe";
+import { siteOrigin } from "@/lib/site-origin";
 import { log } from "@/server/logger";
 import {
   assertPriceBillsQuantity,
@@ -2588,13 +2589,8 @@ async function payerDisplayName(db: Tx | typeof sql, actorUserId: string): Promi
 }
 
 /** The billing settings URL for an org the recipient can reach. */
-function billingSettingsLink(slug: string): string {
-  const base = (
-    process.env.OAUTH_BASE_URL ||
-    process.env.NEXT_PUBLIC_BASE_URL ||
-    "http://localhost:3000"
-  ).replace(/\/$/, "");
-  return `${base}/o/${slug}/settings/billing`;
+export function billingSettingsLink(slug: string): string {
+  return `${siteOrigin()}/o/${slug}/settings/billing`;
 }
 
 /** A user's address and the language a notice to them is written in (D4: the account's, then `orgDefault`, then `en`), or null if

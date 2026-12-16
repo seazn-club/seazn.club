@@ -1,4 +1,5 @@
 // lib/assetlinks.ts — which Android app may take an origin's `/app/*` links (spec 2026-11-25 §5.2). Client-safe.
+import { parseSiteOrigin, siteOrigin } from "@/lib/site-origin";
 
 export type AssetLink = {
   relation: string[];
@@ -25,6 +26,8 @@ const linkTo = (packageName: string, sha256s: readonly string[]): AssetLink => (
   target: { namespace: "android_app", package_name: packageName, sha256_cert_fingerprints: [...sha256s] },
 });
 
+const LOOPBACK_HOSTNAMES: readonly string[] = ["localhost", "127.0.0.1", "[::1]"];
+
 const hostnameOf = (origin: string): string | null => {
   try {
     return new URL(origin).hostname;
@@ -35,20 +38,30 @@ const hostnameOf = (origin: string): string | null => {
 
 export type AppPackage = "com.seazn.capture" | "com.seazn.capture.dev";
 
+/** The two hostnames this server vouches for, read off its OWN origin (`siteOrigin()`): the production host is the
+ *  origin's hostname without one leading `stg.`, the staging host is `stg.` in front of it. A loopback origin (a developer's
+ *  machine, a unit run) vouches for nothing: `null`. */
+function vouchedHosts(): { production: string; staging: string } | null {
+  const own = parseSiteOrigin(siteOrigin()).hostname;
+  if (LOOPBACK_HOSTNAMES.includes(own)) return null;
+  const production = own.replace(/^stg\./, "");
+  return { production, staging: `stg.${production}` };
+}
+
 /** The Android app of an origin: the dev twin on staging, the Play app everywhere else. The one authority for the
  *  package name, for `assetlinks.json` and for the fallback page's intent link (lib/app-fallback-page.ts). */
 export function appPackageFor(origin: string): AppPackage {
-  return hostnameOf(origin) === "stg.seazn.club" ? "com.seazn.capture.dev" : "com.seazn.capture";
+  const hosts = vouchedHosts();
+  return hosts !== null && hostnameOf(origin) === hosts.staging ? "com.seazn.capture.dev" : "com.seazn.capture";
 }
 
-/** Exact hostnames only; every other origin gets `[]`. `playSha256s` is passed by tests alone, to reach the empty list. */
+/** Exact hostnames only (the server's production and staging hosts); every other origin gets `[]`. `playSha256s` is passed by
+ *  tests alone, to reach the empty list. */
 export function assetLinksFor(origin: string, playSha256s: readonly string[] = PLAY_SIGNING_SHA256S): AssetLink[] {
-  switch (hostnameOf(origin)) {
-    case "seazn.club":
-      return playSha256s.length > 0 ? [linkTo(appPackageFor(origin), playSha256s)] : [];
-    case "stg.seazn.club":
-      return [linkTo(appPackageFor(origin), [DEBUG_SIGNING_SHA256])];
-    default:
-      return [];
-  }
+  const hosts = vouchedHosts();
+  const hostname = hostnameOf(origin);
+  if (hosts === null || hostname === null) return [];
+  if (hostname === hosts.production) return playSha256s.length > 0 ? [linkTo(appPackageFor(origin), playSha256s)] : [];
+  if (hostname === hosts.staging) return [linkTo(appPackageFor(origin), [DEBUG_SIGNING_SHA256])];
+  return [];
 }
