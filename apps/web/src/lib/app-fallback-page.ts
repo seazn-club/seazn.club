@@ -144,7 +144,7 @@ export async function appFallbackResponse(kind: AppFallbackKind, request: Reques
 </head>
 <body>
 <main>
-<img class="brand" src="${LOGO_DATA_URI}" alt="Seazn Club" width="130" height="30">
+<img class="brand" src="${LOGO_DATA_URI}" alt="Seazn Club" width="133" height="30">
 <div class="box">
 <h1 id="${TITLE_ID}">${title}</h1>
 ${appTitle}${appButton}${getLine}<a class="play" data-testid="app-fallback-play" href="${PLAY_STORE_URL}" rel="noreferrer"><img src="${PLAY_BADGE_DATA_URIS[locale]}" alt="${badgeName}" width="${badge.width}" height="${badge.height}"></a>

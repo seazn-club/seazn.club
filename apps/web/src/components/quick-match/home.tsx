@@ -998,7 +998,7 @@ export function gantry(t: QuickMatchCopy["t"]): ReactNode {
           className="inline-flex min-h-11 flex-none items-center rounded-md focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-cream"
         >
           {/* eslint-disable-next-line @next/next/no-img-element -- the static wordmark, as the pad's own header paints it */}
-          <img src="/logo-wide-night.png" alt="Seazn Club" width={91} height={32} className="h-8 w-auto flex-none" />
+          <img src="/logo-wide-night.png" alt="Seazn Club" width={93} height={32} className="h-8 w-auto flex-none" />
         </Link>
         <span className="app-display min-w-0 truncate text-sm font-semibold tracking-[0.08em] text-[#b7aede]">
           {t("quickMatch.home.title")}

@@ -4,7 +4,7 @@
 // design may not import the overlay core.
 
 /** The night file (for a dark picture), at its own pixel size. */
-export const SEAZN_LOGO_NIGHT = { src: "/brand/seazn-logo-night-tight.png", width: 678, height: 156 } as const;
+export const SEAZN_LOGO_NIGHT = { src: "/brand/seazn-logo-night-tight.png", width: 694, height: 156 } as const;
 
 /** R24: the watermark's opacity. Nothing else reads a literal. */
 export const LOGO_WATERMARK_OPACITY = 0.65;

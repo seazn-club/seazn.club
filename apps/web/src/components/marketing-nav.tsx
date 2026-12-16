@@ -82,12 +82,12 @@ export async function MarketingNav({
               state swaps to logo-wide-night.png — the cream wordmark carrying
               the lime pitch line + red ball, legible over the floodlit hero.
               Exactly one shows at a time via CSS (globals.css §mk-nav).
-              The `-nav.webp` files are the same wordmarks at three times the nav's 36px height, about 6 KB each
-              against 21 KB for the 800px PNGs, with their size declared so the bar never shifts. */}
+              The `-nav.webp` files are the same wordmarks at three times the nav's 36px height, about 7 KB each
+              against 14 KB for the 817px PNGs, with their size declared so the bar never shifts. */}
           {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img src="/logo-wide-nav.webp" alt="Seazn Club" width={309} height={108} className="mk-nav-logo-img h-9 w-auto" />
+          <img src="/logo-wide-nav.webp" alt="Seazn Club" width={315} height={108} className="mk-nav-logo-img h-9 w-auto" />
           {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img src="/logo-wide-night-nav.webp" alt="Seazn Club" width={309} height={108} className="mk-nav-logo-img-night h-9 w-auto" />
+          <img src="/logo-wide-night-nav.webp" alt="Seazn Club" width={315} height={108} className="mk-nav-logo-img-night h-9 w-auto" />
         </Link>
         <nav className="flex items-center gap-1 sm:gap-2">
           {menus.map((g) => (
