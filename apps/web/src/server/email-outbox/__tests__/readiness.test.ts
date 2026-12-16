@@ -18,6 +18,7 @@ vi.mock("../../../../sentry.edge.config", () => ({}));
 vi.mock("@/server/relay/config", () => ({ relayDriverMode: vi.fn() }));
 vi.mock("@/server/public-site/error-no-store", () => ({ installPublicErrorNoStore: vi.fn() }));
 
+import { ALT_ORIGIN } from "@/lib/__tests__/_site-fixtures";
 import { outboxKeyProblem } from "../seal";
 import { outboxReadinessMessage, reportOutboxReadiness } from "../readiness";
 
@@ -125,6 +126,9 @@ describe("the readiness rule, over every (Resend key, outbox key, NODE_ENV) comb
 
 // The seam. register() is what Next calls once before the server takes a request; the report only helps if it is called.
 describe("register() (instrumentation.ts) reports outbox readiness at boot", () => {
+  // register() refuses a production server with no origin (lib/site-origin.ts, spec §4); these boots are a configured deployment's.
+  beforeEach(() => vi.stubEnv("NEXT_PUBLIC_BASE_URL", ALT_ORIGIN));
+
   async function boot() {
     const { register } = await import("../../../../instrumentation");
     return register();

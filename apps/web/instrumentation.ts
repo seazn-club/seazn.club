@@ -8,6 +8,14 @@ import * as Sentry from "@sentry/nextjs";
 export async function register() {
   if (process.env.NEXT_RUNTIME === "nodejs") {
     await import("./sentry.server.config");
+    // One origin for the whole site (lib/site-origin.ts, spec §4): a production server with neither OAUTH_BASE_URL nor
+    // NEXT_PUBLIC_BASE_URL, and no harness ENV_NAME (`ci`, `local`), or with one that is not an http(s) URL, throws here, before
+    // anything below runs. What that does on Fly (the same as the relay refusal below): the process does NOT exit — Next caches a
+    // failed register(), so it stays up and answers 500 to EVERY request, /api/health included, until the variable is set and the
+    // server restarts. A deployment that would build every link, QR and email from the wrong host therefore serves nothing at all.
+    // Sentry is initialised first, so the refusal is reported.
+    const { assertSiteOriginConfigured } = await import("@/lib/site-origin");
+    assertSiteOriginConfigured();
     // Next logs an uncaught error with a bare `console.error(err)`, and the app prints `console.error("...", err)` in a dozen places;
     // util.inspect writes every enumerable field of a database error, Postgres' `detail` (the unique key, or the whole failing row)
     // among them. Installed after Sentry's init so this wraps Sentry's console breadcrumb hook, which then sees the scrubbed
