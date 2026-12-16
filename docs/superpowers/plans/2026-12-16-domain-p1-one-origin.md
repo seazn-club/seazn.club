@@ -10,6 +10,8 @@
 
 **Spec:** `docs/superpowers/specs/2026-12-16-domain-and-brand-migration-seaznsports-design.md` (binding; §4, §11 P1, §12, §15). Also `AGENTS.md`, `docs/superpowers/RULES.md`, `docs/superpowers/TEST-STRATEGY.md`.
 
+**OWNER OVERRIDE 2026-12-16 (binding, supersedes everything below it that disagrees):** (1) NO guard test and NO pin test: Task 13 and Task 14 are DROPPED. (2) NO test codemod: PR D (Tasks 9 to 12) is DROPPED. Tests keep passing today because Task 3 pins vitest's origin to `fly.toml`'s (old) value; the few tests that assert a generated link against the literal old host are fixed IN the per-environment flip commit, not now. (3) Remaining tasks (T3 to T8) write HAPPY-PATH tests only: one test per new behaviour, no mutation sweeps, no edge-case matrices, no anti-vacuity canaries beyond a count of 1+ where a loop would otherwise check nothing. Existing tests must still pass. (4) Reviewers must NOT request extra tests, mutants or edge sweeps. Scope is now PR A (T1 to T4), PR B (T5 to T7), PR C (T8). T1 and T2 are already built and reviewed and stay as they are.
+
 **Scope of THIS plan = spec §11 P1 minus the redirect.** Excluded by the dispatch and left to a follow-on plan "P1-R": `lib/legacy-host.mjs`, `redirects()`, the exempt paths. Also excluded: any flip of `fly.toml`, `fly.stg.toml`, `wrangler.json`, `prod.yml`, the indexnow literal; any copy or brand swap; the brand-phrase guard rule (`seazn club`, spec §9.2 rule 3, which belongs to B1/Window 2); any external service.
 
 ---
