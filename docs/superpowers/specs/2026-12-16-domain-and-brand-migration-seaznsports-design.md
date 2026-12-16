@@ -1,13 +1,19 @@
-# Domain migration: seazn.club to seaznsports.com (web, email, everything)
+# Domain and brand migration: Seazn Club -> Seazn Sports (seaznsports.com)
 
-Status: design, for owner review. Date: 2026-12-16 (revised same day: hard cutover). Docs only: no code, config or DNS changes here.
+Status: design, for owner review. Date: 2026-12-16 (revised same day: hard cutover, then brand rename; the file was renamed from
+`...-domain-migration-...` to `...-domain-and-brand-migration-...` with `git mv`). Docs only: no code, config or DNS changes here.
 Method: inventory by `git grep` over tracked files at `origin/main` (6dc9d47d58), plus the connected-account facts the orchestrator
 read on 2026-12-16 (section 3). Nothing here was verified against prod or stg; no network call was made.
+
+**TL;DR.** `seazn.club` becomes `seaznsports.com` and "Seazn Club" becomes "Seazn Sports", in one hard cutover (no customers), with a
+90-day redirect from the old host. Code is done properly (one origin constant, one brand constant, a guard for both). The brand
+adds assets only the owner can make (wordmark art) and account renames across about 10 services. **About 6 to 8 working days; risk
+low to medium** (section 13).
 
 ## 1. Goal, owner decisions, rulings
 
 **Owner decisions (final, relayed by the orchestrator 2026-12-16):** the product moves completely to `seaznsports.com` (domain, email,
-everything that names it). **There are no active customers:** production was used once, by the owner, to play badminton (one
+everything that names it), **and the brand changes from "Seazn Club" to "Seazn Sports" with it.** **There are no active customers:** production was used once, by the owner, to play badminton (one
 competition, nine played divisions); all else is test data. So this is a HARD CUTOVER: no dual-serve programme, no drain windows, no
 gates protecting users who do not exist. The old domain stays only as a cheap 90-day redirect so that competition's links keep working.
 
@@ -15,13 +21,15 @@ Rulings. "Provisional" = the orchestrator's, "Recommendation" = this spec's. Non
 
 | # | Ruling | Status | Cost if wrong |
 |---|---|---|---|
-| a | Brand name "Seazn Club" stays; domain-only change. Where copy prints the HOST as a name ("Showcase on seazn.club", footers, OG images) the host text changes, the brand word does not. | Provisional | A rename doubles copy, logo and legal work; a separate programme |
+| a | **The brand becomes "Seazn Sports"** (owner, final). Where copy prints the HOST as a name ("Showcase on seazn.club", footers, OG images) it prints the new host or the new brand per section 9. Rename and domain ride the same PR series, in separate commits and PRs per area. | Owner decision | n/a |
 | b | `seazn.club` redirects to the same path on `seaznsports.com` for a fixed **90 days** from cutover; old mail aliases forward for the same 90 days; then the owner decides (extend or let the zone lapse). Not "forever". | Provisional | The competition's shared or printed links die on day 91 unless extended; a renewal fee otherwise |
 | c | Subdomain map below. | Provisional | An unmoved subdomain keeps the old brand |
 | d | The redirect lives in the app (`proxy.ts` plus one module), not in Cloudflare dashboard rules. | Recommendation | Dashboard-only logic cannot be unit-tested; app logic costs one cheap request per old-host hit |
 | e | The `$id` of the two contract generators stays on the old name as an opaque identifier (shared byte-for-byte with the capture and compositor repos). Every other literal changes, including ICS `UID`/`PRODID` (no calendar subscribers to protect). | Recommendation | Changing `$id` forces a 3-repo contract re-vendor for no user value |
 | f | No data rewrite and no dual-serve phase. The new host serves the same app from P0 only because Fly cannot issue a cert before DNS points at it. | Recommendation | None visible |
 | g | While an old Android build is in use, `/api/**` and `/.well-known/assetlinks.json` are exempt from the redirect (section 8). | Recommendation | A redirect breaks the old build's API calls and its app-link verification |
+| h | The short brand "Seazn" stays: feature names ("Seazn credits", "Seazn Demo", "Seazn Hosted"), `alternateName`, manifest `short_name`, games. Only the phrase "Seazn Club" changes. | Recommendation | 754 files carry the word "Seazn" alone; a second pass over them is a separate decision |
+| i | Keep the logo MARK (ball and line, app tile, favicons, QR centre); the wordmark art says "SEAZN CLUB" and is the owner's to supply (section 9.3). | Provisional | The old name stays on the nav, overlay watermark, hall-TV mark and print masters |
 
 Subdomain map (current to new). Records are from the zone listing in section 3.
 
@@ -123,7 +131,8 @@ tracked-text-file count, on any hit outside the allow-list, and when the marker 
 `legacy-domain-ok: <reason>` (the two contract `$id`s). A matcher self-test holds the positive pair (`https://seazn.club/x`,
 `a@seazn.club`, `stg.seazn.club`, `seazn.club/s/` hit) and the negative pair (`seazn-club/seazn.club.engine`, `seazn.club.capture`,
 `onryde/seazn.club.workflow` do not). A second rule: no literal `seaznsports.com` in non-test `apps/web/src` outside `site-config.ts` /
-`legacy-host.ts`. Mutation check once (add a literal, watch red, restore from a `cp` backup). It lands LAST in P1, after the codemod.
+`legacy-host.ts`. Mutation check once (add a literal, watch red, restore from a `cp` backup). The same walker carries the brand-phrase rule
+(section 9.2). It lands LAST in P1b, after both codemods.
 
 **Data.** The prod database holds one competition (nine played divisions, badminton, the owner's); the rest is test data. Nothing
 persists an absolute origin: the six migration hits are SQL comments (immutable, never edited); QR codes, posters, TV links and scorer
@@ -157,7 +166,7 @@ Today: Resend, one sender `Seazn Club <noreply@mail.seazn.club>` (`EMAIL_FROM` e
 | `support@` | contact page, Reply-To, dictionaries, stream panel, smoke | new address live first; old forwards 90 days |
 | `privacy@`, `legal@` | privacy, cookie, sub-processors, terms, DPA pages; Google verification contact | same; change the legal pages only once the address receives mail |
 | `plus@` | `billing.plusSupport`: the Plus plan's "priority support" address shown in billing | owner says where it routes; new alias, old forwards 90 days |
-| `noreply@mail.` | `EMAIL_FROM` | `noreply@mail.seaznsports.com` |
+| `noreply@mail.` | `EMAIL_FROM` (display name and address) | `Seazn Sports <noreply@mail.seaznsports.com>` |
 
 1. **Resend domain, in order:** new zone, then the Resend domain, then inbound routing, then app config. `mail.seaznsports.com`, sending
    only (no inbound code); DKIM and return-path (`send.mail`) SPF/MX as Resend lists them, never copied. The old `partially_failed`
@@ -190,15 +199,29 @@ Order rule: ADD new before REMOVE old. Old entries are removed at day 90, not at
 | 7 | GitHub | `CLOUDFLARE_ZONE_ID` is ONE zone; `INDEXNOW_ORIGIN` | add a second zone-id secret; purge both zones (`prod-cdn-purge.test.ts` pins the step) | P1 code, P3 secret | the new host serves a stale `/help` after deploy |
 | 8 | Stripe, stg (test mode) | webhook endpoints (account and connected scopes) | add the `stg.seaznsports.com` URLs, then remove the old | P3 | duplicate deliveries are idempotent in the route; verify |
 | 9 | Stripe, live | endpoints (1) and (2) | add 2 new endpoints, append their secrets to `STRIPE_WEBHOOK_SECRET` (comma list, no code), remove the old pair at day 90 | P3 | compare event lists |
-| 10 | Stripe, live | business URL, support URL and email, branding, account display name "seazn.club", statement descriptor, customer-portal return URL, Connect OAuth redirect URIs, Checkout success/cancel allow-lists | update at cutover | P4 | low |
-| 11 | Resend | domain `mail.seaznsports.com`; webhook URL; delete `mail.seazn.club` | section 6 | P2, P3, day 90 | deliverability |
-| 12 | Google Cloud | OAuth consent screen: authorised domains, home page, privacy URL, redirect URIs (`/api/auth/google/callback`, `/api/youtube/connect/callback`), JS origins | **add** the new domain, redirect URIs and origins first (non-breaking); move home and privacy URLs last | P3 add, P4 move | **the YouTube-scope verification is the owner's own review in progress: changing the app domain, home page or privacy URL can restart or fail it, and a home page that redirects can fail a reviewer's check.** Recommendation: cut over after approval. If the owner cannot wait, add the new domain as an additional authorised domain only, keep home and privacy URLs on `seazn.club`, and keep those two pages from redirecting until approval |
-| 13 | Search Console, Bing, IndexNow | new Domain property (DNS TXT) and Bing site; submit the new sitemap; the IndexNow key is the file in `public/`, served on any host | submit through `INDEXNOW_ORIGIN` | P4 | none |
-| 14 | Lichess | OAuth is PKCE with no client secret (`LICHESS_CLIENT_ID`); only the redirect URI and the User-Agent string name the host | User-Agent in code; redirect URI built from the origin; confirm no registration change | P3 stg round trip | a redirect-URI mismatch blocks online chess linking |
-| 15 | PostHog | new managed proxy hosts `g.` / `n.seaznsports.com`; authorised URLs | create the proxy first, then flip `NEXT_PUBLIC_POSTHOG_API_HOST` (a build arg, so it rides the cutover release) | P0 create, P4 flip | anonymous ids reset on a new origin: a one-day step in "new users" |
-| 16 | Revshare | program domain; the code sets `data-domain=".seazn.club"` (30-day cookie) | change code and program setting together | P4 | none that matters |
+| 10 | Stripe, live | business name and URL, support URL and email, branding (Checkout name, icon, colours), account display name "seazn.club", statement descriptor, customer-portal name and return URL, Connect OAuth redirect URIs, Checkout success/cancel allow-lists | update at cutover | P4 | low |
+| 11 | Resend | domain `mail.seaznsports.com`; webhook URL; From display name inside `EMAIL_FROM`; delete `mail.seazn.club` | section 6; mail already sent keeps the old name | P2, P3, day 90 | deliverability |
+| 12 | Google Cloud | OAuth consent screen: **app name**, authorised domains, home page, privacy URL, redirect URIs (`/api/auth/google/callback`, `/api/youtube/connect/callback`), JS origins | **add** the new domain, redirect URIs and origins first (non-breaking); move home and privacy URLs last; change the app name and the domain in ONE edit (section 9.4) | P3 add, P4 move | **the YouTube-scope verification is the owner's own review in progress: changing the app name, domain, home page or privacy URL can restart or fail it, and a home page that redirects can fail a reviewer's check.** Recommendation: cut over after approval. If the owner cannot wait, add the new domain as an additional authorised domain only, keep home and privacy URLs on `seazn.club`, and keep those two pages from redirecting until approval |
+| 13 | Search Console, Bing, IndexNow | section 10 | owner-only; about 30 minutes | P4 | none |
+| 14 | Lichess | OAuth is PKCE with no client secret (`LICHESS_CLIENT_ID`); the redirect URI and the User-Agent name the host and brand; the app name Lichess shows on its consent page is the owner's to check | User-Agent in code; redirect URI built from the origin; confirm no registration change | P3 stg round trip | a redirect-URI mismatch blocks online chess linking |
+| 15 | PostHog | a managed reverse proxy is per domain: new `g.` (prod) and `n.` (stg) CNAMEs on `seaznsports.com` with PostHog's new targets; project "authorized URLs" (toolbar, replay, web analytics); dashboards or filters pinned to `$host = seazn.club`; project name. In code: `NEXT_PUBLIC_POSTHOG_API_HOST` (build arg in both fly tomls; unset falls back to same-origin `/ingest`), `NEXT_PUBLIC_POSTHOG_KEY`/`_HOST` unchanged, `posthogIngestHosts()` and the proxy CSP read the env. No `cross_subdomain` setting in code | create the proxy first (P0), then flip the build arg in the cutover release; the project and its flags (`online-chess` is project-scoped) survive | P0 create, P4 flip | the cookie is host-bound, so anonymous ids reset once and `$host` changes mid-series: one day of noise in "new users" |
+| 16 | Revshare | advertiser program domain and conversion/landing links (dashboard); the code sets `data-domain=".seazn.club"` (30-day cookie). `REVSHARE_ORIGIN` in `proxy.ts` is `https://www.revshare.so`, their script host, NOT ours: no change | change the code and the program setting together | P4 | affiliates' existing links ride the 301 (query kept) for 90 days, then break; no customers, low |
 | 17 | Sibling repos, phone app | `seazn.club.compositor` overlay base, `onryde/seazn.club.workflow` cron URLs, contract vendor copies; the Android app (section 8) | update to the new host; contract examples re-vendored, `$id` unchanged | P4 | cron legs fail on a redirect if not updated |
-| 18 | Listings, profiles | LinkedIn, social profiles, Play listing, email signatures, Stripe invoice footer | update the website URL | after P4 | none |
+| 18 | Listings, profiles | LinkedIn page (name, URL slug, tagline), social handles, Search Console and Bing property names, email signatures, Stripe invoice footer, Sentry project name (optional) | rename and update the website URL | after P4 | a changed LinkedIn slug breaks old shared links |
+| 19 | Stripe products | `config/stripe-plans.json` names "Seazn Club Pro" and "Seazn Club Event Pass" (pinned in `stripe-sync.test.ts`) | renamed in code; `stripe:sync` on the sandbox (standing OK), live through the deploy's sync step | P1b code, P4 live | receipts and invoices show the new name from the next payment |
+| 20 | Play Console and the app | store title, short and full description, screenshots, feature graphic, the app name string in the binary (section 8) | new listing text and one new build, the same build as the domain | P4 | the app source is not in this repo |
+| 21 | Design | new wordmark art (SVG master and PNG/WebP exports, section 9.3) | owner supplies, or confirms "keep" | before the asset PR | blocks the assets PR only |
+| 22 | **Bunny Stream** (Seazn-hosted replay, `REPLAY_DRIVER=bunny`) | library Allowed Referrers / hotlink protection (read in code: the CDN download sends `Referer: https://<first SEAZN_VIDEO_ORIGINS host>/`, and "a file needs the CDN token AND an allowed Referer", `replay-bunny.ts`); any embed-domain allow-list (inferred from `bunny.live.test.ts`, owner to confirm in the dashboard); the library webhook URL to `/api/webhooks/bunny-stream` (route exists; destination inferred). NOT host-bound: `BUNNY_STREAM_LIBRARY_ID`/`_API_KEY`/`_READONLY_KEY`/`_CDN_HOST`, `BUNNY_TOKEN_KEY` (signed `bcdn_token` URLs), the embed host `iframe.mediadelivery.net` in the CSP | ADD `seaznsports.com` (and `stg.`) as an allowed referrer, keep the old; THEN set `SEAZN_VIDEO_ORIGINS` (see the env list) in the cutover release; re-point the webhook URL | P3, before P4 | **Seazn-hosted is ON in prod: without the referrer, replays 403 on the new host** |
+| 23 | **Cloudflare Stream** and live notifications (`CLOUDFLARE_ACCOUNT_ID`, `CLOUDFLARE_STREAM_TOKEN`, `CLOUDFLARE_LIVE_WEBHOOK_SECRET`) | (a) playback `allowedOrigins` = `SEAZN_VIDEO_ORIGINS` (`seaznVideoOrigins()`, applied when a live input is created: `ingest-cf.ts`, `destination.ts`, `start.ts`); inputs and recordings already created likely keep the OLD list (inferred, owner to confirm); (b) the account's Notifications policy `stream_live_notifications` has a webhook destination to `/api/webhooks/cloudflare-stream-live`, one policy per account, secret verbatim in `cf-webhook-auth` | (a) new host FIRST, old host kept for 90 days; re-apply to existing inputs or accept that old recordings play only on the old host; (b) add a second destination (or edit the URL; the secret is unchanged) | P3 | a missed (b) loses live connect/disconnect events; a missed (a) is a 403 on playback |
+| 24 | **RealtimeKit** (`REALTIMEKIT_API_TOKEN`, `_APP_ID`, presets) | `REALTIMEKIT_BASE_URL` is Cloudflare's API base, not ours; the webhook route `/api/webhooks/realtimekit` exists, so its destination URL (and any allowed origin) in the RealtimeKit app is host-bound (inferred, owner to confirm) | re-point or add the new URL | P3 | external-play video events stop arriving |
+| 25 | **Supabase, Sentry, OpenRouter, Redis** (checked in code) | Supabase: the app uses Realtime and public Storage by URL only (`persistSession: false`, no Supabase Auth sign-in in `apps/web/src`), so Auth Site URL and Redirect URLs are not used; if a project CORS or allowed-origins setting exists it must list the new host (inferred); `stripe-sync` stays. Sentry: the DSN is not host-bound and no `allowUrls`, `tunnelRoute` or `tracePropagationTargets` exists; check the project's Allowed Domains and any alert or uptime monitor naming the host; project and org display names follow the brand (slugs `SENTRY_ORG`/`SENTRY_PROJECT` stay). OpenRouter: requests send no `HTTP-Referer` or `X-Title`, so no host or brand binding. Redis: provider unknown, no domain | owner glance only | P3 | none expected |
+
+**Env and secret names that carry the origin** (names only, read from code; set on Fly, GitHub or Cloudflare): `OAUTH_BASE_URL`, `NEXT_PUBLIC_BASE_URL` (a
+BUILD arg, baked at build), `NEXT_PUBLIC_POSTHOG_API_HOST` (build arg), `GOOGLE_REDIRECT_URI`, `YOUTUBE_REDIRECT_URI`, `LICHESS_REDIRECT_URI`, `EMAIL_FROM`,
+`EMAIL_REPLY_TO`, `STAFF_ALERT_EMAIL` (an address; inferred, if on the old domain), `INDEXNOW_ORIGIN` (workflow), `STREAM_INGEST_HOST`, `TURNSTILE_HOSTNAMES`,
+`CDN_PURGE_URL` (per-zone purge endpoint; inferred to hold the zone id), `CLOUDFLARE_ZONE_ID` (GitHub), cron `BASE_URL` (wrangler), and **`SEAZN_VIDEO_ORIGINS`**
+(bare hostnames, comma list; found by this read, not in the first inventory: first host = the Bunny Referer, all = Cloudflare `allowedOrigins`; set new first, old second).
+`BLOG_SEO_BASE` is a CI test variable pointing at localhost, not an origin to move. `CLOUDFLARE_CACHE_PURGE_TOKEN` and `CF_ORIGIN_SECRET` are per-zone (rows 3, 7).
 
 ### Ordering constraints
 
@@ -212,6 +235,7 @@ Order rule: ADD new before REMOVE old. Old entries are removed at day 90, not at
    after the verification decision (row 12).
 6. The PostHog proxy CNAME is healthy before `NEXT_PUBLIC_POSTHOG_API_HOST` flips; the second purge secret exists before the first prod
    deploy that serves the new host.
+7. Bunny allowed referrer (row 22) and the Cloudflare notification destination (row 23) BEFORE the release that sets `SEAZN_VIDEO_ORIGINS`.
 
 ## 8. Android app (Play Store)
 
@@ -223,8 +247,8 @@ Facts read from the repo. The app is `com.seazn.capture` (staging build `.dev`);
 - **Verified app links are OFF on `seaznsports.com` until the switch lists the new hostnames.** P1 W1 replaces the hostname `switch`
   with the production host from `siteOrigin()` and the `stg.` prefix for the dev package. `assetlinks.test.ts` moves with it: packages and
   fingerprints stay typed from the spec, new-host rows and a lookalike row are added, and the debug key must still never appear on prod.
-- **The binary bakes the host.** The manifest intent-filters (host `seazn.club`), the API base URL and any deep-link or scheme config
-  live in the app repo, so a NEW BUILD plus a Play release (review takes days) is needed for the app to open links on the new host and
+- **The binary bakes the host and the name.** The manifest intent-filters (host `seazn.club`), the API base URL, the app name string and
+  any deep-link or scheme config live in the app repo, so a NEW BUILD plus a Play release (review takes days) is needed for the app to open links on the new host and
   call the new API. Installed old builds keep calling `seazn.club`. Not a cutover gate: until the release, new-host links open in the
   browser. If the app or its link files are not live in a given environment, nothing to do there; if live, update in the same cutover.
 - **So the redirect has two exemptions (ruling g).** `/api/**` and `/.well-known/assetlinks.json` answer on the old host with 200 and no
@@ -239,18 +263,118 @@ Facts read from the repo. The app is `com.seazn.capture` (staging build `.dev`);
   new host, so the intent-filter and the test are done once. Recommendation; if wrong, the phone test repeats on the new host.
 - **iOS:** none found (no iOS app, no `apple-app-site-association`, `applinks`, App Store or TestFlight reference in `apps/web` source or public).
 
-## 9. Phases, gates, rollback
+## 9. Brand rename: "Seazn Club" to "Seazn Sports"
+
+Rename and domain ride the SAME PR series but as separate PRs per area (origin code, brand copy, assets), so a regression bisects.
+Help, blog and marketing follow the product in the same PRs (AGENTS.md docs-follow-product; load the skill before each PR).
+
+### 9.1 Footprint (measured: tracked files, excluding docs, design, .claude and lockfiles)
+
+The phrase "Seazn Club", case-insensitive: **182 files** (118 source, 64 test/e2e/smoke); case-sensitive 180 files, 762 lines.
+
+| Area | Files | Notes |
+|---|---|---|
+| `apps/web/src/app` | 43 | legal pages (privacy 12 lines, terms 7, DPA 4, cookie, sub-processors), help page, OG images, layout titles |
+| `apps/web/src/lib` | 29 | `seo-meta.ts` (`BRAND`), `blog-seo.ts`, `help-seo.ts`, `email.ts` From name, Lichess User-Agent, `feature-copy.ts` |
+| `apps/web/src/dictionaries` | 24 (6 per locale) | 392 lines, 98 per locale; key `app.name` already holds it (declared in `i18n-keys.ts`, read by no code) |
+| `apps/web/src/components`, `server` | 24, 16 | logo `alt="Seazn Club"` (nav, night stage, `/me`, quick match), JSON-LD, PDFs, OG, `doc-render.ts` |
+| `apps/web/content` help, blog | 21, 2 | |
+| `public/brand` | 4 | README and 3 print SVGs whose `<text>` is SEAZN CLUB |
+| `apps/web/e2e`, `scripts/smoke`, `scripts/i18n` | 11 | expectations |
+| other | 9 | `config/stripe-plans.json`, `site.webmanifest`, `README.md`, openapi, `.env.example`, 1 test |
+| `db/migration` | 2 | history, stays |
+
+Variants: `SEAZN CLUB` 10 files; "the Seazn Club" 33 files / 61 lines; the possessive in 2 files, written `Seazn Club&apos;s` in JSX, so a plain
+"Club's" grep misses it; "Seazn club", "SeaznClub", `Seazn&nbsp;Club` and a line-wrapped "Seazn / Club" none (checked). Product names that carry
+the brand: "Seazn Club Mobile App" (JSON-LD, dictionaries, Play badge line), "Seazn Club Pro" and "Seazn Club Event Pass" (Stripe products).
+The domain printed as a name (`seazn.club` in copy): section 2. The short brand "Seazn" alone (754 files: "Seazn credits" 59, "Seazn Demo",
+"Seazn Hosted") stays (ruling h). Brand strings built in code, each its own literal today: `layout.tsx` (default title, `%s` template,
+`siteName`), `seo-meta.ts` `BRAND`, `blog-seo.ts` x2, `help-seo.ts`, `json-ld.tsx` (Organization, WebSite, publisher, mobile app),
+`opengraph-image.tsx` alt, the `llms.txt` H1 (its test pins `# Seazn Club`), `site.webmanifest` `name`, `email.ts:106`, `oauth.ts:94`,
+SVG `aria-label`s. ICS `PRODID`/`UID` carry the domain, not the name (section 4).
+**Legal entity.** The privacy page defines `Seazn Club ("we", "us")` as the operator and data controller and names no registered company, number or
+address (no Ltd, LLC, GmbH, B.V. or company number found in the legal pages). Whether a registered entity or trading name must change (registry, bank, Stripe legal name, VAT) is an
+OWNER decision; this spec invents none, and the legal pages change only the brand phrase.
+
+### 9.2 Rules
+
+1. Only the phrase changes ("Seazn Club", `SEAZN CLUB`, "the Seazn Club"). NEVER replace the word "club" alone: chess club, club tier, org
+   types, the club concept, plan names, identifiers, routes (`/clubs`), flags, db enums. Stays: `@seazn/engine`, the GitHub org `seazn-club` and
+   repo names, `onryde`, Fly app names, package and npm names, `com.seazn.*`, `seazn_session`.
+2. One source: `BRAND_NAME = "Seazn Sports"` in `lib/site-config.ts` (client-safe) for strings built in code; dictionaries use the existing
+   `app.name` key and the `{brand}` parameter (the 3 `brand: "seazn.club"` sites move onto it); Stripe product names stay data in
+   `config/stripe-plans.json`. Titles, SEO, JSON-LD, OG, PDFs, legal pages and the Lichess UA (`${BRAND_NAME} (${siteOrigin()})`) import it.
+3. Guard: the domain guard's walker gets a second pattern, `seazn club` case-insensitive, failing outside the same allow-list (`docs/**`,
+   `design/**`, `.claude/**`, `db/migration/**`, `lib/legacy-host.ts` + test, `legacy-domain-ok` markers such as the 90-day redirect note).
+   It reports `scanned` and hits; the PR reports the count replaced per locale (en, es, fr, nl: equal, derived from the keys, not typed) and
+   the guard finds 0 left. A locale-parity test asserts every key whose en value holds `Seazn Sports` holds it in es, fr and nl. Mutation
+   check once: reintroduce one literal, watch red.
+4. Locales. The brand is never translated or inflected: es, fr and nl carry "Seazn Club" verbatim today (98 lines each), so "Seazn Sports"
+   goes in verbatim. The first word is unchanged, so no elision or gender change appears (fr "de/à", es "en", nl "bij" precede "Seazn"); the one
+   article form, es "la Seazn Club Mobile App", agrees with "App", not the brand. Review list per locale: the 61 "the Seazn Club" lines (the
+   head noun is an app or site in the samples read), the possessive in 2 files (`&apos;s`; "Seazn Sports's" or a rephrase), the 10
+   uppercase uses, and the JSX `&apos;` possessive. The tests that pin Google-verification wording (`privacy-youtube.test.tsx` and siblings) keep the same sentences with the new brand.
+
+### 9.3 Assets (viewed by the spec's author; the owner still confirms by viewing)
+
+| File | What it shows | Used by | Action |
+|---|---|---|---|
+| `public/logo-wide.png` 800x280 | wordmark "SEAZN CLUB", lime line, red ball | marketing nav | new art |
+| `public/logo-wide-night.png` 800x280 | same, cream (README) | `nav.tsx`, `me/page.tsx`, `night-stage.tsx`, `quick-match/home.tsx` | new art |
+| `public/logo-wide-nav.webp`, `logo-wide-night-nav.webp` | derived 309x108 (by name and use; webp not viewed) | `marketing-nav.tsx` | new art |
+| `public/brand/seazn-logo-night-tight.png` 678x156 | the night wordmark cropped | overlay watermark, hall-TV mark (`lib/seazn-logo.ts`) | new art |
+| `public/brand/seazn-logo-print{,-cream,-mono}.svg` + three `-4k.png` 4096x1700 | `<text>SEAZN CLUB</text>` in Anton, tagline | print (shirts, banners) | owner art; an agent may draft the SVG text swap for approval (12 letters for 10: the 1360 line and the ball at x=1440 are sized to the old word); PNGs need Anton |
+| `logo-square.png` 512, `apple-touch-icon.png` 180, `icons/icon-*.png` (11), `favicon.ico` x2 | ball and line on a night tile, no letters | app tile, favicons, QR centre (`SEAZN_QR_LOGO_PATH`) | keep |
+| `badges/google-play-*.png`, `stripe/powered-by-*.svg` | third-party artwork | | keep |
+
+Provisional ruling i (cost if wrong in section 1): keep the MARK; the wordmark files need new art from the owner, agents cannot redraw it. QR codes
+need no regeneration: the centre is the text-free tile. OG and share images draw the brand as text in code (`server/og/*`): no raster to replace.
+**Baked-in text no grep can see:** `public/marketing` (58 webp), `public/help` (114 webp), `public/affiliates` (22: 3 mp4, 6 png, 13 webp),
+`public/blog-art` (2 svg), and any capture showing the nav wordmark or brand copy. Screenshot audit: list every capture that shows the nav or footer
+wordmark, a store or share screen, or brand text; re-shoot after the new nav art ships (`scripts/help-shots.ts` for help; marketing captures with
+their capture specs).
+
+### 9.4 Off-repo surfaces (owner-only rows 10, 11, 12, 14, 15, 18 to 21 and 25 in section 7)
+
+**Google caution:** changing the consent-screen app name re-triggers brand verification, and the privacy text must name the same app. Recommendation:
+change app name and domain in ONE consent-screen edit, after the YouTube approval or as one submission (row 12).
+**Play:** title, descriptions, screenshots, feature graphic and the binary's app name string change with the SAME new build as the domain (section 8).
+Stripe account names are dashboard steps; product names flow from the code via `stripe:sync` (row 19). Cloudflare, Fly and GitHub display names are
+cosmetic (repo and Fly app names stay).
+
+## 10. Search engines (owner-only account steps)
+
+Agents cannot log in to Search Console or Bing; every step here is the owner's, about 30 minutes in all. With no customers the equity is
+small, so this is cheap hygiene, not a programme.
+
+1. **Google Search Console.** Add `seaznsports.com` as a Domain property (DNS TXT in the NEW Cloudflare zone; both zones are in one account,
+   about 10 minutes). Keep the old property and its verification TXT in the old zone for the whole 90-day redirect window: deleting the
+   TXT loses Change of Address. Submit `https://seaznsports.com/sitemap.xml`. Once the 301s are live site-wide, run Change of Address
+   (old property to new): optional, 5 minutes.
+2. **Bing Webmaster Tools.** Add the new site (import from Search Console, or a DNS CNAME/TXT), submit the sitemap, use Site Move, re-run Site
+   Scan on the new host. The last scan flagged a missing H1 on `/login`, `/login?tab=signup` and the kiosk present page, 4xx on
+   `/cdn-cgi/l/email-protection`, and `/api/auth/google` blocked by robots; PR #1411's robots change fixes the last, but it is not in this base
+   (6dc9d47d58): confirm it is on main by P4, otherwise carry it. After cutover submit key URLs on the NEW host; the pending `/en/sports/chess`
+   submission goes to the new host, not the old.
+3. **IndexNow.** The key file is `public/<key>.txt`, served at the new host root with no change. `INDEXNOW_ORIGIN` (`prod.yml:256`) and
+   `scripts/indexnow-submit.ts` move (section 2); ping once after cutover.
+4. **Brand effect.** The rename changes every `<title>`, `og:site_name` and JSON-LD name, so expect a re-crawl; no action beyond a bumped sitemap `lastmod`.
+5. **Old host.** The redirect is a host swap keeping path and query (section 5). The old `robots.txt` must NOT disallow crawling (crawlers
+   must see the 301s): it redirects with everything else, and the old sitemap is not served separately. Test 2 holds both rows.
+
+## 11. Phases, gates, rollback
 
 | Phase | Work | Who | Exit criteria | Rollback |
 |---|---|---|---|---|
 | **P0** buy and zone | rows 1 to 4 and 15 (create); new records; Fly certs; Resend domain verified; zone config copied | owner | `curl -I` on `seaznsports.com` and `stg.seaznsports.com` returns the app with a valid cert; product unchanged | remove the new records |
-| **P1** one-origin code | W1 `site-config`, `siteOrigin()` collapse, `legacy-host.ts` (redirect wired, inert until the origin is on the new domain), `assetlinks.ts`; W2 the 17 literal URL builders; W3 copy, mail constants, dictionaries x4, legal, help, blog, marketing; W4 test, e2e and smoke codemod; W5 config (fly, wrangler, workflows, `.env.example`, `openapi:gen`, contracts regen); W6 the guard | agents (`implementer-sonnet`, `reviewer-sonnet`; one Opus whole-branch review) | per wave: scoped vitest paths green (JSON reporter, counts pasted), tsc and lint on touched files, never the full suite locally; W6 guard green with its counts | revert the wave; prod origin is unchanged until P4 |
+| **P1** one-origin code | W1 `site-config`, `siteOrigin()` collapse, `legacy-host.ts` (redirect wired, inert until the origin is on the new domain), `assetlinks.ts`; W2 the 17 literal URL builders; W3 host text and mail constants (dictionaries x4 tokens, legal, help, blog, marketing); W4 test, e2e and smoke codemod; W5 config (fly, wrangler, workflows, `.env.example`, `openapi:gen`, contracts regen); W6 the origin guard | agents (`implementer-sonnet`, `reviewer-sonnet`; one Opus whole-branch review) | per wave: scoped vitest paths green (JSON reporter, counts pasted), tsc and lint on touched files, never the full suite locally; W6 guard green with its counts | revert the wave; prod origin is unchanged until P4 |
+| **P1b** brand rename (after P1; separate PRs: brand copy, assets) | `BRAND_NAME`, dictionaries x4 (98 lines per locale), TS strings, legal, help, blog, marketing, JSON-LD, manifest, OG, PDFs, Stripe product names; then the asset PR once the owner's art exists (section 9.3); brand guard rule joins the walker | agents; owner supplies art | counts replaced per locale equal and reported, guard finds 0 left; scoped specs green; screenshots at 1280, 320, 768 of nav, footer, home, a legal page, a share image; es, fr, nl read-through of the review list (9.2) | revert the PR; the domain stays |
 | **P2** email | rows 6 (mail part), 11, inbound aliases; stg `EMAIL_FROM` | owner + one agent for stg | stg test mail lands at 3 providers, passes DKIM/SPF/DMARC, links point at `stg.seaznsports.com`; inbound test reaches the mailbox | `EMAIL_FROM` back |
-| **P3** third parties, ONE window | stg first (Stripe test mode, Google and Lichess round trips, Turnstile, PostHog, the stg release with the new origin), then prod: the ADD half of rows 5, 8, 9, 11, 12, 14 and the second purge secret | owner does dashboards; agents run the specs | section 10 green on stg; ONE full e2e run by the orchestrator (the integration point); Google decision taken (row 12) | remove the added entries; old ones still stand |
-| **P4** cutover + 90-day redirect | release with the new origin (fly build args, runtime env, `wrangler` deploy); old hosts redirect; rows 10, 13, 16 to 18; Android build submitted (section 8) | orchestrator + owner | section 10 on prod: canonical, sitemap, QR, mail, webhooks (24 h of green deliveries), no 429 spike; old links redirect | redeploy the previous release (old origin; the redirect is inert then) |
+| **P3** third parties, ONE window | stg first (Stripe test mode, Google and Lichess round trips, Turnstile, PostHog, the stg release with the new origin), then prod: the ADD half of rows 5, 8, 9, 11, 12, 14, 22 to 24 and the second purge secret | owner does dashboards; agents run the specs | section 12 green on stg; ONE full e2e run by the orchestrator (the integration point); Google decision taken (row 12) | remove the added entries; old ones still stand |
+| **P4** cutover + 90-day redirect | release with the new origin (fly build args, runtime env, `wrangler` deploy); old hosts redirect; rows 10, 13, 16 to 21; `SEAZN_VIDEO_ORIGINS` set; Android build submitted (section 8) | orchestrator + owner | section 12 on prod: canonical, sitemap, QR, mail, webhooks (24 h of green deliveries), no 429 spike; old links redirect | redeploy the previous release (old origin; the redirect is inert then) |
 | Day 90 | owner decides: extend, or delete the redirect module and exemptions and let the old zone and aliases lapse; remove old webhook endpoints | owner | written decision | n/a |
 
-## 10. Test plan (proven by driving the product)
+## 12. Test plan (proven by driving the product)
 
 Every sweep reports how many items it checked; zero is a failure. Expected values come from the declared constants
 (`SITE_HOST`, the dictionaries), never retyped.
@@ -266,11 +390,16 @@ Every sweep reports how many items it checked; zero is a failure. Expected value
 | 7 | OAuth and money on stg | Google sign-in, YouTube connect, Lichess link, Stripe Checkout (test card), Connect return | each returns to `stg.seaznsports.com` |
 | 8 | Webhooks, rate limits | smoke (`resendWebhookSmoke`, Stripe) against the new host; `client-ip.test.ts` plus a live probe on stg through the new zone | 401 for a bad signature, a signed event accepted; keyed by visitor IP with the stamp, by Fly peer without |
 | 9 | App links | `assetLinksFor` for the new apex, the new `stg.`, the old apex and a lookalike host | prod lists exactly `com.seazn.capture` with 3 fingerprints (checked count), never the debug key or `.dev`; a lookalike answers `[]` |
+| 10 | Brand copy | scoped vitest over dictionaries and the brand guard: replaced count per locale (en, es, fr, nl equal), `Seazn Club` count 0 outside the allow-list, every `Seazn Sports` key present in all 4 | counts reported, zero scanned fails; one mutant (reintroduce a literal) goes red; the legal and Google-wording tests still pass with the new brand |
+| 11 | Assets and visuals | the nav, footer, `/me`, night stage, overlay watermark, hall-TV mark, OG card, PDF header, manifest and `<title>` render the new name; the wordmark files exist and DIFFER from the old (hash) | one screenshot per surface at 1280, 320, 768 (no horizontal scroll); count of images checked reported |
+| 12 | Seazn-hosted on the new origin | unit: `seaznVideoOrigins()` first host equals `SITE_HOST` in the release env; stg: a hosted replay plays from `stg.seaznsports.com` (no 403) and a live input created after the change lists both hosts | the Bunny referrer is the owner's step: the probe is the proof, counts reported |
 
-## 11. Effort and risk
+## 13. Effort and risk
 
-Code (W1 to W6 with review loops): 1 to 2 agent-days. Owner external config (rows 1 to 18, mostly dashboards): about 1 owner-day plus
-DNS, cert and Resend waits; Play review adds days to the app release only. **Total about 3 working days; overall risk low.**
+Domain code (P1, W1 to W6 with review loops): 1 to 2 agent-days. Brand code and copy (P1b: 4 locales, visual checks at 1280/320/768, docs-follow-product):
+2 agent-days. Owner assets (new wordmark art, 21 and the screenshot re-shoots): 1 to 2 days. Owner accounts (rows 1 to 25, mostly dashboards, plus
+DNS, cert and Resend waits): 1 to 2 days; Play review adds days to the app release only. **Total about 6 to 8 working days; overall risk low to medium**
+(medium only through the owner-supplied art and the es, fr, nl read-through).
 
 Risks, biggest first.
 
@@ -280,21 +409,28 @@ Risks, biggest first.
 | 2 | **Google YouTube verification** restarts or fails if the app domain, home page or privacy URL changes mid-review | row 12: cut over after approval, or the additional-authorised-domain path |
 | 3 | **Mail reputation** of a new domain; `mail.` is already `partially_failed` | section 6: verified fresh domain, tracking off, DMARC ramp, stg test sends |
 | 4 | Android app links dark on the new host until a new build ships; old builds need the old API | section 8: exemptions, build submitted in P4; not a gate |
-| 5 | Lookalike-host fixtures (`xstg.`, `.evil.test`) stop proving suffix logic after a blind replace; a stray literal merges meanwhile | the codemod keeps their shape, test 2 holds a lookalike row; the guard goes red |
+| 5 | **Brand copy in es, fr, nl** (the brand is verbatim, but a sentence that makes it a head noun, a possessive or an uppercase use can read wrong) | review list in 9.2 per locale, read by the owner or a speaker; the legal and Google-wording tests keep their sentences |
+| 6 | **A vacuously green string sweep**: a grep or guard that scans zero files, or one pattern that misses `SEAZN CLUB`, "the Seazn Club" or a split JSX string | guard reports `scanned` and hits (zero scanned fails); counts per locale equal; one mutant; the screenshot audit (test 11) |
+| 7 | **Brand baked into images and captures** no grep can see: the wordmark PNG/WebP/SVG masters, 58 marketing, 114 help and 22 affiliate images | section 9.3 asset table and screenshot audit; art is the owner's (row 21); the asset PR is last and separate |
+| 8 | **Seazn-hosted replay 403s on the new host** (Bunny referrer, Cloudflare `allowedOrigins`, `SEAZN_VIDEO_ORIGINS`) | rows 22 and 23 ADD before the release; test 12 |
+| 9 | Lookalike-host fixtures (`xstg.`, `.evil.test`) stop proving suffix logic after a blind replace; a stray literal merges meanwhile | the codemod keeps their shape, test 2 holds a lookalike row; the guard goes red |
 
 ### Owner-only action list, in order
 
 1. Confirm `seaznsports.com` is registered (auto-renew) and on Cloudflare; export the old zone's config and list the four apex TXT records.
-2. Decide the Google verification path (cut over after approval, or additional authorised domain only).
+2. Decide the Google verification path (cut over after approval, or additional authorised domain only), and supply or confirm the wordmark art (row 21).
 3. P0: new zone records, Fly certs, PostHog proxy hosts, Resend `mail.seaznsports.com`. P2: inbound routing; say where `plus@` goes.
-4. P3: Turnstile hostnames, second zone-id secret, Stripe test and live endpoints, Google and Lichess entries, Resend webhook URL.
-5. P4: Stripe business profile, Search Console and Bing, Revshare, Play Console listing, privacy URL and contact email, the new Android build.
+4. P3: Turnstile hostnames, second zone-id secret, Stripe test and live endpoints, Google and Lichess entries, Resend webhook URL, Bunny referrer and
+   webhook, Cloudflare notification destination and `allowedOrigins`, RealtimeKit webhook.
+5. P4: Stripe business profile and names, Search Console and Bing (section 10), Revshare, Play Console listing, privacy URL and contact email, the new Android
+   build, LinkedIn, Sentry and PostHog names.
 6. Day 90: decide extend or lapse.
 
-## 12. Open questions (only those that still block)
+## 14. Open questions (only those that still block)
 
-1. Is `seaznsports.com` bought, under exactly that spelling, and on the same Cloudflare account as `seazn.club`?
-2. Brand: confirm "Seazn Club" stays (ruling a), so copy changes the host text only.
-3. Is the apex MX Cloudflare Email Routing or a mailbox provider, and how are replies from support@ sent today?
-4. What are `try.`, `hello.`, `links`, `live` and `live.stg` for, and was `games.seazn.club` ever live?
-5. YouTube-scope verification: current state, and may the cutover wait for approval (recommended)?
+1. Is the apex MX Cloudflare Email Routing or a mailbox provider, and how are replies from `support@` sent today (where does `plus@` go)?
+2. What are `try.`, `hello.`, `links` and `live`/`live.stg` for, and was `games.seazn.club` ever live?
+3. YouTube-scope verification: current state, and may the cutover (and the app-name change) wait for approval (recommended)?
+4. Where is the Android app source (Expo?), so its host, app name and `/score` app-link follow-up can be scoped?
+5. Logo art: will the owner supply a new "Seazn Sports" wordmark, or keep the old wordmark until art exists (ruling i)?
+6. Legal entity: does a registered company or trading name need to change (registry, Stripe legal name, bank, VAT)? The legal pages name none today.
