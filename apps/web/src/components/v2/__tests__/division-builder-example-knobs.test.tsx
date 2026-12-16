@@ -32,6 +32,7 @@ const IPL = "Group + Playoffs (IPL style)";
 
 function mount() {
   return renderIsland(DivisionBuilder, {
+    orgTz: "UTC",
     competitionId: "c1",
     orgSlug: "org",
     compSlug: "comp",

@@ -54,7 +54,7 @@ const SPORTS: SportOption[] = [
 function renderBuilder(dict: Dict, locale: Locale): string {
   return renderToStaticMarkup(
     <DictProvider dict={dict} locale={locale}>
-      <DivisionBuilder
+      <DivisionBuilder orgTz="UTC"
         competitionId="c1"
         orgSlug="org"
         compSlug="comp"

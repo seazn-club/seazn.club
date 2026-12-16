@@ -58,6 +58,7 @@ const sportsFor = (...keys: string[]): SportOption[] =>
  *  real path to a chess opening - and the mount checks it landed there, so no test runs on badminton unawares. */
 const mount = (over: Partial<Parameters<typeof DivisionBuilder>[0]> = {}) => {
   const h = renderIsland(DivisionBuilder, {
+    orgTz: "UTC",
     competitionId: "c1",
     orgSlug: "org",
     compSlug: "comp",

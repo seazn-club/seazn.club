@@ -63,6 +63,7 @@ const sports: SportOption[] = sportOptionsFrom(
 );
 const mount = (over: Partial<Parameters<typeof DivisionBuilder>[0]> = {}) => {
   const h = renderIsland(DivisionBuilder, {
+    orgTz: "UTC",
     competitionId: "c1", orgSlug: "org", compSlug: "comp", sports, recentSports: ["boardgame"], constraintsAllowed: true,
     archivedSlotsExplainRefusal: false, viewerPlan: "pro", onlineChessOffered: true, onlinePackage: FACTS, ...over,
   });

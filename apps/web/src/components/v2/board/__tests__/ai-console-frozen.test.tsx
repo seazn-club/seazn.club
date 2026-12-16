@@ -20,6 +20,7 @@ const stub = {
 };
 
 const props: Parameters<typeof AiConsole>[0] = {
+  tz: "UTC",
   divisionId: "00000000-0000-4000-8000-000000000001",
   expectedSeq: 1,
   aiAllowed: true,

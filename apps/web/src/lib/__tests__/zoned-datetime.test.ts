@@ -28,14 +28,12 @@ import {
   zonedDateTimeInput,
   zonedTimeInput,
 } from "@/lib/zoned-datetime";
-import { toLocalInput } from "@/lib/schedule-board";
 
 /** The VENUE zone in every case below (#448: the governing clock). */
 const AKL = "Pacific/Auckland";
 /** The zone the organiser's BROWSER is in — deliberately not the venue's. */
 const LA = "America/Los_Angeles";
-/** Whatever zone this process actually runs in: the lane `new Date(value)` and
- *  `toLocalInput` take, and the one a test cannot choose. */
+/** Whatever zone this process actually runs in: the lane `new Date(value)` takes, and the one a test cannot choose. */
 const PROCESS_TZ = Intl.DateTimeFormat().resolvedOptions().timeZone;
 
 /** 12:00 in Auckland on 1 Aug 2026 (NZST, UTC+12). In LA that same instant is
@@ -50,11 +48,8 @@ describe("reading an instant back into an input value", () => {
     // The same instant read in a DIFFERENT explicit zone: different day AND
     // different hour, so the assertion above cannot pass by coincidence.
     expect(zonedDateTimeInput(AUG_INSTANT, LA)).toBe(AUG_IN_LA);
-    // `toLocalInput` is the browser lane the panels used to take. It is exactly
-    // this module read in the process's own zone — pinned rather than
-    // hardcoded, because the process zone is not ours to set.
-    expect(toLocalInput(AUG_INSTANT)).toBe(zonedDateTimeInput(AUG_INSTANT, PROCESS_TZ));
-    expect(toLocalInput(AUG_INSTANT)).not.toBe(AUG_IN_AKL);
+    // The process's own zone (the browser lane the panels used to take) is a different clock from the venue's.
+    expect(zonedDateTimeInput(AUG_INSTANT, PROCESS_TZ)).not.toBe(AUG_IN_AKL);
   });
 
   it("renders the date-only and time-only halves in the same zone", () => {

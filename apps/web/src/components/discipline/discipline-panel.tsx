@@ -32,7 +32,7 @@ export function DisciplinePanel({
   initial: Suspension[];
   squad: { person_id: string; full_name: string }[];
   canEdit: boolean;
-  /** The venue zone a covered match's day is read in (`schedule_settings.tz`) — never the viewer's. */
+  /** The organisation's time zone (else UTC) a covered match's day is read in — never the viewer's. */
   tz: string;
 }) {
   const msg = useMsg();

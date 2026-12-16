@@ -57,6 +57,7 @@ interface PanelProps {
   scheduleLocked: boolean;
   canEdit: boolean;
   viewerPlan: "community";
+  tz: string;
 }
 type Island = ReturnType<typeof renderIsland<PanelProps>>;
 
@@ -76,6 +77,7 @@ async function saveNamed(island: Island, label: string) {
 
 const render = (): Island =>
   renderIsland<PanelProps>((props: PanelProps) => HistoryPanel(props), {
+    tz: "UTC",
     divisionId: "d1",
     scheduleLocked: false,
     canEdit: true,

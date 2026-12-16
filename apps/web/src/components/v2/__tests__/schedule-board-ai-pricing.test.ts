@@ -248,8 +248,8 @@ describe("aiEntryPoint — which console a board offers", () => {
 
 describe("jointDivisionsFor — the joint console's own pricing inputs", () => {
   const settings = {
-    d1: { courts: ["Court 1", "Court 2"], tz: "Europe/London", crossPersonClash: "hard" as const },
-    d2: { courts: ["Court 1"], tz: "America/New_York", crossPersonClash: "warn" as const },
+    d1: { courts: ["Court 1", "Court 2"], crossPersonClash: "hard" as const },
+    d2: { courts: ["Court 1"], crossPersonClash: "warn" as const },
   };
 
   it("counts each division's OWN movable fixtures and its OWN active entrants", () => {
@@ -274,15 +274,14 @@ describe("jointDivisionsFor — the joint console's own pricing inputs", () => {
     ]);
   });
 
-  it("carries each division's own courts, timezone and person-clash rule", () => {
-    // All three are things the joint console cannot infer: courts are matched by
-    // name across divisions, the board renders in one zone while the divisions
-    // are configured in their own, and `crossPersonClash: hard` is what turns a
+  it("carries each division's own courts and person-clash rule", () => {
+    // Both are things the joint console cannot infer: courts are matched by
+    // name across divisions, and `crossPersonClash: hard` is what turns a
     // plan-time warning into an apply-time refusal.
     const joint = jointDivisionsFor([div("d1"), div("d2")], [], {}, settings);
-    expect(joint.map((d) => [d.courts, d.tz, d.personClashBlocks])).toEqual([
-      [["Court 1", "Court 2"], "Europe/London", true],
-      [["Court 1"], "America/New_York", false],
+    expect(joint.map((d) => [d.courts, d.personClashBlocks])).toEqual([
+      [["Court 1", "Court 2"], true],
+      [["Court 1"], false],
     ]);
   });
 

@@ -84,7 +84,7 @@ describe("AI schedule: ask, response, apply", () => {
 
     // The response: one way forward, and it is Apply.
     const response = render(
-      <ScheduleStep
+      <ScheduleStep tz="UTC"
         state={withPlan("schedule")}
         dispatch={() => {}}
         msg={asMsg}

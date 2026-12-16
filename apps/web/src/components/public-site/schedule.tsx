@@ -53,8 +53,8 @@ export interface ScheduleProps {
    *  DISQUALIFIED entrant reads as a plain walkover, never "withdrew". Absent, the words follow the outcome alone. */
   entrantStatuses?: Readonly<Record<string, string>>;
   divisionPath: string; // /{org}/{comp}/{div}
-  /** Venue zone (schedule_settings.tz) — times + day grouping are venue-local,
-   *  the same for every viewer (spec 2026-07-14 two-lane, venue authoritative). */
+  /** The organisation's time zone (else UTC) — times + day grouping are read on it, the same for every viewer
+   *  (one time zone, #448: a division has none of its own). */
   tz: string;
   /** Pre-resolved, ORG-LOCALE slot-label text for every fixture with an
    *  unfilled slot (V360/V362 home/away_slot_label) — built server-side by

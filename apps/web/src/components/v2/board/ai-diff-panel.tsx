@@ -14,7 +14,6 @@
 // enough either (4.35:1 on the tinted card). Keep new dim text at slate-600.
 import { useMemo } from "react";
 import { timeLabel } from "@/lib/day-label";
-import { DEFAULT_TZ } from "@/lib/tz";
 import { useMsg, usePlural } from "@/components/i18n/dict-provider";
 import type { MessageKey } from "@/lib/messages";
 import type { AiPlanResponse } from "@/server/api-v1/schemas";
@@ -37,7 +36,7 @@ export function AiDiffPanel({
   onToggleExclude,
   entrantNames = {},
   courtNames = {},
-  tz = DEFAULT_TZ,
+  tz,
 }: {
   plan: AiPlanResponse;
   /** The board's current fixtures (before the proposal) — powers the provenance. */
@@ -59,9 +58,9 @@ export function AiDiffPanel({
    *  Optional and additive: an id missing from the map — or the map itself
    *  missing — degrades to `courtPicker.unknownCourt`, never the bare id. */
   courtNames?: Record<string, string>;
-  /** The ORGANISATION's zone (`settings.orgTz`): a from/to time is read on it, never the browser's. Absent reads as UTC (an
-   *  organisation with no zone set). */
-  tz?: string;
+  /** The ORGANISATION's zone (`settings.orgTz`): a from/to time is read on it, never the browser's. Required, so a mount that
+   *  forgets it is a type error and not a quiet UTC. */
+  tz: string;
 }) {
   const msg = useMsg();
   const plural = usePlural();

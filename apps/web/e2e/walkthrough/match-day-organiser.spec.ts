@@ -188,7 +188,6 @@ test.describe("Match Day - the organiser's day, walked", () => {
       const started = await apiJson(request, `/api/v1/divisions/${div.data!.id}/start`, "POST");
       expect(started.status, `division start: ${JSON.stringify(started.error)}`).toBeLessThan(300);
       const settings = await apiJson(request, `/api/v1/divisions/${div.data!.id}/schedule-settings`, "PUT", {
-        tz: zone,
         config: { matchMinutes: 30, perEntrantMinRest: MIN_REST, courts: allCourts.map((c) => c.id) },
       });
       expect(settings.status, `schedule settings: ${JSON.stringify(settings.error)}`).toBeLessThan(300);

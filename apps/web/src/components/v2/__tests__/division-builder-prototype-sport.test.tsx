@@ -46,6 +46,7 @@ function mountOn(key: string) {
     { key, name: key, variants: [{ key: "score", name: "Score", system: true }] },
   ];
   const h = renderIsland(DivisionBuilder, {
+    orgTz: "UTC",
     competitionId: "c1",
     orgSlug: "org",
     compSlug: "comp",

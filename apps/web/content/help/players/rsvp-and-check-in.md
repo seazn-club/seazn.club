@@ -38,7 +38,7 @@ Check-in works for a claimed player on one of the match's teams. Anyone else, in
 
 **The check-in code.** On the match page, **Check-in QR** opens **Player check-in** with a QR code and a link you can copy. Print it or pin it at the venue. Owners and admins see the button, on a match that has not started, and not once the competition is frozen.
 
-The window says the code stops working at midnight local time. That is midnight at the end of the day you create it, not the day of the match. Create it on match day. A code created on Sunday stops on Sunday night, even for a match on Monday. Local time is the division's time zone, or your organisation's if the division has none. If neither is set, it is UTC midnight.
+The window says the code stops working at midnight local time. That is midnight at the end of the day you create it, not the day of the match. Create it on match day. A code created on Sunday stops on Sunday night, even for a match on Monday. Local time is your organisation's time zone. If none is set, it is UTC midnight.
 
 A scan still counts while the match is being played. Check-in closes once the match is finalised or cancelled.
 

@@ -17,11 +17,9 @@
 // slate/violet vocabulary; the only new colour is the tint each division already
 // wears on its cards.
 //
-// Three things this surface has to say that the per-division one never does, all
+// Two things this surface has to say that the per-division one never does, both
 // of them consequences of merging divisions that were configured separately:
 //   * courts are matched BY NAME and nothing else;
-//   * the divisions may be set to different timezones while the board renders in
-//     the reader's own (ruling R8);
 //   * a person clash is ALWAYS blocking, both at plan time and apply time
 //     (`isBlockingConflict`, since #399) — `crossPersonClash: hard` no longer
 //     decides that; it only steers the AI solver's own placement choices.
@@ -89,8 +87,6 @@ export interface JointDivision {
    *  (it builds each division's pack from that division's settings), and the
    *  input to the divergence check (by court id since P9, not by name). */
   courts: string[];
-  /** Resolved venue zone. */
-  tz: string;
   /** `constraints.crossPersonClash === "hard"`. Per #399 this no longer
    *  decides what Apply refuses — a person double-booking is unconditionally
    *  blocked regardless of this flag. It only steers the AI solver's own
@@ -161,26 +157,6 @@ export function divergentCourts(divisions: JointDivision[], selected: string[]):
   const sets = chosen.map((d) => new Set(d.courts));
   const all = [...new Set(chosen.flatMap((d) => d.courts))].sort();
   return all.filter((c) => !sets.every((s) => s.has(c)));
-}
-
-/** The selected divisions grouped by timezone, or `[]` when they all share one.
- *  Ruling R8: every internal comparison is epoch ms, but the board renders in
- *  the reader's zone while each division is configured in its own. */
-export function timezoneSpread(
-  divisions: JointDivision[],
-  selected: string[],
-): { tz: string; divisions: string[] }[] {
-  const chosen = divisions.filter((d) => selected.includes(d.id));
-  const byZone = new Map<string, string[]>();
-  for (const d of chosen) {
-    const list = byZone.get(d.tz);
-    if (list) list.push(d.name);
-    else byZone.set(d.tz, [d.name]);
-  }
-  if (byZone.size < 2) return [];
-  return [...byZone.entries()]
-    .sort(([a], [b]) => a.localeCompare(b))
-    .map(([tz, names]) => ({ tz, divisions: names }));
 }
 
 /**
@@ -1028,6 +1004,7 @@ export function AiCompetitionConsole({
   entrantNames = {},
   courtNames = {},
   viewerPlan,
+  tz,
 }: {
   competitionId: string;
   /** Every division on the board, in board order. */
@@ -1058,6 +1035,9 @@ export function AiCompetitionConsole({
    *  Threaded straight through to `JointReviewStep`; see its own doc. */
   courtNames?: Record<string, string>;
   viewerPlan: ViewerPlan;
+  /** The ORGANISATION's zone (`settings.orgTz`): the clock the apply's save-point label reads. Required, so a mount that forgets it is
+   *  a type error and not a quiet UTC. */
+  tz: string;
 }) {
   const msg = useMsg();
   const plural = usePlural();
@@ -1096,16 +1076,6 @@ export function AiCompetitionConsole({
   // second click can beat, and this has to hold for exactly that click. See
   // runJointPlan.
   const inFlight = useRef(false);
-  // The reader's own zone — the one the board's clock labels are rendered in.
-  // Read lazily (the dock only ever mounts on a click, so there is no SSR pass
-  // to disagree with) rather than threaded from the server.
-  const [viewerZone] = useState(() => {
-    try {
-      return Intl.DateTimeFormat().resolvedOptions().timeZone;
-    } catch {
-      return "UTC";
-    }
-  });
 
   const lines = jointQuoteLines(divisions, selected, rungs);
   // ONE quote. The CTA and the receipt read the same object, because pricing the
@@ -1116,7 +1086,6 @@ export function AiCompetitionConsole({
   const cfg = useRungConfig();
   const quote = quoteFor(lines, { weights: cfg.scheduling });
   const divergent = divergentCourts(divisions, selected);
-  const zones = timezoneSpread(divisions, selected);
   // The gate, and the click that feeds it. Both derived during render, so a
   // refresh that narrows the selection cannot leave a confirm button up for
   // rules compiled over divisions that are no longer in the run.
@@ -1255,6 +1224,7 @@ export function AiCompetitionConsole({
         repair_rounds: plan.usage.repair_rounds,
       },
       excludedFixtureIds: excluded,
+      tz,
     });
     setApplying(false);
     setOutcome(result);
@@ -1265,7 +1235,7 @@ export function AiCompetitionConsole({
     // again. Only for `seq_conflict`: a real court clash is not something a
     // refresh fixes, and an applied board goes through `onApplied`.
     if (result.status === "seq_conflict") onRefetch?.();
-  }, [applying, competitionId, divisions, excluded, instruction, onApplied, onRefetch, plan]);
+  }, [applying, competitionId, divisions, excluded, instruction, onApplied, onRefetch, plan, tz]);
 
   const undo = useCallback(async () => {
     if (!outcome || undoInFlight.current) return;
@@ -1320,19 +1290,6 @@ export function AiCompetitionConsole({
               .map((id) => courtNames[id] ?? msg("courtPicker.unknownCourt"))
               .join(", "),
           })}
-        </Caution>
-      )}
-
-      {zones.length > 0 && (
-        <Caution title={msg("board.ai.joint.tzMixedTitle")}>
-          <p>{msg("board.ai.joint.tzMixed", { zone: viewerZone })}</p>
-          <ul className="mt-0.5">
-            {zones.map((z) => (
-              <li key={z.tz}>
-                {msg("board.ai.joint.tzDivisions", { tz: z.tz, divisions: z.divisions.join(", ") })}
-              </li>
-            ))}
-          </ul>
         </Caution>
       )}
 

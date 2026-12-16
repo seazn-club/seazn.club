@@ -46,6 +46,8 @@ export interface JointApplyInput {
    *  caller, so the rule lives in one place. */
   excludedFixtureIds: string[];
   checkpointLabel?: string;
+  /** The organisation's time zone: the clock the default checkpoint label reads. */
+  tz: string;
 }
 
 export interface JointCheckpoint {
@@ -117,7 +119,7 @@ export async function applyJointPlan(
   const empty: JointApplyOutcome = { status: "error", checkpoints: [], applied: 0, conflicts: [] };
   if (wanted.length === 0) return { ...empty, errorCode: "NO_ASSIGNMENTS" };
 
-  const label = input.checkpointLabel ?? aiCheckpointLabel();
+  const label = input.checkpointLabel ?? aiCheckpointLabel(input.tz);
   const checkpoints: JointCheckpoint[] = [];
   for (const d of wanted) {
     try {

@@ -55,7 +55,7 @@ const SPORTS = [
 function render(constraintsAllowed: boolean, venues: Venue[] = []): string {
   return renderToStaticMarkup(
     <DictProvider dict={uiEn as unknown as Dict} locale="en">
-      <DivisionBuilder
+      <DivisionBuilder orgTz="UTC"
         competitionId="c1"
         orgSlug="org"
         compSlug="comp"

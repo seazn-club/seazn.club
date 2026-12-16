@@ -204,6 +204,7 @@ describe.skipIf(!HAS_DB)("Match Day C2: what the builder's Division rules step s
     const RAW = m.variants as Record<string, Record<string, unknown>>;
     const rows = Object.keys(RAW).map((key) => ({ sport_key: "football", key, name: key, is_system: true, config: RAW[key]! }));
     const h = renderIsland(DivisionBuilder, {
+      orgTz: "UTC",
       competitionId: "c1",
       orgSlug: "org",
       compSlug: "comp",
@@ -276,6 +277,7 @@ describe("Match Day C2: the builder's tie-break order follows the variant and th
   // football, which has no table).
   const mountBuilder = (sports: ReturnType<typeof sportOptionsFrom>) => {
     const h = renderIsland(DivisionBuilder, {
+      orgTz: "UTC",
       competitionId: "c1",
       orgSlug: "org",
       compSlug: "comp",

@@ -90,7 +90,7 @@ const fixtures: AiConsoleFixture[] = [
 function renderPanel(dict: Record<string, string>, locale: Locale): string {
   return renderToStaticMarkup(
     <DictProvider dict={dict as unknown as Dict} locale={locale}>
-      <AiDiffPanel plan={plan} fixtures={fixtures} excluded={[]} onToggleExclude={() => {}} />
+      <AiDiffPanel tz="UTC" plan={plan} fixtures={fixtures} excluded={[]} onToggleExclude={() => {}} />
     </DictProvider>,
   );
 }

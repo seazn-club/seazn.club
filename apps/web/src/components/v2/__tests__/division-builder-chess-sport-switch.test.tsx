@@ -37,6 +37,7 @@ const OFFERED_KEYS = STAGE_TEMPLATES.map((t) => t.key);
  *  names `sports[0]` - the real path to that opening - and the mount checks it landed there. */
 function mount(sports: SportOption[]) {
   const h = renderIsland(DivisionBuilder, {
+    orgTz: "UTC",
     competitionId: "c1",
     orgSlug: "org",
     compSlug: "comp",

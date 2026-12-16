@@ -166,7 +166,7 @@ export const MyFixture = z.object({
   court_name: z.string().nullable(),
   venue_id: VenueId.nullable(),
   venue_name: z.string().nullable(),
-  /** Venue zone (V305): division override -> org timezone -> UTC. Selected by
+  /** The zone the times are read in (V305): the organisation's time zone, else UTC. Selected by
    *  `listMyFixtures` and shipped on the wire since V305, but never declared
    *  here — the times in this payload are unreadable without it, and a
    *  consumer that parses against this schema drops it. Found closing #9. */

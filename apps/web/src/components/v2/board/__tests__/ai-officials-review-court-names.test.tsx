@@ -96,6 +96,7 @@ function officialsPlan(over: Partial<AiOfficialsPlanResponse> = {}): AiOfficials
 }
 
 const consoleProps: Parameters<typeof AiConsole>[0] = {
+  tz: "UTC",
   divisionId: DIVISION,
   expectedSeq: 1,
   aiAllowed: true,
@@ -135,6 +136,7 @@ describe("AiConsole threads courtNames into OfficialsStep (P9 review wave 3, fin
 describe("OfficialsStep threads courtNames into AiOfficialsReview (P9 review wave 3, finding #10, hop 2)", () => {
   it("the AiOfficialsReview element OfficialsStep renders carries the SAME courtNames it was given", () => {
     const stepProps: Parameters<typeof OfficialsStep>[0] = {
+      tz: "UTC",
       state: { ...initialAiConsoleState, schedulePlan: SCHEDULE_PLAN, officialsPlan: officialsPlan() },
       dispatch: () => {},
       currency: "usd",
@@ -167,6 +169,7 @@ describe("AiOfficialsReview renders resolved court names, never a raw uuid (P9 r
 
   function render(courtNames: Record<string, string>): string {
     const props: Parameters<typeof AiOfficialsReview>[0] = {
+      tz: "UTC",
       plan: officialsPlan(),
       placements,
       quoteInput: { movableFixtures: 3, entrants: 0, courts: 2 },

@@ -30,7 +30,7 @@ const SPORTS: SportOption[] = [{ key: "generic", name: "Generic", variants: [{ k
 const SWISS_KO = "Swiss Knockout";
 
 const mount = () =>
-  renderIsland(DivisionBuilder, { competitionId: "c1", orgSlug: "org", compSlug: "comp", sports: SPORTS, constraintsAllowed: true, archivedSlotsExplainRefusal: false, viewerPlan: "community" });
+  renderIsland(DivisionBuilder, { orgTz: "UTC", competitionId: "c1", orgSlug: "org", compSlug: "comp", sports: SPORTS, constraintsAllowed: true, archivedSlotsExplainRefusal: false, viewerPlan: "community" });
 type H = ReturnType<typeof mount>;
 
 const press = (h: H, label: string) => {

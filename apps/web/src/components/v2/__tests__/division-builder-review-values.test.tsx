@@ -42,6 +42,7 @@ const sportsFor = (key: string): SportOption[] =>
 const POINTS_DICT = pointsLineDict(publicEn);
 const mount = (key: string) =>
   renderIsland(DivisionBuilder, {
+    orgTz: "UTC",
     competitionId: "c1",
     orgSlug: "org",
     compSlug: "comp",

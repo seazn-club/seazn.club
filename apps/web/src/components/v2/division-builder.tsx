@@ -72,7 +72,6 @@ import { formatMaxEntrants } from "@/lib/format-max-entrants";
 import { useLimitStep } from "@/components/competition-pass-provider";
 import { knockoutRefusalText } from "@/lib/knockout-refusals";
 import { isoFromZonedDateTime, isoFromZonedParts } from "@/lib/zoned-datetime";
-import { DEFAULT_TZ } from "@/lib/tz";
 import { SportIcon } from "@/components/v2/division-builder/sport-icon";
 import {
   BUILDER_STEPS,
@@ -318,7 +317,7 @@ export function DivisionBuilder({
   sports,
   venues = [],
   competitionWindow,
-  orgTz = DEFAULT_TZ,
+  orgTz,
   constraintsAllowed = true,
   archivedSlotsExplainRefusal = false,
   viewerPlan,
@@ -343,8 +342,8 @@ export function DivisionBuilder({
    *  fired after create is refused outside it (422) and that PUT deliberately swallows every error. */
   competitionWindow?: CompetitionWindow;
   /** The organisation's time zone, else UTC (the page resolves it): the start and end typed in the Scheduling step are read on
-   *  this clock. Absent reads as UTC, which is what an organisation with no zone set means. */
-  orgTz?: string;
+   *  this clock. Required, so a mount that forgets it is a type error and not a quiet UTC. */
+  orgTz: string;
   /** Pro `scheduling.constraints` — gates a multi-venue list (doc 12 §5). */
   constraintsAllowed?: boolean;
   /** Would releasing this competition's ARCHIVED slot-holders (V354) let a refused create through? Answered by the

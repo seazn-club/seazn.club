@@ -17,6 +17,10 @@
 // deterministic referee.
 import type { AiConsoleFixture } from "@/components/v2/board/ai-diff";
 
+/** The zone every recorded run was captured in: each template is anchored in Europe/London, and the organisation's zone is the ONE
+ *  clock a pack reads (#448). The demo reads the recording's times on it, so they match what the run produced. */
+export const DEMO_TZ = "Europe/London";
+
 export interface AiDemoFixture {
   /** court id -> display name, recorded at capture time. The pack, the board
    *  and `response.divergent_courts` all carry court UUIDs since the P9

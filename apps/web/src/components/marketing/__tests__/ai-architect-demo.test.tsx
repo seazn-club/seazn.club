@@ -547,7 +547,7 @@ describe("AiArchitectDemo — T3 finals day (repair)", () => {
     expect(note, "no explanation lands on a changed row").toBeDefined();
     const html = renderToStaticMarkup(
       <DictProvider dict={DICT} locale="en">
-        <AiDiffPanel
+        <AiDiffPanel tz="UTC"
           plan={plan}
           fixtures={FINALS_DAY.board.fixtures}
           excluded={[]}

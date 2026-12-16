@@ -71,6 +71,7 @@ const MINTING = STAGE_TEMPLATES.filter((t) => t.build({ qualified: 4, swissRound
 
 function mount(sports: SportOption[], over: Partial<Parameters<typeof DivisionBuilder>[0]> = {}) {
   return renderIsland(DivisionBuilder, {
+    orgTz: "UTC",
     competitionId: "c1",
     orgSlug: "org",
     compSlug: "comp",

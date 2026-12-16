@@ -34,6 +34,26 @@ describe.skipIf(!HAS_DB)("timeZoneNoteFor", () => {
     expect(note).toEqual({ orgId: day.orgId, example: new Date(soonAt).toISOString() });
   });
 
+  it("with nothing ahead, the example is the most recent match that has a time, and never a cancelled one", async () => {
+    const day = await seedDay();
+    await sql`update organizations set timezone = null where id = ${day.orgId}`;
+    const [pair1, pair2, pair3] = day.comp.pairs;
+    const older = between(day.comp, pair1!, pair2!);
+    const newer = between(day.comp, pair1!, pair3!);
+    const cancelled = between(day.comp, pair2!, pair3!);
+    const ago = (days: number) => sql`now() - ${days} * interval '1 day'`;
+    await sql`update fixtures set scheduled_at = ${ago(9)} where id = ${older.id}`;
+    await sql`update fixtures set scheduled_at = ${ago(3)}, status = 'in_play' where id = ${newer.id}`;
+    // The most recent of the three, but cancelled: it is not a match anybody reads a time off.
+    await sql`update fixtures set scheduled_at = ${ago(1)}, status = 'cancelled' where id = ${cancelled.id}`;
+    await sql`update fixtures set scheduled_at = null where division_id = ${day.comp.divisionId} and id not in (${older.id}, ${newer.id}, ${cancelled.id})`;
+    const [{ newerAt }] = await sql<{ newerAt: Date }[]>`select scheduled_at as "newerAt" from fixtures where id = ${newer.id}`;
+
+    const note = await timeZoneNoteFor(day.auth, { id: day.orgId, timezone: null }, true);
+
+    expect(note, "an in-play match three days back, not the cancelled one a day back").toEqual({ orgId: day.orgId, example: new Date(newerAt).toISOString() });
+  });
+
   it("says nothing once a zone is set, and nothing to a viewer who may not set one", async () => {
     const day = await seedDay();
     expect(await timeZoneNoteFor(day.auth, { id: day.orgId, timezone: "Europe/Amsterdam" }, true)).toBeNull();

@@ -37,7 +37,7 @@ export async function seedCourtInPlay(request: APIRequestContext, label: string)
   const now = Date.now();
   const zone = middayZoneFor(now);
   const settings = await apiJson(request, `/api/v1/divisions/${seed.divisionId}/schedule-settings`, "PUT", {
-    tz: zone, config: { matchMinutes: 30, courts: [court.id] },
+    config: { matchMinutes: 30, courts: [court.id] },
   });
   expect(settings.status, `schedule settings: ${JSON.stringify(settings.error)}`).toBeLessThan(300);
   await withDb(async (sql) => {

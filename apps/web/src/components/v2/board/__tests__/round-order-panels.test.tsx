@@ -62,7 +62,7 @@ const diffCard = (c: ReturnType<typeof conflict>): string => {
     repair: { engine: "none" as const, solver_ran: false },
     officials_coverage: null,
   };
-  return render(<AiDiffPanel plan={plan} fixtures={fixtures} excluded={[]} onToggleExclude={() => {}} />);
+  return render(<AiDiffPanel tz="UTC" plan={plan} fixtures={fixtures} excluded={[]} onToggleExclude={() => {}} />);
 };
 
 const reviewCard = (c: ReturnType<typeof conflict>): string =>

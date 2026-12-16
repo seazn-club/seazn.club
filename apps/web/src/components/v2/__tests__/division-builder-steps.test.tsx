@@ -97,6 +97,7 @@ const sportsFor = (...keys: string[]): SportOption[] => keys.map((k) => ALL.find
  *  3), so the organisation's history names `sports[0]` - the real path to that opening - and the mount checks it. */
 function mount(sports: SportOption[], over: Partial<Parameters<typeof DivisionBuilder>[0]> = {}) {
   const h = renderIsland(DivisionBuilder, {
+    orgTz: "UTC",
     competitionId: "c1",
     orgSlug: "org",
     compSlug: "comp",

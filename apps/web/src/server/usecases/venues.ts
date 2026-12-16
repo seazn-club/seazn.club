@@ -700,9 +700,7 @@ function toCourtCalendarShape(
  *  comparison below is an instant comparison over the fixture's WHOLE span,
  *  start through end, not just its start.
  *
- *  Uses the ORG's timezone uniformly rather than resolving each fixture's
- *  own division's `schedule_settings.tz` — a deliberate simplification for a
- *  best-effort count, not the scheduler's own authority. Each fixture's own
+ *  Uses the ORG's timezone uniformly - the one zone there is, a division has none of its own. Each fixture's own
  *  division still supplies its own match duration/session windows/blackouts
  *  via `windowInputsForDivision`, cached per division: one court can carry
  *  fixtures from several divisions, and those ARE stored per-division. */

@@ -30,7 +30,7 @@ A decline is a flag for you. Nothing is reassigned for you. Pick someone else yo
 ## Warnings
 
 - **Blackout dates.** When an official has marked a date as one they can't make, the picker shows **— unavailable** after their name for matches on that day, and an assigned chip shows **⚠**. It is a warning only. You can still assign them.
-- **Booked elsewhere.** When an official has claimed their profile and is also on a match in another organisation on the same day, the picker shows **booked elsewhere** and the time. Same day means the same calendar day in the venue's time zone. An assignment the official declined does not count. Officials who have not claimed their profile never show it. Only the time is shown. It never says which organisation, competition or match.
+- **Booked elsewhere.** When an official has claimed their profile and is also on a match in another organisation on the same day, the picker shows **booked elsewhere** and the time. Same day means the same calendar day in your organisation's time zone. An assignment the official declined does not count. Officials who have not claimed their profile never show it. Only the time is shown. It never says which organisation, competition or match.
 - **On the board.** On the [schedule board](/help/scheduling/board), a match on a court shows **umpire declined** when its official declined, and **umpire unavailable** when the official has a blackout on that day. A match that has no court yet shows neither.
 - **On the match page.** Open a match and its **OFFICIALS** strip shows each official with their role and reply, for example **Marta Quinn**, **Referee**, **Accepted**.
 

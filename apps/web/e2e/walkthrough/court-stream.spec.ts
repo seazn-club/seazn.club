@@ -209,8 +209,10 @@ async function seedRig(page: Page): Promise<Rig> {
   const now = Date.now();
   const zone = middayZoneFor(now);
   const within = withinToday(now, zone);
+  // The zone is the organisation's (a division has none of its own): this rig's own organisation is put in it.
+  await withDb((sql) => sql`update organizations set timezone = ${zone} where id = ${orgId}`);
   const settings = await apiJson(page.request, `/api/v1/divisions/${div.data.id}/schedule-settings`, "PUT", {
-    tz: zone, config: { matchMinutes: 30, courts: courts.map((c) => c.id) },
+    config: { matchMinutes: 30, courts: courts.map((c) => c.id) },
   });
   expect(settings.status, `court rig: schedule settings: ${JSON.stringify(settings.error)}`).toBeLessThan(300);
   await setRigPlan(orgId, "pro");

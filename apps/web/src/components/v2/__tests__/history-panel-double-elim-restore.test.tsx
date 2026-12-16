@@ -42,12 +42,14 @@ interface PanelProps {
   scheduleLocked: boolean;
   canEdit: boolean;
   viewerPlan: "community";
+  tz: string;
 }
 
 async function mount() {
   apiV1.mockReset();
   apiV1.mockImplementation(async (path: string) => (path.endsWith("/history") ? { watermark: null, seq: 2, events: [] } : CHECKPOINTS));
   const island = renderIsland<PanelProps>((props: PanelProps) => HistoryPanel(props), {
+    tz: "UTC",
     divisionId: "d1",
     scheduleLocked: false,
     canEdit: true,

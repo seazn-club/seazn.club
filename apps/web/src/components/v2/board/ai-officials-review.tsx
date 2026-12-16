@@ -14,7 +14,6 @@
 // unit-tested against a constructed plan. The component is a renderer over it.
 import { useMemo, useState } from "react";
 import { timeLabel } from "@/lib/day-label";
-import { DEFAULT_TZ } from "@/lib/tz";
 import { useMsg, usePlural } from "@/components/i18n/dict-provider";
 import { type RungInput } from "@/lib/ai-rung";
 import { AiQuoteCard, AiQuoteMismatchNote, quoteFor, type QuoteCardLine } from "./ai-quote-card";
@@ -131,7 +130,7 @@ export function AiOfficialsReview({
   onContinue,
   onPulse,
   courtNames = {},
-  tz = DEFAULT_TZ,
+  tz,
 }: {
   plan: AiOfficialsPlanResponse | null;
   placements: OfficialsPlacement[];
@@ -177,9 +176,9 @@ export function AiOfficialsReview({
    *  defaulted to `{}`: existing test call sites construct this without it,
    *  and a miss degrades to courtPicker.unknownCourt, never the raw id. */
   courtNames?: Record<string, string>;
-  /** The ORGANISATION's zone (`settings.orgTz`): a row's time is read on it, never the browser's. Absent reads as UTC (an
-   *  organisation with no zone set). */
-  tz?: string;
+  /** The ORGANISATION's zone (`settings.orgTz`): a row's time is read on it, never the browser's. Required, so a mount that
+   *  forgets it is a type error and not a quiet UTC. */
+  tz: string;
 }) {
   const msg = useMsg();
   const plural = usePlural();

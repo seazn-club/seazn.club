@@ -4,7 +4,6 @@
 // named checkpoints + restore, division freeze/scope locks, and the guarded
 // "danger zone" clear — deliberately at the bottom, away from Schedule
 // controls (18 May ask).
-import { DEFAULT_TZ } from "@/lib/tz";
 import { useCallback, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { apiV1, ApiV1Error } from "@/lib/client-v1";
@@ -104,15 +103,15 @@ export function HistoryPanel({
   scheduleLocked,
   canEdit,
   viewerPlan,
-  tz = DEFAULT_TZ,
+  tz,
 }: {
   divisionId: string;
   scheduleLocked: boolean;
   canEdit: boolean;
   viewerPlan: ViewerPlan;
   /** The ORGANISATION's zone (`settings.orgTz`): the clock every entry here is read on, the same as the board's, never the
-   *  browser's. Absent reads as UTC (an organisation with no zone set). */
-  tz?: string;
+   *  browser's. Required, so a mount that forgets it is a type error and not a quiet UTC. */
+  tz: string;
 }) {
   const msg = useMsg();
   const locale = useLocaleOrDefault();

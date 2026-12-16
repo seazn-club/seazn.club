@@ -107,6 +107,7 @@ const OFFICIALS_PLAN = {
 } as unknown as AiOfficialsPlanResponse;
 
 const props: Parameters<typeof AiConsole>[0] = {
+  tz: "UTC",
   divisionId: DIVISION,
   expectedSeq: 1,
   aiAllowed: true,
@@ -262,6 +263,7 @@ function renderStep(over: Partial<AiConsoleState> = {}, busy = false): string {
     <RungConfigProvider value={resolveRungConfig()}>
       <DictProvider dict={dict} locale="en">
         {OfficialsStep({
+          tz: "UTC",
           state: {
             ...initialAiConsoleState,
             step: "officials",

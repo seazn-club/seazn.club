@@ -102,6 +102,7 @@ const preflight = {
 };
 
 const consoleProps: Parameters<typeof AiConsole>[0] = {
+  tz: "UTC",
   divisionId: DIVISION,
   expectedSeq: 1,
   aiAllowed: true,

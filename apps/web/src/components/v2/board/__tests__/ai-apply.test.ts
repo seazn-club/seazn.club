@@ -38,6 +38,7 @@ function recorder(
 
 function baseInput(over: Partial<ApplyAiInput> = {}): ApplyAiInput {
   return {
+    tz: "UTC",
     divisionId: "div-1",
     expectedSeq: 7,
     scheduleAssignments: [
@@ -88,6 +89,25 @@ describe("applyAiPlans — chained accept", () => {
       "POST /api/v1/divisions/div-1/officials/apply",
       "PUT /api/v1/divisions/div-1/schedule-settings",
     ]);
+  });
+
+  it("stamps the save point's label on the organisation's clock, not the browser's", async () => {
+    // 23:05 UTC on 20 Jul 2026 is 11:05 on the 21st on Auckland's clock (UTC+12 in July) and 13:05 on the 20th on Honolulu's (UTC-10).
+    vi.useFakeTimers({ now: new Date("2026-07-20T23:05:00Z"), toFake: ["Date"] });
+    try {
+      const labelFor = async (tz: string) => {
+        const { api, calls } = recorder(okHandlers);
+        await applyAiPlans(baseInput({ tz }), api);
+        return (calls[0].json as { label: string }).label;
+      };
+      const [auckland, honolulu] = [await labelFor("Pacific/Auckland"), await labelFor("Pacific/Honolulu")];
+      expect(auckland).toMatch(/\b21\b/);
+      expect(auckland).toMatch(/11:05/);
+      expect(honolulu).not.toMatch(/\b21\b/);
+      expect(honolulu).toMatch(/(13|01):05/);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("stamps the payloads: label, source:ai, expected_seq, and both ai audit blocks", async () => {

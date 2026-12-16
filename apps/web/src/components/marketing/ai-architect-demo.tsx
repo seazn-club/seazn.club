@@ -32,7 +32,7 @@ import { CONFLICT_LABEL } from "@/components/v2/board/types";
 import { quoteRun, type Quote, type QuoteLineInput, type Rung, type RungWeights } from "@/lib/ai-rung";
 import type { Dict, Locale } from "@/lib/i18n-constants";
 import { plural as pluralRuntime, t as tRuntime, type TKey } from "@/lib/i18n-runtime";
-import type { AiDemoFixture } from "@/demo/ai-templates/types";
+import { DEMO_TZ, type AiDemoFixture } from "@/demo/ai-templates/types";
 import { useStartOnView } from "./use-start-on-view";
 import type { AiPlanResponse } from "@/server/api-v1/schemas";
 
@@ -617,6 +617,8 @@ export function AiArchitectDemo({ locale, weights }: { locale: Locale; weights: 
                     // the panel degrades an unnamed court to "Unknown court" on every row. Number them in the
                     // board's own court order instead: a label for an id, not an invented fact about the run.
                     courtNames={fixture.courtNames ?? Object.fromEntries(fixture.board.courts.map((id, i) => [id, t("sched.board.court", { n: i + 1 })]))}
+                    // The recording's own zone (every run was captured in it): its times read as they were planned.
+                    tz={DEMO_TZ}
                     excluded={excluded}
                     onToggleExclude={(id) =>
                       setExcluded((prev) =>

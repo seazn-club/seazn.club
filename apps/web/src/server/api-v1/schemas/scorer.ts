@@ -39,7 +39,7 @@ export const AssignedFixture = z.object({
   home_slot_label: SlotLabelRef,
   away_slot_label: SlotLabelRef,
   scheduled_at: z.string().nullable(),
-  /** Venue zone (V305): division override -> org timezone -> UTC. */
+  /** The zone the times are read in (V305): the organisation's time zone, else UTC. */
   venue_tz: z.string().nullable(),
   // Review finding #9 (P9 venues/courts cutover): same clean break as
   // Fixture and MyFixture above — court_id/venue_id + derived, read-only

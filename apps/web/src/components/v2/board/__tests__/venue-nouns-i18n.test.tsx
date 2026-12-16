@@ -196,6 +196,7 @@ describe("the Courts tab: headings, description and search box speak the locale'
             canEdit
             venueCap={label(noun)}
             venues={orgVenues()}
+            constraintsAllowed
             onSaved={() => {}}
             onError={() => {}}
           />,

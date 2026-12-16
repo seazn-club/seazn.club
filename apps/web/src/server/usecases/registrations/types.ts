@@ -323,11 +323,9 @@ export interface DivisionCtx {
   charges_enabled: boolean;
   /** RS007: the org's scheduling timezone (`organizations.timezone`, nullable
    *  — resolves to UTC via `resolveVenueTz`). Feeds `resolveRefundPolicy`'s
-   *  `starts_on` fallback — deliberately the ORG's zone only, never a
-   *  division's own `schedule_settings.tz` override (see that function's own
-   *  doc comment for why `starts_on`, a competition-level field, cannot
-   *  resolve per-division without risking two entries in one cart
-   *  disagreeing about the same date). */
+   *  `starts_on` fallback — the ORG's zone, the only
+   *  one there is (a division has none of its own, so two entries in one cart
+   *  cannot disagree about the date `starts_on`, a competition-level field, falls on). */
   org_timezone: string | null;
   /** The org's currency as of this read (RS001b/RS003). The checkout mint no
    *  longer compares against it: it reads the org's currency itself, in the

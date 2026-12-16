@@ -102,13 +102,13 @@ async function seedFrozenDay(request: APIRequestContext, orgId: string, label: s
     { orgId },
   );
   const [c1, c2, c3] = [courts[0]!, courts[1]!, courts[2]!];
-  // The division plans in the zone where the real clock reads midday, so the board's "today" holds every seeded instant at every hour of
-  // the run; `within` refuses an offset that would leave that day rather than clamping it (e2e/midday-zone.ts, PB3 review m2).
+  // The organisation (this rig's own) is put in the zone where the real clock reads midday, so the board's "today" holds every seeded
+  // instant at every hour of the run; `within` refuses an offset that would leave that day rather than clamping it (e2e/midday-zone.ts).
   const now = Date.now();
   const zone = middayZoneFor(now);
   const within = withinToday(now, zone);
+  await withDb((sql) => sql`update organizations set timezone = ${zone} where id = ${orgId}`);
   const settings = await apiJson(request, `/api/v1/divisions/${divisionId}/schedule-settings`, "PUT", {
-    tz: zone,
     config: { matchMinutes: 30, courts: [c1.id, c2.id, c3.id] },
   });
   expect(settings.status, `schedule settings: ${JSON.stringify(settings.error)}`).toBeLessThan(300);

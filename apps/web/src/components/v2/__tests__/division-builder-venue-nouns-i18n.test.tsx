@@ -51,7 +51,7 @@ function orgVenues(): Venue[] {
 function render(dict: Dict, locale: Locale, sportKey: string): string {
   return renderToStaticMarkup(
     <DictProvider dict={dict} locale={locale}>
-      <DivisionBuilder competitionId="c1" orgSlug="org" compSlug="comp" sports={sportsFor(sportKey)} venues={orgVenues()} constraintsAllowed={false} viewerPlan="community" />
+      <DivisionBuilder orgTz="UTC" competitionId="c1" orgSlug="org" compSlug="comp" sports={sportsFor(sportKey)} venues={orgVenues()} constraintsAllowed={false} viewerPlan="community" />
     </DictProvider>,
   );
 }

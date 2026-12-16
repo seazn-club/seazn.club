@@ -23,5 +23,7 @@ describe("OrgTimeZoneNote", () => {
     expect(html).toContain(uiEn["timezone.note.body"]);
     expect(html).toContain(uiEn["timezone.note.other"]);
     expect(html, "no 'Use <zone>' button before the browser says which zone it is in").not.toContain('data-testid="time-zone-note-use"');
+    // The polite live region is in the page from the first paint and says nothing on arrival; it speaks only once a step changes.
+    expect(html).toMatch(/<p role="status" aria-live="polite"[^>]*data-testid="time-zone-note-status"[^>]*><\/p>/);
   });
 });

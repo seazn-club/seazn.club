@@ -438,6 +438,7 @@ const RUNG3_BRIEF: AiBriefContext = {
 // `as unknown as Parameters<…>[0]` would silently drop the next required prop
 // someone adds — failing at runtime, or not at all.
 const consoleProps: Parameters<typeof AiConsole>[0] = {
+  tz: "UTC",
   divisionId: DIVISION_ID,
   expectedSeq: 1,
   aiAllowed: true,

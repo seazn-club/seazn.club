@@ -37,6 +37,7 @@ const SPORTS: SportOption[] = sportOptionsFrom(
 );
 const mount = () =>
   renderIsland(DivisionBuilder, {
+    orgTz: "UTC",
     competitionId: "c1",
     orgSlug: "org",
     compSlug: "comp",
@@ -146,7 +147,7 @@ describe("over your N hours (#48)", () => {
         return { kinds: model.kinds, defaultKind: model.defaultKind };
       },
     );
-    const h = renderIsland(DivisionBuilder, { competitionId: "c1", orgSlug: "org", compSlug: "comp", sports, constraintsAllowed: true, archivedSlotsExplainRefusal: false, viewerPlan: "pro" });
+    const h = renderIsland(DivisionBuilder, { orgTz: "UTC", competitionId: "c1", orgSlug: "org", compSlug: "comp", sports, constraintsAllowed: true, archivedSlotsExplainRefusal: false, viewerPlan: "pro" });
     setName(h, "Open");
     next(h);
     change(h, "division-builder-plan-venues", "1");

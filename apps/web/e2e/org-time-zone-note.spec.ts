@@ -3,9 +3,12 @@
 // is in. Driven on an organisation of its OWN (the shared e2e organisation's zone must never move), with the browser pinned to
 // Pacific/Auckland: a zone that is neither UTC (what the screen says before the answer) nor the organisation's second answer
 // (Europe/Madrid), so a time read on the browser's clock cannot pass for either.
+import { mkdirSync } from "node:fs";
+import { join } from "node:path";
 import { test, expect, type Page } from "@playwright/test";
 import {
   apiJson,
+  competitionPath,
   divisionPath,
   expectNoHorizontalScroll,
   invalidateOrgEntitlements,
@@ -17,6 +20,9 @@ import {
 import { dismissConsent, freshOrg } from "./directory-kit";
 import { pdfTextRuns } from "./pdf-uris";
 
+// Pictures of the note, only when asked for (TZN_SHOTS_DIR): the competition-wide board at 1280 and 320.
+const SHOTS_DIR = process.env.TZN_SHOTS_DIR ?? "";
+
 const BROWSER_ZONE = "Pacific/Auckland";
 const SECOND_ZONE = "Europe/Madrid";
 
@@ -26,6 +32,22 @@ const face = (at: Date, timeZone: string): string =>
 /** The calendar day (YYYY-MM-DD) on a zone's clock. */
 const dayOn = (at: Date, timeZone: string): string =>
   new Intl.DateTimeFormat("en-CA", { year: "numeric", month: "2-digit", day: "2-digit", timeZone }).format(at);
+
+/** The note fits inside the viewport at 1280 and at 320 (the page itself never scrolls sideways), and is pictured when asked for. */
+async function noteFitsAndShot(page: Page, name: string): Promise<void> {
+  const note = page.getByTestId("time-zone-note");
+  for (const width of [1280, 320]) {
+    await page.setViewportSize({ width, height: 900 });
+    const box = await note.boundingBox();
+    expect(box, `the note is on screen at ${width}`).not.toBeNull();
+    expect(box!.x + box!.width, `the note fits the viewport at ${width}`).toBeLessThanOrEqual(width);
+    if (SHOTS_DIR !== "") {
+      mkdirSync(SHOTS_DIR, { recursive: true });
+      await page.screenshot({ path: join(SHOTS_DIR, `${name}-${width}.png`), fullPage: true });
+    }
+  }
+  await page.setViewportSize({ width: 1280, height: 900 });
+}
 
 /** The time the board's grid prints on the row that holds one match. */
 async function boardRowTime(page: Page, fixtureId: string): Promise<string> {
@@ -84,6 +106,11 @@ test.describe("the organisation's time zone, asked after landing", () => {
       await expect(note, "the Schedule tab asks").toBeVisible({ timeout: 30_000 });
       expect(await boardRowTime(page, fixtureId), "no zone yet: the board is on UTC").toBe(utc);
 
+      // The competition-wide board reads the same one clock, so it asks too.
+      await page.goto(await competitionPath(page.request, seeded.competitionId, "/schedule"));
+      await expect(page.getByTestId("time-zone-note"), "the competition-wide board asks").toBeVisible({ timeout: 30_000 });
+      await noteFitsAndShot(page, "7-competition-note");
+
       // The landing page asks too; the browser's zone is offered, and the example is the real match, both ways, before anything is saved.
       await page.goto("/o/" + (await orgSlug(page, orgId)));
       await expect(note).toBeVisible({ timeout: 30_000 });
@@ -93,6 +120,9 @@ test.describe("the organisation's time zone, asked after landing", () => {
       const example = note.getByTestId("time-zone-note-example");
       await expect(example).toContainText(utc);
       await expect(example).toContainText(auckland);
+      // The step changed under the pressed button: focus is on the new step's heading (never the page), and the live region says it.
+      await expect(note.getByRole("heading"), "focus moves to the new step's heading").toBeFocused();
+      await expect(note.getByTestId("time-zone-note-status"), "the new step is announced").toContainText(auckland);
       expect(await orgTimezoneSql(orgId), "nothing is saved until it is confirmed").toBeNull();
       await expectNoHorizontalScroll(page);
       await note.getByTestId("time-zone-note-confirm").click();

@@ -107,6 +107,7 @@ describe.skipIf(!HAS_DB)("a gated format's card line names no plan, for every te
     expect(openKey, "premise: an ungated format above the plan's figure exists").toBeTruthy();
     const mount = () => {
       const h = renderIsland(DivisionBuilder, {
+        orgTz: "UTC",
         competitionId: "c1", orgSlug: "org", compSlug: "comp", sports: [BADMINTON], recentSports: ["badminton"], viewerPlan: "community",
         templateLocks: locks, entrantCap: { cap, community: true, proFigure: null },
       });

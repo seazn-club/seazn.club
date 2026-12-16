@@ -211,7 +211,7 @@ export function jointDivisionsFor(
   activeEntrantCounts: Record<string, number>,
   divisionSettings: Record<
     string,
-    { courts: string[]; tz: string; crossPersonClash?: "warn" | "hard" }
+    { courts: string[]; crossPersonClash?: "warn" | "hard" }
   >,
 ): JointDivision[] {
   return divisions.map((d) => {
@@ -231,7 +231,6 @@ export function jointDivisionsFor(
       // borrowed list would price capacity this division does not have and make
       // the by-name divergence check agree where it should warn.
       courts: s?.courts ?? [],
-      tz: s?.tz ?? "UTC",
       personClashBlocks: s?.crossPersonClash === "hard",
       movableFixtures: priced.movableFixtures.length,
       activeEntrants: priced.activeEntrants,
@@ -2423,6 +2422,7 @@ export function ScheduleBoard({
           onRefetch={() => router.refresh()}
           onProposalChange={setAiProposal}
           viewerPlan={viewerPlan}
+          tz={tz}
         />
       )}
 

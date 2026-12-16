@@ -195,7 +195,7 @@ let html: string | null = null;
 function builderHtml(): string {
   html ??= renderToStaticMarkup(
     <DictProvider dict={enUi as Dict} locale="en">
-      <DivisionBuilder competitionId="c1" orgSlug="org" compSlug="comp" sports={[BADMINTON]} recentSports={["badminton"]} viewerPlan="community" />
+      <DivisionBuilder orgTz="UTC" competitionId="c1" orgSlug="org" compSlug="comp" sports={[BADMINTON]} recentSports={["badminton"]} viewerPlan="community" />
     </DictProvider>,
   );
   return html;
@@ -259,7 +259,7 @@ const viewWith = (template: string, entrants: number, cap: CapInput) =>
 function renderBuilder(cap: CapInput, locale: (typeof LOCALES)[number]): string {
   return renderToStaticMarkup(
     <DictProvider dict={locale.ui as unknown as Dict} locale={locale.locale}>
-      <DivisionBuilder
+      <DivisionBuilder orgTz="UTC"
         competitionId="c1"
         orgSlug="org"
         compSlug="comp"

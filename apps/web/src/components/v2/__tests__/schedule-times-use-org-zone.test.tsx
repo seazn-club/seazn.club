@@ -4,7 +4,7 @@
 //
 // THE BUG THIS PINS. `<input type="datetime-local">` has no offset. Both panels
 // used to turn its value into an instant with `new Date(value)` and back with
-// `toLocalInput(iso)`, which resolves through whatever zone the BROWSER is in.
+// `toLocalInput(iso)` (since removed), which resolved through whatever zone the BROWSER is in.
 // The two errors cancel for one organiser — type 12:00, see 12:00 — so nothing
 // on screen looked wrong, while the instant actually stored was their noon, not
 // the venue's. The solver reads that instant on `orgTz` and schedules against a
@@ -27,7 +27,6 @@ import {
   toBlackoutDrafts,
 } from "../constraints-panel";
 import { SettingsPanel, StandaloneScheduleSettings } from "@/components/v2/board/settings-panel";
-import { toLocalInput } from "@/lib/schedule-board";
 import { zonedDateInput, zonedDateTimeInput } from "@/lib/zoned-datetime";
 import { propsOf, renderIsland } from "@/components/__tests__/_hook-harness";
 import { DictProvider } from "@/components/i18n/dict-provider";
@@ -139,8 +138,8 @@ describe("blackout windows resolve on the venue clock", () => {
     expect(propsOf(fieldNamed(island.tree(), label("constraints.blackout.to"))[0]!).value).toBe(
       VENUE_ONE_PM,
     );
-    // What the panel used to render for the same instant.
-    expect(toLocalInput(VENUE_NOON_ISO)).not.toBe(VENUE_NOON);
+    // What the panel used to render for the same instant: the process's own clock.
+    expect(zonedDateTimeInput(VENUE_NOON_ISO, PROCESS_TZ)).not.toBe(VENUE_NOON);
   });
 
   it("round-trips stored rows byte-for-byte through the editor", () => {
@@ -283,7 +282,7 @@ describe("play hours expand and prefill on the venue clock", () => {
     expect(propsOf(fieldNamed(island.tree(), label("boardset.playUntil"))[0]!).value).toBe("18:00");
     // Read in this process's own zone these windows are uniform too — just at
     // completely different hours. That is what the panel used to show.
-    expect(toLocalInput(VENUE_WINDOWS[0]!.from).slice(11)).not.toBe("09:00");
+    expect(zonedDateTimeInput(VENUE_WINDOWS[0]!.from, PROCESS_TZ).slice(11)).not.toBe("09:00");
   });
 
   it("expands typed hours into one window per venue day", async () => {
@@ -370,7 +369,6 @@ describe("guards — the premise these assertions rest on", () => {
     // A browser-zone implementation cannot satisfy the expectations above by
     // coincidence: the same instant reads as a different wall clock here.
     expect(zonedDateTimeInput(VENUE_NOON_ISO, PROCESS_TZ)).not.toBe(VENUE_NOON);
-    expect(toLocalInput(VENUE_NOON_ISO)).toBe(zonedDateTimeInput(VENUE_NOON_ISO, PROCESS_TZ));
     // And the venue zone is far enough out that the CALENDAR DAY moves too,
     // which is what the endAt assertions turn on.
     expect(zonedDateInput(BOARD_CONFIG.endAt!, ORG_TZ)).not.toBe(

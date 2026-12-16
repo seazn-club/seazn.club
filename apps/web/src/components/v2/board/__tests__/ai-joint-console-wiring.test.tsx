@@ -130,7 +130,6 @@ const DIVISIONS: JointDivision[] = [
     seq: 4,
     scheduleLocked: false,
     courts: ["Court 1", "Court 2"],
-    tz: "Europe/London",
     personClashBlocks: false,
     movableFixtures: 8,
     activeEntrants: 6,
@@ -141,7 +140,6 @@ const DIVISIONS: JointDivision[] = [
     seq: 11,
     scheduleLocked: false,
     courts: ["Court 1", "Court 3"],
-    tz: "Europe/London",
     personClashBlocks: true,
     movableFixtures: 120,
     activeEntrants: 40,
@@ -153,7 +151,6 @@ const DIVISIONS: JointDivision[] = [
     seq: 2,
     scheduleLocked: false,
     courts: ["Court 1"],
-    tz: "Europe/London",
     personClashBlocks: false,
     movableFixtures: 0,
     activeEntrants: 12,
@@ -165,7 +162,6 @@ const DIVISIONS: JointDivision[] = [
     seq: 9,
     scheduleLocked: true,
     courts: ["Court 1"],
-    tz: "Europe/London",
     personClashBlocks: false,
     movableFixtures: 30,
     activeEntrants: 10,
@@ -237,6 +233,7 @@ function mount(divisions: JointDivision[] = DIVISIONS, extra: Partial<ConsolePro
     fixtures: [],
     onClose: () => {},
     viewerPlan: "community" as const,
+    tz: "UTC",
     ...extra,
   } as ConsoleProps);
 }
@@ -1207,6 +1204,7 @@ describe("a stale board is pulled before the recovery button can charge for it a
       onClose: () => {},
       onRefetch,
       viewerPlan: "community" as const,
+      tz: "UTC",
     } as ConsoleProps));
 
     const ctx = await planned({ onRefetch });

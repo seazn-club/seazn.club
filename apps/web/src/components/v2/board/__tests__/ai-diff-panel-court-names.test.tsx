@@ -64,7 +64,7 @@ function plan(courtLabel: string): AiPlanResponse {
 function renderPanel(courtLabel: string, courtNames?: Record<string, string>): string {
   return renderToStaticMarkup(
     <DictProvider dict={enDict as unknown as Dict} locale="en">
-      <AiDiffPanel
+      <AiDiffPanel tz="UTC"
         plan={plan(courtLabel)}
         fixtures={fixtures}
         excluded={[]}

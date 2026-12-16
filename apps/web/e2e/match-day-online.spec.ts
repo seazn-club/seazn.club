@@ -820,18 +820,15 @@ test.describe("Match Day online - the Arbiter Panel's sequences", () => {
   const VENUE_CITY = "Tokyo"; // IANA's own name for the zone, typed from the zone id, not derived by the page
   const BROWSER_ZONE = "America/New_York";
   test.describe("a flag card reads its times in the venue's zone", () => {
-    test.use({ timezoneId: BROWSER_ZONE });
-    // The zone is the ORGANISATION's (a division has none of its own), and the org is shared with other specs: the test puts it back from a
-    // HOOK, never a `finally` - a Playwright timeout abandons the body but still runs hooks.
-    let restoreOrgZone: (() => Promise<void>) | null = null;
-    test.afterEach(async () => {
-      await restoreOrgZone?.();
-      restoreOrgZone = null;
-    });
+    // The zone is the ORGANISATION's (a division has none of its own), so the test sets it on an organisation of its OWN: the shared e2e
+    // organisation's zone is never written (other specs read it in parallel), and so there is nothing to put back.
+    test.use({ timezoneId: BROWSER_ZONE, storageState: BLANK });
     // T17B fix 2, D9 (measured live): a player connected from more than one place at the same time in the match. The flag is the sweep's job-5
     // note, seeded in the producer's format. Here: the card the organiser reads after the game, at every width, and "Mark as reviewed" closing it.
-    test("T17B fix 2 (D9): a finished board's 'more than one device at once' card - the count, when, and why; no sideways scroll at 320, 768 or 1280; Mark as reviewed closes it under the organiser's name", async ({ page, request }) => {
+    test("T17B fix 2 (D9): a finished board's 'more than one device at once' card - the count, when, and why; no sideways scroll at 320, 768 or 1280; Mark as reviewed closes it under the organiser's name", async ({ page }) => {
       test.setTimeout(240_000);
+      await ownOrg(page, "mdd9");
+      const request = page.request;
       const r = await seedRound(request, FOUR());
       const board = r.boards[0]!;
       await roundGameSql(board, { moves: LINE });
@@ -856,9 +853,7 @@ test.describe("Match Day online - the Arbiter Panel's sequences", () => {
             (${board.fixtureId}, ${r.orgId}, 'multiple_devices', ${board.home.personId},
              ${`2 camera connections at once for 340 s in the match: ${from.toISOString()} to ${to.toISOString()}; camera required`})`,
       );
-      // The venue's zone: the organisation's, put back after (registered BEFORE it is written).
-      const [{ timezone: previousZone }] = await withDb((sql) => sql<{ timezone: string | null }[]>`select timezone from organizations where id = ${r.orgId}`);
-      restoreOrgZone = () => withDb((sql) => sql`update organizations set timezone = ${previousZone} where id = ${r.orgId}`).then(() => undefined);
+      // The venue's zone: the organisation's, this test's own.
       await withDb((sql) => sql`update organizations set timezone = ${VENUE_ZONE} where id = ${r.orgId}`);
       await page.setViewportSize({ width: 1280, height: 900 });
       await page.goto(boardPanelUrl(r, board.fixtureId));

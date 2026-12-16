@@ -39,6 +39,7 @@ const SPORTS: SportOption[] = sportOptionsFrom(
 );
 const mount = () =>
   renderIsland(DivisionBuilder, {
+    orgTz: "UTC",
     competitionId: "c1",
     orgSlug: "org",
     compSlug: "comp",

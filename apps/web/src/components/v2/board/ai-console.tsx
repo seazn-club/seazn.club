@@ -9,7 +9,6 @@
 // state machine and gating; this component renders it and runs Phase A. Tasks
 // 12–16 flesh out the schedule / apply step bodies. The officials step below is
 // switched off (`AI_OFFICIALS_STEP`).
-import { DEFAULT_TZ } from "@/lib/tz";
 import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from "react";
 import { usePathname } from "next/navigation";
 import posthog from "posthog-js";
@@ -384,7 +383,7 @@ export function AiConsole({
   onPulse,
   entrantNames = {},
   courtNames = {},
-  tz = DEFAULT_TZ,
+  tz,
   viewerPlan,
 }: {
   divisionId: string;
@@ -418,9 +417,9 @@ export function AiConsole({
    *  `court_label` field actually carries. Optional/additive, same
    *  degrade-to-`courtPicker.unknownCourt` rule as a miss in the map. */
   courtNames?: Record<string, string>;
-  /** The ORGANISATION's zone (`settings.orgTz`): every time the proposal shows is read on it, never the browser's. Absent reads as
-   *  UTC, which is what an organisation with no zone set means. */
-  tz?: string;
+  /** The ORGANISATION's zone (`settings.orgTz`): every time the proposal shows is read on it, never the browser's. Required, so a
+   *  mount that forgets it is a type error and not a quiet UTC. */
+  tz: string;
   /** A saved officials AssignPolicy, if the division has one — sent with the run
    *  for a dry coverage preview (§2). No persisted policy source exists today
    *  (the officials/auto flow composes it ad-hoc from unsaved UI state), so the
@@ -840,6 +839,7 @@ export function AiConsole({
           officials,
           excludedFixtureIds: state.excludedFixtures,
           suggestions,
+          tz,
         });
       } catch {
         // `stagesApplied` deliberately UNSET: applyAiPlans returns outcomes
@@ -898,6 +898,7 @@ export function AiConsole({
       // The officials audit line records the brief the assignments came from.
       state.officialsPriorInstruction,
       state.schedulePlan,
+      tz,
     ],
   );
 
@@ -1464,7 +1465,7 @@ export function ScheduleStep({
   onPulse,
   entrantNames = {},
   courtNames = {},
-  tz = DEFAULT_TZ,
+  tz,
 }: {
   state: AiConsoleState;
   dispatch: (a: Parameters<typeof aiConsoleReducer>[1]) => void;
@@ -1483,9 +1484,9 @@ export function ScheduleStep({
   /** Court id -> display label — P9 review wave 1, finding 4. Threaded
    *  straight through to `AiDiffPanel`; see `AiConsole`'s own doc. */
   courtNames?: Record<string, string>;
-  /** The ORGANISATION's zone (`settings.orgTz`): every time the proposal shows is read on it, never the browser's. Absent reads as
-   *  UTC, which is what an organisation with no zone set means. */
-  tz?: string;
+  /** The ORGANISATION's zone (`settings.orgTz`): every time the proposal shows is read on it, never the browser's. Required, so a
+   *  mount that forgets it is a type error and not a quiet UTC. */
+  tz: string;
 }) {
   const plan = state.schedulePlan;
   const { events, flaggedIds } = useMemo(
@@ -1579,7 +1580,7 @@ export function OfficialsStep({
   onAdopt,
   onPulse,
   courtNames = {},
-  tz = DEFAULT_TZ,
+  tz,
 }: {
   state: AiConsoleState;
   dispatch: (a: Parameters<typeof aiConsoleReducer>[1]) => void;
@@ -1601,9 +1602,9 @@ export function OfficialsStep({
    *  legacy name (P9 review wave 3, finding #10). Optional/defaulted to
    *  `{}`, matching ScheduleStep's own `courtNames`. */
   courtNames?: Record<string, string>;
-  /** The ORGANISATION's zone (`settings.orgTz`): every time the proposal shows is read on it, never the browser's. Absent reads as
-   *  UTC, which is what an organisation with no zone set means. */
-  tz?: string;
+  /** The ORGANISATION's zone (`settings.orgTz`): every time the proposal shows is read on it, never the browser's. Required, so a
+   *  mount that forgets it is a type error and not a quiet UTC. */
+  tz: string;
 }) {
   const placements = (state.schedulePlan?.proposal ?? []).map((p) => ({
     fixture_id: p.fixture_id,

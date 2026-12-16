@@ -4,22 +4,25 @@ import "server-only";
 //
 //  - Only while the organisation has no valid zone (every time is then read in UTC), and only to people who may edit its settings: the
 //    same permission as `components/org-timezone.tsx`, whose PATCH /api/orgs/{id} the note saves through.
-//  - `example` is ONE real upcoming match, read only when the note is shown, so an organisation that has set its zone pays nothing. The
-//    note uses it to say "09:00 becomes 10:00" before anyone confirms. The matches themselves never move: only the clock they are read on.
+//  - `example` is ONE real match, read only when the note is shown, so an organisation that has set its zone pays nothing. The note uses
+//    it to say "09:00 becomes 10:00" before anyone confirms. It is the next match with a time still ahead; when none is ahead, the most
+//    recent one that has a time (played, in play or waiting for a decision - never a cancelled one), so an organisation whose matches are
+//    all behind it is still told what moves. The matches themselves never move: only the clock they are read on.
 import { withTenant } from "@/lib/db";
 import { isValidIana } from "@/lib/tz";
 import type { AuthCtx } from "@/server/api-v1/auth";
 
 export interface TimeZoneNoteData {
   orgId: string;
-  /** The moment (ISO) of the organisation's next match that has a time, or null when none has one. */
+  /** The moment (ISO) of the organisation's next match that has a time, else its most recent one, or null when none has a time. */
   example: string | null;
 }
 
-/** The next match with a time still ahead, over the organisation's live divisions: one row, by the division index. */
-async function nextMatchAt(auth: AuthCtx): Promise<string | null> {
+/** The next match with a time still ahead, else the most recent one with a time, over the organisation's live divisions: one row each,
+ *  by the division index. A cancelled match is no example of anything: nobody reads a time off it. */
+async function exampleMatchAt(auth: AuthCtx): Promise<string | null> {
   return withTenant(auth.orgId, async (tx) => {
-    const [row] = await tx<{ at: Date }[]>`
+    const [ahead] = await tx<{ at: Date }[]>`
       select f.scheduled_at as at
         from fixtures f
         join divisions d on d.id = f.division_id
@@ -29,7 +32,18 @@ async function nextMatchAt(auth: AuthCtx): Promise<string | null> {
          and f.scheduled_at > now()
        order by f.scheduled_at
        limit 1`;
-    return row ? new Date(row.at).toISOString() : null;
+    if (ahead) return new Date(ahead.at).toISOString();
+    const [behind] = await tx<{ at: Date }[]>`
+      select f.scheduled_at as at
+        from fixtures f
+        join divisions d on d.id = f.division_id
+       where d.org_id = ${auth.orgId}
+         and d.archived_at is null
+         and f.status <> 'cancelled'
+         and f.scheduled_at <= now()
+       order by f.scheduled_at desc
+       limit 1`;
+    return behind ? new Date(behind.at).toISOString() : null;
   });
 }
 
@@ -40,5 +54,5 @@ export async function timeZoneNoteFor(
   canEdit: boolean,
 ): Promise<TimeZoneNoteData | null> {
   if (!canEdit || isValidIana(org.timezone)) return null;
-  return { orgId: org.id, example: await nextMatchAt(auth) };
+  return { orgId: org.id, example: await exampleMatchAt(auth) };
 }

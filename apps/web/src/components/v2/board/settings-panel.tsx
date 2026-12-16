@@ -5,7 +5,7 @@
 // times: the auto pass and validator already refuse slots outside them, the
 // panel just never offered the knob.
 //
-// EVERY ABSOLUTE TIME HERE IS ON THE VENUE CLOCK (`orgTz`, #448), never the
+// EVERY ABSOLUTE TIME HERE IS ON THE ORGANISATION'S CLOCK (`orgTz`, #448), never the
 // browser's. `startAt`, the end DATE and the play-hours expansion are all read
 // out of and written back into instants through `@/lib/zoned-datetime`, which
 // takes the zone explicitly. It used to be `new Date(localInput)` /

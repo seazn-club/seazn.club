@@ -1,15 +1,15 @@
-// A venue zone in which the real clock reads local MIDDAY, and seeded times that cannot leave that day.
+// A zone in which the real clock reads local MIDDAY, and seeded times that cannot leave that day.
 //
 // Several Match Day specs seed fixtures "today, near now" (a match planned 20 minutes ago, one in 45, one in two hours) and then read
-// the board. "Today" for a division is its schedule-settings zone's day, so a seed that plans in UTC and clamps to the UTC day
-// (`Math.min(dayStart + 86_400_000 - 60_000, ...)`) is only honest while the run starts at least two hours before UTC midnight: at 23:55Z
-// every future offset clamps to the same 23:59 instant, the matches tie, and the board's order and its "Next on <court>" lines are no
-// longer the ones the test derives from the offsets (CI run 41548545074, 2026-11-03, "E2 items 1, 2, 3, 5, 7 (desktop)").
+// the board. "Today" is the ORGANISATION's day (a division has no time zone of its own), so a seed that plans in UTC and clamps to the UTC
+// day (`Math.min(dayStart + 86_400_000 - 60_000, ...)`) is only honest while the run starts at least two hours before UTC midnight: at
+// 23:55Z every future offset clamps to the same 23:59 instant, the matches tie, and the board's order and its "Next on <court>" lines are
+// no longer the ones the test derives from the offsets (CI run 41548545074, 2026-11-03, "E2 items 1, 2, 3, 5, 7 (desktop)").
 //
-// The offsets are not the free variable; THE ZONE IS. The division's schedule-settings `tz` is chosen by the seed, so choosing the
-// zone where "now" is local midday puts ~12 hours of room on each side of the day boundary at every hour of the real clock, and the
-// offsets can stay as large and as honest as they are. (`run-sheet.spec.ts` made the same move for the run sheet: `middayZoneFor`
-// there, amendment 4.) The ORGANISATION's zone, which labels the Match Day page and times the courts' opening hours, is untouched.
+// The offsets are not the free variable; THE ZONE IS. Choosing the zone where "now" is local midday puts ~12 hours of room on each side
+// of the day boundary at every hour of the real clock, and the offsets can stay as large and as honest as they are. The spec puts ITS
+// OWN organisation in that zone (`organizations.timezone`, one SQL update on an organisation it created) and never writes the shared
+// e2e organisation's, which every parallel spec in the run reads; a `tz` sent with a schedule-settings PUT is ignored and does nothing.
 //
 // `Etc/GMT±N` is POSIX-style and INVERTS THE SIGN: `Etc/GMT-5` is UTC+5. They are fixed-offset and DST-free on purpose, so a real zone's
 // seasonal shift cannot move the midday anchor out from under the seed.

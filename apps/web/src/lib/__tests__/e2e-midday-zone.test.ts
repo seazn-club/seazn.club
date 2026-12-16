@@ -129,14 +129,17 @@ describe("match-day.spec.ts is wired to it", () => {
     expect(SPEC).not.toContain("86_400_000");
   });
 
-  it("every seed that plans times schedules its division in the midday zone, not UTC (four seeds)", () => {
-    // `tz: zone` PUTs: the board seed, the sport seed, E2's divisions and the tiny seed.
-    const zoned = SPEC.match(/schedule-settings`, "PUT", \{\s*tz: zone/g) ?? [];
-    expect(zoned.length, "schedule-settings PUTs that plan in the midday zone").toBe(4);
-    // The one remaining UTC PUT seeds a match with NO planned time at all (the no-court seed), so there is no day to straddle.
-    const utc = SPEC.match(/schedule-settings`, "PUT", \{\s*tz: "UTC"/g) ?? [];
-    expect(utc.length).toBe(1);
-    expect(SPEC.match(/middayZoneFor\(now\)/g)?.length, "one zone per seed").toBe(4);
+  it("every test runs on its own organisation in the midday zone, and no seed sends a division zone (four seeds)", () => {
+    // A division has no zone of its own: its day is the ORGANISATION's, so ONE fixture puts each test's own organisation in the midday
+    // zone (the shared e2e organisation's is never written), and a `tz` in a schedule-settings PUT would be ignored.
+    const orgZone = SPEC.match(/update organizations set timezone = \$\{middayZoneFor\(Date\.now\(\)\)\}/g) ?? [];
+    expect(orgZone.length, "the one fixture that puts each test's organisation in the midday zone").toBe(1);
+    const puts = SPEC.match(/schedule-settings`, "PUT"/g) ?? [];
+    expect(puts.length, "anti-vacuity: the seeds' schedule-settings PUTs were found").toBe(5);
+    const withZone = SPEC.match(/schedule-settings`, "PUT", \{\s*tz:/g) ?? [];
+    expect(withZone.length, "PUTs that still send a division zone").toBe(0);
+    // The four seeds that plan times each work out their own window in that zone.
+    expect(SPEC.match(/middayZoneFor\(now\)/g)?.length, "one window per seed").toBe(4);
   });
 });
 
@@ -213,10 +216,10 @@ describe("no e2e file carries the UTC-day clamp or its own copy of the midday zo
     expect(offenders).toEqual([]);
   });
 
-  // PB3 re-review: `tz: zone` in the two walkthroughs was unpinned - reverting a PUT to `tz: "UTC"` left every guard green while the
-  // seeded instants went back to straddling the UTC day. Every schedule-settings PUT in each file plans in the zone, and the count is
-  // pinned so a new PUT has to say which zone it is in.
-  it("every schedule-settings PUT in the walkthroughs that seed today plans in the midday zone (tz: zone), none in UTC", () => {
+  // PB3 re-review: reverting the seed's zone to UTC left every guard green while the seeded instants went back to straddling the UTC
+  // day. A division has no zone of its own, so the walkthroughs put THEIR OWN organisation in the midday zone with one SQL update (never
+  // the shared e2e organisation), and send no division zone: a `tz` in a schedule-settings PUT is ignored.
+  it("the walkthroughs that seed today put their own organisation in the midday zone, once, and send no division zone", () => {
     let checked = 0;
     for (const [file, expected] of [
       ["e2e/walkthrough/competitions-home.spec.ts", 1],
@@ -224,13 +227,14 @@ describe("no e2e file carries the UTC-day clamp or its own copy of the midday zo
     ] as const) {
       const src = readFileSync(resolve(WEB, file), "utf8");
       const puts = src.match(/schedule-settings`,\s*"PUT"/g) ?? [];
-      const zoned = src.match(/schedule-settings`,\s*"PUT",\s*\{\s*tz:\s*zone\b/g) ?? [];
+      const zoned = src.match(/update organizations set timezone = \$\{zone\}/g) ?? [];
       expect(puts.length, `${file}: schedule-settings PUTs`).toBe(expected);
-      expect(zoned.length, `${file}: PUTs that plan in the midday zone`).toBe(expected);
+      expect(zoned.length, `${file}: the organisation is put in the midday zone`).toBe(expected);
+      expect(src, `${file}: no division zone sent`).not.toMatch(/schedule-settings`,\s*"PUT",\s*\{\s*tz:/);
       expect(src, `${file}: no UTC zone left in the seed`).not.toMatch(/tz:\s*"UTC"/);
       checked += zoned.length;
     }
-    expect(checked, "anti-vacuity: both PUTs were checked").toBe(2);
+    expect(checked, "anti-vacuity: both seeds were checked").toBe(2);
   });
 
   it("the specs that plan 'today' use the shared helper (read from their imports)", () => {

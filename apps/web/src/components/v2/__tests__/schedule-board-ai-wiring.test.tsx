@@ -11,9 +11,9 @@
 //     the rung, so this UNDER-QUOTES.
 //   * `competition?.divisionSettings ?? {}` → `{}` — every division priced at 0
 //     courts (under-quotes again), AND three joint-only disclosures fail open:
-//     the "courts are matched by name only" warning goes quiet, the timezone
-//     spread collapses to one "UTC", and `personClashBlocks` goes false, so the
-//     console stops saying the apply will REFUSE a person clash.
+//     the "courts are matched by name only" warning goes quiet, and
+//     `personClashBlocks` goes false, so the console stops saying the apply
+//     will REFUSE a person clash.
 //
 // The e2e cannot see either: against its seed the mutated sizes land on the
 // same side of the rung threshold, so every `data-ai-line-rung` assertion still
@@ -258,7 +258,7 @@ describe("the joint console is handed the board's own money numbers", () => {
   it("prices each division on ITS OWN entrants, courts and fixtures", () => {
     // The single assertion both surviving mutations die on. Every field differs
     // per division, so neither a flattened `activeEntrantCounts` (all zero) nor
-    // a flattened `divisionSettings` (no courts, one UTC, nothing blocking) can
+    // a flattened `divisionSettings` (no courts, nothing blocking) can
     // reproduce this list.
     const { props } = jointDivisions();
     expect(props.divisions).toEqual([
@@ -268,7 +268,6 @@ describe("the joint console is handed the board's own money numbers", () => {
         seq: 4,
         scheduleLocked: false,
         courts: ["Court 1", "Court 2"],
-        tz: "Europe/London",
         personClashBlocks: false,
         movableFixtures: 3,
         activeEntrants: 6,
@@ -279,7 +278,6 @@ describe("the joint console is handed the board's own money numbers", () => {
         seq: 11,
         scheduleLocked: false,
         courts: ["Court 1", "Court 2", "Court 3"],
-        tz: "America/New_York",
         personClashBlocks: true,
         movableFixtures: 2,
         activeEntrants: 40,
@@ -290,7 +288,6 @@ describe("the joint console is handed the board's own money numbers", () => {
         seq: 7,
         scheduleLocked: true,
         courts: ["Court 9"],
-        tz: "Australia/Sydney",
         personClashBlocks: false,
         movableFixtures: 1,
         activeEntrants: 18,
@@ -316,19 +313,25 @@ describe("the joint console is handed the board's own money numbers", () => {
     expect(entrants.map(([, n]) => n)).not.toEqual([64, 64, 64]);
   });
 
-  it("carries each division's own courts, timezone and clash rule", () => {
-    // Four safety surfaces on one prop: courts price the run AND drive the
-    // by-name divergence warning, tz drives the mixed-zone disclosure, and
-    // `personClashBlocks` is what tells the organiser the apply will REFUSE.
+  it("carries each division's own courts and clash rule", () => {
+    // Two safety surfaces on one prop: courts price the run AND drive the
+    // by-name divergence warning, and `personClashBlocks` is what tells the
+    // organiser the apply will REFUSE.
     const { props } = jointDivisions();
     const settings = (
-      props.divisions as { id: string; courts: string[]; tz: string; personClashBlocks: boolean }[]
-    ).map((d) => ({ id: d.id, courts: d.courts, tz: d.tz, blocks: d.personClashBlocks }));
+      props.divisions as { id: string; courts: string[]; personClashBlocks: boolean }[]
+    ).map((d) => ({ id: d.id, courts: d.courts, blocks: d.personClashBlocks }));
     expect(settings).toEqual([
-      { id: "d1", courts: ["Court 1", "Court 2"], tz: "Europe/London", blocks: false },
-      { id: "d2", courts: ["Court 1", "Court 2", "Court 3"], tz: "America/New_York", blocks: true },
-      { id: "d3", courts: ["Court 9"], tz: "Australia/Sydney", blocks: false },
+      { id: "d1", courts: ["Court 1", "Court 2"], blocks: false },
+      { id: "d2", courts: ["Court 1", "Court 2", "Court 3"], blocks: true },
+      { id: "d3", courts: ["Court 9"], blocks: false },
     ]);
+  });
+
+  it("hands the console the organisation's zone, which the apply's save-point label reads", () => {
+    // The ONE zone there is (`settings.orgTz`): the console reads it for the label it stamps on the save point an apply makes.
+    const { props } = jointDivisions();
+    expect(props.tz).toBe(SETTINGS.orgTz);
   });
 
   it("falls back per division, not board-wide, when a settings row is missing", () => {
@@ -340,11 +343,11 @@ describe("the joint console is handed the board's own money numbers", () => {
         competition: { id: "c1", divisionSettings: { d2: DIVISION_SETTINGS.d2 } },
       }),
     );
-    const rows = props.divisions as { id: string; courts: string[]; tz: string }[];
-    expect(rows.map((d) => [d.id, d.courts, d.tz])).toEqual([
-      ["d1", [], "UTC"],
-      ["d2", ["Court 1", "Court 2", "Court 3"], "America/New_York"],
-      ["d3", [], "UTC"],
+    const rows = props.divisions as { id: string; courts: string[] }[];
+    expect(rows.map((d) => [d.id, d.courts])).toEqual([
+      ["d1", []],
+      ["d2", ["Court 1", "Court 2", "Court 3"]],
+      ["d3", []],
     ]);
   });
 

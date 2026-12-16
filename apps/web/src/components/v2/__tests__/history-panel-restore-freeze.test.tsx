@@ -79,6 +79,7 @@ interface PanelProps {
   scheduleLocked: boolean;
   canEdit: boolean;
   viewerPlan: "community";
+  tz: string;
 }
 
 /** Mount the real island with `rows` save points and let both fetches settle.
@@ -92,6 +93,7 @@ async function render(scheduleLocked: boolean, rows = CHECKPOINTS) {
     path.endsWith("/history") ? { watermark: 1, seq: 2, events: [] } : rows,
   );
   const island = renderIsland<PanelProps>((props: PanelProps) => HistoryPanel(props), {
+    tz: "UTC",
     divisionId: "d1",
     scheduleLocked,
     canEdit: true,

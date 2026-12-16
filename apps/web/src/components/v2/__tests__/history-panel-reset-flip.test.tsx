@@ -43,13 +43,14 @@ interface PanelProps {
   scheduleLocked: boolean;
   canEdit: boolean;
   viewerPlan: "community";
+  tz: string;
 }
 
 /** The panel rendered over `history`, settled, as a signature of everything it draws: every element's type, test id, disabled state and text. */
 async function panelOver(divisionId: string, history: unknown): Promise<{ signature: string; undo: string }> {
   apiV1.mockReset();
   apiV1.mockImplementation(async (path: string) => (path.endsWith("/history") ? history : []));
-  const island = renderIsland<PanelProps>((props: PanelProps) => HistoryPanel(props), { divisionId, scheduleLocked: false, canEdit: true, viewerPlan: "community" });
+  const island = renderIsland<PanelProps>((props: PanelProps) => HistoryPanel(props), { divisionId, scheduleLocked: false, canEdit: true, viewerPlan: "community", tz: "UTC" });
   for (let i = 0; i < 4; i++) await new Promise((r) => setTimeout(r, 0));
   const name = (el: ReactElement) => (typeof el.type === "string" ? el.type : ((el.type as { name?: string }).name ?? "component"));
   const tree = island.tree();

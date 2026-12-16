@@ -32,6 +32,8 @@ import { listSheetCourts, listSheetDays } from "@/server/usecases/scorer-sheets"
 import { defaultSheetDay, localDateOf } from "@/lib/scorer-sheets";
 import { resolveLocale } from "@/lib/resolve-locale";
 import { getDictionary, t } from "@/lib/i18n";
+import { OrgTimeZoneNote } from "@/components/org-time-zone-note";
+import { timeZoneNoteFor } from "@/server/usecases/org-time-zone-note";
 
 export default async function CompetitionSchedulePage({
   params,
@@ -44,6 +46,9 @@ export default async function CompetitionSchedulePage({
   // The ONE zone (#448): the organisation's, else UTC. Every day, time and typed date/time on this board is read in it - a division
   // has no zone of its own, so the divisions of one competition never disagree about what a time means on the shared grid.
   const orgTz = resolveVenueTz(page.org.timezone);
+  // The same note as the organisation's landing page and the division's Schedule tab, while no time zone is set: every time on this
+  // board is read in UTC until then. Same loader, same permission (an editor of the organisation).
+  const zoneNote = await timeZoneNoteFor(auth, page.org, canEdit);
   const id = page.competition.id;
   const [competition, planKey] = await Promise.all([
     getCompetition(auth, id),
@@ -191,6 +196,8 @@ export default async function CompetitionSchedulePage({
         <h1 className="page-title mt-1 mb-4 min-w-0 max-w-full">
           {t(dict, "comp.schedule.title", { name: competition.name })}
         </h1>
+
+        {zoneNote && <OrgTimeZoneNote orgId={zoneNote.orgId} example={zoneNote.example} />}
 
         {/* #385: the AI rung weights and token budgets, resolved HERE — this is
             a server component, and `resolveRungConfig` reads AI_RUNG_* through a

@@ -199,23 +199,6 @@ export function daySlots(fromMs: number, toMs: number, slotMinutes: number): num
   return out;
 }
 
-/**
- * An instant as a `datetime-local` value on the BROWSER's clock.
- *
- * NOT for anything the scheduler consumes. A time the organiser types for a
- * VENUE — a blackout, the board's start, play hours — means the venue's wall
- * clock, and resolving it here would store an instant off by the offset between
- * the two zones (#448: `settings.orgTz` is the governing clock). Those fields go
- * through `@/lib/zoned-datetime`, which takes the zone explicitly. What is left
- * here is the fixture move panel, where the organiser is looking at a time
- * already rendered in their own zone.
- */
-export function toLocalInput(iso: string | Date): string {
-  const d = new Date(iso);
-  const pad = (n: number) => String(n).padStart(2, "0");
-  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
-}
-
 // ---------------------------------------------------------------------------
 // Daily play hours ⇄ session windows (PROMPT-33 follow-up). The engine takes
 // ABSOLUTE {from,to} intervals; organisers think "we play 09:00–18:00". These

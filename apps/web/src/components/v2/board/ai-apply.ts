@@ -20,14 +20,17 @@ import type { AiApplyMeta, AiPlanResponse, PutScheduleSettings, ScheduleConfig ,
 export const AI_APPLY_MODEL = "claude-sonnet-5";
 
 /** Prefix for the AI accept flow's undo anchor. Each apply gets its own,
- *  stamped with the local date and time — an unlabelled "before-ai" could not
- *  say WHICH run it preceded, which is the whole point of a restore target. */
+ *  stamped with the date and time on the organisation's clock — an unlabelled
+ *  "before-ai" could not say WHICH run it preceded, which is the whole point of
+ *  a restore target. */
 export const AI_CHECKPOINT_PREFIX = "Before AI";
 
-/** e.g. "Before AI · 20 Jul 2026, 13:05". Local time on purpose: the organiser
- *  reads this next to a wall clock, not a server log. */
-export function aiCheckpointLabel(at: Date = new Date()): string {
+/** e.g. "Before AI · 20 Jul 2026, 13:05", read on the organisation's zone `tz`
+ *  (the one clock every page shows), not the browser's: the same save point
+ *  reads the same time to everyone who opens the list. */
+export function aiCheckpointLabel(tz: string, at: Date = new Date()): string {
   const stamp = at.toLocaleString(undefined, {
+    timeZone: tz,
     day: "numeric",
     month: "short",
     year: "numeric",
@@ -78,6 +81,8 @@ export interface ApplyAiInput {
    *  when nothing is ticked. */
   suggestions: PutScheduleSettings | null;
   checkpointLabel?: string;
+  /** The organisation's time zone: the clock the default checkpoint label reads. */
+  tz: string;
 }
 
 export interface ApplyOutcome {
@@ -207,7 +212,7 @@ export function mergeConstraintSuggestions(
  */
 export async function applyAiPlans(input: ApplyAiInput, api: ApplyApi = apiV1): Promise<ApplyOutcome> {
   const excluded = new Set(input.excludedFixtureIds);
-  const label = input.checkpointLabel ?? aiCheckpointLabel();
+  const label = input.checkpointLabel ?? aiCheckpointLabel(input.tz);
 
   // 1. Checkpoint first — the anchor the success toast's Undo restores to.
   //
