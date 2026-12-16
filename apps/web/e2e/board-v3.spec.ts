@@ -499,7 +499,7 @@ test.describe.serial("board v3 (PROMPT-33)", () => {
 
     await page.goto(`${boardUrl}?d=${d0.slug}`);
     // Board density on desktop: grid slots become tabbable once picked.
-    await page.getByRole("button", { name: "Board", exact: true }).click();
+    await page.getByRole("button", { name: "Grid", exact: true }).click();
 
     const trayFixture = page
       .locator("aside[aria-label='Unscheduled fixtures'] [data-fixture-id] button[aria-pressed]")
