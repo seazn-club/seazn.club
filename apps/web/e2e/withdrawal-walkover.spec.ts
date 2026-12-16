@@ -90,13 +90,15 @@ async function heldSemi(r: APIRequestContext) {
   return { divisionId: div.data!.id, compSlug: comp.data!.slug, divSlug: div.data!.slug, sf, nameOf, finalNo };
 }
 
-async function withdrawThroughTheScreen(page: Page, name: string): Promise<void> {
+async function withdrawThroughTheScreen(page: Page, name: string, sentence: string): Promise<void> {
   const row = page.locator("tbody tr").filter({ hasText: name });
   await expect(row, `one entrants row for ${name}`).toHaveCount(1, { timeout: STEP_MS });
   await row.getByTestId("entrant-row-withdraw").click();
   const dialog = page.getByRole("alertdialog");
   await expect(dialog).toBeVisible({ timeout: STEP_MS });
   await expect(dialog).toContainText(name);
+  // #254: before the button is pressed the dialog says, in one sentence, what withdrawing does to THIS entrant's matches.
+  await expect(dialog.getByTestId("withdraw-effect-line"), "the dialog's one sentence").toHaveText(sentence, { timeout: STEP_MS });
   const go = dialog.getByRole("button", { name: ui("confirm.withdrawEntrant.label"), exact: true });
   await expect(go).toBeEnabled({ timeout: STEP_MS });
   await go.click();
@@ -113,7 +115,9 @@ test.describe("W2b — a withdrawal walks a held knockout line over (X-WD-1)", (
     const staying = sf.home_entrant_id!;
 
     await page.goto(await divisionPath(request, divisionId, "?tab=entrants"));
-    await withdrawThroughTheScreen(page, nameOf.get(leaving)!);
+    // Her only seated line is the held semi (needs_decision): 0 played of 1, and the withdrawal walks that one line over (X-WD-1), so the sentence counts it.
+    const effectSentence = ui("withdrawal.effect.walkovers.one").replace("{name}", nameOf.get(leaving)!).replace("{played}", "0").replace("{total}", "1");
+    await withdrawThroughTheScreen(page, nameOf.get(leaving)!, effectSentence);
 
     // The server's record: a walkover to the remaining side, reason withdrew (the stored fact the tag reads).
     await expect.poll(async () => (await read(request, sf.id)).status, { timeout: STEP_MS }).toBe("forfeited");

@@ -183,8 +183,9 @@ const RULES: RouteRule[] = [
   { method: "PATCH", path: "/entrants/:id", scope: "manage", pin: "entrant" },
   { method: "DELETE", path: "/entrants/:id", scope: "manage", pin: "entrant" },
   { method: "POST", path: "/entrants/:id/withdraw", scope: "manage", pin: "entrant" },
-  // W5 T8b (ruling 289): what a withdrawal or disqualification WOULD do, read-only (the organiser's confirmation)
-  { method: "GET", path: "/entrants/:id/withdrawal-preview", scope: "read", pin: "entrant" },
+  // W5 T8b (ruling 289): what a withdrawal or disqualification WOULD do, read-only (the organiser's confirmation). #254: asked with the SAME
+  // permission as the withdrawal it previews (`manage`, as POST /entrants/:id/withdraw above), so no key can read a consequence it could not cause.
+  { method: "GET", path: "/entrants/:id/withdrawal-preview", scope: "manage", pin: "entrant" },
   { method: "POST", path: "/entrants/:id/roster/sync", scope: "manage", pin: "entrant" },
 
   // fixtures — events + state are the scoreboard surface

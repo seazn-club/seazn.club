@@ -11,6 +11,10 @@ When someone drops out, **Withdraw** removes them without breaking the draw. Wha
 
 On the **Entrants** tab, each active row has **Withdraw** and **Disqualify**. Before the division starts, rows have **Withdraw** and **Delete** instead. A started division whose format closes the list shows a banner saying the entrant list is locked and that withdrawals still work. A format that keeps taking late players shows no such banner. [A division's life](/help/divisions/lifecycle) lists who can still join each format.
 
+## What the dialog tells you first
+
+**Withdraw** asks you to confirm, and before you do it says in one sentence what will happen to this entrant's matches. For example: "Asha Rao has played 2 of 4. Their results stand, and the 2 matches still to play become walkovers for their opponents." Under half played in a league or group, it says all their matches are voided instead. The sentence comes from the same rule the withdrawal then applies, so it is what you get. While the app works it out the dialog says so, and **Withdraw entrant** stays pressable. If the app cannot work it out, in an Americano or Mexicano, or where a lucky loser may take the place, the dialog gives the general rule for the format instead. For someone the app can remove cleanly, because nobody has played their matches, it also points to **Remove (added by mistake)**.
+
 ## What happens to their fixtures
 
 - **League and group tables.** The app counts how many of their fixtures were already played.

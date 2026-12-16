@@ -14,6 +14,7 @@ import { createElement, type ReactElement, type ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { propsOf, renderIsland, textOf } from "@/components/__tests__/_hook-harness";
 import { EntrantsPanel, type EntrantsPanelEligibility } from "@/components/v2/entrants-panel";
+import { WithdrawalEffect } from "@/components/v2/withdrawal-effect";
 import type { EffectiveEntrantModel } from "@seazn/engine/sport";
 import en from "@/dictionaries/en/ui.json";
 
@@ -159,10 +160,17 @@ describe("Entrants row: Disqualify sends the disqualification (ruling 258)", () 
     await (propsOf(byTestid(row, "entrant-row-withdraw")[0]!).onClick as () => Promise<void>)();
     expect(writes()).toEqual([{ url: "/api/v1/entrants/e1/withdraw", options: { method: "POST", json: {} } }]);
     expect(confirmMock.mock.calls[0]![0]).toMatchObject({ title: "Withdraw Rohan Nair?" });
-    // When the consequence cannot be read, the two confirms say the same thing about the matches: Disqualify's body CONTAINS
-    // the body Withdraw sent (one key), under the "could not be read" notice.
-    const withdrawBody = (confirmMock.mock.calls[0]![0] as { body: string }).body;
-    expect(withdrawBody, "premise: Withdraw sent its own long body").toBe(WITHDRAW_BODY);
+    // #254: Withdraw's body is now the per-entrant sentence (`WithdrawalEffect`), which reads this entrant's WITHDRAWN preview as the dialog opens;
+    // the long policy paragraph is its fallback. When the Disqualify consequence cannot be read, its body CONTAINS that same paragraph (one key),
+    // under the "could not be read" notice.
+    const withdrawBody = WITHDRAW_BODY;
+    const sent = (confirmMock.mock.calls[0]![0] as { body: { type: unknown; props: { read: () => Promise<unknown> } } }).body;
+    expect(sent.type, "Withdraw's body is the per-entrant sentence").toBe(WithdrawalEffect);
+    await sent.props.read();
+    expect(calls().filter((c) => c.url.includes("withdrawal-preview")).map((c) => c.url), "read for THIS entrant, as a withdrawal").toEqual([
+      "/api/v1/entrants/e1/withdrawal-preview?as=withdrawn",
+    ]);
+    wire.calls.length = 0;
     expect(WITHDRAW_BODY.length, "premise: the policy paragraph is long, not a stub").toBeGreaterThan(200);
     confirmMock.mockClear();
     confirmMock.mockImplementation(async () => false);

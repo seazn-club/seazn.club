@@ -48,6 +48,7 @@ import {
 import { requiresDob, requiresGender, type EligibilityIssue } from "@/lib/registration-rules";
 import { EligibilityOverrideDialog } from "@/components/v2/eligibility-override-dialog";
 import { disqualifyConfirmBody, type ConsequenceState } from "@/components/v2/withdrawal-consequence";
+import { WithdrawalEffect } from "@/components/v2/withdrawal-effect";
 import type { WithdrawalPreview } from "@/lib/withdrawal-consequence";
 import { swissDoorRefusalText } from "@/lib/swiss-door-refusal";
 import {
@@ -994,10 +995,21 @@ export function EntrantsPanel({
                     }}
                     onWithdraw={async () => {
                       // Withdrawal mid-tournament does fixture surgery (spec 05
-                      // §5) — spell out the policy before firing.
+                      // §5) — spell out what it does to THIS entrant before firing (#254): one sentence from the cascade's own decision
+                      // (`WithdrawalEffect`), read while the dialog is already open, never in the way of the button. An americano or mexicano
+                      // seats people, which the preview does not cover: the general words stand there.
                       const ok = await confirmDialog({
                         title: msg("confirm.withdrawEntrant.title", { name: e.display_name }),
-                        body: msg("confirm.withdrawEntrant.body"),
+                        body: rotatesPlayers ? (
+                          msg("confirm.withdrawEntrant.body")
+                        ) : (
+                          <WithdrawalEffect
+                            read={() => apiV1<unknown>(`/api/v1/entrants/${e.id}/withdrawal-preview?as=withdrawn`)}
+                            t={msg as (k: string, v?: Record<string, string | number>) => string}
+                            plural={msgPlural}
+                            removable={removableIds?.includes(e.id) === true}
+                          />
+                        ),
                         confirmLabel: msg("confirm.withdrawEntrant.label"),
                         tone: "danger",
                       });

@@ -43,6 +43,9 @@ export interface WithdrawalPreview {
    *  a bracket match (W4: the bracket's own forfeit). The confirmation then shows no consequence block. */
   cascade: boolean;
   stages: WithdrawalPreviewStage[];
+  /** Present (true) when the answer leaves something out - an americano or mexicano stage (not previewed), a lucky loser who may take her
+   *  seat, or a vacant final that becomes a double walkover. `withdrawalEffectOf` then says nothing specific. */
+  partial?: true;
 }
 
 export const WITHDRAWAL_CONSEQUENCE_KEYS = [
@@ -125,6 +128,7 @@ export function isWithdrawalPreview(x: unknown): x is WithdrawalPreview {
   if (typeof x.entrant_id !== "string" || typeof x.name !== "string") return false;
   if (x.as !== "withdrawn" && x.as !== "disqualified") return false;
   if (typeof x.started !== "boolean" || typeof x.cascade !== "boolean" || !Array.isArray(x.stages)) return false;
+  if (x.partial !== undefined && x.partial !== true) return false;
   return x.stages.every(
     (s: unknown) =>
       isRecord(s) && typeof s.stage_id === "string" && typeof s.stage_kind === "string" && typeof s.mode === "string" && MODES.has(s.mode) &&
@@ -150,4 +154,55 @@ export function consequenceSentences(lines: readonly ConsequenceLine[], t: TFn, 
     }
     return t(l.key, { ...l.vars, list });
   });
+}
+
+// --- the Withdraw dialog's one sentence (#254, owner decision D7: "played 2 of 4, so 2 matches become walkovers") -------------------------------------------
+
+/** What a WITHDRAWAL does to this entrant's matches, summed over the stages the preview lists. `voided` is an under-half league or group (every
+ *  match they touched is struck, as if they never entered); `walkovers` is everything else that changes (a table's remaining matches at half or more,
+ *  every Swiss board, a bracket's open lines); `none` is a withdrawal that touches no match (before Start, or nothing left to play). */
+export interface WithdrawalEffect {
+  effect: "voided" | "walkovers" | "none";
+  /** Her matches with a recorded result. */
+  played: number;
+  /** Her matches so far: played + still to play. */
+  total: number;
+  /** The matches the effect names: all of `total` when voided, the ones still to play when walkovers, 0 when none. */
+  matches: number;
+}
+
+/**
+ * The effect of withdrawing, from the cascade's own decision as `previewWithdrawal` carries it - never a count of this module's own.
+ * Null where one plain sentence would not be true: the preview is `partial`, or two stages settle her in different ways (a league that voids and
+ * a bracket that walks over), or it is an entrant who has already left. The caller then keeps the general words.
+ */
+export function withdrawalEffectOf(preview: WithdrawalPreview): WithdrawalEffect | null {
+  // `cascade: false` is an entrant who has already left: the dialog is never offered for one, so there is no sentence to give.
+  if (preview.partial === true || !preview.cascade) return null;
+  if (!preview.started) return { effect: "none", played: 0, total: 0, matches: 0 };
+  let played = 0;
+  let total = 0;
+  let voided = 0;
+  let walkovers = 0;
+  for (const s of preview.stages) {
+    played += s.played;
+    total += s.scheduled;
+    if (s.mode === "expunge") voided += s.scheduled;
+    else walkovers += s.pending.length;
+  }
+  if (voided > 0 && walkovers > 0) return null;
+  if (voided > 0) return { effect: "voided", played, total, matches: voided };
+  if (walkovers > 0) return { effect: "walkovers", played, total, matches: walkovers };
+  return { effect: "none", played, total, matches: 0 };
+}
+
+type PluralFn = (key: string, count: number, vars?: Record<string, string | number>) => string;
+
+/** The one sentence the Withdraw dialog shows for `preview`, or null when it cannot say (see `withdrawalEffectOf`). */
+export function withdrawalEffectLine(preview: WithdrawalPreview, t: TFn, plural: PluralFn): string | null {
+  const e = withdrawalEffectOf(preview);
+  if (e === null) return null;
+  if (e.effect === "none") return t(preview.started ? "withdrawal.consequence.noRemaining" : "withdrawal.consequence.notStarted", { name: preview.name });
+  const vars = { name: preview.name, played: e.played, total: e.total };
+  return plural(e.effect === "voided" ? "withdrawal.effect.voided" : "withdrawal.effect.walkovers", e.matches, vars);
 }
