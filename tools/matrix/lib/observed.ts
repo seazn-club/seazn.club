@@ -219,10 +219,15 @@ export function isTerminal(status: string): boolean {
 }
 
 /** The generic codes api-v1's `statusCode()` stamps on an error that carried
- *  no code of its own (apps/web/src/server/api-v1/http.ts). Pinned against that
- *  function's text by invariants.test.ts. */
+ *  no code of its own (apps/web/src/server/api-v1/http.ts), plus the generic codes
+ *  http.ts's catch-all hands `errorResponse` directly. Pinned against that
+ *  function's text and those literals by invariants.test.ts.
+ *  TEMPORARILY_UNAVAILABLE (G4 T3): the 503 a database blip answers. It is a 5xx, so
+ *  `isNamedRefusal` never reads it as a refusal; it is listed here because it is a
+ *  stamp of the envelope, not a domain reason. */
 export const GENERIC_ERROR_CODES: readonly string[] = Object.freeze([
   "VALIDATION", "UNAUTHENTICATED", "PAYMENT_REQUIRED", "FORBIDDEN", "NOT_FOUND", "CONFLICT", "RATE_LIMITED", "INTERNAL", "ERROR",
+  "TEMPORARILY_UNAVAILABLE",
 ]);
 
 /** A refusal NAMES its reason: a 4xx carrying a domain code (FORMAT_LOCKED,

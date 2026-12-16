@@ -1258,4 +1258,25 @@ describe("conflict ceiling", () => {
     expect(outcome).toMatchObject({ kind: "stayed-queued", reason: "network" });
     expect(await peekInOrder(store)).toHaveLength(1); // the tap is NOT lost
   });
+
+  // G4 #266/#269: a 5xx or a write that timed out is the SERVER failing. Kept exactly like a network failure (never
+  // dead-lettered, at the first send or the resend, whatever the counters), but named for what it is so the pad can say
+  // "Saving is slow" instead of "Offline".
+  it("a server failure is kept and named `server`, on the FIRST send and on the RESEND, past every ceiling", async () => {
+    const down: AppendCallResult = { kind: "server-error", message: "deploying" };
+    const reasons: string[] = [];
+    for (const [key, wire] of [
+      ["s1", fakeTransport({ appendScript: { s1: [down] } }).transport],
+      ["s2", conflictTwiceOn("s2", down).transport],
+    ] as const) {
+      const store = memoryQueueStore();
+      const pending = event(key, { expectedSeq: 5, attempts: 500, conflictPasses: 5 });
+      await store.put(pending);
+      const outcome = await sendOne(wire, store, "fx-1", pending, ME);
+      expect(outcome).toMatchObject({ kind: "stayed-queued" });
+      if (outcome.kind === "stayed-queued") reasons.push(outcome.reason);
+      expect(await peekInOrder(store), "the tap is NOT lost").toHaveLength(1);
+    }
+    expect(reasons, "anti-vacuity: both sends were judged").toEqual(["server", "server"]);
+  });
 });

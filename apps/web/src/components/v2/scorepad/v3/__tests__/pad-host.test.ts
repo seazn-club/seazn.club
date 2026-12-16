@@ -939,25 +939,25 @@ const echoMsg = ((key: string, vars?: Record<string, string | number>) =>
 
 describe("queueStatusText", () => {
   it("offline beats every other state, even mid-resync with a full queue", () => {
-    expect(queueStatusText({ offline: true, resyncing: true, queueDepth: 4, throttled: false }, identityMsg)).toBe(
+    expect(queueStatusText({ offline: true, resyncing: true, queueDepth: 4, throttled: false, slow: false }, identityMsg)).toBe(
       "scorepad.queue.offline",
     );
   });
 
   it("resyncing beats a non-zero queue when not offline", () => {
-    expect(queueStatusText({ offline: false, resyncing: true, queueDepth: 4, throttled: false }, identityMsg)).toBe(
+    expect(queueStatusText({ offline: false, resyncing: true, queueDepth: 4, throttled: false, slow: false }, identityMsg)).toBe(
       "scorepad.queue.resyncing",
     );
   });
 
   it("a non-zero queue reports its own count", () => {
-    expect(queueStatusText({ offline: false, resyncing: false, queueDepth: 2, throttled: false }, echoMsg)).toBe(
+    expect(queueStatusText({ offline: false, resyncing: false, queueDepth: 2, throttled: false, slow: false }, echoMsg)).toBe(
       'scorepad.queue.pending:{"count":2}',
     );
   });
 
   it("synced when offline, resyncing and the queue are all clear", () => {
-    expect(queueStatusText({ offline: false, resyncing: false, queueDepth: 0, throttled: false }, identityMsg)).toBe(
+    expect(queueStatusText({ offline: false, resyncing: false, queueDepth: 0, throttled: false, slow: false }, identityMsg)).toBe(
       "scorepad.queue.synced",
     );
   });
@@ -966,15 +966,23 @@ describe("queueStatusText", () => {
   // throttled pad ALWAYS has a backlog, so a rung below the count would never
   // be reached and the scorer would read a bare "4 queued" with no reason.
   it("throttled beats the queued count, which would otherwise swallow it", () => {
-    expect(queueStatusText({ offline: false, resyncing: false, queueDepth: 4, throttled: true }, identityMsg)).toBe(
+    expect(queueStatusText({ offline: false, resyncing: false, queueDepth: 4, throttled: true, slow: false }, identityMsg)).toBe(
       "scorepad.queue.throttled",
     );
   });
 
   // …and it does NOT displace the two rungs above it. A pad with no
   // connection learns nothing from a 429 it never managed to send.
+  // G4 #266/#269: the server failing is not the network failing. Said as "slow", it sits below offline (no connection, nothing
+  // learned) and above syncing and the count - a slow-saving pad ALWAYS has a backlog, so a rung under the count is never reached.
+  it("slow (the server answered 5xx or not at all) beats syncing, throttled and the queued count, and offline still beats it", () => {
+    expect(queueStatusText({ offline: false, resyncing: true, queueDepth: 4, throttled: true, slow: true }, identityMsg)).toBe("scorepad.queue.slow");
+    expect(queueStatusText({ offline: false, resyncing: false, queueDepth: 1, throttled: false, slow: true }, identityMsg)).toBe("scorepad.queue.slow");
+    expect(queueStatusText({ offline: true, resyncing: false, queueDepth: 1, throttled: false, slow: true }, identityMsg)).toBe("scorepad.queue.offline");
+  });
+
   it("offline still outranks throttled", () => {
-    expect(queueStatusText({ offline: true, resyncing: false, queueDepth: 4, throttled: true }, identityMsg)).toBe(
+    expect(queueStatusText({ offline: true, resyncing: false, queueDepth: 4, throttled: true, slow: false }, identityMsg)).toBe(
       "scorepad.queue.offline",
     );
   });

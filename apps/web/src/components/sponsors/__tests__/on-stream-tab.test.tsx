@@ -346,7 +346,7 @@ describe("the rotation - what a click sends", () => {
   // Final review D3: the dictionary's words for the envelope's code (components/sponsors/save-error.ts), never the server's
   // English sentence.
   it("a refused write puts the old value back and says so (the dictionary's words for the code), and does not refresh", async () => {
-    fetchMock.mockResolvedValueOnce({ ok: false, status: 404, json: async () => ({ ok: false, error: { code: "NOT_FOUND", message: "competition not found" } }) });
+    fetchMock.mockResolvedValueOnce({ ok: false, status: 404, headers: new Headers(), json: async () => ({ ok: false, error: { code: "NOT_FOUND", message: "competition not found" } }) });
     const m = mount({ settings: { enabled: true, frequency: "normal" } });
     m.click("on-stream-dial-busy");
     await vi.waitFor(() => expect(m.has("on-stream-error")).toBe(true));
@@ -396,10 +396,11 @@ describe("the tick list", () => {
   });
 
   it("a refused tick is put back and reported in the dictionary's words; a code the map does not know reads the fallback (count reported)", async () => {
+    // `headers`: apiV1 reads a refusal's Retry-After (G4 T3), so a fixture without them throws a TypeError, not an ApiV1Error.
     const answers: Array<[unknown, MessageKey]> = [
-      [{ ok: false, status: 403, json: async () => ({ ok: false, error: { code: "FORBIDDEN", message: "Insufficient permissions" } }) }, "sponsors.error.forbidden"],
-      [{ ok: false, status: 500, json: async () => ({ ok: false, error: { code: "INTERNAL", message: "boom" } }) }, "settings.saveFailed"],
-      [{ ok: false, status: 502, json: async () => { throw new SyntaxError("not json"); } }, "settings.saveFailed"],
+      [{ ok: false, status: 403, headers: new Headers(), json: async () => ({ ok: false, error: { code: "FORBIDDEN", message: "Insufficient permissions" } }) }, "sponsors.error.forbidden"],
+      [{ ok: false, status: 500, headers: new Headers(), json: async () => ({ ok: false, error: { code: "INTERNAL", message: "boom" } }) }, "settings.saveFailed"],
+      [{ ok: false, status: 502, headers: new Headers(), json: async () => { throw new SyntaxError("not json"); } }, "settings.saveFailed"],
     ];
     let checked = 0;
     for (const [answer, key] of answers) {

@@ -414,6 +414,29 @@ describe("UI-1: the organiser's forfeit dialog carries stable hooks and sends th
     await vi.waitFor(() => expect(d.onRefused).toHaveBeenCalledWith("nope"));
     expect(d.onClose).not.toHaveBeenCalled();
   });
+
+  it("G4 #273: a walkover the server refuses with 422 ALREADY_DECIDED reaches the console's banner, through a real Confirm click", async () => {
+    // The owner's sequence: a walkover on a board that already had a result. Same wiring as production — the REAL dialog is
+    // handed the console's own `forfeit` and `onRefused`, then Confirm is clicked — so nothing between the 422 and the
+    // banner is stood in for. The status is 422 (the 409 test above answers the same code at 409): the text comes from the
+    // CODE, not the status.
+    vi.mocked(apiV1).mockImplementation((url: string, init?: { method?: string }) => {
+      if (init?.method === "POST") return Promise.reject(new ApiV1Error("Match already decided", 422, "ALREADY_DECIDED"));
+      return Promise.resolve(url.includes("/events") ? [...server.rows] : { status: server.status, last_seq: server.rows.length, summary: null, state: server.state, outcome: null });
+    });
+    const { island, el, dialogEl } = openConsole("scheduled");
+    expect(byTestid(island.tree(), "forfeit-refusal")).toHaveLength(0);
+    const dialog = renderIsland(el.type as Component, { ...propsOf(el) });
+    click(byTestid(dialog.tree(), "forfeit-who-home")[0]);
+    (propsOf(byTestid(dialog.tree(), "forfeit-why-walkover")[0]!).onChange as () => void)();
+    click(byTestid(dialog.tree(), "forfeit-confirm")[0]);
+    await vi.waitFor(() => expect(dialogEl(), "the refusal closed the console's dialog").toBeUndefined());
+    const line = byTestid(island.tree(), "forfeit-refusal");
+    expect(line, "one refusal banner").toHaveLength(1);
+    expect(propsOf(line[0]!).role).toBe("alert");
+    // The existing dictionary sentence, with the console's control name filled in; the ONE source for what it says.
+    expect(textOf(line[0]!)).toBe(en("engineError.ALREADY_DECIDED").replace("{control}", en("score.voidLast")));
+  });
 });
 
 // Fix round 1 (review M-1, M-2).

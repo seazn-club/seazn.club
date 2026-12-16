@@ -668,6 +668,28 @@ export function suppressEmptyMoreTile(tiles: readonly TileSpec[], moreActionsLis
 
 export type SheetResolution = { kind: "guided"; spec: GuidedSheetSpec } | { kind: "action" } | { kind: "none" };
 
+/**
+ * Which sheet is OPEN - the key it was opened by, never the spec it resolved to (G4 #192). A skin's sheet closes over the view it was built
+ * from: its legal choices and the reason it gives for a blocked one ("Full time - Not during First half") are that phase at that moment. A
+ * spec kept in state therefore went on saying so after the period changed under it (a held entry landing, another device's write), and
+ * had to be cancelled and opened again. Kept as a reference, the spec is rebuilt from the fixture as it is on every render
+ * (`openSheetSpec`).
+ *  - `guided`: a tile's `{ sheet: key }`, resolved against the skin's `sheets(view)`;
+ *  - `more`: an entry of the More list the skin answers with its own sheet (`SkinDefV3.moreSheet`), by its event type;
+ *  - `action`: the More list itself.
+ */
+export type OpenSheetRef = { kind: "guided"; key: string } | { kind: "more"; eventType: string } | { kind: "action" };
+
+/** The guided spec an open sheet reads NOW, or null when it is the More list (no spec) or its sheet no longer resolves (the caller closes it). */
+export function openSheetSpec(
+  open: OpenSheetRef | null,
+  sheets: Record<string, GuidedSheetSpec> | undefined,
+  moreSheet: (eventType: string) => GuidedSheetSpec | null,
+): GuidedSheetSpec | null {
+  if (open === null || open.kind === "action") return null;
+  return open.kind === "guided" ? (sheets?.[open.key] ?? null) : moreSheet(open.eventType);
+}
+
 /** What a tapped `{sheet: key}` tile actually opens. `MORE_SHEET_KEY` is
  *  checked FIRST, unconditionally — a skin's own `sheets` map must never
  *  shadow it (types.ts's own doc on the sentinel). An unknown key resolves
@@ -743,12 +765,18 @@ export function refusalSurfaceOf(auth: PadAuthMode, quickMatch: boolean | undefi
  * swallow it and the scorer would read a bare "3 queued" with no reason and
  * nothing to do. It sits BELOW offline because a pad with no connection is
  * not learning anything useful from a 429 it cannot even send.
+ *
+ * G4 (2026-12) adds `slow` directly under offline: a 5xx, or a write that got no answer in time, is the server failing and not the network,
+ * and "Offline" told the scorer to fix a connection that was fine.
  */
 export function queueStatusText(
-  pipeline: Pick<UsePadPipelineResult, "offline" | "resyncing" | "queueDepth" | "throttled">,
+  pipeline: Pick<UsePadPipelineResult, "offline" | "resyncing" | "queueDepth" | "throttled" | "slow">,
   m: MsgFn,
 ): string {
   if (pipeline.offline) return m("scorepad.queue.offline");
+  // G4 #266/#269: the server is failing, the network is not. Right under Offline (no connection, nothing learned) and above the rest:
+  // a pad that cannot save always has a backlog, so a rung below the count would never be read.
+  if (pipeline.slow) return m("scorepad.queue.slow");
   if (pipeline.resyncing) return m("scorepad.queue.resyncing");
   if (pipeline.throttled) return m("scorepad.queue.throttled");
   if (pipeline.queueDepth > 0) return m("scorepad.queue.pending", { count: pipeline.queueDepth });
@@ -2231,7 +2259,7 @@ export function PadHostV3(props: PadHostV3Props) {
   // Was a bare `swapOpen` boolean, which could only ever mean "the swap sheet
   // is showing" — with one sheet per skin there was nothing else to say.
   const [openSwapId, setOpenSwapId] = useState<string | null>(null);
-  const [openSheet, setOpenSheet] = useState<SheetResolution | null>(null);
+  const [openSheet, setOpenSheet] = useState<OpenSheetRef | null>(null);
 
   // G5's own precedence rule (contextOverridesStale, above): a pending
   // context-strip pick lives only until the fold itself advances. Render-
@@ -2333,7 +2361,7 @@ export function PadHostV3(props: PadHostV3Props) {
       canOrganise: props.canOrganise,
       entrantNames: props.entrantNames,
       // S2-4 (cricket) review I2: see PadHostView.sheetOpen (types.ts).
-      sheetOpen: openSheet?.kind === "guided",
+      sheetOpen: openSheet !== null && openSheet.kind !== "action",
     }),
     [cfg, props.stageKind, props.canOrganise, props.entrantNames, pipeline.state, pipeline.summary, phase, band, entitlements, personNames, squads, pipeline.events, openSheet, contextOverrides, clockAt],
   );
@@ -2344,6 +2372,13 @@ export function PadHostV3(props: PadHostV3Props) {
   // a skin's sheet closes over live view state and a memo would let it go
   // stale the moment the match moves.
   const sheets = padSkin.sheets?.(view);
+  // G4 #192: the open sheet's spec, read from THIS render's view (see `OpenSheetRef`). A sheet that no longer resolves - its key gone from the skin,
+  // or a More entry the skin stopped answering - closes in the same render rather than showing the spec it had.
+  const openSpec = openSheetSpec(openSheet, sheets, (eventType) => props.skin.moreSheet?.(eventType, view) ?? null);
+  if (openSheet !== null && openSheet.kind !== "action" && openSpec === null) setOpenSheet(null);
+  // Kept here, beside `openSpec`, not down by its effect: a method call on a value derived from `sheets` AFTER the `useMemo`s that list `sheets`
+  // reads as a mutation of it, and React Compiler then refuses to preserve those memos (react-hooks/preserve-manual-memoization).
+  const sanctionSheetOpen = openSpec !== null && openSpec.event.endsWith(".sanction");
   // R3 (defect 3): resolved BEFORE the tiles for the same reason `sheets` is —
   // the band filter must resolve a `{swap: id}` tile's declared event type,
   // and it can only do that against the slot table. Moving this line back
@@ -2653,7 +2688,6 @@ export function PadHostV3(props: PadHostV3Props) {
     },
     [previewsDq, props.transport, props.fixtureId],
   );
-  const sanctionSheetOpen = openSheet?.kind === "guided" && openSheet.spec.event.endsWith(".sanction");
   const sidesOfState = (pipeline.state as { entrants?: { home?: unknown; away?: unknown } } | null)?.entrants;
   const homeEntrant = typeof sidesOfState?.home === "string" ? sidesOfState.home : null;
   const awayEntrant = typeof sidesOfState?.away === "string" ? sidesOfState.away : null;
@@ -2902,7 +2936,8 @@ export function PadHostV3(props: PadHostV3Props) {
         return;
       }
       const resolution = resolveSheet(sheetKey, sheets);
-      if (resolution.kind !== "none") setOpenSheet(resolution);
+      if (resolution.kind === "guided") setOpenSheet({ kind: "guided", key: sheetKey });
+      else if (resolution.kind === "action") setOpenSheet({ kind: "action" });
     },
     [sheets, endingPrompt, msg],
   );
@@ -3503,9 +3538,9 @@ export function PadHostV3(props: PadHostV3Props) {
 
       {endingPrompt === null && openSheet && (
         <div data-role="v3-sheet">
-          {openSheet.kind === "guided" ? (
+          {openSpec !== null ? (
             <GuidedSheet
-              spec={openSheet.spec}
+              spec={openSpec}
               views={{ home: sidePool("home", squads), away: sidePool("away", squads) }}
               personNames={personNames}
               t={t}
@@ -3541,7 +3576,7 @@ export function PadHostV3(props: PadHostV3Props) {
                   // S2-4 (cricket) Task 8: an entry the skin answers with its own sheet (SkinDefV3.moreSheet, types.ts).
                   onOpenSheet={(type) => {
                     const spec = props.skin.moreSheet?.(type, view) ?? null;
-                    if (spec !== null) setOpenSheet({ kind: "guided", spec });
+                    if (spec !== null) setOpenSheet({ kind: "more", eventType: type });
                     return spec !== null;
                   }}
                 />

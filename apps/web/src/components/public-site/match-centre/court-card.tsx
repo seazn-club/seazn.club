@@ -251,6 +251,7 @@ export function CourtCard({ header, dict, replay }: CourtCardProps) {
                       src={side.badgeUrl}
                       name={side.name}
                       colour={side.colour}
+                      colourStep={side.colourStep}
                       size={32}
                     />
                     {/* The FULL name, not the three-letter `short`. A scorebug

@@ -97,7 +97,7 @@ test("an over-age roster add is blocked, a reason-less retry stays blocked, and 
   }
 
   // ------------------------------------------------- add the over-age person
-  await page.getByPlaceholder("Search players…").fill(overAgeName);
+  await page.getByTestId("entrants-add-individual-search").fill(overAgeName);
   await page.getByRole("button", { name: overAgeName, exact: true }).click();
   await page.getByRole("button", { name: "Add entrant", exact: true }).click();
 
@@ -134,7 +134,7 @@ test("an over-age roster add is blocked, a reason-less retry stays blocked, and 
   // The form cleared its picks when the first attempt resolved (cancel) —
   // re-select the same person, a real second tap, not a re-submit of stale
   // state.
-  await page.getByPlaceholder("Search players…").fill(overAgeName);
+  await page.getByTestId("entrants-add-individual-search").fill(overAgeName);
   await page.getByRole("button", { name: overAgeName, exact: true }).click();
   await page.getByRole("button", { name: "Add entrant", exact: true }).click();
   await expect(dialog).toBeVisible({ timeout: 10_000 });
@@ -168,7 +168,7 @@ test("an over-age roster add is blocked, a reason-less retry stays blocked, and 
   // Never blocks — no dialog, straight through. Proves MISSING_DOB stays
   // advisory on the organiser side even on the SAME age-restricted division
   // that just blocked a real violation above.
-  await page.getByPlaceholder("Search players…").fill(noDobName);
+  await page.getByTestId("entrants-add-individual-search").fill(noDobName);
   await page.getByRole("button", { name: noDobName, exact: true }).click();
   await page.getByRole("button", { name: "Add entrant", exact: true }).click();
   const noDobRow = entrantsTable.getByRole("button", { name: noDobName });

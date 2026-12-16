@@ -328,8 +328,9 @@ export type SendOutcome =
       idempotencyKey: string;
       /** W1 (2026-09-21) — `throttled` is SEPARATE from `network` on purpose:
        *  `use-pad-pipeline` raises the offline chip on `network` alone, and a
-       *  429 is not a connectivity failure. */
-      reason: "network" | "indeterminate" | "conflict-again" | "throttled";
+       *  429 is not a connectivity failure. `server` (G4) is the same kind of
+       *  separate: a 5xx or a write that timed out raises `slow`, not `offline`. */
+      reason: "network" | "server" | "indeterminate" | "conflict-again" | "throttled";
     };
 
 /** `reconcile()`'s verdict (pipeline.ts). Generic over the module's own

@@ -60,6 +60,8 @@ interface Props {
   /** entrant_id → badge URL (v3/03 §5 placement matrix). Omit = no badge
    *  column at all; null values fall back to initials via EntityLogo. */
   entrantLogos?: Record<string, string | null>;
+  /** entrant_id → the palette steps that tell the division's NAMESAKES apart (`colourSteps`, P1 g5); a missing key is no step. */
+  entrantColourSteps?: Record<string, number>;
   /** entrant_id → that entrant's own `status`, for EVERY entrant the caller
    *  holds — not a pre-filtered list of the departed. A departed entrant's
    *  played results STAND (the withdrawal or disqualification settles their
@@ -113,6 +115,7 @@ export function StandingsTable({
   cascade,
   entrantNames,
   entrantLogos,
+  entrantColourSteps,
   entrantStatuses,
   caption,
   dict,
@@ -375,6 +378,7 @@ export function StandingsTable({
                       <EntityLogo
                         src={entrantLogos[row.entrantId]}
                         name={entrantNames[row.entrantId] ?? ""}
+                        colourStep={entrantColourSteps?.[row.entrantId]}
                         size={20}
                         className="mr-2"
                       />

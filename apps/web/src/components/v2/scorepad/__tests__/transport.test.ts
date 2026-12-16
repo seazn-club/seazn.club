@@ -193,10 +193,12 @@ describe("appendEvent — outcome mapping", () => {
     expect(outcome).toEqual({ kind: "network-error", message: "fetch failed" });
   });
 
-  it("a 5xx maps to a retryable network failure, not a permanent rejection", async () => {
+  // G4 #266/#269: a 5xx is the SERVER failing, not the network: the queue keeps the action all the same, but the pad says
+  // "Saving is slow" and retries sooner, where "network-error" says Offline (use-pad-pipeline.ts).
+  it("a 5xx maps to a retryable server failure, not a permanent rejection", async () => {
     const { fn } = fakeFetch(() => fakeResponse(500, { ok: false, error: { code: "INTERNAL", message: "server error" } }));
     const outcome = await sessionTransport({ fetchFn: fn }).appendEvent("fx-1", BODY);
-    expect(outcome).toEqual({ kind: "network-error", message: "server error" });
+    expect(outcome).toEqual({ kind: "server-error", message: "server error" });
   });
 
   // -------------------------------------------------------------------------
@@ -238,19 +240,20 @@ describe("appendEvent — outcome mapping", () => {
   // pad whose wifi was fine. Its own case is in the "429 is throttled"
   // describe below; the rest of this table is unchanged and still pins that a
   // fix here did not make every non-2xx permanent.
-  const TRANSIENT: readonly { status: number; why: string }[] = [
-    { status: 408, why: "request timeout — the server explicitly invites a retry" },
-    { status: 500, why: "server fault" },
-    { status: 502, why: "bad gateway, e.g. a proxy between pad and server" },
-    { status: 503, why: "deploying" },
-    { status: 504, why: "gateway timeout" },
+  // G4: the 5xx rows answer `server-error` (the server, not the network, failed); the 408 row is still `network-error`.
+  const TRANSIENT: readonly { status: number; why: string; kind: "network-error" | "server-error" }[] = [
+    { status: 408, why: "request timeout — the server explicitly invites a retry", kind: "network-error" },
+    { status: 500, why: "server fault", kind: "server-error" },
+    { status: 502, why: "bad gateway, e.g. a proxy between pad and server", kind: "server-error" },
+    { status: 503, why: "deploying", kind: "server-error" },
+    { status: 504, why: "gateway timeout", kind: "server-error" },
   ];
 
-  for (const { status, why } of TRANSIENT) {
-    it(`a ${status} (${why}) stays transient, so the queue keeps the action`, async () => {
+  for (const { status, why, kind } of TRANSIENT) {
+    it(`a ${status} (${why}) stays transient (${kind}), so the queue keeps the action`, async () => {
       const { fn } = fakeFetch(() => fakeResponse(status, { ok: false, error: { code: "X", message: "later" } }));
       const outcome = await sessionTransport({ fetchFn: fn }).appendEvent("fx-1", BODY);
-      expect(outcome).toEqual({ kind: "network-error", message: "later" });
+      expect(outcome).toEqual({ kind, message: "later" });
     });
   }
 
@@ -442,6 +445,53 @@ describe("listEventsSince — a read that hangs gives up after 10 s (Batch C rul
     vi.useFakeTimers();
     const { fn, calls } = fakeFetch(() => fakeResponse(200, { ok: true, data: [] }));
     await expect(sessionTransport({ fetchFn: fn }).listEventsSince("fx-1", 0)).resolves.toEqual([]);
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(calls[0]!.init?.signal?.aborted).toBe(false);
+  });
+});
+
+// G4 #269: a write had NO timeout, so one that never answered kept the head of the queue "1 queued" for as long as the
+// browser cared to wait. It now gives up after 20 000 ms (the pick of the G4 design: a Swiss result's request runs the
+// standings and the auto-advance inside it) and the entry stays queued, to be resent under the SAME idempotency key, which
+// the server answers from its ledger if the first one landed. 20 000 is typed here, not read from the transport.
+describe("appendEvent — a write that hangs gives up after 20 s and says the server is slow (G4 #269)", () => {
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  function hangingFetch() {
+    const signals: (AbortSignal | undefined)[] = [];
+    const inits: (RequestInit | undefined)[] = [];
+    const fn = ((_input: RequestInfo | URL, init?: RequestInit) =>
+      new Promise<Response>((_resolve, reject) => {
+        const signal = init?.signal ?? undefined;
+        signals.push(signal);
+        inits.push(init);
+        signal?.addEventListener("abort", () => reject(new DOMException("The operation was aborted.", "AbortError")));
+      })) as typeof fetch;
+    return { fn, signals, inits };
+  }
+
+  it("a write that never answers is aborted at 20 000 ms, not before, and is a server-error that keeps its keepalive", async () => {
+    vi.useFakeTimers();
+    const { fn, signals, inits } = hangingFetch();
+    const write = sessionTransport({ fetchFn: fn }).appendEvent("fx-1", BODY);
+    expect(signals).toHaveLength(1);
+    expect(signals[0], "the write carries a signal").toBeInstanceOf(AbortSignal);
+    expect(inits[0]?.keepalive, "the leave send's keepalive is untouched").toBe(true);
+    await vi.advanceTimersByTimeAsync(19_999);
+    expect(signals[0]!.aborted, "still waiting at 19 999 ms").toBe(false);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(signals[0]!.aborted, "given up at 20 000 ms").toBe(true);
+    expect(await write).toMatchObject({ kind: "server-error" });
+  });
+
+  it("a write that answers in time is never aborted afterwards", async () => {
+    vi.useFakeTimers();
+    const { fn, calls } = fakeFetch(() =>
+      fakeResponse(201, { ok: true, data: { seq: 6, state_summary: null, outcome: null, status: "in_play", event_id: "e6" } }),
+    );
+    expect((await sessionTransport({ fetchFn: fn }).appendEvent("fx-1", BODY)).kind).toBe("ok");
     await vi.advanceTimersByTimeAsync(60_000);
     expect(calls[0]!.init?.signal?.aborted).toBe(false);
   });
@@ -770,10 +820,10 @@ describe("429 is throttled, not offline", () => {
 
   // …and so is the other transient class. A 5xx is a server fault, not a
   // rate limit, and must not be relabelled as one.
-  it("a 5xx is still a network error, not throttled", async () => {
+  it("a 5xx is still a server error, not throttled", async () => {
     const { fn } = fakeFetch(() => fakeResponse(503, { ok: false, error: { code: "INTERNAL", message: "deploying" } }));
     const outcome = await sessionTransport({ fetchFn: fn }).appendEvent("fx-1", BODY);
-    expect(outcome.kind).toBe("network-error");
+    expect(outcome.kind).toBe("server-error");
   });
 });
 

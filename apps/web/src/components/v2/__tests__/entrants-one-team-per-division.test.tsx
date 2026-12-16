@@ -92,8 +92,8 @@ const say = (locale: Locale, key: string, vars: Record<string, string> = {}): st
   expect(v, `${locale} has ${key}`).toBeTruthy();
   return Object.entries(vars).reduce((s, [k, x]) => s.replaceAll(`{${k}}`, x), v!);
 };
-function person(id: string, full_name: string) {
-  return { id, full_name, dob: null, gender: null };
+function person(id: string, full_name: string, created_at = "2026-12-01T10:00:00.000Z") {
+  return { id, full_name, dob: null, gender: null, created_at };
 }
 const modelOf = (kind: EntrantKind): EffectiveEntrantModel => ({ kinds: [kind], defaultKind: kind, squadNumbers: false, captain: false, maxTeamMembers: null });
 const RED: Held = { person_id: "p-ada", entrant_id: "e-red", entrant_name: "Red" };
@@ -105,7 +105,10 @@ type Tree = ReturnType<ReturnType<typeof renderIsland>["tree"]>;
 const chips = (tree: Tree) => tree.filter((el) => el.type === "button" && propsOf(el)["data-person"] !== undefined);
 const chipOf = (tree: Tree, id: string) => chips(tree).find((el) => propsOf(el)["data-person"] === id);
 
-function picker(kind: EntrantKind, held: Held[], directory = [person("p-ada", "Ada Shared"), person("p-bo", "Bo Free")]) {
+// G5 team form: Bo was added after Ada, so the team's chips list Bo first.
+const ADA_THEN_BO = [person("p-ada", "Ada Shared", "2026-12-01T10:00:00.000Z"), person("p-bo", "Bo Free", "2026-12-02T10:00:00.000Z")];
+
+function picker(kind: EntrantKind, held: Held[], directory = ADA_THEN_BO) {
   const island = renderIsland(NewEntrantFields, {
     persons: directory,
     entrantModel: modelOf(kind),
@@ -113,11 +116,17 @@ function picker(kind: EntrantKind, held: Held[], directory = [person("p-ada", "A
     onSubmit: async () => undefined,
     heldBy: heldIn(held),
   } as never);
+  // The search box (G5 individual and team forms: one picker) is found by its test id; its placeholder counts the players.
   const search = (value: string) => {
-    const input = island.tree().find((el) => el.type === "input" && propsOf(el).placeholder === say(active.locale as Locale, "entrants.add.searchPlayers"));
+    const input = island.tree().find((el) => propsOf(el)["data-testid"] === `entrants-add-${kind}-search`);
     (propsOf(input!).onChange as (e: unknown) => void)({ target: { value } });
   };
-  const selected = () => chips(island.tree()).filter((el) => propsOf(el)["aria-pressed"] === true).map((el) => propsOf(el)["data-person"]);
+  // Who is picked, as ids: the people sitting in the seats of an individual (one) or a team (its squad).
+  const selected = () =>
+    island
+      .tree()
+      .filter((el) => new RegExp(`^entrants-add-${kind}-seat-\\d+$`).test(String(propsOf(el)["data-testid"])))
+      .map((el) => directory.find((p) => textOf([el]).includes(p.full_name))?.id);
   /** "+ New player", then the panel's form submitted with this name. */
   const newPlayer = async (full_name: string) => {
     const open = island.tree().find((el) => propsOf(el)["data-testid"] === "new-player-open")!;
@@ -130,22 +139,56 @@ function picker(kind: EntrantKind, held: Held[], directory = [person("p-ada", "A
 }
 
 describe("the new-entrant picker: one person, one team per division", () => {
-  it("the empty case first: nobody held - every person is suggested, and none is disabled", () => {
+  it("the empty case first: nobody held - every person is suggested, newest first, and none is disabled", () => {
     active.locale = "en";
     const f = picker("team", []);
-    expect(chips(f.island.tree()).map((el) => propsOf(el)["data-person"])).toEqual(["p-ada", "p-bo"]);
+    expect(chips(f.island.tree()).map((el) => propsOf(el)["data-person"])).toEqual(["p-bo", "p-ada"]);
     expect(chips(f.island.tree()).filter((el) => propsOf(el).disabled === true)).toHaveLength(0);
   });
 
-  it("a person on another team is left out of the suggestions, for every kind", () => {
+  // G5 team and individual forms: both pick chips like a pair, so the held person is LISTED after the free ones, greyed and labelled
+  // "On <team>" (the individual's old list left them out of its suggestions until they were searched for).
+  it("a person on another team is listed greyed after the free ones, by an individual and a team alike", () => {
     active.locale = "en";
+    const individual = picker("individual", [RED]);
+    expect(chips(individual.island.tree()).map((el) => propsOf(el)["data-person"]), "individual: Bo (free) first, Ada (held) after").toEqual(["p-bo", "p-ada"]);
+    expect(propsOf(chipOf(individual.island.tree(), "p-ada")!).disabled, "individual: Ada is greyed").toBe(true);
+    expect(propsOf(chipOf(individual.island.tree(), "p-bo")!).disabled, "individual: Bo is not").toBe(false);
+    const team = picker("team", [RED]);
+    expect(chips(team.island.tree()).map((el) => propsOf(el)["data-person"]), "team: Bo (free) first, Ada (held) after").toEqual(["p-bo", "p-ada"]);
+    expect(propsOf(chipOf(team.island.tree(), "p-ada")!).disabled, "team: Ada is greyed").toBe(true);
+    expect(propsOf(chipOf(team.island.tree(), "p-bo")!).disabled, "team: Bo is not").toBe(false);
+  });
+
+  // G5 pair form (option B): a pair picks chips again. The held person is LISTED, greyed and labelled "On <team>" (the pair's list
+  // keeps them visible after the free ones), a tap seats nobody, and typing their name into "+ New player" is refused by name in the panel.
+  it("a pair's chips: a held person is greyed and labelled, a tap seats nobody, and a held name typed into New player is refused in the panel, in every locale", async () => {
     let checked = 0;
-    for (const kind of ["individual", "pair", "team"] as const) {
-      const f = picker(kind, [RED]);
-      expect(chips(f.island.tree()).map((el) => propsOf(el)["data-person"]), kind).toEqual(["p-bo"]);
+    for (const locale of LOCALES) {
+      active.locale = locale;
+      const f = picker("pair", [RED]);
+      const tree = () => f.island.tree();
+      const chipIds = tree().filter((el) => el.type === "button" && propsOf(el)["data-person"] !== undefined).map((el) => propsOf(el)["data-person"]);
+      expect(chipIds, `${locale}: Bo (free) first, Ada (held) after`).toEqual(["p-bo", "p-ada"]);
+      const ada = chipOf(tree(), "p-ada")!;
+      expect(propsOf(ada).disabled, `${locale}: greyed`).toBe(true);
+      expect(textOf([ada]), locale).toContain(say(locale, "entrants.add.onOtherTeam", { team: "Red" }));
+      (propsOf(ada).onClick as () => void)();
+      const seat1 = () => propsOf(tree().find((el) => propsOf(el)["data-testid"] === "entrants-add-pair-seat-1")!)["data-filled"];
+      expect(seat1(), `${locale}: a tap seats nobody`).toBe("false");
+      // "+ New player" (the panel) typing the held name.
+      (propsOf(tree().find((el) => propsOf(el)["data-testid"] === "entrants-add-pair-new-open")!).onClick as () => void)();
+      const panel = () => propsOf(tree().find((el) => el.type === NewPlayerDialog)!) as unknown as Parameters<typeof NewPlayerDialog>[0];
+      await panel().onCreate({ full_name: "ada SHARED", dob: null, gender: null, consent: { public_name: false, public_photo: false } }, null);
+      expect(panel().note, locale).toEqual({ tone: "error", text: say(locale, "entrants.err.personOnOtherTeam", { name: "Ada Shared", team: "Red" }) });
+      expect(seat1(), `${locale}: and seats nobody`).toBe("false");
+      (propsOf(tree().find((el) => el.type === NewPlayerDialog)!).onClose as () => void)();
+      // The positive pair: Bo, held by nobody, seats.
+      (propsOf(chipOf(tree(), "p-bo")!).onClick as () => void)();
+      expect(seat1(), `${locale}: Bo seats`).toBe("true");
       checked++;
     }
-    expect(checked).toBe(3);
+    expect(checked).toBe(LOCALES.length);
   });
 
   it("a search finds them, disabled and labelled On <team> in every locale; a tap picks nobody", () => {
@@ -172,7 +215,7 @@ describe("the new-entrant picker: one person, one team per division", () => {
 
   it("New player typing the name of a held person says who holds them and picks nobody", async () => {
     active.locale = "fr";
-    const f = picker("pair", [RED]);
+    const f = picker("team", [RED]);
     const note = await f.newPlayer("ada shared");
     expect(note).toEqual({ tone: "error", text: say("fr", "entrants.err.personOnOtherTeam", { name: "Ada Shared", team: "Red" }) });
     expect(f.selected()).toEqual([]);

@@ -38,6 +38,7 @@ describe("selectors are pinned to the product's text", () => {
     const wrong: string[] = [];
     let via = 0;
     let composed = 0;
+    let tabled = 0;
     for (const [k, p] of Object.entries(TESTID)) {
       if ("via" in p && p.via !== undefined && p.needle.startsWith("testIdPrefix=")) {
         composed++;
@@ -53,6 +54,10 @@ describe("selectors are pinned to the product's text", () => {
         const suffix = /^`\$\{testId\}(-[\w-]+)`$/.exec(p.via.needle)?.[1];
         if (prop === undefined || suffix === undefined || `${prop}${suffix}` !== p.id) wrong.push(`${k}: ${p.needle} + ${p.via.needle} is not ${p.id}`);
         if (!src(p.via.file).includes(`data-testid={testId ? ${p.via.needle} : undefined}`)) wrong.push(`${k}: ${p.via.file} no longer composes ${p.via.needle}`);
+      } else if (p.needle === `newOpen: pair ? \`\${root}-new-open\` : "${p.id}",`) {
+        // G5: the add form's one picker names its ids in a table (`seatedIds` in entrants-panel.tsx): the needle is this kind's entry, and the button must render it.
+        tabled++;
+        if (!src(p.file).includes("data-testid={ids.newOpen}")) wrong.push(`${k}: ${p.file} no longer renders data-testid={ids.newOpen}`);
       } else if (p.needle === `testId = "${p.id}"`) {
         // W4 T15: a component whose testid is its prop's DEFAULT (third-place-choice.tsx): the needle is the default, and the element must render the prop.
         if (!src(p.file).includes("data-testid={testId}")) wrong.push(`${k}: ${p.file} no longer renders data-testid={testId}`);
@@ -62,6 +67,7 @@ describe("selectors are pinned to the product's text", () => {
     }
     expect(via).toBe(2);
     expect(composed).toBe(2);
+    expect(tabled, "the one id the add form's picker table names").toBe(1);
     expect(wrong).toEqual([]);
   });
 

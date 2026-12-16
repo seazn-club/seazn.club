@@ -248,7 +248,10 @@ function paintOf(side: SideT): { bg: string; ink: string } {
   // `autoColour` always yields a hex `monogramInk` accepts, so this cannot be
   // null — asserted rather than defaulted, so a change to either function
   // surfaces here instead of silently painting every tile one colour.
-  const derived = monogramInk(autoColour(side.name));
+  // P1 g5: a namesake's step (`Side.colourStep`) first. The step is the one `loadMatchCentre` ranked over the whole DIVISION (the
+  // hub's own rule), so the poster paints an entrant the colour the hub, the division page and the match card give her;
+  // `paintPair`'s salted re-derivation below stays as the fallback for two DIFFERENT names that happen to land on one palette slot.
+  const derived = monogramInk(autoColour(side.name, side.colourStep));
   return derived ?? { bg: "#ffffff", ink: "#1d1928" };
 }
 

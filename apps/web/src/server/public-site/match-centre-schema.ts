@@ -24,6 +24,13 @@ export const Side = z.object({
    *  re-wording the result (`LiveScoreBody`) never calls a disqualified entrant's walkover a withdrawal. Absent while
    *  she is in the field. */
   departed: z.enum(["withdrawn", "disqualified"]).optional(),
+  /** P1 g5 — NAMESAKES: how many palette slots on from the NAME's own colour this entrant's derived tile is painted (`colourSteps`,
+   *  `components/ui/namesake-colours.ts`), set only when another entrant of the same division shares its name and it is not the
+   *  first of them. Public pages tell namesakes apart by tile colour alone, never by a number. Absent = the name's own colour
+   *  (every unique name, the first namesake, an entrant with a colour of its own, and a document built before the field existed).
+   *  A separate field, not a palette colour written into `colour`: `colour` is the entrant's OWN and other readers (the stream
+   *  overlay's kit bar) take it as such. */
+  colourStep: z.number().int().min(1).optional(),
 });
 export const Person = z.object({ personId: z.string(), name: z.string(), masked: z.boolean() });
 

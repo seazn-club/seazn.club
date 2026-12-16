@@ -589,6 +589,9 @@ export interface TableViewInput {
    *  above: a missing key and an explicit null are one thing to the renderer,
    *  which falls through `EntityLogo`'s chain to a neutral tile. */
   entrantColours: Record<string, string | null>;
+  /** entrant_id → `TableRow.colourStep` for the namesakes of the division (P1 g5); a missing key is no step. Optional: a
+   *  caller with no namesake pass (or none to make) passes nothing and the rows are what they always were. */
+  entrantColourSteps?: Record<string, number>;
   /** W4: the entrants the division's title crowns — one, a joint pair, or none (vacant). Every one gets the crown. */
   championIds: readonly string[];
   updatedAt: string;
@@ -715,6 +718,7 @@ export function buildTableView(input: TableViewInput): TableViewT {
       name: name(r.entrantId),
       badgeUrl: input.entrantLogos[r.entrantId] ?? null,
       colour: input.entrantColours[r.entrantId] ?? null,
+      ...(input.entrantColourSteps?.[r.entrantId] ? { colourStep: input.entrantColourSteps[r.entrantId] } : {}),
       // Byte-for-byte `standings-table.tsx`'s cell expression, in the same
       // column order — the view's `cells[i]` IS `columns[i]`, and the renderer
       // relies on that pairing rather than looking anything up by key.

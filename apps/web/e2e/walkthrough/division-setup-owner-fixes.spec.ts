@@ -159,7 +159,8 @@ test.describe("UI5: the division page's owner fixes, walked", () => {
 
     await page.goto(`${base}?tab=entrants`, { waitUntil: "load" });
     await dismissCookieBanner(page);
-    const search = page.getByPlaceholder(uiEn["entrants.add.searchPlayers"]!);
+    // G5 individual form: one picker for every kind; its search box counts the players in its placeholder, so it is found by test id.
+    const search = page.getByTestId("entrants-add-individual-search");
     await expect(search, "the add form's player search").toBeVisible({ timeout: NAV_MS });
 
     // Searched by name, Ada is found - disabled, and labelled with the team that holds her.
@@ -174,7 +175,8 @@ test.describe("UI5: the division page's owner fixes, walked", () => {
     await search.fill("Bo Free");
     const boChip = page.locator(`[data-person="${bo.id}"]`);
     await boChip.click();
-    await expect(boChip).toHaveAttribute("aria-pressed", "true");
+    // The pick is a seat now (the chip leaves the list for it): the one seat holds Bo.
+    await expect(page.locator(`[data-person="${bo.id}"][data-filled="true"]`)).toBeVisible();
 
     // The write the picker would not offer: the server refuses it by code, naming Ada and Red, and writes nothing.
     const refused = await apiJson<{ id: string }[]>(request, `/api/v1/divisions/${divisionId}/entrants`, "POST", [

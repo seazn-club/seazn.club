@@ -6965,6 +6965,96 @@ describe("usePadPipeline — leaving the page with a tap still held (P0, 2026-12
     expect(await pad.current.dropHeldSubmission(held.heldId), "and still takeable back").toBe(true);
   });
 
+  // G4 #269: the queue was sent on mount, on `online`, on a new tap and on its own retry timer - and not when the scorer came BACK to a
+  // pad that had been behind another tab or a locked screen, while a retry could still be a minute away. Coming back is a DRAIN
+  // trigger and nothing more: it is not a leave, it never closes a hold.
+  it("coming back to the page (focus, or the tab turning visible) sends a stalled queue at once; the tab turning hidden sends nothing", async () => {
+    const down: AppendCallResult = { kind: "network-error", message: "down" };
+    const f = fakeTransport({ appendResults: [down, success(1), down, success(2)] });
+    const pad = mountPipeline(baseParams({ transport: f.transport, queueDbName: "return-drain" }));
+    await vi.advanceTimersByTimeAsync(0);
+    const page = doc as unknown as { visibilityState: string };
+
+    await pad.current.submit("generic.score", { by: "H", points: 1 });
+    expect(f.appendCalls, "rig: sent once and stalled, the retry timer 5 s away").toHaveLength(1);
+    page.visibilityState = "hidden";
+    doc.dispatch("visibilitychange");
+    await quarter();
+    expect(f.appendCalls, "a tab turning hidden is no reason to send").toHaveLength(1);
+    win.dispatch("focus");
+    await quarter();
+    expect(f.appendCalls, "focus: sent at once").toHaveLength(2);
+    expect(pad.current.queueDepth).toBe(0);
+
+    await pad.current.submit("generic.score", { by: "A", points: 1 });
+    expect(f.appendCalls, "rig: the second tap stalled too").toHaveLength(3);
+    page.visibilityState = "visible";
+    doc.dispatch("visibilitychange");
+    await quarter();
+    expect(f.appendCalls, "visible: sent at once").toHaveLength(4);
+    expect(pad.current.queueDepth).toBe(0);
+  });
+
+  it("coming back to the page drains the queue but never closes a hold", async () => {
+    const { f, held, pad } = await heldPad();
+    (doc as unknown as { visibilityState: string }).visibilityState = "visible";
+    win.dispatch("focus");
+    doc.dispatch("visibilitychange");
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(f.appendCalls, "still held").toHaveLength(0);
+    expect(await pad.current.dropHeldSubmission(held.heldId), "and still takeable back").toBe(true);
+  });
+
+  // G4 final review I1: a tab return is not the scorer's intent to score, and every drain of a head that keeps losing its seq race spends
+  // one of its CONFLICT_PASS_CEILING passes (the one past it dead-letters the score). So a return leaves such a head alone: the pass is
+  // still the scorer's to spend (a tap, a reconnect, a reload, `retryDrain`).
+  it("coming back to the page does not spend a seq-race pass: a head that keeps losing its race survives any number of returns, and a tap still drains it", async () => {
+    const appendCalls: AppendEventBody[] = [];
+    const transport: PadTransport = {
+      async appendEvent(_fixtureId, body) {
+        appendCalls.push(body);
+        return { kind: "conflict", currentSeq: 5, message: "seq conflict" };
+      },
+      async listEventsSince(): Promise<LedgerSlotEvent[]> {
+        // A FOREIGN event in the slot, so every pass renegotiates and then conflicts again.
+        return [{ seq: 1, type: "generic.score", payload: { by: "A", points: 9 }, recorded_by: "user-2", device_link_id: null }];
+      },
+      async getLastSeq() {
+        throw new Error("not used: the conflict body already carries current_seq");
+      },
+      async fetchState(): Promise<FixtureStateResult> {
+        return { status: "in_play", last_seq: 5, state: null, summary: null, outcome: null };
+      },
+    };
+    const dbName = "return-conflict";
+    const pad = mountPipeline(baseParams({ transport, queueDbName: dbName }));
+    await vi.advanceTimersByTimeAsync(0);
+    const page = doc as unknown as { visibilityState: string };
+
+    await pad.current.submit("generic.score", { by: "H", points: 1 });
+    const afterTap = appendCalls.length;
+    expect(afterTap, "rig: the tap's own pass sent and renegotiated").toBeGreaterThanOrEqual(2);
+    const [head] = await queueStoreRegistry.get(dbName)!.list();
+    expect(head?.conflictPasses, "rig: the tap's pass spent exactly one seq-race pass").toBe(1);
+
+    // Three returns, by both doors. Left to spend a pass each, the second one past the tap's dead-letters the score.
+    let returns = 0;
+    for (const door of [() => win.dispatch("focus"), () => { page.visibilityState = "visible"; doc.dispatch("visibilitychange"); }, () => win.dispatch("focus")]) {
+      door();
+      returns += 1;
+      await quarter();
+    }
+    expect(returns, "returns made").toBe(3);
+    expect(appendCalls, "a return sent nothing for a head that is losing its race").toHaveLength(afterTap);
+    expect(pad.current.queueDepth, "still queued").toBe(1);
+    expect(pad.current.lastRejection, "not dead-lettered with nobody touching the pad").toBeNull();
+    expect((await queueStoreRegistry.get(dbName)!.list())[0]?.conflictPasses, "no pass was spent").toBe(1);
+
+    // The positive pair: the pass is not lost, it is the scorer's. A tap's drain sends it (and spends one).
+    await pad.current.retryDrain();
+    expect(appendCalls.length, "a pass the scorer asks for still goes out").toBeGreaterThan(afterTap);
+  });
+
   it("take-back while the scorer stays on the page still removes it: a later leave sends nothing", async () => {
     const { f, held, pad, dbName } = await heldPad();
     expect(await pad.current.dropHeldSubmission(held.heldId)).toBe(true);
@@ -7063,5 +7153,68 @@ describe("usePadPipeline — leaving the page with a tap still held (P0, 2026-12
       expect(pad.current.queueDepth, "rig: the tap waits").toBe(1);
       expect(win.count("beforeunload")).toBe(1);
     });
+  });
+});
+
+// G4 #266/#269 (pad half). A server that answers 5xx (or a write that never answers) is not "Offline": the laptop is online and the
+// tap is safe. The pad says so in its own words ("Saving is slow - retrying"), and tries again on a pace made for a server that is
+// coming back (2, 4, 8, then every 15 s) - not the 5, 10, 20, 40, 60 s of a venue with no signal, which left a recovered server unused
+// for up to a minute.
+describe("usePadPipeline — the server answers 5xx (G4)", () => {
+  beforeEach(() => {
+    vi.useFakeTimers();
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it("says slow, not offline; retries at 2, 4, 8, 15 and 15 s under one key; and clears the moment the server takes the tap", async () => {
+    const down: AppendCallResult = { kind: "server-error", message: "deploying" };
+    const f = fakeTransport({ appendResults: [down, down, down, down, down, success(1)] });
+    const pad = mountPipeline(baseParams({ transport: f.transport, queueDbName: "server-pace" }));
+    await vi.advanceTimersByTimeAsync(0);
+
+    await pad.current.submit("generic.score", { by: "H", points: 1 });
+    expect(f.appendCalls, "the tap's own first send").toHaveLength(1);
+    expect(pad.current.slow, "the server failed: Saving is slow").toBe(true);
+    expect(pad.current.offline, "and the network did not").toBe(false);
+    expect(pad.current.queueDepth, "the tap is kept").toBe(1);
+
+    const waits = [2_000, 4_000, 8_000, 15_000, 15_000];
+    let sends = 1;
+    let checked = 0;
+    for (const wait of waits) {
+      await vi.advanceTimersByTimeAsync(wait - 1);
+      expect(f.appendCalls, `${wait} ms is not up yet`).toHaveLength(sends);
+      await vi.advanceTimersByTimeAsync(1);
+      sends += 1;
+      expect(f.appendCalls, `retried after ${wait} ms`).toHaveLength(sends);
+      checked += 1;
+      if (sends <= 5) expect([pad.current.slow, pad.current.offline], `still the server's fault after ${wait} ms`).toEqual([true, false]);
+    }
+    expect(checked, "anti-vacuity: every step of the schedule was checked").toBe(waits.length);
+    expect(pad.current.queueDepth, "taken at last").toBe(0);
+    expect(pad.current.slow, "and the chip clears").toBe(false);
+    expect(new Set(f.appendCalls.map((c) => c.body.idempotency_key)).size, "one tap, one key: the server can answer a landed one from its ledger").toBe(1);
+  });
+
+  // G4 final review m5: `slow` was cleared only by this pad's own ack or refusal, the latch shape `offline` has. A stalled head that leaves the
+  // queue another way (another tab of the same device drains the shared IndexedDB queue and lands it) left "Saving is slow" over an empty queue.
+  it("the chip clears when the queue is found empty, not only when this pad's own send lands (the stalled tap left the queue another way)", async () => {
+    const down: AppendCallResult = { kind: "server-error", message: "deploying" };
+    const f = fakeTransport({ appendResults: [down] });
+    const dbName = "slow-latch";
+    const pad = mountPipeline(baseParams({ transport: f.transport, queueDbName: dbName }));
+    await vi.advanceTimersByTimeAsync(0);
+
+    await pad.current.submit("generic.score", { by: "H", points: 1 });
+    expect(pad.current.slow, "rig: the server failed, the chip is on").toBe(true);
+    expect(pad.current.queueDepth, "rig: the tap is queued").toBe(1);
+    // The other tab lands it: the row goes from the shared queue. This pad hears nothing; its own retry timer (2 s) finds the queue empty.
+    await markDropped(queueStoreRegistry.get(dbName)!, f.appendCalls[0]!.body.idempotency_key);
+    await vi.advanceTimersByTimeAsync(2_000);
+    expect(f.appendCalls, "rig: the retry found nothing to send").toHaveLength(1);
+    expect((await queueStoreRegistry.get(dbName)!.list()).length, "rig: the queue really is empty").toBe(0);
+    expect(pad.current.slow, "nothing is queued, so nothing is slow").toBe(false);
   });
 });

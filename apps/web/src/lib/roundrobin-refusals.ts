@@ -49,6 +49,10 @@ export type RoundRobinRefusalCode =
   // Final fix wave (m1): deleting a setup-phase entrant whose line holds recorded match data (a team sheet, match rules, a result
   // voided since). A code from W5's own row set, kept without the RR_ prefix: it is the wire code the reconcile has always thrown.
   | "ENTRANT_FIXTURES_HAVE_RESULTS"
+  // G5 #59 (owner D1): "Remove, added by mistake" on a started league, group or Swiss - refused for an entrant held by play (a played or
+  // recorded line, a withdrawal on its ledger, or a Swiss round with a played board). Details: `withdraw` true, the way out. The other
+  // refusal of that door, a format D1 does not open, keeps the delete's old code (`ENTRANT_DIVISION_STARTED`).
+  | "ENTRANT_HAS_PLAYED"
   // W5 stress fix F7: more pools than the pool-key alphabet holds (`POOL_COUNT_MAX`, A-Z) - the stage writers (create and the
   // Format dialog's replace: `assertStageBatchGates`) and Start (generators.ts `poolCount`). Details: `max` and `pools`, the count
   // asked; at a writer also `seq`, the stage's.
@@ -163,6 +167,11 @@ export const ROUND_ROBIN_REFUSALS: Record<RoundRobinRefusalCode, RoundRobinRefus
     status: 409,
     en: "This entrant's fixtures hold recorded match data. Clear it before deleting the entrant.",
     key: "roundrobin.refusal.ENTRANT_FIXTURES_HAVE_RESULTS",
+  },
+  ENTRANT_HAS_PLAYED: {
+    status: 409,
+    en: "Remove is only for an entrant who has played nothing. This one has recorded matches, or sits in a Swiss round that has, so withdraw them instead.",
+    key: "roundrobin.refusal.ENTRANT_HAS_PLAYED",
   },
   RR_TOO_MANY_POOLS: {
     status: 422,

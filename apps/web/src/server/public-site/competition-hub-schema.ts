@@ -303,6 +303,9 @@ export const TableRow = z.object({
    *  and a grey one in the standings table one tab away — `entity-logo.tsx`
    *  records that as knowingly deferred. */
   colour: z.string().nullable(),
+  /** P1 g5 — NAMESAKES: the palette steps to move this row's derived tile off its name's colour; see `Side.colourStep`
+   *  (match-centre-schema.ts). Absent = the name's own colour. */
+  colourStep: z.number().int().min(1).optional(),
   /** One formatted string per `TableColumn`, in the same order. Strings, not
    *  numbers: the builder has already applied the locale's number format. */
   cells: z.array(z.string()),
@@ -477,6 +480,8 @@ export const TeamCard = z.object({
   name: z.string(),
   badgeUrl: z.string().nullable(),
   colour: z.string().nullable(),
+  /** P1 g5 — NAMESAKES: see `Side.colourStep` (match-centre-schema.ts). Absent = the name's own colour. */
+  colourStep: z.number().int().min(1).optional(),
   /** Null for an unseeded entrant AND for every entrant of a division that
    *  hides its seeds (V416 `show_seeds`, redacted in `public_entrants_v`). */
   seed: z.number().nullable(),

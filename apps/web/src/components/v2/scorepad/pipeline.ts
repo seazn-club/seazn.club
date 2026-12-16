@@ -221,12 +221,16 @@ export type AppendCallResult =
    *  FIELD rather than folded into the message so `throttleBackoffMs` can obey
    *  it instead of guessing. */
   | { kind: "throttled"; message: string; retryAfterMs: number | null }
-  /** fetch threw, timed out, or the response was some other non-2xx status
-   *  (5xx/408/etc). Treated as transient by design: guessing a status this
+  /** fetch threw, or the response was some other non-2xx status
+   *  (408/etc). Treated as transient by design: guessing a status this
    *  transport doesn't specifically recognise is "permanent" risks silently
    *  losing a scorer's action, which is worse than retrying a truly dead
    *  request later. */
-  | { kind: "network-error"; message: string };
+  | { kind: "network-error"; message: string }
+  /** G4 #266/#269: the server (or the edge in front of it) answered 5xx, or did not answer within `APPEND_TIMEOUT_MS`. Transient exactly
+   *  like `network-error` - the action is kept and resent under the same key - but it is NOT the network: the pad says "Saving is slow"
+   *  rather than "Offline", and retries on `nextServerRetryMs`'s pace. */
+  | { kind: "server-error"; message: string };
 
 export interface ScoringTransport {
   appendEvent(fixtureId: string, body: AppendEventBody): Promise<AppendCallResult>;
@@ -333,6 +337,20 @@ export const OFFLINE_RETRY_CAP_MS = 60_000;
 /** The wait before the next retry: the base when none has been armed since the last success, else double the last. */
 export function nextOfflineRetryMs(previous: number | null): number {
   return previous === null ? OFFLINE_RETRY_BASE_MS : Math.min(previous * 2, OFFLINE_RETRY_CAP_MS);
+}
+
+/**
+ * The same retry for a SERVER that is failing rather than a network that is gone (G4 #266/#269). Both ends are shorter: a server that
+ * answered 5xx is reachable, a blip there is over in seconds, and the 5, 10, 20, 40, 60 s above left a recovered server unused for up
+ * to a minute. 2, 4, 8, then every 15 s; the cap keeps a long outage at four requests a minute per pad. Resets with the same signal
+ * (an entry acked, applied or refused), and carries across a switch of reason: it only ever doubles the delay last armed.
+ */
+export const SERVER_RETRY_BASE_MS = 2_000;
+export const SERVER_RETRY_CAP_MS = 15_000;
+
+/** `nextOfflineRetryMs`'s counterpart for a server-class stall. */
+export function nextServerRetryMs(previous: number | null): number {
+  return previous === null ? SERVER_RETRY_BASE_MS : Math.min(previous * 2, SERVER_RETRY_CAP_MS);
 }
 
 /**
@@ -518,9 +536,9 @@ export async function sendOne(
     });
     return { kind: "stayed-queued", ...base, reason: "throttled" };
   }
-  if (first.kind === "network-error") {
+  if (first.kind === "network-error" || first.kind === "server-error") {
     await recordAttempt(store, event.idempotencyKey, { attempts: attemptsAsLoaded + 1, lastError: first.message });
-    return { kind: "stayed-queued", ...base, reason: "network" };
+    return { kind: "stayed-queued", ...base, reason: first.kind === "server-error" ? "server" : "network" };
   }
 
   // first.kind === "conflict" — inspect the ledger slot before doing anything else.
@@ -599,7 +617,8 @@ export async function sendOne(
   });
   // Named per KIND, never defaulted: a throttled resend relabelled "network"
   // is the same lie as a throttled first send, one branch deeper.
-  const reason = second.kind === "conflict" ? "conflict-again" : second.kind === "throttled" ? "throttled" : "network";
+  const reason =
+    second.kind === "conflict" ? "conflict-again" : second.kind === "throttled" ? "throttled" : second.kind === "server-error" ? "server" : "network";
   return { kind: "stayed-queued", ...base, reason };
 }
 

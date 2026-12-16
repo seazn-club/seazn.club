@@ -6,6 +6,11 @@
 // to override except falling back to one-at-a-time adds. This proves the
 // SAME 422 `ELIGIBILITY_VIOLATION` that opens `EligibilityOverrideDialog`
 // for the other 3 paths now opens it for the bulk CSV path too.
+//
+// G5 T2 (#329): the import no longer creates a player with its own request before the entrants request - each unknown name
+// rides INLINE (`new_person`) and the server creates it in the entrants' transaction. The second test below therefore proves
+// the retry after a confirmed override is the SAME body (nothing minted by the first try, nothing minted twice by the retry),
+// where it used to count the one POST /persons the old shape made.
 import { describe, expect, it, vi } from "vitest";
 import type { ReactElement } from "react";
 import { propsOf, renderIsland } from "@/components/__tests__/_hook-harness";
@@ -104,6 +109,14 @@ function findDialogElement(tree: ReturnType<ReturnType<typeof renderIsland>["tre
 // walked tree. Reach it via the ONE element carrying an `importControls`
 // prop (`AddEntrantForm`, also unexpanded — the harness renders `EntrantsPanel`
 // only, one level deep) instead.
+/** The import waits for Players (a name is matched against it): the CSV control's `personsReady` says it has. */
+async function playersLoaded(island: { tree: () => ReactElement[] }) {
+  await vi.waitFor(() => {
+    const formEl = island.tree().find((e) => propsOf(e).importControls !== undefined)!;
+    expect(propsOf(propsOf(formEl).importControls as ReactElement).personsReady).toBe(true);
+  });
+}
+
 function findCsvOnImport(tree: ReturnType<ReturnType<typeof renderIsland>["tree"]>) {
   const formEl = tree.find((e) => propsOf(e).importControls !== undefined);
   if (!formEl) throw new Error("AddEntrantForm element (importControls prop) not found in tree");
@@ -115,6 +128,7 @@ describe("EntrantsPanel — bulk CSV import routes an ELIGIBILITY_VIOLATION thro
   it("a 422 from the bulk create opens EligibilityOverrideDialog, not just the generic error banner", async () => {
     api.calls.length = 0;
     const island = renderIsland(EntrantsPanel, panelProps());
+    await playersLoaded(island);
 
     expect(propsOf(findDialogElement(island.tree())).open).toBe(false);
 
@@ -139,15 +153,14 @@ describe("EntrantsPanel — bulk CSV import routes an ELIGIBILITY_VIOLATION thro
     });
   });
 
-  // Round-2 review regression: `runGated` re-invokes the SAME closure on a
-  // confirmed retry. Person resolution (POST /api/v1/persons) must happen
-  // exactly once, before the gate, never inside the retried closure — the
-  // original fix-5 shape ran it again on retry against a stale `persons`
-  // snapshot, silently minting a second, orphaned person per CSV row on
-  // every override confirm.
-  it("confirming the override does NOT re-create the person a second time", async () => {
+  // Round-2 review regression: `runGated` re-invokes the SAME closure on a confirmed retry. The original fix-5 shape resolved
+  // people INSIDE it, against a stale `persons` snapshot, silently minting a second, orphaned person per CSV row on every
+  // override confirm. G5 T2 removed the person requests altogether: nothing is created by the client, and the retry is a pure
+  // resubmit of the first body with the override added.
+  it("confirming the override creates no player and re-sends the same body with the override added", async () => {
     api.calls.length = 0;
     const island = renderIsland(EntrantsPanel, panelProps());
+    await playersLoaded(island);
 
     const onImport = findCsvOnImport(island.tree());
     void onImport([{ name: "Vet Player" }]);
@@ -155,10 +168,8 @@ describe("EntrantsPanel — bulk CSV import routes an ELIGIBILITY_VIOLATION thro
     await vi.waitFor(() => {
       expect(propsOf(findDialogElement(island.tree())).open).toBe(true);
     });
-    const personPostsBeforeConfirm = api.calls.filter(
-      (c) => c.url === "/api/v1/persons" && c.options?.method === "POST",
-    ).length;
-    expect(personPostsBeforeConfirm).toBe(1);
+    const personPosts = () => api.calls.filter((c) => c.url === "/api/v1/persons" && c.options?.method === "POST").length;
+    expect(personPosts(), "no player is created by its own request").toBe(0);
 
     const dialogProps = propsOf(findDialogElement(island.tree()));
     (dialogProps.onConfirm as (reason: string) => void)("confirmed by organiser");
@@ -166,17 +177,15 @@ describe("EntrantsPanel — bulk CSV import routes an ELIGIBILITY_VIOLATION thro
     await vi.waitFor(() => {
       expect(propsOf(findDialogElement(island.tree())).open).toBe(false);
     });
+    expect(personPosts(), "the confirmed retry creates none either").toBe(0);
 
-    const personPostsAfterConfirm = api.calls.filter(
-      (c) => c.url === "/api/v1/persons" && c.options?.method === "POST",
-    ).length;
-    expect(personPostsAfterConfirm).toBe(1);
-
-    // And the retried entrants POST actually carried the override, proving
-    // the confirm path ran a real second network call, not a no-op.
+    // The retried entrants POST carried the override: a real second network call, not a no-op.
     const entrantsCalls = api.calls.filter((c) => c.url.endsWith("/entrants") && c.options?.method === "POST");
     expect(entrantsCalls).toHaveLength(2); // first (422) + retry (succeeds)
-    const retryBody = entrantsCalls[1]!.options!.json as Array<{ eligibility_override?: { reason: string } }>;
+    const firstBody = entrantsCalls[0]!.options!.json as Array<{ eligibility_override?: unknown; members: unknown[] }>;
+    const retryBody = entrantsCalls[1]!.options!.json as Array<{ eligibility_override?: { reason: string }; members: unknown[] }>;
     expect(retryBody[0]!.eligibility_override).toEqual({ reason: "confirmed by organiser" });
+    expect(firstBody[0]!.members, "the new player rides inline").toEqual([{ new_person: { full_name: "Vet Player" }, is_captain: false, roles: [] }]);
+    expect(retryBody[0]!.members, "the retry sends the same player, not a second one").toEqual(firstBody[0]!.members);
   });
 });

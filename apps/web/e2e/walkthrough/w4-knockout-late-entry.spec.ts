@@ -12,8 +12,8 @@
 //
 // WHY A WALKTHROUGH. `knockout-late-entry-wiring.test.tsx` and the strip's island test prove each control against props; the
 // e2e spec `w4-knockout-app-a-b6a.spec.ts` proves each rule on one screen. What none of them can see is the organiser's whole
-// round trip: that the rail's item lands on a form that already explains itself, that a pair assembled from one existing
-// player and one created in the form is ONE entrant in the bracket, and that the strip is usable with a thumb at a phone width.
+// round trip: that the rail's item lands on a form that already explains itself, that a pair built from one player Players holds
+// and one new player is ONE entrant in the bracket, and that the strip is usable with a thumb at a phone width.
 //
 // WHAT IS A REACH AND WHAT IS THE TEST (this folder's README): the competition, the two divisions, their six entrants each, the
 // draw and Start, the registration and the person the pair is built from are REACHES over the API; every control the organiser
@@ -22,9 +22,9 @@ import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { expect, test, type APIRequestContext } from "@playwright/test";
 import { TAG, apiJson, competitionPath, divisionPath, expectNoHorizontalScroll, withDb } from "../helpers";
+import { seatExistingPlayer, seatNewPlayer } from "../support/pair-picker";
 import { showAllFixtures, stageFixtures, type Fx } from "../support/swiss-app-a-kit";
 import { dismissCookieBanner } from "../scorepad-a11y-kit";
-import { createNewPlayer } from "../support/new-player";
 
 const EN = JSON.parse(readFileSync(fileURLToPath(new URL("../../src/dictionaries/en/ui.json", import.meta.url)), "utf8")) as Record<string, string>;
 const say = (key: string, vars: Record<string, string | number> = {}): string => {
@@ -91,14 +91,10 @@ test.describe("W4 late entry: an organiser adds a pair, then taps in a single ma
     const pairChip = form.getByRole("group", { name: say("entrants.add.kind") }).locator('[data-kind="pair"]');
     await pairChip.click();
     await expect(pairChip).toHaveAttribute("aria-pressed", "true");
-    await form.getByPlaceholder(say("entrants.add.searchPlayers")).fill(personA);
-    const picked = form.getByRole("button", { name: personA, exact: true });
-    await picked.click();
-    await expect(picked).toHaveAttribute("aria-pressed", "true");
-    const created = page.waitForResponse((r) => r.url().endsWith("/api/v1/persons") && r.request().method() === "POST");
-    await createNewPlayer(form, personB);
-    expect((await created).status(), "New player creates the partner").toBe(201);
-    await expect(form.getByTestId("new-player-note")).toHaveText(say("entrants.add.newPlayer.created", { name: personB }));
+    // G5 pair form (option B): a pair is two seats filled from chips. personA is already in Players (found by name in the search, that
+    // player is used); personB is new (made in "+ New player", which seats it).
+    await seatExistingPlayer(form, personA, 1);
+    await seatNewPlayer(form, personB, 2);
     const nameField = form.getByLabel(say("entrants.add.name"), { exact: true });
     await expect.poll(async () => {
       const v = await nameField.inputValue();
@@ -116,6 +112,16 @@ test.describe("W4 late entry: an organiser adds a pair, then taps in a single ma
     const seatedPair = (await doubles.rows()).find((f) => f.home_entrant_id === added.data!.id || f.away_entrant_id === added.data!.id);
     expect(seatedPair, "the bracket seats the pair once").toBeDefined();
     expect([seatedPair!.home_entrant_id, seatedPair!.away_entrant_id].sort()).toEqual([added.data!.id, doubles.holder].sort());
+    // From the record: the name Players held is THAT person (no second one made), the new name made exactly one, and the pair is the two.
+    const peopleNamed = (full: string) =>
+      withDb(async (sql) => (await sql<{ id: string }[]>`select id from persons where full_name = ${full} and merged_into is null`).map((p) => p.id));
+    expect(await peopleNamed(personA), "the searched name seated the directory player").toEqual([ann.data!.id]);
+    const bea = await peopleNamed(personB);
+    expect(bea, "the new name made exactly one player").toHaveLength(1);
+    const memberIds = await withDb(async (sql) =>
+      (await sql<{ person_id: string }[]>`select person_id from entrant_members where entrant_id = ${added.data!.id}`).map((m) => m.person_id),
+    );
+    expect(memberIds.sort(), "the pair is those two players").toEqual([ann.data!.id, bea[0]!].sort());
 
     // ── 2. A single marked paid arrives; the card lists them; one tap, on a phone ─────────────────────────────────────────────────
     const settings = await apiJson(request, `/api/v1/divisions/${singles.divisionId}/registration-settings`, "PUT", {

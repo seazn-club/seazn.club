@@ -420,14 +420,15 @@ describe.skipIf(!HAS_DB)("an Unpair ends the round's queued invites (spec §7)",
     expect(expectVoided(others, ROUND_VOIDED)).toBe(before.length - 1);
   });
 
-  it("deleting a seated entrant is refused once the division has started, so no entrant is ever deleted under a queued invite (C6)", async () => {
+  it("deleting a seated entrant is refused once the round is opened for online play, so no entrant is ever deleted under a queued invite (C6)", async () => {
     const s = await openedSwiss(4);
     const before = await expectQueuedRows(s.orgId, 4);
     const victim = s.players[0]!;
 
-    // Unconditional on the claim: it is the refusal the spec's "unseat" premise ran into. `deleteEntrant` guards on
-    // `division.status !== 'setup'`, and an open refuses a division in `setup`: the two cannot both hold.
-    await expect(deleteEntrant(s.owner, victim.entrantId)).rejects.toMatchObject({ status: 409, code: "ENTRANT_DIVISION_STARTED" });
+    // Unconditional on the claim: it is the refusal the spec's "unseat" premise ran into. A started Swiss division now takes a delete
+    // (G5 #59, a root Swiss opens up), but an opened round holds its whole round like a played board: every board has its bridge row,
+    // and `fixtureStartedSql` reads it. The named refusal comes from the read, ahead of the unseat's own online-game guard.
+    await expect(deleteEntrant(s.owner, victim.entrantId)).rejects.toMatchObject({ status: 409, code: "ENTRANT_HAS_PLAYED" });
 
     const [still] = await sql<{ n: number }[]>`select count(*)::int as n from entrants where id = ${victim.entrantId}`;
     expect(still!.n, "the entrant is still on the roster").toBe(1);

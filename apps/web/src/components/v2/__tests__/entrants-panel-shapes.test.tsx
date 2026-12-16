@@ -25,9 +25,9 @@ vi.mock("@/components/ui/confirm-provider", () => ({
 }));
 
 const PERSONS = [
-  { id: "p1", full_name: "Alice", dob: null, gender: null },
-  { id: "p2", full_name: "Bob", dob: null, gender: null },
-  { id: "p3", full_name: "Carol", dob: null, gender: null },
+  { id: "p1", full_name: "Alice", dob: null, gender: null, created_at: "2026-12-01T10:00:00.000Z" },
+  { id: "p2", full_name: "Bob", dob: null, gender: null, created_at: "2026-12-01T10:00:00.000Z" },
+  { id: "p3", full_name: "Carol", dob: null, gender: null, created_at: "2026-12-01T10:00:00.000Z" },
 ];
 
 function member(id: string, name: string, extra: { dob?: string | null; gender?: string | null } = {}) {
@@ -424,10 +424,11 @@ describe("NewEntrantFields — the americano late-join notice", () => {
 
   it("fix round 2 (m5): the notice only with ONE person picked; a name alone, a pair or a team gets the pick hint and the plain add", () => {
     const plan = { firstRound: 5, lastRound: 7 };
+    // G5 pair form (option B): a pair picks its two players as chips again, so its case taps two chips.
     const cases: [label: string, model: EffectiveEntrantModel, pick: string[], notice: boolean][] = [
       ["individual, Alice picked (positive control)", em, ["p1"], true],
       ["individual, a name typed with no person", em, [], false],
-      ["pair, two picked", { ...em, kinds: ["pair"], defaultKind: "pair" }, ["p1", "p2"], false],
+      ["pair, two players picked", { ...em, kinds: ["pair"], defaultKind: "pair" }, ["p1", "p2"], false],
       ["team, one picked", { ...em, kinds: ["team"], defaultKind: "team", maxTeamMembers: 4 }, ["p1"], true],
       ["team, two picked", { ...em, kinds: ["team"], defaultKind: "team", maxTeamMembers: 4 }, ["p1", "p2"], false],
     ];

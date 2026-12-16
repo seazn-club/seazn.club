@@ -13,6 +13,7 @@ Courtside signal drops. The pad keeps working: every entry shows on the pad stra
 The pad's status line shows where the queue stands.
 
 - **Offline — actions are saved and will send once you're back online.** Your connection is down. Keep scoring.
+- **Saving is slow — retrying…** Your connection is fine, but the server is busy or did not answer in time. Nothing is lost: the entries stay saved, the pad sends them again every few seconds and each one goes in once. Keep scoring.
 - **3 queued**, then **2 queued**, then **1 queued**. Entries are waiting to send, or going out one at a time. The number counts down.
 - **All synced.** Everything is in the ledger.
 
@@ -31,7 +32,11 @@ The pad's status line shows where the queue stands.
 
 A device that knows it is back online sends its queue by itself, oldest entry first, with no tap.
 
+The pad also sends the queue when you come back to it: switch back to the tab, or unlock the phone. That never ends the hold on an entry; it only sends what is already waiting.
+
 Sometimes the connection is poor but the phone does not report it as offline, for example a hall with a Wi-Fi network that has no internet. Then the status line stays on **Offline** after the connection is good again. Reload the page: the pad sends what it saved. Or carry on scoring: the next entry you make sends the whole queue, oldest first, and the status goes to **All synced**.
+
+The status line tells the two causes apart. **Offline** means the pad could not reach the server at all, so the fix is on your side: the signal or the Wi-Fi. **Saving is slow — retrying…** means the pad did reach the server and the server did not take the entry yet. There is nothing to fix; the pad tries again sooner than it does when offline, and the status goes to **All synced** once the server takes the entry.
 
 ## Switching devices
 

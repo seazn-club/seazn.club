@@ -17,7 +17,7 @@
 //    the caller names a `newPlayer`: "+ New player" (new-player-open) opens a
 //    panel drawn OUTSIDE the form (new-player-dialog.tsx, a portal), whose
 //    create POSTs /api/v1/persons, shuts the panel, picks the person's chip
-//    (data-person, aria-pressed) and fills the name. Elsewhere the panel is not
+//    (the seat, data-person + data-filled) and fills the name. Elsewhere the panel is not
 //    used: the harness types a display name. submit() sends `{kind,
 //    display_name, seed: seed ? Number(seed) : null, members}` — THE FORM
 //    SEEDS (the brief's Step 0 question), so each entrant's seed is typed —
@@ -84,7 +84,8 @@ async function createPlayerUi(c: PageCtx, form: Locator, fullName: string): Prom
   if (data.full_name !== fullName) throw new EntrantNotAsTyped("full_name", fullName, data.full_name);
   if (data.consent.public_name !== true) throw new EntrantNotAsTyped("consent.public_name", true, data.consent.public_name);
   await awaitScreen(() => panel.waitFor({ state: "detached", timeout: nav }), "the New player panel, shut", nav);
-  const picked = `${attrEquals(DATA.entrantPerson.selector, "person id", data.id)}[aria-pressed="true"]`;
+  // The picker seats the person (G5 one picker for every kind): the seat carries `data-person` and `data-filled`.
+  const picked = `${attrEquals(DATA.entrantPerson.selector, "person id", data.id)}[data-filled="true"]`;
   await awaitScreen(() => form.locator(picked).waitFor({ state: "attached", timeout: nav }), `${fullName}, picked`, nav);
 }
 

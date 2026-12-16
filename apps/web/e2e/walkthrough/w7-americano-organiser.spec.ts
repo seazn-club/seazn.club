@@ -209,7 +209,7 @@ test("W7 an organiser runs an Americano Night of twelve: scores round 1 from the
   const thirteenth = await addPlayer(FIELD + 1);
   await page.goto(await divisionPath(request, divisionId, "?tab=entrants"));
   await dismissCookieBanner(page);
-  const filter = page.getByPlaceholder(say("entrants.add.searchPlayers"));
+  const filter = page.getByTestId("entrants-add-individual-search");
   await expect(filter).toBeVisible({ timeout: STEP_MS });
   await filter.fill(thirteenth.full);
   await page.locator(`[data-person="${thirteenth.person}"]`).click();

@@ -331,7 +331,7 @@ export function TeamsTab({ doc, dict, locale, initialDivision }: TeamsTabProps) 
                             row spare. Lifting the calendar out of the row is
                             what gives that width back. */}
                         <div className="flex min-h-11 min-w-0 items-center gap-2 px-3 py-2">
-                          <EntityLogo src={tm.badgeUrl} name={tm.name} colour={tm.colour} size={32} />
+                          <EntityLogo src={tm.badgeUrl} name={tm.name} colour={tm.colour} colourStep={tm.colourStep} size={32} />
                           <span className="min-w-0 flex-1">
                             {solo?.playerHref ? (
                               <Link
@@ -388,7 +388,7 @@ export function TeamsTab({ doc, dict, locale, initialDivision }: TeamsTabProps) 
                           caret belongs in it; the full name stays in `title`. */}
                       <summary className="flex min-h-11 min-w-0 cursor-pointer select-none list-none items-center gap-2 px-3 py-2 [&::-webkit-details-marker]:hidden">
                         {/* 32, the size this card's crest has always been. */}
-                        <EntityLogo src={tm.badgeUrl} name={tm.name} colour={tm.colour} size={32} />
+                        <EntityLogo src={tm.badgeUrl} name={tm.name} colour={tm.colour} colourStep={tm.colourStep} size={32} />
                         {/* `truncate` needs `min-w-0` on the whole chain — the
                             item, the details, the summary and this column. */}
                         <span className="min-w-0 flex-1">

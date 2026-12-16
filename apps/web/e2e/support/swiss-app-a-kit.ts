@@ -6,6 +6,7 @@ import { expect, type APIRequestContext, type Page } from "@playwright/test";
 import { TAG, apiJson, divisionPath } from "../helpers";
 import { fill, uiEn } from "../match-room-kit";
 import { createNewPlayer } from "./new-player";
+import { seatExistingPlayer, seatNewPlayer } from "./pair-picker";
 
 export type Fx = {
   id: string;
@@ -159,7 +160,7 @@ export async function addLatePlayer(
   /** Owner ruling 2026-11-01: a late arrival not yet in Players is created through the form's own New player. */
   opts: {
     viaNewPlayer?: boolean;
-    /** W3 T10c: a doubles PAIR — the Pair kind, one player picked from Players, the other created with New player. */
+    /** W3 T10c: a doubles PAIR — the Pair kind, two players seated as chips: one already in Players (found by its name in the search, that player is used), one new (made in "+ New player"). */
     pair?: { existing: string; created: string };
   } = {},
 ) {
@@ -189,16 +190,10 @@ export async function addLatePlayer(
     const pairChip = form.getByRole("group", { name: uiEn["entrants.add.kind"]! }).locator('[data-kind="pair"]');
     await pairChip.click();
     await expect(pairChip).toHaveAttribute("aria-pressed", "true");
-    // Players is the org's whole list: search it, then pick the chip.
-    await form.getByPlaceholder(uiEn["entrants.add.searchPlayers"]!).fill(existing);
-    const picked = form.getByRole("button", { name: existing, exact: true });
-    await picked.click();
-    await expect(picked).toHaveAttribute("aria-pressed", "true");
-    const createdPerson = page.waitForResponse((r) => r.url().endsWith("/api/v1/persons") && r.request().method() === "POST");
-    await createNewPlayer(form, created);
-    expect((await createdPerson).status(), "New player creates the partner").toBe(201);
-    await expect(form.getByTestId("new-player-note")).toHaveText(fill("entrants.add.newPlayer.created", { name: created }));
-    await expect(form.getByRole("button", { name: created, exact: true })).toHaveAttribute("aria-pressed", "true");
+    // G5 pair form (option B): a pair is two seats filled from chips. A player Players holds is found by name in the search and tapped
+    // (that player is used, never a second one); a new player is made in "+ New player", which seats it.
+    await seatExistingPlayer(form, existing, 1);
+    await seatNewPlayer(form, created, 2);
     // The pair's Name follows its two players.
     await expect
       .poll(async () => {
@@ -211,8 +206,10 @@ export async function addLatePlayer(
     await createNewPlayer(form, name);
     expect((await createdPerson).status(), "New player creates the person").toBe(201);
     await expect(form.getByTestId("new-player-note")).toHaveText(fill("entrants.add.newPlayer.created", { name }));
-    // Picked through the form's own pick path: the chip is pressed and the entrant's Name follows the person.
-    await expect(form.getByRole("button", { name, exact: true })).toHaveAttribute("aria-pressed", "true");
+    // Picked through the form's own pick path: the person takes the individual's one seat and the entrant's Name follows them.
+    const seat = form.getByTestId("entrants-add-individual-seat-1");
+    await expect(seat).toHaveAttribute("data-filled", "true");
+    await expect(seat).toContainText(name);
     await expect(form.getByLabel(uiEn["entrants.add.name"]!, { exact: true })).toHaveValue(name);
   } else {
     await form.getByLabel(uiEn["entrants.add.name"]!, { exact: true }).fill(name);

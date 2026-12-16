@@ -344,7 +344,7 @@ import {
 } from "./queue";
 import { queueShareOf, successorOf } from "./hand-over";
 import type { QueueStore } from "./queue-store";
-import { deepEqual, nextOfflineRetryMs, reconcile, sendOne } from "./pipeline";
+import { deepEqual, nextOfflineRetryMs, nextServerRetryMs, reconcile, sendOne } from "./pipeline";
 import type { LedgerSlotEvent, OwnIdentity, PendingEvent } from "./types";
 import { rulesVersionOf, type PadAuthMode, type PadTransport } from "./transport";
 import type { NextMatchRef } from "@/lib/next-match-started";
@@ -526,6 +526,10 @@ export interface UsePadPipelineResult {
    *  device on the same match can raise this without this scorer doing
    *  anything at all. */
   throttled: boolean;
+  /** G4 #266/#269: the SERVER is failing (a 5xx, or a write that got no answer within `APPEND_TIMEOUT_MS`) while the network is fine.
+   *  Like `throttled` it is NOT folded into `offline` - the tap is safe and goes again by itself (`nextServerRetryMs`) - but it is
+   *  said in its own words, "Saving is slow", because "Offline" sends the scorer to fix a connection that is not broken. */
+  slow: boolean;
   /** The most recent permanent (422-class) refusal, if any. It stays until the scorer dismisses it (`dismissRejection`): a later tap does
    *  not clear it (P0, 2026-12 - a tap lost among rapid ones was reported for as long as the next tap took). Two exceptions, neither of
    *  them a report of a lost entry: the duplicate-press notice (`DOUBLE_SUBMIT`), which the next tap takes down, and a refusal this pad's
@@ -1329,6 +1333,8 @@ export function usePadPipeline(params: UsePadPipelineParams): UsePadPipelineResu
   const [offline, setOffline] = useState(false);
   // Separate from `offline` on purpose — see the field's own JSDoc.
   const [throttled, setThrottled] = useState(false);
+  // G4: the server failing, which is not the network failing - see the field's own JSDoc.
+  const [slow, setSlow] = useState(false);
   const [lastRejection, setLastRejection] = useState<RejectionInfo | null>(null);
   const [resyncing, setResyncing] = useState(false);
   const dismissRejection = useCallback(() => setLastRejection(null), []);
@@ -1935,6 +1941,8 @@ export function usePadPipeline(params: UsePadPipelineParams): UsePadPipelineResu
       // touching the pad. That pass is still the scorer's to spend (a tap, a reconnect, a reload).
       let stalled = false;
       let throttledStall = false;
+      // G4: the stall was the server's (5xx, or no answer in time), so it retries on a server's pace, not a dead network's.
+      let serverStall = false;
       const epoch = retryEpochRef.current;
       for (;;) {
         if (successorOf(share, pad) !== null) return false; // the pad in this one's place drains the rest (`takeOver`)
@@ -1943,6 +1951,8 @@ export function usePadPipeline(params: UsePadPipelineParams): UsePadPipelineResu
           if (retryTimerRef.current !== null) clearTimeout(retryTimerRef.current);
           retryTimerRef.current = null;
           retryDelayRef.current = null;
+          // G4 final review m5: nothing queued, so nothing is slow (the stalled tap may have left another way than this pad's own ack).
+          setSlow(false);
           return true;
         }
         const next = queued[0]!;
@@ -2064,6 +2074,7 @@ export function usePadPipeline(params: UsePadPipelineParams): UsePadPipelineResu
               });
               await refreshDepth();
               setOffline(true);
+              setSlow(false);
               stalled = true;
               break;
             }
@@ -2089,6 +2100,7 @@ export function usePadPipeline(params: UsePadPipelineParams): UsePadPipelineResu
         if (outcome.kind === "acked" || outcome.kind === "already-applied") {
           setOffline(false);
           setThrottled(false);
+          setSlow(false);
           // device-void-mine, review round 1 — the event leaves
           // `pendingEnvelopes` AFTER it lands in `ledgerEvents` (below), no
           // longer before. Removed first, a void queued behind it folds for a
@@ -2257,6 +2269,7 @@ export function usePadPipeline(params: UsePadPipelineParams): UsePadPipelineResu
           // Cleared on every resolved outcome, exactly like `offline` — a
           // chip that latches "Catching up" forever lies the other way.
           setThrottled(false);
+          setSlow(false);
           // Told from the drain, not from `lastRejection`: the pad's own fold of the same entry can put its error there first (pad gate review I-2).
           onRefusedRef.current?.({ code: outcome.code, event: next });
           const queuedAfter = await store.list();
@@ -2281,8 +2294,10 @@ export function usePadPipeline(params: UsePadPipelineParams): UsePadPipelineResu
           // 409 — stop here, in order: nothing behind it may jump ahead.
           setOffline(outcome.reason === "network");
           setThrottled(outcome.reason === "throttled");
+          setSlow(outcome.reason === "server");
           stalled = outcome.reason !== "conflict-again";
           throttledStall = outcome.reason === "throttled";
+          serverStall = outcome.reason === "server";
           break;
         }
       }
@@ -2292,7 +2307,7 @@ export function usePadPipeline(params: UsePadPipelineParams): UsePadPipelineResu
         // This read is the only await between the loop and the guards below, so the guards see the pad as it is NOW.
         const headNotBefore = throttledStall ? (await peekInOrder(store))[0]?.retryNotBefore : undefined;
         if (mountedRef.current && retryEpochRef.current === epoch && retryTimerRef.current === null) {
-          const backoff = nextOfflineRetryMs(retryDelayRef.current);
+          const backoff = serverStall ? nextServerRetryMs(retryDelayRef.current) : nextOfflineRetryMs(retryDelayRef.current);
           retryDelayRef.current = backoff;
           const delay = headNotBefore === undefined ? backoff : Math.max(backoff, headNotBefore - Date.now());
           retryTimerRef.current = setTimeout(() => {
@@ -2483,9 +2498,29 @@ export function usePadPipeline(params: UsePadPipelineParams): UsePadPipelineResu
     if (typeof window === "undefined") return;
     const onOnline = () => void runDrain();
     window.addEventListener("online", onOnline);
+    // G4 #269: coming back to the page - the window focused again, or the tab turning visible - is a DRAIN trigger like `online`: a queue
+    // left stalled while the scorer was elsewhere goes out at once, not when its retry timer next fires. Only a drain: it is not a leave
+    // (`visibilitychange` is deliberately not one, see `leave` below), so a hold is never closed by it - `runDrain` stops at a held entry.
+    // G4 final review I1: and never a seq-race pass. A window `focus` fires on every alt-tab and every closed native dialog, none of them an
+    // intent to score, while each drain of an entry that already lost its race again (`conflictPasses` > 0, the durable count) spends one
+    // of CONFLICT_PASS_CEILING and the one past it dead-letters the score. That pass stays the scorer's (a tap, a reconnect, a reload),
+    // exactly as the retry timer's rule says. A queue stalled on anything else (a dead network, a slow server) is drained as ever.
+    const onReturn = () =>
+      void (async () => {
+        const queued = await peekInOrder(store).catch(() => null); // a queue that cannot be read has nothing a drain could send either
+        if (queued === null || queued.some((e) => (e.conflictPasses ?? 0) > 0)) return;
+        await runDrain();
+      })();
+    const onVisible = () => {
+      if (document.visibilityState === "visible") onReturn();
+    };
+    window.addEventListener("focus", onReturn);
+    if (typeof document !== "undefined") document.addEventListener("visibilitychange", onVisible);
     return () => {
       cancelled = true;
       window.removeEventListener("online", onOnline);
+      window.removeEventListener("focus", onReturn);
+      if (typeof document !== "undefined") document.removeEventListener("visibilitychange", onVisible);
       for (const timer of rearmedHoldTimers) clearTimeout(timer);
     };
     // Deliberately mount-only: `runDrain`/`refreshDepth` read fresh state via
@@ -2508,7 +2543,7 @@ export function usePadPipeline(params: UsePadPipelineParams): UsePadPipelineResu
   //     inside the event, as a `keepalive` request (leave-send.ts, transport.ts), and only then released and drained as above (`leave`),
   //     which is what a page that lives goes on to do;
   //   - `beforeunload` asks the scorer to confirm, but only while something is unsent (the next effect).
-  // Merely switching tab or locking the phone fires none of these as a leave (`visibilitychange` is NOT used): the hold is the scorer's
+  // Merely switching tab or locking the phone fires none of these as a leave (`visibilitychange` is NOT used as a leave - the mount effect uses it only to DRAIN, which never closes a hold): the hold is the scorer's
   // window to pick a name or take the tap back, and a notification glance must not close it. If the page is later frozen or killed, `freeze`
   // / `pagehide` commit it, and failing that the next mount re-arms the remaining window (the mount effect above).
   const leave = useCallback((): void => {
@@ -2871,6 +2906,7 @@ export function usePadPipeline(params: UsePadPipelineParams): UsePadPipelineResu
     queueDepth,
     offline,
     throttled,
+    slow,
     lastRejection,
     cfg,
     rulesChanged,

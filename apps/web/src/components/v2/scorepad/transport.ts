@@ -437,6 +437,10 @@ function dateHeaderOf(res: Response): string | null {
  *  hung read never costs more than the one tick it began on. */
 const READ_TIMEOUT_MS = 10_000;
 
+/** How long a write (`appendEvent`) may take before it is given up on (G4 #269). Twice the read's: a result's request can run the standings and
+ *  the auto-advance inside it (Swiss), and the answer to a cut-off write that landed is the ledger's, on the resend under the same key. */
+export const APPEND_TIMEOUT_MS = 20_000;
+
 function makeTransport(auth: PadAuthMode, init: TransportInit = {}): PadTransport {
   const doFetch = init.fetchFn ?? fetch;
   const now = init.now ?? Date.now;
@@ -453,98 +457,121 @@ function makeTransport(auth: PadAuthMode, init: TransportInit = {}): PadTranspor
     return res;
   }
 
+  /** One attempt at the write, as the wire answers it. `signal` is `appendEvent`'s own limit (below): a fetch cut off by it
+   *  rejects, and the cut-off is judged there. */
+  async function appendOnce(fixtureId: string, body: AppendEventBody, signal: AbortSignal): Promise<AppendCallResult> {
+    let res: Response;
+    try {
+      res = await sampledFetch(`/api/v1/fixtures/${fixtureId}/events`, {
+        method: "POST",
+        headers,
+        body: JSON.stringify(body),
+        // P0 (2026-12): a tap sent as the page unloads (`pagehide`, use-pad-pipeline.ts) must outlive it. The body is a few hundred bytes,
+        // far under the 64 KB a page may keep in flight. An answer lost to the unload is the ordinary lost answer: the entry stays
+        // queued and is resent under the same idempotency key, which the server answers from the ledger.
+        keepalive: true,
+        signal,
+      });
+    } catch (err) {
+      return { kind: "network-error", message: messageOf(err) };
+    }
+    const { body: envelope, fromOurApi } = await parseEnvelope<AppendSuccess>(res);
+    if (res.ok && envelope.ok && envelope.data !== undefined) {
+      return { kind: "ok", data: appendSuccessOf(envelope.data) };
+    }
+    const message = envelope.error?.message ?? `request failed (${res.status})`;
+    // 409 splits two ways, on its CODE rather than its status. A stale
+    // expected_seq is RENEGOTIABLE and belongs to the pipeline's replay
+    // ruling. A terminal undo refusal is not — see TERMINAL_CONFLICT_CODES.
+    if (res.status === 409) {
+      const code = envelope.error?.code;
+      if (code !== undefined && TERMINAL_CONFLICT_CODES.has(code)) {
+        // The next-match refusal names the match to void first; carried only
+        // when well-formed, so the copy never renders a sentence with a hole.
+        const nextMatch = nextMatchRefOf(envelope.error);
+        // M-1 / D-R8: the reason a LEVEL_RESULT_IN_BRACKET or a SETTLE_NOT_APPLICABLE names picks its copy;
+        // carried only when it is one we name.
+        const reason = envelope.error?.reason;
+        // W2c Task 15: FIXTURE_RULES_CHANGED names the match's version — carried only when well-formed.
+        const version = rulesVersionOf(envelope.error?.rules_version);
+        return {
+          kind: "rejected",
+          code,
+          message,
+          ...(nextMatch ? { nextMatch } : {}),
+          ...(isLevelResultReason(reason) || isSettleRefusalReason(reason) ? { reason } : {}),
+          ...(version !== undefined ? { rulesVersion: version } : {}),
+        };
+      }
+      const currentSeq = typeof envelope.error?.current_seq === "number" ? envelope.error.current_seq : null;
+      return { kind: "conflict", currentSeq, message };
+    }
+    // 429 stays RETRYABLE (the queue keeps the tap — `isPermanentRefusal`
+    // is unchanged and still answers false for it), but it is reported for
+    // what it is. Filed as `network-error` it reached the pad as "Offline",
+    // which is a lie the scorer cannot act on.
+    // W1 (2026-09-22) — a 403 whose body is NOT our envelope did not come
+    // from our server at all. It is an edge challenge: verified live on the
+    // `seazn.club` zone (`security_level: "medium"`, `browser_check: "on"`,
+    // and NO WAF custom ruleset, so nothing skips `/api/`). Cloudflare's own
+    // docs: a challenge "interrupts the request flow by returning a full
+    // HTML page … This mechanism fails when the browser expects a non-HTML
+    // response, such as an AJAX or XHR (fetch) request." A venue behind
+    // carrier-grade NAT with a poor IP reputation is the realistic trigger.
+    //
+    // This does NOT contradict `isPermanentRefusal`'s argument below; it
+    // falls outside it. That comment reasons about OUR refusals — "one tap
+    // refused VISIBLY beats an hour of taps claimed silently" — and stays
+    // true for every one of them, which is why a 403 that DOES carry our
+    // envelope still lands in the permanent class one line down. An
+    // intermediary's challenge is not a refusal by our server; the write was
+    // never seen, and discarding the scorer's tap over it is the same class
+    // of silent loss the rest of this file exists to stop.
+    //
+    // Narrow ON PURPOSE — 403 only. See the file's test suite: 401 and 402
+    // with the identical unparseable body stay permanent.
+    if (res.status === 403 && !fromOurApi) {
+      return { kind: "network-error", message };
+    }
+    if (res.status === 429) {
+      return { kind: "throttled", message, retryAfterMs: retryAfterMsOf(res) };
+    }
+    if (isPermanentRefusal(res.status)) {
+      // S2-4 Task 2: a WRONG_PHASE from the division gate (422) names why, so the pad can say the division hasn't started.
+      const reason = envelope.error?.reason;
+      // W7a Task 2 fix round 1 (review I-3a): a Time's refusal names its reason (TIME_CALLED_NOT_OFFERED's, or ALREADY_DECIDED
+      // `time_called_final`), so a rally refused over another device's Time reads that sentence, not the `.unnamed` copy.
+      const timeReason = timeCalledRefusalReasonOf(envelope.error?.code, reason);
+      const named =
+        envelope.error?.code === "WRONG_PHASE" && isDivisionGateReason(reason)
+          ? { reason }
+          : timeReason !== undefined
+            ? { reason: timeReason }
+            : {};
+      return { kind: "rejected", code: envelope.error?.code ?? "UNKNOWN", message, ...named };
+    }
+    // G4 #266/#269: the server (or the edge in front of it) answered, and failed. The tap is kept like any transient answer, but this is
+    // not the network: the pad says "Saving is slow", not "Offline", and tries again sooner (`SERVER_RETRY_BASE_MS`).
+    if (res.status >= 500) return { kind: "server-error", message };
+    return { kind: "network-error", message };
+  }
+
   return {
     async appendEvent(fixtureId: string, body: AppendEventBody): Promise<AppendCallResult> {
-      let res: Response;
+      // G4 #269: a write used to wait as long as the browser would let it, and an entry whose request never answered sat at the head of
+      // the queue as "1 queued" with nothing behind it moving. After APPEND_TIMEOUT_MS it is given up on: the entry stays queued and is
+      // resent under the SAME idempotency key, which the server answers from its ledger if the first request landed after all. A write
+      // cut off here, before its headers or in the middle of its body, is the server being slow - not proof the network is gone.
+      const abort = new AbortController();
+      const timer = setTimeout(() => abort.abort(), APPEND_TIMEOUT_MS);
       try {
-        res = await sampledFetch(`/api/v1/fixtures/${fixtureId}/events`, {
-          method: "POST",
-          headers,
-          body: JSON.stringify(body),
-          // P0 (2026-12): a tap sent as the page unloads (`pagehide`, use-pad-pipeline.ts) must outlive it. The body is a few hundred bytes,
-          // far under the 64 KB a page may keep in flight. An answer lost to the unload is the ordinary lost answer: the entry stays
-          // queued and is resent under the same idempotency key, which the server answers from the ledger.
-          keepalive: true,
-        });
-      } catch (err) {
-        return { kind: "network-error", message: messageOf(err) };
+        const result = await appendOnce(fixtureId, body, abort.signal);
+        return abort.signal.aborted && result.kind === "network-error"
+          ? { kind: "server-error", message: `no answer in ${APPEND_TIMEOUT_MS / 1000} s` }
+          : result;
+      } finally {
+        clearTimeout(timer);
       }
-      const { body: envelope, fromOurApi } = await parseEnvelope<AppendSuccess>(res);
-      if (res.ok && envelope.ok && envelope.data !== undefined) {
-        return { kind: "ok", data: appendSuccessOf(envelope.data) };
-      }
-      const message = envelope.error?.message ?? `request failed (${res.status})`;
-      // 409 splits two ways, on its CODE rather than its status. A stale
-      // expected_seq is RENEGOTIABLE and belongs to the pipeline's replay
-      // ruling. A terminal undo refusal is not — see TERMINAL_CONFLICT_CODES.
-      if (res.status === 409) {
-        const code = envelope.error?.code;
-        if (code !== undefined && TERMINAL_CONFLICT_CODES.has(code)) {
-          // The next-match refusal names the match to void first; carried only
-          // when well-formed, so the copy never renders a sentence with a hole.
-          const nextMatch = nextMatchRefOf(envelope.error);
-          // M-1 / D-R8: the reason a LEVEL_RESULT_IN_BRACKET or a SETTLE_NOT_APPLICABLE names picks its copy;
-          // carried only when it is one we name.
-          const reason = envelope.error?.reason;
-          // W2c Task 15: FIXTURE_RULES_CHANGED names the match's version — carried only when well-formed.
-          const version = rulesVersionOf(envelope.error?.rules_version);
-          return {
-            kind: "rejected",
-            code,
-            message,
-            ...(nextMatch ? { nextMatch } : {}),
-            ...(isLevelResultReason(reason) || isSettleRefusalReason(reason) ? { reason } : {}),
-            ...(version !== undefined ? { rulesVersion: version } : {}),
-          };
-        }
-        const currentSeq = typeof envelope.error?.current_seq === "number" ? envelope.error.current_seq : null;
-        return { kind: "conflict", currentSeq, message };
-      }
-      // 429 stays RETRYABLE (the queue keeps the tap — `isPermanentRefusal`
-      // is unchanged and still answers false for it), but it is reported for
-      // what it is. Filed as `network-error` it reached the pad as "Offline",
-      // which is a lie the scorer cannot act on.
-      // W1 (2026-09-22) — a 403 whose body is NOT our envelope did not come
-      // from our server at all. It is an edge challenge: verified live on the
-      // `seazn.club` zone (`security_level: "medium"`, `browser_check: "on"`,
-      // and NO WAF custom ruleset, so nothing skips `/api/`). Cloudflare's own
-      // docs: a challenge "interrupts the request flow by returning a full
-      // HTML page … This mechanism fails when the browser expects a non-HTML
-      // response, such as an AJAX or XHR (fetch) request." A venue behind
-      // carrier-grade NAT with a poor IP reputation is the realistic trigger.
-      //
-      // This does NOT contradict `isPermanentRefusal`'s argument below; it
-      // falls outside it. That comment reasons about OUR refusals — "one tap
-      // refused VISIBLY beats an hour of taps claimed silently" — and stays
-      // true for every one of them, which is why a 403 that DOES carry our
-      // envelope still lands in the permanent class one line down. An
-      // intermediary's challenge is not a refusal by our server; the write was
-      // never seen, and discarding the scorer's tap over it is the same class
-      // of silent loss the rest of this file exists to stop.
-      //
-      // Narrow ON PURPOSE — 403 only. See the file's test suite: 401 and 402
-      // with the identical unparseable body stay permanent.
-      if (res.status === 403 && !fromOurApi) {
-        return { kind: "network-error", message };
-      }
-      if (res.status === 429) {
-        return { kind: "throttled", message, retryAfterMs: retryAfterMsOf(res) };
-      }
-      if (isPermanentRefusal(res.status)) {
-        // S2-4 Task 2: a WRONG_PHASE from the division gate (422) names why, so the pad can say the division hasn't started.
-        const reason = envelope.error?.reason;
-        // W7a Task 2 fix round 1 (review I-3a): a Time's refusal names its reason (TIME_CALLED_NOT_OFFERED's, or ALREADY_DECIDED
-        // `time_called_final`), so a rally refused over another device's Time reads that sentence, not the `.unnamed` copy.
-        const timeReason = timeCalledRefusalReasonOf(envelope.error?.code, reason);
-        const named =
-          envelope.error?.code === "WRONG_PHASE" && isDivisionGateReason(reason)
-            ? { reason }
-            : timeReason !== undefined
-              ? { reason: timeReason }
-              : {};
-        return { kind: "rejected", code: envelope.error?.code ?? "UNKNOWN", message, ...named };
-      }
-      return { kind: "network-error", message };
     },
 
     async listEventsSince(fixtureId: string, sinceSeq: number): Promise<LedgerSlotEvent[]> {

@@ -6,6 +6,15 @@ export const metadata: Metadata = { title: "Changelog & versioning" };
 // and dated; this page IS the versioning promise (v3/08 §3).
 const ENTRIES: { date: string; title: string; lines: string[] }[] = [
   {
+    date: "2026-12-15",
+    title: "A database blip answers 503 TEMPORARILY_UNAVAILABLE, with a Retry-After",
+    lines: [
+      "Changed: a request that fails on a database error that clears by itself (a connection that dropped, timed out or was reset, a database restarting, too many connections, a transaction the database aborted for a retry) now answers 503 TEMPORARILY_UNAVAILABLE with a Retry-After header (seconds), where it answered 500 INTERNAL. Any other failure is still 500.",
+      "A write that carries an idempotency_key (POST /fixtures/{id}/events) may be sent again unchanged after that many seconds: a write that did land is answered from the ledger, not applied twice. Do not resend a write that has no key.",
+      "These land in v1 in place: no client outside the web app uses the API yet.",
+    ],
+  },
+  {
     date: "2026-12-14",
     title: "Four templates move to version 2; a Swiss can size its rounds and pair round 1 in one call",
     lines: [

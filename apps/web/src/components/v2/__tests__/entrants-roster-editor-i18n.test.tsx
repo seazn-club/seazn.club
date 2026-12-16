@@ -80,7 +80,7 @@ function renderRoster(locale: Locale): string {
           roles: [],
         },
       ]}
-      persons={[{ id: "p2", full_name: "Grace Hopper", dob: null, gender: null }]}
+      persons={[{ id: "p2", full_name: "Grace Hopper", dob: null, gender: null, created_at: "2026-12-01T10:00:00.000Z" }]}
       positionGroups={[]}
       roles={[]}
       canEdit={true}

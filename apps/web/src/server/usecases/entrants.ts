@@ -53,6 +53,7 @@ import { admitKnockoutLateEntrant, afterKnockoutLateEntry, hasRootKnockoutStage 
 import { AMERICANO_LATE_ENTRY_NEEDS_PERSON } from "@/lib/americano-setup-refusals";
 import { admitAmericanoLateEntrant, afterAmericanoLateEntry, americanoReinstateUnseated, changeAmericanoPlayer, holdsAmericano, markAmericanoLeave, refoldAmericanoStages } from "./americano-roster"; // W7a app PR B T8
 import { refuseSessionPair } from "./americano-session-pairs";
+import { refuseRemovalAfterStart } from "./entrant-removal"; // G5 #59: remove after Start
 import { knockoutRefusal } from "./knockout-refusal";
 // A running ladder takes a late player at the bottom of its order (ladder-late-entry.ts, one owner of the rule).
 import { appendToLadderOrder } from "./ladder-late-entry";
@@ -663,10 +664,13 @@ export async function getEntrant(auth: AuthCtx, id: string): Promise<EntrantWith
   });
 }
 
-/** Hard delete — only while the division is still `setup` (mirrors the
- *  division-delete guard, divisions/lifecycle.ts:126): once scheduling has produced
- *  fixtures there is something to unwind, and `withdrawEntrantCascade`
- *  (withdrawal.ts) is the reversible tool for that. Cascades on
+/** Hard delete — while the division is still `setup` (mirrors the
+ *  division-delete guard, divisions/lifecycle.ts:126), and after Start only for
+ *  an entrant still in the field of an active league, group or Swiss division that no recorded match holds (G5 #59,
+ *  `refuseRemovalAfterStart`, entrant-removal.ts: the format and the "played"
+ *  rule live there). Anything else that has started is
+ *  409 ENTRANT_DIVISION_STARTED, and `withdrawEntrantCascade` (withdrawal.ts)
+ *  is the reversible tool. Cascades on
  *  entrant_members/lineups do the rest, and registrations/suspensions/
  *  officials set the FK null rather than block.
  *
@@ -703,14 +707,9 @@ export async function deleteEntrant(auth: AuthCtx, id: string): Promise<void> {
     const [division] = await tx<{ status: string }[]>`
       select status from divisions where id = ${row.division_id}`;
     if (!division) throw new HttpError(404, "division not found");
-    if (division.status !== "setup") {
-      throw new HttpError(
-        409,
-        "This division has started — withdraw the entrant instead of deleting",
-        "ENTRANT_DIVISION_STARTED",
-        { withdraw: true },
-      );
-    }
+    // G5 #59: after Start only a league, group or Swiss entrant that no recorded match holds may go (owner D1), in an active division
+    // and while still in the field; anything else keeps the old answer, 409 ENTRANT_DIVISION_STARTED - withdraw instead.
+    if (division.status !== "setup") await refuseRemovalAfterStart(tx, row.division_id, id);
     await unseatSwissRoundsSeatingEntrant(tx, id);
     // Read BEFORE the delete: `on delete set null` leaves nothing to find the
     // fixtures this entrant sat in by afterwards. And before the round-robin cleanup below, which deletes those fixtures: the

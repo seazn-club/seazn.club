@@ -907,10 +907,11 @@ for (const sport of LATE_SPORTS) {
     });
 
     // W3 T10c (owner 2026-11-01, "support all entrant kind"): a doubles PAIR is the late entrant (spec §4 "Doubles"). A
-    // field of six pairs, round 1 paired and nothing started — (a). The pair is built in the form: the Pair kind, one
-    // player picked from Players, the partner created with New player. Only where the engine declares a pair.
+    // field of six pairs, round 1 paired and nothing started — (a). The pair is built in the form: the Pair kind, then
+    // two seats filled from chips (G5 pair form) - one a player Players already holds (found by name in the search; that
+    // player is used, never a second one), the other made in "+ New player". Only where the engine declares a pair.
     if (takesPairs(sport.key)) {
-      test(`a late doubles PAIR through the form, one player picked and one created: (a) seats it in round 1 (${sport.key})`, async ({ page, request }, testInfo) => {
+      test(`a late doubles PAIR through the form, one name already in Players and one new: (a) seats it in round 1 (${sport.key})`, async ({ page, request }, testInfo) => {
         test.setTimeout(180_000);
         const r = await startedSwiss(request, sport, 6, 3, "LateP", "pair");
         const existing = personName("LateP Ann", testInfo);
@@ -926,6 +927,11 @@ for (const sport of LATE_SPORTS) {
             select p.full_name from entrant_members m join persons p on p.id = m.person_id where m.entrant_id = ${entrant.id}`).map((m) => m.full_name),
         );
         expect(members.sort(), "the pair is the two players").toEqual([existing, created].sort());
+        // The name Players held is THAT person (no second one made), and the new name made exactly one.
+        const peopleNamed = (full: string) =>
+          withDb(async (sql) => (await sql<{ id: string }[]>`select id from persons where full_name = ${full} and merged_into is null`).map((p) => p.id));
+        expect(await peopleNamed(existing), "the searched name seated the directory player: the person the API made, not a second one").toEqual([person.data!.id]);
+        expect(await peopleNamed(created), "the new name made exactly one player").toHaveLength(1);
         const le = entrant.late_entry!;
         expect([le.case, le.round], "nothing started: round 1 is re-paired with the pair").toEqual(["a", 1]);
         const nameOf = (id: string) => (id === entrant.id ? entrant.display_name : r.nameOf.get(id)!);

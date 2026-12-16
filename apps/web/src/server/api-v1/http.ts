@@ -424,8 +424,45 @@ async function v1Inner<T>(
     // request id ties it to the log line. A plain app error keeps its message.
     const message = err instanceof Error && !isDriverError(err) ? err.message : "Server error";
     log.error({ err }, "v1: unhandled error");
+    // G4 T3 (#266): a database blip is not a bug - say so, and say when to come back (the client retries a keyed write).
+    if (err instanceof Error && isTransientDriverError(err)) {
+      return errorResponse(requestId, 503, "TEMPORARILY_UNAVAILABLE", "Server busy", undefined, { "Retry-After": String(TRANSIENT_RETRY_AFTER_SECONDS) });
+    }
     return errorResponse(requestId, 500, "INTERNAL", message);
   }
+}
+
+/** G4 T3 (#266): the `Retry-After` a transient database failure answers with, in seconds. It is the LONGEST step of the client's own
+ *  schedule (`TRANSIENT_RETRY_WAITS_MS`, lib/client-v1.ts: 1 / 2 / 4 s), because the client takes the smaller of a step and this hint:
+ *  any smaller value turns the last waits into the hint (a 2 here made the owner's 1 / 2 / 4 s a 1 / 2 / 2 s). A test ties the two. */
+export const TRANSIENT_RETRY_AFTER_SECONDS = 4;
+
+/** G4 T3 (#266): the driver or socket codes of a failure that clears by itself, each pinned against postgres.js 3.4
+ *  (`src/connection.js`, `src/index.js`): the connection timed out / closed / was destroyed / ended, or the socket was reset or
+ *  timed out. The SQLSTATEs are the server telling the caller to come back: 57P01 admin_shutdown, 57P03 cannot_connect_now (a
+ *  restart or recovery), 53300 too_many_connections, 08006 connection_failure, 40001 serialization_failure, 40P01
+ *  deadlock_detected. Deliberately NOT here: ECONNREFUSED and every other code - those stay a 500, so an outage nobody retries
+ *  its way out of is not dressed as a blip. */
+const TRANSIENT_DRIVER_CODES: ReadonlySet<string> = new Set([
+  "CONNECT_TIMEOUT",
+  "CONNECTION_CLOSED",
+  "CONNECTION_DESTROYED",
+  "CONNECTION_ENDED",
+  "ECONNRESET",
+  "ETIMEDOUT",
+  "57P01",
+  "57P03",
+  "53300",
+  "08006",
+  "40001",
+  "40P01",
+]);
+
+/** G4 T3 (#266): is this driver error a blip a client may retry? Read from `code` alone, so an app error that happens to carry
+ *  some other string `code` (see `isDriverError`) is never mistaken for one. */
+export function isTransientDriverError(err: Error): boolean {
+  const code = (err as { code?: unknown }).code;
+  return typeof code === "string" && TRANSIENT_DRIVER_CODES.has(code);
 }
 
 /** W5 stress fix F1: an error the database driver or the socket raised. A Postgres refusal is a `PostgresError`; the driver's own

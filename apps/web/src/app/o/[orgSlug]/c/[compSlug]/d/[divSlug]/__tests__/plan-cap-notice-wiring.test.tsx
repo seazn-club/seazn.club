@@ -26,7 +26,7 @@ const state = vi.hoisted(() => ({
   config: {} as Record<string, unknown>,
   frozen: false,
   planKey: "community",
-  facts: new Map<string, { notice: unknown; doorCap: number | null }>(),
+  facts: new Map<string, { notice: unknown; doorCap: number | null; held: number }>(),
   asks: [] as { orgId: string; competitionId: string; viewerPlan: string; divisions: { id: string; status: string; online: boolean }[] }[],
 }));
 vi.mock("@/server/page-auth", () => pageAuth);
@@ -128,8 +128,8 @@ function findAll(node: ReactNode, match: (el: ReactElement) => boolean, out: Rea
   return out;
 }
 
-/** The `capNotice` slot the page handed the one EntrantsPanel on the Entrants tab (null: nothing was drawn). */
-async function capNoticeSlot(tab = "entrants"): Promise<ReactNode> {
+/** The one EntrantsPanel's props on the Entrants tab (null on any other tab: no roster panel is drawn there). */
+async function panelProps(tab = "entrants"): Promise<Record<string, unknown> | null> {
   const tree = await DivisionPage({
     params: Promise.resolve({ orgSlug: "org", compSlug: "comp", divSlug: "div" }),
     searchParams: Promise.resolve({ tab }),
@@ -140,7 +140,13 @@ async function capNoticeSlot(tab = "entrants"): Promise<ReactNode> {
     return null;
   }
   expect(panels, "exactly one entrants panel").toHaveLength(1);
-  return (panels[0]!.props as { capNotice: ReactNode }).capNotice;
+  return panels[0]!.props as Record<string, unknown>;
+}
+
+/** The `capNotice` slot the page handed the one EntrantsPanel on the Entrants tab (null: nothing was drawn). */
+async function capNoticeSlot(tab = "entrants"): Promise<ReactNode> {
+  const props = await panelProps(tab);
+  return props === null ? null : (props.capNotice as ReactNode);
 }
 
 const NOTICE = { limit: { kind: "at", cap: 32, waiting: 3, offer: "upgrade" }, waiting: { kind: "none" } };
@@ -152,7 +158,7 @@ beforeEach(() => {
   state.config = {};
   state.frozen = false;
   state.planKey = "community";
-  state.facts = new Map([["div-1", { notice: NOTICE, doorCap: 32 }]]);
+  state.facts = new Map([["div-1", { notice: NOTICE, doorCap: 32, held: 5 }]]);
   state.asks = [];
   pageAuth.requireDivisionPage.mockReset().mockResolvedValue(PAGE);
 });
@@ -167,6 +173,16 @@ describe("division page, Entrants tab: the entrant-limit strip", () => {
     expect((slot as ReactElement<{ waitingHref: string }>).props.waitingHref).toBe(
       "/o/org/c/comp/registration?tab=registrants&division_id=div-1&status=waitlisted",
     );
+  });
+
+  it("hands the panel the figures its count line says the room from: the door's cap and the places held, as they were read", async () => {
+    expect((await panelProps())!.capFigures).toEqual({ doorCap: 32, held: 5 });
+    // A division with no cap (Pro, one that has started) hands over a null cap, which the line reads as "no room to state".
+    state.facts = new Map([["div-1", { notice: NOTICE, doorCap: null, held: 9 }]]);
+    expect((await panelProps())!.capFigures).toEqual({ doorCap: null, held: 9 });
+    // Nothing read: no figures at all, and the page still renders.
+    state.facts = new Map();
+    expect((await panelProps())!.capFigures).toBeNull();
   });
 
   it("the strip is handed the plan the organisation holds (Community, then Pro)", async () => {

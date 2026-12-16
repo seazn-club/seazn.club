@@ -5,5 +5,7 @@
   "cookie.accept": "Aceptar",
   "cookie.reject": "Rechazar",
   "dialog.cancel": "Cancelar",
-  "dialog.typedInstruction": "Escribe {name} para confirmar"
+  "dialog.typedInstruction": "Escribe {name} para confirmar",
+  "nav.loading": "Cargando la página",
+  "net.savingSlow": "Guardar está tardando — reintentando…"
 }

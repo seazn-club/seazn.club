@@ -107,7 +107,8 @@ export const TESTID = testids({
   entrantWithdraw: { id: "entrant-row-withdraw", file: `${V2}/entrants-panel.tsx`, needle: 'data-testid="entrant-row-withdraw"' },
   // The add form's New player panel (owner, 2026-12-08): the one way to add to an americano or mexicano. The panel's
   // field and button take their testids from the prop it hands PersonForm.
-  newPlayerOpen: { id: "new-player-open", file: `${V2}/entrants-panel.tsx`, needle: 'data-testid="new-player-open"' },
+  // G5: the add form's one picker names its ids in a table (`seatedIds`); this kind's entry, which the button renders as `data-testid={ids.newOpen}`.
+  newPlayerOpen: { id: "new-player-open", file: `${V2}/entrants-panel.tsx`, needle: 'newOpen: pair ? `${root}-new-open` : "new-player-open",' },
   newPlayerDialog: { id: "new-player-dialog", file: `${V2}/new-player-dialog.tsx`, needle: 'data-testid="new-player-dialog"' },
   newPlayerName: { id: "new-player-name", file: `${V2}/new-player-dialog.tsx`, needle: 'testIdPrefix="new-player"', via: personFormPart("name") },
   newPlayerAdd: { id: "new-player-add", file: `${V2}/new-player-dialog.tsx`, needle: 'testIdPrefix="new-player"', via: personFormPart("add") },

@@ -187,6 +187,37 @@ body {
   }
 }
 
+/* G4 T4 (#157): the top navigation bar (components/nav-progress.tsx). It cannot know how long the server will take, only that the
+   page has not changed yet, so it crawls toward 90% and waits there (the component removes it on arrival). The 120 ms delay
+   keeps a navigation that lands at once from flashing a bar: until it starts, `both` holds the bar at scaleX(0), which paints
+   nothing. Under reduced motion nothing moves: a full-width line that appears (fades in, after the same delay) while the page
+   is pending. */
+@keyframes nav-crawl {
+  from {
+    transform: scaleX(0);
+  }
+  to {
+    transform: scaleX(0.9);
+  }
+}
+@keyframes nav-show {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+.nav-progress-bar {
+  transform-origin: left center;
+  animation: nav-crawl 8s cubic-bezier(0.1, 0.6, 0.25, 1) 120ms both;
+}
+@media (prefers-reduced-motion: reduce) {
+  .nav-progress-bar {
+    animation: nav-show 0.01s linear 120ms both;
+  }
+}
+
 /* Spec 2026-09-30 §3.2 — the stream panel's Signal-path links (stream-signal-chain.tsx). Lime is a LINE colour here,
    never text (D5), and only ever the --mk-lime token. Only `connecting` moves: the spec's D3 row is "amber dashes",
    static — the animation runs only while connecting, and not at all under reduced motion. */

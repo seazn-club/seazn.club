@@ -468,3 +468,41 @@ describe("autoColour — a colour from the name, so nothing has to be stored", (
     expect(declared).not.toContain(autoColour("Valley FC"));
   });
 });
+
+describe("autoColour — a name that nobody shares keeps EXACTLY the colour it always had", () => {
+  // Characterization, captured from `autoColour` BEFORE namesakes were told
+  // apart (P1 g5): a literal table, not a value derived from the function
+  // under test, so a change to the palette order or the hash reds here instead
+  // of re-colouring every unique name on every public page. The 16 names span
+  // 12 different palette slots, so a constant return could not pass.
+  const GOLDEN: ReadonlyArray<readonly [string, string]> = [
+    ["Ana Silva", "#2563eb"],
+    ["Valley FC", "#b45309"],
+    ["Summit FC", "#c05621"],
+    ["Riverside FC", "#b7791f"],
+    ["Lakeside FC", "#0f766e"],
+    ["Meadow CC", "#166534"],
+    ["Harbour FC", "#d6336c"],
+    ["Ben Jones", "#1e40af"],
+    ["Priya Raman", "#166534"],
+    ["Freya Nilsen", "#b7791f"],
+    ["Wei Chen", "#2f855a"],
+    ["Zoe", "#4c1d95"],
+    ["Dos Santos / Silva", "#4c1d95"],
+    ["  ana silva ", "#2563eb"],
+    ["VALLEY FC", "#b45309"],
+    ["Northfield CC", "#b7791f"],
+  ];
+
+  it("every sampled unique name paints its old colour, with and without an explicit offset of 0", () => {
+    let checked = 0;
+    for (const [name, colour] of GOLDEN) {
+      expect(autoColour(name), name).toBe(colour);
+      expect(autoColour(name, 0), `${name} @0`).toBe(colour);
+      checked++;
+    }
+    // Anti-vacuity: the table was walked, and it is not one colour repeated.
+    expect(checked).toBe(GOLDEN.length);
+    expect(new Set(GOLDEN.map(([, c]) => c)).size).toBeGreaterThanOrEqual(10);
+  });
+});

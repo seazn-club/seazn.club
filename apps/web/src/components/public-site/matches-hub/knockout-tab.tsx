@@ -440,8 +440,8 @@ function jointBanner(view: KnockoutViewT, final: HubMatchT, dict: PublicDict): R
     >
       <span aria-hidden="true" className="absolute inset-x-0 top-0 h-1 bg-accent"></span>
       <div className="flex shrink-0 -space-x-2">
-        <EntityLogo src={a.badgeUrl} name={a.name} colour={a.colour} size={32} />
-        <EntityLogo src={b.badgeUrl} name={b.name} colour={b.colour} size={32} />
+        <EntityLogo src={a.badgeUrl} name={a.name} colour={a.colour} colourStep={a.colourStep} size={32} />
+        <EntityLogo src={b.badgeUrl} name={b.name} colour={b.colour} colourStep={b.colourStep} size={32} />
       </div>
       <div className="min-w-0">
         <p className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-[0.2em] text-court-muted">
@@ -492,7 +492,7 @@ function championBanner(view: KnockoutViewT, matches: MatchIndex, dict: PublicDi
       className="relative flex min-w-0 items-center gap-3 overflow-hidden rounded-2xl bg-court px-4 pb-4 pt-5 text-court-ink"
     >
       <span aria-hidden="true" className="absolute inset-x-0 top-0 h-1 bg-accent"></span>
-      <EntityLogo src={winner.badgeUrl} name={winner.name} colour={winner.colour} size={40} />
+      <EntityLogo src={winner.badgeUrl} name={winner.name} colour={winner.colour} colourStep={winner.colourStep} size={40} />
       <div className="min-w-0">
         <p className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-[0.2em] text-court-muted">
           <svg

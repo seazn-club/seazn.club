@@ -23,8 +23,9 @@ export async function PATCH(req: Request, { params }: Ctx) {
   });
 }
 
-/** Hard delete — only while the division is still `setup` (see
- *  deleteEntrant); once scheduling has run, withdraw instead. */
+/** Hard delete — while the division is still `setup`, and after Start only a
+ *  never-played league, group or Swiss entrant (see deleteEntrant); otherwise
+ *  withdraw instead. */
 export async function DELETE(req: Request, { params }: Ctx) {
   return v1(async () => {
     const { id } = await params;

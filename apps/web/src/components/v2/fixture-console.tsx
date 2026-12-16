@@ -7,7 +7,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
 import type { PadSpec } from "@seazn/engine/sport";
-import { apiV1, ApiV1Error } from "@/lib/client-v1";
+import type { EventEnvelope } from "@seazn/engine/core";
+import { apiV1, ApiV1Error, isTransientApiError } from "@/lib/client-v1";
 import type { WithdrawalPreview } from "@/lib/withdrawal-consequence";
 import { runVoidBack } from "@/lib/cricket-wicket-void";
 import { UpgradeGate } from "@/components/upgrade-gate";
@@ -64,6 +65,7 @@ import type { MessageKey } from "@/lib/messages";
 // server-side bootstrap-resolution failure (fidelity.ts's own doc) means
 // "no pad renders", never a fallback to a v1 chain that no longer exists.
 import { ScorePad, type ScorePadBootstrap } from "@/components/v2/scorepad/registry";
+import { eventOutToEnvelope } from "@/components/v2/scorepad/wire";
 // The shared module constant, NOT an inline `{ kind: "session" }`. See its own
 // comment: `useFixtureStream`'s subscribe effect depends on `auth` by identity,
 // so a literal here resubscribes the realtime channel on every render of this
@@ -631,6 +633,20 @@ const STATUS_STYLE: Record<string, string> = {
  */
 export const OPPORTUNISTIC_RESYNC_MS = 10_000;
 
+/** G4 #267: how long `post` waits before it reads the match back a second time, when the first read after a write that
+ *  LANDED failed. One more try, not a loop: past it the ack's own answer carries the screen (`landedAck`). */
+export const READBACK_RETRY_MS = 1_500;
+
+/** The part of `ScoreOutcome` (server/usecases/scoring.ts) the console can show without reading the match back: a write
+ *  that landed answers its own status, seq and outcome. `null` for anything that is not that shape (a double in a test, an
+ *  older cached answer): the console then says "saved" and shows nothing it cannot vouch for. */
+function landedAck(ack: unknown): { seq: number; status: string; outcome: unknown; summary: unknown } | null {
+  if (typeof ack !== "object" || ack === null) return null;
+  const a = ack as { seq?: unknown; status?: unknown; outcome?: unknown; state_summary?: unknown };
+  if (typeof a.seq !== "number" || typeof a.status !== "string") return null;
+  return { seq: a.seq, status: a.status, outcome: a.outcome ?? null, summary: a.state_summary ?? null };
+}
+
 /** The server has no match with this screen's id any more. */
 const matchGone = (err: unknown): boolean => err instanceof ApiV1Error && err.status === 404;
 
@@ -676,6 +692,19 @@ export function FixtureConsole({
   const [error, setError] = useState<string | null>(null);
   const [paywallFeature, setPaywallFeature] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  /** G4 #267: a write landed but the console could not read the match back (twice). Not an error: the write is saved. The
+   *  quiet line it raises goes with the next write, or with the next read that lands. */
+  const [savedNotRefreshed, setSavedNotRefreshed] = useState(false);
+  /** G4 #271: the plain Start is in flight (the button says so; every other write only greys it). */
+  const [starting, setStarting] = useState(false);
+  /** G4 #271: what the pad mounts on once Start lands — the console's own fresh ledger (see `padSeed` below). `null`
+   *  until the console has seen the match start; then the page's bootstrap is the fallback. */
+  const [padSeed, setPadSeed] = useState<readonly EventEnvelope[] | null>(null);
+  /** The `started` that `padSeed` was last taken for. Starts as the page's own status, whose ledger IS the bootstrap. */
+  const [seededStarted, setSeededStarted] = useState(initialState.status !== "scheduled");
+  /** G4 #273: the refusal banner, so a refusal raised far below the top (the Forfeit control on a Swiss console sits in
+   *  the ledger panel) is brought into view. */
+  const refusalRef = useRef<HTMLParagraphElement | null>(null);
   /** True while an opportunistic post-pad-event `resync()` is in flight.
    *  Separate from `busy` on purpose: `busy` means "a send of MINE is
    *  running" and its own `finally` clears it, so reusing it here would let a
@@ -796,6 +825,8 @@ export function FixtureConsole({
         shownSeqs.current = { state: state.last_seq, ledger: ledgerTip(all) };
         setLive(state);
         setEvents(all);
+        // G4 #267: the screen is current again, so "saved, could not refresh" no longer holds.
+        setSavedNotRefreshed(false);
         // Fix round 4 (item 7): the match has other players than this screen shows. The page loads them.
         if (rereadMoved({ home: homeId, away: awayId }, state)) reportPlayersChanged({ lost: false });
       } catch (err) {
@@ -839,6 +870,39 @@ export function FixtureConsole({
       .finally(() => setPadSyncing(false));
   }, [resync]);
 
+  /** G4 #267: what follows a write that LANDED. The read-back (`resync`) and the page refresh are about the screen, not
+   *  the write, so nothing here can make the write "fail": a read that throws is tried once more, and when that fails
+   *  too the ack's own status, seq and outcome carry the chip and a quiet line says the page could not refresh. Does not
+   *  touch `shownSeqs` (the order guard): a later read at or past the ack's seq lands as usual. */
+  const refreshAfterWrite = useCallback(
+    async (ack: unknown) => {
+      let fresh = false;
+      for (let attempt = 0; attempt < 2 && !fresh; attempt++) {
+        if (attempt > 0) await new Promise<void>((resolve) => setTimeout(resolve, READBACK_RETRY_MS));
+        try {
+          await resync();
+          fresh = true;
+        } catch {
+          // The write is saved; only the read after it failed.
+        }
+      }
+      if (!fresh) {
+        const landed = landedAck(ack);
+        // Never move the screen backwards: a read another path landed meanwhile may already be past this write.
+        if (landed) {
+          setLive((l) =>
+            landed.seq < l.last_seq
+              ? l
+              : { ...l, status: landed.status, last_seq: landed.seq, outcome: landed.outcome, summary: landed.summary },
+          );
+        }
+        setSavedNotRefreshed(true);
+      }
+      router.refresh();
+    },
+    [resync, router],
+  );
+
   /** THE write. Returns the server's answer instead of painting it: `send` below paints a refusal in the console's
    *  own error line, the settle dialog paints it in its block (spec §7: "the dialog closes and shows the reason"). A
    *  paywall answer still raises the upgrade gate here and carries no message. */
@@ -853,58 +917,71 @@ export function FixtureConsole({
       // Review M-2: an old forfeit refusal answers the write it came from, not the next one — any new write clears it,
       // as it clears the console's own error line (reopening the dialog clears it too).
       setForfeitRefusal(null);
+      setSavedNotRefreshed(false);
       setPaywallFeature(null);
       setBusy(true);
       try {
-        await apiV1(`/api/v1/fixtures/${fixture.id}/events`, {
-          method: "POST",
-          json: {
-            expected_seq: sequence?.expectedSeq ?? live.last_seq,
-            type,
-            payload,
-            idempotency_key: crypto.randomUUID(),
-            ...(homeId !== null && awayId !== null ? { sides: { home: homeId, away: awayId } } : {}),
-          },
-        });
+        let ack: unknown;
+        try {
+          // G4 #266: a blip on the way (the network, a 502/503/504) is tried again, with the SAME key, so a write that
+          // landed is answered from the ledger instead of being applied twice.
+          ack = await apiV1(`/api/v1/fixtures/${fixture.id}/events`, {
+            method: "POST",
+            retryTransient: true,
+            json: {
+              expected_seq: sequence?.expectedSeq ?? live.last_seq,
+              type,
+              payload,
+              idempotency_key: crypto.randomUUID(),
+              ...(homeId !== null && awayId !== null ? { sides: { home: homeId, away: awayId } } : {}),
+            },
+          });
+        } catch (err) {
+          // Only the WRITE is in this `try` (G4 #267): a failed read-back after it is `refreshAfterWrite`'s, never a refusal.
+          if (err instanceof ApiV1Error && err.code === "SEQ_CONFLICT") {
+            // Another scorer got there first — resync and let them retry.
+            await resync().catch(() => undefined);
+            return { ok: false, message: msg("score.seqConflict") };
+          }
+          if (err instanceof ApiV1Error && err.code === FIXTURE_PLAYERS_CHANGED) {
+            // Fix round 4 (item 7): nothing was written. The page loads the new names; what was refused decides what it says (`refusedEntry`).
+            reportPlayersChanged(refusedEntry(type));
+            return { ok: false, message: msg("scorepad.refusal.playersChanged") };
+          }
+          // The match is gone: the page loads what has replaced it. The line below says it until then.
+          if (matchGone(err)) reportPlayersChanged({ ...refusedEntry(type), gone: true });
+          if (err instanceof ApiV1Error && err.code === "PAYMENT_REQUIRED") {
+            setPaywallFeature(String(err.extra.feature_key ?? ""));
+            return { ok: false, message: null };
+          }
+          // G4 #266: the write was tried again and the server still could not take it. Not a refusal of the data: say so.
+          if (isTransientApiError(err)) return { ok: false, message: msg("net.savingFailed") };
+          // G4 #273: any other refusal says what the server just learned — the match may be decided already, or a write
+          // that failed after its commit stands — so the console reads it back instead of offering the same action on
+          // a stale screen. A sequence (void back, toss then start) reads once, at its own end.
+          if (!sequence && !matchGone(err)) await resync({ timeoutMs: OPPORTUNISTIC_RESYNC_MS }).catch(() => undefined);
+          // #427: an EngineError's message is the engine's own English and the
+          // envelope carries it through ApiV1Error — localize by code first.
+          return {
+            ok: false,
+            message: scoringErrorText(
+              err instanceof ApiV1Error ? err.code : null,
+              err instanceof Error ? err.message : null,
+              msg,
+              "score.failed",
+              err instanceof ApiV1Error ? err.extra : null,
+              locale,
+            ),
+          };
+        }
         if (sequence) return { ok: true };
-        await resync();
-        router.refresh();
+        await refreshAfterWrite(ack);
         return { ok: true };
-      } catch (err) {
-        if (err instanceof ApiV1Error && err.code === "SEQ_CONFLICT") {
-          // Another scorer got there first — resync and let them retry.
-          await resync().catch(() => undefined);
-          return { ok: false, message: msg("score.seqConflict") };
-        }
-        if (err instanceof ApiV1Error && err.code === FIXTURE_PLAYERS_CHANGED) {
-          // Fix round 4 (item 7): nothing was written. The page loads the new names; what was refused decides what it says (`refusedEntry`).
-          reportPlayersChanged(refusedEntry(type));
-          return { ok: false, message: msg("scorepad.refusal.playersChanged") };
-        }
-        // The match is gone: the page loads what has replaced it. The line below says it until then.
-        if (matchGone(err)) reportPlayersChanged({ ...refusedEntry(type), gone: true });
-        if (err instanceof ApiV1Error && err.code === "PAYMENT_REQUIRED") {
-          setPaywallFeature(String(err.extra.feature_key ?? ""));
-          return { ok: false, message: null };
-        }
-        // #427: an EngineError's message is the engine's own English and the
-        // envelope carries it through ApiV1Error — localize by code first.
-        return {
-          ok: false,
-          message: scoringErrorText(
-            err instanceof ApiV1Error ? err.code : null,
-            err instanceof Error ? err.message : null,
-            msg,
-            "score.failed",
-            err instanceof ApiV1Error ? err.extra : null,
-            locale,
-          ),
-        };
       } finally {
         setBusy(false);
       }
     },
-    [fixture.id, live.last_seq, resync, router, msg, locale, setForfeitRefusal, homeId, awayId, reportPlayersChanged],
+    [fixture.id, live.last_seq, resync, refreshAfterWrite, msg, locale, setForfeitRefusal, homeId, awayId, reportPlayersChanged],
   );
 
   const send: SendEvent = useCallback(
@@ -936,7 +1013,11 @@ export function FixtureConsole({
   const start = useStartWithToss({
     sportKey: sport.key,
     state: live.state,
-    onStart: () => void send("core.start", {}),
+    onStart: () => {
+      // G4 #271: the button says so while the write and the read-back run (the 20-30 s the owner stared at a greyed button).
+      setStarting(true);
+      void send("core.start", {}).finally(() => setStarting(false));
+    },
     onTossThenStart: tossThenStart,
   });
 
@@ -1076,6 +1157,15 @@ export function FixtureConsole({
       window.removeEventListener("focus", refreshIfVisible);
     };
   }, [handlePadEvents]);
+
+  // G4 #273: the refusal banner is at the top of the console, and the Forfeit control that raised it can be screens below
+  // (the ledger panel on a Swiss console): bring it into view the moment it appears. `?.` twice: no ref without a DOM
+  // (the node harness commits effects with none), and `scrollIntoView` is a DOM method. `block: "nearest"` parks the banner's top
+  // edge at the viewport's top, which is UNDER the sticky site header (headless check at 320): the banner's `scroll-mt` is the
+  // header's own height token plus clearance, so its first line is read.
+  useEffect(() => {
+    if (forfeitRefusal !== null) refusalRef.current?.scrollIntoView?.({ block: "nearest" });
+  }, [forfeitRefusal]);
 
   // `detail` added (R3.5/Task G) alongside the pre-existing `headline` cast —
   // `shootoutScoreFromDetail` reads it to put a number in the decided
@@ -1347,6 +1437,19 @@ export function FixtureConsole({
   );
   const mountPad = shouldMountPad({ decided, padSpec: padSpecForMount });
   const started = live.status !== "scheduled";
+  // G4 #271: the pad learns of `core.start` from a NEW `initialEvents` prop, and the page's own bootstrap only changes when
+  // `router.refresh()` returns a whole new RSC page (the fixture page loads ~15 things) — so a console Start used to leave
+  // the winner buttons waiting on that. Seed the pad with the ledger THIS console just read, the way `device-score-pad.tsx`
+  // does (`padSeed`), the render `started` flips. Adjusted during render, so no frame mounts the pad on the old seed. Only
+  // once the ledger has caught up with `live` (an ack-only `live` after a failed read-back would seed a ledger without the
+  // Start; the read that lands it seeds then). The pad merges, never overwrites, what it is handed.
+  if (started !== seededStarted && ledgerTip(events) >= live.last_seq) {
+    setSeededStarted(started);
+    if (started) setPadSeed(events.map((e) => eventOutToEnvelope(fixture.id, { ...e, recorded_by: e.recorded_by ?? null })));
+  }
+  // The fresher of the two: a refresh that brings the page's own newer bootstrap is not shadowed by this seed.
+  const bootstrapEvents = scorePadV2?.initialEvents ?? [];
+  const padInitialEvents = padSeed !== null && ledgerTip(padSeed) > ledgerTip(bootstrapEvents) ? padSeed : bootstrapEvents;
   // Task 13 finding B — the SCORING section's header row hides itself on
   // phones once `started` (below, "Owner review ... hand-over as an icon"),
   // and its ScorePad mount is gated on `scorePadV2 && mountPad` (below,
@@ -1687,6 +1790,32 @@ export function FixtureConsole({
       {error && (
         <p className="rounded-md bg-red-50 px-3 py-2 text-sm text-red-700">{error}</p>
       )}
+      {/* W2b Task 11 (spec §7) + G4 #273: a refused forfeit closed its dialog; the reason shows HERE, at the top of the
+          console beside the error line, not below the ledger where the Forfeit control's own panel pushed it off screen
+          (owner, 2026-12-15). Outside the match-actions band, so a refusal that resynced the match into its decided state
+          is still read. Design audit 1.4: in the console's own error-banner treatment — one red banner style. It is
+          scrolled into view when it appears (effect above): the control that raised it can sit screens below. */}
+      {forfeitRefusal !== null && (
+        <p
+          ref={refusalRef}
+          data-testid="forfeit-refusal"
+          role="alert"
+          className="scroll-mt-[calc(var(--app-header-h)+1rem)] rounded-md bg-red-50 px-3 py-2 text-sm text-red-700 [overflow-wrap:anywhere]"
+        >
+          {forfeitRefusal}
+        </p>
+      )}
+      {/* G4 #267: the write is saved; only the page's read-back of it failed. A status, not an alert — nothing went wrong
+          with the score — in the neutral note treatment, not the red one. */}
+      {savedNotRefreshed && (
+        <p
+          data-testid="score-saved-not-refreshed"
+          role="status"
+          className="rounded-md bg-slate-100 px-3 py-2 text-sm text-slate-800 [overflow-wrap:anywhere]"
+        >
+          {msg("score.savedNotRefreshed")}
+        </p>
+      )}
 
       {/* Soft suspension warnings (SPEC-1) — one dismissible banner per flagged
           player recorded in this ledger. Never blocks scoring (D8). */}
@@ -1970,8 +2099,9 @@ export function FixtureConsole({
                   disabled={busy || padSyncing}
                   onClick={start.press}
                   className="btn btn-primary min-h-11"
+                  aria-busy={starting}
                 >
-                  {msg("score.startMatch")}
+                  {starting ? msg("score.starting") : msg("score.startMatch")}
                 </button>
               )}
             </div>
@@ -2008,7 +2138,7 @@ export function FixtureConsole({
                   resolvedConfig={scorePadV2.resolvedConfig}
                   home={home}
                   away={away}
-                  initialEvents={scorePadV2.initialEvents}
+                  initialEvents={padInitialEvents}
                   auth={SESSION_AUTH}
                   identity={scorePadV2.identity}
                   entitlements={scorePadV2.entitlements}
@@ -2187,14 +2317,6 @@ export function FixtureConsole({
           hierarchy failure D-12 is. */}
       {/* W2a: rendered only when it holds a control — a scorer on an in-play match, or anyone on a held one, would
           otherwise get a named, explained container with nothing in it. */}
-      {/* W2b Task 11 (spec §7): a refused forfeit closed its dialog; the reason stays here, outside the band, so a
-          refusal that resynced the match into its decided state is still read. Design audit 1.4: in the console's own
-          error-banner treatment (the `error` line under the header, the app's house alert) — one red banner style. */}
-      {forfeitRefusal !== null && (
-        <p data-testid="forfeit-refusal" role="alert" className="rounded-md bg-red-50 px-3 py-2 text-sm text-red-700 [overflow-wrap:anywhere]">
-          {forfeitRefusal}
-        </p>
-      )}
       </div>
       {forfeitOpen !== null && home && away && (
         <ForfeitDialog

@@ -259,6 +259,9 @@ const REST = [
   // P1 public pages: an idle in-play match stops reading as live (`live_stale` and the one TS helper). Begins with "l", so it
   // belongs here rather than in C_GLOBBED; this gate reddened on it in PR #1398's CI (listed=94 vs 93).
   "src/server/public-site/__tests__/live-stale.test.ts",
+  // P1 public pages (#1413): the match page's two sides keep distinct tile colours when the names collide. Begins with "m", so it
+  // belongs here rather than in C_GLOBBED; this gate reddened on it in the PR's CI (listed=95 vs 94).
+  "src/server/public-site/__tests__/match-centre-sides-namesakes.test.ts",
 ];
 const EXCLUDE_C = "**/public-site/__tests__/c*";
 

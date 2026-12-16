@@ -38,6 +38,7 @@ import type { MessageKey } from "@/lib/messages";
 import { disambiguatedShorts, matchPhase, matchStrength } from "@/lib/public-site";
 import { courtSubLines, scoreLevels } from "@/lib/score/levels";
 import { resolveEntrantBadge } from "@/lib/entrant-badge";
+import { colourSteps, primaryColour } from "@/components/ui/namesake-colours";
 import { isEntrantNameMasked, playerLinkId, resolvePersonDisplayName } from "@/lib/name-display";
 import { renderProse } from "@/lib/prose";
 import { formatPublicInstant } from "@/lib/public-date-locale";
@@ -284,6 +285,9 @@ export interface HubSideCtx {
   masked: Record<string, boolean>;
   badges: Record<string, string | null>;
   colours: Record<string, string | null>;
+  /** entrant id → `Side.colourStep`, for the division's namesakes (P1 g5, `colourSteps`). Optional: absent, or a missing key,
+   *  is no step — the name's own colour. */
+  colourSteps?: Record<string, number>;
   /** `{key,params}` → the org-locale slot sentence for an unfilled side.
    *  Takes the SEAT as well as the label: a seat with no stored label is named
    *  from the fixture's feed edges (`publicRoundNamer.seat`), and which seat it
@@ -343,6 +347,7 @@ export function hubSides(
       name: ctx.names[entrantId] ?? "?",
       short: "",
       colour: ctx.colours[entrantId] ?? null,
+      ...(ctx.colourSteps?.[entrantId] ? { colourStep: ctx.colourSteps[entrantId] } : {}),
       badgeUrl: ctx.badges[entrantId] ?? null,
       // An entrant the division read no longer returns ("?") is a placeholder: never masked.
       masked: ctx.masked[entrantId] ?? false,
@@ -359,6 +364,7 @@ export function hubSides(
     name: pre_.name,
     short,
     colour: pre_.colour,
+    ...(pre_.colourStep === undefined ? {} : { colourStep: pre_.colourStep }),
     badgeUrl: pre_.badgeUrl,
     masked: pre_.masked,
   });
@@ -696,14 +702,6 @@ function wireTitle(t: BracketTitleRead): DivisionTitleWireT {
 
 // ------------------------------------------------------------ the document
 
-/** `team_display_v.colors.home_primary` — never `.primary`, a key nothing
- *  writes (ruling 15, and `match-centre-load.ts` says the same). */
-function primaryColour(colors: unknown): string | null {
-  if (typeof colors !== "object" || colors === null) return null;
-  const primary = (colors as { home_primary?: unknown }).home_primary;
-  return typeof primary === "string" && primary !== "" ? primary : null;
-}
-
 function resolveModuleOrNull(sportKey: string, moduleVersion: string): AnySportModule | null {
   try {
     return resolveModule(sportKey, moduleVersion);
@@ -868,6 +866,12 @@ export async function loadCompetitionHub(
       });
       colours[e.id] = primaryColour(e.team_display?.colors);
     }
+    // P1 g5: entrants of THIS division who share a name wear different tiles. Over `entrants` (the names as published, masking
+    // already applied, departed entrants included) because every surface built below lists from this one list; the entrant's own
+    // colour (`colours`) is read, never written — a step is its own field.
+    const steps = Object.fromEntries(
+      colourSteps(entrants.map((e) => ({ id: e.id, name: e.display_name, colour: colours[e.id] ?? null }))),
+    );
     const divHref = `${base}/${d.slug}`;
     const squads = await divisionSquads({ division: d, entrants: field, bans, names, base });
     // Per-stage match rules (§D3/T7): only the stages that play a DIFFERENT
@@ -940,6 +944,7 @@ export async function loadCompetitionHub(
         masked: maskedBy,
         badges,
         colours,
+        colourSteps: steps,
         slot: (label, seat) => namer.seat(f.id, seat, label),
       });
       const stage = stageById.get(f.stage_id);
@@ -1097,6 +1102,7 @@ export async function loadCompetitionHub(
             entrantNames: names,
             entrantLogos: badges,
             entrantColours: colours,
+            entrantColourSteps: steps,
             championIds,
             updatedAt: snap.updated_at,
             msg,
@@ -1164,6 +1170,7 @@ export async function loadCompetitionHub(
         name: e.display_name,
         badgeUrl: badges[e.id] ?? null,
         colour: colours[e.id] ?? null,
+        ...(steps[e.id] ? { colourStep: steps[e.id] } : {}),
         seed: e.seed,
         // `PublicEntrant.kind` is a bare `string` (the COLUMN is an enum, the
         // type is not), so it is narrowed here rather than cast: anything that
