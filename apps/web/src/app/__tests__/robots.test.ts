@@ -1,7 +1,7 @@
 // robots.txt (app/robots.ts). Pinned: the private paths every crawler is told to skip, and that every named AI
 // crawler — search AND training (owner, 2026-11-17: "Let's AI scrape our site") — is allowed the public site with
 // those same paths closed. The lists are read from robots-policy, never retyped here.
-import { existsSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import type { MetadataRoute } from "next";
 import { describe, expect, it } from "vitest";
@@ -68,9 +68,10 @@ describe("robots.txt: the `*` rule", () => {
   });
 });
 
-// Bing's site scan flagged /login and the venue-TV kiosk screens ("H1 missing": they have no page heading and nothing to index) and
-// Cloudflare's own /cdn-cgi/l/email-protection (a 4xx for a crawler). /api/auth/google stays blocked, as it should (by /api/).
-describe("robots.txt: the sign-in screen, the kiosk screens and Cloudflare's endpoint", () => {
+// Bing's site scan flagged /login ("H1 missing": a sign-in screen has nothing to index) and Cloudflare's own
+// /cdn-cgi/l/email-protection (a 4xx for a crawler). /api/auth/google stays blocked, as it should (by /api/). The venue-TV kiosk
+// screens it also flagged stay crawlable: they are noindex pages with a share card, and a Disallow would hide the noindex.
+describe("robots.txt: the sign-in screen and Cloudflare's endpoint are closed, the kiosk screens are not", () => {
   const AGENTS = ["*", ...AI_CRAWLERS, ...AI_SEARCH_CRAWLERS];
   const org = "acme-club";
   const comp = "summer-cup";
@@ -80,10 +81,7 @@ describe("robots.txt: the sign-in screen, the kiosk screens and Cloudflare's end
     "/login?tab=signup",
     "/cdn-cgi/l/email-protection",
     "/cdn-cgi/l/email-protection#7f1c1b",
-    routes.publicPresent(org, comp),
-    routes.publicPresent(org, comp, div),
-    `${routes.publicPresent(org, comp)}?code=1`,
-    `${routes.publicPresent(org, comp, div)}?code=1`,
+    "/cdn-cgi/",
   ];
   const OPEN = [
     "/",
@@ -94,25 +92,33 @@ describe("robots.txt: the sign-in screen, the kiosk screens and Cloudflare's end
     routes.publicHub(org),
     routes.publicHub(org, comp),
     routes.publicHub(org, comp, div),
-    // A slug that begins with "present" is a page, not the kiosk: the rule is not a bare prefix.
     routes.publicHub(org, comp, "presentation-cup"),
     routes.publicHub(org, "presenters-open"),
-    // The kiosk screens' share images are not the screens.
+    // The kiosk screens: noindex pages with a share card, so a crawler and an unfurler may fetch them.
+    routes.publicPresent(org, comp),
+    routes.publicPresent(org, comp, div),
+    `${routes.publicPresent(org, comp)}?code=1`,
+    `${routes.publicPresent(org, comp, div)}?code=1`,
     `${routes.publicPresent(org, comp)}/opengraph-image`,
     `${routes.publicPresent(org, comp, div)}/opengraph-image`,
     routes.publicRegister(org, comp),
     routes.publicFixture(org, comp, div, "0b5f2c1e-7d1a-4c55-9a51-2f8f1e3c9d10"),
   ];
 
-  it("premise: the routes the paths stand for exist, and the helpers build the shapes the rules name", () => {
-    for (const page of ["src/app/login/page.tsx", "src/app/(public)/live/(kiosk)/[orgSlug]/[competitionSlug]/present/page.tsx", "src/app/(public)/live/(kiosk)/[orgSlug]/[competitionSlug]/[divisionSlug]/present/page.tsx"]) {
-      expect(existsSync(join(process.cwd(), page)), page).toBe(true);
+  it("premise: the login page exists, and each kiosk page is noindex with a share card (why they stay open)", () => {
+    expect(existsSync(join(process.cwd(), "src/app/login/page.tsx"))).toBe(true);
+    let kiosks = 0;
+    for (const dir of ["src/app/(public)/live/(kiosk)/[orgSlug]/[competitionSlug]/present", "src/app/(public)/live/(kiosk)/[orgSlug]/[competitionSlug]/[divisionSlug]/present"]) {
+      expect(readFileSync(join(process.cwd(), dir, "page.tsx"), "utf8"), dir).toContain("index: false");
+      expect(existsSync(join(process.cwd(), dir, "opengraph-image.tsx")), dir).toBe(true);
+      kiosks++;
     }
+    expect(kiosks).toBe(2);
     expect(routes.publicPresent(org, comp)).toBe("/live/acme-club/summer-cup/present");
     expect(routes.publicPresent(org, comp, div)).toBe("/live/acme-club/summer-cup/u16-boys/present");
   });
 
-  it("every crawler we name, and the rest under `*`, is kept out of all of them (8 paths x 1 + AI crawlers)", () => {
+  it("every crawler we name, and the rest under `*`, is kept out of the sign-in screen and Cloudflare's endpoint", () => {
     let checked = 0;
     for (const agent of AGENTS) {
       const found = rulesFor(agent);
@@ -126,7 +132,7 @@ describe("robots.txt: the sign-in screen, the kiosk screens and Cloudflare's end
     expect(AGENTS.length).toBeGreaterThan(2);
   });
 
-  it("the public site, the competition and division pages and their share images stay open to every crawler", () => {
+  it("the public site, the competition and division pages, the kiosk screens and their share images stay open to every crawler", () => {
     let checked = 0;
     for (const agent of AGENTS) {
       for (const path of OPEN) {

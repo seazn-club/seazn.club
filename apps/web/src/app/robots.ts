@@ -30,10 +30,9 @@ export default function robots(): MetadataRoute.Robots {
           "/login",
           // Cloudflare's own endpoint (it decodes obfuscated e-mail addresses); it answers a crawler with a 4xx, and is not ours to serve.
           "/cdn-cgi/",
-          // The venue-TV kiosk screens (routes.publicPresent): a board for a hall's TV with no page heading, competition-wide and per
-          // division. Ended with `$` or `?` and not a bare prefix: a slug can begin with "present" (a division called "Presentation Cup"),
-          // and its page stays crawlable. The screens' share-image routes below them are not closed either.
-          ...[routes.publicPresent("*", "*"), routes.publicPresent("*", "*", "*")].flatMap((p) => [`${p}$`, `${p}?`]),
+          // The venue-TV kiosk screens (/live/{org}/{competition}[/{division}]/present) are NOT closed here, on purpose: each page says
+          // `robots: { index: false }` and keeps a share card, and a Disallow would stop a crawler reading that noindex and a link
+          // unfurler fetching the page's og tags.
   ];
   return {
     rules: [
