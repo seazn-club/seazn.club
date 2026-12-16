@@ -4,13 +4,14 @@
 //  * Server code calls `siteConfig()` at use time (it reads the environment on every call, so a test can stub the origin).
 //  * Client components and module-level constants use the constants below: fixed when this module is imported, and, in the
 //    browser, Next inlines the literal `process.env.NEXT_PUBLIC_BASE_URL` read inside `siteOrigin()`. Both fly files carry the
-//    two origin variables equal (a test pins it), so server and client print the same host.
+//    two origin variables equal today, so server and client print the same host; nothing pins that, so keep them equal by hand.
 //  * `emailDomain` is the hostname WITHOUT one leading `stg.`: staging mails from the apex's addresses while its pages keep
 //    `stg.` in the host. A port stays in `host` only; in a dev or harness origin (`localhost:3000`) the mail domain is `localhost`.
 //  * An origin that is not a bare origin throws the same SiteOriginNotConfiguredError the boot check throws (parseSiteOrigin).
 //
 // Client-safe and type-strip safe: the ONE import is a relative `.ts` (scripts/ import this file under
-// `node --experimental-strip-types`), and there are no enums or constructor parameter properties here. A test pins both.
+// `node --experimental-strip-types`), and there are no enums or constructor parameter properties here. A test pins the import
+// list (site-config.test.ts); nothing pins the absence of enums or parameter properties, so keep them out by hand.
 import { parseSiteOrigin, siteOrigin } from "./site-origin.ts";
 
 export interface SiteConfig {

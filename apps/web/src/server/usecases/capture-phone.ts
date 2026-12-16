@@ -19,6 +19,7 @@ import { DEVICE_LINK_MINT_LIMIT, rateLimit } from "@/lib/rate-limit";
 import { DESTINATION_NOT_ALLOWED, SEAZN_UNAVAILABLE, SEAZN_VIDEO_UNCONFIGURED, TARGET_UNREADABLE } from "@/lib/stream-destinations";
 import { isYoutubeRefusalCode, YOUTUBE_REFUSAL_REMEDY } from "@/lib/youtube";
 import { captureError } from "@/lib/sentry";
+import { siteOrigin } from "@/lib/site-origin";
 import { OVERLAY_KEY_PARAM } from "@/lib/realtime-purpose";
 import { CaptureRefusalError, codeEnded } from "@/server/api-v1/capture-http";
 import {
@@ -105,10 +106,10 @@ export function holdWindowFor(capability: { rtmps: number; srt: number | null })
   return w;
 }
 
-/** §6.4: `OAUTH_BASE_URL || NEXT_PUBLIC_BASE_URL`, both set on every deployment; only when neither is set (local, CI)
- *  the deps' app url. Never read off a request header where the environment sets it. */
-export function captureOrigin(deps: SessionDeps): string {
-  return (process.env.OAUTH_BASE_URL || process.env.NEXT_PUBLIC_BASE_URL || deps.appUrl).replace(/\/+$/, "");
+/** §6.4: the site origin (`lib/site-origin.ts`: `OAUTH_BASE_URL || NEXT_PUBLIC_BASE_URL`, both set on every deployment; only
+ *  when neither is set, local and CI, `http://localhost:3000`). Never read off a request header where the environment sets it. */
+export function captureOrigin(): string {
+  return siteOrigin();
 }
 
 export const unavailable = (why: string): CaptureRefusalError => new CaptureRefusalError(503, "unavailable", `streaming is unavailable (${why})`);
@@ -200,7 +201,7 @@ export async function captureCommon(
 
   const label = await matchLabelOf(c.orgId, c.fixtureId);
 
-  const origin = captureOrigin(deps);
+  const origin = captureOrigin();
   const scoreSource = scoreSourceOf(s.mode ?? STAGE_A_START_MODE);
   // No streaming.overlay: no page to name. The phone still says it draws (nothing), so its updates stay "realtime".
   let overlay: Pick<CaptureCommon, "overlayUrl" | "scoreUpdates"> = { overlayUrl: null, scoreUpdates: scoreSource === "phone" ? "realtime" : "polled" };
@@ -1137,7 +1138,7 @@ export async function postScoringLink(
   const resolved = await resolveAnyStreamCode(rawCode, tok, "start", body.phone, now);
   if (resolved.kind === "court") return postCourtScoringLink(resolved, body, deps, now, clientIp);
   const checked = await currentPhoneCode(resolved, body.phone);
-  const origin = captureOrigin(deps);
+  const origin = captureOrigin();
   if (!HTTPS_ORIGIN.test(origin)) {
     log.error({ fixtureId: resolved.fixtureId, origin }, "capture scoring link: the server's origin is not https; no link is served");
     throw new CaptureRefusalError(503, "unavailable", "scoring links need https, and this server's origin is not https (origin_not_https)");

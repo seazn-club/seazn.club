@@ -1,6 +1,8 @@
-// Shared fixtures for every test that needs an origin of its own. ALT parts only: the pinned (fly.toml) parts arrive with the
-// vitest.config.ts origin pin. A test that proves "this builder reads the origin, not a literal" runs it under ALT_ORIGIN and asserts
-// the ALT host appears and the pinned one does not.
+// Shared fixtures for every test that needs an origin of its own. Two parts:
+//  * ALT: an origin no environment of ours uses. A test that proves "this builder reads the origin, not a literal" runs it under
+//    ALT_ORIGIN and asserts the ALT host appears and the pinned one does not.
+//  * PINNED: the origin the unit suite runs under, which vitest.config.ts pins to the one fly.toml declares (`test.env`). A test that
+//    expects "the deployment's origin" from an env-less builder expects PINNED_ORIGIN, never a retyped literal.
 import { vi } from "vitest";
 
 /** An origin no environment of ours uses, so a builder still holding a literal cannot pass by coincidence. */
@@ -30,3 +32,23 @@ export function wwwOrigin(origin: string): string {
 export function escapeRe(s: string): string {
   return s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }
+
+/** The origin the unit suite runs under: vitest.config.ts pins NEXT_PUBLIC_BASE_URL to fly.toml's origin. Read when this module is
+ *  imported (before any test stubs the variable). A missing pin is a harness fault, named, not an empty string a test would pass on. */
+function pinnedOrigin(): string {
+  const origin = process.env.NEXT_PUBLIC_BASE_URL;
+  if (!origin) {
+    throw new Error("The unit suite's origin pin is missing: vitest.config.ts must set test.env.NEXT_PUBLIC_BASE_URL from fly.toml");
+  }
+  return origin;
+}
+export const PINNED_ORIGIN = pinnedOrigin();
+/** The pinned origin's host (with a port, if it has one) and hostname (never a port): typed from spec §4, not from site-config.ts. */
+export const PINNED_HOST = new URL(PINNED_ORIGIN).host;
+export const PINNED_HOSTNAME = new URL(PINNED_ORIGIN).hostname;
+/** The mail domain: the hostname with ONE leading `stg.` removed (staging mails from the apex's addresses). */
+export const PINNED_EMAIL_DOMAIN = PINNED_HOSTNAME.replace(/^stg\./, "");
+/** The staging and `www.` origins of the pinned host, and the Seazn Games host (`games.` + hostname). */
+export const STG_ORIGIN = stgOrigin(PINNED_ORIGIN);
+export const WWW_ORIGIN = wwwOrigin(PINNED_ORIGIN);
+export const GAMES_HOST = `games.${PINNED_HOSTNAME}`;

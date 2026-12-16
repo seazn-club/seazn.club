@@ -49,6 +49,7 @@ import { endOtherCourtSessions } from "../court-stream-sessions";
 import { clearAutoStartBlocked, reissueStreamCode, resolveAnyStreamCode } from "../stream-codes";
 import { grantCredits } from "../stream-credits";
 import { startBroadcast, stopSession, tickSession, type SessionDeps } from "../stream-sessions";
+import { LOCAL_ORIGIN } from "@/lib/site-origin";
 import { captureRig, override, phoneId } from "./_capture-rig";
 import { at, labelOf, person, place, seedCompetition, seedDay, setStatus, type Day } from "./_match-day-seed";
 
@@ -167,7 +168,7 @@ describe.skipIf(!HAS_DB)("a court code's descriptor, beat, start and record", ()
     expect(d).toMatchObject({
       state: "waiting", label: "Court 2", court: { name: "Court 2" }, autoAllowed: true, destinationName: "API rig",
       overlayUrl: null, pollSeconds: POLL_NEAR_SECONDS, venueTimezone: "Europe/Amsterdam", code: qr.code,
-      heartbeatUrl: `http://app.test/api/v1/capture/codes/${qr.code}/beats`, startUrl: `http://app.test/api/v1/capture/codes/${qr.code}/start`,
+      heartbeatUrl: `${LOCAL_ORIGIN}/api/v1/capture/codes/${qr.code}/beats`, startUrl: `${LOCAL_ORIGIN}/api/v1/capture/codes/${qr.code}/start`,
     });
     expect(d).not.toHaveProperty("stage");
     expect(d).not.toHaveProperty("scheduledStart");
@@ -203,11 +204,11 @@ describe.skipIf(!HAS_DB)("a court code's descriptor, beat, start and record", ()
       const d = await describeAs(phone);
       expect(d).toMatchObject({ state: "waiting", scoreSource: "phone" });
       const url = new URL(d.overlayUrl!);
-      expect(url.origin + url.pathname).toBe(`http://app.test/overlay/fixtures/${A}`);
+      expect(url.origin + url.pathname).toBe(`${LOCAL_ORIGIN}/overlay/fixtures/${A}`);
       expect(url.searchParams.get("host")).toBe("phone");
       expect(url.searchParams.get("key")).toBe(courtKey);
       expect(url.searchParams.get("key"), "never the OBS key").not.toBe(overlayKeyFor(A));
-      expect(d.overlayUrl, "exactly host + key: the sport has one design, so nothing names a style").toBe(`http://app.test/overlay/fixtures/${A}?host=phone&key=${encodeURIComponent(courtKey)}`);
+      expect(d.overlayUrl, "exactly host + key: the sport has one design, so nothing names a style").toBe(`${LOCAL_ORIGIN}/overlay/fixtures/${A}?host=phone&key=${encodeURIComponent(courtKey)}`);
       expect(await beat(phone)).toMatchObject({ state: "waiting", overlayUrl: d.overlayUrl, scoreSource: "phone" });
     } finally {
       vi.unstubAllEnvs();
