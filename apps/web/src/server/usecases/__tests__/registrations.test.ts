@@ -7,6 +7,7 @@
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createHash, randomUUID } from "node:crypto";
 import type Stripe from "stripe";
+import { ALT_HOSTNAME, ALT_ORIGIN, stubOrigin } from "@/lib/__tests__/_site-fixtures";
 
 const stripeMock = vi.hoisted(() => {
   const checkoutCreate = vi.fn();
@@ -6193,6 +6194,25 @@ describe.skipIf(!HAS_DB)("mintGroupCheckout — per-currency matrix (RS003 W4)",
       const ics = await registrationIcs(reg.registration.id, reg.access_token);
       expect(ics).toContain("PRODID:-//seazn.club//registration//EN");
       expect(ics).not.toContain("PRODID:-//seazn.club//public-dashboard//EN");
+    });
+
+    it("PRODID and UID carry the configured origin's hostname", async () => {
+      const { orgId, ownerId } = await seedOrg("pro");
+      const owner = asOwner(orgId, ownerId);
+      const { competition, division } = await rig(owner);
+      const settings = await putRegistrationSettings(owner, division.id, {
+        enabled: true, entrant_kind: "individual", fee_cents: 0, form_fields: [],
+        opens_at: null, closes_at: null, capacity: null, refund_lock_at: null,
+      });
+      const reg = await seedRegistration(competition.id, division.id, settings);
+      stubOrigin(ALT_ORIGIN);
+      try {
+        const ics = await registrationIcs(reg.registration.id, reg.access_token);
+        expect(ics).toContain(`PRODID:-//${ALT_HOSTNAME}//registration//EN`);
+        expect(ics).toContain(`UID:registration-${reg.registration.id}@${ALT_HOSTNAME}`);
+      } finally {
+        vi.unstubAllEnvs();
+      }
     });
   });
 });

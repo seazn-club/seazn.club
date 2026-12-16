@@ -36,11 +36,14 @@ import { TURNSTILE_ERROR_CODE, TURNSTILE_HEADER } from "../../lib/turnstile.ts";
 // Seazn-hosted Task 25b — the client-report beacon's body, a union over the registered kinds. kinds.ts and every kind are zod only
 // (relative `.ts` imports, the db type erased), so the generator stays clean.
 import { ClientReport } from "../client-reports/kinds.ts";
+// The one reader of the site's origin (no imports, strip-types safe, so the generator stays clean).
+import { siteOrigin } from "../../lib/site-origin.ts";
 
 // ---------------------------------------------------------------------------
 // Route registry — one row per (path, method). The coverage test asserts this
 // table matches the route files on disk 1:1, so the served spec cannot drift
-// from the implementation.
+// from the implementation. A summary that names the site writes `{siteHost}`;
+// buildOpenApiDocument replaces it with the host of the origin it is built for.
 // ---------------------------------------------------------------------------
 
 type Method = "get" | "post" | "put" | "patch" | "delete";
@@ -272,7 +275,7 @@ export const ROUTES: RouteSpec[] = [
   { path: "/competitions/{id}/court-streams", method: "get", summary: "The competition's live court links (not withdrawn, day not over) on its candidate courts or courts carrying its matches today, each with its QR, in court order (editor session only; private, no-store). 402 without streaming.relay", tag: "competitions", response: z.array(S.CourtStream), errors: [402, 403, 404, 503] },
   { path: "/court-streams/{id}/withdraw", method: "post", summary: "Withdraw a court link (editor session only): its code ends at once and the court is free for a new link that day. A session already live keeps streaming to its end. Idempotent: 204 again", tag: "competitions", status: 204, errors: [403, 404] },
   // Hall TV court screens (spec 2026-12-06 §5.3, §5.4; plan Task 9) — the organiser's screen links. Editor session only, never key-reachable (key-scopes.ts).
-  { path: "/competitions/{id}/tv-links", method: "get", summary: "The Screens panel's read model (editor session only; private, no-store): the courts that could take a screen (every court holding one of the competition's matches, plus any court that already has a live screen link), in venue then court order, each with its live link or null, the competition's one live wall link or null, and its one live slideshow link or null with `division_ids` (the divisions it shows; null is every one). `divisions` lists what those ticks choose from: every division that is not archived, oldest first. A link carries the 8-character `code` of `seazn.club/tv/{code}` and its scoring-QR switch, read back from the link (off by default, never on for a wall or a slideshow). Revoked links are not listed. A competition with no court holding a match lists no court", tag: "competitions", response: S.TvScreens, errors: [403, 404] },
+  { path: "/competitions/{id}/tv-links", method: "get", summary: "The Screens panel's read model (editor session only; private, no-store): the courts that could take a screen (every court holding one of the competition's matches, plus any court that already has a live screen link), in venue then court order, each with its live link or null, the competition's one live wall link or null, and its one live slideshow link or null with `division_ids` (the divisions it shows; null is every one). `divisions` lists what those ticks choose from: every division that is not archived, oldest first. A link carries the 8-character `code` of `{siteHost}/tv/{code}` and its scoring-QR switch, read back from the link (off by default, never on for a wall or a slideshow). Revoked links are not listed. A competition with no court holding a match lists no court", tag: "competitions", response: S.TvScreens, errors: [403, 404] },
   { path: "/competitions/{id}/tv-links", method: "post", summary: "Create a court's screen link, the competition's wall link or its slideshow link (editor session only; private, no-store): `{kind: \"court\", court_id}`, `{kind: \"wall\"}` or `{kind: \"slideshow\"}`. Idempotent: a court, wall or slideshow that already has a live link answers THAT link unchanged with 200 (a second tap, a second tab); a new link is 201. The scoring QR is always OFF on a new link, PATCH turns it on. A new slideshow shows every division. After a revoke the slot is free and the next create mints a new code. 400 for a court without `court_id`, a wall or slideshow with one, an unknown kind or an extra field; 404 competition or court not the organisation's (an archived court is not found)", tag: "competitions", request: S.CreateTvLink, response: S.TvLink, status: 201, alsoOk: [{ status: 200, response: S.TvLink }], errors: [400, 403, 404] },
   { path: "/competitions/{id}/tv-links/{linkId}", method: "patch", summary: "Change one thing about a live screen link (editor session only; private, no-store), with exactly one of two bodies. `{scoring_qr}` turns the scoring QR on or off and answers the link: on, the TV draws a QR that lets anyone who can see the screen score the match now on the court, and the link is private; off, every scoring link the screen minted dies at once. `{division_ids}` chooses the divisions a slideshow shows and answers `{link, division_ids}` as stored: null is every division, a list naming every division is stored as null (so a division added later shows), any other list stays as chosen. The code does not move. 400 for a body with both keys, neither, an empty list or an extra field; 404 for a link that is not this competition's, or is revoked; 422 for the scoring QR of a wall or slideshow (neither ever carries one), ticks on a link that is not a slideshow, or a division that is not this competition's or is archived", tag: "competitions", request: S.PatchTvLink, response: S.PatchedTvLink, errors: [400, 403, 404, 422] },
   { path: "/competitions/{id}/tv-links/{linkId}", method: "delete", summary: "Revoke a screen link (editor session only): its code stops answering and every scoring link it minted dies, in one step; the row stays as history. Idempotent: 204 again. 404 for a link that is not this competition's", tag: "competitions", status: 204, errors: [403, 404] },
@@ -1097,7 +1100,7 @@ function requiredScope(route: RouteSpec): string | null {
   return matchKeyRoute(route.method.toUpperCase(), `/api/v1${concrete}`)?.scope ?? null;
 }
 
-function operation(route: RouteSpec): Record<string, unknown> {
+function operation(route: RouteSpec, siteHost: string): Record<string, unknown> {
   const scope = requiredScope(route);
   // A bare route (capture QR v2) answers the shape itself and refuses with the capture-refusal body.
   const errorBody = route.bare ? toSchema(route.refusal ?? S.CaptureRefusal) : ERROR_ENVELOPE;
@@ -1137,7 +1140,7 @@ function operation(route: RouteSpec): Record<string, unknown> {
       : { ok: true, data, requestId: "3f1a2b04-8c1d-4e5f-9a6b-7c8d9e0f1a2b" };
   }
   return {
-    summary: route.summary,
+    summary: route.summary.replaceAll("{siteHost}", siteHost),
     tags: [route.tag],
     // x-required-scope (v3/08 §3): which API-key scope unlocks this
     // operation; "none" = session-only, never key-accessible.
@@ -1175,8 +1178,11 @@ function operation(route: RouteSpec): Record<string, unknown> {
 }
 
 export function buildOpenApiDocument(
-  opts: { published?: boolean } = {},
+  opts: { published?: boolean; origin?: string } = {},
 ): Record<string, unknown> {
+  // The served route follows the deployment's origin; scripts/openapi-gen.ts passes the published one.
+  const origin = opts.origin ?? siteOrigin();
+  const host = new URL(origin).host;
   // Published spec (v3/08 §3): exactly the key-scoped surface plus the
   // public read API — session-only/internal operations stay out of it.
   const routes = opts.published
@@ -1186,7 +1192,7 @@ export function buildOpenApiDocument(
   for (const route of routes) {
     const full = `/api/v1${route.path}`;
     paths[full] = paths[full] ?? {};
-    paths[full][route.method] = operation(route);
+    paths[full][route.method] = operation(route, host);
   }
   const usedTags = new Set(routes.map((r) => r.tag));
   const tags = [
@@ -1201,7 +1207,7 @@ export function buildOpenApiDocument(
   return {
     openapi: "3.1.0",
     info: {
-      title: "seazn.club platform API",
+      title: `${host} platform API`,
       version: "1.0.0",
       description:
         "Versioned REST API (design doc engine/08). Every response is " +
@@ -1219,7 +1225,7 @@ export function buildOpenApiDocument(
             "The `public` tag needs no key at all."
           : ""),
     },
-    servers: [{ url: "https://seazn.club" }],
+    servers: [{ url: origin }],
     tags,
     components: {
       securitySchemes: {

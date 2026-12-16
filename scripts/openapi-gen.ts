@@ -15,13 +15,16 @@ import { buildOpenApiDocument } from "../apps/web/src/server/api-v1/openapi.ts";
 const root = dirname(dirname(fileURLToPath(import.meta.url)));
 mkdirSync(join(root, "openapi"), { recursive: true });
 
+// The committed specs are the production contract, whatever origin this shell has: changes only in the P4 flip commit.
+const PUBLISHED_ORIGIN = "https://seazn.club";
+
 const full = join(root, "openapi", "v1.json");
-writeFileSync(full, JSON.stringify(buildOpenApiDocument(), null, 2) + "\n");
+writeFileSync(full, JSON.stringify(buildOpenApiDocument({ origin: PUBLISHED_ORIGIN }), null, 2) + "\n");
 console.log(`wrote ${full}`);
 
 const published = join(root, "openapi", "v1.public.json");
 writeFileSync(
   published,
-  JSON.stringify(buildOpenApiDocument({ published: true }), null, 2) + "\n",
+  JSON.stringify(buildOpenApiDocument({ published: true, origin: PUBLISHED_ORIGIN }), null, 2) + "\n",
 );
 console.log(`wrote ${published}`);

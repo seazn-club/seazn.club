@@ -50,8 +50,9 @@ test("an organisation without the switch gets not found; with it, the API refere
 
   await page.goto("/developers/reference");
 
-  // Content loaded from /api/v1/openapi.json…
-  await expect(page.getByRole("heading", { name: "seazn.club platform API" })).toBeVisible({
+  // Content loaded from /api/v1/openapi.json. The title names the server's own origin (CI sets none, so it is
+  // `localhost:3000`), so match its shape, not a host.
+  await expect(page.getByRole("heading", { name: /^\S+ platform API$/ })).toBeVisible({
     timeout: 30_000,
   });
 

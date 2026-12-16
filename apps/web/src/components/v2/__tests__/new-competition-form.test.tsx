@@ -451,7 +451,7 @@ describe("<ShowcaseOptIn>", () => {
     // no consent sentence of its own, so settings and this form cannot diverge.
     const src = readFileSync(new URL("../showcase-optin.tsx", import.meta.url), "utf8");
     expect(src).toContain('msg("showcase.consent")');
-    expect(src).not.toMatch(/may appear on seazn\.club/);
+    expect(src).not.toMatch(/may appear on /);
   });
 
   it("is a switch with a real label, and toggling reports the new value", () => {

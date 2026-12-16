@@ -106,8 +106,9 @@ test("the public .ics carries an unscheduled final as a tentative all-day event"
   // The event is keyed on the FINAL's own fixture id specifically, not just
   // some tentative event somewhere in the feed — this is what lets a client
   // calendar update the same event in place once the fixture is scheduled,
-  // rather than duplicating it.
-  expect(body).toContain(`UID:${final!.id}@seazn.club`);
+  // rather than duplicating it. The UID's host is the server's own origin
+  // (CI sets none, so it is `localhost`): match up to the `@`.
+  expect(body).toContain(`UID:${final!.id}@`);
 });
 
 // B1 (owner ruling 2026-08-24): the OLD ?entrant= predicate excluded every
@@ -178,12 +179,12 @@ test("the ?entrant= feed still carries an unresolved final that names neither si
   const body = await res.text();
 
   // The subscriber's own semi is still there…
-  expect(body).toContain(`UID:${semi!.id}@seazn.club`);
+  expect(body).toContain(`UID:${semi!.id}@`);
   // …and so, now, is the final neither of its slots names this entrant.
   expect(
     body,
     "the ?entrant= feed dropped the final it is meant to route the subscriber toward",
-  ).toContain(`UID:${final!.id}@seazn.club`);
+  ).toContain(`UID:${final!.id}@`);
 });
 
 // P9 review wave 2, finding #5 — the widest-reaching defect in either review

@@ -1,5 +1,7 @@
 // Pure helpers for the public dashboard (doc 09, PROMPT-12) — no server
 // imports so they unit-test without a DB and can ride into client components.
+// (site-origin.ts has none either: it is the one reader of the site's origin.)
+import { siteOrigin } from "./site-origin.ts";
 
 // ---------------------------------------------------------------------------
 // Reserved slugs (doc 09 §1): org slugs must never collide with app routes.
@@ -123,10 +125,12 @@ export function foldLine(line: string): string {
 }
 
 export function buildIcs(calendarName: string, events: IcsEvent[]): string {
+  // Names the product and keys every event: the hostname (no port) of the origin this feed is served from.
+  const siteHostname = new URL(siteOrigin()).hostname;
   const lines = [
     "BEGIN:VCALENDAR",
     "VERSION:2.0",
-    "PRODID:-//seazn.club//public-dashboard//EN",
+    `PRODID:-//${siteHostname}//public-dashboard//EN`,
     "CALSCALE:GREGORIAN",
     "METHOD:PUBLISH",
     `X-WR-CALNAME:${icsText(calendarName)}`,
@@ -150,7 +154,7 @@ export function buildIcs(calendarName: string, events: IcsEvent[]): string {
           ];
     lines.push(
       "BEGIN:VEVENT",
-      `UID:${ev.uid}@seazn.club`,
+      `UID:${ev.uid}@${siteHostname}`,
       ...timing,
       `SUMMARY:${icsText(ev.summary)}`,
       ...(ev.location ? [`LOCATION:${icsText(ev.location)}`] : []),

@@ -941,7 +941,7 @@ test.describe("X-DE-11 the unneeded reset is on the run sheet as \"Not needed\""
     const icsRes = await page.request.get(`${s.live}/calendar.ics`);
     expect(icsRes.status(), "the calendar feed answers").toBe(200);
     const icsEvents = (await icsRes.text()).split("BEGIN:VEVENT").slice(1);
-    const icsMine = icsEvents.find((e) => e.includes(`UID:${resetId}@seazn.club`));
+    const icsMine = icsEvents.find((e) => e.includes(`UID:${resetId}@`));
     const calendar = { events: icsEvents.length, present: icsMine !== undefined, summary: /\r?\nSUMMARY:([^\r\n]*)/.exec(icsMine ?? "")?.[1] ?? "" };
     // The share card is the fixture page's own og:image (Next serves it behind a hashed path, so the URL is READ off the page's meta tag, never typed - the way e2e/seo-meta.spec.ts does);
     // the poster is a fixed route. A void reset has no page, so both read 404 / null there (and nothing below asserts them).

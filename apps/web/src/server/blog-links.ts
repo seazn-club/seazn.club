@@ -10,12 +10,20 @@ import "server-only";
 import { FORMAT_FAMILIES } from "@/config/format-gallery";
 import { blogUrl } from "@/lib/blog";
 import { helpUrl } from "@/lib/help";
+import { siteOrigin } from "@/lib/site-origin";
 import { allBlogPosts, type BlogPost } from "@/server/blog-content";
 
 // Three spellings of a link: inline `[t](target)`, an HTML `href`, and a reference definition `[ref]: target` on its own
 // line. The target may carry this site's own origin (an absolute link to our own page is still a link to check); another
-// site's /help/... is somebody else's page and is left alone.
-const LINK = /(?:\]\(\s*|href=["']|^[ \t]{0,3}\[[^\]\n]+\]:[ \t]*<?)(?:https?:\/\/(?:www\.)?seazn\.club)?(\/(?:help|blog)(?:[/?#][^)\s"'>]*)?)(?=[)\s"'>]|$)/gm;
+// site's /help/... is somebody else's page and is left alone. Built per call, because the origin is the environment's
+// (lib/site-origin.ts).
+function linkPattern(): RegExp {
+  const ownHost = new URL(siteOrigin()).hostname.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  return new RegExp(
+    String.raw`(?:\]\(\s*|href=["']|^[ \t]{0,3}\[[^\]\n]+\]:[ \t]*<?)(?:https?:\/\/(?:www\.)?${ownHost})?(\/(?:help|blog)(?:[/?#][^)\s"'>]*)?)(?=[)\s"'>]|$)`,
+    "gm",
+  );
+}
 
 // A picture, `![alt](/help/blog/x.webp "Caption")`. Its target is a FILE under public/, not a page: the help renderer
 // refuses a picture that is missing, not a webp or over budget (help-figures.ts, and every post is rendered in
@@ -24,7 +32,7 @@ const PICTURE = /!\[[^\]\n]*\]\([^)\n]*\)/g;
 
 /** The `/help` and `/blog` targets a body links to, as written (query and fragment kept). A picture's target is not one. */
 export function blogBodyLinks(markdown: string): string[] {
-  return [...markdown.replace(PICTURE, " ").matchAll(LINK)].map((m) => m[1]!);
+  return [...markdown.replace(PICTURE, " ").matchAll(linkPattern())].map((m) => m[1]!);
 }
 
 export interface LinkResolvers {

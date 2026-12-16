@@ -272,9 +272,10 @@ export async function schedRegV3Suite(
       icsBody.includes("DTSTART;VALUE=DATE:") &&
       /SUMMARY:.*Winner of /.test(icsBody),
   );
+  // The UID's host is the server's own origin (CI sets none, so it is `localhost`): match up to the `@`.
   check(
     "public .ics keys the VEVENT UID on the fixture id",
-    icsBody.includes(`UID:${finalFixtureId}@seazn.club`),
+    icsBody.includes(`UID:${finalFixtureId}@`),
   );
 
   // B1 (owner ruling 2026-08-24): the OLD ?entrant= predicate excluded every
@@ -290,11 +291,11 @@ export async function schedRegV3Suite(
   const entrantIcsBody = await entrantIcs.text();
   check(
     "public .ics ?entrant= feed still carries the subscriber's own fixture",
-    entrantIcs.status === 200 && entrantIcsBody.includes(`UID:${dayOneSemi?.id}@seazn.club`),
+    entrantIcs.status === 200 && entrantIcsBody.includes(`UID:${dayOneSemi?.id}@`),
   );
   check(
     "public .ics ?entrant= feed also carries the unresolved final that names neither side",
-    entrantIcsBody.includes(`UID:${finalFixtureId}@seazn.club`),
+    entrantIcsBody.includes(`UID:${finalFixtureId}@`),
   );
 
   // Backwards date ranges are refused server-side on BOTH endpoints the
