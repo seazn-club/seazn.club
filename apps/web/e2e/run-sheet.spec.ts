@@ -346,8 +346,9 @@ ownTest("the run sheet groups by venue day and prints the day, the time and the 
   }
   expect(barsChecked, "every round's bar was checked").toBe(expectedRounds.length);
   expect(barsChecked).toBeGreaterThan(0);
-  // The per-row "Round N" label is gone: every "Round N" on the sheet is a bar's.
-  await expect(sheet.getByText(/Round \d/)).toHaveCount(expectedRounds.length);
+  // The per-row "Round N" label is gone: every "Round N" in the sheet's rounds is a bar's (the round filter's own options, in the bar above
+  // the rounds, say "Round N" too, so the count reads the rounds' sections, not the whole sheet).
+  await expect(sheet.locator("[data-run-sheet-round]").getByText(/Round \d/)).toHaveCount(expectedRounds.length);
 
   // The NOW rule sits between the 30-minutes-ago row and the 90-minutes-hence row: exactly one rule in the whole sheet, AND at the right
   // POSITION - a `nowIndex` pinned to 0 (every row read as "in the future") would still pass a bare `toHaveCount(1)`. The row immediately

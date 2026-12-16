@@ -1002,6 +1002,17 @@ export function StagesPanel({ divisionId, competitionId, orgSlug, compSlug, divS
     setSearch("");
     setFilter(next);
   };
+  // Task 22: the round filter, a second axis beside the chips. It follows the chips' rule with the search: picking a round clears the
+  // search, typing a search clears the round (the search reads the whole division).
+  const [round, setRound] = useState<number | null>(null);
+  const pickRound = (next: number | null) => {
+    setSearch("");
+    setRound(next);
+  };
+  const typeSearch = (next: string) => {
+    setSearch(next);
+    if (next.trim() !== "") setRound(null);
+  };
   // #281: a stage's rows for the searched names, folded rounds included. A stable identity (the sheet re-asks on a new one), asked
   // in slices so a long list of names stays inside the request line's limit.
   const searchRounds = useCallback(
@@ -1442,6 +1453,10 @@ export function StagesPanel({ divisionId, competitionId, orgSlug, compSlug, divS
   // #281: the entrants whose name holds what was typed (accent and case blind), or null while the box is empty.
   const query = search.trim();
   const runSheetSearch = query === "" ? null : { query, ids: new Set(teamSuggestions(entrantNames, query, Infinity).map((t) => t.id)) };
+  // Task 22: the rounds the division has - shipped rows and folded tallies - for the filter beside the chips. A pick whose round is gone
+  // after a refresh reads as every round.
+  const roundOptions = [...new Set([...fixtures.map((f) => f.round_no), ...foldedRounds.map((r) => r.round)])].sort((a, b) => a - b);
+  const activeRound = round !== null && roundOptions.includes(round) ? round : null;
   const runSheetProps = {
     blocks: runSheetBlocks,
     stages,
@@ -1463,6 +1478,7 @@ export function StagesPanel({ divisionId, competitionId, orgSlug, compSlug, divS
     filter,
     onFilter: pickFilter,
     search: runSheetSearch,
+    round: activeRound,
     searchRounds,
     // #281: a board sport's rows say their board (the round panel's own "Board {n}" number).
     showBoardNo: sportKey === "boardgame",
@@ -1509,12 +1525,14 @@ export function StagesPanel({ divisionId, competitionId, orgSlug, compSlug, divS
       onlinePlay,
       kickoffs,
       searchIds: runSheetSearch?.ids,
+      round: activeRound,
     }) ||
     // A folded round keeps its bar under All, and under Unscheduled while it holds an unscheduled match (`foldedRoundShows`).
     // Under a name search (#281) its rows are not here yet, so a found name may play in it.
     (runSheetSearch !== null
       ? runSheetSearch.ids.size > 0 && foldedRounds.length > 0
-      : (filter === "all" && foldedRounds.length > 0) || (filter === "unscheduled" && foldedUnscheduled > 0));
+      : (filter === "all" && foldedRounds.some((r) => activeRound === null || r.round === activeRound)) ||
+        (filter === "unscheduled" && foldedRounds.some((r) => (activeRound === null || r.round === activeRound) && r.unscheduled > 0)));
 
   // #170: the bar's own buttons. Division rules only once the card has folded into it; Documents whenever exports are on.
   const rulesToggle = rulesStrip !== undefined && rulesFold;
@@ -1679,7 +1697,10 @@ export function StagesPanel({ divisionId, competitionId, orgSlug, compSlug, divS
               onFilter={pickFilter}
               foldedUnscheduled={foldedUnscheduled}
               query={search}
-              onQuery={setSearch}
+              onQuery={typeSearch}
+              rounds={roundOptions}
+              round={activeRound}
+              onRound={pickRound}
             >
               {barTools}
             </RunSheetFilterBar>

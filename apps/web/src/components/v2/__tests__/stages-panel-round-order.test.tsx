@@ -55,12 +55,14 @@ const fixtures = [
   },
 ];
 
+// The rounds are found by their bar (`data-run-sheet-round`), not by their words: the round filter's options in the bar above them say
+// "Round 1", "Round 2", "Round 3" in number order too.
 describe("StagesPanel — round display order", () => {
   it("orders rounds by actual earliest kickoff time, not round_no", () => {
     const html = renderToStaticMarkup(<StagesPanel {...baseProps} fixtures={fixtures} />);
-    const round1 = html.indexOf(">Round 1<");
-    const round2 = html.indexOf(">Round 2<");
-    const round3 = html.indexOf(">Round 3<");
+    const round1 = html.indexOf('data-run-sheet-round="1"');
+    const round2 = html.indexOf('data-run-sheet-round="2"');
+    const round3 = html.indexOf('data-run-sheet-round="3"');
     expect(round1).toBeGreaterThan(-1);
     expect(round2).toBeGreaterThan(-1);
     expect(round3).toBeGreaterThan(-1);
@@ -73,9 +75,9 @@ describe("StagesPanel — round display order", () => {
   it("falls back to round_no order when no round has a scheduled kickoff yet", () => {
     const unscheduled = fixtures.map((f) => ({ ...f, scheduled_at: null }));
     const html = renderToStaticMarkup(<StagesPanel {...baseProps} fixtures={unscheduled} />);
-    const round1 = html.indexOf(">Round 1<");
-    const round2 = html.indexOf(">Round 2<");
-    const round3 = html.indexOf(">Round 3<");
+    const round1 = html.indexOf('data-run-sheet-round="1"');
+    const round2 = html.indexOf('data-run-sheet-round="2"');
+    const round3 = html.indexOf('data-run-sheet-round="3"');
     expect(round1).toBeLessThan(round2);
     expect(round2).toBeLessThan(round3);
   });

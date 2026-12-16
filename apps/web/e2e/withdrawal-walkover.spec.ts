@@ -115,8 +115,9 @@ test.describe("W2b — a withdrawal walks a held knockout line over (X-WD-1)", (
     const staying = sf.home_entrant_id!;
 
     await page.goto(await divisionPath(request, divisionId, "?tab=entrants"));
-    // Her only seated line is the held semi (needs_decision): 0 played of 1, and the withdrawal walks that one line over (X-WD-1), so the sentence counts it.
-    const effectSentence = ui("withdrawal.effect.walkovers.one").replace("{name}", nameOf.get(leaving)!).replace("{played}", "0").replace("{total}", "1");
+    // Her only seated line is the held semi (needs_decision): nothing played, and the withdrawal walks that one line over (X-WD-1), so the
+    // sentence is the "has not played yet" one (`withdrawal.effect.unplayed.one`), not the "played N of M, their results stand" one.
+    const effectSentence = ui("withdrawal.effect.unplayed.one").replace("{name}", nameOf.get(leaving)!);
     await withdrawThroughTheScreen(page, nameOf.get(leaving)!, effectSentence);
 
     // The server's record: a walkover to the remaining side, reason withdrew (the stored fact the tag reads).

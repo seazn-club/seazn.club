@@ -17,6 +17,7 @@
 // which is the SAME popover as the tie note, one per rank cell. Every word is
 // the builder's (`buildQualificationView`). Without it the table renders
 // exactly as it did before (pinned by a captured golden).
+import type { ReactElement } from "react";
 import { isLevelTable, rankText, type StandingsRow } from "@seazn/engine/competition";
 import type { MetricSpecLike } from "@/lib/public-site";
 import type { Dict } from "@/lib/i18n-constants";
@@ -43,8 +44,20 @@ import { withdrawalNoteText, type WithdrawalNote } from "@/lib/table-withdrawal-
 import { AmericanoTieLine, TableFootnotes } from "./table-footnotes";
 import { byesOf, creditMarker, isPlayerTable, isSharedPlace } from "@/lib/americano-public-table";
 import { adjustmentNoteText, type AdjustmentNote } from "@/lib/points-adjustment-note";
-import { arrangeStandings, cutIndexAfterArranging, entrantNounOf, hasLeft, jointPlaces, waitingRow } from "@/lib/standings-display";
+import {
+  FIND_ENTRANT_KEYS,
+  SEARCH_LABEL_KEYS,
+  SEARCH_NONE_KEYS,
+  arrangeStandings,
+  cutIndexAfterArranging,
+  entrantNounOf,
+  hasLeft,
+  jointPlaces,
+  waitingRow,
+} from "@/lib/standings-display";
+import { LIST_PAGE_SIZE } from "@/lib/visible-rows";
 import { EntityLogo } from "@/components/ui/entity-logo";
+import { PagedRows, PagedStandings, PagingControls, PagingMore, type PagingCopy } from "./standings-paging";
 import { StandingsPopover } from "./standings-popover";
 import { StandingsRowMarkers } from "./standings-row-markers";
 import { QualCutRow, QualLegend, QualMarker, QualPopoverBody, TieNoteText } from "./qualification-bits";
@@ -269,6 +282,21 @@ export function StandingsTable({
     </StandingsPopover>
   );
 
+  // Task 22 (#278): a table of more than `LIST_PAGE_SIZE` rows gets a search box and "Show more" (an island, `standings-paging.tsx`);
+  // every row is still rendered here, so a reader with no script reads the whole table. The box asks for the noun the name column
+  // says (a player, a pair, an entrant), the words are this page's dictionary's.
+  const paged = ranked.length > LIST_PAGE_SIZE;
+  const pagingCopy: PagingCopy = {
+    label: msg(SEARCH_LABEL_KEYS[players ? "player" : noun]),
+    placeholder: msg(FIND_ENTRANT_KEYS[players ? "player" : noun]),
+    clear: msg("paging.search.clear"),
+    clearSearch: msg("paging.search.clearAll"),
+    none: msg(SEARCH_NONE_KEYS[players ? "player" : noun]),
+    more: msg("paging.list.more"),
+    showing: msg("paging.list.showing"),
+    matches: msg("paging.list.matches"),
+  };
+
   const region = (
     // `relative`: the containing block for the `.sr-only` column words in the
     // header. Left static, their containing block was `<body>`, outside this
@@ -313,13 +341,13 @@ export function StandingsTable({
             })}
           </tr>
         </thead>
-        <tbody>
-          {/* A FLAT list of rows — each entrant's, then the cut line after
-              place N — rather than a Fragment per entrant. With no cut the list
-              is exactly the rows it always was, so every row keeps its tree
-              position and every popover its `useId`: the no-cut table is
-              byte-for-byte what it was before qualification existed. */}
-          {ranked.flatMap((row, index) => {
+        {/* Task 22 (#278): above `LIST_PAGE_SIZE` rows the body is `PagedRows` - the same row nodes, those a search and "Show more" leave
+            drawn; at or below it the body is the plain `<tbody>` it always was. */}
+        {(() => {
+          // A FLAT list of rows — each entrant's, then the cut line after place N — rather than a Fragment per entrant. With no cut the
+          // list is exactly the rows it always was, so every row keeps its tree position and every popover its `useId`: the no-cut table
+          // is byte-for-byte what it was before qualification existed.
+          const items = ranked.map((row, index) => {
             const qual = qualification?.rows[row.entrantId] ?? null;
             // Never under the last row: there it says nothing, and it would
             // take `tr:last-child` — the upward-opening panel — from the last
@@ -489,9 +517,10 @@ export function StandingsTable({
                 })}
               </tr>
             );
-            return cut ? [tr, cut] : [tr];
-          })}
-        </tbody>
+            return { id: row.entrantId, nodes: cut ? [tr, cut] : [tr] };
+          });
+          return paged ? <PagedRows items={items} colSpan={2 + columns.length + (players ? 1 : 0)} /> : <tbody>{items.flatMap((item) => item.nodes)}</tbody>;
+        })()}
       </table>
     </div>
   );
@@ -502,18 +531,36 @@ export function StandingsTable({
   const adjustments = (adjustmentNotes ?? []).map((n) => adjustmentNoteText(n, msg, dateOf, locale));
   // W7a T15 round 2 (N2): an americano/mexicano table's ranking line (not on a level table: nothing is ranked yet).
   const tieLine = players && !level ? msg("table.americano.tieLine") : null;
-  if (!qualification && notes.length === 0 && adjustments.length === 0 && tieLine === null) return region;
+  // The search box above the table and "Show more" right under it, inside the one provider that holds the query and the page.
+  const framed = paged ? (
+    <>
+      <PagingControls />
+      {region}
+      <PagingMore />
+    </>
+  ) : (
+    region
+  );
+  const wrap = (inner: ReactElement) =>
+    paged ? (
+      <PagedStandings entries={ranked.map((r) => ({ id: r.entrantId, name: entrantNames[r.entrantId] ?? r.entrantId }))} copy={pagingCopy}>
+        {inner}
+      </PagedStandings>
+    ) : (
+      inner
+    );
+  if (!qualification && notes.length === 0 && adjustments.length === 0 && tieLine === null) return wrap(framed);
   // The legend sits under the box, outside its sideways scroll, so it wraps
   // to the page's width rather than the table's.
-  return (
+  return wrap(
     <div>
-      {region}
+      {framed}
       {/* One slot for both, as the hub's view: a further sibling would renumber every `useId` in the region above. */}
       <>
         {qualification ? <QualLegend legend={qualification.table.legend} /> : null}
         <TableFootnotes withdrawals={notes} adjustments={adjustments} />
         {tieLine !== null ? <AmericanoTieLine text={tieLine} testid="standings-americano-tie-line" /> : null}
       </>
-    </div>
+    </div>,
   );
 }

@@ -9,6 +9,8 @@ Entrants are who competes: the players, pairs or teams in a division. Open the d
 
 The tab opens on the list of who is in, headed by a count such as **5 entrants**. When the division has a limit on entrants, the count also says how many more fit, for example **5 entrants · room for 3 more**. Withdrawn and disqualified entrants are not counted, and a division with no limit, or one that has started, shows the count alone. The **Add entrant** card sits beside the list on a wide screen. On a phone or tablet it is below the list, and the **Add entrant** link above the list takes you straight to it.
 
+A division with more than 50 entrants lists the first 50 and puts a search box above the list. It reads **Find a player**, or **Find a team**, **Find a pair** or **Find an entrant** when that is who competes. Type part of a name to find someone further down the list: capitals and accents do not matter. A line under the box says how many matched, a button under the list, **Show 50 more**, adds the next rows (fewer at the very end), and a search that finds nobody says so, with **Clear the search** to bring the list back. When you add someone, the whole list opens so the new entry is in sight.
+
 ![The Add entrant card on the Entrants tab: Name and Seed boxes, a Player search, the + New player button, the Add entrant button, Import CSV and Sample CSV.](/help/getting-started/entrants-tab.webp "The Add entrant card of a division for individuals")
 
 ## Type them in

@@ -82,6 +82,9 @@ export type RunSheetKeepContext = {
   kickoffs?: Record<string, string>;
   /** #281: the searched entrants. While set, a row is kept by WHO plays it, whatever chip is pressed. */
   searchIds?: ReadonlySet<string>;
+  /** Task 22: the round filter - a second axis beside the chips, like `stageId`: only the rows of this round number (of any stage). Null or
+   *  absent: every round. The panel clears it while a name search is typed (the search reads the whole division). */
+  round?: number | null;
 };
 
 /** "Needs result": a match that STARTED, ran past its window and has no result (`isResultMissing`, division-phase.ts;
@@ -129,6 +132,7 @@ function owesResult(f: RunSheetFixture, ctx: Pick<RunSheetKeepContext, "nowMs" |
 export function runSheetKeeps(f: RunSheetFixture, filter: RunSheetFilter, ctx: RunSheetKeepContext): boolean {
   const { stageId, tz, today, nowMs, matchMinutes } = ctx;
   if (stageId !== null && f.stage_id !== stageId) return false;
+  if (ctx.round != null && f.round_no !== ctx.round) return false;
   // #281: a name search reads the whole division, over the chips (a chip press clears the search).
   const searched = ctx.searchIds;
   if (searched !== undefined) return [f.home_entrant_id, f.away_entrant_id].some((id) => id !== null && searched.has(id));
@@ -178,6 +182,7 @@ export function RunSheet({
   search = null,
   searchRounds,
   showBoardNo,
+  round = null,
 }: {
   blocks: RunSheetBlock[];
   stages: RunSheetStageInfo[];
@@ -292,6 +297,8 @@ export function RunSheet({
   searchRounds?: (stageId: string, entrantIds: string[]) => Promise<RunSheetFixture[]>;
   /** #281: a board sport's rows say their board number. */
   showBoardNo?: boolean;
+  /** Task 22: the round filter (`RunSheetKeepContext.round`): only that round of each stage is drawn, open, its rows loaded if the page folded it. */
+  round?: number | null;
 }) {
   const msg = useMsg();
   const msgPlural = useMsgPlural();
@@ -352,7 +359,7 @@ export function RunSheet({
     stageId === null || loadRound === undefined
       ? []
       : (foldedRounds ?? [])
-          .filter((r) => r.stageId === stageId && roundToggled.get(r.round) === true && loadedRounds.get(r.round)?.from !== foldedRounds)
+          .filter((r) => r.stageId === stageId && (roundToggled.get(r.round) === true || r.round === round) && loadedRounds.get(r.round)?.from !== foldedRounds)
           .map((r) => r.round);
   const wantedKey = wantedRounds.join(",");
   useEffect(() => {
@@ -460,7 +467,7 @@ export function RunSheet({
   // itself (`RunSheetRow`), and this component no longer restates it at all.
   // The row test lives at module scope (`runSheetKeeps`, above) — its filter semantics and ORDER are documented there.
   const keep = (f: RunSheetFixture): boolean =>
-    runSheetKeeps(f, filter, { stageId, tz, today, nowMs, matchMinutes, streamStates, onlinePlay, kickoffs, searchIds: search?.ids });
+    runSheetKeeps(f, filter, { stageId, tz, today, nowMs, matchMinutes, streamStates, onlinePlay, kickoffs, searchIds: search?.ids, round });
   const noMatch = search === null ? null : msg("runsheet.search.none", { query: search.query });
 
   // Filter counts read over EVERY block's fixtures, unfiltered — a filter's
@@ -767,7 +774,9 @@ export function RunSheet({
         all: section.fixtures as RunSheetFixture[],
         rows: (section.fixtures as RunSheetFixture[]).filter(keep),
       }))
-      .filter((section) => (section.folded !== null ? foldedRoundShows(section.folded, filter) : section.rows.length > 0));
+      .filter((section) =>
+        section.folded !== null ? (round === null || section.round === round) && foldedRoundShows(section.folded, filter) : section.rows.length > 0,
+      );
     const searchPending = searchReads && answer === null && kept?.rows === undefined;
     const searchFailed = searchReads && answer?.failed === true;
     if (sections.length === 0 && !searchPending && !searchFailed) return null;
@@ -791,8 +800,8 @@ export function RunSheet({
     // round that holds it draws it under its bar instead of inside the hidden list.
     const latchMoves = new Map<number, boolean>();
     const opens = sections.map((section) => {
-      // #281: a searched round is open (a hit under a shut bar is not found) and latches nothing.
-      if (!withBars || searching) return true;
+      // #281: a searched round is open (a hit under a shut bar is not found) and latches nothing; so is the one round a person picked.
+      if (!withBars || searching || round !== null) return true;
       // A folded round starts shut: its rows are not here until it is opened.
       if (section.folded !== null) return roundToggled.get(section.round) ?? false;
       const was = roundLatch.get(section.round);
@@ -819,7 +828,7 @@ export function RunSheet({
                   title={msg("schedule.round", { n: section.round })}
                   done={tally !== null ? roundDoneWords(msgPlural, tally) : roundDoneText(msg, msgPlural, section.all, settleIds)}
                   toggle={
-                    searching
+                    searching || round !== null
                       ? undefined
                       : {
                           open,
@@ -1125,6 +1134,9 @@ export function RunSheetFilterBar({
   foldedUnscheduled = 0,
   query = "",
   onQuery,
+  rounds,
+  round = null,
+  onRound,
   children,
 }: {
   blocks: readonly RunSheetBlock[];
@@ -1142,6 +1154,11 @@ export function RunSheetFilterBar({
    *  the whole division). */
   query?: string;
   onQuery?: (query: string) => void;
+  /** Task 22: the round filter beside the chips - the round numbers the division has (drawn when there are two or more), the one picked
+   *  (null: every round) and the pick. A second axis, like the stage: it narrows whichever chip is pressed. */
+  rounds?: readonly number[];
+  round?: number | null;
+  onRound?: (round: number | null) => void;
   /** #170: the bar's own buttons (Division rules, Documents), at its end. */
   children?: ReactNode;
 }) {
@@ -1175,6 +1192,24 @@ export function RunSheetFilterBar({
           </button>
         ))}
       </div>
+      {onRound && rounds !== undefined && rounds.length > 1 && (
+        <label className="flex min-w-0 items-center gap-2 text-xs font-medium text-slate-600 max-md:w-full md:shrink-0">
+          <span>{msg("runsheet.roundFilter.label")}</span>
+          <select
+            data-testid="run-sheet-round-filter"
+            value={round === null ? "" : String(round)}
+            onChange={(e) => onRound(e.target.value === "" ? null : Number(e.target.value))}
+            className="input min-h-11 min-w-0 flex-1 text-base md:w-36 md:flex-none md:text-sm"
+          >
+            <option value="">{msg("runsheet.roundFilter.all")}</option>
+            {rounds.map((n) => (
+              <option key={n} value={n}>
+                {msg("schedule.round", { n })}
+              </option>
+            ))}
+          </select>
+        </label>
+      )}
       {onQuery && (
         <div className="relative w-full min-w-0 md:w-64">
           <Search aria-hidden="true" className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-500" />
