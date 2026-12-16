@@ -43,6 +43,7 @@ import { isUndoRefusalCode, undoRefusalText } from "@/lib/undo-refusals";
 import { isRoundRobinRefusalCode } from "@/lib/roundrobin-refusals";
 import { pointsAdjustmentOffered } from "@/lib/points-adjustment-offer";
 import { PointsAdjustmentDialog, type AdjustmentsRead } from "@/components/v2/points-adjustment-dialog";
+import { FoldedNames } from "@/components/v2/folded-names";
 import { isKnockoutRefusalCode, knockoutRefusalText } from "@/lib/knockout-refusals";
 import { doubleElimRefusalText } from "@/lib/double-elim-refusals";
 import { knockoutUpdateDrawOffered } from "@/lib/bracket-reconcile";
@@ -2559,20 +2560,17 @@ export function StagesPanel({ divisionId, competitionId, orgSlug, compSlug, divS
                       </p>
                     )}
                     {drift.unplaced.length > 0 && (
-                      <p
-                        className={
-                          swissAwaitingPairing(stage.kind, drift)
-                            ? "mt-1 text-xs text-slate-700"
-                            : "mt-1 text-xs text-amber-800"
-                        }
-                      >
-                        {msg(
+                      // #283: past ten names the count shows and the names fold (`FoldedNames`); ten or fewer read as they always did.
+                      <FoldedNames
+                        testId="roster-drift-unplaced"
+                        className={swissAwaitingPairing(stage.kind, drift) ? "text-xs text-slate-700" : "text-xs text-amber-800"}
+                        label={msg(
                           swissAwaitingPairing(stage.kind, drift)
                             ? "progression.rosterDrift.swissLabel"
                             : "progression.rosterDrift.unplacedLabel",
-                        )}{" "}
-                        {drift.unplaced.map((e) => e.display_name).join(", ")}
-                      </p>
+                        )}
+                        names={drift.unplaced.map((e) => e.display_name)}
+                      />
                     )}
                     {(drift.vacantLines ?? 0) > 0 && (
                       <p className="mt-1 text-xs text-amber-800" data-testid="roster-drift-vacant">
