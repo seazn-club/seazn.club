@@ -7,7 +7,10 @@
 // that matter, so the organiser's table, the public one, the embed and the hub cannot print a place or a tie differently.
 //
 // Pure and import-light on purpose: client-safe, no `server-only`, no database.
+import type { StandingsRow } from "@seazn/engine/competition";
+import { DEPARTED_STATUS_KEYS } from "./departed-status-keys";
 import type { HubTabId } from "./matches-hub";
+import { departedRankedLast } from "./table-withdrawal";
 
 // ---------------------------------------------------------------- the entrant noun (#122)
 
@@ -84,4 +87,60 @@ export const TIE_NAMES_SHOWN = 3;
 // eslint-disable-next-line @typescript-eslint/no-unused-vars -- `points` is part of the call the sentence reads from; it picks no name
 export function tieSummary(names: readonly string[], _points: number): { shown: string[]; others: number } {
   return { shown: names.slice(0, TIE_NAMES_SHOWN), others: Math.max(0, names.length - TIE_NAMES_SHOWN) };
+}
+
+// ---------------------------------------------------------------- who is listed where (#285, #288, #311)
+
+/** Is this status one that has left the field (withdrawn, disqualified)? An unknown or absent status is not known to have left. */
+export const hasLeft = (status: string | undefined): boolean =>
+  status !== undefined && (DEPARTED_STATUS_KEYS as readonly string[]).includes(status);
+
+/** A row made for an entrant who is in the field but holds no seat on the table yet: nothing played, nothing scored, no place. */
+export function waitingRow(entrantId: string): StandingsRow {
+  return { entrantId, played: 0, won: 0, drawn: 0, lost: 0, points: 0, metrics: {} };
+}
+
+const UNRANKED = Number.MAX_SAFE_INTEGER;
+
+/**
+ * The order a table is DRAWN in, from the stored rows (which it never changes).
+ *
+ *  - Best place first, by the engine's own rank (a row with none after the ranked ones).
+ *  - A SWISS table (`swiss`): whoever has left (`departed`) is listed below every active player, and the places behind her close
+ *    up - the same re-rank `departedRankedLast` gives a league's stored table, applied here to the view only, because a Swiss stored
+ *    table keeps its own order (it is what the pairing reads). Her tie notes go with her and come off the rows she was tied with, so
+ *    a joint place is counted among the players still in it. A league or group table keeps the stored order as it is: it is
+ *    already written last-last where it is going to be.
+ *  - `waiting` rows (a late player no round has seated yet) follow the last active player and come before the departed: they are
+ *    in the field, on no place, and they neither join nor split a joint place, because nothing about them is tied to anyone.
+ *
+ * A level table (nothing counted) keeps the stored order: every place is a dash and there is nobody to put last.
+ */
+export function arrangeStandings(
+  rows: readonly StandingsRow[],
+  opts: { swiss: boolean; departed: (entrantId: string) => boolean; waiting?: readonly StandingsRow[] },
+): StandingsRow[] {
+  const sorted = rows
+    .map((row, at) => ({ row, at }))
+    .sort((a, b) => (a.row.rank ?? UNRANKED) - (b.row.rank ?? UNRANKED) || a.at - b.at)
+    .map(({ row }) => row);
+  const waiting = opts.waiting ?? [];
+  if (!opts.swiss) return sorted;
+  const level = sorted.length > 0 && sorted.every((r) => r.level === true);
+  const ordered = level ? sorted : departedRankedLast(sorted, opts.departed);
+  if (waiting.length === 0) return ordered;
+  const firstGone = ordered.findIndex((r) => opts.departed(r.entrantId));
+  return firstGone < 0 ? [...ordered, ...waiting] : [...ordered.slice(0, firstGone), ...waiting, ...ordered.slice(firstGone)];
+}
+
+/**
+ * Where a cut line falls once the rows are drawn in another order than the stored one. The line is after a ROW, not at a position:
+ * `cutIndex` counted that row's place in `stored`, and the row keeps the line wherever the arrangement moved it. Unchanged when
+ * the row cannot be found (nothing moved it).
+ */
+export function cutIndexAfterArranging(cutIndex: number, stored: readonly { entrantId: string }[], drawn: readonly { entrantId: string }[]): number {
+  const cutRow = stored[cutIndex - 1]?.entrantId;
+  if (cutRow === undefined) return cutIndex;
+  const at = drawn.findIndex((r) => r.entrantId === cutRow);
+  return at < 0 ? cutIndex : at + 1;
 }

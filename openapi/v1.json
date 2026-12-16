@@ -113941,6 +113941,7 @@
                                             "enum": [
                                               "bye",
                                               "late",
+                                              "joins",
                                               "credit"
                                             ]
                                           },
@@ -113967,6 +113968,10 @@
                                       ]
                                     },
                                     "sharedPlace": {
+                                      "type": "boolean",
+                                      "const": true
+                                    },
+                                    "tied": {
                                       "type": "boolean",
                                       "const": true
                                     }

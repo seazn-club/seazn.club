@@ -58,6 +58,6 @@ Seazn never re-rolls a draw on page refresh:
 
 ## Where you set it
 
-Open your division's **Fixtures** tab -> **Tie-breaks** on the stage card. **Drawing of lots** stays locked as **always last** (and football lets you insert **Seeding** via **+ Add step**). Public tables print *"Tied with ..., split on drawing of lots"* (plus the draw date) or *"split on seeding"*.
+Open your division's **Fixtures** tab -> **Tie-breaks** on the stage card. **Drawing of lots** stays locked as **always last** (and football lets you insert **Seeding** via **+ Add step**). Public tables print *"Tied with ..., split on drawing of lots"* (plus the draw date) or *"split on seeding"*. Teams the draw had to separate share a place on the table: they all read **=1** (or **=2**, and so on) in the order the draw gave, and the next team reads its own place. Seeding into a later stage still uses that order.
 
 ![The public standings table with a note under the first team: tied with Larks, split on drawing of lots, drawn by lots on a date](/help/blog/when-lots-decide-a-tie-1.webp "Beside a team split by the draw, the public table says who it was tied with, that the split was on drawing of lots, and when the lots were drawn. This picture is a separate run of the same case, so its draw can differ from the table's above.")

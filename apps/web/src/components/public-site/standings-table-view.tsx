@@ -384,7 +384,8 @@ export function StandingsTableView({
 
   // W7a T15 round 2 (N2): an americano/mexicano place another row shares prints "2=" (`sharedPlace`), as the panel does.
   // Task 17 (#286): a row the engine left tied after every step prints "=1" (`tied`; its `rank` is the class's place), and no podium
-  // colour - a joint place is not a podium.
+  // colour - a joint place is not a podium. Task 18 (#285): a late player no round has seated yet has no place (a dash that says so).
+  const anyPlace = view.rows.some((r) => r.rank !== null);
   const rankChip = (rank: number | null, shared?: true, tied?: true) => (
     <span
       className={`inline-flex h-5 min-w-5 shrink-0 items-center justify-center rounded-full px-0.5 font-display text-[12px] font-bold ${
@@ -395,7 +396,7 @@ export function StandingsTableView({
         // W2d T17 (X-TB-6): a level table's row has no place — the builder sends no rank.
         <>
           <span aria-hidden="true">–</span>
-          <span className="sr-only">{t(dict, "table.level")}</span>
+          <span className="sr-only">{t(dict, anyPlace ? "table.unranked" : "table.level")}</span>
         </>
       )}
     </span>
@@ -642,7 +643,7 @@ export function StandingsTableView({
                             phone floor (`NAME_MIN_PHONE_PX`): wide enough that
                             a club's first word stays whole. */}
                         <span
-                          className={`block min-w-0 truncate max-md:line-clamp-2 max-md:whitespace-normal max-md:break-words max-md:hyphens-auto${r.qual?.status === "out" ? " text-ink-muted" : ""}`}
+                          className={`block min-w-0 truncate max-md:line-clamp-2 max-md:whitespace-normal max-md:break-words max-md:hyphens-auto${r.status !== undefined ? " text-zinc-500" : r.qual?.status === "out" ? " text-ink-muted" : ""}`}
                           title={r.name}
                         >
                           {r.name}
@@ -674,7 +675,7 @@ export function StandingsTableView({
                           data-col={c.key}
                           className={`pl-0.5 ${endPad(i)} py-2.5 text-right ${
                             c.key === "points"
-                              ? "font-display text-base font-bold text-accent-strong"
+                              ? `font-display text-base font-bold ${r.status !== undefined ? "text-zinc-500" : "text-accent-strong"}`
                               : "text-zinc-600"
                           }${foldCls(c)}`}
                         >

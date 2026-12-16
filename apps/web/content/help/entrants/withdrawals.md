@@ -20,7 +20,7 @@ On the **Entrants** tab, each active row has **Withdraw** and **Disqualify**. Be
 - **Knockout brackets.** Earlier rounds stand. Their next match is awarded to the opponent, who moves on.
 - **Ladder.** Open challenges that involve them, whether they issued or received them, are awarded to the other player.
 
-Every award is recorded with the reason "withdrew". On the **Standings** tab the entrant stays in the table, marked **Withdrawn**. Its row shows the results that still count. When their results were voided, every figure in the row is zero.
+Every award is recorded with the reason "withdrew". On the **Standings** tab the entrant stays in the table, greyed and marked **Withdrawn**, below everyone still playing. In a league or group the order is the table's own; in a Swiss the row moves to the bottom and the places above close up. Its row shows the results that still count. When their results were voided, every figure in the row is zero.
 
 > **Example**
 > Five teams play a league, so each team has four fixtures. Harbour Hawks withdraw after playing one of their four. One is less than half, so all four of their fixtures are voided. The table still lists Harbour Hawks, marked **Withdrawn**, with every figure at zero, and no result against them counts for anyone. Had they played two, which is exactly half, their two results would stand and the other two fixtures would be awarded to the opponents.

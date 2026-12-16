@@ -1115,7 +1115,7 @@ export async function loadCompetitionHub(
             swissRound,
             // W3 app-B T3 (owner Q2): the bye / late-join marks of a Swiss table, from this stage's real fixtures; W5 T5b: a
             // league's or group's "Joined round N" while catch-up lines remain.
-            swissFacts: rowFactsFor(stage, fixtures, snap.rows, lateJoins, rowFactStatuses),
+            swissFacts: rowFactsFor(stage, fixtures, snap.rows, lateJoins, rowFactStatuses, stages),
             // owner Q2 is the Swiss table: only a Swiss stage's ladders are spelled in the table's points format
             stageKind: stage.kind,
             // W5 T8 (RB5-W7): this table's departures, in its own row order (a pool names only its pool)

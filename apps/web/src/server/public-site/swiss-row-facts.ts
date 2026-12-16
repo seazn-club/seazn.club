@@ -8,6 +8,7 @@
 // fixtures it already holds. `standings-view.ts` turns a row's facts into words (`rowMarkers`); the two table components
 // only render those words.
 import { isSwissBoardExtKey, isSwissByeShellExtKey } from "@/lib/swiss-shell";
+import { inTheField } from "@/lib/entrant-field";
 import { swissAbsentRounds, type AbsentRoundsFixture } from "@/server/engine-db/swiss-absent-rounds";
 
 /** What a Swiss table row is marked for. Absent from the record = nothing to mark (the on-time, byeless majority). */
@@ -20,6 +21,11 @@ export interface SwissRowFacts {
   /** W5 T5b (X-CU-10, RB5-L5): a ROUND-ROBIN row's join, which reads "Joined round N" - the rounds before it are owed as catch-up
    *  matches, not scored as losses. Set only by `tableRowFacts`; absent on a Swiss row, whose join reads "From R{N}". */
   readonly catchUp?: boolean;
+  /** Task 18 (#285): a late player in the field whom no round has seated yet - she is not on the stored table, so the view lists her with
+   *  0 points and "Joins round N". N is the round she is waiting for; null when that round does not exist (she arrived after the last
+   *  one), and then she is listed with no label. Absent on every seated row: once she is paired the mark is gone (a paired late player's
+   *  own mark is `joinedRound`). */
+  readonly joinsRound?: number | null;
 }
 
 /** The columns of a fixture row this reads: `swissAbsentRounds`' own, plus the stage and the status (a voided bye is no bye). */
@@ -85,4 +91,56 @@ export function swissRowFactsFor(
     fixtures.filter((f) => f.stage_id === stage.id),
     rows.map((r) => r.entrantId),
   );
+}
+
+/** What `swissWaitingFacts` reads of the division's stages: the entry stage is the lowest `seq`, and a declared round count is either
+ *  the public read's `swiss_rounds` or the stage config's `rounds`. */
+export interface WaitingStage {
+  id: string;
+  seq: number;
+  kind?: string;
+  status?: string;
+  swiss_rounds?: number | null;
+  config?: unknown;
+}
+
+const declaredRounds = (s: WaitingStage): number | null => {
+  if (typeof s.swiss_rounds === "number") return s.swiss_rounds;
+  const rounds = s.config !== null && typeof s.config === "object" ? (s.config as { rounds?: unknown }).rounds : undefined;
+  return typeof rounds === "number" ? rounds : null;
+};
+
+/**
+ * Task 18 (#285): the late players a running Swiss has not seated yet, by entrant id. A player added after pairing joins the NEXT
+ * round (W3 T9 case (c): `swiss_late_entry`), so until that round is paired she holds no seat, appears in no fixture and is not on the
+ * stored table - which is what the pairing reads, and stays so. The pages list her anyway, from what they already hold: the stage's
+ * fixtures, the stored rows and every entrant's status.
+ *
+ * Only the division's ENTRY stage, when it is this Swiss (lowest `seq`: the one that draws from the roster; a Swiss fed by an earlier
+ * stage has a fixed qualified field, so an entrant missing from it is not late) and only while it is running: no table yet is no waiting list, and a
+ * finished stage's final table is final. The round she joins is the one after the latest round any board seats - the round W3 T9
+ * stamps - or null past the declared count.
+ */
+export function swissWaitingFacts(
+  stage: { id: string; kind: string },
+  stages: readonly WaitingStage[],
+  fixtures: readonly RowFactsFixture[],
+  rows: readonly { entrantId: string }[],
+  entrantStatuses: Readonly<Record<string, string>>,
+): Record<string, SwissRowFacts> {
+  const self = stages.find((s) => s.id === stage.id);
+  if (stage.kind !== "swiss" || self === undefined || self.status === "complete" || rows.length === 0) return {};
+  if (Math.min(...stages.map((s) => s.seq)) !== self.seq) return {};
+  const seated = new Set(rows.map((r) => r.entrantId));
+  const mine = fixtures.filter((f) => f.stage_id === stage.id);
+  const latest = Math.max(0, ...mine.filter((f) => f.round_no !== null && (isSwissBoardExtKey(f.ext_key) || isSwissByeShellExtKey(f.ext_key)) && (f.home_entrant_id !== null || f.away_entrant_id !== null)).map((f) => f.round_no as number));
+  if (latest === 0) return {};
+  const rounds = declaredRounds(self);
+  const joins = rounds !== null && latest + 1 > rounds ? null : latest + 1;
+  const out: Record<string, SwissRowFacts> = {};
+  for (const [id, status] of Object.entries(entrantStatuses)) {
+    if (seated.has(id) || !inTheField({ status })) continue;
+    out[id] = { byeRounds: [], joinedRound: null, joinsRound: joins };
+  }
+  return out;
 }

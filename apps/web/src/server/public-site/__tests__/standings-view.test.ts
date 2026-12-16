@@ -690,3 +690,71 @@ describe("Task 17: honest ties and the entrant noun", () => {
     expect(note).toContain("176");
   });
 });
+
+// ---------------------------------------------------------------------------
+// Task 18 (#285, #288, #311): late players are listed, withdrawn players go last. VIEW only: the stored rows (what the pairing and
+// the cut read) are handed in and handed back untouched - the tests freeze the input to prove it.
+// ---------------------------------------------------------------------------
+describe("Task 18: a Swiss table lists the late and puts the withdrawn last", () => {
+  const swissBase = { ...base, stageKind: "swiss", cascade: ["points"] } as const;
+  const field = () => [
+    row("a", { rank: 1, points: 2, played: 2, won: 2 }),
+    row("w", { rank: 2, points: 1, played: 2, won: 1, lost: 1 }),
+    row("c", { rank: 3, points: 1, played: 2, won: 1, lost: 1 }),
+    row("d", { rank: 4, points: 0, played: 2, lost: 2 }),
+  ];
+  const deepFreeze = <T,>(x: T): T => {
+    if (typeof x === "object" && x !== null) for (const v of Object.values(x)) deepFreeze(v);
+    return Object.freeze(x);
+  };
+
+  it("a withdrawn player on 1 point is listed below every active player, and the places behind her close up", () => {
+    const rows = deepFreeze(field());
+    const v = buildTableView({ ...swissBase, rows, statuses: { w: "withdrawn" } });
+    expect(v.rows.map((r) => [r.entrantId, r.rank])).toEqual([["a", 1], ["c", 2], ["d", 3], ["w", 4]]);
+    expect(v.rows.find((r) => r.entrantId === "w")!.status).toBe("withdrawn");
+    expect(rows.map((r) => r.rank), "the stored rows are not changed").toEqual([1, 2, 3, 4]);
+  });
+
+  it("a league keeps the stored order whoever has left", () => {
+    const v = buildTableView({ ...base, stageKind: "league", rows: field(), statuses: { w: "withdrawn" } });
+    expect(v.rows.map((r) => [r.entrantId, r.rank])).toEqual([["a", 1], ["w", 2], ["c", 3], ["d", 4]]);
+  });
+
+  it("a late player is listed with 0 points and 'joins round 2' until paired; paired, the label is gone", () => {
+    const rows = field();
+    const waiting = { late1: { byeRounds: [], joinedRound: null, joinsRound: 2 } };
+    const v = buildTableView({ ...swissBase, rows, entrantNames: { late1: "Late One" }, swissFacts: waiting });
+    const late = v.rows.find((r) => r.entrantId === "late1")!;
+    expect(v.rows.map((r) => r.entrantId), "listed after every ranked player").toEqual(["a", "w", "c", "d", "late1"]);
+    expect([late.rank, late.cells[late.cells.length - 1]], "no place yet, 0 points").toEqual([null, "0"]);
+    expect(late.markers?.map((m) => m.kind)).toEqual(["joins"]);
+    expect(late.markers?.[0]?.text).toContain("table.marker.joins");
+    expect(late.markers?.[0]?.text).toContain('"round":2');
+    // paired: she now holds a row of her own and the facts no longer say "joins"
+    const paired = buildTableView({ ...swissBase, rows: [...rows, row("late1", { rank: 5, played: 1, lost: 1 })], swissFacts: {} });
+    expect(paired.rows.find((r) => r.entrantId === "late1")!.markers).toBeUndefined();
+  });
+
+  it("the two meet: a tied class keeps its place when one of its members has left or a late player is on 0 points", () => {
+    const ids = ["t1", "t2", "t3", "t4"];
+    const tied = ids.map((id, i) =>
+      row(id, { rank: i + 1, points: 1, played: 1, won: 1, tieUnbroken: true, tieBreak: { key: "lots", with: ids.filter((o) => o !== id) } }),
+    );
+    const rows = [...tied, row("z", { rank: 5, played: 1, lost: 1, points: 0 })];
+    const v = buildTableView({
+      ...swissBase,
+      rows,
+      statuses: { t2: "withdrawn" },
+      swissFacts: { late1: { byeRounds: [], joinedRound: null, joinsRound: 2 } },
+    });
+    expect(v.rows.map((r) => [r.entrantId, r.rank, r.tied === true])).toEqual([
+      ["t1", 1, true],
+      ["t3", 1, true],
+      ["t4", 1, true],
+      ["z", 4, false],
+      ["late1", null, false],
+      ["t2", 5, false],
+    ]);
+  });
+});

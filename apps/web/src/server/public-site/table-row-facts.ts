@@ -15,7 +15,7 @@
 import { DEPARTED_STATUS_CHIPS } from "@/components/public-site/standings-table";
 import { sql } from "@/lib/db";
 import { isCatchUpExtKey } from "@/lib/roundrobin-late-entry";
-import { swissRowFactsFor, type RowFactsFixture, type SwissRowFacts } from "./swiss-row-facts";
+import { swissRowFactsFor, swissWaitingFacts, type RowFactsFixture, type SwissRowFacts, type WaitingStage } from "./swiss-row-facts";
 
 /** One ledger row's claim: this entrant joined this stage at this round, and these are the catch-up lines the add wrote for HER
  *  (`payload.fixture_ids`). A line a LATER arrival owes her is that arrival's, not hers: she is a side of it, but it is not hers to
@@ -97,8 +97,13 @@ export function rowFactsFor(
   rows: readonly { entrantId: string }[],
   joins: readonly RrLateJoin[],
   entrantStatuses: Readonly<Record<string, string>>,
+  /** Task 18 (#285): the division's stages, so a Swiss can name the late players no round has seated yet (`joinsRound`). Absent: none named. */
+  stages?: readonly WaitingStage[],
 ): Record<string, SwissRowFacts> | undefined {
-  if (stage.kind === "swiss") return swissRowFactsFor(stage, fixtures, rows);
+  if (stage.kind === "swiss") {
+    const seated = swissRowFactsFor(stage, fixtures, rows);
+    return stages === undefined ? seated : { ...seated, ...swissWaitingFacts(stage, stages, fixtures, rows, entrantStatuses) };
+  }
   if (stage.kind !== "league" && stage.kind !== "group") return undefined;
   // Keyed by entrant id, read per row: a pool's table looks up only its own entrants, so facts for another pool's are never read.
   return tableRowFacts(

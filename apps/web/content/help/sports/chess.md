@@ -108,7 +108,11 @@ On a division that plays its chess online, players check in before each game. If
 
 ## The league table
 
-When players are level, the division's **Standings** tab lists the order under "Tie-break cascade": points, direct encounter, wins, Sonneborn–Berger, then a drawing of lots.
+The table is headed **Player**, and the competition page's tab reads **Players**. When players are level, the division's **Standings** tab lists the order under "Tie-break cascade": points, direct encounter, wins, Sonneborn–Berger, then a drawing of lots.
+
+Players still level after the whole cascade share a place. Sixteen players on 1 point who nothing separates all read **=1**, and the next player reads 17. The order of the rows does not change, and seeding into a later stage still uses the order the table stores. Tap the rank to see who they are tied with: the note names three players and then counts the rest ("and 12 more").
+
+A player added after the first round is listed straight away, on 0 points, with **Joins round 2** (or the round they will first play) under their name. The note goes once the round is paired. A player who has withdrawn is listed below everyone still playing, greyed and marked **Withdrawn**, and the places of the players above close up.
 
 ## Recording level
 

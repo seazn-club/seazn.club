@@ -54,7 +54,16 @@ import { withdrawalNoteText, type WithdrawalNote } from "@/lib/table-withdrawal-
 import { adjustmentNoteText, type AdjustmentNote } from "@/lib/points-adjustment-note";
 import { DEPARTED_STATUS_CHIPS, type DepartedStatus } from "@/lib/departed-status-chips";
 import { byesOf, creditMarker, isPlayerTable, isSharedPlace } from "@/lib/americano-public-table";
-import { entrantNounOf, jointPlaces, tieSummary, type EntrantNoun } from "@/lib/standings-display";
+import {
+  arrangeStandings,
+  cutIndexAfterArranging,
+  entrantNounOf,
+  hasLeft,
+  jointPlaces,
+  tieSummary,
+  waitingRow,
+  type EntrantNoun,
+} from "@/lib/standings-display";
 
 /** The columns a phone shows without asking: played, won, lost, points.
  *  Everything else — draws, the sport's own metrics, the cascade's derived
@@ -656,6 +665,15 @@ export function rowMarkers(
 ): RowMarkerT[] {
   if (facts === undefined) return [];
   const out: RowMarkerT[] = [];
+  // Task 18 (#285): a late player no round has seated yet. A player who is paired has no `joinsRound`, so the mark is gone and
+  // `joinedRound` ("From R2") speaks for her instead. Null (she arrived after the last round): listed, no round to name.
+  if (facts.joinsRound !== undefined && facts.joinsRound !== null) {
+    out.push({
+      kind: "joins",
+      text: msg("table.marker.joins", { round: facts.joinsRound }),
+      title: msg("table.marker.joinsTitle", { round: facts.joinsRound }),
+    });
+  }
   if (facts.joinedRound !== null) {
     const last = facts.joinedRound - 1;
     const missed = last <= 1 ? "1" : `1\u2013${last}`;
@@ -681,16 +699,32 @@ export function rowMarkers(
   return out;
 }
 
+/** The cut line follows its ROW when a table is drawn in another order than it is stored in (a Swiss's departed go last); the very
+ *  object comes back when nothing moved. */
+const qualWithCutAt = <T extends { cutIndex: number }>(table: T, cutIndex: number): T => (cutIndex === table.cutIndex ? table : { ...table, cutIndex });
+
 export function buildTableView(input: TableViewInput): TableViewT {
   const layout = tableLayoutFor(input.rules, input.stageKind);
   const compact = compactKeysOf(layout);
   const columns = tableColumns(input.metricSpecs, input.cascade, input.rows, layout);
-  const ranked = [...input.rows].sort((a, b) => (a.rank ?? UNRANKED) - (b.rank ?? UNRANKED));
+  const stored = [...input.rows].sort((a, b) => (a.rank ?? UNRANKED) - (b.rank ?? UNRANKED));
   const name = (id: string) => input.entrantNames[id] ?? id;
   // X-TB-6 (anti-goal 3): a table with no counted fixture is level — no place on any row (the client prints the level
   // dash for a null rank), no leader, no champion, no qualification chip and no tie note (its rows still carry the
   // ranking pass's trace, "split on seeding", which would explain a place the table does not print).
   const level = isLevelTable(input.rows);
+  // Task 18 (#285, #288, #311): what a SWISS table draws is not what it stores. The stored rows keep their order (the pairing and the
+  // cut read them); the view lists a late player no round has seated yet (0 points, no place) after the last active player, and
+  // whoever has left below everyone still playing, with the places behind her closed up. A league or group keeps the stored order.
+  const rowIds = new Set(input.rows.map((r) => r.entrantId));
+  const waitingIds = Object.entries(input.swissFacts ?? {})
+    .filter(([id, facts]) => facts.joinsRound !== undefined && !rowIds.has(id))
+    .map(([id]) => id);
+  const ranked = arrangeStandings(input.rows, {
+    swiss: input.stageKind === "swiss",
+    departed: (id) => hasLeft(input.statuses?.[id]),
+    waiting: waitingIds.map(waitingRow),
+  });
   // Task 17 (#286): a row still tied after every step shares its class's place ("=1"); the stored rank stays the engine's.
   const joint = level ? new Map<string, number>() : jointPlaces(ranked);
   const qual = level ? null : (input.qualification ?? null);
@@ -757,7 +791,7 @@ export function buildTableView(input: TableViewInput): TableViewT {
       ...(players && !level && isSharedPlace(r, input.rows) ? { sharedPlace: true as const } : {}),
       ...(joint.has(r.entrantId) ? { tied: true as const } : {}),
     })),
-    qualification: qual?.table ?? null,
+    qualification: qual === null ? null : qualWithCutAt(qual.table, cutIndexAfterArranging(qual.table.cutIndex, stored, ranked)),
     swissRound: input.swissRound ?? null,
     ...(players ? { nameHeader: input.msg("table.player") } : noun !== "team" ? { nameHeader: input.msg(NAME_HEADER_KEYS[noun]) } : {}),
     ...(players && !level ? { tieLine: input.msg("table.americano.tieLine") } : {}),

@@ -32,7 +32,8 @@ import { createCompetition } from "@/server/usecases/competitions";
 import { createDivision } from "@/server/usecases/divisions";
 import { createEntrants, patchEntrant } from "@/server/usecases/entrants";
 import { startDivision } from "@/server/usecases/schedule";
-import { createStages } from "@/server/usecases/stages";
+import { createStages, generateStageFixtures } from "@/server/usecases/stages";
+import { scoreEvent } from "@/server/usecases/scoring";
 import { withdrawEntrantCascade } from "@/server/usecases/withdrawal";
 import { seedOrg } from "@/server/usecases/__tests__/_seed";
 import { post } from "@/server/engine-db/__tests__/helpers/w2b-rig";
@@ -172,5 +173,82 @@ describe.runIf(HAS_DB)("X-SF-1: the hub marks the leaver (real producer, real co
     expect(painted[holder]).toEqual([`withdrawn:${her}`]);
     expect(painted.filter((_, i) => i !== holder)).toEqual([[]]);
     expect(painted.flat(), "exactly one chip on the whole hub").toHaveLength(1);
+  }, 120_000);
+});
+
+// Task 18 (#285, #288): a late player in a running Swiss is LISTED before any round seats her (0 points, "Joins round N"), the mark
+// goes once she is paired, and a withdrawn player is drawn below every active one while the STORED table (what the pairing and the cut
+// read) keeps its own order. Real producers: the organiser's Add (`createEntrants`, which stamps the late player's first round), Pair
+// next (`generateStageFixtures`), the quick result and Withdraw; the consumer is the hub document the page serves.
+describe.runIf(HAS_DB)("Task 18: a Swiss lists the late player and puts the withdrawn last (real producer, real consumer)", () => {
+  async function swissAfterRoundOne() {
+    const { auth } = await seedOrg("pro");
+    const comp = await createCompetition(auth, { ends_on: "2030-12-31", name: "T18 " + randomUUID().slice(0, 6), visibility: "public", branding: {} });
+    const d = await createDivision(auth, comp.id, { name: "Open", slug: "o-" + randomUUID().slice(0, 6), sport_key: "badminton", variant_key: "bwf", config: {} });
+    const es = await createEntrants(auth, d.id, Array.from({ length: 4 }, (_, i) => ({ kind: "individual" as const, display_name: `S${i + 1}`, seed: i + 1, members: [] })));
+    const [stage] = await createStages(auth, d.id, { seq: 1, kind: "swiss", name: "Swiss", config: { rounds: 3 }, progression: null });
+    await startDivision(auth, d.id);
+    await generateStageFixtures(auth, stage!.id); // Pair round 1: S1 v S3, S2 v S4
+    const boards = await sql<{ id: string }[]>`select id from fixtures where stage_id = ${stage!.id} and round_no = 1 order by seq_in_round`;
+    for (const b of boards) {
+      await scoreEvent(auth, b.id, { expected_seq: 0, type: "core.start", payload: {} });
+      for (const seq of [1, 2]) await scoreEvent(auth, b.id, { expected_seq: seq, type: "badminton.game.summary", payload: { home: 21, away: 10 } });
+    }
+    const [{ slug: orgSlug }] = await sql<{ slug: string }[]>`select slug from organizations where id = ${auth.orgId}`;
+    return { auth, d, stageId: stage!.id, ids: es.map((e) => e.id), orgSlug: orgSlug!, compSlug: comp.slug };
+  }
+  const hubTable = async (r: { orgSlug: string; compSlug: string }) => {
+    const raw = await loadCompetitionHub(r.orgSlug, r.compSlug, new Date(), { uncached: true });
+    expect(raw, "the hub document loads").not.toBeNull();
+    const tables = CompetitionHubDoc.parse(raw).tables;
+    expect(tables, "premise: the Swiss's one table").toHaveLength(1);
+    return tables[0]!;
+  };
+
+  it("two players added during round 1 are listed on 0 points as 'Joins round 2' until Pair next seats them; then the mark is gone", async () => {
+    const r = await swissAfterRoundOne();
+    const late = await createEntrants(r.auth, r.d.id, ["L1", "L2"].map((n) => ({ kind: "individual" as const, display_name: n, members: [] })));
+    const lateIds = late.map((e) => e.id);
+
+    let table = await hubTable(r);
+    const listed = table.rows.filter((x) => lateIds.includes(x.entrantId));
+    expect(listed, "both late players have a row (counted)").toHaveLength(2);
+    const pointsAt = table.columns.findIndex((c) => c.key === "points");
+    expect(pointsAt, "premise: the table has a points column").toBeGreaterThanOrEqual(0);
+    for (const row of listed) {
+      expect([row.rank, row.cells[pointsAt]], "no place yet, 0 points").toEqual([null, "0"]);
+      expect(row.markers?.map((m) => [m.kind, m.text]), "the words of the mark").toEqual([["joins", "Joins round 2"]]);
+    }
+    expect(table.rows.slice(-2).map((x) => x.entrantId).sort(), "listed after every ranked player").toEqual([...lateIds].sort());
+    // the stored table - what the pairing reads - does not hold them
+    const [stored] = await sql<{ rows: { entrantId: string }[] }[]>`select rows from standings_snapshots where stage_id = ${r.stageId}`;
+    expect(stored!.rows.map((x) => x.entrantId).sort(), "the stored table is the four who were seated").toEqual([...r.ids].sort());
+
+    await generateStageFixtures(r.auth, r.stageId); // Pair round 2 seats everyone
+    table = await hubTable(r);
+    for (const id of lateIds) {
+      const row = table.rows.find((x) => x.entrantId === id);
+      expect(row, "still listed once paired").toBeDefined();
+      expect(row!.markers?.some((m) => m.kind === "joins") ?? false, "the 'Joins round' mark is gone").toBe(false);
+    }
+  }, 120_000);
+
+  it("a withdrawn player on 1 point is drawn below every active player; the stored table keeps her in her own place", async () => {
+    const r = await swissAfterRoundOne();
+    const [first] = await sql<{ rows: { entrantId: string; rank: number; points: number }[] }[]>`select rows from standings_snapshots where stage_id = ${r.stageId}`;
+    const winners = first!.rows.filter((x) => x.points > 0).sort((a, b) => a.rank - b.rank);
+    expect(winners, "premise: two boards, two winners on 1 point").toHaveLength(2);
+    const her = winners[0]!.entrantId; // the table's FIRST place, so putting her last is a visible move
+    await withdrawEntrantCascade(r.auth, her);
+
+    const table = await hubTable(r);
+    expect(table.rows[table.rows.length - 1]!.entrantId, "she is last").toBe(her);
+    expect(table.rows[table.rows.length - 1]!.status).toBe("withdrawn");
+    expect(table.rows.slice(0, -1).some((x) => x.status !== undefined), "nobody above her has left").toBe(false);
+    // one winner left on 1 point, then the two who lost round 1: level on everything, so they SHARE second ("=2") - and she, who is no
+    // longer in the field, is not counted in that tie
+    expect(table.rows.slice(0, -1).map((x) => [x.rank, x.tied === true]), "the active players' places close up from 1").toEqual([[1, false], [2, true], [2, true]]);
+    const [after] = await sql<{ rows: { entrantId: string; rank: number }[] }[]>`select rows from standings_snapshots where stage_id = ${r.stageId}`;
+    expect(after!.rows.find((x) => x.entrantId === her)!.rank, "the stored table still holds her at her own place").toBeLessThan(4);
   }, 120_000);
 });

@@ -43,7 +43,7 @@ import { withdrawalNoteText, type WithdrawalNote } from "@/lib/table-withdrawal-
 import { AmericanoTieLine, TableFootnotes } from "./table-footnotes";
 import { byesOf, creditMarker, isPlayerTable, isSharedPlace } from "@/lib/americano-public-table";
 import { adjustmentNoteText, type AdjustmentNote } from "@/lib/points-adjustment-note";
-import { entrantNounOf, jointPlaces } from "@/lib/standings-display";
+import { arrangeStandings, cutIndexAfterArranging, entrantNounOf, hasLeft, jointPlaces, waitingRow } from "@/lib/standings-display";
 import { EntityLogo } from "@/components/ui/entity-logo";
 import { StandingsPopover } from "./standings-popover";
 import { StandingsRowMarkers } from "./standings-row-markers";
@@ -137,10 +137,24 @@ export function StandingsTable({
   const msg = (key: TKey, vars?: Record<string, string | number>) => t(dict, key, vars);
   const layout = tableLayoutFor(rules, stageKind);
   const columns = tableColumns(metricSpecs, cascade, rows, layout);
-  const ranked = [...rows].sort((a, b) => (a.rank ?? 99) - (b.rank ?? 99));
+  const stored = [...rows].sort((a, b) => (a.rank ?? Number.MAX_SAFE_INTEGER) - (b.rank ?? Number.MAX_SAFE_INTEGER));
   // X-TB-6 (anti-goal 3): a table with no counted fixture is level — every rank the level dash, no leader row, no
   // medal, and no qualification marker, cut line or legend (nobody is through on a table nobody has played).
   const level = isLevelTable(rows);
+  // Task 18 (#285, #288, #311): what a SWISS table draws is not what it stores. The stored rows keep their order (the pairing and the
+  // cut read them); the view lists a late player no round has seated yet (0 points, no place) after the last active player, and
+  // whoever has left below everyone still playing, the places behind her closed up. A league or group keeps the stored order.
+  const rowIds = new Set(rows.map((r) => r.entrantId));
+  const waitingIds = new Set(
+    Object.entries(swissFacts ?? {})
+      .filter(([id, facts]) => facts.joinsRound !== undefined && !rowIds.has(id))
+      .map(([id]) => id),
+  );
+  const ranked = arrangeStandings(rows, {
+    swiss: stageKind === "swiss",
+    departed: (id) => hasLeft(entrantStatuses?.[id]),
+    waiting: [...waitingIds].map(waitingRow),
+  });
   // Task 17 (#286): a row still tied after every step shares its class's place ("=1"); the stored rank stays the engine's.
   const joint = level ? new Map<string, number>() : jointPlaces(ranked);
   // Task 17 (#122): the name column's word, from who is competing; a caller that does not say keeps "Team".
@@ -182,6 +196,11 @@ export function StandingsTable({
           </>
         ) : tiedPlace !== undefined ? (
           `=${tiedPlace}`
+        ) : waitingIds.has(row.entrantId) ? (
+          <>
+            <span aria-hidden="true">–</span>
+            <span className="sr-only">{msg("table.unranked")}</span>
+          </>
         ) : players && isSharedPlace(row, rows) ? (
           `${rank}=`
         ) : (
@@ -301,7 +320,7 @@ export function StandingsTable({
             // take `tr:last-child` — the upward-opening panel — from the last
             // entrant.
             const cut =
-              qualification && index === qualification.table.cutIndex - 1 && index < ranked.length - 1 ? (
+              qualification && index === cutIndexAfterArranging(qualification.table.cutIndex, stored, ranked) - 1 && index < ranked.length - 1 ? (
                 <QualCutRow key="qual-cut" colSpan={2 + columns.length + (players ? 1 : 0)} label={qualification.table.label} />
               ) : null;
             const tr = (
@@ -387,7 +406,7 @@ export function StandingsTable({
                     the fallback and a long word still breaks at a letter. */}
                 <th
                   scope="row"
-                  className={`py-2.5 pr-3 text-left font-medium max-md:min-w-[7.5rem] ${qual?.status === "out" ? "text-ink-muted" : "text-ink"}`}
+                  className={`py-2.5 pr-3 text-left font-medium max-md:min-w-[7.5rem] ${hasLeft(entrantStatuses?.[row.entrantId]) ? "text-zinc-500" : qual?.status === "out" ? "text-ink-muted" : "text-ink"}`}
                 >
                   <span className="max-md:flex max-md:min-w-0 max-md:items-center">
                     {entrantLogos && (
@@ -449,7 +468,7 @@ export function StandingsTable({
                       key={col.key}
                       className={`px-2.5 py-2.5 text-right tabular-nums last:pr-4 ${
                         col.key === "points"
-                          ? "font-display text-base font-bold text-accent-strong"
+                          ? `font-display text-base font-bold ${hasLeft(entrantStatuses?.[row.entrantId]) ? "text-zinc-500" : "text-accent-strong"}`
                           : "text-zinc-600"
                       }`}
                     >

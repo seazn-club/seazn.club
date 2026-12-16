@@ -288,7 +288,8 @@ export type QualTableT = z.infer<typeof QualTable>;
  *  sentence a pointer hovers and a screen reader says. */
 export const RowMarkerView = z.object({
   // W7a T15 round 2 (N2): "credit" - an americano/mexicano row's credit for rounds sat out ("incl. 22.5 avg", lib/americano-public-table.ts).
-  kind: z.enum(["bye", "late", "credit"]),
+  // Task 18 (#285): "joins" - a late Swiss player no round has seated yet ("Joins round 2"); once paired the mark goes ("late" says "From R2").
+  kind: z.enum(["bye", "late", "joins", "credit"]),
   text: z.string(),
   title: z.string(),
 });
