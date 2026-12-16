@@ -168,8 +168,8 @@ test.describe("revshare affiliate attribution", () => {
       const tag = page.locator(`head script[src="${TRACKING_URL}"]`);
       await expect(tag).toHaveCount(1);
       await expect(tag).toHaveAttribute("data-program-id", PROGRAM_ID);
-      // The cookie domain follows the server's own origin (a harness sets none: `.localhost`), so only its shape is pinned here.
-      await expect(tag).toHaveAttribute("data-domain", /^\.[a-z0-9-]+(\.[a-z0-9-]+)*$/);
+      // The cookie domain follows the server's own origin; a harness sets none, so it is the host these tests drive.
+      await expect(tag).toHaveAttribute("data-domain", `.${new URL(BASE).hostname}`);
       await expect(tag).toHaveAttribute("data-cookie-duration", "30");
       await expect(tag).toHaveJSProperty("async", true);
       await expect.poll(() => rs.clicks.length).toBe(1);

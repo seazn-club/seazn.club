@@ -377,12 +377,10 @@ describe("mounting on a page load", () => {
     expect(SERVER_PROGRAM_ID).toBe(REVSHARE_PROGRAM_ID);
   });
 
-  it("data-domain is the cookie domain of the deployment's own hostname", async () => {
+  it("data-domain is the cookie domain of the deployment's own hostname", () => {
     stubOrigin(ALT_ORIGIN);
-    vi.resetModules(); // SITE_HOSTNAME is fixed when site-config is first imported
-    const { mountRevshare: mount } = await import("../revshare-script");
     const f = fakeWindow({ href: `${ORIGIN}/?ref=aff_1` });
-    mount(f.win, true);
+    mountRevshare(f.win, true);
     vi.unstubAllEnvs();
     expect(f.scripts[0]!.attrs["data-domain"]).toBe(`.${ALT_HOSTNAME}`);
   });
