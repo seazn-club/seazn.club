@@ -8,10 +8,13 @@
 import type { CourtMultiPickerProps } from "@/components/v2/shared/court-multi-picker";
 import { useMsg, useMsgPlural } from "@/components/i18n/dict-provider";
 import { venueWords, type VenueNoun } from "@/lib/venue";
+import { venueActionError } from "@/components/v2/shared/court-actions";
 
 type CopyProps = Pick<
   CourtMultiPickerProps,
   | "label"
+  | "noCourtsLabel"
+  | "addCourtCopy"
   | "description"
   | "emptyTitle"
   | "emptyBody"
@@ -40,6 +43,20 @@ export function useCourtPickerCopy(noun: VenueNoun, { count, max }: { count: num
   const words = venueWords(msg, noun);
   return {
     label: msg("boardset.venuesLabel", { venue: words.pluralCap }),
+    noCourtsLabel: msg("courtPicker.noCourts", { venues: words.plural }),
+    // The words of "+ Add court". Whether the person may add is the caller's (`canAddCourt`), not the words'.
+    addCourtCopy: {
+      addLabel: msg("courtPicker.addCourt", { venue: words.singular, venueCap: words.singularCap }),
+      nameLabel: msg("courtPicker.addName", { venue: words.singular }),
+      placeholderFor: (courtCount) => msg("courtPicker.addPlaceholder", { venue: words.singularCap, n: courtCount + 1 }),
+      busyLabel: msg("venues.court.add.submitting"),
+      cancelLabel: msg("confirm.cancel"),
+      errorFor: (err) => venueActionError(err, msg),
+      addedNotice: (court, picked, limit) =>
+        picked || limit === undefined
+          ? msg("courtPicker.added", { court })
+          : msg("courtPicker.addedNotPicked", { court, n: limit }),
+    },
     description: msg("boardset.venuesDesc", { venue: words.plural }),
     emptyTitle: msg("courtPicker.emptyTitle"),
     emptyBody: msg("courtPicker.emptyBody"),

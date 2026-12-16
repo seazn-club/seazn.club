@@ -294,6 +294,7 @@ export function CourtsPanel({
           value={courts}
           onChange={setCourts}
           disabled={!canEdit}
+          canAddCourt={canEdit}
           {...pickerCopy}
         />
       </div>
@@ -773,6 +774,7 @@ export function SettingsPanel({
             value={courts}
             onChange={setCourts}
             disabled={!canEdit}
+            canAddCourt={canEdit}
             {...pickerCopy}
           />
         </div>

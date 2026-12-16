@@ -19,9 +19,11 @@ import {
   courtOptionsFor,
   filterVenues,
   flattenCourts,
+  pickerGroups,
   reorderSelection,
   resolveCourtNames,
   toggleCourtSelection,
+  withAddedCourts,
 } from "../court-multi-picker";
 
 function makeCourt(overrides: Partial<Court> = {}): Court {
@@ -54,6 +56,7 @@ function makeVenue(overrides: Partial<Venue> = {}): Venue {
 
 const baseProps: Omit<CourtMultiPickerProps, "venues" | "value" | "onChange"> = {
   label: "Courts",
+  noCourtsLabel: "No courts yet",
   description: "Auto-schedule fills the courts in this order.",
   emptyTitle: "No courts yet",
   emptyBody: "Add a venue and a court, then come back.",
@@ -491,5 +494,51 @@ describe("CourtMultiPicker — render", () => {
     );
     expect(html).toContain("clay");
     expect(html).toContain("indoor");
+  });
+});
+
+// Task 14 (#98): a venue with no courts is listed in the picker so its first court can be added there, and ONLY there.
+describe("a venue with no courts yet", () => {
+  const empty = makeVenue({ id: "v-empty", name: "New Hall", courts: [] });
+  const stocked = makeVenue({ id: "v-1", name: "Main Venue", courts: [makeCourt({ id: "c-1", name: "Alpha" })] });
+  const addCourtCopy = {
+    addLabel: "Add court",
+    nameLabel: "Name of the new court",
+    placeholderFor: (n: number) => `e.g. Court ${n + 1}`,
+    busyLabel: "Adding…",
+    cancelLabel: "Cancel",
+    errorFor: () => "refused",
+    addedNotice: (court: string) => `${court} added and picked.`,
+  };
+
+  it("is listed by the picker but still left out of `courtGroups`, which the board reads", () => {
+    expect(pickerGroups([empty, stocked]).map((g) => g.venue.id)).toEqual(["v-empty", "v-1"]);
+    expect(courtGroups([empty, stocked]).map((g) => g.venue.id)).toEqual(["v-1"]);
+  });
+
+  it("shows the venue with its own words and offers 'Add court' only when the person may add one", () => {
+    const venues = [{ ...empty, org_id: "org-1" }];
+    const may = renderToStaticMarkup(
+      <CourtMultiPicker {...baseProps} venues={venues} value={[]} onChange={() => {}} canAddCourt addCourtCopy={addCourtCopy} />,
+    );
+    expect(may).toContain("New Hall");
+    expect(may).toContain('data-testid="court-add"');
+    // The row says it has none; with "Add court" under it the body does not say so again.
+    expect(may).not.toContain('data-testid="court-venue-empty"');
+    expect(may).not.toContain(baseProps.emptyBody); // the venue is listed: this is not the whole-picker empty state
+    const mayNot = renderToStaticMarkup(
+      <CourtMultiPicker {...baseProps} venues={venues} value={[]} onChange={() => {}} addCourtCopy={addCourtCopy} />,
+    );
+    expect(mayNot).toContain('data-testid="court-venue-empty"');
+    expect(mayNot).not.toContain('data-testid="court-add"');
+  });
+
+  it("shows a court that was just added before the page's own list has it, and never twice once it has", () => {
+    const created = { id: "c-new", venue_id: "v-1", name: "Court 9", sort: 0, tags: [], archived_at: null, created_at: "2026-12-16T00:00:00.000Z" };
+    const before = withAddedCourts([stocked], [created]);
+    expect(before[0]!.courts.map((c) => c.id)).toEqual(["c-1", "c-new"]);
+    const caughtUp = makeVenue({ id: "v-1", name: "Main Venue", courts: [...stocked.courts, makeCourt({ id: "c-new", name: "Court 9" })] });
+    expect(withAddedCourts([caughtUp], [created])[0]!.courts.map((c) => c.id)).toEqual(["c-1", "c-new"]);
+    expect(withAddedCourts([stocked], [])).toEqual([stocked]);
   });
 });

@@ -19,7 +19,8 @@
 // greyed with an Unarchive action, same idiom at both levels.
 import { useState } from "react";
 import { useRouter } from "next/navigation";
-import { apiV1, ApiV1Error } from "@/lib/client-v1";
+import { apiV1 } from "@/lib/client-v1";
+import { createCourt, venueActionError } from "@/components/v2/shared/court-actions";
 import { useMsg, usePlural } from "@/components/i18n/dict-provider";
 import { useConfirm } from "@/components/ui/confirm-provider";
 import { TagChipInput } from "@/components/ui/tag-chip-input";
@@ -165,28 +166,6 @@ export function rankTagsByCount(venues: readonly Venue[]): string[] {
     .map(([tag]) => tag);
 }
 
-function friendlyError(err: unknown, msg: Msg): string {
-  if (err instanceof ApiV1Error) {
-    switch (err.code) {
-      case "VENUE_NOT_EMPTY":
-        return msg("venues.error.VENUE_NOT_EMPTY");
-      case "VENUE_IN_USE":
-        return msg("venues.error.VENUE_IN_USE");
-      case "COURT_IN_USE":
-        return msg("venues.error.COURT_IN_USE");
-      case "COURT_NAME_TAKEN":
-        return msg("venues.error.COURT_NAME_TAKEN");
-      case "COURT_HOURS_OVERLAP":
-        return msg("venues.error.COURT_HOURS_OVERLAP");
-      case "COURT_EXCEPTION_DUPLICATE_DATE":
-        return msg("venues.error.COURT_EXCEPTION_DUPLICATE_DATE");
-      default:
-        return err.message || msg("venues.error.generic");
-    }
-  }
-  return err instanceof Error ? err.message : msg("venues.error.generic");
-}
-
 // ---------------------------------------------------------------------------
 // Panel
 // ---------------------------------------------------------------------------
@@ -218,7 +197,7 @@ export function VenuesPanel({
         if (successText) setNotice(successText);
         router.refresh();
       })
-      .catch((err: unknown) => setError(friendlyError(err, msg)))
+      .catch((err: unknown) => setError(venueActionError(err, msg)))
       .finally(() => setBusy(false));
   };
 
@@ -395,7 +374,7 @@ function VenueCard({
 
   const addCourt = (courtName: string) =>
     run(
-      () => apiV1(`/api/v1/orgs/${orgId}/venues/${venue.id}/courts`, { method: "POST", json: { name: courtName } }),
+      () => createCourt(orgId, venue.id, courtName),
       msg("venues.notice.courtAdded"),
     );
 

@@ -32,7 +32,7 @@ Fixtures are drawn later, from the division itself, so nothing is generated yet.
 
 ## Division rules
 
-The variant and the match rules decide how a match is scored. They start from the sport's defaults. A badminton division, for example, offers **BWF 3×21**, **BWF 3×15** and **Short (11 points)**. A **Schedule** section is optional: **Set now** takes a start, an end and the courts to use, or you can leave it for the schedule board. Under **Pick courts**, search for a venue or a court, open the venue and press each court you want. [Scheduling constraints](/help/scheduling/constraints) describes the picker. If your organisation can use only one court at a time, the picker stops at one and says **Limit reached: this organisation can pick up to 1.**
+The variant and the match rules decide how a match is scored. They start from the sport's defaults. A badminton division, for example, offers **BWF 3×21**, **BWF 3×15** and **Short (11 points)**. A **Schedule** section is optional: **Set now** takes a start, an end and the courts to use, or you can leave it for the schedule board. Under **Pick courts**, search for a venue or a court, open the venue and press each court you want. A court that does not exist yet is added with **+ Add court** inside the opened venue. [Scheduling constraints](/help/scheduling/constraints) describes the picker. If your organisation can use only one court at a time, the picker stops at one and says **Limit reached: this organisation can pick up to 1.**
 
 ## Review
 

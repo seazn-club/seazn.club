@@ -32,6 +32,12 @@ Under **Pick courts**, type in the search box to find a venue or a court by name
 
 If two venues each have a court with the same name, the venue under the name tells them apart. A court that has been archived but is still picked stays in **Courts in use**, so you can take it out. Press **Save settings** to keep your picks.
 
+### Add a court without leaving
+
+A venue with no courts yet is in the list too, and says **No courts yet**. If you can edit the organisation, **+ Add court** sits after the courts of every opened venue. Press it, type a name and press **Add court**. The court is made in the Directory, appears in the venue and is picked at once, after the courts you had picked. Courts you picked and have not saved yet stay picked. Your sport may call it a pitch, a table, a board or a rink.
+
+A refused add says why, in the words the Directory uses, and the box stays open. A venue cannot have two active courts with the same name: **Another active court in this venue already has that name.** If your organisation can use only one court at a time and one is already picked, the new court is added but not picked, and the page says so. Press **Cancel** to close the box. Tags, opening hours and the order of courts within a venue are still set in the Directory, under **Venues**.
+
 ## Rest between matches
 
 Rest is the one rule with more than one home. The scheduler takes the **largest** of these:

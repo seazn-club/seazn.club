@@ -1585,6 +1585,8 @@ export function DivisionBuilder({
                 value={courts}
                 onChange={setCourts}
                 maxSelected={courtLimit}
+                // This page is for editors (`d/new` sends anyone else away), the people who may add courts.
+                canAddCourt
                 {...pickerCopy}
               />
               {!constraintsAllowed && (

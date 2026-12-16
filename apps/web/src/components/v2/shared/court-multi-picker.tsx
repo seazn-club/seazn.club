@@ -15,6 +15,12 @@
 // itself; a search opens the venues it matches. The closed bodies stay in the
 // DOM (`hidden`), so the row's `aria-controls` always points at something.
 //
+// Add a court without leaving (batch Task 14, #98): inside an opened venue, after its courts, "+ Add court" opens a
+// name box. The court is created with the Directory's own request and refusal wording (court-actions.ts), shows at
+// once, and is picked at once (the plan's limit permitting). Only for a caller that says the person may add courts
+// (`canAddCourt`). A venue with NO courts is listed here, so the first court can be added; `courtGroups`, which the
+// board and the Auto-schedule question read, still leaves such a venue out.
+//
 // Copy-free, like DateTimeField/TagChipInput: every string is a prop,
 // resolved by the caller's own useMsg(). Two callers (settings-panel.tsx,
 // division-builder.tsx) need IDENTICAL selection/reorder/archived-filter
@@ -30,6 +36,8 @@
 // the schedule board and division-wizard bundles, which never otherwise load
 // it. The filter itself is three lines; reimplemented inline below instead.
 import { useEffect, useId, useRef, useState } from "react";
+import { CourtAddForm, type AddCourtCopy } from "@/components/v2/shared/court-add-form";
+import type { CreatedCourt } from "@/components/v2/shared/court-actions";
 import { useDirectoryHref } from "@/components/use-org-paths";
 import Link from "next/link";
 import type { Venue as FullVenue, Court as FullCourt } from "@/components/v2/venues-panel";
@@ -43,7 +51,12 @@ import type { Venue as FullVenue, Court as FullCourt } from "@/components/v2/ven
  *  prop does not carry. `FullCourt` remains assignable to `Court` here, so the
  *  Directory can pass its richer rows unchanged. */
 export type Court = Omit<FullCourt, "hours" | "exceptions">;
-export type Venue = Omit<FullVenue, "courts"> & { courts: Court[] };
+export type Venue = Omit<FullVenue, "courts"> & {
+  courts: Court[];
+  /** The organisation the venue belongs to: every row `listVenues` returns carries it, and adding a court needs it for
+   *  the request's address. A row without it (a fixture) simply offers no "Add court". */
+  org_id?: string;
+};
 import { buildCourtDirectory } from "@/lib/court-directory";
 
 /** Non-archived venues, each holding only its non-archived courts; a venue
@@ -52,10 +65,27 @@ import { buildCourtDirectory } from "@/lib/court-directory";
  *  trusted and never re-sorted here — sorting by id is the defect this
  *  session's brief calls out as already having appeared five times. */
 export function courtGroups(venues: readonly Venue[]): { venue: Venue; courts: Court[] }[] {
+  return pickerGroups(venues).filter((group) => group.courts.length > 0);
+}
+
+/** `courtGroups` plus the venues that have no courts yet. For the PICKER alone, which lists an empty venue so its first
+ *  court can be added: everything else (the board's court choice, `needsCourtChoice`, the run sheet's select) goes on
+ *  reading `courtGroups`, where an empty venue is not a place anything can be scheduled. */
+export function pickerGroups(venues: readonly Venue[]): { venue: Venue; courts: Court[] }[] {
   return venues
     .filter((v) => v.archived_at === null)
-    .map((venue) => ({ venue, courts: venue.courts.filter((c) => c.archived_at === null) }))
-    .filter((group) => group.courts.length > 0);
+    .map((venue) => ({ venue, courts: venue.courts.filter((c) => c.archived_at === null) }));
+}
+
+/** The venues with the courts just added to them: the picker shows a new court from the create's own answer, before the
+ *  page's venue list has been read again. A court the list already holds (it has caught up) is not added twice, and its
+ *  own row wins. Added courts go last in their venue; the server's order (`sort, name, id`) takes over on the next read. */
+export function withAddedCourts(venues: readonly Venue[], added: readonly CreatedCourt[]): readonly Venue[] {
+  if (added.length === 0) return venues;
+  return venues.map((venue) => {
+    const extra = added.filter((c) => c.venue_id === venue.id && !venue.courts.some((own) => own.id === c.id));
+    return extra.length === 0 ? venue : { ...venue, courts: [...venue.courts, ...extra] };
+  });
 }
 
 /**
@@ -223,6 +253,11 @@ export interface CourtMultiPickerProps {
   maxSelected?: number;
   /** The group's accessible name (never drawn: the two headings below name the parts). */
   label: string;
+  /** What an opened venue with no courts says ("No courts yet"); also its row's count. */
+  noCourtsLabel: string;
+  /** The person may add courts (the Directory's right): an opened venue offers "+ Add court". Needs `addCourtCopy`. */
+  canAddCourt?: boolean;
+  addCourtCopy?: AddCourtCopy;
   /** One line under the "in use" heading: the order is the order Auto-schedule fills. */
   description?: string;
   /** Shown INSTEAD of the picker when the org has no (unarchived) courts at
@@ -269,12 +304,15 @@ export interface CourtMultiPickerProps {
 const TARGET = "min-h-11 min-w-11";
 
 export function CourtMultiPicker({
-  venues,
+  venues: venuesProp,
   value,
   onChange,
   disabled = false,
   maxSelected,
   label,
+  noCourtsLabel,
+  canAddCourt = false,
+  addCourtCopy,
   description,
   emptyTitle,
   emptyBody,
@@ -306,6 +344,22 @@ export function CourtMultiPicker({
   const [manual, setManual] = useState<ReadonlyMap<string, boolean>>(() => new Map());
   const [duringSearch, setDuringSearch] = useState<ReadonlyMap<string, boolean>>(() => new Map());
   const [reordering, setReordering] = useState(false);
+  // A venue opens by itself when it is the only venue, or the only one that has courts (an empty venue beside it does not
+  // close it). Settled once, when the picker opens: a court added to the empty venue next to it must not shut it.
+  const [opensItself] = useState<ReadonlySet<string>>(() => {
+    const all = pickerGroups(venuesProp);
+    const stocked = all.filter((g) => g.courts.length > 0);
+    return new Set((all.length === 1 ? all : stocked.length === 1 ? stocked : []).map((g) => g.venue.id));
+  });
+  // Courts added from here that the page's own venue list may not hold yet, and which venue's name box is open.
+  const [added, setAdded] = useState<readonly CreatedCourt[]>([]);
+  const [adding, setAdding] = useState<string | null>(null);
+  const [addNotice, setAddNotice] = useState("");
+  // The selection as it is when an add comes back, not as it was when the box was opened: a court picked meanwhile stays.
+  const latest = useRef({ value, maxSelected, onChange });
+  useEffect(() => {
+    latest.current = { value, maxSelected, onChange };
+  });
   // The control that should hold focus after the next render. A chip that is removed or moved is a different DOM
   // position, so focus is handed to a named neighbour instead of falling to the page. First key that is present and
   // enabled wins (the end of the line disables one direction).
@@ -324,7 +378,8 @@ export function CourtMultiPicker({
     }
   });
 
-  const groups = courtGroups(venues);
+  const venues = withAddedCourts(venuesProp, added);
+  const groups = pickerGroups(venues);
   const searching = query.trim() !== "";
   const shown = filterVenues(groups, query);
   // Venue-qualified, same as the board's columns and the AI pack (review
@@ -346,7 +401,7 @@ export function CourtMultiPicker({
   const isReordering = reordering && canReorder;
 
   // Review wave 2: the empty state is only correct when there is ALSO nothing
-  // selected. `courtGroups` drops archived venues and courts, so a division
+  // selected. `pickerGroups` drops archived venues and courts, so a division
   // that already had courts configured, whose venue was later archived, hit
   // this early return and showed the organiser a Directory pointer and nothing
   // else — while `config.courts` still held those ids and the solver still
@@ -371,9 +426,7 @@ export function CourtMultiPicker({
   }
 
   const isOpen = (venueId: string): boolean =>
-    searching
-      ? (duringSearch.get(venueId) ?? true)
-      : (manual.get(venueId) ?? groups.length === 1);
+    searching ? (duringSearch.get(venueId) ?? true) : (manual.get(venueId) ?? opensItself.has(venueId));
   const toggleOpen = (venueId: string) => {
     const set = searching ? setDuringSearch : setManual;
     set((prev) => new Map(prev).set(venueId, !isOpen(venueId)));
@@ -393,6 +446,20 @@ export function CourtMultiPicker({
     const id = value[index]!;
     focusAfter.current = direction < 0 ? [`earlier:${id}`, `later:${id}`] : [`later:${id}`, `earlier:${id}`];
     onChange(reorderSelection(value, index, direction));
+  };
+  // "Add court" is offered in a venue that says which organisation it is in, to a person who may add courts, while the
+  // picker is not locked (a save in flight).
+  const mayAdd = (venue: Venue): boolean =>
+    canAddCourt && !disabled && addCourtCopy !== undefined && venue.org_id !== undefined;
+  const courtAdded = (court: CreatedCourt) => {
+    const { value: now, maxSelected: max, onChange: change } = latest.current;
+    const next = toggleCourtSelection(now, court.id, max);
+    const picked = next.length > now.length;
+    setAdded((prev) => [...prev, court]);
+    setAdding(null);
+    setAddNotice(addCourtCopy === undefined ? "" : addCourtCopy.addedNotice(court.name, picked, max));
+    focusAfter.current = [`court:${court.id}`, `add:${court.venue_id}`, `venue:${court.venue_id}`];
+    if (picked) change(next);
   };
   const limitShown =
     limitLabel !== undefined && atCap && shown.some((g) => g.courts.some((c) => !value.includes(c.id)));
@@ -518,6 +585,11 @@ export function CourtMultiPicker({
               </p>
             )}
             {shown.length === 0 && <p className="text-sm text-slate-600">{noMatchLabel(query.trim())}</p>}
+            {addNotice !== "" && (
+              <p data-testid="court-add-notice" className="text-sm font-medium text-slate-800">
+                {addNotice}
+              </p>
+            )}
           </div>
           {shown.length === 0 ? (
             <Link
@@ -555,32 +627,41 @@ export function CourtMultiPicker({
                       <span
                         className={`shrink-0 text-xs ${picked > 0 ? "font-semibold text-purple-700" : "text-slate-600"}`}
                       >
-                        {venueCountLabel(picked, all.length)}
+                        {all.length === 0 ? noCourtsLabel : venueCountLabel(picked, all.length)}
                       </span>
                       <span aria-hidden className="shrink-0 text-slate-500">
                         {open ? "▴" : "▾"}
                       </span>
                     </button>
                     <div id={bodyId} role="group" aria-labelledby={`${bodyId}-name`} hidden={!open} className="space-y-1 px-3.5 pb-3.5">
-                      <button
-                        type="button"
-                        data-testid="court-pick-all"
-                        data-focus={`pickall:${venue.id}`}
-                        disabled={disabled || (!allPicked && atCap)}
-                        onClick={() => {
-                          // Stopping at the limit disables this very button, and a disabled button loses focus: hand it to the
-                          // venue's own row (always enabled) when this one cannot keep it.
-                          focusAfter.current = [`pickall:${venue.id}`, `venue:${venue.id}`];
-                          onChange(
-                            allPicked
-                              ? value.filter((id) => !ids.includes(id))
-                              : pickAllCourts(value, ids, maxSelected),
-                          );
-                        }}
-                        className={`${TARGET} -ms-1 px-1 text-sm font-semibold text-purple-700 hover:underline disabled:opacity-50`}
-                      >
-                        {allPicked ? removeAllLabel : pickAllLabel(ids.length)}
-                      </button>
+                      {/* The row already says "No courts yet"; an opened empty venue repeats it only when there is no
+                          "Add court" under it to explain the gap. */}
+                      {all.length === 0 && !mayAdd(venue) && (
+                        <p data-testid="court-venue-empty" className="py-1 text-sm text-slate-600">
+                          {noCourtsLabel}
+                        </p>
+                      )}
+                      {courts.length > 0 && (
+                        <button
+                          type="button"
+                          data-testid="court-pick-all"
+                          data-focus={`pickall:${venue.id}`}
+                          disabled={disabled || (!allPicked && atCap)}
+                          onClick={() => {
+                            // Stopping at the limit disables this very button, and a disabled button loses focus: hand it to the
+                            // venue's own row (always enabled) when this one cannot keep it.
+                            focusAfter.current = [`pickall:${venue.id}`, `venue:${venue.id}`];
+                            onChange(
+                              allPicked
+                                ? value.filter((id) => !ids.includes(id))
+                                : pickAllCourts(value, ids, maxSelected),
+                            );
+                          }}
+                          className={`${TARGET} -ms-1 px-1 text-sm font-semibold text-purple-700 hover:underline disabled:opacity-50`}
+                        >
+                          {allPicked ? removeAllLabel : pickAllLabel(ids.length)}
+                        </button>
+                      )}
                       <div className="flex flex-wrap gap-2">
                         {courts.map((court) => {
                           const checked = value.includes(court.id);
@@ -590,6 +671,7 @@ export function CourtMultiPicker({
                               type="button"
                               data-testid="court-option"
                               data-court-id={court.id}
+                              data-focus={`court:${court.id}`}
                               aria-pressed={checked}
                               disabled={disabled || (!checked && atCap)}
                               onClick={() => onChange(toggleCourtSelection(value, court.id, maxSelected))}
@@ -613,7 +695,36 @@ export function CourtMultiPicker({
                             </button>
                           );
                         })}
+                        {mayAdd(venue) && adding !== venue.id && (
+                          <button
+                            type="button"
+                            data-testid="court-add"
+                            data-venue-id={venue.id}
+                            data-focus={`add:${venue.id}`}
+                            onClick={() => {
+                              setAddNotice("");
+                              setAdding(venue.id);
+                            }}
+                            className={`${TARGET} inline-flex max-w-full items-center gap-1.5 rounded-xl border border-dashed border-purple-400 bg-white px-3.5 text-sm font-semibold text-purple-700 hover:bg-purple-50`}
+                          >
+                            <span aria-hidden>{"+"}</span>
+                            <span className="min-w-0 [overflow-wrap:anywhere]">{addCourtCopy!.addLabel}</span>
+                          </button>
+                        )}
                       </div>
+                      {mayAdd(venue) && adding === venue.id && (
+                        <CourtAddForm
+                          orgId={venue.org_id!}
+                          venueId={venue.id}
+                          courtCount={all.length}
+                          copy={addCourtCopy!}
+                          onAdded={courtAdded}
+                          onCancel={() => {
+                            focusAfter.current = [`add:${venue.id}`, `venue:${venue.id}`];
+                            setAdding(null);
+                          }}
+                        />
+                      )}
                     </div>
                   </li>
                 );

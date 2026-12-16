@@ -28,6 +28,7 @@ import { useHydrated, useLocalStorageItem, useMediaQuery, writeLocalStorageItem 
 import { useMsg, useLocale, usePlural } from "@/components/i18n/dict-provider";
 import type { MessageKey } from "@/lib/messages";
 import { dayKey, daySlots, type FeedLabelPair } from "@/lib/schedule-board";
+import { openingDay, startDayOf, useToday } from "@/components/v2/board/opening-day";
 import type { Currency } from "@/lib/currency";
 import { dayLabel, dayWeekday, dayDateShort, timeLabel } from "@/lib/day-label";
 import { BoardAgenda } from "./board/board-agenda";
@@ -1027,14 +1028,21 @@ export function ScheduleBoard({
   }, []);
 
   // ------------------------------------------------------------ day tabs
+  const competitionStartDay = useMemo(() => startDayOf(competitionStart), [competitionStart]);
   const days = useMemo(() => {
     const set = new Set(scheduled.map((f) => dayKey(f.scheduled_at as string)));
     // A proposal may place fixtures on days the board has none yet.
     for (const g of ghosts ?? []) set.add(dayKey(new Date(g.at).toISOString()));
     if (set.size === 0 && cfg.startAt) set.add(dayKey(cfg.startAt));
+    // An empty board opens on the competition's first day (`openingDay`), so that day has to be one of the board's own: a
+    // tab that is not in the list is never re-derived when the list changes (below), and the board would keep showing an
+    // empty day after Auto-schedule filled the others.
+    if (set.size === 0 && competitionStartDay) set.add(competitionStartDay);
     if (set.size === 0) set.add(dayKey(new Date()));
     return [...set].sort();
-  }, [scheduled, ghosts, cfg.startAt]);
+  }, [scheduled, ghosts, cfg.startAt, competitionStartDay]);
+  // The days that hold a match: `openingDay`'s first two steps. Ghosts are a proposal, not a match.
+  const matchDays = useMemo(() => [...new Set(scheduled.map((f) => dayKey(f.scheduled_at as string)))].sort(), [scheduled]);
   /**
    * The selected day tab, and the day LIST it was selected against.
    *
@@ -1074,6 +1082,21 @@ export function ScheduleBoard({
     if (wasListed && !days.includes(day)) setDay(days[0] as string);
   } else if (!day) {
     setDay(days[0] as string);
+  }
+  // The FIRST choice of day (batch Task 14, #94): today when today has a match. Today is not known while the server
+  // renders and the page hydrates (`useToday`), so the board first opens on `days[0]` as it always did and moves once,
+  // on the render after, and only if nobody has picked a day in between. Every later change of day is the rules above.
+  const today = useToday();
+  const [openingChosen, setOpeningChosen] = useState(false);
+  if (!openingChosen && today !== null) {
+    setOpeningChosen(true);
+    const opening = openingDay({
+      matchDays,
+      divisionStart: startDayOf(cfg.startAt),
+      competitionStart: competitionStartDay,
+      today,
+    });
+    if (day === days[0] && opening !== day) setDay(opening);
   }
 
   // Week view spans the division's own schedule dates first, then the
@@ -2303,6 +2326,7 @@ export function ScheduleBoard({
                     onChange={setAutoCourts}
                     venueCap={venueCap}
                     maxSelected={autoCourtLimit}
+                    canAddCourt={canEdit}
                     saving={autoSave.saving}
                     error={autoSave.error}
                   />

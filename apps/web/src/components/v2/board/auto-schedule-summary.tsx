@@ -99,6 +99,7 @@ export function AutoScheduleCourtChoice({
   onChange,
   venueCap,
   maxSelected,
+  canAddCourt,
   saving,
   error,
 }: {
@@ -108,6 +109,9 @@ export function AutoScheduleCourtChoice({
   venueCap: string;
   /** The plan's limit on courts (one without `scheduling.constraints`), the same one the division builder applies. */
   maxSelected: number | undefined;
+  /** The person may add courts (an editor): an opened venue offers "+ Add court", so the first court of an empty venue
+   *  need not wait for a trip to the Directory. */
+  canAddCourt: boolean;
   saving: boolean;
   error: string | null;
 }) {
@@ -126,6 +130,7 @@ export function AutoScheduleCourtChoice({
         onChange={onChange}
         disabled={saving}
         maxSelected={maxSelected}
+        canAddCourt={canAddCourt}
         {...copy}
       />
       {error !== null && (

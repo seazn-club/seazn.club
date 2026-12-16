@@ -643,7 +643,8 @@ test("a refused apply names the fixtures it clashed with, in the 409 envelope", 
 test.describe("Auto-schedule with several venues and no court picked", () => {
   test.use({ storageState: { cookies: [], origins: [] } });
 
-  test("asks for courts in the confirmation, saves the choice, then plays only on that court", async ({ page }) => {
+  /** A fresh organisation with two venues, a four-entrant division of six matches and no court picked. */
+  async function seedChoice(page: Page) {
     await freshOrg(page, "autocourts");
     await dismissConsent(page);
     const request = page.request;
@@ -680,7 +681,11 @@ test.describe("Auto-schedule with several venues and no court picked", () => {
       },
     });
     expect(put.status).toBe(200);
+    return { request, divisionId, fixtureIds, north, south, settingsUrl };
+  }
 
+  test("asks for courts in the confirmation, saves the choice, then plays only on that court", async ({ page }) => {
+    const { request, divisionId, fixtureIds, north, south, settingsUrl } = await seedChoice(page);
     await page.goto(await divisionPath(request, divisionId, "/schedule?tab=board"));
     await openBoardAdvanced(page);
     const button = page.getByTestId("schedule-auto");
@@ -715,5 +720,43 @@ test.describe("Auto-schedule with several venues and no court picked", () => {
     expect(after.every((f) => f.scheduled_at !== null)).toBe(true);
     expect(new Set(after.map((f) => f.court_id))).toEqual(new Set([south.courts[0]!.id]));
     expect(north.courts.map((c) => c.id)).not.toContain(after[0]!.court_id);
+  });
+
+  // Task 14 (#98): the confirmation's picker adds a court that does not exist yet, picks it at once, and Continue
+  // saves and plays on it.
+  test("adds a court in the confirmation, it is picked at once, and the run plays only on it", async ({ page }) => {
+    const { request, divisionId, fixtureIds, south, settingsUrl } = await seedChoice(page);
+    await page.goto(await divisionPath(request, divisionId, "/schedule?tab=board"));
+    await openBoardAdvanced(page);
+    const button = page.getByTestId("schedule-auto");
+    await expect(button).toBeVisible({ timeout: 30_000 });
+    await button.click();
+
+    const dialog = page.getByTestId("schedule-rebuild");
+    await expect(dialog).toBeVisible({ timeout: 10_000 });
+    const confirm = page.getByTestId("schedule-rebuild-confirm");
+    await expect(confirm).toBeDisabled();
+
+    const picker = dialog.getByTestId("auto-schedule-court-picker");
+    await waitForHydration(picker);
+    await picker.getByTestId("court-search").fill("South Hall"); // searching opens the venue
+    await picker.locator(`[data-testid="court-add"][data-venue-id="${south.venueId}"]`).click();
+    await picker.getByTestId("court-add-name").fill("South 2");
+    await picker.getByTestId("court-add-submit").click();
+
+    const added = picker.getByTestId("court-option").filter({ hasText: "South 2" });
+    await expect(added).toHaveAttribute("aria-pressed", "true");
+    await expect(confirm).toBeEnabled();
+    const addedId = (await added.getAttribute("data-court-id"))!;
+
+    await confirm.click();
+    await expect(page.getByTestId("schedule-result-strip")).toBeVisible({ timeout: 45_000 });
+    await expect(button).toBeEnabled({ timeout: 45_000 });
+
+    const saved = await apiJson<{ config: { courts: string[] } }>(request, settingsUrl);
+    expect(saved.data!.config.courts).toEqual([addedId]);
+    const after = await Promise.all(fixtureIds.map((id) => getFixture(request, id)));
+    expect(after.every((f) => f.scheduled_at !== null)).toBe(true);
+    expect(new Set(after.map((f) => f.court_id))).toEqual(new Set([addedId]));
   });
 });

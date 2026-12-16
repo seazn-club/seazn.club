@@ -1,6 +1,6 @@
 import { resolve } from "node:path";
 import { test, expect, type Page } from "@playwright/test";
-import { TAG, apiJson, divisionPath, seedVenueWithCourts, activeOrgIdFromRequest } from "./helpers";
+import { TAG, apiJson, divisionPath, seedVenueWithCourts, activeOrgIdFromRequest, pickCourt } from "./helpers";
 import { waitForHydration } from "./directory-kit";
 
 // P9 review wave 2, findings 6 + 13 — the court multi-picker, moved from
@@ -185,4 +185,69 @@ test("court picker: search a venue, pick a court, save, reload: the court is sti
   // Only the one court was picked.
   await expect(page.getByTestId("court-chip").filter({ hasText: first })).toHaveCount(0);
   await expect(page.getByTestId("court-chip").filter({ hasText: third })).toHaveCount(0);
+});
+
+// Task 14 (#98): a court that does not exist yet is added inside the picker, is picked at once, and is saved with the
+// rest. Driven the way an organiser does it: pick a court, add another beside it, see the Directory's reason when a name
+// is refused, then save and look for the new court's column on the board.
+test("court picker: pick a court, add another from the picker, save: both are columns on the board", async ({ page, request }) => {
+  const orgId = await activeOrgIdFromRequest(request);
+  const venueName = `Add Hall ${TAG}`;
+  const [existing, added] = [`Old Court ${TAG}`, `New Court ${TAG}`];
+  const { venueId, courts: seeded } = await seedVenueWithCourts(request, [existing], { orgId, venueName });
+  // A second, empty venue: it is listed (so its first court can be added) and says it has none.
+  const emptyName = `Empty Hall ${TAG}`;
+  const emptyVenue = await apiJson<{ id: string }>(request, `/api/v1/orgs/${orgId}/venues`, "POST", { name: emptyName });
+
+  const comp = await apiJson<{ id: string }>(request, "/api/v1/competitions", "POST", {
+    ends_on: "2030-12-31",
+    name: `Court Picker Add ${TAG}`,
+    visibility: "private",
+  });
+  const div = await apiJson<{ id: string }>(request, `/api/v1/competitions/${comp.data!.id}/divisions`, "POST", {
+    name: "Add Division",
+    sport_key: "generic",
+    variant_key: "score",
+    config: { points: { w: 3, d: 1, l: 0 }, progressScore: false },
+  });
+  await page.goto(await divisionPath(page.request, div.data!.id, "/schedule?tab=courts"));
+
+  const picker = page.getByTestId("court-picker");
+  await waitForHydration(picker);
+  const row = (id: string) => picker.locator(`[data-testid="court-venue"][data-venue-id="${id}"]`);
+  const addButton = (id: string) => picker.locator(`[data-testid="court-add"][data-venue-id="${id}"]`);
+
+  // The empty venue says so, and has the way to add.
+  await row(emptyVenue.data!.id).click();
+  await expect(row(emptyVenue.data!.id)).toContainText("No courts yet");
+  await expect(addButton(emptyVenue.data!.id)).toBeVisible();
+
+  // Pick a court, then add another beside it.
+  await pickCourt(page, seeded[0]!.id);
+  await addButton(venueId).click();
+  const name = picker.getByTestId("court-add-name");
+  await expect(name).toBeFocused();
+
+  // A name the venue already has is refused in the Directory's words, and the box stays open for another try.
+  await name.fill(existing);
+  await picker.getByTestId("court-add-submit").click();
+  await expect(picker.getByTestId("court-add-error")).toContainText("already has that name");
+
+  await name.fill(added);
+  await picker.getByTestId("court-add-submit").click();
+  const chips = picker.getByTestId("court-chip");
+  await expect(chips.filter({ hasText: added })).toHaveCount(1);
+  // The court picked before the add is still picked, and the new one comes after it.
+  await expect(chips).toHaveCount(2);
+  await expect(chips.nth(0)).toContainText(existing);
+  await expect(chips.nth(1)).toContainText(added);
+  await expect(picker.getByTestId("court-add-notice")).toContainText(added);
+
+  const saved = page.waitForResponse((r) => r.url().includes("/schedule-settings") && r.request().method() === "PUT");
+  await page.getByRole("button", { name: "Save settings" }).click();
+  expect((await saved).ok()).toBe(true);
+
+  await page.goto(await divisionPath(page.request, div.data!.id, "/schedule?tab=board"));
+  await expect(page.getByRole("columnheader", { name: existing })).toBeVisible();
+  await expect(page.getByRole("columnheader", { name: added })).toBeVisible();
 });
