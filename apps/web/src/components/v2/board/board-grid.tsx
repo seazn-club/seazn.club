@@ -8,6 +8,7 @@ import { dayKey } from "@/lib/schedule-board";
 import type { FeedLabelPair } from "@/lib/schedule-board";
 import { FixtureBlock } from "./fixture-block";
 import { timeLabel } from "@/lib/day-label";
+import { hhmmInTz } from "@seazn/engine/scheduling/tz";
 import { divisionInk, divisionTint } from "@/lib/division-hue";
 import { UNASSIGNED, type BoardConfig, type BoardConflict, type BoardFixture, type GhostBlock } from "./types";
 import type { BoardRoundCode } from "./round-codes";
@@ -21,6 +22,7 @@ const MIN = 60_000;
 
 export function BoardGrid({
   day,
+  tz,
   slots,
   slotMinutes,
   courts,
@@ -46,6 +48,8 @@ export function BoardGrid({
   roundCodes,
 }: {
   day: string;
+  /** The ORGANISATION's zone (`settings.orgTz`): every row label, half-hour mark and aria time reads on it, never the browser's. */
+  tz: string;
   slots: number[];
   slotMinutes: number;
   /** Configured court ids (P9); empty → single unassigned column. Ordered by
@@ -127,7 +131,7 @@ export function BoardGrid({
     showGhosts
       ? ghosts.some((g) => inRow(g.at, t))
       : fixtures.some((f) => inRow(new Date(f.scheduled_at as string).getTime(), t));
-  const isMajor = (t: number) => new Date(t).getMinutes() % 30 === 0 || occupied(t);
+  const isMajor = (t: number) => Number(hhmmInTz(t, tz).slice(3)) % 30 === 0 || occupied(t);
   const inBlackout = (t: number, court: string | null) => {
     for (const b of blackouts) {
       if (b.court != null && b.court !== court) continue;
@@ -169,7 +173,7 @@ export function BoardGrid({
                   isMajor(t) ? "text-slate-500" : "text-slate-300"
                 }`}
               >
-                {timeLabel(t)}
+                {timeLabel(t, tz)}
               </td>
               {columns.map((court) => {
                 const inSlot = (at: number) => at >= t && at < t + slotMinutes * MIN;
@@ -204,7 +208,7 @@ export function BoardGrid({
                   >
                     {/* AI proposal on screen: read-only ghost preview (§3). */}
                     {showGhosts
-                      ? cellGhosts.map((g) => <GhostBlockView key={g.id} ghost={g} msg={msg} />)
+                      ? cellGhosts.map((g) => <GhostBlockView key={g.id} ghost={g} msg={msg} tz={tz} />)
                       : cell.map((f) => (
                           <div key={f.id} className={highlightId === f.id ? "animate-pulse" : undefined}>
                             <FixtureBlock
@@ -242,16 +246,16 @@ export function BoardGrid({
                           blackout
                             ? blackout.court
                               ? msg("board.grid.blackoutAriaCourt", {
-                                  time: timeLabel(t),
+                                  time: timeLabel(t, tz),
                                   court: courtNames?.[blackout.court] ?? blackout.court,
                                 })
-                              : msg("board.grid.blackoutAriaVenue", { time: timeLabel(t) })
+                              : msg("board.grid.blackoutAriaVenue", { time: timeLabel(t, tz) })
                             : court
                               ? msg("board.grid.placeAriaCourt", {
-                                  time: timeLabel(t),
+                                  time: timeLabel(t, tz),
                                   court: courtNames?.[court] ?? court,
                                 })
-                              : msg("board.grid.placeAriaUnassigned", { time: timeLabel(t) })
+                              : msg("board.grid.placeAriaUnassigned", { time: timeLabel(t, tz) })
                         }
                         className={`h-full ${placeHeight} w-full rounded text-[8px] font-bold uppercase tracking-wide transition ${
                           blackout
@@ -286,9 +290,9 @@ export function BoardGrid({
 }
 
 /** Fixtures scheduled on `day` (time set; court may be null). */
-export function fixturesOn(fixtures: BoardFixture[], day: string): BoardFixture[] {
+export function fixturesOn(fixtures: BoardFixture[], day: string, tz: string): BoardFixture[] {
   return fixtures.filter(
-    (f) => f.scheduled_at !== null && dayKey(f.scheduled_at as string) === day,
+    (f) => f.scheduled_at !== null && dayKey(f.scheduled_at as string, tz) === day,
   );
 }
 
@@ -303,12 +307,12 @@ const GHOST_TONE: Record<GhostBlock["tone"], string> = {
 
 /** One proposal ghost: dashed + translucent, tone-coloured, ≥40px, code + JR/Final
  *  marker + matchup + time only. Provenance stays in the diff list (§3). */
-function GhostBlockView({ ghost, msg }: { ghost: GhostBlock; msg: (k: MessageKey, v?: Record<string, string | number>) => string }) {
+function GhostBlockView({ ghost, msg, tz }: { ghost: GhostBlock; msg: (k: MessageKey, v?: Record<string, string | number>) => string; tz: string }) {
   const marker = ghost.isFinal ? "FINAL" : ghost.isJunior ? "JR" : null;
   return (
     <div
       data-ghost-id={ghost.id}
-      aria-label={msg("board.ai.ghost.aria", { code: ghost.code, matchup: ghost.matchup, time: timeLabel(ghost.at) })}
+      aria-label={msg("board.ai.ghost.aria", { code: ghost.code, matchup: ghost.matchup, time: timeLabel(ghost.at, tz) })}
       className={`mb-0.5 min-h-10 rounded border border-dashed px-1.5 py-1 text-[11px] leading-tight ${GHOST_TONE[ghost.tone]} ${
         ghost.pulse ? "animate-pulse ring-2 ring-red-400" : ""
       }`}
@@ -338,7 +342,7 @@ function GhostBlockView({ ghost, msg }: { ghost: GhostBlock; msg: (k: MessageKey
             {marker}
           </span>
         )}
-        <span className="ml-auto shrink-0 tabular-nums text-[9px] opacity-80">{timeLabel(ghost.at)}</span>
+        <span className="ml-auto shrink-0 tabular-nums text-[9px] opacity-80">{timeLabel(ghost.at, tz)}</span>
       </div>
       <p title={ghost.matchup} className="mt-0.5 truncate font-medium">{ghost.matchup}</p>
     </div>

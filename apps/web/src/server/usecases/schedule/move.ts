@@ -376,8 +376,8 @@ export async function moveFixture(
                org.name as org_name, org.default_locale,
                h.display_name as home_name, a.display_name as away_name,
                f.home_slot_label, f.away_slot_label,
-               -- venue lane (V305): division override → org timezone → UTC
-               coalesce(ss.tz, org.timezone, 'UTC') as venue_tz
+               -- venue lane (V305): the organisation's timezone, else UTC
+               coalesce(org.timezone, 'UTC') as venue_tz
         from fixture_officials fo
         join fixtures f on f.id = fo.fixture_id
         join officials o on o.id = fo.official_id
@@ -385,7 +385,6 @@ export async function moveFixture(
         join organizations org on org.id = o.org_id
         left join entrants h on h.id = ${fixture.home_entrant_id}
         left join entrants a on a.id = ${fixture.away_entrant_id}
-        left join schedule_settings ss on ss.division_id = ${fixture.division_id}
         where fo.fixture_id = ${fixture.id}
           and fo.response <> 'declined' and o.email is not null`;
       // P9 pass 3a: the email renders human text, so it carries RESOLVED

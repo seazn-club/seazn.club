@@ -170,7 +170,7 @@ export async function payPageDocByToken(token: string, now: Date): Promise<PayPa
     totalCents: lines.reduce((s, l) => s + l.amountCents, 0),
     refundedCents,
     deadline,
-    timezone: resolveVenueTz(null, ctx.org_timezone),
+    timezone: resolveVenueTz(ctx.org_timezone),
     refCode: reference,
     orgName: ctx.org_name,
     paymentInstructions: state === "offline" && instructions ? fillPaymentInstructions(instructions, reference) : null,

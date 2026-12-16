@@ -40,7 +40,7 @@ export interface SheetCandidate {
   status: string;
   /** ISO 8601, UTC. */
   scheduled_at: string | null;
-  /** The org clock (`resolveVenueTz(null, orgTz)`), resolved by the loader,
+  /** The org clock (`resolveVenueTz(orgTz)`), resolved by the loader,
    *  never a division's own override: calendar-day math wants `orgTz` (repo
    *  rule), so a printed sheet does not depend on the device that prints it.
    *  The board's day tabs use the VIEWER's clock (`dayKey`, ruling R8) and can

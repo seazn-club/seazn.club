@@ -177,13 +177,13 @@ export function RunSheetRow({
   /** The VENUE zone (`scheduleSettings.tz`) — the time cell's DISPLAY and
    *  `fixtureRowAction`'s "scheduled today" rule both key off it. */
   tz: string;
-  /** The ORG zone (`resolveVenueTz(null, org.timezone)`, #448) — the zone
+  /** The ORG zone (`resolveVenueTz(org.timezone)`, #448) — the zone
    *  the inline "Set time" editor reads and writes in (fix round 3, owner
    *  ruling). Distinct from `tz`: a typed value is governed by `orgTz`,
    *  never `settings.tz`, matching every other write site in the repo
    *  (`move-panel.tsx`, `settings-panel.tsx`, the board) — `tz` stays
    *  display-only. Threaded down from `StagesPanel`'s own `orgTz` prop
-   *  (`page.tsx`'s `resolveVenueTz(null, page.org.timezone)`); never
+   *  (`page.tsx`'s `resolveVenueTz(page.org.timezone)`); never
    *  re-derived here — one authority per fact. */
   orgTz: string;
   nowMs: number;

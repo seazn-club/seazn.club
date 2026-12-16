@@ -47,9 +47,8 @@ export function dayDateShort(dayKey: string, locale: string = DEFAULT_LOCALE): s
   });
 }
 
-/** Clock label ("21:28") for board chips/slots. Same determinism story as
- *  the day labels; the moment itself stays in the runtime's zone — the whole
- *  board groups by local wall-clock (see lib/schedule-board.ts dayKey). */
-export function timeLabel(value: string | number | Date, locale: string = DEFAULT_LOCALE): string {
-  return new Date(value).toLocaleTimeString(locale, { hour: "2-digit", minute: "2-digit" });
+/** Clock label ("21:28") for board chips/slots, read on `tz` — the ORGANISATION's zone (`settings.orgTz`), never the viewer's. An
+ *  explicit zone renders the same on the server and in the browser, which is also what keeps the board hydration-safe. */
+export function timeLabel(value: string | number | Date, tz: string, locale: string = DEFAULT_LOCALE): string {
+  return new Date(value).toLocaleTimeString(locale, { hour: "2-digit", minute: "2-digit", timeZone: tz });
 }

@@ -270,12 +270,12 @@ const place = (fixtureId: string, at: string | null, court: { id: string; venue_
 
 const setStatus = (fixtureId: string, status: string) => sql`update fixtures set status = ${status} where id = ${fixtureId}`;
 
-/** The venue zone of a division, through its schedule settings. */
+/** The venue zone of a division: its organisation's (a division has no zone of its own). */
 async function venueZone(auth: AuthCtx, divisionId: string, tz: string): Promise<void> {
   await putScheduleSettings(auth, divisionId, {
     config: { startAt: "2026-11-01T00:00:00.000Z", matchMinutes: 30, gapMinutes: 0, courts: [], perEntrantMinRest: 0, blackouts: [], sessionWindows: [] },
   });
-  await sql`update schedule_settings set tz = ${tz} where division_id = ${divisionId}`;
+  await sql`update organizations set timezone = ${tz} where id = ${auth.orgId}`;
 }
 
 const kickoffAt = async (fixtureId: string): Promise<Date> =>

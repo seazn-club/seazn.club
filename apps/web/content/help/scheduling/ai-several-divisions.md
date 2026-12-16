@@ -25,8 +25,6 @@ You need at least two. The picker says **Pick at least two divisions. To schedul
 
 The console matches courts by the court itself. Two courts that share a name are still two courts, and a run can put a match on each at the same time. When the divisions you picked do not all use the same courts, the console warns **Court names don’t match**. To clear it, pick the same courts on each division's **Courts** tab. Renaming a court does not clear it, whatever the wording of the warning suggests.
 
-When the divisions use different timezones, the console says so and tells you which zone the board shows. It reads each division's own saved zone, so an older division can trigger it even when the organisation's zone has changed since.
-
 ## Apply and undo
 
 Applying writes every division together. If the board cannot be written, the console says how many matches would double-book a court, and nothing is written. If a player would be in two matches at once, apply refuses the clash and names the divisions.

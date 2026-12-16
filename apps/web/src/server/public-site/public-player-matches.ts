@@ -303,7 +303,6 @@ interface MatchRow {
   sport_key: string;
   youth: boolean;
   player_name_display: string | null;
-  division_tz: string | null;
   org_tz: string | null;
   my_entrant_id: string;
   my_slot: "starting" | "bench" | null;
@@ -339,7 +338,7 @@ export async function readPlayerMatchSeeds(sql: Sql, args: MatchArgs): Promise<P
            f.summary, f.last_seq, fx.config_snapshot_at::text as snapshot_at,
            d.id as division_id, d.name as division_name, d.slug as division_slug, d.sport_key, dv.module_version,
            dv.youth, dv.player_name_display,
-           ss.tz as division_tz, o.timezone as org_tz,
+           o.timezone as org_tz,
            mine.entrant_id as my_entrant_id, mine.slot as my_slot,
            case when mine.entrant_id is distinct from f.home_entrant_id then ms.state end as away_state,
            case when f.status = 'abandoned' and st.kind = 'americano' then json_build_object(
@@ -352,7 +351,6 @@ export async function readPlayerMatchSeeds(sql: Sql, args: MatchArgs): Promise<P
     join fixtures fx on fx.id = f.id
     join stages st on st.id = fx.stage_id
     left join match_states ms on ms.fixture_id = f.id
-    left join schedule_settings ss on ss.division_id = d.id
     left join organizations o on o.id = dv.org_id
     join persons p on p.id = ${personId}
     join lateral (${appearanceSide(sql)}) mine on true
@@ -374,7 +372,7 @@ export async function readPlayerMatchSeeds(sql: Sql, args: MatchArgs): Promise<P
       divisionName: r.division_name,
       divisionSlug: r.division_slug,
       scheduledAt: isoDateTime(r.scheduled_at),
-      tz: resolveVenueTz(r.division_tz, r.org_tz),
+      tz: resolveVenueTz(r.org_tz),
       opponentName: (opponentId !== null ? opponentNames.get(opponentId) : undefined) ?? NO_FIGURES,
       result: abandonedCourtResult(r) ?? (r.status === "in_play" || reading.get(r.id)?.result === true ? playerMatchResult(r.status, r.outcome, r.my_entrant_id, r.live_stale) : null),
       sportKey: r.sport_key,
@@ -627,7 +625,6 @@ interface UpcomingDbRow {
   division_slug: string;
   youth: boolean;
   player_name_display: string | null;
-  division_tz: string | null;
   org_tz: string | null;
   competition_id: string;
   competition_name: string;
@@ -658,7 +655,7 @@ export async function readPlayerUpcoming(sql: Sql, args: UpcomingArgs): Promise<
            f.home_entrant_id, f.away_entrant_id, f.home_slot_label, f.away_slot_label,
            d.id as division_id, d.name as division_name, d.slug as division_slug,
            dv.youth, dv.player_name_display,
-           ss.tz as division_tz, o.timezone as org_tz,
+           o.timezone as org_tz,
            c.id as competition_id, c.name as competition_name, c.slug as competition_slug,
            case when f.home_entrant_id in (select id from mine) then f.home_entrant_id
                 else f.away_entrant_id end as my_entrant_id
@@ -666,7 +663,6 @@ export async function readPlayerUpcoming(sql: Sql, args: UpcomingArgs): Promise<
     join public_divisions_v d    on d.id = f.division_id
     join divisions dv            on dv.id = d.id
     join public_competitions_v c on c.id = d.competition_id
-    left join schedule_settings ss on ss.division_id = d.id
     left join organizations o      on o.id = c.org_id
     where (f.home_entrant_id in (select id from mine) or f.away_entrant_id in (select id from mine))
       and c.org_id = ${orgId}
@@ -698,7 +694,7 @@ export async function readPlayerUpcoming(sql: Sql, args: UpcomingArgs): Promise<
       fixtureId: r.id,
       href: routes.publicFixture(orgSlug, r.competition_slug, r.division_slug, r.id),
       scheduledAt: isoDateTime(r.scheduled_at),
-      tz: resolveVenueTz(r.division_tz, r.org_tz),
+      tz: resolveVenueTz(r.org_tz),
       venue: r.venue_name,
       courtLabel: r.court_name,
       opponentLabel: named ?? seatOf(r, mineHome ? "away" : "home"),

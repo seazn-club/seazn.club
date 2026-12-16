@@ -12,6 +12,7 @@ const T1130 = Date.parse("2026-08-10T11:30:00.000Z");
 
 const baseProps = {
   day: "2026-08-10",
+  tz: "UTC",
   slots: [T11, T1130],
   slotMinutes: 30,
   courts: ["Court 1", "Court 2"],

@@ -1161,7 +1161,7 @@ async function DivisionBody({
               // the display `tz`, and anchoring the panel's board-slot grid on
               // that would shift every offered time on a division carrying a
               // zone override (#448).
-              orgTz={resolveVenueTz(null, page.org.timezone)}
+              orgTz={resolveVenueTz(page.org.timezone)}
               canExport={canExport}
               matchMinutes={matchMinutes}
               viewerPlan={viewerPlan}

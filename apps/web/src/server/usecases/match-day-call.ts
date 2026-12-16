@@ -315,22 +315,21 @@ export interface DivisionDay {
   division_id: string;
   from: Date;
   to: Date;
-  /** The IANA zone the day is read in (the division's venue zone, else the organisation's, else UTC): the zone a time inside the
-   *  day is read on a clock in. Hall TV (Task 6b) prints the time up next in it. */
+  /** The IANA zone the day is read in (the organisation's, else UTC): the zone a time inside the day is read on a clock in.
+   *  Hall TV (Task 6b) prints the time up next in it. */
   tz: string;
 }
 
 /**
- * Match Day's "today" is decided per match, in the match's own zone: its division's venue zone, else the organisation's, else
- * UTC (`resolveVenueTz` — the zone the competition desk reads the same division's match_day phase in, so the two never
- * disagree about which matches are today's; controller ruling I2, Match Day task A2). One authority for the call preview's
+ * Match Day's "today" is decided per match, in the organisation's zone, else UTC (`resolveVenueTz` — the zone the competition
+ * desk reads the same division's match_day phase in, so the two never disagree about which matches are today's; a division has no
+ * zone of its own, so every division of a competition has the same day). One authority for the call preview's
  * queue and the read model's (match-day.ts). `where` picks the divisions (alias `d`); `orgTz` is the organisation's zone.
  */
 export async function divisionDays(tx: Tx, orgTz: string | null, now: Date, where: postgres.Fragment): Promise<DivisionDay[]> {
-  const rows = await tx<{ id: string; tz: string | null }[]>`
-    select d.id, ss.tz from divisions d left join schedule_settings ss on ss.division_id = d.id where ${where}`;
+  const rows = await tx<{ id: string }[]>`select d.id from divisions d where ${where}`;
+  const tz = resolveVenueTz(orgTz);
   return rows.map((r) => {
-    const tz = resolveVenueTz(r.tz, orgTz);
     const { from, to } = todayIn(tz, now);
     return { division_id: r.id, from, to, tz };
   });

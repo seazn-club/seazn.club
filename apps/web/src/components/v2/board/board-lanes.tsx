@@ -13,6 +13,7 @@ import { useMsg } from "@/components/i18n/dict-provider";
 
 export function BoardLanes({
   day,
+  tz,
   divisions,
   fixtures,
   entrantNames,
@@ -28,6 +29,8 @@ export function BoardLanes({
   roundCodes,
 }: {
   day: string;
+  /** The ORGANISATION's zone (`settings.orgTz`): every time on a lane's card is read on it, never the browser's. */
+  tz: string;
   divisions: BoardDivision[];
   /** This day's scheduled fixtures, any court. */
   fixtures: BoardFixture[];
@@ -103,7 +106,7 @@ export function BoardLanes({
                       // P9 pass 4a: resolved NAME first, the frozen label as
                       // a fallback — never court_id (a raw uuid). P9 pass 4d:
                       // venue-qualified via courtNames when ambiguous.
-                      time={`${timeLabel(f.scheduled_at as string)}${
+                      time={`${timeLabel(f.scheduled_at as string, tz)}${
                         courtDisplayName(f, courtNames) ? ` · ${courtDisplayName(f, courtNames)}` : ""
                       }`}
                     />

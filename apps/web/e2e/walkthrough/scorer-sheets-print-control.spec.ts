@@ -229,7 +229,7 @@ async function reachThreeDays(page: Page) {
   expect(second.status, `adding a second division: ${JSON.stringify(second.error)}`).toBe(201);
   const secondDivisionId = (second.data as { id: string }).id;
   const orgId = await activeOrgIdFromRequest(page.request);
-  // resolveVenueTz(null, org.timezone): the org's zone, else UTC.
+  // resolveVenueTz(org.timezone): the org's zone, else UTC.
   const tz = (await orgTimezoneSql(orgId)) ?? "UTC";
   const listed = await apiJson<{ id: string; round_no: number; seq_in_round: number }[]>(
     page.request,

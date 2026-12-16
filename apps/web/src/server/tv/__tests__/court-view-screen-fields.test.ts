@@ -178,7 +178,7 @@ describe.skipIf(!HAS_DB)("getCourtView: nextAt, the time of the match up next (6
     expect(first.state).toBe("upnext");
     expect(first.match!.fixtureId, "the earliest today").toBe(early.id);
     expect(first.nextAt, "an absolute instant").toBe(iso(20));
-    expect(first.timeZone, "the organisation's zone (the seed's), no venue zone set").toBe(ORG_TZ);
+    expect(first.timeZone, "the organisation's zone (the seed's)").toBe(ORG_TZ);
     expect(await getCourtView(link.code, at(0)), "a second read is the same answer").toEqual(first);
 
     await start(day, early.id, 21);
@@ -202,7 +202,7 @@ describe.skipIf(!HAS_DB)("getCourtView: nextAt, the time of the match up next (6
     expect([today.nextAt, today.timeZone]).toEqual([iso(60), ORG_TZ]);
   });
 
-  it("the zone is the division's own and the gate reads the same one: 11:00Z is today in Amsterdam and the next day in Auckland (UTC+13 in November)", async () => {
+  it("the zone is the organisation's and the gate reads the same one: 11:00Z is today in Amsterdam and the next day in Auckland (UTC+13 in November)", async () => {
     const day = await seedDay();
     const { p1, p2, p3 } = pairsOf(day);
     const justToday = between(day.comp, p1, p2);
@@ -219,25 +219,6 @@ describe.skipIf(!HAS_DB)("getCourtView: nextAt, the time of the match up next (6
     const nz2 = await getCourtView(link.code, at(0));
     expect(nz2.match!.fixtureId).toBe(justToday.id);
     expect([nz2.nextAt, nz2.timeZone]).toEqual([iso(30), "Pacific/Auckland"]);
-  });
-
-  it("two divisions on one court, each in its own zone: the time comes with the zone of the match it belongs to", async () => {
-    const day = await seedDay();
-    const { p1, p2 } = pairsOf(day);
-    const first = between(day.comp, p1, p2);
-    await place(day, first.id, 30, day.courts.c1);
-    const [badminton] = await badmintonFixtures(day.auth, day.comp.id, day.courts.c1);
-    await place(day, badminton!.id, 10, day.courts.c1);
-    await setZone(day.comp.divisionId, "Asia/Kolkata");
-    const link = await courtLink(day, day.courts.c1);
-    // The badminton match is earlier (10:10Z) and has no zone of its own: the organisation's. Kolkata is the generic division's.
-    const view = await getCourtView(link.code, at(0));
-    expect(view.match!.fixtureId).toBe(badminton!.id);
-    expect([view.nextAt, view.timeZone]).toEqual([iso(10), ORG_TZ]);
-    await finish(badminton!.id);
-    const view2 = await getCourtView(link.code, at(0));
-    expect(view2.match!.fixtureId).toBe(first.id);
-    expect([view2.nextAt, view2.timeZone]).toEqual([iso(30), "Asia/Kolkata"]);
   });
 
   it("the wall: each idle cell carries its own next match's time and zone, a live cell and a finished one carry none; each cell equals its court's own read", async () => {

@@ -73,6 +73,8 @@ vi.mock("@/server/usecases/match-day", () => ({
     next: new Map([...h.todayNext].filter(([id]) => ids.includes(id))),
   }),
 }));
+// The time zone note is its own concern (server/usecases/org-time-zone-note.ts); this page test is about something else.
+vi.mock("@/server/usecases/org-time-zone-note", () => ({ timeZoneNoteFor: vi.fn(async () => null) }));
 vi.mock("@/lib/db", () => ({
   sql: (strings: TemplateStringsArray | unknown[], ...vals: unknown[]) => {
     void vals;

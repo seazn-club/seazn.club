@@ -79,14 +79,24 @@ describe("buildScheduleSeed — wizard schedule-settings seed", () => {
     matchMinutes: 90,
     startAt: "2026-08-01T10:00",
     endAt: "2026-08-03",
+    // The ORGANISATION's zone — a time typed in the builder is read on the venue's clock, never the browser's.
+    tz: "Europe/Madrid",
   };
 
-  it("passes the picked court ids through unchanged, in order, and converts the local inputs to ISO", () => {
+  it("passes the picked court ids through unchanged, in order, and reads the typed times in the organisation's zone", () => {
     const seed = buildScheduleSeed(input);
     expect(seed.courts).toEqual(["court-a", "court-b"]);
     expect(seed.matchMinutes).toBe(90);
-    expect(seed.startAt).toBe(new Date("2026-08-01T10:00").toISOString());
-    expect(seed.endAt).toBe(new Date("2026-08-03T23:59:00").toISOString());
+    // Madrid is UTC+2 in August: 10:00 there is 08:00 UTC, and the end day closes at 23:59 there (21:59 UTC).
+    expect(seed.startAt).toBe("2026-08-01T08:00:00.000Z");
+    expect(seed.endAt).toBe("2026-08-03T21:59:00.000Z");
+  });
+
+  it("09:00 typed for a Madrid organisation is 08:00 UTC in January", () => {
+    // UTC+1 in winter: a one-hour offset, not the two of August — the DST rule is the zone's, not a constant.
+    const seed = buildScheduleSeed({ ...input, startAt: "2027-01-15T09:00", endAt: "2027-01-16" });
+    expect(seed.startAt).toBe("2027-01-15T08:00:00.000Z");
+    expect(seed.endAt).toBe("2027-01-16T22:59:00.000Z");
   });
 
   it("leaves an empty court selection empty — no fabricated default", () => {
@@ -128,7 +138,7 @@ describe("buildScheduleSeed — wizard schedule-settings seed", () => {
     expect(seed.startAt).toBeNull();
     // The END field is a date input, so a bare date there is COMPLETE and
     // still becomes that day's last minute — unchanged.
-    expect(seed.endAt).toBe(new Date("2026-08-03T23:59:00").toISOString());
+    expect(seed.endAt).toBe("2026-08-03T21:59:00.000Z");
   });
 });
 

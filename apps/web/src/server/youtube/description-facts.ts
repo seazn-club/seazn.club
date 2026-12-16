@@ -54,7 +54,7 @@ export function describeFacts(f: FactsInput, locale: Locale): string[] {
 
 interface Row {
   sport_key: string; stage_id: string; stage_kind: string; round_no: number; scheduled_at: Date | null;
-  venue: string | null; division_tz: string | null; org_tz: string | null; division_status: string;
+  venue: string | null; org_tz: string | null; division_status: string;
 }
 
 /** The facts of one fixture, in `locale`. The caller has already proven the fixture is the org's (textsFor's own select). */
@@ -64,12 +64,11 @@ export async function readDescriptionFacts(
   const [r] = await sql<Row[]>`
     select d.sport_key, f.stage_id, s.kind as stage_kind, f.round_no, f.scheduled_at,
            coalesce(nullif(btrim(f.venue), ''), nullif(btrim(vn.name), '')) as venue,
-           ss.tz as division_tz, o.timezone as org_tz, d.status as division_status
+           o.timezone as org_tz, d.status as division_status
       from fixtures f
       join divisions d on d.id = f.division_id
       join stages s on s.id = f.stage_id
       join organizations o on o.id = d.org_id
-      left join schedule_settings ss on ss.division_id = d.id
       left join courts ct on ct.id = f.court_id
       left join venues vn on vn.id = ct.venue_id
      where f.id = ${a.fixtureId} and d.org_id = ${a.orgId}`;
@@ -86,7 +85,7 @@ export async function readDescriptionFacts(
     sportKey: r.sport_key, competition: a.competition, // The public page's own redaction (public-site/data.ts, V369): no venue for a division still in setup, and none for a
     // competition whose public page does not open. The date and time stay.
     venue: r.division_status === "setup" || !a.linkable ? null : r.venue,
-    startsAt: r.scheduled_at, timeZone: venueTzOrNull(r.division_tz, r.org_tz),
+    startsAt: r.scheduled_at, timeZone: venueTzOrNull(r.org_tz),
     round: rounds.get(a.fixtureId)?.label ?? null,
   }, locale);
 }

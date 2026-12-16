@@ -10,7 +10,7 @@ import "server-only";
 //  - each side through `entrantDisplayName`, with its roster and THIS
 //    fixture's saved lineup, so a pair reads in its `pair_order` exactly as
 //    Confirm and the pad name it (fix batch 2, item 3);
-//  - the day and the times on the ORG clock (`resolveVenueTz(null, orgTz)`),
+//  - the day and the times on the ORG clock (`resolveVenueTz(orgTz)`),
 //    never a division's own tz override: the repo rule is that calendar-day
 //    math wants `orgTz` (schedule/types.ts `ScheduleSettingsOut`), and a printed
 //    sheet must not depend on the device that prints it (controller ruling
@@ -66,7 +66,7 @@ async function competitionClock(tx: Tx, competitionId: string): Promise<string> 
     from competitions c left join organizations o on o.id = c.org_id
     where c.id = ${competitionId}`;
   if (!comp) throw new HttpError(404, "competition not found");
-  return resolveVenueTz(null, comp.org_tz);
+  return resolveVenueTz(comp.org_tz);
 }
 
 /** One fixture of the competition: the board's naming columns plus what a

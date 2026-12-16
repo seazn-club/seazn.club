@@ -362,8 +362,8 @@ export async function instantiateTemplate(
         const slot = divisionScheduleDefaults(templateDivision);
         if (slot !== null) {
           await tx`
-            insert into schedule_settings (division_id, config, tz, updated_at)
-            values (${divisionId}, ${tx.json(ScheduleConfig.parse(slot) as never)}, null, now())`;
+            insert into schedule_settings (division_id, config, updated_at)
+            values (${divisionId}, ${tx.json(ScheduleConfig.parse(slot) as never)}, now())`;
         }
 
         const stageResults: FromTemplateResult["divisions"][number]["stages"] = [];

@@ -314,7 +314,7 @@ const packDivisionOf = (d: LoadedDivision): CompetitionPackDivision => ({
   id: d.id,
   name: d.name,
   sport: d.sport,
-  tz: d.settings.displayTz,
+  tz: d.settings.orgTz,
   settings: packSettingsOf(d.settings.config),
   movableIds: d.input.assignments.map((a) => a.fixture_id),
   draftPlaced: d.input.assignments.length,
@@ -605,8 +605,7 @@ export async function applyCompetitionSchedule(
     // ONE value for the whole run, from `order[0]!` exactly like
     // `siblingAssignments` above: #397/design §2.1 requires every division of
     // one competition to agree on which calendar day a fixture is on, and
-    // `settings.orgTz` (never `.displayTz`) is the field that ruling governs —
-    // a division's own display override must not move it.
+    // `settings.orgTz` is the field that ruling governs.
     const orgTz = order[0]!.settings.orgTz;
 
     // The listed fixtures WHERE THEY SIT NOW — the merged board before this

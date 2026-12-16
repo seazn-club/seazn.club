@@ -49,7 +49,7 @@ const EN = en as unknown as Record<string, string>;
 const KEPT_ONE = EN["history.danger.keptPlayed.one"]!.replace("{count}", "1");
 const DIVISIONS = [{ id: "d1", name: "Open", seq: 3 } as unknown as BoardDivision];
 const AT = (h: number) => `2026-08-05T${String(h).padStart(2, "0")}:00:00.000Z`;
-const DAY = dayKey(AT(10));
+const DAY = dayKey(AT(10), "UTC");
 
 const card = (id: string, h: number, court: string, extra: Partial<BoardFixture> = {}) =>
   ({
@@ -93,7 +93,7 @@ describe("useBoardActions — a bulk tool passes over a match that holds a resul
   it("+15m: a played refusal mid-run is passed over, the later cards still move, and the kept one is said", async () => {
     reset(["f2"]);
     const actions = driveHook(THREE);
-    await actions().shiftDay(DAY, 15);
+    await actions().shiftDay(DAY, 15, "UTC");
 
     expect(patched()).toEqual(["f1", "f2", "f3"]);
     expect(net.calls.map((c) => c.json.scheduled_at)).toEqual([
@@ -111,7 +111,7 @@ describe("useBoardActions — a bulk tool passes over a match that holds a resul
   it("+15m: a held card is never sent, and is counted as kept", async () => {
     reset();
     const actions = driveHook(THREE_HELD_MIDDLE);
-    await actions().shiftDay(DAY, 15);
+    await actions().shiftDay(DAY, 15, "UTC");
 
     expect(patched()).toEqual(["f1", "f3"]);
     expect(actions().notice).toBe(KEPT_ONE);
@@ -120,7 +120,7 @@ describe("useBoardActions — a bulk tool passes over a match that holds a resul
   it("+15m with nothing held says nothing about kept matches", async () => {
     reset();
     const actions = driveHook(THREE);
-    await actions().shiftDay(DAY, 15);
+    await actions().shiftDay(DAY, 15, "UTC");
 
     expect(patched()).toEqual(["f1", "f2", "f3"]);
     expect(actions().notice).toBeNull();
@@ -129,7 +129,7 @@ describe("useBoardActions — a bulk tool passes over a match that holds a resul
   it("two kept matches read the plural line", async () => {
     reset(["f1"]);
     const actions = driveHook(THREE_HELD_MIDDLE);
-    await actions().shiftDay(DAY, -15);
+    await actions().shiftDay(DAY, -15, "UTC");
     expect(patched()).toEqual(["f1", "f3"]);
     expect(actions().notice).toBe(EN["history.danger.keptPlayed.other"]!.replace("{count}", "2"));
   });
@@ -147,11 +147,11 @@ describe("useBoardActions — a bulk tool passes over a match that holds a resul
   it("a run that keeps nothing clears the previous run's kept line", async () => {
     reset(["f2"]);
     const actions = driveHook(THREE);
-    await actions().shiftDay(DAY, 15);
+    await actions().shiftDay(DAY, 15, "UTC");
     expect(actions().notice).toBe(KEPT_ONE);
 
     reset();
-    await actions().shiftDay(DAY, -15);
+    await actions().shiftDay(DAY, -15, "UTC");
     expect(patched()).toEqual(["f1", "f2", "f3"]);
     expect(actions().notice).toBeNull();
   });
@@ -162,7 +162,7 @@ describe("useBoardActions — a bulk tool passes over a match that holds a resul
     // the board itself — so only the run's own re-read can be counted here.
     net.refuse.set("/api/v1/fixtures/f2", () => new ApiV1Error("clash", 409, "SCHEDULE_CONFLICT", { conflicts: [] }));
     const actions = driveHook(THREE);
-    await actions().shiftDay(DAY, 15);
+    await actions().shiftDay(DAY, 15, "UTC");
 
     expect(patched()).toEqual(["f1", "f2"]);
     expect(actions().error).not.toBeNull();

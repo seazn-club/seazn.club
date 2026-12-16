@@ -227,9 +227,9 @@ export async function assessCapacityForDivision(
     // Same leaf resolveVenueTz precedence loadSettings (schedule/settings.ts) uses for
     // its own `orgTz` — reused, not re-derived, so this path cannot drift
     // from the governing-clock rule (#397) the rest of scheduling follows.
-    // Deliberately `resolveVenueTz(null, …)`, never the division's own `tz`
+    // Deliberately `resolveVenueTz(…)`, never the division's own `tz`
     // override: that field is DISPLAY only (loadSettings's own comment).
-    const tz = resolveVenueTz(null, row.timezone);
+    const tz = resolveVenueTz(row.timezone);
     const courtCalendars = await courtCalendarsForDivision(tx, divisionId, body.config.courts);
     const input = capacityInputForFixtures(
       body.fixtures,

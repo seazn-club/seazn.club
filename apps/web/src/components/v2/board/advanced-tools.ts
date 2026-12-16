@@ -44,8 +44,9 @@ export function handTimedAtRisk(
 export function dayMoveCount(
   fixtures: readonly Pick<BoardFixture, "scheduled_at" | "schedule_locked" | "status" | "held" | "bye_line">[],
   day: string,
+  tz: string,
 ): number {
   return fixtures.filter(
-    (f) => f.scheduled_at !== null && dayKey(f.scheduled_at) === day && !f.schedule_locked && boardMovable(f),
+    (f) => f.scheduled_at !== null && dayKey(f.scheduled_at, tz) === day && !f.schedule_locked && boardMovable(f),
   ).length;
 }

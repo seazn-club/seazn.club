@@ -581,7 +581,7 @@ export async function getPassPurchases(orgId: string): Promise<PassPurchaseRow[]
       hostedInvoiceUrl: invoices[i]?.hostedInvoiceUrl ?? null,
       ended: status.kind === "ended",
       status,
-      tz: resolveVenueTz(null, r.org_tz),
+      tz: resolveVenueTz(r.org_tz),
     };
   });
 }

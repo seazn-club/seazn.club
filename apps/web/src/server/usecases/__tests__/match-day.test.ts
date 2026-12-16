@@ -12,9 +12,8 @@
 //    max(planned, end of the match before) — the match before counting every competition's planned matches on a shared court
 //    (§7 "Which courts", §7.1);
 //  - needs_you is the competition desk's own Needs-you list; results_owed its `result_missing` count;
-//  - "today" is decided per match, on the day `now` falls in that match's own zone: its division's venue zone, else the
-//    organisation's, else UTC (`resolveVenueTz`, the zone the desk's match_day phase reads the same division in — controller
-//    ruling I2). The view's `date` label stays the organisation's day;
+//  - "today" is decided per match, on the day `now` falls in the organisation's zone, else UTC (`resolveVenueTz`, the zone the
+//    desk's match_day phase reads the same division in — controller ruling I2). The view's `date` label is the same day;
 //  - an archived division is gone from the competition (as on the desk, which lists live divisions only): it adds no court, no
 //    queue row, no candidate and no count (I1) — and a match of it, in play or called, holds no court and no player, for any
 //    competition (spec 2026-12-01-match-day-blockers-design.md; every read is witnessed in match-day-blockers.test.ts);
@@ -140,6 +139,7 @@ import {
   place,
   seedCompetition,
   seedDay,
+  setOrgZone,
   setStatus,
   type Comp,
   type Day,
@@ -1497,16 +1497,15 @@ describe.skipIf(!HAS_DB)("countFixturesToday", () => {
     await setStatus(playing, "in_play");
     expect(await count("2026-11-09T12:00:00.000Z")).toBe(1);
     expect((await getMatchDay(day.auth, day.comp.id, new Date("2026-11-07T12:00:00.000Z"))).fixtures_today).toBe(2);
-    // The division's own zone, once it declares one: in UTC the 23:30Z match is on the 7th too — 10:00Z, 23:30Z and the
-    // match in play.
-    await sql`update schedule_settings set tz = 'UTC' where division_id = ${day.comp.divisionId}`;
+    // The organisation's zone, once it moves to UTC: the 23:30Z match is on the 7th too — 10:00Z, 23:30Z and the match in play.
+    await setOrgZone(day.comp.divisionId, "UTC");
     expect(await count("2026-11-07T12:00:00.000Z")).toBe(3);
   });
 
-  it("each match is today on its OWN division's day: a division far from the organisation's zone counts, queues and offers its matches on its venue's date, as the desk's match_day phase reads it", async () => {
+  it("each match is today on the organisation's date: an organisation far from Amsterdam counts, queues and offers its matches on its own date, as the desk's match_day phase reads it", async () => {
     const day = await seedDay();
     const { p1, p2, p3, p4 } = pairs(day);
-    await sql`update schedule_settings set tz = 'Pacific/Auckland' where division_id = ${day.comp.divisionId}`;
+    await setOrgZone(day.comp.divisionId, "Pacific/Auckland");
     // A running division: one still in setup reads "setting up" on the desk whatever its dates.
     await sql`update divisions set status = 'active' where id = ${day.comp.divisionId}`;
     const minutesTo = (isoAt: string) => (Date.parse(isoAt) - at(0).getTime()) / 60_000;
@@ -1536,7 +1535,7 @@ describe.skipIf(!HAS_DB)("countFixturesToday", () => {
     expect((await deskPhase())?.phase).toBe("match_day");
 
     const view = await getMatchDay(day.auth, day.comp.id, now);
-    expect(view).toMatchObject({ date: "2026-11-07", tz: ORG_TZ, fixtures_today: 3 }); // the label stays the organisation's day
+    expect(view).toMatchObject({ date: "2026-11-08", tz: "Pacific/Auckland", fixtures_today: 3 }); // the label is the same day: the organisation's
     // Court 1 is free: B at its plan (minute 1320), C at max(1470, 1320 + 30) = 1470. A was yesterday in Auckland.
     expect(queueOf(courtOf(view, day.courts.c1))).toEqual([
       [B, 1320, 1320],

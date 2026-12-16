@@ -173,20 +173,17 @@ export function assertNoNewBlocking(
  * already selected the division row, and re-selecting it inside would make the
  * gate's view of the world one statement newer than the lock's.
  *
- * THE OFFICIALS SQL BUCKETS ON `settings.orgTz`, NOT `settings.displayTz`.
+ * THE OFFICIALS SQL BUCKETS ON `settings.orgTz`.
  * "Which calendar day is this fixture on" is day math, and day math runs on the
- * governing clock (#397; and `ScheduleSettingsOut` says of `displayTz` in as
- * many words: "DISPLAY ONLY. Never use it to decide which calendar day something
- * is on"). The two diverge exactly when a division carries the V305 venue
- * override — `displayTz` is division → org → UTC, `orgTz` is org → UTC — and a
- * blackout is an ORG-level record, one row per official per date, shared by
- * every division they work; bucketing it per-division made one date mean two
- * different days inside one competition. Concretely: org Europe/London,
- * division America/New_York, fixture 02:00Z on 10 Aug. The display lane files
- * it under the 9th, so a blackout on the 10th raises nothing and one on the 9th
- * raises a phantom. Pre-existing, but #230 item 2 promoted this warning from an
- * advisory badge to a PUBLISH-GATE input, so both directions now cost the
- * organiser something: a missed acknowledge step, or a spurious one.
+ * organisation's clock (#397). A blackout is an ORG-level record, one row per
+ * official per date, shared by every division they work. (A division used to be
+ * able to carry its own zone, and bucketing in it made one date mean two
+ * different days inside one competition: the organisation's zone is now the only
+ * zone, which is what keeps it that way.) Concretely: org Europe/London, a
+ * fixture 02:00Z on 10 Aug is the 10th, so a blackout on the 10th raises it and
+ * one on the 9th raises nothing. #230 item 2 promoted this warning from an
+ * advisory badge to a PUBLISH-GATE input, so a wrong day costs the organiser
+ * something: a missed acknowledge step, or a spurious one.
  * Pinned by `schedule-officials-day-zone.test.ts`, on a fixture where the two
  * zones disagree — one where they agree passes under either spelling.
  */
@@ -337,7 +334,7 @@ export async function validateScheduleIn(
     where f.division_id = ${divisionId}
       and fo.response in ('accepted','pending')
       and f.scheduled_at is not null
-      -- orgTz, NOT displayTz. See the long note above this function.
+      -- orgTz. See the long note above this function.
       -- (Backticks are banned in here: this is a tagged template.)
       and oa.date = (f.scheduled_at at time zone ${settings.orgTz})::date`;
 

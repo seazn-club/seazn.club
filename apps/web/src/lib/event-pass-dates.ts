@@ -121,7 +121,7 @@ export function passLine(input: { dict: Dict; locale: Locale; tz: string; status
  */
 export function passLineOfRow(input: { dict: Dict; locale: Locale; row: PassRowColumns & { org_tz: string | null }; now: Date }): PassLine | null {
   const { dict, locale, row, now } = input;
-  return passLine({ dict, locale, tz: resolveVenueTz(null, row.org_tz), status: passStatusOfRow(row), now });
+  return passLine({ dict, locale, tz: resolveVenueTz(row.org_tz), status: passStatusOfRow(row), now });
 }
 
 /**

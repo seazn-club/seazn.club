@@ -41,13 +41,9 @@ export default async function CompetitionSchedulePage({
   const { orgSlug, compSlug } = await params;
   const page = await requireCompetitionPage(orgSlug, compSlug, { tail: "/schedule" });
   const { auth, canEdit } = page;
-  // The GOVERNING venue clock (#448) for every absolute date/time control the
-  // board hosts, resolved the same way `loadSettings` does it server-side:
-  // org -> UTC, never the division's display override. One competition spans
-  // several divisions here, which is exactly why the DIVISION tz must not
-  // participate — the divisions would otherwise disagree about what a typed
-  // time means on a single shared grid.
-  const orgTz = resolveVenueTz(null, page.org.timezone);
+  // The ONE zone (#448): the organisation's, else UTC. Every day, time and typed date/time on this board is read in it - a division
+  // has no zone of its own, so the divisions of one competition never disagree about what a time means on the shared grid.
+  const orgTz = resolveVenueTz(page.org.timezone);
   const id = page.competition.id;
   const [competition, planKey] = await Promise.all([
     getCompetition(auth, id),

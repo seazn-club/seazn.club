@@ -186,33 +186,27 @@ function checkInstantOrder(
 export const PutScheduleSettings = z.object({
   config: ScheduleConfig,
   /**
-   * Venue-local timezone (doc 12 §6 — DST boundaries in sessionWindows).
-   *
-   * Since V305 the venue zone is set on the ORGANISATION and inherited; there
-   * is no division-level timezone control in the console any more. The column
-   * and this field survive for the divisions that already hold a value (and
-   * for platform-API clients), so this is tri-state:
-   *   omitted  → leave the division's stored value untouched (what the
-   *              console now always does — a save must never move a
-   *              division's venue zone)
-   *   null     → clear it, inherit from the org
-   *   string   → pin this division to an explicit zone
-   *
-   * A string is additionally checked against the runtime's Intl: the length
-   * bounds alone let any 1-64 character value reach the column, and the two
-   * public loaders resolve it in SQL as `coalesce(ss.tz, o.timezone, 'UTC')`,
-   * which rescues NULL only — so a junk zone stored here flows straight out
-   * to a spectator surface instead of degrading to the org's zone.
+   * Accepted and IGNORED. A division has no time zone of its own: every time is read in the ORGANISATION's zone, else UTC
+   * (set it under Settings, or with PATCH /orgs/{id}). The field stays so a client written before this change still sends a
+   * valid body; whatever it holds is never stored and never read.
    */
-  tz: z.string().min(1).max(64).refine(isValidIana, { message: "Unknown timezone" }).nullish(),
+  tz: z
+    .string()
+    .min(1)
+    .max(64)
+    .refine(isValidIana, { message: "Unknown timezone" })
+    .nullish()
+    .describe(
+      "Ignored. A division has no time zone of its own: its times are read in the organisation's time zone, else UTC. Set the organisation's with PATCH /orgs/{id}.",
+    ),
 }).superRefine(checkInstantOrder);
 export type PutScheduleSettings = z.infer<typeof PutScheduleSettings>;
 
 export const ScheduleSettings = z.object({
   division_id: Uuid,
   config: ScheduleConfig,
-  /** RESOLVED venue zone (V305): stored division tz → org timezone → 'UTC'. */
-  tz: z.string(),
+  /** The organisation's time zone, else 'UTC' — the zone every time of this division is read in. */
+  tz: z.string().describe("The organisation's time zone, else UTC. Every time of this division is read in it."),
   updated_at: z.string(),
 });
 

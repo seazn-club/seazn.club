@@ -290,7 +290,7 @@ export async function competitionsFixturesToday(
   return withRoundOpensToday(auth.orgId, now, async (tx, opens) => {
     const [org] = await tx<{ timezone: string | null }[]>`select timezone from organizations where id = ${auth.orgId}`;
     const orgTz = org?.timezone ?? null;
-    const tz = resolveVenueTz(null, orgTz);
+    const tz = resolveVenueTz(orgTz);
     const { day } = todayIn(tz, now);
     const read =
       competitionIds.length === 0

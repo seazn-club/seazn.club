@@ -198,6 +198,11 @@ export async function place(day: Day, fixtureId: string, minutes: number | null,
      where id = ${fixtureId}`;
 }
 
+/** Move a division's ORGANISATION to `tz`: a division has no zone of its own, so this is the one zone every division of it reads. */
+export async function setOrgZone(divisionId: string, tz: string): Promise<void> {
+  await sql`update organizations set timezone = ${tz} where id = (select org_id from divisions where id = ${divisionId})`;
+}
+
 export async function setStatus(fixtureId: string, status: string): Promise<void> {
   await sql`update fixtures set status = ${status} where id = ${fixtureId}`;
 }

@@ -200,7 +200,7 @@ export async function buildCartMail(
       payPageUrl,
       payDeadline: group.expires_at,
       // The deadline is written in the organiser's own zone, the status page's spelling (polish wave P3, W4).
-      timeZone: resolveVenueTz(null, ctx.org_timezone),
+      timeZone: resolveVenueTz(ctx.org_timezone),
       statusUrl,
       refCode: group.ref_code,
       instructionsRef,
@@ -500,7 +500,7 @@ export async function paymentReminderMessage(
         method: o.method,
         payPageUrl: o.payPageUrl,
         payDeadline: o.payDeadline,
-        timeZone: resolveVenueTz(null, ctx.org_timezone),
+        timeZone: resolveVenueTz(ctx.org_timezone),
         // Final fix round F: every reminder prints the reference (the sweep's card reminders too). B5 T18: a reminder is about ONE entry,
         // so it is THIS entry's reference, read off the row here and nowhere else: a caller no longer passes one, so the organiser's manual
         // reminder and the sweep's two passes cannot quote different strings for the same entry.

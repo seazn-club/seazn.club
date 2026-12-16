@@ -36,6 +36,8 @@ vi.mock("@/server/usecases/card-stats", () => ({
 vi.mock("@/server/usecases/match-day", () => ({
   competitionsFixturesToday: async () => ({ day: "2026-11-08", tz: "UTC", counts: new Map(), next: new Map() }),
 }));
+// The time zone note is its own concern (server/usecases/org-time-zone-note.ts); this page test is about something else.
+vi.mock("@/server/usecases/org-time-zone-note", () => ({ timeZoneNoteFor: vi.fn(async () => null) }));
 vi.mock("@/lib/db", () => ({
   sql: (strings: TemplateStringsArray | unknown[]) =>
     !Array.isArray(strings) || !("raw" in strings) ? { __fragment: strings } : Promise.resolve([]),

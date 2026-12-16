@@ -301,7 +301,7 @@ export async function tvTodayOf(competitionId: string, orgTz: string | null, now
   const days = new Map(
     (await sql.begin((tx) => divisionDays(tx, orgTz, now, tx`d.competition_id = ${competitionId}`))).map((d) => [d.division_id, d]),
   );
-  const timeZone = (divisionId: string): string => days.get(divisionId)?.tz ?? resolveVenueTz(null, orgTz);
+  const timeZone = (divisionId: string): string => days.get(divisionId)?.tz ?? resolveVenueTz(orgTz);
   return {
     isToday: (divisionId, at) => {
       const day = days.get(divisionId);

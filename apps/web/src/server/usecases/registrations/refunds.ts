@@ -365,7 +365,7 @@ export interface ResolvedRefundPolicy {
  *
  * `startsOn` is a DATE column (`competitions.starts_on`, no time-of-day) and
  * carries no zone of its own — `tz` resolves the fallback in the
- * COMPETITION's governing clock (`resolveVenueTz(null, organizations.timezone)`,
+ * COMPETITION's governing clock (`resolveVenueTz(organizations.timezone)`,
  * the same "orgTz, never a division's own schedule_settings.tz" rule
  * `loadSettings`/`zoned-datetime.ts` document for every other value derived
  * from a competition- rather than division-scoped field): `starts_on`

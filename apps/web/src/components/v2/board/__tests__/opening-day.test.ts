@@ -47,12 +47,13 @@ describe("openingDay", () => {
 });
 
 describe("startDayOf", () => {
-  it("keeps a plain date as it is, and reads an instant on the board's own clock", () => {
+  it("keeps a plain date as it is, and reads an instant on the organisation's clock", () => {
     // A date-only value is a calendar day, not an instant: running it through `new Date` reads it as UTC midnight and
     // names the PREVIOUS day anywhere west of Greenwich.
-    expect(startDayOf("2026-12-20")).toBe("2026-12-20");
-    expect(startDayOf(new Date(2026, 11, 21, 9, 30).toISOString())).toBe("2026-12-21");
-    expect(startDayOf(null)).toBeNull();
-    expect(startDayOf("")).toBeNull();
+    expect(startDayOf("2026-12-20", "Pacific/Kiritimati")).toBe("2026-12-20");
+    // 10:30 UTC on the 20th is 00:30 on the 21st at UTC+14: the organisation's day, whatever zone this test process is in.
+    expect(startDayOf("2026-12-20T10:30:00.000Z", "Pacific/Kiritimati")).toBe("2026-12-21");
+    expect(startDayOf(null, "UTC")).toBeNull();
+    expect(startDayOf("", "UTC")).toBeNull();
   });
 });

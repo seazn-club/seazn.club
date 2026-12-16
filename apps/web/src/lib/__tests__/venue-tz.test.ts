@@ -22,33 +22,22 @@ const CONFIG = {
   sessionWindows: [],
 };
 
-describe("resolveVenueTz — venue lane precedence", () => {
-  it("keeps an existing per-division tz even though the UI can no longer set one", () => {
-    // The load-bearing case. Org says Madrid; this division was pinned to
-    // Chennai before V305 and must stay there.
-    expect(resolveVenueTz("Asia/Kolkata", "Europe/Madrid")).toBe("Asia/Kolkata");
+describe("resolveVenueTz — the organisation's zone", () => {
+  it("is the organisation's zone", () => {
+    expect(resolveVenueTz("Europe/Madrid")).toBe("Europe/Madrid");
   });
 
-  it("inherits the org timezone when the division has none", () => {
-    expect(resolveVenueTz(null, "Europe/Madrid")).toBe("Europe/Madrid");
-    expect(resolveVenueTz(undefined, "Europe/Madrid")).toBe("Europe/Madrid");
-  });
-
-  it("falls back to UTC when neither is set", () => {
-    expect(resolveVenueTz(null, null)).toBe("UTC");
-  });
-
-  it("skips blank or unknown zones rather than trusting them", () => {
-    expect(resolveVenueTz("  ", "Europe/Madrid")).toBe("Europe/Madrid");
-    expect(resolveVenueTz("Mars/Olympus_Mons", "Europe/Madrid")).toBe("Europe/Madrid");
-    expect(resolveVenueTz("Mars/Olympus_Mons", "Nowhere/Nothing")).toBe("UTC");
+  it("falls back to UTC when the organisation has none, or one Intl does not know", () => {
+    expect(resolveVenueTz(null)).toBe("UTC");
+    expect(resolveVenueTz(undefined)).toBe("UTC");
+    expect(resolveVenueTz("Mars/Olympus_Mons")).toBe("UTC");
   });
 
   it("never consults the personal lane (a London organiser can play in Malaga)", () => {
     // pickTimezone is the PERSONAL lane and takes the user's own zone; the
     // venue lane must produce a different answer from the same inputs.
     expect(pickTimezone("Europe/London", null)).toBe("Europe/London");
-    expect(resolveVenueTz(null, "Europe/Madrid")).toBe("Europe/Madrid");
+    expect(resolveVenueTz("Europe/Madrid")).toBe("Europe/Madrid");
   });
 });
 

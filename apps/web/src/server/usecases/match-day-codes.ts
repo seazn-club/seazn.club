@@ -135,7 +135,7 @@ export async function competitionZone(auth: AuthCtx, competitionId: string): Pro
   if (!row || row.org_id !== auth.orgId) throw new HttpError(404, "competition not found");
   // Plan decision (MD-1 globals): one zone per code, the competition's — the org's venue zone. A competition whose
   // divisions sit in different zones is not handled in v1.
-  return resolveVenueTz(null, row.timezone);
+  return resolveVenueTz(row.timezone);
 }
 
 const YMD = /^\d{4}-\d{2}-\d{2}$/;

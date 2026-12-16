@@ -9,7 +9,7 @@ import { pickTimezone, TZ_COOKIE } from "@/lib/tz";
  *   2. seazn_tz cookie (browser-detected, so anonymous / not-yet-set users
  *      still resolve to their real zone server-side)
  *   3. 'UTC'
- * Personal-lane renders use this; the venue lane keeps schedule_settings.tz.
+ * Personal-lane renders use this; the venue lane is the organisation's zone (`resolveVenueTz`).
  */
 export async function resolveTimezone(): Promise<string> {
   const [user, jar] = await Promise.all([getCurrentUser(), cookies()]);

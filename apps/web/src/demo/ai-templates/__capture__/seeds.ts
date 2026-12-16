@@ -105,9 +105,9 @@ async function setScheduleSettings(
   config: DemoScheduleConfig,
 ): Promise<void> {
   await sql`
-    insert into schedule_settings (division_id, config, tz, updated_at)
-    values (${divisionId}, ${sql.json(config as Parameters<typeof sql.json>[0])}, ${TZ}, now())
-    on conflict (division_id) do update set config = excluded.config, tz = excluded.tz`;
+    insert into schedule_settings (division_id, config, updated_at)
+    values (${divisionId}, ${sql.json(config as Parameters<typeof sql.json>[0])}, now())
+    on conflict (division_id) do update set config = excluded.config`;
 }
 
 /**

@@ -274,7 +274,7 @@ type FixtureRaw = {
   /** Rebase ruling D3: that abandon is the organiser's online No result (the noResult probe) - already the settle. */
   no_result: boolean;
 };
-type SettingsRaw = { division_id: string; tz: string | null; match_minutes: number | null };
+type SettingsRaw = { division_id: string; match_minutes: number | null };
 /** F4 (#707 Task 4) — fixtures with a non-declined scoring official, read
  *  once per competition (no N+1). Same rule as `hasAssignedScorer`: only an
  *  explicit `declined` means nobody is coming. */
@@ -598,7 +598,7 @@ export async function getCompetitionDesk(
     }
     const settings = ids.length
       ? await tx<SettingsRaw[]>`
-          select division_id, tz, (config ->> 'matchMinutes')::int as match_minutes
+          select division_id, (config ->> 'matchMinutes')::int as match_minutes
             from schedule_settings where division_id = any(${ids})`
       : [];
     const fixturesWithOfficial = ids.length
@@ -706,7 +706,7 @@ export async function getCompetitionDesk(
         withdrawalOwed.push({ division_id: c.division_id, name: c.name });
       }
     }
-    return { orgTz: resolveVenueTz(null, org?.timezone), stages, fixtures, settings, fixturesWithOfficial, fixturesWithLink, fixturesToday, lateWaiting, lateUnplaced, withdrawalOwed };
+    return { orgTz: resolveVenueTz(org?.timezone), stages, fixtures, settings, fixturesWithOfficial, fixturesWithLink, fixturesToday, lateWaiting, lateUnplaced, withdrawalOwed };
   });
   const fixturesWithScorer = new Set([...fixturesWithOfficial, ...fixturesWithLink].map((a) => a.fixture_id));
   // T16 fix round 1, R4 (D12): which online rounds are open. stage_round_opens is SEALED (no app_user grant), so it is
@@ -730,15 +730,10 @@ export async function getCompetitionDesk(
     const s = stats.get(d.id);
     const st = settings.find((x) => x.division_id === d.id);
     const matchMinutes = st?.match_minutes ?? defaultMatchMinutes();
-    // H1 fix (final review round 3, Critical — corrected ruling): resolved
-    // ONCE per division and reused for BOTH the phase input's bucketing zone
-    // and the row's own display_tz below — the same value division-status-
-    // line.ts's `whenLabel` already prints in. `resolveVenueTz`'s own
-    // precedence (division tz -> org tz -> UTC) IS the "venue zone, org as
-    // fallback" rule H1 asks for; the bug was never in this function, it was
-    // in division-phase.ts's caller passing the bare org zone instead of
-    // this resolved value.
-    const displayTz = resolveVenueTz(st?.tz, orgTz);
+    // ONE zone for every division: the organisation's (`orgTz`, already resolved above, else UTC). A division has no zone of its
+    // own, so the phase input's bucketing zone and the row's display_tz below are the same value, and so is the zone of every
+    // other division in this desk.
+    const displayTz = orgTz;
     // `seedingSourceReady` resolves `{stage: "previous"}` by seq within the
     // SAME division and refuses any explicit source outside it, so scoping
     // the list here is exactly what it expects and keeps a sibling
@@ -1042,9 +1037,8 @@ export function competitionPhase(desk: CompetitionDesk): CompetitionPillPhase {
   // used to end "the org zone governs day-bucketing, never a label" — a ruling
   // RETIRED by H1 and corrected here in fix round F, minor 2. The rule now is
   // ONE zone per fixture: a fixture's day is its VENUE's day, the display
-  // zone, for BOTH bucketing and printing. The org zone is the FALLBACK
-  // `resolveVenueTz` reaches for when a division has no venue zone of its own
-  // — never a second authority.)
+  // zone, for BOTH bucketing and printing. Since the organisation's zone is the
+  // only zone, the display zone IS the organisation's.)
   const dated = divisions
     .map((d) => {
       const at = nextFutureAt(d.next, desk.now);

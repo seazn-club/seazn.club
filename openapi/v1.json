@@ -43965,7 +43965,8 @@
                           "additionalProperties": false
                         },
                         "tz": {
-                          "type": "string"
+                          "type": "string",
+                          "description": "The organisation's time zone, else UTC. Every time of this division is read in it."
                         },
                         "updated_at": {
                           "type": "string"
@@ -45400,6 +45401,7 @@
                     "additionalProperties": false
                   },
                   "tz": {
+                    "description": "Ignored. A division has no time zone of its own: its times are read in the organisation's time zone, else UTC. Set the organisation's with PATCH /orgs/{id}.",
                     "anyOf": [
                       {
                         "type": "string",
@@ -46684,7 +46686,8 @@
                           "additionalProperties": false
                         },
                         "tz": {
-                          "type": "string"
+                          "type": "string",
+                          "description": "The organisation's time zone, else UTC. Every time of this division is read in it."
                         },
                         "updated_at": {
                           "type": "string"

@@ -41,7 +41,7 @@ export interface EmbedPayload {
   entrants: PublicEntrant[];
   /** Sponsor rows (v10) — data only; embed RENDERING of sponsors is v12. */
   sponsors: ResolvedSponsor[];
-  /** Venue zone (V305): division override → org timezone → UTC. */
+  /** Venue zone (V305): the organisation's timezone, else UTC. */
   tz: string;
 }
 
@@ -169,11 +169,10 @@ export async function embedDivisionData(divisionId: string): Promise<EmbedResolu
       // masking, not even by youth. Reuses the SAME shared helper rather
       // than a parallel implementation.
       .then((rows) => maskPublicEntrantNames(rows, division)),
-    // Venue lane (V305): the division's override, else the org's timezone.
+    // Venue lane: the organisation's timezone (a division has none of its own).
     sql<{ tz: string }[]>`
-      select coalesce(ss.tz, o.timezone, 'UTC') as tz
+      select coalesce(o.timezone, 'UTC') as tz
       from divisions d
-      left join schedule_settings ss on ss.division_id = d.id
       left join organizations o on o.id = d.org_id
       where d.id = ${divisionId}`,
   ]);

@@ -6,7 +6,7 @@ import { randomBytes, randomUUID } from "node:crypto";
 import { afterAll, beforeAll, expect, vi } from "vitest";
 import { sql } from "@/lib/db";
 import { createQuickMatchAnyFormat } from "@/server/usecases/__tests__/_quick-match-knockout";
-import { at, seedCompetition as seedCompetitionRaw, seedDay as seedDayRaw, setStatus, type Day, type Pair } from "@/server/usecases/__tests__/_match-day-seed";
+import { at, seedCompetition as seedCompetitionRaw, seedDay as seedDayRaw, setOrgZone, setStatus, type Day, type Pair } from "@/server/usecases/__tests__/_match-day-seed";
 import { hardDeleteQuickMatchCompetition } from "@/server/usecases/quick-match-delete";
 import { resolveQuickMatchToken } from "@/server/usecases/quick-match-home";
 import { hashVisitorKey, mintVisitorKey } from "@/server/usecases/quick-match-tokens";
@@ -103,8 +103,9 @@ export const wholeCellOf = (wall: { courts: CourtView[] }, courtName: string): C
   return wall.courts.find((c) => c.courtName === courtName)!;
 };
 
-/** A division's own zone, as its schedule settings say it. */
-export const setZone = (divisionId: string, tz: string) => sql`update schedule_settings set tz = ${tz} where division_id = ${divisionId}`;
+/** The zone of the organisation a division belongs to: a division has no zone of its own, so this is the one zone every division of
+ *  it (and every court of it) reads. */
+export const setZone = setOrgZone;
 
 /** Register the lifecycle every court view test file needs: the device-link key a quick match's create seals with, the system badminton
  *  variant, the quick matches this file made (hard-deleted after), and the shared sql client closed at the end. Call ONCE, at the top

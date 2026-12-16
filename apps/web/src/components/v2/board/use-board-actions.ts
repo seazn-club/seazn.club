@@ -217,7 +217,8 @@ export interface BoardActions {
   /** The last competition-wide publish's per-division report, or `null` before
    *  one is made and after any write that could have changed the answer. */
   publishAllOutcome: PublishAllOutcome | null;
-  shiftDay: (day: string, minutes: number) => Promise<void>;
+  /** Move every unlocked, movable match of `day` — a day key on the organisation's clock `tz` — by `minutes`. */
+  shiftDay: (day: string, minutes: number, tz: string) => Promise<void>;
   queueValidate: () => void;
 }
 
@@ -865,9 +866,9 @@ export function useBoardActions(
   );
 
   const shiftDay = useCallback(
-    (day: string, minutes: number) =>
+    (day: string, minutes: number, tz: string) =>
       bulkMove((f) =>
-        dayKey(f.scheduled_at as string) !== day || f.schedule_locked
+        dayKey(f.scheduled_at as string, tz) !== day || f.schedule_locked
           ? null
           : {
               scheduled_at: new Date(

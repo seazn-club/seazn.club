@@ -79,9 +79,11 @@ function redact(pack: unknown): unknown {
 async function setSettings(auth: AuthCtx, divisionId: string): Promise<string[]> {
   const courts = await seedCourts(auth.orgId, 2);
   await sql`
-    insert into schedule_settings (division_id, config, tz, updated_at)
-    values (${divisionId}, ${sql.json(settingsConfig(courts))}, ${TZ}, now())
-    on conflict (division_id) do update set config = excluded.config, tz = excluded.tz`;
+    insert into schedule_settings (division_id, config, updated_at)
+    values (${divisionId}, ${sql.json(settingsConfig(courts))}, now())
+    on conflict (division_id) do update set config = excluded.config`;
+  // The zone is the organisation's: a division has none of its own.
+  await sql`update organizations set timezone = ${TZ} where id = ${auth.orgId}`;
   return courts;
 }
 
@@ -310,11 +312,11 @@ describe.skipIf(!HAS_DB)("buildOfficialsPack (v4/03 §2)", () => {
     expect(ref.blackout_dates).toEqual(["2026-08-02"]);
     expect(ref.entrant_ids.length).toBe(2);
     expect(ref.max_per_day).toBe(3);
-    // Every fixture carries a time with the division tz offset (BST = +01:00).
+    // Every fixture carries a time with the organisation's offset (BST = +01:00).
     expect(a.fixtures.length).toBe(RR);
-    // `tz` is the DIVISION override; `org_tz` is the governing clock (#448).
+    // `tz` and `org_tz` are the one zone: the organisation's (#448).
     expect(a.division.tz).toBe(TZ);
-    expect(typeof a.division.org_tz).toBe("string");
+    expect(a.division.org_tz).toBe(TZ);
     expect(a.fixtures.every((f) => /[+-]\d{2}:\d{2}$/.test(f.start_at))).toBe(true);
     expect(a.fixtures.some((f) => f.start_at.endsWith("+01:00"))).toBe(true);
     // The solver draft is present and only ever assigns a referee.
@@ -325,10 +327,7 @@ describe.skipIf(!HAS_DB)("buildOfficialsPack (v4/03 §2)", () => {
     expect(a.prior).toBeNull();
   });
 
-  it("org_tz is the ORG zone and the division override never leaks into it (#448)", async () => {
-    // This division pins schedule_settings.tz = Europe/London. Point the ORG
-    // somewhere else: the pack must keep rendering in the division zone while
-    // reporting the org zone as the governing clock for day math.
+  it("moving the organisation's zone moves the pack's zone and every timestamp with it (#448)", async () => {
     const board = await seedOfficialsBoard();
     await sql`
       update organizations set timezone = 'America/Los_Angeles' where id = ${board.auth.orgId}`;
@@ -336,10 +335,11 @@ describe.skipIf(!HAS_DB)("buildOfficialsPack (v4/03 §2)", () => {
       instruction: "x",
       policy: POLICY,
     });
-    expect(p.division.tz).toBe(TZ); // display, unchanged by the org zone
+    expect(p.division.tz).toBe("America/Los_Angeles");
     expect(p.division.org_tz).toBe("America/Los_Angeles");
-    // timestamps still carry the DISPLAY offset (BST), not the org's
-    expect(p.fixtures.some((f) => f.start_at.endsWith("+01:00"))).toBe(true);
+    // Los Angeles is on PDT (-07:00) in August, not London's +01:00.
+    expect(p.fixtures.length).toBeGreaterThan(0);
+    expect(p.fixtures.every((f) => f.start_at.endsWith("-07:00"))).toBe(true);
   });
 
   it("a dry-run schedule overrides the persisted slot for a fixture", async () => {

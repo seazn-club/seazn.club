@@ -387,21 +387,19 @@ describe.skipIf(!HAS_DB)("prepareYoutubeBroadcast — a new broadcast (spec §6.
     }
     expect(checked).toBe(4);
 
-    // The venue zone decides the clock: the same instant in Tokyo reads 23:30, not 14:30. (A fresh world: a fixture's broadcast is
+    // The organisation's zone decides the clock: the same instant in Tokyo reads 23:30, not 14:30. (A fresh world: a fixture's broadcast is
     // reused, so its description is only written once.)
     const w2 = await world(2);
     const descOf2 = async (f: string): Promise<string[]> =>
       w2.fake.inspectBroadcast((await row((await must(prep(w2, f))).broadcastId)).yt_broadcast_id!)!.description.split("\n\n")[0]!.split("\n");
     const [tokyoFx, bareFx] = w2.fixtures as [string, string];
-    await sql`update organizations set default_locale = 'nl', timezone = 'Europe/London' where id = ${w2.orgId}`;
+    await sql`update organizations set default_locale = 'nl', timezone = 'Asia/Tokyo' where id = ${w2.orgId}`;
     await sql`update fixtures set scheduled_at = ${startsAt}, venue = 'Hall 2' where id in ${sql([tokyoFx, bareFx])}`;
-    await sql`insert into schedule_settings (division_id, tz) select division_id, 'Asia/Tokyo' from fixtures where id = ${tokyoFx}
-              on conflict (division_id) do update set tz = excluded.tz`;
     const tokyo = (await descOf2(tokyoFx))[3]!;
     expect(tokyo).toMatch(/23:30/);
     expect(tokyo).not.toMatch(/14:30/);
 
-    // No timezone anywhere (org null, no division override) → the time line is left out, never guessed in UTC; no venue → no venue line.
+    // No timezone (the organisation has none) → the time line is left out, never guessed in UTC; no venue → no venue line.
     await sql`delete from schedule_settings where division_id = (select division_id from fixtures where id = ${bareFx})`;
     await sql`update organizations set timezone = null where id = ${w2.orgId}`;
     await sql`update fixtures set venue = null where id = ${bareFx}`;
@@ -440,19 +438,6 @@ describe.skipIf(!HAS_DB)("prepareYoutubeBroadcast — a new broadcast (spec §6.
     const hidden = await lines(priv);
     expect(hidden, "private competition: no venue").not.toContain("Hall 2");
     expect(hidden[hidden.length - 1], "private competition: the time stays").toMatch(/2026/);
-  });
-
-  it("T5 fix (M2): a junk division timezone falls through to a valid org timezone and the time still prints (never UTC-by-guess)", async () => {
-    const w = await world(1);
-    const f = w.fixtures[0]!;
-    await sql`update organizations set timezone = 'Europe/London' where id = ${w.orgId}`;
-    await sql`update fixtures set scheduled_at = '2026-06-05T14:30:00Z' where id = ${f}`;
-    await sql`insert into schedule_settings (division_id, tz) select division_id, 'Not/AZone' from fixtures where id = ${f}
-              on conflict (division_id) do update set tz = excluded.tz`;
-    const last = w.fake.inspectBroadcast((await row((await must(prep(w, f))).broadcastId)).yt_broadcast_id!)!.description
-      .split("\n\n")[0]!.split("\n").pop()!;
-    expect(last).toMatch(/15:30|3:30\sPM/);   // June: London is BST (UTC+1), so 14:30 UTC reads 15:30
-    expect(last).not.toMatch(/14:30|2:30\sPM/);
   });
 
   it("S2 (owner 2026-10-29): the Powered-by paragraph is shown for EVERY org — a dashboard.branding org (which removed the public footer's badge) gets it too, before and after a plan change; an unbranded org beside it still gets it (checked === 4)", async () => {

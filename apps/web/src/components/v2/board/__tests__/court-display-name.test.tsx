@@ -75,6 +75,7 @@ describe("courtDisplayName", () => {
 });
 
 const agendaProps = {
+  tz: "UTC",
   divisionNames: {},
   entrantNames: { e1: "Ada", e2: "Bea" },
   feedLabels: {},
@@ -115,6 +116,7 @@ describe("BoardAgenda court caption", () => {
 });
 
 const lanesProps = {
+  tz: "UTC",
   day: "2026-08-01",
   divisions: [{ id: "d1", name: "Open", slug: "open", status: "active", seq: 1 }],
   entrantNames: { e1: "Ada", e2: "Bea" },

@@ -247,7 +247,7 @@ describe("a board write clears the previous run's report", () => {
     expect(actions().lastRun).not.toBeNull();
     net.calls = [];
 
-    await actions().shiftDay(dayKey(AT), 15);
+    await actions().shiftDay(dayKey(AT, "UTC"), 15, "UTC");
 
     expect(patches()).toHaveLength(1);
     expect(actions().lastRun).toBeNull();

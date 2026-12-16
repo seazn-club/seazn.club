@@ -9,6 +9,9 @@ import {
   setFixtureStatusSql,
   setZoneSplitSql,
   setDateTime,
+  activeOrgIdFromRequest,
+  orgTimezoneSql,
+  withDb,
   expectNoHorizontalScroll,
   addEntrantsViaApi,
   seedVenueWithCourts,
@@ -216,7 +219,13 @@ test("the run sheet groups by venue day and prints the day, the time and the pit
   // the real clock at which this case behaves differently.
   const now = Date.now();
   const tz = middayZoneFor(now);
-  const { divisionId, fixtureIds } = await seedRunSheetDivision(request, { tz });
+  // A division has no zone of its own: the sheet reads the ORGANISATION's, so the midday zone is put on the (shared) org, and put back from
+  // the file's `afterEach` hook - registered BEFORE the write, never a `finally` (a timeout skips it).
+  const orgId = await activeOrgIdFromRequest(request);
+  const previousZone = await orgTimezoneSql(orgId);
+  pendingOrgTzRestore = () => withDb((sql) => sql`update organizations set timezone = ${previousZone} where id = ${orgId}`).then(() => undefined);
+  await withDb((sql) => sql`update organizations set timezone = ${tz} where id = ${orgId}`);
+  const { divisionId, fixtureIds } = await seedRunSheetDivision(request);
   expect(fixtureIds.length, "seed produced no fixtures — setup failed, not the sheet").toBeGreaterThanOrEqual(3);
   // The seed's whole safety argument in one assertion, printed: "now" must
   // really be near the middle of the venue-zone day, or the flat ±90-minute
@@ -561,94 +570,6 @@ test.describe("zone-split cases — they share organizations.timezone", () => {
     );
   });
 
-  // Fix round 4 — the zone note, both directions.
-  //
-  // Round 3 added it unconditionally, saying only which zone the input accepts.
-  // Two problems, both about whether an organiser keeps reading it: it fired on
-  // every division, including the majority where `orgTz === tz` and there is
-  // nothing to disambiguate (a note that speaks when it has nothing to say
-  // trains people to stop reading it), and it never said that the ROW
-  // redisplays in a different zone, which is the actual confusion — a typed
-  // 15:00 reappearing as 04:00 with no visible cause reads as data loss.
-  //
-  // This is also where `orgTz` gets its teeth. The editor's initial VALUE is
-  // no longer read from the fixture (see run-sheet-row.tsx: the ladder only
-  // opens this editor for a fixture with no time at all, so that read was dead
-  // code), so the note is the one place `orgTz` is observable in the DOM.
-  // Pinned as an exact sentence built from the dictionary's own string, not a
-  // substring check — a containment assertion cannot tell "enter in NY, shown
-  // in Tokyo" from the swapped, exactly-wrong "enter in Tokyo, shown in NY".
-  //
-  // This case lives in ZONE_SPLIT_CASES (serial) with the fix-round-3 write
-  // test, and it SETS the org zone rather than reading it — see that describe's
-  // own header for why a read-based expectation cannot work here.
-  test("fix round 4: the set-time zone note names both clocks, and only appears when they differ", async ({
-    page,
-    request,
-  }) => {
-    const openEditor = async (divisionId: string, fixtureNo: number) => {
-      await page.goto(await divisionPath(request, divisionId, "?tab=fixtures"));
-      const row = page.locator(`[data-fixture-no="${fixtureNo}"]`);
-      await row.locator('[data-row-action="set_time"]').click();
-      await expect(row.getByTestId("run-sheet-set-time-editor")).toBeVisible();
-      return row;
-    };
-
-    // Phase 1 — the two zones DISAGREE. `fixtureNo: -1` matches no real row,
-    // so the helper's "null every OTHER fixture" clause leaves every fixture
-    // unscheduled, which is the state "Set time" needs to be reachable at all.
-    const differing = await seedRunSheetDivision(request);
-    expect(differing.fixtureIds.length, "seed produced no fixtures — setup failed, not the sheet").toBeGreaterThanOrEqual(
-      1,
-    );
-    const noA = (await apiJson<{ fixture_no: number }>(request, `/api/v1/fixtures/${differing.fixtureIds[0]!}`)).data!
-      .fixture_no;
-    // Registered for `afterEach`, never a `finally` — a Playwright timeout
-    // skips `finally` entirely and would leave the shared org mutated. And
-    // registered from INSIDE the helper, before its first write (round 5).
-    await setZoneSplitSql({
-      divisionId: differing.divisionId,
-      orgTz: ORG_TZ,
-      divisionTz: "Asia/Tokyo",
-      fixtureNo: -1,
-      at: "2030-01-01T00:00:00.000Z",
-      registerRestore: (undo) => {
-        pendingOrgTzRestore = undo;
-      },
-    });
-    const rowA = await openEditor(differing.divisionId, noA);
-    const note = rowA.getByTestId("run-sheet-set-time-zone-note");
-    await expect(note).toBeVisible();
-    const seen = (await note.textContent())?.trim() ?? "";
-    // Built from the SHIPPED English string, so the copy has exactly one
-    // authority and a reworded note moves this expectation with it.
-    const expected = UI_EN["runsheet.setTime.zoneNote"]!.replace("{orgTz}", ORG_TZ).replace("{tz}", "Asia/Tokyo");
-    console.log(`zone note (orgTz=${ORG_TZ}, tz=Asia/Tokyo):`, JSON.stringify(seen));
-    expect(seen).toBe(expected);
-    // The sentence must actually change when the two zones swap places, or a
-    // reversed note would pass this case.
-    expect(expected).not.toBe(
-      UI_EN["runsheet.setTime.zoneNote"]!.replace("{orgTz}", "Asia/Tokyo").replace("{tz}", ORG_TZ),
-    );
-
-    // Phase 2 — the two zones AGREE, on a SECOND division of this test's own,
-    // whose venue zone is set to the SAME `ORG_TZ` the org is already on. No
-    // further org write: the column keeps the one value every test in this
-    // describe puts there, so nothing here can contradict its neighbour.
-    // Every absence below is paired with a positive twin (the editor and its
-    // date input are visible), because `toHaveCount(0)` is equally satisfied
-    // by a page that failed to render the editor at all.
-    const matching = await seedRunSheetDivision(request, { tz: ORG_TZ });
-    const noB = (await apiJson<{ fixture_no: number }>(request, `/api/v1/fixtures/${matching.fixtureIds[0]!}`)).data!
-      .fixture_no;
-    const rowB = await openEditor(matching.divisionId, noB);
-    const editorText = (await rowB.getByTestId("run-sheet-set-time-editor").textContent())?.trim() ?? "";
-    console.log(`editor text when orgTz === tz === ${ORG_TZ}:`, JSON.stringify(editorText.slice(0, 40)), "…");
-    await expect(rowB.getByTestId("run-sheet-set-time-editor")).toBeVisible();
-    await expect(rowB.locator('input[type="date"]')).toBeVisible();
-    await expect(rowB.getByTestId("run-sheet-set-time-zone-note")).toHaveCount(0);
-  });
-
   // FIX ROUND 5 — THE TEST THAT COULD NOT EXIST BEFORE THIS ROUND.
   //
   // Round 4 deleted the editor's `orgTz` READ as dead code, correctly: with
@@ -739,13 +660,11 @@ test.describe("zone-split cases — they share organizations.timezone", () => {
     );
     // THE PIN: the field is seeded in `orgTz`.
     expect(`${shown.date}T${shown.time}`).toBe(expectedInput);
-    // And the ROW is displaying the other zone, so this case witnesses the
-    // asymmetry rather than a division where it cannot arise. `toHaveText`
-    // rather than a `textContent()` read: `ClientTime` starts as an empty
-    // string and fills in on mount, so a single read can catch it pre-
-    // hydration and pass or fail on timing rather than on the zone.
-    expect(display.inTz, "the two zones must render differently, or this proves nothing").not.toBe(display.inOrgTz);
-    await expect(row.getByTestId("run-sheet-edit-time")).toHaveText(display.inTz);
+    // And the ROW displays in the same zone - the organisation's, the only one (a division has none of its own, so the stored Tokyo
+    // above is not read). `toHaveText` rather than a `textContent()` read: `ClientTime` starts as an empty string and fills in on mount,
+    // so a single read can catch it pre-hydration and pass or fail on timing rather than on the zone.
+    expect(display.inTz, "the zones must render differently, or this proves nothing").not.toBe(display.inOrgTz);
+    await expect(row.getByTestId("run-sheet-edit-time")).toHaveText(display.inOrgTz);
   });
 
   // ADJUDICATED FIX — a CANCELLED edit survived in the field.

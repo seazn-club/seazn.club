@@ -52,6 +52,8 @@ import {
 import { feedLabels, type FeedRow } from "@/lib/schedule-board";
 import { UpgradeGate } from "@/components/upgrade-gate";
 import { ScheduleTabs, parseScheduleTab } from "@/components/v2/board/schedule-tabs";
+import { OrgTimeZoneNote } from "@/components/org-time-zone-note";
+import { timeZoneNoteFor } from "@/server/usecases/org-time-zone-note";
 import { resolveLocale } from "@/lib/resolve-locale";
 import { msgFor } from "@/lib/messages-i18n";
 import { resolveSlotLabel } from "@/lib/slot-label";
@@ -85,17 +87,14 @@ export default async function DivisionSchedulePage({
   const tab = parseScheduleTab(sp.tab);
   const page = await requireDivisionPage(orgSlug, compSlug, divSlug, { tail: "/schedule", search: searchOf(sp) });
   const { auth, canEdit } = page;
-  // The GOVERNING venue clock (#448), resolved exactly as `loadSettings` does
-  // it server-side — `resolveVenueTz(null, org.timezone)`, org → UTC, with the
-  // division's own `tz` deliberately excluded so a display override cannot
-  // change what a typed time MEANS. Every absolute date/time control below
-  // reads and writes on it. It is NOT `settings.tz`, which is the display lane.
+  // The ONE zone (#448), resolved exactly as `loadSettings` does it server-side - `resolveVenueTz(org.timezone)`, org -> UTC. A division
+  // has no zone of its own, so this is also `settings.tz`. Every absolute date/time control below, every day on the board and every
+  // time shown reads and writes on it.
   //
-  // Taken from the membership already loaded for this page rather than from the
-  // settings payload: `ScheduleSettingsWire` intentionally omits `orgTz`, and
-  // widening the wire to carry it would be a public API change for a value the
-  // page can resolve locally from the same source of truth.
-  const orgTz = resolveVenueTz(null, page.org.timezone);
+  // Taken from the membership already loaded for this page rather than from the settings payload, which carries it as `tz`.
+  const orgTz = resolveVenueTz(page.org.timezone);
+  // The same note as the organisation's landing page, while no time zone is set: every time on this tab is read in UTC until then.
+  const zoneNote = await timeZoneNoteFor(auth, page.org, canEdit);
   const id = page.division.id;
   const division = await getDivision(auth, id);
   // #230 item 4: officials data is read by the Officials tab, and nothing else
@@ -330,6 +329,8 @@ export default async function DivisionSchedulePage({
           }}
         />
 
+        {zoneNote && <OrgTimeZoneNote orgId={zoneNote.orgId} example={zoneNote.example} />}
+
         {tab === "board" && (
           <>
             {!boardEditable && canEdit && !billingFrozen && (
@@ -529,6 +530,7 @@ export default async function DivisionSchedulePage({
           scheduleLocked={division.schedule_locked}
           canEdit={canEdit && !billingFrozen}
           viewerPlan={viewerPlan}
+          tz={orgTz}
         />
         )}
       </main>

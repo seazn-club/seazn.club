@@ -1028,15 +1028,14 @@ export async function queueSuspensionConfirmed(tx: Tx, suspensionId: string): Pr
   >`
     select s.org_id, u.id as user_id, u.email, o.name as org_name, o.default_locale, d.name as division_name,
            s.reason, s.matches_total,
-           -- the venue lane (V305), as the officials' notice reads it: division override → org timezone → UTC
-           coalesce(ss.tz, o.timezone, 'UTC') as venue_tz,
+           -- the venue lane (V305), as the officials' notice reads it: the organisation's timezone, else UTC
+           coalesce(o.timezone, 'UTC') as venue_tz,
            s.id, s.person_id, s.entrant_id, s.status, s.decided_at, s.fixture_id, s.matches_served, s.division_id
     from suspensions s
     join persons p on p.id = s.person_id
     join users u on u.id = p.user_id and u.deleted_at is null
     join divisions d on d.id = s.division_id
     join organizations o on o.id = s.org_id
-    left join schedule_settings ss on ss.division_id = s.division_id
     where s.id = ${suspensionId}`;
   if (!r?.email) return null;
   const locale = await recipientLocale(tx, { pick: null, userId: r.user_id, orgDefault: r.default_locale });

@@ -169,24 +169,16 @@ describe.skipIf(!HAS_DB)("GET /public/fixtures/{id}/overlay", () => {
     expect(body.data?.venueTz).toBe("UTC");
   });
 
-  it("the division's schedule_settings override beats the organisation's zone", async () => {
-    // Review 2026-09-09 (I4): nothing exercised `ss.tz` through the loader, so
-    // blanking that column in load.ts's read stayed green everywhere — the
-    // exact sibling of the `org_tz` defect mutant 6 found. `tz` is
-    // `not null default 'UTC'` (V114:48), so the row must carry a REAL zone:
-    // inserting the default would assert the org-fallback branch by accident.
-    const { fixtureId, divisionId, orgId } = await seedFixture({ orgTz: "Asia/Kolkata" });
+  it("a division stored with 'UTC' in a Madrid organisation reads Madrid", async () => {
+    // An old `schedule_settings` row that holds a zone of its own must not shadow the organisation's.
+    const { fixtureId, divisionId, orgId } = await seedFixture({ orgTz: "Europe/Madrid" });
     await sql`
       insert into schedule_settings (division_id, org_id, tz)
-      values (${divisionId}, ${orgId}, 'Europe/Amsterdam')
+      values (${divisionId}, ${orgId}, 'UTC')
       on conflict (division_id) do update set tz = excluded.tz`;
     const { status, body } = await read(await GET(req(fixtureId, "/overlay"), ctx(fixtureId)));
     expect(status).toBe(200);
-    expect(
-      body.data?.venueTz,
-      "a London organiser running an event in Malaga — the venue lane's reason to exist",
-    ).toBe("Europe/Amsterdam");
-    expect(body.data?.venueTz).not.toBe("Asia/Kolkata");
+    expect(body.data?.venueTz).toBe("Europe/Madrid");
   });
 
   it("a fixture with REAL events runs the cached fold; a football goal alone puts no clock on air (S2-5 ruling 110)", async () => {

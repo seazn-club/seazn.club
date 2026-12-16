@@ -879,7 +879,7 @@ async function officialDutyRows(
 ): Promise<OfficialDutyRow[]> {
   const rows = await tx<Omit<OfficialDutyRow, "court_name">[]>`
     select o.id as official_id, o.display_name as official_name,
-           f.scheduled_at::text as scheduled_at, coalesce(ss.tz, vorg.timezone, 'UTC') as venue_tz, f.court_id,
+           f.scheduled_at::text as scheduled_at, coalesce(vorg.timezone, 'UTC') as venue_tz, f.court_id,
            c.name as comp_name, d.name as div_name,
            fo.role_key, fo.response,
            h.display_name as home, a.display_name as away,
@@ -889,7 +889,6 @@ async function officialDutyRows(
     join fixtures f on f.id = fo.fixture_id
     join divisions d on d.id = f.division_id
     join competitions c on c.id = d.competition_id
-    left join schedule_settings ss on ss.division_id = d.id
     left join organizations vorg on vorg.id = d.org_id
     left join entrants h on h.id = f.home_entrant_id
     left join entrants a on a.id = f.away_entrant_id

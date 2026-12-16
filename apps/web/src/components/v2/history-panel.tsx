@@ -4,6 +4,7 @@
 // named checkpoints + restore, division freeze/scope locks, and the guarded
 // "danger zone" clear — deliberately at the bottom, away from Schedule
 // controls (18 May ask).
+import { DEFAULT_TZ } from "@/lib/tz";
 import { useCallback, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { apiV1, ApiV1Error } from "@/lib/client-v1";
@@ -103,11 +104,15 @@ export function HistoryPanel({
   scheduleLocked,
   canEdit,
   viewerPlan,
+  tz = DEFAULT_TZ,
 }: {
   divisionId: string;
   scheduleLocked: boolean;
   canEdit: boolean;
   viewerPlan: ViewerPlan;
+  /** The ORGANISATION's zone (`settings.orgTz`): the clock every entry here is read on, the same as the board's, never the
+   *  browser's. Absent reads as UTC (an organisation with no zone set). */
+  tz?: string;
 }) {
   const msg = useMsg();
   const locale = useLocaleOrDefault();
@@ -370,7 +375,7 @@ export function HistoryPanel({
                     <span className="text-xs text-slate-400">{msg("history.notUndoable")}</span>
                   )}
                   <time className="ml-auto text-xs text-slate-400">
-                    {new Date(e.created_at).toLocaleTimeString()}
+                    {new Date(e.created_at).toLocaleTimeString(undefined, { timeZone: tz })}
                   </time>
                 </li>
               ))}
@@ -559,7 +564,7 @@ export function HistoryPanel({
                                 </span>
                               )}
                               <time className="ml-auto whitespace-nowrap text-[10.5px] text-slate-600">
-                                {new Date(cp.created_at).toLocaleString()}
+                                {new Date(cp.created_at).toLocaleString(undefined, { timeZone: tz })}
                               </time>
                               {canEdit && (
                                 <button

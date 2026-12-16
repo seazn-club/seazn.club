@@ -3,6 +3,7 @@
 // without React or a DB.
 import type { Conflict } from "@seazn/engine/scheduling";
 import { GRID_FLOOR_MINUTES } from "@seazn/engine/scheduling/grid-step";
+import { zonedTimeToUtc } from "@seazn/engine/scheduling/tz";
 import type { ScheduleConflict } from "@/server/api-v1/schemas";
 import type { SlotLabel } from "@/server/usecases/stage-seeding";
 import {
@@ -170,11 +171,17 @@ export function seatLabel(
   return stored ?? feed?.[seat] ?? null;
 }
 
-/** Day key (YYYY-MM-DD, local) for grouping assignments into board days. */
-export function dayKey(isoOrDate: string | Date): string {
-  const d = new Date(isoOrDate);
-  const pad = (n: number) => String(n).padStart(2, "0");
-  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+/** Day key (YYYY-MM-DD) of an instant on the ORGANISATION's clock — `tz` is `settings.orgTz`, never the browser's. The board's day
+ *  tabs, grid rows, week view and "today" all group by this, so the same match is on the same day for whoever opens the board. It
+ *  was the browser's own clock before (a time zone note's whole point is that it is not). Empty for an unparseable instant. */
+export function dayKey(isoOrDate: string | Date, tz: string): string {
+  return zonedDateInput(isoOrDate, tz);
+}
+
+/** The grid's default span for `day` (a day key) on `tz`'s wall clock: 08:00 to 22:00, as instants. A day's hours are resolved
+ *  on that day's own offset, so a day the clocks change still opens at 08:00 on the wall. */
+export function boardDayBounds(day: string, tz: string): { from: number; to: number } {
+  return { from: zonedTimeToUtc(day, "08:00", tz), to: zonedTimeToUtc(day, "22:00", tz) };
 }
 
 /** Slot rows for a day grid: starts every `slotMinutes` from `fromMs` up to

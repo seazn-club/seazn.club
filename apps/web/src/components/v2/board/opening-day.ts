@@ -14,7 +14,7 @@ export interface OpeningDayInput {
   divisionStart: string | null;
   /** The competition's start day, or null when it has none. */
   competitionStart: string | null;
-  /** Today, in the zone the board draws its days in. */
+  /** Today, on the organisation's clock — the zone the board draws its days in. */
   today: string;
 }
 
@@ -26,18 +26,18 @@ export function openingDay(i: OpeningDayInput): string {
 
 /** A start as a day key. A plain date (`2026-12-20`, how a competition's own days arrive) already is one: reading it as
  *  an instant makes it UTC midnight and names the day before, anywhere west of Greenwich. An instant is read on the
- *  board's own clock, as every other day on the board is (`dayKey`). */
-export function startDayOf(value: string | null | undefined): string | null {
+ *  organisation's clock `tz`, as every other day on the board is (`dayKey`). */
+export function startDayOf(value: string | null | undefined, tz: string): string | null {
   if (value === null || value === undefined || value === "") return null;
-  return /^\d{4}-\d{2}-\d{2}$/.test(value) ? value : dayKey(value);
+  return /^\d{4}-\d{2}-\d{2}$/.test(value) ? value : dayKey(value, tz);
 }
 
 const noSubscription = () => () => {};
 
-/** Today in the board's day zone, or `null` on the server and while the page hydrates. `new Date()` in a render would
- *  differ between the server's render and the browser's (a different zone, or a second either side of midnight), and a
- *  hydration mismatch is what that costs. A caller opens on the day it can decide without today and moves to the
- *  opening day on the render after hydration, once. */
-export function useToday(): string | null {
-  return useSyncExternalStore(noSubscription, () => dayKey(new Date()), () => null);
+/** Today on the organisation's clock `tz`, or `null` on the server and while the page hydrates. `new Date()` in a render would
+ *  differ between the server's render and the browser's (a second either side of midnight), and a hydration mismatch is what
+ *  that costs. A caller opens on the day it can decide without today and moves to the opening day on the render after
+ *  hydration, once. The snapshot is a string, so the same day is the same value on every read and the store stays quiet. */
+export function useToday(tz: string): string | null {
+  return useSyncExternalStore(noSubscription, () => dayKey(new Date(), tz), () => null);
 }

@@ -2,7 +2,7 @@ import "server-only";
 // Match Day: which courts a competition lists (§7 "Which courts"; #93), and the rows that list is read from. ONE reader, so the
 // board (match-day.ts `readBoard`) and the streaming desk's court list (court-streams.ts `listCourtStreams`) cannot disagree
 // about the competition's courts: they used to read the rule over inputs of their own (the desk counted any match scheduled
-// today, archived divisions included, in the organisation's zone; the board counts live divisions, each in its own zone), so the
+// today, archived divisions included, in the organisation's zone; the board counts live divisions), so the
 // desk could miss a court the board listed, and "Show court QR" failed for it.
 //
 //  - `readCourtSet` is the first half of `readBoard`: the competition, its live divisions and their days, this competition's
@@ -38,7 +38,6 @@ interface DivisionRow {
   name: string;
   sport_key: string;
   required_court_tags: string[];
-  tz: string | null;
 }
 
 /** One of this competition's matches, as the board reads it. Exported for the Match Day code's day read
@@ -119,18 +118,18 @@ export async function readCourtSet(
       from competitions c join organizations o on o.id = c.org_id
      where c.id = ${competitionId}`;
   if (!comp) throw new HttpError(404, "competition not found");
-  const tz = resolveVenueTz(null, comp.org_tz);
+  const tz = resolveVenueTz(comp.org_tz);
   const { day } = todayIn(tz, now); // the label: the organisation's day
 
   // The competition's live divisions, as `listDivisions` lists them (not archived; created_at, id), each with its candidate
   // courts, match length and day. An archived division is not in the competition any more (I1).
   const divisions = await tx<DivisionRow[]>`
-    select d.id, d.name, d.sport_key, d.required_court_tags, ss.tz
-      from divisions d left join schedule_settings ss on ss.division_id = d.id
+    select d.id, d.name, d.sport_key, d.required_court_tags
+      from divisions d
      where d.competition_id = ${competitionId} and d.archived_at is null
      order by d.created_at, d.id`;
   const liveDivisions = new Set(divisions.map((d) => d.id));
-  const compDays = divisions.map((d) => ({ division_id: d.id, ...todayIn(resolveVenueTz(d.tz, comp.org_tz), now) }));
+  const compDays = divisions.map((d) => ({ division_id: d.id, ...todayIn(tz, now) }));
   const minutesByDivision = new Map<string, number>();
   const pickedCourts: { id: string; courts: readonly string[]; requiredTags: readonly string[] }[] = [];
   for (const d of divisions) {

@@ -261,7 +261,7 @@ async function planForCompetition(
   const capacityImpossible: { id: string; name: string; report: CapacityReport }[] = [];
   await withTenant(auth.orgId, async (tx) => {
     const [org] = await tx<{ timezone: string | null }[]>`select timezone from organizations where id = ${auth.orgId}`;
-    const orgTz = resolveVenueTz(null, org?.timezone ?? null);
+    const orgTz = resolveVenueTz(org?.timezone ?? null);
     // id/ext_key/winner_to_fixture (same three columns rowToRuleFixture
     // renames, schedule/) are what let this guard's forcedDemand floor
     // (fixture_on_date/fixture_on_weekday) resolve at all — without them
@@ -292,7 +292,7 @@ async function planForCompetition(
       // the new competition-guard tests this review round added — made
       // this guard a permanent no-op: every division always resolved to a
       // skipped assessment, regardless of how oversubscribed it was.
-      const slotConfig = { ...toSlotConfig({ division_id: id, config: parsed.data, displayTz: orgTz, orgTz, updated_at: "" }, Date.now()), tz: orgTz };
+      const slotConfig = { ...toSlotConfig({ division_id: id, config: parsed.data, orgTz, updated_at: "" }, Date.now()), tz: orgTz };
       // The identity half comes from the ONE shared builder, not a second
       // literal. `capacityInputForFixtures` needs exactly the facts a
       // `RuleFixture` already carries — id, extKey, poolId, winnerTo — so

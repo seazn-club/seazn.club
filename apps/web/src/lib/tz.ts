@@ -33,36 +33,28 @@ export function pickTimezone(
 }
 
 /**
- * VENUE-lane precedence (V305): the division's own `schedule_settings.tz`
- * override, else the organisation's `organizations.timezone`, else UTC.
+ * VENUE-lane precedence: the ORGANISATION's `organizations.timezone`, else UTC.
+ *
+ * A division has no zone of its own (owner, 2026-12-15): it reads the
+ * organisation's. `schedule_settings.tz` is still a column on old rows, but
+ * nothing reads it any more and nothing writes it.
  *
  * Deliberately separate from `pickTimezone` (the PERSONAL lane): a
  * London-based organiser can run an event in Malaga, so the venue zone must
- * never fall back to `users.timezone` or the browser cookie. An existing
- * per-division value always wins — inheritance only fills the gap.
+ * never fall back to `users.timezone` or the browser cookie.
  */
-export function resolveVenueTz(
-  divisionTz: string | null | undefined,
-  orgTz: string | null | undefined,
-): string {
-  if (isValidIana(divisionTz)) return divisionTz;
-  if (isValidIana(orgTz)) return orgTz;
-  return DEFAULT_TZ;
+export function resolveVenueTz(orgTz: string | null | undefined): string {
+  return isValidIana(orgTz) ? orgTz : DEFAULT_TZ;
 }
 
-/** The same venue-lane precedence as `resolveVenueTz`, but null instead of UTC when neither zone is valid: a caller that would
- *  rather print nothing than a guessed clock (a broadcast description's time line) asks this. */
-export function venueTzOrNull(
-  divisionTz: string | null | undefined,
-  orgTz: string | null | undefined,
-): string | null {
-  if (isValidIana(divisionTz)) return divisionTz;
-  if (isValidIana(orgTz)) return orgTz;
-  return null;
+/** The same venue-lane rule as `resolveVenueTz`, but null instead of UTC when the organisation has no valid zone: a caller that
+ *  would rather print nothing than a guessed clock (a broadcast description's time line) asks this. */
+export function venueTzOrNull(orgTz: string | null | undefined): string | null {
+  return isValidIana(orgTz) ? orgTz : null;
 }
 
 // Queries that must bucket/format in-database mirror this precedence inline as
-// `coalesce(ss.tz, o.timezone, 'UTC')` (a raw string helper cannot be spliced
+// `coalesce(o.timezone, 'UTC')` (a raw string helper cannot be spliced
 // into postgres.js tagged templates — it would be sent as a bind parameter).
 
 // The zone LIST used to live here as `listTimezones()`, reading

@@ -6,6 +6,15 @@ export const metadata: Metadata = { title: "Changelog & versioning" };
 // and dated; this page IS the versioning promise (v3/08 §3).
 const ENTRIES: { date: string; title: string; lines: string[] }[] = [
   {
+    date: "2026-12-16",
+    title: "A division has no time zone of its own: the organisation's is the only one",
+    lines: [
+      "Changed: PUT /divisions/{id}/schedule-settings still accepts `tz`, and ignores it. It is no longer stored. A division's times are read in the organisation's time zone, else UTC. Set the organisation's with PATCH /orgs/{id} and `timezone`.",
+      "Changed: `tz` in the response of GET and PUT /divisions/{id}/schedule-settings is the organisation's time zone, else UTC, whatever an older division had saved.",
+      "These land in v1 in place: no client outside the web app uses the API yet.",
+    ],
+  },
+  {
     date: "2026-12-15",
     title: "A database blip answers 503 TEMPORARILY_UNAVAILABLE, with a Retry-After",
     lines: [

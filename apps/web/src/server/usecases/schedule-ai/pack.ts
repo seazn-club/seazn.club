@@ -285,12 +285,10 @@ export async function buildSchedulePack(
     if (!division) throw new HttpError(404, "division not found");
     const settings = await loadSettings(tx, divisionId);
     const config = settings.config;
-    // ONE clock (#397, design §2.1). `settings.displayTz` stays available as the
-    // division's DISPLAY zone — it is what `pack.division.tz` carries — but
-    // every instant below is rendered in, and every calendar question answered
-    // in, the ORGANISATION zone.
-    const tz = settings.displayTz;
+    // ONE clock (#397, design §2.1): the ORGANISATION zone. Every instant below is rendered in, and every calendar question
+    // answered in, it; `pack.division.tz` carries the same value.
     const orgTz = settings.orgTz;
+    const tz = orgTz;
     const clock = makeClock(opts.now, orgTz);
     const courts = [...config.courts];
     const matchMinutes = config.matchMinutes;

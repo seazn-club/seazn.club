@@ -23,7 +23,6 @@ import { invalidateOrgEntitlements } from "@/lib/entitlements";
 import type { MessageKey } from "@/lib/messages";
 import { msgFor } from "@/lib/messages-i18n";
 import { resolveSlotLabel } from "@/lib/slot-label";
-import { resolveVenueTz } from "@/lib/tz";
 import { setOrgPlan } from "@/lib/__tests__/_billing-group";
 import type { AuthCtx } from "@/server/api-v1/auth";
 import { appendEvent } from "@/server/engine-db/append-event";
@@ -777,12 +776,17 @@ describe.skipIf(!HAS_DB)("readPlayerUpcoming against real Postgres", () => {
     expect(byId(await read(scene.ko.id), scene.f.koFlipFinal).opponentLabel).toBe(expected);
   });
 
-  it("each row carries ITS division's venue zone", async () => {
+  it("every row carries the organisation's venue zone, not the zone an old division row holds", async () => {
     const rows = await read(scene.cur.id);
-    expect(byId(rows, scene.f.bo).tz).toBe("America/New_York");
-    expect(byId(rows, scene.f.ned).tz).toBe("Asia/Kolkata");
-    const [ss] = await sql<{ tz: string }[]>`select tz from schedule_settings where division_id = ${scene.doublesDivisionId}`;
-    expect(byId(rows, scene.f.pair).tz).toBe(resolveVenueTz(ss?.tz ?? null, "Europe/London"));
+    // Premise: two of these divisions DO hold another zone (seeded above); none of it is read.
+    const stored = await sql<{ tz: string }[]>`
+      select ss.tz from schedule_settings ss join divisions d on d.id = ss.division_id
+       where d.org_id = (select org_id from competitions where id = ${scene.cur.id})
+         and ss.tz in ('America/New_York', 'Asia/Kolkata')`;
+    expect(stored.length).toBe(2);
+    expect(byId(rows, scene.f.bo).tz).toBe("Europe/London");
+    expect(byId(rows, scene.f.ned).tz).toBe("Europe/London");
+    expect(byId(rows, scene.f.pair).tz).toBe("Europe/London");
   });
 
   it("getPublicPlayerUpcoming reads for the GATE's org, competition and player", async () => {

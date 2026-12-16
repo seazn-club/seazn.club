@@ -27,7 +27,8 @@ import { track, EVENTS } from "@/lib/analytics";
 import { useHydrated, useLocalStorageItem, useMediaQuery, writeLocalStorageItem } from "@/lib/use-client-snapshot";
 import { useMsg, useLocale, usePlural } from "@/components/i18n/dict-provider";
 import type { MessageKey } from "@/lib/messages";
-import { dayKey, daySlots, type FeedLabelPair } from "@/lib/schedule-board";
+import { boardDayBounds, dayKey, daySlots, type FeedLabelPair } from "@/lib/schedule-board";
+import { addYmdDays, isoFromZonedParts, zonedTimeInput } from "@/lib/zoned-datetime";
 import { openingDay, startDayOf, useToday } from "@/components/v2/board/opening-day";
 import type { Currency } from "@/lib/currency";
 import { dayLabel, dayWeekday, dayDateShort, timeLabel } from "@/lib/day-label";
@@ -531,12 +532,9 @@ interface Props {
   realtimeCompetitionId: string;
 }
 
-/** Advance a YYYY-MM-DD key by n days (noon anchor dodges DST/midnight edges). */
-function addDaysKey(key: string, n: number): string {
-  const d = new Date(`${key}T12:00:00`);
-  d.setDate(d.getDate() + n);
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
-}
+/** Advance a YYYY-MM-DD key by n calendar days. Zone-free: a day key carries no zone, so a day is exactly one day here, whatever
+ *  the browser or the organisation is on. */
+const addDaysKey = addYmdDays;
 
 export function ScheduleBoard({
   divisions,
@@ -579,6 +577,9 @@ export function ScheduleBoard({
   const searchParams = useSearchParams();
   const single = divisions.length === 1 ? divisions[0] : null;
   const cfg = settings.config;
+  // ONE zone for the whole board: the organisation's. Day tabs, grid rows, week view, "today" and every time shown read on it, so
+  // the same match is on the same day and at the same time for whoever opens the board, wherever their browser is.
+  const tz = settings.orgTz;
   const multi = divisions.length > 1;
 
   // AI schedule console. A one-division board opens the per-division wizard
@@ -1028,21 +1029,21 @@ export function ScheduleBoard({
   }, []);
 
   // ------------------------------------------------------------ day tabs
-  const competitionStartDay = useMemo(() => startDayOf(competitionStart), [competitionStart]);
+  const competitionStartDay = useMemo(() => startDayOf(competitionStart, tz), [competitionStart, tz]);
   const days = useMemo(() => {
-    const set = new Set(scheduled.map((f) => dayKey(f.scheduled_at as string)));
+    const set = new Set(scheduled.map((f) => dayKey(f.scheduled_at as string, tz)));
     // A proposal may place fixtures on days the board has none yet.
-    for (const g of ghosts ?? []) set.add(dayKey(new Date(g.at).toISOString()));
-    if (set.size === 0 && cfg.startAt) set.add(dayKey(cfg.startAt));
+    for (const g of ghosts ?? []) set.add(dayKey(new Date(g.at).toISOString(), tz));
+    if (set.size === 0 && cfg.startAt) set.add(dayKey(cfg.startAt, tz));
     // An empty board opens on the competition's first day (`openingDay`), so that day has to be one of the board's own: a
     // tab that is not in the list is never re-derived when the list changes (below), and the board would keep showing an
     // empty day after Auto-schedule filled the others.
     if (set.size === 0 && competitionStartDay) set.add(competitionStartDay);
-    if (set.size === 0) set.add(dayKey(new Date()));
+    if (set.size === 0) set.add(dayKey(new Date(), tz));
     return [...set].sort();
-  }, [scheduled, ghosts, cfg.startAt, competitionStartDay]);
+  }, [scheduled, ghosts, cfg.startAt, competitionStartDay, tz]);
   // The days that hold a match: `openingDay`'s first two steps. Ghosts are a proposal, not a match.
-  const matchDays = useMemo(() => [...new Set(scheduled.map((f) => dayKey(f.scheduled_at as string)))].sort(), [scheduled]);
+  const matchDays = useMemo(() => [...new Set(scheduled.map((f) => dayKey(f.scheduled_at as string, tz)))].sort(), [scheduled, tz]);
   /**
    * The selected day tab, and the day LIST it was selected against.
    *
@@ -1086,13 +1087,13 @@ export function ScheduleBoard({
   // The FIRST choice of day (batch Task 14, #94): today when today has a match. Today is not known while the server
   // renders and the page hydrates (`useToday`), so the board first opens on `days[0]` as it always did and moves once,
   // on the render after, and only if nobody has picked a day in between. Every later change of day is the rules above.
-  const today = useToday();
+  const today = useToday(tz);
   const [openingChosen, setOpeningChosen] = useState(false);
   if (!openingChosen && today !== null) {
     setOpeningChosen(true);
     const opening = openingDay({
       matchDays,
-      divisionStart: startDayOf(cfg.startAt),
+      divisionStart: startDayOf(cfg.startAt, tz),
       competitionStart: competitionStartDay,
       today,
     });
@@ -1102,15 +1103,15 @@ export function ScheduleBoard({
   // Week view spans the division's own schedule dates first, then the
   // competition dates, then the scheduled fixtures' range — min four days.
   const weekDays = useMemo(() => {
-    const keys = scheduled.map((f) => dayKey(f.scheduled_at as string)).sort();
+    const keys = scheduled.map((f) => dayKey(f.scheduled_at as string, tz)).sort();
     const start =
-      (cfg.startAt && dayKey(cfg.startAt)) ||
+      (cfg.startAt && dayKey(cfg.startAt, tz)) ||
       competitionStartDay ||
       keys[0] ||
-      dayKey(new Date());
+      dayKey(new Date(), tz);
     const candidatesEnd = [
-      cfg.endAt ? dayKey(cfg.endAt) : null,
-      startDayOf(competitionEnd),
+      cfg.endAt ? dayKey(cfg.endAt, tz) : null,
+      startDayOf(competitionEnd, tz),
       keys[keys.length - 1] ?? null,
     ].filter((k): k is string => k !== null && k >= start).sort();
     let end = candidatesEnd[candidatesEnd.length - 1] ?? start;
@@ -1119,7 +1120,7 @@ export function ScheduleBoard({
     const out: string[] = [];
     for (let d = start; d <= end && out.length < 90; d = addDaysKey(d, 1)) out.push(d);
     return out;
-  }, [scheduled, competitionStartDay, competitionEnd, cfg.startAt, cfg.endAt]);
+  }, [scheduled, competitionStartDay, competitionEnd, cfg.startAt, cfg.endAt, tz]);
 
   // Courts: configured list plus anything already used on the board or proposed
   // by a ghost, so a proposal's court always has a column. Pure/exported (see
@@ -1239,12 +1240,12 @@ export function ScheduleBoard({
         setPickedId(null);
         setAnnounce(
           court
-            ? msg("board.announce.scheduledCourt", { title, time: timeLabel(atIso), court })
-            : msg("board.announce.scheduledNoCourt", { title, time: timeLabel(atIso) }),
+            ? msg("board.announce.scheduledCourt", { title, time: timeLabel(atIso, tz), court })
+            : msg("board.announce.scheduledNoCourt", { title, time: timeLabel(atIso, tz) }),
         );
       }
     },
-    [actions, entrantNames, feedLabels, msg, pickedFixture],
+    [actions, entrantNames, feedLabels, msg, pickedFixture, tz],
   );
 
   // Take the picked card off the board. Deliberately NOT `place(null, null)`:
@@ -1364,7 +1365,7 @@ export function ScheduleBoard({
     (fixtureId: string) => {
       const f = actions.board.find((x) => x.id === fixtureId);
       if (!f) return;
-      if (f.scheduled_at !== null) setDay(dayKey(f.scheduled_at as string));
+      if (f.scheduled_at !== null) setDay(dayKey(f.scheduled_at as string, tz));
       setPanelOpen(false);
       setHighlightId(fixtureId);
       if (highlightTimer.current) clearTimeout(highlightTimer.current);
@@ -1375,7 +1376,7 @@ export function ScheduleBoard({
           ?.scrollIntoView({ block: "center", behavior: "smooth" });
       });
     },
-    [actions.board],
+    [actions.board, tz],
   );
 
   // ------------------------------------------------------------ grid math
@@ -1392,11 +1393,11 @@ export function ScheduleBoard({
   // `daySlots` returns zero rows, and the organiser gets a blank grid over a
   // fully scheduled board with no error anywhere.
   const matchMinutes = Number.isFinite(cfg.matchMinutes) ? cfg.matchMinutes : slotMinutes;
-  const dayFixtures = scheduled.filter((f) => dayKey(f.scheduled_at as string) === day);
+  const dayFixtures = scheduled.filter((f) => dayKey(f.scheduled_at as string, tz) === day);
   // Ghosts on this day drive the grid layout while a proposal is on screen.
-  const dayGhosts = ghosts ? ghosts.filter((g) => dayKey(new Date(g.at).toISOString()) === day) : null;
-  const dayStartDefault = new Date(`${day}T08:00`).getTime();
-  const dayEndDefault = new Date(`${day}T22:00`).getTime();
+  const dayGhosts = ghosts ? ghosts.filter((g) => dayKey(new Date(g.at).toISOString(), tz) === day) : null;
+  // The grid's default span is 08:00 to 22:00 on the organisation's wall clock, so a drop on the "09:00" row stores 09:00 there.
+  const { from: dayStartDefault, to: dayEndDefault } = boardDayBounds(day, tz);
   const times = dayGhosts
     ? dayGhosts.map((g) => g.at)
     : dayFixtures.map((f) => new Date(f.scheduled_at as string).getTime());
@@ -1408,10 +1409,10 @@ export function ScheduleBoard({
   const slots = daySlots(gridFrom, gridTo, slotMinutes);
 
   // What the whole-day shift will move on the day shown: `bulkMove` reads the full board, so this does too.
-  const shiftCount = dayMoveCount(actions.board, day);
+  const shiftCount = dayMoveCount(actions.board, day, tz);
   // Of the day the open dialog names, not the day shown behind it.
   const lockedOnDay = actions.board.filter(
-    (f) => f.schedule_locked && f.scheduled_at !== null && dayKey(f.scheduled_at) === shiftPending?.day && boardMovable(f),
+    (f) => f.schedule_locked && f.scheduled_at !== null && dayKey(f.scheduled_at, tz) === shiftPending?.day && boardMovable(f),
   ).length;
 
   // Auto-schedule's button, first in the Advanced panel's joined group, whatever the stage holds.
@@ -2052,6 +2053,7 @@ export function ScheduleBoard({
           {density === "board" && view === "day" && (
             <BoardGrid
               day={day}
+              tz={tz}
               slots={slots}
               slotMinutes={slotMinutes}
               courts={courts}
@@ -2080,6 +2082,7 @@ export function ScheduleBoard({
 
           {density === "board" && view === "week" && (
             <WeekView
+              tz={tz}
               weekDays={weekDays}
               scheduled={scheduled}
               cfgStartAt={cfg.startAt ?? null}
@@ -2096,6 +2099,7 @@ export function ScheduleBoard({
 
           {density === "agenda" && (
             <BoardAgenda
+              tz={tz}
               fixtures={dayFixtures}
               divisionNames={divisionNames}
               entrantNames={entrantNames}
@@ -2117,6 +2121,7 @@ export function ScheduleBoard({
           {density === "lanes" && (
             <BoardLanes
               day={day}
+              tz={tz}
               divisions={visibleDivisions}
               fixtures={dayFixtures}
               entrantNames={entrantNames}
@@ -2352,7 +2357,7 @@ export function ScheduleBoard({
         onConfirm={() => {
           const p = shiftPending;
           setPendingAction(null);
-          if (p) void actions.shiftDay(p.day, p.minutes);
+          if (p) void actions.shiftDay(p.day, p.minutes, tz);
         }}
         onCancel={() => setPendingAction(null)}
       >
@@ -2424,6 +2429,7 @@ export function ScheduleBoard({
       {aiOpen && single && (
         <AiConsole
           key={single.id}
+          tz={tz}
           divisionId={single.id}
           expectedSeq={single.seq}
           aiAllowed={aiAllowed}
@@ -2448,7 +2454,7 @@ export function ScheduleBoard({
             // Jump to the earliest day the proposal touches so the ghosts show.
             if (plan && plan.proposal.length > 0) {
               const earliest = Math.min(...plan.proposal.map((p) => new Date(p.scheduled_at).getTime()));
-              setDay(dayKey(new Date(earliest).toISOString()));
+              setDay(dayKey(new Date(earliest).toISOString(), tz));
             }
           }}
           onPulse={pulse}
@@ -2485,6 +2491,7 @@ export function ScheduleBoard({
 // Week view (cross-day drag) — behaviour unchanged from the pre-v3 board.
 // Exported for its test only (schedule-board-week-held.test.tsx).
 export function WeekView({
+  tz,
   weekDays,
   scheduled,
   cfgStartAt,
@@ -2497,6 +2504,8 @@ export function WeekView({
   multi,
   onMove,
 }: {
+  /** The ORGANISATION's zone (`settings.orgTz`): the days, the times and "today" all read on it, never the browser's. */
+  tz: string;
   weekDays: string[];
   scheduled: BoardFixture[];
   cfgStartAt: string | null;
@@ -2519,11 +2528,11 @@ export function WeekView({
   function moveToDay(fixtureId: string, targetDay: string) {
     const f = scheduled.find((x) => x.id === fixtureId);
     if (!f || !boardMovable(f)) return;
-    if (f.scheduled_at && dayKey(f.scheduled_at as string) === targetDay) return;
-    const src = f.scheduled_at ? new Date(f.scheduled_at) : cfgStartAt ? new Date(cfgStartAt) : null;
-    const hh = src ? String(src.getHours()).padStart(2, "0") : "09";
-    const mm = src ? String(src.getMinutes()).padStart(2, "0") : "00";
-    const iso = new Date(`${targetDay}T${hh}:${mm}:00`).toISOString();
+    if (f.scheduled_at && dayKey(f.scheduled_at as string, tz) === targetDay) return;
+    // The same wall-clock time on the target day, on the organisation's clock (so a day with the clocks changed still lands on it).
+    const from = f.scheduled_at ?? cfgStartAt;
+    const hhmm = from ? zonedTimeInput(from, tz) : "09:00";
+    const iso = isoFromZonedParts(targetDay, hhmm, tz) as string;
     // P9: the court must come from `court_id`. `court_label` is FROZEN — no
     // writer has touched it since the cutover — so reading it here made every
     // week-view day-drag fall through to `courts[0]`, silently REASSIGNING the
@@ -2539,13 +2548,13 @@ export function WeekView({
       <div className="scroll-x scroll-x-fade flex gap-3 pb-2">
         {weekDays.map((d) => {
           const dayFx = scheduled
-            .filter((f) => dayKey(f.scheduled_at as string) === d)
+            .filter((f) => dayKey(f.scheduled_at as string, tz) === d)
             .sort(
               (a, b) =>
                 new Date(a.scheduled_at as string).getTime() -
                 new Date(b.scheduled_at as string).getTime(),
             );
-          const isToday = d === dayKey(new Date());
+          const isToday = d === dayKey(new Date(), tz);
           const dropOver = dragDay === d;
           return (
             <div
@@ -2611,7 +2620,7 @@ export function WeekView({
                       data-look={look}
                     >
                       <div className={`flex items-center justify-between text-[10px] ${note}`}>
-                        <span>{timeLabel(f.scheduled_at as string)}</span>
+                        <span>{timeLabel(f.scheduled_at as string, tz)}</span>
                         {/* P9 pass 4c item 1: court_label is frozen legacy (null
                             for anything scheduled since the cutover) — resolve
                             NAME first, same helper FixtureBlock's sibling

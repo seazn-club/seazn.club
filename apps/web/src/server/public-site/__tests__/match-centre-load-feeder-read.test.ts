@@ -96,7 +96,6 @@ async function seedKnockout(names: string[]) {
       sportKey: div!.sport_key,
       moduleVersion: div!.module_version,
       formatLabel: "score",
-      tz: null,
       youth: false,
       playerNameDisplay: null,
     },
@@ -199,7 +198,7 @@ describe.skipIf(!HAS_DB)("bracket overlay reaches every resolveFixtureCfg caller
     const [div] = await sql<{ module_version: string }[]>`select module_version from divisions where id = ${s.divisionId}`;
     const ctx: MatchCentreLoadCtx = {
       orgTz: null,
-      division: { sportKey: "boardgame", moduleVersion: div!.module_version, formatLabel: "classical", tz: null, youth: false, playerNameDisplay: null },
+      division: { sportKey: "boardgame", moduleVersion: div!.module_version, formatLabel: "classical", youth: false, playerNameDisplay: null },
       locale: "en",
       hrefs: { division: "/d", competition: "/c", calendar: null },
       stage: { name: "Knockout", roundLabel: null },

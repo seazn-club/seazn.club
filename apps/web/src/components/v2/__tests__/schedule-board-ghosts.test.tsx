@@ -100,6 +100,7 @@ describe("the grid's ghost block", () => {
       <DictProvider dict={dict} locale="en">
         <BoardGrid
           day="2026-08-01"
+          tz="UTC"
           slots={[new Date("2026-08-01T09:00:00.000Z").getTime()]}
           slotMinutes={30}
           courts={["Court 1"]}

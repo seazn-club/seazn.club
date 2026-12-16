@@ -11,6 +11,7 @@ import type { BoardRoundCode } from "./round-codes";
 import { useMsg } from "@/components/i18n/dict-provider";
 
 export function BoardAgenda({
+  tz,
   fixtures,
   divisionNames,
   entrantNames,
@@ -27,6 +28,8 @@ export function BoardAgenda({
   courtNames,
   roundCodes,
 }: {
+  /** The ORGANISATION's zone (`settings.orgTz`): the time each group is headed with is read on it, never the browser's. */
+  tz: string;
   /** This day's scheduled fixtures, any court. */
   fixtures: BoardFixture[];
   divisionNames: Record<string, string>;
@@ -57,7 +60,7 @@ export function BoardAgenda({
   );
   const groups = new Map<string, BoardFixture[]>();
   for (const f of sorted) {
-    const key = timeLabel(f.scheduled_at as string);
+    const key = timeLabel(f.scheduled_at as string, tz);
     (groups.get(key) ?? groups.set(key, []).get(key)!).push(f);
   }
 

@@ -182,7 +182,7 @@ test("settings tab: startAt/endAt persist across a reload, and an untouched tz s
 
     // The seeded org has no explicit `organizations.timezone` (never set by
     // `createOrgForUser`), so this page's VENUE clock (`orgTz`,
-    // `resolveVenueTz(null, org.timezone)`) is "UTC" — independent of the
+    // `resolveVenueTz(org.timezone)`) is "UTC" — independent of the
     // division's own `tz` override above, by design (#448: the display lane
     // and the governing clock are deliberately different fields).
     const dateInputs = page.locator('input[type="date"]');

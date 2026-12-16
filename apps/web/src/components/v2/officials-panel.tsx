@@ -470,6 +470,8 @@ export function OfficialsPanel({
                         month: "short",
                         hour: "2-digit",
                         minute: "2-digit",
+                        // The organisation's zone, like every other time of the match — never the browser's.
+                        timeZone: venueTz || "UTC",
                       })
                     : "—"}
                 </td>

@@ -71,6 +71,8 @@ import { plannerBound, plannerClampText } from "@/lib/division-builder/planner-b
 import { formatMaxEntrants } from "@/lib/format-max-entrants";
 import { useLimitStep } from "@/components/competition-pass-provider";
 import { knockoutRefusalText } from "@/lib/knockout-refusals";
+import { isoFromZonedDateTime, isoFromZonedParts } from "@/lib/zoned-datetime";
+import { DEFAULT_TZ } from "@/lib/tz";
 import { SportIcon } from "@/components/v2/division-builder/sport-icon";
 import {
   BUILDER_STEPS,
@@ -255,14 +257,16 @@ export function buildScheduleSeed(
     startAt: string;
     /** date value ("" = not set). */
     endAt: string;
+    /** The ORGANISATION's zone (else UTC): the wall clock typed above is the venue's, never the browser's. */
+    tz: string;
   },
   opts: { singleVenue?: boolean } = {},
 ): { courts: string[]; matchMinutes: number; startAt: string | null; endAt: string | null } {
   return {
     courts: opts.singleVenue ? input.courts.slice(0, 1) : input.courts,
     matchMinutes: input.matchMinutes,
-    startAt: DATETIME_LOCAL_VALUE.test(input.startAt) ? new Date(input.startAt).toISOString() : null,
-    endAt: input.endAt ? new Date(`${input.endAt}T23:59:00`).toISOString() : null,
+    startAt: DATETIME_LOCAL_VALUE.test(input.startAt) ? isoFromZonedDateTime(input.startAt, input.tz) : null,
+    endAt: input.endAt ? isoFromZonedParts(input.endAt, "23:59", input.tz) : null,
   };
 }
 
@@ -314,6 +318,7 @@ export function DivisionBuilder({
   sports,
   venues = [],
   competitionWindow,
+  orgTz = DEFAULT_TZ,
   constraintsAllowed = true,
   archivedSlotsExplainRefusal = false,
   viewerPlan,
@@ -337,6 +342,9 @@ export function DivisionBuilder({
   /** The competition's own `starts_on`/`ends_on`: the schedule fields carry it as `min`/`max`, because the seed PUT
    *  fired after create is refused outside it (422) and that PUT deliberately swallows every error. */
   competitionWindow?: CompetitionWindow;
+  /** The organisation's time zone, else UTC (the page resolves it): the start and end typed in the Scheduling step are read on
+   *  this clock. Absent reads as UTC, which is what an organisation with no zone set means. */
+  orgTz?: string;
   /** Pro `scheduling.constraints` — gates a multi-venue list (doc 12 §5). */
   constraintsAllowed?: boolean;
   /** Would releasing this competition's ARCHIVED slot-holders (V354) let a refused create through? Answered by the
@@ -849,7 +857,7 @@ export function DivisionBuilder({
       setProgress("opening");
 
       // Seed scheduling settings. Non-fatal: the board can set these later, so a failure here does not block create.
-      const seedInput = { courts, matchMinutes, startAt: scheduleStart, endAt: scheduleEnd };
+      const seedInput = { courts, matchMinutes, startAt: scheduleStart, endAt: scheduleEnd, tz: orgTz };
       const putSeed = (seed: ReturnType<typeof buildScheduleSeed>) =>
         apiV1(`/api/v1/divisions/${division.id}/schedule-settings`, { method: "PUT", json: { config: seed } });
       try {
@@ -1025,7 +1033,7 @@ export function DivisionBuilder({
       value: [
         msg("divBuilder.review.minutes", { minutes: matchMinutes }),
         DATETIME_LOCAL_VALUE.test(scheduleStart)
-          ? msg("divBuilder.review.starts", { date: new Date(scheduleStart).toLocaleString(locale, { dateStyle: "medium", timeStyle: "short" }) })
+          ? msg("divBuilder.review.starts", { date: new Date(isoFromZonedDateTime(scheduleStart, orgTz) ?? scheduleStart).toLocaleString(locale, { dateStyle: "medium", timeStyle: "short", timeZone: orgTz }) })
           : msg("divBuilder.review.noStart"),
         courts.length > 0 ? placesText(courts.length) : msg("divBuilder.review.noPlaces"),
       ].join(" · "),

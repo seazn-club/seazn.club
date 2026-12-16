@@ -480,7 +480,7 @@ export async function draftPostsForDecidedFixture(
            ${activeAbandonReasonSql(tx, "f")} as abandon_reason,
            f.home_entrant_id, f.away_entrant_id,
            h.display_name as home_name, a.display_name as away_name,
-           f.scheduled_at, ven.name as venue, coalesce(ss.tz, vorg.timezone, 'UTC') as venue_tz,
+           f.scheduled_at, ven.name as venue, coalesce(vorg.timezone, 'UTC') as venue_tz,
            d.name as division_name, c.name as competition_name,
            d.sport_key, d.module_version, d.auto_posts, o.default_locale
     from fixtures f
@@ -488,7 +488,6 @@ export async function draftPostsForDecidedFixture(
     join competitions c on c.id = d.competition_id
     join organizations o on o.id = f.org_id
     join stages st on st.id = f.stage_id
-    left join schedule_settings ss on ss.division_id = d.id
     left join organizations vorg on vorg.id = d.org_id
     left join entrants h on h.id = f.home_entrant_id
     left join entrants a on a.id = f.away_entrant_id
@@ -1736,7 +1735,7 @@ async function digestForOrg(
   const [org] = await tx<{ name: string; timezone: string | null; default_locale: string | null }[]>`
     select name, timezone, default_locale from organizations where id = ${orgId}`;
   if (!org) throw new HttpError(404, "organization not found");
-  const orgTz = resolveVenueTz(null, org.timezone);
+  const orgTz = resolveVenueTz(org.timezone);
   const locale = toLocale(org.default_locale);
   const window = digestWindow(nowMs, orgTz);
 

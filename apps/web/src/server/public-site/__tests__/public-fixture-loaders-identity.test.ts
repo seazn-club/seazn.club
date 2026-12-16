@@ -351,7 +351,7 @@ async function loadMatchCentreBefore(q: Sql, fixture: PublicFixture, ctx: MatchC
     { youth: ctx.division.youth, playerNameDisplay: ctx.division.playerNameDisplay },
     slot,
   );
-  const venueTz = resolveVenueTz(ctx.division.tz, ctx.orgTz);
+  const venueTz = resolveVenueTz(ctx.orgTz);
   const input: MatchCentreInput = {
     fixture,
     sportKey: ctx.division.sportKey,
@@ -428,7 +428,6 @@ async function getPublicFixtureBodyBefore(shell: PublicCompetitionShell, divisio
         { sportKey: division.sport_key, variantKey: division.variant_key, storedName: variantRow?.name ?? null },
         (key) => msgFor(locale, key),
       ),
-      tz: tzRow?.division_tz ?? null,
       youth: division.youth ?? false,
       playerNameDisplay: division.player_name_display ?? null,
     },
@@ -447,7 +446,7 @@ async function getPublicFixtureBodyBefore(shell: PublicCompetitionShell, divisio
     entrantKinds: Object.fromEntries(names.map((n) => [n.id, n.kind])),
     realtime: rt?.realtime === true,
     matchCentre,
-    venueTz: resolveVenueTz(tzRow?.division_tz, tzRow?.org_tz),
+    venueTz: resolveVenueTz(tzRow?.org_tz),
     stageName: stageRow?.name ?? null,
   };
 }
@@ -461,7 +460,6 @@ async function loadFixtureMatchCentreCtxBefore(divisionId: string, stageId: stri
       variant_name: string | null;
       youth: boolean;
       player_name_display: string | null;
-      division_tz: string | null;
       org_slug: string;
       org_tz: string | null;
       org_default_locale: string;
@@ -476,13 +474,11 @@ async function loadFixtureMatchCentreCtxBefore(divisionId: string, stageId: stri
              order by v.org_id nulls last
              limit 1) as variant_name,
            d.youth, d.player_name_display,
-           ss.tz as division_tz,
            o.slug as org_slug, o.timezone as org_tz, o.default_locale as org_default_locale,
            c.slug as competition_slug, d.slug as division_slug
     from divisions d
     join competitions c on c.id = d.competition_id
     join organizations o on o.id = d.org_id
-    left join schedule_settings ss on ss.division_id = d.id
     where d.id = ${divisionId}`;
   if (!row) throw new HttpError(404, "fixture not found");
   const [stageRow] = await sql<{ name: string }[]>`select name from stages where id = ${stageId}`;
@@ -497,7 +493,6 @@ async function loadFixtureMatchCentreCtxBefore(divisionId: string, stageId: stri
         { sportKey: row.sport_key, variantKey: row.variant_key, storedName: row.variant_name },
         (key) => msgFor(locale, key),
       ),
-      tz: row.division_tz,
       youth: row.youth,
       playerNameDisplay: row.player_name_display,
     },
@@ -798,8 +793,7 @@ describe.skipIf(!HAS_DB)("match-centre loaders read less, and together, inside t
         sportKey: division.sport_key,
         moduleVersion: division.module_version,
         formatLabel: "Score",
-        tz: tzRow?.division_tz ?? null,
-        youth: division.youth ?? false,
+          youth: division.youth ?? false,
         playerNameDisplay: division.player_name_display ?? null,
       },
       locale,

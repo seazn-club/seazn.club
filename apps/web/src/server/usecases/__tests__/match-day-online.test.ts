@@ -76,9 +76,9 @@ import { getMatchDay } from "../match-day";
 import { readOnlineRounds } from "../match-day-online";
 import { createDivision, listDivisions } from "../divisions";
 import { createStages } from "../stages";
-import { putScheduleSettings, startDivision } from "../schedule";
+import { startDivision } from "../schedule";
 import { liftDivisionLimit, seedLinkedPair, seedOnlineChessRound, type SeedOnlineChessRoundResult, type SeedRoundBoard } from "./_external-play-seed";
-import { ORG_TZ, seedDay, T0, at as t0at } from "./_match-day-seed";
+import { ORG_TZ, seedDay, setOrgZone, T0, at as t0at } from "./_match-day-seed";
 import {
   MIN,
   NOW,
@@ -369,34 +369,25 @@ describe.runIf(HAS_DB)("readOnlineRounds - the day a round is listed on", () => 
     expect(roundBoards(rows[0]!).map((b) => b.state.kind)).toEqual(["live", "result"]);
   });
 
-  it("the day is the division's own: a round opened 18 hours ago is today in Tokyo and yesterday in Amsterdam, and each row prints its own zone", async () => {
+  it("the day is the organisation's: a round opened 18 hours ago is yesterday in Amsterdam and today in Tokyo, and the row prints the organisation's zone", async () => {
     const day = await seedDay(); // the organisation's zone is Europe/Amsterdam (ORG_TZ)
-    const tokyo = await seedOnlineDivisionIn(day.auth, day.comp.id, { name: "Tokyo", fixtures: 1 });
-    const inherited = await seedOnlineDivisionIn(day.auth, day.comp.id, { name: "Inherited", fixtures: 1 });
-    await putScheduleSettings(day.auth, tokyo.divisionId, {
-      config: { startAt: "2026-11-01T00:00:00.000Z", matchMinutes: 30, gapMinutes: 0, courts: [], perEntrantMinRest: 0, blackouts: [], sessionWindows: [] },
-      tz: "Asia/Tokyo",
-    });
-    const owner = (stageId: string) => ({ stageId, orgId: day.orgId, ownerUserId: day.auth.userId! });
-    for (const d of [tokyo, inherited]) {
-      // Every board decided and none held: only the day can keep the round on the list.
-      await bridgeRow(d.boards[0]!.fixtureId, day.orgId, { status: "finished", moves: 10 });
-      await setFixtureStatus(d.boards[0]!.fixtureId, "decided");
-      // T0 is 10:00 UTC on 7 November: 18 hours earlier is 16:00 UTC on the 6th - after Tokyo's midnight (15:00 UTC), before Amsterdam's (23:00 UTC).
-      await openStamp(owner(d.stageId), 1, t0at(-18 * 60));
-    }
+    const d = await seedOnlineDivisionIn(day.auth, day.comp.id, { name: "Online", fixtures: 1 });
+    const owner = { stageId: d.stageId, orgId: day.orgId, ownerUserId: day.auth.userId! };
+    // Every board decided and none held: only the day can keep the round on the list.
+    await bridgeRow(d.boards[0]!.fixtureId, day.orgId, { status: "finished", moves: 10 });
+    await setFixtureStatus(d.boards[0]!.fixtureId, "decided");
+    // T0 is 10:00 UTC on 7 November: 18 hours earlier is 16:00 UTC on the 6th - after Tokyo's midnight (15:00 UTC), before Amsterdam's (23:00 UTC).
+    await openStamp(owner, 1, t0at(-18 * 60));
 
-    const rows = await readOnlineRounds(day.auth, day.comp.id, new Date(T0));
-
-    expect(rows.map((x) => x.division_id), "Tokyo's day holds the round; Amsterdam's does not").toEqual([tokyo.divisionId]);
-    expect(rows[0]!.tz).toBe("Asia/Tokyo");
-    // The inherited division, the same round opened inside ITS day, prints the organisation's zone.
-    await sql`update stage_round_opens set opened_at = ${t0at(-60)} where stage_id = ${inherited.stageId}`;
-    const both = await readOnlineRounds(day.auth, day.comp.id, new Date(T0));
-    expect(both.map((x) => [x.division_id, x.tz])).toEqual([
-      [tokyo.divisionId, "Asia/Tokyo"],
-      [inherited.divisionId, ORG_TZ],
-    ]);
+    expect((await readOnlineRounds(day.auth, day.comp.id, new Date(T0))).map((x) => x.division_id), "Amsterdam's day does not hold it").toEqual([]);
+    await setOrgZone(d.divisionId, "Asia/Tokyo");
+    const tokyo = await readOnlineRounds(day.auth, day.comp.id, new Date(T0));
+    expect(tokyo.map((x) => [x.division_id, x.tz]), "Tokyo's day holds it").toEqual([[d.divisionId, "Asia/Tokyo"]]);
+    // The same round opened inside Amsterdam's day, once the organisation is back there, prints that zone.
+    await setOrgZone(d.divisionId, ORG_TZ);
+    await sql`update stage_round_opens set opened_at = ${t0at(-60)} where stage_id = ${d.stageId}`;
+    const back = await readOnlineRounds(day.auth, day.comp.id, new Date(T0));
+    expect(back.map((x) => [x.division_id, x.tz])).toEqual([[d.divisionId, ORG_TZ]]);
   });
 });
 

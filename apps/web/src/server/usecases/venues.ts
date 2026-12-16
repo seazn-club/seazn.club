@@ -714,7 +714,7 @@ async function strandedFixtureIdsFor(
   const out = calendars.map(() => new Set<string>());
   const [org] = await sql<{ timezone: string | null }[]>`
     select timezone from organizations where id = ${orgId}`;
-  const tz = resolveVenueTz(null, org?.timezone);
+  const tz = resolveVenueTz(org?.timezone);
   const fixtures = await sql<{ id: string; scheduled_at: Date; division_id: string }[]>`
     select id, scheduled_at, division_id from fixtures
     where court_id = ${courtId} and scheduled_at is not null

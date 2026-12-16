@@ -42,7 +42,7 @@ describe("dayMoveCount", () => {
       f({ scheduled_at: "2027-01-10T10:00:00Z" }), // another day
       f({ scheduled_at: null }), // not on the board
     ];
-    expect(dayMoveCount(fixtures, "2027-01-09")).toBe(3);
-    expect(dayMoveCount(fixtures, "2027-01-11")).toBe(0);
+    expect(dayMoveCount(fixtures, "2027-01-09", "UTC")).toBe(3);
+    expect(dayMoveCount(fixtures, "2027-01-11", "UTC")).toBe(0);
   });
 });

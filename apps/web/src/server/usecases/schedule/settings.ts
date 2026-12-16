@@ -18,25 +18,24 @@ import { FIXED_OCCUPYING, courtNamesById } from "./board";
 /** The PUBLIC payload of GET/PUT /api/v1/divisions/{id}/schedule-settings.
  *
  *  The route returns the two boundary functions below unmapped, so this shape
- *  IS the wire. The key is `tz` — not `displayTz` — because it is pinned by the
+ *  IS the wire. The key is `tz` — not `orgTz` — because it is pinned by the
  *  `ScheduleSettings` response schema and documented in openapi/v1.json;
- *  renaming it would break every existing client. `orgTz` is deliberately NOT
- *  here: it was only ever serialised as an undocumented extra.
+ *  renaming it would break every existing client.
  *  Pinned by `__tests__/schedule-settings-wire.test.ts`. */
 export interface ScheduleSettingsWire {
   division_id: string;
   config: ScheduleConfig;
-  /** RESOLVED venue zone (V305) — the DISPLAY lane, `ScheduleSettingsOut.displayTz`. */
+  /** The organisation's zone, else UTC — `ScheduleSettingsOut.orgTz`. A division has no zone of its own. */
   tz: string;
   updated_at: string;
 }
 
-/** Internal → wire. The one place the display zone is renamed back to `tz`. */
+/** Internal → wire. The one place the zone is named `tz` again. */
 function toWire(s: ScheduleSettingsOut): ScheduleSettingsWire {
   return {
     division_id: s.division_id,
     config: s.config,
-    tz: s.displayTz,
+    tz: s.orgTz,
     updated_at: s.updated_at,
   };
 }
@@ -162,7 +161,7 @@ export async function putScheduleSettings(
     // wrong twice a year. `ends_on` is inclusive as a date, so its bound is the
     // START of the following day — exactly how `applyWindow` and `windowBounds`
     // already read an end date.
-    const tzForWindow = resolveVenueTz(null, division.org_tz);
+    const tzForWindow = resolveVenueTz(division.org_tz);
     const rangeChanged =
       (input.config.startAt ?? null) !== (stored.config.startAt ?? null) ||
       (input.config.endAt ?? null) !== (stored.config.endAt ?? null);
@@ -283,16 +282,13 @@ export async function putScheduleSettings(
         );
       }
     }
-    // tz is tri-state (V305). An ABSENT key must not clobber the stored value:
-    // the division settings form no longer offers a timezone at all, so every
-    // console save omits it, and a save may never move a division's venue zone.
-    const tzTouched = input.tz !== undefined;
+    // `input.tz` is accepted and IGNORED: a division has no zone of its own (owner, 2026-12-15), so the column is never written
+    // here. An old row keeps whatever it holds; nothing reads it.
     await tx`
-      insert into schedule_settings (division_id, config, tz, updated_at)
-      values (${divisionId}, ${tx.json(input.config as never)}, ${input.tz ?? null}, now())
+      insert into schedule_settings (division_id, config, updated_at)
+      values (${divisionId}, ${tx.json(input.config as never)}, now())
       on conflict (division_id) do update
         set config = excluded.config,
-            tz = case when ${tzTouched} then excluded.tz else schedule_settings.tz end,
             updated_at = now()`;
     return toWire(await loadSettings(tx, divisionId));
   });
@@ -317,12 +313,11 @@ export async function loadSettings(tx: Tx, divisionId: string): Promise<Schedule
   const [row] = await tx<
     {
       config: unknown | null;
-      tz: string | null;
       org_tz: string | null;
       updated_at: string | null;
     }[]
   >`
-    select ss.config, ss.tz, o.timezone as org_tz, ss.updated_at
+    select ss.config, o.timezone as org_tz, ss.updated_at
     from divisions d
     left join schedule_settings ss on ss.division_id = d.id
     left join organizations o on o.id = d.org_id
@@ -330,13 +325,10 @@ export async function loadSettings(tx: Tx, divisionId: string): Promise<Schedule
   return {
     division_id: divisionId,
     config: ScheduleConfig.parse(row?.config ?? {}),
-    // A division that already holds its own tz keeps winning, silently and
-    // forever — the console can no longer set one, but it must never move.
-    displayTz: resolveVenueTz(row?.tz, row?.org_tz),
-    // Deliberately NOT resolveVenueTz(row?.tz, …): the division override must not
-    // leak into the governing clock, or two divisions of one competition would
-    // disagree about which calendar day a fixture is on (#397, design §2.1).
-    orgTz: resolveVenueTz(null, row?.org_tz),
+    // The organisation's zone and nothing else: a division that still holds an old `schedule_settings.tz` is read in the
+    // organisation's zone too, or two divisions of one competition would disagree about which calendar day a fixture is on
+    // (#397, design §2.1).
+    orgTz: resolveVenueTz(row?.org_tz),
     // postgres hands timestamptz back as a Date, so the declared `string` was a
     // lie the wire hid (JSON.stringify(Date) already emits this exact ISO
     // string). Normalise here so `ScheduleSettings.parse` actually accepts it.

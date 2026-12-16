@@ -738,14 +738,13 @@ async function queueAssignedNotices(
     home_slot_label: SlotLabel | null; away_slot_label: SlotLabel | null;
     outcome: unknown; home_entrant_id: string | null; away_entrant_id: string | null; forfeit_loser_name: string | null;
   }[]>`
-    -- venue lane (V305): division override → org timezone → UTC
+    -- venue lane (V305): the organisation's timezone, else UTC
     select f.id, f.scheduled_at, ven.name as venue, crt.name as court_label,
-           coalesce(ss.tz, fo.timezone, 'UTC') as venue_tz,
+           coalesce(fo.timezone, 'UTC') as venue_tz,
            h.display_name as home_name, a.display_name as away_name,
            f.home_slot_label, f.away_slot_label,
            f.outcome, f.home_entrant_id, f.away_entrant_id, le.display_name as forfeit_loser_name
     from fixtures f
-    left join schedule_settings ss on ss.division_id = f.division_id
     left join organizations fo on fo.id = f.org_id
     left join entrants h on h.id = f.home_entrant_id
     left join entrants a on a.id = f.away_entrant_id

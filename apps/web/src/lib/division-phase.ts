@@ -209,13 +209,10 @@ export interface PhaseInput {
   /** H1 fix (final review round 3, Critical — corrected ruling, again): a
    *  fixture's DAY is its VENUE's day, for both bucketing (`localDateKey`
    *  below) and printing (division-status-line.ts's `whenLabel`) — ONE zone
-   *  per fixture, everywhere. Callers pass `resolveVenueTz(divisionTz,
-   *  orgTz)` here (the division's own schedule_settings.tz override, falling
-   *  back to the org's timezone only when the division has none) — never the
-   *  bare org zone. Getting this backwards was the bug: bucketing in the org
-   *  zone while every printed label already used the venue zone put a
-   *  "Match day" pill beside a date reading tomorrow, and hid match day
-   *  entirely for a division whose venue was ahead of its org. */
+   *  per fixture, everywhere. Callers pass `resolveVenueTz(orgTz)` here:
+   *  a division has no zone of its own, so the venue's zone IS the organisation's.
+   *  Bucketing in one zone while a printed label used another put a
+   *  "Match day" pill beside a date reading tomorrow. */
   tz: string;
   awaitingRegistrations: number;
   /** Discipline (owner-approved 3A, 2026-10-27; widened F7): bans awaiting the organiser's review — `pending`

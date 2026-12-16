@@ -11,7 +11,7 @@
 // `ymdAddDays` / `zonedTimeToUtc` in the engine are the repo's one DST-correct
 // implementation (see apps/web/src/lib/zoned-datetime.ts's header for the
 // same rule). `settings.orgTz` is the governing clock — callers resolve it
-// via `resolveVenueTz(null, organizations.timezone)`, never `settings.tz`
+// via `resolveVenueTz(organizations.timezone)`, never `settings.tz`
 // (#448, display-only).
 import { isLevelTable } from "@seazn/engine/competition";
 import { dayKeyInTz, hhmmInTz, ymdAddDays, zonedTimeToUtc } from "@seazn/engine/scheduling/tz";

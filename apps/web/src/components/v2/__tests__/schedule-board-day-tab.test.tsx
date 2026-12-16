@@ -87,8 +87,8 @@ import { BoardTray } from "../board/board-tray";
  *  is local-time, rather than hardcoded. */
 const CONFIGURED_START = "2026-08-01T12:00:00.000Z";
 const PLACED_ON = "2026-09-21T12:00:00.000Z";
-const CONFIGURED_DAY = dayKey(CONFIGURED_START);
-const PLACED_DAY = dayKey(PLACED_ON);
+const CONFIGURED_DAY = dayKey(CONFIGURED_START, "UTC");
+const PLACED_DAY = dayKey(PLACED_ON, "UTC");
 
 const DIVISIONS: BoardDivision[] = [
   { id: "d1", name: "Under 12s", slug: "u12", status: "active", seq: 4, schedule_locked: false },
@@ -134,6 +134,7 @@ const SCHEDULED: BoardFixture[] = UNSCHEDULED.map((f, i) =>
 const SETTINGS = {
   division_id: "d1",
   tz: "UTC",
+  orgTz: "UTC",
   config: {
     startAt: CONFIGURED_START,
     matchMinutes: 30,
@@ -279,7 +280,7 @@ describe("the day tab re-derives when the board's days change", () => {
       ...SCHEDULED.slice(1),
       fixture(SCHEDULED[0]!.id, ELSEWHERE, "Court 1"),
     ];
-    const movedDay = dayKey(ELSEWHERE);
+    const movedDay = dayKey(ELSEWHERE, "UTC");
     expect([PLACED_DAY, scrubbed]).not.toContain(movedDay);
 
     island.rerender(baseProps(moved));

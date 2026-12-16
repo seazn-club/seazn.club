@@ -620,7 +620,7 @@ const ADHOC_STAGE_KINDS = new Set(["league", "group"]);
  *
  * So `orgTz` arrives as a PROP instead, resolved server-side by the division
  * page exactly as the schedule page already resolves it for the board
- * (`resolveVenueTz(null, page.org.timezone)`). That keeps the governing clock
+ * (`resolveVenueTz(page.org.timezone)`). That keeps the governing clock
  * correct without widening this wire — the alternative (adding `orgTz` to the
  * response) means editing api-v1/schemas/, usecases/schedule/ and the exact-key
  * assertion in `schedule-settings-wire.test.ts`, for a value the rendering

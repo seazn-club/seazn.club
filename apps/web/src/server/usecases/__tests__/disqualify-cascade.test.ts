@@ -468,7 +468,7 @@ async function matchCentreCtx(divisionId: string): Promise<MatchCentreLoadCtx> {
     select sport_key, module_version from divisions where id = ${divisionId}`;
   return {
     orgTz: null,
-    division: { sportKey: div!.sport_key, moduleVersion: div!.module_version, formatLabel: "x", tz: null, youth: false, playerNameDisplay: null },
+    division: { sportKey: div!.sport_key, moduleVersion: div!.module_version, formatLabel: "x", youth: false, playerNameDisplay: null },
     locale: "en",
     hrefs: { division: "/d", competition: "/c", calendar: null },
     stage: { name: "Swiss", roundLabel: null },

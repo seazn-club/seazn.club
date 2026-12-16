@@ -578,7 +578,7 @@ export async function notifyPromoted(
         // actually do. Same column pass (1b)'s own reminder mail already
         // uses. Null on an offline/free promotion, exactly as before.
         payDeadline: promoted.promotion_expires_at,
-        timeZone: resolveVenueTz(null, ctx.org_timezone),
+        timeZone: resolveVenueTz(ctx.org_timezone),
         paymentInstructions:
           method === "offline" && promoted.amount_cents > 0
             ? (settings?.payment_instructions ?? ctx.payment_instructions)

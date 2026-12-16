@@ -186,12 +186,11 @@ export async function captureCommon(
   // (B8 review I-1), so the phone names exactly what it would stream to.
   const [ctx] = await sql<FixtureCtx[]>`
     select f.status, f.scheduled_at, f.finished_at, d.competition_id, d.sport_key,
-           coalesce(ss.tz, o.timezone, 'UTC') as tz,
+           coalesce(o.timezone, 'UTC') as tz,
            coalesce(st.auto_stream, false) as auto_stream
       from fixtures f
       join divisions d on d.id = f.division_id
       join organizations o on o.id = d.org_id
-      left join schedule_settings ss on ss.division_id = d.id
       left join fixture_stream_settings st on st.fixture_id = f.id
      where f.id = ${c.fixtureId} and d.org_id = ${c.orgId}`;
   // The code cascades with its fixture (T35), so a resolved code's fixture is there; one deleted in between reads as an

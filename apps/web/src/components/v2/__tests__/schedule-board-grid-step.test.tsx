@@ -76,7 +76,7 @@ import { BoardGrid } from "../board/board-grid";
 const dict = en as unknown as Dict;
 const MIN = 60_000;
 const DAY_ISO = "2026-08-01T12:00:00.000Z";
-const DAY = dayKey(DAY_ISO);
+const DAY = dayKey(DAY_ISO, "UTC");
 
 const DIVISIONS: BoardDivision[] = [
   { id: "d1", name: "Under 12s", slug: "u12", status: "active", seq: 4, schedule_locked: false },
@@ -117,6 +117,7 @@ function boards(matchMinutes: number, gapMinutes: number) {
   const settings = {
     division_id: "d1",
     tz: "UTC",
+    orgTz: "UTC",
     config: {
       startAt: DAY_ISO,
       matchMinutes,
@@ -271,6 +272,7 @@ describe("BoardGrid stays readable as the step gets finer", () => {
       <DictProvider dict={dict} locale="en">
         <BoardGrid
           day={DAY}
+          tz="UTC"
           slots={Array.from({ length: rows }, (_, i) => Date.parse(DAY_ISO) + i * slotMinutes * MIN)}
           slotMinutes={slotMinutes}
           courts={["Court 1"]}
@@ -335,10 +337,10 @@ describe("BoardGrid stays readable as the step gets finer", () => {
     const at = Date.parse(DAY_ISO) + 10 * MIN;
     const fine = render(10, 12, [fixture("f9", new Date(at).toISOString())]);
     // The occupied row is dark despite being 10 minutes past the hour...
-    expect(fine).toContain(`text-slate-500">${timeLabel(at)}`);
+    expect(fine).toContain(`text-slate-500">${timeLabel(at, "UTC")}`);
     // ...while its empty neighbour, equally off the half-hour, is muted.
-    expect(fine).toContain(`text-slate-300">${timeLabel(at + 10 * MIN)}`);
+    expect(fine).toContain(`text-slate-300">${timeLabel(at + 10 * MIN, "UTC")}`);
     // And the anchor itself is always dark.
-    expect(fine).toContain(`text-slate-500">${timeLabel(Date.parse(DAY_ISO))}`);
+    expect(fine).toContain(`text-slate-500">${timeLabel(Date.parse(DAY_ISO), "UTC")}`);
   });
 });

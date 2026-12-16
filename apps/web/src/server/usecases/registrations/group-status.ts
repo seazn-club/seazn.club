@@ -287,7 +287,7 @@ async function buildGroupStatusView(
   // RS007: same org-only governing clock resolveRefundPolicy's own doc
   // comment requires — resolved ONCE for the whole group (never per
   // division), since `starts_on` is this ONE competition's field.
-  const refundTz = resolveVenueTz(null, comp?.org_timezone ?? null);
+  const refundTz = resolveVenueTz(comp?.org_timezone ?? null);
 
   // The departed vocabulary (entrants.ts), imported here the way withdraw.ts does: entrants.ts reaches back into this folder.
   const { DEPARTED_STATUSES } = await import("../entrants");

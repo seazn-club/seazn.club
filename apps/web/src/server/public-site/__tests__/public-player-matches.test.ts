@@ -591,8 +591,7 @@ async function seed(): Promise<Scene> {
   );
   await sql`update fixtures set scheduled_at = '2030-05-01T10:00:00Z' where id = ${cd.id}`;
 
-  // Venue lane: the division's own zone differs from the org's, so a line that
-  // read the org zone alone would disagree.
+  // Venue lane: the organisation's zone. An old division row that still holds another zone is not read.
   await sql`update organizations set timezone = 'Europe/Madrid' where id = ${orgId}`;
   await sql`
     insert into schedule_settings (division_id, org_id, tz) values (${cricketDivision.id}, ${orgId}, 'Asia/Kolkata')
@@ -920,7 +919,7 @@ describe.skipIf(!HAS_DB)("readPlayerMatchLines against real Postgres", () => {
       opponentName: "Rovers",
       tz: await venueTzForDivision(scene.cricketDivisionId),
     });
-    expect(line.tz).toBe("Asia/Kolkata"); // the division's zone, not the org's Europe/Madrid
+    expect(line.tz).toBe("Europe/Madrid"); // the organisation's zone, not the Asia/Kolkata an old division row holds
   });
 
   it("cricket LOST: the other side won — 'lost', with that fixture's own figures and its VOIDED six left out", async () => {
@@ -1206,14 +1205,6 @@ describe.skipIf(!HAS_DB)("readPlayerMatchLines against real Postgres", () => {
     const line = (await linesFor(scene.persons.h1)).find((l) => l.fixtureId === scene.lost.fixtureId)!;
     expect([foldsOf(scene.won.fixtureId), foldsOf(scene.lost.fixtureId)]).toEqual([1, 2]);
     expect(line).toMatchObject({ line: expectedCricketLine(scene.lost.card, scene.persons.h1), result: "lost" });
-  });
-
-  it("the org's zone stands in for a division that set none", async () => {
-    const [{ tz }] = await sql<{ tz: string | null }[]>`
-      select (select ss.tz from schedule_settings ss where ss.division_id = ${scene.singlesDivisionId}) as tz`;
-    expect(tz).toBeNull();
-    const line = (await linesFor(scene.persons.h1)).find((l) => l.fixtureId === scene.genericFixtureId)!;
-    expect(line.tz).toBe("Europe/Madrid");
   });
 
   it("SCORE LINE: an AWAY winner reads their own score first — never the home-first headline", async () => {

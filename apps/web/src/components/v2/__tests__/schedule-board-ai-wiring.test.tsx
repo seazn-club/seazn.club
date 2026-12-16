@@ -159,6 +159,7 @@ const DIVISION_SETTINGS = {
 const SETTINGS = {
   division_id: "d1",
   tz: "Europe/London",
+  orgTz: "Europe/London",
   config: {
     startAt: "2026-08-01T09:00:00.000Z",
     endAt: "2026-08-01T18:00:00.000Z",

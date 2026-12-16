@@ -53,7 +53,7 @@ export interface MyOfficiatingAssignment {
    *  many organisations, unlike a single-org export. */
   org_default_locale: string;
   scheduled_at: string | null;
-  /** Venue zone (V305): division override → org timezone → UTC. */
+  /** Venue zone (V305): the organisation's timezone, else UTC. */
   venue_tz: string | null;
   /** P9 cutover: `venue_name`/`court_name` are DERIVED (joined from `venues`/
    *  `courts` via `fixtures.venue_id`/`court_id`). The frozen text columns
@@ -111,7 +111,7 @@ export async function getMyOfficiating(userId: string): Promise<MyOfficiating> {
            h.display_name as home_name, a.display_name as away_name,
            f.home_slot_label, f.away_slot_label,
            org.default_locale as org_default_locale,
-           f.scheduled_at, coalesce(ss.tz, vorg.timezone, 'UTC') as venue_tz,
+           f.scheduled_at, coalesce(vorg.timezone, 'UTC') as venue_tz,
            f.venue_id, ven.name as venue_name, f.court_id,
            f.status as fixture_status,
            fo.role_key, fo.response, fo.decline_reason, fo.responded_at,
@@ -125,7 +125,6 @@ export async function getMyOfficiating(userId: string): Promise<MyOfficiating> {
     join divisions d on d.id = f.division_id
     join competitions c on c.id = d.competition_id
     join organizations org on org.id = f.org_id
-    left join schedule_settings ss on ss.division_id = d.id
     left join organizations vorg on vorg.id = d.org_id
     left join entrants h on h.id = f.home_entrant_id
     left join entrants a on a.id = f.away_entrant_id
@@ -169,7 +168,7 @@ export async function getMyOfficiating(userId: string): Promise<MyOfficiating> {
            f.home_slot_label, f.away_slot_label,
            f.outcome, f.home_entrant_id, f.away_entrant_id, le.display_name as forfeit_loser_name,
            org.default_locale as org_default_locale,
-           f.scheduled_at, coalesce(ss.tz, vorg.timezone, 'UTC') as venue_tz,
+           f.scheduled_at, coalesce(vorg.timezone, 'UTC') as venue_tz,
            f.venue_id, ven.name as venue_name, f.court_id,
            f.status as fixture_status,
            fo.role_key, fo.response, fo.decline_reason, fo.responded_at,
@@ -183,7 +182,6 @@ export async function getMyOfficiating(userId: string): Promise<MyOfficiating> {
     join divisions d on d.id = f.division_id
     join competitions c on c.id = d.competition_id
     join organizations org on org.id = f.org_id
-    left join schedule_settings ss on ss.division_id = d.id
     left join organizations vorg on vorg.id = d.org_id
     left join entrants h on h.id = f.home_entrant_id
     left join entrants a on a.id = f.away_entrant_id
