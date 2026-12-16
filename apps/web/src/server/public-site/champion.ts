@@ -291,6 +291,15 @@ export function feederStageIds(stages: readonly ChampionStage[]): Set<string> {
   return feeder;
 }
 
+/** The stages that carry a Final places card: a knockout or double elimination that feeds no later stage on the winners' side. The ONE spelling of "can have a card":
+ *  the reader (`readDivisionFinalPlaces`) fills exactly these, and the console's Standings tab says "Places appear as matches finish" under exactly these. */
+export function finalPlaceStageIds(rows: readonly (StageProgressionRow & { kind: string })[]): Set<string> {
+  const feeds = stageFeedsOf(rows);
+  const graph: ChampionStage[] = rows.map((r) => ({ id: r.id, seq: r.seq, kind: r.kind, status: "", ...(feeds.has(r.id) ? { feeds_from: feeds.get(r.id)! } : {}) }));
+  const feeders = feederStageIds(graph);
+  return new Set(graph.filter((s) => (s.kind === "knockout" || s.kind === "double_elim") && !feeders.has(s.id)).map((s) => s.id));
+}
+
 /** A stage fed ONLY from the losers' side (`roundLosers` / `firstLosses`): a consolation - a Plate - whose winner is never the division's champion. */
 export function isConsolationStage(s: ChampionStage): boolean {
   const feeds = s.feeds_from ?? [];

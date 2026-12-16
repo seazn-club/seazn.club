@@ -1378,6 +1378,7 @@
   "div.detail.tab.stats": "Statistieken",
   "div.detail.tab.settings": "Instellingen",
   "div.detail.standings.empty": "Geen tabelfases in deze divisie — de stand geldt voor competitie-, groeps- en swiss-fases.",
+  "div.detail.standings.placesWait": "De plaatsen verschijnen naarmate de wedstrijden eindigen.",
   "div.detail.tiebreak.label": "Tiebreak-volgorde:",
   "div.detail.tiebreak.source.sport": "De standaardvolgorde van de sport.",
   "div.detail.tiebreak.source.division": "Ingesteld voor de divisie.",

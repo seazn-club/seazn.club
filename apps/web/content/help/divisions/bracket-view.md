@@ -51,6 +51,8 @@ In a double elimination with the grand final reset still to be played, the card 
 
 A place on the card does not change when someone withdraws. The one thing that can change a place already shown is a double walkover, where both sides of a match are marked absent: it takes two more entrants out at once, so the places behind them are worked out again and the card updates to match. For example, a knockout's **3rd, shared** becomes a plain **3rd** when the other semi-final is a double walkover.
 
+On the console, the **Standings** tab of a knockout or double elimination shows the same card under the stage's name, so you do not need the Fixtures tab for it. Until a place is settled it says "Places appear as matches finish."
+
 On the console, each name also says where the entrant went out, for example **Out in losers' round 2**. That line is for you only: the public page shows the places without it.
 
 ## Print a poster

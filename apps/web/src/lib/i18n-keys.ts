@@ -2730,6 +2730,7 @@ export type DictionaryKey =
   | "div.detail.resultsGrid"
   | "div.detail.resultsGrid.noScript"
   | "div.detail.standings.empty"
+  | "div.detail.standings.placesWait"
   | "div.detail.tab.entrants"
   | "div.detail.tab.fixtures"
   | "div.detail.tab.schedule"

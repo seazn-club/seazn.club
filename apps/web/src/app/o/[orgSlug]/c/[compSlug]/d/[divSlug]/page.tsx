@@ -46,6 +46,7 @@ import { BracketPanel } from "@/components/v2/bracket-panel";
 import { FinalPlacesCard } from "@/components/final-places-card";
 import { consoleFinalPlacesCopy, finalPlacesView, type FinalPlacesView } from "@/lib/final-places-view";
 import { finalPlacesOfDivision } from "@/server/usecases/final-places";
+import { finalPlaceStageIds } from "@/server/public-site/champion";
 import { msgFor } from "@/lib/messages-i18n";
 import { bracketPlacement } from "@/lib/bracket-view";
 import { readMintedPairIds, readSessionPairIds } from "@/server/usecases/americano-session-pairs";
@@ -526,9 +527,10 @@ async function DivisionBody({
     tab === "fixtures" && editable && stages.some((s) => s.kind === "double_elim") ? await listResetLockedStageIds(auth, id) : [];
   // Final places (Option A, owner 2026-12-02): the card above each knockout / double elimination, a place shown as soon as it is final.
   // The CONSOLE read: each place carries where the entrant went out ("Out in losers' round 2") - a staff line the public page never gets.
-  // This tab only, where a bracket exists; a read that fails leaves the cards off and the page up.
+  // The Fixtures tab draws it above each bracket; the Standings tab (#346) draws the same views, from this ONE read, so the places are not asked for twice.
+  // Where a bracket exists; a read that fails leaves the cards off and the page up.
   const finalPlacesViews: Record<string, FinalPlacesView> = {};
-  if (tab === "fixtures" && stages.some((s) => s.kind === "knockout" || s.kind === "double_elim")) {
+  if ((tab === "fixtures" || tab === "standings") && stages.some((s) => s.kind === "knockout" || s.kind === "double_elim")) {
     const reads: Awaited<ReturnType<typeof finalPlacesOfDivision>> = await finalPlacesOfDivision(auth.orgId, id, "staff").catch((err: unknown) => {
       log.warn({ divisionId: id, err }, "final-places: the read failed; the cards are left off");
       return {};
@@ -539,6 +541,9 @@ async function DivisionBody({
       if (view !== null) finalPlacesViews[stageId] = view;
     }
   }
+  // #346: the brackets that can carry a Final places card (the reader's own rule), for the Standings tab's section per bracket: the card once a place is final,
+  // "Places appear as matches finish" until then.
+  const placeStageIds = tab === "standings" ? finalPlaceStageIds(stages) : new Set<string>();
   // W2d final review I1: the points each PINNED table stage pays - its pin's, which a division points save after generate
   // never reaches (`rule-locks.ts` lets that save through). The stage points card says these, never `division.config`.
   // Read for the stages the card is mounted on (`stageTakesPoints`), for an organiser and a viewer alike (both see it).
@@ -1223,7 +1228,7 @@ async function DivisionBody({
 
         {tab === "standings" && (
           <div className="space-y-8">
-            {standings.length === 0 && (
+            {standings.length === 0 && placeStageIds.size === 0 && (
               <p className="text-sm text-slate-500">
                 {t(dict, "div.detail.standings.empty")}
               </p>
@@ -1351,6 +1356,26 @@ async function DivisionBody({
                 })()}
               </section>
             ))}
+            {/* #346: a knockout or double elimination has no table; its standing is the places. The card the Fixtures tab draws (the same
+                view, read once above), or - until a place is final - one plain line, so the tab is never blank for a bracket division. */}
+            {stages
+              .filter((st) => placeStageIds.has(st.id))
+              .map((st) => (
+                // No `card` wrapper: the Final places card is a card already, and a second frame would take 40px of a phone's width from the names.
+                <section key={st.id} className="min-w-0 space-y-3" data-testid={`standings-places-${st.id}`}>
+                  <h3 className="font-display text-lg font-semibold text-ink">{st.name}</h3>
+                  {finalPlacesViews[st.id] ? (
+                    <FinalPlacesCard view={finalPlacesViews[st.id]!} />
+                  ) : (
+                    <p
+                      data-testid="standings-places-wait"
+                      className="rounded-xl border border-zinc-200/80 bg-surface px-4 py-3 text-sm text-ink-muted shadow-sm"
+                    >
+                      {t(dict, "div.detail.standings.placesWait")}
+                    </p>
+                  )}
+                </section>
+              ))}
           </div>
         )}
 

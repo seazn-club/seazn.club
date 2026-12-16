@@ -6,7 +6,7 @@ import "server-only";
 import { EngineError } from "@seazn/engine/core";
 import { isDriverError } from "@/server/api-v1/http";
 import { log } from "@/server/logger";
-import { feederStageIds, isConsolationStage, stageFeedsOf, type ChampionStage } from "@/server/public-site/champion";
+import { finalPlaceStageIds, isConsolationStage, stageFeedsOf, type ChampionStage } from "@/server/public-site/champion";
 import { finalPlacesOf, type FinalPlacesRead } from "./final-places";
 import { readBracketStage } from "./bracket-stage";
 import { loadStageInputs } from "./stage-inputs";
@@ -34,12 +34,12 @@ export async function readDivisionFinalPlaces(tx: Tx, divisionId: string): Promi
   const rows = await tx<{ id: string; seq: number; kind: string; progression: unknown }[]>`select id, seq, kind, progression from stages where division_id = ${divisionId} order by seq`;
   const feeds = stageFeedsOf(rows);
   const graph: ChampionStage[] = rows.map((r) => ({ id: r.id, seq: r.seq, kind: r.kind, status: "", ...(feeds.has(r.id) ? { feeds_from: feeds.get(r.id)! } : {}) }));
-  const feeders = feederStageIds(graph);
+  const carriers = finalPlaceStageIds(rows);
   const plates = new Set(graph.filter(isConsolationStage).map((s) => s.id));
   const out = new Map<string, FinalPlacesRead>();
   const unreadable: { stageId: string; err: unknown }[] = [];
   for (const s of graph) {
-    if ((s.kind !== "knockout" && s.kind !== "double_elim") || feeders.has(s.id)) continue;
+    if (!carriers.has(s.id)) continue;
     try {
       const read = await readStageFinalPlaces(tx, s.id);
       if (read !== null && read.groups.length > 0) out.set(s.id, { ...read, plate: plates.has(s.id) });

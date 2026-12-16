@@ -1378,6 +1378,7 @@
   "div.detail.tab.stats": "Statistiques",
   "div.detail.tab.settings": "Paramètres",
   "div.detail.standings.empty": "Aucune phase de tableau dans cette division — le classement s'applique aux phases de ligue, de groupe et suisse.",
+  "div.detail.standings.placesWait": "Les places apparaissent au fil des matchs.",
   "div.detail.tiebreak.label": "Cascade de départage :",
   "div.detail.tiebreak.source.sport": "L'ordre par défaut du sport.",
   "div.detail.tiebreak.source.division": "Défini pour la division.",

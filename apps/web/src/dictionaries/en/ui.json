@@ -1378,6 +1378,7 @@
   "div.detail.tab.stats": "Stats",
   "div.detail.tab.settings": "Settings",
   "div.detail.standings.empty": "No table stages in this division — standings apply to league, group and swiss stages.",
+  "div.detail.standings.placesWait": "Places appear as matches finish.",
   "div.detail.tiebreak.label": "Tie-break cascade:",
   "div.detail.tiebreak.source.sport": "The sport's default order.",
   "div.detail.tiebreak.source.division": "Set for the division.",
