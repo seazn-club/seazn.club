@@ -633,7 +633,7 @@ export function CourtMultiPicker({
                         {open ? "▴" : "▾"}
                       </span>
                     </button>
-                    <div id={bodyId} role="group" aria-labelledby={`${bodyId}-name`} hidden={!open} className="space-y-1 px-3.5 pb-3.5">
+                    <div id={bodyId} role="group" aria-labelledby={`${bodyId}-name`} hidden={!open} className={`space-y-1 px-3.5 pb-3.5 ${courts.length === 0 ? "pt-2" : ""}`}>
                       {/* The row already says "No courts yet"; an opened empty venue repeats it only when there is no
                           "Add court" under it to explain the gap. */}
                       {all.length === 0 && !mayAdd(venue) && (

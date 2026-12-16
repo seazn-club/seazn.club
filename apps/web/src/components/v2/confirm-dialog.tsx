@@ -90,6 +90,9 @@ export function ConfirmDialog({
     if (!open) return;
     const onKey = (e: KeyboardEvent) => {
       if (e.key === "Escape") {
+        // A control inside the dialog used this Escape to close itself (the court picker's name box). It marks the event;
+        // stopping it is not enough, because React listens on the document too, the same node as this handler.
+        if (e.defaultPrevented) return;
         onCancel();
         return;
       }

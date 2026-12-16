@@ -741,6 +741,11 @@ test.describe("Auto-schedule with several venues and no court picked", () => {
     await waitForHydration(picker);
     await picker.getByTestId("court-search").fill("South Hall"); // searching opens the venue
     await picker.locator(`[data-testid="court-add"][data-venue-id="${south.venueId}"]`).click();
+    // Escape in the name box closes the box, not the window around it.
+    await picker.getByTestId("court-add-name").press("Escape");
+    await expect(picker.getByTestId("court-add-name")).toBeHidden();
+    await expect(dialog).toBeVisible();
+    await picker.locator(`[data-testid="court-add"][data-venue-id="${south.venueId}"]`).click();
     await picker.getByTestId("court-add-name").fill("South 2");
     await picker.getByTestId("court-add-submit").click();
 

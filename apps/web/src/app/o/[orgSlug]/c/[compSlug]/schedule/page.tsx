@@ -256,6 +256,8 @@ export default async function CompetitionSchedulePage({
           // entitlement gate is structural here, and re-checked server-side on
           // all three joint endpoints.
           competition={{ id, divisionSettings }}
+          competitionStart={competition.starts_on}
+          competitionEnd={competition.ends_on}
           competitionVisibility={competition.visibility}
           realtimeCompetitionId={id}
           // Same call the division board already made (../d/[divSlug]/schedule

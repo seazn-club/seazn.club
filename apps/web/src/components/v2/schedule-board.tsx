@@ -1105,12 +1105,12 @@ export function ScheduleBoard({
     const keys = scheduled.map((f) => dayKey(f.scheduled_at as string)).sort();
     const start =
       (cfg.startAt && dayKey(cfg.startAt)) ||
-      (competitionStart && dayKey(competitionStart)) ||
+      competitionStartDay ||
       keys[0] ||
       dayKey(new Date());
     const candidatesEnd = [
       cfg.endAt ? dayKey(cfg.endAt) : null,
-      competitionEnd ? dayKey(competitionEnd) : null,
+      startDayOf(competitionEnd),
       keys[keys.length - 1] ?? null,
     ].filter((k): k is string => k !== null && k >= start).sort();
     let end = candidatesEnd[candidatesEnd.length - 1] ?? start;
@@ -1119,7 +1119,7 @@ export function ScheduleBoard({
     const out: string[] = [];
     for (let d = start; d <= end && out.length < 90; d = addDaysKey(d, 1)) out.push(d);
     return out;
-  }, [scheduled, competitionStart, competitionEnd, cfg.startAt, cfg.endAt]);
+  }, [scheduled, competitionStartDay, competitionEnd, cfg.startAt, cfg.endAt]);
 
   // Courts: configured list plus anything already used on the board or proposed
   // by a ghost, so a proposal's court always has a column. Pure/exported (see
@@ -1168,6 +1168,7 @@ export function ScheduleBoard({
       tz: own?.tz ?? settings.tz,
       matchMinutes: own?.matchMinutes ?? cfg.matchMinutes,
       needsChoice,
+      noCourts: usableCourtIds.size === 0 && stored.length === 0,
       settingsHref: divisionTabHref(pathname, divisions.find((d) => d.id === divisionId)?.slug, "settings"),
       courtsHref: divisionTabHref(pathname, divisions.find((d) => d.id === divisionId)?.slug, "courts"),
     };
@@ -2315,6 +2316,7 @@ export function ScheduleBoard({
                   tz={autoSummary.tz}
                   matchMinutes={autoSummary.matchMinutes}
                   courtNames={autoSummary.needsChoice ? null : autoSummary.courtNames}
+                  noCourts={autoSummary.noCourts}
                   venueCap={venueCap}
                   settingsHref={autoSummary.settingsHref}
                   courtsHref={autoSummary.courtsHref}

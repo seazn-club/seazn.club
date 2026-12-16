@@ -3943,7 +3943,7 @@
   "courtPicker.noneSelected": "Elige una sede abajo para añadir {venues}.",
   "courtPicker.unknownCourt": "Pista desconocida",
   "courtPicker.emptyTitle": "Aún no hay pistas",
-  "courtPicker.emptyBody": "Añade una sede y al menos una pista en el directorio y vuelve para armar el calendario.",
+  "courtPicker.emptyBody": "Añade una sede en el directorio y vuelve aquí para añadir sus pistas y armar el calendario.",
   "courtPicker.directoryLink": "Gestionar sedes y pistas en el directorio",
   "courtPicker.pick": "Elegir {venues}",
   "courtPicker.search": "Buscar por sede o por {venue}",

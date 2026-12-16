@@ -40,6 +40,8 @@ export interface AutoScheduleSummaryProps {
    *  has a single venue): every court is used. `null` means the choice is being made right below, so the row is left
    *  out rather than say "all" over a picker. */
   courtNames: readonly string[] | null;
+  /** The organisation has no court at all, so "all courts" would name nothing: the row says so and the link adds one. */
+  noCourts?: boolean;
   /** The sport's playing-area word, capitalised ("Court", "Pitch"): the board's `venueCap`. */
   venueCap: string;
   settingsHref: string;
@@ -51,6 +53,7 @@ export function AutoScheduleSummary({
   tz,
   matchMinutes,
   courtNames,
+  noCourts = false,
   venueCap,
   settingsHref,
   courtsHref,
@@ -70,7 +73,7 @@ export function AutoScheduleSummary({
         {courtNames !== null && (
           <li data-testid="auto-summary-courts" className="[overflow-wrap:anywhere]">
             {courtNames.length === 0
-              ? msg("board.autoSummary.courtsAll", { venues: words.plural })
+              ? msg(noCourts ? "courtPicker.noCourts" : "board.autoSummary.courtsAll", { venues: words.plural })
               : msg("board.autoSummary.courts", { venues: words.pluralCap, names: courtNames.join(", ") })}
           </li>
         )}
@@ -82,7 +85,7 @@ export function AutoScheduleSummary({
         {/* While the courts are being chosen right below, a link to where they are changed has nothing to add. */}
         {courtNames !== null && (
           <Link href={courtsHref} prefetch={false} data-testid="auto-summary-courts-link" className={link}>
-            {msg("board.autoSummary.changeCourts", { venues: words.plural })}
+            {noCourts ? msg("board.autoIssue.addCourts", { courts: words.plural }) : msg("board.autoSummary.changeCourts", { venues: words.plural })}
           </Link>
         )}
       </p>

@@ -5,8 +5,8 @@
 // words (`errorFor` is `venueActionError`). Anything else about a court (tags, opening hours, order) stays in the Directory.
 //
 // Not a <form>: the picker sits inside the division builder's form, and a form inside a form is invalid markup. Enter in
-// the box adds, Escape closes it (and stops there: inside the Auto-schedule window Escape would otherwise close the
-// whole window).
+// the box adds, Escape closes it and nothing else: `preventDefault` is the mark ConfirmDialog reads, so the Auto-schedule
+// window around it stays open.
 import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { createCourt, type CreatedCourt } from "@/components/v2/shared/court-actions";
@@ -86,7 +86,8 @@ export function CourtAddForm({
           data-focus={`add-name:${venueId}`}
           value={name}
           maxLength={200}
-          disabled={busy}
+          // Not `disabled`: that would drop the cursor, and a refused name is corrected right here.
+          readOnly={busy}
           placeholder={copy.placeholderFor(courtCount)}
           autoComplete="off"
           onChange={(e) => {
@@ -99,7 +100,6 @@ export function CourtAddForm({
               void submit();
             } else if (e.key === "Escape") {
               e.preventDefault();
-              e.stopPropagation();
               onCancel();
             }
           }}

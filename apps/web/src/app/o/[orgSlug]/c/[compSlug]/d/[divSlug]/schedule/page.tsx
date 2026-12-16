@@ -500,6 +500,7 @@ export default async function DivisionSchedulePage({
             divisionId={id}
             config={settings.config}
             canEdit={editable}
+            constraintsAllowed={constraints}
             venueCap={venueLabel(division.sport_key)}
             venues={boardVenues}
           />

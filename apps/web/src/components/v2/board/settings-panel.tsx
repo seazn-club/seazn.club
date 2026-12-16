@@ -247,6 +247,7 @@ export function CourtsPanel({
   divisionId,
   config,
   canEdit,
+  constraintsAllowed,
   venueCap = "Court",
   venues = [],
   onSaved,
@@ -255,6 +256,7 @@ export function CourtsPanel({
   divisionId: string;
   config: BoardConfig;
   canEdit: boolean;
+  constraintsAllowed: boolean;
   venueCap?: string;
   venues?: Venue[];
   onSaved: () => void;
@@ -266,7 +268,9 @@ export function CourtsPanel({
   // The sport's playing-area noun in the reader's language, from the dictionary (`venueCap` is the English label the
   // schedule page hands down; `venueNounOf` maps it back onto the closed noun set). The picker's own words come from
   // `useCourtPickerCopy`, which reads the same noun.
-  const pickerCopy = useCourtPickerCopy(venueNounOf(venueCap), { count: courts.length });
+  // The plan's limit on courts, the same one the division builder and the Auto-schedule window apply.
+  const courtLimit = constraintsAllowed ? undefined : 1;
+  const pickerCopy = useCourtPickerCopy(venueNounOf(venueCap), { count: courts.length, max: courtLimit });
 
   async function save() {
     setSaving(true);
@@ -294,6 +298,7 @@ export function CourtsPanel({
           value={courts}
           onChange={setCourts}
           disabled={!canEdit}
+          maxSelected={courtLimit}
           canAddCourt={canEdit}
           {...pickerCopy}
         />
@@ -317,6 +322,7 @@ export function StandaloneCourtsSettings(props: {
   divisionId: string;
   config: BoardConfig;
   canEdit: boolean;
+  constraintsAllowed: boolean;
   venueCap?: string;
   venues?: Venue[];
 }) {
@@ -429,7 +435,9 @@ export function SettingsPanel({
   // — this stays live on any OTHER caller (the competition board's inline
   // mount, division-builder wizard) that still wants courts on this same card.
   const [courts, setCourts] = useState<string[]>([...config.courts]);
-  const pickerCopy = useCourtPickerCopy(venueNounOf(venueCap), { count: courts.length });
+  // The plan's limit on courts, the same one the division builder and the Auto-schedule window apply.
+  const courtLimit = constraintsAllowed ? undefined : 1;
+  const pickerCopy = useCourtPickerCopy(venueNounOf(venueCap), { count: courts.length, max: courtLimit });
   const [saving, setSaving] = useState(false);
   const [hoursError, setHoursError] = useState<string | null>(null);
   // Prefill only when the stored windows are a uniform daily pattern —
@@ -774,6 +782,7 @@ export function SettingsPanel({
             value={courts}
             onChange={setCourts}
             disabled={!canEdit}
+            maxSelected={courtLimit}
             canAddCourt={canEdit}
             {...pickerCopy}
           />

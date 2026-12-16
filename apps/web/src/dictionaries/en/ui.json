@@ -3997,7 +3997,7 @@
   "courtPicker.noneSelected": "No {venues} picked yet. Choose a venue below.",
   "courtPicker.unknownCourt": "Unknown court",
   "courtPicker.emptyTitle": "No courts yet",
-  "courtPicker.emptyBody": "Add a venue and at least one court in the directory, then come back to build the schedule.",
+  "courtPicker.emptyBody": "Add a venue in the directory, then come back here to add its courts and build the schedule.",
   "courtPicker.directoryLink": "Manage venues & courts in the directory",
   "courtPicker.pick": "Pick {venues}",
   "courtPicker.search": "Search by venue or {venue}",

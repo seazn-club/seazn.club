@@ -3943,7 +3943,7 @@
   "courtPicker.noneSelected": "Nog geen {venues} gekozen. Kies hieronder een locatie.",
   "courtPicker.unknownCourt": "Onbekend veld",
   "courtPicker.emptyTitle": "Nog geen velden",
-  "courtPicker.emptyBody": "Voeg een locatie en minstens één veld toe in de directory en kom dan terug om het schema samen te stellen.",
+  "courtPicker.emptyBody": "Voeg een locatie toe in de directory en kom dan hier terug om de velden toe te voegen en het schema samen te stellen.",
   "courtPicker.directoryLink": "Locaties en velden beheren in de directory",
   "courtPicker.pick": "Kies {venues}",
   "courtPicker.search": "Zoek op locatie of {venue}",
