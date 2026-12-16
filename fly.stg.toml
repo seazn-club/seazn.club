@@ -11,9 +11,9 @@ primary_region = "lhr"
     NEXT_PUBLIC_SUPABASE_ANON_KEY      = "sb_publishable_jsKiT5L45u-yNlyCMIDGCg_GIIoj4H9"
     NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY = "pk_test_51C2ImvAy22H0xqqxi73ya0Xen6LeJG5GlRSHm7OpTnlQ2Nw1RFHt1pzJ61HyWgeQCu1IueWV7yterQK8yIUCrzeK00YnXPGvrn"
     NEXT_PUBLIC_BASE_URL               = "https://stg.seazn.club"
-    NEXT_PUBLIC_POSTHOG_KEY            = "phc_xHZUn8jQRf66tgEhE5f3U5Z9XuLqGtAXAyDVLz6rcyMG"
+    NEXT_PUBLIC_POSTHOG_KEY            = "phc_uyVdt4LxV4XtxQ3eaaFyot98nQHCVuiBMnP5Xtx7hJ7B"
     NEXT_PUBLIC_POSTHOG_HOST           = "https://eu.posthog.com"
-    NEXT_PUBLIC_POSTHOG_API_HOST       = "https://n.seazn.club"
+    NEXT_PUBLIC_POSTHOG_API_HOST       = "https://n.stg.seaznsports.com"
     # Revshare affiliate tracking is OFF on stg ("0"): no script, no capture, no sale reports.
     NEXT_PUBLIC_REVSHARE_ENABLED       = "0"
     # "Open in app" buttons beside stream, scoring and Match Day codes (Android phones). On here and in fly.toml
