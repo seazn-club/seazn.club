@@ -38,7 +38,7 @@ export type ScheduleTabLabels = Record<ScheduleTab, string> & {
 };
 
 // A switch, not a second tab strip: it sits under the strip of the division's own tabs and must not read as one.
-const TAB_BASE = "inline-flex min-h-11 items-center rounded-lg px-3 text-sm font-medium transition";
+const TAB_BASE = "inline-flex min-h-11 items-center rounded-lg px-3 text-sm max-md:px-2 font-medium transition";
 const tabLook = (current: boolean) =>
   current ? "bg-purple-100 font-semibold text-purple-800" : "text-slate-600 hover:text-purple-700";
 

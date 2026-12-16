@@ -4570,7 +4570,7 @@
   "board.actionsHelp.publishPrivate": "Cette compétition est privée : seule votre organisation voit ces horaires. Aucun e-mail n'est envoyé.",
   "board.actionsHelp.print": "Choisissez un jour et un terrain, puis téléchargez une feuille. Les personnes qui tiennent le score scannent le code pour noter un match.",
   "board.actionsHelp.pin.title": "Épingler un match",
-  "board.actionsHelp.pin.body": "Épinglez un match (l'icône de punaise devient un cadenas) et Planification auto, Replanifier les matchs déverrouillés et Effacer les créneaux le laissent où il est. Vous pouvez toujours le faire glisser ou le déplacer vous-même, et il reste épinglé à son nouveau créneau.",
+  "board.actionsHelp.pin.body": "Épinglez un match (l'icône de punaise devient un cadenas) et Programmation auto, Replanifier les matchs déverrouillés et Effacer les créneaux le laissent où il est. Vous pouvez toujours le faire glisser ou le déplacer vous-même, et il reste épinglé à son nouveau créneau.",
   "board.week.hint": "Faites glisser un match entre les jours pour le reprogrammer — il conserve son heure de début et son terrain.",
   "board.week.drop": "Déposez un match ici",
   "board.week.noFixtures": "Aucun match",

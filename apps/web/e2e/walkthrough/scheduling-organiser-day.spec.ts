@@ -818,8 +818,8 @@ test("the organiser sets up, schedules, saves, clears, restores, freezes and pub
   // IT IS INTENDED, and the assertions below pin it as such rather than
   // pinning "these two clicks happened to work":
   //
-  //  - The freeze's own copy scopes it: "Freeze — block ALL schedule EDITS
-  //    (yours included) until unfrozen" (`board.freezeTitle.freeze`). On this
+  //  - The lock's own copy scopes it: "Nobody can change times or courts
+  //    until you unlock it" (`board.actionsHelp.lock`). On this
   //    path neither call writes a fixture row. Publish moves `setup →
   //    scheduled` and appends a ledger event; start moves `scheduled →
   //    active` (its quick-start rolling-times write is gated on

@@ -1815,7 +1815,6 @@ export function ScheduleBoard({
             rather than a bare `ms-auto`, which keeps pushing right even on a
             wrapped second row (observed at 768: the cluster hung off the right
             of an otherwise empty line). */}
-        <div className="hidden h-8 w-px bg-purple-100 lg:block" aria-hidden />
         <div className="flex flex-wrap items-center gap-2 lg:ms-auto">
           <ConflictsBadge
             count={visibleConflicts.length}
@@ -1851,6 +1850,7 @@ export function ScheduleBoard({
             lock={Boolean(canEdit && single)}
             publish={publishShown ? (props.competitionVisibility === "private" ? "private" : "public") : false}
             print={printOffered(printSheets)}
+            inAdvanced={{ lock: phoneLock, print: phone }}
             pin={canEdit}
           />
           {/* The competition board of a one-division competition keeps its own Start; a division's header has the one Start. */}

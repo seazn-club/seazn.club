@@ -22,6 +22,7 @@ export function ScheduleActionsHelp({
   lock,
   publish,
   print,
+  inAdvanced = { lock: false, print: false },
   pin,
 }: {
   /** The Lock button is on this person's row. */
@@ -30,6 +31,8 @@ export function ScheduleActionsHelp({
   publish: false | "public" | "private";
   /** The print button is on this person's row. */
   print: boolean;
+  /** On a phone these two sit inside Advanced, so their line says where to look. */
+  inAdvanced?: { lock: boolean; print: boolean };
   /** This person can pin a match (anyone who can edit the board). */
   pin: boolean;
 }) {
@@ -56,9 +59,11 @@ export function ScheduleActionsHelp({
     return () => window.removeEventListener("resize", fit);
   }, [open]);
 
+  const named = (key: "board.freezeBtn" | "sheets.print", folded: boolean) =>
+    folded ? `${msg(key)} (${msg("board.advanced.toggle")})` : msg(key);
   const rows: { key: string; icon: ReactNode; title: string; body: string }[] = [];
   if (lock) {
-    rows.push({ key: "lock", icon: <Lock />, title: msg("board.freezeBtn"), body: msg("board.actionsHelp.lock") });
+    rows.push({ key: "lock", icon: <Lock />, title: named("board.freezeBtn", inAdvanced.lock), body: msg("board.actionsHelp.lock") });
   }
   if (publish) {
     rows.push({
@@ -69,7 +74,7 @@ export function ScheduleActionsHelp({
     });
   }
   if (print) {
-    rows.push({ key: "print", icon: <QrCode />, title: msg("sheets.print"), body: msg("board.actionsHelp.print") });
+    rows.push({ key: "print", icon: <QrCode />, title: named("sheets.print", inAdvanced.print), body: msg("board.actionsHelp.print") });
   }
   if (pin) {
     rows.push({ key: "pin", icon: <Pin />, title: msg("board.actionsHelp.pin.title"), body: msg("board.actionsHelp.pin.body") });
