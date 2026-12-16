@@ -23,6 +23,7 @@ import type { Dict } from "@/lib/i18n-constants";
 import { t, type TKey } from "@/lib/i18n-runtime";
 import { formatPublicInstant } from "@/lib/public-date-locale";
 import {
+  NAME_HEADER_KEYS,
   cellText,
   columnHeader,
   derivedText,
@@ -42,6 +43,7 @@ import { withdrawalNoteText, type WithdrawalNote } from "@/lib/table-withdrawal-
 import { AmericanoTieLine, TableFootnotes } from "./table-footnotes";
 import { byesOf, creditMarker, isPlayerTable, isSharedPlace } from "@/lib/americano-public-table";
 import { adjustmentNoteText, type AdjustmentNote } from "@/lib/points-adjustment-note";
+import { entrantNounOf, jointPlaces } from "@/lib/standings-display";
 import { EntityLogo } from "@/components/ui/entity-logo";
 import { StandingsPopover } from "./standings-popover";
 import { StandingsRowMarkers } from "./standings-row-markers";
@@ -80,6 +82,9 @@ interface Props {
    *  status moves that judgement here, to `DEPARTED_STATUS_CHIPS`, where it is
    *  made once and can be checked against the product's whole vocabulary. */
   entrantStatuses?: Record<string, string>;
+  /** Task 17 (#122): entrant_id → `entrants.kind` (team / individual / pair), for the name column's word: Player over a division of
+   *  individuals, Pair over pairs, Entrant over a mix. Omit and the column is headed "Team" as it always was. */
+  entrantKinds?: Record<string, string>;
   caption?: string;
   /** The PUBLIC dictionary, in the language the page is read in: the org's on
    *  the public division page and the embed, the viewer's in the console. */
@@ -117,6 +122,7 @@ export function StandingsTable({
   entrantLogos,
   entrantColourSteps,
   entrantStatuses,
+  entrantKinds,
   caption,
   dict,
   qualification: qualificationIn,
@@ -135,8 +141,15 @@ export function StandingsTable({
   // X-TB-6 (anti-goal 3): a table with no counted fixture is level — every rank the level dash, no leader row, no
   // medal, and no qualification marker, cut line or legend (nobody is through on a table nobody has played).
   const level = isLevelTable(rows);
+  // Task 17 (#286): a row still tied after every step shares its class's place ("=1"); the stored rank stays the engine's.
+  const joint = level ? new Map<string, number>() : jointPlaces(ranked);
+  // Task 17 (#122): the name column's word, from who is competing; a caller that does not say keeps "Team".
+  const noun =
+    entrantKinds === undefined
+      ? "team"
+      : entrantNounOf(ranked.flatMap((r) => (entrantKinds[r.entrantId] === undefined ? [] : [entrantKinds[r.entrantId]!])));
   const qualification = level ? null : qualificationIn;
-  const leader = (row: StandingsRow) => !level && row.rank === 1;
+  const leader = (row: StandingsRow) => !level && row.rank === 1 && !joint.has(row.entrantId);
   // W7a T15 round 2 (N2, TEAM header): an americano/mexicano table - "Player" over the names, the credit mark, a Byes column before
   // Pts, a shared place printed "2=", and the ranking line under it (lib/americano-public-table.ts, the hub's view reads the same).
   const players = isPlayerTable(stageKind);
@@ -154,11 +167,12 @@ export function StandingsTable({
   };
   // Fixed-size cell for every rank so podium chips and plain numbers line up.
   const rankChip = (row: StandingsRow) => {
-    const rank = level ? undefined : row.rank;
+    const tiedPlace = level ? undefined : joint.get(row.entrantId);
+    const rank = level ? undefined : (tiedPlace ?? row.rank);
     return (
       <span
-        className={`inline-flex h-5 ${players ? "min-w-5 px-0.5" : "w-5"} items-center justify-center rounded-full font-display text-[12px] font-bold ${
-          rank && medal[rank] ? medal[rank] : "text-ink-muted"
+        className={`inline-flex h-5 ${players || tiedPlace !== undefined ? "min-w-5 px-0.5" : "w-5"} items-center justify-center rounded-full font-display text-[12px] font-bold ${
+          rank && tiedPlace === undefined && medal[rank] ? medal[rank] : "text-ink-muted"
         }`}
       >
         {level ? (
@@ -166,6 +180,8 @@ export function StandingsTable({
             <span aria-hidden="true">{rankText(row, true)}</span>
             <span className="sr-only">{msg("table.level")}</span>
           </>
+        ) : tiedPlace !== undefined ? (
+          `=${tiedPlace}`
         ) : players && isSharedPlace(row, rows) ? (
           `${rank}=`
         ) : (
@@ -251,7 +267,7 @@ export function StandingsTable({
         <thead>
           <tr className="border-b border-zinc-200 text-left text-[11px] uppercase tracking-wider text-ink-muted">
             <th scope="col" className="sticky left-0 z-10 w-12 bg-surface py-2.5 pl-4 pr-2 font-semibold">#</th>
-            <th scope="col" className="py-2.5 pr-3 font-semibold">{msg(players ? "table.player" : "table.team")}</th>
+            <th scope="col" className="py-2.5 pr-3 font-semibold">{msg(players ? "table.player" : NAME_HEADER_KEYS[noun])}</th>
             {columns.map((col) => {
               // The letters are what fits; the word is what a hover and a
               // screen reader get — a `<th>`'s text wins its accessible name,

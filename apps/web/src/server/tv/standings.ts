@@ -29,6 +29,7 @@ import { sql } from "@/lib/db";
 import { DEPARTED_STATUS_KEYS } from "@/lib/departed-status-keys";
 import { poolNaming } from "@/lib/pool-label";
 import { isLevelTable, pointsText, rankText, resultColumnText, type StandingsRow } from "@seazn/engine/competition";
+import { jointPlaces } from "@/lib/standings-display";
 import { stageTableRulesDocs } from "@/server/engine-db/table-rules";
 import { maskPublicEntrantNames } from "@/server/public-site/data";
 import { tableLayoutFor, type DisplayLayout } from "@/server/public-site/standings-view";
@@ -101,12 +102,14 @@ export function standingLinesOf(
 ): StandingLine[] {
   const engineRows: StandingsRow[] = rows.map((r) => ({ ...r, metrics: r.metrics ?? {} }));
   const level = isLevelTable(engineRows);
+  // Task 17 (#286): a row still tied after every step prints its class's place ("=1"), as the public table does; the stored place is the engine's.
+  const joint = level ? new Map<string, number>() : jointPlaces(engineRows);
   return byRank(engineRows)
     .slice(0, limit)
     .map((row) => ({
       // The engine's own text for the place the row carries (closed up behind the departed by `competingPlaces` before it gets here), or
       // its empty text for a row the ranking pass left none: no place is made up for a row that has none.
-      rank: rankText(row, level),
+      rank: joint.has(row.entrantId) ? `=${joint.get(row.entrantId)}` : rankText(row, level),
       name: names.get(row.entrantId) ?? "—",
       played: resultColumnText(row, "played", layout),
       points: pointsText(row.points, layout.unit),

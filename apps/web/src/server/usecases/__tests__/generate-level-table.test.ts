@@ -649,7 +649,9 @@ describe.skipIf(!HAS_DB)("W2d final review I3 — the organiser standings export
     await game(e1, e2, e1);
     const first = await exportedPlacesAndPoints(s);
     expect(first.points, "after one win").toEqual({ E1: "1", E2: "0", E3: "0" });
-    expect(first.places, "# is the public table's place, row for row").toEqual(first.publicPlaces);
+    // E2 and E3 are level on 0 and have not met: the engine only put them in a line (by lot), so the printed table says they share
+    // place 2 - in words ("2 (shared)"), because a sheet would open the public "=2" as a formula.
+    expect(first.places, "E1 first alone; E2 and E3 share second").toEqual({ E1: 1, E2: "2 (shared)", E3: "2 (shared)" });
     // E1 draws E3 and E2 draws E3: E1 1 + ½ = 1½, E3 ½ + ½ = 1, E2 0 + ½ = ½.
     await game(e1, e3, null);
     await game(e2, e3, null);
@@ -830,7 +832,8 @@ describe.skipIf(!HAS_DB)("W2d follow-up (m3, m8) — the organiser export and th
       await c.play(s, s.entrants);
       const { columns, rows } = await exportedTable(s);
       const n = c.header.length;
-      expect(columns.slice(0, 2 + n), `${c.sport}: the export's header`).toEqual(["#", "Team", ...c.header]);
+      // the name column says who competes: badminton's entrants are individuals, the team sports' are teams
+      expect(columns.slice(0, 2 + n), `${c.sport}: the export's header`).toEqual(["#", c.sport === "badminton" ? "Player" : "Team", ...c.header]);
       expect(columns, `${c.sport}: no split columns`).not.toContain("OTW");
       const [stored] = await snapshotsOf(s.stageId);
       const nameOf = new Map(s.entrants.map((id, i) => [id, `E${i + 1}`]));

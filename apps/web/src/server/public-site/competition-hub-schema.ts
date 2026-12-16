@@ -333,6 +333,10 @@ export const TableRow = z.object({
   /** W7a T15 round 2 (N2): an americano/mexicano row whose place another row shares - printed "2=", as the panel and the table's
    *  ranking line say. Only such a row carries the key (absent: a place of its own, and every other table). */
   sharedPlace: z.literal(true).optional(),
+  /** Task 17 (#286): the engine marks this row as still tied after every step of the cascade (`tieUnbroken`), so the row is joint with
+   *  the rest of its class and `rank` is THEIR place, printed "=1". Only such a row carries the key; the stored rank (seeding, the cut)
+   *  is the engine's and is not on the wire. */
+  tied: z.literal(true).optional(),
 });
 /** W3 T16 (SW-L11): where a Swiss stage stands - `swissRoundState`'s verdict, published as data (the renderer fills the
  *  sentence from the org's dictionary, `swissRoundKey`). `of` is the stage's CURRENT round count. */

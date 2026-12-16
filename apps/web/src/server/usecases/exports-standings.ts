@@ -14,7 +14,8 @@ import { isLevelTable, rankText, type StandingsRow, type TableLayout } from "@se
 import type { StandingsColumn, MetricSpecLike } from "@/lib/public-site";
 import type { TKey } from "@/lib/i18n-runtime";
 import { bracketPlaceLabels, isBracketPlacement } from "@/lib/bracket-places";
-import { cellText, columnHeader, resultColumnsOf, tableColumns } from "@/server/public-site/standings-view";
+import { entrantNounOf, jointPlaces } from "@/lib/standings-display";
+import { NAME_HEADER_KEYS, cellText, columnHeader, resultColumnsOf, tableColumns } from "@/server/public-site/standings-view";
 
 /** The Pts column as `standingsColumns` declares it (always present, after the metrics and before the derived columns).
  *  Held to the public selection by the parity sweep: the exported header list equals the public one. */
@@ -46,6 +47,8 @@ export interface StandingsExportInput {
    *  other kind: the public `#` as it was. */
   stageKind?: string;
   nameOf: (entrantId: string) => string;
+  /** Task 17 (#122): entrant_id -> `entrants.kind`, for the name column's word (Player / Pair / Entrant). Absent: "Team", as before. */
+  entrantKinds?: Readonly<Record<string, string>>;
   /** The entrant's crest URL, already resolved; absent or null: none. */
   badgeOf?: (entrantId: string) => string | null | undefined;
   /** The public dictionary's lookup, in the org's language (`t(publicDict, key)`). */
@@ -64,6 +67,9 @@ export function standingsTableSections(input: StandingsExportInput): DocSection[
   const level = isLevelTable(input.rows);
   // X-TP-3: a bracket's shared place (two semi-final losers both 3rd) is marked in words - the chip the public table wears, as text.
   const places = !level && input.stageKind !== undefined && isBracketPlacement(input.stageKind) ? bracketPlaceLabels(input.rows, input.stageKind) : null;
+  // Task 17 (#286): rows the engine left tied share a place, as the public table prints them ("=1"). A spreadsheet reads a cell that
+  // starts with "=" as a formula, so a printed document says it in words, as a bracket's shared place does: "1 (shared)".
+  const joint = level ? new Map<string, number>() : jointPlaces(input.rows);
   const rows: ExportStandingsRow[] = [...input.rows]
     .sort((a, b) => (a.rank ?? 99) - (b.rank ?? 99))
     .map((r) => {
@@ -72,7 +78,13 @@ export function standingsTableSections(input: StandingsExportInput): DocSection[
         // the public `#` (`rankText`): the level dash, else the row's place; a row the ranking pass left no place keeps
         // the builder's position
         ...(level || r.rank !== undefined
-          ? { rank: places?.get(r.entrantId)?.shared ? msg("table.sharedRank", { rank: rankText(r, level) }) : exportCell(rankText(r, level)) }
+          ? {
+              rank: places?.get(r.entrantId)?.shared
+                ? msg("table.sharedRank", { rank: rankText(r, level) })
+                : joint.has(r.entrantId)
+                  ? msg("table.sharedRank", { rank: joint.get(r.entrantId)! })
+                  : exportCell(rankText(r, level)),
+            }
           : {}),
         name: input.nameOf(r.entrantId),
         played: r.played,
@@ -88,11 +100,18 @@ export function standingsTableSections(input: StandingsExportInput): DocSection[
         ...(badge ? { badgeUrl: badge } : {}),
       };
     });
+  // Task 17 (#122): the name column's word, from who is competing (the entrants' kind, never the sport).
+  const kinds = input.entrantKinds;
+  const noun = kinds === undefined ? "team" : entrantNounOf(input.rows.flatMap((r) => (kinds[r.entrantId] === undefined ? [] : [kinds[r.entrantId]!])));
   return buildStandings(input.title, rows, {
     ...input.common,
     i18n: {
       ...input.common.i18n,
-      standingsHeaders: { team: msg("table.team"), points: header(POINTS), metrics: metrics.map(header) },
+      standingsHeaders: {
+        team: msg(NAME_HEADER_KEYS[noun]),
+        points: header(POINTS),
+        metrics: metrics.map(header),
+      },
     },
     metricColumns: metrics.map((m) => m.key),
     resultColumns: results.map(header),

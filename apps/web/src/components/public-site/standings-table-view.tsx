@@ -383,13 +383,15 @@ export function StandingsTableView({
   const cutFolds = view.columns.filter((c) => !shown(c)).map((c) => foldCls(c).trim());
 
   // W7a T15 round 2 (N2): an americano/mexicano place another row shares prints "2=" (`sharedPlace`), as the panel does.
-  const rankChip = (rank: number | null, shared?: true) => (
+  // Task 17 (#286): a row the engine left tied after every step prints "=1" (`tied`; its `rank` is the class's place), and no podium
+  // colour - a joint place is not a podium.
+  const rankChip = (rank: number | null, shared?: true, tied?: true) => (
     <span
       className={`inline-flex h-5 min-w-5 shrink-0 items-center justify-center rounded-full px-0.5 font-display text-[12px] font-bold ${
-        rank !== null && MEDAL[rank] ? MEDAL[rank] : "text-ink-muted"
+        rank !== null && tied !== true && MEDAL[rank] ? MEDAL[rank] : "text-ink-muted"
       }`}
     >
-      {rank !== null && shared ? `${rank}=` : rank ?? (
+      {rank !== null && tied ? `=${rank}` : rank !== null && shared ? `${rank}=` : rank ?? (
         // W2d T17 (X-TB-6): a level table's row has no place — the builder sends no rank.
         <>
           <span aria-hidden="true">–</span>
@@ -542,7 +544,7 @@ export function StandingsTableView({
                     data-champion={r.champion ? "true" : "false"}
                     data-qual={r.qual?.status}
                     className={`border-b border-zinc-100 last:border-0 ${
-                      r.rank === 1 ? "bg-amber-50/60" : ""
+                      r.rank === 1 && r.tied !== true ? "bg-amber-50/60" : ""
                     }`}
                   >
                     {/* A flex row, not two adjacent JSX expressions: JSX
@@ -579,7 +581,7 @@ export function StandingsTableView({
                           className="-my-2.5 flex items-center gap-px py-2.5"
                           trigger={
                             <>
-                              {rankChip(r.rank, r.sharedPlace)}
+                              {rankChip(r.rank, r.sharedPlace, r.tied)}
                               <QualMarker status={r.qual.status} />
                             </>
                           }
@@ -592,7 +594,7 @@ export function StandingsTableView({
                           className="-my-2.5 flex items-center gap-px py-2.5"
                           trigger={
                             <>
-                              {rankChip(r.rank, r.sharedPlace)}
+                              {rankChip(r.rank, r.sharedPlace, r.tied)}
                               <span aria-hidden className="shrink-0 text-[10px] leading-none text-accent">
                                 *
                               </span>
@@ -602,7 +604,7 @@ export function StandingsTableView({
                           <TieNoteText text={r.tieBreakText} />
                         </StandingsPopover>
                       ) : (
-                        <span className="flex items-center gap-px">{rankChip(r.rank, r.sharedPlace)}</span>
+                        <span className="flex items-center gap-px">{rankChip(r.rank, r.sharedPlace, r.tied)}</span>
                       )}
                     </td>
                     {/* The name IS the row's header: without `scope="row"` a

@@ -186,7 +186,7 @@ const exported = (doc: RulesDoc, m: AnySportModule, rows: StandingsRow[], locale
     cascade: tableOrderOf(doc),
     layout: tableLayoutFor(doc),
     nameOf: (id) => NAMES[id] ?? id,
-    msg: (k) => t(DICTS[locale], k),
+    msg: (k, v) => t(DICTS[locale], k, v),
   });
   expect(sections, "premise: one table").toHaveLength(1);
   return sections[0]!.table!;
@@ -252,7 +252,10 @@ describe("standings export parity — the exported table is the public table (re
               // the header list: # · Team · the public columns, after the public dictionary
               expect(table.columns, `${where}: header list`).toEqual(["#", msgOf(locale)("table.team"), ...view.columns.map((x) => x.abbr)]);
               // and every row: the public # (the level dash on a level table), the name, the public cells — in the public order
-              const want = view.rows.map((r) => [r.rank === null ? SPEC_LEVEL_RANK : String(r.rank), r.name, ...r.cells]);
+              // a row the engine left tied prints its joint place in words ("2 (shared)"): the public "=2" would open as a formula in a sheet
+              const placeOf = (r: (typeof view.rows)[number]) =>
+                r.rank === null ? SPEC_LEVEL_RANK : r.tied === true ? msgOf(locale)("table.sharedRank", { rank: r.rank }) : String(r.rank);
+              const want = view.rows.map((r) => [placeOf(r), r.name, ...r.cells]);
               expect(table.rows.map((r) => r.map(String)), `${where}: rows`).toEqual(want);
               const layout = tableLayoutFor(doc);
               if (layout.apart.length > 0) seen.apartTables++;

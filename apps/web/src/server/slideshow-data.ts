@@ -9,6 +9,7 @@ import { listEntrants } from "@/server/usecases/entrants";
 import { listEntrantLogoUrls } from "@/server/usecases/teams";
 import { hasFeature } from "@/lib/entitlements";
 import { anyOptedOut, resolvePersonDisplayName } from "@/lib/name-display";
+import { jointPlaces } from "@/lib/standings-display";
 import { BRACKET_SLIDE_KINDS, bracketSlideLaysOut } from "@/lib/bracket-slide-kinds";
 import { isByeLine } from "@/lib/bye-line";
 import { isLiveFixture, isStaleFixture } from "@/lib/live-staleness";
@@ -216,8 +217,10 @@ function standingsSlideRows(
   // W3 app-B T9 (ST-G21): a Swiss stage's first two ladders - chosen from the stage's own order and the engine's Swiss-only
   // declaration (`slideTiebreakColumns`), their cells the public table's (`cellText`), their headers the table's (`columnHeader`).
   const tiebreaks = slideTiebreakColumns(shown, shape.cascade, shape.swissOnly);
+  // Task 17 (#286): a row still tied after every step prints its class's place ("=1"), as the public table does.
+  const joint = level ? new Map<string, number>() : jointPlaces(engineRows);
   const rows = engineRows.map((r, i) => ({
-    rank: rankText({ ...r, rank: r.rank ?? i + 1 }, level),
+    rank: joint.has(r.entrantId) ? `=${joint.get(r.entrantId)}` : rankText({ ...r, rank: r.rank ?? i + 1 }, level),
     name: names[r.entrantId] ?? "—",
     results: results.map((c) => cellText(r, c, shape.layout)),
     points: pointsText(r.points, shape.layout.unit),

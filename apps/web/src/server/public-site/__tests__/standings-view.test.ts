@@ -46,6 +46,7 @@ import nl from "@/dictionaries/nl/public.json";
 import type { Dict } from "@/lib/i18n-constants";
 import { t } from "@/lib/i18n-runtime";
 import { TableView } from "../competition-hub-schema";
+import { tieSummary } from "@/lib/standings-display";
 import { defaultOrderOf } from "@seazn/engine/testkit";
 import {
   buildTableView,
@@ -57,6 +58,7 @@ import {
   STRUCTURAL_KEYS,
   TIE_BREAK_MSG_KEYS,
   tieBreakRule,
+  tieNoteText,
   type TableViewInput,
 } from "../standings-view";
 
@@ -626,5 +628,65 @@ describe("W4 B2a: championIds — a joint title crowns both rows, a vacant one n
   });
   it("EMPTY (vacant): flags nobody", () => {
     expect(buildTableView({ ...base, rows, championIds: [] }).rows.some((r) => r.champion)).toBe(false);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Task 17 (#122, #286, #287): players are players, ties read as ties. DISPLAY only: the stored rank is the engine's and keeps
+// seeding and qualification; the view prints "=1" for rows the engine marks as still tied, and counts a big tie instead of
+// listing it. Expected values are typed from the owner's own sentence (16 rows on 1 point all read =1, the next reads 17).
+// ---------------------------------------------------------------------------
+describe("Task 17: honest ties and the entrant noun", () => {
+  /** 16 rows level on 1 point, split only by the lot (the engine marks each `tieUnbroken` and names the other 15), then one row on 0. */
+  const tiedField = () => {
+    const ids = Array.from({ length: 16 }, (_, i) => `p${i + 1}`);
+    const tied = ids.map((id, i) =>
+      row(id, {
+        rank: i + 1,
+        points: 1,
+        played: 1,
+        won: 1,
+        tieUnbroken: true,
+        tieBreak: { key: "lots", with: ids.filter((o) => o !== id) },
+      }),
+    );
+    return [...tied, row("last", { rank: 17, played: 1, lost: 1 })];
+  };
+  const names = (rows: StandingsRow[]) => Object.fromEntries(rows.map((r) => [r.entrantId, r.entrantId.toUpperCase()]));
+
+  it("16 rows marked tieUnbroken on 1 point all read =1 and the next reads 17 (counted; order unchanged)", () => {
+    const rows = tiedField();
+    const v = buildTableView({ ...base, rows, entrantNames: names(rows), entrantLogos: {} });
+    const tied = v.rows.filter((r) => r.tied === true);
+    expect(tied, "the tied rows the view found").toHaveLength(16);
+    expect(tied.every((r) => r.rank === 1), "every tied row reads place 1").toBe(true);
+    const next = v.rows[16]!;
+    expect(next.entrantId).toBe("last");
+    expect([next.rank, next.tied]).toEqual([17, undefined]);
+    // order on screen is the engine's: the view reorders nothing for a league
+    expect(v.rows.map((r) => r.entrantId)).toEqual(rows.map((r) => r.entrantId));
+    expect(TableView.parse(v)).toEqual(v);
+  });
+
+  it("a division of individuals heads its table Player, pairs Pair, a mix Entrant, teams as today (no key)", () => {
+    const rows = [row("a", { rank: 1 }), row("b", { rank: 2 })];
+    const header = (kinds: Record<string, string>) => buildTableView({ ...base, rows, entrantKinds: kinds }).nameHeader;
+    expect(header({ a: "individual", b: "individual" })).toBe("table.player");
+    expect(header({ a: "pair", b: "pair" })).toBe("table.pair");
+    expect(header({ a: "individual", b: "team" })).toBe("table.entrant");
+    expect(header({ a: "team", b: "team" })).toBeUndefined();
+    expect(header({})).toBeUndefined();
+  });
+
+  it("179 tied names give a count, not a list; a small tie still lists everyone", () => {
+    const many = Array.from({ length: 179 }, (_, i) => `N${i}`);
+    expect(tieSummary(many, 0)).toEqual({ shown: ["N0", "N1", "N2"], others: 176 });
+    expect(tieSummary(["A", "B"], 1)).toEqual({ shown: ["A", "B"], others: 0 });
+    const ids = Array.from({ length: 180 }, (_, i) => `x${i}`);
+    const rows = ids.map((id, i) => row(id, { rank: i + 1, tieUnbroken: true, tieBreak: { key: "lots", with: ids.filter((o) => o !== id) } }));
+    const note = tieNoteText(rows[0]!, rows, msg, (id) => id, () => null)!;
+    expect(note.match(/\bx\d+/g), "names in the sentence").toHaveLength(3);
+    expect(note).toContain("table.tieBreak.more");
+    expect(note).toContain("176");
   });
 });

@@ -1103,6 +1103,8 @@ export async function loadCompetitionHub(
             entrantLogos: badges,
             entrantColours: colours,
             entrantColourSteps: steps,
+            // Task 17 (#122): who is competing, by kind, for the name column's word (`kinds` is built above from `entrants`).
+            entrantKinds: kinds,
             championIds,
             updatedAt: snap.updated_at,
             msg,

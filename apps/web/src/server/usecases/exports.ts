@@ -498,9 +498,10 @@ export async function buildDivisionDocModel(
           select id, key, name from pools where stage_id = ${snapshot.stage_id}`;
         const poolKey = poolNaming(pools.map((p) => ({ ...p, stage_id: snapshot.stage_id })));
         const stageTables = snapshots.filter((s) => s.stage_id === snapshot.stage_id).sort(byPoolOrder(pools));
-        const names = await tx<{ id: string; display_name: string; badge_url: string | null }[]>`
-          select id, display_name, badge_url from entrants where division_id = ${divisionId}`;
+        const names = await tx<{ id: string; display_name: string; badge_url: string | null; kind: string }[]>`
+          select id, display_name, badge_url, kind from entrants where division_id = ${divisionId}`;
         const nameById = new Map(names.map((n) => [n.id, n.display_name]));
+        const kindById = Object.fromEntries(names.map((n) => [n.id, n.kind]));
         // PROMPT-60: crests reach the PDF too (entrant badge only here — the
         // team-logo fallback stays a web concern; keep the export cheap).
         const badgeById = new Map(
@@ -538,6 +539,7 @@ export async function buildDivisionDocModel(
             layout,
             stageKind: snapshot.stage_kind,
             nameOf: (id) => nameById.get(id) ?? id,
+            entrantKinds: kindById,
             badgeOf: (id) => badgeById.get(id),
             msg: (k, v) => t(publicDict, k, v),
           });

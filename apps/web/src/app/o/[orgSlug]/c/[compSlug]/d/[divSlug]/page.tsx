@@ -312,6 +312,8 @@ async function DivisionBody({
   // ranked among the competing and styled exactly like them.
   // `listEntrants` already selects `status`, so this costs no extra query.
   const entrantStatuses = Object.fromEntries(entrants.map((e) => [e.id, e.status]));
+  // Task 17 (#122): who is competing, by kind - the standings table's name column says Player / Pair / Entrant by it, never by sport.
+  const entrantKinds = Object.fromEntries(entrants.map((e) => [e.id, e.kind]));
   // W5 T5b (X-CU-10): a late entrant's "Joined round N" while her catch-up lines remain (no read when the division has none).
   const lateJoins = await loadRrLateJoins(division.id, fixtures);
   // W5 T8 (RB5-W7): the league/group departure notes under each table.
@@ -1264,6 +1266,7 @@ async function DivisionBody({
                         entrantNames={entrantNames}
                         entrantLogos={entrantLogos}
                         entrantStatuses={entrantStatuses}
+                        entrantKinds={entrantKinds}
                         caption={caption}
                         dict={publicDict}
                         qualification={qualification}

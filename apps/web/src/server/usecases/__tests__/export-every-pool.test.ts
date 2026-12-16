@@ -367,7 +367,10 @@ describe.skipIf(!HAS_DB)("X-SF-3 the standings export prints every pool — a gr
     const doc = await exportOf(s);
     const [only] = (await publicTables(s)).tables;
     expect(printed(doc), "one table, no heading, the public table's order").toEqual([
-      { heading: null, rows: publicNames(s, only!.rows).map((name, i) => [i + 1, name]) },
+      // E4 beat E1 and nobody else has played. The cascade splits E1 from the rest (second, alone); E2 and E3 are level on every
+      // criterion, the engine only put them in a line by lot, so they share third - in words, as the public table's "=3" would
+      // open as a formula in a sheet.
+      { heading: null, rows: publicNames(s, only!.rows).map((name, i) => [[1, 2, "3 (shared)", "3 (shared)"][i], name]) },
     ]);
     expect(doc.sections[0]!.table!.rows[0]![1], "the winner (seed 4) is #1").toBe("E4");
   });
@@ -681,6 +684,8 @@ describe.skipIf(!HAS_DB)("standings export parity — a real division's export i
                 metricSpecs: m.metrics as never,
                 cascade: tableOrderOf(stage.table_rules),
                 entrantNames: Object.fromEntries(s.entrants.map((id) => [id, s.name(id)])),
+                // the pages pass each entrant's kind (`entrants.kind`); the sport's own declaration says which it is here
+                entrantKinds: Object.fromEntries(s.entrants.map((id) => [id, m.entrantModel?.defaultKind ?? "individual"])),
                 dict: EN,
                 rules: stage.table_rules,
                 locale: "en",
@@ -689,7 +694,9 @@ describe.skipIf(!HAS_DB)("standings export parity — a real division's export i
             ),
           );
           const table = section.table!;
-          expect(table.columns.slice(0, 2), `${label}: # and Team`).toEqual(["#", t(EN, "table.team")]);
+          // the name column's word is the entrants' kind's (individuals: Player, pairs: Pair, teams: Team), from the sport's own declaration
+          const nameWord = { individual: "table.player", pair: "table.pair", team: "table.team" }[m.entrantModel?.defaultKind ?? "individual"];
+          expect(table.columns.slice(0, 2), `${label}: # and the entrants' word`).toEqual(["#", t(EN, nameWord)]);
           expect(table.columns.slice(2), `${label}: the division page's header, derived columns after Pts and all`).toEqual(page.header);
           expect(table.rows.map((r) => r.slice(1).map(String)), `${label}: every row's name and cell texts`).toEqual(page.rows);
           seen.tables++;
