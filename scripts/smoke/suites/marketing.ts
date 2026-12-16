@@ -2,6 +2,7 @@
 import { readFileSync } from "node:fs";
 import { BASE, check, renderedAttr } from "../harness.ts";
 import { CHASE } from "../../../apps/web/src/lib/marketing/cricket-chase.ts";
+import { SPORT_PAGES } from "../../../apps/web/src/lib/marketing/sport-pages.ts";
 
 /** The chase demo's opening score, read off the demo's own data module (`CHASE.opening`), never typed. The two separators are the
  *  two components' own: the stream tile's strip draws `runs-wkts` (the cricket broadcast design's plate, chase-stream.tsx), the
@@ -76,7 +77,7 @@ export async function marketingSuite(): Promise<void> {
   const sportsIndex = await fetch(`${BASE}/sports`);
   const sportsIndexHtml = await sportsIndex.text();
   check("marketing: /sports 200", sportsIndex.status === 200);
-  check("marketing: /sports has a card for each sport page", sportsIndexHtml.split('data-testid="sport-card-').length - 1 === 8 && sportsIndexHtml.includes('href="/sports/ice-hockey"'));
+  check("marketing: /sports has a card for each sport page", sportsIndexHtml.split('data-testid="sport-card-').length - 1 === SPORT_PAGES.length && sportsIndexHtml.includes('href="/sports/ice-hockey"'));
   const regPage = await fetch(`${BASE}/product/registration`);
   const regHtml = await regPage.text();
   check("marketing: /product/registration 200", regPage.status === 200);
