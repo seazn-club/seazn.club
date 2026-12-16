@@ -1,7 +1,6 @@
 "use client";
 import { EVENTS, track } from "@/lib/analytics";
-
-const START = "https://seazn.club/start";
+import { siteOrigin } from "@/lib/site-origin";
 
 /** Free-tier attribution turned into an acquisition CTA (PLG L1). Renders the
  *  brand line + a tracked "Run your own free →" link back to /start.
@@ -12,7 +11,7 @@ const START = "https://seazn.club/start";
  *  `layout.attribution` in the page's language; the arrow is a glyph and stays
  *  out of the dictionary. */
 export function AttributionLink({ surface, label }: { surface: "badge" | "embed"; label: string }) {
-  const href = `${START}?utm_source=${surface}&utm_medium=attribution&utm_campaign=plg`;
+  const href = `${siteOrigin()}/start?utm_source=${surface}&utm_medium=attribution&utm_campaign=plg`;
   return (
     <a
       href={href}

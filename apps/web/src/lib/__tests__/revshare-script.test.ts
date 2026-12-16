@@ -11,8 +11,9 @@
 import fs from "node:fs";
 import path from "node:path";
 import { randomBytes, randomUUID } from "node:crypto";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
+import { ALT_HOSTNAME, ALT_ORIGIN, stubOrigin } from "./_site-fixtures";
 import { APP_DIR, VERDICTS, linkBuilders, queryCredentialReaders, secretRoutes } from "./_route-scan";
 import { LOCALES } from "../i18n-constants";
 import { holdsCredential } from "../scrub-score-url";
@@ -374,6 +375,16 @@ describe("mounting on a page load", () => {
       "data-cookie-duration": "30",
     });
     expect(SERVER_PROGRAM_ID).toBe(REVSHARE_PROGRAM_ID);
+  });
+
+  it("data-domain is the cookie domain of the deployment's own hostname", async () => {
+    stubOrigin(ALT_ORIGIN);
+    vi.resetModules(); // SITE_HOSTNAME is fixed when site-config is first imported
+    const { mountRevshare: mount } = await import("../revshare-script");
+    const f = fakeWindow({ href: `${ORIGIN}/?ref=aff_1` });
+    mount(f.win, true);
+    vi.unstubAllEnvs();
+    expect(f.scripts[0]!.attrs["data-domain"]).toBe(`.${ALT_HOSTNAME}`);
   });
 
   it("a second call adds no second tag and wraps history once", () => {

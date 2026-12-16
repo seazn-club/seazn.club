@@ -6,6 +6,7 @@ import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { escapeHtml } from "./shared";
 import { t, type Dict } from "@/lib/i18n";
+import { siteOrigin } from "@/lib/site-origin";
 
 // cwd differs by entrypoint: `next dev/start`/vitest run from apps/web, the
 // standalone server and root scripts run from a directory that contains
@@ -159,6 +160,8 @@ export interface EmailShell {
 
 export function renderEmail(shell: EmailShell): string {
   return fill(tpl("base.html"), {
+    // The footer's /start link, on this deployment's origin. First, so it is never applied to the content inserted below.
+    START_URL: escapeHtml(`${siteOrigin()}/start?utm_source=email&utm_medium=footer&utm_campaign=plg`),
     SUBJECT: escapeHtml(shell.subject),
     PREHEADER: escapeHtml(shell.preheader),
     MASTHEAD_TAG: escapeHtml(shell.mastheadTag ?? ""),

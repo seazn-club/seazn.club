@@ -8,6 +8,7 @@ import { PrintButton } from "@/components/print-button";
 import { toLocale } from "@/lib/i18n-constants";
 import { getDictionary, t } from "@/lib/i18n";
 import { routes } from "@/lib/routes";
+import { siteOrigin } from "@/lib/site-origin";
 
 export const revalidate = 300;
 
@@ -41,7 +42,7 @@ export default async function PosterPage({ params }: Props) {
   if (!data) notFound();
   const { org, competition } = data;
 
-  const url = `https://seazn.club${routes.publicHub(org.slug, competition.slug)}`;
+  const url = `${siteOrigin()}${routes.publicHub(org.slug, competition.slug)}`;
   const qr = await QRCode.toDataURL(url, { width: 480, margin: 1 });
   // The ORG's language, like every other /live page: this is printed and
   // pinned to a clubhouse wall, where nobody's browser locale is involved.

@@ -7,6 +7,7 @@ import { useState } from "react";
 import { Check, Code2, Copy } from "lucide-react";
 import { UpgradeGate } from "@/components/upgrade-gate";
 import { useMsg } from "@/components/i18n/dict-provider";
+import { siteConfig } from "@/lib/site-config";
 import type { ViewerPlan } from "@/lib/viewer-plan";
 
 const WIDGETS = [
@@ -15,14 +16,16 @@ const WIDGETS = [
   { key: "bracket", label: "Bracket" },
 ] as const;
 
-function snippetFor(divisionId: string, widget: string): string {
-  return `<iframe src="https://seazn.club/embed/divisions/${divisionId}/${widget}"
+export function snippetFor(divisionId: string, widget: string): string {
+  // The code runs on somebody else's site, so every address in it is this deployment's own (client-safe: NEXT_PUBLIC_BASE_URL is inlined).
+  const { origin, host } = siteConfig();
+  return `<iframe src="${origin}/embed/divisions/${divisionId}/${widget}"
         style="width:100%;border:0" loading="lazy"
-        title="Live ${widget} — seazn.club"></iframe>
+        title="Live ${widget} — ${host}"></iframe>
 <script>
   addEventListener("message", (e) => {
     if (e.data && e.data.type === "seazn:embed:height") {
-      for (const f of document.querySelectorAll("iframe[src*='seazn.club/embed']"))
+      for (const f of document.querySelectorAll("iframe[src*='${host}/embed']"))
         if (f.contentWindow === e.source) f.style.height = e.data.height + "px";
     }
   });

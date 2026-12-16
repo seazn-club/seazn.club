@@ -278,8 +278,12 @@ function copy(locale: Locale, key: string, vars: Record<string, string> = {}): s
 
 /** Every absolute URL in a text. */
 const urlsIn = (s: string): string[] => s.match(/https?:\/\/[^\s"'<>)]+/g) ?? [];
-/** The URLs the shell itself carries on every mail (its footer link, its namespace): read from the shell's file, not typed. */
-const SHELL_URLS = new Set(urlsIn(readFileSync(resolve(import.meta.dirname, "../../../lib/email-templates/html/base.html"), "utf8")));
+/** The URLs the shell itself carries on every mail: its namespace, read from the shell's file, and its footer link, which the
+ *  composer builds on the deployment's origin (BASE, stubbed below), with the ampersands escaped as in the mail. */
+const SHELL_URLS = new Set([
+  ...urlsIn(readFileSync(resolve(import.meta.dirname, "../../../lib/email-templates/html/base.html"), "utf8")),
+  `${BASE}/start?utm_source=email&amp;utm_medium=footer&amp;utm_campaign=plg`,
+]);
 const count = (hay: string, needle: string): number => hay.split(needle).length - 1;
 
 /** Everything a log line, a Sentry report, a PostHog event or a console line carried, as one searchable text (errors included:

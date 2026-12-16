@@ -12,6 +12,7 @@ import type { Locale } from "@/lib/i18n-constants";
 // source, and its test reds when the sport catalog grows past it.
 import { SPORT_EMOJI, sportEmoji } from "@/lib/sport-emoji";
 import { routes } from "@/lib/routes";
+import { siteOrigin } from "@/lib/site-origin";
 export { SPORT_EMOJI, sportEmoji };
 
 function formatDates(startsOn: string | null, endsOn: string | null, lang: Locale): string | null {
@@ -42,7 +43,7 @@ function jsonLd(entry: DiscoveryEntry): string {
         }
       : {}),
     organizer: { "@type": "Organization", name: entry.org_name },
-    url: `https://seazn.club${routes.publicHub(entry.org_slug, entry.slug)}`,
+    url: `${siteOrigin()}${routes.publicHub(entry.org_slug, entry.slug)}`,
   });
 }
 

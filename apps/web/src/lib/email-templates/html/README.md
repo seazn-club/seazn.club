@@ -57,6 +57,7 @@ All values substituted into tokens MUST be HTML-escaped first
 | `{{CONTENT}}` | HTML. Concatenated blocks |
 | `{{FOOTER_NOTE}}` | Text/HTML. Why-you-got-this line, e.g. "You received this because you entered Spring Open 2026." |
 | `{{YEAR}}` | Text. Copyright year |
+| `{{START_URL}}` | Text. The footer link to `/start` on the deployment's origin, UTM tags included, HTML-escaped |
 
 ### Blocks
 

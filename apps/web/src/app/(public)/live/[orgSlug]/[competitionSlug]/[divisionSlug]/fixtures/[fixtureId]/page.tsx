@@ -52,6 +52,7 @@ import { linkOnlyRobots } from "@/lib/competition-listing";
 import { FORFEIT_SENTENCE_KEYS, creditsNobody as outcomeCreditsNobody } from "@/lib/forfeit-tag";
 import { BYE_WORD_KEYS } from "@/lib/bye-words";
 import { routes } from "@/lib/routes";
+import { siteOrigin } from "@/lib/site-origin";
 import { hasFeature } from "@/lib/entitlements";
 import { resolveSponsors } from "@/server/usecases/sponsors";
 import { SponsorsBoard } from "@/components/public-site/sponsors-board";
@@ -298,7 +299,7 @@ export default async function FixturePage({ params }: Props) {
     // P9 cutover: venue_name is DERIVED (fixtures.venue_id via data.ts's
     // withCourtVenueNames) — venue is frozen, no writer touches it any more.
     ...(fixture.venue_name ? { location: fixture.venue_name } : {}),
-    url: `https://seazn.club${basePath}/fixtures/${fixture.id}`,
+    url: `${siteOrigin()}${basePath}/fixtures/${fixture.id}`,
     ...(ifNeededWord === null ? { homeTeam: home, awayTeam: away } : {}),
     eventStatus:
       fixture.status === "cancelled"
