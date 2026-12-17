@@ -262,7 +262,7 @@ describe.skipIf(!HAS_DB)("prepareYoutubeBroadcast — a new broadcast (spec §6.
     let witnessed = 0;   // locale words that differ from English, so their absence is a real witness
     const [{ sportKey }] = await sql<{ sportKey: string }[]>`
       select d.sport_key as "sportKey" from fixtures f join divisions d on d.id = f.division_id where f.id = ${w.fixtures[0]!}`;
-    let poweredChecked = 0;   // locales whose description carries the localised "Powered by Seazn Club · origin" paragraph
+    let poweredChecked = 0;   // locales whose description carries the localised "Powered by Seazn Sports · origin" paragraph
     let poweredWitnessed = 0;   // of those, the non-en ones whose words differ from English (so the English words' absence is a witness)
     // es first (the brief's case); fr's schedule.vs ("contre") is the one locale whose vs differs from en's "vs".
     for (const [i, locale] of (["es", "fr", "nl", "en"] as const).entries()) {
@@ -279,7 +279,7 @@ describe.skipIf(!HAS_DB)("prepareYoutubeBroadcast — a new broadcast (spec §6.
       // Phase 0 T5: the facts block opens the description (sport · round, competition), then the match-link paragraph, then the footer.
       expect(yt.description.startsWith(`${d[`sport.${sportKey}`]} · ${d["schedule.round"]!.replace("{n}", String(roundNo))}\n${comp}\n\n`), locale).toBe(true);
       expect(yt.description, locale).toContain(`${d["streaming.youtube.broadcast.descriptionLine"]} ${origin}/live/`);
-      // Last paragraph (owner request 2026-10-29): "Scored live with Seazn Club · <origin>" (no trailing slash, owner 2026-10-30), in the org's locale, and last.
+      // Last paragraph (owner request 2026-10-29): "Scored live with Seazn Sports · <origin>" (no trailing slash, owner 2026-10-30), in the org's locale, and last.
       const poweredBy = d["streaming.youtube.broadcast.scoredLive"]!;
       expect(poweredBy, `${locale} has the key`).toBeTruthy();
       expect(yt.description.endsWith(`\n\n${poweredBy} · ${origin}`), locale).toBe(true);
@@ -499,7 +499,7 @@ describe.skipIf(!HAS_DB)("prepareYoutubeBroadcast — a new broadcast (spec §6.
     const expectNamed = async (keyId: string, slot: number, why: string) => {
       expect((await keyOf(keyId)).slot, `${why}: the slot`).toBe(slot);
       const t = await nameOf(keyId);
-      expect(t, why).toBe(`Seazn Club · stream key ${slot}`);
+      expect(t, why).toBe(`Seazn Sports · stream key ${slot}`);
       expect(t, `${why}: not the match`).not.toContain(home);
       expect(t, `${why}: not the match`).not.toContain(away);
       expect(Array.from(t!).length, `${why}: YouTube's 1–128`).toBeLessThanOrEqual(LIVE_STREAM_TITLE_MAX);
@@ -535,8 +535,8 @@ describe.skipIf(!HAS_DB)("prepareYoutubeBroadcast — a new broadcast (spec §6.
     const w = await world(4);
     // The owner's strings (2026-10-29), typed here — not read back from the dictionary under test.
     const WANT: Record<"es" | "fr" | "nl" | "en", string> = {
-      es: "Seazn Club · clave de emisión {n}", fr: "Seazn Club · clé de diffusion {n}",
-      nl: "Seazn Club · streamsleutel {n}", en: "Seazn Club · stream key {n}",
+      es: "Seazn Sports · clave de emisión {n}", fr: "Seazn Sports · clé de diffusion {n}",
+      nl: "Seazn Sports · streamsleutel {n}", en: "Seazn Sports · stream key {n}",
     };
     const dicts = { en, es, fr, nl } as Record<string, Record<string, string>>;
     let checked = 0;

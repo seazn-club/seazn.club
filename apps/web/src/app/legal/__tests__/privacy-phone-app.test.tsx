@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { renderToStaticMarkup } from "react-dom/server";
 
 // Google Play (User Data policy) requires the privacy policy an app links to to say what the app itself accesses,
-// collects and shares. The Seazn Club phone app (com.seazn.capture) uses the camera and the microphone, sends a
+// collects and shares. The Seazn Sports phone app (com.seazn.capture) uses the camera and the microphone, sends a
 // status report while it is paired, and uploads a technical record on the operator's tap; the policy must say so.
 //
 // WHERE THE EXPECTED VALUES COME FROM. The two retention figures are read from the declarations in
@@ -25,7 +25,7 @@ const BEAT_HOURS = declared("PHONE_BEAT_RETENTION_HOURS");
 const RECORD_DAYS = declared("CAPTURE_RECORD_RETENTION_DAYS");
 
 const text = renderToStaticMarkup(<PrivacyPage />).replace(/<[^>]+>/g, " ").replace(/&#x27;|&apos;/g, "'").replace(/\s+/g, " ");
-const from = text.indexOf("8. The Seazn Club phone app");
+const from = text.indexOf("8. The Seazn Sports phone app");
 const section = text.slice(from, text.indexOf("9. Sub-processors"));
 
 describe("privacy policy: the phone app (Google Play User Data policy)", () => {
@@ -54,7 +54,7 @@ describe("privacy policy: the phone app (Google Play User Data policy)", () => {
   it("names the sponsor proof picture the app sends, the score graphics alone, and points to its entry in section 2", () => {
     const html = renderToStaticMarkup(<PrivacyPage />);
     const sections = html.split("<section>");
-    const holder = sections.filter((s) => s.includes("Sponsor proof pictures from the Seazn Club phone app:"));
+    const holder = sections.filter((s) => s.includes("Sponsor proof pictures from the Seazn Sports phone app:"));
     expect(holder, "exactly one section holds the phone proof entry").toHaveLength(1);
     const n = /<h2[^>]*>(\d+)\. /.exec(holder[0]!)?.[1];
     expect(n, "that section is numbered").toMatch(/^\d+$/);

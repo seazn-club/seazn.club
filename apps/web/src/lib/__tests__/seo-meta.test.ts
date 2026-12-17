@@ -8,9 +8,9 @@ import { breadcrumbLd, organizationLd, serializeJsonLd, websiteLd } from "../../
 
 // Real dictionary titles that already carry the brand (the root template would double them).
 const BRANDED = [
-  "Seazn Club — Run multi-sport tournaments",
-  "Scheduling — Seazn Club",
-  "Tournament formats — round robin, knockout | Seazn Club",
+  "Seazn Sports — Run multi-sport tournaments",
+  "Scheduling — Seazn Sports",
+  "Tournament formats — round robin, knockout | Seazn Sports",
 ];
 
 describe("pageTitle / ogTitle", () => {
@@ -25,7 +25,7 @@ describe("pageTitle / ogTitle", () => {
     [BRANDED[1]!, "Scheduling"],
     [BRANDED[2]!, "Tournament formats — round robin, knockout"],
     ["Pricing", "Pricing"],
-    ["Seazn Club", "Seazn Club"],
+    ["Seazn Sports", "Seazn Sports"],
   ])("og title of %j drops the brand", (input, want) => {
     expect(ogTitle(input)).toBe(want);
   });
@@ -41,7 +41,7 @@ describe("marketingMeta", () => {
     expect(m.alternates?.types).toEqual({ "text/plain": "/llms.txt" });
   });
   it("carries its own og title, url and image (a page-level openGraph replaces the root one)", () => {
-    expect(m.openGraph).toMatchObject({ title: "Pricing", url: "/fr/pricing", siteName: "Seazn Club" });
+    expect(m.openGraph).toMatchObject({ title: "Pricing", url: "/fr/pricing", siteName: "Seazn Sports" });
     expect((m.openGraph as { images?: unknown[] }).images?.length).toBe(1);
   });
   it("home path is the bare /{lang}", () => {
@@ -62,16 +62,16 @@ describe("json-ld", () => {
     expect(b.itemListElement.map((i) => i.position)).toEqual([1, 2]);
     expect(b.itemListElement.every((i) => i.item.startsWith("http"))).toBe(true);
   });
-  it("websiteLd and organizationLd declare Seazn Club for Google Site Name and entity links", () => {
+  it("websiteLd and organizationLd declare Seazn Sports for Google Site Name and entity links", () => {
     expect(websiteLd()).toMatchObject({
       "@type": "WebSite",
-      name: "Seazn Club",
+      name: "Seazn Sports",
       alternateName: "Seazn",
       inLanguage: [...LOCALES],
     });
     expect(organizationLd()).toMatchObject({
       "@type": "Organization",
-      name: "Seazn Club",
+      name: "Seazn Sports",
       alternateName: "Seazn",
       email: "support@seazn.club",
     });
@@ -92,9 +92,9 @@ describe("every real marketing meta title, in all four locales", () => {
     expect(titles.length).toBeGreaterThan(LOCALES.length * 5);
   });
   it.each(titles)("%s: absolute iff branded, and the share title never repeats the brand", (_k, title) => {
-    const branded = title.includes("Seazn Club");
+    const branded = title.includes("Seazn Sports");
     expect(typeof pageTitle(title) === "object").toBe(branded);
-    if (ogTitle(title) !== title) expect(ogTitle(title)).not.toMatch(/Seazn Club\s*$/);
+    if (ogTitle(title) !== title) expect(ogTitle(title)).not.toMatch(/Seazn Sports\s*$/);
   });
 });
 

@@ -145,7 +145,7 @@ describe("lowestPassRung", () => {
 describe("passActiveLabel", () => {
   // The held signal on the dashboard card, the competition header and competition settings. With one rung sold, a held pass reads as
   // the family name: a size that appeared only after payment would name something the buyer was never shown (the buy button reads
-  // "Buy the pass", the /pricing ticket reads "Event Pass", and Stripe's own product name is "Seazn Club Event Pass").
+  // "Buy the pass", the /pricing ticket reads "Event Pass", and Stripe's own product name is "Seazn Sports Event Pass").
   // `heldRungNeedsNaming` states the rule; this pins what it renders.
   it("names the pass that is held, plainly while one rung is sold", () => {
     expect(passActiveLabel(uiEn, "event_pass")).toBe("Event Pass active");

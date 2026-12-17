@@ -116,7 +116,7 @@ test.describe("signed out", () => {
     await expect(page.locator('link[rel="canonical"]')).toHaveAttribute("href", /\/blog\/how-standings-points-work$/);
     await expect(page.locator('meta[property="og:type"]')).toHaveAttribute("content", "article");
     await expect(page.locator('meta[property="article:author"]')).toHaveAttribute("content", "Seazn");
-    await expect(page).toHaveTitle(/ — Seazn Club Blog$/);
+    await expect(page).toHaveTitle(/ — Seazn Sports Blog$/);
     await expect(page.getByTestId("blog-byline")).toContainText("Seazn");
     const ld = await page.locator('script[type="application/ld+json"]').allTextContents();
     const posting = ld.map((t) => JSON.parse(t) as { "@type": string; author?: unknown }).find((b) => b["@type"] === "BlogPosting");

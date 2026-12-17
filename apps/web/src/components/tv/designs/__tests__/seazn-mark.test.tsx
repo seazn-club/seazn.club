@@ -1,5 +1,5 @@
 // Owner 2026-12-07 ("have a similar logo from overlay"): where a TV screen drew the product's name as a word, it draws the stream
-// overlay's Seazn Club logo: the night file, at the overlay's own watermark opacity, its text alternative the screen's brand word.
+// overlay's Seazn Sports logo: the night file, at the overlay's own watermark opacity, its text alternative the screen's brand word.
 // Happy path: both boards (generic and badminton), every screen a board can show. The wall's header is `core/__tests__/wall.test.tsx`.
 import { existsSync } from "node:fs";
 import { join } from "node:path";

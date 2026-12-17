@@ -52,7 +52,7 @@ import type { PassKey } from "../src/lib/currency";
 // and therefore no `requireFeature` call and no PaymentRequiredError for this
 // key anywhere in the app: its only runtime consumer is
 // `org_has_feature(o.id, 'dashboard.branding')` in loadOrg. The real surface
-// is the PUBLIC "Powered by Seazn Club" attribution footer
+// is the PUBLIC "Powered by Seazn Sports" attribution footer
 // (`(public)/live/[orgSlug]/layout.tsx`, `{org.branded ? null : (...)}`),
 // unauthenticated. The customer-facing words for both keys are the
 // "Contact us" sentences in `lib/feature-copy.ts`.

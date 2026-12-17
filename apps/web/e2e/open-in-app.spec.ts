@@ -13,7 +13,7 @@ test.use({ storageState: { cookies: [], origins: [] } });
 
 const KINDS = ["stream", "score", "day"] as const;
 // The brief's English, typed here; the other locales' titles are the dictionaries' own (unit test).
-const TITLE = "Seazn Club Mobile App isn't on this phone yet";
+const TITLE = "Seazn Sports Mobile App isn't on this phone yet";
 const PLAY = "https://play.google.com/store/apps/details?id=com.seazn.capture";
 /** Shaped like a device-link token, and held by no link. */
 const SECRET = `dl_${"a".repeat(43)}`;
@@ -493,7 +493,7 @@ test("the inlined logo, face and Play badge render under the served CSP, every l
       const at = `${kind}/${locale}`;
       await page.goto(`/app/${kind}`);
       await page.evaluate(() => document.fonts.ready.then(() => undefined));
-      const image = page.getByRole("img", { name: "Seazn Club" });
+      const image = page.getByRole("img", { name: "Seazn Sports" });
       expect(
         await image.evaluate((e: HTMLImageElement) => [e.complete, e.naturalWidth, e.naturalHeight, e.height]),
         at,
@@ -541,7 +541,7 @@ test.describe("the approved look", () => {
     const play = page.getByTestId("app-fallback-play");
     const retry = page.locator(".retry");
     const browserWay = page.getByTestId("score-in-browser");
-    const logo = page.getByRole("img", { name: "Seazn Club" });
+    const logo = page.getByRole("img", { name: "Seazn Sports" });
 
     const styles: [string, Locator, Record<string, string>][] = [
       ["body", page.locator("body"), { "background-color": night }],
@@ -625,7 +625,7 @@ test.describe("Open in app, on an Android browser", () => {
     await expect(open).toBeVisible();
     await expect(open).toHaveText("Open in app");
     // With the button there, nothing on the page says the app is missing.
-    await expect(page.getByRole("heading", { level: 1 })).toHaveText("Open this match in the Seazn Club Mobile App");
+    await expect(page.getByRole("heading", { level: 1 })).toHaveText("Open this match in the Seazn Sports Mobile App");
     await expect(page.getByText("Don't have it? Get it, then come back")).toBeVisible();
     const [o, p] = [(await open.boundingBox())!, (await page.getByTestId("app-fallback-play").boundingBox())!];
     expect(o.height).toBeGreaterThanOrEqual(44);

@@ -585,13 +585,13 @@ describe("Data API request shapes (developers.google.com/youtube/v3/…)", () =>
   it("listStreams: GET liveStreams?part=snippet&mine=true&maxResults=50 - never the `cdn` part (the stream key) - mapped to id, title and channel id, paged by nextPageToken until Google stops sending one", async () => {
     const pages: Record<string, unknown> = {
       first: { nextPageToken: "PAGE-2", items: [{ id: "s1", snippet: { channelId: "UCchan", title: "Seazn stream key" } }, { id: "s2", snippet: { channelId: "UCchan", title: "TestYouTube" } }] },
-      "PAGE-2": { items: [{ id: "s3", snippet: { channelId: "UCchan", title: "Seazn Club · stream key 2" } }] },
+      "PAGE-2": { items: [{ id: "s3", snippet: { channelId: "UCchan", title: "Seazn Sports · stream key 2" } }] },
     };
     handler = (req) => res(200, pages[new URL(req.url).searchParams.get("pageToken") ?? "first"]);
     expect(await driver().listStreams(AT)).toEqual([
       { id: "s1", title: "Seazn stream key", channelId: "UCchan" },
       { id: "s2", title: "TestYouTube", channelId: "UCchan" },
-      { id: "s3", title: "Seazn Club · stream key 2", channelId: "UCchan" },
+      { id: "s3", title: "Seazn Sports · stream key 2", channelId: "UCchan" },
     ]);
     expect(sent, "two pages, two requests").toHaveLength(2);
     let checked = 0;

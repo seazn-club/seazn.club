@@ -11,7 +11,7 @@ import nl from "@/dictionaries/nl/public.json";
 // copy is `landing.metaDescription`, in four locales, asserted by
 // `server/public-site/__tests__/hub-dictionary.test.ts`.
 const FALLBACK =
-  "Live scores, standings and brackets for FIFA World Cup 2026 — hosted by FIFA on Seazn Club.";
+  "Live scores, standings and brackets for FIFA World Cup 2026 — hosted by FIFA on Seazn Sports.";
 
 describe("competitionMetaDescription", () => {
   it("uses the competition's own description, truncated to 160", () => {
@@ -31,7 +31,7 @@ describe("competitionMetaDescription", () => {
   // test above stayed green, because that test's fixture IS the English one.
   it("returns the caller's sentence verbatim, whatever language it is in", () => {
     const nl =
-      "Live uitslagen, standen en toernooischema's van Autumn Cup — georganiseerd door Riverside SC op Seazn Club.";
+      "Live uitslagen, standen en toernooischema's van Autumn Cup — georganiseerd door Riverside SC op Seazn Sports.";
     expect(competitionMetaDescription(null, nl)).toBe(nl);
   });
 
@@ -49,7 +49,7 @@ describe("competitionMetaDescription", () => {
 describe("playerMetaDescription", () => {
   it("always yields supporting text for the player card", () => {
     expect(playerMetaDescription("A. Kannan", "Riverside Open", en)).toBe(
-      "A. Kannan's player card at Riverside Open — appearances, results and stats on Seazn Club.",
+      "A. Kannan's player card at Riverside Open — appearances, results and stats on Seazn Sports.",
     );
   });
 

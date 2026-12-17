@@ -40,7 +40,7 @@
 // only plan-shaped field is the club logo, never the footer. Row 5 exists only where the embed door is open (`embeds.enabled`: a Community
 // org has no embed to carry a mark), which the test READS from the resolver instead of typing it.
 //
-// WHAT THE STEP 0 GREP RETURNED AND WHY EACH HIT IS IN OR OUT (a grep for a drawn "powered by" / "seazn.club" / "Seazn Club" over
+// WHAT THE STEP 0 GREP RETURNED AND WHY EACH HIT IS IN OR OUT (a grep for a drawn "powered by" / "seazn.club" / "Seazn Sports" over
 // `src/server`, `src/components` and `src/app`, outside tests and dictionaries, then every file that builds a PDF or an `ImageResponse`):
 //   IN   layout.tsx footer (1), data.ts branded (2), news OG + story (3), competition-hub.ts (4), embed footer (5), overlay watermark (6),
 //        match-poster.tsx (7), poster.pdf (8), email base.html (9), youtube title footer (10), seazn-qr.ts (11), games pages (12),
@@ -296,7 +296,7 @@ const drive = {
   async footer(w: World): Promise<Drove> {
     const tree = (await PublicOrgLayout({ children: createElement("p", null, "(page)"), params: Promise.resolve({ orgSlug: w.orgSlug }) })) as ReactElement;
     const text = textOf(renderToStaticMarkup(tree));
-    const wordmark = t(await getDictionary("en", "public"), "layout.poweredBy", { brand: "Seazn Club" });
+    const wordmark = t(await getDictionary("en", "public"), "layout.poweredBy", { brand: "Seazn Sports" });
     const attribution = `${t(await getDictionary("en", "public"), "layout.attribution")} →`;
     return { rendered: text.includes(w.orgName), shown: text.includes(wordmark) && text.includes(attribution), evidence: text.slice(-160) };
   },
@@ -526,8 +526,8 @@ describe.skipIf(!HAS_DB)("the Seazn mark stays on every surface; badge removal a
 
     // 9 — every email: the masthead wordmark and the footer line, from the one composer.
     const mail = magicLinkTemplate("https://seazn.club/x", await getDictionary("en", "emails")).html;
-    expect(mail, "row 9: the masthead wordmark").toMatch(/Seazn(?:&nbsp;|\s)<span[^>]*>Club<\/span>/);
-    expect(mail, "row 9: the footer line").toMatch(/&copy;\s*\d{4}\s*Seazn Club/);
+    expect(mail, "row 9: the masthead wordmark").toMatch(/Seazn(?:&nbsp;|\s)<span[^>]*>Sports<\/span>/);
+    expect(mail, "row 9: the footer line").toMatch(/&copy;\s*\d{4}\s*Seazn Sports/);
     tally.surfaces.add(9);
     tally.cases++;
 
@@ -544,7 +544,7 @@ describe.skipIf(!HAS_DB)("the Seazn mark stays on every surface; badge removal a
     // 12 — Seazn Games: not organisation-scoped (no org exists on these pages), so asserted once. The listing and a game's own page.
     const live1 = GAMES.find((g) => g.status === "live");
     expect(live1, "row 12: a live game exists to draw").toBeDefined();
-    const wordmark = "Powered by Seazn Club";
+    const wordmark = "Powered by Seazn Sports";
     const listing = renderToStaticMarkup((await Promise.resolve(GamesPage())) as ReactElement);
     expect(textOf(listing), "row 12: the /games listing").toContain(wordmark);
     expect(listing, "row 12: and it links home").toContain(`href="${siteOrigin()}/"`);

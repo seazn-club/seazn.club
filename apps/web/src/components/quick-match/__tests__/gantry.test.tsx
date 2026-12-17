@@ -1,5 +1,5 @@
 // The quick match pages' header bar (`gantry`, home.tsx), owner 2026-12-05: the wordmark is 32px high (it was 24) and is a
-// link to the Seazn Club home, so a guest who came in on a quick match link can find the product it belongs to.
+// link to the Seazn Sports home, so a guest who came in on a quick match link can find the product it belongs to.
 //
 // What is proven, from the rendered markup (apps/web vitest is node-env: no DOM, so the fold of classes is read as tokens):
 //   - the wordmark is wrapped in ONE anchor, to the marketing home (`/`: proxy.ts rewrites it to the viewer's locale; there
@@ -63,7 +63,7 @@ describe("the quick match header's wordmark link", () => {
       const img = /^<img\s[^>]*\/?>$/.exec(inner!)?.[0];
       expect(img, `${locale}: the anchor wraps the image alone`).toBeDefined();
       expect(attr(img!, "src")).toBe("/logo-wide-night.png");
-      expect(attr(img!, "alt")).toBe("Seazn Club");
+      expect(attr(img!, "alt")).toBe("Seazn Sports");
       checked++;
     }
     expect(checked, "every locale checked").toBe(LOCALES.length);

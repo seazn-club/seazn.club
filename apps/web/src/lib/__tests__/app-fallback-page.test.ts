@@ -50,11 +50,11 @@ const KEYS = [
 // Typed here from the task brief, never read from lib/app-store.
 const PLAY = "https://play.google.com/store/apps/details?id=com.seazn.capture";
 const ENGLISH = [
-  "Seazn Club Mobile App isn't on this phone yet",
+  "Seazn Sports Mobile App isn't on this phone yet",
   "Then come back and tap Open in app again",
   "Score in browser instead",
   // The scoring page once it offers Open in app (final review, 2026-12-07): it cannot say the app is not installed.
-  "Open this match in the Seazn Club Mobile App",
+  "Open this match in the Seazn Sports Mobile App",
   "Don't have it? Get it, then come back",
 ];
 const NONCE = "bm9uY2UtMTIz";
@@ -158,7 +158,7 @@ describe("the approved look's inlined assets", () => {
         const src = images[0]!.match(/\ssrc="data:image\/png;base64,([A-Za-z0-9+/=]+)"/)?.[1];
         expect(src, at).toBeTruthy();
         expect(Buffer.from(src!, "base64").equals(file), at).toBe(true);
-        expect(images[0], at).toContain('alt="Seazn Club"');
+        expect(images[0], at).toContain('alt="Seazn Sports"');
         expect(images[0], at).toContain(`width="${Math.round((30 * width) / height)}" height="30"`);
         checked += 1;
       }
@@ -671,7 +671,7 @@ describe("Open in app on the scoring page (Android, owner 2026-12-07)", () => {
       const android = await render("score", { "x-nonce": NONCE, "x-seazn-locale": locale, "user-agent": ANDROID });
       const desktop = await render("score", { "x-nonce": NONCE, "x-seazn-locale": locale });
       vi.unstubAllEnvs();
-      expect(android.html, locale).toContain("<title>Seazn Club Mobile App</title>");
+      expect(android.html, locale).toContain("<title>Seazn Sports Mobile App</title>");
       expect(desktop.html, locale).toContain(`<title>${notInstalled(locale)[0]}</title>`);
       checked += 1;
     }

@@ -1,5 +1,5 @@
 // /day/{token} (capture S4 design §9 item 2; MD-1 Task 2): the Match Day code's QR payload, opened by a phone's own camera
-// instead of the Seazn Club app. The page says to scan it with the app and nothing else: it never resolves the token
+// instead of the Seazn Sports app. The page says to scan it with the app and nothing else: it never resolves the token
 // (an unknown code and a live one look the same) and never writes it into the HTML. No DB.
 import { describe, expect, it, vi } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";

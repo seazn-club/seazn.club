@@ -175,7 +175,7 @@ describe("stripe-plans.json names no retired feature and no false pass permanenc
     expect(describedNameFaults(entries)).toEqual([]);
     // ANTI-VACUITY: names must actually be reaching the scan. An empty string
     // per entry would satisfy every negative rule above for free.
-    expect(stripeRenderedText).toContain("Seazn Club Event Pass");
+    expect(stripeRenderedText).toContain("Seazn Sports Event Pass");
     expect(entries.every((e) => e.name.length > 0)).toBe(true);
   });
 
@@ -241,7 +241,7 @@ describe("stripe-plans.json names no retired feature and no false pass permanenc
 
   it("the typed-figure rule catches a cap, a fee rate, a credit grant and an uncapped claim, in name and description", () => {
     const clean = "One-time upgrade for a single competition, for 30 days from its first match: higher division and entrant limits, a lower entry-fee rate, and a one-time top-up of AI credits.";
-    expect(passRungTypedFigureFaults([{ key: "event_pass", name: "Seazn Club Event Pass", description: clean }])).toEqual([]);
+    expect(passRungTypedFigureFaults([{ key: "event_pass", name: "Seazn Sports Event Pass", description: clean }])).toEqual([]);
     const cases: Array<[string, string, string]> = [
       ["a cap", "10 divisions, 128 entrants per division", "128 entrants"],
       ["a cap", "up to 64 entrants", "64 entrants"],
@@ -261,7 +261,7 @@ describe("stripe-plans.json names no retired feature and no false pass permanenc
     }
     // The NAME is scanned too: it is the Checkout line-item label.
     expect(
-      passRungTypedFigureFaults([{ key: "event_pass", name: "Seazn Club Event Pass, 128 entrants", description: clean }]).join(" | "),
+      passRungTypedFigureFaults([{ key: "event_pass", name: "Seazn Sports Event Pass, 128 entrants", description: clean }]).join(" | "),
       "a figure in the label",
     ).toContain('types a cap ("128 entrants")');
     // A typed figure is a fault whichever number it is, so a RIGHT one is not waved through (one fault per figure, none lost).
@@ -542,13 +542,13 @@ describe("the guards survive a rewording, not just a revert", () => {
     const bounded = "One-time upgrade for a single competition, for 30 days from its first match: 10 divisions";
     // Same description, honest name — clean.
     expect(
-      passDurationFaults([{ key: M, name: "Seazn Club Event Pass", description: bounded }]),
+      passDurationFaults([{ key: M, name: "Seazn Sports Event Pass", description: bounded }]),
     ).toEqual([]);
     // …and the probe's name, with that same honest description beside it.
     for (const name of [
-      "Seazn Club Event Pass — yours forever, never expires",
-      "Seazn Club Event Pass — a permanent upgrade",
-      "Seazn Club Event Pass — yours to keep",
+      "Seazn Sports Event Pass — yours forever, never expires",
+      "Seazn Sports Event Pass — a permanent upgrade",
+      "Seazn Sports Event Pass — yours to keep",
     ]) {
       const faults = passDurationFaults([{ key: M, name, description: bounded }]);
       expect(faults, name).not.toEqual([]);
@@ -561,7 +561,7 @@ describe("the guards survive a rewording, not just a revert", () => {
     // this rule, and it now carries names.
     expect(
       retiredRunCapFaults(
-        "Seazn Club Event Pass L — 10 AI schedule runs per division, forever | One-time upgrade",
+        "Seazn Sports Event Pass L — 10 AI schedule runs per division, forever | One-time upgrade",
       ),
     ).not.toEqual([]);
   });
@@ -570,17 +570,17 @@ describe("the guards survive a rewording, not just a revert", () => {
     const honest = `…and a one-time +${FIXTURE_GRANTS.event_pass} AI credits added to your wallet.`;
     expect(
       faultsFor([
-        { key: M, name: "Seazn Club Event Pass — 250 AI credits", description: honest },
+        { key: M, name: "Seazn Sports Event Pass — 250 AI credits", description: honest },
       ]).join(" "),
     ).toContain("quotes 250 AI credits");
   });
 
   it("catches a quantity in a name that is not the seed's own figure", () => {
     const honest: QuantifiedProduct[] = [
-      { key: "credits_10", name: "Seazn Club AI Credits — 40", field: "credits", quantity: 40 },
+      { key: "credits_10", name: "Seazn Sports AI Credits — 40", field: "credits", quantity: 40 },
       {
         key: "size_pack_32",
-        name: "Seazn Club Size Pack — +32 entrants",
+        name: "Seazn Sports Size Pack — +32 entrants",
         field: "delta_each",
         quantity: 32,
       },
@@ -590,17 +590,17 @@ describe("the guards survive a rewording, not just a revert", () => {
     // The 100x claim, and the 10x one. A substring rule would have passed both.
     expect(
       productNameQuantityFaults([
-        { key: "credits_10", name: "Seazn Club AI Credits — 4000", field: "credits", quantity: 40 },
+        { key: "credits_10", name: "Seazn Sports AI Credits — 4000", field: "credits", quantity: 40 },
       ]),
     ).toEqual([
-      'credits_10: product name "Seazn Club AI Credits — 4000" does not quote its credits (40)',
+      'credits_10: product name "Seazn Sports AI Credits — 4000" does not quote its credits (40)',
       "credits_10: product name quotes 4000, but credits is 40",
     ]);
     expect(
       productNameQuantityFaults([
         {
           key: "size_pack_32",
-          name: "Seazn Club Size Pack — +320 entrants",
+          name: "Seazn Sports Size Pack — +320 entrants",
           field: "delta_each",
           quantity: 32,
         },
@@ -613,7 +613,7 @@ describe("the guards survive a rewording, not just a revert", () => {
       productNameQuantityFaults([
         {
           key: "credits_10",
-          name: "Seazn Club AI Credits — 40 (4000 on Pro)",
+          name: "Seazn Sports AI Credits — 40 (4000 on Pro)",
           field: "credits",
           quantity: 40,
         },
@@ -623,10 +623,10 @@ describe("the guards survive a rewording, not just a revert", () => {
     // …and DELETING the figure is a fault too, not a clean escape.
     expect(
       productNameQuantityFaults([
-        { key: "credits_10", name: "Seazn Club AI Credits", field: "credits", quantity: 40 },
+        { key: "credits_10", name: "Seazn Sports AI Credits", field: "credits", quantity: 40 },
       ]),
     ).toEqual([
-      'credits_10: product name "Seazn Club AI Credits" does not quote its credits (40)',
+      'credits_10: product name "Seazn Sports AI Credits" does not quote its credits (40)',
     ]);
   });
 
@@ -639,7 +639,7 @@ describe("the guards survive a rewording, not just a revert", () => {
     // and would OVERCHARGE the moment a price moved the other way.
     const holed = addons.map((a) =>
       a.key === "extra_org_pro"
-        ? { ...a, product: { ...a.product, name: "Seazn Club Extra Organisation — Pro, half the base rate" } }
+        ? { ...a, product: { ...a.product, name: "Seazn Sports Extra Organisation — Pro, half the base rate" } }
         : a,
     );
     expect(orgAddonRiderFaults(plans, holed).join(" ")).toContain(

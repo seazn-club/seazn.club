@@ -356,8 +356,8 @@ test("game page header on a phone: one row, attribution rendered once at every w
     await page.setViewportSize(vp);
     await page.goto("/games/chess-quest");
     await dismissConsent(page);
-    await expect(page.getByRole("link", { name: /Powered by Seazn Club/ })).toHaveCount(1);
-    await expect(page.getByRole("link", { name: /Powered by Seazn Club/ })).toBeVisible();
+    await expect(page.getByRole("link", { name: /Powered by Seazn Sports/ })).toHaveCount(1);
+    await expect(page.getByRole("link", { name: /Powered by Seazn Sports/ })).toBeVisible();
   }
   await page.setViewportSize(PHONE);
   const back = (await page.getByRole("link", { name: /Games/ }).first().boundingBox())!;

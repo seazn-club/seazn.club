@@ -95,7 +95,7 @@ export const PASS_RUNGS = ["event_pass"] as const satisfies readonly PassKey[];
  *
  * The rule it mirrors (`heldRungNeedsNaming`): a held rung is named UNLESS it is exactly the one rung on offer. With one rung sold the
  * held pass drops its size, because the buy button says "Buy the pass" and a size appearing only after payment names something the
- * buyer was never shown. Stripe's own product name for that rung is "Seazn Club Event Pass", so this is also what the receipt says.
+ * buyer was never shown. Stripe's own product name for that rung is "Seazn Sports Event Pass", so this is also what the receipt says.
  *
  * Both halves READ the dictionary, so a reword moves the assertion with it; only the RULE is restated, and `pass-rung-naming.test.ts`
  * pins that against literal sets.

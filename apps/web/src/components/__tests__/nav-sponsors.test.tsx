@@ -464,9 +464,9 @@ describe("Nav > the phone budget: what is SHOWN at each width fits it", () => {
         const html = await renderShape({ ...shape, logo });
         const cls = imgClass(html, WORDMARK_SRC);
         expect(cls, `${where}: the wordmark is in the bar`).toBeDefined();
-        expect(html, `${where}: named "Seazn Club"`).toMatch(new RegExp(`<img\\b[^>]*\\bsrc="${escapeRe(WORDMARK_SRC)}"[^>]*\\balt="Seazn Club"`));
+        expect(html, `${where}: named "Seazn Sports"`).toMatch(new RegExp(`<img\\b[^>]*\\bsrc="${escapeRe(WORDMARK_SRC)}"[^>]*\\balt="Seazn Sports"`));
         const toks = tokens(cls);
-        expect(toks.filter((t) => /(?:^|:)hidden$/.test(t)), `${where}: never display:none - the screen reader still hears "Seazn Club"`).toEqual([]);
+        expect(toks.filter((t) => /(?:^|:)hidden$/.test(t)), `${where}: never display:none - the screen reader still hears "Seazn Sports"`).toEqual([]);
         if (logo) {
           expect(toks.filter((t) => /^max-\[\d+px\]:sr-only$/.test(t)), `${where}: exactly one fold`).toHaveLength(1);
           expect(toks, `${where}: still drawn 28px tall at its own ratio where it shows`).toEqual(expect.arrayContaining(["h-7", "w-auto"]));

@@ -36,7 +36,7 @@ vi.mock("@/server/usecases/quick-match-recent", () => ({ readRecentQuickMatches:
 vi.mock("@/server/usecases/quick-match-sports", () => ({ listQuickMatchSports: async () => [] }));
 
 const DICTS: Record<Locale, Record<string, string>> = { en, es, fr, nl };
-const LABEL = "Seazn Club Mobile App";
+const LABEL = "Seazn Sports Mobile App";
 
 // The owner's approved English (2026-11-25), typed from the task brief: the oracle, never read back from the product.
 const APPROVED = {
@@ -130,7 +130,7 @@ const NAMING_KEYS = [
   "product.matchday.faq.1.a",
 ];
 const ARTICLE: Record<Locale, string> = { en: "the", es: "la", fr: "la", nl: "de" };
-const OLD_NAMES = /Seazn(?: Club)?[ -]app\b|\bapp(?:li|lication)?(?: de)? Seazn\b/i;
+const OLD_NAMES = /Seazn(?: Club| Sports)?[ -]app\b|\bapp(?:li|lication)?(?: de)? Seazn\b/i;
 
 describe("the app's one name in the marketing copy", () => {
   it("each renamed string names the product after its article, capitalised only where it opens a sentence — counted", () => {
@@ -160,7 +160,7 @@ describe("the app's one name in the marketing copy", () => {
 
   it("no marketing string, in any locale, still uses an old name — counted", () => {
     // The scan's own premise: it knows each old spelling, and does not fire on the product's name.
-    for (const old of ["the Seazn app", "la app de Seazn", "l'application Seazn", "l'appli Seazn", "L'app Seazn", "de Seazn-app", "the Seazn Club app", "la app Seazn Club", "l'app Seazn Club", "de Seazn Club-app"]) {
+    for (const old of ["the Seazn app", "la app de Seazn", "l'application Seazn", "l'appli Seazn", "L'app Seazn", "de Seazn-app", "the Seazn Club app", "la app Seazn Club", "l'app Seazn Club", "de Seazn Club-app", "the Seazn Sports app", "la app Seazn Sports", "de Seazn Sports-app"]) {
       expect(old).toMatch(OLD_NAMES);
     }
     expect(`la ${LABEL}`).not.toMatch(OLD_NAMES);

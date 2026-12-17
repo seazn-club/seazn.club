@@ -73,7 +73,7 @@ describe("/llms.txt: the llmstxt.org shape", () => {
   it("opens with one H1 and a short blockquote summary, then H2 sections that each hold links", async () => {
     const { body } = await serve(PROD);
     const doc = parse(body);
-    expect(doc.first).toBe("# Seazn Club");
+    expect(doc.first).toBe("# Seazn Sports");
     expect(doc.lines.filter((l) => /^# /.test(l))).toHaveLength(1);
     expect(doc.lines[1]).toBe("");
     expect(doc.lines[2]).toMatch(/^> \S/);

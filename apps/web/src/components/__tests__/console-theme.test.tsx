@@ -54,9 +54,9 @@ describe("floodlit console theme", () => {
     );
     expect(html).toContain("app-night-stage");
     // The cream wordmark carrying the lime pitch line + red ball — the mark, not
-    // plain "Seazn Club" text. The alt keeps the accessible name.
+    // plain "Seazn Sports" text. The alt keeps the accessible name.
     expect(html).toContain("/logo-wide-night.png");
-    expect(html).toContain('alt="Seazn Club"');
+    expect(html).toContain('alt="Seazn Sports"');
     expect(html).toContain("ticket window");
   });
 });

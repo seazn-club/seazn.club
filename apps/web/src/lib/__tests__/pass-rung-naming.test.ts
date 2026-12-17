@@ -119,7 +119,7 @@ describe("heldRungName / passActiveLabel", () => {
     // The defect this closes: the buy button says "Buy the pass", and paying
     // used to produce "Event Pass M active" — a size the buyer had never been
     // shown, appearing only after the money moved. Stripe's own product name
-    // for this rung is "Seazn Club Event Pass", with no letter, so the app now
+    // for this rung is "Seazn Sports Event Pass", with no letter, so the app now
     // agrees with the receipt as well as with the button.
     const active = passActiveLabel(uiEn, "event_pass");
     expect(active).toContain(t(uiEn, "upgrade.rung.plain"));

@@ -1,5 +1,5 @@
 // Registration defects, fix round 1 I3 (owner decision 2026-11-18): staff MUST be told when an entry-fee dispute opens and closes. The
-// organiser's mail now says "Seazn Club responds to the bank on your behalf", and nobody at Seazn Club was told a dispute existed
+// organiser's mail now says "Seazn Sports responds to the bank on your behalf", and nobody at Seazn Sports was told a dispute existed
 // (entry fees are destination charges: the dispute lands on the PLATFORM account and Express accounts have no dispute screen).
 //
 // Producer under test: `handleRegistrationDispute`, driven directly as the billing webhook calls it, then the REAL outbox rows

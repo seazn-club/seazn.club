@@ -368,7 +368,7 @@ async function expectLang(page: Page, lang: string, where: string): Promise<void
 }
 
 async function expectFooter(page: Page, locale: "en" | "es", where: string): Promise<void> {
-  const powered = dictString(locale, "layout.poweredBy", { brand: "Seazn Club" });
+  const powered = dictString(locale, "layout.poweredBy", { brand: "Seazn Sports" });
   const attribution = dictString(locale, "layout.attribution");
   await expect(page.locator("footer p").first(), `${where}: footer`).toHaveText(`${powered} · ${attribution} →`);
 }

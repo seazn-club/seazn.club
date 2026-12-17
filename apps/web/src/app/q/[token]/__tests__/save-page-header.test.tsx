@@ -1,4 +1,4 @@
-// The save page draws the SAME header bar as the quick match home (owner 2026-12-05: the wordmark is a link to the Seazn Club
+// The save page draws the SAME header bar as the quick match home (owner 2026-12-05: the wordmark is a link to the Seazn Sports
 // home, 32px high): the page imports `gantry` from the home's module, and this proves it from the page's own output, in
 // every locale, on both of its branches that draw the bar (a match that can be saved, and a token that resolves to nothing,
 // whose dead screen is the other caller).
@@ -67,7 +67,7 @@ describe("the save page's header bar", () => {
       const link = firstLink(html);
       expect(link.href, `${locale}: the bar's link is the page's first, to the home`).toBe("/");
       expect(link.img?.[1]).toBe("/logo-wide-night.png");
-      expect(link.img?.[2]).toBe("Seazn Club");
+      expect(link.img?.[2]).toBe("Seazn Sports");
       checked++;
     }
     expect(checked, "every locale checked").toBe(LOCALES.length);

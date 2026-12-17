@@ -367,13 +367,13 @@ const EXEMPT: Record<string, string> = {
   "v1/public/client-reports/route.ts POST":
     "a browser's failure report (Task 25b), sent by navigator.sendBeacon, which cannot solve a challenge: writes no row and sends no mail, only a log line and a Sentry warning windowed per subject and reason; the body is a closed schema of codes under a 2 KiB cap; the per-IP CLIENT_REPORT_IP_LIMIT across every kind, then the per-IP-and-subject CLIENT_REPORT_LIMIT, drop a report silently before the subject is looked up, and a report about a subject that does not exist is dropped unlogged; only the first report of a subject and reason per window reaches Sentry, and only within the per-IP Sentry share (CLIENT_REPORT_IP_SENTRY_SHARE, across kinds) and the per-kind Sentry budget; past either, a server-log line only",
   "v1/match-day-code/approvals/[kind]/[stageId]/route.ts POST":
-    "the Seazn Club app's call, bearing a Match Day code (md_, 256 bits, one day, withdrawable): the code is the credential and a phone cannot solve a browser challenge; per-code MD_REVIEW_LIMIT / MD_APPROVE_LIMIT and per-IP MD_FAIL_LIMIT on failed lookups",
+    "the Seazn Sports app's call, bearing a Match Day code (md_, 256 bits, one day, withdrawable): the code is the credential and a phone cannot solve a browser challenge; per-code MD_REVIEW_LIMIT / MD_APPROVE_LIMIT and per-IP MD_FAIL_LIMIT on failed lookups",
   "v1/match-day-code/fixtures/[id]/call/route.ts POST":
-    "the Seazn Club app's call, bearing a Match Day code (md_) minted with \"Call matches to courts\": the code is the credential and a phone cannot solve a browser challenge; sends no mail; per-code MD_CALL_LIMIT, per-IP MD_FAIL_LIMIT on failed lookups",
+    "the Seazn Sports app's call, bearing a Match Day code (md_) minted with \"Call matches to courts\": the code is the credential and a phone cannot solve a browser challenge; sends no mail; per-code MD_CALL_LIMIT, per-IP MD_FAIL_LIMIT on failed lookups",
   "v1/match-day-code/fixtures/[id]/call/route.ts DELETE":
-    "the Seazn Club app's Undo call, bearing a Match Day code (md_) minted with \"Call matches to courts\": the code is the credential and a phone cannot solve a browser challenge; sends no mail; per-code MD_CALL_LIMIT, per-IP MD_FAIL_LIMIT on failed lookups",
+    "the Seazn Sports app's Undo call, bearing a Match Day code (md_) minted with \"Call matches to courts\": the code is the credential and a phone cannot solve a browser challenge; sends no mail; per-code MD_CALL_LIMIT, per-IP MD_FAIL_LIMIT on failed lookups",
   "v1/match-day-code/fixtures/[id]/scoring-link/route.ts POST":
-    "the Seazn Club app's call, bearing a Match Day code (md_): the code is the credential and a phone cannot solve a browser challenge; per-code MD_OPEN_LIMIT, per-IP MD_FAIL_LIMIT on failed lookups, and a minting open spends the console's DEVICE_LINK_MINT_LIMIT",
+    "the Seazn Sports app's call, bearing a Match Day code (md_): the code is the credential and a phone cannot solve a browser challenge; per-code MD_OPEN_LIMIT, per-IP MD_FAIL_LIMIT on failed lookups, and a minting open spends the console's DEVICE_LINK_MINT_LIMIT",
 };
 
 const tree = classifyTree(API_DIR, SRC_DIR);

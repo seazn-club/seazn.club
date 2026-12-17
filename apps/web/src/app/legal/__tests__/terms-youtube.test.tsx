@@ -71,11 +71,11 @@ describe("terms — regression: every section that existed before F3 still rende
   // Snapshot of /legal/terms as of b437ee5e73 (14 July 2026 text): each heading (number stripped: the YouTube section is inserted at 8 and
   // the later ones moved down one) with a sentence distinctive of its body.
   const BEFORE: [title: string, anchor: string][] = [
-    ["Acceptance", "These Terms form a binding contract between you and Seazn Club."],
-    ["Service description", "Seazn Club is a tournament management platform for sports clubs, academies, and events."],
+    ["Acceptance", "These Terms form a binding contract between you and Seazn Sports."],
+    ["Service description", "Seazn Sports is a tournament management platform for sports clubs, academies, and events."],
     ["Accounts", "You must be at least 16 years old to create an account."],
     ["Subscriptions and billing", "Pro subscriptions are billed monthly in advance."],
-    ["Entry-fee chargebacks", "Seazn Club covers Stripe's dispute fees."],
+    ["Entry-fee chargebacks", "Seazn Sports covers Stripe's dispute fees."],
     ["Acceptable use", "Reverse-engineer, scrape, or abuse the API beyond normal use."],
     ["Your data", "You retain ownership of data you upload."],
     ["Availability and SLA", "We aim for high availability but do not guarantee uninterrupted access."],
