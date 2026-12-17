@@ -157,7 +157,7 @@ describe("privacy - the sponsor features (final review 2, m10)", () => {
     const links = between(LINKS, NEXT_SECTION);
     expect(links.length, "anti-vacuity: the entry was found").toBeGreaterThan(100);
     for (const sentence of [
-      "when someone follows a sponsor's short link (seazn.club/s/…), we count the click.",
+      "when someone follows a sponsor's short link (seaznsports.com/s/…), we count the click.",
       `we keep a one-way SHA-256 hash of the visitor's IP address for ${CLICK_DEDUPE_WINDOW_SECONDS} seconds`,
       `for a link that does not exist, we keep the hash for ${spoken(SPONSOR_LINK_MISS_LIMIT.windowSeconds)}`,
       "The IP address itself is never stored.",

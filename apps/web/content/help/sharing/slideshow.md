@@ -15,7 +15,7 @@ The slideshow is a channel for a TV or a projector at the venue. It cycles a com
 The slideshow is on every plan, Community included. There are three ways to put it on a screen, and they show the same channel.
 
 - From your console. Sign in as a member of the organisation, on the browser the TV uses. For one division, open the division, then the **Open** menu, then **Slideshow**. For a whole competition, open the competition, then its **Open** menu, then **Slideshow**. It opens in a new tab, and **Back** returns you to the competition.
-- With a TV link. Open the competition, then its **Open** menu, then **Screens**, and press **Show on a TV** on the **Slideshow** card. The link is short: `seazn.club/tv/` and an eight-character code. Nobody signs in. **Copy link** copies it and **Show QR** shows it as a QR code.
+- With a TV link. Open the competition, then its **Open** menu, then **Screens**, and press **Show on a TV** on the **Slideshow** card. The link is short: `seaznsports.com/tv/` and an eight-character code. Nobody signs in. **Copy link** copies it and **Show QR** shows it as a QR code.
 - On the public site. **Present ▸** on a competition's or a division's public page opens the same channel for anyone with the address. See [presentation mode](/help/sharing/presentation-mode).
 
 A division's address shows that division only. A competition's address and its TV link take the divisions in the competition's order, and the frame names the division on screen.

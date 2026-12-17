@@ -4,9 +4,9 @@
 // This PNG is the preview of every division link (and, re-exported, of the
 // division's /present board link). It drew English in every locale: the
 // frame's footer ("Live scores · fixtures · standings") and the two lines that
-// replace the table — "Standings live on seazn.club" for a youth division of
+// replace the table — "Standings live on seaznsports.com" for a youth division of
 // individuals (whose names a share image never prints) and "Fixtures &
-// standings on seazn.club" before any standings exist.
+// standings on seaznsports.com" before any standings exist.
 //
 // `next/og`'s ImageResponse is captured and its tree rendered to markup (as
 // ../../__tests__/opengraph-image-locale.test.tsx). Every expectation is the
@@ -70,7 +70,7 @@ const DICTS: Record<string, Record<string, string>> = {
   fr: fr as Record<string, string>,
   nl: nl as Record<string, string>,
 };
-const BRAND = "seazn.club";
+const BRAND = "seaznsports.com";
 const line = (l: string, k: string) => DICTS[l]![k]!.replace("{brand}", BRAND);
 const esc = (s: string) =>
   s

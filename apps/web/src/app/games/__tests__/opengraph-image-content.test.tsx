@@ -65,7 +65,7 @@ describe("/games share image (hub) — content", () => {
     const html = await draw(() => HubOg());
     expect(html).toContain(">SEAZN<");
     expect(html).toContain(">GAMES<");
-    expect(html).toContain(">seazn.club/games<");
+    expect(html).toContain(">seaznsports.com/games<");
     expect(html).toContain(">FREE GAMES IN YOUR BROWSER.<");
     expect(html).toContain(">NO INSTALL. NO SIGN-UP. NO ADS.<");
     expect(captured.size).toEqual({ width: 1200, height: 630 });

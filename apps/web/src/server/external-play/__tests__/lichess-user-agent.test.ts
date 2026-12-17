@@ -83,7 +83,7 @@ function fetchCalls(src: string): string[] {
 
 describe("LICHESS_USER_AGENT — the rule's own words", () => {
   it("names our website URL and our application, and carries no personal email", () => {
-    expect(LICHESS_USER_AGENT).toContain("https://seazn.club");
+    expect(LICHESS_USER_AGENT).toContain("https://seaznsports.com");
     expect(LICHESS_USER_AGENT).toMatch(/Seazn/);
     expect(LICHESS_USER_AGENT).not.toContain("@");
   });

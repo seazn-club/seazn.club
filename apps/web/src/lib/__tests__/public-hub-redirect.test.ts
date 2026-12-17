@@ -11,11 +11,14 @@
 // routes.* or read from next.config, so a change to either cannot move the expectation with it.
 import { describe, expect, it } from "vitest";
 import { buildCustomRoute } from "next/dist/server/lib/router-utils/filesystem";
-import { prepareDestination } from "next/dist/shared/lib/router/utils/prepare-destination";
+import { matchHas, prepareDestination } from "next/dist/shared/lib/router/utils/prepare-destination";
 import { getRedirectStatus } from "next/dist/lib/redirect-status";
 import { nextConfig } from "../../../next.config.js";
 
-type RedirectRule = { source: string; destination: string; permanent?: boolean; statusCode?: number };
+type RedirectRule = { source: string; destination: string; permanent?: boolean; statusCode?: number; has?: Parameters<typeof matchHas>[2] };
+
+/** The site's own host, typed. The rules conditional on another host are the old domain's (legacy-host-redirect.test.ts). */
+const SITE_HOST_HEADER = "seaznsports.com";
 
 async function redirectRules(): Promise<RedirectRule[]> {
   const fn = (nextConfig as { redirects?: () => Promise<RedirectRule[]> }).redirects;
@@ -33,6 +36,8 @@ async function redirectOf(url: string): Promise<{ status: number; location: stri
   for (const rule of await redirectRules()) {
     const params = buildCustomRoute("redirect", rule).match(parsed.pathname);
     if (params === false) continue;
+    const req = { headers: { host: SITE_HOST_HEADER } } as unknown as Parameters<typeof matchHas>[0];
+    if (rule.has && matchHas(req, query, rule.has) === false) continue;
     const { parsedDestination } = prepareDestination({
       appendParamsToQuery: false,
       destination: rule.destination,
@@ -118,8 +123,8 @@ describe("LIVE1: /shared/:path* → /live/:path*, permanent (308), query kept", 
     expect(checked, "anti-vacuity: untouched paths").toBe(untouched.length);
   });
 
-  it("there is exactly one redirect rule, and it is the permanent one (no 307 shadowing it)", async () => {
-    const rules = await redirectRules();
+  it("there is exactly one redirect rule not tied to a host, and it is the permanent one (no 307 shadowing it)", async () => {
+    const rules = (await redirectRules()).filter((rule) => !rule.has);
     expect(rules.length).toBe(1);
     expect(rules[0]!.permanent).toBe(true);
     expect(rules[0]!.statusCode).toBeUndefined();

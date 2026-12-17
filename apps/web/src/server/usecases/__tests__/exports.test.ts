@@ -373,7 +373,7 @@ describe.skipIf(!HAS_DB)("rich exports (Jul3/06)", () => {
       printedAt: PRINTED,
     });
     expect(model.meta.liveUrl).toBe(
-      `https://seazn.club/live/${orgSlug}/${comp.slug}/${division.slug}`,
+      `https://seaznsports.com/live/${orgSlug}/${comp.slug}/${division.slug}`,
     );
   });
 

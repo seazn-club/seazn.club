@@ -19,7 +19,7 @@ describe("AttributionLink", () => {
     const el = AttributionLink({ surface: "badge", label: "Organiza el tuyo gratis" });
     // The words are the caller's (the page's locale); only the arrow is ours.
     expect(el.props.children).toBe("Organiza el tuyo gratis →");
-    expect(el.props.href).toContain("seazn.club/start");
+    expect(el.props.href).toContain("seaznsports.com/start");
     expect(el.props.href).toContain("utm_source=badge");
     el.props.onClick();
     expect(track).toHaveBeenCalledWith("attribution_clicked", { surface: "badge" });
@@ -35,6 +35,6 @@ describe("EmbedSnippet code", () => {
     expect(code).toContain(`src="${ALT_ORIGIN}/embed/divisions/div-1/standings"`);
     expect(code).toContain(`title="Live standings — ${ALT_HOST}"`);
     expect(code).toContain(`iframe[src*='${ALT_HOST}/embed']`);
-    expect(code).not.toContain("seazn.club");
+    expect(code).not.toContain("seaznsports.com");
   });
 });

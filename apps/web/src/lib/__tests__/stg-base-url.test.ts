@@ -31,7 +31,7 @@ const ROOT = repoRoot();
 const STG_ORIGIN = "https://stg.seaznsports.com";
 /** RS007: `registrations-sweep.yml` sweeps production as well as staging, so
  *  a workflow BASE_URL is no longer necessarily the staging one. */
-const PROD_ORIGIN = "https://seazn.club";
+const PROD_ORIGIN = "https://seaznsports.com";
 
 describe("staging base URL", () => {
   const toml = readFileSync(join(ROOT, "fly.stg.toml"), "utf8");
@@ -71,7 +71,7 @@ describe("staging base URL", () => {
     // above still has teeth even while the real answer is empty.
     const PROBE = [
       `    BASE_URL: ${STG_ORIGIN}`,
-      "      PLAYWRIGHT_BASE: https://seazn.club",
+      `      PLAYWRIGHT_BASE: ${PROD_ORIGIN}`,
       "# BASE_URL: https://commented-out.example",
     ].join("\n");
     const probed = [...PROBE.matchAll(/^\s*(?:BASE_URL|PLAYWRIGHT_BASE):\s*(https:\/\/\S+)/gm)].map(

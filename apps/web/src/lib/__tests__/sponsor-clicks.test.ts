@@ -215,7 +215,7 @@ describe("sponsorShortLinkText (R7)", () => {
   });
 
   // Final review D1: the printed code leads to the deployment that minted it - on stg, stg (fly.stg.toml bakes
-  // NEXT_PUBLIC_BASE_URL=https://stg.seazn.club into the build; prod's fly.toml bakes https://seazn.club).
+  // NEXT_PUBLIC_BASE_URL=https://stg.seaznsports.com into the build; prod's fly.toml bakes https://seaznsports.com).
   it("the host is the app's public base url's (NEXT_PUBLIC_BASE_URL, baked at build); empty or unparseable falls back to localhost:3000 (count reported)", () => {
     const code = SPONSOR_SHORT_CODE_ALPHABET.slice(-SPONSOR_SHORT_CODE_MIN_LENGTH);
     const cases: Array<[string | undefined, string]> = [

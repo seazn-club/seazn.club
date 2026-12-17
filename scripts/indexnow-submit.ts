@@ -1,8 +1,8 @@
 // Tells IndexNow (indexnow.org: Bing and the engines that share its list) which pages of the production site to fetch
-// again: the help, blog and marketing URLs of https://seazn.club/sitemap.xml, posted to the shared endpoint. prod.yml
+// again: the help, blog and marketing URLs of https://seaznsports.com/sitemap.xml, posted to the shared endpoint. prod.yml
 // runs it after the deploy, as a step that cannot fail the job:
 //
-//     INDEXNOW_ORIGIN=https://seazn.club node --experimental-strip-types scripts/indexnow-submit.ts
+//     INDEXNOW_ORIGIN=https://seaznsports.com node --experimental-strip-types scripts/indexnow-submit.ts
 //
 // It submits only from a production deploy (`refusal` below): staging, a laptop, a test and a pull request run are
 // refused before any request is made. No dependencies. scripts/__tests__/indexnow-submit.test.ts.
@@ -16,7 +16,7 @@ import { isMainModule } from "./lib/main-module.ts";
 export const INDEXNOW_KEY = "bd16c17c8b369e759475dd324e520b07";
 
 /** The one origin this may submit for, compared character for character. */
-export const PRODUCTION_ORIGIN = "https://seazn.club";
+export const PRODUCTION_ORIGIN = "https://seaznsports.com";
 const ENDPOINT = "https://api.indexnow.org/indexnow";
 /** The protocol's limit on one POST's urlList. */
 const BATCH_SIZE = 10_000;

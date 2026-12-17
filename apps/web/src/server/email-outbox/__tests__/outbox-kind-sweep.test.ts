@@ -180,7 +180,7 @@
 //     matches are never swept from here.
 //   - contact_request, contact_request_ack: the route POST of app/api/contact/route.ts, the contact
 //     page's form, by a signed-out visitor on the French page: the real usecase stores the request, then queues both mails in one
-//     transaction, and the route's `dispatchNow` makes the first attempt. The inbox mail goes to the fixed `support@seazn.club` in
+//     transaction, and the route's `dispatchNow` makes the first attempt. The inbox mail goes to the fixed `support@seaznsports.com` in
 //     English whatever the page's language, so its scenario names its own row by `refId` (the request's id): that address is every
 //     suite's, never run-unique. The acknowledgement goes to the visitor's typed address, in the page's language.
 //   - staff_contact_request_unqueued: the real `alertContactRequestUnqueued` (its one site,
@@ -1885,7 +1885,7 @@ async function postContact(email: string, locale: "en" | "es" | "fr" | "nl", nam
   return row.id;
 }
 
-/** The inbox mail of a contact-page message sent from the FRENCH page: to the fixed support@seazn.club, in English all the same, the
+/** The inbox mail of a contact-page message sent from the FRENCH page: to the fixed support@seaznsports.com, in English all the same, the
  *  request makes the first attempt. The address is every suite's, so the scenario names its own row by the request's id (`refId`). */
 function contactRequestScenario(): KindScenario {
   const sender = address();
@@ -1894,7 +1894,7 @@ function contactRequestScenario(): KindScenario {
     locale: "en",
     subjectKey: "contactRequest.subject",
     subjectVars: { topic: emailsDict("en")["contactTopic.billing"]!, name },
-    recipient: "support@seazn.club",
+    recipient: "support@seaznsports.com",
     firstAttempt: "request",
     run: async () => {
       scenario.refId = await postContact(sender, "fr", name);

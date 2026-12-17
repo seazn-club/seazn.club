@@ -40,13 +40,13 @@
 // only plan-shaped field is the club logo, never the footer. Row 5 exists only where the embed door is open (`embeds.enabled`: a Community
 // org has no embed to carry a mark), which the test READS from the resolver instead of typing it.
 //
-// WHAT THE STEP 0 GREP RETURNED AND WHY EACH HIT IS IN OR OUT (a grep for a drawn "powered by" / "seazn.club" / "Seazn Sports" over
+// WHAT THE STEP 0 GREP RETURNED AND WHY EACH HIT IS IN OR OUT (a grep for a drawn "powered by" / "seaznsports.com" / "Seazn Sports" over
 // `src/server`, `src/components` and `src/app`, outside tests and dictionaries, then every file that builds a PDF or an `ImageResponse`):
 //   IN   layout.tsx footer (1), data.ts branded (2), news OG + story (3), competition-hub.ts (4), embed footer (5), overlay watermark (6),
 //        match-poster.tsx (7), poster.pdf (8), email base.html (9), youtube title footer (10), seazn-qr.ts (11), games pages (12),
 //        doc-render.ts footer (13), scorer-sheet-pdf.ts footer (14), invoice-pdf.ts footer (15), og/card.tsx `CardFrame` footer, which the
 //        competition and division cards draw (16), tv/designs/shared/seazn-mark.tsx (17; the wall's header is core/__tests__/wall.test.tsx).
-//   OUT  fixture `opengraph-image.tsx` "seazn.club": its fallback slab for an UNRESOLVABLE fixture has no organisation to read; the resolved
+//   OUT  fixture `opengraph-image.tsx` "seaznsports.com": its fallback slab for an UNRESOLVABLE fixture has no organisation to read; the resolved
 //        card is `MatchPoster` (row 7). `r/[ref]/ticket.png`: the registrant's ticket, a static brand frame over a registration ref with no
 //        organisation or plan input; it needs a registration rig of its own and is driven by `r/[ref]/__tests__/ticket-png-locale.test.tsx`.
 //        `join/[token]`, root, blog and games `opengraph-image.tsx`: the product's own pages, not an organisation's surface.
@@ -310,12 +310,12 @@ const drive = {
   /** 3 — both routes that draw the card: the OG image and the downloadable story. */
   async news(w: World): Promise<Drove> {
     const params = Promise.resolve({ orgSlug: w.orgSlug, postSlug: w.postSlug });
-    const badge = t(await getDictionary("en", "public"), "news.card.liveOn", { brand: "seazn.club" });
+    const badge = t(await getDictionary("en", "public"), "news.card.liveOn", { brand: "seaznsports.com" });
     captured.tree = null;
     await NewsOg({ params });
     const og = captureNews();
     captured.tree = null;
-    await storyPng(new Request("https://seazn.club/x"), { params });
+    await storyPng(new Request("https://seaznsports.com/x"), { params });
     const story = captureNews();
     return {
       rendered: og.includes(w.postTitle) && story.includes(w.postTitle),
@@ -353,24 +353,24 @@ const drive = {
     return { rendered: text.includes(w.compName), shown: text.includes(mark), evidence: text.slice(-160) };
   },
 
-  /** 8 — the competition poster PDF: the footer is a line of its own, "seazn.club". */
+  /** 8 — the competition poster PDF: the footer is a line of its own, "seaznsports.com". */
   async pdf(w: World): Promise<Drove> {
-    const res = await posterPdf(new Request(`https://seazn.club/live/${w.orgSlug}/${w.compSlug}/poster.pdf`), {
+    const res = await posterPdf(new Request(`https://seaznsports.com/live/${w.orgSlug}/${w.compSlug}/poster.pdf`), {
       params: Promise.resolve({ orgSlug: w.orgSlug, competitionSlug: w.compSlug }),
     });
     const lines = pdfLines(Buffer.from(await res.arrayBuffer()));
     // The poster sets the competition's title in capitals, so that is the proof the PDF is this org's own.
-    return { rendered: lines.some((l) => l.includes(w.compName.toUpperCase())), shown: lines.includes("seazn.club"), evidence: lines.slice(-4).join(" | ") };
+    return { rendered: lines.some((l) => l.includes(w.compName.toUpperCase())), shown: lines.includes("seaznsports.com"), evidence: lines.slice(-4).join(" | ") };
   },
 
-  /** 13 — the doc-render PDF every export shares: the competition timetable, from the real builder. The footer is "Powered by seazn.club"
+  /** 13 — the doc-render PDF every export shares: the competition timetable, from the real builder. The footer is "Powered by seaznsports.com"
    *  on every page, on every tier (the masthead wordmark is the Pro-only part, `exports.branded`). */
   async docPdf(w: World): Promise<Drove> {
     const model = await buildCompetitionTimetable(w.auth, w.compId, { printedAt: new Date().toISOString() });
     const runs = pdfTextRuns(await docModelToPdf(model));
     return {
       rendered: runs.some((r) => r.text.includes(w.compName)),
-      shown: runs.some((r) => r.text.includes("Powered by seazn.club")),
+      shown: runs.some((r) => r.text.includes("Powered by seaznsports.com")),
       evidence: runs.slice(-4).map((r) => r.text).join(" | "),
     };
   },
@@ -381,12 +381,12 @@ const drive = {
     const [before] = await sql<{ scheduled_at: string | null }[]>`select scheduled_at from fixtures where id = ${w.fixtureId}`;
     await sql`update fixtures set scheduled_at = ${`${day}T09:00:00Z`}::timestamptz where id = ${w.fixtureId}`;
     try {
-      const model = await buildScorerSheet(w.auth, w.compId, day, "https://seazn.club", "en", { printedAt: `${day}T08:00:00Z` });
+      const model = await buildScorerSheet(w.auth, w.compId, day, "https://seaznsports.com", "en", { printedAt: `${day}T08:00:00Z` });
       const runs = pdfTextRuns(await renderScorerSheetPdf(model));
       // The sheet sets its title in capitals; the competition's name there is the proof it is this org's own.
       return {
         rendered: runs.some((r) => r.text.includes(w.compName.toUpperCase())),
-        shown: runs.some((r) => r.text === "seazn.club"),
+        shown: runs.some((r) => r.text === "seaznsports.com"),
         evidence: runs.slice(-4).map((r) => r.text).join(" | "),
       };
     } finally {
@@ -403,7 +403,7 @@ const drive = {
     await DivisionOg({ params: Promise.resolve({ orgSlug: w.orgSlug, competitionSlug: w.compSlug, divisionSlug: w.divisionSlug }) });
     const division = captureNews();
     // The brand's own domain, the mark's literal text (the card draws it as one element, the wordmark in the footer's corner).
-    const mark = ">seazn.club<";
+    const mark = ">seaznsports.com<";
     return {
       rendered: competition.includes(w.orgName) && division.includes(w.orgName),
       shown: competition.includes(mark) && division.includes(mark),
@@ -525,14 +525,14 @@ describe.skipIf(!HAS_DB)("the Seazn mark stays on every surface; badge removal a
     tally.surfaces.add(6);
 
     // 9 — every email: the masthead wordmark and the footer line, from the one composer.
-    const mail = magicLinkTemplate("https://seazn.club/x", await getDictionary("en", "emails")).html;
+    const mail = magicLinkTemplate("https://seaznsports.com/x", await getDictionary("en", "emails")).html;
     expect(mail, "row 9: the masthead wordmark").toMatch(/Seazn(?:&nbsp;|\s)<span[^>]*>Sports<\/span>/);
     expect(mail, "row 9: the footer line").toMatch(/&copy;\s*\d{4}\s*Seazn Sports/);
     tally.surfaces.add(9);
     tally.cases++;
 
     // 11 — every QR: the symbol carries the app icon, and the file it points at is the real PNG.
-    const svg = seaznQrSvg("https://seazn.club/live/x", { logoHref: SEAZN_QR_LOGO_PATH });
+    const svg = seaznQrSvg("https://seaznsports.com/live/x", { logoHref: SEAZN_QR_LOGO_PATH });
     const href = /<image href="([^"]+)"/.exec(svg)?.[1];
     expect(href, "row 11: the QR draws an <image>").toBeDefined();
     const file = join(process.cwd(), "public", href!);
@@ -572,7 +572,7 @@ describe.skipIf(!HAS_DB)("the Seazn mark stays on every surface; badge removal a
     };
     const invoiceRuns = pdfTextRuns(await invoicePdf(invoice));
     expect(invoiceRuns.some((r) => r.text.includes("Riverside Shuttlers")), "row 15: the PDF is this invoice's own").toBe(true);
-    expect(invoiceRuns.some((r) => r.text === "seazn.club"), "row 15: the footer").toBe(true);
+    expect(invoiceRuns.some((r) => r.text === "seaznsports.com"), "row 15: the footer").toBe(true);
     tally.surfaces.add(15);
     tally.cases++;
 

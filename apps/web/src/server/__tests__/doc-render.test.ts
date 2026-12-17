@@ -155,14 +155,14 @@ describe("doc-render footer", () => {
     expect(line!.indexOf("Acme")).toBeLessThan(line!.indexOf("Silverware")); // title before silver
   });
 
-  it("carries a 'Powered by seazn.club' attribution on unbranded (free-tier) docs", async () => {
+  it("carries a 'Powered by seaznsports.com' attribution on unbranded (free-tier) docs", async () => {
     const r = await render(model()); // no branding
-    expect(r.text.join(" ")).toContain("seazn.club");
+    expect(r.text.join(" ")).toContain("seaznsports.com");
   });
 
-  it("carries a 'Powered by seazn.club' attribution on branded (Pro) docs too", async () => {
+  it("carries a 'Powered by seaznsports.com' attribution on branded (Pro) docs too", async () => {
     const r = await render(model({ orgName: "Riverside SC" }));
-    expect(r.text.join(" ")).toContain("seazn.club");
+    expect(r.text.join(" ")).toContain("seaznsports.com");
     // The host is read from the origin, not written out: under another origin the footer names that one.
     stubOrigin(ALT_ORIGIN);
     const moved = await render(model({ orgName: "Riverside SC" }));

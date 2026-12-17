@@ -157,7 +157,7 @@ describe("privacy — the YouTube API Services disclosure (T19, DP III.A.2)", ()
             // Disconnect has no waiting period (the dead-grant purge below has one, so the section may say "7 days" - not THIS paragraph).
             .concat(/\b(7|seven|\d+) (calendar )?days\b/i.test(disconnect) ? ["NO waiting period in the Disconnect paragraph: it deletes at once"] : []);
     }],
-    ["gives a contact for privacy questions and complaints (III.A.2.i)", () => ['href="mailto:support@seazn.club"'].filter((n) => !yt.includes(n))],
+    ["gives a contact for privacy questions and complaints (III.A.2.i)", () => ['href="mailto:support@seaznsports.com"'].filter((n) => !yt.includes(n))],
   ];
 
   it.each(ITEMS)("%s", (name, missing) => {
@@ -440,12 +440,12 @@ describe("privacy — regression: every section that existed before T19 still re
   // inserted at 7 and the later ones moved down one) with a sentence distinctive of its body. The sibling tests pin sections 5 and 6 in
   // full; this pins that no section was lost, retitled or emptied by the insertion.
   const BEFORE: [title: string, anchor: string][] = [
-    ["Who we are", "operates the tournament management platform at seazn.club"],
+    ["Who we are", "operates the tournament management platform at seaznsports.com"],
     ["Data we collect", "Account data: email address, display name, avatar URL."],
     ["Legal basis (GDPR)", "processing necessary to provide the service you signed up for"],
     ["How we use your data", "We do not sell your data or use it for advertising."],
     ["Automated grouping when we build a schedule", "treated as one player while a timetable is built"],
-    ["Online chess: camera video and your Lichess account", "plays from a match room on seazn.club with their camera on"],
+    ["Online chess: camera video and your Lichess account", "plays from a match room on seaznsports.com with their camera on"],
     ["Sub-processors", "We share data with trusted sub-processors to operate the service."],
     ["Data retention", "Billing records are retained for 7 years for tax compliance."],
     ["Your rights (GDPR)", "Settings → Account → Export my data"],

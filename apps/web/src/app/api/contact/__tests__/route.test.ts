@@ -126,7 +126,7 @@ describe.skipIf(!HAS_DB)("POST /api/contact (real route, real Postgres)", () => 
     const sent = deliverMock.mock.calls.map((c) => (c as unknown[])[0] as { to: string; replyTo?: string });
     expect(sent.map((m) => [m.to, m.replyTo ?? null]).sort()).toEqual([
       [email, null],
-      ["support@seazn.club", email],
+      ["support@seaznsports.com", email],
     ]);
     expect(bot.calls).toEqual(["contact"]);
   });

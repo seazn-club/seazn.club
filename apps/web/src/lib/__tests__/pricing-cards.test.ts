@@ -295,7 +295,7 @@ const APPROVED_CARD_BULLETS: ApprovedBullets[] = [
       "League, groups + knockout & swiss formats",
       "Online registration & entry fees (5% fee on card payments)",
       "Live standings & public dashboard",
-      "Listed on the seazn.club showcase",
+      "Listed on the seaznsports.com showcase",
       "Slideshow & court screens for your TVs",
     ],
   },
@@ -567,7 +567,7 @@ const CARD_SURFACES: CardSurface[] = [
     booleans: [
       { feature: "registration.paid", plans: ["community"], says: /\bonline registration & entry fees\b/i },
       { feature: "registration.enabled", plans: ["community"], says: /\bonline registration\b/i },
-      { feature: "discovery.listed", plans: ["community"], says: /\blisted on the seazn\.club showcase\b/i },
+      { feature: "discovery.listed", plans: ["community"], says: /\blisted on the seaznsports\.com showcase\b/i },
       // INT-shaped: "public dashboard" is true while the org may publish at
       // least one. 1 -> 0 makes the bullet false with no boolean moving.
       { feature: "dashboard.public.max", plans: ["community"], says: /\bpublic dashboard\b/i, atLeast: 1 },

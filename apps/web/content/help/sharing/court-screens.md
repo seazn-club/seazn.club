@@ -25,7 +25,7 @@ If no court has a match yet, the panel says so and offers **Open the schedule bo
 
 ## Put the address on the TV
 
-The address is short: `seazn.club/tv/` and an eight-character code. Type it into the TV's browser with a remote or a keyboard; small letters work too. **Copy link** copies it, and **Show QR** shows it as a QR code, to open on a phone or tablet you cast from.
+The address is short: `seaznsports.com/tv/` and an eight-character code. Type it into the TV's browser with a remote or a keyboard; small letters work too. **Copy link** copies it, and **Show QR** shows it as a QR code, to open on a phone or tablet you cast from.
 
 - **Full screen.** Move the mouse, tap the screen or press a key, and a **Full screen** button shows for a few seconds.
 - **Staying awake.** The screen asks the browser not to sleep. If the browser cannot, the screen says so for a few seconds after the page loads and after you move the mouse or press a key: turn off the screen timeout in the TV or browser settings.

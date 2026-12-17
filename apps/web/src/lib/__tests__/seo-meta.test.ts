@@ -73,7 +73,7 @@ describe("json-ld", () => {
       "@type": "Organization",
       name: "Seazn Sports",
       alternateName: "Seazn",
-      email: "support@seazn.club",
+      email: "support@seaznsports.com",
     });
     expect(organizationLd().sameAs).toEqual([
       "https://play.google.com/store/apps/details?id=com.seazn.capture",

@@ -25,7 +25,7 @@ A **Public** competition that is still a **draft** behaves like **Link only**. A
 
 In your console, the **Status** setting of a **Public** draft reads **Draft · listed once you publish**, and so does its card on your **Competitions** page while nothing is under way. A **Private** or **Link only** draft reads **Draft · not listed**. Once registration opens or play starts, the card says that instead. A published **Public** competition with nothing under way yet can still read **Draft** on its card. It is listed.
 
-The organisation page and the sitemap list only competitions that are **Public** and published. A **Public** competition can also join **Showcase on seazn.club**.
+The organisation page and the sitemap list only competitions that are **Public** and published. A **Public** competition can also join **Showcase on seaznsports.com**.
 
 The choice applies alike to the competition page, its division pages, the **Present** board and an embed. The slideshow you open from your console needs a sign-in whatever the setting, so a visitor cannot open it.
 

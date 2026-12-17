@@ -278,7 +278,7 @@ describe("renderScorerSheetPdf — the 3×3 card grid (scorer sheets §4.4)", ()
         "Home 1",
         "Away 1",
         header.meta.printedAt,
-        "seazn.club",
+        "seaznsports.com",
       ].sort(),
     );
     // Nor anywhere in the uncompressed bytes (document info, annotations)

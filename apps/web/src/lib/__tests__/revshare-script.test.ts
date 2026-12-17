@@ -28,7 +28,7 @@ import {
   shouldLoadRevshare,
 } from "../revshare-script";
 
-const ORIGIN = "https://seazn.club";
+const ORIGIN = "https://seaznsports.com";
 const secret = () => randomBytes(32).toString("base64url");
 const JWT = "eyJhbGciOiJIUzI1NiJ9.eyJmaXh0dXJlSWQiOiJhYmMifQ.s1gnatur3s1gnatur3s1gnatur3";
 
@@ -166,7 +166,7 @@ describe("the credential predicate covers every credential the app puts in a URL
         if (!carriesSecret(`${ORIGIN}/login?next=${encodeURIComponent(p)}`)) missed.push(`predicate (next=): ${p}`);
         if (landing(`${url}?ref=aff_1`)) missed.push(`address: ${p}`);
         if (landing(`${ORIGIN}/?ref=aff_1`, url)) missed.push(`same-origin referrer: ${p}`);
-        if (landing(`${ORIGIN}/?ref=aff_1`, `https://www.seazn.club${p}`)) missed.push(`cross-origin referrer: ${p}`);
+        if (landing(`${ORIGIN}/?ref=aff_1`, `https://www.seaznsports.com${p}`)) missed.push(`cross-origin referrer: ${p}`);
         if (landing(`${ORIGIN}/pricing?ref=aff_1&next=${encodeURIComponent(p)}`)) missed.push(`address next=: ${p}`);
         checked++;
       }
@@ -242,7 +242,7 @@ describe("the load decision", () => {
     // Same origin, not a public page, nothing credential-looking in it: only the same-origin path rule refuses it.
     ["a same-origin signed-in referrer", `${ORIGIN}/?ref=aff_1`, `${ORIGIN}/dashboard`, false],
     // Cross-origin: only the predicate can refuse these.
-    ["a cross-origin credential referrer", `${ORIGIN}/?ref=aff_1`, `https://stg.seazn.club/magic-link?token=abc`, false],
+    ["a cross-origin credential referrer", `${ORIGIN}/?ref=aff_1`, `https://stg.seaznsports.com/magic-link?token=abc`, false],
     ["a same-origin allowed page with a secret in its query", `${ORIGIN}/?ref=aff_1`, `${ORIGIN}/pricing?token=abc`, false],
     ["an unreadable referrer", `${ORIGIN}/?ref=aff_1`, "not a url", false],
   ];
@@ -371,7 +371,7 @@ describe("mounting on a page load", () => {
     expect(f.scripts[0]).toMatchObject({ src: REVSHARE_SCRIPT_SRC, async: true });
     expect(f.scripts[0]!.attrs).toEqual({
       "data-program-id": REVSHARE_PROGRAM_ID,
-      "data-domain": ".seazn.club",
+      "data-domain": ".seaznsports.com",
       "data-cookie-duration": "30",
     });
     expect(SERVER_PROGRAM_ID).toBe(REVSHARE_PROGRAM_ID);

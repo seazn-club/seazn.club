@@ -614,7 +614,7 @@ describe("the Phone tab reads the §5.3 gate, then hands the container the conte
     expect(textOf(gate!)).toContain(m("stream.phone.switchedOff"));
     // Direction, not mood: the way back is a real address.
     const mail = tree.find((el) => el.type === "a" && String(attr(el, "href")).startsWith("mailto:"));
-    expect(attr(mail!, "href")).toBe("mailto:support@seazn.club");
+    expect(attr(mail!, "href")).toBe("mailto:support@seaznsports.com");
     expect(tree.find((el) => el.type === PhoneTab), "no container behind the gate").toBeUndefined();
     // G2: a stream started while the org HAD the relay must stay stoppable after it lost it (lane C C1: "Stop not
     // stopping a youth broadcast is a safety defect"). The probe reads THIS row's fixture, and it comes first.

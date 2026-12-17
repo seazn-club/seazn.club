@@ -65,7 +65,7 @@ describe("the IndexNow key file", () => {
 
 describe("who may submit: a production deploy and nothing else", () => {
   it("premise: production and staging, as fly deploys them, are different origins", () => {
-    expect(FLY_ORIGIN).toBe("https://seazn.club");
+    expect(FLY_ORIGIN).toBe("https://seaznsports.com");
     expect(STG_ORIGIN).not.toBe(FLY_ORIGIN);
   });
 
@@ -73,11 +73,11 @@ describe("who may submit: a production deploy and nothing else", () => {
     ["no origin at all (a laptop, a unit test)", { ...PROD_ENV, INDEXNOW_ORIGIN: undefined }],
     ["staging's origin", { ...PROD_ENV, INDEXNOW_ORIGIN: STG_ORIGIN }],
     ["a local server", { ...PROD_ENV, INDEXNOW_ORIGIN: "http://localhost:3000" }],
-    ["a trailing slash", { ...PROD_ENV, INDEXNOW_ORIGIN: "https://seazn.club/" }],
-    ["http", { ...PROD_ENV, INDEXNOW_ORIGIN: "http://seazn.club" }],
-    ["www", { ...PROD_ENV, INDEXNOW_ORIGIN: "https://www.seazn.club" }],
-    ["a look-alike host", { ...PROD_ENV, INDEXNOW_ORIGIN: "https://seazn.club.example.test" }],
-    ["upper case", { ...PROD_ENV, INDEXNOW_ORIGIN: "https://SEAZN.club" }],
+    ["a trailing slash", { ...PROD_ENV, INDEXNOW_ORIGIN: "https://seaznsports.com/" }],
+    ["http", { ...PROD_ENV, INDEXNOW_ORIGIN: "http://seaznsports.com" }],
+    ["www", { ...PROD_ENV, INDEXNOW_ORIGIN: "https://www.seaznsports.com" }],
+    ["a look-alike host", { ...PROD_ENV, INDEXNOW_ORIGIN: "https://seaznsports.com.example.test" }],
+    ["upper case", { ...PROD_ENV, INDEXNOW_ORIGIN: "https://SEAZNSPORTS.com" }],
     ["the right origin outside GitHub Actions", { INDEXNOW_ORIGIN: FLY_ORIGIN }],
     // Everything but the runner's own flag, so no other check can answer for this one.
     ["a hand-set tag push outside GitHub Actions", { ...PROD_ENV, GITHUB_ACTIONS: undefined }],
@@ -153,7 +153,7 @@ describe("what is submitted", () => {
     expect(posts[0]!.url).toBe("https://api.indexnow.org/indexnow");
     expect(new Headers(posts[0]!.init!.headers).get("content-type")).toBe("application/json; charset=utf-8");
     expect(JSON.parse(String(posts[0]!.init!.body))).toEqual({
-      host: "seazn.club",
+      host: "seaznsports.com",
       key: INDEXNOW_KEY,
       keyLocation: `${FLY_ORIGIN}/${INDEXNOW_KEY}.txt`,
       urlList: pages(3),
