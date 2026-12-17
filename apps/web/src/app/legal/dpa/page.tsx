@@ -17,7 +17,7 @@ export default function DpaPage() {
         <h1 className="mb-2 text-3xl font-bold text-purple-900">
           Data Processing Agreement (DPA)
         </h1>
-        <p className="mb-8 text-sm text-slate-400">Last updated: 30 June 2026</p>
+        <p className="mb-8 text-sm text-slate-400">Last updated: 17 December 2026</p>
         <div className="space-y-6 text-sm text-slate-700">
 
           <section>
@@ -29,7 +29,7 @@ export default function DpaPage() {
             <h2 className="mb-2 text-lg font-semibold text-slate-800">2. Roles</h2>
             <ul className="list-disc space-y-1 pl-5">
               <li><strong>Controller:</strong> The organisation or individual that has created an account and determines the purposes and means of data processing (typically the org owner).</li>
-              <li><strong>Processor:</strong> Seazn Sports, which processes personal data (player names, results) as instructed by the Controller.</li>
+              <li><strong>Processor:</strong> Seazn Sports, which processes personal data (player names, results) as instructed by the Controller. Seazn Sports is a trading name of Onryde UK Ltd, a company registered in England and Wales (company number 14072563). Registered office: 82a James Carter Road, Mildenhall, Bury St. Edmunds, England, IP28 7DE.</li>
             </ul>
           </section>
 

@@ -17,12 +17,12 @@ export default function PrivacyPage() {
       <MarketingNav />
       <main className="mx-auto max-w-3xl px-4 py-16">
         <h1 className="mb-2 text-3xl font-bold text-purple-900">Privacy Policy</h1>
-        <p className="mb-8 text-sm text-slate-400">Last updated: 1 December 2026</p>
+        <p className="mb-8 text-sm text-slate-400">Last updated: 17 December 2026</p>
         <div className="prose prose-slate max-w-none space-y-6 text-sm text-slate-700">
 
           <section>
             <h2 className="mb-2 text-lg font-semibold text-slate-800">1. Who we are</h2>
-            <p>Seazn Sports ("we", "us") operates the tournament management platform at {host}. We are the data controller for personal data processed through the service.</p>
+            <p>Seazn Sports ("we", "us") operates the tournament management platform at {host}. We are the data controller for personal data processed through the service. Seazn Sports is a trading name of Onryde UK Ltd, a company registered in England and Wales (company number 14072563). Registered office: 82a James Carter Road, Mildenhall, Bury St. Edmunds, England, IP28 7DE.</p>
           </section>
 
           <section>

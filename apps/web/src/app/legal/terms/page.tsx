@@ -16,12 +16,12 @@ export default function TermsPage() {
       <MarketingNav />
       <main className="mx-auto max-w-3xl px-4 py-16">
         <h1 className="mb-2 text-3xl font-bold text-purple-900">Terms of Service</h1>
-        <p className="mb-8 text-sm text-slate-400">Last updated: 1 December 2026</p>
+        <p className="mb-8 text-sm text-slate-400">Last updated: 17 December 2026</p>
         <div className="space-y-6 text-sm text-slate-700">
 
           <section>
             <h2 className="mb-2 text-lg font-semibold text-slate-800">1. Acceptance</h2>
-            <p>By creating an account or using Seazn Sports you agree to these Terms. If you do not agree, do not use the service. These Terms form a binding contract between you and Seazn Sports.</p>
+            <p>By creating an account or using Seazn Sports you agree to these Terms. If you do not agree, do not use the service. These Terms form a binding contract between you and Seazn Sports. Seazn Sports is a trading name of Onryde UK Ltd, a company registered in England and Wales (company number 14072563). Registered office: 82a James Carter Road, Mildenhall, Bury St. Edmunds, England, IP28 7DE.</p>
           </section>
 
           <section>
