@@ -5,7 +5,7 @@ order: 1
 related: billing/plans, getting-started/create-your-organisation
 ---
 
-An API key lets your own software talk to Seazn Club: pull standings into your website, or push live scores from a scoreboard system. You make keys under **Settings**, then **Platform API**. Keys are a Pro feature. On Community the page reads **Platform API keys require an upgrade** and links to **Plan & Billing**.
+An API key lets your own software talk to Seazn Sports: pull standings into your website, or push live scores from a scoreboard system. You make keys under **Settings**, then **Platform API**. Keys are a Pro feature. On Community the page reads **Platform API keys require an upgrade** and links to **Plan & Billing**.
 
 ![The Platform API page on a Pro plan: the key name box, the Read, Score and Manage choices with Score and Manage showing On request — talk to us, the Limit to one competition menu, and one Read key listed with its last-used date.](/help/api/api-keys-panel.webp "Settings, then Platform API, on a Pro plan with one Read key made and used")
 

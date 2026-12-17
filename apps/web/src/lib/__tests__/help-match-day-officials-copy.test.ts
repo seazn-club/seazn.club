@@ -74,7 +74,7 @@ const NOT_A_SCREEN_STRING = new Set([
   "4.0", "AVG · 3", "AVG · 2", "6/6", "5/6",
   // Names of things outside the dictionary: the app's own name in the document masthead, the phone app's screen name, the
   // claim page's heading (rendered upper case by CSS) and the claim button with the official's name.
-  "SEAZN CLUB", "Live Stream", "Video ends in", "Stop streaming", "CLAIM YOUR OFFICIATING PROFILE", "This is me — claim",
+  "SEAZN SPORTS", "Live Stream", "Video ends in", "Stop streaming", "CLAIM YOUR OFFICIATING PROFILE", "This is me — claim",
   "This is me — claim Marta Quinn", "Wrong account for this invite",
 ]);
 

@@ -19,7 +19,7 @@ const source = fs.readFileSync(path.resolve(__dirname, "../page.tsx"), "utf8");
 
 // Review 2026-08-27: on the games.* subdomain, proxy.ts's gamesHostRewrite
 // sends a relative href="/" straight back to /games — a dead loop, never
-// reaching the marketing home. The "Powered by Seazn Club" link must be
+// reaching the marketing home. The "Powered by Seazn Sports" link must be
 // absolute (siteOrigin()), never a bare "/".
 describe("games/[slug] page — Powered by link escapes the games.* subdomain", () => {
   it("imports siteOrigin", () => {
@@ -69,7 +69,7 @@ describe("games/[slug] page metadata — Open Graph", () => {
 });
 
 // Phone composition — design of record: scratchpad games-phone-options.html,
-// "Game page header". At 320 "← Games | Title | Powered by Seazn Club" wrapped
+// "Game page header". At 320 "← Games | Title | Powered by Seazn Sports" wrapped
 // into two or three rows with orphaned dividers. On phones it is one row of
 // "← Games" + the title; the attribution moves to a footer line under the
 // game. One DOM: the header copy carries max-md:hidden and the footer copy

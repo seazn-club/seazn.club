@@ -18,7 +18,7 @@ import { allBlogPosts } from "@/server/blog-content";
 import { allHelpArticles, HELP_SECTIONS, helpSectionLabel, type HelpArticle } from "@/server/help-content";
 
 const SUMMARY =
-  "Seazn Club runs tournaments and leagues across cricket, badminton, football, tennis, table tennis, volleyball, hockey, ice hockey, chess and carrom — with online entries, AI scheduling, offline QR scoring, YouTube score overlays and sponsor proof-of-play.";
+  "Seazn Sports runs tournaments and leagues across cricket, badminton, football, tennis, table tennis, volleyball, hockey, ice hockey, chess and carrom — with online entries, AI scheduling, offline QR scoring, YouTube score overlays and sponsor proof-of-play.";
 
 interface Entry {
   title: string;
@@ -118,5 +118,5 @@ export function llmsTxt(origin: string): string {
   const blocks = sections
     .filter((s) => s.entries.length > 0)
     .map((s) => [`## ${s.heading}`, "", ...s.entries.map((e) => line(origin, e))].join("\n"));
-  return `${["# Seazn Club", `> ${SUMMARY}`, ...blocks].join("\n\n")}\n`;
+  return `${["# Seazn Sports", `> ${SUMMARY}`, ...blocks].join("\n\n")}\n`;
 }

@@ -15,7 +15,7 @@ An admin who opens **Connect** sees the cash and bank transfer instructions, but
 
 Stripe takes over from there. The page shows three steps, and says this about each:
 
-1. **Connect**: you are sent to Stripe's secure onboarding, and Seazn Club never sees your details.
+1. **Connect**: you are sent to Stripe's secure onboarding, and Seazn Sports never sees your details.
 2. **Verify (KYC)**: Stripe verifies who receives the money, with a legal name, date of birth and bank account. Clubs and companies may be asked for registration documents. The page says this is usually minutes, and can take a day or two if Stripe asks for more. You can leave and resume at any time with **Resume Stripe onboarding**.
 3. **Go live**: when the page shows **Live — charges enabled**, your divisions can take card entry fees.
 
@@ -37,7 +37,7 @@ If the player closes checkout without paying, the entry is held for 48 hours. Ab
 
 ## The platform fee
 
-Taking card payments needs no upgrade. Every plan can do it, Community included. Your plan sets the share Seazn Club keeps from each card payment:
+Taking card payments needs no upgrade. Every plan can do it, Community included. Your plan sets the share Seazn Sports keeps from each card payment:
 
 | Plan | Platform fee |
 | --- | --- |

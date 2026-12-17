@@ -127,7 +127,7 @@ export default async function PublicOrgLayout({
         {org.branded ? null : (
           <p>
             {poweredByLead}
-            <span className="font-medium">Seazn Club</span>
+            <span className="font-medium">Seazn Sports</span>
             {poweredByTail} ·{" "}
             <AttributionLink surface="badge" label={t(dict, "layout.attribution")} />
           </p>

@@ -26,7 +26,7 @@ export async function generateMetadata({
   const { slug } = await params;
   const game = getGame(slug);
   if (!game) return {};
-  const title = `${game.title} — play free | Seazn Club`;
+  const title = `${game.title} — play free | Seazn Sports`;
   return {
     title,
     description: game.description,
@@ -77,7 +77,7 @@ export default async function GamePage({ params }: { params: Promise<Params> }) 
           href={`${siteOrigin()}/`}
           className="text-xs text-slate-400 hover:text-[color:var(--cq-accent,oklch(55.8%_0.288_302.321))] max-md:hidden"
         >
-          Powered by <span className="font-semibold">Seazn Club</span>
+          Powered by <span className="font-semibold">Seazn Sports</span>
         </Link>
       </header>
       <main className="min-h-0 flex-1">
@@ -104,7 +104,7 @@ export default async function GamePage({ params }: { params: Promise<Params> }) 
           href={`${siteOrigin()}/`}
           className="text-xs text-slate-400 hover:text-[color:var(--cq-accent,oklch(55.8%_0.288_302.321))]"
         >
-          Powered by <span className="font-semibold">Seazn Club</span>
+          Powered by <span className="font-semibold">Seazn Sports</span>
         </Link>
       </footer>
     </div>

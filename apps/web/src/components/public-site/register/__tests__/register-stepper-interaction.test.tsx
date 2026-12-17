@@ -4452,7 +4452,7 @@ describe("B2 T10 - Consent: Required and Optional tags, small print, one info li
     const nodes = walk(label);
     const titleEl = nodes.find((e) => propsOf(e).children === "Store and use my details to run this competition");
     expect(titleEl, "the plain title").toBeTruthy();
-    const legal = nodes.find((e) => typeof propsOf(e).children !== "string" && textOf(e).startsWith("I agree that Test Org and Seazn Club will store and process the details on this form"));
+    const legal = nodes.find((e) => typeof propsOf(e).children !== "string" && textOf(e).startsWith("I agree that Test Org and Seazn Sports will store and process the details on this form"));
     expect(legal, "the legal sentence is in the label").toBeTruthy();
     expect(nodes.indexOf(titleEl!), "title comes before the legal sentence").toBeLessThan(nodes.indexOf(legal!));
     expect(String(propsOf(titleEl!).className), "title is the label's main line").toContain("font-medium");

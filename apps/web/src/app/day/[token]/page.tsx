@@ -1,4 +1,4 @@
-// /day/{token} — a Match Day code's QR payload (capture S4 design §3, §9 item 2; MD-1 Task 2). The Seazn Club app reads
+// /day/{token} — a Match Day code's QR payload (capture S4 design §3, §9 item 2; MD-1 Task 2). The Seazn Sports app reads
 // the token off this URL itself; a phone's own camera lands here instead, and the page says to scan the code with the
 // app. It NEVER resolves the token: a live code, a withdrawn one and a made-up one all get the same page, so the page is
 // no oracle, and the token is never written into the HTML (it is a credential; telemetry scrubs it from the URL too,

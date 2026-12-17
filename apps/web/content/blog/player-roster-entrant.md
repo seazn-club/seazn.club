@@ -1,5 +1,5 @@
 ---
-title: Player, roster, entrant: what's the difference?
+title: Player, roster, entrant: how do they differ?
 description: Three words that sound alike. A player is a person, a roster is a list of people, and an entrant is whoever is competing.
 date: 2026-12-08
 author: Seazn

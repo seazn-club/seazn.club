@@ -22,7 +22,7 @@ describe("translateBatch", () => {
     const out = await translateBatch({ messages: { create } } as never, {
       locale: "fr",
       entries: { "a.b": "New" },
-      glossary: { doNotTranslate: ["Seazn Club"] },
+      glossary: { doNotTranslate: ["Seazn Sports"] },
     });
     expect(out["a.b"]).toBe("Nouveau");
     expect(create).toHaveBeenCalledOnce();

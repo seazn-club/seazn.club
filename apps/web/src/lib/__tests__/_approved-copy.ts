@@ -131,7 +131,7 @@ export const APPROVED_PLANS_PASS: ApprovedParagraph[] = [
  *   The letter had become something a buyer meets ONLY AFTER paying: the buy
  *   button reads "Buy the pass", /pricing's ticket and matrix column read
  *   "Event Pass", and `config/stripe-plans.json` names this rung's product
- *   "Seazn Club Event Pass" — no letter on the checkout line or the receipt.
+ *   "Seazn Sports Event Pass" — no letter on the checkout line or the receipt.
  *   So the active marker was the single place in the whole purchase naming a
  *   size, and it appeared after the money moved.
  *
@@ -379,7 +379,7 @@ export const APPROVED_PLANS_INVENTORY: string[] = [
   "de40e564e0c514b0",
   "85507f8c30071ee8",
   "833fd3615cb630fd",
-  "f0dda4ecba797590",
+  "ccbae72f993426e3",
   "64292216a6fb9bd2",
   "781ff1aa18a168a6",
   // APPROVED 2026-12-14 by owner (discount switch, Task 7; new wording, approved as is): five surfaces added between 'Several organisations on one bill' and 'The platform fee on entry fees', none changed or moved: the 'When a sale is running' heading and its four
@@ -738,14 +738,14 @@ export const APPROVED_CREATE_ORG_INVENTORY: string[] = [
   "5a9aee8c75f74828",
   "d3dcc5ae5e5144b2",
   "01c8b9f70653ba9b",
-  "47edae8c3a0940d8",
+  "846c6823434c596f",
   "bf7f406496864320",
-  "107160c4b80476b0",
+  "5e7d8f4d27fca829",
   "e45d3bb712ecbeab",
   "17f097713e42ad85",
   "4453b9202a720e5c",
   "12f83290bbb28b7c",
-  "994bc682c79954a6",
+  "558194f7113b1b1b",
   "37024e593784619d",
   "8aba1d2e765244ba",
   "2674f36a611bc43e",
@@ -761,7 +761,7 @@ export const APPROVED_CREATE_ORG_INVENTORY: string[] = [
   "f553103e10e1938a",
   "c330f603bc8296d7",
   "6426f03ec202aa42",
-  "f9ceb5454551da29",
+  "cea842d2258fc426",
   "7ad2690b11e9dbdf",
   "9b651647cd419ff3",
   "132a54193ffec46d"
@@ -1056,17 +1056,17 @@ export const APPROVED_HANDOVER_INVENTORY: string[] = [
   "db32c00dc0971cc9",
   "8497be6ae06f83ce",
   "b12df74b5302f19f",
-  "4cecf072e50f7d16", // step list edited 2026-12-15 (billing naive-walk review minor 6): step 4 adds the take-over refresh and that a Team-tab owner can receive the bill; read against components/incoming-transfer-offers.tsx and lib/billing-group-view.ts (recipients from every owner).
+  "e90ddd41c73a8f95", // step list edited 2026-12-15 (billing naive-walk review minor 6): step 4 adds the take-over refresh and that a Team-tab owner can receive the bill; read against components/incoming-transfer-offers.tsx and lib/billing-group-view.ts (recipients from every owner).
   "e73b618d45a18711",
   "bc292ccfa768fc8b",
   "4113703f47f708d3",
   "f9b0bbfe71ddcdea",
   "f6e144366d2b4912",
-  "955920602ef9c34c",
+  "d3d685af587c01ab",
   "5a31bc0dd92a9d01",
   "36068ba39750a7ff",
   "bcb6bad591d05b21",
-  "5e64e15ec9d531ca",
+  "c03f57fb1e3e1de7",
   "9ebad4974d73fb13",
   "4843523b81761d8f",
   "cf54553c624a1b60",

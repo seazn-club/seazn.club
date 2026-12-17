@@ -6,7 +6,7 @@ import { canSeeDeveloperDocs } from "@/lib/developer-docs";
 import { SITE_HOST } from "@/lib/site-config";
 
 export const metadata: Metadata = {
-  title: { default: "Developers — Seazn Club", template: "%s — Seazn Club Developers" },
+  title: { default: "Developers — Seazn Sports", template: "%s — Seazn Sports Developers" },
   description:
     `Build on the ${SITE_HOST} platform API: scoped keys, live scoring, standings, registrations. REST, OpenAPI 3.1, versioned.`,
   // Switched on per organisation (lib/developer-docs.ts), so there is nothing here for a search engine to list.

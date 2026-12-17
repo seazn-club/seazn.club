@@ -175,7 +175,7 @@ describe("buildCreditPackCheckoutParams", () => {
       background_color: "#150b36",
       button_color: "#a3e635",
       border_style: "rounded",
-      display_name: "Seazn Club",
+      display_name: "Seazn Sports",
     });
     expect(p.automatic_tax).toEqual({ enabled: true });
     expect(p.tax_id_collection).toEqual({ enabled: true });

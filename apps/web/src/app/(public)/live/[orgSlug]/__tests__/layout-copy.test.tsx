@@ -1,6 +1,6 @@
 // N1e e7 (review-n1d G2) — the org layout frames every /live page, the
 // /present kiosk included, and its header strip ("Live scores · Schedules ·
-// Standings") and footer ("Powered by … Seazn Club") were English whatever the
+// Standings") and footer ("Powered by … Seazn Sports") were English whatever the
 // org's locale. The two keys (`layout.tagline`, `layout.poweredBy`) had shipped
 // in all four dictionaries with nothing rendering them. The layout now reads
 // them in the org's own `default_locale`, the same rule as every /live page
@@ -29,7 +29,7 @@ import { getDictionary } from "@/lib/i18n";
 import { t } from "@/lib/i18n-runtime";
 import PublicOrgLayout from "../layout";
 
-const BRAND = "Seazn Club";
+const BRAND = "Seazn Sports";
 
 async function layoutHtml(locale: string, branded = false): Promise<string> {
   getPublicOrg.mockResolvedValue({

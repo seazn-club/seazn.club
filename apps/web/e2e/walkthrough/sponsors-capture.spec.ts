@@ -305,7 +305,7 @@ test.describe("the org top bar (nav sign-off)", () => {
     expect(fit.scroll, `${width}: the bar's content fits its box`).toBeLessThanOrEqual(fit.client);
     await expectTappable(trigger, width, "the account menu trigger");
     // Whatever the wordmark does at this width, the home link keeps its name (nav.tsx folds it with `sr-only`, never `hidden`).
-    await expect(header.getByRole("link", { name: "Seazn Club" }), `${width}: the home link is still named Seazn Club`).toHaveAttribute("href", "/");
+    await expect(header.getByRole("link", { name: "Seazn Sports" }), `${width}: the home link is still named Seazn Sports`).toHaveAttribute("href", "/");
     await expectNoHorizontalScroll(page);
     return header;
   }

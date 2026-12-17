@@ -1,4 +1,4 @@
-// The product's mark on a hall TV screen (owner 2026-12-07, "have a similar logo from overlay"): the stream overlay's Seazn Club
+// The product's mark on a hall TV screen (owner 2026-12-07, "have a similar logo from overlay"): the stream overlay's Seazn Sports
 // logo (`@/lib/seazn-logo`: the night file and the watermark's opacity), its text alternative the screen's brand word. Every TV
 // screen is dark (every sport's board colour), so the night file reads on all of them. Its size and soft shadow are each sheet's
 // own (`.tv-mark` in the board's, `.tv-wall-mark` in the wall's), in that screen's units. Hookless, like every design part.

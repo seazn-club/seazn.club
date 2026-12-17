@@ -1811,9 +1811,9 @@ describe("the sweep's classifier, on markup whose answer is known", () => {
 
   it("a value that carries a separator is explained inside a longer run of separated pieces — each run this locale's", () => {
     // es `qrPoster.metaTitle` is "{competition} — cartel QR"; the root layout's
-    // title template appends " — Seazn Club".
-    expect(explained("9zqcup — cartel QR — Seazn Club", es, [])).toBe(true);
-    expect(explained("9zqcup — Copy link — Seazn Club", es, [])).toBe(false);
+    // title template appends " — Seazn Sports".
+    expect(explained("9zqcup — cartel QR — Seazn Sports", es, [])).toBe(true);
+    expect(explained("9zqcup — Copy link — Seazn Sports", es, [])).toBe(false);
     expect(explained("9zqcup — cartel QR — Copy link", es, [])).toBe(false);
   });
 

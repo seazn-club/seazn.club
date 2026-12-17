@@ -1918,7 +1918,7 @@ describe("the panel with YouTube Connect", () => {
 
   it("the Add button's label names a streaming key in every locale, in the same noun the YouTube stream-key title already uses (es/fr/nl)", () => {
     // English is the owner's own wording (2026-10-30), "streaming key"; the shipped English title says "stream key", so en is pinned to the
-    // ruling and the other three to their title's noun (the title is "Seazn Club · <noun> {n}").
+    // ruling and the other three to their title's noun (the title is "Seazn Sports · <noun> {n}").
     expect(m("streamDest.add")).toMatch(/\bstreaming key\b/i);
     let checked = 0;
     for (const l of ["es", "fr", "nl"] as const) {

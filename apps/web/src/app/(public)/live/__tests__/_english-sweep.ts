@@ -413,9 +413,9 @@ function explainedUncached(text: string, locale: Locale, allow: readonly string[
   }
   // Cut at the separators into RUNS, every run accounted for on its own — not
   // only into single pieces, because a value can carry the separator itself:
-  // the served title "9zqcup — cartel QR — Seazn Club" is es
+  // the served title "9zqcup — cartel QR — Seazn Sports" is es
   // `qrPoster.metaTitle` ("{competition} — cartel QR") with the root layout's
-  // title template (" — Seazn Club") after it. Any cut will do; the whole
+  // title template (" — Seazn Sports") after it. Any cut will do; the whole
   // segment is not a cut (it was tried above).
   const pieces = s.split(SEPARATOR);
   const count = (pieces.length + 1) / 2;

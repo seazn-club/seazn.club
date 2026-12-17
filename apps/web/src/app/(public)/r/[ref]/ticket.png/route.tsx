@@ -88,7 +88,7 @@ export async function GET(req: Request, { params }: { params: Promise<{ ref: str
           >
             <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
               <div style={{ display: "flex", fontSize: 24, fontWeight: 800, letterSpacing: 3, color: CREAM }}>
-                SEAZN&nbsp;<span style={{ color: LIME }}>CLUB</span>
+                SEAZN&nbsp;<span style={{ color: LIME }}>SPORTS</span>
               </div>
               <div
                 style={{

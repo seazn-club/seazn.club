@@ -1,5 +1,5 @@
 "use client";
-// Match Day code sheet (capture S4 design §3, §9 item 1; MD-1 Task 2): the organiser mints the one-day QR the Seazn Club
+// Match Day code sheet (capture S4 design §3, §9 item 1; MD-1 Task 2): the organiser mints the one-day QR the Seazn Sports
 // app scans, and withdraws it. Opened from the Match Day header, editors only (the doors refuse anyone else on their own:
 // POST/GET /competitions/{id}/match-day-codes and POST /match-day-codes/{id}/revoke are editor-session only).
 //

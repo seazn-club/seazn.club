@@ -131,7 +131,7 @@ describe("passCreditGrantFaults judges each rung against ITS OWN grant", () => {
       faultsFor([
         {
           key: L,
-          name: `Seazn Club Event Pass L — ${mGrant} AI credits`,
+          name: `Seazn Sports Event Pass L — ${mGrant} AI credits`,
           description: `…a one-time +${lGrant} AI credits.`,
         },
       ]).join(" "),

@@ -5,7 +5,7 @@ import Link from "next/link";
 import { siteConfig } from "@/lib/site-config";
 
 export const metadata: Metadata = {
-  title: "Data Processing Agreement — Seazn Club",
+  title: "Data Processing Agreement — Seazn Sports",
 };
 
 export default function DpaPage() {
@@ -17,19 +17,19 @@ export default function DpaPage() {
         <h1 className="mb-2 text-3xl font-bold text-purple-900">
           Data Processing Agreement (DPA)
         </h1>
-        <p className="mb-8 text-sm text-slate-400">Last updated: 30 June 2026</p>
+        <p className="mb-8 text-sm text-slate-400">Last updated: 17 December 2026</p>
         <div className="space-y-6 text-sm text-slate-700">
 
           <section>
             <h2 className="mb-2 text-lg font-semibold text-slate-800">1. Scope</h2>
-            <p>This Data Processing Agreement ("DPA") applies when Seazn Club processes personal data on behalf of a customer ("Controller") acting as a data processor under applicable data protection law, including the UK GDPR and EU GDPR.</p>
+            <p>This Data Processing Agreement ("DPA") applies when Seazn Sports processes personal data on behalf of a customer ("Controller") acting as a data processor under applicable data protection law, including the UK GDPR and EU GDPR.</p>
           </section>
 
           <section>
             <h2 className="mb-2 text-lg font-semibold text-slate-800">2. Roles</h2>
             <ul className="list-disc space-y-1 pl-5">
               <li><strong>Controller:</strong> The organisation or individual that has created an account and determines the purposes and means of data processing (typically the org owner).</li>
-              <li><strong>Processor:</strong> Seazn Club, which processes personal data (player names, results) as instructed by the Controller.</li>
+              <li><strong>Processor:</strong> Seazn Sports, which processes personal data (player names, results) as instructed by the Controller. Seazn Sports is a trading name of Onryde UK Ltd, a company registered in England and Wales (company number 14072563). Registered office: 82a James Carter Road, Mildenhall, Bury St. Edmunds, England, IP28 7DE.</li>
             </ul>
           </section>
 
@@ -46,7 +46,7 @@ export default function DpaPage() {
 
           <section>
             <h2 className="mb-2 text-lg font-semibold text-slate-800">4. Processor obligations</h2>
-            <p>Seazn Club will:</p>
+            <p>Seazn Sports will:</p>
             <ul className="list-disc space-y-1 pl-5">
               <li>Process data only on documented instructions from the Controller.</li>
               <li>Ensure persons authorised to process data are bound by confidentiality.</li>

@@ -53,7 +53,7 @@ export function siteConfig(): SiteConfig {
 }
 
 /** The product's name in text built in code. Equals the English `app.name` (dictionaries/en/common.json); the rename flips both. */
-export const BRAND_NAME = "Seazn Club";
+export const BRAND_NAME = "Seazn Sports";
 
 const CONFIG = siteConfig();
 

@@ -123,26 +123,26 @@ describe("broadcastTitle (spec §6.5, plan P11)", () => {
 describe("broadcastDescription (spec §6.5)", () => {
   const url = "https://seazn.club/live/club/cup/open/fixtures/abc";
   const site = "https://seazn.club";
-  const base = { line: "Live score and results:", matchUrl: url, poweredBy: "Powered by Seazn Club", siteUrl: site };
+  const base = { line: "Live score and results:", matchUrl: url, poweredBy: "Powered by Seazn Sports", siteUrl: site };
 
   it("two paragraphs: the line + the public match URL, a blank line, then 'Powered by …' · the site", () => {
-    expect(broadcastDescription(base)).toBe(`Live score and results: ${url}\n\nPowered by Seazn Club · ${site}`);
+    expect(broadcastDescription(base)).toBe(`Live score and results: ${url}\n\nPowered by Seazn Sports · ${site}`);
   });
 
   it("'<' and '>' are removed from every part (line, match URL, powered-by words, site URL)", () => {
     const d = broadcastDescription({
       line: "Score <live> & results:",
       matchUrl: `${url}?x=<y>`,
-      poweredBy: "Powered <by> Seazn Club",
+      poweredBy: "Powered <by> Seazn Sports",
       siteUrl: "https://<seazn>.club",
     });
     expect(d).not.toMatch(/[<>]/);
-    expect(d).toBe(`Score live & results: ${url}?x=y\n\nPowered by Seazn Club · https://seazn.club`);
+    expect(d).toBe(`Score live & results: ${url}?x=y\n\nPowered by Seazn Sports · https://seazn.club`);
   });
 
   it("a match with no public page (matchUrl null) carries no live-score line: the powered-by paragraph alone, and no dead link", () => {
     const d = broadcastDescription({ ...base, matchUrl: null });
-    expect(d).toBe(`Powered by Seazn Club · ${site}`);
+    expect(d).toBe(`Powered by Seazn Sports · ${site}`);
     expect(d).not.toContain(base.line);
     expect(d).not.toContain("/live/");
   });
@@ -165,20 +165,20 @@ describe("broadcastDescription facts (Phase 0 T5)", () => {
   const facts = ["Badminton · Semi-finals", "Spring Cup", "Hall 2", "Saturday, December 5, 2026 at 2:30 PM GMT"];
 
   it("facts block, blank line, match link line, blank line, one footer", () => {
-    const d = broadcastDescription({ line: "Live score and results:", matchUrl: url, poweredBy: "Scored live with Seazn Club", siteUrl: site, facts });
-    expect(d).toBe(`${facts.join("\n")}\n\nLive score and results: ${url}\n\nScored live with Seazn Club · ${site}`);
+    const d = broadcastDescription({ line: "Live score and results:", matchUrl: url, poweredBy: "Scored live with Seazn Sports", siteUrl: site, facts });
+    expect(d).toBe(`${facts.join("\n")}\n\nLive score and results: ${url}\n\nScored live with Seazn Sports · ${site}`);
     expect(d.split(url)).toHaveLength(2);   // exactly one match link
   });
 
   it("a private competition (matchUrl null): facts then the footer; no link and no line", () => {
-    const d = broadcastDescription({ line: "Live score and results:", matchUrl: null, poweredBy: "Scored live with Seazn Club", siteUrl: site, facts });
-    expect(d).toBe(`${facts.join("\n")}\n\nScored live with Seazn Club · ${site}`);
+    const d = broadcastDescription({ line: "Live score and results:", matchUrl: null, poweredBy: "Scored live with Seazn Sports", siteUrl: site, facts });
+    expect(d).toBe(`${facts.join("\n")}\n\nScored live with Seazn Sports · ${site}`);
     expect(d).not.toContain("/live/");
   });
 
   it("EMPTY CASE: no facts (undefined or []) is the old two-paragraph shape, with no leading blank line", () => {
-    const base = { line: "Live score and results:", matchUrl: url, poweredBy: "Scored live with Seazn Club", siteUrl: site };
-    const want = `Live score and results: ${url}\n\nScored live with Seazn Club · ${site}`;
+    const base = { line: "Live score and results:", matchUrl: url, poweredBy: "Scored live with Seazn Sports", siteUrl: site };
+    const want = `Live score and results: ${url}\n\nScored live with Seazn Sports · ${site}`;
     expect(broadcastDescription(base)).toBe(want);
     expect(broadcastDescription({ ...base, facts: [] })).toBe(want);
     expect(broadcastDescription({ ...base, facts: ["  ", ""] })).toBe(want);
@@ -200,24 +200,24 @@ describe("broadcastDescription facts (Phase 0 T5)", () => {
 
   it("a 300-character competition name fits whole; a flood of facts is cut to 5000 (bytes and characters), the link and footer are never cut, the LAST fact goes first", () => {
     const comp = "C".repeat(300);
-    const d = broadcastDescription({ line: "L:", matchUrl: url, poweredBy: "Scored live with Seazn Club", siteUrl: site, facts: ["Badminton · Final", comp, "Hall", "When"] });
+    const d = broadcastDescription({ line: "L:", matchUrl: url, poweredBy: "Scored live with Seazn Sports", siteUrl: site, facts: ["Badminton · Final", comp, "Hall", "When"] });
     expect(Array.from(d).length).toBeLessThanOrEqual(DESC_MAX);
     expect(d).toContain(comp);   // 300 fits: nothing is cut when there is room
 
     // Near the limit: one 6000-character competition name is trimmed with an ellipsis; link and footer stay.
-    const giant = broadcastDescription({ line: "L:", matchUrl: url, poweredBy: "Scored live with Seazn Club", siteUrl: site, facts: ["Z".repeat(6000)] });
+    const giant = broadcastDescription({ line: "L:", matchUrl: url, poweredBy: "Scored live with Seazn Sports", siteUrl: site, facts: ["Z".repeat(6000)] });
     expect(bytes(giant)).toBeLessThanOrEqual(DESC_MAX);
     expect(giant.startsWith("ZZZ")).toBe(true);
     expect(giant).toContain("…\n\n");
-    expect(giant.endsWith(`Scored live with Seazn Club · ${site}`)).toBe(true);
+    expect(giant.endsWith(`Scored live with Seazn Sports · ${site}`)).toBe(true);
     expect(giant).toContain(`L: ${url}`);
 
     const huge = Array.from({ length: 40 }, (_, i) => `${i}`.padEnd(200, "x"));   // 8000 characters of facts
-    const cut = broadcastDescription({ line: "L:", matchUrl: url, poweredBy: "Scored live with Seazn Club", siteUrl: site, facts: huge });
+    const cut = broadcastDescription({ line: "L:", matchUrl: url, poweredBy: "Scored live with Seazn Sports", siteUrl: site, facts: huge });
     expect(Array.from(cut).length).toBeLessThanOrEqual(DESC_MAX);
     expect(bytes(cut)).toBeLessThanOrEqual(DESC_MAX);
     expect(cut).toContain(`L: ${url}`);
-    expect(cut.endsWith(`Scored live with Seazn Club · ${site}`)).toBe(true);
+    expect(cut.endsWith(`Scored live with Seazn Sports · ${site}`)).toBe(true);
     expect(cut.startsWith(huge[0]!)).toBe(true);   // the first fact survives whole
     expect(cut).not.toContain(huge[39]!);          // the last fact went first
   });
@@ -234,7 +234,7 @@ describe("broadcastDescription facts (Phase 0 T5)", () => {
     for (const dict of [en, es, fr, nl] as Record<string, string>[]) {
       const words = dict["streaming.youtube.broadcast.scoredLive"]!;
       expect(words).toBeTruthy();
-      expect(words).toContain("Seazn Club");
+      expect(words).toContain("Seazn Sports");
       const d = broadcastDescription({ line: dict["streaming.youtube.broadcast.descriptionLine"]!, matchUrl: url, poweredBy: words, siteUrl: site, facts });
       expect(d.endsWith(`\n\n${words} · ${site}`)).toBe(true);
       checked++;

@@ -512,7 +512,7 @@ export function passDurationFaults(rungs: Rung[]): string[] {
   const faults: string[] = [];
   for (const rung of rungs) {
     const { key, description } = rung;
-    // NEGATIVE half over name AND description. "Seazn Club Event Pass — yours
+    // NEGATIVE half over name AND description. "Seazn Sports Event Pass — yours
     // forever, never expires" is the wave's flagship falsehood written into the
     // Checkout line-item label, and it shipped green while this scanned the
     // description alone.
@@ -1104,7 +1104,7 @@ export interface PricedPlan {
  *
  *  Extracted in fix round 6 so the plan descriptions, the `org_addons` product
  *  NAMES and the add-on descriptions are all judged by one detector. The probe
- *  that motivated it put "Seazn Club Extra Organisation — Pro, half the base
+ *  that motivated it put "Seazn Sports Extra Organisation — Pro, half the base
  *  rate" — the unqualified claim, on the Checkout line-item label — into the
  *  seed, and nothing read it. */
 export function riderClaimIn(text: string): "under" | "atMost" | "exactly" | null {
@@ -1449,7 +1449,7 @@ export function orgAddonRiderFaults(plans: PricedPlan[], addons: OrgAddon[]): st
     // the base rate" UNQUALIFIED is false in most currencies — only "no more
     // than half" holds everywhere. Nothing read these strings until fix round
     // 6, and a probe that put exactly that claim in the Checkout line-item
-    // label ("Seazn Club Extra Organisation — Pro, half the base rate") shipped
+    // label ("Seazn Sports Extra Organisation — Pro, half the base rate") shipped
     // 216 passed / 0 failed.
     const addonText = [addon.product?.name, addon.product?.description].filter(Boolean).join(" | ");
     const addonClaim = riderClaimIn(addonText);
@@ -1480,7 +1480,7 @@ export function orgAddonRiderFaults(plans: PricedPlan[], addons: OrgAddon[]): st
 
 /**
  * A seed product whose NAME quotes a quantity the seed itself holds one field
- * away — "Seazn Club AI Credits — 40" beside `credits: 40`, "Seazn Club Size
+ * away — "Seazn Sports AI Credits — 40" beside `credits: 40`, "Seazn Sports Size
  * Pack — +32 entrants" beside `delta_each: 32`.
  */
 export interface QuantifiedProduct {

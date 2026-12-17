@@ -1,7 +1,7 @@
 // Shared state and helpers (pass/fail counters, check, sessions, the HTTP/DB helpers, tag): see the header of that file.
 import { type Session, newSession, call, check, signIn, tag, html, v1, v1data } from "../harness.ts";
 
-/** PLG growth loops (design/plg): the "Powered by Seazn Club" footer is an
+/** PLG growth loops (design/plg): the "Powered by Seazn Sports" footer is an
  *  acquisition CTA (attribution-link.tsx) and every public competition page
  *  carries a fan-facing share bar (share-bar.tsx). The footer used to be the
  *  free tier's alone; V396 (entitlements v18 W2 T15, owner ruling 2026-09-03)
@@ -34,7 +34,7 @@ export async function plgGrowthSuite(admin: Session, proOrgId: string, proOrgSlu
   );
   check(
     // Key off the attribution CTA's own text, not a bare "Powered by" — the
-    // community attribution line itself reads "Powered by Seazn Club", so that
+    // community attribution line itself reads "Powered by Seazn Sports", so that
     // substring never isolated the footer that org.branded drops.
     //
     // INVERTED by V396, not deleted. This asserted that a Pro page DROPS the

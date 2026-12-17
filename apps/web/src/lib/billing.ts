@@ -43,7 +43,7 @@ export const CHECKOUT_BRANDING = {
   button_color: "#a3e635",
   border_style: "rounded",
   font_family: "inter",
-  display_name: "Seazn Club",
+  display_name: "Seazn Sports",
 } as const satisfies Stripe.Checkout.SessionCreateParams.BrandingSettings;
 
 /** Thrown when a quantity > 1 is asked of a price that cannot bill it fairly.
@@ -246,7 +246,7 @@ export function assertCheckoutAllowed(
  * (v17 #294). `Record<PassKey, …>` deliberately: adding a rung to PASS_KEYS
  * without naming it here is a compile error, not a line item silently filed
  * under another product's name. Matches the Stripe product name in
- * stripe-plans.json ("Seazn Club Event Pass").
+ * stripe-plans.json ("Seazn Sports Event Pass").
  */
 const PASS_INVOICE_LABEL: Record<PassKey, string> = {
   event_pass: "Event Pass",

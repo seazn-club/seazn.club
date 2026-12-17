@@ -13,7 +13,7 @@ import fr from "../src/dictionaries/fr/marketing.json" with { type: "json" };
 // their copy are the same for every sport, so there is no sport sweep; the excluded surfaces are seeded on `generic`.
 
 const PLAY = "https://play.google.com/store/apps/details?id=com.seazn.capture";
-const LABEL = "Seazn Club Mobile App";
+const LABEL = "Seazn Sports Mobile App";
 const WIDTHS = [1280, 768, 320] as const;
 /** Tailwind `sm`: below it the band stacks and centres. */
 const SM = 640;

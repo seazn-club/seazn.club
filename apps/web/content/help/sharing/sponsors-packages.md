@@ -43,7 +43,7 @@ Select **Retire** on a card, then **Retire package**. Retiring a package stops n
 
 On Community, every sponsor shows in one strip and takes one turn on stream. You can still make a Partner package for your whole organisation. A Gold, Silver or Title package, or a package for one competition, needs Pro or an Event Pass for that competition. An Event Pass covers its own competition only. The tab says so, with an **Upgrade your plan** link.
 
-Online invoices are paid to your Stripe account. Seazn Club keeps a fixed platform fee on each sponsorship paid by card, on every plan. The Packages tab states the figure, and [Pricing](/pricing) lists the plans.
+Online invoices are paid to your Stripe account. Seazn Sports keeps a fixed platform fee on each sponsorship paid by card, on every plan. The Packages tab states the figure, and [Pricing](/pricing) lists the plans.
 
 > **Example**
 > You make **Gold board** at a price of 250 in GBP, tier **Gold**, for **Any competition**. The card reads **Not used yet**. You add a deal for **Quay Tyres** on it, and the card reads **Used by 1 sponsor**. Later you select **Retire**, then **Retire package**. **Quay Tyres** keeps its deal, and the next sponsor can't pick Gold board.

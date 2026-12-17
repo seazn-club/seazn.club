@@ -6,10 +6,10 @@ import { BLOG_AUTHOR, BLOG_TITLE_MAX, blogUrl, type BlogPostMeta } from "@/lib/b
 import { OG_ALT } from "@/lib/seo-meta";
 import { siteOrigin } from "@/lib/site-origin";
 
-/** The same form as help's "%s — Seazn Club Help" (app/help/layout.tsx). */
-export const BLOG_TITLE_TEMPLATE = "%s — Seazn Club Blog";
-export const BLOG_SITE_TITLE = "Seazn Club Blog";
-export const BLOG_INDEX_TITLE = "Seazn Club Blog — how points, tie-breaks and brackets work";
+/** The same form as help's "%s — Seazn Sports Help" (app/help/layout.tsx). */
+export const BLOG_TITLE_TEMPLATE = "%s — Seazn Sports Blog";
+export const BLOG_SITE_TITLE = "Seazn Sports Blog";
+export const BLOG_INDEX_TITLE = "Seazn Sports Blog — how points, tie-breaks and brackets work";
 export const BLOG_INDEX_DESCRIPTION =
   "How points, tie-breaks, draws and brackets work in Seazn, sport by sport. Written for organisers.";
 export const BLOG_FEED_PATH = "/blog/rss.xml";
@@ -24,7 +24,7 @@ export function blogIndexMetadata(): Metadata {
     alternates: { canonical: "/blog", types: feedAlternate },
     openGraph: {
       type: "website",
-      siteName: "Seazn Club",
+      siteName: "Seazn Sports",
       title: BLOG_SITE_TITLE,
       description: BLOG_INDEX_DESCRIPTION,
       url: "/blog",
@@ -47,7 +47,7 @@ export function blogPostMetadata(post: BlogPostMeta): Metadata {
     alternates: { canonical: url, types: feedAlternate },
     openGraph: {
       type: "article",
-      siteName: "Seazn Club",
+      siteName: "Seazn Sports",
       title: post.title,
       description: post.description,
       url,

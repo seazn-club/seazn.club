@@ -20,11 +20,11 @@ export function websiteLd() {
   return {
     "@context": "https://schema.org",
     "@type": "WebSite",
-    name: "Seazn Club",
+    name: "Seazn Sports",
     alternateName: "Seazn",
     url: `${origin}/`,
     inLanguage: [...LOCALES],
-    publisher: { "@type": "Organization", name: "Seazn Club", url: `${origin}/` },
+    publisher: { "@type": "Organization", name: "Seazn Sports", url: `${origin}/` },
   };
 }
 
@@ -34,7 +34,7 @@ export function organizationLd() {
   return {
     "@context": "https://schema.org",
     "@type": "Organization",
-    name: "Seazn Club",
+    name: "Seazn Sports",
     alternateName: "Seazn",
     description:
       "Multi-sport tournament, league, scheduling, registration, live scoring, and match livestreaming software for sports clubs and organisers.",
@@ -51,7 +51,7 @@ export function softwareApplicationLd(description: string) {
   return {
     "@context": "https://schema.org",
     "@type": "SoftwareApplication",
-    name: "Seazn Club",
+    name: "Seazn Sports",
     applicationCategory: "SportsApplication",
     operatingSystem: "Web, Android",
     url: `${origin}/`,
@@ -66,7 +66,7 @@ export function mobileApplicationLd(opts: { description: string; path: string })
   return {
     "@context": "https://schema.org",
     "@type": "MobileApplication",
-    name: "Seazn Club Mobile App",
+    name: "Seazn Sports Mobile App",
     applicationCategory: "SportsApplication",
     operatingSystem: "Android 12+",
     installUrl: PLAY_STORE_URL,

@@ -157,9 +157,9 @@ export async function Nav({ orgSlug }: { orgSlug?: string } = {}) {
             <img src={logoUrl} alt={t(dict, "nav.orgLogoAlt")} className="h-7 w-7 rounded-md object-cover ring-1 ring-cream/20" />
           )}
           {/* Below 360 an org with a logo shows its crest alone: the wordmark leaves the row (`sr-only`, never `hidden`, so the
-              home link is still named "Seazn Club") - the fold paragraph above `navLabelClass`. */}
+              home link is still named "Seazn Sports") - the fold paragraph above `navLabelClass`. */}
           {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img src="/logo-wide-night.png" alt="Seazn Club" className={hasLogo ? "h-7 w-auto max-[360px]:sr-only" : "h-7 w-auto"} />
+          <img src="/logo-wide-night.png" alt="Seazn Sports" className={hasLogo ? "h-7 w-auto max-[360px]:sr-only" : "h-7 w-auto"} />
         </Link>
         {user && activeOrg && (
           // `min-w-0 shrink` rather than `shrink-0`: this chip's width WAS the

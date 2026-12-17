@@ -73,7 +73,7 @@ const SCORE_SCRIPTS: Record<AppPackage, string> = {
 const PLAY_BOX = boxAt(BADGE_HEIGHT.md);
 
 /** The app's own name, the same in every language (as the logo's alt is). */
-const APP_NAME = "Seazn Club Mobile App";
+const APP_NAME = "Seazn Sports Mobile App";
 
 const face = (weight: number, uri: string) =>
   `@font-face{font-family:"sz-display";font-weight:${weight};font-display:swap;src:url(${uri}) format("woff2")}`;
@@ -144,7 +144,7 @@ export async function appFallbackResponse(kind: AppFallbackKind, request: Reques
 </head>
 <body>
 <main>
-<img class="brand" src="${LOGO_DATA_URI}" alt="Seazn Club" width="130" height="30">
+<img class="brand" src="${LOGO_DATA_URI}" alt="Seazn Sports" width="133" height="30">
 <div class="box">
 <h1 id="${TITLE_ID}">${title}</h1>
 ${appTitle}${appButton}${getLine}<a class="play" data-testid="app-fallback-play" href="${PLAY_STORE_URL}" rel="noreferrer"><img src="${PLAY_BADGE_DATA_URIS[locale]}" alt="${badgeName}" width="${badge.width}" height="${badge.height}"></a>

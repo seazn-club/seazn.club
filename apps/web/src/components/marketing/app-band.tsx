@@ -1,5 +1,5 @@
 // The app band (spec 2026-11-25 §4; the owner picked Option B, the slim "ticket stub" strip, 2026-11-25): what the
-// Seazn Club Mobile App does for the page it sits on, beside Google's badge. A night strip with a dashed lime box: one
+// Seazn Sports Mobile App does for the page it sits on, beside Google's badge. A night strip with a dashed lime box: one
 // centred column on phones, words left and badge right from `sm`. It sits between two sections of a page, never inside
 // one, and takes all its copy already translated.
 //

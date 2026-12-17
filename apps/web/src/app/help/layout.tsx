@@ -3,7 +3,7 @@ import { MarketingShell } from "@/components/marketing/marketing-shell";
 import { HELP_DESCRIPTION } from "@/lib/help-seo";
 
 export const metadata: Metadata = {
-  title: { default: "Help centre — Seazn Club", template: "%s — Seazn Club Help" },
+  title: { default: "Help centre — Seazn Sports", template: "%s — Seazn Sports Help" },
   description: HELP_DESCRIPTION,
 };
 

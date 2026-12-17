@@ -20,7 +20,7 @@ An entry keeps its number even if an earlier entry in the cart is later removed.
 
 ## The ticket
 
-Open `/r/` followed by the reference on the Seazn Club site, for example `/r/SZ-7F3K-Q2ND`. Capital letters do not matter. The page shows a ticket for the whole cart, with one stamp for each entry. A stamp reads Received, Paid, Confirmed, Waitlist, Withdrawn, Expired or Not accepted. The ticket also carries a QR code, a **View the live dashboard** button and a share button. The share button opens a phone's share sheet, or WhatsApp on a computer, with a message and a link to the competition.
+Open `/r/` followed by the reference on the Seazn Sports site, for example `/r/SZ-7F3K-Q2ND`. Capital letters do not matter. The page shows a ticket for the whole cart, with one stamp for each entry. A stamp reads Received, Paid, Confirmed, Waitlist, Withdrawn, Expired or Not accepted. The ticket also carries a QR code, a **View the live dashboard** button and a share button. The share button opens a phone's share sheet, or WhatsApp on a computer, with a message and a link to the competition.
 
 ![The top of a ticket with two entries, each with its own stamp](/help/registration/ticket.webp "The top of a player's ticket: one stamp per entry")
 

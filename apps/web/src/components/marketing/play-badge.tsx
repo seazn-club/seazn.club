@@ -1,4 +1,4 @@
-// The "Get it on Google Play" badge for the Seazn Club Mobile App (spec 2026-11-25 §4). The art is Google's own, one
+// The "Get it on Google Play" badge for the Seazn Sports Mobile App (spec 2026-11-25 §4). The art is Google's own, one
 // file per locale in public/badges, served as shipped: never cropped, redrawn or run through the image optimiser.
 import Image from "next/image";
 import { PLAY_STORE_URL } from "@/lib/app-store";

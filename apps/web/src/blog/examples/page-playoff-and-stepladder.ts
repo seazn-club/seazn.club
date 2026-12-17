@@ -1,4 +1,4 @@
-// Post #19, "What are a Page playoff and a stepladder final?". The same four players, seeded 1 to 4, go through both
+// Post #19, "What are Page playoffs and stepladder finals?". The same four players, seeded 1 to 4, go through both
 // finals series as the app draws them (`generate`, through `appDraw`), with results chosen to show what each series is for:
 // in the Page playoff the top seed loses Qualifier 1 and still wins the title through Qualifier 2; in the stepladder the
 // bottom seed climbs two rungs and loses the final. Who meets whom is the generator's own wiring (its feeds), the round

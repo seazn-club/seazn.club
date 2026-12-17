@@ -978,7 +978,7 @@ export function QuickMatchHomeView({
 // Plain functions, not components: the page's element tree then holds what they render (the score page's `scanColumn`
 // convention), so the server render and its test both see it.
 
-/** The quick match pages' header bar: the wordmark, a link to the Seazn Club home (owner 2026-12-05), and "Quick match".
+/** The quick match pages' header bar: the wordmark, a link to the Seazn Sports home (owner 2026-12-05), and "Quick match".
  *  Exported for the save page (plan 3 Task 5); the dead screen draws it too.
  *
  *  The wordmark is 32px high (`h-8`; its `width`/`height` attributes keep the 800x280 PNG's ratio, so the box is reserved
@@ -998,7 +998,7 @@ export function gantry(t: QuickMatchCopy["t"]): ReactNode {
           className="inline-flex min-h-11 flex-none items-center rounded-md focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-cream"
         >
           {/* eslint-disable-next-line @next/next/no-img-element -- the static wordmark, as the pad's own header paints it */}
-          <img src="/logo-wide-night.png" alt="Seazn Club" width={91} height={32} className="h-8 w-auto flex-none" />
+          <img src="/logo-wide-night.png" alt="Seazn Sports" width={93} height={32} className="h-8 w-auto flex-none" />
         </Link>
         <span className="app-display min-w-0 truncate text-sm font-semibold tracking-[0.08em] text-[#b7aede]">
           {t("quickMatch.home.title")}

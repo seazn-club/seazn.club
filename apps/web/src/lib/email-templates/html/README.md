@@ -1,4 +1,4 @@
-# Seazn Club email HTML system
+# Seazn Sports email HTML system
 
 Modern, email-client-safe HTML templates for every mail the platform sends.
 One shell (`base.html`) + composable blocks (`blocks/*.html`), all wired with

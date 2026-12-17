@@ -82,7 +82,7 @@ describe("the block's markup", () => {
 
   it("carries the logo with its name, then the or-scan line last", () => {
     expect(html).toMatch(/<img\b[^>]*src="\/brand\/seazn-logo-night-tight\.png"/);
-    expect(html).toMatch(/<img\b[^>]*alt="Seazn Club"/);
+    expect(html).toMatch(/<img\b[^>]*alt="Seazn Sports"/);
     expect(html).toContain(`>${EN["openApp.orScan"]}</p></div>`);
     expect(html.endsWith(`>${EN["openApp.orScan"]}</p></div>`)).toBe(true);
   });

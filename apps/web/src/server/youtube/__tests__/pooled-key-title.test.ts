@@ -19,12 +19,13 @@ import { POOLED_KEY_TITLES_SHIPPED, isPooledKeyTitle } from "../pooled-key-title
 
 const SLOTS = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10];
 /** Every name shipped, per locale, typed from git history (`git log -p -G streamKeyTitle -- apps/web/src/dictionaries`, and
- *  `git log -S STREAM_TITLE -- apps/web/src`): bdf12da878's single name, then 79a208d8b0's four templates, then a614ecf4fa's fr fix. */
+ *  `git log -S STREAM_TITLE -- apps/web/src`): bdf12da878's single name, then 79a208d8b0's four templates, then a614ecf4fa's fr fix,
+ *  then the four "Seazn Sports" templates of the 2026-12-17 brand rename. */
 const HISTORY: Record<Locale, string[]> = {
-  en: ["Seazn stream key", "Seazn Club · stream key {n}"],
-  fr: ["Seazn stream key", "Seazn Club · clé de diffusión {n}", "Seazn Club · clé de diffusion {n}"],
-  es: ["Seazn stream key", "Seazn Club · clave de emisión {n}"],
-  nl: ["Seazn stream key", "Seazn Club · streamsleutel {n}"],
+  en: ["Seazn stream key", "Seazn Club · stream key {n}", "Seazn Sports · stream key {n}"],
+  fr: ["Seazn stream key", "Seazn Club · clé de diffusión {n}", "Seazn Club · clé de diffusion {n}", "Seazn Sports · clé de diffusion {n}"],
+  es: ["Seazn stream key", "Seazn Club · clave de emisión {n}", "Seazn Sports · clave de emisión {n}"],
+  nl: ["Seazn stream key", "Seazn Club · streamsleutel {n}", "Seazn Sports · streamsleutel {n}"],
 };
 /** The template as the dictionary FILE holds it - read from disk, not through msgFor or the matcher. */
 const dictionaryTemplate = (locale: Locale): string => {

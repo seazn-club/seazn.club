@@ -6,7 +6,7 @@
     {
       "key": "pro",
       "product": {
-        "name": "Seazn Club Pro",
+        "name": "Seazn Sports Pro",
         "description": "Unlimited competitions, multi-division, online registration + entry fees, realtime scoreboard, custom branding, CSV/PDF exports. Covers up to 5 organisations on one bill — each extra organisation costs no more than half the base rate."
       },
       "prices": {
@@ -58,7 +58,7 @@
     {
       "key": "event_pass",
       "product": {
-        "name": "Seazn Club Event Pass",
+        "name": "Seazn Sports Event Pass",
         "description": "One-time upgrade for a single competition, for 30 days from its first match: higher division and entrant limits, advanced formats, a lower entry-fee rate, branded exports, public player profiles, sponsor tiers and online sponsor invoices, realtime scoreboard, and one-time AI and Seazn credits that expire when the pass ends."
       },
       "price": {
@@ -74,7 +74,7 @@
       "key": "credits_10",
       "credits": 40,
       "product": {
-        "name": "Seazn Club AI Credits — 40",
+        "name": "Seazn Sports AI Credits — 40",
         "description": "One-time top-up: 40 AI credits (schedule / officials / news runs) for your organisation's shared wallet. Purchased credits never expire."
       },
       "price": {
@@ -87,7 +87,7 @@
       "key": "credits_25",
       "credits": 105,
       "product": {
-        "name": "Seazn Club AI Credits — 105",
+        "name": "Seazn Sports AI Credits — 105",
         "description": "One-time top-up: 105 AI credits (schedule / officials / news runs) for your organisation's shared wallet. Purchased credits never expire."
       },
       "price": {
@@ -100,7 +100,7 @@
       "key": "credits_50",
       "credits": 220,
       "product": {
-        "name": "Seazn Club AI Credits — 220",
+        "name": "Seazn Sports AI Credits — 220",
         "description": "One-time top-up: 220 AI credits (schedule / officials / news runs) for your organisation's shared wallet. Purchased credits never expire."
       },
       "price": {
@@ -113,7 +113,7 @@
       "key": "credits_100",
       "credits": 460,
       "product": {
-        "name": "Seazn Club AI Credits — 460",
+        "name": "Seazn Sports AI Credits — 460",
         "description": "One-time top-up: 460 AI credits (schedule / officials / news runs) for your organisation's shared wallet. Purchased credits never expire."
       },
       "price": {
@@ -130,7 +130,7 @@
       "feature_key": "members.max",
       "delta_each": 1,
       "product": {
-        "name": "Seazn Club Extra Seat",
+        "name": "Seazn Sports Extra Seat",
         "description": "One extra member seat for an organisation, billed monthly. Adds one to the organisation's member limit for as long as it is active."
       },
       "price": {
@@ -149,7 +149,7 @@
       "feature_key": "orgs.max_owned",
       "delta_each": 1,
       "product": {
-        "name": "Seazn Club Extra Organisation — Pro",
+        "name": "Seazn Sports Extra Organisation — Pro",
         "description": "One additional organisation on your Pro bill, beyond your plan's included limit, billed monthly for as long as it is active."
       },
       "price": {
@@ -165,7 +165,7 @@
       "feature_key": "orgs.max_owned",
       "delta_each": 1,
       "product": {
-        "name": "Seazn Club Extra Organisation — Pro (yearly)",
+        "name": "Seazn Sports Extra Organisation — Pro (yearly)",
         "description": "One additional organisation on your yearly Pro bill, beyond your plan's included limit, billed yearly for as long as it is active."
       },
       "price": {

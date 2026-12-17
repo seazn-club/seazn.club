@@ -5,7 +5,7 @@ import { CookieSettingsButton } from "@/components/cookie-settings-button";
 import { siteConfig } from "@/lib/site-config";
 
 export const metadata: Metadata = {
-  title: "Cookie Policy — Seazn Club",
+  title: "Cookie Policy — Seazn Sports",
 };
 
 export default function CookiePolicyPage() {
@@ -73,7 +73,7 @@ export default function CookiePolicyPage() {
 
           <section>
             <h2 className="mb-2 text-lg font-semibold text-slate-800">Third-party cookies</h2>
-            <p>We use <a href="https://posthog.com/" className="text-purple-600 underline" target="_blank" rel="noopener noreferrer">PostHog</a> for product analytics to understand how Seazn Club is used and improve it. These cookies are only set if you choose <strong>Accept</strong> on the cookie banner — reject and none are set. We do not use advertising cookies. Stripe may set cookies during the checkout flow — see <a href="https://stripe.com/cookies-policy/legal" className="text-purple-600 underline" target="_blank" rel="noopener noreferrer">Stripe's cookie policy</a>.</p>
+            <p>We use <a href="https://posthog.com/" className="text-purple-600 underline" target="_blank" rel="noopener noreferrer">PostHog</a> for product analytics to understand how Seazn Sports is used and improve it. These cookies are only set if you choose <strong>Accept</strong> on the cookie banner — reject and none are set. We do not use advertising cookies. Stripe may set cookies during the checkout flow — see <a href="https://stripe.com/cookies-policy/legal" className="text-purple-600 underline" target="_blank" rel="noopener noreferrer">Stripe's cookie policy</a>.</p>
           </section>
 
           <section id="youtube-player">

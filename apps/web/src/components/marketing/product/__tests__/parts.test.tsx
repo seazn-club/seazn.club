@@ -147,7 +147,7 @@ describe("product page parts", () => {
   it("ProductPage emits BreadcrumbList and MobileApplication JSON-LD when passed", () => {
     const html = renderToStaticMarkup(
       <ProductPage
-        breadcrumbs={[{ name: "Seazn Club", path: "/en" }, { name: "Streaming", path: "/en/product/streaming" }]}
+        breadcrumbs={[{ name: "Seazn Sports", path: "/en" }, { name: "Streaming", path: "/en/product/streaming" }]}
         mobileApp={{ description: "Stream from an Android phone.", path: "/en/product/streaming" }}
       >
         <p>body</p>

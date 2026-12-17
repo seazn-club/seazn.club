@@ -151,7 +151,7 @@ describe("the marketing footer", () => {
     expect(src).toBe(`/badges/google-play-${lang}.png`);
     expect(alt).toBe(DICTS[lang]!["app.playBadge.alt"]);
     const line = DICTS[lang]!["app.playBadge.trademark"]!;
-    expect(line).toContain("Seazn Club Mobile App");
+    expect(line).toContain("Seazn Sports Mobile App");
     expect(line).toContain("Android");
     expect(line).toContain("Google LLC");
     expect(html).toContain(`>${line.replace(/'/g, "&#x27;")}<`);
@@ -161,7 +161,7 @@ describe("the marketing footer", () => {
 
   it("the English line is the owner's approved copy", () => {
     expect(en["app.playBadge.trademark"]).toBe(
-      "Seazn Club Mobile App for Android. Google Play and the Google Play logo are trademarks of Google LLC.",
+      "Seazn Sports Mobile App for Android. Google Play and the Google Play logo are trademarks of Google LLC.",
     );
   });
 
@@ -173,10 +173,10 @@ describe("the marketing footer", () => {
 });
 
 describe("the app's name in the stream panel", () => {
-  it("is Seazn Club Mobile App beside the pairing code, in every locale", () => {
+  it("is Seazn Sports Mobile App beside the pairing code, in every locale", () => {
     let checked = 0;
     for (const d of [uiEn, uiEs, uiFr, uiNl] as Record<string, string>[]) {
-      expect(d["stream.code.scan"]).toContain("Seazn Club Mobile App");
+      expect(d["stream.code.scan"]).toContain("Seazn Sports Mobile App");
       checked++;
     }
     expect(checked).toBe(4);

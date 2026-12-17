@@ -185,7 +185,7 @@ describe("help pages: the head of every one", () => {
       if (description.length < DESCRIPTION_MIN || description.length > DESCRIPTION_MAX) wrong.push(`${page.path}: description ${description.length}`);
       const title = documentTitle(m.title, template);
       if (title.length > TITLE_MAX) wrong.push(`${page.path}: title ${title.length} '${title}'`);
-      if ((title.match(/Seazn Club/g) ?? []).length > 1) wrong.push(`${page.path}: the brand twice '${title}'`);
+      if ((title.match(/Seazn Sports/g) ?? []).length > 1) wrong.push(`${page.path}: the brand twice '${title}'`);
       checked++;
     }
     console.log(`help titles and descriptions checked: ${checked}`);
@@ -223,7 +223,7 @@ describe("help pages: the head of every one", () => {
       expect(main[0]!.url, page.path).toBe(`${origin}${page.path}`);
       expect((main[0]!.mainEntityOfPage as { "@id": string } | undefined)?.["@id"] ?? main[0]!.url, page.path).toBe(`${origin}${page.path}`);
       expect(String(main[0]!.headline ?? main[0]!.name), page.path).toContain(page.headline);
-      expect((main[0]!.publisher as { name: string }).name, page.path).toBe("Seazn Club");
+      expect((main[0]!.publisher as { name: string }).name, page.path).toBe("Seazn Sports");
       expect(JSON.stringify(main[0]), `${page.path}: no invented dates`).not.toMatch(/date(?:Published|Modified)/);
       const trails = blocks.filter((b) => b["@type"] === "BreadcrumbList");
       expect(trails, `${page.path}: breadcrumb`).toHaveLength(page.crumbs === null ? 0 : 1);
@@ -256,7 +256,7 @@ describe("blog pages: the head of every one", () => {
       const m = await postRoute.generateMetadata(params);
       const title = documentTitle(m.title, template);
       const search = p.seoTitle ?? p.title;
-      const withSuffix = `${search} — Seazn Club Blog`;
+      const withSuffix = `${search} — Seazn Sports Blog`;
       expect(title, p.slug).toBe(withSuffix.length <= TITLE_MAX ? withSuffix : search);
       if (title !== search) suffixed++;
       if (p.seoTitle !== undefined) short.push(p.slug);

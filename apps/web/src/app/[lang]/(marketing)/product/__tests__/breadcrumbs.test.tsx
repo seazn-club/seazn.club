@@ -57,7 +57,7 @@ describe("product pages' BreadcrumbList", () => {
       const crumbs = lists[0]!;
       const leaf = lang === "en" ? english : DICTS[lang][navKey];
       expect(leaf, `${lang} ${navKey}: premise, the nav names this page`).toBeTruthy();
-      expect(crumbs.map((c) => c.name), lang).toEqual(["Seazn Club", leaf]);
+      expect(crumbs.map((c) => c.name), lang).toEqual(["Seazn Sports", leaf]);
       expect(crumbs.map((c) => new URL(c.item).pathname), lang).toEqual([`/${lang}`, `/${lang}/product/${slug}`]);
       checked++;
     }

@@ -1,6 +1,6 @@
 import "server-only";
 // Match Day codes (capture S4 design 2026-11-07 §3, §9; MD-1 Task 1): an organiser-minted, one-day QR that lets the
-// Seazn Club app list a competition's matches and open their scoring links. Mint, list and withdraw are session-editor
+// Seazn Sports app list a competition's matches and open their scoring links. Mint, list and withdraw are session-editor
 // acts on the desk; resolving a token is the md_ routes' own door (they never go through api-v1/auth.ts, which refuses
 // an md_ bearer everywhere else).
 //

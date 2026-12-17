@@ -531,12 +531,12 @@ describe("ensurePrice — product copy sync", () => {
 
   it("updates the live product when the seed's copy changed but the price did not", async () => {
     const { stripe, productsUpdate, priceUpdate, priceCreate } = fakeStripeWithProduct(
-      fakeProduct({ name: "Seazn Club Event Pass", description: "old description" }),
+      fakeProduct({ name: "Seazn Sports Event Pass", description: "old description" }),
     );
     const out = await ensurePrice(
       stripe,
       eventPass,
-      { name: "Seazn Club Event Pass", description: "new description" },
+      { name: "Seazn Sports Event Pass", description: "new description" },
       "event_pass",
       "usd",
       null,
@@ -545,7 +545,7 @@ describe("ensurePrice — product copy sync", () => {
     expect(out.productId).toBe("prod_1");
     expect(productsUpdate).toHaveBeenCalledTimes(1);
     expect(productsUpdate).toHaveBeenCalledWith("prod_1", {
-      name: "Seazn Club Event Pass",
+      name: "Seazn Sports Event Pass",
       description: "new description",
     });
     expect(priceUpdate).not.toHaveBeenCalled();
@@ -554,18 +554,18 @@ describe("ensurePrice — product copy sync", () => {
 
   it("updates the live product on a NAME-only change too", async () => {
     const { stripe, productsUpdate } = fakeStripeWithProduct(
-      fakeProduct({ name: "Seazn Club Event Pass", description: "Same description" }),
+      fakeProduct({ name: "Seazn Sports Event Pass", description: "Same description" }),
     );
     await ensurePrice(
       stripe,
       eventPass,
-      { name: "Seazn Club Event Pass L", description: "Same description" },
+      { name: "Seazn Sports Event Pass L", description: "Same description" },
       "event_pass",
       "usd",
       null,
     );
     expect(productsUpdate).toHaveBeenCalledTimes(1);
-    expect(productsUpdate.mock.calls[0]![1].name).toBe("Seazn Club Event Pass L");
+    expect(productsUpdate.mock.calls[0]![1].name).toBe("Seazn Sports Event Pass L");
   });
 
   // The negative case is the whole point: an unconditional update would satisfy
@@ -573,12 +573,12 @@ describe("ensurePrice — product copy sync", () => {
   // pointless writes, and a `product.updated` webhook event for each.
   it("does not call products.update when name and description already match", async () => {
     const { stripe, productsUpdate } = fakeStripeWithProduct(
-      fakeProduct({ name: "Seazn Club Event Pass", description: "Same description" }),
+      fakeProduct({ name: "Seazn Sports Event Pass", description: "Same description" }),
     );
     await ensurePrice(
       stripe,
       eventPass,
-      { name: "Seazn Club Event Pass", description: "Same description" },
+      { name: "Seazn Sports Event Pass", description: "Same description" },
       "event_pass",
       "usd",
       null,

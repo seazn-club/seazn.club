@@ -1,4 +1,4 @@
-// Post #18, "What happens when a knockout match ends level?". For every sport in the registry and every variant whose answer
+// Post #18, "What happens if a knockout match ends level?". For every sport in the registry and every variant whose answer
 // differs from the variant a new division starts on, a NEW knockout stage is configured the way the app creates one
 // (`withStageDefaults`, the one door every stage create goes through: the sport's preset deciders written into the stage's
 // rules), and a match of that stage resolves its rules the way every fixture does (`resolveFixtureCfg`: division, then the

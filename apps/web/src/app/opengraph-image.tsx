@@ -6,7 +6,7 @@ import { ImageResponse } from "next/og";
 import { OG_SIZE } from "@/server/og/card";
 import { siteConfig } from "@/lib/site-config";
 
-export const alt = "Seazn Club — any sport, live in minutes";
+export const alt = "Seazn Sports — any sport, live in minutes";
 export const size = OG_SIZE;
 export const contentType = "image/png";
 
@@ -44,7 +44,7 @@ export default function Image() {
           }}
         >
           <span style={{ display: "flex" }}>SEAZN</span>
-          <span style={{ display: "flex", color: LIME }}>CLUB</span>
+          <span style={{ display: "flex", color: LIME }}>SPORTS</span>
         </div>
 
         <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>

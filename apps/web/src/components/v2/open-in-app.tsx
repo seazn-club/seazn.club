@@ -67,7 +67,7 @@ export function OpenInAppBlock({
         <div className="flex min-w-0 flex-col gap-1.5 rounded-[7px] border-[1.5px] border-dashed border-[var(--mk-lime)] p-2">
           {/* The brand's own art at a fixed 18px: nothing for next/image to resize. */}
           {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img src="/brand/seazn-logo-night-tight.png" alt="Seazn Club" width={78} height={18} className="mx-auto h-[18px] w-auto" />
+          <img src="/brand/seazn-logo-night-tight.png" alt="Seazn Sports" width={80} height={18} className="mx-auto h-[18px] w-auto" />
           <a
             ref={anchorRef}
             data-testid="open-in-app"

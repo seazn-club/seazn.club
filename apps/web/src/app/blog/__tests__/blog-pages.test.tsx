@@ -299,7 +299,7 @@ describe("metadata", () => {
   it("an unknown slug gets no metadata; the title template matches help's form", async () => {
     expect(await postRoute.generateMetadata(params("nope"))).toEqual({});
     const t = (layoutRoute.metadata.title as { template: string }).template;
-    expect(t).toBe("%s — Seazn Club Blog");
+    expect(t).toBe("%s — Seazn Sports Blog");
   });
 
   it("the index declares its own title, canonical and feed", () => {

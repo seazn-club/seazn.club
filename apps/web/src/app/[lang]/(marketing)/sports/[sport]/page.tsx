@@ -75,7 +75,7 @@ export default async function SportPage({ params }: { params: Promise<{ lang: st
       <MarketingShell variant="night-scroll" lang={lang}>
         <ProductPage
           breadcrumbs={[
-            { name: "Seazn Club", path: `/${lang}` },
+            { name: "Seazn Sports", path: `/${lang}` },
             { name: t(d, "nav.sports"), path: `/${lang}/sports` },
             { name: t(d, `nav.sport.${key}` as never), path: `/${lang}/sports/${sport}` },
           ]}
@@ -170,7 +170,7 @@ export default async function SportPage({ params }: { params: Promise<{ lang: st
       <MarketingShell variant="night-scroll" lang={lang}>
         <ProductPage
           breadcrumbs={[
-            { name: "Seazn Club", path: `/${lang}` },
+            { name: "Seazn Sports", path: `/${lang}` },
             { name: t(d, "nav.sports"), path: `/${lang}/sports` },
             { name: t(d, `nav.sport.${key}` as never), path: `/${lang}/sports/${sport}` },
           ]}
@@ -227,7 +227,7 @@ export default async function SportPage({ params }: { params: Promise<{ lang: st
     <MarketingShell variant="night-scroll" lang={lang}>
       <ProductPage
         breadcrumbs={[
-          { name: "Seazn Club", path: `/${lang}` },
+          { name: "Seazn Sports", path: `/${lang}` },
           { name: t(d, "nav.sports"), path: `/${lang}/sports` },
           { name: t(d, `nav.sport.${key}` as never), path: `/${lang}/sports/${sport}` },
         ]}

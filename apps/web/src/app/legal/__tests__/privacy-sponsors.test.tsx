@@ -88,7 +88,7 @@ function between(from: string, to: string): string {
 
 /** The sponsor entries' labels, in the page's order, then the heading after them. */
 const STILLS = "Sponsor proof-of-play stills:";
-const PHONE = "Sponsor proof pictures from the Seazn Club phone app:";
+const PHONE = "Sponsor proof pictures from the Seazn Sports phone app:";
 const LINKS = "Sponsor short links:";
 const NEXT_SECTION = "3. Legal basis";
 

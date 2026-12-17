@@ -101,7 +101,8 @@ describe("ticket.png — every word in the visitor's locale", () => {
   for (const locale of LOCALES.filter((l) => l !== "en")) {
     it(`${locale}: no English and nothing hardcoded; the five words are ${locale}'s`, async () => {
       const segments = extractSegments(await draw(locale));
-      const findings = segments.map((seg) => classify(seg, locale, [])).filter((f): f is Finding => f !== null);
+      // The wordmark is the brand, never translated; it is drawn in two pieces, "SEAZN" and "SPORTS".
+      const findings = segments.map((seg) => classify(seg, locale, ["SEAZN", "SPORTS"])).filter((f): f is Finding => f !== null);
       expect(findings.length, findings.map(formatFinding).join("\n")).toBe(0);
       expect(dictionaryHits(segments, locale)).toBeGreaterThanOrEqual(WORDS.length);
     });

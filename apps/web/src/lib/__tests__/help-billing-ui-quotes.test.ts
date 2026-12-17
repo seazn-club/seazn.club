@@ -17,7 +17,7 @@
 // filled ("How should Oakridge Hockey leave this bill?" is `billing.group.detach.mode.question` with {org} filled). A
 // `{{plan:…}}` token in a quote stands for the number the page renders there. A filled placeholder is at most 40 characters,
 // and a value's own words must make up at least half the quote and at least eight characters, white space aside ("Powered by
-// {brand}" vouches for "Powered by Seazn Club"), or a value such as "{link}" would match almost any sentence.
+// {brand}" vouches for "Powered by Seazn Sports"), or a value such as "{link}" would match almost any sentence.
 //
 // RENDERED, NOT WRITTEN: a quote may read as the screen draws a value rather than as the dictionary spells it. Each such quote
 // is listed in RENDERED with its key, the render and where the render happens, and each entry must still be quoted somewhere.
@@ -71,6 +71,12 @@ const RENDERED: { quote: string; key: string; render: (value: string) => string;
     key: "ui.json:billing.usage.competitions",
     render: (value) => `${value} ${EN_UI["billing.usage.of"]!.replace("{current}", "2").replace("{limit}", "0")}`,
     where: "components/billing-usage-bars.tsx puts `billing.usage.of` (current of limit) after the label (2 and a plan token in the example)",
+  },
+  {
+    quote: "Powered by Seazn Sports",
+    key: "public.json:layout.poweredBy",
+    render: (value) => value.replace("{brand}", "Seazn Sports"),
+    where: "app/(public)/live/[orgSlug]/layout.tsx draws the brand name where the template has {brand}",
   },
 ];
 

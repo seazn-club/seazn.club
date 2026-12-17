@@ -25,7 +25,7 @@ A sentence under **What will happen** repeats your choices before you save. Sele
 
 ### Payment
 
-- **Online invoice.** Seazn Club emails an invoice with a pay link, and the money goes to your Stripe account. Connect Stripe first. It needs a paid plan, or an Event Pass for the competition.
+- **Online invoice.** Seazn Sports emails an invoice with a pay link, and the money goes to your Stripe account. Connect Stripe first. It needs a paid plan, or an Event Pass for the competition.
 - **Offline.** You take bank transfer or cash and select **Mark as paid** yourself.
 - **Complimentary.** No payment. Anyone can use it, on every plan.
 
@@ -35,7 +35,7 @@ A sentence under **What will happen** repeats your choices before you save. Sele
 - **Straight away.** The deal goes live when you save, before any payment arrives.
 - **After I approve.** The deal waits until you select **Approve**. On an unpaid deal it waits for payment first.
 
-When a deal goes live, Seazn Club clears the sponsor's [**Show until**](/help/sharing/sponsors#show-until) date if it has passed, or if it is earlier than the deal's **Ends on** date. A later date stays. On a deal with no **Ends on**, a date still to come stays too.
+When a deal goes live, Seazn Sports clears the sponsor's [**Show until**](/help/sharing/sponsors#show-until) date if it has passed, or if it is earlier than the deal's **Ends on** date. A later date stays. On a deal with no **Ends on**, a date still to come stays too.
 
 A sponsor already live under another deal gets the new one as **Scheduled**. It starts when the current deal ends, or **End the current deal now instead** swaps them at once.
 

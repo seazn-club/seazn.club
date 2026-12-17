@@ -17,12 +17,13 @@ import { msgFor } from "@/lib/messages-i18n";
 /** Every name a pooled key has been given, per locale, as shipped - `{n}` is the pool slot. APPEND-ONLY: never edit or drop an entry.
  *  - "Seazn stream key": every key in every locale, bdf12da878 (2026-10-28) until 79a208d8b0 (prepare.ts's `STREAM_TITLE`);
  *  - the `streamKeyTitle` dictionary values from 79a208d8b0 (2026-10-29) on, including the fr "diffusión" that a614ecf4fa (#1088)
- *    corrected to "diffusion" (2026-10-30). */
+ *    corrected to "diffusion" (2026-10-30);
+ *  - the "Seazn Sports · …" templates from the 2026-12-17 brand rename on. The "Seazn Club · …" ones stay: a key keeps its name. */
 export const POOLED_KEY_TITLES_SHIPPED = {
-  en: ["Seazn stream key", "Seazn Club · stream key {n}"],
-  fr: ["Seazn stream key", "Seazn Club · clé de diffusión {n}", "Seazn Club · clé de diffusion {n}"],
-  es: ["Seazn stream key", "Seazn Club · clave de emisión {n}"],
-  nl: ["Seazn stream key", "Seazn Club · streamsleutel {n}"],
+  en: ["Seazn stream key", "Seazn Club · stream key {n}", "Seazn Sports · stream key {n}"],
+  fr: ["Seazn stream key", "Seazn Club · clé de diffusión {n}", "Seazn Club · clé de diffusion {n}", "Seazn Sports · clé de diffusion {n}"],
+  es: ["Seazn stream key", "Seazn Club · clave de emisión {n}", "Seazn Sports · clave de emisión {n}"],
+  nl: ["Seazn stream key", "Seazn Club · streamsleutel {n}", "Seazn Sports · streamsleutel {n}"],
 } as const satisfies Record<Locale, readonly string[]>;
 
 /** What stands in for the slot while a name is turned into a pattern: text no name contains. */

@@ -1,4 +1,4 @@
-// R14 + R24 (owner 2026-11-29; per-sport overlay T1 Step 9b): the core draws ONE faint top-right Seazn Club watermark
+// R14 + R24 (owner 2026-11-29; per-sport overlay T1 Step 9b): the core draws ONE faint top-right Seazn Sports watermark
 // on every design and every scene, at `LOGO_WATERMARK_OPACITY`; the bottom-right "Powered by" badge is gone. "One mark"
 // counts `ovl-watermark` only (m7).
 //
@@ -88,7 +88,7 @@ describe("R14 — one watermark on every design × scene", () => {
     expect(checked).toBeGreaterThan(0);
   });
 
-  it("is the Seazn Club logo alone: no link, no panel, nothing to read but its name", () => {
+  it("is the Seazn Sports logo alone: no link, no panel, nothing to read but its name", () => {
     const mark = markOf(render({}));
     expect(mark).toMatch(/^<img /);
     expect(mark).toContain('src="/brand/seazn-logo-night-tight.png"');
@@ -170,7 +170,7 @@ describe("R62 — the watermark's text alternative is the locale's own", () => {
     expect(checked, "anti-vacuity: the locales read").toBeGreaterThanOrEqual(4);
   });
 
-  // T1 re-review N1: every locale's value is "Seazn Club", so the row above also holds for a literal alt typed into the
+  // T1 re-review N1: every locale's value is "Seazn Sports", so the row above also holds for a literal alt typed into the
   // core. A probe value differs from any constant: only a mark that reads the key draws it (AGENTS.md #19).
   it("the drawn alt is read from the dictionary: a probe value is drawn, never a constant", () => {
     const PROBE = "PROBE-ALT";

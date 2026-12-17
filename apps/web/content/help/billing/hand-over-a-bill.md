@@ -19,7 +19,7 @@ On a paid bill, the panel says "They add their own card before anything moves. Y
 
 1. Under **Hand this bill to someone else**, choose the person.
 2. Read the dialog, type **CONFIRM** and press **Offer the bill**.
-3. The person gets an email, "You've been offered a billing group on Seazn Club", with a link. Their own **Plan & Billing** page also shows **A bill offered to you**.
+3. The person gets an email, "You've been offered a billing group on Seazn Sports", with a link. Their own **Plan & Billing** page also shows **A bill offered to you**.
 4. They press **Take over this bill**, add their card and press **Confirm card and take over**. The page then refreshes and confirms the take-over, and any owner of an organisation on the bill, including one set on its **Team** tab, can receive it.
 
 ![The Offer this bill to Sam Patel? dialog](/help/billing/hand-over-offer.webp "The offer: nothing changes until the person you choose adds their own card")
@@ -32,14 +32,14 @@ When they confirm, their card becomes the bill's card, and only then is yours re
 
 On a bill with nothing being billed, such as Community or a cancelled subscription, there is no card step. The panel says "There is nothing to bill on this plan, so it moves as soon as you choose someone. No card is needed and there is no offer to withdraw."
 
-Choose the person, type **CONFIRM** in the dialog and press **Offer the bill**. The bill is theirs at once, and they get an email, "You now pay for a billing group on Seazn Club". To get it back, you have to ask them.
+Choose the person, type **CONFIRM** in the dialog and press **Offer the bill**. The bill is theirs at once, and they get an email, "You now pay for a billing group on Seazn Sports". To get it back, you have to ask them.
 
 ## What happens to your invoices when the bill changes hands
 
 Each payer sees only the invoices sent while they paid.
 
 - **The new payer sees the invoices from the handover on.** They never see yours.
-- **If you are a member of an organisation on the bill, you keep yours.** On its **Plan & Billing** page, **Your past invoices** lists them: "From when you paid for this group. Newer invoices belong to the current payer." If you are not a member of any, no page in Seazn Club shows them to you.
+- **If you are a member of an organisation on the bill, you keep yours.** On its **Plan & Billing** page, **Your past invoices** lists them: "From when you paid for this group. Newer invoices belong to the current payer." If you are not a member of any, no page in Seazn Sports shows them to you.
 - **If the bill comes back to you later,** you see both of your own stretches, and still none of the invoices from whoever paid in between.
 
 ## What does not change

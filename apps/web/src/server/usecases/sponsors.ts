@@ -1834,7 +1834,7 @@ export async function buildSponsorDisputeEvidence(
 <html><head><meta charset="utf-8"><title>Dispute evidence — sponsorship ${escHtml(ref)}</title></head>
 <body style="margin:0;font-family:system-ui,-apple-system,sans-serif;color:#18181b">
 <div style="background:#150b36;color:#f5f0e8;padding:18px 32px 8px">
-  <div style="font-size:18px;font-weight:800;letter-spacing:2px">SEAZN <span style="color:#a3e635">CLUB</span></div>
+  <div style="font-size:18px;font-weight:800;letter-spacing:2px">SEAZN <span style="color:#a3e635">SPORTS</span></div>
   <div style="text-align:right;color:#ef4444;font-size:14px;line-height:8px">&#9679;</div>
 </div>
 <div style="height:4px;background:#a3e635"></div>

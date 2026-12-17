@@ -76,7 +76,7 @@ describe("privacy — the YouTube API Services disclosure (T19, DP III.A.2)", ()
   const ran = new Set<string>();
   const ITEMS: [string, () => string[]][] = [
     // Each predicate returns what is MISSING; [] is a pass.
-    ["says Seazn uses YouTube API Services (III.A.2.b)", () => ["Seazn Club uses YouTube API Services"].filter((n) => !ytText.includes(n))],
+    ["says Seazn uses YouTube API Services (III.A.2.b)", () => ["Seazn Sports uses YouTube API Services"].filter((n) => !ytText.includes(n))],
     ["links Google's privacy policy (III.A.2.c)", () => [`href="${POLICY_GOOGLE_PRIVACY}"`].filter((n) => !yt.includes(n))],
     // Both ends of one seam: the policy's literal, AND the constant the Disconnect notice links (F2: one revocation URL, the policy's).
     ["links Google's security-permissions page to revoke (III.A.2.h), the same URL the Disconnect notice uses", () =>
@@ -101,7 +101,7 @@ describe("privacy — the YouTube API Services disclosure (T19, DP III.A.2)", ()
           "our stream relay, which our sub-processors run", "Cloudflare", "the stream key we created on your channel", "Fly.io", "score overlay",
           "see the sub-processors list",
           // F3d (final review M4): the filter reads the visibility Seazn asked YouTube for, not YouTube's live setting.
-          "a broadcast that Seazn Club created as Private is not shown there", "it is not read back from YouTube",
+          "a broadcast that Seazn Sports created as Private is not shown there", "it is not read back from YouTube",
         ]],
         // M2: every kind of thing the section says is stored has its own real retention, named in this bullet (read from the code: the token,
         // channel and account id live while connected (revokeConnection / purgeConnectionData clear them); the daily pass owns the 30-day
@@ -116,7 +116,7 @@ describe("privacy — the YouTube API Services disclosure (T19, DP III.A.2)", ()
           // attempt expires. The picker's Cancel deletes nothing (the guard test below holds that), so the page says so.
           `are deleted when the channel is connected, and otherwise by the next daily check after the attempt expires, ${PENDING_MINUTES} minutes after it was started`,
           "choosing Cancel in the channel picker does not delete them sooner",
-          "are not data from YouTube", "after a disconnect too, for as long as your organisation's account exists on Seazn Club",
+          "are not data from YouTube", "after a disconnect too, for as long as your organisation's account exists on Seazn Sports",
           // F3a/F3e: the exception to "everything" is named where "everything" is promised, and the idle key's delete reaches YouTube.
           "we delete everything we stored from YouTube for it (except the channel fingerprint described under Disconnecting below)",
           "asking YouTube to delete the stream where we can",
@@ -145,7 +145,7 @@ describe("privacy — the YouTube API Services disclosure (T19, DP III.A.2)", ()
             // F3a (M1): what survives, why, and that it is not the channel id.
             "One thing is kept", "archived rather than deleted", "the history of earlier streams refers to it",
             "a keyed one-way fingerprint of the channel id", "we cannot turn it back into the channel id",
-            "for as long as your organisation's account exists on Seazn Club", "The same applies when we delete a connection that stopped working",
+            "for as long as your organisation's account exists on Seazn Sports", "The same applies when we delete a connection that stopped working",
             // F3e (M5): what Disconnect does AT YouTube, where it can, and what it leaves.
             "ends any broadcast of ours that is still running", "deletes any broadcast of ours that never went live",
             "deletes the stream keys it created on your channel", "those stay at YouTube",
@@ -174,7 +174,7 @@ describe("privacy — the YouTube API Services disclosure (T19, DP III.A.2)", ()
 describe("privacy — what the YouTube section says about the other halves of the lifecycle", () => {
   it("a grant that stops working (revoked at Google) is deleted after the DECLARED dead-grant window - not the ceiling's", () => {
     expect(ytText).toContain(`not reconnected within ${DEAD} days`);
-    expect(ytText).toContain("removed Seazn Club at Google");
+    expect(ytText).toContain("removed Seazn Sports at Google");
     // M1: and the revoke at Google is stated with the same conditions as Disconnect's (purgeDeadGrant: not for a shared account, not
     // without a token that opens).
     expect(ytText).toContain("and, unless another connected channel uses the same Google account or the token cannot be read, ask Google to revoke the grant");
@@ -214,10 +214,10 @@ describe("privacy — what the YouTube section says about the other halves of th
   });
 
   it("a Private broadcast is not shown on public match pages; a replay link is shown to anyone who can open the page", () => {
-    expect(ytText).toContain("a broadcast that Seazn Club created as Private is not shown there");
+    expect(ytText).toContain("a broadcast that Seazn Sports created as Private is not shown there");
     expect(ytText).toContain("anyone who can open that page");
     // F3d (M4): it is the visibility Seazn ASKED for, and the page says it does not follow YouTube's live setting. The old claim is gone.
-    expect(ytText).toContain("That is the visibility Seazn Club asked YouTube for when it created the broadcast");
+    expect(ytText).toContain("That is the visibility Seazn Sports asked YouTube for when it created the broadcast");
     expect(ytText).toContain("so a visibility you change later in YouTube is not followed here");
     expect(ytText).not.toContain("private on YouTube");
   });
@@ -354,7 +354,7 @@ describe("privacy — what the YouTube section says about the other halves of th
     expect(ytText).toContain("only the video's thumbnail");
     expect(ytText).toContain("may store cookies or similar data on your device");
     // F3f (M6): the player is third-party content from YouTube, not Seazn's.
-    expect(ytText).toContain("which is third-party content from YouTube, not part of Seazn Club");
+    expect(ytText).toContain("which is third-party content from YouTube, not part of Seazn Sports");
     // M4: loading either one sends the visitor's address to Google.
     expect(ytText).toContain("each send your IP address and browser details to Google");
     expect(yt).toContain('href="/legal/cookie-policy"');
@@ -395,7 +395,7 @@ describe("privacy — Google's Limited Use affirmation (Google API Services User
   ];
   /** The sentence as the page states it (Google's wording with the app's name, and "the" before the policy's name). */
   const LIMITED_USE =
-    "Seazn Club's use and transfer to any other app of information received from Google APIs will adhere to the Google API Services User Data Policy, including the Limited Use requirements.";
+    "Seazn Sports' use and transfer to any other app of information received from Google APIs will adhere to the Google API Services User Data Policy, including the Limited Use requirements.";
 
   it("the YouTube section affirms Limited Use in Google's own words (4 phrases checked)", () => {
     let checked = 0;
@@ -459,7 +459,7 @@ describe("privacy — regression: every section that existed before T19 still re
 
   it("keeps all thirteen headings, in their order, with the YouTube section and then the phone app's inserted after the online-chess section", () => {
     const titles = sections.map(headingOf);
-    const want = [...BEFORE.slice(0, 6).map(([t]) => t), "YouTube live streaming (YouTube API Services)", "The Seazn Club phone app", ...BEFORE.slice(6).map(([t]) => t)];
+    const want = [...BEFORE.slice(0, 6).map(([t]) => t), "YouTube live streaming (YouTube API Services)", "The Seazn Sports phone app", ...BEFORE.slice(6).map(([t]) => t)];
     expect(titles).toEqual(want);
   });
 
