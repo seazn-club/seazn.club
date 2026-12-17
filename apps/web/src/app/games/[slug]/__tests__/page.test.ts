@@ -45,7 +45,7 @@ describe("games/[slug] page metadata — Open Graph", () => {
     });
     expect(metadata.openGraph?.title).toBe(metadata.title);
     expect(metadata.openGraph?.description).toBe(metadata.description);
-    expect(metadata.openGraph?.url).toBe("https://seazn.club/games/chess-quest");
+    expect(metadata.openGraph?.url).toBe("https://seaznsports.com/games/chess-quest");
   });
 
   // Next applies [slug]/opengraph-image.tsx only when this level's openGraph

@@ -1,5 +1,5 @@
 // The contact usecase (owner 2026-11-22): `submitContactRequest` stores the request FIRST, on its own,
-// then queues two mails in one transaction: the message to the contact inbox (support@seazn.club, always English, Reply-To the
+// then queues two mails in one transaction: the message to the contact inbox (support@seaznsports.com, always English, Reply-To the
 // sender) and the acknowledgement to the sender (the page's language). When the mails cannot be queued the row stays, the call
 // answers `queued: false` without throwing, and staff are told (log.error + queueStaffAlert).
 //
@@ -118,8 +118,8 @@ describe.skipIf(!HAS_DB)("submitContactRequest (real Postgres)", () => {
     expect(SUPERUSER_ONLY.has("contact_requests"), "the RLS guard reads it as sealed, not as missing a policy").toBe(true);
   });
 
-  it("the inbox is support@seazn.club (owner 2026-11-22), never hello@", () => {
-    expect(CONTACT_INBOX).toBe("support@seazn.club");
+  it("the inbox is support@seaznsports.com (owner 2026-11-22), never hello@", () => {
+    expect(CONTACT_INBOX).toBe("support@seaznsports.com");
   });
 
   it("signed-in submit saves user_id and org_id from `who`", async () => {
@@ -137,12 +137,12 @@ describe.skipIf(!HAS_DB)("submitContactRequest (real Postgres)", () => {
     expect(row).toMatchObject({ user_id: null, org_id: null, org_name: null });
   });
 
-  it("queues exactly two rows: contact_request to support@seazn.club with reply_to = sender, contact_request_ack to the sender with reply_to null", async () => {
+  it("queues exactly two rows: contact_request to support@seaznsports.com with reply_to = sender, contact_request_ack to the sender with reply_to null", async () => {
     const email = sender();
     const out = await submitContactRequest(base(email), null);
     const rows = await outboxOf(out.id);
     expect(rows.map((r) => [r.kind, r.recipient, r.reply_to, r.transactional, r.recipient_user_id, r.org_id, r.status])).toEqual([
-      ["contact_request", "support@seazn.club", email, true, null, null, "queued"],
+      ["contact_request", "support@seaznsports.com", email, true, null, null, "queued"],
       ["contact_request_ack", email, null, false, null, null, "queued"],
     ]);
     expect(out.outboxIds).toHaveLength(2);

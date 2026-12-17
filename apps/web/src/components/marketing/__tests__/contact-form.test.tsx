@@ -58,7 +58,7 @@ import { ContactForm, type ContactFormProps } from "../contact-form";
 
 /** The brief's fixed copy (en, exact). */
 const SUCCESS = (email: string) => `Thanks, we've got your message. We'll reply to ${email}.`;
-const SEND_ERROR = "Couldn't send. Try again, or email support@seazn.club";
+const SEND_ERROR = "Couldn't send. Try again, or email support@seaznsports.com";
 const HELPER = "Tell us how many organisations you run";
 const BAD_EMAIL = "Enter a valid email, like name@club.com";
 const NO_MESSAGE = "Enter a message";
@@ -306,21 +306,21 @@ describe("sending", () => {
     const mailtos = () => m.island.tree().filter((e) => propsOf(e)["data-testid"] === "contact-mailto");
     expect(m.byTestId("contact-form"), "premise: no form yet").toBeUndefined();
     expect(mailtos()).toHaveLength(1);
-    expect(propsOf(mailtos()[0]!).href).toBe("mailto:support@seazn.club");
-    expect(pageText(m)).toContain("Prefer email? support@seazn.club");
+    expect(propsOf(mailtos()[0]!).href).toBe("mailto:support@seaznsports.com");
+    expect(pageText(m)).toContain("Prefer email? support@seaznsports.com");
     const line = m.byTestId("contact-prefer-email")!;
     expect(String(propsOf(line).className), "not hidden on a phone").not.toMatch(/(^|\s)hidden(\s|$)/);
     m.press("billing");
     expect(mailtos(), "still one").toHaveLength(1);
-    expect(textOf(m.byTestId("contact-form")!)).toContain("support@seazn.club");
+    expect(textOf(m.byTestId("contact-form")!)).toContain("support@seaznsports.com");
   });
 
-  it("the form carries 'Prefer email?' with href=\"mailto:support@seazn.club\", the one mailto that stays", () => {
+  it("the form carries 'Prefer email?' with href=\"mailto:support@seaznsports.com\", the one mailto that stays", () => {
     const m = mount({ initialTopic: "billing" });
     expect(pageText(m)).toContain("Prefer email?");
     const link = m.byTestId("contact-mailto")!;
-    expect(propsOf(link).href).toBe("mailto:support@seazn.club");
-    expect(textOf(link)).toBe("support@seazn.club");
+    expect(propsOf(link).href).toBe("mailto:support@seaznsports.com");
+    expect(textOf(link)).toBe("support@seaznsports.com");
   });
 });
 

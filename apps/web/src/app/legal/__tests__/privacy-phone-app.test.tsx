@@ -68,6 +68,6 @@ describe("privacy policy: the phone app (Google Play User Data policy)", () => {
   });
 
   it("says what the app does not collect, and how to reach us", () => {
-    for (const w of ["no account", "location", "contacts", "advertising", "support@seazn.club"]) expect(section, w).toContain(w);
+    for (const w of ["no account", "location", "contacts", "advertising", "support@seaznsports.com"]) expect(section, w).toContain(w);
   });
 });

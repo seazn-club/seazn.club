@@ -268,9 +268,9 @@ describe("GET .../calendar.ics — day-one fixtures (F4 wave B)", () => {
     // No anchor date exists, so no defensible DTSTART exists for the
     // unscheduled fixture either. Emitting a VEVENT with a guessed date is
     // worse than omitting it.
-    expect(text).not.toContain("UID:fix-final@seazn.club");
+    expect(text).not.toContain("UID:fix-final@seaznsports.com");
     // The scheduled fixture needs no anchor and must still be emitted.
-    expect(text).toContain("UID:fix-scheduled-semi@seazn.club");
+    expect(text).toContain("UID:fix-scheduled-semi@seaznsports.com");
     expect(text).toMatch(/SUMMARY:Real Team vs Runner-up of Group C/);
   });
 
@@ -314,7 +314,7 @@ describe("GET .../calendar.ics — day-one fixtures (F4 wave B)", () => {
     // A subscribed calendar is the one surface where getting this wrong is
     // not recoverable by a redeploy: a changed UID arrives as a SECOND event
     // beside a stale copy, in calendars we no longer control.
-    expect(uidOf(before)).toBe("UID:fix-final@seazn.club");
+    expect(uidOf(before)).toBe("UID:fix-final@seaznsports.com");
     expect(uidOf(after)).toBe(uidOf(before));
     expect(after).toContain("DTSTART:20260913T140000Z");
     expect(after).toContain("Lions vs Tigers");
@@ -386,9 +386,9 @@ describe("GET .../calendar.ics — day-one fixtures (F4 wave B)", () => {
     );
     const text = await res.text();
     // The subscriber's own fixture still rides the feed…
-    expect(text).toContain("UID:semi-e1@seazn.club");
+    expect(text).toContain("UID:semi-e1@seaznsports.com");
     // …and so, now, does the day-one final neither of its slots names e1.
-    expect(text).toContain("UID:fix-final@seazn.club");
+    expect(text).toContain("UID:fix-final@seaznsports.com");
   });
 
   it("REGRESSION: an entrant's feed still excludes a resolved fixture belonging to two OTHER entrants — over-inclusion is bounded to unresolved fixtures, not every fixture in the division", async () => {
@@ -433,8 +433,8 @@ describe("GET .../calendar.ics — day-one fixtures (F4 wave B)", () => {
       },
     );
     const text = await res.text();
-    expect(text).toContain("UID:own-fixture@seazn.club");
-    expect(text).not.toContain("UID:other-fixture@seazn.club");
+    expect(text).toContain("UID:own-fixture@seaznsports.com");
+    expect(text).not.toContain("UID:other-fixture@seaznsports.com");
   });
 });
 

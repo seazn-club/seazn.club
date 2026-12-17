@@ -81,7 +81,7 @@ describe("ICS feed (doc 09 §2)", () => {
     expect(ics).toContain("DTSTART:20260712T140000Z");
     expect(ics).toContain("DTEND:20260712T153000Z");
     expect(ics).toContain("SUMMARY:Tigers vs Lions\\; Semi\\, final");
-    expect(ics).toContain("UID:fx-1@seazn.club");
+    expect(ics).toContain("UID:fx-1@seaznsports.com");
     expect(ics.endsWith("END:VCALENDAR\r\n")).toBe(true);
   });
 
@@ -201,7 +201,7 @@ describe("ICS feed (doc 09 §2)", () => {
       { uid: "fix-1", start: new Date("2026-09-13T14:00:00Z"), durationMinutes: 90, summary: "Lions vs Tigers" },
     ]);
     const uidOf = (s: string) => s.split("\r\n").find((l) => l.startsWith("UID:"));
-    expect(uidOf(tentative)).toBe("UID:fix-1@seazn.club");
+    expect(uidOf(tentative)).toBe("UID:fix-1@seaznsports.com");
     expect(uidOf(timed)).toBe(uidOf(tentative));
   });
 
@@ -240,7 +240,7 @@ describe("SportsEvent JSON-LD (doc 09 §3)", () => {
   it("escapes < so the payload cannot close its script tag", () => {
     const json = sportsEventJsonLd({
       name: "Tigers </script><script> vs Lions",
-      url: "https://seazn.club/x/y",
+      url: "https://seaznsports.com/x/y",
       eventStatus: "EventScheduled",
     });
     expect(json).not.toContain("</script>");

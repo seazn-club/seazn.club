@@ -76,7 +76,7 @@ describe("the release switch", () => {
   // each environment declares for itself, never copied from the other.
   const ENVIRONMENTS = [
     { name: "staging", toml: "fly.stg.toml", workflow: ".github/workflows/stg.yml", app: "seazn-club-stg", baseUrl: "https://stg.seaznsports.com" },
-    { name: "production", toml: "fly.toml", workflow: ".github/workflows/prod.yml", app: "seazn-club-prod", baseUrl: "https://seazn.club" },
+    { name: "production", toml: "fly.toml", workflow: ".github/workflows/prod.yml", app: "seazn-club-prod", baseUrl: "https://seaznsports.com" },
   ] as const;
 
   it.each(ENVIRONMENTS)("$name's fly config builds with the flag on", ({ toml, baseUrl }) => {

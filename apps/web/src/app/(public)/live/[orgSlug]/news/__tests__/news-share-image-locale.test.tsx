@@ -1,5 +1,5 @@
 // Spectator W2, Task 16 — a free org's news share images carry an acquisition
-// badge, and it was English in every locale ("Live on seazn.club") on both the
+// badge, and it was English in every locale ("Live on seaznsports.com") on both the
 // OG preview and the downloadable story card, while the eyebrow drawn beside it
 // was already the org's language.
 //
@@ -77,12 +77,12 @@ const esc = (s: string) =>
     .replace(/>/g, "&gt;")
     .replace(/"/g, "&quot;")
     .replace(/'/g, "&#x27;");
-const badge = (l: string) => DICTS[l]!["news.card.liveOn"]!.replace("{brand}", "seazn.club");
+const badge = (l: string) => DICTS[l]!["news.card.liveOn"]!.replace("{brand}", "seaznsports.com");
 const params = Promise.resolve({ orgSlug: "test-org", postSlug: POST.slug });
 
 const ROUTES: [string, () => Promise<unknown>][] = [
   ["OG preview", () => NewsOg({ params })],
-  ["story card", () => storyPng(new Request("https://seazn.club/x"), { params })],
+  ["story card", () => storyPng(new Request("https://seaznsports.com/x"), { params })],
 ];
 
 async function draw(run: () => Promise<unknown>): Promise<string> {

@@ -71,7 +71,7 @@ const DICTS: Record<string, Record<string, string>> = {
 };
 const esc = (s: string) =>
   s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#x27;");
-const line = (l: string, k: string) => DICTS[l]![k]!.replace("{brand}", "seazn.club");
+const line = (l: string, k: string) => DICTS[l]![k]!.replace("{brand}", "seaznsports.com");
 /** The trophy is drawn as an SVG in the card (no emoji font in satori): its viewBox, anchored on `="`. */
 const TROPHY = `viewBox="0 0 64 64"`;
 

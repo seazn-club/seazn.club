@@ -6126,7 +6126,7 @@ describe.skipIf(!HAS_DB)("mintGroupCheckout — per-currency matrix (RS003 W4)",
   // silently broken (review finding), each pinned by its own test so a
   // future refactor trips on the right one immediately.
   describe("registrationIcs: behaviours a buildIcs swap must NOT change (B2)", () => {
-    it("PRESERVED: UID stays registration-<id>@seazn.club — not double-suffixed by routing through buildIcs's own @seazn.club append", async () => {
+    it("PRESERVED: UID stays registration-<id>@seaznsports.com — not double-suffixed by routing through buildIcs's own @seaznsports.com append", async () => {
       const { orgId, ownerId } = await seedOrg("pro");
       const owner = asOwner(orgId, ownerId);
       const { competition, division } = await rig(owner);
@@ -6137,8 +6137,8 @@ describe.skipIf(!HAS_DB)("mintGroupCheckout — per-currency matrix (RS003 W4)",
       const reg = await seedRegistration(competition.id, division.id, settings);
       const ics = await registrationIcs(reg.registration.id, reg.access_token);
       const uidLine = ics.split("\r\n").find((l) => l.startsWith("UID:"));
-      expect(uidLine).toBe(`UID:registration-${reg.registration.id}@seazn.club`);
-      expect(uidLine).not.toContain("@seazn.club@seazn.club");
+      expect(uidLine).toBe(`UID:registration-${reg.registration.id}@seaznsports.com`);
+      expect(uidLine).not.toContain("@seaznsports.com@seaznsports.com");
     });
 
     it("PRESERVED: the all-day span still runs starts_on..ends_on+1 (multi-day), not collapsed to buildIcs's one-day allDayOn default", async () => {
@@ -6192,8 +6192,8 @@ describe.skipIf(!HAS_DB)("mintGroupCheckout — per-currency matrix (RS003 W4)",
       });
       const reg = await seedRegistration(competition.id, division.id, settings);
       const ics = await registrationIcs(reg.registration.id, reg.access_token);
-      expect(ics).toContain("PRODID:-//seazn.club//registration//EN");
-      expect(ics).not.toContain("PRODID:-//seazn.club//public-dashboard//EN");
+      expect(ics).toContain("PRODID:-//seaznsports.com//registration//EN");
+      expect(ics).not.toContain("PRODID:-//seaznsports.com//public-dashboard//EN");
     });
 
     it("PRODID and UID carry the configured origin's hostname", async () => {

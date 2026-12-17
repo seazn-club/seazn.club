@@ -4,7 +4,7 @@ import { ALT_ORIGIN, stubOrigin } from "@/lib/__tests__/_site-fixtures";
 
 // Growth loop (PLG L2): every outbound platform email carries a persistent,
 // English-only micro-CTA back to /start — consistent with the existing
-// "Powered by seazn.club" style attribution elsewhere in the product.
+// "Powered by seaznsports.com" style attribution elsewhere in the product.
 describe("email shell footer", () => {
   afterEach(() => vi.unstubAllEnvs());
 
@@ -16,7 +16,7 @@ describe("email shell footer", () => {
       title: "Title",
       contentHtml: "<p>Body</p>",
     });
-    expect(html).toContain("seazn.club/start");
+    expect(html).toContain("seaznsports.com/start");
     expect(html).toMatch(/run your own/i);
   });
 

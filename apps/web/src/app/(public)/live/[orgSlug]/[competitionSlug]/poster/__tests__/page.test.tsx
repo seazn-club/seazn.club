@@ -46,7 +46,7 @@ vi.mock("@/server/public-site/data", () => ({
 
 import PosterPage from "../page";
 
-const URL_ = "https://seazn.club/live/riverside/autumn-cup";
+const URL_ = "https://seaznsports.com/live/riverside/autumn-cup";
 const KEYS = ["qrPoster.qrAlt", "qrPoster.scan", "qrPoster.print"] as const;
 
 const esc = (s: string) =>

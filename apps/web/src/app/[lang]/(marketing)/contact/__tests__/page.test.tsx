@@ -172,10 +172,10 @@ describe("/contact", () => {
     expect(logs.errors.length).toBeGreaterThan(0);
   });
 
-  it("the page carries \"Prefer email?\" with href=\"mailto:support@seazn.club\"", async () => {
+  it("the page carries \"Prefer email?\" with href=\"mailto:support@seaznsports.com\"", async () => {
     const h = await html({ topic: "help" });
     expect(h).toContain("Prefer email?");
-    expect(h).toContain('href="mailto:support@seazn.club"');
+    expect(h).toContain('href="mailto:support@seaznsports.com"');
   });
 
   // Fix round 1 (ruling 3): before any topic is picked there is no form, and the line used to live only in the form.
@@ -184,7 +184,7 @@ describe("/contact", () => {
     for (const search of [{}, { topic: "sales" }] as Search[]) {
       const h = await html(search);
       expect(h, JSON.stringify(search)).toContain("Prefer email?");
-      expect(h.split('href="mailto:support@seazn.club"').length - 1, JSON.stringify(search)).toBe(1);
+      expect(h.split('href="mailto:support@seaznsports.com"').length - 1, JSON.stringify(search)).toBe(1);
       expect(h, "premise: no form on this page").not.toContain('data-testid="contact-form"');
       checked++;
     }
