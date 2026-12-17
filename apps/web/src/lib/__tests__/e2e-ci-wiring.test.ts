@@ -1163,11 +1163,12 @@ describe("e2e CI wiring", () => {
         args: /\n\s*args: *(.*)/.exec(block)?.[1]?.trim() ?? "",
       }));
     const restArgs = legs.filter((l) => l.slice === "rest").map((l) => l.args).sort();
-    expect(restArgs, "e2e.yml must shard the rest slice four ways, one leg per shard").toEqual([
-      "--shard=1/4",
-      "--shard=2/4",
-      "--shard=3/4",
-      "--shard=4/4",
+    expect(restArgs, "e2e.yml must shard the rest slice five ways, one leg per shard").toEqual([
+      "--shard=1/5",
+      "--shard=2/5",
+      "--shard=3/5",
+      "--shard=4/5",
+      "--shard=5/5",
     ]);
     const heavyArgs = legs.filter((l) => l.slice === "heavy").map((l) => l.args);
     expect(heavyArgs, "exactly one heavy leg").toHaveLength(1);
