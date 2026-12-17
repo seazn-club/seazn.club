@@ -38,6 +38,7 @@ import uiFr from "@/dictionaries/fr/ui.json";
 import uiNl from "@/dictionaries/nl/ui.json";
 import Link from "@/components/ui/console-link";
 import type { Dict } from "@/lib/i18n-constants";
+import { ALT_ORIGIN, PINNED_ORIGIN, stubOrigin } from "@/lib/__tests__/_site-fixtures";
 
 vi.mock("next/navigation", () => ({
   useRouter: () => ({ push: vi.fn(), refresh: vi.fn() }),
@@ -65,6 +66,8 @@ vi.mock("@/components/i18n/dict-provider", async () => {
 const enDict = uiEn as unknown as Dict;
 /** `t()` returns the KEY on a miss, so a sentence assertion also proves the key shipped. */
 const msg = (key: string, vars?: Record<string, string | number>) => t(enDict, key, vars);
+/** The vars the Showcase sentences take: the site's host, under the origin this suite runs on. */
+const HOST_VARS = { host: new URL(PINNED_ORIGIN).host };
 
 /** Static markup, comments and entities undone, whitespace collapsed. */
 const flat = (html: string) =>
@@ -326,10 +329,10 @@ describe("<CompetitionReach> — Who will find it", () => {
     const showcase = pub.find((r) => r.audience === "showcase")!;
     expect(showcase.state).toBe("after_publish");
     expect(showcase.text).toContain(
-      msg("comp.wizard.reach.showcase.afterPublish", { audience: msg("comp.wizard.reach.showcase") }),
+      msg("comp.wizard.reach.showcase.afterPublish", { audience: msg("comp.wizard.reach.showcase", HOST_VARS) }),
     );
     expect(showcase.text).not.toBe(
-      msg("comp.wizard.reach.afterPublish", { audience: msg("comp.wizard.reach.showcase") }),
+      msg("comp.wizard.reach.afterPublish", { audience: msg("comp.wizard.reach.showcase", HOST_VARS) }),
     );
     expect(showcase.text).toMatch(/schedule|result/i);
     // …and no other row borrows it.
@@ -443,15 +446,20 @@ describe("<ShowcaseOptIn>", () => {
 
   it("carries the one line and 'What this allows', whose consent wording is the existing key, unedited", () => {
     const html = flat(renderToStaticMarkup(<ShowcaseOptIn visibility="public" checked onChange={() => {}} capped={false} />));
-    expect(html).toContain(msg("showcase.label"));
-    expect(html).toContain(msg("comp.wizard.showcase.line"));
+    expect(html).toContain(msg("showcase.label", HOST_VARS));
+    expect(html).toContain(msg("comp.wizard.showcase.line", HOST_VARS));
     expect(html).toContain(msg("comp.wizard.showcase.allows"));
-    expect(html).toContain(msg("showcase.consent"));
+    expect(html).toContain(msg("showcase.consent", HOST_VARS));
     // Pin the KEY, not a copy: the component reads `showcase.consent` and types
     // no consent sentence of its own, so settings and this form cannot diverge.
     const src = readFileSync(new URL("../showcase-optin.tsx", import.meta.url), "utf8");
-    expect(src).toContain('msg("showcase.consent")');
+    expect(src).toContain('msg("showcase.consent", hostVars)');
     expect(src).not.toMatch(/may appear on /);
+    // The sentence names the site from the configured origin, not from the dictionary.
+    stubOrigin(ALT_ORIGIN);
+    const elsewhere = flat(renderToStaticMarkup(<ShowcaseOptIn visibility="public" checked onChange={() => {}} capped={false} />));
+    vi.unstubAllEnvs();
+    expect(elsewhere).toContain("may appear on alt.example.test");
   });
 
   it("is a switch with a real label, and toggling reports the new value", () => {

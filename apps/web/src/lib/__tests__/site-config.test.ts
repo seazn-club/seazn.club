@@ -178,9 +178,9 @@ describe("module constants", () => {
 
 describe("site-config.ts source", () => {
   it("imports nothing but ./site-origin.ts", () => {
-    // Client-safe (it ships in the browser bundle) and strip-types safe (scripts/ import it under
-    // `node --experimental-strip-types`: relative `.ts` imports only). Read with the TS parser, so a dynamic import, a re-export
-    // or a `require` counts as an import too.
+    // Strip-types safe (scripts/ import it under `node --experimental-strip-types`: relative `.ts` imports only). Server code
+    // only: browser code reads site-origin.ts. Read with the TS parser, so a dynamic import, a re-export or a `require` counts
+    // as an import too.
     const file = resolve(HERE, "../site-config.ts");
     const sf = ts.createSourceFile(file, readFileSync(file, "utf8"), ts.ScriptTarget.Latest, true, ts.ScriptKind.TS);
     const specs: string[] = [];

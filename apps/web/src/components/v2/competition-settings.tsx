@@ -30,6 +30,7 @@ import { SaveBar, SettingsSplitCard } from "@/components/v2/shared/settings-spli
 import { publicBrandColor, publicThemeStyleChain } from "@/lib/public-theme";
 import { ProseEditor } from "@/components/prose-editor";
 import { useLocaleOrDefault, useMsg } from "@/components/i18n/dict-provider";
+import { siteHost } from "@/lib/site-origin";
 import { intlLocaleFor } from "@/lib/public-date-locale";
 import type { MessageKey } from "@/lib/messages";
 import { publishWouldList, UNLISTED_STATUS } from "@/lib/competition-listing";
@@ -260,7 +261,7 @@ export function CompetitionSettings({
     dirty.length > 0
       ? msg("settings.saveBar.unsaved", {
           fields: new Intl.ListFormat(intlLocaleFor(locale), { style: "short", type: "unit" }).format(
-            dirty.map((key) => msg(FIELD_LABEL.find(([k]) => k === key)![1])),
+            dirty.map((key) => msg(FIELD_LABEL.find(([k]) => k === key)![1], { host: siteHost() })),
           ),
         })
       : saved
@@ -676,7 +677,7 @@ export function CompetitionSettings({
                   className="input min-h-11"
                 />
                 <span id="compset-tagline-hint" className="mt-1 block text-xs text-slate-500">
-                  {msg("compset.taglineHint")}
+                  {msg("compset.taglineHint", { host: siteHost() })}
                 </span>
               </label>
             </>

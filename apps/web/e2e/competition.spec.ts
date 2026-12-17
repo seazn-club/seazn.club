@@ -1,5 +1,5 @@
 import { test, expect } from "@playwright/test";
-import { TAG, apiJson, competitionPath, startBlankCompetition } from "./helpers";
+import { TAG, apiJson, competitionPath, startBlankCompetition, hostText } from "./helpers";
 
 // Core organiser journey: create a competition through the wizard.
 test("create a competition via the wizard", async ({ page }) => {
@@ -136,7 +136,7 @@ test("competition settings tabs share one form", async ({ page, request }) => {
   await expect(tablist.getByRole("tab", { name: "Branding" })).toBeVisible();
   await expect(tablist.getByRole("tab", { name: /Archived/ })).toHaveCount(0);
   // Showcase sits inline on General, right under visibility.
-  await expect(page.getByText("Showcase on seazn.club")).toBeVisible();
+  await expect(page.getByText(hostText("Showcase on {host}"))).toBeVisible();
 
   // Edit on General, switch to Branding, save from there.
   const renamed = `Tabs renamed ${TAG}`;

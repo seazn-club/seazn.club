@@ -61,8 +61,8 @@ export function siteOrigin(): string {
   return LOCAL_ORIGIN;
 }
 
-// The next three are for code that ships in the BROWSER bundle. It must not import site-config.ts, whose module constants parse
-// the origin the moment the file is imported; these read it only when called.
+// The next three are for code that ships in the BROWSER bundle, which must not import site-config.ts (server code only: its
+// module constants parse the origin the moment the file is imported); these read it only when called.
 
 /** `URL.host` of the configured origin: the hostname plus its port, if any. */
 export function siteHost(): string {

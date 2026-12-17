@@ -14,6 +14,7 @@ import {
   loginUi,
   overflowingIn,
   setOrgPlanBySql,
+  hostText,
 } from "../helpers";
 import { HIT_TARGET_FLOOR_PX, consentedAnonymousState, dismissCookieBanner } from "../scorepad-a11y-kit";
 import { FLOOR_MS, ROUTE_CHECK_MS } from "../spectator-w2-kit";
@@ -898,7 +899,7 @@ test("contact page: no topic, no form; pressing a card opens it; an empty messag
   // and the typed message survives for the retry.
   await page.route("**/api/contact", (r) => r.fulfill({ status: 429, contentType: "application/json", body: JSON.stringify({ ok: false, error: "Too many requests" }) }), { times: 1 });
   await page.getByTestId("contact-send").click();
-  await expect(page.getByTestId("contact-error")).toHaveText("Couldn't send. Try again, or email support@seazn.club");
+  await expect(page.getByTestId("contact-error")).toHaveText(hostText("Couldn't send. Try again, or email {supportEmail}"));
   await expect(page.getByTestId("contact-error")).toBeInViewport();
   await expect(page.locator("#contact-message")).toHaveValue("We were charged twice for one competition.");
   const answered = page.waitForResponse((r) => r.request().method() === "POST" && new URL(r.url()).pathname === "/api/contact");

@@ -1,15 +1,17 @@
 // The host, the mail addresses and the brand name, all derived from the ONE site origin (`siteOrigin()`), so a deployment's
 // origin is the only thing that moves when the domain does. Spec §4 (docs/superpowers/specs/2026-12-16-domain-and-brand-migration-seaznsports-design.md).
 //
-//  * Server code calls `siteConfig()` at use time (it reads the environment on every call, so a test can stub the origin).
-//  * Client components and module-level constants use the constants below: fixed when this module is imported, and, in the
-//    browser, Next inlines the literal `process.env.NEXT_PUBLIC_BASE_URL` read inside `siteOrigin()`. Both fly files carry the
-//    two origin variables equal today, so server and client print the same host; nothing pins that, so keep them equal by hand.
+//  * SERVER code only. Code that ships in the BROWSER bundle must not import this file: the constants below parse the origin
+//    the moment it is imported. It calls the readers in site-origin.ts (`siteOrigin()`, `siteHost()`, `siteSupportEmail()`).
+//  * Server code calls `siteConfig()` at use time (it reads the environment on every call, so a test can stub the origin);
+//    the constants below are for server module-level values, fixed when this module is imported.
+//  * Both fly files carry the two origin variables equal today, so a server reading OAUTH_BASE_URL and a browser reading
+//    the inlined NEXT_PUBLIC_BASE_URL print the same host; nothing pins that, so keep them equal by hand.
 //  * `emailDomain` is the hostname WITHOUT one leading `stg.`: staging mails from the apex's addresses while its pages keep
 //    `stg.` in the host. A port stays in `host` only; in a dev or harness origin (`localhost:3000`) the mail domain is `localhost`.
 //  * An origin that is not a bare origin throws the same SiteOriginNotConfiguredError the boot check throws (parseSiteOrigin).
 //
-// Client-safe and type-strip safe: the ONE import is a relative `.ts` (scripts/ import this file under
+// Type-strip safe: the ONE import is a relative `.ts` (scripts/ import this file under
 // `node --experimental-strip-types`), and there are no enums or constructor parameter properties here. A test pins the import
 // list (site-config.test.ts); nothing pins the absence of enums or parameter properties, so keep them out by hand.
 import { mailDomainOf, parseSiteOrigin, siteOrigin } from "./site-origin.ts";

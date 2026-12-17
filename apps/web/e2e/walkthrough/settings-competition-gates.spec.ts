@@ -22,6 +22,7 @@ import {
   setBoolEntitlementOverrideSql,
   setEntitlementOverrideSql,
   type UserRowSnapshot,
+  hostText,
 } from "../helpers";
 import { freshOrg } from "../directory-kit";
 import { signedInUserId, userColumns } from "../own-account";
@@ -81,7 +82,7 @@ const L = {
   save: ui("compset.save"),
   saved: ui("compset.saved"),
   readOnly: ui("compset.readOnly"),
-  showcase: ui("showcase.label"),
+  showcase: hostText(ui("showcase.label")),
   tabGeneral: ui("compset.tab.general"),
   tabBranding: ui("compset.tab.branding"),
   /** The palette's first chip (BrandColorPicker's `defaultLabel` on this page): present iff the palette is. */

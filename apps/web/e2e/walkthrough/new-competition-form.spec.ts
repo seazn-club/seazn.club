@@ -1,6 +1,6 @@
 import { test, expect, type Locator, type Page } from "@playwright/test";
 import AxeBuilder from "@axe-core/playwright";
-import { TAG, activeOrg, apiJson, expectNoHorizontalScroll } from "../helpers";
+import { TAG, activeOrg, apiJson, expectNoHorizontalScroll, hostText } from "../helpers";
 import { uiEn, fill } from "../match-room-kit";
 import { uiString, type W2Locale } from "../spectator-w2-kit";
 import { LOCALES } from "../../src/lib/i18n-constants";
@@ -111,7 +111,8 @@ async function expectReach(form: Locator, expected: Record<Audience, State>, why
             audience: LABEL(audience),
           })
         : LABEL(audience);
-    await expect(row, `${why}: ${audience} wording`).toContainText(text);
+    // The Showcase audience's name is a sentence about the site itself.
+    await expect(row, `${why}: ${audience} wording`).toContainText(audience === "showcase" ? hostText(text, { whole: false }) : text);
     if (expected[audience] !== "after_publish") {
       await expect(row.getByText(`${uiEn[`comp.wizard.reach.${expected[audience]}`]}:`, { exact: false })).toHaveCount(1);
     }
@@ -347,7 +348,7 @@ for (const width of WIDTHS) {
         await expectReach(form, REACH["public"]!, "Public");
 
         // 4. Showcase: off-limits while Private, with the reason; on while Public.
-        const showcase = form.getByRole("switch", { name: uiEn["showcase.label"]!, exact: true });
+        const showcase = form.getByRole("switch", { name: hostText(uiEn["showcase.label"]!) });
         await tapVisibility(form, "private");
         await expect(showcase).toBeDisabled();
         await expect(form.getByText(uiEn["showcase.needsPublic"]!)).toBeVisible();
@@ -360,7 +361,7 @@ for (const width of WIDTHS) {
         const allows = form.getByText(uiEn["comp.wizard.showcase.allows"]!, { exact: true });
         await allows.click();
         // Byte-identical consent wording, read off the screen.
-        await expect(form.getByText(uiEn["showcase.consent"]!, { exact: true })).toBeVisible();
+        await expect(form.getByText(hostText(uiEn["showcase.consent"]!))).toBeVisible();
         // Leaving Public switches the showcase off; coming back does not turn it on again.
         await tapVisibility(form, "unlisted");
         await expect(showcase).not.toBeChecked();

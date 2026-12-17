@@ -7,7 +7,7 @@ import { useState } from "react";
 import { Check, Code2, Copy } from "lucide-react";
 import { UpgradeGate } from "@/components/upgrade-gate";
 import { useMsg } from "@/components/i18n/dict-provider";
-import { siteConfig } from "@/lib/site-config";
+import { siteHost, siteOrigin } from "@/lib/site-origin";
 import type { ViewerPlan } from "@/lib/viewer-plan";
 
 const WIDGETS = [
@@ -18,7 +18,8 @@ const WIDGETS = [
 
 export function snippetFor(divisionId: string, widget: string): string {
   // The code runs on somebody else's site, so every address in it is this deployment's own (client-safe: NEXT_PUBLIC_BASE_URL is inlined).
-  const { origin, host } = siteConfig();
+  const origin = siteOrigin();
+  const host = siteHost();
   return `<iframe src="${origin}/embed/divisions/${divisionId}/${widget}"
         style="width:100%;border:0" loading="lazy"
         title="Live ${widget} — ${host}"></iframe>
