@@ -10,6 +10,7 @@ import { postCardModel, PostShareCard, OG_SIZE } from "@/server/og/post-card";
 import { posterImageDataUrl } from "@/server/og/poster-image";
 import { getDictionary, t } from "@/lib/i18n";
 import { hasLocale, DEFAULT_LOCALE } from "@/lib/i18n-constants";
+import { siteConfig } from "@/lib/site-config";
 
 export const size = OG_SIZE;
 export const contentType = "image/png";
@@ -47,7 +48,7 @@ export default async function Image({ params }: Props) {
   });
   return new ImageResponse(
     <PostShareCard model={model} eyebrow={t(dict, model.eyebrowKey)}
-      badge={t(dict, "news.card.liveOn", { brand: "seazn.club" })} size="og" />,
+      badge={t(dict, "news.card.liveOn", { brand: siteConfig().host })} size="og" />,
     size,
   );
 }

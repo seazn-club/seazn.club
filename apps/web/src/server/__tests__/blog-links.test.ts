@@ -23,6 +23,7 @@ import { FORMAT_FAMILIES } from "@/config/format-gallery";
 import { allBlogPosts, BLOG_PLANNED_SLUGS } from "@/server/blog-content";
 import { allHelpArticles } from "@/server/help-content";
 import { assertBlogLinks, blogBodyLinks, blogLinkProblems, liveLinkResolvers, type LinkResolvers } from "../blog-links";
+import { ALT_ORIGIN, stubOrigin } from "@/lib/__tests__/_site-fixtures";
 
 const stub: LinkResolvers = { help: (p) => p === "/help/divisions/settings" || p === "/help", post: (s) => s === "how-standings-points-work" };
 
@@ -76,6 +77,15 @@ describe("the other spellings of a link", () => {
       "[ext]: https://example.com/help/zzz",
     ].join("\n");
     expect(blogBodyLinks(md)).toEqual(["/help/divisions/settings#x", "/blog/a-post", "/help/divisions/settings", "/blog/never-written"]);
+  });
+
+  it("'our own origin' is the configured one: its absolute link is read, another site's is left alone", () => {
+    stubOrigin(ALT_ORIGIN);
+    try {
+      expect(blogBodyLinks(`[mine](${ALT_ORIGIN}/help/gone) [theirs](https://other.example.test/help/zzz)`)).toEqual(["/help/gone"]);
+    } finally {
+      vi.unstubAllEnvs();
+    }
   });
 
   it("a dead link in either spelling fails the check", () => {

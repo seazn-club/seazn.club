@@ -1,4 +1,4 @@
-// /api/v1 contracts — hall TV court screens: the organiser's screen links (`seazn.club/tv/{code}`).
+// /api/v1 contracts — hall TV court screens: the organiser's screen links (`<host>/tv/{code}`).
 // One module of the schemas/ folder; ./index.ts is the map and the public surface. Pure zod (loads bare under
 // `node --experimental-strip-types`): relative imports carry an explicit `.ts`, types come in through `import type`.
 import { z } from "zod";
@@ -11,7 +11,7 @@ import { z } from "zod";
 export const TvLinkKind = z.enum(["court", "wall", "slideshow"]);
 export type TvLinkKind = z.infer<typeof TvLinkKind>;
 
-/** A screen link as the organiser's panel shows it. `code` is the 8 base32 characters of `seazn.club/tv/{code}`: a lookup key, not a
+/** A screen link as the organiser's panel shows it. `code` is the 8 base32 characters of `<host>/tv/{code}`: a lookup key, not a
  *  credential (opening it needs no login and scores nothing), but it is the screen's address, so every answer that carries one is
  *  served `private, no-store`. `scoring_qr` is the per-screen switch, READ BACK from the link (off by default for an organiser's court;
  *  a wall or a slideshow never has it on): on, the TV draws a QR that lets anyone who can see the screen score the match now on the court. */

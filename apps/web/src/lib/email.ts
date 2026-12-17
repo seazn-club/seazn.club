@@ -2,6 +2,7 @@ import "server-only";
 import { sql } from "@/lib/db";
 import { getDictionary } from "@/lib/i18n";
 import { siteOrigin } from "@/lib/site-origin";
+import { BRAND_NAME, siteConfig } from "@/lib/site-config";
 import { type Locale } from "@/lib/i18n-constants";
 // Leaf module (imports nothing) — safe here even though ai-runs-admin.ts, the
 // other consumer of the unit noun, imports this file.
@@ -104,7 +105,7 @@ import { escapeHtml, money } from "@/lib/email-templates/shared";
 const RESEND_ENDPOINT = "https://api.resend.com/emails";
 
 function from(): string {
-  return process.env.EMAIL_FROM || "Seazn Club <noreply@mail.seazn.club>";
+  return process.env.EMAIL_FROM || `${BRAND_NAME} <noreply@mail.${siteConfig().emailDomain}>`;
 }
 
 function replyTo(): string | undefined {

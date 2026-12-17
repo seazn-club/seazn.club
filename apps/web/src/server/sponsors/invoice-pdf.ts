@@ -18,6 +18,7 @@ import { TIER_MSG } from "@/components/sponsors/tier-labels";
 import { MARGIN, resolveLogo } from "@/server/doc-render";
 import { FONT, PALETTE, registerFonts } from "@/server/doc-theme";
 import type { SponsorInvoiceDoc } from "./invoice-doc";
+import { siteConfig } from "@/lib/site-config";
 
 /** The stamp's ink, the house print palette and the page's twin (components/sponsors/invoice-view.tsx STAMP_CLASS): unpaid
  *  reads due (the brand's red ball), paid reads settled (night), a refund, a cancellation, a write-off or an ended deal reads
@@ -165,7 +166,7 @@ export async function invoicePdf(doc: SponsorInvoiceDoc): Promise<Buffer> {
     const footerY = pdf.page.height - MARGIN - 9;
     pdf.font(FONT.body).fontSize(7).fillColor(PALETTE.mute).text(title, MARGIN, footerY, { width: 260, lineBreak: false });
     pdf.font(FONT.body).fontSize(7).fillColor(PALETTE.mute)
-      .text("seazn.club", right - 200, footerY, { width: 200, align: "right", lineBreak: false });
+      .text(siteConfig().host, right - 200, footerY, { width: 200, align: "right", lineBreak: false });
   }
   pdf.end();
   return done;

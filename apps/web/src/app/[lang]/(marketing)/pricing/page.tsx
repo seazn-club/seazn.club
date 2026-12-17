@@ -63,6 +63,7 @@ import { getDictionary, plural, t } from "@/lib/i18n";
 import { streamLength } from "@/lib/stream-figures";
 import { hasLocale } from "@/lib/i18n-constants";
 import { contactHref } from "@/lib/contact";
+import { siteConfig } from "@/lib/site-config";
 
 // The switcher cookie re-renders prices per request.
 export const dynamic = "force-dynamic";
@@ -440,8 +441,10 @@ export default async function PricingPage({
 
   // A row's label, in the table and in the phone accordion alike (ONE place, so the two cannot drift). A row with a note is a dotted label
   // that opens its note in a bubble (components/ui/hint.tsx); a row with none is the bare label.
+  // `{host}` is for the one row that names the site (`pricing.matrix.discovery.listed`); every other label has no placeholder.
+  const labelVars = { host: siteConfig().host };
   const rowLabel = (r: PricingRow) =>
-    r.noteKey ? <Hint note={t(d, r.noteKey, noteVars)}>{t(d, r.labelKey)}</Hint> : t(d, r.labelKey);
+    r.noteKey ? <Hint note={t(d, r.noteKey, noteVars)}>{t(d, r.labelKey, labelVars)}</Hint> : t(d, r.labelKey, labelVars);
 
   // Most matrix cells are locale-free literals (numbers, ∞, ✓, —); only the
   // "passedEvent" prose cell is a real dict key (see lib/pricing-matrix).

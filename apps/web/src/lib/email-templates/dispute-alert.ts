@@ -1,6 +1,7 @@
 import { panel, paragraph, renderEmail } from "./compose";
 import { escapeHtml, money } from "./shared";
 import { t, type Dict } from "@/lib/i18n";
+import { siteConfig } from "@/lib/site-config";
 
 export interface DisputeAlertArgs {
   orgName: string;
@@ -44,7 +45,7 @@ export function disputeAlertTemplate(
           }),
         ) +
         panel(t(dict, "disputeAlert.panelTitle"), t(dict, "disputeAlert.panelBody")),
-      footerNote: t(dict, "disputeAlert.footer"),
+      footerNote: t(dict, "disputeAlert.footer", { host: siteConfig().host }),
     }),
     text:
       t(dict, "disputeAlert.textLine", {

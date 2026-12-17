@@ -4,6 +4,8 @@ import { drawableImage } from "@/server/og/drawable";
 import { CardFrame, OG_SIZE } from "@/server/og/card";
 import { PostShareCard, postCardModel, STORY_SIZE } from "@/server/og/post-card";
 import { ogTheme } from "@/server/og/model";
+import { renderToStaticMarkup } from "react-dom/server";
+import { ALT_HOST, ALT_ORIGIN, stubOrigin } from "@/lib/__tests__/_site-fixtures";
 
 /**
  * The BACKSTOP, on its own.
@@ -141,5 +143,19 @@ describe("the shared satori frames refuse a URL handed to them directly", () => 
     const withNothing = await render(frame(null) as unknown as Response);
     expect(withBytes.equals(withNothing)).toBe(false);
     expect(remoteRequests()).toEqual([]);
+  });
+});
+
+describe("the share card footer", () => {
+  afterEach(() => vi.unstubAllEnvs());
+
+  it("prints the configured host", () => {
+    stubOrigin(ALT_ORIGIN);
+    const html = renderToStaticMarkup(
+      <CardFrame theme={ogTheme(null, null)} orgName="Riverside" logo={null}>
+        <div />
+      </CardFrame>,
+    );
+    expect(html).toContain(`>${ALT_HOST}</div>`);
   });
 });

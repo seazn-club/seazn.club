@@ -108,7 +108,7 @@ export type ReachState = "yes" | "after_publish" | "no";
  *              listed once published (`publishWouldList`).
  *  - search:   crawlers — indexable exactly when `linkOnlyRobots` adds no
  *              `robots` key; the same "once published" for a public draft.
- *  - showcase: seazn.club's home and sport pages — opt-in (`discoverable`) AND
+ *  - showcase: the site's home and sport pages — opt-in (`discoverable`) AND
  *              listed (`public_discovery_v` excludes drafts, V419). Listed
  *              already implies public, which is the coupling the server
  *              enforces on the flag itself, so a stale flag on a non-public

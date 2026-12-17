@@ -82,6 +82,7 @@ import {
   RESERVED_ENTITY_SLUGS,
 } from "./slugs";
 import type postgres from "postgres";
+import { siteConfig } from "@/lib/site-config";
 export { slugify } from "./slugs";
 
 /** Cheap existence check (no row data) — used to gate first-login UI (e.g.
@@ -356,7 +357,7 @@ export async function createCompetition(
   if (input.discoverable === true) {
     await requireFeature(auth.orgId, "discovery.listed");
     if (input.visibility !== "public") {
-      throw new HttpError(422, "Only public competitions can be showcased on seazn.club");
+      throw new HttpError(422, `Only public competitions can be showcased on ${siteConfig().host}`);
     }
   }
   const discoverable = !degraded && input.discoverable === true;
@@ -738,7 +739,7 @@ export async function patchCompetition(
     // discovery. Turning it on needs `public`; dropping visibility
     // auto-disables it in the SAME tx.
     if (effective.discoverable === true && nextVisibility !== "public") {
-      throw new HttpError(422, "Only public competitions can be showcased on seazn.club");
+      throw new HttpError(422, `Only public competitions can be showcased on ${siteConfig().host}`);
     }
     if (nextVisibility !== "public" && before.discoverable && effective.discoverable !== false) {
       effective.discoverable = false;

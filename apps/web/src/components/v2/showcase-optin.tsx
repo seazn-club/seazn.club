@@ -7,6 +7,7 @@
 // public), with the reason in amber-700 (AA at 12-13px; amber-600 is ~3.2:1).
 import { ChevronRight, Info } from "lucide-react";
 import { useMsg } from "@/components/i18n/dict-provider";
+import { siteHost } from "@/lib/site-origin";
 
 export function ShowcaseOptIn({
   visibility,
@@ -26,6 +27,7 @@ export function ShowcaseOptIn({
   disabled?: boolean;
 }) {
   const msg = useMsg();
+  const hostVars = { host: siteHost() };
   const isPublic = visibility === "public";
   const live = isPublic && !disabled;
   return (
@@ -33,10 +35,10 @@ export function ShowcaseOptIn({
       <label className={`flex min-h-11 items-center gap-4 ${live ? "cursor-pointer" : "cursor-not-allowed"}`}>
         <span className="grid min-w-0 flex-1 gap-0.5">
           <span id="showcase-title" className={`text-sm font-semibold ${isPublic ? "text-slate-800" : "text-slate-500"}`}>
-            {msg("showcase.label")}
+            {msg("showcase.label", hostVars)}
           </span>
           <span id="showcase-line" className={`text-[13px] leading-snug ${isPublic ? "text-slate-600" : "text-slate-500"}`}>
-            {msg("comp.wizard.showcase.line")}
+            {msg("comp.wizard.showcase.line", hostVars)}
           </span>
         </span>
         {/* The off track is slate-500, not slate-300: the state has to read at
@@ -68,7 +70,7 @@ export function ShowcaseOptIn({
           {msg("comp.wizard.showcase.allows")}
         </summary>
         <p className="mt-1.5 max-w-prose rounded-lg bg-purple-50 px-3.5 py-3 text-[13px] leading-relaxed text-slate-700">
-          {msg("showcase.consent")}
+          {msg("showcase.consent", hostVars)}
         </p>
       </details>
     </div>

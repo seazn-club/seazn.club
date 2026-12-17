@@ -9,6 +9,7 @@ import { TV_STATES, type TvFrame, type TvLabels, type TvStandings, type TvState 
 import { buildTvFrame } from "@/components/tv/core/build-tv-frame";
 import { servingSide } from "@/lib/public-site";
 import { countsTimeSinceStart } from "@/lib/sport-clock";
+import { siteOrigin } from "@/lib/site-origin";
 import { GALLERY_SIDES, gallerySnapshots } from "@/server/overlay/gallery-snapshots";
 import { levelsOf, unavailableCourtView, type CourtMatch, type CourtView } from "./court-view";
 
@@ -25,7 +26,7 @@ export function parseTvGallery(query: { sport?: string | undefined; state?: stri
 const MATCH_ID = "tv-gallery";
 
 /** A scoring URL of a real one's length (so the symbol is as dense), which opens nothing. */
-const SAMPLE_SCORING_URL = `https://seazn.club/score/dl_${"sample".repeat(8).slice(0, 43)}`;
+const sampleScoringUrl = (): string => `${siteOrigin()}/score/dl_${"sample".repeat(8).slice(0, 43)}`;
 
 const SAMPLE_STANDINGS: TvStandings = {
   divisionName: "Division 1",
@@ -90,7 +91,7 @@ export function tvGalleryFrame(input: { sport: string; state: TvState; labels: T
   return buildTvFrame(
     view,
     { health: "live" },
-    { scoringQr: { fixtureId: MATCH_ID, url: SAMPLE_SCORING_URL } },
+    { scoringQr: { fixtureId: MATCH_ID, url: sampleScoringUrl() } },
     { labels: input.labels, locale: input.locale, sponsor: { name: "Sample Sponsor", logoUrl: null, colour: null } },
   );
 }

@@ -1,6 +1,7 @@
 import { panel, paragraph, renderEmail } from "./compose";
 import { escapeHtml, money } from "./shared";
 import { t, type Dict } from "@/lib/i18n";
+import { siteConfig } from "@/lib/site-config";
 
 export interface SponsorDisputeLostArgs {
   orgName: string;
@@ -49,7 +50,7 @@ export function sponsorDisputeLostTemplate(
             ? t(dict, "sponsorDisputeLost.recovered", { recovered })
             : t(dict, "sponsorDisputeLost.notRecovered"),
         ),
-      footerNote: t(dict, "sponsorDisputeLost.footer", { orgName: opts.orgName }),
+      footerNote: t(dict, "sponsorDisputeLost.footer", { orgName: opts.orgName, host: siteConfig().host }),
     }),
     text:
       t(dict, "sponsorDisputeLost.textLine", {

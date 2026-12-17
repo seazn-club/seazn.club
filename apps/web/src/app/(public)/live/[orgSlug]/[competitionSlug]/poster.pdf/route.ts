@@ -26,6 +26,7 @@ import { publicRoundNamer } from "@/server/public-site/feeder-slot-label";
 import { buildDrawModel, type DrawStageGroup } from "@/lib/poster-draw";
 import { poolLabel } from "@/lib/pool-label";
 import { routes } from "@/lib/routes";
+import { siteConfig } from "@/lib/site-config";
 
 export const revalidate = 300;
 
@@ -67,7 +68,8 @@ export async function GET(req: Request, { params }: Ctx) {
   const path = division
     ? routes.publicHub(org.slug, competition.slug, division.slug)
     : routes.publicHub(org.slug, competition.slug);
-  const url = `https://seazn.club${path}`;
+  const site = siteConfig();
+  const url = `${site.origin}${path}`;
   const qr = await QRCode.toBuffer(url, { width: 900, margin: 1 });
 
   // IN UTC, and that is load-bearing. `starts_on`/`ends_on` are pg `date`
@@ -216,11 +218,11 @@ export async function GET(req: Request, { params }: Ctx) {
     });
   doc
     .font("Helvetica-Bold").fontSize(13).fillColor(VIOLET)
-    .text(url.replace("https://", ""), 48, doc.y + 18, { align: "center", width: W - 96 });
+    .text(url.replace(/^https?:\/\//, ""), 48, doc.y + 18, { align: "center", width: W - 96 });
 
   doc
     .font("Helvetica").fontSize(9).fillColor("#a1a1aa")
-    .text("seazn.club", 48, H - 48, { align: "center", width: W - 96 });
+    .text(site.host, 48, H - 48, { align: "center", width: W - 96 });
 
   if (draw.length > 0) {
     drawDrawPages(doc, { competitionName: competition.name, draw, lookup });

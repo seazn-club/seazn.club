@@ -288,6 +288,20 @@ export function upcomingUtcDay(weekday: number, weeksAhead = 1): number {
   return from + ((weekday - new Date(from).getUTCDay() + 7) % 7) * DAY_MS;
 }
 
+/**
+ * A sentence that names the site, matched whatever the site is. The dictionary holds `{host}`, `{supportEmail}` or
+ * `{plusEmail}` there and the server under test prints its OWN origin (CI and seazn-env set none, so localhost:3000),
+ * which the Playwright process need not share: each token is matched as one free word, but never one with braces, so a
+ * token a reader forgot to fill still fails. `whole: false` = a substring.
+ */
+export function hostText(template: string, { whole = true } = {}): RegExp {
+  const source = template
+    .split(/\{(?:host|supportEmail|plusEmail)\}/)
+    .map((part) => part.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"))
+    .join("[^\\s{}]+");
+  return new RegExp(whole ? `^${source}$` : source);
+}
+
 // Shared test tag so parallel/rerun state never collides.
 export const TAG = Date.now().toString(36);
 /**

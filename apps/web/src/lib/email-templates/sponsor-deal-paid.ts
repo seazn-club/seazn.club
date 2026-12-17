@@ -1,6 +1,7 @@
 import { button, paragraph, renderEmail } from "./compose";
 import { escapeHtml, money } from "./shared";
 import { t, type Dict, type TKey } from "@/lib/i18n";
+import { siteConfig } from "@/lib/site-config";
 
 /** What the card payment did to the deal, as the owner's next step (spec D13; plan 2026-11-07-sponsor-deals, Task 23):
  *  - `live`: the deal is live now (paid on an "on payment" rule, nothing else live);
@@ -61,7 +62,7 @@ export function sponsorDealPaidTemplate(
         ) +
         paragraph(`<strong>${escapeHtml(next)}</strong>`) +
         button(t(dict, "sponsorDealPaid.viewDeal"), opts.dealUrl),
-      footerNote: t(dict, "sponsorDealPaid.footer"),
+      footerNote: t(dict, "sponsorDealPaid.footer", { host: siteConfig().host }),
     }),
     text:
       t(dict, "sponsorDealPaid.textLine", {

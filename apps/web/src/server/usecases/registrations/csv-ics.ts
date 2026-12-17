@@ -7,6 +7,7 @@ import { toLocale } from "@/lib/i18n-constants";
 import { icsText, foldLine } from "@/lib/public-site";
 import { msgFor } from "@/lib/messages-i18n";
 import { entryReferenceOf } from "@/lib/ref-code";
+import { siteConfig } from "@/lib/site-config";
 import type { AuthCtx } from "@/server/api-v1/auth";
 import type { RegistrationFormField } from "@/server/api-v1/schemas";
 import type { RegistrationRow } from "./types";
@@ -247,14 +248,16 @@ export async function registrationIcs(regId: string, token: string): Promise<str
     status: statusKey ? lookup(statusKey) : reg.status,
   });
 
+  // Names the product and keys the event: the hostname (no port) of the origin this attachment is served from.
+  const { hostname } = siteConfig();
   const lines = [
     "BEGIN:VCALENDAR",
     "VERSION:2.0",
-    "PRODID:-//seazn.club//registration//EN",
+    `PRODID:-//${hostname}//registration//EN`,
     "CALSCALE:GREGORIAN",
     "METHOD:PUBLISH",
     "BEGIN:VEVENT",
-    `UID:registration-${reg.id}@seazn.club`,
+    `UID:registration-${reg.id}@${hostname}`,
     `DTSTAMP:${stamp}`,
     `DTSTART;VALUE=DATE:${start}`,
     `DTEND;VALUE=DATE:${end}`,

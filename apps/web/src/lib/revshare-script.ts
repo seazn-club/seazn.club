@@ -19,6 +19,7 @@
 // (captureRevshareRef below, read by lib/revshare.ts). None of that localStorage history is needed.
 import { holdsCredential } from "./scrub-score-url";
 import { REVSHARE_PROGRAM_ID, isAffiliateLandingPath, revshareCookieString } from "./revshare-shared";
+import { siteOrigin } from "./site-origin";
 
 declare global {
   interface Window {
@@ -173,7 +174,7 @@ export function mountRevshare(win: Window, enabled: boolean): void {
   script.async = true;
   script.src = REVSHARE_SCRIPT_SRC;
   script.setAttribute("data-program-id", REVSHARE_PROGRAM_ID);
-  script.setAttribute("data-domain", ".seazn.club");
+  script.setAttribute("data-domain", `.${new URL(siteOrigin()).hostname}`);
   script.setAttribute("data-cookie-duration", "30");
   // At once, not on the next poll: a quick full navigation would lose the script's answer with the window.
   script.onload = () => {

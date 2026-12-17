@@ -1154,11 +1154,12 @@ export const APPROVED_DICTIONARY_COPY: ApprovedValue[] = [
     file: "marketing",
     key: "pricing.community.f6",
     why: "that a free competition is listed publicly. discovery.listed on 'community'. Deliberately NOT a share-loop claim: V396 (owner ruling 2026-09-03) made dashboard.player_profiles, embeds.enabled and news.auto paid on Free, so a bullet naming any of those would sell what the resolver now refuses.",
+    // `{host}` is the configured origin's host (cardBullets fills it): the printed words are unchanged.
     text: {
-      en: "Listed on the seazn.club showcase",
-      es: "Listado en el escaparate de seazn.club",
-      fr: "Référencé sur la vitrine seazn.club",
-      nl: "Vermeld in de seazn.club-etalage",
+      en: "Listed on the {host} showcase",
+      es: "Listado en el escaparate de {host}",
+      fr: "Référencé sur la vitrine {host}",
+      nl: "Vermeld in de {host}-etalage",
     },
   },
   {

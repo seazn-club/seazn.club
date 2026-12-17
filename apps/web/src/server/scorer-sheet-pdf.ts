@@ -34,6 +34,7 @@ import { ROWS_PER_PAGE, type SheetHeading } from "@/lib/scorer-sheets";
 import { FONT, PALETTE, registerFonts } from "./doc-theme";
 import { MARGIN, drawMasthead, resolveLogo } from "./doc-render";
 import { log } from "./logger";
+import { siteConfig } from "@/lib/site-config";
 
 export interface SheetRow {
   fixtureId: string;
@@ -194,7 +195,7 @@ export async function renderScorerSheetPdf(model: SheetModel): Promise<Buffer> {
     doc.font(FONT.body).fontSize(7).fillColor(PALETTE.mute)
       .text(model.header.meta.printedAt, EDGE, footerY, { width: 200, lineBreak: false });
     doc.font(FONT.body).fontSize(7).fillColor(PALETTE.mute)
-      .text("seazn.club", pageW - EDGE - 200, footerY, { width: 200, align: "right", lineBreak: false });
+      .text(siteConfig().host, pageW - EDGE - 200, footerY, { width: 200, align: "right", lineBreak: false });
   }
   doc.end();
   return done;

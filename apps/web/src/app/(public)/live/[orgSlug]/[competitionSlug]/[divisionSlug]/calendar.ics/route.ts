@@ -9,6 +9,7 @@ import { msgFor } from "@/lib/messages-i18n";
 import { publicRoundNamer } from "@/server/public-site/feeder-slot-label";
 import { unseatedForfeitLoser } from "@/lib/forfeit-tag";
 import { routes } from "@/lib/routes";
+import { siteOrigin } from "@/lib/site-origin";
 import { withoutVoidLines } from "@/lib/bye-line";
 import { isIfNeededReset } from "@/lib/reset-row";
 
@@ -102,7 +103,7 @@ export async function GET(
     // DTSTART into somebody's calendar is worse than omitting the event.
     .filter((f) => f.scheduled_at !== null || anchorDate !== null)
     .map((f) => {
-      const description = `${data.competition.name} · https://seazn.club${routes.publicFixture(data.org.slug, data.competition.slug, data.division.slug, f.id)}`;
+      const description = `${data.competition.name} · ${siteOrigin()}${routes.publicFixture(data.org.slug, data.competition.slug, data.division.slug, f.id)}`;
       const common = {
         uid: f.id,
         // R116-1: an empty seat a walkover was won over (ruling 116's withdrawn winner) names her, never its bye label.

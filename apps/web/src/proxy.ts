@@ -203,8 +203,8 @@ export function requestHostname(request: NextRequest): string {
 }
 
 /**
- * games.* hosts serve the /games route tree: games.seazn.club/ is the games
- * listing, games.seazn.club/<slug> plays a game. Any `games.`-prefixed host
+ * games.* hosts serve the /games route tree: games.<apex host>/ is the games
+ * listing, games.<apex host>/<slug> plays a game. Any `games.`-prefixed host
  * matches so staging (games.stg…) and local (games.localhost) work unchanged.
  * Returns the rewritten URL, or null when no rewrite applies.
  *
@@ -381,7 +381,7 @@ function proxyCore(request: NextRequest): NextResponse {
   const mp = request.nextUrl.pathname;
   // The games.* subdomain owns "/" (and single-segment slugs) for its own tree
   // via gamesHostRewrite below — the marketing [lang] rewrite must NOT claim
-  // "/" first on that host, or games.seazn.club/ lands on the marketing home.
+  // "/" first on that host, or games.<apex host>/ lands on the marketing home.
   if (
     !isGamesHost &&
     (MARKETING_UNPREFIXED.has(mp) || MARKETING_PREFIXED.some((pre) => mp.startsWith(pre)))

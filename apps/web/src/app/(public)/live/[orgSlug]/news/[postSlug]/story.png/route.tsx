@@ -12,6 +12,7 @@ import { postCardModel, PostShareCard, STORY_SIZE } from "@/server/og/post-card"
 import { posterImageDataUrl } from "@/server/og/poster-image";
 import { getDictionary, t } from "@/lib/i18n";
 import { hasLocale, DEFAULT_LOCALE } from "@/lib/i18n-constants";
+import { siteConfig } from "@/lib/site-config";
 
 // No `contentType` export here: that is a metadata-file convention
 // (opengraph-image / icon), not a Route Handler one — Next rejects it on a
@@ -50,7 +51,7 @@ export async function GET(_req: Request, { params }: Ctx) {
   });
   return new ImageResponse(
     <PostShareCard model={model} eyebrow={t(dict, model.eyebrowKey)}
-      badge={t(dict, "news.card.liveOn", { brand: "seazn.club" })} size="story" />,
+      badge={t(dict, "news.card.liveOn", { brand: siteConfig().host })} size="story" />,
     STORY_SIZE,
   );
 }

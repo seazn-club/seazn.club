@@ -1,6 +1,7 @@
 import { panel, paragraph, renderEmail } from "./compose";
 import { escapeHtml, money } from "./shared";
 import { t, type Dict } from "@/lib/i18n";
+import { siteConfig } from "@/lib/site-config";
 
 export interface SponsorDisputeWonArgs {
   orgName: string;
@@ -38,7 +39,7 @@ export function sponsorDisputeWonTemplate(
             orgName: escapeHtml(opts.orgName),
           }),
         ) + panel(t(dict, "sponsorDisputeWon.panelTitle"), t(dict, "sponsorDisputeWon.panelBody")),
-      footerNote: t(dict, "sponsorDisputeWon.footer", { orgName: opts.orgName }),
+      footerNote: t(dict, "sponsorDisputeWon.footer", { orgName: opts.orgName, host: siteConfig().host }),
     }),
     text:
       t(dict, "sponsorDisputeWon.textLine", {

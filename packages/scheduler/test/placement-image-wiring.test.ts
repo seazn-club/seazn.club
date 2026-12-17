@@ -1,4 +1,4 @@
-// Every placement image in seazn.club CI comes from ONE pin (engine-split phase 2a, Task W2).
+// Every placement image in this repo's CI comes from ONE pin (engine-split phase 2a, Task W2).
 //
 // The placement service lives in its own repo now. This repo vendors its proto and pins the image built from the very commit the
 // proto was copied at (`VENDORED.json`'s `imageTag`). Two things must stay true or CI tests the wrong thing without saying so:

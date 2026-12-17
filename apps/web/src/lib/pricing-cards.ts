@@ -6,6 +6,7 @@ import { onSale } from "@/lib/on-sale";
 import { t, type TKey } from "@/lib/i18n-runtime";
 import type { Dict } from "@/lib/i18n-constants";
 import type { MatrixData } from "@/lib/pricing-matrix";
+import { siteHost } from "@/lib/site-origin";
 import { PASS_SPAN, passSpanFor, type PassSpanKind } from "@/lib/event-pass-dates";
 import { DEFAULT_LOCALE, type Locale } from "@/lib/i18n-constants";
 
@@ -59,6 +60,8 @@ export interface CardBullet {
   /** Placeholders that are a LENGTH OF TIME of the pass, not a matrix cell: `window` is the 30 days from the first match and `stop` the 90 after
    *  the purchase, both from lib/event-pass-window.ts in the language's own plural. Never typed in a dictionary (no digit in any locale). */
   spans?: Readonly<Record<string, PassSpanKind>>;
+  /** The bullet names the site: `{host}` is the configured origin's host, never typed in a dictionary. */
+  host?: true;
 }
 
 /** The one cell a card may reword when it is NULL: the plan's entrants per division. */
@@ -90,7 +93,7 @@ export const FREE_CARD_BULLETS: readonly CardBullet[] = [
   // made the pass look like it unlocked payment rather than a cheaper rate.
   { key: "pricing.community.f4", vars: { fee: [FEE_BPS_KEY, "community"] } },
   { key: "pricing.community.f5" },
-  { key: "pricing.community.f6" },
+  { key: "pricing.community.f6", host: true },
   // Plan limits C7: the slideshow and the court screens are on EVERY plan (no row backs the claim: `screens-every-plan.test.ts` opens
   // both as a Community organisation). The Event Pass and Pro cards say the one thing a plan changes: that they update instantly.
   { key: "pricing.community.f7" },
@@ -251,6 +254,7 @@ export function cardBullets(
   const out: string[] = [];
   for (const bullet of bullets) {
     const vars: Record<string, string | number> = {};
+    if (bullet.host) vars.host = siteHost();
     let key: TKey = bullet.key;
     let readable = true;
     for (const [name, kind] of Object.entries(bullet.spans ?? {})) {

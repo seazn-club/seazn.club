@@ -3,6 +3,7 @@ import { MarketingNav } from "@/components/marketing-nav";
 import { MarketingFooter } from "@/components/marketing-footer";
 import Link from "next/link";
 import { GOOGLE_API_USER_DATA_POLICY_URL, GOOGLE_PRIVACY_URL, GOOGLE_THIRD_PARTY_ACCESS_URL, YOUTUBE_TOS_URL } from "@/lib/youtube";
+import { siteConfig } from "@/lib/site-config";
 
 export const metadata: Metadata = {
   title: "Privacy Policy — Seazn Club",
@@ -10,6 +11,7 @@ export const metadata: Metadata = {
 };
 
 export default function PrivacyPage() {
+  const { host, privacyEmail } = siteConfig();
   return (
     <>
       <MarketingNav />
@@ -20,7 +22,7 @@ export default function PrivacyPage() {
 
           <section>
             <h2 className="mb-2 text-lg font-semibold text-slate-800">1. Who we are</h2>
-            <p>Seazn Club ("we", "us") operates the tournament management platform at seazn.club. We are the data controller for personal data processed through the service.</p>
+            <p>Seazn Club ("we", "us") operates the tournament management platform at {host}. We are the data controller for personal data processed through the service.</p>
           </section>
 
           <section>
@@ -33,9 +35,9 @@ export default function PrivacyPage() {
               <li><strong>Usage data:</strong> product analytics events (e.g. "first tournament created", page views) collected via PostHog, only with your consent. Withdraw anytime by clearing cookies or rejecting the cookie banner.</li>
               <li><strong>Communication preferences:</strong> email suppression list (bounces / complaints).</li>
               <li><strong>Consent records:</strong> when you create an account or submit a competition registration we record the time and policy version of your acceptance, so we can demonstrate it later.</li>
-              <li><strong>Sponsor proof-of-play stills:</strong> when an organisation streams a match with the score overlay added by our servers and one of its sponsors&apos; cards appears on air, we capture one still picture of the stream a moment later. The still can show players. It is kept in private storage with the record of that showing, and is shown to that sponsor through a private report link that the organisation creates and can revoke, and to the organisation&apos;s members who manage its sponsors (its owners and admins), in its Sponsors hub; each view uses a web address that expires within an hour. Deleting the sponsor ends its report links and the hub stops showing its stills, so they are no longer shown to anyone, but they stay with the organisation&apos;s records of its showings. They are kept until the organisation is deleted; to have them removed sooner, contact us at privacy@seazn.club (section 15). A still whose showing was never recorded is deleted within two days after the stream ends.</li>
-              <li><strong>Sponsor proof pictures from the Seazn Club phone app:</strong> when a match is streamed from the phone app and a sponsor&apos;s card appears on air, the app makes one small picture of the score graphics alone: the score, the sponsor&apos;s card, and the team and player names as the stream shows them. Nothing from the camera is in it, so no one at the match and no place can be seen, and nothing else from the phone is in it: not its screen, notifications, other apps or the app&apos;s own controls. It is kept in private storage with the record of that showing, and is shown to that sponsor through a private report link that the organisation creates and can revoke, and to the organisation&apos;s members who manage its sponsors (its owners and admins), in its Sponsors hub; each view uses a web address that expires within an hour. Deleting the sponsor ends its report links and the hub stops showing its pictures, so they are no longer shown to anyone, but they stay with the organisation&apos;s records of its showings. They are kept until the organisation is deleted; to have them removed sooner, contact us at privacy@seazn.club (section 15). A picture whose showing was never recorded is deleted within two days after the stream ends.</li>
-              <li><strong>Sponsor short links:</strong> when someone follows a sponsor&apos;s short link (seazn.club/s/&hellip;), we count the click. To count repeat taps from the same visitor once, we keep a one-way SHA-256 hash of the visitor&apos;s IP address for 30 seconds; for a link that does not exist, we keep the hash for one minute, to limit guessing. The IP address itself is never stored.</li>
+              <li><strong>Sponsor proof-of-play stills:</strong> when an organisation streams a match with the score overlay added by our servers and one of its sponsors&apos; cards appears on air, we capture one still picture of the stream a moment later. The still can show players. It is kept in private storage with the record of that showing, and is shown to that sponsor through a private report link that the organisation creates and can revoke, and to the organisation&apos;s members who manage its sponsors (its owners and admins), in its Sponsors hub; each view uses a web address that expires within an hour. Deleting the sponsor ends its report links and the hub stops showing its stills, so they are no longer shown to anyone, but they stay with the organisation&apos;s records of its showings. They are kept until the organisation is deleted; to have them removed sooner, contact us at {privacyEmail} (section 15). A still whose showing was never recorded is deleted within two days after the stream ends.</li>
+              <li><strong>Sponsor proof pictures from the Seazn Club phone app:</strong> when a match is streamed from the phone app and a sponsor&apos;s card appears on air, the app makes one small picture of the score graphics alone: the score, the sponsor&apos;s card, and the team and player names as the stream shows them. Nothing from the camera is in it, so no one at the match and no place can be seen, and nothing else from the phone is in it: not its screen, notifications, other apps or the app&apos;s own controls. It is kept in private storage with the record of that showing, and is shown to that sponsor through a private report link that the organisation creates and can revoke, and to the organisation&apos;s members who manage its sponsors (its owners and admins), in its Sponsors hub; each view uses a web address that expires within an hour. Deleting the sponsor ends its report links and the hub stops showing its pictures, so they are no longer shown to anyone, but they stay with the organisation&apos;s records of its showings. They are kept until the organisation is deleted; to have them removed sooner, contact us at {privacyEmail} (section 15). A picture whose showing was never recorded is deleted within two days after the stream ends.</li>
+              <li><strong>Sponsor short links:</strong> when someone follows a sponsor&apos;s short link ({host}/s/&hellip;), we count the click. To count repeat taps from the same visitor once, we keep a one-way SHA-256 hash of the visitor&apos;s IP address for 30 seconds; for a link that does not exist, we keep the hash for one minute, to limit guessing. The IP address itself is never stored.</li>
             </ul>
           </section>
 
@@ -67,7 +69,7 @@ export default function PrivacyPage() {
 
           <section>
             <h2 className="mb-2 text-lg font-semibold text-slate-800">6. Online chess: camera video and your Lichess account</h2>
-            <p>When a competition is played online, each player links a Lichess account and plays from a match room on seazn.club with their camera on.</p>
+            <p>When a competition is played online, each player links a Lichess account and plays from a match room on {host} with their camera on.</p>
             <ul className="mt-2 list-disc space-y-1 pl-5">
               <li><strong>Your Lichess account:</strong> we store your Lichess username and the OAuth token you grant us, encrypted at rest. We use the token only to play your online games at Lichess: creating them, sending your moves and reading their state. Unlinking the account deletes the token and asks Lichess to revoke it. The game itself is played at Lichess under your own account, and Lichess&rsquo;s privacy policy applies to it.</li>
               <li><strong>Your camera:</strong> during a match your camera video is carried by Cloudflare RealtimeKit (see the <Link href="/legal/sub-processors" className="text-purple-600 underline">sub-processors list</Link>). Your opponent can&rsquo;t see your camera. The competition&rsquo;s organisers, acting as arbiters, can watch both players&rsquo; cameras live. We do not record the video.</li>
@@ -88,7 +90,7 @@ export default function PrivacyPage() {
             </ul>
             <p className="mt-2"><strong>Disconnecting and revoking access.</strong> An organiser can disconnect the channel at any time from the Streaming page (not while a match is streaming through it). Disconnecting deletes at once everything we stored from YouTube for that channel: the refresh token and stream keys, the broadcast and video ids and titles, the replay links on match pages, the channel id and title, the Google account identifier, and any reconnection of the channel that was started and not finished. One thing is kept: the channel&apos;s entry in your organisation&apos;s list of stream destinations is archived rather than deleted, because the history of earlier streams refers to it, and it keeps a keyed one-way fingerprint of the channel id. It is not the channel id and we cannot turn it back into the channel id, but it would let us tell whether a given channel id is the one it came from. It stays for as long as your organisation&apos;s account exists on Seazn Club. The same applies when we delete a connection that stopped working. Where Seazn Club can still reach YouTube when you disconnect, it also, within a time limit, ends any broadcast of ours that is still running, deletes any broadcast of ours that never went live, and deletes the stream keys it created on your channel; if it cannot (the access was already withdrawn, or YouTube does not answer in time), those stay at YouTube. Finished broadcasts and their videos stay on your channel: they are yours, and we delete only our record of them. Disconnecting also asks Google to revoke the access, unless another connected channel uses the same Google account (revoking would end that channel&apos;s access too) or the stored token cannot be read; the Streaming page tells the organiser when it could not confirm the revoke. You can revoke Seazn Club&apos;s access yourself, at any time, in your Google account&apos;s <a href={GOOGLE_THIRD_PARTY_ACCESS_URL} className="text-purple-600 underline" target="_blank" rel="noopener noreferrer">security settings</a>; the connection then stops working and the deletion described above follows.</p>
             <p className="mt-2"><strong>Cookies and your device.</strong> A recorded match on a public match page can show its replay in YouTube&apos;s player, which is third-party content from YouTube, not part of Seazn Club. Nothing from the player loads until you tap play: before that, only the video&apos;s thumbnail is fetched from YouTube&apos;s image servers. After you tap, Google&apos;s player may store cookies or similar data on your device, under Google&apos;s policy. Fetching the thumbnail and loading the player each send your IP address and browser details to Google. A replay of a video made for kids is a link to YouTube, not a player: nothing is fetched from YouTube for it until you follow the link. See our <Link href="/legal/cookie-policy" className="text-purple-600 underline">Cookie Policy</Link>.</p>
-            <p className="mt-2"><strong>Questions or complaints</strong> about how we handle YouTube data: <a href="mailto:privacy@seazn.club" className="text-purple-600 underline">privacy@seazn.club</a>.</p>
+            <p className="mt-2"><strong>Questions or complaints</strong> about how we handle YouTube data: <a href={`mailto:${privacyEmail}`} className="text-purple-600 underline">{privacyEmail}</a>.</p>
           </section>
 
           <section>
@@ -103,7 +105,7 @@ export default function PrivacyPage() {
               <li><strong>Kept on the phone:</strong> the stream code or scoring link and the app&apos;s settings, in the phone&apos;s secure storage. Forget in the app, or uninstalling it, removes them.</li>
               <li><strong>What the app does not collect:</strong> it has no account, and it does not read the phone&apos;s location, contacts, photos or files, or its advertising identifier. It shows no advertising and holds no third-party analytics or advertising software.</li>
             </ul>
-            <p className="mt-2">Everything the app sends travels encrypted. Questions, or a request to delete data the app sent: <a href="mailto:privacy@seazn.club" className="text-purple-600 underline">privacy@seazn.club</a>.</p>
+            <p className="mt-2">Everything the app sends travels encrypted. Questions, or a request to delete data the app sent: <a href={`mailto:${privacyEmail}`} className="text-purple-600 underline">{privacyEmail}</a>.</p>
           </section>
 
           <section>
@@ -119,7 +121,7 @@ export default function PrivacyPage() {
 
           <section>
             <h2 className="mb-2 text-lg font-semibold text-slate-800">11. Your rights (GDPR)</h2>
-            <p>You have the right to access, correct, or delete your personal data. You can export your data from Settings → Account → Export my data. To exercise other rights, email us at privacy@seazn.club. We respond within 30 days.</p>
+            <p>You have the right to access, correct, or delete your personal data. You can export your data from Settings → Account → Export my data. To exercise other rights, email us at {privacyEmail}. We respond within 30 days.</p>
           </section>
 
           <section>
@@ -139,7 +141,7 @@ export default function PrivacyPage() {
 
           <section>
             <h2 className="mb-2 text-lg font-semibold text-slate-800">15. Contact</h2>
-            <p>Privacy questions: <a href="mailto:privacy@seazn.club" className="text-purple-600 underline">privacy@seazn.club</a></p>
+            <p>Privacy questions: <a href={`mailto:${privacyEmail}`} className="text-purple-600 underline">{privacyEmail}</a></p>
           </section>
         </div>
       </main>

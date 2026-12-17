@@ -1,10 +1,12 @@
 import type { Metadata } from "next";
 import { CodeBlock, ScopeChip } from "@/components/dev-code-block";
 import { routes } from "@/lib/routes";
+import { siteOrigin } from "@/lib/site-origin";
 
 export const metadata: Metadata = { title: "Read standings into a sheet or site" };
 
 export default function ReadStandingsGuide() {
+  const origin = siteOrigin();
   return (
     <article className="mx-auto max-w-3xl px-4 py-12">
       <h1 className="text-3xl font-bold tracking-tight text-slate-900">
@@ -23,7 +25,7 @@ export default function ReadStandingsGuide() {
         dashboard URL (<code className="font-mono text-sm">{routes.publicHub("<org>", "<competition>", "<division>")}</code>):
       </p>
       <CodeBlock title="public standings">{`
-curl https://seazn.club/api/v1/public/orgs/riverside/competitions/summer-league/divisions/mens-a/standings
+curl ${origin}/api/v1/public/orgs/riverside/competitions/summer-league/divisions/mens-a/standings
 `}</CodeBlock>
 
       <h2 className="mt-8 text-xl font-semibold text-slate-900">
@@ -31,11 +33,11 @@ curl https://seazn.club/api/v1/public/orgs/riverside/competitions/summer-league/
       </h2>
       <CodeBlock title="private standings">{`
 # stages of a division
-curl https://seazn.club/api/v1/divisions/$DIVISION_ID/stages \\
+curl ${origin}/api/v1/divisions/$DIVISION_ID/stages \\
   -H "Authorization: Bearer sc_your_key"
 
 # standings snapshot of a stage
-curl https://seazn.club/api/v1/stages/$STAGE_ID/standings \\
+curl ${origin}/api/v1/stages/$STAGE_ID/standings \\
   -H "Authorization: Bearer sc_your_key"
 `}</CodeBlock>
 
@@ -58,11 +60,11 @@ curl https://seazn.club/api/v1/stages/$STAGE_ID/standings \\
       </p>
       <CodeBlock title="pools of a stage">{`
 # the pools (empty for a league, a knockout or a group of one pool)
-curl https://seazn.club/api/v1/stages/$STAGE_ID/pools \\
+curl ${origin}/api/v1/stages/$STAGE_ID/pools \\
   -H "Authorization: Bearer sc_your_key"
 
 # one pool's table, by the id /pools gave you
-curl "https://seazn.club/api/v1/stages/$STAGE_ID/standings?pool_id=$POOL_ID" \\
+curl "${origin}/api/v1/stages/$STAGE_ID/standings?pool_id=$POOL_ID" \\
   -H "Authorization: Bearer sc_your_key"
 `}</CodeBlock>
 
@@ -74,7 +76,7 @@ curl "https://seazn.club/api/v1/stages/$STAGE_ID/standings?pool_id=$POOL_ID" \\
       <CodeBlock title="Code.gs">{`
 function pullStandings() {
   const res = UrlFetchApp.fetch(
-    "https://seazn.club/api/v1/stages/" + STAGE_ID + "/standings",
+    "${origin}/api/v1/stages/" + STAGE_ID + "/standings",
     { headers: { Authorization: "Bearer " + KEY } });
   const rows = JSON.parse(res.getContentText()).data.rows;
   const sheet = SpreadsheetApp.getActiveSheet();
@@ -87,7 +89,7 @@ function pullStandings() {
       <h2 className="mt-8 text-xl font-semibold text-slate-900">TypeScript</h2>
       <CodeBlock title="standings.ts">{`
 const res = await fetch(
-  \`https://seazn.club/api/v1/stages/\${stageId}/standings\`,
+  \`${origin}/api/v1/stages/\${stageId}/standings\`,
   { headers: { Authorization: \`Bearer \${process.env.SEAZN_KEY}\` } },
 );
 const body = await res.json();

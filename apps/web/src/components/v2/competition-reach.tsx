@@ -17,6 +17,7 @@
 import { Check, Clock, Lock, Minus } from "lucide-react";
 import Link from "@/components/ui/console-link";
 import { useMsg } from "@/components/i18n/dict-provider";
+import { siteHost } from "@/lib/site-origin";
 import type { MessageKey } from "@/lib/messages";
 import {
   competitionReach,
@@ -108,7 +109,7 @@ export function CompetitionReach({
         {REACH_AUDIENCES.map((audience) => {
           const state = reach[audience];
           const { Icon, disc } = MARK[state];
-          const label = msg(AUDIENCE_KEY[audience]);
+          const label = msg(AUDIENCE_KEY[audience], { host: siteHost() });
           return (
             <li
               key={audience}

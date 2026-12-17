@@ -1,9 +1,10 @@
 import "server-only";
 // Shared satori frame for every share card (v3/10 #1): court slab, accent
-// keel, org masthead, seazn.club footer. ImageResponse supports flexbox
+// keel, org masthead, site-host footer. ImageResponse supports flexbox
 // only — every div declares display:flex.
 import type { OgTheme } from "./model";
 import { drawableImage } from "./drawable";
+import { siteConfig } from "@/lib/site-config";
 
 export const OG_SIZE = { width: 1200, height: 630 };
 
@@ -97,7 +98,7 @@ export function CardFrame({
         }}
       >
         <div style={{ display: "flex" }}>{tagline}</div>
-        <div style={{ display: "flex", fontWeight: 700, color: theme.ink }}>seazn.club</div>
+        <div style={{ display: "flex", fontWeight: 700, color: theme.ink }}>{siteConfig().host}</div>
       </div>
     </div>
   );

@@ -8,7 +8,7 @@
 //   • a sponsor uuid — the boards' links, `/s/<sponsorId>?f=<fixtureId>&src=match|site`; an absent or unknown tag reads
 //     as `unknown`, and so does `src=stream` (owner ruling R7 "a", 2026-10-31: no link prints it, so a link claiming it
 //     is hand-made);
-//   • a short code (R7) — what the stream prints, `seazn.club/s/<code>`; the code IS the tag (that sponsor, that
+//   • a short code (R7) — what the stream prints, `<host>/s/<code>`; the code IS the tag (that sponsor, that
 //     fixture, `stream`), so its query string is ignored. A viewer may type it in lowercase (a phone keyboard does):
 //     ASCII letters fold to uppercase, which is injective because the alphabet has no 0/O, 1/I/L pairs.
 // The four sources are the V492 CHECK on `sponsor_clicks.source` (`lib/__tests__/sponsor-clicks.test.ts` reads it back).

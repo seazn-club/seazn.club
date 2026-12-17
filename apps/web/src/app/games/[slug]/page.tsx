@@ -30,8 +30,8 @@ export async function generateMetadata({
   return {
     title,
     description: game.description,
-    // Canonical always on the apex domain so games.seazn.club doesn't split SEO.
-    alternates: { canonical: `https://seazn.club/games/${slug}` },
+    // Canonical always on the site's own origin, so the games. subdomain doesn't split SEO.
+    alternates: { canonical: `${siteOrigin()}/games/${slug}` },
     // This page defines its own openGraph key, which REPLACES (not merges
     // with) the root layout's openGraph — see games/page.tsx's comment for
     // the full reasoning. Without this, sharing a game (e.g. the WhatsApp
@@ -39,7 +39,7 @@ export async function generateMetadata({
     openGraph: {
       title,
       description: game.description,
-      url: `https://seazn.club/games/${slug}`,
+      url: `${siteOrigin()}/games/${slug}`,
     },
   };
 }

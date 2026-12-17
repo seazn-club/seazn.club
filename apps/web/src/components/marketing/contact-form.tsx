@@ -307,7 +307,7 @@ export function ContactForm({ initialTopic, prefill, lang }: ContactFormProps) {
               would read as nothing happening. */}
           {phase === "error" ? (
             <p role="alert" className="mt-4 rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700" data-testid="contact-error">
-              {t("contact.sendError")}
+              {t("contact.sendError", { supportEmail: CONTACT_EMAIL })}
             </p>
           ) : null}
 

@@ -2,8 +2,25 @@
 // key-scoped surface + the public tag. Session-only operations must never
 // leak into it, and every published operation carries its scope and at least
 // one example.
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { buildOpenApiDocument } from "../openapi";
+import { ALT_HOST, ALT_ORIGIN, stubOrigin } from "@/lib/__tests__/_site-fixtures";
+
+describe("the document names the site's origin", () => {
+  afterEach(() => vi.unstubAllEnvs());
+
+  it("title, server and the TV-link summary follow the configured origin, and an explicit origin wins", () => {
+    stubOrigin(ALT_ORIGIN);
+    const served = buildOpenApiDocument() as { info: { title: string }; servers: unknown; paths: Record<string, Record<string, { summary: string }>> };
+    expect(served.info.title).toBe(`${ALT_HOST} platform API`);
+    expect(served.servers).toEqual([{ url: ALT_ORIGIN }]);
+    expect(served.paths["/api/v1/competitions/{id}/tv-links"]!.get!.summary).toContain(`${ALT_HOST}/tv/{code}`);
+
+    const given = buildOpenApiDocument({ published: true, origin: "https://given.example.test" }) as { info: { title: string }; servers: unknown };
+    expect(given.info.title).toBe("given.example.test platform API");
+    expect(given.servers).toEqual([{ url: "https://given.example.test" }]);
+  });
+});
 
 type Op = Record<string, unknown> & {
   "x-required-scope"?: string;

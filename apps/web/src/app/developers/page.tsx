@@ -1,8 +1,10 @@
 import Link from "next/link";
 import { ArrowRight, BookOpen, KeyRound, ScrollText } from "lucide-react";
 import { CodeBlock, ScopeChip } from "@/components/dev-code-block";
+import { siteOrigin } from "@/lib/site-origin";
 
 export default function DevelopersPage() {
+  const origin = siteOrigin();
   return (
     <div className="mx-auto max-w-6xl px-4 py-12">
       {/* Hero */}
@@ -23,7 +25,7 @@ export default function DevelopersPage() {
       <CodeBlock title="60-second start">{`
 # 1. Create a key in Org settings → Platform API (Pro)
 # 2. Read your competitions
-curl https://seazn.club/api/v1/competitions \\
+curl ${origin}/api/v1/competitions \\
   -H "Authorization: Bearer sc_your_key"
 
 # → { "ok": true, "data": { "items": [...] }, "requestId": "…" }

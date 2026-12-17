@@ -512,7 +512,7 @@ function makeTransport(auth: PadAuthMode, init: TransportInit = {}): PadTranspor
     // which is a lie the scorer cannot act on.
     // W1 (2026-09-22) — a 403 whose body is NOT our envelope did not come
     // from our server at all. It is an edge challenge: verified live on the
-    // `seazn.club` zone (`security_level: "medium"`, `browser_check: "on"`,
+    // production host's zone (`security_level: "medium"`, `browser_check: "on"`,
     // and NO WAF custom ruleset, so nothing skips `/api/`). Cloudflare's own
     // docs: a challenge "interrupts the request flow by returning a full
     // HTML page … This mechanism fails when the browser expects a non-HTML

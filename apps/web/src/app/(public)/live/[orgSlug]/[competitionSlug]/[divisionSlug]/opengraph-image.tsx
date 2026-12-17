@@ -11,6 +11,7 @@ import { BRACKET_KINDS, decisiveStageOf, divisionTitle } from "@/server/public-s
 import type { StandingsSnapshotRow } from "@/server/public-site/data";
 import { toLocale } from "@/lib/i18n-constants";
 import { getDictionary, t } from "@/lib/i18n";
+import { siteConfig } from "@/lib/site-config";
 
 export const size = OG_SIZE;
 export const contentType = "image/png";
@@ -52,7 +53,7 @@ export default async function Image({ params }: Props) {
   // org's logo points at — and would draw an uploaded `.webp` as an empty box.
   const logo = await posterImageDataUrl(data?.org.logo);
   const model = standingsCardModel({
-    orgName: data?.org.name ?? "seazn.club",
+    orgName: data?.org.name ?? siteConfig().host,
     competitionName: data?.competition.name ?? "",
     divisionName: data?.division.name ?? t(dict, "og.division"),
     logo,
@@ -123,7 +124,7 @@ export default async function Image({ params }: Props) {
                 color: theme.muted,
               }}
             >
-              {t(dict, model.fallbackKey, { brand: "seazn.club" })}
+              {t(dict, model.fallbackKey, { brand: siteConfig().host })}
             </div>
           ) : (
             model.rows.map((row, i) => (

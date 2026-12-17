@@ -1,6 +1,7 @@
 import { panel, paragraph, renderEmail } from "./compose";
 import { escapeHtml, money } from "./shared";
 import { t, type Dict } from "@/lib/i18n";
+import { siteConfig } from "@/lib/site-config";
 
 export interface SponsorDisputeAlertArgs {
   orgName: string;
@@ -42,7 +43,7 @@ export function sponsorDisputeAlertTemplate(
           t(dict, "sponsorDisputeAlert.panelTitle"),
           t(dict, "sponsorDisputeAlert.panelBody"),
         ),
-      footerNote: t(dict, "sponsorDisputeAlert.footer", { orgName: opts.orgName }),
+      footerNote: t(dict, "sponsorDisputeAlert.footer", { orgName: opts.orgName, host: siteConfig().host }),
     }),
     text:
       t(dict, "sponsorDisputeAlert.textLine", {

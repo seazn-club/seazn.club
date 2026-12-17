@@ -160,11 +160,11 @@ test.describe("W6 dead lines never take a court", () => {
       for (const f of voided) await expect(page.getByTestId(`mh-match-${f.id}`), `hub ${tab}: the void line has no card`).toHaveCount(0);
       await expectNoHorizontalScroll(page);
     }
-    // The calendar feed: an event per ordinary line (keyed on the fixture id, UID:<id>@seazn.club), and none for the void line.
+    // The calendar feed: an event per ordinary line (keyed on the fixture id, UID:<id>@<host>), and none for the void line.
     const feed = await request.get(`${base}/calendar.ics`);
     expect(feed.status(), "the calendar feed answers").toBe(200);
     const ics = await feed.text();
-    expect(ics, "positive pair: an ordinary line is an event").toContain(`UID:${real!.id}@seazn.club`);
+    expect(ics, "positive pair: an ordinary line is an event").toContain(`UID:${real!.id}@`);
     for (const f of voided) expect(ics.includes(f.id), `${f.ext_key}: no calendar event for the void line`).toBe(false);
     // Its match page is Not found, the answer any unknown fixture gets; an ordinary line's page is there.
     for (const f of voided) {

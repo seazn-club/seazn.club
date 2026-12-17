@@ -2,8 +2,9 @@
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import fc from "fast-check";
+import { ALT_HOSTNAME, ALT_ORIGIN, stubOrigin } from "./_site-fixtures";
 import {
   isReservedSlug,
   buildIcs,
@@ -82,6 +83,17 @@ describe("ICS feed (doc 09 §2)", () => {
     expect(ics).toContain("SUMMARY:Tigers vs Lions\\; Semi\\, final");
     expect(ics).toContain("UID:fx-1@seazn.club");
     expect(ics.endsWith("END:VCALENDAR\r\n")).toBe(true);
+  });
+
+  it("PRODID and UID carry the configured origin's hostname", () => {
+    stubOrigin(ALT_ORIGIN);
+    try {
+      const ics = buildIcs("U16 T20", [event]);
+      expect(ics).toContain(`PRODID:-//${ALT_HOSTNAME}//public-dashboard//EN`);
+      expect(ics).toContain(`UID:fx-1@${ALT_HOSTNAME}`);
+    } finally {
+      vi.unstubAllEnvs();
+    }
   });
 
   it("folds lines longer than 75 octets with a leading space", () => {

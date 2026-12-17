@@ -229,7 +229,8 @@ test.describe("RS003 public registration API", () => {
     expect(body).toContain("BEGIN:VCALENDAR");
     expect(body).toContain("CALSCALE:GREGORIAN");
     expect(body).toContain("METHOD:PUBLISH");
-    expect(body).toContain(`UID:registration-${regId}@seazn.club`);
+    // The UID's host is the server's own origin (CI sets none, so it is `localhost`): match up to the `@`.
+    expect(body).toContain(`UID:registration-${regId}@`);
     expect(body.endsWith("END:VCALENDAR\r\n")).toBe(true);
   });
 

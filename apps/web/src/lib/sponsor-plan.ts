@@ -69,7 +69,7 @@ export interface SponsorCard {
    *  (`SponsorPlanInputError` otherwise); an `assignedCards` entry carries whichever the row says. */
   onStream: boolean;
   /** Owner ruling R7: the code `sponsor_short_codes` minted for (sponsor, fixture), which the card prints as
-   *  `seazn.club/s/<code>`. Absent ⇒ the card prints nothing link-like (a sponsor with no URL gets none). S5 mints it. */
+   *  `<host>/s/<code>`. Absent ⇒ the card prints nothing link-like (a sponsor with no URL gets none). S5 mints it. */
   shortCode?: string;
 }
 export interface SponsorPlanAiring {

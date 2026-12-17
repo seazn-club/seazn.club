@@ -156,7 +156,7 @@ export async function v3ContentApiSuite(
 
   // Embeds (PROMPT-39 #4): pro renders, and sponsors (#5) reach the dashboard.
   const embed = await html(newSession(), `/embed/divisions/${divData.id}/standings`);
-  check("v3: embed renders on pro", embed.status === 200 && embed.body.includes("seazn.club"));
+  check("v3: embed renders on pro", embed.status === 200 && embed.body.includes("/start?utm_source=embed"));
   // R4 fix batch 3 (m9): sponsors live in the `sponsors` table only. The org PATCH's legacy `sponsors` arm (the
   // branding-blob writer) is gone, so the route refuses it like any unknown key: a 400. That the blob is never read is
   // the m9 unit test's (usecases/__tests__/sponsors.test.ts), so no page check follows.

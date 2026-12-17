@@ -1,4 +1,4 @@
-// Engine split 2b, Task A1: seazn.club installs the engine from GitHub Packages, `"@seazn/engine":
+// Engine split 2b, Task A1: this repo installs the engine from GitHub Packages, `"@seazn/engine":
 // "npm:@seazn-club/seazn-engine@^X.Y.Z"` (a caret range on the registry alias; which release is the engine-release bump's business, so
 // no version literal is pinned here), and packages/engine has left the workspace. Three pins:
 //

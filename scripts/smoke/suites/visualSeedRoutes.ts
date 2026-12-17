@@ -32,7 +32,7 @@ import { type Session, newSession, check, tag, ledger, timedFixture, html, v1, v
  * deciding, hence 2-1.
  *
  * Distinct from the pro-path embed check in `v3ContentApiSuite` below, which
- * asserts only that the widget renders the attribution string ("seazn.club")
+ * asserts only that the widget renders the attribution link (`/start?utm_source=embed`)
  * on a division that has no standings at all.
  */
 export async function visualSeedRoutesSuite(owner: Session, orgSlug: string): Promise<void> {

@@ -10,6 +10,7 @@ import {
   setEntitlementOverrideSql,
   setOrgPlanBySql,
   withDb,
+  hostText,
 } from "../helpers";
 import { dismissConsent, freshOrg } from "../directory-kit";
 import { uiEn, fill } from "../match-room-kit";
@@ -411,7 +412,7 @@ for (const width of [1280, 1024, 768, 320] as const) {
     // ... and the two other places the form speaks of reach keep their promise while a slot is free: the line under the segments, and a
     // Showcase switch that can be turned on.
     const consequence = form.getByTestId("visibility-consequence");
-    const showcase = form.getByRole("switch", { name: uiEn["showcase.label"]!, exact: true });
+    const showcase = form.getByRole("switch", { name: hostText(uiEn["showcase.label"]!) });
     await expect(consequence, "free slot: Public's line promises the listing").toHaveText(uiEn["visibility.public.consequence"]!);
     await expect(showcase, "free slot: Showcase can be turned on").toBeEnabled();
 

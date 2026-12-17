@@ -95,7 +95,7 @@ export const OUTBOX_KINDS = [
   // off (owner, 2026-11-16), so this is the only notice. Same facts as its six siblings. V524.
   "renewal_action_required",
   // The contact page (owner 2026-11-22), born on the outbox. V575. The message to the contact inbox
-  // (support@seazn.club, a literal address, always English, Reply-To the sender) and the acknowledgement to the sender's typed address;
+  // (support@ on the site's mail domain, one fixed address, always English, Reply-To the sender) and the acknowledgement to the sender's typed address;
   // then the staff alert for a request that was saved but whose two mails could not be queued.
   "contact_request",
   "contact_request_ack",

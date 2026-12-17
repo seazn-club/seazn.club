@@ -44,7 +44,7 @@ export interface PageAuth {
 // Both ends REUSE `safeNextPath`. It is not widened, not relaxed, and not
 // re-implemented: it is the single origin check in this repo, and W1.5 wrote
 // it the way it is because a prefix test on a leading "/" is NOT origin
-// validation — `new URL("/\\evil.com", "https://seazn.club").href` is
+// validation — `new URL("/\\evil.com", <the site origin>).href` is
 // "https://evil.com/", the URL parser having normalised the backslash to a
 // slash in the authority position. Widening reach to an untouched validator
 // is itself a security change, so the reach is exactly two call sites and

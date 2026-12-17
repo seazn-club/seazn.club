@@ -1,6 +1,7 @@
 import { button, panel, paragraph, renderEmail } from "./compose";
 import { escapeHtml, money } from "./shared";
 import { t, type Dict } from "@/lib/i18n";
+import { siteConfig } from "@/lib/site-config";
 
 export interface DisputeLostArgs {
   orgName: string;
@@ -58,7 +59,7 @@ export function disputeLostTemplate(
             : t(dict, "disputeLost.notRecovered"),
         ) +
         button(t(dict, "disputeLost.button"), opts.consoleUrl),
-      footerNote: t(dict, "disputeLost.footer"),
+      footerNote: t(dict, "disputeLost.footer", { host: siteConfig().host }),
     }),
     text:
       t(dict, "disputeLost.textLine", {

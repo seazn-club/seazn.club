@@ -1,6 +1,7 @@
 import { panel, paragraph, renderEmail } from "./compose";
 import { escapeHtml, money } from "./shared";
 import { t, type Dict } from "@/lib/i18n";
+import { siteConfig } from "@/lib/site-config";
 import type { PassKey } from "@/lib/currency";
 import type { DictionaryKey } from "@/lib/i18n-keys";
 
@@ -118,7 +119,7 @@ export function staffDisputeAlertTemplate(
         ) +
         entryLines.map((line) => paragraph(escapeHtml(line))).join("") +
         panel(t(dict, "staffDisputeAlert.panelTitle"), outcome),
-      footerNote: t(dict, "staffDisputeAlert.footer"),
+      footerNote: t(dict, "staffDisputeAlert.footer", { host: siteConfig().host }),
     }),
     text:
       t(dict, "staffDisputeAlert.textLine", { kind: kindLabel, orgName: opts.orgName }) +

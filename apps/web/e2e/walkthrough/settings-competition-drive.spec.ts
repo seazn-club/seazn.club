@@ -8,7 +8,7 @@ import {
   releaseCompetition,
   type SeededOrg,
 } from "../settings-support";
-import { apiJson, TAG } from "../helpers";
+import { apiJson, TAG, hostText } from "../helpers";
 import { routes } from "../../src/lib/routes";
 import { BRAND_PALETTE } from "../../src/lib/brand-palette";
 import {
@@ -82,7 +82,7 @@ const L = {
   ends: ui("compset.ends"),
   save: ui("compset.save"),
   saved: ui("compset.saved"),
-  showcase: ui("showcase.label"),
+  showcase: hostText(ui("showcase.label")),
   brandingTab: ui("compset.tab.branding"),
   youthTitle: ui("visibility.youth.title"),
   youthConfirm: ui("visibility.youth.confirm"),

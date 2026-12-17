@@ -12,7 +12,8 @@ import { billingSettingsLink } from "@/server/usecases/billing-groups";
 import { captureOrigin } from "@/server/usecases/capture-phone";
 import { fallbackOrigin } from "@/server/usecases/registrations/lookups";
 import { sponsorEmailOrigin } from "@/server/usecases/sponsors";
-import { ALT_HOST, ALT_ORIGIN, stubOrigin } from "./_site-fixtures";
+import { ALT_HOST, ALT_HOSTNAME, ALT_ORIGIN, stubOrigin } from "./_site-fixtures";
+import common from "@/dictionaries/en/common.json";
 
 // `next/headers` reads a request scope that a unit test does not have: stand in for the forwarded headers the RSC twin reads.
 const forwarded = vi.hoisted(() => ({ host: "h.example.test" }));
@@ -98,5 +99,24 @@ describe("sponsorLinkHost", () => {
     // Only the server-side variable set: this reader cannot see it.
     vi.stubEnv("OAUTH_BASE_URL", ALT_ORIGIN);
     expect(sponsorLinkHost()).toBe("localhost:3000");
+  });
+});
+
+describe("mail addresses and host text follow the configured origin", () => {
+  // Module-level constants are fixed at import, so each module is imported fresh under the stubbed origin.
+  it("the contact inbox, the Lichess user agent and the paywall copy name the configured host", async () => {
+    stubOrigin(ALT_ORIGIN);
+    vi.resetModules();
+    const { CONTACT_EMAIL } = await import("@/lib/contact");
+    const { SUPPORT_EMAIL } = await import("@/lib/site-config");
+    const { CONTACT_INBOX } = await import("@/server/usecases/contact");
+    const { LICHESS_USER_AGENT } = await import("@/lib/oauth");
+    const { featureReason } = await import("@/lib/feature-copy");
+
+    expect(CONTACT_EMAIL).toBe(`support@${ALT_HOSTNAME}`);
+    expect(SUPPORT_EMAIL).toBe(CONTACT_EMAIL);
+    expect(CONTACT_INBOX).toBe(CONTACT_EMAIL);
+    expect(LICHESS_USER_AGENT).toBe(`${common["app.name"]} (${ALT_ORIGIN})`);
+    expect(featureReason("discovery.listed")).toContain(ALT_HOST);
   });
 });

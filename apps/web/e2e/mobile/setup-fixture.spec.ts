@@ -19,6 +19,7 @@ import {
   setBoolEntitlementOverrideSql,
   overflowingIn,
   waitForDivisionBody,
+  hostText,
 } from "../helpers";
 import { uiEn } from "../match-room-kit";
 import { dismissConsent, freshOrg } from "../directory-kit";
@@ -1312,14 +1313,14 @@ test("Match Day C8: the New competition form and the first-division screen hold 
   await form.getByLabel(new RegExp(`^${uiEn["comp.wizard.endsOn"]}`)).fill("2030-12-31");
   const publicSegment = form.locator("label").filter({ has: page.getByRole("radio", { name: vis("public"), exact: true }) });
   await publicSegment.click();
-  const showcase = form.getByRole("switch", { name: uiEn["showcase.label"]!, exact: true });
+  const showcase = form.getByRole("switch", { name: hostText(uiEn["showcase.label"]!) });
   await expect(showcase).toBeEnabled();
   await assertTapFloor(form.getByTestId("showcase-optin").locator("label").first(), "Showcase row");
   await showcase.check();
   const allows = form.getByText(uiEn["comp.wizard.showcase.allows"]!, { exact: true });
   await assertTapFloor(allows, "What this allows");
   await allows.click();
-  await expect(form.getByText(uiEn["showcase.consent"]!)).toBeVisible();
+  await expect(form.getByText(hostText(uiEn["showcase.consent"]!))).toBeVisible();
   await expect(form.getByTestId("competition-reach").locator("li[data-audience]")).toHaveCount(5);
   await holds("Public + showcase + consent open");
   // axe on the richest state of the form: the radio group, the switch, the

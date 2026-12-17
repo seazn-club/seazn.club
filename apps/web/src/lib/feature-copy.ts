@@ -2,6 +2,11 @@
 // Isomorphic on purpose: the 402 handlers (server) and <UpgradeGate> (client)
 // read the same map so the paywall reason is identical everywhere.
 
+import { siteHost } from "@/lib/site-origin";
+
+// `siteHost()`, not site-config's SITE_HOST: this file ships in the browser bundle (the gates read it).
+const HOST = siteHost();
+
 export const FEATURE_REASONS: Record<string, string> = {
   // Structure & scale
   "embeds.enabled": "Embedding live widgets on your own website is on Pro and the Event Pass.",
@@ -168,7 +173,7 @@ export const FEATURE_REASONS: Record<string, string> = {
   // logo half is still true — `branding` is free on every plan (V310) — and is
   // worded as "not affected", NOT "works on every plan": that phrase is the free-claim vocabulary
   // `freeClaimFaults` reads, and it would judge THIS key's sentence as a claim that the badge's removal is free.
-  "dashboard.branding": "Removing the seazn.club badge is switched on by our team for one organisation (Contact us) — your own club logo is not affected.",
+  "dashboard.branding": `Removing the ${HOST} badge is switched on by our team for one organisation (Contact us) — your own club logo is not affected.`,
   // V397 (entitlements v18 W2 T17): the accent colour used to ride
   // `dashboard.branding` above, which is why it went dark for Pro when badge
   // removal became staff-granted. It is a plain Pro feature and `featurePlan`
@@ -253,9 +258,9 @@ export const FEATURE_REASONS: Record<string, string> = {
   "sponsors.monetize":
     "Selling priced sponsorship packages is on Pro and the Event Pass — showing sponsor logos is free on every plan.",
   // Discovery showcase (doc 15 §5)
-  "discovery.listed": "Showcasing on seazn.club is switched off for this organisation.",
+  "discovery.listed": `Showcasing on ${HOST} is switched off for this organisation.`,
   "discovery.featured": "The featured showcase row is a Pro perk.",
-  "discovery.branding": "Card tagline and hero image on seazn.club are a Pro feature.",
+  "discovery.branding": `Card tagline and hero image on ${HOST} are a Pro feature.`,
   "news.auto": "Auto-drafted result posts are on Pro and the Event Pass.",
 };
 
@@ -371,7 +376,7 @@ export function publicDashboardsReason(limit: number | null): string {
 // not a bigger set.
 //
 // V396 (entitlements v18 W2 T15, owner ruling 2026-09-03) adds the SECOND key.
-// `dashboard.branding` — removing the "Powered by seazn.club" badge — moved to
+// `dashboard.branding` — removing the "Powered by <host>" badge — moved to
 // false on Pro, so no self-serve plan grants it any more and it satisfies the
 // rule above exactly as `api.write` does. Leaving it out would have pointed a
 // Pro subscriber at a "Go Pro" upgrade for something Pro no longer includes,
