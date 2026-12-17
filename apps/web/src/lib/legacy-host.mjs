@@ -20,7 +20,7 @@ const escapedApex = LEGACY_APEX.replaceAll(".", "\\.");
 // Old host -> new origin. The destinations are constants, never read from the request. First match wins, so `stg.` comes
 // before the apex's rule, which also takes `www.`, `games.` and any other subdomain.
 const HOSTS = [
-  { old: `stg\\.${escapedApex}`, origin: `https://stg.${NEW_APEX}` },
+  { old: `(?:[a-z0-9-]+\\.)*stg\\.${escapedApex}`, origin: `https://stg.${NEW_APEX}` },
   { old: `(?:[a-z0-9-]+\\.)*${escapedApex}`, origin: `https://${NEW_APEX}` },
 ];
 

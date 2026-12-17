@@ -107,7 +107,7 @@ export async function fixturesOf(stageId: string): Promise<TruthFx[]> {
   return sql<TruthFx[]>`
     select f.id, f.round_no, f.seq_in_round, f.status, f.home_entrant_id as home, f.away_entrant_id as away,
            array(select em.person_id from entrant_members em
-                 where em.entrant_id in (f.home_entrant_id, f.away_entrant_id)) as people
+                 where em.entrant_id in (f.home_entrant_id, f.away_entrant_id) order by em.person_id) as people
     from fixtures f where f.stage_id = ${stageId} order by f.round_no, f.seq_in_round`;
 }
 
