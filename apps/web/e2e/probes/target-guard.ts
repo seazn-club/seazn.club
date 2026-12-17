@@ -5,7 +5,7 @@
 // testMatch is `*.spec.ts`.
 
 /** The hosts a probe may write to without the override: stg, its Fly app, and a local server. */
-export const PROBE_WRITE_HOSTS: readonly string[] = ["stg.seazn.club", "seazn-club-stg.fly.dev", "localhost", "127.0.0.1", "[::1]"];
+export const PROBE_WRITE_HOSTS: readonly string[] = ["stg.seaznsports.com", "stg.seazn.club", "seazn-club-stg.fly.dev", "localhost", "127.0.0.1", "[::1]"];
 
 /** Why a probe must not write to `base`, or null when it may. `base` unset is Playwright's default (playwright.config.ts:
  *  `http://localhost:3000`). A base that is not a URL names no host and is refused even with the override. */
