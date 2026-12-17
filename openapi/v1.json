@@ -1,13 +1,13 @@
 {
   "openapi": "3.1.0",
   "info": {
-    "title": "seazn.club platform API",
+    "title": "seaznsports.com platform API",
     "version": "1.0.0",
     "description": "Versioned REST API (design doc engine/08). Every response is `{ ok, data | error, requestId }`. Additive changes land in place; breaking changes move to /api/v2 with Sunset headers on deprecation. Any route can answer `503 TEMPORARILY_UNAVAILABLE` with a `Retry-After` (a database blip, not a bug): a write that carries an `idempotency_key` may be sent again unchanged after that many seconds."
   },
   "servers": [
     {
-      "url": "https://seazn.club"
+      "url": "https://seaznsports.com"
     }
   ],
   "tags": [
@@ -66981,7 +66981,7 @@
     },
     "/api/v1/competitions/{id}/tv-links": {
       "get": {
-        "summary": "The Screens panel's read model (editor session only; private, no-store): the courts that could take a screen (every court holding one of the competition's matches, plus any court that already has a live screen link), in venue then court order, each with its live link or null, the competition's one live wall link or null, and its one live slideshow link or null with `division_ids` (the divisions it shows; null is every one). `divisions` lists what those ticks choose from: every division that is not archived, oldest first. A link carries the 8-character `code` of `seazn.club/tv/{code}` and its scoring-QR switch, read back from the link (off by default, never on for a wall or a slideshow). Revoked links are not listed. A competition with no court holding a match lists no court",
+        "summary": "The Screens panel's read model (editor session only; private, no-store): the courts that could take a screen (every court holding one of the competition's matches, plus any court that already has a live screen link), in venue then court order, each with its live link or null, the competition's one live wall link or null, and its one live slideshow link or null with `division_ids` (the divisions it shows; null is every one). `divisions` lists what those ticks choose from: every division that is not archived, oldest first. A link carries the 8-character `code` of `seaznsports.com/tv/{code}` and its scoring-QR switch, read back from the link (off by default, never on for a wall or a slideshow). Revoked links are not listed. A competition with no court holding a match lists no court",
         "tags": [
           "competitions"
         ],

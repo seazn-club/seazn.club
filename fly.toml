@@ -2,7 +2,7 @@ app = "seazn-club-prod"
 primary_region = "lhr"
 
 [env]
-  OAUTH_BASE_URL = "https://seazn.club"
+  OAUTH_BASE_URL = "https://seaznsports.com"
 
 [build]
   # NEXT_PUBLIC_* vars baked into bundle at build time — not secrets.
@@ -10,12 +10,12 @@ primary_region = "lhr"
     NEXT_PUBLIC_SUPABASE_URL          = "https://mdkqvykjsnjmuzdhygxd.supabase.co"
     NEXT_PUBLIC_SUPABASE_ANON_KEY     = "sb_publishable_IKT-7qoQhOKPbV2VcxK3-A_vY8939Rw"
     NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY = "pk_live_51C2ImvAy22H0xqqxgyR2ApR8e7CmW5JFy2abbBFvk3bWPeL69Hk446YoOc1PO0G6c68i0QUcOzmj2tWGwDTZSVPf00lL1B0gIF"
-    NEXT_PUBLIC_BASE_URL              = "https://seazn.club"
+    NEXT_PUBLIC_BASE_URL              = "https://seaznsports.com"
     NEXT_PUBLIC_POSTHOG_KEY            = "phc_ACmj7g38QKBUqi6dEtY25ccDJQfHKRotSS8RSedXAbdb"
     NEXT_PUBLIC_POSTHOG_HOST           = "https://eu.posthog.com"
-    # PostHog managed reverse proxy (CNAME g.seazn.club, proxied by Cloudflare).
+    # PostHog managed reverse proxy (CNAME g.seaznsports.com, proxied by Cloudflare).
     # Not set in fly.stg.toml: stg keeps the /ingest rewrite.
-    NEXT_PUBLIC_POSTHOG_API_HOST       = "https://g.seazn.club"
+    NEXT_PUBLIC_POSTHOG_API_HOST       = "https://g.seaznsports.com"
     # Revshare affiliate tracking: "1" = load the tracking script on affiliate landings (public pages with ?via= / ?ref=,
     # apps/web/src/lib/revshare-script.ts), capture ref_codes, report sales.
     NEXT_PUBLIC_REVSHARE_ENABLED       = "1"

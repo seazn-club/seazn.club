@@ -253,7 +253,7 @@ jobs:
         timeout-minutes: 2
         run: node --experimental-strip-types scripts/indexnow-submit.ts
         env:
-          INDEXNOW_ORIGIN: https://seazn.club
+          INDEXNOW_ORIGIN: https://seaznsports.com
 
       - name: Report machine count
         if: always()

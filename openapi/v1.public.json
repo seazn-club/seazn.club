@@ -1,13 +1,13 @@
 {
   "openapi": "3.1.0",
   "info": {
-    "title": "seazn.club platform API",
+    "title": "seaznsports.com platform API",
     "version": "1.0.0",
     "description": "Versioned REST API (design doc engine/08). Every response is `{ ok, data | error, requestId }`. Additive changes land in place; breaking changes move to /api/v2 with Sunset headers on deprecation. Any route can answer `503 TEMPORARILY_UNAVAILABLE` with a `Retry-After` (a database blip, not a bug): a write that carries an `idempotency_key` may be sent again unchanged after that many seconds.\n\nAuthenticate with an API key (`Authorization: Bearer sc_…`, created in org settings — Pro). Keys carry a scope — `read`, `score` or `manage`; each operation lists its requirement as `x-required-scope`. Keys are rate-limited per minute (60 rpm, 300 rpm on Pro) with `X-RateLimit-*` headers on every response. The `public` tag needs no key at all."
   },
   "servers": [
     {
-      "url": "https://seazn.club"
+      "url": "https://seaznsports.com"
     }
   ],
   "tags": [
