@@ -15,13 +15,13 @@ The **New competition** page opens on a gallery of ready-made formats such as **
 
 ## Fill it in
 
-![The New competition form filled in: the name Spring Open, both dates, Who can see this with Public chosen, the Showcase on seazn.club switch off, and the Create competition button ready.](/help/getting-started/new-competition-form.webp "The New competition form on Start from blank, filled in")
+![The New competition form filled in: the name Spring Open, both dates, Who can see this with Public chosen, the Showcase on seaznsports.com switch off, and the Create competition button ready.](/help/getting-started/new-competition-form.webp "The New competition form on Start from blank, filled in")
 
 1. Type a **Name**. The web address comes from it.
 2. Choose **Starts on** if you know it. You can leave it empty.
 3. Choose **Ends on**. It is required. It fills itself in from the start date, so change it if the event runs longer. An end date before the start date is refused: "The end date cannot be before the start date." and **Create competition** stays off. Neither date can be more than five years from today: the date boxes stop there, and a later date typed in is refused in the same way, with the last day you can choose.
 4. Pick **Who can see this**: **Private**, **Link only** or **Public**. **Public** is already chosen. [Who can see what](/help/sharing/visibility) explains each one.
-5. Switch on **Showcase on seazn.club** only if you want the event featured on the seazn.club home and sport pages.
+5. Switch on **Showcase on seaznsports.com** only if you want the event featured on the seaznsports.com home and sport pages.
 6. Add a **Description** if you like. **Write** and **Preview** show what visitors will read.
 7. Press **Create competition**.
 

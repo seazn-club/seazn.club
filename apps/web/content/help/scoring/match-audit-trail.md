@@ -33,7 +33,7 @@ The public keys are at `/.well-known/seazn-audit-keys`. This is a short Node che
 ```js
 import { createPublicKey, verify } from "node:crypto";
 const audit = /* the downloaded JSON's data */;
-const keys = (await (await fetch("https://seazn.club/.well-known/seazn-audit-keys")).json()).keys;
+const keys = (await (await fetch("https://seaznsports.com/.well-known/seazn-audit-keys")).json()).keys;
 const key = keys.find(k => k.key_id === audit.signature.key_id);
 const msg = `${audit.fixture.id}|${audit.head_hash}|${audit.signature.issued_at}`;
 verify(null, Buffer.from(msg), createPublicKey(key.public_key_pem),
