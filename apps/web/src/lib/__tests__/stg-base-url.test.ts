@@ -28,7 +28,7 @@ function repoRoot(): string {
 }
 
 const ROOT = repoRoot();
-const STG_ORIGIN = "https://stg.seazn.club";
+const STG_ORIGIN = "https://stg.seaznsports.com";
 /** RS007: `registrations-sweep.yml` sweeps production as well as staging, so
  *  a workflow BASE_URL is no longer necessarily the staging one. */
 const PROD_ORIGIN = "https://seazn.club";
@@ -70,7 +70,7 @@ describe("staging base URL", () => {
     // finding nothing. It is proven against a fixture instead, so the scan
     // above still has teeth even while the real answer is empty.
     const PROBE = [
-      "    BASE_URL: https://stg.seazn.club",
+      `    BASE_URL: ${STG_ORIGIN}`,
       "      PLAYWRIGHT_BASE: https://seazn.club",
       "# BASE_URL: https://commented-out.example",
     ].join("\n");
