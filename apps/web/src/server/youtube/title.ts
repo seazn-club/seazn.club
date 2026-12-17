@@ -78,7 +78,7 @@ function fitBytes(s: string, room: number): string | null {
 }
 
 /** The match's facts (already localised, in order: sport and round, competition, venue when present, date and time), a blank
- *  line, the live-score line with the public match URL, a blank line, then ONE footer — "Scored live with Seazn Club · <site>"
+ *  line, the live-score line with the public match URL, a blank line, then ONE footer — "Scored live with Seazn Sports · <site>"
  *  (owner request 2026-10-29: every org gets it, `dashboard.branding` orgs included). Every part is without `<` or `>`.
  *  A match with no public page (`matchUrl` null: a private competition's /live/... URL answers "This link is no longer valid")
  *  carries no live-score line — a viewer is never handed a dead link. Over the 5000 limit the facts give way, the LAST first

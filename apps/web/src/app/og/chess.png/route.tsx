@@ -1,6 +1,6 @@
 // The /sports/chess share card (og:image + twitter:image of that one page; owner, 2026-12-15). Every other
 // page keeps the site-wide card in `app/opengraph-image.tsx`, and this file mirrors its frame: the same 1200x630
-// night slab and gradients, the SEAZN CLUB wordmark, cream type on lime, the lime line with the red ball. The
+// night slab and gradients, the SEAZN SPORTS wordmark, cream type on lime, the lime line with the red ball. The
 // board is plain divs: the default next/og face (Geist Regular, like the root card) has no chess glyphs, and a
 // glyph the face lacks makes satori fetch one from a CDN, server-side, on a public route.
 //
@@ -94,7 +94,7 @@ export function GET() {
           }}
         >
           <span style={{ display: "flex" }}>SEAZN</span>
-          <span style={{ display: "flex", color: LIME }}>CLUB</span>
+          <span style={{ display: "flex", color: LIME }}>SPORTS</span>
         </div>
 
         <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}>

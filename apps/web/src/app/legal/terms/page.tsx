@@ -6,7 +6,7 @@ import { YOUTUBE_TOS_URL } from "@/lib/youtube";
 import { siteConfig } from "@/lib/site-config";
 
 export const metadata: Metadata = {
-  title: "Terms of Service — Seazn Club",
+  title: "Terms of Service — Seazn Sports",
 };
 
 export default function TermsPage() {
@@ -21,12 +21,12 @@ export default function TermsPage() {
 
           <section>
             <h2 className="mb-2 text-lg font-semibold text-slate-800">1. Acceptance</h2>
-            <p>By creating an account or using Seazn Club you agree to these Terms. If you do not agree, do not use the service. These Terms form a binding contract between you and Seazn Club.</p>
+            <p>By creating an account or using Seazn Sports you agree to these Terms. If you do not agree, do not use the service. These Terms form a binding contract between you and Seazn Sports.</p>
           </section>
 
           <section>
             <h2 className="mb-2 text-lg font-semibold text-slate-800">2. Service description</h2>
-            <p>Seazn Club is a tournament management platform for sports clubs, academies, and events. We provide software-as-a-service (SaaS) accessible via the web.</p>
+            <p>Seazn Sports is a tournament management platform for sports clubs, academies, and events. We provide software-as-a-service (SaaS) accessible via the web.</p>
           </section>
 
           <section>
@@ -53,9 +53,9 @@ export default function TermsPage() {
           <section>
             <h2 className="mb-2 text-lg font-semibold text-slate-800">5. Entry-fee chargebacks</h2>
             <ul className="list-disc space-y-1 pl-5">
-              <li>Card entry fees are collected through Stripe Connect and settle to your organisation&apos;s connected Stripe account. Seazn Club acts as merchant of record and manages responses to payment disputes (chargebacks) on your behalf.</li>
+              <li>Card entry fees are collected through Stripe Connect and settle to your organisation&apos;s connected Stripe account. Seazn Sports acts as merchant of record and manages responses to payment disputes (chargebacks) on your behalf.</li>
               <li>Your organisation bears the cost of chargebacks on its entry fees. If a dispute is lost, the disputed amount is recovered from your connected Stripe balance; where the balance cannot cover it, Stripe recovers the difference from your future payouts or linked bank account under its Connect terms.</li>
-              <li>Seazn Club covers Stripe&apos;s dispute fees.</li>
+              <li>Seazn Sports covers Stripe&apos;s dispute fees.</li>
             </ul>
           </section>
 
@@ -77,7 +77,7 @@ export default function TermsPage() {
 
           <section id="youtube-live-streaming">
             <h2 className="mb-2 text-lg font-semibold text-slate-800">8. YouTube live streaming</h2>
-            <p>If you connect a YouTube channel to Seazn Club or use Seazn Club&apos;s YouTube features, you agree to be bound by the <a href={YOUTUBE_TOS_URL} className="text-purple-600 underline" target="_blank" rel="noopener noreferrer">YouTube Terms of Service</a>. Seazn Club uses YouTube API Services; what we access, store, use and share, how to revoke our access and how long we keep anything are in the YouTube section of our <Link href="/legal/privacy#youtube-api-services" className="text-purple-600 underline">Privacy Policy</Link>.</p>
+            <p>If you connect a YouTube channel to Seazn Sports or use Seazn Sports&apos; YouTube features, you agree to be bound by the <a href={YOUTUBE_TOS_URL} className="text-purple-600 underline" target="_blank" rel="noopener noreferrer">YouTube Terms of Service</a>. Seazn Sports uses YouTube API Services; what we access, store, use and share, how to revoke our access and how long we keep anything are in the YouTube section of our <Link href="/legal/privacy#youtube-api-services" className="text-purple-600 underline">Privacy Policy</Link>.</p>
           </section>
 
           <section>
@@ -87,7 +87,7 @@ export default function TermsPage() {
 
           <section>
             <h2 className="mb-2 text-lg font-semibold text-slate-800">10. Limitation of liability</h2>
-            <p>To the maximum extent permitted by law, Seazn Club' total liability for any claim arising from use of the service is limited to the amount you paid us in the 12 months preceding the claim. We are not liable for indirect, incidental, or consequential damages.</p>
+            <p>To the maximum extent permitted by law, Seazn Sports' total liability for any claim arising from use of the service is limited to the amount you paid us in the 12 months preceding the claim. We are not liable for indirect, incidental, or consequential damages.</p>
           </section>
 
           <section>

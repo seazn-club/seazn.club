@@ -1,1 +1,1 @@
-# Seazn Club
+# Seazn Sports

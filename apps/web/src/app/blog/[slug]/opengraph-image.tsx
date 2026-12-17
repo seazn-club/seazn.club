@@ -8,7 +8,7 @@ import { OG_SIZE } from "@/server/og/card";
 import { allBlogPosts, blogPost } from "@/server/blog-content";
 import { siteConfig } from "@/lib/site-config";
 
-export const alt = "Seazn Club Blog";
+export const alt = "Seazn Sports Blog";
 export const size = OG_SIZE;
 export const contentType = "image/png";
 
@@ -43,7 +43,7 @@ export default async function Image({ params }: Props) {
         }}
       >
         <div style={{ display: "flex", alignItems: "center", gap: 14, fontSize: 30, fontWeight: 800, letterSpacing: 2 }}>
-          <span>SEAZN CLUB BLOG</span>
+          <span>SEAZN SPORTS BLOG</span>
           <span style={{ display: "flex", width: 64, height: 6, borderRadius: 3, background: LIME }} />
         </div>
         <div style={{ display: "flex", fontSize: blogOgTitleSize(post.title), fontWeight: 800, lineHeight: 1.12 }}>{post.title}</div>

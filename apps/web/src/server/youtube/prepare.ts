@@ -508,7 +508,7 @@ async function lowestFreeSlot(exec: Tx | typeof sql, ctx: Ctx): Promise<number |
 /** A keyless row's key: a new liveStream, pooled at the lowest free slot. A lost slot (another admission pooled the last one
  *  first) deletes this liveStream and retries the pick once (P3).
  *
- *  The liveStream is named by its POOL SLOT ("Seazn Club · stream key 2", in the org's default locale; owner 2026-10-29) so
+ *  The liveStream is named by its POOL SLOT ("Seazn Sports · stream key 2", in the org's default locale; owner 2026-10-29) so
  *  Studio's key list tells a club's courts apart — never by the match, because the key is reused by later matches. The slot is
  *  only settled inside the transaction below, after the liveStream exists, so the name takes the lowest free slot READ just
  *  before (no lock). If a concurrent admission takes that slot first the stream is pooled at a later slot than its name says: accepted,

@@ -1,4 +1,4 @@
-// R14 (owner 2026-11-29, "agree"): the ONE Seazn mark on the picture — a faint Seazn Club logo, top-right, drawn by
+// R14 (owner 2026-11-29, "agree"): the ONE Seazn mark on the picture — a faint Seazn Sports logo, top-right, drawn by
 // the core on every design and every scene. It replaced the bottom-right "Powered by" badge. R24 (owner 2026-11-29):
 // at 65 % opacity. The file and `LOGO_WATERMARK_OPACITY` live in `@/lib/seazn-logo`, shared with the hall TV screens.
 //

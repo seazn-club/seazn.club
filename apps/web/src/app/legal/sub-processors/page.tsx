@@ -4,7 +4,7 @@ import { MarketingFooter } from "@/components/marketing-footer";
 import { siteConfig } from "@/lib/site-config";
 
 export const metadata: Metadata = {
-  title: "Sub-processors — Seazn Club",
+  title: "Sub-processors — Seazn Sports",
 };
 
 const SUB_PROCESSORS = [
@@ -79,7 +79,7 @@ export default function SubProcessorsPage() {
         <h1 className="mb-2 text-3xl font-bold text-purple-900">Sub-processors</h1>
         <p className="mb-8 text-sm text-slate-400">Last updated: 29 October 2026</p>
         <p className="mb-8 text-sm text-slate-600">
-          Seazn Club uses the following sub-processors to provide the
+          Seazn Sports uses the following sub-processors to provide the
           service. All sub-processors are bound by data processing agreements
           and operate under equivalent data protection standards.
         </p>

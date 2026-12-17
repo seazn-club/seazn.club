@@ -5127,7 +5127,7 @@
     },
     "/api/v1/competitions/{id}/match-day-codes": {
       "post": {
-        "summary": "Mint a Match Day code (capture S4 design §3; editor session only — never an API key, a device link or a Match Day code): one day's QR for the Seazn Club app, scoped to the whole competition, one venue (its courts) or a set of courts, with or without the power to approve draws (`can_approve`) and the power to call matches to courts (`can_call`, Task 8e), each off unless sent true. `day` defaults to today in the competition's zone; `opens_at` / `expires_at` are 00:00 and 24:00 of it there. `url` is the QR's payload, `{origin}/day/md_…`: a credential. 422 for another organisation's venue or court, an empty court list, or a day already over; 503 DEVICE_LINK_KEK_MISSING when the server has no key.",
+        "summary": "Mint a Match Day code (capture S4 design §3; editor session only — never an API key, a device link or a Match Day code): one day's QR for the Seazn Sports app, scoped to the whole competition, one venue (its courts) or a set of courts, with or without the power to approve draws (`can_approve`) and the power to call matches to courts (`can_call`, Task 8e), each off unless sent true. `day` defaults to today in the competition's zone; `opens_at` / `expires_at` are 00:00 and 24:00 of it there. `url` is the QR's payload, `{origin}/day/md_…`: a credential. 422 for another organisation's venue or court, an empty court list, or a day already over; 503 DEVICE_LINK_KEK_MISSING when the server has no key.",
         "tags": [
           "competitions"
         ],

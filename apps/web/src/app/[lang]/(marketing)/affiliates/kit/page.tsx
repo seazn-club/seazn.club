@@ -27,7 +27,7 @@ import { MARKETING_SPAN_KEY } from "@/lib/pricing-cards";
 import { marketingMeta } from "@/lib/seo-meta";
 import { revshareEnabled } from "@/lib/revshare-shared";
 
-// The affiliate kit: posts to copy, clips, screens, share images and the rules, for people recommending Seazn Club. Linked from
+// The affiliate kit: posts to copy, clips, screens, share images and the rules, for people recommending Seazn Sports. Linked from
 // /affiliates and 404s with it (NEXT_PUBLIC_REVSHARE_ENABLED=1), so stg and local never advertise a programme that is not live. Kept
 // out of search results: it is a resource for affiliates, not a landing page.
 //

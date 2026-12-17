@@ -84,8 +84,8 @@ export function drawMasthead(
   // wordmark
   doc.font(FONT.displayBold).fontSize(18).fillColor(PALETTE.cream)
     .text("SEAZN", MARGIN, 16, { continued: true })
-    .fillColor(PALETTE.lime).text(" CLUB", { continued: false });
-  const wordmarkRight = MARGIN + doc.widthOfString("SEAZN") + doc.widthOfString(" CLUB");
+    .fillColor(PALETTE.lime).text(" SPORTS", { continued: false });
+  const wordmarkRight = MARGIN + doc.widthOfString("SEAZN") + doc.widthOfString(" SPORTS");
   // Org logo and org name are ONE right-aligned unit: the logo against the
   // right margin (by its own aspect, capped), the name ending MAST_GAP to its
   // left — never under the logo, never into the wordmark.
@@ -448,7 +448,7 @@ function drawTicket(
   doc.roundedRect(MARGIN, top, w, 44, 10).fill(PALETTE.night);
   doc.font(FONT.displayBold).fontSize(16).fillColor(PALETTE.cream)
     .text("SEAZN", MARGIN + 16, top + 14, { continued: true })
-    .fillColor(PALETTE.lime).text(" CLUB");
+    .fillColor(PALETTE.lime).text(" SPORTS");
   // org identity, top-right of the card header — cut-out tickets lose the
   // page masthead, so each card carries its own org name (mirrors ticket.png).
   if (orgName) {

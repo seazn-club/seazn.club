@@ -15,11 +15,11 @@ import { HELP_DESCRIPTION, helpCollectionLd, helpMetadata } from "@/lib/help-seo
 export const dynamic = "error";
 export const revalidate = 3600;
 
-// `absoluteTitle`: without it the root template adds a second "Seazn Club" to the layout's default title.
+// `absoluteTitle`: without it the root template adds a second "Seazn Sports" to the layout's default title.
 export const metadata: Metadata = helpMetadata({
   path: "/help",
-  title: "Help centre — Seazn Club",
-  absoluteTitle: "Help centre — Seazn Club",
+  title: "Help centre — Seazn Sports",
+  absoluteTitle: "Help centre — Seazn Sports",
   description: HELP_DESCRIPTION,
   type: "website",
 });
@@ -52,7 +52,7 @@ export default function HelpIndexPage() {
       <JsonLd data={helpCollectionLd({ path: "/help", name: "Help centre", description: HELP_DESCRIPTION })} />
       <h1 className="mk-display text-4xl font-bold text-purple-950 sm:text-5xl">How can we help?</h1>
       <p className="mt-3 max-w-2xl text-slate-600">
-        How to run tournaments and leagues on Seazn Club, written for organisers. New here? Start with
+        How to run tournaments and leagues on Seazn Sports, written for organisers. New here? Start with
         Getting started.
       </p>
 

@@ -9,7 +9,7 @@ import { siteOrigin } from "@/lib/site-origin";
 import { SITE_HOST } from "@/lib/site-config";
 
 /** Mirrors `app/help/layout.tsx`'s title template so `helpMetadata` keeps every document title within Google's budget. */
-export const HELP_TITLE_TEMPLATE = "%s — Seazn Club Help";
+export const HELP_TITLE_TEMPLATE = "%s — Seazn Sports Help";
 export const HELP_TITLE_MAX = 65;
 
 /** The help tree's own description (the layout's, and so the help home's). */
@@ -43,7 +43,7 @@ export function helpMetadata(opts: {
     alternates: { canonical: opts.path, types: LLMS_ALTERNATE },
     openGraph: {
       type: opts.type ?? "article",
-      siteName: "Seazn Club",
+      siteName: "Seazn Sports",
       title: shareTitle,
       description: opts.description,
       url: opts.path,

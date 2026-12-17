@@ -109,7 +109,7 @@ export default async function MePage({
           {/* Same brand mark as the console gantry (nav.tsx) — the player
               home is the same product, not a text-only cousin. */}
           {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img src="/logo-wide-night.png" alt="Seazn Club" className="h-7 w-auto shrink-0" />
+          <img src="/logo-wide-night.png" alt="Seazn Sports" className="h-7 w-auto shrink-0" />
           {/* Unplanned fix (S9/#418): this row is a single non-wrapping flex
               line, so at 320px the eyebrow and the display name pushed the
               sign-out button 41px past the viewport and the whole page

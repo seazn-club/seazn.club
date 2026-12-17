@@ -86,7 +86,7 @@ export async function entryPaymentLost(db: AnySql, competitionId: string, entryI
 
 /**
  * Tell staff about an entry-fee dispute (registration defects fix round 1 I3, owner decision 2026-11-18): the organiser's alert says
- * Seazn Club responds to the bank on their behalf, so Seazn Club must be told one exists. Queued on the outbox to STAFF_ALERT_EMAIL
+ * Seazn Sports responds to the bank on their behalf, so Seazn Sports must be told one exists. Queued on the outbox to STAFF_ALERT_EMAIL
  * (silent when unset), once per dispute phase (`<dispute>:created`, `<dispute>:closed`), so a replayed webhook pages nothing more.
  * NEVER throws and is called only after the dispute's own writes have committed: a staff mail that cannot be built or queued must not
  * block the webhook ACK or undo the flag / write-off. No Stripe call and no mail transport happens here (queueing only), and no SQL
@@ -448,7 +448,7 @@ export async function buildDisputeEvidence(
 <html><head><meta charset="utf-8"><title>Dispute evidence — ${esc(ref)}</title></head>
 <body style="margin:0;font-family:system-ui,-apple-system,sans-serif;color:#18181b">
 <div style="background:#150b36;color:#f5f0e8;padding:18px 32px 8px">
-  <div style="font-size:18px;font-weight:800;letter-spacing:2px">SEAZN <span style="color:#a3e635">CLUB</span></div>
+  <div style="font-size:18px;font-weight:800;letter-spacing:2px">SEAZN <span style="color:#a3e635">SPORTS</span></div>
   <div style="text-align:right;color:#ef4444;font-size:14px;line-height:8px">&#9679;</div>
 </div>
 <div style="height:4px;background:#a3e635"></div>

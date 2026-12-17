@@ -24,8 +24,8 @@ export async function generateMetadata({
   const { token } = await params;
   const invite = await loadInvite(token);
   const title = invite
-    ? `Join ${invite.org_name} on Seazn Club`
-    : "Join a club on Seazn Club";
+    ? `Join ${invite.org_name} on Seazn Sports`
+    : "Join a club on Seazn Sports";
   return {
     title,
     description: invite

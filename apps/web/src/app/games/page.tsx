@@ -20,9 +20,9 @@ import { GameArt } from "@/games/_shared/game-art";
 import { GAMES } from "@/games/registry";
 import { siteOrigin } from "@/lib/site-origin";
 
-const TITLE = "Games — free browser games | Seazn Club";
+const TITLE = "Games — free browser games | Seazn Sports";
 const DESCRIPTION =
-  "Play free browser games by Seazn Club. Learn-to-play quests and quick challenges — no install, no sign-up, no ads.";
+  "Play free browser games by Seazn Sports. Learn-to-play quests and quick challenges — no install, no sign-up, no ads.";
 
 export const metadata: Metadata = {
   title: TITLE,
@@ -91,7 +91,7 @@ export default function GamesPage() {
           href={`${siteOrigin()}/`}
           className="mt-2.5 inline-block text-[13px] text-slate-500 hover:text-[color:var(--cq-accent,oklch(55.8%_0.288_302.321))]"
         >
-          Powered by <span className="font-semibold">Seazn Club</span>
+          Powered by <span className="font-semibold">Seazn Sports</span>
         </Link>
 
         <div className="mt-6 grid gap-4 sm:mt-8 sm:grid-cols-2 sm:gap-5 lg:grid-cols-3">

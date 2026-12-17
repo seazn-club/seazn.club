@@ -21,8 +21,8 @@ const geistMono = Geist_Mono({
 
 export const metadata: Metadata = {
   title: {
-    default: "Seazn Club — Tournament Management",
-    template: "%s — Seazn Club",
+    default: "Seazn Sports — Tournament Management",
+    template: "%s — Seazn Sports",
   },
   description:
     "Run fair, fun, multi-sport tournaments for your club. Chess, carrom, cricket and more.",
@@ -50,7 +50,7 @@ export const metadata: Metadata = {
   manifest: "/site.webmanifest",
   openGraph: {
     type: "website",
-    siteName: "Seazn Club",
+    siteName: "Seazn Sports",
     // og:image comes from the root opengraph-image.tsx file convention —
     // per-segment cards (the /live tree) override it automatically.
   },

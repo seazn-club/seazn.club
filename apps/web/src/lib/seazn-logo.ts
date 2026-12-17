@@ -1,4 +1,4 @@
-// The Seazn Club logo as it is drawn over a picture: ONE authority for the file, its own proportions and the watermark's opacity.
+// The Seazn Sports logo as it is drawn over a picture: ONE authority for the file, its own proportions and the watermark's opacity.
 // The stream overlay's watermark (`components/overlay/core/watermark.tsx`, R14 + R24, owner 2026-11-29) and the hall TV screens'
 // mark (`components/tv/designs/shared/seazn-mark.tsx`, owner 2026-12-07) both read it. It lives here, in neither tree, because a TV
 // design may not import the overlay core.
