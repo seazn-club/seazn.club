@@ -1,5 +1,5 @@
 ---
-title: How do you run a badminton league at your club?
+title: How do you run a badminton league at a club?
 description: Decide singles or pairs, count matches against your court time, publish the fixtures and score each match. A practical plan for club organisers.
 date: 2026-12-07
 author: Seazn

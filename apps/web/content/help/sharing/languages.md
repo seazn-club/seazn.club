@@ -5,7 +5,7 @@ order: 5
 related: sharing/visibility, sharing/sponsor-invoices, sharing/news
 ---
 
-Seazn Club comes in **English**, **Français**, **Español** and **Nederlands**. Three settings decide which one a screen uses, and they do not do the same job.
+Seazn Sports comes in **English**, **Français**, **Español** and **Nederlands**. Three settings decide which one a screen uses, and they do not do the same job.
 
 ![The Organisation settings with the Public language field set to Français and a Save button.](/help/sharing/public-language.webp "Public language in Settings, Organisation.")
 
@@ -27,11 +27,11 @@ Your own words stay as you typed them. Organisation, competition and division na
 
 ## The footer picker
 
-The **Language** picker is in the footer of the Seazn Club site, on the home page and the other site pages. Your pick is remembered on that device and changes those pages. Your club's public pages do not follow it.
+The **Language** picker is in the footer of the Seazn Sports site, on the home page and the other site pages. Your pick is remembered on that device and changes those pages. Your club's public pages do not follow it.
 
 ## Emails
 
 An email goes out in the recipient's own pick when it has one, then the language saved on their account, then your organisation's **Public language**, then English.
 
 > **Example**
-> Your club is in the Netherlands and your members read Dutch. You set **Public language** to **Nederlands** and select **Save**. A parent in Belgium who chose **Français** in the footer opens your competition page and reads it in Dutch. The same parent opens the Seazn Club home page and reads French.
+> Your club is in the Netherlands and your members read Dutch. You set **Public language** to **Nederlands** and select **Save**. A parent in Belgium who chose **Français** in the footer opens your competition page and reads it in Dutch. The same parent opens the Seazn Sports home page and reads French.

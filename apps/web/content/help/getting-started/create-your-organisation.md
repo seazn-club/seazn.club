@@ -5,11 +5,11 @@ order: 1
 related: getting-started/create-a-competition, getting-started/invite-your-team, scheduling/timezones, billing/groups, sharing/dashboard
 ---
 
-Everything you run lives inside an **organisation**: your club, league or school. You do not create the first one. When you sign in for the first time, Seazn Club makes one called **My organization** and makes you its **Owner**. This page shows you what to set up before your first competition.
+Everything you run lives inside an **organisation**: your club, league or school. You do not create the first one. When you sign in for the first time, Seazn Sports makes one called **My organization** and makes you its **Owner**. This page shows you what to set up before your first competition.
 
 ## Your first screen
 
-After you sign in, **Welcome to Seazn Club** lists the sports that are built in. The tiles are only a list. Nothing on them is clickable.
+After you sign in, **Welcome to Seazn Sports** lists the sports that are built in. The tiles are only a list. Nothing on them is clickable.
 
 - Press **Create my first competition →** to go straight to [creating a competition](/help/getting-started/create-a-competition).
 - Press **Skip for now** to open your organisation's home page. It says **No competitions yet** and offers **Create your first competition**.
@@ -20,7 +20,7 @@ After you sign in, **Welcome to Seazn Club** lists the sports that are built in.
 2. Change **Organization name**.
 3. Press **Save changes**.
 
-The name appears on your public pages. It also sets your public address, so renaming moves your pages to a new address. Links you shared earlier still work: they are sent on to the new address. If another organisation already has the name you chose, Seazn Club adds a number to your address.
+The name appears on your public pages. It also sets your public address, so renaming moves your pages to a new address. Links you shared earlier still work: they are sent on to the new address. If another organisation already has the name you chose, Seazn Sports adds a number to your address.
 
 > **Example**
 > You rename **My organization** to **Riverside Badminton Club**. The page you were on moves from `/o/my-organization-…` to `/o/riverside-badminton-club`, and the **Public page** row shows the new `/live/…` address. A link to **Spring Open** at the old address opens the same competition at the new one.
@@ -49,7 +49,7 @@ Owners and admins can invite people from **Settings**, then **Team**. See [invit
 
 ## The welcome tour
 
-Once your organisation has a competition, its home page opens a seven-step tour: **Welcome to Seazn Club**, **Your organisation**, **Rename your organisation**, **Get paid**, **Your plan & billing**, **Create a competition** and **Your first competition**. A brand-new organisation with no competition does not open it. Press **Skip tour** to close it. To see it again, open **Settings**, then **Organisation**, and press **Replay tour**.
+Once your organisation has a competition, its home page opens a seven-step tour: **Welcome to Seazn Sports**, **Your organisation**, **Rename your organisation**, **Get paid**, **Your plan & billing**, **Create a competition** and **Your first competition**. A brand-new organisation with no competition does not open it. Press **Skip tour** to close it. To see it again, open **Settings**, then **Organisation**, and press **Replay tour**.
 
 **Get paid** points you to **Settings**, then **Connect**, where you link your Stripe account to take card entry fees. [Card payments](/help/registration/card-payments) follows the whole journey. Your organisation starts on the free **Community** plan. [Plans at a glance](/help/billing/plans) lists what each plan changes.
 

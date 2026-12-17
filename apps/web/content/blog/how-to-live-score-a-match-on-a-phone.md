@@ -1,5 +1,5 @@
 ---
-title: How do you live score a club match on a phone?
+title: How do you live score a match on a phone?
 description: Start the division, send your scorer a one-match link or QR code, tap as play happens and check the result before it is finalized.
 date: 2026-12-07
 author: Seazn

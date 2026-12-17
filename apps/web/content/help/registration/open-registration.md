@@ -81,7 +81,7 @@ To place the waiting players, see [managing registrants](/help/registration/regi
 
 ## Privacy consent
 
-Every registrant ticks a required box agreeing that your organisation and Seazn Club store and process the form details to run the competition. The form does not submit without it, and the box links to the Privacy Policy. A second box, for photos and video, is optional.
+Every registrant ticks a required box agreeing that your organisation and Seazn Sports store and process the form details to run the competition. The form does not submit without it, and the box links to the Privacy Policy. A second box, for photos and video, is optional.
 
 ## Linking an entry to an account
 

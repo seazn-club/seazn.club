@@ -32,7 +32,7 @@ A match's stream panel has an **OBS overlay** tab, and on it an **Overlay previe
 
 **Overview** shows each sponsor's numbers for a **Period**: **This year**, **Last 30 days**, or one competition.
 
-- **Times shown** and **On screen** count the sponsor's cards on every stream, the ones Seazn Club composes and the ones the Seazn Club Mobile App draws the score into. On a stream Seazn Club composes, a card counts for the time it was on screen. When the app draws the score into the video, the score page reports each card as it appears and as it leaves, and the app reports whether the card reached the video. Only the time while the stream is live counts: a card shown before the stream goes live, or after it ends, counts for nothing. A card the app saw in the video counts for that time on screen, and no more than the time the app saw it there. A card the app reported as missing from the video counts for nothing.
+- **Times shown** and **On screen** count the sponsor's cards on every stream, the ones Seazn Sports composes and the ones the Seazn Sports Mobile App draws the score into. On a stream Seazn Sports composes, a card counts for the time it was on screen. When the app draws the score into the video, the score page reports each card as it appears and as it leaves, and the app reports whether the card reached the video. Only the time while the stream is live counts: a card shown before the stream goes live, or after it ends, counts for nothing. A card the app saw in the video counts for that time on screen, and no more than the time the app saw it there. A card the app reported as missing from the video counts for nothing.
 - **Link clicks** count taps on the sponsor's tracked links: the logos on your public pages.
 - **Viewer impressions** reads **Coming soon**. It is not measured yet.
 
@@ -40,13 +40,13 @@ A match's stream panel has an **OBS overlay** tab, and on it an **Overlay previe
 
 Every row on **Overview** has **Showings**. It opens that sponsor's showings for the **Period** you are on: its **Times shown** and **On screen** at the top, then **Each showing**, newest first. A showing names the match, how long the card was on screen, and a picture taken while it played, or **No picture for this showing**. A card that is still on air reads **Still being counted**, and its time on screen so far already counts in **On screen**.
 
-A showing on a stream the Seazn Club Mobile App draws carries one of three lines, and the same line shows on a sponsor's shared report:
+A showing on a stream the Seazn Sports Mobile App draws carries one of three lines, and the same line shows on a sponsor's shared report:
 
 - **Proven by a picture of the score graphics**: the app saw the card in the video and kept a picture of it.
 - **Not proven**: the score page reported the card on screen, but the app sent no picture of it. It counts for the time reported, and for no more than the time the app saw it in the video, if the app reported that.
 - **Not in the video — not counted**: the app reported that the card never reached the video. The showing stays in the list and adds nothing to **Times shown** or **On screen**.
 
-A showing on a stream Seazn Club composes carries none of the three lines.
+A showing on a stream Seazn Sports composes carries none of the three lines.
 
 Pick another **Period** and the sponsor stays open. **Back to Overview** returns to the list for the same period.
 

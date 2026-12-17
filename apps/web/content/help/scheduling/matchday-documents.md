@@ -56,7 +56,7 @@ Some rows tell you why, under the row:
 
 ## Branded and plain
 
-On Pro, and for a competition with an [Event Pass](/help/billing/event-pass), each PDF carries your organisation's masthead: the **SEAZN CLUB** wordmark and your organisation's name. When the division has a logo and a colour set, the masthead uses them. When the competition has sponsors, each page footer carries a sponsor line grouped by tier. The XLSX files carry your organisation's name, and a Sponsors row when there are sponsors. On Community the same documents download as plain tables with the same data and layout, without the masthead, the sponsors and the logo.
+On Pro, and for a competition with an [Event Pass](/help/billing/event-pass), each PDF carries your organisation's masthead: the **SEAZN SPORTS** wordmark and your organisation's name. When the division has a logo and a colour set, the masthead uses them. When the competition has sponsors, each page footer carries a sponsor line grouped by tier. The XLSX files carry your organisation's name, and a Sponsors row when there are sponsors. On Community the same documents download as plain tables with the same data and layout, without the masthead, the sponsors and the logo.
 
 The footer of the Order of play, Standings and Bracket poster also carries a small QR code to the division's live page, when the competition is public or unlisted.
 

@@ -1,4 +1,4 @@
-// Post #33, "Can a team join a league after it has started?". Five football teams are drawn into a one-leg league (the app's own
+// Post #33, "Can a team join a league that has started?". Five football teams are drawn into a one-leg league (the app's own
 // league draw, as in the round-robin post) and three of the five rounds are played. A sixth team, Tigers, is added. The catch-up the
 // newcomer owes is the app's own decision (`decideRoundRobinLateEntry`, whose set is the engine's `lateEntryFixtures`), fed what
 // the usecase feeds it: the members in seed order, the stage's lines, each team's rest round and whether its round has started. The

@@ -28,11 +28,11 @@ A solo sign-up with no team by its **Place-by date** is also withdrawn, and a fe
 
 ## Disputes
 
-A cardholder can dispute a payment with their bank. When Stripe tells Seazn Club, the entry's payment shows **Disputed**, and an alert email goes to your organisation's owner. The email asks you to check the entry and gather anything that shows the registration was genuine, such as the confirmation email or check-in records. Nothing happens to the entrant automatically. Whether they stay in the competition is your call.
+A cardholder can dispute a payment with their bank. When Stripe tells Seazn Sports, the entry's payment shows **Disputed**, and an alert email goes to your organisation's owner. The email asks you to check the entry and gather anything that shows the registration was genuine, such as the confirmation email or check-in records. Nothing happens to the entrant automatically. Whether they stay in the competition is your call.
 
 The **Registrants** tab has no place to upload evidence or reply to a dispute, and the alert email does not say who replies to Stripe.
 
 - **You win the dispute.** The flag clears and the money stays with you.
-- **You lose the dispute.** Stripe repays the cardholder, and the entry records the amount as refunded. The net amount you received for that payment is taken back from your Stripe balance. If your balance cannot cover it, the email says Stripe takes it from your upcoming payouts. Seazn Club covers Stripe's dispute fee. You get an email that says what moved. If the amount could not be taken back automatically, the email says the Seazn Club team will follow up.
+- **You lose the dispute.** Stripe repays the cardholder, and the entry records the amount as refunded. The net amount you received for that payment is taken back from your Stripe balance. If your balance cannot cover it, the email says Stripe takes it from your upcoming payouts. Seazn Sports covers Stripe's dispute fee. You get an email that says what moved. If the amount could not be taken back automatically, the email says the Seazn Sports team will follow up.
 
 When you connect Stripe, you agree that your organisation bears the cost of chargebacks on its entry fees: lost disputes are recovered from your Stripe balance.

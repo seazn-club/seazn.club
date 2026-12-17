@@ -68,7 +68,7 @@ An organisation that has not had a trial starts Pro with a 14-day free trial. Se
 
 ## When Pro is not enough
 
-Two things no plan sells are switched on by our team for one organisation: an API key that can write, and no "Powered by Seazn Club" line on your public pages. The [pricing page](/pricing) has a **Talk to us** link below the plans for these, and for anything else Pro does not cover. You can also [contact us](/contact?topic=other) directly.
+Two things no plan sells are switched on by our team for one organisation: an API key that can write, and no "Powered by Seazn Sports" line on your public pages. The [pricing page](/pricing) has a **Talk to us** link below the plans for these, and for anything else Pro does not cover. You can also [contact us](/contact?topic=other) directly.
 
 ## Several organisations on one bill
 
