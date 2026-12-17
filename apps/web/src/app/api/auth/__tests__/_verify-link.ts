@@ -22,7 +22,7 @@ import en from "@/dictionaries/en/ui.json";
 import { routes } from "@/lib/routes";
 import { POST as verifyEmailRoute } from "../verify-email/route";
 
-export const ORIGIN = "https://seazn.club";
+export const ORIGIN = "https://seaznsports.com";
 
 /** The four real producers of a signup `next`, which are the pages that hand
  *  `AuthForm` one: join/[token]/page.tsx, claim/[token]/page.tsx,
