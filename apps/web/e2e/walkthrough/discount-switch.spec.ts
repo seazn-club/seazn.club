@@ -232,7 +232,7 @@ const sessionCurrency = (s: Stripe.Checkout.Session): Currency => {
 const checkoutBody = (page: Page): Locator => page.frameLocator('iframe[src*="stripe.com"]').first().locator("body");
 
 // THE FRAME'S WORDING IS STRIPE'S, and it was first guessed: the code box was written as "promotion code" and Stripe's page says
-// "Add code" (CI run 49327604391 read the frame as "Test ModeSeazn Sports Event Pass$29.99Add codeView details…"). Every proof of the
+// "Add code" (CI run 49327604391 read the frame as "Test ModeSeazn Club Event Pass$29.99Add codeView details…"). Every proof of the
 // sale (the coupon, the code box, the amounts) is made against the Checkout Session read back from the API; these probes only add
 // "and the buyer's page says so too". So they are SOFT (a miss is recorded and fails the test at its end, it does not abort the
 // steps after it), and once one has missed the rest are skipped, so a frame that does not read as expected costs one wait and not one
