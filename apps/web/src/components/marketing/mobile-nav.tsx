@@ -16,6 +16,8 @@ import { useSessionHint } from "@/components/marketing/nav-session-swap";
 export interface MobileNavLink {
   href: string;
   label: string;
+  /** The bar already draws this one from `md` up, so the panel row hides there. */
+  inBarFromMd?: boolean;
 }
 
 /** An auth action folded out of the bar below `sm` (see marketing-nav.tsx for
@@ -39,6 +41,7 @@ export function MarketingMobileNav({
   closeLabel,
   auth = [],
   authSignedIn,
+  hideClass = "md:hidden",
 }: {
   /** Rendered above `links`, each under its own heading. */
   groups?: MobileNavGroup[];
@@ -55,6 +58,8 @@ export function MarketingMobileNav({
    * Left out, `auth` is final, as the server decided it.
    */
   authSignedIn?: MobileNavAuthLink[];
+  /** The width the whole menu goes away at: the bar's own links take over from there. */
+  hideClass?: "md:hidden" | "lg:hidden";
 }) {
   const hinted = useSessionHint();
   const shownAuth = authSignedIn && hinted ? authSignedIn : auth;
@@ -89,7 +94,7 @@ export function MarketingMobileNav({
   }
 
   return (
-    <div ref={rootRef} className="relative md:hidden">
+    <div ref={rootRef} className={`relative ${hideClass}`}>
       <button
         type="button"
         aria-haspopup="menu"
@@ -117,7 +122,7 @@ export function MarketingMobileNav({
         }`}
       >
         {groups.map((g) => (
-          <div key={g.label} role="group" aria-label={g.label} className="border-b border-purple-100 pb-1">
+          <div key={g.label} role="group" aria-label={g.label} className="border-b border-purple-100 pb-1 md:hidden">
             <p className="px-4 pb-0.5 pt-2.5 text-xs font-semibold text-slate-500">{g.label}</p>
             {g.links.map((l) => (
               <Link
@@ -140,7 +145,7 @@ export function MarketingMobileNav({
             href={l.href}
             tabIndex={open ? undefined : -1}
             onClick={() => setOpen(false)}
-            className="block px-4 py-2.5 text-sm text-slate-700 hover:bg-purple-50 hover:text-purple-800"
+            className={`block px-4 py-2.5 text-sm text-slate-700 hover:bg-purple-50 hover:text-purple-800${l.inBarFromMd ? " md:hidden" : ""}`}
           >
             {l.label}
           </Link>

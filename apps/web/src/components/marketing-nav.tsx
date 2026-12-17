@@ -40,6 +40,9 @@ export async function MarketingNav({
     getDictionary(toLocale(lang), "marketing"),
   ]);
   const night = variant === "night-scroll";
+  // Spanish, French and Dutch are too long for the whole bar below `lg` (at 768 the logo was squeezed out: fr to 0px), so their
+  // plain links fold into the menu there. English fits from `md`. The wordmark itself never shrinks.
+  const fold = lang === "en" ? { link: "md:inline-flex", menu: "md:hidden" } : { link: "lg:inline-flex", menu: "lg:hidden" };
   // Product and Sports are menus; the rest are plain links. The mobile panel shows the same set, opened flat.
   const groups = NAV_GROUPS.map((g) => ({ id: g.id, label: t(d, g.key), links: g.links.map((l) => ({ href: l.href, label: t(d, l.key) })) }));
   const menus = NAV_GROUPS.map((g) => ({ id: g.id, label: t(d, g.key), links: g.links.map((l) => ({ href: l.href, label: t(d, l.key), desc: t(d, l.desc), icon: menuIcon(l.icon) })) }));
@@ -77,7 +80,7 @@ export async function MarketingNav({
       {auth === "client" ? <NavSessionMark /> : null}
       {night ? <NavScrollFlip /> : null}
       <div className="relative mx-auto flex max-w-6xl items-center justify-between px-4 py-3">
-        <Link href="/" aria-label="Seazn Sports — home" className="flex items-center gap-2">
+        <Link href="/" aria-label="Seazn Sports — home" className="flex shrink-0 items-center gap-2">
           {/* logo-wide.png is the night-ink wordmark for light navs; the night
               state swaps to logo-wide-night.png — the cream wordmark carrying
               the lime pitch line + red ball, legible over the floodlit hero.
@@ -97,7 +100,7 @@ export async function MarketingNav({
             <Link
               key={l.href}
               href={l.href}
-              className="mk-nav-link hidden rounded-lg px-3 py-1.5 text-sm md:inline-flex"
+              className={`mk-nav-link hidden rounded-lg px-3 py-1.5 text-sm ${fold.link}`}
             >
               {l.label}
             </Link>
@@ -132,7 +135,8 @@ export async function MarketingNav({
           )}
           <MarketingMobileNav
             groups={groups.map((g) => ({ label: g.label, links: g.links }))}
-            links={[...top, help]}
+            links={[...top, { ...help, inBarFromMd: true }]}
+            hideClass={fold.menu}
             openLabel={t(d, "nav.openMenu")}
             closeLabel={t(d, "nav.closeMenu")}
             auth={user ? mobileSignedIn : mobileSignedOut}
