@@ -50,9 +50,9 @@ describe("deriveSiteConfig", () => {
       hostname: ALT_HOSTNAME,
       emailDomain: ALT_HOSTNAME,
       supportEmail: `support@${ALT_HOSTNAME}`,
-      privacyEmail: `privacy@${ALT_HOSTNAME}`,
-      legalEmail: `legal@${ALT_HOSTNAME}`,
-      plusEmail: `plus@${ALT_HOSTNAME}`,
+      privacyEmail: `support@${ALT_HOSTNAME}`,
+      legalEmail: `support@${ALT_HOSTNAME}`,
+      plusEmail: `support@${ALT_HOSTNAME}`,
     });
   });
 
@@ -67,9 +67,9 @@ describe("deriveSiteConfig", () => {
       hostname: `stg.${ALT_HOSTNAME}`,
       emailDomain: ALT_HOSTNAME,
       supportEmail: `support@${ALT_HOSTNAME}`,
-      privacyEmail: `privacy@${ALT_HOSTNAME}`,
-      legalEmail: `legal@${ALT_HOSTNAME}`,
-      plusEmail: `plus@${ALT_HOSTNAME}`,
+      privacyEmail: `support@${ALT_HOSTNAME}`,
+      legalEmail: `support@${ALT_HOSTNAME}`,
+      plusEmail: `support@${ALT_HOSTNAME}`,
     });
   });
 
@@ -95,13 +95,13 @@ describe("deriveSiteConfig", () => {
     expect(local.hostname).toBe("localhost");
     expect(local.emailDomain).toBe("localhost");
     expect(local.supportEmail).toBe("support@localhost");
-    expect(local.plusEmail).toBe("plus@localhost");
+    expect(local.plusEmail).toBe("support@localhost");
 
     const stg = deriveSiteConfig(`https://stg.${ALT_HOST}:8443`);
     expect(stg.host).toBe(`stg.${ALT_HOST}:8443`);
     expect(stg.hostname).toBe(`stg.${ALT_HOSTNAME}`);
     expect(stg.emailDomain).toBe(ALT_HOSTNAME);
-    expect(stg.legalEmail).toBe(`legal@${ALT_HOSTNAME}`);
+    expect(stg.legalEmail).toBe(`support@${ALT_HOSTNAME}`);
   });
 
   it("a malformed origin (`seazn.club`, `not a url`) throws SiteOriginNotConfiguredError", () => {
@@ -170,9 +170,9 @@ describe("module constants", () => {
     expect(fresh.SITE_HOSTNAME).toBe(`stg.${ALT_HOSTNAME}`);
     expect(fresh.EMAIL_DOMAIN).toBe(ALT_HOSTNAME);
     expect(fresh.SUPPORT_EMAIL).toBe(`support@${ALT_HOSTNAME}`);
-    expect(fresh.PRIVACY_EMAIL).toBe(`privacy@${ALT_HOSTNAME}`);
-    expect(fresh.LEGAL_EMAIL).toBe(`legal@${ALT_HOSTNAME}`);
-    expect(fresh.PLUS_EMAIL).toBe(`plus@${ALT_HOSTNAME}`);
+    expect(fresh.PRIVACY_EMAIL).toBe(`support@${ALT_HOSTNAME}`);
+    expect(fresh.LEGAL_EMAIL).toBe(`support@${ALT_HOSTNAME}`);
+    expect(fresh.PLUS_EMAIL).toBe(`support@${ALT_HOSTNAME}`);
   });
 });
 

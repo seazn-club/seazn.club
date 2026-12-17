@@ -41,9 +41,9 @@ export function deriveSiteConfig(origin: string): SiteConfig {
     hostname: url.hostname,
     emailDomain,
     supportEmail: `support@${emailDomain}`,
-    privacyEmail: `privacy@${emailDomain}`,
-    legalEmail: `legal@${emailDomain}`,
-    plusEmail: `plus@${emailDomain}`,
+    privacyEmail: `support@${emailDomain}`,
+    legalEmail: `support@${emailDomain}`,
+    plusEmail: `support@${emailDomain}`,
   };
 }
 
