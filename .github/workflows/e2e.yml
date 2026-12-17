@@ -510,6 +510,9 @@ jobs:
     # playwright.config.ts carries the replay: predicted step extra 574-662s,
     # rest 540-666s, against 926s for the old 4/4. With ~3 min of setup the
     # slowest of the five is ~14 min. PREDICTED, not measured.
+    # FIVE REST LEGS since 2026-12-17 (owner). `parallel 4/4` hit the 20-minute cap on PR #1418's run 50056674777 with
+    # nothing failing (407 tests accounted for: 387 passed, 20 skipped, step 17.1 min); recent runs of that leg took
+    # 15-17 min. PREDICTED, not measured: about four fifths of the test time per leg. It pays one more setup per run.
     strategy:
       fail-fast: false # one leg's failure must not hide another's
       matrix:
@@ -517,26 +520,31 @@ jobs:
         # carries one: upload-artifact@v4 rejects "/" and fails the job on a
         # duplicate name.
         include:
-          - group: parallel 1/4
+          - group: parallel 1/5
             slug: parallel-1
             project: parallel
             slice: rest
-            args: --shard=1/4
-          - group: parallel 2/4
+            args: --shard=1/5
+          - group: parallel 2/5
             slug: parallel-2
             project: parallel
             slice: rest
-            args: --shard=2/4
-          - group: parallel 3/4
+            args: --shard=2/5
+          - group: parallel 3/5
             slug: parallel-3
             project: parallel
             slice: rest
-            args: --shard=3/4
-          - group: parallel 4/4
+            args: --shard=3/5
+          - group: parallel 4/5
             slug: parallel-4
             project: parallel
             slice: rest
-            args: --shard=4/4
+            args: --shard=4/5
+          - group: parallel 5/5
+            slug: parallel-5
+            project: parallel
+            slice: rest
+            args: --shard=5/5
           - group: parallel heavy
             slug: parallel-heavy
             project: parallel
