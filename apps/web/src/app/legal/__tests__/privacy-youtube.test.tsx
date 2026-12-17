@@ -157,7 +157,7 @@ describe("privacy — the YouTube API Services disclosure (T19, DP III.A.2)", ()
             // Disconnect has no waiting period (the dead-grant purge below has one, so the section may say "7 days" - not THIS paragraph).
             .concat(/\b(7|seven|\d+) (calendar )?days\b/i.test(disconnect) ? ["NO waiting period in the Disconnect paragraph: it deletes at once"] : []);
     }],
-    ["gives a contact for privacy questions and complaints (III.A.2.i)", () => ['href="mailto:privacy@seazn.club"'].filter((n) => !yt.includes(n))],
+    ["gives a contact for privacy questions and complaints (III.A.2.i)", () => ['href="mailto:support@seazn.club"'].filter((n) => !yt.includes(n))],
   ];
 
   it.each(ITEMS)("%s", (name, missing) => {

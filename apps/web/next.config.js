@@ -2,6 +2,7 @@ import path from "node:path";
 import { withSentryConfig } from "@sentry/nextjs";
 import { posthogIngestHosts } from "./src/lib/posthog-proxy.mjs";
 import { LEGACY_PUBLIC_HUB_ROOT, PUBLIC_HUB_ROOT } from "./src/lib/public-hub-root.mjs";
+import { legacyHostRedirects } from "./src/lib/legacy-host.mjs";
 
 // Permissions-Policy. The camera is off everywhere but one document: the
 // player's match room, which joins its board's meeting with the player's own
@@ -134,8 +135,13 @@ const nextConfig = {
   // goes through it either. A bare /shared lands on /live, the marketing wall.
   // Pinned by lib/__tests__/public-hub-redirect.test.ts (Next's own matcher)
   // and e2e/walkthrough/live-public-path.spec.ts (a prod server).
+  //
+  // Domain migration (spec 2026-12-16 §5): in a build whose origin is on seaznsports.com, the old seazn.club hosts
+  // 302 to the same path and query on the new one, except /api and assetlinks; any other build has no such rule.
+  // First, so /shared on an old host takes one hop. Pinned by lib/__tests__/legacy-host-redirect.test.ts.
   async redirects() {
     return [
+      ...legacyHostRedirects(process.env.NEXT_PUBLIC_BASE_URL),
       {
         source: `${LEGACY_PUBLIC_HUB_ROOT}/:path*`,
         destination: `${PUBLIC_HUB_ROOT}/:path*`,

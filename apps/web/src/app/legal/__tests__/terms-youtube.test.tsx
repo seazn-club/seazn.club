@@ -83,7 +83,7 @@ describe("terms — regression: every section that existed before F3 still rende
     ["Termination", "You may close your account at any time from Settings → Account."],
     ["Governing law", "These Terms are governed by the laws of England and Wales."],
     ["Changes", "before significant changes take effect"],
-    ["Contact", "legal@seazn.club"],
+    ["Contact", "support@seazn.club"],
   ];
 
   it("keeps all thirteen headings in order with the YouTube section after 'Your data'", () => {

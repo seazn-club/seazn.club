@@ -43,7 +43,7 @@ describe("the legal pages' mail addresses", () => {
     for (const Page of pages) {
       const hrefs = [...renderToStaticMarkup(<Page />).matchAll(/href="mailto:([^"]+)"/g)].map((m) => m[1]!);
       expect(hrefs.length, `${Page.name} has a mailto`).toBeGreaterThan(0);
-      for (const address of hrefs) expect(address, Page.name).toMatch(new RegExp(`^(privacy|legal)@${ALT_HOSTNAME.replace(/\./g, "\\.")}$`));
+      for (const address of hrefs) expect(address, Page.name).toMatch(new RegExp(`^support@${ALT_HOSTNAME.replace(/\./g, "\\.")}$`));
       checked += hrefs.length;
     }
     expect(checked, "addresses checked").toBeGreaterThanOrEqual(pages.length);
