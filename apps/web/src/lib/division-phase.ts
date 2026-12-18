@@ -556,9 +556,13 @@ function isLiveFixture(f: PhaseFixture): boolean {
 }
 /** card-stats.ts's own PLAYED set ("a result exists"), mirrored here so a
  *  purely-derived phase check agrees with what the desk's own played/total
- *  count shows — never abandoned/forfeited/cancelled, which are terminal but
- *  not a played result. (Generation-time award byes are counted in card-stats
- *  via a one-sided-null clause, not this set — see card-stats.ts.)
+ *  count shows — except `forfeited`: card-stats counts a walkover as played
+ *  (owner, 2026-12-18) and filters the awarded byes out in SQL (`countsAsMatchSql`),
+ *  but a `PhaseFixture` carries no such marker and an awarded bye is stored
+ *  `forfeited` too, so taking it here would read a freshly drawn bracket as
+ *  under way. Abandoned/cancelled are terminal but not a played result.
+ *  The one shape this leaves: a division whose only resolved match is a
+ *  walkover, with nothing dated, reads `setting_up` beside "1 of N played".
  *  W2a ruling D-H2: a HELD level result (`needs_decision`) is played — the match happened, only who advances is owed —
  *  so a division whose only fixture is a level final reads in progress, never "Setting up". */
 const PLAYED_STATUSES = new Set(["decided", "finalized", "needs_decision"]);
@@ -580,9 +584,9 @@ const PLAYED_STATUSES = new Set(["decided", "finalized", "needs_decision"]);
  * being written out a fourth time: a hand-copied predicate is a recorded
  * drift class in this wave (see `stageOwesDraw`, K3/M1).
  *
- * Derived from the SAME `PLAYED_STATUSES` set the desk's own played/total
- * count comes from, so an answer here can never disagree with the number the
- * row beside it already shows.
+ * Derived from card-stats.ts's played set (see `PLAYED_STATUSES` above for the
+ * one status it leaves out, and why), so an answer here agrees with the number
+ * the row beside it shows.
  */
 export function hasPlayedFixture(fixtures: readonly { status: string; awaitsSettle?: boolean }[]): boolean {
   // D-H2: the other held shape too — a recorded abandon awaiting its settle is stored `abandoned` (not a played status)
@@ -894,7 +898,7 @@ export function resolvePhase(input: PhaseInput): DivisionPhase {
   // though nothing is currently dated. Reproduced live: a division 1 of 6
   // played, 5 unscheduled, read "Setting up" beside a part-filled progress
   // bar. `played` is derived from the SAME fixtures list the desk's own
-  // played/total count comes from (card-stats.ts's PLAYED_STATUSES mirrored
+  // played/total count comes from (card-stats.ts's PLAYED set, mirrored
   // above), so this never drifts from the number the row already shows.
   //
   // F1's own original case is unaffected: 0 played AND nothing dated still

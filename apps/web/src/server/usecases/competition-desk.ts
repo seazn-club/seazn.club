@@ -868,7 +868,8 @@ export async function getCompetitionDesk(
       // W4 B1b fix round 1 (Q1), P1 G3 #77: "N of M played" counts by the round bar's own rule, `countsAsMatch`
       // (lib/run-sheet-groups.ts) - card-stats reads it in SQL (`countsAsMatchSql`), and so does this fallback for a division
       // with no card row. The desk and the bars therefore say the same M, and the same N wherever their "settled" agrees (a
-      // double walkover, a held settle and a cancellation are counted differently, outside this rule).
+      // held settle and a cancellation are counted differently, outside this rule). A walkover (`forfeited`, either seat
+      // empty or not) is played here, as on the card: the fallback reads the card's own `cardStatsCountsPlayed`.
       played: s?.played ?? rows.filter(countsAsMatch).filter(cardStatsCountsPlayed).length,
       total: s?.total ?? rows.filter((x) => countsAsMatch(x) && x.status !== "cancelled").length,
       unscheduled: work.filter((x) => x.status === "scheduled" && x.scheduled_at === null).length,
