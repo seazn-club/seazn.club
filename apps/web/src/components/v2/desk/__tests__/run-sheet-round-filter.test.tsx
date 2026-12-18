@@ -5,6 +5,8 @@
 import { describe, expect, it, vi } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";
 import en from "@/dictionaries/en/ui.json";
+import { StageKind } from "@seazn/engine/core";
+import { BRACKET_STAGE_KINDS } from "@seazn/engine/competition";
 import { msg } from "@/lib/messages";
 import type { RunSheetFixture } from "@/lib/run-sheet-groups";
 import { RunSheetFilterBar, roundFilterGroups, runSheetKeeps, type RunSheetKeepContext } from "@/components/v2/desk/run-sheet";
@@ -72,5 +74,24 @@ describe("the Round filter picks one stage's round", () => {
     expect(one).not.toContain("<optgroup");
     // A single round is nothing to pick between: no filter at all.
     expect(draw([STAGES[0]!], [fx("only", "g", 1)])).not.toContain('data-testid="run-sheet-round-filter"');
+  });
+
+  it("offers every round of a stage of ANY kind, named as that kind's bars name it, and picking one keeps that round only", () => {
+    let checked = 0;
+    for (const kind of StageKind.options) {
+      const stage = { id: "s", kind, name: "Stage" };
+      const rows = [fx("r1", "s", 1), fx("r2", "s", 2), fx("r3", "s", 3, { is_final: true })];
+      const groups = roundFilterGroups(msg, [stage], rows, []);
+      expect(groups, `${kind}: one group for its one stage`).toHaveLength(1);
+      const options = groups[0]!.options;
+      expect(options.map((o) => o.round), `${kind}: its three rounds, ascending`).toEqual([1, 2, 3]);
+      for (const o of options) expect(o.label.trim(), `${kind} round ${o.round} has a name`).not.toBe("");
+      if (!BRACKET_STAGE_KINDS.has(kind)) expect(options.map((o) => o.label), `${kind}: "Round N"`).toEqual(["Round 1", "Round 2", "Round 3"]);
+      const kept = rows.filter((f) => runSheetKeeps(f, "all", { ...CTX, round: { stageId: "s", round: 2 } })).map((f) => f.id);
+      expect(kept, `${kind}: round 2 only`).toEqual(["r2"]);
+      checked += 1;
+    }
+    expect(checked, "anti-vacuity: every stage kind the engine declares").toBe(StageKind.options.length);
+    expect(checked).toBeGreaterThan(3);
   });
 });
