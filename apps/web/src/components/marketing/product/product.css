@@ -108,7 +108,7 @@
 .mkp-day-on{border:1.5px solid transparent;border-left:4px solid var(--mk-purple);background:#e4dcfb;color:#1e1b2e;text-align:left}
 .mkp-day-k{font-size:12px;font-weight:700;text-transform:uppercase;letter-spacing:.04em;color:#6b6385;margin:12px 0 6px}
 .mkp-day-tray{display:flex;flex-wrap:wrap;gap:6px;min-height:44px;align-items:center}
-.mkp-day-chip{min-height:44px;border-radius:10px;border:1.5px solid #d9d5e6;background:#fff;font-size:13.5px;font-weight:600;padding:0 12px}
+.mkp-day-chip{min-height:44px;border-radius:10px;border:1.5px solid #d9d5e6;background:#fff;color:#1e1b2e;font-size:13.5px;font-weight:600;padding:0 12px}
 .mkp-day-chip[aria-pressed="true"]{background:var(--mk-purple);border-color:var(--mk-purple);color:#fff}
 .mkp-day-none{font-size:13.5px;color:#6b6385}
 .mkp-day-acts{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}

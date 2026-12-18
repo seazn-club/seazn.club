@@ -2,6 +2,7 @@
 import { readFileSync } from "node:fs";
 import { BASE, check, renderedAttr } from "../harness.ts";
 import { CHASE } from "../../../apps/web/src/lib/marketing/cricket-chase.ts";
+import { COMPARE_SPREADSHEETS_PATH, FOR_INDEX_PATH, ROLE_PAGES } from "../../../apps/web/src/lib/marketing/part4-pages.ts";
 import { SPORT_PAGES } from "../../../apps/web/src/lib/marketing/sport-pages.ts";
 
 /** The chase demo's opening score, read off the demo's own data module (`CHASE.opening`), never typed. The two separators are the
@@ -191,4 +192,37 @@ export async function marketingSuite(): Promise<void> {
     "pricing: dedicated Platform fee FAQ entry shipped",
     phtml.includes("platform fee") && phtml.includes("on top of"),
   );
+
+  // Part 4 landing pages: /for hub, 6 organiser role pages, and /compare/spreadsheets.
+  const forIndexRes = await fetch(`${BASE}/en${FOR_INDEX_PATH}`);
+  const forIndexHtml = await forIndexRes.text();
+  check("marketing: /en/for 200", forIndexRes.status === 200);
+  check(
+    "marketing: /en/for links all 6 roles and spreadsheets comparison",
+    ROLE_PAGES.every((role) => forIndexHtml.includes(`data-testid="role-card-${role}"`)) &&
+      forIndexHtml.includes('data-testid="role-card-compare"'),
+  );
+  for (const role of ROLE_PAGES) {
+    const res = await fetch(`${BASE}/en${FOR_INDEX_PATH}/${role}`);
+    const body = await res.text();
+    const ticket = body.slice(body.indexOf('data-section="ticket"'), body.indexOf('data-section="club"'));
+    check(`marketing: /en/for/${role} 200`, res.status === 200);
+    check(
+      `marketing: /en/for/${role} renders RoleDemo and quotes live fees`,
+      body.includes('data-testid="role-demo"') &&
+        ticket.length > 0 &&
+        /\d\s?%/.test(ticket.replace(/<[^>]+>/g, " ")) &&
+        !ticket.includes("{fee}") &&
+        !ticket.includes("{divs}") &&
+        !ticket.includes("{entrants}"),
+    );
+  }
+  const compareRes = await fetch(`${BASE}/en${COMPARE_SPREADSHEETS_PATH}`);
+  const compareHtml = await compareRes.text();
+  check("marketing: /en/compare/spreadsheets 200", compareRes.status === 200);
+  check(
+    "marketing: /en/compare/spreadsheets renders CompareDemo",
+    compareHtml.includes('data-testid="compare-demo"') && compareHtml.includes('data-testid="compare-tab-draw"'),
+  );
+  check("marketing: /en/for/bad-role 404", (await fetch(`${BASE}/en/for/bad-role`)).status === 404);
 }

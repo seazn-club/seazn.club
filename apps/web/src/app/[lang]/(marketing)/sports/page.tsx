@@ -59,6 +59,14 @@ export default async function SportsIndexPage({ params }: { params: Promise<{ la
                 );
               })}
             </div>
+            <p className="mt-8 flex flex-wrap items-center gap-x-5 gap-y-2 text-sm text-[#d9d2f3]">
+              <Link href={`/${lang}/for`} className="underline underline-offset-4 hover:text-[var(--mk-lime)]">
+                {t(d, "product.sports.forRoles" as never)}
+              </Link>
+              <Link href={`/${lang}/compare/spreadsheets`} className="underline underline-offset-4 hover:text-[var(--mk-lime)]">
+                {t(d, "product.sports.compareSpreadsheets" as never)}
+              </Link>
+            </p>
           </div>
         </section>
 
