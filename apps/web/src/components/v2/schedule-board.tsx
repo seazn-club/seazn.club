@@ -2502,6 +2502,8 @@ export function ScheduleBoard({
           constraintsAllowed={constraintsAllowed}
           venueCap={venueCap}
           venues={venues}
+          // This division's stages, in order: the block under Match length that gives a stage a length of its own.
+          stages={stages.filter((s) => s.division_id === settings.division_id).map((s) => ({ id: s.id, name: s.name }))}
           orgTz={settings.orgTz}
           // The same two dates this board already takes for its day range —
           // the panel bounds its date pickers by them, so a range outside the

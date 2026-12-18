@@ -479,6 +479,8 @@ export default async function DivisionSchedulePage({
             constraintsAllowed={constraints}
             venueCap={venueLabel(division.sport_key)}
             venues={boardVenues}
+            // The division's stages, in order: a stage can play at a match length of its own (the block under Match length).
+            stages={stages.map((s) => ({ id: s.id, name: s.name }))}
             orgTz={orgTz}
             // The competition's own dates — already in scope for the board's
             // day range above. The panel's date pickers carry them as

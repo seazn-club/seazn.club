@@ -15,6 +15,7 @@ import en from "@/dictionaries/en/ui.json";
 import { dayKey } from "@/lib/schedule-board";
 import { timeLabel } from "@/lib/day-label";
 import type { BoardDivision, BoardFixture, BoardStage } from "../board/types";
+import { cardBox, rowPxFor, type RowMinutes } from "../board/minute-layout";
 
 const nav = vi.hoisted(() => ({ refresh: vi.fn(), replace: vi.fn(), push: vi.fn(), search: "" }));
 
@@ -188,6 +189,43 @@ describe("the board draws rows of the organiser's size", () => {
     const { rows, matchMinutes } = renderedBoard(Number.NaN, 10);
     expect(rows.length).toBeGreaterThan(0);
     expect(Number.isFinite(matchMinutes)).toBe(true);
+  });
+});
+
+describe("the board draws a card at its own stage's match length", () => {
+  const FINAL = "s-final";
+  const withFinal = (stageMatchMinutes: Record<string, number> | undefined) => {
+    const { settings } = boards(10, 0);
+    (settings.config as { stageMatchMinutes?: Record<string, number> }).stageMatchMinutes = stageMatchMinutes;
+    const props = baseProps(settings);
+    props.stages = [...STAGES, { id: FINAL, division_id: "d1", name: "Final", kind: "knockout", ordinal: 2 } as unknown as BoardStage];
+    props.fixtures = [fixture("f-group", DAY_ISO), { ...fixture("f-final", DAY_ISO), stage_id: FINAL, court_label: "Court 2" }];
+    return propsOf(gridOf(renderIsland(ScheduleBoard, props).tree()));
+  };
+  /** The card's height as the grid would draw it: the board's own `lengthOf` through the grid's own `cardBox`. */
+  const heightOf = (grid: Record<string, unknown>, id: string): number => {
+    const slots = grid.slots as number[];
+    const rowMinutes = grid.rowMinutes as RowMinutes;
+    const box = cardBox({
+      startMs: Date.parse(DAY_ISO),
+      matchMinutes: (grid.lengthOf as (id: string) => number)(id),
+      gridFromMs: slots[0]!,
+      gridToMs: slots[slots.length - 1]! + rowMinutes * MIN,
+      rowMinutes,
+      rowPx: rowPxFor(rowMinutes),
+    });
+    return box!.heightPx;
+  };
+
+  it("draws the stage with 20 minutes twice as tall as the stage on the division's 10", () => {
+    const grid = withFinal({ [FINAL]: 20 });
+    expect(heightOf(grid, "f-final")).toBeCloseTo(2 * heightOf(grid, "f-group"), 6);
+  });
+
+  it("draws both at the division's length when no stage has one of its own", () => {
+    const grid = withFinal(undefined);
+    expect(heightOf(grid, "f-final")).toBeCloseTo(heightOf(grid, "f-group"), 6);
+    expect(heightOf(grid, "f-group")).toBeGreaterThan(0);
   });
 });
 

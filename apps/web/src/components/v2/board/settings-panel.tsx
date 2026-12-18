@@ -27,6 +27,7 @@ import {
   zonedDateTimeInput,
 } from "@/lib/zoned-datetime";
 import { boardMovable, type BoardConfig } from "./types";
+import { StageMatchLengths } from "./stage-match-lengths";
 import { DateTimeField } from "@/components/v2/shared/datetime-field";
 import { Tip } from "@/components/ui/tip";
 import { useMsg, useLocale } from "@/components/i18n/dict-provider";
@@ -187,6 +188,8 @@ export function StandaloneScheduleSettings(props: {
   orgTz: string;
   /** The parent competition's own dates. See {@link SettingsPanel}. */
   competitionWindow?: CompetitionWindow;
+  /** The division's stages, in order: one "Different length for a stage" row each (see {@link SettingsPanel}). */
+  stages?: readonly { id: string; name: string }[];
   /** D2 capacity pre-check: the division's own fixtures, EVERY status — this
    *  panel filters to movable itself (see {@link SettingsPanel}'s doc
    *  comment). Optional so no OTHER caller of this wrapper breaks; omitted,
@@ -365,6 +368,7 @@ export function SettingsPanel({
   onSaved,
   onError,
   fixtures = [],
+  stages = [],
   viewerPlan,
 }: {
   divisionId: string;
@@ -372,6 +376,10 @@ export function SettingsPanel({
   canEdit: boolean;
   constraintsAllowed: boolean;
   venueCap?: string;
+  /** The division's stages, in order. With two or more, the Match length field carries a "Different length for a stage" block (a
+   *  stage with a length of its own plays at it; an empty row uses the division's). Optional: omitted, the block is not drawn and a
+   *  save leaves the stored stage lengths as they are. */
+  stages?: readonly { id: string; name: string }[];
   /** Org venues with nested courts (`listVenues` shape, venues.ts) — feeds
    *  the court multi-picker (P9 scope item 5) below. Defaulted to `[]`
    *  rather than required: several existing test call sites construct this
@@ -427,6 +435,11 @@ export function SettingsPanel({
   );
   const [endAt, setEndAt] = useState(config.endAt ? zonedDateInput(config.endAt, orgTz) : "");
   const [matchMinutes, setMatchMinutes] = useState(config.matchMinutes);
+  // The stage lengths as drafted: only stages this division still has (the server drops any other id on save as well).
+  const [stageMinutes, setStageMinutes] = useState<Record<string, number>>(() =>
+    Object.fromEntries(stages.flatMap((s) => (config.stageMatchMinutes != null && Object.hasOwn(config.stageMatchMinutes, s.id) ? [[s.id, config.stageMatchMinutes[s.id]!]] : []))),
+  );
+  const [stageMinutesInvalid, setStageMinutesInvalid] = useState(false);
   const [gapMinutes, setGapMinutes] = useState(config.gapMinutes);
   const [rest, setRest] = useState(config.perEntrantMinRest);
   // Courts: real `courts.id` uuids picked from the org's own court list (P9
@@ -590,6 +603,8 @@ export function SettingsPanel({
     } else if (!customWindows) {
       sessionWindows = [];
     }
+    // A stage length that is not a whole number of minutes is already marked on its row: nothing is sent over it.
+    if (stageMinutesInvalid) return;
     setSaving(true);
     try {
       // No `tz` key (V305): the venue timezone is an ORGANISATION setting now
@@ -604,6 +619,8 @@ export function SettingsPanel({
             startAt: startIso,
             endAt: endIso,
             matchMinutes,
+            // Only when the block was drawn (two or more stages): a cleared block sends no key at all, so the stored entries go.
+            ...(stages.length >= 2 ? { stageMatchMinutes: Object.keys(stageMinutes).length > 0 ? stageMinutes : undefined } : {}),
             gapMinutes,
             perEntrantMinRest: rest,
             // `showCourts=false` (division schedule page): courts are edited
@@ -722,10 +739,20 @@ export function SettingsPanel({
           )}
           <span className="mt-0.5 block text-xs text-slate-400">{msg("boardset.playHoursHint")}</span>
         </fieldset>
-        <label className="block">
-          <span className="label">{msg("boardset.matchLength")}</span>
-          <input data-testid="settings-match-minutes" type="number" min={1} max={1440} inputMode="numeric" value={matchMinutes} onChange={(e) => setMatchMinutes(Number(e.target.value) || 30)} className="input w-full" disabled={!canEdit} />
-        </label>
+        <div className="block">
+          <label className="block">
+            <span className="label">{msg("boardset.matchLength")}</span>
+            <input data-testid="settings-match-minutes" type="number" min={1} max={1440} inputMode="numeric" value={matchMinutes} onChange={(e) => setMatchMinutes(Number(e.target.value) || 30)} className="input w-full" disabled={!canEdit} />
+          </label>
+          <StageMatchLengths
+            stages={stages}
+            divisionMinutes={matchMinutes}
+            value={stageMinutes}
+            onChange={setStageMinutes}
+            onInvalidChange={setStageMinutesInvalid}
+            disabled={!canEdit}
+          />
+        </div>
         <label className="block">
           <span className="label">{msg("boardset.gap")}</span>
           <input data-testid="settings-gap-minutes" type="number" min={0} inputMode="numeric" value={gapMinutes} onChange={(e) => setGapMinutes(sanitizeNonNegativeInt(e.target.value))} className="input w-full" disabled={!canEdit} />

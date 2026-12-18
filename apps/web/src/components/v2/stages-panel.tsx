@@ -3899,6 +3899,12 @@ function StageRulesArea({
             ruleDict={ruleDict}
           />
           <DecidersNotice module={sportModule} kind={kind} resolved={resolved} />
+          {/* A stage that plays its own format may take longer or shorter: its match length is set with the schedule settings. */}
+          {overridden && (
+            <p className="text-xs text-slate-500" data-testid="stage-match-length-review">
+              {msg("stage.matchLength.review")}
+            </p>
+          )}
           {!readOnly && (
             <div className="flex flex-wrap items-center gap-3">
               <button
