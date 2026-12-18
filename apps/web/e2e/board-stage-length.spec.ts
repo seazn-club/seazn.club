@@ -171,3 +171,35 @@ test("a stage with its own match length: set it, save it, reload, and the board 
   const finalAfter = await heightOf(page, seed.finalFixture);
   expect(Math.abs(finalAfter - groupsBefore), "back to the division's length").toBeLessThanOrEqual(1);
 });
+
+// Pictures for the sign-off page, only when asked for: STL_SHOTS=<directory> writes the setting and the board (two stages, two lengths).
+test("pictures of the setting and of the board", async ({ page, request }) => {
+  test.skip(!process.env.STL_SHOTS, "pictures are taken only when STL_SHOTS names a directory");
+  test.setTimeout(240_000);
+  const dir = process.env.STL_SHOTS!;
+  const seed = await seedTwoStages(request);
+  const read = await apiJson<{ config: Record<string, unknown> }>(request, `/api/v1/divisions/${seed.divisionId}/schedule-settings`, "GET");
+  const put = await apiJson(request, `/api/v1/divisions/${seed.divisionId}/schedule-settings`, "PUT", {
+    config: { ...read.data!.config, stageMatchMinutes: { [seed.finalId]: 20 } },
+  });
+  expect(put.status, JSON.stringify(put.error)).toBeLessThan(300);
+  const boardUrl = await divisionPath(page.request, seed.divisionId, "/schedule?tab=board");
+  const settingsUrl = await divisionPath(page.request, seed.divisionId, "/schedule?tab=settings");
+  for (const width of [1280, 768, 320] as const) {
+    await page.setViewportSize({ width, height: 900 });
+    await page.goto(boardUrl);
+    // A phone opens on the Agenda (a list, no heights): the picture is of the Grid, which is where a card's length shows.
+    await page.getByRole("group", { name: "Board density" }).getByRole("button", { name: "Grid", exact: true }).click();
+    await heightOf(page, seed.finalFixture);
+    await expectNoHorizontalScroll(page);
+    await page.screenshot({ path: `${dir}/board-${width}.png` });
+  }
+  for (const width of [1280, 320] as const) {
+    await page.setViewportSize({ width, height: 900 });
+    await page.goto(settingsUrl);
+    await expect(page.getByTestId("stage-match-lengths-toggle")).toHaveAttribute("aria-expanded", "true");
+    await page.getByTestId("stage-match-lengths").scrollIntoViewIfNeeded();
+    await expectNoHorizontalScroll(page);
+    await page.screenshot({ path: `${dir}/setting-${width}.png` });
+  }
+});
