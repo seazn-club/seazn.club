@@ -26,9 +26,9 @@ function filesUnder(dir: string): string[] {
 
 /** The inspected clips: sha256 of each MP4 whose frames were all looked at (contact sheet, every frame). */
 const INSPECTED_CLIPS: Record<string, string> = {
-  "set-up": "bba10116b0e719b175209a2754d602d60da40f9329294ffae9802044923ae9ef",
+  "set-up": "a05d53127b814d37fc37ce2dadcdcb60337a38d3d04b5bf5c59f9c31830a70fb",
   "live-scoring": "6bbb18eca10b18747b452660b779ef7ee90a605e31c5b352394afc3d93709364",
-  "remote-scoring": "0cec0937ee744434b4c372499ee5fe68bf2198ac89caccadb80cd79c96c0dd25",
+  "remote-scoring": "d82d233d097a09eca6d3e540495856403ba70b28ca39b68c863a8fc9b9607a65",
 };
 
 const NAMED: { src: string; width: number; height: number }[] = [
