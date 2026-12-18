@@ -7,6 +7,7 @@ import {
   deltaConflicts,
   isBlockingConflict,
   validateAssignments,
+  type Assignment,
   type Conflict,
   type ConflictDetail,
 } from "@seazn/engine/scheduling";
@@ -22,6 +23,7 @@ import {
 } from "../court-candidates";
 import type { Tx } from "./types";
 import { divisionFixtures, courtNamesById, peopleByEntrant } from "./board";
+import { iso } from "./helpers";
 import { loadSettings } from "./settings";
 import { matchLengths } from "@/lib/stage-match-length";
 import { roundRobinStageIds } from "./rounds";
@@ -131,6 +133,42 @@ export function mapConflicts(
         ? { details: toWireConflictDetail(details), detail: legacyConflictDetail(details) }
         : {}),
     };
+  });
+}
+
+/** The detail kinds that mean "the rounds would be out of order": a card that has no room (or no legal room) because of the
+ *  round of another card. The other card is `details.other_fixture_id`. */
+const ROUND_ORDER_DETAIL_KINDS: ReadonlySet<string> = new Set([
+  "no_slot_round_barrier",
+  "round_order_day",
+  "round_order_same_day",
+  "round_order_end",
+]);
+
+/**
+ * Says which LOCKED match is in the way of the matches an auto run left out (Task 23).
+ *
+ * A league's rounds are played in order, so a locked later-round match is a ceiling for every earlier round: each has to end
+ * before it starts. Lock the last round at the very start and rounds 1 and 2 have no room at all. The run leaves them out
+ * and says why per match, in the engine's words ("round 3 starts before round 1 on the same day", or "no slot where round 1
+ * ends before round 3's match starts"), naming the locked match in `details.other_fixture_id` but not that it is locked or
+ * when. Only the app knows which cards this run held fixed (`locked`: the run's pinned and held cards, by id), so the
+ * answer is added here, beside the conflict.
+ *
+ * Only a match the run LEFT OUT (`leftOut`), and only a round-order conflict: a listed match's own warning is not a left-out
+ * match, and a clash over a court or a person with a locked card is a different sentence.
+ */
+export function withLockBlockers(
+  conflicts: readonly ScheduleConflict[],
+  leftOut: (fixtureId: string) => boolean,
+  locked: ReadonlyMap<string, Assignment>,
+): ScheduleConflict[] {
+  return conflicts.map((c) => {
+    const otherId = c.details !== undefined && ROUND_ORDER_DETAIL_KINDS.has(c.details.kind) ? c.details.other_fixture_id : undefined;
+    const blocker = otherId !== undefined && leftOut(c.fixture_id) ? locked.get(otherId) : undefined;
+    return blocker === undefined
+      ? c
+      : { ...c, blocked_by_lock: { fixture_id: blocker.fixtureId, scheduled_at: iso(blocker.startAt) } };
   });
 }
 

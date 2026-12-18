@@ -697,7 +697,7 @@ export function ScheduleBoard({
   // ------------------------------------------------------------- actions
   // The read of the raw server list that everything else is built on, spelled
   // out in full so it reads as a deliberate act rather than a convenient local.
-  const actions = useBoardActions(divisions, props.fixtures, entrantNames, feedLabels, canEdit, props.realtimeCompetitionId);
+  const actions = useBoardActions(divisions, props.fixtures, entrantNames, feedLabels, canEdit, props.realtimeCompetitionId, tz);
 
   // Whole-division freeze toggle (Jul3/03 §4) — same endpoint the History
   // panel uses, surfaced where organisers actually are when it matters.
@@ -1533,7 +1533,7 @@ export function ScheduleBoard({
         <p className="rounded-md bg-emerald-50 px-3 py-2 text-sm text-emerald-700">{actions.notice}</p>
       )}
       {actions.error && (
-        <p className="rounded-md bg-red-50 px-3 py-2 text-sm text-red-600">{actions.error}</p>
+        <p data-testid="board-error" className="rounded-md bg-red-50 px-3 py-2 text-sm text-red-600">{actions.error}</p>
       )}
       {actions.error && actions.updateDraw && (
         <UpdateDrawAction stageId={actions.updateDraw.stageId} disabled={actions.busy} onBusyChange={actions.updateDrawBusy} onDone={actions.updateDrawDone} />

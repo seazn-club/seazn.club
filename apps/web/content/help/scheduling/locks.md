@@ -33,6 +33,8 @@ AI Schedule leaves pinned matches alone too. Its planning checklist counts them 
 
 If your locked matches are why a run could not place every match, the summary says **Fixtures you locked may be why this could not all fit.** and offers **Re-run and allow locked fixtures to move**. Nothing moves until you confirm **Allow locked fixtures to move?**.
 
+A lock on a later round can leave earlier matches out too. The rounds of a league are played in order, so every earlier match has to end before a locked later-round match starts. Lock a last-round match at the very start of the day and the earlier rounds have no room at all. The run then places what it can, says how many matches it left out, and names the locked match and when it is locked. For example: **Amber vs Fenwick is locked on Mon, Dec 28 at 09:00, and the rounds have to be played in order, so the matches around it have no room. Unlock it, or move it, then press Auto-schedule again.** The locked match itself stays where it is and is not counted. Unlock it, or move it later, and run again.
+
 A match that already has a result or scoring cannot be pinned. The board says **This match has a result or scoring recorded, so it can't be moved or locked.**
 
 ## Lock the whole schedule

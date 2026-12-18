@@ -38275,6 +38275,24 @@
                                 "type": "integer",
                                 "minimum": -9007199254740991,
                                 "maximum": 9007199254740991
+                              },
+                              "blocked_by_lock": {
+                                "type": "object",
+                                "properties": {
+                                  "fixture_id": {
+                                    "type": "string",
+                                    "format": "uuid",
+                                    "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                                  },
+                                  "scheduled_at": {
+                                    "type": "string"
+                                  }
+                                },
+                                "required": [
+                                  "fixture_id",
+                                  "scheduled_at"
+                                ],
+                                "additionalProperties": false
                               }
                             },
                             "required": [
@@ -39141,6 +39159,24 @@
                                 "type": "integer",
                                 "minimum": -9007199254740991,
                                 "maximum": 9007199254740991
+                              },
+                              "blocked_by_lock": {
+                                "type": "object",
+                                "properties": {
+                                  "fixture_id": {
+                                    "type": "string",
+                                    "format": "uuid",
+                                    "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                                  },
+                                  "scheduled_at": {
+                                    "type": "string"
+                                  }
+                                },
+                                "required": [
+                                  "fixture_id",
+                                  "scheduled_at"
+                                ],
+                                "additionalProperties": false
                               }
                             },
                             "required": [
@@ -40045,6 +40081,24 @@
                                 "type": "integer",
                                 "minimum": -9007199254740991,
                                 "maximum": 9007199254740991
+                              },
+                              "blocked_by_lock": {
+                                "type": "object",
+                                "properties": {
+                                  "fixture_id": {
+                                    "type": "string",
+                                    "format": "uuid",
+                                    "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                                  },
+                                  "scheduled_at": {
+                                    "type": "string"
+                                  }
+                                },
+                                "required": [
+                                  "fixture_id",
+                                  "scheduled_at"
+                                ],
+                                "additionalProperties": false
                               }
                             },
                             "required": [
@@ -44964,6 +45018,24 @@
                                 "type": "integer",
                                 "minimum": -9007199254740991,
                                 "maximum": 9007199254740991
+                              },
+                              "blocked_by_lock": {
+                                "type": "object",
+                                "properties": {
+                                  "fixture_id": {
+                                    "type": "string",
+                                    "format": "uuid",
+                                    "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                                  },
+                                  "scheduled_at": {
+                                    "type": "string"
+                                  }
+                                },
+                                "required": [
+                                  "fixture_id",
+                                  "scheduled_at"
+                                ],
+                                "additionalProperties": false
                               }
                             },
                             "required": [
@@ -97911,6 +97983,24 @@
                                           "type": "integer",
                                           "minimum": -9007199254740991,
                                           "maximum": 9007199254740991
+                                        },
+                                        "blocked_by_lock": {
+                                          "type": "object",
+                                          "properties": {
+                                            "fixture_id": {
+                                              "type": "string",
+                                              "format": "uuid",
+                                              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                                            },
+                                            "scheduled_at": {
+                                              "type": "string"
+                                            }
+                                          },
+                                          "required": [
+                                            "fixture_id",
+                                            "scheduled_at"
+                                          ],
+                                          "additionalProperties": false
                                         }
                                       },
                                       "required": [

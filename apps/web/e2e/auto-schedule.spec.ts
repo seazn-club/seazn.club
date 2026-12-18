@@ -87,6 +87,7 @@ const BUSY_BACKOFF_MS = 4_000;
 
 interface FixtureRow {
   id: string;
+  round_no: number;
   scheduled_at: string | null;
   court_id: string | null;
   schedule_locked?: boolean;
@@ -500,6 +501,37 @@ test.describe("Auto-schedule confirm gate (#pins-ui)", () => {
     expect(slotKey(lockedAfter)).toBe(slotKey(lockedBefore));
     expect(lockedAfter.schedule_locked).toBe(true);
   });
+});
+
+/**
+ * Task 23 — a locked match in the LAST round, at the very start, leaves every earlier round with no room: each must end
+ * before it starts and nothing is placed before the start. The run used to say "no slot where round 1 can finish before
+ * ...". It now says which match is locked and when. Only a browser proves the join: the server puts `blocked_by_lock` on
+ * each left-out match, the hook turns it into the sentence, and the board shows the line.
+ */
+test("a locked last-round match at the start: the run names that match and its time", async ({ page, request }) => {
+  const { divisionId, stageId, fixtureIds, courts } = await seedBoard(request, "LockedBlocks");
+  const rows = await Promise.all(fixtureIds.map((id) => getFixture(request, id)));
+  const lastRound = Math.max(...rows.map((r) => r.round_no));
+  const locked = rows.find((r) => r.round_no === lastRound)!;
+  // At the start of the day, on the second court, and locked: nothing can come before it.
+  const placed = await apiJson(request, `/api/v1/stages/${stageId}/schedule/apply`, "POST", {
+    assignments: [{ fixture_id: locked.id, scheduled_at: START, court_id: courts[1]!.id }],
+    source: "manual",
+  });
+  expect(placed.status).toBe(200);
+  expect((await apiJson(request, `/api/v1/fixtures/${locked.id}`, "PATCH", { schedule_locked: true })).status).toBe(200);
+
+  await page.goto(await divisionPath(page.request, divisionId, "/schedule?tab=board"));
+  await openBoardAdvanced(page);
+  await page.getByTestId("schedule-auto").click();
+  await page.getByTestId("schedule-rebuild-confirm").click();
+
+  // The one place this spec asserts copy: the line IS the thing under test. The two earlier rounds are four matches.
+  const line = page.getByTestId("board-error");
+  await expect(line).toContainText("4 matches were left out of this run.", { timeout: 45_000 });
+  await expect(line).toContainText(" is locked on ");
+  await expect(line).toContainText(" at 09:00, and the rounds have to be played in order, so the matches around it have no room.");
 });
 
 /**

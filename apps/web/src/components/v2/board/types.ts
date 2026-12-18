@@ -204,6 +204,9 @@ export interface BoardConflict {
    *  `details` entry (there should be none — every family template sets one
    *  — but the field stays optional to match the wire's own `.optional()`). */
   details?: BoardConflictDetail;
+  /** Only on a match an auto run left out because a LOCKED later-round match is in its way (Task 23): that match, and
+   *  when it is locked (an ISO instant). Mirrors `ScheduleConflict.blocked_by_lock` on the wire. */
+  blocked_by_lock?: { fixture_id: string; scheduled_at: string };
 }
 
 export const CONFLICT_LABEL: Record<string, string> = {

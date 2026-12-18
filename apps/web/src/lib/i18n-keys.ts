@@ -1147,6 +1147,7 @@ export type DictionaryKey =
   | "board.action.cooldown"
   | "board.action.leftOut.one"
   | "board.action.leftOut.other"
+  | "board.action.lockedInTheWay"
   | "board.action.nothingStage"
   | "board.action.placed"
   | "board.action.placedWarn"

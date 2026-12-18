@@ -4633,6 +4633,7 @@
   "board.action.placedWarn": "{n} rencontre(s) placée(s) — {w} avertissement(s).",
   "board.action.leftOut.one": "{count} rencontre n'a pas été incluse dans ce passage. {reasons}",
   "board.action.leftOut.other": "{count} rencontres n'ont pas été incluses dans ce passage. {reasons}",
+  "board.action.lockedInTheWay": "{title} est verrouillé le {day} à {time}, et les tours se jouent dans l'ordre, donc les matchs autour n'ont plus de place. Déverrouillez-le ou déplacez-le, puis relancez Programmation auto.",
   "ladder.failed": "Échec",
   "ladder.rank": "Classement",
   "ladder.player": "Joueur",

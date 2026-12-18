@@ -4579,6 +4579,7 @@
   "board.action.placedWarn": "{n} wedstrijd(en) geplaatst — {w} waarschuwing(en).",
   "board.action.leftOut.one": "{count} wedstrijd is bij deze ronde van inplannen overgeslagen. {reasons}",
   "board.action.leftOut.other": "{count} wedstrijden zijn bij deze ronde van inplannen overgeslagen. {reasons}",
+  "board.action.lockedInTheWay": "{title} is vergrendeld op {day} om {time}, en de rondes worden in volgorde gespeeld, dus de wedstrijden eromheen hebben geen plek. Ontgrendel hem of verplaats hem en druk daarna opnieuw op Automatisch inplannen.",
   "ladder.failed": "Mislukt",
   "ladder.rank": "Rang",
   "ladder.player": "Speler",

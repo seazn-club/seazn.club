@@ -21,6 +21,7 @@ import { undoRefusalText } from "@/lib/undo-refusals";
 import { swissRefusalText } from "@/lib/swiss-refusal-text";
 import { useLocaleOrDefault, useMsg, useMsgPlural } from "@/components/i18n/dict-provider";
 import type { MessageKey } from "@/lib/messages";
+import { dayLabel, timeLabel } from "@/lib/day-label";
 import { dayKey, PUBLISH_BLOCKED, PUBLISH_UNACKNOWLEDGED } from "@/lib/schedule-board";
 import type { FeedLabelPair } from "@/lib/schedule-board";
 import type { z } from "zod";
@@ -233,6 +234,9 @@ export function useBoardActions(
   /** The competition whose division door admits the board to its private `division:{id}` topics (the official
    *  path: any org role or an accepted official, no entitlement). Null: no push, the 60 s poll alone. */
   competitionId: string | null = null,
+  /** The organisation's zone (`settings.orgTz`), for a time the board says in a sentence. UTC is the last fallback of the
+   *  one-zone rule, for a caller that has none. */
+  tz: string = "UTC",
 ): BoardActions {
   const msg = useMsg();
   // `useMsgPlural`, not the throwing `usePlural`: this hook is mounted by board
@@ -381,6 +385,14 @@ export function useBoardActions(
       return [
         ...new Set(
           list.map((c) => {
+            // A match left out behind a LOCKED one says so, with the one's name and time, instead of the engine's round arithmetic.
+            if (c.blocked_by_lock !== undefined) {
+              return msg("board.action.lockedInTheWay", {
+                title: titleOf(c.blocked_by_lock.fixture_id),
+                day: dayLabel(dayKey(c.blocked_by_lock.scheduled_at, tz), locale),
+                time: timeLabel(c.blocked_by_lock.scheduled_at, tz),
+              });
+            }
             let m =
               roundOrderText(c.details, {
                 msg,
@@ -403,7 +415,7 @@ export function useBoardActions(
         ),
       ];
     },
-    [board, entrantNames, feedLabels, msg],
+    [board, entrantNames, feedLabels, locale, msg, tz],
   );
 
   const fail = useCallback(
@@ -620,7 +632,10 @@ export function useBoardActions(
         // refresh does not repeat it, so this run's message is the one place the organiser can read it.
         const leftOut = (p: Proposal): string | null => {
           const listed = new Set(p.assignments.map((a) => a.fixture_id));
-          const why = (p.conflicts ?? []).filter((c) => !listed.has(c.fixture_id));
+          // A LOCKED match that is in the way is not itself left out: it stays where it is (the run lists no row for it, and
+          // apply writes only listed rows), so it is not counted among the matches left out for it.
+          const blockers = new Set((p.conflicts ?? []).flatMap((c) => (c.blocked_by_lock ? [c.blocked_by_lock.fixture_id] : [])));
+          const why = (p.conflicts ?? []).filter((c) => !listed.has(c.fixture_id) && !blockers.has(c.fixture_id));
           if (why.length === 0) return null;
           return plural("board.action.leftOut", new Set(why.map((c) => c.fixture_id)).size, {
             reasons: conflictReasons(why).slice(0, LEFT_OUT_REASONS_SHOWN).join(" "),

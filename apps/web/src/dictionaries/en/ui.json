@@ -4633,6 +4633,7 @@
   "board.action.placedWarn": "Placed {n} fixture(s) — {w} warning(s).",
   "board.action.leftOut.one": "{count} match was left out of this run. {reasons}",
   "board.action.leftOut.other": "{count} matches were left out of this run. {reasons}",
+  "board.action.lockedInTheWay": "{title} is locked on {day} at {time}, and the rounds have to be played in order, so the matches around it have no room. Unlock it, or move it, then press Auto-schedule again.",
   "ladder.failed": "Failed",
   "ladder.rank": "Rank",
   "ladder.player": "Player",

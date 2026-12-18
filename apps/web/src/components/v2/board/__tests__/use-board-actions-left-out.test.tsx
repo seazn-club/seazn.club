@@ -42,14 +42,25 @@ const PLAYED = {
   home_entrant_id: "e1",
   away_entrant_id: "e2",
 } as unknown as BoardFixture;
-const FIXTURES = [PLAYED];
-const NAMES = { e1: "Alpha", e2: "Bravo" };
+// A match locked at the start of the day: the later round the earlier ones cannot fit before (Task 23).
+const LOCKED = {
+  id: "locked",
+  division_id: "d1",
+  status: "scheduled",
+  scheduled_at: "2026-08-06T09:00:00.000Z",
+  court_id: "c1",
+  schedule_locked: true,
+  home_entrant_id: "e3",
+  away_entrant_id: "e4",
+} as unknown as BoardFixture;
+const FIXTURES = [PLAYED, LOCKED];
+const NAMES = { e1: "Alpha", e2: "Bravo", e3: "Charlie", e4: "Delta" };
 const LABELS = {};
 
 function driveHook() {
   let latest: BoardActions | null = null;
   renderIsland(() => {
-    latest = useBoardActions(DIVISIONS, FIXTURES, NAMES, LABELS, true);
+    latest = useBoardActions(DIVISIONS, FIXTURES, NAMES, LABELS, true, null, "UTC");
     return null;
   }, {});
   return () => latest as BoardActions;
@@ -66,6 +77,15 @@ const outOfOrder = (fixtureId: string) => ({
   details: { kind: "round_order_same_day", round_no: 2, other_round_no: 1, day: "2026-08-05", other_fixture_id: "played" },
 });
 const ORDER_SENTENCE = "Round 2 starts before round 1 on 2026-08-05 (with Alpha vs Bravo)";
+// What the run says of a match left out behind a locked later round: the engine's own `no_slot_round_barrier`, and the app's
+// word that the match it names is locked, and when.
+const behindLock = (fixtureId: string, round: number) => ({
+  fixture_id: fixtureId,
+  code: "warn.no_slot",
+  blocking: false,
+  details: { kind: "no_slot_round_barrier", round_no: round, other_round_no: 3, other_fixture_id: "locked" },
+  blocked_by_lock: { fixture_id: "locked", scheduled_at: "2026-08-06T09:00:00.000Z" },
+});
 const clash = (fixtureId: string) => ({ fixture_id: fixtureId, code: "conflict.court", blocking: true });
 
 beforeEach(() => {
@@ -84,6 +104,17 @@ describe("autoRun says why matches were left out", () => {
     expect(actions().error).toBeNull();
     expect(actions().notice).toBeNull();
     expect(net.applied).toBe(0);
+  });
+
+  it("matches left out behind a locked match say which one is locked and when, once, and do not count that match", async () => {
+    // The run lists no row for the locked match (it stays where it is) but has conflicts of its own on it.
+    net.autoQueue = [proposal(["f9"], [behindLock("f1", 1), behindLock("f2", 2), clash("locked")])];
+    net.applyQueue = [applied(1)];
+    const actions = driveHook();
+    await actions().autoRun("s1", "d1", false);
+    expect(actions().error).toBe(
+      "2 matches were left out of this run. Charlie vs Delta is locked on Thu, Aug 6 at 09:00, and the rounds have to be played in order, so the matches around it have no room. Unlock it, or move it, then press Auto-schedule again.",
+    );
   });
 
   it("with nothing left out and nothing to place, it still says there is nothing to schedule", async () => {

@@ -367,6 +367,17 @@ export const ScheduleConflict = z.object({
    *  conflict's identity every time a board moved a round across a day. The cap it exceeds is
    *  `details.required_count`. */
   measured_count: z.number().int().optional(),
+  /** Only on a match an Auto-schedule run LEFT OUT because the rounds would be out of order around a LOCKED match (Task 23):
+   *  the locked match, by id, and when it is locked. Carried beside the conflict, not inside `details`, for the same reason
+   *  as `shortfall_minutes`: `details` is part of the conflict's identity, and this is a fact about the run. The same match is
+   *  `details.other_fixture_id`; this says that it is locked and when. */
+  blocked_by_lock: z
+    .object({
+      fixture_id: Uuid,
+      /** When the locked match starts, an ISO instant. The client reads it on the organisation's clock. */
+      scheduled_at: z.string(),
+    })
+    .optional(),
 });
 export type ScheduleConflict = z.infer<typeof ScheduleConflict>;
 

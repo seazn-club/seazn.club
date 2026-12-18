@@ -57,7 +57,7 @@ import {
   siblingAssignments,
   toVerifyConfig,
 } from "./engine-inputs";
-import { mapConflicts } from "./conflicts";
+import { mapConflicts, withLockBlockers } from "./conflicts";
 import {
   autoSolverWallMs,
   autoScheduleCooldown,
@@ -839,15 +839,20 @@ export async function autoSchedule(
     // with `validateAssignments` (which reads only the `min_rest_minutes`
     // subset, and only to raise a pair's bound), so the two lists concatenate
     // without double-reporting.
-    conflicts: mapConflicts(
-      // `board` holds the held cards, so a typed rule counts them. The cards listed where they already
-      // are are judged apart, by the stored config: the floor is no window to them.
-      [
-        ...found,
-        ...validateInstructionRules(fresh, config, [...board, ...kept]),
-        ...storedSlotConflicts([...held, ...kept], plan.gate.config, [...others, ...fresh], dependencies),
-      ],
-      plan.courtNames,
+    conflicts: withLockBlockers(
+      mapConflicts(
+        // `board` holds the held cards, so a typed rule counts them. The cards listed where they already
+        // are are judged apart, by the stored config: the floor is no window to them.
+        [
+          ...found,
+          ...validateInstructionRules(fresh, config, [...board, ...kept]),
+          ...storedSlotConflicts([...held, ...kept], plan.gate.config, [...others, ...fresh], dependencies),
+        ],
+        plan.courtNames,
+      ),
+      // A match this run listed no row for, and the cards it held fixed by a lock (`plan.frozen`: pinned, or held).
+      (id) => !listedIds.has(id),
+      new Map([...plan.pinnedNow, ...held].filter((a) => plan.frozen.includes(a.fixtureId)).map((a) => [a.fixtureId, a])),
     ),
     metrics: {
       makespan_minutes: metrics.makespanMinutes,

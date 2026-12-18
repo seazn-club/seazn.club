@@ -86,6 +86,7 @@ async function seedOrg(): Promise<AuthCtx> {
 async function seedStage(
   auth: AuthCtx,
   entrants: number,
+  startAt: string = T0,
 ): Promise<{ stageId: string; divisionId: string; created: number; courts: [string, string] }> {
   const competition = await createCompetition(auth, {
     ends_on: "2030-12-31",
@@ -126,7 +127,7 @@ async function seedStage(
   const courts: [string, string] = [court1.id, court2.id];
   await putScheduleSettings(auth, division.id, {
     config: {
-      startAt: T0,
+      startAt,
       matchMinutes: 30,
       gapMinutes: 0,
       courts,
@@ -353,6 +354,53 @@ describe.skipIf(!HAS_DB)("REFLOW and POLISH keep honouring a lock, unchanged by 
     const polished = polish.assignments.find((a) => a.fixture_id === targetId);
     expect(polished?.scheduled_at).toBe(parkedAt);
     expect(polished?.court_id).toBe(courts[1]);
+  }, 180_000);
+});
+
+// A locked last-round match at the very start leaves every earlier round with no room: the rounds are played in order, so
+// each must end before it starts, and nothing may be placed before the start. The run used to leave them out with the
+// engine's round arithmetic only. It now carries the LOCKED match's id and time beside each one. Two shapes of the same
+// lock: the start already behind us (the locked card is held where it is) and the start ahead (the locked card is pinned).
+const TWO_DAYS_AHEAD = (() => {
+  const n = new Date();
+  return new Date(Date.UTC(n.getUTCFullYear(), n.getUTCMonth(), n.getUTCDate() + 2, 9)).toISOString();
+})();
+
+describe.skipIf(!HAS_DB)("a locked match that blocks the rest is named (Task 23)", () => {
+  it.each([
+    ["a start in the past, so the locked card is held", T0],
+    ["a start ahead, so the locked card is pinned", TWO_DAYS_AHEAD],
+  ])("every earlier-round match left out names the locked last-round match and its time: %s", async (_why, startAt) => {
+    const auth = await seedOrg();
+    const { stageId, courts } = await seedStage(auth, 4, startAt);
+    const lockedId = await lastRoundFixtureId(stageId);
+    // The very start of the day, on the second court: nothing can come before it.
+    await applySchedule(auth, stageId, {
+      assignments: [{ fixture_id: lockedId, scheduled_at: startAt, court_id: courts[1] }],
+      source: "manual",
+    });
+    await patchFixture(auth, lockedId, { schedule_locked: true });
+    // The rulebook's own answer to "who has to come before it": every match of an earlier round (rounds 1 and 2 of a
+    // four-entrant league are four matches).
+    const earlier = (
+      await sql<{ id: string }[]>`
+        select id from fixtures
+        where stage_id = ${stageId}
+          and round_no < (select max(round_no) from fixtures where stage_id = ${stageId})`
+    ).map((r) => r.id);
+    expect(earlier, "premise: four matches come before the last round").toHaveLength(4);
+
+    const out = await autoSchedule(auth, stageId, { only_unlocked: false, mode: "build" });
+
+    const listed = new Set(out.assignments.map((a) => a.fixture_id));
+    for (const id of earlier) {
+      expect(listed.has(id), `premise: the lock leaves ${id} out`).toBe(false);
+      const why = out.conflicts.filter((c) => c.fixture_id === id);
+      expect(why.length, `a reason is given for ${id}`).toBeGreaterThan(0);
+      for (const c of why) expect(c.blocked_by_lock, `${id} names its blocker`).toEqual({ fixture_id: lockedId, scheduled_at: startAt });
+    }
+    // The locked match is the cause, never one of those left out for it.
+    for (const c of out.conflicts.filter((c) => c.fixture_id === lockedId)) expect(c.blocked_by_lock).toBeUndefined();
   }, 180_000);
 });
 

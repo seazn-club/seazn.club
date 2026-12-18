@@ -7,6 +7,14 @@ export const metadata: Metadata = { title: "Changelog & versioning" };
 const ENTRIES: { date: string; title: string; lines: string[] }[] = [
   {
     date: "2026-12-18",
+    title: "An Auto-schedule run says which locked match is in the way",
+    lines: [
+      "New: a conflict in the response of POST /stages/{id}/schedule/auto can carry `blocked_by_lock`: `{ fixture_id, scheduled_at }`, the locked match a left-out match has no room around, and the time it is locked at. A league plays its rounds in order, so a locked last-round match at the start leaves every earlier round without a slot. It is set only on a match the run lists no row for, beside a round-order `details.kind` (`no_slot_round_barrier`, `round_order_day`, `round_order_same_day` or `round_order_end`) whose `details.other_fixture_id` is the same match.",
+      "These land in v1 in place: no client outside the web app uses the API yet.",
+    ],
+  },
+  {
+    date: "2026-12-18",
     title: "A stage can have its own match length",
     lines: [
       "New: `config.stageMatchMinutes` in PUT and GET /divisions/{id}/schedule-settings: a match length in minutes by stage id, from 1 to 1440. A stage with no entry plays at `config.matchMinutes`. An id that is not a stage of the division is dropped on save.",
