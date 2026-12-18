@@ -160,24 +160,12 @@ test("settings tab: matchMinutes/gapMinutes/perEntrantMinRest persist across a r
   }
 });
 
-test("settings tab: startAt/endAt persist across a reload, and an untouched tz survives the save", async ({
+test("settings tab: startAt/endAt persist across a reload, and the save leaves the zone as the organisation's", async ({
   page,
   request,
 }) => {
   const div = await seedDivision(request, comp.id);
   try {
-    // The console has offered no timezone control since V305 — every save
-    // from this panel omits `tz` — so the only way to put a division in the
-    // state the omit-means-untouched contract is actually about (one that
-    // already carries its OWN zone override) is a scripted PUT first.
-    const preSeed = await apiJson(
-      request,
-      `/api/v1/divisions/${div.id}/schedule-settings`,
-      "PUT",
-      { config: {}, tz: "Europe/Madrid" },
-    );
-    expect(preSeed.status, `pre-seed PUT tz: ${JSON.stringify(preSeed.error)}`).toBe(200);
-
     await page.goto(scheduleUrl(div.slug, "settings"));
 
     // The seeded org has no explicit `organizations.timezone` (never set by
@@ -214,10 +202,9 @@ test("settings tab: startAt/endAt persist across a reload, and an untouched tz s
     // (`DAY_END_HHMM`, settings-panel.tsx) on the same clock.
     expect(read.config.startAt).toBe("2026-10-01T09:00:00.000Z");
     expect(read.config.endAt).toBe("2026-10-05T23:59:00.000Z");
-    // The save above never touched `tz` — the omitted key must leave the
-    // division's own pre-seeded override exactly as it was, not fall back to
-    // the org's (unset) zone.
-    expect(read.tz).toBe("Europe/Madrid");
+    // A division has no zone of its own any more (one time zone per organisation): the save does not write one, and what the
+    // settings read back is the organisation's own clock, here the seeded org's default, UTC.
+    expect(read.tz).toBe("UTC");
   } finally {
     await releaseDivision(request, div.id);
   }
