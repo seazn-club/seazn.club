@@ -33795,6 +33795,18 @@
                               "minimum": 1,
                               "maximum": 1440
                             },
+                            "stageMatchMinutes": {
+                              "description": "Match length in minutes by stage id. A stage with no entry plays at matchMinutes.",
+                              "type": "object",
+                              "propertyNames": {
+                                "type": "string"
+                              },
+                              "additionalProperties": {
+                                "type": "integer",
+                                "minimum": 1,
+                                "maximum": 1440
+                              }
+                            },
                             "gapMinutes": {
                               "default": 0,
                               "type": "integer",
@@ -35005,6 +35017,7 @@
                       "startAt": "2026-08-01T09:00:00Z",
                       "endAt": "2026-08-01T09:00:00Z",
                       "matchMinutes": 1,
+                      "stageMatchMinutes": {},
                       "gapMinutes": 0,
                       "courts": [
                         "3f1a2b04-8c1d-4e5f-9a6b-7c8d9e0f1a2b"
@@ -35230,6 +35243,18 @@
                         "type": "integer",
                         "minimum": 1,
                         "maximum": 1440
+                      },
+                      "stageMatchMinutes": {
+                        "description": "Match length in minutes by stage id. A stage with no entry plays at matchMinutes.",
+                        "type": "object",
+                        "propertyNames": {
+                          "type": "string"
+                        },
+                        "additionalProperties": {
+                          "type": "integer",
+                          "minimum": 1,
+                          "maximum": 1440
+                        }
                       },
                       "gapMinutes": {
                         "default": 0,
@@ -36435,6 +36460,7 @@
                   "startAt": "2026-08-01T09:00:00Z",
                   "endAt": "2026-08-01T09:00:00Z",
                   "matchMinutes": 1,
+                  "stageMatchMinutes": {},
                   "gapMinutes": 0,
                   "courts": [
                     "3f1a2b04-8c1d-4e5f-9a6b-7c8d9e0f1a2b"
@@ -36515,6 +36541,18 @@
                               "type": "integer",
                               "minimum": 1,
                               "maximum": 1440
+                            },
+                            "stageMatchMinutes": {
+                              "description": "Match length in minutes by stage id. A stage with no entry plays at matchMinutes.",
+                              "type": "object",
+                              "propertyNames": {
+                                "type": "string"
+                              },
+                              "additionalProperties": {
+                                "type": "integer",
+                                "minimum": 1,
+                                "maximum": 1440
+                              }
                             },
                             "gapMinutes": {
                               "default": 0,
@@ -37726,6 +37764,7 @@
                       "startAt": "2026-08-01T09:00:00Z",
                       "endAt": "2026-08-01T09:00:00Z",
                       "matchMinutes": 1,
+                      "stageMatchMinutes": {},
                       "gapMinutes": 0,
                       "courts": [
                         "3f1a2b04-8c1d-4e5f-9a6b-7c8d9e0f1a2b"

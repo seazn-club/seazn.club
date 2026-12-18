@@ -44,6 +44,16 @@ export const ScheduleConfig = z.object({
   /** Last day the timetable runs — drives the week view's day span. */
   endAt: IsoDateTime.nullish(),
   matchMinutes: z.number().int().min(1).max(24 * 60).default(30),
+  /** A match length for one stage of the division, by stage id (30 minutes in the groups, 45 in the final). A stage with no entry plays
+   *  at `matchMinutes`. An id that is not a stage of this division is dropped when the settings are saved.
+   *
+   *  Optional, never defaulted, like `constraints.hard` below: this type is built as an object literal at dozens of call sites, and a
+   *  defaulted field is required in the zod OUTPUT type. Read it through `matchLengths(config)` (lib/stage-match-length.ts), which
+   *  treats an absent key as no stage having a length of its own. */
+  stageMatchMinutes: z
+    .record(z.string(), z.number().int().min(1).max(24 * 60))
+    .optional()
+    .describe("Match length in minutes by stage id. A stage with no entry plays at matchMinutes."),
   gapMinutes: z.number().int().min(0).max(24 * 60).default(0),
   /** V374 cutover: real court ids only, no tolerant string union — the
    *  migration IS the compatibility strategy (design doc "Stored-config

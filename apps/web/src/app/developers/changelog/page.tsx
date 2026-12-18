@@ -6,6 +6,15 @@ export const metadata: Metadata = { title: "Changelog & versioning" };
 // and dated; this page IS the versioning promise (v3/08 §3).
 const ENTRIES: { date: string; title: string; lines: string[] }[] = [
   {
+    date: "2026-12-18",
+    title: "A stage can have its own match length",
+    lines: [
+      "New: `config.stageMatchMinutes` in PUT and GET /divisions/{id}/schedule-settings: a match length in minutes by stage id, from 1 to 1440. A stage with no entry plays at `config.matchMinutes`. An id that is not a stage of the division is dropped on save.",
+      "Changed: a division that has never saved schedule settings now reads its sport's usual match length in `config.matchMinutes` (a 5-a-side football match is 40 minutes), not 30.",
+      "These land in v1 in place: no client outside the web app uses the API yet.",
+    ],
+  },
+  {
     date: "2026-12-16",
     title: "A division has no time zone of its own: the organisation's is the only one",
     lines: [
