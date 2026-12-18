@@ -38,15 +38,32 @@ async function openAddStage(page: Page) {
   await page.getByRole("button", { name: en["schedule.addStage"]!, exact: true }).click();
 }
 
-/** A tied qualifier has no default pick: take the first name each empty row still offers, in table order. */
-async function resolveTies(panel: Locator): Promise<void> {
+/**
+ * A tied qualifier has no default pick, so the organiser picks one. Rows that tie over overlapping candidates are not
+ * independent: an entrant picked in one row leaves every other row's menu (the double-assignment guard), so taking "the first
+ * name" row by row can leave a later row with nobody to offer. Here the two best 3rd-placed finishers tie over {A3, B3}, and
+ * a row above that already took A3 as its group's winner leaves ONE name for TWO seats. So each pass reads the live menus and
+ * fills the most constrained empty row first (the fewest names left), until none is empty. Returns how many rows it filled.
+ */
+async function resolveTies(panel: Locator): Promise<number> {
   const selects = panel.locator("tbody select");
-  const n = await selects.count();
-  for (let i = 0; i < n; i++) {
-    const select = selects.nth(i);
-    if ((await select.inputValue()) !== "") continue;
-    const value = await select.locator("option:not([value=''])").first().getAttribute("value");
-    await select.selectOption(value!);
+  let filled = 0;
+  for (;;) {
+    const open = await selects.evaluateAll((els) =>
+      els
+        .map((el, index) => {
+          const select = el as HTMLSelectElement;
+          return { index, empty: select.value === "", names: [...select.options].map((o) => o.value).filter((v) => v !== "") };
+        })
+        .filter((row) => row.empty),
+    );
+    if (open.length === 0) return filled;
+    const next = open.reduce((best, row) => (row.names.length < best.names.length ? row : best));
+    expect(next.names.length, `row ${next.index} has no name left to offer (empty rows and their names: ${open.map((r) => `${r.index}:${r.names.length}`).join(" ")})`).toBeGreaterThan(0);
+    const pick = next.names[0]!;
+    await selects.nth(next.index).selectOption(pick);
+    await expect(selects.nth(next.index), `row ${next.index} keeps the pick`).toHaveValue(pick);
+    filled++;
   }
 }
 
@@ -148,7 +165,7 @@ test.describe("Add stage after groups: one count, a live line, a draw that works
     await press.click();
     const panel = page.locator(`#progression-${stageId}`);
     await expect(panel).toHaveAttribute("data-progression-state", "draft", { timeout: 20_000 });
-    await resolveTies(panel);
+    expect(await resolveTies(panel), "anti-vacuity: the level groups left rows to pick").toBeGreaterThan(0);
     await panel.getByRole("button", { name: en["progression.confirmCta"]! }).click();
     await expect(panel).toHaveAttribute("data-progression-state", "confirmed", { timeout: 20_000 });
 
