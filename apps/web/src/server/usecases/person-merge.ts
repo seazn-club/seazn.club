@@ -29,10 +29,12 @@ import {
   loadSettings,
   peopleByEntrant,
   roundRobinStageIds,
+  settingsForRun,
   siblingAssignments,
   toAssignment,
   verifyConfigForDivision,
 } from "./schedule";
+import { matchLengths } from "@/lib/stage-match-length";
 import type { PersonRow } from "./persons";
 
 /**
@@ -505,7 +507,7 @@ async function reverifyBoards(auth: AuthCtx, survivorId: string): Promise<Reveal
       // conflicts, published or not.
       const assignments = all
         .filter((f) => f.scheduled_at !== null && f.court_id !== null)
-        .map((f) => toAssignment(f, settings.config.matchMinutes, people, roundRobin));
+        .map((f) => toAssignment(f, matchLengths(settings.config), people, roundRobin));
       if (assignments.length === 0) continue;
       // Both halves, and both are load-bearing (#462). The assignments put the
       // sibling divisions' cards on the board so a court clash is seen; the
@@ -531,7 +533,7 @@ async function reverifyBoards(auth: AuthCtx, survivorId: string): Promise<Reveal
       ];
       const verifyConfig = await verifyConfigForDivision(
         tx,
-        settings,
+        settingsForRun(settings, all.map((f) => f.stage_id)),
         all,
         0,
         ruleFixtures,

@@ -9,6 +9,7 @@ import type {
   RoundSequenceStages,
 } from "./types";
 import { loadSettings } from "./settings";
+import { matchLengths } from "@/lib/stage-match-length";
 
 /** The stage kinds `stages/generators.ts` generates as a ROUND ROBIN (`generate()`'s
  *  league/group branch): 1-based rounds, one sequence per stage or per pool.
@@ -88,7 +89,17 @@ export async function roundRobinStageIds(
   // Read only when a stage needs it: a division with no Swiss stage never pays the second query.
   const config =
     rows.some((r) => roundBarrierFor(r.kind) !== undefined) ? (settings ?? (await loadSettings(tx, divisionId))).config : undefined;
-  return new Map(rows.map((r) => [r.id, roundFieldsFor(r.kind, config, divisionId)] as const));
+  // The barrier's gap can be one match long ("no back to back"), so it reads the length of THIS stage's matches.
+  const lengths = config === undefined ? undefined : matchLengths(config);
+  return new Map(
+    rows.map(
+      (r) =>
+        [
+          r.id,
+          roundFieldsFor(r.kind, config === undefined || lengths === undefined ? config : { ...config, matchMinutes: lengths.of(r.id) }, divisionId),
+        ] as const,
+    ),
+  );
 }
 
 /**

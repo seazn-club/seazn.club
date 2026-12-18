@@ -1,4 +1,5 @@
 import "server-only";
+import { matchLengths } from "@/lib/stage-match-length";
 // #350 Multi-division joint AI scheduling — Phase C, the ATOMIC APPLY.
 //
 // THE ONE THING THIS MODULE EXISTS FOR: one transaction writes every selected
@@ -265,9 +266,10 @@ export async function lockDivisions(tx: Tx, divisionIds: readonly string[]): Pro
  *  difference. `verifyConfigFor` only `Date.parse`es them, and a zoned
  *  rendering of an instant parses back to that same instant. Nothing here may
  *  start reading these as strings without revisiting that. */
-function packSettingsOf(config: ScheduleConfig): PackSettings {
+function packSettingsOf(config: ScheduleConfig, stageIds: readonly string[]): PackSettings {
   return {
-    matchMinutes: config.matchMinutes,
+    // One length for the run, as at plan time: the longest of the stages it moves (the division's own when none has a length).
+    matchMinutes: matchLengths(config).longest(stageIds),
     gapMinutes: config.gapMinutes,
     perEntrantMinRest: config.perEntrantMinRest,
     courts: [...config.courts],
@@ -315,7 +317,10 @@ const packDivisionOf = (d: LoadedDivision): CompetitionPackDivision => ({
   name: d.name,
   sport: d.sport,
   tz: d.settings.orgTz,
-  settings: packSettingsOf(d.settings.config),
+  settings: packSettingsOf(
+    d.settings.config,
+    d.input.assignments.map((a) => d.byId.get(a.fixture_id)!.stage_id),
+  ),
   movableIds: d.input.assignments.map((a) => a.fixture_id),
   draftPlaced: d.input.assignments.length,
 });
@@ -541,7 +546,7 @@ export async function applyCompetitionSchedule(
           fixtureId: a.fixture_id,
           court: a.court_id,
           startAt,
-          endAt: startAt + d.settings.config.matchMinutes * MS_PER_MIN,
+          endAt: startAt + matchLengths(d.settings.config).of(f.stage_id) * MS_PER_MIN,
           entrants: [f.home_entrant_id, f.away_entrant_id].filter((e): e is string => e !== null),
           people: peopleOf(f),
           // What `verifyJoint` partitions on, and what makes a division-keyed
@@ -574,7 +579,7 @@ export async function applyCompetitionSchedule(
     const untouched: Assignment[] = order.flatMap((d) =>
       d.fixtures
         .filter((f) => !seenFixture.has(f.id) && f.scheduled_at !== null && f.court_id !== null)
-        .map((f) => toAssignment(f, d.settings.config.matchMinutes, people, roundRobinByDivision.get(d.id))),
+        .map((f) => toAssignment(f, matchLengths(d.settings.config), people, roundRobinByDivision.get(d.id))),
     );
     // Divisions of this competition that are NOT in the run. One call: passing
     // every run division as `excludeDivisionIds` leaves exactly the outsiders,
@@ -624,7 +629,7 @@ export async function applyCompetitionSchedule(
         // is part of. Same reasoning extends to `roundRobinByDivision.get(d.id)`
         // (task 2 item 1): the fixture's own `stage_id` decides whether its
         // round is a round sequence's (league, group, swiss), never `d.id` alone.
-        .map((f) => toAssignment(f, d.settings.config.matchMinutes, people, roundRobinByDivision.get(d.id))),
+        .map((f) => toAssignment(f, matchLengths(d.settings.config), people, roundRobinByDivision.get(d.id))),
     );
 
     // The venue-qualified court NAMES this run's conflicts resolve through, so
@@ -687,7 +692,7 @@ export async function applyCompetitionSchedule(
       // and this division's found-pass, and the (before, found) delta below
       // the write gate correctly reads them as pre-existing.
       const widenedSiblings = roundRobinSiblings.map((f) =>
-        toAssignment(f, d.settings.config.matchMinutes, people, roundRobinByDivision.get(d.id)),
+        toAssignment(f, matchLengths(d.settings.config), people, roundRobinByDivision.get(d.id)),
       );
       const currentForD = current.filter((a) => a.divisionId === d.id);
       // `untouched` UNMODIFIED (ORIGINAL composition, byte-identical to

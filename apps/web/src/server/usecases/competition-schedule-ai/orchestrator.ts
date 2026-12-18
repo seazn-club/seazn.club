@@ -1,4 +1,5 @@
 import "server-only";
+import { matchLengths } from "@/lib/stage-match-length";
 // ===========================================================================
 // #350 Phase C — the ORCHESTRATOR. Gates, pricing, the credit spend, the two
 // competition-level ledger events. This is the money path: everything that can
@@ -271,6 +272,7 @@ async function planForCompetition(
       {
         id: string;
         division_id: string;
+        stage_id: string;
         home_entrant_id: string | null;
         away_entrant_id: string | null;
         pool_id: string | null;
@@ -278,7 +280,7 @@ async function planForCompetition(
         winner_to_fixture: string | null;
       }[]
     >`
-      select f.id, f.division_id, f.home_entrant_id, f.away_entrant_id, f.pool_id, f.ext_key, f.winner_to_fixture
+      select f.id, f.division_id, f.stage_id, f.home_entrant_id, f.away_entrant_id, f.pool_id, f.ext_key, f.winner_to_fixture
       from fixtures f
       where f.division_id in ${tx(kept)} and ${movableFixtureSql(tx)}`;
     for (const id of kept) {
@@ -292,7 +294,12 @@ async function planForCompetition(
       // the new competition-guard tests this review round added — made
       // this guard a permanent no-op: every division always resolved to a
       // skipped assessment, regardless of how oversubscribed it was.
-      const slotConfig = { ...toSlotConfig({ division_id: id, config: parsed.data, orgTz, updated_at: "" }, Date.now()), tz: orgTz };
+      // The run places this division's movable matches with one length: the longest of their stages'.
+      const runMinutes = matchLengths(parsed.data).longest(fixtureRows.filter((f) => f.division_id === id).map((f) => f.stage_id));
+      const slotConfig = {
+        ...toSlotConfig({ division_id: id, config: { ...parsed.data, matchMinutes: runMinutes }, orgTz, updated_at: "" }, Date.now()),
+        tz: orgTz,
+      };
       // The identity half comes from the ONE shared builder, not a second
       // literal. `capacityInputForFixtures` needs exactly the facts a
       // `RuleFixture` already carries — id, extKey, poolId, winnerTo — so

@@ -80,6 +80,7 @@ import {
   loadOfficialsWithEntrants,
   listOfficialBusyElsewhere,
 } from "../officials";
+import { matchLengths } from "@/lib/stage-match-length";
 import { cmp, MS_PER_MIN, zonedIso } from "./helpers";
 import { personKeyResolver } from "./identity";
 import type {
@@ -291,7 +292,9 @@ export async function buildSchedulePack(
     const tz = orgTz;
     const clock = makeClock(opts.now, orgTz);
     const courts = [...config.courts];
-    const matchMinutes = config.matchMinutes;
+    // How long a match is, by its stage. The cards already on the board end at their own stage's length; the plan itself is drawn with
+    // ONE length (`matchMinutes`, below), the longest of the stages it moves, so no pair it draws can overlap.
+    const lengths = matchLengths(config);
 
     // A scope may only reference courts the division actually has configured
     // — deliberately the FULL configured list, not the filtered candidate set
@@ -411,6 +414,7 @@ export async function buildSchedulePack(
       throw new HttpError(422, "AI_PLAN_TOO_LARGE", "AI_PLAN_TOO_LARGE");
     }
     const movableSet = new Set(movable.map((f) => f.id));
+    const matchMinutes = lengths.longest(movable.map((f) => f.stage_id));
     // #pins-in-build Task 2/4: the canonical lock predicate, not a third (and
     // fourth) hand-maintained copy of "is this fixture locked". Both
     // `packMovable`'s `pinned` field below (feeds `structuralCheck`'s pinned
@@ -515,6 +519,7 @@ export async function buildSchedulePack(
       config: {
         ...config,
         courts: [...candidateCourtIds.ids],
+        matchMinutes,
         ...(config.constraints !== undefined
           ? { constraints: { ...config.constraints, hard: guardedHard } }
           : {}),
@@ -537,7 +542,7 @@ export async function buildSchedulePack(
     const obstacleFixtures = all.filter(
       (f) => !movableSet.has(f.id) && f.scheduled_at !== null && f.court_id !== null,
     );
-    const obstacleAssignments = obstacleFixtures.map((f) => toAssignment(f, matchMinutes, guardedPeople));
+    const obstacleAssignments = obstacleFixtures.map((f) => toAssignment(f, lengths, guardedPeople));
     // `.assignments` only (#462): this list becomes `pack.fixtures.obstacles`,
     // which is a COURT BOOKING shape carrying no ids at all — the pack cannot
     // express a sibling's rule identity, and the AI verify seam builds its
@@ -764,7 +769,7 @@ export async function buildSchedulePack(
     const windowEndMs = Math.max(
       dayEnd(baseEndYmd),
       ...sessionMs.map((w) => w.to),
-      ...occupiedMs.map((t) => t + matchMinutes * MS_PER_MIN),
+      ...occupiedMs.map((t) => t + lengths.longest(all.map((f) => f.stage_id)) * MS_PER_MIN),
     );
     // #398: the compiled instruction resolves LAST and wins outright. Widening
     // onto already-scheduled dates is right for an inferred window, but it would
@@ -1024,7 +1029,7 @@ export async function buildSchedulePack(
           // is sound against.
           court: f.court_id as string,
           from: zonedIso(start, orgTz),
-          to: zonedIso(start + matchMinutes * MS_PER_MIN, orgTz),
+          to: zonedIso(start + lengths.of(f.stage_id) * MS_PER_MIN, orgTz),
           label: `${division.name} · R${f.round_no}`,
         };
       }),

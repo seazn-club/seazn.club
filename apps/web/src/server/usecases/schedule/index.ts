@@ -65,6 +65,7 @@ export {
 export {
   toAssignment,
   feedDependencies,
+  settingsForRun,
   siblingAssignments,
   toSlotConfig,
   rowToRuleFixture,

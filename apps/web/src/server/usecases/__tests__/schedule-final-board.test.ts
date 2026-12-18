@@ -4,6 +4,7 @@
 // drives it through `autoSchedule` and `applySchedule`. No database, no solver.
 import { describe, expect, it } from "vitest";
 import { roundOrderConflicts, isBlockingConflict, type Assignment, type Conflict } from "@seazn/engine/scheduling";
+import { matchLengths } from "@/lib/stage-match-length";
 import { applyRefusals } from "../schedule/apply-gate";
 import { MAX_GATE_CALLS, PRECISE_GATE_CALLS, settleProposal } from "../schedule/final-board";
 import { toAssignment } from "../schedule/engine-inputs";
@@ -423,7 +424,7 @@ describe("settleProposal against the real write gate", () => {
       applyRefusals({
         rows: rows.map((a) => ({ fixture_id: a.fixtureId, scheduled_at: new Date(a.startAt).toISOString(), court_id: a.court })),
         fixtures,
-        matchMinutes: 30,
+        lengths: matchLengths({ matchMinutes: 30 }),
         people: new Map(),
         roundRobin: roundStages,
         siblingBoard: [],

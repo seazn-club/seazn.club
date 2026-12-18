@@ -46,9 +46,11 @@ import {
   roundRobinSequenceKey,
   roundRobinSequenceSiblings,
 } from "./rounds";
+import { matchLengths } from "@/lib/stage-match-length";
 import {
   toAssignment,
   feedDependencies,
+  settingsForRun,
   siblingAssignments,
   verifyConfigForDivision,
 } from "./engine-inputs";
@@ -183,12 +185,14 @@ export async function moveFixture(
       // it: round order has to be judged HERE, on the write gate — see
       // `toAssignment`'s own doc comment.
       const roundRobin = await roundRobinStageIds(tx, fixture.division_id, settings);
+      // The card is judged at its OWN stage's length, and so is every other card on the board.
+      const lengths = matchLengths(settings.config);
       const start = ms(nextAt);
       const proposed: Assignment = {
         fixtureId: fixture.id,
         court: nextCourtId,
         startAt: start,
-        endAt: start + settings.config.matchMinutes * MS_PER_MIN,
+        endAt: start + lengths.of(fixture.stage_id) * MS_PER_MIN,
         entrants: [fixture.home_entrant_id, fixture.away_entrant_id].filter(
           (e): e is string => e !== null,
         ),
@@ -245,13 +249,13 @@ export async function moveFixture(
       // byte).
       const others = all
         .filter((f) => f.id !== fixture.id && f.scheduled_at !== null && f.court_id !== null)
-        .map((f) => toAssignment(f, settings.config.matchMinutes, people, roundRobin));
+        .map((f) => toAssignment(f, lengths, people, roundRobin));
       // Round-order-only checked set: this fixture's siblings, added to BOTH
       // delta sides below so a pre-existing round-order violation among them
       // reads as pre-existing rather than newly introduced by a move that
       // never touched them.
       const widenedSiblings = roundRobinSiblings.map((f) =>
-        toAssignment(f, settings.config.matchMinutes, people, roundRobin),
+        toAssignment(f, lengths, people, roundRobin),
       );
       const siblings = await siblingAssignments(
         tx,
@@ -281,7 +285,7 @@ export async function moveFixture(
       ];
       const slotConfig = await verifyConfigForDivision(
         tx,
-        settings,
+        settingsForRun(settings, [fixture.stage_id]),
         all,
         0,
         siblings.ruleFixtures,
@@ -295,7 +299,7 @@ export async function moveFixture(
       // introduced — which is exactly what it is.
       const currentSlot =
         fixture.scheduled_at !== null && fixture.court_id !== null
-          ? [toAssignment(fixture, settings.config.matchMinutes, people, roundRobin)]
+          ? [toAssignment(fixture, lengths, people, roundRobin)]
           : [];
       // CORE families: `includeRoundOrder=false` — this call is
       // byte-identical in shape to the pre-round-order gate, so its verdict

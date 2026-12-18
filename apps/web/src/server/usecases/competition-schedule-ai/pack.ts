@@ -1,4 +1,5 @@
 import "server-only";
+import { matchLengths, type MatchLengths } from "@/lib/stage-match-length";
 // #350 Multi-division joint AI scheduling — Phase A joint context pack.
 //
 // buildCompetitionPack unions several divisions of ONE competition into a
@@ -240,6 +241,7 @@ export async function buildCompetitionPack(
       {
         id: string;
         division_id: string;
+        stage_id: string;
         scheduled_at: string | Date;
         court_id: string;
         home_entrant_id: string | null;
@@ -250,7 +252,7 @@ export async function buildCompetitionPack(
         config: unknown;
       }[]
     >`
-      select f.id, f.division_id, f.scheduled_at, f.court_id,
+      select f.id, f.division_id, f.stage_id, f.scheduled_at, f.court_id,
              f.home_entrant_id, f.away_entrant_id, f.round_no, f.seq_in_round, f.ext_key,
              s.config
       from fixtures f
@@ -360,10 +362,11 @@ export async function buildCompetitionPack(
   // (minus its own, which buildSchedulePack already supplies internally), so the
   // compensation is symmetric rather than one-directional. Sorted on stable
   // domain keys like everything else here; the byte-identical test is the guard.
-  const fixedMinutes = new Map<string, number>();
+  // Each fixed card ends at its OWN stage's length, in its own division's config.
+  const fixedLengths = new Map<string, MatchLengths>();
   for (const r of fixedRows) {
-    if (!fixedMinutes.has(r.division_id)) {
-      fixedMinutes.set(r.division_id, ScheduleConfig.parse(r.config ?? {}).matchMinutes);
+    if (!fixedLengths.has(r.division_id)) {
+      fixedLengths.set(r.division_id, matchLengths(ScheduleConfig.parse(r.config ?? {})));
     }
   }
   const fixedOccupancy: Assignment[] = [...fixedRows]
@@ -380,7 +383,7 @@ export async function buildCompetitionPack(
         fixtureId: r.id,
         court: r.court_id,
         startAt,
-        endAt: startAt + (fixedMinutes.get(r.division_id) ?? 0) * MS_PER_MIN,
+        endAt: startAt + (fixedLengths.get(r.division_id)?.of(r.stage_id) ?? 0) * MS_PER_MIN,
         entrants: [r.home_entrant_id, r.away_entrant_id].filter((e): e is string => e !== null),
         // Unlike the drafts below, these rows come from this module's own SQL,
         // so the person data IS available — and it is load-bearing: it is what

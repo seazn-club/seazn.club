@@ -11,6 +11,7 @@ import {
   type SlotConfig,
   type VerifyConfig,
 } from "@seazn/engine/scheduling";
+import { matchLengths, type MatchLengths } from "@/lib/stage-match-length";
 import { ScheduleConfig } from "@/server/api-v1/schemas";
 import { courtCalendarsForDivision, strandedCourtIdsForDivision } from "../court-candidates";
 import { buildEngineConstraints } from "../engine-constraints";
@@ -84,11 +85,14 @@ import { roundFieldsOf } from "./rounds";
  *  `roundRobinStageIds` itself already has to return a SET for. */
 export function toAssignment(
   f: FixtureLite,
-  matchMinutes: number,
+  /** How long each stage's match is. The card ends at its OWN stage's length, so two stages of one division with two lengths
+   *  occupy their courts for two lengths. A plain number is one length for every stage (a caller with no stages to tell apart). */
+  lengths: MatchLengths | number,
   people: Map<string, string[]>,
   roundRobinStageIds?: RoundSequenceStages,
 ): Assignment {
   const start = ms(f.scheduled_at as string | Date);
+  const matchMinutes = typeof lengths === "number" ? lengths : lengths.of(f.stage_id);
   return {
     fixtureId: f.id,
     // P9 pass 3a: court_id, not the legacy court_label — `SlotConfig.courts`
@@ -179,16 +183,15 @@ export async function siblingAssignments(
   const settings = await tx<{ division_id: string; config: unknown }[]>`
     select division_id, config from schedule_settings
     where division_id in ${tx([...new Set(rows.map((r) => r.division_id))])}`;
-  const minutes = new Map(
-    settings.map((s) => [s.division_id, ScheduleConfig.parse(s.config).matchMinutes]),
-  );
+  // Each sibling division's own lengths, its stages' included: a stage of 45 minutes holds its court for 45.
+  const lengths = new Map(settings.map((s) => [s.division_id, matchLengths(ScheduleConfig.parse(s.config))]));
   const entrantIds = [
     ...new Set(rows.flatMap((r) => [r.home_entrant_id, r.away_entrant_id])),
   ].filter((e): e is string => e !== null);
   const people = await peopleByEntrant(tx, entrantIds);
   return {
     assignments: rows.map((r) =>
-      toAssignment(r, minutes.get(r.division_id) ?? fallbackMatchMinutes, people),
+      toAssignment(r, lengths.get(r.division_id) ?? fallbackMatchMinutes, people),
     ),
     // Through the ONE builder (#447/#443), like every other RuleFixture in the
     // codebase — `winnerTo` and `extKey` are different namespaces that both type
@@ -196,6 +199,14 @@ export async function siblingAssignments(
     // `FIXTURE_LITE_COLS` already selects all five columns it reads.
     ruleFixtures: rows.map(rowToRuleFixture),
   };
+}
+
+/** `settings` for ONE run of the solver or the verifier, which place every match with one length: this stage's when the run holds
+ *  one stage, the longest of them when it holds several (a shorter stage then keeps a little more room than it needs, never less).
+ *  A division whose stages all play at the division's length comes back unchanged. */
+export function settingsForRun(settings: ScheduleSettingsOut, stageIds: readonly string[]): ScheduleSettingsOut {
+  const matchMinutes = matchLengths(settings.config).longest(stageIds);
+  return matchMinutes === settings.config.matchMinutes ? settings : { ...settings, config: { ...settings.config, matchMinutes } };
 }
 
 export function toSlotConfig(settings: ScheduleSettingsOut, now: number): SlotConfig {

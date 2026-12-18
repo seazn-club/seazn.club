@@ -25,7 +25,8 @@ import {
 } from "./board";
 import { loadSettings } from "./settings";
 import { roundRobinStageIds } from "./rounds";
-import { siblingAssignments, verifyConfigForDivision } from "./engine-inputs";
+import { matchLengths } from "@/lib/stage-match-length";
+import { settingsForRun, siblingAssignments, verifyConfigForDivision } from "./engine-inputs";
 import { applyGate } from "./apply-gate";
 import { mapConflicts, assertNoNewBlocking } from "./conflicts";
 
@@ -164,7 +165,8 @@ export async function applySchedule(
     ];
     const slotConfig = await verifyConfigForDivision(
       tx,
-      settings,
+      // This apply writes one stage's cards, so the verifier's one length is that stage's.
+      settingsForRun(settings, [stageId]),
       all,
       0,
       siblings.ruleFixtures,
@@ -174,7 +176,7 @@ export async function applySchedule(
     const { baseline, found, siblingIds } = applyGate({
       rows: assignments,
       fixtures: all,
-      matchMinutes: settings.config.matchMinutes,
+      lengths: matchLengths(settings.config),
       people,
       roundRobin,
       siblingBoard: siblings.assignments,

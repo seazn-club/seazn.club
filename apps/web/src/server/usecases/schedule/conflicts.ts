@@ -23,6 +23,7 @@ import {
 import type { Tx } from "./types";
 import { divisionFixtures, courtNamesById, peopleByEntrant } from "./board";
 import { loadSettings } from "./settings";
+import { matchLengths } from "@/lib/stage-match-length";
 import { roundRobinStageIds } from "./rounds";
 import {
   toAssignment,
@@ -220,9 +221,16 @@ export async function validateScheduleIn(
     settings.config.courts,
     requiredCourtTags,
   );
+  // The whole division's board is judged at once, so the verifier's one length is the longest of its stages' (every card still ends at
+  // its own stage's: `toAssignment` below).
+  const lengths = matchLengths(settings.config);
   const settingsForEngine = {
     ...settings,
-    config: { ...settings.config, courts: [...candidateCourtIds.ids] },
+    config: {
+      ...settings.config,
+      courts: [...candidateCourtIds.ids],
+      matchMinutes: lengths.longest(all.map((f) => f.stage_id)),
+    },
   };
   // P9.5: the SAME loader the build path calls, so the lattice and this
   // verifier cannot be handed different opening hours — the placer/verifier
@@ -308,7 +316,7 @@ export async function validateScheduleIn(
   const roundRobin = await roundRobinStageIds(tx, divisionId, settings);
   const assignments = all
     .filter((f) => f.scheduled_at !== null && f.court_id !== null)
-    .map((f) => toAssignment(f, settings.config.matchMinutes, people, roundRobin));
+    .map((f) => toAssignment(f, lengths, people, roundRobin));
   // P9 pass 3a — the same resolve every mapConflicts call needs.
   const courtNames = await courtNamesById(tx);
   const siblings = await siblingAssignments(
