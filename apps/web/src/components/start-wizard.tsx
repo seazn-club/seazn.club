@@ -18,6 +18,7 @@ import { maxCompetitionDate } from "@/lib/competition-date-limit";
 import { api, ApiError } from "@/lib/client";
 import { FUNNEL_MORE_FORMATS, funnelFormatMin, type FunnelFormat } from "@/lib/funnel-formats";
 import { bestFitSlug, type RankedFormat } from "@/lib/format-recommend";
+import { readToolHandoff } from "@/lib/marketing/tool-handoff";
 import { routes } from "@/lib/routes";
 import { isTurnstileRefusal } from "@/lib/turnstile";
 import { withTurnstile } from "@/lib/turnstile-client";
@@ -122,6 +123,18 @@ export function StartWizard({ initial, maxEntrants, today, utcDay, playSports }:
     if (typeof window === "undefined") return;
     window.history.replaceState(null, "", `${window.location.pathname}?${query}`);
   }, [query]);
+
+  // Pre-fill competition name if the visitor drafted one in /tools/*. Strict post-mount
+  // read keeps SSR deterministic and never writes names into the URL query.
+  const seededHandoffName = useRef(false);
+  useEffect(() => {
+    if (seededHandoffName.current) return;
+    seededHandoffName.current = true;
+    const draft = readToolHandoff();
+    if (draft?.eventTitle && !s.name) {
+      dispatch({ type: "name", value: draft.eventTitle });
+    }
+  }, [s.name]);
 
   // A new step moves focus to its question, so a screen reader hears where it is; the first render keeps the page's own.
   useEffect(() => {

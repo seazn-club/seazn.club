@@ -23,6 +23,7 @@ import { UpgradeGate } from "@/components/upgrade-gate";
 import type { ViewerPlan } from "@/lib/viewer-plan";
 import { useConfirm } from "@/components/ui/confirm-provider";
 import { useLocaleOrDefault, useMsg, useMsgPlural } from "@/components/i18n/dict-provider";
+import { clearToolHandoff, readToolHandoff, type ToolHandoffDraft } from "@/lib/marketing/tool-handoff";
 import { lichessRefusalText } from "./entrants-lichess-refusal";
 import { onlineEntrantCapText } from "./online-entrant-cap-refusal";
 import { ONLINE_PACKAGE_CODES } from "@/lib/online-chess-package";
@@ -346,6 +347,11 @@ export function EntrantsPanel({
   const [finishFor, setFinishFor] = useState<{ stageId: string; plan: SwissFinishPlan } | null>(null);
   // W3 T13: what the Finish answered, said (Fix round 1, reviews m5, m6: whether the stage completed, and the slots freed).
   const [swissFinished, setSwissFinished] = useState<string | null>(null);
+  const [toolHandoff, setToolHandoff] = useState<ToolHandoffDraft | null>(null);
+  useEffect(() => {
+    const draft = readToolHandoff();
+    if (draft && draft.entrants.length > 0) setToolHandoff(draft);
+  }, []);
   // Club facet (Jul3/01 §8): filter entrants by parent club. Hidden when the
   // org has no clubs (or the clubs list is not readable on this plan).
   const [clubs, setClubs] = useState<{ id: string; name: string }[]>([]);
@@ -765,6 +771,95 @@ export function EntrantsPanel({
           {msg("entrants.lateEntry.roundAdded", { round: roundAdded })}
         </p>
       )}
+      {canEdit &&
+        showAdd &&
+        entrants.length === 0 &&
+        toolHandoff !== null &&
+        toolHandoff.entrants.length > 0 &&
+        (entrantModel.kinds.includes("individual") || entrantModel.kinds.includes("team")) && (
+          <div
+            data-testid="entrants-tool-handoff"
+            className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-purple-200 bg-purple-50 px-4 py-3 text-sm text-purple-950"
+          >
+            <p className="font-medium">
+              {msg("entrants.toolHandoff.prompt", { count: toolHandoff.entrants.length })}
+            </p>
+            <div className="flex flex-wrap gap-2">
+              {!(entrantModel.defaultKind === "team" || !entrantModel.kinds.includes("individual")) && personsLoad === "failed" ? (
+                <button
+                  type="button"
+                  data-testid="entrants-tool-handoff-retry"
+                  disabled={busy}
+                  onClick={retryPersons}
+                  className="btn btn-ghost min-h-11 px-3 py-1.5 text-sm font-medium"
+                >
+                  {msg("entrants.add.newPlayer.retry")}
+                </button>
+              ) : null}
+              <button
+                type="button"
+                data-testid="entrants-tool-handoff-apply"
+                disabled={busy || (!(entrantModel.defaultKind === "team" || !entrantModel.kinds.includes("individual")) && personsLoad !== "ready")}
+                onClick={async () => {
+                  const teamMode = entrantModel.defaultKind === "team" || !entrantModel.kinds.includes("individual");
+                  if (teamMode) {
+                    const body = toolHandoff.entrants.map((display_name, idx) => ({
+                      kind: "team" as const,
+                      display_name,
+                      seed: idx + 1,
+                      allow_duplicate: true,
+                    }));
+                    const added = await addEntrants((override) =>
+                      apiV1<{ display_name: string }>(`/api/v1/divisions/${divisionId}/entrants`, {
+                        method: "POST",
+                        json: body.map((e) => withOverride(e, override)),
+                      }),
+                    );
+                    if (added !== undefined) {
+                      clearToolHandoff();
+                      setToolHandoff(null);
+                    }
+                    return;
+                  }
+                  if (personsLoad !== "ready") return;
+                  const rows: CsvRow[] = toolHandoff.entrants.map((name, idx) => ({ name, seed: idx + 1 }));
+                  const plan = planCsvImport(rows, entrants.filter(inTheField), persons);
+                  if (plan.entrants.length === 0) {
+                    clearToolHandoff();
+                    setToolHandoff(null);
+                    return;
+                  }
+                  const added = await addEntrants((override) =>
+                    apiV1<{ display_name: string }>(`/api/v1/divisions/${divisionId}/entrants`, {
+                      method: "POST",
+                      json: plan.entrants.map((e) => withOverride({ ...e, allow_duplicate: true }, override)),
+                    }),
+                  );
+                  if (added !== undefined) {
+                    clearToolHandoff();
+                    setToolHandoff(null);
+                    retryPersons();
+                  }
+                }}
+                className="btn btn-primary min-h-11 px-3 py-1.5 text-sm"
+              >
+                {msg("entrants.toolHandoff.apply", { count: toolHandoff.entrants.length })}
+              </button>
+              <button
+                type="button"
+                data-testid="entrants-tool-handoff-dismiss"
+                disabled={busy}
+                onClick={() => {
+                  clearToolHandoff();
+                  setToolHandoff(null);
+                }}
+                className="btn btn-ghost min-h-11 px-3 py-1.5 text-sm"
+              >
+                {msg("entrants.toolHandoff.dismiss")}
+              </button>
+            </div>
+          </div>
+        )}
       {canEdit && (
         <div role="status" data-testid="entrants-departure-notice" className="space-y-1.5 empty:hidden">
           {departureNotice.map((line, i) => (

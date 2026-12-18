@@ -68,7 +68,7 @@ export function PageHero({
   secondary,
   children,
 }: {
-  crumb: string;
+  crumb: ReactNode;
   title: ReactNode;
   lede: string;
   primary: LinkTo;

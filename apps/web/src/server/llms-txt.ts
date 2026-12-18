@@ -13,6 +13,7 @@ import { BLOG_INDEX_DESCRIPTION, BLOG_SITE_TITLE } from "@/lib/blog-seo";
 import { CONTACT_PATH } from "@/lib/contact";
 import { familyDescription, FORMAT_GALLERY_DESCRIPTION, FORMAT_GALLERY_TITLE, HELP_DESCRIPTION } from "@/lib/help-seo";
 import { SPORT_PAGES, sportKeyOf } from "@/lib/marketing/sport-pages";
+import { TOOL_PAGES, toolKeyOf } from "@/lib/marketing/tool-pages";
 import { revshareEnabled } from "@/lib/revshare-shared";
 import { allBlogPosts } from "@/server/blog-content";
 import { allHelpArticles, HELP_SECTIONS, helpSectionLabel, type HelpArticle } from "@/server/help-content";
@@ -46,6 +47,7 @@ function productEntries(): Entry[] {
     ["/en/product/streaming", "product.streaming.meta.title", "product.streaming.meta.description"],
     ["/en/product/sponsoring", "product.sponsoring.meta.title", "product.sponsoring.meta.description"],
     ["/en/sports", "product.sports.meta.title", "product.sports.meta.description"],
+    ["/en/tools", "tool.index.meta.title", "tool.index.meta.description"],
     [`/en${CONTACT_PATH}`, "contact.meta.title", "contact.meta.description"],
   ];
   const out = pages.map(([path, titleKey, descKey]) => ({ path, title: mkt(titleKey), description: mkt(descKey) }));
@@ -68,6 +70,17 @@ function sportEntries(): Entry[] {
       path: `/en/sports/${slug}`,
       title: mkt(`sport.${key}.meta.title`),
       description: mkt(`sport.${key}.meta.description`),
+    };
+  });
+}
+
+function toolEntries(): Entry[] {
+  return TOOL_PAGES.map((slug) => {
+    const key = toolKeyOf(slug);
+    return {
+      path: `/en/tools/${slug}`,
+      title: mkt(`tool.${key}.meta.title`),
+      description: mkt(`tool.${key}.meta.description`),
     };
   });
 }
@@ -98,6 +111,7 @@ export function llmsTxt(origin: string): string {
   const sections: { heading: string; entries: Entry[] }[] = [
     { heading: "Product & pricing", entries: productEntries() },
     { heading: "Sports", entries: sportEntries() },
+    { heading: "Free tournament tools", entries: toolEntries() },
     { heading: "Help centre", entries: [{ title: "Help centre", path: "/help", description: HELP_DESCRIPTION }] },
     ...helpSections(),
     {

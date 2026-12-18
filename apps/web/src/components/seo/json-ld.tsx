@@ -75,6 +75,24 @@ export function mobileApplicationLd(opts: { description: string; path: string })
   };
 }
 
+/** Free-tool WebApplication schema for /tools/* pages (zero cost, browser-run). */
+export function webToolApplicationLd(opts: { name: string; description: string; path: string; keywords?: string }) {
+  const origin = siteOrigin();
+  return {
+    "@context": "https://schema.org",
+    "@type": "WebApplication",
+    name: opts.name,
+    applicationCategory: "SportsApplication",
+    operatingSystem: "Any",
+    isAccessibleForFree: true,
+    url: `${origin}${opts.path}`,
+    description: opts.description,
+    ...(opts.keywords ? { keywords: opts.keywords } : {}),
+    offers: { "@type": "Offer", price: "0", priceCurrency: "USD" },
+    publisher: { "@type": "Organization", name: "Seazn Sports", url: `${origin}/` },
+  };
+}
+
 export function breadcrumbLd(crumbs: { name: string; path: string }[]) {
   const origin = siteOrigin();
   return {

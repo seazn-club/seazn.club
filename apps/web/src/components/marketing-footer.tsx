@@ -22,7 +22,7 @@ const COLS: Array<{ headKey: string; links: FooterLink[] }> = [
     ],
   },
   {
-    // Where to go next that is not a feature page: split out so no column runs past six links.
+    // Where to go next that is not a feature page: Product & Legal stay at <= 6; Explore holds 7 (8 with affiliates).
     headKey: "footer.col.explore",
     links: [
       { key: "nav.sports", href: "/sports" },
@@ -30,6 +30,7 @@ const COLS: Array<{ headKey: string; links: FooterLink[] }> = [
       { key: "footer.link.liveNow", href: "/live" },
       { key: "footer.link.games", href: "/games" },
       { key: "footer.link.help", href: "/help" },
+      { key: "footer.link.tools", href: "/tools" },
       { key: "nav.blog", href: "/blog" },
       // Only while the Revshare program is live (NEXT_PUBLIC_REVSHARE_ENABLED=1) —
       // see footerCols(); the /affiliates page 404s otherwise.

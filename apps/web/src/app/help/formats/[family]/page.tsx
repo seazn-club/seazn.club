@@ -1,4 +1,5 @@
 import { notFound } from "next/navigation";
+import Link from "next/link";
 import type { Metadata } from "next";
 import { FORMAT_FAMILIES, FormatDiagram, formatFamily } from "@/config/format-gallery";
 import { previewDivisionFixtures } from "@/server/usecases/stages";
@@ -32,6 +33,15 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
     description: familyDescription(f),
   });
 }
+
+const FAMILY_TOOL_LINK: Record<string, { href: string; label: string }> = {
+  knockout: { href: "/tools/bracket-generator", label: "Try the free Bracket Generator" },
+  double_elim: { href: "/tools/bracket-generator", label: "Try the free Double-Elimination Bracket Generator" },
+  league: { href: "/tools/round-robin-generator", label: "Try the free Round-Robin Schedule Maker" },
+  "groups-knockout": { href: "/tools/round-robin-generator", label: "Try the free Groups & Knockout Generator" },
+  swiss: { href: "/tools/swiss-pairing", label: "Try the free Swiss Pairing Calculator" },
+  americano: { href: "/tools/americano-generator", label: "Try the free Americano & Mexicano Rotation Generator" },
+};
 
 export default async function FormatExplainerPage({ params }: Props) {
   const { family } = await params;
@@ -108,6 +118,19 @@ export default async function FormatExplainerPage({ params }: Props) {
         fixtures are built the same way.
       </p>
       <FormatPreviewView phases={phases} level={3} />
+      {FAMILY_TOOL_LINK[f.slug] ? (
+        <div className="mt-6 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-purple-200 bg-purple-50/70 p-4">
+          <p className="text-sm font-medium text-slate-800">
+            Want to build and print a draw with your own team or player names?
+          </p>
+          <Link
+            href={FAMILY_TOOL_LINK[f.slug]!.href}
+            className="inline-flex min-h-11 items-center rounded-xl bg-purple-700 px-4 py-2 text-sm font-semibold text-white hover:bg-purple-800"
+          >
+            {FAMILY_TOOL_LINK[f.slug]!.label} →
+          </Link>
+        </div>
+      ) : null}
       <HelpRelated related={[]} prev={null} next={null} blogLinks={blogLinks} />
     </article>
     </HelpShell>
