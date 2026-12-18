@@ -7852,6 +7852,7 @@
   "runsheet.search.none": "No match for “{query}”.",
   "runsheet.roundFilter.label": "Round",
   "runsheet.roundFilter.all": "All rounds",
+  "runsheet.round.none": "No matches here in the round you picked.",
   "runsheet.search.loading": "Searching every round…",
   "runsheet.search.loadFailed": "Couldn’t search the other rounds.",
   "runsheet.settled.title": "Played, not scheduled",

@@ -7852,6 +7852,7 @@
   "runsheet.search.none": "Sin resultados para «{query}».",
   "runsheet.roundFilter.label": "Ronda",
   "runsheet.roundFilter.all": "Todas las rondas",
+  "runsheet.round.none": "Aquí no hay partidos en la ronda elegida.",
   "runsheet.search.loading": "Buscando en todas las rondas…",
   "runsheet.search.loadFailed": "No se pudo buscar en las demás rondas.",
   "runsheet.settled.title": "Jugado, sin programar",

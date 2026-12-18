@@ -499,7 +499,13 @@ export function RunSheet({
   // The row test lives at module scope (`runSheetKeeps`, above) — its filter semantics and ORDER are documented there.
   const keep = (f: RunSheetFixture): boolean =>
     runSheetKeeps(f, filter, { stageId, tz, today, nowMs, matchMinutes, streamStates, onlinePlay, kickoffs, searchIds: search?.ids, round });
-  const noMatch = search === null ? null : msg("runsheet.search.none", { query: search.query });
+  // What hid every row: a typed search, or the round picked in the Round filter (never the status chip, which says "All" then).
+  const noMatch =
+    search !== null
+      ? msg("runsheet.search.none", { query: search.query })
+      : round != null
+        ? msg("runsheet.round.none")
+        : null;
 
   // Filter counts read over EVERY block's fixtures, unfiltered — a filter's
   // own count must not shrink just because it is the one currently selected.

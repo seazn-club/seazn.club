@@ -7852,6 +7852,7 @@
   "runsheet.search.none": "Geen resultaat voor “{query}”.",
   "runsheet.roundFilter.label": "Ronde",
   "runsheet.roundFilter.all": "Alle rondes",
+  "runsheet.round.none": "Geen wedstrijden hier in de gekozen ronde.",
   "runsheet.search.loading": "In alle rondes zoeken…",
   "runsheet.search.loadFailed": "De andere rondes konden niet worden doorzocht.",
   "runsheet.settled.title": "Gespeeld, niet ingepland",

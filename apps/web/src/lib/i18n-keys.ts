@@ -10414,6 +10414,7 @@ export type DictionaryKey =
   | "runsheet.round.loadFailed"
   | "runsheet.round.loading"
   | "runsheet.round.noInviteOwed"
+  | "runsheet.round.none"
   | "runsheet.round.notInvited"
   | "runsheet.round.notOpenedChip"
   | "runsheet.round.openCta"

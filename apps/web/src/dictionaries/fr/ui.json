@@ -7852,6 +7852,7 @@
   "runsheet.search.none": "Aucun résultat pour « {query} ».",
   "runsheet.roundFilter.label": "Tour",
   "runsheet.roundFilter.all": "Tous les tours",
+  "runsheet.round.none": "Aucun match ici dans la ronde choisie.",
   "runsheet.search.loading": "Recherche dans tous les tours…",
   "runsheet.search.loadFailed": "Impossible de chercher dans les autres tours.",
   "runsheet.settled.title": "Joué, non programmé",
