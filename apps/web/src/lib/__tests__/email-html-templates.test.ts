@@ -26,6 +26,7 @@ const CONTRACT: Record<string, string[]> = {
     "FOOTER_NOTE",
     "YEAR",
     "START_URL",
+    "LOGO_URL",
   ),
   "blocks/paragraph.html": t("TEXT"),
   "blocks/button.html": t("CTA_LABEL", "CTA_URL"),
@@ -88,6 +89,7 @@ describe("email html templates", () => {
       FOOTER_NOTE: "f",
       YEAR: "2026",
       START_URL: "https://x",
+      LOGO_URL: "https://x/logo-wide-night.png",
     });
 
     expect(tokensIn(html)).toEqual([]);

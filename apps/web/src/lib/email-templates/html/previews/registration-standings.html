@@ -27,7 +27,7 @@
     @media only screen and (max-width: 620px) {
       .sz-container { width: 100% !important; }
       .sz-content { padding: 28px 20px !important; }
-      .sz-masthead { padding: 16px 20px !important; }
+      .sz-masthead { padding: 12px 20px 10px 10px !important; }
       .sz-title { font-size: 24px !important; line-height: 28px !important; }
     }
   </style>
@@ -45,29 +45,27 @@
         <table role="presentation" class="sz-container" width="600" cellpadding="0" cellspacing="0" border="0" style="width:600px;max-width:600px;">
 
           <!-- ============ Masthead: stadium-night slab ============ -->
-          <!-- The brand mark (wordmark + pitch line + ball) is drawn with
-               table cells and a text bullet, not an image — it survives
-               image blocking in every client. -->
+          <!-- The brand logo (wordmark + pitch line + ball) is one PNG on the
+               deployment's origin. width/height are the 2x-sharp display size;
+               the alt text is styled cream so it still reads on the dark band
+               when a client blocks images. The left padding is 10px short of
+               the content's 32px because the PNG carries its own 10px inset. -->
           <tr>
-            <td class="sz-masthead" bgcolor="#150b36" style="background-color:#150b36;border-radius:14px 14px 0 0;padding:18px 32px 6px;">
+            <td class="sz-masthead" bgcolor="#150b36" style="background-color:#150b36;border-radius:14px 14px 0 0;padding:12px 32px 10px 22px;">
               <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0">
                 <tr>
-                  <td align="left" style="font-family:-apple-system,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;font-size:21px;font-weight:700;letter-spacing:1.5px;text-transform:uppercase;color:#f5f0e8;">
-                    Seazn&nbsp;<span style="color:#a3e635;">Sports</span>
+                  <td align="left" valign="middle">
+                    <img src="https://example.test/logo-wide-night.png" width="132" height="45" alt="Seazn Sports" style="display:block;border:0;outline:none;text-decoration:none;width:132px;height:45px;font-family:-apple-system,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;font-size:15px;line-height:45px;font-weight:700;letter-spacing:1px;text-transform:uppercase;color:#f5f0e8;">
                   </td>
-                  <td align="right" style="font-family:-apple-system,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;font-size:14px;font-weight:600;letter-spacing:1px;text-transform:uppercase;color:rgba(245,240,232,0.64);">
+                  <td align="right" valign="middle" style="font-family:-apple-system,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;font-size:14px;font-weight:600;letter-spacing:1px;text-transform:uppercase;color:rgba(245,240,232,0.64);">
                     Riverside Racquets CC
                   </td>
-                </tr>
-                <tr>
-                  <!-- The ball, resting on the pitch line below -->
-                  <td colspan="2" align="right" style="font-size:20px;line-height:12px;color:#ef4444;padding:2px 0 0;">&#9679;</td>
                 </tr>
               </table>
             </td>
           </tr>
 
-          <!-- Pitch line: the lime stripe the ball sits on -->
+          <!-- Lime stripe under the masthead -->
           <tr>
             <td bgcolor="#a3e635" style="background-color:#a3e635;height:4px;line-height:4px;font-size:1px;">&nbsp;</td>
           </tr>

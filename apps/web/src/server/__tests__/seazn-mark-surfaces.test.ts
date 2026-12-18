@@ -524,9 +524,9 @@ describe.skipIf(!HAS_DB)("the Seazn mark stays on every surface; badge removal a
     }
     tally.surfaces.add(6);
 
-    // 9 — every email: the masthead wordmark and the footer line, from the one composer.
+    // 9 — every email: the masthead logo and the footer line, from the one composer.
     const mail = magicLinkTemplate("https://seaznsports.com/x", await getDictionary("en", "emails")).html;
-    expect(mail, "row 9: the masthead wordmark").toMatch(/Seazn(?:&nbsp;|\s)<span[^>]*>Sports<\/span>/);
+    expect(mail, "row 9: the masthead logo").toMatch(/<img src="[^"]+\/logo-wide-night\.png"[^>]*alt="Seazn Sports"/);
     expect(mail, "row 9: the footer line").toMatch(/&copy;\s*\d{4}\s*Seazn Sports/);
     tally.surfaces.add(9);
     tally.cases++;
