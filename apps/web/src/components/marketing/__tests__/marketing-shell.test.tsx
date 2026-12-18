@@ -32,7 +32,11 @@ describe("marketing shell pieces", () => {
     expect(html).toContain('href="/product/scheduling"');
     expect(html).not.toContain('href="/scheduling"');
     expect(html).toContain('href="/tools"');
+    expect(html).toContain('href="/for"');
     expect(html).toContain('href="/live"');
+    // Help centre and Blog live in the top nav menu, not the footer.
+    expect(html).not.toContain('href="/help"');
+    expect(html).not.toContain('href="/blog"');
     // The pages deleted on 2026-11-16 have no link left anywhere in the footer.
     for (const gone of ["/discover", "/use-cases/", "/formats", "/scheduling"]) expect(html, gone).not.toContain(`href="${gone}`);
     expect(html).toContain('href="/legal/privacy"');
@@ -41,21 +45,17 @@ describe("marketing shell pieces", () => {
     expect(html).toContain(">Contact us<");
     expect(html).toContain("ANY SPORT · LIVE IN MINUTES");
   });
-  it("footer is three headed columns (Product and Legal <= 6, Explore <= 7 or 8 while Revshare is on), in every locale", async () => {
+  it("footer is three headed columns (all <= 6, Explore <= 7 while Revshare is on), in every locale", async () => {
     const { footerCols } = await import("@/components/marketing-footer");
     const cols = footerCols(true);
     expect(cols).toHaveLength(3);
-    // Free tools joined Explore alongside Blog: Explore holds 7 default (8 with conditional affiliates);
-    // Product and Legal stay capped at six.
-    for (const c of footerCols(false)) {
-      const cap = c.headKey === "footer.col.explore" ? 7 : 6;
-      expect(c.links.length, c.headKey).toBeLessThanOrEqual(cap);
-    }
-    for (const c of cols) {
-      const cap = c.headKey === "footer.col.explore" ? 8 : 6;
-      expect(c.links.length, c.headKey).toBeLessThanOrEqual(cap);
-    }
-    expect(cols.flatMap((c) => c.links.map((l) => l.href))).toContain("/blog");
+    // Help centre and Blog live in the top nav menu already; Use cases (/for) joined Explore.
+    for (const c of footerCols(false)) expect(c.links.length, c.headKey).toBeLessThanOrEqual(6);
+    for (const c of cols) expect(c.links.length, c.headKey).toBeLessThanOrEqual(7);
+    const hrefs = cols.flatMap((c) => c.links.map((l) => l.href));
+    expect(hrefs).toContain("/for");
+    expect(hrefs).not.toContain("/help");
+    expect(hrefs).not.toContain("/blog");
     const legal = cols.find((c) => c.headKey === "footer.col.legal")!;
     expect(legal.links.at(-1), "Contact us is the Legal column's last link").toEqual({ key: "footer.link.contact", href: "/contact" });
     expect(new Set(cols.flatMap((c) => c.links.map((l) => l.href))).size).toBe(cols.flatMap((c) => c.links).length);

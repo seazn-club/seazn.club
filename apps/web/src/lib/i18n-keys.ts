@@ -3984,6 +3984,7 @@ export type DictionaryKey =
   | "footer.link.subProcessors"
   | "footer.link.terms"
   | "footer.link.tools"
+  | "footer.link.useCases"
   | "footer.rights"
   | "footer.tagline"
   | "for.clubNights.closing"
