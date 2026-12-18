@@ -44,8 +44,10 @@ export async function sitemapSuite(): Promise<void> {
 
   // Paths closed by `</loc>`: the XML carries the server's configured origin,
   // and the hub's entry must not be satisfied by its division's.
+  const orgHub = `/live/${orgSlug}`;
   const hub = `/live/${orgSlug}/${compRow.slug}`;
-  const listed = (xml: string) => xml.includes(`${hub}</loc>`) && xml.includes(`${hub}/${divSlug}</loc>`);
+  const listed = (xml: string) =>
+    xml.includes(`${orgHub}</loc>`) && xml.includes(`${hub}</loc>`) && xml.includes(`${hub}/${divSlug}</loc>`);
   const windowS = sitemapWindowOverride(process.env.SITEMAP_REVALIDATE_SECONDS);
   const deadline = Date.now() + (windowS === undefined ? 0 : (2 * windowS + 10) * 1000);
   let sm = await html(newSession(), "/sitemap.xml");
@@ -54,7 +56,30 @@ export async function sitemapSuite(): Promise<void> {
     sm = await html(newSession(), "/sitemap.xml");
   }
   check(
-    `sitemap: an anonymous GET /sitemap.xml lists the published competition and its division (status ${sm.status})`,
+    `sitemap: an anonymous GET /sitemap.xml lists the club hub, published competition and its division (status ${sm.status})`,
     sm.status === 200 && divSlug !== "" && listed(sm.body),
+  );
+
+  // Part 2 SEO checks on the same live club, competition, and empty division:
+  const orgPage = await html(newSession(), orgHub);
+  check(
+    `live club hub carries canonical + SportsOrganization JSON-LD (${orgPage.status})`,
+    orgPage.status === 200 &&
+      orgPage.body.includes(`rel="canonical"`) &&
+      orgPage.body.includes(orgHub) &&
+      orgPage.body.includes(`"SportsOrganization"`),
+  );
+  const compPage = await html(newSession(), hub);
+  check(
+    `live competition landing carries canonical + SportsEvent JSON-LD (${compPage.status})`,
+    compPage.status === 200 &&
+      compPage.body.includes(`rel="canonical"`) &&
+      compPage.body.includes(hub) &&
+      compPage.body.includes(`"SportsEvent"`),
+  );
+  const emptyDivPage = await html(newSession(), `${hub}/${divSlug}`);
+  check(
+    `empty public division carries noindex (${emptyDivPage.status})`,
+    emptyDivPage.status === 200 && /<meta name="robots" content="noindex/.test(emptyDivPage.body),
   );
 }

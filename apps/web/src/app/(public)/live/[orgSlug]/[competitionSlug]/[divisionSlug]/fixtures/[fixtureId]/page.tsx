@@ -17,7 +17,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import type { Metadata } from "next";
 import { getPublicFixture, type PublicFixture } from "@/server/public-site/data";
-import { sportsEventJsonLd } from "@/lib/public-site";
+import { isoWithTimeZoneOffset, sportsEventJsonLd } from "@/lib/public-site";
 import { publicAccent, publicThemeStyle } from "@/lib/public-theme";
 import { MatchCentreWithTabParam } from "@/components/public-site/match-centre/match-centre-with-tab-param";
 import { ReplayEmbed } from "@/components/public-site/match-centre/replay-embed";
@@ -232,15 +232,17 @@ export async function generateMetadata({ params }: Pick<Props, "params">): Promi
     : scoreAndResult
       ? t(ui, "fixture.meta.titleDecided", { home, away, division: data.division.name, result: scoreAndResult })
       : t(ui, "fixture.meta.title", { home, away, division: data.division.name });
+  const unindexable = data.fixture.status === "cancelled" || creditsNobody(data.fixture);
   return {
+    alternates: { canonical: routes.publicFixture(orgSlug, competitionSlug, divisionSlug, fixtureId) },
     title,
     description: ifNeeded
       ? t(ui, "fixture.meta.titleIfNeeded", { division: data.competition.name })
       : (withDecidedLine(headline, decidedLine) ??
         t(ui, "fixture.meta.description", { home, away, competition: data.competition.name })),
     // Doc 09 §1: link-only = crawlers out, page up. Unlisted, and — owner
-    // decision 2026-09-27 — a DRAFT, which is unlisted until published.
-    ...linkOnlyRobots(data.competition),
+    // decision 2026-09-27 — a DRAFT, which is unlisted until published; voided/cancelled matches stay out of search.
+    ...(unindexable ? { robots: { index: false, follow: false } } : linkOnlyRobots(data.competition)),
   };
 }
 
@@ -295,7 +297,7 @@ export default async function FixturePage({ params }: Props) {
     name: ifNeededWord !== null
       ? t(ui, "fixture.meta.jsonLdNameIfNeeded", { division: division.name, competition: competition.name })
       : t(ui, "fixture.meta.jsonLdName", { home, away, division: division.name, competition: competition.name }),
-    ...(fixture.scheduled_at ? { startDate: fixture.scheduled_at } : {}),
+    ...(fixture.scheduled_at ? { startDate: isoWithTimeZoneOffset(fixture.scheduled_at, data.venueTz) } : {}),
     // P9 cutover: venue_name is DERIVED (fixtures.venue_id via data.ts's
     // withCourtVenueNames) — venue is frozen, no writer touches it any more.
     ...(fixture.venue_name ? { location: fixture.venue_name } : {}),

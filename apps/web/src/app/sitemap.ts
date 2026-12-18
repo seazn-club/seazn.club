@@ -107,18 +107,32 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
   let publicEntries: MetadataRoute.Sitemap = [];
   try {
     const competitions = await cachedPublicSitemapEntries();
-    publicEntries = competitions.flatMap((c) => [
-      {
-        url: `${BASE}${routes.publicHub(c.orgSlug, c.compSlug)}`,
-        changeFrequency: "hourly" as const,
-        priority: 0.7,
-      },
-      ...c.divisionSlugs.map((div) => ({
-        url: `${BASE}${routes.publicHub(c.orgSlug, c.compSlug, div)}`,
-        changeFrequency: "hourly" as const,
-        priority: 0.6,
-      })),
-    ]);
+    const orgSlugs = new Set<string>();
+    const orgEntries: MetadataRoute.Sitemap = [];
+    const compEntries: MetadataRoute.Sitemap = [];
+    for (const c of competitions) {
+      if (!orgSlugs.has(c.orgSlug)) {
+        orgSlugs.add(c.orgSlug);
+        orgEntries.push({
+          url: `${BASE}${routes.publicHub(c.orgSlug)}`,
+          changeFrequency: "weekly" as const,
+          priority: 0.7,
+        });
+      }
+      compEntries.push(
+        {
+          url: `${BASE}${routes.publicHub(c.orgSlug, c.compSlug)}`,
+          changeFrequency: "hourly" as const,
+          priority: 0.7,
+        },
+        ...c.divisionSlugs.map((div) => ({
+          url: `${BASE}${routes.publicHub(c.orgSlug, c.compSlug, div)}`,
+          changeFrequency: "hourly" as const,
+          priority: 0.6,
+        })),
+      );
+    }
+    publicEntries = [...orgEntries, ...compEntries];
   } catch {
     // DB unreachable — static entries only, this request
   }
