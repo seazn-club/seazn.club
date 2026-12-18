@@ -1,4 +1,5 @@
 import "server-only";
+import { matchLengths, type MatchLengths } from "@/lib/stage-match-length";
 // Match Day: the read model (spec docs/superpowers/specs/2026-10-31-match-day-design.md §6.2, §7, §7.1). Reads only.
 //
 //  - The court list (§7 "Which courts") is the union of the courts every division PICKED (`eventCandidateCourts`: the scheduler's
@@ -326,6 +327,7 @@ interface HolderRow {
   competition_id: string;
   competition_name: string;
   division_id: string;
+  stage_id: string;
   rank: number;
   started_at: Date | null;
 }
@@ -335,6 +337,7 @@ interface PlannedRow {
   id: string;
   court_id: string;
   division_id: string;
+  stage_id: string;
   scheduled_at: Date;
 }
 
@@ -448,17 +451,19 @@ export async function readBoard(
   opts: { noCourt: boolean; finished?: boolean; linkedCourts?: ReadonlySet<string> },
 ): Promise<Board> {
   // Which courts, and the matches they are read from: the one reader the streaming desk's court list reads too (match-day-courts.ts).
-  const { comp, tz, day, liveDivisions, minutesByDivision, readRows, rows, sportOfCourt, courtIds, orgCourts } =
+  const { comp, tz, day, liveDivisions, lengthsByDivision, readRows, rows, sportOfCourt, courtIds, orgCourts } =
     await readCourtSet(tx, competitionId, now, opts);
   // Every division of the organisation's day, archived ones too: what is planned on a court is org-wide. (What HOLDS a
   // court leaves archived divisions and competitions out: the holders read below.)
   const orgDays = await divisionDays(tx, comp.org_tz, now, tx`true`);
-  const minutesOf = async (divisionId: string): Promise<number> => {
-    const known = minutesByDivision.get(divisionId);
-    if (known !== undefined) return known;
-    const minutes = (await loadSettings(tx, divisionId)).config.matchMinutes;
-    minutesByDivision.set(divisionId, minutes);
-    return minutes;
+  // How long a match is, by its division and its stage (a stage can have a length of its own).
+  const minutesOf = async (divisionId: string, stageId: string): Promise<number> => {
+    let lengths: MatchLengths | undefined = lengthsByDivision.get(divisionId);
+    if (lengths === undefined) {
+      lengths = matchLengths((await loadSettings(tx, divisionId)).config);
+      lengthsByDivision.set(divisionId, lengths);
+    }
+    return lengths.of(stageId);
   };
 
   const rowsById = new Map(rows.map((r) => [r.id, r]));
@@ -470,13 +475,13 @@ export async function readBoard(
 
   const holders = courtIds.length
     ? await tx<HolderRow[]>`
-        select g.id, g.court_id, d.competition_id, c.name as competition_name, g.division_id, 0 as rank,
+        select g.id, g.court_id, d.competition_id, c.name as competition_name, g.division_id, g.stage_id, 0 as rank,
                null::timestamptz as started_at
           from fixtures g join divisions d on d.id = g.division_id join competitions c on c.id = d.competition_id
          where g.status = ${IN_PLAY} and g.court_id in ${tx(courtIds)} and ${notArchivedSql(tx, tx`g.division_id`)}
            and ${notIdleSql(tx, tx`g.id`)}
         union all
-        select g.id, fc.court_id, d.competition_id, c.name as competition_name, g.division_id, 1 as rank, null as started_at
+        select g.id, fc.court_id, d.competition_id, c.name as competition_name, g.division_id, g.stage_id, 1 as rank, null as started_at
           from fixture_calls fc join fixtures g on g.id = fc.fixture_id
           join divisions d on d.id = g.division_id join competitions c on c.id = d.competition_id
          where ${liveCallSql(tx)} and fc.court_id in ${tx(courtIds)} and ${notArchivedSql(tx, tx`g.division_id`)}`
@@ -503,7 +508,7 @@ export async function readBoard(
   for (const h of held) h.started_at = Number(h.rank) === 0 ? (kickoffs.get(h.id)?.at ?? null) : null;
   const planned = courtIds.length
     ? await tx<PlannedRow[]>`
-        select f.id, f.court_id, f.division_id, f.scheduled_at
+        select f.id, f.court_id, f.division_id, f.stage_id, f.scheduled_at
           from fixtures f join ${dayTable(tx, orgDays)} on w.division_id = f.division_id
          where f.status = ${MOVABLE_STATUS} and f.court_id in ${tx(courtIds)}
            and f.scheduled_at >= w.day_from and f.scheduled_at < w.day_to
@@ -543,7 +548,7 @@ export async function readBoard(
     let inUseBy: string | null = null;
     let busyUntil = now.getTime();
     if (holder !== null) {
-      const minutes = (await minutesOf(holder.division_id)) * MS_PER_MIN;
+      const minutes = (await minutesOf(holder.division_id, holder.stage_id)) * MS_PER_MIN;
       // Playing: until its kick-off plus a match length, and not before now (an overrunning match can end any minute); a
       // kick-off nobody recorded is taken as now. Called: a match length from now, as it has not started.
       busyUntil =
@@ -563,7 +568,7 @@ export async function readBoard(
     const onCourt = planned.filter((p) => p.court_id === courtId);
     const order = [];
     for (const p of onCourt) {
-      order.push({ id: p.id, planned_at: new Date(p.scheduled_at), match_minutes: await minutesOf(p.division_id) });
+      order.push({ id: p.id, planned_at: new Date(p.scheduled_at), match_minutes: await minutesOf(p.division_id, p.stage_id) });
     }
     const estimates = estimateQueue(order, new Date(busyUntil), defaultMatchMinutes());
     const queue: BoardQueued[] = [];

@@ -1,4 +1,5 @@
 import "server-only";
+import { matchLengths } from "@/lib/stage-match-length";
 // Officials use-cases (Jul3/02 §4): CRUD + import, auto-propose / apply,
 // manual per-fixture set/lock, phased sourcing. The pure pass lives in
 // @seazn/engine/officials; fixture_officials is the write source and
@@ -398,9 +399,13 @@ async function engineInput(
   locked: FixtureOfficial[];
   tz: string;
 }> {
-  const [settings] = await tx<{ config: { matchMinutes?: number } }[]>`
+  const [settings] = await tx<{ config: { matchMinutes?: number; stageMatchMinutes?: Record<string, number> } }[]>`
     select config from schedule_settings where division_id = ${divisionId}`;
-  const matchMinutes = settings?.config?.matchMinutes ?? DEFAULT_MATCH_MINUTES;
+  // An official is busy for as long as the match lasts, and a stage can have a length of its own.
+  const lengths = matchLengths({
+    matchMinutes: settings?.config?.matchMinutes ?? DEFAULT_MATCH_MINUTES,
+    stageMatchMinutes: settings?.config?.stageMatchMinutes,
+  });
 
   // The ORG zone governs which calendar day a fixture falls on, so it is what
   // the engine's maxPerDay cap and per_day fairness bucket on (#397, #448).
@@ -432,7 +437,7 @@ async function engineInput(
     return {
       id: f.id,
       startAt: start,
-      endAt: start + matchMinutes * 60_000,
+      endAt: start + lengths.of(f.stage_id) * 60_000,
       court: f.court_id ?? undefined,
       poolId: f.pool_id ?? undefined,
       divisionId: f.division_id,

@@ -1,4 +1,5 @@
 import "server-only";
+import { matchLengths, type MatchLengths } from "@/lib/stage-match-length";
 // Match Day: which courts a competition lists (§7 "Which courts"; #93), and the rows that list is read from. ONE reader, so the
 // board (match-day.ts `readBoard`) and the streaming desk's court list (court-streams.ts `listCourtStreams`) cannot disagree
 // about the competition's courts: they used to read the rule over inputs of their own (the desk counted any match scheduled
@@ -86,8 +87,8 @@ export interface CourtSet {
   day: string;
   /** The competition's live (not archived) divisions. */
   liveDivisions: ReadonlySet<string>;
-  /** Each live division's match length in minutes (`schedule_settings`). */
-  minutesByDivision: Map<string, number>;
+  /** Each live division's match lengths (a stage can have its own): how long a match holds its court. */
+  lengthsByDivision: Map<string, MatchLengths>;
   /** This competition's matches, as the board reads them, picked by `which`. */
   readRows: (which: postgres.Fragment) => Promise<FixtureRow[]>;
   /** This competition's matches of the day: today's (each on its own division's day), in play, called, and - when asked for - the
@@ -130,11 +131,11 @@ export async function readCourtSet(
      order by d.created_at, d.id`;
   const liveDivisions = new Set(divisions.map((d) => d.id));
   const compDays = divisions.map((d) => ({ division_id: d.id, ...todayIn(tz, now) }));
-  const minutesByDivision = new Map<string, number>();
+  const lengthsByDivision = new Map<string, MatchLengths>();
   const pickedCourts: { id: string; courts: readonly string[]; requiredTags: readonly string[] }[] = [];
   for (const d of divisions) {
     const settings = await loadSettings(tx, d.id);
-    minutesByDivision.set(d.id, settings.config.matchMinutes);
+    lengthsByDivision.set(d.id, matchLengths(settings.config));
     pickedCourts.push({ id: d.id, courts: settings.config.courts, requiredTags: d.required_court_tags ?? [] });
   }
 
@@ -184,7 +185,7 @@ export async function readCourtSet(
      order by v.sort, v.name, c.sort, c.name, c.id`;
   const courtIds = orgCourts.filter((c) => onBoard.has(c.id)).map((c) => c.id);
   if (courtIds.length !== onBoard.size) throw new Error("match-day: a board court is not one of the organisation's courts");
-  return { comp, tz, day, liveDivisions, minutesByDivision, readRows, rows, sportOfCourt, courtIds, orgCourts };
+  return { comp, tz, day, liveDivisions, lengthsByDivision, readRows, rows, sportOfCourt, courtIds, orgCourts };
 }
 
 /** The competition's court ids: `readCourtSet`'s, for a caller that wants only those (the streaming desk's court list). */

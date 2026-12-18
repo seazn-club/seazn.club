@@ -13,6 +13,7 @@ import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react"
 import { AutoIssueNote } from "@/components/v2/board/auto-issue-note";
 import { useDirectoryHref } from "@/components/use-org-paths";
 import { autoIssueText } from "@/lib/auto-schedule-issue";
+import { matchLengths } from "@/lib/stage-match-length";
 import { venueNounOf, venueWords } from "@/lib/venue";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { UpgradeGate } from "@/components/upgrade-gate";
@@ -514,6 +515,8 @@ interface Props {
          *  for any other division the organiser aims the run at. */
         startAt: string | null;
         matchMinutes: number;
+        /** The division's stage match lengths by stage id (`config.stageMatchMinutes`): a card of that stage is drawn at its length. */
+        stageMatchMinutes?: Record<string, number> | null;
       }
     >;
   };
@@ -1157,7 +1160,7 @@ export function ScheduleBoard({
   const venueCount = useMemo(() => courtGroups(venues).length, [venues]);
   const usableCourtIds = useMemo(() => new Set(courtGroups(venues).flatMap((g) => g.courts.map((c) => c.id))), [venues]);
   const autoCourtLimit = constraintsAllowed ? undefined : 1;
-  const autoSummaryOf = (divisionId: string) => {
+  const autoSummaryOf = (divisionId: string, stageId: string) => {
     const own = competition?.divisionSettings[divisionId];
     const stored = own?.courts ?? cfg.courts;
     // The server leaves an archived court (or venue) out of the run, so it is not listed as used.
@@ -1170,14 +1173,18 @@ export function ScheduleBoard({
       // A start that has passed is not used: the server begins at the next free time from now (`autoStartFloor`).
       startAt: startAt !== null && Date.parse(startAt) < autoOpenedAt ? null : startAt,
       tz: own?.tz ?? settings.tz,
-      matchMinutes: own?.matchMinutes ?? cfg.matchMinutes,
+      // The run is of ONE stage: the length that stage plays at (its own, else the division's).
+      matchMinutes: matchLengths({
+        matchMinutes: own?.matchMinutes ?? cfg.matchMinutes,
+        stageMatchMinutes: own ? own.stageMatchMinutes : cfg.stageMatchMinutes,
+      }).of(stageId),
       needsChoice,
       noCourts: usableCourtIds.size === 0 && stored.length === 0,
       settingsHref: divisionTabHref(pathname, divisions.find((d) => d.id === divisionId)?.slug, "settings"),
       courtsHref: divisionTabHref(pathname, divisions.find((d) => d.id === divisionId)?.slug, "courts"),
     };
   };
-  const autoSummary = solverPending?.kind === "build" ? autoSummaryOf(solverPending.divisionId) : null;
+  const autoSummary = solverPending?.kind === "build" ? autoSummaryOf(solverPending.divisionId, solverPending.stageId) : null;
   // Confirming a choice saves the courts, THEN runs. A save that fails runs nothing and says so inside the dialog, which
   // stays open. A run that fails after the save leaves the courts saved, and says that too, in front of the reason the
   // run gave: a cooldown or a stale board puts its reason in this same notice line.
@@ -1396,10 +1403,15 @@ export function ScheduleBoard({
   // every card drew a 40-minute division's matches at a 20-minute division's height. The division board has no `competition`, and there
   // `matchMinutes` already is the division's.
   // From every fixture, not the division-filtered `board`: a ghost for a filtered-out division still has its own length.
-  const divisionOfFixture = new Map(actions.board.map((f) => [f.id, f.division_id]));
+  // A stage can have a length of its own (`stageMatchMinutes`, the settings panel's "Different length for a stage"): this ONE seam draws
+  // every card (cards, the drag's drop fit, the grid's span), so a stage's length is read here and nowhere else on the board.
+  const fixtureById = new Map(actions.board.map((f) => [f.id, f]));
   const lengthOfFixture = (id: string): number => {
-    const own = competition?.divisionSettings[divisionOfFixture.get(id) ?? ""]?.matchMinutes;
-    return Number.isFinite(own) && own! > 0 ? own! : matchMinutes;
+    const f = fixtureById.get(id);
+    const own = competition?.divisionSettings[f?.division_id ?? ""];
+    const division = own ? own.matchMinutes : matchMinutes;
+    const base = Number.isFinite(division) && division > 0 ? division : matchMinutes;
+    return matchLengths({ matchMinutes: base, stageMatchMinutes: own ? own.stageMatchMinutes : cfg.stageMatchMinutes }).of(f?.stage_id ?? "");
   };
   const dayFixtures = scheduled.filter((f) => dayKey(f.scheduled_at as string, tz) === day);
   // Ghosts on this day drive the grid layout while a proposal is on screen.

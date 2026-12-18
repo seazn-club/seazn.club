@@ -522,6 +522,9 @@ interface Props {
    *  it. The fallback is `DEFAULT_MATCH_MINUTES`, the schema's own default
    *  pinned by `division-phase.test.ts`, never a number typed in here. */
   matchMinutes?: number;
+  /** The division's `schedule_settings.config.stageMatchMinutes` (resolved by the page, like `matchMinutes`): a stage with its own
+   *  match length is overdue by that length in the run sheet's "Needs result" filter. */
+  stageMatchMinutes?: Readonly<Record<string, number>> | null;
   viewerPlan: ViewerPlan;
   /** Spec 2026-09-30 §2 (T6) — each fixture with a stream session up, as a person reads it (`openStreamStates`, read by
    *  the division page for an organiser). Each run-sheet row shows a "● Live" / "● Waiting for phone" chip linking to
@@ -753,7 +756,7 @@ function scrollIntoViewIfHidden(el: HTMLElement) {
   el.scrollIntoView({ block: "nearest", behavior: reduce ? "auto" : "smooth" });
 }
 
-export function StagesPanel({ divisionId, competitionId, orgSlug, compSlug, divSlug, stages, fixtures, foldedRounds = NO_FOLDED_ROUNDS, entrantNames, entrantBadges, headlines, pools, activeEntrantIds, entrantSeeds, entrantSwissFirstRounds, venues = [], rosterDrift = {}, canEdit, canSettle, sportKey, variantKey = null, divisionConfig = {}, ruleDict, pointsDict, formatLockedStageIds = [], pinnedStagePoints = {}, stageTableRules = {}, tz, orgTz, canExport, matchMinutes = DEFAULT_MATCH_MINUTES, viewerPlan, streamStates, awaitingSettle, onlinePlay, kickoffs, onlineAwaitsStart = false, arbiterHref = null, matchDayHref = null, rulesStrip, initialOpenPanels, attentionStageIds, divisionStatus, swissRoundControls, entrantStatuses, swissCutDrift, knockoutCutDrift, tableCutDrift, knockoutWaiting = [], tableWaiting = [], tableLatePools = null, drawSeeds = {}, crossPoolDraws = {}, thirdPlaceDropped = [], startedKnockoutStageIds = [], resetLockedStageIds = [], finalPlaces = {}, proposalStatus = NO_PROPOSALS }: Props) {
+export function StagesPanel({ divisionId, competitionId, orgSlug, compSlug, divSlug, stages, fixtures, foldedRounds = NO_FOLDED_ROUNDS, entrantNames, entrantBadges, headlines, pools, activeEntrantIds, entrantSeeds, entrantSwissFirstRounds, venues = [], rosterDrift = {}, canEdit, canSettle, sportKey, variantKey = null, divisionConfig = {}, ruleDict, pointsDict, formatLockedStageIds = [], pinnedStagePoints = {}, stageTableRules = {}, tz, orgTz, canExport, matchMinutes = DEFAULT_MATCH_MINUTES, stageMatchMinutes, viewerPlan, streamStates, awaitingSettle, onlinePlay, kickoffs, onlineAwaitsStart = false, arbiterHref = null, matchDayHref = null, rulesStrip, initialOpenPanels, attentionStageIds, divisionStatus, swissRoundControls, entrantStatuses, swissCutDrift, knockoutCutDrift, tableCutDrift, knockoutWaiting = [], tableWaiting = [], tableLatePools = null, drawSeeds = {}, crossPoolDraws = {}, thirdPlaceDropped = [], startedKnockoutStageIds = [], resetLockedStageIds = [], finalPlaces = {}, proposalStatus = NO_PROPOSALS }: Props) {
   const msg = useMsg();
   // Owner-approved redesign, "Option A" (Task 10 follow-up) — the stage
   // card body's fixtures-progress summary, below. `useMsgPlural`, the
@@ -1474,6 +1477,7 @@ export function StagesPanel({ divisionId, competitionId, orgSlug, compSlug, divS
     orgTz,
     nowMs,
     matchMinutes,
+    stageMatchMinutes,
     entrantNames,
     // W3 T15 ruling 2: a DISQUALIFIED entrant's cascade walkover is worded as the disqualification on every row (merge with
     // Match Day #1103: the division-wide mount that carried it is gone; each stage card's sheet spreads these props).
@@ -1531,6 +1535,7 @@ export function StagesPanel({ divisionId, competitionId, orgSlug, compSlug, divS
       today: dayKeyInTz(nowMs, tz),
       nowMs,
       matchMinutes,
+      stageMatchMinutes,
       streamStates,
       onlinePlay,
       kickoffs,
@@ -1702,6 +1707,7 @@ export function StagesPanel({ divisionId, competitionId, orgSlug, compSlug, divS
               tz={tz}
               nowMs={nowMs}
               matchMinutes={matchMinutes}
+              stageMatchMinutes={stageMatchMinutes}
               onlinePlay={onlinePlay}
               kickoffs={kickoffs}
               filter={filter}

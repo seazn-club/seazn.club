@@ -1,4 +1,5 @@
 import "server-only";
+import { matchLengths, type MatchLengths } from "@/lib/stage-match-length";
 // Match Day: call a match onto a free court, Undo the call, and preview its knock-on
 // (spec docs/superpowers/specs/2026-10-31-match-day-design.md §7, §7.1, §7.2).
 //
@@ -79,6 +80,7 @@ const iso = (t: number): string => new Date(t).toISOString();
 interface CallTarget {
   id: string;
   division_id: string;
+  stage_id: string;
   competition_id: string;
   status: string;
   home_entrant_id: string | null;
@@ -176,13 +178,13 @@ async function readFixture(tx: Tx, orgId: string, fixtureId: string, lock: boole
   }
   const rows = lock
     ? await tx<CallTarget[]>`
-        select f.id, f.division_id, d.competition_id, f.status, f.home_entrant_id, f.away_entrant_id,
+        select f.id, f.division_id, f.stage_id, d.competition_id, f.status, f.home_entrant_id, f.away_entrant_id,
                f.court_id, f.venue_id, f.scheduled_at, f.schedule_locked
           from fixtures f join divisions d on d.id = f.division_id
          where f.id = ${fixtureId}
            for update of f`
     : await tx<CallTarget[]>`
-        select f.id, f.division_id, d.competition_id, f.status, f.home_entrant_id, f.away_entrant_id,
+        select f.id, f.division_id, f.stage_id, d.competition_id, f.status, f.home_entrant_id, f.away_entrant_id,
                f.court_id, f.venue_id, f.scheduled_at, f.schedule_locked
           from fixtures f join divisions d on d.id = f.division_id
          where f.id = ${fixtureId}`;
@@ -746,20 +748,22 @@ export async function previewCallAs(
     await assertCallable(tx, f, court.id, courtNames);
 
     const settings = await loadSettings(tx, f.division_id);
-    const minutesByDivision = new Map<string, number>([[f.division_id, settings.config.matchMinutes]]);
-    const matchMinutesOf = async (divisionId: string): Promise<number> => {
-      const known = minutesByDivision.get(divisionId);
-      if (known !== undefined) return known;
-      const minutes = (await loadSettings(tx, divisionId)).config.matchMinutes;
-      minutesByDivision.set(divisionId, minutes);
-      return minutes;
+    // How long a match is, by its division and its stage (a stage can have a length of its own).
+    const lengthsByDivision = new Map<string, MatchLengths>([[f.division_id, matchLengths(settings.config)]]);
+    const matchMinutesOf = async (divisionId: string, stageId: string): Promise<number> => {
+      let lengths = lengthsByDivision.get(divisionId);
+      if (lengths === undefined) {
+        lengths = matchLengths((await loadSettings(tx, divisionId)).config);
+        lengthsByDivision.set(divisionId, lengths);
+      }
+      return lengths.of(stageId);
     };
     const tz = settings.orgTz;
     const start = now.getTime();
     // Every division's day, archived ones too: any competition's PLANNED match on the court is part of the queue, and this read
     // does not leave archived ones out. What HOLDS the court is the other question, asked above (`assertCallable`), which does.
     const days = await divisionDays(tx, tz, now, tx`true`);
-    const calledEnd = start + settings.config.matchMinutes * MS_PER_MIN;
+    const calledEnd = start + (await matchMinutesOf(f.division_id, f.stage_id)) * MS_PER_MIN;
 
     const queue = await tx<
       {
@@ -786,7 +790,7 @@ export async function previewCallAs(
     // The called match runs first, from now; the queue then runs through Match Day's one estimate (lib/match-day/estimate.ts).
     const planned: { id: string; planned_at: Date; match_minutes: number }[] = [];
     for (const q of queue) {
-      planned.push({ id: q.id, planned_at: new Date(q.scheduled_at), match_minutes: await matchMinutesOf(q.division_id) });
+      planned.push({ id: q.id, planned_at: new Date(q.scheduled_at), match_minutes: await matchMinutesOf(q.division_id, q.stage_id) });
     }
     const estimates = estimateQueue(planned, new Date(calledEnd), settings.config.matchMinutes);
     const estimateOf = (id: string): number => {

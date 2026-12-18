@@ -18,6 +18,7 @@ import { dayKeyInTz } from "@seazn/engine/scheduling/tz";
 import { useLocaleOrDefault, useMsg, useMsgPlural } from "@/components/i18n/dict-provider";
 import { dayLabel, dayLabelLong } from "@/lib/day-label";
 import { isResultMissing, isUnscheduledFixture } from "@/lib/division-phase";
+import { matchLengths } from "@/lib/stage-match-length";
 import { isCatchUpRoundExtKey } from "@/lib/roundrobin-late-entry";
 import {
   ROUND_SEQUENCE_STAGE_KINDS,
@@ -73,6 +74,9 @@ export type RunSheetKeepContext = {
   today: string;
   nowMs: number;
   matchMinutes: number;
+  /** A stage's own match length when it has one (`schedule_settings.config.stageMatchMinutes`): the grace is that of the
+   *  match's own stage, else `matchMinutes`. Absent: every stage uses `matchMinutes`. */
+  stageMatchMinutes?: Readonly<Record<string, number>> | null;
   streamStates?: Record<string, HoldState>;
   /** T16 — online chess boards (`listRunSheetOnlinePlay`, organisers only): a board HELD for the organiser owes its
    *  result even before its slot has run, so "Needs result" keeps it and counts it. */
@@ -121,12 +125,12 @@ export function roundFilterGroups(
 /** "Needs result": a match that STARTED, ran past its window and has no result (`isResultMissing`, division-phase.ts;
  *  a never-started match owes none — owner ruling 2026-11-26), or an online board held for the organiser (T16) — never
  *  an online board whose round is not opened (D12) — one predicate for the filter and its count. */
-function owesResult(f: RunSheetFixture, ctx: Pick<RunSheetKeepContext, "nowMs" | "matchMinutes" | "onlinePlay" | "kickoffs">): boolean {
+function owesResult(f: RunSheetFixture, ctx: Pick<RunSheetKeepContext, "nowMs" | "matchMinutes" | "stageMatchMinutes" | "onlinePlay" | "kickoffs">): boolean {
   if ((ctx.onlinePlay?.[f.id]?.held ?? null) !== null) return true;
   // D12: a board of an online round nobody has opened cannot be played yet, so its slot passing owes nothing.
   if (ctx.onlinePlay?.[f.id]?.unopened === true) return false;
   return isResultMissing(
-    { status: f.status, startedAt: ctx.kickoffs?.[f.id] ?? null, scheduledAt: f.scheduled_at, matchMinutes: ctx.matchMinutes },
+    { status: f.status, startedAt: ctx.kickoffs?.[f.id] ?? null, scheduledAt: f.scheduled_at, matchMinutes: matchLengths(ctx).of(f.stage_id) },
     ctx.nowMs,
   );
 }
@@ -161,7 +165,7 @@ function owesResult(f: RunSheetFixture, ctx: Pick<RunSheetKeepContext, "nowMs" |
 //
 // Module scope and exported: the sheet's one row test, read below and pinned directly by run-sheet-filters.test.tsx.
 export function runSheetKeeps(f: RunSheetFixture, filter: RunSheetFilter, ctx: RunSheetKeepContext): boolean {
-  const { stageId, tz, today, nowMs, matchMinutes } = ctx;
+  const { stageId, tz, today, nowMs, matchMinutes, stageMatchMinutes } = ctx;
   if (stageId !== null && f.stage_id !== stageId) return false;
   if (ctx.round != null && (f.stage_id !== ctx.round.stageId || f.round_no !== ctx.round.round)) return false;
   // #281: a name search reads the whole division, over the chips (a chip press clears the search).
@@ -169,7 +173,7 @@ export function runSheetKeeps(f: RunSheetFixture, filter: RunSheetFilter, ctx: R
   if (searched !== undefined) return [f.home_entrant_id, f.away_entrant_id].some((id) => id !== null && searched.has(id));
   if (filter === "all") return true;
   if (isBye(f)) return false;
-  if (filter === "needs_result") return owesResult(f, { nowMs, matchMinutes, onlinePlay: ctx.onlinePlay, kickoffs: ctx.kickoffs });
+  if (filter === "needs_result") return owesResult(f, { nowMs, matchMinutes, stageMatchMinutes, onlinePlay: ctx.onlinePlay, kickoffs: ctx.kickoffs });
   if (filter === "unscheduled") return isUnscheduledFixture({ status: f.status, scheduledAt: f.scheduled_at });
   // "today": a fixture with a stream up, and otherwise only a TIMED fixture landing on today's venue-zone day.
   if (ctx.streamStates?.[f.id] !== undefined) return true;
@@ -183,6 +187,7 @@ export function RunSheet({
   orgTz,
   nowMs,
   matchMinutes,
+  stageMatchMinutes,
   entrantNames,
   courtNames,
   venues,
@@ -236,6 +241,9 @@ export function RunSheet({
    *  here would be a second authority for a number the page already owns,
    *  and the chip would silently disagree with the "Needs you" panel. */
   matchMinutes: number;
+  /** The division's `schedule_settings.config.stageMatchMinutes`: a stage with its own match length is overdue by that length, not
+   *  the division's. Optional: a division with no stage length of its own sends none. */
+  stageMatchMinutes?: Readonly<Record<string, number>> | null;
   entrantNames: Record<string, string>;
   /** W3 T15 ruling 2 — entrant id → status, threaded to every row (`RunSheetRow`'s own prop): a DISQUALIFIED entrant's
    *  cascade walkover is worded as the disqualification, never as a withdrawal. This component reads nothing off it. */
@@ -498,7 +506,7 @@ export function RunSheet({
   // itself (`RunSheetRow`), and this component no longer restates it at all.
   // The row test lives at module scope (`runSheetKeeps`, above) — its filter semantics and ORDER are documented there.
   const keep = (f: RunSheetFixture): boolean =>
-    runSheetKeeps(f, filter, { stageId, tz, today, nowMs, matchMinutes, streamStates, onlinePlay, kickoffs, searchIds: search?.ids, round });
+    runSheetKeeps(f, filter, { stageId, tz, today, nowMs, matchMinutes, stageMatchMinutes, streamStates, onlinePlay, kickoffs, searchIds: search?.ids, round });
   // What hid every row: a typed search, or the round picked in the Round filter (never the status chip, which says "All" then).
   const noMatch =
     search !== null
@@ -1030,6 +1038,7 @@ export function RunSheet({
           tz={tz}
           nowMs={nowMs}
           matchMinutes={matchMinutes}
+          stageMatchMinutes={stageMatchMinutes}
           onlinePlay={onlinePlay}
           kickoffs={kickoffs}
           filter={filter}
@@ -1134,7 +1143,7 @@ const filtersLabel = (filter: RunSheetFilter, msg: Msg): string => msg(RUN_SHEET
  *  (ruling R7a). */
 export function runSheetCounts(
   blocks: readonly RunSheetBlock[],
-  ctx: Pick<RunSheetKeepContext, "stageId" | "nowMs" | "matchMinutes" | "onlinePlay" | "kickoffs">,
+  ctx: Pick<RunSheetKeepContext, "stageId" | "nowMs" | "matchMinutes" | "stageMatchMinutes" | "onlinePlay" | "kickoffs">,
 ): { needsResult: number; unscheduled: number } {
   let needsResult = 0;
   let unscheduled = 0;
@@ -1165,6 +1174,7 @@ export function RunSheetFilterBar({
   tz,
   nowMs,
   matchMinutes,
+  stageMatchMinutes,
   onlinePlay,
   kickoffs,
   filter,
@@ -1182,6 +1192,7 @@ export function RunSheetFilterBar({
   tz: string;
   nowMs: number;
   matchMinutes: number;
+  stageMatchMinutes?: Readonly<Record<string, number>> | null;
   onlinePlay?: Record<string, RunSheetOnlinePlay>;
   kickoffs?: Record<string, string>;
   filter: RunSheetFilter;
@@ -1204,7 +1215,7 @@ export function RunSheetFilterBar({
 }) {
   const searching = query.trim() !== "";
   const msg = useMsg();
-  const counted = runSheetCounts(blocks, { stageId: null, nowMs, matchMinutes, onlinePlay, kickoffs });
+  const counted = runSheetCounts(blocks, { stageId: null, nowMs, matchMinutes, stageMatchMinutes, onlinePlay, kickoffs });
   const needsResult = counted.needsResult;
   const unscheduled = counted.unscheduled + foldedUnscheduled;
   const filters: { value: RunSheetFilter; label: string; count?: number }[] = [

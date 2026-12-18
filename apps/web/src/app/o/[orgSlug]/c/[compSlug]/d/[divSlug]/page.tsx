@@ -1173,6 +1173,7 @@ async function DivisionBody({
               orgTz={resolveVenueTz(page.org.timezone)}
               canExport={canExport}
               matchMinutes={matchMinutes}
+              stageMatchMinutes={scheduleSettings.config.stageMatchMinutes ?? null}
               viewerPlan={viewerPlan}
               streamStates={streamStates}
               awaitingSettle={[...awaitingSettle]}

@@ -166,6 +166,8 @@ export default async function CompetitionSchedulePage({
         // first division's.
         startAt: s.config.startAt ?? null,
         matchMinutes: s.config.matchMinutes,
+        // A stage with a match length of its own: the board draws its cards at that length.
+        stageMatchMinutes: s.config.stageMatchMinutes ?? null,
       },
     ]),
   );

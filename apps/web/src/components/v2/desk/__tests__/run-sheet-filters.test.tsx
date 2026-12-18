@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";
-import { RunSheet, runSheetKeeps, type RunSheetFilter, type RunSheetKeepContext } from "@/components/v2/desk/run-sheet";
+import { RunSheet, runSheetCounts, runSheetKeeps, type RunSheetFilter, type RunSheetKeepContext } from "@/components/v2/desk/run-sheet";
 import { dayKeyInTz } from "@seazn/engine/scheduling/tz";
 import { ACTIVE_STATES, holdStateOf, type HoldState } from "@/server/relay/domain/session";
 import { buildRunSheet, isBye, type RunSheetFixture } from "@/lib/run-sheet-groups";
@@ -243,6 +243,28 @@ describe("run sheet filter chips — counts and membership", () => {
     const ctx: RunSheetKeepContext = { stageId: null, tz: TZ, today: "2026-09-05", nowMs: NOW_MS, matchMinutes: MATCH_MINUTES };
     expect(runSheetKeeps(FIXTURES[3]!, "needs_result", ctx)).toBe(true);
     expect(runSheetKeeps(FIXTURES[3]!, "needs_result", { ...ctx, kickoffs: KICKOFFS })).toBe(false);
+  });
+
+  it("a stage with its own match length is overdue by that length, not the division's", () => {
+    // Two matches started at 16:50 on the pinned clock (18:00), 70 minutes ago: s1 plays the division's 60 minutes, s2 has its own 90.
+    const KICK = "2026-09-05T16:50:00.000Z";
+    const inS1 = fx(11, { stage_id: "s1", status: "in_play", scheduled_at: KICK });
+    const inS2 = fx(12, { stage_id: "s2", status: "in_play", scheduled_at: KICK });
+    const ctx: RunSheetKeepContext = {
+      stageId: null, tz: TZ, today: "2026-09-05", nowMs: NOW_MS, matchMinutes: MATCH_MINUTES, kickoffs: { f11: KICK, f12: KICK },
+    };
+    // Without a stage length both run on the division's 60 minutes, and both are past it: both owe a result.
+    expect(runSheetKeeps(inS1, "needs_result", ctx)).toBe(true);
+    expect(runSheetKeeps(inS2, "needs_result", ctx)).toBe(true);
+    // With s2 at 90 minutes, only the s1 match is over its time; the s2 match is still being played.
+    const own = { ...ctx, stageMatchMinutes: { s2: 90 } };
+    expect(runSheetKeeps(inS1, "needs_result", own)).toBe(true);
+    expect(runSheetKeeps(inS2, "needs_result", own)).toBe(false);
+    // The chip's count reads the same rule.
+    const blocks = buildRunSheet({
+      fixtures: [inS1, inS2], stages: [...STAGES, { id: "s2", seq: 2, kind: "knockout", name: "Final" }], tz: TZ, nowMs: NOW_MS,
+    });
+    expect(runSheetCounts(blocks, { ...own, stageId: null }).needsResult).toBe(1);
   });
 });
 

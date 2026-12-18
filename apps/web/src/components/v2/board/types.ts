@@ -126,6 +126,8 @@ export interface BoardConfig {
   startAt?: string | null;
   endAt?: string | null;
   matchMinutes: number;
+  /** A stage's own match length by stage id (`ScheduleConfig.stageMatchMinutes`); a stage with none uses `matchMinutes`. */
+  stageMatchMinutes?: Record<string, number> | null;
   gapMinutes: number;
   courts: string[];
   perEntrantMinRest: number;

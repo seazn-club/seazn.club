@@ -6,6 +6,7 @@
 // resolver; nothing here duplicates their queries.
 import "server-only";
 import { sql, withTenant } from "@/lib/db";
+import { matchLengths } from "@/lib/stage-match-length";
 import { readOnlinePlay, supportsOnlinePlay } from "@/server/external-play/online-play";
 import { roundKey, roundOpensOfDivisions } from "@/server/external-play/round-open";
 import type { AuthCtx } from "@/server/api-v1/auth";
@@ -274,7 +275,7 @@ type FixtureRaw = {
   /** Rebase ruling D3: that abandon is the organiser's online No result (the noResult probe) - already the settle. */
   no_result: boolean;
 };
-type SettingsRaw = { division_id: string; match_minutes: number | null };
+type SettingsRaw = { division_id: string; match_minutes: number | null; stage_match_minutes: Record<string, number> | null };
 /** F4 (#707 Task 4) — fixtures with a non-declined scoring official, read
  *  once per competition (no N+1). Same rule as `hasAssignedScorer`: only an
  *  explicit `declined` means nobody is coming. */
@@ -598,7 +599,8 @@ export async function getCompetitionDesk(
     }
     const settings = ids.length
       ? await tx<SettingsRaw[]>`
-          select division_id, (config ->> 'matchMinutes')::int as match_minutes
+          select division_id, (config ->> 'matchMinutes')::int as match_minutes,
+                 config -> 'stageMatchMinutes' as stage_match_minutes
             from schedule_settings where division_id = any(${ids})`
       : [];
     const fixturesWithOfficial = ids.length
@@ -729,7 +731,8 @@ export async function getCompetitionDesk(
   for (const d of divisions) {
     const s = stats.get(d.id);
     const st = settings.find((x) => x.division_id === d.id);
-    const matchMinutes = st?.match_minutes ?? defaultMatchMinutes();
+    // How long a match is, by its stage: a final that plays longer than the group matches is not overdue at the group length.
+    const lengths = matchLengths({ matchMinutes: st?.match_minutes ?? defaultMatchMinutes(), stageMatchMinutes: st?.stage_match_minutes });
     // ONE zone for every division: the organisation's (`orgTz`, already resolved above, else UTC). A division has no zone of its
     // own, so the phase input's bucketing zone and the row's display_tz below are the same value, and so is the zone of every
     // other division in this desk.
@@ -800,7 +803,7 @@ export async function getCompetitionDesk(
       scheduledAt: x.scheduled_at,
       eventCount: x.event_count,
       startedAt: x.started_at === null ? null : new Date(x.started_at).toISOString(),
-      matchMinutes,
+      matchMinutes: lengths.of(x.stage_id),
       hasScorer: fixturesWithScorer.has(x.id),
       stageId: x.stage_id,
       // M1 (fix round I): "has this bracket been drawn?" — but asked of the

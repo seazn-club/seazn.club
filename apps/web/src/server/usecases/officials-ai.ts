@@ -1,4 +1,5 @@
 import "server-only";
+import { matchLengths } from "@/lib/stage-match-length";
 // v4 AI Schedule Architect — Phase B (officials architect), design/v4/03 §2,§7.
 //
 // buildOfficialsPack assembles ONE deterministic, JSON-serialisable context pack
@@ -121,7 +122,7 @@ export interface OfficialsPack {
    * The two are equal: a division has no zone of its own. Day math reads `org_tz`.
    */
   division: { id: string; name: string; sport: string; tz: string; org_tz: string };
-  /** Fixed match length — the referee derives each fixture's end from this. */
+  /** The match length the referee derives each fixture's end from: the longest of the stages in the pack. */
   match_minutes: number;
   policy: AssignPolicy;
   fixtures: OfficialsPackFixture[];
@@ -165,7 +166,8 @@ export async function buildOfficialsPack(
     const settings = await loadSettings(tx, divisionId);
     const orgTz = settings.orgTz; // the one clock: every day bucket (#448) and every rendered time
     const tz = orgTz;
-    const matchMinutes = settings.config.matchMinutes;
+    // Each match runs as long as its stage says (a stage can have a length of its own).
+    const lengths = matchLengths(settings.config);
 
     // Officials roster (soft context). An empty roster cannot be planned.
     const officialRows = await loadOfficialsWithEntrants(tx);
@@ -288,7 +290,7 @@ export async function buildOfficialsPack(
     const engineFixtures: OfficialFixture[] = fixtures.map((x) => ({
       id: x.f.id,
       startAt: x.startMs,
-      endAt: x.startMs + matchMinutes * MS_PER_MIN,
+      endAt: x.startMs + lengths.of(x.f.stage_id) * MS_PER_MIN,
       ...(x.court !== null ? { court: x.court } : {}),
       ...(x.f.pool_id !== null ? { poolId: x.f.pool_id } : {}),
       divisionId,
@@ -434,7 +436,8 @@ export async function buildOfficialsPack(
         tz,
         org_tz: orgTz,
       },
-      match_minutes: matchMinutes,
+      // The referee reads one length for the whole pack: the longest of the stages in it, so no overlap goes unseen.
+      match_minutes: lengths.longest(fixtures.map((x) => x.f.stage_id)),
       policy: opts.policy,
       fixtures: packFixtures,
       officials: packOfficials,

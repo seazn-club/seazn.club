@@ -20,6 +20,7 @@ import { usableWindows, type CourtCalendar, type Window } from "@seazn/engine/sc
 import { sql, withTenant } from "@/lib/db";
 import { HttpError } from "@/lib/errors";
 import { resolveVenueTz } from "@/lib/tz";
+import { matchLengths, type MatchLengths } from "@/lib/stage-match-length";
 import {
   CreateCourt,
   CreateVenue,
@@ -642,7 +643,8 @@ export async function unarchiveCourt(auth: AuthCtx, id: string): Promise<CourtRo
  *  windows/blackouts are stored as ISO strings; `usableWindows` wants
  *  epoch ms. */
 async function windowInputsForDivision(divisionId: string): Promise<{
-  matchMinutes: number;
+  /** How long a match is, by its stage (a stage can have a length of its own). */
+  lengths: MatchLengths;
   sessionWindows: Window[];
   blackouts: { court?: string; from: number; to: number }[];
 }> {
@@ -650,7 +652,7 @@ async function windowInputsForDivision(divisionId: string): Promise<{
     select config from schedule_settings where division_id = ${divisionId}`;
   const config = ScheduleConfig.parse(row?.config ?? {});
   return {
-    matchMinutes: config.matchMinutes,
+    lengths: matchLengths(config),
     sessionWindows: config.sessionWindows.map((w) => ({ from: Date.parse(w.from), to: Date.parse(w.to) })),
     blackouts: config.blackouts.map((b) => ({ court: b.court, from: Date.parse(b.from), to: Date.parse(b.to) })),
   };
@@ -713,8 +715,8 @@ async function strandedFixtureIdsFor(
   const [org] = await sql<{ timezone: string | null }[]>`
     select timezone from organizations where id = ${orgId}`;
   const tz = resolveVenueTz(org?.timezone);
-  const fixtures = await sql<{ id: string; scheduled_at: Date; division_id: string }[]>`
-    select id, scheduled_at, division_id from fixtures
+  const fixtures = await sql<{ id: string; scheduled_at: Date; division_id: string; stage_id: string }[]>`
+    select id, scheduled_at, division_id, stage_id from fixtures
     where court_id = ${courtId} and scheduled_at is not null
       and status in ${sql(UNPLAYED_FIXTURE_STATUSES)}`;
   if (fixtures.length === 0) return out;
@@ -732,7 +734,7 @@ async function strandedFixtureIdsFor(
       settingsByDivision.set(f.division_id, settings);
     }
     const startAt = f.scheduled_at.getTime();
-    const endAt = startAt + settings.matchMinutes * 60_000;
+    const endAt = startAt + settings.lengths.of(f.stage_id) * 60_000;
     for (const [i, calendar] of built.entries()) {
       const windows = usableWindows(
         calendar,
