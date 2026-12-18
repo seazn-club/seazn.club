@@ -189,7 +189,7 @@
   "pricing.matrix.qr.sheets": "Feuilles QR imprimées",
   "pricing.matrix.qr.sheets.note": "Un QR par match. Imprimez une journée, et limitez-la à une division ou à un terrain.",
   "pricing.matrix.qr.matchDay": "QR du jour de match",
-  "pricing.matrix.qr.matchDay.note": "Un QR pour les matchs d’un jour, pour toute la compétition, un site ou certains terrains. Scannez-le avec la Seazn Club Mobile App.",
+  "pricing.matrix.qr.matchDay.note": "Un QR pour les matchs d’un jour, pour toute la compétition, un site ou certains terrains. Scannez-le avec la Seazn Sports Mobile App.",
   "pricing.matrix.qr.stream": "QR de diffusion",
   "pricing.matrix.qr.stream.note": "Associez un téléphone Android pour diffuser un match ou tout un terrain. Chaque diffusion utilise des crédits Seazn, sauf vers votre propre chaîne (YouTube) avec un Pass Événement.",
   "pricing.matrix.qr.tv": "QR de l’écran TV",

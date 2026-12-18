@@ -4228,6 +4228,8 @@
   "entrants.search.clear": "Effacer",
   "entrants.search.clearAll": "Effacer la recherche",
   "entrants.search.showing": "{shown} affichés sur {total}",
+  "entrants.search.showingLeft.one": "{shown} affichés sur {total}, dont {count} s’est retiré",
+  "entrants.search.showingLeft.other": "{shown} affichés sur {total}, dont {count} se sont retirés",
   "entrants.search.matches": "Résultats : {total}",
   "entrants.search.more": "Afficher {count} de plus",
   "entrants.status.registered": "Inscrit",

@@ -27,7 +27,7 @@ A division without a knockout stage reads **No bracket stage in this division.**
 - **Visibility.** A **Private** competition has no embed. The widget returns not found. A **Link only** or **Public** competition works. After a switch to **Private**, an embed already on your site can keep showing for up to a minute.
 - **Youth privacy.** Players in a youth division show with shortened names.
 - **Colour.** The widget carries only the **competition's own brand colour**. Your organisation's brand colour does not reach it.
-- **Long tables.** A standings table of more than 50 rows shows the first 50, with a search box and **Show 50 more**, and the frame grows as more rows open. Someone with no script reads every row.
+- **Long tables.** A standings table of more than 20 rows shows the first 20, with a search box and **Show 20 more**, and the frame grows as more rows open. Someone with no script reads every row, and printing the page prints every row.
 - **Language.** It is written in your organisation's **Public language**. See [languages](/help/sharing/languages).
 - **Attribution.** Every widget ends with **Run your own free →**, on every plan.
 

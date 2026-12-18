@@ -82,10 +82,41 @@ export type RunSheetKeepContext = {
   kickoffs?: Record<string, string>;
   /** #281: the searched entrants. While set, a row is kept by WHO plays it, whatever chip is pressed. */
   searchIds?: ReadonlySet<string>;
-  /** Task 22: the round filter - a second axis beside the chips, like `stageId`: only the rows of this round number (of any stage). Null or
+  /** Task 22: the round filter - a second axis beside the chips, like `stageId`: only the rows of this ONE stage's ONE round. Null or
    *  absent: every round. The panel clears it while a name search is typed (the search reads the whole division). */
-  round?: number | null;
+  round?: RunSheetRoundPick | null;
 };
+
+/** The round a person picked in the Round filter: one stage's round (a round NUMBER alone is shared by every stage - group round 2 and
+ *  a knockout's final are both round 2). */
+export type RunSheetRoundPick = { stageId: string; round: number };
+
+/** The Round filter's options for one stage: its round numbers, each said as that stage's own round bars say it. */
+export type RoundFilterGroup = { stageId: string; stageName: string; options: { round: number; label: string }[] };
+
+/**
+ * The Round filter's options, a group per stage in the order the stages are given: every round a stage has (shipped rows and folded tallies),
+ * ascending, said as the stage's bars say it - `bracketRoundLabel` for a bracket stage ("Final", "Semi-finals"), "Round N" for the rest.
+ * A stage with no rounds has no group. A bracket label needs the stage's rows to name a round by its place; a round known only by its
+ * tally (folded) falls back to "Round N" there, which `bracketRoundLabel` does itself.
+ */
+export function roundFilterGroups(
+  msg: Msg,
+  stages: readonly RunSheetStageInfo[],
+  fixtures: readonly Pick<RunSheetFixture, "stage_id" | "round_no" | "lane" | "is_final" | "third_place" | "conditional" | "ext_key">[],
+  folded: readonly Pick<FoldedRunSheetRound, "stageId" | "round">[],
+): RoundFilterGroup[] {
+  return stages.flatMap((stage) => {
+    const own = fixtures.filter((f) => f.stage_id === stage.id);
+    const rounds = [...new Set([...own.map((f) => f.round_no), ...folded.filter((r) => r.stageId === stage.id).map((r) => r.round)])].sort((a, b) => a - b);
+    if (rounds.length === 0) return [];
+    const options = rounds.map((round) => ({
+      round,
+      label: BRACKET_STAGE_KINDS.has(stage.kind) ? bracketRoundLabel(msg, stage.kind, round, own) : msg("schedule.round", { n: round }),
+    }));
+    return [{ stageId: stage.id, stageName: stage.name, options }];
+  });
+}
 
 /** "Needs result": a match that STARTED, ran past its window and has no result (`isResultMissing`, division-phase.ts;
  *  a never-started match owes none — owner ruling 2026-11-26), or an online board held for the organiser (T16) — never
@@ -132,7 +163,7 @@ function owesResult(f: RunSheetFixture, ctx: Pick<RunSheetKeepContext, "nowMs" |
 export function runSheetKeeps(f: RunSheetFixture, filter: RunSheetFilter, ctx: RunSheetKeepContext): boolean {
   const { stageId, tz, today, nowMs, matchMinutes } = ctx;
   if (stageId !== null && f.stage_id !== stageId) return false;
-  if (ctx.round != null && f.round_no !== ctx.round) return false;
+  if (ctx.round != null && (f.stage_id !== ctx.round.stageId || f.round_no !== ctx.round.round)) return false;
   // #281: a name search reads the whole division, over the chips (a chip press clears the search).
   const searched = ctx.searchIds;
   if (searched !== undefined) return [f.home_entrant_id, f.away_entrant_id].some((id) => id !== null && searched.has(id));
@@ -297,8 +328,8 @@ export function RunSheet({
   searchRounds?: (stageId: string, entrantIds: string[]) => Promise<RunSheetFixture[]>;
   /** #281: a board sport's rows say their board number. */
   showBoardNo?: boolean;
-  /** Task 22: the round filter (`RunSheetKeepContext.round`): only that round of each stage is drawn, open, its rows loaded if the page folded it. */
-  round?: number | null;
+  /** Task 22: the round filter (`RunSheetKeepContext.round`): only that stage's round is drawn, open, its rows loaded if the page folded it. */
+  round?: RunSheetRoundPick | null;
 }) {
   const msg = useMsg();
   const msgPlural = useMsgPlural();
@@ -359,7 +390,7 @@ export function RunSheet({
     stageId === null || loadRound === undefined
       ? []
       : (foldedRounds ?? [])
-          .filter((r) => r.stageId === stageId && (roundToggled.get(r.round) === true || r.round === round) && loadedRounds.get(r.round)?.from !== foldedRounds)
+          .filter((r) => r.stageId === stageId && (roundToggled.get(r.round) === true || (round !== null && round.stageId === r.stageId && round.round === r.round)) && loadedRounds.get(r.round)?.from !== foldedRounds)
           .map((r) => r.round);
   const wantedKey = wantedRounds.join(",");
   useEffect(() => {
@@ -775,7 +806,9 @@ export function RunSheet({
         rows: (section.fixtures as RunSheetFixture[]).filter(keep),
       }))
       .filter((section) =>
-        section.folded !== null ? (round === null || section.round === round) && foldedRoundShows(section.folded, filter) : section.rows.length > 0,
+        section.folded !== null
+          ? (round === null || (round.stageId === section.folded.stageId && round.round === section.round)) && foldedRoundShows(section.folded, filter)
+          : section.rows.length > 0,
       );
     const searchPending = searchReads && answer === null && kept?.rows === undefined;
     const searchFailed = searchReads && answer?.failed === true;
@@ -1154,11 +1187,12 @@ export function RunSheetFilterBar({
    *  the whole division). */
   query?: string;
   onQuery?: (query: string) => void;
-  /** Task 22: the round filter beside the chips - the round numbers the division has (drawn when there are two or more), the one picked
-   *  (null: every round) and the pick. A second axis, like the stage: it narrows whichever chip is pressed. */
-  rounds?: readonly number[];
-  round?: number | null;
-  onRound?: (round: number | null) => void;
+  /** Task 22: the round filter beside the chips - a group of options per stage (`roundFilterGroups`; drawn when there are two or more
+   *  options in all, as `<optgroup>`s only when more than one stage has rounds), the one picked (null: every round) and the pick. A
+   *  second axis, like the stage: it narrows whichever chip is pressed. */
+  rounds?: readonly RoundFilterGroup[];
+  round?: RunSheetRoundPick | null;
+  onRound?: (round: RunSheetRoundPick | null) => void;
   /** #170: the bar's own buttons (Division rules, Documents), at its end. */
   children?: ReactNode;
 }) {
@@ -1192,21 +1226,37 @@ export function RunSheetFilterBar({
           </button>
         ))}
       </div>
-      {onRound && rounds !== undefined && rounds.length > 1 && (
+      {onRound && rounds !== undefined && rounds.reduce((n, g) => n + g.options.length, 0) > 1 && (
         <label className="flex min-w-0 items-center gap-2 text-xs font-medium text-slate-600 max-md:w-full md:shrink-0">
           <span>{msg("runsheet.roundFilter.label")}</span>
           <select
             data-testid="run-sheet-round-filter"
-            value={round === null ? "" : String(round)}
-            onChange={(e) => onRound(e.target.value === "" ? null : Number(e.target.value))}
-            className="input min-h-11 min-w-0 flex-1 text-base md:w-36 md:flex-none md:text-sm"
+            value={round === null ? "" : `${round.stageId}:${round.round}`}
+            onChange={(e) => {
+              // The option's value is the stage's id and the round number; the pick is read back from the groups, never parsed.
+              const picked = rounds.flatMap((g) => g.options.map((o) => ({ stageId: g.stageId, round: o.round }))).find((o) => `${o.stageId}:${o.round}` === e.target.value);
+              onRound(picked ?? null);
+            }}
+            className="input min-h-11 min-w-0 flex-1 text-base md:w-44 md:flex-none md:text-sm"
           >
             <option value="">{msg("runsheet.roundFilter.all")}</option>
-            {rounds.map((n) => (
-              <option key={n} value={n}>
-                {msg("schedule.round", { n })}
-              </option>
-            ))}
+            {rounds.length > 1
+              ? rounds.map((g) => (
+                  <optgroup key={g.stageId} label={g.stageName}>
+                    {g.options.map((o) => (
+                      <option key={o.round} value={`${g.stageId}:${o.round}`}>
+                        {o.label}
+                      </option>
+                    ))}
+                  </optgroup>
+                ))
+              : rounds.flatMap((g) =>
+                  g.options.map((o) => (
+                    <option key={`${g.stageId}:${o.round}`} value={`${g.stageId}:${o.round}`}>
+                      {o.label}
+                    </option>
+                  )),
+                )}
           </select>
         </label>
       )}

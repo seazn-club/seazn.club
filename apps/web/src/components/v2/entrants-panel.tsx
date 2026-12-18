@@ -11,7 +11,7 @@ import { apiV1, ApiV1Error } from "@/lib/client-v1";
 import { resolveEntrantBadge } from "@/lib/entrant-badge";
 import { inTheField } from "@/lib/entrant-field";
 import { entrantNounOf } from "@/lib/standings-display";
-import { LIST_PAGE_SIZE, visibleRows } from "@/lib/visible-rows";
+import { LIST_PAGE_SIZE, nextPageSize, visibleRows } from "@/lib/visible-rows";
 import { Search, X } from "lucide-react";
 import { duplicateOrdinals, entrantCountLine, type DuplicateOrdinal, type EntrantRoomFigures } from "@/lib/entrant-count-line";
 import { planCsvImport, type CsvRow } from "@/lib/entrants-csv-plan";
@@ -480,13 +480,20 @@ export function EntrantsPanel({
   const longList = entrants.length > LIST_PAGE_SIZE;
   const [entrantQuery, setEntrantQuery] = useState("");
   const [entrantLimit, setEntrantLimit] = useState(LIST_PAGE_SIZE);
-  // Somebody was just added (or joined): show the whole list, so the new row is not left behind "Show more".
+  // Somebody was just added (or joined): clear what was typed in the search and show the whole list, so the new row is neither filtered
+  // out by the search nor left behind "Show more".
   const [entrantsWere, setEntrantsWere] = useState(entrants.length);
   if (entrants.length !== entrantsWere) {
-    if (entrants.length > entrantsWere) setEntrantLimit((l) => Math.max(l, entrants.length));
+    if (entrants.length > entrantsWere) {
+      setEntrantQuery("");
+      setEntrantLimit((l) => Math.max(l, entrants.length));
+    }
     setEntrantsWere(entrants.length);
   }
   const entrantSearchRef = useRef<HTMLInputElement>(null);
+  // The footer under the list is always mounted, so the press that draws the last rows (and removes the button) can hand focus to it
+  // instead of letting it fall to the page - the standings table's rule (`PagingMore`).
+  const entrantFooterRef = useRef<HTMLDivElement>(null);
   const entrantPage = visibleRows(visibleEntrants, {
     query: longList ? entrantQuery : "",
     nameOf: (e) => e.display_name,
@@ -495,6 +502,8 @@ export function EntrantsPanel({
   const shownEntrants = entrantPage.rows;
   const entrantNoun = entrantNounOf(entrants.map((e) => e.kind));
   const searchingEntrants = longList && entrantQuery.trim() !== "";
+  // Who has left the field (withdrawn, disqualified) among the rows the list holds: the table keeps them, the header count does not.
+  const entrantsLeft = visibleEntrants.filter((e) => !inTheField(e)).length;
   const clearEntrantSearch = () => {
     setEntrantQuery("");
     setEntrantLimit(LIST_PAGE_SIZE);
@@ -1010,7 +1019,9 @@ export function EntrantsPanel({
               <p role="status" data-testid="entrants-search-count" className="min-w-0 text-sm text-slate-600">
                 {searchingEntrants
                   ? msg("entrants.search.matches", { total: entrantPage.total })
-                  : msg("entrants.search.showing", { shown: shownEntrants.length, total: entrantPage.total })}
+                  : entrantsLeft > 0
+                    ? msgPlural("entrants.search.showingLeft", entrantsLeft, { shown: shownEntrants.length, total: entrantPage.total })
+                    : msg("entrants.search.showing", { shown: shownEntrants.length, total: entrantPage.total })}
               </p>
             </div>
           )}
@@ -1194,15 +1205,23 @@ export function EntrantsPanel({
               </tbody>
             </table>
           </section>
-          {longList && entrantPage.total > shownEntrants.length && (
-            <button
-              type="button"
-              data-testid="entrants-show-more"
-              onClick={() => setEntrantLimit((l) => l + LIST_PAGE_SIZE)}
-              className="btn btn-ghost min-h-11 w-full justify-center text-sm sm:w-auto"
-            >
-              {msg("entrants.search.more", { count: Math.min(LIST_PAGE_SIZE, entrantPage.total - shownEntrants.length) })}
-            </button>
+          {longList && (
+          <div ref={entrantFooterRef} tabIndex={-1} className="outline-none" data-testid="entrants-list-footer">
+            {entrantPage.total > shownEntrants.length && (
+              <button
+                type="button"
+                data-testid="entrants-show-more"
+                onClick={() => {
+                  // The press that reveals the last rows removes the button: focus goes to the (always mounted) footer, not to the page.
+                  if (nextPageSize(entrantPage.total, shownEntrants.length) >= entrantPage.total - shownEntrants.length) entrantFooterRef.current?.focus();
+                  setEntrantLimit((l) => l + LIST_PAGE_SIZE);
+                }}
+                className="btn btn-ghost min-h-11 w-full justify-center text-sm sm:w-auto"
+              >
+                {msg("entrants.search.more", { count: nextPageSize(entrantPage.total, shownEntrants.length) })}
+              </button>
+            )}
+          </div>
           )}
         </div>
         {showAdd && (

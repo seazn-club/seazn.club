@@ -189,7 +189,7 @@
   "pricing.matrix.qr.sheets": "Printed scorer sheets",
   "pricing.matrix.qr.sheets.note": "One QR per match. Print a day, and narrow it to one division or one court.",
   "pricing.matrix.qr.matchDay": "Match Day QR",
-  "pricing.matrix.qr.matchDay.note": "One QR for a day’s matches, for the whole competition, one venue or some courts. Scan it in the Seazn Club Mobile App.",
+  "pricing.matrix.qr.matchDay.note": "One QR for a day’s matches, for the whole competition, one venue or some courts. Scan it in the Seazn Sports Mobile App.",
   "pricing.matrix.qr.stream": "Streaming QR",
   "pricing.matrix.qr.stream.note": "Pair an Android phone to stream a match or a whole court. Each stream uses Seazn credits, except to your own channel (YouTube) on an Event Pass.",
   "pricing.matrix.qr.tv": "TV screen QR",

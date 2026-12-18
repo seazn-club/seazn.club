@@ -32,6 +32,7 @@
 import { useState } from "react";
 import type { Dict as PublicDict } from "@/lib/i18n-constants";
 import { t } from "@/lib/i18n-runtime";
+import { entrantNounOf } from "@/lib/standings-display";
 import type { TableViewT } from "@/server/public-site/competition-hub-schema";
 import type { CompetitionHubDocT } from "@/server/public-site/competition-hub-schema";
 import { StandingsTableView } from "../standings-table-view";
@@ -100,6 +101,10 @@ export function TableTab({ doc, dict, initialDivision }: TableTabProps) {
     setDivision(slug);
     writeDivisionParam(slug);
   };
+  // Task 22 (B): a long table's search box asks for who competes in IT - the kind of the entrants on its rows (the Teams tab's cards carry
+  // it), as the name column over them says; a row with no card (an entrant who left) says nothing, and no card at all reads as a team.
+  const kindOf = new Map(doc.teams.map((tm) => [tm.entrantId, tm.kind ?? "team"] as const));
+  const nounOf = (view: TableViewT) => entrantNounOf(view.rows.flatMap((r) => (kindOf.has(r.entrantId) ? [kindOf.get(r.entrantId)!] : [])));
 
   return (
     // `min-w-0` on the root for the same reason Task 8's carries one (review
@@ -229,6 +234,7 @@ export function TableTab({ doc, dict, initialDivision }: TableTabProps) {
                   <StandingsTableView
                     view={view}
                     dict={dict}
+                    searchNoun={nounOf(view)}
                     testid={`mh-table-${view.id}`}
                     // Restates the child's own default
                     // (`standings-table-view.tsx:159` is `showFullLink = true`),

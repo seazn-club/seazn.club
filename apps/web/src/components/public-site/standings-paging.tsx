@@ -10,9 +10,13 @@
 //
 // The search text and the page size live here, in client state, so a refresh of the page's data (a live update re-sends the rows)
 // replaces the rows and leaves the open page, the typed query and the focus where they were.
-import { createContext, useContext, useId, useMemo, useState, useSyncExternalStore, type ReactNode } from "react";
+//
+// One island serves every long standings table: the organiser's, the public division page's, the embed's and the competition page's
+// Table tab (`standings-table-view.tsx`), so the four cannot page, search or print differently.
+import { createContext, useContext, useEffect, useId, useMemo, useState, useSyncExternalStore, type ReactNode } from "react";
+import { flushSync } from "react-dom";
 import { Search, X } from "lucide-react";
-import { LIST_PAGE_SIZE, visibleRows } from "@/lib/visible-rows";
+import { LIST_PAGE_SIZE, nextPageSize, visibleRows } from "@/lib/visible-rows";
 
 /** The words of one table's search, resolved by the server in the page's language (a client component holds no dictionary). `none`
  *  carries `{query}`; `more` carries `{count}`; `showing` carries `{shown}` and `{total}`; `matches` carries `{total}`. */
@@ -55,6 +59,33 @@ interface PagingState {
 
 const subscribeNothing = () => () => {};
 
+/** The space the box and its count line take, held from the server pass (the room) and by the controls themselves: the box (44px), a
+ *  4px gap and one text-sm line (20px) = 68px, at EVERY width - the count sits under the box rather than beside it, because beside
+ *  it wrapped or not by the width of the card it was in (a half-width table on the hub, a side column), not by the viewport. */
+const CONTROLS_ROOM = "mb-3 min-h-[4.25rem] print:hidden";
+
+/** True while the browser is printing: the page's rows are all drawn then (a printed standings table is the whole table), and the
+ *  search box and the button are not printed. `beforeprint` redraws synchronously (the browser prints the DOM as it stands when the
+ *  event returns); the print media query covers a browser that fires no such event. */
+function usePrinting(): boolean {
+  const [printing, setPrinting] = useState(false);
+  useEffect(() => {
+    const on = () => flushSync(() => setPrinting(true));
+    const off = () => setPrinting(false);
+    const media = window.matchMedia("print");
+    const onMedia = (e: MediaQueryListEvent) => (e.matches ? on() : off());
+    window.addEventListener("beforeprint", on);
+    window.addEventListener("afterprint", off);
+    media.addEventListener("change", onMedia);
+    return () => {
+      window.removeEventListener("beforeprint", on);
+      window.removeEventListener("afterprint", off);
+      media.removeEventListener("change", onMedia);
+    };
+  }, []);
+  return printing;
+}
+
 const PagingContext = createContext<PagingState | null>(null);
 const usePaging = (): PagingState => {
   const state = useContext(PagingContext);
@@ -64,7 +95,10 @@ const usePaging = (): PagingState => {
 
 export function PagedStandings({ entries, copy, children }: { entries: readonly PagingEntry[]; copy: PagingCopy; children: ReactNode }) {
   // Hydration-safe: the server pass and the first client pass draw every row (`false`); the trim starts once this has mounted.
-  const engaged = useSyncExternalStore(subscribeNothing, () => true, () => false);
+  const mounted = useSyncExternalStore(subscribeNothing, () => true, () => false);
+  const printing = usePrinting();
+  // While printing the island steps back: every row is drawn, in the table's order, whatever is typed or paged.
+  const engaged = mounted && !printing;
   const [query, setQueryState] = useState("");
   const [limit, setLimit] = useState(LIST_PAGE_SIZE);
   const inputId = useId();
@@ -102,14 +136,14 @@ export function PagedStandings({ entries, copy, children }: { entries: readonly 
   return <PagingContext.Provider value={state}>{children}</PagingContext.Provider>;
 }
 
-/** The search box and the count line, above the table. Before the island is mounted it holds the box's room and nothing else. */
+/** The search box and the count line, above the table. Before the island is mounted it holds the controls' room and nothing else. */
 export function PagingControls() {
   const p = usePaging();
-  if (!p.engaged) return <div aria-hidden="true" data-testid="standings-paging-room" className="mb-3 min-h-11" />;
+  if (!p.engaged) return <div aria-hidden="true" data-testid="standings-paging-room" className={CONTROLS_ROOM} />;
   const searching = p.query.trim() !== "";
   return (
-    <div className="mb-3 flex flex-wrap items-center gap-x-4 gap-y-1" data-testid="standings-paging">
-      <div className="relative min-w-0 basis-full sm:flex-1 sm:basis-auto sm:max-w-sm">
+    <div className={`${CONTROLS_ROOM} flex flex-col gap-1`} data-testid="standings-paging">
+      <div className="relative w-full min-w-0 sm:max-w-sm">
         <Search aria-hidden className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-ink-muted" />
         <input
           id={p.inputId}
@@ -135,7 +169,7 @@ export function PagingControls() {
         ) : null}
       </div>
       {/* Announced as it changes: how many rows the search found, or how many of the whole list are drawn. */}
-      <p role="status" data-testid="standings-count" className="min-w-0 text-sm text-ink-muted">
+      <p role="status" data-testid="standings-count" className="min-h-5 min-w-0 text-sm text-ink-muted">
         {searching ? fill(p.copy.matches, { total: p.total }) : fill(p.copy.showing, { shown: p.shown, total: p.total })}
       </p>
     </div>
@@ -165,10 +199,11 @@ export function PagedRows({ items, colSpan }: { items: readonly { id: string; no
   );
 }
 
-/** "Show 50 more", under the table; the footer itself is always mounted so a press that removes the button keeps focus on the page. */
+/** "Show 20 more" (the real number: "Show 6 more" at the end), under the table; the footer itself is always mounted so a press that
+ *  removes the button keeps focus on the page. Not printed. */
 export function PagingMore() {
   const p = usePaging();
-  const next = Math.min(LIST_PAGE_SIZE, p.more);
+  const next = nextPageSize(p.total, p.shown);
   return (
     <div id={p.footerId} tabIndex={-1} className="outline-none">
       {p.engaged && next > 0 ? (
@@ -176,7 +211,7 @@ export function PagingMore() {
           type="button"
           data-testid="standings-show-more"
           onClick={p.showMore}
-          className="mt-3 inline-flex min-h-11 w-full items-center justify-center rounded-lg border border-zinc-300 bg-surface px-4 text-sm font-semibold text-ink hover:bg-accent-soft/60 sm:w-auto"
+          className="mt-3 inline-flex min-h-11 w-full items-center justify-center rounded-lg border border-zinc-300 bg-surface px-4 text-sm font-semibold text-ink hover:bg-accent-soft/60 print:hidden sm:w-auto"
         >
           {fill(p.copy.more, { count: next })}
         </button>

@@ -3390,6 +3390,8 @@ export type DictionaryKey =
   | "entrants.search.nonePlayer"
   | "entrants.search.noneTeam"
   | "entrants.search.showing"
+  | "entrants.search.showingLeft.one"
+  | "entrants.search.showingLeft.other"
   | "entrants.status.confirmed"
   | "entrants.status.disqualified"
   | "entrants.status.registered"

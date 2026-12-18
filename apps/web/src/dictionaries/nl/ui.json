@@ -4174,6 +4174,8 @@
   "entrants.search.clear": "Wissen",
   "entrants.search.clearAll": "Zoekopdracht wissen",
   "entrants.search.showing": "{shown} van {total} getoond",
+  "entrants.search.showingLeft.one": "{shown} van {total} getoond, waaronder {count} die is weggegaan",
+  "entrants.search.showingLeft.other": "{shown} van {total} getoond, waaronder {count} die zijn weggegaan",
   "entrants.search.matches": "Gevonden: {total}",
   "entrants.search.more": "Toon er nog {count}",
   "entrants.status.registered": "Ingeschreven",

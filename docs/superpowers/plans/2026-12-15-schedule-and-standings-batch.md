@@ -227,8 +227,10 @@ What is true today: no screen offers a division zone any more, and new divisions
 **Interfaces:** Produces `visibleRows<T>(rows: readonly T[], i: { query: string; nameOf: (r: T) => string; limit: number }): { rows: T[]; total: number }` in `lib/visible-rows.ts`. The query is applied before the limit.
 
 - [ ] Not the Entrants tab: index1 owns it (D9). Offer it `visibleRows`.
-- [ ] Failing tests: 200 rows, limit 50, a query matching row 180 returns that row; an empty query returns 50 of 200.
-- [ ] Implement: standings search and "Show more" above 50 rows; chess fixtures grouped by round; a round filter beside the chips. Read first why board games are excluded from round paging, and report it.
+- [ ] Failing tests: 200 rows, a query matching row 180 returns that row; an empty query returns the first page of 200 (the page is 20 rows, owner 2026-12-16; a test of 21 rows reads 20 and "Show 1 more").
+- [ ] Implement: standings search and "Show more" above 20 rows; chess fixtures grouped by round; a round filter beside the chips. Read first why board games are excluded from round paging, and report it.
+- [ ] Owner decisions 2026-12-16: (A) a long list shows 20 rows first and each "Show more" press adds 20, the button naming the real number ("Show 20 more", "Show 6 more"); 20 rows or fewer is the whole list with no box and no button. One constant (`LIST_PAGE_SIZE` in `lib/visible-rows.ts`), the row count only, never the plan. It holds for the standings tables (organiser, public, embed), the Entrants list and (B) the competition page's Table tab (`standings-table-view.tsx`, through the same island; the Overview's short preview never pages). (C) Help and this plan say 20, not 50.
+- [ ] The Round filter is one stage's one round: a group per stage when more than one stage has rounds, labelled as the stage's bars label them (`bracketRoundLabel` for a bracket stage). A printed long table prints every row and neither control. The Entrants line says who left ("Showing 20 of 22, including 1 who left"); adding an entrant clears the search.
 - [ ] e2e: in a long division, search a name low in the table.
 - [ ] Commit `feat(lists): search and page long standings and fixtures`.
 
@@ -243,7 +245,7 @@ Rows, each ticked under every plan:
 |---|---|
 | Remote scoring QR | Scan it and score that match from any phone. No account needed. |
 | Printed scorer sheets | One QR per match, for a day, a division or a court. |
-| Match Day QR | One QR for the day's matches, in the Seazn Club Mobile App. |
+| Match Day QR | One QR for the day's matches, in the Seazn Sports Mobile App. |
 | Streaming QR | Pair a phone to stream a match or a whole court. Each stream uses Seazn credits, except to your own channel on an Event Pass. |
 | TV screen QR | People by the court scan the screen to score. You can turn it off. |
 | Competition poster QR | Print it. It opens your public page. |

@@ -3,8 +3,12 @@
 // the rows keep the order they were given (a standings table is in place order, not name order). Pure and client-safe.
 import { foldName } from "@/lib/team-suggestions";
 
-/** The page size of every long list: above this many rows a list gets a search box and "Show more". */
-export const LIST_PAGE_SIZE = 50;
+/** The page size of every long list (owner, 2026-12-16): above this many rows a list gets a search box and "Show more"; it draws this many
+ *  rows first and each press adds this many. It depends on the row count only, never on the plan. The one place the figure lives. */
+export const LIST_PAGE_SIZE = 20;
+
+/** How many rows the next "Show more" press adds: a page, or what is left of the list (the button names this number); 0 once all are drawn. */
+export const nextPageSize = (total: number, shown: number): number => Math.max(0, Math.min(LIST_PAGE_SIZE, total - shown));
 
 export function visibleRows<T>(
   rows: readonly T[],

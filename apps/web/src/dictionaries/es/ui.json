@@ -4174,6 +4174,8 @@
   "entrants.search.clear": "Borrar",
   "entrants.search.clearAll": "Borrar la búsqueda",
   "entrants.search.showing": "Mostrando {shown} de {total}",
+  "entrants.search.showingLeft.one": "Mostrando {shown} de {total}, incluido {count} que se retiró",
+  "entrants.search.showingLeft.other": "Mostrando {shown} de {total}, incluidos {count} que se retiraron",
   "entrants.search.matches": "Coincidencias: {total}",
   "entrants.search.more": "Mostrar {count} más",
   "entrants.status.registered": "Inscrito",

@@ -171,7 +171,15 @@ import { resolveSeedingSourceStage } from "@/lib/seeding-source-ready";
 import { ADD_STAGE_KINDS } from "@/lib/add-stage-kinds";
 import { advanceErrorText } from "@/lib/advance-stage-error";
 import type { ForfeitEntrantStatuses } from "@/lib/forfeit-tag";
-import { RUN_SHEET_FILTER_LABEL, RunSheet, RunSheetFilterBar, runSheetHasRows, type RunSheetFilter } from "@/components/v2/desk/run-sheet";
+import {
+  RUN_SHEET_FILTER_LABEL,
+  RunSheet,
+  RunSheetFilterBar,
+  roundFilterGroups,
+  runSheetHasRows,
+  type RunSheetFilter,
+  type RunSheetRoundPick,
+} from "@/components/v2/desk/run-sheet";
 import { foldedTally, type FoldedRunSheetRound } from "@/lib/run-sheet-paging";
 import { dayKeyInTz } from "@seazn/engine/scheduling/tz";
 import { isOnlineGameExists } from "@/lib/open-round";
@@ -1002,10 +1010,11 @@ export function StagesPanel({ divisionId, competitionId, orgSlug, compSlug, divS
     setSearch("");
     setFilter(next);
   };
-  // Task 22: the round filter, a second axis beside the chips. It follows the chips' rule with the search: picking a round clears the
-  // search, typing a search clears the round (the search reads the whole division).
-  const [round, setRound] = useState<number | null>(null);
-  const pickRound = (next: number | null) => {
+  // Task 22: the round filter, a second axis beside the chips - ONE stage's round (a round number alone is shared by every stage). It
+  // follows the chips' rule with the search: picking a round clears the search, typing a search clears the round (the search reads the
+  // whole division).
+  const [round, setRound] = useState<RunSheetRoundPick | null>(null);
+  const pickRound = (next: RunSheetRoundPick | null) => {
     setSearch("");
     setRound(next);
   };
@@ -1453,10 +1462,11 @@ export function StagesPanel({ divisionId, competitionId, orgSlug, compSlug, divS
   // #281: the entrants whose name holds what was typed (accent and case blind), or null while the box is empty.
   const query = search.trim();
   const runSheetSearch = query === "" ? null : { query, ids: new Set(teamSuggestions(entrantNames, query, Infinity).map((t) => t.id)) };
-  // Task 22: the rounds the division has - shipped rows and folded tallies - for the filter beside the chips. A pick whose round is gone
-  // after a refresh reads as every round.
-  const roundOptions = [...new Set([...fixtures.map((f) => f.round_no), ...foldedRounds.map((r) => r.round)])].sort((a, b) => a - b);
-  const activeRound = round !== null && roundOptions.includes(round) ? round : null;
+  // Task 22: the rounds each stage has - shipped rows and folded tallies - for the filter beside the chips, said as the stage's own bars say
+  // them. A pick whose round is gone after a refresh reads as every round.
+  const roundGroups = roundFilterGroups(msg, stages, fixtures, foldedRounds);
+  const activeRound =
+    round !== null && roundGroups.some((g) => g.stageId === round.stageId && g.options.some((o) => o.round === round.round)) ? round : null;
   const runSheetProps = {
     blocks: runSheetBlocks,
     stages,
@@ -1531,8 +1541,9 @@ export function StagesPanel({ divisionId, competitionId, orgSlug, compSlug, divS
     // Under a name search (#281) its rows are not here yet, so a found name may play in it.
     (runSheetSearch !== null
       ? runSheetSearch.ids.size > 0 && foldedRounds.length > 0
-      : (filter === "all" && foldedRounds.some((r) => activeRound === null || r.round === activeRound)) ||
-        (filter === "unscheduled" && foldedRounds.some((r) => (activeRound === null || r.round === activeRound) && r.unscheduled > 0)));
+      : (filter === "all" && foldedRounds.some((r) => activeRound === null || (r.stageId === activeRound.stageId && r.round === activeRound.round))) ||
+        (filter === "unscheduled" &&
+          foldedRounds.some((r) => (activeRound === null || (r.stageId === activeRound.stageId && r.round === activeRound.round)) && r.unscheduled > 0)));
 
   // #170: the bar's own buttons. Division rules only once the card has folded into it; Documents whenever exports are on.
   const rulesToggle = rulesStrip !== undefined && rulesFold;
@@ -1698,7 +1709,7 @@ export function StagesPanel({ divisionId, competitionId, orgSlug, compSlug, divS
               foldedUnscheduled={foldedUnscheduled}
               query={search}
               onQuery={typeSearch}
-              rounds={roundOptions}
+              rounds={roundGroups}
               round={activeRound}
               onRound={pickRound}
             >

@@ -439,7 +439,7 @@ function everyPlanRow({ labelKey, noteKey }: { labelKey: string; noteKey?: strin
  * says only what the code does:
  *  - Remote scoring: a device link scores ONE match with no account and no app (`scoring.device_links`, true on all three plans).
  *  - Printed scorer sheets: one device-link QR per match (`scorer-sheet-pdf.ts`); the window picks a Day, and may narrow it to a Division or a Court.
- *  - Match Day: a code is minted for one day over the whole competition, one venue or some courts, and the Seazn Club Mobile App scans it; no plan gate.
+ *  - Match Day: a code is minted for one day over the whole competition, one venue or some courts, and the Seazn Sports Mobile App scans it; no plan gate.
  *  - Streaming: a phone (Android, as the streaming row above says) is paired to one match or one court (`streaming.relay`, true on all three plans). A
  *    phone start streams with the phone drawing the overlay (`STAGE_A_START_MODE`), so `streamCost` is one credit unless it is the own-channel path of
  *    an Event Pass; the own-channel row above says "(YouTube)" and this note follows it.

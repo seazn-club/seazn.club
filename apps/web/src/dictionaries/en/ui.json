@@ -4228,6 +4228,8 @@
   "entrants.search.clear": "Clear",
   "entrants.search.clearAll": "Clear the search",
   "entrants.search.showing": "Showing {shown} of {total}",
+  "entrants.search.showingLeft.one": "Showing {shown} of {total}, including {count} who left",
+  "entrants.search.showingLeft.other": "Showing {shown} of {total}, including {count} who left",
   "entrants.search.matches": "Matches: {total}",
   "entrants.search.more": "Show {count} more",
   "entrants.status.registered": "Registered",

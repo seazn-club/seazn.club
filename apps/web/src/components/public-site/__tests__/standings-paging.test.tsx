@@ -8,6 +8,8 @@ import en from "@/dictionaries/en/public.json";
 import type { Dict } from "@/lib/i18n-constants";
 import { LIST_PAGE_SIZE } from "@/lib/visible-rows";
 import { StandingsTable } from "../standings-table";
+import { StandingsTableView } from "../standings-table-view";
+import { tableRow, tableView } from "./hub-fixtures";
 
 const render = (count: number) => {
   const rows: StandingsRow[] = Array.from({ length: count }, (_, i) => ({
@@ -23,7 +25,7 @@ const render = (count: number) => {
 describe("a long standings table without JavaScript", () => {
   it("above one page: every row is in the server HTML, the box's room is held and the box itself is not drawn", () => {
     const { html, names } = render(LIST_PAGE_SIZE + 10);
-    expect(names).toHaveLength(60);
+    expect(names).toHaveLength(30);
     for (const name of names) expect(html, name).toContain(`>${name}</span>`);
     expect(html).toContain('data-testid="standings-paging-room"');
     expect(html).not.toContain('data-testid="standings-search"');
@@ -35,5 +37,32 @@ describe("a long standings table without JavaScript", () => {
     expect(html).not.toContain('data-testid="standings-paging-room"');
     expect(html).not.toContain('data-testid="standings-search"');
     expect(html.split("<tr").length - 1, "the header row and one row each").toBe(LIST_PAGE_SIZE + 1);
+  });
+});
+
+// Owner decision 2026-12-16 (B): the competition page's Table tab pages through the SAME island (`standings-paging.tsx`), so a long hub
+// table is a server-rendered table too: every row in the HTML, the controls' room held, the box only once the island has mounted.
+describe("a long table on the competition page's Table tab, without JavaScript", () => {
+  const renderHub = (count: number, props: { preview?: number } = {}) => {
+    const rows = Array.from({ length: count }, (_, i) => tableRow(`p${i + 1}`, i + 1, { name: `Invented Hub Player ${i + 1}` }));
+    const view = tableView("t1", "open", { rows });
+    const html = renderToStaticMarkup(createElement(StandingsTableView, { view, dict: en as Dict, testid: "mh-table-t1", ...props }));
+    return { html, names: rows.map((r) => r.name) };
+  };
+
+  it("above one page: every row is in the server HTML, the room is held and neither the box nor the button is drawn", () => {
+    const { html, names } = renderHub(LIST_PAGE_SIZE + 10);
+    expect(names).toHaveLength(30);
+    for (const name of names) expect(html, name).toContain(`>${name}</span>`);
+    expect(html).toContain('data-testid="standings-paging-room"');
+    expect(html).not.toContain('data-testid="standings-search"');
+    expect(html).not.toContain('data-testid="standings-show-more"');
+  });
+
+  it("at one page or fewer, and for the Overview's preview of a long table: as it was - no room held", () => {
+    expect(renderHub(LIST_PAGE_SIZE).html).not.toContain('data-testid="standings-paging-room"');
+    const preview = renderHub(LIST_PAGE_SIZE + 10, { preview: 5 });
+    expect(preview.html).not.toContain('data-testid="standings-paging-room"');
+    expect(preview.html.match(/<tr/g)!.length, "the header row and five rows").toBe(6);
   });
 });
