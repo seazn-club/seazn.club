@@ -22,7 +22,7 @@ import { useMsg } from "@/components/i18n/dict-provider";
 import type { MessageKey } from "@/lib/messages";
 import { venueNounOf, venueWords } from "@/lib/venue";
 import { overlaps, toMs } from "./use-disruption-signals";
-import { cardBox, overlapLanes, rowIndexAt, rowPxFor, type RowMinutes } from "./minute-layout";
+import { cardBox, dropRowIndex, overlapLanes, rowPxFor, type RowMinutes } from "./minute-layout";
 
 const MIN = 60_000;
 
@@ -231,9 +231,10 @@ export function BoardGrid({
                             if (!fid) return;
                             // The row the dragged card's TOP lands in (the pointer minus where the card was grabbed), whatever it is over:
                             // a card dropped on another card's lower half still names that row, not the row the other card starts in.
-                            const grab = Number(e.dataTransfer.getData("text/grab-offset"));
-                            const at = rowIndexAt(
-                              e.clientY - (Number.isFinite(grab) ? grab : 0) - e.currentTarget.getBoundingClientRect().top,
+                            const at = dropRowIndex(
+                              e.clientY,
+                              Number(e.dataTransfer.getData("text/grab-offset")),
+                              e.currentTarget.getBoundingClientRect().top,
                               rowPx,
                               slots.length,
                             );

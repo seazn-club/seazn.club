@@ -9,6 +9,7 @@ import {
   cardBox,
   overlapLanes,
   readRowMinutes,
+  dropRowIndex,
   rowIndexAt,
   snapToRow,
   type RowMinutes,
@@ -132,5 +133,16 @@ describe("overlapLanes", () => {
 
   it("is empty for no matches", () => {
     expect(overlapLanes([]).size).toBe(0);
+  });
+});
+
+describe("dropRowIndex", () => {
+  it("names the row the card's top lands in, not the row under the pointer", () => {
+    // Column top at 100px, 36px rows. The pointer is at y=244 (144px down, row 4), but the card was held 72px below its own top, so its top
+    // is at 72px down: row 2.
+    expect(dropRowIndex(244, 72, 100, 36, 20)).toBe(2);
+    // No grab offset (a tray card, or a missing value): the row under the pointer, as before.
+    expect(dropRowIndex(244, Number(""), 100, 36, 20)).toBe(4);
+    expect(dropRowIndex(244, Number.NaN, 100, 36, 20)).toBe(4);
   });
 });

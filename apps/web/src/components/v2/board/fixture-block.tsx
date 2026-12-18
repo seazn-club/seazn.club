@@ -145,7 +145,8 @@ export function FixtureBlock({
         e.dataTransfer.setData("text/fixture", fixture.id);
         // Where on the card it was grabbed, in px from its top: a drop names the row the CARD's top lands in, not the row under the
         // pointer, so a tall card held by its lower half lands where it is drawn.
-        e.dataTransfer.setData("text/grab-offset", String(Math.max(0, Math.round(e.clientY - e.currentTarget.getBoundingClientRect().top))));
+        // Only for a card the grid drew: a tray card is a different shape from the box it becomes, so its offset means nothing there.
+        if (fill) e.dataTransfer.setData("text/grab-offset", String(Math.max(0, Math.round(e.clientY - e.currentTarget.getBoundingClientRect().top))));
       }}
       className={`group relative ${fill ? "flex h-full min-h-0 flex-col" : "mb-0.5"} rounded border px-1.5 py-1 text-[11px] leading-tight ${
         finished ? "border-slate-300 border-l-slate-300 bg-slate-100 text-slate-600" : "border-slate-200"

@@ -102,3 +102,9 @@ export function overlapLanes(items: readonly LaneItem[]): Map<string, { lane: nu
   flush();
   return out;
 }
+
+/** The row a dropped card's TOP lands in: the pointer's y, minus where on the card it was grabbed (`grabPx`, 0 when unknown or not a
+ *  finite number), measured from the column's top. -1 when there are no rows. */
+export function dropRowIndex(pointerY: number, grabPx: number, columnTop: number, rowPx: number, rowCount: number): number {
+  return rowIndexAt(pointerY - (Number.isFinite(grabPx) ? grabPx : 0) - columnTop, rowPx, rowCount);
+}

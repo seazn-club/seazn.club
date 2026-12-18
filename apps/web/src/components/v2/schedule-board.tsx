@@ -1395,7 +1395,8 @@ export function ScheduleBoard({
   // One match's length, by ITS division: on the competition board `settings`/`cfg` are the first division's, so reading `matchMinutes` for
   // every card drew a 40-minute division's matches at a 20-minute division's height. The division board has no `competition`, and there
   // `matchMinutes` already is the division's.
-  const divisionOfFixture = new Map(board.map((f) => [f.id, f.division_id]));
+  // From every fixture, not the division-filtered `board`: a ghost for a filtered-out division still has its own length.
+  const divisionOfFixture = new Map(actions.board.map((f) => [f.id, f.division_id]));
   const lengthOfFixture = (id: string): number => {
     const own = competition?.divisionSettings[divisionOfFixture.get(id) ?? ""]?.matchMinutes;
     return Number.isFinite(own) && own! > 0 ? own! : matchMinutes;
