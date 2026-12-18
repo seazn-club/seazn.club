@@ -162,6 +162,8 @@ export function renderEmail(shell: EmailShell): string {
   return fill(tpl("base.html"), {
     // The footer's /start link, on this deployment's origin. First, so it is never applied to the content inserted below.
     START_URL: escapeHtml(`${siteOrigin()}/start?utm_source=email&utm_medium=footer&utm_campaign=plg`),
+    // The masthead logo, an absolute URL on the same origin (a mail client has no base to resolve a relative path against).
+    LOGO_URL: escapeHtml(`${siteOrigin()}/logo-wide-night.png`),
     SUBJECT: escapeHtml(shell.subject),
     PREHEADER: escapeHtml(shell.preheader),
     MASTHEAD_TAG: escapeHtml(shell.mastheadTag ?? ""),

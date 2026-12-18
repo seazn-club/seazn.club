@@ -20,6 +20,14 @@ describe("email shell footer", () => {
     expect(html).toMatch(/run your own/i);
   });
 
+  it("shows the logo image in the masthead, on the deployment's origin, with no token left", () => {
+    stubOrigin(ALT_ORIGIN);
+    const html = renderEmail({ subject: "s", preheader: "p", mastheadTag: "Riverside", eyebrow: "e", title: "t", contentHtml: "" });
+    expect(html).toContain(`<img src="${ALT_ORIGIN}/logo-wide-night.png" width="132" height="45" alt="Seazn Sports"`);
+    expect(html).toContain("Riverside");
+    expect(html).not.toContain("{{");
+  });
+
   it("builds that link on the deployment's origin, UTM intact", () => {
     stubOrigin(ALT_ORIGIN);
     const html = renderEmail({ subject: "s", preheader: "p", eyebrow: "e", title: "t", contentHtml: "" });

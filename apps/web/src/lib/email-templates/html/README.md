@@ -58,6 +58,7 @@ All values substituted into tokens MUST be HTML-escaped first
 | `{{FOOTER_NOTE}}` | Text/HTML. Why-you-got-this line, e.g. "You received this because you entered Spring Open 2026." |
 | `{{YEAR}}` | Text. Copyright year |
 | `{{START_URL}}` | Text. The footer link to `/start` on the deployment's origin, UTM tags included, HTML-escaped |
+| `{{LOGO_URL}}` | Text. The masthead logo (`/logo-wide-night.png`) as an absolute URL on the deployment's origin, HTML-escaped |
 
 ### Blocks
 

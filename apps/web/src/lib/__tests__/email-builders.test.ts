@@ -345,10 +345,10 @@ const allBuilders = makeBuilders(emailsEn as Dict);
 describe("email builders compose from the html templates", () => {
   for (const [name, out] of allBuilders) {
     it(`${name}: courtside shell, no unresolved tokens, non-empty text`, () => {
-      // Stadium-night slab + pitch line + ball come from base.html only.
+      // Stadium-night slab + pitch line + the logo image come from base.html only.
       expect(out.html).toContain('bgcolor="#150b36"');
       expect(out.html).toContain('bgcolor="#a3e635"');
-      expect(out.html).toContain("&#9679;");
+      expect(out.html).toContain('alt="Seazn Sports"');
       // Direction B: one bulletproof system stack, no web fonts (see
       // email-html-templates.test.ts for the full font pin).
       expect(out.html).toContain(
