@@ -50,4 +50,16 @@ describe("division page generateMetadata — link-only robots", () => {
     expect(await robotsFor({ visibility: "public", status: "published" })).toBeUndefined();
     expect(await robotsFor({ visibility: "public", status: "archived" })).toBeUndefined();
   });
+
+  it("noindexes an empty public division with no entrants and no fixtures", async () => {
+    getPublicDivision.mockResolvedValue({
+      ...divisionData({ visibility: "public", status: "published" }),
+      entrants: [],
+      fixtures: [],
+    });
+    const m = await generateMetadata({
+      params: Promise.resolve({ orgSlug: "test-org", competitionSlug: "test-comp", divisionSlug: "open" }),
+    });
+    expect(m.robots).toEqual({ index: false, follow: false });
+  });
 });

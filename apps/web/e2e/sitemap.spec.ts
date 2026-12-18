@@ -36,6 +36,7 @@ const pickupBudgetMs = (windowS: number) => (2 * windowS + 10) * 1_000;
 const DIVISION_CONFIG = { points: { w: 3, d: 1, l: 0 }, progressScore: false };
 
 interface Published {
+  orgHub: string;
   hub: string;
   division: string;
 }
@@ -70,8 +71,9 @@ async function publishedCompetition(request: APIRequestContext, name: string): P
   expect(orgSlug, "the competition's org is one this context belongs to").toBeTruthy();
   // Paths, closed by `</loc>`: the XML carries the server's configured origin,
   // and the hub's own entry must not be satisfied by its division's.
-  const hub = `/live/${orgSlug}/${comp.data!.slug}`;
-  return { hub: `${hub}</loc>`, division: `${hub}/${div.data!.slug}</loc>` };
+  const orgHub = `/live/${orgSlug}`;
+  const hub = `${orgHub}/${comp.data!.slug}`;
+  return { orgHub: `${orgHub}</loc>`, hub: `${hub}</loc>`, division: `${hub}/${div.data!.slug}</loc>` };
 }
 
 test.describe("sitemap.xml", () => {
@@ -124,7 +126,7 @@ test.describe("sitemap.xml", () => {
         .poll(
           async () => {
             const { xml } = await sitemap();
-            return xml.includes(first.hub) && xml.includes(first.division);
+            return xml.includes(first.orgHub) && xml.includes(first.hub) && xml.includes(first.division);
           },
           { timeout: budgetMs, intervals: [POLL_MS] },
         )

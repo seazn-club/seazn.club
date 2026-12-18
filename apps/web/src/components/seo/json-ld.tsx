@@ -60,6 +60,36 @@ export function softwareApplicationLd(description: string) {
   };
 }
 
+export interface PricingOfferInput {
+  name: string;
+  price: string;
+  priceCurrency: string;
+}
+
+/** Live catalog offers for /pricing, derived directly from the server-resolved currency and plan matrix. */
+export function pricingSoftwareApplicationLd(opts: {
+  description: string;
+  path: string;
+  offers: PricingOfferInput[];
+}) {
+  const origin = siteOrigin();
+  return {
+    "@context": "https://schema.org",
+    "@type": "SoftwareApplication",
+    name: "Seazn Sports",
+    applicationCategory: "SportsApplication",
+    operatingSystem: "Web, Android",
+    url: `${origin}${opts.path}`,
+    description: opts.description,
+    offers: opts.offers.map((o) => ({
+      "@type": "Offer",
+      name: o.name,
+      price: o.price,
+      priceCurrency: o.priceCurrency,
+    })),
+  };
+}
+
 /** Companion Android app schema for the pages that feature streaming, match-day cameras or offline scoring. */
 export function mobileApplicationLd(opts: { description: string; path: string }) {
   const origin = siteOrigin();

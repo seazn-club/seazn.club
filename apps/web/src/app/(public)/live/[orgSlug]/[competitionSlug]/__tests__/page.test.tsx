@@ -1146,4 +1146,19 @@ describe("C: a big division reaches the landing by round", () => {
     expect(sent.roundPages?.length).toBe(142);
     expect(JSON.stringify(initial).length / JSON.stringify(hub).length).toBeLessThan(0.1);
   });
+
+  it("declares its canonical URL and SportsEvent JSON-LD on the competition landing", async () => {
+    const { generateMetadata } = await import("../page");
+    stub.getPublicCompetition.mockResolvedValue(shell());
+    const meta = await generateMetadata({ params: Promise.resolve({ orgSlug: "riverside", competitionSlug: "autumn-cup" }) });
+    expect(meta.alternates?.canonical).toBe("/live/riverside/autumn-cup");
+
+    const html = await render();
+    const ldScripts = [...html.matchAll(/<script type="application\/ld\+json">(.*?)<\/script>/gs)].map((x) =>
+      JSON.parse(x[1]!) as { "@type": string; organizer?: { name: string } },
+    );
+    const ev = ldScripts.find((d) => d["@type"] === "SportsEvent");
+    expect(ev).toBeDefined();
+    expect(ev?.organizer?.name).toBe("Riverside SC");
+  });
 });

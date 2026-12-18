@@ -17,7 +17,9 @@ import { orgLiveDict } from "@/lib/hub-dict";
 import { intlLocaleFor } from "@/lib/public-date-locale";
 import { getDictionary, t } from "@/lib/i18n";
 import { hasLocale, DEFAULT_LOCALE, type Locale } from "@/lib/i18n-constants";
+import { sportsOrganizationJsonLd } from "@/lib/public-site";
 import { routes } from "@/lib/routes";
+import { siteOrigin } from "@/lib/site-origin";
 
 /** Public pages render in the org's locale for every visitor — a pure function
  *  of the org (not the request), so the page stays ISR-cacheable. */
@@ -44,8 +46,10 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
   if (!data) return {};
   const dict = await getDictionary(orgLocale(data.org.default_locale), "public");
   return {
+    alternates: { canonical: routes.publicHub(orgSlug) },
     title: data.org.name,
     description: t(dict, "org.competitionsBy", { org: data.org.name }),
+    ...(data.competitions.length === 0 ? { robots: { index: false, follow: false } } : {}),
   };
 }
 
@@ -98,9 +102,24 @@ export default async function OrgLandingPage({ params }: Props) {
   // the landing hero stays the org's identity, news stays quiet.
   const { posts } = await publicPosts(orgSlug, 0);
   const latestNews = posts.slice(0, 3);
+  const origin = siteOrigin();
+  const orgLogoUrl = org.logo
+    ? /^https?:\/\//i.test(org.logo)
+      ? org.logo
+      : org.logo.startsWith("/") && !org.logo.startsWith("//")
+        ? `${origin}${org.logo}`
+        : undefined
+    : undefined;
+  const orgJsonLd = sportsOrganizationJsonLd({
+    name: org.name,
+    url: `${origin}${routes.publicHub(org.slug)}`,
+    description: org.about?.trim() ? org.about.trim() : t(dict, "org.competitionsBy", { org: org.name }),
+    ...(orgLogoUrl ? { logo: orgLogoUrl } : {}),
+  });
 
   return (
     <div>
+      <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: orgJsonLd }} />
       <section className="mb-8 overflow-hidden rounded-2xl bg-court text-court-ink shadow-lg">
         <div className="relative p-6 sm:p-10">
           <div
