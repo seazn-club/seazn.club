@@ -491,7 +491,8 @@ export function useBoardActions(
         [fixtureId]: {
           scheduled_at: atIso,
           court_id: court,
-          schedule_locked: opts?.lock === true ? true : prev.schedule_locked,
+          // A match taken off the board is not placed, so a lock on it pins nothing: Remove clears it.
+          schedule_locked: atIso === null ? false : opts?.lock === true ? true : prev.schedule_locked,
         },
       }));
       try {
@@ -503,7 +504,7 @@ export function useBoardActions(
             // court_label from its shape when the cutover landed — sending the
             // old key 400s every drag instead of moving the fixture.
             court_id: court,
-            ...(opts?.lock === true ? { schedule_locked: true } : {}),
+            ...(atIso === null && prev.schedule_locked ? { schedule_locked: false } : opts?.lock === true ? { schedule_locked: true } : {}),
             expected_seq: seqRef.current[prev.division_id],
           },
         });

@@ -4462,6 +4462,7 @@
   "board.moveAria": "Déplacer {title}",
   "board.moveLabel": "Déplacer : {title}",
   "board.moveHint": "— ou choisissez un créneau sur le tableau. Déplacer un match ici le verrouille : les outils automatiques n'y touchent plus.",
+  "board.moveNoSuchTime": "Cette heure n'existe pas ici : les horloges changent à ce moment-là. Choisissez-en une autre.",
   "board.when": "Quand",
   "board.unassigned": "Non attribué",
   "board.move": "Déplacer",

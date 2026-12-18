@@ -1392,6 +1392,14 @@ export function ScheduleBoard({
   // `NaN` there makes `gridTo` NaN, `daySlots` returns zero rows, and the organiser gets a blank grid over a fully scheduled board with
   // no error anywhere.
   const matchMinutes = Number.isFinite(cfg.matchMinutes) && cfg.matchMinutes > 0 ? cfg.matchMinutes : rowMinutes;
+  // One match's length, by ITS division: on the competition board `settings`/`cfg` are the first division's, so reading `matchMinutes` for
+  // every card drew a 40-minute division's matches at a 20-minute division's height. The division board has no `competition`, and there
+  // `matchMinutes` already is the division's.
+  const divisionOfFixture = new Map(board.map((f) => [f.id, f.division_id]));
+  const lengthOfFixture = (id: string): number => {
+    const own = competition?.divisionSettings[divisionOfFixture.get(id) ?? ""]?.matchMinutes;
+    return Number.isFinite(own) && own! > 0 ? own! : matchMinutes;
+  };
   const dayFixtures = scheduled.filter((f) => dayKey(f.scheduled_at as string, tz) === day);
   // Ghosts on this day drive the grid layout while a proposal is on screen.
   const dayGhosts = ghosts ? ghosts.filter((g) => dayKey(new Date(g.at).toISOString(), tz) === day) : null;
@@ -1405,7 +1413,10 @@ export function ScheduleBoard({
   // Never past the day's own end: a match that runs over midnight is drawn up to it and no further (it is not drawn again on the next day).
   const gridTo = Math.min(
     times.length > 0
-      ? Math.max(...times.map((t) => t + matchMinutes * MIN), Math.min(dayEndDefault, gridFrom + 8 * 60 * MIN))
+      ? Math.max(
+          ...(dayGhosts ? dayGhosts.map((g) => g.at + lengthOfFixture(g.id) * MIN) : dayFixtures.map((f) => new Date(f.scheduled_at as string).getTime() + lengthOfFixture(f.id) * MIN)),
+          Math.min(dayEndDefault, gridFrom + 8 * 60 * MIN),
+        )
       : dayEndDefault,
     boardDayEnd(day, tz),
   );
@@ -1992,6 +2003,8 @@ export function ScheduleBoard({
       {/* Keyboard/precise move for the picked fixture (predates v3, stays). */}
       {canEdit && pickedFixture && (
         <MovePanel
+          // Keyed by the picked match: picking another while the panel is open starts it fresh instead of keeping the first match's time.
+          key={pickedFixture.id}
           fixture={pickedFixture}
           courts={courts}
           courtNames={courtNamesById}
@@ -2079,6 +2092,7 @@ export function ScheduleBoard({
               ghosts={dayGhosts}
               blackouts={cfg.blackouts}
               matchMinutes={matchMinutes}
+              lengthOf={lengthOfFixture}
               roundCodes={roundCodes}
             />
           )}

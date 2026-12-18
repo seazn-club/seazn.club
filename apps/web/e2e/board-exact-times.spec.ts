@@ -121,3 +121,28 @@ test("the move panel takes any minute, moves the match there and locks it", asyn
   await expect(card).toContainText("12:07", { timeout: 20_000 });
   await expect(card.getByRole("button", { name: /^Unlock/ })).toBeVisible();
 });
+
+test("taking a locked match off the board clears its lock", async ({ page, request }) => {
+  test.setTimeout(240_000);
+  await page.setViewportSize({ width: 1280, height: 900 });
+  const seed = await seedExactTimesBoard(request);
+
+  await page.goto(await divisionPath(page.request, seed.divisionId, "/schedule?tab=board"));
+  const card = page.locator(`[data-fixture-id="${seed.m1120}"]`).first();
+  await expect(card).toBeVisible({ timeout: 30_000 });
+  await card.getByRole("button", { pressed: false }).first().click();
+  const dialog = page.getByRole("dialog", { name: /^Move / });
+  await dialog.getByLabel("Time", { exact: true }).fill("12:07");
+  await dialog.getByRole("button", { name: "Move", exact: true }).click();
+  await expect
+    .poll(async () => (await apiJson<{ schedule_locked: boolean }>(request, `/api/v1/fixtures/${seed.m1120}`)).data?.schedule_locked, { timeout: 20_000 })
+    .toBe(true);
+
+  // Pick it again and remove it: it is no longer on the board, so a lock on it would pin nothing.
+  await expect(card).toContainText("12:07", { timeout: 20_000 });
+  await card.getByRole("button", { pressed: false }).first().click();
+  await page.getByTestId("move-panel-remove").click();
+  await expect
+    .poll(async () => (await apiJson<{ scheduled_at: string | null; schedule_locked: boolean }>(request, `/api/v1/fixtures/${seed.m1120}`)).data, { timeout: 20_000 })
+    .toMatchObject({ scheduled_at: null, schedule_locked: false });
+});

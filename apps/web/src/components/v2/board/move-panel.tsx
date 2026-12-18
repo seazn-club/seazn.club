@@ -79,6 +79,9 @@ export function MovePanel({
   const suggestions = useMemo(() => dayTimesEvery(rowMinutes), [rowMinutes]);
   // `null` until a date AND a time are both chosen (a blank or half-typed field): Move waits, rather than placing the match "now".
   const iso = when ? isoFromZonedDateTime(when, orgTz) : null;
+  // A wall-clock time the venue never shows (the hour a clock change skips, such as 02:30 on the night it goes forward): reading it back on
+  // the venue's clock gives another time, so the match would be stored at a time the organiser did not type. Move waits and says why.
+  const noSuchTime = iso !== null && zonedDateTimeInput(iso, orgTz) !== when;
 
   return (
     <div
@@ -100,6 +103,11 @@ export function MovePanel({
         {/* 11px on white: slate-500 measures 4.35:1 here (below the 4.5:1 AA
             floor per the ai-diff-panel axe finding, 2026-08-09) — slate-600. */}
         <span className="text-[11px] text-slate-600">{msg("board.moveHint")}</span>
+        {noSuchTime && (
+          <span role="alert" data-testid="move-panel-no-such-time" className="text-[11px] font-semibold text-rose-700">
+            {msg("board.moveNoSuchTime")}
+          </span>
+        )}
       </div>
       <div className="w-80 max-w-full">
         <DateTimeField
@@ -141,11 +149,11 @@ export function MovePanel({
         <button
           type="button"
           data-testid="move-panel-move"
-          disabled={iso === null}
+          disabled={iso === null || noSuchTime}
           // Resolved on the venue clock, matching the seed above. `new Date(when)` here would read the wall clock the organiser typed as
-          // the BROWSER's, storing an instant the offset away from the time they chose. Always locks (see `onMove`).
+          // the BROWSER's, storing an instant the offset away from the time they chose. Locks when it gives the match a court: a lock on a match with no court pins nothing (see `onMove`).
           onClick={() => {
-            if (iso !== null) onMove(iso, court || null, true);
+            if (iso !== null && !noSuchTime) onMove(iso, court || null, court !== "");
           }}
           className="btn btn-primary px-3 py-1.5 text-xs disabled:opacity-50"
         >

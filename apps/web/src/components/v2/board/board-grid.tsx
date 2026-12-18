@@ -51,6 +51,7 @@ export function BoardGrid({
   ghosts,
   blackouts = [],
   matchMinutes = rowMinutes,
+  lengthOf: lengthOfProp,
   roundCodes,
 }: {
   day: string;
@@ -100,6 +101,8 @@ export function BoardGrid({
    *  per-stage match length (a later task) is the one place `lengthOf` below changes. Defaults to the row's length for a caller that
    *  does not pass it. */
   matchMinutes?: number;
+  /** One fixture's length by id (its division's, or its stage's in a later task). Defaults to `matchMinutes` for every card. */
+  lengthOf?: (fixtureId: string) => number;
   /** The board's one knockout round-code map (board/round-codes.ts). */
   roundCodes: ReadonlyMap<string, BoardRoundCode>;
 }) {
@@ -114,8 +117,8 @@ export function BoardGrid({
   const gridFromMs = slots[0] ?? 0;
   const gridToMs = slots.length > 0 ? slots[slots.length - 1]! + rowMs : gridFromMs;
   const bodyPx = slots.length * rowPx;
-  /** One match's length. The per-stage length (a later task) is read here, per card, and nowhere else. */
-  const lengthOf = (): number => matchMinutes;
+  /** One match's length, per card, and nowhere else. */
+  const lengthOf = (id: string): number => lengthOfProp?.(id) ?? matchMinutes;
   // At a fine row size, labelling every row in full ("09:00 09:05 09:10 …") is noise that buries the anchors, so half-hour marks stay dark
   // and the rows between them recede. A row that HOLDS something is always dark whatever the clock says: muting the one label the
   // organiser is reading a card against was the first thing that went wrong when this was purely time-based.
@@ -132,7 +135,7 @@ export function BoardGrid({
       const bFrom = toMs(b.from);
       const bTo = toMs(b.to);
       if (Number.isNaN(bFrom) || Number.isNaN(bTo)) continue;
-      if (overlaps(t, t + matchMinutes * MIN, bFrom, bTo)) return b;
+      if (overlaps(t, t + (pickedId ? lengthOf(pickedId) : matchMinutes) * MIN, bFrom, bTo)) return b;
     }
     return null;
   };
@@ -142,7 +145,9 @@ export function BoardGrid({
     // hundreds of rows, and letting them stretch the page scrolls the court
     // headers off the top, which is the one thing a grid cannot afford. The
     // header is sticky inside this container so it survives that scroll.
-    <div className="scroll-x scroll-x-fade max-h-[70vh] overflow-y-auto rounded-lg border border-slate-200 bg-white">
+    // The fade sits on a wrapper that does not scroll: on the scroller itself it scrolled with the content and crossed a column.
+    <div className="scroll-x-fade rounded-lg border border-slate-200 bg-white">
+      <div className="scroll-x max-h-[70vh] overflow-y-auto rounded-lg">
       <table className="w-full border-collapse text-xs" aria-label={msg("board.grid.aria", { day })}>
         <thead>
           <tr>
@@ -167,8 +172,9 @@ export function BoardGrid({
                   <div
                     key={t}
                     data-row-label={timeLabel(t, tz)}
+                    aria-hidden
                     style={{ height: rowPx }}
-                    className={`border-b px-2 pt-1 tabular-nums ${onHalfHour(t) ? "border-slate-200" : "border-slate-100"} ${
+                    className={`border-b px-2 pt-1 tabular-nums ${onHalfHour(t + rowMs) ? "border-slate-200" : "border-slate-100"} ${
                       isMajor(t) ? "text-slate-500" : "text-slate-300"
                     }`}
                   >
@@ -183,11 +189,16 @@ export function BoardGrid({
               // frozen legacy (null for anything scheduled since the
               // cutover), so filtering on it collapsed every court into
               // the unassigned column.
-              const cards = showGhosts ? [] : fixtures.filter((f) => sameCol(f.court_id));
+              // In time order: Tab and a screen reader walk a column top to bottom, not in stage and round order.
+              const cards = showGhosts
+                ? []
+                : fixtures
+                    .filter((f) => sameCol(f.court_id))
+                    .sort((a, b) => new Date(a.scheduled_at as string).getTime() - new Date(b.scheduled_at as string).getTime());
               const cardGhosts = showGhosts ? ghosts!.filter((g) => sameCol(g.court)) : [];
               const blocks = [
-                ...cards.map((f) => ({ id: f.id, startMs: new Date(f.scheduled_at as string).getTime(), minutes: lengthOf() })),
-                ...cardGhosts.map((g) => ({ id: g.id, startMs: g.at, minutes: lengthOf() })),
+                ...cards.map((f) => ({ id: f.id, startMs: new Date(f.scheduled_at as string).getTime(), minutes: lengthOf(f.id) })),
+                ...cardGhosts.map((g) => ({ id: g.id, startMs: g.at, minutes: lengthOf(g.id) })),
               ];
               const lanes = overlapLanes(blocks.map((b) => ({ id: b.id, startMs: b.startMs, endMs: b.startMs + b.minutes * MIN })));
               const boxOf = (id: string) => {
@@ -218,9 +229,14 @@ export function BoardGrid({
                             e.preventDefault();
                             const fid = e.dataTransfer.getData("text/fixture");
                             if (!fid) return;
-                            // The row under the pointer, whatever the pointer is over: a card dropped on another card's lower half
-                            // still names that row, not the row the other card starts in.
-                            const at = rowIndexAt(e.clientY - e.currentTarget.getBoundingClientRect().top, rowPx, slots.length);
+                            // The row the dragged card's TOP lands in (the pointer minus where the card was grabbed), whatever it is over:
+                            // a card dropped on another card's lower half still names that row, not the row the other card starts in.
+                            const grab = Number(e.dataTransfer.getData("text/grab-offset"));
+                            const at = rowIndexAt(
+                              e.clientY - (Number.isFinite(grab) ? grab : 0) - e.currentTarget.getBoundingClientRect().top,
+                              rowPx,
+                              slots.length,
+                            );
                             if (at >= 0) onDropCard(fid, new Date(slots[at]!).toISOString(), court);
                           }
                         : undefined
@@ -236,7 +252,7 @@ export function BoardGrid({
                           key={t}
                           data-slot={iso}
                           style={{ height: rowPx }}
-                          className={`border-b px-1 ${onHalfHour(t) ? "border-slate-200" : "border-slate-100"}`}
+                          className={`border-b px-1 ${onHalfHour(t + rowMs) ? "border-slate-200" : "border-slate-100"}`}
                         >
                           {showPlace && (
                             <button
@@ -331,6 +347,7 @@ export function BoardGrid({
           </tr>
         </tbody>
       </table>
+      </div>
     </div>
   );
 }

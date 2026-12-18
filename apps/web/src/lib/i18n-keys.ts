@@ -1687,6 +1687,7 @@ export type DictionaryKey =
   | "board.moveAria"
   | "board.moveHint"
   | "board.moveLabel"
+  | "board.moveNoSuchTime"
   | "board.nextDay"
   | "board.placePicked"
   | "board.polish"
