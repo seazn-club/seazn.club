@@ -167,6 +167,10 @@ const TEXT_ARRAY_OID = 1009;
  * parser unset, so the next connection asks again. A NEW client has its own options, parsers and all, and asks again too.
  * It is the same switch as `fetch_types: true`, read later; it never turns array parsing off
  * (see __tests__/db-array-types.test.ts for what that costs, and __tests__/db-type-fetch.test.ts for this rule).
+ *
+ * KNOWN TRAP (review of this change): `sql.reserve()` can hang on a freshly dialled connection once the type fetch is skipped (postgres.js
+ * 3.4.9 resolves it from that fetch's round trip). Nothing in the app calls `.reserve(` today; do not add a call without testing it.
+ * Array types CREATED after a client's first fetch (a new enum[] by migration) are read on the next restart, not on a re-dial.
  */
 function fetchTypesUntilKnown(client: Sql): void {
   const { options } = client;
