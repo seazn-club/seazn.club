@@ -43,6 +43,7 @@ export function marketingMeta(opts: {
   path: string;
   title: string;
   description: string;
+  keywords?: string;
   /** Share-card description, when it differs from the meta description. */
   ogDescription?: string;
 }): Metadata {
@@ -51,6 +52,7 @@ export function marketingMeta(opts: {
   return {
     title: pageTitle(title),
     description,
+    ...(opts.keywords ? { keywords: opts.keywords } : {}),
     alternates: {
       canonical,
       languages: {

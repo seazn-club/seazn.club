@@ -1,4 +1,5 @@
 import { SPORT_PAGES } from "@/lib/marketing/sport-pages";
+import { TOOL_PAGES } from "@/lib/marketing/tool-pages";
 import { revshareEnabled } from "@/lib/revshare-shared";
 import type { MetadataRoute } from "next";
 import { cachedPublicSitemapEntries } from "@/server/public-site/sitemap-cache";
@@ -79,8 +80,10 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
     marketing("/product/match-day", { changeFrequency: "monthly", priority: 0.8 }),
     marketing("/product/registration", { changeFrequency: "monthly", priority: 0.8 }),
     marketing("/sports", { changeFrequency: "monthly", priority: 0.8 }),
+    marketing("/tools", { changeFrequency: "monthly", priority: 0.8 }),
     marketing(CONTACT_PATH, { changeFrequency: "monthly", priority: 0.4 }),
     ...SPORT_PAGES.map((sport) => marketing(`/sports/${sport}`, { changeFrequency: "monthly", priority: 0.8 })),
+    ...TOOL_PAGES.map((tool) => marketing(`/tools/${tool}`, { changeFrequency: "monthly", priority: 0.8 })),
     { url: `${BASE}/games`, changeFrequency: "weekly", priority: 0.8 },
     ...liveGames().map((g) => ({
       url: `${BASE}/games/${g.slug}`,

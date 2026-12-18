@@ -1,10 +1,12 @@
 import type { Metadata } from "next";
+import Link from "next/link";
 import { notFound } from "next/navigation";
 import { MarketingShell } from "@/components/marketing/marketing-shell";
 import { FormatDemo } from "@/components/marketing/product/format-demo";
 import { FREE_FORMATS, PRO_FORMAT } from "@/components/marketing/product/format-demo-config";
 import { formatDemoLabels } from "@/components/marketing/product/format-demo-labels";
 import { Accent, Closing, DemoBand, PageHero, ProductPage, Questions, Road, Ticket } from "@/components/marketing/product/parts";
+import { TOOL_PAGES, toolKeyOf } from "@/lib/marketing/tool-pages";
 import { getDictionary, t } from "@/lib/i18n";
 import { hasLocale } from "@/lib/i18n-constants";
 import { marketingMeta } from "@/lib/seo-meta";
@@ -38,6 +40,16 @@ export default async function FormatProductPage({ params }: { params: Promise<{ 
         <PageHero crumb={s("crumb")} title={<Accent text={s("h1")} />} lede={s("lede")} primary={{ label: s("try"), href: "#try" }} secondary={{ label: shared("startFree"), href: SIGNUP }}>
           <DemoBand id="try" title={s("demo.title")} note={s("demo.note")}>
             <FormatDemo labels={formatDemoLabels(d, ui)} />
+            <div className="mt-4 flex flex-wrap items-center gap-x-5 gap-y-2 text-sm text-[#d9d2f3]">
+              <Link href={`/${lang}/tools`} className="underline hover:text-[var(--mk-lime)]">
+                {t(d, "tool.index.crumb")} — {t(d, "tool.index.openTool")}
+              </Link>
+              {TOOL_PAGES.map((slug) => (
+                <Link key={slug} href={`/${lang}/tools/${slug}`} className="underline hover:text-[var(--mk-lime)]">
+                  {t(d, `tool.${toolKeyOf(slug)}.meta.title`)}
+                </Link>
+              ))}
+            </div>
           </DemoBand>
         </PageHero>
 

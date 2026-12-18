@@ -122,12 +122,12 @@ describe("which pages may be an affiliate landing (swept over every page in app/
   it("the allow-list matches whole segments: look-alikes are refused", () => {
     const lookalikes = [
       "/pricing-admin", "/pricing/extra", "/start/claim", "/live/some-club", "/blogs", "/helpdesk",
-      "/productx/y", "/sportsx", "/de/pricing", "/frx", "/fr/dashboard", "/admin", "/admin/capture-records",
+      "/productx/y", "/sportsx", "/toolsx", "/de/pricing", "/frx", "/fr/dashboard", "/admin", "/admin/capture-records",
       // A public tree's name DEEPER in a path (a club or competition slug is free text) is not that tree.
       "/live/some-club/blog", "/o/help/c/cup", "/o/club/c/sports/x", "/live/club/product/streaming",
     ];
     for (const p of lookalikes) expect(isAffiliateLandingPath(p), p).toBe(false);
-    for (const p of ["/", "/fr", "/fr/", "/pricing/", "/nl/sports/cricket", "/product/streaming", "/blog", "/help/a/b"]) {
+    for (const p of ["/", "/fr", "/fr/", "/pricing/", "/nl/sports/cricket", "/product/streaming", "/tools", "/nl/tools/bracket-generator", "/blog", "/help/a/b"]) {
       expect(isAffiliateLandingPath(p), p).toBe(true);
     }
   });
@@ -142,7 +142,7 @@ describe("the credential predicate covers every credential the app puts in a URL
       "[fixtureOfficialId]", "[id]", "[inputId]", "[key]", "[keyId]", "[kind]", "[lang]", "[linkId]", "[momentId]",
       "[no]", "[orgSlug]", "[packageId]", "[participantId]", "[pendingId]", "[personId]", "[postSlug]", "[promoId]",
       "[replayId]", "[seq]", "[sid]", "[slug]", "[sponsorId]", "[sport]", "[stageId]", "[tab]", "[targetId]",
-      "[userId]", "[venueId]", "[widget]",
+      "[tool]", "[userId]", "[venueId]", "[widget]",
     ];
     const found = dynamicSegments();
     expect(found.length).toBeGreaterThanOrEqual(30);

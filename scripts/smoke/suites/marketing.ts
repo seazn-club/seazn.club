@@ -3,6 +3,7 @@ import { readFileSync } from "node:fs";
 import { BASE, check, renderedAttr } from "../harness.ts";
 import { CHASE } from "../../../apps/web/src/lib/marketing/cricket-chase.ts";
 import { SPORT_PAGES } from "../../../apps/web/src/lib/marketing/sport-pages.ts";
+import { TOOL_PAGES } from "../../../apps/web/src/lib/marketing/tool-pages.ts";
 
 /** The chase demo's opening score, read off the demo's own data module (`CHASE.opening`), never typed. The two separators are the
  *  two components' own: the stream tile's strip draws `runs-wkts` (the cricket broadcast design's plate, chase-stream.tsx), the
@@ -191,4 +192,42 @@ export async function marketingSuite(): Promise<void> {
     "pricing: dedicated Platform fee FAQ entry shipped",
     phtml.includes("platform fee") && phtml.includes("on top of"),
   );
+
+  // Free format tools (/tools and /tools/[tool]) + stateless draw endpoint.
+  const toolsIdx = await fetch(`${BASE}/tools`);
+  const toolsIdxHtml = await toolsIdx.text();
+  check("marketing: /tools 200", toolsIdx.status === 200);
+  check(
+    "marketing: /tools links every tool page",
+    TOOL_PAGES.every((slug) => toolsIdxHtml.includes(`data-testid="tool-index-card-${slug}"`)),
+  );
+  for (const [slug, testid] of [
+    ["bracket-generator", "bracket-tool"],
+    ["round-robin-generator", "rr-tool"],
+    ["swiss-pairing", "swiss-tool"],
+    ["americano-generator", "americano-tool"],
+  ] as const) {
+    const res = await fetch(`${BASE}/tools/${slug}`);
+    const thtml = await res.text();
+    check(`marketing: /tools/${slug} 200`, res.status === 200);
+    check(`marketing: /tools/${slug} renders SSR draw`, thtml.includes(`data-testid="${testid}"`));
+  }
+  check("marketing: /tools/notatool 404", (await fetch(`${BASE}/tools/notatool`)).status === 404);
+  const drawRes = await fetch(`${BASE}/api/public/tools/draw`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ tool: "bracket-generator", variant: "single", entrants: ["A", "B", "C", "D"] }),
+  });
+  const drawBody = (await drawRes.json()) as { matchCount?: number };
+  check("marketing: POST /api/public/tools/draw 200", drawRes.status === 200 && drawBody.matchCount === 3);
+  const badDrawRes = await fetch(`${BASE}/api/public/tools/draw`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ tool: "bracket-generator", entrants: ["OnlyOne"] }),
+  });
+  check("marketing: POST /api/public/tools/draw 400 on < 2 entrants", badDrawRes.status === 400);
+
+  // /sitemap.xml assertions live in sitemapSuite so marketingSuite never warms the 1h sitemap cache prematurely.
+  const robotsTxt = await (await fetch(`${BASE}/robots.txt`)).text();
+  check("marketing: robots.txt allows /tools/", robotsTxt.includes("/tools/"));
 }

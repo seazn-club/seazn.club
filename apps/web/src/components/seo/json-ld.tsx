@@ -8,6 +8,7 @@ export {
   pricingSoftwareApplicationLd,
   serializeJsonLd,
   softwareApplicationLd,
+  webToolApplicationLd,
   websiteLd,
   type PricingOfferInput,
 } from "@/lib/seo-ld";

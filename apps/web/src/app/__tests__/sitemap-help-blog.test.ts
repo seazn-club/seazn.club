@@ -7,6 +7,8 @@ vi.mock("@/server/public-site/sitemap-cache", () => ({ cachedPublicSitemapEntrie
 
 import sitemap from "../sitemap";
 import { FORMAT_FAMILIES } from "@/config/format-gallery";
+import { LOCALES } from "@/lib/i18n-constants";
+import { TOOL_PAGES } from "@/lib/marketing/tool-pages";
 import { siteOrigin } from "@/lib/site-origin";
 import { allBlogPosts } from "@/server/blog-content";
 import { allHelpArticles } from "@/server/help-content";
@@ -49,5 +51,17 @@ describe("sitemap: /blog, every post, /help, every help article and every format
     for (const e of entries.filter((x) => x.url.startsWith(`${BASE}/help`))) expect(e.lastModified, e.url).toBeUndefined();
     const urls = entries.map((e) => e.url);
     expect(new Set(urls).size).toBe(urls.length);
+  });
+
+  it("lists /tools and every Wave 1 tool page with all 4 locale hreflang alternates", async () => {
+    const entries = await sitemap();
+    for (const path of ["/tools", ...TOOL_PAGES.map((slug) => `/tools/${slug}`)]) {
+      const hit = entries.find((e) => e.url === `${BASE}/en${path}`);
+      expect(hit, path).toBeDefined();
+      const langs = hit!.alternates?.languages as Record<string, string> | undefined;
+      expect(langs, `${path} hreflang`).toBeDefined();
+      for (const l of LOCALES) expect(langs![l]).toBe(`${BASE}/${l}${path}`);
+      expect(langs!["x-default"]).toBe(`${BASE}/en${path}`);
+    }
   });
 });
