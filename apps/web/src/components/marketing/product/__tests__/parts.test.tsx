@@ -9,13 +9,18 @@ import { Closing, DemoClub, PageHero, PhoneRow, ProductPage, Questions, Road, Sp
 
 const PUBLIC = path.resolve(__dirname, "../../../../../public");
 
-/** Width and height straight from a WebP's VP8/VP8X header, a PNG's IHDR or a JPEG's SOF marker. */
+/** Width and height straight from a WebP's VP8/VP8X/VP8L header, a PNG's IHDR or a JPEG's SOF marker. */
 function measure(file: string): { width: number; height: number } {
   const b = fs.readFileSync(file);
   if (b.toString("ascii", 0, 4) === "RIFF" && b.toString("ascii", 8, 12) === "WEBP") {
     const kind = b.toString("ascii", 12, 16);
     if (kind === "VP8 ") return { width: b.readUInt16LE(26) & 0x3fff, height: b.readUInt16LE(28) & 0x3fff };
     if (kind === "VP8X") return { width: b.readUIntLE(24, 3) + 1, height: b.readUIntLE(27, 3) + 1 };
+    if (kind === "VP8L") {
+      // Lossless: signature 0x2f, then 14 bits of width-1 and 14 bits of height-1, little-endian.
+      const v = b.readUInt32LE(21);
+      return { width: (v & 0x3fff) + 1, height: ((v >> 14) & 0x3fff) + 1 };
+    }
     throw new Error(`unsupported WebP kind ${kind} in ${file}`);
   }
   if (b.toString("ascii", 1, 4) === "PNG") return { width: b.readUInt32BE(16), height: b.readUInt32BE(20) };
