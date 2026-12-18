@@ -1,6 +1,7 @@
 // The sitemap check waits out the SAME window the server parses; the module is
 // import-free, so it loads under `--experimental-strip-types`.
 import { sitemapWindowOverride } from "../../../apps/web/src/lib/sitemap-window.ts";
+import { TOOL_PAGES } from "../../../apps/web/src/lib/marketing/tool-pages.ts";
 // Shared state and helpers (pass/fail counters, check, sessions, the HTTP/DB helpers, tag): see the header of that file.
 import { newSession, call, check, signIn, tag, html, v1, v1data } from "../harness.ts";
 
@@ -57,4 +58,8 @@ export async function sitemapSuite(): Promise<void> {
     `sitemap: an anonymous GET /sitemap.xml lists the published competition and its division (status ${sm.status})`,
     sm.status === 200 && divSlug !== "" && listed(sm.body),
   );
+  check("sitemap: includes /en/tools", sm.body.includes("/en/tools<"));
+  for (const slug of TOOL_PAGES) {
+    check(`sitemap: includes /en/tools/${slug}`, sm.body.includes(`/en/tools/${slug}<`));
+  }
 }

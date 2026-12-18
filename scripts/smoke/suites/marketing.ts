@@ -227,11 +227,7 @@ export async function marketingSuite(): Promise<void> {
   });
   check("marketing: POST /api/public/tools/draw 400 on < 2 entrants", badDrawRes.status === 400);
 
-  const sitemapXml = await (await fetch(`${BASE}/sitemap.xml`)).text();
-  check("marketing: sitemap includes /en/tools", sitemapXml.includes("/en/tools<"));
-  for (const slug of TOOL_PAGES) {
-    check(`marketing: sitemap includes /en/tools/${slug}`, sitemapXml.includes(`/en/tools/${slug}<`));
-  }
+  // /sitemap.xml assertions live in sitemapSuite so marketingSuite never warms the 1h sitemap cache prematurely.
   const robotsTxt = await (await fetch(`${BASE}/robots.txt`)).text();
   check("marketing: robots.txt allows /tools/", robotsTxt.includes("/tools/"));
 }

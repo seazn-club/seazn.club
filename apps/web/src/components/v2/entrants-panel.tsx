@@ -349,8 +349,15 @@ export function EntrantsPanel({
   const [swissFinished, setSwissFinished] = useState<string | null>(null);
   const [toolHandoff, setToolHandoff] = useState<ToolHandoffDraft | null>(null);
   useEffect(() => {
-    const draft = readToolHandoff();
-    if (draft && draft.entrants.length > 0) setToolHandoff(draft);
+    let active = true;
+    queueMicrotask(() => {
+      if (!active) return;
+      const draft = readToolHandoff();
+      if (draft && draft.entrants.length > 0) setToolHandoff(draft);
+    });
+    return () => {
+      active = false;
+    };
   }, []);
   // Club facet (Jul3/01 §8): filter entrants by parent club. Hidden when the
   // org has no clubs (or the clubs list is not readable on this plan).
