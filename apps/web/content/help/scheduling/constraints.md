@@ -20,6 +20,8 @@ On the **Times** tab you set:
 - **Match length (minutes)** and **Gap between matches (minutes)**. The gap is turnaround time on the same court, such as warm-up and teardown.
 - **Minimum rest per entrant (minutes)**.
 
+A division with two or more stages shows **Different length for a stage** under **Match length (minutes)**. Open it to give a stage a match length of its own, for example 20 minutes in the final when the group matches take 10. Each stage has a box, and an empty box uses the division's match length. Clear a box to go back to it. Use a whole number of minutes from 1 to 1440. Seazn Sports then draws that stage's matches at that length on the board, and Auto-schedule, the clash check and the other checks that need to know when a match ends use it too. When you change the length of a stage that is already scheduled, run **Auto-schedule** on it again to space its matches out.
+
 Set **Play from** and **Play until** before you run **Auto-schedule**. With no play hours, the optimiser can start the day at midnight rather than at your start time. In a six-player league with play hours of 09:00 to 12:00, the first match landed at 09:00.
 
 On the **Courts** tab you pick the courts this schedule can use. Your sport may call them pitches, tables, boards or rinks.
