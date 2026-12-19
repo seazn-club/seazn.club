@@ -136,6 +136,21 @@ describe("sitemap.xml: marketing URLs match the page canonicals", () => {
 });
 
 describe("sitemap.xml: reads and fallback", () => {
+  it("lists unique club hubs alongside competitions and divisions without duplicating orgs or inventing lastmod", async () => {
+    vi.mocked(listPublicSitemapEntries).mockResolvedValueOnce([
+      { orgSlug: "acme-club", compSlug: "summer-cup", divisionSlugs: ["open"], updated: "2026-09-27T00:00:00.000Z" },
+      { orgSlug: "acme-club", compSlug: "winter-cup", divisionSlugs: [], updated: "2026-09-28T00:00:00.000Z" },
+    ]);
+    const entries = await sitemap();
+    const out = urls(entries);
+    expect(cache.invoked).toContain(SITEMAP_ENTRIES_CACHE_KEY.join("|"));
+    expect(out.filter((u) => u === `${BASE}/live/acme-club`)).toHaveLength(1);
+    expect(out).toContain(`${BASE}/live/acme-club/summer-cup`);
+    expect(out).toContain(`${BASE}/live/acme-club/summer-cup/open`);
+    expect(out).toContain(`${BASE}/live/acme-club/winter-cup`);
+    expect(entries.find((e) => e.url === `${BASE}/live/acme-club`)?.lastModified).toBeUndefined();
+  });
+
   it("reads competitions THROUGH the cached read, not the raw query", async () => {
     vi.mocked(listPublicSitemapEntries).mockResolvedValueOnce([
       { orgSlug: "acme-club", compSlug: "summer-cup", divisionSlugs: ["open"], updated: "2026-09-27T00:00:00.000Z" },

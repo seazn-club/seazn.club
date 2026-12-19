@@ -20,7 +20,11 @@ test.use({ storageState: { cookies: [], origins: [] } });
 
 const MARKETING = fileURLToPath(new URL("../src/app/[lang]/(marketing)", import.meta.url));
 /** A dynamic segment's stand-ins: one per page body the route has. */
-const SEGMENTS: Record<string, string[]> = { "[sport]": ["cricket", "football"] };
+const SEGMENTS: Record<string, string[]> = {
+  "[sport]": ["cricket", "football"],
+  "[role]": ["club-nights"],
+  "[tool]": ["bracket-generator"],
+};
 
 function nightPageFiles(dir: string): string[] {
   return readdirSync(dir).flatMap((name) => {

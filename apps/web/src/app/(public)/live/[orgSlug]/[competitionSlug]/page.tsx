@@ -79,7 +79,9 @@ import { competitionDateLine } from "@/components/public-site/matches-hub/info-t
 import { ShareBar } from "@/components/share-bar";
 import { shareLabels } from "@/components/public-site/share-labels";
 import { linkOnlyRobots } from "@/lib/competition-listing";
+import { sportsEventJsonLd } from "@/lib/public-site";
 import { routes } from "@/lib/routes";
+import { siteOrigin } from "@/lib/site-origin";
 
 /** R4 S10: every sponsor link on this page counts as a `site` click (the match page tags its own fixture). */
 const SITE_CLICK_TAG: BoardClickTag = { source: "site" };
@@ -113,6 +115,7 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
   // cached read on a path that renders no document.
   const dict = await getDictionary(toLocale(data.org.default_locale), "public");
   return {
+    alternates: { canonical: routes.publicHub(orgSlug, competitionSlug) },
     title: `${data.competition.name} — ${data.org.name}`,
     description: competitionMetaDescription(
       data.competition.description,
@@ -462,6 +465,23 @@ export default async function CompetitionHomePage({ params }: Props) {
           — no sponsors at all, or a tiered org whose only sponsor is the title
           tier now rendered in the hero. */}
       <SponsorsBoard sponsors={sponsors} tiered={tiered} dict={dict} clickTag={SITE_CLICK_TAG} />
+      <script
+        type="application/ld+json"
+        dangerouslySetInnerHTML={{
+          __html: sportsEventJsonLd({
+            name: hub.name,
+            ...(competition.description ? { description: competition.description } : {}),
+            ...(competition.starts_on ? { startDate: competition.starts_on } : {}),
+            ...(competition.ends_on ? { endDate: competition.ends_on } : {}),
+            url: `${siteOrigin()}${routes.publicHub(org.slug, competition.slug)}`,
+            organizer: { name: org.name, url: `${siteOrigin()}${routes.publicHub(org.slug)}` },
+            eventStatus:
+              competition.status === "archived" || competition.status === "completed"
+                ? "EventCompleted"
+                : "EventScheduled",
+          }),
+        }}
+      />
     </div>
   );
 }

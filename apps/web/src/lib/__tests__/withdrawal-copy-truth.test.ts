@@ -88,9 +88,10 @@ type Claim = {
   /** A ladder's open challenges (issued OR received) are AWARDED to the other player as walkovers (X-WD-2:
    *  `WITHDRAWAL_WALKOVER_KINDS` holds "ladder"; withdrawal-w2b.test.ts drives it). */
   ladderAwarded: RegExp;
-  /** An americano or mexicano: their UNPLAYED matches are voided and the points they earned stand
-   *  (withdrawal-americano.test.ts drives it). */
+  /** An americano or mexicano: remaining unstarted rounds are redrawn without them (W7a markAmericanoLeave / withdrawal.ts). */
+  americanoVoidedWas: string;
   americanoVoided: RegExp;
+  americanoRedrawn: RegExp;
 };
 
 const CLAIMS: Record<string, Claim> = {
@@ -111,7 +112,9 @@ const CLAIMS: Record<string, Claim> = {
     openFormatsWas: "In a ladder or americano, remaining games are voided and earned standings stand.",
     ladderVoided: /in a ladder or americano/i,
     ladderAwarded: /open challenges they issued or received are awarded to the other player as walkovers/i,
-    americanoVoided: /in an americano or mexicano, their matches not yet finished are voided, so the other players in those matches lose that game; the points they earned stand, and reinstating them does not bring the voided matches back/i,
+    americanoVoidedWas: "In an americano or mexicano, their matches not yet finished are voided, so the other players in those matches lose that game; the points they earned stand, and reinstating them does not bring the voided matches back.",
+    americanoVoided: /in an americano or mexicano, their matches not yet finished are voided/i,
+    americanoRedrawn: /in an americano or mexicano, remaining unstarted rounds are redrawn without them.*points they earned stand/i,
   },
   es: {
     retiredBody:
@@ -130,7 +133,9 @@ const CLAIMS: Record<string, Claim> = {
     openFormatsWas: "En una escalera o un americano, los partidos restantes se anulan y la clasificación lograda se mantiene.",
     ladderVoided: /en una escalera o un americano/i,
     ladderAwarded: /desafíos abiertos que lanzaron o recibieron se otorgan al otro jugador/i,
-    americanoVoided: /en un americano o un mexicano, sus partidos sin terminar se anulan, así que los demás jugadores de esos partidos pierden ese encuentro; los puntos conseguidos se mantienen y reincorporarlo no recupera los partidos anulados/i,
+    americanoVoidedWas: "En un americano o un mexicano, sus partidos sin terminar se anulan, así que los demás jugadores de esos partidos pierden ese encuentro; los puntos conseguidos se mantienen y reincorporarlo no recupera los partidos anulados.",
+    americanoVoided: /en un americano o un mexicano, sus partidos sin terminar se anulan/i,
+    americanoRedrawn: /en un americano o un mexicano, las rondas restantes sin empezar se vuelven a sortear sin esa persona.*puntos conseguidos se mantienen/i,
   },
   fr: {
     retiredBody:
@@ -149,7 +154,9 @@ const CLAIMS: Record<string, Claim> = {
     openFormatsWas: "Dans une échelle ou un americano, les matchs restants sont invalidés et le classement acquis est conservé.",
     ladderVoided: /dans une échelle ou un americano/i,
     ladderAwarded: /défis ouverts qu['’]ils ont lancés ou reçus sont attribués par forfait à l['’]autre joueur/i,
-    americanoVoided: /dans un americano ou un mexicano, leurs matchs non terminés sont invalidés, donc les autres joueurs de ces matchs perdent cette rencontre ; les points acquis sont conservés, et réintégrer le joueur ne rétablit pas les matchs invalidés/i,
+    americanoVoidedWas: "Dans un americano ou un mexicano, leurs matchs non terminés sont invalidés, donc les autres joueurs de ces matchs perdent cette rencontre ; les points acquis sont conservés, et réintégrer le joueur ne rétablit pas les matchs invalidés.",
+    americanoVoided: /dans un americano ou un mexicano, leurs matchs non terminés sont invalidés/i,
+    americanoRedrawn: /dans un americano ou un mexicano, les rondes restantes non commencées sont retirées au sort sans eux.*points acquis sont conservés/i,
   },
   nl: {
     retiredBody:
@@ -168,7 +175,9 @@ const CLAIMS: Record<string, Claim> = {
     openFormatsWas: "In een ladder of americano worden resterende wedstrijden ongeldig verklaard en blijft de behaalde stand staan.",
     ladderVoided: /in een ladder of americano/i,
     ladderAwarded: /openstaande uitdagingen die ze hebben gedaan of gekregen als walk-over aan de andere speler toegekend/i,
-    americanoVoided: /in een americano of mexicano worden hun nog niet afgeronde wedstrijden ongeldig verklaard, waardoor de andere spelers in die wedstrijden die wedstrijd verliezen; de behaalde punten blijven staan en terugzetten brengt de ongeldige wedstrijden niet terug/i,
+    americanoVoidedWas: "In een americano of mexicano worden hun nog niet afgeronde wedstrijden ongeldig verklaard, waardoor de andere spelers in die wedstrijden die wedstrijd verliezen; de behaalde punten blijven staan en terugzetten brengt de ongeldige wedstrijden niet terug.",
+    americanoVoided: /in een americano of mexicano worden hun nog niet afgeronde wedstrijden ongeldig verklaard/i,
+    americanoRedrawn: /in een americano of mexicano worden resterende niet-gestarte ronden zonder hen opnieuw ingedeeld.*blijven de behaalde punten staan/i,
   },
 };
 
@@ -251,16 +260,18 @@ describe(`${KEY} tells the truth in every locale`, () => {
       expect(claim.swissNever.test(text), `${locale} ${KEY} does not say Swiss never voids.\n  on disk: ${text}`).toBe(true);
     });
 
-    it(`${locale}: says a ladder AWARDS its open challenges as walkovers and an americano voids only what is unplayed`, () => {
+    it(`${locale}: says a ladder AWARDS its open challenges as walkovers and an americano redraws remaining unstarted rounds`, () => {
       // The retired sentence is the positive proof each pattern bites: the old claim matches the retired pattern and
       // none of the new ones, so a regex that matches nothing anywhere is a FAULT, not a pass.
       expect(claim.ladderVoided.test(claim.openFormatsWas), `${locale} ladderVoided matches nothing it retired`).toBe(true);
       expect(claim.ladderAwarded.test(claim.openFormatsWas), `${locale} ladderAwarded already matched the old copy`).toBe(false);
-      expect(claim.americanoVoided.test(claim.openFormatsWas), `${locale} americanoVoided already matched the old copy`).toBe(false);
+      expect(claim.americanoVoided.test(claim.americanoVoidedWas), `${locale} americanoVoided matches nothing it retired`).toBe(true);
+      expect(claim.americanoRedrawn.test(claim.americanoVoidedWas), `${locale} americanoRedrawn already matched the old copy`).toBe(false);
       const text = body(locale);
       expect(claim.ladderVoided.test(text), `${locale} ${KEY} still groups a ladder with the americano's voiding.\n  on disk: ${text}`).toBe(false);
       expect(claim.ladderAwarded.test(text), `${locale} ${KEY} does not say a ladder awards its open challenges.\n  on disk: ${text}`).toBe(true);
-      expect(claim.americanoVoided.test(text), `${locale} ${KEY} does not say an americano voids their unplayed matches.\n  on disk: ${text}`).toBe(true);
+      expect(claim.americanoVoided.test(text), `${locale} ${KEY} still claims americano voiding.\n  on disk: ${text}`).toBe(false);
+      expect(claim.americanoRedrawn.test(text), `${locale} ${KEY} does not say americano redraws remaining unstarted rounds.\n  on disk: ${text}`).toBe(true);
     });
 
     it(`${locale}: covers the open formats the retired copy left out`, () => {

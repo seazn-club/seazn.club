@@ -2,6 +2,7 @@
 // imports so they unit-test without a DB and can ride into client components.
 // (site-origin.ts has none either: it is the one reader of the site's origin.)
 import { siteOrigin } from "./site-origin.ts";
+import { isValidIana } from "./tz.ts";
 
 // ---------------------------------------------------------------------------
 // Reserved slugs (doc 09 §1): org slugs must never collide with app routes.
@@ -166,31 +167,101 @@ export function buildIcs(calendarName: string, events: IcsEvent[]): string {
   return lines.map(foldLine).join("\r\n") + "\r\n";
 }
 
+/** Format a UTC/ISO timestamp into ISO-8601 carrying `timeZone`'s wall-clock date/time and explicit UTC offset (`+/-HH:MM`). */
+export function isoWithTimeZoneOffset(iso: string, timeZone: string): string {
+  const ms = Date.parse(iso);
+  if (Number.isNaN(ms) || !isValidIana(timeZone)) return iso;
+  const date = new Date(ms);
+  const parts = new Intl.DateTimeFormat("en-CA", {
+    timeZone,
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+    hour: "2-digit",
+    minute: "2-digit",
+    second: "2-digit",
+    hourCycle: "h23",
+  }).formatToParts(date);
+  const val = (type: Intl.DateTimeFormatPartTypes) => parts.find((p) => p.type === type)?.value;
+  const year = val("year");
+  const month = val("month");
+  const day = val("day");
+  const hour = val("hour");
+  const minute = val("minute");
+  const second = val("second");
+  if (!year || !month || !day || !hour || !minute || !second) return iso;
+  // Whole-minute wall-clock delta against UTC instant avoids fractional-second/locale GMT-label parsing quirks.
+  const localAsUtc = Date.UTC(Number(year), Number(month) - 1, Number(day), Number(hour), Number(minute), Number(second));
+  const offsetMin = Math.round((localAsUtc - ms) / 60_000);
+  const sign = offsetMin >= 0 ? "+" : "-";
+  const absMin = Math.abs(offsetMin);
+  const offH = String(Math.floor(absMin / 60)).padStart(2, "0");
+  const offM = String(absMin % 60).padStart(2, "0");
+  return `${year}-${month}-${day}T${hour}:${minute}:${second}${sign}${offH}:${offM}`;
+}
+
 // ---------------------------------------------------------------------------
-// JSON-LD (SportsEvent on fixture pages — doc 09 §3). Serialised with `<`
+// JSON-LD (SportsEvent / SportsOrganization — doc 09 §3). Serialised with `<`
 // escaped so the payload can never close its own <script> tag.
 // ---------------------------------------------------------------------------
 export interface SportsEventJsonLd {
   name: string;
   startDate?: string;
+  endDate?: string;
+  description?: string;
   location?: string;
   url: string;
   homeTeam?: string;
   awayTeam?: string;
+  organizer?: { name: string; url: string };
   eventStatus: "EventScheduled" | "EventCompleted" | "EventCancelled";
 }
 
+/** Strip common Markdown syntax so JSON-LD `description` strings contain clean plain text. */
+function plainSchemaText(input: string): string {
+  return input
+    .replace(/!\[([^\]]*)\]\([^)]*\)/g, "$1")
+    .replace(/\[([^\]]+)\]\([^)]*\)/g, "$1")
+    .replace(/[`*_~>#]/g, "")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
 export function sportsEventJsonLd(input: SportsEventJsonLd): string {
+  const description = input.description ? plainSchemaText(input.description) : "";
   const payload = {
     "@context": "https://schema.org",
     "@type": "SportsEvent",
     name: input.name,
+    ...(description ? { description } : {}),
     ...(input.startDate ? { startDate: input.startDate } : {}),
+    ...(input.endDate ? { endDate: input.endDate } : {}),
     ...(input.location ? { location: { "@type": "Place", name: input.location } } : {}),
     url: input.url,
     ...(input.homeTeam ? { homeTeam: { "@type": "SportsTeam", name: input.homeTeam } } : {}),
     ...(input.awayTeam ? { awayTeam: { "@type": "SportsTeam", name: input.awayTeam } } : {}),
+    ...(input.organizer ? { organizer: { "@type": "SportsOrganization", name: input.organizer.name, url: input.organizer.url } } : {}),
     eventStatus: `https://schema.org/${input.eventStatus}`,
+  };
+  return JSON.stringify(payload).replace(/</g, "\\u003c");
+}
+
+export interface SportsOrganizationJsonLd {
+  name: string;
+  url: string;
+  description?: string;
+  logo?: string;
+}
+
+export function sportsOrganizationJsonLd(input: SportsOrganizationJsonLd): string {
+  const description = input.description ? plainSchemaText(input.description) : "";
+  const payload = {
+    "@context": "https://schema.org",
+    "@type": "SportsOrganization",
+    name: input.name,
+    url: input.url,
+    ...(description ? { description } : {}),
+    ...(input.logo ? { logo: input.logo } : {}),
   };
   return JSON.stringify(payload).replace(/</g, "\\u003c");
 }
