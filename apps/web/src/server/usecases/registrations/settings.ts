@@ -10,6 +10,8 @@ import type { PutRegistrationSettings, RegistrationFormField } from "@/server/ap
 import { resolveLogoUrl } from "@/server/public-site/data";
 import { requiresDob, requiresGender } from "../registration-eligibility";
 import { divisionPlaysOnline } from "@/server/external-play/online-play";
+import { playModeOf } from "@/server/external-play/play-mode";
+import type { PlayMode } from "@/lib/play-mode";
 import {
   assertSizeRoom,
   effectiveEntrantCap,
@@ -366,6 +368,9 @@ export interface PublicDivisionInfo {
   /** T16 (spec §5.4): the division plays online on Lichess — stated before signup, and only while the club is offered
    *  online chess (the same condition under which submit demands the Lichess link). */
   online_play: boolean;
+  /** Where the division is PLAYED, off its own config: `online` even while the club is not offered online chess, when
+   *  `online_play` is false. Null for any sport but chess. */
+  play_mode: PlayMode | null;
   /** T16: the camera requirement a player signs up to — the division's own setting, else the competition's; `off`
    *  whenever `online_play` is false (no online play ⇒ no camera to require). A stage may still set its own. */
   camera_policy: CameraPolicy;
@@ -584,6 +589,7 @@ export async function publicRegistrationInfo(
       form_fields: r.form_fields ?? [],
       eligibility_note: r.eligibility_note,
       online_play: onlinePlay(r),
+      play_mode: playModeOf(r),
       camera_policy: onlinePlay(r)
         ? effectivePolicy({
             stage: null,

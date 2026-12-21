@@ -48,6 +48,7 @@ const championIdOf = (stages: Parameters<typeof divisionTitle>[0], fixtures: Par
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { boardgame } from "@seazn/engine/sports/boardgame";
+import { football } from "@seazn/engine/sports/football";
 import enPublic from "@/dictionaries/en/public.json";
 import { scoreEvent } from "@/server/usecases/scoring";
 import { getFixtureState } from "@/server/usecases/fixtures";
@@ -513,6 +514,53 @@ describe.skipIf(!HAS_DB)("loadCompetitionHub — against real Postgres", () => {
     const c = await read(chess.compSlug, chess.id);
     expect(c.card.forfeit).toMatchObject({ kind: "disqualified", played: true });
     expect(c.banner).toContain(line("knockout.championLine", "Bea", c.round));
+  }, 60_000);
+
+  // Chess play mode (spec 2026-12-21): the card's tag comes from the DIVISION's own stored config. No division here has registration settings,
+  // so the hub's `onlinePlay` note is absent for all three - and must not be what the tag is read from.
+  it("a card says where its chess division is played, with no registration panel; another sport's card has no such key", async () => {
+    const auth: AuthCtx = { orgId: scene.orgId, via: "session", userId: null, role: "owner", keyId: null };
+    for (const [m, variant] of [[boardgame, "classical"], [football, "11-a-side"]] as const) {
+      await sql`
+        insert into sports (key, name, module_version, position_catalog)
+        values (${m.key}, ${m.key}, ${m.version}, ${sql.json(m.positions as never)})
+        on conflict (key) do nothing`;
+      await sql`
+        insert into sport_variants (sport_key, key, name, config, is_system)
+        values (${m.key}, ${variant}, ${variant}, ${sql.json((m.variants as Record<string, unknown>)[variant] as never)}, true)
+        on conflict do nothing`;
+    }
+    const comp = await createCompetition(auth, {
+      ends_on: "2030-12-31", name: `Modes ${randomUUID().slice(0, 6)}`, visibility: "public", branding: {},
+    });
+    const add = async (slug: string, sport: { sport_key: string; variant_key: string; config: Record<string, unknown> }) => {
+      const division = await createDivision(auth, comp.id, { name: slug, slug, ...sport });
+      await createEntrants(auth, division.id, ["Ada", "Bea"].map((display_name, i) => ({
+        kind: sport.sport_key === "football" ? ("team" as const) : ("individual" as const), display_name, seed: i + 1, members: [],
+      })));
+      const [stage] = await createStages(auth, division.id, { seq: 1, kind: "knockout", name: "Cup", config: {} });
+      await generateStageFixtures(auth, stage!.id);
+      return division.id;
+    };
+    const ids = [
+      await add("online", { sport_key: "boardgame", variant_key: "classical", config: { variant: "classical", onlinePlay: "lichess", clock: { base: 900, increment: 10 } } }),
+      await add("board", { sport_key: "boardgame", variant_key: "classical", config: {} }),
+      await add("football", { sport_key: "football", variant_key: "11-a-side", config: {} }),
+    ];
+    const [{ n: panels }] = await sql<{ n: number }[]>`select count(*)::int as n from registration_settings where division_id in ${sql(ids)}`;
+    expect(panels, "premise: no division has registration settings").toBe(0);
+
+    const doc = (await loadCompetitionHub(scene.orgSlug, comp.slug))!;
+    expect(CompetitionHubDoc.safeParse(doc).error?.issues ?? []).toEqual([]);
+    expect(doc.divisions.map((d) => d.onlinePlay), "premise: no division carries the panel's note").toEqual([undefined, undefined, undefined]);
+    const modes = (slug: string) => {
+      const cards = doc.matches.filter((m) => m.divisionSlug === slug);
+      expect(cards.length, `${slug}: has a card`).toBeGreaterThan(0);
+      return cards.map((m) => ("playMode" in m ? m.playMode : "no key"));
+    };
+    expect(new Set(modes("online"))).toEqual(new Set(["online"]));
+    expect(new Set(modes("board"))).toEqual(new Set(["over_the_board"]));
+    expect(new Set(modes("football"))).toEqual(new Set(["no key"]));
   }, 60_000);
 
   it("a PRIVATE competition → null (the page 404s it)", async () => {

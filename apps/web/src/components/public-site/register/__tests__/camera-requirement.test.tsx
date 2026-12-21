@@ -132,6 +132,7 @@ describe("the ENTRIES step states online play and the camera, before signup", ()
       waitlisted: 0,
       eligibility_note: null,
       online_play: true,
+      play_mode: "online",
       camera_policy: "required",
       late_entry: null,
     };

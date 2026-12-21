@@ -113729,6 +113729,13 @@
                                   "live",
                                   "replay"
                                 ]
+                              },
+                              "playMode": {
+                                "type": "string",
+                                "enum": [
+                                  "online",
+                                  "over_the_board"
+                                ]
                               }
                             },
                             "required": [
@@ -132118,6 +132125,20 @@
                               "online_play": {
                                 "type": "boolean"
                               },
+                              "play_mode": {
+                                "anyOf": [
+                                  {
+                                    "type": "string",
+                                    "enum": [
+                                      "online",
+                                      "over_the_board"
+                                    ]
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ]
+                              },
                               "camera_policy": {
                                 "type": "string",
                                 "enum": [
@@ -132158,6 +132179,7 @@
                               "form_fields",
                               "eligibility_note",
                               "online_play",
+                              "play_mode",
                               "camera_policy"
                             ],
                             "additionalProperties": false
@@ -132234,6 +132256,7 @@
                         ],
                         "eligibility_note": "example",
                         "online_play": true,
+                        "play_mode": "online",
                         "camera_policy": "off"
                       }
                     ]
