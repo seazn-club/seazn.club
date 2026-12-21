@@ -3987,6 +3987,7 @@ export type DictionaryKey =
   | "footer.link.tools"
   | "footer.link.useCases"
   | "footer.rights"
+  | "footer.social.instagram"
   | "footer.tagline"
   | "for.clubNights.closing"
   | "for.clubNights.crumb"

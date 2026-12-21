@@ -1,3 +1,4 @@
+import Image from "next/image";
 import Link from "next/link";
 import { CookieSettingsButton } from "@/components/cookie-settings-button";
 import { LocaleSwitcher } from "@/components/i18n/locale-switcher";
@@ -7,6 +8,7 @@ import { getDictionary, t } from "@/lib/i18n";
 import { toLocale } from "@/lib/i18n-constants";
 import { revshareEnabled } from "@/lib/revshare-shared";
 import { CONTACT_PATH } from "@/lib/contact";
+import { INSTAGRAM_GLYPH_SRC, INSTAGRAM_URL } from "@/lib/social-links";
 
 type FooterLink = { key: string; href: string; requiresRevshare?: boolean };
 const COLS: Array<{ headKey: string; links: FooterLink[] }> = [
@@ -102,6 +104,17 @@ export async function MarketingFooter({ lang = "en" }: { lang?: string }) {
               lockup (white variant for the night slab, language-neutral image)
               — trust line and locale share one row. */}
           <div className="flex items-center gap-4">
+            {/* Meta's own glyph, white, unmodified (public/social). */}
+            <a
+              href={INSTAGRAM_URL}
+              target="_blank"
+              rel="noopener noreferrer"
+              data-testid="footer-instagram"
+              aria-label={t(d, "footer.social.instagram")}
+              className="inline-flex h-11 w-11 items-center justify-center rounded-lg opacity-80 transition hover:opacity-100 focus-visible:outline-2 focus-visible:outline-[var(--mk-lime)]"
+            >
+              <Image src={INSTAGRAM_GLYPH_SRC} alt="" width={24} height={24} unoptimized />
+            </a>
             <LocaleSwitcher />
             <PoweredByStripe
               variant="white"
