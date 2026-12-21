@@ -3836,6 +3836,8 @@
   "divset.onlinePlay.empty.other": "{count} deelnemers hebben nog geen speler: {names}. Voeg een speler toe voordat je online indeelt.",
   "divset.onlinePlay.gapMore.one": "{count} ander",
   "divset.onlinePlay.gapMore.other": "{count} anderen",
+  "playMode.online": "Online",
+  "playMode.overTheBoard": "Over the board",
   "divset.camera.label": "Camera tijdens online spelen",
   "divset.camera.off": "Uit",
   "divset.camera.optional": "Optioneel",

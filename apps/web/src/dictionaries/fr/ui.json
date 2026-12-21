@@ -3890,6 +3890,8 @@
   "divset.onlinePlay.empty.other": "{count} participants n'ont pas encore de joueur : {names}. Ajoutez un joueur avant d'apparier en ligne.",
   "divset.onlinePlay.gapMore.one": "{count} autre",
   "divset.onlinePlay.gapMore.other": "{count} autres",
+  "playMode.online": "En ligne",
+  "playMode.overTheBoard": "Sur place",
   "divset.camera.label": "Caméra pendant le jeu en ligne",
   "divset.camera.off": "Désactivée",
   "divset.camera.optional": "Facultative",

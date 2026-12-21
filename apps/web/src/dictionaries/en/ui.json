@@ -3890,6 +3890,8 @@
   "divset.onlinePlay.empty.other": "{count} entrants have no player yet: {names}. Add a player before pairing online.",
   "divset.onlinePlay.gapMore.one": "{count} more",
   "divset.onlinePlay.gapMore.other": "{count} more",
+  "playMode.online": "Online",
+  "playMode.overTheBoard": "Over the board",
   "divset.camera.label": "Camera during online play",
   "divset.camera.off": "Off",
   "divset.camera.optional": "Optional",

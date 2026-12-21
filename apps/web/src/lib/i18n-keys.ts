@@ -7748,6 +7748,8 @@ export type DictionaryKey =
   | "planCap.staffNear.other"
   | "plate.drawsAfterRound2"
   | "plate.tooSmall"
+  | "playMode.online"
+  | "playMode.overTheBoard"
   | "player.career.noStats"
   | "player.career.title"
   | "player.inThisCompetition"

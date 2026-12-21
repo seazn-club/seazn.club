@@ -3836,6 +3836,8 @@
   "divset.onlinePlay.empty.other": "{count} participantes aún no tienen jugador: {names}. Añade un jugador antes de emparejar en línea.",
   "divset.onlinePlay.gapMore.one": "{count} más",
   "divset.onlinePlay.gapMore.other": "{count} más",
+  "playMode.online": "En línea",
+  "playMode.overTheBoard": "Presencial",
   "divset.camera.label": "Cámara durante el juego en línea",
   "divset.camera.off": "Desactivada",
   "divset.camera.optional": "Opcional",
