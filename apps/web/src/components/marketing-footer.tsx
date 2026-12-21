@@ -113,7 +113,7 @@ export async function MarketingFooter({ lang = "en" }: { lang?: string }) {
               aria-label={t(d, "footer.social.instagram")}
               className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-lg opacity-80 transition hover:opacity-100 focus-visible:outline-2 focus-visible:outline-[var(--mk-lime)]"
             >
-              <Image src={INSTAGRAM_GLYPH_SRC} alt="" width={24} height={24} unoptimized />
+              <Image src={INSTAGRAM_GLYPH_SRC} alt={t(d, "footer.social.instagram")} width={24} height={24} unoptimized />
             </a>
             <LocaleSwitcher />
             <PoweredByStripe
