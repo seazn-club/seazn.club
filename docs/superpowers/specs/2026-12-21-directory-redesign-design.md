@@ -45,11 +45,11 @@ All under `/o/[orgSlug]/directory`, using `requireOrgPage`, so the address decid
 
 ## Players
 
-**List (step 1, its own PR, on `feat/directory-players-list`).** Server search on name and player ID, filters for club and "added in the last 30 days", name order, 25/50/100 a page with a total. Officials' records are left out; coaches and staff stay, because they have no other screen. Step 1 keeps `?tab=players`; the path address comes with step 2. The "possible duplicates" filter comes with step 3. The mock's sport filter is dropped: a person has no single sport.
+**List (step 1, its own PR, on `feat/directory-players-list`).** Server search on name and player ID, filters for club and "added in the last 30 days", name order, 25/50/100 a page with a total. Everyone listed today stays listed, officials included: unlinking an official's login, revoking a claim invite and changing consent happen only here. Step 5 moves those actions to the official page and only then takes officials out of this list; coaches and staff stay. Step 1 keeps `?tab=players`; the path address comes with step 2. The "possible duplicates" filter comes with step 3. The mock's sport filter is dropped: a person has no single sport.
 
 `listPersons` and `GET /api/v1/persons` do not change. The entrant form and squad editor also use them.
 
-**Player page (step 2).** New organiser reads by person: teams and clubs (`team_members`, then `teams.club_id`), divisions entered, matches played, next match. Who counts as having played comes from `appearanceSide` (`server/appearances.ts`), never a second rule. Existing public reads mask names and hide drafts, so they are not reused as they are. Actions: rename, edit birth date, gender and ID, replace photo, consent, invite or unlink, merge with another player. The edit and photo routes already exist. A club is shown as derived from teams; there is no direct membership or "since" date. Career stats keep their plan gate and are not added to this page.
+**Player page (step 2).** New organiser reads by person: teams and clubs (`team_members`, then `teams.club_id`), divisions entered, matches played, next match. Matches played reuse the reader behind `careerMatchesByDivision` (`usecases/player-stats.ts`), which also handles bench rows, walkovers and empty abandons. `appearance-rule-one-reader.test.ts` allows two readers; do not add a third. The next-match query needs an exemption entry there. Existing public reads mask names and hide drafts, so they are not reused as they are. Actions: rename, edit birth date, gender and ID, replace photo, consent, invite or unlink, merge with another player. The edit and photo routes already exist. A club is shown as derived from teams; there is no direct membership or "since" date. The page lists recent matches and shows no season or career totals, because totals are the paid career stats (`stats.player.career`). The totals in the mock are dropped.
 
 **Duplicates (step 3).** The review page is the only merge screen; a player page opens it with that player kept. Matching stays exact-name, same lane. Merge, undo and history reuse what exists. "Not the same person" writes a new org-scoped table with row security, forced, holding each pair once in a fixed order, and the candidate query skips those pairs. Merging a person removes nothing from the table; a dismissed pair can be restored from the same page.
 
@@ -61,10 +61,11 @@ All under `/o/[orgSlug]/directory`, using `requireOrgPage`, so the address decid
 
 ## Officials (step 5, after PR #1431)
 
-- Paged list: role, no role, not invited, and free on a date. "Free" means no blocked date in `official_availability` and fewer matches that day than `max_per_day`.
-- Tick several officials to set roles or invite. The free plan's one-role limit stays.
+- Paged list with filters: role, not invited, and free on a date. There is no "no role" filter: every official has at least one role. "Free" means no blocked date in `official_availability` and fewer matches that day than `max_per_day`.
+- Tick several officials to set roles or invite. Several roles per official are open to every plan today (V319), and this work changes no plan. The owner ruled on 2026-09-04 that this should be a Pro feature again; that is separate work, and the bulk write goes through one server function so a check can be added there.
 - Official page: roles, daily limit (the API accepts it today, no screen edits it), upcoming assignments linked to their schedule, blocked dates, and a warning where a blocked date has an assignment. The assignments read is new, keyed on the official.
 - An organiser can add and remove blocked dates; the route exists.
+- Login invite, unlink and consent for the official's person record, moved here from the Players list.
 
 ## Venues (step 6, after PR #1431)
 
@@ -78,7 +79,7 @@ All under `/o/[orgSlug]/directory`, using `requireOrgPage`, so the address decid
 
 ## Landing page and menu (step 7)
 
-One search over all four sections, grouped. Counts per section. Needs attention: possible duplicates, courts with no hours, officials without a role, official invites not accepted. The nav menu shows the four sections; its counts load when it opens, so no other page pays for them.
+One search over all four sections, grouped. Counts per section. Needs attention: possible duplicates, courts with no hours, official invites not accepted. The nav menu shows the four sections; its counts load when it opens, so no other page pays for them.
 
 ## Finish (step 8)
 
