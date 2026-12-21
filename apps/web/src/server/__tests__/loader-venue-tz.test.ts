@@ -3,7 +3,7 @@
 // Both `getPublicDivision` (the public division page, and via it calendar.ics,
 // poster.pdf, the OG images and the /present kiosk) and `embedDivisionData`
 // (the embed door, rendered on third-party sites) resolve the zone INLINE in
-// SQL as `coalesce(ss.tz, o.timezone, 'UTC')`. Neither had any timezone
+// SQL as `coalesce(o.timezone, 'UTC')`. Neither had any timezone
 // coverage at all.
 //
 // The distinction this file exists to pin: SQL `coalesce` rescues NULL and
@@ -131,13 +131,14 @@ const LOADERS = [
 ];
 
 describe.skipIf(!HAS_DB).each(LOADERS)("$name — venue zone resolution", ({ read }) => {
-  it("the division's own schedule_settings zone wins over the org's", async () => {
-    const s = await seedDivision("Asia/Kolkata");
-    await setSettingsTz(s, "Europe/Amsterdam");
+  it("a division stored with 'UTC' in a Madrid organisation reads Madrid", async () => {
+    // A division has no zone of its own (owner, 2026-12-15): an old row that still holds one is not read.
+    const s = await seedDivision("Europe/Madrid");
+    await setSettingsTz(s, "UTC");
     expect(
       await read(s),
-      "a London organiser running an event in Malaga — the venue lane's reason to exist",
-    ).toBe("Europe/Amsterdam");
+      "the stored 'UTC' of an old row must not shadow the organisation's zone",
+    ).toBe("Europe/Madrid");
   });
 
   it("falls back to the org timezone when the division has no settings row", async () => {
@@ -160,26 +161,12 @@ describe.skipIf(!HAS_DB).each(LOADERS)("$name — venue zone resolution", ({ rea
     expect(await read(s)).toBe("UTC");
   });
 
-  // OBSERVED, not desired. `coalesce` tests for NULL, so a stored value that
-  // is present-but-invalid satisfies it and is returned verbatim. The contrast
-  // assertion is the point: handed the same two candidates, the validating
-  // resolver every other venue-lane reader uses answers "UTC".
-  it("passes a stored zone Intl rejects straight through instead of degrading", async () => {
-    const s = await seedDivision("Asia/Kolkata");
-    await setSettingsTz(s, "Mars/Olympus_Mons");
-    const tz = await read(s);
-    expect(tz).toBe("Mars/Olympus_Mons");
-    expect(tz, "coalesce rescues NULL only — it cannot see an invalid zone").not.toBe("UTC");
-    expect(
-      resolveVenueTz("Mars/Olympus_Mons", "Asia/Kolkata"),
-      "the validating lane degrades to the org zone from the same inputs",
-    ).toBe("Asia/Kolkata");
-  });
-
-  it("passes an invalid ORG zone through too, when there is no division override", async () => {
+  // OBSERVED, not desired. `coalesce` tests for NULL, so an organisation zone that is present but invalid satisfies it and is
+  // returned verbatim, where the validating resolver answers "UTC".
+  it("passes an invalid ORG zone through", async () => {
     const s = await seedDivision("Mars/Olympus_Mons");
     const tz = await read(s);
     expect(tz).toBe("Mars/Olympus_Mons");
-    expect(resolveVenueTz(null, "Mars/Olympus_Mons")).toBe("UTC");
+    expect(resolveVenueTz("Mars/Olympus_Mons")).toBe("UTC");
   });
 });

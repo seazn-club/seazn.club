@@ -10,7 +10,8 @@
 // is UTC+12/+13, so its calendar day differs from the fixtures' UTC instants —
 // a browser-zone expansion lands on different DAYS, not just different hours.
 import { describe, expect, it } from "vitest";
-import { dailyHoursToWindows, feedLabels, windowsToDailyHours, type FeedRow } from "@/lib/schedule-board";
+import { boardDayBounds, boardDayEnd, dailyHoursToWindows, dayKey, daySlots, feedLabels, windowsToDailyHours, type FeedRow } from "@/lib/schedule-board";
+import { timeLabel } from "@/lib/day-label";
 import { zonedDateInput, zonedTimeInput } from "@/lib/zoned-datetime";
 import { matchRef, resolveSlotLabel, type SlotLabelLookup } from "@/lib/slot-label";
 import { msgFor } from "@/lib/messages-i18n";
@@ -408,5 +409,43 @@ describe("anti-drift: board card ref code vs feed label {ext} (P7/F1, required)"
       { id: "t", round_no: 5, seq_in_round: 1, winner_to_fixture: null, winner_to_slot: null, loser_to_fixture: null, loser_to_slot: null },
     ])["t"]!.home!;
     expect(resolveSlotLabel(label, lookup, "schedule.tbd")).toBe(`Winner of ${matchRef(4, 2, lookup)}`);
+  });
+});
+
+// The board's DAYS and TIMES are the organisation's: the same match reads the same day and the same clock for whoever opens
+// the board, wherever their browser is. Both zones below are ones the test process is not in (it runs on UTC in CI, on an
+// organiser's own zone locally), so a browser-clock reading cannot land on these answers by accident.
+describe("the board reads the organisation's zone", () => {
+  const MADRID = "Europe/Madrid";
+  const KIRITIMATI = "Pacific/Kiritimati"; // UTC+14, no daylight saving: its day starts 10:00 UTC the day before
+
+  it("a match belongs to the day on the organisation's clock, and its time reads there too", () => {
+    expect(dayKey("2027-01-09T10:30:00.000Z", KIRITIMATI)).toBe("2027-01-10");
+    expect(timeLabel("2027-01-09T10:30:00.000Z", KIRITIMATI)).toBe("00:30");
+    expect(dayKey("2027-01-09T23:30:00.000Z", MADRID)).toBe("2027-01-10");
+    expect(timeLabel("2027-01-09T23:30:00.000Z", MADRID)).toBe("00:30");
+  });
+
+  it("the 09:00 row in a Madrid organisation is 08:00 UTC in January, and 07:00 UTC in July", () => {
+    const row9 = (day: string) => {
+      const { from, to } = boardDayBounds(day, MADRID);
+      return new Date(daySlots(from, to, 60)[1]!).toISOString();
+    };
+    expect(row9("2027-01-15")).toBe("2027-01-15T08:00:00.000Z");
+    expect(row9("2027-07-15")).toBe("2027-07-15T07:00:00.000Z");
+  });
+
+  it("on the day the clocks go forward the grid still opens at 08:00 on the wall, 06:00 UTC", () => {
+    // 2027-03-28: Madrid skips 02:00 to 03:00, so the morning is already on summer time (UTC+2).
+    const { from, to } = boardDayBounds("2027-03-28", MADRID);
+    expect(new Date(from).toISOString()).toBe("2027-03-28T06:00:00.000Z");
+    expect(new Date(to).toISOString()).toBe("2027-03-28T20:00:00.000Z");
+  });
+
+  it("a day ends at the next midnight on the wall, so a clock-change day is 23 hours long and an ordinary one 24", () => {
+    // Madrid, 2027-03-28 (clocks forward): midnight to midnight is 23 hours, 23:00 UTC the day before to 22:00 UTC.
+    expect(new Date(boardDayEnd("2027-03-28", MADRID)).toISOString()).toBe("2027-03-28T22:00:00.000Z");
+    // An ordinary winter day in Madrid (UTC+1): the day after ends at 23:00 UTC.
+    expect(new Date(boardDayEnd("2027-01-15", MADRID)).toISOString()).toBe("2027-01-15T23:00:00.000Z");
   });
 });

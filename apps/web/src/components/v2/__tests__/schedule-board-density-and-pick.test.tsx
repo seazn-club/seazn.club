@@ -95,6 +95,7 @@ const PROPS = {
   settings: {
     division_id: "d1",
     tz: "UTC",
+    orgTz: "UTC",
     config: {
       startAt: "2026-08-01T12:00:00.000Z",
       matchMinutes: 30,
@@ -112,7 +113,6 @@ const PROPS = {
   currency: "usd",
   competitionStart: "2026-08-01",
   competitionEnd: "2026-12-31",
-  officialsWithBlackout: 0,
   viewerPlan: "community",
 } as unknown as BoardProps;
 

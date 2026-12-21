@@ -338,7 +338,8 @@ describe("W2d T17 — the public table (SPEC §5.7, §9)", () => {
     expect(enDate(DRAWN_AT)).toBe("20 Oct 2026");
     const view = buildTableView(input(doc, fb, stored));
     expect(view.rows.find((r) => r.entrantId === "A")!.tieBreakText!.split("\n")).toEqual([
-      enMsg("table.tieBreak", { with: "Birch", rule: en["table.tieBreak.lots"] }),
+      // the lot put them in a line (`tieUnbroken`): the sentence says the order was SET, not that a step split them
+      enMsg("table.tieNote.orderSet", { with: "Birch", rule: en["table.tieBreak.lots"] }),
       note,
     ]);
     const html = tableHtml(doc, fb, stored);

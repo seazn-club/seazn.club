@@ -238,12 +238,12 @@ describe("buildPricingSections — the /pricing pivot", () => {
 
   // The formats domain is the one /pricing prints as TWO sections (owner, 2026-12-14: Competition formats, then Standings and rules); /admin still
   // groups it as one. Every other domain is one section under its own slug, in domain order (the two sections' own rows are
-  // pricing-matrix-format-rows.test.ts's).
-  it("returns one section per ENTITLEMENT_DOMAINS entry, in domain order, the formats domain as two", () => {
-    expect(sections).toHaveLength(11);
+  // pricing-matrix-format-rows.test.ts's). The QR codes section belongs to no domain (Task 22b) and is printed straight after Screens.
+  it("returns one section per ENTITLEMENT_DOMAINS entry, in domain order, the formats domain as two and the QR codes section after Screens", () => {
+    expect(sections).toHaveLength(12);
     expect(sections.map((s) => s.labelKey)).toEqual(
       ENTITLEMENT_DOMAINS.flatMap((d) =>
-        (d.slug === "formats" ? ["formats", "standings"] : [d.slug]).map((slug) => `pricing.matrix.section.${slug}`),
+        (d.slug === "formats" ? ["formats", "standings"] : d.slug === "screens" ? ["screens", "qr"] : [d.slug]).map((slug) => `pricing.matrix.section.${slug}`),
       ),
     );
   });
@@ -968,6 +968,50 @@ describe("buildPricingSections: the Screens section", () => {
     // The key is in this section only: the row is rendered once, by the section that owns `realtime`.
     const every = buildPricingSections(DATA).flatMap((s) => s.rows.map((r) => r.labelKey));
     expect(every.filter((k) => k === "pricing.matrix.realtime.scores")).toHaveLength(1);
+  });
+});
+
+// Task 22b (owner, 2026-12-15): the QR codes section. Every QR the product prints or shows works on every plan (the entitlements behind them,
+// `scoring.device_links`, `streaming.overlay` and `streaming.relay`, are true on Community, the Event Pass and Pro; Match Day codes, scorer
+// sheets, TV links and the poster ask no plan), so the six rows are ticks no `plan_entitlements` row backs, like the Screens rows above.
+describe("buildPricingSections: the QR codes section", () => {
+  const SECTION = "pricing.matrix.section.qr";
+  // The owner's six rows, in the order a reader meets the QRs: scoring, paper, the day, the stream, the TV, the poster.
+  const ROWS = ["remote", "sheets", "matchDay", "stream", "tv", "poster"].map((name) => `pricing.matrix.qr.${name}`);
+  const qr = (data: MatrixData) => buildPricingSections(data).find((s) => s.labelKey === SECTION);
+
+  it("is one section of the six QR rows, straight after Screens", () => {
+    const sections = buildPricingSections(DATA);
+    const at = sections.findIndex((s) => s.labelKey === SECTION);
+    expect(at, "the section exists").toBeGreaterThan(0);
+    expect(sections[at - 1]!.labelKey).toBe("pricing.matrix.section.screens");
+    expect(sections[at]!.rows.map((r) => r.labelKey)).toEqual(ROWS);
+  });
+
+  it("ticks every row under every plan the page sells, the table loaded or not, and says a note behind each label", () => {
+    let checked = 0;
+    for (const data of [DATA, {} as MatrixData]) {
+      for (const r of qr(data)!.rows) {
+        expect(r.noteKey, `${r.labelKey} carries its note`).toBe(`${r.labelKey}.note`);
+        for (const plan of PRICING_PLAN_KEYS) {
+          expect(r.cells[plan], `${r.labelKey} / ${plan}`).toBe("✓");
+          checked++;
+        }
+      }
+    }
+    expect(checked, "anti-vacuity: two tables x six rows x every column").toBe(2 * ROWS.length * PRICING_PLAN_KEYS.length);
+  });
+
+  it("has its section name, every label and every note in all four languages", () => {
+    const keys = [SECTION, ...ROWS, ...ROWS.map((k) => `${k}.note`)];
+    let checked = 0;
+    for (const [locale, dict] of Object.entries(MARKETING)) {
+      for (const key of keys) {
+        expect(typeof (dict as unknown as Record<string, unknown>)[key], `${locale}: ${key}`).toBe("string");
+        checked++;
+      }
+    }
+    expect(checked, "anti-vacuity: 13 keys in each of the four languages").toBe(13 * 4);
   });
 });
 

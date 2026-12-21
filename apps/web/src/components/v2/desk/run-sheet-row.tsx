@@ -174,17 +174,13 @@ export function RunSheetRow({
   /** The kind of the fixture's stage: a bye reads by it (P1 G3 #78, `byeWordKey`). Required so every mount states it. */
   stageKind: string | undefined;
   href: string;
-  /** The VENUE zone (`scheduleSettings.tz`) — the time cell's DISPLAY and
-   *  `fixtureRowAction`'s "scheduled today" rule both key off it. */
+  /** The zone the time cell DISPLAYS in and `fixtureRowAction`'s "scheduled today" rule keys off. Since one time zone (the
+   *  organisation's, #448) it is the same zone as `orgTz`; both props stay so the display and the typed value remain two named
+   *  reads at the two sites. */
   tz: string;
-  /** The ORG zone (`resolveVenueTz(null, org.timezone)`, #448) — the zone
-   *  the inline "Set time" editor reads and writes in (fix round 3, owner
-   *  ruling). Distinct from `tz`: a typed value is governed by `orgTz`,
-   *  never `settings.tz`, matching every other write site in the repo
-   *  (`move-panel.tsx`, `settings-panel.tsx`, the board) — `tz` stays
-   *  display-only. Threaded down from `StagesPanel`'s own `orgTz` prop
-   *  (`page.tsx`'s `resolveVenueTz(null, page.org.timezone)`); never
-   *  re-derived here — one authority per fact. */
+  /** The ORGANISATION's zone (`resolveVenueTz(org.timezone)`, #448) - the zone the inline "Set time" editor reads and writes in.
+   *  Threaded down from `StagesPanel`'s own `orgTz` prop (`page.tsx`'s `resolveVenueTz(page.org.timezone)`); never re-derived
+   *  here - one authority per fact. */
   orgTz: string;
   nowMs: number;
   canEdit: boolean;
@@ -291,11 +287,7 @@ export function RunSheetRow({
   // It was dead *because of a gap*, the owner ruled that gap a regression,
   // and the time cell below is the door that reaches it.
   //
-  // The zone is `orgTz` (#448), never the `tz` the row DISPLAYS in — the
-  // same asymmetry the Save handler documents, and not self-cancelling: a
-  // `tz` read would look right on screen while round-tripping an instant
-  // fourteen hours from the one shown. Pinned by a value test on a
-  // `tz !== orgTz` division, mutation-proven.
+  // The zone is `orgTz` (#448), the organisation's: the one zone every time here is read in.
   const [when, setWhen] = useState("");
   // The selected court, "" for unassigned. Ruling R35 restores per-fixture
   // court assignment, which `FixtureLine` carried (`main:stages-panel.tsx:1619`)
@@ -952,22 +944,6 @@ export function RunSheetRow({
         // thing here that touches the field's size: delete the `w-full` and
         // this editor goes back to a 0px box whatever this class says.
         <div data-testid="run-sheet-set-time-editor" className="mt-2 flex max-w-sm flex-col gap-1.5">
-          {/* Fix round 3 (owner ruling, "make the mismatch legible"): the
-              typed value is written in `orgTz`, not the `tz` the row
-              displays in — on a division whose venue zone differs, the
-              saved time redisplays at a different wall-clock hour.
-              Fix round 4: rendered ONLY when the two zones actually
-              disagree, and it now names BOTH — round 3's version said which
-              zone the input accepts but never that the row redisplays in a
-              different one, which is the whole confusion, and it printed on
-              every division including the majority where there is nothing to
-              disambiguate. A note that fires when it has nothing to say
-              trains organisers to stop reading it. */}
-          {orgTz !== tz && (
-            <p className="text-xs text-slate-500" data-testid="run-sheet-set-time-zone-note">
-              {msg("runsheet.setTime.zoneNote", { orgTz, tz })}
-            </p>
-          )}
           <div className="flex flex-wrap items-end gap-2">
             <DateTimeField
               kind="datetime-local"

@@ -43,6 +43,7 @@ import { isUndoRefusalCode, undoRefusalText } from "@/lib/undo-refusals";
 import { isRoundRobinRefusalCode } from "@/lib/roundrobin-refusals";
 import { pointsAdjustmentOffered } from "@/lib/points-adjustment-offer";
 import { PointsAdjustmentDialog, type AdjustmentsRead } from "@/components/v2/points-adjustment-dialog";
+import { FoldedNames } from "@/components/v2/folded-names";
 import { isKnockoutRefusalCode, knockoutRefusalText } from "@/lib/knockout-refusals";
 import { doubleElimRefusalText } from "@/lib/double-elim-refusals";
 import { knockoutUpdateDrawOffered } from "@/lib/bracket-reconcile";
@@ -170,7 +171,15 @@ import { resolveSeedingSourceStage } from "@/lib/seeding-source-ready";
 import { ADD_STAGE_KINDS } from "@/lib/add-stage-kinds";
 import { advanceErrorText } from "@/lib/advance-stage-error";
 import type { ForfeitEntrantStatuses } from "@/lib/forfeit-tag";
-import { RUN_SHEET_FILTER_LABEL, RunSheet, RunSheetFilterBar, runSheetHasRows, type RunSheetFilter } from "@/components/v2/desk/run-sheet";
+import {
+  RUN_SHEET_FILTER_LABEL,
+  RunSheet,
+  RunSheetFilterBar,
+  roundFilterGroups,
+  runSheetHasRows,
+  type RunSheetFilter,
+  type RunSheetRoundPick,
+} from "@/components/v2/desk/run-sheet";
 import { foldedTally, type FoldedRunSheetRound } from "@/lib/run-sheet-paging";
 import { dayKeyInTz } from "@seazn/engine/scheduling/tz";
 import { isOnlineGameExists } from "@/lib/open-round";
@@ -513,6 +522,9 @@ interface Props {
    *  it. The fallback is `DEFAULT_MATCH_MINUTES`, the schema's own default
    *  pinned by `division-phase.test.ts`, never a number typed in here. */
   matchMinutes?: number;
+  /** The division's `schedule_settings.config.stageMatchMinutes` (resolved by the page, like `matchMinutes`): a stage with its own
+   *  match length is overdue by that length in the run sheet's "Needs result" filter. */
+  stageMatchMinutes?: Readonly<Record<string, number>> | null;
   viewerPlan: ViewerPlan;
   /** Spec 2026-09-30 §2 (T6) — each fixture with a stream session up, as a person reads it (`openStreamStates`, read by
    *  the division page for an organiser). Each run-sheet row shows a "● Live" / "● Waiting for phone" chip linking to
@@ -620,7 +632,7 @@ const ADHOC_STAGE_KINDS = new Set(["league", "group"]);
  *
  * So `orgTz` arrives as a PROP instead, resolved server-side by the division
  * page exactly as the schedule page already resolves it for the board
- * (`resolveVenueTz(null, page.org.timezone)`). That keeps the governing clock
+ * (`resolveVenueTz(page.org.timezone)`). That keeps the governing clock
  * correct without widening this wire — the alternative (adding `orgTz` to the
  * response) means editing api-v1/schemas/, usecases/schedule/ and the exact-key
  * assertion in `schedule-settings-wire.test.ts`, for a value the rendering
@@ -744,7 +756,7 @@ function scrollIntoViewIfHidden(el: HTMLElement) {
   el.scrollIntoView({ block: "nearest", behavior: reduce ? "auto" : "smooth" });
 }
 
-export function StagesPanel({ divisionId, competitionId, orgSlug, compSlug, divSlug, stages, fixtures, foldedRounds = NO_FOLDED_ROUNDS, entrantNames, entrantBadges, headlines, pools, activeEntrantIds, entrantSeeds, entrantSwissFirstRounds, venues = [], rosterDrift = {}, canEdit, canSettle, sportKey, variantKey = null, divisionConfig = {}, ruleDict, pointsDict, formatLockedStageIds = [], pinnedStagePoints = {}, stageTableRules = {}, tz, orgTz, canExport, matchMinutes = DEFAULT_MATCH_MINUTES, viewerPlan, streamStates, awaitingSettle, onlinePlay, kickoffs, onlineAwaitsStart = false, arbiterHref = null, matchDayHref = null, rulesStrip, initialOpenPanels, attentionStageIds, divisionStatus, swissRoundControls, entrantStatuses, swissCutDrift, knockoutCutDrift, tableCutDrift, knockoutWaiting = [], tableWaiting = [], tableLatePools = null, drawSeeds = {}, crossPoolDraws = {}, thirdPlaceDropped = [], startedKnockoutStageIds = [], resetLockedStageIds = [], finalPlaces = {}, proposalStatus = NO_PROPOSALS }: Props) {
+export function StagesPanel({ divisionId, competitionId, orgSlug, compSlug, divSlug, stages, fixtures, foldedRounds = NO_FOLDED_ROUNDS, entrantNames, entrantBadges, headlines, pools, activeEntrantIds, entrantSeeds, entrantSwissFirstRounds, venues = [], rosterDrift = {}, canEdit, canSettle, sportKey, variantKey = null, divisionConfig = {}, ruleDict, pointsDict, formatLockedStageIds = [], pinnedStagePoints = {}, stageTableRules = {}, tz, orgTz, canExport, matchMinutes = DEFAULT_MATCH_MINUTES, stageMatchMinutes, viewerPlan, streamStates, awaitingSettle, onlinePlay, kickoffs, onlineAwaitsStart = false, arbiterHref = null, matchDayHref = null, rulesStrip, initialOpenPanels, attentionStageIds, divisionStatus, swissRoundControls, entrantStatuses, swissCutDrift, knockoutCutDrift, tableCutDrift, knockoutWaiting = [], tableWaiting = [], tableLatePools = null, drawSeeds = {}, crossPoolDraws = {}, thirdPlaceDropped = [], startedKnockoutStageIds = [], resetLockedStageIds = [], finalPlaces = {}, proposalStatus = NO_PROPOSALS }: Props) {
   const msg = useMsg();
   // Owner-approved redesign, "Option A" (Task 10 follow-up) — the stage
   // card body's fixtures-progress summary, below. `useMsgPlural`, the
@@ -1000,6 +1012,18 @@ export function StagesPanel({ divisionId, competitionId, orgSlug, compSlug, divS
   const pickFilter = (next: RunSheetFilter) => {
     setSearch("");
     setFilter(next);
+  };
+  // Task 22: the round filter, a second axis beside the chips - ONE stage's round (a round number alone is shared by every stage). It
+  // follows the chips' rule with the search: picking a round clears the search, typing a search clears the round (the search reads the
+  // whole division).
+  const [round, setRound] = useState<RunSheetRoundPick | null>(null);
+  const pickRound = (next: RunSheetRoundPick | null) => {
+    setSearch("");
+    setRound(next);
+  };
+  const typeSearch = (next: string) => {
+    setSearch(next);
+    if (next.trim() !== "") setRound(null);
   };
   // #281: a stage's rows for the searched names, folded rounds included. A stable identity (the sheet re-asks on a new one), asked
   // in slices so a long list of names stays inside the request line's limit.
@@ -1441,6 +1465,11 @@ export function StagesPanel({ divisionId, competitionId, orgSlug, compSlug, divS
   // #281: the entrants whose name holds what was typed (accent and case blind), or null while the box is empty.
   const query = search.trim();
   const runSheetSearch = query === "" ? null : { query, ids: new Set(teamSuggestions(entrantNames, query, Infinity).map((t) => t.id)) };
+  // Task 22: the rounds each stage has - shipped rows and folded tallies - for the filter beside the chips, said as the stage's own bars say
+  // them. A pick whose round is gone after a refresh reads as every round.
+  const roundGroups = roundFilterGroups(msg, stages, fixtures, foldedRounds);
+  const activeRound =
+    round !== null && roundGroups.some((g) => g.stageId === round.stageId && g.options.some((o) => o.round === round.round)) ? round : null;
   const runSheetProps = {
     blocks: runSheetBlocks,
     stages,
@@ -1448,6 +1477,7 @@ export function StagesPanel({ divisionId, competitionId, orgSlug, compSlug, divS
     orgTz,
     nowMs,
     matchMinutes,
+    stageMatchMinutes,
     entrantNames,
     // W3 T15 ruling 2: a DISQUALIFIED entrant's cascade walkover is worded as the disqualification on every row (merge with
     // Match Day #1103: the division-wide mount that carried it is gone; each stage card's sheet spreads these props).
@@ -1462,6 +1492,7 @@ export function StagesPanel({ divisionId, competitionId, orgSlug, compSlug, divS
     filter,
     onFilter: pickFilter,
     search: runSheetSearch,
+    round: activeRound,
     searchRounds,
     // #281: a board sport's rows say their board (the round panel's own "Board {n}" number).
     showBoardNo: sportKey === "boardgame",
@@ -1504,16 +1535,20 @@ export function StagesPanel({ divisionId, competitionId, orgSlug, compSlug, divS
       today: dayKeyInTz(nowMs, tz),
       nowMs,
       matchMinutes,
+      stageMatchMinutes,
       streamStates,
       onlinePlay,
       kickoffs,
       searchIds: runSheetSearch?.ids,
+      round: activeRound,
     }) ||
     // A folded round keeps its bar under All, and under Unscheduled while it holds an unscheduled match (`foldedRoundShows`).
     // Under a name search (#281) its rows are not here yet, so a found name may play in it.
     (runSheetSearch !== null
       ? runSheetSearch.ids.size > 0 && foldedRounds.length > 0
-      : (filter === "all" && foldedRounds.length > 0) || (filter === "unscheduled" && foldedUnscheduled > 0));
+      : (filter === "all" && foldedRounds.some((r) => activeRound === null || (r.stageId === activeRound.stageId && r.round === activeRound.round))) ||
+        (filter === "unscheduled" &&
+          foldedRounds.some((r) => (activeRound === null || (r.stageId === activeRound.stageId && r.round === activeRound.round)) && r.unscheduled > 0)));
 
   // #170: the bar's own buttons. Division rules only once the card has folded into it; Documents whenever exports are on.
   const rulesToggle = rulesStrip !== undefined && rulesFold;
@@ -1672,13 +1707,17 @@ export function StagesPanel({ divisionId, competitionId, orgSlug, compSlug, divS
               tz={tz}
               nowMs={nowMs}
               matchMinutes={matchMinutes}
+              stageMatchMinutes={stageMatchMinutes}
               onlinePlay={onlinePlay}
               kickoffs={kickoffs}
               filter={filter}
               onFilter={pickFilter}
               foldedUnscheduled={foldedUnscheduled}
               query={search}
-              onQuery={setSearch}
+              onQuery={typeSearch}
+              rounds={roundGroups}
+              round={activeRound}
+              onRound={pickRound}
             >
               {barTools}
             </RunSheetFilterBar>
@@ -2559,20 +2598,17 @@ export function StagesPanel({ divisionId, competitionId, orgSlug, compSlug, divS
                       </p>
                     )}
                     {drift.unplaced.length > 0 && (
-                      <p
-                        className={
-                          swissAwaitingPairing(stage.kind, drift)
-                            ? "mt-1 text-xs text-slate-700"
-                            : "mt-1 text-xs text-amber-800"
-                        }
-                      >
-                        {msg(
+                      // #283: past ten names the count shows and the names fold (`FoldedNames`); ten or fewer read as they always did.
+                      <FoldedNames
+                        testId="roster-drift-unplaced"
+                        className={swissAwaitingPairing(stage.kind, drift) ? "text-xs text-slate-700" : "text-xs text-amber-800"}
+                        label={msg(
                           swissAwaitingPairing(stage.kind, drift)
                             ? "progression.rosterDrift.swissLabel"
                             : "progression.rosterDrift.unplacedLabel",
-                        )}{" "}
-                        {drift.unplaced.map((e) => e.display_name).join(", ")}
-                      </p>
+                        )}
+                        names={drift.unplaced.map((e) => e.display_name)}
+                      />
                     )}
                     {(drift.vacantLines ?? 0) > 0 && (
                       <p className="mt-1 text-xs text-amber-800" data-testid="roster-drift-vacant">
@@ -3863,6 +3899,12 @@ function StageRulesArea({
             ruleDict={ruleDict}
           />
           <DecidersNotice module={sportModule} kind={kind} resolved={resolved} />
+          {/* A stage that plays its own format may take longer or shorter: its match length is set with the schedule settings. */}
+          {overridden && (
+            <p className="text-xs text-slate-500" data-testid="stage-match-length-review">
+              {msg("stage.matchLength.review")}
+            </p>
+          )}
           {!readOnly && (
             <div className="flex flex-wrap items-center gap-3">
               <button

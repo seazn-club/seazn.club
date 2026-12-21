@@ -16,6 +16,7 @@ import type { ScheduleCopy, ScheduleWatchCopy } from "@/components/public-site/s
 import { DEPARTED_STATUS_CHIPS } from "@/components/public-site/standings-table";
 import { sitsOutByRound, sitsOutByesOf } from "@/lib/sits-out";
 import type { PagedScheduleCopy } from "@/lib/schedule-paging";
+import { SEARCH_LABEL_KEYS, SEARCH_NONE_KEYS, type EntrantNoun } from "@/lib/standings-display";
 
 /**
  * @param dict the PUBLIC dictionary, in the org's locale.
@@ -102,11 +103,12 @@ export function publicSitsOutLines(
 
 /** W5 follow-ups C: the paged Schedule's and the hub's paged Matches tab's own words (`PagedScheduleCopy`), from the PUBLIC
  *  dictionary in the org's locale. */
-export function pagedScheduleCopy(dict: Dict): PagedScheduleCopy {
+export function pagedScheduleCopy(dict: Dict, noun: EntrantNoun = "team"): PagedScheduleCopy {
   return {
-    searchLabel: t(dict, "paging.search.label"),
+    // The search box asks for who is competing - a player, a pair, an entrant - as the table's name column does (`entrantNounOf`).
+    searchLabel: t(dict, SEARCH_LABEL_KEYS[noun]),
     searchClear: t(dict, "paging.search.clear"),
-    searchNone: t(dict, "paging.search.none"),
+    searchNone: t(dict, SEARCH_NONE_KEYS[noun]),
     searchShowing: t(dict, "paging.search.showing"),
     searchNoMatches: t(dict, "paging.search.noMatches"),
     filterLabel: t(dict, "paging.filter.label"),

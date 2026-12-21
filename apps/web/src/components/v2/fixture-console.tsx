@@ -395,7 +395,7 @@ interface Props {
     id: string;
     status: string;
     scheduled_at: string | null;
-    /** Venue zone (schedule_settings.tz) so the kick-off shows venue time. */
+    /** The organisation's time zone (else UTC), so the kick-off shows the one clock every page reads. */
     scheduled_tz?: string;
     /** P9 pass 3c-2: derived from venue_id/court_id (courts/venues), not the
      *  frozen free-text venue/court_label columns. */

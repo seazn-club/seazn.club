@@ -307,7 +307,7 @@ async function resolveDivisionScope(
     if (division.schedule_locked === true) {
       throw new HttpError(
         409,
-        "the division schedule is frozen — unfreeze it to plan with AI",
+        "the division schedule is locked — unlock it to plan with AI",
         "SCHEDULE_LOCKED",
       );
     }
@@ -317,7 +317,7 @@ async function resolveDivisionScope(
     return {
       competitionId: division.competition_id,
       divisions: [{ id: divisionId, name: division.name }],
-      orgTz: resolveVenueTz(null, division.org_tz),
+      orgTz: resolveVenueTz(division.org_tz),
       fixtureCount: n,
       chosenRungs: [input.rung],
       rateLimitKey: `ai-plan:${divisionId}`,
@@ -370,7 +370,7 @@ async function resolveCompetitionScope(
       if (row.schedule_locked === true) {
         throw new HttpError(
           409,
-          `the schedule for division "${row.name}" is frozen — unfreeze it to plan with AI`,
+          `the schedule for division "${row.name}" is locked — unlock it to plan with AI`,
           "SCHEDULE_LOCKED",
         );
       }
@@ -384,7 +384,7 @@ async function resolveCompetitionScope(
     return {
       competitionId,
       divisions: kept.map((id) => ({ id, name: byId.get(id)!.name })),
-      orgTz: resolveVenueTz(null, rows[0]?.org_tz ?? null),
+      orgTz: resolveVenueTz(rows[0]?.org_tz ?? null),
       fixtureCount: kept.reduce((n, id) => n + byId.get(id)!.movable, 0),
       chosenRungs: kept.map((id) => input.rung_overrides?.[id]),
       rateLimitKey: `ai-plan-competition:${competitionId}`,

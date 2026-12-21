@@ -73,9 +73,10 @@ const config = (courts: string[]): BoardConfig => ({
 });
 
 const gridProps = {
+  tz: "UTC",
   day: "2026-08-10",
   slots: [Date.parse("2026-08-10T11:00:00.000Z")],
-  slotMinutes: 30,
+  rowMinutes: 30 as const,
   fixtures: [],
   entrantNames: {},
   divisionNames: {},
@@ -167,7 +168,8 @@ describe("the move panel's label is the noun, not the English label it was hande
             entrantNames={{}}
             feedLabels={{}}
             venueCap={label(noun)}
-            boardConfig={{ config: config(["Court 1"]), orgTz: "UTC" }}
+            orgTz="UTC"
+            rowMinutes={15}
             onMove={() => {}}
             onRemove={() => {}}
             onClose={() => {}}
@@ -183,7 +185,7 @@ describe("the move panel's label is the noun, not the English label it was hande
   });
 });
 
-describe("the Courts tab: heading, description and remove button speak the locale's noun", () => {
+describe("the Courts tab: headings, description and search box speak the locale's noun", () => {
   it("every noun x locale", () => {
     let checked = 0;
     for (const noun of VENUE_NOUNS) {
@@ -195,20 +197,24 @@ describe("the Courts tab: heading, description and remove button speak the local
             canEdit
             venueCap={label(noun)}
             venues={orgVenues()}
+            constraintsAllowed
             onSaved={() => {}}
             onError={() => {}}
           />,
           dict,
           l,
         );
-        // The heading is the capitalised plural, on its own.
-        expect(html, `${noun}/${l} heading`).toContain(`<span class="label">${word(dict, noun, "plural")}</span>`);
+        // The "in use" heading leads with the capitalised plural and the count (two courts are picked).
+        const inUse = fill(REC(dict)["courtPicker.selected"], { venues: word(dict, noun, "plural"), n: 2 });
+        expect(html, `${noun}/${l} heading`).toContain(`>${inUse}</h3>`);
         // The description reads the lowercase plural mid-sentence.
-        const desc = html.match(/<p class="mb-2 text-xs text-slate-400">([^<]*)<\/p>/)?.[1] ?? "";
-        expect(desc, `${noun}/${l} description`).toContain(lower(dict, noun, "plural"));
-        // The remove button reads the lowercase singular and the 1-based position.
-        const remove = fill(REC(dict)["boardset.removeVenue"], { venue: lower(dict, noun, "singular"), n: 1 });
-        expect(html, `${noun}/${l} remove`).toContain(`aria-label="${remove}"`);
+        const desc = fill(REC(dict)["boardset.venuesDesc"], { venue: lower(dict, noun, "plural") });
+        expect(html, `${noun}/${l} description`).toContain(`>${desc}</p>`);
+        // The pick heading and the search box read the lowercase plural and singular.
+        const pick = fill(REC(dict)["courtPicker.pick"], { venues: lower(dict, noun, "plural") });
+        expect(html, `${noun}/${l} pick`).toContain(`>${pick}</h3>`);
+        const search = fill(REC(dict)["courtPicker.search"], { venue: lower(dict, noun, "singular") });
+        expect(html, `${noun}/${l} search`).toContain(`aria-label="${search}"`);
         checked++;
       }
     }

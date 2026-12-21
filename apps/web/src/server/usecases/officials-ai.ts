@@ -1,4 +1,5 @@
 import "server-only";
+import { matchLengths } from "@/lib/stage-match-length";
 // v4 AI Schedule Architect — Phase B (officials architect), design/v4/03 §2,§7.
 //
 // buildOfficialsPack assembles ONE deterministic, JSON-serialisable context pack
@@ -113,18 +114,15 @@ export interface OfficialsPackOfficial {
 
 export interface OfficialsPack {
   /**
-   * `tz` is the DIVISION zone — display metadata, the offset every timestamp in
-   * this pack is rendered with, and nothing else.
+   * `tz` is the zone every timestamp in this pack is rendered with: the organisation's, as `org_tz`.
    *
    * `org_tz` is the ORGANISATION zone (#397, design §2.1): the governing clock
    * for every calendar-day decision — the engine's `maxPerDay` cap, `per_day`
    * fairness, the referee's max_per_day recount and the blackout-date check.
-   * The two are equal unless the division overrides `schedule_settings.tz`;
-   * where they differ, day math must use `org_tz` or two divisions of one
-   * competition disagree about which Saturday a fixture is on (#448).
+   * The two are equal: a division has no zone of its own. Day math reads `org_tz`.
    */
   division: { id: string; name: string; sport: string; tz: string; org_tz: string };
-  /** Fixed match length — the referee derives each fixture's end from this. */
+  /** The match length the referee derives each fixture's end from: the longest of the stages in the pack. */
   match_minutes: number;
   policy: AssignPolicy;
   fixtures: OfficialsPackFixture[];
@@ -166,9 +164,10 @@ export async function buildOfficialsPack(
     if (!division) throw new HttpError(404, "division not found");
 
     const settings = await loadSettings(tx, divisionId);
-    const tz = settings.displayTz; // display/rendering only
-    const orgTz = settings.orgTz; // governing clock for every day bucket (#448)
-    const matchMinutes = settings.config.matchMinutes;
+    const orgTz = settings.orgTz; // the one clock: every day bucket (#448) and every rendered time
+    const tz = orgTz;
+    // Each match runs as long as its stage says (a stage can have a length of its own).
+    const lengths = matchLengths(settings.config);
 
     // Officials roster (soft context). An empty roster cannot be planned.
     const officialRows = await loadOfficialsWithEntrants(tx);
@@ -291,7 +290,7 @@ export async function buildOfficialsPack(
     const engineFixtures: OfficialFixture[] = fixtures.map((x) => ({
       id: x.f.id,
       startAt: x.startMs,
-      endAt: x.startMs + matchMinutes * MS_PER_MIN,
+      endAt: x.startMs + lengths.of(x.f.stage_id) * MS_PER_MIN,
       ...(x.court !== null ? { court: x.court } : {}),
       ...(x.f.pool_id !== null ? { poolId: x.f.pool_id } : {}),
       divisionId,
@@ -437,7 +436,8 @@ export async function buildOfficialsPack(
         tz,
         org_tz: orgTz,
       },
-      match_minutes: matchMinutes,
+      // The referee reads one length for the whole pack: the longest of the stages in it, so no overlap goes unseen.
+      match_minutes: lengths.longest(fixtures.map((x) => x.f.stage_id)),
       policy: opts.policy,
       fixtures: packFixtures,
       officials: packOfficials,
@@ -566,9 +566,8 @@ export function refereeOfficialsPlan(
 
   const onBlackout = (o: OfficialsPackOfficial, f: OfficialsPackFixture): boolean =>
     // The ORG calendar day, same key the maxPerDay recount uses (#448). Slicing
-    // `start_at` would read the DIVISION's day, which differs whenever a
-    // division overrides schedule_settings.tz — and would put this check and
-    // the recount back on two different calendars.
+    // `start_at` would read the UTC day, which differs from the org's — and
+    // would put this check and the recount back on two different calendars.
     o.blackout_dates.includes(dayOf(f));
   const busyOverlap = (o: OfficialsPackOfficial, f: OfficialsPackFixture): boolean => {
     const fStart = new Date(f.start_at).getTime();

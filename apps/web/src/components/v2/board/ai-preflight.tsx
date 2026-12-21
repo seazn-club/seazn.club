@@ -3,14 +3,14 @@
 // Pre-flight readiness card + last-run recall (v4 Task 12, design/v4/03 §3).
 //
 // Pre-flight shows the organiser exactly what the AI will see before they run —
-// courts, session windows, blackouts, constraints, movable fixtures, officials
-// roster + availability, pinned count. Each row reads with the console's
+// courts, session windows, blackouts, constraints, movable fixtures, pinned
+// count. Each row reads with the console's
 // semantic state palette (02 §1): teal ✓ = ready, amber ⚠ = a gap, neutral • =
 // informational. Warn rows carry a deep link to go fix the gap and, on click,
 // fire `ai_preflight_gap_fixed`. Per decision 10 the card NEVER blocks the run —
 // gaps are links, not gates.
 //
-// Presentational only: the console owns the network (officials roster + ai-last)
+// Presentational only: the console owns the network (ai-last)
 // and passes derived numbers down, so this file has no fetches of its own.
 import { useMsg, useLocale, usePlural } from "@/components/i18n/dict-provider";
 import { track, EVENTS } from "@/lib/analytics";
@@ -26,14 +26,9 @@ export interface PreflightInput {
   constraintsSet: boolean;
   movable: number;
   pinned: number;
-  /** Roster size; null while the officials fetch is still in flight. */
-  officials: number | null;
-  /** Officials with at least one blackout date (M in "N officials, M with …"). */
-  officialsBlackout: number;
   /** Deep links (current schedule page + a tab query). */
   settingsHref: string;
   courtsHref: string;
-  officialsHref: string;
 }
 
 interface Row {
@@ -90,21 +85,7 @@ export function AiPreflight(input: PreflightInput) {
       : { key: "movable", label: msg("board.ai.preflight.movableLabel"), tone: "warn", detail: msg("board.ai.preflight.warnMovable") },
   );
 
-  // 6 · Officials roster + availability (checking → ok/warn).
-  if (input.officials === null) {
-    rows.push({ key: "officials", label: msg("board.ai.preflight.officialsLabel"), tone: "info", detail: msg("board.ai.preflight.officialsChecking") });
-  } else if (input.officials > 0) {
-    const count = plural("board.ai.preflight.officialsCount", input.officials);
-    const detail =
-      input.officialsBlackout > 0
-        ? `${count}, ${msg("board.ai.preflight.officialsBlackout", { count: input.officialsBlackout })}`
-        : count;
-    rows.push({ key: "officials", label: msg("board.ai.preflight.officialsLabel"), tone: "ok", detail });
-  } else {
-    rows.push({ key: "officials", label: msg("board.ai.preflight.officialsLabel"), tone: "warn", detail: msg("board.ai.preflight.warnOfficials"), href: input.officialsHref, linkLabel: msg("board.ai.preflight.linkOfficials") });
-  }
-
-  // 7 · Pinned (informational).
+  // 6 · Pinned (informational).
   rows.push({
     key: "pinned",
     label: msg("board.ai.preflight.pinnedLabel"),

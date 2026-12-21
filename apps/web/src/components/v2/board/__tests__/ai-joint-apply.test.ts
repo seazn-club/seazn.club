@@ -44,6 +44,7 @@ const slot = (id: string, hour: number, court: string) => ({
  *  that reuses one division's token for both, or collapses the two lists, is
  *  visible rather than coincidentally right. */
 const input = (over: Partial<JointApplyInput> = {}): JointApplyInput => ({
+  tz: "UTC",
   competitionId: "c1",
   divisions: [
     { divisionId: "d1", expectedSeq: 4, assignments: [slot("f1", 9, "Court 1"), slot("f2", 10, "Court 1")] },

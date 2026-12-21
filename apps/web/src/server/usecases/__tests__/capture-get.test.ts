@@ -284,7 +284,7 @@ describe.skipIf(!HAS_DB)("getCode — each field from its §6.4 source", () => {
     expect(checked).toBe(4);
   });
 
-  it("venueTimezone: the V305 lane — division override, else the org's timezone, else UTC", async () => {
+  it("venueTimezone: the organisation's timezone, else UTC — a division row that holds another zone is not read", async () => {
     const r = await captureRig();
     expect((await get(r, null)).venueTimezone).toBe("UTC");
     await sql`update organizations set timezone = 'Europe/Paris' where id = ${r.auth.orgId}`;
@@ -292,7 +292,7 @@ describe.skipIf(!HAS_DB)("getCode — each field from its §6.4 source", () => {
     const [{ division_id }] = await sql<{ division_id: string }[]>`select division_id from fixtures where id = ${r.fixtureId}`;
     await sql`insert into schedule_settings (division_id, org_id, tz) values (${division_id}, ${r.auth.orgId}, 'Asia/Kolkata')
               on conflict (division_id) do update set tz = excluded.tz`;
-    expect((await get(r, null)).venueTimezone).toBe("Asia/Kolkata");
+    expect((await get(r, null)).venueTimezone).toBe("Europe/Paris");
   });
 
   it("scheduledStart: the fixture's scheduled_at as epoch seconds; inside the near window the cadence is POLL_NEAR_SECONDS", async () => {

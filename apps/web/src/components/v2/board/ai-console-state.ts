@@ -1,11 +1,13 @@
 // AI schedule console — pure state machine (v4 Task 11, design/v4/00-03).
 //
-// The console is a four-step wizard over the two-phase AI architect: write a
-// brief, review the engine-verified schedule proposal, optionally assign
-// officials, then apply. This module is deliberately React-free so the gating
-// (you can't reach officials without a schedule plan; apply is reachable
-// straight from schedule; an error never discards the proposal you're looking
-// at) is unit-testable in isolation. Tasks 12–16 consume these types verbatim.
+// The console is a three-step wizard over the AI architect: write a brief (ask),
+// read the engine-verified schedule proposal (response), then apply it. The
+// officials step (Phase B) still exists in the reducer but is switched off for
+// organisers, see `AI_OFFICIALS_STEP`. This module is deliberately React-free so
+// the gating (you can't reach officials without a schedule plan; apply is
+// reachable straight from schedule; an error never discards the proposal you're
+// looking at) is unit-testable in isolation. Tasks 12–16 consume these types
+// verbatim.
 import type {
   AiPlanResponse,
   AiOfficialsPlanResponse,
@@ -17,6 +19,27 @@ import { isUndoRefusalCode, undoRefusalKey, undoRefusalText } from "@/lib/undo-r
 import type { ApplyOutcome } from "./ai-apply";
 
 export type AiStep = "brief" | "schedule" | "officials" | "apply";
+
+/**
+ * Owner, 2026-12-06: AI scheduling is ask, response, apply, with no officials
+ * step "for now". Off means the stepper lists three steps and nothing the
+ * organiser can press leads to the officials step. The reducer still accepts
+ * `"officials"`, and its component, its use case and their tests stay.
+ *
+ * Turning it back on takes more than flipping this constant: the response step
+ * (`ScheduleStep` in ai-console.tsx) now has only a "Continue to apply" button
+ * and does not read it, so the "Assign officials" button and its
+ * `board.ai.next.officials` string (removed from all four dictionaries) have to
+ * come back, and the "Before you run" officials row (ai-preflight.tsx) is gone
+ * too. The apply step shows the officials lines and buttons by itself once an
+ * officials draft exists.
+ */
+export const AI_OFFICIALS_STEP = false;
+
+/** The steps the stepper lists, in order. */
+export function aiSteps(): AiStep[] {
+  return AI_OFFICIALS_STEP ? ["brief", "schedule", "officials", "apply"] : ["brief", "schedule", "apply"];
+}
 export type AiRunState =
   | "idle"
   | "running"
@@ -342,7 +365,7 @@ export function aiConsoleReducer(s: AiConsoleState, a: AiConsoleAction): AiConso
           : {};
       // Brief is always reachable (go back and re-brief). Every downstream step
       // needs a schedule plan to exist — including apply, which is reachable
-      // from schedule with officials skipped.
+      // straight from schedule.
       if (a.step === "brief") return { ...s, ...cleared, step: "brief" };
       if (!s.schedulePlan) return s; // gated no-op
       return { ...s, ...cleared, step: a.step };

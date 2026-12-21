@@ -9,6 +9,7 @@ import { useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import { TimezoneCombobox } from "@/components/ui/timezone-combobox";
 import { useMsg } from "@/components/i18n/dict-provider";
+import { saveOrgTimezone } from "@/lib/org-timezone-client";
 
 export function OrgTimezone({
   orgId,
@@ -39,15 +40,7 @@ export function OrgTimezone({
     setBusy(true);
     setError(null);
     try {
-      const res = await fetch(`/api/orgs/${orgId}`, {
-        method: "PATCH",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ timezone: value === "" ? null : value }),
-      });
-      if (!res.ok) {
-        const d = await res.json().catch(() => ({}));
-        throw new Error(d.error ?? msg("settings.saveFailed"));
-      }
+      await saveOrgTimezone(orgId, value === "" ? null : value, msg("settings.saveFailed"));
       setSaved(value);
       router.refresh();
     } catch (err) {

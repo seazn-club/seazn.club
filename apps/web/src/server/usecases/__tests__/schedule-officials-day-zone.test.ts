@@ -1,17 +1,13 @@
 // An official's blackout is a CALENDAR DAY, so the query that matches it to a
-// fixture must bucket on the governing clock — `settings.orgTz` — and not on
-// `settings.displayTz`.
+// fixture must bucket on the organisation's clock — `settings.orgTz`.
 //
-// The two are different objects for a reason (`ScheduleSettingsOut`'s own
-// docstring: "DISPLAY ONLY. Never use it to decide which calendar day something
-// is on"), and they diverge exactly when a division carries the V305 venue
-// override. `displayTz` is division-override → org → UTC; `orgTz` is org → UTC,
-// deliberately ignoring the override so two divisions of one competition cannot
-// disagree about what day it is.
+// A division has no zone of its own (owner, 2026-12-15), so a `tz` sent with the
+// settings (the API still accepts one) or an old row's stored zone must never
+// move which day a fixture is on.
 //
-// THE FIXTURE HERE MAKES THEM DISAGREE, which is the whole point: a test where
-// the two zones match proves nothing, because every spelling passes it. Org is
-// Europe/London, the division overrides to America/New_York, and the fixture is
+// THE FIXTURE HERE MAKES THE TWO ZONES DISAGREE, which is the whole point: a test where
+// they match proves nothing, because every spelling passes it. Org is
+// Europe/London, the division is sent America/New_York, and the fixture is
 // at 02:00Z on 10 August 2026 — 03:00 on the 10th in London, 22:00 on the NINTH
 // in New York. So:
 //

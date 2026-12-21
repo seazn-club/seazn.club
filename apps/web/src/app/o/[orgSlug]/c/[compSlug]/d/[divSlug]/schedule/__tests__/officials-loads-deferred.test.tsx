@@ -14,11 +14,7 @@
 // `officialsMeta` in the same file was already gated on `tab === "officials"`,
 // so these three were the outliers, not a deliberate exception.
 //
-// Blackouts are the exception to the exception: the board's AI preflight line
-// ("N with blackout dates" — ai-preflight.tsx:99) is fed by
-// `ScheduleBoard.officialsWithBlackout`, which is derived from this list. So
-// blackouts load on board AND officials; the roster and the busy read load on
-// officials only. That split is asserted below in both directions.
+// Blackouts, the roster and the busy read all load on the Officials tab only.
 //
 // No jsdom in this workspace, and ScheduleBoard is a client component with
 // hooks — so this calls the server component and walks the returned element
@@ -74,8 +70,7 @@ const OFFICIALS = [
     invite_pending: true,
   },
 ];
-// Two DISTINCT officials, three rows: the board prop is a distinct-id count, so
-// a test with one row per official could not tell `.length` from `new Set(…)`.
+// Two officials, three rows.
 const BLACKOUTS = [
   { official_id: "off-1", date: "2026-09-01", note: null },
   { official_id: "off-1", date: "2026-09-02", note: null },
@@ -130,10 +125,29 @@ vi.mock("@/lib/currency-server", () => ({ preferredCurrency: vi.fn(async () => "
 // `withTenant` serves the feed-row read and the officials marks/reports block;
 // neither is what this test is about, so both get an empty tagged-template tx.
 const tx = () => Promise.resolve([]);
+// The print control's day and court lists (scorer sheets §4.4): not what this file tests.
+vi.mock("@/server/usecases/scorer-sheets", () => ({
+  listSheetDays: vi.fn(async () => []),
+  listSheetCourts: vi.fn(async () => []),
+}));
 vi.mock("@/lib/db", () => ({
   sql: () => Promise.resolve([]),
   withTenant: (_orgId: string, fn: (t: unknown) => unknown, opts?: TenantOpts) => tenantRunningPrelude(tx, fn, opts),
   statementCount: () => 0,
+}));
+
+// The division header's own reads (discipline, seed proposals, Start's field): the header is shared with the division page, and not
+// what this file tests.
+vi.mock("@/server/division-chrome", () => ({
+  readDisciplineOffer: vi.fn(async () => ({ rules: null, available: false, gated: false })),
+  loadDivisionChrome: vi.fn(async () => ({
+    disciplineAvailable: false,
+    bansToReview: 0,
+    pendingSeedProposals: 0,
+    activeEntrants: 0,
+    courts: 0,
+    entrantKind: "individual",
+  })),
 }));
 
 import DivisionSchedulePage from "../page";
@@ -179,20 +193,12 @@ describe("division schedule page defers officials loads to the officials tab", (
     });
   }
 
-  for (const tab of ["settings", "constraints", "history"]) {
-    it(`does not read blackouts on tab=${tab} either — only board needs the count`, async () => {
+  for (const tab of ["board", "settings", "constraints", "history"]) {
+    it(`does not read blackouts on tab=${tab} either`, async () => {
       await renderTab(tab);
       expect(spies.listOfficialBlackouts).not.toHaveBeenCalled();
     });
   }
-
-  it("still gives the board its blackout COUNT, which feeds the AI preflight line", async () => {
-    const board = find(await renderTab("board"), ScheduleBoard);
-    expect(board, "no ScheduleBoard rendered on tab=board").not.toBeNull();
-    expect(spies.listOfficialBlackouts).toHaveBeenCalledTimes(1);
-    // Distinct officials, not rows: BLACKOUTS has 3 rows across 2 officials.
-    expect((board!.props as { officialsWithBlackout: number }).officialsWithBlackout).toBe(2);
-  });
 
   it("still gives the officials tab the roster, the blackouts and the busy rows", async () => {
     const panel = find(await renderTab("officials"), OfficialsPanel);

@@ -17,12 +17,14 @@
 // which is the SAME popover as the tie note, one per rank cell. Every word is
 // the builder's (`buildQualificationView`). Without it the table renders
 // exactly as it did before (pinned by a captured golden).
+import type { ReactElement } from "react";
 import { isLevelTable, rankText, type StandingsRow } from "@seazn/engine/competition";
 import type { MetricSpecLike } from "@/lib/public-site";
 import type { Dict } from "@/lib/i18n-constants";
 import { t, type TKey } from "@/lib/i18n-runtime";
 import { formatPublicInstant } from "@/lib/public-date-locale";
 import {
+  NAME_HEADER_KEYS,
   cellText,
   columnHeader,
   derivedText,
@@ -42,7 +44,20 @@ import { withdrawalNoteText, type WithdrawalNote } from "@/lib/table-withdrawal-
 import { AmericanoTieLine, TableFootnotes } from "./table-footnotes";
 import { byesOf, creditMarker, isPlayerTable, isSharedPlace } from "@/lib/americano-public-table";
 import { adjustmentNoteText, type AdjustmentNote } from "@/lib/points-adjustment-note";
+import {
+  FIND_ENTRANT_KEYS,
+  SEARCH_LABEL_KEYS,
+  SEARCH_NONE_KEYS,
+  arrangeStandings,
+  cutIndexAfterArranging,
+  entrantNounOf,
+  hasLeft,
+  jointPlaces,
+  waitingRow,
+} from "@/lib/standings-display";
+import { LIST_PAGE_SIZE } from "@/lib/visible-rows";
 import { EntityLogo } from "@/components/ui/entity-logo";
+import { PagedRows, PagedStandings, PagingControls, PagingMore, type PagingCopy } from "./standings-paging";
 import { StandingsPopover } from "./standings-popover";
 import { StandingsRowMarkers } from "./standings-row-markers";
 import { QualCutRow, QualLegend, QualMarker, QualPopoverBody, TieNoteText } from "./qualification-bits";
@@ -80,6 +95,9 @@ interface Props {
    *  status moves that judgement here, to `DEPARTED_STATUS_CHIPS`, where it is
    *  made once and can be checked against the product's whole vocabulary. */
   entrantStatuses?: Record<string, string>;
+  /** Task 17 (#122): entrant_id → `entrants.kind` (team / individual / pair), for the name column's word: Player over a division of
+   *  individuals, Pair over pairs, Entrant over a mix. Omit and the column is headed "Team" as it always was. */
+  entrantKinds?: Record<string, string>;
   caption?: string;
   /** The PUBLIC dictionary, in the language the page is read in: the org's on
    *  the public division page and the embed, the viewer's in the console. */
@@ -97,6 +115,9 @@ interface Props {
   /** The stage's kind (`stages.kind`): "swiss" spells the Swiss ladders (Buchholz, Cut-1, Sonneborn-Berger, Opp diff) in the
    *  table's own points format (`tableLayoutFor`); absent or any other kind prints the engine's text (owner Q2 is the Swiss table). */
   stageKind?: string;
+  /** The stage is complete (`stages.status === "complete"`): a tie the lots or the seeding settled reads the real places 1, 2, 3 and wears
+   *  the podium colours, not "=1" (owner, 2026-12-16, amending spec D6). Absent: the stage is still being played. */
+  stageComplete?: boolean;
   /** The locale and zone the page prints a date in (the lots note's "Drawn by lots on {date}"): the org's on the
    *  public page and the embed, the viewer's in the console. Absent: en, UTC. */
   locale?: string;
@@ -117,12 +138,14 @@ export function StandingsTable({
   entrantLogos,
   entrantColourSteps,
   entrantStatuses,
+  entrantKinds,
   caption,
   dict,
   qualification: qualificationIn,
   rules,
   swissFacts,
   stageKind,
+  stageComplete = false,
   locale = "en",
   tz = "UTC",
   withdrawalNotes,
@@ -131,12 +154,34 @@ export function StandingsTable({
   const msg = (key: TKey, vars?: Record<string, string | number>) => t(dict, key, vars);
   const layout = tableLayoutFor(rules, stageKind);
   const columns = tableColumns(metricSpecs, cascade, rows, layout);
-  const ranked = [...rows].sort((a, b) => (a.rank ?? 99) - (b.rank ?? 99));
+  const stored = [...rows].sort((a, b) => (a.rank ?? Number.MAX_SAFE_INTEGER) - (b.rank ?? Number.MAX_SAFE_INTEGER));
   // X-TB-6 (anti-goal 3): a table with no counted fixture is level — every rank the level dash, no leader row, no
   // medal, and no qualification marker, cut line or legend (nobody is through on a table nobody has played).
   const level = isLevelTable(rows);
+  // Task 18 (#285, #288, #311): what a SWISS table draws is not what it stores. The stored rows keep their order (the pairing and the
+  // cut read them); the view lists a late player no round has seated yet (0 points, no place) after the last active player, and
+  // whoever has left below everyone still playing, the places behind her closed up. A league or group keeps the stored order.
+  const rowIds = new Set(rows.map((r) => r.entrantId));
+  const waitingIds = new Set(
+    Object.entries(swissFacts ?? {})
+      .filter(([id, facts]) => facts.joinsRound !== undefined && !rowIds.has(id))
+      .map(([id]) => id),
+  );
+  const ranked = arrangeStandings(rows, {
+    swiss: stageKind === "swiss",
+    departed: (id) => hasLeft(entrantStatuses?.[id]),
+    waiting: [...waitingIds].map(waitingRow),
+  });
+  // Task 17 (#286): a row still tied after every step shares its class's place ("=1"); the stored rank stays the engine's.
+  // Once the stage is complete the places are the real ones and nothing is shared (`jointPlaces`).
+  const joint = level ? new Map<string, number>() : jointPlaces(ranked, stageComplete);
+  // Task 17 (#122): the name column's word, from who is competing; a caller that does not say keeps "Team".
+  const noun =
+    entrantKinds === undefined
+      ? "team"
+      : entrantNounOf(ranked.flatMap((r) => (entrantKinds[r.entrantId] === undefined ? [] : [entrantKinds[r.entrantId]!])));
   const qualification = level ? null : qualificationIn;
-  const leader = (row: StandingsRow) => !level && row.rank === 1;
+  const leader = (row: StandingsRow) => !level && row.rank === 1 && !joint.has(row.entrantId);
   // W7a T15 round 2 (N2, TEAM header): an americano/mexicano table - "Player" over the names, the credit mark, a Byes column before
   // Pts, a shared place printed "2=", and the ranking line under it (lib/americano-public-table.ts, the hub's view reads the same).
   const players = isPlayerTable(stageKind);
@@ -154,17 +199,25 @@ export function StandingsTable({
   };
   // Fixed-size cell for every rank so podium chips and plain numbers line up.
   const rankChip = (row: StandingsRow) => {
-    const rank = level ? undefined : row.rank;
+    const tiedPlace = level ? undefined : joint.get(row.entrantId);
+    const rank = level ? undefined : (tiedPlace ?? row.rank);
     return (
       <span
-        className={`inline-flex h-5 ${players ? "min-w-5 px-0.5" : "w-5"} items-center justify-center rounded-full font-display text-[12px] font-bold ${
-          rank && medal[rank] ? medal[rank] : "text-ink-muted"
+        className={`inline-flex h-5 ${players || tiedPlace !== undefined ? "min-w-5 px-0.5" : "w-5"} items-center justify-center rounded-full font-display text-[12px] font-bold ${
+          rank && tiedPlace === undefined && medal[rank] ? medal[rank] : "text-ink-muted"
         }`}
       >
         {level ? (
           <>
             <span aria-hidden="true">{rankText(row, true)}</span>
             <span className="sr-only">{msg("table.level")}</span>
+          </>
+        ) : tiedPlace !== undefined ? (
+          `=${tiedPlace}`
+        ) : waitingIds.has(row.entrantId) ? (
+          <>
+            <span aria-hidden="true">–</span>
+            <span className="sr-only">{msg("table.unranked")}</span>
           </>
         ) : players && isSharedPlace(row, rows) ? (
           `${rank}=`
@@ -229,6 +282,21 @@ export function StandingsTable({
     </StandingsPopover>
   );
 
+  // Task 22 (#278): a table of more than `LIST_PAGE_SIZE` rows gets a search box and "Show more" (an island, `standings-paging.tsx`);
+  // every row is still rendered here, so a reader with no script reads the whole table. The box asks for the noun the name column
+  // says (a player, a pair, an entrant), the words are this page's dictionary's.
+  const paged = ranked.length > LIST_PAGE_SIZE;
+  const pagingCopy: PagingCopy = {
+    label: msg(SEARCH_LABEL_KEYS[players ? "player" : noun]),
+    placeholder: msg(FIND_ENTRANT_KEYS[players ? "player" : noun]),
+    clear: msg("paging.search.clear"),
+    clearSearch: msg("paging.search.clearAll"),
+    none: msg(SEARCH_NONE_KEYS[players ? "player" : noun]),
+    more: msg("paging.list.more"),
+    showing: msg("paging.list.showing"),
+    matches: msg("paging.list.matches"),
+  };
+
   const region = (
     // `relative`: the containing block for the `.sr-only` column words in the
     // header. Left static, their containing block was `<body>`, outside this
@@ -251,7 +319,7 @@ export function StandingsTable({
         <thead>
           <tr className="border-b border-zinc-200 text-left text-[11px] uppercase tracking-wider text-ink-muted">
             <th scope="col" className="sticky left-0 z-10 w-12 bg-surface py-2.5 pl-4 pr-2 font-semibold">#</th>
-            <th scope="col" className="py-2.5 pr-3 font-semibold">{msg(players ? "table.player" : "table.team")}</th>
+            <th scope="col" className="py-2.5 pr-3 font-semibold">{msg(players ? "table.player" : NAME_HEADER_KEYS[noun])}</th>
             {columns.map((col) => {
               // The letters are what fits; the word is what a hover and a
               // screen reader get — a `<th>`'s text wins its accessible name,
@@ -273,19 +341,19 @@ export function StandingsTable({
             })}
           </tr>
         </thead>
-        <tbody>
-          {/* A FLAT list of rows — each entrant's, then the cut line after
-              place N — rather than a Fragment per entrant. With no cut the list
-              is exactly the rows it always was, so every row keeps its tree
-              position and every popover its `useId`: the no-cut table is
-              byte-for-byte what it was before qualification existed. */}
-          {ranked.flatMap((row, index) => {
+        {/* Task 22 (#278): above `LIST_PAGE_SIZE` rows the body is `PagedRows` - the same row nodes, those a search and "Show more" leave
+            drawn; at or below it the body is the plain `<tbody>` it always was. */}
+        {(() => {
+          // A FLAT list of rows — each entrant's, then the cut line after place N — rather than a Fragment per entrant. With no cut the
+          // list is exactly the rows it always was, so every row keeps its tree position and every popover its `useId`: the no-cut table
+          // is byte-for-byte what it was before qualification existed.
+          const items = ranked.map((row, index) => {
             const qual = qualification?.rows[row.entrantId] ?? null;
             // Never under the last row: there it says nothing, and it would
             // take `tr:last-child` — the upward-opening panel — from the last
             // entrant.
             const cut =
-              qualification && index === qualification.table.cutIndex - 1 && index < ranked.length - 1 ? (
+              qualification && index === cutIndexAfterArranging(qualification.table.cutIndex, stored, ranked) - 1 && index < ranked.length - 1 ? (
                 <QualCutRow key="qual-cut" colSpan={2 + columns.length + (players ? 1 : 0)} label={qualification.table.label} />
               ) : null;
             const tr = (
@@ -371,7 +439,7 @@ export function StandingsTable({
                     the fallback and a long word still breaks at a letter. */}
                 <th
                   scope="row"
-                  className={`py-2.5 pr-3 text-left font-medium max-md:min-w-[7.5rem] ${qual?.status === "out" ? "text-ink-muted" : "text-ink"}`}
+                  className={`py-2.5 pr-3 text-left font-medium max-md:min-w-[7.5rem] ${hasLeft(entrantStatuses?.[row.entrantId]) ? "text-zinc-500" : qual?.status === "out" ? "text-ink-muted" : "text-ink"}`}
                 >
                   <span className="max-md:flex max-md:min-w-0 max-md:items-center">
                     {entrantLogos && (
@@ -433,7 +501,7 @@ export function StandingsTable({
                       key={col.key}
                       className={`px-2.5 py-2.5 text-right tabular-nums last:pr-4 ${
                         col.key === "points"
-                          ? "font-display text-base font-bold text-accent-strong"
+                          ? `font-display text-base font-bold ${hasLeft(entrantStatuses?.[row.entrantId]) ? "text-zinc-500" : "text-accent-strong"}`
                           : "text-zinc-600"
                       }`}
                     >
@@ -449,9 +517,10 @@ export function StandingsTable({
                 })}
               </tr>
             );
-            return cut ? [tr, cut] : [tr];
-          })}
-        </tbody>
+            return { id: row.entrantId, nodes: cut ? [tr, cut] : [tr] };
+          });
+          return paged ? <PagedRows items={items} colSpan={2 + columns.length + (players ? 1 : 0)} /> : <tbody>{items.flatMap((item) => item.nodes)}</tbody>;
+        })()}
       </table>
     </div>
   );
@@ -462,18 +531,36 @@ export function StandingsTable({
   const adjustments = (adjustmentNotes ?? []).map((n) => adjustmentNoteText(n, msg, dateOf, locale));
   // W7a T15 round 2 (N2): an americano/mexicano table's ranking line (not on a level table: nothing is ranked yet).
   const tieLine = players && !level ? msg("table.americano.tieLine") : null;
-  if (!qualification && notes.length === 0 && adjustments.length === 0 && tieLine === null) return region;
+  // The search box above the table and "Show more" right under it, inside the one provider that holds the query and the page.
+  const framed = paged ? (
+    <>
+      <PagingControls />
+      {region}
+      <PagingMore />
+    </>
+  ) : (
+    region
+  );
+  const wrap = (inner: ReactElement) =>
+    paged ? (
+      <PagedStandings entries={ranked.map((r) => ({ id: r.entrantId, name: entrantNames[r.entrantId] ?? r.entrantId }))} copy={pagingCopy}>
+        {inner}
+      </PagedStandings>
+    ) : (
+      inner
+    );
+  if (!qualification && notes.length === 0 && adjustments.length === 0 && tieLine === null) return wrap(framed);
   // The legend sits under the box, outside its sideways scroll, so it wraps
   // to the page's width rather than the table's.
-  return (
+  return wrap(
     <div>
-      {region}
+      {framed}
       {/* One slot for both, as the hub's view: a further sibling would renumber every `useId` in the region above. */}
       <>
         {qualification ? <QualLegend legend={qualification.table.legend} /> : null}
         <TableFootnotes withdrawals={notes} adjustments={adjustments} />
         {tieLine !== null ? <AmericanoTieLine text={tieLine} testid="standings-americano-tie-line" /> : null}
       </>
-    </div>
+    </div>,
   );
 }

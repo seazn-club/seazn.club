@@ -12,9 +12,8 @@
 //    max(planned, end of the match before) — the match before counting every competition's planned matches on a shared court
 //    (§7 "Which courts", §7.1);
 //  - needs_you is the competition desk's own Needs-you list; results_owed its `result_missing` count;
-//  - "today" is decided per match, on the day `now` falls in that match's own zone: its division's venue zone, else the
-//    organisation's, else UTC (`resolveVenueTz`, the zone the desk's match_day phase reads the same division in — controller
-//    ruling I2). The view's `date` label stays the organisation's day;
+//  - "today" is decided per match, on the day `now` falls in the organisation's zone, else UTC (`resolveVenueTz`, the zone the
+//    desk's match_day phase reads the same division in — controller ruling I2). The view's `date` label is the same day;
 //  - an archived division is gone from the competition (as on the desk, which lists live divisions only): it adds no court, no
 //    queue row, no candidate and no count (I1) — and a match of it, in play or called, holds no court and no player, for any
 //    competition (spec 2026-12-01-match-day-blockers-design.md; every read is witnessed in match-day-blockers.test.ts);
@@ -126,6 +125,7 @@ import { createEntrants } from "../entrants";
 import { createStages, generateStageFixtures } from "../stages";
 import { createStagesOnLegacyOnline } from "./_legacy-online-stage";
 import { callFixtureToCourt, undoCall } from "../match-day-call";
+import { listCourtStreams } from "../court-streams";
 import { __setBoardReadHookForTests, competitionFixturesToday, findCourtForDivision, getMatchDay, matchDayCandidates } from "../match-day";
 import { loadFixtureMatchRules } from "../fixtures";
 import { putScheduleSettings } from "../schedule";
@@ -139,6 +139,7 @@ import {
   place,
   seedCompetition,
   seedDay,
+  setOrgZone,
   setStatus,
   type Comp,
   type Day,
@@ -402,6 +403,99 @@ describe.skipIf(!HAS_DB)("getMatchDay", () => {
     expect(queueOf(courtOf(view, c4))).toEqual([[f12.id, 120, 120]]);
     // Asked again, the same answer: a read.
     expect(await getMatchDay(day.auth, day.comp.id, at(0))).toEqual(view);
+  });
+
+  it("#93 — an event that picked no courts lists the courts its matches are on today, not every court of the organisation; with nothing on a court yet it lists them all", async () => {
+    const day = await seedDay();
+    const c4 = await addCourt(day, "hallB", "Court 4", 1);
+    const club = await otherCompetition(day, "Club Night", { courts: [] }); // picks none: the scheduler's "every court"
+    const ids = async () => (await getMatchDay(day.auth, club.id, at(0))).courts.map((c) => c.court_id);
+    // Nothing known about this event's courts yet: every court of the organisation, as before (Venue order, then court order).
+    expect(await ids()).toEqual([day.courts.c1, day.courts.c2, day.courts.c3, c4]);
+    // One match today, on Court 2: that is the event's court, and the only one.
+    const f = club.fixtures[0]!;
+    await place(day, f.id, 60, day.courts.c2);
+    const view = await getMatchDay(day.auth, club.id, at(0));
+    expect(view.courts.map((c) => c.court_id)).toEqual([day.courts.c2]);
+    expect(queueOf(courtOf(view, day.courts.c2))).toEqual([[f.id, 60, 60]]);
+  });
+
+  it("#93 — a match in play with no scoring for 24 hours holds no court: the board reads it free and a call onto it is taken; one scored minutes ago holds it", async () => {
+    const day = await seedDay();
+    const { p1, p2 } = pairs(day);
+    const club = await otherCompetition(day, "Club Night", { courts: [day.courts.c1] });
+    const left = club.fixtures[0]!;
+    await place(day, left.id, 0, day.courts.c1);
+    await setStatus(left.id, "in_play");
+    // Its last score: the state row's own clock (`match_states.updated_at`), the one the public pages and the hall TV read.
+    const lastScored = (ago: string) => sql`
+      insert into match_states (fixture_id, last_seq, state, summary, updated_at)
+      values (${left.id}, 1, '{}'::jsonb, ${sql.json({ headline: "1 - 0" })}, now() - ${ago}::interval)
+      on conflict (fixture_id) do update set updated_at = excluded.updated_at`;
+    const next = between(day.comp, p1, p2);
+
+    await lastScored("5 minutes");
+    expect(courtOf(await getMatchDay(day.auth, day.comp.id, at(10)), day.courts.c1)).toMatchObject({ state: "in_use_elsewhere", in_use_by: club.name });
+    await expect(callFixtureToCourt(day.auth, next.id, day.courts.c1, at(10))).rejects.toMatchObject({ code: "COURT_BUSY" });
+
+    await lastScored("25 hours");
+    expect(courtOf(await getMatchDay(day.auth, day.comp.id, at(10)), day.courts.c1)).toMatchObject({ state: "free", in_use_by: null, current: null });
+    await callFixtureToCourt(day.auth, next.id, day.courts.c1, at(10));
+    expect(courtOf(await getMatchDay(day.auth, day.comp.id, at(10)), day.courts.c1)).toMatchObject({ state: "called", current: { id: next.id } });
+  });
+
+  it("#93 — an idle match left in play lists no court and is no match on one: nothing picked lists every court, and it is still a result owed; scored again it holds its court, the earliest kick-off first", async () => {
+    const day = await seedDay();
+    const club = await otherCompetition(day, "Club Night", { courts: [] }); // picks none
+    await sql`update divisions set status = 'active' where id = ${club.divisionId}`;
+    // Two matches with no side in common (the same player cannot be in play twice), ordered by id: `hi` is the one the id order puts
+    // last, and the one that started first below.
+    const first = club.fixtures[0]!;
+    const other = club.fixtures.find((f) => ![first.home, first.away].some((e) => e === f.home || e === f.away));
+    expect(other, "premise: a match with no side in common").toBeDefined();
+    const [lo, hi] = [first, other!].sort((a, b) => (a.id < b.id ? -1 : 1));
+    // `hi` started three days ago on Court 2 and has been idle five: in play, and on no court for the list.
+    await place(day, hi.id, -3 * 24 * 60, day.courts.c2);
+    await start(day, hi.id, -3 * 24 * 60);
+    const lastActive = (fixtureId: string, ago: string) => sql`
+      insert into match_states (fixture_id, last_seq, state, summary, updated_at)
+      values (${fixtureId}, 1, '{}'::jsonb, ${sql.json({ headline: "1 - 0" })}, now() - ${ago}::interval)
+      on conflict (fixture_id) do update set updated_at = excluded.updated_at`;
+    await lastActive(hi.id, "5 days");
+
+    const view = await getMatchDay(day.auth, club.id, at(0));
+    // Not just Court 2, where the idle match sits: the event has no match on a court, so every court is listed, all free.
+    expect(view.courts.map((c) => [c.court_id, c.state])).toEqual([[day.courts.c1, "free"], [day.courts.c2, "free"], [day.courts.c3, "free"]]);
+    // It is findable: a result owed, in Needs you (an in-play match is a match of the day, whatever day it started on).
+    expect(view.results_owed).toBe(1);
+    expect(view.needs_you.map((r) => r.kind)).toContain("result_missing");
+
+    // Scored again, with another match in play on the same court that came on later: both hold it, and the board follows the one
+    // the court's phone and the hall TV follow, the earliest kick-off - `hi` - where the id order would say `lo`.
+    await lastActive(hi.id, "5 minutes");
+    await place(day, lo.id, -60, day.courts.c2);
+    await start(day, lo.id, -60);
+    const again = await getMatchDay(day.auth, club.id, at(0));
+    expect(courtOf(again, day.courts.c2)).toMatchObject({ state: "playing", current: { id: hi.id } });
+  });
+
+  it("#93 — a court with a live stream link of its own stays on the list while it is linked, and the streaming desk lists the same courts; a withdrawn link lets it go", async () => {
+    const day = await seedDay();
+    const c4 = await addCourt(day, "hallB", "Court 4", 1);
+    const club = await otherCompetition(day, "Club Night", { courts: [day.courts.c1] }); // picks Court 1 only
+    const ids = async () => (await getMatchDay(day.auth, club.id, at(0))).courts.map((c) => c.court_id);
+    expect(await ids(), "premise: nothing but the picked court").toEqual([day.courts.c1]);
+
+    const { targetId } = await rigApiTarget(day.orgId, "Club channel");
+    const [link] = await sql<{ id: string }[]>`
+      insert into court_stream_links (org_id, competition_id, court_id, day, tz, opens_at, expires_at, target_id, created_by)
+      values (${day.orgId}, ${club.id}, ${c4}, '2026-11-07', ${ORG_TZ}, ${iso(-600)}, ${iso(600)}, ${targetId}, ${day.auth.userId!})
+      returning id`;
+    expect(await ids()).toEqual([day.courts.c1, c4]);
+    expect((await listCourtStreams(day.auth, club.id, at(0))).map((l) => l.courtId), "the desk lists the court Match Day lists").toEqual([c4]);
+
+    await sql`update court_stream_links set withdrawn_at = now(), withdrawn_by = ${day.auth.userId!} where id = ${link!.id}`;
+    expect(await ids()).toEqual([day.courts.c1]);
   });
 
   it("E2-3 — a court's closure is the scheduler's own reading of court_hours and court_exceptions: a break to come, closed now, reopened, closed for the day — and none for a court with no calendar", async () => {
@@ -1403,16 +1497,15 @@ describe.skipIf(!HAS_DB)("countFixturesToday", () => {
     await setStatus(playing, "in_play");
     expect(await count("2026-11-09T12:00:00.000Z")).toBe(1);
     expect((await getMatchDay(day.auth, day.comp.id, new Date("2026-11-07T12:00:00.000Z"))).fixtures_today).toBe(2);
-    // The division's own zone, once it declares one: in UTC the 23:30Z match is on the 7th too — 10:00Z, 23:30Z and the
-    // match in play.
-    await sql`update schedule_settings set tz = 'UTC' where division_id = ${day.comp.divisionId}`;
+    // The organisation's zone, once it moves to UTC: the 23:30Z match is on the 7th too — 10:00Z, 23:30Z and the match in play.
+    await setOrgZone(day.comp.divisionId, "UTC");
     expect(await count("2026-11-07T12:00:00.000Z")).toBe(3);
   });
 
-  it("each match is today on its OWN division's day: a division far from the organisation's zone counts, queues and offers its matches on its venue's date, as the desk's match_day phase reads it", async () => {
+  it("each match is today on the organisation's date: an organisation far from Amsterdam counts, queues and offers its matches on its own date, as the desk's match_day phase reads it", async () => {
     const day = await seedDay();
     const { p1, p2, p3, p4 } = pairs(day);
-    await sql`update schedule_settings set tz = 'Pacific/Auckland' where division_id = ${day.comp.divisionId}`;
+    await setOrgZone(day.comp.divisionId, "Pacific/Auckland");
     // A running division: one still in setup reads "setting up" on the desk whatever its dates.
     await sql`update divisions set status = 'active' where id = ${day.comp.divisionId}`;
     const minutesTo = (isoAt: string) => (Date.parse(isoAt) - at(0).getTime()) / 60_000;
@@ -1442,7 +1535,7 @@ describe.skipIf(!HAS_DB)("countFixturesToday", () => {
     expect((await deskPhase())?.phase).toBe("match_day");
 
     const view = await getMatchDay(day.auth, day.comp.id, now);
-    expect(view).toMatchObject({ date: "2026-11-07", tz: ORG_TZ, fixtures_today: 3 }); // the label stays the organisation's day
+    expect(view).toMatchObject({ date: "2026-11-08", tz: "Pacific/Auckland", fixtures_today: 3 }); // the label is the same day: the organisation's
     // Court 1 is free: B at its plan (minute 1320), C at max(1470, 1320 + 30) = 1470. A was yesterday in Auckland.
     expect(queueOf(courtOf(view, day.courts.c1))).toEqual([
       [B, 1320, 1320],
@@ -1824,6 +1917,9 @@ describe.skipIf(!HAS_DB)("R2 — Find a court opens a court the division can use
   it("I2 (fix round 1) — Find a court prefers a free court that is OPEN now; a court shut by its hours is the fallback, only when no other free court can take the match", async () => {
     const day = await seedDay();
     const { competitionId, a, b, open } = await splitDay(day);
+    // The event uses Court 3 today (a Mixed match is on it), so Match Day lists it: Open picked no court, and a division that picks
+    // none adds none (#93) - the board holds what the divisions picked and what the day's matches are on.
+    await place(day, b.fixtures[1]!.id, 120, day.courts.c3);
     const courtOf = async (divisionId: string) => (await findCourtForDivision(day.auth, competitionId, divisionId, at(20)))?.court_id;
     // Declared: Doubles plays on Court 1 only, Mixed on Court 2 only, Open on all three (list order Court 1, 2, 3) - the R2 test's split.
     const all = async () => ({ a: await courtOf(a.divisionId), b: await courtOf(b.divisionId), open: await courtOf(open.divisionId) });

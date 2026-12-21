@@ -6,6 +6,42 @@ export const metadata: Metadata = { title: "Changelog & versioning" };
 // and dated; this page IS the versioning promise (v3/08 §3).
 const ENTRIES: { date: string; title: string; lines: string[] }[] = [
   {
+    date: "2026-12-21",
+    title: "A competition hub's tables show shared places and late players",
+    lines: [
+      "Changed: GET /public/orgs/{orgSlug}/competitions/{slug}/hub: a row of `tables[].rows` still tied after every tie-break, in a stage still being played, carries `tied: true`, and its `rank` is the place the tied rows share. A Swiss table also lists a late entrant no round has paired yet (`rank` null, a `markers` entry of kind `joins`) and puts entrants who have left below the others.",
+      "These land in v1 in place: no client outside the web app uses the API yet.",
+    ],
+  },
+  {
+    date: "2026-12-18",
+    title: "An Auto-schedule run says which locked match is in the way",
+    lines: [
+      "New: a conflict in the response of POST /stages/{id}/schedule/auto can carry `blocked_by_lock`: `{ fixture_id, scheduled_at }`, the locked later-round match in the way of a left-out match (the one that starts first, where there are several), and the time it is locked at. A league plays its rounds in order, so no earlier-round match may start after it. It is set only on a match the run lists no row for, beside a round-order `details.kind` (`no_slot_round_barrier`, `round_order_day`, `round_order_same_day` or `round_order_end`) whose `details.other_fixture_id` is a locked later-round match.",
+      "Changed: `metrics.placed` in the same response now counts a locked match that stays where it is but has no row in `assignments`, so `total - placed` is the number of matches the run could not place. A match the run reports in `solver.contradictory_pins` is not counted.",
+      "These land in v1 in place: no client outside the web app uses the API yet.",
+    ],
+  },
+  {
+    date: "2026-12-18",
+    title: "A stage can have its own match length",
+    lines: [
+      "New: `config.stageMatchMinutes` in PUT and GET /divisions/{id}/schedule-settings: a match length in minutes by stage id, from 1 to 1440. A stage with no entry plays at `config.matchMinutes`. An id that is not a stage of the division is dropped on save.",
+      "A PUT replaces the whole config, so a PUT that omits `stageMatchMinutes` clears every stage's length. Read the settings and send them back with your change.",
+      "Changed: a division that has never saved schedule settings now reads its sport's usual match length in `config.matchMinutes` (a 5-a-side football match is 40 minutes), not 30.",
+      "These land in v1 in place: no client outside the web app uses the API yet.",
+    ],
+  },
+  {
+    date: "2026-12-16",
+    title: "A division has no time zone of its own: the organisation's is the only one",
+    lines: [
+      "Changed: PUT /divisions/{id}/schedule-settings still accepts `tz`, and ignores it. It is no longer stored. A division's times are read in the organisation's time zone, else UTC. Set the organisation's with PATCH /orgs/{id} and `timezone`.",
+      "Changed: `tz` in the response of GET and PUT /divisions/{id}/schedule-settings is the organisation's time zone, else UTC, whatever an older division had saved.",
+      "These land in v1 in place: no client outside the web app uses the API yet.",
+    ],
+  },
+  {
     date: "2026-12-15",
     title: "A database blip answers 503 TEMPORARILY_UNAVAILABLE, with a Retry-After",
     lines: [

@@ -67,7 +67,7 @@ function render(
   return renderToStaticMarkup(
     <RungConfigProvider value={resolveRungConfig()}>
     <DictProvider dict={dict} locale="en">
-      <AiOfficialsReview
+      <AiOfficialsReview tz="UTC"
         plan={over.plan ?? null}
         placements={[]}
         quoteInput={PACK}
@@ -106,6 +106,7 @@ function stepHtml(state: Partial<AiConsoleState>): string {
     <RungConfigProvider value={resolveRungConfig()}>
     <DictProvider dict={dict} locale="en">
       {OfficialsStep({
+        tz: "UTC",
         state: {
           ...initialAiConsoleState,
           step: "officials",
@@ -278,7 +279,7 @@ describe("officials confirm card", () => {
     const html = renderToStaticMarkup(
       <RungConfigProvider value={resolveRungConfig()}>
     <DictProvider dict={dict} locale="en">
-        <AiOfficialsReview
+        <AiOfficialsReview tz="UTC"
           plan={null}
           placements={[]}
           quoteInput={{ movableFixtures: 300, entrants: 40, courts: 10 }}

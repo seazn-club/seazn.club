@@ -32,7 +32,7 @@ import { StageNotGeneratable } from "../lib/generate-path.ts";
 import { GeneratedWithoutFixtureNumbers, MD_BREAKPOINT_PX, completeStageUi, completionShots, expectedFoldBranch, generateUi, judgeFoldBranch, newestCreatedFixtureNo, openFold, openFoldIfFolded, railSheetSelector, railTriggerSelector } from "../lib/browser/pages/stage-rail.ts";
 import { NEEDS_DECISION } from "../lib/browser/pages/needs-decision.ts";
 import { planSwissShells } from "../../../apps/web/src/lib/swiss-shell.ts";
-import { UnreadableStandingsRow, standingsCellsOf, tablesFromCells } from "../lib/browser/pages/standings.ts";
+import { TABLE_SELECTOR, UnreadableStandingsRow, standingsCellsOf, standingsTabShown, tablesFromCells } from "../lib/browser/pages/standings.ts";
 import { LEVEL_RANK } from "@seazn/engine/competition";
 import { DATA, NAME, TESTID, templateCardTestid, templateLabel } from "../lib/browser/selectors.ts";
 import { UnknownTemplate } from "../lib/templates.ts";
@@ -119,7 +119,15 @@ describe("paths: the routes the product serves", () => {
   });
 
   it("the tabs a page object asks for are the tabs each page honours (the organiser's TABS, the public page's ids)", () => {
-    const organiser = literalList(ORG_DIV_PAGE, /const TABS = \[([^\]]*)\] as const;/);
+    // The Schedule tab (ea3f6323b0) moved the organiser's tabs out of the division page into lib/division-console-tabs.ts, ONE list
+    // for the page and the schedule route: TABS, what every viewer sees, and EDIT_TABS, those and the editors' own. The page honours
+    // a `?tab=` only when EDIT_TABS holds it (any other lands on the division's default tab), so the ids are read where they are
+    // declared, and the page is held to resolving its tab through exactly that list.
+    const ORG_TABS = "apps/web/src/lib/division-console-tabs.ts";
+    expect(src(ORG_DIV_PAGE)).toMatch(/import \{[^}]*\bEDIT_TABS\b[^}]*\} from "@\/lib\/division-console-tabs";/);
+    expect(src(ORG_DIV_PAGE)).toMatch(/const requested: Tab \| null = \(EDIT_TABS as readonly string\[\]\)\.includes\(rawTab \?\? ""\)/);
+    expect(src(ORG_TABS)).toMatch(/export const EDIT_TABS = \[\.\.\.TABS, /);
+    const organiser = literalList(ORG_TABS, /export const TABS = \[([^\]]*)\] as const;/);
     // W5 follow-ups B3: the public page's Tabs take their ids from lib/division-tabs.ts (shared with the proxy's `?tab=`
     // rewrite), so the ids are read where they are declared - and the page is held to passing exactly that list.
     expect(src(PUBLIC_DIV_PAGE)).toMatch(/import \{[^}]*\bDIVISION_TABS\b[^}]*\} from "@\/lib\/division-tabs";/);
@@ -313,6 +321,15 @@ describe("tablesFromCells: the standings a page shows, as it shows them", () => 
     expect(tablesFromCells([["2", "B"], ["1", "A"]]).rows).toEqual([{ rank: 2, name: "B" }, { rank: 1, name: "A" }]);
   });
 
+  it("a row still tied after every step prints its class's SHARED place, '=1' (standings-table.tsx rankChip): read as that place, marked joint", () => {
+    expect(src("apps/web/src/components/public-site/standings-table.tsx"), "premise: the page prints a shared place as '=' and the place").toContain("`=${tiedPlace}`");
+    // the chip, then the tie popover's '*' and its always-present note, as a tied row's cell reads
+    const cells = [["=1*Tied with Bea, not split", "Ann"], ["=1*Tied with Ann, not split", "Bea"], ["3", "Cal"]];
+    expect(tablesFromCells(cells).rows).toEqual([{ rank: 1, name: "Ann", joint: true }, { rank: 1, name: "Bea", joint: true }, { rank: 3, name: "Cal" }]);
+    // the mark alone is no place (the positive pair is the row above)
+    expect(() => tablesFromCells([["=", "Ann"]])).toThrow(UnreadableStandingsRow);
+  });
+
   it("the rank is the cell's leading number, whatever the chip carries after it", () => {
     const cells = [["1", "Ann"], ["2*Tied with Bea on head-to-head", "Cal"], ["3 Q", "Dee"], ["  12  ", "  Eve  "]];
     expect(tablesFromCells(cells).rows).toEqual([{ rank: 1, name: "Ann" }, { rank: 2, name: "Cal" }, { rank: 3, name: "Dee" }, { rank: 12, name: "Eve" }]);
@@ -341,6 +358,25 @@ describe("tablesFromCells: the standings a page shows, as it shows them", () => 
     for (const cells of unreadable) expect(() => tablesFromCells(cells), JSON.stringify(cells)).toThrow(UnreadableStandingsRow);
     expect(() => tablesFromCells([["1", "A"], ["x", "B"]])).toThrow(/row 2/);
     expect(unreadable.length).toBe(5);
+  });
+});
+
+// #346 (d10b0c8603): a knockout or double elimination has no table; the organiser's Standings tab draws its Final places instead,
+// and the no-table note only when there is neither. A reader waiting on a table or that note alone never sees a bracket division
+// render, and times out as if the page had not.
+describe("the organiser standings tab: what proves it rendered", () => {
+  type Shown = { what: string[]; or(other: Shown): Shown };
+  const shown = (what: string[]): Shown => ({ what, or: (other) => shown([...what, ...other.what]) });
+  const page = { locator: (s: string) => shown([`css ${s}`]), getByText: (t: string, o: { exact: boolean }) => shown([`text${o.exact ? "=" : "~"}${t}`]) };
+
+  it("every arm the tab draws: a table, the no-table note, or a bracket stage's Final places section", () => {
+    expect(standingsTabShown(page).what).toEqual([`css ${TABLE_SELECTOR}`, `text=${NAME.standingsEmpty.text}`, `css ${DATA.standingsPlaces.selector}`]);
+    const tab = src(ORG_DIV_PAGE);
+    // premises, from the page: the note is drawn only when there is neither a table nor a place stage, and each place stage
+    // draws one section (the card, or the line saying the places are not final yet)
+    expect(tab).toContain("{standings.length === 0 && placeStageIds.size === 0 && (");
+    expect(tab).toContain('const placeStageIds = tab === "standings" ? finalPlaceStageIds(stages) : new Set<string>();');
+    expect(tab).toContain("data-testid={`standings-places-${st.id}`}");
   });
 });
 

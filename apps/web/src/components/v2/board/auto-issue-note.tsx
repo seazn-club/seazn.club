@@ -1,4 +1,4 @@
-// The reason an auto run could not happen, beside its button (BUG 8). Hookless on purpose: the board owns the scroll
+// The reason an auto run could not happen, on its own line inside the Advanced panel (BUG 8). Hookless on purpose: the board owns the scroll
 // ref, and a test can call this directly.
 import type { Ref } from "react";
 import Link from "next/link";

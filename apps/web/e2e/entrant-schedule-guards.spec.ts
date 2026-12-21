@@ -6,6 +6,7 @@ import {
   createStageAndGenerate,
   divisionPath,
   expectNoHorizontalScroll,
+  openBoardAdvanced,
 } from "./helpers";
 import { dismissConsent, freshOrg, waitForHydration } from "./directory-kit";
 import { rowToggle } from "./entrant-rename-kit";
@@ -131,6 +132,7 @@ test.describe("auto-schedule with no court to use", () => {
     await page.setViewportSize({ width: 320, height: 700 });
     await page.goto(await divisionPath(page.request, divisionId, "/schedule?tab=board"));
 
+    await openBoardAdvanced(page); // Auto-schedule sits inside Advanced, shut on every load
     const button = page.getByTestId("schedule-auto");
     await expect(button).toBeVisible({ timeout: 30_000 });
     await expect(page.getByTestId("schedule-auto-issue")).toHaveCount(0);

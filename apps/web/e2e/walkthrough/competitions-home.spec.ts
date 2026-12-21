@@ -9,7 +9,7 @@ import {
   type SeededOrg,
   type SeededCompetition,
 } from "../settings-support";
-import { addEntrantsViaApi, apiJson, createStageAndGenerate, expectNoHorizontalScroll, seedVenueWithCourts, TAG } from "../helpers";
+import { addEntrantsViaApi, apiJson, createStageAndGenerate, expectNoHorizontalScroll, seedVenueWithCourts, TAG, withDb } from "../helpers";
 import { routes } from "../../src/lib/routes";
 import { middayZoneFor, withinToday } from "../midday-zone";
 
@@ -65,11 +65,12 @@ test.beforeAll(async ({ browser }) => {
     done = await seedCompetition(req, org.orgId, { name: `Old Cup ${TAG}`, visibility: "private", status: "completed" });
     ({ courts } = await seedVenueWithCourts(req, [`Court A ${TAG}`, `Court B ${TAG}`], { orgId: org.orgId }));
 
-    // The divisions plan in the zone where the real clock reads midday, so "today" has hours of room either side of now at every hour of
-    // the run; `within` refuses an offset that would leave that day rather than clamping it (e2e/midday-zone.ts, PB3 review m2).
+    // The organisation (this walk's own) is put in the zone where the real clock reads midday, so "today" has hours of room either side
+    // of now at every hour of the run; `within` refuses an offset that would leave that day rather than clamping it (e2e/midday-zone.ts).
     const now = Date.now();
     const zone = middayZoneFor(now);
     const within = withinToday(now, zone);
+    await withDb((sql) => sql`update organizations set timezone = ${zone} where id = ${org.orgId}`);
 
     // The two competitions with a match today: one division each, two players, the one match planned today on Court A.
     for (const [comp, at] of [
@@ -88,7 +89,6 @@ test.beforeAll(async ({ browser }) => {
       const { fixtureIds } = await createStageAndGenerate(req, div.data.id);
       if (fixtureIds.length !== 1) throw new Error(`expected one fixture, got ${fixtureIds.length}`);
       const settings = await apiJson(req, `/api/v1/divisions/${div.data.id}/schedule-settings`, "PUT", {
-        tz: zone,
         config: { matchMinutes: 30, courts: courts.map((c) => c.id) },
       });
       if (settings.status >= 300) throw new Error(`schedule settings → ${settings.status} ${JSON.stringify(settings.error)}`);

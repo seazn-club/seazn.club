@@ -306,8 +306,9 @@ describe("table.* / format.* dictionary coverage (final-review fix F2)", () => {
     expect(FORMAT_KEYS.sort()).toEqual(["format.cricket.overs", "format.minutes", "format.sets.bestOf"]);
   });
 
-  it("standings-table-view.tsx really does ask for these seven keys (a scan is not a read)", () => {
-    // W2d T17: `table.level`, the rank cell's spoken word on a table with no counted result (X-TB-6).
+  it("standings-table-view.tsx really does ask for these eight keys (a scan is not a read)", () => {
+    // W2d T17: `table.level`, the rank cell's spoken word on a table with no counted result (X-TB-6). Task 18: `table.unranked`, the
+    // same cell's word for a late player no round has seated yet.
     expect(COMPONENT_KEYS.sort()).toEqual([
       "table.col.rank",
       "table.empty",
@@ -316,6 +317,7 @@ describe("table.* / format.* dictionary coverage (final-review fix F2)", () => {
       "table.level",
       "table.more",
       "table.team",
+      "table.unranked",
     ]);
   });
 
@@ -3662,7 +3664,9 @@ describe("loadCompetitionHub - W3 app-B T3: a Swiss table marks the bye and the 
   });
   const markersByRow = async (stages: PublicStage[], fixtures: PublicFixture[], onTable = ["e1", "e2", "e3"]) => {
     const standings = stages.map((st) => ({ ...rowsOf(), stage_id: st.id, rows: rowsOf().rows.filter((r) => onTable.includes(r.entrantId)) }));
-    getPublicDivisionMock.mockResolvedValue(divisionDetail({ stages, fixtures, standings }));
+    // The division's field is who is on the table: an entrant in the field with no seat on a running Swiss is a LATE player (Task 18),
+    // and these scenes are about the bye and the on-time entrants.
+    getPublicDivisionMock.mockResolvedValue(divisionDetail({ stages, fixtures, standings, entrants: ENTRANTS.filter((e) => onTable.includes(e.id)) }));
     const doc = (await loadCompetitionHub("riverside", "autumn-cup", NOW))!;
     expect(CompetitionHubDoc.safeParse(doc).success, "the document still parses").toBe(true);
     expect(doc.tables, "one table").toHaveLength(1);

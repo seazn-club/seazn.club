@@ -366,7 +366,7 @@ describe.runIf(HAS_DB)("resolveExternalPlay — a held board, settled", () => {
     const [div] = await sql<{ sport_key: string; module_version: string }[]>`select sport_key, module_version from divisions where id = ${r.divisionId}`;
     const ctx: MatchCentreLoadCtx = {
       orgTz: null,
-      division: { sportKey: div!.sport_key, moduleVersion: div!.module_version, formatLabel: "x", tz: null, youth: false, playerNameDisplay: null },
+      division: { sportKey: div!.sport_key, moduleVersion: div!.module_version, formatLabel: "x", youth: false, playerNameDisplay: null },
       locale: "en",
       hrefs: { division: "/d", competition: "/c", calendar: null },
       stage: { name: "League", roundLabel: null },

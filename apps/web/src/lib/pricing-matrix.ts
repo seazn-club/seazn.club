@@ -432,6 +432,33 @@ function everyPlanRow({ labelKey, noteKey }: { labelKey: string; noteKey?: strin
 }
 
 /**
+ * Whole sections that hold on EVERY plan and belong to no entitlement domain, printed straight after the domain section they follow (Task 22b, owner,
+ * 2026-12-15). `ENTITLEMENT_DOMAINS` is left alone: /admin groups by it, and a section with no entitlement behind it has nothing to switch there.
+ *
+ * "QR codes": the six QRs the product prints or shows, each ticked under every plan. Each note was read against the code on 2026-12-16, and each
+ * says only what the code does:
+ *  - Remote scoring: a device link scores ONE match with no account and no app (`scoring.device_links`, true on all three plans).
+ *  - Printed scorer sheets: one device-link QR per match (`scorer-sheet-pdf.ts`); the window picks a Day, and may narrow it to a Division or a Court.
+ *  - Match Day: a code is minted for one day over the whole competition, one venue or some courts, and the Seazn Sports Mobile App scans it; no plan gate.
+ *  - Streaming: a phone (Android, as the streaming row above says) is paired to one match or one court (`streaming.relay`, true on all three plans). A
+ *    phone start streams with the phone drawing the overlay (`STAGE_A_START_MODE`), so `streamCost` is one credit unless it is the own-channel path of
+ *    an Event Pass; the own-channel row above says "(YouTube)" and this note follows it.
+ *  - TV screen: a COURT board has a switch for a scoring QR and it starts OFF (a wall never has one), so the note says it is switched on, not that it is on.
+ *  - Poster: `/live/{org}/{competition}/poster` prints a QR to the competition's public hub page; no plan gate.
+ */
+const EVERY_PLAN_SECTIONS: Readonly<Record<string, readonly { slug: string; rows: readonly { labelKey: string; noteKey: string }[] }[]>> = {
+  screens: [
+    {
+      slug: "qr",
+      rows: ["remote", "sheets", "matchDay", "stream", "tv", "poster"].map((name) => ({
+        labelKey: `pricing.matrix.qr.${name}`,
+        noteKey: `pricing.matrix.qr.${name}.note`,
+      })),
+    },
+  ],
+};
+
+/**
  * Rows that say a second thing one entitlement decides, listed straight after the row that owns it (owner, 2026-12-11): `realtime` is how
  * instantly the screens update AND how instantly live scores reach the public pages. The second row is read from the SAME cells, never from
  * a list of its own, so the two cannot disagree. A stream's overlay is not named: the signed key in its URL gets realtime on every plan
@@ -463,15 +490,19 @@ export const PRICING_SECTION_PARTS: Readonly<Record<string, readonly { slug: str
 /** The sections /pricing prints, in domain order (a split domain's parts in the order of `PRICING_SECTION_PARTS`). Keys not listed in
  *  ENTITLEMENT_DOMAINS (vestigial D9 keys + domains.custom) are never rendered. */
 export function buildPricingSections(data: MatrixData, ctx: PricingCellContext): PricingSection[] {
-  return ENTITLEMENT_DOMAINS.flatMap((domain) =>
-    (PRICING_SECTION_PARTS[domain.slug] ?? [{ slug: domain.slug, features: domain.features }]).map((part) => ({
+  return ENTITLEMENT_DOMAINS.flatMap((domain) => [
+    ...(PRICING_SECTION_PARTS[domain.slug] ?? [{ slug: domain.slug, features: domain.features }]).map((part) => ({
       labelKey: `pricing.matrix.section.${part.slug}`,
       rows: [
         ...(EVERY_PLAN_ROWS[part.slug] ?? []).map(everyPlanRow),
         ...part.features.flatMap((feature) => rowsOf(data, feature, ctx)),
       ],
     })),
-  );
+    ...(EVERY_PLAN_SECTIONS[domain.slug] ?? []).map((section) => ({
+      labelKey: `pricing.matrix.section.${section.slug}`,
+      rows: section.rows.map(everyPlanRow),
+    })),
+  ]);
 }
 
 /**

@@ -20,7 +20,9 @@ import { describe, expect, it } from "vitest";
  * suite on work this file has no say over.
  */
 const OWNED: Record<string, readonly string[]> = {
-  "src/components/v2/shared/court-multi-picker.tsx": ["court-picker", "court-option"],
+  // The root's "court-picker" is the DEFAULT of its `testId` prop (the Auto-schedule confirmation names its own), so it
+  // is pinned by the case below the loop rather than as a literal attribute.
+  "src/components/v2/shared/court-multi-picker.tsx": ["court-option"],
   "src/components/v2/board/settings-panel.tsx": [
     "settings-match-minutes",
     "settings-gap-minutes",
@@ -122,6 +124,12 @@ describe("scheduling testid contract", () => {
       }
     });
   }
+
+  it("src/components/v2/shared/court-multi-picker.tsx keeps court-picker as its default root testid", () => {
+    const src = readOwned("src/components/v2/shared/court-multi-picker.tsx");
+    expect(src).toContain('testId = "court-picker"');
+    expect(src).toContain("data-testid={testId}");
+  });
 
   for (const [file, pairs] of Object.entries(IDENTITY)) {
     it(`${file} keeps the identity column for its repeated testids`, () => {

@@ -5,7 +5,7 @@ order: 3
 related: divisions/lifecycle, divisions/archive, sharing/embeds
 ---
 
-Every division has a **Settings** tab beside Entrants, Fixtures, Standings and Stats. People who can edit the competition see it. This page lists what is on it.
+Every division has a **Settings** tab beside Entrants, Fixtures, Schedule, Standings and Stats. People who can edit the competition see it. This page lists what is on it.
 
 ![A division's Settings tab: General, a note pointing to Division rules, Required court tags, News auto-drafts, Public page, Sharing and embed, and the Danger zone](/help/divisions/settings-tab.webp "The Settings tab of a division that has not started")
 

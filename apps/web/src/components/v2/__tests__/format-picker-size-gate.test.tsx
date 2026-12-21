@@ -66,6 +66,7 @@ function mountBuilder(sport = "badminton") {
   const option = OPTIONS.find((o) => o.key === sport);
   if (!option) throw new Error(`no sport option ${sport}`);
   const h = renderIsland(DivisionBuilder, {
+    orgTz: "UTC",
     competitionId: "c1",
     orgSlug: "org",
     compSlug: "comp",

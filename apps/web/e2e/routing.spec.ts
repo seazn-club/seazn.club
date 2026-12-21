@@ -19,6 +19,7 @@ import {
   seedScoredDivision,
   setOrgPlanBySql,
 } from "./helpers";
+import { routes } from "../src/lib/routes";
 
 test("breadcrumbs link each level and the back button targets the parent", async ({ page }) => {
   const { divisionId, competitionId } = await seedScoredDivision(page.request, ["A", "B"], {
@@ -29,23 +30,33 @@ test("breadcrumbs link each level and the back button targets the parent", async
     page.request,
     `/api/v1/competitions/${competitionId}`,
   );
-  const div = await apiJson<{ slug: string }>(page.request, `/api/v1/divisions/${divisionId}`);
+  const div = await apiJson<{ slug: string; name: string }>(page.request, `/api/v1/divisions/${divisionId}`);
+  const fixtures = await apiJson<{ fixture_no: number }[]>(page.request, `/api/v1/divisions/${divisionId}/fixtures`);
+  const match = fixtures.data?.[0]?.fixture_no;
+  expect(match, "the seeded division has no match to visit").toBeDefined();
+  const compPath = routes.competition(org.slug, comp.data!.slug);
+  const trail = page.getByRole("navigation", { name: "Breadcrumb" });
+  // Back button (§4): its aria-label names the structural parent. Asked for by that whole name, because a match page
+  // also carries its own "Back to fixtures" link.
+  const backTo = (parent: string) => page.getByRole("link", { name: `Back to ${parent}`, exact: true });
 
-  await page.goto(`/o/${org.slug}/c/${comp.data!.slug}/d/${div.data!.slug}/schedule`);
+  // The Schedule tab is a tab of the division (owner, 2026-12-15), not a page below it: the trail ENDS at the division
+  // and Back goes to the competition, as from the division's other tabs.
+  await page.goto(routes.divisionSchedule(org.slug, comp.data!.slug, div.data!.slug));
+  await expect(trail.locator('[aria-current="page"]')).toHaveText(div.data!.name);
+  await expect(backTo(comp.data!.name)).toBeVisible();
+  await expect(backTo(comp.data!.name)).toHaveAttribute("href", compPath);
 
-  // Back button (§4): aria-label names the structural parent (the division).
-  const back = page.getByRole("link", { name: /^Back to / });
-  await expect(back).toBeVisible();
-  expect(await back.getAttribute("href")).toBe(
-    `/o/${org.slug}/c/${comp.data!.slug}/d/${div.data!.slug}`,
+  // One level below the division, a match: Back goes to the division's fixtures tab.
+  await page.goto(routes.fixture(org.slug, comp.data!.slug, div.data!.slug, match!));
+  await expect(backTo(div.data!.name)).toHaveAttribute(
+    "href",
+    routes.division(org.slug, comp.data!.slug, div.data!.slug, "fixtures"),
   );
 
   // Desktop trail: the competition crumb navigates to the competition page.
-  await page
-    .getByRole("navigation", { name: "Breadcrumb" })
-    .getByRole("link", { name: comp.data!.name })
-    .click();
-  await page.waitForURL(`**/o/${org.slug}/c/${comp.data!.slug}`, { timeout: 20_000 });
+  await trail.getByRole("link", { name: comp.data!.name }).click();
+  await page.waitForURL(`**${compPath}`, { timeout: 20_000 });
 });
 
 test("a renamed competition's old slug redirects", async ({ page }) => {

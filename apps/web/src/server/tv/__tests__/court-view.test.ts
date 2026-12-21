@@ -426,7 +426,7 @@ const MORNING = new Date(KOLKATA_MIDNIGHT); // 00:00:00.000 on the 8th, Kolkata
 async function placeAtInstant(day: Day, fixtureId: string, isoUtc: string, court: string): Promise<void> {
   await sql`update fixtures set scheduled_at = ${isoUtc}, court_id = ${court}, venue_id = ${day.venueOf[court]!} where id = ${fixtureId}`;
 }
-const toKolkata = (day: Day) => sql`update schedule_settings set tz = 'Asia/Kolkata' where division_id = ${day.comp.divisionId}`;
+const toKolkata = (day: Day) => setZone(day.comp.divisionId, "Asia/Kolkata");
 describe.skipIf(!HAS_DB)("the day gate: an organiser's court and wall offer as up next only a match planned for today, in its venue's zone (G1)", () => {
   it("tomorrow's first match is not up next tonight and is the moment the venue's day rolls; until then the court shows the standings, and the wall agrees", async () => {
     const day = await seedDay();
@@ -493,8 +493,8 @@ describe.skipIf(!HAS_DB)("the day gate: an organiser's court and wall offer as u
 // ── nextRefreshAt (hall TV Task 6a) ─────────────────────────────────────────────────────────────────────────────────────
 // The day gate above is a CLOCK rule: the day rolling over at a venue's local midnight sends no push, so a screen that is told
 // nothing keeps tonight's answer. The view therefore names the next instant its own answer can change by the clock alone: the
-// next local midnight, in the zone the gate itself reads (the division's venue zone, else the organisation's, else UTC), the
-// earliest over the divisions the screen shows. The expected instants below come from the zones' own rules (Amsterdam is CET,
+// next local midnight, in the zone the gate itself reads (the organisation's, else UTC), the same for every division the screen
+// shows. The expected instants below come from the zones' own rules (Amsterdam is CET,
 // UTC+01:00, in November; Kolkata is UTC+05:30 all year; New York is EST, UTC-05:00, after 2026-11-01), never from the module.
 /** 00:00 on 2026-11-08 in each zone, as the UTC instants `at(0)` (10:00 UTC on the 7th) is followed by. */
 const MIDNIGHT = {
@@ -504,30 +504,23 @@ const MIDNIGHT = {
 } as const;
 
 describe.skipIf(!HAS_DB)("nextRefreshAt: the instant an organiser's screen has to look again because its day rolled over (nothing pushes it)", () => {
-  it("a court names the next local midnight of its divisions' zone: the organisation's by default, the venue's when it says so, the EARLIEST when two zones meet on one court (both orders)", async () => {
+  it("a court names the next local midnight of its organisation's zone (every division of it reads that one zone)", async () => {
     const day = await seedDay();
     const { p1, p2 } = pairsOf(day);
     const generic = between(day.comp, p1, p2);
     await place(day, generic.id, 0, day.courts.c1);
     const [badminton] = await badmintonFixtures(day.auth, day.comp.id, day.courts.c1);
-    await place(day, badminton!.id, 30, day.courts.c1); // the badminton division has no zone of its own: the org's (Amsterdam)
+    await place(day, badminton!.id, 30, day.courts.c1);
     const both = await courtLink(day, day.courts.c1);
     const readBoth = async () => (await getCourtView(both.code, at(0))).nextRefreshAt;
 
-    expect(await readBoth(), "no venue zone anywhere: the organisation's").toBe(MIDNIGHT.amsterdam);
+    expect(await readBoth(), "the seeded organisation is on Amsterdam").toBe(MIDNIGHT.amsterdam);
     await setZone(day.comp.divisionId, "Asia/Kolkata");
-    expect(await readBoth(), "Kolkata's midnight comes first (18:30 UTC, before Amsterdam's 23:00)").toBe(MIDNIGHT.kolkata);
+    expect(await readBoth(), "Kolkata's midnight is 18:30 UTC").toBe(MIDNIGHT.kolkata);
     await setZone(day.comp.divisionId, "America/New_York");
-    expect(await readBoth(), "now Amsterdam's comes first (23:00 UTC, before New York's 05:00 next day): the earliest, not the first nor the last division").toBe(MIDNIGHT.amsterdam);
+    expect(await readBoth(), "New York's is 05:00 UTC the next day").toBe(MIDNIGHT.newYork);
     await setZone(day.comp.divisionId, "UTC");
-    expect(await readBoth(), "UTC's own midnight is 2026-11-08T00:00Z, after Amsterdam's").toBe(MIDNIGHT.amsterdam);
-
-    // A court that holds only the badminton division is that division's zone alone: the other division's earlier zone is not its business.
-    await setZone(day.comp.divisionId, "Asia/Kolkata");
-    await sql`update fixtures set court_id = ${day.courts.c2}, venue_id = ${day.venueOf[day.courts.c2]!} where id = ${badminton!.id}`;
-    const alone = await courtLink(day, day.courts.c2);
-    expect((await getCourtView(alone.code, at(0))).nextRefreshAt).toBe(MIDNIGHT.amsterdam);
-    expect((await getCourtView(both.code, at(0))).nextRefreshAt, "and the first court, now holding only the Kolkata division").toBe(MIDNIGHT.kolkata);
+    expect(await readBoth(), "UTC's own midnight is 2026-11-08T00:00Z").toBe("2026-11-08T00:00:00.000Z");
   });
 
   it("the instant it names is the instant the screen's answer changes: a second before, tonight's standings; at it, tomorrow's match (the value is tied to the gate, not to a formula)", async () => {
@@ -557,7 +550,7 @@ describe.skipIf(!HAS_DB)("nextRefreshAt: the instant an organiser's screen has t
     expect(after.nextRefreshAt, "00:00 on the 9th, Kolkata").toBe("2026-11-08T18:30:00.000Z");
   });
 
-  it("a wall names the earliest midnight of the divisions its courts show, and carries the competition it is the wall of (the division door needs it)", async () => {
+  it("a wall names the organisation's next midnight, and carries the competition it is the wall of (the division door needs it)", async () => {
     const day = await seedDay();
     const { p1, p2 } = pairsOf(day);
     const generic = between(day.comp, p1, p2);
@@ -569,8 +562,8 @@ describe.skipIf(!HAS_DB)("nextRefreshAt: the instant an organiser's screen has t
 
     const view = await getWallView(wall.code, at(0));
     expect(view.competitionId).toBe(day.comp.id);
-    expect(view.courts.map((c) => c.nextRefreshAt)).toEqual([MIDNIGHT.newYork, MIDNIGHT.amsterdam]);
-    expect(view.nextRefreshAt, "the earliest of its cells: Amsterdam's").toBe(MIDNIGHT.amsterdam);
+    expect(view.courts.map((c) => c.nextRefreshAt)).toEqual([MIDNIGHT.newYork, MIDNIGHT.newYork]);
+    expect(view.nextRefreshAt, "the earliest of its cells: one zone, one midnight").toBe(MIDNIGHT.newYork);
     await setZone(day.comp.divisionId, "Asia/Kolkata");
     expect((await getWallView(wall.code, at(0))).nextRefreshAt).toBe(MIDNIGHT.kolkata);
   });

@@ -171,6 +171,42 @@ export function bracketWithdrawalStatus(status: string, activeAbandon: boolean):
       throw new Error(`bracketWithdrawalStatus: unknown fixtures.status "${status}"`);
   }
 }
+/** One of her bracket lines as the engine's withdrawal planner reads it. The cascade and the Withdraw dialog's preview (`withdrawal-preview.ts`)
+ *  build the planner's input here, so the two cannot read a line differently. */
+export function bracketLineFor(
+  f: { id: string; round_no: number; status: string; home_entrant_id: string | null; away_entrant_id: string | null },
+  activeAbandon: boolean,
+): BracketFixture {
+  return {
+    id: f.id,
+    round: f.round_no,
+    status: bracketWithdrawalStatus(f.status, activeAbandon),
+    home: f.home_entrant_id ?? undefined,
+    away: f.away_entrant_id ?? undefined,
+  };
+}
+
+/** The engine's bracket withdrawal planner over `entrantId`'s lines of ONE stage: the lines it walks over, with the dead seats and double
+ *  walkovers it hands the cascade. Pure. The cascade APPLIES it (`runWithdrawEntrantCascade`) and the Withdraw dialog PREVIEWS it - one call, two readers. */
+export function decideBracketWithdrawal(
+  stage: { id: string; kind: "knockout" | "double_elim" | "stepladder" },
+  entrantId: string,
+  lines: readonly BracketFixture[],
+): ReturnType<typeof withdrawBracketEntrant> {
+  return withdrawBracketEntrant(
+    {
+      id: stage.id,
+      kind: stage.kind,
+      // engine 5.0.0 made `entrants` required. The seated set is what this planner reads, and it stays the
+      // seated set (B1 review M5 reverted a widening to the full drawn roster: the planner only walks lines
+      // over, so an entrant in no fixture has nothing to plan). The DRAWN roster is declared where ranks are
+      // read: `bracketRoster` (engine-db/competition.ts) adds the departed and `config.qualified` entrants.
+      entrants: [...new Set(lines.flatMap((b) => [b.home, b.away]).filter((id): id is string => id !== undefined))],
+    },
+    entrantId,
+    lines,
+  );
+}
 /** The closed forfeit reason (engine `FORFEIT_REASONS`; finding 14: the English "entrant withdrew" is refused by the
  *  strict schema) — also the abandon reason of an expunge. */
 const REASON = "withdrew";
@@ -236,7 +272,7 @@ async function recordDoubleWalkover(auth: AuthCtx, fixtureId: string, events: re
 }
 
 /** The ACTIVE abandons in a ledger: a `core.abandon` no `core.void` targets (voids are not voidable). */
-function activeAbandons(events: readonly EventOut[]): EventOut[] {
+export function activeAbandons(events: readonly EventOut[]): EventOut[] {
   const voided = new Set(events.filter((e) => e.voids_event_id !== null).map((e) => e.voids_event_id as string));
   return events.filter((e) => e.type === "core.abandon" && !voided.has(e.id));
 }
@@ -761,28 +797,10 @@ async function runWithdrawEntrantCascade(
           const abandoned = f.status === "abandoned" && activeAbandons(await listEvents(auth, f.id, 0)).length > 0;
           const owed = f.status === "in_play" && (await deciderOwed(auth, sportModule, f));
           if (f.status === "needs_decision" || owed || abandoned) held.add(f.id);
-          bracketFixtures.push({
-            id: f.id,
-            round: f.round_no,
-            status: bracketWithdrawalStatus(f.status, abandoned),
-            home: f.home_entrant_id ?? undefined,
-            away: f.away_entrant_id ?? undefined,
-          });
+          bracketFixtures.push(bracketLineFor(f, abandoned));
         }
         // The planner is kind-blind (it walks every unsettled line of the entrant over to its opponent).
-        const result = withdrawBracketEntrant(
-          {
-            id: stage.id,
-            kind: stage.kind as "knockout" | "double_elim" | "stepladder",
-            // engine 5.0.0 made `entrants` required. The seated set is what this planner reads, and it stays the
-            // seated set (B1 review M5 reverted a widening to the full drawn roster: the planner only walks lines
-            // over, so an entrant in no fixture has nothing to plan). The DRAWN roster is declared where ranks are
-            // read: `bracketRoster` (engine-db/competition.ts) adds the departed and `config.qualified` entrants.
-            entrants: [...new Set(bracketFixtures.flatMap((b) => [b.home, b.away]).filter((id): id is string => id !== undefined))],
-          },
-          entrantId,
-          bracketFixtures,
-        );
+        const result = decideBracketWithdrawal({ id: stage.id, kind: stage.kind as "knockout" | "double_elim" | "stepladder" }, entrantId, bracketFixtures);
         // Rulings 53 + 106 (53: the ladder; 106 extends it to every bracket kind — knockout, DE, stepladder; loop-F
         // Q-R53). The policy is what the withdrawal actually leaves — an entrant with fixtures in
         // the stage but nothing pending (an eliminated knockout entrant; a ladder entrant whose challenges are decided)

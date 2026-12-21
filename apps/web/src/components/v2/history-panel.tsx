@@ -103,11 +103,15 @@ export function HistoryPanel({
   scheduleLocked,
   canEdit,
   viewerPlan,
+  tz,
 }: {
   divisionId: string;
   scheduleLocked: boolean;
   canEdit: boolean;
   viewerPlan: ViewerPlan;
+  /** The ORGANISATION's zone (`settings.orgTz`): the clock every entry here is read on, the same as the board's, never the
+   *  browser's. Required, so a mount that forgets it is a type error and not a quiet UTC. */
+  tz: string;
 }) {
   const msg = useMsg();
   const locale = useLocaleOrDefault();
@@ -370,7 +374,7 @@ export function HistoryPanel({
                     <span className="text-xs text-slate-400">{msg("history.notUndoable")}</span>
                   )}
                   <time className="ml-auto text-xs text-slate-400">
-                    {new Date(e.created_at).toLocaleTimeString()}
+                    {new Date(e.created_at).toLocaleTimeString(undefined, { timeZone: tz })}
                   </time>
                 </li>
               ))}
@@ -559,7 +563,7 @@ export function HistoryPanel({
                                 </span>
                               )}
                               <time className="ml-auto whitespace-nowrap text-[10.5px] text-slate-600">
-                                {new Date(cp.created_at).toLocaleString()}
+                                {new Date(cp.created_at).toLocaleString(undefined, { timeZone: tz })}
                               </time>
                               {canEdit && (
                                 <button

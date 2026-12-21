@@ -123,6 +123,30 @@ describe("StagesPanel — roster-drift banner (F3 Task 5)", () => {
     expect(html, "the real warning copy is missing").toContain("match the roster");
   });
 
+  // #283: "Not paired this round: 200" used to print 200 names down the page. Past ten names the count shows and the names wait
+  // behind a native <details>, closed on load; ten or fewer read as before, with no fold.
+  const manyUnplaced = (n: number) => ({
+    s1: { ghosts: [], unplaced: Array.from({ length: n }, (_, i) => ({ id: `u${i}`, display_name: `Player ${i + 1}` })) },
+  });
+  it("swiss with 200 players not paired: the count in the summary, the names inside a closed details", () => {
+    const html = renderToStaticMarkup(<StagesPanel {...swissProps} rosterDrift={manyUnplaced(200)} />);
+    expect(html, "no banner rendered -- the checks below prove nothing").toMatch(banner);
+    const fold = /<details[^>]*data-testid="roster-drift-unplaced"[^>]*>([\s\S]*?)<\/details>/.exec(html);
+    expect(fold, "the list is folded in a details").not.toBeNull();
+    expect(fold![0], "closed on load").not.toMatch(/<details[^>]*\sopen[\s=>]/);
+    expect(fold![1], "the summary names the rule and the count").toMatch(
+      new RegExp(`<summary[^>]*>${en["progression.rosterDrift.swissLabel"]} 200</summary>`),
+    );
+    expect(fold![1], "every name is in the markup, behind the fold").toContain("Player 200");
+  });
+
+  it("swiss with 3 players not paired: the names are on the line, as today, with no fold", () => {
+    const html = renderToStaticMarkup(<StagesPanel {...swissProps} rosterDrift={manyUnplaced(3)} />);
+    expect(html).toMatch(banner);
+    expect(html).not.toContain("<details");
+    expect(html).toContain(`${en["progression.rosterDrift.swissLabel"]} Player 1, Player 2, Player 3`);
+  });
+
   it("a NON-swiss stage with the same unplaced-only drift is untouched -- warning and rebuild both stay", () => {
     const html = renderToStaticMarkup(<StagesPanel {...baseProps} rosterDrift={UNPLACED_DRIFT} />);
     expect(html).toMatch(/data-roster-drift-state="unplaced"/);

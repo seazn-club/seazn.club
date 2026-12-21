@@ -97,6 +97,7 @@ const FIXTURES: BoardFixture[] = [
 
 const SETTINGS = {
   tz: "Europe/London",
+  orgTz: "Europe/London",
   config: {
     startAt: "2026-08-01T09:00:00.000Z",
     endAt: "2026-08-01T18:00:00.000Z",
@@ -127,7 +128,6 @@ const baseProps = (): BoardProps =>
     currency: "usd",
     competitionStart: "2026-08-01",
     competitionEnd: "2026-08-02",
-    officialsWithBlackout: 0,
     competition: { id: "c1", divisionSettings: { d1: SETTINGS } },
   }) as unknown as BoardProps;
 

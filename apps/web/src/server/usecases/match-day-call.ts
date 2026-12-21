@@ -1,4 +1,5 @@
 import "server-only";
+import { matchLengths, type MatchLengths } from "@/lib/stage-match-length";
 // Match Day: call a match onto a free court, Undo the call, and preview its knock-on
 // (spec docs/superpowers/specs/2026-10-31-match-day-design.md §7, §7.1, §7.2).
 //
@@ -79,6 +80,7 @@ const iso = (t: number): string => new Date(t).toISOString();
 interface CallTarget {
   id: string;
   division_id: string;
+  stage_id: string;
   competition_id: string;
   status: string;
   home_entrant_id: string | null;
@@ -113,6 +115,7 @@ function refuse(code: CallRefusalCode, message: string, details?: Record<string,
 
 import { LIVE_CALL_ALIASES, liveCallSql } from "./match-day-live-call-sql";
 export { LIVE_CALL_ALIASES, liveCallSql };
+import { liveStaleSql } from "@/server/engine-db/live-stale-sql";
 
 /**
  * True when the division `divisionIdColumn` names is not archived (`divisions.archived_at`) and neither is its competition
@@ -129,6 +132,22 @@ export function notArchivedSql(tx: Tx | postgres.Sql, divisionIdColumn: postgres
   return tx`exists (
     select 1 from divisions held_d join competitions held_c on held_c.id = held_d.competition_id
      where held_d.id = ${divisionIdColumn} and held_d.archived_at is null and held_c.status <> 'archived')`;
+}
+
+/**
+ * True unless the match `fixtureIdColumn` names is in play and has had no activity for 24 hours (#93, #240): the one stale-live
+ * rule the public pages and the hall TV read (`liveStaleSql`, which this asks, never its own 24 hours). Such a match is left as
+ * it is, not ended and not changed, and it holds no COURT: whoever forgot to end it must not keep the court from the next match.
+ * It still holds its PLAYERS (`heldMatches` without `holdingCourt`): a person is in one match at a time whatever its age, and
+ * the blockers list names it, last scored when, so the organiser can finish it. A called match, which is not in play, is never
+ * idle. Added to the in-play arm of every read of "who holds a court": the board's holders (match-day.ts `readBoard`), a call's
+ * court check (`assertCallable`), the list of what holds a court (`courtBlockers`), and the court phone's scoring match
+ * (court-stream-codes.ts `holds_court`), so a court reads free, or held, the same on each. The subquery's aliases are its own.
+ */
+export function notIdleSql(tx: Tx | postgres.Sql, fixtureIdColumn: postgres.Fragment) {
+  return tx`not exists (
+    select 1 from fixtures idle_f left join match_states idle_m on idle_m.fixture_id = idle_f.id
+     where idle_f.id = ${fixtureIdColumn} and ${liveStaleSql(tx, "idle_f", "idle_m")})`;
 }
 
 /**
@@ -159,13 +178,13 @@ async function readFixture(tx: Tx, orgId: string, fixtureId: string, lock: boole
   }
   const rows = lock
     ? await tx<CallTarget[]>`
-        select f.id, f.division_id, d.competition_id, f.status, f.home_entrant_id, f.away_entrant_id,
+        select f.id, f.division_id, f.stage_id, d.competition_id, f.status, f.home_entrant_id, f.away_entrant_id,
                f.court_id, f.venue_id, f.scheduled_at, f.schedule_locked
           from fixtures f join divisions d on d.id = f.division_id
          where f.id = ${fixtureId}
            for update of f`
     : await tx<CallTarget[]>`
-        select f.id, f.division_id, d.competition_id, f.status, f.home_entrant_id, f.away_entrant_id,
+        select f.id, f.division_id, f.stage_id, d.competition_id, f.status, f.home_entrant_id, f.away_entrant_id,
                f.court_id, f.venue_id, f.scheduled_at, f.schedule_locked
           from fixtures f join divisions d on d.id = f.division_id
          where f.id = ${fixtureId}`;
@@ -298,22 +317,21 @@ export interface DivisionDay {
   division_id: string;
   from: Date;
   to: Date;
-  /** The IANA zone the day is read in (the division's venue zone, else the organisation's, else UTC): the zone a time inside the
-   *  day is read on a clock in. Hall TV (Task 6b) prints the time up next in it. */
+  /** The IANA zone the day is read in (the organisation's, else UTC): the zone a time inside the day is read on a clock in.
+   *  Hall TV (Task 6b) prints the time up next in it. */
   tz: string;
 }
 
 /**
- * Match Day's "today" is decided per match, in the match's own zone: its division's venue zone, else the organisation's, else
- * UTC (`resolveVenueTz` — the zone the competition desk reads the same division's match_day phase in, so the two never
- * disagree about which matches are today's; controller ruling I2, Match Day task A2). One authority for the call preview's
+ * Match Day's "today" is decided per match, in the organisation's zone, else UTC (`resolveVenueTz` — the zone the competition
+ * desk reads the same division's match_day phase in, so the two never disagree about which matches are today's; a division has no
+ * zone of its own, so every division of a competition has the same day). One authority for the call preview's
  * queue and the read model's (match-day.ts). `where` picks the divisions (alias `d`); `orgTz` is the organisation's zone.
  */
 export async function divisionDays(tx: Tx, orgTz: string | null, now: Date, where: postgres.Fragment): Promise<DivisionDay[]> {
-  const rows = await tx<{ id: string; tz: string | null }[]>`
-    select d.id, ss.tz from divisions d left join schedule_settings ss on ss.division_id = d.id where ${where}`;
+  const rows = await tx<{ id: string }[]>`select d.id from divisions d where ${where}`;
+  const tz = resolveVenueTz(orgTz);
   return rows.map((r) => {
-    const tz = resolveVenueTz(r.tz, orgTz);
     const { from, to } = todayIn(tz, now);
     return { division_id: r.id, from, to, tz };
   });
@@ -402,7 +420,7 @@ async function assertCallable(tx: Tx, f: CallTarget, courtId: string, courtNames
         select f.id, f.division_id, 0 as rank
           from fixtures f
          where f.court_id = ${courtId} and f.status = ${IN_PLAY} and f.id <> ${f.id}
-           and ${notArchivedSql(tx, tx`f.division_id`)}
+           and ${notArchivedSql(tx, tx`f.division_id`)} and ${notIdleSql(tx, tx`f.id`)}
         union all
         select g.id, g.division_id, 1 as rank
           from fixture_calls fc join fixtures g on g.id = fc.fixture_id
@@ -443,11 +461,14 @@ export interface HeldMatch {
   rank: number;
 }
 
-export async function heldMatches(tx: Tx): Promise<HeldMatch[]> {
+/** `holdingCourt`: what holds a COURT, which leaves out a match in play with no activity for 24 hours (`notIdleSql`). The default
+ *  is what holds a PERSON, which does not: an idle match keeps its players until it is finished. */
+export async function heldMatches(tx: Tx, opts: { holdingCourt?: boolean } = {}): Promise<HeldMatch[]> {
+  const notIdle = opts.holdingCourt === true ? tx`and ${notIdleSql(tx, tx`g.id`)}` : tx``;
   return tx<HeldMatch[]>`
     select g.id, g.home_entrant_id, g.away_entrant_id, g.court_id, 0 as rank
       from fixtures g
-     where g.status = ${IN_PLAY} and ${notArchivedSql(tx, tx`g.division_id`)}
+     where g.status = ${IN_PLAY} and ${notArchivedSql(tx, tx`g.division_id`)} ${notIdle}
     union all
     select g.id, g.home_entrant_id, g.away_entrant_id, fc.court_id, 1 as rank
       from fixture_calls fc join fixtures g on g.id = fc.fixture_id
@@ -727,20 +748,22 @@ export async function previewCallAs(
     await assertCallable(tx, f, court.id, courtNames);
 
     const settings = await loadSettings(tx, f.division_id);
-    const minutesByDivision = new Map<string, number>([[f.division_id, settings.config.matchMinutes]]);
-    const matchMinutesOf = async (divisionId: string): Promise<number> => {
-      const known = minutesByDivision.get(divisionId);
-      if (known !== undefined) return known;
-      const minutes = (await loadSettings(tx, divisionId)).config.matchMinutes;
-      minutesByDivision.set(divisionId, minutes);
-      return minutes;
+    // How long a match is, by its division and its stage (a stage can have a length of its own).
+    const lengthsByDivision = new Map<string, MatchLengths>([[f.division_id, matchLengths(settings.config)]]);
+    const matchMinutesOf = async (divisionId: string, stageId: string): Promise<number> => {
+      let lengths = lengthsByDivision.get(divisionId);
+      if (lengths === undefined) {
+        lengths = matchLengths((await loadSettings(tx, divisionId)).config);
+        lengthsByDivision.set(divisionId, lengths);
+      }
+      return lengths.of(stageId);
     };
     const tz = settings.orgTz;
     const start = now.getTime();
     // Every division's day, archived ones too: any competition's PLANNED match on the court is part of the queue, and this read
     // does not leave archived ones out. What HOLDS the court is the other question, asked above (`assertCallable`), which does.
     const days = await divisionDays(tx, tz, now, tx`true`);
-    const calledEnd = start + settings.config.matchMinutes * MS_PER_MIN;
+    const calledEnd = start + (await matchMinutesOf(f.division_id, f.stage_id)) * MS_PER_MIN;
 
     const queue = await tx<
       {
@@ -767,7 +790,7 @@ export async function previewCallAs(
     // The called match runs first, from now; the queue then runs through Match Day's one estimate (lib/match-day/estimate.ts).
     const planned: { id: string; planned_at: Date; match_minutes: number }[] = [];
     for (const q of queue) {
-      planned.push({ id: q.id, planned_at: new Date(q.scheduled_at), match_minutes: await matchMinutesOf(q.division_id) });
+      planned.push({ id: q.id, planned_at: new Date(q.scheduled_at), match_minutes: await matchMinutesOf(q.division_id, q.stage_id) });
     }
     const estimates = estimateQueue(planned, new Date(calledEnd), settings.config.matchMinutes);
     const estimateOf = (id: string): number => {

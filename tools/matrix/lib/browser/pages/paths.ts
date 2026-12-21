@@ -5,8 +5,9 @@
 // page-objects.test.ts. The public division page reads `?tab=` on the client
 // (public-site/use-tab-param.ts), so its tab rides the same query key.
 
-/** The organiser division page's tabs a page object asks for — members of its
- *  `TABS` (d/[divSlug]/page.tsx:78; pinned). */
+/** The organiser division page's tabs a page object asks for — members of
+ *  `TABS` (lib/division-console-tabs.ts, the one list the page resolves its
+ *  `?tab=` through since the Schedule tab; pinned). */
 export const ORGANISER_TABS = ["entrants", "fixtures", "standings"] as const;
 export type OrganiserTab = (typeof ORGANISER_TABS)[number];
 /** The public division page's tab a page object asks for — one of its Tabs

@@ -425,7 +425,7 @@ export async function withdrawCore(reg: RegistrationWithGroupRow, actorId: strin
   const policy = resolveRefundPolicy(
     settings?.refund_lock_at ?? null,
     ctx.starts_on,
-    resolveVenueTz(null, ctx.org_timezone),
+    resolveVenueTz(ctx.org_timezone),
     // REVIEW FIX (money-path defect #1, write-side twin of buildGroupStatusView's
     // fix above): `locked` is the pre-update row (read before the `status =
     // 'withdrawn'` write above), so `locked.status` is this entry's OWN status

@@ -44,6 +44,16 @@ export const ScheduleConfig = z.object({
   /** Last day the timetable runs — drives the week view's day span. */
   endAt: IsoDateTime.nullish(),
   matchMinutes: z.number().int().min(1).max(24 * 60).default(30),
+  /** A match length for one stage of the division, by stage id (30 minutes in the groups, 45 in the final). A stage with no entry plays
+   *  at `matchMinutes`. An id that is not a stage of this division is dropped when the settings are saved.
+   *
+   *  Optional, never defaulted, like `constraints.hard` below: this type is built as an object literal at dozens of call sites, and a
+   *  defaulted field is required in the zod OUTPUT type. Read it through `matchLengths(config)` (lib/stage-match-length.ts), which
+   *  treats an absent key as no stage having a length of its own. */
+  stageMatchMinutes: z
+    .record(z.string(), z.number().int().min(1).max(24 * 60))
+    .optional()
+    .describe("Match length in minutes by stage id. A stage with no entry plays at matchMinutes."),
   gapMinutes: z.number().int().min(0).max(24 * 60).default(0),
   /** V374 cutover: real court ids only, no tolerant string union — the
    *  migration IS the compatibility strategy (design doc "Stored-config
@@ -186,33 +196,27 @@ function checkInstantOrder(
 export const PutScheduleSettings = z.object({
   config: ScheduleConfig,
   /**
-   * Venue-local timezone (doc 12 §6 — DST boundaries in sessionWindows).
-   *
-   * Since V305 the venue zone is set on the ORGANISATION and inherited; there
-   * is no division-level timezone control in the console any more. The column
-   * and this field survive for the divisions that already hold a value (and
-   * for platform-API clients), so this is tri-state:
-   *   omitted  → leave the division's stored value untouched (what the
-   *              console now always does — a save must never move a
-   *              division's venue zone)
-   *   null     → clear it, inherit from the org
-   *   string   → pin this division to an explicit zone
-   *
-   * A string is additionally checked against the runtime's Intl: the length
-   * bounds alone let any 1-64 character value reach the column, and the two
-   * public loaders resolve it in SQL as `coalesce(ss.tz, o.timezone, 'UTC')`,
-   * which rescues NULL only — so a junk zone stored here flows straight out
-   * to a spectator surface instead of degrading to the org's zone.
+   * Accepted and IGNORED. A division has no time zone of its own: every time is read in the ORGANISATION's zone, else UTC
+   * (set it under Settings, or with PATCH /orgs/{id}). The field stays so a client written before this change still sends a
+   * valid body; whatever it holds is never stored and never read.
    */
-  tz: z.string().min(1).max(64).refine(isValidIana, { message: "Unknown timezone" }).nullish(),
+  tz: z
+    .string()
+    .min(1)
+    .max(64)
+    .refine(isValidIana, { message: "Unknown timezone" })
+    .nullish()
+    .describe(
+      "Ignored. A division has no time zone of its own: its times are read in the organisation's time zone, else UTC. Set the organisation's with PATCH /orgs/{id}.",
+    ),
 }).superRefine(checkInstantOrder);
 export type PutScheduleSettings = z.infer<typeof PutScheduleSettings>;
 
 export const ScheduleSettings = z.object({
   division_id: Uuid,
   config: ScheduleConfig,
-  /** RESOLVED venue zone (V305): stored division tz → org timezone → 'UTC'. */
-  tz: z.string(),
+  /** The organisation's time zone, else 'UTC' — the zone every time of this division is read in. */
+  tz: z.string().describe("The organisation's time zone, else UTC. Every time of this division is read in it."),
   updated_at: z.string(),
 });
 
@@ -363,6 +367,17 @@ export const ScheduleConflict = z.object({
    *  conflict's identity every time a board moved a round across a day. The cap it exceeds is
    *  `details.required_count`. */
   measured_count: z.number().int().optional(),
+  /** Only on a match an Auto-schedule run LEFT OUT because the rounds would be out of order around a LOCKED match (Task 23):
+   *  the locked match, by id, and when it is locked. Carried beside the conflict, not inside `details`, for the same reason
+   *  as `shortfall_minutes`: `details` is part of the conflict's identity, and this is a fact about the run. Where several
+   *  locked later-round matches stand, it is the one that starts first, which need not be `details.other_fixture_id`. */
+  blocked_by_lock: z
+    .object({
+      fixture_id: Uuid,
+      /** When the locked match starts, an ISO instant. The client reads it on the organisation's clock. */
+      scheduled_at: z.string(),
+    })
+    .optional(),
 });
 export type ScheduleConflict = z.infer<typeof ScheduleConflict>;
 

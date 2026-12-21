@@ -82,14 +82,13 @@ describe("buildCrumbs - the club's top-nav pages (Sponsors, Streaming, Directory
 });
 
 describe("buildCrumbs", () => {
-  it("derives the full org › comp › div › page chain", () => {
+  it("derives the org › comp › div chain, which the division's Schedule tab ends at like its other tabs", () => {
     expect(
       buildCrumbs({ ...base, pathname: "/o/acme/c/summer-smash/d/u16-boys/schedule" }),
     ).toEqual([
       { label: "Acme Sports", href: "/o/acme" },
       { label: "Summer Smash 2026", href: "/o/acme/c/summer-smash" },
       { label: "U16 Boys", href: "/o/acme/c/summer-smash/d/u16-boys" },
-      { label: "Schedule", href: "/o/acme/c/summer-smash/d/u16-boys/schedule" },
     ]);
   });
 

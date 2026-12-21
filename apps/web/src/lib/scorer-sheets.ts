@@ -40,7 +40,7 @@ export interface SheetCandidate {
   status: string;
   /** ISO 8601, UTC. */
   scheduled_at: string | null;
-  /** The org clock (`resolveVenueTz(null, orgTz)`), resolved by the loader,
+  /** The org clock (`resolveVenueTz(orgTz)`), resolved by the loader,
    *  never a division's own override: calendar-day math wants `orgTz` (repo
    *  rule), so a printed sheet does not depend on the device that prints it.
    *  The board's day tabs use the VIEWER's clock (`dayKey`, ruling R8) and can
@@ -53,6 +53,8 @@ export interface SheetCandidate {
    *  the board prints the round), in the loader's language (owner ruling
    *  2026-09-24). */
   match_ref: string;
+  /** The court's id; null = no court (a free-text `court_label` has no id). */
+  court_id: string | null;
   venue_name: string | null;
   venue_sort: number | null;
   /** The board's court name (venue-qualified where two venues share one);
@@ -112,16 +114,33 @@ const printable = isPrintable;
 
 const LAST = Number.MAX_SAFE_INTEGER;
 
-/** Court (venue, then court — `courtNamesById`'s own order), courtless last;
+/** What puts one court before another: its venue (sort, then name), then its own sort, then its name with numbers read as numbers ("Court 2" before "Court 10"). */
+export type CourtOrderKey = Pick<SheetCandidate, "venue_sort" | "venue_name" | "court_sort" | "court_name">;
+
+/** The one court order: the printed pages' and the court picker's. */
+export function compareCourtOrder(a: CourtOrderKey, b: CourtOrderKey): number {
+  return (
+    (a.venue_sort ?? LAST) - (b.venue_sort ?? LAST) ||
+    (a.venue_name ?? "").localeCompare(b.venue_name ?? "") ||
+    (a.court_sort ?? LAST) - (b.court_sort ?? LAST) ||
+    (a.court_name ?? "").localeCompare(b.court_name ?? "", undefined, { numeric: true })
+  );
+}
+
+/** A court the print control can offer: its name as the sheet names it, and every day (org clock) and division it has a printable match on, so the picker can offer only the courts that have a match on the picked day and division. */
+export interface SheetCourt {
+  id: string;
+  name: string;
+  on: { day: string; divisionId: string }[];
+}
+
+/** Court (venue, then court — `compareCourtOrder`), courtless last;
  *  then time; then the match ref's order (round, seq); then division and id,
  *  so a reprint lists a tie the same way. */
 function compare(a: SheetCandidate, b: SheetCandidate): number {
   return (
     (a.court_name === null ? 1 : 0) - (b.court_name === null ? 1 : 0) ||
-    (a.venue_sort ?? LAST) - (b.venue_sort ?? LAST) ||
-    (a.venue_name ?? "").localeCompare(b.venue_name ?? "") ||
-    (a.court_sort ?? LAST) - (b.court_sort ?? LAST) ||
-    (a.court_name ?? "").localeCompare(b.court_name ?? "", undefined, { numeric: true }) ||
+    compareCourtOrder(a, b) ||
     Date.parse(a.scheduled_at!) - Date.parse(b.scheduled_at!) ||
     a.round_no - b.round_no ||
     a.seq_in_round - b.seq_in_round ||

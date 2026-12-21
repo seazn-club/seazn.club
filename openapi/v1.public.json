@@ -2900,7 +2900,7 @@
     },
     "/api/v1/competitions/{id}/match-day": {
       "get": {
-        "summary": "Match Day: the competition's courts today. The courts are every division's candidate courts and every court holding one of its matches today (each match on its own division's day: the venue zone, else the organisation's; `date`, the header's label, is the organisation's day in `tz`). Archived divisions are left out. Each court's `state` comes from its matches' status, from any competition of the organisation: `playing` (this competition's match in play: `current`), `called` (called and not started: `current`), `in_use_elsewhere` (another competition's match playing or called: `in_use_by`, with `in_use_blockers`, every match holding the court), else `free` (`free_since`). A match of an archived division or an archived competition holds no court and no player. `in_use_blockers` is empty in every other state; each entry names the match (`competition_name`, `division_name`, `fixture_no`, `home`, `away`, `court_name`), its console page (`path`), whether it is `playing` or `called` (`held`) and its `activity` (`scored`: its latest score event, a kick-off not being one; with none, `called`: the call's time, or `started`: the kick-off; null when it has none), oldest activity first, one with none last, then by `fixture_id`; a court's entries name nobody (`people` empty). `queue`: this competition's unstarted matches planned on the court today, in planned order, `estimated_at` = the later of `planned_at` and the end of the match before (another competition's planned matches on the court count; planned times are never written). `playing_no_court`: this competition's matches in play with no court (an untimed bracket match, an online board), in live divisions, in kick-off order (no recorded kick-off last), each carrying what a playing court's `current` carries. `needs_you`: the competition desk's Needs-you rows, in the reader's language — an unscheduled row of a division with a ready match and no court also carries `alt` (Find a court): the first free court one of those matches may be called onto (`court_id`), or null for the page's list; a held or flagged online chess board is one row each (`kind` `board_held` or `board_flagged`, carrying the board's `fixture_id`; a held board whose way back is its round's re-open, a player with no usable Lichess link, also carries `round_key`, the `?round=` value `stage_id:round_no`); `results_owed`: matches past their time with no result (both are the organiser's: a reader without an editor's role — a view-only member, an API key — gets `needs_you` empty, `results_owed` 0 and every court's `in_use_blockers` empty; `in_use_by` stays); `fixtures_today`: this competition's matches today, plus any in play, plus the boards of an online round that makes the day (the round was opened within the division's day, a check-in window of it is still live, or a game is on file for one of its boards; a bye and a cancelled board never count); `online_rounds`: this competition's online chess rounds (one row per division, stage and round to show: a round in check-in or in play, a paired round not yet opened, a division not yet started), empty when it has none; `online_failed`: true when this poll's online ROUNDS read failed (the courts are answered whole, `online_rounds` is then empty because nothing was read, not because there is no round), false otherwise; `boards_unread`: the ids of the divisions whose held or flagged board read failed in this poll (their per-board `board_held` / `board_flagged` rows are missing from `needs_you` because they were not read, not because nothing is held there), empty when every read answered; `frozen`: whether the competition is billing-frozen as of this poll (no Call, no Undo, no Start while it is), true or false, or null when this poll's freeze read failed (the day is answered whole; null is no evidence either way, so a page keeps the freeze it holds and a poll that says false is the only one that lifts it). A round row carries `round` (the opened round whole: each board's state, clocks, check-in, seats, each side's presence, camera and `joinable`, its open-flag count as `flagCount` with `flags` empty, and `hold_reason` on a held board: why it is held, an owner's or an admin's to read - a view-only member or an API key gets null, the board still listed as held), `view` (the open-round reader's view, null when it has none) and `needs_decision` (the held and flagged boards of the division that are not in `round.boards`, each with its `stage_id`, `round_no` and `hold_reason`, read as in `round`; a cancelled board is listed only while it has an open flag); a board in play on no court that is listed in a round is not in `playing_no_court`",
+        "summary": "Match Day: the competition's courts today. The courts are the ones every division picked (a division that picked none adds none; when none picked any and no match is on a court yet, every court of the organisation) every court holding one of its matches today and every court with a live court link of its own, so a link can still be stopped (each match on the organisation's day, read in its time zone, else UTC; `date`, the header's label, is that day in `tz`). Archived divisions are left out. Each court's `state` comes from its matches' status, from any competition of the organisation: `playing` (this competition's match in play: `current`), `called` (called and not started: `current`), `in_use_elsewhere` (another competition's match playing or called: `in_use_by`, with `in_use_blockers`, every match holding the court), else `free` (`free_since`). A match of an archived division or an archived competition holds no court and no player. A match in play with no activity for 24 hours holds no court and lists none (it keeps holding its players). `in_use_blockers` is empty in every other state; each entry names the match (`competition_name`, `division_name`, `fixture_no`, `home`, `away`, `court_name`), its console page (`path`), whether it is `playing` or `called` (`held`) and its `activity` (`scored`: its latest score event, a kick-off not being one; with none, `called`: the call's time, or `started`: the kick-off; null when it has none), oldest activity first, one with none last, then by `fixture_id`; a court's entries name nobody (`people` empty). `queue`: this competition's unstarted matches planned on the court today, in planned order, `estimated_at` = the later of `planned_at` and the end of the match before (another competition's planned matches on the court count; planned times are never written). `playing_no_court`: this competition's matches in play with no court (an untimed bracket match, an online board), in live divisions, in kick-off order (no recorded kick-off last), each carrying what a playing court's `current` carries. `needs_you`: the competition desk's Needs-you rows, in the reader's language — an unscheduled row of a division with a ready match and no court also carries `alt` (Find a court): the first free court one of those matches may be called onto (`court_id`), or null for the page's list; a held or flagged online chess board is one row each (`kind` `board_held` or `board_flagged`, carrying the board's `fixture_id`; a held board whose way back is its round's re-open, a player with no usable Lichess link, also carries `round_key`, the `?round=` value `stage_id:round_no`); `results_owed`: matches past their time with no result (both are the organiser's: a reader without an editor's role — a view-only member, an API key — gets `needs_you` empty, `results_owed` 0 and every court's `in_use_blockers` empty; `in_use_by` stays); `fixtures_today`: this competition's matches today, plus any in play, plus the boards of an online round that makes the day (the round was opened within the division's day, a check-in window of it is still live, or a game is on file for one of its boards; a bye and a cancelled board never count); `online_rounds`: this competition's online chess rounds (one row per division, stage and round to show: a round in check-in or in play, a paired round not yet opened, a division not yet started), empty when it has none; `online_failed`: true when this poll's online ROUNDS read failed (the courts are answered whole, `online_rounds` is then empty because nothing was read, not because there is no round), false otherwise; `boards_unread`: the ids of the divisions whose held or flagged board read failed in this poll (their per-board `board_held` / `board_flagged` rows are missing from `needs_you` because they were not read, not because nothing is held there), empty when every read answered; `frozen`: whether the competition is billing-frozen as of this poll (no Call, no Undo, no Start while it is), true or false, or null when this poll's freeze read failed (the day is answered whole; null is no evidence either way, so a page keeps the freeze it holds and a poll that says false is the only one that lifts it). A round row carries `round` (the opened round whole: each board's state, clocks, check-in, seats, each side's presence, camera and `joinable`, its open-flag count as `flagCount` with `flags` empty, and `hold_reason` on a held board: why it is held, an owner's or an admin's to read - a view-only member or an API key gets null, the board still listed as held), `view` (the open-round reader's view, null when it has none) and `needs_decision` (the held and flagged boards of the division that are not in `round.boards`, each with its `stage_id`, `round_no` and `hold_reason`, read as in `round`; a cancelled board is listed only while it has an open flag); a board in play on no court that is listed in a round is not in `playing_no_court`",
         "tags": [
           "competitions"
         ],
@@ -14825,7 +14825,7 @@
     },
     "/api/v1/entrants/{id}/withdrawal-preview": {
       "get": {
-        "summary": "What withdrawing or disqualifying this entrant WOULD do, read-only (W5, owner ruling 289): `cascade` false when nothing beyond a status is settled (she has already left); `started` false before Start (a plain status flip, no match touched); else one row per stage she plays in — a league or group: `mode` `expunge` (under half of her scheduled matches played: every result removed, the rest void) or `award` (half or more: results stand, the rest walk over), with her `played` and `scheduled` counts; a Swiss: always `award`; a bracket: `bracket_walkover` — with `pending` (the matches still to play: id, opponent name or null for an open seat, round) and `undo` (`restores`: Reinstate reverses it; `rejoins`: a Swiss Reinstate rejoins her; `waits`: a knockout Reinstate waits for the organiser to place her). The counts are the withdrawal's own decision, so the write then acts on them. A finished league or group is not listed. 422 when `as` is neither withdrawn nor disqualified",
+        "summary": "What withdrawing or disqualifying this entrant WOULD do, read-only (W5, owner ruling 289): `cascade` false when nothing beyond a status is settled (she has already left); `started` false before Start (a plain status flip, no match touched); else one row per stage she plays in — a league or group: `mode` `expunge` (under half of her scheduled matches played: every result removed, the rest void) or `award` (half or more: results stand, the rest walk over), with her `played` and `scheduled` counts; a Swiss: always `award`; a bracket: `bracket_walkover` — with `pending` (the matches still to play: id, opponent name or null for an open seat, round; for a bracket these are the lines the withdrawal's own planner walks over, a held level result, a tie-break owed and a scorer's abandon included) and `undo` (`restores`: Reinstate reverses it; `rejoins`: a Swiss Reinstate rejoins her; `waits`: a knockout Reinstate waits for the organiser to place her). The counts are the withdrawal's own decision, so the write then acts on them. A finished league or group is not listed. `partial: true` when the answer leaves something out: an americano or mexicano stage is not previewed, a lucky loser may take her seat in a knockout fed by another knockout's cut, or an earlier withdrawal's walkover in a final may become a double walkover (the Withdraw dialog then keeps its general words). 422 when `as` is neither withdrawn nor disqualified",
         "tags": [
           "entrants"
         ],
@@ -33795,6 +33795,18 @@
                               "minimum": 1,
                               "maximum": 1440
                             },
+                            "stageMatchMinutes": {
+                              "description": "Match length in minutes by stage id. A stage with no entry plays at matchMinutes.",
+                              "type": "object",
+                              "propertyNames": {
+                                "type": "string"
+                              },
+                              "additionalProperties": {
+                                "type": "integer",
+                                "minimum": 1,
+                                "maximum": 1440
+                              }
+                            },
                             "gapMinutes": {
                               "default": 0,
                               "type": "integer",
@@ -34976,7 +34988,8 @@
                           "additionalProperties": false
                         },
                         "tz": {
-                          "type": "string"
+                          "type": "string",
+                          "description": "The organisation's time zone, else UTC. Every time of this division is read in it."
                         },
                         "updated_at": {
                           "type": "string"
@@ -35004,6 +35017,7 @@
                       "startAt": "2026-08-01T09:00:00Z",
                       "endAt": "2026-08-01T09:00:00Z",
                       "matchMinutes": 1,
+                      "stageMatchMinutes": {},
                       "gapMinutes": 0,
                       "courts": [
                         "3f1a2b04-8c1d-4e5f-9a6b-7c8d9e0f1a2b"
@@ -35229,6 +35243,18 @@
                         "type": "integer",
                         "minimum": 1,
                         "maximum": 1440
+                      },
+                      "stageMatchMinutes": {
+                        "description": "Match length in minutes by stage id. A stage with no entry plays at matchMinutes.",
+                        "type": "object",
+                        "propertyNames": {
+                          "type": "string"
+                        },
+                        "additionalProperties": {
+                          "type": "integer",
+                          "minimum": 1,
+                          "maximum": 1440
+                        }
                       },
                       "gapMinutes": {
                         "default": 0,
@@ -36411,6 +36437,7 @@
                     "additionalProperties": false
                   },
                   "tz": {
+                    "description": "Ignored. A division has no time zone of its own: its times are read in the organisation's time zone, else UTC. Set the organisation's with PATCH /orgs/{id}.",
                     "anyOf": [
                       {
                         "type": "string",
@@ -36433,6 +36460,7 @@
                   "startAt": "2026-08-01T09:00:00Z",
                   "endAt": "2026-08-01T09:00:00Z",
                   "matchMinutes": 1,
+                  "stageMatchMinutes": {},
                   "gapMinutes": 0,
                   "courts": [
                     "3f1a2b04-8c1d-4e5f-9a6b-7c8d9e0f1a2b"
@@ -36513,6 +36541,18 @@
                               "type": "integer",
                               "minimum": 1,
                               "maximum": 1440
+                            },
+                            "stageMatchMinutes": {
+                              "description": "Match length in minutes by stage id. A stage with no entry plays at matchMinutes.",
+                              "type": "object",
+                              "propertyNames": {
+                                "type": "string"
+                              },
+                              "additionalProperties": {
+                                "type": "integer",
+                                "minimum": 1,
+                                "maximum": 1440
+                              }
                             },
                             "gapMinutes": {
                               "default": 0,
@@ -37695,7 +37735,8 @@
                           "additionalProperties": false
                         },
                         "tz": {
-                          "type": "string"
+                          "type": "string",
+                          "description": "The organisation's time zone, else UTC. Every time of this division is read in it."
                         },
                         "updated_at": {
                           "type": "string"
@@ -37723,6 +37764,7 @@
                       "startAt": "2026-08-01T09:00:00Z",
                       "endAt": "2026-08-01T09:00:00Z",
                       "matchMinutes": 1,
+                      "stageMatchMinutes": {},
                       "gapMinutes": 0,
                       "courts": [
                         "3f1a2b04-8c1d-4e5f-9a6b-7c8d9e0f1a2b"
@@ -38233,6 +38275,24 @@
                                 "type": "integer",
                                 "minimum": -9007199254740991,
                                 "maximum": 9007199254740991
+                              },
+                              "blocked_by_lock": {
+                                "type": "object",
+                                "properties": {
+                                  "fixture_id": {
+                                    "type": "string",
+                                    "format": "uuid",
+                                    "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                                  },
+                                  "scheduled_at": {
+                                    "type": "string"
+                                  }
+                                },
+                                "required": [
+                                  "fixture_id",
+                                  "scheduled_at"
+                                ],
+                                "additionalProperties": false
                               }
                             },
                             "required": [
@@ -39099,6 +39159,24 @@
                                 "type": "integer",
                                 "minimum": -9007199254740991,
                                 "maximum": 9007199254740991
+                              },
+                              "blocked_by_lock": {
+                                "type": "object",
+                                "properties": {
+                                  "fixture_id": {
+                                    "type": "string",
+                                    "format": "uuid",
+                                    "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                                  },
+                                  "scheduled_at": {
+                                    "type": "string"
+                                  }
+                                },
+                                "required": [
+                                  "fixture_id",
+                                  "scheduled_at"
+                                ],
+                                "additionalProperties": false
                               }
                             },
                             "required": [
@@ -40003,6 +40081,24 @@
                                 "type": "integer",
                                 "minimum": -9007199254740991,
                                 "maximum": 9007199254740991
+                              },
+                              "blocked_by_lock": {
+                                "type": "object",
+                                "properties": {
+                                  "fixture_id": {
+                                    "type": "string",
+                                    "format": "uuid",
+                                    "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                                  },
+                                  "scheduled_at": {
+                                    "type": "string"
+                                  }
+                                },
+                                "required": [
+                                  "fixture_id",
+                                  "scheduled_at"
+                                ],
+                                "additionalProperties": false
                               }
                             },
                             "required": [
@@ -44922,6 +45018,24 @@
                                 "type": "integer",
                                 "minimum": -9007199254740991,
                                 "maximum": 9007199254740991
+                              },
+                              "blocked_by_lock": {
+                                "type": "object",
+                                "properties": {
+                                  "fixture_id": {
+                                    "type": "string",
+                                    "format": "uuid",
+                                    "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                                  },
+                                  "scheduled_at": {
+                                    "type": "string"
+                                  }
+                                },
+                                "required": [
+                                  "fixture_id",
+                                  "scheduled_at"
+                                ],
+                                "additionalProperties": false
                               }
                             },
                             "required": [
@@ -46188,7 +46302,7 @@
     },
     "/api/v1/fixtures/{id}/call": {
       "post": {
-        "summary": "Match Day: call the match onto a free court NOW. Writes only this match's court, venue (the court's) and time, recorded on the division's history like a board move (the division's seq moves on; its schedule freeze does not apply); every other match keeps its planned time, so a planned, not-started match on the court does not block the call. The slot it held before is kept for Undo call; calling a called match to another court moves it and keeps that first slot. 409 PLAYER_BUSY (`person_name`, `court_name`): a player of the match — a doubles partner counts — is in a match playing, or called, on another court; for a side with no roster, the side itself, named by `person_name`. 409 COURT_BUSY (`court_name`, `competition_name`): the court has a match playing or called, from any competition of the organisation. A match of an archived division or an archived competition holds no player and no court, so it causes neither refusal. 409 NOT_CALLABLE (`status`): the match is not unstarted (its status), its division or competition is archived (`archived`), or a side is still to be decided (`tbd_entrant`). 409 NOT_CANDIDATE_COURT (`court_name`): the court is not one the match's division may play on (the scheduler's own candidate courts: the division's configured courts, every court when none is configured, narrowed by required tags). 404 when the court is not the organisation's or is archived. 402 when the competition is read-only because the organisation is over its plan's limit on active competitions (the billing freeze, unlike the schedule freeze, applies)",
+        "summary": "Match Day: call the match onto a free court NOW. Writes only this match's court, venue (the court's) and time, recorded on the division's history like a board move (the division's seq moves on; its schedule freeze does not apply); every other match keeps its planned time, so a planned, not-started match on the court does not block the call. The slot it held before is kept for Undo call; calling a called match to another court moves it and keeps that first slot. 409 PLAYER_BUSY (`person_name`, `court_name`): a player of the match — a doubles partner counts — is in a match playing, or called, on another court; for a side with no roster, the side itself, named by `person_name`. 409 COURT_BUSY (`court_name`, `competition_name`): the court has a match playing or called, from any competition of the organisation. A match of an archived division or an archived competition holds no player and no court, so it causes neither refusal; a match in play with no activity for 24 hours holds no court, so it does not cause COURT_BUSY (it still causes PLAYER_BUSY for its players). 409 NOT_CALLABLE (`status`): the match is not unstarted (its status), its division or competition is archived (`archived`), or a side is still to be decided (`tbd_entrant`). 409 NOT_CANDIDATE_COURT (`court_name`): the court is not one the match's division may play on (the scheduler's own candidate courts: the division's configured courts, every court when none is configured, narrowed by required tags). 404 when the court is not the organisation's or is archived. 402 when the competition is read-only because the organisation is over its plan's limit on active competitions (the billing freeze, unlike the schedule freeze, applies)",
         "tags": [
           "fixtures"
         ],
@@ -56753,6 +56867,7 @@
                                             "enum": [
                                               "bye",
                                               "late",
+                                              "joins",
                                               "credit"
                                             ]
                                           },
@@ -56779,6 +56894,10 @@
                                       ]
                                     },
                                     "sharedPlace": {
+                                      "type": "boolean",
+                                      "const": true
+                                    },
+                                    "tied": {
                                       "type": "boolean",
                                       "const": true
                                     }
@@ -97864,6 +97983,24 @@
                                           "type": "integer",
                                           "minimum": -9007199254740991,
                                           "maximum": 9007199254740991
+                                        },
+                                        "blocked_by_lock": {
+                                          "type": "object",
+                                          "properties": {
+                                            "fixture_id": {
+                                              "type": "string",
+                                              "format": "uuid",
+                                              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                                            },
+                                            "scheduled_at": {
+                                              "type": "string"
+                                            }
+                                          },
+                                          "required": [
+                                            "fixture_id",
+                                            "scheduled_at"
+                                          ],
+                                          "additionalProperties": false
                                         }
                                       },
                                       "required": [

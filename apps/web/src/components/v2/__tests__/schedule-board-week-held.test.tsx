@@ -23,8 +23,8 @@ import { WeekView } from "../schedule-board";
 import type { BoardFixture } from "../board/types";
 
 const AT = "2026-08-05T10:00:00.000Z";
-const DAY = dayKey(AT);
-const NEXT = dayKey("2026-08-06T10:00:00.000Z");
+const DAY = dayKey(AT, "UTC");
+const NEXT = dayKey("2026-08-06T10:00:00.000Z", "UTC");
 const card = (id: string, held?: true) =>
   ({
     id,
@@ -41,6 +41,7 @@ const card = (id: string, held?: true) =>
 
 function week(onMove: (id: string, at: string, court: string | null) => void) {
   return renderIsland(WeekView, {
+    tz: "UTC",
     weekDays: [DAY, NEXT],
     scheduled: [card("free"), card("held", true)],
     cfgStartAt: null,

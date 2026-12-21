@@ -3,12 +3,13 @@ import {
   deltaConflicts,
   isBlockingConflict,
   roundOrderConflicts,
-  validateAssignments,
   type Assignment,
   type Conflict,
   type SlotConfig,
   type VerifyConfig,
 } from "@seazn/engine/scheduling";
+import { validateByMatchLength } from "./rest-by-length";
+import type { MatchLengths } from "@/lib/stage-match-length";
 import type { FixtureLite, RoundSequenceStages } from "./types";
 import { MS_PER_MIN, ms } from "./helpers";
 import { peopleOf } from "./board";
@@ -25,7 +26,8 @@ export interface ApplyGateInput {
   rows: readonly { fixture_id: string; scheduled_at: string; court_id: string }[];
   /** The division's own fixtures (`divisionFixtures`). */
   fixtures: readonly FixtureLite[];
-  matchMinutes: number;
+  /** The division's lengths: each card, the proposed ones too, ends at its own stage's. */
+  lengths: MatchLengths;
   people: Map<string, string[]>;
   roundRobin: RoundSequenceStages;
   /** Sibling divisions' cards (`siblingAssignments(...).assignments`). */
@@ -39,7 +41,7 @@ export function applyGate(input: ApplyGateInput): {
   /** The round-order siblings: judged, but no row of this apply. */
   siblingIds: Set<string>;
 } {
-  const { rows, fixtures: all, matchMinutes, people, roundRobin, siblingBoard, config: slotConfig } = input;
+  const { rows, fixtures: all, lengths, people, roundRobin, siblingBoard, config: slotConfig } = input;
   const byId = new Map(all.map((f) => [f.id, f]));
   const proposed: Assignment[] = rows.map((a) => {
     const f = byId.get(a.fixture_id) as FixtureLite;
@@ -51,7 +53,7 @@ export function applyGate(input: ApplyGateInput): {
       fixtureId: a.fixture_id,
       court: a.court_id,
       startAt: start,
-      endAt: start + matchMinutes * MS_PER_MIN,
+      endAt: start + lengths.of(f.stage_id) * MS_PER_MIN,
       entrants: [f.home_entrant_id, f.away_entrant_id].filter((e): e is string => e !== null),
       people: peopleOf(f, people),
       // #446: the proposed card's own group identity, so a pool- or
@@ -113,13 +115,13 @@ export function applyGate(input: ApplyGateInput): {
   // family's pre-round-order behaviour (and origin/main's, byte for byte).
   const untouched = all
     .filter((f) => !listed.has(f.id) && f.scheduled_at !== null && f.court_id !== null)
-    .map((f) => toAssignment(f, matchMinutes, people, roundRobin));
+    .map((f) => toAssignment(f, lengths, people, roundRobin));
   // Round-order-only checked set: the siblings, same representation as
   // `untouched`'s rows, added to BOTH delta sides below so a pre-existing
   // round-order violation among them reads as pre-existing rather than
   // newly introduced by a move that never touched them.
   const widenedSiblings = roundRobinSiblings.map((f) =>
-    toAssignment(f, matchMinutes, people, roundRobin),
+    toAssignment(f, lengths, people, roundRobin),
   );
   const deps = feedDependencies(all);
   const board = [...untouched, ...siblingBoard];
@@ -132,7 +134,7 @@ export function applyGate(input: ApplyGateInput): {
   const currentSlots = rows
     .map((a) => byId.get(a.fixture_id) as FixtureLite)
     .filter((f) => f.scheduled_at !== null && f.court_id !== null)
-    .map((f) => toAssignment(f, matchMinutes, people, roundRobin));
+    .map((f) => toAssignment(f, lengths, people, roundRobin));
   // CORE families (window/start_window/court/blackout/rest/person_overlap/
   // instruction rules/feed-order): `includeRoundOrder=false` — this call is
   // byte-identical in shape to the pre-round-order gate, so its verdict is
@@ -140,11 +142,11 @@ export function applyGate(input: ApplyGateInput): {
   // widened set — merging only its `"order"` conflicts back in keeps every
   // other family blind to the siblings, exactly as it always was.
   const baseline = [
-    ...validateAssignments(currentSlots, slotConfig, board, deps, false),
+    ...validateByMatchLength(currentSlots, slotConfig, board, deps, false),
     ...roundOrderConflicts(currentSlots.concat(widenedSiblings), slotConfig.tz),
   ];
   const found = [
-    ...validateAssignments(proposed, slotConfig, board, deps, false),
+    ...validateByMatchLength(proposed, slotConfig, board, deps, false),
     ...roundOrderConflicts(proposed.concat(widenedSiblings), slotConfig.tz),
   ];
   return { baseline, found, siblingIds };

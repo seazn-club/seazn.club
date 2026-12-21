@@ -9,7 +9,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";
 import { isValidElement, type ReactElement } from "react";
 import { propsOf, renderIsland } from "@/components/__tests__/_hook-harness";
-import { DeskOpenMenu, type DeskOpenItem } from "../desk-open-menu";
+import { DeskOpenMenu, type DeskOpenIcon, type DeskOpenItem } from "../desk-open-menu";
 import { routes } from "@/lib/routes";
 import { t } from "@/lib/i18n-runtime";
 import en from "@/dictionaries/en/ui.json";
@@ -96,9 +96,13 @@ describe("DeskOpenMenu, as the server sends it (C5)", () => {
     const inside = panelOf(markup());
     const anchors = [...inside.matchAll(/<a [^>]*>[\s\S]*?<\/a>/g)].map((m) => m[0]);
     expect(anchors.length).toBe(ITEMS.length);
-    const ICON_CLASS = { matchday: "lucide-radio", slideshow: "lucide-monitor-play", screens: "lucide-tv", public: "lucide-globe", qr: "lucide-printer" } as const;
+    // Keyed by the product's own icon ids, so an icon added there reds here until this map names its class. An item id is
+    // wider (any other id is a plain-text item), so each item here is first proven to be an icon id.
+    const ICON_CLASS: Record<DeskOpenIcon, string> = { matchday: "lucide-radio", slideshow: "lucide-monitor-play", screens: "lucide-tv", public: "lucide-globe", qr: "lucide-printer" };
+    const isIconId = (id: DeskOpenItem["id"]): id is DeskOpenIcon => id in ICON_CLASS;
     anchors.forEach((a, i) => {
       const item = ITEMS[i]!;
+      if (!isIconId(item.id)) throw new Error(`${item.id} is not an icon id, so this row cannot check its icon`);
       expect(attr(a, "href"), `${item.id} href`).toBe(item.href);
       expect(attr(a, "target"), `${item.id} opens in a new tab`).toBe("_blank");
       expect(attr(a, "role"), `${item.id} is a menu item`).toBe("menuitem");

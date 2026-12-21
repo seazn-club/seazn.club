@@ -97,6 +97,8 @@ export default async function EmbedWidgetPage({ params }: Props) {
   // `patchEntrant` accepts it, so a disqualified entrant reached the standings
   // ranked among the competing and styled exactly like them.
   const entrantStatuses = Object.fromEntries(entrants.map((e) => [e.id, e.status]));
+  // Task 17 (#122): who is competing, by kind - the standings table's name column says Player / Pair / Entrant by it, never by sport.
+  const entrantKinds = Object.fromEntries(entrants.map((e) => [e.id, e.kind]));
   // W5 T5b (X-CU-10): a late entrant's "Joined round N" while her catch-up lines remain (no read when the division has none).
   const lateJoins = await loadRrLateJoins(division.id, fixtures);
   // W5 T8 (RB5-W7): the league/group departure notes under each table.
@@ -262,14 +264,16 @@ export default async function EmbedWidgetPage({ params }: Props) {
               entrantLogos={entrantLogos}
               entrantColourSteps={entrantColourSteps}
               entrantStatuses={entrantStatuses}
+              entrantKinds={entrantKinds}
               caption={poolCaption(dict, stage.name, snap.pool_id, poolKey)}
               dict={dict}
               qualification={qualificationFor(stage, snap)}
               rules={stage.table_rules}
-              swissFacts={rowFactsFor(stage, fixtures, snap.rows as StandingsRow[], lateJoins, entrantStatuses)}
+              swissFacts={rowFactsFor(stage, fixtures, snap.rows as StandingsRow[], lateJoins, entrantStatuses, stages)}
               withdrawalNotes={withdrawalNotesFor(stage.id, (snap.rows as StandingsRow[]).map((r) => r.entrantId), tableWithdrawals, entrantStatuses, entrantNames, snap.pool_id ?? null)}
               adjustmentNotes={adjustmentNotesFor(stage.id, (snap.rows as StandingsRow[]).map((r) => r.entrantId), pointsAdjustments, entrantNames)}
               stageKind={stage.kind}
+              stageComplete={stage.status === "complete"}
               locale={orgLocale}
               tz={tz}
             />

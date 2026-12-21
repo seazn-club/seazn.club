@@ -43,6 +43,7 @@ import { pickVariant } from "@/lib/preferred-variant";
 import { FormatExplainerPanel } from "@/components/v2/format-explainer-panel";
 import { DateTimeField } from "@/components/v2/shared/datetime-field";
 import { CourtMultiPicker } from "@/components/v2/shared/court-multi-picker";
+import { useCourtPickerCopy } from "@/components/v2/shared/court-picker-copy";
 // P9: BOARD-side Venue — no calendar (see court-multi-picker.tsx).
 import type { Venue } from "@/components/v2/shared/court-multi-picker";
 import { useMsg, useMsgPlural, useLocale } from "@/components/i18n/dict-provider";
@@ -70,6 +71,7 @@ import { plannerBound, plannerClampText } from "@/lib/division-builder/planner-b
 import { formatMaxEntrants } from "@/lib/format-max-entrants";
 import { useLimitStep } from "@/components/competition-pass-provider";
 import { knockoutRefusalText } from "@/lib/knockout-refusals";
+import { isoFromZonedDateTime, isoFromZonedParts } from "@/lib/zoned-datetime";
 import { SportIcon } from "@/components/v2/division-builder/sport-icon";
 import {
   BUILDER_STEPS,
@@ -254,14 +256,16 @@ export function buildScheduleSeed(
     startAt: string;
     /** date value ("" = not set). */
     endAt: string;
+    /** The ORGANISATION's zone (else UTC): the wall clock typed above is the venue's, never the browser's. */
+    tz: string;
   },
   opts: { singleVenue?: boolean } = {},
 ): { courts: string[]; matchMinutes: number; startAt: string | null; endAt: string | null } {
   return {
     courts: opts.singleVenue ? input.courts.slice(0, 1) : input.courts,
     matchMinutes: input.matchMinutes,
-    startAt: DATETIME_LOCAL_VALUE.test(input.startAt) ? new Date(input.startAt).toISOString() : null,
-    endAt: input.endAt ? new Date(`${input.endAt}T23:59:00`).toISOString() : null,
+    startAt: DATETIME_LOCAL_VALUE.test(input.startAt) ? isoFromZonedDateTime(input.startAt, input.tz) : null,
+    endAt: input.endAt ? isoFromZonedParts(input.endAt, "23:59", input.tz) : null,
   };
 }
 
@@ -313,6 +317,7 @@ export function DivisionBuilder({
   sports,
   venues = [],
   competitionWindow,
+  orgTz,
   constraintsAllowed = true,
   archivedSlotsExplainRefusal = false,
   viewerPlan,
@@ -336,6 +341,9 @@ export function DivisionBuilder({
   /** The competition's own `starts_on`/`ends_on`: the schedule fields carry it as `min`/`max`, because the seed PUT
    *  fired after create is refused outside it (422) and that PUT deliberately swallows every error. */
   competitionWindow?: CompetitionWindow;
+  /** The organisation's time zone, else UTC (the page resolves it): the start and end typed in the Scheduling step are read on
+   *  this clock. Required, so a mount that forgets it is a type error and not a quiet UTC. */
+  orgTz: string;
   /** Pro `scheduling.constraints` — gates a multi-venue list (doc 12 §5). */
   constraintsAllowed?: boolean;
   /** Would releasing this competition's ARCHIVED slot-holders (V354) let a refused create through? Answered by the
@@ -634,6 +642,9 @@ export function DivisionBuilder({
   const matchMinutes = (!matchMinutesTouched ? timeControlMatchMinutes(timeControlKey) : undefined) ?? sportMatchMinutes;
   const venue = venueNoun(sportKey); // "pitch" / "table" / "court" / "board" / "rink"
   const venueText = venueWords(msg, venue); // the same noun in the reader's language (dictionary, not the English label)
+  // The plan's limit on parallel courts (a free organisation picks one); the picker enforces it, "Pick all" included.
+  const courtLimit = constraintsAllowed ? undefined : 1;
+  const pickerCopy = useCourtPickerCopy(venue, { count: courts.length, max: courtLimit });
   const offered = formatOffer;
   const planMinutes = matchMinutes >= 1 ? matchMinutes : 30;
   const plan = {
@@ -845,7 +856,7 @@ export function DivisionBuilder({
       setProgress("opening");
 
       // Seed scheduling settings. Non-fatal: the board can set these later, so a failure here does not block create.
-      const seedInput = { courts, matchMinutes, startAt: scheduleStart, endAt: scheduleEnd };
+      const seedInput = { courts, matchMinutes, startAt: scheduleStart, endAt: scheduleEnd, tz: orgTz };
       const putSeed = (seed: ReturnType<typeof buildScheduleSeed>) =>
         apiV1(`/api/v1/divisions/${division.id}/schedule-settings`, { method: "PUT", json: { config: seed } });
       try {
@@ -1021,7 +1032,7 @@ export function DivisionBuilder({
       value: [
         msg("divBuilder.review.minutes", { minutes: matchMinutes }),
         DATETIME_LOCAL_VALUE.test(scheduleStart)
-          ? msg("divBuilder.review.starts", { date: new Date(scheduleStart).toLocaleString(locale, { dateStyle: "medium", timeStyle: "short" }) })
+          ? msg("divBuilder.review.starts", { date: new Date(isoFromZonedDateTime(scheduleStart, orgTz) ?? scheduleStart).toLocaleString(locale, { dateStyle: "medium", timeStyle: "short", timeZone: orgTz }) })
           : msg("divBuilder.review.noStart"),
         courts.length > 0 ? placesText(courts.length) : msg("divBuilder.review.noPlaces"),
       ].join(" · "),
@@ -1580,18 +1591,10 @@ export function DivisionBuilder({
                 venues={venues}
                 value={courts}
                 onChange={setCourts}
-                maxSelected={constraintsAllowed ? undefined : 1}
-                label={msg("boardset.venuesLabel", { venue: venueText.pluralCap })}
-                description={msg("boardset.venuesDesc", { venue: venueText.plural })}
-                emptyTitle={msg("courtPicker.emptyTitle")}
-                emptyBody={msg("courtPicker.emptyBody")}
-                directoryLinkLabel={msg("courtPicker.directoryLink")}
-                selectedLabel={msg("courtPicker.selected", { n: courts.length })}
-                noneSelectedLabel={msg("courtPicker.noneSelected")}
-                unknownCourtLabel={msg("courtPicker.unknownCourt")}
-                moveUpLabel={msg("venues.court.moveUp")}
-                moveDownLabel={msg("venues.court.moveDown")}
-                removeLabelFor={(n) => msg("boardset.removeVenue", { venue: venueText.singular, n })}
+                maxSelected={courtLimit}
+                // This page is for editors (`d/new` sends anyone else away), the people who may add courts.
+                canAddCourt
+                {...pickerCopy}
               />
               {!constraintsAllowed && (
                 <div className="mt-2 space-y-1">

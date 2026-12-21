@@ -10,6 +10,7 @@ import { onlineChessOffered } from "@/server/usecases/external-play";
 import { competitionCameraPolicy } from "@/server/external-play/camera-policy";
 import { templateLocksForOrg } from "@/server/usecases/format-gates";
 import { requireCompetitionPage } from "@/server/page-auth";
+import { resolveVenueTz } from "@/lib/tz";
 import { routes } from "@/lib/routes";
 import { getCompetition } from "@/server/usecases/competitions";
 import { withTenant } from "@/lib/db";
@@ -138,6 +139,8 @@ export default async function NewDivisionPage({
           // the wizard fires after create is refused outside it (422) and the
           // wizard swallows that refusal, so the pickers carry the bound.
           competitionWindow={{ startsOn: competition.starts_on, endsOn: competition.ends_on }}
+          // A time typed here means the venue's wall clock: the organisation's zone, else UTC.
+          orgTz={resolveVenueTz(page.org.timezone)}
           constraintsAllowed={constraintsAllowed}
           archivedSlotsExplainRefusal={explainArchivedSlots}
           viewerPlan={viewerPlan}

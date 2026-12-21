@@ -365,14 +365,10 @@ export interface ResolvedRefundPolicy {
  *
  * `startsOn` is a DATE column (`competitions.starts_on`, no time-of-day) and
  * carries no zone of its own — `tz` resolves the fallback in the
- * COMPETITION's governing clock (`resolveVenueTz(null, organizations.timezone)`,
- * the same "orgTz, never a division's own schedule_settings.tz" rule
- * `loadSettings`/`zoned-datetime.ts` document for every other value derived
- * from a competition- rather than division-scoped field): `starts_on`
+ * COMPETITION's governing clock (`resolveVenueTz(organizations.timezone)`,
+ * the one zone there is: a division has none of its own): `starts_on`
  * belongs to the competition, not any one division, so every division of one
- * competition must derive the identical instant from it — a per-division
- * override here would silently disagree with a sibling entry in the same
- * cart the exact way #397 already fixed for fixture scheduling. Real spread
+ * competition derives the identical instant from it. Real spread
  * is UTC-12…UTC+14: parsing as bare UTC midnight (the old behaviour) could
  * leave an Asia/Kolkata org auto-refunding until 05:30 local on the morning
  * of play.

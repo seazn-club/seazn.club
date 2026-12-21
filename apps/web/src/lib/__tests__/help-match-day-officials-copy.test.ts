@@ -25,7 +25,6 @@ const PAGES = [
   "officials-assign",
   "officials-my-assignments",
   "official-marks",
-  "ai-officials",
 ] as const;
 const page = (slug: string) =>
   readFileSync(path.join(WEB, "content/help/scheduling", `${slug}.md`), "utf8").replace(/^---[\s\S]*?---\n/, "");
@@ -57,7 +56,6 @@ const NOT_A_SCREEN_STRING = new Set([
   // Bold lead-ins and questions that are the page's own words, not screen text.
   "Blackout dates.", "Booked elsewhere.", "On the board.", "On the match page.",
   "Why can't I call a match?", "Why is a match greyed out when nobody is playing?", "Where is the Needs you list?",
-  "AI Officials",
   // The blockers' summary lines: a court's, and a greyed match's with one match and with several.
   blockerLine("matchDay.blockers.court.count.one", 1, "matchDay.blockers.since", "14 Jul"),
   blockerLine("matchDay.blockers.count.other", 2, "matchDay.blockers.oldest", "14 Jul"),
@@ -93,7 +91,7 @@ describe("Match Day and officials pages quote the screen, whole", () => {
       expect(missing, `${slug}: bold phrases the screen does not show`).toEqual([]);
       checked += spans.length;
     }
-    expect(checked, "phrases checked across the nine pages").toBeGreaterThan(200);
+    expect(checked, "phrases checked across the eight pages").toBeGreaterThan(200);
   });
 });
 

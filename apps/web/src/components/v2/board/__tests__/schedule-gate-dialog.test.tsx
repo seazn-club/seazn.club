@@ -88,6 +88,7 @@ vi.mock("@/lib/client-v1", async (importOriginal) => {
 
 import { ScheduleBoard } from "../../schedule-board";
 import { ScheduleGateDialog } from "../schedule-gate-dialog";
+import { PublishConfirmDialog } from "../publish-confirm-dialog";
 
 const enDict = en as unknown as Dict;
 
@@ -335,6 +336,7 @@ const STAGES: BoardStage[] = [
 
 const SETTINGS = {
   tz: "Europe/London",
+  orgTz: "Europe/London",
   config: {
     startAt: "2026-08-01T09:00:00.000Z",
     endAt: "2026-08-01T18:00:00.000Z",
@@ -365,7 +367,6 @@ const baseProps = (): BoardProps =>
     currency: "usd",
     competitionStart: "2026-08-01",
     competitionEnd: "2026-08-02",
-    officialsWithBlackout: 0,
     competition: { id: "c1", divisionSettings: { d1: SETTINGS } },
   }) as unknown as BoardProps;
 
@@ -399,6 +400,14 @@ const gateProps = (tree: ReactElement[]) => {
   };
 };
 
+/** Publish asks first (#100): press the button, then say yes in the confirm dialog, which is what sends the request. */
+const pressPublish = async (island: { tree: () => ReactElement[] }) => {
+  await (propsOf(withTestId(island.tree(), "board-publish-schedule")).onClick as () => void)();
+  const ask = island.tree().find((node) => node.type === PublishConfirmDialog);
+  if (!ask) throw new Error("pressing Publish opened no confirm dialog");
+  (propsOf(ask) as { onConfirm: () => void }).onConfirm();
+};
+
 const gatedCalls = () =>
   net.calls.filter((c) => c.url.endsWith("/publish-schedule") || c.url.endsWith("/start"));
 
@@ -413,7 +422,7 @@ describe("the board turns a gate refusal into the dialog, and confirming re-send
     net.refusals.push({ code: "SCHEDULE_UNACKNOWLEDGED_WARNINGS", conflicts: [REST_WARNING] });
     const island = renderIsland(ScheduleBoard, baseProps());
 
-    await (propsOf(withTestId(island.tree(), "board-publish-schedule")).onClick as () => void)();
+    await pressPublish(island);
     await flush();
 
     // The first POST carries NO body: publish and start parse an absent body as
@@ -460,7 +469,7 @@ describe("the board turns a gate refusal into the dialog, and confirming re-send
     net.refusals.push({ code: "SCHEDULE_BLOCKING_CONFLICTS", conflicts: [COURT_CLASH] });
     const island = renderIsland(ScheduleBoard, baseProps());
 
-    await (propsOf(withTestId(island.tree(), "board-publish-schedule")).onClick as () => void)();
+    await pressPublish(island);
     await flush();
 
     expect(gateProps(island.tree()).gate).toMatchObject({ kind: "blocking", action: "publish" });
@@ -482,7 +491,7 @@ describe("the board turns a gate refusal into the dialog, and confirming re-send
     );
     const island = renderIsland(ScheduleBoard, baseProps());
 
-    await (propsOf(withTestId(island.tree(), "board-publish-schedule")).onClick as () => void)();
+    await pressPublish(island);
     await flush();
     gateProps(island.tree()).onConfirm();
     await flush();
@@ -494,7 +503,7 @@ describe("the board turns a gate refusal into the dialog, and confirming re-send
   it("a clean publish opens no dialog at all", async () => {
     const island = renderIsland(ScheduleBoard, baseProps());
 
-    await (propsOf(withTestId(island.tree(), "board-publish-schedule")).onClick as () => void)();
+    await pressPublish(island);
     await flush();
 
     expect(gateProps(island.tree()).gate).toBeNull();

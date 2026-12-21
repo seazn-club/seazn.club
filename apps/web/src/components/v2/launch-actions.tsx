@@ -1,13 +1,11 @@
 "use client";
 
-// The two division launch actions (doc 12 §1, PROMPT-17):
-//  A. Start tournament — quick-start: generate → sequence-slot → active.
-//  B. Schedule — plan-first: opens the drag-and-drop board (generate + auto
-//     pass live there); publish and start follow from the board.
+// The division's launch action (doc 12 §1, PROMPT-17): Start tournament — quick-start: generate → sequence-slot → active.
+// It is the ONE Start of a division (owner, 2026-12-15): the header's, on the division page and on the schedule tab alike.
+// The old second action, a Schedule button opening the plan-first board, is the Schedule tab now (`division-chrome.tsx`).
 import { ThirdPlaceUseShared, tooFewOfferFrom } from "@/components/v2/third-place-use-shared";
 import { UpdateDrawAction, updateDrawOfferFrom } from "@/components/v2/update-draw-action";
 import { useMemo, useState } from "react";
-import Link from "@/components/ui/console-link";
 import { useRouter } from "next/navigation";
 import { apiV1, ApiV1Error } from "@/lib/client-v1";
 import { UpgradeGate } from "@/components/upgrade-gate";
@@ -29,6 +27,7 @@ import { formatMaxGateText } from "@/lib/division-builder/format-choice";
 import { startPromotesCompetition } from "@/lib/start-promotes-competition";
 import { publishWouldList } from "@/lib/competition-listing";
 import { divisionScoringClosed } from "@/lib/division-phase";
+import { startShownInHeader } from "@/lib/division-start";
 import { formatMaxGate } from "@/lib/format-max-entrants";
 import type { BoardConflict, BoardFixture } from "@/components/v2/board/types";
 
@@ -100,9 +99,8 @@ export function LaunchActions({
     [ordered, activeEntrants],
   );
   const msgPlural = useMsgPlural();
-  // P1 G3 (#169): before the first match the stage's own Generate is the one primary button, so Start waits for a match. A ladder
-  // writes none (challenges add them), so Start stays its way in.
-  const startOffered = fixturesExist || ordered[0]?.kind === "ladder";
+  // Whether Start shows at all: `startShownInHeader`, the rule the schedule board reads to hide its own.
+  const startShown = startShownInHeader({ canEdit, status, fixturesExist, stages });
   const router = useRouter();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -147,7 +145,9 @@ export function LaunchActions({
       });
       setGate(null);
       if (out.generated > 0) {
-        router.push("?tab=fixtures");
+        // The Fixtures tab by its own address: this is drawn on two routes (the division page and its schedule tab), and a bare
+        // `?tab=fixtures` would stay on whichever one Start is pressed from.
+        router.push(routes.division(orgSlug, compSlug, divSlug, "fixtures"));
       }
       router.refresh();
     } catch (err) {
@@ -203,7 +203,7 @@ export function LaunchActions({
 
   return (
     <div className="flex flex-wrap items-center gap-2">
-      {canEdit && divisionScoringClosed(status) && startOffered && (
+      {startShown && (
         <button
           type="button"
           data-testid="launch-start-division"
@@ -215,7 +215,9 @@ export function LaunchActions({
             setError(null);
             setConfirming(true);
           }}
-          className="btn btn-primary px-3 py-1.5 text-xs"
+          // Same height and text size as the header's Open and Registration (`btn btn-ghost max-md:min-h-11`, desk-open-menu.tsx):
+          // `.btn-primary` has no border and `.btn-ghost` has one, so the primary carries a transparent one to stand as tall.
+          className="btn btn-primary border border-transparent max-md:min-h-11"
           title={msg("launch.startTitle")}
         >
           {busy ? msg("launch.starting") : msg("launch.start")}
@@ -228,9 +230,6 @@ export function LaunchActions({
           {formatMaxGateText(ordered[0]?.kind, tooMany, msg, locale)}
         </span>
       )}
-      <Link href={routes.divisionSchedule(orgSlug, compSlug, divSlug)} className="btn btn-ghost px-3 py-1.5 text-xs">
-        {msg("launch.schedule")}
-      </Link>
       {paywall && <UpgradeGate feature={paywall} compact viewerPlan={viewerPlan} />}
       {error && <span className="text-xs text-red-600">{error}</span>}
       {error && updateDraw && (

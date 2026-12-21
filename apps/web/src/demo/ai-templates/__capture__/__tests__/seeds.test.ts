@@ -192,8 +192,7 @@ describe.skipIf(!HAS_DB)("seedClubNight (club-night)", () => {
 
   // The ORG zone is the pack's ONE clock (#397/#448) and `seedOrg` leaves
   // `organizations.timezone` null — which renders every instant in UTC and puts
-  // the whole demo an hour out. `schedule_settings.tz` below is DISPLAY
-  // metadata and would not have caught it.
+  // the whole demo an hour out.
   it("builds a pack whose clock is the club's zone, in BST", () => {
     const pack = t.packA as ZonedPack;
     expect(pack.tz).toBe("Europe/London");
@@ -202,9 +201,8 @@ describe.skipIf(!HAS_DB)("seedClubNight (club-night)", () => {
   });
 
   it("carries the 2-court, 20-minute club-night settings", async () => {
-    const [row] = await sql<{ config: Record<string, unknown>; tz: string }[]>`
-      select config, tz from schedule_settings where division_id = ${t.a.divisionIds[0]!}`;
-    expect(row.tz).toBe("Europe/London");
+    const [row] = await sql<{ config: Record<string, unknown> }[]>`
+      select config from schedule_settings where division_id = ${t.a.divisionIds[0]!}`;
     expect(row.config.courts).toEqual(
       await courtIdsByName(t.authA.orgId, ["Court 1", "Court 2"]),
     );

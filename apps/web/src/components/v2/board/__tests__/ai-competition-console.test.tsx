@@ -39,7 +39,6 @@ import {
   jointQuoteLines,
   personClashRisk,
   pickerDivisions,
-  timezoneSpread,
   usableSelection,
   type JointDivision,
 } from "../ai-competition-console";
@@ -85,7 +84,6 @@ const DIVISIONS: JointDivision[] = [
     seq: 4,
     scheduleLocked: false,
     courts: [C1, C2],
-    tz: "Europe/London",
     personClashBlocks: false,
     movableFixtures: 8,
     activeEntrants: 6,
@@ -96,7 +94,6 @@ const DIVISIONS: JointDivision[] = [
     seq: 11,
     scheduleLocked: false,
     courts: [C1, C3],
-    tz: "America/New_York",
     personClashBlocks: true,
     movableFixtures: 120,
     activeEntrants: 40,
@@ -107,7 +104,6 @@ const DIVISIONS: JointDivision[] = [
     seq: 2,
     scheduleLocked: false,
     courts: [C1],
-    tz: "Europe/London",
     personClashBlocks: false,
     movableFixtures: 0,
     activeEntrants: 12,
@@ -118,7 +114,6 @@ const DIVISIONS: JointDivision[] = [
     seq: 9,
     scheduleLocked: true,
     courts: [C1],
-    tz: "Europe/London",
     personClashBlocks: false,
     movableFixtures: 30,
     activeEntrants: 10,
@@ -129,7 +124,7 @@ function render(divisions = DIVISIONS, courtNames = COURT_LABELS): string {
   return renderToStaticMarkup(
     <RungConfigProvider value={resolveRungConfig()}>
     <DictProvider dict={dict} locale="en">
-      <AiCompetitionConsole
+      <AiCompetitionConsole tz="UTC"
         competitionId="c1"
         divisions={divisions}
         aiAllowed
@@ -420,22 +415,6 @@ describe("what the board cannot know about the divisions it is merging", () => {
     const same = DIVISIONS.map((d) => ({ ...d, courts: [C1, C2] }));
     expect(divergentCourts(same, ["d1", "d2"])).toEqual([]);
     expect(render(same)).not.toContain(enText["board.ai.joint.courtsDivergentTitle"]);
-  });
-
-  it("says which timezone the times are being read in when the divisions disagree", () => {
-    // Ruling R8: every internal comparison is epoch ms, but the board renders in
-    // the reader's own zone while each division is configured in its own. On a
-    // mixed-zone competition an unlabelled clock is a trap.
-    expect(timezoneSpread(DIVISIONS, ["d1", "d2"])).toEqual([
-      { tz: "America/New_York", divisions: ["Under 14s"] },
-      { tz: "Europe/London", divisions: ["Under 12s"] },
-    ]);
-    expect(timezoneSpread(DIVISIONS, ["d1", "d3"])).toEqual([]);
-    const html = render();
-    expect(html).toContain(enText["board.ai.joint.tzMixedTitle"]);
-    expect(render(DIVISIONS.map((d) => ({ ...d, tz: "Europe/London" })))).not.toContain(
-      enText["board.ai.joint.tzMixedTitle"],
-    );
   });
 });
 

@@ -9,16 +9,16 @@
 // the pin/undo affordances predate v3 and stay.
 import { ThirdPlaceUseShared } from "@/components/v2/third-place-use-shared";
 import { UpdateDrawAction } from "@/components/v2/update-draw-action";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 import { AutoIssueNote } from "@/components/v2/board/auto-issue-note";
 import { useDirectoryHref } from "@/components/use-org-paths";
 import { autoIssueText } from "@/lib/auto-schedule-issue";
+import { matchLengths } from "@/lib/stage-match-length";
 import { venueNounOf, venueWords } from "@/lib/venue";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
-import { gridStepMinutes } from "@seazn/engine/scheduling/grid-step";
 import { UpgradeGate } from "@/components/upgrade-gate";
 import type { ViewerPlan } from "@/lib/viewer-plan";
-import { Tip } from "@/components/ui/tip";
+import { Lock, Send } from "lucide-react";
 import { ConfirmDialog } from "@/components/v2/confirm-dialog";
 import { apiV1 } from "@/lib/client-v1";
 import { StagePicker } from "./board/stage-picker";
@@ -27,15 +27,22 @@ import { track, EVENTS } from "@/lib/analytics";
 import { useHydrated, useLocalStorageItem, useMediaQuery, writeLocalStorageItem } from "@/lib/use-client-snapshot";
 import { useMsg, useLocale, usePlural } from "@/components/i18n/dict-provider";
 import type { MessageKey } from "@/lib/messages";
-import { dayKey, daySlots, type FeedLabelPair } from "@/lib/schedule-board";
+import { boardDayBounds, boardDayEnd, dayKey, daySlots, type FeedLabelPair } from "@/lib/schedule-board";
+import { addYmdDays, isoFromZonedParts, zonedTimeInput } from "@/lib/zoned-datetime";
+import { openingDay, startDayOf, useToday } from "@/components/v2/board/opening-day";
 import type { Currency } from "@/lib/currency";
 import { dayLabel, dayWeekday, dayDateShort, timeLabel } from "@/lib/day-label";
 import { BoardAgenda } from "./board/board-agenda";
 import { BoardGrid } from "./board/board-grid";
+import { RowSizeControl } from "./board/row-size-control";
+import { snapToRow } from "./board/minute-layout";
+import { useRowMinutes } from "./board/use-row-minutes";
 import { BoardLanes } from "./board/board-lanes";
 import { BoardLegend, BoardRoundLegend } from "./board/board-legend";
 import { BoardTray } from "./board/board-tray";
 import { boardRoundCodes, withRoundCodeRefs, type BoardRoundCode } from "./board/round-codes";
+import { cardLook } from "./board/card-look";
+import { CardNames, LiveMark } from "./board/fixture-block";
 import { AiConsole, useAiSchedulingEnabled, type AiBriefContext } from "./board/ai-console";
 import { AiCompetitionConsole, type JointDivision } from "./board/ai-competition-console";
 import { AiRepairBanner } from "./board/ai-repair-banner";
@@ -44,16 +51,27 @@ import type { AiScope } from "./board/ai-console-state";
 import { computeAiDiff, ghostToneFor, type AiConsoleFixture } from "./board/ai-diff";
 import { ConflictsBadge, ConflictsPanel } from "./board/conflicts-panel";
 import { MovePanel } from "./board/move-panel";
+import { AdvancedToolsPanel } from "./board/advanced-tools-panel";
+import { ScheduleActionsHelp } from "./board/schedule-actions-help";
+import { PrintScorerSheets, printOffered, type PrintSheetsProps } from "@/components/v2/print-scorer-sheets";
+import { dayMoveCount, handTimedAtRisk } from "./board/advanced-tools";
 import { ScheduleGateDialog, type GateAction } from "./board/schedule-gate-dialog";
 import { ScheduleResultStrip } from "./board/result-strip";
 import { SettingsPanel } from "./board/settings-panel";
-import { resolveCourtNames } from "@/components/v2/shared/court-multi-picker";
+import { courtGroups, resolveCourtNames } from "@/components/v2/shared/court-multi-picker";
+import {
+  AutoScheduleCourtChoice,
+  AutoScheduleSummary,
+  divisionTabHref,
+  needsCourtChoice,
+} from "./board/auto-schedule-summary";
 // P9: BOARD-side Venue — identity and display, no calendar. See
 // court-multi-picker.tsx for why the board must not carry hours/exceptions.
 import type { Venue } from "@/components/v2/shared/court-multi-picker";
 import {
   boardMovable,
   inBoardTray,
+  cardSides,
   cardTitle,
   courtDisplayName,
   DENSITY_STORAGE_KEY,
@@ -70,7 +88,9 @@ import {
   UnreleasedBanner,
   partitionPublishOutcome,
   shouldShowUnreleasedBanner,
+  unreleasedDivisions,
 } from "./board/unreleased-banner";
+import { PublishConfirmDialog, type PublishAsk } from "./board/publish-confirm-dialog";
 
 export type { BoardConfig, BoardConflict, BoardDivision, BoardFixture, BoardStage } from "./board/types";
 
@@ -151,7 +171,6 @@ export function buildAiBrief(input: {
   boardFixtures: BoardFixture[];
   activeEntrantCounts: Record<string, number>;
   entrantNames: Record<string, string>;
-  officialsWithBlackout: number;
 }): AiBriefContext {
   const { cfg, divisions, boardFixtures, activeEntrantCounts } = input;
   const single = divisions.length === 1 ? (divisions[0] as BoardDivision) : null;
@@ -171,7 +190,6 @@ export function buildAiBrief(input: {
     entrants: Object.entries(input.entrantNames)
       .map(([id, name]) => ({ id, name }))
       .sort((a, b) => a.name.localeCompare(b.name)),
-    officialsWithBlackout: input.officialsWithBlackout,
   };
 }
 
@@ -196,7 +214,7 @@ export function jointDivisionsFor(
   activeEntrantCounts: Record<string, number>,
   divisionSettings: Record<
     string,
-    { courts: string[]; tz: string; crossPersonClash?: "warn" | "hard" }
+    { courts: string[]; crossPersonClash?: "warn" | "hard" }
   >,
 ): JointDivision[] {
   return divisions.map((d) => {
@@ -216,7 +234,6 @@ export function jointDivisionsFor(
       // borrowed list would price capacity this division does not have and make
       // the by-name divergence check agree where it should warn.
       courts: s?.courts ?? [],
-      tz: s?.tz ?? "UTC",
       personClashBlocks: s?.crossPersonClash === "hard",
       movableFixtures: priced.movableFixtures.length,
       activeEntrants: priced.activeEntrants,
@@ -465,10 +482,6 @@ interface Props {
   /** Render the inline settings card. The division schedule page turns this
    *  off and hosts the settings on its constraints tab instead. */
   showSettings?: boolean;
-  /** Officials with at least one blackout date (page-loaded official
-   *  availability), for the AI console pre-flight's "N officials, M with
-   *  blackout dates" row. Optional so non-schedule-page callers can omit it. */
-  officialsWithBlackout?: number;
   /**
    * The competition this board belongs to, and every division's own schedule
    * settings — ONE prop, deliberately, because the two are useless apart and
@@ -493,22 +506,39 @@ interface Props {
     id: string;
     divisionSettings: Record<
       string,
-      { courts: string[]; tz: string; crossPersonClash?: "warn" | "hard" }
+      {
+        courts: string[];
+        tz: string;
+        crossPersonClash?: "warn" | "hard";
+        /** The division's own start and match length: what Auto-schedule's confirmation says it will use. On this board
+         *  `settings.config` is the FIRST division's (with every division's courts joined), which is the wrong answer
+         *  for any other division the organiser aims the run at. */
+        startAt: string | null;
+        matchMinutes: number;
+        /** The division's stage match lengths by stage id (`config.stageMatchMinutes`): a card of that stage is drawn at its length. */
+        stageMatchMinutes?: Record<string, number> | null;
+      }
     >;
   };
   viewerPlan: ViewerPlan;
+  /** The division header shows its own "Start tournament" (`startShownInHeader`), so this board does not draw a second one (owner,
+   *  2026-12-15: a division has one Start). The competition board never sets it and keeps its own. */
+  startInHeader?: boolean;
+  /** The print button's data. Omitted where printing is not offered (a viewer, a billing-frozen club) or on a board that does not
+   *  carry it. The button sits in the lifecycle row beside Lock and Publish; on a phone it moves inside Advanced. */
+  printSheets?: PrintSheetsProps;
+  /** The competition's visibility (`private`, `unlisted` or `public`): what the publish dialog says about who sees the times.
+   *  Omitted reads as shown to the public. */
+  competitionVisibility?: string;
   /** The competition this board's divisions belong to — on EVERY board, division or competition. Its division door
    *  admits the board to its private `division:{id}` topics (realtime push nudges). Separate from `competition`,
    *  which only the competition schedule page passes and which turns the joint AI console on. */
   realtimeCompetitionId: string;
 }
 
-/** Advance a YYYY-MM-DD key by n days (noon anchor dodges DST/midnight edges). */
-function addDaysKey(key: string, n: number): string {
-  const d = new Date(`${key}T12:00:00`);
-  d.setDate(d.getDate() + n);
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
-}
+/** Advance a YYYY-MM-DD key by n calendar days. Zone-free: a day key carries no zone, so a day is exactly one day here, whatever
+ *  the browser or the organisation is on. */
+const addDaysKey = addYmdDays;
 
 export function ScheduleBoard({
   divisions,
@@ -537,9 +567,10 @@ export function ScheduleBoard({
   venueCap = "Court",
   venues = [],
   showSettings = true,
-  officialsWithBlackout = 0,
   competition,
   viewerPlan,
+  startInHeader = false,
+  printSheets,
   ...props
 }: Props) {
   const msg = useMsg();
@@ -550,6 +581,9 @@ export function ScheduleBoard({
   const searchParams = useSearchParams();
   const single = divisions.length === 1 ? divisions[0] : null;
   const cfg = settings.config;
+  // ONE zone for the whole board: the organisation's. Day tabs, grid rows, week view, "today" and every time shown read on it, so
+  // the same match is on the same day and at the same time for whoever opens the board, wherever their browser is.
+  const tz = settings.orgTz;
   const multi = divisions.length > 1;
 
   // AI schedule console. A one-division board opens the per-division wizard
@@ -663,7 +697,7 @@ export function ScheduleBoard({
   // ------------------------------------------------------------- actions
   // The read of the raw server list that everything else is built on, spelled
   // out in full so it reads as a deliberate act rather than a convenient local.
-  const actions = useBoardActions(divisions, props.fixtures, entrantNames, feedLabels, canEdit, props.realtimeCompetitionId);
+  const actions = useBoardActions(divisions, props.fixtures, entrantNames, feedLabels, canEdit, props.realtimeCompetitionId, tz);
 
   // Whole-division freeze toggle (Jul3/03 §4) — same endpoint the History
   // panel uses, surfaced where organisers actually are when it matters.
@@ -772,9 +806,22 @@ export function ScheduleBoard({
         divisionId: string;
         locked: number;
         moving: number;
+        /** Hand-timed matches of the stage that are not locked: the dialog says so when there are any. */
+        handTimed: number;
       }
+    // The whole-day shift confirms too (Advanced tools, 2026-12-06): `count` is what `bulkMove` will really move.
+    | { kind: "shift"; day: string; minutes: -15 | 15; count: number }
     | null
   >(null);
+  // The three solver actions share one dialog; the shift has its own, below it.
+  const solverPending = pendingAction?.kind === "shift" ? null : pendingAction;
+  // Auto-schedule's court choice (batch Task 12): the courts picked inside the confirmation while the division has none
+  // and the organisation has several venues, and the state of saving them. Reset every time the confirmation opens.
+  const [autoCourts, setAutoCourts] = useState<string[]>([]);
+  // When the confirmation was opened: what "has the start passed" is measured against.
+  const [autoOpenedAt, setAutoOpenedAt] = useState(0);
+  const [autoSave, setAutoSave] = useState<{ saving: boolean; error: string | null }>({ saving: false, error: null });
+  const shiftPending = pendingAction?.kind === "shift" ? pendingAction : null;
   const actionCounts = useCallback(
     (stageId: string, kind: "build" | "reflow" | "polish") => {
       const inStage = board.filter((f) => f.stage_id === stageId);
@@ -785,10 +832,16 @@ export function ScheduleBoard({
         kind === "polish"
           ? inStage.filter((f) => !f.schedule_locked && f.scheduled_at !== null).length
           : inStage.length - locked;
-      return { locked, moving };
+      return { locked, moving, handTimed: handTimedAtRisk(inStage, stageId) };
     },
     [board],
   );
+  // The whole-day shift is the DIVISION board's only. `single` alone is not "the division board": a competition with
+  // ONE division also has `single` set on its competition board. Only the competition page passes `competition`, so that
+  // prop is what tells the two boards apart.
+  const bulkDayTools = single !== null && !competition;
+  // The id of "Whole day", which names the two shift buttons as one group.
+  const wholeDayLabelId = useId();
   /** The params of whichever run last populated `actions.lastRun`, so the
    *  infeasible escape hatch can repeat the SAME request with
    *  `ignore_locks: true` rather than silently switching solver. Reading it is
@@ -848,8 +901,6 @@ export function ScheduleBoard({
 
   // Live brief inputs for the AI console (pre-flight card + chip pickers +
   // the confirm card's price), derived from data the board already holds.
-  // Officials come from a fetch-on-open in the console; only their blackout
-  // count is threaded (page-loaded, no client route).
   const aiBrief = useMemo<AiBriefContext>(
     () =>
       buildAiBrief({
@@ -858,9 +909,8 @@ export function ScheduleBoard({
         boardFixtures: actions.board,
         activeEntrantCounts,
         entrantNames,
-        officialsWithBlackout,
       }),
-    [cfg, divisions, actions.board, entrantNames, activeEntrantCounts, officialsWithBlackout],
+    [cfg, divisions, actions.board, entrantNames, activeEntrantCounts],
   );
 
   // The fixtures a proposal is diffed and ghosted against: THE division's on a
@@ -909,19 +959,20 @@ export function ScheduleBoard({
   // `disruptions.fixtureIds` is too. It also hides while the console is open.
   const showRepairBanner =
     aiAvailable && aiAllowed && !aiOpen && disruptions.fixtureIds.length > 0;
-  // "Shown" fires once per board load the first time the banner is visible; the
-  // ref lives on the board (which persists across console open/close) so toggling
-  // the console never re-fires it.
+  // "Shown" fires once per board load, the first time the organiser can SEE the
+  // banner: it lives inside the Advanced panel (owner, 2026-12-15), whose body is
+  // mounted only while open, so the banner calls this on mount. The ref lives on
+  // the board (which persists across the panel and the console opening and
+  // closing) so neither ever re-fires it.
   const repairShownRef = useRef(false);
-  useEffect(() => {
-    if (showRepairBanner && !repairShownRef.current) {
-      repairShownRef.current = true;
-      track(EVENTS.AI_REPAIR_NUDGE_SHOWN, {
-        division_id: single?.id,
-        count: disruptions.fixtureIds.length,
-      });
-    }
-  }, [showRepairBanner, single, disruptions.fixtureIds.length]);
+  const onRepairShown = useCallback(() => {
+    if (repairShownRef.current) return;
+    repairShownRef.current = true;
+    track(EVENTS.AI_REPAIR_NUDGE_SHOWN, {
+      division_id: single?.id,
+      count: disruptions.fixtureIds.length,
+    });
+  }, [single, disruptions.fixtureIds.length]);
   // The nudge's CTA: arm the scope, then open the console (batched → it mounts
   // already carrying prefillRepair). The click event fires inside the banner.
   const openRepair = useCallback(() => {
@@ -954,6 +1005,9 @@ export function ScheduleBoard({
   // ever moves TO Agenda; a count dropping below 8 keeps what is shown.
   const savedDensity = useLocalStorageItem(DENSITY_STORAGE_KEY);
   const narrow = useMediaQuery("(max-width: 640px)");
+  // A phone is below Tailwind's `md`. `false` on the server and while hydrating, so the first render is the desktop one: Lock and
+  // Print are in the row, hidden below md by CSS (`max-md:hidden`), and only after hydration on a phone do they move inside Advanced.
+  const phone = useMediaQuery("(max-width: 767.98px)");
   const hydrated = useHydrated();
   const [pickedDensity, setPickedDensity] = useState<Density | null>(null);
   const [autoDensity, setAutoDensity] = useState<Density>("board");
@@ -977,16 +1031,25 @@ export function ScheduleBoard({
     // A density that cannot be REMEMBERED (Safari private mode) still switches.
     writeLocalStorageItem(DENSITY_STORAGE_KEY, d);
   }, []);
+  // The grid's row size (5, 10, 15 or 30 minutes), remembered on this device.
+  const [rowMinutes, pickRowMinutes] = useRowMinutes();
 
   // ------------------------------------------------------------ day tabs
+  const competitionStartDay = useMemo(() => startDayOf(competitionStart, tz), [competitionStart, tz]);
   const days = useMemo(() => {
-    const set = new Set(scheduled.map((f) => dayKey(f.scheduled_at as string)));
+    const set = new Set(scheduled.map((f) => dayKey(f.scheduled_at as string, tz)));
     // A proposal may place fixtures on days the board has none yet.
-    for (const g of ghosts ?? []) set.add(dayKey(new Date(g.at).toISOString()));
-    if (set.size === 0 && cfg.startAt) set.add(dayKey(cfg.startAt));
-    if (set.size === 0) set.add(dayKey(new Date()));
+    for (const g of ghosts ?? []) set.add(dayKey(new Date(g.at).toISOString(), tz));
+    if (set.size === 0 && cfg.startAt) set.add(dayKey(cfg.startAt, tz));
+    // An empty board opens on the competition's first day (`openingDay`), so that day has to be one of the board's own: a
+    // tab that is not in the list is never re-derived when the list changes (below), and the board would keep showing an
+    // empty day after Auto-schedule filled the others.
+    if (set.size === 0 && competitionStartDay) set.add(competitionStartDay);
+    if (set.size === 0) set.add(dayKey(new Date(), tz));
     return [...set].sort();
-  }, [scheduled, ghosts, cfg.startAt]);
+  }, [scheduled, ghosts, cfg.startAt, competitionStartDay, tz]);
+  // The days that hold a match: `openingDay`'s first two steps. Ghosts are a proposal, not a match.
+  const matchDays = useMemo(() => [...new Set(scheduled.map((f) => dayKey(f.scheduled_at as string, tz)))].sort(), [scheduled, tz]);
   /**
    * The selected day tab, and the day LIST it was selected against.
    *
@@ -1027,19 +1090,34 @@ export function ScheduleBoard({
   } else if (!day) {
     setDay(days[0] as string);
   }
+  // The FIRST choice of day (batch Task 14, #94): today when today has a match. Today is not known while the server
+  // renders and the page hydrates (`useToday`), so the board first opens on `days[0]` as it always did and moves once,
+  // on the render after, and only if nobody has picked a day in between. Every later change of day is the rules above.
+  const today = useToday(tz);
+  const [openingChosen, setOpeningChosen] = useState(false);
+  if (!openingChosen && today !== null) {
+    setOpeningChosen(true);
+    const opening = openingDay({
+      matchDays,
+      divisionStart: startDayOf(cfg.startAt, tz),
+      competitionStart: competitionStartDay,
+      today,
+    });
+    if (day === days[0] && opening !== day) setDay(opening);
+  }
 
   // Week view spans the division's own schedule dates first, then the
   // competition dates, then the scheduled fixtures' range — min four days.
   const weekDays = useMemo(() => {
-    const keys = scheduled.map((f) => dayKey(f.scheduled_at as string)).sort();
+    const keys = scheduled.map((f) => dayKey(f.scheduled_at as string, tz)).sort();
     const start =
-      (cfg.startAt && dayKey(cfg.startAt)) ||
-      (competitionStart && dayKey(competitionStart)) ||
+      (cfg.startAt && dayKey(cfg.startAt, tz)) ||
+      competitionStartDay ||
       keys[0] ||
-      dayKey(new Date());
+      dayKey(new Date(), tz);
     const candidatesEnd = [
-      cfg.endAt ? dayKey(cfg.endAt) : null,
-      competitionEnd ? dayKey(competitionEnd) : null,
+      cfg.endAt ? dayKey(cfg.endAt, tz) : null,
+      startDayOf(competitionEnd, tz),
       keys[keys.length - 1] ?? null,
     ].filter((k): k is string => k !== null && k >= start).sort();
     let end = candidatesEnd[candidatesEnd.length - 1] ?? start;
@@ -1048,7 +1126,7 @@ export function ScheduleBoard({
     const out: string[] = [];
     for (let d = start; d <= end && out.length < 90; d = addDaysKey(d, 1)) out.push(d);
     return out;
-  }, [scheduled, competitionStart, competitionEnd, cfg.startAt, cfg.endAt]);
+  }, [scheduled, competitionStartDay, competitionEnd, cfg.startAt, cfg.endAt, tz]);
 
   // Courts: configured list plus anything already used on the board or proposed
   // by a ghost, so a proposal's court always has a column. Pure/exported (see
@@ -1075,16 +1153,69 @@ export function ScheduleBoard({
   // second implementation of "is this name ambiguous".
   const courtNamesById = useMemo(() => resolveCourtNames(venues), [venues]);
 
-  // P9 pass 4c item 1: the swap button's own copy names two real courts —
-  // never the raw ids `courts[0]`/`courts[1]` themselves. The click handler
-  // still sends the raw ids (the server's swapCourts identity), only the
-  // button's title/label text is resolved.
-  const swapCourtNames = useMemo(() => {
-    if (courts.length < 2) return null;
-    const a = courts[0] as string;
-    const b = courts[1] as string;
-    return { a: courtNamesById[a] ?? a, b: courtNamesById[b] ?? b };
-  }, [courts, courtNamesById]);
+  // ------------------------------------------- Auto-schedule's summary (Task 12)
+  // What the confirmation says the run will use, read for the division being scheduled. On the competition board that is
+  // NOT the board's `settings` (the first division's, with everyone's courts joined): each division's own row comes from
+  // `competition.divisionSettings`. The division board has no `competition`, and its `settings` IS the division's.
+  const venueCount = useMemo(() => courtGroups(venues).length, [venues]);
+  const usableCourtIds = useMemo(() => new Set(courtGroups(venues).flatMap((g) => g.courts.map((c) => c.id))), [venues]);
+  const autoCourtLimit = constraintsAllowed ? undefined : 1;
+  const autoSummaryOf = (divisionId: string, stageId: string) => {
+    const own = competition?.divisionSettings[divisionId];
+    const stored = own?.courts ?? cfg.courts;
+    // The server leaves an archived court (or venue) out of the run, so it is not listed as used.
+    const usable = stored.filter((id) => usableCourtIds.has(id));
+    const needsChoice = needsCourtChoice({ pickedCourtIds: usable, venueCount });
+    const startAt = own ? (own.startAt ?? null) : (cfg.startAt ?? null);
+    return {
+      // Every stored court archived, and no choice to offer: name them rather than claim "all courts".
+      courtNames: (usable.length > 0 ? usable : stored).map((id) => courtNamesById[id] ?? msg("courtPicker.unknownCourt")),
+      // A start that has passed is not used: the server begins at the next free time from now (`autoStartFloor`).
+      startAt: startAt !== null && Date.parse(startAt) < autoOpenedAt ? null : startAt,
+      tz: own?.tz ?? settings.tz,
+      // The run is of ONE stage: the length that stage plays at (its own, else the division's).
+      matchMinutes: matchLengths({
+        matchMinutes: own?.matchMinutes ?? cfg.matchMinutes,
+        stageMatchMinutes: own ? own.stageMatchMinutes : cfg.stageMatchMinutes,
+      }).of(stageId),
+      needsChoice,
+      noCourts: usableCourtIds.size === 0 && stored.length === 0,
+      settingsHref: divisionTabHref(pathname, divisions.find((d) => d.id === divisionId)?.slug, "settings"),
+      courtsHref: divisionTabHref(pathname, divisions.find((d) => d.id === divisionId)?.slug, "courts"),
+    };
+  };
+  const autoSummary = solverPending?.kind === "build" ? autoSummaryOf(solverPending.divisionId, solverPending.stageId) : null;
+  // Confirming a choice saves the courts, THEN runs. A save that fails runs nothing and says so inside the dialog, which
+  // stays open. A run that fails after the save leaves the courts saved, and says that too, in front of the reason the
+  // run gave: a cooldown or a stale board puts its reason in this same notice line.
+  const saveCourtsThenRun = async (p: { stageId: string; divisionId: string }, courtIds: string[]) => {
+    const venuesWord = venueWords(msg, venueNounOf(venueCap)).plural;
+    setAutoSave({ saving: true, error: null });
+    try {
+      // The division's own config, read now: this board's `settings` can be another division's, and the PUT replaces the
+      // whole config, so spreading the wrong one would overwrite that division's start and match length.
+      const current = await apiV1<{ config: Record<string, unknown> }>(`/api/v1/divisions/${p.divisionId}/schedule-settings`);
+      await apiV1(`/api/v1/divisions/${p.divisionId}/schedule-settings`, {
+        method: "PUT",
+        json: { config: { ...current.config, courts: courtIds } },
+      });
+    } catch (err) {
+      const why = settingsErrorText(err, locale, "");
+      setAutoSave({
+        saving: false,
+        error: `${msg("board.autoSummary.saveFailed", { venues: venuesWord })}${why === "" ? "" : ` ${why}`}`,
+      });
+      return;
+    }
+    setAutoSave({ saving: false, error: null });
+    setPendingAction(null);
+    const applied = await runAuto(p.stageId, p.divisionId, false);
+    if (applied === false) {
+      router.refresh();
+      const saved = msg("board.autoSummary.savedNotRun", { venues: venuesWord });
+      actions.setNotice((reason) => (reason === null ? saved : `${saved} ${reason}`));
+    }
+  };
 
   // ------------------------------------------- pick-then-place (gap 11)
   const [pickedId, setPickedId] = useState<string | null>(null);
@@ -1111,20 +1242,20 @@ export function ScheduleBoard({
   );
 
   const place = useCallback(
-    async (atIso: string, court: string | null) => {
+    async (atIso: string, court: string | null, lock = false) => {
       if (!pickedFixture) return;
       const title = cardTitle(pickedFixture, entrantNames, feedLabels, msg);
-      const ok = await actions.moveCard(pickedFixture.id, atIso, court);
+      const ok = await actions.moveCard(pickedFixture.id, atIso, court, lock ? { lock: true } : undefined);
       if (ok) {
         setPickedId(null);
         setAnnounce(
           court
-            ? msg("board.announce.scheduledCourt", { title, time: timeLabel(atIso), court })
-            : msg("board.announce.scheduledNoCourt", { title, time: timeLabel(atIso) }),
+            ? msg("board.announce.scheduledCourt", { title, time: timeLabel(atIso, tz), court })
+            : msg("board.announce.scheduledNoCourt", { title, time: timeLabel(atIso, tz) }),
         );
       }
     },
-    [actions, entrantNames, feedLabels, msg, pickedFixture],
+    [actions, entrantNames, feedLabels, msg, pickedFixture, tz],
   );
 
   // Take the picked card off the board. Deliberately NOT `place(null, null)`:
@@ -1187,6 +1318,8 @@ export function ScheduleBoard({
     | (GateRefusal & { scope: "competition"; action: "publish"; divisionNames: string[] })
     | null
   >(null);
+  // The question before anything goes to players (#100): one dialog for the division's Publish and for "Publish all".
+  const [publishAsk, setPublishAsk] = useState<PublishAsk | null>(null);
   const runGated = useCallback(
     async (action: GateAction, path: string, done: string, acknowledge = false) => {
       const refused = await actions.act(path, done, acknowledge);
@@ -1209,7 +1342,7 @@ export function ScheduleBoard({
       // `shouldShowUnreleasedBanner` already refuses to render the control
       // without one; this is the type narrowing, not a second policy.
       if (!competitionId) return;
-      const out = await actions.publishAll(competitionId, acknowledge);
+      const out = await actions.publishAll(competitionId, acknowledge, props.competitionVisibility);
       if (!out) return;
       const { needsAck } = partitionPublishOutcome(out.results);
       // ONE gate for the whole set — never one dialog per division, which on a
@@ -1233,7 +1366,7 @@ export function ScheduleBoard({
           : null,
       );
     },
-    [actions, competition?.id],
+    [actions, competition?.id, props.competitionVisibility],
   );
 
   const [highlightId, setHighlightId] = useState<string | null>(null);
@@ -1242,7 +1375,7 @@ export function ScheduleBoard({
     (fixtureId: string) => {
       const f = actions.board.find((x) => x.id === fixtureId);
       if (!f) return;
-      if (f.scheduled_at !== null) setDay(dayKey(f.scheduled_at as string));
+      if (f.scheduled_at !== null) setDay(dayKey(f.scheduled_at as string, tz));
       setPanelOpen(false);
       setHighlightId(fixtureId);
       if (highlightTimer.current) clearTimeout(highlightTimer.current);
@@ -1253,37 +1386,139 @@ export function ScheduleBoard({
           ?.scrollIntoView({ block: "center", behavior: "smooth" });
       });
     },
-    [actions.board],
+    [actions.board, tz],
   );
 
   // ------------------------------------------------------------ grid math
-  // THE SOLVER'S OWN STEP, imported rather than re-derived. This used to be
-  // `cfg.matchMinutes + cfg.gapMinutes`, which on a 30/10 board draws a
-  // 40-minute row over the 10-minute lattice `buildGrid` actually searches:
-  // matches placed at 09:10 and 09:20 both land in the 09:00 row and stack in
-  // one cell. See `grid-step.ts` — it is a leaf module precisely so the board
-  // can import it without pulling the solvers into this bundle.
-  const slotMinutes = gridStepMinutes(cfg.matchMinutes, cfg.gapMinutes);
-  // `cfg` is a stored JSONB blob, so a legacy row can be missing either field
-  // outright. `gridStepMinutes` absorbs that for the STEP; the occupancy math
-  // below needs the same guarantee, because one `NaN` there makes `gridTo` NaN,
-  // `daySlots` returns zero rows, and the organiser gets a blank grid over a
-  // fully scheduled board with no error anywhere.
-  const matchMinutes = Number.isFinite(cfg.matchMinutes) ? cfg.matchMinutes : slotMinutes;
-  const dayFixtures = scheduled.filter((f) => dayKey(f.scheduled_at as string) === day);
+  // THE ROW SIZE IS THE ORGANISER'S, NOT THE SOLVER'S (exact times, Task 6). Rows are `rowMinutes` long (5, 10, 15 or 30) and a match is
+  // drawn at the minute it really starts for the minutes it really lasts, so a hand-set 09:07 sits 7 minutes into its row. This used to
+  // be `gridStepMinutes(match, gap)`, the solver's own lattice, which drew one row per solver slot and filed a 09:07 start into the 09:00
+  // row. The solver's step is still the solver's (`gridStepMinutes` is not read here).
+  //
+  // `cfg` is a stored JSONB blob, so a legacy row can be missing the length outright. The occupancy math below needs a real number: one
+  // `NaN` there makes `gridTo` NaN, `daySlots` returns zero rows, and the organiser gets a blank grid over a fully scheduled board with
+  // no error anywhere.
+  const matchMinutes = Number.isFinite(cfg.matchMinutes) && cfg.matchMinutes > 0 ? cfg.matchMinutes : rowMinutes;
+  // One match's length, by ITS division: on the competition board `settings`/`cfg` are the first division's, so reading `matchMinutes` for
+  // every card drew a 40-minute division's matches at a 20-minute division's height. The division board has no `competition`, and there
+  // `matchMinutes` already is the division's.
+  // From every fixture, not the division-filtered `board`: a ghost for a filtered-out division still has its own length.
+  // A stage can have a length of its own (`stageMatchMinutes`, the settings panel's "Different length for a stage"): this ONE seam draws
+  // every card (cards, the drag's drop fit, the grid's span), so a stage's length is read here and nowhere else on the board.
+  const fixtureById = new Map(actions.board.map((f) => [f.id, f]));
+  const lengthOfFixture = (id: string): number => {
+    const f = fixtureById.get(id);
+    const own = competition?.divisionSettings[f?.division_id ?? ""];
+    const division = own ? own.matchMinutes : matchMinutes;
+    const base = Number.isFinite(division) && division > 0 ? division : matchMinutes;
+    return matchLengths({ matchMinutes: base, stageMatchMinutes: own ? own.stageMatchMinutes : cfg.stageMatchMinutes }).of(f?.stage_id ?? "");
+  };
+  const dayFixtures = scheduled.filter((f) => dayKey(f.scheduled_at as string, tz) === day);
   // Ghosts on this day drive the grid layout while a proposal is on screen.
-  const dayGhosts = ghosts ? ghosts.filter((g) => dayKey(new Date(g.at).toISOString()) === day) : null;
-  const dayStartDefault = new Date(`${day}T08:00`).getTime();
-  const dayEndDefault = new Date(`${day}T22:00`).getTime();
+  const dayGhosts = ghosts ? ghosts.filter((g) => dayKey(new Date(g.at).toISOString(), tz) === day) : null;
+  // The grid's default span is 08:00 to 22:00 on the organisation's wall clock, so a drop on the "09:00" row stores 09:00 there.
+  const { from: dayStartDefault, to: dayEndDefault } = boardDayBounds(day, tz);
   const times = dayGhosts
     ? dayGhosts.map((g) => g.at)
     : dayFixtures.map((f) => new Date(f.scheduled_at as string).getTime());
-  const gridFrom = times.length > 0 ? Math.min(...times, dayStartDefault) : dayStartDefault;
-  const gridTo =
+  // The first row starts on a row line measured from 08:00, so rows read :00, :15, :30 whatever minute the earliest match starts on.
+  const gridFrom = snapToRow(times.length > 0 ? Math.min(...times, dayStartDefault) : dayStartDefault, dayStartDefault, rowMinutes);
+  // Never past the day's own end: a match that runs over midnight is drawn up to it and no further (it is not drawn again on the next day).
+  const gridTo = Math.min(
     times.length > 0
-      ? Math.max(...times.map((t) => t + matchMinutes * MIN), Math.min(dayEndDefault, gridFrom + 8 * 60 * MIN))
-      : dayEndDefault;
-  const slots = daySlots(gridFrom, gridTo, slotMinutes);
+      ? Math.max(
+          ...(dayGhosts ? dayGhosts.map((g) => g.at + lengthOfFixture(g.id) * MIN) : dayFixtures.map((f) => new Date(f.scheduled_at as string).getTime() + lengthOfFixture(f.id) * MIN)),
+          Math.min(dayEndDefault, gridFrom + 8 * 60 * MIN),
+        )
+      : dayEndDefault,
+    boardDayEnd(day, tz),
+  );
+  const slots = daySlots(gridFrom, gridTo, rowMinutes);
+
+  // What the whole-day shift will move on the day shown: `bulkMove` reads the full board, so this does too.
+  const shiftCount = dayMoveCount(actions.board, day, tz);
+  // Of the day the open dialog names, not the day shown behind it.
+  const lockedOnDay = actions.board.filter(
+    (f) => f.schedule_locked && f.scheduled_at !== null && dayKey(f.scheduled_at, tz) === shiftPending?.day && boardMovable(f),
+  ).length;
+
+  // Auto-schedule's button, first in the Advanced panel's joined group, whatever the stage holds.
+  // #465: every action carries a stable id. Not tidiness — `board.autoSchedule`
+  // is a translated label, and a text selector for it stops meaning the same
+  // thing in any locale but English.
+  const autoButton = activeStage ? (
+    <button
+      type="button"
+      data-testid="schedule-auto"
+      disabled={actions.busy}
+      onClick={() => {
+        // A fresh question every time: nothing carried over from the last time it was opened.
+        setAutoCourts([]);
+        setAutoOpenedAt(Date.now());
+        setAutoSave({ saving: false, error: null });
+        setPendingAction({
+          kind: "build",
+          stageId: activeStage.id,
+          divisionId: activeStage.division_id,
+          ...actionCounts(activeStage.id, "build"),
+        });
+      }}
+      className="btn btn-primary relative min-h-11 rounded-r-none px-3 py-1.5 text-xs focus-visible:z-10 max-md:grow max-md:basis-0 max-md:max-w-max"
+      title={msg("board.autoScheduleTitle")}
+    >
+      {msg("board.autoSchedule")}
+    </button>
+  ) : null;
+
+  // Lock the whole schedule (Jul3/03 §4), surfaced on the board itself — single-division boards only; the competition board locks per
+  // division on each division's own page. One function, so the lifecycle row and a phone's Advanced panel draw the SAME button, and
+  // only one of them is ever in the page. `inRow` carries `max-md:hidden`: before hydration the row is what is drawn, and on a phone
+  // it must not flash there. A LOCKED schedule keeps the button in the row at every width: it is the only mark that says why nothing
+  // can be moved, so it may not hide inside a closed panel.
+  // Words (owner, 2026-12-15, option A): in the row a lock icon and "Lock" ("Locked", amber, once locked); inside Advanced on a phone the
+  // full name with the icon. The full name is always the tooltip and the accessible name; when locked it says the press unlocks.
+  const locked = single?.schedule_locked ?? false;
+  const lockControl = (inRow: boolean) => {
+    if (!(canEdit && single)) return null;
+    const fullName = locked ? msg("board.frozenAria") : msg("board.freezeBtn");
+    return (
+      <button
+        type="button"
+        data-testid="board-freeze"
+        disabled={actions.busy}
+        onClick={() => void toggleFreeze()}
+        aria-label={fullName}
+        title={fullName}
+        className={`btn min-h-11 px-3 py-1.5 text-xs${inRow && !locked ? " max-md:hidden" : ""} ${
+          locked ? "border border-amber-300 bg-amber-50 text-amber-800" : "btn-ghost"
+        }`}
+      >
+        <Lock aria-hidden className="h-4 w-4 shrink-0" />
+        {locked ? msg("board.frozenBtn") : inRow ? msg("board.lockShort") : msg("board.freezeBtn")}
+      </button>
+    );
+  };
+  // Print scoring QR sheets: a button that opens the choices in a pop-up (`print-scorer-sheets.tsx`). Same placement rule as Lock; the
+  // row's copy is the short one, a phone's Advanced copy keeps the full name.
+  const printControl = (inRow: boolean) =>
+    printSheets ? (
+      <PrintScorerSheets
+        {...printSheets}
+        short={inRow}
+        triggerClassName={`btn btn-ghost min-h-11 px-3 py-1.5 text-xs${inRow ? " max-md:hidden" : ""}`}
+      />
+    ) : null;
+  // The Publish button's own conditions, read by the button and by the help beside it, so the help never names a button that is not there.
+  const publishShown = Boolean(
+    canEdit && single && single.status !== "active" && single.status !== "completed",
+  );
+  // What Advanced holds on a phone besides the tools that move matches: Lock and Print, which move nothing.
+  const phoneLock = phone && !locked && canEdit && Boolean(single);
+  const phoneOnlyTools = phoneLock || (phone && printOffered(printSheets));
+  // The tools the Advanced warning is true of.
+  const movingTools = Boolean(
+    (canEdit && activeStage) || aiAvailable || (canEdit && bulkDayTools && density === "board" && view === "day"),
+  );
 
   // ------------------------------------------------------------- render
   return (
@@ -1298,7 +1533,7 @@ export function ScheduleBoard({
         <p className="rounded-md bg-emerald-50 px-3 py-2 text-sm text-emerald-700">{actions.notice}</p>
       )}
       {actions.error && (
-        <p className="rounded-md bg-red-50 px-3 py-2 text-sm text-red-600">{actions.error}</p>
+        <p data-testid="board-error" className="rounded-md bg-red-50 px-3 py-2 text-sm text-red-600">{actions.error}</p>
       )}
       {actions.error && actions.updateDraw && (
         <UpdateDrawAction stageId={actions.updateDraw.stageId} disabled={actions.busy} onBusyChange={actions.updateDrawBusy} onDone={actions.updateDrawDone} />
@@ -1435,133 +1670,182 @@ export function ScheduleBoard({
             {stages.length > 1 && (
               <div className="hidden h-8 w-px bg-purple-100 lg:block" aria-hidden />
             )}
-            {/* The three solver actions, joined into one control and ordered by
-                how much of the board each disturbs: rebuild everything, then
-                fix only what clashes, then tighten the times already there.
-                `min-h-11` on all three: `py-1.5 text-xs` alone renders a 28px
-                control, well under the 44px touch target, and these are the
-                primary actions of the surface, so the floor holds at every
-                width (#349). */}
-          {/* The group says out loud which stage it is pointed at. The
-              selector beside it carries the same fact visually; this is the
-              one an organiser gets by hovering the thing they are about to
-              click, and it is why the buttons themselves can stay short. */}
-          {/* Below md the group may WRAP: its longest words (Spanish:
-              "automáticamente", "desbloqueados") sum wider than a 320
-              column, and an unwrappable group ran 20px past the viewport
-              (e2e run 36127251596). Each button grows from a zero basis, so
-              a line breaks on min-content: one row whenever the words fit,
-              two only when they cannot, never a word split. `max-w-max` caps
-              each at its natural width, so a width where the row already fits
-              lays out as before. md and up is untouched. */}
-          <div
-            className="isolate inline-flex max-md:max-w-full max-md:flex-wrap"
-            // Gated on the DIVISION's stage count, not on how many can still
-            // run: the surface names its target whenever there is more than one
-            // stage to confuse it with, which is the rule the old interpolated
-            // label followed.
-            title={stages.length > 1 ? msg("board.actionTarget", { name: activeStage.name }) : undefined}
+          </>
+        )}
+        {/* The bulk scheduling tools sit behind one closed control, with a
+            standing warning once it is open (owner, 2026-12-06): one click on
+            any of them can rearrange times that were set by hand. The testids
+            below are unchanged — an e2e that clicks one opens the panel first. */}
+        {(movingTools || phoneOnlyTools) && (
+          // Held open while a failed run's note is up, so it is always seen (the note sits inside, by the button).
+          <AdvancedToolsPanel
+            label={msg("board.advanced.toggle")}
+            warning={msg("board.advanced.warning")}
+            // A phone user who may only print still reaches Advanced, but is not warned about tools that are not there.
+            warned={movingTools}
+            plain={
+              phoneOnlyTools ? (
+                <>
+                  {phoneLock && lockControl(false)}
+                  {printControl(false)}
+                </>
+              ) : null
+            }
+            forceOpen={canEdit && activeStage !== null && Boolean(actions.autoIssue)}
           >
-              {/* #465: every action carries a stable id. Not tidiness —
-                  `board.autoSchedule` is a translated label, and a text
-                  selector for it stops meaning the same thing in any locale
-                  but English. */}
+            {/* Repair nudge (Task 16): the amber line sits inside the panel, above the
+                tools, so the toolbar stays calm; it neither opens the panel nor puts
+                a count on its button (owner, 2026-12-15). Its CTA opens the console in
+                repair mode pre-scoped to the disruptions. */}
+            {showRepairBanner && single && (
+              <div className="basis-full">
+                <AiRepairBanner
+                  count={disruptions.fixtureIds.length}
+                  divisionId={single.id}
+                  onFix={openRepair}
+                  onShown={onRepairShown}
+                />
+              </div>
+            )}
+            {canEdit && activeStage && (
+              /* The three solver actions, joined into one control and ordered by
+                 how much of the board each disturbs: rebuild everything, then
+                 fix only what clashes, then tighten the times already there.
+                 `min-h-11` on all three: `py-1.5 text-xs` alone renders a 28px
+                 control, well under the 44px touch target, and these are the
+                 primary actions of the surface, so the floor holds at every
+                 width (#349).
+
+                 The group says out loud which stage it is pointed at. The
+                 selector beside it carries the same fact visually; this is the
+                 one an organiser gets by hovering the thing they are about to
+                 click, and it is why the buttons themselves can stay short.
+
+                 Below md the group may WRAP: its longest words (Spanish:
+                 "automáticamente", "desbloqueados") sum wider than a 320
+                 column, and an unwrappable group ran 20px past the viewport
+                 (e2e run 36127251596). Each button grows from a zero basis, so
+                 a line breaks on min-content: one row whenever the words fit,
+                 two only when they cannot, never a word split. `max-w-max` caps
+                 each at its natural width, so a width where the row already fits
+                 lays out as before. md and up is untouched. */
+              <div
+                className="isolate inline-flex max-md:max-w-full max-md:flex-wrap"
+                // Gated on the DIVISION's stage count, not on how many can still
+                // run: the surface names its target whenever there is more than one
+                // stage to confuse it with, which is the rule the old interpolated
+                // label followed.
+                title={stages.length > 1 ? msg("board.actionTarget", { name: activeStage.name }) : undefined}
+              >
+                {autoButton}
+                <button
+                  type="button"
+                  data-testid="schedule-reflow"
+                  disabled={actions.busy}
+                  onClick={() =>
+                    setPendingAction({
+                      kind: "reflow",
+                      stageId: activeStage.id,
+                      divisionId: activeStage.division_id,
+                      ...actionCounts(activeStage.id, "reflow"),
+                    })
+                  }
+                  className="btn btn-ghost relative -ml-px min-h-11 rounded-none px-3 py-1.5 text-xs hover:z-10 focus-visible:z-10 max-md:grow max-md:basis-0 max-md:max-w-max"
+                  title={msg("board.reflowTitle")}
+                >
+                  {msg("board.reflow")}
+                </button>
+                {/* POLISH — the tier solver over a board that is already legal.
+                    Beside its siblings rather than behind a menu: it is the same
+                    kind of action, and the three only differ by what they ask
+                    the solver for. The mode is passed EXPLICITLY because
+                    `only_unlocked` cannot express it — polish and re-flow both
+                    send `true` and run different solvers. */}
+                <button
+                  type="button"
+                  data-testid="schedule-polish"
+                  disabled={actions.busy}
+                  onClick={() =>
+                    setPendingAction({
+                      kind: "polish",
+                      stageId: activeStage.id,
+                      divisionId: activeStage.division_id,
+                      ...actionCounts(activeStage.id, "polish"),
+                    })
+                  }
+                  className="btn btn-ghost relative -ml-px min-h-11 rounded-l-none px-3 py-1.5 text-xs hover:z-10 focus-visible:z-10 max-md:grow max-md:basis-0 max-md:max-w-max"
+                  title={msg("board.polishTitle")}
+                >
+                  {msg("board.polish")}
+                </button>
+              </div>
+            )}
+            {/* AI schedule architect (v4) — the console dock's entry point. Free
+                orgs still see it; the paywall lives inside the dock. `min-h-11`
+                here and on freeze/publish/start below (#349 review): these four
+                never carried the 44px floor their auto/reflow/polish siblings
+                got, so they rendered a 28px control at every width, unlike the
+                siblings' sm-only regression. */}
+            {aiAvailable && (
               <button
                 type="button"
-                data-testid="schedule-auto"
-                disabled={actions.busy}
-                onClick={() =>
-                  setPendingAction({
-                    kind: "build",
-                    stageId: activeStage.id,
-                    divisionId: activeStage.division_id,
-                    ...actionCounts(activeStage.id, "build"),
-                  })
-                }
-                className="btn btn-primary relative min-h-11 rounded-r-none px-3 py-1.5 text-xs focus-visible:z-10 max-md:grow max-md:basis-0 max-md:max-w-max"
-                title={msg("board.autoScheduleTitle")}
+                data-testid="board-ai-schedule"
+                onClick={() => {
+                  setAiRepairScope(null);
+                  setAiOpen(true);
+                }}
+                title={msg("board.ai.buttonTitle")}
+                aria-haspopup="dialog"
+                aria-expanded={aiOpen}
+                className="btn min-h-11 inline-flex items-center gap-1.5 border border-violet-200 bg-gradient-to-br from-violet-50 to-indigo-50 px-3 py-1.5 text-xs font-semibold text-violet-700 hover:from-violet-100 hover:to-indigo-100"
               >
-                {msg("board.autoSchedule")}
+                <span aria-hidden>✦</span>
+                {msg("board.ai.button")}
+                {!aiAllowed && (
+                  <svg aria-hidden viewBox="0 0 16 16" fill="currentColor" className="h-3 w-3 shrink-0 text-violet-500">
+                    <path d="M8 1a3.5 3.5 0 0 0-3.5 3.5V6H4a1.5 1.5 0 0 0-1.5 1.5v5A1.5 1.5 0 0 0 4 14h8a1.5 1.5 0 0 0 1.5-1.5v-5A1.5 1.5 0 0 0 12 6h-.5V4.5A3.5 3.5 0 0 0 8 1Zm2 5H6V4.5a2 2 0 1 1 4 0V6Z" />
+                  </svg>
+                )}
               </button>
-              <button
-                type="button"
-                data-testid="schedule-reflow"
-                disabled={actions.busy}
-                onClick={() =>
-                  setPendingAction({
-                    kind: "reflow",
-                    stageId: activeStage.id,
-                    divisionId: activeStage.division_id,
-                    ...actionCounts(activeStage.id, "reflow"),
-                  })
-                }
-                className="btn btn-ghost relative -ml-px min-h-11 rounded-none px-3 py-1.5 text-xs hover:z-10 focus-visible:z-10 max-md:grow max-md:basis-0 max-md:max-w-max"
-                title={msg("board.reflowTitle")}
-              >
-                {msg("board.reflow")}
-              </button>
-              {/* POLISH — the tier solver over a board that is already legal.
-                  Beside its siblings rather than behind a menu: it is the same
-                  kind of action, and the three only differ by what they ask
-                  the solver for. The mode is passed EXPLICITLY because
-                  `only_unlocked` cannot express it — polish and re-flow both
-                  send `true` and run different solvers. */}
-              <button
-                type="button"
-                data-testid="schedule-polish"
-                disabled={actions.busy}
-                onClick={() =>
-                  setPendingAction({
-                    kind: "polish",
-                    stageId: activeStage.id,
-                    divisionId: activeStage.division_id,
-                    ...actionCounts(activeStage.id, "polish"),
-                  })
-                }
-                className="btn btn-ghost relative -ml-px min-h-11 rounded-l-none px-3 py-1.5 text-xs hover:z-10 focus-visible:z-10 max-md:grow max-md:basis-0 max-md:max-w-max"
-                title={msg("board.polishTitle")}
-              >
-                {msg("board.polish")}
-              </button>
-            </div>
-            {actions.autoIssue && (
+            )}
+            {/* The reason an auto run could not happen, by the buttons that ran it. The panel is held open while it shows. */}
+            {canEdit && activeStage && actions.autoIssue && (
               <AutoIssueNote
                 said={autoIssueText(actions.autoIssue, msg, venueWords(msg, venueNounOf(venueCap)))}
                 courtsHref={courtsHref}
                 noteRef={autoIssueRef}
               />
             )}
-          </>
-        )}
-        {/* Pin semantics live next to the buttons they modify (v3/03 §4). */}
-        {canEdit && <Tip id="schedule.locking" />}
-        {/* AI schedule architect (v4) — the console dock's entry point. Free
-            orgs still see it; the paywall lives inside the dock. `min-h-11`
-            here and on freeze/publish/start below (#349 review): these four
-            never carried the 44px floor their auto/reflow/polish siblings
-            got, so they rendered a 28px control at every width, unlike the
-            siblings' sm-only regression. */}
-        {aiAvailable && (
-          <button
-            type="button"
-            data-testid="board-ai-schedule"
-            onClick={() => {
-              setAiRepairScope(null);
-              setAiOpen(true);
-            }}
-            title={msg("board.ai.buttonTitle")}
-            aria-haspopup="dialog"
-            aria-expanded={aiOpen}
-            className="btn min-h-11 inline-flex items-center gap-1.5 border border-violet-200 bg-gradient-to-br from-violet-50 to-indigo-50 px-3 py-1.5 text-xs font-semibold text-violet-700 hover:from-violet-100 hover:to-indigo-100"
-          >
-            <span aria-hidden>✦</span>
-            {msg("board.ai.button")}
-            {!aiAllowed && (
-              <svg aria-hidden viewBox="0 0 16 16" fill="currentColor" className="h-3 w-3 shrink-0 text-violet-500">
-                <path d="M8 1a3.5 3.5 0 0 0-3.5 3.5V6H4a1.5 1.5 0 0 0-1.5 1.5v5A1.5 1.5 0 0 0 4 14h8a1.5 1.5 0 0 0 1.5-1.5v-5A1.5 1.5 0 0 0 12 6h-.5V4.5A3.5 3.5 0 0 0 8 1Zm2 5H6V4.5a2 2 0 1 1 4 0V6Z" />
-              </svg>
+            {/* Whole-day shift: the DIVISION board only (the competition board
+                has no whole-day row at all). Day view, editors. */}
+            {canEdit && bulkDayTools && density === "board" && view === "day" && (
+              <div className="flex basis-full items-center gap-2 text-xs text-slate-600">
+                <span id={wholeDayLabelId} className="font-medium">{msg("board.advanced.wholeDay")}</span>
+                {/* The label names the two buttons as one group. Each asks first, saying how many matches move;
+                    a day with none disables both rather than opening an empty dialog. */}
+                <div role="group" aria-labelledby={wholeDayLabelId} className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    data-testid="board-shift-back"
+                    disabled={actions.busy || shiftCount === 0}
+                    onClick={() => setPendingAction({ kind: "shift", day, minutes: -15, count: shiftCount })}
+                    className="btn btn-ghost min-h-11 px-3 py-1.5 text-xs"
+                  >
+                    −15m
+                  </button>
+                  <button
+                    type="button"
+                    data-testid="board-shift-forward"
+                    disabled={actions.busy || shiftCount === 0}
+                    onClick={() => setPendingAction({ kind: "shift", day, minutes: 15, count: shiftCount })}
+                    className="btn btn-ghost min-h-11 px-3 py-1.5 text-xs"
+                  >
+                    +15m
+                  </button>
+                </div>
+              </div>
             )}
-          </button>
+          </AdvancedToolsPanel>
         )}
         {/* Lifecycle actions travel as one cluster (#349 Verdict D): at
             tablet widths (md) the toolbar doesn't fit on one line, and the
@@ -1583,36 +1867,7 @@ export function ScheduleBoard({
             rather than a bare `ms-auto`, which keeps pushing right even on a
             wrapped second row (observed at 768: the cluster hung off the right
             of an otherwise empty line). */}
-        <div className="hidden h-8 w-px bg-purple-100 lg:block" aria-hidden />
         <div className="flex flex-wrap items-center gap-2 lg:ms-auto">
-          {/* The caption introduces freeze / publish / start, which only the
-              single-division board renders. On the comp board it captioned
-              nothing — the conflicts badge beside it hides at zero — and sat
-              alone at the right edge of the row. */}
-          {single && (
-            <span className="app-display hidden text-[10px] font-semibold text-slate-500 lg:inline">
-              {msg("board.divisionLabel")}
-            </span>
-          )}
-          {/* Whole-division freeze (Jul3/03 §4), surfaced on the board itself —
-              single-division boards only; the competition board freezes per
-              division on each division's own page. */}
-          {canEdit && single && (
-            <button
-              type="button"
-              data-testid="board-freeze"
-              disabled={actions.busy}
-              onClick={() => void toggleFreeze()}
-              title={single.schedule_locked ? msg("board.freezeTitle.unfreeze") : msg("board.freezeTitle.freeze")}
-              className={`btn min-h-11 px-3 py-1.5 text-xs ${
-                single.schedule_locked
-                  ? "border border-amber-300 bg-amber-50 text-amber-800"
-                  : "btn-ghost"
-              }`}
-            >
-              {single.schedule_locked ? msg("board.frozenBtn") : msg("board.freezeBtn")}
-            </button>
-          )}
           <ConflictsBadge
             count={visibleConflicts.length}
             open={panelOpen}
@@ -1621,39 +1876,52 @@ export function ScheduleBoard({
             checking={actions.checking}
             onRetry={() => void actions.revalidate()}
           />
-          {canEdit && single && single.status !== "active" && single.status !== "completed" && (
-            <>
-              <button
-                type="button"
-                data-testid="board-publish-schedule"
-                disabled={actions.busy}
-                onClick={() =>
-                  void runGated(
-                    "publish",
-                    `/api/v1/divisions/${single.id}/publish-schedule`,
-                    msg("board.publishNotice"),
-                  )
-                }
-                className="btn btn-ghost min-h-11 px-3 py-1.5 text-xs"
-              >
-                {msg("board.publish")}
-              </button>
-              <button
-                type="button"
-                data-testid="board-start-division"
-                disabled={actions.busy}
-                onClick={() =>
-                  void runGated(
-                    "start",
-                    `/api/v1/divisions/${single.id}/start`,
-                    msg("board.startNotice"),
-                  )
-                }
-                className="btn btn-primary min-h-11 px-3 py-1.5 text-xs"
-              >
-                {msg("board.start")}
-              </button>
-            </>
+          {/* Three buttons, one row, right-aligned (owner, 2026-12-15): Lock the whole schedule, Publish schedule to players,
+              Print scoring QR sheets — each an icon and one short word ("Lock", "Publish", "QR sheets") with the full name as its
+              accessible name, then one help button. Lock and Print are the ones a phone has no room for beside the rest: below md
+              they sit inside Advanced instead (`phoneOnlyTools`), each placed ONCE and with its full name. */}
+          {!phoneLock && lockControl(true)}
+          {publishShown && (
+            <button
+              type="button"
+              data-testid="board-publish-schedule"
+              disabled={actions.busy}
+              onClick={() => setPublishAsk({ scope: "division" })}
+              aria-label={msg("board.publish")}
+              title={msg("board.publish")}
+              className="btn btn-ghost min-h-11 px-3 py-1.5 text-xs"
+            >
+              <Send aria-hidden className="h-4 w-4 shrink-0" />
+              {msg("board.publishShort")}
+            </button>
+          )}
+          {!phone && printControl(true)}
+          {/* One help button explains the buttons above it, only those this person has, and pinning a single match (it replaced the
+              information button beside Advanced). */}
+          <ScheduleActionsHelp
+            lock={Boolean(canEdit && single)}
+            publish={publishShown ? (props.competitionVisibility === "private" ? "private" : "public") : false}
+            print={printOffered(printSheets)}
+            inAdvanced={{ lock: phoneLock, print: phone }}
+            pin={canEdit}
+          />
+          {/* The competition board of a one-division competition keeps its own Start; a division's header has the one Start. */}
+          {canEdit && single && !startInHeader && single.status !== "active" && single.status !== "completed" && (
+            <button
+              type="button"
+              data-testid="board-start-division"
+              disabled={actions.busy}
+              onClick={() =>
+                void runGated(
+                  "start",
+                  `/api/v1/divisions/${single.id}/start`,
+                  msg("board.startNotice"),
+                )
+              }
+              className="btn btn-primary min-h-11 px-3 py-1.5 text-xs"
+            >
+              {msg("board.start")}
+            </button>
           )}
         </div>
       </div>
@@ -1689,6 +1957,8 @@ export function ScheduleBoard({
             </button>
           ))}
         </div>
+
+        {density === "board" && view === "day" && <RowSizeControl value={rowMinutes} onChange={pickRowMinutes} />}
 
         {density === "board" && (
           <button
@@ -1741,43 +2011,25 @@ export function ScheduleBoard({
           </>
         )}
 
-        {canEdit && density === "board" && view === "day" && (
-          <span className="ml-auto flex items-center gap-1 text-xs text-slate-500">
-            {msg("board.shiftDay")}
-            <button type="button" disabled={actions.busy} onClick={() => void actions.shiftDay(day, -15)} className="btn btn-ghost px-2 py-1 text-xs">−15m</button>
-            <button type="button" disabled={actions.busy} onClick={() => void actions.shiftDay(day, 15)} className="btn btn-ghost px-2 py-1 text-xs">+15m</button>
-            {courts.length >= 2 && swapCourtNames && (
-              <button
-                type="button"
-                disabled={actions.busy}
-                onClick={() => void actions.swapCourts(day, courts[0] as string, courts[1] as string)}
-                className="btn btn-ghost px-2 py-1 text-xs"
-                title={msg("board.swapTitle", swapCourtNames)}
-              >
-                {msg("board.swap", swapCourtNames)}
-              </button>
-            )}
-          </span>
-        )}
       </div>
 
       {/* Keyboard/precise move for the picked fixture (predates v3, stays). */}
       {canEdit && pickedFixture && (
         <MovePanel
+          // Keyed by the picked match: picking another while the panel is open starts it fresh instead of keeping the first match's time.
+          key={pickedFixture.id}
           fixture={pickedFixture}
           courts={courts}
           courtNames={courtNamesById}
           venueCap={venueCap}
           entrantNames={entrantNames}
           feedLabels={feedLabels}
-          // Without this the panel's time select silently falls back to a
-          // quarter-hour grid the board is not on — a 40/0 division's matches
-          // sit on 09:00/09:40/10:20, so "nudge this fixture" would move it
-          // off the grid every other match shares. `orgTz` (never `tz`, #448)
-          // is what the slot anchor is resolved on.
-          boardConfig={{ config: cfg, orgTz: settings.orgTz }}
-          onMove={(atIso, court) => {
-            void place(atIso ?? new Date().toISOString(), court);
+          // The panel speaks the venue's clock: `orgTz` (never `tz`, #448) seeds it and reads what is typed. Its time takes any minute;
+          // the grid's row size only decides the suggestions. Move locks the match (owner, 2026-12-15), so the automatic tools leave it.
+          orgTz={settings.orgTz}
+          rowMinutes={rowMinutes}
+          onMove={(atIso, court, lock) => {
+            void place(atIso, court, lock);
           }}
           onRemove={() => {
             void unplace();
@@ -1804,21 +2056,13 @@ export function ScheduleBoard({
           divisions={divisions}
           outcome={actions.publishAllOutcome}
           busy={actions.busy}
-          onPublishAll={() => void runPublishAll()}
+          onPublishAll={() =>
+            setPublishAsk({ scope: "competition", count: unreleasedDivisions(divisions, actions.board).length })
+          }
           board={actions.board}
           entrantNames={entrantNames}
           feedLabels={feedLabels}
           fixtureTitles={fixtureTitles}
-        />
-      )}
-
-      {/* Repair nudge (Task 16) — amber banner above the grid; its CTA opens the
-          console in repair mode pre-scoped to the disruptions. */}
-      {showRepairBanner && single && (
-        <AiRepairBanner
-          count={disruptions.fixtureIds.length}
-          divisionId={single.id}
-          onFix={openRepair}
         />
       )}
 
@@ -1838,8 +2082,9 @@ export function ScheduleBoard({
           {density === "board" && view === "day" && (
             <BoardGrid
               day={day}
+              tz={tz}
               slots={slots}
-              slotMinutes={slotMinutes}
+              rowMinutes={rowMinutes}
               courts={courts}
               courtNames={courtNamesById}
               fixtures={dayFixtures}
@@ -1860,12 +2105,14 @@ export function ScheduleBoard({
               ghosts={dayGhosts}
               blackouts={cfg.blackouts}
               matchMinutes={matchMinutes}
+              lengthOf={lengthOfFixture}
               roundCodes={roundCodes}
             />
           )}
 
           {density === "board" && view === "week" && (
             <WeekView
+              tz={tz}
               weekDays={weekDays}
               scheduled={scheduled}
               cfgStartAt={cfg.startAt ?? null}
@@ -1882,6 +2129,7 @@ export function ScheduleBoard({
 
           {density === "agenda" && (
             <BoardAgenda
+              tz={tz}
               fixtures={dayFixtures}
               divisionNames={divisionNames}
               entrantNames={entrantNames}
@@ -1903,6 +2151,7 @@ export function ScheduleBoard({
           {density === "lanes" && (
             <BoardLanes
               day={day}
+              tz={tz}
               divisions={visibleDivisions}
               fixtures={dayFixtures}
               entrantNames={entrantNames}
@@ -1963,6 +2212,27 @@ export function ScheduleBoard({
         />
       )}
 
+      {/* Before it goes: who sees these times, and that nothing is sent. A refusal after it (warnings, blocking conflicts)
+          opens the gate dialog below, as it always did. */}
+      <PublishConfirmDialog
+        ask={publishAsk}
+        visibility={props.competitionVisibility}
+        busy={actions.busy}
+        onConfirm={() => {
+          const ask = publishAsk;
+          setPublishAsk(null);
+          if (ask?.scope === "competition") void runPublishAll();
+          else if (ask && single) {
+            void runGated(
+              "publish",
+              `/api/v1/divisions/${single.id}/publish-schedule`,
+              msg(props.competitionVisibility === "private" ? "board.publishNoticePrivate" : "board.publishNotice"),
+            );
+          }
+        }}
+        onCancel={() => setPublishAsk(null)}
+      />
+
       {/* The way through the publish gate — and, for a blocking board, the
           honest statement that there is none. */}
       <ScheduleGateDialog
@@ -1995,16 +2265,16 @@ export function ScheduleBoard({
           run's mobile view is the SAME dialog, `ConfirmDialog` already
           renders as a bottom sheet under `sm`. */}
       <ConfirmDialog
-        open={pendingAction !== null}
+        open={solverPending !== null}
         testId={
-          pendingAction
+          solverPending
             ? ({ build: "schedule-rebuild", reflow: "schedule-reflow-confirm", polish: "schedule-polish-confirm" } as const)[
-                pendingAction.kind
+                solverPending.kind
               ]
             : undefined
         }
         title={
-          pendingAction
+          solverPending
             ? msg(
                 (
                   {
@@ -2012,7 +2282,7 @@ export function ScheduleBoard({
                     reflow: "board.reflowConfirm.title",
                     polish: "board.polishConfirm.title",
                   } as const
-                )[pendingAction.kind],
+                )[solverPending.kind],
               )
             : ""
         }
@@ -2020,18 +2290,30 @@ export function ScheduleBoard({
         // Nothing here is destroyed (locked cards stay put), so it is the primary action, not a red one.
         confirmVariant="primary"
         cancelLabel={msg("board.cancel")}
-        busy={actions.busy}
+        // Saving the chosen courts is part of confirming, so the buttons wait for it like they wait for a run.
+        busy={actions.busy || autoSave.saving}
+        // Auto-schedule asks for courts first when there is a real choice to make: it waits for one.
+        confirmDisabled={autoSummary?.needsChoice === true && autoCourts.length === 0}
+        // The court picker can run past a phone's screen; the body scrolls and the buttons stay in reach.
+        scrollBody={autoSummary !== null}
         onConfirm={() => {
-          const p = pendingAction;
-          setPendingAction(null);
+          const p = solverPending;
           if (!p) return;
+          if (p.kind === "build" && autoSummary?.needsChoice) {
+            void saveCourtsThenRun(p, autoCourts);
+            return;
+          }
+          setPendingAction(null);
           if (p.kind === "build") void runAuto(p.stageId, p.divisionId, false);
           else if (p.kind === "reflow") void runAuto(p.stageId, p.divisionId, true);
           else void runAuto(p.stageId, p.divisionId, true, "polish");
         }}
-        onCancel={() => setPendingAction(null)}
+        // Not while the courts are being written: closing then would hide whether they landed.
+        onCancel={() => {
+          if (!autoSave.saving) setPendingAction(null);
+        }}
       >
-        {pendingAction && (
+        {solverPending && (
           <>
             {/* Same copy as the button's own hover title — the grey line
                 repeats it for whoever never hovers (touch, keyboard nav). */}
@@ -2043,7 +2325,7 @@ export function ScheduleBoard({
                     reflow: "board.reflowTitle",
                     polish: "board.polishTitle",
                   } as const
-                )[pendingAction.kind],
+                )[solverPending.kind],
               )}
             </p>
             <p>
@@ -2054,11 +2336,70 @@ export function ScheduleBoard({
                     reflow: "board.reflowConfirm.moving",
                     polish: "board.polishConfirm.moving",
                   } as const
-                )[pendingAction.kind],
-                pendingAction.moving,
+                )[solverPending.kind],
+                solverPending.moving,
               )}
             </p>
-            {pendingAction.locked > 0 && <p>{plural("board.lockedStaysConfirm", pendingAction.locked)}</p>}
+            {solverPending.locked > 0 && <p>{plural("board.lockedStaysConfirm", solverPending.locked)}</p>}
+            {solverPending.handTimed > 0 && <p>{plural("board.confirm.handTimed", solverPending.handTimed)}</p>}
+            {/* Auto-schedule (build) alone says what it will use: Re-flow and Improve times run on a board that is
+                already laid out, and their dialogs are about what moves. */}
+            {autoSummary && (
+              <>
+                <AutoScheduleSummary
+                  startAt={autoSummary.startAt}
+                  tz={autoSummary.tz}
+                  matchMinutes={autoSummary.matchMinutes}
+                  courtNames={autoSummary.needsChoice ? null : autoSummary.courtNames}
+                  noCourts={autoSummary.noCourts}
+                  venueCap={venueCap}
+                  settingsHref={autoSummary.settingsHref}
+                  courtsHref={autoSummary.courtsHref}
+                />
+                {autoSummary.needsChoice && (
+                  <AutoScheduleCourtChoice
+                    venues={venues}
+                    value={autoCourts}
+                    onChange={setAutoCourts}
+                    venueCap={venueCap}
+                    maxSelected={autoCourtLimit}
+                    canAddCourt={canEdit}
+                    saving={autoSave.saving}
+                    error={autoSave.error}
+                  />
+                )}
+              </>
+            )}
+          </>
+        )}
+      </ConfirmDialog>
+
+      {/* The whole-day shift's confirm: it names the day and how many matches move (`dayMoveCount`, the number `bulkMove`
+          really sends), and Cancel leaves every match where it is. */}
+      <ConfirmDialog
+        open={shiftPending !== null}
+        testId="board-shift"
+        title={msg("board.confirm.shiftTitle")}
+        confirmLabel={msg("board.autoConfirm.confirm")}
+        confirmVariant="primary"
+        cancelLabel={msg("board.cancel")}
+        busy={actions.busy}
+        onConfirm={() => {
+          const p = shiftPending;
+          setPendingAction(null);
+          if (p) void actions.shiftDay(p.day, p.minutes, tz);
+        }}
+        onCancel={() => setPendingAction(null)}
+      >
+        {shiftPending && (
+          <>
+            <p>
+              {plural(shiftPending.minutes < 0 ? "board.confirm.shiftEarlier" : "board.confirm.shiftLater", shiftPending.count, {
+                day: dayLabel(shiftPending.day, locale),
+                minutes: Math.abs(shiftPending.minutes),
+              })}
+            </p>
+            {lockedOnDay > 0 && <p>{plural("board.lockedStaysConfirm", lockedOnDay)}</p>}
           </>
         )}
       </ConfirmDialog>
@@ -2112,12 +2453,14 @@ export function ScheduleBoard({
           onRefetch={() => router.refresh()}
           onProposalChange={setAiProposal}
           viewerPlan={viewerPlan}
+          tz={tz}
         />
       )}
 
       {aiOpen && single && (
         <AiConsole
           key={single.id}
+          tz={tz}
           divisionId={single.id}
           expectedSeq={single.seq}
           aiAllowed={aiAllowed}
@@ -2142,7 +2485,7 @@ export function ScheduleBoard({
             // Jump to the earliest day the proposal touches so the ghosts show.
             if (plan && plan.proposal.length > 0) {
               const earliest = Math.min(...plan.proposal.map((p) => new Date(p.scheduled_at).getTime()));
-              setDay(dayKey(new Date(earliest).toISOString()));
+              setDay(dayKey(new Date(earliest).toISOString(), tz));
             }
           }}
           onPulse={pulse}
@@ -2159,6 +2502,8 @@ export function ScheduleBoard({
           constraintsAllowed={constraintsAllowed}
           venueCap={venueCap}
           venues={venues}
+          // This division's stages, in order: the block under Match length that gives a stage a length of its own.
+          stages={stages.filter((s) => s.division_id === settings.division_id).map((s) => ({ id: s.id, name: s.name }))}
           orgTz={settings.orgTz}
           // The same two dates this board already takes for its day range —
           // the panel bounds its date pickers by them, so a range outside the
@@ -2179,6 +2524,7 @@ export function ScheduleBoard({
 // Week view (cross-day drag) — behaviour unchanged from the pre-v3 board.
 // Exported for its test only (schedule-board-week-held.test.tsx).
 export function WeekView({
+  tz,
   weekDays,
   scheduled,
   cfgStartAt,
@@ -2191,6 +2537,8 @@ export function WeekView({
   multi,
   onMove,
 }: {
+  /** The ORGANISATION's zone (`settings.orgTz`): the days, the times and "today" all read on it, never the browser's. */
+  tz: string;
   weekDays: string[];
   scheduled: BoardFixture[];
   cfgStartAt: string | null;
@@ -2213,11 +2561,11 @@ export function WeekView({
   function moveToDay(fixtureId: string, targetDay: string) {
     const f = scheduled.find((x) => x.id === fixtureId);
     if (!f || !boardMovable(f)) return;
-    if (f.scheduled_at && dayKey(f.scheduled_at as string) === targetDay) return;
-    const src = f.scheduled_at ? new Date(f.scheduled_at) : cfgStartAt ? new Date(cfgStartAt) : null;
-    const hh = src ? String(src.getHours()).padStart(2, "0") : "09";
-    const mm = src ? String(src.getMinutes()).padStart(2, "0") : "00";
-    const iso = new Date(`${targetDay}T${hh}:${mm}:00`).toISOString();
+    if (f.scheduled_at && dayKey(f.scheduled_at as string, tz) === targetDay) return;
+    // The same wall-clock time on the target day, on the organisation's clock (so a day with the clocks changed still lands on it).
+    const from = f.scheduled_at ?? cfgStartAt;
+    const hhmm = from ? zonedTimeInput(from, tz) : "09:00";
+    const iso = isoFromZonedParts(targetDay, hhmm, tz) as string;
     // P9: the court must come from `court_id`. `court_label` is FROZEN — no
     // writer has touched it since the cutover — so reading it here made every
     // week-view day-drag fall through to `courts[0]`, silently REASSIGNING the
@@ -2233,13 +2581,13 @@ export function WeekView({
       <div className="scroll-x scroll-x-fade flex gap-3 pb-2">
         {weekDays.map((d) => {
           const dayFx = scheduled
-            .filter((f) => dayKey(f.scheduled_at as string) === d)
+            .filter((f) => dayKey(f.scheduled_at as string, tz) === d)
             .sort(
               (a, b) =>
                 new Date(a.scheduled_at as string).getTime() -
                 new Date(b.scheduled_at as string).getTime(),
             );
-          const isToday = d === dayKey(new Date());
+          const isToday = d === dayKey(new Date(), tz);
           const dropOver = dragDay === d;
           return (
             <div
@@ -2285,22 +2633,27 @@ export function WeekView({
                 )}
                 {dayFx.map((f) => {
                   const movable = canEdit && boardMovable(f);
+                  // Task 3c: a finished match is grey and says who won; a live one carries the live mark.
+                  const look = cardLook(f.status);
+                  const finished = look === "finished";
+                  const note = finished ? "text-slate-600" : "text-slate-500";
                   return (
                     <li
                       key={f.id}
                       draggable={movable}
                       onDragStart={(e) => e.dataTransfer.setData("text/fixture", f.id)}
-                      className={`rounded-lg border border-slate-200 bg-white px-2 py-1.5 text-xs shadow-sm ${
-                        movable ? "cursor-grab hover:border-purple-300" : "opacity-70"
-                      }`}
+                      className={`rounded-lg border px-2 py-1.5 text-xs shadow-sm ${
+                        finished ? "border-slate-300 bg-slate-100" : "border-slate-200 bg-white"
+                      } ${movable ? "cursor-grab hover:border-purple-300" : look === "plain" ? "opacity-70" : ""}`}
                       style={{
                         borderLeftWidth: 3,
                         borderLeftColor: `hsl(${0} 0% 80%)`,
                       }}
                       data-fixture-id={f.id}
+                      data-look={look}
                     >
-                      <div className="flex items-center justify-between text-[10px] text-slate-500">
-                        <span>{timeLabel(f.scheduled_at as string)}</span>
+                      <div className={`flex items-center justify-between text-[10px] ${note}`}>
+                        <span>{timeLabel(f.scheduled_at as string, tz)}</span>
                         {/* P9 pass 4c item 1: court_label is frozen legacy (null
                             for anything scheduled since the cutover) — resolve
                             NAME first, same helper FixtureBlock's sibling
@@ -2308,16 +2661,32 @@ export function WeekView({
                             venue-qualified via courtNames when ambiguous. */}
                         <span>{courtDisplayName(f, courtNames)}</span>
                       </div>
-                      <p title={cardTitle(f, entrantNames, feedLabels, msg)} className="truncate font-medium text-slate-700">
-                        {cardTitle(f, entrantNames, feedLabels, msg)}
+                      <p
+                        title={cardTitle(f, entrantNames, feedLabels, msg)}
+                        className={`truncate font-medium ${finished ? "text-slate-600" : "text-slate-700"}`}
+                      >
+                        <CardNames
+                          fixture={f}
+                          title={cardTitle(f, entrantNames, feedLabels, msg)}
+                          sides={cardSides(f, entrantNames, feedLabels, msg)}
+                          finished={finished}
+                        />
                       </p>
                       {multi && (
-                        <p className="truncate text-[10px] text-slate-500">
+                        <p className={`truncate text-[10px] ${note}`}>
                           {divisionNames[f.division_id]}
                         </p>
                       )}
-                      {f.status !== "scheduled" && (
-                        <span className="text-[10px] text-sky-600">{fstatusLabel(msg, f.status)}</span>
+                      {look === "live" ? (
+                        <span className="text-[10px]">
+                          <LiveMark label={fstatusLabel(msg, f.status)} />
+                        </span>
+                      ) : (
+                        f.status !== "scheduled" && (
+                          <span className={`text-[10px] ${finished ? "text-slate-600" : "text-sky-600"}`}>
+                            {fstatusLabel(msg, f.status)}
+                          </span>
+                        )
                       )}
                     </li>
                   );

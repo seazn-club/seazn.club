@@ -45,6 +45,7 @@ const SPORTS: SportOption[] = sportOptionsFrom([{ key: "cricket", name: "Cricket
 
 function mount() {
   return renderIsland(DivisionBuilder, {
+    orgTz: "UTC",
     competitionId: "c1",
     orgSlug: "org",
     compSlug: "comp",

@@ -3,6 +3,7 @@ import { withTenant } from "@/lib/db";
 import { HttpError } from "@/lib/errors";
 import { requireFeature } from "@/lib/entitlements";
 import { resolveVenueTz } from "@/lib/tz";
+import { storedScheduleConfig } from "@/lib/stage-match-length";
 import { ymdAddDays, zonedTimeToUtc } from "@seazn/engine/scheduling";
 import type { AuthCtx } from "@/server/api-v1/auth";
 import { ScheduleConfig, type PutScheduleSettings } from "@/server/api-v1/schemas";
@@ -18,25 +19,24 @@ import { FIXED_OCCUPYING, courtNamesById } from "./board";
 /** The PUBLIC payload of GET/PUT /api/v1/divisions/{id}/schedule-settings.
  *
  *  The route returns the two boundary functions below unmapped, so this shape
- *  IS the wire. The key is `tz` — not `displayTz` — because it is pinned by the
+ *  IS the wire. The key is `tz` — not `orgTz` — because it is pinned by the
  *  `ScheduleSettings` response schema and documented in openapi/v1.json;
- *  renaming it would break every existing client. `orgTz` is deliberately NOT
- *  here: it was only ever serialised as an undocumented extra.
+ *  renaming it would break every existing client.
  *  Pinned by `__tests__/schedule-settings-wire.test.ts`. */
 export interface ScheduleSettingsWire {
   division_id: string;
   config: ScheduleConfig;
-  /** RESOLVED venue zone (V305) — the DISPLAY lane, `ScheduleSettingsOut.displayTz`. */
+  /** The organisation's zone, else UTC — `ScheduleSettingsOut.orgTz`. A division has no zone of its own. */
   tz: string;
   updated_at: string;
 }
 
-/** Internal → wire. The one place the display zone is renamed back to `tz`. */
+/** Internal → wire. The one place the zone is named `tz` again. */
 function toWire(s: ScheduleSettingsOut): ScheduleSettingsWire {
   return {
     division_id: s.division_id,
     config: s.config,
-    tz: s.displayTz,
+    tz: s.orgTz,
     updated_at: s.updated_at,
   };
 }
@@ -162,7 +162,7 @@ export async function putScheduleSettings(
     // wrong twice a year. `ends_on` is inclusive as a date, so its bound is the
     // START of the following day — exactly how `applyWindow` and `windowBounds`
     // already read an end date.
-    const tzForWindow = resolveVenueTz(null, division.org_tz);
+    const tzForWindow = resolveVenueTz(division.org_tz);
     const rangeChanged =
       (input.config.startAt ?? null) !== (stored.config.startAt ?? null) ||
       (input.config.endAt ?? null) !== (stored.config.endAt ?? null);
@@ -283,19 +283,64 @@ export async function putScheduleSettings(
         );
       }
     }
-    // tz is tri-state (V305). An ABSENT key must not clobber the stored value:
-    // the division settings form no longer offers a timezone at all, so every
-    // console save omits it, and a save may never move a division's venue zone.
-    const tzTouched = input.tz !== undefined;
+    // A length for a stage that is not this division's (a stage since deleted, or an id typed into the API) would sit in the stored
+    // config for ever and never apply, so it is dropped here, and the key with it once none is left.
+    const config = await withOwnStagesOnly(tx, divisionId, input.config);
+    // `input.tz` is accepted and IGNORED: a division has no zone of its own (owner, 2026-12-15), so the column is never written
+    // here. An old row keeps whatever it holds; nothing reads it.
     await tx`
-      insert into schedule_settings (division_id, config, tz, updated_at)
-      values (${divisionId}, ${tx.json(input.config as never)}, ${input.tz ?? null}, now())
+      insert into schedule_settings (division_id, config, updated_at)
+      values (${divisionId}, ${tx.json(config as never)}, now())
       on conflict (division_id) do update
         set config = excluded.config,
-            tz = case when ${tzTouched} then excluded.tz else schedule_settings.tz end,
             updated_at = now()`;
     return toWire(await loadSettings(tx, divisionId));
   });
+}
+
+/** A stage's place in the division's graph, and the row that holds it. */
+export interface StageSlot {
+  id: string;
+  seq: number;
+  kind: string;
+}
+
+/**
+ * A format change replaces every stage with a new row, and a per-stage match length is keyed by the row's id
+ * (`config.stageMatchMinutes`): each length moves to the new stage in the same slot (`seq:kind`, the key the format change
+ * carries a stage's rules and points by), and one whose slot is gone is dropped. Runs in the change's own transaction. A
+ * division with no settings row gets none, and every other config key stays as stored.
+ */
+export async function carryStageMatchMinutes(
+  tx: Tx,
+  divisionId: string,
+  before: readonly StageSlot[],
+  after: readonly StageSlot[],
+): Promise<void> {
+  const [row] = await tx<{ config: { stageMatchMinutes?: Record<string, number> } | null }[]>`
+    select config from schedule_settings where division_id = ${divisionId} for update`;
+  if (!row?.config?.stageMatchMinutes) return;
+  const { stageMatchMinutes: own, ...rest } = row.config;
+  const newIds = new Map(after.map((s) => [`${s.seq}:${s.kind}`, s.id]));
+  const moved = Object.fromEntries(
+    before.flatMap((s) => {
+      const id = newIds.get(`${s.seq}:${s.kind}`);
+      return id !== undefined && Object.hasOwn(own, s.id) ? [[id, own[s.id]!]] : [];
+    }),
+  );
+  const config = Object.keys(moved).length > 0 ? { ...rest, stageMatchMinutes: moved } : rest;
+  await tx`
+    update schedule_settings set config = ${tx.json(config as never)}, updated_at = now() where division_id = ${divisionId}`;
+}
+
+/** The config with its per-stage match lengths cut down to the stages this division really has. */
+async function withOwnStagesOnly(tx: Tx, divisionId: string, config: ScheduleConfig): Promise<ScheduleConfig> {
+  const { stageMatchMinutes: own, ...rest } = config;
+  if (own === undefined) return config;
+  const stages = await tx<{ id: string }[]>`select id from stages where division_id = ${divisionId}`;
+  const ids = new Set(stages.map((r) => r.id));
+  const kept = Object.fromEntries(Object.entries(own).filter(([id]) => ids.has(id)));
+  return Object.keys(kept).length > 0 ? { ...rest, stageMatchMinutes: kept } : rest;
 }
 
 export async function getScheduleSettings(
@@ -317,26 +362,26 @@ export async function loadSettings(tx: Tx, divisionId: string): Promise<Schedule
   const [row] = await tx<
     {
       config: unknown | null;
-      tz: string | null;
       org_tz: string | null;
       updated_at: string | null;
+      sport_key: string;
+      variant_key: string;
     }[]
   >`
-    select ss.config, ss.tz, o.timezone as org_tz, ss.updated_at
+    select ss.config, o.timezone as org_tz, ss.updated_at, d.sport_key, d.variant_key
     from divisions d
     left join schedule_settings ss on ss.division_id = d.id
     left join organizations o on o.id = d.org_id
     where d.id = ${divisionId}`;
   return {
     division_id: divisionId,
-    config: ScheduleConfig.parse(row?.config ?? {}),
-    // A division that already holds its own tz keeps winning, silently and
-    // forever — the console can no longer set one, but it must never move.
-    displayTz: resolveVenueTz(row?.tz, row?.org_tz),
-    // Deliberately NOT resolveVenueTz(row?.tz, …): the division override must not
-    // leak into the governing clock, or two divisions of one competition would
-    // disagree about which calendar day a fixture is on (#397, design §2.1).
-    orgTz: resolveVenueTz(null, row?.org_tz),
+    // A division that has never saved settings plays at its sport's usual length (a 5-a-side match is 40 minutes, not 30), the same
+    // number the division builder pre-fills; one that has saved reads what it saved.
+    config: ScheduleConfig.parse(row ? storedScheduleConfig(row.config as object | null, row) : {}),
+    // The organisation's zone and nothing else: a division that still holds an old `schedule_settings.tz` is read in the
+    // organisation's zone too, or two divisions of one competition would disagree about which calendar day a fixture is on
+    // (#397, design §2.1).
+    orgTz: resolveVenueTz(row?.org_tz),
     // postgres hands timestamptz back as a Date, so the declared `string` was a
     // lie the wire hid (JSON.stringify(Date) already emits this exact ISO
     // string). Normalise here so `ScheduleSettings.parse` actually accepts it.

@@ -6,7 +6,8 @@ import { EngineError } from "@seazn/engine/core";
 import {
   deltaConflicts,
   isBlockingConflict,
-  validateAssignments,
+  roundSequenceKey,
+  type Assignment,
   type Conflict,
   type ConflictDetail,
 } from "@seazn/engine/scheduling";
@@ -22,8 +23,11 @@ import {
 } from "../court-candidates";
 import type { Tx } from "./types";
 import { divisionFixtures, courtNamesById, peopleByEntrant } from "./board";
+import { iso } from "./helpers";
 import { loadSettings } from "./settings";
+import { matchLengths } from "@/lib/stage-match-length";
 import { roundRobinStageIds } from "./rounds";
+import { validateByMatchLength } from "./rest-by-length";
 import {
   toAssignment,
   feedDependencies,
@@ -133,6 +137,51 @@ export function mapConflicts(
   });
 }
 
+/** The detail kinds that mean "the rounds would be out of order": a card that has no room (or no legal room) because of the
+ *  round of another card. The other card is `details.other_fixture_id`. */
+const ROUND_ORDER_DETAIL_KINDS: ReadonlySet<string> = new Set([
+  "no_slot_round_barrier",
+  "round_order_day",
+  "round_order_same_day",
+  "round_order_end",
+]);
+
+/** A card's place in the round order: its round sequence (a stage, or one pool of it) and round. */
+type RoundPlace = Pick<Assignment, "divisionId" | "stageId" | "poolId" | "roundNo">;
+
+/**
+ * Says which LOCKED match is in the way of the matches an auto run left out (Task 23).
+ *
+ * The rounds of a round sequence are played in order, so a locked later-round match is a ceiling for every earlier round: no
+ * earlier-round match may START after it (only a Swiss or an americano stage also makes it END first). Lock the last round at
+ * the very start and the earlier rounds have almost no room. The run leaves them out and says why per match, in the engine's
+ * words, naming a later-round match in `details.other_fixture_id` but not that it is locked or when. Only the app knows which
+ * cards this run held fixed (`locked`), so the answer is added here, beside the conflict.
+ *
+ * The one named is the locked later-round match of the card's sequence that STARTS first: it is the tightest ceiling, while the
+ * engine's `other_fixture_id` is only the first by round and place in the round.
+ *
+ * Only a match the run LEFT OUT (`leftOut`, by id), and only a round-order conflict that names a locked later-round match: a
+ * listed match's own warning is not a left-out match, and a clash over a court or a person with a locked card is a different
+ * sentence.
+ */
+export function withLockBlockers(
+  conflicts: readonly ScheduleConflict[],
+  leftOut: ReadonlyMap<string, RoundPlace>,
+  locked: readonly Assignment[],
+): ScheduleConflict[] {
+  return conflicts.map((c) => {
+    const card = leftOut.get(c.fixture_id);
+    const otherId = c.details !== undefined && ROUND_ORDER_DETAIL_KINDS.has(c.details.kind) ? c.details.other_fixture_id : undefined;
+    if (card?.roundNo === undefined || otherId === undefined) return c;
+    const sequence = roundSequenceKey(card);
+    const later = locked.filter((a) => roundSequenceKey(a) === sequence && (a.roundNo ?? 0) > card.roundNo!);
+    if (!later.some((a) => a.fixtureId === otherId)) return c;
+    const first = later.reduce((a, b) => (b.startAt < a.startAt ? b : a));
+    return { ...c, blocked_by_lock: { fixture_id: first.fixtureId, scheduled_at: iso(first.startAt) } };
+  });
+}
+
 /**
  * The write gate (#399). Refuses only what THIS change introduced or worsened,
  * measured by running the identical verifier pass over the board as it stands
@@ -173,20 +222,17 @@ export function assertNoNewBlocking(
  * already selected the division row, and re-selecting it inside would make the
  * gate's view of the world one statement newer than the lock's.
  *
- * THE OFFICIALS SQL BUCKETS ON `settings.orgTz`, NOT `settings.displayTz`.
+ * THE OFFICIALS SQL BUCKETS ON `settings.orgTz`.
  * "Which calendar day is this fixture on" is day math, and day math runs on the
- * governing clock (#397; and `ScheduleSettingsOut` says of `displayTz` in as
- * many words: "DISPLAY ONLY. Never use it to decide which calendar day something
- * is on"). The two diverge exactly when a division carries the V305 venue
- * override — `displayTz` is division → org → UTC, `orgTz` is org → UTC — and a
- * blackout is an ORG-level record, one row per official per date, shared by
- * every division they work; bucketing it per-division made one date mean two
- * different days inside one competition. Concretely: org Europe/London,
- * division America/New_York, fixture 02:00Z on 10 Aug. The display lane files
- * it under the 9th, so a blackout on the 10th raises nothing and one on the 9th
- * raises a phantom. Pre-existing, but #230 item 2 promoted this warning from an
- * advisory badge to a PUBLISH-GATE input, so both directions now cost the
- * organiser something: a missed acknowledge step, or a spurious one.
+ * organisation's clock (#397). A blackout is an ORG-level record, one row per
+ * official per date, shared by every division they work. (A division used to be
+ * able to carry its own zone, and bucketing in it made one date mean two
+ * different days inside one competition: the organisation's zone is now the only
+ * zone, which is what keeps it that way.) Concretely: org Europe/London, a
+ * fixture 02:00Z on 10 Aug is the 10th, so a blackout on the 10th raises it and
+ * one on the 9th raises nothing. #230 item 2 promoted this warning from an
+ * advisory badge to a PUBLISH-GATE input, so a wrong day costs the organiser
+ * something: a missed acknowledge step, or a spurious one.
  * Pinned by `schedule-officials-day-zone.test.ts`, on a fixture where the two
  * zones disagree — one where they agree passes under either spelling.
  */
@@ -223,9 +269,16 @@ export async function validateScheduleIn(
     settings.config.courts,
     requiredCourtTags,
   );
+  // The whole division's board is judged at once, so the config's one length is the longest of its stages' (every card still ends at
+  // its own stage's: `toAssignment` below; the one rule that sizes itself by a length, "one match between", is `validateByMatchLength`).
+  const lengths = matchLengths(settings.config);
   const settingsForEngine = {
     ...settings,
-    config: { ...settings.config, courts: [...candidateCourtIds.ids] },
+    config: {
+      ...settings.config,
+      courts: [...candidateCourtIds.ids],
+      matchMinutes: lengths.longest(all.map((f) => f.stage_id)),
+    },
   };
   // P9.5: the SAME loader the build path calls, so the lattice and this
   // verifier cannot be handed different opening hours — the placer/verifier
@@ -311,14 +364,13 @@ export async function validateScheduleIn(
   const roundRobin = await roundRobinStageIds(tx, divisionId, settings);
   const assignments = all
     .filter((f) => f.scheduled_at !== null && f.court_id !== null)
-    .map((f) => toAssignment(f, settings.config.matchMinutes, people, roundRobin));
+    .map((f) => toAssignment(f, lengths, people, roundRobin));
   // P9 pass 3a — the same resolve every mapConflicts call needs.
   const courtNames = await courtNamesById(tx);
   const siblings = await siblingAssignments(
     tx,
     divisionId,
     competitionId,
-    settings.config.matchMinutes,
   );
   const officialConflicts = await tx<{ fixture_id: string; code: string }[]>`
     -- declined: any assigned official said no
@@ -337,7 +389,7 @@ export async function validateScheduleIn(
     where f.division_id = ${divisionId}
       and fo.response in ('accepted','pending')
       and f.scheduled_at is not null
-      -- orgTz, NOT displayTz. See the long note above this function.
+      -- orgTz. See the long note above this function.
       -- (Backticks are banned in here: this is a tagged template.)
       and oa.date = (f.scheduled_at at time zone ${settings.orgTz})::date`;
 
@@ -351,7 +403,7 @@ export async function validateScheduleIn(
         // #447: `toVerifyConfig`, so the board's own report shows the durable
         // typed rules the organiser stored — this is the surface the
         // constraints panel promises them on.
-        validateAssignments(
+        validateByMatchLength(
           assignments,
           // P9 pass 2c: `courtTagQualifiedIds` is the one field
           // `toVerifyConfig` itself never sets (every OTHER caller of this

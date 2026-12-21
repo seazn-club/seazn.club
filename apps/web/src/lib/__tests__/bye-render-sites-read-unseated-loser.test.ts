@@ -172,7 +172,7 @@ const EXEMPT: readonly Exemption[] = [
   { file: "src/server/usecases/exports.ts", fn: "buildOfficialsRotaDoc", sites: 2, reason: "the officials rota: `status in ('scheduled','in_play')` only" },
   { file: "src/server/usecases/exports.ts", fn: "buildMyRotaDoc", sites: 2, reason: "my rota: getMyOfficiating's outstanding duties (scheduled/in_play/needs_decision) only" },
   { file: "src/lib/scorer-sheets.ts", fn: "isBye", sites: 2, reason: "printable scorer sheets: PRINTABLE_STATUSES (scheduled, in_play) only" },
-  { file: "src/server/usecases/scorer-sheets.ts", fn: "listSheetDays", sites: 2, reason: "the printable days: PRINTABLE_STATUSES (scheduled, in_play) only" },
+  { file: "src/server/usecases/scorer-sheets.ts", fn: "printableFixturesSql", sites: 2, reason: "the printable days and courts (one shared predicate): PRINTABLE_STATUSES (scheduled, in_play) only" },
   { file: "src/server/usecases/scan-match-names.ts", fn: "seat", sites: 1, reason: "seat names reach the scan page's Waiting screen (scheduled, a seat empty) and printable sheets (scheduled/in_play) only; a settled tie is view_only" },
   { file: "src/server/usecases/schedule/move.ts", fn: "moveFixture", sites: 2, reason: "the officials-change email on a MOVE: the board holds a settled tie (`playedFixtureIds`), so it never moves" },
   // The quick match home (plan 2 T5): the bye WORD only, handed to <QuickMatchDraw>, which prints it on a card the read

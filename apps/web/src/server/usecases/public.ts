@@ -782,7 +782,6 @@ async function loadFixtureMatchCentreCtx(
       variant_name: string | null;
       youth: boolean;
       player_name_display: string | null;
-      division_tz: string | null;
       org_slug: string;
       org_tz: string | null;
       org_default_locale: string;
@@ -805,7 +804,6 @@ async function loadFixtureMatchCentreCtx(
              order by v.org_id nulls last
              limit 1) as variant_name,
            d.youth, d.player_name_display,
-           ss.tz as division_tz,
            o.slug as org_slug, o.timezone as org_tz, o.default_locale as org_default_locale,
            c.slug as competition_slug, d.slug as division_slug,
            d.config as division_config,
@@ -813,7 +811,6 @@ async function loadFixtureMatchCentreCtx(
     from divisions d
     join competitions c on c.id = d.competition_id
     join organizations o on o.id = d.org_id
-    left join schedule_settings ss on ss.division_id = d.id
     left join stages s on s.id = ${stageId}
     where d.id = ${divisionId}`;
   if (!row) throw new HttpError(404, "fixture not found");
@@ -834,7 +831,6 @@ async function loadFixtureMatchCentreCtx(
         { sportKey: row.sport_key, variantKey: row.variant_key, storedName: row.variant_name, config: row.division_config },
         (key) => msgFor(locale, key),
       ),
-      tz: row.division_tz,
       youth: row.youth,
       playerNameDisplay: row.player_name_display,
     },

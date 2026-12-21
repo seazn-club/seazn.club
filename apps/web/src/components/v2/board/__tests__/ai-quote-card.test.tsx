@@ -432,13 +432,13 @@ const RUNG3_BRIEF: AiBriefContext = {
   // it would be visible.
   entrants: Array.from({ length: 96 }, (_, i) => ({ id: `e${i}`, name: `Team ${i}` })),
   activeEntrants: 40,
-  officialsWithBlackout: 0,
 };
 
 // A typed fixture, not a cast: `currency` is required, and a bare
 // `as unknown as Parameters<…>[0]` would silently drop the next required prop
 // someone adds — failing at runtime, or not at all.
 const consoleProps: Parameters<typeof AiConsole>[0] = {
+  tz: "UTC",
   divisionId: DIVISION_ID,
   expectedSeq: 1,
   aiAllowed: true,

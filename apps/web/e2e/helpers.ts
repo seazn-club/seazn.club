@@ -38,6 +38,96 @@ export async function waitForDivisionBody(page: Page): Promise<void> {
 }
 
 /**
+ * The schedule board's bulk tools (Auto-schedule, Re-flow, Improve times, AI schedule, the whole-day -15m / +15m)
+ * sit behind one closed "Advanced" control, shut on every page load. Call this before touching any of them;
+ * it is a no-op when the panel is already open, so it is safe before every click. It waits on `toBeAttached`, never
+ * `toBeVisible` (a folded control is exactly what visibility denies), and re-clicks until the panel is there: a click that lands
+ * before the board hydrates is swallowed, and the panel does not open.
+ */
+export async function openBoardAdvanced(page: Page): Promise<void> {
+  const toggle = page.getByTestId("board-advanced-toggle");
+  await expect(toggle, "the board's Advanced control").toBeAttached({ timeout: 30_000 });
+  await expect(async () => {
+    if ((await toggle.getAttribute("aria-expanded")) === "false") await toggle.click();
+    await expect(page.getByTestId("board-advanced-panel")).toBeAttached({ timeout: 1_000 });
+  }, "the Advanced panel opens").toPass({ timeout: 15_000 });
+}
+
+/**
+ * The division schedule page shows Board, Settings and Courts as tabs; Health, Constraints, Officials and History sit under "More"
+ * (#96). Opens a tab the way a person does: a link for the first three, the More menu and then its item for the other four, and
+ * waits for the page to land on it. Safe at every width (the menu is one menu at all of them), and it never taps the menu's
+ * trigger twice: a tap that lands before the page hydrates is dropped, so it retries until the menu reports expanded.
+ */
+export async function openScheduleTab(
+  page: Page,
+  tab: "board" | "settings" | "courts" | "health" | "constraints" | "officials" | "history",
+): Promise<void> {
+  if (tab === "board" || tab === "settings" || tab === "courts") {
+    await page.getByTestId(`schedule-tab-${tab}`).click();
+  } else {
+    const toggle = page.getByTestId("schedule-more-menu-toggle");
+    await expect(toggle, "the More menu").toBeVisible({ timeout: 30_000 });
+    await expect(async () => {
+      if ((await toggle.getAttribute("aria-expanded")) !== "true") await toggle.click({ timeout: 2_000 });
+      await expect(toggle).toHaveAttribute("aria-expanded", "true", { timeout: 1_000 });
+    }, "the More menu opens").toPass({ timeout: 15_000 });
+    await page.getByTestId(`schedule-more-item-${tab}`).click();
+  }
+  await expect(page, `the page is on ?tab=${tab}`).toHaveURL(new RegExp(`[?&]tab=${tab}(&|$)`), { timeout: 30_000 });
+}
+
+/**
+ * The board's "Publish schedule to players" button asks first (#100): a dialog says who sees the times and that nothing is sent.
+ * Presses the button and waits for that dialog, re-pressing until it is there (a tap before hydration is dropped). Returns the
+ * dialog so a caller can read what it says before answering.
+ */
+export async function openPublishDialog(page: Page): Promise<Locator> {
+  const button = page.getByTestId("board-publish-schedule");
+  const dialog = page.getByTestId("board-publish");
+  await expect(async () => {
+    if (!(await dialog.isVisible())) await button.click({ timeout: 2_000 });
+    await expect(dialog).toBeVisible({ timeout: 1_000 });
+  }, "the publish dialog opens").toPass({ timeout: 15_000 });
+  return dialog;
+}
+
+/** Opens the publish dialog and says yes. A board with warnings or conflicts is then refused and opens the gate dialog, which the
+ *  caller reads as before. */
+export async function publishFromBoard(page: Page): Promise<void> {
+  await openPublishDialog(page);
+  await page.getByTestId("board-publish-confirm").click();
+}
+
+/**
+ * Opens the "Print scoring QR sheets" pop-up, the way a person does, and waits until it is on screen: press the button; on the
+ * division's schedule at a phone width the button sits inside Advanced (Lock and Print move there below md), so open that first.
+ * Safe at every width and before every use of the pop-up: an already-open pop-up is left alone (a second tap would land on its
+ * backdrop and close it). A tap that lands before the page hydrates is dropped, so it retries until the pop-up is up.
+ */
+export async function openPrintDialog(page: Page): Promise<void> {
+  const popup = page.getByTestId("print-sheets");
+  const button = page.getByTestId("print-sheets-open");
+  const advanced = page.getByTestId("board-advanced-toggle");
+  await expect(async () => {
+    if (await popup.isVisible()) return;
+    if (!(await button.isVisible()) && (await advanced.isVisible()) && (await advanced.getAttribute("aria-expanded")) === "false") {
+      await advanced.click({ timeout: 2_000 });
+    }
+    if (await button.isVisible()) await button.click({ timeout: 2_000 });
+    await expect(popup).toBeVisible({ timeout: 1_000 });
+  }, "the print pop-up opens").toPass({ timeout: 20_000 });
+}
+
+/** Closes the print pop-up with its Close button (Escape would do too; this is the control a person sees). */
+export async function closePrintDialog(page: Page): Promise<void> {
+  const popup = page.getByTestId("print-sheets");
+  if (!(await popup.isVisible())) return;
+  await page.getByTestId("print-sheets-cancel").click();
+  await expect(popup).toBeHidden();
+}
+
+/**
  * v3/02 §4 viewport gate: the page-level rule is "no horizontal scroll,
  * ever" — anything wide must scroll inside its OWN container (pattern 4,
  * `.scroll-x` = `overflow-x-auto`; see globals.css:367 and the table note at
@@ -433,11 +523,12 @@ export async function mintLoginPathBySql(email: string): Promise<string> {
  * the signer-in account by `assertClaimEmail` (person-claims.ts) — it need
  * not match `persons.email` for the claim to succeed.
  *
- * Revokes any existing open invite for the person first (mirrors
- * createSystemClaimInvite's own revoke-then-insert, and keeps
- * `person_claims_open_uq`, V276, from ever seeing two open rows at once) — a
- * prior real sweep may already have minted one whose secret this process
- * cannot use. Does NOT import person-claims.ts (a "server-only" module
+ * Waits for the app's own invite for the person (every caller's flow sends
+ * one; a secret this process cannot use) and then revokes it and writes this
+ * one (mirrors createSystemClaimInvite's own revoke-then-insert, and keeps
+ * `person_claims_open_uq`, V276, from ever seeing two open rows at once). So
+ * it is for a person the app invites by itself, and fails by name for one it
+ * does not. Does NOT import person-claims.ts (a "server-only" module
  * pulling in the whole app's DB/auth graph) — this file's own `withDb`
  * convention stays a lightweight, independent `postgres` client; the sha256
  * hash scheme is duplicated by hand here, same as this file already does
@@ -458,27 +549,31 @@ export async function mintClaimPathForPlayerRow(
     if (!personId) {
       throw new Error(`mintClaimPathForPlayerRow: registration_players ${playerRowId} has no person_id yet`);
     }
-    // Revoke-then-insert as ONE transaction, retried on a lost race. The app mints its own registration invite for the
-    // same person after the submit returns (`maybeInviteClaim`), so it can open a claim between this helper's revoke and
-    // its insert; `person_claims_open_uq` then rejects the insert (23505) — seen on main's e2e run 42023225099, on the
-    // first attempt AND the retry, while the very next run passed. Each retry revokes whatever the other writer opened
-    // and inserts again, so the open row that survives is this helper's, whose secret the caller holds.
-    const MAX_ATTEMPTS = 5;
-    for (let attempt = 1; ; attempt++) {
-      try {
-        await sql.begin(async (tx) => {
-          await tx`
-            update person_claims set revoked_at = now()
-            where person_id = ${personId} and claimed_at is null and revoked_at is null`;
-          await tx`
-            insert into person_claims (org_id, person_id, email, token_hash, invited_by, expires_at)
-            values (${orgId}, ${personId}, ${email}, ${tokenHash}, null, now() + interval '14 days')`;
-        });
-        return;
-      } catch (e) {
-        if ((e as { code?: string }).code !== "23505" || attempt >= MAX_ATTEMPTS) throw e;
-      }
-    }
+    // Wait for the app's OWN invite before replacing it. It mints one for this person after the request that made them
+    // eligible (a join, or an approval) has already answered (`inviteUnclaimedMembers`), and minting revokes whatever
+    // claim is open. A claim written ahead of it is therefore the one revoked, and its link reads "Invite withdrawn"
+    // (e2e run 50858814109; the two writes were 36 ms apart on a passing local run). Writing first and retrying on a
+    // unique violation did not cover that order. Once a claim is open the app's sweep leaves the person alone, so the
+    // row written below is the one that stays.
+    await expect
+      .poll(
+        async () =>
+          (
+            await sql`
+              select 1 from person_claims
+              where person_id = ${personId} and claimed_at is null and revoked_at is null`
+          ).length,
+        { message: `the app minted no claim invite of its own for person ${personId}`, timeout: 20_000 },
+      )
+      .toBe(1);
+    await sql.begin(async (tx) => {
+      await tx`
+        update person_claims set revoked_at = now()
+        where person_id = ${personId} and claimed_at is null and revoked_at is null`;
+      await tx`
+        insert into person_claims (org_id, person_id, email, token_hash, invited_by, expires_at)
+        values (${orgId}, ${personId}, ${email}, ${tokenHash}, null, now() + interval '14 days')`;
+    });
   });
   return `/claim/${secret}`;
 }
@@ -2271,6 +2366,27 @@ export async function seedVenueWithCourts(
   return { venueId, courts };
 }
 
+/**
+ * Pick one court on the court picker (Courts tab, Settings tab, division builder). A venue is a closed row until it is
+ * opened (a lone venue and a search open themselves), and a closed row's court buttons are `hidden`, so this opens the
+ * row that holds the court first. Waits for hydration instead of retrying: a re-click on a row or a court undoes the
+ * click that landed.
+ */
+export async function pickCourt(page: Page, courtId: string): Promise<void> {
+  // Imported here, not at the top: directory-kit.ts imports this file.
+  const { waitForHydration } = await import("./directory-kit");
+  await waitForHydration(page.getByTestId("court-picker"));
+  const option = page.locator(`[data-testid="court-option"][data-court-id="${courtId}"]`);
+  await expect(option).toBeAttached();
+  if (!(await option.isVisible())) {
+    const bodyId = await option.evaluate((el) => el.closest("[id]")!.id);
+    await page.locator(`[aria-controls="${bodyId}"]`).click();
+    await expect(option).toBeVisible();
+  }
+  if ((await option.getAttribute("aria-pressed")) !== "true") await option.click();
+  await expect(option).toHaveAttribute("aria-pressed", "true");
+}
+
 /* ------------------------------------------------------------------ *
  * Slug-chain paths for a resource a test only holds the id of.
  *
@@ -3005,7 +3121,10 @@ export async function setDateTime(scope: Page | Locator, value: string): Promise
   // control's own date half is labelled "Start date & time" on several
   // surfaces — so a bare "Time" resolves to both halves (plus any radio whose
   // label happens to contain the word) and throws a strict-mode violation.
-  await scope.getByLabel("Time", { exact: true }).selectOption(time);
+  const timeControl = scope.getByLabel("Time", { exact: true });
+  // The schedule board's move panel takes any minute: its time half is a native time input, not the list of times.
+  if ((await timeControl.evaluate((el) => el.tagName)) === "INPUT") await timeControl.fill(time);
+  else await timeControl.selectOption(time);
 }
 
 // ---------------------------------------------------------------------------------------------------------------------

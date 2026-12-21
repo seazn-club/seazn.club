@@ -1103,6 +1103,8 @@ export async function loadCompetitionHub(
             entrantLogos: badges,
             entrantColours: colours,
             entrantColourSteps: steps,
+            // Task 17 (#122): who is competing, by kind, for the name column's word (`kinds` is built above from `entrants`).
+            entrantKinds: kinds,
             championIds,
             updatedAt: snap.updated_at,
             msg,
@@ -1113,9 +1115,11 @@ export async function loadCompetitionHub(
             swissRound,
             // W3 app-B T3 (owner Q2): the bye / late-join marks of a Swiss table, from this stage's real fixtures; W5 T5b: a
             // league's or group's "Joined round N" while catch-up lines remain.
-            swissFacts: rowFactsFor(stage, fixtures, snap.rows, lateJoins, rowFactStatuses),
+            swissFacts: rowFactsFor(stage, fixtures, snap.rows, lateJoins, rowFactStatuses, stages),
             // owner Q2 is the Swiss table: only a Swiss stage's ladders are spelled in the table's points format
             stageKind: stage.kind,
+            // a complete stage's tie the lots settled reads the real places, not "=1" (owner, 2026-12-16)
+            stageComplete: stage.status === "complete",
             // W5 T8 (RB5-W7): this table's departures, in its own row order (a pool names only its pool)
             withdrawalNotes: withdrawalNotesFor(stage.id, (snap.rows as { entrantId: string }[]).map((r) => r.entrantId), tableWithdrawals, rowFactStatuses, names, snap.pool_id ?? null),
             // W5 T20 (ST-G20, X-SF-1): every entrant's own status, so a withdrawn or disqualified row wears its chip on the hub as it

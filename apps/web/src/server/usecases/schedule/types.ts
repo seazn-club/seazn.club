@@ -4,22 +4,15 @@ import type { ScheduleConfig } from "@/server/api-v1/schemas";
 
 export type Tx = postgres.TransactionSql;
 
-/** The INTERNAL settings object. Its two zones are deliberately NOT one letter
- *  apart: `displayTz` vs `orgTz` reads as a choice, `tz` vs `orgTz` reads as a
- *  typo, and #448 was exactly that typo shipped. Anything doing calendar-day
- *  math wants `orgTz`; anything rendering a timestamp wants `displayTz`.
+/** The INTERNAL settings object. There is ONE zone: the organisation's (owner, 2026-12-15) — a division has no zone of its own.
+ *  Anything doing calendar-day math AND anything rendering a timestamp reads `orgTz`.
  *
- *  This is NOT the wire shape — see `ScheduleSettingsWire`. */
+ *  This is NOT the wire shape — see `ScheduleSettingsWire`, which names the same zone `tz`. */
 export interface ScheduleSettingsOut {
   division_id: string;
   config: ScheduleConfig;
-  /** RESOLVED venue zone (V305): stored division tz → org timezone → 'UTC'.
-   *  DISPLAY ONLY. Never use it to decide which calendar day something is on. */
-  displayTz: string;
-  /** The ORGANISATION zone, resolved independently of the division's own (#397).
-   *  W2 makes this the one clock all temporal math runs in — day boundaries,
-   *  weekday targets, session hours, output offsets — while `displayTz` above
-   *  stays the display lane a division may override. */
+  /** The ORGANISATION zone, else 'UTC'. The one clock all temporal math runs in (#397) — day boundaries, weekday targets,
+   *  session hours, output offsets — and the one every time is shown in. */
   orgTz: string;
   updated_at: string;
 }

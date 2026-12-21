@@ -1,4 +1,5 @@
 import "server-only";
+import { matchLengths } from "@/lib/stage-match-length";
 // Officials use-cases (Jul3/02 §4): CRUD + import, auto-propose / apply,
 // manual per-fixture set/lock, phased sourcing. The pure pass lives in
 // @seazn/engine/officials; fixture_officials is the write source and
@@ -361,8 +362,6 @@ export async function importOfficials(
 // Engine input assembly + auto / apply (Jul3/02 §4)
 // ---------------------------------------------------------------------------
 
-export const DEFAULT_MATCH_MINUTES = 30;
-
 export interface OfficialWithEntrants extends OfficialRow {
   /** entrant_members join (null when the official has no linked person). */
   person_entrants: string[] | null;
@@ -398,15 +397,15 @@ async function engineInput(
   locked: FixtureOfficial[];
   tz: string;
 }> {
-  const [settings] = await tx<{ config: { matchMinutes?: number } }[]>`
-    select config from schedule_settings where division_id = ${divisionId}`;
-  const matchMinutes = settings?.config?.matchMinutes ?? DEFAULT_MATCH_MINUTES;
+  const settings = await loadSettings(tx, divisionId);
+  // An official is busy for as long as the match lasts, and a stage can have a length of its own.
+  const lengths = matchLengths(settings.config);
 
   // The ORG zone governs which calendar day a fixture falls on, so it is what
   // the engine's maxPerDay cap and per_day fairness bucket on (#397, #448).
   // Deliberately NOT the division's display tz: a division override must not
   // move a fixture to a different day than its sibling divisions see.
-  const tz = (await loadSettings(tx, divisionId)).orgTz;
+  const tz = settings.orgTz;
 
   // P9 cutover: court_id, not the frozen court_label. `OfficialFixture.court`
   // never leaves this pass (AssignResult carries no court field — engine/
@@ -432,7 +431,7 @@ async function engineInput(
     return {
       id: f.id,
       startAt: start,
-      endAt: start + matchMinutes * 60_000,
+      endAt: start + lengths.of(f.stage_id) * 60_000,
       court: f.court_id ?? undefined,
       poolId: f.pool_id ?? undefined,
       divisionId: f.division_id,
@@ -738,14 +737,13 @@ async function queueAssignedNotices(
     home_slot_label: SlotLabel | null; away_slot_label: SlotLabel | null;
     outcome: unknown; home_entrant_id: string | null; away_entrant_id: string | null; forfeit_loser_name: string | null;
   }[]>`
-    -- venue lane (V305): division override → org timezone → UTC
+    -- venue lane (V305): the organisation's timezone, else UTC
     select f.id, f.scheduled_at, ven.name as venue, crt.name as court_label,
-           coalesce(ss.tz, fo.timezone, 'UTC') as venue_tz,
+           coalesce(fo.timezone, 'UTC') as venue_tz,
            h.display_name as home_name, a.display_name as away_name,
            f.home_slot_label, f.away_slot_label,
            f.outcome, f.home_entrant_id, f.away_entrant_id, le.display_name as forfeit_loser_name
     from fixtures f
-    left join schedule_settings ss on ss.division_id = f.division_id
     left join organizations fo on fo.id = f.org_id
     left join entrants h on h.id = f.home_entrant_id
     left join entrants a on a.id = f.away_entrant_id

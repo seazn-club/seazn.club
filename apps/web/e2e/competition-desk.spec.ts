@@ -7,37 +7,13 @@ import {
   createStageAndGenerate,
   setFixtureStatusSql,
   setFixtureScheduledAtSql,
-  setStageStatusSql, setZoneSplitSql,
+  setStageStatusSql,
   assignFixtureOfficialSql,
   backdateFixtureStartSql,
   expectNoHorizontalScroll,
   scoreFixture } from "./helpers";
-import { findBucketSplit, findPrintSplit, sweepZoneSplitFinders } from "./zone-split";
 import { DEFAULT_MATCH_MINUTES, NOT_RECORDING_GRACE_MINUTES } from "../src/lib/division-phase";
 import { needsYouInMatchDay, needsYouOnCompetitionPage } from "./needs-you-home";
-
-/** "Sun 6 Sep" — matches division-status-line.ts's `nextDateLabel`/`whenLabel`
- *  day portion, so an assertion never hardcodes a calendar date that ages. */
-function zoneDayLabel(date: Date, tz: string): string {
-  const parts = new Intl.DateTimeFormat("en", {
-    timeZone: tz, weekday: "short", day: "numeric", month: "short",
-  }).formatToParts(date);
-  const get = (t: string) => parts.find((p) => p.type === t)?.value ?? "";
-  return `${get("weekday")} ${get("day")} ${get("month")}`;
-}
-
-/**
- * H3 fix (final review round 3, Important): this file's org/venue zone-split
- * fixtures used to pin a literal calendar date (`2026-09-06T23:00:00Z`,
- * expiring 2026-09-07 once the `>= now` filter drops it from `next`; a
- * sibling literal expired for exactly one day on 2026-09-20). J1 (fix round F,
- * Critical) then found that searching forward from `now` was not enough on its
- * own: with the ZONE PAIR pinned, the bucketing property existed for only ~4.5
- * hours a day and the helper threw for the other ~19.5 (7145/8760 hourly
- * samples across 2026). Both finders now live in `./zone-split.ts`, choose the
- * ORDERING of the pair at runtime, and are swept for totality by the test
- * directly below. See that module's header for why two orderings are total.
- */
 
 async function seed(request: APIRequestContext) {
   const comp = await apiJson<{ id: string; slug: string }>(request, "/api/v1/competitions", "POST", {
@@ -754,125 +730,6 @@ test.describe("competition desk", () => {
     // phase rank.
     await expect(rows.nth(0)).toContainText("Zulu Cup");
     await expect(rows.nth(1)).toContainText("Alpha Cup");
-  });
-
-  test("both zone-split finders work at every hour of the year, not just some", () => {
-    test.setTimeout(180_000);
-    const from = new Date();
-    const to = new Date(from.getTime() + 366 * 24 * 3600_000);
-    const swept = sweepZoneSplitFinders(from, to, 60);
-    for (const [name, result] of Object.entries(swept)) {
-      // Print the sample count beside the verdict: a sweep that silently
-      // measured nothing would otherwise read exactly like a clean one.
-      expect(result.samples, `${name} swept too few samples to mean anything`).toBeGreaterThan(8_000);
-      expect(
-        result.failures.slice(0, 5).map((f) => f.at),
-        `${name}: ${result.failures.length}/${result.samples} samples could not build a fixture`,
-      ).toEqual([]);
-    }
-  });
-
-  // J1 (fix round F, Critical) — SERIALISED, and deliberately so.
-  // `setZoneSplitSql` writes `organizations.timezone`, which is ORG-WIDE and
-  // shared by every test in the run, and captures the previous value at call
-  // time to put back in `finally`. With `fullyParallel: true`
-  // (playwright.config.ts) the two tests below can interleave on the ONE
-  // shared Pro org: A captures UTC and writes London, B captures LONDON (A's
-  // value, not the real one) and writes Kolkata, A restores UTC, B restores
-  // London — and the org is left permanently in a zone nobody chose. Serial
-  // mode puts them in one worker, in order, so each one's capture is the
-  // value it actually has to restore.
-  //
-  // Not sufficient on its own, and not claimed to be: `org-management.spec.ts`
-  // ("scheduling timezone is searchable") and `registration-hub.spec.ts`
-  // ("registration windows round-trip in the ORG timezone") write the same
-  // column on the same shared org with the same capture-and-restore shape, and
-  // nothing serialises THOSE against these. That is a pre-existing, file-
-  // crossing hazard this round records rather than fixes.
-  test.describe("zone splits", () => {
-    test.describe.configure({ mode: "serial" });
-
-    // Found by DRIVING the round-D fix, not by a suite — and no unit test can
-    // guard it: the masthead label is computed in a server component, and
-    // apps/web vitest is `environment: "node"`, so reverting the page to the
-    // buggy zone leaves the desk unit suite 35/35 green.
-    //
-    // The masthead names ONE division's fixture. When that division sits in a
-    // different zone from its org, formatting the label in the ORG zone prints
-    // a different DAY from the row beneath it: a London org with a New York
-    // division at 23:00Z read "Next Mon 7 Sep" above "Next Sun 6 Sep 19:00" —
-    // the same match, two days, one screen.
-    test("a division in another timezone: masthead and row name the SAME day", async ({ page, request }) => {
-      const org = await activeOrg(page);
-      const rig = await seed(request);
-      // Which of the two zones is the org's and which the venue's is decided
-      // at RUNTIME — see zone-split.ts. Reading them back off the result is
-      // the whole J1 fix: pinning them here is what made this class of
-      // fixture constructible only part of the day.
-      const { at, orgTz, venueTz } = findPrintSplit(new Date());
-      let restore: (() => Promise<void>) | undefined;
-      try {
-        restore = await setZoneSplitSql({
-          divisionId: rig.divisionId,
-          orgTz,
-          divisionTz: venueTz,
-          fixtureNo: 1,
-          at: at.toISOString(),
-        });
-
-        await page.goto(`/o/${org.slug}/c/${rig.compSlug}`);
-        const row = page.getByTestId("desk-ledger-row").filter({ hasText: "Premier" }).first();
-        const venueDay = zoneDayLabel(at, venueTz);
-        const orgDay = zoneDayLabel(at, orgTz);
-        // Guard the guard: if the two zones named the same day the assertions
-        // below would pass on any code at all.
-        expect(venueDay, `zone split did not split: ${orgTz} vs ${venueTz} at ${at.toISOString()}`).not.toBe(orgDay);
-        // The venue's day, in both places.
-        await expect(row).toContainText(venueDay);
-        await expect(row).not.toContainText(orgDay);
-        const masthead = page.getByTestId("desk-masthead-pill");
-        await expect(masthead).toContainText(venueDay);
-        await expect(masthead).not.toContainText(orgDay);
-      } finally {
-        await restore?.();
-      }
-    });
-
-    // H1 fix (final review round 3, Critical — corrected ruling): the print-
-    // consistency test above only proves masthead and row agree on which day
-    // they PRINT — it says nothing about which day BUCKETS the fixture into
-    // `match_day` in the first place. Reproduced live before this fix (see
-    // fix-round-e-report.md): a fixture genuinely dated TODAY at the venue
-    // (Kolkata) read "Scheduled", never match_day ("Today" since Match Day B4), because the phase was
-    // bucketed in the ORG zone (London), which was still on the day before.
-    test("match day is decided by the venue's calendar day, not the org's", async ({ page, request }) => {
-      const org = await activeOrg(page);
-      const rig = await seed(request);
-      const { at, orgTz, venueTz } = findBucketSplit(new Date());
-      let restore: (() => Promise<void>) | undefined;
-      try {
-        restore = await setZoneSplitSql({
-          divisionId: rig.divisionId,
-          orgTz,
-          divisionTz: venueTz,
-          fixtureNo: 1,
-          at: at.toISOString(),
-        });
-
-        await page.goto(`/o/${org.slug}/c/${rig.compSlug}`);
-        const row = page.getByTestId("desk-ledger-row").filter({ hasText: "Premier" }).first();
-        // Bucketed in the VENUE zone (today at the venue) — reads match_day
-        // even though this same instant is a different calendar day for the
-        // org, which is the only reason this can tell the two zones apart.
-        await expect(row).toHaveAttribute("data-phase", "match_day");
-        // B4 (owner ruling Q2): the organiser's word for it is "Today" (Match Day is the product's name), and the competition page's own
-        // match-day gate (`fixtures_today`, Match Day's count) reads the SAME venue day — Open Match Day is offered.
-        await expect(row.locator('[data-pill="match_day"]:visible').first()).toHaveText("Today");
-        await expect(page.getByTestId("desk-tool-match-day")).toBeVisible();
-      } finally {
-        await restore?.();
-      }
-    });
   });
 });
 

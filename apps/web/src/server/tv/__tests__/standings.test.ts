@@ -205,3 +205,12 @@ describe("the table kinds a court shows", () => {
     for (const kind of ["knockout", "double_elim", "americano", "ladder", ""]) expect(TV_TABLE_KINDS.has(kind), kind).toBe(false);
   });
 });
+
+describe("standingLinesOf: a tie the lots settled (owner's decision of 2026-12-16)", () => {
+  const ids = ["x", "y", "z"];
+  const lots = () => ids.map((id, i) => row(id, { rank: i + 1, points: 1, tieUnbroken: true, tieBreak: { key: "lots", with: ids.filter((o) => o !== id) } }));
+  it("reads =1 on the screen while the stage is played and 1, 2, 3 once it is complete", () => {
+    expect(standingLinesOf(lots(), names(ids), PLAIN_LAYOUT).map((l) => l.rank)).toEqual(["=1", "=1", "=1"]);
+    expect(standingLinesOf(lots(), names(ids), PLAIN_LAYOUT, STANDINGS_ROWS, true).map((l) => l.rank)).toEqual(["1", "2", "3"]);
+  });
+});

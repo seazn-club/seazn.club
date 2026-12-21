@@ -130,6 +130,7 @@ export function AiOfficialsReview({
   onContinue,
   onPulse,
   courtNames = {},
+  tz,
 }: {
   plan: AiOfficialsPlanResponse | null;
   placements: OfficialsPlacement[];
@@ -175,6 +176,9 @@ export function AiOfficialsReview({
    *  defaulted to `{}`: existing test call sites construct this without it,
    *  and a miss degrades to courtPicker.unknownCourt, never the raw id. */
   courtNames?: Record<string, string>;
+  /** The ORGANISATION's zone (`settings.orgTz`): a row's time is read on it, never the browser's. Required, so a mount that
+   *  forgets it is a type error and not a quiet UTC. */
+  tz: string;
 }) {
   const msg = useMsg();
   const plural = usePlural();
@@ -334,8 +338,8 @@ export function AiOfficialsReview({
                     <span title={row.matchup} className="min-w-0 flex-1 truncate text-slate-600">{row.matchup}</span>
                     <span className="shrink-0 whitespace-nowrap font-mono text-[10px] text-slate-400">
                       {row.courtLabel
-                        ? `${courtNames[row.courtLabel] ?? msg("courtPicker.unknownCourt")} · ${timeLabel(row.scheduledAt)}`
-                        : timeLabel(row.scheduledAt)}
+                        ? `${courtNames[row.courtLabel] ?? msg("courtPicker.unknownCourt")} · ${timeLabel(row.scheduledAt, tz)}`
+                        : timeLabel(row.scheduledAt, tz)}
                     </span>
                   </div>
                   <ul className="mt-1.5 flex flex-wrap gap-1.5">

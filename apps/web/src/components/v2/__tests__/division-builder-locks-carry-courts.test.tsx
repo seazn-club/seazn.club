@@ -50,6 +50,7 @@ const SPORTS: SportOption[] = sportOptionsFrom(
 
 function mount(over: Partial<Parameters<typeof DivisionBuilder>[0]> = {}) {
   return renderIsland(DivisionBuilder, {
+    orgTz: "UTC",
     competitionId: "c1",
     orgSlug: "org",
     compSlug: "comp",

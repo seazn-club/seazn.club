@@ -57,6 +57,7 @@ interface PanelProps {
   scheduleLocked: boolean;
   canEdit: boolean;
   viewerPlan: "community";
+  tz: string;
 }
 
 async function mount(events: unknown[] = []) {
@@ -65,6 +66,7 @@ async function mount(events: unknown[] = []) {
     path.endsWith("/history") ? { watermark: null, seq: events.length + 1, events } : CHECKPOINTS,
   );
   const island = renderIsland<PanelProps>((props: PanelProps) => HistoryPanel(props), {
+    tz: "UTC",
     divisionId: "d1",
     scheduleLocked: false,
     canEdit: true,

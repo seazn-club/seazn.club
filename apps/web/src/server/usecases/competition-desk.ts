@@ -6,6 +6,7 @@
 // resolver; nothing here duplicates their queries.
 import "server-only";
 import { sql, withTenant } from "@/lib/db";
+import { divisionMatchLengths } from "@/lib/stage-match-length";
 import { readOnlinePlay, supportsOnlinePlay } from "@/server/external-play/online-play";
 import { roundKey, roundOpensOfDivisions } from "@/server/external-play/round-open";
 import type { AuthCtx } from "@/server/api-v1/auth";
@@ -274,7 +275,7 @@ type FixtureRaw = {
   /** Rebase ruling D3: that abandon is the organiser's online No result (the noResult probe) - already the settle. */
   no_result: boolean;
 };
-type SettingsRaw = { division_id: string; tz: string | null; match_minutes: number | null };
+type SettingsRaw = { division_id: string; match_minutes: number | null; stage_match_minutes: Record<string, number> | null };
 /** F4 (#707 Task 4) — fixtures with a non-declined scoring official, read
  *  once per competition (no N+1). Same rule as `hasAssignedScorer`: only an
  *  explicit `declined` means nobody is coming. */
@@ -598,7 +599,8 @@ export async function getCompetitionDesk(
     }
     const settings = ids.length
       ? await tx<SettingsRaw[]>`
-          select division_id, tz, (config ->> 'matchMinutes')::int as match_minutes
+          select division_id, (config ->> 'matchMinutes')::int as match_minutes,
+                 config -> 'stageMatchMinutes' as stage_match_minutes
             from schedule_settings where division_id = any(${ids})`
       : [];
     const fixturesWithOfficial = ids.length
@@ -706,7 +708,7 @@ export async function getCompetitionDesk(
         withdrawalOwed.push({ division_id: c.division_id, name: c.name });
       }
     }
-    return { orgTz: resolveVenueTz(null, org?.timezone), stages, fixtures, settings, fixturesWithOfficial, fixturesWithLink, fixturesToday, lateWaiting, lateUnplaced, withdrawalOwed };
+    return { orgTz: resolveVenueTz(org?.timezone), stages, fixtures, settings, fixturesWithOfficial, fixturesWithLink, fixturesToday, lateWaiting, lateUnplaced, withdrawalOwed };
   });
   const fixturesWithScorer = new Set([...fixturesWithOfficial, ...fixturesWithLink].map((a) => a.fixture_id));
   // T16 fix round 1, R4 (D12): which online rounds are open. stage_round_opens is SEALED (no app_user grant), so it is
@@ -729,16 +731,12 @@ export async function getCompetitionDesk(
   for (const d of divisions) {
     const s = stats.get(d.id);
     const st = settings.find((x) => x.division_id === d.id);
-    const matchMinutes = st?.match_minutes ?? defaultMatchMinutes();
-    // H1 fix (final review round 3, Critical — corrected ruling): resolved
-    // ONCE per division and reused for BOTH the phase input's bucketing zone
-    // and the row's own display_tz below — the same value division-status-
-    // line.ts's `whenLabel` already prints in. `resolveVenueTz`'s own
-    // precedence (division tz -> org tz -> UTC) IS the "venue zone, org as
-    // fallback" rule H1 asks for; the bug was never in this function, it was
-    // in division-phase.ts's caller passing the bare org zone instead of
-    // this resolved value.
-    const displayTz = resolveVenueTz(st?.tz, orgTz);
+    // How long a match is, by its stage: a final that plays longer than the group matches is not overdue at the group length.
+    const lengths = divisionMatchLengths(st && { matchMinutes: st.match_minutes ?? undefined, stageMatchMinutes: st.stage_match_minutes }, d);
+    // ONE zone for every division: the organisation's (`orgTz`, already resolved above, else UTC). A division has no zone of its
+    // own, so the phase input's bucketing zone and the row's display_tz below are the same value, and so is the zone of every
+    // other division in this desk.
+    const displayTz = orgTz;
     // `seedingSourceReady` resolves `{stage: "previous"}` by seq within the
     // SAME division and refuses any explicit source outside it, so scoping
     // the list here is exactly what it expects and keeps a sibling
@@ -805,7 +803,7 @@ export async function getCompetitionDesk(
       scheduledAt: x.scheduled_at,
       eventCount: x.event_count,
       startedAt: x.started_at === null ? null : new Date(x.started_at).toISOString(),
-      matchMinutes,
+      matchMinutes: lengths.of(x.stage_id),
       hasScorer: fixturesWithScorer.has(x.id),
       stageId: x.stage_id,
       // M1 (fix round I): "has this bracket been drawn?" — but asked of the
@@ -870,7 +868,8 @@ export async function getCompetitionDesk(
       // W4 B1b fix round 1 (Q1), P1 G3 #77: "N of M played" counts by the round bar's own rule, `countsAsMatch`
       // (lib/run-sheet-groups.ts) - card-stats reads it in SQL (`countsAsMatchSql`), and so does this fallback for a division
       // with no card row. The desk and the bars therefore say the same M, and the same N wherever their "settled" agrees (a
-      // double walkover, a held settle and a cancellation are counted differently, outside this rule).
+      // held settle and a cancellation are counted differently, outside this rule). A walkover (`forfeited`, either seat
+      // empty or not) is played here, as on the card: the fallback reads the card's own `cardStatsCountsPlayed`.
       played: s?.played ?? rows.filter(countsAsMatch).filter(cardStatsCountsPlayed).length,
       total: s?.total ?? rows.filter((x) => countsAsMatch(x) && x.status !== "cancelled").length,
       unscheduled: work.filter((x) => x.status === "scheduled" && x.scheduled_at === null).length,
@@ -1042,9 +1041,8 @@ export function competitionPhase(desk: CompetitionDesk): CompetitionPillPhase {
   // used to end "the org zone governs day-bucketing, never a label" — a ruling
   // RETIRED by H1 and corrected here in fix round F, minor 2. The rule now is
   // ONE zone per fixture: a fixture's day is its VENUE's day, the display
-  // zone, for BOTH bucketing and printing. The org zone is the FALLBACK
-  // `resolveVenueTz` reaches for when a division has no venue zone of its own
-  // — never a second authority.)
+  // zone, for BOTH bucketing and printing. Since the organisation's zone is the
+  // only zone, the display zone IS the organisation's.)
   const dated = divisions
     .map((d) => {
       const at = nextFutureAt(d.next, desk.now);

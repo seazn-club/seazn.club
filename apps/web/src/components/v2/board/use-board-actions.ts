@@ -7,7 +7,7 @@ import { tooFewGroupEntrantsText } from "@/lib/group-precondition";
 import { tooFewOfferFrom } from "@/components/v2/third-place-use-shared";
 import { updateDrawOfferFrom } from "@/components/v2/update-draw-action";
 import { NO_MATCHING_COURT_CODE, courtRefusalIssue, type AutoIssue } from "@/lib/auto-schedule-issue";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type Dispatch, type SetStateAction } from "react";
 import { useRouter } from "next/navigation";
 import { apiV1, ApiV1Error } from "@/lib/client-v1";
 import { acquireDivisionRealtime, type DivisionRealtimeSession } from "@/lib/division-realtime-auth";
@@ -21,6 +21,7 @@ import { undoRefusalText } from "@/lib/undo-refusals";
 import { swissRefusalText } from "@/lib/swiss-refusal-text";
 import { useLocaleOrDefault, useMsg, useMsgPlural } from "@/components/i18n/dict-provider";
 import type { MessageKey } from "@/lib/messages";
+import { dayLabel, timeLabel } from "@/lib/day-label";
 import { dayKey, PUBLISH_BLOCKED, PUBLISH_UNACKNOWLEDGED } from "@/lib/schedule-board";
 import type { FeedLabelPair } from "@/lib/schedule-board";
 import type { z } from "zod";
@@ -109,7 +110,7 @@ export interface BoardActions {
    * timetable that no longer exists — drag one card after an auto pass and
    * "Scheduled 6/6 · Total length 1h 30m" is a statement about the board before
    * the drag. It used to be set and cleared inside `autoRun` alone, so it
-   * outlived `moveCard`, `togglePin`, `shiftDay`, `swapCourts` and `act`.
+   * outlived `moveCard`, `togglePin`, `shiftDay` and `act`.
    *
    * `togglePin` clears it too, even though a pin moves no card and invalidates
    * no number the strip prints. "Which writes invalidate which cell" is a
@@ -122,14 +123,17 @@ export interface BoardActions {
    *  starts half a second later is indistinguishable from a dead one. */
   revalidate: () => Promise<void>;
   setError: (e: string | null) => void;
-  setNotice: (n: string | null) => void;
-  moveCard: (fixtureId: string, atIso: string | null, court: string | null) => Promise<boolean>;
+  /** A value, or a function of the line already there, for a caller that adds to it instead of replacing it. */
+  setNotice: Dispatch<SetStateAction<string | null>>;
+  /** Move a card to a time and court. `opts.lock` also pins it (`schedule_locked: true` in the same PATCH): the move panel's Move does,
+   *  so the automatic tools leave a hand-set minute alone; a drag or a placed pick does not. */
+  moveCard: (fixtureId: string, atIso: string | null, court: string | null, opts?: { lock?: boolean }) => Promise<boolean>;
   togglePin: (f: BoardFixture) => Promise<void>;
   /**
    * Propose + apply for one stage.
    *
    * `divisionId` (#pins-ui, owner ruling 2026-08-12) keys `seqRef` exactly as
-   * `togglePin`/`moveCard`/`shiftDay`/`swapCourts` already do via
+   * `togglePin`/`moveCard`/`shiftDay` already do via
    * `f.division_id` — `autoRun` has no fixture/division object to read one off,
    * only a bare `stageId`, so every caller threads it through explicitly. Get
    * it wrong (a stage id, or a sibling division's id) and the apply below
@@ -163,6 +167,10 @@ export interface BoardActions {
    * second 409 (the retry itself lost the same race again) is not retried a
    * second time — it surfaces through `fail`'s ordinary SEQ_CONFLICT path,
    * same as any other stale write on this board.
+   *
+   * Resolves `true` when the proposal was applied, `false` when the run said why it did not (an error, a refusal beside
+   * the button, nothing to place). The reason is already on the board either way; the answer lets a caller that changed
+   * something BEFORE the run (the Auto-schedule confirmation saves courts first) say that the change stayed.
    */
   autoRun: (
     stageId: string,
@@ -170,7 +178,7 @@ export interface BoardActions {
     onlyUnlocked: boolean,
     mode?: AutoScheduleMode,
     ignoreLocks?: boolean,
-  ) => Promise<void>;
+  ) => Promise<boolean>;
   /**
    * Publish / start. Resolves to `null` when the action landed, and to the
    * gate's refusal when the server would not put this board in front of players
@@ -206,12 +214,14 @@ export interface BoardActions {
   publishAll: (
     competitionId: string,
     acknowledgeWarnings?: boolean,
+    /** The competition's visibility. A private one has no public page, so its receipt says only the organisation sees it. */
+    visibility?: string,
   ) => Promise<PublishAllOutcome | null>;
   /** The last competition-wide publish's per-division report, or `null` before
    *  one is made and after any write that could have changed the answer. */
   publishAllOutcome: PublishAllOutcome | null;
-  shiftDay: (day: string, minutes: number) => Promise<void>;
-  swapCourts: (day: string, a: string, b: string) => Promise<void>;
+  /** Move every unlocked, movable match of `day` — a day key on the organisation's clock `tz` — by `minutes`. */
+  shiftDay: (day: string, minutes: number, tz: string) => Promise<void>;
   queueValidate: () => void;
 }
 
@@ -224,6 +234,9 @@ export function useBoardActions(
   /** The competition whose division door admits the board to its private `division:{id}` topics (the official
    *  path: any org role or an accepted official, no entitlement). Null: no push, the 60 s poll alone. */
   competitionId: string | null = null,
+  /** The organisation's zone (`settings.orgTz`), for a time the board says in a sentence. UTC is the last fallback of the
+   *  one-zone rule, for a caller that has none. */
+  tz: string = "UTC",
 ): BoardActions {
   const msg = useMsg();
   // `useMsgPlural`, not the throwing `usePlural`: this hook is mounted by board
@@ -372,6 +385,14 @@ export function useBoardActions(
       return [
         ...new Set(
           list.map((c) => {
+            // A match left out behind a LOCKED one says so, with the one's name and time, instead of the engine's round arithmetic.
+            if (c.blocked_by_lock !== undefined) {
+              return msg("board.action.lockedInTheWay", {
+                title: titleOf(c.blocked_by_lock.fixture_id),
+                day: dayLabel(dayKey(c.blocked_by_lock.scheduled_at, tz), locale),
+                time: timeLabel(c.blocked_by_lock.scheduled_at, tz),
+              });
+            }
             let m =
               roundOrderText(c.details, {
                 msg,
@@ -394,7 +415,7 @@ export function useBoardActions(
         ),
       ];
     },
-    [board, entrantNames, feedLabels, msg],
+    [board, entrantNames, feedLabels, locale, msg, tz],
   );
 
   const fail = useCallback(
@@ -468,7 +489,7 @@ export function useBoardActions(
   );
 
   const moveCard = useCallback(
-    async (fixtureId: string, atIso: string | null, court: string | null): Promise<boolean> => {
+    async (fixtureId: string, atIso: string | null, court: string | null, opts?: { lock?: boolean }): Promise<boolean> => {
       if (!canEdit) return false;
       setError(null);
       setAutoIssue(null);
@@ -482,7 +503,8 @@ export function useBoardActions(
         [fixtureId]: {
           scheduled_at: atIso,
           court_id: court,
-          schedule_locked: prev.schedule_locked,
+          // A match taken off the board is not placed, so a lock on it pins nothing: Remove clears it.
+          schedule_locked: atIso === null ? false : opts?.lock === true ? true : prev.schedule_locked,
         },
       }));
       try {
@@ -494,6 +516,7 @@ export function useBoardActions(
             // court_label from its shape when the cutover landed — sending the
             // old key 400s every drag instead of moving the fixture.
             court_id: court,
+            ...(atIso === null && prev.schedule_locked ? { schedule_locked: false } : opts?.lock === true ? { schedule_locked: true } : {}),
             expected_seq: seqRef.current[prev.division_id],
           },
         });
@@ -609,7 +632,14 @@ export function useBoardActions(
         // refresh does not repeat it, so this run's message is the one place the organiser can read it.
         const leftOut = (p: Proposal): string | null => {
           const listed = new Set(p.assignments.map((a) => a.fixture_id));
-          const why = (p.conflicts ?? []).filter((c) => !listed.has(c.fixture_id));
+          // A LOCKED match with a time is never left out: the run may list no row for it, but apply writes only listed rows,
+          // so it stays where it is. The match `blocked_by_lock` names covers a lock the card itself does not show (a locked
+          // court, venue or pool).
+          const stays = new Set([
+            ...board.filter((f) => f.schedule_locked && f.scheduled_at !== null).map((f) => f.id),
+            ...(p.conflicts ?? []).flatMap((c) => (c.blocked_by_lock ? [c.blocked_by_lock.fixture_id] : [])),
+          ]);
+          const why = (p.conflicts ?? []).filter((c) => !listed.has(c.fixture_id) && !stays.has(c.fixture_id));
           if (why.length === 0) return null;
           return plural("board.action.leftOut", new Set(why.map((c) => c.fixture_id)).size, {
             reasons: conflictReasons(why).slice(0, LEFT_OUT_REASONS_SHOWN).join(" "),
@@ -634,7 +664,7 @@ export function useBoardActions(
         };
 
         const out = await propose();
-        if (!out) return;
+        if (!out) return false;
 
         let proposed = out;
         let expectedSeq = seqRef.current[divisionId];
@@ -661,7 +691,7 @@ export function useBoardActions(
           expectedSeq =
             typeof err.extra.current_seq === "number" ? err.extra.current_seq : expectedSeq;
           const retryOut = await propose();
-          if (!retryOut) return;
+          if (!retryOut) return false;
           // A SECOND SEQ_CONFLICT here is NOT caught — it propagates to the
           // outer catch and surfaces through `fail`'s ordinary path. Exactly
           // one automatic retry, per owner ruling.
@@ -680,15 +710,17 @@ export function useBoardActions(
         );
         setError(leftOut(proposed));
         router.refresh();
+        return true;
       } catch (err) {
         // A court refusal is said beside the button, in the reader's words (BUG 8).
         if (err instanceof ApiV1Error && err.code === NO_MATCHING_COURT_CODE) setAutoIssue(courtRefusalIssue(err.extra));
         else fail(err);
+        return false;
       } finally {
         setBusy(false);
       }
     },
-    [conflictReasons, fail, msg, plural, router],
+    [board, conflictReasons, fail, msg, plural, router],
   );
 
   const act = useCallback(
@@ -755,7 +787,7 @@ export function useBoardActions(
   }, [msg, router]);
 
   const publishAll = useCallback(
-    async (competitionId: string, acknowledgeWarnings = false): Promise<PublishAllOutcome | null> => {
+    async (competitionId: string, acknowledgeWarnings = false, visibility?: string): Promise<PublishAllOutcome | null> => {
       setError(null);
       setAutoIssue(null);
       setNotice(null);
@@ -791,7 +823,7 @@ export function useBoardActions(
           // Gated on the same `published > 0` as the refresh: a call that
           // moved nothing has nothing to confirm, and the banner survives to
           // explain why.
-          setNotice(plural("board.publishAll.notice", out.published));
+          setNotice(plural(visibility === "private" ? "board.publishAll.noticePrivate" : "board.publishAll.notice", out.published));
           router.refresh();
         }
         setPublishAllOutcome(out);
@@ -806,8 +838,8 @@ export function useBoardActions(
     [fail, plural, router],
   );
 
-  // Bulk tools (doc 12 §2): shift a day ±N minutes / swap two courts. These
-  // run as sequential single moves; the seq token rides along and self-heals.
+  // Bulk tool (doc 12 §2): shift a day ±N minutes. It runs as sequential
+  // single moves; the seq token rides along and self-heals.
   //
   // Review 4 of #857: a match that holds a result is never moved. A `held`
   // card is not sent at all, and one the server refuses as played anyway (a
@@ -857,9 +889,9 @@ export function useBoardActions(
   );
 
   const shiftDay = useCallback(
-    (day: string, minutes: number) =>
+    (day: string, minutes: number, tz: string) =>
       bulkMove((f) =>
-        dayKey(f.scheduled_at as string) !== day
+        dayKey(f.scheduled_at as string, tz) !== day || f.schedule_locked
           ? null
           : {
               scheduled_at: new Date(
@@ -867,20 +899,6 @@ export function useBoardActions(
               ).toISOString(),
             },
       ),
-    [bulkMove],
-  );
-
-  const swapCourts = useCallback(
-    (day: string, a: string, b: string) =>
-      bulkMove((f) => {
-        if (dayKey(f.scheduled_at as string) !== day) return null;
-        // P9 pass 4a: court_id — court_label is frozen legacy and null for
-        // anything scheduled since the cutover, so this could no longer
-        // match either side; `a`/`b` are court ids (BoardConfig.courts).
-        const target = f.court_id === a ? b : f.court_id === b ? a : null;
-        // PatchFixture (api-v1/schemas/fixtures.ts) is `.strict()` — court_label 400s.
-        return target ? { court_id: target } : null;
-      }),
     [bulkMove],
   );
 
@@ -982,7 +1000,6 @@ export function useBoardActions(
     publishAll,
     publishAllOutcome,
     shiftDay,
-    swapCourts,
     queueValidate,
   };
 }

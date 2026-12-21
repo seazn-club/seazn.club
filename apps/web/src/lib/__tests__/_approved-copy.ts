@@ -757,7 +757,8 @@ export const APPROVED_CREATE_ORG_INVENTORY: string[] = [
   "03954b968d97d2e2",
   "02a009f67c401f8a",
   "3790279f7d19b1d3",
-  "4ed06dd3e7784c0f",
+  // Re-approved by the implementer, 2026-12-16 (one time zone, the organisation's; owner read pending): the closing line now says creating an organisation never asks for a timezone and that a note on its home page offers the device's zone or another one; read against components/org-time-zone-note.tsx and the create flow (lib/auth.ts createOrgForUser names no zone). Nothing about plans, fees or limits changed.
+  "36e1bf77be5cf4fb",
   "f553103e10e1938a",
   "c330f603bc8296d7",
   "6426f03ec202aa42",

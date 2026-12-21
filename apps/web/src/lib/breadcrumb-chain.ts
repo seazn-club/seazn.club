@@ -143,11 +143,10 @@ export function buildCrumbs(args: {
     return crumbs;
   }
 
-  crumbs.push({ label: divLabel, href: routes.division(org, comp, div) });
-  if (divTail === "schedule") {
-    crumbs.push({ label: t("breadcrumb.schedule"), href: routes.divisionSchedule(org, comp, div) });
-  }
+  // The division is the last crumb of every tab of it, `/schedule` included: the Schedule tab is a tab of the division (owner,
+  // 2026-12-15), not a page below it, so it has no crumb of its own and Back goes to the competition, as from any other tab.
   // divTail === "registrations": route deleted (RS001 demolition) — the
   // hub replaces it in RS004, competition-level not division-level.
+  crumbs.push({ label: divLabel, href: routes.division(org, comp, div) });
   return crumbs;
 }

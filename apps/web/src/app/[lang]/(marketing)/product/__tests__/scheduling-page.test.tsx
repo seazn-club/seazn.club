@@ -60,7 +60,7 @@ describe("/product/scheduling", () => {
     expect(placed).toBeGreaterThan(0);
     for (let s = 0; s < SLOTS; s++) expect(textOf(html)).toContain(clockAt(s, 0));
     expect(html).toContain('data-published="false"');
-    // The delay button names the model's own step, the one the real board's "Shift day" buttons use.
+    // The delay button names the model's own step, the one the real board's "Whole day" buttons use.
     expect(textOf(html)).toContain(`+${DELAY_STEP} min`);
   });
 

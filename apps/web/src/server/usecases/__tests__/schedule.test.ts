@@ -1123,11 +1123,9 @@ describe.skipIf(!HAS_DB)("the change notice goes through the email outbox (offic
   });
 });
 
-// W2 (#397): ONE organisation timezone governs every temporal decision in the
-// AI scheduling pack, while a division that already holds its own tz keeps
-// winning for DISPLAY. Both answers have to be available on the settings row or
-// the pack cannot honour the rule.
-describe.skipIf(!HAS_DB)("loadSettings resolves the organisation zone separately (#397)", () => {
+// A division has no time zone of its own (owner, 2026-12-15): the organisation's zone governs every decision AND every shown
+// time, whatever an old `schedule_settings.tz` row still holds.
+describe.skipIf(!HAS_DB)("loadSettings reads the organisation zone only", () => {
   async function seedDivisionWithOrgTz(orgTz: string | null): Promise<{
     auth: AuthCtx;
     divisionId: string;
@@ -1152,22 +1150,19 @@ describe.skipIf(!HAS_DB)("loadSettings resolves the organisation zone separately
 
   // Driven through `loadSettings` directly, not the HTTP boundary: `orgTz` is
   // an INTERNAL field. `getScheduleSettings`/`putScheduleSettings` map to the
-  // wire shape and deliberately drop it — that boundary is pinned separately in
+  // wire shape (`tz`) — that boundary is pinned separately in
   // schedule-settings-wire.test.ts.
   const load = (auth: AuthCtx, divisionId: string) =>
     withTenant(auth.orgId, (tx) => loadSettings(tx, divisionId));
 
-  it("returns the org zone in orgTz even when the division overrides displayTz", async () => {
-    const { auth, divisionId } = await seedDivisionWithOrgTz("Europe/London");
+  it("a division stored with 'UTC' in a Madrid organisation reads Madrid, on the board's settings and over the wire", async () => {
+    const { auth, divisionId } = await seedDivisionWithOrgTz("Europe/Madrid");
     await sql`
       insert into schedule_settings (division_id, config, tz, updated_at)
-      values (${divisionId}, ${sql.json({})}, 'Europe/Madrid', now())
+      values (${divisionId}, ${sql.json({})}, 'UTC', now())
       on conflict (division_id) do update set tz = excluded.tz`;
 
-    const settings = await load(auth, divisionId);
-    expect(settings.displayTz).toBe("Europe/Madrid"); // display lane, unchanged
-    expect(settings.orgTz).toBe("Europe/London"); // governing lane, new
-    // And the same division over the wire still renders in the display zone.
+    expect((await load(auth, divisionId)).orgTz).toBe("Europe/Madrid");
     expect((await getScheduleSettings(auth, divisionId)).tz).toBe("Europe/Madrid");
   });
 
@@ -1216,10 +1211,9 @@ describe.skipIf(!HAS_DB)("loadSettings resolves the organisation zone separately
 // "nothing in the window" must not be bought by dropping fixtures.
 // ===========================================================================
 
-/** Governing zone and display zone: both non-UTC and DIFFERENT from each
- *  other, so "the server did not re-zone the stored instant" is a real
- *  assertion. Resolved through either clock the numbers would miss by hours;
- *  with UTC on one side a re-zoning bug would land on the right answer. */
+/** The organisation's zone, and the zone a client may still SEND as `tz` (accepted, ignored): both non-UTC and DIFFERENT from
+ *  each other, so "the server did not re-zone the stored instant" is a real assertion. Resolved through either clock the
+ *  numbers would miss by hours; with UTC on one side a re-zoning bug would land on the right answer. */
 const BLACKOUT_ORG_TZ = "Pacific/Auckland";
 const BLACKOUT_DIVISION_TZ = "America/Los_Angeles";
 
@@ -1343,10 +1337,11 @@ describe.skipIf(!HAS_DB)("blackout windows round-trip into the placer (date/time
     });
 
     const settings = await withTenant(auth.orgId, (tx) => loadSettings(tx, divisionId));
-    // Non-vacuity guard for the assertion below: two different non-UTC clocks
-    // are genuinely in play on this row.
-    expect(settings.displayTz).toBe(BLACKOUT_DIVISION_TZ);
+    // The zone sent as `tz` is ignored (a division has no zone of its own): the organisation's is the only one, and the column
+    // was not written.
     expect(settings.orgTz).toBe(BLACKOUT_ORG_TZ);
+    const [stored] = await sql<{ tz: string | null }[]>`select tz from schedule_settings where division_id = ${divisionId}`;
+    expect(stored?.tz ?? null).toBeNull();
 
     // THE CONVERSION BOUNDARY. A stored ISO instant carries its own offset, so
     // the server must parse it absolutely and re-zone it through neither clock.

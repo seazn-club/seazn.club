@@ -1,31 +1,13 @@
-// The board's time axis is the SOLVER'S lattice, not a display rule of its own
-// (#datetime-ux prompt 05).
+// The board's rows are the ORGANISER'S row size, not the solver's lattice (exact times, Task 6).
 //
-// THE BUG. `schedule-board.tsx` segmented the day by `matchMinutes +
-// gapMinutes` while `buildGrid` searched a `gcd(matchMinutes, gapMinutes)`
-// lattice. On a 30/10 board that is a 40-minute row over a 10-minute slot. The
-// solver is free to place at 09:10 and 09:20; the board files both under the
-// 09:00 row and draws them stacked in one cell, so two matches ten minutes
-// apart are indistinguishable and dropping a card on a row means something
-// different to each side.
-//
-// WHY THIS SHAPE OF TEST. Placer-versus-display drift is this repo's recurring
-// scheduling defect, and the reason it recurs is that each side gets a test
-// asserting its own number against a literal. Both stay green when a call site
-// quietly stops importing the shared helper. So every assertion here compares
-// THE TWO SIDES TO EACH OTHER: the step the board actually handed `BoardGrid`,
-// against the spacing of the slots `buildGrid` actually emitted for the same
-// config. Nothing here would survive `schedule-board.tsx` reverting to the sum.
-//
-// WHY A NEW FILE. `schedule-board-polish.test.tsx` and
-// `schedule-board-day-tab.test.tsx` both configure `gapMinutes: 0` — the ONE
-// shape where the sum and the gcd coincide — so neither could have caught this
-// and neither needed changing for it.
+// This file used to pin the opposite: that the board segmented the day on `gridStepMinutes` (the solver's own `gcd(match, gap)`), so a
+// 30/10 board drew 10-minute rows. That tied what the organiser SEES to what the solver SEARCHES, and a hand-set 09:07 could not be drawn
+// at 09:07. Rows are now 5, 10, 15 or 30 minutes (15 by default, remembered on the device) and every match is drawn at its real minute
+// (`board/minute-layout.ts`), whatever the solver's step is. What stays pinned here is the wiring that only the board can break: what it
+// hands `BoardGrid`, that a malformed stored config still draws a grid, and that a fine grid stays readable.
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { ReactElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { buildGrid } from "@seazn/engine/scheduling";
-import { gridStepMinutes } from "@seazn/engine/scheduling/grid-step";
 import { propsOf, renderIsland } from "@/components/__tests__/_hook-harness";
 import { DictProvider } from "@/components/i18n/dict-provider";
 import type { Dict } from "@/lib/i18n-constants";
@@ -33,6 +15,7 @@ import en from "@/dictionaries/en/ui.json";
 import { dayKey } from "@/lib/schedule-board";
 import { timeLabel } from "@/lib/day-label";
 import type { BoardDivision, BoardFixture, BoardStage } from "../board/types";
+import { cardBox, rowPxFor, type RowMinutes } from "../board/minute-layout";
 
 const nav = vi.hoisted(() => ({ refresh: vi.fn(), replace: vi.fn(), push: vi.fn(), search: "" }));
 
@@ -76,7 +59,7 @@ import { BoardGrid } from "../board/board-grid";
 const dict = en as unknown as Dict;
 const MIN = 60_000;
 const DAY_ISO = "2026-08-01T12:00:00.000Z";
-const DAY = dayKey(DAY_ISO);
+const DAY = dayKey(DAY_ISO, "UTC");
 
 const DIVISIONS: BoardDivision[] = [
   { id: "d1", name: "Under 12s", slug: "u12", status: "active", seq: 4, schedule_locked: false },
@@ -103,20 +86,12 @@ const fixture = (id: string, scheduledAt: string | null): BoardFixture =>
     outcome: null,
   }) as unknown as BoardFixture;
 
-/** The board config AND the solver config, built from ONE pair of numbers so a
- *  test can never accidentally compare two different boards. */
+/** The board's own config, built from one pair of numbers. */
 function boards(matchMinutes: number, gapMinutes: number) {
-  const engineConfig = {
-    startAt: Date.parse(DAY_ISO),
-    matchMinutes,
-    gapMinutes,
-    courts: ["Court 1"],
-    perEntrantMinRest: 0,
-    window: { from: Date.parse(DAY_ISO), to: Date.parse(DAY_ISO) + 6 * 60 * MIN },
-  };
   const settings = {
     division_id: "d1",
     tz: "UTC",
+    orgTz: "UTC",
     config: {
       startAt: DAY_ISO,
       matchMinutes,
@@ -127,16 +102,17 @@ function boards(matchMinutes: number, gapMinutes: number) {
       sessionWindows: [],
     },
   } as unknown as Parameters<typeof ScheduleBoard>[0]["settings"];
-  return { engineConfig, settings };
+  return { settings };
 }
 
 function baseProps(
   settings: Parameters<typeof ScheduleBoard>[0]["settings"],
+  fixtureAt: string = DAY_ISO,
 ): Parameters<typeof ScheduleBoard>[0] {
   return {
     divisions: DIVISIONS,
     stages: STAGES,
-    fixtures: [fixture("f1", DAY_ISO)],
+    fixtures: [fixture("f1", fixtureAt)],
     entrantNames: { e1: "Alpha", e2: "Bravo" },
     activeEntrantCounts: { d1: 4 },
     feedLabels: {},
@@ -148,7 +124,6 @@ function baseProps(
     currency: "usd",
     competitionStart: "2026-08-01",
     competitionEnd: "2026-12-31",
-    officialsWithBlackout: 0,
     viewerPlan: "community",
     realtimeCompetitionId: "c1",
   } as Parameters<typeof ScheduleBoard>[0];
@@ -172,24 +147,15 @@ const gridOf = (tree: ReactElement[]): ReactElement => {
   return el;
 };
 
-/** The step the BOARD actually rendered with — read off the props it handed
- *  `BoardGrid`, not recomputed here. */
-function renderedBoard(matchMinutes: number, gapMinutes: number) {
+/** What the BOARD actually handed `BoardGrid` — read off its props, not recomputed here. */
+function renderedBoard(matchMinutes: number, gapMinutes: number, fixtureAt: string = DAY_ISO) {
   const { settings } = boards(matchMinutes, gapMinutes);
-  const props = propsOf(gridOf(renderIsland(ScheduleBoard, baseProps(settings)).tree()));
+  const props = propsOf(gridOf(renderIsland(ScheduleBoard, baseProps(settings, fixtureAt)).tree()));
   return {
-    boardStep: props.slotMinutes as number,
-    boardRows: props.slots as number[],
-    boardMatchMinutes: props.matchMinutes as number,
+    rowMinutes: props.rowMinutes as number,
+    rows: props.slots as number[],
+    matchMinutes: props.matchMinutes as number,
   };
-}
-
-/** The step the SOLVER actually stepped by — measured off the slots `buildGrid`
- *  emitted, never off the `stepMinutes` it reports about itself. */
-function latticeStep(matchMinutes: number, gapMinutes: number): number {
-  const grid = buildGrid({ config: boards(matchMinutes, gapMinutes).engineConfig });
-  const starts = grid.byCourt.get("Court 1")!.map((i) => grid.slots[i]!.startAt);
-  return (starts[1]! - starts[0]!) / MIN;
 }
 
 beforeEach(() => {
@@ -197,83 +163,81 @@ beforeEach(() => {
   nav.search = "";
 });
 
-describe("the board segments the day on the solver's own lattice", () => {
-  it("hands BoardGrid the step buildGrid actually stepped by, not the sum", () => {
-    // 30/10: the sum is 40, the gcd is 10. A board that never learned the
-    // difference reports 40 here.
-    const { boardStep } = renderedBoard(30, 10);
-    expect(boardStep).toBe(latticeStep(30, 10));
-    // The fixture can tell the two rules apart — without this the assertion
-    // above passes on a `gapMinutes: 0` board under either rule.
-    expect(30 + 10).not.toBe(latticeStep(30, 10));
+describe("the board draws rows of the organiser's size", () => {
+  it("draws 15-minute rows by default, spaced exactly 15 minutes apart, whatever the solver's step is", () => {
+    // 30/10: the solver's lattice is 10 minutes. The grid is 15.
+    const { rowMinutes, rows } = renderedBoard(30, 10);
+    expect(rowMinutes).toBe(15);
+    expect(rows.length).toBeGreaterThan(2);
+    expect(new Set(rows.slice(1).map((t, i) => t - rows[i]!))).toEqual(new Set([15 * MIN]));
   });
 
-  it("spaces the rendered rows at that same lattice, not merely reports it", () => {
-    // `slotMinutes` is the board's claim about itself; `slots` is what it drew.
-    // A board that reported the gcd and still stepped the rows by the sum —
-    // the exact half-fix — fails here and passes the test above.
-    const { boardRows } = renderedBoard(30, 10);
-    expect(boardRows.length).toBeGreaterThan(2);
-    expect((boardRows[1]! - boardRows[0]!) / MIN).toBe(latticeStep(30, 10));
-    const spacings = new Set(boardRows.slice(1).map((t, i) => t - boardRows[i]!));
-    expect([...spacings]).toEqual([latticeStep(30, 10) * MIN]);
+  it("hands BoardGrid the match's real duration, not the row size", () => {
+    const { matchMinutes, rowMinutes } = renderedBoard(30, 10);
+    expect(matchMinutes).toBe(30);
+    expect(rowMinutes).toBe(15);
   });
 
-  it("agrees with the solver across every shape the two rules disagree on", () => {
-    // One fixture proves one point. `gapMinutes: 0` is the single shape where
-    // the sum and the gcd coincide, and it is what both pre-existing board
-    // suites happen to use — so it is included here as the control, not as
-    // the evidence.
-    for (const [matchMinutes, gapMinutes] of [
-      [30, 10],
-      [45, 15],
-      [60, 20],
-      [30, 0],
-    ] as const) {
-      const { boardStep } = renderedBoard(matchMinutes, gapMinutes);
-      expect({ matchMinutes, gapMinutes, boardStep }).toEqual({
-        matchMinutes,
-        gapMinutes,
-        boardStep: latticeStep(matchMinutes, gapMinutes),
-      });
-    }
-  });
-
-  it("hands BoardGrid the match's real duration for matchMinutes, not the display step (2026-08-10 board redesign)", () => {
-    // BoardGrid's own blackout check needs the match's REAL span, not
-    // slotMinutes (the display lattice — see this file's own header comment
-    // on why the two diverge whenever gapMinutes > 0). schedule-board.tsx
-    // wires `matchMinutes={matchMinutes}` (the file's own NaN-guarded local,
-    // not the raw possibly-missing `cfg.matchMinutes`) into <BoardGrid> —
-    // every OTHER test of that wiring uses gapMinutes: 0, where slotMinutes
-    // and matchMinutes are numerically identical, so a reverted or typo'd
-    // prop would pass unnoticed everywhere else. This is the one test that
-    // can tell the two apart.
-    const { boardStep, boardMatchMinutes } = renderedBoard(30, 10);
-    expect(boardMatchMinutes).toBe(30);
-    expect(boardStep).toBe(10);
-    expect(boardMatchMinutes).not.toBe(boardStep);
+  it("stops the grid at the end of the day for a late match: 23:50 for 20 minutes is drawn up to midnight and no further", () => {
+    const { rows, rowMinutes } = renderedBoard(20, 0, "2026-08-01T23:50:00.000Z");
+    // The last row ends exactly at the day's end (00:00 the next day, in UTC here), not at the match's own end 00:10.
+    expect(rows[rows.length - 1]! + rowMinutes * MIN).toBe(Date.parse("2026-08-02T00:00:00.000Z"));
   });
 
   it("keeps drawing a board when the stored config holds a malformed number", () => {
-    // `matchMinutes` comes out of a JSONB blob. Before the shared helper, the
-    // sum of a NaN was NaN, `daySlots` looped on a NaN step and returned zero
-    // rows — an empty grid over a scheduled board, with no error anywhere.
-    const { boardStep, boardRows } = renderedBoard(Number.NaN, 10);
-    expect(boardStep).toBe(gridStepMinutes(Number.NaN, 10));
-    expect(Number.isFinite(boardStep)).toBe(true);
-    expect(boardRows.length).toBeGreaterThan(0);
+    // `matchMinutes` comes out of a JSONB blob. A NaN there once made `daySlots` return zero rows: an empty grid over a scheduled board.
+    const { rows, matchMinutes } = renderedBoard(Number.NaN, 10);
+    expect(rows.length).toBeGreaterThan(0);
+    expect(Number.isFinite(matchMinutes)).toBe(true);
   });
 });
 
-describe("BoardGrid stays readable as the step gets finer", () => {
-  const render = (slotMinutes: number, rows: number, fixtures: BoardFixture[] = []) =>
+describe("the board draws a card at its own stage's match length", () => {
+  const FINAL = "s-final";
+  const withFinal = (stageMatchMinutes: Record<string, number> | undefined) => {
+    const { settings } = boards(10, 0);
+    (settings.config as { stageMatchMinutes?: Record<string, number> }).stageMatchMinutes = stageMatchMinutes;
+    const props = baseProps(settings);
+    props.stages = [...STAGES, { id: FINAL, division_id: "d1", name: "Final", kind: "knockout", ordinal: 2 } as unknown as BoardStage];
+    props.fixtures = [fixture("f-group", DAY_ISO), { ...fixture("f-final", DAY_ISO), stage_id: FINAL, court_label: "Court 2" }];
+    return propsOf(gridOf(renderIsland(ScheduleBoard, props).tree()));
+  };
+  /** The card's height as the grid would draw it: the board's own `lengthOf` through the grid's own `cardBox`. */
+  const heightOf = (grid: Record<string, unknown>, id: string): number => {
+    const slots = grid.slots as number[];
+    const rowMinutes = grid.rowMinutes as RowMinutes;
+    const box = cardBox({
+      startMs: Date.parse(DAY_ISO),
+      matchMinutes: (grid.lengthOf as (id: string) => number)(id),
+      gridFromMs: slots[0]!,
+      gridToMs: slots[slots.length - 1]! + rowMinutes * MIN,
+      rowMinutes,
+      rowPx: rowPxFor(rowMinutes),
+    });
+    return box!.heightPx;
+  };
+
+  it("draws the stage with 20 minutes twice as tall as the stage on the division's 10", () => {
+    const grid = withFinal({ [FINAL]: 20 });
+    expect(heightOf(grid, "f-final")).toBeCloseTo(2 * heightOf(grid, "f-group"), 6);
+  });
+
+  it("draws both at the division's length when no stage has one of its own", () => {
+    const grid = withFinal(undefined);
+    expect(heightOf(grid, "f-final")).toBeCloseTo(heightOf(grid, "f-group"), 6);
+    expect(heightOf(grid, "f-group")).toBeGreaterThan(0);
+  });
+});
+
+describe("BoardGrid stays readable as the rows get finer", () => {
+  const render = (rowMinutes: 5 | 10 | 15 | 30, rows: number, fixtures: BoardFixture[] = []) =>
     renderToStaticMarkup(
       <DictProvider dict={dict} locale="en">
         <BoardGrid
           day={DAY}
-          slots={Array.from({ length: rows }, (_, i) => Date.parse(DAY_ISO) + i * slotMinutes * MIN)}
-          slotMinutes={slotMinutes}
+          tz="UTC"
+          slots={Array.from({ length: rows }, (_, i) => Date.parse(DAY_ISO) + i * rowMinutes * MIN)}
+          rowMinutes={rowMinutes}
           courts={["Court 1"]}
           fixtures={fixtures}
           divisionNames={{ d1: "Under 12s" }}
@@ -295,51 +259,34 @@ describe("BoardGrid stays readable as the step gets finer", () => {
       </DictProvider>,
     );
 
-  it("shortens BOTH the cell and its place target on a fine board", () => {
-    // MEASURED, and the reason this asserts two classes rather than one: an
-    // empty row's height is set by the place-target BUTTON's min-height, not by
-    // the cell's `h-*`. Changing the cell alone is completely inert — it
-    // screenshots pixel-identical at 41px — so a test that pinned only the cell
-    // would certify a no-op as the fix.
-    const coarse = render(60, 6);
-    expect(coarse).toContain("h-10 border-b");
-    expect(coarse).toContain("h-full min-h-8 w-full");
-
-    const fine = render(10, 24);
-    expect(fine).toContain("h-7 border-b");
-    expect(fine).toContain("h-full min-h-6 w-full");
-    expect(fine).not.toContain("h-10 border-b");
-    expect(fine).not.toContain("min-h-8");
-  });
-
-  it("keeps the coarse board exactly as it was", () => {
-    // A 30-minute step is the common case and must not regress: the threshold
-    // is `< 30`, so 30 itself stays on the roomy row.
-    expect(render(30, 12)).toContain("h-10 border-b");
-    expect(render(30, 12)).toContain("h-full min-h-8 w-full");
+  it("gives a finer row a shorter height, and a coarser one a taller one", () => {
+    // Each row's height is set inline (the card geometry is arithmetic on it), one figure per row size.
+    const heightOf = (html: string) => Number(/data-slot="[^"]+" style="height:(\d+)px"/.exec(html)?.[1]);
+    const heights = ([5, 10, 15, 30] as const).map((r) => heightOf(render(r, 6)));
+    expect(heights.every((h) => Number.isFinite(h) && h >= 24)).toBe(true); // never under the 24px target floor
+    expect([...heights].sort((a, b) => a - b)).toEqual(heights); // finer is never taller
+    expect(new Set(heights).size).toBe(4);
   });
 
   it("bounds the grid's height and pins the header inside it", () => {
-    // 14 hours at a 10-minute step is 84 rows — ~2900px. Unbounded, the page
-    // itself grows and the court headers scroll off the top, which is the one
-    // thing a courts x time grid cannot afford.
-    const fine = render(10, 36);
+    // 14 hours of 5-minute rows is 168 rows. Unbounded, the page itself grows and the court headers scroll off the top, which is the
+    // one thing a courts x time grid cannot afford.
+    const fine = render(5, 36);
     expect(fine).toContain("overflow-y-auto");
     expect(fine).toContain("max-h-[70vh]");
     expect(fine).toContain("sticky top-0");
   });
 
   it("mutes the between-times but never a row holding a match", () => {
-    // At a 10-minute step every row carries a label, which buries the anchors
-    // — so the off-half-hour ones recede. The row an organiser is actually
-    // reading a card against must not be one of them.
+    // At 10-minute rows every row carries a label, which buries the anchors, so the off-half-hour ones recede. The row an organiser is
+    // actually reading a card against must not be one of them.
     const at = Date.parse(DAY_ISO) + 10 * MIN;
     const fine = render(10, 12, [fixture("f9", new Date(at).toISOString())]);
     // The occupied row is dark despite being 10 minutes past the hour...
-    expect(fine).toContain(`text-slate-500">${timeLabel(at)}`);
+    expect(fine).toMatch(new RegExp(`text-slate-500">${timeLabel(at, "UTC")}`));
     // ...while its empty neighbour, equally off the half-hour, is muted.
-    expect(fine).toContain(`text-slate-300">${timeLabel(at + 10 * MIN)}`);
+    expect(fine).toMatch(new RegExp(`text-slate-300">${timeLabel(at + 10 * MIN, "UTC")}`));
     // And the anchor itself is always dark.
-    expect(fine).toContain(`text-slate-500">${timeLabel(Date.parse(DAY_ISO))}`);
+    expect(fine).toMatch(new RegExp(`text-slate-500">${timeLabel(Date.parse(DAY_ISO), "UTC")}`));
   });
 });

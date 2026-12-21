@@ -150,11 +150,10 @@ describe("venueNounOf: the English label the board components still receive maps
   });
 });
 
-describe("the seven keys that took {venue} carry the localised noun and no English one", () => {
+describe("the six keys that took {venue} carry the localised noun and no English one", () => {
   const KEYS = [
     "boardset.venuesLabel",
     "boardset.venuesDesc",
-    "boardset.removeVenue",
     "boardset.gapHint",
     "wizard.venuesProHint",
     "board.grid.unassignedCol",
@@ -167,8 +166,8 @@ describe("the seven keys that took {venue} carry the localised noun and no Engli
     nl: /\b(court|pitch|table|board|rink)(e?s)?\b/i,
   };
 
-  it("anti-vacuity: seven keys, four locales, five nouns", () => {
-    expect(KEYS.length).toBe(7);
+  it("anti-vacuity: six keys, four locales, five nouns", () => {
+    expect(KEYS.length).toBe(6);
     expect(VENUE_NOUNS.length).toBe(5);
   });
 

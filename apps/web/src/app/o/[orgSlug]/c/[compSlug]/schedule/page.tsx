@@ -28,11 +28,12 @@ import { RungConfigProvider } from "@/components/v2/board/rung-config-provider";
 import { resolveRungConfig } from "@/lib/ai-rung";
 import { feedLabels, type FeedRow } from "@/lib/schedule-board";
 import { UpgradeGate } from "@/components/upgrade-gate";
-import { PrintScorerSheets } from "@/components/v2/print-scorer-sheets";
-import { listSheetDays } from "@/server/usecases/scorer-sheets";
+import { listSheetCourts, listSheetDays } from "@/server/usecases/scorer-sheets";
 import { defaultSheetDay, localDateOf } from "@/lib/scorer-sheets";
 import { resolveLocale } from "@/lib/resolve-locale";
 import { getDictionary, t } from "@/lib/i18n";
+import { OrgTimeZoneNote } from "@/components/org-time-zone-note";
+import { timeZoneNoteFor } from "@/server/usecases/org-time-zone-note";
 
 export default async function CompetitionSchedulePage({
   params,
@@ -42,13 +43,12 @@ export default async function CompetitionSchedulePage({
   const { orgSlug, compSlug } = await params;
   const page = await requireCompetitionPage(orgSlug, compSlug, { tail: "/schedule" });
   const { auth, canEdit } = page;
-  // The GOVERNING venue clock (#448) for every absolute date/time control the
-  // board hosts, resolved the same way `loadSettings` does it server-side:
-  // org -> UTC, never the division's display override. One competition spans
-  // several divisions here, which is exactly why the DIVISION tz must not
-  // participate — the divisions would otherwise disagree about what a typed
-  // time means on a single shared grid.
-  const orgTz = resolveVenueTz(null, page.org.timezone);
+  // The ONE zone (#448): the organisation's, else UTC. Every day, time and typed date/time on this board is read in it - a division
+  // has no zone of its own, so the divisions of one competition never disagree about what a time means on the shared grid.
+  const orgTz = resolveVenueTz(page.org.timezone);
+  // The same note as the organisation's landing page and the division's Schedule tab, while no time zone is set: every time on this
+  // board is read in UTC until then. Same loader, same permission (an editor of the organisation).
+  const zoneNote = await timeZoneNoteFor(auth, page.org, canEdit);
   const id = page.competition.id;
   const [competition, planKey] = await Promise.all([
     getCompetition(auth, id),
@@ -162,6 +162,12 @@ export default async function CompetitionSchedulePage({
         courts: s.config.courts,
         tz: s.tz,
         crossPersonClash: s.config.constraints?.crossPersonClash,
+        // Auto-schedule's confirmation says which start and match length THIS division will use; `settings` above is the
+        // first division's.
+        startAt: s.config.startAt ?? null,
+        matchMinutes: s.config.matchMinutes,
+        // A stage with a match length of its own: the board draws its cards at that length.
+        stageMatchMinutes: s.config.stageMatchMinutes ?? null,
       },
     ]),
   );
@@ -181,28 +187,19 @@ export default async function CompetitionSchedulePage({
   // (usecases/scorer-sheets.ts) — never this server's or the viewer's device.
   // The upgrade-gated branch above shows no board and gets no print control.
   const printable = canEdit && !billingFrozen;
-  const sheetDayList = printable ? await listSheetDays(auth, id) : ([] as string[]);
+  const [sheetDayList, sheetCourts] = printable
+    ? await Promise.all([listSheetDays(auth, id), listSheetCourts(auth, id)])
+    : [[] as string[], []];
   const defaultDay = defaultSheetDay(sheetDayList, localDateOf(new Date().toISOString(), orgTz));
 
   return (
     <>
       <main className="mx-auto max-w-7xl px-4 py-8">
-        {/* Phones stack the print control under the title; from md it sits
-            beside it. A grid rather than a wrapping row: the control's refusal
-            line lands in the row BELOW it (print-scorer-sheets.tsx), so it can
-            neither widen the control's column nor move the title. */}
-        <div className="mb-4 flex min-w-0 flex-col items-start gap-3 md:grid md:grid-cols-[minmax(0,1fr)_auto] md:items-end md:gap-x-4 md:gap-y-1">
-          <h1 className="page-title mt-1 min-w-0 max-w-full">
-            {t(dict, "comp.schedule.title", { name: competition.name })}
-          </h1>
-          {printable && (
-            <PrintScorerSheets
-              action={`/api/v1/competitions/${id}/exports/scorer-sheets`}
-              days={sheetDayList}
-              defaultDay={defaultDay}
-            />
-          )}
-        </div>
+        <h1 className="page-title mt-1 mb-4 min-w-0 max-w-full">
+          {t(dict, "comp.schedule.title", { name: competition.name })}
+        </h1>
+
+        {zoneNote && <OrgTimeZoneNote orgId={zoneNote.orgId} example={zoneNote.example} />}
 
         {/* #385: the AI rung weights and token budgets, resolved HERE — this is
             a server component, and `resolveRungConfig` reads AI_RUNG_* through a
@@ -264,6 +261,9 @@ export default async function CompetitionSchedulePage({
           // entitlement gate is structural here, and re-checked server-side on
           // all three joint endpoints.
           competition={{ id, divisionSettings }}
+          competitionStart={competition.starts_on}
+          competitionEnd={competition.ends_on}
+          competitionVisibility={competition.visibility}
           realtimeCompetitionId={id}
           // Same call the division board already made (../d/[divSlug]/schedule
           // /page.tsx:313, "moved off the board where they crowded the grid"):
@@ -276,6 +276,19 @@ export default async function CompetitionSchedulePage({
           // Settings tab, reachable from Directory.
           showSettings={false}
           viewerPlan={viewerPlan}
+          // The print button's data: it sits in the board's button row (Lock, Publish, QR sheets), the division page's way. Its
+          // choices (day, division, court) live in the pop-up it opens, and the division choice is offered here.
+          printSheets={
+            printable
+              ? {
+                  action: `/api/v1/competitions/${id}/exports/scorer-sheets`,
+                  days: sheetDayList,
+                  defaultDay,
+                  divisions: divisions.map((d) => ({ id: d.id, name: d.name })),
+                  courts: sheetCourts,
+                }
+              : undefined
+          }
         />
         </RungConfigProvider>
       </main>

@@ -51,7 +51,7 @@ function orgVenues(): Venue[] {
 function render(dict: Dict, locale: Locale, sportKey: string): string {
   return renderToStaticMarkup(
     <DictProvider dict={dict} locale={locale}>
-      <DivisionBuilder competitionId="c1" orgSlug="org" compSlug="comp" sports={sportsFor(sportKey)} venues={orgVenues()} constraintsAllowed={false} viewerPlan="community" />
+      <DivisionBuilder orgTz="UTC" competitionId="c1" orgSlug="org" compSlug="comp" sports={sportsFor(sportKey)} venues={orgVenues()} constraintsAllowed={false} viewerPlan="community" />
     </DictProvider>,
   );
 }
@@ -69,8 +69,9 @@ describe("the division builder's Schedule fold names the venue in the reader's l
         const html = render(dict, l, SPORT_FOR[noun]);
         const plural = word(dict, noun, "plural");
         const singular = word(dict, noun, "singular");
-        // The picker's heading: the capitalised plural, on its own.
-        expect(html, `${noun}/${l} heading`).toContain(`<span class="label">${plural}</span>`);
+        // The picker's heading: the capitalised plural and the count (no court is picked yet).
+        const inUse = fill(REC(dict)["courtPicker.selected"], { venues: plural, n: 0 });
+        expect(html, `${noun}/${l} heading`).toContain(`>${inUse}</h3>`);
         // The free-plan hint: the dictionary's sentence around the singular and the plural.
         const hint = escapeHtml(fill(REC(dict)["wizard.venuesProHint"], { venue: singular.toLowerCase(), venues: plural.toLowerCase() }));
         expect(html, `${noun}/${l} pro hint`).toContain(hint);

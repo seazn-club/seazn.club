@@ -70,9 +70,7 @@ export async function readOnlineRounds(
     const [org] = await tx<{ timezone: string | null }[]>`select timezone from organizations where id = ${auth.orgId}`;
     const orgTz = org?.timezone ?? null;
     const days = await divisionDays(tx, orgTz, now, tx`d.id = any(${ids}::uuid[])`);
-    const settings = await tx<{ division_id: string; tz: string | null }[]>`
-      select division_id, tz from schedule_settings where division_id = any(${ids}::uuid[])`;
-    const tzs = new Map(divisions.map((d) => [d.id, resolveVenueTz(settings.find((s) => s.division_id === d.id)?.tz ?? null, orgTz)]));
+    const tzs = new Map(divisions.map((d) => [d.id, resolveVenueTz(orgTz)]));
     const stages = await tx<StageRow[]>`
       select id, division_id, name, seq, kind from stages where division_id = any(${ids}::uuid[]) order by division_id, seq, id`;
     // MD-R15: the round each Swiss stage would pair next (the stage rail's own rule over the stage's fixtures), one read for every stage.

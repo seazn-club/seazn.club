@@ -61,6 +61,7 @@ const MINTS_PAIRS = STAGE_TEMPLATES.filter((t) => t.build({ qualified: 4, swissR
 
 function mount(sport: SportOption) {
   return renderIsland(DivisionBuilder, {
+    orgTz: "UTC",
     competitionId: "c1",
     orgSlug: "org",
     compSlug: "comp",

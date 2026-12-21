@@ -165,6 +165,26 @@ export async function replaceDepartedQualifier(
   return null;
 }
 
+/**
+ * The read-only half of `replaceDepartedQualifier`'s guard, for the Withdraw dialog's preview: does `entrantId` hold a round-1 seat of a knockout fed by a
+ * knockout's rank cut on a line that has not started? Then the withdrawal may seat the best loser in her place instead of walking her opponent over, and the
+ * preview cannot say which (it does not draw the lucky-loser order, and it must not write). True is "maybe": the caller then keeps the general words.
+ */
+export async function mayTakeLuckyLoser(tx: Tx, entrantId: string): Promise<boolean> {
+  const seats = await tx<SeatRow[]>`
+    select f.id, f.stage_id, s.division_id, s.seq, s.progression, s.config
+      from fixtures f join stages s on s.id = f.stage_id
+     where (f.home_entrant_id = ${entrantId} or f.away_entrant_id = ${entrantId})
+       and f.round_no = 1 and s.kind = 'knockout' and s.progression is not null
+     order by s.seq, f.id`;
+  for (const seat of seats) {
+    if ((await knockoutRankSource(tx, seat)) === null) continue;
+    const [line] = await tx<{ started: boolean }[]>`select ${fixtureStartedSql(tx, "f")} as started from fixtures f where f.id = ${seat.id}`;
+    if (line !== undefined && !line.started) return true;
+  }
+  return false;
+}
+
 /** The knockout source whose rank cut seats `seat`'s stage (RB4-Q1) and the cut's width, or null — a table source (RB4-V6
  *  is the cut's, `cutEligiblePools`), a `firstLosses`/`roundLosers` take (the Plate), or a source that no longer resolves. */
 async function knockoutRankSource(tx: Tx, seat: SeatRow): Promise<{ id: string; cut: number } | null> {

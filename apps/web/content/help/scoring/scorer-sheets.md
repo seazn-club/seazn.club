@@ -9,14 +9,26 @@ A **scorer sheet** puts one day's matches on paper as cut-out cards, sorted by c
 
 ## Print a day
 
-On the competition's **Schedule** page, choose the **Day** next to the page title and press **Print scorer sheets**. You get one PDF with that day's matches from every division, sorted by court.
+On the competition's **Schedule** page, press **QR sheets** in the bar above the board (hold the pointer over it to see its full name, **Print scoring QR sheets**). A window opens. Choose the **Day** and press **Download**. You get one PDF with that day's matches from every division, sorted by court. A division's own **Schedule** tab has the same button in the same bar, and prints only that division. On a phone, the button sits inside **Advanced** on both pages and keeps its full name, **Print scoring QR sheets**.
+
+The window stays open after a download, so you can fetch the next court's sheet. Press **Close** when you are done. Any message about the print appears in the window.
 
 - **Who can print:** owners and admins.
 - **Plans:** free on every plan.
 - **Which matches:** every match on that day that has a time and is still to play or in play. Matches with no time, byes and matches that are already over are left off.
-- **The control** appears once at least one match to play has a time, and the **Day** list offers only days that have matches to print.
+- **The button** appears once at least one match to play has a time, and the **Day** list offers only days that have matches to print.
 - **Which day:** days and times follow [your organisation's time zone](/help/scheduling/timezones), whatever the clock on the computer you print from.
 - **Start the division first.** A division that has not been [started](/help/divisions/lifecycle) cannot be scored. An umpire who scans a card early sees **Not started yet**.
+
+## Print one court or one division
+
+Pick from the lists in the window, under **Day**, before you press **Download**:
+
+- **Division** prints one division's matches. The list shows on the competition's Schedule page once there are two or more divisions. The default is **All divisions**.
+- **Court** prints one court's pile, so each court's umpire gets a sheet of their own. The list follows the **Day** and **Division** you pick and offers only the courts that have a match to print then. The default is **All courts**. The file name carries the court's name.
+- Use both together and you get the matches that fit both.
+
+A match with no court belongs to no court's pile. A one-court sheet leaves those matches off and tells you how many, for example "3 matches with no court were left out." Choose **All courts** to print them too, under **No court assigned**.
 
 A card is never printed without a working QR. If a scoring link cannot be made for a match, the download stops with an error.
 

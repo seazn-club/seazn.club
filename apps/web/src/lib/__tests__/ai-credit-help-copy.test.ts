@@ -1,7 +1,7 @@
 // Truth-in-copy guards for the AI-CREDIT PRICING articles (#348 + #350).
 //
 // Sibling of `help-copy-truth.test.ts` and deliberately its own file: that one
-// scans the BILLING articles for plan/fee/pass claims, this one pins the three
+// scans the BILLING articles for plan/fee/pass claims, this one pins the
 // articles that quote a *price for an AI run* to the pure functions that decide
 // it (`lib/ai-rung.ts`). Same location rule as its sibling — `src/lib/__tests__`
 // is what CI's unit job selects.
@@ -25,11 +25,10 @@ import { join } from "node:path";
 import { HELP_ROOT } from "@/server/help-content";
 import { helpArticleBySlug } from "./_help-copy";
 
-/** The three articles that quote a price for an AI run. Any of them getting it
+/** The articles that quote a price for an AI run. Any of them getting it
  *  wrong is a customer being told the wrong number before they spend. */
 const PRICING_ARTICLES = [
   "scheduling/ai-credits",
-  "scheduling/ai-officials",
   "billing/credits",
 ] as const;
 
@@ -149,7 +148,7 @@ const FLAT_RUN_PRICE_PATTERNS = [
 
 /** Every page of the AI Schedule section, read from the folder so a new `ai-*`
  *  page is scanned the day it is added. The flat-price claim can be written on
- *  any of them, not only the three that quote a price. */
+ *  any of them, not only the ones that quote a price. */
 const AI_HELP_PAGES = readdirSync(join(HELP_ROOT, "scheduling"))
   .filter((f) => /^ai-.+\.md$/.test(f))
   .sort()
@@ -159,8 +158,8 @@ const FLAT_PRICE_SCAN_PAGES = [...new Set<string>([...PRICING_ARTICLES, ...AI_HE
 describe("no help article still sells a flat one-credit run", () => {
   it("scans every AI page and every pricing article (count pinned)", () => {
     // 7 AI pages (overview, instructions, dates, review, credits, several
-    // divisions, officials) + billing/credits; ai-credits and ai-officials are
-    // in both lists. A zero or shrunken folder read is a red, not a smaller green.
+    // divisions, officials) + billing/credits; ai-credits is in both lists.
+    // A zero or shrunken folder read is a red, not a smaller green.
     expect(AI_HELP_PAGES.length).toBe(7);
     expect(FLAT_PRICE_SCAN_PAGES.length).toBe(8);
   });
@@ -179,7 +178,7 @@ describe("no help article still sells a flat one-credit run", () => {
    * because a scan over nothing finds nothing. `copy-truth.ts`'s own header
    * makes the same point about its surface extraction, so this is not a
    * hypothetical — a `claimSurfaces` change that stopped recognising a section
-   * would silently unscan these three articles.
+   * would silently unscan these articles.
    *
    * Asserted per article, and on SENTENCES rather than blocks: a corpus that
    * survived on headings alone would still be one nobody's prose was read from.

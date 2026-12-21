@@ -457,7 +457,7 @@ describe("bracket overlay reaches every resolveFixtureCfg caller (spec §5.4.1)"
       select kind, config from stages where id = ${s.stageId}`;
     const ctx: MatchCentreLoadCtx = {
       orgTz: null,
-      division: { sportKey: "boardgame", moduleVersion: div!.module_version, formatLabel: "classical", tz: null, youth: false, playerNameDisplay: null },
+      division: { sportKey: "boardgame", moduleVersion: div!.module_version, formatLabel: "classical", youth: false, playerNameDisplay: null },
       locale: "en",
       hrefs: { division: "/d", competition: "/c", calendar: null },
       stage: { name: "Knockout", roundLabel: null },

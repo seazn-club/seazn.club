@@ -24,6 +24,8 @@
 // here is a floor, not a total (AGENTS.md #21).
 import AxeBuilder from "@axe-core/playwright";
 import { expect, test, type Page } from "@playwright/test";
+import type { HubTabId } from "../../src/lib/matches-hub";
+import { hubTabLabelKey } from "../../src/lib/standings-display";
 import { expectNoHorizontalScroll, scoreFixture, TAG } from "../helpers";
 import { centreHits, closeOpenContexts } from "../spectator-public-helpers";
 import {
@@ -58,6 +60,8 @@ test.afterEach(closeOpenContexts);
 
 const START = { play: "2030-01-10", on: "2030-02-10", new: "2030-03-10" } as const;
 const ENDS_ON = "2030-12-31";
+/** What the ES competition's one division enters. The hub names its entrants tab by it (Players, Pairs, Teams, or a mix). */
+const ES_KIND = "individual" as const;
 
 let en: MintedOrg;
 let es: MintedOrg;
@@ -138,7 +142,7 @@ test("setup: an EN community org with three competitions in three tiers, and an 
   const entrantIds = await entrants(
     request,
     esDiv.id,
-    names.map((n, i) => ({ kind: "individual" as const, name: n, members: [ids[i]!] })),
+    names.map((n, i) => ({ kind: ES_KIND, name: n, members: [ids[i]!] })),
   );
   const fixtures = await leagueFixtures(request, esDiv.id);
   await publishCompetition(request, esComp.id);
@@ -399,10 +403,14 @@ test("OH3: an ES org's home, hub and player page speak Spanish with <html lang='
     .evaluateAll((els) => els.map((el) => el.getAttribute("data-testid")!.replace(/^mh-tab-/, "")));
   expect(tabIds.length, "the ES hub rail has tabs").toBeGreaterThan(1);
   expect(tabIds, "a seeded league with matches shows a Matches tab").toContain("matches");
-  await expect(page.getByRole("tab")).toHaveText(tabIds.map((id) => dictString("es", `landing.tab.${id}`)));
+  expect(tabIds, "the hub lists who is competing").toContain("teams");
+  const tabKey = (id: string) => hubTabLabelKey(id as HubTabId, [ES_KIND]);
+  // A field of players is not headed "teams": were the two words one, the labels below could not tell the two apart.
+  expect(dictString("es", tabKey("teams"))).not.toBe(dictString("es", "landing.tab.teams"));
+  await expect(page.getByRole("tab")).toHaveText(tabIds.map((id) => dictString("es", tabKey(id))));
   for (const id of tabIds) {
-    const english = dictString("en", `landing.tab.${id}`);
-    if (english === dictString("es", `landing.tab.${id}`)) continue;
+    const english = dictString("en", tabKey(id));
+    if (english === dictString("es", tabKey(id))) continue;
     await expect(page.getByRole("tab", { name: english, exact: true }), `English tab "${english}"`).toHaveCount(0);
   }
 

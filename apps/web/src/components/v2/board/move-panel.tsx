@@ -4,13 +4,14 @@
 // The keyboard-accessible alternative to dragging since PROMPT-17; in v3 it
 // rides the same pick state as tap-to-assign (v3/11 gap 11).
 import { useMemo, useState } from "react";
-import { windowsToDailyHours, type FeedLabelPair } from "@/lib/schedule-board";
-import { isoFromZonedDateTime, zonedDateTimeInput, zonedTimeInput } from "@/lib/zoned-datetime";
-import { cardTitle, type BoardConfig, type BoardFixture } from "./types";
+import type { FeedLabelPair } from "@/lib/schedule-board";
+import { isoFromZonedDateTime, zonedDateTimeInput } from "@/lib/zoned-datetime";
+import { cardTitle, type BoardFixture } from "./types";
 import { useMsg } from "@/components/i18n/dict-provider";
 import { venueNounOf, venueWords } from "@/lib/venue";
 import { DateTimeField } from "../shared/datetime-field";
-import { boardSlotTimes } from "../shared/time-options";
+import { dayTimesEvery } from "../shared/time-options";
+import type { RowMinutes } from "./minute-layout";
 
 export function MovePanel({
   fixture,
@@ -19,7 +20,8 @@ export function MovePanel({
   venueCap = "Court",
   entrantNames,
   feedLabels,
-  boardConfig,
+  orgTz,
+  rowMinutes,
   onMove,
   onRemove,
   onClose,
@@ -41,29 +43,17 @@ export function MovePanel({
   entrantNames: Record<string, string>;
   feedLabels: Record<string, FeedLabelPair>;
   /**
-   * The board's own schedule config plus its governing venue clock, so this
-   * panel's time select can offer the division's actual board slots (e.g.
-   * 09:00, 09:40, 10:20 on a 40-minute/0-gap division) instead of a
-   * quarter-hour grid the board isn't on — see the quarter-hour-time-select
-   * design doc, "Why fixture-level fields differ". Threaded down from
-   * `ScheduleBoard`, which already holds both, rather than fetched here.
-   *
-   * `config.startAt` is a stored INSTANT; it is converted to the org zone's
-   * wall clock via `zonedTimeInput(…, orgTz)` before it becomes
-   * `boardSlotTimes`' anchor — `orgTz` (`settings.orgTz`) is the governing
-   * clock, never `settings.tz` (display-only, #448) and never the browser
-   * zone. A config that yields fewer than 2 slots falls back to the shared
-   * quarter-hour list — see `boardSlotOptions` below.
-   *
-   * REQUIRED, deliberately. It shipped optional-with-a-null-default and the
-   * board — its only caller — never passed it, so the board-slot list was
-   * unreachable in production while every test that exercised it passed one
-   * in directly. `orgTz` is also what the value itself is seeded and emitted
-   * on now, so an absent config would mean a panel with no clock at all
-   * rather than a panel with a coarser list.
+   * The ORGANISATION's zone (`settings.orgTz`), the one clock the whole board speaks (#448): the panel seeds its value on it and reads
+   * what is typed on it, never the browser's. REQUIRED, deliberately: a panel with no clock would store an instant the offset away.
    */
-  boardConfig: { config: BoardConfig; orgTz: string };
-  onMove: (atIso: string | null, court: string | null) => void;
+  orgTz: string;
+  /** The grid's row size. Only the SUGGESTIONS follow it (one per row of the day); any minute can still be typed (exact times, Task 7). */
+  rowMinutes: RowMinutes;
+  /**
+   * Called with the chosen start (an instant), the court, and `lock: true`: a match moved here is locked, so the automatic tools leave it
+   * alone (owner, 2026-12-15: "moving a match here locks it"). Dragging a card, or placing a picked one on a row, does not lock.
+   */
+  onMove: (atIso: string, court: string | null, lock: boolean) => void;
   /** Take the card off the board: clears BOTH the time and the court, the
    *  shape `POST /api/v1/schedule/clear` already produces. The run sheet's
    *  own "Unschedule" clears only the time and leaves the court behind
@@ -74,20 +64,9 @@ export function MovePanel({
   onClose: () => void;
 }) {
   const msg = useMsg();
-  // THE WHOLE PANEL SPEAKS ONE CLOCK, and it is the venue's (#448).
-  //
-  // This used to seed from `toLocalInput`, which is deliberately the BROWSER's
-  // zone. That was survivable while the field was a bare datetime-local — the
-  // organiser typed a wall clock and it round-tripped through the same zone it
-  // came from. It stopped being survivable once the time half became a list
-  // generated from `startAt` on `orgTz`: the value and the options would be
-  // two different clocks in one control, so an organiser working from a
-  // different zone than the venue saw the board's grid plus their own time as
-  // a stray extra option (injected by `timeOptions`' value rule, so no crash —
-  // just a control quietly describing two timetables at once).
-  const [when, setWhen] = useState(
-    fixture.scheduled_at ? zonedDateTimeInput(fixture.scheduled_at, boardConfig.orgTz) : "",
-  );
+  // THE WHOLE PANEL SPEAKS ONE CLOCK, and it is the venue's (#448): seeded from `orgTz`, read back on it. A browser-zone seed would show an
+  // organiser working from another zone the venue's date with their own time, one control describing two timetables.
+  const [when, setWhen] = useState(fixture.scheduled_at ? zonedDateTimeInput(fixture.scheduled_at, orgTz) : "");
   // P9 scope item 5: seeded from `court_id`, never `court_label` — the
   // latter is FROZEN and stays null on anything scheduled since the
   // cutover (usecases/schedule/ stopped writing it). `court_id` is what every
@@ -96,29 +75,13 @@ export function MovePanel({
   // preselected court in sync with reality.
   const [court, setCourt] = useState(fixture.court_id ?? courts[0] ?? "");
 
-  // `undefined` here (rather than an empty array) is what makes DateTimeField
-  // fall back to its own generated quarter-hour list — the design's rule 2
-  // fallback — both when there is no config yet and when one produced fewer
-  // than 2 slots (an empty/degenerate board should never offer a 0- or
-  // 1-entry select).
-  const boardSlotOptions = useMemo((): string[] | undefined => {
-    if (
-      boardConfig.config.startAt === null ||
-      boardConfig.config.startAt === undefined ||
-      boardConfig.config.startAt === ""
-    ) {
-      return undefined;
-    }
-    const daily = windowsToDailyHours(boardConfig.config.sessionWindows, boardConfig.orgTz);
-    const slots = boardSlotTimes({
-      anchor: zonedTimeInput(boardConfig.config.startAt, boardConfig.orgTz),
-      matchMinutes: boardConfig.config.matchMinutes,
-      gapMinutes: boardConfig.config.gapMinutes,
-      playFrom: daily?.from,
-      playTo: daily?.to,
-    });
-    return slots.length >= 2 ? slots : undefined;
-  }, [boardConfig]);
+  // One suggestion per row of the grid, for the whole day: the times a drop would reach, offered as a convenience and never as a limit.
+  const suggestions = useMemo(() => dayTimesEvery(rowMinutes), [rowMinutes]);
+  // `null` until a date AND a time are both chosen (a blank or half-typed field): Move waits, rather than placing the match "now".
+  const iso = when ? isoFromZonedDateTime(when, orgTz) : null;
+  // A wall-clock time the venue never shows (the hour a clock change skips, such as 02:30 on the night it goes forward): reading it back on
+  // the venue's clock gives another time, so the match would be stored at a time the organiser did not type. Move waits and says why.
+  const noSuchTime = iso !== null && zonedDateTimeInput(iso, orgTz) !== when;
 
   return (
     <div
@@ -140,6 +103,11 @@ export function MovePanel({
         {/* 11px on white: slate-500 measures 4.35:1 here (below the 4.5:1 AA
             floor per the ai-diff-panel axe finding, 2026-08-09) — slate-600. */}
         <span className="text-[11px] text-slate-600">{msg("board.moveHint")}</span>
+        {noSuchTime && (
+          <span role="alert" data-testid="move-panel-no-such-time" className="text-[11px] font-semibold text-rose-700">
+            {msg("board.moveNoSuchTime")}
+          </span>
+        )}
       </div>
       <div className="w-80 max-w-full">
         <DateTimeField
@@ -147,7 +115,8 @@ export function MovePanel({
           value={when}
           onChange={setWhen}
           label={msg("board.when")}
-          options={boardSlotOptions}
+          options={suggestions}
+          freeMinutes
         />
       </div>
       <label className="block">
@@ -179,14 +148,14 @@ export function MovePanel({
         </button>
         <button
           type="button"
-          // Resolved on the venue clock, matching the seed and the option list
-          // above. `new Date(when)` here would read the wall clock the organiser
-          // just picked off the BOARD'S grid as the BROWSER's, storing an instant
-          // the offset away from the slot they chose.
-          onClick={() =>
-            onMove(when ? isoFromZonedDateTime(when, boardConfig.orgTz) : null, court || null)
-          }
-          className="btn btn-primary px-3 py-1.5 text-xs"
+          data-testid="move-panel-move"
+          disabled={iso === null || noSuchTime}
+          // Resolved on the venue clock, matching the seed above. `new Date(when)` here would read the wall clock the organiser typed as
+          // the BROWSER's, storing an instant the offset away from the time they chose. Locks when it gives the match a court: a lock on a match with no court pins nothing (see `onMove`).
+          onClick={() => {
+            if (iso !== null && !noSuchTime) onMove(iso, court || null, court !== "");
+          }}
+          className="btn btn-primary px-3 py-1.5 text-xs disabled:opacity-50"
         >
           {msg("board.move")}
         </button>

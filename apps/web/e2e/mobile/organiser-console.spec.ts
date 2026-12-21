@@ -23,10 +23,12 @@ import {
   setFixtureStatusSql,
   setStageStatusSql,
   expectInViewUnderHeader,
+  openBoardAdvanced,
 } from "../helpers";
 import { HIT_TARGET_FLOOR_PX, dismissCookieBanner } from "../scorepad-a11y-kit";
 import { openConsolePanel } from "../helpers/console-panels";
 import { projectViewport, projectTag, auditRoute } from "./_shared";
+import { DAY, instantAt, seedExactTimesBoard } from "../board-exact-times-kit";
 import { fundOnlinePayment, seedOnlineRound } from "../match-room-kit";
 import { deDivision, newCompetition, playOut, say } from "../support/w6-double-elim-kit";
 import { ONLINE_SIZES } from "../../src/lib/online-chess-package";
@@ -1075,7 +1077,18 @@ test("the publish gate's confirm sheet holds at phone width", async ({ page, req
   await page.goto(await divisionPath(page.request, gateDivisionId, "/schedule?tab=board"), { waitUntil: "load" });
   const publish = page.getByTestId("board-publish-schedule");
   await expect(publish).toBeVisible({ timeout: 30_000 });
-  await publish.click();
+  // The question before anything goes (#100): its sheet is thumbed too, so it meets the same floors as the gate sheet after it.
+  await expect(async () => {
+    if (!(await page.getByTestId("board-publish").isVisible())) await publish.click({ timeout: 2_000 });
+    await expect(page.getByTestId("board-publish")).toBeVisible({ timeout: 1_000 });
+  }, "the publish dialog opens").toPass({ timeout: 15_000 });
+  await expectNoHorizontalScroll(page);
+  for (const id of ["board-publish-confirm", "board-publish-cancel"]) {
+    const box = await page.getByTestId(id).boundingBox();
+    expect(box, `${id} has no box`).not.toBeNull();
+    expect(box!.height, `${id} touch target is ${box!.height}px`).toBeGreaterThanOrEqual(44);
+  }
+  await page.getByTestId("board-publish-confirm").click();
 
   const dialog = page.getByTestId("board-gate");
   await expect(dialog).toBeVisible({ timeout: 30_000 });
@@ -1285,6 +1298,32 @@ test("lineup editor role/pair-order selects hold at phone width", async ({ page,
   await expectNoHorizontalScroll(page);
 });
 
+// Schedule board, exact times (batch Task 6): at 5-minute rows (96 to 168 rows a day) the board holds no sideways page scroll at any width,
+// a row for 09:05 is a drop target, and the row-size buttons clear the 44px phone floor. Phones open on Agenda, so Grid is chosen first.
+test("exact times: 5-minute rows hold at this width, with a drop target for 09:05 and 44px row-size buttons", async ({ page, request }) => {
+  test.setTimeout(180_000);
+  const seed = await seedExactTimesBoard(request);
+  await page.goto(await divisionPath(page.request, seed.divisionId, "/schedule?tab=board"), { waitUntil: "load" });
+  await page
+    .getByRole("group", { name: "Board density" })
+    .getByRole("button", { name: "Grid", exact: true })
+    .click();
+  const five = page.getByTestId("board-row-size").locator('[data-row="5"]');
+  await expect(five).toBeVisible({ timeout: 30_000 });
+  const box = (await five.boundingBox())!;
+  expect(box.height, `the 5-minute button is ${box.height}px tall`).toBeGreaterThanOrEqual(44);
+  expect(box.width, `the 5-minute button is ${box.width}px wide`).toBeGreaterThanOrEqual(44);
+  await five.click();
+  await expect(five).toHaveAttribute("aria-pressed", "true");
+  // The day's matches end by 11:50, so the board shows 08:00 to 16:00 (eight hours from its first row): 96 rows of 5 minutes. A board with
+  // no match at all draws 08:00 to 22:00, 168 rows. The card at 09:20 is on screen: the grid really drew at this size.
+  await expect(page.locator("[data-row-label]")).toHaveCount(96);
+  await expect(page.locator(`[data-fixture-id="${seed.m0920}"]`).first()).toBeAttached();
+  // A drop target (a row of a court column) exists for 09:05, in both columns.
+  await expect(page.locator(`[data-slot="${instantAt(DAY, "09:05", seed.tz)}"]`)).toHaveCount(2);
+  await expectNoHorizontalScroll(page);
+});
+
 /**
  * T15 — the z3 solver action bar and its result strip at phone width.
  *
@@ -1360,24 +1399,29 @@ test("z3 schedule actions + result strip hold at phone width", async ({ page, re
 
   await page.goto(await divisionPath(page.request, solverDivisionId, "/schedule?tab=board"), { waitUntil: "load" });
 
+  // The bulk tools sit behind the board's Advanced control, shut on every load: open it so the touch-target sweep
+  // below measures them, and measure the toggle itself.
+  await openBoardAdvanced(page);
+  const advancedToggle = page.getByTestId("board-advanced-toggle");
   // Ids, not labels (#465): "Auto-schedule {name}" interpolates the division
   // name and "Improve times" is not the word "Polish".
   const auto = page.getByTestId("schedule-auto");
   const reflow = page.getByTestId("schedule-reflow");
   const polish = page.getByTestId("schedule-polish");
-  // The toolbar's other four controls (#349 review): freeze/publish/start/AI
-  // never got the min-h-11 floor their three auto/reflow/polish siblings did.
+  // The toolbar's other controls (#349 review): freeze/publish/AI never got the min-h-11 floor their three auto/reflow/polish siblings
+  // did. Below md Lock sits inside Advanced, which is open here. The division's one Start is the HEADER's, so the board draws none.
   const freeze = page.getByTestId("board-freeze");
   const publish = page.getByTestId("board-publish-schedule");
-  const start = page.getByTestId("board-start-division");
   const aiSchedule = page.getByTestId("board-ai-schedule");
+  const help = page.getByTestId("schedule-actions-help");
   for (const [name, button] of [
+    ["board-advanced-toggle", advancedToggle],
+    ["schedule-actions-help", help],
     ["schedule-auto", auto],
     ["schedule-reflow", reflow],
     ["schedule-polish", polish],
     ["board-freeze", freeze],
     ["board-publish-schedule", publish],
-    ["board-start-division", start],
     ["board-ai-schedule", aiSchedule],
   ] as const) {
     await expect(button, `${name} is not visible at this width`).toBeVisible({ timeout: 30_000 });
@@ -1385,6 +1429,20 @@ test("z3 schedule actions + result strip hold at phone width", async ({ page, re
     expect(box, `${name} has no box`).not.toBeNull();
     expect(box!.height, `${name} touch target is ${box!.height}px`).toBeGreaterThanOrEqual(44);
   }
+
+  // The row's one help button opens a panel that stays on the screen at this width, wherever the button wrapped to.
+  const helpPanel = page.getByTestId("schedule-actions-help-panel");
+  await expect(async () => {
+    if (!(await helpPanel.isVisible())) await help.click({ timeout: 2_000 });
+    await expect(helpPanel).toBeVisible({ timeout: 1_000 });
+  }, "the help opens").toPass({ timeout: 15_000 });
+  const helpBox = await helpPanel.boundingBox();
+  const vpWidth = page.viewportSize()!.width;
+  expect(helpBox, "the help panel has a box").not.toBeNull();
+  expect(helpBox!.x, `the help starts on a ${vpWidth}px screen`).toBeGreaterThanOrEqual(0);
+  expect(helpBox!.x + helpBox!.width, `the help ends on a ${vpWidth}px screen`).toBeLessThanOrEqual(vpWidth);
+  await page.keyboard.press("Escape");
+  await expect(helpPanel).toBeHidden();
 
   await auto.click();
   await page.getByTestId("schedule-rebuild-confirm").click();

@@ -50,13 +50,14 @@ import {
 } from "./board";
 import { loadSettings } from "./settings";
 import { roundRobinStageIds, roundFieldsOf } from "./rounds";
+import { matchLengths } from "@/lib/stage-match-length";
 import {
   toAssignment,
   feedDependencies,
   siblingAssignments,
   toVerifyConfig,
 } from "./engine-inputs";
-import { mapConflicts } from "./conflicts";
+import { mapConflicts, withLockBlockers } from "./conflicts";
 import {
   autoSolverWallMs,
   autoScheduleCooldown,
@@ -251,6 +252,9 @@ export async function autoSchedule(
     // round-robin sequence) would ride along and get compared against this
     // stage's round-robin rounds as if they were one sequence.
     const roundRobin = await roundRobinStageIds(tx, stage.division_id, settings);
+    // How long a match is, by the stage it is in: the cards already on the board end at their own stage's length, and the run itself
+    // (`settingsForEngine`, below) places this stage's matches with this stage's.
+    const lengths = matchLengths(settings.config);
     const entrantIds = [
       ...new Set(all.flatMap((f) => [f.home_entrant_id, f.away_entrant_id])),
     ].filter((e): e is string => e !== null);
@@ -266,12 +270,11 @@ export async function autoSchedule(
     const obstacles = all
       .filter((f) => !movable.includes(f))
       .filter((f) => f.scheduled_at !== null && f.court_id !== null)
-      .map((f) => toAssignment(f, settings.config.matchMinutes, people, roundRobin));
+      .map((f) => toAssignment(f, lengths, people, roundRobin));
     const siblings = await siblingAssignments(
       tx,
       stage.division_id,
       stage.competition_id,
-      settings.config.matchMinutes,
     );
 
     // Pinned cards are fixed obstacles on EVERY mode, BUILD included (owner
@@ -301,8 +304,9 @@ export async function autoSchedule(
     // carrying every tag the division OR the stage requires, through the
     // ONE engine filter (court-candidates.ts's own header explains why a
     // second, inlined tag-filter loop here is this subsystem's recurring
-    // bug). `settingsForEngine` overrides ONLY `config.courts` — every other
-    // read of `settings` below (matchMinutes, orgTz, …) stays untouched —
+    // bug). `settingsForEngine` overrides ONLY `config.courts` and the run's
+    // `matchMinutes` (this stage's length) — every other read of `settings`
+    // below (orgTz, …) stays untouched —
     // so `toVerifyConfig`/`toSlotConfig` need no changes of their own:
     // `courts: [...c.courts]` already does the right thing once the courts
     // it's handed already ARE the filtered set.
@@ -339,7 +343,8 @@ export async function autoSchedule(
     );
     const settingsForEngine = {
       ...settings,
-      config: { ...settings.config, courts: [...candidateCourtIds.ids] },
+      // The length too: the solver places every match of the run with ONE length, and a run is one stage (`movable`).
+      config: { ...settings.config, courts: [...candidateCourtIds.ids], matchMinutes: lengths.of(stageId) },
     };
     // P9.5: the candidate courts' own opening hours (V367). Scoped to the
     // candidate ids, which is what keeps an ARCHIVED court's existing cards
@@ -403,7 +408,7 @@ export async function autoSchedule(
       f.court_id !== null &&
       ms(f.scheduled_at) < startFloor &&
       (body.mode === "polish" || pinnedIds.has(f.id));
-    const held = movable.filter(isHeld).map((f) => toAssignment(f, settings.config.matchMinutes, people, roundRobin));
+    const held = movable.filter(isHeld).map((f) => toAssignment(f, lengths, people, roundRobin));
     const free = movable.filter((f) => !isHeld(f));
 
     const schedulable: SchedulableFixture[] = free.map((f) => ({
@@ -454,10 +459,10 @@ export async function autoSchedule(
     // than from nothing, so it is split by whether this run may move the card.
     const placedNow = free
       .filter((f) => !pinnedIds.has(f.id) && f.scheduled_at !== null && f.court_id !== null)
-      .map((f) => toAssignment(f, settings.config.matchMinutes, people, roundRobin));
+      .map((f) => toAssignment(f, lengths, people, roundRobin));
     const pinnedNow = free
       .filter((f) => pinnedIds.has(f.id))
-      .map((f) => toAssignment(f, settings.config.matchMinutes, people, roundRobin));
+      .map((f) => toAssignment(f, lengths, people, roundRobin));
 
     const windowedConfig = boundSolverWindow(
       declaredConfig,
@@ -501,7 +506,7 @@ export async function autoSchedule(
       uncappedConfig: windowedConfig,
       gate: {
         fixtures: all,
-        matchMinutes: settings.config.matchMinutes,
+        lengths,
         people,
         roundRobin,
         siblingBoard: siblings.assignments,
@@ -807,6 +812,11 @@ export async function autoSchedule(
   const reseeded =
     seeded !== undefined && altered ? changed.filter((a) => !stored.has(a.fixtureId)).length : seeded;
   const metrics = boardMetrics(listed, config.courts, total);
+  // A pinned card the engine dropped from its board gets no row, but apply writes only listed rows, so it keeps its time and is
+  // on the timetable: it counts as placed, or the summary would say one more could not be placed than the line below it does.
+  // Not a pin the engine calls contradictory: those cannot all stand, and the summary says so.
+  const contradictory = new Set(out.contradictoryPins ?? []);
+  const pinsKeptUnlisted = plan.pinnedNow.filter((a) => !listedIds.has(a.fixtureId) && !contradictory.has(a.fixtureId)).length;
 
   // ---- Phase 3: map. Pure (courtNames was resolved in phase 1).
   return {
@@ -833,21 +843,28 @@ export async function autoSchedule(
     // with `validateAssignments` (which reads only the `min_rest_minutes`
     // subset, and only to raise a pair's bound), so the two lists concatenate
     // without double-reporting.
-    conflicts: mapConflicts(
-      // `board` holds the held cards, so a typed rule counts them. The cards listed where they already
-      // are are judged apart, by the stored config: the floor is no window to them.
-      [
-        ...found,
-        ...validateInstructionRules(fresh, config, [...board, ...kept]),
-        ...storedSlotConflicts([...held, ...kept], plan.gate.config, [...others, ...fresh], dependencies),
-      ],
-      plan.courtNames,
+    conflicts: withLockBlockers(
+      mapConflicts(
+        // `board` holds the held cards, so a typed rule counts them. The cards listed where they already
+        // are are judged apart, by the stored config: the floor is no window to them.
+        [
+          ...found,
+          ...validateInstructionRules(fresh, config, [...board, ...kept]),
+          ...storedSlotConflicts([...held, ...kept], plan.gate.config, [...others, ...fresh], dependencies),
+        ],
+        plan.courtNames,
+      ),
+      // The run's cards it listed no row for. A card a lock keeps (`plan.frozen`: pinned, or held) stays on the board, so it
+      // is not one of them.
+      new Map(schedulable.filter((f) => !listedIds.has(f.id) && !plan.frozen.includes(f.id)).map((f) => [f.id, f])),
+      // The cards this run held fixed by a lock.
+      [...plan.pinnedNow, ...held].filter((a) => plan.frozen.includes(a.fixtureId)),
     ),
     metrics: {
       makespan_minutes: metrics.makespanMinutes,
       worst_idle_gap_minutes: metrics.worstIdleGapMinutes,
       court_imbalance_minutes: metrics.courtImbalanceMinutes,
-      placed: metrics.placed,
+      placed: metrics.placed + pinsKeptUnlisted,
       total,
     },
     solver: {

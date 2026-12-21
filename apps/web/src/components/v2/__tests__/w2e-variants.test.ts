@@ -127,6 +127,7 @@ describe("D2 a new badminton division defaults to bwf-3x15 in the builder and th
   );
   const mount = (sports: SportOption[] = SPORTS) =>
     renderIsland(DivisionBuilder, {
+      orgTz: "UTC",
       competitionId: "c1", orgSlug: "org", compSlug: "comp", sports,
       constraintsAllowed: true, archivedSlotsExplainRefusal: false, viewerPlan: "community",
     });
@@ -418,6 +419,7 @@ describe("TN-CF-1 the tennis fields refuse best of 1 with a match tie-break in t
   const TENNIS: SportOption[] = sportOptionsFrom([{ key: "tennis", name: "Tennis" }], rows(tennisModule));
   const mountBuilder = () =>
     renderIsland(DivisionBuilder, {
+      orgTz: "UTC",
       competitionId: "c1", orgSlug: "org", compSlug: "comp", sports: TENNIS,
       constraintsAllowed: true, archivedSlotsExplainRefusal: false, viewerPlan: "community",
     });
@@ -560,6 +562,7 @@ describe("pickers print the localised variant label, with the raw name as fallba
   ];
   const builderSelect = (sports: SportOption[]): ReactElement => {
     const h = renderIsland(DivisionBuilder, {
+      orgTz: "UTC",
       competitionId: "c1", orgSlug: "org", compSlug: "comp", sports,
       constraintsAllowed: true, archivedSlotsExplainRefusal: false, viewerPlan: "community",
     });
@@ -625,6 +628,7 @@ describe("pickers print the localised variant label, with the raw name as fallba
     const sports = sportWith([]);
     sports[0] = { ...sports[0]!, variants: sports[0]!.variants.filter((v) => v.key === key) } as SportOption;
     return builderStrip(renderIsland(DivisionBuilder, {
+      orgTz: "UTC",
       competitionId: "c1", orgSlug: "org", compSlug: "comp", sports,
       constraintsAllowed: true, archivedSlotsExplainRefusal: false, viewerPlan: "community",
     }));

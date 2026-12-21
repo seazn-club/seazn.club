@@ -143,7 +143,7 @@ export default async function ScorePadPage({
   // time against the card in their hand, so a division's own
   // `schedule_settings.tz` must not move it (final review M1; owner ruling:
   // the org time zone only).
-  const tz = resolveVenueTz(null, fixture.org_tz);
+  const tz = resolveVenueTz(fixture.org_tz);
   const scheduledLabel = fixtureTimeLabel(fixture.scheduled_at, tz, intlLocaleFor(locale));
   // The match and each still-empty seat, named the way the schedule board
   // names them (owner ruling 2026-09-24: "QF·1", "Winner of QF·2"), in the

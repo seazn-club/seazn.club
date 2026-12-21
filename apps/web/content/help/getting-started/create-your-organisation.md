@@ -41,7 +41,7 @@ Under **Organisation defaults**, three settings save one at a time, each with it
 
 ![The Organisation defaults card on a phone-width screen: the scheduling timezone reading Not set, the public language English and the entry fee currency GBP, each with its own Save button.](/help/getting-started/organisation-defaults.webp "Organisation defaults on a new organisation, before anything is changed")
 
-Set the timezone to where you play before you build a schedule. See [timezones](/help/scheduling/timezones).
+Creating an organisation never asks for a timezone. Set it to where you play before you build a schedule: until then a note on your organisation's home page offers your device's zone or another one. See [timezones](/help/scheduling/timezones).
 
 ## Bring your team in
 

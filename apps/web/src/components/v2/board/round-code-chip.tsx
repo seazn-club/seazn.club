@@ -13,12 +13,15 @@
 const BASE = "text-[10px] tabular-nums";
 const KNOCKOUT = "font-semibold text-slate-700";
 const PLAIN = "text-slate-500";
+// text-slate-500 is 4.3:1 on a finished card's bg-slate-100 (under 4.5:1); one step darker is 6.8:1.
+const PLAIN_ON_GREY = "text-slate-600";
 
 export function RoundCodeChip({
   code,
   knockout,
   title,
   testId,
+  onGrey = false,
 }: {
   code: string;
   /** A bracket-role code (the heavier variant); false for a plain "R{n}". */
@@ -27,13 +30,15 @@ export function RoundCodeChip({
   title?: string;
   /** The card's `board-round-code`; the legend passes none. */
   testId?: string;
+  /** The chip sits on a finished (grey) card: the plain code takes the darker ink that keeps 4.5:1 there. */
+  onGrey?: boolean;
 }) {
   return (
     <span
       data-testid={testId}
       data-round-code-chip={knockout ? "knockout" : "plain"}
       title={title}
-      className={`${BASE} ${knockout ? KNOCKOUT : PLAIN}`}
+      className={`${BASE} ${knockout ? KNOCKOUT : onGrey ? PLAIN_ON_GREY : PLAIN}`}
     >
       {code}
     </span>

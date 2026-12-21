@@ -589,7 +589,8 @@ describe.skipIf(!HAS_DB)("W4 T10: Add late player on a drawn knockout", () => {
     expect({ at: line.scheduled_at, court: line.court_id, status: line.status }, "no time or court written").toEqual({ at: null, court: null, status: "scheduled" });
     expect(isUnscheduledFixture({ status: line.status, scheduledAt: null }), "the desk's unscheduled flag").toBe(true);
     expect(noticeOf(frozen.late_entry as KnockoutLateEntryResult), "the notice").toContainEqual(UNSCHEDULED_NOTICE);
-    expect(FROZEN_NOTICE.text, "premise: the frozen sentence is in the English catalogue").toEqual(expect.stringContaining("frozen"));
+    // The product's word for a frozen schedule is "locked" since the board's plainer words (the setting is `schedule_locked`).
+    expect(FROZEN_NOTICE.text, "premise: the frozen sentence is in the English catalogue").toEqual(expect.stringContaining("locked"));
     expect(noticeOf(frozen.late_entry as KnockoutLateEntryResult), "the notice says the freeze is why").toContainEqual(FROZEN_NOTICE);
 
     await setDivisionLocks(r.auth, r.divisionId, { schedule_locked: false });

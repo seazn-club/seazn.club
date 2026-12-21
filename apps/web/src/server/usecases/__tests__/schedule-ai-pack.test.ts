@@ -136,23 +136,9 @@ function redact(pack: unknown): unknown {
 
 async function setSettings(divisionId: string, court1: string, court2: string): Promise<void> {
   await sql`
-    insert into schedule_settings (division_id, config, tz, updated_at)
-    values (${divisionId}, ${sql.json(settingsConfig(court1, court2))}, ${TZ}, now())
-    on conflict (division_id) do update set config = excluded.config, tz = excluded.tz`;
-}
-
-/** Override the org and/or division zone for one board (#397 tests). */
-async function setZones(
-  auth: AuthCtx,
-  divisionId: string,
-  zones: { org?: string | null; division?: string | null },
-): Promise<void> {
-  if (zones.org !== undefined) {
-    await sql`update organizations set timezone = ${zones.org} where id = ${auth.orgId}`;
-  }
-  if (zones.division !== undefined) {
-    await sql`update schedule_settings set tz = ${zones.division} where division_id = ${divisionId}`;
-  }
+    insert into schedule_settings (division_id, config, updated_at)
+    values (${divisionId}, ${sql.json(settingsConfig(court1, court2))}, now())
+    on conflict (division_id) do update set config = excluded.config`;
 }
 
 /** Replace the settings config wholesale — used to drop startAt/sessionWindows. */
@@ -1630,15 +1616,13 @@ describe.skipIf(!HAS_DB)("pack calendar anchor (#397)", () => {
     expect(pack.window.end).toBe("2026-08-13T23:59:59+01:00");
   });
 
-  it("keeps the division zone as display metadata and renders in the org zone", async () => {
-    // The accepted cost of the one-clock decision (design §2.1): a Madrid
-    // division under a London org is written in London time. division.tz stays
-    // in the pack because the console still labels the board with it.
+  it("one zone: the organisation's, for the pack's label and every timestamp, whatever zone an old division row holds", async () => {
+    // A division has no zone of its own (design §2.1): a Madrid row under a London org is read in London time.
     const { auth, divisionId } = await seedRrBoard();
-    await setZones(auth, divisionId, { division: "Europe/Madrid" });
+    await sql`update schedule_settings set tz = 'Europe/Madrid' where division_id = ${divisionId}`;
     const { pack } = await buildSchedulePack(auth, divisionId, OPTS);
 
-    expect(pack.division.tz).toBe("Europe/Madrid");
+    expect(pack.division.tz).toBe("Europe/London");
     expect(pack.tz).toBe("Europe/London");
     for (const d of pack.draft) expect(d.scheduled_at).toMatch(/\+01:00$/);
     for (const f of pack.fixtures.movable) {

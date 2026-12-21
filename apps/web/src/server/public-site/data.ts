@@ -1112,11 +1112,10 @@ export async function readPublicDivisionDetail(
       select stage_id, pool_id, rows, updated_at
       from public_standings_v where division_id = ${division.id}`
     ).map(normalizeStandings);
-    // Venue lane (V305): the division's override, else the org's timezone.
+    // Venue lane: the organisation's timezone (a division has none of its own).
     const [ss] = await sql<{ tz: string }[]>`
-      select coalesce(ss.tz, o.timezone, 'UTC') as tz
+      select coalesce(o.timezone, 'UTC') as tz
       from divisions d
-      left join schedule_settings ss on ss.division_id = d.id
       left join organizations o on o.id = d.org_id
       where d.id = ${division.id}`;
     return { standings, tz: ss?.tz ?? "UTC" };
@@ -1338,15 +1337,10 @@ export async function getPublicFixture(
           return { rt, variantRow };
         })(),
         (async () => {
-          // Task 9 — the division's own tz override (V305 venue lane; org
-          // timezone is `shell.org`'s own row, read separately since `PublicOrg`
-          // does not carry it — see `resolveVenueTz`'s doc comment for why venue
-          // tz is never inherited from a personal/browser lane).
+          // Task 9 — the organisation's timezone (venue lane; read separately since `PublicOrg` does not carry it —
+          // see `resolveVenueTz`'s doc comment for why venue tz is never inherited from a personal/browser lane).
           //
-          // Review 2026-09-09 (I3): the join itself now lives in `server/venue-tz.ts`,
-          // the single authority for WHICH columns the venue lane reads. The raw
-          // pair is still needed here (not just the resolved zone) because
-          // `loadMatchCentre` takes `orgTz` and `division.tz` separately.
+          // The join itself lives in `server/venue-tz.ts`, the single authority for WHICH column the venue lane reads.
           const tzRow = await venueTzRow(division.id);
           // The view row's own stage_id: the court-name lane adds names to the
           // row, it never moves it to another stage.
@@ -1370,7 +1364,6 @@ export async function getPublicFixture(
             { sportKey: division.sport_key, variantKey: division.variant_key, storedName: variantRow?.name ?? null, config: division.config },
             (key) => msgFor(locale, key),
           ),
-          tz: tzRow?.division_tz ?? null,
           youth: division.youth ?? false,
           playerNameDisplay: division.player_name_display ?? null,
         },
@@ -1386,16 +1379,16 @@ export async function getPublicFixture(
         realtime: rt?.realtime === true,
         matchCentre,
         // Stream overlay Task 0 — "one zone per fixture", resolved through the
-        // TS authority `resolveVenueTz` (lib/tz.ts:44) off the SAME `tzRow`
+        // TS authority `resolveVenueTz` (lib/tz.ts) off the SAME `tzRow`
         // Task 9 already reads above, rather than a second query or a second
-        // `coalesce(ss.tz, o.timezone, 'UTC')` SQL mirror. (getPublicDivision
+        // `coalesce(o.timezone, 'UTC')` SQL mirror. (getPublicDivision
         // splices that mirror inline only because a string helper cannot go
-        // into a postgres.js tagged template; here both columns are in hand.)
+        // into a postgres.js tagged template; here the column is in hand.)
         //
         // NEVER `pickTimezone` and never the `seazn_tz` cookie: a London-based
         // organiser can run an event in Malaga, and the overlay is watched by
         // an audience in neither.
-        venueTz: resolveVenueTz(tzRow?.division_tz, tzRow?.org_tz),
+        venueTz: resolveVenueTz(tzRow?.org_tz),
         stageName: stageRow?.name ?? null,
         externalPlay: await loadPublicExternalPlay(fixtureId),
         parts,

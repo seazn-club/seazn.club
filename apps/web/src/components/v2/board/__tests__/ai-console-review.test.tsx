@@ -57,7 +57,7 @@ function schedule(plan: AiPlanResponse): string {
   const state: AiConsoleState = { ...initialAiConsoleState, step: "schedule", schedulePlan: plan };
   return renderToStaticMarkup(
     <DictProvider dict={enDict as unknown as Dict} locale="en">
-      <ScheduleStep
+      <ScheduleStep tz="UTC"
         state={state}
         dispatch={() => {}}
         msg={(k, v) => format(k as string, v as Record<string, string | number> | undefined)}

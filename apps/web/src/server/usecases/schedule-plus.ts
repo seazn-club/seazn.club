@@ -1,4 +1,5 @@
 import "server-only";
+import { divisionMatchLengths } from "@/lib/stage-match-length";
 // Constraints-v2 extras (Jul3/04 §4, §6): bulk shift (undoable) and the
 // pre-publish wait-time report. Deterministic solver work only.
 import { z } from "zod";
@@ -126,11 +127,16 @@ export async function shiftDivisionSchedule(
  *  before publish (16 Sep). Derived read model; all plans. */
 export async function divisionScheduleReport(auth: AuthCtx, divisionId: string) {
   return withTenant(auth.orgId, async (tx) => {
-    const [division] = await tx`select 1 from divisions where id = ${divisionId}`;
+    const [division] = await tx<
+      { sport_key: string; variant_key: string; config: { matchMinutes?: number; stageMatchMinutes?: Record<string, number> } | null }[]
+    >`
+      select d.sport_key, d.variant_key, ss.config
+      from divisions d
+      left join schedule_settings ss on ss.division_id = d.id
+      where d.id = ${divisionId}`;
     if (!division) throw new HttpError(404, "division not found");
-    const [settings] = await tx<{ config: { matchMinutes?: number } }[]>`
-      select config from schedule_settings where division_id = ${divisionId}`;
-    const matchMinutes = settings?.config?.matchMinutes ?? 30;
+    // A match lasts as long as its stage says (a stage can have a length of its own).
+    const lengths = divisionMatchLengths(division.config, division);
     // P9 cutover: court_id, not the frozen court_label — see
     // shiftDivisionSchedule above, same `Assignment.court`-is-an-id reasoning.
     // scheduleReport() (engine, below) never reads Assignment.court, so this
@@ -138,10 +144,10 @@ export async function divisionScheduleReport(auth: AuthCtx, divisionId: string) 
     // for consistency with every other Assignment producer in this file/repo
     // rather than leaving a stale-column read live in a shared engine type.
     const rows = await tx<{
-      id: string; court_id: string | null; scheduled_at: string;
+      id: string; stage_id: string; court_id: string | null; scheduled_at: string;
       home_entrant_id: string | null; away_entrant_id: string | null;
     }[]>`
-      select id, court_id, scheduled_at::text as scheduled_at,
+      select id, stage_id, court_id, scheduled_at::text as scheduled_at,
              home_entrant_id, away_entrant_id
       from fixtures
       where division_id = ${divisionId} and scheduled_at is not null`;
@@ -151,7 +157,7 @@ export async function divisionScheduleReport(auth: AuthCtx, divisionId: string) 
         fixtureId: f.id,
         court: f.court_id ?? "",
         startAt: start,
-        endAt: start + matchMinutes * MS_PER_MIN,
+        endAt: start + lengths.of(f.stage_id) * MS_PER_MIN,
         entrants: [f.home_entrant_id, f.away_entrant_id].filter((e): e is string => e !== null),
         people: [],
       };

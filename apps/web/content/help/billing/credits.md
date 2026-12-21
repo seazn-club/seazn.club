@@ -1,11 +1,11 @@
 ---
 title: AI credits
-description: AI scheduling and AI officials spend AI credits from your organisation's wallet. Each month brings a grant that does not roll over; packs you buy never expire.
+description: AI scheduling spends AI credits from your organisation's wallet. Each month brings a grant that does not roll over; packs you buy never expire.
 order: 5
 related: scheduling/ai-credits, billing/match-credits, billing/plans, billing/groups
 ---
 
-AI scheduling and AI officials spend **AI credits**. They work on every plan. Your plan decides how many credits arrive each month, and you can buy packs on top.
+AI scheduling spends **AI credits**. It works on every plan. Your plan decides how many credits arrive each month, and you can buy packs on top.
 
 ## Open your AI wallet
 

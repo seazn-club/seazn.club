@@ -89,3 +89,12 @@ describe("TeamSearch (#239)", () => {
     expect(input(island.tree()).value).toBe("Blue Blazer");
   });
 });
+
+describe("TeamSearch follows the entrant noun (review of Task 17)", () => {
+  it("a field of players is searched as players, pairs as pairs, a mix as entrants; teams keep the old words", () => {
+    const placeholder = (noun?: "team" | "player" | "pair" | "entrant") =>
+      renderToStaticMarkup(<TeamSearch options={options} selected={null} onSelect={() => {}} dict={en as Dict} {...(noun ? { noun } : {})} />).match(/placeholder="([^"]*)"/)![1];
+    expect(["team", "player", "pair", "entrant"].map((n) => placeholder(n as never))).toEqual(["Find your team…", "Find a player…", "Find a pair…", "Find an entrant…"]);
+    expect(placeholder(), "a caller that does not say is a team field").toBe("Find your team…");
+  });
+});

@@ -5,9 +5,11 @@ import {
   addEntrantsViaApi,
   createStageAndGenerate,
   divisionPath,
+  openBoardAdvanced,
   seedVenueWithCourts,
   upcomingUtcDay,
 } from "./helpers";
+import { dismissConsent, freshOrg, waitForHydration } from "./directory-kit";
 
 // T15 — the three solver actions on the schedule board, driven through the
 // UI against the real engine. (Named `z3-auto-schedule.spec.ts` until the z3
@@ -85,6 +87,7 @@ const BUSY_BACKOFF_MS = 4_000;
 
 interface FixtureRow {
   id: string;
+  round_no: number;
   scheduled_at: string | null;
   court_id: string | null;
   schedule_locked?: boolean;
@@ -185,6 +188,8 @@ const CONFIRM_TESTID: Record<string, string> = {
 
 async function runSolver(page: Page, divisionId: string, testid: string): Promise<Locator> {
   await page.goto(await divisionPath(page.request, divisionId, "/schedule?tab=board"));
+  // The three solver actions sit behind the board's Advanced control.
+  await openBoardAdvanced(page);
   const button = page.getByTestId(testid);
   await expect(button).toBeVisible({ timeout: 30_000 });
   const strip = page.getByTestId("schedule-result-strip");
@@ -438,6 +443,7 @@ test.describe("Auto-schedule confirm gate (#pins-ui)", () => {
     for (const id of fixtureIds) before.set(id, slotKey(await getFixture(request, id)));
 
     await page.goto(await divisionPath(page.request, divisionId, "/schedule?tab=board"));
+    await openBoardAdvanced(page);
     const autoButton = page.getByTestId("schedule-auto");
     await expect(autoButton).toBeVisible({ timeout: 30_000 });
 
@@ -465,6 +471,7 @@ test.describe("Auto-schedule confirm gate (#pins-ui)", () => {
     const { divisionId, lockedId, lockedBefore } = await seedLockedBoard(request, "GateContinue");
 
     await page.goto(await divisionPath(page.request, divisionId, "/schedule?tab=board"));
+    await openBoardAdvanced(page);
     const autoButton = page.getByTestId("schedule-auto");
     await expect(autoButton).toBeVisible({ timeout: 30_000 });
 
@@ -494,6 +501,40 @@ test.describe("Auto-schedule confirm gate (#pins-ui)", () => {
     expect(slotKey(lockedAfter)).toBe(slotKey(lockedBefore));
     expect(lockedAfter.schedule_locked).toBe(true);
   });
+});
+
+/**
+ * Task 23 — a locked match in the LAST round, at the very start, leaves the earlier rounds almost no room: a league plays
+ * its rounds in order, so none of them may start after it, and nothing is placed before the start. The run used to say "no
+ * slot where round 1 can finish before ...". It now says which match is locked and when, and the summary counts the locked
+ * match as scheduled. Only a browser proves the join: the server puts `blocked_by_lock` on each left-out match, the hook
+ * turns it into the sentence, and the board shows the line.
+ */
+test("a locked last-round match at the start: the run names that match and its time", async ({ page, request }) => {
+  const { divisionId, stageId, fixtureIds, courts } = await seedBoard(request, "LockedBlocks");
+  const rows = await Promise.all(fixtureIds.map((id) => getFixture(request, id)));
+  const lastRound = Math.max(...rows.map((r) => r.round_no));
+  const locked = rows.find((r) => r.round_no === lastRound)!;
+  // At the start of the day, on the second court, and locked: nothing can come before it.
+  const placed = await apiJson(request, `/api/v1/stages/${stageId}/schedule/apply`, "POST", {
+    assignments: [{ fixture_id: locked.id, scheduled_at: START, court_id: courts[1]!.id }],
+    source: "manual",
+  });
+  expect(placed.status).toBe(200);
+  expect((await apiJson(request, `/api/v1/fixtures/${locked.id}`, "PATCH", { schedule_locked: true })).status).toBe(200);
+
+  await page.goto(await divisionPath(page.request, divisionId, "/schedule?tab=board"));
+  await openBoardAdvanced(page);
+  await page.getByTestId("schedule-auto").click();
+  await page.getByTestId("schedule-rebuild-confirm").click();
+
+  // The one place this spec asserts copy: the line IS the thing under test. The two earlier rounds are four matches.
+  const line = page.getByTestId("board-error");
+  await expect(line).toContainText("4 matches were left out of this run.", { timeout: 45_000 });
+  await expect(line).toContainText(" is locked on ");
+  await expect(line).toContainText(" at 09:00, and the rounds have to be played in order, so the earlier rounds cannot all fit.");
+  // The summary strip and the line agree: six matches, four left out, and the locked one counts as scheduled.
+  await expect(page.getByTestId("schedule-result-strip")).toContainText("2 / 6");
 });
 
 /**
@@ -535,6 +576,7 @@ test("the toolbar renders one action set, aimed at the picked stage", async ({ p
   expect(secondGen.status, "second stage generated").toBeLessThan(300);
 
   await page.goto(await divisionPath(page.request, divisionId, "/schedule?tab=board"));
+  await openBoardAdvanced(page);
 
   // ONE of each action, whatever the stage count.
   for (const id of ["schedule-auto", "schedule-reflow", "schedule-polish"]) {
@@ -630,4 +672,131 @@ test("a refused apply names the fixtures it clashed with, in the 409 envelope", 
   // changed" for a refusal on the first stage it tries.
   const second = await getFixture(request, fixtureIds[1]!);
   expect(second.scheduled_at).not.toBe(when);
+});
+
+// A FRESH org, so "two venues" is exactly two: the shared Pro org holds a venue for every spec that ever seeded courts.
+test.describe("Auto-schedule with several venues and no court picked", () => {
+  test.use({ storageState: { cookies: [], origins: [] } });
+
+  /** A fresh organisation with two venues, a four-entrant division of six matches and no court picked. */
+  async function seedChoice(page: Page) {
+    await freshOrg(page, "autocourts");
+    await dismissConsent(page);
+    const request = page.request;
+
+    const comp = await apiJson<{ id: string }>(request, "/api/v1/competitions", "POST", {
+      ends_on: "2030-12-31",
+      name: `Choice ${TAG}`,
+      visibility: "private",
+    });
+    const div = await apiJson<{ id: string }>(request, `/api/v1/competitions/${comp.data!.id}/divisions`, "POST", {
+      name: "Choice",
+      sport_key: "generic",
+      variant_key: "score",
+      config: { points: { w: 3, d: 1, l: 0 }, progressScore: false },
+    });
+    const divisionId = div.data!.id;
+    await addEntrantsViaApi(request, divisionId, ["Ash", "Brook", "Clay", "Dune"]);
+    const { fixtureIds } = await createStageAndGenerate(request, divisionId);
+    expect(fixtureIds.length).toBe(6);
+
+    const north = await seedVenueWithCourts(request, ["North 1", "North 2"], { venueName: "North Hall" });
+    const south = await seedVenueWithCourts(request, ["South 1"], { venueName: "South Hall" });
+    const settingsUrl = `/api/v1/divisions/${divisionId}/schedule-settings`;
+    const put = await apiJson(request, settingsUrl, "PUT", {
+      tz: "UTC",
+      config: {
+        startAt: START,
+        matchMinutes: SLOT_MIN,
+        gapMinutes: 0,
+        courts: [], // none picked
+        perEntrantMinRest: 0,
+        blackouts: [],
+        sessionWindows: [],
+      },
+    });
+    expect(put.status).toBe(200);
+    return { request, divisionId, fixtureIds, north, south, settingsUrl };
+  }
+
+  test("asks for courts in the confirmation, saves the choice, then plays only on that court", async ({ page }) => {
+    const { request, divisionId, fixtureIds, north, south, settingsUrl } = await seedChoice(page);
+    await page.goto(await divisionPath(request, divisionId, "/schedule?tab=board"));
+    await openBoardAdvanced(page);
+    const button = page.getByTestId("schedule-auto");
+    await expect(button).toBeVisible({ timeout: 30_000 });
+    await button.click();
+
+    // The confirmation says what it will use, and, with two venues and nothing picked, asks before it runs.
+    const dialog = page.getByTestId("schedule-rebuild");
+    await expect(dialog).toBeVisible({ timeout: 10_000 });
+    const summary = dialog.getByTestId("auto-schedule-summary");
+    await expect(summary).toContainText("30-minute matches");
+    await expect(summary).toContainText("09:00");
+    const confirm = page.getByTestId("schedule-rebuild-confirm");
+    await expect(confirm).toBeDisabled();
+
+    const picker = dialog.getByTestId("auto-schedule-court-picker");
+    await waitForHydration(picker);
+    await picker.getByTestId("court-search").fill("South 1"); // searching opens the venue that holds it
+    const option = picker.locator(`[data-testid="court-option"][data-court-id="${south.courts[0]!.id}"]`);
+    await option.click();
+    await expect(option).toHaveAttribute("aria-pressed", "true");
+    await expect(confirm).toBeEnabled();
+
+    await confirm.click();
+    await expect(page.getByTestId("schedule-result-strip")).toBeVisible({ timeout: 45_000 });
+    await expect(button).toBeEnabled({ timeout: 45_000 });
+
+    // The choice was saved with the division, and every match landed on that one court.
+    const saved = await apiJson<{ config: { courts: string[] } }>(request, settingsUrl);
+    expect(saved.data!.config.courts).toEqual([south.courts[0]!.id]);
+    const after = await Promise.all(fixtureIds.map((id) => getFixture(request, id)));
+    expect(after.every((f) => f.scheduled_at !== null)).toBe(true);
+    expect(new Set(after.map((f) => f.court_id))).toEqual(new Set([south.courts[0]!.id]));
+    expect(north.courts.map((c) => c.id)).not.toContain(after[0]!.court_id);
+  });
+
+  // Task 14 (#98): the confirmation's picker adds a court that does not exist yet, picks it at once, and Continue
+  // saves and plays on it.
+  test("adds a court in the confirmation, it is picked at once, and the run plays only on it", async ({ page }) => {
+    const { request, divisionId, fixtureIds, south, settingsUrl } = await seedChoice(page);
+    await page.goto(await divisionPath(request, divisionId, "/schedule?tab=board"));
+    await openBoardAdvanced(page);
+    const button = page.getByTestId("schedule-auto");
+    await expect(button).toBeVisible({ timeout: 30_000 });
+    await button.click();
+
+    const dialog = page.getByTestId("schedule-rebuild");
+    await expect(dialog).toBeVisible({ timeout: 10_000 });
+    const confirm = page.getByTestId("schedule-rebuild-confirm");
+    await expect(confirm).toBeDisabled();
+
+    const picker = dialog.getByTestId("auto-schedule-court-picker");
+    await waitForHydration(picker);
+    await picker.getByTestId("court-search").fill("South Hall"); // searching opens the venue
+    await picker.locator(`[data-testid="court-add"][data-venue-id="${south.venueId}"]`).click();
+    // Escape in the name box closes the box, not the window around it.
+    await picker.getByTestId("court-add-name").press("Escape");
+    await expect(picker.getByTestId("court-add-name")).toBeHidden();
+    await expect(dialog).toBeVisible();
+    await picker.locator(`[data-testid="court-add"][data-venue-id="${south.venueId}"]`).click();
+    await picker.getByTestId("court-add-name").fill("South 2");
+    await picker.getByTestId("court-add-submit").click();
+
+    const added = picker.getByTestId("court-option").filter({ hasText: "South 2" });
+    await expect(added).toHaveAttribute("aria-pressed", "true");
+    await expect(confirm).toBeEnabled();
+    const addedId = (await added.getAttribute("data-court-id"))!;
+
+    await confirm.click();
+    await expect(page.getByTestId("schedule-result-strip")).toBeVisible({ timeout: 45_000 });
+    await expect(button).toBeEnabled({ timeout: 45_000 });
+
+    const saved = await apiJson<{ config: { courts: string[] } }>(request, settingsUrl);
+    expect(saved.data!.config.courts).toEqual([addedId]);
+    const after = await Promise.all(fixtureIds.map((id) => getFixture(request, id)));
+    expect(after.every((f) => f.scheduled_at !== null)).toBe(true);
+    expect(new Set(after.map((f) => f.court_id))).toEqual(new Set([addedId]));
+  });
 });

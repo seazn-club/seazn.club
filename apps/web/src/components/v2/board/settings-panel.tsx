@@ -5,7 +5,7 @@
 // times: the auto pass and validator already refuse slots outside them, the
 // panel just never offered the knob.
 //
-// EVERY ABSOLUTE TIME HERE IS ON THE VENUE CLOCK (`orgTz`, #448), never the
+// EVERY ABSOLUTE TIME HERE IS ON THE ORGANISATION'S CLOCK (`orgTz`, #448), never the
 // browser's. `startAt`, the end DATE and the play-hours expansion are all read
 // out of and written back into instants through `@/lib/zoned-datetime`, which
 // takes the zone explicitly. It used to be `new Date(localInput)` /
@@ -27,6 +27,7 @@ import {
   zonedDateTimeInput,
 } from "@/lib/zoned-datetime";
 import { boardMovable, type BoardConfig } from "./types";
+import { StageMatchLengths, hasStageLengthBlock } from "./stage-match-lengths";
 import { DateTimeField } from "@/components/v2/shared/datetime-field";
 import { Tip } from "@/components/ui/tip";
 import { useMsg, useLocale } from "@/components/i18n/dict-provider";
@@ -36,6 +37,7 @@ import { venueNounOf, venueWords } from "@/lib/venue";
 // below. `venues` is fetched server-side (`listVenues`) and threaded down —
 // see the component's own header for why it isn't fetched client-side here.
 import { CourtMultiPicker, flattenCourts } from "@/components/v2/shared/court-multi-picker";
+import { useCourtPickerCopy } from "@/components/v2/shared/court-picker-copy";
 // P9: BOARD-side Venue — no calendar (see court-multi-picker.tsx).
 import type { Venue } from "@/components/v2/shared/court-multi-picker";
 // D2 capacity pre-check (design doc bench-product-value/designs/2026-08-13-
@@ -186,6 +188,8 @@ export function StandaloneScheduleSettings(props: {
   orgTz: string;
   /** The parent competition's own dates. See {@link SettingsPanel}. */
   competitionWindow?: CompetitionWindow;
+  /** The division's stages, in order: one "Different length for a stage" row each (see {@link SettingsPanel}). */
+  stages?: readonly { id: string; name: string }[];
   /** D2 capacity pre-check: the division's own fixtures, EVERY status — this
    *  panel filters to movable itself (see {@link SettingsPanel}'s doc
    *  comment). Optional so no OTHER caller of this wrapper breaks; omitted,
@@ -233,15 +237,6 @@ export function StandaloneScheduleSettings(props: {
   );
 }
 
-/** Localized tab label for the Courts tab, same pattern as
- *  `HealthTabLabel` (health-panel.tsx) — a tiny client leaf so the page
- *  component (no request scope in its own test harness) never has to
- *  resolve a locale itself just to label one tab. */
-export function CourtsTabLabel() {
-  const msg = useMsg();
-  return <>{msg("schedule.courts.tabLabel")}</>;
-}
-
 /**
  * The court picker, on its own tab next to Constraints — split out of
  * {@link SettingsPanel} so picking which courts a division's auto-scheduler
@@ -255,6 +250,7 @@ export function CourtsPanel({
   divisionId,
   config,
   canEdit,
+  constraintsAllowed,
   venueCap = "Court",
   venues = [],
   onSaved,
@@ -263,6 +259,7 @@ export function CourtsPanel({
   divisionId: string;
   config: BoardConfig;
   canEdit: boolean;
+  constraintsAllowed: boolean;
   venueCap?: string;
   venues?: Venue[];
   onSaved: () => void;
@@ -272,10 +269,11 @@ export function CourtsPanel({
   const [courts, setCourts] = useState<string[]>([...config.courts]);
   const [saving, setSaving] = useState(false);
   // The sport's playing-area noun in the reader's language, from the dictionary (`venueCap` is the English label the
-  // schedule page hands down; `venueNounOf` maps it back onto the closed noun set). `removeVenue` ("Remove {venue} {n}")
-  // reads the singular, lowercase, as one court's own name; `venuesLabel` is a heading ("{venue}" alone), so the
-  // CAPITALISED plural ("Pitches", "Velden"); `venuesDesc` reads the lowercase plural mid-sentence.
-  const words = venueWords(msg, venueNounOf(venueCap));
+  // schedule page hands down; `venueNounOf` maps it back onto the closed noun set). The picker's own words come from
+  // `useCourtPickerCopy`, which reads the same noun.
+  // The plan's limit on courts, the same one the division builder and the Auto-schedule window apply.
+  const courtLimit = constraintsAllowed ? undefined : 1;
+  const pickerCopy = useCourtPickerCopy(venueNounOf(venueCap), { count: courts.length, max: courtLimit });
 
   async function save() {
     setSaving(true);
@@ -296,26 +294,16 @@ export function CourtsPanel({
 
   return (
     <section className="card space-y-6 p-5">
-      {/* No separate heading here — `CourtMultiPicker` already renders
-          `label`/`description` itself (court-multi-picker.tsx:290-291); a
-          second copy above it duplicated the same two lines on screen. */}
+      {/* No separate heading here: the picker draws its own two ("in use" and "Pick ..."). */}
       <div className="sm:max-w-[calc(50%-0.5rem)]">
         <CourtMultiPicker
           venues={venues}
           value={courts}
           onChange={setCourts}
           disabled={!canEdit}
-          label={msg("boardset.venuesLabel", { venue: words.pluralCap })}
-          description={msg("boardset.venuesDesc", { venue: words.plural })}
-          emptyTitle={msg("courtPicker.emptyTitle")}
-          emptyBody={msg("courtPicker.emptyBody")}
-          directoryLinkLabel={msg("courtPicker.directoryLink")}
-          selectedLabel={msg("courtPicker.selected", { n: courts.length })}
-          noneSelectedLabel={msg("courtPicker.noneSelected")}
-          unknownCourtLabel={msg("courtPicker.unknownCourt")}
-          moveUpLabel={msg("venues.court.moveUp")}
-          moveDownLabel={msg("venues.court.moveDown")}
-          removeLabelFor={(n) => msg("boardset.removeVenue", { venue: words.singular, n })}
+          maxSelected={courtLimit}
+          canAddCourt={canEdit}
+          {...pickerCopy}
         />
       </div>
 
@@ -337,6 +325,7 @@ export function StandaloneCourtsSettings(props: {
   divisionId: string;
   config: BoardConfig;
   canEdit: boolean;
+  constraintsAllowed: boolean;
   venueCap?: string;
   venues?: Venue[];
 }) {
@@ -379,6 +368,7 @@ export function SettingsPanel({
   onSaved,
   onError,
   fixtures = [],
+  stages = [],
   viewerPlan,
 }: {
   divisionId: string;
@@ -386,6 +376,10 @@ export function SettingsPanel({
   canEdit: boolean;
   constraintsAllowed: boolean;
   venueCap?: string;
+  /** The division's stages, in order. With two or more (or one that has a stored length), the Match length field carries a
+   *  "Different length for a stage" block (a stage with a length of its own plays at it; an empty row uses the division's).
+   *  Optional: omitted, the block is not drawn and a save leaves the stored stage lengths as they are. */
+  stages?: readonly { id: string; name: string }[];
   /** Org venues with nested courts (`listVenues` shape, venues.ts) — feeds
    *  the court multi-picker (P9 scope item 5) below. Defaulted to `[]`
    *  rather than required: several existing test call sites construct this
@@ -441,6 +435,11 @@ export function SettingsPanel({
   );
   const [endAt, setEndAt] = useState(config.endAt ? zonedDateInput(config.endAt, orgTz) : "");
   const [matchMinutes, setMatchMinutes] = useState(config.matchMinutes);
+  // The stage lengths as drafted: only stages this division still has (the server drops any other id on save as well).
+  const [stageMinutes, setStageMinutes] = useState<Record<string, number>>(() =>
+    Object.fromEntries(stages.flatMap((s) => (config.stageMatchMinutes != null && Object.hasOwn(config.stageMatchMinutes, s.id) ? [[s.id, config.stageMatchMinutes[s.id]!]] : []))),
+  );
+  const [stageMinutesInvalid, setStageMinutesInvalid] = useState(false);
   const [gapMinutes, setGapMinutes] = useState(config.gapMinutes);
   const [rest, setRest] = useState(config.perEntrantMinRest);
   // Courts: real `courts.id` uuids picked from the org's own court list (P9
@@ -449,6 +448,9 @@ export function SettingsPanel({
   // — this stays live on any OTHER caller (the competition board's inline
   // mount, division-builder wizard) that still wants courts on this same card.
   const [courts, setCourts] = useState<string[]>([...config.courts]);
+  // The plan's limit on courts, the same one the division builder and the Auto-schedule window apply.
+  const courtLimit = constraintsAllowed ? undefined : 1;
+  const pickerCopy = useCourtPickerCopy(venueNounOf(venueCap), { count: courts.length, max: courtLimit });
   const [saving, setSaving] = useState(false);
   const [hoursError, setHoursError] = useState<string | null>(null);
   // Prefill only when the stored windows are a uniform daily pattern —
@@ -601,6 +603,8 @@ export function SettingsPanel({
     } else if (!customWindows) {
       sessionWindows = [];
     }
+    // A stage length that is not a whole number of minutes is already marked on its row: nothing is sent over it.
+    if (stageMinutesInvalid) return;
     setSaving(true);
     try {
       // No `tz` key (V305): the venue timezone is an ORGANISATION setting now
@@ -615,6 +619,11 @@ export function SettingsPanel({
             startAt: startIso,
             endAt: endIso,
             matchMinutes,
+            // Only when the block was drawn: a cleared block sends no key at all, so the stored entries go. A draft entry counts too:
+            // a one-stage division keeps its box for the rest of the visit after clearing it, and what is typed there is saved.
+            ...(hasStageLengthBlock(stages, config.stageMatchMinutes) || Object.keys(stageMinutes).length > 0
+              ? { stageMatchMinutes: Object.keys(stageMinutes).length > 0 ? stageMinutes : undefined }
+              : {}),
             gapMinutes,
             perEntrantMinRest: rest,
             // `showCourts=false` (division schedule page): courts are edited
@@ -733,10 +742,20 @@ export function SettingsPanel({
           )}
           <span className="mt-0.5 block text-xs text-slate-400">{msg("boardset.playHoursHint")}</span>
         </fieldset>
-        <label className="block">
-          <span className="label">{msg("boardset.matchLength")}</span>
-          <input data-testid="settings-match-minutes" type="number" min={1} max={1440} inputMode="numeric" value={matchMinutes} onChange={(e) => setMatchMinutes(Number(e.target.value) || 30)} className="input w-full" disabled={!canEdit} />
-        </label>
+        <div className="block">
+          <label className="block">
+            <span className="label">{msg("boardset.matchLength")}</span>
+            <input data-testid="settings-match-minutes" type="number" min={1} max={1440} inputMode="numeric" value={matchMinutes} onChange={(e) => setMatchMinutes(Number(e.target.value) || 30)} className="input w-full" disabled={!canEdit} />
+          </label>
+          <StageMatchLengths
+            stages={stages}
+            divisionMinutes={matchMinutes}
+            value={stageMinutes}
+            onChange={setStageMinutes}
+            onInvalidChange={setStageMinutesInvalid}
+            disabled={!canEdit}
+          />
+        </div>
         <label className="block">
           <span className="label">{msg("boardset.gap")}</span>
           <input data-testid="settings-gap-minutes" type="number" min={0} inputMode="numeric" value={gapMinutes} onChange={(e) => setGapMinutes(sanitizeNonNegativeInt(e.target.value))} className="input w-full" disabled={!canEdit} />
@@ -793,17 +812,9 @@ export function SettingsPanel({
             value={courts}
             onChange={setCourts}
             disabled={!canEdit}
-            label={msg("boardset.venuesLabel", { venue: words.pluralCap })}
-            description={msg("boardset.venuesDesc", { venue: words.plural })}
-            emptyTitle={msg("courtPicker.emptyTitle")}
-            emptyBody={msg("courtPicker.emptyBody")}
-            directoryLinkLabel={msg("courtPicker.directoryLink")}
-            selectedLabel={msg("courtPicker.selected", { n: courts.length })}
-            noneSelectedLabel={msg("courtPicker.noneSelected")}
-            unknownCourtLabel={msg("courtPicker.unknownCourt")}
-            moveUpLabel={msg("venues.court.moveUp")}
-            moveDownLabel={msg("venues.court.moveDown")}
-            removeLabelFor={(n) => msg("boardset.removeVenue", { venue: words.singular, n })}
+            maxSelected={courtLimit}
+            canAddCourt={canEdit}
+            {...pickerCopy}
           />
         </div>
       )}

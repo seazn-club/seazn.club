@@ -13,9 +13,11 @@
 // own production `onClick`.
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { ReactElement, ReactNode } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
 import { propsOf, renderIsland, walk } from "@/components/__tests__/_hook-harness";
 import type { BoardDivision, BoardFixture, BoardStage } from "../board/types";
 import { StagePicker, StagePickerMarkup, type StagePickerProps } from "../board/stage-picker";
+import { AdvancedToolsPanel } from "../board/advanced-tools-panel";
 
 const nav = vi.hoisted(() => ({ refresh: vi.fn(), replace: vi.fn(), push: vi.fn(), search: "" }));
 
@@ -98,6 +100,7 @@ const FIXTURES: BoardFixture[] = [
 
 const SETTINGS = {
   tz: "Europe/London",
+  orgTz: "Europe/London",
   config: {
     startAt: "2026-08-01T09:00:00.000Z",
     endAt: "2026-08-01T18:00:00.000Z",
@@ -128,7 +131,6 @@ const baseProps = (stages: BoardStage[] = TWO_STAGES): BoardProps =>
     currency: "usd",
     competitionStart: "2026-08-01",
     competitionEnd: "2026-08-02",
-    officialsWithBlackout: 0,
     competition: { id: "c1", divisionSettings: { d1: SETTINGS } },
   }) as unknown as BoardProps;
 
@@ -475,5 +477,92 @@ describe("the stage selector is a target chip with a grouped menu on the comp bo
       .filter((el) => typeof propsOf(el).children === "string")
       .map((el) => propsOf(el).children as string);
     expect(captions).not.toContain("Division");
+  });
+});
+
+/**
+ * The bulk scheduling tools sit behind ONE closed Advanced control (2026-12-06).
+ * The panel owns its own open state, so the harness cannot open it; what the
+ * board decides — and what is pinned here — is which controls it puts INSIDE the
+ * panel's children and which it leaves outside, and that each testid still
+ * renders exactly once.
+ */
+describe("the bulk tools sit behind the Advanced control", () => {
+  const BULK = [
+    "schedule-reflow",
+    "schedule-polish",
+    "board-ai-schedule",
+    "board-shift-back",
+    "board-shift-forward",
+  ];
+  const panelOf = (tree: ReactElement[]) => {
+    const panels = tree.filter((el) => el.type === AdvancedToolsPanel);
+    expect(panels, "one Advanced control").toHaveLength(1);
+    return panels[0]!;
+  };
+  const insideOf = (panel: ReactElement) => walk(propsOf(panel).children as ReactNode);
+  const testIdsIn = (els: ReactElement[]) =>
+    els.map((el) => propsOf(el)["data-testid"]).filter((id): id is string => typeof id === "string");
+
+  // Only the competition page passes `competition`; the division page does not.
+  const divisionBoardProps = (): BoardProps => ({ ...baseProps(), competition: undefined }) as BoardProps;
+
+  it("division board, a stage with a match on it: every bulk tool is inside, none outside", () => {
+    const tree = renderIsland(ScheduleBoard, divisionBoardProps()).tree();
+    const panel = panelOf(tree);
+    const inside = testIdsIn(insideOf(panel));
+
+    for (const id of ["schedule-auto", ...BULK]) {
+      expect(inside, `${id} inside the panel`).toContain(id);
+      expect(allWithProp(tree, "data-testid", id), `${id} renders once`).toHaveLength(1);
+    }
+    expect(propsOf(panel).label).toBe("Advanced");
+    expect(String(propsOf(panel).warning)).toContain("Times you set by hand can change unless the match is locked.");
+  });
+
+  // What a confirm dialog says: its body, rendered to text. The body is plain paragraphs, so no provider is needed.
+  const bodyText = (dialog: ReactElement) => renderToStaticMarkup(<>{propsOf(dialog).children as ReactNode}</>);
+
+  it("the whole-day shift asks first with the day's match count, and a solver dialog warns about a hand-timed match", async () => {
+    // FIXTURES holds one scheduled, unlocked, hand-timed match, on the day the board opens on.
+    const island = renderIsland(ScheduleBoard, divisionBoardProps());
+    const patches = () => net.calls.filter((c) => c.method === "PATCH");
+
+    await (propsOf(withProp(island.tree(), "data-testid", "board-shift-forward")).onClick as () => void)();
+    const shiftDialog = withProp(island.tree(), "testId", "board-shift");
+    expect(propsOf(shiftDialog).open).toBe(true);
+    expect(bodyText(shiftDialog)).toContain("1 match on");
+    expect(bodyText(shiftDialog)).toContain("15 minutes later.");
+    expect(patches(), "asking moves nothing").toHaveLength(0);
+
+    await (propsOf(shiftDialog).onConfirm as () => void)();
+    await flush();
+    expect(patches().map((c) => c.url)).toStrictEqual(["/api/v1/fixtures/f1"]);
+
+    await (propsOf(withProp(island.tree(), "data-testid", "schedule-reflow")).onClick as () => void)();
+    expect(bodyText(withProp(island.tree(), "testId", "schedule-reflow-confirm"))).toContain(
+      "1 match you timed by hand is not locked and may move.",
+    );
+  });
+
+  it("competition board: the bulk tools are inside", () => {
+    const comp = {
+      ...baseProps([
+        { id: "s1", division_id: "d1", name: "League", kind: "round_robin", ordinal: 1 },
+        { id: "s2", division_id: "d2", name: "League", kind: "round_robin", ordinal: 1 },
+      ] as unknown as BoardStage[]),
+      divisions: [
+        ...DIVISIONS,
+        { id: "d2", name: "Under 14s", slug: "u14", status: "active", seq: 5, schedule_locked: false },
+      ],
+      activeEntrantCounts: { d1: 2, d2: 2 },
+      competition: { id: "c1", divisionSettings: { d1: SETTINGS, d2: SETTINGS } },
+    } as unknown as BoardProps;
+    const tree = renderIsland(ScheduleBoard, comp, expandBoard).tree();
+    const inside = testIdsIn(insideOf(panelOf(tree)));
+
+    for (const id of ["schedule-reflow", "schedule-polish", "board-ai-schedule"]) {
+      expect(inside, `${id} inside the panel`).toContain(id);
+    }
   });
 });

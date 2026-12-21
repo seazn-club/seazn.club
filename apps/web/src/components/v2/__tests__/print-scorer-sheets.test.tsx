@@ -1,6 +1,6 @@
-// Scorer sheets §4.4 — the organiser's print control, driven through its REAL
-// state with the hook harness (no jsdom here): what the day picker opens at,
-// what one click POSTs, what a refusal shows, and what reaches the downloader.
+// Scorer sheets §4.4 — the organiser's print control (a "Print scoring QR sheets" button and the pop-up it opens), driven through its
+// REAL state with the hook harness (no jsdom here): what the day picker opens at, what Download POSTs, what a refusal shows, and
+// what reaches the downloader. The pop-up is the house `ConfirmDialog`: Download is its confirm, Close its cancel.
 // The route it POSTs to is Task 8's; `fetch` is stubbed with that route's
 // contract (200 application/pdf + a content-disposition filename; refusals in
 // the v1 envelope `{ ok:false, error:{ code, message } }`).
@@ -10,6 +10,7 @@ import { propsOf, renderIsland } from "@/components/__tests__/_hook-harness";
 import en from "@/dictionaries/en/ui.json";
 
 import { PrintScorerSheets } from "@/components/v2/print-scorer-sheets";
+import { ConfirmDialog } from "@/components/v2/confirm-dialog";
 
 const EN = en as Record<string, string>;
 
@@ -20,11 +21,19 @@ const base: Parameters<typeof PrintScorerSheets>[0] = {
   // Deliberately NOT the first option: a picker that opens at days[0] must
   // fail the "opens at" case rather than pass it by coincidence.
   defaultDay: "2026-09-24",
+  courts: [],
 };
 const flush = async () => {
   for (let i = 0; i < 5; i++) await new Promise((r) => setImmediate(r));
 };
-const click = (tree: ReactElement[]) => (propsOf(byTestId(tree, "print-sheets-submit")!).onClick as () => void)();
+/** The pop-up: the house dialog, found by its root test id. */
+const dialog = (tree: ReactElement[]) => {
+  const el = tree.find((e) => e.type === ConfirmDialog);
+  if (!el) throw new Error("no pop-up in the tree");
+  return propsOf(el);
+};
+/** Download is the pop-up's confirm. */
+const click = (tree: ReactElement[]) => (dialog(tree).onConfirm as () => void)();
 const pick = (tree: ReactElement[], value: string) =>
   (propsOf(byTestId(tree, "print-sheets-day")!).onChange as (e: { target: { value: string } }) => void)({
     target: { value },
@@ -36,21 +45,20 @@ const pdf = () =>
   });
 const sentBody = (fetchFn: ReturnType<typeof vi.fn>) =>
   JSON.parse((fetchFn.mock.calls[0]![1] as RequestInit).body as string) as { date: string };
-/** A refusal must hand the button BACK: enabled, and saying "Print" again —
+/** A refusal must hand the button BACK: enabled, and saying "Download" again —
  *  not stuck on "Preparing…" with nothing in flight. */
 const expectIdle = (island: { tree: () => ReactElement[]; text: () => string }) => {
-  expect(propsOf(byTestId(island.tree(), "print-sheets-submit")!).disabled).toBe(false);
-  expect(propsOf(byTestId(island.tree(), "print-sheets-submit")!).children).toBe(EN["sheets.print"]);
-  expect(island.text()).not.toContain(EN["sheets.preparing"]);
+  expect(dialog(island.tree()).busy).toBe(false);
+  expect(dialog(island.tree()).confirmLabel).toBe(EN["sheets.download"]);
 };
 
 afterEach(() => vi.unstubAllGlobals());
 
 describe("PrintScorerSheets (scorer sheets §4.4)", () => {
-  it("empty case: no printable days → no control at all", () => {
+  it("empty case: no printable days → no button at all", () => {
     const island = renderIsland(PrintScorerSheets, { ...base, days: [], defaultDay: null });
     expect(island.tree()).toEqual([]);
-    expect(byTestId(island.tree(), "print-sheets")).toBeUndefined();
+    expect(byTestId(island.tree(), "print-sheets-open")).toBeUndefined();
   });
 
   it("each half of the empty case stands alone: no days, or no default day, renders nothing", () => {
@@ -61,7 +69,7 @@ describe("PrintScorerSheets (scorer sheets §4.4)", () => {
 
   it("the picker OPENS AT the default day, not the first option", () => {
     const island = renderIsland(PrintScorerSheets, base);
-    expect(byTestId(island.tree(), "print-sheets")).toBeDefined();
+    expect(byTestId(island.tree(), "print-sheets-open")).toBeDefined();
     expect(propsOf(byTestId(island.tree(), "print-sheets-day")!).value).toBe("2026-09-24");
   });
 
@@ -91,6 +99,38 @@ describe("PrintScorerSheets (scorer sheets §4.4)", () => {
     );
     expect(download).toHaveBeenCalledWith(expect.any(Blob), "s-2026-09-24.pdf");
     expect(await (download.mock.calls[0]![0] as Blob).text()).toBe("%PDF-");
+  });
+
+  it("the choices sit in a pop-up: closed on load, the button opens it, Download POSTs the day, and it stays open for the next sheet until Close", async () => {
+    const fetchFn = vi.fn(async () => pdf());
+    vi.stubGlobal("fetch", fetchFn);
+    const island = renderIsland(PrintScorerSheets, { ...base, download: vi.fn() });
+    const trigger = () => byTestId(island.tree(), "print-sheets-open")!;
+    // The words are the dictionary's, not typed here.
+    expect(island.text()).toContain(EN["sheets.print"]);
+    expect(dialog(island.tree()).title).toBe(EN["sheets.print"]);
+    expect(dialog(island.tree()).confirmLabel).toBe(EN["sheets.download"]);
+    expect(dialog(island.tree()).cancelLabel).toBe(EN["sheets.close"]);
+    expect(dialog(island.tree()).open).toBe(false);
+    expect(propsOf(trigger())["aria-expanded"]).toBe(false);
+    (propsOf(trigger()).onClick as () => void)();
+    expect(dialog(island.tree()).open).toBe(true);
+    expect(propsOf(trigger())["aria-expanded"]).toBe(true);
+    click(island.tree());
+    await flush();
+    expect(sentBody(fetchFn)).toEqual({ date: "2026-09-24" });
+    expect(dialog(island.tree()).open, "a download leaves the pop-up open").toBe(true);
+    (dialog(island.tree()).onCancel as () => void)();
+    expect(dialog(island.tree()).open).toBe(false);
+  });
+
+  it("on the board's row the button says the short word, and the full name is still its accessible name, its tooltip and the pop-up's title", () => {
+    const island = renderIsland(PrintScorerSheets, { ...base, short: true });
+    const trigger = propsOf(byTestId(island.tree(), "print-sheets-open")!);
+    expect(island.text()).toContain(EN["sheets.printShort"]);
+    expect(trigger["aria-label"]).toBe(EN["sheets.print"]);
+    expect(trigger.title).toBe(EN["sheets.print"]);
+    expect(dialog(island.tree()).title).toBe(EN["sheets.print"]);
   });
 
   it("a response without a filename still saves, under the generic name", async () => {
@@ -132,23 +172,22 @@ describe("PrintScorerSheets (scorer sheets §4.4)", () => {
     const fetchFn = vi.fn(() => new Promise<Response>((r) => (release = r)));
     vi.stubGlobal("fetch", fetchFn);
     const island = renderIsland(PrintScorerSheets, { ...base, download: vi.fn() });
-    expect(propsOf(byTestId(island.tree(), "print-sheets-submit")!).disabled).toBe(false);
-    expect(island.text()).toContain("Print scorer sheets");
+    expect(dialog(island.tree()).busy).toBe(false);
+    expect(dialog(island.tree()).confirmLabel).toBe(EN["sheets.download"]);
     click(island.tree());
     await flush();
-    const submit = propsOf(byTestId(island.tree(), "print-sheets-submit")!);
-    expect(submit.disabled).toBe(true);
-    expect(island.text()).toContain("Preparing…");
-    // The harness calls onClick directly and so walks straight past
+    expect(dialog(island.tree()).busy).toBe(true);
+    expect(dialog(island.tree()).confirmLabel).toBe(EN["sheets.preparing"]);
+    // The harness calls onConfirm directly and so walks straight past
     // `disabled` — which is what makes this second tap a test of the
-    // handler's own in-flight guard. In a browser `disabled` stops it first;
-    // the assertion above pins that half.
+    // handler's own in-flight guard. In a browser `busy` disables the button
+    // first; the assertion above pins that half.
     click(island.tree());
     await flush();
     expect(fetchFn).toHaveBeenCalledTimes(1);
     release(pdf());
     await flush();
-    expect(propsOf(byTestId(island.tree(), "print-sheets-submit")!).disabled).toBe(false);
+    expect(dialog(island.tree()).busy).toBe(false);
     expect(fetchFn).toHaveBeenCalledTimes(1);
   });
 

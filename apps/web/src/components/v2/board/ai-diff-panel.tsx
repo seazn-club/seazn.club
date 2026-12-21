@@ -36,6 +36,7 @@ export function AiDiffPanel({
   onToggleExclude,
   entrantNames = {},
   courtNames = {},
+  tz,
 }: {
   plan: AiPlanResponse;
   /** The board's current fixtures (before the proposal) — powers the provenance. */
@@ -57,6 +58,9 @@ export function AiDiffPanel({
    *  Optional and additive: an id missing from the map — or the map itself
    *  missing — degrades to `courtPicker.unknownCourt`, never the bare id. */
   courtNames?: Record<string, string>;
+  /** The ORGANISATION's zone (`settings.orgTz`): a from/to time is read on it, never the browser's. Required, so a mount that
+   *  forgets it is a type error and not a quiet UTC. */
+  tz: string;
 }) {
   const msg = useMsg();
   const plural = usePlural();
@@ -83,7 +87,7 @@ export function AiDiffPanel({
   // (stale/deleted court) degrades to the same `courtPicker.unknownCourt`
   // text the rest of the app already uses for that case, never the bare id.
   const slot = (s: AiDiffSlot | { scheduled_at: string; court_label: string | null }): string => {
-    const time = timeLabel(s.scheduled_at);
+    const time = timeLabel(s.scheduled_at, tz);
     if (!s.court_label) return time;
     const label = courtNames[s.court_label] ?? msg("courtPicker.unknownCourt");
     return `${label} · ${time}`;

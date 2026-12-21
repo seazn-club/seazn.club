@@ -19,7 +19,7 @@ import { DEPARTED_STATUS_KEYS } from "@/lib/departed-status-keys";
 import { createDivision } from "@/server/usecases/divisions";
 import { createEntrants } from "@/server/usecases/entrants";
 import { startDivision } from "@/server/usecases/schedule";
-import { createStages, generateStageFixtures } from "@/server/usecases/stages";
+import { completeStage, createStages, generateStageFixtures } from "@/server/usecases/stages";
 import { tvStandingsOf } from "@/server/tv/standings";
 import { ORG_TZ, at, between, iso, place, setStatus, type Day } from "@/server/usecases/__tests__/_match-day-seed";
 import { createQuickMatchTvLink, revokeTvLink, type TvLink } from "../links";
@@ -178,7 +178,7 @@ describe.skipIf(!HAS_DB)("getCourtView: nextAt, the time of the match up next (6
     expect(first.state).toBe("upnext");
     expect(first.match!.fixtureId, "the earliest today").toBe(early.id);
     expect(first.nextAt, "an absolute instant").toBe(iso(20));
-    expect(first.timeZone, "the organisation's zone (the seed's), no venue zone set").toBe(ORG_TZ);
+    expect(first.timeZone, "the organisation's zone (the seed's)").toBe(ORG_TZ);
     expect(await getCourtView(link.code, at(0)), "a second read is the same answer").toEqual(first);
 
     await start(day, early.id, 21);
@@ -202,7 +202,7 @@ describe.skipIf(!HAS_DB)("getCourtView: nextAt, the time of the match up next (6
     expect([today.nextAt, today.timeZone]).toEqual([iso(60), ORG_TZ]);
   });
 
-  it("the zone is the division's own and the gate reads the same one: 11:00Z is today in Amsterdam and the next day in Auckland (UTC+13 in November)", async () => {
+  it("the zone is the organisation's and the gate reads the same one: 11:00Z is today in Amsterdam and the next day in Auckland (UTC+13 in November)", async () => {
     const day = await seedDay();
     const { p1, p2, p3 } = pairsOf(day);
     const justToday = between(day.comp, p1, p2);
@@ -219,25 +219,6 @@ describe.skipIf(!HAS_DB)("getCourtView: nextAt, the time of the match up next (6
     const nz2 = await getCourtView(link.code, at(0));
     expect(nz2.match!.fixtureId).toBe(justToday.id);
     expect([nz2.nextAt, nz2.timeZone]).toEqual([iso(30), "Pacific/Auckland"]);
-  });
-
-  it("two divisions on one court, each in its own zone: the time comes with the zone of the match it belongs to", async () => {
-    const day = await seedDay();
-    const { p1, p2 } = pairsOf(day);
-    const first = between(day.comp, p1, p2);
-    await place(day, first.id, 30, day.courts.c1);
-    const [badminton] = await badmintonFixtures(day.auth, day.comp.id, day.courts.c1);
-    await place(day, badminton!.id, 10, day.courts.c1);
-    await setZone(day.comp.divisionId, "Asia/Kolkata");
-    const link = await courtLink(day, day.courts.c1);
-    // The badminton match is earlier (10:10Z) and has no zone of its own: the organisation's. Kolkata is the generic division's.
-    const view = await getCourtView(link.code, at(0));
-    expect(view.match!.fixtureId).toBe(badminton!.id);
-    expect([view.nextAt, view.timeZone]).toEqual([iso(10), ORG_TZ]);
-    await finish(badminton!.id);
-    const view2 = await getCourtView(link.code, at(0));
-    expect(view2.match!.fixtureId).toBe(first.id);
-    expect([view2.nextAt, view2.timeZone]).toEqual([iso(30), "Asia/Kolkata"]);
   });
 
   it("the wall: each idle cell carries its own next match's time and zone, a live cell and a finished one carry none; each cell equals its court's own read", async () => {
@@ -572,7 +553,22 @@ describe.skipIf(!HAS_DB)("getCourtView: the standings table when the court's day
     const nameOf = (id: string) => day.comp.pairs.find((p) => p.id === id)!.name;
     const byStoredRank = [...stored].sort((a, b) => (a.rank ?? 99) - (b.rank ?? 99));
     expect(view.standings!.rows.map((r) => r.name)).toEqual(byStoredRank.map((r) => nameOf(r.entrantId)));
-    expect(view.standings!.rows.map((r) => r.rank)).toEqual(byStoredRank.map((r) => String(r.rank)));
+    // Four sides level on every step, split only by the seed, in a stage still being played: all four are joint first (owner, 2026-12-16;
+    // a complete stage reads 1, 2, 3, 4 - `standings.test.ts`).
+    expect(view.standings!.rows.map((r) => r.rank)).toEqual(["=1", "=1", "=1", "=1"]);
+  });
+
+  it("the same four level sides once the stage is complete read the real places 1, 2, 3, 4 (the stage's own status, owner 2026-12-16)", async () => {
+    const day = await seedDay();
+    await playRoundRobin(day, day.comp, day.courts.c1, 0, WINS, true);
+    const [before] = await sql<{ status: string }[]>`select status from stages where id = ${day.comp.stageId}`;
+    expect(before!.status, "premise: the stage is still being played").not.toBe("complete");
+    const link = await courtLink(day, day.courts.c1);
+    expect((await getCourtView(link.code, at(60))).standings!.rows.map((r) => r.rank)).toEqual(["=1", "=1", "=1", "=1"]);
+    await completeStage(day.auth, day.comp.stageId);
+    const [after] = await sql<{ status: string }[]>`select status from stages where id = ${day.comp.stageId}`;
+    expect(after!.status, "premise: the stage is complete").toBe("complete");
+    expect((await getCourtView(link.code, at(60))).standings!.rows.map((r) => r.rank)).toEqual(["1", "2", "3", "4"]);
   });
 
   it("at most eight rows, the top eight by rank, of a table of ten (and the wire says how many there were)", async () => {

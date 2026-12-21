@@ -12,8 +12,9 @@ const T11 = Date.parse("2026-08-10T11:00:00.000Z");
 
 const baseProps = {
   day: "2026-08-10",
+  tz: "UTC",
   slots: [T11],
-  slotMinutes: 30,
+  rowMinutes: 30 as const,
   fixtures: [],
   divisionNames: {},
   feedLabels: {},

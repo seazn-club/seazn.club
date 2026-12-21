@@ -60,7 +60,7 @@ const FIXTURE = {
   scheduled_at: null,
   // P9: `court_id` is the identity the board acts on; `court_label` is frozen.
   // These fixtures are cast `as unknown as BoardFixture`, so tsc cannot catch a
-  // missing field here — swapCourts silently matched nothing until this was set.
+  // missing field here — a court-keyed bulk move silently matched nothing until this was set.
   court_id: null,
   court_label: null,
   schedule_locked: false,
@@ -84,9 +84,9 @@ const SOLVER = {
 };
 
 /** The same card, already on the timetable — the shape every bulk tool needs
- *  before it will PATCH anything. `shiftDay` and `swapCourts` skip cards with no
+ *  before it will PATCH anything. `shiftDay` skips cards with no
  *  time, so a test using the unplaced fixture above would prove nothing about
- *  either of them. */
+ *  it. */
 const AT = "2026-08-05T10:00:00.000Z";
 const PLACED_FIXTURE = {
   ...FIXTURE,
@@ -247,19 +247,7 @@ describe("a board write clears the previous run's report", () => {
     expect(actions().lastRun).not.toBeNull();
     net.calls = [];
 
-    await actions().shiftDay(dayKey(AT), 15);
-
-    expect(patches()).toHaveLength(1);
-    expect(actions().lastRun).toBeNull();
-  });
-
-  it("swapCourts clears it", async () => {
-    const actions = drivePlaced();
-    await actions().autoRun("s1", "d1", false);
-    expect(actions().lastRun).not.toBeNull();
-    net.calls = [];
-
-    await actions().swapCourts(dayKey(AT), "1", "2");
+    await actions().shiftDay(dayKey(AT, "UTC"), 15, "UTC");
 
     expect(patches()).toHaveLength(1);
     expect(actions().lastRun).toBeNull();

@@ -1,13 +1,14 @@
 "use client";
 
-// AI schedule console (v4 Task 11): the docked four-step wizard over the two-
-// phase AI architect. Chrome mirrors the unscheduled tray / conflicts panel —
+// AI schedule console (v4 Task 11): the docked three-step wizard (ask, response,
+// apply) over the AI architect. Chrome mirrors the unscheduled tray / conflicts panel —
 // a right-docked panel on desktop, a bottom sheet on mobile — so it sits inside
 // the board's existing vocabulary. The one flourish that marks this surface as
 // "AI" is a restrained indigo→violet wash behind a sparkle; everything else is
 // the board's slate/purple system. The reducer (ai-console-state) owns the
 // state machine and gating; this component renders it and runs Phase A. Tasks
-// 12–16 flesh out the schedule / officials / apply step bodies.
+// 12–16 flesh out the schedule / apply step bodies. The officials step below is
+// switched off (`AI_OFFICIALS_STEP`).
 import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from "react";
 import { usePathname } from "next/navigation";
 import posthog from "posthog-js";
@@ -54,8 +55,10 @@ import { buildReviewRows } from "./ai-review";
 import { AiOfficialsReview, type OfficialsRosterEntry } from "./ai-officials-review";
 import type { AiConsoleFixture } from "./ai-diff";
 import {
+  AI_OFFICIALS_STEP,
   aiConsoleReducer,
   aiErrorKey,
+  aiSteps,
   aiUndoErrorKey,
   aiUndoErrorText,
   applyErrorKey,
@@ -98,8 +101,6 @@ export interface AiBriefContext {
   /** Entrants the SERVER prices on: this division's, `status not in
    *  ('withdrawn','disqualified')` (usecases/schedule-ai/). */
   activeEntrants: number;
-  /** Officials with at least one blackout date (M in "N officials, M with …"). */
-  officialsWithBlackout: number;
 }
 
 /** The fixture fields `inScope` reads — a structural subset of BoardFixture. */
@@ -323,8 +324,6 @@ export function useAiSchedulingEnabled(): boolean {
   return !disabled;
 }
 
-const STEPS: AiStep[] = ["brief", "schedule", "officials", "apply"];
-
 /** The officials policy the console runs Phase B with when the division has no
  *  saved one (none is persisted today — see the `officialsPolicy` prop). Mirrors
  *  the officials panel's auto-assign defaults ({ roles: ["referee"], … }) so the
@@ -384,6 +383,7 @@ export function AiConsole({
   onPulse,
   entrantNames = {},
   courtNames = {},
+  tz,
   viewerPlan,
 }: {
   divisionId: string;
@@ -417,6 +417,9 @@ export function AiConsole({
    *  `court_label` field actually carries. Optional/additive, same
    *  degrade-to-`courtPicker.unknownCourt` rule as a miss in the map. */
   courtNames?: Record<string, string>;
+  /** The ORGANISATION's zone (`settings.orgTz`): every time the proposal shows is read on it, never the browser's. Required, so a
+   *  mount that forgets it is a type error and not a quiet UTC. */
+  tz: string;
   /** A saved officials AssignPolicy, if the division has one — sent with the run
    *  for a dry coverage preview (§2). No persisted policy source exists today
    *  (the officials/auto flow composes it ad-hoc from unsaved UI state), so the
@@ -464,11 +467,11 @@ export function AiConsole({
   // Phase B (officials) wishes — a separate list so switching steps never mixes
   // the two phases' chips.
   const [officialsWishes, setOfficialsWishes] = useState<OfficialsWish[]>([]);
-  // Fetched once on open (design/v4/03): officials roster size (pre-flight) and
-  // the last AI-sourced apply (recall strip). Neither bloats the board payload.
-  // Full roster (id + display name) — the pre-flight count, the officials-grid
-  // name resolution, and the "{official} only …" wish picker all read it. Kept
-  // out of the board's initial payload; fetched once on open (gap 15).
+  // Fetched once on open (design/v4/03): the officials roster and the last
+  // AI-sourced apply (recall strip). Neither bloats the board payload.
+  // Full roster (id + display name) — the (switched-off) officials step's grid
+  // name resolution and its "{official} only …" wish picker read it. Kept out
+  // of the board's initial payload; fetched once on open (gap 15).
   const [roster, setRoster] = useState<OfficialsRosterEntry[] | null>(null);
   const [lastRun, setLastRun] = useState<AiLastResult | null>(null);
   // The division's current full scheduling config (incl. constraints, which the
@@ -478,9 +481,11 @@ export function AiConsole({
   const [settings, setSettings] = useState<{ config: ScheduleConfig; tz: string } | null>(null);
   useEffect(() => {
     let cancelled = false;
-    apiV1<{ id: string; display_name: string; role_keys: string[] }[]>("/api/v1/officials")
-      .then((r) => !cancelled && setRoster(r.map((o) => ({ id: o.id, name: o.display_name }))))
-      .catch(() => !cancelled && setRoster([]));
+    if (AI_OFFICIALS_STEP) {
+      apiV1<{ id: string; display_name: string; role_keys: string[] }[]>("/api/v1/officials")
+        .then((r) => !cancelled && setRoster(r.map((o) => ({ id: o.id, name: o.display_name }))))
+        .catch(() => !cancelled && setRoster([]));
+    }
     apiV1<AiLastResult>(`/api/v1/divisions/${divisionId}/schedule/ai-last`)
       .then((r) => !cancelled && setLastRun(r))
       .catch(() => {});
@@ -491,7 +496,6 @@ export function AiConsole({
       cancelled = true;
     };
   }, [divisionId]);
-  const rosterCount = roster?.length ?? null;
 
   // Apply step (Task 15): the in-flight flag drives the button spinner without
   // touching the run state (so `busy`'s plan-run gating stays independent); the
@@ -540,11 +544,8 @@ export function AiConsole({
     constraintsSet: brief.constraintsSet,
     movable: brief.movableFixtures.length,
     pinned: brief.pinned,
-    officials: rosterCount,
-    officialsBlackout: brief.officialsWithBlackout,
     settingsHref: `${pathname}?tab=settings`,
     courtsHref: `${pathname}?tab=courts`,
-    officialsHref: `${pathname}?tab=officials`,
   };
   // Instruction that produced the on-screen proposal — lets a refine turn send
   // the right `prior.instruction` when it round-trips the previous assignments.
@@ -838,6 +839,7 @@ export function AiConsole({
           officials,
           excludedFixtureIds: state.excludedFixtures,
           suggestions,
+          tz,
         });
       } catch {
         // `stagesApplied` deliberately UNSET: applyAiPlans returns outcomes
@@ -896,6 +898,7 @@ export function AiConsole({
       // The officials audit line records the brief the assignments came from.
       state.officialsPriorInstruction,
       state.schedulePlan,
+      tz,
     ],
   );
 
@@ -974,6 +977,7 @@ export function AiConsole({
           onPulse={(ids) => onPulseRef.current?.(ids)}
           entrantNames={entrantNames}
           courtNames={courtNames}
+          tz={tz}
         />
       )}
       {state.step === "officials" && (
@@ -1005,6 +1009,7 @@ export function AiConsole({
           }}
           onPulse={(ids) => onPulseRef.current?.(ids)}
           courtNames={courtNames}
+          tz={tz}
         />
       )}
       {state.step === "apply" && (
@@ -1070,7 +1075,8 @@ export function AiConsole({
 }
 
 // ------------------------------------------------------------------ stepper
-function Stepper({
+/** Exported for the render tests: what the organiser sees along the top. */
+export function Stepper({
   state,
   onGoto,
   msg,
@@ -1088,9 +1094,10 @@ function Stepper({
   // Downstream steps are only reachable once a proposal exists (reducer-gated);
   // reflect that in the affordance so a disabled dot never lies.
   const reachable = (step: AiStep) => step === "brief" || state.schedulePlan !== null;
+  const steps = aiSteps();
   return (
     <ol className="flex items-center" aria-label={msg("board.ai.stepperAria")}>
-      {STEPS.map((step, i) => {
+      {steps.map((step, i) => {
         const current = state.step === step;
         const done = !current && stepDone(state, step);
         const canGo = reachable(step) && !current;
@@ -1125,7 +1132,7 @@ function Stepper({
                 {labels[step]}
               </span>
             </button>
-            {i < STEPS.length - 1 && (
+            {i < steps.length - 1 && (
               <span
                 aria-hidden
                 className={`mx-1 h-px flex-1 self-start mt-3.5 ${done ? "bg-teal-300" : "bg-slate-200"}`}
@@ -1458,6 +1465,7 @@ export function ScheduleStep({
   onPulse,
   entrantNames = {},
   courtNames = {},
+  tz,
 }: {
   state: AiConsoleState;
   dispatch: (a: Parameters<typeof aiConsoleReducer>[1]) => void;
@@ -1476,6 +1484,9 @@ export function ScheduleStep({
   /** Court id -> display label — P9 review wave 1, finding 4. Threaded
    *  straight through to `AiDiffPanel`; see `AiConsole`'s own doc. */
   courtNames?: Record<string, string>;
+  /** The ORGANISATION's zone (`settings.orgTz`): every time the proposal shows is read on it, never the browser's. Required, so a
+   *  mount that forgets it is a type error and not a quiet UTC. */
+  tz: string;
 }) {
   const plan = state.schedulePlan;
   const { events, flaggedIds } = useMemo(
@@ -1507,6 +1518,7 @@ export function ScheduleStep({
         onToggleExclude={(fixtureId) => dispatch({ type: "TOGGLE_EXCLUDE", fixtureId })}
         entrantNames={entrantNames}
         courtNames={courtNames}
+        tz={tz}
       />
 
       {/* Everything the run flagged, could not place, or assumed — one card,
@@ -1526,15 +1538,9 @@ export function ScheduleStep({
       <div className="flex flex-wrap gap-2 pt-1">
         <button
           type="button"
-          onClick={() => dispatch({ type: "GOTO_STEP", step: "officials" })}
-          className="btn btn-primary px-3 py-1.5 text-xs"
-        >
-          {msg("board.ai.next.officials")}
-        </button>
-        <button
-          type="button"
+          data-next-step="apply"
           onClick={() => dispatch({ type: "GOTO_STEP", step: "apply" })}
-          className="btn btn-ghost px-3 py-1.5 text-xs"
+          className="btn btn-primary px-3 py-1.5 text-xs"
         >
           {msg("board.ai.next.apply")}
         </button>
@@ -1574,6 +1580,7 @@ export function OfficialsStep({
   onAdopt,
   onPulse,
   courtNames = {},
+  tz,
 }: {
   state: AiConsoleState;
   dispatch: (a: Parameters<typeof aiConsoleReducer>[1]) => void;
@@ -1595,6 +1602,9 @@ export function OfficialsStep({
    *  legacy name (P9 review wave 3, finding #10). Optional/defaulted to
    *  `{}`, matching ScheduleStep's own `courtNames`. */
   courtNames?: Record<string, string>;
+  /** The ORGANISATION's zone (`settings.orgTz`): every time the proposal shows is read on it, never the browser's. Required, so a
+   *  mount that forgets it is a type error and not a quiet UTC. */
+  tz: string;
 }) {
   const placements = (state.schedulePlan?.proposal ?? []).map((p) => ({
     fixture_id: p.fixture_id,
@@ -1616,6 +1626,7 @@ export function OfficialsStep({
       busy={busy}
       traceNonce={traceNonce}
       courtNames={courtNames}
+      tz={tz}
       error={state.run === "error" ? state.error : null}
       instruction={state.officialsInstruction}
       // The second spend path's instruction, so the card can ask the server's
@@ -1637,8 +1648,8 @@ export function OfficialsStep({
 
 // -------------------------------------------------------------- apply step
 // The chained accept (Task 15): a "what applies" recap, the checked-by-default
-// rule-suggestions checklist, then the three commit paths — apply schedule +
-// officials, apply schedule only, or discard. The orchestration + outcome live
+// rule-suggestions checklist, then apply or discard (apply schedule only; with an
+// officials draft in hand, also apply schedule + officials). The orchestration + outcome live
 // in the parent (doApply / applyAiPlans); this step renders the pre-apply, the
 // stale-board recovery (re-run as refine), the error, and the applied states.
 /** How many blocking fixtures the refusal lists before folding the rest into a
@@ -1757,12 +1768,15 @@ export function ApplyStep({
           <span aria-hidden className="h-2 w-2 rounded-full bg-teal-500" />
           {msg("board.ai.apply.willSchedule", { n: scheduleCount })}
         </p>
-        <p className="flex items-center gap-1.5 text-xs text-slate-700">
-          <span aria-hidden className={`h-2 w-2 rounded-full ${officialsCount > 0 ? "bg-teal-500" : "bg-slate-300"}`} />
-          {officialsCount > 0
-            ? msg("board.ai.apply.willOfficials", { n: officialsCount })
-            : msg("board.ai.apply.noOfficials")}
-        </p>
+        {/* Only a draft from the (switched-off) officials step can put a line
+            here, so a run that is just ask, response, apply never mentions
+            officials. */}
+        {officialsCount > 0 && (
+          <p className="flex items-center gap-1.5 text-xs text-slate-700">
+            <span aria-hidden className="h-2 w-2 rounded-full bg-teal-500" />
+            {msg("board.ai.apply.willOfficials", { n: officialsCount })}
+          </p>
+        )}
         <p className="pt-0.5 text-[11px] text-slate-500">{msg("board.ai.apply.hint")}</p>
       </div>
 
@@ -1847,7 +1861,7 @@ export function ApplyStep({
         <button
           type="button"
           disabled={applying || scheduleCount === 0}
-          onClick={() => onApply(true, [...ticked])}
+          onClick={() => onApply(officialsCount > 0, [...ticked])}
           className="ai-run inline-flex items-center justify-center gap-2 rounded-lg bg-gradient-to-br from-violet-600 to-indigo-600 px-4 py-2 text-sm font-semibold text-white shadow-sm transition hover:brightness-110 disabled:cursor-not-allowed disabled:opacity-50"
         >
           {applying ? (
@@ -1858,18 +1872,20 @@ export function ApplyStep({
           ) : (
             <>
               <span aria-hidden>✦</span>
-              {msg("board.ai.apply.both")}
+              {officialsCount > 0 ? msg("board.ai.apply.both") : msg("board.ai.apply.schedule")}
             </>
           )}
         </button>
-        <button
-          type="button"
-          disabled={applying || scheduleCount === 0}
-          onClick={() => onApply(false, [...ticked])}
-          className="btn btn-ghost px-3 py-1.5 text-xs disabled:opacity-50"
-        >
-          {msg("board.ai.apply.scheduleOnly")}
-        </button>
+        {officialsCount > 0 && (
+          <button
+            type="button"
+            disabled={applying || scheduleCount === 0}
+            onClick={() => onApply(false, [...ticked])}
+            className="btn btn-ghost px-3 py-1.5 text-xs disabled:opacity-50"
+          >
+            {msg("board.ai.apply.scheduleOnly")}
+          </button>
+        )}
         <button
           type="button"
           disabled={applying}
@@ -1883,7 +1899,8 @@ export function ApplyStep({
   );
 }
 
-// The applied success state: a teal confirmation with the officials outcome, then
+// The applied success state: a teal confirmation (with the officials outcome when
+// officials were part of the apply), then
 // the save-point banner whose Undo restores the before-ai checkpoint in one tap.
 function AppliedState({
   outcome,
@@ -1896,12 +1913,14 @@ function AppliedState({
   undoing: boolean;
   msg: ReturnType<typeof useMsg>;
 }) {
-  const officialsNote: MessageKey =
+  // Said only when officials were part of the apply; a plain schedule apply
+  // has nothing to add.
+  const officialsNote: MessageKey | null =
     outcome?.officials === "applied"
       ? "board.ai.apply.officialsApplied"
       : outcome?.officials === "error"
         ? "board.ai.apply.officialsError"
-        : "board.ai.apply.officialsSkipped";
+        : null;
   return (
     <div className="space-y-3">
       <div className="rounded-lg border border-teal-200 bg-teal-50 px-3 py-2.5">
@@ -1909,7 +1928,7 @@ function AppliedState({
           <span aria-hidden>✓</span>
           {msg("board.ai.applied")}
         </p>
-        <p className="mt-0.5 text-xs text-teal-700">{msg(officialsNote)}</p>
+        {officialsNote && <p className="mt-0.5 text-xs text-teal-700">{msg(officialsNote)}</p>}
       </div>
       {outcome?.checkpointId && (
         <div className="flex items-center gap-2 rounded-lg border border-slate-200 bg-slate-50/70 px-3 py-2">

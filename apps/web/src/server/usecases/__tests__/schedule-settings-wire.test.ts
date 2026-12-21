@@ -7,13 +7,12 @@
 // exactly { division_id, config, tz, updated_at }.
 //
 // The INTERNAL settings object (`ScheduleSettingsOut`, what `loadSettings`
-// returns) carries TWO zones one letter apart — `displayTz` (rendering) and
-// `orgTz` (the governing clock, #397/#448). Renaming the internal display field
-// is a good idea; renaming the PUBLIC key along with it is a breaking change
-// that nothing else in this repo would catch — the pages read `.tz` off the
-// same object and would simply follow the rename. This suite is the tripwire:
-// it fails if either boundary function stops emitting `tz`, starts emitting an
-// extra field, or stops putting the DISPLAY zone in it.
+// returns) names the zone `orgTz` (#397/#448); the PUBLIC key is `tz`. Renaming
+// the public key along with the internal one is a breaking change that nothing
+// else in this repo would catch — the pages read `.tz` off the same object and
+// would simply follow the rename. This suite is the tripwire: it fails if
+// either boundary function stops emitting `tz`, starts emitting an extra field,
+// or stops putting the ORGANISATION's zone in it.
 //
 // Real Postgres required; skipped without DATABASE_URL (CI runs them).
 import { afterAll, describe, expect, it } from "vitest";
@@ -52,8 +51,8 @@ function makeConfig(courts: string[]) {
   };
 }
 
-/** Org zone and division zone must DIFFER, or "tz carries the display zone"
- *  and "tz carries the governing zone" agree and the assertion is vacuous. */
+/** Org zone and the zone an old division row holds must DIFFER, or "tz carries the organisation's zone" and "tz carries the
+ *  stored one" agree and the assertion is vacuous. */
 const ORG_TZ = "Europe/London";
 const DIVISION_TZ = "Europe/Madrid";
 
@@ -74,8 +73,7 @@ async function seedOrg(): Promise<AuthCtx> {
   return { orgId, via: "session", userId: null, role: "owner", keyId: null };
 }
 
-/** A division pinned to its own zone — the case where display and governing
- *  zones disagree, which is the whole reason the two fields exist. */
+/** A division whose old `schedule_settings` row still holds another zone — it is not read. */
 async function seedDivision(auth: AuthCtx): Promise<{ divisionId: string; courts: string[] }> {
   const competition = await createCompetition(auth, {
     ends_on: "2030-12-31",
@@ -123,13 +121,12 @@ describe.skipIf(!HAS_DB)("schedule-settings wire contract", () => {
     expect(Object.keys(wire).sort()).toEqual(WIRE_KEYS);
   });
 
-  it("`tz` carries the DISPLAY zone, not the governing org zone", async () => {
+  it("`tz` carries the organisation's zone, not the one an old division row holds", async () => {
     const auth = await seedOrg();
     const { divisionId, courts } = await seedDivision(auth);
 
-    // The division overrides; the org is elsewhere. `tz` is the override.
-    expect((await getScheduleSettings(auth, divisionId)).tz).toBe(DIVISION_TZ);
-    expect((await putScheduleSettings(auth, divisionId, { config: makeConfig(courts) })).tz).toBe(DIVISION_TZ);
+    expect((await getScheduleSettings(auth, divisionId)).tz).toBe(ORG_TZ);
+    expect((await putScheduleSettings(auth, divisionId, { config: makeConfig(courts) })).tz).toBe(ORG_TZ);
   });
 
   it("round-trips through the ScheduleSettings response schema unchanged", async () => {

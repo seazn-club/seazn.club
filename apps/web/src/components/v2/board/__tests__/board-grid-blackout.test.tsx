@@ -12,8 +12,9 @@ const T1130 = Date.parse("2026-08-10T11:30:00.000Z");
 
 const baseProps = {
   day: "2026-08-10",
+  tz: "UTC",
   slots: [T11, T1130],
-  slotMinutes: 30,
+  rowMinutes: 30 as const,
   courts: ["Court 1", "Court 2"],
   fixtures: [],
   divisionNames: {},
@@ -97,20 +98,18 @@ describe("BoardGrid blackout zones", () => {
     expect(button).toContain('tabindex="0"');
   });
 
-  it("catches a blackout mid-match on a gapped board, not just mid-slot (regression)", () => {
-    // `slotMinutes` is the DISPLAY lattice — gcd(matchMinutes, gapMinutes) —
-    // never a match's real duration. A 30-minute match with a 10-minute gap
-    // renders on a 10-minute slotMinutes grid, but a fixture PLACED at 11:00
-    // still runs the full 11:00-11:30, not just 11:00-11:10. A blackout
-    // starting 10 minutes into that real span (11:10-11:40) must still
-    // hatch the 11:00 row — checking only against slotMinutes would miss it
+  it("catches a blackout mid-match on a fine grid, not just mid-row (regression)", () => {
+    // `rowMinutes` is how a row is DRAWN — never a match's real duration. A 30-minute match
+    // drawn on 10-minute rows and PLACED at 11:00 still runs the full 11:00-11:30, not just
+    // 11:00-11:10. A blackout starting 10 minutes into that real span (11:10-11:40) must still
+    // hatch the 11:00 row — checking only against rowMinutes would miss it
     // (overlaps([11:00,11:10), [11:10,11:40)) is false; the match's real
     // window, [11:00,11:30), does overlap it).
     const html = renderToStaticMarkup(
       <BoardGrid
         {...baseProps}
         slots={[T11]}
-        slotMinutes={10}
+        rowMinutes={10}
         matchMinutes={30}
         blackouts={[{ from: "2026-08-10T11:10:00.000Z", to: "2026-08-10T11:40:00.000Z" }]}
       />,

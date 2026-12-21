@@ -18,6 +18,7 @@ import { dayKeyInTz } from "@seazn/engine/scheduling/tz";
 import { useLocaleOrDefault, useMsg, useMsgPlural } from "@/components/i18n/dict-provider";
 import { dayLabel, dayLabelLong } from "@/lib/day-label";
 import { isResultMissing, isUnscheduledFixture } from "@/lib/division-phase";
+import { matchLengths } from "@/lib/stage-match-length";
 import { isCatchUpRoundExtKey } from "@/lib/roundrobin-late-entry";
 import {
   ROUND_SEQUENCE_STAGE_KINDS,
@@ -73,6 +74,9 @@ export type RunSheetKeepContext = {
   today: string;
   nowMs: number;
   matchMinutes: number;
+  /** A stage's own match length when it has one (`schedule_settings.config.stageMatchMinutes`): the grace is that of the
+   *  match's own stage, else `matchMinutes`. Absent: every stage uses `matchMinutes`. */
+  stageMatchMinutes?: Readonly<Record<string, number>> | null;
   streamStates?: Record<string, HoldState>;
   /** T16 — online chess boards (`listRunSheetOnlinePlay`, organisers only): a board HELD for the organiser owes its
    *  result even before its slot has run, so "Needs result" keeps it and counts it. */
@@ -82,17 +86,51 @@ export type RunSheetKeepContext = {
   kickoffs?: Record<string, string>;
   /** #281: the searched entrants. While set, a row is kept by WHO plays it, whatever chip is pressed. */
   searchIds?: ReadonlySet<string>;
+  /** Task 22: the round filter - a second axis beside the chips, like `stageId`: only the rows of this ONE stage's ONE round. Null or
+   *  absent: every round. The panel clears it while a name search is typed (the search reads the whole division). */
+  round?: RunSheetRoundPick | null;
 };
+
+/** The round a person picked in the Round filter: one stage's round (a round NUMBER alone is shared by every stage - group round 2 and
+ *  a knockout's final are both round 2). */
+export type RunSheetRoundPick = { stageId: string; round: number };
+
+/** The Round filter's options for one stage: its round numbers, each said as that stage's own round bars say it. */
+export type RoundFilterGroup = { stageId: string; stageName: string; options: { round: number; label: string }[] };
+
+/**
+ * The Round filter's options, a group per stage in the order the stages are given: every round a stage has (shipped rows and folded tallies),
+ * ascending, said as the stage's bars say it - `bracketRoundLabel` for a bracket stage ("Final", "Semi-finals"), "Round N" for the rest.
+ * A stage with no rounds has no group. A bracket label needs the stage's rows to name a round by its place; a round known only by its
+ * tally (folded) falls back to "Round N" there, which `bracketRoundLabel` does itself.
+ */
+export function roundFilterGroups(
+  msg: Msg,
+  stages: readonly RunSheetStageInfo[],
+  fixtures: readonly Pick<RunSheetFixture, "stage_id" | "round_no" | "lane" | "is_final" | "third_place" | "conditional" | "ext_key">[],
+  folded: readonly Pick<FoldedRunSheetRound, "stageId" | "round">[],
+): RoundFilterGroup[] {
+  return stages.flatMap((stage) => {
+    const own = fixtures.filter((f) => f.stage_id === stage.id);
+    const rounds = [...new Set([...own.map((f) => f.round_no), ...folded.filter((r) => r.stageId === stage.id).map((r) => r.round)])].sort((a, b) => a - b);
+    if (rounds.length === 0) return [];
+    const options = rounds.map((round) => ({
+      round,
+      label: BRACKET_STAGE_KINDS.has(stage.kind) ? bracketRoundLabel(msg, stage.kind, round, own) : msg("schedule.round", { n: round }),
+    }));
+    return [{ stageId: stage.id, stageName: stage.name, options }];
+  });
+}
 
 /** "Needs result": a match that STARTED, ran past its window and has no result (`isResultMissing`, division-phase.ts;
  *  a never-started match owes none — owner ruling 2026-11-26), or an online board held for the organiser (T16) — never
  *  an online board whose round is not opened (D12) — one predicate for the filter and its count. */
-function owesResult(f: RunSheetFixture, ctx: Pick<RunSheetKeepContext, "nowMs" | "matchMinutes" | "onlinePlay" | "kickoffs">): boolean {
+function owesResult(f: RunSheetFixture, ctx: Pick<RunSheetKeepContext, "nowMs" | "matchMinutes" | "stageMatchMinutes" | "onlinePlay" | "kickoffs">): boolean {
   if ((ctx.onlinePlay?.[f.id]?.held ?? null) !== null) return true;
   // D12: a board of an online round nobody has opened cannot be played yet, so its slot passing owes nothing.
   if (ctx.onlinePlay?.[f.id]?.unopened === true) return false;
   return isResultMissing(
-    { status: f.status, startedAt: ctx.kickoffs?.[f.id] ?? null, scheduledAt: f.scheduled_at, matchMinutes: ctx.matchMinutes },
+    { status: f.status, startedAt: ctx.kickoffs?.[f.id] ?? null, scheduledAt: f.scheduled_at, matchMinutes: matchLengths(ctx).of(f.stage_id) },
     ctx.nowMs,
   );
 }
@@ -127,14 +165,15 @@ function owesResult(f: RunSheetFixture, ctx: Pick<RunSheetKeepContext, "nowMs" |
 //
 // Module scope and exported: the sheet's one row test, read below and pinned directly by run-sheet-filters.test.tsx.
 export function runSheetKeeps(f: RunSheetFixture, filter: RunSheetFilter, ctx: RunSheetKeepContext): boolean {
-  const { stageId, tz, today, nowMs, matchMinutes } = ctx;
+  const { stageId, tz, today, nowMs, matchMinutes, stageMatchMinutes } = ctx;
   if (stageId !== null && f.stage_id !== stageId) return false;
+  if (ctx.round != null && (f.stage_id !== ctx.round.stageId || f.round_no !== ctx.round.round)) return false;
   // #281: a name search reads the whole division, over the chips (a chip press clears the search).
   const searched = ctx.searchIds;
   if (searched !== undefined) return [f.home_entrant_id, f.away_entrant_id].some((id) => id !== null && searched.has(id));
   if (filter === "all") return true;
   if (isBye(f)) return false;
-  if (filter === "needs_result") return owesResult(f, { nowMs, matchMinutes, onlinePlay: ctx.onlinePlay, kickoffs: ctx.kickoffs });
+  if (filter === "needs_result") return owesResult(f, { nowMs, matchMinutes, stageMatchMinutes, onlinePlay: ctx.onlinePlay, kickoffs: ctx.kickoffs });
   if (filter === "unscheduled") return isUnscheduledFixture({ status: f.status, scheduledAt: f.scheduled_at });
   // "today": a fixture with a stream up, and otherwise only a TIMED fixture landing on today's venue-zone day.
   if (ctx.streamStates?.[f.id] !== undefined) return true;
@@ -148,6 +187,7 @@ export function RunSheet({
   orgTz,
   nowMs,
   matchMinutes,
+  stageMatchMinutes,
   entrantNames,
   courtNames,
   venues,
@@ -178,6 +218,7 @@ export function RunSheet({
   search = null,
   searchRounds,
   showBoardNo,
+  round = null,
 }: {
   blocks: RunSheetBlock[];
   stages: RunSheetStageInfo[];
@@ -200,6 +241,9 @@ export function RunSheet({
    *  here would be a second authority for a number the page already owns,
    *  and the chip would silently disagree with the "Needs you" panel. */
   matchMinutes: number;
+  /** The division's `schedule_settings.config.stageMatchMinutes`: a stage with its own match length is overdue by that length, not
+   *  the division's. Optional: a division with no stage length of its own sends none. */
+  stageMatchMinutes?: Readonly<Record<string, number>> | null;
   entrantNames: Record<string, string>;
   /** W3 T15 ruling 2 — entrant id → status, threaded to every row (`RunSheetRow`'s own prop): a DISQUALIFIED entrant's
    *  cascade walkover is worded as the disqualification, never as a withdrawal. This component reads nothing off it. */
@@ -292,6 +336,8 @@ export function RunSheet({
   searchRounds?: (stageId: string, entrantIds: string[]) => Promise<RunSheetFixture[]>;
   /** #281: a board sport's rows say their board number. */
   showBoardNo?: boolean;
+  /** Task 22: the round filter (`RunSheetKeepContext.round`): only that stage's round is drawn, open, its rows loaded if the page folded it. */
+  round?: RunSheetRoundPick | null;
 }) {
   const msg = useMsg();
   const msgPlural = useMsgPlural();
@@ -352,7 +398,7 @@ export function RunSheet({
     stageId === null || loadRound === undefined
       ? []
       : (foldedRounds ?? [])
-          .filter((r) => r.stageId === stageId && roundToggled.get(r.round) === true && loadedRounds.get(r.round)?.from !== foldedRounds)
+          .filter((r) => r.stageId === stageId && (roundToggled.get(r.round) === true || (round !== null && round.stageId === r.stageId && round.round === r.round)) && loadedRounds.get(r.round)?.from !== foldedRounds)
           .map((r) => r.round);
   const wantedKey = wantedRounds.join(",");
   useEffect(() => {
@@ -460,8 +506,14 @@ export function RunSheet({
   // itself (`RunSheetRow`), and this component no longer restates it at all.
   // The row test lives at module scope (`runSheetKeeps`, above) — its filter semantics and ORDER are documented there.
   const keep = (f: RunSheetFixture): boolean =>
-    runSheetKeeps(f, filter, { stageId, tz, today, nowMs, matchMinutes, streamStates, onlinePlay, kickoffs, searchIds: search?.ids });
-  const noMatch = search === null ? null : msg("runsheet.search.none", { query: search.query });
+    runSheetKeeps(f, filter, { stageId, tz, today, nowMs, matchMinutes, stageMatchMinutes, streamStates, onlinePlay, kickoffs, searchIds: search?.ids, round });
+  // What hid every row: a typed search, or the round picked in the Round filter (never the status chip, which says "All" then).
+  const noMatch =
+    search !== null
+      ? msg("runsheet.search.none", { query: search.query })
+      : round != null
+        ? msg("runsheet.round.none")
+        : null;
 
   // Filter counts read over EVERY block's fixtures, unfiltered — a filter's
   // own count must not shrink just because it is the one currently selected.
@@ -767,7 +819,11 @@ export function RunSheet({
         all: section.fixtures as RunSheetFixture[],
         rows: (section.fixtures as RunSheetFixture[]).filter(keep),
       }))
-      .filter((section) => (section.folded !== null ? foldedRoundShows(section.folded, filter) : section.rows.length > 0));
+      .filter((section) =>
+        section.folded !== null
+          ? (round === null || (round.stageId === section.folded.stageId && round.round === section.round)) && foldedRoundShows(section.folded, filter)
+          : section.rows.length > 0,
+      );
     const searchPending = searchReads && answer === null && kept?.rows === undefined;
     const searchFailed = searchReads && answer?.failed === true;
     if (sections.length === 0 && !searchPending && !searchFailed) return null;
@@ -791,8 +847,8 @@ export function RunSheet({
     // round that holds it draws it under its bar instead of inside the hidden list.
     const latchMoves = new Map<number, boolean>();
     const opens = sections.map((section) => {
-      // #281: a searched round is open (a hit under a shut bar is not found) and latches nothing.
-      if (!withBars || searching) return true;
+      // #281: a searched round is open (a hit under a shut bar is not found) and latches nothing; so is the one round a person picked.
+      if (!withBars || searching || round !== null) return true;
       // A folded round starts shut: its rows are not here until it is opened.
       if (section.folded !== null) return roundToggled.get(section.round) ?? false;
       const was = roundLatch.get(section.round);
@@ -819,7 +875,7 @@ export function RunSheet({
                   title={msg("schedule.round", { n: section.round })}
                   done={tally !== null ? roundDoneWords(msgPlural, tally) : roundDoneText(msg, msgPlural, section.all, settleIds)}
                   toggle={
-                    searching
+                    searching || round !== null
                       ? undefined
                       : {
                           open,
@@ -982,6 +1038,7 @@ export function RunSheet({
           tz={tz}
           nowMs={nowMs}
           matchMinutes={matchMinutes}
+          stageMatchMinutes={stageMatchMinutes}
           onlinePlay={onlinePlay}
           kickoffs={kickoffs}
           filter={filter}
@@ -1086,7 +1143,7 @@ const filtersLabel = (filter: RunSheetFilter, msg: Msg): string => msg(RUN_SHEET
  *  (ruling R7a). */
 export function runSheetCounts(
   blocks: readonly RunSheetBlock[],
-  ctx: Pick<RunSheetKeepContext, "stageId" | "nowMs" | "matchMinutes" | "onlinePlay" | "kickoffs">,
+  ctx: Pick<RunSheetKeepContext, "stageId" | "nowMs" | "matchMinutes" | "stageMatchMinutes" | "onlinePlay" | "kickoffs">,
 ): { needsResult: number; unscheduled: number } {
   let needsResult = 0;
   let unscheduled = 0;
@@ -1117,6 +1174,7 @@ export function RunSheetFilterBar({
   tz,
   nowMs,
   matchMinutes,
+  stageMatchMinutes,
   onlinePlay,
   kickoffs,
   filter,
@@ -1125,12 +1183,16 @@ export function RunSheetFilterBar({
   foldedUnscheduled = 0,
   query = "",
   onQuery,
+  rounds,
+  round = null,
+  onRound,
   children,
 }: {
   blocks: readonly RunSheetBlock[];
   tz: string;
   nowMs: number;
   matchMinutes: number;
+  stageMatchMinutes?: Readonly<Record<string, number>> | null;
   onlinePlay?: Record<string, RunSheetOnlinePlay>;
   kickoffs?: Record<string, string>;
   filter: RunSheetFilter;
@@ -1142,12 +1204,18 @@ export function RunSheetFilterBar({
    *  the whole division). */
   query?: string;
   onQuery?: (query: string) => void;
+  /** Task 22: the round filter beside the chips - a group of options per stage (`roundFilterGroups`; drawn when there are two or more
+   *  options in all, as `<optgroup>`s only when more than one stage has rounds), the one picked (null: every round) and the pick. A
+   *  second axis, like the stage: it narrows whichever chip is pressed. */
+  rounds?: readonly RoundFilterGroup[];
+  round?: RunSheetRoundPick | null;
+  onRound?: (round: RunSheetRoundPick | null) => void;
   /** #170: the bar's own buttons (Division rules, Documents), at its end. */
   children?: ReactNode;
 }) {
   const searching = query.trim() !== "";
   const msg = useMsg();
-  const counted = runSheetCounts(blocks, { stageId: null, nowMs, matchMinutes, onlinePlay, kickoffs });
+  const counted = runSheetCounts(blocks, { stageId: null, nowMs, matchMinutes, stageMatchMinutes, onlinePlay, kickoffs });
   const needsResult = counted.needsResult;
   const unscheduled = counted.unscheduled + foldedUnscheduled;
   const filters: { value: RunSheetFilter; label: string; count?: number }[] = [
@@ -1175,6 +1243,40 @@ export function RunSheetFilterBar({
           </button>
         ))}
       </div>
+      {onRound && rounds !== undefined && rounds.reduce((n, g) => n + g.options.length, 0) > 1 && (
+        <label className="flex min-w-0 items-center gap-2 text-xs font-medium text-slate-600 max-md:w-full md:shrink-0">
+          <span>{msg("runsheet.roundFilter.label")}</span>
+          <select
+            data-testid="run-sheet-round-filter"
+            value={round === null ? "" : `${round.stageId}:${round.round}`}
+            onChange={(e) => {
+              // The option's value is the stage's id and the round number; the pick is read back from the groups, never parsed.
+              const picked = rounds.flatMap((g) => g.options.map((o) => ({ stageId: g.stageId, round: o.round }))).find((o) => `${o.stageId}:${o.round}` === e.target.value);
+              onRound(picked ?? null);
+            }}
+            className="input min-h-11 min-w-0 flex-1 text-base md:w-44 md:flex-none md:text-sm"
+          >
+            <option value="">{msg("runsheet.roundFilter.all")}</option>
+            {rounds.length > 1
+              ? rounds.map((g) => (
+                  <optgroup key={g.stageId} label={g.stageName}>
+                    {g.options.map((o) => (
+                      <option key={o.round} value={`${g.stageId}:${o.round}`}>
+                        {o.label}
+                      </option>
+                    ))}
+                  </optgroup>
+                ))
+              : rounds.flatMap((g) =>
+                  g.options.map((o) => (
+                    <option key={`${g.stageId}:${o.round}`} value={`${g.stageId}:${o.round}`}>
+                      {o.label}
+                    </option>
+                  )),
+                )}
+          </select>
+        </label>
+      )}
       {onQuery && (
         <div className="relative w-full min-w-0 md:w-64">
           <Search aria-hidden="true" className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-500" />

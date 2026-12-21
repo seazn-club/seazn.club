@@ -82,7 +82,7 @@ const fixtures: AiConsoleFixture[] = [
 function renderPanel(entrantNames?: Record<string, string>): string {
   return renderToStaticMarkup(
     <DictProvider dict={enDict as unknown as Dict} locale="en">
-      <AiDiffPanel
+      <AiDiffPanel tz="UTC"
         plan={plan}
         fixtures={fixtures}
         excluded={[]}

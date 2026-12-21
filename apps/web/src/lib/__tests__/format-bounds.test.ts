@@ -74,6 +74,7 @@ function mountBuilder(): Island {
   return renderIsland(
     DivisionBuilder,
     {
+      orgTz: "UTC",
       competitionId: "c1",
       orgSlug: "org",
       compSlug: "comp",

@@ -689,12 +689,13 @@ test.describe("W6 a roster that moved on a drawn double elimination", () => {
   });
 
   // Fix round 1 (M2): the schedule board's Start is the second door that carries the inline Update draw - driven in the browser, through `board-start-division`.
-  test("a four with a fifth entrant, from the schedule board's Start: the same refusal carries Update draw, and its notice says what the redraw did", async ({ page, request }) => {
+  // A division's own Schedule tab has one Start, the header's, so the board's door is the COMPETITION board's (a one-division competition keeps its own).
+  test("a four with a fifth entrant, from the competition schedule board's Start: the same refusal carries Update draw, and its notice says what the redraw did", async ({ page, request }) => {
     test.setTimeout(budget(3, 8));
     const comp = await newCompetition(request, "W6 board crossed");
     const de = await deDivision(request, comp.id, "Board crossed", 4);
     expect((await addEntrant(request, de.divisionId, `Board P5 ${TAG}`, 5)).status).toBe(201);
-    await page.goto(await divisionPath(request, de.divisionId, "/schedule?tab=board"));
+    await page.goto(await competitionPath(request, comp.id, "/schedule"));
     await dismissCookieBanner(page);
     await expect(page.getByText(say("knockout.refusal.KO_START_NEEDS_UPDATE_DRAW"), { exact: true }), "premise: not refused before the tap").toHaveCount(0);
     await page.getByTestId("board-start-division").click();

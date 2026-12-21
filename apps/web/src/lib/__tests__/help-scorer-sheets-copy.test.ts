@@ -17,11 +17,10 @@
 // deletes the match, so the link cascades), the pin is that the article names
 // the control AND says the card stops working in the same sentence.
 //
-// Pinned at the scorer-sheets fold: the print control's labels
-// `en["sheets.day"]` and `en["sheets.print"]` (print-scorer-sheets.tsx), and
+// Pinned at the scorer-sheets fold: the print button and its pop-up's labels
+// `en["sheets.print"]`, `en["sheets.day"]` and `en["sheets.download"]` (print-scorer-sheets.tsx), and
 // the PDF's own lines `en["sheets.pdf.noCourt"]` and `en["sheets.pdf.checkNames"]`
-// (scorer-sheet-pdf.ts), each quoted as the article shows it. The NEGATIVE pin
-// below still holds too: there is no separate "Print" button to press.
+// (scorer-sheet-pdf.ts), each quoted as the article shows it.
 //
 // The owner-approved (2026-09-24) "Not started yet" scan screen is pinned by
 // its heading's own key, `en["device.scan.notStarted.title"]` (scan-waiting.tsx
@@ -114,14 +113,22 @@ describe("scorer-sheets.md says what the sheet is and who can print it", () => {
     }
   });
 
-  it("quotes the print control as it is labelled: the Day select and the Print scorer sheets button", () => {
+  it("quotes the print control as it is labelled: the QR sheets button (full name Print scoring QR sheets), then the pop-up's Day select and Download button", () => {
     // Bold, as the article sets every control it names: a bare "Day" matches
     // any sentence about days.
     expect(en["sheets.day"]).toMatch(/\w/);
     expect(article()).toContain(`**${en["sheets.day"]}**`);
     const press = withText(en["sheets.print"]);
     expect(press, `the article never names the ${en["sheets.print"]} button`).not.toHaveLength(0);
-    expect(press.some((s) => s.includes(en["sheets.day"]) && /\bpress\b/i.test(s)), press.join(" | ")).toBe(true);
+    expect(press.some((s) => /\bpress\b/i.test(s)), press.join(" | ")).toBe(true);
+    // On the board's row the button's own words are the short ones, so the article tells the reader to press those.
+    const pressShort = withText(en["sheets.printShort"]);
+    expect(pressShort, `the article never names the ${en["sheets.printShort"]} button`).not.toHaveLength(0);
+    expect(pressShort.some((s) => /\bpress\b/i.test(s)), pressShort.join(" | ")).toBe(true);
+    // The pop-up's own button is what saves the file.
+    const download = withText(en["sheets.download"]);
+    expect(download, `the article never names the ${en["sheets.download"]} button`).not.toHaveLength(0);
+    expect(download.some((s) => /\bpress\b/i.test(s)), download.join(" | ")).toBe(true);
   });
 
   it("quotes the sheet's own lines: the courtless heading and the check-names reminder", () => {
@@ -131,20 +138,19 @@ describe("scorer-sheets.md says what the sheet is and who can print it", () => {
     expect(sentencesOf(article()).join(" ")).toContain(en["sheets.pdf.checkNames"]);
   });
 
-  it("names ONE print button — there is no bare \"Print\" to press after picking the day", () => {
-    // The control is a Day select and a single button (print-scorer-sheets.tsx
-    // on the print-control branch); the article once said "choose Print scorer
-    // sheets, pick the day and press Print", a two-step control that never existed.
-    const bare = /\b(?:press|tap|click|choose|hit)\s+Print\b(?!\s+scorer)/i;
-    expect(sentences().filter((s) => bare.test(s))).toEqual([]);
+  it("says the pop-up stays open after a download, and that Close shuts it", () => {
+    // print-scorer-sheets.tsx keeps the pop-up open so one court's sheet and then the next can be fetched; Close is its way out.
+    expect(en["sheets.close"]).toMatch(/\w/);
+    expect(sentences().filter((s) => /\bstays open\b/i.test(s)), "the article never says the window stays open").not.toHaveLength(0);
+    expect(sentences().some((s) => /\bpress\b/i.test(s) && s.includes(en["sheets.close"]))).toBe(true);
   });
 
-  it("says the control appears only once a match has a time", () => {
+  it("says the button appears only once a match has a time", () => {
     // print-scorer-sheets.tsx returns null with no printable day, so an
     // organiser with nothing timed sees no button. (There is no plan gate: remote
     // scoring, and so the sheets, are free on every plan since V488.)
     const HAS_TIME = /\bhas a time\b/i;
-    expect(sentences().some((s) => /\bcontrol\b/i.test(s) && /\bshows? up\b|\bappears?\b/i.test(s) && HAS_TIME.test(s))).toBe(true);
+    expect(sentences().some((s) => /\bbutton\b/i.test(s) && /\bshows? up\b|\bappears?\b/i.test(s) && HAS_TIME.test(s))).toBe(true);
   });
 
   it("links 'start the division first' to the division lifecycle, as batch-import.md does", () => {

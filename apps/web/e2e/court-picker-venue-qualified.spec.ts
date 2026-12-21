@@ -1,6 +1,7 @@
 import { resolve } from "node:path";
 import { test, expect, type Page } from "@playwright/test";
-import { TAG, apiJson, divisionPath, seedVenueWithCourts, activeOrgIdFromRequest } from "./helpers";
+import { TAG, apiJson, divisionPath, seedVenueWithCourts, activeOrgIdFromRequest, pickCourt } from "./helpers";
+import { waitForHydration } from "./directory-kit";
 
 // P9 review wave 2, findings 6 + 13 — the court multi-picker, moved from
 // `/schedule?tab=settings` onto its own `/schedule?tab=courts` (2026-09-17).
@@ -82,62 +83,171 @@ test("court picker: two venues sharing a court name stay distinguishable at ever
 
   await page.goto(await divisionPath(page.request, div.data!.id, "/schedule?tab=courts"));
 
-  // The OPTION list is grouped by venue, with a venue heading above each
-  // group and the bare court name on each checkbox — so the two "Court 1"s
-  // are told apart there by their heading. That is unchanged by this pass and
-  // is asserted here only as the premise: there really are two of them.
-  const options = page.getByRole("checkbox", { name: shared, exact: true });
+  // The picker: picked courts on top, then one search box and a closed row per venue. Searching for the (TAG-unique)
+  // shared name opens the two venues that hold it, and each shows its own copy: the venue row is what tells the two
+  // "Shared Court"s apart there. The count is the premise: there really are two of them.
+  const search = page.getByTestId("court-search");
+  await waitForHydration(page.getByTestId("court-picker"));
+  await search.fill(shared);
+  const options = page.getByRole("button", { name: shared, exact: true });
   await expect(options).toHaveCount(2);
-  // `.first()`: each venue name now appears TWICE on this surface — as the
-  // option list's group heading and, once selected, as the strip's own venue
-  // line. Without it this is a strict-mode violation rather than an assertion.
-  await expect(page.getByText(venueA, { exact: true }).first()).toBeVisible();
-  await expect(page.getByText(venueB, { exact: true }).first()).toBeVisible();
+  await expect(page.getByTestId("court-venue").filter({ hasText: venueA })).toHaveAttribute("aria-expanded", "true");
+  await expect(page.getByTestId("court-venue").filter({ hasText: venueB })).toHaveAttribute("aria-expanded", "true");
 
-  // Select both. The SELECTED-ORDER STRIP is the surface finding 13 is about:
-  // it is flat and UNHEADED, so a bare `court.name` there renders the two
-  // courts as identical text at the exact moment the organiser is ordering
-  // them. It must carry the venue-qualified label instead.
-  await options.nth(0).check();
-  await options.nth(1).check();
+  // Pick both. The numbered chips on top are the surface finding 13 is about: they are flat, so the court's bare name
+  // alone would read as the same court twice at the exact moment the organiser is ordering them. Each chip carries its
+  // venue under the name.
+  await options.nth(0).click();
+  await options.nth(1).click();
 
-  // Scoped by the reorder control, which ONLY the selected-order strip has —
-  // the option rows are list items carrying the same court text, so a bare
-  // `getByRole("listitem")` matches both lists (it resolved to 4, not 2).
-  const strip = page
-    .getByRole("listitem")
-    .filter({ has: page.getByRole("button", { name: "Move up" }) });
-  // Scoped to the seeded name: a bare list-item count is hostage to anything
-  // else on the page that happens to be reorderable.
-  await expect(strip.filter({ hasText: shared })).toHaveCount(2);
-  await expect(strip.filter({ hasText: venueA })).toHaveCount(1);
-  await expect(strip.filter({ hasText: venueB })).toHaveCount(1);
+  const chips = page.getByTestId("court-chip");
+  // Scoped to the seeded name: a bare chip count is hostage to anything else already picked.
+  await expect(chips.filter({ hasText: shared })).toHaveCount(2);
+  await expect(chips.filter({ hasText: venueA })).toHaveCount(1);
+  await expect(chips.filter({ hasText: venueB })).toHaveCount(1);
 
-  // The unambiguous court keeps its BARE name — qualification is applied where
-  // it is needed, not sprayed across every court. Without this the assertions
-  // above would also pass a blanket "always append the venue" implementation.
-  await page.getByRole("checkbox", { name: solo, exact: true }).check();
-  const showCourt = strip.filter({ hasText: solo });
-  await expect(showCourt).toHaveCount(1);
-  // The unambiguous court carries NO venue line at all.
-  await expect(showCourt).not.toContainText("Riverside");
+  // A court that is not shared is picked and drawn the same way: its own venue under its name.
+  await search.fill(solo);
+  await page.getByRole("button", { name: solo, exact: true }).click();
+  const soloChip = chips.filter({ hasText: solo });
+  await expect(soloChip).toHaveCount(1);
+  await expect(soloChip).toContainText(venueB);
 
   for (const v of WIDTHS) {
     await page.setViewportSize({ width: v.width, height: v.height });
     // Let the layout settle before measuring it.
     await page.waitForTimeout(200);
 
-    // Still distinguishable after the reflow — a strip that truncated both
-    // labels back to "Court 1…" would defeat the fix at exactly the width
-    // where it matters most.
-    await expect(strip.filter({ hasText: venueA })).toHaveCount(1);
-    await expect(strip.filter({ hasText: venueB })).toHaveCount(1);
+    // Still distinguishable after the reflow: a chip that clipped both venues back to "Riverside…" would defeat the
+    // fix at exactly the width where it matters most.
+    await expect(chips.filter({ hasText: venueA })).toHaveCount(1);
+    await expect(chips.filter({ hasText: venueB })).toHaveCount(2);
 
     const overflow = await page.evaluate(
       () => document.documentElement.scrollWidth > document.documentElement.clientWidth + 1,
     );
     expect(overflow, `horizontal page scroll at ${v.width}px`).toBe(false);
 
+    // Every button of the picker is at least 44px on its short side (owner, 2026-12-15).
+    const small = await page.getByTestId("court-picker").evaluate((root) =>
+      Array.from(root.querySelectorAll("button"))
+        .filter((b) => b.getClientRects().length > 0)
+        .map((b) => ({ name: b.getAttribute("aria-label") ?? b.textContent?.trim() ?? "", h: b.getBoundingClientRect().height, w: b.getBoundingClientRect().width }))
+        .filter((b) => b.h < 43.5 || b.w < 43.5),
+    );
+    expect(small, `buttons under 44px at ${v.width}px`).toEqual([]);
+
     await shot(page, `court-picker-${v.name}`);
   }
+});
+
+// Task 11b's whole flow, as the owner described it: search for a venue, pick a court in it, save, reload, and it is
+// still picked.
+test("court picker: search a venue, pick a court, save, reload: the court is still picked", async ({ page, request }) => {
+  const orgId = await activeOrgIdFromRequest(request);
+  const venueName = `Pick Hall ${TAG}`;
+  const [first, second, third] = [`Alpha ${TAG}`, `Bravo ${TAG}`, `Charlie ${TAG}`];
+  await seedVenueWithCourts(request, [first, second, third], { orgId, venueName });
+
+  const comp = await apiJson<{ id: string }>(request, "/api/v1/competitions", "POST", {
+    ends_on: "2030-12-31",
+    name: `Court Picker Save ${TAG}`,
+    visibility: "private",
+  });
+  const div = await apiJson<{ id: string }>(request, `/api/v1/competitions/${comp.data!.id}/divisions`, "POST", {
+    name: "Save Division",
+    sport_key: "generic",
+    variant_key: "score",
+    config: { points: { w: 3, d: 1, l: 0 }, progressScore: false },
+  });
+  const url = await divisionPath(page.request, div.data!.id, "/schedule?tab=courts");
+
+  await page.goto(url);
+  const picker = page.getByTestId("court-picker");
+  await waitForHydration(picker);
+  // The search finds the venue by its name and opens it in place: its courts are right there.
+  await picker.getByTestId("court-search").fill(venueName);
+  const row = picker.getByTestId("court-venue").filter({ hasText: venueName });
+  await expect(row).toHaveAttribute("aria-expanded", "true");
+  await picker.getByRole("button", { name: second, exact: true }).click();
+  await expect(picker.getByRole("button", { name: second, exact: true })).toHaveAttribute("aria-pressed", "true");
+  await expect(picker.getByTestId("court-chip").filter({ hasText: second })).toHaveCount(1);
+  await expect(row).toContainText("1 of 3");
+
+  const saved = page.waitForResponse((r) => r.url().includes("/schedule-settings") && r.request().method() === "PUT");
+  await page.getByRole("button", { name: "Save settings" }).click();
+  expect((await saved).ok()).toBe(true);
+
+  await page.reload();
+  const chip = page.getByTestId("court-chip").filter({ hasText: second });
+  await expect(chip).toHaveCount(1);
+  await expect(chip).toContainText(venueName);
+  // Only the one court was picked.
+  await expect(page.getByTestId("court-chip").filter({ hasText: first })).toHaveCount(0);
+  await expect(page.getByTestId("court-chip").filter({ hasText: third })).toHaveCount(0);
+});
+
+// Task 14 (#98): a court that does not exist yet is added inside the picker, is picked at once, and is saved with the
+// rest. Driven the way an organiser does it: pick a court, add another beside it, see the Directory's reason when a name
+// is refused, then save and look for the new court's column on the board.
+test("court picker: pick a court, add another from the picker, save: both are columns on the board", async ({ page, request }) => {
+  const orgId = await activeOrgIdFromRequest(request);
+  const venueName = `Add Hall ${TAG}`;
+  const [existing, added] = [`Old Court ${TAG}`, `New Court ${TAG}`];
+  const { venueId, courts: seeded } = await seedVenueWithCourts(request, [existing], { orgId, venueName });
+  // A second, empty venue: it is listed (so its first court can be added) and says it has none.
+  const emptyName = `Empty Hall ${TAG}`;
+  const emptyVenue = await apiJson<{ id: string }>(request, `/api/v1/orgs/${orgId}/venues`, "POST", { name: emptyName });
+
+  const comp = await apiJson<{ id: string }>(request, "/api/v1/competitions", "POST", {
+    ends_on: "2030-12-31",
+    name: `Court Picker Add ${TAG}`,
+    visibility: "private",
+  });
+  const div = await apiJson<{ id: string }>(request, `/api/v1/competitions/${comp.data!.id}/divisions`, "POST", {
+    name: "Add Division",
+    sport_key: "generic",
+    variant_key: "score",
+    config: { points: { w: 3, d: 1, l: 0 }, progressScore: false },
+  });
+  await page.goto(await divisionPath(page.request, div.data!.id, "/schedule?tab=courts"));
+
+  const picker = page.getByTestId("court-picker");
+  await waitForHydration(picker);
+  const row = (id: string) => picker.locator(`[data-testid="court-venue"][data-venue-id="${id}"]`);
+  const addButton = (id: string) => picker.locator(`[data-testid="court-add"][data-venue-id="${id}"]`);
+
+  // The empty venue says so, and has the way to add.
+  await row(emptyVenue.data!.id).click();
+  await expect(row(emptyVenue.data!.id)).toContainText("No courts yet");
+  await expect(addButton(emptyVenue.data!.id)).toBeVisible();
+
+  // Pick a court, then add another beside it.
+  await pickCourt(page, seeded[0]!.id);
+  await addButton(venueId).click();
+  const name = picker.getByTestId("court-add-name");
+  await expect(name).toBeFocused();
+
+  // A name the venue already has is refused in the Directory's words, and the box stays open for another try.
+  await name.fill(existing);
+  await picker.getByTestId("court-add-submit").click();
+  await expect(picker.getByTestId("court-add-error")).toContainText("already has that name");
+
+  await name.fill(added);
+  await picker.getByTestId("court-add-submit").click();
+  const chips = picker.getByTestId("court-chip");
+  await expect(chips.filter({ hasText: added })).toHaveCount(1);
+  // The court picked before the add is still picked, and the new one comes after it.
+  await expect(chips).toHaveCount(2);
+  await expect(chips.nth(0)).toContainText(existing);
+  await expect(chips.nth(1)).toContainText(added);
+  await expect(picker.getByTestId("court-add-notice")).toContainText(added);
+
+  const saved = page.waitForResponse((r) => r.url().includes("/schedule-settings") && r.request().method() === "PUT");
+  await page.getByRole("button", { name: "Save settings" }).click();
+  expect((await saved).ok()).toBe(true);
+
+  await page.goto(await divisionPath(page.request, div.data!.id, "/schedule?tab=board"));
+  await expect(page.getByRole("columnheader", { name: existing })).toBeVisible();
+  await expect(page.getByRole("columnheader", { name: added })).toBeVisible();
 });

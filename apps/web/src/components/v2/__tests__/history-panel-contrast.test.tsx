@@ -37,6 +37,7 @@ interface PanelProps {
   scheduleLocked: boolean;
   canEdit: boolean;
   viewerPlan: "community";
+  tz: string;
 }
 type Island = ReturnType<typeof renderIsland<PanelProps>>;
 
@@ -47,6 +48,7 @@ async function renderWithCheckpoints(checkpoints: unknown[]): Promise<Island> {
     return checkpoints;
   });
   const island = renderIsland<PanelProps>((props: PanelProps) => HistoryPanel(props), {
+    tz: "UTC",
     divisionId: "d1",
     scheduleLocked: false,
     canEdit: true,

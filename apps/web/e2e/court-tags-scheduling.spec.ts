@@ -8,6 +8,7 @@ import {
   activeOrgIdFromRequest,
   seedVenueWithCourts,
   archiveCourtBySql,
+  publishFromBoard,
   upcomingUtcDay,
 } from "./helpers";
 
@@ -947,7 +948,7 @@ test("a court archived under a scheduled fixture is reported stranded, and publi
   // organiser actually acts on. `data-kind="warnings"` (never "blocking") is
   // the whole point: there IS a confirm button, unlike the blocking half of
   // schedule-board.spec.ts's "the publish gate offers a way through" test.
-  await page.getByTestId("board-publish-schedule").click();
+  await publishFromBoard(page);
   const dialog = page.getByTestId("board-gate");
   await expect(dialog).toBeVisible();
   await expect(dialog.locator('p[data-kind="warnings"][data-action="publish"]')).toBeVisible();

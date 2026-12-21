@@ -11,6 +11,7 @@ import {
   type SlotConfig,
   type VerifyConfig,
 } from "@seazn/engine/scheduling";
+import { matchLengths, storedScheduleConfig, type MatchLengths } from "@/lib/stage-match-length";
 import { ScheduleConfig } from "@/server/api-v1/schemas";
 import { courtCalendarsForDivision, strandedCourtIdsForDivision } from "../court-candidates";
 import { buildEngineConstraints } from "../engine-constraints";
@@ -84,11 +85,14 @@ import { roundFieldsOf } from "./rounds";
  *  `roundRobinStageIds` itself already has to return a SET for. */
 export function toAssignment(
   f: FixtureLite,
-  matchMinutes: number,
+  /** How long each stage's match is. The card ends at its OWN stage's length, so two stages of one division with two lengths
+   *  occupy their courts for two lengths. A plain number is one length for every stage (a caller with no stages to tell apart). */
+  lengths: MatchLengths | number,
   people: Map<string, string[]>,
   roundRobinStageIds?: RoundSequenceStages,
 ): Assignment {
   const start = ms(f.scheduled_at as string | Date);
+  const matchMinutes = typeof lengths === "number" ? lengths : lengths.of(f.stage_id);
   return {
     fixtureId: f.id,
     // P9 pass 3a: court_id, not the legacy court_label — `SlotConfig.courts`
@@ -150,12 +154,11 @@ export interface SiblingBoard {
 
 // Sibling divisions' timetables (doc 06 §4.3): fixed court occupancy for the
 // pass, and the source of cross-division person-overlap warnings. Durations
-// use each sibling's own matchMinutes when it has settings.
+// are each sibling's own, saved or its sport's usual.
 export async function siblingAssignments(
   tx: Tx,
   divisionId: string,
   competitionId: string,
-  fallbackMatchMinutes: number,
   /** Further divisions to leave out, on top of `divisionId` itself.
    *
    *  Added for the #350 joint pack: when several divisions of a competition are
@@ -176,19 +179,22 @@ export async function siblingAssignments(
       and scheduled_at is not null and court_id is not null
       and status in ${tx(OCCUPYING)}`;
   if (rows.length === 0) return { assignments: [], ruleFixtures: [] };
-  const settings = await tx<{ division_id: string; config: unknown }[]>`
-    select division_id, config from schedule_settings
-    where division_id in ${tx([...new Set(rows.map((r) => r.division_id))])}`;
-  const minutes = new Map(
-    settings.map((s) => [s.division_id, ScheduleConfig.parse(s.config).matchMinutes]),
-  );
+  const settings = await tx<{ division_id: string; config: object | null; sport_key: string; variant_key: string }[]>`
+    select d.id as division_id, ss.config, d.sport_key, d.variant_key
+    from divisions d
+    left join schedule_settings ss on ss.division_id = d.id
+    where d.id in ${tx([...new Set(rows.map((r) => r.division_id))])}`;
+  // Each sibling division's own lengths, its stages' included: a stage of 45 minutes holds its court for 45. One that never saved
+  // settings holds it for its sport's usual length, as its own board draws it.
+  const lengths = new Map(settings.map((s) => [s.division_id, matchLengths(ScheduleConfig.parse(storedScheduleConfig(s.config, s)))]));
   const entrantIds = [
     ...new Set(rows.flatMap((r) => [r.home_entrant_id, r.away_entrant_id])),
   ].filter((e): e is string => e !== null);
   const people = await peopleByEntrant(tx, entrantIds);
   return {
     assignments: rows.map((r) =>
-      toAssignment(r, minutes.get(r.division_id) ?? fallbackMatchMinutes, people),
+      // Every row's division is in the query above, so the map holds it.
+      toAssignment(r, lengths.get(r.division_id)!, people),
     ),
     // Through the ONE builder (#447/#443), like every other RuleFixture in the
     // codebase — `winnerTo` and `extKey` are different namespaces that both type
@@ -196,6 +202,14 @@ export async function siblingAssignments(
     // `FIXTURE_LITE_COLS` already selects all five columns it reads.
     ruleFixtures: rows.map(rowToRuleFixture),
   };
+}
+
+/** `settings` for ONE run of the solver or the verifier, which place every match with one length: this stage's when the run holds
+ *  one stage, the longest of them when it holds several (a shorter stage then keeps a little more room than it needs, never less).
+ *  A division whose stages all play at the division's length comes back unchanged. */
+export function settingsForRun(settings: ScheduleSettingsOut, stageIds: readonly string[]): ScheduleSettingsOut {
+  const matchMinutes = matchLengths(settings.config).longest(stageIds);
+  return matchMinutes === settings.config.matchMinutes ? settings : { ...settings, config: { ...settings.config, matchMinutes } };
 }
 
 export function toSlotConfig(settings: ScheduleSettingsOut, now: number): SlotConfig {

@@ -54,6 +54,16 @@ import { withdrawalNoteText, type WithdrawalNote } from "@/lib/table-withdrawal-
 import { adjustmentNoteText, type AdjustmentNote } from "@/lib/points-adjustment-note";
 import { DEPARTED_STATUS_CHIPS, type DepartedStatus } from "@/lib/departed-status-chips";
 import { byesOf, creditMarker, isPlayerTable, isSharedPlace } from "@/lib/americano-public-table";
+import {
+  arrangeStandings,
+  cutIndexAfterArranging,
+  entrantNounOf,
+  hasLeft,
+  jointPlaces,
+  tieSummary,
+  waitingRow,
+  type EntrantNoun,
+} from "@/lib/standings-display";
 
 /** The columns a phone shows without asking: played, won, lost, points.
  *  Everything else — draws, the sport's own metrics, the cascade's derived
@@ -522,6 +532,14 @@ export const TIE_NOTE_KEYS = {
   h2h_incomplete: "table.tieNote.h2hIncomplete",
 } as const satisfies Record<TieBreakNote, DictionaryKey>;
 
+/** Task 17 (#122): the word over the name column, by who is competing (`entrantNounOf`: the entrants' kind, never the sport). */
+export const NAME_HEADER_KEYS = {
+  team: "table.team",
+  player: "table.player",
+  pair: "table.pair",
+  entrant: "table.entrant",
+} as const satisfies Record<EntrantNoun, DictionaryKey>;
+
 /**
  * The tie popover's text for one tied row, or null for a row with no trace: the sentence naming who it was tied with
  * and what split them, then — each on its own line — why a step did not apply (`tieBreak.note`) and the date a stored
@@ -538,7 +556,12 @@ export function tieNoteText(
 ): string | null {
   const tb = row.tieBreak;
   if (!tb) return null;
-  const lines = [msg("table.tieBreak", { with: tb.with.map(nameOf).join(", "), rule: tieBreakRule(tb.key, msg, row, table) })];
+  // Task 17 (#287): at most three names, then a count - a tie of 180 rows does not name 179 of them to each.
+  const { shown, others } = tieSummary(tb.with.map(nameOf));
+  const withText = others > 0 ? `${shown.join(", ")} ${msg("table.tieBreak.more", { count: others })}` : shown.join(", ");
+  // A tie nothing split (`tieUnbroken`: the lot or the seed put the rows in a line) says the order was SET, not split - the sentence
+  // the organiser reads when she asks why a player is 2nd and the other 3rd on the same points.
+  const lines = [msg(row.tieUnbroken === true ? "table.tieNote.orderSet" : "table.tieBreak", { with: withText, rule: tieBreakRule(tb.key, msg, row, table) })];
   if (tb.note !== undefined) lines.push(msg(TIE_NOTE_KEYS[tb.note]));
   const drawn = tb.drawnAt === undefined ? null : dateOf(tb.drawnAt);
   if (drawn !== null) lines.push(msg("table.tieNote.drawnAt", { date: drawn }));
@@ -592,6 +615,9 @@ export interface TableViewInput {
   /** entrant_id → `TableRow.colourStep` for the namesakes of the division (P1 g5); a missing key is no step. Optional: a
    *  caller with no namesake pass (or none to make) passes nothing and the rows are what they always were. */
   entrantColourSteps?: Record<string, number>;
+  /** Task 17 (#122): entrant_id → `entrants.kind` (team / individual / pair), for the name column's word. Optional: absent or empty
+   *  leaves the column as it always was ("Team"). */
+  entrantKinds?: Readonly<Record<string, string>>;
   /** W4: the entrants the division's title crowns — one, a joint pair, or none (vacant). Every one gets the crown. */
   championIds: readonly string[];
   updatedAt: string;
@@ -616,6 +642,9 @@ export interface TableViewInput {
   /** The stage's kind (`stages.kind`): "swiss" spells the Swiss ladders in the table's points format (`tableLayoutFor`). Absent
    *  or any other kind: the engine's text. */
   stageKind?: string;
+  /** The stage is complete (`stages.status === "complete"`): a tie the lots or the seeding settled reads the real places 1, 2, 3,
+   *  not "=1" (owner, 2026-12-16, amending spec D6). Absent: the stage is still being played. */
+  stageComplete?: boolean;
   /** W5 T8 (RB5-W7): THIS table's departure notes (`withdrawalNotesFor`), resolved here in the org's language like every
    *  other string the builder emits. Absent or empty: the view carries none. */
   withdrawalNotes?: readonly WithdrawalNote[];
@@ -641,6 +670,15 @@ export function rowMarkers(
 ): RowMarkerT[] {
   if (facts === undefined) return [];
   const out: RowMarkerT[] = [];
+  // Task 18 (#285): a late player no round has seated yet. A player who is paired has no `joinsRound`, so the mark is gone and
+  // `joinedRound` ("From R2") speaks for her instead. Null (she arrived after the last round): listed, no round to name.
+  if (facts.joinsRound !== undefined && facts.joinsRound !== null) {
+    out.push({
+      kind: "joins",
+      text: msg("table.marker.joins", { round: facts.joinsRound }),
+      title: msg("table.marker.joinsTitle", { round: facts.joinsRound }),
+    });
+  }
   if (facts.joinedRound !== null) {
     const last = facts.joinedRound - 1;
     const missed = last <= 1 ? "1" : `1\u2013${last}`;
@@ -666,17 +704,38 @@ export function rowMarkers(
   return out;
 }
 
+/** The cut line follows its ROW when a table is drawn in another order than it is stored in (a Swiss's departed go last); the very
+ *  object comes back when nothing moved. */
+const qualWithCutAt = <T extends { cutIndex: number }>(table: T, cutIndex: number): T => (cutIndex === table.cutIndex ? table : { ...table, cutIndex });
+
 export function buildTableView(input: TableViewInput): TableViewT {
   const layout = tableLayoutFor(input.rules, input.stageKind);
   const compact = compactKeysOf(layout);
   const columns = tableColumns(input.metricSpecs, input.cascade, input.rows, layout);
-  const ranked = [...input.rows].sort((a, b) => (a.rank ?? UNRANKED) - (b.rank ?? UNRANKED));
+  const stored = [...input.rows].sort((a, b) => (a.rank ?? UNRANKED) - (b.rank ?? UNRANKED));
   const name = (id: string) => input.entrantNames[id] ?? id;
   // X-TB-6 (anti-goal 3): a table with no counted fixture is level — no place on any row (the client prints the level
   // dash for a null rank), no leader, no champion, no qualification chip and no tie note (its rows still carry the
   // ranking pass's trace, "split on seeding", which would explain a place the table does not print).
   const level = isLevelTable(input.rows);
+  // Task 18 (#285, #288, #311): what a SWISS table draws is not what it stores. The stored rows keep their order (the pairing and the
+  // cut read them); the view lists a late player no round has seated yet (0 points, no place) after the last active player, and
+  // whoever has left below everyone still playing, with the places behind her closed up. A league or group keeps the stored order.
+  const rowIds = new Set(input.rows.map((r) => r.entrantId));
+  const waitingIds = Object.entries(input.swissFacts ?? {})
+    .filter(([id, facts]) => facts.joinsRound !== undefined && !rowIds.has(id))
+    .map(([id]) => id);
+  const ranked = arrangeStandings(input.rows, {
+    swiss: input.stageKind === "swiss",
+    departed: (id) => hasLeft(input.statuses?.[id]),
+    waiting: waitingIds.map(waitingRow),
+  });
+  // Task 17 (#286): a row still tied after every step shares its class's place ("=1"); the stored rank stays the engine's.
+  // Once the stage is complete the places are the real ones and nothing is shared (`jointPlaces`).
+  const joint = level ? new Map<string, number>() : jointPlaces(ranked, input.stageComplete === true);
   const qual = level ? null : (input.qualification ?? null);
+  // Task 17 (#122): the name column's word, from who is competing. A team table (and a caller that does not say) keeps the client's own.
+  const noun = input.entrantKinds === undefined ? "team" : entrantNounOf(ranked.flatMap((r) => (input.entrantKinds![r.entrantId] === undefined ? [] : [input.entrantKinds![r.entrantId]!])));
   // W7a T15 round 2 (N2): an americano/mexicano table explains its credited totals - the credit mark, a Byes column before Pts, a
   // shared place printed "2=", the ranking line under it, and "Player" over the names (lib/americano-public-table.ts).
   const players = isPlayerTable(input.stageKind);
@@ -713,7 +772,7 @@ export function buildTableView(input: TableViewInput): TableViewT {
       { key: "byes", abbr: byesHeader, title: byesHeader, compact: false },
     ),
     rows: ranked.map((r) => ({
-      rank: level ? null : (r.rank ?? null),
+      rank: level ? null : (joint.get(r.entrantId) ?? r.rank ?? null),
       entrantId: r.entrantId,
       name: name(r.entrantId),
       badgeUrl: input.entrantLogos[r.entrantId] ?? null,
@@ -736,10 +795,11 @@ export function buildTableView(input: TableViewInput): TableViewT {
       ...markersOf(r),
       ...statusOf(r.entrantId),
       ...(players && !level && isSharedPlace(r, input.rows) ? { sharedPlace: true as const } : {}),
+      ...(joint.has(r.entrantId) ? { tied: true as const } : {}),
     })),
-    qualification: qual?.table ?? null,
+    qualification: qual === null ? null : qualWithCutAt(qual.table, cutIndexAfterArranging(qual.table.cutIndex, stored, ranked)),
     swissRound: input.swissRound ?? null,
-    ...(players ? { nameHeader: input.msg("table.player") } : {}),
+    ...(players ? { nameHeader: input.msg("table.player") } : noun !== "team" ? { nameHeader: input.msg(NAME_HEADER_KEYS[noun]) } : {}),
     ...(players && !level ? { tieLine: input.msg("table.americano.tieLine") } : {}),
     // Only a table someone left carries the key (absent = no note, as a cached document reads it).
     ...((input.withdrawalNotes ?? []).length > 0

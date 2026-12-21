@@ -1,4 +1,5 @@
 import "server-only";
+import { matchLengths, storedScheduleConfig } from "@/lib/stage-match-length";
 // ===========================================================================
 // #350 Phase C — the ORCHESTRATOR. Gates, pricing, the credit spend, the two
 // competition-level ledger events. This is the money path: everything that can
@@ -175,11 +176,13 @@ async function planForCompetition(
         name: string;
         slug: string;
         schedule_locked: boolean | null;
-        config: unknown | null;
+        config: object | null;
+        sport_key: string;
+        variant_key: string;
         movable: number;
       }[]
     >`
-      select d.id, d.name, d.slug, d.schedule_locked, ss.config,
+      select d.id, d.name, d.slug, d.schedule_locked, d.sport_key, d.variant_key, ss.config,
              (select count(*)::int from fixtures f
                where f.division_id = d.id and ${movableFixtureSql(tx)}) as movable
         from divisions d
@@ -201,7 +204,7 @@ async function planForCompetition(
     if (row.schedule_locked === true) {
       throw new HttpError(
         409,
-        `the schedule for division "${row.name}" is frozen — unfreeze it to plan with AI`,
+        `the schedule for division "${row.name}" is locked — unlock it to plan with AI`,
         "SCHEDULE_LOCKED",
       );
     }
@@ -261,7 +264,7 @@ async function planForCompetition(
   const capacityImpossible: { id: string; name: string; report: CapacityReport }[] = [];
   await withTenant(auth.orgId, async (tx) => {
     const [org] = await tx<{ timezone: string | null }[]>`select timezone from organizations where id = ${auth.orgId}`;
-    const orgTz = resolveVenueTz(null, org?.timezone ?? null);
+    const orgTz = resolveVenueTz(org?.timezone ?? null);
     // id/ext_key/winner_to_fixture (same three columns rowToRuleFixture
     // renames, schedule/) are what let this guard's forcedDemand floor
     // (fixture_on_date/fixture_on_weekday) resolve at all — without them
@@ -271,6 +274,7 @@ async function planForCompetition(
       {
         id: string;
         division_id: string;
+        stage_id: string;
         home_entrant_id: string | null;
         away_entrant_id: string | null;
         pool_id: string | null;
@@ -278,12 +282,12 @@ async function planForCompetition(
         winner_to_fixture: string | null;
       }[]
     >`
-      select f.id, f.division_id, f.home_entrant_id, f.away_entrant_id, f.pool_id, f.ext_key, f.winner_to_fixture
+      select f.id, f.division_id, f.stage_id, f.home_entrant_id, f.away_entrant_id, f.pool_id, f.ext_key, f.winner_to_fixture
       from fixtures f
       where f.division_id in ${tx(kept)} and ${movableFixtureSql(tx)}`;
     for (const id of kept) {
       const row = byId.get(id)!;
-      const parsed = ScheduleConfig.safeParse(row.config ?? {});
+      const parsed = ScheduleConfig.safeParse(storedScheduleConfig(row.config, row));
       if (!parsed.success) continue; // already refused by the loop above
       // `toSlotConfig` ALONE never sets `.tz` — `toVerifyConfig` is the
       // builder that adds it (`tz: settings.orgTz`), and `capacityInputFor
@@ -292,7 +296,12 @@ async function planForCompetition(
       // the new competition-guard tests this review round added — made
       // this guard a permanent no-op: every division always resolved to a
       // skipped assessment, regardless of how oversubscribed it was.
-      const slotConfig = { ...toSlotConfig({ division_id: id, config: parsed.data, displayTz: orgTz, orgTz, updated_at: "" }, Date.now()), tz: orgTz };
+      // The run places this division's movable matches with one length: the longest of their stages'.
+      const runMinutes = matchLengths(parsed.data).longest(fixtureRows.filter((f) => f.division_id === id).map((f) => f.stage_id));
+      const slotConfig = {
+        ...toSlotConfig({ division_id: id, config: { ...parsed.data, matchMinutes: runMinutes }, orgTz, updated_at: "" }, Date.now()),
+        tz: orgTz,
+      };
       // The identity half comes from the ONE shared builder, not a second
       // literal. `capacityInputForFixtures` needs exactly the facts a
       // `RuleFixture` already carries — id, extKey, poolId, winnerTo — so

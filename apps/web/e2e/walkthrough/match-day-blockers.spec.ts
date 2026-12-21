@@ -124,7 +124,6 @@ async function division(
   name: string,
   sides: Side[],
   courts: string[],
-  zone: string,
 ): Promise<Division> {
   const div = await apiJson<{ id: string }>(request, `/api/v1/competitions/${comp.id}/divisions`, "POST", { name, sport_key: "generic", variant_key: "score" });
   expect(div.status, `division ${name}: ${JSON.stringify(div.error)}`).toBe(201);
@@ -146,7 +145,6 @@ async function division(
   const started = await apiJson(request, `/api/v1/divisions/${divisionId}/start`, "POST");
   expect(started.status, `start ${name}: ${JSON.stringify(started.error)}`).toBeLessThan(300);
   const settings = await apiJson(request, `/api/v1/divisions/${divisionId}/schedule-settings`, "PUT", {
-    tz: zone,
     config: { matchMinutes: 30, perEntrantMinRest: 0, courts },
   });
   expect(settings.status, `schedule settings of ${name}: ${JSON.stringify(settings.error)}`).toBeLessThan(300);
@@ -357,9 +355,9 @@ test.describe("Match Day - what is blocking a match or a court", () => {
     const league = await division(
       request, here, "League",
       [{ name: names.ana, people: [people.ana] }, { name: names.ben, people: [people.ben] }, { name: names.cal, people: [people.cal] }, { name: names.dee, people: [people.dee] }],
-      [c1.id, c2.id], zone,
+      [c1.id, c2.id],
     );
-    const cup = await division(request, here, "Cup", [{ name: `Wil ${nonce}` }, { name: `Xan ${nonce}` }], [c4.id], zone);
+    const cup = await division(request, here, "Cup", [{ name: `Wil ${nonce}` }, { name: `Xan ${nonce}` }], [c4.id]);
     const cupMatch = await matchOf(cup, 0, 1);
     await place(request, cupMatch, c4.id, Date.now() - 10 * 60_000);
     await send(request, cupMatch.id, "core.start");
@@ -370,24 +368,24 @@ test.describe("Match Day - what is blocking a match or a court", () => {
     const teams = await division(
       request, stale, "Teams",
       [{ name: names.westside, kind: "team", people: [people.ana, people.gus] }, { name: names.eastside, kind: "team", people: [people.finn, people.hope] }],
-      [c3.id], zone,
+      [c3.id],
     );
     const teamMatch = await matchOf(teams, 0, 1);
     await send(request, teamMatch.id, "core.start");
     await point(request, teamMatch);
     await ageLedgerSql(teamMatch.id, 140);
     // A match left in play on Court 2, which this competition also uses.
-    const singles = await division(request, stale, "Singles", [{ name: `Hal ${nonce}` }, { name: `Ivy ${nonce}` }], [c2.id], zone);
+    const singles = await division(request, stale, "Singles", [{ name: `Hal ${nonce}` }, { name: `Ivy ${nonce}` }], [c2.id]);
     const courtMatch = await matchOf(singles, 0, 1);
     await place(request, courtMatch, c2.id, Date.now() - 20 * 60_000);
     await send(request, courtMatch.id, "core.start");
     await ageLedgerSql(courtMatch.id, 30);
     // Two more, holding Cal and Dee today: one in play, one called to Court 3.
-    const ladder = await division(request, stale, "Ladder", [{ name: names.cal, people: [people.cal] }, { name: `Pat ${nonce}` }], [c3.id], zone);
+    const ladder = await division(request, stale, "Ladder", [{ name: names.cal, people: [people.cal] }, { name: `Pat ${nonce}` }], [c3.id]);
     const ladderMatch = await matchOf(ladder, 0, 1);
     await send(request, ladderMatch.id, "core.start");
     await point(request, ladderMatch);
-    const friendlies = await division(request, stale, "Friendlies", [{ name: names.dee, people: [people.dee] }, { name: `Quinn ${nonce}` }], [c3.id], zone);
+    const friendlies = await division(request, stale, "Friendlies", [{ name: names.dee, people: [people.dee] }, { name: `Quinn ${nonce}` }], [c3.id]);
     const calledMatch = await matchOf(friendlies, 0, 1);
     const call = await apiJson(request, `/api/v1/fixtures/${calledMatch.id}/call`, "POST", { court_id: c3.id });
     expect(call.status, `call: ${JSON.stringify(call.error)}`).toBeLessThan(300);
@@ -560,10 +558,10 @@ test.describe("Match Day - what is blocking a match or a court", () => {
     const [c1, c2] = venue.courts as [{ id: string; name: string }, { id: string; name: string }];
     const ana = await person(request, `Ana ${nonce}`);
     const here = await competition(request, `Club Night ${nonce} ${TAG}`);
-    const league = await division(request, here, "League", [{ name: `Ana ${nonce}`, people: [ana] }, { name: `Ben ${nonce}` }], [c1.id], zone);
+    const league = await division(request, here, "League", [{ name: `Ana ${nonce}`, people: [ana] }, { name: `Ben ${nonce}` }], [c1.id]);
     const waiting = await matchOf(league, 0, 1);
     const stale = await competition(request, `Winter League ${nonce} ${TAG}`);
-    const friendlies = await division(request, stale, "Friendlies", [{ name: `Ana ${nonce}`, people: [ana] }, { name: `Quinn ${nonce}` }], [c2.id], zone);
+    const friendlies = await division(request, stale, "Friendlies", [{ name: `Ana ${nonce}`, people: [ana] }, { name: `Quinn ${nonce}` }], [c2.id]);
     const called = await matchOf(friendlies, 0, 1);
     const call = await apiJson(request, `/api/v1/fixtures/${called.id}/call`, "POST", { court_id: c2.id });
     expect(call.status, `call: ${JSON.stringify(call.error)}`).toBeLessThan(300);
@@ -627,18 +625,18 @@ test.describe("Match Day - what is blocking a match or a court", () => {
     const league = await division(
       request, here, "Premier Singles Championship, Division One",
       [{ name: long.alex, people: [alex] }, { name: long.unbroken, people: [unbroken] }, { name: long.cy, people: [cy] }],
-      [c1.id, c2.id], zone,
+      [c1.id, c2.id],
     );
     const evening = await division(
       request, here, "Evening Doubles, Open Section",
       [{ name: long.pair, kind: "pair", people: [alex, priya] }, { name: `Quill / Rosewood ${nonce}`, kind: "pair", people: [mates[0]!, mates[1]!] }],
-      [c5.id], zone,
+      [c5.id],
     );
     const stale = await competition(request, `Southend and District Premier Racketlon League, Winter Season ${nonce} ${TAG}`);
     const teams = await division(
       request, stale, "Over-45 Mixed Team Championship, Division Two (Sunday)",
       [{ name: long.strikers, kind: "team", people: [alex, mates[2]!] }, { name: long.wanderers, kind: "team" }],
-      [c3.id], zone,
+      [c3.id],
     );
     // Called FIRST, while Alexandrina is free: a call refuses a busy player. The matches below are started afterwards, as a pad
     // starts one, which asks nothing about who else is playing.
@@ -653,7 +651,7 @@ test.describe("Match Day - what is blocking a match or a court", () => {
     const veterans = await division(
       request, stale, "Veterans Singles Ladder, Autumn Block",
       [{ name: long.unbroken, people: [unbroken] }, { name: `Bartholomew Featherstonehaugh-Montgomery ${nonce}` }],
-      [c3.id], zone,
+      [c3.id],
     );
     const ladderMatch = await matchOf(veterans, 0, 1);
     await send(request, ladderMatch.id, "core.start");
@@ -663,7 +661,7 @@ test.describe("Match Day - what is blocking a match or a court", () => {
     const block = await division(
       request, stale, "Block Booking League, Thursday Late Session",
       ["Hallelujah Okonkwo-Brightwater", "Ivy Montague-Featherington", "Jonquil Abernathy-Pemberton", "Kestrel Vandenberg-Ashcombe"].map((n) => ({ name: `${n} ${nonce}` })),
-      [c2.id], zone,
+      [c2.id],
     );
     const first = await matchOf(block, 0, 1);
     const second = await matchOf(block, 2, 3);

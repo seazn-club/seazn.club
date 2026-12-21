@@ -315,3 +315,16 @@ describe("#78: a bye row in the paged Schedule", () => {
     expect(checked, "kinds checked").toBe(2);
   });
 });
+
+describe("the paged Schedule's search words follow the entrant noun (review of Task 17)", () => {
+  it("a division of players asks 'Find a player' and answers 'No player called', pairs likewise; the team words are the default", () => {
+    const words = (noun?: "team" | "player" | "pair" | "entrant") => {
+      const c = pagedScheduleCopy(dict, noun);
+      return [c.searchLabel, c.searchNone];
+    };
+    expect(words()).toEqual(["Find a team", "No team called “{query}”"]);
+    expect(words("player")).toEqual(["Find a player", "No player called “{query}”"]);
+    expect(words("pair")).toEqual(["Find a pair", "No pair called “{query}”"]);
+    expect(words("entrant")).toEqual(["Find an entrant", "No entrant called “{query}”"]);
+  });
+});

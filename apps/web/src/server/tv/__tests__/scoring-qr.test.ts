@@ -44,7 +44,7 @@ import {
 } from "@/server/usecases/device-links";
 import { buildScorerSheet } from "@/server/usecases/scorer-sheets";
 import { createQuickMatchAnyFormat } from "@/server/usecases/__tests__/_quick-match-knockout";
-import { at, between, place, seedCompetition, seedDay, setStatus, type Day, type Fx } from "@/server/usecases/__tests__/_match-day-seed";
+import { at, between, place, seedCompetition, seedDay, setOrgZone, setStatus, type Day, type Fx } from "@/server/usecases/__tests__/_match-day-seed";
 import { makeUser } from "@/server/usecases/__tests__/_seed";
 import { hardDeleteQuickMatchCompetition } from "@/server/usecases/quick-match-delete";
 import { resolveQuickMatchToken, type QuickMatchRow } from "@/server/usecases/quick-match-home";
@@ -425,7 +425,7 @@ describe.skipIf(!HAS_DB)("the day gate: an organiser's screen mints for a match 
   it("tomorrow's first match mints NO link tonight, and mints the moment the venue's day rolls; a live match across midnight keeps its link", async () => {
     const day = await seedDay();
     await publish(day.comp.id);
-    await sql`update schedule_settings set tz = 'Asia/Kolkata' where division_id = ${day.comp.divisionId}`;
+    await setOrgZone(day.comp.divisionId, "Asia/Kolkata");
     const [p1, p2, p3, p4] = day.comp.pairs;
     const tomorrow = between(day.comp, p1!, p2!);
     const acrossMidnight = between(day.comp, p3!, p4!);

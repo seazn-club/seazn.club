@@ -28,6 +28,7 @@ import { createDivision } from "@/server/usecases/divisions";
 import { createEntrants } from "@/server/usecases/entrants";
 import { createStages, generateStageFixtures } from "@/server/usecases/stages";
 import { createCourt, createVenue } from "@/server/usecases/venues";
+import { DEMO_TZ } from "../types";
 
 /** What Task 3's capture harness needs to drive one real architect run. */
 export interface SeededTemplate {
@@ -42,7 +43,7 @@ export interface SeededTemplate {
 
 /** Every template is anchored in Europe/London; the org zone is the ONE clock
  *  a pack reads (#448), so it is set explicitly rather than inherited. */
-const TZ = "Europe/London";
+const TZ = DEMO_TZ;
 
 /** Far enough out that `assertCompetitionNotEnded` never turns a seed into a
  *  time bomb. Never appears in a pack. */
@@ -105,9 +106,9 @@ async function setScheduleSettings(
   config: DemoScheduleConfig,
 ): Promise<void> {
   await sql`
-    insert into schedule_settings (division_id, config, tz, updated_at)
-    values (${divisionId}, ${sql.json(config as Parameters<typeof sql.json>[0])}, ${TZ}, now())
-    on conflict (division_id) do update set config = excluded.config, tz = excluded.tz`;
+    insert into schedule_settings (division_id, config, updated_at)
+    values (${divisionId}, ${sql.json(config as Parameters<typeof sql.json>[0])}, now())
+    on conflict (division_id) do update set config = excluded.config`;
 }
 
 /**

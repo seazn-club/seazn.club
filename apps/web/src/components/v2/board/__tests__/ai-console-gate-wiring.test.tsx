@@ -103,6 +103,7 @@ const PREVIEW: AiParsePreviewResponse = {
 };
 
 const props: Parameters<typeof AiConsole>[0] = {
+  tz: "UTC",
   divisionId: DIVISION,
   expectedSeq: 1,
   aiAllowed: true,
@@ -123,7 +124,6 @@ const props: Parameters<typeof AiConsole>[0] = {
       { id: "e2", name: "Team B" },
     ],
     activeEntrants: 2,
-    officialsWithBlackout: 0,
   },
   fixtures: [],
   scheduleFrozen: false,

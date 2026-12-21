@@ -68,8 +68,6 @@ export interface MatchCentreLoadDivision {
    *  `describeFormat` if a fuller label (e.g. resolved from the variant's
    *  own config) is ever wanted. */
   formatLabel: string | null;
-  /** `schedule_settings.tz` override for this division, or null. */
-  tz: string | null;
   youth: boolean;
   playerNameDisplay: string | null;
 }
@@ -650,7 +648,7 @@ export async function loadMatchCentre(
   }
   const unseated = await readUnseatedForfeitLoser(sql, fixture, { youth: ctx.division.youth, playerNameDisplay: ctx.division.playerNameDisplay });
   const sides = buildSides(fixture, sideRead, slot, unseated);
-  const venueTz = resolveVenueTz(ctx.division.tz, ctx.orgTz);
+  const venueTz = resolveVenueTz(ctx.orgTz);
   // W2b Task 13: the forfeit sentence's two outside words — an abandon's result in words (the ORG's locale, like the
   // format label above), and a double walkover's next-round side. Each is read only for the fixture that needs it: the
   // dictionary for a ledger holding an abandon (M7 — a played fixture loads no dictionary, feeder-read.test.ts), the

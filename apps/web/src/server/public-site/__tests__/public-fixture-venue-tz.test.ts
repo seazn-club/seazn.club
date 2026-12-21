@@ -3,7 +3,7 @@
 // recognises instead of UTC.
 //
 // The competition-desk programme's ruling is "one zone per fixture" and its
-// resolver is `resolveVenueTz` (lib/tz.ts:44) — the VENUE lane, never the
+// resolver is `resolveVenueTz` (lib/tz.ts) — the VENUE lane, never the
 // personal lane. This test pins the three branches THROUGH getPublicFixture,
 // not through the helper (the helper already has its own unit cover): the
 // claim is about what the payload carries, and a helper test cannot see a
@@ -94,9 +94,7 @@ describe.skipIf(!HAS_DB)("getPublicFixture carries the venue zone", () => {
   it("falls back to the organisation's zone when the division has no schedule_settings row", async () => {
     const s = await seedPublicFixture("Asia/Kolkata");
     seeded.push(s.orgId);
-    // Deliberately NO schedule_settings row: `tz` is `not null default 'UTC'`
-    // (V114:48), so a row that merely exists would SHADOW the org zone, and a
-    // test that wrote 'UTC' here would be asserting the wrong branch.
+    // Deliberately NO schedule_settings row here; the next test writes one holding 'UTC'.
     const data = await getPublicFixture(s.orgSlug, s.compSlug, s.divSlug, s.fixtureId);
     expect(data, "the seeded fixture must be publicly visible").not.toBeNull();
     expect(
@@ -106,18 +104,18 @@ describe.skipIf(!HAS_DB)("getPublicFixture carries the venue zone", () => {
     expect(data!.venueTz).not.toBe("UTC");
   });
 
-  it("the division's own override wins over the organisation's zone", async () => {
-    const s = await seedPublicFixture("Asia/Kolkata");
+  it("a division stored with 'UTC' in a Madrid organisation reads Madrid", async () => {
+    const s = await seedPublicFixture("Europe/Madrid");
     seeded.push(s.orgId);
     await sql`
       insert into schedule_settings (division_id, org_id, tz)
-      values (${s.divisionId}, ${s.orgId}, 'Europe/Amsterdam')
+      values (${s.divisionId}, ${s.orgId}, 'UTC')
       on conflict (division_id) do update set tz = excluded.tz`;
     const data = await getPublicFixture(s.orgSlug, s.compSlug, s.divSlug, s.fixtureId);
     expect(
       data!.venueTz,
-      "a London organiser running an event in Malaga — the venue lane's whole reason to exist",
-    ).toBe("Europe/Amsterdam");
+      "an old row that holds a zone of its own must not shadow the organisation's zone",
+    ).toBe("Europe/Madrid");
   });
 
   it("is UTC when neither is set, and never a personal or browser zone", async () => {

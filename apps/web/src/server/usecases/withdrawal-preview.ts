@@ -9,20 +9,24 @@
 // played (RB5-W4: its forfeit decides it), so it is read as decided and is not one of the remaining; on a bracket fixture the
 // forfeit is the bracket's own and nothing else follows (W4; Part 2's `disqualifyFromMatch` runs only on a table stage).
 //
-// A bracket stage lists her lines still to play and says only that the bracket's rules settle them (review m3). The bracket
-// cascade's own decision is not a pure function to call here: it reads each line's ledger (held deciders, active abandons),
-// then a lucky loser may replace her (W4 T13) and a vacant final becomes a double walkover - so the copy claims no walkover it
-// cannot know. The open formats (americano) are not previewed.
+// A bracket stage lists the lines the cascade's own planner walks over (`decideBracketWithdrawal`, over the lines built by
+// `bracketLineFor`: a held level result, a tie-break owed and a scorer's abandon are among them, which a status test alone missed).
+// The planner needs a line's ledger only to tell an ACTIVE abandon, read here for abandoned lines alone. Two things it cannot
+// know without writing: a lucky loser may take her seat (W4 T13) and a vacant final becomes a double walkover. Those, and the open
+// formats (americano), which are not previewed, set `partial`: the answer then leaves something out and the Withdraw dialog keeps
+// its general words (`withdrawalEffectOf` returns null).
 import { withTenant } from "@/lib/db";
 import { HttpError } from "@/lib/errors";
-import { WITHDRAWAL_PENDING_STATUSES, countsAsPlayed } from "@/lib/table-withdrawal";
+import { countsAsPlayed } from "@/lib/table-withdrawal";
 import type { WithdrawalPreview, WithdrawalPreviewStage } from "@/lib/withdrawal-consequence";
 import type { AuthCtx } from "@/server/api-v1/auth";
 import { getDivision } from "./divisions";
 import { DEPARTED_STATUSES, getEntrant, listEntrants } from "./entrants";
-import { listDivisionFixtures } from "./fixtures";
+import { listDivisionFixtures, listEvents } from "./fixtures";
 import { divisionHasStarted, listStages } from "./stages";
-import { WITHDRAWAL_WALKOVER_KINDS, decideTableWithdrawal } from "./withdrawal";
+import { mayTakeLuckyLoser } from "./lucky-loser";
+import { WITHDRAWAL_WALKOVER_KINDS, activeAbandons, bracketLineFor, decideBracketWithdrawal, decideTableWithdrawal } from "./withdrawal";
+import type { BracketFixture } from "@seazn/engine/competition";
 
 const TABLE_KINDS: ReadonlySet<string> = new Set(["league", "group", "swiss"]);
 const ROUND_ROBIN_KINDS: ReadonlySet<string> = new Set(["league", "group"]);
@@ -35,7 +39,16 @@ interface Row {
   home_entrant_id: string | null;
   away_entrant_id: string | null;
   outcome: unknown;
+  /** The bracket-role flags, carried by `listDivisionFixtures` rows. */
+  is_final?: boolean;
+  third_place?: boolean;
 }
+
+/** An `award` outcome whose winner is `entrantId`: the walkover an earlier departure gave her. */
+const awardedTo = (outcome: unknown, entrantId: string): boolean => {
+  const o = outcome as { kind?: unknown; winner?: unknown } | null;
+  return o?.kind === "award" && o.winner === entrantId;
+};
 
 export async function previewWithdrawal(
   auth: AuthCtx,
@@ -84,7 +97,11 @@ export async function previewWithdrawal(
     return id ? (nameOf.get(id) ?? null) : null;
   };
   const out: WithdrawalPreviewStage[] = [];
+  // Set where the answer leaves something out (see the header): the Withdraw dialog then says nothing specific.
+  let partial = false;
   for (const stage of stages) {
+    // An americano or mexicano stage seats people on its courts, not her entrant: the cascade's per-court handling is not previewed.
+    if (!TABLE_KINDS.has(stage.kind) && !WITHDRAWAL_WALKOVER_KINDS.has(stage.kind) && stage.status !== "complete") partial = true;
     const rows = mine.filter((f) => f.stage_id === stage.id);
     if (rows.length === 0) continue;
     const roundOf = new Map(rows.map((f) => [f.id, f.round_no]));
@@ -105,7 +122,24 @@ export async function previewWithdrawal(
         undo: stage.kind === "swiss" ? "rejoins" : "restores",
       });
     } else if (WITHDRAWAL_WALKOVER_KINDS.has(stage.kind)) {
-      const pending = rows.filter((f) => WITHDRAWAL_PENDING_STATUSES.has(f.status));
+      const lines: BracketFixture[] = [];
+      for (const f of rows) {
+        const abandoned = f.status === "abandoned" && activeAbandons(await listEvents(auth, f.id, 0)).length > 0;
+        lines.push(bracketLineFor(f, abandoned));
+      }
+      const planned = new Set(
+        decideBracketWithdrawal({ id: stage.id, kind: stage.kind as "knockout" | "double_elim" | "stepladder" }, entrantId, lines).updates.map((u) => u.fixtureId),
+      );
+      const pending = rows.filter((f) => planned.has(f.id));
+      // The cascade also re-opens a final (or third-place line) an earlier withdrawal awarded to HER - the vacant title: a double walkover.
+      // It needs that line's ledger to be sure; a line of this shape is enough to say the answer is partial.
+      if (
+        (stage.kind === "knockout" || stage.kind === "double_elim") &&
+        stage.status !== "complete" &&
+        rows.some((f) => (f.is_final === true || f.third_place === true) && f.status === "forfeited" && awardedTo(f.outcome, entrantId))
+      ) {
+        partial = true;
+      }
       const played = rows.filter(countsAsPlayed).length;
       out.push({
         stage_id: stage.id,
@@ -118,5 +152,9 @@ export async function previewWithdrawal(
       });
     }
   }
-  return { ...base, started: true, stages: out };
+  // A lucky loser may take her seat in a knockout fed by another knockout's cut: only a stage with a progression can be such a seat.
+  if (!partial && stages.some((s) => s.kind === "knockout" && s.progression != null) && (await withTenant(auth.orgId, (tx) => mayTakeLuckyLoser(tx, entrantId)))) {
+    partial = true;
+  }
+  return { ...base, started: true, stages: out, ...(partial ? { partial: true as const } : {}) };
 }

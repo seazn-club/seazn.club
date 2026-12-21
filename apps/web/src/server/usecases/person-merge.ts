@@ -10,7 +10,7 @@ import "server-only";
 // itself the audit trail. Everything happens inside one withTenant transaction:
 // a partial merge is worse than none.
 import type postgres from "postgres";
-import { validateAssignments, type Conflict } from "@seazn/engine/scheduling";
+import { type Conflict } from "@seazn/engine/scheduling";
 import { withLegacyDetail } from "@/server/api-v1/conflict-detail-legacy";
 import { withTenant } from "@/lib/db";
 import { HttpError } from "@/lib/errors";
@@ -29,10 +29,13 @@ import {
   loadSettings,
   peopleByEntrant,
   roundRobinStageIds,
+  settingsForRun,
+  validateByMatchLength,
   siblingAssignments,
   toAssignment,
   verifyConfigForDivision,
 } from "./schedule";
+import { matchLengths } from "@/lib/stage-match-length";
 import type { PersonRow } from "./persons";
 
 /**
@@ -505,7 +508,7 @@ async function reverifyBoards(auth: AuthCtx, survivorId: string): Promise<Reveal
       // conflicts, published or not.
       const assignments = all
         .filter((f) => f.scheduled_at !== null && f.court_id !== null)
-        .map((f) => toAssignment(f, settings.config.matchMinutes, people, roundRobin));
+        .map((f) => toAssignment(f, matchLengths(settings.config), people, roundRobin));
       if (assignments.length === 0) continue;
       // Both halves, and both are load-bearing (#462). The assignments put the
       // sibling divisions' cards on the board so a court clash is seen; the
@@ -517,7 +520,6 @@ async function reverifyBoards(auth: AuthCtx, survivorId: string): Promise<Reveal
         tx,
         board.id,
         board.competition_id,
-        settings.config.matchMinutes,
       );
       // P10 (§3): this call used to be `toVerifyConfig` with only FOUR
       // positional arguments — settings, all, 0, ruleFixtures — resolving no
@@ -531,14 +533,14 @@ async function reverifyBoards(auth: AuthCtx, survivorId: string): Promise<Reveal
       ];
       const verifyConfig = await verifyConfigForDivision(
         tx,
-        settings,
+        settingsForRun(settings, all.map((f) => f.stage_id)),
         all,
         0,
         ruleFixtures,
         board.id,
         assignedCourtIds,
       );
-      const conflicts = validateAssignments(
+      const conflicts = validateByMatchLength(
         assignments,
         verifyConfig,
         siblings,

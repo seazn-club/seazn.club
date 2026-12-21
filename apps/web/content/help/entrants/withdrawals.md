@@ -11,6 +11,10 @@ When someone drops out, **Withdraw** removes them without breaking the draw. Wha
 
 On the **Entrants** tab, each active row has **Withdraw** and **Disqualify**. Before the division starts, rows have **Withdraw** and **Delete** instead. A started division whose format closes the list shows a banner saying the entrant list is locked and that withdrawals still work. A format that keeps taking late players shows no such banner. [A division's life](/help/divisions/lifecycle) lists who can still join each format.
 
+## What the dialog tells you first
+
+**Withdraw** asks you to confirm, and before you do it says in one sentence what will happen to this entrant's matches. For example: "Asha Rao has played 2 of 4. Their results stand, and the 2 matches still to play become walkovers for their opponents." Under half played in a league or group, it says all their matches are voided instead. The sentence comes from the same rule the withdrawal then applies, so it is what you get. While the app works it out the dialog says so, and **Withdraw entrant** stays pressable. If the app cannot work it out, in an Americano or Mexicano, or where a lucky loser may take the place, the dialog gives the general rule for the format instead. For someone the app can remove cleanly, because nobody has played their matches, it also points to **Remove (added by mistake)**.
+
 ## What happens to their fixtures
 
 - **League and group tables.** The app counts how many of their fixtures were already played.
@@ -20,7 +24,7 @@ On the **Entrants** tab, each active row has **Withdraw** and **Disqualify**. Be
 - **Knockout brackets.** Earlier rounds stand. Their next match is awarded to the opponent, who moves on.
 - **Ladder.** Open challenges that involve them, whether they issued or received them, are awarded to the other player.
 
-Every award is recorded with the reason "withdrew". On the **Standings** tab the entrant stays in the table, marked **Withdrawn**. Its row shows the results that still count. When their results were voided, every figure in the row is zero.
+Every award is recorded with the reason "withdrew". On the **Standings** tab the entrant stays in the table, greyed and marked **Withdrawn**, below everyone still playing. In a league or group the order is the table's own; in a Swiss the row moves to the bottom and every player who was below it moves up a place. Its row shows the results that still count. When their results were voided, every figure in the row is zero.
 
 > **Example**
 > Five teams play a league, so each team has four fixtures. Harbour Hawks withdraw after playing one of their four. One is less than half, so all four of their fixtures are voided. The table still lists Harbour Hawks, marked **Withdrawn**, with every figure at zero, and no result against them counts for anyone. Had they played two, which is exactly half, their two results would stand and the other two fixtures would be awarded to the opponents.

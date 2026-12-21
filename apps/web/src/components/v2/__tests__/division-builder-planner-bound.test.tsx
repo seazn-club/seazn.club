@@ -55,6 +55,7 @@ beforeEach(() => {
 
 const mount = (viewerPlan: ViewerPlan, entrantCap?: EntrantCap) =>
   renderIsland(DivisionBuilder, {
+    orgTz: "UTC",
     competitionId: "c1",
     orgSlug: "org",
     compSlug: "comp",
@@ -232,7 +233,7 @@ describe.skipIf(!HAS_DB)("the same wiring through the real provider: a held pass
     renderToStaticMarkup(
       <DictProvider dict={uiEn as unknown as Dict} locale="en">
         <CompetitionPassProvider {...provider}>
-          <DivisionBuilder competitionId="c1" orgSlug="org" compSlug="comp" sports={SPORTS} recentSports={["generic"]} viewerPlan={viewerPlan} entrantCap={capOf(cap, viewerPlan)} />
+          <DivisionBuilder orgTz="UTC" competitionId="c1" orgSlug="org" compSlug="comp" sports={SPORTS} recentSports={["generic"]} viewerPlan={viewerPlan} entrantCap={capOf(cap, viewerPlan)} />
         </CompetitionPassProvider>
       </DictProvider>,
     );

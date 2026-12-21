@@ -58,7 +58,7 @@ export interface MyFixture {
   entrant_name: string | null;
   opponent_name: string | null;
   scheduled_at: string | null;
-  /** Venue zone (V305): division override → org timezone → UTC. */
+  /** Venue zone (V305): the organisation's timezone, else UTC. */
   venue_tz: string | null;
   /** P9 cutover: DERIVED from `venues`/`courts` via `fixtures.venue_id`/
    *  `court_id`. The frozen `fixtures.venue`/`court_label` text columns are no
@@ -132,7 +132,7 @@ export async function listMyFixtures(userId: string): Promise<{
            d.name as division_name, d.slug as division_slug, d.sport_key,
            f.round_no, e.display_name as entrant_name,
            opp.display_name as opponent_name,
-           f.scheduled_at, coalesce(ss.tz, vorg.timezone, 'UTC') as venue_tz,
+           f.scheduled_at, coalesce(vorg.timezone, 'UTC') as venue_tz,
            f.venue_id, ven.name as venue_name, f.court_id, f.status,
            case when fa.status is null then null
                 else jsonb_build_object('status', fa.status, 'note', fa.note) end
@@ -146,7 +146,6 @@ export async function listMyFixtures(userId: string): Promise<{
     join divisions d on d.id = f.division_id
     join competitions c on c.id = d.competition_id
     join organizations o on o.id = f.org_id
-    left join schedule_settings ss on ss.division_id = d.id
     left join organizations vorg on vorg.id = d.org_id
     left join entrants opp on opp.id =
       case when f.home_entrant_id = e.id then f.away_entrant_id else f.home_entrant_id end

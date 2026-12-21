@@ -1,11 +1,17 @@
 import "server-only";
+import { matchLengths, type MatchLengths } from "@/lib/stage-match-length";
 // Match Day: the read model (spec docs/superpowers/specs/2026-10-31-match-day-design.md §6.2, §7, §7.1). Reads only.
 //
-//  - The court list (§7 "Which courts") is the union of every division's candidate courts (`resolveCandidateCourts`, the one
-//    resolver the scheduler uses) and every court holding one of this competition's matches today.
+//  - The court list (§7 "Which courts") is the union of the courts every division PICKED (`eventCandidateCourts`: the scheduler's
+//    own resolver over the picked list; a division that picked none adds none, #93), every court holding one of this
+//    competition's matches today, and every court with a live stream link of its own. An event that has picked nothing and has no
+//    match on a court yet lists every court. Read by `readCourtSet` (match-day-courts.ts), which the streaming desk's court list
+//    reads too: one reader of the set.
 //  - A court's state comes from its matches' STATUS, from ANY competition: courts are org-level. A match `in_play` on it, or a
 //    call that still holds (`liveCallSql`, A1's one liveness predicate). A call row whose match has since started, or ended,
-//    holds nothing as a call: the status, not the row, decides (task A2, Review Focus 4).
+//    holds nothing as a call: the status, not the row, decides (task A2, Review Focus 4). A match in play with no scoring for
+//    24 hours holds no court and lists none (`notIdleSql`, #93): it is left as it is, still keeps its players off other matches, and is still on
+//    the desk's Needs-you list as a result owed (`result_missing`).
 //  - A queue is the court's unstarted, uncalled matches planned today, in planned order. Its "~" times are estimated at read
 //    time through `estimateQueue` (lib/match-day/estimate.ts), the same function the call preview uses; planned times are never
 //    written (owner ruling B). Another competition's planned match on a shared court counts toward the estimates and is never
@@ -26,7 +32,6 @@ import "server-only";
 //    other competitions' matches, and are an editor's (the routes and the page strip them: lib/match-day/view.ts).
 import type postgres from "postgres";
 import { withTenant } from "@/lib/db";
-import { HttpError } from "@/lib/errors";
 import { DEFAULT_LOCALE, getDictionary, type Locale } from "@/lib/i18n";
 import type { Dict } from "@/lib/i18n-constants";
 import { estimateQueue, rankCandidates } from "@/lib/match-day/estimate";
@@ -44,7 +49,6 @@ import type {
   MatchDayOnlineRound,
   MatchDayQueued,
   MatchDayRound,
-  MatchDaySummary,
   MatchDayView,
 } from "@/lib/match-day/types";
 import { resolveVenueTz } from "@/lib/tz";
@@ -53,7 +57,8 @@ import { needsYouAt, needsYouHome, needsYouItems, resultsOwedOf } from "@/compon
 import type { AuthCtx } from "@/server/api-v1/auth";
 import { defaultMatchMinutes, getCompetitionDesk } from "./competition-desk";
 import { frozenCompetitionIds } from "./entitlement-freeze";
-import { resolveCandidateCourts } from "./court-candidates";
+import { liveCallOf, readCourtSet, type CompRow, type FixtureRow } from "./match-day-courts";
+export type { FixtureRow };
 import { listDivisions } from "./divisions";
 import { divisionPlaysOnline } from "@/server/external-play/online-play";
 import { candidateBlockers, courtBlockers } from "./match-day-blockers";
@@ -65,6 +70,7 @@ import {
   IN_PLAY,
   liveCallSql,
   notArchivedSql,
+  notIdleSql,
   targetCourt,
   todayIn,
   unarchivedMatches,
@@ -73,7 +79,7 @@ import {
 import { courtNamesById, loadSettings, MOVABLE_STATUS } from "./schedule";
 import { fixtureFormatLines } from "./fixtures";
 import { readRounds, roundOf } from "./match-day-rounds";
-import { courtStreamsForDay } from "./court-streams";
+import { courtStreamsForDay, liveCourtLinkIds } from "./court-streams";
 import { openStreamStates } from "./stream-sessions";
 import { readOnlineRounds } from "./match-day-online";
 import { sharedQueueReads } from "./external-play/queue-reads";
@@ -285,7 +291,7 @@ export async function competitionsFixturesToday(
   return withRoundOpensToday(auth.orgId, now, async (tx, opens) => {
     const [org] = await tx<{ timezone: string | null }[]>`select timezone from organizations where id = ${auth.orgId}`;
     const orgTz = org?.timezone ?? null;
-    const tz = resolveVenueTz(null, orgTz);
+    const tz = resolveVenueTz(orgTz);
     const { day } = todayIn(tz, now);
     const read =
       competitionIds.length === 0
@@ -313,63 +319,15 @@ export async function competitionFixturesToday(auth: AuthCtx, competitionId: str
   return withRoundOpensToday(auth.orgId, now, (tx, opens) => countFixturesToday(tx, competitionId, now, opens));
 }
 
-interface CompRow {
-  id: string;
-  name: string;
-  slug: string;
-  org_slug: string;
-  org_tz: string | null;
-}
-
-interface DivisionRow {
-  id: string;
-  name: string;
-  sport_key: string;
-  required_court_tags: string[];
-  tz: string | null;
-}
-
-/** One of this competition's matches, as the board reads it. Exported for the Match Day code's day read
- *  (match-day-code-view.ts, MD-1 Task 3), which lists the same rows. */
-export interface FixtureRow {
-  id: string;
-  division_id: string;
-  division_name: string;
-  division_slug: string;
-  sport_key: string;
-  /** Its stage, for the round code: the board ranks a round against the whole stage (`readRounds`). */
-  stage_id: string;
-  stage_kind: string;
-  stage_name: string;
-  stage_status: string;
-  status: string;
-  court_id: string | null;
-  scheduled_at: Date | null;
-  home_entrant_id: string | null;
-  away_entrant_id: string | null;
-  home: string | null;
-  away: string | null;
-  /** `fixtures.round_no` is NOT NULL (V214). */
-  round_no: number;
-  fixture_no: number;
-  headline: string | null;
-  /** `match_states.summary`, whole (jsonb). */
-  summary: MatchDaySummary | null;
-  started_at: Date | null;
-  /** Its call's time while the call holds; null otherwise. */
-  called_at: Date | null;
-  /** `fixtures.finished_at` (V430/V432: stamped when the match enters the finished set, cleared when it leaves it). */
-  finished_at: Date | null;
-}
-
 /** What holds a court now, from any competition: a match playing (rank 0) or a call that holds (rank 1). A match of an
- *  archived division or competition is never one (`notArchivedSql`). */
+ *  archived division or competition is never one (`notArchivedSql`), nor is one in play with no activity for 24 hours (`notIdleSql`). */
 interface HolderRow {
   id: string;
   court_id: string;
   competition_id: string;
   competition_name: string;
   division_id: string;
+  stage_id: string;
   rank: number;
   started_at: Date | null;
 }
@@ -379,6 +337,7 @@ interface PlannedRow {
   id: string;
   court_id: string;
   division_id: string;
+  stage_id: string;
   scheduled_at: Date;
 }
 
@@ -399,7 +358,7 @@ export interface BoardCourt {
   free_since: Date | null;
   /** This competition's queued matches, in planned order, with their estimates. */
   queue: BoardQueued[];
-  /** The first division (competition order) with this court among its candidate courts. */
+  /** The sport of the first division (competition order) that picked this court, else of a match of the day on it. */
   candidate_sport: string | null;
   /** The court's closure today, from the scheduler's usable windows (`closureOf`). */
   closure: CourtClosure | null;
@@ -470,105 +429,59 @@ export function playingNoCourtAfterOnline(
   return rows.filter((r) => !listed.has(r.id));
 }
 
+/** The courts with a live stream link of this competition (court-streams.ts `liveCourtLinkIds`), for the desk's reads of the board: they
+ *  stay on its list while linked, so a link can still be stopped or unlinked. Read BEFORE the tenant transaction (the link table is sealed,
+ *  and a pooled read inside it is the nesting the pool cannot afford). The day screen is the organiser's lifeline (ruling MD-R9): a read
+ *  that fails is logged and answers none, never a 500. */
+async function linkedCourtsOf(orgId: string, competitionId: string, now: Date): Promise<ReadonlySet<string>> {
+  try {
+    return await liveCourtLinkIds(orgId, competitionId, now);
+  } catch (err) {
+    log.error({ err, competitionId }, "match-day: the court links could not be read; this poll lists no court only a link names");
+    return new Set<string>();
+  }
+}
+
 /** The board: everything the view and the candidates read, in one tenant transaction. Exported for the Match Day code's
  *  day read (match-day-code-view.ts), the one other surface that lists a competition's day by court. */
 export async function readBoard(
   tx: Tx,
   competitionId: string,
   now: Date,
-  opts: { noCourt: boolean; finished?: boolean },
+  opts: { noCourt: boolean; finished?: boolean; linkedCourts?: ReadonlySet<string> },
 ): Promise<Board> {
-  const [comp] = await tx<CompRow[]>`
-    select c.id, c.name, c.slug, o.slug as org_slug, o.timezone as org_tz
-      from competitions c join organizations o on o.id = c.org_id
-     where c.id = ${competitionId}`;
-  if (!comp) throw new HttpError(404, "competition not found");
-  const tz = resolveVenueTz(null, comp.org_tz);
-  const { day } = todayIn(tz, now); // the label: the organisation's day
-
-  // The competition's live divisions, as `listDivisions` lists them (not archived; created_at, id), each with its candidate
-  // courts, match length and day. An archived division is not in the competition any more (I1).
-  const divisions = await tx<DivisionRow[]>`
-    select d.id, d.name, d.sport_key, d.required_court_tags, ss.tz
-      from divisions d left join schedule_settings ss on ss.division_id = d.id
-     where d.competition_id = ${competitionId} and d.archived_at is null
-     order by d.created_at, d.id`;
-  const liveDivisions = new Set(divisions.map((d) => d.id));
-  const compDays = divisions.map((d) => ({ division_id: d.id, ...todayIn(resolveVenueTz(d.tz, comp.org_tz), now) }));
+  // Which courts, and the matches they are read from: the one reader the streaming desk's court list reads too (match-day-courts.ts).
+  const { comp, tz, day, liveDivisions, lengthsByDivision, readRows, rows, sportOfCourt, courtIds, orgCourts } =
+    await readCourtSet(tx, competitionId, now, opts);
   // Every division of the organisation's day, archived ones too: what is planned on a court is org-wide. (What HOLDS a
   // court leaves archived divisions and competitions out: the holders read below.)
   const orgDays = await divisionDays(tx, comp.org_tz, now, tx`true`);
-  const minutesByDivision = new Map<string, number>();
-  const candidateDivision = new Map<string, string>(); // court id -> the first division's sport
-  for (const d of divisions) {
-    const settings = await loadSettings(tx, d.id);
-    minutesByDivision.set(d.id, settings.config.matchMinutes);
-    const candidates = await resolveCandidateCourts(tx, d.id, settings.config.courts, d.required_court_tags ?? []);
-    for (const courtId of candidates.ids) if (!candidateDivision.has(courtId)) candidateDivision.set(courtId, d.sport_key);
-  }
-  const minutesOf = async (divisionId: string): Promise<number> => {
-    const known = minutesByDivision.get(divisionId);
-    if (known !== undefined) return known;
-    const minutes = (await loadSettings(tx, divisionId)).config.matchMinutes;
-    minutesByDivision.set(divisionId, minutes);
-    return minutes;
+  // How long a match is, by its division and its stage (a stage can have a length of its own).
+  const minutesOf = async (divisionId: string, stageId: string): Promise<number> => {
+    let lengths: MatchLengths | undefined = lengthsByDivision.get(divisionId);
+    if (lengths === undefined) {
+      lengths = matchLengths((await loadSettings(tx, divisionId)).config);
+      lengthsByDivision.set(divisionId, lengths);
+    }
+    return lengths.of(stageId);
   };
 
-  const liveCallOf = (fixture: postgres.Fragment) => tx`
-    (select fc.called_at from fixture_calls fc join fixtures g on g.id = fc.fixture_id
-      where fc.fixture_id = ${fixture} and ${liveCallSql(tx)})`;
-  // This competition's matches, as the board reads them, picked by `which`.
-  const readRows = (which: postgres.Fragment) => tx<FixtureRow[]>`
-    select f.id, f.division_id, d.name as division_name, d.slug as division_slug, d.sport_key,
-           s.id as stage_id, s.kind as stage_kind, s.name as stage_name, s.status as stage_status,
-           f.status, f.court_id, f.scheduled_at, f.home_entrant_id, f.away_entrant_id,
-           h.display_name as home, a.display_name as away, f.round_no, f.fixture_no,
-           ms.summary->>'headline' as headline, ms.summary,
-           null::timestamptz as started_at,
-           ${liveCallOf(tx`f.id`)} as called_at,
-           f.finished_at
-      from fixtures f
-      join divisions d on d.id = f.division_id
-      join stages s on s.id = f.stage_id
-      left join entrants h on h.id = f.home_entrant_id
-      left join entrants a on a.id = f.away_entrant_id
-      left join match_states ms on ms.fixture_id = f.id
-      left join ${dayTable(tx, compDays)} on w.division_id = f.division_id
-     where d.competition_id = ${competitionId} and (${which})`;
-  const rows = await readRows(tx`
-    (f.scheduled_at >= w.day_from and f.scheduled_at < w.day_to)
-      or f.status = ${IN_PLAY}
-      or ${liveCallOf(tx`f.id`)} is not null
-      ${opts.noCourt
-        ? tx`or (f.status = ${MOVABLE_STATUS} and f.court_id is null and w.division_id is not null
-                 and (f.scheduled_at is null or f.scheduled_at < w.day_to))`
-        : tx``}`);
   const rowsById = new Map(rows.map((r) => [r.id, r]));
   await boardReadHook?.("rows");
 
-  // The court set: every live division's candidate courts, and every court one of their matches today is on. A match of an
-  // archived division in play (read above) adds no court of its own, and holds none (the holders read below).
-  const onBoard = new Set([
-    ...candidateDivision.keys(),
-    ...rows.flatMap((r) => (r.court_id !== null && liveDivisions.has(r.division_id) ? [r.court_id] : [])),
-  ]);
   const courtNames = await courtNamesById(tx);
-  const orgCourts = await tx<{ id: string; venue_id: string; venue_name: string }[]>`
-    select c.id, v.id as venue_id, v.name as venue_name from courts c join venues v on v.id = c.venue_id
-     order by v.sort, v.name, c.sort, c.name, c.id`;
-  const courtIds = orgCourts.filter((c) => onBoard.has(c.id)).map((c) => c.id);
-  if (courtIds.length !== onBoard.size) throw new Error("match-day: a board court is not one of the organisation's courts");
   const venueOf = new Map(orgCourts.map((c) => [c.id, c.venue_name]));
   const venueIdOf = new Map(orgCourts.map((c) => [c.id, c.venue_id]));
 
   const holders = courtIds.length
     ? await tx<HolderRow[]>`
-        select g.id, g.court_id, d.competition_id, c.name as competition_name, g.division_id, 0 as rank,
+        select g.id, g.court_id, d.competition_id, c.name as competition_name, g.division_id, g.stage_id, 0 as rank,
                null::timestamptz as started_at
           from fixtures g join divisions d on d.id = g.division_id join competitions c on c.id = d.competition_id
          where g.status = ${IN_PLAY} and g.court_id in ${tx(courtIds)} and ${notArchivedSql(tx, tx`g.division_id`)}
+           and ${notIdleSql(tx, tx`g.id`)}
         union all
-        select g.id, fc.court_id, d.competition_id, c.name as competition_name, g.division_id, 1 as rank, null as started_at
+        select g.id, fc.court_id, d.competition_id, c.name as competition_name, g.division_id, g.stage_id, 1 as rank, null as started_at
           from fixture_calls fc join fixtures g on g.id = fc.fixture_id
           join divisions d on d.id = g.division_id join competitions c on c.id = d.competition_id
          where ${liveCallSql(tx)} and fc.court_id in ${tx(courtIds)} and ${notArchivedSql(tx, tx`g.division_id`)}`
@@ -595,11 +508,11 @@ export async function readBoard(
   for (const h of held) h.started_at = Number(h.rank) === 0 ? (kickoffs.get(h.id)?.at ?? null) : null;
   const planned = courtIds.length
     ? await tx<PlannedRow[]>`
-        select f.id, f.court_id, f.division_id, f.scheduled_at
+        select f.id, f.court_id, f.division_id, f.stage_id, f.scheduled_at
           from fixtures f join ${dayTable(tx, orgDays)} on w.division_id = f.division_id
          where f.status = ${MOVABLE_STATUS} and f.court_id in ${tx(courtIds)}
            and f.scheduled_at >= w.day_from and f.scheduled_at < w.day_to
-           and ${liveCallOf(tx`f.id`)} is null
+           and ${liveCallOf(tx, tx`f.id`)} is null
          order by f.scheduled_at, f.id`
     : [];
   const finished = courtIds.length
@@ -624,6 +537,10 @@ export async function readBoard(
           (a, b) =>
             a.rank - b.rank ||
             Number(a.competition_id !== competitionId) - Number(b.competition_id !== competitionId) ||
+            // The earliest kick-off first, one with none last: the match the court's phone scores and the hall TV shows
+            // (court-stream.ts `oldestKickoff`, tv/court-view.ts `byKickoffThen`), so two in play on one court - a match scored
+            // again after 24 idle hours beside the one that came on after it - read as the same one on every screen.
+            kickoffKey(a) - kickoffKey(b) ||
             (a.id < b.id ? -1 : a.id > b.id ? 1 : 0),
         )[0] ?? null;
     let state: MatchDayCourtState = "free";
@@ -631,7 +548,7 @@ export async function readBoard(
     let inUseBy: string | null = null;
     let busyUntil = now.getTime();
     if (holder !== null) {
-      const minutes = (await minutesOf(holder.division_id)) * MS_PER_MIN;
+      const minutes = (await minutesOf(holder.division_id, holder.stage_id)) * MS_PER_MIN;
       // Playing: until its kick-off plus a match length, and not before now (an overrunning match can end any minute); a
       // kick-off nobody recorded is taken as now. Called: a match length from now, as it has not started.
       busyUntil =
@@ -651,7 +568,7 @@ export async function readBoard(
     const onCourt = planned.filter((p) => p.court_id === courtId);
     const order = [];
     for (const p of onCourt) {
-      order.push({ id: p.id, planned_at: new Date(p.scheduled_at), match_minutes: await minutesOf(p.division_id) });
+      order.push({ id: p.id, planned_at: new Date(p.scheduled_at), match_minutes: await minutesOf(p.division_id, p.stage_id) });
     }
     const estimates = estimateQueue(order, new Date(busyUntil), defaultMatchMinutes());
     const queue: BoardQueued[] = [];
@@ -672,7 +589,7 @@ export async function readBoard(
       in_use_by: inUseBy,
       free_since: state === "free" ? (freeSince.get(courtId) ?? null) : null,
       queue,
-      candidate_sport: candidateDivision.get(courtId) ?? null,
+      candidate_sport: sportOfCourt.get(courtId) ?? null,
       closure: closureOf(windowsOf.get(courtId) ?? [], now.getTime()),
     });
   }
@@ -699,11 +616,12 @@ export async function readBoard(
         )
     : [];
   // The venues this competition has a match today on a court of: `rows` is every match of its live divisions that is today's, in
-  // play or called, whatever its state now (a finished one too), so a venue whose matches are all played still counts.
-  // Listed in the organisation's venue order (the courts' own), so the answer does not depend on how the rows came back.
+  // play or called, whatever its state now (a finished one too), so a venue whose matches are all played still counts; an idle
+  // one (in play, no activity for 24 hours) is on no court, as the court list reads it. Listed in the organisation's venue order
+  // (the courts' own), so the answer does not depend on how the rows came back.
   const withMatchToday = new Set(
     rows.flatMap((r) => {
-      const venue = r.court_id !== null && liveDivisions.has(r.division_id) ? venueIdOf.get(r.court_id) : undefined;
+      const venue = r.court_id !== null && !r.idle && liveDivisions.has(r.division_id) ? venueIdOf.get(r.court_id) : undefined;
       return venue === undefined ? [] : [venue];
     }),
   );
@@ -782,8 +700,9 @@ export async function findCourtForDivision(
   divisionId: string,
   now: Date = new Date(),
 ): Promise<MatchDayFindCourt | null> {
+  const linkedCourts = await linkedCourtsOf(auth.orgId, competitionId, now);
   return withTenant(auth.orgId, async (tx) => {
-    const board = await readBoard(tx, competitionId, now, { noCourt: true });
+    const board = await readBoard(tx, competitionId, now, { noCourt: true, linkedCourts });
     return (await findCourtsOf(tx, board)).get(divisionId) ?? null;
   });
 }
@@ -891,9 +810,10 @@ export async function getMatchDay(
   const locale = opts.locale ?? DEFAULT_LOCALE;
   // Read before the tenant transaction (a file, not a connection): the round codes named inside it are in the reader's language.
   const dict = await getDictionary(locale, "ui");
+  const linkedCourts = await linkedCourtsOf(auth.orgId, competitionId, now);
   const { board, serving, findCourts, rounds, inUse } = await withTenant(auth.orgId, async (tx) => {
     // The "no court yet" arm too: Needs you's "Find a court" is offered only for a division with such a match (R2).
-    const board = await readBoard(tx, competitionId, now, { noCourt: true });
+    const board = await readBoard(tx, competitionId, now, { noCourt: true, linkedCourts });
     // Every match holding each court another competition has in use. Here and not in `readBoard`, which the Match Day code's
     // day read shares. A second statement after the board's holders (READ COMMITTED): a holder that ends in between leaves
     // the list shorter than the state says for this one poll.

@@ -8,6 +8,7 @@ import {
   divisionPath,
   expectNoHorizontalScroll,
   fixturePath,
+  openPrintDialog,
   scoreFixture,
   seedVenueWithCourts,
   stageCardOf,
@@ -530,6 +531,8 @@ test.describe("X-SW-29 a bye has no court and no sheet", () => {
     // is proven by the server scorer-sheets test's X-SW-29 case: neither `listSheetDays` nor the sheet loader
     // (`isPrintable`) offers it.
     await page.goto(await competitionPath(request, comp.data!.id, "/schedule"));
+    await expect(page.getByTestId("print-sheets-open")).toBeVisible({ timeout: 20_000 });
+    await openPrintDialog(page);
     const day = page.getByTestId("print-sheets-day");
     await expect(day).toBeAttached({ timeout: 20_000 });
     expect(await day.locator("option").evaluateAll((os) => os.map((o) => (o as HTMLOptionElement).value))).toEqual([

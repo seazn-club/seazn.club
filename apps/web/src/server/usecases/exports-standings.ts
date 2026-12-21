@@ -14,7 +14,8 @@ import { isLevelTable, rankText, type StandingsRow, type TableLayout } from "@se
 import type { StandingsColumn, MetricSpecLike } from "@/lib/public-site";
 import type { TKey } from "@/lib/i18n-runtime";
 import { bracketPlaceLabels, isBracketPlacement } from "@/lib/bracket-places";
-import { cellText, columnHeader, resultColumnsOf, tableColumns } from "@/server/public-site/standings-view";
+import { arrangeStandings, entrantNounOf, hasLeft, jointPlaces } from "@/lib/standings-display";
+import { NAME_HEADER_KEYS, cellText, columnHeader, resultColumnsOf, tableColumns } from "@/server/public-site/standings-view";
 
 /** The Pts column as `standingsColumns` declares it (always present, after the metrics and before the derived columns).
  *  Held to the public selection by the parity sweep: the exported header list equals the public one. */
@@ -45,7 +46,15 @@ export interface StandingsExportInput {
   /** The stage's kind. A bracket kind's rows are PLACES (X-TP-3): a place two rows share is printed in the org's words ("3 (shared)", `table.sharedRank`). Absent or any
    *  other kind: the public `#` as it was. */
   stageKind?: string;
+  /** The stage is complete (`stages.status = 'complete'`): a tie the lots or the seeding settled prints the real places 1, 2, 3, not "1 (shared)"
+   *  (owner, 2026-12-16, amending spec D6). Absent: the stage is still being played. */
+  stageComplete?: boolean;
+  /** entrant_id -> that entrant's `status`, so a withdrawn or disqualified player of a Swiss stage is printed below every active player, the places behind
+   *  her closed up, as the table draws her (Task 18). Absent: nobody has left. */
+  entrantStatuses?: Readonly<Record<string, string>>;
   nameOf: (entrantId: string) => string;
+  /** Task 17 (#122): entrant_id -> `entrants.kind`, for the name column's word (Player / Pair / Entrant). Absent: "Team", as before. */
+  entrantKinds?: Readonly<Record<string, string>>;
   /** The entrant's crest URL, already resolved; absent or null: none. */
   badgeOf?: (entrantId: string) => string | null | undefined;
   /** The public dictionary's lookup, in the org's language (`t(publicDict, key)`). */
@@ -64,15 +73,26 @@ export function standingsTableSections(input: StandingsExportInput): DocSection[
   const level = isLevelTable(input.rows);
   // X-TP-3: a bracket's shared place (two semi-final losers both 3rd) is marked in words - the chip the public table wears, as text.
   const places = !level && input.stageKind !== undefined && isBracketPlacement(input.stageKind) ? bracketPlaceLabels(input.rows, input.stageKind) : null;
-  const rows: ExportStandingsRow[] = [...input.rows]
-    .sort((a, b) => (a.rank ?? 99) - (b.rank ?? 99))
+  // The table's own arrangement first (`arrangeStandings`, the one the web table draws): best place first, and a Swiss stage's departed last.
+  const printed = arrangeStandings(input.rows, { swiss: input.stageKind === "swiss", departed: (id) => hasLeft(input.entrantStatuses?.[id]) });
+  // Task 17 (#286): rows the engine left tied share a place while the stage is played, as the public table prints them ("=1"). A spreadsheet
+  // reads a cell that starts with "=" as a formula, so a printed document says it in words, as a bracket's shared place does: "1 (shared)".
+  // Once the stage is complete nothing is shared and the sheet prints the real places (`jointPlaces`, owner 2026-12-16).
+  const joint = level ? new Map<string, number>() : jointPlaces(printed, input.stageComplete === true);
+  const rows: ExportStandingsRow[] = printed
     .map((r) => {
       const badge = input.badgeOf?.(r.entrantId);
       return {
         // the public `#` (`rankText`): the level dash, else the row's place; a row the ranking pass left no place keeps
         // the builder's position
         ...(level || r.rank !== undefined
-          ? { rank: places?.get(r.entrantId)?.shared ? msg("table.sharedRank", { rank: rankText(r, level) }) : exportCell(rankText(r, level)) }
+          ? {
+              rank: places?.get(r.entrantId)?.shared
+                ? msg("table.sharedRank", { rank: rankText(r, level) })
+                : joint.has(r.entrantId)
+                  ? msg("table.sharedRank", { rank: joint.get(r.entrantId)! })
+                  : exportCell(rankText(r, level)),
+            }
           : {}),
         name: input.nameOf(r.entrantId),
         played: r.played,
@@ -88,11 +108,18 @@ export function standingsTableSections(input: StandingsExportInput): DocSection[
         ...(badge ? { badgeUrl: badge } : {}),
       };
     });
+  // Task 17 (#122): the name column's word, from who is competing (the entrants' kind, never the sport).
+  const kinds = input.entrantKinds;
+  const noun = kinds === undefined ? "team" : entrantNounOf(input.rows.flatMap((r) => (kinds[r.entrantId] === undefined ? [] : [kinds[r.entrantId]!])));
   return buildStandings(input.title, rows, {
     ...input.common,
     i18n: {
       ...input.common.i18n,
-      standingsHeaders: { team: msg("table.team"), points: header(POINTS), metrics: metrics.map(header) },
+      standingsHeaders: {
+        team: msg(NAME_HEADER_KEYS[noun]),
+        points: header(POINTS),
+        metrics: metrics.map(header),
+      },
     },
     metricColumns: metrics.map((m) => m.key),
     resultColumns: results.map(header),

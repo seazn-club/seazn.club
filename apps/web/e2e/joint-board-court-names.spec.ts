@@ -96,7 +96,8 @@ test("joint board renders court NAMES, never bare uuids, at every width", async 
     const body = (await page.locator("body").innerText()).trim();
 
     // The court names reach the page…
-    expect(body, `court names missing at ${v.width}px`).toContain("Centre Court");
+    // (The column headings are drawn in capitals, and `innerText` reads what is drawn.)
+    expect(body, `court names missing at ${v.width}px`).toMatch(/centre court/i);
     // …and NOTHING on it is a raw uuid. This is the assertion that would have
     // failed before the `venues` prop was threaded: the same slots rendered
     // `8f1c9a3e-…` instead of a name.

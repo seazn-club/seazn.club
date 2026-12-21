@@ -42,6 +42,7 @@ import { log } from "@/server/logger";
 import type { AuthCtx } from "@/server/api-v1/auth";
 import { assessHealth, type HealthConfig, type HealthFixture, type HealthMetric } from "@seazn/engine/scheduling/health";
 import { healthFixturesFor, type HealthFixtureInput } from "@/lib/health-input";
+import { matchLengths } from "@/lib/stage-match-length";
 import { courtNamesById, loadSettings } from "./schedule";
 
 type Tx = postgres.TransactionSql;
@@ -194,7 +195,8 @@ async function computeStageHealth(tx: Tx, stageId: string): Promise<StageHealthR
     ...(r.pool_id !== null ? { poolId: r.pool_id } : {}),
     divisionId: stage.division_id,
   }));
-  const fixtures = healthFixturesFor(inputs, settings.config.matchMinutes, settings.orgTz);
+  // This stage's own match length, else the division's (a stage can have a length of its own).
+  const fixtures = healthFixturesFor(inputs, matchLengths(settings.config).of(stageId), settings.orgTz);
   const config: HealthConfig = { isRoundRobin: TABLE_KINDS.has(stage.kind) };
   const assessed = assessHealth(fixtures, config);
 

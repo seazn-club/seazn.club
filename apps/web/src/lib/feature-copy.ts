@@ -233,12 +233,12 @@ export const FEATURE_REASONS: Record<string, string> = {
   // scheduling.ai.runs_per_division.max retired (v17 Phase 2 Task 5, V322):
   // the graded per-division run cap below it is gone, replaced by the
   // AI credit wallet's "ai.credits" reason (right below).
-  // AI credit wallet (v17 Phase 2, SPEC-2 §5.2): AI Schedule and AI Officials
-  // are metered by a prepaid credit balance on every tier, not by plan — this
+  // AI credit wallet (v17 Phase 2, SPEC-2 §5.2): AI Schedule is metered by a
+  // prepaid credit balance on every tier, not by plan — this
   // fires when the wallet (`reserve()` in lib/credits.ts) is empty, replacing
   // the old per-division run cap above.
   "ai.credits":
-    "You're out of AI credits for this billing period. Top up a credit pack or upgrade your plan to keep using AI Schedule and AI Officials.",
+    "You're out of AI credits for this billing period. Top up a credit pack or upgrade your plan to keep using AI Schedule.",
   "schedule.versioning": "Multi-site scope locks are a Pro feature — undo/redo always works.",
   "schedule.checkpoints.max":
     "You've reached your plan's save points — Community keeps 2 per division and Pro keeps 10. Undo/redo always works.",

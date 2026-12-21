@@ -3,6 +3,7 @@
 // without React or a DB.
 import type { Conflict } from "@seazn/engine/scheduling";
 import { GRID_FLOOR_MINUTES } from "@seazn/engine/scheduling/grid-step";
+import { zonedTimeToUtc } from "@seazn/engine/scheduling/tz";
 import type { ScheduleConflict } from "@/server/api-v1/schemas";
 import type { SlotLabel } from "@/server/usecases/stage-seeding";
 import {
@@ -170,11 +171,24 @@ export function seatLabel(
   return stored ?? feed?.[seat] ?? null;
 }
 
-/** Day key (YYYY-MM-DD, local) for grouping assignments into board days. */
-export function dayKey(isoOrDate: string | Date): string {
-  const d = new Date(isoOrDate);
-  const pad = (n: number) => String(n).padStart(2, "0");
-  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+/** Day key (YYYY-MM-DD) of an instant on the ORGANISATION's clock — `tz` is `settings.orgTz`, never the browser's. The board's day
+ *  tabs, grid rows, week view and "today" all group by this, so the same match is on the same day for whoever opens the board. It
+ *  was the browser's own clock before (a time zone note's whole point is that it is not). Empty for an unparseable instant. */
+export function dayKey(isoOrDate: string | Date, tz: string): string {
+  return zonedDateInput(isoOrDate, tz);
+}
+
+/** The grid's default span for `day` (a day key) on `tz`'s wall clock: 08:00 to 22:00, as instants. A day's hours are resolved
+ *  on that day's own offset, so a day the clocks change still opens at 08:00 on the wall. */
+export function boardDayBounds(day: string, tz: string): { from: number; to: number } {
+  return { from: zonedTimeToUtc(day, "08:00", tz), to: zonedTimeToUtc(day, "22:00", tz) };
+}
+
+/** The instant `day` ends on `tz`'s wall clock: the next midnight there. A day's own length is resolved from the two midnights, so a
+ *  23- or 25-hour clock-change day still ends where its calendar day does (not 24 hours after it began). The grid stops here: a
+ *  late match that runs past it is drawn only up to this line, and is not drawn again on the next day. */
+export function boardDayEnd(day: string, tz: string): number {
+  return zonedTimeToUtc(addYmdDays(day, 1), "00:00", tz);
 }
 
 /** Slot rows for a day grid: starts every `slotMinutes` from `fromMs` up to
@@ -190,23 +204,6 @@ export function daySlots(fromMs: number, toMs: number, slotMinutes: number): num
   const step = Math.max(GRID_FLOOR_MINUTES, slotMinutes) * 60_000;
   for (let t = fromMs; t < toMs; t += step) out.push(t);
   return out;
-}
-
-/**
- * An instant as a `datetime-local` value on the BROWSER's clock.
- *
- * NOT for anything the scheduler consumes. A time the organiser types for a
- * VENUE — a blackout, the board's start, play hours — means the venue's wall
- * clock, and resolving it here would store an instant off by the offset between
- * the two zones (#448: `settings.orgTz` is the governing clock). Those fields go
- * through `@/lib/zoned-datetime`, which takes the zone explicitly. What is left
- * here is the fixture move panel, where the organiser is looking at a time
- * already rendered in their own zone.
- */
-export function toLocalInput(iso: string | Date): string {
-  const d = new Date(iso);
-  const pad = (n: number) => String(n).padStart(2, "0");
-  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
 }
 
 // ---------------------------------------------------------------------------

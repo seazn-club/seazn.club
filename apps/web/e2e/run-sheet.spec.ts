@@ -3,12 +3,15 @@ import AxeBuilder from "@axe-core/playwright";
 import {
   TAG,
   apiJson,
+  setOrgPlanBySql,
+  invalidateOrgEntitlements,
   divisionPath,
   createStageAndGenerate,
   setFixtureScheduledAtSql,
   setFixtureStatusSql,
   setZoneSplitSql,
   setDateTime,
+  withDb,
   expectNoHorizontalScroll,
   addEntrantsViaApi,
   seedVenueWithCourts,
@@ -21,6 +24,8 @@ import {
 // rather than assuming the storageState always covers the surface driving.
 import { dismissCookieBanner } from "./scorepad-a11y-kit";
 import { middayZoneFor } from "./midday-zone";
+import { ownTest } from "./own-account";
+import { dismissConsent, freshOrg } from "./directory-kit";
 // Same authority the row itself uses (`zoned-datetime.ts`, #448) — the
 // expected instant below is DERIVED from the two zones, not typed as a
 // constant, so the case still witnesses the regression if either zone
@@ -46,10 +51,11 @@ const UI_EN = JSON.parse(
  * SHARED-STATE TEARDOWN — `afterEach`, deliberately NOT a `finally`.
  *
  * `organizations.timezone` is org-wide, and every parallel spec in the run
- * shares the one Pro org `auth.setup.ts` provisions. Only the two tests in
- * the "zone-split cases" describe mutate it (`setZoneSplitSql`); every other
- * test here touches fixtures/schedule_settings rows scoped to a division it
- * created itself, which are fine to leave dirty.
+ * shares the one Pro org `auth.setup.ts` provisions. Only the tests in the
+ * "zone-split cases" describe mutate it (`setZoneSplitSql`); the one case
+ * that needs a zone of its own (the day grouping) runs on an organisation of
+ * its own instead, and every other test here touches fixtures/schedule_settings
+ * rows scoped to a division it created itself, which are fine to leave dirty.
  *
  * A `try`/`finally` looks like it covers the restore and does not: on a
  * Playwright TIMEOUT the test body is abandoned and its `finally` NEVER
@@ -174,10 +180,7 @@ async function expectRunSheetNotClipped(page: Page, label: string): Promise<void
 // side of the day boundary at every hour of the run (fix round 4 of this file, the argument now lives with the helper) - is shared:
 // ./midday-zone.ts, also used by match-day.spec.ts and the Match Day walkthroughs (PB3 review m2).
 
-async function seedRunSheetDivision(
-  request: import("@playwright/test").APIRequestContext,
-  opts: { tz?: string } = {},
-) {
+async function seedRunSheetDivision(request: import("@playwright/test").APIRequestContext) {
   const comp = await apiJson<{ id: string }>(request, "/api/v1/competitions", "POST", {
     ends_on: "2030-12-31",
     name: `RunSheet E2E ${TAG}`,
@@ -197,26 +200,38 @@ async function seedRunSheetDivision(
     "POST",
     ["A", "B", "C", "D"].map((n, i) => ({ kind: "individual", display_name: n, seed: i + 1 })),
   );
-  // The venue zone this whole sheet buckets and prints in (amendment 4).
-  // Defaults to UTC (the convention `division-schedule.spec.ts` uses); the
-  // day-grouping case passes a midday zone instead — see `middayZoneFor`.
-  const settings = await apiJson(request, `/api/v1/divisions/${divisionId}/schedule-settings`, "PUT", {
-    config: {},
-    tz: opts.tz ?? "UTC",
-  });
+  // The zone this whole sheet buckets and prints in is the ORGANISATION's (a division has none of its own); the cases that need a
+  // chosen one run on an organisation of their own - see `ownZoneOrg`.
+  const settings = await apiJson(request, `/api/v1/divisions/${divisionId}/schedule-settings`, "PUT", { config: {} });
   expect(settings.status, `schedule-settings PUT failed: ${JSON.stringify(settings.error)}`).toBeLessThan(300);
   const { fixtureIds } = await createStageAndGenerate(request, divisionId);
   return { divisionId, fixtureIds };
 }
 
-test("the run sheet groups by venue day and prints the day, the time and the pitch", async ({ page, request }) => {
+/** An organisation of THIS test's own - Pro, with `tz` as its zone - and the page signed in to it. The zone is the organisation's, and
+ *  the shared e2e organisation's zone is never written by a test that runs in parallel with the rest of the run. */
+async function ownZoneOrg(page: Page, tz: string): Promise<string> {
+  const { orgId } = await freshOrg(page, "rsheet");
+  await dismissConsent(page);
+  await page.request.post("/api/tour", { data: {} });
+  await setOrgPlanBySql({ orgId }, "pro");
+  await invalidateOrgEntitlements(page.request, orgId);
+  await withDb((sql) => sql`update organizations set timezone = ${tz} where id = ${orgId}`);
+  return orgId;
+}
+
+ownTest("the run sheet groups by venue day and prints the day, the time and the pitch", async ({ ownPage: page }) => {
+  test.setTimeout(240_000);
+  const request = page.request;
   // Fix round 4: the venue zone is CHOSEN so that real "now" is local midday
   // in it — see `middayZoneFor` for the whole argument. Everything below is
   // then flat and deterministic; there is no clamp, no floor, and no hour of
   // the real clock at which this case behaves differently.
   const now = Date.now();
   const tz = middayZoneFor(now);
-  const { divisionId, fixtureIds } = await seedRunSheetDivision(request, { tz });
+  // A division has no zone of its own: the sheet reads the ORGANISATION's, so the midday zone is put on this test's own organisation.
+  await ownZoneOrg(page, tz);
+  const { divisionId, fixtureIds } = await seedRunSheetDivision(request);
   expect(fixtureIds.length, "seed produced no fixtures — setup failed, not the sheet").toBeGreaterThanOrEqual(3);
   // The seed's whole safety argument in one assertion, printed: "now" must
   // really be near the middle of the venue-zone day, or the flat ±90-minute
@@ -331,8 +346,9 @@ test("the run sheet groups by venue day and prints the day, the time and the pit
   }
   expect(barsChecked, "every round's bar was checked").toBe(expectedRounds.length);
   expect(barsChecked).toBeGreaterThan(0);
-  // The per-row "Round N" label is gone: every "Round N" on the sheet is a bar's.
-  await expect(sheet.getByText(/Round \d/)).toHaveCount(expectedRounds.length);
+  // The per-row "Round N" label is gone: every "Round N" in the sheet's rounds is a bar's (the round filter's own options, in the bar above
+  // the rounds, say "Round N" too, so the count reads the rounds' sections, not the whole sheet).
+  await expect(sheet.locator("[data-run-sheet-round]").getByText(/Round \d/)).toHaveCount(expectedRounds.length);
 
   // The NOW rule sits between the 30-minutes-ago row and the 90-minutes-hence row: exactly one rule in the whole sheet, AND at the right
   // POSITION - a `nowIndex` pinned to 0 (every row read as "in the future") would still pass a bare `toHaveCount(1)`. The row immediately
@@ -451,17 +467,17 @@ test("empty-filter state: switching to a filter with no matching rows shows a me
   await expect(sheet.locator("[data-run-sheet-round]")).toHaveCount(3);
 });
 
-// SERIAL, and only these two. Both write `organizations.timezone`, which
+// SERIAL, and only these. They write `organizations.timezone`, which
 // is org-wide and shared by every parallel spec in the run (auth.setup.ts
 // provisions ONE Pro org). `fullyParallel: true` parallelises tests WITHIN
-// a file, so before this block the two ran in different workers and each
-// could see the other's zone: caught live on 2026-09-04, when the note case
+// a file, so before this block they ran in different workers and each
+// could see another's zone: caught live on 2026-09-04, when the note case
 // read the org as UTC and the page rendered `America/New_York` because the
 // write case had just set it in another worker. Serial mode is the price;
 // read a failure count for this describe as a FLOOR, not a total, because
 // the first red skips the rest of the block (and only this block).
 //
-// They also both SET the zone rather than reading it, to the same
+// They also all SET the zone rather than reading it, to the same
 // `ORG_TZ`. Reading it cannot work: three other spec files
 // (`competition-desk`, `registration-hub`, the organiser walkthrough) write
 // the same column, so a value read at the top of a test can be stale by the
@@ -561,94 +577,6 @@ test.describe("zone-split cases — they share organizations.timezone", () => {
     );
   });
 
-  // Fix round 4 — the zone note, both directions.
-  //
-  // Round 3 added it unconditionally, saying only which zone the input accepts.
-  // Two problems, both about whether an organiser keeps reading it: it fired on
-  // every division, including the majority where `orgTz === tz` and there is
-  // nothing to disambiguate (a note that speaks when it has nothing to say
-  // trains people to stop reading it), and it never said that the ROW
-  // redisplays in a different zone, which is the actual confusion — a typed
-  // 15:00 reappearing as 04:00 with no visible cause reads as data loss.
-  //
-  // This is also where `orgTz` gets its teeth. The editor's initial VALUE is
-  // no longer read from the fixture (see run-sheet-row.tsx: the ladder only
-  // opens this editor for a fixture with no time at all, so that read was dead
-  // code), so the note is the one place `orgTz` is observable in the DOM.
-  // Pinned as an exact sentence built from the dictionary's own string, not a
-  // substring check — a containment assertion cannot tell "enter in NY, shown
-  // in Tokyo" from the swapped, exactly-wrong "enter in Tokyo, shown in NY".
-  //
-  // This case lives in ZONE_SPLIT_CASES (serial) with the fix-round-3 write
-  // test, and it SETS the org zone rather than reading it — see that describe's
-  // own header for why a read-based expectation cannot work here.
-  test("fix round 4: the set-time zone note names both clocks, and only appears when they differ", async ({
-    page,
-    request,
-  }) => {
-    const openEditor = async (divisionId: string, fixtureNo: number) => {
-      await page.goto(await divisionPath(request, divisionId, "?tab=fixtures"));
-      const row = page.locator(`[data-fixture-no="${fixtureNo}"]`);
-      await row.locator('[data-row-action="set_time"]').click();
-      await expect(row.getByTestId("run-sheet-set-time-editor")).toBeVisible();
-      return row;
-    };
-
-    // Phase 1 — the two zones DISAGREE. `fixtureNo: -1` matches no real row,
-    // so the helper's "null every OTHER fixture" clause leaves every fixture
-    // unscheduled, which is the state "Set time" needs to be reachable at all.
-    const differing = await seedRunSheetDivision(request);
-    expect(differing.fixtureIds.length, "seed produced no fixtures — setup failed, not the sheet").toBeGreaterThanOrEqual(
-      1,
-    );
-    const noA = (await apiJson<{ fixture_no: number }>(request, `/api/v1/fixtures/${differing.fixtureIds[0]!}`)).data!
-      .fixture_no;
-    // Registered for `afterEach`, never a `finally` — a Playwright timeout
-    // skips `finally` entirely and would leave the shared org mutated. And
-    // registered from INSIDE the helper, before its first write (round 5).
-    await setZoneSplitSql({
-      divisionId: differing.divisionId,
-      orgTz: ORG_TZ,
-      divisionTz: "Asia/Tokyo",
-      fixtureNo: -1,
-      at: "2030-01-01T00:00:00.000Z",
-      registerRestore: (undo) => {
-        pendingOrgTzRestore = undo;
-      },
-    });
-    const rowA = await openEditor(differing.divisionId, noA);
-    const note = rowA.getByTestId("run-sheet-set-time-zone-note");
-    await expect(note).toBeVisible();
-    const seen = (await note.textContent())?.trim() ?? "";
-    // Built from the SHIPPED English string, so the copy has exactly one
-    // authority and a reworded note moves this expectation with it.
-    const expected = UI_EN["runsheet.setTime.zoneNote"]!.replace("{orgTz}", ORG_TZ).replace("{tz}", "Asia/Tokyo");
-    console.log(`zone note (orgTz=${ORG_TZ}, tz=Asia/Tokyo):`, JSON.stringify(seen));
-    expect(seen).toBe(expected);
-    // The sentence must actually change when the two zones swap places, or a
-    // reversed note would pass this case.
-    expect(expected).not.toBe(
-      UI_EN["runsheet.setTime.zoneNote"]!.replace("{orgTz}", "Asia/Tokyo").replace("{tz}", ORG_TZ),
-    );
-
-    // Phase 2 — the two zones AGREE, on a SECOND division of this test's own,
-    // whose venue zone is set to the SAME `ORG_TZ` the org is already on. No
-    // further org write: the column keeps the one value every test in this
-    // describe puts there, so nothing here can contradict its neighbour.
-    // Every absence below is paired with a positive twin (the editor and its
-    // date input are visible), because `toHaveCount(0)` is equally satisfied
-    // by a page that failed to render the editor at all.
-    const matching = await seedRunSheetDivision(request, { tz: ORG_TZ });
-    const noB = (await apiJson<{ fixture_no: number }>(request, `/api/v1/fixtures/${matching.fixtureIds[0]!}`)).data!
-      .fixture_no;
-    const rowB = await openEditor(matching.divisionId, noB);
-    const editorText = (await rowB.getByTestId("run-sheet-set-time-editor").textContent())?.trim() ?? "";
-    console.log(`editor text when orgTz === tz === ${ORG_TZ}:`, JSON.stringify(editorText.slice(0, 40)), "…");
-    await expect(rowB.getByTestId("run-sheet-set-time-editor")).toBeVisible();
-    await expect(rowB.locator('input[type="date"]')).toBeVisible();
-    await expect(rowB.getByTestId("run-sheet-set-time-zone-note")).toHaveCount(0);
-  });
-
   // FIX ROUND 5 — THE TEST THAT COULD NOT EXIST BEFORE THIS ROUND.
   //
   // Round 4 deleted the editor's `orgTz` READ as dead code, correctly: with
@@ -739,13 +667,11 @@ test.describe("zone-split cases — they share organizations.timezone", () => {
     );
     // THE PIN: the field is seeded in `orgTz`.
     expect(`${shown.date}T${shown.time}`).toBe(expectedInput);
-    // And the ROW is displaying the other zone, so this case witnesses the
-    // asymmetry rather than a division where it cannot arise. `toHaveText`
-    // rather than a `textContent()` read: `ClientTime` starts as an empty
-    // string and fills in on mount, so a single read can catch it pre-
-    // hydration and pass or fail on timing rather than on the zone.
-    expect(display.inTz, "the two zones must render differently, or this proves nothing").not.toBe(display.inOrgTz);
-    await expect(row.getByTestId("run-sheet-edit-time")).toHaveText(display.inTz);
+    // And the ROW displays in the same zone - the organisation's, the only one (a division has none of its own, so the stored Tokyo
+    // above is not read). `toHaveText` rather than a `textContent()` read: `ClientTime` starts as an empty string and fills in on mount,
+    // so a single read can catch it pre-hydration and pass or fail on timing rather than on the zone.
+    expect(display.inTz, "the zones must render differently, or this proves nothing").not.toBe(display.inOrgTz);
+    await expect(row.getByTestId("run-sheet-edit-time")).toHaveText(display.inOrgTz);
   });
 
   // ADJUDICATED FIX — a CANCELLED edit survived in the field.
@@ -1365,15 +1291,14 @@ test("Task 8: the run-sheet row is one line at 768 and still stacked at 700 (md,
 // exists to break, not a side effect of it." A box-size or screenshot
 // comparison cannot witness that; only a diff of the live DOM's visible
 // parts can.
-test("Task 9: the phone run-sheet row is two deliberate lines, and its control set differs from desktop's", async ({
-  page,
-  request,
-}) => {
-  // `middayZoneFor` (this file, above): the venue zone this seed's "today"
-  // check runs in. Puts ~12h of headroom either side of the UTC day
-  // boundary around the `scheduled_at` set below, the same reasoning the
-  // day-grouping case at the top of this file already needed once.
-  const { divisionId, fixtureIds } = await seedRunSheetDivision(request, { tz: middayZoneFor(Date.now()) });
+ownTest("Task 9: the phone run-sheet row is two deliberate lines, and its control set differs from desktop's", async ({ ownPage: page }) => {
+  test.setTimeout(240_000);
+  const request = page.request;
+  // `middayZoneFor` (this file, above): the organisation's zone, on an organisation of this test's own. Puts ~12h of headroom either
+  // side of the day boundary around the `scheduled_at` set below, the same reasoning the day-grouping case at the top of this file
+  // already needed once.
+  await ownZoneOrg(page, middayZoneFor(Date.now()));
+  const { divisionId, fixtureIds } = await seedRunSheetDivision(request);
   expect(fixtureIds.length, "seed produced no fixtures — setup failed, not the row").toBeGreaterThanOrEqual(1);
   const target = fixtureIds[0]!;
   const targetInfo = await apiJson<{ fixture_no: number; home_entrant_id: string | null }>(
@@ -2330,12 +2255,15 @@ test("Review M4: the phone Stage tools sheet closes on Escape and gives focus ba
 // leaves one day block, no unscheduled pile, no settled-untimed pile, and
 // therefore a day block that is the last thing in the card.
 // ---------------------------------------------------------------------------
-test("Review m1 (C3): the NOW rule that ends a stage's sheet stays square while the stage's court-tags foot sits under it, and the card keeps its own corners", async ({ page, request }) => {
+ownTest("Review m1 (C3): the NOW rule that ends a stage's sheet stays square while the stage's court-tags foot sits under it, and the card keeps its own corners", async ({ ownPage: page }) => {
+  test.setTimeout(240_000);
+  const request = page.request;
   // Same zone trick the day-grouping case uses: real "now" is local midday
-  // there, so "an hour ago" is unambiguously the SAME local day and this
-  // case behaves identically at every hour of the real clock.
-  const tz = middayZoneFor(Date.now());
-  const { divisionId, fixtureIds } = await seedRunSheetDivision(request, { tz });
+  // in the organisation's zone, so "an hour ago" is unambiguously the SAME
+  // local day and this case behaves identically at every hour of the real
+  // clock.
+  await ownZoneOrg(page, middayZoneFor(Date.now()));
+  const { divisionId, fixtureIds } = await seedRunSheetDivision(request);
   expect(fixtureIds.length, "seed produced no fixtures — setup failed, not the corners").toBeGreaterThanOrEqual(2);
 
   // EVERY fixture in the past, today. Nothing ahead ⇒ the NOW rule renders

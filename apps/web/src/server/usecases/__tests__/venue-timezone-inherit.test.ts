@@ -1,10 +1,7 @@
-// V305 — the scheduling timezone moved to the ORGANISATION and divisions
-// inherit it. Two things must hold at the DB boundary:
-//   1. a division with no stored tz reports the org's zone;
-//   2. a division that already stores its own tz keeps it, forever, even
-//      though nothing in the console can set (or resend) one any more.
-// (2) is the dangerous one: divisions created before V305 hold real zones and
-// a silent reset would shift their published timetables.
+// V305 — the scheduling timezone moved to the ORGANISATION. Since "one time
+// zone" (owner, 2026-12-15) a division has no zone of its own: every division
+// reports the organisation's (else UTC), and a zone stored by an older save is
+// not read.
 // Real Postgres required; skipped without DATABASE_URL (CI runs them).
 import { afterAll, describe, expect, it } from "vitest";
 import { randomUUID } from "node:crypto";
@@ -97,28 +94,12 @@ describe.skipIf(!HAS_DB)("venue timezone inheritance (V305)", () => {
     expect(row.tz).toBeNull(); // inheriting, not stamped
   });
 
-  it("keeps a division's pre-existing tz through a save that omits tz", async () => {
+  it("reads a division that still holds a stored zone in the organisation's", async () => {
     const auth = await seedOrg("Europe/Madrid");
     const { divisionId, courts } = await seedDivision(auth);
-
-    // Pin the division the way a pre-V305 division would have been.
-    await putScheduleSettings(auth, divisionId, { config: makeConfig(courts), tz: "Asia/Kolkata" });
-    expect((await getScheduleSettings(auth, divisionId)).tz).toBe("Asia/Kolkata");
-
-    // The console's save shape: config only, no tz key.
-    const saved = await putScheduleSettings(auth, divisionId, {
-      config: { ...makeConfig(courts), matchMinutes: 45 },
-    });
-    expect(saved.config.matchMinutes).toBe(45);
-    expect(saved.tz).toBe("Asia/Kolkata"); // NOT reset to the org's zone
-  });
-
-  it("clears back to inheriting when tz is explicitly null", async () => {
-    const auth = await seedOrg("Europe/Madrid");
-    const { divisionId, courts } = await seedDivision(auth);
-    await putScheduleSettings(auth, divisionId, { config: makeConfig(courts), tz: "Asia/Kolkata" });
-    const cleared = await putScheduleSettings(auth, divisionId, { config: makeConfig(courts), tz: null });
-    expect(cleared.tz).toBe("Europe/Madrid");
+    await putScheduleSettings(auth, divisionId, { config: makeConfig(courts) });
+    await sql`update schedule_settings set tz = 'Asia/Kolkata' where division_id = ${divisionId}`;
+    expect((await getScheduleSettings(auth, divisionId)).tz).toBe("Europe/Madrid");
   });
 
   it("falls back to UTC when neither the division nor the org has a zone", async () => {

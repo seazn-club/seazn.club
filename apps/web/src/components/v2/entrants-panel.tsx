@@ -10,6 +10,9 @@ import { api } from "@/lib/client";
 import { apiV1, ApiV1Error } from "@/lib/client-v1";
 import { resolveEntrantBadge } from "@/lib/entrant-badge";
 import { inTheField } from "@/lib/entrant-field";
+import { entrantNounOf } from "@/lib/standings-display";
+import { LIST_PAGE_SIZE, nextPageSize, visibleRows } from "@/lib/visible-rows";
+import { Search, X } from "lucide-react";
 import { duplicateOrdinals, entrantCountLine, type DuplicateOrdinal, type EntrantRoomFigures } from "@/lib/entrant-count-line";
 import { planCsvImport, type CsvRow } from "@/lib/entrants-csv-plan";
 import { ENTRANT_NAME_MAX, rosterDerivedName } from "@/lib/entrant-roster-name";
@@ -48,6 +51,7 @@ import {
 import { requiresDob, requiresGender, type EligibilityIssue } from "@/lib/registration-rules";
 import { EligibilityOverrideDialog } from "@/components/v2/eligibility-override-dialog";
 import { disqualifyConfirmBody, type ConsequenceState } from "@/components/v2/withdrawal-consequence";
+import { WithdrawalEffect } from "@/components/v2/withdrawal-effect";
 import type { WithdrawalPreview } from "@/lib/withdrawal-consequence";
 import { swissDoorRefusalText } from "@/lib/swiss-door-refusal";
 import {
@@ -288,6 +292,20 @@ async function loadAllPersons(): Promise<Person[]> {
   return all;
 }
 
+/** The Entrants tab's search words by the noun of who is competing (`entrantNounOf`): the box and the line under a search that found nobody. */
+const ENTRANT_SEARCH_LABEL = {
+  team: "entrants.search.labelTeam",
+  player: "entrants.search.labelPlayer",
+  pair: "entrants.search.labelPair",
+  entrant: "entrants.search.labelEntrant",
+} as const satisfies Record<ReturnType<typeof entrantNounOf>, MessageKey>;
+const ENTRANT_SEARCH_NONE = {
+  team: "entrants.search.noneTeam",
+  player: "entrants.search.nonePlayer",
+  pair: "entrants.search.nonePair",
+  entrant: "entrants.search.noneEntrant",
+} as const satisfies Record<ReturnType<typeof entrantNounOf>, MessageKey>;
+
 export function EntrantsPanel({
   divisionId,
   changeSizeHref = null,
@@ -456,6 +474,41 @@ export function EntrantsPanel({
   const visibleEntrants = clubEntrantIds
     ? entrants.filter((e) => clubEntrantIds.has(e.id))
     : entrants;
+
+  // Task 22 (#278): above one page of entrants the list gets a search box and "Show more". The search reads the whole list (the club
+  // filter's too), then the page is cut; at or below one page nothing is drawn differently.
+  const longList = entrants.length > LIST_PAGE_SIZE;
+  const [entrantQuery, setEntrantQuery] = useState("");
+  const [entrantLimit, setEntrantLimit] = useState(LIST_PAGE_SIZE);
+  // Somebody was just added (or joined): clear what was typed in the search and show the whole list, so the new row is neither filtered
+  // out by the search nor left behind "Show more".
+  const [entrantsWere, setEntrantsWere] = useState(entrants.length);
+  if (entrants.length !== entrantsWere) {
+    if (entrants.length > entrantsWere) {
+      setEntrantQuery("");
+      setEntrantLimit((l) => Math.max(l, entrants.length));
+    }
+    setEntrantsWere(entrants.length);
+  }
+  const entrantSearchRef = useRef<HTMLInputElement>(null);
+  // The footer under the list is always mounted, so the press that draws the last rows (and removes the button) can hand focus to it
+  // instead of letting it fall to the page - the standings table's rule (`PagingMore`).
+  const entrantFooterRef = useRef<HTMLDivElement>(null);
+  const entrantPage = visibleRows(visibleEntrants, {
+    query: longList ? entrantQuery : "",
+    nameOf: (e) => e.display_name,
+    limit: longList ? entrantLimit : Number.POSITIVE_INFINITY,
+  });
+  const shownEntrants = entrantPage.rows;
+  const entrantNoun = entrantNounOf(entrants.map((e) => e.kind));
+  const searchingEntrants = longList && entrantQuery.trim() !== "";
+  // Who has left the field (withdrawn, disqualified) among the rows the list holds: the table keeps them, the header count does not.
+  const entrantsLeft = visibleEntrants.filter((e) => !inTheField(e)).length;
+  const clearEntrantSearch = () => {
+    setEntrantQuery("");
+    setEntrantLimit(LIST_PAGE_SIZE);
+    entrantSearchRef.current?.focus();
+  };
 
   const fail = useCallback(
     (err: unknown) => {
@@ -933,6 +986,46 @@ export function EntrantsPanel({
             </label>
           )}
 
+          {longList && (
+            <div className="flex flex-wrap items-center gap-x-4 gap-y-1" data-testid="entrants-search-bar">
+              <div className="relative min-w-0 basis-full sm:flex-1 sm:basis-auto sm:max-w-sm">
+                <Search aria-hidden className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-500" />
+                <input
+                  ref={entrantSearchRef}
+                  type="search"
+                  data-testid="entrants-search"
+                  autoComplete="off"
+                  aria-label={msg(ENTRANT_SEARCH_LABEL[entrantNoun])}
+                  placeholder={msg(ENTRANT_SEARCH_LABEL[entrantNoun])}
+                  value={entrantQuery}
+                  onChange={(e) => {
+                    setEntrantQuery(e.target.value);
+                    setEntrantLimit(LIST_PAGE_SIZE);
+                  }}
+                  className="input min-h-11 w-full pl-9 pr-11 text-base md:text-sm [&::-webkit-search-cancel-button]:appearance-none"
+                />
+                {entrantQuery !== "" && (
+                  <button
+                    type="button"
+                    data-testid="entrants-search-clear"
+                    onClick={clearEntrantSearch}
+                    aria-label={msg("entrants.search.clear")}
+                    className="absolute right-0 top-0 flex h-11 w-11 items-center justify-center text-slate-500 hover:text-slate-800"
+                  >
+                    <X aria-hidden className="h-4 w-4" />
+                  </button>
+                )}
+              </div>
+              <p role="status" data-testid="entrants-search-count" className="min-w-0 text-sm text-slate-600">
+                {searchingEntrants
+                  ? msg("entrants.search.matches", { total: entrantPage.total })
+                  : entrantsLeft > 0
+                    ? msgPlural("entrants.search.showingLeft", entrantsLeft, { shown: shownEntrants.length, total: entrantPage.total })
+                    : msg("entrants.search.showing", { shown: shownEntrants.length, total: entrantPage.total })}
+              </p>
+            </div>
+          )}
+
           <section className="card scroll-x scroll-x-fade">
             <table className="table">
               <thead>
@@ -960,7 +1053,19 @@ export function EntrantsPanel({
                     </td>
                   </tr>
                 )}
-                {visibleEntrants.map((e) => (
+                {longList && visibleEntrants.length > 0 && entrantPage.total === 0 && (
+                  <tr>
+                    <td colSpan={canEdit ? 5 : 4} className="px-4 py-6 text-center text-sm text-slate-500" data-testid="entrants-search-none">
+                      <div className="sticky left-0 w-[calc(100vw-4rem)] max-w-full">
+                        <span className="block min-w-0 break-words">{msg(ENTRANT_SEARCH_NONE[entrantNoun], { query: entrantQuery.trim() })}</span>
+                        <button type="button" onClick={clearEntrantSearch} className="mt-2 inline-flex min-h-11 items-center px-3 font-semibold text-purple-700 underline">
+                          {msg("entrants.search.clearAll")}
+                        </button>
+                      </div>
+                    </td>
+                  </tr>
+                )}
+                {shownEntrants.map((e) => (
                   <EntrantTableRow
                     key={e.id}
                     entrant={e}
@@ -994,10 +1099,21 @@ export function EntrantsPanel({
                     }}
                     onWithdraw={async () => {
                       // Withdrawal mid-tournament does fixture surgery (spec 05
-                      // §5) — spell out the policy before firing.
+                      // §5) — spell out what it does to THIS entrant before firing (#254): one sentence from the cascade's own decision
+                      // (`WithdrawalEffect`), read while the dialog is already open, never in the way of the button. An americano or mexicano
+                      // seats people, which the preview does not cover: the general words stand there.
                       const ok = await confirmDialog({
                         title: msg("confirm.withdrawEntrant.title", { name: e.display_name }),
-                        body: msg("confirm.withdrawEntrant.body"),
+                        body: rotatesPlayers ? (
+                          msg("confirm.withdrawEntrant.body")
+                        ) : (
+                          <WithdrawalEffect
+                            read={() => apiV1<unknown>(`/api/v1/entrants/${e.id}/withdrawal-preview?as=withdrawn`)}
+                            t={msg as (k: string, v?: Record<string, string | number>) => string}
+                            plural={msgPlural}
+                            removable={removableIds?.includes(e.id) === true}
+                          />
+                        ),
                         confirmLabel: msg("confirm.withdrawEntrant.label"),
                         tone: "danger",
                       });
@@ -1089,6 +1205,24 @@ export function EntrantsPanel({
               </tbody>
             </table>
           </section>
+          {longList && (
+          <div ref={entrantFooterRef} tabIndex={-1} className="outline-none" data-testid="entrants-list-footer">
+            {entrantPage.total > shownEntrants.length && (
+              <button
+                type="button"
+                data-testid="entrants-show-more"
+                onClick={() => {
+                  // The press that reveals the last rows removes the button: focus goes to the (always mounted) footer, not to the page.
+                  if (nextPageSize(entrantPage.total, shownEntrants.length) >= entrantPage.total - shownEntrants.length) entrantFooterRef.current?.focus();
+                  setEntrantLimit((l) => l + LIST_PAGE_SIZE);
+                }}
+                className="btn btn-ghost min-h-11 w-full justify-center text-sm sm:w-auto"
+              >
+                {msg("entrants.search.more", { count: nextPageSize(entrantPage.total, shownEntrants.length) })}
+              </button>
+            )}
+          </div>
+          )}
         </div>
         {showAdd && (
           // W3 T10 — `#add-entrant` is where the Swiss stage rail's "Add late player" lands (the form itself, reused).

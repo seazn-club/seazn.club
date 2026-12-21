@@ -1,11 +1,11 @@
 ---
 title: Match Day
-description: Run the day from one page. See every court, call the next match onto a free one and run online chess rounds and boards.
+description: Run the day from one page. See the courts your event uses, call the next match onto a free one and run online chess rounds and boards.
 order: 10
 related: scheduling/match-day-scorers, scheduling/match-day-stream, scheduling/board, scoring/device-links, scheduling/undo
 ---
 
-**Match Day** is the page you keep open while the matches are on. It lists every court and lets you call the next match onto a free one. A division that plays its chess online adds its rounds and boards under the courts.
+**Match Day** is the page you keep open while the matches are on. It lists the courts your event uses and lets you call the next match onto a free one. A division that plays its chess online adds its rounds and boards under the courts.
 
 ![Match Day on a phone-width screen with six courts. One match is playing with No scorer, one court is Called, three are Free (one with a match queued and two folded into a line), and one is Closed for the rest of today.](/help/scheduling/match-day.webp "Match Day with a match playing, a court called, a free court and a closed court.")
 
@@ -20,6 +20,8 @@ Owners and admins run the day. A Viewer in your organisation opens the same page
 The header counts what is on: for example **6 courts**, **1 playing**, **3 free**. Each court row reads **Playing** with its match, **Called** while a match waits for its players, **Free**, or **Closed** with the hours it is shut. **In use: Other Cup** means another competition is using the court, and you can't use it from here until the court is free. That happens once no unfinished match from another competition is left on it. Select the court and owners and admins also see how many there are, for example **1 unfinished match on this court · since 14 Jul**. **Show** lists them with the two sides of each, and **Open** takes you to one. See [what is holding a match or a court](#what-is-holding-a-match-or-a-court).
 
 Free courts with nothing queued fold into a line such as **2 free courts**. Select a court to see its scoreboard and **Up next here**.
+
+The list holds the courts your divisions picked on the **Courts** tab of their schedule, any court that has one of this competition's matches today or a match in play, and any court with a live court link, so you can still stop or unlink it. A division that picked no courts adds none. So with nine courts in your organisation and an event that uses two, Match Day lists two. Until a division has picked a court or a match is on one, Match Day lists every court, so you can still call a match onto one. A match left in play with no activity for 24 hours does not put a court on the list. Auto-schedule is not affected: with no courts picked it still uses every court.
 
 ## Call a match to a court
 
@@ -44,6 +46,8 @@ A match whose player is still in another match is greyed out and has no **Call t
 
 A player or a court is held by a match that is not finished: one in play, or one called to a court and still waiting to start. That match can be in any competition in your organisation, and it can be days or months old, because nothing ends it for you.
 
+There is one exception for courts. A match in play that has had no activity for 24 hours, such as a score, a correction or a start, no longer holds its court: the court reads **Free** and you can call a match onto it. The match itself is left as it is, and it keeps holding its players until it is finished or abandoned. It stays in the **Needs you** list as a result missing, with **Enter result**, so you can still open it and finish it.
+
 On a greyed match, owners and admins see how many matches are holding it, for example **In 2 unfinished matches · oldest 14 Jul**. The line ends with a date, **since 14 Jul** for one match and **oldest 14 Jul** for several. It reads **active today** instead when every one of them has had activity today.
 
 1. Select **Show**. The matches are listed with the one that has been quiet longest first. Each row names the competition, the division and the match number, the court or **No court**, and the player. When the player is in that match for a side with a different name, the row says both, for example **Birch Lane, playing for Westside**.
@@ -55,7 +59,7 @@ A Viewer sees only the reason, for example **Birch Lane is on Court 1** or **Bir
 > **Example**
 > A team match from July was started and never given a result, and Birch Lane played in it. Every later match of Birch Lane's is greyed out and reads **In 1 unfinished match · since 14 Jul**. You select **Show**, then **Open**, and on the match's page you open **Match actions**, select **Abandon…** and give a reason. Back on Match Day you select the court again, and the match has its **Call to** button.
 
-To free the player or the court, every match in the list has to be finished, settled or abandoned. Enter its result on its page, or open **Match actions** there and select **Abandon…**. For a match that was only called, **Undo call** on its own competition's Match Day releases it too, as long as the match has not been moved on the board since. Your browser's Back button returns you to Match Day, where you select the court again. A list you left open on Match Day follows along: each match leaves it once it is over.
+To free the player, or a court that is held by a match with activity in the last 24 hours, every match in the list has to be finished, settled or abandoned. Enter its result on its page, or open **Match actions** there and select **Abandon…**. For a match that was only called, **Undo call** on its own competition's Match Day releases it too, as long as the match has not been moved on the board since. Your browser's Back button returns you to Match Day, where you select the court again. A list you left open on Match Day follows along: each match leaves it once it is over.
 
 A match in an archived division or an archived competition holds no player and no court, and it cannot be called. So [archiving](/help/divisions/archive) a division or a competition also frees whatever its unfinished matches were holding. Restoring it brings those holds back, so a match left in play holds its players and court again.
 

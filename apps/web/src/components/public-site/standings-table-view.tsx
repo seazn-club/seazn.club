@@ -90,11 +90,14 @@
 import Link from "next/link";
 import { useState, type CSSProperties } from "react";
 import { EntityLogo } from "@/components/ui/entity-logo";
+import { FIND_ENTRANT_KEYS, SEARCH_LABEL_KEYS, SEARCH_NONE_KEYS, type EntrantNoun } from "@/lib/standings-display";
+import { LIST_PAGE_SIZE } from "@/lib/visible-rows";
 import type { Dict as PublicDict } from "@/lib/i18n-constants";
 import { t } from "@/lib/i18n-runtime";
 import { DEPARTED_STATUS_CHIPS } from "@/lib/departed-status-chips";
 import { swissRoundKey, type SwissRoundStateName } from "@/lib/swiss-round-state";
 import type { TableColumnT, TableViewT } from "@/server/public-site/competition-hub-schema";
+import { PagedRows, PagedStandings, PagingControls, PagingMore, type PagingCopy } from "./standings-paging";
 import { StandingsPopover } from "./standings-popover";
 import { StandingsRowMarkers } from "./standings-row-markers";
 import { QualCutRow, QualLegend, QualMarker, QualPopoverBody, TieNoteText } from "./qualification-bits";
@@ -117,6 +120,9 @@ export interface StandingsTableViewProps {
    *  every row. */
   preview?: number;
   showFullLink?: boolean;
+  /** Task 22 (B): who competes (`entrantNounOf`, the entrants' kind): the search box asks for a player, a pair, a team or an entrant as
+   *  the name column does. Only read by a table long enough to page. Default: a team. */
+  searchNoun?: EntrantNoun;
 }
 
 // Podium chips are fixed vocabulary (gold/silver/bronze) — deliberately NOT
@@ -275,10 +281,25 @@ export function StandingsTableView({
   testid,
   preview,
   showFullLink = true,
+  searchNoun = "team",
 }: StandingsTableViewProps) {
   const [expanded, setExpanded] = useState(false);
 
   const rows = preview === undefined ? view.rows : view.rows.slice(0, preview);
+  // Task 22 (B): a FULL table of more than one page gets the division table's search box and "Show more" (`standings-paging.tsx`, the one
+  // island). Every row is still rendered here first, so a reader with no script, and a crawler, reads the whole table; a preview is a teaser
+  // of a few rows and never pages.
+  const paged = preview === undefined && rows.length > LIST_PAGE_SIZE;
+  const pagingCopy: PagingCopy = {
+    label: t(dict, SEARCH_LABEL_KEYS[searchNoun]),
+    placeholder: t(dict, FIND_ENTRANT_KEYS[searchNoun]),
+    clear: t(dict, "paging.search.clear"),
+    clearSearch: t(dict, "paging.search.clearAll"),
+    none: t(dict, SEARCH_NONE_KEYS[searchNoun]),
+    more: t(dict, "paging.list.more"),
+    showing: t(dict, "paging.list.showing"),
+    matches: t(dict, "paging.list.matches"),
+  };
   // A PREVIEW has no long tail at all — see `foldCls`. Without this the
   // disclosure renders under a preview offering to reveal columns that are
   // unconditionally hidden, which is a control that does nothing.
@@ -383,21 +404,296 @@ export function StandingsTableView({
   const cutFolds = view.columns.filter((c) => !shown(c)).map((c) => foldCls(c).trim());
 
   // W7a T15 round 2 (N2): an americano/mexicano place another row shares prints "2=" (`sharedPlace`), as the panel does.
-  const rankChip = (rank: number | null, shared?: true) => (
+  // Task 17 (#286): a row the engine left tied after every step prints "=1" (`tied`; its `rank` is the class's place), and no podium
+  // colour - a joint place is not a podium. Task 18 (#285): a late player no round has seated yet has no place (a dash that says so).
+  const anyPlace = view.rows.some((r) => r.rank !== null);
+  const rankChip = (rank: number | null, shared?: true, tied?: true) => (
     <span
       className={`inline-flex h-5 min-w-5 shrink-0 items-center justify-center rounded-full px-0.5 font-display text-[12px] font-bold ${
-        rank !== null && MEDAL[rank] ? MEDAL[rank] : "text-ink-muted"
+        rank !== null && tied !== true && MEDAL[rank] ? MEDAL[rank] : "text-ink-muted"
       }`}
     >
-      {rank !== null && shared ? `${rank}=` : rank ?? (
+      {rank !== null && tied ? `=${rank}` : rank !== null && shared ? `${rank}=` : rank ?? (
         // W2d T17 (X-TB-6): a level table's row has no place — the builder sends no rank.
         <>
           <span aria-hidden="true">–</span>
-          <span className="sr-only">{t(dict, "table.level")}</span>
+          <span className="sr-only">{t(dict, anyPlace ? "table.unranked" : "table.level")}</span>
         </>
       )}
     </span>
   );
+
+  // Task 22 (B): the three things under the heading are built once, so a PAGED table and an unpaged one compose the same
+  // elements in the same slots; the unpaged tree (and every `useId` in it) is exactly what it was before this table
+  // paged.
+  // Round 1 fix 4: the region carries BOTH — the `id` because `aria-controls` needs one, and a `data-testid` because the
+  // downstream tasks were briefed on `${testid}-scroll` as an emitted testid. `role`, `tabIndex` and `aria-label` stay
+  // unconditional: `tabindex` cannot follow a media query (AGENTS.md #23).
+  const regionEl = (
+    <div
+      data-testid={`${testid}-scroll`}
+      id={`${testid}-scroll`}
+      role="region"
+      tabIndex={0}
+      // The DIVISION and the caption, not the caption alone. Found by
+      // driving the built page: a two-division competition renders two of
+      // these regions and both were named "League", because the caption is
+      // the STAGE name and almost every competition calls its league stage
+      // "League". A sighted reader can at least tell them apart by
+      // position; a screen-reader user hears the same name twice with
+      // nothing to distinguish them, which is the worse half of the same
+      // defect. `divisionName` is already on the view, so this costs
+      // nothing and fixes every consumer — the Overview's previews and the
+      // Table tab's groups alike.
+      aria-label={`${view.divisionName} — ${view.caption}`}
+      // `relative` makes the region the containing block of the
+      // `.sr-only` header words below (they are `position:absolute`).
+      // Without it their containing block was `<body>`, outside this
+      // region's `overflow-x` clip, so on a phone the unfolded long-tail
+      // columns' labels widened the PAGE: a sideways scroll with nothing
+      // visible causing it (T17 HB9b, 320 → 388px).
+      className="relative overflow-x-auto rounded-xl border border-zinc-200/80 bg-surface shadow-sm"
+    >
+      {/* The two floors ride as custom properties so the md: variant
+          can pick the wider one — a computed length has no other way to
+          vary by media query. settings-nav.tsx uses the same
+          CSS-var arbitrary value + md: shape. */}
+      <table
+        className="w-full table-fixed text-sm tabular-nums min-w-[var(--sv-min)] md:min-w-[var(--sv-min-md)]"
+        style={
+          { "--sv-min": `${minPhone}px`, "--sv-min-md": `${minWide}px` } as CSSProperties
+        }
+      >
+        <caption className="sr-only">{view.caption}</caption>
+        <thead>
+          <tr className="border-b border-zinc-200 text-[11px] uppercase tracking-wider text-ink-muted">
+            <th scope="col" data-col="rank" className="w-12 py-2 pl-2 text-left font-semibold">
+              <span className="sr-only">{t(dict, "table.col.rank")}</span>
+              <span aria-hidden>#</span>
+            </th>
+            <th scope="col" className="py-2 pr-2 text-left font-semibold">
+              {view.nameHeader ?? t(dict, "table.team")}
+            </th>
+            {view.columns.map((c, i) => (
+              <th
+                key={c.key}
+                scope="col"
+                data-col={c.key}
+                title={c.title}
+                className={`${sizes[i]!.cls} pl-0.5 ${endPad(i)} py-2 text-right font-semibold${foldCls(c)}`}
+              >
+                <span className="sr-only">{c.title}</span>
+                <span aria-hidden>{c.abbr}</span>
+              </th>
+            ))}
+          </tr>
+        </thead>
+        {(() => {
+          // A FLAT list — each entrant's row, then the cut line after place N — not a Fragment per entrant: a Fragment moves every
+          // row one level down the tree and shifts every popover's `useId`, so the no-cut table would stop being byte-for-byte
+          // what it was (the division table's M9, and the goldens in `standings-table-view-qualification.test.tsx`).
+          // Task 22 (B): above one page the body is `PagedRows` - these same row nodes, those a search and "Show more" leave drawn.
+          const items = rows.map((r, index) => ({
+            id: r.entrantId,
+            nodes: [
+            <tr
+              key={r.entrantId}
+              data-testid={`${testid}-row-${r.entrantId}`}
+              data-champion={r.champion ? "true" : "false"}
+              data-qual={r.qual?.status}
+              className={`border-b border-zinc-100 last:border-0 ${
+                r.rank === 1 && r.tied !== true ? "bg-amber-50/60" : ""
+              }`}
+            >
+              {/* A flex row, not two adjacent JSX expressions: JSX
+                  strips the newline between them, so the marker had no
+                  break opportunity and overflowed into the name cell on
+                  every tied row. The gap is real box, and the column is
+                  sized for both together. */}
+              {/* The tie note is the SAME popover the division page's
+                  table uses (`standings-popover.tsx`): a tap opens it, a
+                  tap anywhere else, Esc, or opening another closes it.
+                  It was a `title=` here, which a phone cannot hover — the
+                  sentence reached screen readers (as sr-only text) and
+                  nobody else. `aria-describedby` on the trigger keeps it
+                  spoken on focus without opening anything. */}
+              {/* `py-2.5` on every body cell: a 40px row, so the
+                  popover triggers' `-my-2.5 py-2.5` stretch is a 40px
+                  tap target that stays inside its own row. At `py-2`
+                  (a 36px row) two neighbouring rows' targets overlapped
+                  and the lower one took the upper one's taps. */}
+              {/* A row with a qualification status: its rank opens ONE
+                  popover — status headline, what a loss would do, the
+                  tie note when the row is tied, the what-if (spec §5, in
+                  that order). The builder names the button ("Rank 3,
+                  Needs help, show details") because the marker is
+                  aria-hidden and the chip alone says only "3". The marker
+                  takes the tie asterisk's place — the note is in the
+                  panel — and the tied row keeps its `-tie-` test id.
+                  Same hit area as the tie trigger below. */}
+              <td className="py-2.5 pl-2 align-middle tabular-nums">
+                {r.qual ? (
+                  <StandingsPopover
+                    testid={`${testid}-${r.tieBreakText ? "tie" : "rank"}-${r.entrantId}`}
+                    ariaLabel={r.qual.ariaLabel}
+                    className="-my-2.5 flex items-center gap-px py-2.5"
+                    trigger={
+                      <>
+                        {rankChip(r.rank, r.sharedPlace, r.tied)}
+                        <QualMarker status={r.qual.status} />
+                      </>
+                    }
+                  >
+                    <QualPopoverBody qual={r.qual} tieNote={r.tieBreakText} />
+                  </StandingsPopover>
+                ) : r.tieBreakText ? (
+                  <StandingsPopover
+                    testid={`${testid}-tie-${r.entrantId}`}
+                    className="-my-2.5 flex items-center gap-px py-2.5"
+                    trigger={
+                      <>
+                        {rankChip(r.rank, r.sharedPlace, r.tied)}
+                        <span aria-hidden className="shrink-0 text-[10px] leading-none text-accent">
+                          *
+                        </span>
+                      </>
+                    }
+                  >
+                    <TieNoteText text={r.tieBreakText} />
+                  </StandingsPopover>
+                ) : (
+                  <span className="flex items-center gap-px">{rankChip(r.rank, r.sharedPlace, r.tied)}</span>
+                )}
+              </td>
+              {/* The name IS the row's header: without `scope="row"` a
+                  screen reader reading "6" out of the Pts column cannot
+                  say whose 6 it is. */}
+              <th scope="row" className="py-2.5 pr-2 text-left font-medium text-ink">
+                <span className="flex min-w-0 items-center gap-2">
+                  {/* `colour` closes the gap `entity-logo.tsx` records as
+                      "STILL GREY, KNOWINGLY": the same club rendered as a
+                      coloured tile on the Teams tab and a grey one here,
+                      one tab apart on the same page, because `TableRow`
+                      carried no colour. It does now, off the map the hub
+                      already builds for the fixture sides.
+
+                      It also earns its keep in the 162px preview column:
+                      a colour block is read before a two-letter
+                      monogram. */}
+                  <EntityLogo src={r.badgeUrl} name={r.name} colour={r.colour} colourStep={r.colourStep} size={20} />
+                  {/* `truncate` needs `min-w-0` on the whole ancestor
+                      chain, not just this span. An Out row reads muted,
+                      as its marker does (spec §5). Below `md` (P4 option
+                      C, owner-approved 2026-09-24) the name takes up to
+                      TWO lines before its ellipsis instead of one — the
+                      98px phone column showed "Riversid…" of a club
+                      name; from `md` up it truncates to one line, as
+                      before. The full name stays in `title`. The name
+                      opts into browser hyphenation (owner ruling (a),
+                      2026-09-24: "Northgat / e BC" broke mid-letter at
+                      62px), by the rules of `<html lang>` — the org's
+                      locale, set by the /live org layout. Safari
+                      (WebKit) draws "North- / gate"; Chromium never
+                      hyphenates a word that starts with a capital, so
+                      there `break-words` stays the fallback — which is
+                      why ruling (d) also gives the column a 7.5rem
+                      phone floor (`NAME_MIN_PHONE_PX`): wide enough that
+                      a club's first word stays whole. */}
+                  <span
+                    className={`block min-w-0 truncate max-md:line-clamp-2 max-md:whitespace-normal max-md:break-words max-md:hyphens-auto${r.status !== undefined ? " text-zinc-500" : r.qual?.status === "out" ? " text-ink-muted" : ""}`}
+                    title={r.name}
+                  >
+                    {r.name}
+                  </span>
+                </span>
+                {/* W3 app-B T3 (owner Q2): a Swiss bye / late join, on a line of its own under the name (words resolved by the
+                    builder, `rowMarkers`). Nothing for an unmarked row, so every other table's markup is the one it was. */}
+                {/* W5 T20 (ST-G20): a departed row's chip rides the same line, first. Its word is this page's dictionary's. */}
+                <StandingsRowMarkers
+                  markers={r.markers}
+                  departed={
+                    r.status === undefined
+                      ? undefined
+                      : { status: r.status, label: t(dict, DEPARTED_STATUS_CHIPS[r.status].label), testid: `${testid}-${r.status}-${r.entrantId}` }
+                  }
+                  testid={`${testid}-marker-${r.entrantId}`}
+                  indented
+                />
+              </th>
+              {view.columns.map((c, i) => {
+                // `cellNotes[i]` pairs with `cells[i]` exactly as the
+                // cell pairs with its column. Absent on a cached
+                // document from before the field, which renders the
+                // plain cell it always did.
+                const note = r.cellNotes?.[i] ?? null;
+                return (
+                  <td
+                    key={c.key}
+                    data-col={c.key}
+                    className={`pl-0.5 ${endPad(i)} py-2.5 text-right ${
+                      c.key === "points"
+                        ? `font-display text-base font-bold ${r.status !== undefined ? "text-zinc-500" : "text-accent-strong"}`
+                        : "text-zinc-600"
+                    }${foldCls(c)}`}
+                  >
+                    {note === null ? (
+                      r.cells[i]
+                    ) : (
+                      <StandingsPopover
+                        testid={`${testid}-ratio-${c.key}-${r.entrantId}`}
+                        align="end"
+                        className="-my-2.5 py-2.5 text-right underline decoration-zinc-300 decoration-dotted underline-offset-4"
+                        trigger={r.cells[i]}
+                      >
+                        {note}
+                      </StandingsPopover>
+                    )}
+                  </td>
+                );
+              })}
+            </tr>,
+            // After place N — never under the last row SHOWN, where it
+            // says nothing and would take `tr:last-child` (the panel that
+            // opens upward) from the last entrant. So a preview that
+            // stops at or before the line draws no line.
+            ...(cut && index === cut.cutIndex - 1 && index < rows.length - 1
+              ? [<QualCutRow key="qual-cut" colSpan={2 + shownCount} label={cut.label} folds={cutFolds} />]
+              : []),
+            ],
+          }));
+          return paged ? <PagedRows items={items} colSpan={2 + shownCount} /> : <tbody>{items.flatMap((item) => item.nodes)}</tbody>;
+        })()}
+      </table>
+    </div>
+  );
+  // Under the box, outside its sideways scroll, so it wraps to the card's width. The full table only: the Overview's
+  // preview is a teaser beside a "Full division" link, and keeps its markers and line without the key to them
+  // (controller ruling OQ3). W5 T8 (RB5-W7; R24 pick 11 A): under the legend, who left and which rule applied — the full
+  // table only, as the legend. ONE child slot for both: a further sibling here would renumber every `useId` above it
+  // (the no-cut golden).
+  const notesEl =
+    preview === undefined &&
+    (view.qualification || (view.withdrawalNotes ?? []).length > 0 || (view.adjustmentNotes ?? []).length > 0 || view.tieLine !== undefined) ? (
+      <>
+        {view.qualification ? <QualLegend legend={view.qualification.legend} /> : null}
+        <TableFootnotes withdrawals={view.withdrawalNotes ?? []} adjustments={view.adjustmentNotes ?? []} />
+        {/* W7a T15 round 2 (N2): an americano/mexicano table's ranking line - inside this one slot (no new sibling). */}
+        {view.tieLine !== undefined ? <AmericanoTieLine text={view.tieLine} testid={`${testid}-tie-line`} /> : null}
+      </>
+    ) : null;
+  const longTailEl =
+    hasLongTail ? (
+      <button
+        type="button"
+        data-testid={`${testid}-more`}
+        aria-expanded={expanded}
+        aria-controls={`${testid}-scroll`}
+        onClick={() => setExpanded((x) => !x)}
+        className="min-h-11 w-full rounded-lg border border-zinc-200/80 bg-surface px-3 text-sm font-medium text-accent-strong md:hidden"
+      >
+        {t(dict, expanded ? "table.fewer" : "table.more")}
+      </button>
+    ) : null;
 
   return (
     <section data-testid={testid} className="space-y-2">
@@ -463,275 +759,19 @@ export function StandingsTableView({
         >
           {t(dict, "table.empty")}
         </p>
+      ) : paged ? (
+        <PagedStandings entries={rows.map((r) => ({ id: r.entrantId, name: r.name }))} copy={pagingCopy}>
+          <PagingControls />
+          {regionEl}
+          <PagingMore />
+          {notesEl}
+          {longTailEl}
+        </PagedStandings>
       ) : (
         <>
-          {/* Round 1 fix 4: the region carries BOTH — the `id` because
-              `aria-controls` needs one, and a `data-testid` because the
-              downstream tasks were briefed on `${testid}-scroll` as an emitted
-              testid. `role`, `tabIndex` and `aria-label` stay unconditional:
-              `tabindex` cannot follow a media query (AGENTS.md #23). */}
-          <div
-            data-testid={`${testid}-scroll`}
-            id={`${testid}-scroll`}
-            role="region"
-            tabIndex={0}
-            // The DIVISION and the caption, not the caption alone. Found by
-            // driving the built page: a two-division competition renders two of
-            // these regions and both were named "League", because the caption is
-            // the STAGE name and almost every competition calls its league stage
-            // "League". A sighted reader can at least tell them apart by
-            // position; a screen-reader user hears the same name twice with
-            // nothing to distinguish them, which is the worse half of the same
-            // defect. `divisionName` is already on the view, so this costs
-            // nothing and fixes every consumer — the Overview's previews and the
-            // Table tab's groups alike.
-            aria-label={`${view.divisionName} — ${view.caption}`}
-            // `relative` makes the region the containing block of the
-            // `.sr-only` header words below (they are `position:absolute`).
-            // Without it their containing block was `<body>`, outside this
-            // region's `overflow-x` clip, so on a phone the unfolded long-tail
-            // columns' labels widened the PAGE: a sideways scroll with nothing
-            // visible causing it (T17 HB9b, 320 → 388px).
-            className="relative overflow-x-auto rounded-xl border border-zinc-200/80 bg-surface shadow-sm"
-          >
-            {/* The two floors ride as custom properties so the md: variant
-                can pick the wider one — a computed length has no other way to
-                vary by media query. settings-nav.tsx uses the same
-                CSS-var arbitrary value + md: shape. */}
-            <table
-              className="w-full table-fixed text-sm tabular-nums min-w-[var(--sv-min)] md:min-w-[var(--sv-min-md)]"
-              style={
-                { "--sv-min": `${minPhone}px`, "--sv-min-md": `${minWide}px` } as CSSProperties
-              }
-            >
-              <caption className="sr-only">{view.caption}</caption>
-              <thead>
-                <tr className="border-b border-zinc-200 text-[11px] uppercase tracking-wider text-ink-muted">
-                  <th scope="col" data-col="rank" className="w-12 py-2 pl-2 text-left font-semibold">
-                    <span className="sr-only">{t(dict, "table.col.rank")}</span>
-                    <span aria-hidden>#</span>
-                  </th>
-                  <th scope="col" className="py-2 pr-2 text-left font-semibold">
-                    {view.nameHeader ?? t(dict, "table.team")}
-                  </th>
-                  {view.columns.map((c, i) => (
-                    <th
-                      key={c.key}
-                      scope="col"
-                      data-col={c.key}
-                      title={c.title}
-                      className={`${sizes[i]!.cls} pl-0.5 ${endPad(i)} py-2 text-right font-semibold${foldCls(c)}`}
-                    >
-                      <span className="sr-only">{c.title}</span>
-                      <span aria-hidden>{c.abbr}</span>
-                    </th>
-                  ))}
-                </tr>
-              </thead>
-              <tbody>
-                {/* A FLAT list — each entrant's row, then the cut line after
-                    place N — not a Fragment per entrant: a Fragment moves every
-                    row one level down the tree and shifts every popover's
-                    `useId`, so the no-cut table would stop being byte-for-byte
-                    what it was (the division table's M9, and the goldens in
-                    `standings-table-view-qualification.test.tsx`). */}
-                {rows.flatMap((r, index) => [
-                  <tr
-                    key={r.entrantId}
-                    data-testid={`${testid}-row-${r.entrantId}`}
-                    data-champion={r.champion ? "true" : "false"}
-                    data-qual={r.qual?.status}
-                    className={`border-b border-zinc-100 last:border-0 ${
-                      r.rank === 1 ? "bg-amber-50/60" : ""
-                    }`}
-                  >
-                    {/* A flex row, not two adjacent JSX expressions: JSX
-                        strips the newline between them, so the marker had no
-                        break opportunity and overflowed into the name cell on
-                        every tied row. The gap is real box, and the column is
-                        sized for both together. */}
-                    {/* The tie note is the SAME popover the division page's
-                        table uses (`standings-popover.tsx`): a tap opens it, a
-                        tap anywhere else, Esc, or opening another closes it.
-                        It was a `title=` here, which a phone cannot hover — the
-                        sentence reached screen readers (as sr-only text) and
-                        nobody else. `aria-describedby` on the trigger keeps it
-                        spoken on focus without opening anything. */}
-                    {/* `py-2.5` on every body cell: a 40px row, so the
-                        popover triggers' `-my-2.5 py-2.5` stretch is a 40px
-                        tap target that stays inside its own row. At `py-2`
-                        (a 36px row) two neighbouring rows' targets overlapped
-                        and the lower one took the upper one's taps. */}
-                    {/* A row with a qualification status: its rank opens ONE
-                        popover — status headline, what a loss would do, the
-                        tie note when the row is tied, the what-if (spec §5, in
-                        that order). The builder names the button ("Rank 3,
-                        Needs help, show details") because the marker is
-                        aria-hidden and the chip alone says only "3". The marker
-                        takes the tie asterisk's place — the note is in the
-                        panel — and the tied row keeps its `-tie-` test id.
-                        Same hit area as the tie trigger below. */}
-                    <td className="py-2.5 pl-2 align-middle tabular-nums">
-                      {r.qual ? (
-                        <StandingsPopover
-                          testid={`${testid}-${r.tieBreakText ? "tie" : "rank"}-${r.entrantId}`}
-                          ariaLabel={r.qual.ariaLabel}
-                          className="-my-2.5 flex items-center gap-px py-2.5"
-                          trigger={
-                            <>
-                              {rankChip(r.rank, r.sharedPlace)}
-                              <QualMarker status={r.qual.status} />
-                            </>
-                          }
-                        >
-                          <QualPopoverBody qual={r.qual} tieNote={r.tieBreakText} />
-                        </StandingsPopover>
-                      ) : r.tieBreakText ? (
-                        <StandingsPopover
-                          testid={`${testid}-tie-${r.entrantId}`}
-                          className="-my-2.5 flex items-center gap-px py-2.5"
-                          trigger={
-                            <>
-                              {rankChip(r.rank, r.sharedPlace)}
-                              <span aria-hidden className="shrink-0 text-[10px] leading-none text-accent">
-                                *
-                              </span>
-                            </>
-                          }
-                        >
-                          <TieNoteText text={r.tieBreakText} />
-                        </StandingsPopover>
-                      ) : (
-                        <span className="flex items-center gap-px">{rankChip(r.rank, r.sharedPlace)}</span>
-                      )}
-                    </td>
-                    {/* The name IS the row's header: without `scope="row"` a
-                        screen reader reading "6" out of the Pts column cannot
-                        say whose 6 it is. */}
-                    <th scope="row" className="py-2.5 pr-2 text-left font-medium text-ink">
-                      <span className="flex min-w-0 items-center gap-2">
-                        {/* `colour` closes the gap `entity-logo.tsx` records as
-                            "STILL GREY, KNOWINGLY": the same club rendered as a
-                            coloured tile on the Teams tab and a grey one here,
-                            one tab apart on the same page, because `TableRow`
-                            carried no colour. It does now, off the map the hub
-                            already builds for the fixture sides.
-
-                            It also earns its keep in the 162px preview column:
-                            a colour block is read before a two-letter
-                            monogram. */}
-                        <EntityLogo src={r.badgeUrl} name={r.name} colour={r.colour} colourStep={r.colourStep} size={20} />
-                        {/* `truncate` needs `min-w-0` on the whole ancestor
-                            chain, not just this span. An Out row reads muted,
-                            as its marker does (spec §5). Below `md` (P4 option
-                            C, owner-approved 2026-09-24) the name takes up to
-                            TWO lines before its ellipsis instead of one — the
-                            98px phone column showed "Riversid…" of a club
-                            name; from `md` up it truncates to one line, as
-                            before. The full name stays in `title`. The name
-                            opts into browser hyphenation (owner ruling (a),
-                            2026-09-24: "Northgat / e BC" broke mid-letter at
-                            62px), by the rules of `<html lang>` — the org's
-                            locale, set by the /live org layout. Safari
-                            (WebKit) draws "North- / gate"; Chromium never
-                            hyphenates a word that starts with a capital, so
-                            there `break-words` stays the fallback — which is
-                            why ruling (d) also gives the column a 7.5rem
-                            phone floor (`NAME_MIN_PHONE_PX`): wide enough that
-                            a club's first word stays whole. */}
-                        <span
-                          className={`block min-w-0 truncate max-md:line-clamp-2 max-md:whitespace-normal max-md:break-words max-md:hyphens-auto${r.qual?.status === "out" ? " text-ink-muted" : ""}`}
-                          title={r.name}
-                        >
-                          {r.name}
-                        </span>
-                      </span>
-                      {/* W3 app-B T3 (owner Q2): a Swiss bye / late join, on a line of its own under the name (words resolved by the
-                          builder, `rowMarkers`). Nothing for an unmarked row, so every other table's markup is the one it was. */}
-                      {/* W5 T20 (ST-G20): a departed row's chip rides the same line, first. Its word is this page's dictionary's. */}
-                      <StandingsRowMarkers
-                        markers={r.markers}
-                        departed={
-                          r.status === undefined
-                            ? undefined
-                            : { status: r.status, label: t(dict, DEPARTED_STATUS_CHIPS[r.status].label), testid: `${testid}-${r.status}-${r.entrantId}` }
-                        }
-                        testid={`${testid}-marker-${r.entrantId}`}
-                        indented
-                      />
-                    </th>
-                    {view.columns.map((c, i) => {
-                      // `cellNotes[i]` pairs with `cells[i]` exactly as the
-                      // cell pairs with its column. Absent on a cached
-                      // document from before the field, which renders the
-                      // plain cell it always did.
-                      const note = r.cellNotes?.[i] ?? null;
-                      return (
-                        <td
-                          key={c.key}
-                          data-col={c.key}
-                          className={`pl-0.5 ${endPad(i)} py-2.5 text-right ${
-                            c.key === "points"
-                              ? "font-display text-base font-bold text-accent-strong"
-                              : "text-zinc-600"
-                          }${foldCls(c)}`}
-                        >
-                          {note === null ? (
-                            r.cells[i]
-                          ) : (
-                            <StandingsPopover
-                              testid={`${testid}-ratio-${c.key}-${r.entrantId}`}
-                              align="end"
-                              className="-my-2.5 py-2.5 text-right underline decoration-zinc-300 decoration-dotted underline-offset-4"
-                              trigger={r.cells[i]}
-                            >
-                              {note}
-                            </StandingsPopover>
-                          )}
-                        </td>
-                      );
-                    })}
-                  </tr>,
-                  // After place N — never under the last row SHOWN, where it
-                  // says nothing and would take `tr:last-child` (the panel that
-                  // opens upward) from the last entrant. So a preview that
-                  // stops at or before the line draws no line.
-                  ...(cut && index === cut.cutIndex - 1 && index < rows.length - 1
-                    ? [<QualCutRow key="qual-cut" colSpan={2 + shownCount} label={cut.label} folds={cutFolds} />]
-                    : []),
-                ])}
-              </tbody>
-            </table>
-          </div>
-
-          {/* Under the box, outside its sideways scroll, so it wraps to the
-              card's width. The full table only: the Overview's preview is a
-              teaser beside a "Full division" link, and keeps its markers and
-              line without the key to them (controller ruling OQ3). */}
-          {/* W5 T8 (RB5-W7; R24 pick 11 A): under the legend, who left and which rule applied — the full table only, as the
-              legend. ONE child slot for both: a further sibling here would renumber every `useId` above it (the no-cut golden). */}
-          {preview === undefined &&
-          (view.qualification || (view.withdrawalNotes ?? []).length > 0 || (view.adjustmentNotes ?? []).length > 0 || view.tieLine !== undefined) ? (
-            <>
-              {view.qualification ? <QualLegend legend={view.qualification.legend} /> : null}
-              <TableFootnotes withdrawals={view.withdrawalNotes ?? []} adjustments={view.adjustmentNotes ?? []} />
-              {/* W7a T15 round 2 (N2): an americano/mexicano table's ranking line - inside this one slot (no new sibling). */}
-              {view.tieLine !== undefined ? <AmericanoTieLine text={view.tieLine} testid={`${testid}-tie-line`} /> : null}
-            </>
-          ) : null}
-
-          {hasLongTail ? (
-            <button
-              type="button"
-              data-testid={`${testid}-more`}
-              aria-expanded={expanded}
-              aria-controls={`${testid}-scroll`}
-              onClick={() => setExpanded((x) => !x)}
-              className="min-h-11 w-full rounded-lg border border-zinc-200/80 bg-surface px-3 text-sm font-medium text-accent-strong md:hidden"
-            >
-              {t(dict, expanded ? "table.fewer" : "table.more")}
-            </button>
-          ) : null}
+          {regionEl}
+          {notesEl}
+          {longTailEl}
         </>
       )}
     </section>

@@ -241,6 +241,9 @@ export const DATA = data({
   standingsRegion: { selector: '[role="region"]', file: STANDINGS_TABLE, needle: 'role="region"' },
   standingsRowHeader: { selector: '[scope="row"]', file: STANDINGS_TABLE, needle: 'scope="row"' },
   standingsRowName: { selector: "[title]", file: STANDINGS_TABLE, needle: "title={entrantNames[row.entrantId] ?? row.entrantId}" },
+  // #346: a bracket stage's Final places on the organiser Standings tab, one section per place stage (the card, or the line
+  // saying the places are not final yet). A division of brackets alone draws these and no no-table note.
+  standingsPlaces: { selector: '[data-testid^="standings-places-"]', file: ORG_DIVISION_PAGE, needle: "data-testid={`standings-places-${st.id}`}" },
   // W1-driving Task 13: the sheet's form, which scopes its fields (the CTA in
   // the modal footer submits it by `form="template-detail-form"`).
   templateDetailForm: { selector: 'form[id="template-detail-form"]', file: `${V2}/template-gallery.tsx`, needle: '<form id="template-detail-form"' },

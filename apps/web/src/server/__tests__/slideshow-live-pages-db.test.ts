@@ -27,9 +27,11 @@ describe.skipIf(!HAS_DB)("the organiser board splits a long table over pages", (
     await post(s.auth, first.id, "badminton.game.summary", { home: 21, away: 12 });
 
     const tables = (await buildDivisionSlides(s.auth, s.divisionId, "Open")).filter((x) => x.kind === "standings");
+    // The one match put two sides on places 1 and 2; the other eight have played nothing and nothing separates them, so while the stage is being
+    // played they are joint third on every page (stored ranks 3 to 10), and the pages still hold eight rows each way.
     expect(tables.map((x) => (x.kind === "standings" ? [x.page, x.level, x.rows.map((r) => r.rank)] : null))).toEqual([
-      [{ n: 1, of: 2 }, false, ["1", "2", "3", "4", "5", "6", "7", "8"]],
-      [{ n: 2, of: 2 }, false, ["9", "10"]],
+      [{ n: 1, of: 2 }, false, ["1", "2", "=3", "=3", "=3", "=3", "=3", "=3"]],
+      [{ n: 2, of: 2 }, false, ["=3", "=3"]],
     ]);
   }, 120_000);
 });

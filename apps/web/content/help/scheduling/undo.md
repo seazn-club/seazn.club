@@ -11,7 +11,7 @@ Every change to the schedule is a step in a history, like edits in a document. *
 
 ## Undo and redo
 
-Open **Schedule**, then the **History** tab.
+Open the division's **Schedule** tab, then **More**, then **History**.
 
 1. Select **Undo** to step back one change. Placing matches, moving one, clearing the schedule and shifting every kick-off time are all steps.
 2. Select **Redo** to step forward again.
@@ -29,7 +29,7 @@ Undo does not stop at a save point. With three save points on the list, one **Un
 Restore undoes each change made since the bookmark, one by one. The screen then says how many it undid, for example **Restored — undid 1 change.** If the board already matches, it says **Nothing to undo — the board is already at this save point.**
 
 > **Example**
-> You run **Auto-schedule** on a six-player league and save a point named before rain. You shift every match by 45 minutes. You select **Restore** and confirm. The screen says **Restored — undid 1 change.** and all 15 matches are back at their earlier times. Select **Restore** again and it says **Nothing to undo — the board is already at this save point.**
+> You run **Auto-schedule**, from **Advanced** on the board, on a six-player league and save a point named before rain. You shift every match by 45 minutes. You select **Restore** and confirm. The screen says **Restored — undid 1 change.** and all 15 matches are back at their earlier times. Select **Restore** again and it says **Nothing to undo — the board is already at this save point.**
 
 ### How many you can keep
 
@@ -49,4 +49,4 @@ Undo, redo and restore change the timetable only. If a step would touch a match 
 
 A double-elimination bracket can stop a step too. If the saved copy of its lines has lines with no place in the bracket, the step stops and writes nothing: **This step can't be undone: the saved copy of this bracket has lines with no place in it. Use Rebuild fixtures to draw the bracket again.**
 
-A frozen schedule switches all of this off until you unfreeze it. See [pinned slots and freezing](/help/scheduling/locks).
+A locked schedule switches all of this off until you unlock it. See [pinned slots and locking the schedule](/help/scheduling/locks).

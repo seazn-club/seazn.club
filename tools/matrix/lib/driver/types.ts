@@ -11,6 +11,7 @@ import type { StagePostBody } from "../catalogue.ts";
 import type { ObservedTitle } from "../observed.ts";
 import { mapStrings, redact } from "../redact.ts";
 import type { ForfeitReason, StreamEvent } from "../streams/types.ts";
+import type { StandingsRow } from "@seazn/engine/competition";
 
 export type EntrantKind = "individual" | "pair" | "team";
 /** One roster member as the harness writes it (D2): a synthetic person
@@ -160,7 +161,7 @@ export interface AmericanoViewOut {
  *  StandingsRow) — what the forfeit-credit scenarios isolate a match's credit from. Optional: a fake may omit them.
  *  `rank` (W2e Task 27, D11 b): null on every row of a LEVEL table (`level: true`, no counted result) — the API serves
  *  no position nobody has earned; the product still orders the rows by seed, then id. */
-export interface StandingsRowWire { entrantId: string; rank: number | null; /** W5 T22: `active`, else how the entrant left (`withdrawn`, `disqualified`); the pool key the rank is within (null: a league / one pool); a pinned rank. Absent from the fakes' rows. */ status?: string; pool?: string | null; rankLocked?: boolean; points?: number; played?: number; won?: number; drawn?: number; lost?: number; metrics?: Record<string, number>; /** W2d T13/T17: true on every row of a table with no counted result. */ level?: boolean }
+export interface StandingsRowWire { entrantId: string; rank: number | null; /** W5 T22: `active`, else how the entrant left (`withdrawn`, `disqualified`); the pool key the rank is within (null: a league / one pool); a pinned rank. Absent from the fakes' rows. */ status?: string; pool?: string | null; rankLocked?: boolean; points?: number; played?: number; won?: number; drawn?: number; lost?: number; metrics?: Record<string, number>; /** W2d T13/T17: true on every row of a table with no counted result. */ level?: boolean; /** The ranking pass's tie trace: the step that split the row (`tieBreak.with`, whom from), and `tieUnbroken` when none did - what the page prints a shared place ("=1") from. Absent from the fakes' rows. */ tieUnbroken?: boolean; tieBreak?: StandingsRow["tieBreak"] }
 export interface StandingsOut { stage_id: string; pool_id: string | null; rows: StandingsRowWire[] }
 /** W5 T24: GET /stages/:id/pools (api-v1/schemas/stages.ts StagePools) - a stage with SEVERAL pools lists them in the product's order; a league, a knockout and a one-pool group list none. */
 export interface StagePoolsOut { stage_id: string; pools: { id: string; key: string; name: string }[] }

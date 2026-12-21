@@ -1,4 +1,5 @@
 import "server-only";
+import { divisionMatchLengths } from "@/lib/stage-match-length";
 // W7a app PR B Task 8 (X-AM-7; RB7-A8, A12, O6, O8, O9, E13, E15; FX-G12): the americano redraw DRIVER. A late join or an early leave
 // changes the present field; this reads the stage's stored rounds under the division lock, asks the pure planner
 // (`planAmericanoRedraw`, lib/americano-redraw.ts) what the rounds with no started fixture become, and writes that plan in the caller's
@@ -36,7 +37,7 @@ import { hasActiveAbandonSql } from "@/server/engine-db/recorded-abandon";
 import { americanoFieldAt, americanoFieldEntrantSql, mexicanoDrawInput } from "../americano";
 import { cancelBoardInvites } from "../external-play/cancel-invites";
 import { insertFixtureRows } from "../fixture-insert";
-import { DEFAULT_MATCH_MINUTES, refreshOfficialsCache } from "../officials";
+import { refreshOfficialsCache } from "../officials";
 import { appendUndoBarrierRow } from "../swiss-late-entry";
 import { fixtureStartedSql } from "../fixture-started-sql";
 import { americanoDrawSeed, pairEntrantsFor } from "./generators";
@@ -240,8 +241,15 @@ async function carryOfficials(tx: Tx, stageId: string, round: number, officials:
  * off: the row and the read cache together, pinned or not. A court with no time yet plays at the same time as the rest of its round.
  */
 async function dropPlayingOfficials(tx: Tx, stageId: string, divisionId: string, fromRound: number): Promise<void> {
-  const [settings] = await tx<{ config: { matchMinutes?: number } | null }[]>`select config from schedule_settings where division_id = ${divisionId}`;
-  const seconds = (settings?.config?.matchMinutes ?? DEFAULT_MATCH_MINUTES) * 60;
+  const [division] = await tx<
+    { sport_key: string; variant_key: string; config: { matchMinutes?: number; stageMatchMinutes?: Record<string, number> } | null }[]
+  >`
+    select d.sport_key, d.variant_key, ss.config
+    from divisions d
+    left join schedule_settings ss on ss.division_id = d.id
+    where d.id = ${divisionId}`;
+  // This stage's own match length, else the division's.
+  const seconds = divisionMatchLengths(division!.config, division!).of(stageId) * 60;
   const dropped = await tx<{ fixture_id: string }[]>`
     delete from fixture_officials fo using fixtures c, officials ref
      where c.id = fo.fixture_id and ref.id = fo.official_id and c.stage_id = ${stageId} and c.round_no >= ${fromRound}

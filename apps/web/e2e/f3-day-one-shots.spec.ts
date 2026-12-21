@@ -361,9 +361,9 @@ test("F3 Task 5c — pending-seed-proposal dot on the Fixtures tab, visible from
     // scroll containers) — only a geometry check against the strip's own
     // clipped box can. Assert the badge sits inside it, not merely present
     // in the DOM.
-    const navBox = await page.locator("nav.scroll-x").boundingBox();
+    const navBox = await page.locator("main > nav > .scroll-x").boundingBox();
     const badgeBox = await badge.boundingBox();
-    expect(navBox, `nav.scroll-x strip not found at ${width}px`).not.toBeNull();
+    expect(navBox, `the .scroll-x tab strip not found at ${width}px`).not.toBeNull();
     expect(badgeBox, `badge box not found at ${width}px`).not.toBeNull();
     const navLeft = navBox!.x;
     const navRight = navBox!.x + navBox!.width;

@@ -26,7 +26,7 @@ import en from "@/dictionaries/en/ui.json";
 import { needsYouAt, needsYouHome, needsYouItems } from "@/components/v2/desk/needs-you";
 import { getMatchDay } from "../match-day";
 import { listDivisions } from "../divisions";
-import { ORG_TZ, between, place, seedDay, setStatus, type Fx, type Pair } from "./_match-day-seed";
+import { ORG_TZ, between, place, seedDay, setOrgZone, setStatus, type Fx, type Pair } from "./_match-day-seed";
 import { createTvLink } from "@/server/tv/links";
 import { openStamp, seedOnlineDivisionIn } from "./_match-day-online-seed";
 const HAS_DB = !!process.env.DATABASE_URL;
@@ -626,14 +626,10 @@ describe.skipIf(!HAS_DB)("getCompetitionDesk", () => {
     expect(d.attention.some((a) => a.kind === "no_scorer")).toBe(true);
   });
 
-  // Fix round 1, finding 1: DEFAULT_MATCH_MINUTES must come from
-  // ScheduleConfig's own zod default (api-v1/schemas/, 30), not a retyped
-  // constant. This division has NO schedule_settings row at all, so
-  // getCompetitionDesk falls all the way back to DEFAULT_MATCH_MINUTES — a
-  // fixture scheduled 45 minutes ago clears a 30-minute match (result
-  // overdue) but not a 60-minute one, so this witnesses the regression: it
-  // passes with 30 and fails with 60.
-  it("no schedule_settings row: a started fixture 45 minutes past kickoff is result_missing under the schema's 30-minute default, not a 60-minute one", async () => {
+  // This division has NO schedule_settings row, so its match length is its sport's usual one (lib/stage-match-length.ts). The
+  // seed is a `generic` division, which has no entry of its own and reads the schema's 30 (api-v1/schemas/): a fixture that
+  // started 45 minutes ago is past a 30-minute match (result overdue) and not past a 60-minute one.
+  it("no schedule_settings row: a started fixture 45 minutes past kickoff is result_missing under a 30-minute match, not a 60-minute one", async () => {
     const { auth } = await seedOrg();
     const { competitionId, divisionId } = await seedDivision(auth, 4);
     const [stage] = await createStages(auth, divisionId, {
@@ -688,7 +684,7 @@ describe.skipIf(!HAS_DB)("getCompetitionDesk", () => {
   // chosen so Kolkata (UTC+5:30) reads both as the SAME calendar day while
   // London (BST, UTC+1) reads them as DIFFERENT days — a same-zone case
   // cannot witness this, see division-phase.test.ts's sibling unit test.
-  it("H1: match_day is bucketed in the division's own venue zone, not the org's", async () => {
+  it("H1: match_day is bucketed in the organisation's zone, which is also the division's display zone", async () => {
     const { auth } = await seedOrg();
     const { competitionId, divisionId } = await seedDivision(auth, 4);
     const [stage] = await createStages(auth, divisionId, {
@@ -698,9 +694,7 @@ describe.skipIf(!HAS_DB)("getCompetitionDesk", () => {
     await sql`update divisions set status = 'active' where id = ${divisionId}`;
     const [{ org_id: orgId }] = await sql<{ org_id: string }[]>`
       select org_id from competitions where id = ${competitionId}`;
-    await sql`update organizations set timezone = 'Europe/London' where id = ${orgId}`;
-    await sql`insert into schedule_settings (division_id, tz, config)
-               values (${divisionId}, 'Asia/Kolkata', '{}'::jsonb)`;
+    await sql`update organizations set timezone = 'Asia/Kolkata' where id = ${orgId}`;
     const [f] = await sql<{ id: string }[]>`select id from fixtures where division_id = ${divisionId} order by fixture_no limit 1`;
     await sql`update fixtures set scheduled_at = '2026-09-02T23:30:00Z' where id = ${f!.id}`;
     await sql`update fixtures set scheduled_at = null where division_id = ${divisionId} and id <> ${f!.id}`;
@@ -1470,8 +1464,8 @@ describe.skipIf(!HAS_DB)("getCompetitionDesk", () => {
       }
       expect(checked, "days checked").toBe(days.length);
 
-      // The division's own zone, once it declares one: in UTC the late match is Monday's, and Tuesday has none.
-      await sql`update schedule_settings set tz = 'UTC' where division_id = ${day.comp.divisionId}`;
+      // The organisation's zone, once it moves to UTC: the late match is Monday's there, and Tuesday has none.
+      await setOrgZone(day.comp.divisionId, "UTC");
       const monday = new Date(days[3]![1]);
       const tuesday = new Date(days[4]![1]);
       expect((await getCompetitionDesk(day.auth, day.comp.id, monday)).fixtures_today).toBe(onDay(monday, "UTC"));

@@ -1142,9 +1142,8 @@ describe.skipIf(!HAS_DB)("buildCompetitionPack size limits (#350)", () => {
 // ===========================================================================
 
 describe.skipIf(!HAS_DB)("joint pack calendar anchor (#397)", () => {
-  it("resolves ONE clock and ONE window across divisions in different zones", async () => {
-    // Under the one-clock decision the ORG zone wins for every division,
-    // whatever each division's own tz says (design §2.1).
+  it("resolves ONE clock and ONE window across divisions, whatever zone an old division row holds", async () => {
+    // The ORG zone is the only zone: a division has none of its own (design §2.1).
     const { auth } = await seedOrg("pro");
     const { competitionId, divisions } = await seedCompetition(auth, "TZ Cup", BOARD.slice(0, 2));
     await sql`
@@ -1161,8 +1160,8 @@ describe.skipIf(!HAS_DB)("joint pack calendar anchor (#397)", () => {
     expect(pack.tz).toBe(TZ);
     expect(pack.clock.today).toBe("2026-08-07");
     expect(pack.sessionHours).toEqual({ start: "08:00", end: "22:00" });
-    // Divisions keep their own tz as a display label…
-    expect(pack.divisions.map((d) => d.tz)).toEqual([TZ, "America/New_York"]);
+    // Every division carries the organisation's zone, the stored New York is not read…
+    expect(pack.divisions.map((d) => d.tz)).toEqual([TZ, TZ]);
     // …and every instant in the pack is nonetheless written in the org zone.
     for (const d of pack.draft) {
       if (d.scheduled_at !== null) expect(d.scheduled_at).toMatch(/\+01:00$/);

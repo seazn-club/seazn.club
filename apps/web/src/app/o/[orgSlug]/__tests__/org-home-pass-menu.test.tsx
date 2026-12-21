@@ -70,6 +70,8 @@ vi.mock("@/server/usecases/match-day", () => ({
 
 // The only query the page issues itself is the held-pass read. Nothing holds a pass unless a case sets `h.passRows` — a held pass
 // suppresses the offer on its own and would make every case about the offer pass for the wrong reason.
+// The time zone note is its own concern (server/usecases/org-time-zone-note.ts); this page test is about something else.
+vi.mock("@/server/usecases/org-time-zone-note", () => ({ timeZoneNoteFor: vi.fn(async () => null) }));
 vi.mock("@/lib/db", () => ({
   sql: (strings: TemplateStringsArray | unknown[], ...vals: unknown[]) => {
     void vals;

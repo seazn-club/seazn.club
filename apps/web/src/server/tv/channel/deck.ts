@@ -4,6 +4,7 @@ import "server-only";
 // `divisionQualification`'s over `stage_qualification_meta`, the champion `./crown`'s.
 import { isLevelTable, type StandingsRow } from "@seazn/engine/competition";
 import { sql } from "@/lib/db";
+import { arrangeStandings, cutIndexAfterArranging, hasLeft } from "@/lib/standings-display";
 import { getDictionary } from "@/lib/i18n";
 import type { Locale } from "@/lib/i18n-constants";
 import { stageFeedsOf, type ChampionFixture } from "@/server/public-site/champion";
@@ -51,20 +52,35 @@ export async function finishTimesOf(fixtureIds: readonly string[]): Promise<Map<
 }
 
 /** The places above a table's qualification line, or null where the public table draws none: no view, a level table (nobody is
- *  through on a table nobody has played), or a line under the last row (`components/public-site/standings-table.tsx`). */
-export function cutLineOf(view: { table: { cutIndex: number } } | null, rows: readonly StandingsRow[]): number | null {
+ *  through on a table nobody has played), or a line under the last row (`components/public-site/standings-table.tsx`). `drawn`: the slide
+ *  draws a Swiss stage's departed last (`arrangeStandings`, as the web table does), so the line follows its ROW there
+ *  (`cutIndexAfterArranging`) and the places above it are counted in the drawn order, not the stored one. */
+export function cutLineOf(
+  view: { table: { cutIndex: number } } | null,
+  rows: readonly StandingsRow[],
+  drawn?: { stageKind: string; statuses: Readonly<Record<string, string | undefined>> },
+): number | null {
   if (view === null || isLevelTable(rows)) return null;
-  return view.table.cutIndex < rows.length ? view.table.cutIndex : null;
+  const cutIndex =
+    drawn === undefined
+      ? view.table.cutIndex
+      : cutIndexAfterArranging(
+          view.table.cutIndex,
+          [...rows].sort((a, b) => (a.rank ?? Number.MAX_SAFE_INTEGER) - (b.rank ?? Number.MAX_SAFE_INTEGER)),
+          arrangeStandings(rows, { swiss: drawn.stageKind === "swiss", departed: (id) => hasLeft(drawn.statuses[id]) }),
+        );
+  return cutIndex < rows.length ? cutIndex : null;
 }
 
 function withQualificationCuts(
   slides: readonly Slide[],
   qualificationFor: ReturnType<typeof divisionQualification>,
   tables: readonly { stage: QualStage; poolId: string | null; rows: readonly StandingsRow[] }[],
+  statuses: Readonly<Record<string, string | undefined>>,
 ): Slide[] {
   const cuts = new Map<string, number>();
   for (const { stage, poolId, rows } of tables) {
-    const above = cutLineOf(qualificationFor(stage, { pool_id: poolId, rows }), rows);
+    const above = cutLineOf(qualificationFor(stage, { pool_id: poolId, rows }), rows, { stageKind: stage.kind, statuses });
     if (above !== null) cuts.set(tableKey(stage.id, poolId), above);
   }
   return withCutLines(slides, cuts);
@@ -113,7 +129,7 @@ export async function organiserDeck(
     sportKey: division.sport_key,
     timeZone: opts.timeZone,
     ...startOf(division.status, board.fixtures),
-    slides: withQualificationCuts(board.slides, qualificationFor, tables),
+    slides: withQualificationCuts(board.slides, qualificationFor, tables, board.statuses),
     crown: divisionCrown(
       board.stages.map((s) => ({ id: s.id, seq: s.seq, kind: s.kind, status: s.status, feeds_from: feeds.get(s.id) })),
       board.fixtures.map((f) => ({ ...f, outcome: f.outcome as ChampionFixture["outcome"] })),
@@ -152,7 +168,7 @@ export async function publicDeck(
     sportKey: data.division.sport_key,
     timeZone: data.tz,
     ...startOf(data.division.status, data.fixtures),
-    slides: withQualificationCuts(slides, qualificationFor, tables),
+    slides: withQualificationCuts(slides, qualificationFor, tables, Object.fromEntries(data.entrants.map((e) => [e.id, e.status]))),
     crown: divisionCrown(data.stages, data.fixtures, data.standings, data.pools, (id) => names[id]),
   };
 }

@@ -33,6 +33,7 @@ function c(over: Partial<SheetCandidate> = {}): SheetCandidate {
     round_no: 1,
     seq_in_round: n,
     match_ref: `R1·${n}`,
+    court_id: "court-1",
     venue_name: "Hall",
     venue_sort: 0,
     court_name: "Court 1",

@@ -7,7 +7,9 @@ related: scheduling/ai-scheduling, scheduling/ai-instructions, scheduling/ai-dat
 
 A run ends with a proposal on the console, not on the board. You read it, then apply it or discard it. Nothing is written until you choose.
 
-![The AI Schedule console after a run on a four-player league. The four stages along the top are ticked. Below are the Summary the AI wrote, the counts, the six placed matches under Why it did that, and a To review list of four flagged matches with the Assign officials and Skip to apply buttons.](/help/scheduling/ai-review.webp "A finished run: the summary, the placed matches under Why it did that, and four matches under To review.")
+![The AI Schedule console after a run on a four-player league. Brief is ticked and Schedule is the current step of three. Below are the checking trace ending in CLEAN with 0 blocking, the six placed matches under Why it did that, and the Continue to apply and Refine buttons.](/help/scheduling/ai-review.webp "A finished run: the checking trace, the placed matches under Why it did that, and the Continue to apply button.")
+
+The picture is a run with nothing to review, shown without its Summary card, so it has no **To review** list.
 
 ## While it runs
 
@@ -44,8 +46,8 @@ If two player records share a name, the run treats them as one person. Nothing i
 
 ## Apply
 
-Choose **Skip to apply**, or **Assign officials** first. The apply step says **Apply the proposal to the board.** and, for the league above, **15 fixtures placed on the board**. It adds **A restore point is saved first, so you can undo in one tap.**
+Choose **Continue to apply**. The apply step says **Apply the proposal to the board.** and, for the league above, **15 fixtures placed on the board**. It adds **A restore point is saved first, so you can undo in one tap.**
 
-Choose **Apply schedule only**, **Apply schedule + officials** or **Discard**. **Apply schedule + officials** saves the officials only on Pro or an Event Pass. On Community it applies the schedule and does not save them. See [AI officials](/help/scheduling/ai-officials). After applying, the console says **Applied. The board is updated.** and **Restore point saved — undo the AI changes in one tap.** Choose **Undo** and it says **Reverted to before the AI changes.** In the league above, all 15 matches went back to the tray.
+Choose **Apply schedule** or **Discard**. Applying places the matches and leaves your officials as they are. See [AI officials](/help/scheduling/ai-officials). After applying, the console says **Applied. The board is updated.** and **Restore point saved — undo the AI changes in one tap.** Choose **Undo** and it says **Reverted to before the AI changes.** In the league above, all 15 matches went back to the tray.
 
-The restore point is listed under **AI restore points** on the History tab, and the newest three are kept. See [undo and save points](/help/scheduling/undo).
+The restore point is listed under **AI restore points** on the History tab, under **More**, and the newest three are kept. See [undo and save points](/help/scheduling/undo).

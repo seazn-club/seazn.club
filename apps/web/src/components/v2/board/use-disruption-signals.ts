@@ -12,6 +12,7 @@
 // unit-tested in isolation; `useDisruptionSignals` is the thin memo the board
 // renders through.
 import { useMemo } from "react";
+import { matchLengths } from "@/lib/stage-match-length";
 import { boardMovable } from "./types";
 
 export type DisruptionReason = "blackout" | "court_gone" | "outside_window" | "postponed";
@@ -25,6 +26,8 @@ export interface DisruptionFixtureInput {
   /** P9 pass 4a: the real court identity — `court_label` (frozen legacy,
    *  null for anything scheduled since the cutover) is never compared. */
   court_id: string | null;
+  /** The match's stage: a stage can have a match length of its own (`DisruptionSettingsInput.stageMatchMinutes`). */
+  stage_id?: string;
   status: string;
   /** The board read's flag for a `scheduled` match that holds a result (a start
    *  taken back) — see `BoardFixture.held`. */
@@ -46,6 +49,9 @@ export interface DisruptionSettingsInput {
   /** Match length; a fixture occupies [start, start + matchMinutes). Optional —
    *  a missing/zero length treats the slot as its start instant. */
   matchMinutes?: number;
+  /** A stage's own match length by stage id (`ScheduleConfig.stageMatchMinutes`): a fixture of that stage occupies its slot for that
+   *  long instead. */
+  stageMatchMinutes?: Readonly<Record<string, number>> | null;
 }
 
 export interface DisruptionResult {
@@ -105,7 +111,7 @@ export function computeDisruptions(
   const configuredCourts = new Set(settings.courts);
   const windows = settings.sessionWindows;
   const blackouts = settings.blackouts;
-  const durMs = Math.max(0, settings.matchMinutes ?? 0) * 60_000;
+  const lengths = matchLengths({ matchMinutes: settings.matchMinutes ?? 0, stageMatchMinutes: settings.stageMatchMinutes });
 
   const fixtureIds: string[] = [];
   const seen = new Set<string>();
@@ -119,7 +125,7 @@ export function computeDisruptions(
     if (!flaggable(f) || f.scheduled_at === null) continue;
     const startMs = toMs(f.scheduled_at);
     if (Number.isNaN(startMs)) continue;
-    const endMs = startMs + durMs;
+    const endMs = startMs + Math.max(0, lengths.of(f.stage_id ?? "")) * 60_000;
 
     const hits: DisruptionReason[] = [];
 

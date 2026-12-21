@@ -272,12 +272,13 @@ test.describe("Community reaches the board and the constraints (#382)", () => {
     const schedule = `/o/${org.orgSlug}/c/${rig.compSlug}/d/${rig.divSlug}/schedule`;
     await page.goto(schedule);
     // Anchor on the tab strip, not on a panel heading: the panels are separate
-    // ?tab= views, so "History" is a LINK here and its heading only exists once
-    // that tab is open. Anchoring on the heading made this wait 30s and fail on
-    // a page that had rendered the whole board correctly.
-    await expect(page.getByRole("link", { name: "history" })).toBeVisible({
+    // ?tab= views, so "History" is an item of the More menu here and its heading
+    // only exists once that tab is open. Anchoring on the heading made this wait
+    // 30s and fail on a page that had rendered the whole board correctly.
+    await expect(page.getByTestId("schedule-more-menu-toggle")).toBeVisible({
       timeout: 30_000,
     });
+    await expect(page.getByTestId("schedule-more-item-history")).toBeAttached();
     // The UpgradeGate carries data-feature; neither scheduling key may appear.
     await expect(page.locator('[data-feature="scheduling.board"]')).toHaveCount(
       0,

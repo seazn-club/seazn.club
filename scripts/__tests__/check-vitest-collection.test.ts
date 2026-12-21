@@ -262,6 +262,9 @@ const REST = [
   // P1 public pages (#1413): the match page's two sides keep distinct tile colours when the names collide. Begins with "m", so it
   // belongs here rather than in C_GLOBBED; this gate reddened on it in the PR's CI (listed=95 vs 94).
   "src/server/public-site/__tests__/match-centre-sides-namesakes.test.ts",
+  // Shared places and final places (PR #1431): a finished stage's table reads the real places, and the pinned and tie words.
+  // Begins with "s", so it belongs here rather than in C_GLOBBED; this gate reddened on it in the PR's CI (listed=96 vs 95).
+  "src/server/public-site/__tests__/standings-final-places.test.ts",
 ];
 const EXCLUDE_C = "**/public-site/__tests__/c*";
 

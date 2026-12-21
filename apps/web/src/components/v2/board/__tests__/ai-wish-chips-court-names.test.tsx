@@ -87,7 +87,6 @@ const brief = {
     { id: "e2", name: "Team B" },
   ],
   activeEntrants: 2,
-  officialsWithBlackout: 0,
 };
 
 const preflight = {
@@ -98,14 +97,12 @@ const preflight = {
   constraintsSet: false,
   movable: 1,
   pinned: 0,
-  officials: 0,
-  officialsBlackout: 0,
   settingsHref: "/divisions/d1/schedule?tab=settings",
   courtsHref: "/divisions/d1/schedule?tab=courts",
-  officialsHref: "/divisions/d1/schedule?tab=officials",
 };
 
 const consoleProps: Parameters<typeof AiConsole>[0] = {
+  tz: "UTC",
   divisionId: DIVISION,
   expectedSeq: 1,
   aiAllowed: true,

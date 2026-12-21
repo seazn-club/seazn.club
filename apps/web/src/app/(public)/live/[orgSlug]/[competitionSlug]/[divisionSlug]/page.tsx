@@ -64,6 +64,7 @@ import { sportLabel } from "@/lib/scoring-vocab";
 import { pickDictPrefixes } from "@/lib/i18n-subset";
 import { linkOnlyRobots } from "@/lib/competition-listing";
 import { routes } from "@/lib/routes";
+import { entrantNounOf } from "@/lib/standings-display";
 
 export const revalidate = 30;
 
@@ -158,6 +159,8 @@ export default async function DivisionHomePage({ params }: Props) {
   // `inTheField` filter on the entrants tab below: this page now holds
   // EVERYONE, and each consumer says which question it is asking.
   const entrantStatuses = Object.fromEntries(entrants.map((e) => [e.id, e.status]));
+  // Task 17 (#122): who is competing, by kind - the standings table's name column says Player / Pair / Entrant by it, never by sport.
+  const entrantKinds = Object.fromEntries(entrants.map((e) => [e.id, e.kind]));
   // W5 T5b (X-CU-10): a late entrant's "Joined round N" while her catch-up lines remain (no read when the division has none).
   const lateJoins = await loadRrLateJoins(division.id, fixtures);
   // W5 T8 (RB5-W7): the league/group departure notes under each table.
@@ -360,14 +363,16 @@ export default async function DivisionHomePage({ params }: Props) {
                     entrantLogos={entrantLogos}
                     entrantColourSteps={entrantColourSteps}
                     entrantStatuses={entrantStatuses}
+                    entrantKinds={entrantKinds}
                     caption={poolCaption(dict, stage.name, snap.pool_id, poolKey)}
                     dict={dict}
                     qualification={qualification}
                     rules={stage.table_rules}
-                    swissFacts={rowFactsFor(stage, fixtures, snap.rows as StandingsRow[], lateJoins, entrantStatuses)}
+                    swissFacts={rowFactsFor(stage, fixtures, snap.rows as StandingsRow[], lateJoins, entrantStatuses, stages)}
                     withdrawalNotes={withdrawalNotesFor(stage.id, (snap.rows as StandingsRow[]).map((r) => r.entrantId), tableWithdrawals, entrantStatuses, entrantNames, snap.pool_id ?? null)}
                     adjustmentNotes={adjustmentNotesFor(stage.id, (snap.rows as StandingsRow[]).map((r) => r.entrantId), pointsAdjustments, entrantNames)}
                     stageKind={stage.kind}
+                    stageComplete={stage.status === "complete"}
                     locale={orgLocale}
                     tz={tz}
                   />
@@ -613,7 +618,7 @@ export default async function DivisionHomePage({ params }: Props) {
                 divisionPath={basePath}
                 tz={tz}
                 copy={scheduleCopy}
-                pagedCopy={pagedScheduleCopy(dict)}
+                pagedCopy={pagedScheduleCopy(dict, entrantNounOf(Object.values(entrantKinds)))}
                 locale={orgLocale}
                 stageKinds={stageKinds}
                 {...(watch ? { watchCopy: watch.copy } : {})}

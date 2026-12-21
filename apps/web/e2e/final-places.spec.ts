@@ -256,6 +256,33 @@ test.describe("Final places on a single knockout", () => {
     await expect(page.locator('[data-testid="final-places-group"][data-shared="true"]'), "nobody shares").toHaveCount(0);
     await expect(page.getByTestId("final-places-note")).toHaveText(sayPublic("division.finalPlaces.noteKnockoutPlayOff"));
   });
+
+  // #346: the console's Standings tab of a bracket division. A knockout has no table, so the tab used to say "No table stages"; it now says
+  // that places come as matches finish, and once the final is played it shows the card the Fixtures tab shows, naming the winner.
+  test("the console's Standings tab: 'Places appear as matches finish' before the final, the winner named after it", async ({ page, request }) => {
+    test.setTimeout(budget(3, 60));
+    await page.setViewportSize({ width: 1280, height: 900 });
+    const comp = await newCompetition(request, "FP console", "public");
+    const ko = await knockoutDivision(request, comp.id, "Console4", 4, { start: true });
+    const nameOf = async (id: string) => (await ko.entrants()).find((e) => e.id === id)!.display_name;
+    const standings = await divisionPath(request, ko.divisionId, "?tab=standings");
+
+    await page.goto(standings);
+    await dismissCookieBanner(page);
+    await expect(page.getByTestId("standings-places-wait"), "nothing is final yet: the plain line").toHaveText(say("div.detail.standings.placesWait"), { timeout: STEP_MS });
+    await expect(page.getByTestId("final-places"), "and no card").toHaveCount(0);
+
+    await playOut(request, ko.rows);
+    await completeStage(request, ko.stageId);
+    const want = rulebookKnockout(await ko.rows());
+    const champion = [...want].find(([, place]) => place === 1)![0];
+    await page.goto(standings);
+    const card = page.getByTestId("final-places");
+    await expect(card, "the final is played: the card").toBeVisible({ timeout: STEP_MS });
+    await expect(card.locator('[data-testid="final-places-group"][data-rank="1"]').getByTestId("final-places-name")).toHaveText(await nameOf(champion));
+    await expect(page.getByTestId("standings-places-wait"), "the line gives way to the card").toHaveCount(0);
+    await expectNoHorizontalScroll(page);
+  });
 });
 
 // Owner ruling 2026-12-02 (whole-branch review M4/M6): the card is on a bracket stage that feeds NO later stage. A qualifying knockout (its top four go on to a main

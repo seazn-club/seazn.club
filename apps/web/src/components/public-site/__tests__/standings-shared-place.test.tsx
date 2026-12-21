@@ -99,3 +99,29 @@ describe("X-TP-3 the table of a bracket's places", () => {
     expect(() => render([1, 2, 3, 3, 3], "double_elim")).not.toThrow();
   });
 });
+
+// Owner's decision of 2026-12-16 (amends spec D6): "=1" only while the stage is played; complete, the real places and the podium colours.
+describe("a tie the lots settled, on the table itself", () => {
+  const ids = ["a", "b", "c"];
+  const lots = (): StandingsRow[] =>
+    ids.map((id, i) => ({ ...row(id, i + 1), points: 1, tieUnbroken: true, tieBreak: { key: "lots", with: ids.filter((o) => o !== id) } }));
+  const draw = (stageComplete?: boolean) =>
+    renderToStaticMarkup(
+      createElement(StandingsTable, {
+        rows: lots(), metricSpecs: [], cascade: [], entrantNames: names(ids), dict: en as Dict, stageKind: "league",
+        ...(stageComplete === undefined ? {} : { stageComplete }),
+      }),
+    );
+  const SILVER = "bg-slate-300 text-slate-900";
+
+  it("playing: three =1 chips and no podium colour; complete: 1, 2, 3 in gold, silver and bronze", () => {
+    const playing = draw(false);
+    expect(playing.match(/>=1</g)?.length, "three joint firsts").toBe(3);
+    expect([GOLD, SILVER, BRONZE].map((c) => playing.includes(c))).toEqual([false, false, false]);
+    expect(draw(), "a caller that does not say is a stage still being played").toBe(playing);
+    const done = draw(true);
+    expect(done).not.toContain(">=1<");
+    expect([">1</span>", ">2</span>", ">3</span>"].map((c) => done.includes(c))).toEqual([true, true, true]);
+    expect([GOLD, SILVER, BRONZE].map((c) => done.split(c).length - 1)).toEqual([1, 1, 1]);
+  });
+});

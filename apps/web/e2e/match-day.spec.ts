@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
-import { test, expect, type APIRequestContext, type Browser, type Locator, type Page } from "@playwright/test";
+import { test as base, expect, type APIRequestContext, type Browser, type Locator, type Page } from "@playwright/test";
 import {
   TAG,
   activeOrg,
@@ -25,6 +25,33 @@ import { COURT_SHEET_PAIR_POLL_MS } from "../src/lib/match-day/court-stream";
 import { disposeFakePhones, fakeCapturePhone, newPhoneRequest } from "./helpers/fake-capture-phone";
 import { middayZoneFor, withinToday } from "./midday-zone";
 import { finishSeaznMatch, goLive, seedSeaznSession, signedAddressPattern, stubFakePlaybackHost } from "./helpers/seazn-video-seed";
+
+/**
+ * Every test here seeds a day "today, near now" and reads the board's "today", and a division has no time zone of its own: its day is the
+ * ORGANISATION's. So each test runs on an organisation of its OWN (Pro), whose zone is the one where the real clock reads midday
+ * (e2e/midday-zone.ts) - the seeds' times then keep ~12 hours of room either side of the day boundary at every hour of the run - and the
+ * shared e2e organisation's zone is never written (other specs read it in parallel). `page` is signed in to that organisation, and
+ * `request` is that page's own, so a test body asks for them exactly as before. Fixture setup has a timeout of its own: creating an
+ * organisation is not the test's budget. The two describes that make their own organisation in the body (PB2 and B5) never ask for these.
+ */
+const test = base.extend({
+  page: [
+    async ({ page }, provide) => {
+      const { orgId } = await freshOrg(page, "mday");
+      await dismissConsent(page);
+      await page.request.post("/api/tour", { data: {} });
+      await setOrgPlanBySql({ orgId }, "pro");
+      await invalidateOrgEntitlements(page.request, orgId);
+      await withDb((sql) => sql`update organizations set timezone = ${middayZoneFor(Date.now())} where id = ${orgId}`);
+      await provide(page);
+    },
+    { scope: "test", timeout: 120_000 },
+  ],
+  request: async ({ page }, provide) => {
+    await provide(page.request);
+  },
+});
+test.use({ storageState: { cookies: [], origins: [] } });
 
 /**
  * Match Day, task A3 (spec docs/superpowers/specs/2026-10-31-match-day-design.md §6, §7): the court list and the focused
@@ -113,13 +140,12 @@ async function seedMatchDay(
   ]);
   const [court1, court2] = [courts[0]!, courts[1]!];
   const court3 = opts.needsYou ? courts[2]! : null;
-  // The division plans in the zone where the real clock reads midday, so "today" has hours of room either side of now at every hour
-  // of the run (e2e/midday-zone.ts); `within` refuses an offset that would leave that day rather than clamping it into a tie.
+  // The organisation (this test's own, see `test` above) is in the zone where the real clock reads midday, so "today" has hours of room
+  // either side of now at every hour of the run (e2e/midday-zone.ts); `within` refuses an offset that would leave that day rather than clamping it into a tie.
   const now = Date.now();
   const zone = middayZoneFor(now);
   const within = withinToday(now, zone);
   const settings = await apiJson(request, `/api/v1/divisions/${divisionId}/schedule-settings`, "PUT", {
-    tz: zone,
     config: { matchMinutes: 30, courts: [court1.id, court2.id, ...(court3 ? [court3.id] : [])] },
   });
   expect(settings.status, `schedule settings: ${JSON.stringify(settings.error)}`).toBeLessThan(300);
@@ -866,11 +892,10 @@ async function seedLevels(request: APIRequestContext, label: string, opts: { lon
     const { fixtureIds } = await createStageAndGenerate(request, divisionId);
     const started = await apiJson(request, `/api/v1/divisions/${divisionId}/start`, "POST");
     expect(started.status, `division start: ${JSON.stringify(started.error)}`).toBeLessThan(300);
-    // Planned in the zone where the real clock reads midday, as the board's own seed does (e2e/midday-zone.ts).
+    // Planned inside the day of the zone where the real clock reads midday (the organisation's, see `test` above), as the board's own seed does.
     const now = Date.now();
     const zone = middayZoneFor(now);
     const settings = await apiJson(request, `/api/v1/divisions/${divisionId}/schedule-settings`, "PUT", {
-      tz: zone,
       config: { matchMinutes: 30, courts: [tennisCourt.id, badmintonCourt.id] },
     });
     expect(settings.status, `schedule settings: ${JSON.stringify(settings.error)}`).toBeLessThan(300);
@@ -1088,7 +1113,6 @@ async function seedNoCourtMatch(
     // The division plays on these courts, as the seed's does: with none configured its candidates are EVERY court of the
     // shared organisation, and the header's count would be the whole run's.
     const settings = await apiJson(request, `/api/v1/divisions/${divisionId}/schedule-settings`, "PUT", {
-      tz: "UTC",
       config: { matchMinutes: 30, courts: opts.courts },
     });
     expect(settings.status, `schedule settings: ${JSON.stringify(settings.error)}`).toBeLessThan(300);
@@ -1461,7 +1485,7 @@ async function seedE2(request: APIRequestContext, label: string): Promise<E2Seed
   });
   if (comp.status >= 300 || !comp.data) throw new Error(`competition → ${comp.status} ${JSON.stringify(comp.error)}`);
   const competitionId = comp.data.id;
-  // Every division plans in the zone where the real clock reads midday, so the offsets below (-20 .. +120 minutes) stay inside one
+  // The organisation (this test's own, see `test` above) is in the zone where the real clock reads midday, so the offsets below (-20 .. +120 minutes) stay inside one
   // planning day and keep their order at every hour of the real clock; see e2e/midday-zone.ts (the old UTC-day clamp tied them all at
   // 23:59 from about 21:55Z on, CI run 41548545074).
   const now = Date.now();
@@ -1481,7 +1505,7 @@ async function seedE2(request: APIRequestContext, label: string): Promise<E2Seed
     await createStageAndGenerate(request, div.data.id, stage);
     const started = await apiJson(request, `/api/v1/divisions/${div.data.id}/start`, "POST");
     expect(started.status, `division start: ${JSON.stringify(started.error)}`).toBeLessThan(300);
-    const settings = await apiJson(request, `/api/v1/divisions/${div.data.id}/schedule-settings`, "PUT", { tz: zone, config: { matchMinutes: 30, courts: allCourts } });
+    const settings = await apiJson(request, `/api/v1/divisions/${div.data.id}/schedule-settings`, "PUT", { config: { matchMinutes: 30, courts: allCourts } });
     expect(settings.status, `schedule settings: ${JSON.stringify(settings.error)}`).toBeLessThan(300);
     return { id: div.data.id, ents: ents.ids };
   };
@@ -1893,7 +1917,7 @@ async function seedTiny(request: APIRequestContext, label: string, n: number): P
   const { courts } = await seedVenueWithCourts(request, [`E2T1 ${nonce}`, `E2T2 ${nonce}`]);
   const now = Date.now();
   const zone = middayZoneFor(now);
-  const settings = await apiJson(request, `/api/v1/divisions/${div.data!.id}/schedule-settings`, "PUT", { tz: zone, config: { matchMinutes: 30, courts: courts.map((c) => c.id) } });
+  const settings = await apiJson(request, `/api/v1/divisions/${div.data!.id}/schedule-settings`, "PUT", { config: { matchMinutes: 30, courts: courts.map((c) => c.id) } });
   expect(settings.status, `schedule settings: ${JSON.stringify(settings.error)}`).toBeLessThan(300);
   const [p1, p2] = ents.ids as [string, string];
   const first = await withDb((sql) => sql<{ id: string }[]>`

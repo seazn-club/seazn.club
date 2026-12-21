@@ -11,7 +11,6 @@ import { knockoutRefusal } from "../knockout-refusal";
 import { requireFeature } from "@/lib/entitlements";
 import {
   roundOrderConflicts,
-  validateAssignments,
   type Assignment,
 } from "@seazn/engine/scheduling";
 import { appendDivisionEvent } from "@/server/engine-db";
@@ -46,13 +45,16 @@ import {
   roundRobinSequenceKey,
   roundRobinSequenceSiblings,
 } from "./rounds";
+import { matchLengths } from "@/lib/stage-match-length";
 import {
   toAssignment,
   feedDependencies,
+  settingsForRun,
   siblingAssignments,
   verifyConfigForDivision,
 } from "./engine-inputs";
 import { mapConflicts, assertNoNewBlocking } from "./conflicts";
+import { validateByMatchLength } from "./rest-by-length";
 
 // ---------------------------------------------------------------------------
 // Single move (fixture PATCH, doc 12 §4) — used by the drag-and-drop board
@@ -183,12 +185,14 @@ export async function moveFixture(
       // it: round order has to be judged HERE, on the write gate — see
       // `toAssignment`'s own doc comment.
       const roundRobin = await roundRobinStageIds(tx, fixture.division_id, settings);
+      // The card is judged at its OWN stage's length, and so is every other card on the board.
+      const lengths = matchLengths(settings.config);
       const start = ms(nextAt);
       const proposed: Assignment = {
         fixtureId: fixture.id,
         court: nextCourtId,
         startAt: start,
-        endAt: start + settings.config.matchMinutes * MS_PER_MIN,
+        endAt: start + lengths.of(fixture.stage_id) * MS_PER_MIN,
         entrants: [fixture.home_entrant_id, fixture.away_entrant_id].filter(
           (e): e is string => e !== null,
         ),
@@ -245,19 +249,18 @@ export async function moveFixture(
       // byte).
       const others = all
         .filter((f) => f.id !== fixture.id && f.scheduled_at !== null && f.court_id !== null)
-        .map((f) => toAssignment(f, settings.config.matchMinutes, people, roundRobin));
+        .map((f) => toAssignment(f, lengths, people, roundRobin));
       // Round-order-only checked set: this fixture's siblings, added to BOTH
       // delta sides below so a pre-existing round-order violation among them
       // reads as pre-existing rather than newly introduced by a move that
       // never touched them.
       const widenedSiblings = roundRobinSiblings.map((f) =>
-        toAssignment(f, settings.config.matchMinutes, people, roundRobin),
+        toAssignment(f, lengths, people, roundRobin),
       );
       const siblings = await siblingAssignments(
         tx,
         fixture.division_id,
         fixture.competition_id,
-        settings.config.matchMinutes,
       );
       // #447: the dragged card is judged against the durable typed rules too.
         // Same as the apply gate: a card DRAGGED onto a court that is closed at
@@ -281,7 +284,7 @@ export async function moveFixture(
       ];
       const slotConfig = await verifyConfigForDivision(
         tx,
-        settings,
+        settingsForRun(settings, [fixture.stage_id]),
         all,
         0,
         siblings.ruleFixtures,
@@ -295,7 +298,7 @@ export async function moveFixture(
       // introduced — which is exactly what it is.
       const currentSlot =
         fixture.scheduled_at !== null && fixture.court_id !== null
-          ? [toAssignment(fixture, settings.config.matchMinutes, people, roundRobin)]
+          ? [toAssignment(fixture, lengths, people, roundRobin)]
           : [];
       // CORE families: `includeRoundOrder=false` — this call is
       // byte-identical in shape to the pre-round-order gate, so its verdict
@@ -303,11 +306,11 @@ export async function moveFixture(
       // merging only its `"order"` conflicts back in keeps every other
       // family blind to the siblings, exactly as it always was.
       const baseline = [
-        ...validateAssignments(currentSlot, slotConfig, board, deps, false),
+        ...validateByMatchLength(currentSlot, slotConfig, board, deps, false),
         ...roundOrderConflicts(currentSlot.concat(widenedSiblings), slotConfig.tz),
       ];
       const found = [
-        ...validateAssignments([proposed], slotConfig, board, deps, false),
+        ...validateByMatchLength([proposed], slotConfig, board, deps, false),
         ...roundOrderConflicts([proposed, ...widenedSiblings], slotConfig.tz),
       ];
       assertNoNewBlocking(baseline, found, courtNames);
@@ -376,8 +379,8 @@ export async function moveFixture(
                org.name as org_name, org.default_locale,
                h.display_name as home_name, a.display_name as away_name,
                f.home_slot_label, f.away_slot_label,
-               -- venue lane (V305): division override → org timezone → UTC
-               coalesce(ss.tz, org.timezone, 'UTC') as venue_tz
+               -- venue lane (V305): the organisation's timezone, else UTC
+               coalesce(org.timezone, 'UTC') as venue_tz
         from fixture_officials fo
         join fixtures f on f.id = fo.fixture_id
         join officials o on o.id = fo.official_id
@@ -385,7 +388,6 @@ export async function moveFixture(
         join organizations org on org.id = o.org_id
         left join entrants h on h.id = ${fixture.home_entrant_id}
         left join entrants a on a.id = ${fixture.away_entrant_id}
-        left join schedule_settings ss on ss.division_id = ${fixture.division_id}
         where fo.fixture_id = ${fixture.id}
           and fo.response <> 'declined' and o.email is not null`;
       // P9 pass 3a: the email renders human text, so it carries RESOLVED

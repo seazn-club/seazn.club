@@ -55,6 +55,23 @@ describe("computeDisruptions", () => {
     expect(out.reasons).toEqual(["blackout"]);
   });
 
+  it("a stage with its own match length runs into a blackout by that length", () => {
+    // Both start 09:45. The division plays 30 minutes (ends 10:15, inside a 10:00 blackout); stage "final" plays 10 (ends 09:55, clear).
+    const s = settings({
+      stageMatchMinutes: { final: 10 },
+      blackouts: [{ from: "2026-08-01T10:00:00.000Z", to: "2026-08-01T11:00:00.000Z" }],
+    });
+    const out = computeDisruptions(
+      [
+        fx({ id: "group", stage_id: "groups", scheduled_at: "2026-08-01T09:45:00.000Z" }),
+        fx({ id: "short", stage_id: "final", scheduled_at: "2026-08-01T09:45:00.000Z", court_id: "Court 2" }),
+      ],
+      s,
+    );
+    expect(out.fixtureIds).toEqual(["group"]);
+    expect(out.reasons).toEqual(["blackout"]);
+  });
+
   it("a court-scoped blackout only disrupts fixtures on that court", () => {
     const s = settings({
       blackouts: [{ court: "Court 2", from: "2026-08-01T09:30:00.000Z", to: "2026-08-01T10:30:00.000Z" }],

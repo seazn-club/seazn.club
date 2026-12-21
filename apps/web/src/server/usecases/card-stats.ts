@@ -89,22 +89,22 @@ export interface DivisionCardStats {
 }
 
 // Both figures count MATCHES only (`countsAsMatchSql`, P1 G3 #77: no byes, no void lines - a bye line still owed a walkover is one).
-// "Played" = a recorded result (decided/finalized), plus a walkover over a seat nobody holds (forfeited with one side null).
-// Two-sided forfeited walkovers stay out so they match division-phase's
-// PLAYED_STATUSES. Denominator still excludes cancelled fixtures.
+// "Played" = a recorded result: decided/finalized, or a walkover (`forfeited`, whichever seats are filled - a walkover over a
+// seat nobody holds and a two-sided one where a player did not turn up are both a result on the record; an organiser who has
+// walked every match over expects "12 of 12 played", not "11"). Denominator still excludes cancelled fixtures.
 // W2a ruling D-H2: a held level result (`needs_decision`) counts — division-phase.ts's PLAYED_STATUSES says the same, so
 // the "N of M played" beside the pill and the phase under it agree. (A recorded abandon awaiting its settle is stored
 // `abandoned`; this SQL count cannot see that it is held, so it stays out here and the phase alone counts it.)
-const PLAYED = ["decided", "finalized", "needs_decision"] as const;
+// division-phase.ts's PLAYED_STATUSES deliberately does NOT take `forfeited`: its rows cannot tell a walkover from an awarded bye
+// (also stored `forfeited`), so it would read a freshly drawn bracket as under way. Here `countsAsMatchSql` has already removed
+// the byes, so every `forfeited` that reaches this set is a walkover.
+const PLAYED = ["decided", "finalized", "forfeited", "needs_decision"] as const;
 
-/** The SQL `played` clause of `listDivisionCardStats` below, for one row in TS: a played status, or a forfeit with an empty
- *  seat (a walkover over a dead seat). The desk reads it for a division with no card row, over the rows `countsAsMatch` keeps.
+/** The SQL `played` clause of `listDivisionCardStats` below, for one row in TS: a played status (walkovers included). The desk
+ *  reads it for a division with no card row, over the rows `countsAsMatch` keeps - which is what keeps a bye out of it, as in the SQL.
  *  Keep it beside the SQL it restates. */
-export function cardStatsCountsPlayed(f: { status: string; home_entrant_id: string | null; away_entrant_id: string | null }): boolean {
-  return (
-    (PLAYED as readonly string[]).includes(f.status) ||
-    (f.status === "forfeited" && (f.home_entrant_id === null || f.away_entrant_id === null))
-  );
+export function cardStatsCountsPlayed(f: { status: string }): boolean {
+  return (PLAYED as readonly string[]).includes(f.status);
 }
 
 // RS004 W2b review finding 1 — declared locally, NOT imported from
@@ -155,9 +155,7 @@ export async function listCompetitionCardStats(
         (select count(*)::int from fixtures f
           join divisions d on d.id = f.division_id
           where d.competition_id = c.id and d.archived_at is null
-            and (f.status in ${tx([...PLAYED])}
-              or (f.status = 'forfeited'
-                and (f.home_entrant_id is null or f.away_entrant_id is null)))
+            and f.status in ${tx([...PLAYED])}
             and ${countsAsMatchSql(tx, "f")}) as played,
         (select count(*)::int from fixtures f
           join divisions d on d.id = f.division_id
@@ -243,9 +241,7 @@ export async function listDivisionCardStats(
                   from stages s where s.division_id = d.id) k), '{}') as stage_kinds,
         (select count(*)::int from fixtures f
           where f.division_id = d.id
-            and (f.status in ${tx([...PLAYED])}
-              or (f.status = 'forfeited'
-                and (f.home_entrant_id is null or f.away_entrant_id is null)))
+            and f.status in ${tx([...PLAYED])}
             and ${countsAsMatchSql(tx, "f")}) as played,
         (select count(*)::int from fixtures f
           where f.division_id = d.id and f.status <> 'cancelled' and ${countsAsMatchSql(tx, "f")}) as total,

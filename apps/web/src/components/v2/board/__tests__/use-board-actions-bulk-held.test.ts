@@ -1,5 +1,5 @@
-// Review 4 of #857 (Major). The board's bulk tools — shift a day ±15m, swap
-// two courts — run one PATCH per card. A start taken back leaves its card
+// Review 4 of #857 (Major). The board's bulk tool — shift a day ±15m —
+// runs one PATCH per card. A start taken back leaves its card
 // `scheduled`, so the loop sent it too; the server refuses it as played
 // (usecases/schedule/move.ts `moveFixture`), and the loop ended right there: the cards
 // before it moved (each its own ledger step), the ones after it did not, the
@@ -49,7 +49,7 @@ const EN = en as unknown as Record<string, string>;
 const KEPT_ONE = EN["history.danger.keptPlayed.one"]!.replace("{count}", "1");
 const DIVISIONS = [{ id: "d1", name: "Open", seq: 3 } as unknown as BoardDivision];
 const AT = (h: number) => `2026-08-05T${String(h).padStart(2, "0")}:00:00.000Z`;
-const DAY = dayKey(AT(10));
+const DAY = dayKey(AT(10), "UTC");
 
 const card = (id: string, h: number, court: string, extra: Partial<BoardFixture> = {}) =>
   ({
@@ -88,14 +88,12 @@ const patched = () => net.calls.map((c) => c.url.replace("/api/v1/fixtures/", ""
 // Stable references: the hook resets its overrides on a new `fixtures` array.
 const THREE = [card("f1", 10, "crt-a"), card("f2", 11, "crt-a"), card("f3", 12, "crt-a")];
 const THREE_HELD_MIDDLE = [card("f1", 10, "crt-a"), card("f2", 11, "crt-a", { held: true }), card("f3", 12, "crt-a")];
-const SWAP = [card("f1", 10, "crt-a"), card("f2", 11, "crt-b"), card("f3", 12, "crt-a")];
-const SWAP_HELD_MIDDLE = [card("f1", 10, "crt-a"), card("f2", 11, "crt-b", { held: true }), card("f3", 12, "crt-a")];
 
 describe("useBoardActions — a bulk tool passes over a match that holds a result", () => {
   it("+15m: a played refusal mid-run is passed over, the later cards still move, and the kept one is said", async () => {
     reset(["f2"]);
     const actions = driveHook(THREE);
-    await actions().shiftDay(DAY, 15);
+    await actions().shiftDay(DAY, 15, "UTC");
 
     expect(patched()).toEqual(["f1", "f2", "f3"]);
     expect(net.calls.map((c) => c.json.scheduled_at)).toEqual([
@@ -113,7 +111,7 @@ describe("useBoardActions — a bulk tool passes over a match that holds a resul
   it("+15m: a held card is never sent, and is counted as kept", async () => {
     reset();
     const actions = driveHook(THREE_HELD_MIDDLE);
-    await actions().shiftDay(DAY, 15);
+    await actions().shiftDay(DAY, 15, "UTC");
 
     expect(patched()).toEqual(["f1", "f3"]);
     expect(actions().notice).toBe(KEPT_ONE);
@@ -122,31 +120,16 @@ describe("useBoardActions — a bulk tool passes over a match that holds a resul
   it("+15m with nothing held says nothing about kept matches", async () => {
     reset();
     const actions = driveHook(THREE);
-    await actions().shiftDay(DAY, 15);
+    await actions().shiftDay(DAY, 15, "UTC");
 
     expect(patched()).toEqual(["f1", "f2", "f3"]);
     expect(actions().notice).toBeNull();
   });
 
-  it("A↔B: a played refusal mid-run is passed over and the later card still swaps; a held card is never sent", async () => {
-    reset(["f2"]);
-    const refused = driveHook(SWAP);
-    await refused().swapCourts(DAY, "crt-a", "crt-b");
-    expect(patched()).toEqual(["f1", "f2", "f3"]);
-    expect(net.calls.map((c) => c.json.court_id)).toEqual(["crt-b", "crt-a", "crt-b"]);
-    expect(refused().notice).toBe(KEPT_ONE);
-
-    reset();
-    const held = driveHook(SWAP_HELD_MIDDLE);
-    await held().swapCourts(DAY, "crt-a", "crt-b");
-    expect(patched()).toEqual(["f1", "f3"]);
-    expect(held().notice).toBe(KEPT_ONE);
-  });
-
   it("two kept matches read the plural line", async () => {
     reset(["f1"]);
     const actions = driveHook(THREE_HELD_MIDDLE);
-    await actions().shiftDay(DAY, -15);
+    await actions().shiftDay(DAY, -15, "UTC");
     expect(patched()).toEqual(["f1", "f3"]);
     expect(actions().notice).toBe(EN["history.danger.keptPlayed.other"]!.replace("{count}", "2"));
   });
@@ -164,11 +147,11 @@ describe("useBoardActions — a bulk tool passes over a match that holds a resul
   it("a run that keeps nothing clears the previous run's kept line", async () => {
     reset(["f2"]);
     const actions = driveHook(THREE);
-    await actions().shiftDay(DAY, 15);
+    await actions().shiftDay(DAY, 15, "UTC");
     expect(actions().notice).toBe(KEPT_ONE);
 
     reset();
-    await actions().shiftDay(DAY, -15);
+    await actions().shiftDay(DAY, -15, "UTC");
     expect(patched()).toEqual(["f1", "f2", "f3"]);
     expect(actions().notice).toBeNull();
   });
@@ -179,7 +162,7 @@ describe("useBoardActions — a bulk tool passes over a match that holds a resul
     // the board itself — so only the run's own re-read can be counted here.
     net.refuse.set("/api/v1/fixtures/f2", () => new ApiV1Error("clash", 409, "SCHEDULE_CONFLICT", { conflicts: [] }));
     const actions = driveHook(THREE);
-    await actions().shiftDay(DAY, 15);
+    await actions().shiftDay(DAY, 15, "UTC");
 
     expect(patched()).toEqual(["f1", "f2"]);
     expect(actions().error).not.toBeNull();

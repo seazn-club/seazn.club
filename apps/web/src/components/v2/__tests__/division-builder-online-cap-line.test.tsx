@@ -61,6 +61,7 @@ afterAll(async () => {
 type Cap = { cap: number | null; community: boolean };
 function mount(entrantCap: Cap) {
   const h = renderIsland(DivisionBuilder, {
+    orgTz: "UTC",
     competitionId: "c1", orgSlug: "org", compSlug: "comp", sports, recentSports: ["boardgame"], constraintsAllowed: true,
     archivedSlotsExplainRefusal: false, viewerPlan: entrantCap.community ? "community" : "pro", onlineChessOffered: true, entrantCap: { ...entrantCap, proFigure: null },
   });

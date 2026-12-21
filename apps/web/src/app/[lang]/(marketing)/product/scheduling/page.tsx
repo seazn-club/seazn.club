@@ -35,10 +35,11 @@ export default async function SchedulingProductPage({ params }: { params: Promis
   // The recorded-runs section replays real scheduler runs through the PRODUCT's own trace and diff components, whose
   // copy lives in the `ui` catalogue: only the two prefixes they read are shipped. Rung weights are resolved here
   // because their overrides exist only on the server (#385).
-  // `courtPicker.` is the diff panel's fallback court label; `sched.board.court` numbers the recordings' courts.
+  // `courtPicker.unknownCourt` is the diff panel's fallback court label (the court picker's other strings are not ours);
+  // `sched.board.court` numbers the recordings' courts.
   const runsDict = {
     ...pickDictPrefixes(d, ["scheduling.aidemo.", "sched.board.court"]),
-    ...pickDictPrefixes(await getDictionary(lang, "ui"), ["board.ai.", "board.conflict.", "courtPicker."]),
+    ...pickDictPrefixes(await getDictionary(lang, "ui"), ["board.ai.", "board.conflict.", "courtPicker.unknownCourt"]),
   };
   const s = (key: string) => t(d, `product.scheduling.${key}`);
   const shared = (key: string) => t(d, `product.shared.${key}`);

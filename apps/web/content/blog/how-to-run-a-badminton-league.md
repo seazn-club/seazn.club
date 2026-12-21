@@ -56,7 +56,7 @@ Tables rank by matches won first. Here is [why badminton does that](/blog/why-ma
 2. Choose individuals or pairs, and pick the **League** format.
 3. Add names on the **Entrants** tab, or load a file with **Import CSV**.
 4. Press **Generate fixtures**.
-5. Give matches times and courts on the **Schedule** page, by hand or with **Auto-schedule**.
+5. Give matches times and courts on the division's **Schedule** tab, by hand, or with **Auto-schedule** under **Advanced**.
 6. Press **Start tournament**.
 
 ![The Fixtures tab of a four-player league just after the matches were generated, listed round by round with Set time buttons.](/help/blog/how-to-run-a-badminton-league-1.webp "A four-entrant league just after Generate fixtures.")

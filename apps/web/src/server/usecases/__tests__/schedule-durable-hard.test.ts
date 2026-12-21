@@ -91,7 +91,6 @@ function settings(constraints: Record<string, unknown>): ScheduleSettingsOut {
       perEntrantMinRest: 0,
       constraints,
     }),
-    displayTz: "UTC",
     orgTz: "UTC",
     updated_at: iso(T0),
   };

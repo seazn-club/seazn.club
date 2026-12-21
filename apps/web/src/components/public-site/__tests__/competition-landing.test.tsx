@@ -232,6 +232,20 @@ describe("CompetitionLanding — first paint", () => {
     expect(h).not.toContain(`>${en["landing.tab.overview"]}</span>`);
   });
 
+  it("Task 17 (#122): the people tab reads Players for individuals, Pairs for pairs, Entrants for a mix, Teams for teams", () => {
+    const tabWord = (kinds: ("team" | "individual" | "pair")[]) => {
+      const h = render(hubDoc({ teams: kinds.map((kind, i) => team(`e${i}`, `E${i}`, null, null, { kind })) }));
+      const at = h.indexOf(`data-testid="mh-tab-teams"`);
+      expect(at, "the people tab is drawn").toBeGreaterThan(-1);
+      return h.slice(at, h.indexOf("</button>", at)).replace(/<[^>]*>/g, "").replace(/^[^>]*>/, "");
+    };
+    expect(tabWord(["individual", "individual"])).toContain("Players");
+    expect(tabWord(["pair", "pair"])).toContain("Pairs");
+    expect(tabWord(["team", "individual"])).toContain("Entrants");
+    expect(tabWord(["team", "team"])).toContain("Teams");
+    expect(tabWord(["individual"])).not.toContain("Teams");
+  });
+
   it("the rail is named from the dictionary, and the panel is wired to the rail's button id", () => {
     const h = render(docAll);
     expect(h).toContain(`aria-label="${en["landing.tabsLabel"]}"`);

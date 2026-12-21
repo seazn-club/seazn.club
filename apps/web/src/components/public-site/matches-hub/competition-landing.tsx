@@ -25,6 +25,7 @@ import { useCallback, useState, type ReactNode } from "react";
 import { unpackHubDoc, type PackedHubDoc } from "../packed-hub-doc";
 import type { Dict as PublicDict, Locale } from "@/lib/i18n-constants";
 import { t } from "@/lib/i18n-runtime";
+import { hubTabLabelKey } from "@/lib/standings-display";
 import type {
   CompetitionHubDocT,
   CompetitionHubTabIdT,
@@ -297,7 +298,7 @@ export function CompetitionLanding({
   return (
     <div data-testid="mh-root" data-transport={transport} className="min-w-0 space-y-4">
       <PublicTabRail
-        tabs={tabs.map((id) => ({ id, label: t(dict, `landing.tab.${id}`) }))}
+        tabs={tabs.map((id) => ({ id, label: t(dict, hubTabLabelKey(id, doc.teams.map((tm) => tm.kind ?? "team"))) }))}
         active={active}
         onChange={onChange}
         ariaLabel={t(dict, "landing.tabsLabel")}

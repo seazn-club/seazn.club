@@ -69,7 +69,7 @@ function render(
 ): string {
   return renderToStaticMarkup(
     <DictProvider dict={dict as unknown as Dict} locale={locale}>
-      <AiDiffPanel
+      <AiDiffPanel tz="UTC"
         plan={{ ...basePlan, repair }}
         fixtures={fixtures}
         excluded={[]}

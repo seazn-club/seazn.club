@@ -6,6 +6,7 @@ import { rateLimit } from "@/lib/rate-limit";
 import { baseUrl } from "@/lib/oauth";
 import { resolveLocale } from "@/lib/resolve-locale";
 import { buildScorerSheet } from "@/server/usecases/scorer-sheets";
+import { slugify } from "@/server/usecases/slugs";
 import { renderScorerSheetPdf } from "@/server/scorer-sheet-pdf";
 import { captureServer } from "@/lib/posthog-server";
 import { EVENTS } from "@/lib/analytics-events";
@@ -27,10 +28,11 @@ export async function POST(req: Request, { params }: Ctx) {
     const { id } = await params;
     const auth = await requireResourceAuth(req, "competition", id, "write");
     await rateLimit(`sheets:${auth.userId}`, SHEETS_LIMIT);
-    const { date, dateFrom, dateTo, divisionId, groupBy } = await parseBody(req, ScorerSheetsRequest);
+    const { date, dateFrom, dateTo, divisionId, courtId, groupBy } = await parseBody(req, ScorerSheetsRequest);
     const model = await buildScorerSheet(auth, id, date ?? { from: dateFrom, to: dateTo }, new URL(baseUrl(req)).origin, await resolveLocale(), {
       printedAt: new Date().toISOString(),
       divisionId,
+      courtId,
       groupBy,
     });
     const bytes = await renderScorerSheetPdf(model);
@@ -51,11 +53,18 @@ export async function POST(req: Request, { params }: Ctx) {
         courtless_count: model.summary.courtlessCount,
       },
     });
+    // A one-court print leaves the matches with no court off the page: the
+    // count rides along so the page can say so (see `ScorerSheetsRequest.courtId`).
+    const courtlessSkipped = model.summary.courtlessSkipped ?? 0;
+    // The file says what it holds: the division (its name is the sheet's title when one division prints) and the court.
+    const divisionPart = divisionId ? `division-${slugify(model.header.title)}-` : groupBy === "division" ? "by-division-" : "";
+    const courtPart = courtId && model.summary.courtName ? `court-${slugify(model.summary.courtName)}-` : "";
     return new NextResponse(new Uint8Array(bytes), {
       headers: {
         "Content-Type": "application/pdf",
-        "Content-Disposition": `attachment; filename="scorer-sheets-${divisionId ? `${divisionId}-` : groupBy === "division" ? "by-division-" : ""}${date ?? "all-days"}.pdf"`,
+        "Content-Disposition": `attachment; filename="scorer-sheets-${divisionPart}${courtPart}${date ?? "all-days"}.pdf"`,
         "Cache-Control": "private, no-store",
+        ...(courtlessSkipped > 0 ? { "X-Sheets-Courtless-Skipped": String(courtlessSkipped) } : {}),
       },
     });
   } catch (err) {

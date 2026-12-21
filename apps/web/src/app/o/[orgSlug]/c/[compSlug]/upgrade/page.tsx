@@ -300,7 +300,7 @@ export default async function CompetitionUpgradePage({
 
   // The pass's dates (plan C2b), finished HERE, in this page's language and the organisation's zone: the same line, from the same row, as
   // the competition page prints. Only where a pass exists: an unsold competition has no dates, and `none` yields null.
-  const venueTz = resolveVenueTz(null, compRow?.org_tz);
+  const venueTz = resolveVenueTz(compRow?.org_tz);
   const line: PassLine | null =
     pass && compRow ? passLine({ dict, locale, tz: venueTz, status: passStatusOfRow(compRow), now: new Date() }) : null;
   // What the offer says about when the 30 days start. It asks the PURCHASE's own question (`competition_has_play`, through

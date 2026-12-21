@@ -29,7 +29,7 @@ const OFFERED = STAGE_TEMPLATES;
 function picker(first: SportOption): string {
   const html = renderToStaticMarkup(
     <DictProvider dict={enUi as Dict} locale="en">
-      <DivisionBuilder competitionId="c1" orgSlug="org" compSlug="comp" sports={[first, first === CHESS ? BADMINTON : CHESS]} recentSports={[first.key]} viewerPlan="community" />
+      <DivisionBuilder orgTz="UTC" competitionId="c1" orgSlug="org" compSlug="comp" sports={[first, first === CHESS ? BADMINTON : CHESS]} recentSports={[first.key]} viewerPlan="community" />
     </DictProvider>,
   );
   // The render is about `first`: its tile is the checked one (`checked=""` on the one radio of that value).

@@ -16,6 +16,8 @@ import { requireOrgPage } from "@/server/page-auth";
 import { listCompetitions } from "@/server/usecases/competitions";
 import { listCompetitionCardStats } from "@/server/usecases/card-stats";
 import { competitionsFixturesToday } from "@/server/usecases/match-day";
+import { timeZoneNoteFor } from "@/server/usecases/org-time-zone-note";
+import { OrgTimeZoneNote } from "@/components/org-time-zone-note";
 import { CardMenu } from "@/components/ui/card-menu";
 import { StatusChip, competitionChipState, CHIP_SORT } from "@/components/ui/status-chip";
 import { SwitchLink } from "@/components/v2/desk/switch-link";
@@ -78,6 +80,8 @@ export default async function OrgHomePage({
   const dict = await getDictionary(locale, "ui");
 
   const { items: competitions } = await listCompetitions(auth, { cursor: null, limit: 100 });
+  // Asked after landing, never while creating the organisation: only an editor, and only while no time zone is set.
+  const zoneNote = await timeZoneNoteFor(auth, org, canEdit);
   const [stats, today] = await Promise.all([
     listCompetitionCardStats(auth),
     // One bounded read for the whole list (at most five statements, however many cards), never a query per card.
@@ -316,6 +320,8 @@ export default async function OrgHomePage({
             )}
           </div>
         </div>
+
+        {zoneNote && <OrgTimeZoneNote orgId={zoneNote.orgId} example={zoneNote.example} />}
 
         {competitions.length === 0 ? (
           canEdit ? (

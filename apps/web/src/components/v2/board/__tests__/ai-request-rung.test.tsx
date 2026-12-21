@@ -77,6 +77,7 @@ function officialsStepProps(
   over: Partial<Parameters<typeof OfficialsStep>[0]> = {},
 ): Parameters<typeof OfficialsStep>[0] {
   return {
+    tz: "UTC",
     state: {
       ...initialAiConsoleState,
       step: "officials",

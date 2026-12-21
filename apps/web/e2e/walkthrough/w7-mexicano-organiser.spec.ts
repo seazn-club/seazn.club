@@ -27,7 +27,7 @@
 // THE PAD'S HOLD_MS. This journey scores in the americano PANEL (two number boxes and Save score per court), not on the scorepad, so no tap waits
 // out the pad's HOLD_MS: taps x HOLD_MS = 0 and the budget below has no HOLD_MS term (class 20: it is stated, not omitted by accident).
 import { expect, test } from "@playwright/test";
-import { TAG, activeOrg, apiJson, divisionPath, expectNoHorizontalScroll, pickBuilderSport, seedVenueWithCourts, showAllFormats } from "../helpers";
+import { TAG, activeOrg, apiJson, divisionPath, expectNoHorizontalScroll, openBoardAdvanced, pickBuilderSport, seedVenueWithCourts, showAllFormats } from "../helpers";
 import { dismissCookieBanner } from "../scorepad-a11y-kit";
 import { builtinModules } from "@seazn/engine/sports";
 import { fixturesOf, say, scoreGenericCourt } from "../support/w7-americano-kit";
@@ -156,6 +156,7 @@ test("W7 an organiser builds a generic mexicano of nine, plays three rounds with
   });
   expect(cfg.status, JSON.stringify(cfg.error)).toBeLessThan(300);
   await page.goto(`${await divisionPath(request, divisionId)}/schedule?tab=board`);
+  await openBoardAdvanced(page); // Auto-schedule sits inside Advanced, shut on every load
   await page.getByTestId("schedule-auto").click();
   await page.getByTestId("schedule-rebuild-confirm").click();
   await expect(page.getByTestId("schedule-result-strip")).toBeVisible({ timeout: 90_000 });

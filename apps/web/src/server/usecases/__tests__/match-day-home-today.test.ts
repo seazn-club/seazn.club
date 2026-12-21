@@ -2,7 +2,7 @@
 // competition's matches are today, for the whole list in ONE bounded read (never a query per card).
 //
 // The rules under test, from the Match Day spec and the owner's C7 rulings, not from the code:
-//  - "today" is Match Day's own: decided per match, on its division's day — the venue zone, else the organisation's, else UTC
+//  - "today" is Match Day's own: decided per match, on its division's day — the organisation's zone, else UTC
 //    (spec §6.2; controller ruling I2). So the home and the Match Day board it opens agree about which matches are today;
 //  - a match in play is a match today whatever its planned day; a cancelled match is no match; a match of an archived
 //    division is gone from the competition (the same exclusions `countFixturesToday` makes, because it IS that count);
@@ -24,7 +24,6 @@ import { needsYouHome } from "@/components/v2/desk/needs-you";
 import { CHECKIN_EXTEND_MAX, CHECKIN_EXTEND_STEP_MS, DEADLINE_AFTER_MS, LINE_DEADLINE_GRACE_MS } from "@/server/external-play/window";
 import { getCompetitionDesk } from "../competition-desk";
 import { competitionFixturesToday, competitionsFixturesToday } from "../match-day";
-import { putScheduleSettings } from "../schedule";
 import { seedOnlineChessRound, type SeedOnlineChessRoundResult } from "./_external-play-seed";
 import { person, seedCompetition, setStatus, type Comp } from "./_match-day-seed";
 import { at, bridgeRow, openStamp, setFixtureStatus } from "./_match-day-online-seed";
@@ -108,14 +107,14 @@ describe.skipIf(!HAS_DB)("competitionsFixturesToday — the org home's today dec
     expect((await deckAt(auth, ids, SUN_EARLY)).members).toEqual([early.id]);
   });
 
-  it("each match is on its OWN division's day: a division declaring UTC reads 22:59Z as today on Sunday's clock in Amsterdam", async () => {
+  it("the day follows the organisation's zone: 22:59Z read on Sunday's clock in Amsterdam is yesterday, and today once the organisation is on UTC", async () => {
     const auth = await amsterdamOrg();
     const comp = await compWithOne(auth, "Venue Cup", EVE);
     expect((await deckAt(auth, [comp.id], SUN_EARLY)).members).toEqual([]); // Amsterdam: that was yesterday
-    await sql`update schedule_settings set tz = 'UTC' where division_id = ${comp.divisionId}`;
-    const sun = await deckAt(auth, [comp.id], SUN_EARLY);
-    expect(sun.members).toEqual([comp.id]); // the venue's zone: still Saturday there
-    expect(sun.day, "the label stays the organisation's day").toBe("2026-11-08");
+    await sql`update organizations set timezone = 'UTC' where id = ${auth.orgId}`;
+    const sat = await deckAt(auth, [comp.id], SUN_EARLY);
+    expect(sat.members).toEqual([comp.id]); // UTC: still Saturday
+    expect(sat.day, "the label is the organisation's day").toBe("2026-11-07");
   });
 
   it("the sequence: a cancel takes a competition off the deck, a match in play puts one on whatever its day, an archived division leaves", async () => {
@@ -392,7 +391,7 @@ describe.skipIf(!HAS_DB)("an online night: what makes an opened round a match da
     expect(await nightCount(r, at(0))).toBe(2);
   });
 
-  it("the day is the division's own: opened 00:30 Sunday in Amsterdam, read at 09:00 there - today in the club's zone, yesterday in UTC, today again in Auckland", async () => {
+  it("the day is the organisation's: opened 00:30 Sunday in Amsterdam, read at 09:00 there - today in the club's zone, yesterday in UTC, today again in Auckland", async () => {
     const r = await unplanned(2);
     await sql`update organizations set timezone = ${ORG_TZ} where id = ${r.orgId}`;
     const opened = new Date("2026-11-07T23:30:00.000Z"); // Sat 23:30 UTC; Sun 00:30 Amsterdam (UTC+1); Sun 12:30 Auckland (UTC+13)
@@ -400,10 +399,9 @@ describe.skipIf(!HAS_DB)("an online night: what makes an opened round a match da
     await openStamp(r, 1, opened);
     expect(now.getTime() - opened.getTime(), "premise: the window tail is long over, only the day can count it").toBeGreaterThan(TAIL_MS);
     expect(await nightCount(r, now)).toBe(2); // the club's zone: the open is on Sunday's calendar
-    const settings = { startAt: "2026-11-01T00:00:00.000Z", matchMinutes: 30, gapMinutes: 0, courts: [], perEntrantMinRest: 0, blackouts: [], sessionWindows: [] };
-    await putScheduleSettings(r.owner, r.divisionId, { config: settings, tz: "UTC" });
-    expect(await nightCount(r, now)).toBe(0); // the venue declares UTC: the open was Saturday there
-    await putScheduleSettings(r.owner, r.divisionId, { config: settings, tz: "Pacific/Auckland" });
+    await sql`update organizations set timezone = 'UTC' where id = ${r.orgId}`;
+    expect(await nightCount(r, now)).toBe(0); // the organisation is on UTC: the open was Saturday there
+    await sql`update organizations set timezone = 'Pacific/Auckland' where id = ${r.orgId}`;
     expect(await nightCount(r, now)).toBe(2); // Auckland: opened Sunday 12:30, read Sunday 21:00
   });
 

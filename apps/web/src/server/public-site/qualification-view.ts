@@ -1,5 +1,6 @@
 import "server-only";
 import { reportsRankOverrides } from "@/lib/rank-override";
+import { arrangeStandings, hasLeft, jointPlaces } from "@/lib/standings-display";
 // Standings qualification status — the ONE builder behind every standings
 // surface (division page, embed, organiser console, competition hub). Spec
 // docs/superpowers/specs/2026-09-22-standings-qualification-status-design.md
@@ -763,6 +764,11 @@ export function buildQualificationView(i: QualificationViewInput): Qualification
   }
 
   const rows: Record<string, QualRowT> = {};
+  // The place the row SHOWS (what its marker's "Rank N" must say): the table's own arrangement and joint places
+  // (`lib/standings-display.ts`), not the stored rank - a Swiss table draws whoever has left last, and a tie still being played reads =N.
+  const arranged = arrangeStandings(i.rows, { swiss: i.stage.kind === "swiss", departed: (id) => hasLeft(i.entrantStatuses[id]) });
+  const shownPlaces = jointPlaces(arranged, i.stage.finished);
+  const shownRanks = new Map(arranged.map((r) => [r.entrantId, r.rank]));
   ordered.forEach((r, position) => {
     const res = result.get(r.entrantId);
     if (!res || awaitingPick.has(r.entrantId)) return;
@@ -772,7 +778,7 @@ export function buildQualificationView(i: QualificationViewInput): Qualification
     rows[r.entrantId] = {
       status: statusKindOf(res.status),
       label,
-      ariaLabel: i.msg("table.qual.rankLabel", { rank: r.rank ?? position + 1, status: label }),
+      ariaLabel: i.msg("table.qual.rankLabel", { rank: shownPlaces.get(r.entrantId) ?? shownRanks.get(r.entrantId) ?? position + 1, status: label }),
       headline: headline(res.status, i, next, cut, past),
       ifYouLose:
         res.ifYouLose && !nextIsBye(r.entrantId)

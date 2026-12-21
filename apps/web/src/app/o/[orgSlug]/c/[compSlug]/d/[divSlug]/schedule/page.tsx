@@ -1,9 +1,11 @@
 export const dynamic = "force-dynamic";
-// Drag-and-drop schedule board for one division (doc 12 §2, PROMPT-17).
+// Drag-and-drop schedule board for one division (doc 12 §2, PROMPT-17). Since 2026-12-15 this is the division's Schedule TAB: the
+// division's own header and tab strip sit above it (`divisionChrome`, the one the division page draws too), and the address stays
+// what it always was, so a link in an email still opens it. It loads the header's few facts (`loadDivisionChrome`), never the
+// division page's run sheet, rules or standings reads.
 // Community used to render it view-only; V353 (#382) opened `scheduling.board`
 // and `scheduling.constraints` to every plan, so the gates below no longer fire
 // on any tier. They stay: an override or a future tier still moves through them.
-import Link from "@/components/ui/console-link";
 import { venueLabel } from "@/lib/venue";
 import { resolveVenueTz } from "@/lib/tz";
 import { requireDivisionPage } from "@/server/page-auth";
@@ -15,6 +17,12 @@ import { listDivisionFixturesForBoard } from "@/server/usecases/fixtures";
 import { withoutVoidLines } from "@/lib/bye-line";
 import { listEntrants } from "@/server/usecases/entrants";
 import { getScheduleSettings } from "@/server/usecases/schedule";
+import { listSheetCourts, listSheetDays } from "@/server/usecases/scorer-sheets";
+import { divisionChrome } from "@/components/v2/division-chrome";
+import { loadDivisionChrome, readDisciplineOffer } from "@/server/division-chrome";
+import { startShownInHeader } from "@/lib/division-start";
+import { getDictionary } from "@/lib/i18n";
+import { defaultSheetDay, localDateOf } from "@/lib/scorer-sheets";
 // P9 scope item 5: org venues+courts feed the court multi-picker (both the
 // board's inline settings card and the standalone settings tab) plus
 // MovePanel's court-id -> name lookup — see ScheduleBoard's own
@@ -28,11 +36,7 @@ import { withTenant } from "@/lib/db";
 import { ScheduleBoard } from "@/components/v2/schedule-board";
 import { RungConfigProvider } from "@/components/v2/board/rung-config-provider";
 import { resolveRungConfig } from "@/lib/ai-rung";
-import {
-  StandaloneScheduleSettings,
-  StandaloneCourtsSettings,
-  CourtsTabLabel,
-} from "@/components/v2/board/settings-panel";
+import { StandaloneScheduleSettings, StandaloneCourtsSettings } from "@/components/v2/board/settings-panel";
 import { HealthPanel } from "@/components/v2/board/health-panel";
 import { OfficialsPanel } from "@/components/v2/officials-panel";
 import { HistoryPanel } from "@/components/v2/history-panel";
@@ -47,7 +51,9 @@ import {
 } from "@/server/usecases/officials";
 import { feedLabels, type FeedRow } from "@/lib/schedule-board";
 import { UpgradeGate } from "@/components/upgrade-gate";
-import { HealthTabLabel } from "@/components/v2/board/health-panel";
+import { ScheduleTabs, parseScheduleTab } from "@/components/v2/board/schedule-tabs";
+import { OrgTimeZoneNote } from "@/components/org-time-zone-note";
+import { timeZoneNoteFor } from "@/server/usecases/org-time-zone-note";
 import { resolveLocale } from "@/lib/resolve-locale";
 import { msgFor } from "@/lib/messages-i18n";
 import { resolveSlotLabel } from "@/lib/slot-label";
@@ -59,9 +65,6 @@ import { unseatedForfeitLoser, unseatedWithdrew } from "@/lib/forfeit-tag";
 // awaited on every tab (the page title is localised); the DATA loads below
 // (wantsOfficials/marksEnabled) keep #230 item 4's "don't pay for it on tabs
 // that never show it" discipline, which this file's deferred-load test guards.
-
-const TABS = ["board", "health", "settings", "courts", "constraints", "officials", "history"] as const;
-type Tab = (typeof TABS)[number];
 
 /** The "didn't load it" arm of a gated `Promise.all` slot. Explicitly typed
  *  because a bare `Promise.resolve([])` infers `never[]`, and the resulting
@@ -79,21 +82,19 @@ export default async function DivisionSchedulePage({
     params,
     searchParams,
   ]);
-  const rawTab = sp.tab;
-  const tab: Tab = (TABS as readonly string[]).includes(rawTab ?? "") ? (rawTab as Tab) : "board";
+  // Board, Settings and Courts are tabs; Health, Constraints, Officials and History sit under "More". All seven addresses
+  // work, so an old link or an email that points at one still lands there.
+  const tab = parseScheduleTab(sp.tab);
   const page = await requireDivisionPage(orgSlug, compSlug, divSlug, { tail: "/schedule", search: searchOf(sp) });
   const { auth, canEdit } = page;
-  // The GOVERNING venue clock (#448), resolved exactly as `loadSettings` does
-  // it server-side — `resolveVenueTz(null, org.timezone)`, org → UTC, with the
-  // division's own `tz` deliberately excluded so a display override cannot
-  // change what a typed time MEANS. Every absolute date/time control below
-  // reads and writes on it. It is NOT `settings.tz`, which is the display lane.
+  // The ONE zone (#448), resolved exactly as `loadSettings` does it server-side - `resolveVenueTz(org.timezone)`, org -> UTC. A division
+  // has no zone of its own, so this is also `settings.tz`. Every absolute date/time control below, every day on the board and every
+  // time shown reads and writes on it.
   //
-  // Taken from the membership already loaded for this page rather than from the
-  // settings payload: `ScheduleSettingsWire` intentionally omits `orgTz`, and
-  // widening the wire to carry it would be a public API change for a value the
-  // page can resolve locally from the same source of truth.
-  const orgTz = resolveVenueTz(null, page.org.timezone);
+  // Taken from the membership already loaded for this page rather than from the settings payload, which carries it as `tz`.
+  const orgTz = resolveVenueTz(page.org.timezone);
+  // The same note as the organisation's landing page, while no time zone is set: every time on this tab is read in UTC until then.
+  const zoneNote = await timeZoneNoteFor(auth, page.org, canEdit);
   const id = page.division.id;
   const division = await getDivision(auth, id);
   // #230 item 4: officials data is read by the Officials tab, and nothing else
@@ -104,13 +105,8 @@ export default async function DivisionSchedulePage({
   // the read straddles two orgs, which `withTenant` cannot express), so the
   // fewer tabs that trigger it, the fewer times that read runs at all.
   // `officialsMeta` below was already gated this way.
-  //
-  // Blackouts are the exception: the board's AI preflight line ("N with
-  // blackout dates", ai-preflight.tsx) is fed by ScheduleBoard's
-  // `officialsWithBlackout`, which is this list de-duplicated. Deferring it off
-  // the board would silently show 0 there, so it loads on board too.
   const wantsOfficials = tab === "officials";
-  const wantsBlackouts = tab === "officials" || tab === "board";
+  const wantsBlackouts = tab === "officials";
   const [
     competition,
     stages,
@@ -126,6 +122,7 @@ export default async function DivisionSchedulePage({
     currency,
     venues,
     planKey,
+    discipline,
   ] = await Promise.all([
     getCompetition(auth, division.competition_id),
     listStages(auth, id),
@@ -151,6 +148,8 @@ export default async function DivisionSchedulePage({
     // court's NAME to render, and without it the board showed a bare uuid.
     listVenues(auth, { includeArchived: true }),
     orgPlanKey(auth.orgId),
+    // The header's Discipline tab (`loadDivisionChrome` below): it needs nothing this read produces, so it goes out with it.
+    readDisciplineOffer(auth, id, canEdit),
   ]);
   const viewerPlan = viewerPlanFrom(planKey);
 
@@ -188,6 +187,7 @@ export default async function DivisionSchedulePage({
   // Resolved on EVERY tab now (it was officials-only): the page title below is a
   // dictionary string on all of them, and it was hardcoded English before.
   const pageLocale = await resolveLocale();
+  const dict = await getDictionary(pageLocale, "ui");
   const officialsMeta =
     tab === "officials"
       ? await withTenant(auth.orgId, async (tx) => {
@@ -259,41 +259,77 @@ export default async function DivisionSchedulePage({
   // Gating a schedule control on this one silently never fires.
   const billingFrozen = competition.frozen ?? false;
   const editable = canEdit && !billingFrozen && boardEditable;
+  // The header's own rule, the division page's: role and not billing-frozen, WITHOUT the paid board entitlement `editable` folds
+  // in. A club that may schedule but not edit the board sees the same Start and the same tabs here as on the division page.
+  const headerEditable = canEdit && !billingFrozen;
+  const chromeFacts = await loadDivisionChrome({
+    auth,
+    discipline,
+    editable: headerEditable,
+    division,
+    stages,
+    entrants,
+    venues,
+  });
+
+  // Scorer sheets §4.4, for THIS division: the competition page's rule (an
+  // editor on a competition that is not billing-frozen; printing mints scoring
+  // links), read only where the control shows — the Board tab — and narrowed to
+  // the division's own days and courts. "Today" is on the org clock.
+  const printable = canEdit && !billingFrozen && tab === "board";
+  const [sheetDayList, sheetCourts] = printable
+    ? await Promise.all([listSheetDays(auth, division.competition_id, id), listSheetCourts(auth, division.competition_id, id)])
+    : [[] as string[], []];
+  const defaultDay = defaultSheetDay(sheetDayList, localDateOf(new Date().toISOString(), orgTz));
 
   return (
     <>
-      <main className="mx-auto max-w-7xl px-4 py-8">
-        <div className="mb-4">
-          <div className="mt-1 flex flex-wrap items-center gap-3">
-            <h1 className="page-title">
-              {msgFor(pageLocale, "schedule.divisionTitle", { name: division.name })}
-            </h1>
-            {/* Exports used to sit here as five loose buttons, duplicating a
-                Documents menu that already existed on the fixtures view. One
-                home now: the menu (documents-menu.tsx), which gained Rosters,
-                Standings and Participants in the move. The paywall goes with
-                them — with nothing left to gate, an "upgrade for exports"
-                prompt on this page pointed at a feature that isn't here. */}
-          </div>
-        </div>
+      <main className="mx-auto max-w-6xl px-4 py-8">
+        {divisionChrome({
+          current: "schedule",
+          orgSlug,
+          compSlug,
+          divSlug,
+          locale: pageLocale,
+          dict,
+          auth,
+          canEdit,
+          editable: headerEditable,
+          billingFrozen,
+          division,
+          competition,
+          stages,
+          fixtures,
+          fixturesExist: fixtures.length > 0,
+          entrantNames: Object.fromEntries(entrants.map((e) => [e.id, e.display_name])),
+          activeEntrants: chromeFacts.activeEntrants,
+          viewerPlan,
+          courts: chromeFacts.courts,
+          entrantKind: chromeFacts.entrantKind,
+          disciplineAvailable: chromeFacts.disciplineAvailable,
+          bansToReview: chromeFacts.bansToReview,
+          pendingSeedProposals: chromeFacts.pendingSeedProposals,
+        })}
 
-        {/* Tabs (Jul3): the board + each panel is its own view — the page was
-            one long scroll otherwise. */}
-        <nav className="scroll-x scroll-x-fade mb-6 flex gap-1 whitespace-nowrap border-b border-slate-200">
-          {TABS.map((tabId) => (
-            <Link
-              key={tabId}
-              href={`${routes.divisionSchedule(orgSlug, compSlug, divSlug)}?tab=${tabId}`}
-              className={`border-b-2 px-4 py-2 text-sm font-medium capitalize transition ${
-                tab === tabId
-                  ? "border-purple-600 text-purple-700"
-                  : "border-transparent text-slate-500 hover:text-slate-800"
-              }`}
-            >
-              {tabId === "health" ? <HealthTabLabel /> : tabId === "courts" ? <CourtsTabLabel /> : tabId}
-            </Link>
-          ))}
-        </nav>
+        {/* Under the division's tab strip: the schedule's own switch. Board, Times and Courts, then "More" (Health, Constraints,
+            Officials, History) — and More wears the name of the one that is open (#96). */}
+        <ScheduleTabs
+          active={tab}
+          baseHref={routes.divisionSchedule(orgSlug, compSlug, divSlug)}
+          labels={{
+            board: msgFor(pageLocale, "schedule.tab.board"),
+            settings: msgFor(pageLocale, "schedule.tab.settings"),
+            courts: msgFor(pageLocale, "schedule.tab.courts"),
+            health: msgFor(pageLocale, "schedule.tab.health"),
+            constraints: msgFor(pageLocale, "schedule.tab.constraints"),
+            officials: msgFor(pageLocale, "schedule.tab.officials"),
+            history: msgFor(pageLocale, "schedule.tab.history"),
+            more: msgFor(pageLocale, "schedule.tab.more"),
+            navAria: msgFor(pageLocale, "schedule.tab.navAria"),
+          }}
+        />
+
+        {zoneNote && <OrgTimeZoneNote orgId={zoneNote.orgId} example={zoneNote.example} />}
 
         {tab === "board" && (
           <>
@@ -334,9 +370,28 @@ export default async function DivisionSchedulePage({
               realtimeCompetitionId={division.competition_id}
               venueCap={venueLabel(division.sport_key)}
               venues={boardVenues}
+              competitionVisibility={competition.visibility}
               showSettings={false}
-              officialsWithBlackout={new Set(blackouts.map((b) => b.official_id)).size}
               viewerPlan={viewerPlan}
+              // The header's Start is the division's one Start; the board draws none while the header shows it.
+              startInHeader={startShownInHeader({
+                canEdit: headerEditable,
+                status: division.status,
+                fixturesExist: fixtures.length > 0,
+                stages,
+              })}
+              // The print button's data. Its choices (day, court) live in the pop-up it opens, not on this page.
+              printSheets={
+                printable
+                  ? {
+                      action: `/api/v1/competitions/${division.competition_id}/exports/scorer-sheets`,
+                      days: sheetDayList,
+                      defaultDay,
+                      fixedDivisionId: id,
+                      courts: sheetCourts,
+                    }
+                  : undefined
+              }
             />
             </RungConfigProvider>
           </>
@@ -424,6 +479,8 @@ export default async function DivisionSchedulePage({
             constraintsAllowed={constraints}
             venueCap={venueLabel(division.sport_key)}
             venues={boardVenues}
+            // The division's stages, in order: a stage can play at a match length of its own (the block under Match length).
+            stages={stages.map((s) => ({ id: s.id, name: s.name }))}
             orgTz={orgTz}
             // The competition's own dates — already in scope for the board's
             // day range above. The panel's date pickers carry them as
@@ -446,6 +503,7 @@ export default async function DivisionSchedulePage({
             divisionId={id}
             config={settings.config}
             canEdit={editable}
+            constraintsAllowed={constraints}
             venueCap={venueLabel(division.sport_key)}
             venues={boardVenues}
           />
@@ -474,6 +532,7 @@ export default async function DivisionSchedulePage({
           scheduleLocked={division.schedule_locked}
           canEdit={canEdit && !billingFrozen}
           viewerPlan={viewerPlan}
+          tz={orgTz}
         />
         )}
       </main>

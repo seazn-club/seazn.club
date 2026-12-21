@@ -288,7 +288,8 @@ export type QualTableT = z.infer<typeof QualTable>;
  *  sentence a pointer hovers and a screen reader says. */
 export const RowMarkerView = z.object({
   // W7a T15 round 2 (N2): "credit" - an americano/mexicano row's credit for rounds sat out ("incl. 22.5 avg", lib/americano-public-table.ts).
-  kind: z.enum(["bye", "late", "credit"]),
+  // Task 18 (#285): "joins" - a late Swiss player no round has seated yet ("Joins round 2"); once paired the mark goes ("late" says "From R2").
+  kind: z.enum(["bye", "late", "joins", "credit"]),
   text: z.string(),
   title: z.string(),
 });
@@ -333,6 +334,11 @@ export const TableRow = z.object({
   /** W7a T15 round 2 (N2): an americano/mexicano row whose place another row shares - printed "2=", as the panel and the table's
    *  ranking line say. Only such a row carries the key (absent: a place of its own, and every other table). */
   sharedPlace: z.literal(true).optional(),
+  /** Task 17 (#286): the engine marks this row as still tied after every step of the cascade (`tieUnbroken`), so the row is joint with
+   *  the rest of its class and `rank` is THEIR place, printed "=1". Only such a row of a stage still being played carries the key: once the
+   *  stage is complete the rows read the real places the lots or the seeding gave and none is marked (owner, 2026-12-16). The stored rank
+   *  (seeding, the cut) is the engine's and is not on the wire. */
+  tied: z.literal(true).optional(),
 });
 /** W3 T16 (SW-L11): where a Swiss stage stands - `swissRoundState`'s verdict, published as data (the renderer fills the
  *  sentence from the org's dictionary, `swissRoundKey`). `of` is the stage's CURRENT round count. */

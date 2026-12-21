@@ -11,27 +11,25 @@ The competition's own schedule board can plan several divisions at once. Divisio
 
 ## Plan together
 
-1. Open **Competition**, then **Schedule**, and select **✦ AI Schedule**.
+1. Open **Competition**, then **Schedule**, select **Advanced**, and then select **✦ AI Schedule**.
 2. Under **Divisions to schedule together**, pick the divisions. The list shows how many matches each one has to place, for example **15 fixtures to place**, and counts your picks as **2 of 2 selected**.
 3. Write one instruction for all of them in **What should the AI do?**
 4. Select **Check what this means**, then run the plan from the card that opens. The proposal is reviewed one division at a time.
 5. Select **Apply to all divisions**, or **Change the brief** to start again.
 
-A division with nothing left to place reads **Nothing to place** and is left out of the run. A frozen division reads **Frozen** and cannot be picked.
+A division with nothing left to place reads **Nothing to place** and is left out of the run. A division whose schedule is locked reads **Locked** and cannot be picked.
 
-You need at least two. The picker says **Pick at least two divisions. To schedule one on its own, open its own schedule page.**
+You need at least two. The picker says **Pick at least two divisions. To schedule one on its own, open its own Schedule tab.**
 
 ## Courts are matched by court, not by name
 
 The console matches courts by the court itself. Two courts that share a name are still two courts, and a run can put a match on each at the same time. When the divisions you picked do not all use the same courts, the console warns **Court names don’t match**. To clear it, pick the same courts on each division's **Courts** tab. Renaming a court does not clear it, whatever the wording of the warning suggests.
 
-When the divisions use different timezones, the console says so and tells you which zone the board shows. It reads each division's own saved zone, so an older division can trigger it even when the organisation's zone has changed since.
-
 ## Apply and undo
 
 Applying writes every division together. If the board cannot be written, the console says how many matches would double-book a court, and nothing is written. If a player would be in two matches at once, apply refuses the clash and names the divisions.
 
-Undo is one action for the whole competition. After an apply, the console says **A restore point was saved for each division — undo in one tap.** Press **Undo** and each division the AI wrote to is rewound in the same request. If any division is left on the AI schedule, the console names them and offers **Try those again**, and each division keeps its own restore point on its own schedule page.
+Undo is one action for the whole competition. After an apply, the console says **A restore point was saved for each division — undo in one tap.** Press **Undo** and each division the AI wrote to is rewound in the same request. If any division is left on the AI schedule, the console names them and offers **Try those again**, and each division keeps its own restore point on its own Schedule tab.
 
 ## Limits
 

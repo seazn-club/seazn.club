@@ -146,10 +146,10 @@ export const KNOCKOUT_REFUSALS: Record<KnockoutRefusalCode, KnockoutRefusalRow> 
     key: "knockout.refusal.KO_START_NEEDS_UPDATE_DRAW",
   },
   // W4 B6a fix round 1 (review I2): Start on a FROZEN board that needs a redraw. Update draw is refused while frozen, so the plain
-  // copy would name a remedy that fails; this one says unfreeze first (as knockout.lateEntry.unfreezeFirst does).
+  // copy would name a remedy that fails; this one says unlock first (as knockout.lateEntry.unfreezeFirst does).
   KO_START_NEEDS_UPDATE_DRAW_FROZEN: {
     status: 409,
-    en: "The draw needs updating, and the schedule is frozen: unfreeze it on the Schedule page, press Update draw, then Start.",
+    en: "The draw needs updating, and the schedule is locked: unlock it on the Schedule tab, press Update draw, then Start.",
     key: "knockout.refusal.KO_START_NEEDS_UPDATE_DRAW_FROZEN",
   },
   KO_LATE_ENTRY_FED_STAGE: {

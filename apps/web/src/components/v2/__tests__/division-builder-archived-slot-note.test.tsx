@@ -61,6 +61,7 @@ function paymentRequired(featureKey: string) {
 
 function mount(archivedSlotsExplainRefusal: boolean) {
   return renderIsland(DivisionBuilder, {
+    orgTz: "UTC",
     competitionId: "c1",
     orgSlug: "org",
     compSlug: "comp",

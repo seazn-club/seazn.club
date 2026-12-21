@@ -19,9 +19,9 @@ describe("day-label", () => {
     // A midnight anchor would slip a day west of UTC; noon never does.
     expect(dayLabel("2026-12-31")).toBe("Thu 31 Dec");
   });
-  it("time labels are 24h en-GB — no 12h/24h split between server and browser", () => {
-    expect(timeLabel("2026-07-12T21:28:00")).toBe("21:28");
-    expect(timeLabel("2026-07-12T09:05:00")).toBe("09:05");
+  it("time labels are 24h en-GB on the zone they are given — no 12h/24h split between server and browser", () => {
+    expect(timeLabel("2026-07-12T21:28:00Z", "UTC")).toBe("21:28");
+    expect(timeLabel("2026-07-12T09:05:00Z", "UTC")).toBe("09:05");
   });
 
   // design/fix-ui/05-import-schedule-freetier.md: the schedule board's day

@@ -1,6 +1,6 @@
 "use client";
 
-import { timeOptions } from "./time-options";
+import { quarterHours, timeOptions } from "./time-options";
 import { DateTimeSplitField } from "./datetime-split-field";
 
 /**
@@ -19,6 +19,9 @@ import { DateTimeSplitField } from "./datetime-split-field";
  * `timeOptions()` (time-options.ts, every rule lives there), and
  * `kind="datetime-local"` delegates to `DateTimeSplitField`, which pairs a
  * native date input with that same select.
+ *
+ * ONE EXCEPTION, `freeMinutes` (see its prop doc): the schedule board's move panel takes a start to the minute, so its time half is a raw
+ * `<input type="time" step="60">` with the list as suggestions. `time-step-coverage.test.ts` names it and asserts there is exactly one.
  *
  * `label` is a rendered string, not a message key — every caller passes
  * `msg("…")`, which keeps the copy in the four dictionaries where it already
@@ -135,6 +138,21 @@ export interface DateTimeFieldProps {
    * one of them would silently be addressing half a value.
    */
   dataField?: string;
+  /**
+   * The time half takes ANY minute: a native `<input type="time" step="60">` with the option list as suggestions in a `<datalist>`,
+   * instead of the `<select>` that bounds what can be picked. It exists for ONE call site, the schedule board's move panel, because a
+   * match can be hand-timed to 09:07 (exact times, Task 7); everywhere else the list is the point (Chrome's picker ignores `step`, which
+   * is why the rest of the app owns its option list). `time-step-coverage.test.ts` names this field and asserts there is exactly one.
+   *
+   * What it shows: `options` (or the quarter hours) as suggestions, never as a limit; the current value is shown whatever it is. iOS
+   * Safari draws no suggestions for a time input, so there the field still takes any minute and only the list is missing.
+   */
+  freeMinutes?: boolean;
+  /**
+   * `id` of the `<datalist>` a `freeMinutes` field points at, INTERNAL to this module: only `DateTimeSplitField` passes it (it can call
+   * `useId`, this component is deliberately hookless). Without one the field has no suggestions and still takes any minute.
+   */
+  listId?: string;
 }
 
 /**
@@ -163,6 +181,8 @@ export function DateTimeField({
   extraOptions,
   selectAriaLabel,
   dataField,
+  freeMinutes,
+  listId,
 }: DateTimeFieldProps) {
   if (kind === "datetime-local") {
     return (
@@ -179,7 +199,37 @@ export function DateTimeField({
         options={options}
         extraOptions={extraOptions}
         dataField={dataField}
+        freeMinutes={freeMinutes}
       />
+    );
+  }
+
+  if (kind === "time" && freeMinutes) {
+    const suggestions = options ?? quarterHours();
+    return (
+      <label className="block">
+        <span className={labelHidden ? "label sr-only" : "label"}>{label}</span>
+        <input
+          type="time"
+          step={60}
+          className="input w-full text-base"
+          data-field={dataField}
+          data-free-minutes="true"
+          value={value}
+          disabled={disabled}
+          aria-required={required ? "true" : undefined}
+          aria-label={selectAriaLabel}
+          list={listId}
+          onChange={(e) => onChange(e.target.value)}
+        />
+        {listId !== undefined && (
+          <datalist id={listId}>
+            {suggestions.map((t) => (
+              <option key={t} value={t} />
+            ))}
+          </datalist>
+        )}
+      </label>
     );
   }
 

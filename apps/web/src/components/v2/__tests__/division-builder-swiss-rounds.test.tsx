@@ -41,6 +41,7 @@ const fill = (s: string, v: Record<string, string | number>) => s.replace(/\{(\w
 
 function mount() {
   return renderIsland(DivisionBuilder, {
+    orgTz: "UTC",
     competitionId: "c1",
     orgSlug: "org",
     compSlug: "comp",

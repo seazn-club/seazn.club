@@ -11,6 +11,7 @@ import {
   getAiScheduleApply,
   getFixtureScheduleSources,
   divisionPath,
+  openBoardAdvanced,
   seedVenueWithCourts,
   upcomingUtcDay,
 } from "./helpers";
@@ -32,7 +33,7 @@ const AI_DAY = upcomingUtcDay(1);
 
 // v4 Task 17 — the full AI Schedule Architect wizard, end to end, against a
 // canned model (ai-fixture-server.ts). Scenarios:
-//   1. Pro org: brief → run → CLEAN → officials auto-draft → apply → undo.
+//   1. Pro org: brief → run → CLEAN → apply → undo (ask, response, apply).
 //   2. Model refusal (FIXTURE_REFUSE) → 422 AI_PLAN_FAILED → the console surfaces
 //      the "invalid instruction" copy; proves the model was actually called.
 //   3. Blackout injected over a scheduled fixture → amber repair nudge → console
@@ -63,10 +64,7 @@ async function shot(page: Page, name: string): Promise<void> {
   await page.screenshot({ path: resolve(SHOTS, `${name}.png`), fullPage: true }).catch(() => undefined);
 }
 
-/** Create + activate a fresh PRO org. `officials.auto` is what the officials
- *  auto-draft step needs; V290 put it above Pro, and V393 (entitlements v18)
- *  brought it back DOWN to Pro when it deleted the `pro_plus` plan outright, so
- *  Pro is the tier that grants it now. Same fresh-org-by-id flip
+/** Create + activate a fresh PRO org. Same fresh-org-by-id flip
  *  schedule-panels.spec uses to dodge the shared org's primed entitlement cache. */
 async function activateFreshProOrg(page: Page, request: APIRequestContext): Promise<string> {
   return (await activateFreshProOrgWithSlug(page, request)).id;
@@ -96,7 +94,7 @@ async function activateFreshProOrgWithSlug(
  *  (status "scheduled", no slot) so a run reads as six fresh placements. */
 async function seedAiDivision(
   request: APIRequestContext,
-  opts: { officials?: boolean; settings?: boolean } = {},
+  opts: { settings?: boolean } = {},
 ): Promise<{
   competitionId: string;
   divisionId: string;
@@ -108,7 +106,7 @@ async function seedAiDivision(
    *  new venue's courts fall outside the division's configured list. */
   courts: { id: string; name: string }[];
 }> {
-  const { officials = false, settings = true } = opts;
+  const { settings = true } = opts;
   const rand = Math.random().toString(36).slice(2, 6);
   const comp = await apiJson<{ id: string }>(request, "/api/v1/competitions", "POST", { ends_on: "2030-12-31",
     name: `AI Architect ${TAG}-${rand}`,
@@ -165,19 +163,13 @@ async function seedAiDivision(
       },
     });
   }
-  if (officials) {
-    for (const n of ["Ref One", "Ref Two", "Ref Three"]) {
-      await apiJson(request, "/api/v1/officials", "POST", {
-        display_name: `${n} ${TAG}-${rand}`,
-        role_keys: ["referee"],
-      });
-    }
-  }
   return { competitionId, divisionId, stageId, fixtureIds, courts };
 }
 
 /** Open the docked console from the board's launch button. */
 async function openConsole(page: Page): Promise<void> {
+  // The launch button sits inside the board's Advanced panel.
+  await openBoardAdvanced(page);
   await page.getByRole("button", { name: "AI Schedule", exact: true }).click();
   await expect(page.getByRole("region", { name: "AI Schedule" })).toBeVisible();
 }
@@ -226,10 +218,10 @@ async function addFinishByWish(page: Page): Promise<void> {
   await expect(page.locator("#ai-instruction")).toHaveValue(/Finish by 18:00/);
 }
 
-test("pro: brief → run → CLEAN → officials → apply → undo", async ({ page, request }) => {
+test("pro: brief → run → CLEAN → apply → undo", async ({ page, request }) => {
   fixture.reset();
-  await activateFreshProOrg(page, request); // the officials.auto step needs a paid plan
-  const { divisionId } = await seedAiDivision(request, { officials: true });
+  await activateFreshProOrg(page, request);
+  const { divisionId } = await seedAiDivision(request);
 
   await page.goto(await divisionPath(page.request, divisionId, "/schedule?tab=board"));
   await openConsole(page);
@@ -258,21 +250,13 @@ test("pro: brief → run → CLEAN → officials → apply → undo", async ({ p
   expect(scheduleCall).toBeTruthy();
   expect(scheduleCall!.assignments).toBe(6);
 
-  // Officials step: #383 — arriving no longer spends anything. The organiser
-  // presses the button, and only then does the zero-token solver draft run.
-  await page.getByRole("button", { name: "Assign officials" }).click();
-  await expect(page.getByLabel("Officials by fixture")).toHaveCount(0);
-  await page.getByRole("button", { name: /Draft the duty spread.*1 credit\b/ }).click();
-  await expect(page.getByLabel("Officials by fixture")).toBeVisible({ timeout: 20_000 });
-  await expect(
-    page.getByText("Draft duty spread from the solver — no AI tokens used."),
-  ).toBeVisible();
-  expect(fixture.calls.some((c) => c.phase === "officials")).toBe(false);
-  await shot(page, "03-officials");
+  // Three steps along the top: ask, response, apply.
+  await expect(consoleDock(page).getByRole("list", { name: "AI console steps" }).getByRole("listitem")).toHaveCount(3);
 
-  // Apply both phases.
-  await page.getByRole("button", { name: "Review & apply" }).click();
-  await page.getByRole("button", { name: "Apply schedule + officials" }).click();
+  // Apply.
+  await page.getByRole("button", { name: "Continue to apply" }).click();
+  await shot(page, "03-apply");
+  await page.getByRole("button", { name: "Apply schedule", exact: true }).click();
   await expect(page.getByText("Applied. The board is updated.")).toBeVisible({ timeout: 20_000 });
   await expect(
     page.getByText("Restore point saved — undo the AI changes in one tap."),
@@ -534,109 +518,6 @@ test("the credits picker is a real radio group — arrows move the selection AND
 });
 
 /**
- * Phase B carries the same control, and only when there is something to price.
- *
- * Two states, and the boundary between them is one string: the officials run
- * is the deterministic solver draft — no model call — exactly when the
- * instruction is empty. Empty box → flat 1 credit and NO picker (there is
- * nothing to size); a typed brief → the picker, and a Re-plan button that
- * names what it will spend.
- */
-test("the officials step prices itself: free draft with no picker, priced once a brief is typed", async ({
-  page,
-  request,
-}) => {
-  fixture.reset();
-  await activateFreshProOrg(page, request);
-  const { divisionId } = await seedAiDivision(request, { officials: true });
-
-  await page.goto(await divisionPath(page.request, divisionId, "/schedule?tab=board"));
-  await openConsole(page);
-  await page.locator("#ai-instruction").fill("Spread the matches across the day.");
-  await compileAndConfirm(page);
-  await expect(page.getByText(/CLEAN · 0 blocking/)).toBeVisible({ timeout: 20_000 });
-  await page.getByRole("button", { name: "Assign officials" }).click();
-
-  // #383: the card is on screen BEFORE anything has run, which is the whole
-  // point — this used to be reachable only after the auto-run had already
-  // charged for it.
-  const card = page.getByRole("region", { name: "What this run costs" });
-  await expect(card).toBeVisible();
-  await expect(card.getByRole("radiogroup")).toHaveCount(0);
-  await expect(
-    card.getByText("The first pass runs on the solver, without the AI model — a flat 1 credit."),
-  ).toBeVisible();
-
-  // The draft happens when it is asked for. This test's own subject — a free
-  // draft shows no rung picker — is unchanged either side of the press.
-  await page.getByRole("button", { name: /Draft the duty spread.*1 credit\b/ }).click();
-  await expect(page.getByLabel("Officials by fixture")).toBeVisible({ timeout: 20_000 });
-  await expect(card.getByRole("radiogroup")).toHaveCount(0);
-
-  // A typed brief is a model call, so the card becomes a priced one.
-  await page.locator("#ai-officials-instruction").fill("keep one referee per team's group games");
-  await expect(card.getByRole("radiogroup")).toHaveCount(1);
-  const chips = card.getByRole("radio");
-  await expect(chips.nth(0)).toHaveAttribute("aria-checked", "true");
-  await expect(page.getByRole("button", { name: /Re-plan officials.*1 credit\b/ })).toBeVisible();
-
-  // Same keyboard contract as Phase A, including the focus move.
-  await chips.nth(0).focus();
-  await page.keyboard.press("ArrowRight");
-  await expect(chips.nth(1)).toBeFocused();
-  await expect(chips.nth(1)).toHaveAttribute("aria-checked", "true");
-  await expect(page.getByRole("button", { name: /Re-plan officials.*2 credits/ })).toBeVisible();
-});
-
-/**
- * #383 — the officials step does not spend before the organiser presses.
- *
- * THE assertion that would have caught the bug, and it is a claim about MONEY,
- * so it is read from the credit ledger by SQL rather than from the screen. The
- * screen is rendered by the same component tree that was wrong; the wallet is
- * not. Arriving at the step is free, and the press costs exactly the 1 credit
- * the card promised — no more (a double-fire) and no less (a button that only
- * looks like it ran).
- */
-test("pro: the officials draft spends nothing until the organiser presses", async ({
-  page,
-  request,
-}) => {
-  fixture.reset();
-  const orgId = await activateFreshProOrg(page, request);
-  const { divisionId } = await seedAiDivision(request, { officials: true });
-
-  await page.goto(await divisionPath(page.request, divisionId, "/schedule?tab=board"));
-  await openConsole(page);
-  await page.locator("#ai-instruction").fill("Spread the matches across the day.");
-  await compileAndConfirm(page);
-  await expect(page.getByText(/CLEAN · 0 blocking/)).toBeVisible({ timeout: 20_000 });
-
-  // Phase A has been paid for; measure from HERE, so what follows is attributed
-  // to the officials step alone.
-  await page.getByRole("button", { name: "Assign officials" }).click();
-  const card = page.getByRole("region", { name: "What this run costs" });
-  await expect(card).toBeVisible();
-  const before = await aiCreditBalance(orgId);
-
-  // Arriving is free. The grid is absent because nothing has run — that absence
-  // is the feature, not a loading state.
-  await expect(page.getByLabel("Officials by fixture")).toHaveCount(0);
-  await expect(card).toHaveAttribute("data-ai-credits", "1");
-  expect(await aiCreditBalance(orgId)).toBe(before);
-
-  // The press, and exactly one credit.
-  await page.getByRole("button", { name: /Draft the duty spread.*1 credit\b/ }).click();
-  await expect(page.getByLabel("Officials by fixture")).toBeVisible({ timeout: 20_000 });
-  await expect(
-    page.getByText("Draft duty spread from the solver — no AI tokens used."),
-  ).toBeVisible();
-  expect(await aiCreditBalance(orgId)).toBe(before - 1);
-  // Zero-token by construction: the empty-instruction path calls no model.
-  expect(fixture.calls.some((c) => c.phase === "officials")).toBe(false);
-});
-
-/**
  * The confirm card prices the LIVE board, not the props the page was rendered
  * with.
  *
@@ -696,6 +577,8 @@ test("a move re-prices the open console before the server has even answered", as
   });
 
   await page.goto(await divisionPath(page.request, divisionId, "/schedule?tab=board"));
+  // The repair line lives inside the Advanced panel (owner, 2026-12-15): the panel opens by hand, never by itself.
+  await openBoardAdvanced(page);
   await page.getByRole("button", { name: /Fix with AI/i }).click();
   const dock = page.getByRole("region", { name: "AI Schedule" });
   await expect(dock.getByText("Scoped run")).toBeVisible();
@@ -864,6 +747,7 @@ test("competition board: pick divisions → price the batch → run → review �
   const [bigDivision, smallDivision] = divisionIds as [string, string];
 
   await page.goto(`/o/${org.slug}/c/${compSlug}/schedule`);
+  await openBoardAdvanced(page);
   await page.getByRole("button", { name: "AI Schedule", exact: true }).click();
   const dock = page.getByRole("region", { name: "AI schedule for the whole competition" });
   await expect(dock).toBeVisible();
@@ -1227,10 +1111,8 @@ test("a clash off the minute boundary is repaired without losing its seconds (#4
 
   // Through the apply gate and into the column, because a truncation anywhere
   // downstream would be invisible on the board (which renders to the minute).
-  // "Skip to apply", not "Review & apply": this division seeds no officials, so
-  // the officials step is skipped and its own onward button never renders.
-  await page.getByRole("button", { name: "Skip to apply" }).click();
-  await page.getByRole("button", { name: "Apply schedule only" }).click();
+  await page.getByRole("button", { name: "Continue to apply" }).click();
+  await page.getByRole("button", { name: "Apply schedule", exact: true }).click();
   await expect(page.getByText("Applied. The board is updated.")).toBeVisible({ timeout: 20_000 });
 
   const placed = (await getFixtureScheduleSources(divisionId)).filter(
@@ -1360,8 +1242,10 @@ test("blackout injected over a scheduled fixture surfaces the repair nudge", asy
   });
 
   await page.goto(await divisionPath(page.request, divisionId, "/schedule?tab=board"));
-  // The amber repair nudge appears from the client-derived disruption signal.
-  await expect(page.getByText(/need(?:s)? repair/i)).toBeVisible({ timeout: 20_000 });
+  // The amber repair nudge appears from the client-derived disruption signal, inside the Advanced panel (owner, 2026-12-15):
+  // the panel opens by hand, never by itself, and its button carries no count.
+  await openBoardAdvanced(page);
+  await expect(page.getByTestId("board-advanced-panel").getByText(/need(?:s)? repair/i)).toBeVisible({ timeout: 20_000 });
   await shot(page, "05-repair-banner");
 
   // Its CTA opens the console pre-armed in a scoped repair.
@@ -1388,7 +1272,7 @@ test.describe("community credit gate", () => {
         await apiJson(request, `/api/v1/competitions/${c.id}`, "PATCH", { status: "archived" });
       }
     }
-    // No settings PUT / officials — the credit reserve refuses before the pack builds.
+    // No settings PUT — the credit reserve refuses before the pack builds.
     const { competitionId, divisionId } = await seedAiDivision(request, { settings: false });
     try {
       // v17: AI is credit-metered (1 credit/run). Drain the community wallet to 0
@@ -1466,8 +1350,8 @@ test.describe("mobile viewport", () => {
 
   test("the happy flow runs at 390px with no horizontal scroll", async ({ page, request }) => {
     fixture.reset();
-    await activateFreshProOrg(page, request); // the officials.auto step needs a paid plan
-    const { divisionId } = await seedAiDivision(request, { officials: true });
+    await activateFreshProOrg(page, request);
+    const { divisionId } = await seedAiDivision(request);
 
     await page.goto(await divisionPath(page.request, divisionId, "/schedule?tab=board"));
     await openConsole(page);
@@ -1492,20 +1376,10 @@ test.describe("mobile viewport", () => {
     await expect(page.locator("[data-ghost-id]")).toHaveCount(0);
     await shot(page, "08-mobile-schedule");
 
-    // #383: arriving at the officials step no longer drafts anything, so the
-    // grid is absent until the organiser presses the run button — and the
-    // confirm card that stands in its place must fit the phone too.
-    await page.getByRole("button", { name: "Assign officials" }).click();
-    await expect(page.getByLabel("Officials by fixture")).toHaveCount(0);
-    await expect(page.getByRole("region", { name: "What this run costs" })).toBeVisible();
-    await page.getByRole("button", { name: /Draft the duty spread.*1 credit\b/ }).click();
-    await expect(page.getByLabel("Officials by fixture")).toBeVisible({ timeout: 20_000 });
-
-    await page.getByRole("button", { name: "Review & apply" }).click();
-    // Apply actions stack vertically on mobile; both are reachable.
-    await expect(page.getByRole("button", { name: "Apply schedule + officials" })).toBeVisible();
-    await expect(page.getByRole("button", { name: "Apply schedule only" })).toBeVisible();
-    await page.getByRole("button", { name: "Apply schedule + officials" }).click();
+    await page.getByRole("button", { name: "Continue to apply" }).click();
+    // The Apply button is reachable on the phone.
+    await expect(page.getByRole("button", { name: "Apply schedule", exact: true })).toBeVisible();
+    await page.getByRole("button", { name: "Apply schedule", exact: true }).click();
     await expect(page.getByText("Applied. The board is updated.")).toBeVisible({ timeout: 20_000 });
     await shot(page, "09-mobile-applied");
 
