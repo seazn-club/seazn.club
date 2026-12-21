@@ -4,11 +4,17 @@
 // today's, so a page that kept a typed "3 hours" or "1 · 5 · 20" fails here instead of agreeing with the constant by luck.
 import { describe, expect, it, vi } from "vitest";
 
-const h = vi.hoisted(() => ({ minutes: 180, sizes: [1, 5, 20] as number[] }));
+const h = vi.hoisted(() => ({ minutes: 180, sizes: [1, 5, 20] as number[], reuseHours: 24, restarts: 3 }));
 
 vi.mock("@/server/relay/config", () => ({
   get MAX_DURATION_MINUTES() {
     return h.minutes;
+  },
+  get CREDIT_REUSE_HOURS() {
+    return h.reuseHours;
+  },
+  get FREE_RESTARTS_PER_WINDOW() {
+    return h.restarts;
   },
 }));
 vi.mock("@/lib/stream-credit-packs", () => ({
@@ -17,7 +23,7 @@ vi.mock("@/lib/stream-credit-packs", () => ({
   },
 }));
 
-import { streamLength, streamPackLine, UI_LENGTH_KEYS } from "../stream-figures";
+import { streamLength, streamPackLine, streamRestartRule, UI_LENGTH_KEYS } from "../stream-figures";
 import type { Dict, Locale } from "@/lib/i18n-constants";
 import en from "@/dictionaries/en/marketing.json";
 import es from "@/dictionaries/es/marketing.json";
@@ -102,6 +108,30 @@ describe("streamLength", () => {
       expect(() => streamLength(DICTS.en, "en"), String(value)).toThrow(/stream length/i);
     }
     expect(bad.length, "anti-vacuity").toBe(5);
+  });
+});
+
+describe("streamRestartRule: the free-restart figures, from the relay's own constants", () => {
+  it("says the window in each locale's hour words and hands the count through (checked=8)", () => {
+    // Figures that are NOT today's, so a typed "24 hours" / "3 times" fails here.
+    h.reuseHours = 48;
+    h.restarts = 5;
+    const words: Record<Locale, string> = { en: "48 hours", es: "48 horas", fr: "48 heures", nl: "48 uur" };
+    let checked = 0;
+    for (const locale of LOCALES) {
+      expect(streamRestartRule(UI_DICTS[locale], locale, UI_LENGTH_KEYS), locale).toEqual({ window: words[locale], times: 5 });
+      checked++;
+    }
+    // One hour is the singular (French takes it below 2 as well).
+    h.reuseHours = 1;
+    const one: Record<Locale, string> = { en: "1 hour", es: "1 hora", fr: "1 heure", nl: "1 uur" };
+    for (const locale of LOCALES) {
+      expect(streamRestartRule(UI_DICTS[locale], locale, UI_LENGTH_KEYS).window, locale).toBe(one[locale]);
+      checked++;
+    }
+    expect(checked).toBe(8);
+    h.reuseHours = 24;
+    h.restarts = 3;
   });
 });
 

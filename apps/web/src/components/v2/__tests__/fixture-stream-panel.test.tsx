@@ -122,13 +122,20 @@ vi.mock("@/lib/client-v1", async (importOriginal) => ({
 // The match length a credit covers is `MAX_DURATION_MINUTES` (server/relay/config.ts), read by the credits card's line and the ended
 // chip through `streamLength`. `cfg.real` is the REAL constant (read once from the module, never typed here); `cfg.minutes` is what
 // the module hands out, so a test can move it and prove the screens follow instead of agreeing with 180 by luck.
-const cfg = vi.hoisted(() => ({ real: 0, minutes: 0 }));
+// #133: the free-restart window and count (W23) are handed out the same way, so the rules line is proved to read them.
+const cfg = vi.hoisted(() => ({ real: 0, minutes: 0, realReuseHours: 0, reuseHours: 0, realRestarts: 0, restarts: 0 }));
 vi.mock("@/server/relay/config", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/server/relay/config")>();
   cfg.real = actual.MAX_DURATION_MINUTES;
   cfg.minutes = actual.MAX_DURATION_MINUTES;
+  cfg.realReuseHours = actual.CREDIT_REUSE_HOURS;
+  cfg.reuseHours = actual.CREDIT_REUSE_HOURS;
+  cfg.realRestarts = actual.FREE_RESTARTS_PER_WINDOW;
+  cfg.restarts = actual.FREE_RESTARTS_PER_WINDOW;
   const mod = { ...actual };
   Object.defineProperty(mod, "MAX_DURATION_MINUTES", { get: () => cfg.minutes, enumerable: true });
+  Object.defineProperty(mod, "CREDIT_REUSE_HOURS", { get: () => cfg.reuseHours, enumerable: true });
+  Object.defineProperty(mod, "FREE_RESTARTS_PER_WINDOW", { get: () => cfg.restarts, enumerable: true });
   return mod;
 });
 
@@ -7249,5 +7256,169 @@ describe("PhoneTabBody — PR 4 D3: the cost of each destination, and the balanc
       checked++;
     }
     expect(checked).toBe(3);
+  });
+});
+
+// ─── Walkthrough #129 / #133: what OBS is, and what Go live commits to ──────────────────────────────────────────────
+describe("#129: the OBS tab explains OBS, and offers the phone option only where there is a Phone tab", () => {
+  it("with a Phone tab: the button says Android, opens the Phone tab and puts the focus on its tab, then is gone with the OBS tab", () => {
+    const island = open({ relayEntitled: true });
+    const button = byTestId(island.tree(), "stream-use-phone");
+    expect(button, "the OBS tab offers the phone option").toBeDefined();
+    expect(textOf(button!)).toBe(m("stream.obs.usePhone"));
+    expect(m("stream.obs.usePhone")).toContain("Android");
+    const focus = vi.fn();
+    const tabRef = propsOf(byTestId(island.tree(), "stream-tab-phone")!).ref as { current: unknown };
+    tabRef.current = { focus };
+    click(button);
+    expect(attr(byTestId(island.tree(), "stream-tab-phone")!, "aria-selected")).toBe(true);
+    expect(byTestId(island.tree(), "stream-use-phone")).toBeUndefined();
+    expect(focus, "the button removes itself, so the focus moves to the tab").toHaveBeenCalledTimes(1);
+  });
+
+  it("without a Phone tab (capture-qr-v2 off): the two sentences, and no button", () => {
+    const off = openPanel({ phoneCapture: false, relayEntitled: true }).tree();
+    expect(textAt(off, "stream-lead"), "premise: the OBS tab is what shows").toBe(m("stream.line"));
+    expect(byTestId(off, "stream-use-phone")).toBeUndefined();
+  });
+
+  it("only where the Phone tab can start a stream: not switched off for the organisation, not unavailable here (checked=3)", () => {
+    let checked = 0;
+    for (const [what, o, offered] of [
+      ["entitled and the relay up", { relayEntitled: true, relayDisabled: false }, true],
+      ["switched off for the organisation", { relayEntitled: false, relayDisabled: false }, false],
+      ["no relay on this deployment", { relayEntitled: true, relayDisabled: true }, false],
+    ] as const) {
+      const tree = open(o).tree();
+      expect(byTestId(tree, "stream-lead"), `${what}: premise, the OBS tab shows`).toBeDefined();
+      expect(byTestId(tree, "stream-use-phone") !== undefined, what).toBe(offered);
+      checked++;
+    }
+    expect(checked).toBe(3);
+  });
+
+  it("the sentences say what OBS is, and that it uses no Seazn credit", () => {
+    expect(m("stream.line")).toMatch(/^OBS is free software/);
+    expect(m("stream.line")).toMatch(/uses no Seazn credit/);
+  });
+});
+
+describe("#133: the rules under Go live, from the relay's own figures", () => {
+  afterEach(() => {
+    cfg.minutes = cfg.real;
+    cfg.reuseHours = cfg.realReuseHours;
+    cfg.restarts = cfg.realRestarts;
+  });
+  /** A paid start at Ready: a phone paired, a destination picked, credits held, no reuse window. */
+  const READY_PAID = { view: null, balance: 2, targets: TARGETS, selectedTargetId: "t1", restart: null } as const;
+  const paidTable = (credits: 0 | 1): StreamCostTable => {
+    const cell: StreamCostShown = credits === 0 ? { credits: 0, reason: "event_pass" } : { credits: 1, reason: "per_match" };
+    const rowOf = () => Object.fromEntries(StreamTargetKind.options.map((k) => [k, cell])) as StreamCostTable["passthrough"];
+    return { passthrough: rowOf(), composed: rowOf() };
+  };
+  const hours = (n: number) => `${n} ${n === 1 ? "hour" : "hours"}`;
+  const capLine = () => m("stream.rules.cap", { length: hours(cfg.minutes / 60) });
+  const chargeLine = () => m("stream.rules.charge.other", { window: hours(cfg.reuseHours), count: cfg.restarts });
+
+  it("premise: today's figures are a whole number of hours and plural, so the '.other' words are the right ones", () => {
+    expect(cfg.real % 60).toBe(0);
+    expect(cfg.realReuseHours).toBeGreaterThan(1);
+    expect(cfg.realRestarts).toBeGreaterThan(1);
+  });
+
+  it("a start that will be charged says the cap, then the charge-when-video-arrives, no-refund and free-restart rule", () => {
+    for (const costs of [paidTable(1), null]) {
+      const tree = body({ ...READY_PAID, costs });
+      expect(byTestId(tree, "stream-go-live"), "premise: Ready with Go live").toBeDefined();
+      expect(textAt(tree, "stream-rules")).toBe(`${capLine()} ${chargeLine()}`);
+    }
+    expect(m("stream.rules.charge.other")).toMatch(/video reaches us/);
+    expect(m("stream.rules.charge.other")).toMatch(/not refunded/);
+    expect(m("stream.rules.charge.other")).toMatch(/of that charge/);
+  });
+
+  it("the sentence follows the constants: another cap, window and count move it", () => {
+    cfg.minutes = 90;
+    cfg.reuseHours = 48;
+    cfg.restarts = 5;
+    expect(textAt(body({ ...READY_PAID, costs: paidTable(1) }), "stream-rules")).toBe(
+      `${m("stream.rules.cap", { length: "1.5 hours" })} ${m("stream.rules.charge.other", { window: "48 hours", count: 5 })}`,
+    );
+    cfg.restarts = 1;
+    expect(textAt(body({ ...READY_PAID, costs: paidTable(1) }), "stream-rules")).toContain(
+      m("stream.rules.charge.one", { window: "48 hours", count: 1 }),
+    );
+  });
+
+  it("a free start (cost 0) and a start inside the restart window say the cap only (checked=4)", () => {
+    const allowance = (used: number) => ({ windowOpen: true, used, limit: cfg.restarts, free: used < cfg.restarts });
+    let checked = 0;
+    for (const [what, over] of [
+      ["an own channel on an Event Pass", { costs: paidTable(0) }],
+      ["a free restart", { costs: paidTable(1), restart: allowance(1) }],
+      ["the window's free restarts used up", { costs: paidTable(1), restart: allowance(cfg.restarts) }],
+      ["a free restart at balance 0", { costs: paidTable(1), restart: allowance(0), balance: 0 }],
+    ] as const) {
+      const tree = body({ ...READY_PAID, ...over });
+      expect(byTestId(tree, "stream-go-live"), `${what}: premise, Go live is offered`).toBeDefined();
+      expect(textAt(tree, "stream-rules"), what).toBe(capLine());
+      checked++;
+    }
+    expect(checked).toBe(4);
+  });
+
+  it("nothing to start, nothing said: the forced buy card, a YouTube refusal and a session already going (checked=4)", () => {
+    let checked = 0;
+    for (const [what, tree] of [
+      ["no credits, a paid start", body({ ...READY_PAID, balance: 0, costs: paidTable(1) })],
+      ["YouTube refused the start", body({ ...READY_PAID, createError: { code: YOUTUBE_REFUSAL_CODES[0]! as never, holder: null } })],
+      ["waiting for the phone's video", body({ ...READY_PAID, view: session({ state: "warming" }) })],
+      ["on air", body({ ...READY_PAID, view: session({ state: "live", startedAt: "2026-09-14T11:50:00Z" }) })],
+    ] as const) {
+      expect(byTestId(tree, "stream-go-live"), `${what}: premise, no Go live`).toBeUndefined();
+      expect(byTestId(tree, "stream-rules"), what).toBeUndefined();
+      checked++;
+    }
+    expect(checked).toBe(4);
+  });
+
+  it("es, fr and nl say it in their own words and unit words", () => {
+    const units = { es: "horas", fr: "heures", nl: "uur" } as const;
+    let checked = 0;
+    for (const locale of ["es", "fr", "nl"] as const) {
+      const d = uiDict(locale);
+      const html = renderToStaticMarkup(
+        <DictProvider dict={d} locale={locale}>
+          <PhoneTabBody {...BODY} {...READY_PAID} targets={ok(TARGETS)} />
+        </DictProvider>,
+      ).replaceAll("&#x27;", "'");
+      expect(html, locale).toContain(d["stream.rules.cap"]!.replace("{length}", `${cfg.real / 60} ${units[locale]}`));
+      expect(html, locale).toContain(
+        d["stream.rules.charge.other"]!.replace("{window}", `${cfg.realReuseHours} ${units[locale]}`).replace("{count}", String(cfg.realRestarts)),
+      );
+      checked++;
+    }
+    expect(checked).toBe(3);
+  });
+
+  it("every dictionary carries the figures as placeholders and types none (checked=20)", () => {
+    const needs: Record<string, string[]> = {
+      "stream.rules.cap": ["{length}"],
+      "stream.rules.charge.one": ["{window}", "{count}"],
+      "stream.rules.charge.other": ["{window}", "{count}"],
+      "stream.line": ["OBS"],
+      "stream.obs.usePhone": ["Android"],
+    };
+    let checked = 0;
+    for (const l of LOCALES) {
+      const d = uiDict(l);
+      for (const [key, parts] of Object.entries(needs)) {
+        for (const part of parts) expect(d[key], `${l} ${key}`).toContain(part);
+        expect(d[key], `${l} ${key} types no figure`).not.toMatch(/\d/);
+        if (l !== "en") expect(d[key], `${l} ${key} is translated`).not.toBe(uiDict("en")[key]);
+        checked++;
+      }
+    }
+    expect(checked).toBe(20);
   });
 });

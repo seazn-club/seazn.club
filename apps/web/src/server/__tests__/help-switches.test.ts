@@ -6,11 +6,14 @@
 // formatter in THIS file (Intl directly), so a wrong rounding or a dropped currency in the resolver cannot agree with itself.
 // Sport: not applicable (plan and price table, not a sport rule).
 import { describe, expect, it } from "vitest";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import stripePlans from "@/config/stripe-plans.json";
 import onSaleJson from "@/config/on-sale.json";
+import enUi from "@/dictionaries/en/ui.json";
 import { STREAM_CREDIT_PACKS } from "@/lib/stream-credit-packs";
 import { SELLABLE_IDS, type SellableId } from "@/lib/on-sale";
-import { MAX_DURATION_MINUTES } from "@/server/relay/config";
+import { CREDIT_REUSE_HOURS, FREE_RESTARTS_PER_WINDOW, MAX_DURATION_MINUTES } from "@/server/relay/config";
 import { PASS_ENDING_SOON_DAYS, PASS_SAFETY_STOP_DAYS, PASS_UNDER_WAY_DAYS, PASS_WINDOW_DAYS } from "@/lib/event-pass-window";
 import type { MatrixData } from "@/lib/pricing-matrix";
 import { hasHelpSwitches, resolveHelpSwitches } from "@/server/help-switches";
@@ -190,6 +193,28 @@ describe("{{stream:length}} is the match length one credit covers, from MAX_DURA
   });
   it("any other stream token throws", () => {
     expect(() => resolveHelpSwitches("{{stream:cost}}", undefined)).toThrow(/\{\{stream:cost\}\}/);
+  });
+});
+
+describe("{{stream:restart_window}} and {{stream:free_restarts}} are the free-restart rule, from the relay's own constants", () => {
+  it("say the window in hours and the count in times", () => {
+    expect(CREDIT_REUSE_HOURS, "the test assumes a plural window").toBeGreaterThan(1);
+    expect(FREE_RESTARTS_PER_WINDOW, "the test assumes a plural count").toBeGreaterThan(1);
+    expect(resolveHelpSwitches("within {{stream:restart_window}}, free {{stream:free_restarts}}.", undefined)).toBe(
+      `within ${CREDIT_REUSE_HOURS} hours, free ${FREE_RESTARTS_PER_WINDOW} times.`,
+    );
+  });
+  it("the credits page states the rule with them: the window, the count, and that the video's arrival spends the credit", () => {
+    const help = readFileSync(join(process.cwd(), "content", "help", "billing", "match-credits.md"), "utf8");
+    expect(help, "premise: the page types no restart figure").toContain("{{stream:restart_window}}");
+    expect(help).toContain("{{stream:free_restarts}}");
+    const printed = resolveHelpSwitches(help, undefined, { where: "billing/match-credits" });
+    expect(printed).toContain(`within ${CREDIT_REUSE_HOURS} hours of that credit is free ${FREE_RESTARTS_PER_WINDOW} times`);
+    expect(printed).toContain("used when the phone's video reaches Seazn");
+    expect(printed).toContain("no refund for a short start");
+    // The refund rows credit history can still show, under the labels the screen itself uses.
+    expect(printed).toContain(`**${enUi["settings.credits.stream.kind.refundNoCamera"]}**`);
+    expect(printed).toContain(`**${enUi["settings.credits.stream.kind.refundStaff"]}**`);
   });
 });
 

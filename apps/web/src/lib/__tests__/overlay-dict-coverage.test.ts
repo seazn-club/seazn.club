@@ -429,11 +429,13 @@ describe("overlay + panel copy is complete in every locale", () => {
       readByPluralBase("stream.auto.liveLine.label", new Set(["stream.auto.liveLine"])),
       "only a CLDR category is read by a base",
     ).toBe(false);
-    // Anti-vacuity: the panel resolves exactly these plural bases today (Seazn Task 24 added `seaznLine`; the match-length unit words
+    // Anti-vacuity: the panel resolves exactly these plural bases today (Seazn Task 24 added `seaznLine`; walkthrough #133 added the
+    // free-restart line `rules.charge`; the match-length unit words
     // `stream.credits.length.hours` / `.minutes` are named by `UI_LENGTH_KEYS`, the in-product `LengthKeys` family).
     expect([...pluralBases("stream")].sort()).toEqual([
       "stream.auto.liveLine", "stream.auto.liveLineSeconds", "stream.auto.refusal.courts_at_once", "stream.auto.seaznLine",
       "stream.auto.switchHint", "stream.credits.length.hours", "stream.credits.length.minutes", "stream.error.courts_at_once",
+      "stream.rules.charge",
     ]);
   });
 
