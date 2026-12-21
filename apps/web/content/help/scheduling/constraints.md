@@ -26,7 +26,7 @@ Set **Play from** and **Play until** before you run **Auto-schedule**. With no p
 
 On the **Courts** tab you pick the courts this schedule can use. Your sport may call them pitches, tables, boards or rinks.
 
-![The Courts tab. Courts in use (4) lists four numbered courts, each with its venue under its name: Court 1 and Court 2 at Main venue, Pitch 1 and Pitch 2 at Southend Sports Ground. Below it, Pick courts has a search box and four venue rows. Main venue is open and shows its nine courts, two of them picked.](/help/scheduling/courts-tab.webp "The Courts tab: the courts in use on top, then a search box and a row for each venue.")
+![The Courts tab. Courts in use (4) lists four numbered courts, each with its venue under its name: Court 1 and Court 2 at Main venue, Pitch 1 and Pitch 2 at Southend Sports Ground. Below it, Pick courts has a search box and three venue rows. Main venue is open and shows its nine courts, two of them picked, and an Add court button.](/help/scheduling/courts-tab.webp "The Courts tab: the courts in use on top, then a search box and a row for each venue.")
 
 **Courts in use** lists every picked court once, numbered, with its venue under its name. Auto-schedule fills the courts in that order. Press **✕** on a court to take it out. **Change order** swaps the **✕** on each court for two arrows that move it earlier or later; press **Done** when the order is right.
 

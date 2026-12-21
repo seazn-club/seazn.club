@@ -11,14 +11,14 @@ In **Grid**, **Rows** sets how long one row is: **5**, **10**, **15** or **30** 
 
 The board shows one day at a time, with a button for each day that has matches. It opens on today when today has matches, so on the day of the event you start on the matches being played. Otherwise it opens on the first day that has matches. A board with no matches yet opens on the day the division starts, then the day the competition starts, then today. **Previous day** and **Next day** step from there.
 
-![The schedule board for a six-player league on a phone-width screen: the Print scorer sheets button, a summary with four figures, the open Advanced panel with its three pass buttons, and the Agenda view listing matches by time.](/help/scheduling/board-agenda.webp "The board on a phone after Auto-schedule with play hours of 09:00 to 12:00: the summary, the Advanced panel with the three passes, and the Agenda view.")
+![The schedule board for a six-player league on a phone-width screen: the division header with its Schedule tab open, a summary with four figures, the Advanced and Publish buttons, the open Advanced panel with its three pass buttons and the Lock the whole schedule and Print scoring QR sheets buttons, and the Agenda view listing matches by time.](/help/scheduling/board-agenda.webp "The board on a phone after Auto-schedule with play hours of 09:00 to 12:00: the summary, the Advanced panel with the three passes, and the Agenda view.")
 
 ## Place a match by hand
 
 1. Find the match in the tray. It is headed **Unscheduled (15)** when 15 matches are waiting.
 2. Pick the match, then pick a slot. Every free row is a button, for example **Place picked match at 08:00 on Court 1**. You can also drag a card onto a row.
 
-A match you place or drop on a row starts at that row's time, so the rows are the times you can reach this way: 5-minute rows reach 09:05, 09:10 and so on, 30-minute rows only the hour and the half hour. A row that a match already covers is switched off.
+A match you place or drop on a row starts at that row's time, so the rows are the times you can reach this way: 5-minute rows reach 09:05, 09:10 and so on, 30-minute rows only the hour and the half hour. A row that a match already covers has no button to select. You can still drag a card onto it, and the board refuses the move if the two matches would then be on that court at the same time.
 
 ### Start a match at any minute
 
@@ -46,7 +46,7 @@ When a run finishes, a summary appears above the board and says which pass produ
 The summary shows **Total length**, **Longest gap** (a team's longest wait between matches), **Court spread** (busiest court against the quietest) and **Scheduled**.
 
 > **Example**
-> A six-player league has 15 matches on two courts, with 30-minute matches and no play hours. **Auto-schedule** placed all 15, and the summary read **Total length** 4h 0m, **Longest gap** 1h 0m and **Court spread** 30m. With play hours of 09:00 to 12:00 the league runs over two days. The summary in the picture above read **Total length** 25h 40m and **Longest gap** 22h 20m.
+> A six-player league has 15 matches on two courts, with 30-minute matches and no play hours. **Auto-schedule** placed all 15, and the summary read **Total length** 4h 0m, **Longest gap** 1h 0m and **Court spread** 30m. With play hours of 09:00 to 12:00 the league runs over two days. The summary in the picture above read **Total length** 25h 55m and **Longest gap** 22h 35m.
 
 Set your play hours first: [scheduling constraints](/help/scheduling/constraints).
 

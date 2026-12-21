@@ -11,7 +11,7 @@ The public dashboard is your competition's home for everyone who is not running 
 
 ## What is on it
 
-- **The competition page.** The competition name and dates, **WhatsApp** and **Copy link**, your sponsors, and tabs such as **Overview**, **Matches**, **Table**, **Teams** and **Info**. Once a division has a title, the **Overview** shows a **Champions** panel, with one row for each division that has a title: the winner's name and, for a knockout, who they beat in the final. A division with joint winners reads **Joint winners**, and a division shows **Title vacant** when both finalists withdrew. **All brackets** opens the **Knockout** tab, when the competition has one. The panel is not there until a division has a title.
+- **The competition page.** The competition name and dates, **WhatsApp** and **Copy link**, your sponsors, and tabs such as **Overview**, **Matches**, **Table**, **Teams** and **Info**. The **Teams** tab reads **Players** when every entrant is a single player, **Pairs** when every entrant is a pair, and **Entrants** for a mix. Once a division has a title, the **Overview** shows a **Champions** panel, with one row for each division that has a title: the winner's name and, for a knockout, who they beat in the final. A division with joint winners reads **Joint winners**, and a division shows **Title vacant** when both finalists withdrew. **All brackets** opens the **Knockout** tab, when the competition has one. The panel is not there until a division has a title.
 - **Division pages.** The schedule, the standings and the entrants, as tabs, and a bracket for a knockout. A standings table of more than 20 rows shows the first 20, with a search box above it and **Show 20 more** below. The search finds a name anywhere in the table, and the row keeps its place, its tie mark and its late or withdrawn label. The **Table** tab of the competition page works the same way for each division's table, and the short tables on the **Overview** show their first rows only. Printing the page prints every row, without the search box or the button. **Add to calendar** gives a calendar feed that you subscribe to once.
 - **Match pages.** The score and its detail, with the sponsors block.
 - **Share and Present.** **Share on WhatsApp** sits under the title on a division page, with **Present ▸**. See [presentation mode](/help/sharing/presentation-mode).
@@ -20,7 +20,7 @@ Your organisation page, your news feed and your match pages end with **Powered b
 
 ## Find your team
 
-On the competition page, open the **Matches** tab and type a name in **Find your team…**. It finds teams, pairs and single players, Americano and Mexicano players too. Pick a name from the list to see only their matches. The **Live**, **Upcoming** and **Completed** buttons still work.
+On the competition page, open the **Matches** tab and type a name in **Find your team…**. The box reads **Find a player…**, **Find a pair…** or **Find an entrant…** when that fits who is competing better. It finds teams, pairs and single players, Americano and Mexicano players too. Pick a name from the list to see only their matches. The **Live**, **Upcoming** and **Completed** buttons still work.
 
 The page address keeps your choice, so you can copy the address and send it to a parent or a team-mate. Select the **×** in the box to see every match again.
 
