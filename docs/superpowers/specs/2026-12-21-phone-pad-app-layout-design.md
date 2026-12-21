@@ -1,6 +1,6 @@
 # Phone pad: app-style scoring in a mobile browser
 
-**Status:** draft, awaiting owner approval. Layouts picked by the owner 2026-12-21 (cricket option A, badminton option A).
+**Status:** builder-checked against the code 2026-12-21; awaiting owner approval. Layouts picked by the owner 2026-12-21 (cricket option A, badminton option A).
 **Mockups (layout and behaviour only; build with the house theme):**
 `~/seazn-artifacts/2026-12-21_phone-pad-cricket_ppc21a01/` (`index.html` cricket, `badminton.html` badminton), served at
 `http://127.0.0.1:8765/2026-12-21_phone-pad-cricket_ppc21a01/`.
@@ -25,6 +25,8 @@ share the screen with site chrome, cards and a long scroll. The capture app has 
 - No engine, scoring-rule, API or database change.
 - No change at 768px and up.
 - No other sport in this work. A sport without a phone board keeps today's phone layout.
+- No new kind of scoring entry. In particular *Other runs* (5, 7, an all-run 4 or 6), which the app has and the web pad does
+  not at any width: it is a follow-up for phone and desktop together.
 - No install prompt, no vibration, no new offline behaviour.
 
 **Anti-goals**
@@ -51,8 +53,12 @@ Everything below not in this table is the designer's call, open to correction.
 
 ## 5. Structure
 
-- `PadHostV3` keeps all state: the queue, held taps, lineups, sheets, bands, clock, refusals. Only its final render
-  branches: today's tree, or `PhonePad`.
+- `PadHostV3` keeps all state: the queue, held taps, lineups, sheets, bands, clock, refusals. Its final render branches:
+  today's tree, or `PhonePad`.
+- Before the start and after the result there is no `PadHostV3` today: Start is drawn by the two host pages
+  (`device-score-pad.tsx`, `fixture-console.tsx`), and a decided badminton pad unmounts. So the full-screen frame is a
+  shell both host pages use, with three states: **start**, **scoring** (the pad), **result**. The start and result states
+  reuse the pages' existing Start, toss and undo handlers. At 768 and up the mount rules do not change.
 - `SkinDefV3` gains one optional member, `phoneBoard(view)`, returning a typed spec (a keypad board or a two-halves board).
   A skin without it renders as today at every width. No sport conditions inside `PhonePad`.
 - Phone keys are built from the skin's existing `TileSpec`s by id, so their payload, enabled state and sheet are the ones
@@ -82,7 +88,14 @@ Top to bottom, filling the visible height (`100dvh`, with safe-area padding):
 - **Required questions** (today's choice dock, the ending prompt after a disqualification) open as a sheet.
 - **Optional detail** (today's detail dock on a held tap) never opens by itself. The last-tap line shows *Add detail* while
   the tap is held, and that opens it.
-- **Undo** is today's Take back: it drops a tap still held on the phone, else voids this device's last entry.
+- **Undo** takes back this scorer's own entries, newest first, one per tap, and can be tapped again, as in the app. A tap still
+  held on the phone is dropped; a sent one is voided. It is disabled when the newest live entry (ignoring voids and what
+  they voided) is someone else's: it never voids another scorer's entry, on either door. Voiding others' entries stays in
+  the activity list for an organiser. This is a new target rule: today's *Take back* works once and, on the fixture page,
+  can take another device's entry. Desktop keeps today's behaviour.
+- **Start:** the match card (sides, division, court, time) and Start, then the sport's own questions in the place it needs them.
+- **Result:** the board with a result banner, Undo while today's page allows one, and the way out. No other keys. It stays full
+  screen until the scorer leaves.
 - **Screen stays on** while the pad is open, using the existing `useWakeLock`.
 - **Fixture page:** below 768 the pad's place shows the score and a *Score* button, which opens the pad full screen. The
   browser's Back closes the pad first. Reloading with it open reopens it.
@@ -102,10 +115,17 @@ line hides (a refusal always shows); only then the keys, never below 44. Checked
 - A run key records at once. Wide, No-ball, Bye and Leg-bye open their sheet and ask the runs. Out opens the wicket sheet.
 - When an over ends, "Who bowls next?" opens by itself. Bowlers who may not bowl are greyed with the reason. Undo is on it.
 - After a wicket, the next batter is asked in the wicket sheet, as today.
-- **More:** every other tile and engine action offered now, among them retire, review, close innings, declare, penalty,
-  swap strike, change bowler, other runs.
-- **Before the first ball:** toss, with team names, on the whole screen; then the openers; then the first bowler. The picks
-  use today's context slots. Defaults are pre-selected, so accepting them is one tap each.
+- **More:** every other tile and engine action offered now, among them retire, review, close innings, declare, penalty and
+  change bowler. *Swap strike* is also there; today it is a pick on the striker chip, not a tile, so it needs its own row.
+- **Players sheet:** both batters and the bowlers used, with figures, who is out, who is yet to bat, and today's picks (striker,
+  non-striker, bowler) with their reasons when blocked. Read from the match state. No reordering of the batting order.
+- **Before the first ball:** toss, with team names, on the whole screen, sent **before** the match starts because the engine
+  refuses it afterwards; then the openers; then the first bowler. The toss is new on an ordinary courtside link, where today
+  only a quick match asks it; it can be skipped wherever it can be today.
+- **Picks are never silent.** The first two in the team sheet are marked as openers and the scorer confirms or changes them.
+  The bowler is never pre-selected.
+- **Innings break and super over:** the same openers and bowler questions, under a line saying which innings is next.
+- **Result:** the winning line and both scores. The post-match scorecard entry of today is in More.
 - **Players not entered, or a recording level without balls:** the score and one large *End of over* key, which opens
   today's over sheet, with Undo and More.
 
@@ -114,15 +134,16 @@ line hides (a refusal always shows); only then the keys, never below 44. Checked
 **Bar:** games won, large, beside the sync state. **Under it:** "Game 2 of 3" and the interval note.
 
 **Board:** two equal halves, home above away. Each shows names (two lines at most), serving mark with service court,
-points, finished games, card marks, and "Game point" or "Match point" when due. The whole half awards the rally. The
+points, finished games and card marks. The whole half awards the rally. The
 serving side has a lit edge. A counted tap flashes the half (not with reduced motion).
 
-**Below:** the last-tap line with Undo beside it, then Sanction (home), Sanction (away), Set score. Anything else is in the
-Match menu's More. When the match is decided, a result banner shows, the halves stop taking taps, and Undo stays while it
-is allowed today.
+**Below:** the last-tap line with Undo beside it, then Sanction (home), Sanction (away), Set score. *Set score* is
+accepted only before a game's first rally; after that the key stays in place, disabled, so nothing moves. Anything else is
+in the Match menu's More. When the match is decided, the halves stop taking taps and the result state shows (§6).
 
-Game and match point must come from the engine, never from arithmetic in the view. If the web has no source for it, leave
-it out and record it as a follow-up.
+**Differences from the mockup:** it shows "Game point" and "Match point", which the web pad has no source for. They must come
+from the engine, so they are left out and recorded as a follow-up (the app's `setBasedPointCall.ts` is the model). The
+mockup also lets Set score work during a game, which the engine does not.
 
 ## 9. Text and docs
 
@@ -133,6 +154,8 @@ it out and record it as a follow-up.
 
 - **Unit:** the phone spec places or sends to More every visible tile, for each phase and recording level, with the count
   checked reported and zero a failure. The fit rule is tested at each step.
+- **Undo:** repeated undo, undo of a held tap, undo after another device scores, and undo of the winning point, on both doors.
+- **Start to result:** each sport from Start, through its questions, to a result, on both doors.
 - **E2E, all five phone widths:** no page scroll; every key at least 44px and reachable by `elementFromPoint`; keys do not
   move across a full over, a wicket, a refusal and an undo; a scored sequence matches the ledger. At 768 and 834 today's
   pad is unchanged.
