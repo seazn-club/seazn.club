@@ -1,0 +1,153 @@
+# Phone pad: app-style scoring in a mobile browser
+
+**Status:** draft, awaiting owner approval. Layouts picked by the owner 2026-12-21 (cricket option A, badminton option A).
+**Mockups (layout and behaviour only; build with the house theme):**
+`~/seazn-artifacts/2026-12-21_phone-pad-cricket_ppc21a01/` (`index.html` cricket, `badminton.html` badminton), served at
+`http://127.0.0.1:8765/2026-12-21_phone-pad-cricket_ppc21a01/`.
+**Replaces, below 768px and only for sports that have a phone board:** `2026-09-02-scorepad-v3-phone-composition-design.md`.
+**Model to follow:** `seazn.club.capture`, `docs/specs/2026-11-07-s2-4-cricket-design.md` and
+`src/ui/screens/Cricket*.tsx`, `src/ui/components/PadContent.tsx`, `ScoreHalf.tsx`.
+
+## 1. Why
+
+The owner: the pad on a phone browser is "very small and hard to score, especially cricket". The controls are small and
+share the screen with site chrome, cards and a long scroll. The capture app has already solved this layout.
+
+## 2. Goals, non-goals, anti-goals
+
+**Goals**
+- Below 768px a scorer sees one full-screen pad with no page scroll: score, large keys, Undo in thumb reach.
+- The same layout as the capture app, so a scorer can move between the two.
+- Cricket first, then badminton. The frame is reusable by the other sports.
+- Both doors: the courtside link (`/score/{token}`) and the organiser's fixture page.
+
+**Non-goals**
+- No engine, scoring-rule, API or database change.
+- No change at 768px and up.
+- No other sport in this work. A sport without a phone board keeps today's phone layout.
+- No install prompt, no vibration, no new offline behaviour.
+
+**Anti-goals**
+- A second scoring implementation. The phone view draws state and sends the same events as today's pad.
+- A key that moves under the thumb after a ball or a rally.
+- An action a scorer has today that cannot be reached on a phone.
+
+## 3. Owner decisions
+
+| # | Decision |
+|---|---|
+| D1 | A separate phone layout is allowed for the pad. This relaxes "One DOM, branched, never a second phone tree" in `AGENTS.md` for the pad only; that section is updated in the first PR. |
+| D2 | Cricket: option A. Runs 0 1 2 / 3 4 6; Wide, No-ball, Bye, Leg-bye; Out, Undo, More. |
+| D3 | Badminton: option A. One side above the other, each half one button. |
+| D4 | Order: cricket, badminton, then the other sports. Football and hockey need their own mockups. |
+
+Everything below not in this table is the designer's call, open to correction.
+
+## 4. Approaches considered
+
+1. **A phone view over the existing pad state (picked).** Best result; costs a second layout to maintain.
+2. **Restyle today's pad with CSS.** Keeps one layout, but the site header, cards and scroll stay.
+3. **Send scorers to the native app.** Least work; no help to anyone who will not install it.
+
+## 5. Structure
+
+- `PadHostV3` keeps all state: the queue, held taps, lineups, sheets, bands, clock, refusals. Only its final render
+  branches: today's tree, or `PhonePad`.
+- `SkinDefV3` gains one optional member, `phoneBoard(view)`, returning a typed spec (a keypad board or a two-halves board).
+  A skin without it renders as today at every width. No sport conditions inside `PhonePad`.
+- Phone keys are built from the skin's existing `TileSpec`s by id, so their payload, enabled state and sheet are the ones
+  used today. The phone spec chooses only place and size. **Any visible tile it does not place appears in More**, so an
+  action can never be lost.
+- Only one of the two trees is mounted. The queue lives above the branch, so switching loses no tap.
+- **When it applies:** viewport width below 768 and height at least 440. The choice is re-made only when the *width*
+  changes: an on-screen keyboard shrinks the height and must not swap the layout mid-entry. A phone on its side therefore
+  gets today's layout.
+- The server cannot know the width, so first paint must not flash the desktop pad on a phone.
+
+## 6. The frame, every sport
+
+Top to bottom, filling the visible height (`100dvh`, with safe-area padding):
+
+1. **Bar, 48px:** the way out, sync state, Match menu. The way out is *Close* on the fixture page, *Back* on a quick match,
+   and absent on a courtside link, which has nowhere to go back to.
+2. **Board:** the sport's.
+3. **Last-tap line:** the last thing recorded, or a refusal in the caution colour with its Dismiss.
+4. **Keys:** the sport's. Undo is always here.
+
+- **Match menu** holds what today's page shows around the pad: activity with Void, match details, recording level, time
+  call when offered, language where offered. On the fixture page, Stream, Remote scoring, Lineup, Match rules and Match
+  actions stay on the page behind the pad.
+- **Sheets** come from the bottom, over the keys, and disable them while open. Every guided sheet, swap sheet and More
+  list of today renders inside this sheet frame. Tapping outside cancels and records nothing.
+- **Required questions** (today's choice dock, the ending prompt after a disqualification) open as a sheet.
+- **Optional detail** (today's detail dock on a held tap) never opens by itself. The last-tap line shows *Add detail* while
+  the tap is held, and that opens it.
+- **Undo** is today's Take back: it drops a tap still held on the phone, else voids this device's last entry.
+- **Screen stays on** while the pad is open, using the existing `useWakeLock`.
+- **Fixture page:** below 768 the pad's place shows the score and a *Score* button, which opens the pad full screen. The
+  browser's Back closes the pad first. Reloading with it open reopens it.
+- **Accessibility:** targets at least 44px, sheets trap and return focus, the last-tap line is announced, contrast AA,
+  reduced motion respected.
+
+## 7. Cricket
+
+**Board:** batting team; score and overs; chase or innings line; striker (marked), non-striker, bowler with figures; this
+over's balls. Tapping the score or the players opens the Players sheet.
+
+**Heights:** run keys 64, extras 48, Out/Undo/More 56, gaps 8. Run keys may grow on tall screens. When height is short,
+give way in this order: gaps; the chase joins the innings line; the over strip hides; the score gets smaller; the last-tap
+line hides (a refusal always shows); only then the keys, never below 44. Checked down to 320 x 460.
+
+**Flow**
+- A run key records at once. Wide, No-ball, Bye and Leg-bye open their sheet and ask the runs. Out opens the wicket sheet.
+- When an over ends, "Who bowls next?" opens by itself. Bowlers who may not bowl are greyed with the reason. Undo is on it.
+- After a wicket, the next batter is asked in the wicket sheet, as today.
+- **More:** every other tile and engine action offered now, among them retire, review, close innings, declare, penalty,
+  swap strike, change bowler, other runs.
+- **Before the first ball:** toss, with team names, on the whole screen; then the openers; then the first bowler. The picks
+  use today's context slots. Defaults are pre-selected, so accepting them is one tap each.
+- **Players not entered, or a recording level without balls:** the score and one large *End of over* key, which opens
+  today's over sheet, with Undo and More.
+
+## 8. Badminton
+
+**Bar:** games won, large, beside the sync state. **Under it:** "Game 2 of 3" and the interval note.
+
+**Board:** two equal halves, home above away. Each shows names (two lines at most), serving mark with service court,
+points, finished games, card marks, and "Game point" or "Match point" when due. The whole half awards the rally. The
+serving side has a lit edge. A counted tap flashes the half (not with reduced motion).
+
+**Below:** the last-tap line with Undo beside it, then Sanction (home), Sanction (away), Set score. Anything else is in the
+Match menu's More. When the match is decided, a result banner shows, the halves stop taking taps, and Undo stays while it
+is allowed today.
+
+Game and match point must come from the engine, never from arithmetic in the view. If the web has no source for it, leave
+it out and record it as a follow-up.
+
+## 9. Text and docs
+
+- New strings go into all four dictionaries, then regenerate the keys. Reuse an existing key wherever the words match.
+- Help pages that describe the phone pad change in the same PR; follow `docs-follow-product`.
+
+## 10. Proof
+
+- **Unit:** the phone spec places or sends to More every visible tile, for each phase and recording level, with the count
+  checked reported and zero a failure. The fit rule is tested at each step.
+- **E2E, all five phone widths:** no page scroll; every key at least 44px and reachable by `elementFromPoint`; keys do not
+  move across a full over, a wicket, a refusal and an undo; a scored sequence matches the ledger. At 768 and 834 today's
+  pad is unchanged.
+- **Control-set check, 320 against 1280:** every action on desktop is reachable on the phone.
+- **Existing specs** that drive the pad at phone widths are updated to the new controls without weakening an assertion.
+- **By hand:** an over with extras and a wicket, and a badminton game, in the real product on both doors.
+- **Owner:** screen-by-screen sign-off at 320 and 390 before merge, plus a real iPhone and Android check.
+
+## 11. Delivery
+
+One branch, `feat/phone-pad`. Cricket with the frame first; badminton once cricket is working. Other sports follow as
+separate work, each with its own mockup.
+
+## 12. Known limits
+
+- iPhone Safari keeps its own bars unless the page is on the home screen.
+- Safari's edge swipe can still leave a courtside link; recorded taps are safe in the queue.
+- Between September's phone layout and this one, unconverted sports look different on a phone until their turn.
