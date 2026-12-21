@@ -75,6 +75,8 @@ vi.mock("@/server/usecases/match-day", () => ({
 }));
 // The time zone note is its own concern (server/usecases/org-time-zone-note.ts); this page test is about something else.
 vi.mock("@/server/usecases/org-time-zone-note", () => ({ timeZoneNoteFor: vi.fn(async () => null) }));
+// So is the name banner (server/usecases/org-name-note.ts).
+vi.mock("@/server/usecases/org-name-note", () => ({ orgNameNoteFor: vi.fn(async () => null) }));
 vi.mock("@/lib/db", () => ({
   sql: (strings: TemplateStringsArray | unknown[], ...vals: unknown[]) => {
     void vals;

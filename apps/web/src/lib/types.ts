@@ -159,8 +159,11 @@ export const createOrgSchema = z.object({
   attachProrationDate: z.number().int().positive().optional(),
 }).strict();
 
+/** The longest organisation name a rename accepts: the PATCH's bound, and the org-name banner's field `maxLength`. */
+export const ORG_NAME_MAX = 60;
+
 export const renameOrgSchema = z.object({
-  name: z.string().min(1).max(60),
+  name: z.string().min(1).max(ORG_NAME_MAX),
 }).strict();
 
 export const updateProfileSchema = z.object({
