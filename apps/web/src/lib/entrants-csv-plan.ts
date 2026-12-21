@@ -120,7 +120,10 @@ export function planCsvImport(
       continue;
     }
     taken.add(key);
-    entrants.push({ kind, display_name: team.name, members });
+    // P2 #18: the team's seed is the first one its lines give (the sample file puts it on the first member's line only), so a
+    // file that repeats it on every line reads the same. Before this a team was sent with no seed at all.
+    const seed = team.rows.find((r) => r.seed !== undefined)?.seed ?? null;
+    entrants.push({ kind, display_name: team.name, seed, members });
   }
   return { kind, entrants, skipped };
 }
