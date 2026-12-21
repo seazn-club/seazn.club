@@ -61,7 +61,7 @@
 ```ts
 expect(playModeOf({ sport_key: "boardgame", config: { onlinePlay: "lichess" } })).toBe("online");
 expect(playModeOf({ sport_key: "boardgame", config: {} })).toBe("over_the_board");
-expect(playModeOf({ sport_key: "boardgame", config: null })).toBe("over_the_board");
+expect(playModeOf({ sport_key: "boardgame", config: null })).toBeNull(); // not loaded, so unknown
 expect(playModeOf({ sport_key: "football", config: { onlinePlay: "lichess" } })).toBeNull();
 ```
 
