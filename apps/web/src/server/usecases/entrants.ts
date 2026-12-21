@@ -1226,8 +1226,12 @@ export async function writeEntrantPatch(
     // in or out of the field?" is answerable below. A patch that re-asserts
     // the status it already had must NOT count as a field change — it would
     // stale and recompute a seed proposal for nothing.
-    const [prior] = await tx<{ status: string; division_id: string; display_name: string }[]>`
-      select status, division_id, display_name from entrants where id = ${id}`;
+    const [prior] = await tx<
+      { status: string; division_id: string; display_name: string; status_before_departure: string | null; registrant_withdrew: boolean }[]
+    >`
+      select e.status, e.division_id, e.display_name, e.status_before_departure,
+             exists (select 1 from registrations r where r.entrant_id = e.id and r.status = 'withdrawn') as registrant_withdrew
+      from entrants e where e.id = ${id}`;
     // BUG 6: a rename onto a name another entrant in the field holds. A change of case or spacing on its own name is not
     // one, and an entrant leaving the field takes no name with it. Before the `division:` lock, as in createEntrants.
     if (
@@ -1246,6 +1250,13 @@ export async function writeEntrantPatch(
     // like every other Swiss write (the lock order `division:` → rows).
     const reinstating =
       prior !== undefined && DEPARTED_STATUSES.has(prior.status) && fields.status !== undefined && !DEPARTED_STATUSES.has(fields.status);
+    // P2 #259: a Reinstate puts back the status the entrant left from (V593 records it as they leave, on every door). The panel's
+    // Reinstate, like every API client's, sends "registered"; an entry that left from "confirmed" (what a paid or approved
+    // registration gives its entrant) comes back "confirmed", so it keeps the mark that it paid. Any other status sent is written.
+    // Not when the registrant withdrew the registration themselves: that entry is no longer paid for (registrations/withdraw.ts).
+    if (reinstating && fields.status === "registered" && prior.status_before_departure === "confirmed" && !prior.registrant_withdrew) {
+      fields.status = "confirmed";
+    }
     // W5 T13 fix round 1 (G7): a departure also drops her rank pins (below), which are a division write - the same lock, taken before the
     // row's update for the same order (`division:` -> rows).
     const departing =
