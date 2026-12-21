@@ -97,7 +97,12 @@ function mount(over: Record<string, unknown> = {}) {
   const row = (id: string) => {
     const el = island.tree().find((e) => (propsOf(e).entrant as { id?: string } | undefined)?.id === id);
     if (!el) throw new Error(`no row ${id}`);
-    return propsOf(el) as { onPatch: (p: Record<string, unknown>) => unknown; onWithdraw: () => Promise<void>; onDisqualify: () => Promise<void> };
+    return propsOf(el) as {
+      onPatch: (p: Record<string, unknown>) => unknown;
+      onReinstate: () => Promise<void>;
+      onWithdraw: () => Promise<void>;
+      onDisqualify: () => Promise<void>;
+    };
   };
   const lines = (testid: string) => byTestId(testid).map((el) => ({ tone: propsOf(el)["data-tone"], text: textOf([el]) }));
   const error = () => {
@@ -248,11 +253,31 @@ describe("an add into a started knockout says what it did (X-LE-3), and refusals
 });
 
 describe("a Reinstate into a started knockout says how the player rejoins (K13, B3 re-review)", () => {
+  // The Reinstate button's own handler (P2 #256: it asks first; the mocked dialog answers yes).
   const reinstate = async (p: ReturnType<typeof mount>, reply: () => unknown) => {
     api.patch = reply;
-    await p.row("e4").onPatch({ status: "registered" });
+    await p.row("e4").onReinstate();
     await flush();
   };
+
+  it("P2 #256: Reinstate asks first, saying what it does; no is no write, yes sends the Reinstate", async () => {
+    const p = mount();
+    api.patch = () => entrant("e4", "Dee", "registered");
+    confirmMock.answer = false;
+    await p.row("e4").onReinstate();
+    expect(confirmMock.calls).toEqual([
+      {
+        title: "Reinstate Dee?",
+        body:
+          "They go back into the field with the status they had when they left, so a paid entry stays confirmed. In a running league or group, the walkovers their withdrawal gave are taken back and the results it removed are put back. In a Swiss they rejoin from the next round, and rounds they missed score nothing. In a bracket they wait until they are put back into the draw. A finished stage does not change.",
+        confirmLabel: "Reinstate",
+      },
+    ]);
+    expect(api.calls.filter((c) => c.method === "PATCH"), "cancelled: nothing is sent").toEqual([]);
+    confirmMock.answer = true;
+    await p.row("e4").onReinstate();
+    expect(api.calls.filter((c) => c.method === "PATCH")).toEqual([{ url: "/api/v1/entrants/e4", method: "PATCH", json: { status: "registered" } }]);
+  });
 
   it("waiting: the same flag sentence the desk uses, as a to-do", async () => {
     const p = mount();

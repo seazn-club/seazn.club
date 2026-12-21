@@ -1746,6 +1746,10 @@ test.describe("W6 B row 8: both finalists out, a vacant title, then Reinstate fr
       await expect(row_, `${name} is on the list, withdrawn`).toHaveCount(1, { timeout: STEP_MS });
       await expect(row_.locator("[data-entrant-status]").first()).toHaveAttribute("data-entrant-status", "withdrawn");
       await row_.getByTestId("entrant-row-reinstate").click();
+      // P2 #256: Reinstate asks first.
+      const dialog = page.getByRole("alertdialog", { name: `Reinstate ${name}?` });
+      await expect(dialog).toBeVisible({ timeout: STEP_MS });
+      await dialog.getByRole("button", { name: "Reinstate", exact: true }).click();
       const statusCell = row_.locator("[data-entrant-status]");
       await expect(statusCell.first(), `${name} is still on the list, with its status cell`).toBeAttached({ timeout: STEP_MS });
       await expect(statusCell.first(), `${name} is no longer withdrawn`).not.toHaveAttribute("data-entrant-status", "withdrawn", { timeout: STEP_MS });
