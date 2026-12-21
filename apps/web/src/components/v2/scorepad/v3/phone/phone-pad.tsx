@@ -32,6 +32,7 @@ export interface PhonePadProps {
   sync: { label: string; attention: boolean };
   /** The last thing recorded, in the activity's own words. */
   last: string | null;
+  /** On the last-tap line, or at the top of the sheet while one covers that line. */
   refusal: { text: string; onDismiss: () => void } | null;
   /** `null`: nothing here is this scorer's to take back, or a take-back is on its way. */
   onUndo: (() => void) | null;
@@ -40,8 +41,9 @@ export interface PhonePadProps {
   onSelect: (slotId: string, personId: string) => void;
   /** Above the board, when there is one: corrected match rules, the match clock. */
   above: ReactNode | null;
-  /** The two questions that must be answered. */
-  ending: PhoneSheetContent | null;
+  /** The two questions that must be answered. `answerable: false`: this scorer may neither record the ending nor void it, so the
+   *  prompt has no button of its own. */
+  ending: (PhoneSheetContent & { answerable: boolean }) | null;
   choice: PhoneSheetContent | null;
   openSwapId: string | null;
   swap: ReactNode | null;
@@ -213,7 +215,20 @@ export function PhonePad(props: PhonePadProps): ReactNode {
         ),
       };
     }
-    if (props.ending !== null) return { ...props.ending, onDismiss: null };
+    if (props.ending !== null) {
+      const { title, body, answerable } = props.ending;
+      if (answerable) return { title, body, onDismiss: null };
+      // The bar is outside the dialog, so a keyboard or a screen reader needs a way on from inside it. The prompt is still there
+      // when the menu closes.
+      const way = (
+        <div className="px-4 pb-4">
+          <button type="button" data-role="phone-ending-menu" onClick={() => setMenuOpen(true)} className={ROW_BUTTON_CLASS}>
+            {t("device.scan.match")}
+          </button>
+        </div>
+      );
+      return { title, body: <>{body}{way}</>, onDismiss: null };
+    }
     if (props.choice !== null) return { ...props.choice, onDismiss: null };
     if (props.swap !== null) return { title: openedBy(props), body: props.swap, onDismiss: props.onCloseSwap };
     if (props.openSheet !== null) {
@@ -227,6 +242,17 @@ export function PhonePad(props: PhonePadProps): ReactNode {
     return null;
   })();
   const covered = sheet !== null;
+  const refusal = props.refusal !== null && (
+    <div className="flex min-w-0 flex-1 items-center gap-2 text-sm text-amber-900">
+      <p data-role="v3-rejection" role="alert" className="min-w-0 flex-1 break-words">
+        {props.refusal.text}
+      </p>
+      <button type="button" data-testid="pad-rejection-dismiss" onClick={props.refusal.onDismiss} className={`min-h-11 shrink-0 rounded-lg border border-amber-300 bg-white px-3 text-sm font-semibold text-amber-900 active:bg-amber-100 ${FOCUS_CLASS}`}>
+        {t("scorepad.rejection.dismiss")}
+      </button>
+    </div>
+  );
+  const lineRefusal = covered ? false : refusal;
 
   const undoKey = (className: string) => (
     <button key="undo" type="button" data-key="undo" disabled={covered || props.onUndo === null} onClick={props.onUndo ?? undefined} className={`${KEY_CLASS} ${LOOK_CLASS.control} ${className}`}>
@@ -288,18 +314,9 @@ export function PhonePad(props: PhonePadProps): ReactNode {
       )}
       <div
         data-role="phone-last"
-        className={`flex min-h-12 shrink-0 items-center gap-2 border-b px-3 py-0.5 text-sm ${props.refusal === null ? "border-slate-200 bg-white text-slate-700" : "border-amber-300 bg-amber-50 text-amber-900"}`}
+        className={`flex min-h-12 shrink-0 items-center gap-2 border-b px-3 py-0.5 text-sm ${lineRefusal ? "border-amber-300 bg-amber-50" : "border-slate-200 bg-white text-slate-700"}`}
       >
-        {props.refusal !== null ? (
-          <>
-            <p data-role="v3-rejection" role="alert" className="min-w-0 flex-1 break-words">
-              {props.refusal.text}
-            </p>
-            <button type="button" data-testid="pad-rejection-dismiss" onClick={props.refusal.onDismiss} className={`min-h-11 shrink-0 rounded-lg border border-amber-300 bg-white px-3 text-sm font-semibold text-amber-900 active:bg-amber-100 ${FOCUS_CLASS}`}>
-              {t("scorepad.rejection.dismiss")}
-            </button>
-          </>
-        ) : (
+        {lineRefusal || (
           <>
             <p aria-live="polite" className="line-clamp-2 min-w-0 flex-1 break-words">
               {props.last}
@@ -323,7 +340,11 @@ export function PhonePad(props: PhonePadProps): ReactNode {
         </div>
       )}
       {sheet !== null && (
-        <PhoneSheet title={sheet.title} onDismiss={sheet.onDismiss}>
+        <PhoneSheet
+          title={sheet.title}
+          onDismiss={sheet.onDismiss}
+          notice={refusal ? <div className="shrink-0 rounded-t-2xl border-b border-amber-300 bg-amber-50 px-4 py-2">{refusal}</div> : null}
+        >
           {sheet.body}
         </PhoneSheet>
       )}

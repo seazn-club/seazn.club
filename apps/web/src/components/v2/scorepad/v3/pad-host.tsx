@@ -2619,6 +2619,11 @@ export function PadHostV3(props: PadHostV3Props) {
     [padView, heldSubmit, props.skin, view, pipeline],
   );
 
+  const phone = padSkin.phoneBoard === undefined ? undefined : props.phone;
+  const phoneMode = usePhonePad();
+  /** Every entry this scorer recorded, with those from before a reload. With no phone pad, the pipeline's own set as it is. */
+  const ownEntries = useOwnEntries(phone !== undefined ? ownEntriesKey(props.fixtureId, props.identity) : null, pipeline.events, pipeline.ownEventIds);
+
   // The activity panel reads four fields; `voids` is what makes a row show
   // as cancelled (activity.tsx derives it by looking for some OTHER event
   // pointing back at this id, never a flag on the target itself).
@@ -2629,12 +2634,14 @@ export function PadHostV3(props: PadHostV3Props) {
   // The rows this pad may void: its own taps, and those the chrome was told about (`screenEntryIds`, task 10b). ONE set for the
   // ledger, the ribbon, the amend and the ending prompt, so they never answer differently about a row. Not the shared clock's:
   // `latestClockAnchor` asks which rows carry THIS pad's clock, and reads `ownEventIds` alone.
+  // On the phone pad its own taps are also those it remembers from before a reload, as they are for its Undo.
+  const ownTapIds = phoneMode === "phone" ? ownEntries : pipeline.ownEventIds;
   const voidableIds = useMemo<ReadonlySet<string>>(
     () =>
       props.screenEntryIds === undefined || props.screenEntryIds.size === 0
-        ? pipeline.ownEventIds
-        : new Set([...pipeline.ownEventIds, ...props.screenEntryIds]),
-    [pipeline.ownEventIds, props.screenEntryIds],
+        ? ownTapIds
+        : new Set([...ownTapIds, ...props.screenEntryIds]),
+    [ownTapIds, props.screenEntryIds],
   );
   const activityEvents = useMemo<ActivityEvent[]>(
     () =>
@@ -3105,10 +3112,6 @@ export function PadHostV3(props: PadHostV3Props) {
     voidableIds,
     props.identity.deviceLinkId,
   );
-  // The phone pad's Undo asks a different question (`phoneUndoTarget`), and only of entries this scorer recorded.
-  const phone = padSkin.phoneBoard === undefined ? undefined : props.phone;
-  const ownEntries = useOwnEntries(phone !== undefined ? ownEntriesKey(props.fixtureId, props.identity) : null, activityEvents, pipeline.ownEventIds);
-  const phoneMode = usePhonePad();
   // W2d T18 fix round 1 (m2): with a required question open, Take back cancels the question, never the event before it.
   const takeBack = takeBackAction(choosing !== null, undoTarget);
 
@@ -3432,6 +3435,7 @@ export function PadHostV3(props: PadHostV3Props) {
       pipeline.dismissRejection();
       setDispatchRefusal(null);
     };
+    // Not `ribbonUndoTarget`'s question, and only of entries this scorer recorded: never `voidableIds`, which has a court screen's too.
     const undoId = phoneUndoTarget(activityEvents, held?.id ?? null, ownEntries, props.identity.deviceLinkId);
     return (
       <div className="contents" style={sportThemeStyle(props.skin.key)} data-sport-theme={sportThemeAttr(props.skin.key)}>
@@ -3450,7 +3454,7 @@ export function PadHostV3(props: PadHostV3Props) {
           onOpenSheet={handleOpenSheet}
           onSelect={selectContext}
           above={rulesBanner || clockBar ? <>{rulesBanner}{clockBar}</> : null}
-          ending={endingPrompt === null ? null : { title: t("pad.ending.title", { side: sideNameOf(props.entrantNames, endingPrompt.side, t) }), body: endingBody }}
+          ending={endingPrompt === null ? null : { title: t("pad.ending.title", { side: sideNameOf(props.entrantNames, endingPrompt.side, t) }), body: endingBody, answerable: endingPrompt.canRecord || endingPrompt.canVoid }}
           choice={choiceSpec === null || !choiceBody ? null : { title: choiceSpec.title, body: choiceBody }}
           openSwapId={openSwapId}
           swap={swapBody || null}

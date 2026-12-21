@@ -10,12 +10,16 @@ import { FOCUSABLE_SELECTOR, nextTrapFocus } from "@/components/modal";
 export function PhoneSheet({
   title,
   onDismiss,
+  notice = null,
   children,
 }: {
   title: string;
   onDismiss: (() => void) | null;
+  /** Above everything else in the sheet, and never scrolled away: what the sheet would otherwise hide. */
+  notice?: ReactNode;
   children: ReactNode;
 }): ReactNode {
+  const hasNotice = notice !== null;
   const sheetRef = useRef<HTMLDivElement>(null);
   const onDismissRef = useRef(onDismiss);
   useEffect(() => {
@@ -25,11 +29,12 @@ export function PhoneSheet({
   const [opener] = useState<Element | null>(() => (typeof document === "undefined" ? null : document.activeElement));
 
   // The sheet itself takes the focus, not its first control: a number field would bring the keyboard up over the question. Again on
-  // a new title, because one sheet can turn into another (More into the action it opens) and take the focused button away.
+  // a new title, because one sheet can turn into another (More into the action it opens) and take the focused button away. A notice
+  // takes its own button away in the same manner.
   useEffect(() => {
     const sheet = sheetRef.current;
     if (sheet !== null && !sheet.contains(document.activeElement)) sheet.focus();
-  }, [title]);
+  }, [title, hasNotice]);
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
@@ -69,6 +74,7 @@ export function PhoneSheet({
         // `starting:` slides it in and leaves no transform behind. One that stayed would become the frame of anything `fixed` inside.
         className="relative flex max-h-[min(88dvh,100%)] flex-col rounded-t-2xl bg-white pb-[env(safe-area-inset-bottom)] shadow-2xl outline-none transition-transform duration-200 ease-out starting:translate-y-full motion-reduce:transition-none"
       >
+        {notice}
         {onDismiss !== null && <h2 className="shrink-0 break-words px-4 pt-4 text-base font-semibold leading-snug text-slate-900">{title}</h2>}
         {/* The pad's own sheets draw themselves as cards. Here the sheet is the card. */}
         <div className="min-h-0 overflow-y-auto overscroll-contain pt-1 [&>.rounded-2xl]:rounded-none [&>.rounded-2xl]:border-0 [&>.rounded-2xl]:shadow-none">

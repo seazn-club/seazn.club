@@ -1,7 +1,7 @@
 // The phone pad's frame and the host's branch to it. Everything goes through the REAL host (queue, transport, fold, holds), on the
 // generic module with a small skin of its own, so nothing here depends on a sport that has a phone board. The host hands `PhonePad`
 // its props; the markup is what a scorer's phone draws from them.
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createElement, type ReactElement, type ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import type { EventEnvelope } from "@seazn/engine/core";
@@ -145,6 +145,23 @@ function mountPad(props: PhonePadProps) {
   undo.push(() => island.unmount());
   return { island, html: () => renderToStaticMarkup(island.tree()[0] as ReactElement), props: (type: unknown) => propsOf(island.tree().find((e) => e.type === type)!) };
 }
+
+/** The sports whose rules let a sanction end the match, from the engine's own declaration. Each fills in an empty config. */
+const DECLARING = builtinModules.filter((m) => (m.sanctionEnding?.endLevels.length ?? 0) > 0);
+/** The host over a ledger whose last entry, `e-2`, is such a sanction, so the ending prompt is up. */
+function endingProps(m: (typeof DECLARING)[number], over: Partial<PadHostV3Props> = {}): Partial<PadHostV3Props> {
+  const sport = resolveModuleClient(m.key, m.version);
+  const { eventType, endLevels } = m.sanctionEnding!;
+  return {
+    module: sport,
+    cfg: sport.configSchema.parse({}),
+    skin: { ...resolvePad(m.key, (key, vars) => en(key as MessageKey, vars)), phoneBoard: () => ({ ...BOARD, rows: BOARD.rows.slice(2) }) },
+    initialEvents: [START, env(2, eventType, { by: HOME, level: endLevels[0] })],
+    ...over,
+  };
+}
+const EVERY_ENDING = DECLARING.map((m) => [m.key, m] as const);
+it("rig: the engine declares sports whose sanction ends the match", () => expect(EVERY_ENDING.length).toBeGreaterThan(1));
 
 /** Every key drawn: its id, its text and whether it can be tapped. */
 function keysOf(html: string): Record<string, { text: string; disabled: boolean }> {
@@ -299,7 +316,7 @@ describe("sheets", () => {
   it("a required question and an ending cannot be dismissed from outside; the ending goes first", () => {
     const base = mountHost().pad();
     const question = { title: "Which card?", body: <p>Question body</p> };
-    const ending = { title: "Record the ending", body: <p>Ending body</p> };
+    const ending = { title: "Record the ending", body: <p>Ending body</p>, answerable: true };
     const both = mountPad({ ...base, ending, choice: question });
     expect(both.html()).toContain("Ending body");
     expect(both.html()).not.toContain("Question body");
@@ -311,31 +328,122 @@ describe("sheets", () => {
   });
 });
 
-describe("Undo after a reload", () => {
-  afterEach(() => vi.unstubAllGlobals());
+describe("a refusal while a sheet is open", () => {
+  const alerts = (html: string) => html.match(/role="alert"/g)?.length ?? 0;
 
-  it("takes back this scorer's sent entry, which the pad remembers for this link and no other", async () => {
-    const store = new Map<string, string>();
+  it.each(EVERY_ENDING)("%s: a refused ending says why inside the prompt that comes back, with Dismiss, and nowhere else", async (_key, m) => {
+    const { pad, html } = mountHost(endingProps(m), true);
+    await settle();
+    expect(alerts(html())).toBe(0);
+    (propsOf(pad().ending!.body as ReactElement).onRecord as () => void)();
+    await settle();
+    const sheet = section(html(), "phone-sheet");
+    expect(sheet, "the prompt is back").toContain('data-testid="pad-ending-record"');
+    expect(sheet).toContain('role="alert"');
+    expect(sheet).toContain(renderToStaticMarkup(<>{pad().refusal!.text}</>));
+    expect(sheet).toContain(en("scorepad.rejection.dismiss"));
+    expect(alerts(html()), "drawn once").toBe(1);
+    pad().refusal!.onDismiss();
+    expect(alerts(html())).toBe(0);
+    expect(html()).toContain('data-testid="pad-ending-record"');
+  });
+
+  it("the Match menu shows it too, and it goes back to the last-tap line when the menu closes", () => {
+    const pad = mountPad({ ...mountHost().pad(), refusal: { text: "Refused for a reason", onDismiss: () => {} } });
+    expect(section(pad.html(), "phone-last")).toContain("Refused for a reason");
+    (pad.props(PhoneShell).onMenu as () => void)();
+    expect(section(pad.html(), "phone-sheet")).toContain("Refused for a reason");
+    expect(alerts(pad.html())).toBe(1);
+    (pad.props(PhoneSheet).onDismiss as () => void)();
+    expect(section(pad.html(), "phone-last")).toContain("Refused for a reason");
+    expect(alerts(pad.html())).toBe(1);
+  });
+});
+
+describe("an ending this scorer can neither record nor void", () => {
+  it.each(EVERY_ENDING)("%s: the prompt has a button to the Match menu, and closing the menu returns to the prompt", (_key, m) => {
+    // A court screen's scan never records an ending, and this one did not record the sanction either.
+    const pad = mountPad(mountHost(endingProps(m, { screenScan: true })).pad());
+    const prompt = pad.html();
+    expect(section(prompt, "phone-sheet")).toContain(renderToStaticMarkup(<>{en("pad.ending.body.screen.neither")}</>));
+    const way = pad.island.tree().find((e) => propsOf(e)["data-role"] === "phone-ending-menu")!;
+    (propsOf(way).onClick as () => void)();
+    expect(section(pad.html(), "phone-sheet")).toContain('data-role="v3-activity"');
+    (pad.props(PhoneSheet).onDismiss as () => void)();
+    expect(pad.html()).toBe(prompt);
+  });
+
+  it.each(EVERY_ENDING)("%s: a prompt with an answer of its own has no such button", (_key, m) => {
+    const html = mountHost(endingProps(m)).html();
+    expect(html).toContain('data-testid="pad-ending-record"');
+    expect(html).not.toContain('data-role="phone-ending-menu"');
+  });
+});
+
+describe("after a reload", () => {
+  const POINT = env(2, "generic.score", { by: HOME, points: 1 });
+  const store = new Map<string, string>();
+  const remember = (id: string) => store.set(ownEntriesKey("fx-1", { recordedBy: null, deviceLinkId: "dl-1" })!, JSON.stringify([id]));
+  beforeEach(() => {
+    store.clear();
     vi.stubGlobal("window", {
       localStorage: { getItem: (k: string) => store.get(k) ?? null, setItem: (k: string, v: string) => void store.set(k, v) },
       addEventListener: () => {},
       removeEventListener: () => {},
       matchMedia: () => ({ matches: false, addEventListener: () => {}, removeEventListener: () => {} }),
     });
-    const POINT = env(2, "generic.score", { by: HOME, points: 1 });
-    /** A fresh page over the ledger the server holds: the point is in it, and the pipeline does not know who sent it. */
-    const undoAfterReload = async (deviceLinkId: string) => {
-      const island = renderIsland(PadHostV3, hostProps({ initialEvents: [START, POINT], identity: { recordedBy: null, deviceLinkId } }), undefined, { clientMount: true });
-      await settle();
-      const { onUndo } = propsOf(island.tree().find((e) => e.type === PhonePad)!) as unknown as PhonePadProps;
-      island.unmount();
-      return onUndo;
-    };
-    expect(await undoAfterReload("dl-1"), "never recorded here").toBeNull();
-    store.set(ownEntriesKey("fx-1", { recordedBy: null, deviceLinkId: "dl-1" })!, JSON.stringify([POINT.id]));
-    expect(await undoAfterReload("dl-1")).not.toBeNull();
-    expect(await undoAfterReload("dl-2"), "another link's memory").toBeNull();
+  });
+  afterEach(() => vi.unstubAllGlobals());
+
+  /** A fresh page over the ledger the server holds: its entries are there, and the pipeline does not know who sent them. */
+  async function reloaded<T>(read: (tree: ReactElement[]) => T, over: Partial<PadHostV3Props> = {}): Promise<T> {
+    const island = renderIsland(PadHostV3, hostProps({ initialEvents: [START, POINT], queueDbName: `reload-${++n}`, ...over }), undefined, { clientMount: true });
+    await settle();
+    const answer = read(island.tree());
+    island.unmount();
+    return answer;
+  }
+  const phonePad = (tree: ReactElement[]) => propsOf(tree.find((e) => e.type === PhonePad)!) as unknown as PhonePadProps;
+  const VOID = 'data-role="v3-activity-void"';
+
+  it("Undo takes back this scorer's sent entry, which the pad remembers for this link and no other", async () => {
+    const undoOf = (deviceLinkId: string) => reloaded((tree) => phonePad(tree).onUndo, { identity: { recordedBy: null, deviceLinkId } });
+    expect(await undoOf("dl-1"), "never recorded here").toBeNull();
+    remember(POINT.id);
+    expect(await undoOf("dl-1")).not.toBeNull();
+    expect(await undoOf("dl-2"), "another link's memory").toBeNull();
     expect([...store.entries()].join(), "the link's token is never stored").not.toContain("dl_secret");
+  });
+
+  it("the phone pad's list and its ending prompt offer Void for that entry too", async () => {
+    const list = () => reloaded((tree) => renderToStaticMarkup(<>{phonePad(tree).activity(() => {})}</>));
+    expect(await list(), "never recorded here").not.toContain(VOID);
+    remember(POINT.id);
+    expect((await list()).split(VOID), "the point, and not the start of the match").toHaveLength(2);
+    for (const m of DECLARING) {
+      const prompt = () => reloaded((tree) => renderToStaticMarkup(<>{phonePad(tree).ending!.body}</>), endingProps(m));
+      store.clear();
+      expect(await prompt(), m.key).not.toContain('data-testid="pad-ending-void"');
+      remember("e-2");
+      expect(await prompt(), m.key).toContain('data-testid="pad-ending-void"');
+    }
+  });
+
+  it("today's pad does not use the memory: its markup is the same with and without it", async () => {
+    const cases: Partial<PadHostV3Props>[] = [{}, ...DECLARING.map((m) => endingProps(m))];
+    for (const width of ["wide", "unknown"] as const) {
+      mode = width;
+      for (const over of cases) {
+        const today = () => reloaded((tree) => renderToStaticMarkup(tree[0]!), over);
+        store.clear();
+        const without = await today();
+        remember("e-2");
+        const label = `${width} ${over.module?.key ?? "generic"}`;
+        expect(without, `${label}: today's pad, with its list`).toMatch(/data-role="pad-v3"[\s\S]*data-role="v3-activity-row"/);
+        expect(without, label).not.toContain(VOID);
+        expect(await today(), label).toBe(without);
+      }
+    }
   });
 });
 
