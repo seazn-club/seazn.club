@@ -226,6 +226,7 @@ const SCHEDULE_CONFIG_KEYS = new Set([
   "startAt",
   "endAt",
   "matchMinutes",
+  "stageMatchMinutes",
   "gapMinutes",
   "courts",
   "perEntrantMinRest",

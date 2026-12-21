@@ -780,6 +780,10 @@ const UNMODELLED_TOP_LEVEL: readonly { key: string; why: string }[] = [
     why: "gapMinutes is a spacing preference and not an occupancy claim — court occupancy is judged on [start, start + matchMinutes) and design §3.3's rule list has no gap rule, so the value is carried for the report and never checked",
   },
   {
+    key: "stageMatchMinutes",
+    why: "stageMatchMinutes gives a stage its own match length (stage id -> minutes); the bench board carries one matchMinutes per division and each fixture's end comes from the row's own endsAt, so the occupancy rules need no per-stage read",
+  },
+  {
     key: "roundMinutes",
     why: "roundMinutes sets where round r starts (startAt + (r-1)·roundMinutes, schemas.ts:1327) and the checker's round-order rules do not read it",
   },

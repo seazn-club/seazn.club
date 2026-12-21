@@ -1087,6 +1087,7 @@ describe("encodeConstraints", () => {
         startAt: "2027-06-01T08:00:00Z",
         endAt: "2027-06-03T20:00:00Z",
         matchMinutes: 45,
+        stageMatchMinutes: { "@stage-a": 20 },
         gapMinutes: 5,
         courts: ["@c-one"],
         perEntrantMinRest: 30,
