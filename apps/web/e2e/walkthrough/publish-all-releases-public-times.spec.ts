@@ -85,11 +85,11 @@ test.afterEach(closeOpenContexts);
 // The instants, and the zone they are read in
 // ---------------------------------------------------------------------------
 //
-// The division's own `tz` is PINNED rather than inherited, because both public
-// loaders resolve the zone as `coalesce(ss.tz, o.timezone, 'UTC')`
-// (`PutScheduleSettings.tz`'s own doc comment) — pinning it is what makes the
-// expected string derivable at all instead of a guess about a fresh org's
-// default.
+// The ORGANISATION's zone is PINNED: a division has no zone of its own (owner,
+// 2026-12-15), so the public loaders read `coalesce(o.timezone, 'UTC')` and a
+// `tz` sent with a division's schedule settings is accepted and ignored. A fresh
+// org has none, which reads as UTC; pinning it is what makes the expected string
+// derivable.
 //
 // Both kick-offs are chosen so the LOCAL hour differs from the UTC hour: in
 // June, Europe/London is BST (+1), so a spec that formatted in UTC — or a page
@@ -162,9 +162,9 @@ let rig: Rig;
 // Seeding
 // ---------------------------------------------------------------------------
 
-/** One division with two entrants, a generated league fixture, one court in its
- *  settings and a pinned zone — and NOT started, so it stays at `setup`, which
- *  is the whole precondition. `leagueFixtures` in the W2 kit starts the
+/** One division with two entrants, a generated league fixture and one court in
+ *  its settings — and NOT started, so it stays at `setup`, which is the whole
+ *  precondition. `leagueFixtures` in the W2 kit starts the
  *  division, which would move it out of `setup`; this deliberately does not. */
 async function unreleasedDivision(
   request: APIRequestContext,
@@ -207,21 +207,23 @@ async function unreleasedDivision(
 }
 
 /** Read-modify-write of a division's schedule settings. The PUT takes the WHOLE
- *  config, so anything not carried forward is erased; `tz` is sent on every
- *  call because it is tri-state and omitting it means "leave it alone". */
+ *  config, so anything not carried forward is erased. The read also says which
+ *  zone the division's times are read in (`tz`, the organisation's): asserted
+ *  here, so a zone that never took is named at seeding and not as a wrong time
+ *  on the public page. */
 async function putSettings(
   request: APIRequestContext,
   divisionId: string,
   edit: (config: Record<string, unknown>) => Record<string, unknown>,
 ): Promise<void> {
-  const read = await apiJson<{ config: Record<string, unknown> }>(
+  const read = await apiJson<{ config: Record<string, unknown>; tz: string }>(
     request,
     `/api/v1/divisions/${divisionId}/schedule-settings`,
   );
   expect(read.status, `read settings ${divisionId}`).toBe(200);
+  expect(read.data!.tz, `division ${divisionId} is not read in the organisation's zone`).toBe(TZ);
   const res = await apiJson(request, `/api/v1/divisions/${divisionId}/schedule-settings`, "PUT", {
     config: edit(read.data!.config),
-    tz: TZ,
   });
   expect(res.status, `save settings ${divisionId}: ${JSON.stringify(res.error)}`).toBe(200);
 }
@@ -262,6 +264,9 @@ test("an unreleased competition shows the public Time TBD under Unscheduled", as
   test.setTimeout(Math.max(FLOOR_MS, 24 * API_CALL_MS + 2 * STEP_MS));
 
   const org = await mintSpectatorOrg(request, { name: `Publish All ${TAG}`, plan: "pro" });
+  // The one zone every time below is read in, set where the product keeps it.
+  const zoned = await apiJson(request, `/api/orgs/${org.id}`, "PATCH", { timezone: TZ });
+  expect(zoned.status, `set the organisation's zone: ${JSON.stringify(zoned.error)}`).toBe(200);
   const comp = await publicCompetition(request, {
     name: `Release Weekend ${TAG}`,
     orgId: org.id,
@@ -402,7 +407,7 @@ test("Publish all gives the public a real kick-off time, and a blocked division 
   // --- the spectator, again -------------------------------------------------
   // The assertion the whole file exists for. The expected string is DERIVED:
   // the product's own `fmtPublicTime` over the instant that was seeded, in the
-  // zone the division was pinned to — never a literal typed in here, which
+  // zone the organisation was pinned to — never a literal typed in here, which
   // would stop moving the day the formatter's options do.
   const expectedTime = fmtPublicTime("en", TZ, KICKOFF_A);
   expect(expectedTime, "a kick-off that formats to nothing proves nothing").toMatch(/^\d{2}:\d{2}$/);
