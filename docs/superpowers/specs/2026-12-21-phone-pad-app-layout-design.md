@@ -1,6 +1,6 @@
 # Phone pad: app-style scoring in a mobile browser
 
-**Status:** builder-checked against the code 2026-12-21; awaiting owner approval. Layouts picked by the owner 2026-12-21 (cricket option A, badminton option A).
+**Status:** approved by the owner 2026-12-21, including the designer's calls on start, result, undo, toss, picks and Other runs. Layouts picked by the owner 2026-12-21 (cricket option A, badminton option A).
 **Mockups (layout and behaviour only; build with the house theme):**
 `~/seazn-artifacts/2026-12-21_phone-pad-cricket_ppc21a01/` (`index.html` cricket, `badminton.html` badminton), served at
 `http://127.0.0.1:8765/2026-12-21_phone-pad-cricket_ppc21a01/`.
