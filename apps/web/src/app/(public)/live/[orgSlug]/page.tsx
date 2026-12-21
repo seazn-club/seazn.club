@@ -86,9 +86,9 @@ export default async function OrgLandingPage({ params }: Props) {
   const data = await getPublicOrg(orgSlug);
   if (!data) notFound();
   // This route is ISR-cached (revalidate=30 above) — the capture fires on
-  // RENDER, not per viewer request, so it counts cache fills, not loads. A
-  // consented-traffic count of renders, never a total (captureServer no-ops
-  // without a PostHog key, and is consent-gated).
+  // RENDER, not per viewer request, so it counts cache fills, not loads or
+  // people. captureServer no-ops without a PostHog key; it asks no cookie
+  // consent, and no viewer is identified (the org is the distinct id).
   await captureServer({
     event: EVENTS.PUBLIC_PROFILE_VIEWED,
     distinctId: `org:${data.org.id}`,

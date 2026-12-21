@@ -88,7 +88,7 @@ describe("captureServer and the quick match system org (D11)", () => {
 
 describe("captureServer's client", () => {
   // Sign-in and the deciding scoring tap await the flush.
-  it("gives up after 3 s with no retry, so a PostHog outage cannot hold the request", async () => {
+  it("is built with a 3 s timeout per request and no retry", async () => {
     const { captureServer } = await import("@/lib/posthog-server");
     const { EVENTS } = await import("@/lib/analytics-events");
     await captureServer({ event: EVENTS.USER_SIGNED_UP, distinctId: randomUUID() });

@@ -55,7 +55,7 @@ export const EVENTS = {
   COMPETITION_MADE_PUBLIC: "competition_made_public",
   EMBED_RENDERED: "embed_rendered",
   /** A public org profile was rendered. Distribution baseline (entitlements
-   *  v18 item 0) — consent-gated, so a consented-traffic count, not a total. */
+   *  v18 item 0) — server-sent with no cookie consent; counts page renders (cache fills), not visitors. */
   PUBLIC_PROFILE_VIEWED: "public_profile_viewed",
   /** An auto-draft was GENERATED. Distinct from post_published{auto:true},
    *  which only fires once a human publishes that draft. */
