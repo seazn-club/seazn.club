@@ -24,11 +24,9 @@ const UI_EN: Record<string, string> = JSON.parse(
  * exactly the defect a console-side assertion cannot see.
  *
  * Fresh org, deliberately. The walkthrough project's storageState is the shared
- * PRO org, and the Players tab renders only the OLDEST 200 persons
- * (`PlayersTab` in src/app/directory/page.tsx passes `limit: 200`; `listPersons`
- * orders by `created_at, id` ascending) — so a person created late in a shared
- * org is not on the page at all, and every assertion below would pass or fail
- * on who else ran first.
+ * PRO org, and the Players tab shows one page of 25 in name order
+ * (`listPersonsForConsole`) — so in a shared org which page a person lands on
+ * depends on who else ran first, and so would every assertion below.
  */
 test.use({ storageState: { cookies: [], origins: [] } });
 
@@ -83,15 +81,19 @@ const queue = (page: Page) => page.getByRole("region", { name: "Possible duplica
  * instead of asserting anything. Counting first also makes a silently-refused
  * submit a red here rather than a confusing `null` id below.
  *
- * `nth(before)` is the row this call created because `listPersons` orders by
- * `created_at, id` ASCENDING — the newest matching row is always last.
+ * The new row is the one whose id was not there before. Its PLACE says nothing:
+ * the list is in name order, and among people of one name in id order, which is
+ * random.
  */
 async function addPerson(
   page: Page,
   opts: { name: string; dob?: string },
 ): Promise<string> {
   const rows = roster(page).getByRole("row", { name: new RegExp(escapeRe(opts.name)) });
-  const before = await rows.count();
+  const idsOnScreen = () =>
+    rows.locator("[data-merge-pick]").evaluateAll((els) => els.map((el) => el.getAttribute("data-merge-pick")!));
+  const known = await idsOnScreen();
+  const before = known.length;
 
   await page.getByLabel("Full name").fill(opts.name);
   if (opts.dob) await page.getByLabel("DOB (eligibility only)").fill(opts.dob);
@@ -104,9 +106,9 @@ async function addPerson(
     })
     .toBe(before + 1);
 
-  const id = await rows.nth(before).locator("[data-merge-pick]").getAttribute("data-merge-pick");
-  if (!id) throw new Error(`no person id on the row for "${opts.name}"`);
-  return id;
+  const fresh = (await idsOnScreen()).filter((id) => !known.includes(id));
+  if (fresh.length !== 1) throw new Error(`expected one new row for "${opts.name}", found ${fresh.length}`);
+  return fresh[0]!;
 }
 
 function escapeRe(s: string): string {

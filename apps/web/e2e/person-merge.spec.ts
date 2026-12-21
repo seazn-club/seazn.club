@@ -12,9 +12,9 @@ import { loginUi, activeOrg, apiJson, failOnNativeDialog } from "./helpers";
  * asserted as something a human can read rather than as a column value.
  *
  * Own empty storageState + `loginUi` + a fresh org, deliberately: the shared Pro
- * org accumulates hundreds of persons across a run and the roster page loads
- * only the oldest 200 (`listPersons` is `order by created_at`), so a pair
- * created late in a shared org can be genuinely correct and simply off the page.
+ * org accumulates hundreds of persons across a run and the roster shows one page
+ * of 25 in name order, so a pair created in a shared org can be genuinely correct
+ * and simply on another page.
  * A fresh org also makes the queue's own count assertable — in a borrowed org
  * "a candidate is listed" cannot distinguish mine from somebody else's.
  */

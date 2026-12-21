@@ -148,13 +148,11 @@ export async function waitForCourtRow(page: Page, venueName: string, courtName: 
  *
  * Every directory spec needs one. The walkthrough project's storageState is
  * e2e/.auth/pro.json — one PRO org shared with every other spec in the leg —
- * and the Players tab renders only the OLDEST 200 persons (`PlayersTab` in
- * src/app/directory/page.tsx calls `listPersons` with `limit: 200`, and
- * `listPersons` — src/server/usecases/persons.ts — orders by `created_at, id`
- * ASCENDING). Symbols rather than line numbers on purpose: a line pin goes
- * stale across branches, and this one already had. So a person created late in a
- * shared org is not merely hard to count, it is not on the page, and a
- * "no duplicate was suggested" assertion passes for the wrong reason.
+ * and the Players tab shows ONE PAGE of its people, 25 by default, in name
+ * order (`listPersonsForConsole`, src/server/usecases/persons.ts). So in a
+ * shared org a person a spec creates is usually on some other page, the totals
+ * and the duplicate queue are everybody's, and a "no duplicate was suggested"
+ * assertion passes for the wrong reason.
  *
  * A fresh org also arrives on the COMMUNITY plan for free: createOrgForUser
  * (lib/auth.ts:303) inserts plan_key 'community' and stamps the new

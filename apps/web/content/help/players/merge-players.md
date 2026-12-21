@@ -38,7 +38,8 @@ Under **Public visibility**, the dialog shows **Name** and **Photo** for both re
 You can merge two records the panel did not list, for example two with different dates of birth.
 
 1. In **Directory**, **Players**, choose **Merge…** on the record you want to merge in. The page reads **Merging** and the name, then **into… pick the player to keep below.**
-2. On the record to keep, choose **Keep this one**. The same dialog opens.
+2. Find the record to keep. You can search for it or turn the page. The player you picked stays picked until you choose **cancel**.
+3. On the record to keep, choose **Keep this one**. The same dialog opens.
 
 If the two records give different dates of birth, the dialog says **These records give different dates of birth, so this pair is never suggested. Merge it only if you know they are the same person.** It adds a second tickbox, **I know the dates of birth differ and want to merge anyway.** Both tickboxes must be ticked. Use it for a mistyped year.
 

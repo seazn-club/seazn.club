@@ -192,9 +192,9 @@ test("a name typed and then Save roster clicked straight away: both are saved", 
 // A player renamed from the directory's ✎ (owner design A, 2026-09-22), and
 // what the organiser then sees on the entrants tab.
 //
-// A FRESH org, deliberately. The Players tab lists only an org's OLDEST 200
-// people (directory-kit's `freshOrg` explains), and the shared PRO org has far
-// more than that, so a player created here would never be on the page.
+// A FRESH org, deliberately. The Players tab shows one page of 25 in name order
+// (directory-kit's `freshOrg` explains), and the shared PRO org has far more
+// people than that, so a player created here would usually be on another page.
 test.describe("a player renamed from the directory", () => {
   test.use({ storageState: { cookies: [], origins: [] } });
 
