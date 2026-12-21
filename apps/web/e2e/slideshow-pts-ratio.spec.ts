@@ -46,11 +46,12 @@ const L = {
   points: enUi["slideshow.col.points"],
   pointRatio: enUi["slideshow.col.pointRatio"],
 };
-/** The header a slide had before the column existed (the generic division, no result yet), then a badminton board's with
- *  it. Neither table holds a draw, so neither prints D: the board's D is the public table's, a row holding a draw
- *  (export review I2, round 2, 2026-10-28). */
+/** A badminton board's header with the ratio column. The board's D is the public table's (export review I2, round 2,
+ *  2026-10-28): P2 #218, D wherever the stage can reach a draw, from the first table on. A badminton match cannot end level,
+ *  so its board prints none; the generic division's score variant can, so its board prints D before any draw. */
 const HEADER = ["#", L.entrant, L.played, L.won, L.lost, L.points];
 const HEADER_WITH_RATIO = [...HEADER, L.pointRatio];
+const GENERIC_HEADER = ["#", L.entrant, L.played, L.won, L.drawn, L.lost, L.points];
 
 /** One API round trip against a local production build, with headroom. */
 const API_CALL_MS = 1_500;
@@ -191,10 +192,10 @@ test.describe("organiser slideshow: the standings slide's Pts ratio column", () 
 
     // The table IS on screen — its header and both rows — so the absence below
     // is the cascade's, not an unhydrated or empty board.
-    expect(table.header).toEqual(HEADER);
+    expect(table.header).toEqual(GENERIC_HEADER);
     expect(Object.keys(table.rows).sort()).toEqual(["North", "South"]);
     for (const [name, { texts: cells }] of Object.entries(table.rows)) {
-      expect(cells, `${name}'s cells: rank, entrant, P, W, L, Pts`).toHaveLength(HEADER.length);
+      expect(cells, `${name}'s cells: rank, entrant, P, W, D, L, Pts`).toHaveLength(GENERIC_HEADER.length);
     }
     expect(table.header).not.toContain(L.pointRatio);
   });
