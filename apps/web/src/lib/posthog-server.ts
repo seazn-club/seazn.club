@@ -20,7 +20,9 @@ function getClient(): PostHog | null {
   if (!client) {
     // flushAt:1 / flushInterval:0 → send immediately. Server invocations are
     // short-lived, so we can't rely on a background flush timer.
-    client = new PostHog(KEY, { host: HOST, flushAt: 1, flushInterval: 0 });
+    // Capture is awaited on sign-in and on the deciding scoring tap, so a PostHog outage must not hold them for the
+    // SDK's default 10 s timeout and its retries.
+    client = new PostHog(KEY, { host: HOST, flushAt: 1, flushInterval: 0, requestTimeout: 3000, fetchRetryCount: 0 });
   }
   return client;
 }

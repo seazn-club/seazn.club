@@ -28,7 +28,9 @@ vi.stubEnv("DEVICE_LINK_KEK", randomBytes(32).toString("hex")); // every quick m
 
 import { sql } from "@/lib/db";
 import { markOnboardingDone } from "@/lib/activation";
-import { createOrgForUser, createSession } from "@/lib/auth";
+import { createOrgForUser, createSession, ensureActiveOrg } from "@/lib/auth";
+import { consumeFunnelDraft, createFromDraft, createFunnelDraft } from "@/lib/funnel";
+import { POST as createOrgRoute } from "@/app/api/orgs/route";
 import { QUICK_MATCH_SYSTEM_ORG_ID, QUICK_MATCH_SYSTEM_USER_ID } from "@/lib/quick-match-constants";
 import { makeUser } from "@/server/usecases/__tests__/_seed";
 import { playWin } from "@/server/usecases/__tests__/_quick-match-results";
@@ -81,19 +83,47 @@ describe.skipIf(!HAS_DB)("user_signed_up: once per account, at its first real si
 });
 
 describe.skipIf(!HAS_DB)("organization_created", () => {
-  it("fires from createOrgForUser, on the new org's group, with no name or address; not under impersonation", async () => {
+  it("says manual from POST /api/orgs and auto when provisioned or claimed, with no name; not under impersonation", async () => {
     const staff = await makeUser("org-created-staff");
     const target = await makeUser("org-created-target");
     await createSession(target.id, { impersonatedBy: staff.id });
     await createOrgForUser(target.id, `Impersonated ${randomUUID().slice(0, 8)}`);
     expect(sent("organization_created")).toEqual([]);
-    h.jar.clear();
 
-    const user = await makeUser("org-created");
-    const name = `Riverside ${randomUUID().slice(0, 8)}`;
-    const org = await createOrgForUser(user.id, name);
+    /** One person's event: their new org's group, and how it came to be. */
+    const expected = async (userId: string, source: "auto" | "manual") => {
+      const [org] = await sql<{ id: string }[]>`select id from organizations where created_by = ${userId}`;
+      return { event: "organization_created", distinctId: userId, groups: { organization: org!.id }, properties: { source } };
+    };
+
+    // They name it themselves, on the real route.
+    const named = await makeUser("org-named");
+    h.jar.clear();
+    await createSession(named.id);
+    const res = await createOrgRoute(
+      new Request("http://localhost/api/orgs", {
+        method: "POST",
+        body: JSON.stringify({ name: `Riverside ${randomUUID().slice(0, 8)}` }),
+      }),
+    );
+    expect(res.status).toBeLessThan(300);
+
+    // Provisioned at sign-in.
+    const provisioned = await makeUser("org-provisioned");
+    h.jar.clear();
+    await ensureActiveOrg(provisioned.id);
+
+    // Claimed from the public funnel, named from its template.
+    const claimant = await makeUser("org-claimed");
+    const payload = { name: `Claimed ${randomUUID().slice(0, 8)}`, sport: "Badminton", entrants: 4 };
+    const { token } = await createFunnelDraft(claimant.email, payload, sql, null);
+    h.jar.clear();
+    await createFromDraft(claimant.id, (await consumeFunnelDraft(token))!);
+
     expect(sent("organization_created")).toEqual([
-      { event: "organization_created", distinctId: user.id, groups: { organization: org.id } },
+      await expected(named.id, "manual"),
+      await expected(provisioned.id, "auto"),
+      await expected(claimant.id, "auto"),
     ]);
   });
 });

@@ -13,8 +13,9 @@ export const EVENTS = {
   /** An account signed in for the first time (server, from `createSession`): once per account, never for a staff
    *  impersonation. No properties; the distinct id is the user id. The two events below are not sent under one either. */
   USER_SIGNED_UP: "user_signed_up",
-  /** A person created an organization (server, `createOrgForUser`, after the commit), on the org's group. No properties;
-   *  never the org's name. */
+  /** An organization was created (server, `createOrgForUser`, after the commit), on the org's group. Carries { source }:
+   *  "manual" when the person named it, "auto" when it was provisioned for them (first sign-in, or a funnel claim's
+   *  template name). Never the org's name. */
   ORGANIZATION_CREATED: "organization_created",
   /** The first-run wizard was marked done for the first time (server, `markOnboardingDone`), by finishing it or by
    *  reaching the dashboard. No properties. */

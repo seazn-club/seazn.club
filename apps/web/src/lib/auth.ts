@@ -372,7 +372,8 @@ export async function assertMayOwnAnotherOrg(userId: string): Promise<void> {
 export async function createOrgForUser(
   userId: string,
   name: string,
-  opts?: { revshareRefCode?: string | null },
+  /** `source` is `organization_created`'s: "auto" when the org is provisioned without the person naming it. */
+  opts?: { revshareRefCode?: string | null; source?: "auto" | "manual" },
 ): Promise<Organization> {
   // Revshare affiliate attribution: every caller gets it from the rs_ref cookie
   // (consumed here whether or not it ends up stamped); an explicit value, even
@@ -450,7 +451,12 @@ export async function createOrgForUser(
   await invalidateUserOrgs(userId);
   // A new org has a fresh id, so it is never the quick match system org (whose events `captureServer` drops).
   if (!(await isImpersonatedRequest())) {
-    await captureServer({ event: EVENTS.ORGANIZATION_CREATED, distinctId: userId, orgId: org.id });
+    await captureServer({
+      event: EVENTS.ORGANIZATION_CREATED,
+      distinctId: userId,
+      orgId: org.id,
+      properties: { source: opts?.source ?? "manual" },
+    });
   }
   return org;
 }
@@ -467,7 +473,7 @@ export async function ensureActiveOrg(userId: string): Promise<string> {
     if (target.id !== activeId) await setActiveOrgId(target.id);
     return target.id;
   }
-  const created = await createOrgForUser(userId, "My organization");
+  const created = await createOrgForUser(userId, "My organization", { source: "auto" });
   await setActiveOrgId(created.id);
   return created.id;
 }
