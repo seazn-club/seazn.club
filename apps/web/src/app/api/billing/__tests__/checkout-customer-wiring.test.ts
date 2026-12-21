@@ -13,6 +13,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } 
 import { randomUUID } from "node:crypto";
 import { fakeCheckoutStripe } from "./_fake-stripe-checkout";
 import { MEASURED_CUSTOMER_UPDATE } from "@/lib/__tests__/_measured-customer-update";
+import { lockDiscountRows } from "@/lib/__tests__/_discount-test-kit";
 
 const h = vi.hoisted(() => ({
   activeOrgId: null as string | null,
@@ -57,6 +58,7 @@ const json = (url: string, body: unknown) =>
 let fake: ReturnType<typeof fakeCheckoutStripe>;
 let orgId = "";
 let customerId = "";
+let releaseLock: () => Promise<void>;
 const compIds: string[] = [];
 const priorPrices: { key: string; col: "stripe_price_id_monthly" | "stripe_price_id_onetime"; prior: string | null }[] = [];
 
@@ -70,6 +72,8 @@ async function freshComp(): Promise<string> {
 
 beforeAll(async () => {
   if (!HAS_DB) return;
+  // The pass door quotes the global `discount.event_pass` row; a sale suite flipping it between two taps changes the parameters.
+  releaseLock = await lockDiscountRows();
   const [{ id: userId }] = await sql<{ id: string }[]>`
     insert into users (email, display_name, email_verified)
     values (${`wire-${uniq()}@test.local`}, 'Wire Buyer', true) returning id`;
@@ -106,6 +110,7 @@ afterAll(async () => {
   await sql`delete from subscriptions where id = ${h.billing.subscriptionId}`;
   await sql`delete from organizations where id = ${orgId}`;
   await sql`delete from users where id = ${h.user.id}`;
+  await releaseLock();
 });
 
 beforeEach(() => {
