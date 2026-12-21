@@ -339,17 +339,21 @@ function bigOf(view: PadHostView, state: BoardgameStateShape, side: Side): strin
 export const RESULT_HINT_KEY = "pad.boardgame.scorebug.result.hint";
 
 /** The colour each side plays, in words, or `null` with colours off. G9 #276: said on the name line of BOTH halves
- *  ("Ann · White" / "Bo · Black"), where the owner read "Home, Playing White" and "Away" before. */
+ *  ("White · Ann" / "Black · Bo"), where the owner read "Home, Playing White" and "Away" before. The STANDALONE word
+ *  (the tie-break panel's label, "Blancas"/"Blancs"), never `tiebreak.colour.*`, which is the sentence form a read-back
+ *  puts inside a sentence ("las blancas"). */
 function colourWordOf(state: BoardgameStateShape, side: Side, t: TFn): string | null {
   const white = whiteSideOf(state);
   if (white === null) return null;
-  return t(white === side ? "pad.boardgame.tiebreak.colour.white" : "pad.boardgame.tiebreak.colour.black");
+  return t(white === side ? "pad.boardgame.tiebreak.who.white" : "pad.boardgame.tiebreak.who.black");
 }
 
 function buildHalf(view: PadHostView, state: BoardgameStateShape, side: Side, t: TFn): ScorebugHalf {
   const players = onFieldPlayers(view.squads, side);
   const colour = colourWordOf(state, side, t);
-  const named = (name: string): WhoLine => ({ name: colour === null ? name : `${name} · ${colour}` });
+  // The colour goes BEFORE the name: the scorebug clamps a half's names to two lines on a phone (scorebug.tsx), so a long
+  // name would clip a colour said after it.
+  const named = (name: string): WhoLine => ({ name: colour === null ? name : `${colour} · ${name}` });
   const who: WhoLine[] =
     players.length > 0 ? players.map((member) => named(nameOf(view, member.personId, t))) : [named(t(SIDE_LABEL[side]))];
   // "live" only — a decisive result before the match starts, or after one

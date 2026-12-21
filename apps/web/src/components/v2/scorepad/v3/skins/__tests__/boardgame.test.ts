@@ -31,6 +31,9 @@ import { makeEnvelope } from "@seazn/engine/testkit";
 import { boardgamePadRules } from "@seazn/engine/pad";
 import { boardgame, BoardgameMethod } from "@seazn/engine/sports/boardgame";
 import uiEn from "@/dictionaries/en/ui.json";
+import uiEs from "@/dictionaries/es/ui.json";
+import uiFr from "@/dictionaries/fr/ui.json";
+import uiNl from "@/dictionaries/nl/ui.json";
 import { PAD_LABEL_KEYS } from "@/lib/scoring-vocab";
 import { foldClient } from "../../../module-client";
 import { dedicatedEventTypes, moreActions } from "../../pad-host";
@@ -297,24 +300,39 @@ describe("buildScorebug — the halves", () => {
 
 describe("buildScorebug — the colour on the name line (G9 #276)", () => {
   // The owner read "Home, Playing White" and "Away" on the two winner buttons: one colour said as a dot and a label nobody
-  // sees, the other said not at all. Each half now names its player and their colour, "Magnus Carlsen · White" and
-  // "Hikaru Nakamura · Black", once colours are known. The colour words are the dictionary's own.
-  const WHITE = "pad.boardgame.tiebreak.colour.white";
-  const BLACK = "pad.boardgame.tiebreak.colour.black";
+  // sees, the other said not at all. Each half now names its colour and its player, "White · Magnus Carlsen" and
+  // "Black · Hikaru Nakamura", once colours are known. The colour comes FIRST: the scorebug clamps the name block to two
+  // lines on a phone, so a long name would clip a colour said after it. The words are the dictionary's standalone ones
+  // (the tie-break panel's "White"/"Black" labels), never the sentence form the read-back uses ("las blancas").
+  const WHITE = "pad.boardgame.tiebreak.who.white";
+  const BLACK = "pad.boardgame.tiebreak.who.black";
+  const SENTENCE = { white: "pad.boardgame.tiebreak.colour.white", black: "pad.boardgame.tiebreak.colour.black" } as const;
+  const LOCALES = { en: uiEn, es: uiEs, fr: uiFr, nl: uiNl } as Record<string, Record<string, string>>;
 
   it("names both colours from the very first render when colours are on — init() defaults home to White", () => {
     const spec = buildScorebug(view({ cfg: DEFAULT_CFG }), t);
-    expect(spec.halves[0].who).toEqual([{ name: `Magnus Carlsen · ${WHITE}` }]);
-    expect(spec.halves[1].who).toEqual([{ name: `Hikaru Nakamura · ${BLACK}` }]);
+    expect(spec.halves[0].who).toEqual([{ name: `${WHITE} · Magnus Carlsen` }]);
+    expect(spec.halves[1].who).toEqual([{ name: `${BLACK} · Hikaru Nakamura` }]);
   });
 
-  it("reads in the dictionary's words: 'Magnus Carlsen · White' and 'Hikaru Nakamura · Black'", () => {
-    const en: TFn = (key) => (uiEn as Record<string, string>)[key] ?? key;
-    const spec = buildScorebug(view({ cfg: DEFAULT_CFG }), en);
-    expect(spec.halves.map((h) => h.who[0]?.name)).toEqual([
-      `Magnus Carlsen · ${uiEn[WHITE]}`,
-      `Hikaru Nakamura · ${uiEn[BLACK]}`,
-    ]);
+  it("reads in each locale's standalone colour word, before the name: 'White · Magnus Carlsen', 'Blancas · …', 'Blancs · …'", () => {
+    // Premise: in Spanish and French the standalone word is not the sentence form, so this test can tell them apart.
+    for (const lang of ["es", "fr"]) {
+      expect(LOCALES[lang]![WHITE], `${lang} premise`).not.toBe(LOCALES[lang]![SENTENCE.white]);
+      expect(LOCALES[lang]![BLACK], `${lang} premise`).not.toBe(LOCALES[lang]![SENTENCE.black]);
+    }
+    let checked = 0;
+    for (const [lang, dict] of Object.entries(LOCALES)) {
+      const tl: TFn = (key) => dict[key] ?? key;
+      expect(dict[WHITE], `${lang} has the word`).toMatch(/\p{L}/u);
+      const spec = buildScorebug(view({ cfg: DEFAULT_CFG }), tl);
+      expect(spec.halves.map((h) => h.who[0]?.name), lang).toEqual([
+        `${dict[WHITE]} · Magnus Carlsen`,
+        `${dict[BLACK]} · Hikaru Nakamura`,
+      ]);
+      checked++;
+    }
+    expect(checked).toBe(4);
   });
 
   it("says no colour on either half when this division plays without colours", () => {
@@ -324,7 +342,7 @@ describe("buildScorebug — the colour on the name line (G9 #276)", () => {
 
   it("swaps once a pairing card names AWAY White — reads the LIVE fold, not a frozen default", () => {
     const spec = buildScorebug(view({ events: stream(pairing({ white: "A" })) }), t);
-    expect(spec.halves.map((h) => h.who[0]?.name)).toEqual([`Magnus Carlsen · ${BLACK}`, `Hikaru Nakamura · ${WHITE}`]);
+    expect(spec.halves.map((h) => h.who[0]?.name)).toEqual([`${BLACK} · Magnus Carlsen`, `${WHITE} · Hikaru Nakamura`]);
   });
 });
 
