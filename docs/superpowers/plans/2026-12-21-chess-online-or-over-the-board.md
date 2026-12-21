@@ -13,6 +13,7 @@
 ## Global Constraints
 
 - Worktree `/Users/ashokhein/github/seazn.club-worktrees/chess-v3`, branch `feat/chess-v3`. `cd` there in every command.
+- The type is locked once a division is created (owner, 2026-12-21).
 - No migration, no new sport key, no change to pairing, standings, results, credits, pricing or Lichess play.
 - Only chess (`boardgame`) gets a tag. Unknown mode means no tag, never "Over the board".
 - Words, English: `Online`, `Over the board`, `Players meet at a venue`, `Seazn board, Lichess account needed`. Every new key goes in all four dictionaries (en, es, fr, nl), then regenerate the keys.
@@ -28,7 +29,7 @@
 2. An online division whose club is no longer offered Online Chess: registration `online_play` is false, the tag still says Online (Task 2).
 3. A cached hub document without the new field: no tag, page renders (Task 2).
 4. League picked, then the Online tile: the format moves to one that can run online, with no dead end at step 3 (Task 4).
-5. A long division name on a 320px match card: name, tag and time stay readable, no horizontal scroll (Task 5).
+5. A long division name on a 320px match card: name, tag and time stay readable, no horizontal scroll (Task 6).
 
 ## Files
 
@@ -40,7 +41,8 @@
 | `server/public-site/competition-hub{-schema,}.ts` | mode on each hub match |
 | `server/usecases/registrations/settings.ts`, `server/api-v1/schemas/registration.ts` | mode on each registration division |
 | `components/v2/desk/division-ledger.tsx`, competition and division `page.tsx`, `components/public-site/matches-hub/match-card.tsx`, `components/public-site/register/division-card.tsx` | draw the tag |
-| `components/v2/division-builder.tsx`, `components/v2/rules/division-rules-strip.tsx` | tiles; no dropdown in the draft |
+| `components/v2/division-builder.tsx`, `components/v2/rules/division-rules-strip.tsx` | tiles; no dropdown |
+| `server/usecases/divisions/patch.ts` | refuses a type change |
 
 ---
 
@@ -116,11 +118,31 @@ Tag test: render each mode with `renderToStaticMarkup`; the label text and `data
   - Choosing a chess tile from another sport runs `selectSport("boardgame")`, then sets `onlinePlay`. Moving between chess tiles changes `onlinePlay` only, and clears `templatePicked` when `templateRefusedOnline(template)`.
   - While online, `openingTemplate` must also skip the templates `templateRefusedOnline` refuses. Move the `onlinePlay` state above it.
   - Show `PlayModeTag` at the top of steps 2 and 3 for chess.
-- [ ] **Step 4: Remove the dropdown from the draft strip.** When `draft` is set, do not draw the `division-online-play` select, its help or its refused note. Keep the camera control and everything else that follows it. The saved strip on an existing division is unchanged.
-- [ ] **Step 5: Check the hint against the code.** Read what the saved strip and `divisions/patch.ts` refuse when `onlinePlay` changes after matches are played and after a round opens. For clubs offered Online Chess, use "The sport can't change after you create the division. For chess, you can switch between online and over the board later in Division rules, while those rules can still be changed." If the code makes that false, write the true sentence and report it.
+- [ ] **Step 4: Remove the dropdown from the draft strip.** When `draft` is set, do not draw the `division-online-play` select, its help or its refused note. Keep the camera control and everything else that follows it. The saved strip on an existing division is Task 5's.
+- [ ] **Step 5: Change the hint** for clubs offered Online Chess to "The sport can't change after you create the division. For chess, that includes online or over the board." Other clubs keep `divBuilder.sportFixed` as it is.
 - [ ] **Step 6: Run the new file and every updated test; expect pass. Commit** `feat(chess): pick online or over the board with the sport`.
 
-### Task 5: Public surfaces
+### Task 5: The type is locked after creation
+
+Owner ruling 2026-12-21. See the spec section "The type is locked at creation".
+
+**Files:** Modify `server/usecases/divisions/patch.ts`, `server/usecases/online-package/{size,refund,events,index}.ts` (only what existed for switching), `components/v2/rules/division-rules-strip.tsx`, the four `ui.json`, OpenAPI if the error is documented there. Test: create `server/usecases/divisions/__tests__/online-play-locked.test.ts` (follow where the folder's existing DB tests live); update the tests and `e2e/division-settings.spec.ts`, `e2e/mobile/rules-panels.spec.ts` cases that switch an existing division.
+
+**Interfaces — Produces:** `HttpError(422, ..., "ONLINE_PLAY_LOCKED")`.
+
+- [ ] **Step 1: Write the failing server tests**
+  - Off to `"lichess"`, and `"lichess"` to `"off"` or `null`: 422 `ONLINE_PLAY_LOCKED`; the stored config, package row and credit balance are unchanged.
+  - Re-sending the stored value together with another allowed change: accepted, and the other change is saved.
+  - A save that does not name `onlinePlay`: the stored type is kept.
+  - Deleting a paid, unopened online division still returns its credits (keep the existing test green).
+- [ ] **Step 2: Run them; expect failures.**
+- [ ] **Step 3: Implement the refusal** where the stored config is read under the write's lock, before any package or flag work. Compare normalised modes, so `null`, absent and `"off"` are equal.
+- [ ] **Step 4: Remove what can no longer run:** the switch-on checks and the switch-off refund in the patch path, the strip's dropdown and its confirm dialog on an existing division, and their dictionary keys in all four languages. Changing the size of an unpaid or unfrozen package, and the refund on delete, must keep working. Keep the missing-link warnings for an online division.
+- [ ] **Step 5: Reword the two `danger.archiveOnline.*` messages:** archiving does not return the credits; deleting the division before a round opens does. Confirm that against `divisions/lifecycle.ts` first.
+- [ ] **Step 6: Tests that switch an existing division** now create it with the type they need. Remove a case only when switching was its whole subject, and list each removal in the report.
+- [ ] **Step 7: Run every touched unit test; expect pass. Commit** `feat(chess): online or over the board is fixed at creation`.
+
+### Task 6: Public surfaces
 
 **Files:** Modify `components/public-site/matches-hub/match-card.tsx`, `components/public-site/register/division-card.tsx`. Test: `components/public-site/__tests__/match-card.test.tsx` and `components/public-site/register/__tests__/division-card.test.tsx`.
 
@@ -131,17 +153,17 @@ Tag test: render each mode with `renderToStaticMarkup`; the label text and `data
   - Without `playMode`, or with `showDivision={false}`: no tag, and `aria-describedby` is exactly as before.
   - Registration card: `play_mode` draws the matching tag in the badge row; `null` draws none; the existing online note is still there when `online_play` is true.
 - [ ] **Step 2: Run them; expect failures.**
-- [ ] **Step 3: Implement.** Use `compact` on the match card, so phones show the icon and md and up shows the words. The registration card always shows the words.
+- [ ] **Step 3: Implement.** Add `"playMode."` to `HUB_DICT_PREFIXES` in `lib/hub-dict.ts`, or the client card prints the raw key; give the `hub-dict.test.tsx` rig a match with a mode. Use `compact` on the match card, so phones show the icon and md and up shows the words. The registration card always shows the words.
 - [ ] **Step 4: Run the tests; expect pass. Commit** `feat(chess): public pages show the play mode`.
 
-### Task 6: Browser proof, help and sign-off
+### Task 7: Browser proof, help and sign-off
 
-**Files:** Modify `apps/web/e2e/walkthrough/division-builder.spec.ts` (around line 836) and any other spec that uses the dropdown **inside the builder**; `apps/web/content/help/getting-started/add-a-division.md`; `apps/web/content/help/sports/chess.md`. Specs that use the dropdown on an existing division stay as they are.
+**Files:** Modify `apps/web/e2e/walkthrough/division-builder.spec.ts` (around line 836) and any other spec that uses the dropdown **inside the builder**; `apps/web/content/help/getting-started/add-a-division.md`; `apps/web/content/help/sports/chess.md`. Specs that switched an existing division were changed in Task 5; run them here.
 
 - [ ] **Step 1: Extend the walkthrough.** Through the browser, create one online and one over-the-board chess division. Assert the stored `config.onlinePlay` of each, then the tag on the competition page, division page, public match card and registration card. Leave the online division without a registration panel for the match card check, then add one for the registration check.
 - [ ] **Step 2: Bring up a server with `seazn-env up --server` (run in the background) and run only the changed specs.** Follow the `seazn-local-env` skill. Paste the counts.
 - [ ] **Step 3: Capture every surface at 320, 768 and 1280,** with a 43-character division name, and the builder and match card in all four languages. Check for horizontal scroll and that the images differ. Put them in a new `~/seazn-artifacts/2026-12-21_chess-play-mode-signoff_cpm01/` page, not in the repo.
-- [ ] **Step 4: Load the `docs-follow-product` skill** and update the two help pages. Sweep the blog and marketing copy for the old step 3 dropdown; record what is unaffected for the PR body.
+- [ ] **Step 4: Load the `docs-follow-product` skill** and update the two help pages, plus `divisions/settings.md` (its Online play section) and the refund paragraphs in `sports/chess.md` that mention switching off. Sweep the blog and marketing copy for the old step 3 dropdown; record what is unaffected for the PR body.
 - [ ] **Step 5: Commit** `docs(chess): help and walkthrough for the two chess types`.
 
 ## After the tasks

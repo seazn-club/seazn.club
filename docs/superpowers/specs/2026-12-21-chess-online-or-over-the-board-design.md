@@ -19,7 +19,7 @@ formats, and Review names the type only when it is online. After creation, both 
 ## Non-goals
 
 - No new sport key, migration, or change to pairing, standings, results, credits, pricing or Lichess play.
-- No change to which divisions may switch type after creation, or to refunds.
+- No change to refund amounts or to when a package freezes.
 - No tag for any sport other than chess.
 
 **Anti-goal:** a tag that says "Over the board" on a division that is played online. A wrong tag is worse than none.
@@ -45,7 +45,20 @@ formats, and Review names the type only when it is online. After creation, both 
 - **Step 3.** The online dropdown is not drawn in the builder. Online keeps its Lichess time control, player limit,
   camera and price line. The type tag is shown at the top of steps 2 and 3.
 - **Step 4.** The Sport row always shows the type, for both kinds.
-- **The dropdown stays in Division rules** on an existing division, with today's rules for switching.
+
+### The type is locked at creation (owner, 2026-12-21, after the first approval)
+
+Online or over the board cannot change once the division exists, in either direction. This covers existing divisions too;
+the owner states production holds none that matter. A wrong pick is fixed by deleting the division and creating it again.
+
+- **Server:** a save naming a different `onlinePlay` than the stored one is refused, 422 `ONLINE_PLAY_LOCKED`, and writes
+  nothing. A save that re-sends the stored value is accepted, because settings saves re-send the whole config.
+- **Division rules:** no dropdown. The Lichess clock, size, camera and missing-Lichess-link warnings stay for an online
+  division, under today's rules.
+- **Credits:** deleting a paid division before a round opens still returns its credits. "Switch it off" stops being a
+  way to get them back, so the archive message says to delete the division instead.
+- The code that existed only to switch a division is removed, not left unreachable. This supersedes the switching
+  parts of decision 14 and §7.3 of `2026-11-23-online-chess-credits-design.md`.
 
 ### Tag
 
@@ -75,9 +88,8 @@ the config. It must be optional, because cached documents predate it: when it is
 1. When the builder opens on chess because it was the club's last sport, the Over the board tile is preselected, as the
    dropdown is today. It is now visible in step 1, and Review repeats it.
 2. The two chess tiles count as one sport for "Show more sports", so no other sport loses its place.
-3. The line under the tiles becomes: "The sport can't change after you create the division. For chess, you can switch
-   between online and over the board later in Division rules, while those rules can still be changed." Before shipping,
-   check the sentence against what `divisions/patch.ts` really refuses.
+3. The line under the tiles becomes: "The sport can't change after you create the division. For chess, that includes online
+   or over the board." Clubs with one chess tile keep today's line.
 
 ## Testing
 
