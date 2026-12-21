@@ -8,7 +8,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import type { CompetitionDesk } from "@/server/usecases/competition-desk";
 
 const h = vi.hoisted(() => ({
-  divisions: [] as { id: string; name: string; slug: string; sport_key: string; logo_storage_path: null; logo_url: null }[],
+  divisions: [] as { id: string; name: string; slug: string; sport_key: string; config: { onlinePlay?: string }; logo_storage_path: null; logo_url: null }[],
   phases: {} as Record<string, string>,
   canEdit: true,
   offered: true,
@@ -99,10 +99,17 @@ import { t } from "@/lib/i18n-runtime";
 
 const FLAG = 'data-testid="online-unpaid-flag"';
 
-/** Three divisions: two chess (ids c-owes, c-paid) and one badminton (b-1) that the unpaid set also names, to prove sport is not the page's guess. */
+/** Four divisions: two online chess (ids c-owes, c-paid), one badminton (b-1) that the unpaid set also names, to prove sport is not the page's guess,
+ *  and one chess played over the board (c-hall). */
 function seed() {
-  const mk = (id: string, name: string, sport: string) => ({ id, name, slug: id, sport_key: sport, logo_storage_path: null as null, logo_url: null as null });
-  h.divisions = [mk("c-owes", "Chess Owes", "boardgame"), mk("c-paid", "Chess Paid", "boardgame"), mk("b-1", "Badminton", "badminton")];
+  const mk = (id: string, name: string, sport: string, config: { onlinePlay?: string }) => ({
+    id, name, slug: id, sport_key: sport, config, logo_storage_path: null as null, logo_url: null as null,
+  });
+  const online = { onlinePlay: "lichess" };
+  h.divisions = [
+    mk("c-owes", "Chess Owes", "boardgame", online), mk("c-paid", "Chess Paid", "boardgame", online), mk("b-1", "Badminton", "badminton", {}),
+    mk("c-hall", "Chess Hall", "boardgame", {}),
+  ];
   h.phases = Object.fromEntries(h.divisions.map((d) => [d.id, "scheduled"]));
 }
 async function render(): Promise<string> {
@@ -190,5 +197,28 @@ describe("the competition page's Online Chess 'Not paid' flag (Step 1b)", () => 
     const html = await render();
     expect(html).not.toContain(FLAG);
     expect(rowOf(html, "c-owes")).toContain("Chess Owes");
+  });
+});
+
+// Chess online or over the board (plan 2026-12-21, Task 3). The tag's place on the row is pinned in division-ledger-play-mode.test.tsx; this proves the
+// page hands the ledger each division's own mode, on both of the row shapes it builds.
+describe("the competition page says where each chess division is played", () => {
+  /** The mode each row's tags carry: one tag per rendering (phone card, desktop row). */
+  const modesOf = (html: string, slug: string) => [...rowOf(html, slug).matchAll(/data-testid="play-mode-tag" data-mode="([^"]*)"/g)].map((m) => m[1]);
+
+  it.each([
+    ["with its desk summary, for an organiser", { deskFails: false, canEdit: true }],
+    ["with its desk summary, for a view-only member", { deskFails: false, canEdit: false }],
+    ["without a desk summary, for an organiser", { deskFails: true, canEdit: true }],
+  ])("%s", async (_name, flags) => {
+    Object.assign(h, flags);
+    const html = await render();
+    expect(rowOf(html, "b-1"), "premise: the badminton row is on the page").toContain("Badminton");
+    expect(Object.fromEntries(h.divisions.map((d) => [d.id, modesOf(html, d.id)]))).toEqual({
+      "c-owes": ["online", "online"],
+      "c-paid": ["online", "online"],
+      "b-1": [],
+      "c-hall": ["over_the_board", "over_the_board"],
+    });
   });
 });

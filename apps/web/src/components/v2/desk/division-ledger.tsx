@@ -4,6 +4,8 @@ import { t } from "@/lib/i18n";
 import type { Dict, Locale } from "@/lib/i18n-constants";
 import { routes } from "@/lib/routes";
 import { sportEmoji } from "@/components/discovery-cards";
+import { PlayModeTag } from "@/components/play-mode-tag";
+import { PLAY_MODE_LABEL_KEY, type PlayMode } from "@/lib/play-mode";
 import { whenLabel } from "@/lib/division-status-line";
 import { ledgerFilter, ledgerHref, pageLedger } from "@/lib/ledger-page";
 import type { Attention } from "@/lib/division-phase";
@@ -24,6 +26,8 @@ export interface LedgerRow {
    *  the (since-deleted) EntityCard grid. Optional (not just nullable) so existing test
    *  fixtures that predate this field don't all need updating. */
   formatLabel?: string | null;
+  /** Where a chess division is played, drawn before the format on its line. Null for another sport; absent draws nothing. */
+  playMode?: PlayMode | null;
   /** null when getCompetitionDesk failed: the row still renders from card stats. */
   desk: DeskDivision | null;
   statusLine: string;
@@ -186,9 +190,14 @@ export function DivisionLedger({
   const nowMs = Date.parse(now);
   const nextByRow = rows.map((r) => (r.desk ? nextLine(dict, r.desk, locale, nowMs) : ""));
   const hasNext = nextByRow.some((n) => n !== "");
-  const desktopGridCols = hasNext
-    ? "md:grid-cols-[36px_1fr_140px_130px_minmax(0,1.4fr)_auto]"
-    : "md:grid-cols-[36px_1fr_140px_130px_auto]";
+  // Beside a Next column the name cell is about 100px at 768 and "Over the board" is about 126px, so the tag would run onto the
+  // bar. The floor is only for a list that draws a tag: another sport's list keeps its columns.
+  const hasModeTag = rows.some((r) => r.playMode);
+  const desktopGridCols = !hasNext
+    ? "md:grid-cols-[36px_1fr_140px_130px_auto]"
+    : hasModeTag
+      ? "md:grid-cols-[36px_minmax(8.5rem,1fr)_140px_130px_minmax(0,1.4fr)_auto]"
+      : "md:grid-cols-[36px_1fr_140px_130px_minmax(0,1.4fr)_auto]";
   return (
     <section data-testid="desk-ledger">
       {/* V5 fix (review round 1): the page's own "Divisions" heading (with
@@ -247,6 +256,8 @@ export function DivisionLedger({
           // viewer is shown the state, never a button for work the landing
           // page will not let them do.
           const action = canEdit && d ? redAction(dict, d, org, comp, r.slug) : null;
+          // A state, not a control: a view-only member reads it too, so it is not gated on `canEdit`.
+          const modeTag = r.playMode ? <PlayModeTag mode={r.playMode} label={t(dict, PLAY_MODE_LABEL_KEY[r.playMode])} /> : null;
           const tile = (sizeClass: string) => (
             <span
               aria-hidden
@@ -285,9 +296,14 @@ export function DivisionLedger({
                         indistinguishable. Two lines below `md`, unchanged
                         single-line truncation above it. */}
                     <span className="line-clamp-2 min-w-0 flex-1 text-sm font-semibold text-slate-900 md:truncate">{r.name}</span>
-                    {r.formatLabel && (
-                      <span className="w-full text-xs text-slate-500" data-testid="desk-ledger-format">
-                        {r.formatLabel}
+                    {(modeTag || r.formatLabel) && (
+                      <span className="flex w-full flex-wrap items-center gap-x-2 gap-y-1">
+                        {modeTag}
+                        {r.formatLabel && (
+                          <span className="min-w-0 text-xs text-slate-500" data-testid="desk-ledger-format">
+                            {r.formatLabel}
+                          </span>
+                        )}
                       </span>
                     )}
                     {/* The pill gets its OWN LINE on a phone. Sharing one with
@@ -353,10 +369,15 @@ export function DivisionLedger({
                 {tile("text-xl")}
                 <div className="min-w-0">
                   <Link href={href} className="block truncate text-sm font-semibold text-slate-900">{r.name}</Link>
-                  {r.formatLabel && (
-                    <p className="truncate text-xs text-slate-500" data-testid="desk-ledger-format">
-                      {r.formatLabel}
-                    </p>
+                  {(modeTag || r.formatLabel) && (
+                    <div className={`flex flex-wrap items-center gap-x-2 ${modeTag ? "my-0.5" : ""}`}>
+                      {modeTag}
+                      {r.formatLabel && (
+                        <p className="min-w-0 truncate text-xs text-slate-500" data-testid="desk-ledger-format">
+                          {r.formatLabel}
+                        </p>
+                      )}
+                    </div>
                   )}
                   {/* V3 fix (review round 1): was `truncate` (single line,
                       cut off exactly where the meaning is — "28 of 28

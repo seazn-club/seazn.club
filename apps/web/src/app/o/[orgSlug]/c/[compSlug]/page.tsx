@@ -28,6 +28,7 @@ import { getDictionary, t, plural } from "@/lib/i18n";
 import { sql } from "@/lib/db";
 import { checkoutTrialDays } from "@/lib/billing";
 import { getCompetitionDesk, competitionPhase } from "@/server/usecases/competition-desk";
+import { playModeOf } from "@/server/external-play/play-mode";
 import { finalDecidedStageName, statusLine, nextDateLabel } from "@/lib/division-status-line";
 import { ledgerRank, leadingAttention } from "@/lib/division-phase";
 import { ledgerQueryOf } from "@/lib/ledger-page";
@@ -169,6 +170,7 @@ export default async function CompetitionPage({
         formatLabel: formatLabel(s?.stage_kinds ?? [], (key) => t(dict, key)),
         statusLine: t(dict, "card.progress.played", { played: s?.played ?? 0, total: s?.total ?? 0 }),
         onlineUnpaid,
+        playMode: playModeOf(d),
       };
     }
     return {
@@ -179,6 +181,7 @@ export default async function CompetitionPage({
       logoUrl: resolveLogoUrl(d.logo_storage_path, d.logo_url),
       formatLabel: formatLabel(s?.stage_kinds ?? [], (key) => t(dict, key)),
       onlineUnpaid,
+      playMode: playModeOf(d),
       desk: dd,
       statusLine: statusLine(dict, {
         phase: dd.phase, played: dd.played, total: dd.total, unscheduled: dd.unscheduled, inPlay: dd.in_play,

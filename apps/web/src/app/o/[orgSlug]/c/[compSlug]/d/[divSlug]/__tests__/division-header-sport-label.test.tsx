@@ -16,6 +16,7 @@ const state = vi.hoisted(() => ({
   locale: "en" as "en" | "es" | "fr" | "nl",
   sport_key: "boardgame",
   variant_key: "classical",
+  config: {} as { onlinePlay?: string },
 }));
 
 vi.mock("@/server/page-auth", () => pageAuth);
@@ -40,7 +41,7 @@ vi.mock("@/server/usecases/divisions", () => ({
     sport_key: state.sport_key,
     variant_key: state.variant_key,
     module_version: "1.0.0",
-    config: {},
+    config: state.config,
     tiebreakers: undefined,
     auto_posts: false,
     logo_url: null,
@@ -140,6 +141,7 @@ beforeEach(() => {
   state.locale = "en";
   state.sport_key = "boardgame";
   state.variant_key = "classical";
+  state.config = {};
   pageAuth.requireDivisionPage.mockReset().mockResolvedValue(PAGE);
 });
 
@@ -190,5 +192,48 @@ describe("division header: the sport and variant are WORDS, not the stored keys"
     expect(DICT.es["sport.boardgame"]).toBe("Ajedrez");
     expect(DICT.fr["sport.boardgame"]).toBe("Échecs");
     expect(DICT.nl["sport.boardgame"]).toBe("Schaken");
+  });
+});
+
+// Chess online or over the board (plan 2026-12-21, Task 3): a chess division's header says where it is played, directly under the title.
+describe("division header: a chess division says where it is played", () => {
+  /** The element that holds the title, as the browser receives it, and the class of what follows it in the header row. */
+  async function titleHtml(): Promise<string> {
+    const holdsTitle = (el: ReactElement) =>
+      [(el.props as { children?: ReactNode }).children].flat().some((c) => isValidElement(c) && c.type === "h1");
+    const holders = findAll(await renderPage(), holdsTitle);
+    expect(holders, "exactly one element holds the page title").toHaveLength(1);
+    return renderToStaticMarkup(holders[0]!);
+  }
+  const TAG = 'data-testid="play-mode-tag"';
+
+  it.each([
+    ["online", { onlinePlay: "lichess" }, "playMode.online"],
+    ["over_the_board", {}, "playMode.overTheBoard"],
+  ])("%s, in every locale, for an organiser and for a view-only member", async (mode, config, key) => {
+    state.config = config;
+    let checked = 0;
+    for (const canEdit of [true, false]) {
+      pageAuth.requireDivisionPage.mockResolvedValue({ ...PAGE, canEdit });
+      for (const locale of LOCALES) {
+        state.locale = locale;
+        const words = DICT[locale][key]!;
+        expect(words, `${locale}: the dictionary has the words`).toBeTruthy();
+        const html = await titleHtml();
+        expect(html, `${locale}, canEdit ${canEdit}`).toMatch(new RegExp(`Division One</h1><span[^>]*${TAG} data-mode="${mode}"`));
+        expect(html, `${locale}, canEdit ${canEdit}`).toContain(`>${words}<`);
+        checked++;
+      }
+    }
+    expect(checked).toBe(2 * LOCALES.length);
+  });
+
+  it("another sport's title stands alone, even with a stray online setting in its config", async () => {
+    state.sport_key = "generic";
+    state.variant_key = "score";
+    state.config = { onlinePlay: "lichess" };
+    const html = await titleHtml();
+    expect(html).toContain("Division One</h1>");
+    expect(html).not.toContain(TAG);
   });
 });
