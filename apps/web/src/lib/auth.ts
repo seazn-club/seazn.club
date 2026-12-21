@@ -2,6 +2,8 @@ import "server-only";
 import { SignJWT, jwtVerify, type JWTPayload } from "jose";
 import { cookies } from "next/headers";
 import { sql } from "@/lib/db";
+import { EVENTS } from "@/lib/analytics-events";
+import { captureServer } from "@/lib/posthog-server";
 import { cacheGet, cacheSet, cacheDelPattern } from "@/lib/cache";
 import type { Organization, OrgMembership, OrgRole, User } from "@/lib/types";
 import { AuthError, HttpError, PaymentRequiredError } from "@/lib/errors";
@@ -102,6 +104,22 @@ export async function createSession(userId: string, opts: SessionOptions = {}): 
   jar.set(COOKIE_NAME, token, { httpOnly: true, ...life });
   // R2 (T16 fix round 1): the readable signed-in hint — no identity, no authority (lib/session-hint.ts).
   jar.set(SESSION_HINT_COOKIE, "1", { httpOnly: false, ...life });
+  // A staff impersonation is not the user signing in.
+  if (opts.impersonatedBy === undefined) await captureFirstSignIn(userId);
+}
+
+/**
+ * `user_signed_up`, once per account: the update claims `users.signed_up_at` (V592), so only the first sign-in sends it,
+ * of two racing ones included. Best effort: a sign-in never fails for analytics.
+ */
+async function captureFirstSignIn(userId: string): Promise<void> {
+  try {
+    const claimed = await sql`
+      update users set signed_up_at = now() where id = ${userId} and signed_up_at is null returning id`;
+    if (claimed.length > 0) await captureServer({ event: EVENTS.USER_SIGNED_UP, distinctId: userId });
+  } catch (err) {
+    console.error("[analytics] user_signed_up failed", err);
+  }
 }
 
 export async function destroySession(): Promise<void> {
@@ -418,6 +436,8 @@ export async function createOrgForUser(
   }
 
   await invalidateUserOrgs(userId);
+  // A new org has a fresh id, so it is never the quick match system org (whose events `captureServer` drops).
+  await captureServer({ event: EVENTS.ORGANIZATION_CREATED, distinctId: userId, orgId: org.id });
   return org;
 }
 

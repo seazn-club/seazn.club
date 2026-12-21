@@ -26,11 +26,12 @@ function getClient(): PostHog | null {
 }
 
 /** The quick match's own events: the only ones the quick match system org sends (pre-flight D11; plan 3 D10; the deleted
- *  event, controller ruling 2026-11-12). */
+ *  event, controller ruling 2026-11-12; and its scored event). */
 const QUICK_MATCH_EVENTS: ReadonlySet<AnalyticsEvent> = new Set([
   EVENTS.QUICK_MATCH_CREATED,
   EVENTS.QUICK_MATCH_SAVED,
   EVENTS.QUICK_MATCH_DELETED,
+  EVENTS.QUICK_MATCH_SCORED,
 ]);
 
 export interface CaptureArgs {

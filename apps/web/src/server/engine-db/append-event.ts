@@ -33,6 +33,7 @@ import { doubleWalkoverRefused } from "@/lib/double-walkover-next-match";
 import { isCascadeOnlyForfeitReason } from "@/lib/forfeit-phase-refusal";
 import { captureServer } from "@/lib/posthog-server";
 import { EVENTS } from "@/lib/analytics-events";
+import { QUICK_MATCH_SYSTEM_ORG_ID } from "@/lib/quick-match-constants";
 import { HttpError } from "@/lib/errors";
 import { TIME_CALLED_EVENT, timeCalledNotOffered, timeCalledRefusal, timeCallRefusalReason } from "@/lib/time-called-policy";
 import { getDictionary } from "@/lib/i18n";
@@ -1025,8 +1026,9 @@ export async function appendEvent(
   }
 
   if (firstResult) {
+    // The quick match system org sends its own name: `captureServer` drops that org's `result_entered`.
     await captureServer({
-      event: EVENTS.RESULT_ENTERED,
+      event: orgId === QUICK_MATCH_SYSTEM_ORG_ID ? EVENTS.QUICK_MATCH_SCORED : EVENTS.RESULT_ENTERED,
       distinctId: firstResult.distinctId,
       orgId,
       properties: {
