@@ -324,21 +324,25 @@ test("tennis: console set-totals entry needs tie-break points for a 7–6 set", 
   await scorePad.locator('[data-tile-id="setScore"]').click();
   const sheet = scorePad.locator('[data-role="v3-sheet"]');
   await expect(sheet, "the Set score tile must open the skin's guided sheet").toBeVisible({ timeout: 10_000 });
-  await sheet.getByLabel("Games — Home", { exact: true }).fill("7");
+  // G9 #110: each step names its side ("Games — Mira"), and the wizard asks home first, then away. Which entrant the
+  // generator made home is not this test's question, so the label names either.
+  const GAMES = /^Games — (Mira|Tess)$/;
+  const TB_POINTS = /^Tie-break points — (Mira|Tess)$/;
+  await sheet.getByLabel(GAMES).fill("7");
   await sheet.getByRole("button", { name: "Confirm", exact: true }).click();
-  await sheet.getByLabel("Games — Away", { exact: true }).fill("6");
+  await sheet.getByLabel(GAMES).fill("6");
   await sheet.getByRole("button", { name: "Confirm", exact: true }).click();
 
   // The tie-break steps are offered ONLY because 7–6 IS the tie-break shape
   // — proves the `when` gate actually fired rather than the wizard always
   // asking regardless of the games entered.
   await expect(
-    sheet.getByLabel("Tie-break points — Home", { exact: true }),
+    sheet.getByLabel(TB_POINTS),
     "a 7–6 games total must ask for the tie-break score before the sheet can complete",
   ).toBeVisible({ timeout: 10_000 });
-  await sheet.getByLabel("Tie-break points — Home", { exact: true }).fill("7");
+  await sheet.getByLabel(TB_POINTS).fill("7");
   await sheet.getByRole("button", { name: "Confirm", exact: true }).click();
-  await sheet.getByLabel("Tie-break points — Away", { exact: true }).fill("5");
+  await sheet.getByLabel(TB_POINTS).fill("5");
   await sheet.getByRole("button", { name: "Confirm", exact: true }).click();
 
   // With tie-break points supplied, the SAME 7–6 totals entry succeeds —

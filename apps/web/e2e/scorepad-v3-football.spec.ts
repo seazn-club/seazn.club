@@ -420,7 +420,7 @@ test("football v3: the substitution WINDOW cap (subWindows) is a SECOND, indepen
   await expect(
     swap.locator('[data-role="swap-refusal"]'),
     "the WINDOW cap is its own string — 'players used' would be the wrong reason",
-  ).toHaveText("Home has used all 1 substitution windows");
+  ).toHaveText(`Home V3 FB SubWindows ${TAG} has used all 1 substitution windows`); // G9 #110: the side's name, not "Home"
 });
 
 // ---------------------------------------------------------------------------
@@ -867,7 +867,7 @@ test("football v3: all nine football.* event types are reachable — five on the
   await sheet.getByLabel("Outcome").selectOption("blocked");
   await sheet.getByLabel("At period").selectOption("H1");
   await sheet.getByLabel("At elapsed", { exact: true }).fill("120");
-  await sheet.getByRole("button", { name: "Home", exact: true }).click();
+  await sheet.getByRole("button", { name: `Home V3 FB Nine ${TAG}`, exact: true }).click(); // G9 #110: the side button says its name
   await sheet.getByRole("button", { name: "Confirm", exact: true }).click();
   await expect.poll(async () => countOf(page.request, fx.fixtureId, "football.shot"), { timeout: 20_000 }).toBe(1);
   const shot = (await ledger(page.request, fx.fixtureId)).find((e) => e.type === "football.shot")!;
@@ -1300,7 +1300,7 @@ test("football v3 (R8/WS-B2): a required attribution item on the generic More sh
   ).toBeDisabled();
   await expect(sheet, "Confirm's one-line reason must name what's missing").toContainText("Choose who's required");
 
-  await sheet.getByRole("button", { name: "Home", exact: true }).click();
+  await sheet.getByRole("button", { name: `Home V3 FB ReqAttr ${TAG}`, exact: true }).click(); // G9 #110: the side button says its name
 
   await expect(confirm, "enables once the required item is filled").toBeEnabled();
   await confirm.click();

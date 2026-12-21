@@ -27,6 +27,8 @@ vi.mock("next/navigation", () => ({
 // tennis would take the doubles order editor away with it.
 const HIDDEN = new Set(["boardgame", "carrom", "generic"]);
 const EDITOR = 'data-testid="lineup-editor"';
+// Team names no dictionary word resolves to, so a Home/Away fallback cannot pass for one (G9 #110).
+const NAMES = { home: "Riverside Rovers", away: "Harbour Athletic" } as const;
 
 function side(id: string, name: string): SideInfo {
   return {
@@ -69,8 +71,8 @@ function consoleHtml(sportKey: string): string {
         lineupSize: catalog.lineup.size,
         benchMax: catalog.lineup.benchMax ?? 0,
       }}
-      home={side("e1", "Home")}
-      away={side("e2", "Away")}
+      home={side("e1", NAMES.home)}
+      away={side("e2", NAMES.away)}
       initialState={{ status: "scheduled", last_seq: 0, summary: null, state: {}, outcome: null }}
       initialEvents={[]}
       canEdit={true}
@@ -286,10 +288,10 @@ describe("a fixture with no lineup to pick still shows the roster's availability
 });
 
 // Lineup editor groups (2026-11-11): below `md` the two team cards stack, so the
-// console shows ONE at a time behind a Home/Away switch. One DOM — both editors
+// console shows ONE at a time behind a switch that names the two sides (G9 #110: never Home/Away). One DOM — both editors
 // stay mounted (each keeps its unsaved draft), the inactive card is
 // `max-md:hidden`, and the switch is `md:hidden`.
-describe("phone Home/Away switch for the lineup cards", () => {
+describe("phone team switch for the lineup cards", () => {
   const cardClass = (html: string, side: "home" | "away") => {
     const m = html.match(new RegExp(`data-testid="lineup-team-${side}" class="([^"]*)"`));
     expect(m, `no ${side} lineup card`).not.toBeNull();
@@ -306,6 +308,10 @@ describe("phone Home/Away switch for the lineup cards", () => {
       expect(html.split('data-testid="lineup-team-switch-').length - 1, mod.key).toBe(2);
       expect(html, mod.key).toMatch(/aria-pressed="true"[^>]*data-testid="lineup-team-switch-home"/);
       expect(html, mod.key).toMatch(/aria-pressed="false"[^>]*data-testid="lineup-team-switch-away"/);
+      // G9 #110: each half of the switch says its side's name.
+      for (const s of ["home", "away"] as const) {
+        expect(html, `${mod.key} ${s}`).toMatch(new RegExp(`data-testid="lineup-team-switch-${s}"[^>]*>${NAMES[s]}</button>`));
+      }
       expect(cardClass(html, "home"), mod.key).not.toMatch(/(^|\s)max-md:hidden(\s|$)/);
       expect(cardClass(html, "away"), mod.key).toMatch(/(^|\s)max-md:hidden(\s|$)/);
       expect(html.split(EDITOR).length - 1, mod.key).toBe(2);

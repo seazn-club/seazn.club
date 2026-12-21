@@ -1998,11 +1998,13 @@ export function FixtureConsole({
                   aria-pressed={lineupPhoneSide === sideKey}
                   data-testid={`lineup-team-switch-${sideKey}`}
                   onClick={() => setLineupPhoneSide(sideKey)}
-                  className={`min-h-11 rounded-lg px-3 text-sm font-semibold ${
+                  className={`min-h-11 min-w-0 truncate rounded-lg px-3 text-sm font-semibold ${
                     lineupPhoneSide === sideKey ? "bg-white text-slate-900 shadow-sm" : "text-slate-600"
                   }`}
                 >
-                  {msg(sideKey === "home" ? "lineup.phone.home" : "lineup.phone.away")}
+                  {/* G9 #110: the side's name (Home/Away only when it has none); a long one truncates in its half. */}
+                  {entrantDisplayName(sides[sideKey]!).trim() ||
+                    msg(sideKey === "home" ? "scorepad.attribution.home" : "scorepad.attribution.away")}
                 </button>
               ))}
             </div>

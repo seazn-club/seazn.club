@@ -43,7 +43,7 @@ The pad does not guess who served first. **Note the server** is a tile of its ow
 
 ## Time-outs and sanctions
 
-- **Time-out** is one tile per side. One tap records it, for example "Time-out recorded — Home".
+- **Time-out** is one tile per side. One tap records it, for example "Time-out recorded — Mei Lin".
 - **Sanction** is one tile per side. It offers **Warning** and **Penalty**.
 
 ## The expedite system

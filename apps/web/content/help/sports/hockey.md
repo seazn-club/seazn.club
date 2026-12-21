@@ -22,7 +22,7 @@ You pick a format when you create the division. A new hockey division starts on 
 
 Tap **Goal**. The pad asks **What kind of goal?** with **Field goal**, **Penalty corner**, **Penalty stroke** and **Own goal**. Nothing is recorded until you choose, because the table breaks ties on field goals. An own goal counts for the other side. The pad then asks **Who scored?**. Ignore the question and the goal still counts. See [crediting the player](/help/scoring/attribution). Field hockey records no assists.
 
-**Set piece awarded** records a penalty corner or stroke as it is given, to **Home** or **Away**, whether or not a goal follows.
+**Set piece awarded** records a penalty corner or stroke as it is given, to either side, by its name, whether or not a goal follows.
 
 ## Cards and team strength
 

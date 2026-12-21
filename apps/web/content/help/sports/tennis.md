@@ -49,7 +49,7 @@ To undo a point, press **Take back** on the ribbon. See [fixing a mistake](/help
 
 ## Record a set's games
 
-**Set score** records a finished set as games. It asks **Games — Home**, then the away side's games, and you press **Confirm**. It is offered at 0–0 of a game, not in the middle of one.
+**Set score** records a finished set as games. It asks the home side's games first, for example **Games — Ana Silva**, then the away side's games, and you press **Confirm**. It is offered at 0–0 of a game, not in the middle of one.
 
 ## Recording level
 
