@@ -1,12 +1,12 @@
 // Match Day C9 (owner 2026-11-02): the division builder's Division rules step IS the Division rules strip, in a draft
 // mode. A draft has no division yet, so the strip edits state the builder owns and sends at Create:
 //   - it draws no Save anywhere (format, points, tie-breaks), and its editors are handed no save;
-//   - every control calls the builder's own setter (variant, rule values, online play, points, order) - never its own
+//   - every control calls the builder's own setter (variant, rule values, points, order) - never its own
 //     form, so what was typed survives the builder moving between its steps;
 //   - the rule grid inherits the PICKED variant's preset (nothing is stored yet), as the create lays the overrides over it;
 //   - an organisation's own preset is marked as the org's in the builder's picker (as the builder's own select did);
-//   - for chess, online play is asked BEFORE the variant: it decides which clocks the division may use. That order holds in
-//     the saved strip too (one component, one order).
+//   - for chess, what online play brings comes BEFORE the variant: it decides which clocks the division may use. The draft's type is
+//     picked with the sport (spec 2026-12-21), so its first control is the builder's camera; the saved strip's is online play.
 // Driven through the real strip (hook harness, editors opened by `expandRules`); expected values come from the engine's
 // variant presets and the dictionaries, never from the strip.
 import type { ReactElement, ReactNode } from "react";
@@ -54,7 +54,6 @@ function draftOn(variantKey: string, over: Partial<DivisionRulesDraft> = {}): Di
     ruleValues: {},
     setRuleValues: vi.fn(),
     onlinePlay: "off",
-    setOnlinePlay: vi.fn(),
     pointsValues: null,
     setPointsValues: vi.fn(),
     order: null,
@@ -167,13 +166,14 @@ describe("the Division rules strip in the builder's draft mode", () => {
   });
 });
 
-describe("chess asks online play before the variant (owner 2026-11-02)", () => {
+describe("chess: what online play brings comes before the variant (owner 2026-11-02)", () => {
   const order = (tree: ReactElement[]) =>
-    tree.map((e) => propsOf(e)["data-testid"]).filter((id): id is string => id === "division-online-play" || id === "division-settings-variant");
+    tree.map((e) => propsOf(e)["data-testid"]).filter((id): id is string => id === "division-online-play" || id === "draft-camera" || id === "division-settings-variant");
 
-  it("in the draft and in the saved strip: online play, then the variant", () => {
+  it("in the draft, the builder's camera and then the variant; in the saved strip, online play and then the variant", () => {
     const chess = variantsOf("boardgame");
-    expect(order(mountDraft("boardgame", draftOn(chess[0]!.key)).tree())).toEqual(["division-online-play", "division-settings-variant"]);
+    const cameraControl = <div data-testid="draft-camera" />;
+    expect(order(mountDraft("boardgame", draftOn(chess[0]!.key, { onlinePlay: "lichess", cameraControl })).tree())).toEqual(["draft-camera", "division-settings-variant"]);
     const saved = renderIsland(
       DivisionRulesStrip,
       stripPropsOf({ division: { id: "d1", sport_key: "boardgame", variant_key: chess[0]!.key, config: {} }, variants: chess, onlineChessOffered: true }, { initialOpen: ALL_PANELS }),
@@ -182,13 +182,11 @@ describe("chess asks online play before the variant (owner 2026-11-02)", () => {
     expect(order(saved.tree())).toEqual(["division-online-play", "division-settings-variant"]);
   });
 
-  it("Lichess picked in the draft: the builder's setter is called, and the eight-control clock appears beside it", () => {
+  it("the draft of an online division offers the eight-control clock; over the board has none", () => {
     const chess = variantsOf("boardgame");
-    const d = draftOn(chess[0]!.key);
-    const tree = mountDraft("boardgame", d).tree();
-    (propsOf(byTestId(tree, "division-online-play")!).onChange as (e: unknown) => void)({ target: { value: "lichess" } });
-    expect(d.setOnlinePlay).toHaveBeenCalledWith("lichess");
-    expect(byTestId(tree, "division-time-control"), "off: no Lichess clock").toBeUndefined();
+    const tree = mountDraft("boardgame", draftOn(chess[0]!.key)).tree();
+    expect(byTestId(tree, "division-settings-variant"), "premise: the format panel is drawn").toBeDefined();
+    expect(byTestId(tree, "division-time-control"), "over the board: no Lichess clock").toBeUndefined();
     const on = mountDraft("boardgame", draftOn(chess[0]!.key, { onlinePlay: "lichess" })).tree();
     const clock = byTestId(on, "division-time-control");
     expect(clock, "on: the Lichess clock").toBeDefined();

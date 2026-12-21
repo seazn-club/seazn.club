@@ -144,15 +144,15 @@ export interface DivisionRulesDraft {
   onVariantChange: (key: string) => void;
   ruleValues: Record<string, string>;
   setRuleValues: Dispatch<SetStateAction<Record<string, string>>>;
+  /** Chess's type, picked with the sport on the builder's first step: read here, never set. */
   onlinePlay: "off" | "lichess";
-  setOnlinePlay: (value: "off" | "lichess") => void;
   /** Null while untouched: the points the config keeps. */
   pointsValues: Record<string, string> | null;
   setPointsValues: (values: Record<string, string>) => void;
   order: TiebreakerKey[] | null;
   setOrder: (order: TiebreakerKey[] | null) => void;
-  /** Match Day C9 fix round 1 (m6, mock A5): the builder's "Camera during online play" control, drawn right under online
-   *  play while it is Lichess. Saved divisions edit the camera in Settings (division-settings.tsx), not here. */
+  /** Match Day C9 fix round 1 (m6, mock A5): the builder's "Camera during online play" control, drawn first while the
+   *  division is online. Saved divisions edit the camera in Settings (division-settings.tsx), not here. */
   cameraControl?: ReactNode;
   /** Online Chess credits: the builder's size choice. `size` is the organiser's pick (null untouched: the select follows the places
    *  and rounds); nothing is spent in the builder, the price line only tells what the package will cost at the first round. */
@@ -249,7 +249,6 @@ export function DivisionRulesStrip({
   const ruleValues = draft ? draft.ruleValues : savedFormRuleValues;
   const setRuleValues = draft ? draft.setRuleValues : setRuleValuesState;
   const onlinePlay = draft ? draft.onlinePlay : savedFormOnlinePlay;
-  const setOnlinePlay = draft ? draft.setOnlinePlay : setOnlinePlayState;
   const pointsValues = draft ? (draft.pointsValues ?? hydrateDivisionPoints(sportKey, points)) : savedFormPointsValues;
   const setPointsValues = draft ? draft.setPointsValues : setPointsValuesState;
   const order = draft ? draft.order : savedFormOrder;
@@ -327,7 +326,7 @@ export function DivisionRulesStrip({
   // A format with a league, group or ladder cannot be switched to Lichess (the server's 422 at the stage door); a division that is
   // ALREADY online with one stays readable and keeps saving, so its option stays open.
   const refusedKind = pkg === undefined ? null : onlineRefusedKind(pkg.stageKinds);
-  const lichessRefused = refusedKind !== null && (draft !== undefined || divisionConfig.onlinePlay !== "lichess");
+  const lichessRefused = refusedKind !== null && divisionConfig.onlinePlay !== "lichess";
   const sizeShown = onlineShown && onlinePlay === "lichess" && pkg !== undefined;
   const roundsAboveMaxText = () => msg("onlineChess.roundsAboveMax", { max: ONLINE_MAX_ROUNDS });
 
@@ -661,14 +660,16 @@ export function DivisionRulesStrip({
       )}
     </div>
   );
-  const onlineControl = onlineShown && (
-    <div>
+  /** The online play select, on an existing division: its help, why Lichess is greyed, and who has no Lichess link. The builder asks for
+   *  chess's type with the sport, on its first step, so a draft draws none of it. */
+  const onlinePlaySelect = !draft && (
+    <>
       <label className="block">
         <span className="label">{msg("divset.onlinePlay.label")}</span>
         <select
           disabled={busy}
           value={onlinePlay}
-          onChange={(e) => setOnlinePlay(e.target.value as "off" | "lichess")}
+          onChange={(e) => setOnlinePlayState(e.target.value as "off" | "lichess")}
           className="select block min-h-11 w-full md:max-w-xs"
           data-testid="division-online-play"
         >
@@ -709,9 +710,14 @@ export function DivisionRulesStrip({
           )}
         </div>
       )}
+    </>
+  );
+  const onlineControl = onlineShown && (!draft || onlinePlay === "lichess") && (
+    <div>
+      {onlinePlaySelect}
       {/* Spec §8.1 order: Online play, Camera, Players up to, the price line. The Camera is the builder's (the saved strip has none: a saved
           division's camera lives in its Settings), and it sits before the size because it changes the price the size is read at. */}
-      {draft?.cameraControl !== undefined && onlinePlay === "lichess" && <div className="mt-3">{draft.cameraControl}</div>}
+      {onlinePlay === "lichess" && draft?.cameraControl}
       {sizeShown && (
         <div className="mt-3 grid min-w-0 gap-2" data-testid="division-online-package">
           <OnlineSizeSelect
@@ -840,7 +846,7 @@ export function DivisionRulesStrip({
             <>
               {formatLock !== undefined && <LockLine testId="division-locked-format" text={lockSentence(formatLock, msg)} />}
               {/* Chess plays online first (Match Day C9, owner): whether the division plays on Lichess decides which clocks
-                  it may use, so it is asked before the variant. Every other sport: the variant, then online play. */}
+                  it may use, so it comes before the variant. Every other sport: the variant, then online play. */}
               {chessOnlineFirst ? (
                 <>
                   {onlineControl}

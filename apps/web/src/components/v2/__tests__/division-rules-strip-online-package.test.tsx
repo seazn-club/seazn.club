@@ -420,15 +420,14 @@ describe("the four package refusals, said in the organiser's words off the code"
 
 describe("the builder's draft: the same select, owned by the builder", () => {
   const draftOn = (over: Partial<DivisionRulesDraft> = {}): DivisionRulesDraft => ({
-    variantKey: "classical", onVariantChange: vi.fn(), ruleValues: {}, setRuleValues: vi.fn(), onlinePlay: "lichess", setOnlinePlay: vi.fn(),
+    variantKey: "classical", onVariantChange: vi.fn(), ruleValues: {}, setRuleValues: vi.fn(), onlinePlay: "lichess",
     pointsValues: null, setPointsValues: vi.fn(), order: null, setOrder: vi.fn(), ...over,
   });
   const facts = { planCap: null, held: 0, rounds: 0, cameras: false, creditsPer16: OLD_RATE, balance: 11, buyMoreHref: "/o/acme/settings/credits?kind=stream", stageKinds: ["swiss"] };
-  /** `config`: what the builder hands the strip - the variant's preset, plus `onlinePlay` when the draft is on Lichess. */
-  const mountDraft = (draft: DivisionRulesDraft, config: Record<string, unknown> = {}) =>
+  const mountDraft = (draft: DivisionRulesDraft) =>
     renderIsland(
       DivisionRulesStrip,
-      stripPropsOf({ division: { id: "", sport_key: "boardgame", variant_key: "classical", config: { ...(mod("boardgame").variants.classical as object), ...config } }, variants: CHESS_VARIANTS, onlineChessOffered: true }, { draft, initialOpen: ALL_PANELS, tableKinds: ["league"] }),
+      stripPropsOf({ division: { id: "", sport_key: "boardgame", variant_key: "classical", config: mod("boardgame").variants.classical as Record<string, unknown> }, variants: CHESS_VARIANTS, onlineChessOffered: true }, { draft, initialOpen: ALL_PANELS, tableKinds: ["league"] }),
       expandAll,
     );
 
@@ -460,19 +459,7 @@ describe("the builder's draft: the same select, owned by the builder", () => {
     expect(textOf(byTestId(island, "online-price-line")!).replace(/\s+/g, " ")).toContain("Online Chess: 4 credits · You have 11 credits");
   });
 
-  it("the Lichess option is disabled while the drafted format holds a refused stage, whatever was saved before", () => {
-    const island = mountDraft(draftOn({ onlinePlay: "off", onlinePackage: { ...facts, stageKinds: ["league"], size: null, setSize: vi.fn() } }));
-    expect(propsOf(lichessOption(island)!).disabled).toBe(true);
-    expect(byTestId(island, "division-online-format-refused")).toBeDefined();
-  });
-
-  it("a draft already on Lichess whose format then turned to a refused one keeps the option greyed and says why (the combination the step check also stops)", () => {
-    const island = mountDraft(draftOn({ onlinePlay: "lichess", onlinePackage: { ...facts, stageKinds: ["group"], size: null, setSize: vi.fn() } }), { onlinePlay: "lichess" });
-    expect(propsOf(lichessOption(island)!).disabled).toBe(true);
-    expect(byTestId(island, "division-online-format-refused")).toBeDefined();
-  });
-
-  it("is absent while online play is off in the draft", () => {
+  it("is absent while the draft is over the board", () => {
     expect(sizeSelect(mountDraft(draftOn({ onlinePlay: "off", onlinePackage: { ...facts, size: null, setSize: vi.fn() } })))).toBeUndefined();
   });
 });

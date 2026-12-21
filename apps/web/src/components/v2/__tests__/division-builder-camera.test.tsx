@@ -1,5 +1,5 @@
-// Match Day C9 fix round 1 (m6, controller ruling): "Camera during online play" sits next to online play on Division
-// rules, as the approved mock (A5) draws it, and Create sends it.
+// Match Day C9 fix round 1 (m6, controller ruling): "Camera during online play" opens an online division's Division rules,
+// and Create sends it. Online is picked with the sport, on its own chess tile (spec 2026-12-21).
 //
 // Class 19 - what the control OPENS AT: the server's own default. CreateDivision's camera_policy is "absent or null ⇒
 // inherit the competition's" (api-v1/schemas/), so the select opens on "Competition setting" and an untouched builder sends
@@ -19,7 +19,7 @@ import { sportOptionsFrom } from "@/lib/sport-options";
 import { timeControlRuleValues } from "@/lib/online-time-control";
 import { SHIP1_TIME_CONTROLS } from "@/server/external-play/time-controls";
 import uiEn from "@/dictionaries/en/ui.json";
-import { builderStrip, goToStep, next, pressCreate, rulesDraft, selectSport, setName } from "./_division-builder-driver";
+import { builderStrip, goToStep, next, pickChess, pressCreate, rulesDraft, selectSport, setName } from "./_division-builder-driver";
 
 const { apiV1Mock } = vi.hoisted(() => ({ apiV1Mock: vi.fn() }));
 vi.mock("next/navigation", () => ({
@@ -91,7 +91,7 @@ const pickCamera = (h: H, value: string) => (propsOf(cameraSelect(h)!).onChange 
 function onlineChess(h: H) {
   setName(h, "Online");
   goToStep(h, "rules");
-  rulesDraft(h).setOnlinePlay("lichess");
+  pickChess(h, "online");
   rulesDraft(h).setRuleValues((v) => ({ ...v, ...timeControlRuleValues(SHIP1_TIME_CONTROLS[0]!.key)! }));
 }
 
@@ -100,7 +100,7 @@ beforeEach(() => {
   apiV1Mock.mockImplementation(async (url: string) => (String(url).endsWith("/divisions") ? { id: "d1", slug: "online" } : {}));
 });
 
-describe("m6: Camera during online play, next to online play", () => {
+describe("m6: Camera during online play, first on an online division's rules", () => {
   it("the empty case: online play off - no camera control, and Create sends no camera_policy", async () => {
     const h = mount();
     setName(h, "Over the board");
@@ -116,10 +116,10 @@ describe("m6: Camera during online play, next to online play", () => {
     const h = mount({ inheritedCameraPolicy: "optional" });
     onlineChess(h);
     const select = cameraSelect(h)!;
-    expect(select, "the camera select is drawn once online play is Lichess").toBeDefined();
-    // Next to online play: the select that follows the online-play select in the strip is the camera's.
+    expect(select, "the camera select is drawn for an online division").toBeDefined();
+    // The first select of the strip: the camera changes the price the size after it is read at.
     const selects = stripTree(h).filter((e) => e.type === "select").map((e) => propsOf(e)["data-testid"]);
-    expect(selects.indexOf("division-builder-camera")).toBe(selects.indexOf("division-online-play") + 1);
+    expect(selects[0]).toBe("division-builder-camera");
     expect(propsOf(select).value).toBe("inherit");
     // Every declared policy is offered, after the competition setting (lib/camera-policy.ts is the vocabulary).
     const options = walk(propsOf(select).children as ReactNode).filter((e) => e.type === "option").map((e) => propsOf(e).value);
@@ -151,7 +151,7 @@ describe("m6: Camera during online play, next to online play", () => {
     const off = mount();
     onlineChess(off);
     pickCamera(off, "required");
-    rulesDraft(off).setOnlinePlay("off");
+    pickChess(off, "over_the_board");
     expect(cameraSelect(off)).toBeUndefined();
     goToStep(off, "review");
     pressCreate(off);

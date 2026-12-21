@@ -48,6 +48,7 @@ import {
   rulesDraft,
   rulesStripProps,
   builderStrip,
+  pickChess,
   selectSport,
   setName,
   stepError,
@@ -583,7 +584,7 @@ describe("the entrant kind (asked at creation; the engine's model per sport)", (
   });
 });
 
-describe("chess: online play first, and Lichess plays only its eight controls", () => {
+describe("online chess: Lichess plays only its eight controls", () => {
   const chess = sportsFor("boardgame")[0]!;
   // A chess variant whose preset clock is NOT one of Lichess's controls (the refusal case), and the catalogue's first
   // control (the positive pair): both from the catalogue and the presets, not the builder.
@@ -601,7 +602,7 @@ describe("chess: online play first, and Lichess plays only its eight controls", 
     next(h);
     expect(currentStep(h)).toBe("rules");
     expect(rulesStripProps(h).onlineChessOffered).toBe(true);
-    rulesDraft(h).setOnlinePlay("lichess");
+    pickChess(h, "online");
     next(h);
     expect(currentStep(h)).toBe("rules");
     expect(stepError(h)).toBe(UI["divBuilder.err.timeControl"]);
@@ -618,10 +619,9 @@ describe("chess: online play first, and Lichess plays only its eight controls", 
     expect(selectedTimeControlKey({}, config), "the clock sent IS the control picked").toBe(control);
   });
 
-  it("the positive pair: a club not offered online chess sends no online play, whatever the draft holds", async () => {
+  it("the positive pair: a club not offered online chess sends no online play", async () => {
     const h = mount([{ ...chess, variants: [offClock!] }], { onlineChessOffered: false });
     walkToReview(h, "Over the board");
-    rulesDraft(h).setOnlinePlay("lichess");
     expect(propsOf(byTestId(h, "division-builder-create")!).disabled, "not refused: online play is not offered").toBe(false);
     pressCreate(h);
     await flush();
@@ -641,17 +641,17 @@ describe("chess: online play first, and Lichess plays only its eight controls", 
     next(h);
     // The empty case: no control yet, the variant's own default stands.
     const opening = box(h);
-    rulesDraft(h).setOnlinePlay("lichess");
+    pickChess(h, "online");
     expect(box(h), "Lichess with no control keeps the default").toBe(opening);
     expect(opening).not.toBe(BY_HAND["15+10"]);
     pick(h, "15+10");
     expect(box(h)).toBe(BY_HAND["15+10"]);
     pick(h, "3+0");
     expect(box(h), "a second control moves it again").toBe(BY_HAND["3+0"]);
-    // Online play off again: the control no longer applies, the default is back.
-    rulesDraft(h).setOnlinePlay("off");
+    // Over the board again: the control no longer applies, the default is back.
+    pickChess(h, "over_the_board");
     expect(box(h)).toBe(opening);
-    rulesDraft(h).setOnlinePlay("lichess");
+    pickChess(h, "online");
     pick(h, "15+10");
     next(h);
     expect(currentStep(h)).toBe("review");
@@ -666,7 +666,7 @@ describe("chess: online play first, and Lichess plays only its eight controls", 
     setName(typed, "Online");
     next(typed);
     next(typed);
-    rulesDraft(typed).setOnlinePlay("lichess");
+    pickChess(typed, "online");
     pick(typed, "15+10");
     (propsOf(byTestId(typed, "division-builder-match-minutes")!).onChange as (e: { target: { value: string } }) => void)({ target: { value: "50" } });
     pick(typed, "3+0");
