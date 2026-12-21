@@ -54,6 +54,10 @@ import { ORGANISER_ONLY_SPORT_EVENTS, isOrganiserOnlyEvent } from "../../../../a
 // The PRODUCT's "is a new Swiss on this sport stored with chess colours" (RB3-10), the create door's own question. Its one import is
 // the chess rule by a relative `.ts` path (boundary.test.ts), so plain node loads it.
 import { defaultSwissChess } from "../../../../apps/web/src/lib/swiss-draw.ts";
+// The PRODUCT's draw of a standings table (StandingsTable draws through both): the order its rows are shown in and the places it
+// shares. Its value imports are two neighbours by relative `.ts` paths (boundary.test.ts), so plain node loads it.
+import { arrangeStandings, hasLeft, jointPlaces } from "../../../../apps/web/src/lib/standings-display.ts";
+import { isLevelTable, type StandingsRow } from "@seazn/engine/competition";
 import { noPadReason } from "../pad-sports.ts";
 import { storedRulesFor } from "../sport-cfg.ts";
 import { replayEvents, type ReplayResult } from "../pads/replay.ts";
@@ -304,32 +308,60 @@ export function publicFreshnessMs(c: Pick<PageCtx, "holdMs">): number {
 }
 const FRESHNESS_LAYERS = `the page's revalidate ${PUBLIC_REVALIDATE_S} s + its data cache's ${PUBLIC_DATA_REVALIDATE_S} s + a navigation`;
 
-/** `rank` null: a LEVEL row (W2d T17, X-TB-6) — the API row carries `level: true`, the page prints "–". */
-export interface NamedTable { label: string; rows: readonly { rank: number | null; name: string }[] }
+/** `rank` null: a LEVEL row (W2d T17, X-TB-6) — the API row carries `level: true`, the page prints "–". `joint`: a SHARED
+ *  place, which the page prints "=1" (#286); absent on a place of its own. */
+export interface NamedTable { label: string; rows: readonly { rank: number | null; name: string; joint?: true }[] }
 
-const byRank = <R extends { rank: number | null }>(rows: readonly R[]): R[] => [...rows].sort((a, b) => (a.rank ?? 99) - (b.rank ?? 99));
-const orderOf = (rows: readonly { rank: number | null; name: string }[]) => rows.map((r) => `${r.rank ?? "–"} ${r.name}`).join(", ");
-/** An API table's rows as the page draws them: in the engine's rank order (StandingsTable sorts by it), a level row's
- *  place withheld — so a page that prints a place on a level table, or "–" on a ranked one, is an order difference. */
-const drawnRows = (rows: readonly StandingsRowWire[], names: ReadonlyMap<string, string>): NamedTable["rows"] =>
-  byRank(rows).map((r) => ({ rank: r.level === true ? null : r.rank, name: names.get(r.entrantId) ?? r.entrantId }));
+const orderOf = (rows: NamedTable["rows"]) => rows.map((r) => `${r.joint === true ? "=" : ""}${r.rank ?? "–"} ${r.name}`).join(", ");
+
+/** How the page draws one stage's table: its kind (a Swiss lists whoever has left last), whether it is complete (a complete
+ *  stage shares no place), and who has left — `hasLeft` over the entrants' statuses, which both pages hand StandingsTable. */
+export interface TableView { readonly kind: string; readonly complete: boolean; readonly departed: (entrantId: string) => boolean }
+/** A finished stage's stored status: both pages hand StandingsTable `stageComplete={stage.status === "complete"}` (text-pinned). */
+const STAGE_COMPLETE = "complete";
+
+/** A wire row as the stored row it is (the API serves the snapshot; a level row's place as null, which the stored row leaves out). */
+const storedRow = (r: StandingsRowWire): StandingsRow => ({
+  entrantId: r.entrantId, played: r.played ?? 0, won: r.won ?? 0, drawn: r.drawn ?? 0, lost: r.lost ?? 0, points: r.points ?? 0, metrics: r.metrics ?? {},
+  ...(r.rank === null || r.rank === undefined ? {} : { rank: r.rank }),
+  ...(r.level === undefined ? {} : { level: r.level }),
+  ...(r.tieUnbroken === undefined ? {} : { tieUnbroken: r.tieUnbroken }),
+  ...(r.tieBreak === undefined ? {} : { tieBreak: r.tieBreak }),
+});
+
+/** An API table's rows as the page DRAWS them: through the product's own `arrangeStandings` (best place first; a SWISS table
+ *  lists whoever has left below every active player, the places above closed up) and `jointPlaces` (a row still tied after
+ *  every step prints its class's place, shared, until the stage is complete), with the arguments StandingsTable passes them
+ *  (text-pinned in browser-driver.test.ts). A level row's place is withheld. So a page that prints a place on a level table,
+ *  "–" on a ranked one, a plain place where it shares one, or another order, is an order difference. A Swiss's late player no
+ *  round has seated yet is drawn by the page and served by no API row (`swissFacts`); no browser case seats one. */
+export function drawnRows(rows: readonly StandingsRowWire[], names: ReadonlyMap<string, string>, view: TableView): NamedTable["rows"] {
+  const stored = rows.map(storedRow);
+  const level = isLevelTable(stored);
+  const drawn = arrangeStandings(stored, { swiss: view.kind === "swiss", departed: view.departed });
+  const joint = level ? new Map<string, number>() : jointPlaces(drawn, view.complete);
+  return drawn.map((r) => {
+    const shared = joint.get(r.entrantId);
+    const rank = level || r.level === true ? null : (shared ?? r.rank ?? null);
+    return { rank, name: names.get(r.entrantId) ?? r.entrantId, ...(shared === undefined || rank === null ? {} : { joint: true as const }) };
+  });
+}
 const namesOf = (rows: readonly { name: string }[]) => rows.map((r) => r.name).sort();
 
 /** The page's tables against the API's. A table carries no pool identity on
  *  the page and no pool NAME over v1 (ruling E), so tables are paired by the
  *  product's own identity for a pool — its members: first an identical table,
  *  then one with the same members (an order difference, named), and what is
- *  left over on either side is named. The API's rows are compared in rank
- *  order, as StandingsTable sorts them. */
+ *  left over on either side is named. The API's rows come in the order the
+ *  page draws them (`drawnRows`), and are compared in it. */
 export function compareTables(api: readonly NamedTable[], ui: readonly UiTable[]): { ok: boolean; checked: number; evidence: string[] } {
   const evidence: string[] = [];
   const left = ui.map((t, i) => ({ i, rows: t.rows, used: false }));
   const pending: NamedTable[] = [];
   for (const a of api) {
-    const rows = byRank(a.rows);
-    const same = left.find((u) => !u.used && orderOf(u.rows) === orderOf(rows));
+    const same = left.find((u) => !u.used && orderOf(u.rows) === orderOf(a.rows));
     if (same !== undefined) same.used = true;
-    else pending.push({ label: a.label, rows });
+    else pending.push(a);
   }
   for (const a of pending) {
     const members = JSON.stringify(namesOf(a.rows));
@@ -630,8 +662,12 @@ export class BrowserDriver implements OrganiserDriver {
     this.#wheres.set(divisionId, { compSlug, divSlug, divisionId });
   }
 
-  async #names(divisionId: string): Promise<Map<string, string>> {
-    return new Map((await this.#http.listEntrants(divisionId)).map((e) => [e.id, e.display_name]));
+  /** The division's names, and who has left it — what both pages hand StandingsTable (`entrantStatuses`, every entrant's raw
+   *  status) and the table reads through `hasLeft`. */
+  async #roster(divisionId: string): Promise<{ names: Map<string, string>; departed: (entrantId: string) => boolean }> {
+    const entrants = await this.#http.listEntrants(divisionId);
+    const status = new Map(entrants.map((e) => [e.id, e.status]));
+    return { names: new Map(entrants.map((e) => [e.id, e.display_name])), departed: (id) => hasLeft(status.get(id)) };
   }
 
   async #findFixture(fixtureId: string): Promise<{ where: DivisionWhere; row: FixtureRow; no: number }> {
@@ -1260,13 +1296,14 @@ export class BrowserDriver implements OrganiserDriver {
     const drawn = stages.filter((s) => ORGANISER_TABLE_KINDS.has(s.kind));
     if (drawn.length === 0) return { kinds, tables: null };
     const fixtures = await this.#http.listFixtures(divisionId);
-    const names = await this.#names(divisionId);
+    const { names, departed } = await this.#roster(divisionId);
     const tables: NamedTable[] = [];
     for (const s of drawn) {
       const pools = [...new Set(fixtures.filter((f) => f.stage_id === s.id).map((f) => f.pool_id))];
+      const view: TableView = { kind: s.kind, complete: s.status === STAGE_COMPLETE, departed };
       for (const pool of pools.length > 0 ? pools : [null]) {
         const t = await this.#http.standings(s.id, pool);
-        tables.push({ label: `${s.kind} stage ${s.seq}${pool === null ? "" : ` pool ${pool}`}`, rows: drawnRows(t.rows, names) });
+        tables.push({ label: `${s.kind} stage ${s.seq}${pool === null ? "" : ` pool ${pool}`}`, rows: drawnRows(t.rows, names, view) });
       }
     }
     return { kinds, tables };
@@ -1340,13 +1377,13 @@ export class BrowserDriver implements OrganiserDriver {
    *  recorded here, never a throw, so the case keeps every other check. */
   async #judgePublic(where: DivisionWhere, out: PublicStandingsOut): Promise<void> {
     const stages = await this.listStages(where.divisionId);
-    const names = await this.#names(where.divisionId);
+    const { names, departed } = await this.#roster(where.divisionId);
     const stage = new Map(stages.map((s) => [s.id, s]));
     const api: NamedTable[] = out.standings
       .filter((s) => !PUBLIC_BRACKET_KINDS.has(stage.get(s.stage_id)?.kind ?? ""))
       .map((s) => ({
         label: `${stage.get(s.stage_id)?.kind ?? "unknown"} stage ${stage.get(s.stage_id)?.seq ?? s.stage_id}${s.pool_id === null ? "" : ` pool ${s.pool_id}`}`,
-        rows: drawnRows(s.rows, names),
+        rows: drawnRows(s.rows, names, { kind: stage.get(s.stage_id)?.kind ?? "unknown", complete: stage.get(s.stage_id)?.status === STAGE_COMPLETE, departed }),
       }));
     const want = this.#championWant(stages, names);
     const kinds = [...new Set(stages.map((s) => s.kind))];

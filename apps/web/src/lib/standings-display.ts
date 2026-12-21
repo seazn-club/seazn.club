@@ -6,12 +6,15 @@
 // (`components/public-site/standings-table.tsx` and `server/public-site/standings-view.ts`'s `buildTableView`) are the only callers
 // that matter, so the organiser's table, the public one, the embed and the hub cannot print a place or a tie differently.
 //
-// Pure and import-light on purpose: client-safe, no `server-only`, no database.
+// Pure and import-light on purpose: client-safe, no `server-only`, no database. The matrix's browser driver
+// (`node --experimental-strip-types`) draws the API's rows through `arrangeStandings` and `jointPlaces` to know what the page
+// shows, so an import here names its `.ts` file (the scripts' nodenext typecheck asks it of type imports too) and never goes
+// through `@/`.
 import type { StandingsRow } from "@seazn/engine/competition";
-import { DEPARTED_STATUS_KEYS } from "./departed-status-keys";
-import type { DictionaryKey } from "./i18n-keys";
-import type { HubTabId } from "./matches-hub";
-import { departedRankedLast } from "./table-withdrawal";
+import { DEPARTED_STATUS_KEYS } from "./departed-status-keys.ts";
+import type { DictionaryKey } from "./i18n-keys.ts";
+import type { HubTabId } from "./matches-hub.ts";
+import { departedRankedLast } from "./table-withdrawal.ts";
 
 // ---------------------------------------------------------------- the entrant noun (#122)
 

@@ -92,7 +92,14 @@ const JOINT_WINNERS_FILE = "apps/web/src/lib/joint-winners.ts";
 // new Swiss's `chess` by; browser-driver.ts expects the door's value from it. Its one import is the chess rule above, by a relative `.ts`
 // path, so plain node loads it (pinned below).
 const SWISS_DRAW = "apps/web/src/lib/swiss-draw.ts";
-const ALLOWED_WEB = new Set([SWISS_DRAW, "apps/web/src/lib/format-templates.ts", `${MATCH_RULES_DIR}/index.ts`, ORGANISER_ONLY_EVENTS, BRACKET_NEXT_MATCH, FORFEIT_PHASE_REFUSAL, STAGE_DECIDER_OFF, CHESS_INDIVIDUAL_ONLY_RULE, PAIR_FORMAT_RULE, OPEN_ENTRY_STAGES, SWISS_REFUSALS, STAGE_STANDALONE, SWISS_SHELL, RECONCILING_BRACKET_KINDS_FILE, DOUBLE_ELIM_REFUSALS_FILE, KNOCKOUT_REFUSALS_FILE, JOINT_WINNERS_FILE]);
+// 2026-12-21 (CI on PR #1431): standings-display.ts holds the PRODUCT's draw order of a standings table (`arrangeStandings`: a Swiss
+// lists whoever has left last, places closed up) and its shared places (`jointPlaces`: "=1"), which StandingsTable draws through;
+// browser-driver.ts draws the API's rows through the same two to know what the page shows. Its value imports are two product files by
+// relative `.ts` paths, each with no value import of its own (pinned below), so plain node loads all three.
+const STANDINGS_DISPLAY = "apps/web/src/lib/standings-display.ts";
+const DEPARTED_STATUS_KEYS_FILE = "apps/web/src/lib/departed-status-keys.ts";
+const TABLE_WITHDRAWAL = "apps/web/src/lib/table-withdrawal.ts";
+const ALLOWED_WEB = new Set([SWISS_DRAW, STANDINGS_DISPLAY,"apps/web/src/lib/format-templates.ts", `${MATCH_RULES_DIR}/index.ts`, ORGANISER_ONLY_EVENTS, BRACKET_NEXT_MATCH, FORFEIT_PHASE_REFUSAL, STAGE_DECIDER_OFF, CHESS_INDIVIDUAL_ONLY_RULE, PAIR_FORMAT_RULE, OPEN_ENTRY_STAGES, SWISS_REFUSALS, STAGE_STANDALONE, SWISS_SHELL, RECONCILING_BRACKET_KINDS_FILE, DOUBLE_ELIM_REFUSALS_FILE, KNOCKOUT_REFUSALS_FILE, JOINT_WINNERS_FILE]);
 const FORBIDDEN = ["run-suite", "pack-schema", "seed.ts", "seed-plan", "validate-pack", "scripts/smoke"];
 const TYPE_ONLY = new Set(["lib/invariants.ts", "lib/observed.ts"]);
 // The bench is also the @seazn/bench workspace (2026-10-04). A bare
@@ -195,6 +202,19 @@ describe("tools/matrix import boundary", () => {
     expect(importsOf(file).map((i) => i.spec)).toEqual(["./chess-individual-only-rule.ts"]);
     const naming = MODULES.filter((m) => importsOf(m).some((i) => i.spec.startsWith(".") && relative(REPO, resolve(dirname(m), i.spec)) === SWISS_DRAW)).map((m) => relative(MATRIX, m));
     expect(naming).toEqual(["lib/driver/browser-driver.ts"]);
+  });
+
+  it("the product's standings draw order is a file plain node can load: its value imports are two product files by relative .ts paths, its whole load closure is those three (no `@/` alias), and only the browser driver names it", () => {
+    for (const f of [STANDINGS_DISPLAY, DEPARTED_STATUS_KEYS_FILE, TABLE_WITHDRAWAL]) expect(existsSync(join(REPO, f)), f).toBe(true);
+    const values = importsOf(join(REPO, STANDINGS_DISPLAY)).filter((i) => !i.typeOnly);
+    expect(values.map((i) => [i.spec, i.dynamic]), `${STANDINGS_DISPLAY} must value-import only its two neighbours, by .ts path`).toEqual([["./departed-status-keys.ts", false], ["./table-withdrawal.ts", false]]);
+    for (const f of [DEPARTED_STATUS_KEYS_FILE, TABLE_WITHDRAWAL]) expect(importsOf(join(REPO, f)).filter((i) => !i.typeOnly), `${f} must have no value import`).toEqual([]);
+    expect([...closure([join(REPO, STANDINGS_DISPLAY)])].map((f) => relative(REPO, f)).sort()).toEqual([DEPARTED_STATUS_KEYS_FILE, STANDINGS_DISPLAY, TABLE_WITHDRAWAL].sort());
+    const edges = MODULES.flatMap((m) => importsOf(m)
+      .filter((i) => i.spec.startsWith(".") && relative(REPO, resolve(dirname(m), i.spec)) === STANDINGS_DISPLAY)
+      .map((i) => [relative(MATRIX, m), i.typeOnly, i.dynamic]));
+    // A value import: the driver calls the two at run time, so the file really is loaded under plain node.
+    expect(edges).toEqual([["lib/driver/browser-driver.ts", false, false]]);
   });
 
   it("the product's chess stage-kind rule is a file plain node can load: it exists and imports nothing, only catalogue.ts names it, and format-templates.ts reaches it by a relative .ts path", () => {

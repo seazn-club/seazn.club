@@ -27,9 +27,9 @@ import { API_ONLY_UI_WAVE, NotApiOnlyRow, RefusedApiOnlyRow, apiOnlyUiRoute } fr
 import { API_ONLY_ROWS, SPORT_KEYS, TEMPLATE_ROW_KEYS, isKnobRow, refusedCell, stagesForRow, type RowKey } from "../lib/catalogue.ts";
 import {
   BrowserDriver, EMPTY_PADS, FINALIZE_EVENT, FORFEIT_DIALOG_ROUTE, NEITHER_WITHHELD_ROUTE, NeitherWithheldButAccepted, NoOrganiserRoute, ORGANISER_TABLE_KINDS, isLosersFedOnly, FINISH_SWISS_ROUTE, OVERRIDE_ROUTE, OrganiserWriteUnproven, PUBLIC_BRACKET_KINDS, PUBLIC_DATA_REVALIDATE_S, PUBLIC_REVALIDATE_S,
-  compareTables, publicFreshnessMs, type BrowserPages, type Clock, type HttpSide, type PadRegistry, type Replay,
+  compareTables, drawnRows, publicFreshnessMs, type BrowserPages, type NamedTable, type Clock, type HttpSide, type PadRegistry, type Replay,
 } from "../lib/driver/browser-driver.ts";
-import { DriverMisuse, NoOrganiserPath, OrgMismatch, RefusedCall, SEEDING_FAILED_AFTER_COMMIT, VisibilityDegraded, type DivisionRef, type FixtureRow, type FixtureStateOut, type FromTemplateAnswer, type GenerateOut, type OrganiserDriver, type StageRef } from "../lib/driver/types.ts";
+import { DriverMisuse, NoOrganiserPath, OrgMismatch, RefusedCall, SEEDING_FAILED_AFTER_COMMIT, VisibilityDegraded, type DivisionRef, type FixtureRow, type FixtureStateOut, type FromTemplateAnswer, type GenerateOut, type OrganiserDriver, type StageRef, type StandingsRowWire } from "../lib/driver/types.ts";
 import { fieldSizeFor } from "../lib/field-size.ts";
 import { builtAsPosted } from "../lib/scenarios/assertions.ts";
 import { Recorder, TEMPLATE_ENDS_ON, playStage, setUpDivision } from "../lib/scenarios/common.ts";
@@ -827,6 +827,47 @@ describe("BrowserDriver — the organiser standings tab", () => {
     expect(only(drawn.driver, "ui-standings-match").verdict).toBe("fail");
   });
 
+  // The wiring of drawnRows: the stage's own kind and status, and the entrants' own statuses, as the pages read them.
+  it("a Swiss table is judged as the page draws it: whoever has left (withdrawn or disqualified, the entrant's status) is listed last, the places above closed up", async () => {
+    const swiss = (status: string) => stubHttp({
+      listStages: async () => [stageRef("s1", 1, "swiss")],
+      listEntrants: async () => ENTRANTS.map((e) => (e.id === "e1" ? { ...e, status } : e)),
+      listFixtures: async () => [fixture("f1", "s1", null)],
+      standings: async () => ({ stage_id: "s1", pool_id: null, rows: rows("e1", "e2", "e3") }),
+    });
+    const drawn = async () => [{ rows: [{ rank: 1, name: "Bob" }, { rank: 2, name: "Cat" }, { rank: 3, name: "Ann" }] }];
+    const verdicts: string[] = [];
+    for (const status of ["withdrawn", "disqualified", "registered"]) {
+      const { driver } = make({ http: swiss(status), spec: spec("swiss"), pages: { readStandingsUi: drawn } });
+      await built(driver, spec("swiss"));
+      await driver.standings("s1", null);
+      verdicts.push(`${status} ${only(driver, "ui-standings-match").verdict}`);
+    }
+    expect(verdicts).toEqual(["withdrawn pass", "disqualified pass", "registered fail"]);
+  });
+
+  it("an unbroken tie is judged shared ('=1') while its stage runs and as the real places once the stage's status is complete", async () => {
+    const tied = (status: string) => stubHttp({
+      listStages: async () => [{ ...stageRef("s1", 1, "league"), status }],
+      listEntrants: async () => ENTRANTS,
+      listFixtures: async () => [fixture("f1", "s1", null)],
+      standings: async () => ({ stage_id: "s1", pool_id: null, rows: [
+        { entrantId: "e1", rank: 1, tieUnbroken: true, tieBreak: { key: "lots", with: ["e2"] } },
+        { entrantId: "e2", rank: 2, tieUnbroken: true, tieBreak: { key: "lots", with: ["e1"] } },
+      ] }),
+    });
+    const shared = [{ rows: [{ rank: 1, name: "Ann", joint: true as const }, { rank: 1, name: "Bob", joint: true as const }] }];
+    const places = [uiRows("Ann", "Bob")];
+    const verdicts: string[] = [];
+    for (const [status, ui, name] of [["active", shared, "shared"], ["complete", places, "places"], ["active", places, "places"], ["complete", shared, "shared"]] as const) {
+      const { driver } = make({ http: tied(status), spec: spec("league"), pages: { readStandingsUi: async () => ui } });
+      await built(driver, spec("league"));
+      await driver.standings("s1", null);
+      verdicts.push(`${status} ${name} ${only(driver, "ui-standings-match").verdict}`);
+    }
+    expect(verdicts).toEqual(["active shared pass", "complete places pass", "active places fail", "complete shared fail"]);
+  });
+
   it("the table kinds are the organiser page's own TABLE_KINDS (text pin)", () => {
     expect([...ORGANISER_TABLE_KINDS].sort()).toEqual(setLiteral(ORG_DIV_PAGE, "TABLE_KINDS").sort());
     expect(ORGANISER_TABLE_KINDS.size).toBeGreaterThan(0);
@@ -857,10 +898,66 @@ describe("compareTables — pairing by the product's own identity, pool membersh
       ],
     });
   });
-  it("rows are compared in the page's rank order: the API's rows sorted by rank as StandingsTable sorts them (public-site/standings-table.tsx, which both pages draw)", () => {
-    const api = [{ label: "a", rows: [{ rank: 2, name: "Bob" }, { rank: 1, name: "Ann" }] }];
-    expect(compareTables(api, [uiRows("Ann", "Bob")]).ok).toBe(true);
-    expect(src("apps/web/src/components/public-site/standings-table.tsx")).toContain("(a.rank ?? 99) - (b.rank ?? 99)");
+  it("a shared place is part of the order: a page printing a plain place where the API's table shares one is a difference, and the reverse", () => {
+    const shared = { label: "t", rows: [{ rank: 1, name: "Ann", joint: true as const }, { rank: 1, name: "Bob", joint: true as const }] };
+    const plain = { rows: [{ rank: 1, name: "Ann" }, { rank: 1, name: "Bob" }] };
+    expect(compareTables([shared], [{ rows: shared.rows }])).toEqual({ ok: true, checked: 1, evidence: [] });
+    expect(compareTables([shared], [plain]).evidence).toEqual(["t: page order 1 Ann, 1 Bob; API order =1 Ann, =1 Bob"]);
+    expect(compareTables([{ label: "t", rows: plain.rows }], [{ rows: shared.rows }]).evidence).toEqual(["t: page order =1 Ann, =1 Bob; API order 1 Ann, 1 Bob"]);
+  });
+});
+
+// The page does not draw the API's rows as served: StandingsTable (public-site/standings-table.tsx, which both pages draw) puts them
+// through lib/standings-display.ts — `arrangeStandings` for the order, `jointPlaces` for a shared place — so the driver draws the
+// API's rows through the same two, with the arguments both pages pass. Expected values below are the rulings', typed here.
+describe("drawnRows — the API's rows as the page draws them", () => {
+  const NAMES = new Map([["a", "Ann"], ["b", "Bob"], ["c", "Cat"]]);
+  const wire = (entrantId: string, rank: number | null, o: Partial<StandingsRowWire> = {}): StandingsRowWire => ({ entrantId, rank, ...o });
+  const view = (kind: string, o: { complete?: boolean; departed?: readonly string[] } = {}) =>
+    ({ kind, complete: o.complete ?? false, departed: (id: string) => (o.departed ?? []).includes(id) });
+  const order = (rows: NamedTable["rows"]) => rows.map((r) => `${r.joint === true ? "=" : ""}${r.rank ?? "–"} ${r.name}`);
+
+  it("empty case first: no rows draw nothing; then best place first, whatever order the API serves", () => {
+    expect(drawnRows([], NAMES, view("league"))).toEqual([]);
+    expect(order(drawnRows([wire("b", 2), wire("a", 1)], NAMES, view("league")))).toEqual(["1 Ann", "2 Bob"]);
+  });
+
+  it("a SWISS table draws whoever has left below every active player, the places above closed up; a league keeps its stored order", () => {
+    // #285/#288/#311 (971b65421b): the Swiss view only - its stored table keeps its order, the pairing reads it. A league's or a
+    // group's is stored last-last already (W5), so the view keeps it.
+    const stored = [wire("a", 1), wire("b", 2), wire("c", 3)];
+    expect(order(drawnRows(stored, NAMES, view("swiss", { departed: ["a"] })))).toEqual(["1 Bob", "2 Cat", "3 Ann"]);
+    expect(order(drawnRows(stored, NAMES, view("league", { departed: ["a"] })))).toEqual(["1 Ann", "2 Bob", "3 Cat"]);
+    expect(order(drawnRows(stored, NAMES, view("swiss")))).toEqual(["1 Ann", "2 Bob", "3 Cat"]);
+  });
+
+  it("a row still tied after every step shares its class's place ('=1') while the stage runs; once it is complete the places are the real ones", () => {
+    // #286 (4d2b7a6458): the stored rank stays the engine's; the page prints the class's first place, marked shared.
+    const tied = [
+      wire("a", 1, { tieUnbroken: true, tieBreak: { key: "lots", with: ["b"] } }),
+      wire("b", 2, { tieUnbroken: true, tieBreak: { key: "lots", with: ["a"] } }),
+      wire("c", 3),
+    ];
+    expect(order(drawnRows(tied, NAMES, view("league")))).toEqual(["=1 Ann", "=1 Bob", "3 Cat"]);
+    expect(order(drawnRows(tied, NAMES, view("league", { complete: true })))).toEqual(["1 Ann", "2 Bob", "3 Cat"]);
+  });
+
+  it("a level table prints no place on any row and shares none", () => {
+    const level = [wire("a", null, { level: true, tieUnbroken: true, tieBreak: { key: "seed", with: ["b"] } }), wire("b", null, { level: true })];
+    expect(order(drawnRows(level, NAMES, view("swiss", { departed: ["a"] })))).toEqual(["– Ann", "– Bob"]);
+  });
+
+  it("the product draws through these two with these arguments: StandingsTable's call, and what both pages hand it", () => {
+    const table = src("apps/web/src/components/public-site/standings-table.tsx");
+    expect(table).toMatch(/const ranked = arrangeStandings\(rows, \{\s*swiss: stageKind === "swiss",\s*departed: \(id\) => hasLeft\(entrantStatuses\?\.\[id\]\),/);
+    expect(table).toContain("const joint = level ? new Map<string, number>() : jointPlaces(ranked, stageComplete);");
+    expect(table).toContain("const level = isLevelTable(rows);");
+    for (const page of [ORG_DIV_PAGE, PUBLIC_DIV_PAGE]) {
+      const text = src(page);
+      expect(text, page).toContain("const entrantStatuses = Object.fromEntries(entrants.map((e) => [e.id, e.status]));");
+      expect(text, page).toContain("stageKind={stage.kind}");
+      expect(text, page).toContain('stageComplete={stage.status === "complete"}');
+    }
   });
 });
 
@@ -926,6 +1023,20 @@ describe("BrowserDriver — the public view (ruling C)", () => {
     // A second public read is the data alone.
     await driver.publicStandings(ref(b));
     expect(pageCalls.filter((c) => c === "readPublicUi")).toHaveLength(3);
+  });
+
+  it("the public table is judged as the page draws it too: a Swiss lists whoever has left last, from the entrants' statuses (the public page holds every entrant)", async () => {
+    const http = stubHttp({
+      listStages: async () => [stageRef("s1", 1, "swiss")],
+      listEntrants: async () => ENTRANTS.map((e) => (e.id === "e1" ? { ...e, status: "withdrawn" } : e)),
+      publicStandings: async () => ({ division_id: "d1", standings: [{ stage_id: "s1", pool_id: null, rows: rows("e1", "e2") }] }),
+    });
+    const clock = fakeClock();
+    const { driver } = make({ http, clock, pages: { readPublicUi: async () => ({ tables: [uiRows("Bob", "Ann")], champion: null }) } });
+    const b = await built(driver, spec("swiss"));
+    await driver.publicStandings(ref(b));
+    expect(only(driver, "ui-public-standings-match")).toMatchObject({ verdict: "pass", checked: 1 });
+    expect(clock.sleeps, "matched on the first read").toEqual([]);
   });
 
   it("a page still different once the window has passed since the case's last write is a FAIL verdict naming the difference — never a throw — and the case keeps every other check", async () => {
