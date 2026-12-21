@@ -99,6 +99,7 @@ describe("the tie popup for a tie nothing split says the order was set, not that
 });
 
 describe("the 'Rank N' the qualification marker speaks is the place the row shows", () => {
+  // single-sport: the 'Rank N' marker reads the standings table's own places, never a sport; the generic module's plain points table is the one rig.
   const GENERIC = builtinModules.find((m) => m.key === "generic")!;
   const CFG = { resultMode: "score", allowDraws: true, points: { w: 3, d: 1, l: 0 }, progressScore: false };
   const BOUNDS = divisionPointsBounds(GENERIC, CFG)!;
