@@ -5,6 +5,7 @@ import "server-only";
 import { createHash } from "node:crypto";
 import { withTenant } from "@/lib/db";
 import { HttpError } from "@/lib/errors";
+import { likePattern } from "@/lib/like-pattern";
 import { supabaseAdmin } from "@/lib/supabase-admin";
 import type { AuthCtx } from "@/server/api-v1/auth";
 import { page, type ListQuery, type Page } from "@/server/api-v1/http";
@@ -28,7 +29,7 @@ export interface PersonRow {
    *  (persons_lane_check, V348/V356) — a person-registration fact, distinct
    *  from the per-fixture LineupSlot.role a coach is also named with. */
   lane: string;
-  /** listPersons only: an open, unexpired claim invite exists. */
+  /** The two list reads only: an open, unexpired claim invite exists. */
   claim_pending?: boolean;
 }
 
@@ -73,6 +74,67 @@ export async function listPersons(auth: AuthCtx, query: ListQuery): Promise<Page
           from persons where merged_into is null
           order by created_at, id limit ${query.limit + 1}`;
     return page(rows, query.limit);
+  });
+}
+
+/** What the Directory's Players tab asks for: one page of an org's people, narrowed by any of the three filters. */
+export interface ConsolePersonsQuery {
+  /** Part of a name or of a player ID (`external_ref`), any capitalisation, matched literally. Blank is no filter. */
+  q: string;
+  /** Only people in one of this club's teams. A person belongs to a club through `team_members` and nothing else. */
+  clubId: string | null;
+  /** Only people added in the last 30 days. */
+  addedRecently: boolean;
+  /** 1-based. A page past the end shows the last one. */
+  page: number;
+  per: number;
+}
+
+export interface ConsolePersonsPage {
+  items: PersonRow[];
+  /** Everyone who matches, on every page. */
+  total: number;
+  /** The page actually shown. */
+  page: number;
+  /** At least 1: nobody at all is one empty page. */
+  pages: number;
+}
+
+/**
+ * The Directory's Players tab. Not `listPersons`: that is the public API's cursor read (oldest first, no search, no total) and feeds
+ * the player pickers, so it stays as it is.
+ *
+ * Everyone unmerged is on it, whatever their lane: no other screen unlinks an official's login, withdraws their claim invite or
+ * changes a coach's consent.
+ */
+export async function listPersonsForConsole(auth: AuthCtx, query: ConsolePersonsQuery): Promise<ConsolePersonsPage> {
+  const text = query.q.trim();
+  return withTenant(auth.orgId, async (tx) => {
+    const matching = tx`
+      merged_into is null
+      ${text ? tx`and (full_name ilike ${likePattern(text)} escape '\\' or external_ref ilike ${likePattern(text)} escape '\\')` : tx``}
+      ${
+        query.clubId
+          ? tx`and exists (select 1 from team_members tm join teams t on t.id = tm.team_id
+                            where tm.person_id = persons.id and t.club_id = ${query.clubId})`
+          : tx``
+      }
+      ${query.addedRecently ? tx`and created_at >= now() - interval '30 days'` : tx``}`;
+    // Counted on its own, not `count(*) over ()`: a window count comes back on the rows, so a page past the end would have no total
+    // to clamp by.
+    const [counted] = await tx<{ total: number }[]>`select count(*)::int as total from persons where ${matching}`;
+    const total = counted!.total;
+    const pages = Math.max(1, Math.ceil(total / query.per));
+    const page = Math.min(query.page, pages);
+    const items = await tx<PersonRow[]>`
+      select ${tx(COLS)},
+             exists(select 1 from person_claims pc
+                    where pc.person_id = persons.id and pc.claimed_at is null
+                      and pc.revoked_at is null and pc.expires_at > now()) as claim_pending
+      from persons where ${matching}
+      order by lower(full_name), id
+      limit ${query.per} offset ${(page - 1) * query.per}`;
+    return { items, total, page, pages };
   });
 }
 

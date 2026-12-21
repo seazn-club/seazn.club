@@ -1,0 +1,164 @@
+// The Directory's Players tab reads one PAGE of an org's people, searched and filtered in the database. Before this it loaded the
+// oldest 200 (`listPersons`, the public API's own read, still unchanged) and searched those in the browser, so player 201 could not be
+// reached at all. Every org here holds more than 200 people for that reason. Sport: not applicable, a person belongs to no sport.
+//
+// Expected values come from what the test seeded, never from the usecase.
+import { describe, expect, it } from "vitest";
+import { sql } from "@/lib/db";
+import { createClub } from "../clubs";
+import { createTeam, setTeamSquad } from "../teams";
+import { listPersons, listPersonsForConsole, type ConsolePersonsQuery } from "../persons";
+import { seedOrg } from "./_seed";
+
+const HAS_DB = !!process.env.DATABASE_URL;
+const SEEDED = 230;
+const ALL: ConsolePersonsQuery = { q: "", clubId: null, addedRecently: false, page: 1, per: 100 };
+
+/** "Player 001" is the NEWEST and "Player 230" the oldest, so an order by age is the exact reverse of the order by name. */
+const nameAt = (n: number) => `Player ${String(n).padStart(3, "0")}`;
+const SEEDED_NAMES = Array.from({ length: SEEDED }, (_, i) => nameAt(i + 1));
+
+async function seedPlayers(orgId: string): Promise<void> {
+  await sql`
+    insert into persons (org_id, full_name, external_ref, created_at)
+    select ${orgId}, 'Player ' || lpad(n::text, 3, '0'), 'REF-' || lpad(n::text, 4, '0'), now() - interval '90 days' - n * interval '1 minute'
+      from generate_series(1, ${SEEDED}) n`;
+}
+
+async function addPerson(orgId: string, name: string, extra: { ref?: string; lane?: string } = {}): Promise<string> {
+  const [row] = await sql<{ id: string }[]>`
+    insert into persons (org_id, full_name, external_ref, lane)
+    values (${orgId}, ${name}, ${extra.ref ?? null}, ${extra.lane ?? "player"}) returning id`;
+  return row!.id;
+}
+
+const names = (page: { items: { full_name: string }[] }) => page.items.map((p) => p.full_name);
+
+describe.skipIf(!HAS_DB)("listPersonsForConsole: one page of the Directory's Players tab", () => {
+  it("reaches every one of 230 players by paging, in name order, and counts them all", async () => {
+    const { auth } = await seedOrg();
+    await seedPlayers(auth.orgId);
+
+    const seen: string[] = [];
+    for (const page of [1, 2, 3]) {
+      const res = await listPersonsForConsole(auth, { ...ALL, page });
+      expect([res.total, res.page, res.pages], `page ${page}`).toEqual([SEEDED, page, 3]);
+      seen.push(...names(res));
+    }
+    expect(seen).toHaveLength(SEEDED);
+    expect(seen).toEqual(SEEDED_NAMES);
+
+    // The pair: the read this replaced on the tab stops at the 200 oldest, so the 30 newest were not on it.
+    const old = new Set(names(await listPersons(auth, { cursor: null, limit: 200 })));
+    expect(SEEDED_NAMES.filter((n) => !old.has(n))).toHaveLength(SEEDED - 200);
+  });
+
+  it("finds a player outside the oldest 200 by name and by player ID, in any capitalisation", async () => {
+    const { auth } = await seedOrg();
+    await seedPlayers(auth.orgId);
+    let checked = 0;
+    for (const q of ["Player 001", "player 001", "  layer 001 ", "REF-0001", "ref-0001"]) {
+      const res = await listPersonsForConsole(auth, { ...ALL, q });
+      expect([res.total, names(res)], `"${q}"`).toEqual([1, ["Player 001"]]);
+      checked++;
+    }
+    expect(checked).toBe(5);
+    expect((await listPersonsForConsole(auth, { ...ALL, q: "   " })).total, "blank is no filter").toBe(SEEDED);
+    const none = await listPersonsForConsole(auth, { ...ALL, q: "nobody at all" });
+    expect([none.total, none.page, none.pages, none.items]).toEqual([0, 1, 1, []]);
+  });
+
+  it("reads %, _ and \\ in a search as themselves", async () => {
+    const { auth } = await seedOrg();
+    await seedPlayers(auth.orgId);
+    const odd = ["100% Effort", "snake_case", "back\\slash"];
+    for (const name of odd) await addPerson(auth.orgId, name);
+    let checked = 0;
+    for (const [q, name] of [["%", odd[0]], ["_", odd[1]], ["\\", odd[2]]] as const) {
+      expect(names(await listPersonsForConsole(auth, { ...ALL, q })), q).toEqual([name]);
+      checked++;
+    }
+    expect(checked).toBe(3);
+  });
+
+  it("orders by name whatever the capitals, and by id between two of the same name", async () => {
+    const { auth } = await seedOrg();
+    const twins = [await addPerson(auth.orgId, "Bea Ng"), await addPerson(auth.orgId, "Bea Ng")].sort();
+    for (const name of ["carl", "Dan", "adam"]) await addPerson(auth.orgId, name);
+    const res = await listPersonsForConsole(auth, ALL);
+    expect(names(res)).toEqual(["adam", "Bea Ng", "Bea Ng", "carl", "Dan"]);
+    expect(res.items.slice(1, 3).map((p) => p.id)).toEqual(twins);
+  });
+
+  it("shows the last page for a page past the end", async () => {
+    const { auth } = await seedOrg();
+    await seedPlayers(auth.orgId);
+    const res = await listPersonsForConsole(auth, { ...ALL, per: 25, page: 9_999 });
+    expect([res.page, res.pages, res.total]).toEqual([10, 10, SEEDED]);
+    expect(names(res)).toEqual(SEEDED_NAMES.slice(225));
+  });
+
+  it("lists everyone the org holds, a coach and an official included, but not a merged-away record", async () => {
+    const { auth } = await seedOrg();
+    await addPerson(auth.orgId, "A Player");
+    await addPerson(auth.orgId, "B Coach", { lane: "coach" });
+    await addPerson(auth.orgId, "C Official", { lane: "official" });
+    const gone = await addPerson(auth.orgId, "D Merged");
+    const kept = await addPerson(auth.orgId, "E Kept");
+    await sql`update persons set merged_into = ${kept} where id = ${gone}`;
+    const res = await listPersonsForConsole(auth, ALL);
+    expect([res.total, names(res)]).toEqual([4, ["A Player", "B Coach", "C Official", "E Kept"]]);
+  });
+
+  it("filters by club through the club's teams, and by the last 30 days, together with a search", async () => {
+    const { auth } = await seedOrg();
+    await seedPlayers(auth.orgId); // all added 90 days ago, in no club
+    const club = await createClub(auth, { name: "Northgate" });
+    const other = await createClub(auth, { name: "Eastfield" });
+    const first = await createTeam(auth, { name: "Northgate 1", club_id: club.id });
+    const second = await createTeam(auth, { name: "Northgate 2", club_id: club.id });
+    const elsewhere = await createTeam(auth, { name: "Eastfield 1", club_id: other.id });
+    const amy = await addPerson(auth.orgId, "Amy New");
+    const bob = await addPerson(auth.orgId, "Bob New");
+    const [old] = await sql<{ id: string }[]>`select id from persons where org_id = ${auth.orgId} and full_name = 'Player 007'`;
+    const squad = (ids: string[]) => ids.map((person_id) => ({ person_id, is_captain: false, roles: [] }));
+    // Amy is in two of the club's teams, and is still one player.
+    await setTeamSquad(auth, first.id, squad([amy, old!.id]));
+    await setTeamSquad(auth, second.id, squad([amy]));
+    await setTeamSquad(auth, elsewhere.id, squad([bob]));
+
+    const read = async (over: Partial<ConsolePersonsQuery>) => {
+      const res = await listPersonsForConsole(auth, { ...ALL, ...over });
+      return [res.total, names(res)];
+    };
+    expect(await read({ clubId: club.id })).toEqual([2, ["Amy New", "Player 007"]]);
+    expect(await read({ addedRecently: true })).toEqual([2, ["Amy New", "Bob New"]]);
+    expect(await read({ clubId: club.id, addedRecently: true })).toEqual([1, ["Amy New"]]);
+    expect(await read({ clubId: club.id, q: "player" })).toEqual([1, ["Player 007"]]);
+  });
+
+  it("never shows another org's players, whatever is asked", async () => {
+    const { auth: mine } = await seedOrg();
+    const { auth: theirs } = await seedOrg();
+    await seedPlayers(theirs.orgId);
+    await addPerson(mine.orgId, "Player Mine", { ref: "REF-MINE" });
+    let checked = 0;
+    for (const q of ["", "Player", "REF-"]) {
+      expect(names(await listPersonsForConsole(mine, { ...ALL, q })), `"${q}"`).toEqual(["Player Mine"]);
+      expect((await listPersonsForConsole(theirs, { ...ALL, q })).total, `theirs, "${q}"`).toBe(SEEDED);
+      checked++;
+    }
+    expect(checked).toBe(3);
+  });
+
+  it("says when a claim invite is open", async () => {
+    const { auth } = await seedOrg();
+    const invited = await addPerson(auth.orgId, "Invited");
+    await addPerson(auth.orgId, "Not invited");
+    await sql`
+      insert into person_claims (org_id, person_id, email, token_hash, expires_at)
+      values (${auth.orgId}, ${invited}, 'delivered+console-list@resend.dev', ${`console-list-${invited}`}, now() + interval '7 days')`;
+    const res = await listPersonsForConsole(auth, ALL);
+    expect(res.items.map((p) => [p.full_name, p.claim_pending])).toEqual([["Invited", true], ["Not invited", false]]);
+  });
+});
