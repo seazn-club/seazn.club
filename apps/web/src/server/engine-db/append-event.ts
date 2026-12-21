@@ -33,6 +33,7 @@ import { doubleWalkoverRefused } from "@/lib/double-walkover-next-match";
 import { isCascadeOnlyForfeitReason } from "@/lib/forfeit-phase-refusal";
 import { captureServer } from "@/lib/posthog-server";
 import { EVENTS } from "@/lib/analytics-events";
+import { QUICK_MATCH_SYSTEM_ORG_ID } from "@/lib/quick-match-constants";
 import { HttpError } from "@/lib/errors";
 import { TIME_CALLED_EVENT, timeCalledNotOffered, timeCalledRefusal, timeCallRefusalReason } from "@/lib/time-called-policy";
 import { getDictionary } from "@/lib/i18n";
@@ -958,6 +959,22 @@ export async function appendEventInTx(
   };
 }
 
+/** `quick_match_scored`'s join key: the quick match that owns this fixture, the id the created, saved and deleted events
+ *  carry. Read after the append has committed, and best effort: a failed lookup drops the property, never the append. */
+async function quickMatchIdOfFixture(orgId: string, fixtureId: string): Promise<string | undefined> {
+  try {
+    const [row] = await withTenant(orgId, (tx) => tx<{ id: string }[]>`
+      select q.id from fixtures f
+      join divisions d on d.id = f.division_id
+      join quick_matches q on q.competition_id = d.competition_id
+      where f.id = ${fixtureId}`);
+    return row?.id;
+  } catch (err) {
+    log.warn({ err, fixtureId }, "quick_match_scored: the quick match lookup failed");
+    return undefined;
+  }
+}
+
 /**
  * Append one event to a fixture's ledger (spec 03 §5). Within a tenant tx:
  * advisory-lock the fixture → optimistic seq check (409 on mismatch) → load
@@ -1025,11 +1042,14 @@ export async function appendEvent(
   }
 
   if (firstResult) {
+    // The quick match system org sends its own name: `captureServer` drops that org's `result_entered`.
+    const quickMatch = orgId === QUICK_MATCH_SYSTEM_ORG_ID;
     await captureServer({
-      event: EVENTS.RESULT_ENTERED,
+      event: quickMatch ? EVENTS.QUICK_MATCH_SCORED : EVENTS.RESULT_ENTERED,
       distinctId: firstResult.distinctId,
       orgId,
       properties: {
+        ...(quickMatch ? { quick_match_id: await quickMatchIdOfFixture(orgId, fixtureId) } : {}),
         sport_key: firstResult.sportKey,
         status: firstResult.status,
         fixture_id: fixtureId,

@@ -163,7 +163,7 @@ async function makeBilledGroup(
   payerId: string,
   riders: number,
 ): Promise<{ orgId: string; orgSlug: string; groupId: string; stripeSubId: string }> {
-  const org = await createOrgForUser(payerId, `Group Scope ${uniq()}`);
+  const org = await createOrgForUser(payerId, `Group Scope ${uniq()}`, { source: "manual" });
   const groupId = await setOrgPlan(org.id, "pro");
   const stripeSubId = `sub_${uniq()}`;
   await sql`

@@ -65,7 +65,7 @@ afterAll(async () => {
 
 describe.skipIf(!HAS_DB)("grantAddon", () => {
   it("writes one granted row (stripe_item_id null) and lifts the cap by delta_each*qty", async () => {
-    const org = await createOrgForUser(await makeUser(), "Addon Grant Org");
+    const org = await createOrgForUser(await makeUser(), "Addon Grant Org", { source: "manual" });
     const base = await getLimit(org.id, FEATURE);
     expect(base).not.toBeNull();
 
@@ -90,8 +90,8 @@ describe.skipIf(!HAS_DB)("grantAddon", () => {
   it("a target_org_id grant lifts only that org; a sibling on the same wallet is unaffected", async () => {
     // Two orgs sharing ONE wallet (a billing group): org B is re-pointed at
     // org A's subscription, so walletIdFor(A) === walletIdFor(B).
-    const orgA = await createOrgForUser(await makeUser(), "Addon Target A");
-    const orgB = await createOrgForUser(await makeUser(), "Addon Target B");
+    const orgA = await createOrgForUser(await makeUser(), "Addon Target A", { source: "manual" });
+    const orgB = await createOrgForUser(await makeUser(), "Addon Target B", { source: "manual" });
     const walletA = await walletIdFor(orgA.id);
     await sql`update organizations set subscription_id = ${walletA} where id = ${orgB.id}`;
     expect(await walletIdFor(orgB.id)).toBe(walletA);
@@ -115,8 +115,8 @@ describe.skipIf(!HAS_DB)("grantAddon", () => {
   it("rejects a target_org_id that is not in the granting org's wallet/group, with no row written", async () => {
     // org and foreignOrg are on two DIFFERENT (standalone) wallets — a typo'd
     // or foreign target_org_id must not resolve as an inert, misleading grant.
-    const org = await createOrgForUser(await makeUser(), "Addon Group Guard Org");
-    const foreignOrg = await createOrgForUser(await makeUser(), "Addon Group Guard Foreign");
+    const org = await createOrgForUser(await makeUser(), "Addon Group Guard Org", { source: "manual" });
+    const foreignOrg = await createOrgForUser(await makeUser(), "Addon Group Guard Foreign", { source: "manual" });
     const walletId = await walletIdFor(org.id);
     expect(await walletIdFor(foreignOrg.id)).not.toBe(walletId);
 
@@ -141,7 +141,7 @@ describe.skipIf(!HAS_DB)("grantAddon", () => {
     // A mistyped/nonexistent target_org_id must reject the same way as a real
     // foreign org — walletIdFor would THROW a plain Error on a missing org,
     // which would otherwise fall through handler()'s catch-all to a 500.
-    const org = await createOrgForUser(await makeUser(), "Addon Nonexistent Target Org");
+    const org = await createOrgForUser(await makeUser(), "Addon Nonexistent Target Org", { source: "manual" });
     const walletId = await walletIdFor(org.id);
     const bogusOrgId = randomUUID();
 
@@ -163,7 +163,7 @@ describe.skipIf(!HAS_DB)("grantAddon", () => {
   });
 
   it("rejects delta_each <= 0 and qty <= 0 with no row written", async () => {
-    const org = await createOrgForUser(await makeUser(), "Addon Bad Input");
+    const org = await createOrgForUser(await makeUser(), "Addon Bad Input", { source: "manual" });
     const walletId = await walletIdFor(org.id);
     await expect(
       grantAddon(ACTOR, org.id, {
@@ -193,7 +193,7 @@ describe.skipIf(!HAS_DB)("grantAddon", () => {
   });
 
   it("is idempotent on the key — a replay makes one row, applied:false, one audit row", async () => {
-    const org = await createOrgForUser(await makeUser(), "Addon Idem Org");
+    const org = await createOrgForUser(await makeUser(), "Addon Idem Org", { source: "manual" });
     const walletId = await walletIdFor(org.id);
     const key = `idem-${uniq()}-abcd`;
     const base = (await getLimit(org.id, FEATURE)) as number;
@@ -218,7 +218,7 @@ describe.skipIf(!HAS_DB)("grantAddon", () => {
   it("atomicity: a bogus (nonexistent) actor trips the audit FK and rolls the GRANT back too", async () => {
     // staff_audit_log.actor_id is a real FK to users(id): a grant whose audit
     // insert fails must roll the org_addons row back with it — both-or-neither.
-    const org = await createOrgForUser(await makeUser(), "Addon Atomic Org");
+    const org = await createOrgForUser(await makeUser(), "Addon Atomic Org", { source: "manual" });
     const walletId = await walletIdFor(org.id);
     const bogusActor = randomUUID(); // names no users row
 
@@ -239,7 +239,7 @@ describe.skipIf(!HAS_DB)("grantAddon", () => {
 
 describe.skipIf(!HAS_DB)("revokeAddon", () => {
   it("flips a granted row to canceled — cap falls back, the row survives", async () => {
-    const org = await createOrgForUser(await makeUser(), "Addon Revoke Org");
+    const org = await createOrgForUser(await makeUser(), "Addon Revoke Org", { source: "manual" });
     const base = (await getLimit(org.id, FEATURE)) as number;
     const { id } = await grantAddon(ACTOR, org.id, {
       featureKey: FEATURE, deltaEach: 3, qty: 2, targetOrgId: null, reason: "sales_comp", idempotencyKey: `rev-${uniq()}-abcd`,
@@ -255,7 +255,7 @@ describe.skipIf(!HAS_DB)("revokeAddon", () => {
   });
 
   it("revoking again is a no-op: {revoked:false}, no error, no second audit row", async () => {
-    const org = await createOrgForUser(await makeUser(), "Addon Revoke Twice");
+    const org = await createOrgForUser(await makeUser(), "Addon Revoke Twice", { source: "manual" });
     const { id } = await grantAddon(ACTOR, org.id, {
       featureKey: FEATURE, deltaEach: 3, qty: 1, targetOrgId: null, reason: "promo", idempotencyKey: `rev2-${uniq()}-abcd`,
     });
@@ -267,7 +267,7 @@ describe.skipIf(!HAS_DB)("revokeAddon", () => {
   });
 
   it("refuses a Stripe-paid active row and another org's row — both untouched", async () => {
-    const org = await createOrgForUser(await makeUser(), "Addon Refuse Org");
+    const org = await createOrgForUser(await makeUser(), "Addon Refuse Org", { source: "manual" });
     const walletId = await walletIdFor(org.id);
 
     // A Stripe-paid 'active' row on this org's wallet — billing-events' to cancel.
@@ -279,7 +279,7 @@ describe.skipIf(!HAS_DB)("revokeAddon", () => {
     expect(paid.status).toBe("active"); // untouched
 
     // Another org's granted row (different wallet).
-    const other = await createOrgForUser(await makeUser(), "Addon Other Org");
+    const other = await createOrgForUser(await makeUser(), "Addon Other Org", { source: "manual" });
     const { id: otherId } = await grantAddon(ACTOR, other.id, {
       featureKey: FEATURE, deltaEach: 2, qty: 1, targetOrgId: null, reason: "promo", idempotencyKey: `other-${uniq()}-abcd`,
     });

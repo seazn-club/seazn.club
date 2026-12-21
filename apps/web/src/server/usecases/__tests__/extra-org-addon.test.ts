@@ -176,7 +176,7 @@ async function makeUser(): Promise<string> {
 async function makeGroupOrg(
   planKey: "pro",
 ): Promise<{ orgId: string; walletId: string }> {
-  const org = await createOrgForUser(await makeUser(), `Org Addon ${planKey} ${uniq()}`);
+  const org = await createOrgForUser(await makeUser(), `Org Addon ${planKey} ${uniq()}`, { source: "manual" });
   await setOrgPlan(org.id, planKey);
   const walletId = await walletIdFor(org.id);
   return { orgId: org.id, walletId };
@@ -463,7 +463,7 @@ describe.skipIf(!HAS_DB)("extra-org add-on — webhook sync -> resolver", () => 
 
   it("is GROUP-WIDE: a second org sharing the wallet also sees the raised cap", async () => {
     const { orgId, walletId } = await makeGroupOrg("pro");
-    const org2 = await createOrgForUser(await makeUser(), `Org Addon Sibling ${uniq()}`);
+    const org2 = await createOrgForUser(await makeUser(), `Org Addon Sibling ${uniq()}`, { source: "manual" });
     await sql`update organizations set subscription_id = ${walletId} where id = ${org2.id}`;
 
     await syncOrgAddonsForSubscription(
@@ -941,7 +941,7 @@ describe.skipIf(!HAS_DB)("extra-org usage floor — you cannot cancel what you a
     // One extra org over the base, owned by a real user so it can be detached
     // (filler orgs have no owner member and detach refuses those on purpose).
     const leaverOwner = await makeUser();
-    const leaver = await createOrgForUser(leaverOwner, `Org Addon Leaver ${uniq()}`);
+    const leaver = await createOrgForUser(leaverOwner, `Org Addon Leaver ${uniq()}`, { source: "manual" });
     await sql`update organizations set subscription_id = ${walletId} where id = ${leaver.id}`;
     expect(await inUse(walletId, "pro", 1)).toBe(1);
     await expect(setPlaces(0)).rejects.toMatchObject({ status: 423 });
@@ -3254,7 +3254,7 @@ describe.skipIf(!HAS_DB)("staff-set extra organisation places — staffSetExtraO
     await expect(staffSetExtraOrgPlaces({ staffUserId, orgId: randomUUID(), count: 1, reason: REASON })).rejects.toMatchObject({
       status: 404,
     });
-    const community = await createOrgForUser(await makeUser(), `Org Addon Community ${uniq()}`);
+    const community = await createOrgForUser(await makeUser(), `Org Addon Community ${uniq()}`, { source: "manual" });
     await expect(staffSetExtraOrgPlaces({ staffUserId, orgId: community.id, count: 1, reason: REASON })).rejects.toMatchObject({
       status: 409,
       message: "Extra organisations require an active paid subscription.",

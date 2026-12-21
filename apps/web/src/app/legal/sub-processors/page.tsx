@@ -68,6 +68,18 @@ const SUB_PROCESSORS = [
     location: "US",
     url: "https://x.ai/legal/privacy-policy",
   },
+  {
+    name: "PostHog",
+    purpose: "Product analytics — records of actions taken in the service, sent by our servers, and, only with your consent, usage events and session replays from your browser",
+    location: "EU",
+    url: "https://posthog.com/privacy",
+  },
+  {
+    name: "Sentry",
+    purpose: "Error monitoring and application logs",
+    location: "EU (Germany)",
+    url: "https://sentry.io/privacy/",
+  },
 ];
 
 export default function SubProcessorsPage() {
@@ -77,7 +89,7 @@ export default function SubProcessorsPage() {
       <MarketingNav />
       <main className="mx-auto max-w-3xl px-4 py-16">
         <h1 className="mb-2 text-3xl font-bold text-purple-900">Sub-processors</h1>
-        <p className="mb-8 text-sm text-slate-400">Last updated: 29 October 2026</p>
+        <p className="mb-8 text-sm text-slate-400">Last updated: 21 December 2026</p>
         <p className="mb-8 text-sm text-slate-600">
           Seazn Sports uses the following sub-processors to provide the
           service. All sub-processors are bound by data processing agreements

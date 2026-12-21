@@ -20,17 +20,20 @@ function getClient(): PostHog | null {
   if (!client) {
     // flushAt:1 / flushInterval:0 → send immediately. Server invocations are
     // short-lived, so we can't rely on a background flush timer.
-    client = new PostHog(KEY, { host: HOST, flushAt: 1, flushInterval: 0 });
+    // Capture is awaited on sign-in and on the deciding scoring tap, so a PostHog outage must not hold them for the
+    // SDK's default 10 s timeout and its retries.
+    client = new PostHog(KEY, { host: HOST, flushAt: 1, flushInterval: 0, requestTimeout: 3000, fetchRetryCount: 0 });
   }
   return client;
 }
 
 /** The quick match's own events: the only ones the quick match system org sends (pre-flight D11; plan 3 D10; the deleted
- *  event, controller ruling 2026-11-12). */
+ *  event, controller ruling 2026-11-12; and its scored event). */
 const QUICK_MATCH_EVENTS: ReadonlySet<AnalyticsEvent> = new Set([
   EVENTS.QUICK_MATCH_CREATED,
   EVENTS.QUICK_MATCH_SAVED,
   EVENTS.QUICK_MATCH_DELETED,
+  EVENTS.QUICK_MATCH_SCORED,
 ]);
 
 export interface CaptureArgs {

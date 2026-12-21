@@ -135,7 +135,7 @@ async function returningOrganiser(): Promise<{ email: string; userId: string; or
   const email = newAddress();
   const [u] = await sql<{ id: string }[]>`
     insert into users (email, display_name, email_verified) values (${email}, 'Returning organiser', true) returning id`;
-  const org = await createOrgForUser(u!.id, `${RUN} org`);
+  const org = await createOrgForUser(u!.id, `${RUN} org`, { source: "manual" });
   return { email, userId: u!.id, orgId: org.id };
 }
 const override = (orgId: string, feature: string, v: { int?: number; bool?: boolean }) => sql`

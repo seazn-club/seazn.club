@@ -137,7 +137,7 @@ async function seedRider(
   const [user] = await sql<{ id: string }[]>`
     insert into users (email, display_name, email_verified)
     values (${`sweep332-${uniq()}@test.local`}, 'Sweep Owner', true) returning id`;
-  const org = await createOrgForUser(user!.id, `Sweep 332 ${uniq()}`);
+  const org = await createOrgForUser(user!.id, `Sweep 332 ${uniq()}`, { source: "manual" });
   const groupId = await setOrgPlan(org.id, planKey);
   const stripeSubId = `sub_sweep332_${uniq()}`;
   await sql`

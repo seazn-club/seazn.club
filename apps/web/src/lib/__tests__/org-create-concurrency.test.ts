@@ -58,8 +58,8 @@ describe.skipIf(!HAS_DB)("two concurrent org creates for one user", () => {
     const userId = await makeUser();
 
     const results = await Promise.allSettled([
-      createOrgForUser(userId, "Race A"),
-      createOrgForUser(userId, "Race B"),
+      createOrgForUser(userId, "Race A", { source: "manual" }),
+      createOrgForUser(userId, "Race B", { source: "manual" }),
     ]);
 
     const ok = results.filter((r) => r.status === "fulfilled");
@@ -78,7 +78,7 @@ describe.skipIf(!HAS_DB)("two concurrent org creates for one user", () => {
   it("still lets a user create their legitimate first org", async () => {
     // Guard against a lock that deadlocks or refuses the happy path.
     const userId = await makeUser();
-    const org = await createOrgForUser(userId, "Solo");
+    const org = await createOrgForUser(userId, "Solo", { source: "manual" });
     expect(org.id).toBeTruthy();
     expect(await ownedCount(userId)).toBe(1);
   });

@@ -99,7 +99,7 @@ afterAll(async () => {
 
 describe.skipIf(!HAS_DB)("extra-seat add-on — webhook sync → resolver", () => {
   it("a seat item (qty=1) writes ONE active row → getLimit = plan_base + 1", async () => {
-    const org = await createOrgForUser(await makeUser(), "Seat Org 1");
+    const org = await createOrgForUser(await makeUser(), "Seat Org 1", { source: "manual" });
     const walletId = await walletIdFor(org.id);
     expect(await getLimit(org.id, "members.max")).toBe(planBase);
 
@@ -116,7 +116,7 @@ describe.skipIf(!HAS_DB)("extra-seat add-on — webhook sync → resolver", () =
   });
 
   it("qty=3 lifts the cap by +3", async () => {
-    const org = await createOrgForUser(await makeUser(), "Seat Org 3");
+    const org = await createOrgForUser(await makeUser(), "Seat Org 3", { source: "manual" });
     const walletId = await walletIdFor(org.id);
 
     await syncSeatAddonsForSubscription(subWith([seatItem(`si_${uniq()}`, org.id, 3)]), walletId);
@@ -125,7 +125,7 @@ describe.skipIf(!HAS_DB)("extra-seat add-on — webhook sync → resolver", () =
   });
 
   it("a later event with the seat REMOVED flips the row to canceled (freeze-not-delete)", async () => {
-    const org = await createOrgForUser(await makeUser(), "Seat Org Remove");
+    const org = await createOrgForUser(await makeUser(), "Seat Org Remove", { source: "manual" });
     const walletId = await walletIdFor(org.id);
     const itemId = `si_${uniq()}`;
 
@@ -143,7 +143,7 @@ describe.skipIf(!HAS_DB)("extra-seat add-on — webhook sync → resolver", () =
   });
 
   it("re-processing the SAME event is idempotent — one row, qty unchanged", async () => {
-    const org = await createOrgForUser(await makeUser(), "Seat Org Idem");
+    const org = await createOrgForUser(await makeUser(), "Seat Org Idem", { source: "manual" });
     const walletId = await walletIdFor(org.id);
     const sub = subWith([seatItem(`si_${uniq()}`, org.id, 2)]);
 
@@ -157,7 +157,7 @@ describe.skipIf(!HAS_DB)("extra-seat add-on — webhook sync → resolver", () =
   });
 
   it("pins feature_key to members.max even when seat-item metadata says otherwise (no stuck lift)", async () => {
-    const org = await createOrgForUser(await makeUser(), "Seat Org Pin");
+    const org = await createOrgForUser(await makeUser(), "Seat Org Pin", { source: "manual" });
     const walletId = await walletIdFor(org.id);
     const itemId = `si_${uniq()}`;
     // A seat item whose metadata names a DIFFERENT cap. A seat lifts members.max
@@ -184,7 +184,7 @@ describe.skipIf(!HAS_DB)("extra-seat add-on — webhook sync → resolver", () =
   });
 
   it("V324: qty=0, delta_each=0 and negative delta_each are rejected by the CHECK", async () => {
-    const org = await createOrgForUser(await makeUser(), "Seat Org Guard");
+    const org = await createOrgForUser(await makeUser(), "Seat Org Guard", { source: "manual" });
     const walletId = await walletIdFor(org.id);
 
     await expect(

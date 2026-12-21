@@ -359,7 +359,7 @@ describe.skipIf(!HAS_DB)("the claim builds the chosen format, its entrants and i
   it("at the plan cap builds the graph for the cap; above it builds the graph for the cap, not the ask; no entrant either way", async () => {
     // A fresh organisation on the free plan: the cap is the live resolver's, never a literal.
     const userId = await seedUser();
-    const org = await createOrgForUser(userId, `${RUN} capped`);
+    const org = await createOrgForUser(userId, `${RUN} capped`, { source: "manual" });
     const cap = await getLimit(org.id, "entrants.per_division.max");
     expect(cap, "premise: the free plan caps a division's entrants").not.toBeNull();
     expect(cap!, "premise: the cap sits inside the funnel's 2..256, so the funnel can ask past it").toBeLessThan(256);
@@ -399,7 +399,7 @@ describe.skipIf(!HAS_DB)("the claim builds the chosen format, its entrants and i
     let checked = 0;
     for (const k of cases) {
       const userId = await seedUser();
-      const org = await createOrgForUser(userId, `${RUN} ${k.label}`);
+      const org = await createOrgForUser(userId, `${RUN} ${k.label}`, { source: "manual" });
       await sql`
         insert into org_entitlement_overrides (org_id, feature_key, int_value, reason)
         values (${org.id}, 'entrants.per_division.max', ${k.override}, ${`${RUN} funnel claim cap`})`;
@@ -465,7 +465,7 @@ describe.skipIf(!HAS_DB)("the claim builds the chosen format, its entrants and i
 
   it("an organisation whose only venue is archived gets a new active venue with the courts", async () => {
     const userId = await seedUser();
-    const org = await createOrgForUser(userId, `${RUN} archived venue`);
+    const org = await createOrgForUser(userId, `${RUN} archived venue`, { source: "manual" });
     const auth: AuthCtx = { orgId: org.id, via: "session", userId, role: "owner", keyId: null };
     const old = await createVenue(auth, { name: `${RUN} old hall`, sort: 0 });
     await createCourt(auth, old.id, { name: "Old court", sort: 0, tags: [] });
@@ -545,7 +545,7 @@ describe.skipIf(!HAS_DB)("the claim builds the chosen format, its entrants and i
   /** An organisation someone else owns, created now (so it is older than anything the claimant makes after it). */
   async function someoneElsesOrg(label: string): Promise<string> {
     const owner = await seedUser();
-    return (await createOrgForUser(owner, `${RUN} ${label}`)).id;
+    return (await createOrgForUser(owner, `${RUN} ${label}`, { source: "manual" })).id;
   }
   /** Seat `userId` in `orgId` as `role` the way an accepted invite does, and drop their cached membership list. */
   async function seat(orgId: string, userId: string, role: OrgRole): Promise<void> {
@@ -593,7 +593,7 @@ describe.skipIf(!HAS_DB)("the claim builds the chosen format, its entrants and i
   it("an OWNER of a newer organisation who views an older one lands in their own, not the older one", async () => {
     const viewed = await someoneElsesOrg("viewed, older");
     const userId = await seedUser();
-    const own = await createOrgForUser(userId, `${RUN} own, newer`);
+    const own = await createOrgForUser(userId, `${RUN} own, newer`, { source: "manual" });
     await seat(viewed, userId, "viewer");
     const [{ older }] = await sql<{ older: boolean }[]>`
       select (select created_at from organizations where id = ${viewed}) < (select created_at from organizations where id = ${own.id}) as older`;
@@ -611,7 +611,7 @@ describe.skipIf(!HAS_DB)("the claim builds the chosen format, its entrants and i
     expect(isEditorRole("admin"), "premise: an admin can edit").toBe(true);
     const administered = await someoneElsesOrg("administered, older");
     const userId = await seedUser();
-    const own = await createOrgForUser(userId, `${RUN} own, newer`);
+    const own = await createOrgForUser(userId, `${RUN} own, newer`, { source: "manual" });
     await seat(administered, userId, "admin");
     const [{ older }] = await sql<{ older: boolean }[]>`
       select (select created_at from organizations where id = ${administered}) < (select created_at from organizations where id = ${own.id}) as older`;

@@ -245,12 +245,12 @@ describe.skipIf(!HAS_DB)("requireScorable without assignments (#707)", () => {
 
   it("orgs.max_owned (decision a): 2nd community org blocked at creation", async () => {
     const userId = await makeUser("founder");
-    const first = await createOrgForUser(userId, "First club");
+    const first = await createOrgForUser(userId, "First club", { source: "manual" });
     expect(first.id).toBeTruthy();
-    await expect(createOrgForUser(userId, "Second club")).rejects.toMatchObject({
+    await expect(createOrgForUser(userId, "Second club", { source: "manual" })).rejects.toMatchObject({
       featureKey: "orgs.max_owned",
     });
-    await expect(createOrgForUser(userId, "Second club")).rejects.toBeInstanceOf(
+    await expect(createOrgForUser(userId, "Second club", { source: "manual" })).rejects.toBeInstanceOf(
       PaymentRequiredError,
     );
   });

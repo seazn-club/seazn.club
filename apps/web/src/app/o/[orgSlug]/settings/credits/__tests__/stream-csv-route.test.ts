@@ -51,7 +51,7 @@ async function makeUser(label: string): Promise<string> {
 }
 async function makeClub(): Promise<{ ownerId: string; orgId: string; orgSlug: string }> {
   const ownerId = await makeUser("Owner");
-  const org = await createOrgForUser(ownerId, `Stream CSV ${uniq()}`);
+  const org = await createOrgForUser(ownerId, `Stream CSV ${uniq()}`, { source: "manual" });
   const [row] = await sql<{ slug: string }[]>`select slug from organizations where id = ${org.id}`;
   return { ownerId, orgId: org.id, orgSlug: row!.slug };
 }
@@ -127,7 +127,7 @@ describe.skipIf(!HAS_DB)("GET settings/credits/stream.csv", () => {
     const club = await makeClub();
     await recordPurchase({ orgId: club.orgId, delta: 2, stripeEventId: `cs_${randomUUID()}` });
     const payerId = await makeUser("Payer");
-    const payerOrg = await createOrgForUser(payerId, `Payer Org ${uniq()}`);
+    const payerOrg = await createOrgForUser(payerId, `Payer Org ${uniq()}`, { source: "manual" });
     const groupId = await setOrgPlan(payerOrg.id, "pro");
     await sql`update subscriptions set owner_user_id = ${payerId} where id = ${groupId}`;
     await sql`update organizations set subscription_id = ${groupId} where id = ${club.orgId}`;

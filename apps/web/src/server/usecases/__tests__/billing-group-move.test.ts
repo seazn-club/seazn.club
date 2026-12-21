@@ -2266,7 +2266,7 @@ describe.skipIf(!HAS_DB)("quantity drift", () => {
     await makeOrg(group, payer);
 
     const { createOrgForUser } = await import("@/lib/auth");
-    const second = await createOrgForUser(payer, `Second ${uniq()}`);
+    const second = await createOrgForUser(payer, `Second ${uniq()}`, { source: "manual" });
 
     expect(stripeMock.subscriptionsUpdate).not.toHaveBeenCalled();
     const [g] = await sql<{ subscription_id: string }[]>`
@@ -2846,8 +2846,8 @@ describe.skipIf(!HAS_DB)("creating orgs, individual by default (#212)", () => {
 
     const { createOrgForUser } = await import("@/lib/auth");
     const results = await Promise.allSettled([
-      createOrgForUser(user, `Race A ${uniq()}`),
-      createOrgForUser(user, `Race B ${uniq()}`),
+      createOrgForUser(user, `Race A ${uniq()}`, { source: "manual" }),
+      createOrgForUser(user, `Race B ${uniq()}`, { source: "manual" }),
     ]);
     expect(results.filter((r) => r.status === "fulfilled")).toHaveLength(2);
 
@@ -2874,7 +2874,7 @@ describe.skipIf(!HAS_DB)("creating orgs, individual by default (#212)", () => {
     for (let i = 0; i < 5; i++) await makeOrg(group, user); // at the cap
 
     const { createOrgForUser } = await import("@/lib/auth");
-    await expect(createOrgForUser(user, `Over ${uniq()}`)).rejects.toBeInstanceOf(
+    await expect(createOrgForUser(user, `Over ${uniq()}`, { source: "manual" })).rejects.toBeInstanceOf(
       PaymentRequiredError,
     );
   });

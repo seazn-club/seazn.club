@@ -111,7 +111,7 @@ async function makeUser(): Promise<string> {
 
 /** A live Pro bill of one organisation, owned and paid for by `payerId`, whose Stripe subscription holds `seats` extra seats for it. */
 async function makeBill(payerId: string, seats: number): Promise<{ orgId: string; orgSlug: string; stripeSubId: string }> {
-  const org = await createOrgForUser(payerId, `Payer Gate ${uniq()}`);
+  const org = await createOrgForUser(payerId, `Payer Gate ${uniq()}`, { source: "manual" });
   const groupId = await setOrgPlan(org.id, "pro");
   const stripeSubId = `sub_${uniq()}`;
   await sql`

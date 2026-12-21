@@ -10,6 +10,16 @@
  *    → SUBSCRIPTION_STARTED (or PAYMENT_FAILED / SUBSCRIPTION_CANCELED)
  */
 export const EVENTS = {
+  /** An account signed in for the first time (server, from `createSession`): once per account, never for a staff
+   *  impersonation. No properties; the distinct id is the user id. The two events below are not sent under one either. */
+  USER_SIGNED_UP: "user_signed_up",
+  /** An organization was created (server, `createOrgForUser`, after the commit), on the org's group. Carries { source }:
+   *  "manual" when the person named it, "auto" when it was provisioned for them (first sign-in, or a funnel claim's
+   *  template name). Never the org's name. */
+  ORGANIZATION_CREATED: "organization_created",
+  /** The first-run wizard was marked done for the first time (server, `markOnboardingDone`), by finishing it or by
+   *  reaching the dashboard. No properties. */
+  ONBOARDING_COMPLETED: "onboarding_completed",
   PRICING_VIEWED: "pricing_viewed",
   BILLING_VIEWED: "billing_viewed",
   CHECKOUT_STARTED: "checkout_started",
@@ -45,7 +55,7 @@ export const EVENTS = {
   COMPETITION_MADE_PUBLIC: "competition_made_public",
   EMBED_RENDERED: "embed_rendered",
   /** A public org profile was rendered. Distribution baseline (entitlements
-   *  v18 item 0) — consent-gated, so a consented-traffic count, not a total. */
+   *  v18 item 0) — server-sent with no cookie consent; counts page renders (cache fills), not visitors. */
   PUBLIC_PROFILE_VIEWED: "public_profile_viewed",
   /** An auto-draft was GENERATED. Distinct from post_published{auto:true},
    *  which only fires once a human publishes that draft. */
@@ -95,6 +105,10 @@ export const EVENTS = {
    *  system org beside `QUICK_MATCH_CREATED`, so the two make the funnel. Carries { quick_match_id, via: "button" |
    *  "email" }; never the match's name, an address or the home token. */
   QUICK_MATCH_SAVED: "quick_match_saved",
+  /** A quick match fixture got its first result: the quick match system org's `result_entered`, under its own name so it
+   *  never joins a club's funnel. Carries { quick_match_id, sport_key, status, fixture_id, source }: what
+   *  `result_entered` carries, plus the id the other quick match events join on. */
+  QUICK_MATCH_SCORED: "quick_match_scored",
   /** Quick match (controller ruling 2026-11-12, for /admin/quick-matches): a quick match was hard-deleted, which leaves no row,
    *  so this is the only record of it. One event per match deleted, by its saver's Delete (`via: "saver"`) or the sweep's
    *  expiry (`via: "expiry"`); never the create's compensation or an orphan. Sent for the system org beside

@@ -105,7 +105,7 @@ describe("shouldFireGrowthEarnGrants (pure, v17 gap #296)", () => {
 
 describe.skipIf(!HAS_DB)("publish-with-division earn gate — wiring (v17 gap #296)", () => {
   it("an org that signs up and does nothing receives no earn_grant rows", async () => {
-    const org = await createOrgForUser(await seedUser(), `Idle Org ${uniq()}`);
+    const org = await createOrgForUser(await seedUser(), `Idle Org ${uniq()}`, { source: "manual" });
     const walletId = await walletIdFor(org.id);
     const [{ n }] = await sql<{ n: number }[]>`
       select count(*)::int as n from ai_credit_ledger where wallet_id = ${walletId} and source = 'earn_grant'`;
@@ -115,7 +115,7 @@ describe.skipIf(!HAS_DB)("publish-with-division earn gate — wiring (v17 gap #2
   it("publishing a competition with a division grants ONBOARDING_EARN once, idempotent across re-publishes", async () => {
     await seedSportFixtures();
     const userId = await seedUser();
-    const org = await createOrgForUser(userId, `Publisher ${uniq()}`);
+    const org = await createOrgForUser(userId, `Publisher ${uniq()}`, { source: "manual" });
     const auth = await authFor(org.id, userId);
     const comp = await createCompetition(auth, { ends_on: "2030-12-31", name: "Cup", visibility: "private", branding: {} });
     await createDivision(auth, comp.id, {
@@ -150,7 +150,7 @@ describe.skipIf(!HAS_DB)("publish-with-division earn gate — wiring (v17 gap #2
   it("publishing WITHOUT a division grants nothing", async () => {
     await seedSportFixtures();
     const userId = await seedUser();
-    const org = await createOrgForUser(userId, `No Division ${uniq()}`);
+    const org = await createOrgForUser(userId, `No Division ${uniq()}`, { source: "manual" });
     const auth = await authFor(org.id, userId);
     const comp = await createCompetition(auth, { ends_on: "2030-12-31", name: "Empty Cup", visibility: "private", branding: {} });
 
@@ -165,7 +165,7 @@ describe.skipIf(!HAS_DB)("publish-with-division earn gate — wiring (v17 gap #2
     // succeeded. Best-effort: log and swallow.
     await seedSportFixtures();
     const userId = await seedUser();
-    const org = await createOrgForUser(userId, `GrantFail ${uniq()}`);
+    const org = await createOrgForUser(userId, `GrantFail ${uniq()}`, { source: "manual" });
     const auth = await authFor(org.id, userId);
     const comp = await createCompetition(auth, { ends_on: "2030-12-31", name: "Cup", visibility: "private", branding: {} });
     await createDivision(auth, comp.id, {
@@ -205,7 +205,7 @@ describe.skipIf(!HAS_DB)("publish-with-division earn gate — wiring (v17 gap #2
   it("archiving every division before publish means no grant (0 non-archived divisions)", async () => {
     await seedSportFixtures();
     const userId = await seedUser();
-    const org = await createOrgForUser(userId, `Archived Div ${uniq()}`);
+    const org = await createOrgForUser(userId, `Archived Div ${uniq()}`, { source: "manual" });
     const auth = await authFor(org.id, userId);
     const comp = await createCompetition(auth, { ends_on: "2030-12-31", name: "Cup", visibility: "private", branding: {} });
     const division = await createDivision(auth, comp.id, {

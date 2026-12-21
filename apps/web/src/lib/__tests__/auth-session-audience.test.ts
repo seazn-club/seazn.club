@@ -119,6 +119,8 @@ describe("the session cookie pins an audience (review I2)", () => {
   it("its positive pair: a cookie from the REAL createSession still signs the user in", async () => {
     await createSession(USER.id);
     expect(h.jar.get("seazn_session"), "createSession must have written the cookie").toBeTruthy();
+    // createSession writes too (its user_signed_up claim); only the lookup below is counted.
+    h.sqlCalls.length = 0;
     expect(await getCurrentUser()).toMatchObject({ id: USER.id, email: USER.email });
     // The mirror of the negatives above: here the lookup IS reached, so those
     // zero-call assertions are measuring something that can be non-zero.

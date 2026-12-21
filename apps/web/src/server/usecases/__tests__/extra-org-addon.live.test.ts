@@ -223,7 +223,7 @@ describe.skipIf(!LIVE)("extra-org add-on (live Stripe, test mode)", () => {
       values (${`t8-org-addon-probe-${randomUUID()}@test.local`}, 'T8 Probe Owner', true)
       returning id`;
     seededUserIds.push(owner!.id);
-    const org = await createOrgForUser(owner!.id, `T8 Org Addon Probe ${uniq()}`);
+    const org = await createOrgForUser(owner!.id, `T8 Org Addon Probe ${uniq()}`, { source: "manual" });
     seededOrgIds.push(org.id);
     const walletId = await walletIdFor(org.id);
     await sql`

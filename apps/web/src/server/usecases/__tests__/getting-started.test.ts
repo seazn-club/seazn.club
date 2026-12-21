@@ -227,7 +227,7 @@ describe.skipIf(!HAS_DB)("gettingStarted: the first steps of a competition the f
 
   it("a claim into an organisation the claimant already owns: renamed (the claim never named it)", async () => {
     const userId = await seedUser();
-    const own = await createOrgForUser(userId, `${RUN} Riverside Club`);
+    const own = await createOrgForUser(userId, `${RUN} Riverside Club`, { source: "manual" });
     const c = await claim({ entrants: 4 }, { userId });
     expect(c.orgId, "premise: the claim built into the owned organisation").toBe(own.id);
     expect((await gettingStarted(c.auth, c.competitionId)).orgRenamed).toBe(true);
@@ -235,7 +235,7 @@ describe.skipIf(!HAS_DB)("gettingStarted: the first steps of a competition the f
 
   it("the target is the chosen size held to the plan's cap — read live, so an unlimited override lifts it to the choice", async () => {
     const userId = await seedUser();
-    const org = await createOrgForUser(userId, `${RUN} capped`);
+    const org = await createOrgForUser(userId, `${RUN} capped`, { source: "manual" });
     const cap = await getLimit(org.id, "entrants.per_division.max");
     expect(cap, "premise: the free plan caps a division's field").not.toBeNull();
     const ask = cap! + 5;
@@ -251,7 +251,7 @@ describe.skipIf(!HAS_DB)("gettingStarted: the first steps of a competition the f
 
   it("an Event Pass on the competition lifts the target: the cap is read for THIS competition (review m3)", async () => {
     const userId = await seedUser();
-    const org = await createOrgForUser(userId, `${RUN} passed`);
+    const org = await createOrgForUser(userId, `${RUN} passed`, { source: "manual" });
     const freeCap = await getLimit(org.id, "entrants.per_division.max");
     expect(freeCap, "premise: the free plan caps a division's field").not.toBeNull();
     const ask = freeCap! + 5;
@@ -281,7 +281,7 @@ describe.skipIf(!HAS_DB)("gettingStarted: the first steps of a competition the f
     let checked = 0;
     for (const k of cases) {
       const userId = await seedUser(); // one organisation each: the free plan owns one
-      const org = await createOrgForUser(userId, k.orgName);
+      const org = await createOrgForUser(userId, k.orgName, { source: "manual" });
       const auth: AuthCtx = { orgId: org.id, via: "session", userId, role: "owner", keyId: null };
       const comp = await createCompetition(auth, { name: eventName, visibility: "private", branding: {} } as CreateCompetition);
       expect(await gettingStarted(auth, comp.id), k.label).toEqual({
@@ -314,7 +314,7 @@ describe.skipIf(!HAS_DB)("funnelGettingStarted: the landing's read stops at the 
 
   it("a competition no /start draft built (the empty case): null, and no tenant read, no plan read, no dictionary", async () => {
     const userId = await seedUser();
-    const org = await createOrgForUser(userId, `${RUN} Hand-made Club`);
+    const org = await createOrgForUser(userId, `${RUN} Hand-made Club`, { source: "manual" });
     const auth: AuthCtx = { orgId: org.id, via: "session", userId, role: "owner", keyId: null };
     const comp = await createCompetition(auth, { name: `${RUN} Hand-made Cup`, visibility: "private", branding: {} } as CreateCompetition);
     const cases: [string, string][] = [

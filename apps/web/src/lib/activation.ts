@@ -1,5 +1,8 @@
 import "server-only";
 import { sql } from "@/lib/db";
+import { EVENTS } from "@/lib/analytics-events";
+import { isImpersonatedRequest } from "@/lib/auth";
+import { captureServer } from "@/lib/posthog-server";
 
 export type ActivationEvent =
   | "signup"
@@ -30,9 +33,14 @@ export async function trackEvent(
 
 /** Mark first-run wizard complete for this user. */
 export async function markOnboardingDone(userId: string): Promise<void> {
-  await sql`
+  const marked = await sql`
     update users set onboarding_completed_at = now()
-    where id = ${userId} and onboarding_completed_at is null`;
+    where id = ${userId} and onboarding_completed_at is null
+    returning id`;
+  // Every dashboard render calls this, so only the call that changed the row sends the event.
+  if (marked.length > 0 && !(await isImpersonatedRequest())) {
+    await captureServer({ event: EVENTS.ONBOARDING_COMPLETED, distinctId: userId });
+  }
 }
 
 /** True if user has not yet completed the wizard. */

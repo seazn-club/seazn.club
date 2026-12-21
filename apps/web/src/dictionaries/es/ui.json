@@ -1511,7 +1511,7 @@
   "settings.account.exportDesc": "Descarga una copia de tu perfil, organizaciones y torneos.",
   "settings.account.privacy": "Privacidad y cookies",
   "settings.account.cookieSettings": "Configuración de cookies",
-  "settings.account.privacyDesc": "Cambia o retira tu consentimiento para la analítica de producto de PostHog. Consulta nuestra",
+  "settings.account.privacyDesc": "Cambia o retira tu consentimiento para la analítica de producto de PostHog en tu navegador. Consulta nuestra",
   "settings.account.cookiePolicy": "política de cookies",
   "settings.account.organizations": "Organizaciones",
   "settings.account.transferOwnership": "Transferir la propiedad",

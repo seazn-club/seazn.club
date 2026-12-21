@@ -53,13 +53,13 @@ async function refOf(orgId: string): Promise<string | null> {
 
   it("stamps a valid rs_ref cookie on a first-time user's billing group and clears the cookie", async () => {
     jar.set("rs_ref", "aff_Zq-9_x");
-    const org = await createOrgForUser(await newUser(), `Rs Org ${uniq()}`);
+    const org = await createOrgForUser(await newUser(), `Rs Org ${uniq()}`, { source: "manual" });
     expect(await refOf(org.id)).toBe("aff_Zq-9_x");
     expect(deleted).toContain("rs_ref");
   });
 
   it("no cookie -> null (positive pair above)", async () => {
-    const org = await createOrgForUser(await newUser(), `Rs Org ${uniq()}`);
+    const org = await createOrgForUser(await newUser(), `Rs Org ${uniq()}`, { source: "manual" });
     expect(await refOf(org.id)).toBeNull();
     expect(deleted).not.toContain("rs_ref");
   });
@@ -68,14 +68,14 @@ async function refOf(orgId: string): Promise<string | null> {
     "a hostile/malformed cookie %j is never stored",
     async (bad) => {
       jar.set("rs_ref", bad);
-      const org = await createOrgForUser(await newUser(), `Rs Org ${uniq()}`);
+      const org = await createOrgForUser(await newUser(), `Rs Org ${uniq()}`, { source: "manual" });
       expect(await refOf(org.id)).toBeNull();
     },
   );
 
   it("an explicit null overrides the cookie and leaves it unconsumed", async () => {
     jar.set("rs_ref", "aff_keep");
-    const org = await createOrgForUser(await newUser(), `Rs Org ${uniq()}`, { revshareRefCode: null });
+    const org = await createOrgForUser(await newUser(), `Rs Org ${uniq()}`, { source: "manual", revshareRefCode: null });
     expect(await refOf(org.id)).toBeNull();
     expect(deleted).not.toContain("rs_ref");
   });
@@ -83,11 +83,11 @@ async function refOf(orgId: string): Promise<string | null> {
   it("an EXISTING org member cannot claim an affiliate by clicking a link later (H1)", async () => {
     // someone who already belongs to an org — a joined member, not even an owner
     const owner = await newUser();
-    const existingOrg = await createOrgForUser(owner, `Rs Host ${uniq()}`);
+    const existingOrg = await createOrgForUser(owner, `Rs Host ${uniq()}`, { source: "manual" });
     const member = await newUser();
     await sql`insert into org_members (org_id, user_id, role) values (${existingOrg.id}, ${member}, 'viewer')`;
     jar.set("rs_ref", "aff_fraud");
-    const org = await createOrgForUser(member, `Rs Second ${uniq()}`);
+    const org = await createOrgForUser(member, `Rs Second ${uniq()}`, { source: "manual" });
     expect(await refOf(org.id)).toBeNull();
     expect(deleted).toContain("rs_ref"); // consumed, just not honoured
   });
@@ -98,22 +98,22 @@ async function refOf(orgId: string): Promise<string | null> {
       insert into subscriptions (owner_user_id, plan_key, status, stripe_customer_id)
       values (${payer}, 'pro', 'active', ${`cus_rs_${uniq()}`})`;
     jar.set("rs_ref", "aff_fraud");
-    const org = await createOrgForUser(payer, `Rs Paid ${uniq()}`);
+    const org = await createOrgForUser(payer, `Rs Paid ${uniq()}`, { source: "manual" });
     expect(await refOf(org.id)).toBeNull();
   });
 
   it("disabled switch: nothing is stamped and the cookie is left alone (stg)", async () => {
     vi.stubEnv("NEXT_PUBLIC_REVSHARE_ENABLED", "0");
     jar.set("rs_ref", "aff_stg");
-    const org = await createOrgForUser(await newUser(), `Rs Org ${uniq()}`);
+    const org = await createOrgForUser(await newUser(), `Rs Org ${uniq()}`, { source: "manual" });
     expect(await refOf(org.id)).toBeNull();
     expect(deleted).not.toContain("rs_ref");
   });
 
   it("a route-handler jar is emptied by the first creation, so the next signup is unattributed", async () => {
     jar.set("rs_ref", "aff_once");
-    const first = await createOrgForUser(await newUser(), `Rs Org ${uniq()}`);
-    const second = await createOrgForUser(await newUser(), `Rs Org ${uniq()}`);
+    const first = await createOrgForUser(await newUser(), `Rs Org ${uniq()}`, { source: "manual" });
+    const second = await createOrgForUser(await newUser(), `Rs Org ${uniq()}`, { source: "manual" });
     expect(await refOf(first.id)).toBe("aff_once");
     expect(await refOf(second.id)).toBeNull();
   });

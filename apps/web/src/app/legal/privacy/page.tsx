@@ -17,7 +17,7 @@ export default function PrivacyPage() {
       <MarketingNav />
       <main className="mx-auto max-w-3xl px-4 py-16">
         <h1 className="mb-2 text-3xl font-bold text-purple-900">Privacy Policy</h1>
-        <p className="mb-8 text-sm text-slate-400">Last updated: 17 December 2026</p>
+        <p className="mb-8 text-sm text-slate-400">Last updated: 21 December 2026</p>
         <div className="prose prose-slate max-w-none space-y-6 text-sm text-slate-700">
 
           <section>
@@ -32,7 +32,8 @@ export default function PrivacyPage() {
               <li><strong>Organisation data:</strong> organisation name, slug, member roles.</li>
               <li><strong>Tournament data:</strong> player names, results, standings, audit logs.</li>
               <li><strong>Billing data:</strong> subscription status, plan. Card details are held by Stripe and never stored on our servers.</li>
-              <li><strong>Usage data:</strong> product analytics events (e.g. "first tournament created", page views) collected via PostHog, only with your consent. Withdraw anytime by clearing cookies or rejecting the cookie banner.</li>
+              <li><strong>Usage data in your browser:</strong> page views, clicks and similar product analytics collected via PostHog, only with your consent. Withdraw anytime by clearing cookies or rejecting the cookie banner.</li>
+              <li><strong>Service activity records:</strong> our servers record actions taken in the service (e.g. an account, organisation or competition created, a result entered, a subscription started) and counts of public page renders, and send them to PostHog with internal identifiers. This sets no cookie and does not depend on your cookie banner choice.</li>
               <li><strong>Communication preferences:</strong> email suppression list (bounces / complaints).</li>
               <li><strong>Consent records:</strong> when you create an account or submit a competition registration we record the time and policy version of your acceptance, so we can demonstrate it later.</li>
               <li><strong>Sponsor proof-of-play stills:</strong> when an organisation streams a match with the score overlay added by our servers and one of its sponsors&apos; cards appears on air, we capture one still picture of the stream a moment later. The still can show players. It is kept in private storage with the record of that showing, and is shown to that sponsor through a private report link that the organisation creates and can revoke, and to the organisation&apos;s members who manage its sponsors (its owners and admins), in its Sponsors hub; each view uses a web address that expires within an hour. Deleting the sponsor ends its report links and the hub stops showing its stills, so they are no longer shown to anyone, but they stay with the organisation&apos;s records of its showings. They are kept until the organisation is deleted; to have them removed sooner, contact us at {privacyEmail} (section 15). A still whose showing was never recorded is deleted within two days after the stream ends.</li>
@@ -45,8 +46,8 @@ export default function PrivacyPage() {
             <h2 className="mb-2 text-lg font-semibold text-slate-800">3. Legal basis (GDPR)</h2>
             <ul className="list-disc space-y-1 pl-5">
               <li><strong>Contract</strong> — processing necessary to provide the service you signed up for.</li>
-              <li><strong>Legitimate interests</strong> — security logging, fraud prevention.</li>
-              <li><strong>Consent</strong> — product analytics (PostHog), set only after you accept the cookie banner and withdrawable at any time.</li>
+              <li><strong>Legitimate interests</strong> — security logging, fraud prevention, and server-side records of service activity so we can understand and improve the service. You can object by contacting us.</li>
+              <li><strong>Consent</strong> — product analytics in your browser (PostHog), set only after you accept the cookie banner and withdrawable at any time.</li>
               <li><strong>Legal obligation</strong> — tax records, dispute resolution.</li>
             </ul>
           </section>

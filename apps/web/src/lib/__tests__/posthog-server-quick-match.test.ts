@@ -12,6 +12,7 @@ import { QUICK_MATCH_SYSTEM_ORG_ID, QUICK_MATCH_SYSTEM_USER_ID } from "@/lib/qui
 
 const OLD_ENV = { ...process.env };
 const capture = vi.fn();
+let clientOptions: unknown;
 
 beforeEach(() => {
   vi.resetModules();
@@ -19,6 +20,9 @@ beforeEach(() => {
   process.env.POSTHOG_KEY = "phc_test";
   vi.doMock("posthog-node", () => ({
     PostHog: class {
+      constructor(_key: string, options: unknown) {
+        clientOptions = options;
+      }
       capture = capture;
       flush = async () => {};
     },
@@ -79,5 +83,15 @@ describe("captureServer and the quick match system org (D11)", () => {
     const { EVENTS } = await import("@/lib/analytics-events");
     await captureServer({ event: EVENTS.COMPETITION_CREATED, distinctId: randomUUID(), orgId: randomUUID() });
     expect(capture).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("captureServer's client", () => {
+  // Sign-in and the deciding scoring tap await the flush.
+  it("is built with a 3 s timeout per request and no retry", async () => {
+    const { captureServer } = await import("@/lib/posthog-server");
+    const { EVENTS } = await import("@/lib/analytics-events");
+    await captureServer({ event: EVENTS.USER_SIGNED_UP, distinctId: randomUUID() });
+    expect(clientOptions).toMatchObject({ requestTimeout: 3000, fetchRetryCount: 0 });
   });
 });

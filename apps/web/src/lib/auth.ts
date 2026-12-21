@@ -2,6 +2,8 @@ import "server-only";
 import { SignJWT, jwtVerify, type JWTPayload } from "jose";
 import { cookies } from "next/headers";
 import { sql } from "@/lib/db";
+import { EVENTS } from "@/lib/analytics-events";
+import { captureServer } from "@/lib/posthog-server";
 import { cacheGet, cacheSet, cacheDelPattern } from "@/lib/cache";
 import type { Organization, OrgMembership, OrgRole, User } from "@/lib/types";
 import { AuthError, HttpError, PaymentRequiredError } from "@/lib/errors";
@@ -102,6 +104,22 @@ export async function createSession(userId: string, opts: SessionOptions = {}): 
   jar.set(COOKIE_NAME, token, { httpOnly: true, ...life });
   // R2 (T16 fix round 1): the readable signed-in hint — no identity, no authority (lib/session-hint.ts).
   jar.set(SESSION_HINT_COOKIE, "1", { httpOnly: false, ...life });
+  // A staff impersonation is not the user signing in.
+  if (opts.impersonatedBy === undefined) await captureFirstSignIn(userId);
+}
+
+/**
+ * `user_signed_up`, once per account: the update claims `users.signed_up_at` (V592), so only the first sign-in sends it,
+ * of two racing ones included. Best effort: a sign-in never fails for analytics.
+ */
+async function captureFirstSignIn(userId: string): Promise<void> {
+  try {
+    const claimed = await sql`
+      update users set signed_up_at = now() where id = ${userId} and signed_up_at is null returning id`;
+    if (claimed.length > 0) await captureServer({ event: EVENTS.USER_SIGNED_UP, distinctId: userId });
+  } catch (err) {
+    console.error("[analytics] user_signed_up failed", err);
+  }
 }
 
 export async function destroySession(): Promise<void> {
@@ -124,6 +142,18 @@ async function sessionClaims(): Promise<JWTPayload | null> {
     return payload;
   } catch {
     return null;
+  }
+}
+
+/**
+ * True when this request runs under a staff impersonation (the `imp` claim): what happens in it is not the user's own
+ * doing, so it sends no lifecycle event. False outside a request (a script), and never throws.
+ */
+export async function isImpersonatedRequest(): Promise<boolean> {
+  try {
+    return (await sessionClaims())?.imp !== undefined;
+  } catch {
+    return false;
   }
 }
 
@@ -342,13 +372,14 @@ export async function assertMayOwnAnotherOrg(userId: string): Promise<void> {
 export async function createOrgForUser(
   userId: string,
   name: string,
-  opts?: { revshareRefCode?: string | null },
+  /** `source` is `organization_created`'s: "auto" when the org is provisioned without the person naming it. */
+  opts: { revshareRefCode?: string | null; source: "auto" | "manual" },
 ): Promise<Organization> {
   // Revshare affiliate attribution: every caller gets it from the rs_ref cookie
   // (consumed here whether or not it ends up stamped); an explicit value, even
   // null, overrides. Stamped on the new billing GROUP, first org only — below.
   const revshareRefCode =
-    opts?.revshareRefCode !== undefined ? opts.revshareRefCode : await consumeRevshareCookie();
+    opts.revshareRefCode !== undefined ? opts.revshareRefCode : await consumeRevshareCookie();
   // Readable slugs can collide when two same-named orgs sign up concurrently
   // (check-then-insert race) — retry past the unique index, then salt.
   let org: Organization | undefined;
@@ -418,6 +449,15 @@ export async function createOrgForUser(
   }
 
   await invalidateUserOrgs(userId);
+  // A new org has a fresh id, so it is never the quick match system org (whose events `captureServer` drops).
+  if (!(await isImpersonatedRequest())) {
+    await captureServer({
+      event: EVENTS.ORGANIZATION_CREATED,
+      distinctId: userId,
+      orgId: org.id,
+      properties: { source: opts.source },
+    });
+  }
   return org;
 }
 
@@ -433,7 +473,7 @@ export async function ensureActiveOrg(userId: string): Promise<string> {
     if (target.id !== activeId) await setActiveOrgId(target.id);
     return target.id;
   }
-  const created = await createOrgForUser(userId, "My organization");
+  const created = await createOrgForUser(userId, "My organization", { source: "auto" });
   await setActiveOrgId(created.id);
   return created.id;
 }

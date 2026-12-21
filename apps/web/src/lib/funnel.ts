@@ -407,7 +407,8 @@ export async function createFromDraft(
   // The organisation the claim builds into (`claimTargetOrg`); none such, a new one of their own, named in the draft's
   // language. The claim acts with the role the user holds there — owner of the organisation it just created.
   const target = await claimTargetOrg(userId);
-  const org = target ?? (await createOrgForUser(userId, t(dict, "funnel.claim.orgName", { name: payload.name })));
+  const org =
+    target ?? (await createOrgForUser(userId, t(dict, "funnel.claim.orgName", { name: payload.name }), { source: "auto" }));
   const auth: AuthCtx = { orgId: org.id, via: "session", userId, role: target?.role ?? "owner", keyId: null };
 
   // 0. Pre-flight.

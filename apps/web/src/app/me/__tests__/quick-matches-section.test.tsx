@@ -349,7 +349,7 @@ describe.skipIf(!HAS_DB)("/me: the account's Quick matches", () => {
 
   it("C9: a saved match is not among the account's own competitions and never counts toward its plan; a real competition of the account does both", async () => {
     const me = await account("c9");
-    const org = await createOrgForUser(me, "My organization");
+    const org = await createOrgForUser(me, "My organization", { source: "manual" });
     const auth: AuthCtx = { orgId: org.id, via: "session", userId: me, role: "owner", keyId: null };
     const ids = async () => (await listCompetitions(auth, { cursor: null, limit: 100 })).items.map((c) => c.id);
     const countBefore = await countActiveCompetitions(org.id);
