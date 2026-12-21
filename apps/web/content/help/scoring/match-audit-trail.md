@@ -5,13 +5,13 @@ order: 9
 related: scoring/corrections, scoring/batch-import, api/keys
 ---
 
-Every entry is an event in the match's ledger. Corrections are new events, never edits, and each event is linked to the one before it by a hash. The fixture console shows the result of checking that chain: **Ledger verified ✓**, or the exact entry where it breaks if someone has changed the database directly.
+Every entry is an event in the match's ledger. Corrections are new events, never edits, and each event is linked to the one before it by a hash. The fixture console shows the result of checking that chain: **Match record verified ✓**, or, for example, **Match record changed at #12**, the exact entry where it breaks if someone has changed the database directly.
 
 ## Download it
 
-**Download audit** on the fixture console gives you the full trail. The same file is available from the API as `GET /api/v1/fixtures/{id}/audit`, as JSON, or as a readable PDF with `?format=pdf`. A key with the read scope can fetch it.
+**Download match record** on the fixture console gives you the full trail. The same file is available from the API as `GET /api/v1/fixtures/{id}/audit`, as JSON, or as a readable PDF with `?format=pdf`. A key with the read scope can fetch it.
 
-The download needs a plan that includes it, or an **Event Pass** for that competition. Without either, the console shows **Signed audit — paid plan** where the button would be, with a line beneath it that reads "The signed match audit trail download needs a paid plan or an Event Pass for this competition." See [plans](/help/billing/plans).
+The download needs a plan that includes it, or an **Event Pass** for that competition. Without either, the console shows **Signed match record — paid plan** where the button would be, with a line beneath it that reads "Downloading the signed match record needs a paid plan or an Event Pass for this competition." See [plans](/help/billing/plans).
 
 The file holds:
 
@@ -41,4 +41,4 @@ verify(null, Buffer.from(msg), createPublicKey(key.public_key_pem),
 ```
 
 > **Example**
-> A player disputes a result a week later. You download the audit for that match. It shows the rally entries, the void and its replacement, and the finalize, each with who made it and when. The file's signature check returns `true`, so the record is the one the ledger held when you downloaded it.
+> A player disputes a result a week later. You download the match record for that match. It shows the rally entries, the void and its replacement, and the finalize, each with who made it and when. The file's signature check returns `true`, so the record is the one the ledger held when you downloaded it.

@@ -523,7 +523,7 @@ export interface ActivityPanelProps {
   authority?: boolean;
   /**
    * Rendered inside the panel, under the rows — the audit strip on the
-   * console (`Ledger verified ✓` / `Download audit`), nothing on the device
+   * console (`Match record verified ✓` / `Download match record`), nothing on the device
    * link. A SLOT rather than audit props: the panel is chassis-level and
    * sport-agnostic, entitlement and chain-verification are neither, and the
    * device link simply passes nothing, which is what "only when mounted with
