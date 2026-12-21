@@ -56,6 +56,8 @@ An ordinary substitution is under **More**, then **Substitution**. Beach has nei
 
 **Set score** records a finished set as two numbers instead of rally by rally. Use it while the current set has no rally in it.
 
+A score no set can end on, such as 25–24, is not recorded. The pad says the rule instead: "Not recorded — that isn't a possible final score. Play to 25, win by 2." In the deciding set it says 15.
+
 ## Recording level
 
 A new volleyball match opens at **Every detail**. See [choosing a detail level](/help/scoring/fidelity).

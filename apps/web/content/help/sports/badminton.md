@@ -57,6 +57,8 @@ In singles there is nothing to ask, because the side's one player is credited. I
 
 **Set score** records a finished game as two numbers instead of rally by rally. It is offered while the current game has no rally in it. It comes back when a new game opens, and when you take back a game's first rally. Do not mix the two ways inside one game.
 
+A score no game can end on, such as 21–20, is not recorded. The pad says the rule instead: "Not recorded — that isn't a possible final score. Play to 21, win by 2, up to 30." The numbers are your division's own, so a game to 15 says "Play to 15, win by 2, up to 21."
+
 To undo a rally, press **Take back** on the ribbon under the strip. See [fixing a mistake](/help/scoring/corrections).
 
 ## Recording level

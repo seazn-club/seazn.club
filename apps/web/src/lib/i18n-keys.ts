@@ -10827,6 +10827,8 @@ export type DictionaryKey =
   | "scorepad.refusal.queueStalled"
   | "scorepad.refusal.resetOwedNeedsAResult"
   | "scorepad.refusal.rulesChanged"
+  | "scorepad.refusal.setScoreUnreachable"
+  | "scorepad.refusal.setScoreUnreachableNoCap"
   | "scorepad.refusal.signedOut"
   | "scorepad.refusal.undoAlready"
   | "scorepad.refusal.undoDqUseReinstate"

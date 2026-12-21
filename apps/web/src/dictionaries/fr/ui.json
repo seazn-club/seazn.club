@@ -7050,6 +7050,8 @@
   "scorepad.rejection.fallback": "Cette action n'a pas pu être enregistrée.",
   "scorepad.rejection.dismiss": "Ignorer",
   "scorepad.refusal.invalid": "Non enregistré : cette action n'est pas valide ici.",
+  "scorepad.refusal.setScoreUnreachable": "Non enregistré : ce score final n'est pas possible. On joue en {target}, avec {winBy} d'écart, jusqu'à {cap}.",
+  "scorepad.refusal.setScoreUnreachableNoCap": "Non enregistré : ce score final n'est pas possible. On joue en {target}, avec {winBy} d'écart.",
   "scorepad.refusal.signedOut": "Non enregistré : votre session a expiré. Reconnectez-vous, puis recommencez.",
   "scorepad.refusal.planLocked": "Non enregistré : cette action nécessite une mise à niveau de l'offre.",
   "scorepad.refusal.notAllowed": "Non enregistré : vous n'avez pas l'autorisation d'enregistrer ceci.",

@@ -8,6 +8,7 @@
 // for the exact line refs measured on main @ ae22e299).
 
 import type { NextMatchRef } from "@/lib/next-match-started";
+import type { SetScoreRule } from "@/lib/set-score-refusal";
 import type { ShownSides } from "@/lib/players-changed";
 
 /**
@@ -321,6 +322,8 @@ export type SendOutcome =
       reason?: string;
       /** FIXTURE_RULES_CHANGED only (W2c Task 15): the match's rules version the refusal named. */
       rulesVersion?: number;
+      /** INVALID_EVENT `set_score_unreachable` only (G9 #201): the rule the game score broke (`lib/set-score-refusal.ts`). */
+      setRule?: SetScoreRule;
     }
   | {
       kind: "stayed-queued";

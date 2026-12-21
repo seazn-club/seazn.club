@@ -7050,6 +7050,8 @@
   "scorepad.rejection.fallback": "That action couldn't be recorded.",
   "scorepad.rejection.dismiss": "Dismiss",
   "scorepad.refusal.invalid": "Not recorded — that action isn't valid here.",
+  "scorepad.refusal.setScoreUnreachable": "Not recorded — that isn't a possible final score. Play to {target}, win by {winBy}, up to {cap}.",
+  "scorepad.refusal.setScoreUnreachableNoCap": "Not recorded — that isn't a possible final score. Play to {target}, win by {winBy}.",
   "scorepad.refusal.signedOut": "Not recorded — your session has ended. Sign in again, then retake it.",
   "scorepad.refusal.planLocked": "Not recorded — this action needs a plan upgrade.",
   "scorepad.refusal.notAllowed": "Not recorded — you don't have permission to record this.",

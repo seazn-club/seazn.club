@@ -38,6 +38,7 @@ import type { RejectionInfo } from "./use-pad-pipeline";
 import { NEXT_MATCH_STARTED_CODE, nextMatchLabel } from "@/lib/next-match-started";
 import { americanoErrorText } from "@/lib/americano-error";
 import { TIME_CALLED_NOT_OFFERED } from "@/lib/time-called-policy";
+import { SET_SCORE_UNREACHABLE, setScoreRefusalText } from "@/lib/set-score-refusal";
 
 /**
  * Wire code -> the pad's words. Every entry is a PERMANENT refusal the pad can
@@ -101,6 +102,10 @@ export const REFUSAL_FALLBACK: MessageKey = "scorepad.rejection.fallback";
  */
 export function refusalText(rejection: RejectionInfo | null, m: MsgFn, surface: RefusalSurface = "console"): string | null {
   if (!rejection) return null;
+  // G9 #201: a game score no game can end on says the rule it broke ("Play to 15, win by 2, up to 21"), not the code's generic copy.
+  if (rejection.code === "INVALID_EVENT" && rejection.reason === SET_SCORE_UNREACHABLE && rejection.setRule) {
+    return setScoreRefusalText(rejection.setRule, m);
+  }
   const engine = engineErrorLabel(rejection.code, m, rejection.reason, surface);
   if (engine !== null) return engine;
   // App PR B Task 2 (RB7-T5, R4): a Time this fixture does not offer, said by its reason - never the server's English.

@@ -56,6 +56,8 @@ While expedite is on and the pad does not know who served, each rally offers a *
 
 **Set score** records a finished game as two numbers. It is offered while the current game has no rally in it, so it comes back when a new game opens.
 
+A score no game can end on, such as 11–10, is not recorded. The pad says the rule instead: "Not recorded — that isn't a possible final score. Play to 11, win by 2."
+
 ## Recording level
 
 A new table tennis match opens at **Every detail**. See [choosing a detail level](/help/scoring/fidelity).

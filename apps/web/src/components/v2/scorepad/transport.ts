@@ -29,6 +29,7 @@ import { isLevelResultReason } from "../../../lib/level-result-reason";
 import { isSettleRefusalReason } from "../../../lib/settle-refusal-reason";
 import { isDivisionGateReason } from "../../../lib/division-phase";
 import { timeCalledRefusalReasonOf } from "../../../lib/time-called-reason";
+import { SET_SCORE_UNREACHABLE, setScoreRuleOf } from "../../../lib/set-score-refusal";
 import type { WithdrawalPreview } from "@/lib/withdrawal-consequence";
 import { FIXTURE_PLAYERS_CHANGED } from "../../../lib/players-changed";
 
@@ -542,12 +543,16 @@ function makeTransport(auth: PadAuthMode, init: TransportInit = {}): PadTranspor
       // W7a Task 2 fix round 1 (review I-3a): a Time's refusal names its reason (TIME_CALLED_NOT_OFFERED's, or ALREADY_DECIDED
       // `time_called_final`), so a rally refused over another device's Time reads that sentence, not the `.unnamed` copy.
       const timeReason = timeCalledRefusalReasonOf(envelope.error?.code, reason);
+      // G9 #201: an unreachable game score names the rule it broke, carried only when well-formed.
+      const setRule = envelope.error?.code === "INVALID_EVENT" && reason === SET_SCORE_UNREACHABLE ? setScoreRuleOf(envelope.error) : null;
       const named =
         envelope.error?.code === "WRONG_PHASE" && isDivisionGateReason(reason)
           ? { reason }
           : timeReason !== undefined
             ? { reason: timeReason }
-            : {};
+            : setRule
+              ? { reason: SET_SCORE_UNREACHABLE, setRule }
+              : {};
       return { kind: "rejected", code: envelope.error?.code ?? "UNKNOWN", message, ...named };
     }
     // G4 #266/#269: the server (or the edge in front of it) answered, and failed. The tap is kept like any transient answer, but this is

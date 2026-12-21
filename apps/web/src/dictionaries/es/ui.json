@@ -7050,6 +7050,8 @@
   "scorepad.rejection.fallback": "No se pudo registrar esa acción.",
   "scorepad.rejection.dismiss": "Descartar",
   "scorepad.refusal.invalid": "No se registró: esa acción no es válida aquí.",
+  "scorepad.refusal.setScoreUnreachable": "No se registró: ese no es un resultado final posible. Se juega a {target}, con {winBy} de ventaja, hasta {cap}.",
+  "scorepad.refusal.setScoreUnreachableNoCap": "No se registró: ese no es un resultado final posible. Se juega a {target}, con {winBy} de ventaja.",
   "scorepad.refusal.signedOut": "No se registró: tu sesión ha terminado. Inicia sesión y vuelve a intentarlo.",
   "scorepad.refusal.planLocked": "No se registró: esta acción requiere mejorar el plan.",
   "scorepad.refusal.notAllowed": "No se registró: no tienes permiso para registrar esto.",
