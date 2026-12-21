@@ -26,6 +26,7 @@ import { divisionPlaysOnline } from "@/server/external-play/online-play";
 import {
   listRegistrations,
   rosterCapExpr,
+  rosterCapsOf,
   effectivePoolDeadline,
   type RegistrationListRow,
   type ListRegistrationsFilters,
@@ -620,10 +621,11 @@ export async function fetchPoolSummary(
     // still serialises them on the one connection either way; this only
     // removes the round-trip LATENCY of awaiting one before issuing the
     // other, not true parallel execution.
+    const caps = await rosterCapsOf(tx, tx`d.id in ${tx(divisionIds)}`);
     const [slotRows, meta] = await Promise.all([
       tx<{ division_id: string; free_slots: number }[]>`
         select t.division_id,
-          coalesce(sum(greatest(${rosterCapExpr(tx)} - t.roster_count, 0)), 0)::int as free_slots
+          coalesce(sum(greatest(${rosterCapExpr(tx, caps)} - t.roster_count, 0)), 0)::int as free_slots
         from (
           select r.division_id, r.id,
             (select count(*)::int from registration_players rp

@@ -3,6 +3,7 @@ import { sql, type Tx } from "@/lib/db";
 import { HttpError } from "@/lib/errors";
 import {
   rosterCapExpr,
+  rosterCapsOf,
   type RegistrationSettingsRow,
 } from "../registrations";
 import {
@@ -107,9 +108,9 @@ export function eligibilityError(issues: EligibilityIssue[]): HttpError {
 // joinTeamEntry
 // ---------------------------------------------------------------------------
 
-/** Roster headcount vs the sport's configured cap (design "squad-size config
- *  where defined, else unlimited") — `sports.position_catalog.lineup.size +
- *  .benchMax` via the shared `rosterCapExpr` (registrations/list.ts; RS005 W1b
+/** Roster headcount vs the division's configured cap (design "squad-size config
+ *  where defined, else unlimited") — the division's lineup size + bench
+ *  (`rosterCapOf`, P2 #230) via the shared `rosterCapExpr` (registrations/list.ts; RS005 W1b
  *  re-pointed the squad-cap check at it — one source instead of two hand-
  *  copies). `null` cap reads as unlimited. Shared by `previewJoinEntry`'s
  *  `allow_new_player` and `joinTeamEntry`'s insert path so the two can never
@@ -120,8 +121,9 @@ export function eligibilityError(issues: EligibilityIssue[]): HttpError {
  *  calls this a SECOND time from inside its own `sql.begin`, on `tx`, as the
  *  authoritative re-check right before the INSERT it guards. */
 export async function rosterAtCap(db: Tx | typeof sql, divisionId: string, registrationId: string): Promise<boolean> {
+  const caps = await rosterCapsOf(db, db`d.id = ${divisionId}`);
   const [cap] = await db<{ max: number | null }[]>`
-    select ${rosterCapExpr(db)} as max
+    select ${rosterCapExpr(db, caps)} as max
     from divisions d join sports sp on sp.key = d.sport_key
     where d.id = ${divisionId}`;
   if (cap?.max == null) return false;

@@ -1277,7 +1277,7 @@
   "reg.hub.registrants.table.submittedAt": "Submitted",
   "reg.hub.registrants.table.waitlistPosition": "#{position}",
   "reg.hub.registrants.table.promotionSkipped": "Skipped on {date}: Lichess wasn't linked",
-  "reg.hub.registrants.table.rosterFill": "{count}/{cap}",
+  "reg.hub.registrants.table.rosterFill": "{count} of {cap} squad places filled",
   "reg.hub.registrants.table.rosterFillUnlimited": "{count}/∞",
   "reg.hub.registrants.table.refunded": "Refunded {amount}",
   "reg.hub.registrants.emptyFiltered.title": "No matches",

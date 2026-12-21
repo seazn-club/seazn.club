@@ -1277,7 +1277,7 @@
   "reg.hub.registrants.table.submittedAt": "Ingediend",
   "reg.hub.registrants.table.waitlistPosition": "#{position}",
   "reg.hub.registrants.table.promotionSkipped": "Overgeslagen op {date}: Lichess was niet gekoppeld",
-  "reg.hub.registrants.table.rosterFill": "{count}/{cap}",
+  "reg.hub.registrants.table.rosterFill": "{count} van {cap} selectieplaatsen bezet",
   "reg.hub.registrants.table.rosterFillUnlimited": "{count}/∞",
   "reg.hub.registrants.table.refunded": "Terugbetaald {amount}",
   "reg.hub.registrants.emptyFiltered.title": "Geen resultaten",

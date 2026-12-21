@@ -1277,7 +1277,7 @@
   "reg.hub.registrants.table.submittedAt": "Enviado",
   "reg.hub.registrants.table.waitlistPosition": "#{position}",
   "reg.hub.registrants.table.promotionSkipped": "Saltado el {date}: Lichess no estaba vinculado",
-  "reg.hub.registrants.table.rosterFill": "{count}/{cap}",
+  "reg.hub.registrants.table.rosterFill": "{count} de {cap} plazas del equipo ocupadas",
   "reg.hub.registrants.table.rosterFillUnlimited": "{count}/∞",
   "reg.hub.registrants.table.refunded": "Reembolsado {amount}",
   "reg.hub.registrants.emptyFiltered.title": "Sin resultados",
