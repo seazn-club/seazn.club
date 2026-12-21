@@ -8,9 +8,13 @@ describe("playModeOf", () => {
     expect(playModeOf({ sport_key: "boardgame", config: { onlinePlay: "lichess" } })).toBe("online");
   });
 
-  it("chess with the setting absent, or no config at all, is over the board", () => {
+  it("chess with the setting absent is over the board", () => {
     expect(playModeOf({ sport_key: "boardgame", config: {} })).toBe("over_the_board");
-    expect(playModeOf({ sport_key: "boardgame", config: null })).toBe("over_the_board");
+  });
+
+  it("chess whose config was not read has no mode: not known is never over the board", () => {
+    expect(playModeOf({ sport_key: "boardgame", config: null })).toBeNull();
+    expect(playModeOf({ sport_key: "boardgame", config: undefined })).toBeNull();
   });
 
   it("another sport has no mode, whatever its config holds", () => {

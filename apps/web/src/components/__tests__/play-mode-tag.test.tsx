@@ -32,9 +32,10 @@ describe("PlayModeTag", () => {
     expect(html).not.toContain("sr-only");
   });
 
-  it("the two modes draw different icons", () => {
-    const icon = (mode: PlayMode) => /<svg.*<\/svg>/.exec(renderToStaticMarkup(<PlayModeTag mode={mode} label="x" />))![0];
-    expect(icon("online")).not.toBe(icon("over_the_board"));
+  it("online draws a screen, over the board a map pin", () => {
+    const icon = (mode: PlayMode) => /<svg[^>]*>/.exec(renderToStaticMarkup(<PlayModeTag mode={mode} label="x" />))![0];
+    expect(icon("online")).toContain("lucide-monitor");
+    expect(icon("over_the_board")).toContain("lucide-map-pin");
   });
 
   it.each(MODES)("$mode: compact keeps the words for a screen reader and hides them from sight on a phone", ({ mode, label }) => {

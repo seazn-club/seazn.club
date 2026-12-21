@@ -12,7 +12,8 @@ const LOOK: Record<PlayMode, { Icon: LucideIcon; tint: string }> = {
  * is unknown gets no tag, so the caller draws this only when it has a mode.
  *
  * `id` is on the element that holds the words: a link whose `aria-label` replaces its contents points `aria-describedby` at it.
- * `compact` shows the icon alone below `md`; the words stay for a screen reader.
+ * `compact` shows the icon alone below `md`; the words stay for a screen reader. `relative` keeps those hidden (absolute) words
+ * inside the tag: without it they can escape a sideways-scrolling rail and widen the page.
  * `normal-case tracking-normal`: `.badge` capitalises, and a match card's top line is upper case with wide tracking.
  */
 export function PlayModeTag({ mode, label, id, compact = false }: { mode: PlayMode; label: string; id?: string; compact?: boolean }) {
@@ -22,7 +23,7 @@ export function PlayModeTag({ mode, label, id, compact = false }: { mode: PlayMo
       id={id}
       data-testid="play-mode-tag"
       data-mode={mode}
-      className={`badge inline-flex items-center gap-1.5 whitespace-nowrap normal-case tracking-normal ring-1 ring-inset ${tint}`}
+      className={`badge relative inline-flex items-center gap-1.5 whitespace-nowrap normal-case tracking-normal ring-1 ring-inset ${tint}`}
     >
       <Icon aria-hidden className="h-3.5 w-3.5 shrink-0" />
       <span className={compact ? "max-md:sr-only" : undefined}>{label}</span>
