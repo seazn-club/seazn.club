@@ -40,9 +40,11 @@ async function at(fixtureId: string, iso: string): Promise<void> {
 }
 
 /** The division's own zone override, through the use-case that writes it. */
+/** A division that still holds a zone of its own, stored the way one saved before "one time zone" was: a save no longer writes it. */
 async function setDivisionTz(auth: AuthCtx, divisionId: string, tz: string): Promise<void> {
   const current = await getScheduleSettings(auth, divisionId);
-  await putScheduleSettings(auth, divisionId, { config: current.config, tz });
+  await putScheduleSettings(auth, divisionId, { config: current.config });
+  await sql`update schedule_settings set tz = ${tz} where division_id = ${divisionId}`;
 }
 
 /** The board's round codes for one stage, in `lookup`'s language. */
@@ -158,13 +160,13 @@ describe.skipIf(!HAS_DB)("loadSheetCandidates / listSheetDays (scorer sheets §4
     // schedule/types.ts `ScheduleSettingsOut`), so a printed sheet does not depend on
     // the device that prints it. The board's day tabs are the VIEWER's clock
     // (ruling R8), a different clock this test does not assert. A differential:
-    // the division's Auckland override, the org's Los Angeles and UTC each put
+    // the division's old Auckland zone, the org's Los Angeles and UTC each put
     // these three fixtures on a different set of days.
     const { auth } = await seedOrg("pro");
     await sql`update organizations set timezone = 'America/Los_Angeles' where id = ${auth.orgId}`;
     const { competition, division, stage } = await seedStage(auth, "knockout", ["A", "B", "C", "D"]);
     await setDivisionTz(auth, division.id, "Pacific/Auckland");
-    expect((await getScheduleSettings(auth, division.id)).tz).toBe("Pacific/Auckland"); // premise: the override is live
+    expect((await getScheduleSettings(auth, division.id)).tz).toBe("America/Los_Angeles"); // the stored zone is not read
     const fx = await fixturesOf(stage.id);
     const [sf1, sf2] = fx.filter((f) => f.round_no === 1);
     const final = fx.find((f) => f.round_no === 2)!;

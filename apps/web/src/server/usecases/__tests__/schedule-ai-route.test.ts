@@ -836,9 +836,11 @@ describe.skipIf(!HAS_DB)("aiPlanForDivision coverage + telemetry (v4/03 §2, 00 
     expect(noPolicy.officials_coverage).toBeNull();
   });
 
-  it("constraint_suggestions startWindows round-trip: epoch-ms → ISO in the division tz", async () => {
+  it("constraint_suggestions startWindows round-trip: epoch-ms → ISO in the organisation's zone", async () => {
     const auth = await seedPaidOrg();
     const { divisionId, fixtureIds, courts } = await seedPlannable(auth);
+    // A division has no zone of its own: the ISO is written in the organisation's.
+    await sql`update organizations set timezone = ${TZ} where id = ${auth.orgId}`;
     // The model returns the engine constraint family: startWindow bounds in epoch ms.
     const notBeforeMs = Date.parse("2026-08-01T14:00:00+01:00");
     const suggestions = {
@@ -859,7 +861,7 @@ describe.skipIf(!HAS_DB)("aiPlanForDivision coverage + telemetry (v4/03 §2, 00 
     });
     const cs = out.constraint_suggestions!;
     expect(cs.noBackToBack).toBe(true);
-    // Europe/London is +01:00 in August: epoch → ISO-with-offset in the division tz.
+    // Europe/London is +01:00 in August: epoch → ISO-with-offset in the organisation's zone.
     expect(cs.startWindows![0]!.notBefore).toBe("2026-08-01T14:00:00+01:00");
   });
 
