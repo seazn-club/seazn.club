@@ -23,7 +23,11 @@ export function BoardTray({
   onPick,
   onTogglePin,
   roundCodes,
+  fullscreen = false,
 }: {
+  /** The board covers the window (board-fullscreen.tsx): the dock pins to the cover's top, not under the site header that is
+   *  no longer there, and its list fits the window instead of 60% of it. */
+  fullscreen?: boolean;
   unscheduled: BoardFixture[];
   divisions: BoardDivision[];
   entrantNames: Record<string, string>;
@@ -101,14 +105,16 @@ export function BoardTray({
       <aside
         data-testid="board-tray"
         data-count={unscheduled.length}
-        className="hidden w-64 shrink-0 self-start rounded-xl border border-slate-200 bg-slate-50/60 p-3 lg:sticky lg:top-20 lg:block"
+        className={`hidden w-64 shrink-0 self-start rounded-xl border border-slate-200 bg-slate-50/60 p-3 lg:sticky ${
+          fullscreen ? "lg:top-0 lg:flex lg:max-h-full lg:flex-col" : "lg:top-20 lg:block"
+        }`}
         aria-label={msg("board.tray.aria")}
       >
         <h4 className="mb-1 text-xs font-semibold text-slate-700">
           {msg("board.tray.title", { n: unscheduled.length })}
         </h4>
         <p className="mb-2 text-[11px] text-slate-500">{hint}</p>
-        <div className="max-h-[60vh] overflow-y-auto pr-1">{body}</div>
+        <div className={`overflow-y-auto pr-1 ${fullscreen ? "min-h-0 max-h-[calc(100dvh-8rem)]" : "max-h-[60vh]"}`}>{body}</div>
       </aside>
 
       {/* Mobile: bottom sheet */}
