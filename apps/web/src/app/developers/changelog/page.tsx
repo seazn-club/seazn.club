@@ -6,6 +6,14 @@ export const metadata: Metadata = { title: "Changelog & versioning" };
 // and dated; this page IS the versioning promise (v3/08 §3).
 const ENTRIES: { date: string; title: string; lines: string[] }[] = [
   {
+    date: "2026-12-21",
+    title: "A competition hub's tables show shared places and late players",
+    lines: [
+      "Changed: GET /public/orgs/{orgSlug}/competitions/{slug}/hub: a row of `tables[].rows` still tied after every tie-break, in a stage still being played, carries `tied: true`, and its `rank` is the place the tied rows share. A Swiss table also lists a late entrant no round has paired yet (`rank` null, a `markers` entry of kind `joins`) and puts entrants who have left below the others.",
+      "These land in v1 in place: no client outside the web app uses the API yet.",
+    ],
+  },
+  {
     date: "2026-12-18",
     title: "An Auto-schedule run says which locked match is in the way",
     lines: [
