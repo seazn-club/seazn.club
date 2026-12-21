@@ -523,11 +523,12 @@ export async function mintLoginPathBySql(email: string): Promise<string> {
  * the signer-in account by `assertClaimEmail` (person-claims.ts) — it need
  * not match `persons.email` for the claim to succeed.
  *
- * Revokes any existing open invite for the person first (mirrors
- * createSystemClaimInvite's own revoke-then-insert, and keeps
- * `person_claims_open_uq`, V276, from ever seeing two open rows at once) — a
- * prior real sweep may already have minted one whose secret this process
- * cannot use. Does NOT import person-claims.ts (a "server-only" module
+ * Waits for the app's own invite for the person (every caller's flow sends
+ * one; a secret this process cannot use) and then revokes it and writes this
+ * one (mirrors createSystemClaimInvite's own revoke-then-insert, and keeps
+ * `person_claims_open_uq`, V276, from ever seeing two open rows at once). So
+ * it is for a person the app invites by itself, and fails by name for one it
+ * does not. Does NOT import person-claims.ts (a "server-only" module
  * pulling in the whole app's DB/auth graph) — this file's own `withDb`
  * convention stays a lightweight, independent `postgres` client; the sha256
  * hash scheme is duplicated by hand here, same as this file already does
@@ -548,27 +549,31 @@ export async function mintClaimPathForPlayerRow(
     if (!personId) {
       throw new Error(`mintClaimPathForPlayerRow: registration_players ${playerRowId} has no person_id yet`);
     }
-    // Revoke-then-insert as ONE transaction, retried on a lost race. The app mints its own registration invite for the
-    // same person after the submit returns (`maybeInviteClaim`), so it can open a claim between this helper's revoke and
-    // its insert; `person_claims_open_uq` then rejects the insert (23505) — seen on main's e2e run 42023225099, on the
-    // first attempt AND the retry, while the very next run passed. Each retry revokes whatever the other writer opened
-    // and inserts again, so the open row that survives is this helper's, whose secret the caller holds.
-    const MAX_ATTEMPTS = 5;
-    for (let attempt = 1; ; attempt++) {
-      try {
-        await sql.begin(async (tx) => {
-          await tx`
-            update person_claims set revoked_at = now()
-            where person_id = ${personId} and claimed_at is null and revoked_at is null`;
-          await tx`
-            insert into person_claims (org_id, person_id, email, token_hash, invited_by, expires_at)
-            values (${orgId}, ${personId}, ${email}, ${tokenHash}, null, now() + interval '14 days')`;
-        });
-        return;
-      } catch (e) {
-        if ((e as { code?: string }).code !== "23505" || attempt >= MAX_ATTEMPTS) throw e;
-      }
-    }
+    // Wait for the app's OWN invite before replacing it. It mints one for this person after the request that made them
+    // eligible (a join, or an approval) has already answered (`inviteUnclaimedMembers`), and minting revokes whatever
+    // claim is open. A claim written ahead of it is therefore the one revoked, and its link reads "Invite withdrawn"
+    // (e2e run 50858814109; the two writes were 36 ms apart on a passing local run). Writing first and retrying on a
+    // unique violation did not cover that order. Once a claim is open the app's sweep leaves the person alone, so the
+    // row written below is the one that stays.
+    await expect
+      .poll(
+        async () =>
+          (
+            await sql`
+              select 1 from person_claims
+              where person_id = ${personId} and claimed_at is null and revoked_at is null`
+          ).length,
+        { message: `the app minted no claim invite of its own for person ${personId}`, timeout: 20_000 },
+      )
+      .toBe(1);
+    await sql.begin(async (tx) => {
+      await tx`
+        update person_claims set revoked_at = now()
+        where person_id = ${personId} and claimed_at is null and revoked_at is null`;
+      await tx`
+        insert into person_claims (org_id, person_id, email, token_hash, invited_by, expires_at)
+        values (${orgId}, ${personId}, ${email}, ${tokenHash}, null, now() + interval '14 days')`;
+    });
   });
   return `/claim/${secret}`;
 }
