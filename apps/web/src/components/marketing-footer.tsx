@@ -103,7 +103,7 @@ export async function MarketingFooter({ lang = "en" }: { lang?: string }) {
           {/* Language picker sits alongside the official "Powered by Stripe"
               lockup (white variant for the night slab, language-neutral image)
               — trust line and locale share one row. */}
-          <div className="flex items-center gap-4">
+          <div className="flex items-center gap-4 max-sm:gap-2">
             {/* Meta's own glyph, white, unmodified (public/social). */}
             <a
               href={INSTAGRAM_URL}
@@ -111,7 +111,7 @@ export async function MarketingFooter({ lang = "en" }: { lang?: string }) {
               rel="noopener noreferrer"
               data-testid="footer-instagram"
               aria-label={t(d, "footer.social.instagram")}
-              className="inline-flex h-11 w-11 items-center justify-center rounded-lg opacity-80 transition hover:opacity-100 focus-visible:outline-2 focus-visible:outline-[var(--mk-lime)]"
+              className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-lg opacity-80 transition hover:opacity-100 focus-visible:outline-2 focus-visible:outline-[var(--mk-lime)]"
             >
               <Image src={INSTAGRAM_GLYPH_SRC} alt="" width={24} height={24} unoptimized />
             </a>
