@@ -1105,4 +1105,27 @@ describe("FixturePage — the Seazn player slot (Task 15)", () => {
     const h = renderToStaticMarkup(await render({ status: "decided", stream_url: "https://www.twitch.tv/seaznclub" }));
     expect(h).toContain('data-testid="public-stream-link"');
   });
+
+  it("declares canonical, noindexes cancelled/voided fixtures, and stamps SportsEvent.startDate with venue timezone offset", async () => {
+    const { generateMetadata, default: FixturePage } = await import("../page");
+    const params = Promise.resolve({ orgSlug: "test-org", competitionSlug: "test-comp", divisionSlug: "open", fixtureId: "f1" });
+
+    getPublicFixture.mockResolvedValue(baseData("en", { status: "cancelled" }));
+    const cancelledMeta = await generateMetadata({ params });
+    expect(cancelledMeta.alternates?.canonical).toBe("/live/test-org/test-comp/open/fixtures/f1");
+    expect(cancelledMeta.robots).toEqual({ index: false, follow: false });
+
+    getPublicFixture.mockResolvedValue(baseData("en", { status: "decided", outcome: { kind: "double_walkover" } }));
+    const voidMeta = await generateMetadata({ params });
+    expect(voidMeta.robots).toEqual({ index: false, follow: false });
+
+    const summerData = baseData("en", { scheduled_at: "2026-07-12T14:00:00.000Z" });
+    summerData.venueTz = "Europe/London";
+    getPublicFixture.mockResolvedValue(summerData);
+    const okMeta = await generateMetadata({ params });
+    expect(okMeta.robots).toBeUndefined();
+    const html = renderToStaticMarkup(await FixturePage({ params }) as never);
+    const ld = JSON.parse(html.match(/<script type="application\/ld\+json">(.*?)<\/script>/s)![1]!) as { startDate?: string };
+    expect(ld.startDate).toBe("2026-07-12T15:00:00+01:00");
+  });
 });

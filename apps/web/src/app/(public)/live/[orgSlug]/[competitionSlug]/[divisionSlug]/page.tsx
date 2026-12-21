@@ -89,6 +89,8 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
   // document names that address: it is then no second page. Relative, resolved against the root layout's `metadataBase`.
   const division = routes.publicHub(orgSlug, competitionSlug, divisionSlug);
   const routed = divisionTabOf(tab);
+  const isEmptyDivision =
+    Array.isArray(data.entrants) && Array.isArray(data.fixtures) && data.entrants.length === 0 && data.fixtures.length === 0;
   return {
     alternates: { canonical: routed !== null && routed !== "schedule" ? `${division}?tab=${routed}` : division },
     title: `${data.division.name} — ${data.competition.name}`,
@@ -98,7 +100,7 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
     }),
     // Doc 09 §1: link-only = crawlers out, page up. Unlisted, and — owner
     // decision 2026-09-27 — a DRAFT, which is unlisted until published.
-    ...linkOnlyRobots(data.competition),
+    ...(isEmptyDivision ? { robots: { index: false, follow: false } } : linkOnlyRobots(data.competition)),
   };
 }
 

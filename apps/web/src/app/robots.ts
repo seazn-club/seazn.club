@@ -36,7 +36,7 @@ export default function robots(): MetadataRoute.Robots {
   ];
   return {
     rules: [
-      { userAgent: "*", allow: ["/", "/pricing", "/product/", "/sports/", "/legal/"], disallow: PRIVATE },
+      { userAgent: "*", allow: ["/", "/pricing", "/product/", "/sports/", "/tools", "/tools/", "/legal/"], disallow: PRIVATE },
       // Named AI crawlers — search and training alike (owner, 2026-11-17) — are allowed the public site. A crawler
       // that matches a named group ignores the `*` group, so they carry the private paths too.
       { userAgent: [...AI_SEARCH_CRAWLERS, ...AI_CRAWLERS], allow: "/", disallow: PRIVATE },

@@ -374,6 +374,8 @@ const EXEMPT: Record<string, string> = {
     "the Seazn Sports app's Undo call, bearing a Match Day code (md_) minted with \"Call matches to courts\": the code is the credential and a phone cannot solve a browser challenge; sends no mail; per-code MD_CALL_LIMIT, per-IP MD_FAIL_LIMIT on failed lookups",
   "v1/match-day-code/fixtures/[id]/scoring-link/route.ts POST":
     "the Seazn Sports app's call, bearing a Match Day code (md_): the code is the credential and a phone cannot solve a browser challenge; per-code MD_OPEN_LIMIT, per-IP MD_FAIL_LIMIT on failed lookups, and a minting open spends the console's DEVICE_LINK_MINT_LIMIT",
+  "public/tools/draw/route.ts POST":
+    "stateless pure schedule and bracket calculation for /tools/* free utilities: reads no DB, writes no state, sends no mail; input capped by Zod (max 64 entrants) and per-IP rate-limited",
 };
 
 const tree = classifyTree(API_DIR, SRC_DIR);

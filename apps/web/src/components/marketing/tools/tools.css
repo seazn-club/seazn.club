@@ -1,0 +1,84 @@
+/* Free format tools (/tools/*), layered inside .mkp and built on the shared --mk-* house palette. */
+.mkt-stage{display:grid;gap:16px;margin-top:16px}
+.mkt-controls{display:grid;gap:12px;align-content:start}
+.mkt-label{display:block;font-size:12.5px;font-weight:600;color:#4a4461;margin-bottom:5px}
+.mkt-input{width:100%;min-height:44px;border-radius:12px;border:1.5px solid #d9d5e6;background:#fff;padding:8px 12px;font:inherit;font-size:14px;color:#1e1b2e}
+.mkt-input:focus{outline:3px solid var(--mk-lime);outline-offset:1px;border-color:var(--mk-purple)}
+.mkt-textarea{width:100%;min-height:132px;border-radius:12px;border:1.5px solid #d9d5e6;background:#fff;padding:10px 12px;font:inherit;font-size:14px;line-height:1.45;color:#1e1b2e;resize:vertical}
+.mkt-textarea:focus{outline:3px solid var(--mk-lime);outline-offset:1px;border-color:var(--mk-purple)}
+.mkt-presets{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}
+.mkt-chip{min-height:44px;padding:0 12px;border-radius:10px;border:1.5px solid #d9d5e6;background:#fff;font-size:13.5px;font-weight:600;color:#1e1b2e;display:inline-flex;align-items:center;justify-content:center}
+.mkt-chip[aria-pressed="true"]{background:var(--mk-purple);border-color:var(--mk-purple);color:#fff}
+.mkt-actions{display:flex;flex-wrap:wrap;gap:8px}
+.mkt-btn-primary{min-height:44px;padding:10px 16px;border-radius:10px;background:var(--mk-purple);color:#fff;font-weight:600;font-size:14px;display:inline-flex;align-items:center;justify-content:center;gap:6px}
+.mkt-btn-secondary{min-height:44px;padding:10px 14px;border-radius:10px;border:1.5px solid #d9d5e6;background:#fff;color:#1e1b2e;font-weight:600;font-size:14px;display:inline-flex;align-items:center;justify-content:center;gap:6px}
+.mkt-btn-primary:disabled,.mkt-btn-secondary:disabled{opacity:.55;cursor:wait}
+.mkt-err{margin:0;border-radius:10px;background:#fef2f2;border:1px solid #fecaca;padding:8px 12px;font-size:13px;color:#991b1b;font-weight:500}
+.mkt-check{display:flex;align-items:center;gap:10px;min-height:44px;font-size:14px;font-weight:600;color:#1e1b2e;cursor:pointer}
+.mkt-check input{width:20px;height:20px;accent-color:var(--mk-purple)}
+.mkt-sheet{background:#fff;color:#1e1b2e;border-radius:18px;padding:16px;border:1px solid #e4e0ee;display:grid;gap:14px}
+.mkt-sheet-head{display:flex;flex-wrap:wrap;align-items:baseline;justify-content:space-between;gap:8px;border-bottom:1px solid #ece8f6;padding-bottom:10px}
+.mkt-sheet-head h3{font-family:var(--mk-font-display,var(--font-geist-sans));font-size:24px;line-height:1.05;margin:0}
+.mkt-sheet-meta{font-size:13px;font-weight:600;color:#5b21b6}
+.mkt-scroll{overflow-x:auto;padding-bottom:6px;border-radius:10px}
+.mkt-scroll:focus-visible{outline:3px solid var(--mk-lime);outline-offset:2px}
+.mkt-cta-bar{display:flex;flex-wrap:wrap;gap:10px;align-items:center;justify-content:space-between;border-top:1px solid #ece8f6;padding-top:12px}
+.mkt-cta-bar .mkp-btn-l{min-height:46px}
+.mkt-print-btn{min-height:44px;padding:10px 14px;border-radius:10px;border:1.5px solid #d9d5e6;background:#f8f6fc;color:#1e1b2e;font-weight:600;font-size:14px}
+.mkt-print-only{display:none}
+/* Bracket SVG & match cards */
+.mkt-brk-canvas{position:relative;min-width:max-content}
+.mkt-brk-match{background:#faf9fe;border:1px solid #d8d2ea;border-radius:8px;overflow:hidden;font-size:12px;line-height:1.2;display:grid;grid-template-columns:28px minmax(0,1fr)}
+.mkt-brk-no{grid-row:span 2;display:flex;align-items:center;justify-content:center;border-right:1px solid #ebe7f5;font-size:10px;font-weight:700;color:#4c1d95}
+.mkt-brk-canvas>.mkt-brk-match{position:absolute}
+.mkt-brk-match.mkt-brk-final{border-color:#7c3aed;box-shadow:0 0 0 1px rgb(124 58 237/.25)}
+.mkt-brk-slot{display:flex;align-items:center;justify-content:space-between;gap:6px;padding:0 8px;height:22px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.mkt-brk-slot+.mkt-brk-slot{border-top:1px solid #ebe7f5}
+.mkt-brk-seed{font-size:10.5px;color:#6b6482;font-weight:700;min-width:1.4em}
+.mkt-brk-bye{color:#6b6482;font-style:italic}
+.mkt-brk-lane{display:grid;gap:8px;margin-bottom:14px}
+.mkt-brk-lane-title{font-family:var(--mk-font-display,var(--font-geist-sans));font-size:16px;text-transform:uppercase;letter-spacing:.06em;color:#4c1d95;margin:0}
+/* Round-robin & Swiss grids */
+.mkt-pools{display:grid;gap:14px}
+.mkt-pool{border:1px solid #ece8f6;border-radius:12px;padding:12px;background:#fcfbfe}
+.mkt-pool h4{font-family:var(--mk-font-display,var(--font-geist-sans));font-size:18px;margin:0 0 8px;color:#3b0764}
+.mkt-rounds{display:grid;gap:10px;grid-template-columns:repeat(auto-fill,minmax(220px,1fr))}
+.mkt-round{border:1px solid #ebe7f5;border-radius:10px;background:#fff;padding:10px;font-size:13px;min-width:0}
+.mkt-round h5{margin:0 0 6px;font-size:12px;text-transform:uppercase;letter-spacing:.06em;color:#5b21b6}
+.mkt-match-list{display:grid;gap:4px;margin:0;padding:0;list-style:none}
+.mkt-match-list li{display:flex;justify-content:space-between;align-items:baseline;gap:8px;padding:4px 0;border-bottom:1px dashed #f1eef9}
+.mkt-match-list li:last-child{border-bottom:0}
+.mkt-bye-note{margin-top:6px;font-size:12px;color:#5d5873}
+.mkt-swiss-table{width:100%;border-collapse:collapse;font-size:13.5px;min-width:440px}
+.mkt-swiss-table th,.mkt-swiss-table td{padding:8px;border-bottom:1px solid #ebe7f5;text-align:left;vertical-align:middle}
+.mkt-swiss-table th{font-size:11.5px;text-transform:uppercase;letter-spacing:.06em;color:#5d5873}
+.mkt-swiss-res{display:inline-flex;gap:4px}
+.mkt-swiss-res button{min-height:44px;min-width:44px;padding:0 8px;border-radius:8px;border:1px solid #d9d5e6;font-size:12px;font-weight:600;background:#fff}
+.mkt-swiss-res button[aria-pressed="true"]{background:var(--mk-purple);border-color:var(--mk-purple);color:#fff}
+.mkt-ko-banner{border-radius:10px;background:#f3efff;border:1px solid #ddd6fe;padding:10px 12px;font-size:13.5px;color:#3b0764;font-weight:500}
+/* Tool index cards */
+.mkt-cards{display:grid;gap:14px;margin-top:20px}
+.mkt-card{background:#241659;border:1px solid #3d2c7a;border-radius:16px;padding:18px;color:var(--mk-cream);display:grid;grid-template-rows:auto 1fr auto;gap:8px}
+.mkt-card h2{font-family:var(--mk-font-display,var(--font-geist-sans));font-size:26px;line-height:1.05;margin:0}
+.mkt-card p{font-size:14.5px;color:#d9d2f3}
+.mkt-card .mkp-btn-l{margin-top:6px;justify-self:start;align-self:end}
+@media (min-width:900px){
+  .mkt-stage{grid-template-columns:340px 1fr;align-items:start}
+  .mkt-cards{grid-template-columns:repeat(2,1fr)}
+}
+/* This sheet stays loaded after a client navigation away from /tools, so every print rule is tied to a tool page: either a `.mkt-`
+   class, or a body that holds `.mkt-stage` (a tool) or `.mkt-cards` (the index). */
+@media print{
+  /* A named page, because a bare @page takes no selector. A landscape bracket keeps the page its own <style> sets (bracket-tool.tsx). */
+  @page mkt-tool{margin:12mm}
+  body:has(.mkt-stage,.mkt-cards):not(:has([data-print-landscape="true"])){page:mkt-tool}
+  html:has(.mkt-stage,.mkt-cards),body:has(.mkt-stage,.mkt-cards),body:has(.mkt-stage,.mkt-cards) :is(.mkp,.mkp-hero,.mkp-demo){background:#fff!important;color:#111!important;margin:0!important;padding:0!important;border:0!important;overflow:visible!important}
+  body:has(.mkt-stage,.mkt-cards) :is(header,nav,footer,.mkp>:not(.mkp-hero),.mkp-hero>.mkp-wrap,.mkp-demo-h,.mkt-tool-controls,.mkt-cta-bar,[data-testid="cookie-consent"],.mkt-print-hide){display:none!important}
+  body:has(.mkt-stage,.mkt-cards) .mkp-wrap{max-width:none!important;padding:0!important}
+  .mkt-stage{display:block!important;margin:0!important}
+  body:has(.mkt-stage,.mkt-cards) .mkp-tile>small{display:none!important}
+  .mkt-sheet{border:0!important;padding:0!important}
+  .mkt-scroll{overflow:visible!important}
+  .mkt-brk-print-fit{zoom:var(--brk-print-zoom,1)}
+  .mkt-print-only{display:block!important;margin-top:12px;padding-top:8px;border-top:1px solid #ccc;font-size:11px;color:#444}
+}

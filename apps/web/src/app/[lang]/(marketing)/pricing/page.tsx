@@ -55,6 +55,7 @@ import { inlineSalePrice } from "@/lib/discount-inline-price";
 import { onSale } from "@/lib/on-sale";
 import { activeDiscounts } from "@/lib/discount-read";
 import { DiscountedPrice } from "@/components/discount-price";
+import { shownPrice } from "@/lib/discount-price";
 import { proAfterTrialLine, proFirstPaymentLine } from "@/lib/discount-pro-copy";
 import { CurrencySwitcher } from "@/components/currency-switcher";
 import { Hint } from "@/components/ui/hint";
@@ -63,7 +64,8 @@ import { getDictionary, plural, t } from "@/lib/i18n";
 import { streamLength } from "@/lib/stream-figures";
 import { hasLocale } from "@/lib/i18n-constants";
 import { contactHref } from "@/lib/contact";
-import { siteConfig } from "@/lib/site-config";
+import { BRAND_NAME, siteConfig } from "@/lib/site-config";
+import { JsonLd, breadcrumbLd, faqLd, pricingSoftwareApplicationLd } from "@/components/seo/json-ld";
 
 // The switcher cookie re-renders prices per request.
 export const dynamic = "force-dynamic";
@@ -490,8 +492,30 @@ export default async function PricingPage({
           : t(ui, "billing.pitch.cta", { price: inlineSalePrice({ fullMinor: passMinor, percent: passDiscount, currency, dict: ui }) });
   const passCtaHref = passViewer.href;
 
+  const visibleFaqKeys = FAQ_KEYS.filter(
+    (k) => (!FEE_FAQ_KEYS.has(k) || platformFeeReadable) && (k !== "eventPass" || (faqCaps !== null && faqAiCredits !== null)),
+  );
+  const formatSchemaPrice = (minor: number) =>
+    minor % 100 === 0 ? String(minor / 100) : (minor / 100).toFixed(2);
+  const passOfferMinor = shownPrice(passMinor, passDiscount).payMinor;
+  const jsonLdOffers = [
+    { name: t(d, "pricing.community.name"), price: "0", priceCurrency: currency.toUpperCase() },
+    ...(passOnSale
+      ? [{ name: t(d, "pricing.pass.name"), price: formatSchemaPrice(passOfferMinor), priceCurrency: currency.toUpperCase() }]
+      : []),
+    {
+      name: t(d, "pricing.table.pro"),
+      // price-site: list standard Pro catalog offer in structured data (intro sale is first-period only inside ProPriceCard)
+      price: formatSchemaPrice(proPrice("monthly", currency)),
+      priceCurrency: currency.toUpperCase(),
+    },
+  ];
+
   return (
     <>
+      <JsonLd data={breadcrumbLd([{ name: BRAND_NAME, path: `/${lang}` }, { name: t(d, "nav.pricing"), path: `/${lang}/pricing` }])} />
+      <JsonLd data={pricingSoftwareApplicationLd({ description: t(d, "pricing.subhead"), path: `/${lang}/pricing`, offers: jsonLdOffers })} />
+      <JsonLd data={faqLd(visibleFaqKeys.map((k) => ({ q: t(d, `pricing.faq.${k}.q`), a: t(d, `pricing.faq.${k}.a`, faqVars) })))} />
       <TrackOnMount event={EVENTS.PRICING_VIEWED} />
       <MarketingShell lang={lang} hideBackButton>
         <main>
@@ -1026,9 +1050,7 @@ export default async function PricingPage({
                 {t(d, "pricing.faq.heading")}
               </h2>
               <div className="space-y-6">
-                {FAQ_KEYS.filter(
-                  (k) => (!FEE_FAQ_KEYS.has(k) || platformFeeReadable) && (k !== "eventPass" || (faqCaps !== null && faqAiCredits !== null)),
-                ).map((k) => (
+                {visibleFaqKeys.map((k) => (
                   <div key={k} className="card p-6">
                     <h3 className="mb-2 font-semibold text-slate-800">
                       {t(d, `pricing.faq.${k}.q`)}

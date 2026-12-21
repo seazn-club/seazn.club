@@ -1,4 +1,6 @@
 import { SPORT_PAGES } from "@/lib/marketing/sport-pages";
+import { COMPARE_SPREADSHEETS_PATH, FOR_INDEX_PATH, ROLE_PAGES } from "@/lib/marketing/part4-pages";
+import { TOOL_PAGES } from "@/lib/marketing/tool-pages";
 import { revshareEnabled } from "@/lib/revshare-shared";
 import type { MetadataRoute } from "next";
 import { cachedPublicSitemapEntries } from "@/server/public-site/sitemap-cache";
@@ -79,8 +81,13 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
     marketing("/product/match-day", { changeFrequency: "monthly", priority: 0.8 }),
     marketing("/product/registration", { changeFrequency: "monthly", priority: 0.8 }),
     marketing("/sports", { changeFrequency: "monthly", priority: 0.8 }),
+    marketing("/tools", { changeFrequency: "monthly", priority: 0.8 }),
+    marketing(FOR_INDEX_PATH, { changeFrequency: "monthly", priority: 0.8 }),
+    marketing(COMPARE_SPREADSHEETS_PATH, { changeFrequency: "monthly", priority: 0.8 }),
     marketing(CONTACT_PATH, { changeFrequency: "monthly", priority: 0.4 }),
     ...SPORT_PAGES.map((sport) => marketing(`/sports/${sport}`, { changeFrequency: "monthly", priority: 0.8 })),
+    ...TOOL_PAGES.map((tool) => marketing(`/tools/${tool}`, { changeFrequency: "monthly", priority: 0.8 })),
+    ...ROLE_PAGES.map((role) => marketing(`${FOR_INDEX_PATH}/${role}`, { changeFrequency: "monthly", priority: 0.8 })),
     { url: `${BASE}/games`, changeFrequency: "weekly", priority: 0.8 },
     ...liveGames().map((g) => ({
       url: `${BASE}/games/${g.slug}`,
@@ -107,18 +114,32 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
   let publicEntries: MetadataRoute.Sitemap = [];
   try {
     const competitions = await cachedPublicSitemapEntries();
-    publicEntries = competitions.flatMap((c) => [
-      {
-        url: `${BASE}${routes.publicHub(c.orgSlug, c.compSlug)}`,
-        changeFrequency: "hourly" as const,
-        priority: 0.7,
-      },
-      ...c.divisionSlugs.map((div) => ({
-        url: `${BASE}${routes.publicHub(c.orgSlug, c.compSlug, div)}`,
-        changeFrequency: "hourly" as const,
-        priority: 0.6,
-      })),
-    ]);
+    const orgSlugs = new Set<string>();
+    const orgEntries: MetadataRoute.Sitemap = [];
+    const compEntries: MetadataRoute.Sitemap = [];
+    for (const c of competitions) {
+      if (!orgSlugs.has(c.orgSlug)) {
+        orgSlugs.add(c.orgSlug);
+        orgEntries.push({
+          url: `${BASE}${routes.publicHub(c.orgSlug)}`,
+          changeFrequency: "weekly" as const,
+          priority: 0.7,
+        });
+      }
+      compEntries.push(
+        {
+          url: `${BASE}${routes.publicHub(c.orgSlug, c.compSlug)}`,
+          changeFrequency: "hourly" as const,
+          priority: 0.7,
+        },
+        ...c.divisionSlugs.map((div) => ({
+          url: `${BASE}${routes.publicHub(c.orgSlug, c.compSlug, div)}`,
+          changeFrequency: "hourly" as const,
+          priority: 0.6,
+        })),
+      );
+    }
+    publicEntries = [...orgEntries, ...compEntries];
   } catch {
     // DB unreachable — static entries only, this request
   }

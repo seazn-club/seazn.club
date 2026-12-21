@@ -22,15 +22,16 @@ const COLS: Array<{ headKey: string; links: FooterLink[] }> = [
     ],
   },
   {
-    // Where to go next that is not a feature page: split out so no column runs past six links.
+    // Where to go next that is not a feature page: Help centre & Blog live in the top nav menu already,
+    // so Explore stays at <= 6 (7 with affiliates).
     headKey: "footer.col.explore",
     links: [
       { key: "nav.sports", href: "/sports" },
+      { key: "footer.link.useCases", href: "/for" },
       { key: "nav.pricing", href: "/pricing" },
       { key: "footer.link.liveNow", href: "/live" },
       { key: "footer.link.games", href: "/games" },
-      { key: "footer.link.help", href: "/help" },
-      { key: "nav.blog", href: "/blog" },
+      { key: "footer.link.tools", href: "/tools" },
       // Only while the Revshare program is live (NEXT_PUBLIC_REVSHARE_ENABLED=1) —
       // see footerCols(); the /affiliates page 404s otherwise.
       { key: "footer.link.affiliates", href: "/affiliates", requiresRevshare: true },

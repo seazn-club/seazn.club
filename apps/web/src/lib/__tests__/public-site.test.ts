@@ -9,7 +9,9 @@ import {
   isReservedSlug,
   buildIcs,
   foldLine,
+  isoWithTimeZoneOffset,
   sportsEventJsonLd,
+  sportsOrganizationJsonLd,
   standingsColumns,
   formatMetric,
   setBreakdown,
@@ -245,6 +247,44 @@ describe("SportsEvent JSON-LD (doc 09 §3)", () => {
     });
     expect(json).not.toContain("</script>");
     expect(JSON.parse(json)["@type"]).toBe("SportsEvent");
+  });
+
+  it("emits organizer, endDate, description and SportsOrganization safely", () => {
+    const ev = JSON.parse(
+      sportsEventJsonLd({
+        name: "Summer Open",
+        startDate: "2026-07-01",
+        endDate: "2026-07-03",
+        description: "**Club** [tournament](https://example.com)",
+        url: "https://seaznsports.com/x/y",
+        organizer: { name: "Riverside </script>", url: "https://seaznsports.com/live/club" },
+        eventStatus: "EventScheduled",
+      }),
+    ) as Record<string, unknown>;
+    expect(ev.endDate).toBe("2026-07-03");
+    expect(ev.description).toBe("Club tournament");
+    expect(ev.organizer).toEqual({ "@type": "SportsOrganization", name: "Riverside </script>", url: "https://seaznsports.com/live/club" });
+
+    const rawOrg = sportsOrganizationJsonLd({
+      name: "Riverside </script>",
+      url: "https://seaznsports.com/live/club",
+      logo: "https://seaznsports.com/logo.png",
+    });
+    expect(rawOrg).not.toContain("</script>");
+    expect(JSON.parse(rawOrg)).toEqual({
+      "@context": "https://schema.org",
+      "@type": "SportsOrganization",
+      name: "Riverside </script>",
+      url: "https://seaznsports.com/live/club",
+      logo: "https://seaznsports.com/logo.png",
+    });
+  });
+
+  it("converts UTC instants to venue-local ISO timestamps with explicit DST offsets", () => {
+    expect(isoWithTimeZoneOffset("2026-07-12T14:00:00.000Z", "Europe/London")).toBe("2026-07-12T15:00:00+01:00");
+    expect(isoWithTimeZoneOffset("2026-01-12T14:00:00.000Z", "Europe/London")).toBe("2026-01-12T14:00:00+00:00");
+    expect(isoWithTimeZoneOffset("2026-01-12T14:00:00.000Z", "America/New_York")).toBe("2026-01-12T09:00:00-05:00");
+    expect(isoWithTimeZoneOffset("2026-07-12T14:00:00.000Z", "Invalid/Zone")).toBe("2026-07-12T14:00:00.000Z");
   });
 });
 

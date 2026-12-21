@@ -48,7 +48,7 @@ vi.mock("@/server/usecases/org-posts", () => ({
 vi.mock("@/lib/posthog-server", () => ({ captureServer: vi.fn(async () => {}) }));
 vi.mock("@/lib/prose", () => ({ renderProse: vi.fn(async (h: string) => h) }));
 
-import OrgLandingPage from "../page";
+import OrgLandingPage, { generateMetadata as orgMetadata } from "../page";
 
 const STARTS_ON = "2026-09-01";
 const ENDS_ON = "2026-09-13";
@@ -148,5 +148,23 @@ describe("org hub — a competition's date range is the calendar days the organi
       seen.filter((o) => o?.timeZone !== "UTC"),
       "every date this page prints carries an explicit UTC zone",
     ).toEqual([]);
+  });
+
+  it("emits club hub canonical, SportsOrganization JSON-LD, and noindexes empty clubs", async () => {
+    getPublicOrg.mockResolvedValue({
+      org: { id: "o1", name: "Riverside Club", slug: "riverside", branded: false, branding: {}, logo: null, about: null, default_locale: "en", card_payments: false },
+      competitions: [],
+    });
+    const emptyMeta = await orgMetadata({ params: Promise.resolve({ orgSlug: "riverside" }) });
+    expect(emptyMeta.alternates?.canonical).toBe("/live/riverside");
+    expect(emptyMeta.robots).toEqual({ index: false, follow: false });
+
+    const html = await render();
+    const match = html.match(/<script type="application\/ld\+json">(.*?)<\/script>/s);
+    expect(match).not.toBeNull();
+    const ld = JSON.parse(match![1]!) as { "@type": string; name: string; url: string };
+    expect(ld["@type"]).toBe("SportsOrganization");
+    expect(ld.name).toBe("Test Org");
+    expect(ld.url).toMatch(/\/live\/test-org$/);
   });
 });

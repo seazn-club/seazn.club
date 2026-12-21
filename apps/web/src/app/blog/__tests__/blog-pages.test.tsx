@@ -578,15 +578,15 @@ describe("pieces that guard themselves", () => {
   });
 });
 
-describe("the frame: the footer's Blog link, in every locale", () => {
-  it("links /blog in the footer under each locale's own word", async () => {
+describe("the frame: Blog lives in the top nav menu, not the footer, in every locale", () => {
+  it("omits /blog from the footer while keeping each locale's nav.blog label", async () => {
     const dicts: Record<string, Record<string, string>> = { en, es, fr, nl };
     let checked = 0;
     for (const lang of LOCALES) {
       const markup = renderToStaticMarkup(await MarketingFooter({ lang }));
       const word = dicts[lang]!["nav.blog"];
       expect(word, lang).toBeTruthy();
-      expect(markup, lang).toMatch(new RegExp(`<a [^>]*href="/blog"[^>]*>${word}</a>`));
+      expect(markup, lang).not.toContain('href="/blog"');
       checked++;
     }
     expect(checked).toBe(4);

@@ -2092,4 +2092,34 @@ describe("/pricing's Pro card under the Pro discount switch (option A)", () => {
     await render();
     expect(lastCard().sale!.monthlyLine).toBe("$1.50 for your first month, then $14.99/mo");
   });
+
+  it("emits SoftwareApplication (with live catalog offers across currencies), FAQPage matching rendered FAQs, and BreadcrumbList JSON-LD", async () => {
+    const parseBlocks = (html: string) =>
+      [...html.matchAll(/<script type="application\/ld\+json">(.*?)<\/script>/gs)].map((m) =>
+        JSON.parse(m[1]!) as {
+          "@type": string;
+          offers?: { price: string; priceCurrency: string }[];
+          mainEntity?: { name: string }[];
+        },
+      );
+
+    const { markup } = await render(LIVE, "en");
+    const blocks = parseBlocks(markup);
+    const app = blocks.find((b) => b["@type"] === "SoftwareApplication");
+    const faq = blocks.find((b) => b["@type"] === "FAQPage");
+    const crumb = blocks.find((b) => b["@type"] === "BreadcrumbList");
+    expect(app?.offers?.some((o) => o.price === "0" && o.priceCurrency === "USD")).toBe(true);
+    expect(app?.offers?.some((o) => o.price === "14.99" && o.priceCurrency === "USD")).toBe(true);
+    const renderedQuestions = [...markup.matchAll(/<h3[^>]*class="mb-2 font-semibold text-slate-800"[^>]*>([^<]+)<\/h3>/g)].map(
+      (m) => m[1]!.replace(/&amp;/g, "&").replace(/&#x27;|&#39;/g, "'").replace(/&quot;/g, '"'),
+    );
+    expect(faq?.mainEntity?.map((q) => q.name)).toEqual(renderedQuestions);
+    expect(crumb).toBeDefined();
+
+    h.currency = "inr";
+    const inrBlocks = parseBlocks((await render(LIVE, "en")).markup);
+    const inrApp = inrBlocks.find((b) => b["@type"] === "SoftwareApplication");
+    expect(inrApp?.offers?.some((o) => o.priceCurrency === "INR" && o.price === "0")).toBe(true);
+    expect(inrApp?.offers?.some((o) => o.priceCurrency === "INR" && /^\d+(\.\d{2})?$/.test(o.price) && o.price !== "0")).toBe(true);
+  });
 });

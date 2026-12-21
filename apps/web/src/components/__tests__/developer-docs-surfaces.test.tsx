@@ -31,13 +31,13 @@ describe("developer docs: the pages", () => {
 });
 
 describe("developer docs: the links", () => {
-  it("the marketing footer links to no developer page, with revshare on or off, and still links to Help", () => {
+  it("the marketing footer links to no developer page, with revshare on or off, and keeps Help in the nav menu instead", () => {
     let checked = 0;
     for (const revshare of [true, false]) {
       const links = footerCols(revshare).flatMap((c) => c.links);
       expect(links.length).toBeGreaterThan(10);
       expect(links.filter((l) => l.href.startsWith("/developers"))).toEqual([]);
-      expect(links.map((l) => l.href)).toContain("/help");
+      expect(links.map((l) => l.href)).not.toContain("/help");
       expect(footerCols(revshare).map((c) => c.headKey)).not.toContain("footer.col.developers");
       checked++;
     }

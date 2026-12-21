@@ -19,6 +19,7 @@ import { funnelFormatMin, funnelFormatStages, isFunnelFormat } from "@/lib/funne
 import { funnelSportByKeyOrName } from "@/lib/funnel-sports";
 import { HttpError } from "@/lib/errors";
 import { isIsoDay } from "@/lib/sponsor-report";
+import { TOOL_LIMITS } from "@/lib/marketing/tool-pages";
 import { getDictionary, t } from "@/lib/i18n";
 import { lookup } from "@/lib/i18n-runtime";
 import { DEFAULT_LOCALE, hasLocale, type Locale } from "@/lib/i18n-constants";
@@ -41,6 +42,11 @@ const DRAFT_TTL_DAYS = 7;
 /** The plan row the funnel's field is capped by: a division's entrants. */
 const ENTRANT_CAP_KEY = "entrants.per_division.max";
 
+/** A list typed into a free tool (/tools/*), held to the tools' own caps. */
+const funnelNamesSchema = z
+  .array(z.string().trim().min(1).max(TOOL_LIMITS.maxNameLength))
+  .max(TOOL_LIMITS.maxEntrants);
+
 export const funnelPayloadSchema = z
   .object({
     name: z.string().min(1).max(200),
@@ -52,6 +58,9 @@ export const funnelPayloadSchema = z
     // shaped the cards' estimate and are kept on the draft, never written (a duration is not a court's clock window).
     courts: z.number().int().min(1).max(32).optional(),
     hours: z.number().int().min(1).max(72).optional(),
+    // A free tool's names. The claim writes no entrant from them: the event it builds OFFERS them (funnelOfferedNames) until
+    // they are added or dismissed. Carried here because the claim link opens in another tab than the tool.
+    names: funnelNamesSchema.optional(),
   })
   .strict();
 
@@ -250,6 +259,25 @@ export async function funnelDraftCard(
     sportKey: row?.sport != null ? (funnelSportByKeyOrName(row.sport)?.key ?? null) : null,
     reference: row?.reference ?? null,
   };
+}
+
+/** The free-tool names still on offer for this division: those the draft that built ITS competition carried, until added or
+ *  dismissed. None for any event no draft built. The caller authorizes the division. */
+export async function funnelOfferedNames(divisionId: string): Promise<string[]> {
+  const [row] = await sql<{ names: unknown }[]>`
+    select f.payload->'names' as names
+      from divisions d join funnel_drafts f on f.competition_id = d.competition_id
+     where d.id = ${divisionId} and f.payload ? 'names'
+     limit 1`;
+  const parsed = funnelNamesSchema.safeParse(row?.names);
+  return parsed.success ? parsed.data : [];
+}
+
+/** Drop the names once the organiser has added or dismissed them: off the draft altogether, not just hidden. */
+export async function forgetFunnelNames(divisionId: string): Promise<void> {
+  await sql`
+    update funnel_drafts set payload = payload - 'names'
+     where competition_id = (select competition_id from divisions where id = ${divisionId})`;
 }
 
 /** How many entrants a division of a new organisation on `planKey` holds (the free plan by default: a claim with no

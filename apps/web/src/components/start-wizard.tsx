@@ -18,6 +18,7 @@ import { maxCompetitionDate } from "@/lib/competition-date-limit";
 import { api, ApiError } from "@/lib/client";
 import { FUNNEL_MORE_FORMATS, funnelFormatMin, type FunnelFormat } from "@/lib/funnel-formats";
 import { bestFitSlug, type RankedFormat } from "@/lib/format-recommend";
+import { clearToolHandoff, readToolHandoff } from "@/lib/marketing/tool-handoff";
 import { routes } from "@/lib/routes";
 import { isTurnstileRefusal } from "@/lib/turnstile";
 import { withTurnstile } from "@/lib/turnstile-client";
@@ -123,6 +124,21 @@ export function StartWizard({ initial, maxEntrants, today, utcDay, playSports }:
     window.history.replaceState(null, "", `${window.location.pathname}?${query}`);
   }, [query]);
 
+  // Pre-fill competition name if the visitor drafted one in /tools/*, and keep the names they typed there for the send:
+  // the claim link opens in another tab, so they travel on the draft. Strict post-mount read keeps SSR deterministic and
+  // never writes names into the URL query.
+  const seededHandoffName = useRef(false);
+  const toolNames = useRef<string[]>([]);
+  useEffect(() => {
+    if (seededHandoffName.current) return;
+    seededHandoffName.current = true;
+    const draft = readToolHandoff();
+    toolNames.current = draft?.entrants ?? [];
+    if (draft?.eventTitle && !s.name) {
+      dispatch({ type: "name", value: draft.eventTitle });
+    }
+  }, [s.name]);
+
   // A new step moves focus to its question, so a screen reader hears where it is; the first render keeps the page's own.
   useEffect(() => {
     if (firstStep.current) {
@@ -169,13 +185,17 @@ export function StartWizard({ initial, maxEntrants, today, utcDay, playSports }:
     setBusy(true);
     setError(null);
     try {
+      const names = toolNames.current;
+      const body = { ...buildFunnelBody(s, locale, defaultName), ...(names.length > 0 ? { names } : {}) };
       const res = await withTurnstile(turnstile, (headers) =>
         api<{ claim_url?: unknown }>("/api/funnel/start", {
           method: "POST",
-          json: sendBody(buildFunnelBody(s, locale, defaultName), sent?.held ?? null),
+          json: sendBody(body, sent?.held ?? null),
           headers,
         }),
       );
+      // The draft has them now: a second event started in this tab does not inherit them (a resend still carries them).
+      if (names.length > 0) clearToolHandoff();
       const held = heldStart(res);
       setSent({
         claimUrl: typeof res?.claim_url === "string" ? res.claim_url : null,
