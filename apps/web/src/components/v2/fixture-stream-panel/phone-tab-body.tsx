@@ -3,7 +3,7 @@
 import { Fragment, type ReactNode } from "react";
 import { Check, ChevronRight, CircleAlert, Copy, ExternalLink, Info, RefreshCw, RotateCcw, TriangleAlert, X } from "lucide-react";
 import { useDict, useLocaleOrDefault, useMsg, useMsgPlural } from "@/components/i18n/dict-provider";
-import { useStreamLength } from "@/components/i18n/use-stream-length";
+import { useStreamLength, useStreamRestartRule } from "@/components/i18n/use-stream-length";
 import { ChannelSafetyNotice } from "@/components/v2/stream-channel-safety";
 import { FixtureDestinationPicker } from "../fixture-destination-picker";
 import { platformName } from "../stream-platform-mark";
@@ -192,6 +192,7 @@ export function PhoneTabBody(p: PhoneTabBodyProps) {
   const msgPlural = useMsgPlural();
   const locale = useLocaleOrDefault();
   const matchLength = useStreamLength();
+  const restartRule = useStreamRestartRule();
   const state = phoneTabState(p.view);
   // The chooser opens either because the org cannot start without credits (FORCED — there is nothing behind it to go
   // back to), or because the organiser asked for it from "Buy more" — mid-session included. A plan refusal (I1) takes
@@ -317,6 +318,18 @@ export function PhoneTabBody(p: PhoneTabBodyProps) {
         ))}
       </p>
     ) : null;
+
+  // Walkthrough #133: what Go live commits to, said before it is pressed. The cap always. The charge (when the video arrives, no
+  // refund for a short start) and the free restarts only where this start would be charged: not for a free own channel (cost 0),
+  // and not inside the reuse window, where the restart line above already says what this start costs. Every figure is the
+  // relay's own constant.
+  const chargedStart = creditsToSpend(chosenCost) > 0 && p.restart === null;
+  const rulesLine = (
+    <p data-testid="stream-rules" className="mt-1 text-center text-xs text-slate-600">
+      {msg("stream.rules.cap", { length: matchLength })}
+      {chargedStart && ` ${msgPlural("stream.rules.charge", restartRule.times, { window: restartRule.window })}`}
+    </p>
+  );
 
   // W23: "Free restarts used (n of 3)" above Go live (and on the ended card) — emerald below the limit, amber at it.
   const restart = restartLine(p.restart);
@@ -895,6 +908,7 @@ export function PhoneTabBody(p: PhoneTabBodyProps) {
                 </p>
               )}
               {!refusalBlock && creditsLine}
+              {!refusalBlock && rulesLine}
             </div>
           </div>
         </div>

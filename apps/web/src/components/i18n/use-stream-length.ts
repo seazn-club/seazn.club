@@ -1,6 +1,6 @@
 import { useMemo } from "react";
 import { useDict, useLocaleOrDefault } from "@/components/i18n/dict-provider";
-import { streamLength, UI_LENGTH_KEYS } from "@/lib/stream-figures";
+import { streamLength, streamRestartRule, UI_LENGTH_KEYS } from "@/lib/stream-figures";
 
 /**
  * How long one Seazn credit's match may run, in the active locale's words ("3 hours", "1,5 heure", "100 minutes").
@@ -13,4 +13,11 @@ export function useStreamLength(): string {
   const dict = useDict();
   const locale = useLocaleOrDefault();
   return useMemo(() => streamLength(dict, locale, UI_LENGTH_KEYS), [dict, locale]);
+}
+
+/** The free-restart rule in the active locale's words ("24 hours", 3 times), from the relay's own constants (`streamRestartRule`). */
+export function useStreamRestartRule(): { window: string; times: number } {
+  const dict = useDict();
+  const locale = useLocaleOrDefault();
+  return useMemo(() => streamRestartRule(dict, locale, UI_LENGTH_KEYS), [dict, locale]);
 }

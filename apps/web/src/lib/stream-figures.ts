@@ -1,14 +1,16 @@
-// lib/stream-figures.ts — the two streaming figures the marketing pages quote, read from their authorities.
+// lib/stream-figures.ts — the streaming figures that pages and screens quote, read from their authorities.
 //
 //   * how long ONE credit's match may run: `MAX_DURATION_MINUTES` (server/relay/config.ts, the hard cap the relay enforces and
 //     the DDL's CHECK ceiling carries), said in hours or minutes with the locale's plural (`streamLength`);
 //   * the sizes of the credit packs on sale: `STREAM_CREDIT_PACKS` (lib/stream-credit-packs.ts, the one catalogue the checkout,
-//     the webhook and the Phone tab read).
+//     the webhook and the Phone tab read);
+//   * the free-restart rule: `CREDIT_REUSE_HOURS` and `FREE_RESTARTS_PER_WINDOW` (server/relay/config.ts, what admission and
+//     the go-live charge judge with), for the Phone tab's rules line and the help pages (`streamRestartRule`).
 //
 // A page that types "3 hours" or "1 · 5 · 20" is a second authority for either, and the day the cap or a pack changes it keeps
 // saying the old number (the streaming page's ticket, its FAQ, the comparison table's note and the home flow's price line all
 // did). Both modules this reads are pure data with no server-only import, so a marketing page may import them.
-import { MAX_DURATION_MINUTES } from "@/server/relay/config";
+import { CREDIT_REUSE_HOURS, FREE_RESTARTS_PER_WINDOW, MAX_DURATION_MINUTES } from "@/server/relay/config";
 import { STREAM_CREDIT_PACKS } from "@/lib/stream-credit-packs";
 import type { Dict, Locale } from "@/lib/i18n-constants";
 import { plural } from "@/lib/i18n-runtime";
@@ -45,6 +47,12 @@ export function streamLength(dict: Dict, locale: Locale, keys: LengthKeys = MARK
   const count = new Intl.NumberFormat(locale, { maximumFractionDigits: 1 }).format(value);
   // `plural` selects on the NUMBER (so 1,5 is French singular) and interpolates `{count}`; the formatted string overrides it.
   return plural(dict, inHours ? keys.hours : keys.minutes, value, locale, { count });
+}
+
+/** The free-restart rule (W23) as words: how long after a credit is used the same match restarts free, said in the locale's
+ *  hour words (`keys.hours`, "24 hours"), and how many times. The sentences that quote them carry `{window}` and `{count}`. */
+export function streamRestartRule(dict: Dict, locale: Locale, keys: LengthKeys): { window: string; times: number } {
+  return { window: plural(dict, keys.hours, CREDIT_REUSE_HOURS, locale), times: FREE_RESTARTS_PER_WINDOW };
 }
 
 /** The pack sizes as one line, in catalogue order: "1 · 5 · 20". Throws on an empty catalogue rather than printing a blank. */
