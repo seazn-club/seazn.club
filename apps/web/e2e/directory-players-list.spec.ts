@@ -1,10 +1,10 @@
 // The Directory's Players tab with more people than one read used to load (it stopped at the 200 oldest, so player 201 could not be
-// found, renamed or merged from any screen). An organiser of 230: finds the last one, turns pages, goes Back, and merges two records
-// that are never on the same page.
+// found, renamed or merged from any screen). An organiser of 230: finds the last one, turns pages, goes Back, clicks a link while a
+// search is still going out, edits players on a page of results, and merges two records that are never on the same page.
 //
 // Expected places come from the seeded names, which are numbered in list order. Sport: not applicable, a person belongs to no sport.
 //
-// With PLAYERS_SHOTS_DIR set, the last test writes the list, the no-match state and the empty state there at each width.
+// With PLAYERS_SHOTS_DIR set, the list, the no-match state, the empty state and the renamed line are written there at each width.
 import { mkdirSync } from "node:fs";
 import { expect, test, type Page } from "@playwright/test";
 import { expectNoHorizontalScroll, failOnNativeDialog, withDb } from "./helpers";
@@ -34,6 +34,14 @@ const row = (page: Page, name: string) => table(page).getByRole("row").filter({ 
 /** The names on screen, in order. */
 const listed = (page: Page) => table(page).locator("tbody tr").evaluateAll((rows) => rows.map((r) => r.textContent!.match(/Player \d{3}/)?.[0]));
 const run = (from: number, to: number) => Array.from({ length: to - from + 1 }, (_, i) => nameAt(from + i));
+
+const SHOTS = process.env.PLAYERS_SHOTS_DIR;
+async function shot(page: Page, state: string, width: number, fullPage = true): Promise<void> {
+  await expectNoHorizontalScroll(page);
+  if (!SHOTS) return;
+  mkdirSync(SHOTS, { recursive: true });
+  await page.screenshot({ path: `${SHOTS}/${state}-${width}.png`, fullPage });
+}
 
 /** Opens the tab in an org of its own, and returns the org's id. */
 async function openPlayers(page: Page, label: string, seed = true): Promise<string> {
@@ -97,6 +105,131 @@ test("every one of 230 players can be found by typing and by turning pages, and 
   await expect(box(page)).toHaveValue("ref-0001");
 });
 
+test("a link clicked after typing wins over the search, and a cleared search leaves Back nothing to stop at", async ({ page }) => {
+  await openPlayers(page, "players-links");
+  await waitForHydration(box(page));
+
+  // Before the pause is over.
+  await box(page).pressSequentially("Player 2");
+  await pager(page).getByRole("link", { name: "Page 2", exact: true }).click();
+  await expect(range(page)).toHaveText(`26–50 of ${SEEDED}`);
+  await page.waitForTimeout(1_000); // longer than the pause: a search that was only late would have landed
+  await expect(range(page)).toHaveText(`26–50 of ${SEEDED}`);
+  await expect(box(page)).toHaveValue("");
+  expect(new URL(page.url()).searchParams.get("q")).toBeNull();
+
+  // After it, with the search on its way to a slow server.
+  const slow = /\/directory\?.*[?&]q=.*_rsc=/;
+  await page.route(slow, async (route) => {
+    await new Promise((done) => setTimeout(done, 1_500));
+    await route.continue().catch(() => {}); // overtaken, so the browser may have dropped it
+  });
+  const asked = page.waitForRequest(slow);
+  await box(page).fill(nameAt(230));
+  await asked;
+  await page.getByRole("link", { name: "Players", exact: true }).click();
+  await expect(range(page)).toHaveText(`1–25 of ${SEEDED}`);
+  await expect(box(page)).toHaveValue("");
+  await page.unroute(slow);
+  await box(page).fill(nameAt(230));
+  await expect.poll(() => listed(page), "the same words again").toEqual([nameAt(230)]);
+
+  // Cleared: the list is back, the box still has the focus, and one Back is page 2, the place before this one.
+  await box(page).fill("");
+  await expect(range(page)).toHaveText(`1–25 of ${SEEDED}`);
+  await expect(box(page)).toBeFocused();
+  await expect(box(page)).toHaveValue("");
+  await page.goBack();
+  await expect(range(page)).toHaveText(`26–50 of ${SEEDED}`);
+});
+
+test("the keyboard keeps its place at the last page", async ({ page }) => {
+  await openPlayers(page, "players-keys");
+  await page.goto("/directory?tab=players&page=9");
+  const next = pager(page).getByRole("link", { name: uiEn["persons.pager.next"] });
+  await waitForHydration(next);
+  await next.focus();
+  await page.keyboard.press("Enter");
+  await expect(range(page)).toHaveText(`226–230 of ${SEEDED}`);
+  await expect(range(page)).toHaveRole("status");
+  await expect(next).toBeFocused();
+  await expect(next).toHaveAttribute("aria-disabled", "true");
+  await page.keyboard.press("Enter");
+  await page.waitForTimeout(500);
+  expect(new URL(page.url()).searchParams.get("page")).toBe("10");
+});
+
+test("consent, an invite and a rename on the second page of a search stay there, and a rename that leaves it says where", async ({ page }) => {
+  await openPlayers(page, "players-edit");
+  await page.goto(`/directory?tab=players&q=${encodeURIComponent("Player 1")}&page=2`);
+  await waitForHydration(box(page));
+  const here = async (total = 100) => {
+    await expect(range(page)).toHaveText(`26–50 of ${total}`);
+    await expect(box(page)).toHaveValue("Player 1");
+  };
+  await here();
+  expect(await listed(page)).toEqual(run(125, 149));
+
+  const consent = row(page, nameAt(127)).getByRole("button", { name: uiEn["persons.consent.name"]!, exact: true });
+  await expect(consent).toHaveAttribute("aria-pressed", "false");
+  await consent.click();
+  await expect(consent).toHaveAttribute("aria-pressed", "true");
+  await here();
+
+  await row(page, nameAt(128)).getByRole("button", { name: "Invite to claim…" }).click();
+  const invite = page.getByRole("dialog", { name: `Invite ${nameAt(128)} to claim their profile` });
+  await invite.getByLabel("Their email").fill(`delivered+players-list-${Date.now()}@resend.dev`);
+  await invite.getByRole("button", { name: "Send invite" }).click();
+  await invite.getByRole("button", { name: "Done" }).click();
+  await expect(row(page, nameAt(128)).getByText(uiEn["claim.invited"]!)).toBeVisible();
+  await here();
+
+  const rename = async (from: string, to: string) => {
+    await row(page, from).getByRole("button", { name: uiEn["persons.rename"]!.replace("{name}", from) }).click();
+    await page.getByTestId("person-name-field").fill(to);
+    await page.getByTestId("person-name-field").press("Enter");
+  };
+  const moved = page.getByTestId("player-renamed");
+  await rename(nameAt(129), `${nameAt(129)} Junior`);
+  await expect(row(page, `${nameAt(129)} Junior`)).toHaveCount(1);
+  await here();
+  await expect(moved, "still on the page: nothing to say").toHaveCount(0);
+
+  // The last row of the page, so the line has to be seen from down there.
+  await rename(nameAt(149), "Zed Okafor");
+  await expect(row(page, nameAt(149))).toHaveCount(0);
+  await here(99);
+  await expect(moved).toContainText("Name changed to Zed Okafor.");
+  await expect(moved).toBeInViewport({ ratio: 1 });
+  const widths = [320, 768, 1280];
+  for (const width of widths) {
+    await page.setViewportSize({ width, height: 720 });
+    await pager(page).scrollIntoViewIfNeeded();
+    await expect(moved).toBeInViewport({ ratio: 1 });
+    await shot(page, "renamed", width, false);
+  }
+  await moved.getByRole("link", { name: uiEn["persons.added.find"] }).click();
+  await expect(row(page, "Zed Okafor")).toHaveCount(1);
+  await expect(box(page)).toHaveValue("Zed Okafor");
+  await expect(moved).toHaveCount(0);
+});
+
+test("a player picked to merge stays picked when the page is turned", async ({ page }) => {
+  await openPlayers(page, "players-carry");
+  await waitForHydration(box(page));
+  await row(page, nameAt(3)).getByRole("button", { name: uiEn["persons.merge"] }).click();
+  await pager(page).getByRole("link", { name: uiEn["persons.pager.next"] }).click();
+  await expect(range(page)).toHaveText(`26–50 of ${SEEDED}`);
+  await row(page, nameAt(30)).getByRole("button", { name: uiEn["persons.keepThis"] }).click();
+  const confirm = page.getByRole("dialog", { name: "Merge two records" });
+  await expect(confirm.getByText("REF-0003")).toBeVisible();
+  await expect(confirm.getByText("REF-0030")).toBeVisible();
+  await confirm.locator('[data-affirm="1"]').check();
+  await confirm.locator('[data-merge-confirm="1"]').click();
+  await expect(range(page)).toHaveText(`26–50 of ${SEEDED - 1}`);
+  expect(await listed(page), "003 is gone, so everyone after it moves up one").toEqual(run(27, 51));
+});
+
 test("a merge started on one page is finished on another, and a new player is found from the line that confirms them", async ({ page }) => {
   await openPlayers(page, "players-merge");
   await waitForHydration(box(page));
@@ -132,12 +265,6 @@ test("a merge started on one page is finished on another, and a new player is fo
 });
 
 test("the list, no match and nobody yet, at the three widths", async ({ page }) => {
-  const dir = process.env.PLAYERS_SHOTS_DIR;
-  if (dir) mkdirSync(dir, { recursive: true });
-  const shot = async (state: string, width: number) => {
-    await expectNoHorizontalScroll(page);
-    if (dir) await page.screenshot({ path: `${dir}/${state}-${width}.png`, fullPage: true });
-  };
   let checked = 0;
 
   const orgId = await openPlayers(page, "players-empty", false);
@@ -146,7 +273,7 @@ test("the list, no match and nobody yet, at the three widths", async ({ page }) 
     await page.setViewportSize({ width, height: 900 });
     await expect(nobody).toBeVisible();
     await expect(box(page), "nobody to search for").toHaveCount(0);
-    await shot("empty", width);
+    await shot(page, "empty", width);
     checked++;
   }
 
@@ -166,12 +293,12 @@ test("the list, no match and nobody yet, at the three widths", async ({ page }) 
       const size = (await link.boundingBox())!;
       expect(Math.min(size.width, size.height), (await link.getAttribute("aria-label"))!).toBeGreaterThanOrEqual(44);
     }
-    await shot("list", width);
+    await shot(page, "list", width);
 
     await page.goto(`/directory?tab=players&q=${encodeURIComponent("okafr")}&added=30`);
     const none = page.getByTestId("players-no-match");
     await expect(none.getByText('No players match "okafr" with these filters', { exact: true })).toBeVisible();
-    await shot("no-match", width);
+    await shot(page, "no-match", width);
     await none.getByRole("link", { name: uiEn["persons.clearFilters"] }).click();
     // Exact: the sentence before contains this one, and a click before the answer lands uses the old address.
     await expect(none.getByText('No players match "okafr"', { exact: true })).toBeVisible();
