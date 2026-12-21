@@ -30,7 +30,7 @@ Scoring opens when you **start** the division. See [why starting locks setup](/h
 
 ## If you make a mistake
 
-Results are an append-only ledger. You do not erase an entry, you void it. See [fixing a mistake](/help/scoring/corrections).
+Each match keeps a match record that entries are only ever added to. You do not erase an entry, you void it. See [fixing a mistake](/help/scoring/corrections).
 
 ## If the pad says an entry was not recorded
 

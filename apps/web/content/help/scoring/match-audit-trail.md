@@ -1,11 +1,11 @@
 ---
 title: The match audit trail
-description: Every match keeps a tamper-evident ledger. With a paid plan or an Event Pass you can download it, signed.
+description: Every match keeps a tamper-evident match record. With a paid plan or an Event Pass you can download it, signed.
 order: 9
 related: scoring/corrections, scoring/batch-import, api/keys
 ---
 
-Every entry is an event in the match's ledger. Corrections are new events, never edits, and each event is linked to the one before it by a hash. The fixture console shows the result of checking that chain: **Match record verified ✓**, or, for example, **Match record changed at #12**, the exact entry where it breaks if someone has changed the database directly.
+Every entry is an event in the match record. Corrections are new events, never edits, and each event is linked to the one before it by a hash. The fixture console shows the result of checking that chain: **Match record verified ✓**, or, for example, **Match record changed at #12**, the exact entry where it breaks if someone has changed the database directly.
 
 ## Download it
 
@@ -24,7 +24,7 @@ A match with no events yet downloads as an empty list, with no head hash and no 
 
 ## The signature
 
-When the service has a signing key, the download is signed with Ed25519 over the fixture id, the head hash and the time of issue. A file you saved last week then proves what the ledger said last week, even if the database is rewritten later. A deployment that has no signing key returns `"signature": null` and an empty key list. The ledger and its hashes are still in the file.
+When the service has a signing key, the download is signed with Ed25519 over the fixture id, the head hash and the time of issue. A file you saved last week then proves what the match record said last week, even if the database is rewritten later. A deployment that has no signing key returns `"signature": null` and an empty key list. The match record and its hashes are still in the file.
 
 ## Check a download yourself
 
@@ -41,4 +41,4 @@ verify(null, Buffer.from(msg), createPublicKey(key.public_key_pem),
 ```
 
 > **Example**
-> A player disputes a result a week later. You download the match record for that match. It shows the rally entries, the void and its replacement, and the finalize, each with who made it and when. The file's signature check returns `true`, so the record is the one the ledger held when you downloaded it.
+> A player disputes a result a week later. You download the match record for that match. It shows the rally entries, the void and its replacement, and the finalize, each with who made it and when. The file's signature check returns `true`, so the file holds the match record as it stood when you downloaded it.
