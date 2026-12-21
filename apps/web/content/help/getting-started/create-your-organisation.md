@@ -16,6 +16,10 @@ After you sign in, **Welcome to Seazn Sports** lists the sports that are built i
 
 ## Rename it
 
+Until you choose a name, your organisation's home page asks for one. A note above your competitions says **Your organisation is called “My organization”**. Type a name and press **Save name**, or press **Keep this name** to keep it. Either answer is final: the note does not come back. Only owners and admins see it. If Seazn Sports named the organisation after your first event, for example **Spring Open organisers**, the same note asks.
+
+You can also rename it at any time in Settings:
+
 1. Open **Settings**, then **Organisation**.
 2. Change **Organization name**.
 3. Press **Save changes**.

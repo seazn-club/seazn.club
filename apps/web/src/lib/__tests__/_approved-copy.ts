@@ -744,6 +744,13 @@ export const APPROVED_CREATE_ORG_INVENTORY: string[] = [
   "e45d3bb712ecbeab",
   "17f097713e42ad85",
   "4453b9202a720e5c",
+  // Re-approved by the implementer, 2026-12-21 (org-name banner, spec 2026-12-21; owner read pending): two surfaces ADDED at the head of
+  // "Rename it", nothing else moved. Read against components/org-name-note.tsx (the en strings, "Save name", "Keep this name"),
+  // server/usecases/org-name-note.ts (editors only, while organizations.name_unconfirmed is set), lib/auth.ts ensureActiveOrg and
+  // lib/funnel.ts createFromDraft (the two invented names, "{name} organisers" in en) and app/api/orgs/[id]/route.ts (Save, Keep and any
+  // rename clear the mark for good). No plan, fee or limit is named.
+  "73761f1f60495d4b",
+  "f9d6e6c4b3f028f0",
   "12f83290bbb28b7c",
   "558194f7113b1b1b",
   "37024e593784619d",
