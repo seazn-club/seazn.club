@@ -55,10 +55,10 @@ Everything below not in this table is the designer's call, open to correction.
 
 - `PadHostV3` keeps all state: the queue, held taps, lineups, sheets, bands, clock, refusals. Its final render branches:
   today's tree, or `PhonePad`.
-- Before the start and after the result there is no `PadHostV3` today: Start is drawn by the two host pages
-  (`device-score-pad.tsx`, `fixture-console.tsx`), and a decided badminton pad unmounts. So the full-screen frame is a
-  shell both host pages use, with three states: **start**, **scoring** (the pad), **result**. The start and result states
-  reuse the pages' existing Start, toss and undo handlers. At 768 and up the mount rules do not change.
+- The full-screen frame has three states: **start**, **scoring**, **result**. Start is drawn by the two host pages today
+  (`device-score-pad.tsx`, `fixture-console.tsx`), so they put their existing Start and toss handlers inside the frame. For
+  scoring and result the pad itself draws the frame: below 768 a sport with a phone board keeps its pad mounted after the
+  result, so Undo is one rule throughout. At 768 and up the mount rules do not change.
 - `SkinDefV3` gains one optional member, `phoneBoard(view)`, returning a typed spec (a keypad board or a two-halves board).
   A skin without it renders as today at every width. No sport conditions inside `PhonePad`.
 - Phone keys are built from the skin's existing `TileSpec`s by id, so their payload, enabled state and sheet are the ones
