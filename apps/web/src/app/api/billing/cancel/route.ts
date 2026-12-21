@@ -1,10 +1,11 @@
 import { z } from "zod";
+import { CANCEL_REASONS } from "@/lib/billing-cancel-reasons";
 import { handler } from "@/lib/http";
 import { requireBillingOwner, setCancelAtPeriodEnd } from "@/server/usecases/billing-manage";
 
 const schema = z.object({
   resume: z.boolean().optional().default(false),
-  reason: z.string().max(200).optional(),
+  reason: z.enum(CANCEL_REASONS).optional(),
 });
 
 /** POST /api/billing/cancel — schedule cancellation at period end (in-app,

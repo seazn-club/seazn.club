@@ -12,6 +12,7 @@ import {
 import { stripeAppearance, stripePromise } from "@/lib/stripe-browser";
 import { useConfirm } from "@/components/ui/confirm-provider";
 import { useLocaleOrDefault, useMsg } from "@/components/i18n/dict-provider";
+import { CANCEL_REASONS } from "@/lib/billing-cancel-reasons";
 import { asCurrency, formatMinor } from "@/lib/currency";
 import { planLabel } from "@/lib/plan-label";
 import { billingDate } from "@/lib/billing-date";
@@ -495,14 +496,6 @@ export function PlanIntervalSwitcher({ current }: { current: "monthly" | "annual
 // ---------------------------------------------------------------------------
 // Cancel / resume + dunning retry
 // ---------------------------------------------------------------------------
-
-const CANCEL_REASONS = [
-  "Season finished",
-  "Too expensive",
-  "Missing a feature",
-  "Switching tools",
-  "Other",
-] as const;
 
 export function CancelSubscriptionButton({
   periodEnd,

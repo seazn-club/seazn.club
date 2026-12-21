@@ -16,6 +16,7 @@ import {
 } from "../helpers";
 import { CREDIT_PACK_KEYS, creditPackLabel } from "../price-kit";
 import { competitionLink, creditsPointer, diffControls, esc, liveControls, tipButton, type OldControl } from "../billing-controls-kit";
+import { CANCEL_REASONS } from "../../src/lib/billing-cancel-reasons";
 import { routes } from "../../src/lib/routes";
 
 /**
@@ -140,16 +141,13 @@ const budget = (navs: number, apis: number): number =>
 const READ_MS = 20_000;
 
 /**
- * `CANCEL_REASONS` and the picker's placeholder, read out of the component
- * that declares them.
+ * The picker's placeholder, read out of the component that declares it, beside `CANCEL_REASONS`, the list the component
+ * and the route both import.
  *
- * They are module-private literals in `billing-manage.tsx` — not exported, and
- * unreachable by import from this process anyway (a `.tsx` drags `next/link`
- * and `@/lib/i18n`'s `server-only` into the Playwright runtime). Typing "6" (or
- * the five strings) into the spec would make the test assert yesterday's list
- * the day someone adds a reason; parsing the declaration makes the expectation
- * move with the source, and a failed parse throws instead of quietly asserting
- * nothing (AGENTS.md failure class 19).
+ * Typing "6" (or the five strings) into the spec would make the test assert yesterday's list the day someone adds a
+ * reason. The placeholder is a literal in `billing-manage.tsx`, which this process cannot import (a `.tsx` drags
+ * `next/link` and `@/lib/i18n`'s `server-only` into the Playwright runtime), so it is parsed, and a failed parse throws
+ * instead of quietly asserting nothing (AGENTS.md failure class 19).
  *
  * Recorded while reading it: every string in this dialog — the title, the body,
  * "What made you cancel? (optional)", the placeholder and all five reasons — is
@@ -160,13 +158,9 @@ const READ_MS = 20_000;
 function cancelPickerFromSource(): { placeholder: string; reasons: string[] } {
   const path = fileURLToPath(new URL("../../src/components/billing-manage.tsx", import.meta.url));
   const src = readFileSync(path, "utf8");
-  const block = /const CANCEL_REASONS = \[([\s\S]*?)\] as const;/.exec(src);
-  if (!block) throw new Error(`${path}: CANCEL_REASONS literal not found — did it move?`);
-  const reasons = [...block[1].matchAll(/"([^"]+)"/g)].map((m) => m[1]);
-  if (reasons.length === 0) throw new Error(`${path}: CANCEL_REASONS parsed empty`);
   const placeholder = /<option value="">([^<]+)<\/option>/.exec(src)?.[1];
   if (!placeholder) throw new Error(`${path}: the reason picker's placeholder option not found`);
-  return { placeholder, reasons };
+  return { placeholder, reasons: [...CANCEL_REASONS] };
 }
 
 /**
