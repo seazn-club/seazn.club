@@ -1303,7 +1303,12 @@ export function ScheduleBoard({
   // ------------------------------------------------- full screen (board/board-fullscreen.tsx)
   // The panels Escape closes that the page cannot see as dialogs: the conflicts panel, the AI console and a picked card. While one
   // is open, Escape closes it and the board stays full screen.
-  const fullscreen = useBoardFullscreen(panelOpen || aiOpen || pickedId !== null);
+  const {
+    on: fullscreenOn,
+    toggle: toggleFullscreen,
+    rootRef: boardRootRef,
+    toggleRef: fullscreenToggleRef,
+  } = useBoardFullscreen(panelOpen || aiOpen || pickedId !== null);
 
   // ------------------------------------------------- publish / start gate
   // Both buttons POST an action the server may refuse (#230 item 2 follow-up):
@@ -1528,22 +1533,22 @@ export function ScheduleBoard({
 
   // Full screen, grid of one day: the grid and tray take every pixel the controls above them leave, the grid scrolling inside
   // itself. The other views just scroll in the cover.
-  const fill = fullscreen.on && density === "board" && view === "day";
+  const fill = fullscreenOn && density === "board" && view === "day";
 
   // ------------------------------------------------------------- render
   return (
     // Full screen is this same element covering the window (board/board-fullscreen.tsx), never a second copy of the board.
     <div
-      ref={fullscreen.rootRef}
+      ref={boardRootRef}
       data-testid="schedule-board"
-      data-fullscreen={fullscreen.on ? "true" : "false"}
-      tabIndex={fullscreen.on ? -1 : undefined}
-      role={fullscreen.on ? "region" : undefined}
-      aria-label={fullscreen.on ? msg("board.fullscreen.region") : undefined}
+      data-fullscreen={fullscreenOn ? "true" : "false"}
+      tabIndex={fullscreenOn ? -1 : undefined}
+      role={fullscreenOn ? "region" : undefined}
+      aria-label={fullscreenOn ? msg("board.fullscreen.region") : undefined}
       // Below lg the tray is a bar fixed to the window's bottom edge (board-tray.tsx): the cover keeps clear of it, or the grid,
       // which ends at the cover's bottom here, would end under the bar and its last rows could never be seen.
       className={
-        fullscreen.on ? `${FULLSCREEN_ROOT_CLASS}${unscheduled.length > 0 ? " max-lg:pb-20" : ""}` : "space-y-4"
+        fullscreenOn ? `${FULLSCREEN_ROOT_CLASS}${unscheduled.length > 0 ? " max-lg:pb-20" : ""}` : "space-y-4"
       }
     >
       {/* Live region: pick/place + stale-board announcements (WCAG, gap 11). */}
@@ -2035,7 +2040,7 @@ export function ScheduleBoard({
         )}
 
         {/* Last in the view row, at its trailing edge, from md up only: below md the board already has the whole width. */}
-        <BoardFullscreenToggle on={fullscreen.on} onToggle={fullscreen.toggle} buttonRef={fullscreen.toggleRef} />
+        <BoardFullscreenToggle on={fullscreenOn} onToggle={toggleFullscreen} buttonRef={fullscreenToggleRef} />
       </div>
 
       {/* Keyboard/precise move for the picked fixture (predates v3, stays). */}
@@ -2197,7 +2202,7 @@ export function ScheduleBoard({
         </div>
 
         <BoardTray
-          fullscreen={fullscreen.on}
+          fullscreen={fullscreenOn}
           unscheduled={unscheduled}
           divisions={visibleDivisions}
           entrantNames={entrantNames}
