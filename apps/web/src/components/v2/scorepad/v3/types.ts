@@ -29,6 +29,8 @@ import type { EventEnvelope, SquadState } from "@seazn/engine/core";
 import type { FidelityBand } from "@seazn/engine/sport";
 import type { MessageKey } from "@/lib/messages";
 import type { GameTimeStamp, PadClockSpec } from "./clock";
+import type { TFn } from "./context-strip";
+import type { PhoneBoardSpec } from "./phone/types";
 import type { SportTone } from "./sport-theme";
 
 export type TapModel = "S" | "T";
@@ -1566,6 +1568,13 @@ export interface SkinDefV3<View = unknown> {
    * It reads two raw states the way every other method reads `view.state`, and is called only when they differ.
    */
   contextOverridesSurvive?(prev: unknown, next: unknown): boolean;
+  /**
+   * The app-style pad on a phone: the board, and which of this skin's `tiles` are keys and where (`./phone/types.ts`).
+   *
+   * HAVING this method is what says the sport supports the phone pad. Without it the skin renders as today at every width.
+   * `null` does not mean "not supported": it means there is no board at this moment, because the match has not started.
+   */
+  phoneBoard?(view: View, t: TFn): PhoneBoardSpec | null;
 }
 
 /**
