@@ -4215,6 +4215,7 @@
   "entrants.toolHandoff.prompt": "¿Importar los {count} nombres preparados en la herramienta gratuita?",
   "entrants.toolHandoff.apply": "Añadir {count} participantes",
   "entrants.toolHandoff.dismiss": "Descartar",
+  "entrants.toolHandoff.more": "y {count} más",
   "launch.confirm.competition": "La competición pasa de publicada a en vivo.",
   "launch.confirm.formatOpen": "El formato aún se puede cambiar hasta que empiece la puntuación.",
   "launch.confirm.formatGenerates": "Una escalera no tiene lista de enfrentamientos: los partidos salen de los desafíos. El formato aún se puede cambiar hasta que empiece la puntuación.",

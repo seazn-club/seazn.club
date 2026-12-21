@@ -97,7 +97,6 @@ export function RoundRobinTool({
       sheetMeta={sheetMeta}
       handoffHref={handoffHref}
       handoffFormat={handoffFormat}
-      handoffEntrants={draw.entrants.map((e) => e.name)}
       formatCopyText={(heading, meta) => formatRoundRobinCopy(draw, heading, meta, labels)}
       extraControls={
         <>

@@ -1,11 +1,11 @@
 import fs from "node:fs";
 import path from "node:path";
 import { renderToStaticMarkup } from "react-dom/server";
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import en from "@/dictionaries/en/marketing.json";
 import type { Dict } from "@/lib/i18n-constants";
 import { isFunnelFormat } from "@/lib/funnel-formats";
-import { initialToolDraw } from "@/server/tools-draw";
+import { generateToolDraw, initialToolDraw } from "@/server/tools-draw";
 import type {
   AmericanoDrawResult,
   BracketDrawResult,
@@ -16,6 +16,7 @@ import { AmericanoTool } from "../americano-tool";
 import { BracketTool } from "../bracket-tool";
 import { RoundRobinTool } from "../round-robin-tool";
 import { SwissTool } from "../swiss-tool";
+import { propsOf, renderIsland, walk } from "@/components/__tests__/_hook-harness";
 import { americanoToolLabels, bracketToolLabels, roundRobinToolLabels, swissToolLabels } from "../tool-labels";
 
 const D = en as unknown as Dict;
@@ -66,7 +67,82 @@ describe("Free tool islands SSR opening state", () => {
     expect(html).toContain('data-testid="americano-tool"');
     expect(html).toContain('data-testid="americano-rounds"');
     expect(html).toContain("Priya Nair");
-    expect(html).toContain('href="/en/login?tab=signup"');
+    // /login has no locale tree: a prefixed link 404s.
+    expect(html).toContain('href="/login?tab=signup"');
+  });
+});
+
+describe("BracketTool draw", () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it("numbers each card, names later slots by those numbers, and draws no line the byes remove", () => {
+    const draw = generateToolDraw({
+      tool: "bracket-generator",
+      variant: "double",
+      entrants: ["A", "B", "C", "D", "E"],
+    }) as BracketDrawResult;
+    const html = renderToStaticMarkup(
+      <BracketTool lang="en" initialDraw={draw} labels={bracketToolLabels(D, "seaznsports.com")} />,
+    );
+    // 5 entrants with a reset: 2n-1 = 9 matches, plus the 3 first-round bye cards.
+    const cards = html.split('data-testid="bracket-match-').slice(1);
+    expect(cards).toHaveLength(12);
+    const numbers = cards.flatMap((card) => /data-testid="bracket-number">([^<]*)</.exec(card)?.[1] ?? []);
+    expect(numbers.filter((n) => n !== "").sort()).toEqual(
+      ["M1", "M2", "M3", "M4", "M5", "M6", "M7", "M8", "M9"],
+    );
+    expect(html).toContain(">Winner M1<");
+    expect(html).toContain(">Loser M1<");
+    expect(html).not.toMatch(/(Winner|Loser) (WB|LB|SE)-/);
+  });
+
+  it("opens double elimination with the grand final reset on, and keeps the visitor's choice", async () => {
+    const posted: { variant: string; bracketReset: boolean }[] = [];
+    vi.stubGlobal("fetch", async (_url: string, init: { body: string }) => {
+      posted.push(JSON.parse(init.body));
+      return new Response(JSON.stringify(generateToolDraw(JSON.parse(init.body))), { status: 200 });
+    });
+    const island = renderIsland(
+      BracketTool,
+      {
+        lang: "en",
+        initialDraw: initialToolDraw("bracket-generator") as BracketDrawResult,
+        labels: bracketToolLabels(D, "seaznsports.com"),
+      },
+      (node) => {
+        const out = walk(node);
+        for (const el of [...out]) walk(propsOf(el).extraControls as React.ReactNode, out);
+        return out;
+      },
+    );
+    const control = (testid: string) => {
+      const found = island.tree().find((el) => propsOf(el)["data-testid"] === testid);
+      expect(found, testid).toBeDefined();
+      return propsOf(found!) as {
+        checked: boolean;
+        onClick: () => void;
+        onChange: (e: { target: { checked: boolean } }) => void;
+      };
+    };
+    const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
+    const press = async (testid: string) => {
+      control(testid).onClick();
+      await settle();
+    };
+
+    await press("bracket-variant-double");
+    expect(posted.at(-1)).toMatchObject({ variant: "double", bracketReset: true });
+    expect(control("bracket-reset").checked).toBe(true);
+
+    control("bracket-reset").onChange({ target: { checked: false } });
+    await settle();
+    await press("bracket-variant-single");
+    await press("bracket-variant-double");
+    expect(posted.at(-1)).toMatchObject({ variant: "double", bracketReset: false });
+    expect(control("bracket-reset").checked).toBe(false);
+    expect(posted).toHaveLength(4);
   });
 });
 

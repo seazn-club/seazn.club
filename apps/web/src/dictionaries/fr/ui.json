@@ -4269,6 +4269,7 @@
   "entrants.toolHandoff.prompt": "Importer les {count} noms préparés depuis l'outil gratuit ?",
   "entrants.toolHandoff.apply": "Ajouter {count} participants",
   "entrants.toolHandoff.dismiss": "Ignorer",
+  "entrants.toolHandoff.more": "et {count} de plus",
   "launch.confirm.competition": "La compétition passe de publiée à en direct.",
   "launch.confirm.formatOpen": "Le format reste modifiable jusqu'à ce que la saisie des scores commence.",
   "launch.confirm.formatGenerates": "Une échelle n'a pas de liste de matchs : les matchs naissent des défis. Le format reste modifiable jusqu'à ce que la saisie des scores commence.",

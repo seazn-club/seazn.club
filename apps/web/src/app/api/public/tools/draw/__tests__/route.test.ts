@@ -50,6 +50,48 @@ describe("POST /api/public/tools/draw", () => {
     expect(res2.status).toBe(400);
   });
 
+  it("refuses a body over the cap with 413, whether it is declared or only read", async () => {
+    // The review's shape: one long invalid `entrants` array, which used to cost 65 MB of issues.
+    const huge = req({ tool: "bracket-generator", entrants: Array.from({ length: 100_000 }, () => 0) });
+    const read = await POST(huge);
+    expect(read.status).toBe(413);
+    expect((await read.text()).length).toBeLessThan(500);
+
+    const declared = new Request("http://localhost:3000/api/public/tools/draw", {
+      method: "POST",
+      headers: { "content-type": "application/json", "content-length": "1000000" },
+      body: JSON.stringify({ tool: "bracket-generator", entrants: ["A", "B"] }),
+    });
+    expect((await POST(declared)).status).toBe(413);
+  });
+
+  it("echoes a bounded issue list for an invalid body that fits under the cap", async () => {
+    const res = await POST(req({ tool: "bracket-generator", entrants: Array.from({ length: 4_000 }, () => 0) }));
+    expect(res.status).toBe(400);
+    const text = await res.text();
+    const json = JSON.parse(text) as { error: string; issues: unknown[] };
+    expect(json.error).toBe("Invalid input");
+    expect(json.issues.length).toBeGreaterThan(0);
+    expect(json.issues.length).toBeLessThanOrEqual(10);
+    expect(text.length).toBeLessThan(5_000);
+  });
+
+  it("accepts the largest legitimate request: 64 names of 60 three-byte characters and 32 sample results", async () => {
+    const entrants = Array.from({ length: 64 }, (_, i) => `${"\u4e2d".repeat(58)}${String(i).padStart(2, "0")}`);
+    expect(entrants.every((n) => n.length === 60)).toBe(true);
+    const res = await POST(
+      req({
+        tool: "swiss-pairing",
+        pairing: "rank_adjacent",
+        entrants,
+        roundNo: 2,
+        round1Results: Array.from({ length: 32 }, (_, i) => ({ board: i + 1, result: "white" })),
+        shuffleSeed: 1_000_000,
+      }),
+    );
+    expect(res.status).toBe(200);
+  });
+
   it("enforces rate limits with 429", async () => {
     __setRateLimitCounterForTests(async () => ({ count: 999, ttlMs: 5000 }));
     const res = await POST(req({ tool: "bracket-generator", entrants: ["A", "B", "C", "D"] }));

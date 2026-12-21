@@ -37,6 +37,7 @@ export interface BracketToolLabels extends ToolShellLabels {
   doubleLabel: string;
   thirdPlaceLabel: string;
   bracketResetLabel: string;
+  matchTag: string;
   roundPrefix: string;
   wbTitle: string;
   lbTitle: string;
@@ -131,6 +132,7 @@ export function bracketToolLabels(d: Dict, host: string): BracketToolLabels {
     doubleLabel: s("doubleLabel"),
     thirdPlaceLabel: s("thirdPlaceLabel"),
     bracketResetLabel: s("bracketResetLabel"),
+    matchTag: s("matchTag"),
     roundPrefix: t(d, "tool.roundRobin.roundPrefix"),
     wbTitle: s("wbTitle"),
     lbTitle: s("lbTitle"),

@@ -4215,6 +4215,7 @@
   "entrants.toolHandoff.prompt": "{count} ingevulde namen uit de gratis tool overnemen?",
   "entrants.toolHandoff.apply": "{count} deelnemers toevoegen",
   "entrants.toolHandoff.dismiss": "Sluiten",
+  "entrants.toolHandoff.more": "en nog {count}",
   "launch.confirm.competition": "De competitie gaat van gepubliceerd naar live.",
   "launch.confirm.formatOpen": "Het formaat kan nog worden gewijzigd tot het scoren begint.",
   "launch.confirm.formatGenerates": "Een ladder heeft geen wedstrijdlijst: wedstrijden komen uit uitdagingen. Het formaat kan nog worden gewijzigd tot het scoren begint.",

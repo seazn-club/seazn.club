@@ -74,6 +74,7 @@ import { CountStepper, StartWizard, type StartWizardProps } from "../start-wizar
 import { pickWizardDict } from "../start-wizard-model";
 import { GettingStartedStepper, type StepperItem } from "../getting-started-stepper";
 import { compileClasses } from "@/components/v2/__tests__/_compiled-css";
+import { saveToolHandoff, TOOL_HANDOFF_KEY } from "@/lib/marketing/tool-handoff";
 
 const TODAY = "2026-11-12"; // a Thursday: the parser's tolerance, the UTC day less one
 const UTC_DAY = "2026-11-13"; // the server's UTC day, a Friday
@@ -766,5 +767,40 @@ describe("the count box (CountStepper)", () => {
     expect(propsOf(top!).disabled).toBe(true);
     click(down!);
     expect(seen).toEqual([2, 31]);
+  });
+});
+
+// A free tool's names (PR #1428 review): the tool leaves them in this tab's sessionStorage and /start is where they reach
+// the server — the emailed claim link opens in another tab. The island must post them with every send of this draft, and
+// drop them from the tab once a send has landed, so a second event started here does not inherit them.
+describe("the wizard carries a free tool's names into the draft", () => {
+  const stored = new Map<string, string>();
+  beforeEach(() => {
+    words.locale = "en";
+    words.dict = pageDict("en");
+    stored.clear();
+    vi.stubGlobal("sessionStorage", {
+      getItem: (k: string) => stored.get(k) ?? null,
+      setItem: (k: string, v: string) => void stored.set(k, v),
+      removeItem: (k: string) => void stored.delete(k),
+    });
+  });
+  afterEach(() => void vi.unstubAllGlobals());
+
+  it("posts them, keeps posting them on a Change-email resend, and clears the tab once sent", async () => {
+    saveToolHandoff({ eventTitle: "Harbour Vale Open", entrants: ["Ann Lee", "Ben Ortiz"], format: "knockout" });
+    const island = mount({ search: { sport: "tabletennis" } });
+    await toEmail(island);
+    change(input(island, "email"), "sam@harbourvale.org");
+    await submit(island);
+    expect(step(island)).toBe("sent");
+    expect(net.calls[0]!.json!.names).toEqual(["Ann Lee", "Ben Ortiz"]);
+    expect(stored.has(TOOL_HANDOFF_KEY), "a sent handoff does not follow the tab into another event").toBe(false);
+
+    click(buttonByText(island, w("start.wizard.changeIt")));
+    change(input(island, "email"), "sam@harbourvale.com");
+    await submit(island);
+    expect(net.calls).toHaveLength(2);
+    expect(net.calls[1]!.json!.names).toEqual(["Ann Lee", "Ben Ortiz"]);
   });
 });

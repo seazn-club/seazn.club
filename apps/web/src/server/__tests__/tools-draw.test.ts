@@ -75,6 +75,77 @@ describe("tools-draw server generator", () => {
     expect(checked).toBe(16);
   });
 
+  // Double elimination: every entrant but the champion loses twice and the champion at most once, so a field of n plays
+  // 2n-2 matches, and one more when the grand final can reset. Byes are never played.
+  it("double-elim counts only playable matches when byes leave losers-bracket lines short", () => {
+    let checked = 0;
+    for (const n of [5, 6, 9]) {
+      for (const bracketReset of [true, false]) {
+        const res = generateToolDraw({ tool: "bracket-generator", variant: "double", entrants: names(n), bracketReset });
+        if (res.tool !== "bracket-generator") throw new Error("unexpected");
+        const playable = 2 * n - 2 + (bracketReset ? 1 : 0);
+        expect(res.matchCount, `n=${n} reset=${bracketReset}`).toBe(playable);
+
+        const played = res.fixtures.filter((f) => f.awardName === undefined && !f.phantom);
+        expect(played).toHaveLength(playable);
+        expect(played.map((f) => f.matchNo)).toEqual(Array.from({ length: playable }, (_, i) => i + 1));
+        const playedIds = new Set(played.map((f) => f.id));
+        for (const f of played) {
+          // Both sides are filled: a named entrant, or the result of a match that is itself played.
+          for (const [name, from] of [[f.homeName, f.homeFrom], [f.awayName, f.awayFrom]] as const) {
+            if (name === null) expect(playedIds.has(from?.fixtureId ?? ""), `${f.id} feed`).toBe(true);
+          }
+        }
+
+        const copy = formatBracketCopy(res, "Cup", "meta", bracketToolLabels(en, "seaznsports.com"));
+        expect(copy.split("\n").filter((l) => /^- M\d+: /.test(l))).toHaveLength(playable);
+        expect(copy).not.toMatch(/(WB|LB|SE)-R\d/);
+        // The only other lines are the first-round byes: the frame size less the field.
+        const byes = 2 ** Math.ceil(Math.log2(n)) - n;
+        expect(copy.split("\n").filter((l) => l.startsWith("- "))).toHaveLength(playable + byes);
+        checked++;
+      }
+    }
+    expect(checked).toBe(6);
+  });
+
+  it("numbers the matches and labels later slots with those numbers", () => {
+    const res = generateToolDraw({ tool: "bracket-generator", variant: "single", entrants: names(8), thirdPlace: true });
+    if (res.tool !== "bracket-generator") throw new Error("unexpected");
+    // Quarter-finals are matches 1-4, semi-finals 5-6, then the final and the 3rd-place playoff.
+    const copy = formatBracketCopy(res, "Cup", "meta", bracketToolLabels(en, "seaznsports.com"));
+    expect(copy).toContain("- M5: Winner M1 vs Winner M2");
+    expect(copy).toContain("- M7: Winner M5 vs Winner M6");
+    expect(copy).toContain("- M8: Loser M5 vs Loser M6");
+
+    // A bye is not a match: it takes no number, and its entrant is already seated in round 2.
+    const five = generateToolDraw({ tool: "bracket-generator", variant: "single", entrants: names(5) });
+    if (five.tool !== "bracket-generator") throw new Error("unexpected");
+    const fiveCopy = formatBracketCopy(five, "Cup", "meta", bracketToolLabels(en, "seaznsports.com"));
+    expect(fiveCopy).toContain("- #1 Team 1 (Bye)");
+    expect(fiveCopy).toContain("- M2: #1 Team 1 vs Winner M1");
+    expect(fiveCopy).toContain("- M3: #3 Team 3 vs #2 Team 2");
+  });
+
+  it("swiss round 2 keeps entrants in seed order and returns the standings separately", () => {
+    // Every Black wins, so the lower half of the field leads: standings order cannot be seed order.
+    const res = generateToolDraw({
+      tool: "swiss-pairing",
+      pairing: "fold",
+      entrants: names(8),
+      roundNo: 2,
+      round1Results: [1, 2, 3, 4].map((board) => ({ board, result: "black" })),
+    });
+    if (res.tool !== "swiss-pairing") throw new Error("unexpected");
+    expect(res.entrants.map((e) => e.name)).toEqual(names(8));
+    expect(res.entrants.map((e) => e.seed)).toEqual([1, 2, 3, 4, 5, 6, 7, 8]);
+    expect(res.standings.map((s) => s.name)).toEqual(
+      ["Team 5", "Team 6", "Team 7", "Team 8", "Team 1", "Team 2", "Team 3", "Team 4"],
+    );
+    expect(res.standings.map((s) => s.score)).toEqual([1, 1, 1, 1, 0, 0, 0, 0]);
+    expect(res.standings.map((s) => s.rank)).toEqual([1, 2, 3, 4, 5, 6, 7, 8]);
+  });
+
   it("round-robin & groups+knockout parity with generateRoundRobin and roundRobinFixtureCount", () => {
     const rr6 = generateToolDraw({ tool: "round-robin-generator", variant: "league", entrants: names(6), legs: 2 });
     if (rr6.tool !== "round-robin-generator") throw new Error("unexpected");

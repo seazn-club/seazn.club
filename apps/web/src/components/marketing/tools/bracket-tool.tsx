@@ -17,7 +17,7 @@ import {
   type BracketVariant,
 } from "@/lib/marketing/tool-draw-types";
 import { buildPresetNames } from "./draw-client";
-import { formatBracketCopy } from "./draw-copy";
+import { bracketMatchTag, bracketSlotLabel, formatBracketCopy } from "./draw-copy";
 import type { BracketToolLabels } from "./tool-labels";
 import { ToolShell, fillVars, useToolRunner } from "./tool-shell";
 
@@ -26,35 +26,22 @@ const CARD_H = 46;
 const COL_GAP = 28;
 const SLOT_H = 58;
 
-function slotLabel(
-  name: string | null,
-  from: { fixtureId: string; side: "winner" | "loser" } | undefined,
-  isByeAward: boolean,
-  labels: BracketToolLabels,
-): { text: string; muted: boolean } {
-  if (name) return { text: name, muted: false };
-  if (isByeAward) return { text: labels.byeLabel, muted: true };
-  if (from) {
-    const tpl = from.side === "winner" ? labels.winnerOfLabel : labels.loserOfLabel;
-    return { text: fillVars(tpl, { id: from.fixtureId.toUpperCase() }), muted: true };
-  }
-  return { text: labels.tbdLabel, muted: true };
-}
-
 function MatchCard({
   fixture,
   seedById,
+  matchNoById,
   labels,
   style,
 }: {
   fixture: BracketDrawFixture;
   seedById: Map<string, number>;
+  matchNoById: ReadonlyMap<string, number | undefined>;
   labels: BracketToolLabels;
   style?: React.CSSProperties;
 }) {
   const isBye = fixture.awardName !== undefined;
-  const home = slotLabel(fixture.homeName, fixture.homeFrom, isBye && !fixture.homeName, labels);
-  const away = slotLabel(fixture.awayName, fixture.awayFrom, isBye && !fixture.awayName, labels);
+  const home = bracketSlotLabel(fixture.homeName, fixture.homeFrom, isBye && !fixture.homeName, matchNoById, labels);
+  const away = bracketSlotLabel(fixture.awayName, fixture.awayFrom, isBye && !fixture.awayName, matchNoById, labels);
   const homeSeed = fixture.homeId ? seedById.get(fixture.homeId) : undefined;
   const awaySeed = fixture.awayId ? seedById.get(fixture.awayId) : undefined;
 
@@ -64,6 +51,12 @@ function MatchCard({
       data-testid={`bracket-match-${fixture.id}`}
       style={{ width: CARD_W, height: CARD_H, ...style }}
     >
+      <span
+        className="mkt-brk-no"
+        data-testid="bracket-number"
+      >
+        {bracketMatchTag(fixture.matchNo, labels)}
+      </span>
       <div className={`mkt-brk-slot${home.muted ? " mkt-brk-bye" : ""}`}>
         <span className="truncate">{home.text}</span>
         {homeSeed !== undefined ? <span className="mkt-brk-seed">#{homeSeed}</span> : null}
@@ -80,11 +73,13 @@ function SingleElimView({
   draw,
   layout,
   seedById,
+  matchNoById,
   labels,
 }: {
   draw: BracketDrawResult;
   layout: BracketLayout;
   seedById: Map<string, number>;
+  matchNoById: ReadonlyMap<string, number | undefined>;
   labels: BracketToolLabels;
 }) {
   const byId = new Map(draw.fixtures.map((f) => [f.id, f]));
@@ -139,6 +134,7 @@ function SingleElimView({
             key={f.id}
             fixture={f}
             seedById={seedById}
+            matchNoById={matchNoById}
             labels={labels}
             style={{ left: xOf(node.side, node.col), top: yOf(node.side, node.col, node.row) }}
           />
@@ -156,6 +152,7 @@ function DoubleElimLane({
   connectors,
   byId,
   seedById,
+  matchNoById,
   labels,
   isLb,
 }: {
@@ -166,13 +163,19 @@ function DoubleElimLane({
   connectors: { col: number; fromRow: number; toRow: number }[];
   byId: Map<string, BracketDrawFixture>;
   seedById: Map<string, number>;
+  matchNoById: ReadonlyMap<string, number | undefined>;
   labels: BracketToolLabels;
   isLb?: boolean;
 }) {
-  const width = cols * CARD_W + Math.max(0, cols - 1) * COL_GAP;
+  // Lines the byes emptied are not drawn, nor is any connector touching one; a lane that would start with empty columns
+  // starts at its first match instead.
+  const drawn = nodes.filter((n) => !byId.get(n.fixtureId)?.phantom);
+  const at = new Set(drawn.map((n) => `${n.col}:${n.row}`));
+  const firstCol = Math.min(...drawn.map((n) => n.col));
+  const width = (cols - firstCol) * CARD_W + Math.max(0, cols - firstCol - 1) * COL_GAP;
   const height = Math.max(CARD_H + 8, rows * SLOT_H);
   const unit = (c: number) => (isLb ? lbRowUnit(c) : c);
-  const xOf = (c: number) => c * (CARD_W + COL_GAP);
+  const xOf = (c: number) => (c - firstCol) * (CARD_W + COL_GAP);
   const yOf = (c: number, r: number) => rowCenter(unit(c), r) * SLOT_H - CARD_H / 2;
 
   return (
@@ -180,24 +183,26 @@ function DoubleElimLane({
       <h4 className="mkt-brk-lane-title">{title}</h4>
       <div className="mkt-brk-canvas" style={{ width, height }}>
         <svg aria-hidden width={width} height={height} className="pointer-events-none absolute inset-0">
-          {connectors.map((c, idx) => {
-            const x1 = xOf(c.col - 1) + CARD_W;
-            const x2 = xOf(c.col);
-            const xm = (x1 + x2) / 2;
-            const y1 = rowCenter(unit(c.col - 1), c.fromRow) * SLOT_H;
-            const y2 = rowCenter(unit(c.col), c.toRow) * SLOT_H;
-            return (
-              <path
-                key={idx}
-                d={`M ${x1} ${y1} H ${xm} V ${y2} H ${x2}`}
-                fill="none"
-                stroke="#c4b5fd"
-                strokeWidth={1.5}
-              />
-            );
-          })}
+          {connectors
+            .filter((c) => at.has(`${c.col - 1}:${c.fromRow}`) && at.has(`${c.col}:${c.toRow}`))
+            .map((c, idx) => {
+              const x1 = xOf(c.col - 1) + CARD_W;
+              const x2 = xOf(c.col);
+              const xm = (x1 + x2) / 2;
+              const y1 = rowCenter(unit(c.col - 1), c.fromRow) * SLOT_H;
+              const y2 = rowCenter(unit(c.col), c.toRow) * SLOT_H;
+              return (
+                <path
+                  key={idx}
+                  d={`M ${x1} ${y1} H ${xm} V ${y2} H ${x2}`}
+                  fill="none"
+                  stroke="#c4b5fd"
+                  strokeWidth={1.5}
+                />
+              );
+            })}
         </svg>
-        {nodes.map((node) => {
+        {drawn.map((node) => {
           const f = byId.get(node.fixtureId);
           if (!f) return null;
           return (
@@ -205,6 +210,7 @@ function DoubleElimLane({
               key={f.id}
               fixture={f}
               seedById={seedById}
+              matchNoById={matchNoById}
               labels={labels}
               style={{ left: xOf(node.col), top: yOf(node.col, node.row) }}
             />
@@ -219,11 +225,13 @@ function DoubleElimView({
   draw,
   layout,
   seedById,
+  matchNoById,
   labels,
 }: {
   draw: BracketDrawResult;
   layout: DoubleElimLayout;
   seedById: Map<string, number>;
+  matchNoById: ReadonlyMap<string, number | undefined>;
   labels: BracketToolLabels;
 }) {
   const byId = new Map(draw.fixtures.map((f) => [f.id, f]));
@@ -243,9 +251,10 @@ function DoubleElimView({
         connectors={wbConnectors}
         byId={byId}
         seedById={seedById}
+        matchNoById={matchNoById}
         labels={labels}
       />
-      {lbNodes.length > 0 ? (
+      {lbNodes.some((n) => !byId.get(n.fixtureId)?.phantom) ? (
         <DoubleElimLane
           title={labels.lbTitle}
           cols={layout.lbCols}
@@ -254,6 +263,7 @@ function DoubleElimView({
           connectors={lbConnectors}
           byId={byId}
           seedById={seedById}
+          matchNoById={matchNoById}
           labels={labels}
           isLb
         />
@@ -263,7 +273,9 @@ function DoubleElimView({
         <div className="flex flex-wrap gap-4">
           {gfNodes.map((n) => {
             const f = byId.get(n.fixtureId);
-            return f ? <MatchCard key={f.id} fixture={f} seedById={seedById} labels={labels} /> : null;
+            return f ? (
+              <MatchCard key={f.id} fixture={f} seedById={seedById} matchNoById={matchNoById} labels={labels} />
+            ) : null;
           })}
         </div>
       </div>
@@ -285,7 +297,11 @@ export function BracketTool({
   const [entrantsText, setEntrantsText] = useState(() => initialDraw.entrants.map((e) => e.name).join("\n"));
   const [variant, setVariant] = useState<BracketVariant>(initialDraw.variant);
   const [thirdPlace, setThirdPlace] = useState(initialDraw.thirdPlace);
-  const [bracketReset, setBracketReset] = useState(initialDraw.bracketReset);
+  // A single-elimination draw reports no reset; double elimination still opens with it on. Only a double-elimination
+  // answer writes this back, so the visitor's choice survives switching formats.
+  const [bracketReset, setBracketReset] = useState(
+    initialDraw.variant === "double" ? initialDraw.bracketReset : true,
+  );
   const [seed, setSeed] = useState(0);
   const { busy, error, setError, submit } = useToolRunner<BracketDrawResult>(labels.networkError);
 
@@ -335,6 +351,7 @@ export function BracketTool({
   const currentCount = parseEntrantLines(entrantsText, TOOL_LIMITS.maxEntrants, TOOL_LIMITS.maxNameLength).length;
 
   const seedById = new Map(draw.entrants.map((e) => [e.id, e.seed]));
+  const matchNoById = new Map(draw.fixtures.map((f) => [f.id, f.matchNo]));
   const layoutInput = draw.fixtures.map((f) => ({
     id: f.id,
     round_no: f.layoutRoundNo,
@@ -389,7 +406,6 @@ export function BracketTool({
       sheetMeta={sheetMeta}
       handoffHref={handoffHref}
       handoffFormat={handoffFormat}
-      handoffEntrants={draw.entrants.map((e) => e.name)}
       formatCopyText={(heading, meta) => formatBracketCopy(draw, heading, meta, labels)}
       extraControls={
         <>
@@ -449,14 +465,28 @@ export function BracketTool({
       >
         {needsLandscape ? <style media="print">{`@page{size:landscape;margin:10mm}`}</style> : null}
         {seLayout && seLayout.ok ? (
-          <SingleElimView draw={draw} layout={seLayout.layout} seedById={seedById} labels={labels} />
+          <SingleElimView
+            draw={draw}
+            layout={seLayout.layout}
+            seedById={seedById}
+            matchNoById={matchNoById}
+            labels={labels}
+          />
         ) : deLayout && deLayout.ok ? (
-          <DoubleElimView draw={draw} layout={deLayout.layout} seedById={seedById} labels={labels} />
+          <DoubleElimView
+            draw={draw}
+            layout={deLayout.layout}
+            seedById={seedById}
+            matchNoById={matchNoById}
+            labels={labels}
+          />
         ) : (
           <div className="flex flex-wrap gap-3" data-testid="bracket-fallback-list">
-            {draw.fixtures.map((f) => (
-              <MatchCard key={f.id} fixture={f} seedById={seedById} labels={labels} />
-            ))}
+            {draw.fixtures
+              .filter((f) => !f.phantom)
+              .map((f) => (
+                <MatchCard key={f.id} fixture={f} seedById={seedById} matchNoById={matchNoById} labels={labels} />
+              ))}
           </div>
         )}
       </div>

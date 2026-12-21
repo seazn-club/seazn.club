@@ -23,6 +23,11 @@ export interface BracketDrawFixture {
   isFinal?: boolean;
   thirdPlace?: boolean;
   conditional?: boolean;
+  /** Its number on the sheet. Absent on a line that is never played (a bye, or `phantom`). */
+  matchNo?: number;
+  /** A losers-bracket line the first-round byes leave with at most one player: kept so the layout stays whole, but never
+   *  counted, drawn or copied. Later slots already point past it. */
+  phantom?: boolean;
   homeId: string | null;
   awayId: string | null;
   homeName: string | null;
@@ -92,7 +97,10 @@ export interface SwissDrawResult {
   tool: "swiss-pairing";
   pairing: SwissPairingMode;
   roundNo: 1 | 2;
-  entrants: { id: string; rank: number; name: string; score: number }[];
+  /** Always in seed order: this is the list the visitor keeps, shuffles and takes live. */
+  entrants: ToolEntrant[];
+  /** The same players in table order after the sample results. */
+  standings: { id: string; rank: number; name: string; score: number }[];
   pairings: SwissDrawPairing[];
   byeName: string | null;
   round1Results: SwissSampleOutcome[];

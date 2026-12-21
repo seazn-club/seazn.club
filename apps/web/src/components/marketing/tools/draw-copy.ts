@@ -16,34 +16,42 @@ function fillVars(template: string, vars: Record<string, string | number>): stri
   return template.replace(/\{(\w+)\}/g, (match, key: string) => (key in vars ? String(vars[key]) : match));
 }
 
-function bracketSlotText(
+/** The sheet's short match number ("M7"), shown on the card and repeated wherever a later slot waits on that match. */
+export function bracketMatchTag(matchNo: number | undefined, labels: BracketToolLabels): string {
+  return matchNo === undefined ? "" : fillVars(labels.matchTag, { n: matchNo });
+}
+
+/** One bracket slot, worded the same on screen, in print and in the copied text. */
+export function bracketSlotLabel(
   name: string | null,
   from: { fixtureId: string; side: "winner" | "loser" } | undefined,
   isByeAward: boolean,
+  matchNoById: ReadonlyMap<string, number | undefined>,
   labels: BracketToolLabels,
-): string {
-  if (name) return name;
-  if (isByeAward) return labels.byeLabel;
+): { text: string; muted: boolean } {
+  if (name) return { text: name, muted: false };
+  if (isByeAward) return { text: labels.byeLabel, muted: true };
   if (from) {
     const tpl = from.side === "winner" ? labels.winnerOfLabel : labels.loserOfLabel;
-    return fillVars(tpl, { id: from.fixtureId.toUpperCase() });
+    return { text: fillVars(tpl, { id: bracketMatchTag(matchNoById.get(from.fixtureId), labels) }), muted: true };
   }
-  return labels.tbdLabel;
+  return { text: labels.tbdLabel, muted: true };
 }
 
 function formatFixtureLine(
   f: BracketDrawFixture,
   seedById: Map<string, number>,
+  matchNoById: ReadonlyMap<string, number | undefined>,
   labels: BracketToolLabels,
 ): string {
   const isBye = f.awardName !== undefined;
-  const homeName = bracketSlotText(f.homeName, f.homeFrom, isBye && !f.homeName, labels);
-  const awayName = bracketSlotText(f.awayName, f.awayFrom, isBye && !f.awayName, labels);
+  const homeName = bracketSlotLabel(f.homeName, f.homeFrom, isBye && !f.homeName, matchNoById, labels).text;
+  const awayName = bracketSlotLabel(f.awayName, f.awayFrom, isBye && !f.awayName, matchNoById, labels).text;
   const hs = f.homeId ? seedById.get(f.homeId) : undefined;
   const as = f.awayId ? seedById.get(f.awayId) : undefined;
   const home = hs !== undefined ? `#${hs} ${homeName}` : homeName;
   const away = as !== undefined ? `#${as} ${awayName}` : awayName;
-  return isBye ? `- ${home} (${labels.byeLabel})` : `- ${home} vs ${away}`;
+  return isBye ? `- ${home} (${labels.byeLabel})` : `- ${bracketMatchTag(f.matchNo, labels)}: ${home} vs ${away}`;
 }
 
 export function formatBracketCopy(
@@ -53,9 +61,11 @@ export function formatBracketCopy(
   labels: BracketToolLabels,
 ): string {
   const seedById = new Map(draw.entrants.map((e) => [e.id, e.seed]));
+  const matchNoById = new Map(draw.fixtures.map((f) => [f.id, f.matchNo]));
   const lines = [`${heading} (${meta})`];
   const groups = new Map<string, BracketDrawFixture[]>();
   for (const f of draw.fixtures) {
+    if (f.phantom) continue;
     const roundLabel = fillVars(labels.roundPrefix, { n: f.roundNo });
     const key = draw.variant === "double" ? `${f.bracket ?? labels.gfTitle} · ${roundLabel}` : roundLabel;
     const list = groups.get(key) ?? [];
@@ -64,7 +74,7 @@ export function formatBracketCopy(
   }
   for (const [label, fixtures] of groups) {
     lines.push("", label);
-    for (const f of fixtures) lines.push(formatFixtureLine(f, seedById, labels));
+    for (const f of fixtures) lines.push(formatFixtureLine(f, seedById, matchNoById, labels));
   }
   return lines.join("\n");
 }

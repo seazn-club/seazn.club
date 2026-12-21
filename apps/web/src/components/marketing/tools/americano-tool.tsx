@@ -16,7 +16,6 @@ const COURT_OPTIONS = [1, 2, 3, 4, 5, 6, 7, 8] as const;
 const ROUND_OPTIONS = [1, 2, 3, 5, 7, 9, 11] as const;
 
 export function AmericanoTool({
-  lang,
   initialDraw,
   labels,
 }: {
@@ -100,9 +99,9 @@ export function AmericanoTool({
       error={error}
       sheetTitle={sheetTitle}
       sheetMeta={sheetMeta}
-      handoffHref={`/${lang}/login?tab=signup`}
+      // /login has no locale tree (app/login): a `/{lang}` prefix 404s.
+      handoffHref="/login?tab=signup"
       handoffFormat="americano"
-      handoffEntrants={draw.entrants.map((e) => e.name)}
       formatCopyText={(heading, meta) => formatAmericanoCopy(draw, heading, meta, labels)}
       extraControls={
         <>

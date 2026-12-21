@@ -2,8 +2,9 @@
 
 import Link from "next/link";
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import type { ToolDrawResult } from "@/lib/marketing/tool-draw-types";
+import { parseEntrantLines, type ToolDrawResult } from "@/lib/marketing/tool-draw-types";
 import { saveToolHandoff } from "@/lib/marketing/tool-handoff";
+import { TOOL_LIMITS } from "@/lib/marketing/tool-pages";
 import { isAbortError, postToolDraw } from "./draw-client";
 import type { ToolShellLabels } from "./tool-labels";
 import "./tools.css";
@@ -57,7 +58,6 @@ export function ToolShell({
   sheetMeta,
   handoffHref,
   handoffFormat,
-  handoffEntrants,
   formatCopyText,
   children,
 }: {
@@ -76,7 +76,6 @@ export function ToolShell({
   sheetMeta: string;
   handoffHref: string;
   handoffFormat: string;
-  handoffEntrants: readonly string[];
   formatCopyText: (heading: string, meta: string) => string;
   children: ReactNode;
 }) {
@@ -86,6 +85,8 @@ export function ToolShell({
   const [flashing, setFlashing] = useState(false);
   const [eventTitle, setEventTitle] = useState("");
   const [copied, setCopied] = useState(false);
+  // Only a list the visitor typed is carried on: the sample teams a tool opens with (or a preset writes) never are.
+  const [edited, setEdited] = useState(false);
 
   const trimmedTitle = eventTitle.trim();
   const displayTitle = trimmedTitle || sheetTitle;
@@ -166,7 +167,10 @@ export function ToolShell({
               data-testid={`${testId}-entrants`}
               className="mkt-textarea"
               value={entrantsText}
-              onChange={(e) => onEntrantsChange(e.target.value)}
+              onChange={(e) => {
+                setEdited(true);
+                onEntrantsChange(e.target.value);
+              }}
             />
             <p className="mt-1 text-xs text-[#5d5873]">{labels.entrantsHint}</p>
             <div className="mkt-presets">
@@ -176,7 +180,10 @@ export function ToolShell({
                   type="button"
                   className="mkt-chip"
                   data-testid={`${testId}-preset-${n}`}
-                  onClick={() => onApplyPreset(n)}
+                  onClick={() => {
+                    setEdited(false);
+                    onApplyPreset(n);
+                  }}
                 >
                   {fillVars(labels.presetPrefix, { n })}
                 </button>
@@ -257,7 +264,11 @@ export function ToolShell({
               onClick={() => {
                 saveToolHandoff({
                   eventTitle: trimmedTitle,
-                  entrants: handoffEntrants,
+                  // Americano links to /login, which reads no names: saving them would leak into a later /start in this tab.
+                  entrants:
+                    edited && handoffFormat !== "americano"
+                      ? parseEntrantLines(entrantsText, TOOL_LIMITS.maxEntrants, TOOL_LIMITS.maxNameLength)
+                      : [],
                   format: handoffFormat,
                 });
               }}

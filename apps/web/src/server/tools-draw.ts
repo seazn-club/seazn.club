@@ -122,6 +122,42 @@ function doubleElimLayoutRound(f: BracketFixtureGen, wbDepth: number): number {
   return f.conditional ? 5 * wbDepth : 5 * wbDepth - 1;
 }
 
+type BracketFeed = NonNullable<BracketFixtureGen["homeFrom"]>;
+/** Who fills a slot once the byes are played out: a known entrant, the result of a real match, or nobody. */
+type BracketSlot = { entrantId: string } | { from: BracketFeed } | null;
+
+/**
+ * Plays out the first-round byes. A bye has a winner (the entrant) and no loser, which in a double elimination leaves
+ * losers-bracket lines holding one player or none. Those are `phantom`, and every later slot is re-pointed past them,
+ * so each remaining feed names a real match or a seated entrant. Real matches are numbered in order. Relies on the
+ * engine listing every feeder before the line it feeds.
+ */
+function resolveByes(fixtures: readonly BracketFixtureGen[]) {
+  const results = new Map<string, { winner: BracketSlot; loser: BracketSlot }>();
+  const slot = (id: string | undefined, from: BracketFeed | undefined): BracketSlot => {
+    if (id) return { entrantId: id };
+    return from ? results.get(from.fixtureId)![from.side] : null;
+  };
+  let matches = 0;
+  return fixtures.map((f) => {
+    const home = slot(f.home, f.homeFrom);
+    const away = slot(f.away, f.awayFrom);
+    if (f.award) {
+      results.set(f.id, { winner: { entrantId: f.award }, loser: null });
+      return { f, home, away, phantom: false, matchNo: undefined };
+    }
+    if (!home || !away) {
+      results.set(f.id, { winner: home ?? away, loser: null });
+      return { f, home: null, away: null, phantom: true, matchNo: undefined };
+    }
+    results.set(f.id, {
+      winner: { from: { fixtureId: f.id, side: "winner" } },
+      loser: { from: { fixtureId: f.id, side: "loser" } },
+    });
+    return { f, home, away, phantom: false, matchNo: ++matches };
+  });
+}
+
 export function drawBracket(req: Extract<ToolDrawRequest, { tool: "bracket-generator" }>): BracketDrawResult {
   const entrants = buildEntrants(req.entrants, req.shuffleSeed);
   const ids = entrants.map((e) => e.id);
@@ -140,7 +176,9 @@ export function drawBracket(req: Extract<ToolDrawRequest, { tool: "bracket-gener
       : Math.max(1, Math.ceil(Math.log2(entrants.length)));
 
   const seqCounters = new Map<number, number>();
-  const fixtures: BracketDrawFixture[] = generated.fixtures.map((f) => {
+  const fixtures: BracketDrawFixture[] = resolveByes(generated.fixtures).map(({ f, home, away, phantom, matchNo }) => {
+    const homeId = home && "entrantId" in home ? home.entrantId : null;
+    const awayId = away && "entrantId" in away ? away.entrantId : null;
     const layoutRoundNo = req.variant === "single" ? f.round + 1 : doubleElimLayoutRound(f, wbDepth);
     const seq = (seqCounters.get(layoutRoundNo) ?? 0) + 1;
     seqCounters.set(layoutRoundNo, seq);
@@ -153,18 +191,20 @@ export function drawBracket(req: Extract<ToolDrawRequest, { tool: "bracket-gener
       ...(f.isFinal ? { isFinal: true } : {}),
       ...(f.thirdPlace ? { thirdPlace: true } : {}),
       ...(f.conditional ? { conditional: true } : {}),
-      homeId: f.home ?? null,
-      awayId: f.away ?? null,
-      homeName: f.home ? (nameOf.get(f.home) ?? null) : null,
-      awayName: f.away ? (nameOf.get(f.away) ?? null) : null,
-      ...(f.homeFrom ? { homeFrom: f.homeFrom } : {}),
-      ...(f.awayFrom ? { awayFrom: f.awayFrom } : {}),
+      ...(matchNo ? { matchNo } : {}),
+      ...(phantom ? { phantom: true } : {}),
+      homeId,
+      awayId,
+      homeName: homeId ? (nameOf.get(homeId) ?? null) : null,
+      awayName: awayId ? (nameOf.get(awayId) ?? null) : null,
+      ...(home && "from" in home ? { homeFrom: home.from } : {}),
+      ...(away && "from" in away ? { awayFrom: away.from } : {}),
       ...(f.award ? { awardName: nameOf.get(f.award) } : {}),
     };
   });
 
-  // Real played matches = fixtures that are not auto-decided round-0 byes.
-  const matchCount = fixtures.filter((f) => f.awardName === undefined).length;
+  // Played matches = the numbered ones: neither a bye nor a line the byes emptied.
+  const matchCount = fixtures.filter((f) => f.matchNo !== undefined).length;
 
   return {
     tool: "bracket-generator",
@@ -276,7 +316,8 @@ export function drawSwiss(req: Extract<ToolDrawRequest, { tool: "swiss-pairing" 
       tool: "swiss-pairing",
       pairing: req.pairing,
       roundNo: 1,
-      entrants: entrants.map((e) => ({ id: e.id, rank: e.seed, name: e.name, score: 0 })),
+      entrants,
+      standings: entrants.map((e) => ({ id: e.id, rank: e.seed, name: e.name, score: 0 })),
       pairings: r1.pairings.map((p, idx) => ({
         board: idx + 1,
         whiteId: p.home,
@@ -336,7 +377,8 @@ export function drawSwiss(req: Extract<ToolDrawRequest, { tool: "swiss-pairing" 
     tool: "swiss-pairing",
     pairing: req.pairing,
     roundNo: 2,
-    entrants: r2Standings.map((s) => ({
+    entrants,
+    standings: r2Standings.map((s) => ({
       id: s.entrantId,
       rank: s.rank,
       name: nameOf.get(s.entrantId) ?? s.entrantId,

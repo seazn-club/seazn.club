@@ -4269,6 +4269,7 @@
   "entrants.toolHandoff.prompt": "Carry over {count} drafted names from the free tool?",
   "entrants.toolHandoff.apply": "Add {count} entrants",
   "entrants.toolHandoff.dismiss": "Dismiss",
+  "entrants.toolHandoff.more": "and {count} more",
   "launch.confirm.competition": "The competition moves from published to live.",
   "launch.confirm.formatOpen": "The format can still be changed until scoring starts.",
   "launch.confirm.formatGenerates": "A ladder has no fixture list: matches come from challenges. The format can still be changed until scoring starts.",

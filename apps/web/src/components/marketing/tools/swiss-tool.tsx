@@ -104,7 +104,6 @@ export function SwissTool({
       sheetMeta={sheetMeta}
       handoffHref={handoffHref}
       handoffFormat="swiss"
-      handoffEntrants={draw.entrants.map((e) => e.name)}
       formatCopyText={(heading, meta) => formatSwissCopy(draw, heading, meta, labels)}
       extraControls={
         <>

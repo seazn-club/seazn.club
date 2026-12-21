@@ -1,6 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 import AxeBuilder from "@axe-core/playwright";
-import { expectNoHorizontalScroll } from "./helpers";
+import { TAG, expectNoHorizontalScroll, withDb } from "./helpers";
 import { TOOL_PAGES } from "../src/lib/marketing/tool-pages";
 
 test.use({ storageState: { cookies: [], origins: [] } });
@@ -94,7 +94,8 @@ test.describe("Format tools (/tools/*) layout, accessibility & interactions", ()
     await expect(page.locator('input[maxlength="200"]')).toHaveValue("Southend Summer Cup");
     const savedHandoff = await page.evaluate(() => sessionStorage.getItem("seazn:tool-handoff:v1"));
     expect(savedHandoff).not.toBeNull();
-    expect(JSON.parse(savedHandoff!).entrants).toHaveLength(16);
+    // Preset and shuffled sample teams, never typed: none of them is carried into an event.
+    expect(JSON.parse(savedHandoff!).entrants).toEqual([]);
 
     await page.goto("/en/tools/bracket-generator");
     await page.getByTestId("tool-crumb-back").click();
@@ -165,7 +166,82 @@ test.describe("Format tools (/tools/*) layout, accessibility & interactions", ()
     await page.getByTestId("americano-variant-mexicano").click();
     await expect(page.getByTestId("americano-mexicano-note")).toBeVisible();
     await expect(page.getByTestId("americano-round-2")).toBeVisible();
-    await expect(page.getByTestId("americano-tool-handoff")).toHaveAttribute("href", "/en/login?tab=signup");
+    // /login has no locale tree: the link is followed, and it must land on the signup form, not a 404.
+    const signup = page.getByTestId("americano-tool-handoff");
+    await expect(signup).toHaveAttribute("href", "/login?tab=signup");
+    await signup.click();
+    await expect(page).toHaveURL(/\/login\?tab=signup$/);
+    await expect(page.locator('input[type="email"]').first()).toBeVisible();
+  });
+
+  test("names typed into a tool survive the emailed claim and are offered on the new event's entrants tab", async ({ page, browser }) => {
+    test.setTimeout(120_000);
+    const names = ["Ann Lee", "Ben Ortiz", "Cat Wu", "Dev Rao"];
+    const email = `delivered+e2e-tools-names-${TAG}@resend.dev`;
+    await page.setViewportSize({ width: 1280, height: 900 });
+    await page.goto("/en/tools/bracket-generator");
+    await answerBanner(page);
+    // Retried: a fill that lands before hydration is not seen by the island.
+    await expect(async () => {
+      await page.getByTestId("bracket-tool-entrants").fill(names.join("\n"));
+      await page.getByTestId("bracket-tool-generate").click();
+      await expect(page.getByTestId("bracket-tool-sheet-meta")).toContainText("4 entrants", { timeout: 3_000 });
+    }).toPass({ timeout: 30_000 });
+    await page.getByTestId("bracket-tool-handoff").click();
+    await expect(page).toHaveURL(/\/en\/start\?format=knockout&entrants=4/);
+
+    // Sport → Size → Date → Email → Sent, on the answers the link carried.
+    const wizard = page.locator("[data-start-wizard]");
+    await expect(wizard).toHaveAttribute("data-step", "sport");
+    for (const step of ["size", "date", "email"]) {
+      await wizard.locator('button[type="submit"]').click();
+      await expect(wizard).toHaveAttribute("data-step", step);
+    }
+    await wizard.locator('input[type="email"]').fill(email);
+    await wizard.locator('button[type="submit"]').click();
+    await expect(wizard).toHaveAttribute("data-step", "sent", { timeout: 20_000 });
+    const draft = await withDb(async (sql) => {
+      const [row] = await sql<{ token: string }[]>`
+        select token from funnel_drafts where email = ${email} order by created_at desc limit 1`;
+      return row;
+    });
+    expect(draft, "the start stored a draft").toBeTruthy();
+
+    // The emailed link, opened as from a mail client: another context, so nothing of the tool's tab comes with it.
+    const mail = await browser.newContext({ storageState: { cookies: [], origins: [] } });
+    try {
+      const claim = await mail.newPage();
+      await claim.goto(`/start/claim?token=${draft!.token}`);
+      await claim.waitForURL(/\/o\/[^/]+\/c\/[^/]+\/d\/[^/?]+\?tab=entrants/, { timeout: 30_000 });
+      await answerBanner(claim);
+      await expect(claim.getByTestId("entrants-tool-handoff-names")).toHaveText(names.join(", "));
+      await claim.getByTestId("entrants-tool-handoff-apply").click();
+      await expect(claim.getByTestId("entrants-tool-handoff")).toBeHidden({ timeout: 20_000 });
+      const added = () =>
+        withDb((sql) => sql<{ display_name: string }[]>`
+          select e.display_name from entrants e
+            join divisions d on d.id = e.division_id
+            join funnel_drafts f on f.competition_id = d.competition_id
+           where f.email = ${email} order by e.seed`);
+      await expect.poll(async () => (await added()).map((e) => e.display_name)).toEqual(names);
+    } finally {
+      await mail.close();
+    }
+  });
+
+  // The match number sits beside the two slots. Given a row of its own it pushes the second side out of the card.
+  test("both sides of every bracket card sit inside the card", async ({ page }) => {
+    await page.goto("/en/tools/bracket-generator");
+    await answerBanner(page);
+    const spilled = await page.locator(".mkt-brk-match").evaluateAll((cards) => ({
+      checked: cards.length,
+      bad: cards.filter((card) => {
+        const bottom = card.getBoundingClientRect().bottom;
+        return [...card.querySelectorAll(".mkt-brk-slot")].some((s) => s.getBoundingClientRect().bottom > bottom + 0.5);
+      }).length,
+    }));
+    expect(spilled.checked, "anti-vacuity: cards measured").toBeGreaterThan(0);
+    expect(spilled.bad).toBe(0);
   });
 
   test("tap targets >= 44px on phone (320px) for interactive tool controls", async ({ page }) => {

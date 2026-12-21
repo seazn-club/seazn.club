@@ -6,6 +6,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } fro
 import { useRouter } from "next/navigation";
 import { entrantKindCap } from "@seazn/engine/sport";
 import type { EffectiveEntrantModel, EntrantKind } from "@seazn/engine/sport";
+import { api } from "@/lib/client";
 import { apiV1, ApiV1Error } from "@/lib/client-v1";
 import { resolveEntrantBadge } from "@/lib/entrant-badge";
 import { inTheField } from "@/lib/entrant-field";
@@ -23,7 +24,6 @@ import { UpgradeGate } from "@/components/upgrade-gate";
 import type { ViewerPlan } from "@/lib/viewer-plan";
 import { useConfirm } from "@/components/ui/confirm-provider";
 import { useLocaleOrDefault, useMsg, useMsgPlural } from "@/components/i18n/dict-provider";
-import { clearToolHandoff, readToolHandoff, type ToolHandoffDraft } from "@/lib/marketing/tool-handoff";
 import { lichessRefusalText } from "./entrants-lichess-refusal";
 import { onlineEntrantCapText } from "./online-entrant-cap-refusal";
 import { ONLINE_PACKAGE_CODES } from "@/lib/online-chess-package";
@@ -347,18 +347,28 @@ export function EntrantsPanel({
   const [finishFor, setFinishFor] = useState<{ stageId: string; plan: SwissFinishPlan } | null>(null);
   // W3 T13: what the Finish answered, said (Fix round 1, reviews m5, m6: whether the stage completed, and the slots freed).
   const [swissFinished, setSwissFinished] = useState<string | null>(null);
-  const [toolHandoff, setToolHandoff] = useState<ToolHandoffDraft | null>(null);
+  // Names typed into a free tool, carried by the /start draft that built THIS event (never another one). Offered while
+  // the division is empty; a failed read offers nothing.
+  const [toolNames, setToolNames] = useState<string[]>([]);
+  const namesOfferable = canEdit && !rosterLocked && entrants.length === 0;
+  const toolNamesUrl = `/api/funnel/names?division=${divisionId}`;
   useEffect(() => {
+    if (!namesOfferable) return;
     let active = true;
-    queueMicrotask(() => {
-      if (!active) return;
-      const draft = readToolHandoff();
-      if (draft && draft.entrants.length > 0) setToolHandoff(draft);
-    });
+    api<{ names: string[] }>(toolNamesUrl)
+      .then((r) => {
+        if (active) setToolNames(r.names);
+      })
+      .catch(() => {});
     return () => {
       active = false;
     };
-  }, []);
+  }, [namesOfferable, toolNamesUrl]);
+  // Added or dismissed: forgotten on the server too. A failed delete only means they are offered again on an empty tab.
+  const forgetToolNames = () => {
+    setToolNames([]);
+    void api(toolNamesUrl, { method: "DELETE" }).catch(() => {});
+  };
   // Club facet (Jul3/01 §8): filter entrants by parent club. Hidden when the
   // org has no clubs (or the clubs list is not readable on this plan).
   const [clubs, setClubs] = useState<{ id: string; name: string }[]>([]);
@@ -778,19 +788,20 @@ export function EntrantsPanel({
           {msg("entrants.lateEntry.roundAdded", { round: roundAdded })}
         </p>
       )}
-      {canEdit &&
-        showAdd &&
-        entrants.length === 0 &&
-        toolHandoff !== null &&
-        toolHandoff.entrants.length > 0 &&
+      {namesOfferable &&
+        toolNames.length > 0 &&
         (entrantModel.kinds.includes("individual") || entrantModel.kinds.includes("team")) && (
           <div
             data-testid="entrants-tool-handoff"
             className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-purple-200 bg-purple-50 px-4 py-3 text-sm text-purple-950"
           >
-            <p className="font-medium">
-              {msg("entrants.toolHandoff.prompt", { count: toolHandoff.entrants.length })}
-            </p>
+            <div className="min-w-0">
+              <p className="font-medium">{msg("entrants.toolHandoff.prompt", { count: toolNames.length })}</p>
+              <p data-testid="entrants-tool-handoff-names" className="mt-1 text-xs [overflow-wrap:anywhere]">
+                {toolNames.slice(0, 5).join(", ")}
+                {toolNames.length > 5 ? ` ${msg("entrants.toolHandoff.more", { count: toolNames.length - 5 })}` : null}
+              </p>
+            </div>
             <div className="flex flex-wrap gap-2">
               {!(entrantModel.defaultKind === "team" || !entrantModel.kinds.includes("individual")) && personsLoad === "failed" ? (
                 <button
@@ -810,7 +821,7 @@ export function EntrantsPanel({
                 onClick={async () => {
                   const teamMode = entrantModel.defaultKind === "team" || !entrantModel.kinds.includes("individual");
                   if (teamMode) {
-                    const body = toolHandoff.entrants.map((display_name, idx) => ({
+                    const body = toolNames.map((display_name, idx) => ({
                       kind: "team" as const,
                       display_name,
                       seed: idx + 1,
@@ -822,18 +833,14 @@ export function EntrantsPanel({
                         json: body.map((e) => withOverride(e, override)),
                       }),
                     );
-                    if (added !== undefined) {
-                      clearToolHandoff();
-                      setToolHandoff(null);
-                    }
+                    if (added !== undefined) forgetToolNames();
                     return;
                   }
                   if (personsLoad !== "ready") return;
-                  const rows: CsvRow[] = toolHandoff.entrants.map((name, idx) => ({ name, seed: idx + 1 }));
+                  const rows: CsvRow[] = toolNames.map((name, idx) => ({ name, seed: idx + 1 }));
                   const plan = planCsvImport(rows, entrants.filter(inTheField), persons);
                   if (plan.entrants.length === 0) {
-                    clearToolHandoff();
-                    setToolHandoff(null);
+                    forgetToolNames();
                     return;
                   }
                   const added = await addEntrants((override) =>
@@ -843,23 +850,19 @@ export function EntrantsPanel({
                     }),
                   );
                   if (added !== undefined) {
-                    clearToolHandoff();
-                    setToolHandoff(null);
+                    forgetToolNames();
                     retryPersons();
                   }
                 }}
                 className="btn btn-primary min-h-11 px-3 py-1.5 text-sm"
               >
-                {msg("entrants.toolHandoff.apply", { count: toolHandoff.entrants.length })}
+                {msg("entrants.toolHandoff.apply", { count: toolNames.length })}
               </button>
               <button
                 type="button"
                 data-testid="entrants-tool-handoff-dismiss"
                 disabled={busy}
-                onClick={() => {
-                  clearToolHandoff();
-                  setToolHandoff(null);
-                }}
+                onClick={forgetToolNames}
                 className="btn btn-ghost min-h-11 px-3 py-1.5 text-sm"
               >
                 {msg("entrants.toolHandoff.dismiss")}
