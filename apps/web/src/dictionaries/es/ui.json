@@ -5245,6 +5245,7 @@
   "pad.dock.clears": "se cierra en {s} s",
   "pad.dock.dismiss": "Enviar ahora",
   "pad.dock.title": "Añadir detalle — opcional",
+  "pad.phone.addDetail": "Añadir detalle",
   "pad.ribbon.fallback": "{event} registrado",
   "pad.ribbon.takeBack": "Retirar",
   "pad.ribbon.withDetail": "{base} — {detail}",

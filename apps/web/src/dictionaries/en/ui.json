@@ -5299,6 +5299,7 @@
   "pad.dock.clears": "clears in {s}s",
   "pad.dock.dismiss": "Send now",
   "pad.dock.title": "Add detail — optional",
+  "pad.phone.addDetail": "Add detail",
   "pad.ribbon.fallback": "{event} recorded",
   "pad.ribbon.takeBack": "Take back",
   "pad.ribbon.withDetail": "{base} — {detail}",

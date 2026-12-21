@@ -1122,7 +1122,9 @@ describe("the host's own wiring, audited at the source (a mirror — see the not
   });
 
   it("mounts the bar only when a clock exists, so every pre-R6 skin's DOM is unchanged", () => {
-    expect(/\{clock && \(\s*<PadClockBar/.test(src)).toBe(true);
+    // One element, drawn by today's tree and by the phone pad.
+    expect(src).toMatch(/const clockBar = clock && \(\s*<PadClockBar/);
+    expect(src.match(/<PadClockBar\s/g)).toHaveLength(1);
   });
 
   it("wears the RIBBON's own container and button classes, so it inherits a width sign-off instead of claiming a new one", () => {

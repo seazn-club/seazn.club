@@ -892,7 +892,10 @@ describe("W2e T30 — the host wires the pair, the modal and the buttons (source
     expect(clear, "after the guards that write nothing").toBeGreaterThan(texts.findIndex((t) => t.startsWith("if (plan === null)")));
     expect(clear, "before it writes").toBeLessThan(marking);
     // And it is the amend the activity row calls (a rename would orphan the clear).
-    expect(src).toMatch(/onAmend=\{\(eventId\) => void handleAmend\(eventId\)\}/);
+    // One panel for both trees: today's hands it `handleAmend` here, the phone pad (which opens the detail next) as a prop.
+    expect(src).toMatch(/activityPanel\(true, \(eventId\) => void handleAmend\(eventId\)\)/);
+    expect(src).toContain("onAmend={handleAmend}");
+    expect(src).toContain("onAmend={onAmend}");
   });
 
   it("the board, dock, swap and sheets are not rendered while an ending is pending", () => {

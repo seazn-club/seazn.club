@@ -98,12 +98,13 @@ const noItem = () => null;
 
 /**
  * A `localStorage` item, hydration-safe: `null` on the server, during
- * hydration, when absent, and when storage throws. Re-read on every render, so
- * this tab's own write shows on the next render; another tab's arrives through
- * the `storage` event.
+ * hydration, when absent, when storage throws, and always for a `null` key (a
+ * caller that only sometimes remembers something still calls the hook
+ * unconditionally). Re-read on every render, so this tab's own write shows on
+ * the next render; another tab's arrives through the `storage` event.
  */
-export function useLocalStorageItem(key: string): string | null {
-  return useSyncExternalStore(subscribeToStorage, () => readLocalStorageItem(key), noItem);
+export function useLocalStorageItem(key: string | null): string | null {
+  return useSyncExternalStore(subscribeToStorage, () => (key === null ? null : readLocalStorageItem(key)), noItem);
 }
 
 /** Read a `sessionStorage` item, or `null` when storage throws (Safari private mode throws on the accessor itself, and a

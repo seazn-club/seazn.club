@@ -473,4 +473,30 @@ describe("ScorePad — the v3 lane renders PadHostV3 with the resolved skin (R2/
     expect((output?.props as { screenScan?: unknown }).screenScan).toBe(true);
     expect((output?.props as { quickMatch?: unknown }).quickMatch, "the scan is not mistaken for the quick match flag").toBe(true);
   });
+
+  it("the page's full-screen settings for a phone reach the host by identity; a page that gives none gives the host none", () => {
+    const phone = { open: true, exit: { label: "Close", onExit: () => {} } };
+    const baseProps = {
+      fixtureId: "fx-1",
+      sportKey: "generic",
+      moduleVersion: "1.0.0",
+      resolvedConfig: genericConfig,
+      home,
+      away,
+      initialEvents: [],
+      auth: { kind: "session" as const },
+      identity: { recordedBy: "user-1", deviceLinkId: null },
+      entitlements: {},
+      stageKind: "league",
+      rulesVersion: 4,
+      canOrganise: true,
+    };
+    const phoneOf = (props: Parameters<typeof ScorePad>[0]) => {
+      const output = hostOf(renderIsland(ScorePad, props).tree()[0]);
+      expect(output?.type).toBe(PadHostV3);
+      return (output?.props as { phone?: unknown }).phone;
+    };
+    expect(phoneOf({ ...baseProps, phone })).toBe(phone);
+    expect(phoneOf(baseProps)).toBeUndefined();
+  });
 });

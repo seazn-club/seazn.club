@@ -5245,6 +5245,7 @@
   "pad.dock.clears": "sluit over {s} s",
   "pad.dock.dismiss": "Nu verzenden",
   "pad.dock.title": "Detail toevoegen — optioneel",
+  "pad.phone.addDetail": "Detail toevoegen",
   "pad.ribbon.fallback": "{event} vastgelegd",
   "pad.ribbon.takeBack": "Terugnemen",
   "pad.ribbon.withDetail": "{base} — {detail}",

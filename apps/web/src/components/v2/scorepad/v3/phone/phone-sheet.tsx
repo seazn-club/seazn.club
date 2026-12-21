@@ -1,0 +1,80 @@
+"use client";
+
+// A sheet from the bottom of the phone pad, over the board and the keys but never over the bar. Goes inside `PhoneShell`.
+//
+// Tapping outside and Escape dismiss it, and dismissing records nothing. `onDismiss: null` is a question that must be answered, or
+// cancelled from its own button. Its title is then read out and not drawn, because those questions draw their own.
+import { useEffect, useRef, useState, type ReactNode } from "react";
+import { FOCUSABLE_SELECTOR, nextTrapFocus } from "@/components/modal";
+
+export function PhoneSheet({
+  title,
+  onDismiss,
+  children,
+}: {
+  title: string;
+  onDismiss: (() => void) | null;
+  children: ReactNode;
+}): ReactNode {
+  const sheetRef = useRef<HTMLDivElement>(null);
+  const onDismissRef = useRef(onDismiss);
+  useEffect(() => {
+    onDismissRef.current = onDismiss;
+  });
+  // Read while rendering: by the time an effect runs, the key that opened the sheet is disabled and has lost its focus.
+  const [opener] = useState<Element | null>(() => (typeof document === "undefined" ? null : document.activeElement));
+
+  // The sheet itself takes the focus, not its first control: a number field would bring the keyboard up over the question. Again on
+  // a new title, because one sheet can turn into another (More into the action it opens) and take the focused button away.
+  useEffect(() => {
+    const sheet = sheetRef.current;
+    if (sheet !== null && !sheet.contains(document.activeElement)) sheet.focus();
+  }, [title]);
+
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      const sheet = sheetRef.current;
+      // A dialog opened from inside the sheet (the recording level) answers its own keys.
+      if (sheet === null || sheet.querySelector('[role="dialog"]') !== null) return;
+      if (event.key === "Escape") {
+        onDismissRef.current?.();
+        return;
+      }
+      if (event.key !== "Tab") return;
+      const stops = Array.from(sheet.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR));
+      const active = document.activeElement as HTMLElement | null;
+      const onAStop = active !== null && active !== sheet && sheet.contains(active);
+      const target = onAStop ? nextTrapFocus(stops, active, event.shiftKey) : (event.shiftKey ? stops.at(-1) : stops[0]) ?? sheet;
+      if (target === null) return;
+      event.preventDefault();
+      target.focus();
+    };
+    document.addEventListener("keydown", onKey);
+    return () => {
+      document.removeEventListener("keydown", onKey);
+      (opener as HTMLElement | null)?.focus?.();
+    };
+  }, [opener]);
+
+  return (
+    <div className="absolute inset-0 z-10 flex flex-col justify-end">
+      <div aria-hidden data-role="phone-sheet-outside" onClick={onDismiss ?? undefined} className="absolute inset-0 bg-slate-950/50" />
+      <div
+        ref={sheetRef}
+        data-role="phone-sheet"
+        role="dialog"
+        aria-modal="true"
+        aria-label={title}
+        tabIndex={-1}
+        // `starting:` slides it in and leaves no transform behind. One that stayed would become the frame of anything `fixed` inside.
+        className="relative flex max-h-[min(88dvh,100%)] flex-col rounded-t-2xl bg-white pb-[env(safe-area-inset-bottom)] shadow-2xl outline-none transition-transform duration-200 ease-out starting:translate-y-full motion-reduce:transition-none"
+      >
+        {onDismiss !== null && <h2 className="shrink-0 break-words px-4 pt-4 text-base font-semibold leading-snug text-slate-900">{title}</h2>}
+        {/* The pad's own sheets draw themselves as cards. Here the sheet is the card. */}
+        <div className="min-h-0 overflow-y-auto overscroll-contain pt-1 [&>.rounded-2xl]:rounded-none [&>.rounded-2xl]:border-0 [&>.rounded-2xl]:shadow-none">
+          {children}
+        </div>
+      </div>
+    </div>
+  );
+}

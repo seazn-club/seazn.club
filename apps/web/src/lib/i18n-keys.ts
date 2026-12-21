@@ -7894,6 +7894,7 @@ export type DictionaryKey =
   | "pad.icehockey.swap.on"
   | "pad.matchGone.body"
   | "pad.matchGone.title"
+  | "pad.phone.addDetail"
   | "pad.playersChanged"
   | "pad.playersChangedByStart"
   | "pad.playersChangedLineup"

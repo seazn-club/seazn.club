@@ -27,6 +27,7 @@ import type { RejectionInfo } from "./use-pad-pipeline";
 import { resolvePad } from "./v3/registry";
 import type { TFn } from "./v3/context-strip";
 import { PadHostV3 } from "./v3/pad-host";
+import type { PhoneHostProps } from "./v3/phone/phone-shell";
 import { PadLineupLinkContext } from "./v3/no-roster-link";
 import { sideWordsFrom, withSideWords } from "./v3/side-words";
 
@@ -274,6 +275,9 @@ export interface ScorePadProps {
    *  "No roster available yet." (v3/no-roster-link.tsx). Absent (the device pad, a viewer, every lineup locked): no
    *  button anywhere, and no provider in the tree. */
   onOpenLineup?: () => void;
+  /** Runs the pad full screen on a phone, for a sport with a phone board. Forwarded to `PadHostV3.phone`. Absent: today's pad at
+   *  every width. */
+  phone?: PhoneHostProps;
 }
 
 type ModuleResolution = { ok: true; module: AnySportModule } | { ok: false; message: string };
@@ -380,6 +384,7 @@ export function ScorePad(props: ScorePadProps) {
       personNames={personNames}
       showActivity={!props.hideActivity}
       onPartialResolver={props.onPartialResolver}
+      phone={props.phone}
       skin={skin}
     />
   );
