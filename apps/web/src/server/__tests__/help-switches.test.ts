@@ -10,6 +10,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import stripePlans from "@/config/stripe-plans.json";
 import onSaleJson from "@/config/on-sale.json";
+import enUi from "@/dictionaries/en/ui.json";
 import { STREAM_CREDIT_PACKS } from "@/lib/stream-credit-packs";
 import { SELLABLE_IDS, type SellableId } from "@/lib/on-sale";
 import { CREDIT_REUSE_HOURS, FREE_RESTARTS_PER_WINDOW, MAX_DURATION_MINUTES } from "@/server/relay/config";
@@ -211,6 +212,9 @@ describe("{{stream:restart_window}} and {{stream:free_restarts}} are the free-re
     expect(printed).toContain(`within ${CREDIT_REUSE_HOURS} hours of that credit is free ${FREE_RESTARTS_PER_WINDOW} times`);
     expect(printed).toContain("used when the phone's video reaches Seazn");
     expect(printed).toContain("no refund for a short start");
+    // The refund rows credit history can still show, under the labels the screen itself uses.
+    expect(printed).toContain(`**${enUi["settings.credits.stream.kind.refundNoCamera"]}**`);
+    expect(printed).toContain(`**${enUi["settings.credits.stream.kind.refundStaff"]}**`);
   });
 });
 

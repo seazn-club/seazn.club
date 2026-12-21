@@ -323,7 +323,9 @@ export function PhoneTabBody(p: PhoneTabBodyProps) {
   // refund for a short start) and the free restarts only where this start would be charged: not for a free own channel (cost 0),
   // and not inside the reuse window, where the restart line above already says what this start costs. Every figure is the
   // relay's own constant.
-  const chargedStart = creditsToSpend(chosenCost) > 0 && p.restart === null;
+  // Passthrough only: a composed stream is charged at its compositor's first beat, not when the video arrives, and one whose
+  // camera never appears gets the credit back (relay/domain/session.ts), so the sentence would be false of it.
+  const chargedStart = scoreMode === "passthrough" && creditsToSpend(chosenCost) > 0 && p.restart === null;
   const rulesLine = (
     <p data-testid="stream-rules" className="mt-1 text-center text-xs text-slate-600">
       {msg("stream.rules.cap", { length: matchLength })}

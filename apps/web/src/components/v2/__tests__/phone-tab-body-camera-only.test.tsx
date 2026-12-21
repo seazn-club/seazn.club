@@ -10,7 +10,9 @@
 //
 // Sport: not applicable — the choice reads no sport (`score.sportKey` is carried, never branched on, here).
 import { describe, expect, it, vi } from "vitest";
-import { expandWithHooks, propsOf, walk } from "@/components/__tests__/_hook-harness";
+import { expandWithHooks, propsOf, textOf, walk } from "@/components/__tests__/_hook-harness";
+import { messages } from "@/lib/messages";
+import { CREDIT_REUSE_HOURS, FREE_RESTARTS_PER_WINDOW, MAX_DURATION_MINUTES } from "@/server/relay/config";
 import { PhoneTabBody, type PhoneScore, type PhoneTabBodyProps } from "@/components/v2/fixture-stream-panel";
 
 vi.mock("@/lib/stream-settings", async (importOriginal) => ({
@@ -92,5 +94,27 @@ describe("R31: Camera only is still the Phone tab's choice (the flag doing what 
   it("a failed mode save is still told to the organiser", () => {
     expect(drawn({ stored: "passthrough", modeFailed: true }).byId("stream-mode-error")).toHaveLength(1);
     expect(drawn({ stored: "passthrough", modeFailed: false }).byId("stream-mode-error")).toHaveLength(0);
+  });
+});
+
+// Walkthrough #133: the composed mode exists only behind the flag this file turns on, so its half of the rule is pinned here.
+describe("#133: the charge and free-restart sentence is passthrough's only; the cap is said in every mode", () => {
+  it("composed says the cap only, passthrough says both (counted 3)", () => {
+    const cap = messages["stream.rules.cap"].replace("{length}", `${MAX_DURATION_MINUTES / 60} hours`);
+    const charge = messages["stream.rules.charge.other"]
+      .replace("{window}", `${CREDIT_REUSE_HOURS} hours`)
+      .replace("{count}", String(FREE_RESTARTS_PER_WINDOW));
+    let checked = 0;
+    for (const [what, score, said] of [
+      ["composed, chosen", { stored: "composed" }, cap],
+      ["passthrough, chosen", { stored: "passthrough" }, `${cap} ${charge}`],
+      ["composed chosen but not available here: the camera streams", { stored: "composed", available: false }, `${cap} ${charge}`],
+    ] as const) {
+      const got = drawn(score);
+      expect(got.ready, `premise: ${what} is drawn at Ready`).toBe(1);
+      expect(textOf(got.byId("stream-rules")[0]!).replace(/\s+/g, " ").trim(), what).toBe(said);
+      checked++;
+    }
+    expect(checked).toBe(3);
   });
 });

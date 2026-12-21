@@ -7282,6 +7282,21 @@ describe("#129: the OBS tab explains OBS, and offers the phone option only where
     expect(byTestId(off, "stream-use-phone")).toBeUndefined();
   });
 
+  it("only where the Phone tab can start a stream: not switched off for the organisation, not unavailable here (checked=3)", () => {
+    let checked = 0;
+    for (const [what, o, offered] of [
+      ["entitled and the relay up", { relayEntitled: true, relayDisabled: false }, true],
+      ["switched off for the organisation", { relayEntitled: false, relayDisabled: false }, false],
+      ["no relay on this deployment", { relayEntitled: true, relayDisabled: true }, false],
+    ] as const) {
+      const tree = open(o).tree();
+      expect(byTestId(tree, "stream-lead"), `${what}: premise, the OBS tab shows`).toBeDefined();
+      expect(byTestId(tree, "stream-use-phone") !== undefined, what).toBe(offered);
+      checked++;
+    }
+    expect(checked).toBe(3);
+  });
+
   it("the sentences say what OBS is, and that it uses no Seazn credit", () => {
     expect(m("stream.line")).toMatch(/^OBS is free software/);
     expect(m("stream.line")).toMatch(/uses no Seazn credit/);
@@ -7319,6 +7334,7 @@ describe("#133: the rules under Go live, from the relay's own figures", () => {
     }
     expect(m("stream.rules.charge.other")).toMatch(/video reaches us/);
     expect(m("stream.rules.charge.other")).toMatch(/not refunded/);
+    expect(m("stream.rules.charge.other")).toMatch(/of that charge/);
   });
 
   it("the sentence follows the constants: another cap, window and count move it", () => {

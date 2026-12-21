@@ -66,6 +66,9 @@ export function FixtureStreamPanel({
   // Capture QR v2 (carry 2): with the `capture-qr-v2` flag off the phone-camera option is not offered — no Phone tab and
   // no switch; the panel IS the OBS overlay. The organiser's own choice survives the flag coming back on a refresh.
   const shownTab = stream.phoneCapture ? tab : "obs";
+  // The one gate for "this organisation can start a phone stream here": where it is false the Phone tab says streaming is
+  // switched off or unavailable, so the OBS tab does not send anybody there.
+  const relayReady = stream.relayEntitled && !stream.relayDisabled;
 
   // G5: the return has done its job once this row is open on the Phone tab, so its params come off the URL — a reload
   // or a shared link must not re-open the panel, or re-run the page's reconcile, on a purchase that is finished. A
@@ -227,8 +230,8 @@ export function FixtureStreamPanel({
           {msg("stream.line")}
         </p>
       )}
-      {/* Walkthrough #129: no laptop for OBS — the phone option, offered only where there is a Phone tab to switch to. */}
-      {shownTab === "obs" && stream.phoneCapture && (
+      {/* Walkthrough #129: no laptop for OBS — the phone option, offered only where the Phone tab can start a stream. */}
+      {shownTab === "obs" && stream.phoneCapture && relayReady && (
         <button
           type="button"
           data-testid="stream-use-phone"
@@ -329,7 +332,7 @@ export function FixtureStreamPanel({
           <p className="mt-2 text-[11px] text-slate-600">{msg("stream.footnote")}</p>
           {/* B8 re-review item 2: with the flag off there is no Phone tab, and the credit purchase that lived there before
               T11 stays on the panel, under the overlay — for an org the relay serves (the gate the Phone tab reads). */}
-          {!stream.phoneCapture && stream.relayEntitled && !stream.relayDisabled && (
+          {!stream.phoneCapture && relayReady && (
             <StreamCredits
               fixtureId={fixture.id}
               orgId={stream.orgId}
@@ -346,7 +349,7 @@ export function FixtureStreamPanel({
           {/* Spec §5.3. The "no `streaming.overlay`" row of that table cannot be
               reached from here — without it there is no toggle and no panel —
               so the gate this tab actually reads is the relay one. */}
-          {!stream.relayEntitled || stream.relayDisabled ? (
+          {!relayReady ? (
             <>
               {/* G2: a stream started while the org HAD the relay stays stoppable after it lost it — the current and
                   stop routes gate on fixture write access, not on the entitlement. Renders nothing without a session
