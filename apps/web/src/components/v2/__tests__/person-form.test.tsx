@@ -118,7 +118,10 @@ describe("PersonForm: the one add-a-person form", () => {
   });
 
   it("the Players page draws this form, and clears it after adding", () => {
-    const island = renderIsland(PersonsPanel, { persons: [], storageBase: "", canEdit: true } as never);
+    const island = renderIsland(PersonsPanel, {
+      persons: [], storageBase: "", canEdit: true,
+      list: { orgSlug: "riverside", query: { q: "", club: "", added: false, page: 1, per: 25 }, total: 0, pages: 1, clubs: [] },
+    } as never);
     const forms = island.tree().filter((el) => el.type === PersonForm);
     expect(forms).toHaveLength(1);
     const props = propsOf(forms[0]!);

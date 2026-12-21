@@ -59,12 +59,16 @@ export interface LedgerQuery {
 
 type SearchParams = Record<string, string | string[] | undefined>;
 
+/** A page number read from a URL: 1 for anything that is not a whole number from 1 up. The Players list reads its own through this too. */
+export function pageNumberOf(raw: string | undefined): number {
+  // ASCII digits only: `Number("٣")` is 3 in no locale a URL should be read in, and `Number("")` is 0 (which would read as a page).
+  return raw !== undefined && /^[0-9]+$/.test(raw) && Number(raw) >= 1 ? Number(raw) : 1;
+}
+
 /** The ledger's state from the page's `searchParams`. Total: a malformed value is the default, never an error. */
 export function ledgerQueryOf(sp: SearchParams): LedgerQuery {
   const first = (v: string | string[] | undefined) => (Array.isArray(v) ? v[0] : v);
-  const rawPage = first(sp[LEDGER_PAGE_PARAM]);
-  // ASCII digits only: `Number("٣")` is 3 in no locale a URL should be read in, and `Number("")` is 0 (which would read as a page).
-  const page = rawPage !== undefined && /^[0-9]+$/.test(rawPage) && Number(rawPage) >= 1 ? Number(rawPage) : 1;
+  const page = pageNumberOf(first(sp[LEDGER_PAGE_PARAM]));
   const rest: [string, string][] = [];
   for (const [k, v] of Object.entries(sp)) {
     if (k === LEDGER_PAGE_PARAM || k === LEDGER_FINISHED_PARAM || v === undefined) continue;

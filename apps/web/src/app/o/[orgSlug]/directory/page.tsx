@@ -8,8 +8,9 @@ import { BackLink } from "@/components/back-link";
 import { requireOrgPage, type PageAuth } from "@/server/page-auth";
 import { routes, searchOf } from "@/lib/routes";
 import { viewerPlanFrom } from "@/lib/viewer-plan";
-import { listPersons } from "@/server/usecases/persons";
-import { listClubsWithMeta } from "@/server/usecases/clubs";
+import { playersQueryOf } from "@/lib/players-list";
+import { listPersonsForConsole } from "@/server/usecases/persons";
+import { listClubs, listClubsWithMeta } from "@/server/usecases/clubs";
 import { listTeams } from "@/server/usecases/teams";
 import { listOfficialsForConsole } from "@/server/usecases/officials";
 import { hasFeature, orgPlanKey } from "@/lib/entitlements";
@@ -28,13 +29,14 @@ import { VenuesPanel } from "@/components/v2/venues-panel";
 
 const TABS = ["players", "clubs", "officials", "venues"] as const;
 type Tab = (typeof TABS)[number];
+type DirectorySearch = Record<string, string | string[] | undefined>;
 
 export default async function DirectoryPage({
   params,
   searchParams,
 }: {
   params: Promise<{ orgSlug: string }>;
-  searchParams: Promise<{ tab?: string }>;
+  searchParams: Promise<DirectorySearch>;
 }) {
   const { orgSlug } = await params;
   const sp = await searchParams;
@@ -44,7 +46,7 @@ export default async function DirectoryPage({
   const page = await requireOrgPage(orgSlug, { tail: "/directory", search: searchOf(sp) });
   // Streaming is no longer a tab (owner, 2026-10-27): it is the top-nav Streaming page, and `/directory?tab=streaming` is simply an
   // unknown tab — it falls back to the first one. Nothing forwards.
-  const tab: Tab = (TABS as readonly string[]).includes(rawTab ?? "") ? (rawTab as Tab) : "players";
+  const tab: Tab = TABS.find((key) => key === rawTab) ?? "players";
   const locale = await resolveLocale();
   const ui = await getDictionary(locale, "ui");
 
@@ -81,7 +83,7 @@ export default async function DirectoryPage({
           </nav>
         </ScrollActiveTabIntoView>
 
-        {tab === "players" && <PlayersTab ui={ui} page={page} />}
+        {tab === "players" && <PlayersTab ui={ui} page={page} orgSlug={orgSlug} search={sp} />}
         {tab === "clubs" && <ClubsTab ui={ui} page={page} />}
         {tab === "officials" && <OfficialsTab ui={ui} page={page} />}
         {tab === "venues" && <VenuesTab ui={ui} page={page} />}
@@ -113,10 +115,14 @@ const toDupPerson = (p: {
   user_id: p.user_id,
 });
 
-async function PlayersTab({ ui, page }: { ui: Dict; page: PageAuth }) {
+async function PlayersTab({ ui, page, orgSlug, search }: { ui: Dict; page: PageAuth; orgSlug: string; search: DirectorySearch }) {
   const { auth, canEdit } = page;
-  const [{ items }, { items: duplicates }] = await Promise.all([
-    listPersons(auth, { cursor: null, limit: 200 }),
+  const asked = playersQueryOf(search);
+  const clubs = await listClubs(auth);
+  // An address can name a club this org does not have (deleted since, or mistyped). That filters nothing, and the filter then says so.
+  const club = clubs.some((c) => c.id === asked.club) ? asked.club : "";
+  const [found, { items: duplicates }] = await Promise.all([
+    listPersonsForConsole(auth, { q: asked.q, clubId: club || null, addedRecently: asked.added, page: asked.page, per: asked.per }),
     listDuplicateCandidates(auth, {}),
   ]);
   const storageBase = `${process.env.NEXT_PUBLIC_SUPABASE_URL ?? ""}/storage/v1/object/public/assets`;
@@ -139,7 +145,7 @@ async function PlayersTab({ ui, page }: { ui: Dict; page: PageAuth }) {
 
       <hr className="border-purple-100" />
       <PersonsPanel
-        persons={items.map((p) => ({
+        persons={found.items.map((p) => ({
           id: p.id,
           full_name: p.full_name,
           dob: p.dob,
@@ -152,6 +158,13 @@ async function PlayersTab({ ui, page }: { ui: Dict; page: PageAuth }) {
         }))}
         storageBase={storageBase}
         canEdit={canEdit}
+        list={{
+          orgSlug,
+          query: { ...asked, club, page: found.page },
+          total: found.total,
+          pages: found.pages,
+          clubs: clubs.map((c) => ({ id: c.id, name: c.name })),
+        }}
       />
     </div>
   );

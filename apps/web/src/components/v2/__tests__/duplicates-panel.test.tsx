@@ -260,6 +260,7 @@ describe("DuplicatesPanel — the queue", () => {
         ],
         storageBase: "",
         canEdit: true,
+        list: { orgSlug: "riverside", query: { q: "", club: "", added: false, page: 1, per: 25 }, total: 2, pages: 1, clubs: [] },
       },
       expand,
     );
