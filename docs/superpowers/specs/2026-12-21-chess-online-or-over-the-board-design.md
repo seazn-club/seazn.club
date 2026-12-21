@@ -1,6 +1,6 @@
 # Chess: online or over the board
 
-**Status:** design approved in conversation 2026-12-21 (tiles, tag style B); this document awaits the owner's approval.
+**Status:** APPROVED by the owner 2026-12-21 (tiles, tag style B, and the three calls below).
 **Mockup (layout and wording only; build with the house theme):**
 `~/seazn-artifacts/2026-12-21_chess-online-or-over-the-board_cob01/index.html`
 
