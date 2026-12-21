@@ -16,7 +16,7 @@ You pick a time control when you create the division: **Classical**, **Rapid** o
 
 ## The board
 
-Each half names a player and shows a dash until the game is decided. The result then shows as **1**, **½** or **0**. A dot beside the name marks the player with White (its label reads **Playing White**). The header says **Colours tracked** when the division tracks colours.
+Each half names a player and shows a dash until the game is decided. The result then shows as **1**, **½** or **0**. When the division tracks colours, each name says its colour, for example **Meena A · White** and **Ravi A · Black**. When it does not, the header says **No colours**. Once a pairing card names a board, the header says it, for example **Board 3**.
 
 ## The pairing card
 

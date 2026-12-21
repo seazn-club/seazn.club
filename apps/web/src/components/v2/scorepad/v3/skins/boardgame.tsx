@@ -55,12 +55,10 @@
 // `led` — SIDE-TO-MOVE / WHITE. `state.colorOfHome` defaults to "W" (home is
 // White) the moment `cfg.colors` is true, from `init()` onward, no pairing
 // card required — a Swiss pairing card MAY flip it (`applyPairing`), but the
-// fact is knowable from the very first render. Rendered the same way
-// badminton/tennis spend their own `led` — `WhoLine.serving` + `servingLabel`
-// (types.ts's own doc: the boolean is generic, the label is skin-supplied
-// prose, and racquet sports keep their own key precisely so one sport's key
-// never serves another). `colorOfHome === null` (colours off) renders it on
-// NEITHER half, ever. Orthogonal to the tap grammar above: which side is TO
+// fact is knowable from the very first render. G9 #276: said in words on the
+// name line of BOTH halves ("Ann · White" / "Bo · Black"), no longer as the
+// racquet sports' serving dot on White alone (`buildHalf`). `colorOfHome ===
+// null` (colours off) names a colour on NEITHER half, ever. Orthogonal to the tap grammar above: which side is TO
 // MOVE and which side just WON are two different facts, and this skin has
 // always shown the first as ambient context, not an answer to a tap.
 //
@@ -70,7 +68,7 @@
 //     own `swap` doc names boardgame in the "absent means never applicable"
 //     list, alongside carrom singles and generic.
 //   - `context()`/`contextSelect()`. The one ambient fact worth stating
-//     (colours tracked, and the board number once known) is already said on
+//     (no colours, and the board number once known) is already said on
 //     the scorebug's own context LINE, which this skin already owns; there is
 //     no person to pick and nothing a tap could fix, so a second surface to
 //     say one sentence would be furniture.
@@ -340,14 +338,20 @@ function bigOf(view: PadHostView, state: BoardgameStateShape, side: Side): strin
 
 export const RESULT_HINT_KEY = "pad.boardgame.scorebug.result.hint";
 
+/** The colour each side plays, in words, or `null` with colours off. G9 #276: said on the name line of BOTH halves
+ *  ("Ann · White" / "Bo · Black"), where the owner read "Home, Playing White" and "Away" before. */
+function colourWordOf(state: BoardgameStateShape, side: Side, t: TFn): string | null {
+  const white = whiteSideOf(state);
+  if (white === null) return null;
+  return t(white === side ? "pad.boardgame.tiebreak.colour.white" : "pad.boardgame.tiebreak.colour.black");
+}
+
 function buildHalf(view: PadHostView, state: BoardgameStateShape, side: Side, t: TFn): ScorebugHalf {
   const players = onFieldPlayers(view.squads, side);
-  const isWhite = whiteSideOf(state) === side;
-  const whiteFlag = isWhite ? { serving: true as const, servingLabel: t("pad.boardgame.scorebug.white") } : {};
+  const colour = colourWordOf(state, side, t);
+  const named = (name: string): WhoLine => ({ name: colour === null ? name : `${name} · ${colour}` });
   const who: WhoLine[] =
-    players.length > 0
-      ? players.map((member) => ({ name: nameOf(view, member.personId, t), ...whiteFlag }))
-      : [{ name: t(SIDE_LABEL[side]), ...whiteFlag }];
+    players.length > 0 ? players.map((member) => named(nameOf(view, member.personId, t))) : [named(t(SIDE_LABEL[side]))];
   // "live" only — a decisive result before the match starts, or after one
   // already decided it, is exactly the tap `decideResult`'s own phase guard
   // refuses. `withinBand` is always true today (RESULT_TYPE is band 0 in
@@ -382,15 +386,14 @@ function buildHalf(view: PadHostView, state: BoardgameStateShape, side: Side, t:
   };
 }
 
-/** "Colours tracked / No colours", plus the board number once a pairing card
- *  has named one. Two facts, the same "state what this fixture records"
- *  posture generic's own context line takes — but only ONE is unconditional
- *  here, because a board number is genuinely a team-match fact that most
- *  fixtures will never have. */
+/** "No colours" when the division plays without them, and the board number once a pairing card has named one. G9 #277:
+ *  "Colours tracked" is gone — with colours on, each half already names its colour (`buildHalf`), so the line said
+ *  nothing a scorer acts on. Empty when neither fact applies. */
 function buildContext(state: BoardgameStateShape, cfg: BoardgameCfgShape, t: TFn): string {
-  const colours = t(colorsOn(cfg) ? "pad.boardgame.context.colors" : "pad.boardgame.context.noColors");
-  if (state.board === undefined) return colours;
-  return `${colours} · ${t("pad.boardgame.context.board", { board: state.board })}`;
+  const parts: string[] = [];
+  if (!colorsOn(cfg)) parts.push(t("pad.boardgame.context.noColors"));
+  if (state.board !== undefined) parts.push(t("pad.boardgame.context.board", { board: state.board }));
+  return parts.join(" · ");
 }
 
 export function buildScorebug(view: PadHostView, t: TFn): ScorebugSpec {

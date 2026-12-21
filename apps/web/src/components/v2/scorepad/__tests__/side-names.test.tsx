@@ -98,6 +98,13 @@ function render(sportKey: string, rostered: Record<Side, boolean>, names: Record
 const wholeTexts = (html: string): string[] =>
   [...html.matchAll(/>([^<>]+)</g)].map((m) => m[1]!.replace(/&amp;/g, "&").trim()).filter((s) => s.length > 0);
 
+/** Whether any element says the side word: as its whole text, or as a word in it (chess's "Home · White"). Case-sensitive,
+ *  so a sentence's lower-case "home" is not the word. */
+const saysWord = (texts: readonly string[], word: string): boolean => {
+  const re = new RegExp(`(^|[^\\p{L}])${word}([^\\p{L}]|$)`, "u");
+  return texts.some((x) => re.test(x));
+};
+
 const BLANK: Record<Side, string> = { home: "", away: "" };
 const BOTH = { home: true, away: true };
 const NEITHER = { home: false, away: false };
@@ -106,7 +113,7 @@ const NEITHER = { home: false, away: false };
  *  Read off the render, never typed; the test below says which they are today. */
 const WORDLESS = SPORTS.filter((k) => {
   const texts = wholeTexts(render(k, BOTH, BLANK));
-  return !SIDES.some((s) => texts.includes(WORD[s]));
+  return !SIDES.some((s) => saysWord(texts, WORD[s]));
 });
 
 describe("every side with a name is called by it on the pad, in every sport (G9 #110)", () => {
@@ -125,7 +132,7 @@ describe("every side with a name is called by it on the pad, in every sport (G9 
         const texts = wholeTexts(render(sportKey, rostered));
         const which = `${sportKey} (home ${rostered.home ? "rostered" : "name-only"}, away ${rostered.away ? "rostered" : "name-only"})`;
         for (const s of SIDES) {
-          if (texts.includes(WORD[s])) faults.push(`${which}: an element reads "${WORD[s]}"`);
+          if (saysWord(texts, WORD[s])) faults.push(`${which}: an element reads "${WORD[s]}"`);
           if (!texts.some((x) => x.includes(NAMES[s]))) faults.push(`${which}: "${NAMES[s]}" is nowhere`);
           checked++;
         }
@@ -141,8 +148,8 @@ describe("every side with a name is called by it on the pad, in every sport (G9 
     for (const sportKey of SPORTS) {
       if (WORDLESS.includes(sportKey)) continue;
       const texts = wholeTexts(render(sportKey, BOTH, { home: "", away: NAMES.away }));
-      if (!texts.includes(WORD.home)) faults.push(`${sportKey}: no element reads "${WORD.home}"`);
-      if (texts.includes(WORD.away)) faults.push(`${sportKey}: an element reads "${WORD.away}" though away has a name`);
+      if (!saysWord(texts, WORD.home)) faults.push(`${sportKey}: no element reads "${WORD.home}"`);
+      if (saysWord(texts, WORD.away)) faults.push(`${sportKey}: an element reads "${WORD.away}" though away has a name`);
       if (!texts.some((x) => x.includes(NAMES.away))) faults.push(`${sportKey}: "${NAMES.away}" is nowhere`);
       checked++;
     }

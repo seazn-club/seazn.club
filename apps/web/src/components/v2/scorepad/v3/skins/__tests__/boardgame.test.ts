@@ -201,14 +201,15 @@ describe("resolvePhase", () => {
 // ---------------------------------------------------------------------------
 
 describe("buildScorebug — the halves", () => {
+  // Without colours, so the name line is the name alone (the colour on it is the next describe's, G9 #276).
   it("names the PEOPLE, not the sides, when a lineup exists", () => {
-    const spec = buildScorebug(view(), t);
+    const spec = buildScorebug(view({ cfg: NO_COLORS_CFG }), t);
     expect(spec.halves[0].who.map((w) => w.name)).toEqual(["Magnus Carlsen"]);
     expect(spec.halves[1].who.map((w) => w.name)).toEqual(["Hikaru Nakamura"]);
   });
 
   it("falls back to the side label rather than rendering an empty who line", () => {
-    const spec = buildScorebug(view({ lineups: EMPTY }), t);
+    const spec = buildScorebug(view({ cfg: NO_COLORS_CFG, lineups: EMPTY }), t);
     expect(spec.halves.map((h) => h.who.map((w) => w.name))).toEqual([
       ["scorepad.attribution.home"],
       ["scorepad.attribution.away"],
@@ -294,48 +295,52 @@ describe("buildScorebug — the halves", () => {
   });
 });
 
-describe("buildScorebug — the White indicator (led)", () => {
-  it("shows on HOME from the very first render when colours are on — init() defaults home to White, no pairing card needed", () => {
+describe("buildScorebug — the colour on the name line (G9 #276)", () => {
+  // The owner read "Home, Playing White" and "Away" on the two winner buttons: one colour said as a dot and a label nobody
+  // sees, the other said not at all. Each half now names its player and their colour, "Magnus Carlsen · White" and
+  // "Hikaru Nakamura · Black", once colours are known. The colour words are the dictionary's own.
+  const WHITE = "pad.boardgame.tiebreak.colour.white";
+  const BLACK = "pad.boardgame.tiebreak.colour.black";
+
+  it("names both colours from the very first render when colours are on — init() defaults home to White", () => {
     const spec = buildScorebug(view({ cfg: DEFAULT_CFG }), t);
-    expect(spec.halves[0].who[0]).toEqual({
-      name: "Magnus Carlsen",
-      serving: true,
-      servingLabel: "pad.boardgame.scorebug.white",
-    });
-    expect(spec.halves[1].who[0]).toEqual({ name: "Hikaru Nakamura" });
+    expect(spec.halves[0].who).toEqual([{ name: `Magnus Carlsen · ${WHITE}` }]);
+    expect(spec.halves[1].who).toEqual([{ name: `Hikaru Nakamura · ${BLACK}` }]);
   });
 
-  it("shows on NEITHER half when this division plays without colours", () => {
+  it("reads in the dictionary's words: 'Magnus Carlsen · White' and 'Hikaru Nakamura · Black'", () => {
+    const en: TFn = (key) => (uiEn as Record<string, string>)[key] ?? key;
+    const spec = buildScorebug(view({ cfg: DEFAULT_CFG }), en);
+    expect(spec.halves.map((h) => h.who[0]?.name)).toEqual([
+      `Magnus Carlsen · ${uiEn[WHITE]}`,
+      `Hikaru Nakamura · ${uiEn[BLACK]}`,
+    ]);
+  });
+
+  it("says no colour on either half when this division plays without colours", () => {
     const spec = buildScorebug(view({ cfg: NO_COLORS_CFG }), t);
-    expect(spec.halves.every((h) => h.who.every((w) => w.serving === undefined))).toBe(true);
+    expect(spec.halves.map((h) => h.who)).toEqual([[{ name: "Magnus Carlsen" }], [{ name: "Hikaru Nakamura" }]]);
   });
 
-  it("moves to AWAY once a pairing card names them White — reads the LIVE fold, not a frozen default", () => {
-    const v = view({ events: stream(pairing({ white: "A" })) });
-    const spec = buildScorebug(v, t);
-    expect(spec.halves[0].who[0]?.serving).toBeUndefined();
-    expect(spec.halves[1].who[0]).toEqual({
-      name: "Hikaru Nakamura",
-      serving: true,
-      servingLabel: "pad.boardgame.scorebug.white",
-    });
+  it("swaps once a pairing card names AWAY White — reads the LIVE fold, not a frozen default", () => {
+    const spec = buildScorebug(view({ events: stream(pairing({ white: "A" })) }), t);
+    expect(spec.halves.map((h) => h.who[0]?.name)).toEqual([`Magnus Carlsen · ${BLACK}`, `Hikaru Nakamura · ${WHITE}`]);
   });
 });
 
 describe("buildScorebug — the context line", () => {
-  it("states colours tracked, and nothing else before a board number is known", () => {
-    expect(buildScorebug(view({ cfg: DEFAULT_CFG }), t).context).toBe("pad.boardgame.context.colors");
+  // G9 #277: "Colours tracked" said nothing a scorer acts on and is gone; "No colours" stays, as does the board number.
+  it("says nothing before a board number is known when colours are on", () => {
+    expect(buildScorebug(view({ cfg: DEFAULT_CFG }), t).context).toBe("");
   });
 
   it("states no colours for a division that plays without them", () => {
     expect(buildScorebug(view({ cfg: NO_COLORS_CFG }), t).context).toBe("pad.boardgame.context.noColors");
   });
 
-  it("appends the board number once a pairing card names one", () => {
+  it("names the board once a pairing card names one", () => {
     const v = view({ events: stream(pairing({ board: 3 })) });
-    expect(buildScorebug(v, t).context).toBe(
-      'pad.boardgame.context.colors · pad.boardgame.context.board({"board":3})',
-    );
+    expect(buildScorebug(v, t).context).toBe('pad.boardgame.context.board({"board":3})');
   });
 });
 
