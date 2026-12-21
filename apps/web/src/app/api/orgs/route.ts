@@ -26,7 +26,7 @@ export async function POST(req: Request) {
     // re-price and send again, instead of creating the organisation on a bill
     // of its own and then refusing the attach.
     if (usecase) usecase.pinnedProrationDate(attachProrationDate);
-    const org = await createOrgForUser(user.id, name);
+    const org = await createOrgForUser(user.id, name, { source: "manual" });
     await setActiveOrgId(org.id);
     if (!usecase || !attachToGroupId) return org;
     try {

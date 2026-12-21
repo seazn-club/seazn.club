@@ -86,11 +86,11 @@ async function makeFundedClub(): Promise<{
   const payerId = await makeUser("Payer");
   const ownerId = await makeUser("ClubOwner");
   // The payer's own organisation carries the group they pay for.
-  const payerOrg = await createOrgForUser(payerId, `Payer Org ${uniq()}`);
+  const payerOrg = await createOrgForUser(payerId, `Payer Org ${uniq()}`, { source: "manual" });
   const groupId = await setOrgPlan(payerOrg.id, "pro");
   await sql`update subscriptions set owner_user_id = ${payerId} where id = ${groupId}`;
 
-  const club = await createOrgForUser(ownerId, `Funded Club ${uniq()}`);
+  const club = await createOrgForUser(ownerId, `Funded Club ${uniq()}`, { source: "manual" });
   await sql`update organizations set subscription_id = ${groupId} where id = ${club.id}`;
   const [row] = await sql<{ slug: string }[]>`
     select slug from organizations where id = ${club.id}`;

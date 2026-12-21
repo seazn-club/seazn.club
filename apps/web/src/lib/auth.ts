@@ -373,13 +373,13 @@ export async function createOrgForUser(
   userId: string,
   name: string,
   /** `source` is `organization_created`'s: "auto" when the org is provisioned without the person naming it. */
-  opts?: { revshareRefCode?: string | null; source?: "auto" | "manual" },
+  opts: { revshareRefCode?: string | null; source: "auto" | "manual" },
 ): Promise<Organization> {
   // Revshare affiliate attribution: every caller gets it from the rs_ref cookie
   // (consumed here whether or not it ends up stamped); an explicit value, even
   // null, overrides. Stamped on the new billing GROUP, first org only — below.
   const revshareRefCode =
-    opts?.revshareRefCode !== undefined ? opts.revshareRefCode : await consumeRevshareCookie();
+    opts.revshareRefCode !== undefined ? opts.revshareRefCode : await consumeRevshareCookie();
   // Readable slugs can collide when two same-named orgs sign up concurrently
   // (check-then-insert race) — retry past the unique index, then salt.
   let org: Organization | undefined;
@@ -455,7 +455,7 @@ export async function createOrgForUser(
       event: EVENTS.ORGANIZATION_CREATED,
       distinctId: userId,
       orgId: org.id,
-      properties: { source: opts?.source ?? "manual" },
+      properties: { source: opts.source },
     });
   }
   return org;

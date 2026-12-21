@@ -63,7 +63,7 @@ afterAll(async () => {
 describe.skipIf(!HAS_DB)("createOrgForUser — AI credit wallet bootstrap grant", () => {
   it("a freshly-created Community org has its monthly credits immediately (no 402 on first AI attempt)", async () => {
     const userId = await makeUser();
-    const org = await createOrgForUser(userId, "Fresh Org");
+    const org = await createOrgForUser(userId, "Fresh Org", { source: "manual" });
 
     const walletId = await walletIdFor(org.id);
     expect(await balance(walletId)).toBe(await communityRate());
@@ -71,7 +71,7 @@ describe.skipIf(!HAS_DB)("createOrgForUser — AI credit wallet bootstrap grant"
 
   it("the daily cron run in the same calendar month is a no-op for the bootstrap-granted wallet", async () => {
     const userId = await makeUser();
-    const org = await createOrgForUser(userId, "Fresh Org Two");
+    const org = await createOrgForUser(userId, "Fresh Org Two", { source: "manual" });
     const walletId = await walletIdFor(org.id);
     const flat = await communityRate();
     expect(await balance(walletId)).toBe(flat);

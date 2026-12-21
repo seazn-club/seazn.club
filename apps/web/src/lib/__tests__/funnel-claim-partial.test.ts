@@ -80,7 +80,7 @@ async function organiser(): Promise<{ userId: string; orgId: string; email: stri
   const email = address();
   const [u] = await sql<{ id: string }[]>`
     insert into users (email, display_name, email_verified) values (${email}, 'Partial Claimant', true) returning id`;
-  const org = await createOrgForUser(u!.id, `${RUN} org`);
+  const org = await createOrgForUser(u!.id, `${RUN} org`, { source: "manual" });
   return { userId: u!.id, orgId: org.id, email };
 }
 

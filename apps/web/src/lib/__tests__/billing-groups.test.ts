@@ -547,7 +547,7 @@ describe.skipIf(!HAS_DB)("the per-user cap and the per-group cap are different g
     // The per-USER cap is the only thing standing there.
     const { assertMayOwnAnotherOrg, createOrgForUser } = await import("@/lib/auth");
     await expect(assertMayOwnAnotherOrg(userId)).rejects.toBeInstanceOf(PaymentRequiredError);
-    await expect(createOrgForUser(userId, `Third ${s}`)).rejects.toBeInstanceOf(
+    await expect(createOrgForUser(userId, `Third ${s}`, { source: "manual" })).rejects.toBeInstanceOf(
       PaymentRequiredError,
     );
   });
@@ -681,12 +681,12 @@ describe.skipIf(!HAS_DB)("individual-per-org is the default (#212)", () => {
     const [{ id: userId }] = await sql<{ id: string }[]>`
       insert into users (email, display_name, email_verified)
       values (${`indiv-${s}@test.local`}, 'Indiv', true) returning id`;
-    const first = await createOrgForUser(userId, `First ${s}`);
+    const first = await createOrgForUser(userId, `First ${s}`, { source: "manual" });
     // Lift the per-user cap so creation is allowed (community caps at 1 org).
     await sql`update subscriptions set plan_key = 'pro'
                where id = (select subscription_id from organizations where id = ${first.id})`;
 
-    const second = await createOrgForUser(userId, `Second ${s}`);
+    const second = await createOrgForUser(userId, `Second ${s}`, { source: "manual" });
 
     const [f] = await sql<{ subscription_id: string }[]>`
       select subscription_id from organizations where id = ${first.id}`;

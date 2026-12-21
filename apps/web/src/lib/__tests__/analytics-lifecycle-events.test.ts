@@ -87,7 +87,7 @@ describe.skipIf(!HAS_DB)("organization_created", () => {
     const staff = await makeUser("org-created-staff");
     const target = await makeUser("org-created-target");
     await createSession(target.id, { impersonatedBy: staff.id });
-    await createOrgForUser(target.id, `Impersonated ${randomUUID().slice(0, 8)}`);
+    await createOrgForUser(target.id, `Impersonated ${randomUUID().slice(0, 8)}`, { source: "manual" });
     expect(sent("organization_created")).toEqual([]);
 
     /** One person's event: their new org's group, and how it came to be. */

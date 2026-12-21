@@ -5,7 +5,7 @@ const createOrgForUser = vi.fn<
 >(async (_u, name) => ({ id: "org-9", name, slug: "s" }));
 vi.mock("@/lib/auth", () => ({
   requireUser: vi.fn(async () => ({ id: "user-1" })),
-  createOrgForUser: (...a: [string, string]) => createOrgForUser(...a),
+  createOrgForUser: (...a: [string, string, unknown]) => createOrgForUser(...a),
   setActiveOrgId: vi.fn(async () => {}),
   getUserOrgs: vi.fn(async () => []),
 }));
@@ -56,10 +56,10 @@ it("eligible attachToGroupId → attach called, charged surfaced", async () => {
   expect(r.json.data!.attach).toEqual({ ok: true, charged: true });
 });
 
-it("creates the org with only the user and the name — no attribution argument", async () => {
+it("creates the org as manual, with no attribution argument", async () => {
   const r = await post({ name: "Plain" });
   expect(r.status).toBe(200);
-  expect(createOrgForUser).toHaveBeenCalledWith("user-1", "Plain");
+  expect(createOrgForUser).toHaveBeenCalledWith("user-1", "Plain", { source: "manual" });
 });
 
 it("attach failure → org still created standalone, reason surfaced (200)", async () => {

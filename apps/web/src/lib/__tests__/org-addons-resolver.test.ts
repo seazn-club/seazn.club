@@ -60,7 +60,7 @@ afterAll(async () => {
 describe.skipIf(!HAS_DB)("org_addons — additive cap resolver", () => {
   it("an active add-on lifts the cap by delta_each·qty and moves withinLimit", async () => {
     const userId = await makeUser();
-    const org = await createOrgForUser(userId, "Addon Org");
+    const org = await createOrgForUser(userId, "Addon Org", { source: "manual" });
     const walletId = await walletIdFor(org.id);
 
     expect(await getLimit(org.id, "members.max")).toBe(planBase);
@@ -76,7 +76,7 @@ describe.skipIf(!HAS_DB)("org_addons — additive cap resolver", () => {
 
   it("qty multiplies delta_each (qty=3, delta_each=1 => +3)", async () => {
     const userId = await makeUser();
-    const org = await createOrgForUser(userId, "Addon Qty Org");
+    const org = await createOrgForUser(userId, "Addon Qty Org", { source: "manual" });
     const walletId = await walletIdFor(org.id);
 
     await sql`
@@ -88,7 +88,7 @@ describe.skipIf(!HAS_DB)("org_addons — additive cap resolver", () => {
 
   it("a competition-scoped add-on lifts ONLY that comp, never the org-level cap", async () => {
     const userId = await makeUser();
-    const org = await createOrgForUser(userId, "Addon Comp Org");
+    const org = await createOrgForUser(userId, "Addon Comp Org", { source: "manual" });
     const walletId = await walletIdFor(org.id);
     const compId = randomUUID();
 
@@ -104,7 +104,7 @@ describe.skipIf(!HAS_DB)("org_addons — additive cap resolver", () => {
 
   it("a canceled add-on does NOT count (freeze-not-delete)", async () => {
     const userId = await makeUser();
-    const org = await createOrgForUser(userId, "Addon Canceled Org");
+    const org = await createOrgForUser(userId, "Addon Canceled Org", { source: "manual" });
     const walletId = await walletIdFor(org.id);
 
     await sql`
@@ -120,7 +120,7 @@ describe.skipIf(!HAS_DB)("org_addons — additive cap resolver", () => {
 
   it("a group-wide add-on (target_org_id IS NULL) lifts the org", async () => {
     const userId = await makeUser();
-    const org = await createOrgForUser(userId, "Addon Groupwide Org");
+    const org = await createOrgForUser(userId, "Addon Groupwide Org", { source: "manual" });
     const walletId = await walletIdFor(org.id);
 
     await sql`
@@ -132,7 +132,7 @@ describe.skipIf(!HAS_DB)("org_addons — additive cap resolver", () => {
 
   it("an unlimited (null-int) cap stays unlimited even with an add-on row present", async () => {
     const userId = await makeUser();
-    const org = await createOrgForUser(userId, "Addon Unlimited Org");
+    const org = await createOrgForUser(userId, "Addon Unlimited Org", { source: "manual" });
     const walletId = await walletIdFor(org.id);
 
     // The vehicle used to be `officials.per_fixture.max`, null on community

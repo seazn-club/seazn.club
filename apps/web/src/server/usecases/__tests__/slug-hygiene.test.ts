@@ -135,7 +135,7 @@ describe.skipIf(!HAS_DB)("slug hygiene (PROMPT-30)", () => {
         insert into users (email, display_name)
         values (${`slug-${randomUUID().slice(0, 8)}@test.local`}, 'Slug Tester')
         returning id`;
-      return createOrgForUser(id, name);
+      return createOrgForUser(id, name, { source: "manual" });
     };
     const suffix = randomUUID().slice(0, 6);
     const a = await mk(`Riverside ${suffix}`);
