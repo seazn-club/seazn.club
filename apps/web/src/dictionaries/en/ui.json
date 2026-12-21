@@ -2452,6 +2452,7 @@
   "persons.clearFilters": "Clear filters",
   "persons.added": "{name} was added.",
   "persons.added.find": "Find in the list",
+  "persons.renamed": "Name changed to {name}. This player is no longer on this page.",
   "persons.pager.label": "Pages of players",
   "persons.pager.range": "{from}–{to} of {total}",
   "persons.pager.prev": "Previous page",

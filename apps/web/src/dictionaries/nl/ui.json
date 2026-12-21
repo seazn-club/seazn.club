@@ -2452,6 +2452,7 @@
   "persons.clearFilters": "Filters wissen",
   "persons.added": "{name} is toegevoegd.",
   "persons.added.find": "Zoek in de lijst",
+  "persons.renamed": "De naam is nu {name}. Deze speler staat niet meer op deze pagina.",
   "persons.pager.label": "Pagina's met spelers",
   "persons.pager.range": "{from}–{to} van {total}",
   "persons.pager.prev": "Vorige pagina",

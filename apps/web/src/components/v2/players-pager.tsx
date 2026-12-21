@@ -22,8 +22,8 @@ export function PlayersPager({
   query: PlayersQuery;
   total: number;
   pages: number;
-  /** A link here is turning the page, in this window (not in a new tab). */
-  onPaged: () => void;
+  /** A link here is turning the page to this address, in this window (not in a new tab). */
+  onPaged: (href: string) => void;
 }) {
   const msg = useMsg();
   const locale = useLocaleOrDefault();
@@ -32,26 +32,37 @@ export function PlayersPager({
   const num = (n: number) => n.toLocaleString(locale);
   const to = (part: Partial<PlayersQuery>) => {
     const next = { ...query, ...part };
+    const href = playersHref(orgSlug, next);
     return {
-      href: playersHref(orgSlug, next),
+      href,
       // The panel moves the window to the top of the list itself; the router's own jump goes to the top of the page, above the add form.
       scroll: false,
       onNavigate: () => {
-        if (next.page !== query.page || next.per !== query.per) onPaged();
+        if (next.page !== query.page || next.per !== query.per) onPaged(href);
       },
     };
   };
-  /** Previous or Next, or a blank of the same size at that end, so the other buttons stay put. */
-  const step = (page: number, rel: "prev" | "next", icon: ReactNode) =>
-    page < 1 || page > pages ? (
-      <span aria-hidden="true" className={`${CELL} text-slate-300`}>
+  /** Previous or Next. At that end it is switched off, not taken away: whoever pressed Next into the last page still has the focus on it,
+   *  and the other buttons stay put. */
+  const step = (page: number, rel: "prev" | "next", icon: ReactNode) => {
+    const label = msg(`persons.pager.${rel}`);
+    return page < 1 || page > pages ? (
+      <Link
+        href={playersHref(orgSlug, query)}
+        onNavigate={(e) => e.preventDefault()}
+        data-nav-bar="off"
+        aria-disabled="true"
+        aria-label={label}
+        className={`${CELL} cursor-default text-slate-300`}
+      >
         {icon}
-      </span>
+      </Link>
     ) : (
-      <Link {...to({ page })} rel={rel} aria-label={msg(`persons.pager.${rel}`)} className={`${CELL} ${IDLE}`}>
+      <Link {...to({ page })} rel={rel} aria-label={label} className={`${CELL} ${IDLE}`}>
         {icon}
       </Link>
     );
+  };
 
   const from = (query.page - 1) * query.per + 1;
   return (
@@ -60,7 +71,7 @@ export function PlayersPager({
       data-testid="players-pager"
       className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 border-t border-purple-100 px-3 py-2 text-sm text-slate-600 sm:px-4"
     >
-      <p className="tabular-nums" data-testid="players-range">
+      <p role="status" data-testid="players-range" className="tabular-nums">
         {msg("persons.pager.range", { from: num(from), to: num(Math.min(total, query.page * query.per)), total: num(total) })}
       </p>
       <div className="flex items-center gap-1">

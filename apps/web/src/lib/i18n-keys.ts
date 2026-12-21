@@ -7708,6 +7708,7 @@ export type DictionaryKey =
   | "persons.pager.range"
   | "persons.rename"
   | "persons.rename.label"
+  | "persons.renamed"
   | "persons.search"
   | "persons.tableLabel"
   | "planActivated.body"

@@ -72,21 +72,32 @@ export function PersonsPanel({
   // nobody had been shown the consequences of.
   const [mergePair, setMergePair] = useState<{ survivor: Person; absorbed: Person } | null>(null);
 
-  // The list is in name order, so a player just added is usually on some other page.
-  const [added, setAdded] = useState<string | null>(null);
-
   const { orgSlug, query, total, pages, clubs } = list;
   const picky = query.club !== "" || query.added;
   const narrowed = picky || query.q !== "";
+  const address = playersHref(orgSlug, query);
+
+  /** A player this panel just added or renamed, who is not in front of the organiser: the list is in name order, one page of it. */
+  const [elsewhere, setElsewhere] = useState<{ how: "added" | "renamed"; name: string } | null>(null);
+  /** A rename that is saved, until the list answers and shows whether the player is still on this page. */
+  const [renamed, setRenamed] = useState<{ id: string; name: string } | null>(null);
+  const [shown, setShown] = useState({ persons, address });
+  if (shown.persons !== persons) {
+    setShown({ persons, address });
+    setRenamed(null);
+    if (renamed && !persons.some((p) => p.id === renamed.id)) setElsewhere({ how: "renamed", name: renamed.name });
+    else if (elsewhere?.how === "renamed" && shown.address !== address) setElsewhere(null);
+  }
 
   // A page turned from the pager starts at its first player. Only the pager does this: Back keeps the browser's own scroll position.
+  // `persons` changes with every answer, so a turn that something newer overtook is forgotten with the answer to that.
   const listTop = useRef<HTMLElement>(null);
-  const paged = useRef(false);
+  const turningTo = useRef<string | null>(null);
   useEffect(() => {
-    if (!paged.current) return;
-    paged.current = false;
-    listTop.current?.scrollIntoView({ block: "start" });
-  }, [query.page, query.per]);
+    const landed = turningTo.current === address;
+    turningTo.current = null;
+    if (landed) listTop.current?.scrollIntoView({ block: "start" });
+  }, [persons, address]);
 
   const fail = (err: unknown) => setError(err instanceof Error ? err.message : "Failed");
 
@@ -111,7 +122,8 @@ export function PersonsPanel({
   async function saveName(personId: string, full_name: string): Promise<boolean> {
     setError(null);
     try {
-      await apiV1(`/api/v1/persons/${personId}`, { method: "PATCH", json: { full_name } });
+      const person = await apiV1<Person>(`/api/v1/persons/${personId}`, { method: "PATCH", json: { full_name } });
+      setRenamed({ id: personId, name: person.full_name });
       router.refresh();
       return true;
     } catch (err) {
@@ -131,12 +143,12 @@ export function PersonsPanel({
           busy={busy}
           onSubmit={(payload, photo) =>
             run(async () => {
-              setAdded(null);
+              setElsewhere(null);
               const person = await apiV1<Person>("/api/v1/persons", {
                 method: "POST",
                 json: payload,
               });
-              setAdded(person.full_name);
+              setElsewhere({ how: "added", name: person.full_name });
               if (photo) await uploadPersonPhoto(person.id, photo);
             })
           }
@@ -146,17 +158,20 @@ export function PersonsPanel({
       {error && (
         <p className="rounded-md bg-red-50 px-3 py-2 text-sm text-red-600">{error}</p>
       )}
-      {added !== null && (
+      {elsewhere && (
         <p
           role="status"
-          data-testid="player-added"
-          className="flex flex-wrap items-center gap-x-3 rounded-md bg-emerald-50 px-3 text-sm text-emerald-800"
+          data-testid={`player-${elsewhere.how}`}
+          // A rename happens at the row, which can be a long way down from here, so its line follows the window.
+          className={`flex flex-wrap items-center gap-x-3 rounded-md bg-emerald-50 px-3 text-sm text-emerald-800 ${
+            elsewhere.how === "renamed" ? "sticky top-16 z-10 shadow-sm ring-1 ring-emerald-200" : ""
+          }`}
         >
-          <span className="min-w-0 break-words py-2">{msg("persons.added", { name: added })}</span>
+          <span className="min-w-0 break-words py-2">{msg(`persons.${elsewhere.how}`, { name: elsewhere.name })}</span>
           <Link
-            href={playersHref(orgSlug, { q: added })}
+            href={playersHref(orgSlug, { q: elsewhere.name })}
             scroll={false}
-            onNavigate={() => setAdded(null)}
+            onNavigate={() => setElsewhere(null)}
             className="inline-flex min-h-11 items-center font-medium underline"
           >
             {msg("persons.added.find")}
@@ -381,8 +396,8 @@ export function PersonsPanel({
               query={query}
               total={total}
               pages={pages}
-              onPaged={() => {
-                paged.current = true;
+              onPaged={(href) => {
+                turningTo.current = href;
               }}
             />
           </section>

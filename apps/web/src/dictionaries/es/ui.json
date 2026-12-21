@@ -2452,6 +2452,7 @@
   "persons.clearFilters": "Quitar filtros",
   "persons.added": "{name} se ha añadido.",
   "persons.added.find": "Buscar en la lista",
+  "persons.renamed": "El nombre es ahora {name}. Este jugador ya no está en esta página.",
   "persons.pager.label": "Páginas de jugadores",
   "persons.pager.range": "{from}–{to} de {total}",
   "persons.pager.prev": "Página anterior",

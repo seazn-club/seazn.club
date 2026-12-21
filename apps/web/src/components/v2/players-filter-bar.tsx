@@ -5,7 +5,8 @@ import { useEffect, useRef, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { Check, LoaderCircle, Search } from "lucide-react";
 import { useLocaleOrDefault, useMsg, useMsgPlural } from "@/components/i18n/dict-provider";
-import { PLAYERS_SEARCH_MAX, playersHref, type PlayersFilters, type PlayersQuery } from "@/lib/players-list";
+import { navTargetOf } from "@/components/nav-progress";
+import { PLAYERS_SEARCH_MAX, playersHref, playersQueryOf, type PlayersFilters, type PlayersQuery } from "@/lib/players-list";
 
 /** How long the typing has to stop before the search is asked for. */
 const TYPING_PAUSE_MS = 300;
@@ -14,11 +15,35 @@ const TYPING_PAUSE_MS = 300;
 const filtersOf = ({ q, club, added }: PlayersFilters): PlayersFilters => ({ q, club, added });
 
 /**
+ * The address a click takes this window to, or null: not a link, or one that opens somewhere else. A link to the page already on screen
+ * counts, because the router goes there too, and drops a search that was on its way.
+ */
+function linkTaken(e: MouseEvent): URL | null {
+  const a = (e.target as Element | null)?.closest?.("a[href]") as HTMLAnchorElement | null | undefined;
+  if (!a || e.defaultPrevented) return null;
+  const anchor = {
+    href: a.href,
+    target: a.getAttribute("target"),
+    download: a.getAttribute("download"),
+    navBar: a.getAttribute("data-nav-bar"),
+  };
+  // `navTargetOf` answers null for the page the window is on, so it is asked from an address nothing links to.
+  return navTargetOf(anchor, `${window.location.origin}/?elsewhere`, e) === null ? null : new URL(a.href);
+}
+
+/** The list an address shows, as `playersHref` writes it. The navigation's Directory link leaves the tab out, for one. */
+const listAt = (orgSlug: string, url: { search: string }) =>
+  playersHref(orgSlug, playersQueryOf(Object.fromEntries(new URLSearchParams(url.search))));
+
+/**
  * The filters as the organiser has them, which runs ahead of the filters the list on screen was made with.
  *
- * Two things can change the applied filters: an answer to something asked here, and somebody else (Back, a Clear search link, a page
- * turned while a search was on its way). The first must NOT touch the box, because the organiser may have typed on in the meantime;
- * the second must. `asked` is how they are told apart: the addresses asked for here that have not been answered.
+ * Two things can change the applied filters: an answer to something asked here, and anything else (Back, a link, a club deleted since).
+ * The first must NOT touch the box, because the organiser may have typed on while it was on its way; the second must. `asked` is how
+ * they are told apart: the addresses asked for here that have not been answered.
+ *
+ * The router keeps only the newest navigation. So a search must not go out over a link that was clicked after the typing, and one
+ * already on its way when a link is clicked is never answered: a click drops both (`drop`).
  *
  * `applied` is a new object with every answer from the server, and only then.
  */
@@ -29,25 +54,31 @@ function usePlayersFilters(orgSlug: string, applied: PlayersQuery) {
   /** Typed since the last ask. */
   const [unsent, setUnsent] = useState(false);
   const [asked, setAsked] = useState<string[]>([]);
+  /** The page size a search keeps: the one on screen, or the one a link has just asked for. */
+  const [per, setPer] = useState(applied.per);
 
   // An address without its page and page size is the filters' identity.
   const hrefOf = (filters: PlayersFilters) => playersHref(orgSlug, filtersOf(filters));
   const [answered, setAnswered] = useState(applied);
   if (answered !== applied) {
     setAnswered(applied);
+    setPer(applied.per);
     const mine = asked.lastIndexOf(hrefOf(applied));
     if (mine >= 0) {
       // Whatever was asked for before it was overtaken, and is never answered.
       setAsked(asked.slice(mine + 1));
-    } else if (playersHref(orgSlug, answered) !== playersHref(orgSlug, applied)) {
+    } else if (asked.length > 0 || playersHref(orgSlug, answered) !== playersHref(orgSlug, applied)) {
       setAsked([]);
       setDraft({ ...filtersOf(applied), ...(unsent ? { q: draft.q } : {}) });
     }
   }
 
   const pause = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
-  /** The history entry this bar's typing made. While the window is still on it, more typing replaces it: one search is one Back. */
-  const typedEntry = useRef<string | null>(null);
+  /** The history entry this bar's typing made: the addresses it has held, and the list behind it. More typing replaces it, so one search
+   *  is one Back. Null once anything else has moved the window. */
+  const typedEntry = useRef<{ held: string[]; behind: string } | null>(null);
+  /** The next `popstate` is this bar's own step back. */
+  const steppingBack = useRef(false);
 
   function ask(next: PlayersFilters, how: "typed" | "picked") {
     clearTimeout(pause.current);
@@ -55,12 +86,22 @@ function usePlayersFilters(orgSlug: string, applied: PlayersQuery) {
     setDraft(next);
     // Where the list already is, or is already on its way to.
     if (hrefOf(next) === (asked.at(-1) ?? hrefOf(applied))) return;
-    const href = playersHref(orgSlug, { ...next, per: applied.per });
-    const replace = how === "typed" && window.location.pathname + window.location.search === typedEntry.current;
-    typedEntry.current = how === "typed" ? href : null;
     setAsked([...asked, hrefOf(next)]);
+    const href = playersHref(orgSlug, { ...next, per });
+    const here = window.location.pathname + window.location.search;
+    const own = how === "typed" && typedEntry.current?.held.includes(here) ? typedEntry.current : null;
+    if (own?.behind === href) {
+      // Typed, then cleared. Replacing the entry would leave two of the same list in a row, and a Back press that does nothing.
+      typedEntry.current = null;
+      steppingBack.current = true;
+      router.back();
+      return;
+    }
+    if (how === "picked") typedEntry.current = null;
+    else if (own) own.held.push(href);
+    else typedEntry.current = { held: [href], behind: listAt(orgSlug, window.location) };
     startLoading(() => {
-      if (replace) router.replace(href, { scroll: false });
+      if (own) router.replace(href, { scroll: false });
       else router.push(href, { scroll: false });
     });
   }
@@ -71,17 +112,34 @@ function usePlayersFilters(orgSlug: string, applied: PlayersQuery) {
     latestSearch.current = searchNow;
   });
 
-  // Back or Forward drops a search that had not gone out yet, so it cannot fire over the page it lands on.
   useEffect(() => {
     const drop = () => {
       clearTimeout(pause.current);
+      typedEntry.current = null;
       setUnsent(false);
       setAsked([]);
       setDraft(filtersOf(applied));
     };
-    window.addEventListener("popstate", drop);
-    return () => window.removeEventListener("popstate", drop);
-  }, [applied]);
+    const onPopState = () => {
+      if (steppingBack.current) steppingBack.current = false;
+      else drop();
+    };
+    const onClick = (e: MouseEvent) => {
+      const to = linkTaken(e);
+      if (!to) return;
+      drop();
+      if ((to.pathname + to.search).startsWith(playersHref(orgSlug, {}))) {
+        setPer(playersQueryOf(Object.fromEntries(to.searchParams)).per);
+      }
+    };
+    window.addEventListener("popstate", onPopState);
+    // Capture: a Link has prevented the click's default by the time it bubbles up here.
+    window.addEventListener("click", onClick, true);
+    return () => {
+      window.removeEventListener("popstate", onPopState);
+      window.removeEventListener("click", onClick, true);
+    };
+  }, [orgSlug, applied]);
   useEffect(() => () => clearTimeout(pause.current), []);
 
   return {

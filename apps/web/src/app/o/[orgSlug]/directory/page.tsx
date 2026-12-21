@@ -118,13 +118,21 @@ const toDupPerson = (p: {
 async function PlayersTab({ ui, page, orgSlug, search }: { ui: Dict; page: PageAuth; orgSlug: string; search: DirectorySearch }) {
   const { auth, canEdit } = page;
   const asked = playersQueryOf(search);
-  const clubs = await listClubs(auth);
-  // An address can name a club this org does not have (deleted since, or mistyped). That filters nothing, and the filter then says so.
-  const club = clubs.some((c) => c.id === asked.club) ? asked.club : "";
-  const [found, { items: duplicates }] = await Promise.all([
-    listPersonsForConsole(auth, { q: asked.q, clubId: club || null, addedRecently: asked.added, page: asked.page, per: asked.per }),
-    listDuplicateCandidates(auth, {}),
-  ]);
+  const clubsRead = listClubs(auth);
+  const findPlayers = async () => {
+    // An address can name a club this org does not have (deleted since, or mistyped). That filters nothing, and the filter then says so.
+    // Only an address with a club waits for the clubs.
+    const club = asked.club !== "" && (await clubsRead).some((c) => c.id === asked.club) ? asked.club : "";
+    const found = await listPersonsForConsole(auth, {
+      q: asked.q,
+      clubId: club || null,
+      addedRecently: asked.added,
+      page: asked.page,
+      per: asked.per,
+    });
+    return { club, found };
+  };
+  const [clubs, { club, found }, { items: duplicates }] = await Promise.all([clubsRead, findPlayers(), listDuplicateCandidates(auth, {})]);
   const storageBase = `${process.env.NEXT_PUBLIC_SUPABASE_URL ?? ""}/storage/v1/object/public/assets`;
   return (
     <div className="space-y-4">

@@ -1,7 +1,9 @@
 // The Players tab under a page of results: the pager's links, and what an empty list says. Rendered through the real panel; hrefs are
 // typed out here, not built with the panel's own builder. Sport: not applicable.
-import { describe, expect, it, vi } from "vitest";
+import type { ReactElement, ReactNode } from "react";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";
+import { propsOf, renderIsland, textOf, walk } from "@/components/__tests__/_hook-harness";
 import { DictProvider } from "@/components/i18n/dict-provider";
 import { PersonsPanel } from "@/components/v2/persons-panel";
 import type { PlayersQuery } from "@/lib/players-list";
@@ -9,6 +11,8 @@ import type { Locale } from "@/lib/i18n-constants";
 import en from "@/dictionaries/en/ui.json";
 import nl from "@/dictionaries/nl/ui.json";
 
+const api = vi.hoisted(() => vi.fn());
+vi.mock("@/lib/client-v1", async (original) => ({ ...(await original<typeof import("@/lib/client-v1")>()), apiV1: api }));
 vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: vi.fn(), push: vi.fn(), replace: vi.fn() }) }));
 
 const BASE = "/o/riverside/directory?tab=players";
@@ -67,10 +71,21 @@ describe("the Players pager", () => {
     expect(pager).toMatch(/^<nav[^>]*aria-label="[^"]+"/);
   });
 
-  it("has no way back from the first page and none on from the last", () => {
-    const names = (page: number) => linksOf(pagerOf(render({ rows: 10, total: 60, pages: 3, query: { page } }))!).map(([name]) => name);
-    expect([names(1).includes("Previous page"), names(1).includes("Next page")]).toEqual([false, true]);
-    expect([names(3).includes("Previous page"), names(3).includes("Next page")]).toEqual([true, false]);
+  it("switches Previous off on the first page and Next off on the last, without taking the control away from under the focus", () => {
+    const off = (page: number) => {
+      const arrows = pagerOf(render({ rows: 10, total: 60, pages: 3, query: { page } }))!.match(/<a [^>]*aria-label="(?:Previous|Next) page"[^>]*>/g)!;
+      expect(arrows, "both are there on every page").toHaveLength(2);
+      return arrows.map((a) => a.includes('aria-disabled="true"'));
+    };
+    expect([off(1), off(2), off(3)]).toEqual([
+      [true, false],
+      [false, false],
+      [false, true],
+    ]);
+  });
+
+  it("says the new range politely", () => {
+    expect(pagerOf(render({ rows: 25, total: 60, pages: 3 }))).toMatch(/<p[^>]*role="status"[^>]*data-testid="players-range"[^>]*>1–25 of 60</);
   });
 
   it("writes its numbers the reader's way", () => {
@@ -107,5 +122,81 @@ describe("an empty Players list", () => {
     expect(html).not.toContain('role="search"');
     expect(linksOf(html)).toEqual([]);
     expect(render({ rows: 1, total: 1, pages: 1 }), "the pair: one player brings the search").toContain('role="search"');
+  });
+});
+
+/** The panel with its state, driven without a DOM: a rename from a row, a page turned, and the answers that follow. */
+function drive(rows: number[], first: Partial<PlayersQuery> = {}) {
+  const propsFor = (ids: number[], q: Partial<PlayersQuery>) => ({
+    persons: ids.map(person),
+    storageBase: "",
+    canEdit: true,
+    list: {
+      orgSlug: "riverside",
+      query: { q: "", club: "", added: false, page: 1, per: 25, ...q },
+      total: 230,
+      pages: 10,
+      clubs: [],
+    },
+  });
+  const island = renderIsland(PersonsPanel, propsFor(rows, first));
+  const find = (test: (props: Record<string, unknown>) => boolean): ReactElement | undefined => island.tree().find((el) => test(propsOf(el)));
+  const scrolled = vi.fn();
+  (propsOf(find((p) => typeof p.className === "string" && p.className.includes("scroll-mt-"))!).ref as { current: unknown }).current = { scrollIntoView: scrolled };
+  return {
+    scrolled,
+    answer: (ids: number[], q: Partial<PlayersQuery> = {}) => island.rerender(propsFor(ids, q)),
+    rename: (id: number, to: string) => {
+      const columns = propsOf(find((p) => Array.isArray(p.columns))!).columns as { key: string; render: (p: unknown) => ReactNode }[];
+      const cell = walk(columns.find((c) => c.key === "player")!.render(person(id))).find((el) => "onRename" in propsOf(el))!;
+      return (propsOf(cell).onRename as (next: string) => Promise<boolean>)(to);
+    },
+    turnTo: (href: string) => (propsOf(find((p) => typeof p.onPaged === "function")!).onPaged as (href: string) => void)(href),
+    notice: () => {
+      const el = find((p) => typeof p["data-testid"] === "string" && (p["data-testid"] as string).startsWith("player-"));
+      return el && { text: textOf(el), href: propsOf(walk(el).find((x) => "href" in propsOf(x))!).href };
+    },
+  };
+}
+
+describe("a rename", () => {
+  beforeEach(() => {
+    api.mockReset().mockImplementation(async (_url: string, init: { json: { full_name: string } }) => ({ full_name: init.json.full_name }));
+  });
+
+  it("that takes the player off the page says so, and links to them; the line goes when the organiser moves on", async () => {
+    const panel = drive([1, 2, 3], { q: "Player" });
+    expect(await panel.rename(2, "Zed Okafor")).toBe(true);
+    expect(panel.notice(), "not before the list has answered").toBeUndefined();
+    panel.answer([1, 3], { q: "Player" });
+    expect(panel.notice()!.text).toContain("Name changed to Zed Okafor.");
+    expect(panel.notice()!.href).toBe(`${BASE}&q=Zed+Okafor`);
+    panel.answer([1, 3], { q: "Player" });
+    expect(panel.notice(), "a refresh of the same page keeps it").toBeDefined();
+    panel.answer([4, 5], { page: 2 });
+    expect(panel.notice()).toBeUndefined();
+  });
+
+  it("that leaves the player on the page says nothing, then or on the next page", async () => {
+    const panel = drive([1, 2, 3]);
+    await panel.rename(2, "Player 2b");
+    panel.answer([1, 2, 3]);
+    expect(panel.notice()).toBeUndefined();
+    panel.answer([4, 5, 6], { page: 2 });
+    expect(panel.notice()).toBeUndefined();
+  });
+});
+
+describe("a page turned from the pager", () => {
+  it("shows its first player; one overtaken by a search does not leave the next Back scrolling", () => {
+    const panel = drive([1]);
+    panel.turnTo(`${BASE}&page=2`);
+    panel.answer([2], { page: 2 });
+    expect(panel.scrolled).toHaveBeenCalledTimes(1);
+
+    panel.turnTo(`${BASE}&page=3`);
+    panel.answer([9], { q: "ada" }); // a search asked for a moment later wins
+    panel.answer([2], { page: 2 }); // Back
+    expect(panel.scrolled, "only the page that was turned").toHaveBeenCalledTimes(1);
   });
 });
