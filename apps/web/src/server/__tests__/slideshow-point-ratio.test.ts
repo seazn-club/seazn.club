@@ -277,8 +277,8 @@ describe("W2d T17 fix 1: the standings slide prints the public table's points an
 // RBG §3.4 (lines 343-344): "OT and GWS decisions both land in OTW/OTL" — IIHF's W and L are regulation only. The slide
 // used to print P · W · D · L for every table, so a hockey board folded its overtime wins into W. Rows come from the
 // engine's producers (`stored-table-rows`), the expected counts from the rulebook. Export review I2 (2026-10-28, round 2):
-// the board's D is the public table's — D exactly when a row of the table holds a draw; RBG §3.4 line 343 is
-// "GP · W · OTW · OTL · L", no D.
+// the board's D is the public table's — P2 #218: D wherever the stage can reach a draw (its rules' `reachable`), from the
+// first table on; RBG §3.4 line 343 is "GP · W · OTW · OTL · L", no D.
 describe("W2d follow-up m8: the standings slide prints IIHF's W · OTW · OTL · L, and every other table as before", () => {
   const IDS = ["h1", "h2", "h3", "h4", "h5", "h6"] as const;
   const NAMES: Record<string, string> = { h1: "Ash", h2: "Birch", h3: "Cedar", h4: "Dogwood", h5: "Elm", h6: "Fir" };
@@ -314,7 +314,7 @@ describe("W2d follow-up m8: the standings slide prints IIHF's W · OTW · OTL ·
     expect(byName(plain)["Ash"], "the folded W counts all three wins").toEqual({ played: "5", won: "3", lost: "2" });
   });
 
-  it("every shipped sport and declared cfg × {no draw yet, a draw recorded where the stage can reach one}: the slide's columns are the public table's — P · W · L, D exactly when a row holds a draw — nothing folds, each cell the stored count; except IIHF's split", async () => {
+  it("every shipped sport and declared cfg × {no draw yet, a draw recorded where the stage can reach one}: the slide's columns are the public table's — P · W · L, D exactly when the stage can reach a draw (P2 #218) — nothing folds, each cell the stored count; except IIHF's split", async () => {
     let plain = 0;
     let split = 0;
     let withD = 0;
@@ -340,20 +340,19 @@ describe("W2d follow-up m8: the standings slide prints IIHF's W · OTW · OTL ·
         }
         for (const [state, rows] of [["no draw yet", snapshotRows], ...(canDraw ? [["a draw recorded", withDraw] as const] : [])] as const) {
           const slide = await slideOf({ doc, rows: rows.map(engineRow) }, doc, { sport_key: m.key, module_version: m.version });
-          const drawOnTable = rows.some((r) => r.drawn > 0);
-          const keys = drawOnTable ? (["played", "won", "drawn", "lost"] as const) : (["played", "won", "lost"] as const);
+          const keys = canDraw ? (["played", "won", "drawn", "lost"] as const) : (["played", "won", "lost"] as const);
           expect(slide.columns, `${label} ${state}`).toEqual(keys.map((key) => ({ key })));
           expect(slide.rows.map((r) => r.results), `${label} ${state}`).toEqual(rows.map((r) => keys.map((k) => String(r[k]))));
           plain++;
-          if (drawOnTable) withD++;
+          if (canDraw) withD++;
           else withoutD++;
         }
       }
     }
     expect(split, "anti-vacuity: IIHF cfgs").toBeGreaterThan(0);
     expect(plain, "anti-vacuity: every other sport's cfgs").toBeGreaterThan(builtinModules.length - 1);
-    expect(withD, "anti-vacuity: boards holding a draw").toBeGreaterThan(0);
-    expect(withoutD, "anti-vacuity: boards holding none").toBeGreaterThan(0);
+    expect(withD, "anti-vacuity: boards whose stage can draw (D, with or without one recorded)").toBeGreaterThan(0);
+    expect(withoutD, "anti-vacuity: boards whose stage cannot draw (no D)").toBeGreaterThan(0);
   });
 });
 

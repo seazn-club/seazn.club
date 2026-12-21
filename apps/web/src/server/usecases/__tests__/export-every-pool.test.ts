@@ -334,9 +334,10 @@ describe.skipIf(!HAS_DB)("X-SF-3 the standings export prints every pool — a gr
     expect(printed(withEmpty)[1], "RULING: an empty group prints its heading and header row, never skipped").toEqual({ heading: caption(GROUPS, b.key), rows: [] });
     expect(withEmpty.sections[1]!.table!.columns.slice(0, 2), "B's header row is printed").toEqual(["#", t(EN, "table.team")]);
     // Review m3 (and round 2): B's header is the public table's over the same rows — none — exactly: no metric any row
-    // carries, and no D, since no row holds a draw.
+    // carries, and D exactly when the stage can reach a draw (P2 #218: from the first table on, not at the first draw).
     const emptyPublic = publicHeader(renderPublic(pub.stage, [], s));
-    expect(emptyPublic, "premise: the public table over no rows shows no D").not.toContain(t(EN, "table.abbr.drawn"));
+    const canDraw = (pub.stage.table_rules as { reachable?: readonly string[] } | null)?.reachable?.includes("draw") === true;
+    expect(emptyPublic.includes(t(EN, "table.abbr.drawn")), "premise: the public table over no rows shows D exactly when the stage can draw").toBe(canDraw);
     expect(withEmpty.sections[1]!.table!.columns.slice(2), "B's header: the public table's").toEqual(emptyPublic);
   });
 
@@ -529,13 +530,13 @@ async function exportBesidePublic(s: Scene) {
 }
 
 describe.skipIf(!HAS_DB)("export review I2 — the export prints D exactly as the public table decides, every sport and table kind", () => {
-  it("every shipped sport × league, group, Swiss × {no draw yet, a draw recorded where the stage can reach one}: each table's result columns are the public table's over its rows, D exactly on the table holding the draw (counted)", async () => {
+  it("every shipped sport × league, group, Swiss × {no draw yet, a draw recorded where the stage can reach one}: each table's result columns are the public table's over its rows, D exactly where the stage can reach a draw (P2 #218, counted)", async () => {
     const D = t(EN, "table.abbr.drawn");
     let checked = 0;
     let expected = 0;
     let dIncluded = 0;
     let dExcluded = 0;
-    let splitStages = 0;
+    let dBeforeAnyDraw = 0;
     for (const m of builtinModules) {
       for (const kind of SWEEP_KINDS) {
         const s = await walkoverTable(m, kind);
@@ -560,22 +561,20 @@ describe.skipIf(!HAS_DB)("export review I2 — the export prints D exactly as th
           }
           expected += TABLES_OF[kind];
           const { stage, pairs } = await exportBesidePublic(s);
-          const withD: boolean[] = [];
           for (const [i, { section, pub }] of pairs.entries()) {
             const label = `${m.key} ${kind} ${state} (table ${i + 1})`;
             const seen = resultSlice(publicHeader(renderPublic(stage, pub.rows, s, m.metrics)));
             const exported = resultSlice(section.table!.columns, 2);
             // One rule: the public table's over the same rows.
             expect(exported, `${label}: the public table's result columns`).toEqual(seen);
-            // And the rule itself, from the scene, not the code: D stands on the table a draw was recorded in, and only there.
-            const holdsDraw = state === "a draw recorded" && i === 0;
-            expect(exported.includes(D), `${label}: D exactly on the table holding the draw`).toBe(holdsDraw);
-            withD.push(holdsDraw);
-            if (holdsDraw) dIncluded++;
+            // And the rule itself, from the stage's declaration, not the code: P2 #218, D on every table of a stage that can
+            // reach a draw, from the first table on (no draw yet as well as after one), and on none of a stage that cannot.
+            expect(exported.includes(D), `${label}: D exactly where the stage can draw`).toBe(canDraw);
+            if (canDraw) dIncluded++;
             else dExcluded++;
+            if (canDraw && state === "no draw yet") dBeforeAnyDraw++;
             checked++;
           }
-          if (kind === "group" && withD.join() === "true,false") splitStages++;
         }
       }
     }
@@ -583,10 +582,10 @@ describe.skipIf(!HAS_DB)("export review I2 — the export prints D exactly as th
     expect(checked, "at least every sport's no-draw tables").toBeGreaterThanOrEqual(builtinModules.length * 4);
     expect(dIncluded, "tables printing D").toBeGreaterThan(0);
     expect(dExcluded, "tables printing no D").toBeGreaterThan(0);
-    expect(splitStages, "group stages whose pools differ: D on A, none on B").toBeGreaterThan(0);
+    expect(dBeforeAnyDraw, "tables printing D before any draw is recorded (the shape does not change mid-event)").toBeGreaterThan(0);
   }, 240_000);
 
-  it("football, 2 groups, played: group A's match ends 0-0, group B's 1-0 — A prints D and B does not, on the export and both boards, exactly as the public page", async () => {
+  it("football, 2 groups, played: group A's match ends 0-0, group B's 1-0 — both print D (P2 #218: the stage can draw), on the export and both boards, exactly as the public page", async () => {
     // single-sport: football is a sport whose group match can end level, played through its own events (the real
     // producer); the every-sport sweep above covers the rest.
     const s = await scene({ sport: "football", variant: "11-a-side", entrants: 8, stages: [groupStage(2)] as CreateStages });
@@ -612,11 +611,11 @@ describe.skipIf(!HAS_DB)("export review I2 — the export prints D exactly as th
     expect(pairs.map((x) => x.section.heading), "premise: A then B").toEqual([caption(GROUPS, "A"), caption(GROUPS, "B")]);
     const football = builtinModules.find((x) => x.key === "football")!;
     const seen = pairs.map(({ pub }) => resultSlice(publicHeader(renderPublic(stage, pub.rows, s, football.metrics))));
-    // The public page, as a visitor reads it: D over A's table, none over B's.
-    expect(seen.map((h) => h.includes(D)), "premise: the public page prints D on A only").toEqual([true, false]);
+    // The public page, as a visitor reads it: D over both tables, B's holding no draw (P2 #218: a stage that can draw shows D from the start).
+    expect(seen.map((h) => h.includes(D)), "premise: the public page prints D on A and on B").toEqual([true, true]);
     expect(pairs.map(({ section }) => resultSlice(section.table!.columns, 2)), "the export: each group's public result columns").toEqual(seen);
 
-    // Both boards (the organiser's slideshow and the public kiosk): one standings slide per group, D on A's only.
+    // Both boards (the organiser's slideshow and the public kiosk): one standings slide per group, D on each as the public page.
     const data = await getPublicDivision(...s.slugs);
     if (data === null) throw new Error("premise: the public read serves the division");
     const boards = {

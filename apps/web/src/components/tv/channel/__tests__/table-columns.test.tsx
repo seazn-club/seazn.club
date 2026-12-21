@@ -411,13 +411,13 @@ describe("the scene prints the builder's columns in the public table's own order
     }
   });
 
-  it("D is printed exactly as the public table prints it: never for set sports and IIHF, for football once a draw is on the table", async () => {
+  it("D is printed exactly as the public table prints it: never for set sports and IIHF, for football from the start (P2 #218: its league can draw)", async () => {
     const labels = WORDS;
     const cases = [
       { sport: "badminton", variant: "bwf", rows: decided, want: [labels.played, labels.won, labels.lost] },
       { sport: "volleyball", variant: Object.keys(builtinModules.find((m) => m.key === "volleyball")!.variants)[0]!, rows: decided, want: [labels.played, labels.won, labels.lost] },
       { sport: "icehockey", variant: "iihf", rows: decided, want: [labels.played, labels.won, labels.otw, labels.otl, labels.lost] },
-      { sport: "football", variant: "11-a-side", rows: decided, want: [labels.played, labels.won, labels.lost] },
+      { sport: "football", variant: "11-a-side", rows: decided, want: [labels.played, labels.won, labels.drawn, labels.lost] },
       { sport: "football", variant: "11-a-side", rows: withDraw, want: [labels.played, labels.won, labels.drawn, labels.lost] },
     ];
     let checked = 0;
@@ -431,7 +431,7 @@ describe("the scene prints the builder's columns in the public table's own order
       const rows = rowsOf(html);
       expect(rows, `${c.sport}: a row per entrant`).toHaveLength(NAMES.length);
       for (const r of rows) expect(r.length, `${c.sport}: a cell under every header`).toBe(headerOf(html).length);
-      expect(headerOf(html).some((h) => h.text === labels.drawn), `${c.sport}: D exactly when a row holds a draw`).toBe(c.rows.some((r) => r.drawn > 0));
+      expect(headerOf(html).some((h) => h.text === labels.drawn), `${c.sport}: D exactly when the sport's league can draw`).toBe(c.sport === "football");
       checked++;
     }
     expect(checked).toBe(5);

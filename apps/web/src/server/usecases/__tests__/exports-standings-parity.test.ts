@@ -330,7 +330,8 @@ describe("standings export parity — the exported table is the public table (re
     expect(seen.halfPointCells, "Pts cells that print a half ('½', '1½'): text, not a number").toBeGreaterThan(0);
     expect(seen.halfPointTextCells, "half-point Pts cells, whole or not, all text").toBeGreaterThan(0);
     expect(seen.d, "tables with a D column").toBeGreaterThan(600);
-    expect(seen.noD, "tables without one").toBeGreaterThan(2000);
+    // P2 #218 moved every table of a stage that can draw to D from the start (measured 1,680 without one after it, 2,000+ before).
+    expect(seen.noD, "tables without one").toBeGreaterThan(1500);
     // Every derived column the engine declares was swept at least once: a key no sport's order earns would be unswept.
     expect([...derivedKeysSeen].sort(), "every derived key").toEqual([...DERIVED_KEYS].sort());
     console.log("exports-standings-parity checked:", JSON.stringify({ ...seen, derivedKeys: derivedKeysSeen.size }));
