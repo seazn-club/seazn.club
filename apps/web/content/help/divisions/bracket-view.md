@@ -53,7 +53,7 @@ A place on the card does not change when someone withdraws. The one thing that c
 
 On the console, the **Standings** tab of a knockout or double elimination shows the same card under the stage's name, so you do not need the Fixtures tab for it. Until a place is settled it says "Places appear as matches finish."
 
-On the console, each name also says where the entrant went out, for example **Out in losers' round 2**. That line is for you only: the public page shows the places without it.
+On the console, each name also says where the entrant went out, for example **Out in losers' round 2**. In a double elimination, an entrant who withdrew reads **Withdrew**, and when the grand final reset was played, 2nd reads **Lost the grand final reset**. That line is for you only: the public page shows the places without it.
 
 ## Print a poster
 
