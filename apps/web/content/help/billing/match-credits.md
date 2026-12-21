@@ -58,9 +58,15 @@ Beyond that, nothing changes with a pass. A match streamed to **Seazn Hosted** s
 
 A stream that started free stays free. If you start the match again after the pass has ended, that is a new stream and it spends one credit.
 
-## When a credit comes back
+## When a credit is used
 
-If a stream starts but the camera never connects, the credit is returned. The history shows **Refund: camera never connected**. A credit that came from an Event Pass goes back to it, and expires straight away if that pass has ended.
+A Seazn credit is used when the phone's video reaches Seazn, not when you select **Go live**. If the video never arrives, no credit is used: cancel the stream, or leave it and it is cancelled on its own.
+
+Once the video has arrived there is no refund for a short start. You can still try again: restarting the same match within {{stream:restart_window}} of that credit is free {{stream:free_restarts}}, counting only the restarts whose video arrives. After those, the next one spends a credit and starts the count again. The match's **Stream** panel says how many free restarts you have used.
+
+A stream stops on its own after {{stream:length}}. Starting that match again is a restart, as above.
+
+A stream sent from OBS with the match's **OBS overlay** tab uses no Seazn credit.
 
 ## Online Chess spends them too
 

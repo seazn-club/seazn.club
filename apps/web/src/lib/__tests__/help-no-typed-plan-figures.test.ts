@@ -254,7 +254,7 @@ const ONLINE_TOKEN = /\{\{online:(?:largest|smallest|cap|row:[1-9]:(?:size|price
 /** Config tokens (server/help-switches.ts): a sellable's price, the stream length, one of the Event Pass's four lengths of time, and the two
  *  block kinds' open and close tags. */
 const SWITCH_TOKEN =
-  /\{\{(?:price:[a-z][a-z0-9_]*|stream:length|pass:(?:window|stop|underway|soon)|#onsale [a-z][a-z0-9_]*|\/onsale|#feature [A-Za-z0-9_.-]+ [A-Za-z0-9_]+|\/feature)\}\}/g;
+  /\{\{(?:price:[a-z][a-z0-9_]*|stream:(?:length|restart_window|free_restarts)|pass:(?:window|stop|underway|soon)|#onsale [a-z][a-z0-9_]*|\/onsale|#feature [A-Za-z0-9_.-]+ [A-Za-z0-9_]+|\/feature)\}\}/g;
 
 /** Every `{{` left once valid tokens are removed, with a little context. */
 function strayBraces(text: string): string[] {

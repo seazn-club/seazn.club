@@ -9,6 +9,8 @@
 //   {{#onsale <SellableId>}} … {{/onsale}}   the body renders only while config/on-sale.json says the id is on sale
 //   {{#feature <key> <plan>}} … {{/feature}} the body renders only while that BOOLEAN plan cell is true (needs the plan table)
 //   {{stream:length}}                    the match length one credit covers ("3 hours"), from MAX_DURATION_MINUTES
+//   {{stream:restart_window}}            how long after a credit is used the same match restarts free ("24 hours"), from CREDIT_REUSE_HOURS
+//   {{stream:free_restarts}}             how many free restarts that window holds ("3 times"), from FREE_RESTARTS_PER_WINDOW
 //   {{pass:window}} / {{pass:stop}} / {{pass:underway}} / {{pass:soon}}
 //                                        the Event Pass's four lengths of time ("30 days", "90 days", "90 days", "7 days"), from
 //                                        lib/event-pass-window.ts: the window from the first match, the stop after the purchase, the time
@@ -25,7 +27,7 @@
 //    path, and help-tree-shape pins that no heading sits inside a {{#feature}} block, so the heading list is the same either way.
 //    An {{#onsale}} block needs no table, so a heading inside one is hidden in the headings walk exactly as it is in the page.
 //
-// FRESHNESS: the on-sale JSON, the prices and MAX_DURATION_MINUTES are build-time config, so `{{price}}`, `{{#onsale}}` and
+// FRESHNESS: the on-sale JSON, the prices and the stream figures are build-time config, so `{{price}}`, `{{#onsale}}` and
 // `{{stream}}` need no database and a page that carries only these is prerendered at build (a flip is a reviewed change to the
 // JSON, hence a redeploy). `{{#feature}}` reads the plan table, so `hasHelpTokens` counts it and the page renders on demand.
 import enMarketing from "@/dictionaries/en/marketing.json";
@@ -36,7 +38,7 @@ import { SUPPORTED_CURRENCIES, creditPackOptions, formatMinor, passPrice, type C
 import type { Dict } from "@/lib/i18n-constants";
 import { isSellableId, onSale, type SellableId } from "@/lib/on-sale";
 import type { MatrixData } from "@/lib/pricing-matrix";
-import { streamLength } from "@/lib/stream-figures";
+import { streamLength, streamRestartRule, UI_LENGTH_KEYS } from "@/lib/stream-figures";
 import { STREAM_CREDIT_PACKS, streamPackAmountMinor } from "@/lib/stream-credit-packs";
 
 export interface HelpSwitchOptions {
@@ -167,17 +169,25 @@ function priceOf(token: string, id: string, opts: HelpSwitchOptions): string {
   return parts.join(" / ");
 }
 
+/** `{{stream:<name>}}` as the English words of its own constant. An unknown name is refused by name. */
+function streamFigure(token: string, name: string, opts: HelpSwitchOptions): string {
+  if (name === "length") return streamLength(enMarketing as unknown as Dict, "en");
+  if (name === "restart_window" || name === "free_restarts") {
+    const rule = streamRestartRule(enUi as unknown as Dict, "en", UI_LENGTH_KEYS);
+    if (name === "restart_window") return rule.window;
+    return rule.times === 1 ? "once" : `${rule.times} times`;
+  }
+  throw new Error(`help token ${token}${at(opts)}: only {{stream:length}}, {{stream:restart_window}} and {{stream:free_restarts}} exist`);
+}
+
 /**
  * Every config-sourced help token in the Markdown: the blocks first (so a hidden block's price never evaluates), then the prices
- * and the stream length. `matrix` is the plan table, needed only by `{{#feature}}`; without it feature blocks keep their body.
+ * and the stream figures. `matrix` is the plan table, needed only by `{{#feature}}`; without it feature blocks keep their body.
  */
 export function resolveHelpSwitches(markdown: string, matrix: MatrixData | undefined, opts: HelpSwitchOptions = {}): string {
   const visible = resolveBlocks(markdown, matrix, opts);
   const priced = visible.replace(PRICE_TOKEN, (token, id: string) => priceOf(token, id, opts));
-  const out = priced.replace(STREAM_TOKEN, (token, name: string) => {
-    if (name !== "length") throw new Error(`help token ${token}${at(opts)}: only {{stream:length}} exists`);
-    return streamLength(enMarketing as unknown as Dict, "en");
-  });
+  const out = priced.replace(STREAM_TOKEN, (token, name: string) => streamFigure(token, name, opts));
   const passed = resolvePassTokens(out, opts);
   // A near miss ({{ #onsale x}}, {{price}}, {{price:}}, {{stream}}, {{pass}}, any letter case) must not ship as raw text.
   const stray = /\{\{\s*(?:[#/]|price\b|stream\b|pass\b)/i.exec(passed);
