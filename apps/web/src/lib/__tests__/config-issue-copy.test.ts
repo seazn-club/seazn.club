@@ -22,6 +22,7 @@ import fr from "@/dictionaries/fr/ui.json";
 import nl from "@/dictionaries/nl/ui.json";
 import { LOCALIZED_CONFIG_ISSUES, configIssueText, configIssuesOf, rulesWriteErrorText, settingsSaveErrorText } from "../config-issue-copy";
 import { PAIR_ROUND_SHARE_REFUSED } from "@/lib/americano-error";
+import { ONLINE_CHESS_DISABLED_CODE } from "@/lib/online-chess";
 
 const invalid = (issues: unknown) => new ApiV1Error("invalid carrom config", 422, "CONFIG_INVALID", { issues });
 
@@ -180,6 +181,21 @@ describe("the config refusals this app owns are localized in all four locales (n
     expect(settingsSaveErrorText(new ApiV1Error("nope", 409, "STAGE_FORMAT_LOCKED", { issues: [{ message: SHARE_NEEDS_DRAWS }] }), msg, "fallback")).toBe("nope");
     expect(settingsSaveErrorText("boom", msg, "fallback")).toBe("fallback");
     expect(settingsSaveErrorText(undefined, msg, "fallback")).toBe("fallback");
+  });
+});
+
+describe("settingsSaveErrorText: Online Chess is not offered to the club", () => {
+  it("names the over-the-board tile to pick, in the reader's language, whatever the server's English says", () => {
+    const refused = new ApiV1Error("Online chess is not available for this organisation", 403, ONLINE_CHESS_DISABLED_CODE);
+    const said = new Set<string>();
+    for (const [loc, dict] of [["en", en], ["es", es], ["fr", fr], ["nl", nl]] as const) {
+      const words = dict as Record<string, string>;
+      const text = settingsSaveErrorText(refused, (key) => words[key]!, "fallback");
+      expect(text, loc).toBe(words["divBuilder.err.onlineChessDisabled"]);
+      expect(text, `${loc}: the tile's own words`).toContain(words["playMode.overTheBoard"]!);
+      said.add(text);
+    }
+    expect(said.size, "a sentence of its own in each language").toBe(4);
   });
 });
 

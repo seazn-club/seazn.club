@@ -12,13 +12,15 @@ import { effectiveEntrantModel } from "@seazn/engine/sport";
 import { propsOf, renderIsland, textOf, walk } from "@/components/__tests__/_hook-harness";
 import { PlayModeTag } from "@/components/play-mode-tag";
 import { DivisionBuilder, type SportOption } from "@/components/v2/division-builder";
+import { ApiV1Error } from "@/lib/client-v1";
+import { ONLINE_CHESS_DISABLED_CODE } from "@/lib/online-chess";
 import { templateRefusedOnline } from "@/lib/online-format-refusal";
 import { timeControlRuleValues } from "@/lib/online-time-control";
 import { sportOptionsFrom } from "@/lib/sport-options";
 import { SHIP1_TIME_CONTROLS } from "@/server/external-play/time-controls";
 import uiEn from "@/dictionaries/en/ui.json";
 import {
-  byTestId, currentStep, goToStep, next, pickChess, pickTemplate, pickedTemplate, pressCreate, rulesDraft, selectSport, setName, stepError, templateKeys, walkToReview,
+  byTestId, click, currentStep, goToStep, next, pickChess, pickTemplate, pickedTemplate, pressCreate, rulesDraft, selectSport, setName, stepError, templateKeys, walkToReview,
 } from "./_division-builder-driver";
 
 const { apiV1Mock } = vi.hoisted(() => ({ apiV1Mock: vi.fn() }));
@@ -67,6 +69,12 @@ const tile = (h: H, key: string): ReactElement => {
   const found = tiles(h).filter((t) => propsOf(t)["data-sport"] === key);
   if (found.length !== 1) throw new Error(`${found.length} tiles for ${key}`);
   return found[0]!;
+};
+const classesOf = (e: ReactElement) => String(propsOf(e).className).split(/\s+/);
+/** The sports grid's own items, in order (one a sport, then Show more). */
+const gridItems = (h: H): ReactElement[] => {
+  const flat = (x: unknown): ReactElement[] => (Array.isArray(x) ? x.flatMap(flat) : x && typeof x === "object" ? [x as ReactElement] : []);
+  return flat(propsOf(byTestId(h, "division-builder-sports")!).children);
 };
 const radioOf = (t: ReactElement) => propsOf(walk(t).find((e) => e.type === "input" && propsOf(e).type === "radio")!);
 const pickedTiles = (h: H) => tiles(h).filter((t) => radioOf(t).checked === true).map((t) => propsOf(t)["data-sport"]);
@@ -117,6 +125,25 @@ describe("the Sport step's chess tiles", () => {
     expect(words(board)).toBe(`Chess ${OVER_THE_BOARD} Players meet at a venue`);
     expect(words(online)).toBe(`Chess ${ONLINE} Seazn board, Lichess account needed`);
     expect(hint(h)).toBe(FIXED_FOR_BOTH);
+  });
+
+  it.each([
+    { place: "first", recentSports: ["boardgame"], at: 0 },
+    { place: "sixth, for a club that has run nothing yet", recentSports: [], at: 5 },
+  ])("both tiles are halves of one grid item two columns wide, with chess $place", ({ recentSports, at }) => {
+    const h = mount({ recentSports });
+    click(h, "division-builder-sport-more");
+    const items = gridItems(h);
+    const holding = items.filter((item) => walk(item).some((e) => tiles(h).includes(e) && String(propsOf(e)["data-sport"]).startsWith("boardgame")));
+    expect(holding, "one item holds the chess tiles").toHaveLength(1);
+    const pair = holding[0]!;
+    expect(items.indexOf(pair), "premise: where chess falls in the order").toBe(at);
+    expect(walk(pair).filter((e) => e.type === "label").map((e) => propsOf(e)["data-sport"])).toEqual(["boardgame", "boardgame:online"]);
+    // Two of the grid's columns, split in two with the grid's own gap: each half is as wide as any other tile.
+    expect(classesOf(pair)).toEqual(expect.arrayContaining(["grid", "col-span-2", "grid-cols-2", "gap-2"]));
+    expect(classesOf(byTestId(h, "division-builder-sports")!)).toEqual(expect.arrayContaining(["gap-2", "grid-flow-row-dense"]));
+    click(h, "division-builder-sport-more");
+    expect(classesOf(gridItems(h)[at]!).includes("hidden"), "folded with its sport").toBe(at >= 5);
   });
 
   it("not offered: the one plain chess tile and today's line; the division is made over the board, and says so", async () => {
@@ -240,6 +267,22 @@ describe("moving between the two tiles", () => {
     expect(["onlinePlay", "clock", "variant"].filter((k) => Object.hasOwn(body.config, k))).toEqual([]);
   });
 
+  it("Online, Over the board, Online: the Lichess control is still picked, and over the board posts none of it", async () => {
+    const h = mount();
+    setName(h, "Open");
+    pickChess(h, "online");
+    pickControl(h);
+    const online = (await created(h)).config;
+    expect(online.clock, "premise: the control is sent").toBeDefined();
+    pickChess(h, "over_the_board");
+    const board = (await created(h)).config;
+    expect(["onlinePlay", "clock", "variant"].filter((k) => Object.hasOwn(board, k))).toEqual([]);
+    pickChess(h, "online");
+    expect((await created(h)).config).toEqual(online);
+    pickChess(h, "online");
+    expect((await created(h)).config, "picking the picked tile again swaps nothing").toEqual(online);
+  });
+
   it("a clock typed for over the board comes back after a look at Online", async () => {
     const h = mount();
     setName(h, "Open");
@@ -251,6 +294,23 @@ describe("moving between the two tiles", () => {
     expect((await created(h)).config.clock, "online plays its own control").not.toEqual(typed);
     pickChess(h, "over_the_board");
     expect((await created(h)).config.clock).toEqual(typed);
+  });
+});
+
+describe("Online Chess switched off for the club while the builder is open", () => {
+  it("Create is refused: back on the Sport step, told to pick Over the board, which then creates the division", async () => {
+    const h = mount();
+    setName(h, "Open");
+    pickChess(h, "online");
+    pickControl(h);
+    goToStep(h, "review");
+    apiV1Mock.mockRejectedValueOnce(new ApiV1Error("Online chess is not available for this organisation", 403, ONLINE_CHESS_DISABLED_CODE));
+    pressCreate(h);
+    await flush();
+    expect(currentStep(h)).toBe("who");
+    expect(stepError(h)).toBe(UI["divBuilder.err.onlineChessDisabled"]);
+    pickChess(h, "over_the_board");
+    expect(Object.hasOwn((await created(h)).config, "onlinePlay")).toBe(false);
   });
 });
 

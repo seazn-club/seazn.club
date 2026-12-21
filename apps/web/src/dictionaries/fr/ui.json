@@ -9620,6 +9620,7 @@
   "divBuilder.err.formatLocked": "{format} n'est pas inclus dans votre offre. Passez à une offre supérieure ou choisissez un autre format.",
   "divBuilder.err.formatKind": "{format} associe des joueurs individuels, et cette division n'en accepte aucun. Choisissez un autre format ou modifiez Qui joue.",
   "divBuilder.err.carryLocked": "Le report du classement n'est pas inclus dans votre offre. Passez à une offre supérieure ou choisissez de ne pas le reporter.",
+  "divBuilder.err.onlineChessDisabled": "Les Échecs en ligne ne sont pas disponibles pour ce club pour le moment. Pour créer une division d'échecs, choisissez Sur place.",
   "divBuilder.schedule.title": "Calendrier",
   "divBuilder.schedule.hint": "Matchs de {minutes} minutes. Définissez le début, la fin et le lieu maintenant, ou plus tard sur le tableau du calendrier.",
   "divBuilder.schedule.set": "Définir maintenant",

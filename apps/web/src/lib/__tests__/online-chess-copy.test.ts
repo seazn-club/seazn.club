@@ -226,13 +226,14 @@ describe("Online Chess credits copy: every key exists in all four locales", () =
 
 describe("Online Chess credits copy: the proper names", () => {
   /** Keys outside the `onlineChess.*` family that also name the feature: the Online play control's two labels, the pointer to where
-   *  the rules moved, and the two "not available for this club" refusals. Typed here so the sweep reaches them. */
+   *  the rules moved, and the three "not available for this club" refusals. Typed here so the sweep reaches them. */
   const NAMED_ELSEWHERE = [
     "divset.onlinePlay.label",
     "divset.onlinePlay.summaryOn",
     "divset.rulesMovedOnline",
     "divset.err.onlineChessDisabled",
     "runsheet.round.err.disabled",
+    "divBuilder.err.onlineChessDisabled",
   ];
   const namedKeys = (): string[] => [...packageKeys(), ...NAMED_ELSEWHERE];
 

@@ -2878,6 +2878,7 @@ export type DictionaryKey =
   | "divBuilder.err.carryLocked"
   | "divBuilder.err.formatKind"
   | "divBuilder.err.formatLocked"
+  | "divBuilder.err.onlineChessDisabled"
   | "divBuilder.err.timeControl"
   | "divBuilder.format.drawCanRefuse"
   | "divBuilder.format.groupsSuperKo.minimum"

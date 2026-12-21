@@ -16,6 +16,7 @@ import { isUnreachable } from "@/lib/is-server-answer";
 import { ruleRefusalSentence } from "@/lib/rule-errors";
 import { divisionKindRefusalText } from "@/lib/entrant-kind-refusal";
 import { onlinePackageRefusalText } from "@/lib/online-package-refusal";
+import { ONLINE_CHESS_DISABLED_CODE } from "@/lib/online-chess";
 import { PAIR_FORMAT_NEEDS_INDIVIDUALS, PAIR_FORMAT_NEEDS_SCORE, PAIR_FORMAT_NO_POINTS_UNIT, pairFormatRefusalKey } from "@/lib/pair-format-rule";
 import { PAIR_ROUND_SHARE_REFUSED, americanoErrorText } from "@/lib/americano-error";
 
@@ -125,6 +126,8 @@ export function settingsSaveErrorText(err: unknown, msg: Msg, fallback: string):
     const { code, extra } = err as Error & { code?: string; extra?: Record<string, unknown> };
     const online = onlinePackageRefusalText({ code, extra }, (key, vars) => msg(key as MessageKey, vars));
     if (online !== null) return online;
+    // Online Chess is not offered to the club (any more): the division builder's Create. It names the tile to pick instead.
+    if (code === ONLINE_CHESS_DISABLED_CODE) return msg("divBuilder.err.onlineChessDisabled");
   }
   const extra = (err as { code?: unknown; extra?: unknown } | null)?.code === "CONFIG_INVALID" ? (err as { extra?: unknown }).extra : undefined;
   const issues = configIssuesOf(extra);

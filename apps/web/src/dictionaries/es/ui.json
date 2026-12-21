@@ -9620,6 +9620,7 @@
   "divBuilder.err.formatLocked": "{format} no está en tu plan. Mejora el plan o elige otro formato.",
   "divBuilder.err.formatKind": "{format} empareja a jugadores individuales, y esta división no admite ninguno. Elige otro formato o cambia Quién juega.",
   "divBuilder.err.carryLocked": "Arrastrar la clasificación no está en tu plan. Mejora el plan o elige no arrastrarla.",
+  "divBuilder.err.onlineChessDisabled": "Ajedrez en línea no está disponible para este club en este momento. Para crear una división de ajedrez, elige Presencial.",
   "divBuilder.schedule.title": "Calendario",
   "divBuilder.schedule.hint": "Partidos de {minutes} minutos. Define el inicio, el final y dónde se juega ahora, o más tarde en el tablero de calendario.",
   "divBuilder.schedule.set": "Definir ahora",

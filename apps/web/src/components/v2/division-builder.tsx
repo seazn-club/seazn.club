@@ -421,8 +421,9 @@ export function DivisionBuilder({
   const [onlinePlay, setOnlinePlay] = useState<"off" | "lichess">("off");
   const lichess = onlinePlayShown(sportKey, onlineChessOffered) && onlinePlay === "lichess";
   const playMode: PlayMode | null = !isChessSport(sportKey) ? null : lichess ? "online" : "over_the_board";
-  // The clock typed for over the board, kept while Online's Lichess control stands in the same fields (`selectChess`).
-  const [boardClock, setBoardClock] = useState<Record<string, string>>({});
+  // The other chess tile's clock. Over the board's own clock and Online's Lichess control stand in the same rule fields, so the
+  // type that is not picked keeps its clock here (`selectChess` swaps them).
+  const [otherClock, setOtherClock] = useState<Record<string, string>>({});
   // C9 R2: the Sport picker's tiles, in its order (the organisation's own, the popular five, the registry, generic last);
   // five shown until Show more, the picked one never folded away.
   const sportOrder = useMemo(() => sportPickerOrder(sports.map((s) => s.key), recentSports), [sports, recentSports]);
@@ -590,16 +591,16 @@ export function DivisionBuilder({
 
   /** Pick chess as one of its two types. From another sport it is a change of sport; between the two tiles only the type moves, and
    *  what the type decides: a picked format Online Chess does not run is dropped, and the clock, which online is Lichess's control and
-   *  over the board the organiser's own. The size and the camera stay picked, but only an online division sends them. */
+   *  over the board the organiser's own (each type keeps its own). The size and the camera stay picked, but only an online division sends them. */
   function selectChess(mode: PlayMode) {
     const online = mode === "online";
     if (!isChessSport(sportKey)) {
       selectSport(CHESS_SPORT_KEY);
-      setBoardClock({});
-    } else if (online) {
-      setBoardClock(splitClock(ruleValues).clock);
-    } else {
-      setRuleValues((v) => ({ ...splitClock(v).rest, ...boardClock }));
+      setOtherClock({});
+    } else if (mode !== playMode) {
+      const { clock, rest } = splitClock(ruleValues);
+      setRuleValues({ ...rest, ...otherClock });
+      setOtherClock(clock);
     }
     setOnlinePlay(online ? "lichess" : "off");
     if (online) setTemplatePicked((t) => (t !== null && templateRefusedOnline(t) ? null : t));
@@ -957,9 +958,31 @@ export function DivisionBuilder({
   const kindLabel = (k: EntrantKind) => msg(KIND_LABEL[k]);
   // The Sport step's tiles: one a sport, two for chess where Online Chess is offered. Folding and its count stay per sport.
   const chessTyped = sportOrder.some((key) => onlinePlayShown(key, onlineChessOffered));
-  const sportTiles = sportOrder.flatMap((key): { key: string; sport: string; chess: ChessTile | null }[] =>
-    onlinePlayShown(key, onlineChessOffered) ? CHESS_TILES.map((chess) => ({ key: chess.key, sport: key, chess })) : [{ key, sport: key, chess: null }],
-  );
+  const sportTile = (key: string, tileSport: string, chess: ChessTile | null, folded: boolean) => {
+    const picked = tileSport === sportKey && (chess === null || chess.mode === playMode);
+    return (
+      <label
+        key={key}
+        data-sport={key}
+        className={`${folded ? "hidden" : "flex"} group min-h-14 min-w-0 cursor-pointer items-center gap-3 rounded-lg border px-3 py-2 text-sm transition max-sm:flex-col max-sm:items-start max-sm:justify-center max-sm:gap-1 has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-purple-600 ${
+          picked ? "border-purple-500 bg-purple-50 font-semibold text-purple-900" : `border-slate-200 bg-white text-slate-700 hover:border-purple-200`
+        }`}
+      >
+        <input type="radio" name="division-sport" value={key} checked={picked} onChange={() => (chess === null ? selectSport(key) : selectChess(chess.mode))} className="sr-only" />
+        <SportIcon sportKey={tileSport} className={`shrink-0 ${TILE_ICON_MOTION} ${picked ? TILE_ICON_PICKED : `text-slate-500 ${TILE_ICON_LIVE}`}`} />
+        {/* "Any other game" names the catch-all here only; everywhere else it keeps the catalogue's name. */}
+        <span className="min-w-0 break-words">
+          {tileSport === CATCH_ALL_SPORT ? msg("divBuilder.sport.generic") : sportLabel(tileSport, msg)}
+          {chess !== null && (
+            <>
+              <span className="block font-semibold">{msg(PLAY_MODE_LABEL_KEY[chess.mode])}</span>
+              <span className={`mt-0.5 block text-xs font-normal ${picked ? "text-purple-800" : "text-slate-600"}`}>{msg(chess.line)}</span>
+            </>
+          )}
+        </span>
+      </label>
+    );
+  };
   /** Chess's type, at the top of the steps after the one it is picked on. */
   const playModeLine = playMode !== null && (
     <p className="flex min-w-0 flex-wrap items-center gap-2 text-sm font-medium text-slate-800">
@@ -1171,35 +1194,21 @@ export function DivisionBuilder({
                 radios sharing one name, so the arrow keys move between the tiles and the pick is the checked radio. Five
                 shown, then a Show more tile as the next cell; the picked sport is never folded away. Below sm the icon
                 sits above the name (the mock's stacked tile): beside it, a 320px column broke "Badminton" mid-word. A chess
-                tile says its type on a bold line of its own, so the two differ at a glance. */}
+                tile says its type on a bold line of its own, so the two differ at a glance. The two are halves of one item two
+                columns wide, so they are side by side wherever chess falls; the dense flow lets the next sport fill the cell a
+                pair that starts a new row would leave empty. */}
             <fieldset className="min-w-0" data-testid="division-builder-sport" aria-describedby="division-builder-sport-fixed">
               <legend className="label">{msg("wizard.sport")}</legend>
-              <div id="division-builder-sports" className="grid grid-cols-2 gap-2 md:grid-cols-3" data-testid="division-builder-sports">
-                {sportTiles.map(({ key, sport: tileSport, chess }) => {
-                  const picked = tileSport === sportKey && (chess === null || chess.mode === playMode);
-                  return (
-                    <label
-                      key={key}
-                      data-sport={key}
-                      className={`${sportFolded(tileSport) ? "hidden" : "flex"} group min-h-14 min-w-0 cursor-pointer items-center gap-3 rounded-lg border px-3 py-2 text-sm transition max-sm:flex-col max-sm:items-start max-sm:justify-center max-sm:gap-1 has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-purple-600 ${
-                        picked ? "border-purple-500 bg-purple-50 font-semibold text-purple-900" : `border-slate-200 bg-white text-slate-700 hover:border-purple-200`
-                      }`}
-                    >
-                      <input type="radio" name="division-sport" value={key} checked={picked} onChange={() => (chess === null ? selectSport(key) : selectChess(chess.mode))} className="sr-only" />
-                      <SportIcon sportKey={tileSport} className={`shrink-0 ${TILE_ICON_MOTION} ${picked ? TILE_ICON_PICKED : `text-slate-500 ${TILE_ICON_LIVE}`}`} />
-                      {/* "Any other game" names the catch-all here only; everywhere else it keeps the catalogue's name. */}
-                      <span className="min-w-0 break-words">
-                        {tileSport === CATCH_ALL_SPORT ? msg("divBuilder.sport.generic") : sportLabel(tileSport, msg)}
-                        {chess !== null && (
-                          <>
-                            <span className="block font-semibold">{msg(PLAY_MODE_LABEL_KEY[chess.mode])}</span>
-                            <span className={`mt-0.5 block text-xs font-normal ${picked ? "text-purple-800" : "text-slate-600"}`}>{msg(chess.line)}</span>
-                          </>
-                        )}
-                      </span>
-                    </label>
-                  );
-                })}
+              <div id="division-builder-sports" className="grid grid-flow-row-dense grid-cols-2 gap-2 md:grid-cols-3" data-testid="division-builder-sports">
+                {sportOrder.map((key) =>
+                  onlinePlayShown(key, onlineChessOffered) ? (
+                    <div key={key} className={`${sportFolded(key) ? "hidden" : "grid"} col-span-2 min-w-0 grid-cols-2 gap-2`}>
+                      {CHESS_TILES.map((chess) => sportTile(chess.key, key, chess, false))}
+                    </div>
+                  ) : (
+                    sportTile(key, key, null, sportFolded(key))
+                  ),
+                )}
                 {(sportsOpen || sportsFoldedCount > 0) && (
                   <button
                     type="button"
@@ -1358,8 +1367,8 @@ export function DivisionBuilder({
 
       {/* ---------------- 2 Format ---------------- */}
       <section className={section("format")} data-testid="division-builder-format" aria-label={msg("wizard.tab.format")}>
+        {playModeLine}
         <div className="card space-y-4 p-4 md:p-6">
-          {playModeLine}
           <fieldset className="min-w-0" data-testid="division-builder-plan">
             <legend className="text-sm font-medium text-slate-800">{msg("divBuilder.plan.title")}</legend>
             <p className="text-xs text-slate-500" data-testid="division-builder-plan-note">

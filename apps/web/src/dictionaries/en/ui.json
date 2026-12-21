@@ -9620,6 +9620,7 @@
   "divBuilder.err.formatLocked": "{format} is not in your plan. Upgrade, or pick another format.",
   "divBuilder.err.formatKind": "{format} pairs up individual players, and this division takes none. Pick another format, or change Who plays.",
   "divBuilder.err.carryLocked": "Carrying standings is not in your plan. Upgrade, or choose not to carry them.",
+  "divBuilder.err.onlineChessDisabled": "Online Chess is not available for this club right now. To create a chess division, choose Over the board.",
   "divBuilder.schedule.title": "Schedule",
   "divBuilder.schedule.hint": "{minutes}-minute matches. Set the start, the end and where it is played now, or later on the schedule board.",
   "divBuilder.schedule.set": "Set now",
