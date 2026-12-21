@@ -372,8 +372,15 @@ export async function assertMayOwnAnotherOrg(userId: string): Promise<void> {
 export async function createOrgForUser(
   userId: string,
   name: string,
-  /** `source` is `organization_created`'s: "auto" when the org is provisioned without the person naming it. */
-  opts: { revshareRefCode?: string | null; source: "auto" | "manual" },
+  opts: {
+    revshareRefCode?: string | null;
+    /** `source` is `organization_created`'s: "auto" when the org is provisioned without the person naming it. */
+    source: "auto" | "manual";
+    /** The APP made this name up (`ensureActiveOrg`, the funnel claim), not the person: stored as
+     *  `name_unconfirmed`, so the organisation home asks for a real one (org-name banner, V592).
+     *  A name the person typed leaves it out. */
+    nameInvented?: boolean;
+  },
 ): Promise<Organization> {
   // Revshare affiliate attribution: every caller gets it from the rs_ref cookie
   // (consumed here whether or not it ends up stamped); an explicit value, even
@@ -417,8 +424,8 @@ export async function createOrgForUser(
           values (${userId}, 'community', 'active', 1, ${groupRefCode})
           returning id`;
         const [o] = await tx<Organization[]>`
-          insert into organizations (name, slug, created_by, subscription_id)
-          values (${name}, ${slug}, ${userId}, ${s.id})
+          insert into organizations (name, slug, created_by, subscription_id, name_unconfirmed)
+          values (${name}, ${slug}, ${userId}, ${s.id}, ${opts.nameInvented === true})
           returning id, name, slug, created_by, created_at, logo_url, logo_storage_path, payment_instructions, default_payment_method, branding, timezone`;
         await tx`
           insert into org_members (org_id, user_id, role)
@@ -473,7 +480,11 @@ export async function ensureActiveOrg(userId: string): Promise<string> {
     if (target.id !== activeId) await setActiveOrgId(target.id);
     return target.id;
   }
-  const created = await createOrgForUser(userId, "My organization", { source: "auto" });
+  // A name nobody chose: marked, so the organisation home asks for a real one (org-name banner).
+  const created = await createOrgForUser(userId, "My organization", {
+    source: "auto",
+    nameInvented: true,
+  });
   await setActiveOrgId(created.id);
   return created.id;
 }

@@ -405,10 +405,15 @@ export async function createFromDraft(
   assertDatesWithinLimit({ starts_on: payload.start_date });
   const dict = await getDictionary(draft.locale ?? DEFAULT_LOCALE, "ui");
   // The organisation the claim builds into (`claimTargetOrg`); none such, a new one of their own, named in the draft's
-  // language. The claim acts with the role the user holds there — owner of the organisation it just created.
+  // language. The claim acts with the role the user holds there — owner of the organisation it just created. That name is the
+  // app's, not theirs, so it is marked and the organisation home asks for a real one (org-name banner).
   const target = await claimTargetOrg(userId);
   const org =
-    target ?? (await createOrgForUser(userId, t(dict, "funnel.claim.orgName", { name: payload.name }), { source: "auto" }));
+    target ??
+    (await createOrgForUser(userId, t(dict, "funnel.claim.orgName", { name: payload.name }), {
+      source: "auto",
+      nameInvented: true,
+    }));
   const auth: AuthCtx = { orgId: org.id, via: "session", userId, role: target?.role ?? "owner", keyId: null };
 
   // 0. Pre-flight.

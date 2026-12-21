@@ -581,9 +581,12 @@ describe.skipIf(!HAS_DB)("the claim builds the chosen format, its entrants and i
       expect(await roleIn(c.orgId, userId), `${locale}: the claimant owns it`).toBe("owner");
       expect(seen.auths, `${locale}: the claim acted as the new organisation's owner`).toEqual([{ orgId: c.orgId, role: "owner" }]);
       // Named in the draft's language, from the event's name (read back off the competition the claim wrote).
-      const [row] = await sql<{ org: string; event: string }[]>`
-        select o.name as org, c.name as event from organizations o join competitions c on c.org_id = o.id where c.id = ${c.competitionId}`;
+      const [row] = await sql<{ org: string; event: string; name_unconfirmed: boolean }[]>`
+        select o.name as org, c.name as event, o.name_unconfirmed
+          from organizations o join competitions c on c.org_id = o.id where c.id = ${c.competitionId}`;
       expect(row!.org, `${locale}: the organisation's name`).toBe(orgNameFor(locale, row!.event));
+      // The app invented that name, so the organisation home asks for a real one (org-name banner, spec 2026-12-21).
+      expect(row!.name_unconfirmed, `${locale}: marked as not chosen yet`).toBe(true);
       checked++;
     }
     expect(checked, "anti-vacuity: every language driven").toBe(2);
