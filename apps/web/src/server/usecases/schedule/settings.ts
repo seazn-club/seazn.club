@@ -298,6 +298,41 @@ export async function putScheduleSettings(
   });
 }
 
+/** A stage's place in the division's graph, and the row that holds it. */
+export interface StageSlot {
+  id: string;
+  seq: number;
+  kind: string;
+}
+
+/**
+ * A format change replaces every stage with a new row, and a per-stage match length is keyed by the row's id
+ * (`config.stageMatchMinutes`): each length moves to the new stage in the same slot (`seq:kind`, the key the format change
+ * carries a stage's rules and points by), and one whose slot is gone is dropped. Runs in the change's own transaction. A
+ * division with no settings row gets none, and every other config key stays as stored.
+ */
+export async function carryStageMatchMinutes(
+  tx: Tx,
+  divisionId: string,
+  before: readonly StageSlot[],
+  after: readonly StageSlot[],
+): Promise<void> {
+  const [row] = await tx<{ config: { stageMatchMinutes?: Record<string, number> } | null }[]>`
+    select config from schedule_settings where division_id = ${divisionId} for update`;
+  if (!row?.config?.stageMatchMinutes) return;
+  const { stageMatchMinutes: own, ...rest } = row.config;
+  const newIds = new Map(after.map((s) => [`${s.seq}:${s.kind}`, s.id]));
+  const moved = Object.fromEntries(
+    before.flatMap((s) => {
+      const id = newIds.get(`${s.seq}:${s.kind}`);
+      return id !== undefined && Object.hasOwn(own, s.id) ? [[id, own[s.id]!]] : [];
+    }),
+  );
+  const config = Object.keys(moved).length > 0 ? { ...rest, stageMatchMinutes: moved } : rest;
+  await tx`
+    update schedule_settings set config = ${tx.json(config as never)}, updated_at = now() where division_id = ${divisionId}`;
+}
+
 /** The config with its per-stage match lengths cut down to the stages this division really has. */
 async function withOwnStagesOnly(tx: Tx, divisionId: string, config: ScheduleConfig): Promise<ScheduleConfig> {
   const { stageMatchMinutes: own, ...rest } = config;

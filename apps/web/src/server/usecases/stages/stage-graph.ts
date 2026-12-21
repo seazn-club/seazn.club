@@ -35,6 +35,7 @@ import type { CreateStages } from "@/server/api-v1/schemas";
 // `buildCourtDirectory`) — a bare joined `courts.name` can't tell apart two
 // venues that legally share one court name.
 import { afterScheduleWrite, divisionLockState } from "../schedule";
+import { carryStageMatchMinutes } from "../schedule/settings";
 import { refuseUnfillableFromFinishedSources } from "./carry-over";
 import { schedulePlayerStatsRefresh } from "../player-stats-refresh";
 // The division freeze (`divisions.schedule_locked`), said the same way here as
@@ -799,8 +800,8 @@ async function runReplaceStages(
       // preset key the organiser removed stays removed, and a slot with no stored
       // rules ("Same as division") is carried as `{}`, never re-seeded. Only a
       // genuinely new slot (no entry here) starts from its preset.
-      const rows = await tx<{ seq: number; kind: string; config: Record<string, unknown> }[]>`
-        select seq, kind, config from stages where division_id = ${divisionId}`;
+      const rows = await tx<{ id: string; seq: number; kind: string; config: Record<string, unknown> }[]>`
+        select id, seq, kind, config from stages where division_id = ${divisionId}`;
       const keep = new Map<string, StageCarry>();
       for (const r of rows) {
         const rules = r.config?.rules;
@@ -848,6 +849,8 @@ async function runReplaceStages(
       // R-T13-3: the recreate runs in THIS transaction, so every refusal it raises — the body's and the carry's rules and
       // points, the 404, the frozen 402, the cap, a CHECK, SEEDING_RULES_MISSING — rolls the delete above back with it.
       const created = await insertStageBatch(tx, divisionId, inputs, stageCap, frozen, keep);
+      // The per-stage match lengths live in the schedule settings, keyed by stage id: they follow their slot to the new rows.
+      await carryStageMatchMinutes(tx, divisionId, rows, created);
       // FMT5: the dry run ends here, rolled back, with every refusal above already asked.
       if (mode.dryRun) throw new FormatChangeDryRun(preview);
       // The confirm, asked last: a change that clears fixtures goes through only with the token of the board it named.
