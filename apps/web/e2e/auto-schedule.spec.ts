@@ -504,10 +504,11 @@ test.describe("Auto-schedule confirm gate (#pins-ui)", () => {
 });
 
 /**
- * Task 23 — a locked match in the LAST round, at the very start, leaves every earlier round with no room: each must end
- * before it starts and nothing is placed before the start. The run used to say "no slot where round 1 can finish before
- * ...". It now says which match is locked and when. Only a browser proves the join: the server puts `blocked_by_lock` on
- * each left-out match, the hook turns it into the sentence, and the board shows the line.
+ * Task 23 — a locked match in the LAST round, at the very start, leaves the earlier rounds almost no room: a league plays
+ * its rounds in order, so none of them may start after it, and nothing is placed before the start. The run used to say "no
+ * slot where round 1 can finish before ...". It now says which match is locked and when, and the summary counts the locked
+ * match as scheduled. Only a browser proves the join: the server puts `blocked_by_lock` on each left-out match, the hook
+ * turns it into the sentence, and the board shows the line.
  */
 test("a locked last-round match at the start: the run names that match and its time", async ({ page, request }) => {
   const { divisionId, stageId, fixtureIds, courts } = await seedBoard(request, "LockedBlocks");
@@ -531,7 +532,9 @@ test("a locked last-round match at the start: the run names that match and its t
   const line = page.getByTestId("board-error");
   await expect(line).toContainText("4 matches were left out of this run.", { timeout: 45_000 });
   await expect(line).toContainText(" is locked on ");
-  await expect(line).toContainText(" at 09:00, and the rounds have to be played in order, so the matches around it have no room.");
+  await expect(line).toContainText(" at 09:00, and the rounds have to be played in order, so the earlier rounds cannot all fit.");
+  // The summary strip and the line agree: six matches, four left out, and the locked one counts as scheduled.
+  await expect(page.getByTestId("schedule-result-strip")).toContainText("2 / 6");
 });
 
 /**

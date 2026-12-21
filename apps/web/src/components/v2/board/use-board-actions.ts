@@ -632,10 +632,14 @@ export function useBoardActions(
         // refresh does not repeat it, so this run's message is the one place the organiser can read it.
         const leftOut = (p: Proposal): string | null => {
           const listed = new Set(p.assignments.map((a) => a.fixture_id));
-          // A LOCKED match that is in the way is not itself left out: it stays where it is (the run lists no row for it, and
-          // apply writes only listed rows), so it is not counted among the matches left out for it.
-          const blockers = new Set((p.conflicts ?? []).flatMap((c) => (c.blocked_by_lock ? [c.blocked_by_lock.fixture_id] : [])));
-          const why = (p.conflicts ?? []).filter((c) => !listed.has(c.fixture_id) && !blockers.has(c.fixture_id));
+          // A LOCKED match with a time is never left out: the run may list no row for it, but apply writes only listed rows,
+          // so it stays where it is. The match `blocked_by_lock` names covers a lock the card itself does not show (a locked
+          // court, venue or pool).
+          const stays = new Set([
+            ...board.filter((f) => f.schedule_locked && f.scheduled_at !== null).map((f) => f.id),
+            ...(p.conflicts ?? []).flatMap((c) => (c.blocked_by_lock ? [c.blocked_by_lock.fixture_id] : [])),
+          ]);
+          const why = (p.conflicts ?? []).filter((c) => !listed.has(c.fixture_id) && !stays.has(c.fixture_id));
           if (why.length === 0) return null;
           return plural("board.action.leftOut", new Set(why.map((c) => c.fixture_id)).size, {
             reasons: conflictReasons(why).slice(0, LEFT_OUT_REASONS_SHOWN).join(" "),
@@ -716,7 +720,7 @@ export function useBoardActions(
         setBusy(false);
       }
     },
-    [conflictReasons, fail, msg, plural, router],
+    [board, conflictReasons, fail, msg, plural, router],
   );
 
   const act = useCallback(

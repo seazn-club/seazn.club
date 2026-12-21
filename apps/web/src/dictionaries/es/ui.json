@@ -4579,7 +4579,7 @@
   "board.action.placedWarn": "Se colocaron {n} partido(s) — {w} advertencia(s).",
   "board.action.leftOut.one": "{count} partido quedó fuera de esta ejecución. {reasons}",
   "board.action.leftOut.other": "{count} partidos quedaron fuera de esta ejecución. {reasons}",
-  "board.action.lockedInTheWay": "{title} está bloqueado el {day} a las {time}, y las rondas se juegan en orden, así que los partidos de alrededor no tienen sitio. Desbloquéalo o muévelo y vuelve a pulsar Programar automáticamente.",
+  "board.action.lockedInTheWay": "{title} está bloqueado el {day} a las {time}, y las rondas se juegan en orden, así que las rondas anteriores no caben todas. Desbloquéalo o muévelo y vuelve a pulsar Programar automáticamente.",
   "ladder.failed": "Error",
   "ladder.rank": "Posición",
   "ladder.player": "Jugador",

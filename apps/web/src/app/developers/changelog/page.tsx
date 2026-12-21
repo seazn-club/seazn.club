@@ -9,7 +9,8 @@ const ENTRIES: { date: string; title: string; lines: string[] }[] = [
     date: "2026-12-18",
     title: "An Auto-schedule run says which locked match is in the way",
     lines: [
-      "New: a conflict in the response of POST /stages/{id}/schedule/auto can carry `blocked_by_lock`: `{ fixture_id, scheduled_at }`, the locked match a left-out match has no room around, and the time it is locked at. A league plays its rounds in order, so a locked last-round match at the start leaves every earlier round without a slot. It is set only on a match the run lists no row for, beside a round-order `details.kind` (`no_slot_round_barrier`, `round_order_day`, `round_order_same_day` or `round_order_end`) whose `details.other_fixture_id` is the same match.",
+      "New: a conflict in the response of POST /stages/{id}/schedule/auto can carry `blocked_by_lock`: `{ fixture_id, scheduled_at }`, the locked later-round match in the way of a left-out match (the one that starts first, where there are several), and the time it is locked at. A league plays its rounds in order, so no earlier-round match may start after it. It is set only on a match the run lists no row for, beside a round-order `details.kind` (`no_slot_round_barrier`, `round_order_day`, `round_order_same_day` or `round_order_end`) whose `details.other_fixture_id` is a locked later-round match.",
+      "Changed: `metrics.placed` in the same response now counts a locked match that stays where it is but has no row in `assignments`, so `total - placed` is the number of matches the run could not place. A match the run reports in `solver.contradictory_pins` is not counted.",
       "These land in v1 in place: no client outside the web app uses the API yet.",
     ],
   },

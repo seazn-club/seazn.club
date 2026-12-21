@@ -812,6 +812,11 @@ export async function autoSchedule(
   const reseeded =
     seeded !== undefined && altered ? changed.filter((a) => !stored.has(a.fixtureId)).length : seeded;
   const metrics = boardMetrics(listed, config.courts, total);
+  // A pinned card the engine dropped from its board gets no row, but apply writes only listed rows, so it keeps its time and is
+  // on the timetable: it counts as placed, or the summary would say one more could not be placed than the line below it does.
+  // Not a pin the engine calls contradictory: those cannot all stand, and the summary says so.
+  const contradictory = new Set(out.contradictoryPins ?? []);
+  const pinsKeptUnlisted = plan.pinnedNow.filter((a) => !listedIds.has(a.fixtureId) && !contradictory.has(a.fixtureId)).length;
 
   // ---- Phase 3: map. Pure (courtNames was resolved in phase 1).
   return {
@@ -849,15 +854,17 @@ export async function autoSchedule(
         ],
         plan.courtNames,
       ),
-      // A match this run listed no row for, and the cards it held fixed by a lock (`plan.frozen`: pinned, or held).
-      (id) => !listedIds.has(id),
-      new Map([...plan.pinnedNow, ...held].filter((a) => plan.frozen.includes(a.fixtureId)).map((a) => [a.fixtureId, a])),
+      // The run's cards it listed no row for. A card a lock keeps (`plan.frozen`: pinned, or held) stays on the board, so it
+      // is not one of them.
+      new Map(schedulable.filter((f) => !listedIds.has(f.id) && !plan.frozen.includes(f.id)).map((f) => [f.id, f])),
+      // The cards this run held fixed by a lock.
+      [...plan.pinnedNow, ...held].filter((a) => plan.frozen.includes(a.fixtureId)),
     ),
     metrics: {
       makespan_minutes: metrics.makespanMinutes,
       worst_idle_gap_minutes: metrics.worstIdleGapMinutes,
       court_imbalance_minutes: metrics.courtImbalanceMinutes,
-      placed: metrics.placed,
+      placed: metrics.placed + pinsKeptUnlisted,
       total,
     },
     solver: {

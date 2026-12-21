@@ -369,8 +369,8 @@ export const ScheduleConflict = z.object({
   measured_count: z.number().int().optional(),
   /** Only on a match an Auto-schedule run LEFT OUT because the rounds would be out of order around a LOCKED match (Task 23):
    *  the locked match, by id, and when it is locked. Carried beside the conflict, not inside `details`, for the same reason
-   *  as `shortfall_minutes`: `details` is part of the conflict's identity, and this is a fact about the run. The same match is
-   *  `details.other_fixture_id`; this says that it is locked and when. */
+   *  as `shortfall_minutes`: `details` is part of the conflict's identity, and this is a fact about the run. Where several
+   *  locked later-round matches stand, it is the one that starts first, which need not be `details.other_fixture_id`. */
   blocked_by_lock: z
     .object({
       fixture_id: Uuid,

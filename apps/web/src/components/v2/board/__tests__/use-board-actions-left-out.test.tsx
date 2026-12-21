@@ -53,14 +53,22 @@ const LOCKED = {
   home_entrant_id: "e3",
   away_entrant_id: "e4",
 } as unknown as BoardFixture;
-const FIXTURES = [PLAYED, LOCKED];
-const NAMES = { e1: "Alpha", e2: "Bravo", e3: "Charlie", e4: "Delta" };
+// A second match locked later the same day: it stays where it is too, whichever of the two the run names.
+const LOCKED_TOO = {
+  ...LOCKED,
+  id: "locked-too",
+  scheduled_at: "2026-08-06T09:30:00.000Z",
+  home_entrant_id: "e5",
+  away_entrant_id: "e6",
+} as unknown as BoardFixture;
+const FIXTURES = [PLAYED, LOCKED, LOCKED_TOO];
+const NAMES = { e1: "Alpha", e2: "Bravo", e3: "Charlie", e4: "Delta", e5: "Echo", e6: "Foxtrot" };
 const LABELS = {};
 
-function driveHook() {
+function driveHook(tz = "UTC") {
   let latest: BoardActions | null = null;
   renderIsland(() => {
-    latest = useBoardActions(DIVISIONS, FIXTURES, NAMES, LABELS, true, null, "UTC");
+    latest = useBoardActions(DIVISIONS, FIXTURES, NAMES, LABELS, true, null, tz);
     return null;
   }, {});
   return () => latest as BoardActions;
@@ -79,12 +87,12 @@ const outOfOrder = (fixtureId: string) => ({
 const ORDER_SENTENCE = "Round 2 starts before round 1 on 2026-08-05 (with Alpha vs Bravo)";
 // What the run says of a match left out behind a locked later round: the engine's own `no_slot_round_barrier`, and the app's
 // word that the match it names is locked, and when.
-const behindLock = (fixtureId: string, round: number) => ({
+const behindLock = (fixtureId: string, round: number, lockedAt = "2026-08-06T09:00:00.000Z") => ({
   fixture_id: fixtureId,
   code: "warn.no_slot",
   blocking: false,
   details: { kind: "no_slot_round_barrier", round_no: round, other_round_no: 3, other_fixture_id: "locked" },
-  blocked_by_lock: { fixture_id: "locked", scheduled_at: "2026-08-06T09:00:00.000Z" },
+  blocked_by_lock: { fixture_id: "locked", scheduled_at: lockedAt },
 });
 const clash = (fixtureId: string) => ({ fixture_id: fixtureId, code: "conflict.court", blocking: true });
 
@@ -113,7 +121,28 @@ describe("autoRun says why matches were left out", () => {
     const actions = driveHook();
     await actions().autoRun("s1", "d1", false);
     expect(actions().error).toBe(
-      "2 matches were left out of this run. Charlie vs Delta is locked on Thu, Aug 6 at 09:00, and the rounds have to be played in order, so the matches around it have no room. Unlock it, or move it, then press Auto-schedule again.",
+      "2 matches were left out of this run. Charlie vs Delta is locked on Thu, Aug 6 at 09:00, and the rounds have to be played in order, so the earlier rounds cannot all fit. Unlock it, or move it, then press Auto-schedule again.",
+    );
+  });
+
+  it("with two locked matches, the one the run does not name is not counted among those left out either", async () => {
+    net.autoQueue = [proposal(["f9"], [behindLock("f1", 1), behindLock("f2", 2), clash("locked"), clash("locked-too")])];
+    net.applyQueue = [applied(1)];
+    const actions = driveHook();
+    await actions().autoRun("s1", "d1", false);
+    expect(actions().error).toBe(
+      "2 matches were left out of this run. Charlie vs Delta is locked on Thu, Aug 6 at 09:00, and the rounds have to be played in order, so the earlier rounds cannot all fit. Unlock it, or move it, then press Auto-schedule again.",
+    );
+  });
+
+  it("says the locked match's day and time in the organisation's zone", async () => {
+    // 22:00 UTC on Thursday is 03:30 on Friday in Kolkata (+05:30): both the day and the time must move.
+    net.autoQueue = [proposal(["f9"], [behindLock("f1", 1, "2026-08-06T22:00:00.000Z")])];
+    net.applyQueue = [applied(1)];
+    const actions = driveHook("Asia/Kolkata");
+    await actions().autoRun("s1", "d1", false);
+    expect(actions().error).toBe(
+      "1 match was left out of this run. Charlie vs Delta is locked on Fri, Aug 7 at 03:30, and the rounds have to be played in order, so the earlier rounds cannot all fit. Unlock it, or move it, then press Auto-schedule again.",
     );
   });
 

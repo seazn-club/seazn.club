@@ -6,6 +6,7 @@ import { EngineError } from "@seazn/engine/core";
 import {
   deltaConflicts,
   isBlockingConflict,
+  roundSequenceKey,
   type Assignment,
   type Conflict,
   type ConflictDetail,
@@ -145,30 +146,39 @@ const ROUND_ORDER_DETAIL_KINDS: ReadonlySet<string> = new Set([
   "round_order_end",
 ]);
 
+/** A card's place in the round order: its round sequence (a stage, or one pool of it) and round. */
+type RoundPlace = Pick<Assignment, "divisionId" | "stageId" | "poolId" | "roundNo">;
+
 /**
  * Says which LOCKED match is in the way of the matches an auto run left out (Task 23).
  *
- * A league's rounds are played in order, so a locked later-round match is a ceiling for every earlier round: each has to end
- * before it starts. Lock the last round at the very start and rounds 1 and 2 have no room at all. The run leaves them out
- * and says why per match, in the engine's words ("round 3 starts before round 1 on the same day", or "no slot where round 1
- * ends before round 3's match starts"), naming the locked match in `details.other_fixture_id` but not that it is locked or
- * when. Only the app knows which cards this run held fixed (`locked`: the run's pinned and held cards, by id), so the
- * answer is added here, beside the conflict.
+ * The rounds of a round sequence are played in order, so a locked later-round match is a ceiling for every earlier round: no
+ * earlier-round match may START after it (only a Swiss or an americano stage also makes it END first). Lock the last round at
+ * the very start and the earlier rounds have almost no room. The run leaves them out and says why per match, in the engine's
+ * words, naming a later-round match in `details.other_fixture_id` but not that it is locked or when. Only the app knows which
+ * cards this run held fixed (`locked`), so the answer is added here, beside the conflict.
  *
- * Only a match the run LEFT OUT (`leftOut`), and only a round-order conflict: a listed match's own warning is not a left-out
- * match, and a clash over a court or a person with a locked card is a different sentence.
+ * The one named is the locked later-round match of the card's sequence that STARTS first: it is the tightest ceiling, while the
+ * engine's `other_fixture_id` is only the first by round and place in the round.
+ *
+ * Only a match the run LEFT OUT (`leftOut`, by id), and only a round-order conflict that names a locked later-round match: a
+ * listed match's own warning is not a left-out match, and a clash over a court or a person with a locked card is a different
+ * sentence.
  */
 export function withLockBlockers(
   conflicts: readonly ScheduleConflict[],
-  leftOut: (fixtureId: string) => boolean,
-  locked: ReadonlyMap<string, Assignment>,
+  leftOut: ReadonlyMap<string, RoundPlace>,
+  locked: readonly Assignment[],
 ): ScheduleConflict[] {
   return conflicts.map((c) => {
+    const card = leftOut.get(c.fixture_id);
     const otherId = c.details !== undefined && ROUND_ORDER_DETAIL_KINDS.has(c.details.kind) ? c.details.other_fixture_id : undefined;
-    const blocker = otherId !== undefined && leftOut(c.fixture_id) ? locked.get(otherId) : undefined;
-    return blocker === undefined
-      ? c
-      : { ...c, blocked_by_lock: { fixture_id: blocker.fixtureId, scheduled_at: iso(blocker.startAt) } };
+    if (card?.roundNo === undefined || otherId === undefined) return c;
+    const sequence = roundSequenceKey(card);
+    const later = locked.filter((a) => roundSequenceKey(a) === sequence && (a.roundNo ?? 0) > card.roundNo!);
+    if (!later.some((a) => a.fixtureId === otherId)) return c;
+    const first = later.reduce((a, b) => (b.startAt < a.startAt ? b : a));
+    return { ...c, blocked_by_lock: { fixture_id: first.fixtureId, scheduled_at: iso(first.startAt) } };
   });
 }
 

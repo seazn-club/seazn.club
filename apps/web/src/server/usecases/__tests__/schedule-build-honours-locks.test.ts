@@ -357,10 +357,11 @@ describe.skipIf(!HAS_DB)("REFLOW and POLISH keep honouring a lock, unchanged by 
   }, 180_000);
 });
 
-// A locked last-round match at the very start leaves every earlier round with no room: the rounds are played in order, so
-// each must end before it starts, and nothing may be placed before the start. The run used to leave them out with the
-// engine's round arithmetic only. It now carries the LOCKED match's id and time beside each one. Two shapes of the same
-// lock: the start already behind us (the locked card is held where it is) and the start ahead (the locked card is pinned).
+// A locked last-round match at the very start leaves the earlier rounds almost no room: a league plays its rounds in order,
+// so no earlier-round match may START after it (only a Swiss or an americano stage also makes it END first), and nothing may
+// be placed before the start. The run leaves them out, carries the LOCKED match's id and time beside each one, and counts
+// the locked match as scheduled. Two shapes of the same lock: the start already behind us (the locked card is held where it
+// is) and the start ahead (the locked card is pinned).
 const TWO_DAYS_AHEAD = (() => {
   const n = new Date();
   return new Date(Date.UTC(n.getUTCFullYear(), n.getUTCMonth(), n.getUTCDate() + 2, 9)).toISOString();
@@ -401,6 +402,56 @@ describe.skipIf(!HAS_DB)("a locked match that blocks the rest is named (Task 23)
     }
     // The locked match is the cause, never one of those left out for it.
     for (const c of out.conflicts.filter((c) => c.fixture_id === lockedId)) expect(c.blocked_by_lock).toBeUndefined();
+    // The summary strip says `total - placed` could not be placed: the same number as the matches left out, so a locked
+    // match the run lists no row for still counts as scheduled (it is on the board).
+    expect({ total: out.metrics.total, dropped: out.metrics.total - out.metrics.placed }).toEqual({ total: 6, dropped: earlier.length });
+  }, 180_000);
+
+  it.each([
+    ["a start in the past, so the locked cards are held", T0],
+    ["a start ahead, so the locked cards are pinned", TWO_DAYS_AHEAD],
+  ])("with two locked last-round matches, the one that starts first is named: %s", async (_why, startAt) => {
+    const auth = await seedOrg();
+    const { stageId, courts } = await seedStage(auth, 4, startAt);
+    // Round order is by seq_in_round; the locks are placed the other way round, so the first by round is not the earliest.
+    const lastRound = (
+      await sql<{ id: string }[]>`
+        select id from fixtures
+        where stage_id = ${stageId}
+          and round_no = (select max(round_no) from fixtures where stage_id = ${stageId})
+        order by seq_in_round`
+    ).map((r) => r.id);
+    expect(lastRound, "premise: two matches in the last round").toHaveLength(2);
+    const [second, first] = lastRound as [string, string];
+    const halfAnHourLater = new Date(Date.parse(startAt) + 30 * MIN).toISOString();
+    await applySchedule(auth, stageId, {
+      assignments: [
+        { fixture_id: second, scheduled_at: halfAnHourLater, court_id: courts[0] },
+        { fixture_id: first, scheduled_at: startAt, court_id: courts[1] },
+      ],
+      source: "manual",
+    });
+    for (const id of lastRound) await patchFixture(auth, id, { schedule_locked: true });
+
+    const out = await autoSchedule(auth, stageId, { only_unlocked: false, mode: "build" });
+
+    const listed = new Set(out.assignments.map((a) => a.fixture_id));
+    const leftOut = (
+      await sql<{ id: string }[]>`
+        select id from fixtures
+        where stage_id = ${stageId}
+          and round_no < (select max(round_no) from fixtures where stage_id = ${stageId})`
+    )
+      .map((r) => r.id)
+      .filter((id) => !listed.has(id));
+    expect(leftOut.length, "premise: the locks leave earlier-round matches out").toBeGreaterThan(0);
+    for (const id of leftOut) {
+      const why = out.conflicts.filter((c) => c.fixture_id === id);
+      expect(why.length, `a reason is given for ${id}`).toBeGreaterThan(0);
+      for (const c of why) expect(c.blocked_by_lock, `${id} names the earliest lock`).toEqual({ fixture_id: first, scheduled_at: startAt });
+    }
+    for (const c of out.conflicts.filter((c) => lastRound.includes(c.fixture_id))) expect(c.blocked_by_lock).toBeUndefined();
+    expect({ total: out.metrics.total, dropped: out.metrics.total - out.metrics.placed }).toEqual({ total: 6, dropped: leftOut.length });
   }, 180_000);
 });
 
