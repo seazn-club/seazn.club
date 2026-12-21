@@ -1357,7 +1357,7 @@ export function printScorerSheets(s: Session, competitionId: string, date: strin
 }
 
 /** The sheet's day of an instant: the competition's ORG clock (scorer-sheets
- *  `competitionClock` → `resolveVenueTz(null, org tz)`, UTC when unset). */
+ *  `competitionClock` → `resolveVenueTz(org tz)`, UTC when unset; a division has no zone of its own). */
 export async function orgDayOf(s: Session, competitionId: string, iso: string): Promise<string> {
   const orgId = v1data<{ org_id: string }>(await v1(s, `/api/v1/competitions/${competitionId}`)).org_id;
   const orgs = (await call(s, "/api/orgs")) as { id: string; timezone: string | null }[];

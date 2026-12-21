@@ -66,10 +66,11 @@ export async function schedRegV3Suite(
     },
   });
 
-  // Org scheduling timezone (V305): set it once on the org, and the division
-  // that stores no tz of its own reports it. Then pin the division explicitly
-  // and prove a tz-less save no longer moves it (pre-V305 divisions keep
-  // their zone forever), before restoring inheritance with an explicit null.
+  // One time zone, the organisation's (owner, 2026-12-15; before it, V305 let a
+  // division pin its own). Set it once on the org and every division reports
+  // it. A division has no zone of its own: the API still accepts `tz` and
+  // ignores it, so a sent zone, a tz-less save and `tz: null` all answer with
+  // the org's. Moving the org afterwards proves nothing was stored per division.
   await call(admin, `/api/orgs/${proOrgId}`, "PATCH", {
     timezone: "Europe/Madrid",
   });
@@ -77,50 +78,41 @@ export async function schedRegV3Suite(
     await v1(admin, `/api/v1/divisions/${div.id}/schedule-settings`),
   );
   check("division inherits the org scheduling timezone (V305)", inherited.tz === "Europe/Madrid");
-  await v1(admin, `/api/v1/divisions/${div.id}/schedule-settings`, "PUT", {
-    config: {
-      startAt: "2026-10-01T09:00:00.000Z",
-      matchMinutes: 30,
-      gapMinutes: 0,
-      courts: [schedV3CourtA.id, schedV3CourtB.id],
-      perEntrantMinRest: 0,
-      blackouts: [],
-      sessionWindows: [],
-    },
-    tz: "Asia/Kolkata",
+  const zoneSave = async (extra: { tz?: string | null }) =>
+    v1data<{ tz: string }>(
+      await v1(admin, `/api/v1/divisions/${div.id}/schedule-settings`, "PUT", {
+        config: {
+          startAt: "2026-10-01T09:00:00.000Z",
+          matchMinutes: 30,
+          gapMinutes: 0,
+          courts: [schedV3CourtA.id, schedV3CourtB.id],
+          perEntrantMinRest: 0,
+          blackouts: [],
+          sessionWindows: [],
+        },
+        ...extra,
+      }),
+    );
+  const sent = await zoneSave({ tz: "Asia/Kolkata" });
+  check("a division has no zone of its own: a sent tz is ignored", sent.tz === "Europe/Madrid");
+  await call(admin, `/api/orgs/${proOrgId}`, "PATCH", {
+    timezone: "America/New_York",
   });
-  const kept = v1data<{ tz: string }>(
-    await v1(admin, `/api/v1/divisions/${div.id}/schedule-settings`, "PUT", {
-      config: {
-        startAt: "2026-10-01T09:00:00.000Z",
-        matchMinutes: 30,
-        gapMinutes: 0,
-        courts: [schedV3CourtA.id, schedV3CourtB.id],
-        perEntrantMinRest: 0,
-        blackouts: [],
-        sessionWindows: [],
-      },
-    }),
+  const moved = v1data<{ tz: string }>(
+    await v1(admin, `/api/v1/divisions/${div.id}/schedule-settings`),
   );
-  check("a tz-less save keeps a division's own timezone (V305)", kept.tz === "Asia/Kolkata");
-  const recleared = v1data<{ tz: string }>(
-    await v1(admin, `/api/v1/divisions/${div.id}/schedule-settings`, "PUT", {
-      config: {
-        startAt: "2026-10-01T09:00:00.000Z",
-        matchMinutes: 30,
-        gapMinutes: 0,
-        courts: [schedV3CourtA.id, schedV3CourtB.id],
-        perEntrantMinRest: 0,
-        blackouts: [],
-        sessionWindows: [],
-      },
-      tz: null,
-    }),
-  );
-  check("tz: null clears back to inheriting the org zone (V305)", recleared.tz === "Europe/Madrid");
+  check("the division follows the org to a new zone (no zone was stored on it)", moved.tz === "America/New_York");
+  const tzLess = await zoneSave({});
+  check("a tz-less save answers with the org's zone", tzLess.tz === "America/New_York");
+  const nulled = await zoneSave({ tz: null });
+  check("tz: null is accepted and the zone stays the org's", nulled.tz === "America/New_York");
   // Restore: the rest of this suite (and every later suite on this org)
   // assumes UTC wall clocks.
   await call(admin, `/api/orgs/${proOrgId}`, "PATCH", { timezone: null });
+  const unset = v1data<{ tz: string }>(
+    await v1(admin, `/api/v1/divisions/${div.id}/schedule-settings`),
+  );
+  check("an org with no zone set reads UTC", unset.tz === "UTC");
 
   const gen = v1data<{ fixtures: { id: string }[] }>(
     await v1(admin, `/api/v1/stages/${stage.id}/generate`, "POST"),

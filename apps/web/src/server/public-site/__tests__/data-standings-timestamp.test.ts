@@ -102,7 +102,7 @@ function seedSqlCalls(updatedAt: unknown) {
     [/from public_fixtures_v v\b/, []], // rawFixtures (empty ⇒ withCourtVenueNames short-circuits)
     [/from public_standings_v/, [{ stage_id: "st1", pool_id: null, rows: [], updated_at: updatedAt }]], // standings
     [/from public_entrants_v where/, []], // rawEntrants (empty ⇒ maskPublicEntrantNames short-circuits)
-    [/coalesce\(ss\.tz, o\.timezone, 'UTC'\) as tz/, [{ tz: "UTC" }]], // tz
+    [/coalesce\(o\.timezone, 'UTC'\) as tz from divisions d\b/, [{ tz: "UTC" }]], // tz: the organisation's (a division has none)
   ];
   sql.mockReset();
   sql.mockImplementation(async (strings: TemplateStringsArray) => {
