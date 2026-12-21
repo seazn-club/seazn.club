@@ -1074,7 +1074,7 @@
   "desk.needsYou.final_decided.sub": "Nobody in this stage is ranked until you complete it.",
   "desk.needsYou.unscheduled.one": "{division} · {count} fixture unscheduled",
   "desk.needsYou.unscheduled.other": "{division} · {count} fixtures unscheduled",
-  "desk.needsYou.unscheduled.sub": "No time or pitch yet. The slideshow shows them as TBC.",
+  "desk.needsYou.unscheduled.sub": "No time or {venue} yet. The slideshow shows them as TBC.",
   "desk.needsYou.unscheduled.action": "Open schedule board",
   "desk.needsYou.no_scorer": "{division} · {home} v {away} has no scorer",
   "desk.needsYou.no_scorer.sub": "Kicked off {minutes} min ago. Nothing is being recorded.",

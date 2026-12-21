@@ -1074,7 +1074,7 @@
   "desk.needsYou.final_decided.sub": "Niemand in deze fase krijgt een plaats tot je de fase afrondt.",
   "desk.needsYou.unscheduled.one": "{division} · {count} wedstrijd ongepland",
   "desk.needsYou.unscheduled.other": "{division} · {count} wedstrijden ongepland",
-  "desk.needsYou.unscheduled.sub": "Geen tijd of baan. De slideshow toont ze als nader te bepalen.",
+  "desk.needsYou.unscheduled.sub": "Geen tijd of {venue}. De slideshow toont ze als nader te bepalen.",
   "desk.needsYou.unscheduled.action": "Planbord openen",
   "desk.needsYou.no_scorer": "{division} · {home} v {away} heeft geen scorer",
   "desk.needsYou.no_scorer.sub": "{minutes} min geleden afgetrapt. Er wordt niets vastgelegd.",

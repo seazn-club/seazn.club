@@ -1074,7 +1074,7 @@
   "desk.needsYou.final_decided.sub": "Personne n'est classé dans cette phase tant que vous ne la terminez pas.",
   "desk.needsYou.unscheduled.one": "{division} · {count} match non planifié",
   "desk.needsYou.unscheduled.other": "{division} · {count} matchs non planifiés",
-  "desk.needsYou.unscheduled.sub": "Ni heure ni terrain. Le diaporama les affiche comme à confirmer.",
+  "desk.needsYou.unscheduled.sub": "Ni heure ni {venue}. Le diaporama les affiche comme à confirmer.",
   "desk.needsYou.unscheduled.action": "Ouvrir le tableau de planification",
   "desk.needsYou.no_scorer": "{division} · {home} v {away} n'a pas de marqueur",
   "desk.needsYou.no_scorer.sub": "Coup d'envoi il y a {minutes} min. Rien n'est enregistré.",

@@ -24,7 +24,7 @@ const LOCALES: [Locale, Dict][] = [
   ["fr", fr as unknown as Dict],
   ["nl", nl as unknown as Dict],
 ];
-const NAMES = [{ id: "d1", name: "Open", slug: "open" }];
+const NAMES = [{ id: "d1", name: "Open", slug: "open", sport_key: "boardgame" }];
 const STAGE = "11111111-1111-4111-8111-111111111111";
 const FX_A = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
 const FX_B = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";

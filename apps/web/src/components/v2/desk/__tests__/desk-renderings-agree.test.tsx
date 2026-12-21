@@ -585,7 +585,7 @@ const inPlayFixtures = (n: number, divisionId = "d1"): DeskInPlayFixture[] =>
       const items = needsYouItems(
         en,
         { in_play: r.desk.in_play, in_play_fixtures: inPlayFixtures(r.desk.in_play), up_next: null, fixtures_today: 0, divisions: new Map([["d1", r.desk]]), now: NOW },
-        [{ id: "d1", name: "Premier", slug: "premier" }], "org", "comp", "en",
+        [{ id: "d1", name: "Premier", slug: "premier", sport_key: "football" }], "org", "comp", "en",
       );
       // registrations_waiting is aggregated to ONE competition-level row, so
       // it is keyed differently by design; every other kind is per division.
@@ -635,7 +635,7 @@ describe("the needs_draw action names a button the seed-proposal panel is showin
     const items = needsYouItems(
       en,
       { in_play: 0, in_play_fixtures: [], up_next: null, fixtures_today: 0, divisions: new Map([["d1", desk]]), now: NOW },
-      [{ id: "d1", name: "Premier", slug: "premier" }], "org", "comp", "en",
+      [{ id: "d1", name: "Premier", slug: "premier", sport_key: "football" }], "org", "comp", "en",
     );
     const label = items.find((i) => i.kind === "needs_draw")?.action.label;
     expect(label, `no needs_draw row for the ${door} door`).toBeTruthy();

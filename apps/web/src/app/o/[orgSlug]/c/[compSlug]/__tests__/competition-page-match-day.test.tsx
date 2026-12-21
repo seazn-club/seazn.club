@@ -83,7 +83,7 @@ import { needsYouAt, needsYouHome, needsYouItems } from "@/components/v2/desk/ne
 import { needsYouButtonParts } from "@/lib/match-day/view";
 
 const NOW = "2026-11-07T12:00:00.000Z";
-const NAMES = [{ id: "d1", name: "Premier", slug: "premier" }];
+const NAMES = [{ id: "d1", name: "Premier", slug: "premier", sport_key: "football" }];
 const MATCH_DAY_HREF = "/o/riverside/c/summer-league/match-day";
 
 function deskWith(o: {

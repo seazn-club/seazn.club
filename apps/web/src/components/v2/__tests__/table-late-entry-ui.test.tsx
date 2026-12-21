@@ -248,7 +248,7 @@ const deskDiv = (attention: DeskDivision["attention"]): DeskDivision => ({
   fixture_names: {}, display_tz: "UTC",
 } as DeskDivision);
 const deskOf = (d: DeskDivision): CompetitionDesk => ({ in_play: 0, in_play_fixtures: [], up_next: null, fixtures_today: 0, divisions: new Map([["d1", d]]), now: "2026-11-18T09:00:00Z" });
-const DIVS = [{ id: "d1", name: "Premier", slug: "premier" }];
+const DIVS = [{ id: "d1", name: "Premier", slug: "premier", sport_key: "football" }];
 
 describe("X-CU-12 / X-CU-8 the competition page's Needs-you rows", () => {
   it("X-CU-12 the desk shows the unscheduled catch-up flag", () => {

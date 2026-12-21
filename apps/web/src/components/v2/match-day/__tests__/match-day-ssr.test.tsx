@@ -1324,7 +1324,7 @@ function deskRows(attention: Attention[], d: Dict = dict): NeedsYouItem[] {
   const names = { home: "Zara Khan", away: "Ella Brooks", fixture_no: 7 };
   const fixture_names = Object.fromEntries(attention.flatMap((a) => ("fixtureIds" in a ? a.fixtureIds : [])).map((id) => [id, names]));
   const desk = { divisions: new Map([["d-u14", { attention, fixture_names }]]) } as unknown as CompetitionDesk;
-  return needsYouItems(d, desk, [{ id: "d-u14", name: "Girls U14", slug: "girls-u14" }], "acme", "safe-badminton", "en");
+  return needsYouItems(d, desk, [{ id: "d-u14", name: "Girls U14", slug: "girls-u14", sport_key: "badminton" }], "acme", "safe-badminton", "en");
 }
 
 const shellHtml = (v: MatchDayView) =>

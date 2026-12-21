@@ -1074,7 +1074,7 @@
   "desk.needsYou.final_decided.sub": "Nadie de esta fase tiene clasificación hasta que la completes.",
   "desk.needsYou.unscheduled.one": "{division} · {count} partido sin programar",
   "desk.needsYou.unscheduled.other": "{division} · {count} partidos sin programar",
-  "desk.needsYou.unscheduled.sub": "Sin hora ni pista. La presentación los muestra como pendientes.",
+  "desk.needsYou.unscheduled.sub": "Sin hora ni {venue}. La presentación los muestra como pendientes.",
   "desk.needsYou.unscheduled.action": "Abrir tablero de horarios",
   "desk.needsYou.no_scorer": "{division} · {home} v {away} no tiene anotador",
   "desk.needsYou.no_scorer.sub": "Empezó hace {minutes} min. No se está registrando nada.",

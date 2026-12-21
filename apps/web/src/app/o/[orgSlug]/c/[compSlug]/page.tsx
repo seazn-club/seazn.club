@@ -135,7 +135,7 @@ export default async function CompetitionPage({
   // clock; the desk-summary-failed path (`desk` null) has no ledger `next`
   // data to judge either way, so any well-formed instant is harmless there.
   const now = desk?.now ?? new Date().toISOString();
-  const divisionNames = divisions.map((d) => ({ id: d.id, name: d.name, slug: d.slug }));
+  const divisionNames = divisions.map((d) => ({ id: d.id, name: d.name, slug: d.slug, sport_key: d.sport_key }));
   const needs = desk && canEdit ? needsYouItems(dict, desk, divisionNames, orgSlug, compSlug, locale) : [];
   // Match Day B1 (spec 2026-10-31 §9). A match day is the desk's `fixtures_today` (A2's `countFixturesToday`, Match Day's own
   // count) above zero; `needsYouHome` is the one rule, so Open Match Day and the place the Needs-you list lives can never

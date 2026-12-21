@@ -107,7 +107,7 @@ async function nameOf(personId: string): Promise<string> {
 }
 /** The Needs-you rows the desk's own list builds from the desk read, for the division of `r`. */
 function rowsOf(desk: CompetitionDesk, r: Pick<SeedOnlineChessRoundResult, "divisionId">) {
-  return needsYouItems(en as unknown as Dict, desk, [{ id: r.divisionId, name: "Open", slug: "open" }], "acme", "spring", "en");
+  return needsYouItems(en as unknown as Dict, desk, [{ id: r.divisionId, name: "Open", slug: "open", sport_key: "boardgame" }], "acme", "spring", "en");
 }
 
 /** A round of `n` boards, the round NOT yet opened (the bridge rows these tests seed stand for what the open and the sweep leave). */

@@ -1560,7 +1560,7 @@ describe.skipIf(!HAS_DB)("getCompetitionDesk", () => {
       await sql`update divisions set status = 'active' where id = ${day.comp.divisionId}`;
       // One match on Sat 7 Nov at 11:00 in Amsterdam, 30 minutes long; the other five have no time.
       await sql`update fixtures set scheduled_at = ${"2026-11-07T10:00:00.000Z"} where id = ${between(day.comp, p1, p2).id}`;
-      const names = (await listDivisions(day.auth, day.comp.id)).map((d) => ({ id: d.id, name: d.name, slug: d.slug }));
+      const names = (await listDivisions(day.auth, day.comp.id)).map((d) => ({ id: d.id, name: d.name, slug: d.slug, sport_key: d.sport_key }));
       const itemsAt = async (now: Date) => {
         const desk = await getCompetitionDesk(day.auth, day.comp.id, now);
         return { desk, items: needsYouItems(en, desk, names, "org", "comp", "en") };
