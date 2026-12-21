@@ -2,6 +2,11 @@ import { describe, expect, it, vi } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";
 import { MarketingFooter } from "@/components/marketing-footer";
 import { showBackButton } from "@/components/marketing/show-back-button";
+import { INSTAGRAM_GLYPH_SRC, INSTAGRAM_URL } from "@/lib/social-links";
+import en from "@/dictionaries/en/marketing.json";
+import es from "@/dictionaries/es/marketing.json";
+import fr from "@/dictionaries/fr/marketing.json";
+import nl from "@/dictionaries/nl/marketing.json";
 
 // The footer now mounts the LocaleSwitcher, a client component using navigation
 // hooks; stub them so the static-render contract test stays router-free (the
@@ -17,6 +22,28 @@ vi.mock("next/navigation", () => ({
 // pinned through the real home page in
 // app/[lang]/(marketing)/__tests__/home-quick-match-cta.test.tsx since the
 // funnel form it was written for left the hero, owner 2026-11-13.)
+describe("footer Instagram link", () => {
+  it("links the Seazn Sports page with Meta's own white glyph, named in every locale", async () => {
+    const { readFileSync } = await import("node:fs");
+    const dicts = { en, es, fr, nl } as Record<string, Record<string, string>>;
+    let checked = 0;
+    for (const lang of ["en", "es", "fr", "nl"]) {
+      const html = renderToStaticMarkup(await MarketingFooter({ lang }));
+      const anchor = /<a [^>]*data-testid="footer-instagram"[^>]*>/.exec(html)?.[0] ?? "";
+      expect(anchor, lang).toContain(`href="${INSTAGRAM_URL}"`);
+      expect(anchor, lang).toContain('rel="noopener noreferrer"');
+      expect(anchor, lang).toContain(`aria-label="${dicts[lang]!["footer.social.instagram"]}"`);
+      expect(html, lang).toContain(INSTAGRAM_GLYPH_SRC);
+      checked++;
+    }
+    expect(checked).toBe(4);
+    // The glyph ships as Meta made it: a plain white-filled path, nothing recoloured or scripted.
+    const svg = readFileSync(new URL(`../../../../public${INSTAGRAM_GLYPH_SRC}`, import.meta.url), "utf8");
+    expect(svg).toContain("fill:#fff");
+    expect(svg).not.toMatch(/<script|<image|onload/i);
+  });
+});
+
 describe("marketing shell pieces", () => {
   it("footer links the new product pages", async () => {
     // MarketingFooter is now an async server component (getDictionary for the
