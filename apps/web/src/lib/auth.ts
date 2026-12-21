@@ -145,6 +145,18 @@ async function sessionClaims(): Promise<JWTPayload | null> {
   }
 }
 
+/**
+ * True when this request runs under a staff impersonation (the `imp` claim): what happens in it is not the user's own
+ * doing, so it sends no lifecycle event. False outside a request (a script), and never throws.
+ */
+export async function isImpersonatedRequest(): Promise<boolean> {
+  try {
+    return (await sessionClaims())?.imp !== undefined;
+  } catch {
+    return false;
+  }
+}
+
 export interface CurrentSession {
   user: User;
   /**
@@ -437,7 +449,9 @@ export async function createOrgForUser(
 
   await invalidateUserOrgs(userId);
   // A new org has a fresh id, so it is never the quick match system org (whose events `captureServer` drops).
-  await captureServer({ event: EVENTS.ORGANIZATION_CREATED, distinctId: userId, orgId: org.id });
+  if (!(await isImpersonatedRequest())) {
+    await captureServer({ event: EVENTS.ORGANIZATION_CREATED, distinctId: userId, orgId: org.id });
+  }
   return org;
 }
 

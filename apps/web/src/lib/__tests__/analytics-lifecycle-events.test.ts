@@ -81,7 +81,14 @@ describe.skipIf(!HAS_DB)("user_signed_up: once per account, at its first real si
 });
 
 describe.skipIf(!HAS_DB)("organization_created", () => {
-  it("fires from createOrgForUser, on the new org's group, with no name or address", async () => {
+  it("fires from createOrgForUser, on the new org's group, with no name or address; not under impersonation", async () => {
+    const staff = await makeUser("org-created-staff");
+    const target = await makeUser("org-created-target");
+    await createSession(target.id, { impersonatedBy: staff.id });
+    await createOrgForUser(target.id, `Impersonated ${randomUUID().slice(0, 8)}`);
+    expect(sent("organization_created")).toEqual([]);
+    h.jar.clear();
+
     const user = await makeUser("org-created");
     const name = `Riverside ${randomUUID().slice(0, 8)}`;
     const org = await createOrgForUser(user.id, name);
@@ -92,7 +99,14 @@ describe.skipIf(!HAS_DB)("organization_created", () => {
 });
 
 describe.skipIf(!HAS_DB)("onboarding_completed", () => {
-  it("fires when the wizard is first marked done, and not on a later call", async () => {
+  it("fires when the wizard is first marked done, and not on a later call; not under impersonation", async () => {
+    const staff = await makeUser("onboarded-staff");
+    const target = await makeUser("onboarded-target");
+    await createSession(target.id, { impersonatedBy: staff.id });
+    await markOnboardingDone(target.id);
+    expect(sent("onboarding_completed")).toEqual([]);
+    h.jar.clear();
+
     const user = await makeUser("onboarded");
     await markOnboardingDone(user.id);
     await markOnboardingDone(user.id); // every later dashboard render calls it again
@@ -128,12 +142,21 @@ describe.skipIf(!HAS_DB)("quick_match_scored", () => {
 
     await playWin(fixtures[0]!.id, fixtures[0]!.home_entrant_id);
 
+    // The join key: what the create sent is what the score sends.
+    const quickMatchId = sent("quick_match_created")[0]?.properties?.quick_match_id;
+    expect(quickMatchId).toEqual(expect.any(String));
     expect(sent("quick_match_scored")).toEqual([
       {
         event: "quick_match_scored",
         distinctId: QUICK_MATCH_SYSTEM_USER_ID,
         groups: { organization: QUICK_MATCH_SYSTEM_ORG_ID },
-        properties: { sport_key: "boardgame", status: "decided", fixture_id: fixtures[0]!.id, source: "organiser" },
+        properties: {
+          quick_match_id: quickMatchId,
+          sport_key: "boardgame",
+          status: "decided",
+          fixture_id: fixtures[0]!.id,
+          source: "organiser",
+        },
       },
     ]);
     expect(sent("result_entered")).toEqual([]);
