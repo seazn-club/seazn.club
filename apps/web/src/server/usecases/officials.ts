@@ -362,8 +362,6 @@ export async function importOfficials(
 // Engine input assembly + auto / apply (Jul3/02 §4)
 // ---------------------------------------------------------------------------
 
-export const DEFAULT_MATCH_MINUTES = 30;
-
 export interface OfficialWithEntrants extends OfficialRow {
   /** entrant_members join (null when the official has no linked person). */
   person_entrants: string[] | null;
@@ -399,19 +397,15 @@ async function engineInput(
   locked: FixtureOfficial[];
   tz: string;
 }> {
-  const [settings] = await tx<{ config: { matchMinutes?: number; stageMatchMinutes?: Record<string, number> } }[]>`
-    select config from schedule_settings where division_id = ${divisionId}`;
+  const settings = await loadSettings(tx, divisionId);
   // An official is busy for as long as the match lasts, and a stage can have a length of its own.
-  const lengths = matchLengths({
-    matchMinutes: settings?.config?.matchMinutes ?? DEFAULT_MATCH_MINUTES,
-    stageMatchMinutes: settings?.config?.stageMatchMinutes,
-  });
+  const lengths = matchLengths(settings.config);
 
   // The ORG zone governs which calendar day a fixture falls on, so it is what
   // the engine's maxPerDay cap and per_day fairness bucket on (#397, #448).
   // Deliberately NOT the division's display tz: a division override must not
   // move a fixture to a different day than its sibling divisions see.
-  const tz = (await loadSettings(tx, divisionId)).orgTz;
+  const tz = settings.orgTz;
 
   // P9 cutover: court_id, not the frozen court_label. `OfficialFixture.court`
   // never leaves this pass (AssignResult carries no court field — engine/

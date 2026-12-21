@@ -1,5 +1,5 @@
 import "server-only";
-import { matchLengths } from "@/lib/stage-match-length";
+import { divisionMatchLengths } from "@/lib/stage-match-length";
 // Constraints-v2 extras (Jul3/04 §4, §6): bulk shift (undoable) and the
 // pre-publish wait-time report. Deterministic solver work only.
 import { z } from "zod";
@@ -127,12 +127,16 @@ export async function shiftDivisionSchedule(
  *  before publish (16 Sep). Derived read model; all plans. */
 export async function divisionScheduleReport(auth: AuthCtx, divisionId: string) {
   return withTenant(auth.orgId, async (tx) => {
-    const [division] = await tx`select 1 from divisions where id = ${divisionId}`;
+    const [division] = await tx<
+      { sport_key: string; variant_key: string; config: { matchMinutes?: number; stageMatchMinutes?: Record<string, number> } | null }[]
+    >`
+      select d.sport_key, d.variant_key, ss.config
+      from divisions d
+      left join schedule_settings ss on ss.division_id = d.id
+      where d.id = ${divisionId}`;
     if (!division) throw new HttpError(404, "division not found");
-    const [settings] = await tx<{ config: { matchMinutes?: number; stageMatchMinutes?: Record<string, number> } }[]>`
-      select config from schedule_settings where division_id = ${divisionId}`;
     // A match lasts as long as its stage says (a stage can have a length of its own).
-    const lengths = matchLengths({ matchMinutes: settings?.config?.matchMinutes ?? 30, stageMatchMinutes: settings?.config?.stageMatchMinutes });
+    const lengths = divisionMatchLengths(division.config, division);
     // P9 cutover: court_id, not the frozen court_label — see
     // shiftDivisionSchedule above, same `Assignment.court`-is-an-id reasoning.
     // scheduleReport() (engine, below) never reads Assignment.court, so this

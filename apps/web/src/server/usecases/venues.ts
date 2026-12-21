@@ -20,7 +20,7 @@ import { usableWindows, type CourtCalendar, type Window } from "@seazn/engine/sc
 import { sql, withTenant } from "@/lib/db";
 import { HttpError } from "@/lib/errors";
 import { resolveVenueTz } from "@/lib/tz";
-import { matchLengths, type MatchLengths } from "@/lib/stage-match-length";
+import { matchLengths, storedScheduleConfig, type MatchLengths } from "@/lib/stage-match-length";
 import {
   CreateCourt,
   CreateVenue,
@@ -648,9 +648,12 @@ async function windowInputsForDivision(divisionId: string): Promise<{
   sessionWindows: Window[];
   blackouts: { court?: string; from: number; to: number }[];
 }> {
-  const [row] = await sql<{ config: unknown | null }[]>`
-    select config from schedule_settings where division_id = ${divisionId}`;
-  const config = ScheduleConfig.parse(row?.config ?? {});
+  const [row] = await sql<{ config: object | null; sport_key: string; variant_key: string }[]>`
+    select ss.config, d.sport_key, d.variant_key
+    from divisions d
+    left join schedule_settings ss on ss.division_id = d.id
+    where d.id = ${divisionId}`;
+  const config = ScheduleConfig.parse(row ? storedScheduleConfig(row.config, row) : {});
   return {
     lengths: matchLengths(config),
     sessionWindows: config.sessionWindows.map((w) => ({ from: Date.parse(w.from), to: Date.parse(w.to) })),

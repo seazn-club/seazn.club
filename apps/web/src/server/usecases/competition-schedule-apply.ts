@@ -596,7 +596,6 @@ export async function applyCompetitionSchedule(
         tx,
         order[0]!.id,
         competitionId,
-        order[0]!.settings.config.matchMinutes,
         order.map((d) => d.id),
       )
     ).assignments;

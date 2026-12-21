@@ -626,14 +626,10 @@ describe.skipIf(!HAS_DB)("getCompetitionDesk", () => {
     expect(d.attention.some((a) => a.kind === "no_scorer")).toBe(true);
   });
 
-  // Fix round 1, finding 1: DEFAULT_MATCH_MINUTES must come from
-  // ScheduleConfig's own zod default (api-v1/schemas/, 30), not a retyped
-  // constant. This division has NO schedule_settings row at all, so
-  // getCompetitionDesk falls all the way back to DEFAULT_MATCH_MINUTES — a
-  // fixture scheduled 45 minutes ago clears a 30-minute match (result
-  // overdue) but not a 60-minute one, so this witnesses the regression: it
-  // passes with 30 and fails with 60.
-  it("no schedule_settings row: a started fixture 45 minutes past kickoff is result_missing under the schema's 30-minute default, not a 60-minute one", async () => {
+  // This division has NO schedule_settings row, so its match length is its sport's usual one (lib/stage-match-length.ts). The
+  // seed is a `generic` division, which has no entry of its own and reads the schema's 30 (api-v1/schemas/): a fixture that
+  // started 45 minutes ago is past a 30-minute match (result overdue) and not past a 60-minute one.
+  it("no schedule_settings row: a started fixture 45 minutes past kickoff is result_missing under a 30-minute match, not a 60-minute one", async () => {
     const { auth } = await seedOrg();
     const { competitionId, divisionId } = await seedDivision(auth, 4);
     const [stage] = await createStages(auth, divisionId, {

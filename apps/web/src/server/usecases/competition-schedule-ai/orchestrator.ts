@@ -1,5 +1,5 @@
 import "server-only";
-import { matchLengths } from "@/lib/stage-match-length";
+import { matchLengths, storedScheduleConfig } from "@/lib/stage-match-length";
 // ===========================================================================
 // #350 Phase C — the ORCHESTRATOR. Gates, pricing, the credit spend, the two
 // competition-level ledger events. This is the money path: everything that can
@@ -176,11 +176,13 @@ async function planForCompetition(
         name: string;
         slug: string;
         schedule_locked: boolean | null;
-        config: unknown | null;
+        config: object | null;
+        sport_key: string;
+        variant_key: string;
         movable: number;
       }[]
     >`
-      select d.id, d.name, d.slug, d.schedule_locked, ss.config,
+      select d.id, d.name, d.slug, d.schedule_locked, d.sport_key, d.variant_key, ss.config,
              (select count(*)::int from fixtures f
                where f.division_id = d.id and ${movableFixtureSql(tx)}) as movable
         from divisions d
@@ -285,7 +287,7 @@ async function planForCompetition(
       where f.division_id in ${tx(kept)} and ${movableFixtureSql(tx)}`;
     for (const id of kept) {
       const row = byId.get(id)!;
-      const parsed = ScheduleConfig.safeParse(row.config ?? {});
+      const parsed = ScheduleConfig.safeParse(storedScheduleConfig(row.config, row));
       if (!parsed.success) continue; // already refused by the loop above
       // `toSlotConfig` ALONE never sets `.tz` — `toVerifyConfig` is the
       // builder that adds it (`tz: settings.orgTz`), and `capacityInputFor

@@ -6,7 +6,6 @@ import { EngineError } from "@seazn/engine/core";
 import {
   deltaConflicts,
   isBlockingConflict,
-  validateAssignments,
   type Assignment,
   type Conflict,
   type ConflictDetail,
@@ -27,6 +26,7 @@ import { iso } from "./helpers";
 import { loadSettings } from "./settings";
 import { matchLengths } from "@/lib/stage-match-length";
 import { roundRobinStageIds } from "./rounds";
+import { validateByMatchLength } from "./rest-by-length";
 import {
   toAssignment,
   feedDependencies,
@@ -259,8 +259,8 @@ export async function validateScheduleIn(
     settings.config.courts,
     requiredCourtTags,
   );
-  // The whole division's board is judged at once, so the verifier's one length is the longest of its stages' (every card still ends at
-  // its own stage's: `toAssignment` below).
+  // The whole division's board is judged at once, so the config's one length is the longest of its stages' (every card still ends at
+  // its own stage's: `toAssignment` below; the one rule that sizes itself by a length, "one match between", is `validateByMatchLength`).
   const lengths = matchLengths(settings.config);
   const settingsForEngine = {
     ...settings,
@@ -361,7 +361,6 @@ export async function validateScheduleIn(
     tx,
     divisionId,
     competitionId,
-    settings.config.matchMinutes,
   );
   const officialConflicts = await tx<{ fixture_id: string; code: string }[]>`
     -- declined: any assigned official said no
@@ -394,7 +393,7 @@ export async function validateScheduleIn(
         // #447: `toVerifyConfig`, so the board's own report shows the durable
         // typed rules the organiser stored — this is the surface the
         // constraints panel promises them on.
-        validateAssignments(
+        validateByMatchLength(
           assignments,
           // P9 pass 2c: `courtTagQualifiedIds` is the one field
           // `toVerifyConfig` itself never sets (every OTHER caller of this

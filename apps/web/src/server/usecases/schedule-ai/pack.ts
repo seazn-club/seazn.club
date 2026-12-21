@@ -554,7 +554,6 @@ export async function buildSchedulePack(
         tx,
         divisionId,
         division.competition_id,
-        matchMinutes,
         opts.excludeDivisionIds ?? [],
       )
     ).assignments;

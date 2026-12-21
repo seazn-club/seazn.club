@@ -138,7 +138,6 @@ export async function applySchedule(
       tx,
       stage.division_id,
       stage.competition_id,
-      settings.config.matchMinutes,
     );
 
     // #447: the VERIFY config, so the durable typed rules an organiser stored

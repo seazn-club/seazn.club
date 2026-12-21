@@ -3,7 +3,7 @@ import { withTenant } from "@/lib/db";
 import { HttpError } from "@/lib/errors";
 import { requireFeature } from "@/lib/entitlements";
 import { resolveVenueTz } from "@/lib/tz";
-import { defaultMatchMinutes } from "@/lib/match-length";
+import { storedScheduleConfig } from "@/lib/stage-match-length";
 import { ymdAddDays, zonedTimeToUtc } from "@seazn/engine/scheduling";
 import type { AuthCtx } from "@/server/api-v1/auth";
 import { ScheduleConfig, type PutScheduleSettings } from "@/server/api-v1/schemas";
@@ -342,9 +342,7 @@ export async function loadSettings(tx: Tx, divisionId: string): Promise<Schedule
     division_id: divisionId,
     // A division that has never saved settings plays at its sport's usual length (a 5-a-side match is 40 minutes, not 30), the same
     // number the division builder pre-fills; one that has saved reads what it saved.
-    config: ScheduleConfig.parse(
-      row?.config ?? (row ? { matchMinutes: defaultMatchMinutes(row.sport_key, row.variant_key) } : {}),
-    ),
+    config: ScheduleConfig.parse(row ? storedScheduleConfig(row.config as object | null, row) : {}),
     // The organisation's zone and nothing else: a division that still holds an old `schedule_settings.tz` is read in the
     // organisation's zone too, or two divisions of one competition would disagree about which calendar day a fixture is on
     // (#397, design §2.1).

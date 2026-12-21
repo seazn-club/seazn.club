@@ -27,7 +27,7 @@ import {
   zonedDateTimeInput,
 } from "@/lib/zoned-datetime";
 import { boardMovable, type BoardConfig } from "./types";
-import { StageMatchLengths } from "./stage-match-lengths";
+import { StageMatchLengths, hasStageLengthBlock } from "./stage-match-lengths";
 import { DateTimeField } from "@/components/v2/shared/datetime-field";
 import { Tip } from "@/components/ui/tip";
 import { useMsg, useLocale } from "@/components/i18n/dict-provider";
@@ -376,9 +376,9 @@ export function SettingsPanel({
   canEdit: boolean;
   constraintsAllowed: boolean;
   venueCap?: string;
-  /** The division's stages, in order. With two or more, the Match length field carries a "Different length for a stage" block (a
-   *  stage with a length of its own plays at it; an empty row uses the division's). Optional: omitted, the block is not drawn and a
-   *  save leaves the stored stage lengths as they are. */
+  /** The division's stages, in order. With two or more (or one that has a stored length), the Match length field carries a
+   *  "Different length for a stage" block (a stage with a length of its own plays at it; an empty row uses the division's).
+   *  Optional: omitted, the block is not drawn and a save leaves the stored stage lengths as they are. */
   stages?: readonly { id: string; name: string }[];
   /** Org venues with nested courts (`listVenues` shape, venues.ts) — feeds
    *  the court multi-picker (P9 scope item 5) below. Defaulted to `[]`
@@ -619,8 +619,11 @@ export function SettingsPanel({
             startAt: startIso,
             endAt: endIso,
             matchMinutes,
-            // Only when the block was drawn (two or more stages): a cleared block sends no key at all, so the stored entries go.
-            ...(stages.length >= 2 ? { stageMatchMinutes: Object.keys(stageMinutes).length > 0 ? stageMinutes : undefined } : {}),
+            // Only when the block was drawn: a cleared block sends no key at all, so the stored entries go. A draft entry counts too:
+            // a one-stage division keeps its box for the rest of the visit after clearing it, and what is typed there is saved.
+            ...(hasStageLengthBlock(stages, config.stageMatchMinutes) || Object.keys(stageMinutes).length > 0
+              ? { stageMatchMinutes: Object.keys(stageMinutes).length > 0 ? stageMinutes : undefined }
+              : {}),
             gapMinutes,
             perEntrantMinRest: rest,
             // `showCourts=false` (division schedule page): courts are edited

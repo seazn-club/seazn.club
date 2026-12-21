@@ -6,7 +6,7 @@
 // resolver; nothing here duplicates their queries.
 import "server-only";
 import { sql, withTenant } from "@/lib/db";
-import { matchLengths } from "@/lib/stage-match-length";
+import { divisionMatchLengths } from "@/lib/stage-match-length";
 import { readOnlinePlay, supportsOnlinePlay } from "@/server/external-play/online-play";
 import { roundKey, roundOpensOfDivisions } from "@/server/external-play/round-open";
 import type { AuthCtx } from "@/server/api-v1/auth";
@@ -732,7 +732,7 @@ export async function getCompetitionDesk(
     const s = stats.get(d.id);
     const st = settings.find((x) => x.division_id === d.id);
     // How long a match is, by its stage: a final that plays longer than the group matches is not overdue at the group length.
-    const lengths = matchLengths({ matchMinutes: st?.match_minutes ?? defaultMatchMinutes(), stageMatchMinutes: st?.stage_match_minutes });
+    const lengths = divisionMatchLengths(st && { matchMinutes: st.match_minutes ?? undefined, stageMatchMinutes: st.stage_match_minutes }, d);
     // ONE zone for every division: the organisation's (`orgTz`, already resolved above, else UTC). A division has no zone of its
     // own, so the phase input's bucketing zone and the row's display_tz below are the same value, and so is the zone of every
     // other division in this desk.

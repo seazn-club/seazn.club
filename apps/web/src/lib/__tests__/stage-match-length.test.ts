@@ -14,6 +14,8 @@ describe("matchLengths", () => {
     expect(l.longest([])).toBe(10);
     // A config saved before stages had a length of their own has no such key at all.
     expect(matchLengths({ matchMinutes: 45 }).of("a")).toBe(45);
+    // A stored value the schema would refuse is not a length: the stage plays at the division's.
+    expect(matchLengths({ matchMinutes: 10, stageMatchMinutes: { a: 2.5, b: 1e9 } }).longest(["a", "b"])).toBe(10);
   });
 
   it("is what the saved config says: 0, 1441 and 2.5 minutes are refused, 20 is kept", () => {

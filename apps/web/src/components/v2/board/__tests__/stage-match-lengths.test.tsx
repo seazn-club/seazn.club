@@ -42,8 +42,16 @@ describe("withStageText", () => {
 });
 
 describe("StageMatchLengths", () => {
-  it("draws nothing for a division with one stage", () => {
+  it("draws nothing for a division with one stage and no stored length", () => {
     expect(html({}, STAGES.slice(0, 1))).toBe("");
+    // A length stored for a stage that is gone is not this stage's.
+    expect(html({ "s-final": 20 }, STAGES.slice(0, 1))).toBe("");
+  });
+
+  it("draws the one stage that still holds a stored length, so it can be seen and cleared", () => {
+    const one = html({ "s-groups": 20 }, STAGES.slice(0, 1));
+    expect(one).toContain('data-stage-id="s-groups"');
+    expect(one).toContain('value="20"');
   });
 
   it("is closed until a stage has a length, then draws one row per stage with the division's length as the placeholder", () => {

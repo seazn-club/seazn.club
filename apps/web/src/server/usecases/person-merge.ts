@@ -10,7 +10,7 @@ import "server-only";
 // itself the audit trail. Everything happens inside one withTenant transaction:
 // a partial merge is worse than none.
 import type postgres from "postgres";
-import { validateAssignments, type Conflict } from "@seazn/engine/scheduling";
+import { type Conflict } from "@seazn/engine/scheduling";
 import { withLegacyDetail } from "@/server/api-v1/conflict-detail-legacy";
 import { withTenant } from "@/lib/db";
 import { HttpError } from "@/lib/errors";
@@ -30,6 +30,7 @@ import {
   peopleByEntrant,
   roundRobinStageIds,
   settingsForRun,
+  validateByMatchLength,
   siblingAssignments,
   toAssignment,
   verifyConfigForDivision,
@@ -519,7 +520,6 @@ async function reverifyBoards(auth: AuthCtx, survivorId: string): Promise<Reveal
         tx,
         board.id,
         board.competition_id,
-        settings.config.matchMinutes,
       );
       // P10 (§3): this call used to be `toVerifyConfig` with only FOUR
       // positional arguments — settings, all, 0, ruleFixtures — resolving no
@@ -540,7 +540,7 @@ async function reverifyBoards(auth: AuthCtx, survivorId: string): Promise<Reveal
         board.id,
         assignedCourtIds,
       );
-      const conflicts = validateAssignments(
+      const conflicts = validateByMatchLength(
         assignments,
         verifyConfig,
         siblings,

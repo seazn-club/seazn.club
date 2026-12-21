@@ -275,7 +275,6 @@ export async function autoSchedule(
       tx,
       stage.division_id,
       stage.competition_id,
-      settings.config.matchMinutes,
     );
 
     // Pinned cards are fixed obstacles on EVERY mode, BUILD included (owner

@@ -3,12 +3,12 @@ import {
   deltaConflicts,
   isBlockingConflict,
   roundOrderConflicts,
-  validateAssignments,
   type Assignment,
   type Conflict,
   type SlotConfig,
   type VerifyConfig,
 } from "@seazn/engine/scheduling";
+import { validateByMatchLength } from "./rest-by-length";
 import type { MatchLengths } from "@/lib/stage-match-length";
 import type { FixtureLite, RoundSequenceStages } from "./types";
 import { MS_PER_MIN, ms } from "./helpers";
@@ -142,11 +142,11 @@ export function applyGate(input: ApplyGateInput): {
   // widened set — merging only its `"order"` conflicts back in keeps every
   // other family blind to the siblings, exactly as it always was.
   const baseline = [
-    ...validateAssignments(currentSlots, slotConfig, board, deps, false),
+    ...validateByMatchLength(currentSlots, slotConfig, board, deps, false),
     ...roundOrderConflicts(currentSlots.concat(widenedSiblings), slotConfig.tz),
   ];
   const found = [
-    ...validateAssignments(proposed, slotConfig, board, deps, false),
+    ...validateByMatchLength(proposed, slotConfig, board, deps, false),
     ...roundOrderConflicts(proposed.concat(widenedSiblings), slotConfig.tz),
   ];
   return { baseline, found, siblingIds };

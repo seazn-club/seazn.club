@@ -3,7 +3,8 @@
 // Schedule settings: a stage can play at a match length of its own (a 20-minute final after 10-minute group matches). It sits under the
 // division's Match length field and starts closed; it opens itself when any stage already has a length. One row per stage, empty means
 // "the division's length" (the row's placeholder says what that is), and clearing a row removes the entry instead of storing a 0.
-// The settings panel owns the draft and the save; this is the rows and nothing else.
+// The settings panel owns the draft and the save; this is the rows and nothing else. A wrong entry is said under the block whether
+// it is open or closed, because Save refuses it either way.
 import { useState } from "react";
 import { useMsg } from "@/components/i18n/dict-provider";
 
@@ -18,6 +19,12 @@ export function parseStageMinutes(raw: string): number | null | "invalid" {
   if (!/^\d+$/.test(text)) return "invalid";
   const n = Number(text);
   return n >= 1 && n <= MAX_MINUTES ? n : "invalid";
+}
+
+/** Whether there is a block to draw: two or more stages can play at different lengths, and a division left with one stage still
+ *  has its stored length to show and clear. */
+export function hasStageLengthBlock(stages: readonly { id: string }[], stored: Readonly<Record<string, number>> | null | undefined): boolean {
+  return stages.length >= 2 || (stored != null && stages.some((s) => Object.hasOwn(stored, s.id)));
 }
 
 /** The stage lengths after one row's text changes: a number sets that stage's entry, an empty row REMOVES it (never stores 0), and text that
@@ -50,8 +57,9 @@ export function StageMatchLengths({ stages, divisionMinutes, value, onChange, on
   const [typed, setTyped] = useState<Record<string, string>>(() =>
     Object.fromEntries(stages.flatMap((s) => (Object.hasOwn(value, s.id) ? [[s.id, String(value[s.id])]] : []))),
   );
-  // One stage has nothing to differ from: the block is for a division whose stages can play at different lengths.
-  if (stages.length < 2) return null;
+  // Asked of the lengths as they were when the block was drawn, so clearing the box while typing does not take the box away.
+  const [stored] = useState(() => value);
+  if (!hasStageLengthBlock(stages, stored)) return null;
 
   const invalidIds = new Set(stages.filter((s) => parseStageMinutes(typed[s.id] ?? "") === "invalid").map((s) => s.id));
 
@@ -65,6 +73,7 @@ export function StageMatchLengths({ stages, divisionMinutes, value, onChange, on
   }
 
   const panelId = "stage-match-lengths-body";
+  const errorId = "stage-match-lengths-error";
   return (
     <div data-testid="stage-match-lengths" className="mt-2">
       <button
@@ -98,6 +107,7 @@ export function StageMatchLengths({ stages, divisionMinutes, value, onChange, on
                   value={typed[s.id] ?? ""}
                   placeholder={String(divisionMinutes)}
                   aria-invalid={invalid}
+                  aria-describedby={invalid ? errorId : undefined}
                   onChange={(e) => edit(s.id, e.target.value)}
                   className={`input w-full ${invalid ? "border-red-400" : ""}`}
                   disabled={disabled}
@@ -105,12 +115,12 @@ export function StageMatchLengths({ stages, divisionMinutes, value, onChange, on
               </label>
             );
           })}
-          {invalidIds.size > 0 && (
-            <p role="alert" data-testid="stage-match-length-error" className="text-xs text-red-600">
-              {msg("schedule.stageLengths.invalid", { max: MAX_MINUTES })}
-            </p>
-          )}
         </div>
+      )}
+      {invalidIds.size > 0 && (
+        <p id={errorId} role="alert" data-testid="stage-match-length-error" className="mt-1 text-xs text-red-600">
+          {msg("schedule.stageLengths.invalid", { max: MAX_MINUTES })}
+        </p>
       )}
     </div>
   );

@@ -17,6 +17,7 @@ import "server-only";
 //   rounds.ts         round-sequence stage kinds and the per-stage round rules
 //   engine-inputs.ts  DB rows -> engine inputs: assignments, slot config, verify config
 //   conflicts.ts      engine reasons -> API conflict codes, and the full-board validation
+//   rest-by-length.ts the verifier's "one match between" floor taken from the longer of the two matches
 //   solver-tuning.ts  the auto pass's wall-clock budget, cooldown, window bound and day spread
 //   reflow.ts         the reflow pass over an already-placed board
 //   held.ts           the auto pass's held cards (start before its floor): the solver request, round order
@@ -75,6 +76,7 @@ export {
 } from "./engine-inputs";
 export type { SiblingBoard } from "./engine-inputs";
 export { withCourtNames, validateSchedule } from "./conflicts";
+export { validateByMatchLength } from "./rest-by-length";
 export {
   autoSolverWallMs,
   autoScheduleCooldown,

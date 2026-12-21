@@ -10,7 +10,7 @@ import { createCompetition } from "../competitions";
 import { createDivision } from "../divisions";
 import { createEntrants } from "../entrants";
 import { createStages, generateStageFixtures } from "../stages";
-import { applySchedule, autoSchedule, moveFixture, putScheduleSettings } from "../schedule";
+import { applySchedule, autoSchedule, moveFixture, putScheduleSettings, validateSchedule } from "../schedule";
 import { createVenue, createCourt } from "../venues";
 import { GENERIC_CONFIG, seedOrg } from "./_seed";
 
@@ -30,7 +30,7 @@ interface Seeded {
 }
 
 /** A division with two league stages of 6 matches each. `bMinutes` is what stage B is set to (null leaves it with the division's). */
-async function seed(bMinutes: number | null): Promise<Seeded> {
+async function seed(bMinutes: number | null, noBackToBack = false): Promise<Seeded> {
   const { auth } = await seedOrg("pro");
   for (const feature of ["scheduling.constraints", "scheduling.board"]) {
     await sql`
@@ -67,6 +67,7 @@ async function seed(bMinutes: number | null): Promise<Seeded> {
       blackouts: [],
       sessionWindows: [],
       ...(bMinutes === null ? {} : { stageMatchMinutes: { [b!.id]: bMinutes } }),
+      ...(noBackToBack ? { constraints: { noBackToBack: true, startWindows: [], fieldFairness: "off" as const, parallelism: "mixed" as const, crossPersonClash: "warn" as const } } : {}),
     },
   });
   expect((await generateStageFixtures(auth, a!.id)).fixtures).toHaveLength(6);
@@ -132,11 +133,38 @@ describe.skipIf(!HAS_DB)("a stage with its own match length", () => {
     ).rejects.toMatchObject({ code: "SCHEDULE_CONFLICT" });
   }, 240_000);
 
+  it("with one match between, a pair is held to the longer of its two matches, at the write gate and on the board alike", async () => {
+    const s = await seed(B_MINUTES, true);
+    const fx = await sql<{ id: string; stage_id: string; round_no: number; home_entrant_id: string; away_entrant_id: string }[]>`
+      select id, stage_id, round_no, home_entrant_id, away_entrant_id from fixtures where division_id = ${s.divisionId}`;
+    const of = (stageId: string, round: number, entrant: string) => {
+      const f = fx.find((x) => x.stage_id === stageId && x.round_no === round && [x.home_entrant_id, x.away_entrant_id].includes(entrant));
+      expect(f, `a round ${round} match of one entrant`).toBeDefined();
+      return f!.id;
+    };
+    const entrant = fx.find((x) => x.stage_id === s.stageA && x.round_no === 1)!.home_entrant_id;
+    const [a1, a2, a3, b1] = [of(s.stageA, 1, entrant), of(s.stageA, 2, entrant), of(s.stageA, 3, entrant), of(s.stageB, 1, entrant)];
+    const atMinute = (m: number) => new Date(Date.parse(START_AT) + m * MIN).toISOString();
+    const rest = (conflicts: { fixture_id: string; code: string }[]) => conflicts.filter((c) => c.code === "warn.rest").map((c) => c.fixture_id).sort();
+
+    // Two 10-minute matches with exactly one 10-minute match between them: nothing to warn about.
+    await moveFixture(s.auth, a1!, { scheduled_at: atMinute(0), court_id: s.courts[0] });
+    expect(rest(await moveFixture(s.auth, a2!, { scheduled_at: atMinute(A_MINUTES * 2), court_id: s.courts[1] }))).toEqual([]);
+    // The 20-minute match runs 12:00 to 12:20; a 10-minute one 15 minutes later owes it a 20-minute gap, not 10.
+    await moveFixture(s.auth, b1!, { scheduled_at: atMinute(240), court_id: s.courts[0] });
+    const gap = A_MINUTES + 5;
+    const moved = await moveFixture(s.auth, a3!, { scheduled_at: atMinute(240 + B_MINUTES + gap), court_id: s.courts[1] });
+    expect(rest(moved), "the write gate warns about the moved card").toEqual([a3]);
+    const board = await validateSchedule(s.auth, s.divisionId);
+    expect(rest(board.conflicts), "the board warns about the same pair, on both its cards, and on no other").toEqual([a3, b1].sort());
+  }, 240_000);
+
   it("a stage with no length of its own schedules exactly as the division does", async () => {
+    // Stage B is the one the entry names, so stage B is the one scheduled.
     const plain = await seed(null);
     const same = await seed(A_MINUTES);
-    const a = await scheduleStage(plain, plain.stageA);
-    const b = await scheduleStage(same, same.stageA);
+    const a = await scheduleStage(plain, plain.stageB);
+    const b = await scheduleStage(same, same.stageB);
     const shape = (rows: typeof a, courts: readonly string[]) =>
       rows.map((r) => `${r.scheduled_at}@${courts.indexOf(r.court_id)}`).sort();
     expect(shape(a, plain.courts)).toHaveLength(6);

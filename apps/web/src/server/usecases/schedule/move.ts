@@ -11,7 +11,6 @@ import { knockoutRefusal } from "../knockout-refusal";
 import { requireFeature } from "@/lib/entitlements";
 import {
   roundOrderConflicts,
-  validateAssignments,
   type Assignment,
 } from "@seazn/engine/scheduling";
 import { appendDivisionEvent } from "@/server/engine-db";
@@ -55,6 +54,7 @@ import {
   verifyConfigForDivision,
 } from "./engine-inputs";
 import { mapConflicts, assertNoNewBlocking } from "./conflicts";
+import { validateByMatchLength } from "./rest-by-length";
 
 // ---------------------------------------------------------------------------
 // Single move (fixture PATCH, doc 12 §4) — used by the drag-and-drop board
@@ -261,7 +261,6 @@ export async function moveFixture(
         tx,
         fixture.division_id,
         fixture.competition_id,
-        settings.config.matchMinutes,
       );
       // #447: the dragged card is judged against the durable typed rules too.
         // Same as the apply gate: a card DRAGGED onto a court that is closed at
@@ -307,11 +306,11 @@ export async function moveFixture(
       // merging only its `"order"` conflicts back in keeps every other
       // family blind to the siblings, exactly as it always was.
       const baseline = [
-        ...validateAssignments(currentSlot, slotConfig, board, deps, false),
+        ...validateByMatchLength(currentSlot, slotConfig, board, deps, false),
         ...roundOrderConflicts(currentSlot.concat(widenedSiblings), slotConfig.tz),
       ];
       const found = [
-        ...validateAssignments([proposed], slotConfig, board, deps, false),
+        ...validateByMatchLength([proposed], slotConfig, board, deps, false),
         ...roundOrderConflicts([proposed, ...widenedSiblings], slotConfig.tz),
       ];
       assertNoNewBlocking(baseline, found, courtNames);

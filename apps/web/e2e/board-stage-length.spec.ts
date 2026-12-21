@@ -138,9 +138,14 @@ test("a stage with its own match length: set it, save it, reload, and the board 
   const finalRow = page.locator(`[data-testid="stage-match-length"][data-stage-id="${seed.finalId}"]`);
   await finalRow.fill("0");
   await expect(page.getByTestId("stage-match-length-error")).toHaveText(INVALID);
+  // Folded away with the wrong entry still in it: the reason stays on screen, and Save still refuses it.
+  await toggle.click();
+  await expect(rows).toHaveCount(0);
   await page.getByRole("button", { name: /^Save/i }).click();
+  await expect(page.getByTestId("stage-match-length-error"), "a folded block still says why").toBeVisible();
   await expect(page.getByText(SAVED), "an invalid length is not saved").toHaveCount(0);
   expect(await stageLengthsOf(request, seed.divisionId)).toBeUndefined();
+  await toggle.click();
   await finalRow.fill("20");
   await expect(page.getByTestId("stage-match-length-error")).toHaveCount(0);
   await page.getByRole("button", { name: /^Save/i }).click();
@@ -172,6 +177,35 @@ test("a stage with its own match length: set it, save it, reload, and the board 
   expect(Math.abs(finalAfter - groupsBefore), "back to the division's length").toBeLessThanOrEqual(1);
 });
 
+test("a division left with one stage still shows its stored length, and clearing it removes it", async ({ page, request }) => {
+  test.setTimeout(240_000);
+  await page.setViewportSize({ width: 1280, height: 900 });
+  const seed = await seedTwoStages(request);
+  const read = await apiJson<{ config: Record<string, unknown> }>(request, `/api/v1/divisions/${seed.divisionId}/schedule-settings`, "GET");
+  const put = await apiJson(request, `/api/v1/divisions/${seed.divisionId}/schedule-settings`, "PUT", {
+    config: { ...read.data!.config, stageMatchMinutes: { [seed.groupsId]: 20 } },
+  });
+  expect(put.status, JSON.stringify(put.error)).toBeLessThan(300);
+  const gone = await apiJson(request, `/api/v1/stages/${seed.finalId}`, "DELETE");
+  expect(gone.status, JSON.stringify(gone.error)).toBeLessThan(300);
+
+  await page.goto(await divisionPath(page.request, seed.divisionId, "/schedule?tab=settings"));
+  const row = page.getByTestId("stage-match-length");
+  await expect(row, "the one stage's row, open on its stored length").toHaveValue("20");
+  const save = async () => {
+    const stored = page.waitForResponse((r) => r.url().endsWith("/schedule-settings") && r.request().method() === "PUT");
+    await page.getByRole("button", { name: /^Save/i }).click();
+    expect((await stored).status()).toBeLessThan(300);
+  };
+  await row.fill("");
+  await save();
+  expect(await stageLengthsOf(request, seed.divisionId), "cleared").toBeUndefined();
+  // The box stays for the rest of the visit, and what is typed into it is still saved.
+  await row.fill("15");
+  await save();
+  expect(await stageLengthsOf(request, seed.divisionId)).toEqual({ [seed.groupsId]: 15 });
+});
+
 // Pictures for the sign-off page, only when asked for: STL_SHOTS=<directory> writes the setting and the board (two stages, two lengths).
 test("pictures of the setting and of the board", async ({ page, request }) => {
   test.skip(!process.env.STL_SHOTS, "pictures are taken only when STL_SHOTS names a directory");
@@ -194,12 +228,19 @@ test("pictures of the setting and of the board", async ({ page, request }) => {
     await expectNoHorizontalScroll(page);
     await page.screenshot({ path: `${dir}/board-${width}.png` });
   }
-  for (const width of [1280, 320] as const) {
+  for (const width of [1280, 768, 320] as const) {
     await page.setViewportSize({ width, height: 900 });
     await page.goto(settingsUrl);
     await expect(page.getByTestId("stage-match-lengths-toggle")).toHaveAttribute("aria-expanded", "true");
     await page.getByTestId("stage-match-lengths").scrollIntoViewIfNeeded();
     await expectNoHorizontalScroll(page);
     await page.screenshot({ path: `${dir}/setting-${width}.png` });
+    // Folded with a wrong entry: the reason stays under the closed block.
+    await page.locator(`[data-testid="stage-match-length"][data-stage-id="${seed.finalId}"]`).fill("0");
+    await page.getByTestId("stage-match-lengths-toggle").click();
+    await expect(page.getByTestId("stage-match-length-error")).toBeVisible();
+    await page.getByTestId("stage-match-length-error").scrollIntoViewIfNeeded();
+    await expectNoHorizontalScroll(page);
+    await page.screenshot({ path: `${dir}/setting-folded-error-${width}.png` });
   }
 });

@@ -1,5 +1,5 @@
 import "server-only";
-import { matchLengths, type MatchLengths } from "@/lib/stage-match-length";
+import { matchLengths, storedScheduleConfig, type MatchLengths } from "@/lib/stage-match-length";
 // #350 Multi-division joint AI scheduling — Phase A joint context pack.
 //
 // buildCompetitionPack unions several divisions of ONE competition into a
@@ -249,13 +249,16 @@ export async function buildCompetitionPack(
         round_no: number;
         seq_in_round: number;
         ext_key: string | null;
-        config: unknown;
+        config: object | null;
+        sport_key: string;
+        variant_key: string;
       }[]
     >`
       select f.id, f.division_id, f.stage_id, f.scheduled_at, f.court_id,
              f.home_entrant_id, f.away_entrant_id, f.round_no, f.seq_in_round, f.ext_key,
-             s.config
+             s.config, d.sport_key, d.variant_key
       from fixtures f
+      join divisions d on d.id = f.division_id
       left join schedule_settings s on s.division_id = f.division_id
       where f.division_id in ${tx(requested)}
         and (f.status in ${tx(FIXED_OCCUPYING)}
@@ -366,7 +369,7 @@ export async function buildCompetitionPack(
   const fixedLengths = new Map<string, MatchLengths>();
   for (const r of fixedRows) {
     if (!fixedLengths.has(r.division_id)) {
-      fixedLengths.set(r.division_id, matchLengths(ScheduleConfig.parse(r.config ?? {})));
+      fixedLengths.set(r.division_id, matchLengths(ScheduleConfig.parse(storedScheduleConfig(r.config, r))));
     }
   }
   const fixedOccupancy: Assignment[] = [...fixedRows]
