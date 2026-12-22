@@ -353,6 +353,23 @@ describe.skipIf(!HAS_DB)("X-SR-1 putStageRules covers every sport", () => {
     expect(points, "anti-vacuity: some declared-but-unsettable key was refused").toBeGreaterThan(SPORTS_AT_W2C);
   }, 120_000);
 
+  it("extra games are an online knockout's: every sport's knockout refuses the setting by name and stores nothing, chess over the board included; online chess takes it (counted)", async () => {
+    const auth = await seedOrg();
+    let refused = 0;
+    for (const m of builtinModules) {
+      const { divisionId } = await seedDivision(auth, m.key, Object.keys(m.variants)[0]!, 0);
+      const s = await seedStage(auth, divisionId, 1, "knockout");
+      const before = await stageConfig(s);
+      await expect(putStageRules(auth, s, { extraGames: "one" }), m.key).rejects.toMatchObject({ status: 400, code: "RULE_NOT_SETTABLE", extra: { field: "extraGames" } });
+      expect(await stageConfig(s), `${m.key}: nothing written`).toEqual(before);
+      refused++;
+    }
+    expect(refused, "every sport was asked").toBe(SPORTS_AT_W2C);
+    const online = await seedDivision(auth, "boardgame", "classical", 0, { variant: "classical", clock: { base: 600, increment: 5 }, onlinePlay: "lichess" });
+    const s = await seedStage(auth, online.divisionId, 1, "knockout");
+    expect(await putStageRules(auth, s, { extraGames: "one" })).toMatchObject({ extraGames: "one" });
+  }, 120_000);
+
   it("P-5 share needs draws: a generic stage refuses share while its division forbids draws", async () => {
     const auth = await seedOrg();
     const { divisionId } = await seedDivision(auth, "generic", "win_loss", 0); // win_loss: allowDraws false
@@ -585,7 +602,7 @@ describe.skipIf(!HAS_DB)("I2 (Task 11 review): a stage save validates against th
     const { divisionId } = await seedDivision(auth, "badminton", "bwf", 0);
     const s = await seedStage(auth, divisionId, 1, "league");
     const outcome = await saveBehindADivisionCommit(auth, divisionId, s, { cap: 21 }, async () => {});
-    expect(outcome).toEqual({ rules: { cap: 21 }, points: null, tiebreakers: null, crossGroupTiebreakers: null });
+    expect(outcome).toEqual({ rules: { cap: 21 }, points: null, tiebreakers: null, crossGroupTiebreakers: null, extraGames: null });
     expect(await rulesOf(s)).toEqual({ cap: 21 });
   });
 });

@@ -15,6 +15,7 @@ import { PointsRule } from "@seazn/engine/competition";
 import type { z } from "zod";
 import { withTenant } from "@/lib/db";
 import { HttpError } from "@/lib/errors";
+import { extraGamesOf, type ExtraGamesSetting } from "@/lib/extra-games";
 import { RULE_ERROR_STATUS, ruleErrorMessage } from "@/lib/rule-errors";
 import { resolveModule } from "@/server/engine-db";
 import { recomputeStandings } from "@/server/engine-db/competition";
@@ -25,7 +26,9 @@ import type { AuthCtx } from "@/server/api-v1/auth";
 import { assertNotFrozen, frozenCompetitionIds } from "./entitlement-freeze";
 import { heldAwards, rewriteHeldAwards } from "./award-rewrite";
 import { refuseInvalidatedOverrides } from "./fixture-override-guards";
-import { mergedStageRules, refusePairRoundShare, refuseStagePoints, refuseUnsettableKeys, stageRulesProblem, stageSaveRefusal } from "./stage-rules-merge";
+import {
+  mergedStageRules, refuseExtraGames, refuseOnlineTiebreakRungs, refusePairRoundShare, refuseStagePoints, refuseUnsettableKeys, stageRulesProblem, stageSaveRefusal,
+} from "./stage-rules-merge";
 import type { TiebreakerKey } from "@seazn/engine/sport";
 import { repinStageOwnRules, tableRulesRowsOf } from "@/server/engine-db/table-rules";
 import { refuseStageTableSave } from "./table-rule-guards";
@@ -82,6 +85,10 @@ export async function formatLockedStageIds(auth: AuthCtx, divisionId: string): P
  * (`coverage`; 422 POINTS_OUTCOME_UNCOVERED, `extra.uncovered`, replacing W2c's POINTS_MAP_INCOMPLETE). Between
  * activation and the first score the save is accepted and RE-PINS only the fields it wrote (`repinStageOwnRules`); after
  * the first score it is 409 STAGE_FORMAT_LOCKED (the lock above, W2c's monotonic predicate), a void notwithstanding.
+ *
+ * `extraGames` (owner, 2026-12-22) is the fifth arm: an online knockout's games after a draw, written whole to
+ * `config.extraGames`. It moves what the stage's matches play (`stageScopedCfgOf` reads it), so it is written with the
+ * rules and asked what a rules save is asked after it. The lock is the same one, so no clock changes during a tie-break.
  */
 export async function putStageRules(
   auth: AuthCtx,
@@ -91,12 +98,14 @@ export async function putStageRules(
     points?: z.input<typeof PointsRule> | null;
     tiebreakers?: readonly TiebreakerKey[] | null;
     crossGroupTiebreakers?: readonly TiebreakerKey[] | null;
+    extraGames?: ExtraGamesSetting;
   },
 ): Promise<{
   rules: Record<string, unknown> | null;
   points: PointsRule | null;
   tiebreakers: TiebreakerKey[] | null;
   crossGroupTiebreakers: TiebreakerKey[] | null;
+  extraGames: ExtraGamesSetting | null;
 }> {
   // The rule as the engine reads it (defaults applied), parsed here as well as at the route: an internal caller reaches
   // this usecase with no schema in front of it.
@@ -185,6 +194,7 @@ export async function putStageRules(
     // W2c Task 13: the points arm's questions are asked before either arm writes, so a refused rule rolls back nothing
     // and a refused fragment nothing either (one transaction, but a refusal should not depend on which arm wrote first).
     if (points !== undefined && points !== null) refuseStagePoints(module_, stage.stage_kind, points);
+    if (input.extraGames !== undefined) refuseExtraGames(stage.sport_key, stage.stage_kind, stage.division_config);
 
     // The rules arm's own questions, asked before any arm writes too (W2d Task 10: the table guard below reads the config
     // the save leaves, which the merge decides). The merge is computed here, on the JS side, from the rules read under the
@@ -193,6 +203,7 @@ export async function putStageRules(
     if (input.rules !== undefined) {
       if (input.rules !== null) refuseUnsettableKeys(module_, stage.sport_key, stage.stage_kind, stage.variant_key, stage.division_config, Object.keys(input.rules));
       if (input.rules !== null) refusePairRoundShare(stage.stage_kind, input.rules);
+      if (input.rules !== null) refuseOnlineTiebreakRungs(stage.sport_key, stage.division_config, input.rules);
       // "Inherit" is key ABSENCE, never an explicit null — the overlay spreads
       // what it is given, so a null reaching the column blanks the division's
       // value instead of deferring to it. `{rules: null}`, `{rules: {}}` and an
@@ -245,24 +256,27 @@ export async function putStageRules(
     // `core.forfeit` and the console's forfeit POST carries no `rulesVersion`, so neither door is refused by this bump. What
     // it does is keep the PAD's own version true after a pre-kickoff award edit - a pad open on an unstarted match is asked
     // to reload (409 FIXTURE_RULES_CHANGED) rather than hold a version that no longer describes the match.
-    const rulesBefore = input.rules !== undefined || points !== undefined ? await unfrozenRules(tx, { stageId }) : null;
+    const movesPlay = nextRules !== undefined || input.extraGames !== undefined;
+    const rulesBefore = movesPlay || points !== undefined ? await unfrozenRules(tx, { stageId }) : null;
 
-    if (nextRules !== undefined) {
-      const next = nextRules;
+    if (movesPlay) {
       // W2c batch-3 I1: the walkovers no event records, as they resolve BEFORE this save — re-written after it, under the
       // format the stage now plays (`award-rewrite.ts`). The stage lock above does not count them as play.
       const held = await heldAwards(tx, tx`stage_id = ${stageId}`);
 
-      if (next === null) {
+      if (nextRules === null) {
         // `- 'rules'` removes the KEY. Writing null instead would leave a null
         // the overlay copies over the division's value.
         await tx`update stages set config = config - 'rules' where id = ${stageId}`;
-      } else {
+      } else if (nextRules !== undefined) {
         // Server-side merge (§T2): six other writers rewrite this column from a
         // JS-side read, and a spread of a stale read would revert this write.
         await tx`
-          update stages set config = config || ${tx.json({ rules: next } as never)}
+          update stages set config = config || ${tx.json({ rules: nextRules } as never)}
            where id = ${stageId}`;
+      }
+      if (input.extraGames !== undefined) {
+        await tx`update stages set config = config || ${tx.json({ extraGames: input.extraGames })} where id = ${stageId}`;
       }
       // Task 14's overnight ruling: no unstarted match's own format may be left unable to fit the stage it now plays
       // in. Read from the row just written, so a refusal rolls this save back whole.
@@ -306,11 +320,13 @@ export async function putStageRules(
         points: PointsRule | null;
         tiebreakers: TiebreakerKey[] | null;
         cross_group: TiebreakerKey[] | null;
+        extra_games: unknown;
         snapshots: boolean;
       }[]
     >`
       select config -> 'rules' as rules, config -> 'points' as points,
              config -> 'tiebreakers' as tiebreakers, config -> 'crossGroupTiebreakers' as cross_group,
+             config -> 'extraGames' as extra_games,
              exists (select 1 from standings_snapshots ss where ss.stage_id = ${stageId}) as snapshots
         from stages where id = ${stageId}`;
     return {
@@ -320,6 +336,7 @@ export async function putStageRules(
       // (table-rules-single-resolver.test.ts).
       tiebreakers: after!.tiebreakers,
       crossGroupTiebreakers: after!.cross_group,
+      extraGames: extraGamesOf({ extraGames: after!.extra_games }),
       // A table already cached (a Swiss bye, an event-less walkover) is re-folded under the new points or order after the
       // commit: `getStandings` answers from the snapshot, and nothing else re-folds a stage nobody has played in.
       refold: writesTable && after!.snapshots,
@@ -340,6 +357,6 @@ export async function putStageRules(
   // void), so there is no promise left floating either way.
   if (out.refold) await recomputeStandings(auth.orgId, stageId);
   fireDivisionRevalidate(out.divisionId, out.competitionId);
-  // The stage's four own arms as they now stand (`StageRules` on the wire, W2d Task 13).
-  return { rules: out.rules, points: out.points, tiebreakers: out.tiebreakers, crossGroupTiebreakers: out.crossGroupTiebreakers };
+  // The stage's own arms as they now stand (`StageRules` on the wire, W2d Task 13).
+  return { rules: out.rules, points: out.points, tiebreakers: out.tiebreakers, crossGroupTiebreakers: out.crossGroupTiebreakers, extraGames: out.extraGames };
 }

@@ -6410,6 +6410,15 @@
                               "description": "Double elimination only: whether a second grand final (the reset) is played when the losers' champion wins the first. A double elimination created with no value is stored `true` (\"Reset if needed\"); `false` is \"Single match\" (whoever wins the grand final is champion). A stage stored before this default has no value and stays a single match. Change it later with `PATCH /stages/{id}` `{ \"bracketReset\": boolean }`, until the first grand final has a result.",
                               "type": "boolean"
                             },
+                            "extraGames": {
+                              "description": "Online chess only, on a stage that needs a winner (`knockout`, `double_elim`, `page_playoff`, `stepladder`): the games played on Lichess after a draw. `two` is a 5+3 game, then a 3+2 game if that one is drawn too; `one` is a 3+2 game; `none` leaves the pick to the organiser. Such a stage created with no value is stored `two`. On any other stage it is refused 400 RULE_NOT_SETTABLE (`field`). A stage stored before the setting has no value, and the organiser picks. Change it later with `PUT /stages/{id}/rules`, until the stage's first result.",
+                              "type": "string",
+                              "enum": [
+                                "two",
+                                "one",
+                                "none"
+                              ]
+                            },
                             "countrySeparation": {
                               "not": {}
                             },
@@ -19354,6 +19363,15 @@
                             "description": "Double elimination only: whether a second grand final (the reset) is played when the losers' champion wins the first. A double elimination created with no value is stored `true` (\"Reset if needed\"); `false` is \"Single match\" (whoever wins the grand final is champion). A stage stored before this default has no value and stays a single match. Change it later with `PATCH /stages/{id}` `{ \"bracketReset\": boolean }`, until the first grand final has a result.",
                             "type": "boolean"
                           },
+                          "extraGames": {
+                            "description": "Online chess only, on a stage that needs a winner (`knockout`, `double_elim`, `page_playoff`, `stepladder`): the games played on Lichess after a draw. `two` is a 5+3 game, then a 3+2 game if that one is drawn too; `one` is a 3+2 game; `none` leaves the pick to the organiser. Such a stage created with no value is stored `two`. On any other stage it is refused 400 RULE_NOT_SETTABLE (`field`). A stage stored before the setting has no value, and the organiser picks. Change it later with `PUT /stages/{id}/rules`, until the stage's first result.",
+                            "type": "string",
+                            "enum": [
+                              "two",
+                              "one",
+                              "none"
+                            ]
+                          },
                           "countrySeparation": {
                             "not": {}
                           },
@@ -19870,6 +19888,15 @@
                             "bracketReset": {
                               "description": "Double elimination only: whether a second grand final (the reset) is played when the losers' champion wins the first. A double elimination created with no value is stored `true` (\"Reset if needed\"); `false` is \"Single match\" (whoever wins the grand final is champion). A stage stored before this default has no value and stays a single match. Change it later with `PATCH /stages/{id}` `{ \"bracketReset\": boolean }`, until the first grand final has a result.",
                               "type": "boolean"
+                            },
+                            "extraGames": {
+                              "description": "Online chess only, on a stage that needs a winner (`knockout`, `double_elim`, `page_playoff`, `stepladder`): the games played on Lichess after a draw. `two` is a 5+3 game, then a 3+2 game if that one is drawn too; `one` is a 3+2 game; `none` leaves the pick to the organiser. Such a stage created with no value is stored `two`. On any other stage it is refused 400 RULE_NOT_SETTABLE (`field`). A stage stored before the setting has no value, and the organiser picks. Change it later with `PUT /stages/{id}/rules`, until the stage's first result.",
+                              "type": "string",
+                              "enum": [
+                                "two",
+                                "one",
+                                "none"
+                              ]
                             },
                             "countrySeparation": {
                               "not": {}
@@ -20924,6 +20951,15 @@
                             "description": "Double elimination only: whether a second grand final (the reset) is played when the losers' champion wins the first. A double elimination created with no value is stored `true` (\"Reset if needed\"); `false` is \"Single match\" (whoever wins the grand final is champion). A stage stored before this default has no value and stays a single match. Change it later with `PATCH /stages/{id}` `{ \"bracketReset\": boolean }`, until the first grand final has a result.",
                             "type": "boolean"
                           },
+                          "extraGames": {
+                            "description": "Online chess only, on a stage that needs a winner (`knockout`, `double_elim`, `page_playoff`, `stepladder`): the games played on Lichess after a draw. `two` is a 5+3 game, then a 3+2 game if that one is drawn too; `one` is a 3+2 game; `none` leaves the pick to the organiser. Such a stage created with no value is stored `two`. On any other stage it is refused 400 RULE_NOT_SETTABLE (`field`). A stage stored before the setting has no value, and the organiser picks. Change it later with `PUT /stages/{id}/rules`, until the stage's first result.",
+                            "type": "string",
+                            "enum": [
+                              "two",
+                              "one",
+                              "none"
+                            ]
+                          },
                           "countrySeparation": {
                             "not": {}
                           },
@@ -21440,6 +21476,15 @@
                             "bracketReset": {
                               "description": "Double elimination only: whether a second grand final (the reset) is played when the losers' champion wins the first. A double elimination created with no value is stored `true` (\"Reset if needed\"); `false` is \"Single match\" (whoever wins the grand final is champion). A stage stored before this default has no value and stays a single match. Change it later with `PATCH /stages/{id}` `{ \"bracketReset\": boolean }`, until the first grand final has a result.",
                               "type": "boolean"
+                            },
+                            "extraGames": {
+                              "description": "Online chess only, on a stage that needs a winner (`knockout`, `double_elim`, `page_playoff`, `stepladder`): the games played on Lichess after a draw. `two` is a 5+3 game, then a 3+2 game if that one is drawn too; `one` is a 3+2 game; `none` leaves the pick to the organiser. Such a stage created with no value is stored `two`. On any other stage it is refused 400 RULE_NOT_SETTABLE (`field`). A stage stored before the setting has no value, and the organiser picks. Change it later with `PUT /stages/{id}/rules`, until the stage's first result.",
+                              "type": "string",
+                              "enum": [
+                                "two",
+                                "one",
+                                "none"
+                              ]
                             },
                             "countrySeparation": {
                               "not": {}
@@ -31405,6 +31450,15 @@
                         "type": "null"
                       }
                     ]
+                  },
+                  "extraGames": {
+                    "description": "Online chess only, on a stage that needs a winner (`knockout`, `double_elim`, `page_playoff`, `stepladder`): the games played on Lichess after a draw. `two` is a 5+3 game, then a 3+2 game if that one is drawn too; `one` is a 3+2 game; `none` leaves the pick to the organiser. On any other stage it is refused 400 RULE_NOT_SETTABLE (`field`). `rules.tiebreakRungs` is refused on an online stage (400 RULE_NOT_SETTABLE, `reason: online_division`): this setting decides the games there.",
+                    "type": "string",
+                    "enum": [
+                      "two",
+                      "one",
+                      "none"
+                    ]
                   }
                 },
                 "additionalProperties": false
@@ -31754,13 +31808,29 @@
                               "type": "null"
                             }
                           ]
+                        },
+                        "extraGames": {
+                          "anyOf": [
+                            {
+                              "type": "string",
+                              "enum": [
+                                "two",
+                                "one",
+                                "none"
+                              ]
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
                         }
                       },
                       "required": [
                         "rules",
                         "points",
                         "tiebreakers",
-                        "crossGroupTiebreakers"
+                        "crossGroupTiebreakers",
+                        "extraGames"
                       ],
                       "additionalProperties": false
                     },
@@ -31796,7 +31866,8 @@
                     ],
                     "crossGroupTiebreakers": [
                       "points"
-                    ]
+                    ],
+                    "extraGames": "two"
                   },
                   "requestId": "3f1a2b04-8c1d-4e5f-9a6b-7c8d9e0f1a2b"
                 }

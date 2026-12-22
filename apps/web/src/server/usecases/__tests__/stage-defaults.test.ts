@@ -17,7 +17,7 @@ import { sql, withTenant } from "@/lib/db";
 import { invalidateOrgEntitlements } from "@/lib/entitlements";
 import { setOrgPlan } from "@/lib/__tests__/_billing-group";
 import type { AuthCtx } from "@/server/api-v1/auth";
-import { CreateStage, STAGE_DECIDER_MOVED, StageConfig } from "@/server/api-v1/schemas";
+import { CreateStage, CreateStages, STAGE_DECIDER_MOVED, StageConfig } from "@/server/api-v1/schemas";
 import { appendEvent, type AppendResult } from "@/server/engine-db";
 import { loadFoldInputs } from "@/server/engine-db/fold";
 import { createCompetition } from "../competitions";
@@ -156,6 +156,8 @@ describe.skipIf(!HAS_DB)("X-SR-6 P7 a new stage stores its sport's preset", () =
           const [st] = await createStagesWithLegacy(auth, divisionId, { seq: 1, kind, name: kind, config: configFor(kind), progression: null });
           const expected = stageDefaultsFor(m, kind, variant);
           const cfg = await stageConfig(st!.id);
+          // Extra games are an ONLINE knockout's (owner, 2026-12-22): every division here is played over the board, chess among them.
+          expect(Object.hasOwn(cfg, "extraGames"), `${m.key}/${variant}/${kind}: no extra games over the board`).toBe(false);
           if (DRAW_KINDS.has(kind)) {
             // The premise, from the engine: a table stage starts with no decider.
             expect(expected, `${m.key}/${variant}/${kind}: the engine presets a table kind`).toEqual({});
@@ -616,15 +618,15 @@ describe.skipIf(!HAS_DB)("R-T12-1 X-SR-6: a period knockout's deciders switched 
     const { divisionId } = await seedDivision(auth, "icehockey", "iihf", 2);
     const [st] = await createStages(auth, divisionId, { seq: 1, kind: "knockout", name: "KO", config: {}, progression: null });
     const preset = stageDefaultsFor(ice, "knockout", "iihf");
-    await expect(putStageRules(auth, st!.id, { rules: { shootout: false } })).resolves.toEqual({ rules: { ...preset, shootout: false }, points: null, tiebreakers: null, crossGroupTiebreakers: null });
-    await expect(putStageRules(auth, st!.id, { rules: { overtime: false } })).resolves.toEqual({ rules: { overtime: false, shootout: false }, points: null, tiebreakers: null, crossGroupTiebreakers: null });
+    await expect(putStageRules(auth, st!.id, { rules: { shootout: false } })).resolves.toEqual({ rules: { ...preset, shootout: false }, points: null, tiebreakers: null, crossGroupTiebreakers: null, extraGames: null });
+    await expect(putStageRules(auth, st!.id, { rules: { overtime: false } })).resolves.toEqual({ rules: { overtime: false, shootout: false }, points: null, tiebreakers: null, crossGroupTiebreakers: null, extraGames: null });
     await expect(putStageRules(auth, st!.id, { rules: { periods: false } })).rejects.toMatchObject({ code: "CONFIG_INVALID" });
     // A division format save re-asks every stage's rules through the merged parse: `false` is read as off there too.
     const division = ice.configSchema.parse(ice.variants.iihf) as { periods: { count: number; minutes: number } };
     await expect(patchDivision(auth, divisionId, { config: { periods: { ...division.periods, minutes: division.periods.minutes + 1 } } })).resolves.toBeDefined();
     expect((await stageConfig(st!.id)).rules, "the division save keeps the stage's off").toEqual({ overtime: false, shootout: false });
     // Back on: null removes the key, and the stage inherits the division's overtime.
-    await expect(putStageRules(auth, st!.id, { rules: { overtime: null } })).resolves.toEqual({ rules: { shootout: false }, points: null, tiebreakers: null, crossGroupTiebreakers: null });
+    await expect(putStageRules(auth, st!.id, { rules: { overtime: null } })).resolves.toEqual({ rules: { shootout: false }, points: null, tiebreakers: null, crossGroupTiebreakers: null, extraGames: null });
   });
 });
 
@@ -759,4 +761,95 @@ describe.skipIf(!HAS_DB)("R-T12-4 replaceStages keeps an organiser's cleared pre
     const rest = Object.fromEntries(Object.entries(preset).filter(([k]) => k !== cleared));
     expect((await stageConfig(after!.id)).rules, `${cleared} stays cleared; the body's key lands`).toEqual({ ...rest, shootoutAttempts: 4 });
   });
+});
+
+// Online knockout extra games (spec 2026-12-22-online-knockout-tiebreak-games; owner, 2026-12-22): `stages.config.extraGames`, written when an
+// online stage that may not end level is created, never assumed when it is read. Chess alone: no other sport plays online
+// (`supportsOnlinePlay`), and the sweep at the top of this file shows none of the others gains the key, over the board chess included.
+describe.skipIf(!HAS_DB)("extra games: an online knockout stage opens at two games", () => {
+  const ONLINE = { variant: "classical", clock: { base: 600, increment: 5 }, onlinePlay: "lichess" };
+  const OVER_THE_BOARD = { variant: "classical", clock: { base: 600, increment: 5 } };
+  /** The online stage kinds that need a winner, from the spec; `ladder` needs one too, and an online division takes none. */
+  const ONLINE_BRACKETS = ["knockout", "double_elim", "page_playoff", "stepladder"] as const;
+  /** A Swiss, then a stage of `kind` fed from it (a page playoff and a stepladder need a table to seed from). */
+  const batch = (kind: StageKind, config: Record<string, unknown> = {}) =>
+    CreateStages.parse([
+      { seq: 1, kind: "swiss", name: "Swiss", config: { rounds: 3 } },
+      {
+        seq: 2, kind, name: kind, config,
+        progression: { sources: [{ stage: "previous", take: [{ kind: "rankRange", from: 1, to: 4 }] }], placement: "rank_order", timing: "on_complete" },
+      },
+    ]);
+  const knockout = (config: Record<string, unknown> = {}) => CreateStages.parse([{ seq: 1, kind: "knockout", name: "KO", config }]);
+
+  it("each online knockout kind is stored with `two`; the Swiss before it, and the same stages over the board, with no key (counted)", async () => {
+    const auth = await seedOrg();
+    let checked = 0;
+    for (const kind of ONLINE_BRACKETS) {
+      const online = await seedDivision(auth, "boardgame", "classical", 0, ONLINE);
+      const [swiss, bracket] = await createStages(auth, online.divisionId, batch(kind));
+      expect((await stageConfig(bracket!.id)).extraGames, kind).toBe("two");
+      expect(bracket!.config.extraGames, `${kind}: the row returned is the row stored`).toBe("two");
+      expect(await stageConfig(swiss!.id), `${kind}: the Swiss may end level`).not.toHaveProperty("extraGames");
+      const otb = await seedDivision(auth, "boardgame", "classical", 0, OVER_THE_BOARD);
+      const [, otbBracket] = await createStages(auth, otb.divisionId, batch(kind));
+      expect(await stageConfig(otbBracket!.id), `${kind}: over the board`).not.toHaveProperty("extraGames");
+      checked++;
+    }
+    expect(checked, "anti-vacuity: every online bracket kind").toBe(4);
+  }, 120_000);
+
+  it("the engine follows it: a drawn main game waits in its tie-break, which takes a blitz game and no other, whatever list the division holds", async () => {
+    const auth = await seedOrg();
+    // The division's own list would play a rapid game and then Armageddon; the stage's setting wins over it.
+    const { divisionId } = await seedDivision(auth, "boardgame", "classical", 2, { ...ONLINE, tiebreakRungs: ["rapid", "armageddon"] });
+    const f = await seatedFixture(auth, divisionId, 1, "knockout");
+    const drawn = await play(auth, f.id, [start, { type: "boardgame.result", payload: { winner: null, method: "agreement" } }]);
+    expect((drawn.state as { phase: string }).phase, "premise: the draw leaves a tie-break to play").toBe("tiebreak");
+    expect((await resolvedCfg(auth, f.id)).tiebreakRungs).toEqual(["blitz"]);
+    await expect(appendEvent(auth.orgId, f.id, 2, { type: "boardgame.tiebreak", payload: { rung: "rapid", winner: f.home } })).rejects.toThrow('"rapid" is not one this stage plays');
+    const won = await appendEvent(auth.orgId, f.id, 2, { type: "boardgame.tiebreak", payload: { rung: "blitz", winner: f.home } });
+    expect(won.outcome).toMatchObject({ kind: "win", winner: f.home });
+  }, 60_000);
+
+  it("a value sent is kept; a stage over the board, or one that may end level, refuses it by name and the batch writes nothing", async () => {
+    const auth = await seedOrg();
+    const { divisionId: online } = await seedDivision(auth, "boardgame", "classical", 0, ONLINE);
+    const { divisionId: otb } = await seedDivision(auth, "boardgame", "classical", 0, OVER_THE_BOARD);
+    const swissWithIt = CreateStages.parse([{ seq: 1, kind: "swiss", name: "Swiss", config: { rounds: 3, extraGames: "two" } }]);
+    let refused = 0;
+    for (const [why, divisionId, input] of [
+      ["over the board", otb, knockout({ extraGames: "one" })],
+      ["an online Swiss", online, swissWithIt],
+    ] as const) {
+      await expect(createStages(auth, divisionId, input), why).rejects.toMatchObject({ status: 400, code: "RULE_NOT_SETTABLE", extra: { field: "extraGames" } });
+      expect(await stageCount(divisionId), `${why}: nothing written`).toBe(0);
+      refused++;
+    }
+    expect(refused).toBe(2);
+    const [st] = await createStages(auth, online, knockout({ extraGames: "one" }));
+    expect((await stageConfig(st!.id)).extraGames).toBe("one");
+  }, 60_000);
+
+  it("replaceStages keeps a stored value, takes the body's own, and gives a stage from before the setting the default (counted)", async () => {
+    const auth = await seedOrg();
+    const cases: { name: string; stored: string | null; sent: Record<string, unknown>; expected: string }[] = [
+      { name: "stored one, body names none", stored: "one", sent: {}, expected: "one" },
+      { name: "stored none, body names none", stored: "none", sent: {}, expected: "none" },
+      { name: "stored one, body says none", stored: "one", sent: { extraGames: "none" }, expected: "none" },
+      { name: "stored with no key, body names none", stored: null, sent: {}, expected: "two" },
+    ];
+    let checked = 0;
+    for (const c of cases) {
+      const { divisionId } = await seedDivision(auth, "boardgame", "classical", 0, ONLINE);
+      const [made] = await createStages(auth, divisionId, knockout(c.stored === null ? {} : { extraGames: c.stored }));
+      if (c.stored === null) await sql`update stages set config = config - 'extraGames' where id = ${made!.id}`;
+      expect((await stageConfig(made!.id)).extraGames ?? null, `${c.name}: premise`).toBe(c.stored);
+      await replaceStages(auth, divisionId, knockout(c.sent));
+      const [now] = await sql<{ config: Record<string, unknown> }[]>`select config from stages where division_id = ${divisionId}`;
+      expect(now!.config.extraGames, c.name).toBe(c.expected);
+      checked++;
+    }
+    expect(checked, "anti-vacuity").toBe(cases.length);
+  }, 60_000);
 });
