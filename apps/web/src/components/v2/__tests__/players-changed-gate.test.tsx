@@ -2,6 +2,8 @@
 // the notice stays until the scorer dismisses it, the screen mounted afresh cannot clear it, and nothing the scorer entered is lost without being said.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { Fragment, isValidElement, type ReactElement, type ReactNode } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { PhoneShell } from "@/components/v2/scorepad/v3/phone/phone-shell";
 import { PlayersChangedGate } from "@/components/v2/players-changed-gate";
 import { propsOf, renderIsland, textOf } from "@/components/__tests__/_hook-harness";
 
@@ -40,6 +42,7 @@ function mount(props = at()) {
       island.rerender(p);
     },
     says: () => (notice() === undefined ? null : textOf(propsOf(notice()!).children as ReactNode).replace("Got it", "").trim()),
+    className: () => propsOf(notice()!).className as string,
     text: () => island.text(),
     dismiss: () => (propsOf(tree().find((e) => e.type === "button")!).onClick as () => void)(),
     key: () => screen().key,
@@ -89,6 +92,14 @@ describe("the players of an open screen changed", () => {
     expect(g.says(), "dismissed is dismissed").toBeNull();
     g.report(true);
     expect(g.says(), "the next lost tap of the queue is said again").toBe(LOST);
+  });
+
+  it("is read over the full-screen phone pad, which covers the page the notice is on", () => {
+    const g = mount();
+    g.report(true);
+    const over = /\[:root:has\(\[data-role=phone-pad\]\)_&\]:z-(\d+)/.exec(g.className());
+    const frame = /data-role="phone-pad"[^>]*class="[^"]*\bz-(\d+)/.exec(renderToStaticMarkup(<PhoneShell exit={null} status={null}>pad</PhoneShell>));
+    expect(Number(over?.[1])).toBeGreaterThan(Number(frame?.[1]));
   });
 
   it("a seat that was empty is filled without a notice, unless something the scorer entered was refused", () => {

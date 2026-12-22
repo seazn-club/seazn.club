@@ -2,7 +2,7 @@
 // ids are remembered on the device. Drives the hook over a stubbed `localStorage`, a remount being a new island over the same store.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { propsOf, renderIsland } from "@/components/__tests__/_hook-harness";
-import { OWN_ENTRIES_MAX, ownEntriesKey, useOwnEntries } from "../own-entries";
+import { OWN_ENTRIES_MAX, ownEntriesKey, useOwnEntries, useRememberedEntries } from "../own-entries";
 
 let store: Map<string, string>;
 let throws = false;
@@ -44,6 +44,15 @@ describe("own entries, remembered on the device", () => {
     expect(first.ids()).toEqual(["a", "b"]);
     first.unmount();
     expect(mount({ storageKey: key, ledger: ["other", "a", "b"], own: NONE }).ids()).toEqual(["a", "b"]);
+  });
+
+  it("the page around the pad reads the same memory, and only its own", () => {
+    mount({ storageKey: key, ledger: ["other", "a", "b"], own: new Set(["a", "b"]) }).unmount();
+    const Page = ({ of }: { of: string | null }) => <i data-ids={useRememberedEntries(of)} />;
+    const read = (of: string | null) => propsOf(renderIsland(Page, { of }, undefined, { clientMount: true }).tree()[0]!)["data-ids"];
+    expect(read(key)).toEqual(["a", "b"]);
+    expect(read(ownEntriesKey("fx-2", LINK))).toEqual([]);
+    expect(read(null)).toEqual([]);
   });
 
   it("are not shared with another match, another link or a signed-in user", () => {

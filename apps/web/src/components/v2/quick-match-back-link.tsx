@@ -15,7 +15,7 @@
 // md it goes LAST (`max-md:order-last`), under the pad: on a 568px-tall phone every pixel above the board is the
 // scorer's first-tap headroom, and a way back is wanted after the match, not before each rally. One element, ordered by
 // width; never a second phone copy.
-import type { MouseEvent } from "react";
+import { createContext, useCallback, useContext, type MouseEvent, type ReactNode } from "react";
 import { flushMountedPads, PAD_FLUSH_CAP_MS, type PadFlushOutcome } from "@/components/v2/scorepad/pad-flush";
 
 /** Send what the pads hold (capped), then go. Resolves with the flush's outcome once the navigation has been asked for. */
@@ -56,3 +56,14 @@ export function QuickMatchBackLink({ href, label }: { href: string; label: strin
     </a>
   );
 }
+
+const ExitContext = createContext<(() => void) | null>(null);
+
+/** The same way back, for a pad that covers the link (the full-screen phone pad). The pad gets a function and never the address: the
+ *  address holds the home token. */
+export function QuickMatchExit({ href, children }: { href: string; children: ReactNode }) {
+  const exit = useCallback(() => void leaveForHome(href), [href]);
+  return <ExitContext.Provider value={exit}>{children}</ExitContext.Provider>;
+}
+/** `null` where there is no quick match to go back to. */
+export const useQuickMatchExit = (): (() => void) | null => useContext(ExitContext);

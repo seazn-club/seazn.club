@@ -593,8 +593,10 @@ export type SendEvent = (type: string, payload: unknown) => Promise<boolean>;
 // unmounts exactly as it did before this ruling — proven by running
 // `scorepad-v3-football.spec.ts` in full alongside this change, not just
 // asserted here.
-export function shouldMountPad(args: { decided: boolean; padSpec: PadSpec }): boolean {
-  if (!args.decided) return true;
+//
+// `keepOnPhone` (the phone pad, 2026-12-21): there the pad draws the result itself, so it stays mounted whatever the sport.
+export function shouldMountPad(args: { decided: boolean; padSpec: PadSpec; keepOnPhone?: boolean }): boolean {
+  if (!args.decided || args.keepOnPhone === true) return true;
   return args.padSpec.panels.some((panel) => panel.phase === "post");
 }
 

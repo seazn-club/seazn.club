@@ -5300,6 +5300,7 @@
   "pad.dock.dismiss": "Envoyer maintenant",
   "pad.dock.title": "Ajouter un détail — facultatif",
   "pad.phone.addDetail": "Ajouter un détail",
+  "pad.phone.start.skipToss": "Démarrer sans tirage au sort",
   "pad.ribbon.fallback": "{event} enregistré",
   "pad.ribbon.takeBack": "Retirer",
   "pad.ribbon.withDetail": "{base} — {detail}",

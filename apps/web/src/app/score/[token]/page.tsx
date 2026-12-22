@@ -50,7 +50,7 @@ import { findQuickMatchByCompetition } from "@/server/usecases/quick-match-home"
 import { withQuickMatchFinished } from "@/server/usecases/quick-match-skip";
 import { tryOpenHomeToken } from "@/server/usecases/quick-match-tokens";
 import { log } from "@/server/logger";
-import { QuickMatchBackLink } from "@/components/v2/quick-match-back-link";
+import { QuickMatchBackLink, QuickMatchExit } from "@/components/v2/quick-match-back-link";
 import { routes } from "@/lib/routes";
 import type { ReactNode } from "react";
 
@@ -401,10 +401,13 @@ export default async function ScorePadPage({
 function scanColumn(backHref: string | null, backLabel: string, children: ReactNode) {
   if (backHref === null) return <div className="mx-auto max-w-2xl">{children}</div>;
   return (
-    <div className="mx-auto flex max-w-2xl flex-col gap-3">
-      <QuickMatchBackLink href={backHref} label={backLabel} />
-      {children}
-    </div>
+    // The full-screen phone pad covers the link, so it has the same way back in its own bar.
+    <QuickMatchExit href={backHref}>
+      <div className="mx-auto flex max-w-2xl flex-col gap-3">
+        <QuickMatchBackLink href={backHref} label={backLabel} />
+        {children}
+      </div>
+    </QuickMatchExit>
   );
 }
 

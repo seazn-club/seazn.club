@@ -1,0 +1,100 @@
+// The start of a match on the phone pad: the match, Start, and the sport's own question over the whole screen. Which question
+// it is comes from the start hook, so tennis's one and cricket's two are both driven here through the same screen.
+import { createElement, type ReactElement } from "react";
+import { describe, expect, it, vi } from "vitest";
+import { propsOf, renderIsland, textOf } from "@/components/__tests__/_hook-harness";
+import en from "@/dictionaries/en/ui.json";
+import type { MessageKey } from "@/lib/messages";
+import type { StartWithToss } from "../../start-match-control";
+import { PhoneShell } from "../phone-shell";
+import { PhoneStart, type PhoneStartProps } from "../phone-start";
+import { TapGuard } from "../tap-guard";
+
+const LONG = "Kingston upon Thames and Surbiton Wanderers"; // 43 characters
+const msg = (key: MessageKey) => (en as Record<string, string>)[key] ?? key;
+
+function startOf(over: Partial<StartWithToss> = {}): StartWithToss {
+  return { asking: false, kind: "cricket", wonBy: null, press: vi.fn(), choose: vi.fn(), cancel: vi.fn(), skip: vi.fn(), ...over };
+}
+function draw(over: Partial<PhoneStartProps> = {}) {
+  const props: PhoneStartProps = {
+    exit: null,
+    sportKey: "cricket",
+    title: "Open · R1·1",
+    card: createElement("dl", null, "Court 2"),
+    notice: null,
+    home: { id: "H", name: LONG },
+    away: { id: "A", name: "Summit" },
+    start: startOf(),
+    busy: false,
+    msg,
+    ...over,
+  };
+  const island = renderIsland(PhoneStart, props);
+  const by = (role: string) => island.tree().filter((el) => propsOf(el)["data-role"] === role);
+  return { island, props, by, buttons: () => island.tree().filter((el) => el.type === "button"), guardKey: () => island.tree().find((el) => el.type === TapGuard)!.key };
+}
+const press = (el: ReactElement | undefined) => (propsOf(el!).onClick as () => void)();
+
+describe("before the question", () => {
+  it("shows both teams, the page's card, what went wrong, and Start; Start goes to the hook", () => {
+    const page = draw({ notice: createElement("p", { role: "alert" }, "Not saved") });
+    const words = page.island.tree().map(textOf).join("\n");
+    for (const text of [LONG, "Summit", "Court 2", "Not saved"]) expect(words).toContain(text);
+    expect(page.buttons().map(textOf)).toEqual([en["score.startMatch"]]);
+    press(page.buttons()[0]);
+    expect(page.props.start.press).toHaveBeenCalledTimes(1);
+    expect(propsOf(page.island.tree().find((el) => el.type === PhoneShell)!).exit).toBeNull();
+  });
+
+  it("while a write is out Start is disabled", () => {
+    expect(propsOf(draw({ busy: true }).buttons()[0]!).disabled).toBe(true);
+  });
+});
+
+describe("the question", () => {
+  it("is the whole screen: a button per team with its full name, then the winner's two choices, each answering through the hook", () => {
+    const won = draw({ start: startOf({ asking: true }) });
+    expect(won.by("phone-start-answer").map(textOf)).toEqual([LONG, "Summit"]);
+    expect(won.by("phone-start-match"), "the match and its Start are not under it").toHaveLength(0);
+    press(won.by("phone-start-answer")[1]);
+    expect(won.props.start.choose).toHaveBeenCalledWith(expect.objectContaining({ id: "away" }));
+
+    const elected = draw({ start: startOf({ asking: true, wonBy: "H" }) });
+    expect(elected.by("phone-start-about").map(textOf)).toEqual([LONG]);
+    expect(elected.by("phone-start-answer").map(textOf)).toEqual([en["toss.bat"], en["toss.bowl"]]);
+    expect(elected.guardKey(), "a quick double on a team must not also choose bat or bowl").not.toBe(won.guardKey());
+    expect(won.guardKey()).not.toBe(draw().guardKey());
+  });
+
+  it("another sport's question draws the same way, from its own words", () => {
+    const tennis = draw({ sportKey: "tennis", start: startOf({ asking: true, kind: "tennis", skip: null }) });
+    expect(tennis.by("phone-start-answer")).toHaveLength(2);
+    expect(tennis.island.tree().map(textOf).join("\n")).toContain(en["pad.tennis.start.toss.title"]);
+  });
+
+  it("Cancel and Skip go to the hook; there is no Skip where the toss must be answered", () => {
+    const page = draw({ start: startOf({ asking: true }) });
+    press(page.by("phone-start-cancel")[0]);
+    press(page.by("phone-start-skip")[0]);
+    expect(page.props.start.cancel).toHaveBeenCalledTimes(1);
+    expect(page.props.start.skip).toHaveBeenCalledTimes(1);
+    expect(draw({ start: startOf({ asking: true, skip: null }) }).by("phone-start-skip")).toHaveLength(0);
+  });
+
+  it("once answered every button is disabled, the answer is marked and the screen says it is starting", () => {
+    const start = startOf({ asking: true, wonBy: "A" });
+    const page = draw({ start });
+    press(page.by("phone-start-answer")[0]);
+    page.island.rerender({ ...page.props, busy: true });
+    expect(page.buttons().map((el) => propsOf(el).disabled)).toEqual([true, true, true, true]);
+    expect(page.by("phone-start-answer").map((el) => propsOf(el)["aria-pressed"])).toEqual([true, false]);
+    expect(page.by("phone-start-sending").map(textOf)).toEqual([en["score.starting"]]);
+
+    // Refused, so the page is back at Start and asks again. A re-read of the match also makes it busy, and starts nothing.
+    page.island.rerender({ ...page.props, start: startOf(), busy: false });
+    press(page.by("phone-start-match")[0]);
+    page.island.rerender({ ...page.props, busy: true });
+    expect(page.by("phone-start-sending").map(textOf)).toEqual([""]);
+  });
+});

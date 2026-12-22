@@ -7905,6 +7905,7 @@ export type DictionaryKey =
   | "pad.matchGone.body"
   | "pad.matchGone.title"
   | "pad.phone.addDetail"
+  | "pad.phone.start.skipToss"
   | "pad.playersChanged"
   | "pad.playersChangedByStart"
   | "pad.playersChangedLineup"

@@ -151,7 +151,8 @@ export function PlayersChangedGate({ fixtureId, home, away, words, children }: {
             data-testid="players-changed"
             data-lost={notice === "pad.playersChangedLost"}
             role="alert"
-            className="sticky top-2 z-20 mb-3 flex min-w-0 items-start gap-3 rounded-md border border-amber-300 bg-amber-50 px-3 py-2 text-sm text-amber-900 shadow-md"
+            // Over the full-screen phone pad when there is one: a scorer in there has to read it too.
+            className="sticky top-2 z-20 [:root:has([data-role=phone-pad])_&]:z-60 mb-3 flex min-w-0 items-start gap-3 rounded-md border border-amber-300 bg-amber-50 px-3 py-2 text-sm text-amber-900 shadow-md"
           >
             <div className="min-w-0 flex-1 space-y-1 break-words">
               <p>{(notice === "pad.playersChangedByStart" ? undefined : words?.[notice]) ?? msg(notice)}</p>

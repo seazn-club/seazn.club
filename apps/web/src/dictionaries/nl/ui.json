@@ -5246,6 +5246,7 @@
   "pad.dock.dismiss": "Nu verzenden",
   "pad.dock.title": "Detail toevoegen — optioneel",
   "pad.phone.addDetail": "Detail toevoegen",
+  "pad.phone.start.skipToss": "Starten zonder toss",
   "pad.ribbon.fallback": "{event} vastgelegd",
   "pad.ribbon.takeBack": "Terugnemen",
   "pad.ribbon.withDetail": "{base} — {detail}",

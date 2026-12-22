@@ -5246,6 +5246,7 @@
   "pad.dock.dismiss": "Enviar ahora",
   "pad.dock.title": "Añadir detalle — opcional",
   "pad.phone.addDetail": "Añadir detalle",
+  "pad.phone.start.skipToss": "Iniciar sin sorteo",
   "pad.ribbon.fallback": "{event} registrado",
   "pad.ribbon.takeBack": "Retirar",
   "pad.ribbon.withDetail": "{base} — {detail}",

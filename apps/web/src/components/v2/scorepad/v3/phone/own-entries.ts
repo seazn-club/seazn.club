@@ -43,6 +43,12 @@ function nextOwnEntries(remembered: readonly string[], events: readonly { id: st
   return [...waiting, ...present].slice(-OWN_ENTRIES_MAX);
 }
 
+/** What this device remembers under `storageKey`, for a page around the pad: it has no pipeline of its own to ask. */
+export function useRememberedEntries(storageKey: string | null): readonly string[] {
+  const raw = useLocalStorageItem(storageKey);
+  return useMemo(() => parseOwnEntries(raw), [raw]);
+}
+
 /** This scorer's entries: what the pipeline knows, and what the device remembers under `storageKey` (`null`: nothing). */
 export function useOwnEntries(
   storageKey: string | null,

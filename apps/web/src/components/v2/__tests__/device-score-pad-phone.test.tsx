@@ -1,0 +1,342 @@
+// The courtside link on a phone (spec 2026-12-21, sections 5 and 6): a sport with a phone board starts, scores and ends in one
+// full-screen frame. The fake server below keeps a ledger and refuses a stale seq, and refuses a toss after the Start as the engine
+// does, so the order of the two writes is asserted from what it accepted and not from what was called.
+// Sport: cricket, the only one with a phone board today. Badminton stands for every sport without one.
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import type { ReactElement, ReactNode } from "react";
+import { DeviceScorePad, type PadEventIn } from "@/components/v2/device-score-pad";
+import { shouldMountPad, type SideInfo } from "@/components/v2/fixture-console";
+import { OpenInAppRow } from "@/components/v2/open-in-app";
+import { TimeCallControl } from "@/components/v2/time-call-control";
+import { ScorePad } from "@/components/v2/scorepad/registry";
+import type { PhoneHostProps } from "@/components/v2/scorepad/v3/phone/phone-shell";
+import { PhoneStart, type PhoneStartProps } from "@/components/v2/scorepad/v3/phone/phone-start";
+import { StartTossQuestion, tossQuestion } from "@/components/v2/scorepad/v3/start-match-control";
+import { propsOf, renderIsland, textOf, walk } from "@/components/__tests__/_hook-harness";
+import en from "@/dictionaries/en/ui.json";
+import { decidedKey } from "@/lib/scan-screen";
+
+const view = vi.hoisted(() => ({ mode: "phone" as "phone" | "wide" | "unknown", remembered: [] as string[], exit: null as (() => void) | null }));
+vi.mock("@/components/v2/scorepad/v3/phone/use-phone-pad", () => ({ usePhonePad: () => view.mode }));
+vi.mock("@/components/v2/scorepad/v3/phone/own-entries", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/components/v2/scorepad/v3/phone/own-entries")>()),
+  useRememberedEntries: () => view.remembered,
+}));
+vi.mock("@/components/v2/quick-match-back-link", () => ({ useQuickMatchExit: () => view.exit }));
+
+const ME = "link-me";
+const server = vi.hoisted(() => ({
+  ledger: [] as { id: string; seq: number; type: string; payload: unknown; device_link_id: string; voids_event_id: string | null; screen_entry_voidable?: true }[],
+  /** Requests as they came: the refused ones too. */
+  asked: [] as string[],
+  /** Refuse the next write of this type, with this code. */
+  refuse: null as { type: string; code: string } | null,
+  outcome: null as unknown,
+}));
+const standing = () => server.ledger.filter((e) => e.type !== "core.void" && !server.ledger.some((v) => v.voids_event_id === e.id));
+const has = (type: string) => standing().some((e) => e.type === type);
+const stateNow = () => ({
+  status: server.outcome !== null ? "decided" : has("core.start") ? "in_play" : "scheduled",
+  last_seq: server.ledger.length,
+  summary: null,
+  state: server.ledger.length === 0 ? null : { phase: has("core.start") ? "live" : "pre", tossTaken: has("cricket.toss") },
+  outcome: server.outcome,
+});
+const accept = (type: string, payload: unknown = {}, over: Partial<(typeof server.ledger)[number]> = {}) =>
+  void server.ledger.push({ id: `ev-${server.ledger.length + 1}`, seq: server.ledger.length + 1, type, payload, device_link_id: ME, voids_event_id: null, ...over });
+
+vi.mock("@/lib/client-v1", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/lib/client-v1")>();
+  return {
+    ...actual,
+    apiV1: vi.fn(async (url: string, options?: { method?: string; json?: { type: string; payload: { event_id?: string }; expected_seq: number } }) => {
+      if (options?.method !== "POST") return url.includes("/events") ? server.ledger.map((e) => ({ ...e, recorded_at: "2026-12-22T10:00:00.000Z" })) : stateNow();
+      const { type, payload, expected_seq } = options.json!;
+      server.asked.push(type);
+      const no = (code: string) => new actual.ApiV1Error("refused", 422, code);
+      if (server.refuse?.type === type) {
+        const { code } = server.refuse;
+        server.refuse = null;
+        throw no(code);
+      }
+      if (expected_seq !== server.ledger.length) throw no("SEQ_CONFLICT");
+      if (type === "cricket.toss" && has("core.start")) throw no("WRONG_PHASE");
+      accept(type, payload, type === "core.void" ? { voids_event_id: payload.event_id! } : {});
+      return {};
+    }),
+  };
+});
+
+const side = (id: string, name: string): SideInfo => ({ id, name, members: [], lineup: [] });
+type PadProps = Parameters<typeof DeviceScorePad>[0];
+function props(over: Partial<PadProps> = {}): PadProps {
+  const sportKey = over.sport?.key ?? "cricket";
+  const events = server.ledger.map((e) => ({ ...e, recorded_at: "2026-12-22T10:00:00.000Z" })) as PadEventIn[];
+  return {
+    token: "dl_test",
+    deviceLinkId: ME,
+    fixture: { id: "f1", round_no: 1, venue: null, court_label: "Court 2", competition_name: "Cup", division_name: "Open", match_ref: "R1·1", scheduled_label: "10:00" },
+    sport: { key: sportKey, config: {}, scorerLabel: "Scorer", positionGroups: [], roles: [], lineupSize: 11, benchMax: 4 },
+    home: side("H", "Riverside"),
+    away: side("A", "Summit"),
+    initialState: stateNow() as PadProps["initialState"],
+    initialEvents: events,
+    scorePadV2: {
+      moduleVersion: "1.0.0",
+      resolvedConfig: {},
+      initialEvents: [],
+      entitlements: {},
+      stageKind: "league",
+      identity: { recordedBy: null, deviceLinkId: ME },
+    },
+    ...over,
+  };
+}
+const badminton = { key: "badminton", config: {}, scorerLabel: "Umpire", positionGroups: [], roles: [], lineupSize: 2, benchMax: 1 };
+
+const settle = async () => {
+  for (let i = 0; i < 6; i++) await new Promise((r) => setTimeout(r, 0));
+};
+function open(over: Partial<PadProps> = {}) {
+  const island = renderIsland(DeviceScorePad, props(over));
+  const find = (type: unknown): ReactElement | undefined => island.tree().find((el) => el.type === type);
+  const testId = (tree: ReactElement[], id: string) => tree.find((el) => propsOf(el)["data-testid"] === id);
+  return {
+    island,
+    startScreen: () => find(PhoneStart)?.props as PhoneStartProps | undefined,
+    pad: () => find(ScorePad),
+    phone: () => propsOf(find(ScorePad)!).phone as PhoneHostProps | undefined,
+    today: () => ({
+      header: find("header") !== undefined,
+      confirm: testId(island.tree(), "scan-confirm") !== undefined,
+      start: testId(island.tree(), "score-start-match"),
+      voidMine: testId(island.tree(), "device-void-mine") !== undefined,
+      words: island.tree().map(textOf).join("\n"),
+    }),
+    /** Answer the question on screen with one of its chips. */
+    answer: (id: string) => {
+      const screen = find(PhoneStart)!.props as PhoneStartProps;
+      const { spec } = tossQuestion(screen.start, screen.home, screen.away, (key) => key);
+      screen.start.choose(spec.chips.find((chip) => chip.id === id)!);
+    },
+    outer: () => propsOf(island.tree()[0]!).className as string,
+  };
+}
+const within = (node: ReactNode) => walk(node);
+const rowIn = (node: ReactNode, testId: string) => within(node).find((el) => propsOf(el)["data-testid"] === testId);
+const accepted = () => server.ledger.map((e) => e.type);
+
+beforeEach(() => {
+  view.mode = "phone";
+  view.remembered = [];
+  server.ledger = [];
+  server.asked = [];
+  server.refuse = null;
+  server.outcome = null;
+  view.exit = null;
+});
+
+describe("shouldMountPad", () => {
+  const spec = (phase: string) => ({ panels: [{ phase }] }) as unknown as Parameters<typeof shouldMountPad>[0]["padSpec"];
+  it("keepOnPhone keeps a decided pad; without it a decided pad needs a post-phase panel, as before", () => {
+    expect(shouldMountPad({ decided: true, padSpec: spec("live"), keepOnPhone: true })).toBe(true);
+    for (const keepOnPhone of [undefined, false]) {
+      expect(shouldMountPad({ decided: true, padSpec: spec("live"), keepOnPhone })).toBe(false);
+      expect(shouldMountPad({ decided: true, padSpec: spec("post"), keepOnPhone })).toBe(true);
+      expect(shouldMountPad({ decided: false, padSpec: spec("live"), keepOnPhone })).toBe(true);
+    }
+  });
+});
+
+describe("before the start", () => {
+  it("one frame and nothing of today's page: the match, Start, and the way out only where there is one", () => {
+    const page = open();
+    expect(page.startScreen()).toMatchObject({ exit: null, title: "Cup · R1·1", home: { id: "H", name: "Riverside" }, away: { id: "A", name: "Summit" }, busy: false, notice: null });
+    expect(page.pad()).toBeUndefined();
+    expect(page.today()).toMatchObject({ header: false, confirm: false, start: undefined, voidMine: false });
+    const card = within(page.startScreen()!.card).map(textOf).join("\n");
+    for (const fact of ["Court 2", "10:00", "Open", "R1·1"]) expect(card).toContain(fact);
+  });
+
+  it("the toss is accepted first, then the Start; the pad then takes the frame over from the start screen", async () => {
+    const page = open();
+    page.startScreen()!.start.press();
+    page.answer("away");
+    expect(server.asked, "the first answer sends nothing").toEqual([]);
+    page.answer("bowl");
+    await settle();
+    expect(accepted()).toEqual(["cricket.toss", "core.start"]);
+    expect(server.ledger[0]!.payload).toEqual({ wonBy: "A", elected: "bowl" });
+    expect(page.startScreen(), "never two frames").toBeUndefined();
+    expect(page.phone()).toMatchObject({ open: true, exit: null });
+    expect((propsOf(page.pad()!).initialEvents as { type: string }[]).map((e) => e.type), "on the ledger that has both").toEqual(["cricket.toss", "core.start"]);
+  });
+
+  it("the toss is in and the Start is refused: the reason is on this screen, and the next Start sends no second toss", async () => {
+    const page = open();
+    server.refuse = { type: "core.start", code: "DIVISION_NOT_STARTED" };
+    page.startScreen()!.start.press();
+    page.answer("home");
+    page.answer("bat");
+    await settle();
+    expect(accepted()).toEqual(["cricket.toss"]);
+    const refused = page.startScreen()!;
+    expect(refused.start.asking).toBe(false);
+    expect(textOf(refused.notice).length, "a reason").toBeGreaterThan(0);
+    refused.start.press();
+    await settle();
+    expect(server.asked).toEqual(["cricket.toss", "core.start", "core.start"]);
+    expect(page.pad()).toBeDefined();
+  });
+
+  it("a toss recorded before this page loaded is not asked again", async () => {
+    accept("cricket.toss", { wonBy: "H", elected: "bat" }, { device_link_id: "another-link" });
+    const page = open();
+    page.startScreen()!.start.press();
+    expect(page.startScreen()!.start.asking).toBe(false);
+    await settle();
+    expect(server.asked).toEqual(["core.start"]);
+  });
+
+  it("two quick taps send one request: on Start, on an answer and on Skip", async () => {
+    const atElected = () => {
+      server.ledger = [];
+      server.asked = [];
+      const page = open();
+      page.startScreen()!.start.press();
+      page.answer("home");
+      return page;
+    };
+    // Taken before the first tap: what the second one still holds, because the screen has not been drawn again.
+    const answered = atElected();
+    const screen = answered.startScreen()!;
+    const bat = tossQuestion(screen.start, screen.home, screen.away, (key) => key).spec.chips.find(({ id }) => id === "bat")!;
+    screen.start.choose(bat);
+    screen.start.choose(bat);
+    await settle();
+    expect(server.asked).toEqual(["cricket.toss", "core.start"]);
+
+    const { skip } = atElected().startScreen()!.start;
+    skip!();
+    skip!();
+    await settle();
+    expect(server.asked).toEqual(["core.start"]);
+
+    server.ledger = [];
+    server.asked = [];
+    accept("cricket.toss", { wonBy: "H", elected: "bat" });
+    const { press } = open().startScreen()!.start;
+    press();
+    press();
+    await settle();
+    expect(server.asked).toEqual(["core.start"]);
+  });
+
+  it("Skip starts with no toss; a quick match has no Skip, and has its way back on both screens", async () => {
+    const page = open();
+    page.startScreen()!.start.press();
+    page.startScreen()!.start.skip!();
+    await settle();
+    expect(accepted()).toEqual(["core.start"]);
+
+    server.ledger = [];
+    view.exit = vi.fn();
+    const quick = open({ quickMatch: true });
+    quick.startScreen()!.start.press();
+    expect(quick.startScreen()!.start.skip).toBeNull();
+    expect(quick.startScreen()!.exit).toEqual({ label: en["pad.sheet.back"], onExit: view.exit });
+    accept("core.start");
+    expect(open({ quickMatch: true }).phone()!.exit).toEqual({ label: en["pad.sheet.back"], onExit: view.exit });
+  });
+
+  it("a toss this link recorded can still be taken back from this screen", async () => {
+    accept("cricket.toss", { wonBy: "H", elected: "bat" });
+    const page = open();
+    (propsOf(rowIn(page.startScreen()!.card, "device-void-mine")!).onClick as () => void)();
+    await settle();
+    expect(accepted()).toEqual(["cricket.toss", "core.void"]);
+    page.startScreen()!.start.press();
+    expect(page.startScreen()!.start.asking, "and it is asked again").toBe(true);
+  });
+});
+
+describe("scoring and the result", () => {
+  it("the Match menu has the match, Open in app and what the pad's Undo cannot take back: the Start, or an entry this phone does not know", () => {
+    accept("core.start");
+    const first = open();
+    const menu = first.phone()!.menu;
+    expect(within(menu).map(textOf).join("\n")).toContain("Court 2");
+    expect(within(menu).some((el) => el.type === OpenInAppRow)).toBe(true);
+    expect(rowIn(menu, "device-void-mine")).toBeDefined();
+    expect(within(menu).some((el) => el.type === TimeCallControl), "no time call in cricket").toBe(false);
+
+    accept("cricket.ball");
+    expect(rowIn(open().phone()!.menu, "device-void-mine"), "recorded by this link on another phone").toBeDefined();
+    view.remembered = ["ev-2"];
+    expect(rowIn(open().phone()!.menu, "device-void-mine"), "the pad's own Undo takes it back").toBeUndefined();
+  });
+
+  it("a decided match keeps the pad, with none of today's page around it; from 768 up nothing is different", () => {
+    accept("core.start");
+    accept("cricket.ball");
+    server.outcome = { winner: "H" };
+    const page = open();
+    expect(page.phone()).toMatchObject({ open: true });
+    expect(page.today()).toMatchObject({ header: false, voidMine: false });
+    expect(page.today().words).not.toContain(en[decidedKey(false, false, false)]);
+    view.mode = "wide";
+    const wide = open();
+    expect(wide.pad()).toBeUndefined();
+    expect(wide.today()).toMatchObject({ header: true, voidMine: true });
+    expect(wide.today().words).toContain(en[decidedKey(false, false, false)]);
+  });
+
+  it("a court screen's scan dies with the result, so there is no pad to undo on: today's page says how it ended", () => {
+    accept("core.start");
+    server.outcome = { winner: "H" };
+    const page = open({ tvScan: true });
+    expect(page.pad()).toBeUndefined();
+    expect(page.today().header).toBe(true);
+  });
+});
+
+describe("where nothing changes", () => {
+  it("at 768 and up a cricket Start is the plain one, on today's page", async () => {
+    view.mode = "wide";
+    const page = open();
+    expect(page.startScreen()).toBeUndefined();
+    expect(page.today()).toMatchObject({ header: true, confirm: true });
+    expect(page.outer()).toBe("space-y-4");
+    (propsOf(page.today().start!).onClick as () => void)();
+    expect(page.island.tree().some((el) => el.type === StartTossQuestion)).toBe(false);
+    await settle();
+    expect(server.asked).toEqual(["core.start"]);
+    expect(page.pad()).toBeDefined();
+    expect(page.today().voidMine).toBe(true);
+  });
+
+  it("a sport with no phone board keeps today's page on a phone, and hands its pad no frame", () => {
+    for (const mode of ["phone", "unknown"] as const) {
+      view.mode = mode;
+      server.ledger = [];
+      const before = open({ sport: badminton });
+      expect(before.startScreen()).toBeUndefined();
+      expect(before.today()).toMatchObject({ header: true, confirm: true });
+      expect(before.outer()).toBe("space-y-4");
+      accept("core.start");
+      expect(open({ sport: badminton }).phone()).toBeUndefined();
+    }
+  });
+
+  it("before the width is known a phone sees no layout at all, and a view-only screen, which has only one, is not hidden", () => {
+    view.mode = "unknown";
+    expect(open().outer()).toContain("max-md:invisible");
+    expect(open().today().confirm, "today's page, as the server sends it").toBe(true);
+    const viewOnly = open({ initialViewOnly: "carried_forward" });
+    expect(viewOnly.outer()).toBe("space-y-4");
+    view.mode = "phone";
+    const shown = open({ initialViewOnly: "carried_forward" });
+    expect(shown.today().header).toBe(true);
+    expect(shown.startScreen()).toBeUndefined();
+  });
+});

@@ -19,7 +19,7 @@ import { makeEnvelope } from "@seazn/engine/testkit";
 import uiEn from "@/dictionaries/en/ui.json";
 import { propsOf, renderIsland } from "@/components/__tests__/_hook-harness";
 import { ChoiceDock } from "../../detail-dock";
-import { StartTossQuestion, useStartWithToss, type StartWithTossInput } from "../../start-match-control";
+import { StartTossQuestion, tossQuestion, useStartWithToss, type StartWithToss, type StartWithTossInput } from "../../start-match-control";
 import type { DockChip, DockSpec } from "../../types";
 import { cricketTossElectedQuestion, cricketTossOpen, cricketTossWonQuestion } from "../cricket-start-toss";
 
@@ -241,5 +241,107 @@ describe("only the quick match pad asks (the seam, read in the source)", () => {
     const console_ = read("../../../../fixture-console.tsx");
     expect(console_, "premise: the console mounts the Start hook").toContain("useStartWithToss({");
     expect(console_).not.toContain("quickMatchToss");
+  });
+});
+
+// The phone pad (2026-12-21) asks the toss on an ordinary cricket link too, and there it can be skipped.
+describe("an ordinary cricket link in phone mode (`cricketToss`)", () => {
+  type Toss = { type: string; payload: Record<string, unknown> };
+  const chipOf = (question: DockSpec, id: string) => question.chips.find((chip) => chip.id === id)!;
+
+  /** The hook as a page holds it: `start()` is what the page would draw from now. */
+  function link(over: Partial<StartWithTossInput> = {}) {
+    const sent: string[] = [];
+    const settles: (() => void)[] = [];
+    const write = (what: string) => {
+      sent.push(what);
+      return new Promise<void>((resolve) => settles.push(resolve));
+    };
+    const Page = (props: StartWithTossInput) => createElement("i", { start: useStartWithToss(props) } as object);
+    const base: StartWithTossInput = {
+      sportKey: "cricket",
+      state: null,
+      cricketToss: true,
+      onStart: () => write("core.start"),
+      onTossThenStart: (tossEvent: Toss) => write(`${tossEvent.type} ${JSON.stringify(tossEvent.payload)}`),
+      ...over,
+    };
+    const island = renderIsland(Page, base);
+    const start = () => propsOf(island.tree().find((el) => el.type === "i")!).start as StartWithToss;
+    const question = () => tossQuestion(start(), HOME, AWAY, t);
+    const settle = async () => {
+      settles.shift()!();
+      for (let i = 0; i < 3; i++) await Promise.resolve();
+    };
+    return { island, base, start, question, sent, settle };
+  }
+
+  it("asks who won, then bat or bowl under the winner's name, and sends the toss before any Start", () => {
+    const page = link();
+    page.start().press();
+    expect(page.question()).toMatchObject({ step: "cricket-won", about: null });
+    page.start().choose(chipOf(page.question().spec, "away"));
+    expect(page.sent, "nothing is sent on the first answer").toEqual([]);
+    expect(page.question()).toMatchObject({ step: "cricket-elected", about: "Kites" });
+    page.start().choose(chipOf(page.question().spec, "bat"));
+    expect(page.sent).toEqual(['cricket.toss {"wonBy":"A","elected":"bat"}']);
+  });
+
+  it("skip sends the Start alone, from either question, and the question stays up until it has settled", async () => {
+    let checked = 0;
+    for (const first of [false, true]) {
+      const page = link();
+      page.start().press();
+      if (first) page.start().choose(chipOf(page.question().spec, "home"));
+      page.start().skip!();
+      expect(page.sent).toEqual(["core.start"]);
+      expect(page.start().asking).toBe(true);
+      await page.settle();
+      expect(page.start().asking).toBe(false);
+      checked++;
+    }
+    expect(checked).toBe(2);
+  });
+
+  it("two quick taps on an answer, on skip or on Start send one request, and a later one is sent", async () => {
+    const answer = link();
+    answer.start().press();
+    answer.start().choose(chipOf(answer.question().spec, "home"));
+    const [before, bowl] = [answer.start(), chipOf(answer.question().spec, "bowl")];
+    before.choose(bowl);
+    before.choose(bowl);
+    before.skip!();
+    expect(answer.sent).toHaveLength(1);
+
+    const plain = link({ state: fold([toss("H", "bat")]) });
+    const held = plain.start();
+    held.press();
+    held.press();
+    expect(plain.sent).toEqual(["core.start"]);
+    await plain.settle();
+    plain.start().press();
+    expect(plain.sent, "the first was refused: Start works again").toEqual(["core.start", "core.start"]);
+  });
+
+  it("a toss already held is not asked again, and there is then nothing to skip", () => {
+    const page = link({ state: fold([toss("A", "bowl")]) });
+    expect(page.start().skip).toBeNull();
+    page.start().press();
+    expect(page.start().asking).toBe(false);
+    expect(page.sent).toEqual(["core.start"]);
+  });
+
+  it("a quick match has no skip, in phone mode or not; carrom and badminton take no notice of the flag", () => {
+    for (const cricketToss of [true, undefined]) {
+      const quick = link({ quickMatchToss: true, cricketToss });
+      quick.start().press();
+      expect(quick.start()).toMatchObject({ asking: true, kind: "cricket", skip: null });
+    }
+    for (const sportKey of ["carrom", "badminton"]) {
+      const other = link({ sportKey });
+      expect(other.start().skip).toBeNull();
+      other.start().press();
+      expect(other.sent, `${sportKey} starts plainly`).toEqual(["core.start"]);
+    }
   });
 });
