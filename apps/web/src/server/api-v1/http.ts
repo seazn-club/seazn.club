@@ -212,238 +212,281 @@ async function v1Inner<T>(
     }
     return NextResponse.json({ ok: true, data: result, requestId }, { headers: rate });
   } catch (err: unknown) {
-    // W7a app PR B Task 7 (RB7-E3, E8): an americano's court count or rounds under one is refused by NAME at create - the 422 the
-    // draw answers for the same input (lib/americano-engine-refusal.ts), so the organiser reads one sentence in their language.
-    // Task 8 fix (I6): decided HERE, before the ZodError branch, so that branch keeps the house invariant "every answer is 400".
-    const americano = americanoSetupRefusalOf(err);
-    if (americano !== null) {
-      return errorResponse(requestId, 422, americano.code, americano.message, { ...americano.range, field: americano.field, issues: americano.issues });
-    }
-    if (err instanceof ZodError) {
-      // W2c Task 13 (Task 12 re-review M-6): a top-level stage decider is refused by name, saying where it goes — zod's
-      // own "Invalid input" left the useful sentence in `issues[].message` (behind a union, for POST /stages).
-      const moved = stageDeciderMovedOf(err.issues);
-      if (moved !== null) {
-        return errorResponse(requestId, 400, "VALIDATION", moved.message, { field: moved.field, issues: err.issues });
-      }
-      // W3 T18 (RB3-7(c), X-SW-18): a requested half/zero bye is deferred — the key is refused by NAME, with the guidance,
-      // in place of the generic "Invalid input". The status and the sentence are the table row's.
-      const deferred = swissRequestedByesOf(err.issues);
-      if (deferred !== null) {
-        const row = SWISS_REFUSALS.SWISS_REQUESTED_BYES_DEFERRED;
-        return errorResponse(requestId, row.status, "SWISS_REQUESTED_BYES_DEFERRED", row.message, { field: deferred.field, issues: err.issues });
-      }
-      // W4 T7 (RB4-D9, X-SD-10): a country-separation request is refused by NAME, the same way. The table row's status
-      // and sentence.
-      const country = countrySeparationOf(err.issues);
-      if (country !== null) {
-        const row = KNOCKOUT_REFUSALS.COUNTRY_SEPARATION_NOT_OFFERED;
-        return errorResponse(requestId, row.status, "COUNTRY_SEPARATION_NOT_OFFERED", row.en, { field: country.field, issues: err.issues });
-      }
-      return errorResponse(requestId, 400, "VALIDATION", "Invalid input", {
-        issues: err.issues,
-      });
-    }
-    if (EngineError.is(err)) {
-      const status = ENGINE_HTTP[err.code] ?? 422;
-      if (status >= 500) {
-        Sentry.captureException(err);
-        log.error({ err, code: err.code, status }, "v1: unmapped EngineError reached 500");
-      }
-      // 409 contract (doc 08 §4): the client resyncs from current_seq.
-      let extra: Record<string, unknown> | undefined;
-      if (
-        err.code === "SEQ_CONFLICT" &&
-        typeof (err.data as { actualSeq?: unknown } | undefined)?.actualSeq === "number"
-      ) {
-        extra = { current_seq: (err.data as { actualSeq: number }).actualSeq };
-      }
-      // Blocking schedule conflicts (doc 12 §2): the client renders them as
-      // badges on the offending cards, so the 409 carries the list.
-      if (
-        err.code === "SCHEDULE_CONFLICT" &&
-        Array.isArray((err.data as { conflicts?: unknown } | undefined)?.conflicts)
-      ) {
-        extra = { conflicts: (err.data as { conflicts: unknown[] }).conflicts };
-      }
-      // "Générer les matchs" precondition failure (design/fix-ui/03 §"misleading
-      // success message"): a group stage that can't pair its entrants into the
-      // configured groups throws STAGE_NOT_READY with reason
-      // "group_too_few_entrants" — forward it so the client can render an
-      // actionable reason instead of the generic "up to date" success copy.
-      if (
-        err.code === "STAGE_NOT_READY" &&
-        (err.data as { reason?: unknown } | undefined)?.reason === "group_too_few_entrants"
-      ) {
-        const d = err.data as { groups: number; entrants: number; required: number; suggested?: number | null };
-        // W5 T12 (X-BD-1, PO-1): the pool count that works rides with the numbers (null: none does; absent only from a pre-T12 thrower).
-        extra = { reason: "group_too_few_entrants", groups: d.groups, entrants: d.entrants, required: d.required, suggested: d.suggested ?? null };
-      }
-      // F2a (P7 follow-up): the SEEDED-path analogue of the block above — a
-      // `.seeding` group stage whose placed seeds can't fill its configured
-      // pools throws STAGE_NOT_READY with reason
-      // "seeded_pool_too_few_qualifiers" (usecases/stages/
-      // generateSeededStageFixtures). Forward it the same way so the client
-      // can render an actionable message instead of the dead-end
-      // SEEDING_RULES_MISSING loop this guard exists to prevent from ever
-      // being committed.
-      if (
-        err.code === "STAGE_NOT_READY" &&
-        (err.data as { reason?: unknown } | undefined)?.reason === "seeded_pool_too_few_qualifiers"
-      ) {
-        const d = err.data as { groups: number; qualifiers: number; required: number; stranded: number };
-        extra = {
-          reason: "seeded_pool_too_few_qualifiers",
-          groups: d.groups,
-          qualifiers: d.qualifiers,
-          required: d.required,
-          stranded: d.stranded,
-        };
-      }
-      // An `on_complete` progression stage whose source stage has not
-      // finished (usecases/stages/generate.ts generateStageFixtures' pre-flight). The desk names
-      // both stages in an amber notice instead of showing this English
-      // `message` in a red banner, so it needs both ids on the wire.
-      if (
-        err.code === "STAGE_NOT_READY" &&
-        (err.data as { reason?: unknown } | undefined)?.reason === "previous_stage_incomplete"
-      ) {
-        const d = err.data as { stageId: string; previousStageId: string };
-        extra = { reason: "previous_stage_incomplete", stageId: d.stageId, previousStageId: d.previousStageId };
-      }
-      // W7a Task 10 (RB7-E1, E2, E3, E5, E6, R4): an americano or mexicano Generate (or Draw next round) refused for too few players or no
-      // court names its reason and the count, so the organiser reads it in their language (lib/americano-error.ts) - never the English.
-      if (err.code === "STAGE_NOT_READY") {
-        const d = err.data as { reason?: unknown; players?: unknown } | undefined;
-        if (d?.reason === AMERICANO_TOO_FEW_PLAYERS && typeof d.players === "number") extra = { reason: AMERICANO_TOO_FEW_PLAYERS, players: d.players };
-        if (d?.reason === AMERICANO_NO_COURTS) extra = { reason: AMERICANO_NO_COURTS };
-      }
-      // P2 #314: a stage with fewer than 2 active entrants to draw (generate-tx.ts, swiss-gen.ts) - the reason and the count go out,
-      // so the organiser reads it in their language with the next step (lib/stage-ready-refusal.ts), never the English.
-      if (err.code === "STAGE_NOT_READY") {
-        const d = err.data as { reason?: unknown; entrants?: unknown } | undefined;
-        if (d?.reason === TOO_FEW_ENTRANTS_REASON) extra = { reason: TOO_FEW_ENTRANTS_REASON, ...(typeof d.entrants === "number" ? { entrants: d.entrants } : {}) };
-      }
-      // W2c P-7 / X-AB-5 (fix round 1, I2): the next Swiss round is refused while an abandoned board has no result; the
-      // refusal names the boards (round and board number) so the desk can say which to settle. Forwarded only when the
-      // shape parses (lib/swiss-abandoned-refusal.ts); otherwise the code's own copy stands.
-      if (err.code === "STAGE_NOT_READY" && (err.data as { reason?: unknown } | undefined)?.reason === SWISS_ABANDONED_BOARDS_REASON) {
-        const abandoned = abandonedBoardsOf(err.data);
-        if (abandoned) extra = { reason: SWISS_ABANDONED_BOARDS_REASON, abandoned };
-      }
-      // P1 group 3 (#275): the round still being played holds the next one. The reason always goes out, so the desk never
-      // shows the English sentence; the boards go out when they parse (lib/swiss-unfinished-refusal.ts).
-      if (err.code === "STAGE_NOT_READY" && (err.data as { reason?: unknown } | undefined)?.reason === SWISS_UNFINISHED_BOARDS_REASON) {
-        const boards = unfinishedBoardsOf(err.data);
-        extra = { reason: SWISS_UNFINISHED_BOARDS_REASON, ...(boards ? { boards } : {}) };
-      }
-      // W2c X-AB-5 (fix round 2, N2): Complete stage is refused while a TABLE stage holds a match for the organiser's
-      // settle; the refusal names the matches the same way (lib/abandoned-matches-refusal.ts), under its own reason.
-      if (err.code === "STAGE_NOT_READY" && (err.data as { reason?: unknown } | undefined)?.reason === ABANDONED_MATCHES_REASON) {
-        const abandoned = heldMatchesOf(err.data);
-        if (abandoned) extra = { reason: ABANDONED_MATCHES_REASON, abandoned };
-      }
-      // W2c owner P-5 (fix round 1): a refused match-rules save names its PROBLEM in `data.issues` (the rule's own
-      // sentence on the field's path - the share-on-abandon refusals); the generic message alone told the organiser
-      // nothing to change. Only `path` and `message` go out - the issue's `input` and `code` are not wire contract.
-      // W2c Task 12: a division save refused AFTER its per-field lock also names the fields it kept as stored
-      // (`refused`, the 409's own list) — without them the organiser reads a config error about a value they never sent.
-      if (err.code === "CONFIG_INVALID") {
-        const issues = configIssuesOf(err.data);
-        const refused = refusedFieldsOf(err.data);
-        if (issues || refused) extra = { ...(issues ? { issues } : {}), ...(refused ? { refused } : {}) };
-      }
-      // W2a fix round 1 (review M-1): LEVEL_RESULT_IN_BRACKET has two emitters asking for different things (enter
-      // the winner; settle before finalizing), so the copy branches on the reason — forwarded only when named.
-      if (err.code === "LEVEL_RESULT_IN_BRACKET") {
-        const reason = (err.data as { reason?: unknown } | undefined)?.reason;
-        if (isLevelResultReason(reason)) extra = { reason };
-      }
-      // S2-4 Task 2: the scoring door's division gate (usecases/scoring.ts) names why scoring is closed; every other
-      // WRONG_PHASE (the engine's own phase guards) keeps the code's copy — so only that reason is forwarded.
-      if (err.code === "WRONG_PHASE") {
-        const reason = (err.data as { reason?: unknown } | undefined)?.reason;
-        if (isDivisionGateReason(reason)) extra = { reason };
-      }
-      // W2a ruling D-R8: SETTLE_NOT_APPLICABLE for a withdrawn winner (C17, D-R7) has its own copy; every other
-      // SETTLE_NOT_APPLICABLE keeps the code's — so only a reason this codebase names is forwarded.
-      if (err.code === "SETTLE_NOT_APPLICABLE") {
-        const reason = (err.data as { reason?: unknown } | undefined)?.reason;
-        if (isSettleRefusalReason(reason)) extra = { reason };
-      }
-      // App PR B Task 2 (engine 12.0.0, X-AM-11; RB7-T3, R4): anything after a Time is ALREADY_DECIDED `time_called_final` - its own
-      // sentence (lib/scoring-vocab.ts ENGINE_ERROR_REASON_KEY). The scoring funnel translates it (TIME_CALLED_NOT_OFFERED); any other
-      // door that folds a ledger still names the reason, so no surface reads "already decided, void the last entry" for a Time.
-      if (err.code === "ALREADY_DECIDED" && (err.data as { reason?: unknown } | undefined)?.reason === "time_called_final") {
-        extra = { reason: "time_called_final" };
-      }
-      // G9 #201: a game score no game can end on names the rule it broke (lib/set-score-refusal.ts) - the setbased kernel's
-      // INVALID_EVENT carries {target, winBy, cap}; every other INVALID_EVENT keeps the code's own copy.
-      if (err.code === "INVALID_EVENT") {
-        const rule = setScoreRuleOf(err.data);
-        if (rule) extra = { reason: SET_SCORE_UNREACHABLE, ...rule };
-      }
-      // W2b D11 (PF-9): STAGE_SEAT_DEPARTED names the departed entrant and the match to record — her display name
-      // and the board's own ref, never an id in the copy (lib/scoring-vocab.ts renders it in the reader's language).
-      if (err.code === "STAGE_SEAT_DEPARTED") {
-        const d = err.data as { reason?: unknown; entrant?: unknown; match?: unknown } | undefined;
-        if (d?.reason === "seat_departed" && typeof d.entrant === "string") {
-          extra = { reason: "seat_departed", entrant: d.entrant, match: d.match ?? null };
-        }
-      }
-      // W2b loop-F M-4 (plan D3): FORFEIT_REASON_WRONG_PHASE names the phase it judged and the reasons it admits —
-      // only a shape this codebase reads (lib/forfeit-phase-refusal.ts); anything else keeps the code's own copy.
-      if (err.code === "FORFEIT_REASON_WRONG_PHASE") {
-        const named = forfeitPhaseRefusalOf(err.data);
-        if (named) extra = { phase: named.phase, allowed: named.allowed, both: named.both, ...(named.played === undefined ? {} : { played: named.played }) };
-      }
-      return errorResponse(requestId, status, err.code, err.message, extra);
-    }
-    if (err instanceof PaymentRequiredError) {
-      // Upgrade-moment contract (doc 10 §3): feature_key drives the contextual
-      // paywall (<UpgradeGate>), reason is the human sentence. `feature` kept
-      // for pre-PROMPT-13 clients. `extra` carries any machine-readable hints
-      // on top, matching what lib/http.ts's 402 branch forwards, so a refusal
-      // does not lose its way out purely by which envelope happened to
-      // serialise it. (The `{ offer: "extra_org" }` hint of v17 gap #293 is
-      // gone: extra organisation places are staff-only.)
-      return errorResponse(requestId, 402, "PAYMENT_REQUIRED", err.message, {
-        feature: err.featureKey,
-        feature_key: err.featureKey,
-        reason: featureReason(err.featureKey),
-        ...err.extra,
-      });
-    }
-    if (err instanceof AuthError) {
-      return errorResponse(requestId, 401, "UNAUTHENTICATED", err.message);
-    }
-    if (err instanceof HttpError) {
-      if (err.status >= 500) {
-        Sentry.captureException(err);
-        log.error({ err, status: err.status, code: err.code }, "v1: HttpError reached 500");
-      }
-      return errorResponse(
-        requestId,
-        err.status,
-        err.code ?? statusCode(err.status),
-        err.message,
-        err.extra,
-        err.headers,
-      );
-    }
-    Sentry.captureException(err);
-    // W5 stress fix F1: a database driver's or the socket's own failure (Postgres' message names relations and constraints;
-    // the driver's names its limits; a connection error names the host and port) - and any other error carrying a string code
-    // (`isDriverError`) - is logged and paged, and never read to the caller: the body says only that the server failed, and the
-    // request id ties it to the log line. A plain app error keeps its message.
-    const message = err instanceof Error && !isDriverError(err) ? err.message : "Server error";
-    log.error({ err }, "v1: unhandled error");
-    // G4 T3 (#266): a database blip is not a bug - say so, and say when to come back (the client retries a keyed write).
-    if (err instanceof Error && isTransientDriverError(err)) {
-      return errorResponse(requestId, 503, "TEMPORARILY_UNAVAILABLE", "Server busy", undefined, { "Retry-After": String(TRANSIENT_RETRY_AFTER_SECONDS) });
-    }
-    return errorResponse(requestId, 500, "INTERNAL", message);
+    reportServerFault(err);
+    const e = errorEnvelopeOf(err);
+    return errorResponse(requestId, e.status, e.code, e.message, e.extra, e.headers);
   }
+}
+
+/** The error half of the v1 envelope: the status, the machine code, the sentence and the extra fields a refusal answers with. */
+export interface ErrorEnvelope {
+  status: number;
+  code: string;
+  message: string;
+  extra?: Record<string, unknown>;
+  headers?: Record<string, string>;
+}
+
+function envelope(
+  status: number,
+  code: string,
+  message: string,
+  extra?: Record<string, unknown>,
+  headers?: Record<string, string>,
+): ErrorEnvelope {
+  return { status, code, message, extra, headers };
+}
+
+/**
+ * What an error answers with on /api/v1, exactly as `v1` sends it: pure, no logging (`v1` pages and logs a server fault
+ * itself, `reportServerFault`). Exported for a caller that reports refusals per item inside one success: the
+ * competition-wide Start (usecases/competition-start.ts) lists each division's refusal with the code and fields that
+ * division's own /start answers with, so a client reads both with the same helpers.
+ */
+export function errorEnvelopeOf(err: unknown): ErrorEnvelope {
+  // W7a app PR B Task 7 (RB7-E3, E8): an americano's court count or rounds under one is refused by NAME at create - the 422 the
+  // draw answers for the same input (lib/americano-engine-refusal.ts), so the organiser reads one sentence in their language.
+  // Task 8 fix (I6): decided HERE, before the ZodError branch, so that branch keeps the house invariant "every answer is 400".
+  const americano = americanoSetupRefusalOf(err);
+  if (americano !== null) {
+    return envelope(422, americano.code, americano.message, { ...americano.range, field: americano.field, issues: americano.issues });
+  }
+  if (err instanceof ZodError) {
+    // W2c Task 13 (Task 12 re-review M-6): a top-level stage decider is refused by name, saying where it goes — zod's
+    // own "Invalid input" left the useful sentence in `issues[].message` (behind a union, for POST /stages).
+    const moved = stageDeciderMovedOf(err.issues);
+    if (moved !== null) {
+      return envelope(400, "VALIDATION", moved.message, { field: moved.field, issues: err.issues });
+    }
+    // W3 T18 (RB3-7(c), X-SW-18): a requested half/zero bye is deferred — the key is refused by NAME, with the guidance,
+    // in place of the generic "Invalid input". The status and the sentence are the table row's.
+    const deferred = swissRequestedByesOf(err.issues);
+    if (deferred !== null) {
+      const row = SWISS_REFUSALS.SWISS_REQUESTED_BYES_DEFERRED;
+      return envelope(row.status, "SWISS_REQUESTED_BYES_DEFERRED", row.message, { field: deferred.field, issues: err.issues });
+    }
+    // W4 T7 (RB4-D9, X-SD-10): a country-separation request is refused by NAME, the same way. The table row's status
+    // and sentence.
+    const country = countrySeparationOf(err.issues);
+    if (country !== null) {
+      const row = KNOCKOUT_REFUSALS.COUNTRY_SEPARATION_NOT_OFFERED;
+      return envelope(row.status, "COUNTRY_SEPARATION_NOT_OFFERED", row.en, { field: country.field, issues: err.issues });
+    }
+    return envelope(400, "VALIDATION", "Invalid input", {
+      issues: err.issues,
+    });
+  }
+  if (EngineError.is(err)) {
+    const status = ENGINE_HTTP[err.code] ?? 422;
+    // 409 contract (doc 08 §4): the client resyncs from current_seq.
+    let extra: Record<string, unknown> | undefined;
+    if (
+      err.code === "SEQ_CONFLICT" &&
+      typeof (err.data as { actualSeq?: unknown } | undefined)?.actualSeq === "number"
+    ) {
+      extra = { current_seq: (err.data as { actualSeq: number }).actualSeq };
+    }
+    // Blocking schedule conflicts (doc 12 §2): the client renders them as
+    // badges on the offending cards, so the 409 carries the list.
+    if (
+      err.code === "SCHEDULE_CONFLICT" &&
+      Array.isArray((err.data as { conflicts?: unknown } | undefined)?.conflicts)
+    ) {
+      extra = { conflicts: (err.data as { conflicts: unknown[] }).conflicts };
+    }
+    // "Générer les matchs" precondition failure (design/fix-ui/03 §"misleading
+    // success message"): a group stage that can't pair its entrants into the
+    // configured groups throws STAGE_NOT_READY with reason
+    // "group_too_few_entrants" — forward it so the client can render an
+    // actionable reason instead of the generic "up to date" success copy.
+    if (
+      err.code === "STAGE_NOT_READY" &&
+      (err.data as { reason?: unknown } | undefined)?.reason === "group_too_few_entrants"
+    ) {
+      const d = err.data as { groups: number; entrants: number; required: number; suggested?: number | null };
+      // W5 T12 (X-BD-1, PO-1): the pool count that works rides with the numbers (null: none does; absent only from a pre-T12 thrower).
+      extra = { reason: "group_too_few_entrants", groups: d.groups, entrants: d.entrants, required: d.required, suggested: d.suggested ?? null };
+    }
+    // F2a (P7 follow-up): the SEEDED-path analogue of the block above — a
+    // `.seeding` group stage whose placed seeds can't fill its configured
+    // pools throws STAGE_NOT_READY with reason
+    // "seeded_pool_too_few_qualifiers" (usecases/stages/
+    // generateSeededStageFixtures). Forward it the same way so the client
+    // can render an actionable message instead of the dead-end
+    // SEEDING_RULES_MISSING loop this guard exists to prevent from ever
+    // being committed.
+    if (
+      err.code === "STAGE_NOT_READY" &&
+      (err.data as { reason?: unknown } | undefined)?.reason === "seeded_pool_too_few_qualifiers"
+    ) {
+      const d = err.data as { groups: number; qualifiers: number; required: number; stranded: number };
+      extra = {
+        reason: "seeded_pool_too_few_qualifiers",
+        groups: d.groups,
+        qualifiers: d.qualifiers,
+        required: d.required,
+        stranded: d.stranded,
+      };
+    }
+    // An `on_complete` progression stage whose source stage has not
+    // finished (usecases/stages/generate.ts generateStageFixtures' pre-flight). The desk names
+    // both stages in an amber notice instead of showing this English
+    // `message` in a red banner, so it needs both ids on the wire.
+    if (
+      err.code === "STAGE_NOT_READY" &&
+      (err.data as { reason?: unknown } | undefined)?.reason === "previous_stage_incomplete"
+    ) {
+      const d = err.data as { stageId: string; previousStageId: string };
+      extra = { reason: "previous_stage_incomplete", stageId: d.stageId, previousStageId: d.previousStageId };
+    }
+    // W7a Task 10 (RB7-E1, E2, E3, E5, E6, R4): an americano or mexicano Generate (or Draw next round) refused for too few players or no
+    // court names its reason and the count, so the organiser reads it in their language (lib/americano-error.ts) - never the English.
+    if (err.code === "STAGE_NOT_READY") {
+      const d = err.data as { reason?: unknown; players?: unknown } | undefined;
+      if (d?.reason === AMERICANO_TOO_FEW_PLAYERS && typeof d.players === "number") extra = { reason: AMERICANO_TOO_FEW_PLAYERS, players: d.players };
+      if (d?.reason === AMERICANO_NO_COURTS) extra = { reason: AMERICANO_NO_COURTS };
+    }
+    // P2 #314: a stage with fewer than 2 active entrants to draw (generate-tx.ts, swiss-gen.ts) - the reason and the count go out,
+    // so the organiser reads it in their language with the next step (lib/stage-ready-refusal.ts), never the English.
+    if (err.code === "STAGE_NOT_READY") {
+      const d = err.data as { reason?: unknown; entrants?: unknown } | undefined;
+      if (d?.reason === TOO_FEW_ENTRANTS_REASON) extra = { reason: TOO_FEW_ENTRANTS_REASON, ...(typeof d.entrants === "number" ? { entrants: d.entrants } : {}) };
+    }
+    // W2c P-7 / X-AB-5 (fix round 1, I2): the next Swiss round is refused while an abandoned board has no result; the
+    // refusal names the boards (round and board number) so the desk can say which to settle. Forwarded only when the
+    // shape parses (lib/swiss-abandoned-refusal.ts); otherwise the code's own copy stands.
+    if (err.code === "STAGE_NOT_READY" && (err.data as { reason?: unknown } | undefined)?.reason === SWISS_ABANDONED_BOARDS_REASON) {
+      const abandoned = abandonedBoardsOf(err.data);
+      if (abandoned) extra = { reason: SWISS_ABANDONED_BOARDS_REASON, abandoned };
+    }
+    // P1 group 3 (#275): the round still being played holds the next one. The reason always goes out, so the desk never
+    // shows the English sentence; the boards go out when they parse (lib/swiss-unfinished-refusal.ts).
+    if (err.code === "STAGE_NOT_READY" && (err.data as { reason?: unknown } | undefined)?.reason === SWISS_UNFINISHED_BOARDS_REASON) {
+      const boards = unfinishedBoardsOf(err.data);
+      extra = { reason: SWISS_UNFINISHED_BOARDS_REASON, ...(boards ? { boards } : {}) };
+    }
+    // W2c X-AB-5 (fix round 2, N2): Complete stage is refused while a TABLE stage holds a match for the organiser's
+    // settle; the refusal names the matches the same way (lib/abandoned-matches-refusal.ts), under its own reason.
+    if (err.code === "STAGE_NOT_READY" && (err.data as { reason?: unknown } | undefined)?.reason === ABANDONED_MATCHES_REASON) {
+      const abandoned = heldMatchesOf(err.data);
+      if (abandoned) extra = { reason: ABANDONED_MATCHES_REASON, abandoned };
+    }
+    // W2c owner P-5 (fix round 1): a refused match-rules save names its PROBLEM in `data.issues` (the rule's own
+    // sentence on the field's path - the share-on-abandon refusals); the generic message alone told the organiser
+    // nothing to change. Only `path` and `message` go out - the issue's `input` and `code` are not wire contract.
+    // W2c Task 12: a division save refused AFTER its per-field lock also names the fields it kept as stored
+    // (`refused`, the 409's own list) — without them the organiser reads a config error about a value they never sent.
+    if (err.code === "CONFIG_INVALID") {
+      const issues = configIssuesOf(err.data);
+      const refused = refusedFieldsOf(err.data);
+      if (issues || refused) extra = { ...(issues ? { issues } : {}), ...(refused ? { refused } : {}) };
+    }
+    // W2a fix round 1 (review M-1): LEVEL_RESULT_IN_BRACKET has two emitters asking for different things (enter
+    // the winner; settle before finalizing), so the copy branches on the reason — forwarded only when named.
+    if (err.code === "LEVEL_RESULT_IN_BRACKET") {
+      const reason = (err.data as { reason?: unknown } | undefined)?.reason;
+      if (isLevelResultReason(reason)) extra = { reason };
+    }
+    // S2-4 Task 2: the scoring door's division gate (usecases/scoring.ts) names why scoring is closed; every other
+    // WRONG_PHASE (the engine's own phase guards) keeps the code's copy — so only that reason is forwarded.
+    if (err.code === "WRONG_PHASE") {
+      const reason = (err.data as { reason?: unknown } | undefined)?.reason;
+      if (isDivisionGateReason(reason)) extra = { reason };
+    }
+    // W2a ruling D-R8: SETTLE_NOT_APPLICABLE for a withdrawn winner (C17, D-R7) has its own copy; every other
+    // SETTLE_NOT_APPLICABLE keeps the code's — so only a reason this codebase names is forwarded.
+    if (err.code === "SETTLE_NOT_APPLICABLE") {
+      const reason = (err.data as { reason?: unknown } | undefined)?.reason;
+      if (isSettleRefusalReason(reason)) extra = { reason };
+    }
+    // App PR B Task 2 (engine 12.0.0, X-AM-11; RB7-T3, R4): anything after a Time is ALREADY_DECIDED `time_called_final` - its own
+    // sentence (lib/scoring-vocab.ts ENGINE_ERROR_REASON_KEY). The scoring funnel translates it (TIME_CALLED_NOT_OFFERED); any other
+    // door that folds a ledger still names the reason, so no surface reads "already decided, void the last entry" for a Time.
+    if (err.code === "ALREADY_DECIDED" && (err.data as { reason?: unknown } | undefined)?.reason === "time_called_final") {
+      extra = { reason: "time_called_final" };
+    }
+    // G9 #201: a game score no game can end on names the rule it broke (lib/set-score-refusal.ts) - the setbased kernel's
+    // INVALID_EVENT carries {target, winBy, cap}; every other INVALID_EVENT keeps the code's own copy.
+    if (err.code === "INVALID_EVENT") {
+      const rule = setScoreRuleOf(err.data);
+      if (rule) extra = { reason: SET_SCORE_UNREACHABLE, ...rule };
+    }
+    // W2b D11 (PF-9): STAGE_SEAT_DEPARTED names the departed entrant and the match to record — her display name
+    // and the board's own ref, never an id in the copy (lib/scoring-vocab.ts renders it in the reader's language).
+    if (err.code === "STAGE_SEAT_DEPARTED") {
+      const d = err.data as { reason?: unknown; entrant?: unknown; match?: unknown } | undefined;
+      if (d?.reason === "seat_departed" && typeof d.entrant === "string") {
+        extra = { reason: "seat_departed", entrant: d.entrant, match: d.match ?? null };
+      }
+    }
+    // W2b loop-F M-4 (plan D3): FORFEIT_REASON_WRONG_PHASE names the phase it judged and the reasons it admits —
+    // only a shape this codebase reads (lib/forfeit-phase-refusal.ts); anything else keeps the code's own copy.
+    if (err.code === "FORFEIT_REASON_WRONG_PHASE") {
+      const named = forfeitPhaseRefusalOf(err.data);
+      if (named) extra = { phase: named.phase, allowed: named.allowed, both: named.both, ...(named.played === undefined ? {} : { played: named.played }) };
+    }
+    return envelope(status, err.code, err.message, extra);
+  }
+  if (err instanceof PaymentRequiredError) {
+    // Upgrade-moment contract (doc 10 §3): feature_key drives the contextual
+    // paywall (<UpgradeGate>), reason is the human sentence. `feature` kept
+    // for pre-PROMPT-13 clients. `extra` carries any machine-readable hints
+    // on top, matching what lib/http.ts's 402 branch forwards, so a refusal
+    // does not lose its way out purely by which envelope happened to
+    // serialise it. (The `{ offer: "extra_org" }` hint of v17 gap #293 is
+    // gone: extra organisation places are staff-only.)
+    return envelope(402, "PAYMENT_REQUIRED", err.message, {
+      feature: err.featureKey,
+      feature_key: err.featureKey,
+      reason: featureReason(err.featureKey),
+      ...err.extra,
+    });
+  }
+  if (err instanceof AuthError) {
+    return envelope(401, "UNAUTHENTICATED", err.message);
+  }
+  if (err instanceof HttpError) {
+    return envelope(
+      err.status,
+      err.code ?? statusCode(err.status),
+      err.message,
+      err.extra,
+      err.headers,
+    );
+  }
+  // W5 stress fix F1: a database driver's or the socket's own failure (Postgres' message names relations and constraints;
+  // the driver's names its limits; a connection error names the host and port) - and any other error carrying a string code
+  // (`isDriverError`) - is logged and paged, and never read to the caller: the body says only that the server failed, and the
+  // request id ties it to the log line. A plain app error keeps its message.
+  const message = err instanceof Error && !isDriverError(err) ? err.message : "Server error";
+  // G4 T3 (#266): a database blip is not a bug - say so, and say when to come back (the client retries a keyed write).
+  if (err instanceof Error && isTransientDriverError(err)) {
+    return envelope(503, "TEMPORARILY_UNAVAILABLE", "Server busy", undefined, { "Retry-After": String(TRANSIENT_RETRY_AFTER_SECONDS) });
+  }
+  return envelope(500, "INTERNAL", message);
+}
+
+/** A server fault is paged and logged, worded by where it came from, as `v1` always has; a refusal (4xx) is neither. */
+function reportServerFault(err: unknown): void {
+  if (americanoSetupRefusalOf(err) !== null || err instanceof ZodError) return;
+  if (EngineError.is(err)) {
+    const status = ENGINE_HTTP[err.code] ?? 422;
+    if (status >= 500) {
+      Sentry.captureException(err);
+      log.error({ err, code: err.code, status }, "v1: unmapped EngineError reached 500");
+    }
+    return;
+  }
+  if (err instanceof PaymentRequiredError || err instanceof AuthError) return;
+  if (err instanceof HttpError) {
+    if (err.status >= 500) {
+      Sentry.captureException(err);
+      log.error({ err, status: err.status, code: err.code }, "v1: HttpError reached 500");
+    }
+    return;
+  }
+  Sentry.captureException(err);
+  log.error({ err }, "v1: unhandled error");
 }
 
 /** G4 T3 (#266): the `Retry-After` a transient database failure answers with, in seconds. It is the LONGEST step of the client's own
